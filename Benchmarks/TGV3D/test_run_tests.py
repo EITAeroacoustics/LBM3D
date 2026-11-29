@@ -46,8 +46,8 @@ class TestTgvAgent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "run.log"
-            log.write_text("LBM_DIRECTIONAL_HALO active=1\n"
-                           "Coarse STEP 600 ends. TIME = 600 DT = 1 "
+            log.write_text("LBM_HALO_EXCHANGE active=1\n"
+                           "LBM STEP 600 ends. TIME = 600 DT = 1 "
                            f"Sum(Rho) = {run_tests.CONFIG['scaling']['weak_cells_per_gpu']}\n"
                            "AMReX (26.11) finalized\n")
             row = {"gpus": 1, "repeat": 1, "log": str(log),
@@ -90,8 +90,8 @@ class TestTgvAgent(unittest.TestCase):
                              2: 0.01 / ((2 if kind == "strong" else 1) * efficiency),
                              4: 0.01 / ((4 if kind == "strong" else 1) * efficiency)}
                     report = {
-                        "binary_sha256": "same", "mass_check_interval": 100,
-                        "input_options": list(run_tests.AA_OPTIONS),
+                        "binary_sha256": "same", "mass_check_interval": 600,
+                        "timing_scope": "AdvanceOneStep steps 101-600; no I/O or initialization",
                         "warmup_steps": 100, "timed_steps": 500,
                         "summary": {str(n): {"median_sec_per_step": value}
                                     for n, value in times.items()},

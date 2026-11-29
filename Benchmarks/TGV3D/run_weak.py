@@ -18,6 +18,7 @@ CONFIGS = {
 }
 TIMING = re.compile(r"LBM_BASELINE_TIMING steps=500 elapsed_max_s=([0-9.eE+-]+) "
                     r"sec_per_step=([0-9.eE+-]+)")
+TIMING_START = "LBM_TIMING_START step=100\n"
 RUN_ORDER = ((1, 2, 4), (4, 2, 1), (1, 2, 4))
 
 
@@ -39,8 +40,6 @@ def main() -> None:
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
     parser.add_argument("--rank-wrapper", type=Path)
-    parser.add_argument("--mass-check-interval", type=int)
-    parser.add_argument("--input-option", action="append", default=[])
     args = parser.parse_args()
 
     binary = args.binary.resolve()
@@ -57,11 +56,8 @@ def main() -> None:
             log = run_dir / "run.log"
             mpi_launcher = ([args.mpirun, *shlex.split(args.mpi_options),
                              *launcher[1:]] if launcher else [])
-            application = [str(binary), str(inputs[ranks])]
-            if args.mass_check_interval is not None:
-                application.append(f"lbm3d.mass_check_interval={args.mass_check_interval}")
-            application.extend(args.input_option)
-            application.extend(("amr.plot_int=-1", "amr.chk_int=-1"))
+            application = [str(binary), str(inputs[ranks]),
+                           "lbm3d.mass_check_interval=600"]
             if launcher and args.rank_wrapper:
                 application = ["python3", str(args.rank_wrapper.resolve()),
                                *application]
@@ -76,9 +72,16 @@ def main() -> None:
                                         stdout=output, stderr=subprocess.STDOUT)
             if result.returncode:
                 raise RuntimeError(f"run failed ({result.returncode}): {log}")
-            match = TIMING.search(log.read_text(errors="replace"))
-            if not match:
+            output_text = log.read_text(errors="replace")
+            if "transport 'cuda_copy' is not available" in output_text:
+                raise RuntimeError(f"CUDA-aware UCX transport unavailable: {log}")
+            match = TIMING.search(output_text)
+            start = output_text.find(TIMING_START)
+            if (not match or output_text.count(TIMING_START) != 1 or
+                    start + len(TIMING_START) > match.start()):
                 raise RuntimeError(f"missing synchronized 500-step timing: {log}")
+            if output_text[start + len(TIMING_START):match.start()].strip():
+                raise RuntimeError(f"I/O occurred during timed steps: {log}")
             full_fields = sorted(str(path.relative_to(run_dir))
                                  for path in run_dir.iterdir()
                                  if path.name.startswith(("plt", "chk")))
@@ -102,8 +105,8 @@ def main() -> None:
                                "max_sec_per_step": max(times),
                                "weak_efficiency": single / median}
     report = {"binary_sha256": sha256(binary),
-              "mass_check_interval": args.mass_check_interval,
-              "input_options": args.input_option,
+              "mass_check_interval": 600,
+              "timing_scope": "AdvanceOneStep steps 101-600; no I/O or initialization",
               "input_sha256": {str(ranks): sha256(path)
                                for ranks, path in inputs.items()},
               "cells_per_gpu": 512**3, "max_grid_size": 64,

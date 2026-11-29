@@ -20,7 +20,7 @@ CONFIGS = {
 SUMMARY = re.compile(r"^FIELD_SUMMARY lev=(\d+) comp=(\d+) "
                      r"sum=(\S+) norm2=(\S+) min=(\S+) max=(\S+) "
                      r"hash0=(\d+) hash1=(\d+)$", re.M)
-HALO_SEND = re.compile(r"LBM_DIRECTIONAL_HALO active=1 .*?"
+HALO_SEND = re.compile(r"LBM_HALO_EXCHANGE active=1 .*?"
                        r"rank0_send_values=(\d+)/(\d+)")
 
 
@@ -49,7 +49,7 @@ def run(binary: Path, inputs: Path, root: Path, ranks: int,
     mpi_launcher = ([mpirun, *shlex.split(mpi_options), *launcher[1:]]
                     if launcher else [])
     application = [str(binary), str(inputs), *input_options,
-                   f"max_step={steps}", "amr.plot_int=-1", "amr.chk_int=-1"]
+                   f"max_step={steps}"]
     if launcher and rank_wrapper:
         application = ["python3", str(rank_wrapper), *application]
     command = [*mpi_launcher, *application]
@@ -81,7 +81,7 @@ def run(binary: Path, inputs: Path, root: Path, ranks: int,
     return {"command": command, "visible_devices": visible,
             "full_field_outputs": full_fields,
             "log": str(log.resolve()), "log_sha256": sha256(log),
-            "directional_halo_active": halo_send is not None,
+            "halo_exchange_active": halo_send is not None,
             "rank0_halo_send_values": int(halo_send.group(1)) if halo_send else None,
             "fields": summaries}
 
@@ -101,18 +101,12 @@ def main() -> None:
     parser.add_argument("--optimized-option", action="append", default=[])
     parser.add_argument("--expected-fields", type=int, default=23)
     parser.add_argument("--steps", type=int, default=10)
-    parser.add_argument("--numeric-atol", type=float,
-                        help="compare only sum/norm2/min/max within this absolute tolerance; "
-                             "position fingerprints remain recorded")
-    parser.add_argument("--require-directional-halo", action="store_true")
+    parser.add_argument("--require-halo-exchange", action="store_true")
     args = parser.parse_args()
     if args.expected_fields < 1:
         parser.error("--expected-fields must be positive")
     if args.steps < 1:
         parser.error("--steps must be positive")
-    if args.numeric_atol is not None and (not math.isfinite(args.numeric_atol) or
-                                          args.numeric_atol <= 0):
-        parser.error("--numeric-atol must be finite and positive")
     binaries = {"baseline": args.baseline_binary.resolve(),
                 "optimized": args.optimized_binary.resolve()}
     inputs = args.input.resolve()
@@ -128,18 +122,17 @@ def main() -> None:
                               *(args.optimized_option if name == "optimized"
                                 else args.baseline_option)], args.expected_fields,
                              args.steps)
-        if args.require_directional_halo:
-            if pair["baseline"]["directional_halo_active"]:
-                raise RuntimeError(f"baseline unexpectedly used directional halo on {ranks} GPU(s)")
-            if not pair["optimized"]["directional_halo_active"]:
-                raise RuntimeError(f"directional halo was inactive on {ranks} GPU(s)")
+        if args.require_halo_exchange:
+            if pair["baseline"]["halo_exchange_active"]:
+                raise RuntimeError(f"baseline unexpectedly used halo exchange on {ranks} GPU(s)")
+            if not pair["optimized"]["halo_exchange_active"]:
+                raise RuntimeError(f"halo exchange was inactive on {ranks} GPU(s)")
             if ranks > 1 and not pair["optimized"]["rank0_halo_send_values"]:
-                raise RuntimeError(f"directional halo sent no remote values on {ranks} GPU(s)")
+                raise RuntimeError(f"halo exchange sent no remote values on {ranks} GPU(s)")
         pair["summary_equal"] = pair["baseline"]["fields"] == pair["optimized"]["fields"]
         pair["max_numeric_abs_diff"] = max_numeric_difference(
             pair["baseline"]["fields"], pair["optimized"]["fields"])
-        pair["passed"] = (pair["summary_equal"] if args.numeric_atol is None else
-                          pair["max_numeric_abs_diff"] <= args.numeric_atol)
+        pair["passed"] = pair["summary_equal"]
         runs[str(ranks)] = pair
         print(f"  summary_equal={pair['summary_equal']} passed={pair['passed']}", flush=True)
     report = {"input_sha256": sha256(inputs),
@@ -149,7 +142,6 @@ def main() -> None:
               "optimized_options": args.optimized_option,
               "expected_fields": args.expected_fields,
               "steps": args.steps,
-              "numeric_atol": args.numeric_atol,
               "runs": runs}
     optimized = [runs[str(ranks)]["optimized"]["fields"]
                  for ranks in CONFIGS]
@@ -160,8 +152,7 @@ def main() -> None:
     report["optimized_cross_rank_hashes_equal"] = cross_rank_hashes_equal
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + "\n")
-    if not all(pair["passed"] for pair in runs.values()) or \
-       (args.numeric_atol is not None and not cross_rank_hashes_equal):
+    if not all(pair["passed"] for pair in runs.values()):
         raise SystemExit("final-field summary comparison failed; see report")
 
 

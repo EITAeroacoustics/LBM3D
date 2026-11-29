@@ -2,9 +2,8 @@ cmake_minimum_required(VERSION 3.25)
 
 project(iLBMReXBaseline LANGUAGES CXX)
 
-set(LBM_CASE "TGV3D" CACHE STRING "3D baseline case: TGV3D, Sphere_flow or SquareDuct_flow")
+set(LBM_CASE "TGV3D" CACHE STRING "3D baseline case: TGV3D or SquareDuct_flow")
 option(LBM_BASELINE_TIMING "Instrument steps 101-600 in a build-local core copy" OFF)
-option(LBM_BASELINE_IBM "Enable the original IBM coupling for IBM regression cases" OFF)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -29,20 +28,25 @@ set(lbm_core_file "${lbm_source_dir}/Core/AmrCoreLBM.cpp")
 if (LBM_BASELINE_TIMING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     set(lbm_core_file "${CMAKE_CURRENT_BINARY_DIR}/compat/AmrCoreLBM.cpp")
-    execute_process(
+    add_custom_command(
+        OUTPUT "${lbm_core_file}"
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/make_timed_core.py"
                 "${lbm_source_dir}/Core/AmrCoreLBM.cpp" "${lbm_core_file}"
-        COMMAND_ERROR_IS_FATAL ANY)
+        DEPENDS "${lbm_source_dir}/Core/AmrCoreLBM.cpp"
+                "${CMAKE_CURRENT_LIST_DIR}/make_timed_core.py"
+        VERBATIM)
 endif ()
 if (LBM_CASE STREQUAL "TGV3D")
     set(lbm_case_dir "${CMAKE_CURRENT_LIST_DIR}/../Benchmarks/TGV3D")
-elseif (LBM_CASE STREQUAL "Sphere_flow" OR LBM_CASE STREQUAL "SquareDuct_flow")
+    set(lbm_prob_dir "${CMAKE_CURRENT_LIST_DIR}/TGV3D")
+elseif (LBM_CASE STREQUAL "SquareDuct_flow")
     set(lbm_case_dir "${CMAKE_CURRENT_LIST_DIR}/../iLBMReX/Examples/${LBM_CASE}")
+    set(lbm_prob_dir "${lbm_case_dir}")
 else ()
-    message(FATAL_ERROR "LBM_CASE must be TGV3D, Sphere_flow or SquareDuct_flow")
+    message(FATAL_ERROR "LBM_CASE must be TGV3D or SquareDuct_flow")
 endif ()
-if (NOT EXISTS "${lbm_case_dir}/Prob.H")
-    message(FATAL_ERROR "Missing case initial field: ${lbm_case_dir}/Prob.H")
+if (NOT EXISTS "${lbm_prob_dir}/Prob.H")
+    message(FATAL_ERROR "Missing case initial field: ${lbm_prob_dir}/Prob.H")
 endif ()
 
 add_executable(ilbmrex_baseline
@@ -56,6 +60,7 @@ add_executable(ilbmrex_baseline
 
 target_include_directories(ilbmrex_baseline PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/compat"
+    "${lbm_prob_dir}"
     "${lbm_case_dir}"
     "${lbm_source_dir}"
     "${lbm_source_dir}/BC"
@@ -64,11 +69,7 @@ target_include_directories(ilbmrex_baseline PRIVATE
     "${lbm_source_dir}/LBM"
     "${lbm_source_dir}/LevelSet"
     "${lbm_source_dir}/Utils")
-if (LBM_BASELINE_IBM)
-    target_compile_definitions(ilbmrex_baseline PRIVATE LBM_USE_IBM=1)
-else ()
-    target_compile_definitions(ilbmrex_baseline PRIVATE LBM_USE_IBM=0)
-endif ()
+target_compile_definitions(ilbmrex_baseline PRIVATE LBM_USE_IBM=0)
 target_link_libraries(ilbmrex_baseline PRIVATE AMReX::amrex_3d)
 
 enable_language(CUDA)
@@ -76,9 +77,9 @@ include(AMReXTargetHelpers)
 setup_target_for_cuda_compilation(ilbmrex_baseline)
 
 if (LBM_CASE STREQUAL "TGV3D")
-    add_executable(tgv3d_analyze "${lbm_case_dir}/analyze.cpp")
+    add_executable(tgv3d_analyze "${lbm_prob_dir}/analyze.cpp")
     target_link_libraries(tgv3d_analyze PRIVATE AMReX::amrex_3d)
-    add_executable(tgv3d_compare "${lbm_case_dir}/compare.cpp")
+    add_executable(tgv3d_compare "${lbm_prob_dir}/compare.cpp")
     target_link_libraries(tgv3d_compare PRIVATE AMReX::amrex_3d)
     setup_target_for_cuda_compilation(tgv3d_analyze)
     setup_target_for_cuda_compilation(tgv3d_compare)

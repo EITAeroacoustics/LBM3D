@@ -1,40 +1,33 @@
-# LBM3D 求解器模块
+# LBM3D 求解器
 
-本目录构建为一个仅支持三维 CUDA 的 `lbm3d` 静态库，按职责分布源码并链接独立安装的三维 AMReX。
+当前构建只运行三维 CUDA、MPI、FP64、D3Q19、单层全周期 TGV，分布函数采用 Alternating Access（AA）。构建时检查 AMReX 的三维、MPI、CUDA 和双精度配置。上游 iLBMReX/AMReX 源码和 P1 历史验收记录保留原貌。
 
-| 目录 | 职责 |
-|---|---|
-| `LBM/` | D3Q19 格子、平衡态、碰撞、迁移、宏观量及强迫项核函数 |
-| `AMReXAdapter/` | `AmrCoreLBM`、层级场、FillPatch、时间推进、网格标记和 MPI/GPU 调度 |
-| `Boundary/BC/` | 宏观量与分布函数边界填充 |
-| `Boundary/IBM/` | 三维标记点 IBM、力场和静止球体几何 |
-| `Boundary/LevelSet/` | Level Set 场与几何处理 |
-| `Diagnostics/` | 载荷诊断、plotfile、checkpoint 相关成员实现 |
-| `Utils/` | 上游调试辅助函数 |
+源码中的 `amrex::Gpu` 是 AMReX 的内存、复制与同步接口；`ParallelFor` 和 `AMREX_GPU_DEVICE` 也是 AMReX 的并行接口。当前后端由构建时选用的 CUDA 版 AMReX 决定，求解器源码不直接调用 CUDA 运行时 API。
 
-示例只调用 `AmrCoreLBM` 构造/运行入口，并提供 `ProblemInit` 主机侧初始化函数。通用示例用 `Examples/Common/ProblemInit.cpp`；TGV 容量案例用 `Benchmarks/TGV3D/ProblemInit.cpp` 初始化四个基本宏观量，额外派生量按需计算。求解器库不包含示例头文件，也不为每个示例重新编译求解器源码。`AmrCoreLBM` 的 CUDA 辅助成员保留上游可见性，以满足现有 nvcc 扩展设备 lambda 限制。
+| 模块 | 职责 |
+| --- | --- |
+| `LBM/D3Q19.H`、`LBM/Equilibrium.H` | 固定速度集与二阶平衡态 |
+| `Solver/Driver.cpp` | 初始化、步循环、停止条件与间隔质量日志 |
+| `Solver/LBM3D*.cpp`、`Solver/AdvanceAA.cpp` | 物理参数、单层状态与 AA 单步推进 |
+| `Solver/HaloExchange.cpp` | 同层分布函数的紧凑 MPI/GPU 交换 |
+| `Benchmarks/TGV3D/` | 初始场、在线指标与无全场回归 |
 
-AMReXAdapter 组织 LBM、边界和诊断代码；LBM 核函数不依赖算例或层级管理。诊断成员实现虽然放在独立目录，仍是同一 `AmrCoreLBM` 类的函数，当前只生成一个库目标，不形成目标级循环依赖。完整来源、许可和迁移改动见 `UPSTREAM.md`。
+主程序初始化和结束 AMReX；`lbm3d::Driver` 构造 `lbm3d::LBM3D`，并在 `Run()` 中初始化场和执行运行控制。案例在构造 Driver 前验证自身参数，并用 `lbm3d::ProblemInit` 回调提供初始场。TGV 计时与场摘要作为 `Driver::Run()` 的回调留在案例程序，不进入求解器核心。`LBM3D` 继承 AMReX `AmrMesh` 管理网格切分和分配，当前只创建 level 0；步数、时间步长和物理场均直接保存为单层状态。一份分布函数 `MultiFab` 有 19 个 FP64 分量和一层 ghost；一份宏观量 `MultiFab` 保存密度、三维速度，没有 ghost。D3Q19 权重在设备端为 FP64，离散方向保持整数。初始化只写有效单元。AA 偶步在本地反向存储碰撞结果并填充 ghost；奇步从邻居读取、碰撞后向邻居位置散布，再将写入 ghost 的结果送回拥有有效单元的进程。`IsAAFlipped()` 从已完成步数的奇偶性推算分布函数解释，不另存一份状态。
 
-`AMReXAdapter/DirectionalHalo` 是三维单层 D3Q19 求解的固定通信路径，只交换 pull streaming 实际读取的单层分布函数 ghost 分量。几何相交、周期映射和 rank 归属来自 AMReX 的 FillBoundary 元数据；非周期物理边界仍由 FillPatch 和边界条件处理。方向性 halo 不因 IBM、周期性、MPI 传输方式或 AMReX team size 切换为普通 `FillBoundary`，也不提供运行时开关。`lbm3d.mass_check_interval` 默认每 100 步做一次全局质量检查，首步和末步始终检查；设为 1 可逐步检查。
+`LBM3D` 按当前全周期路线用域尺寸构造 AMReX `Periodicity`；`HaloExchange` 只接收这一索引空间通信拓扑。它用 AMReX `getFB(IntVect(1), periodicity)` 确定 FAB 交叠、跨域映射和进程归属，再按 D3Q19 方向裁剪到实际读写的界面数据。构造时缓存分布函数的 FAB 地址和 GPU 标签，因此交换对象的整个生命周期内不能重新定义该 `MultiFab`。MPI 缓冲区只发送 FP64 分布函数值；方向和法向由双方推算。AA 正向填充与反向散布共用打包、收发与同步流程，没有双缓冲 Pull 模式。
 
-推进每步从分布函数计算并保存密度与速度。当前运行缺省的双缓冲路径向碰撞暂存场写入结果，不复制分布函数有效区；周期单层路径在 `f_old` 原位碰撞，下一步直接读取旧宏观场有效单元。非周期物理边界或未来粗细界面的旧时刻 ghost 仍须保持正确时间语义。IBM 所需的宏观 ghost 按需在原场填充；推进不创建宏观场暂存副本。
+AMReX 内置 `FillBoundary` 可完成偶步 ghost 填充，但不能按分量裁剪单侧界面；`SumBoundary` 对 ghost 做加法，不符合奇步覆盖语义。[接口评估](../Reports/Performance/amrex-aa-halo-api-20261129.md)说明保留这一小层方向性通信的依据。
 
-FP64 Alternating Access（AA）已选为后续求解器的目标存储与流移路线；当前已验收的 TGV 路径由输入 `lbm3d.storage=aa` 显式选择。它只分配一份 19 分量、一层 ghost 的分布场及一份 4 分量、无 ghost 的宏观场；奇偶步交替解释同一份分布函数，并以方向性 halo 的 `Fill` 与反向 `ScatterAA` 交换实际需要的值。该路径目前要求单层、全周期、无 IBM 和外力、`lbmPhysicalParameters.nmac=4`，且关闭 plotfile、checkpoint 与 restart。双缓冲路径暂时服务尚未迁移的边界和层级配置；相关 AA 数值、守恒与多卡验收完成后再切换通用运行默认。`lbm3d.tgv_metrics_interval` 设为正整数时，AA 路径在首步、指定间隔和末步输出在线质量、动能、正性及非有限值指标；设为 0 时，TGV 摘要程序只输出末步指标。
-
-AA 路径遇到多个入向远端通信邻居时，在等待方向性 halo 接收期间计算 FAB 内部宏观量，待 ghost 到齐后计算边界格点；单卡或单邻居仍按整块计算宏观量。两种调度都使用相同的一层方向性 halo 通信。
-
-公开入口是 `AMReXAdapter/AmrCoreLBM.H` 的 `AmrCoreLBM` 和 `AMReXAdapter/ProblemInit.H` 的 `ProblemInit`。`Boundary/IBM/MarkerIBParams.H` 供库内网格适配和 IBM 实现共享；`LBM/`、`Boundary/BC/`、`Diagnostics/`、`Utils/` 的头文件保持库内使用。依赖顺序为示例 → `lbm3d` → AMReX；库内由 AMReXAdapter 调用 LBM、Boundary、Diagnostics。各示例仅编译 `Examples/Common/main.cpp` 与各自的 `ProblemInit.cpp`，核心库源码只编译一次。
+输入指定 `physics.nu`、三向等距网格、步数和全周期几何；TGV 案例另用 `tgv.U0` 设置初始振幅。AA 是唯一存储路线，无需存储路线参数。非周期几何会报错；当前代码没有体积源、IBM、重网格、重启或全场 plotfile/checkpoint 的实现。TGV 摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线质量、动能、正性和有限性指标。首步、末步以及 `lbm3d.mass_check_interval` 指定的间隔检查并记录全局质量；其余步不写进度日志。
 
 三维 CUDA 构建：
 
 ```sh
-cmake -S . -B build/lbm3d-3d -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build/lbm3d -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
   -DCMAKE_PREFIX_PATH=/path/to/amrex-3d
-cmake --build build/lbm3d-3d --parallel 4
+cmake --build build/lbm3d --parallel 4
+build/lbm3d/lbm3d Benchmarks/TGV3D/inputs_physics_64
 ```
 
-物理示例的 `Prob.H` 和 `inputs` 位于 `Examples/`，TGV3D 基准位于 `Benchmarks/TGV3D/`；求解器库不读取上游子模块。示例来源见 `Examples/README.md`，TGV3D 基准见 `Benchmarks/TGV3D/README.md`。
-
-连续运行验收可设置 `lbm3d.wall_time_limit_s=600`，求解器在达到墙钟时间后的首个完整步正常结束，并按 `amr.plot_int` 设置写出末步流场。不设置该参数时沿用 `max_step` 与 `stop_time` 的原始停止条件。
+TGV 输入与回归见 [Benchmarks/TGV3D/](../Benchmarks/TGV3D/)；上游来源与许可见 [UPSTREAM.md](UPSTREAM.md)。

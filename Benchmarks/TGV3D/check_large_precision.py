@@ -27,9 +27,7 @@ def run_case(binary: Path, inputs: Path, root: Path, step: int,
              gpu: int) -> tuple[dict, str]:
     directory = root / ("initial" if step == 0 else "final")
     directory.mkdir()
-    command = [str(binary), str(inputs), f"max_step={step}",
-               "lbm3d.storage=aa", "lbmPhysicalParameters.nmac=4",
-               "amr.plot_int=-1", "amr.chk_int=-1"]
+    command = [str(binary), str(inputs), f"max_step={step}"]
     if step:
         command.append("lbm3d.tgv_metrics_interval=256")
     env = os.environ.copy()
@@ -50,7 +48,7 @@ def run_case(binary: Path, inputs: Path, root: Path, step: int,
 
 def verify_run(result: dict, log: str, step: int) -> None:
     if (result["returncode"] or result["full_field_files"] or
-        (step and f"Coarse STEP {step} ends" not in log) or
+        (step and f"LBM STEP {step} ends" not in log) or
         not re.search(r"^AMReX \([^\n]+\) finalized$", log, re.M)):
         raise ValueError(f"incomplete or field-writing run: {result['log']}")
     if precision.PRECISION.findall(log) != ["8"]:

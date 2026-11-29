@@ -8,7 +8,6 @@
     "gpu_maps": {"1": "0", "2": "0,2", "4": "0,1,2,3"},
     "maximum_idle_memory_used_mib": 1024
   },
-  "solver_options": ["lbm3d.storage=aa", "lbmPhysicalParameters.nmac=4"],
   "precision": {
     "grids": [64, 128],
     "physical_times": [0, 32, 64],
@@ -23,7 +22,6 @@
     "repeats": 3,
     "warmup_steps": 100,
     "timed_steps": 500,
-    "mass_check_interval": 100,
     "efficiency_target_strictly_greater_than": 0.85
   },
   "stability": {"grid": 256, "duration_seconds": 600}

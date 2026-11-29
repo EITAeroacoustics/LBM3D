@@ -14,8 +14,9 @@ Example on a GPU workstation:
   python3 check_precision_no_fields.py BASELINE_BINARY CANDIDATE_BINARY RUN_ROOT \
       --candidate-precision fp64
 
-Each invocation uses a new RUN_ROOT.  The two input files are the checked-in
-P1 physics cases; command-line overrides disable plotfiles and checkpoints.
+Each invocation uses a new RUN_ROOT. The baseline uses frozen P1 inputs in
+Baseline/TGV3D; the candidate uses the current inputs. Only the frozen P1
+baseline needs command-line overrides to disable its plotfile output.
 """
 
 from __future__ import annotations
@@ -33,6 +34,13 @@ from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
+BASELINE_INPUTS = HERE.parents[1] / "Baseline" / "TGV3D"
+BASELINE_NO_OUTPUT = ("amr.plot_int=-1", "amr.chk_int=-1")
+
+
+def case_input(variant: str, n: int) -> Path:
+    directory = BASELINE_INPUTS if variant == "baseline" else HERE
+    return directory / f"inputs_physics_{n}"
 METRICS = re.compile(r"^TGV_METRICS (.+)$", re.M)
 PRECISION = re.compile(r"^TGV_PRECISION real_bytes=(\d+)$", re.M)
 FIELDS = re.compile(
@@ -203,12 +211,10 @@ def baseline_comparison(baseline: dict[str, dict], candidate: dict[str, dict],
             "passed": all(row["passed"] for row in checks.values()) and all_fields}
 
 
-def run_case(binary: Path, n: int, step: int, real_bytes: int, directory: Path,
-             extra_options: list[str]) -> dict:
+def run_case(binary: Path, inputs: Path, n: int, step: int, real_bytes: int,
+             directory: Path, extra_options: list[str]) -> dict:
     directory.mkdir(parents=True)
-    inputs = HERE / f"inputs_physics_{n}"
-    command = [str(binary), str(inputs), f"max_step={step}",
-               "amr.plot_int=-1", "amr.chk_int=-1", *extra_options]
+    command = [str(binary), str(inputs), f"max_step={step}", *extra_options]
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = "0"
     binary_hash = sha256(binary)
@@ -226,9 +232,12 @@ def run_case(binary: Path, n: int, step: int, real_bytes: int, directory: Path,
               "log_sha256": sha256(directory / "run.log"),
               "elapsed_seconds": elapsed,
               "full_field_files": full_field_files(directory)}
+    # The retained P1 baseline uses "Coarse STEP"; current LBM3D uses "LBM STEP".
+    completed = (step == 0 or
+                 re.search(rf"^(?:Coarse|LBM) STEP {step} ends", log, re.M))
     if (code or result["full_field_files"] or
         sha256(binary) != binary_hash or sha256(inputs) != input_hash or
-        (step > 0 and f"Coarse STEP {step} ends" not in log) or
+        not completed or
         "finalized" not in log):
         result["status"] = "failed"
         result["reason"] = "process, final step, or no-full-field requirement failed"
@@ -262,10 +271,9 @@ def main() -> None:
     parser.add_argument("--candidate-option", action="append", default=[])
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    if any(option.split("=", 1)[0] in
-           {"max_step", "amr.plot_int", "amr.chk_int"}
+    if any(option.split("=", 1)[0] == "max_step"
            for option in args.candidate_option):
-        parser.error("candidate-option cannot override steps or field output")
+        parser.error("candidate-option cannot override steps")
 
     baseline = args.baseline_binary.resolve()
     candidate = args.candidate_binary.resolve()
@@ -274,13 +282,12 @@ def main() -> None:
                             args.candidate_real_bytes is not None else
                             8 if args.candidate_precision == "fp64" else 4)
     plan = {variant: {str(n): {
-                str(int(time)): [str(binary), str(HERE / f"inputs_physics_{n}"),
-                                 f"max_step={int(time * n / 64)}",
-                                 "amr.plot_int=-1", "amr.chk_int=-1", *options]
+                str(int(time)): [str(binary), str(case_input(variant, n)),
+                                 f"max_step={int(time * n / 64)}", *options]
                 for time in CHECKPOINTS}
                 for n in (64, 128)}
             for variant, binary, options in
-            (("baseline", baseline, []),
+            (("baseline", baseline, BASELINE_NO_OUTPUT),
              ("candidate", candidate, args.candidate_option))}
     if args.dry_run:
         print(json.dumps(plan, indent=2))
@@ -299,14 +306,15 @@ def main() -> None:
     for variant, binary in (("baseline", baseline), ("candidate", candidate)):
         for n in (64, 128):
             runs[variant][str(n)] = {}
-            options = [] if variant == "baseline" else args.candidate_option
+            options = (BASELINE_NO_OUTPUT if variant == "baseline"
+                       else args.candidate_option)
             real_bytes = 8 if variant == "baseline" else candidate_real_bytes
             for physical_time in CHECKPOINTS:
                 step = int(physical_time * n / 64)
                 print(f"running {variant} TGV {n}^3 to t={physical_time:g}",
                       flush=True)
                 runs[variant][str(n)][str(int(physical_time))] = run_case(
-                    binary, n, step, real_bytes,
+                    binary, case_input(variant, n), n, step, real_bytes,
                     root / variant / str(n) / str(int(physical_time)), options)
     report = {"schema_version": 1,
               "candidate_precision": args.candidate_precision,

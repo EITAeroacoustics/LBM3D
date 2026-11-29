@@ -4,7 +4,7 @@
 
 ## 构建和调用
 
-摘要程序来自普通构建的 `lbm3d_tgv3d_summary`；计时程序来自单独的 `LBM_TIMING=ON` 构建的 `lbm3d_tgv3d`。P1 双精度摘要程序由独立的 P1 构建提供。默认核实目标文件名、可执行权限和 SHA-256；这仅证明测试所用二进制的身份，**不能单靠哈希证明它来自记录的源码提交**。需要在测试入口内重建时显式传 `--summary-build-dir`、`--timing-build-dir`，必要时用 `--cmake` 指定 CMake 3.25 以上的程序。有 CMake 缓存时记录其配置；计时构建由运行日志中的同步 500 步计时标记最终核实。构建后再次记录二进制哈希。
+摘要程序来自普通构建的 `lbm3d_tgv3d_summary`；计时程序来自单独的 `LBM_TIMING=ON` 构建的 `lbm3d`。P1 双精度摘要程序由独立的 P1 构建提供。默认核实目标文件名、可执行权限和 SHA-256；这仅证明测试所用二进制的身份，**不能单靠哈希证明它来自记录的源码提交**。需要在测试入口内重建时显式传 `--summary-build-dir`、`--timing-build-dir`，必要时用 `--cmake` 指定 CMake 3.25 以上的程序。有 CMake 缓存时记录其配置；计时构建由运行日志中的同步 500 步计时标记最终核实。构建后再次记录二进制哈希。
 
 ```sh
 python3 Benchmarks/TGV3D/run_tests.py \
@@ -21,7 +21,7 @@ python3 Benchmarks/TGV3D/run_tests.py \
   --mode full \
   --summary-binary /path/to/summary-build/lbm3d_tgv3d_summary \
   --baseline-summary-binary /path/to/p1-build/lbm3d_tgv3d_summary \
-  --timing-binary /path/to/timing-build/lbm3d_tgv3d \
+  --timing-binary /path/to/timing-build/lbm3d \
   --mpirun mpirun \
   --mpi-options '--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct' \
   --rank-wrapper Benchmarks/TGV3D/rank_gpu.py \
@@ -42,7 +42,7 @@ python3 Benchmarks/TGV3D/run_tests.py \
 | 1/2/4 卡紧凑场一致 | 是 | 是 | 128³ 的 10 与 11 步；位置指纹一致，数值统计差不大于 `1e-9`，方向性 halo 有效 |
 | P1 双精度完整对照 | — | 是 | 复用 `check_precision_no_fields.py`，对独立 P1 构建执行同一组检查点并比对全部 23 分量统计 |
 | 536³ 单卡容量 | — | 是 | 10 步预检与独立的至少 100 步推进；>1.5 亿格点，记录峰值显存、arena、在线质量/动能/正性/有限性 |
-| 1/2/4 卡强弱扩展 | — | 是 | 强扩展固定全域 512³；弱扩展固定每卡 512³，1/2/4 卡总格点数分别为 512³、512×512×1024、512×1024×1024。同一计时二进制，前 100 步预热、后 500 步计时，各配置三轮交错；末步质量、halo、退出和无全场输出完整 |
+| 1/2/4 卡强弱扩展 | — | 是 | 强扩展固定全域 512³；弱扩展固定每卡 512³，1/2/4 卡总格点数分别为 512³、512×512×1024、512×1024×1024。同一计时二进制，前 100 步预热、后 500 步只计 `AdvanceOneStep()`；计时窗口内无初始化、质量归约和日志输出，各配置三轮交错；末步质量、halo、退出和无全场输出完整 |
 | 扩展效率 | — | 是 | 强 `T1/(N×TN)`、弱 `T1/TN`；双卡和四卡四项均**严格大于 85%** |
 | 稳定性 | — | 是 | 单卡 256³ 持续至少 600 秒，在线检查质量、动能、正性和非有限值；CLI 可增加时长并记录 |
 
@@ -52,4 +52,4 @@ python3 Benchmarks/TGV3D/run_tests.py \
 
 512³ 的补充物理检查使用 `check_large_precision.py SUMMARY_BINARY inputs_strong_512 NEW_RUN_ROOT --gpu 0`。它在物理时间 0、32、64 检查质量、动能、正性和有限性，并以冻结的 128³ 动能作 1% 网格一致性参考；该参考不是解析真值。脚本仅保存在线标量、23 分量摘要、日志和 JSON，不写全场。
 
-所有运行命令显式覆盖 `amr.plot_int=-1`、`amr.chk_int=-1`，并检查没有 plotfile、checkpoint、HDF5 或 ADIOS 全场文件。P1 历史写盘入口 `run_p1.py` 与 `run_stability.py` 不在本体系中调用。紧凑位置指纹可检出多数值差异，但不等同于保存整个流场后逐格逐位比较。
+当前求解器没有全场写盘路径；测试仍检查没有 plotfile、checkpoint、HDF5 或 ADIOS 全场文件。独立 P1 基线对照仅对历史基线程序覆盖 `amr.plot_int=-1`、`amr.chk_int=-1`。P1 历史全场验收记录保存在 `Reports/P1/`；当前测试入口不运行旧写盘脚本。紧凑位置指纹可检出多数值差异，但不等同于保存整个流场后逐格逐位比较。

@@ -22,8 +22,8 @@ from pathlib import Path
 
 
 TARGET_CELLS = 150_000_000
-STEP_END = re.compile(r"^Coarse STEP (\d+) ends\.", re.M)
-STEP_MASS = re.compile(r"^Coarse STEP (\d+) ends\..*?\bSum\(Rho\) = (\S+)", re.M)
+STEP_END = re.compile(r"^LBM STEP (\d+) ends\.", re.M)
+STEP_MASS = re.compile(r"^LBM STEP (\d+) ends\..*?\bSum\(Rho\) = (\S+)", re.M)
 METRICS = re.compile(r"^TGV_METRICS (.+)$", re.M)
 PRECISION = re.compile(r"^TGV_PRECISION real_bytes=(\d+)$", re.M)
 STORAGE = re.compile(
@@ -146,9 +146,11 @@ def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
         problems.append("TGV_METRICS step outside run")
     for step, position in zip(metric_steps, metric_positions):
         if step > 0:
+            previous_end = max((end for earlier, end in step_ends.items()
+                                if earlier < step), default=-1)
             next_end = min((end for later, end in step_ends.items()
                             if later > step), default=len(log) + 1)
-            if step not in step_ends or not step_ends[step] < position < next_end:
+            if step not in step_ends or not previous_end < position < next_end:
                 problems.append(f"TGV_METRICS step {step} was not emitted online")
     if metrics:
         initial_mean = (mass[0]["sum_rho"] / cells if mass else
@@ -236,12 +238,11 @@ def run_stage(binary: Path, case_dir: Path, run_root: Path, stage: str,
         "max_step": str(steps), "amr.n_cell": f"{n} {n} {n}",
         "amr.max_grid_size": "64", "amr.blocking_factor_x": "8",
         "amr.blocking_factor_y": "8", "amr.blocking_factor_z": "8",
-        "lbmPhysicalParameters.nmac": "4", "amr.plot_int": "-1",
-        "amr.chk_int": "-1",
     }))
     input_hash = sha256(inputs)
-    command = [str(binary), str(inputs), "lbm3d.storage=aa",
-               f"lbm3d.tgv_metrics_interval={max(1, steps // 2)}"]
+    command = [str(binary), str(inputs),
+               f"lbm3d.tgv_metrics_interval={max(1, steps // 2)}",
+               f"lbm3d.mass_check_interval={max(1, steps // 2)}"]
     log_path = directory / "run.log"
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)

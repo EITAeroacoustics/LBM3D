@@ -33,6 +33,8 @@ def main() -> None:
     parser.add_argument("--cmake-package", type=Path, required=True)
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
+    if git(repo, "status", "--porcelain"):
+        raise ValueError("commit the project before packaging a fixed revision")
     project_commit = git(repo, "rev-parse", "HEAD")
     upstream_commit = git(repo / "iLBMReX", "rev-parse", "HEAD")
     if sha256(args.amrex_source) != AMREX_SHA256 or sha256(args.cmake_package) != CMAKE_SHA256:

@@ -1,0 +1,59 @@
+#include "LBM3D.H"
+#include "HaloExchange.H"
+
+#include <AMReX_ParmParse.H>
+#include <AMReX_Print.H>
+
+#include <cmath>
+#include <utility>
+
+using namespace amrex;
+
+namespace lbm3d {
+
+LBM3D::LBM3D(ProblemInit problem_init)
+  : m_problem_init(std::move(problem_init)) {
+  AMREX_ALWAYS_ASSERT(static_cast<bool>(m_problem_init));
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      max_level == 0, "LBM3D requires amr.max_level=0.");
+
+  Real nu;
+  ParmParse("physics").get("nu", nu);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(nu) && nu > Real(0.0),
+      "physics.nu must be finite and positive.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      geom[0].isAllPeriodic(),
+      "LBM3D currently requires a fully periodic domain for AA storage.");
+  auto const cell_size = geom[0].CellSizeArray();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::abs(cell_size[1] / cell_size[0] - 1.0) < 1.e-12 &&
+          std::abs(cell_size[2] / cell_size[0] - 1.0) < 1.e-12,
+      "LBM3D requires equal cell spacing in x, y and z.");
+  // With c = dx/dt = 1 and cs^2 = 1/3, the physical viscosity is
+  //   nu = cs^2 (tau - 1/2) dt = (tau - 1/2) dt / 3.
+  // With dt = dx, tau - 1/2 = 3 nu / dx.
+  m_dt = cell_size[0];
+  m_tau = 3.0 * nu / m_dt + 0.5;
+}
+
+LBM3D::~LBM3D() = default;
+
+void LBM3D::AdvanceOneStep() {
+  if (Verbose()) {
+    amrex::Print() << "[Level 0 step " << m_step + 1 << "] ";
+    amrex::Print() << "ADVANCE with time = " << m_time
+                   << " dt = " << m_dt << std::endl;
+  }
+
+  AdvanceAA();
+  m_time += m_dt;
+  ++m_step;
+
+  if (Verbose()) {
+    amrex::Print() << "[Level 0 step " << m_step << "] ";
+    amrex::Print() << "Advanced " << CountCells(0) << " cells" << std::endl;
+  }
+}
+
+} // namespace lbm3d

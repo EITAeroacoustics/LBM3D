@@ -22,12 +22,12 @@ def metric(step: int, *, min_f: str = "0.01",
 def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
     rows = ["LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 "
             "macro_ncomp=4 macro_ngrow=0",
-            f"Coarse STEP 1 ends. TIME = 1 Sum(Rho) = {CELLS}"]
+            f"LBM STEP 1 ends. TIME = 1 Sum(Rho) = {CELLS}"]
     if online:
         rows.extend((metric(1),
-                     f"Coarse STEP {steps // 2} ends. TIME = {steps // 2}",
+                     f"LBM STEP {steps // 2} ends. TIME = {steps // 2}",
                      metric(steps // 2)))
-    rows.extend((f"Coarse STEP {steps} ends. TIME = {steps} "
+    rows.extend((f"LBM STEP {steps} ends. TIME = {steps} "
                  f"Sum(Rho) = {CELLS}",
                  "TGV_PRECISION real_bytes=8",
                  metric(steps, minima=final_minima)))
@@ -59,6 +59,15 @@ class CapacityParserTest(unittest.TestCase):
         result = self.assess(log(100, online=True), 100, True)
         self.assertEqual(result["status"], "passed")
         self.assertEqual(result["online_metric_steps"], [1, 50])
+
+    def test_accepts_metrics_before_progress_log(self):
+        output = log(100, online=True)
+        for step in (1, 50, 100):
+            progress = (f"LBM STEP {step} ends. TIME = {step}" +
+                        (f" Sum(Rho) = {CELLS}" if step in (1, 100) else ""))
+            output = output.replace(progress + "\n" + metric(step),
+                                    metric(step) + "\n" + progress)
+        self.assertEqual(self.assess(output, 100, True)["status"], "passed")
 
     def test_final_only_diagnostics_are_incomplete_for_sustained_run(self):
         result = self.assess(log(100, online=False), 100, True)
@@ -99,7 +108,7 @@ class CapacityParserTest(unittest.TestCase):
 
     def test_unexpected_storage_fails(self):
         output = log(100, online=True).replace(
-            "LBM_STORAGE mode=aa", "LBM_STORAGE mode=two_buffer")
+            "LBM_STORAGE mode=aa", "LBM_STORAGE mode=invalid")
         self.assertEqual(self.assess(output, 100, True)["status"], "failed")
 
     def test_repeated_matching_precision_is_valid(self):

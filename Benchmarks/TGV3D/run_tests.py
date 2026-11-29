@@ -37,7 +37,6 @@ P1_COMMIT = CONFIG["p1_reference_commit"]
 QUICK = ("build_summary", "quick_precision", "compact_even", "compact_odd")
 FULL = (*QUICK, "build_timing", "full_precision", "capacity", "strong",
         "weak", "scaling", "stability")
-AA_OPTIONS = tuple(CONFIG["solver_options"])
 MASS_TOL = precision.LIMITS["fp64"]["mass"]
 
 
@@ -79,7 +78,7 @@ def cache_options(binary: Path | None) -> dict:
     if not cache.is_file():
         return {}
     names = ("AMReX_DIR", "CMAKE_BUILD_TYPE", "CMAKE_CUDA_COMPILER",
-             "CMAKE_CXX_COMPILER", "LBM_TIMING", "LBM_ENABLE_IBM")
+             "CMAKE_CXX_COMPILER", "LBM_TIMING")
     options = {name: line.split("=", 1)[1]
                for line in cache.read_text(errors="replace").splitlines()
                for name in names if line.startswith(name + ":")}
@@ -169,9 +168,6 @@ def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]
     timed = str(args.timing_binary) if args.timing_binary else "TIMING_BINARY"
     base = (str(args.baseline_summary_binary) if args.baseline_summary_binary
             else "BASELINE_SUMMARY_BINARY")
-    common = [option for item in AA_OPTIONS for option in ("--input-option", item)]
-    precision_options = [option for item in AA_OPTIONS for option in
-                         ("--candidate-option", item)]
     tool_options = ["--mpirun", args.mpirun, "--mpi-options", args.mpi_options]
     if args.rank_wrapper:
         tool_options += ["--rank-wrapper", str(args.rank_wrapper)]
@@ -180,18 +176,16 @@ def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]
                             "--target", "lbm3d_tgv3d_summary"]]
                           if args.summary_build_dir else []),
         "build_timing": ([[args.cmake, "--build", str(args.timing_build_dir),
-                           "--target", "lbm3d_tgv3d"]]
+                           "--target", "lbm3d"]]
                          if args.timing_build_dir else []),
         "quick_precision": [[summ, str(HERE / f"inputs_physics_{n}"),
-                             f"max_step={int(t * n / 64)}", "amr.plot_int=-1",
-                             "amr.chk_int=-1", *AA_OPTIONS]
+                             f"max_step={int(t * n / 64)}"]
                             for n in CONFIG["precision"]["grids"]
                             for t in CONFIG["precision"]["physical_times"]],
         "compact_even": [], "compact_odd": [],
         "full_precision": [script_command("check_precision_no_fields.py",
                              base, summ, str(root / "full_precision"),
-                             "--candidate-precision", "fp64",
-                             *precision_options)],
+                             "--candidate-precision", "fp64")],
         "capacity": [script_command("probe_single_gpu_capacity.py", summ,
                         str(HERE), str(root / "capacity"),
                         str(root / "capacity.json"), "--n",
@@ -203,24 +197,20 @@ def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]
                        str(HERE / "inputs_strong_512"), str(root / "strong"),
                        str(root / "strong.json"), "--repeats",
                        str(CONFIG["scaling"]["repeats"]),
-                       "--mass-check-interval",
-                       str(CONFIG["scaling"]["mass_check_interval"]), *tool_options,
-                       *common)],
+                       *tool_options)],
         "weak": [script_command("run_weak.py", timed,
                      str(root / "weak"), str(root / "weak.json"),
                      "--repeats", str(CONFIG["scaling"]["repeats"]),
-                     "--mass-check-interval", str(CONFIG["scaling"]["mass_check_interval"]),
-                     *tool_options, *common)],
+                     *tool_options)],
         "scaling": [script_command("check_scaling.py", str(root / "strong.json"),
                         str(root / "weak.json"), "--target",
                         str(CONFIG["scaling"]["efficiency_target_strictly_greater_than"]),
                         "--min-repeats", str(CONFIG["scaling"]["repeats"]))],
         "stability": [[summ, str(HERE / "inputs_strong_256"),
                        "max_step=100000000", "stop_time=1.e30",
-                       "amr.plot_int=-1", "amr.chk_int=-1",
                        f"lbm3d.wall_time_limit_s={args.stability_seconds}",
                        "lbm3d.tgv_metrics_interval=100",
-                       "lbm3d.mass_check_interval=1", *AA_OPTIONS]],
+                       "lbm3d.mass_check_interval=1"]],
     }
     for task, steps in zip(("compact_even", "compact_odd"),
                            CONFIG["precision"]["compact_steps"]):
@@ -228,8 +218,7 @@ def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]
             mpi_launcher = ([args.mpirun, *shlex.split(args.mpi_options),
                              *launcher[1:]] if launcher else [])
             application = [summ, str(HERE / "inputs_physics_128"),
-                           *AA_OPTIONS, f"max_step={steps}",
-                           "amr.plot_int=-1", "amr.chk_int=-1"]
+                           f"max_step={steps}"]
             if launcher and args.rank_wrapper:
                 application = ["python3", str(args.rank_wrapper), *application]
             result[task].append([*mpi_launcher, *application])
@@ -302,9 +291,10 @@ def quick_precision(args: argparse.Namespace, root: Path) -> dict:
         runs[str(n)] = {}
         for physical_time in CONFIG["precision"]["physical_times"]:
             step = int(physical_time * n / 64)
-            row = precision.run_case(args.summary_binary, n, step, 8,
+            row = precision.run_case(args.summary_binary,
+                                     HERE / f"inputs_physics_{n}", n, step, 8,
                                      root / "quick_precision" / str(n) /
-                                     str(physical_time), list(AA_OPTIONS))
+                                     str(physical_time), [])
             runs[str(n)][str(physical_time)] = row
             if row["status"] != "passed":
                 return {"status": row["status"], "reason": row.get("reason"),
@@ -330,9 +320,9 @@ def compact(args: argparse.Namespace, root: Path, steps: int) -> dict:
         row = summary.run(args.summary_binary, HERE / "inputs_physics_128",
                           root / f"compact_{'even' if steps == 10 else 'odd'}" /
                           f"{ranks}gpu", ranks, args.mpirun, args.mpi_options,
-                          args.rank_wrapper, list(AA_OPTIONS), 23, steps)
+                          args.rank_wrapper, [], 23, steps)
         log = Path(row["log"]).read_text(errors="replace")
-        if (f"Coarse STEP {steps} ends" not in log or
+        if (f"LBM STEP {steps} ends" not in log or
             not re.search(r"^AMReX \([^\n]+\) finalized$", log, re.M)):
             raise ValueError(f"final step or finalization missing: {row['log']}")
         if precision.PRECISION.findall(log) != ["8"]:
@@ -355,12 +345,12 @@ def compact(args: argparse.Namespace, root: Path, steps: int) -> dict:
         max_difference = summary.max_numeric_difference(baseline, fields)
         hashes_equal = (baseline.keys() == fields.keys() and all(
             baseline[key][4:] == fields[key][4:] for key in baseline))
-        halo = row["directional_halo_active"] and (
+        halo = row["halo_exchange_active"] and (
             int(ranks) == 1 or bool(row["rank0_halo_send_values"]))
         tolerance = CONFIG["precision"]["compact_numeric_atol"]
         checks[ranks] = {"max_numeric_abs_diff": max_difference,
                          "fingerprints_equal": hashes_equal,
-                         "directional_halo": halo,
+                         "halo_exchange": halo,
                          "passed": max_difference <= tolerance and hashes_equal and halo}
     return {"status": "passed" if all(v["passed"] for v in checks.values())
             else "failed", "steps": steps, "runs": rows, "checks": checks,
@@ -414,7 +404,7 @@ def timing_diagnostics(report: dict, kind: str) -> tuple[bool, list[dict]]:
             problems.append("timing log missing or hash changed")
         else:
             log = log_path.read_text(errors="replace")
-            mass = re.findall(r"^Coarse STEP 600 ends\..*\bSum\(Rho\) = (\S+)",
+            mass = re.findall(r"^LBM STEP 600 ends\..*\bSum\(Rho\) = (\S+)",
                               log, re.M)
             expected = CONFIG["scaling"]["weak_cells_per_gpu"] * (
                 row["gpus"] if kind == "weak" else 1)
@@ -430,8 +420,8 @@ def timing_diagnostics(report: dict, kind: str) -> tuple[bool, list[dict]]:
                     problems.append("invalid final mass diagnostic")
             if not re.search(r"^AMReX \([^\n]+\) finalized$", log, re.M):
                 problems.append("AMReX finalization missing")
-            if "LBM_DIRECTIONAL_HALO active=1" not in log:
-                problems.append("directional halo diagnostic missing")
+            if "LBM_HALO_EXCHANGE active=1" not in log:
+                problems.append("halo exchange diagnostic missing")
             if capacity.full_field_files(log_path.parent):
                 problems.append("full-field output found")
         evidence.append({"gpus": row["gpus"], "repeat": row["repeat"],
@@ -451,8 +441,8 @@ def prerequisite(task: str, args: argparse.Namespace, inventory: dict) -> str | 
     if task == "build_timing":
         if args.timing_build_dir:
             return None if args.timing_build_dir.is_dir() else "timing CMake build directory unavailable"
-        return (None if expected_binary(args.timing_binary, "lbm3d_tgv3d")
-                else "executable lbm3d_tgv3d unavailable")
+        return (None if expected_binary(args.timing_binary, "lbm3d")
+                else "executable lbm3d unavailable")
     if task == "scaling":
         return None
     required = ("timing_binary",) if task in ("strong", "weak") else (
@@ -461,7 +451,7 @@ def prerequisite(task: str, args: argparse.Namespace, inventory: dict) -> str | 
     for name in required:
         if not binaries[name]["available"]:
             return f"{name.replace('_', '-')} unavailable"
-        target = ("lbm3d_tgv3d" if name == "timing_binary" else
+        target = ("lbm3d" if name == "timing_binary" else
                   "lbm3d_tgv3d_summary")
         if not expected_binary(getattr(args, name), target):
             return f"{name.replace('_', '-')} is not executable {target}"
@@ -489,7 +479,7 @@ def check_task(task: str, args: argparse.Namespace, root: Path) -> dict:
             if result["returncode"]:
                 return {**result, "status": "failed", "reason": "CMake build failed"}
         target = ("lbm3d_tgv3d_summary" if task == "build_summary" else
-                  "lbm3d_tgv3d")
+                  "lbm3d")
         if not expected_binary(binary, target):
             return {**result, "status": "failed",
                     "reason": f"expected executable {target} missing after build"}
@@ -643,7 +633,7 @@ def main() -> None:
         if value is not None:
             setattr(args, name, value.resolve())
     for name, target in (("summary", "lbm3d_tgv3d_summary"),
-                         ("timing", "lbm3d_tgv3d")):
+                         ("timing", "lbm3d")):
         build_dir = getattr(args, f"{name}_build_dir")
         binary = getattr(args, f"{name}_binary")
         if build_dir:

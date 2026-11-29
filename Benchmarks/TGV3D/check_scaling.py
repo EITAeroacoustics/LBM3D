@@ -21,11 +21,10 @@ def main() -> None:
     weak = json.loads(args.weak_report.read_text())
     if strong["binary_sha256"] != weak["binary_sha256"]:
         raise SystemExit("strong and weak reports must use the same binary")
-    if strong.get("mass_check_interval") != weak.get("mass_check_interval"):
-        raise SystemExit("strong and weak reports must use the same mass check interval")
-    if strong.get("input_options", []) != weak.get("input_options", []):
-        raise SystemExit("strong and weak reports must use the same input options")
     for name, report in (("strong", strong), ("weak", weak)):
+        if report.get("mass_check_interval") != 600 or report.get("timing_scope") != (
+                "AdvanceOneStep steps 101-600; no I/O or initialization"):
+            raise SystemExit(f"{name} report must exclude diagnostics and initialization")
         if report["warmup_steps"] != 100 or report["timed_steps"] != 500:
             raise SystemExit(f"{name} report must time 500 steps after 100 warmup steps")
         for ranks in (1, 2, 4):

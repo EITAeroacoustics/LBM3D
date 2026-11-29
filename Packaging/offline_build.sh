@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ $# -ne 0 ]]; then
+    printf 'Usage: %s\n' "$0" >&2
+    exit 2
+fi
+
 bundle_dir=$(cd "$(dirname "$0")" && pwd)
 cd "$bundle_dir"
 sha256sum -c SHA256SUMS
@@ -36,57 +41,17 @@ cuda_arch=${LBM_CUDA_ARCH:-70}
     > "$work_dir/amrex-build-3d.log" 2>&1
 "$cmake_bin" --install "$work_dir/amrex-build-3d" \
     > "$work_dir/amrex-install-3d.log" 2>&1
-"$cmake_bin" -S "$project_src" -B "$work_dir/lbm3d-build-3d" \
+"$cmake_bin" -S "$project_src" -B "$work_dir/lbm3d-build" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_COMPILER="$cuda_compiler" \
     -DCMAKE_PREFIX_PATH="$work_dir/amrex-install-3d" \
     > "$work_dir/lbm3d-config-3d.log" 2>&1
-"$cmake_bin" --build "$work_dir/lbm3d-build-3d" --parallel 4 \
-    > "$work_dir/lbm3d-build-3d.log" 2>&1
+"$cmake_bin" --build "$work_dir/lbm3d-build" --parallel 4 \
+    > "$work_dir/lbm3d-build.log" 2>&1
 
 mkdir -p "$work_dir/smoke"
 cd "$work_dir/smoke"
-CUDA_VISIBLE_DEVICES=0 "$work_dir/lbm3d-build-3d/lbm3d_tgv3d" \
-    "$project_src/Benchmarks/TGV3D/inputs_physics_64" \
-    max_step=2 amr.plot_int=-1 amr.chk_int=-1 \
+CUDA_VISIBLE_DEVICES=0 "$work_dir/lbm3d-build/lbm3d" \
+    "$project_src/Benchmarks/TGV3D/inputs_physics_64" max_step=2 \
     > "$work_dir/smoke.log" 2>&1
-grep 'Coarse STEP 2 ends' "$work_dir/smoke.log"
+grep 'LBM STEP 2 ends' "$work_dir/smoke.log"
 grep 'finalized' "$work_dir/smoke.log"
-
-if [[ ${1:-} == --full ]]; then
-    "$cmake_bin" -S "$project_src/Baseline" -B "$work_dir/baseline-build-3d" \
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_COMPILER="$cuda_compiler" \
-        -DCMAKE_PREFIX_PATH="$work_dir/amrex-install-3d" \
-        -DLBM_CASE=TGV3D \
-        > "$work_dir/baseline-config-3d.log" 2>&1
-    "$cmake_bin" --build "$work_dir/baseline-build-3d" --parallel 4 \
-        > "$work_dir/baseline-build-3d.log" 2>&1
-    "$cmake_bin" -S "$project_src/Baseline" -B "$work_dir/baseline-timed-3d" \
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_COMPILER="$cuda_compiler" \
-        -DCMAKE_PREFIX_PATH="$work_dir/amrex-install-3d" \
-        -DLBM_CASE=TGV3D -DLBM_BASELINE_TIMING=ON \
-        > "$work_dir/baseline-timed-config-3d.log" 2>&1
-    "$cmake_bin" --build "$work_dir/baseline-timed-3d" --target ilbmrex_baseline --parallel 4 \
-        > "$work_dir/baseline-timed-build-3d.log" 2>&1
-    for timing in OFF ON; do
-        build_dir=$work_dir/lbm3d-analysis-${timing}
-        "$cmake_bin" -S "$project_src" -B "$build_dir" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_COMPILER="$cuda_compiler" \
-            -DCMAKE_PREFIX_PATH="$work_dir/amrex-install-3d" \
-            -DLBM_ENABLE_IBM=OFF -DLBM_TIMING="$timing" \
-            > "$work_dir/lbm3d-analysis-${timing}-config.log" 2>&1
-        "$cmake_bin" --build "$build_dir" --target lbm3d_tgv3d --parallel 4 \
-            > "$work_dir/lbm3d-analysis-${timing}-build.log" 2>&1
-    done
-    source_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["project_commit"])' "$bundle_dir/manifest.json")
-    python3 "$project_src/Benchmarks/TGV3D/run_p1.py" \
-        --baseline "$work_dir/baseline-build-3d/ilbmrex_baseline" \
-        --baseline-timed "$work_dir/baseline-timed-3d/ilbmrex_baseline" \
-        --modular "$work_dir/lbm3d-analysis-OFF/lbm3d_tgv3d" \
-        --modular-timed "$work_dir/lbm3d-analysis-ON/lbm3d_tgv3d" \
-        --analyzer "$work_dir/baseline-build-3d/tgv3d_analyze" \
-        --comparator "$work_dir/lbm3d-build-3d/lbm_compare" \
-        --source-version "$source_version" \
-        --work "$work_dir/full-p1" \
-        > "$work_dir/full-p1.log" 2>&1
-    tail -3 "$work_dir/full-p1.log"
-fi

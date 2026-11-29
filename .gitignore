@@ -37,3 +37,6 @@ Backtrace.*
 # Python caches
 __pycache__/
 .ipynb_checkpoints/
+
+# Finder metadata
+.DS_Store
