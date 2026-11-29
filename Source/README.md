@@ -7,8 +7,9 @@
 | 模块 | 职责 |
 | --- | --- |
 | `LBM3D/D3Q19.H`、`LBM3D/Equilibrium.H` | 固定速度集与二阶平衡态 |
-| `Solver/Driver.cpp` | 初始化、步循环、停止条件与间隔质量日志 |
-| `LBM3D/LBM3D.cpp`、`LBM3D/Initialization.cpp`、`LBM3D/AdvanceAA.cpp` | 物理参数、单层状态与 AA 单步推进 |
+| `Solver/Driver.cpp` | 步循环、停止条件与间隔质量日志 |
+| `LBM3D/InitializeState.cpp` | D3Q19 设备数据、网格与场分配、案例宏观场初始化和平衡态分布函数初始化 |
+| `LBM3D/LBM3D.cpp`、`LBM3D/AdvanceAA.cpp` | 物理参数、单层状态与 AA 单步推进 |
 | `LBM3D/HaloExchange.cpp` | 同层分布函数的紧凑 MPI/GPU 交换 |
 | `LBM3D/ProblemInit.H` | 案例初始场回调接口 |
 | `Benchmarks/TGV3D/` | 初始场、在线指标与无全场回归 |

@@ -23,7 +23,7 @@ include(AMReXTargetHelpers)
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
     Source/LBM3D/LBM3D.cpp
-    Source/LBM3D/Initialization.cpp
+    Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/HaloExchange.cpp)
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
