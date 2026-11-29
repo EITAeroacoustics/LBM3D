@@ -22,16 +22,15 @@ include(AMReXTargetHelpers)
 
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
-    Source/Solver/LBM3D.cpp
-    Source/Solver/LBM3DInit.cpp
-    Source/Solver/AdvanceAA.cpp
-    Source/Solver/HaloExchange.cpp)
+    Source/LBM3D/LBM3D.cpp
+    Source/LBM3D/LBM3DInit.cpp
+    Source/LBM3D/AdvanceAA.cpp
+    Source/LBM3D/HaloExchange.cpp)
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
 target_include_directories(lbm3d_solver
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 setup_target_for_cuda_compilation(lbm3d_solver)
 
 add_executable(lbm3d
@@ -49,7 +48,6 @@ add_executable(lbm3d_tgv3d_summary EXCLUDE_FROM_ALL
     Benchmarks/TGV3D/field_summary.cpp
     Benchmarks/TGV3D/ProblemInit.cpp)
 target_include_directories(lbm3d_tgv3d_summary PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
 target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_tgv3d_summary)

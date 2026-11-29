@@ -6,10 +6,11 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| `LBM/D3Q19.H`、`LBM/Equilibrium.H` | 固定速度集与二阶平衡态 |
+| `LBM3D/D3Q19.H`、`LBM3D/Equilibrium.H` | 固定速度集与二阶平衡态 |
 | `Solver/Driver.cpp` | 初始化、步循环、停止条件与间隔质量日志 |
-| `Solver/LBM3D*.cpp`、`Solver/AdvanceAA.cpp` | 物理参数、单层状态与 AA 单步推进 |
-| `Solver/HaloExchange.cpp` | 同层分布函数的紧凑 MPI/GPU 交换 |
+| `LBM3D/LBM3D*.cpp`、`LBM3D/AdvanceAA.cpp` | 物理参数、单层状态与 AA 单步推进 |
+| `LBM3D/HaloExchange.cpp` | 同层分布函数的紧凑 MPI/GPU 交换 |
+| `LBM3D/ProblemInit.H` | 案例初始场回调接口 |
 | `Benchmarks/TGV3D/` | 初始场、在线指标与无全场回归 |
 
 主程序初始化和结束 AMReX；`lbm3d::Driver` 构造 `lbm3d::LBM3D`，并在 `Run()` 中初始化场和执行运行控制。案例在构造 Driver 前验证自身参数，并用 `lbm3d::ProblemInit` 回调提供初始场。TGV 计时与场摘要作为 `Driver::Run()` 的回调留在案例程序，不进入求解器核心。`LBM3D` 继承 AMReX `AmrMesh` 管理网格切分和分配，当前只创建 level 0；步数、时间步长和物理场均直接保存为单层状态。一份分布函数 `MultiFab` 有 19 个 FP64 分量和一层 ghost；一份宏观量 `MultiFab` 保存密度、三维速度，没有 ghost。D3Q19 权重在设备端为 FP64，离散方向保持整数。初始化只写有效单元。AA 偶步在本地反向存储碰撞结果并填充 ghost；奇步从邻居读取、碰撞后向邻居位置散布，再将写入 ghost 的结果送回拥有有效单元的进程。`IsAAFlipped()` 从已完成步数的奇偶性推算分布函数解释，不另存一份状态。
