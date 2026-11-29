@@ -2,7 +2,7 @@
 
 当前求解器只运行三维 D3Q19、FP64、AA 存储的单层全周期 TGV。初始场默认 `tgv.U0=0.02`、`physics.nu=0.06`；`tgv.U0=0` 可用于静止场检查。主程序为 `lbm3d`；`lbm3d_tgv3d_summary` 在线统计密度、速度和 19 个分布函数分量，不写全场。
 
-`inputs_physics_64` 是基础输入；`inputs_physics_128`、`inputs_strong_*`、`inputs_weak_*` 和 `inputs_capacity_*` 分别用于精度、扩展与容量。`make_inputs.py` 从基础输入生成其他网格。已验证的 P1 双精度标量与 23 分量紧凑场摘要保存在 [reference_p1_fp64.json](reference_p1_fp64.json)，供当前精度回归直接对照。
+`inputs_physics_64` 是基础输入；`inputs_physics_128`、`inputs_strong_*` 和 `inputs_weak_*` 分别用于精度与扩展。容量脚本调用 `make_inputs.py` 动态生成目标网格输入。已验证的 P1 双精度标量与 23 分量紧凑场摘要保存在 [reference_p1_fp64.json](reference_p1_fp64.json)，供当前精度回归直接对照。
 
 ```sh
 cmake --build /path/to/lbm3d-build --target lbm3d_tgv3d_summary

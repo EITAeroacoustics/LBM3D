@@ -1,8 +1,6 @@
 """Compare compact final-field statistics without writing full fields."""
 
-import argparse
 import hashlib
-import json
 import math
 import os
 import re
@@ -84,77 +82,3 @@ def run(binary: Path, inputs: Path, root: Path, ranks: int,
             "halo_exchange_active": halo_send is not None,
             "rank0_halo_send_values": int(halo_send.group(1)) if halo_send else None,
             "fields": summaries}
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("baseline_binary", type=Path)
-    parser.add_argument("optimized_binary", type=Path)
-    parser.add_argument("input", type=Path)
-    parser.add_argument("run_root", type=Path)
-    parser.add_argument("report", type=Path)
-    parser.add_argument("--mpirun", default="mpirun")
-    parser.add_argument("--mpi-options", default="")
-    parser.add_argument("--rank-wrapper", type=Path)
-    parser.add_argument("--common-option", action="append", default=[])
-    parser.add_argument("--baseline-option", action="append", default=[])
-    parser.add_argument("--optimized-option", action="append", default=[])
-    parser.add_argument("--expected-fields", type=int, default=23)
-    parser.add_argument("--steps", type=int, default=10)
-    parser.add_argument("--require-halo-exchange", action="store_true")
-    args = parser.parse_args()
-    if args.expected_fields < 1:
-        parser.error("--expected-fields must be positive")
-    if args.steps < 1:
-        parser.error("--steps must be positive")
-    binaries = {"baseline": args.baseline_binary.resolve(),
-                "optimized": args.optimized_binary.resolve()}
-    inputs = args.input.resolve()
-    runs = {}
-    for ranks in CONFIGS:
-        pair = {}
-        for name, binary in binaries.items():
-            print(f"running {name} on {ranks} GPU(s)", flush=True)
-            pair[name] = run(binary, inputs, args.run_root / f"{ranks}gpu" / name,
-                             ranks, args.mpirun, args.mpi_options,
-                             args.rank_wrapper.resolve() if args.rank_wrapper else None,
-                             [*args.common_option,
-                              *(args.optimized_option if name == "optimized"
-                                else args.baseline_option)], args.expected_fields,
-                             args.steps)
-        if args.require_halo_exchange:
-            if pair["baseline"]["halo_exchange_active"]:
-                raise RuntimeError(f"baseline unexpectedly used halo exchange on {ranks} GPU(s)")
-            if not pair["optimized"]["halo_exchange_active"]:
-                raise RuntimeError(f"halo exchange was inactive on {ranks} GPU(s)")
-            if ranks > 1 and not pair["optimized"]["rank0_halo_send_values"]:
-                raise RuntimeError(f"halo exchange sent no remote values on {ranks} GPU(s)")
-        pair["summary_equal"] = pair["baseline"]["fields"] == pair["optimized"]["fields"]
-        pair["max_numeric_abs_diff"] = max_numeric_difference(
-            pair["baseline"]["fields"], pair["optimized"]["fields"])
-        pair["passed"] = pair["summary_equal"]
-        runs[str(ranks)] = pair
-        print(f"  summary_equal={pair['summary_equal']} passed={pair['passed']}", flush=True)
-    report = {"input_sha256": sha256(inputs),
-              "binary_sha256": {name: sha256(path) for name, path in binaries.items()},
-              "common_options": args.common_option,
-              "baseline_options": args.baseline_option,
-              "optimized_options": args.optimized_option,
-              "expected_fields": args.expected_fields,
-              "steps": args.steps,
-              "runs": runs}
-    optimized = [runs[str(ranks)]["optimized"]["fields"]
-                 for ranks in CONFIGS]
-    cross_rank_hashes_equal = all(
-        {field: values[4:] for field, values in fields.items()} ==
-        {field: values[4:] for field, values in optimized[0].items()}
-        for fields in optimized[1:])
-    report["optimized_cross_rank_hashes_equal"] = cross_rank_hashes_equal
-    args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, indent=2) + "\n")
-    if not all(pair["passed"] for pair in runs.values()):
-        raise SystemExit("final-field summary comparison failed; see report")
-
-
-if __name__ == "__main__":
-    main()
