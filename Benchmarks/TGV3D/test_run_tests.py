@@ -18,7 +18,7 @@ class TestTgvAgent(unittest.TestCase):
     def args(summary_binary=None):
         return SimpleNamespace(
             summary_binary=summary_binary, timing_binary=None,
-            baseline_summary_binary=None, summary_build_dir=None,
+            summary_build_dir=None,
             timing_build_dir=None, rank_wrapper=None, mpirun="mpirun",
             mpi_options="", cmake="cmake", stability_seconds=600)
 

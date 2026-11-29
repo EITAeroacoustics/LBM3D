@@ -1,6 +1,6 @@
 import unittest
 
-from check_precision_no_fields import parse_metric
+from tgv_precision import parse_metric
 
 
 class MetricTimeTest(unittest.TestCase):

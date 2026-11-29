@@ -14,7 +14,7 @@ import subprocess
 import time
 from pathlib import Path
 
-import check_precision_no_fields as precision
+import tgv_precision as precision
 
 
 HERE = Path(__file__).resolve().parent

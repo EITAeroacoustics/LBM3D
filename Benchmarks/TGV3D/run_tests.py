@@ -1,7 +1,7 @@
 """Versioned, no-field TGV3D test entry point (T-01/T-02).
 
 Write plan.json before touching a GPU.  Every selected check ends as passed,
-failed, or not_run; a missing binary, GPU, or baseline is never a pass.
+failed, or not_run; a missing binary or GPU is never a pass.
 Existing case drivers retain the numerical and timing definitions.
 """
 
@@ -21,21 +21,21 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-import check_precision_no_fields as precision
+import tgv_precision as precision
 import compare_field_summary as summary
 import probe_single_gpu_capacity as capacity
 import run_strong
 import run_weak
 
 
-VERSION = "1.1"
+VERSION = "1.2"
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[1]
 CONFIG_PATH = HERE / "test_config.json"
 CONFIG = json.loads(CONFIG_PATH.read_text())
 P1_COMMIT = CONFIG["p1_reference_commit"]
 QUICK = ("build_summary", "quick_precision", "compact_even", "compact_odd")
-FULL = (*QUICK, "build_timing", "full_precision", "capacity", "strong",
+FULL = (*QUICK, "build_timing", "capacity", "strong",
         "weak", "scaling", "stability")
 MASS_TOL = precision.LIMITS["fp64"]["mass"]
 
@@ -126,12 +126,13 @@ def gpu_inventory() -> dict:
 
 def environment(args: argparse.Namespace) -> dict:
     binaries = {name: binary_identity(getattr(args, name)) for name in
-                ("summary_binary", "timing_binary", "baseline_summary_binary")}
+                ("summary_binary", "timing_binary")}
     inputs = {path.name: sha256(path) for path in
               [*(HERE / f"inputs_physics_{n}" for n in (64, 128)),
                HERE / "inputs_strong_512", HERE / "inputs_strong_256",
                *(HERE / f"inputs_weak_512_{n}gpu" for n in (1, 2, 4)),
-               HERE / "reference_physics.csv"]}
+               HERE / "reference_physics.csv",
+               HERE / "reference_p1_fp64.json"]}
     return {"host": platform.node(), "python": platform.python_version(),
             "utc": datetime.now(timezone.utc).isoformat(),
             "git": git_identity(), "binaries": binaries, "inputs_sha256": inputs,
@@ -166,8 +167,6 @@ def script_command(script: str, *parts: str) -> list[str]:
 def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]:
     summ = str(args.summary_binary) if args.summary_binary else "SUMMARY_BINARY"
     timed = str(args.timing_binary) if args.timing_binary else "TIMING_BINARY"
-    base = (str(args.baseline_summary_binary) if args.baseline_summary_binary
-            else "BASELINE_SUMMARY_BINARY")
     tool_options = ["--mpirun", args.mpirun, "--mpi-options", args.mpi_options]
     if args.rank_wrapper:
         tool_options += ["--rank-wrapper", str(args.rank_wrapper)]
@@ -183,9 +182,6 @@ def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]
                             for n in CONFIG["precision"]["grids"]
                             for t in CONFIG["precision"]["physical_times"]],
         "compact_even": [], "compact_odd": [],
-        "full_precision": [script_command("check_precision_no_fields.py",
-                             base, summ, str(root / "full_precision"),
-                             "--candidate-precision", "fp64")],
         "capacity": [script_command("probe_single_gpu_capacity.py", summ,
                         str(HERE), str(root / "capacity"),
                         str(root / "capacity.json"), "--n",
@@ -239,7 +235,7 @@ def make_plan(args: argparse.Namespace, root: Path, inventory: dict) -> dict:
                   "--mode", args.mode, "--run-root", str(root) + "-retry"]
         if task != "scaling":
             replay += ["--only", task]
-        for name in ("summary_binary", "timing_binary", "baseline_summary_binary",
+        for name in ("summary_binary", "timing_binary",
                      "summary_build_dir", "timing_build_dir", "rank_wrapper"):
             value = getattr(args, name)
             if value is not None:
@@ -265,9 +261,9 @@ def make_plan(args: argparse.Namespace, root: Path, inventory: dict) -> dict:
             "source_commit": inventory["git"]["commit"],
             "hardware_scope": "4 x Tesla V100-SXM2-32GB; GPU maps 0 / 0,2 / 0,1,2,3",
             "reference": {"historical_commit": P1_COMMIT,
-                          "baseline_binary_commit_verified": False,
-                          "physics": "reference_physics.csv"},
-            "criteria": {"physics": "nine frozen P1 checks on 64^3 and 128^3",
+                          "physics": "reference_physics.csv",
+                          "fields": "reference_p1_fp64.json"},
+            "criteria": {"physics": "nine frozen P1 checks and 23-component P1 field summaries on 64^3 and 128^3",
                          "compact": "23 positive/finite FP64 components; equal coordinate fingerprints across 1/2/4 GPU, numeric absolute difference <=1e-9; 10 and 11 steps",
                          "capacity": "536^3 >150M, 10-step pilot and >=100 steps, positive finite online diagnostics and measured peak GPU memory",
                          "scaling": "strong 512^3 total, weak 512^3 per GPU; three repeats per 1/2/4 GPU, 100 warmup + 500 timed steps; strong T1/(N*TN), weak T1/TN, each 2/4 GPU efficiency >0.85",
@@ -306,10 +302,12 @@ def quick_precision(args: argparse.Namespace, root: Path) -> dict:
                 "runs": runs}
     checks = precision.physics_checks(runs, precision.LIMITS["fp64"])
     reference_checks = precision.reference_checks(runs)
-    passed = all(checks.values()) and all(row["passed"] for row in
-                                               reference_checks.values())
+    field_checks = precision.field_reference_checks(runs)
+    passed = (all(checks.values()) and field_checks["passed"] and
+              all(row["passed"] for row in reference_checks.values()))
     return {"status": "passed" if passed else "failed", "runs": runs,
             "physics_checks": checks, "reference_checks": reference_checks,
+            "field_reference_checks": field_checks,
             "classification": "P1 strict FP64"}
 
 
@@ -446,7 +444,6 @@ def prerequisite(task: str, args: argparse.Namespace, inventory: dict) -> str | 
     if task == "scaling":
         return None
     required = ("timing_binary",) if task in ("strong", "weak") else (
-        "baseline_summary_binary", "summary_binary") if task == "full_precision" else (
         "summary_binary",)
     for name in required:
         if not binaries[name]["available"]:
@@ -461,7 +458,7 @@ def prerequisite(task: str, args: argparse.Namespace, inventory: dict) -> str | 
         if not inventory["mpi"]["available"]:
             return "MPI launcher unavailable"
         return v100_resources(inventory, (0, 1, 2, 3), args.max_gpu_used_mib)
-    if task in ("quick_precision", "full_precision", "capacity", "stability"):
+    if task in ("quick_precision", "capacity", "stability"):
         return v100_resources(inventory, (0,), args.max_gpu_used_mib)
     return None
 
@@ -495,8 +492,7 @@ def check_task(task: str, args: argparse.Namespace, root: Path) -> dict:
         return stability(args, root)
     command = commands(args, root)[task][0]
     result = run_script(command, root / f"{task}.log")
-    report_path = {"full_precision": root / "full_precision" / "report.json",
-                   "capacity": root / "capacity.json", "strong": root / "strong.json",
+    report_path = {"capacity": root / "capacity.json", "strong": root / "strong.json",
                    "weak": root / "weak.json"}.get(task)
     if task == "scaling":
         try:
@@ -511,18 +507,7 @@ def check_task(task: str, args: argparse.Namespace, root: Path) -> dict:
         result["report"] = str(report_path)
         result["report_sha256"] = sha256(report_path)
         report = json.loads(report_path.read_text())
-        if task == "full_precision":
-            result["classification"] = report["status"]
-            passed = report["status"] == "passed"
-            hashes = {variant: {case["binary_sha256"]
-                        for grid in runs.values() for case in grid.values()}
-                      for variant, runs in report["runs"].items()}
-            passed &= (hashes.get("baseline") ==
-                       {sha256(args.baseline_summary_binary)} and
-                       hashes.get("candidate") == {sha256(args.summary_binary)})
-            result["run_binary_hashes"] = {name: sorted(values)
-                                            for name, values in hashes.items()}
-        elif task == "capacity":
+        if task == "capacity":
             passed = report["status"] == "passed"
             result["peak_mib"] = [row.get("gpu_peak_mib") for row in
                                    report.get("runs", [])]
@@ -558,7 +543,9 @@ def markdown(plan: dict, report: dict) -> str:
         reference = quick["reference_checks"]
         lines += ["", f"Online physics: {sum(physics.values())}/{len(physics)} "
                   f"P1 checks; {sum(row['passed'] for row in reference.values())}/"
-                  f"{len(reference)} scalar reference checks."]
+                  f"{len(reference)} scalar reference checks; "
+                  f"23-component P1 field reference: "
+                  f"{quick['field_reference_checks']['passed']}."]
     cap = tasks.get("capacity", {})
     if cap.get("peak_mib"):
         lines += ["", "536³ capacity GPU peak MiB (pilot, sustained): " +
@@ -597,7 +584,6 @@ def main() -> None:
     parser.add_argument("--run-root", type=Path, required=True)
     parser.add_argument("--summary-binary", type=Path)
     parser.add_argument("--timing-binary", type=Path)
-    parser.add_argument("--baseline-summary-binary", type=Path)
     parser.add_argument("--summary-build-dir", type=Path)
     parser.add_argument("--timing-build-dir", type=Path)
     parser.add_argument("--mpirun", default="mpirun")
@@ -627,7 +613,7 @@ def main() -> None:
         parser.error("full acceptance stability duration cannot be shortened")
     if args.max_gpu_used_mib < 0:
         parser.error("--max-gpu-used-mib must be nonnegative")
-    for name in ("summary_binary", "timing_binary", "baseline_summary_binary",
+    for name in ("summary_binary", "timing_binary",
                  "summary_build_dir", "timing_build_dir", "rank_wrapper"):
         value = getattr(args, name)
         if value is not None:
@@ -651,10 +637,6 @@ def main() -> None:
     write_json(root / "plan.json", plan)
     report = {"schema_version": 1, "agent_version": VERSION,
               "mode": args.mode, "status": "not_run", "tasks": plan["tasks"],
-              "baseline_binary_provenance": {
-                  "source_commit_verified": False,
-                  "scope": "supplied FP64 P1 diagnostic build; source relationship not proven by SHA-256",
-                  "sha256": inventory["binaries"]["baseline_summary_binary"].get("sha256")},
               "plan": str(root / "plan.json"), "environment": str(root / "environment.json")}
     write_json(root / "result.json", report)
     for task in report["tasks"]:
@@ -663,7 +645,7 @@ def main() -> None:
             continue
         past = {row["id"]: row for row in report["tasks"]}
         if (task["id"] in ("quick_precision", "compact_even", "compact_odd",
-                           "full_precision", "capacity", "stability") and
+                           "capacity", "stability") and
             past["build_summary"]["status"] == "failed"):
             task["reason"] = "summary build failed"
             continue
@@ -672,8 +654,8 @@ def main() -> None:
             task["reason"] = "timing build failed"
             continue
         if (task["id"] == "capacity" and
-            past["full_precision"]["status"] == "failed"):
-            task["reason"] = "full precision failed"
+            past["quick_precision"]["status"] == "failed"):
+            task["reason"] = "precision check failed"
             continue
         if task["id"] == "scaling" and not all(
                 row["status"] == "passed" for row in report["tasks"] if

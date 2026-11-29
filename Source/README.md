@@ -1,6 +1,6 @@
 # LBM3D 求解器
 
-当前构建只运行三维 CUDA、MPI、FP64、D3Q19、单层全周期 TGV，分布函数采用 Alternating Access（AA）。构建时检查 AMReX 的三维、MPI、CUDA 和双精度配置。上游 iLBMReX/AMReX 源码和 P1 历史验收记录保留原貌。
+当前构建只运行三维 CUDA、MPI、FP64、D3Q19、单层全周期 TGV，分布函数采用 Alternating Access（AA）。构建时检查 AMReX 的三维、MPI、CUDA 和双精度配置。
 
 源码中的 `amrex::Gpu` 是 AMReX 的内存、复制与同步接口；`ParallelFor` 和 `AMREX_GPU_DEVICE` 也是 AMReX 的并行接口。当前后端由构建时选用的 CUDA 版 AMReX 决定，求解器源码不直接调用 CUDA 运行时 API。
 
@@ -16,7 +16,7 @@
 
 `LBM3D` 按当前全周期路线用域尺寸构造 AMReX `Periodicity`；`HaloExchange` 只接收这一索引空间通信拓扑。它用 AMReX `getFB(IntVect(1), periodicity)` 确定 FAB 交叠、跨域映射和进程归属，再按 D3Q19 方向裁剪到实际读写的界面数据。构造时缓存分布函数的 FAB 地址和 GPU 标签，因此交换对象的整个生命周期内不能重新定义该 `MultiFab`。MPI 缓冲区只发送 FP64 分布函数值；方向和法向由双方推算。AA 正向填充与反向散布共用打包、收发与同步流程，没有双缓冲 Pull 模式。
 
-AMReX 内置 `FillBoundary` 可完成偶步 ghost 填充，但不能按分量裁剪单侧界面；`SumBoundary` 对 ghost 做加法，不符合奇步覆盖语义。[接口评估](../Reports/Performance/amrex-aa-halo-api-20261129.md)说明保留这一小层方向性通信的依据。
+AMReX 内置 `FillBoundary` 可完成偶步 ghost 填充，但不能按分量裁剪单侧界面；`SumBoundary` 对 ghost 做加法，不符合奇步覆盖语义。因此保留 `HaloExchange` 处理紧凑界面通信。
 
 输入指定 `physics.nu`、三向等距网格、步数和全周期几何；TGV 案例另用 `tgv.U0` 设置初始振幅。AA 是唯一存储路线，无需存储路线参数。非周期几何会报错；当前代码没有体积源、IBM、重网格、重启或全场 plotfile/checkpoint 的实现。TGV 摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线质量、动能、正性和有限性指标。首步、末步以及 `lbm3d.mass_check_interval` 指定的间隔检查并记录全局质量；其余步不写进度日志。
 
@@ -30,4 +30,4 @@ cmake --build build/lbm3d --parallel 4
 build/lbm3d/lbm3d Benchmarks/TGV3D/inputs_physics_64
 ```
 
-TGV 输入与回归见 [Benchmarks/TGV3D/](../Benchmarks/TGV3D/)；上游来源与许可见 [UPSTREAM.md](UPSTREAM.md)。
+TGV 输入与回归见 [Benchmarks/TGV3D/](../Benchmarks/TGV3D/)。
