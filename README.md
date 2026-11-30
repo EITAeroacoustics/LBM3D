@@ -1,9 +1,9 @@
 # LBM3D
 
-本项目开发面向 Ma<0.3 的三维 CUDA 格子玻尔兹曼求解器。LBM3D 固定采用 D3Q19，以独立安装的 AMReX 管理网格、并行和 GPU 执行。
+LBM3D 是面向三维低马赫流动的 CUDA/MPI 求解器。当前可运行案例为单层全周期 Taylor–Green 涡（TGV）；数值核心固定采用 D3Q19、二阶平衡态、BGK 碰撞和原地 AA 流移，AMReX 负责网格分块与 GPU 并行。
 
-第一阶段三维 TGV 基线已验收；当前构建只保留全周期 TGV 的 FP64 AA 路线，不包含双缓冲 Pull、物理壁面或 IBM。后续开发再分别处理静态局部加密、局部时间推进和 VLES；旋翼算例在求解器开发完成后启动。
+计算使用 FP64。分布函数默认以 FP64 存储；独立编译选项 `LBM_DISTRIBUTION_FP32=ON` 可启用实验性的 FP32 静止平衡态偏差存储。该混合精度构建尚未通过 P1 严格精度判据，不能替代默认构建。当前不包含非周期边界、IBM、局部加密或 VLES。
 
-项目定位与验收口径见[项目目标](项目目标.md)，待办和依赖见[实施任务](LBM3D实施任务.md)，当前模块与构建方法见[求解器说明](Source/README.md)。
+从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；具体命令与模块说明见[求解器说明](Source/README.md)。TGV 输入和运行方法见[案例说明](Benchmarks/TGV3D/README.md)，测试入口、混合精度对照和单卡容量结果见[测试说明](Benchmarks/TGV3D/TESTS.md)。
 
-使用 `git clone https://github.com/EITAeroacoustics/LBM3D.git` 获取源码。根目录 CMake 构建 `lbm3d`，要求独立安装的三维 CUDA、MPI、FP64 版 AMReX。P1 双精度计算结果的标量与紧凑场摘要保存在 [TGV 对照数据](Benchmarks/TGV3D/reference_p1_fp64.json)，供现行精度回归使用。
+[项目目标](项目目标.md)记录后续能力规划，[实施任务](LBM3D实施任务.md)记录依赖与验收条件。冻结的 P1 双精度标量和紧凑场对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。

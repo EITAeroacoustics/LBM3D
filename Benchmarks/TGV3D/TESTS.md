@@ -51,12 +51,13 @@ python3 Benchmarks/TGV3D/T00_tgv_suite.py \
 ```sh
 python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
   /path/to/lbm3d_tgv3d_summary Benchmarks/TGV3D /path/to/new-capacity-run \
-  --min-n 536 --max-n 560 --step-n 8 --steps 100 --gpu-index 0
+  --min-n 536 --max-n 600 --step-n 8 --steps 100 --gpu-index 0 \
+  --arena-init-size 0 --max-grid-size 64
 ```
 
 脚本按网格边长递增测试，每档先运行 10 步，再以新进程运行至少 100 步，复用 `T02_capacity_gate.py` 的 FP64、AA、无常驻宏观场、质量、正性、在线诊断、峰值显存和无全场输出判据。默认要求测试前 GPU 已用显存不超过 1024 MiB；`--plan-only` 只列出将测试的网格。`capacity_search.json` 记录最大通过网格和第一个未通过网格；若整个范围通过，需增大 `--max-n` 才能找到失败边界。该结果只说明给定二进制、GPU、空闲显存、网格配置和步数下的最大已验证规模，不等同于硬件的绝对上限。
 
-最大容量搜索使用 `--arena-init-size 0` 关闭 AMReX Arena 的初始预申请；`--max-grid-size` 可比较不同网格块大小，混合精度构建另传 `--f-bytes 4`。2026-11-30 在各自独占的 V100-SXM2-32GB 上，固定一 MPI 进程、一层 ghost、`blocking_factor=8`、每档 10 步预检和独立 100 步运行，按边长 8 格递增得到：
+本机 AMReX 26.11 默认给 Arena 预申请约 75% GPU 显存。最大容量搜索使用 `--arena-init-size 0` 取消初始预申请，运行时仍由 Arena 按需分配；`--max-grid-size` 可比较网格块大小，混合精度构建另传 `--f-bytes 4`。2026-11-30 在各自独占的 V100-SXM2-32GB 上，固定一 MPI 进程、一层 ghost、`blocking_factor=8`、每档 10 步预检和独立 100 步运行，按边长 8 格递增得到：
 
 | 存储 | `max_grid_size` | 最大通过规模 | 格点数 | 通过规模峰值 | 下一档及结果 |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -80,6 +81,4 @@ python3 Benchmarks/TGV3D/T07_mixed_precision.py \
 
 容量脚本可用 `--f-bytes 4` 检查混合精度构建，计算精度仍用默认 `--real-bytes 8`。在线诊断输出物理分布函数与 FP64 宏观量，不写全场文件。
 
-2026-11-30 在 V100-SXM2-32GB 上的实验结果：默认 FP64 构建通过 P1 严格对照；FP32 偏差存储构建完成 64³/128³ 相同时刻测试，但初始场最大误差为 `6.14e-10`，超过 FP64 的 `1e-12` 门槛，23 分量摘要的最坏 P1 比值为 `3.43`，因此不视为通过 P1。六个标量参考检查、质量守恒、能量衰减和有限性检查通过；512³ 到物理时刻 64 的平均动能与 FP64 对照相差约 `7.72e-10`（相对值），原 FP64 初始场门槛仍未通过。1/2/4 卡的偶步和奇步紧凑场一致性检查通过。单卡 608³（224,755,712 格点）通过 10 步预检与 100 步运行，设备显存峰值 `24,699 MiB`，没有全场输出。该路线保持实验性，不替代默认 FP64 构建。
-
-单卡 608³、`max_grid_size=64` 时，19 分量 FP32 有效区约 `16,290 MiB`，一层完整 MultiFab ghost 约 `1,661 MiB`，合计 `17,951 MiB`。该运行没有跨 MPI 进程的收发缓冲；AMReX Arena 报告最高使用 `17,989 MB`、最高分配 `24,375 MB`。本机 AMReX 26.11 默认预申请约 75% 的 GPU 显存。另做 10 步容量探测：`amrex.the_arena_init_size=0` 时峰值为 `19,539 MiB`；再设 `amr.max_grid_size=128` 时为 `17,631 MiB`，对应理论分布函数含 ghost 约 `17,107 MiB`。上述 100 步容量边界进一步验证了这两项参数对可运行规模的影响；`max_grid_size=128` 的性能仍需单独计时。`T02_capacity_gate.py` 的 `--arena-init-size` 和 `--max-grid-size` 可复现配置。
+2026-11-30 的独立精度对照中，默认 FP64 构建通过 P1 严格判据；FP32 偏差存储构建的初始场最大误差为 `6.14e-10`，超过 `1e-12` 门槛，23 分量摘要的最坏 P1 比值为 `3.43`，因此未通过 P1。混合构建的六个标量参考检查、质量、能量衰减和有限性检查通过；512³ 在物理时刻 64 的平均动能与 FP64 相差约 `7.72e-10`（相对值），1/2/4 卡偶步和奇步紧凑场一致性检查通过。容量结果只说明可运行规模，不改变精度验收结论。
