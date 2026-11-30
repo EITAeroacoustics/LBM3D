@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 project(LBM3D LANGUAGES CXX)
 
 option(LBM_TIMING "Measure synchronized TGV steps 101-600" OFF)
-option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" OFF)
+option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)

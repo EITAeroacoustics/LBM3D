@@ -78,7 +78,7 @@ def cache_options(binary: Path | None) -> dict:
     if not cache.is_file():
         return {}
     names = ("AMReX_DIR", "CMAKE_BUILD_TYPE", "CMAKE_CUDA_COMPILER",
-             "CMAKE_CXX_COMPILER", "LBM_TIMING")
+             "CMAKE_CXX_COMPILER", "LBM_DISTRIBUTION_FP32", "LBM_TIMING")
     options = {name: line.split("=", 1)[1]
                for line in cache.read_text(errors="replace").splitlines()
                for name in names if line.startswith(name + ":")}
@@ -99,6 +99,21 @@ def binary_identity(path: Path | None) -> dict:
 def expected_binary(path: Path | None, target: str) -> bool:
     return (path is not None and path.name == target and path.is_file() and
             os.access(path, os.X_OK))
+
+
+def fp64_cache_issue(build_dir: Path) -> str | None:
+    cache = build_dir / "CMakeCache.txt"
+    if not cache.is_file():
+        return "FP64 CMake cache unavailable"
+    option = next(
+        (
+            line.split("=", 1)[1]
+            for line in cache.read_text(errors="replace").splitlines()
+            if line.startswith("LBM_DISTRIBUTION_FP32:")
+        ),
+        None,
+    )
+    return None if option == "OFF" else "T00 requires LBM_DISTRIBUTION_FP32=OFF"
 
 
 def gpu_inventory() -> dict:
@@ -188,7 +203,7 @@ def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]
                         str(CONFIG["capacity"]["grid"]), "--steps",
                         str(CONFIG["capacity"]["sustained_steps"]),
                         "--mass-rel-tol",
-                        str(MASS_TOL), "--real-bytes", "8")],
+                        str(MASS_TOL), "--real-bytes", "8", "--f-bytes", "8")],
         "strong": [script_command("T04_strong_scaling.py", timed,
                        str(HERE / "inputs_strong_512"), str(root / "strong"),
                        str(root / "strong.json"), "--repeats",
@@ -369,8 +384,13 @@ def stability(args: argparse.Namespace, root: Path) -> dict:
     log = log_path.read_text(errors="replace")
     match = re.search(r"LBM wall time limit reached after ([0-9.eE+-]+) s at step (\d+)", log)
     steps = int(match.group(2)) if match else 0
-    assessment = (capacity.assess_log(log, 256, steps, MASS_TOL, 8,
-                                      require_online=True) if steps else None)
+    assessment = (
+        capacity.assess_log(
+            log, 256, steps, MASS_TOL, 8, require_online=True, distribution_bytes=8
+        )
+        if steps
+        else None
+    )
     fields = capacity.full_field_files(directory)
     problems = []
     if code:
@@ -433,12 +453,34 @@ def prerequisite(task: str, args: argparse.Namespace, inventory: dict) -> str | 
     binaries = inventory["binaries"]
     if task == "build_summary":
         if args.summary_build_dir:
-            return None if args.summary_build_dir.is_dir() else "summary CMake build directory unavailable"
+            return (
+                fp64_cache_issue(args.summary_build_dir)
+                if args.summary_build_dir.is_dir()
+                else "summary CMake build directory unavailable"
+            )
+        if (
+            args.summary_binary
+            and (args.summary_binary.parent / "CMakeCache.txt").is_file()
+        ):
+            issue = fp64_cache_issue(args.summary_binary.parent)
+            if issue:
+                return issue
         return (None if expected_binary(args.summary_binary, "lbm3d_tgv3d_summary")
                 else "executable lbm3d_tgv3d_summary unavailable")
     if task == "build_timing":
         if args.timing_build_dir:
-            return None if args.timing_build_dir.is_dir() else "timing CMake build directory unavailable"
+            return (
+                fp64_cache_issue(args.timing_build_dir)
+                if args.timing_build_dir.is_dir()
+                else "timing CMake build directory unavailable"
+            )
+        if (
+            args.timing_binary
+            and (args.timing_binary.parent / "CMakeCache.txt").is_file()
+        ):
+            issue = fp64_cache_issue(args.timing_binary.parent)
+            if issue:
+                return issue
         return (None if expected_binary(args.timing_binary, "lbm3d")
                 else "executable lbm3d unavailable")
     if task == "scaling":

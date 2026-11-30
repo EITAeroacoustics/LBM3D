@@ -48,7 +48,7 @@ def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
 
 class CapacityParserTest(unittest.TestCase):
     def assess(self, output: str, steps: int, online: bool) -> dict:
-        return assess_log(output, N, steps, 1.0e-8, 8, online)
+        return assess_log(output, N, steps, 1.0e-8, 8, online, 8)
 
     def test_pilot_accepts_final_scalar_and_field_summary(self):
         result = self.assess(log(10, online=False, final_minima=False), 10, False)

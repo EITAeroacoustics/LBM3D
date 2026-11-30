@@ -44,7 +44,7 @@ def main() -> None:
     parser.add_argument("--step-n", type=int, default=8)
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--gpu-index", type=int, default=0)
-    parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=8)
+    parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=4)
     parser.add_argument("--max-grid-size", type=int, default=64)
     parser.add_argument("--arena-init-size", type=int,
                         help="AMReX initial GPU arena size in bytes; use 0 for capacity search")

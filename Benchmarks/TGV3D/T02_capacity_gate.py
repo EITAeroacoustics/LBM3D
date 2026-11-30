@@ -77,7 +77,7 @@ def full_field_files(directory: Path) -> list[str]:
 
 def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
                real_bytes: int, require_online: bool,
-               distribution_bytes: int = 8) -> dict:
+               distribution_bytes: int = 4) -> dict:
     """Parse scalar evidence. Missing evidence never counts as a pass."""
     problems: list[str] = []
     missing: list[str] = []
@@ -316,7 +316,7 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--gpu-index", type=int, default=0)
     parser.add_argument("--real-bytes", type=int, choices=(4, 8), default=8)
-    parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=8)
+    parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=4)
     parser.add_argument("--max-grid-size", type=int, default=64)
     parser.add_argument("--arena-init-size", type=int,
                         help="AMReX initial GPU arena size in bytes; 0 disables preallocation")

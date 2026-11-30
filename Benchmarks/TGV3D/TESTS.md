@@ -1,6 +1,6 @@
 # TGV3D 测试
 
-`T00_tgv_suite.py`（版本 1.3）是 FP64 AA 的统一入口，冻结矩阵在 [test_config.json](test_config.json)。它先保存计划和环境快照，再逐项执行并写入 `result.json`、`report.md` 和日志；`not_run` 不算通过。混合精度另用 `T07_mixed_precision.py` 对照，不进入 FP64 验收。
+`T00_tgv_suite.py`（版本 1.3）是 FP64 AA 的统一入口，冻结矩阵在 [test_config.json](test_config.json)。运行前须在独立构建目录显式配置 `-DLBM_DISTRIBUTION_FP32=OFF`；入口会检查可用的 CMake 缓存并拒绝混合精度构建。它先保存计划和环境快照，再逐项执行并写入 `result.json`、`report.md` 和日志；`not_run` 不算通过。混合精度另用 `T07_mixed_precision.py` 对照，不进入 FP64 验收。
 
 ## 统一入口与判据
 
@@ -34,7 +34,7 @@ python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
   --arena-init-size 0 --max-grid-size 64
 ```
 
-最大容量搜索将 AMReX Arena 的**初始**预申请设为 0，运行时仍按需分配；本机 AMReX 26.11 默认初始预申请约 75% GPU 显存。混合精度构建增加 `--f-bytes 4`；`max_grid_size=128` 是单独标记的容量配置，默认仍为 64。每档先跑 10 步，再以新进程跑 100 步；结果只界定给定配置和边长步长下的最大已验证规模。
+最大容量搜索将 AMReX Arena 的**初始**预申请设为 0，运行时仍按需分配；本机 AMReX 26.11 默认初始预申请约 75% GPU 显存。`T02` 和 `T03` 默认按混合精度的 `--f-bytes 4` 检查；FP64 构建须显式传 `--f-bytes 8`。`max_grid_size=128` 是单独标记的容量配置，默认仍为 64。每档先跑 10 步，再以新进程跑 100 步；结果只界定给定配置和边长步长下的最大已验证规模。
 
 2026-11-30 的 1 进程、单卡 V100-SXM2-32GB 测试（`blocking_factor=8`，边长每档增加 8）：
 

@@ -5,7 +5,7 @@
 ## 当前范围
 
 - 只构建三维 CUDA/MPI。当前可运行物理案例为单层全周期 TGV；数值格式固定 D3Q19、二阶平衡态、BGK、原地 AA，目标 Ma<0.3。
-- 运算使用 FP64。默认以 FP64 `MultiFab` 存储物理分布函数；编译选项可改用同布局的 FP32 `fMultiFab`，且只存 `g_q=f_q-w_q`（全局静止平衡态 ρ₀=1、u=0）。混合精度尚未通过 P1 严格精度判据。
+- 运算使用 FP64。默认以 FP32 `fMultiFab` 存储 `g_q=f_q-w_q`（全局静止平衡态 ρ₀=1、u=0）；显式设置 `-DLBM_DISTRIBUTION_FP32=OFF` 可用 FP64 `MultiFab` 存储物理分布函数作对照。混合精度尚未通过 P1 严格精度判据。
 - 常驻一份 19 分量分布函数和一层 ghost；碰撞在格点局部计算宏观量，诊断按需归约，不常驻整场密度或速度。AA 奇偶步的物理方向和 ghost 时间语义必须明确。
 - 同层通信使用 `HaloExchange`，只交换所需方向的存储值。当前没有 Pull、双缓冲、非周期边界、IBM、体积源、局部加密或 VLES；不引入 CSoA 或旧输入兼容分支。
 - 默认 `max_grid_size=64`、`blocking_factor=8`。最大容量测试设 `amrex.the_arena_init_size=0`，网格块调整须单独标记，不改写默认配置。

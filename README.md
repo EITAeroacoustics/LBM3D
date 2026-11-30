@@ -2,7 +2,7 @@
 
 LBM3D 是面向三维低马赫流动的 CUDA/MPI 求解器。当前可运行案例为单层全周期 Taylor–Green 涡（TGV）；数值核心固定采用 D3Q19、二阶平衡态、BGK 碰撞和原地 AA 流移，AMReX 负责网格分块与 GPU 并行。
 
-计算使用 FP64。分布函数默认以 FP64 存储；独立编译选项 `LBM_DISTRIBUTION_FP32=ON` 可启用实验性的 FP32 静止平衡态偏差存储。该混合精度构建尚未通过 P1 严格精度判据，不能替代默认构建。当前不包含非周期边界、IBM、局部加密或 VLES。
+默认构建使用 FP64 运算、FP32 静止平衡态偏差存储；设置 `-DLBM_DISTRIBUTION_FP32=OFF` 可构建 FP64 分布函数对照。混合精度尚未通过 P1 严格精度判据，相关实验须明确标记精度状态。当前不包含非周期边界、IBM、局部加密或 VLES。
 
 从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；具体命令与模块说明见[求解器说明](Source/README.md)。TGV 输入和运行方法见[案例说明](Benchmarks/TGV3D/README.md)，测试入口、混合精度对照和单卡容量结果见[测试说明](Benchmarks/TGV3D/TESTS.md)。
 

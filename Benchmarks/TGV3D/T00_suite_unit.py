@@ -79,6 +79,23 @@ class TestTgvAgent(unittest.TestCase):
             self.assertEqual(report["tasks"][0]["binary"]["sha256"],
                              hashlib.sha256(binary.read_bytes()).hexdigest())
 
+    def test_fp64_suite_rejects_mixed_cmake_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            build_dir = Path(temporary)
+            cache = build_dir / "CMakeCache.txt"
+            cache.write_text("LBM_DISTRIBUTION_FP32:BOOL=ON\n")
+            self.assertEqual(
+                run_tests.fp64_cache_issue(build_dir),
+                "T00 requires LBM_DISTRIBUTION_FP32=OFF",
+            )
+            cache.write_text("LBM_DISTRIBUTION_FP32:BOOL=OFF\n")
+            self.assertIsNone(run_tests.fp64_cache_issue(build_dir))
+
+    def test_fp64_capacity_plan_sets_distribution_width(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            command = run_tests.commands(self.args(), Path(temporary))["capacity"][0]
+            self.assertEqual(command[command.index("--f-bytes") + 1], "8")
+
     def test_scaling_gate_is_strictly_above_85_percent(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
