@@ -45,6 +45,9 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--gpu-index", type=int, default=0)
     parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=8)
+    parser.add_argument("--max-grid-size", type=int, default=64)
+    parser.add_argument("--arena-init-size", type=int,
+                        help="AMReX initial GPU arena size in bytes; use 0 for capacity search")
     parser.add_argument("--max-gpu-used-mib", type=int, default=1024,
                         help="stop if another process occupies more GPU memory")
     parser.add_argument("--mass-rel-tol", type=float, default=1.0e-8)
@@ -54,6 +57,8 @@ def main() -> None:
         args.max_n % 8 or args.step_n < 8 or args.step_n % 8 or
         (args.max_n - args.min_n) % args.step_n or args.steps < 100 or
         args.gpu_index < 0 or args.max_gpu_used_mib < 0 or
+        args.max_grid_size < 8 or args.max_grid_size % 8 or
+        (args.arena_init_size is not None and args.arena_init_size < 0) or
         not math.isfinite(args.mass_rel_tol) or args.mass_rel_tol <= 0):
         parser.error("use multiples of 8, max-n >= min-n, steps >= 100, "
                      "and a positive mass tolerance")
@@ -63,6 +68,8 @@ def main() -> None:
             "pilot_steps": 10, "sustained_steps": args.steps,
             "gpu_index": args.gpu_index,
             "distribution_bytes": args.f_bytes,
+            "max_grid_size": args.max_grid_size,
+            "arena_init_size": args.arena_init_size,
             "max_gpu_used_mib": args.max_gpu_used_mib,
             "mass_relative_tolerance": args.mass_rel_tol}
     if args.plan_only:
@@ -110,7 +117,8 @@ def main() -> None:
                 result = capacity.run_stage(
                     binary, case_dir, run_dir, stage, n, steps,
                     args.gpu_index, binary_hash, args.mass_rel_tol, 8,
-                    args.f_bytes)
+                    args.f_bytes, args.max_grid_size,
+                    args.arena_init_size)
             except (OSError, subprocess.CalledProcessError, ValueError) as error:
                 candidate["status"] = "incomplete"
                 candidate["reason"] = str(error)

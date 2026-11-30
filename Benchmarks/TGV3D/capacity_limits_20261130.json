@@ -1,0 +1,417 @@
+{
+  "date": "2026-11-30",
+  "solver": "D3Q19 AA fully periodic TGV",
+  "host": "GPU workstation",
+  "conditions": {
+    "gpu_model": "Tesla V100-SXM2-32GB",
+    "gpu_total_mib": 32768,
+    "max_grid_size_values": [
+      64,
+      128
+    ],
+    "blocking_factor": 8,
+    "arena_init_size_bytes": 0,
+    "mpi_ranks": 1,
+    "pilot_steps": 10,
+    "sustained_steps": 100,
+    "no_full_field_output": true,
+    "grid_increment": 8
+  },
+  "results": [
+    {
+      "storage_bytes": 8,
+      "arithmetic_bytes": 8,
+      "max_grid_size": 64,
+      "arena_init_size_bytes": 0,
+      "gpu": {
+        "index": 0,
+        "name": "Tesla V100-SXM2-32GB",
+        "memory_total_mib": 32768,
+        "memory_used_mib": 5,
+        "uuid": "GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a"
+      },
+      "binary_sha256": "8b85d5cd5305fc2b142d1904f13bb36f45f4b60a4787d048dba8f736a9204ede",
+      "largest_verified_n": 576,
+      "largest_verified_cells": 191102976,
+      "first_oom_n": 584,
+      "runs": [
+        {
+          "n": 576,
+          "cells": 191102976,
+          "status": "passed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 30979,
+              "arena_max_allocated_mb": 30419,
+              "arena_max_used_mb": 30417,
+              "final_min_rho": 0.9995500448806026,
+              "final_min_f": 0.026146461893460198,
+              "final_mass": 191102976.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "5651b9eeeaf3bc926b60a76aa2b0a446ac3566e4467564b43fdab50dde2ca708"
+            },
+            {
+              "stage": "sustained",
+              "steps": 100,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 30979,
+              "arena_max_allocated_mb": 30419,
+              "arena_max_used_mb": 30417,
+              "final_min_rho": 0.9995556232913534,
+              "final_min_f": 0.0261738348615133,
+              "final_mass": 191102976.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "8ad112f70c4bc9c1a76036f11466b85f8c019342a57eb70f8e3ae99e82c4f33e"
+            }
+          ]
+        },
+        {
+          "n": 584,
+          "cells": 199176704,
+          "status": "failed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "failed",
+              "returncode": 6,
+              "gpu_peak_mib": null,
+              "arena_max_allocated_mb": 30571,
+              "arena_max_used_mb": 30563,
+              "final_min_rho": null,
+              "final_min_f": null,
+              "final_mass": null,
+              "full_field_files": [],
+              "oom": true,
+              "log_sha256": "ef03d9ca806cf58d9d5f046c7dd4b6f5c60dd2a9c211720beb825309a8bdcaf1"
+            }
+          ]
+        }
+      ],
+      "source_report_on_workstation": "/home/hanbo/workspace/LBM/deps/lbm3d-review-20261129.OaQC6S/fp64-arena-zero-limit-20261130/capacity_search.json",
+      "source_report_sha256": "536937c54d8ee02ca2cd7fcde094adacc2f7a3f86864822ed0d8e41cc652f337"
+    },
+    {
+      "storage_bytes": 4,
+      "arithmetic_bytes": 8,
+      "max_grid_size": 64,
+      "arena_init_size_bytes": 0,
+      "gpu": {
+        "index": 1,
+        "name": "Tesla V100-SXM2-32GB",
+        "memory_total_mib": 32768,
+        "memory_used_mib": 5,
+        "uuid": "GPU-942e80eb-4323-68e6-a785-5411616f449c"
+      },
+      "binary_sha256": "59c3b3f6beefc0d367e36df969b7b5204b8ccaae28a0873c8d850914b477cdab",
+      "largest_verified_n": 720,
+      "largest_verified_cells": 373248000,
+      "first_oom_n": 728,
+      "runs": [
+        {
+          "n": 720,
+          "cells": 373248000,
+          "status": "passed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 31263,
+              "arena_max_allocated_mb": 29899,
+              "arena_max_used_mb": 29892,
+              "final_min_rho": 0.9995500277432259,
+              "final_min_f": 0.0261458688441457,
+              "final_mass": 373248000.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "1ecb7f24535c9ad5c24ae02ff872b8ee3f4bd246c0f56f974ed14ffa029044bb"
+            },
+            {
+              "stage": "sustained",
+              "steps": 100,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 31263,
+              "arena_max_allocated_mb": 29899,
+              "arena_max_used_mb": 29892,
+              "final_min_rho": 0.9995530854664596,
+              "final_min_f": 0.026167791944721505,
+              "final_mass": 373248000.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "709177d70e3f38ca0b88556305bb87c41e8c860d0ce9fa179596660dfd2f2469"
+            }
+          ]
+        },
+        {
+          "n": 728,
+          "cells": 385828352,
+          "status": "failed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "failed",
+              "returncode": 6,
+              "gpu_peak_mib": null,
+              "arena_max_allocated_mb": 29462,
+              "arena_max_used_mb": 29454,
+              "final_min_rho": null,
+              "final_min_f": null,
+              "final_mass": null,
+              "full_field_files": [],
+              "oom": true,
+              "log_sha256": "867d4035eb8a8903380c1be2315076ff2d2e0bdc9ec3d67d01bdf0cf12b64c2b"
+            }
+          ]
+        }
+      ],
+      "source_report_on_workstation": "/home/hanbo/workspace/LBM/deps/lbm3d-review-20261129.OaQC6S/mixed-arena-zero-limit-20261130/capacity_search.json",
+      "source_report_sha256": "b1adb09fb3effd910e896f6d207169ddcf89df20a9473743493f13c9b0fe4ca4"
+    },
+    {
+      "storage_bytes": 8,
+      "arithmetic_bytes": 8,
+      "max_grid_size": 128,
+      "arena_init_size_bytes": 0,
+      "gpu": {
+        "index": 0,
+        "name": "Tesla V100-SXM2-32GB",
+        "memory_total_mib": 32768,
+        "memory_used_mib": 5,
+        "uuid": "GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a"
+      },
+      "binary_sha256": "8b85d5cd5305fc2b142d1904f13bb36f45f4b60a4787d048dba8f736a9204ede",
+      "largest_verified_n": 592,
+      "largest_verified_cells": 207474688,
+      "first_oom_n": 600,
+      "runs": [
+        {
+          "n": 584,
+          "cells": 199176704,
+          "status": "passed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 30781,
+              "arena_max_allocated_mb": 30419,
+              "arena_max_used_mb": 30412,
+              "final_min_rho": 0.9995500435583894,
+              "final_min_f": 0.026146420555107297,
+              "final_mass": 199176704.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "c0c36a6e346046ed9e61771abf884005cda9340b78571cac796fc9d0cfe33c32"
+            },
+            {
+              "stage": "sustained",
+              "steps": 100,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 30781,
+              "arena_max_allocated_mb": 30419,
+              "arena_max_used_mb": 30412,
+              "final_min_rho": 0.9995554213316654,
+              "final_min_f": 0.026173421073684564,
+              "final_mass": 199176704.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "7f82f8efbc5cb0191b7193f970a627d969f3ed1e229416b75424f061d69108a1"
+            }
+          ]
+        },
+        {
+          "n": 592,
+          "cells": 207474688,
+          "status": "passed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 32117,
+              "arena_max_allocated_mb": 31663,
+              "arena_max_used_mb": 31656,
+              "final_min_rho": 0.9995500422931689,
+              "final_min_f": 0.026146380416256033,
+              "final_mass": 207474688.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "24fb88724ee8a01cd1b1b6fb2d36e58876e1a0c5208a7cba7f7d9cc189f2feca"
+            },
+            {
+              "stage": "sustained",
+              "steps": 100,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 32117,
+              "arena_max_allocated_mb": 31663,
+              "arena_max_used_mb": 31656,
+              "final_min_rho": 0.9995552288190139,
+              "final_min_f": 0.026173018461261837,
+              "final_mass": 207474688.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "68bea102b21af92e6a37c7951a03c1a7aae285ef5f346dedb4c9b68125cbe42a"
+            }
+          ]
+        },
+        {
+          "n": 600,
+          "cells": 216000000,
+          "status": "failed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "failed",
+              "returncode": 6,
+              "gpu_peak_mib": null,
+              "arena_max_allocated_mb": 31887,
+              "arena_max_used_mb": 31879,
+              "final_min_rho": null,
+              "final_min_f": null,
+              "final_mass": null,
+              "full_field_files": [],
+              "oom": true,
+              "log_sha256": "c00110266453e76906aa04eb7d9c43600b419d327ee81f54d6a20936fbe7df4d"
+            }
+          ]
+        }
+      ],
+      "source_report_on_workstation": "/home/hanbo/workspace/LBM/deps/lbm3d-review-20261129.OaQC6S/fp64-arena-zero-g128-limit-20261130/capacity_search.json",
+      "source_report_sha256": "c1b93f5a7a13d0b0ae0b5ee9c34a62b0e1e3301c1cde7a01d783c4c8407d2f11"
+    },
+    {
+      "storage_bytes": 4,
+      "arithmetic_bytes": 8,
+      "max_grid_size": 128,
+      "arena_init_size_bytes": 0,
+      "gpu": {
+        "index": 1,
+        "name": "Tesla V100-SXM2-32GB",
+        "memory_total_mib": 32768,
+        "memory_used_mib": 5,
+        "uuid": "GPU-942e80eb-4323-68e6-a785-5411616f449c"
+      },
+      "binary_sha256": "59c3b3f6beefc0d367e36df969b7b5204b8ccaae28a0873c8d850914b477cdab",
+      "largest_verified_n": 744,
+      "largest_verified_cells": 411830784,
+      "first_oom_n": 752,
+      "runs": [
+        {
+          "n": 736,
+          "cells": 398688256,
+          "status": "passed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 30961,
+              "arena_max_allocated_mb": 30371,
+              "arena_max_used_mb": 30365,
+              "final_min_rho": 0.9995500264628847,
+              "final_min_f": 0.026145818669141993,
+              "final_mass": 398688256.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "dd2358f7d97fcf2a8955030ac686f534b27970eee36e1b8d2ee344af644d3fa2"
+            },
+            {
+              "stage": "sustained",
+              "steps": 100,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 30961,
+              "arena_max_allocated_mb": 30371,
+              "arena_max_used_mb": 30365,
+              "final_min_rho": 0.9995529059459616,
+              "final_min_f": 0.026167266096712813,
+              "final_mass": 398688256.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "25305ac99500be8ef60b4e98e4cd8c57af6a92923764261629411a4a19a95f28"
+            }
+          ]
+        },
+        {
+          "n": 744,
+          "cells": 411830784,
+          "status": "passed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 31897,
+              "arena_max_allocated_mb": 31354,
+              "arena_max_used_mb": 31349,
+              "final_min_rho": 0.999550025840563,
+              "final_min_f": 0.026145794454755053,
+              "final_mass": 411830784.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "d35aa8c39b9260c87153b8d1f4d312c06abd20c0bd016c4819a314be80cb351c"
+            },
+            {
+              "stage": "sustained",
+              "steps": 100,
+              "status": "passed",
+              "returncode": 0,
+              "gpu_peak_mib": 31897,
+              "arena_max_allocated_mb": 31354,
+              "arena_max_used_mb": 31349,
+              "final_min_rho": 0.9995528213884202,
+              "final_min_f": 0.02616701172923462,
+              "final_mass": 411830784.0,
+              "full_field_files": [],
+              "oom": false,
+              "log_sha256": "b20cffd907db3dbeb843cfbcb041a1717a98ebb230b8e4bafe2166f34afccf12"
+            }
+          ]
+        },
+        {
+          "n": 752,
+          "cells": 425259008,
+          "status": "failed",
+          "stages": [
+            {
+              "stage": "pilot",
+              "steps": 10,
+              "status": "failed",
+              "returncode": 6,
+              "gpu_peak_mib": null,
+              "arena_max_allocated_mb": 32007,
+              "arena_max_used_mb": 31999,
+              "final_min_rho": null,
+              "final_min_f": null,
+              "final_mass": null,
+              "full_field_files": [],
+              "oom": true,
+              "log_sha256": "b81b53caa864accf5965b85b01a8e93c543bb37c583933897915d2a3ddf9cebc"
+            }
+          ]
+        }
+      ],
+      "source_report_on_workstation": "/home/hanbo/workspace/LBM/deps/lbm3d-review-20261129.OaQC6S/mixed-arena-zero-g128-limit-20261130/capacity_search.json",
+      "source_report_sha256": "84f907478edf96fea79c33ab618aa697776f1cdfa6f59202b5b0c3feb1a95360"
+    }
+  ],
+  "qualification": "Largest verified among the tested cubic grids and 8-cell increments; not an absolute hardware bound."
+}
