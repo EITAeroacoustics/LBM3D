@@ -12,7 +12,7 @@ using namespace amrex;
 namespace lbm3d::detail {
 
 void LaunchHaloExchange(Long total_cells, Long first_cell, int ntags,
-                           HaloExchangeTag const* tags, Real* buffer,
+                           HaloExchangeTag const* tags, Population* buffer,
                            HaloOperation operation) {
   ParallelFor(total_cells, [=] AMREX_GPU_DEVICE(Long index) noexcept {
     Long const global_index = index + first_cell;
@@ -60,7 +60,7 @@ namespace lbm3d {
 
 using detail::HaloOperation;
 
-HaloExchange::HaloExchange(MultiFab& f,
+HaloExchange::HaloExchange(DistributionFab& f,
                            Periodicity const& periodicity) {
   auto const& fb = f.getFB(IntVect(1), periodicity);
   auto const& boxes = f.boxArray();
@@ -157,7 +157,7 @@ void HaloExchange::AddTag(std::vector<Segment>& segments,
 }
 
 void HaloExchange::PrepareTags(
-    MultiFab& f, std::vector<Segment> const& segments,
+    DistributionFab& f, std::vector<Segment> const& segments,
     Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag>& device_tags,
     TagUsage usage) {
   if (segments.empty()) { return; }
@@ -190,7 +190,7 @@ void HaloExchange::PrepareTags(
 void HaloExchange::CopySegments(
     std::vector<Segment> const& segments,
     Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const& device_tags,
-    Real* buffer, HaloOperation operation, bool serial) {
+    Population* buffer, HaloOperation operation, bool serial) {
   if (segments.empty()) { return; }
 
   if (serial) {
@@ -245,7 +245,7 @@ void HaloExchange::Exchange(bool reverse) {
   receives.reserve(incoming_peers.size());
   for (auto const& peer : incoming_peers) {
     int const rank = ParallelContext::global_to_local_rank(peer.rank);
-    Real* const buffer = device_mpi ? incoming_buffer.data()
+    Population* const buffer = device_mpi ? incoming_buffer.data()
                                     : incoming_host_buffer.data();
     receives.push_back(ParallelDescriptor::Arecv(
         buffer + peer.offset, peer.count, rank, tag, comm));
@@ -269,7 +269,7 @@ void HaloExchange::Exchange(bool reverse) {
   sends.reserve(outgoing_peers.size());
   for (auto const& peer : outgoing_peers) {
     int const rank = ParallelContext::global_to_local_rank(peer.rank);
-    Real* const buffer = device_mpi ? outgoing_buffer.data()
+    Population* const buffer = device_mpi ? outgoing_buffer.data()
                                     : outgoing_host_buffer.data();
     sends.push_back(ParallelDescriptor::Asend(
         buffer + peer.offset, peer.count, rank, tag, comm));

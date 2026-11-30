@@ -1,8 +1,10 @@
 # TGV3D 持续测试入口
 
-版本 1.3 的统一入口是 `T00_tgv_suite.py`，冻结配置在 `test_config.json`。当前只测试三维 CUDA、D3Q19、FP64 AA 的单层全周期 TGV。每轮先写 `plan.json` 和环境快照，再执行可用项目，保存 `result.json`、`report.md`、日志及运行目录同级的 `history.json`。状态只用 `passed`、`failed`、`not_run`；未运行项不算通过。
+版本 1.3 的统一入口是 `T00_tgv_suite.py`，冻结配置在 `test_config.json`。该入口只验收三维 CUDA、D3Q19、FP64 分布函数与 AA 的单层全周期 TGV；混合精度使用独立对照脚本。每轮先写 `plan.json` 和环境快照，再执行可用项目，保存 `result.json`、`report.md`、日志及运行目录同级的 `history.json`。状态只用 `passed`、`failed`、`not_run`；未运行项不算通过。
 
 测试脚本按功能编号：`T00_tgv_suite.py` 为统一入口，`T01_large_precision.py` 检查 512³ 在线精度，`T02_capacity_gate.py` 验证固定单卡容量，`T03_single_gpu_limit.py` 搜索给定范围的最大已验证规模，`T04_strong_scaling.py`、`T05_weak_scaling.py` 和 `T06_scaling_efficiency.py` 负责扩展测试。解析模块、输入生成和 GPU 映射工具保留功能名。脚本单元测试以对应编号加 `_unit.py` 命名，可用 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'` 运行。
+
+`T07_mixed_precision.py` 是独立的混合精度对照入口：它用相同输入分别运行默认 FP64 和 FP32 偏差存储构建，在 64³/128³ 的物理时刻 0、32、64 记录质量、动能和 23 分量紧凑摘要，并按冻结 P1 判据报告偏差。运行完成与通过 P1 严格判据分别记录。
 
 摘要程序来自普通构建的 `lbm3d_tgv3d_summary`；计时程序来自单独 `LBM_TIMING=ON` 构建的 `lbm3d`。精度检查使用 [P1 双精度冻结数据](reference_p1_fp64.json)，无需旧求解器二进制。
 
@@ -53,3 +55,18 @@ python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
 ```
 
 脚本按网格边长递增测试，每档先运行 10 步，再以新进程运行至少 100 步，复用 `T02_capacity_gate.py` 的 FP64、AA、无常驻宏观场、质量、正性、在线诊断、峰值显存和无全场输出判据。默认要求测试前 GPU 已用显存不超过 1024 MiB；`--plan-only` 只列出将测试的网格。`capacity_search.json` 记录最大通过网格和第一个未通过网格；若整个范围通过，需增大 `--max-n` 才能找到失败边界。该结果只说明给定二进制、GPU、空闲显存、网格配置和步数下的最大已验证规模，不等同于硬件的绝对上限。
+
+## 混合精度对照
+
+使用独立构建目录，以 `-DLBM_DISTRIBUTION_FP32=ON` 编译 FP32 偏差存储版本；默认构建保留 FP64 分布函数。对照命令：
+
+```sh
+python3 Benchmarks/TGV3D/T07_mixed_precision.py \
+  /path/to/fp64/lbm3d_tgv3d_summary \
+  /path/to/mixed/lbm3d_tgv3d_summary \
+  Benchmarks/TGV3D /path/to/new-mixed-run
+```
+
+容量脚本可用 `--f-bytes 4` 检查混合精度构建，计算精度仍用默认 `--real-bytes 8`。在线诊断输出物理分布函数与 FP64 宏观量，不写全场文件。
+
+2026-11-30 在 V100-SXM2-32GB 上的实验结果：默认 FP64 构建通过 P1 严格对照；FP32 偏差存储构建完成 64³/128³ 相同时刻测试，但初始场最大误差为 `6.14e-10`，超过 FP64 的 `1e-12` 门槛，23 分量摘要的最坏 P1 比值为 `3.43`，因此不视为通过 P1。六个标量参考检查、质量守恒、能量衰减和有限性检查通过；512³ 到物理时刻 64 的平均动能与 FP64 对照相差约 `7.72e-10`（相对值），原 FP64 初始场门槛仍未通过。1/2/4 卡的偶步和奇步紧凑场一致性检查通过。单卡 608³（224,755,712 格点）通过 10 步预检与 100 步运行，设备显存峰值 `24,699 MiB`，没有全场输出。该路线保持实验性，不替代默认 FP64 构建。

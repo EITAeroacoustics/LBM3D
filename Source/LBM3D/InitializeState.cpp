@@ -42,6 +42,8 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray &ba,
   m_distribution.define(ba, dm, ndir, nghost);
   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
                  << " f_ngrow=" << m_distribution.nGrow()
+                 << " f_bytes=" << sizeof(Population)
+                 << " f_representation=" << populationRepresentation
                  << " macro_ncomp=0 macro_ngrow=0\n";
   // The current AA route wraps every domain direction. HaloExchange only
   // consumes this index-space topology; it does not choose boundary physics.

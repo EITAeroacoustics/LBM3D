@@ -42,9 +42,10 @@ LBM3D::LBM3D(ProblemInit problem_init)
 LBM3D::~LBM3D() = default;
 
 Real LBM3D::TotalMass() const {
-  // In a periodic AA step, streaming only permutes populations. The sum of
-  // valid stored populations is therefore the physical total at either parity.
+  // In a periodic AA step, streaming only permutes physical populations.
+  // Decode each valid value before summing at either AA parity.
   auto const arrays = m_distribution.const_arrays();
+  auto const* weights = m_weights_device.data();
   auto const local = ParReduce(
       TypeList<ReduceOpSum>{}, TypeList<Real>{},
       m_distribution, IntVect(0),
@@ -52,7 +53,7 @@ Real LBM3D::TotalMass() const {
           -> GpuTuple<Real> {
         Real mass = 0.0;
         for (int q = 0; q < ndir; ++q) {
-          mass += arrays[box](i, j, k, q);
+          mass += DecodePopulation(arrays[box](i, j, k, q), weights[q]);
         }
         return {mass};
       });

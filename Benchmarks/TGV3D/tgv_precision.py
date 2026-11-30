@@ -171,11 +171,12 @@ def field_reference_checks(runs: dict[str, dict]) -> dict:
 
 
 def run_case(binary: Path, inputs: Path, n: int, step: int, real_bytes: int,
-             directory: Path, extra_options: list[str]) -> dict:
+             directory: Path, extra_options: list[str],
+             gpu_index: int = 0) -> dict:
     directory.mkdir(parents=True)
     command = [str(binary), str(inputs), f"max_step={step}", *extra_options]
     env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = "0"
+    env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
     binary_hash = sha256(binary)
     input_hash = sha256(inputs)
     start = time.monotonic()

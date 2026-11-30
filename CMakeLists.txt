@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 project(LBM3D LANGUAGES CXX)
 
 option(LBM_TIMING "Measure synchronized TGV steps 101-600" OFF)
+option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" OFF)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -27,6 +28,9 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/HaloExchange.cpp)
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
+if (LBM_DISTRIBUTION_FP32)
+    target_compile_definitions(lbm3d_solver PUBLIC LBM_DISTRIBUTION_FP32=1)
+endif ()
 target_include_directories(lbm3d_solver
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver

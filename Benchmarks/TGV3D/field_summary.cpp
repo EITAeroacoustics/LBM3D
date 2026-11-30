@@ -22,6 +22,7 @@
 namespace {
 
 struct D3Q19Stencil {
+  amrex::GpuArray<amrex::Real, 19> weight{};
   amrex::GpuArray<int, 19> cx{};
   amrex::GpuArray<int, 19> cy{};
   amrex::GpuArray<int, 19> cz{};
@@ -31,6 +32,8 @@ struct D3Q19Stencil {
 D3Q19Stencil MakeD3Q19Stencil() {
   D3Q19Stencil result;
   for (int q = 0; q < 19; ++q) {
+    result.weight[q] = amrex::Real(lbm3d::d3q19::weight_numerators[q]) /
+                       amrex::Real(36.0);
     result.cx[q] = lbm3d::d3q19::cx[q];
     result.cy[q] = lbm3d::d3q19::cy[q];
     result.cz[q] = lbm3d::d3q19::cz[q];
@@ -40,22 +43,23 @@ D3Q19Stencil MakeD3Q19Stencil() {
 }
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE
-void ReadPopulations(amrex::Array4<amrex::Real const> const& f,
+void ReadPopulations(amrex::Array4<lbm3d::Population const> const& f,
                      int i, int j, int k, D3Q19Stencil const& stencil,
                      bool flipped, amrex::Real* values) noexcept {
   for (int q = 0; q < 19; ++q) {
-    values[q] = flipped
+    auto const stored = flipped
         ? f(i - stencil.cx[q], j - stencil.cy[q], k - stencil.cz[q],
             stencil.opposite[q])
         : f(i, j, k, q);
+    values[q] = lbm3d::DecodePopulation(stored, stencil.weight[q]);
   }
 }
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE
-lbm3d::Moments CellMoments(amrex::Array4<amrex::Real const> const& f,
-                          int i, int j, int k,
-                          D3Q19Stencil const& stencil,
-                          bool flipped) noexcept {
+lbm3d::Moments CellMoments(
+    amrex::Array4<lbm3d::Population const> const& f,
+    int i, int j, int k, D3Q19Stencil const& stencil,
+    bool flipped) noexcept {
   amrex::Real values[19];
   ReadPopulations(f, i, j, k, stencil, flipped, values);
   return lbm3d::ComputeMoments(values, stencil.cx, stencil.cy, stencil.cz);
@@ -100,53 +104,44 @@ std::uint64_t field_hash(amrex::Real value, int i, int j, int k,
   return hash ^ (hash >> 33);
 }
 
-void PrintFieldSummary(amrex::MultiFab const& field, int source_comp,
+void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
                        int output_comp, D3Q19Stencil const& stencil,
                        bool flipped) {
-  amrex::Real sum;
-  amrex::Real norm2;
-  amrex::Real minimum;
-  amrex::Real maximum;
   auto const arrays = field.const_arrays();
-  if (flipped) {
-    auto const values = amrex::ParReduce(
-        amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
-                        amrex::ReduceOpMin, amrex::ReduceOpMax>{},
-        amrex::TypeList<amrex::Real, amrex::Real,
-                        amrex::Real, amrex::Real>{},
-        field, amrex::IntVect(0),
-        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-            -> amrex::GpuTuple<amrex::Real, amrex::Real,
-                               amrex::Real, amrex::Real> {
-          int const sx = stencil.cx[source_comp];
-          int const sy = stencil.cy[source_comp];
-          int const sz = stencil.cz[source_comp];
-          amrex::Real const value = arrays[box](i - sx, j - sy, k - sz,
-                                                stencil.opposite[source_comp]);
-          return {value, value * value, value, value};
-        });
-    sum = amrex::get<0>(values);
-    amrex::Real squares = amrex::get<1>(values);
-    minimum = amrex::get<2>(values);
-    maximum = amrex::get<3>(values);
-    MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
-    auto const real_type =
-        amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
-    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &sum, 1, real_type,
-                                 MPI_SUM, comm));
-    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &squares, 1, real_type,
-                                 MPI_SUM, comm));
-    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, real_type,
-                                 MPI_MIN, comm));
-    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &maximum, 1, real_type,
-                                 MPI_MAX, comm));
-    norm2 = std::sqrt(squares);
-  } else {
-    sum = field.sum(source_comp);
-    norm2 = field.norm2(source_comp);
-    minimum = field.min(source_comp);
-    maximum = field.max(source_comp);
-  }
+  auto const values = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
+                      amrex::ReduceOpMin, amrex::ReduceOpMax>{},
+      amrex::TypeList<amrex::Real, amrex::Real,
+                      amrex::Real, amrex::Real>{},
+      field, amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+          -> amrex::GpuTuple<amrex::Real, amrex::Real,
+                             amrex::Real, amrex::Real> {
+        auto const stored = flipped
+            ? arrays[box](i - stencil.cx[source_comp],
+                          j - stencil.cy[source_comp],
+                          k - stencil.cz[source_comp],
+                          stencil.opposite[source_comp])
+            : arrays[box](i, j, k, source_comp);
+        amrex::Real const value = lbm3d::DecodePopulation(
+            stored, stencil.weight[source_comp]);
+        return {value, value * value, value, value};
+      });
+  amrex::Real sum = amrex::get<0>(values);
+  amrex::Real squares = amrex::get<1>(values);
+  amrex::Real minimum = amrex::get<2>(values);
+  amrex::Real maximum = amrex::get<3>(values);
+  MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
+  auto const real_type =
+      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &sum, 1, real_type,
+                               MPI_SUM, comm));
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &squares, 1, real_type,
+                               MPI_SUM, comm));
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, real_type,
+                               MPI_MIN, comm));
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &maximum, 1, real_type,
+                               MPI_MAX, comm));
   // Use the plotfile component number in the coordinate-sensitive hash.
   auto const fingerprint = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
@@ -159,10 +154,14 @@ void PrintFieldSummary(amrex::MultiFab const& field, int source_comp,
           int const sx = stencil.cx[source_comp];
           int const sy = stencil.cy[source_comp];
           int const sz = stencil.cz[source_comp];
-          value = arrays[box](i - sx, j - sy, k - sz,
-                              stencil.opposite[source_comp]);
+          value = lbm3d::DecodePopulation(
+              arrays[box](i - sx, j - sy, k - sz,
+                          stencil.opposite[source_comp]),
+              stencil.weight[source_comp]);
         } else {
-          value = arrays[box](i, j, k, source_comp);
+          value = lbm3d::DecodePopulation(
+              arrays[box](i, j, k, source_comp),
+              stencil.weight[source_comp]);
         }
         const auto hash = field_hash(value, i, j, k, output_comp);
         return {hash & 0xffffffffULL, hash >> 32};
@@ -174,13 +173,13 @@ void PrintFieldSummary(amrex::MultiFab const& field, int source_comp,
                                amrex::ParallelContext::CommunicatorSub()));
   amrex::Print() << std::setprecision(17)
                  << "FIELD_SUMMARY lev=0 comp=" << output_comp
-                 << " sum=" << sum << " norm2=" << norm2
+                 << " sum=" << sum << " norm2=" << std::sqrt(squares)
                  << " min=" << minimum << " max=" << maximum
                  << " hash0=" << hashes[0] << " hash1=" << hashes[1]
                  << '\n';
 }
 
-void PrintMacroSummary(amrex::MultiFab const& f, int component,
+void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
                        D3Q19Stencil const& stencil, bool flipped) {
   auto const arrays = f.const_arrays();
   auto const values = amrex::ParReduce(

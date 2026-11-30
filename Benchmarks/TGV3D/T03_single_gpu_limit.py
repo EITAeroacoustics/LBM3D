@@ -44,6 +44,7 @@ def main() -> None:
     parser.add_argument("--step-n", type=int, default=8)
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--gpu-index", type=int, default=0)
+    parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=8)
     parser.add_argument("--max-gpu-used-mib", type=int, default=1024,
                         help="stop if another process occupies more GPU memory")
     parser.add_argument("--mass-rel-tol", type=float, default=1.0e-8)
@@ -61,6 +62,7 @@ def main() -> None:
     plan = {"grids": grids, "cells": [n**3 for n in grids],
             "pilot_steps": 10, "sustained_steps": args.steps,
             "gpu_index": args.gpu_index,
+            "distribution_bytes": args.f_bytes,
             "max_gpu_used_mib": args.max_gpu_used_mib,
             "mass_relative_tolerance": args.mass_rel_tol}
     if args.plan_only:
@@ -107,7 +109,8 @@ def main() -> None:
             try:
                 result = capacity.run_stage(
                     binary, case_dir, run_dir, stage, n, steps,
-                    args.gpu_index, binary_hash, args.mass_rel_tol, 8)
+                    args.gpu_index, binary_hash, args.mass_rel_tol, 8,
+                    args.f_bytes)
             except (OSError, subprocess.CalledProcessError, ValueError) as error:
                 candidate["status"] = "incomplete"
                 candidate["reason"] = str(error)

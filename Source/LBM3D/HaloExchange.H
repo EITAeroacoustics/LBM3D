@@ -5,6 +5,8 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_Periodicity.H>
 
+#include "Distribution.H"
+
 #include <vector>
 
 namespace lbm3d::detail {
@@ -20,9 +22,9 @@ enum class HaloOperation {
 
 struct HaloExchangeTag {
   // Forward AMReX tag endpoints. Reverse AA reads dst and writes src.
-  // MPI buffers contain only Real populations.
-  amrex::Array4<amrex::Real> src;
-  amrex::Array4<amrex::Real> dst;
+  // MPI buffers contain only stored populations.
+  amrex::Array4<Population> src;
+  amrex::Array4<Population> dst;
   // Index of this segment in both the launch range and packed MPI buffer.
   amrex::Long offset = 0;
   int lo[3]{};
@@ -42,7 +44,7 @@ namespace lbm3d {
 class HaloExchange {
 public:
   // Cached Array4 views require f to remain defined for this exchanger's life.
-  HaloExchange(amrex::MultiFab& f,
+  HaloExchange(DistributionFab& f,
                amrex::Periodicity const& periodicity);
 
   void Fill();
@@ -65,13 +67,13 @@ private:
   };
 
   static void PrepareTags(
-      amrex::MultiFab& f, std::vector<Segment> const& segments,
+      DistributionFab& f, std::vector<Segment> const& segments,
       amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag>& device_tags,
       TagUsage usage);
   static void CopySegments(
       std::vector<Segment> const& segments,
       amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const& device_tags,
-      amrex::Real* buffer, lbm3d::detail::HaloOperation operation,
+      Population* buffer, lbm3d::detail::HaloOperation operation,
       bool serial);
 
   void AddTag(std::vector<Segment>& segments,
@@ -93,10 +95,10 @@ private:
   amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> m_reverse_local_tags;
   amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> m_send_tags;
   amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> m_recv_tags;
-  amrex::Gpu::DeviceVector<amrex::Real> m_send_buffer;
-  amrex::Gpu::DeviceVector<amrex::Real> m_recv_buffer;
-  amrex::Gpu::PinnedVector<amrex::Real> m_send_host_buffer;
-  amrex::Gpu::PinnedVector<amrex::Real> m_recv_host_buffer;
+  amrex::Gpu::DeviceVector<Population> m_send_buffer;
+  amrex::Gpu::DeviceVector<Population> m_recv_buffer;
+  amrex::Gpu::PinnedVector<Population> m_send_host_buffer;
+  amrex::Gpu::PinnedVector<Population> m_recv_host_buffer;
 };
 
 } // namespace lbm3d

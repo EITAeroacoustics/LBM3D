@@ -5,7 +5,7 @@
 
 #include <AMReX_AmrMesh.H>
 #include <AMReX_GpuContainers.H>
-#include <AMReX_MultiFab.H>
+#include "Distribution.H"
 
 #include "ProblemInit.H"
 
@@ -21,7 +21,7 @@ public:
   void InitData();
   void AdvanceOneStep();
 
-  amrex::MultiFab const& DistributionState() const { return m_distribution; }
+  DistributionFab const& DistributionState() const { return m_distribution; }
   amrex::Real TotalMass() const;
   bool IsAAFlipped() const { return (m_step % 2) != 0; }
   int Step() const { return m_step; }
@@ -43,7 +43,7 @@ private:
   amrex::Real m_time = 0.0;
   amrex::Real m_dt;
   amrex::Real m_tau;
-  amrex::MultiFab m_distribution;
+  DistributionFab m_distribution;
   static constexpr int ndir = 19;
   amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;
   amrex::Gpu::DeviceVector<int> m_cx_device;

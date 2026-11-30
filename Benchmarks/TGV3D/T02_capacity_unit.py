@@ -20,7 +20,8 @@ def metric(step: int, *, min_f: str = "0.01",
 
 
 def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
-    rows = ["LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 "
+    rows = ["LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 f_bytes=8 "
+            "f_representation=physical "
             "macro_ncomp=0 macro_ngrow=0",
             f"LBM STEP 1 ends. TIME = 1 Sum(Rho) = {CELLS}"]
     if online:
@@ -115,6 +116,14 @@ class CapacityParserTest(unittest.TestCase):
         output = log(100, online=True).replace(
             "macro_ncomp=0", "macro_ncomp=4")
         self.assertEqual(self.assess(output, 100, True)["status"], "failed")
+
+    def test_distribution_width_mismatch_fails(self):
+        output = log(100, online=True).replace(
+            "f_bytes=8 f_representation=physical",
+            "f_bytes=4 f_representation=rest_deviation")
+        self.assertEqual(self.assess(output, 100, True)["status"], "failed")
+        self.assertEqual(assess_log(output, N, 100, 1.0e-8, 8, True, 4)
+                         ["status"], "passed")
 
     def test_repeated_matching_precision_is_valid(self):
         output = log(100, online=True).replace(

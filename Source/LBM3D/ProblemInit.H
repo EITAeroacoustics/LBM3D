@@ -2,7 +2,7 @@
 #define LBM3D_PROBLEM_INIT_H_
 
 #include <AMReX_Geometry.H>
-#include <AMReX_MultiFab.H>
+#include "Distribution.H"
 
 #include <functional>
 
@@ -10,7 +10,7 @@
 // distributions on valid cells; the callback launches its own GPU kernel.
 namespace lbm3d {
 
-using ProblemInit = std::function<void(amrex::MultiFab&,
+using ProblemInit = std::function<void(DistributionFab&,
                                        amrex::Geometry const&)>;
 
 } // namespace lbm3d

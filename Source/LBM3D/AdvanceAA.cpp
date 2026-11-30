@@ -15,7 +15,7 @@ namespace lbm3d {
 // Even steps reverse each local population; odd steps gather the reversed
 // populations, then scatter collision results to their neighboring locations.
 void LBM3D::AdvanceAA() {
-  MultiFab& f = m_distribution;
+  DistributionFab& f = m_distribution;
   // The completed-step count is also the AA storage parity.
   bool const even = (m_step % 2) == 0;
   Real const tau_lev = m_tau;
@@ -32,7 +32,7 @@ void LBM3D::AdvanceAA() {
       ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
         Real incoming[19];
         for (int q = 0; q < 19; ++q) {
-          incoming[q] = state(i, j, k, q);
+          incoming[q] = DecodePopulation(state(i, j, k, q), wi_d[q]);
         }
         Moments const moments =
             ComputeMoments(incoming, cx_d, cy_d, cz_d);
@@ -40,8 +40,9 @@ void LBM3D::AdvanceAA() {
           Real const equilibrium = lbm3d::Equilibrium(
               wi_d[q], cx_d[q], cy_d[q], cz_d[q], moments.rho,
               moments.ux, moments.uy, moments.uz);
-          state(i, j, k, opposite[q]) =
-              incoming[q] - (incoming[q] - equilibrium) / tau_lev;
+          state(i, j, k, opposite[q]) = EncodePopulation(
+              incoming[q] - (incoming[q] - equilibrium) / tau_lev,
+              wi_d[q]);
         }
       });
     } else {
@@ -51,7 +52,8 @@ void LBM3D::AdvanceAA() {
           int const sx = cx_d[q];
           int const sy = cy_d[q];
           int const sz = cz_d[q];
-          incoming[q] = state(i - sx, j - sy, k - sz, opposite[q]);
+          incoming[q] = DecodePopulation(
+              state(i - sx, j - sy, k - sz, opposite[q]), wi_d[q]);
         }
         Moments const moments =
             ComputeMoments(incoming, cx_d, cy_d, cz_d);
@@ -62,8 +64,9 @@ void LBM3D::AdvanceAA() {
           int const sx = cx_d[q];
           int const sy = cy_d[q];
           int const sz = cz_d[q];
-          state(i + sx, j + sy, k + sz, q) =
-              incoming[q] - (incoming[q] - equilibrium) / tau_lev;
+          state(i + sx, j + sy, k + sz, q) = EncodePopulation(
+              incoming[q] - (incoming[q] - equilibrium) / tau_lev,
+              wi_d[q]);
         }
       });
     }

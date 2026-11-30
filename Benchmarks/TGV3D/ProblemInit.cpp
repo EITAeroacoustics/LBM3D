@@ -13,7 +13,8 @@ namespace tgv3d {
 
 namespace {
 
-void Initialize(amrex::MultiFab& distribution, amrex::Geometry const& geom,
+void Initialize(lbm3d::DistributionFab& distribution,
+                amrex::Geometry const& geom,
                 amrex::Real u0)
 {
     const auto problo = geom.ProbLoArray();
@@ -40,9 +41,11 @@ void Initialize(amrex::MultiFab& distribution, amrex::Geometry const& geom,
             auto const initial =
                 tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
             for (int q = 0; q < 19; ++q) {
-                f(i, j, k, q) = lbm3d::Equilibrium(
+                amrex::Real const equilibrium = lbm3d::Equilibrium(
                     weights[q], cx[q], cy[q], cz[q], initial.rho,
                     initial.ux, initial.uy, initial.uz);
+                f(i, j, k, q) =
+                    lbm3d::EncodePopulation(equilibrium, weights[q]);
             }
         });
     }
@@ -57,7 +60,8 @@ lbm3d::ProblemInit MakeInitializer()
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(u0),
         "tgv.U0 must be finite.");
-    return [u0](amrex::MultiFab& distribution, amrex::Geometry const& geom) {
+    return [u0](lbm3d::DistributionFab& distribution,
+                amrex::Geometry const& geom) {
         Initialize(distribution, geom, u0);
     };
 }

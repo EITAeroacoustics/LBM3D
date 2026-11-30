@@ -17,6 +17,17 @@ constexpr std::array<int, ndir> cz{
 constexpr std::array<int, ndir> opposite{
     0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17};
 
+constexpr bool SymmetricRestWeights() {
+  for (int q = 0; q < ndir; ++q) {
+    if (weight_numerators[q] != weight_numerators[opposite[q]]) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(SymmetricRestWeights(),
+              "AA shifted populations require equal opposite weights");
+
 } // namespace lbm3d::d3q19
 
 #endif

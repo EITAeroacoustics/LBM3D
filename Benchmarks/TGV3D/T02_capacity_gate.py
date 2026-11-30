@@ -28,6 +28,7 @@ METRICS = re.compile(r"^TGV_METRICS (.+)$", re.M)
 PRECISION = re.compile(r"^TGV_PRECISION real_bytes=(\d+)$", re.M)
 STORAGE = re.compile(
     r"^LBM_STORAGE mode=(\S+) f_ncomp=(\d+) f_ngrow=(\d+) "
+    r"f_bytes=(\d+) f_representation=(\S+) "
     r"macro_ncomp=(\d+) macro_ngrow=(\d+)$", re.M)
 FIELD = re.compile(r"^FIELD_SUMMARY (.+)$", re.M)
 ARENA = re.compile(
@@ -75,7 +76,8 @@ def full_field_files(directory: Path) -> list[str]:
 
 
 def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
-               real_bytes: int, require_online: bool) -> dict:
+               real_bytes: int, require_online: bool,
+               distribution_bytes: int = 8) -> dict:
     """Parse scalar evidence. Missing evidence never counts as a pass."""
     problems: list[str] = []
     missing: list[str] = []
@@ -98,7 +100,9 @@ def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
     storage_rows = STORAGE.findall(log)
     if not storage_rows:
         missing.append("LBM_STORAGE row")
-    elif storage_rows != [("aa", "19", "1", "0", "0")]:
+    elif storage_rows != [("aa", "19", "1", str(distribution_bytes),
+                           "rest_deviation" if distribution_bytes == 4
+                           else "physical", "0", "0")]:
         problems.append("unexpected LBM_STORAGE allocation")
 
     mass = []
@@ -228,7 +232,8 @@ def nvcc_version() -> str | None:
 
 def run_stage(binary: Path, case_dir: Path, run_root: Path, stage: str,
               n: int, steps: int, gpu_index: int, binary_hash: str,
-              mass_rel_tol: float, real_bytes: int) -> dict:
+              mass_rel_tol: float, real_bytes: int,
+              distribution_bytes: int = 8) -> dict:
     directory = run_root / stage
     directory.mkdir()
     inputs = directory / "inputs"
@@ -266,7 +271,8 @@ def run_stage(binary: Path, case_dir: Path, run_root: Path, stage: str,
     elapsed = time.monotonic() - started
     log = log_path.read_text(errors="replace")
     diagnostics = assess_log(log, n, steps, mass_rel_tol, real_bytes,
-                             require_online=stage == "sustained")
+                             require_online=stage == "sustained",
+                             distribution_bytes=distribution_bytes)
     fields = full_field_files(directory)
     binary_after = sha256(binary)
     if returncode != 0:
@@ -305,6 +311,7 @@ def main() -> None:
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--gpu-index", type=int, default=0)
     parser.add_argument("--real-bytes", type=int, choices=(4, 8), default=8)
+    parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=8)
     parser.add_argument("--mass-rel-tol", type=float, default=1.0e-8)
     args = parser.parse_args()
     if args.n < 8 or args.n % 8 or args.steps < 100 or \
@@ -327,6 +334,7 @@ def main() -> None:
         "max_grid_size": 64, "blocking_factor": 8, "resident_macro_components": 0,
         "storage": "aa", "online_metric_interval": "half the run length",
         "real_bytes_expected": args.real_bytes,
+        "distribution_bytes_expected": args.f_bytes,
         "mass_relative_tolerance": args.mass_rel_tol,
         "binary": str(binary), "binary_sha256": binary_hash,
         "input_generator_sha256": sha256(case_dir / "make_inputs.py"),
@@ -340,7 +348,7 @@ def main() -> None:
         print(f"{stage}: {args.n}^3, {steps} steps", flush=True)
         row = run_stage(binary, case_dir, run_root, stage, args.n, steps,
                         args.gpu_index, binary_hash, args.mass_rel_tol,
-                        args.real_bytes)
+                        args.real_bytes, args.f_bytes)
         report["runs"].append(row)
         report["status"] = ("passed" if args.n**3 > TARGET_CELLS and
                             stage == "sustained" and row["status"] == "passed"
