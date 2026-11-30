@@ -98,7 +98,7 @@ def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
     storage_rows = STORAGE.findall(log)
     if not storage_rows:
         missing.append("LBM_STORAGE row")
-    elif storage_rows != [("aa", "19", "1", "4", "0")]:
+    elif storage_rows != [("aa", "19", "1", "0", "0")]:
         problems.append("unexpected LBM_STORAGE allocation")
 
     mass = []
@@ -324,7 +324,7 @@ def main() -> None:
     report = {
         "target": "> 150000000 cells on one GPU, 10-step pilot and >= 100 steps",
         "n": args.n, "cells": args.n**3,
-        "max_grid_size": 64, "blocking_factor": 8, "nmac": 4,
+        "max_grid_size": 64, "blocking_factor": 8, "resident_macro_components": 0,
         "storage": "aa", "online_metric_interval": "half the run length",
         "real_bytes_expected": args.real_bytes,
         "mass_relative_tolerance": args.mass_rel_tol,

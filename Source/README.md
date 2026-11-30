@@ -6,15 +6,15 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| `LBM3D/D3Q19.H`、`LBM3D/Equilibrium.H` | 固定速度集与二阶平衡态 |
+| `LBM3D/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | 固定速度集、二阶平衡态与宏观量计算 |
 | `Solver/Driver.cpp` | 步循环、停止条件与间隔质量日志 |
-| `LBM3D/InitializeState.cpp` | D3Q19 设备数据、网格与场分配、案例宏观场初始化和平衡态分布函数初始化 |
+| `LBM3D/InitializeState.cpp` | D3Q19 设备数据、网格与分布函数场分配、案例初始化调用 |
 | `LBM3D/LBM3D.cpp`、`LBM3D/AdvanceAA.cpp` | 物理参数、单层状态与 AA 单步推进 |
 | `LBM3D/HaloExchange.cpp` | 同层分布函数的紧凑 MPI/GPU 交换 |
 | `LBM3D/ProblemInit.H` | 案例初始场回调接口 |
 | `Benchmarks/TGV3D/` | 初始场、在线指标与无全场回归 |
 
-主程序初始化和结束 AMReX；`lbm3d::Driver` 构造 `lbm3d::LBM3D`，并在 `Run()` 中初始化场和执行运行控制。案例在构造 Driver 前验证自身参数，并用 `lbm3d::ProblemInit` 回调提供初始场。TGV 计时与场摘要作为 `Driver::Run()` 的回调留在案例程序，不进入求解器核心。`LBM3D` 继承 AMReX `AmrMesh` 管理网格切分和分配，当前只创建 level 0；步数、时间步长和物理场均直接保存为单层状态。一份分布函数 `MultiFab` 有 19 个 FP64 分量和一层 ghost；一份宏观量 `MultiFab` 保存密度、三维速度，没有 ghost。D3Q19 权重在设备端为 FP64，离散方向保持整数。初始化只写有效单元。AA 偶步在本地反向存储碰撞结果并填充 ghost；奇步从邻居读取、碰撞后向邻居位置散布，再将写入 ghost 的结果送回拥有有效单元的进程。`IsAAFlipped()` 从已完成步数的奇偶性推算分布函数解释，不另存一份状态。
+主程序初始化和结束 AMReX；`lbm3d::Driver` 构造 `lbm3d::LBM3D`，并在 `Run()` 中初始化场和执行运行控制。案例在构造 Driver 前验证自身参数，并用 `lbm3d::ProblemInit` 回调直接初始化分布函数。TGV 计时使用 `Driver::Run()` 的回调，场摘要在运行结束后由案例程序计算，不进入求解器核心。`LBM3D` 继承 AMReX `AmrMesh` 管理网格切分和分配，当前只创建 level 0。一份分布函数 `MultiFab` 有 19 个 FP64 分量和一层 ghost；密度与三维速度在每个格点的碰撞核中由分布函数计算，不常驻整场宏观量 `MultiFab`。质量日志直接归约分布函数，TGV 在线指标与最终宏观场摘要按 AA 奇偶步按需派生。D3Q19 权重在设备端为 FP64，离散方向保持整数。初始化只写有效单元。AA 偶步在本地反向存储碰撞结果并填充 ghost；奇步从邻居读取、碰撞后向邻居位置散布，再将写入 ghost 的结果送回拥有有效单元的进程。`IsAAFlipped()` 从已完成步数的奇偶性推算分布函数解释，不另存一份状态。
 
 `LBM3D` 按当前全周期路线用域尺寸构造 AMReX `Periodicity`；`HaloExchange` 只接收这一索引空间通信拓扑。它用 AMReX `getFB(IntVect(1), periodicity)` 确定 FAB 交叠、跨域映射和进程归属，再按 D3Q19 方向裁剪到实际读写的界面数据。构造时缓存分布函数的 FAB 地址和 GPU 标签，因此交换对象的整个生命周期内不能重新定义该 `MultiFab`。MPI 缓冲区只发送 FP64 分布函数值；方向和法向由双方推算。AA 正向填充与反向散布共用打包、收发与同步流程，没有双缓冲 Pull 模式。
 

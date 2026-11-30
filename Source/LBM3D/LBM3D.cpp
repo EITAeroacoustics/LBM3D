@@ -2,6 +2,8 @@
 #include "HaloExchange.H"
 
 #include <AMReX_ParmParse.H>
+#include <AMReX_ParReduce.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
 #include <cmath>
@@ -38,6 +40,26 @@ LBM3D::LBM3D(ProblemInit problem_init)
 }
 
 LBM3D::~LBM3D() = default;
+
+Real LBM3D::TotalMass() const {
+  // In a periodic AA step, streaming only permutes populations. The sum of
+  // valid stored populations is therefore the physical total at either parity.
+  auto const arrays = m_distribution.const_arrays();
+  auto const local = ParReduce(
+      TypeList<ReduceOpSum>{}, TypeList<Real>{},
+      m_distribution, IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+          -> GpuTuple<Real> {
+        Real mass = 0.0;
+        for (int q = 0; q < ndir; ++q) {
+          mass += arrays[box](i, j, k, q);
+        }
+        return {mass};
+      });
+  Real mass = local;
+  ParallelDescriptor::ReduceRealSum(mass);
+  return mass;
+}
 
 void LBM3D::AdvanceOneStep() {
   if (Verbose()) {

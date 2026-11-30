@@ -6,9 +6,8 @@
 
 #include <functional>
 
-// Host entry point supplied by each example. Initialize rho and three
-// velocities on valid cells; the macro state has no ghost cells.
-// The callback stays on the host; each example launches its own GPU kernel.
+// Host entry point supplied by each example. Initialize the 19 physical
+// distributions on valid cells; the callback launches its own GPU kernel.
 namespace lbm3d {
 
 using ProblemInit = std::function<void(amrex::MultiFab&,

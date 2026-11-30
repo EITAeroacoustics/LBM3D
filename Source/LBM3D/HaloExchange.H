@@ -5,7 +5,6 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_Periodicity.H>
 
-#include <functional>
 #include <vector>
 
 namespace lbm3d::detail {
@@ -46,11 +45,8 @@ public:
   HaloExchange(amrex::MultiFab& f,
                amrex::Periodicity const& periodicity);
 
-  [[nodiscard]] bool hasMultipleIncomingPeers(bool reverse) const noexcept {
-    return reverse ? m_send_peers.size() > 1 : m_recv_peers.size() > 1;
-  }
-  void Fill(std::function<void()> const& before_wait = {});
-  void ScatterAA(std::function<void()> const& before_wait = {});
+  void Fill();
+  void ScatterAA();
 
 private:
   enum class TagUsage { Local, Send, Receive };
@@ -82,7 +78,7 @@ private:
               amrex::FabArrayBase::CopyComTag const& tag,
               amrex::Box const& dst_valid, amrex::Long& count);
 
-  void Exchange(bool reverse, std::function<void()> const& before_wait);
+  void Exchange(bool reverse);
 
   bool m_serial_local = false;
   bool m_serial_recv = false;

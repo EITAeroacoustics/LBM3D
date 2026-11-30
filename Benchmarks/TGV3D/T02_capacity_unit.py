@@ -21,7 +21,7 @@ def metric(step: int, *, min_f: str = "0.01",
 
 def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
     rows = ["LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 "
-            "macro_ncomp=4 macro_ngrow=0",
+            "macro_ncomp=0 macro_ngrow=0",
             f"LBM STEP 1 ends. TIME = 1 Sum(Rho) = {CELLS}"]
     if online:
         rows.extend((metric(1),
@@ -109,6 +109,11 @@ class CapacityParserTest(unittest.TestCase):
     def test_unexpected_storage_fails(self):
         output = log(100, online=True).replace(
             "LBM_STORAGE mode=aa", "LBM_STORAGE mode=invalid")
+        self.assertEqual(self.assess(output, 100, True)["status"], "failed")
+
+    def test_resident_macro_allocation_fails(self):
+        output = log(100, online=True).replace(
+            "macro_ncomp=0", "macro_ncomp=4")
         self.assertEqual(self.assess(output, 100, True)["status"], "failed")
 
     def test_repeated_matching_precision_is_valid(self):

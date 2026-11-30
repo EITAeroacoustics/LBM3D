@@ -21,8 +21,8 @@ public:
   void InitData();
   void AdvanceOneStep();
 
-  amrex::MultiFab const& MacroState() const { return m_macro_state; }
   amrex::MultiFab const& DistributionState() const { return m_distribution; }
+  amrex::Real TotalMass() const;
   bool IsAAFlipped() const { return (m_step % 2) != 0; }
   int Step() const { return m_step; }
   amrex::Real Time() const { return m_time; }
@@ -30,7 +30,6 @@ public:
 
   // NVCC extended device lambdas require public enclosing member functions.
   void AdvanceAA();
-  void InitEquilibrium();
 
 private:
   // AmrMesh creates the level-zero grids and calls this initializer.
@@ -45,7 +44,6 @@ private:
   amrex::Real m_dt;
   amrex::Real m_tau;
   amrex::MultiFab m_distribution;
-  amrex::MultiFab m_macro_state;
   static constexpr int ndir = 19;
   amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;
   amrex::Gpu::DeviceVector<int> m_cx_device;
@@ -55,7 +53,6 @@ private:
 
   std::unique_ptr<HaloExchange> m_halo_exchange;
 
-  static constexpr int nmac = 4;
   static constexpr int nghost = 1;
 };
 

@@ -1,7 +1,6 @@
 #ifndef LBM3D_TGV3D_TAYLOR_GREEN_VORTEX_H_
 #define LBM3D_TGV3D_TAYLOR_GREEN_VORTEX_H_
 
-#include <AMReX_Array4.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_Math.H>
 
@@ -11,16 +10,20 @@ static_assert(AMREX_SPACEDIM == 3, "TGV3D requires a 3D AMReX build");
 // U0, grid size and MPI decomposition come from the input and launch command.
 namespace tgv3d {
 
+struct InitialState {
+    amrex::Real rho;
+    amrex::Real ux;
+    amrex::Real uy;
+    amrex::Real uz;
+};
+
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE
-void InitializeCell(int i, int j, int k,
-              amrex::Array4<amrex::Real> const& rho,
-              amrex::Array4<amrex::Real> const& ux,
-              amrex::Array4<amrex::Real> const& uy,
-              amrex::Array4<amrex::Real> const& uz,
-              amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& prob_lo,
-              amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& prob_hi,
-              amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& dx,
-              amrex::Real u0)
+InitialState InitializeCell(
+    int i, int j, int k,
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& prob_lo,
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& prob_hi,
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& dx,
+    amrex::Real u0)
 {
     constexpr amrex::Real rho0 = 1.0;
     constexpr amrex::Real cs2 = 1.0 / 3.0;
@@ -36,16 +39,15 @@ void InitializeCell(int i, int j, int k,
     const auto sy = amrex::Math::sincos(ky * y);
     const auto sz = amrex::Math::sincos(kz * z);
 
-    ux(i, j, k) =  u0 * sx.first * sy.second * sz.second;
-    uy(i, j, k) = -u0 * sx.second * sy.first * sz.second;
-    uz(i, j, k) = 0.0;
+    amrex::Real const ux =  u0 * sx.first * sy.second * sz.second;
+    amrex::Real const uy = -u0 * sx.second * sy.first * sz.second;
 
     const amrex::Real pressure =
         rho0 * u0 * u0 / 16.0 *
         (amrex::Math::sincos(2.0 * kx * x).second +
          amrex::Math::sincos(2.0 * ky * y).second) *
         (amrex::Math::sincos(2.0 * kz * z).second + 2.0);
-    rho(i, j, k) = rho0 + pressure / cs2;
+    return {rho0 + pressure / cs2, ux, uy, 0.0};
 }
 
 } // namespace tgv3d

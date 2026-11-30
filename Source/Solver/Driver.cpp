@@ -49,7 +49,7 @@ void Driver::Run(std::function<void(LBM3D const&)> const& after_step) {
         step % m_mass_check_interval == 0 ||
         step == m_max_step || reached_stop_time || reached_wall_limit;
     if (check_mass) {
-      Real const sum_rho = m_solver.MacroState().sum(0);
+      Real const sum_rho = m_solver.TotalMass();
       Print() << "LBM STEP " << step << " ends."
               << " TIME = " << m_solver.Time() << " DT = " << dt
               << " Sum(Rho) = " << sum_rho << '\n';

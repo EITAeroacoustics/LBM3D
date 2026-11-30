@@ -210,16 +210,15 @@ void HaloExchange::CopySegments(
   }
 }
 
-void HaloExchange::Fill(std::function<void()> const& before_wait) {
-  Exchange(false, before_wait);
+void HaloExchange::Fill() {
+  Exchange(false);
 }
 
-void HaloExchange::ScatterAA(std::function<void()> const& before_wait) {
-  Exchange(true, before_wait);
+void HaloExchange::ScatterAA() {
+  Exchange(true);
 }
 
-void HaloExchange::Exchange(
-    bool reverse, std::function<void()> const& before_wait) {
+void HaloExchange::Exchange(bool reverse) {
   auto const& outgoing_segments = reverse ? m_recv : m_send;
   auto const& incoming_segments = reverse ? m_send : m_recv;
   auto& outgoing_tags = reverse ? m_recv_tags : m_send_tags;
@@ -256,7 +255,7 @@ void HaloExchange::Exchange(
                reverse ? HaloOperation::ReversePack
                        : HaloOperation::ForwardPack,
                false);
-  // Send packed values while local copies and the optional macro update run.
+  // Send packed values while local copies run.
   if (!outgoing_segments.empty()) {
     Gpu::streamSynchronize();
     if (!device_mpi) {
@@ -286,15 +285,9 @@ void HaloExchange::Exchange(
                          : HaloOperation::ForwardLocal,
                  m_serial_local);
   }
-  if (before_wait) { before_wait(); }
-
   for (auto& receive : receives) { receive.wait(); }
   for (auto& send : sends) { send.wait(); }
-  if (before_wait) {
-    Gpu::streamSynchronizeAll();
-  } else {
-    Gpu::streamSynchronize();
-  }
+  Gpu::streamSynchronize();
   if (!device_mpi && !incoming_segments.empty()) {
     Gpu::copyAsync(Gpu::hostToDevice, incoming_host_buffer.begin(),
                    incoming_host_buffer.end(), incoming_buffer.begin());

@@ -1,5 +1,7 @@
 #include "TGVProblem.H"
 #include <TaylorGreenVortex.H>
+#include <D3Q19.H>
+#include <Equilibrium.H>
 
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
@@ -11,23 +13,37 @@ namespace tgv3d {
 
 namespace {
 
-void Initialize(amrex::MultiFab& macro, amrex::Geometry const& geom,
+void Initialize(amrex::MultiFab& distribution, amrex::Geometry const& geom,
                 amrex::Real u0)
 {
     const auto problo = geom.ProbLoArray();
     const auto probhi = geom.ProbHiArray();
     const auto dx = geom.CellSizeArray();
 
-    for (amrex::MFIter mfi(macro, false); mfi.isValid(); ++mfi) {
-        auto rho = macro[mfi].array(0);
-        auto u = macro[mfi].array(1);
-        auto v = macro[mfi].array(2);
-        auto w = macro[mfi].array(3);
+    amrex::GpuArray<amrex::Real, 19> weights{};
+    amrex::GpuArray<int, 19> cx{};
+    amrex::GpuArray<int, 19> cy{};
+    amrex::GpuArray<int, 19> cz{};
+    for (int q = 0; q < 19; ++q) {
+        weights[q] = amrex::Real(lbm3d::d3q19::weight_numerators[q]) /
+                     amrex::Real(36.0);
+        cx[q] = lbm3d::d3q19::cx[q];
+        cy[q] = lbm3d::d3q19::cy[q];
+        cz[q] = lbm3d::d3q19::cz[q];
+    }
+
+    for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+        auto const f = distribution[mfi].array();
         const auto& box = mfi.validbox();
 
         amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-            tgv3d::InitializeCell(i, j, k, rho, u, v, w,
-                                  problo, probhi, dx, u0);
+            auto const initial =
+                tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
+            for (int q = 0; q < 19; ++q) {
+                f(i, j, k, q) = lbm3d::Equilibrium(
+                    weights[q], cx[q], cy[q], cz[q], initial.rho,
+                    initial.ux, initial.uy, initial.uz);
+            }
         });
     }
 }
@@ -41,8 +57,8 @@ lbm3d::ProblemInit MakeInitializer()
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(u0),
         "tgv.U0 must be finite.");
-    return [u0](amrex::MultiFab& macro, amrex::Geometry const& geom) {
-        Initialize(macro, geom, u0);
+    return [u0](amrex::MultiFab& distribution, amrex::Geometry const& geom) {
+        Initialize(distribution, geom, u0);
     };
 }
 
