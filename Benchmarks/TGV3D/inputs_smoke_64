@@ -1,0 +1,19 @@
+# Fast AA parity and 1/2/4-rank gate; eight 32^3 boxes exercise MPI halo.
+max_step = 11
+stop_time = 64
+
+geometry.prob_lo = 0 0 0
+geometry.prob_hi = 64 64 64
+geometry.is_periodic = 1 1 1
+
+amr.n_cell = 64 64 64
+amr.max_level = 0
+amr.blocking_factor_x = 8
+amr.blocking_factor_y = 8
+amr.blocking_factor_z = 8
+amr.max_grid_size = 32
+amr.v = 0
+
+physics.nu = 0.06
+tgv.U0 = 0.02
+amrex.the_arena_init_size = 0

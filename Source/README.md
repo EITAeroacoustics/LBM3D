@@ -11,10 +11,10 @@
 | `LBM3D/D3Q19.H`、`Equilibrium.H`、`Moments.H` | 固定速度集、平衡态和格点宏观量 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移 |
 | `LBM3D/HaloExchange.*` | 一层紧凑界面交换与奇步反向散布 |
-| `LBM3D/ProblemInit.H` | 案例初始化回调接口 |
+| `LBM3D/ProblemInit.H` | 案例宏观初始场回调与统一平衡态写入 |
 | `Benchmarks/TGV3D/` | TGV 初始场、在线诊断和回归测试 |
 
-主程序初始化 AMReX 后构造 `Driver`。`Driver::Run()` 调用案例回调初始化分布函数，控制步数、物理时间和壁钟时间；`LBM3D::AdvanceOneStep()` 只推进一步。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例通过 `ProblemInit` 回调写入有效单元。
+主程序初始化 AMReX 后构造 `Driver`。`Driver::Run()` 启动求解器初始化，控制步数、物理时间和壁钟时间；`LBM3D::AdvanceOneStep()` 只推进一步。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的 `ProblemInit` 回调向 `InitialStateWriter::Fill()` 提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。完成步数决定物理方向解释，无第二份分布函数场。
 

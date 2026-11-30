@@ -2,6 +2,20 @@
 
 当前数值精度入口是 `T07_dns_re1600.py`，使用默认混合精度构建，与公开 Re=1600 谱方法 DNS 比较。`T00_tgv_suite.py`（版本 1.3）及 `T01_large_precision.py` 保留供 FP64 P1 历史验收复现，不属于当前例行精度门槛；不再运行两种存储精度的对照。
 
+## GPU 工作站两级门槛
+
+**一级：短程回归。** 初始化、AA、Halo 或分布函数诊断代码改动时，在 V100 工作站运行 `T08_gpu_smoke.py`。专用输入把 64³ 切成 8 个网格块，检查单卡初始化 0 步，以及 10、11 步的 1／2／4 卡计算：FP64 运算、FP32 偏差存储、有限性、正性、质量漂移 ≤`1e-8`、能量衰减，以及 23 个紧凑字段在不同 MPI 分区下的位置哈希一致、统计量差 ≤`1e-9`。缺少任一运行或检查失败均不放行。
+
+```sh
+python3 Benchmarks/TGV3D/T08_gpu_smoke.py \
+  /path/to/mixed/lbm3d_tgv3d_summary /path/to/new-smoke-run \
+  --mpi-options '--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct'
+```
+
+**二级：完整物理精度回归。** 初始化映射、数值核心、分布函数存储、通信改动及阶段验收运行 `T07_dns_re1600.py`，按下节的公开 DNS 判据覆盖 128³／256³／512³ 至无量纲时间 10。512³ 可用 4 卡 MPI 独立运行，再把三份日志交给 `T07` 复核；运行配置与哈希须写入紧凑报告。仅文档或格式改动不要求 GPU 重跑。两级门槛都只写标量、紧凑摘要和日志。
+
+初始化接口重构后的两级实测均通过，配置、哈希及与改动前在线指标的逐行对照见 [2026-11-30 验证记录](initialization_validation_20261130.json)。
+
 ## 当前混合精度 DNS 验收
 
 输入为全周期 `[0,2π]^3`、`L=1`、`U₀=0.04`、`ν=2.5×10⁻⁵`、`Re=1600`、`Ma≈0.0693`；128³、256³ 和 512³ 都运行到 `tU₀/L≈10`。公开参考为[高阶 CFD 工作坊的 TGV 说明](https://cfd.ku.edu/hiocfd/case_c3.5.pdf)及其 [512³ 谱方法 DNS 表](https://cfd.ku.edu/hiocfd/spectral_Re1600_512.gdiag)（SHA256 `60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a`）。

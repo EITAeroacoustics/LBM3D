@@ -27,18 +27,18 @@ void LBM3D::InitData() {
   m_cz_device.resize(ndir);
   Gpu::copy(Gpu::hostToDevice, weights.begin(), weights.end(),
             m_weights_device.begin());
-  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cx.begin(),
-            lbm3d::d3q19::cx.end(), m_cx_device.begin());
-  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cy.begin(),
-            lbm3d::d3q19::cy.end(), m_cy_device.begin());
-  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cz.begin(),
-            lbm3d::d3q19::cz.end(), m_cz_device.begin());
+  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cx.begin(), lbm3d::d3q19::cx.end(),
+            m_cx_device.begin());
+  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cy.begin(), lbm3d::d3q19::cy.end(),
+            m_cy_device.begin());
+  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cz.begin(), lbm3d::d3q19::cz.end(),
+            m_cz_device.begin());
 
   MakeNewGrids(0.0);
 }
 
-void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray &ba,
-                                     const DistributionMapping &dm) {
+void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
+                                    const DistributionMapping& dm) {
   m_distribution.define(ba, dm, ndir, nghost);
   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
                  << " f_ngrow=" << m_distribution.nGrow()
@@ -49,7 +49,8 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray &ba,
   // consumes this index-space topology; it does not choose boundary physics.
   m_halo_exchange = std::make_unique<HaloExchange>(
       m_distribution, Periodicity(Geom(lev).Domain().size()));
-  m_problem_init(m_distribution, Geom(lev));
+  InitialStateWriter const writer(m_distribution, Geom(lev));
+  m_problem_init(writer);
 }
 
 } // namespace lbm3d

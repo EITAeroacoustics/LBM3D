@@ -2,7 +2,7 @@
 
 这是当前 LBM3D 的运行案例。网格为三维全周期；基础输入的初始振幅为 `tgv.U0=0.02`、黏性为 `physics.nu=0.06`。设 `tgv.U0=0` 可检查静止场。计算与诊断均使用 FP64；默认构建以 FP32 存储静止平衡态偏差。
 
-`inputs_physics_64` 是基础输入；`inputs_dns_re1600_128/256/512` 用于公开 DNS 精度验收，`inputs_strong_*` 和 `inputs_weak_*` 用于多卡扩展。容量脚本通过 `make_inputs.py` 生成目标网格输入。主程序 `lbm3d` 推进求解；摘要程序 `lbm3d_tgv3d_summary` 归约密度、速度和分布函数统计，不写全场。
+`inputs_physics_64` 是基础输入；`inputs_smoke_64` 用于短程 AA 奇偶步和多卡门槛；`inputs_dns_re1600_128/256/512` 用于公开 DNS 精度验收，`inputs_strong_*` 和 `inputs_weak_*` 用于多卡扩展。容量脚本通过 `make_inputs.py` 生成目标网格输入。主程序 `lbm3d` 推进求解；摘要程序 `lbm3d_tgv3d_summary` 归约密度、速度和分布函数统计，不写全场。
 
 ```sh
 cmake --build /path/to/lbm3d-build --target lbm3d_tgv3d_summary
