@@ -12,6 +12,8 @@ namespace lbm3d {
 // Read-only view of physical f_q at a valid cell after a completed AA step.
 // At even steps q is local. At odd steps q lives in the upstream neighbor's
 // opposite slot; the one-cell halo must have been filled before reading.
+// This snapshot captures AA parity. It expires at the next AdvanceOneStep();
+// finish any asynchronous reads before advancing and request a new reader.
 class PhysicalPopulationReader {
 public:
   PhysicalPopulationReader(amrex::Real const* weights, int const* cx,

@@ -25,17 +25,18 @@ public:
 
   // Raw AA storage for reductions; its components are not always physical f_q.
   DistributionFab const& DistributionState() const { return m_distribution; }
-  // Valid after InitData(); use with DistributionState() on valid cells.
+  // Valid after InitData() until the next AdvanceOneStep(); reacquire each
+  // step. Complete asynchronous reads before advancing; use on valid cells
+  // only.
   PhysicalPopulationReader PhysicalPopulations() const;
   amrex::Real TotalMass() const;
   int Step() const { return m_step; }
   amrex::Real Time() const { return m_time; }
   amrex::Real TimeStep() const { return m_dt; }
 
-  // NVCC extended device lambdas require public enclosing member functions.
+private:
   void AdvanceAA();
 
-private:
   // AmrMesh creates the level-zero grids and calls this initializer.
   void MakeNewLevelFromScratch(int lev, amrex::Real time,
                                amrex::BoxArray const& ba,

@@ -52,6 +52,7 @@ setup_target_for_cuda_compilation(lbm3d)
 
 add_executable(lbm3d_tgv3d_summary EXCLUDE_FROM_ALL
     Benchmarks/TGV3D/field_summary.cpp
+    Benchmarks/TGV3D/TgvDiagnostics.cpp
     Benchmarks/TGV3D/Problem.cpp)
 target_include_directories(lbm3d_tgv3d_summary PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
@@ -65,3 +66,8 @@ target_include_directories(lbm3d_tgv3d_bits PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
 target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_tgv3d_bits)
+
+add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
+    Benchmarks/TGV3D/lifecycle_contract.cpp)
+target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)

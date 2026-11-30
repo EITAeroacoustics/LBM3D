@@ -13,6 +13,12 @@ namespace lbm3d {
 
 namespace {
 
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real CollideBGK(Real incoming,
+                                                    Real equilibrium,
+                                                    Real tau) noexcept {
+  return incoming - (incoming - equilibrium) / tau;
+}
+
 template <bool Even>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
@@ -36,8 +42,8 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
     Real const equilibrium =
         lbm3d::Equilibrium(weights[q], cx[q], cy[q], cz[q], moments.rho,
                            moments.ux, moments.uy, moments.uz);
-    Population const outgoing = EncodePopulation(
-        incoming[q] - (incoming[q] - equilibrium) / tau, weights[q]);
+    Population const outgoing =
+        EncodePopulation(CollideBGK(incoming[q], equilibrium, tau), weights[q]);
     if constexpr (Even) {
       state(i, j, k, opposite[q]) = outgoing;
     } else {
@@ -46,6 +52,19 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
       int const sz = cz[q];
       state(i + sx, j + sy, k + sz, q) = outgoing;
     }
+  }
+}
+
+template <bool Even>
+void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
+              int const* cx, int const* cy, int const* cz,
+              amrex::GpuArray<int, 19> const& opposite) {
+  for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+    Box const& bx = mfi.validbox();
+    auto const state = distribution[mfi].array();
+    ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+      AdvanceCell<Even>(state, i, j, k, tau, weights, cx, cy, cz, opposite);
+    });
   }
 }
 
@@ -65,20 +84,10 @@ void LBM3D::AdvanceAA() {
   auto const* cz_d = m_cz_device.data();
   auto const opposite = m_opposite;
 
-  for (MFIter mfi(f, false); mfi.isValid(); ++mfi) {
-    Box const& bx = mfi.validbox();
-    auto const state = f[mfi].array();
-    if (even) {
-      ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        AdvanceCell<true>(state, i, j, k, tau_lev, wi_d, cx_d, cy_d, cz_d,
-                          opposite);
-      });
-    } else {
-      ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        AdvanceCell<false>(state, i, j, k, tau_lev, wi_d, cx_d, cy_d, cz_d,
-                           opposite);
-      });
-    }
+  if (even) {
+    LaunchAA<true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite);
+  } else {
+    LaunchAA<false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite);
   }
 
   if (even) {

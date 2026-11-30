@@ -25,6 +25,16 @@ python3 Benchmarks/TGV3D/T09_128_bitwise.py \
 
 该字节级门槛已在 V100 工作站验证，159,383,552 字节逐字节相同；环境、二进制哈希和日志校验值见 [字节级门槛验证记录](bitwise_gate_validation_20261130.json)。
 
+**生命周期契约：** 修改求解器初始化接口时，构建 `lbm3d_lifecycle_contract` 并运行 `T10_lifecycle_contract.py`。它分别确认未初始化推进、重复运行、漏调 `Fill()` 和重复 `Fill()` 均以明确错误退出；使用 16³、0 步输入，只保存日志、AMReX 错误回溯和结果摘要。
+
+```sh
+cmake --build /path/to/mixed-build --target lbm3d_lifecycle_contract
+python3 Benchmarks/TGV3D/T10_lifecycle_contract.py \
+  /path/to/mixed-build/lbm3d_lifecycle_contract /path/to/new-contract-run
+```
+
+本轮架构整理的契约测试、T08 和 T09 均已在 V100 工作站通过；T08 的在线指标及 23 项字段摘要与整理前一致。配置和报告哈希见[架构整理验证记录](architecture_validation_20261130.json)。
+
 初始化接口重构后的两级实测均通过，配置、哈希及与改动前在线指标的逐行对照见 [2026-11-30 验证记录](initialization_validation_20261130.json)。
 
 物理分布函数只读接口改动仅涉及诊断解释，按一级门槛复测；七组运行的在线指标和紧凑字段均与改动前完全一致，见 [读取接口验证记录](physical_reader_validation_20261130.json)。碰撞、流移、存储编码和通信未改动，本次未重跑二级 DNS。
@@ -86,7 +96,7 @@ python3 Benchmarks/TGV3D/T00_tgv_suite.py --mode quick \
 
 历史完整矩阵适用于 4×V100 32 GB。计时不含初始化和 I/O；缺少 GPU、MPI 或二进制时标为 `not_run`。测试不写 plotfile、checkpoint、HDF5 或 ADIOS 全场文件。精度参考为 [P1 冻结数据](reference_p1_fp64.json)；紧凑位置指纹不等于逐格逐位证明。代码提交前的审查门槛见 [AGENTS.md](../../AGENTS.md)。
 
-专项脚本：`T01_large_precision.py` 为历史 FP64 512³ 在线检查；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_dns_re1600.py` 用于完整 DNS 验收，`T09_128_bitwise.py` 用于当前混合精度例行精度门槛。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
+专项脚本：`T01_large_precision.py` 为历史 FP64 512³ 在线检查；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_dns_re1600.py` 用于完整 DNS 验收，`T09_128_bitwise.py` 用于当前混合精度例行精度门槛，`T10_lifecycle_contract.py` 检查初始化契约。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
 
 ## 单卡容量边界
 

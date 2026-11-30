@@ -1,0 +1,81 @@
+"""Check that invalid solver lifecycle and case initialization fail clearly."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+
+HERE = Path(__file__).resolve().parent
+INPUT = HERE / "inputs_contract_16"
+CASES = {
+    "advance_before_init": "LBM3D must be initialized before advancing.",
+    "run_twice": "LBM3D is already initialized; construct a new Driver",
+    "fill_missing": "Problem initialization must call InitialStateWriter::Fill exactly once.",
+    "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
+}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("run_root", type=Path)
+    parser.add_argument("--gpu", type=int, default=0)
+    args = parser.parse_args()
+    if args.gpu < 0:
+        parser.error("--gpu must be nonnegative")
+    binary = args.binary.resolve(strict=True)
+    args.run_root.mkdir(parents=True, exist_ok=False)
+    report = {
+        "status": "running",
+        "binary_sha256": sha256(binary),
+        "input_sha256": sha256(INPUT),
+        "cases": {},
+    }
+    report_path = args.run_root / "result.json"
+    for mode, expected in CASES.items():
+        case_dir = args.run_root / mode
+        case_dir.mkdir()
+        log_path = case_dir / "run.log"
+        env = os.environ.copy()
+        env["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
+        with log_path.open("w") as output:
+            completed = subprocess.run(
+                [str(binary), str(INPUT), f"test.mode={mode}"],
+                cwd=case_dir,
+                env=env,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                timeout=120,
+                check=False,
+            )
+        message_found = expected in log_path.read_text(errors="replace")
+        passed = completed.returncode != 0 and message_found
+        report["cases"][mode] = {
+            "passed": passed,
+            "exit_code": completed.returncode,
+            "expected_message_found": message_found,
+            "log": str(log_path),
+        }
+        report_path.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
+    report["status"] = (
+        "passed"
+        if all(case["passed"] for case in report["cases"].values())
+        else "failed"
+    )
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    if report["status"] != "passed":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
