@@ -11,6 +11,46 @@ using namespace amrex;
 
 namespace lbm3d {
 
+namespace {
+
+template <bool Even>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
+            Real tau, Real const* weights, int const* cx, int const* cy,
+            int const* cz, amrex::GpuArray<int, 19> const& opposite) noexcept {
+  Real incoming[19];
+  for (int q = 0; q < 19; ++q) {
+    if constexpr (Even) {
+      incoming[q] = DecodePopulation(state(i, j, k, q), weights[q]);
+    } else {
+      int const sx = cx[q];
+      int const sy = cy[q];
+      int const sz = cz[q];
+      incoming[q] = DecodePopulation(state(i - sx, j - sy, k - sz, opposite[q]),
+                                     weights[q]);
+    }
+  }
+
+  Moments const moments = ComputeMoments(incoming, cx, cy, cz);
+  for (int q = 0; q < 19; ++q) {
+    Real const equilibrium =
+        lbm3d::Equilibrium(weights[q], cx[q], cy[q], cz[q], moments.rho,
+                           moments.ux, moments.uy, moments.uz);
+    Population const outgoing = EncodePopulation(
+        incoming[q] - (incoming[q] - equilibrium) / tau, weights[q]);
+    if constexpr (Even) {
+      state(i, j, k, opposite[q]) = outgoing;
+    } else {
+      int const sx = cx[q];
+      int const sy = cy[q];
+      int const sz = cz[q];
+      state(i + sx, j + sy, k + sz, q) = outgoing;
+    }
+  }
+}
+
+} // namespace
+
 // AA stores alternate time levels in two interpretations of the same f FAB.
 // Even steps reverse each local population; odd steps gather the reversed
 // populations, then scatter collision results to their neighboring locations.
@@ -30,44 +70,13 @@ void LBM3D::AdvanceAA() {
     auto const state = f[mfi].array();
     if (even) {
       ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        Real incoming[19];
-        for (int q = 0; q < 19; ++q) {
-          incoming[q] = DecodePopulation(state(i, j, k, q), wi_d[q]);
-        }
-        Moments const moments =
-            ComputeMoments(incoming, cx_d, cy_d, cz_d);
-        for (int q = 0; q < 19; ++q) {
-          Real const equilibrium = lbm3d::Equilibrium(
-              wi_d[q], cx_d[q], cy_d[q], cz_d[q], moments.rho,
-              moments.ux, moments.uy, moments.uz);
-          state(i, j, k, opposite[q]) = EncodePopulation(
-              incoming[q] - (incoming[q] - equilibrium) / tau_lev,
-              wi_d[q]);
-        }
+        AdvanceCell<true>(state, i, j, k, tau_lev, wi_d, cx_d, cy_d, cz_d,
+                          opposite);
       });
     } else {
       ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        Real incoming[19];
-        for (int q = 0; q < 19; ++q) {
-          int const sx = cx_d[q];
-          int const sy = cy_d[q];
-          int const sz = cz_d[q];
-          incoming[q] = DecodePopulation(
-              state(i - sx, j - sy, k - sz, opposite[q]), wi_d[q]);
-        }
-        Moments const moments =
-            ComputeMoments(incoming, cx_d, cy_d, cz_d);
-        for (int q = 0; q < 19; ++q) {
-          Real const equilibrium = lbm3d::Equilibrium(
-              wi_d[q], cx_d[q], cy_d[q], cz_d[q], moments.rho,
-              moments.ux, moments.uy, moments.uz);
-          int const sx = cx_d[q];
-          int const sy = cy_d[q];
-          int const sz = cz_d[q];
-          state(i + sx, j + sy, k + sz, q) = EncodePopulation(
-              incoming[q] - (incoming[q] - equilibrium) / tau_lev,
-              wi_d[q]);
-        }
+        AdvanceCell<false>(state, i, j, k, tau_lev, wi_d, cx_d, cy_d, cz_d,
+                           opposite);
       });
     }
   }
