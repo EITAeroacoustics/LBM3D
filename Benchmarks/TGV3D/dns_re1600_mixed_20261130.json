@@ -24,10 +24,12 @@
     "mass_drift": 1e-08
   },
   "refinement_improves_rms": true,
+  "refinement_512_improves_rms": true,
   "binary_sha256": "a0d8622d3c7df75c105c7caf20bb5de0f0f31a72ebabc8ddf334eae0c000d64b",
   "inputs_sha256": {
     "128": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
-    "256": "cf1b63161c9816a13f1963449b7cc1656d091373a3aaa0b12ad7f19d531af3cc"
+    "256": "cf1b63161c9816a13f1963449b7cc1656d091373a3aaa0b12ad7f19d531af3cc",
+    "512": "052302519d840eeb6ee66e329008e8841b1f3fb749e536a7484b5f1792f4196b"
   },
   "cases": {
     "128": {
@@ -89,6 +91,37 @@
       },
       "passed": true,
       "arena_max_used_mb": 1364
+    },
+    "512": {
+      "grid": 512,
+      "steps": 20372,
+      "samples": 205,
+      "time_end": 10.00008211546033,
+      "energy_end": 0.07441885093564489,
+      "dns_energy_end": 0.07447824294086083,
+      "energy_relative_rms": 0.00021583550660083834,
+      "energy_relative_max": 0.0007974410092233797,
+      "dissipation_peak_normalized_rms": 0.0022447651129950223,
+      "dissipation_peak": 0.012859152465291648,
+      "dns_dissipation_peak": 0.012857528187,
+      "dissipation_peak_relative_error": 0.0001263289699251342,
+      "dissipation_peak_time": 8.933904108647564,
+      "dns_dissipation_peak_time": 8.97,
+      "dissipation_peak_time_error": 0.03609589135243674,
+      "mass_drift": 7.45181694128405e-12,
+      "minimum_population": 0.021474805453585252,
+      "nonfinite": 0,
+      "log_sha256": "2917d7a1a95ea7d6d0cc408a331c887ad461f6c990a50105530129ec82cf7e42",
+      "checks": {
+        "energy_relative_rms": true,
+        "dissipation_peak_normalized_rms": true,
+        "dissipation_peak_relative_error": true,
+        "dissipation_peak_time_error": true,
+        "mass_drift": true
+      },
+      "passed": true,
+      "arena_max_used_mb_per_rank": 2719,
+      "observed_gpu_memory_mib_per_card": 3713
     }
   },
   "date": "2026-11-30",
@@ -96,7 +129,6 @@
   "environment": {
     "host": "LAN GPU workstation",
     "gpu": "Tesla V100-SXM2-32GB",
-    "gpu_count": 1,
     "cuda": "12.2.140",
     "driver": "535.309.01",
     "mpi": "Open MPI 4.1.8",
@@ -105,12 +137,28 @@
     "cmake_LBM_DISTRIBUTION_FP32": "ON",
     "amrex_real_bytes": 8,
     "max_grid_size": 64,
-    "arena_init_size_bytes": 0
+    "arena_init_size_bytes": 0,
+    "mpi_ranks_by_grid": {
+      "128": 1,
+      "256": 1,
+      "512": 4
+    },
+    "gpu_map_512": "0,1,2,3",
+    "mpi_options_512": "--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct --map-by ppr:2:numa --bind-to numa -np 4"
   },
   "log_locations": {
     "128": "/home/hanbo/workspace/LBM/deps/lbm3d-dns-re1600-20261130/mixed_128.log",
-    "256": "/home/hanbo/workspace/LBM/deps/lbm3d-dns-re1600-20261130/mixed_256.log"
+    "256": "/home/hanbo/workspace/LBM/deps/lbm3d-dns-re1600-20261130/mixed_256.log",
+    "512": "/home/hanbo/workspace/LBM/deps/lbm3d-dns-re1600-20261130/mixed_512.log"
   },
-  "replay_command": "python3 Benchmarks/TGV3D/T07_dns_re1600.py --binary /path/to/mixed/lbm3d_tgv3d_summary --run-root /path/to/new-dns-run",
-  "acceptance_note": "Project engineering gates for low-Mach periodic TGV through tU0/L=10; not a publisher-specified DNS tolerance or a strict P1 FP64 field check."
+  "replay_command": "python3 Benchmarks/TGV3D/T07_dns_re1600.py --log-128 /path/to/mixed_128.log --log-256 /path/to/mixed_256.log --log-512 /path/to/mixed_512.log --reference /path/to/spectral_Re1600_512.gdiag --run-root /path/to/replay",
+  "acceptance_note": "Project engineering gates for low-Mach periodic TGV through tU0/L=10; not a publisher-specified DNS tolerance or a strict P1 FP64 field check.",
+  "mpi_partition_check": {
+    "grid": 512,
+    "steps_compared": "1 and 100 through 1000",
+    "single_gpu_partial_log_sha256": "280770d59bcda452faeb923b7d51f5e65c820f4246a1d8ef9719dbbb4954a307",
+    "max_abs_mean_kinetic_difference": 2.710505431213761e-20,
+    "max_abs_mean_rho_difference": 2.220446049250313e-16
+  },
+  "run_command_512": "LBM_GPU_MAP=0,1,2,3 mpirun --mca pml ucx --mca pml_ucx_tls any --mca btl ^uct --map-by ppr:2:numa --bind-to numa -np 4 python3 Benchmarks/TGV3D/rank_gpu.py /path/to/lbm3d_tgv3d_summary Benchmarks/TGV3D/inputs_dns_re1600_512"
 }

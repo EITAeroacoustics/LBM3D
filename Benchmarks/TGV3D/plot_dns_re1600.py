@@ -36,31 +36,32 @@ def main() -> None:
     parser.add_argument("--reference", type=Path, required=True)
     parser.add_argument("--log-128", type=Path, required=True)
     parser.add_argument("--log-256", type=Path, required=True)
+    parser.add_argument("--log-512", type=Path, required=True)
     parser.add_argument("--output-prefix", type=Path, required=True)
     args = parser.parse_args()
 
     reference = dns_table(args.reference)
-    reference = [row for row in reference if row[0] <= 10.0]
+    plotted_reference = [row for row in reference if row[0] <= 10.0]
     fig, axes = plt.subplots(
         3, 1, figsize=(9, 10), sharex=True, gridspec_kw={"height_ratios": [1, 1, 0.72]}
     )
-    colors = {128: "#D55E00", 256: "#0072B2"}
+    colors = {128: "#D55E00", 256: "#0072B2", 512: "#009E73"}
 
     axes[0].plot(
-        [row[0] for row in reference],
-        [row[1] for row in reference],
+        [row[0] for row in plotted_reference],
+        [row[1] for row in plotted_reference],
         color="#252525",
         linewidth=2.2,
         label="DNS 512³",
     )
     axes[1].plot(
-        [row[0] for row in reference],
-        [row[2] for row in reference],
+        [row[0] for row in plotted_reference],
+        [row[2] for row in plotted_reference],
         color="#252525",
         linewidth=2.2,
     )
-    for grid in (128, 256):
-        log_path = args.log_128 if grid == 128 else args.log_256
+    logs = {128: args.log_128, 256: args.log_256, 512: args.log_512}
+    for grid, log_path in logs.items():
         time, energy, dissipation, energy_error = solver_series(
             log_path, grid, reference
         )
@@ -84,7 +85,7 @@ def main() -> None:
     for axis in axes:
         axis.grid(True, color="#dddddd", linewidth=0.6)
         axis.set_axisbelow(True)
-    axes[0].legend(loc="upper right", frameon=False, ncol=3)
+    axes[0].legend(loc="upper right", frameon=False, ncol=4)
     fig.suptitle("Taylor–Green vortex  ·  Re=1600  ·  Ma≈0.069", fontsize=15)
     fig.text(
         0.5,

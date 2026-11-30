@@ -1,6 +1,6 @@
 """Check mixed precision TGV against the public Re=1600 spectral DNS table.
 
-Use --binary to run 128^3 and 256^3 cases, or --log-128/--log-256 to
+Use --binary to run 128^3, 256^3 and 512^3 cases, or pass all three logs to
 reassess completed runs. Only online scalar diagnostics are read or written.
 """
 
@@ -24,7 +24,9 @@ DNS_SHA256 = "60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a"
 INPUT_SHA256 = {
     128: "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
     256: "cf1b63161c9816a13f1963449b7cc1656d091373a3aaa0b12ad7f19d531af3cc",
+    512: "052302519d840eeb6ee66e329008e8841b1f3fb749e536a7484b5f1792f4196b",
 }
+GRIDS = (128, 256, 512)
 U0 = 0.04
 REYNOLDS = 1600
 TARGET_TIME = 10.0
@@ -207,17 +209,18 @@ def main() -> None:
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--log-128", type=Path)
     parser.add_argument("--log-256", type=Path)
+    parser.add_argument("--log-512", type=Path)
     parser.add_argument(
         "--reference", type=Path, help="local copy of the pinned public DNS table"
     )
     parser.add_argument("--run-root", type=Path, required=True)
     parser.add_argument("--gpu", type=int, default=0)
     args = parser.parse_args()
-    if (args.binary is None and (args.log_128 is None or args.log_256 is None)) or (
-        args.binary is not None
-        and (args.log_128 is not None or args.log_256 is not None)
+    supplied_logs = (args.log_128, args.log_256, args.log_512)
+    if (args.binary is None and any(log is None for log in supplied_logs)) or (
+        args.binary is not None and any(log is not None for log in supplied_logs)
     ):
-        parser.error("provide --binary or both --log-128 and --log-256")
+        parser.error("provide --binary or all of --log-128/256/512")
     if args.gpu < 0:
         parser.error("--gpu must be nonnegative")
     args.run_root.mkdir(parents=True, exist_ok=args.binary is None)
@@ -230,18 +233,24 @@ def main() -> None:
     reference = dns_table(reference_path)
     binary = args.binary.resolve(strict=True) if args.binary else None
     logs = (
-        {grid: run_case(binary, grid, args.run_root, args.gpu) for grid in (128, 256)}
+        {grid: run_case(binary, grid, args.run_root, args.gpu) for grid in GRIDS}
         if binary
-        else {128: args.log_128, 256: args.log_256}
+        else {128: args.log_128, 256: args.log_256, 512: args.log_512}
     )
-    cases = {str(grid): assess(logs[grid], grid, reference) for grid in (128, 256)}
+    cases = {str(grid): assess(logs[grid], grid, reference) for grid in GRIDS}
     refinement = all(
         cases["256"][name] < cases["128"][name]
         for name in ("energy_relative_rms", "dissipation_peak_normalized_rms")
     )
+    refinement_512 = all(
+        cases["512"][name] < cases["256"][name]
+        for name in ("energy_relative_rms", "dissipation_peak_normalized_rms")
+    )
     report = {
         "status": "passed"
-        if refinement and all(case["passed"] for case in cases.values())
+        if refinement
+        and refinement_512
+        and all(case["passed"] for case in cases.values())
         else "failed",
         "model": "D3Q19 BGK AA; FP64 arithmetic, FP32 rest-deviation storage",
         "reynolds": REYNOLDS,
@@ -261,6 +270,7 @@ def main() -> None:
         },
         "limits": LIMITS,
         "refinement_improves_rms": refinement,
+        "refinement_512_improves_rms": refinement_512,
         "binary_sha256": sha256(binary) if binary else None,
         "inputs_sha256": {str(grid): value for grid, value in INPUT_SHA256.items()},
         "cases": cases,
