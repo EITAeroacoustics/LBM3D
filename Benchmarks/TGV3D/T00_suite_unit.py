@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import run_tests
+import T00_tgv_suite as run_tests
 
 
 class TestTgvAgent(unittest.TestCase):
@@ -26,7 +26,7 @@ class TestTgvAgent(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "quick-1"
             result = subprocess.run(
-                [sys.executable, str(run_tests.HERE / "run_tests.py"),
+                [sys.executable, str(run_tests.HERE / "T00_tgv_suite.py"),
                  "--mode", "quick", "--run-root", str(root), "--plan-only"],
                 text=True, capture_output=True)
             self.assertEqual(result.returncode, 2, result.stderr)
@@ -67,7 +67,7 @@ class TestTgvAgent(unittest.TestCase):
             binary = Path(temporary) / "lbm3d_tgv3d_summary"
             shutil.copy2(sys.executable, binary)
             result = subprocess.run(
-                [sys.executable, str(run_tests.HERE / "run_tests.py"),
+                [sys.executable, str(run_tests.HERE / "T00_tgv_suite.py"),
                  "--mode", "quick", "--only", "build_summary",
                  "--summary-binary", str(binary),
                  "--run-root", str(root)], text=True, capture_output=True)
@@ -100,7 +100,7 @@ class TestTgvAgent(unittest.TestCase):
                                  for repeat in (1, 2, 3) for n in (1, 2, 4)]}
                     path.write_text(json.dumps(report))
                 result = subprocess.run(
-                    [sys.executable, str(run_tests.HERE / "check_scaling.py"),
+                    [sys.executable, str(run_tests.HERE / "T06_scaling_efficiency.py"),
                      str(paths["strong"]), str(paths["weak"]),
                      "--target", "0.85"], text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0 if efficiency > 0.85 else 1)
@@ -141,7 +141,7 @@ class TestTgvAgent(unittest.TestCase):
             build.mkdir()
             root = Path(temporary) / "plan"
             result = subprocess.run(
-                [sys.executable, str(run_tests.HERE / "run_tests.py"),
+                [sys.executable, str(run_tests.HERE / "T00_tgv_suite.py"),
                  "--mode", "quick", "--summary-build-dir", str(build),
                  "--run-root", str(root), "--plan-only"],
                 text=True, capture_output=True)

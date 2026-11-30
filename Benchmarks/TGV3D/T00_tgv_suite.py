@@ -23,12 +23,12 @@ from pathlib import Path
 
 import tgv_precision as precision
 import compare_field_summary as summary
-import probe_single_gpu_capacity as capacity
-import run_strong
-import run_weak
+import T02_capacity_gate as capacity
+import T04_strong_scaling as run_strong
+import T05_weak_scaling as run_weak
 
 
-VERSION = "1.2"
+VERSION = "1.3"
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[1]
 CONFIG_PATH = HERE / "test_config.json"
@@ -182,23 +182,23 @@ def commands(args: argparse.Namespace, root: Path) -> dict[str, list[list[str]]]
                             for n in CONFIG["precision"]["grids"]
                             for t in CONFIG["precision"]["physical_times"]],
         "compact_even": [], "compact_odd": [],
-        "capacity": [script_command("probe_single_gpu_capacity.py", summ,
+        "capacity": [script_command("T02_capacity_gate.py", summ,
                         str(HERE), str(root / "capacity"),
                         str(root / "capacity.json"), "--n",
                         str(CONFIG["capacity"]["grid"]), "--steps",
                         str(CONFIG["capacity"]["sustained_steps"]),
                         "--mass-rel-tol",
                         str(MASS_TOL), "--real-bytes", "8")],
-        "strong": [script_command("run_strong.py", timed,
+        "strong": [script_command("T04_strong_scaling.py", timed,
                        str(HERE / "inputs_strong_512"), str(root / "strong"),
                        str(root / "strong.json"), "--repeats",
                        str(CONFIG["scaling"]["repeats"]),
                        *tool_options)],
-        "weak": [script_command("run_weak.py", timed,
+        "weak": [script_command("T05_weak_scaling.py", timed,
                      str(root / "weak"), str(root / "weak.json"),
                      "--repeats", str(CONFIG["scaling"]["repeats"]),
                      *tool_options)],
-        "scaling": [script_command("check_scaling.py", str(root / "strong.json"),
+        "scaling": [script_command("T06_scaling_efficiency.py", str(root / "strong.json"),
                         str(root / "weak.json"), "--target",
                         str(CONFIG["scaling"]["efficiency_target_strictly_greater_than"]),
                         "--min-repeats", str(CONFIG["scaling"]["repeats"]))],
@@ -231,7 +231,7 @@ def make_plan(args: argparse.Namespace, root: Path, inventory: dict) -> dict:
     tasks = []
     selection = selected_tasks(args)
     for task in (QUICK if args.mode == "quick" else FULL):
-        replay = [sys.executable, str(HERE / "run_tests.py"),
+        replay = [sys.executable, str(HERE / "T00_tgv_suite.py"),
                   "--mode", args.mode, "--run-root", str(root) + "-retry"]
         if task != "scaling":
             replay += ["--only", task]

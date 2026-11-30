@@ -6,10 +6,10 @@
 
 ```sh
 cmake --build /path/to/lbm3d-build --target lbm3d_tgv3d_summary
-python3 Benchmarks/TGV3D/run_tests.py --mode quick \
+python3 Benchmarks/TGV3D/T00_tgv_suite.py --mode quick \
   --summary-binary /path/to/lbm3d-build/lbm3d_tgv3d_summary \
   --rank-wrapper Benchmarks/TGV3D/rank_gpu.py \
   --run-root /path/to/new-run-dir
 ```
 
-完整测试矩阵与多卡命令见 [TESTS.md](TESTS.md)。快速精度检查同时对照冻结的 P1 数值；完整模式增加容量、强弱扩展和稳定性检查。计时程序需从独立的 `LBM_TIMING=ON` 构建提供。单项脚本 `check_large_precision.py`、`probe_single_gpu_capacity.py`、`run_strong.py`、`run_weak.py` 和 `check_scaling.py` 用于对应专项。测试只保存标量、紧凑场摘要、计时和日志。
+完整测试矩阵与多卡命令见 [TESTS.md](TESTS.md)。快速精度检查同时对照冻结的 P1 数值；完整模式增加固定 536³ 容量、强弱扩展和稳定性检查。计时程序需从独立的 `LBM_TIMING=ON` 构建提供。独立的 `T03_single_gpu_limit.py` 在指定范围搜索单卡最大已验证规模；`T01_large_precision.py`、`T02_capacity_gate.py`、`T04_strong_scaling.py`、`T05_weak_scaling.py` 和 `T06_scaling_efficiency.py` 用于对应专项。测试只保存标量、紧凑场摘要、计时和日志。

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from probe_single_gpu_capacity import assess_log, arena_mb, full_field_files
+from T02_capacity_gate import assess_log, arena_mb, full_field_files
 
 
 N = 536
