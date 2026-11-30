@@ -1,0 +1,116 @@
+{
+  "status": "passed",
+  "model": "D3Q19 BGK AA; FP64 arithmetic, FP32 rest-deviation storage",
+  "reynolds": 1600,
+  "u0": 0.04,
+  "mach": 0.06928203230275509,
+  "domain": "[0, 2*pi]^3; L=1",
+  "nu": 2.5e-05,
+  "reference_url": "https://cfd.ku.edu/hiocfd/spectral_Re1600_512.gdiag",
+  "reference_sha256": "60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a",
+  "reference_method": "dealiased 512^3 pseudo-spectral DNS",
+  "definitions": {
+    "time": "solver physical time * U0 / L",
+    "energy": "mean(0.5*rho*u^2) / U0^2",
+    "dissipation": "minus central difference of normalized energy in normalized time",
+    "energy_relative_rms": "RMS of pointwise relative energy error",
+    "dissipation_peak_normalized_rms": "RMS dissipation error divided by DNS peak dissipation"
+  },
+  "limits": {
+    "energy_relative_rms": 0.05,
+    "dissipation_peak_normalized_rms": 0.1,
+    "dissipation_peak_relative_error": 0.1,
+    "dissipation_peak_time_error": 0.5,
+    "mass_drift": 1e-08
+  },
+  "refinement_improves_rms": true,
+  "binary_sha256": "a0d8622d3c7df75c105c7caf20bb5de0f0f31a72ebabc8ddf334eae0c000d64b",
+  "inputs_sha256": {
+    "128": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
+    "256": "cf1b63161c9816a13f1963449b7cc1656d091373a3aaa0b12ad7f19d531af3cc"
+  },
+  "cases": {
+    "128": {
+      "grid": 128,
+      "steps": 5093,
+      "samples": 205,
+      "time_end": 10.000082115458762,
+      "energy_end": 0.07380740890278972,
+      "dns_energy_end": 0.07447824294087851,
+      "energy_relative_rms": 0.004903251770922816,
+      "energy_relative_max": 0.011255184905000331,
+      "dissipation_peak_normalized_rms": 0.020289563666402256,
+      "dissipation_peak": 0.012370628839852564,
+      "dns_dissipation_peak": 0.012857528187,
+      "dissipation_peak_relative_error": 0.037868814290427225,
+      "dissipation_peak_time": 9.228428419920688,
+      "dns_dissipation_peak_time": 8.97,
+      "dissipation_peak_time_error": 0.258428419920687,
+      "mass_drift": 1.7255374906710585e-10,
+      "minimum_population": 0.01602842638062106,
+      "nonfinite": 0,
+      "log_sha256": "bc929b46cc3b764c0322cb0ef7125b8f0661555aa9c3179bc17ab513074089df",
+      "checks": {
+        "energy_relative_rms": true,
+        "dissipation_peak_normalized_rms": true,
+        "dissipation_peak_relative_error": true,
+        "dissipation_peak_time_error": true,
+        "mass_drift": true
+      },
+      "passed": true,
+      "arena_max_used_mb": 197
+    },
+    "256": {
+      "grid": 256,
+      "steps": 10186,
+      "samples": 205,
+      "time_end": 10.000082115456086,
+      "energy_end": 0.07374135964857731,
+      "dns_energy_end": 0.07447824294090866,
+      "energy_relative_rms": 0.0024389497381688023,
+      "energy_relative_max": 0.00989394034061724,
+      "dissipation_peak_normalized_rms": 0.0121262059718511,
+      "dissipation_peak": 0.013155614788117168,
+      "dns_dissipation_peak": 0.012857528187,
+      "dissipation_peak_relative_error": 0.02318381859886236,
+      "dissipation_peak_time": 8.933904108644555,
+      "dns_dissipation_peak_time": 8.97,
+      "dissipation_peak_time_error": 0.036095891355445886,
+      "mass_drift": 2.630606843467831e-11,
+      "minimum_population": 0.02134214646907316,
+      "nonfinite": 0,
+      "log_sha256": "5402726956f1d1dd9b391d6dcfb5e8a1f1620c94567fedff6a600da454cb360d",
+      "checks": {
+        "energy_relative_rms": true,
+        "dissipation_peak_normalized_rms": true,
+        "dissipation_peak_relative_error": true,
+        "dissipation_peak_time_error": true,
+        "mass_drift": true
+      },
+      "passed": true,
+      "arena_max_used_mb": 1364
+    }
+  },
+  "date": "2026-11-30",
+  "source_commit": "7a4e65004fb0108ccc0c3b7578d4e2a4e2ea0bd9",
+  "environment": {
+    "host": "LAN GPU workstation",
+    "gpu": "Tesla V100-SXM2-32GB",
+    "gpu_count": 1,
+    "cuda": "12.2.140",
+    "driver": "535.309.01",
+    "mpi": "Open MPI 4.1.8",
+    "amrex": "26.11",
+    "build_type": "Release",
+    "cmake_LBM_DISTRIBUTION_FP32": "ON",
+    "amrex_real_bytes": 8,
+    "max_grid_size": 64,
+    "arena_init_size_bytes": 0
+  },
+  "log_locations": {
+    "128": "/home/hanbo/workspace/LBM/deps/lbm3d-dns-re1600-20261130/mixed_128.log",
+    "256": "/home/hanbo/workspace/LBM/deps/lbm3d-dns-re1600-20261130/mixed_256.log"
+  },
+  "replay_command": "python3 Benchmarks/TGV3D/T07_dns_re1600.py --binary /path/to/mixed/lbm3d_tgv3d_summary --run-root /path/to/new-dns-run",
+  "acceptance_note": "Project engineering gates for low-Mach periodic TGV through tU0/L=10; not a publisher-specified DNS tolerance or a strict P1 FP64 field check."
+}

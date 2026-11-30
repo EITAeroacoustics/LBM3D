@@ -1,0 +1,18 @@
+# Re=1600, Ma=0.0693, L=1, U0=0.04, nu=U0*L/Re.
+max_step = 6000
+stop_time = 250
+geometry.prob_lo = 0 0 0
+geometry.prob_hi = 6.283185307179586 6.283185307179586 6.283185307179586
+geometry.is_periodic = 1 1 1
+amr.n_cell = 128 128 128
+amr.max_level = 0
+amr.blocking_factor_x = 8
+amr.blocking_factor_y = 8
+amr.blocking_factor_z = 8
+amr.max_grid_size = 64
+amr.v = 0
+physics.nu = 0.000025
+tgv.U0 = 0.04
+lbm3d.mass_check_interval = 1000
+lbm3d.tgv_metrics_interval = 25
+amrex.the_arena_init_size = 0

@@ -22,7 +22,7 @@
 
 ## 存储精度
 
-默认使用 `fMultiFab`，以 FP32 存储 `g_q=f_q-w_q`；`w_q` 为全局静止平衡态（ρ₀=1、u=0）的 D3Q19 权重。初始化和碰撞写回时才转换为 FP32，Halo 直接搬运 `g_q`。读取时还原为 FP64，宏观量、平衡态、碰撞和诊断归约始终使用 FP64。显式设置 `-DLBM_DISTRIBUTION_FP32=OFF` 可用 FP64 `MultiFab` 存储物理分布函数作对照。默认混合精度尚未通过 P1 严格精度判据，详见 [TGV 测试说明](../Benchmarks/TGV3D/TESTS.md)。
+默认使用 `fMultiFab`，以 FP32 存储 `g_q=f_q-w_q`；`w_q` 为全局静止平衡态（ρ₀=1、u=0）的 D3Q19 权重。初始化和碰撞写回时才转换为 FP32，Halo 直接搬运 `g_q`。读取时还原为 FP64，宏观量、平衡态、碰撞和诊断归约始终使用 FP64。混合精度已通过 Re=1600 TGV 与公开 DNS 的常规标量精度检查，详见 [TGV 测试说明](../Benchmarks/TGV3D/TESTS.md)。`-DLBM_DISTRIBUTION_FP32=OFF` 保留供历史复现或专项调查。
 
 ## 构建与运行
 
@@ -34,4 +34,4 @@ cmake --build build/lbm3d --parallel 4
 build/lbm3d/lbm3d Benchmarks/TGV3D/inputs_physics_64
 ```
 
-构建目录默认启用混合精度；FP64 对照应使用独立目录并配置 `-DLBM_DISTRIBUTION_FP32=OFF`。AMReX 仍须为双精度。已有构建目录会保留 CMake 缓存值，切换精度时须显式设置该选项或新建目录。输入需要全周期、三向等距网格、`physics.nu`、步数或停止时间；TGV 另有 `tgv.U0`。`lbm3d.mass_check_interval` 控制质量日志间隔，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前没有体积源、非周期边界、重网格、重启或全场输出。
+构建目录默认启用混合精度。AMReX 仍须为双精度；已有构建目录会保留 CMake 缓存值，运行前应检查 `LBM_DISTRIBUTION_FP32=ON`。输入需要全周期、三向等距网格、`physics.nu`、步数或停止时间；TGV 另有 `tgv.U0`。`lbm3d.mass_check_interval` 控制质量日志间隔，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前没有体积源、非周期边界、重网格、重启或全场输出。

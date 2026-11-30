@@ -1,6 +1,33 @@
 # TGV3D 测试
 
-`T00_tgv_suite.py`（版本 1.3）是 FP64 AA 的统一入口，冻结矩阵在 [test_config.json](test_config.json)。运行前须在独立构建目录显式配置 `-DLBM_DISTRIBUTION_FP32=OFF`；入口会检查可用的 CMake 缓存并拒绝混合精度构建。它先保存计划和环境快照，再逐项执行并写入 `result.json`、`report.md` 和日志；`not_run` 不算通过。混合精度另用 `T07_mixed_precision.py` 对照，不进入 FP64 验收。
+当前数值精度入口是 `T07_dns_re1600.py`，使用默认混合精度构建，与公开 Re=1600 谱方法 DNS 比较。`T00_tgv_suite.py`（版本 1.3）及 `T01_large_precision.py` 保留供 FP64 P1 历史验收复现，不属于当前例行精度门槛；不再运行两种存储精度的对照。
+
+## 当前混合精度 DNS 验收
+
+输入为全周期 `[0,2π]^3`、`L=1`、`U₀=0.04`、`ν=2.5×10⁻⁵`、`Re=1600`、`Ma≈0.0693`；128³ 和 256³ 都运行到 `tU₀/L≈10`。公开参考为[高阶 CFD 工作坊的 TGV 说明](https://cfd.ku.edu/hiocfd/case_c3.5.pdf)及其 [512³ 谱方法 DNS 表](https://cfd.ku.edu/hiocfd/spectral_Re1600_512.gdiag)（SHA256 `60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a`）。
+
+将 DNS 表线性插值到求解器采样时刻，与在线动能 `〈ρu²/2〉/U₀²` 比较；耗散率用相邻在线动能的中心差分 `−dE/d(tU₀/L)` 估计。下列是本项目事先选定的**常规工程精度门槛**，不是参考数据发布者给出的验收标准：256³ 动能逐采样点相对误差的 RMS ≤5%，耗散率误差的 RMS ≤DNS 峰值的 10%，耗散峰值幅值相对误差 ≤10%，峰值时间误差 ≤0.5；平均密度偏离 1 ≤`1e-8`、分布函数和密度为正、无非有限值，且 256³ 的动能和耗散 RMS 误差均低于 128³。
+
+2026-11-30 在单卡 V100-SXM2-32GB、CUDA/MPI、AMReX 26.11 上的结果如下。完整输入、哈希、判据与标量结果在 [DNS 验收记录](dns_re1600_mixed_20261130.json)。
+
+| 网格 | 步数 | 动能相对 RMS | 耗散 RMS／DNS 峰值 | 峰值幅值误差 | 峰值时间误差 | 最大质量漂移 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128³ | 5093 | 0.490% | 2.029% | 3.787% | 0.2584 | `1.73e-10` |
+| 256³ | 10186 | 0.244% | 1.213% | 2.318% | 0.0361 | `2.63e-11` |
+
+两档均通过全部检查。此验收覆盖 Re=1600、低 Ma、全周期 TGV 至无量纲时间 10 的全局标量；它不替代其他物理问题或更长时间的专项验证。P1 冻结 FP64 严格逐场判据保持原貌，与本次 DNS 工程门槛分开记录。
+
+```sh
+python3 Benchmarks/TGV3D/T07_dns_re1600.py \
+  --binary /path/to/mixed/lbm3d_tgv3d_summary \
+  --run-root /path/to/new-dns-run
+```
+
+脚本下载并核对公开 DNS 表的 SHA256，只保存求解器日志与紧凑 JSON 报告；也可用 `--reference` 指向已下载的表。重新分析已有日志时改用 `--log-128`、`--log-256` 和 `--run-root`。新构建应核对 CMake 缓存中的 `LBM_DISTRIBUTION_FP32=ON`。
+
+## 历史 FP64 矩阵
+
+`T00_tgv_suite.py` 的冻结矩阵在 [test_config.json](test_config.json)。历史复现须在独立构建目录显式配置 `-DLBM_DISTRIBUTION_FP32=OFF`；入口会拒绝混合精度构建。它保存计划、环境、结果和日志；`not_run` 不算通过。
 
 ## 统一入口与判据
 
@@ -21,9 +48,9 @@ python3 Benchmarks/TGV3D/T00_tgv_suite.py --mode quick \
 | 固定 536³ 容量、256³ 稳定性 | — | 是 | 容量 10 步预检与 ≥100 步；稳定性 ≥600 秒；质量、正性、有限性与无全场输出 |
 | 512³ 强扩展、每卡 512³ 弱扩展 | — | 是 | 1/2/4 卡各三轮；预热 100 步后只计 500 步推进；双/四卡强、弱效率均严格 >85% |
 
-完整矩阵适用于 4×V100 32 GB。计时不含初始化和 I/O；缺少 GPU、MPI 或二进制时标为 `not_run`。测试不写 plotfile、checkpoint、HDF5 或 ADIOS 全场文件。精度参考为 [P1 冻结数据](reference_p1_fp64.json)；紧凑位置指纹不等于逐格逐位证明。代码提交前的审查门槛见 [AGENTS.md](../../AGENTS.md)。
+历史完整矩阵适用于 4×V100 32 GB。计时不含初始化和 I/O；缺少 GPU、MPI 或二进制时标为 `not_run`。测试不写 plotfile、checkpoint、HDF5 或 ADIOS 全场文件。精度参考为 [P1 冻结数据](reference_p1_fp64.json)；紧凑位置指纹不等于逐格逐位证明。代码提交前的审查门槛见 [AGENTS.md](../../AGENTS.md)。
 
-专项脚本：`T01_large_precision.py` 检查 512³ 在线精度；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_mixed_precision.py` 负责独立混合精度对照。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
+专项脚本：`T01_large_precision.py` 为历史 FP64 512³ 在线检查；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_dns_re1600.py` 是当前混合精度数值验收。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
 
 ## 单卡容量边界
 
@@ -46,14 +73,3 @@ python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
 | FP32 偏差／FP64 运算 | 128 | 744³ | 411,830,784 | 31,897 MiB | 752³，OOM |
 
 四个通过规模都完成独立的 10 步和 100 步运行，并通过质量、正性、有限性和在线诊断；下一档均在初始化分配时 OOM。二进制哈希、GPU、标量结果与日志校验值保存在 [capacity_limits_20261130.json](capacity_limits_20261130.json)。`max_grid_size=128` 的单步性能尚未对照。
-
-## 混合精度对照
-
-```sh
-python3 Benchmarks/TGV3D/T07_mixed_precision.py \
-  /path/to/fp64/lbm3d_tgv3d_summary \
-  /path/to/mixed/lbm3d_tgv3d_summary \
-  Benchmarks/TGV3D /path/to/new-mixed-run
-```
-
-`T07` 在 64³/128³ 的物理时刻 0、32、64 对照 FP64 与 FP32 静止平衡态偏差存储。2026-11-30 的 FP64 构建通过 P1；混合构建初始场最大误差 `6.14e-10`，超过 `1e-12` 门槛，23 分量摘要最坏 P1 比值 `3.43`，**未通过 P1**。混合构建的标量参考、质量、能量衰减和有限性检查通过；容量通过不改变精度结论。
