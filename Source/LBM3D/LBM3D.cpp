@@ -45,7 +45,7 @@ LBM3D::LBM3D(Problem problem)
 
 LBM3D::~LBM3D() = default;
 
-PhysicalPopulationReader LBM3D::PhysicalPopulations() const {
+PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
   return {m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
           m_cz_device.data(),      m_opposite,         (m_step % 2) != 0};
 }

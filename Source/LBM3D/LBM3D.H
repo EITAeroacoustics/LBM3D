@@ -28,7 +28,7 @@ public:
   // Valid after InitData() until the next AdvanceOneStep(); reacquire each
   // step. Complete asynchronous reads before advancing; use on valid cells
   // only.
-  PhysicalPopulationReader PhysicalPopulations() const;
+  PhysicalPopulationReader MakePhysicalPopulationReader() const;
   amrex::Real TotalMass() const;
   int Step() const { return m_step; }
   amrex::Real Time() const { return m_time; }

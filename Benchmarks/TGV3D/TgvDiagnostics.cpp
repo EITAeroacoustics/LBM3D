@@ -176,7 +176,7 @@ void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
 void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver) {
   auto const& f = solver.DistributionState();
   auto const populations = f.const_arrays();
-  auto const physical = solver.PhysicalPopulations();
+  auto const physical = solver.MakePhysicalPopulationReader();
   auto const reduced = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpMin, amrex::ReduceOpMin,
@@ -259,7 +259,7 @@ void PrintTgvMetrics(lbm3d::LBM3D const& solver) {
   double const ky = two_pi / (static_cast<double>(prob_hi[1]) - prob_lo[1]);
   double const kz = two_pi / (static_cast<double>(prob_hi[2]) - prob_lo[2]);
   auto const populations = f.const_arrays();
-  auto const physical_reader = solver.PhysicalPopulations();
+  auto const physical_reader = solver.MakePhysicalPopulationReader();
   auto const values = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpMax, amrex::ReduceOpSum>{},
@@ -333,7 +333,7 @@ void PrintTgvMetrics(lbm3d::LBM3D const& solver) {
 void PrintSummaries(lbm3d::LBM3D const& solver) {
   // Derive the requested 23 compact summaries without a resident macro field.
   auto const& f = solver.DistributionState();
-  auto const physical = solver.PhysicalPopulations();
+  auto const physical = solver.MakePhysicalPopulationReader();
   for (int comp = 0; comp < 4; ++comp) {
     PrintMacroSummary(f, comp, physical);
   }
