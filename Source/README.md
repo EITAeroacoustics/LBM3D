@@ -11,12 +11,12 @@
 | `LBM3D/D3Q19.H`、`Equilibrium.H`、`Moments.H` | 固定速度集、平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H` | 只读物理分布函数访问与按需宏观量计算 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；单次 GPU 推进内完成 BGK 更新 |
-| `LBM3D/HaloExchange.*` | 一层紧凑界面交换与奇步反向散布 |
+| `LBM3D/HaloExchange.cpp`、`Internal/HaloExchange.H` | 内部通信计划、一层紧凑界面交换与奇步反向散布 |
 | `LBM3D/Problem.H` | 案例交付的初始化函数与边界条件选择 |
 | `LBM3D/ProblemInit.H` | 案例宏观初始场回调与统一平衡态写入 |
-| `Benchmarks/TGV3D/` | TGV 初始场、独立诊断实现、薄程序入口和回归测试 |
+| `Benchmarks/TGV3D/` | TGV 初始场、字段摘要、TGV 指标、薄程序入口和回归测试 |
 
-主程序初始化 AMReX 后，将案例定义的 `Problem` 交给 `Driver`。案例只提供初始宏观场函数，并选择边界条件；TGV 在 `Benchmarks/TGV3D/Problem.cpp` 选择周期边界，输入文件中的 `geometry.is_periodic` 必须与之相符。当前 AA 实现只支持全周期边界。新的全周期案例可在自己的目录构造 `Problem` 并链接 `lbm3d_solver`，无需修改核心。
+主程序初始化 AMReX 后，将案例定义的 `Problem` 交给 `Driver`。案例只提供初始宏观场函数，并选择边界条件；TGV 在 `Benchmarks/TGV3D/Problem.cpp` 选择周期边界，输入文件中的 `geometry.is_periodic` 必须与之相符。当前 AA 实现只支持全周期边界。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 的 `Problem.cpp` 编入独立案例库，供 `lbm3d` 主程序及测试目标共用。新的全周期案例可在自己的目录构造 `Problem` 并链接 `lbm3d_solver`，无需修改核心。
 
 `Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调必须调用 `InitialStateWriter::Fill()` 恰好一次，提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。`physics.nu` 和网格尺寸仍是通用求解参数，由输入文件设置。
 
@@ -24,7 +24,7 @@
 
 `LBM3D::MakePhysicalPopulationReader()` 返回 GPU 可用的只读读取器：完成步数为偶数时从本格点的第 `q` 个存储分量读取，奇数时从上游邻居的反向分量读取；两者都由核心还原为 FP64 物理 `f_q`。读取器捕获当前 AA 奇偶状态，仅在下一次 `AdvanceOneStep()` 前有效；异步诊断应在推进前完成，之后重新获取读取器。它也可按需计算密度和速度，不分配宏观场。案例用户仍只提供初始宏观量，并从诊断结果查看宏观物理量。原始 `DistributionState()` 仅作为归约所需的存储容器，不能直接把其分量当成物理方向。
 
-`HaloExchange` 使用 AMReX `getFB(IntVect(1), periodicity)` 获取分块交叠和进程归属，再按 D3Q19 方向裁剪界面数据。正向填充与反向散布共用通信流程；MPI 缓冲只装需要的分布函数值。它缓存 FAB 地址，因而在其生命周期内不能重新定义对应分布函数场。AMReX 普通 `FillBoundary` 无法按该界面的实际方向裁剪分量，现保留专用交换器。
+`HaloExchange` 在构造时使用 AMReX `getFB(IntVect(1), periodicity)` 获取分块交叠和进程归属，按 D3Q19 方向裁剪并缓存固定通信计划；每步交换只读取该计划并使用预分配缓冲。正向填充与反向散布共用执行流程；MPI 缓冲只装需要的分布函数值。计划缓存 FAB 地址，因而在其生命周期内不能重新定义对应分布函数场。AMReX 普通 `FillBoundary` 无法按该界面的实际方向裁剪分量，现保留专用交换器。
 
 ## 存储精度
 

@@ -35,6 +35,8 @@ python3 Benchmarks/TGV3D/T10_lifecycle_contract.py \
 
 本轮架构整理的契约测试、T08 和 T09 均已在 V100 工作站通过；T08 的在线指标及 23 项字段摘要与整理前一致。配置和报告哈希见[架构整理验证记录](architecture_validation_20261130.json)。
 
+Halo 固定计划、TGV 诊断及案例构建目标整理后，T08 的指标、字段摘要和界面发送计数与整理前一致，T09 的 128³ 分布函数逐字节一致；记录见[代码结构验证](structure_validation_20261130.json)。
+
 初始化接口重构后的两级实测均通过，配置、哈希及与改动前在线指标的逐行对照见 [2026-11-30 验证记录](initialization_validation_20261130.json)。
 
 物理分布函数只读接口改动仅涉及诊断解释，按一级门槛复测；七组运行的在线指标和紧凑字段均与改动前完全一致，见 [读取接口验证记录](physical_reader_validation_20261130.json)。碰撞、流移、存储编码和通信未改动，本次未重跑二级 DNS。

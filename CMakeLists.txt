@@ -36,15 +36,20 @@ endif ()
 target_include_directories(lbm3d_solver
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal)
 setup_target_for_cuda_compilation(lbm3d_solver)
 
-add_executable(lbm3d
-    Benchmarks/TGV3D/main.cpp
+add_library(lbm3d_tgv3d_problem STATIC
     Benchmarks/TGV3D/Problem.cpp)
-target_include_directories(lbm3d PRIVATE
+target_include_directories(lbm3d_tgv3d_problem PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
-target_link_libraries(lbm3d PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_tgv3d_problem PUBLIC lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_tgv3d_problem)
+
+add_executable(lbm3d Benchmarks/TGV3D/main.cpp)
+target_link_libraries(lbm3d PRIVATE lbm3d_tgv3d_problem)
 if (LBM_TIMING)
     target_compile_definitions(lbm3d PRIVATE LBM_TIMING=1)
 endif ()
@@ -52,19 +57,14 @@ setup_target_for_cuda_compilation(lbm3d)
 
 add_executable(lbm3d_tgv3d_summary EXCLUDE_FROM_ALL
     Benchmarks/TGV3D/field_summary.cpp
-    Benchmarks/TGV3D/TgvDiagnostics.cpp
-    Benchmarks/TGV3D/Problem.cpp)
-target_include_directories(lbm3d_tgv3d_summary PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
-target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_solver)
+    Benchmarks/TGV3D/FieldSummary.cpp
+    Benchmarks/TGV3D/TgvDiagnostics.cpp)
+target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_tgv3d_problem)
 setup_target_for_cuda_compilation(lbm3d_tgv3d_summary)
 
 add_executable(lbm3d_tgv3d_bits EXCLUDE_FROM_ALL
-    Benchmarks/TGV3D/field_bits.cpp
-    Benchmarks/TGV3D/Problem.cpp)
-target_include_directories(lbm3d_tgv3d_bits PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
-target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_solver)
+    Benchmarks/TGV3D/field_bits.cpp)
+target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_tgv3d_problem)
 setup_target_for_cuda_compilation(lbm3d_tgv3d_bits)
 
 add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL

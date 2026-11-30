@@ -5,6 +5,7 @@
 #include <Driver.H>
 
 #include "TGVProblem.H"
+#include "FieldSummary.H"
 #include "TgvDiagnostics.H"
 
 int main(int argc, char* argv[]) {
