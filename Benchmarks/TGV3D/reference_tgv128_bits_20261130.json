@@ -1,0 +1,16 @@
+{
+  "source_commit": "65f3bfc",
+  "case": "Re=1600 TGV 128^3 to normalized time 10",
+  "input_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
+  "baseline_binary_sha256": "ba8201c0443c1a9a98d2bd17cf9e2b954287b181ba6426df256ef1cca6e923be",
+  "storage": "FP32 rest-equilibrium deviation",
+  "cells": 2097152,
+  "components": 19,
+  "population_bytes": 4,
+  "expected_bytes": 159383552,
+  "final_step": 5093,
+  "stream_order": "MFIter box order, then component, z, y, x over valid cells only",
+  "sha256": "fca33a30913600043d7f9b6d82f171c497de11e7539d7de69739981c51908463",
+  "environment": "Tesla V100-SXM2-32GB; AMReX 26.11; CUDA 12.2; Open MPI 4.1.8",
+  "accepted_dns_record": "dns_re1600_mixed_20261130.json"
+}

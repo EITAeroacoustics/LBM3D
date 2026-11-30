@@ -1,6 +1,6 @@
 # TGV3D 测试
 
-当前数值精度入口是 `T07_dns_re1600.py`，使用默认混合精度构建，与公开 Re=1600 谱方法 DNS 比较。`T00_tgv_suite.py`（版本 1.3）及 `T01_large_precision.py` 保留供 FP64 P1 历史验收复现，不属于当前例行精度门槛；不再运行两种存储精度的对照。
+当前例行精度入口是 `T09_128_bitwise.py`：将默认混合精度构建的 128³ TGV 有效区存储字节与已通过公开 DNS 验收的基线逐字节比较。`T07_dns_re1600.py` 保留用于结果变化后的完整物理精度验收。`T00_tgv_suite.py`（版本 1.3）及 `T01_large_precision.py` 保留供 FP64 P1 历史验收复现，不属于当前例行门槛；不再运行两种存储精度的对照。
 
 ## GPU 工作站两级门槛
 
@@ -12,7 +12,18 @@ python3 Benchmarks/TGV3D/T08_gpu_smoke.py \
   --mpi-options '--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct'
 ```
 
-**二级：完整物理精度回归。** 初始化映射、数值核心、分布函数存储、通信改动及阶段验收运行 `T07_dns_re1600.py`，按下节的公开 DNS 判据覆盖 128³／256³／512³ 至无量纲时间 10。512³ 可用 4 卡 MPI 独立运行，再把三份日志交给 `T07` 复核；运行配置与哈希须写入紧凑报告。仅文档或格式改动不要求 GPU 重跑。两级门槛都只写标量、紧凑摘要和日志。
+**二级：128³ 全场逐字节比较。** 初始化映射、数值核心、分布函数存储或通信改动运行 `T09_128_bitwise.py` 至无量纲时间 10。专用目标依固定顺序把每个有效格点的 19 个 FP32 存储值送入进程管道。脚本先核对[已验收基线](reference_tgv128_bits_20261130.json)的字节流 SHA-256，再把候选字节流与内存中的基线逐字节比较；只保存摘要和日志，不向磁盘写全场。全部相同即可通过当前 D3Q19/BGK/AA、全周期 TGV 的例行精度门槛。基线输入、精度编译选项和单卡分块必须保持一致。基线二进制若未保存，可从记录的源码提交重建；二进制哈希可能因构建路径不同而变化，字节流摘要仍须匹配。
+
+```sh
+cmake --build /path/to/mixed-build --target lbm3d_tgv3d_bits
+python3 Benchmarks/TGV3D/T09_128_bitwise.py \
+  /path/to/mixed-build/lbm3d_tgv3d_bits /path/to/new-bitwise-run \
+  --baseline-binary /path/to/accepted/lbm3d_tgv3d_bits
+```
+
+若逐字节结果不同，先检查改动与环境；数值变化确属预期时，按下节的 `T07_dns_re1600.py` 在 128³／256³／512³ 上重新进行公开 DNS 验收。512³ 可用 4 卡 MPI 独立运行，再把三份日志交给 `T07` 复核。新物理问题或新边界条件须专项验收。仅文档或格式改动不要求 GPU 重跑。两级门槛都不写全场文件。
+
+该字节级门槛已在 V100 工作站验证，159,383,552 字节逐字节相同；环境、二进制哈希和日志校验值见 [字节级门槛验证记录](bitwise_gate_validation_20261130.json)。
 
 初始化接口重构后的两级实测均通过，配置、哈希及与改动前在线指标的逐行对照见 [2026-11-30 验证记录](initialization_validation_20261130.json)。
 
@@ -75,7 +86,7 @@ python3 Benchmarks/TGV3D/T00_tgv_suite.py --mode quick \
 
 历史完整矩阵适用于 4×V100 32 GB。计时不含初始化和 I/O；缺少 GPU、MPI 或二进制时标为 `not_run`。测试不写 plotfile、checkpoint、HDF5 或 ADIOS 全场文件。精度参考为 [P1 冻结数据](reference_p1_fp64.json)；紧凑位置指纹不等于逐格逐位证明。代码提交前的审查门槛见 [AGENTS.md](../../AGENTS.md)。
 
-专项脚本：`T01_large_precision.py` 为历史 FP64 512³ 在线检查；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_dns_re1600.py` 是当前混合精度数值验收。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
+专项脚本：`T01_large_precision.py` 为历史 FP64 512³ 在线检查；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_dns_re1600.py` 用于完整 DNS 验收，`T09_128_bitwise.py` 用于当前混合精度例行精度门槛。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
 
 ## 单卡容量边界
 
