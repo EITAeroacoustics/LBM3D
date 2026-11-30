@@ -18,7 +18,7 @@
 
 主程序初始化 AMReX 后，将案例定义的 `Problem` 交给 `Driver`。案例只提供初始宏观场函数，并选择边界条件；TGV 在 `Benchmarks/TGV3D/Problem.cpp` 选择周期边界，输入文件中的 `geometry.is_periodic` 必须与之相符。当前 AA 实现只支持全周期边界。新的全周期案例可在自己的目录构造 `Problem` 并链接 `lbm3d_solver`，无需修改核心。
 
-`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；`LBM3D::AdvanceOneStep()` 只推进一步。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调向 `InitialStateWriter::Fill()` 提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。`physics.nu` 和网格尺寸仍是通用求解参数，由输入文件设置。
+`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调必须调用 `InitialStateWriter::Fill()` 恰好一次，提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。`physics.nu` 和网格尺寸仍是通用求解参数，由输入文件设置。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。完成步数决定物理方向解释，无第二份分布函数场。
 

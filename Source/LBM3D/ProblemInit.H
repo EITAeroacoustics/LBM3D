@@ -19,11 +19,17 @@ class InitialStateWriter {
 public:
   InitialStateWriter(DistributionFab& distribution, amrex::Geometry const& geom)
       : m_distribution(distribution), m_geom(geom) {}
+  InitialStateWriter(InitialStateWriter const&) = delete;
+  InitialStateWriter& operator=(InitialStateWriter const&) = delete;
 
   amrex::Geometry const& Geom() const { return m_geom; }
+  bool IsFilled() const { return m_filled; }
 
   // macro_at_cell(i,j,k) is GPU callable and returns rho, ux, uy, uz.
-  template <typename MacroAtCell> void Fill(MacroAtCell macro_at_cell) const {
+  template <typename MacroAtCell> void Fill(MacroAtCell macro_at_cell) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !m_filled, "InitialStateWriter::Fill must be called exactly once.");
+    m_filled = true;
     amrex::GpuArray<amrex::Real, d3q19::ndir> weights{};
     amrex::GpuArray<int, d3q19::ndir> cx{};
     amrex::GpuArray<int, d3q19::ndir> cy{};
@@ -54,9 +60,10 @@ public:
 private:
   DistributionFab& m_distribution;
   amrex::Geometry const& m_geom;
+  bool m_filled = false;
 };
 
-using ProblemInit = std::function<void(InitialStateWriter const&)>;
+using ProblemInit = std::function<void(InitialStateWriter&)>;
 
 } // namespace lbm3d
 

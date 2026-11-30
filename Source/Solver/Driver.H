@@ -13,6 +13,7 @@ class Driver {
 public:
   explicit Driver(Problem problem);
 
+  // Run once; construct a new Driver for another simulation.
   void Run(std::function<void(LBM3D const&)> const& after_step = {});
   LBM3D const& Solver() const { return m_solver; }
 

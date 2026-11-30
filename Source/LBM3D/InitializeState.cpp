@@ -15,6 +15,9 @@ using namespace amrex;
 namespace lbm3d {
 
 void LBM3D::InitData() {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !m_initialized,
+      "LBM3D is already initialized; construct a new Driver for another run.");
   // Fixed D3Q19 data is uploaded once before level-zero initialization.
   std::array<Real, ndir> weights{};
   for (int q = 0; q < ndir; ++q) {
@@ -35,6 +38,7 @@ void LBM3D::InitData() {
             m_cz_device.begin());
 
   MakeNewGrids(0.0);
+  m_initialized = true;
 }
 
 void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
@@ -51,8 +55,11 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
         m_distribution, Periodicity(Geom(lev).Domain().size()));
     break;
   }
-  InitialStateWriter const writer(m_distribution, Geom(lev));
+  InitialStateWriter writer(m_distribution, Geom(lev));
   m_problem_init(writer);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
+                                   "Problem initialization must call "
+                                   "InitialStateWriter::Fill exactly once.");
 }
 
 } // namespace lbm3d

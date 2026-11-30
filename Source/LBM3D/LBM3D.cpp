@@ -72,6 +72,8 @@ Real LBM3D::TotalMass() const {
 }
 
 void LBM3D::AdvanceOneStep() {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_initialized, "LBM3D must be initialized before advancing.");
   if (Verbose()) {
     amrex::Print() << "[Level 0 step " << m_step + 1 << "] ";
     amrex::Print() << "ADVANCE with time = " << m_time

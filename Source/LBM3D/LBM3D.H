@@ -19,6 +19,7 @@ public:
   explicit LBM3D(Problem problem);
   ~LBM3D() override;
 
+  // Initialize this solver once; construct a new solver for another run.
   void InitData();
   void AdvanceOneStep();
 
@@ -43,6 +44,7 @@ private:
   ProblemInit m_problem_init;
   BoundaryCondition m_boundary;
 
+  bool m_initialized = false;
   int m_step = 0;
   amrex::Real m_time = 0.0;
   amrex::Real m_dt;
