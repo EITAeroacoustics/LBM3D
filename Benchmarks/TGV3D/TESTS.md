@@ -17,6 +17,10 @@
 
 两档均通过全部检查。此验收覆盖 Re=1600、低 Ma、全周期 TGV 至无量纲时间 10 的全局标量；它不替代其他物理问题或更长时间的专项验证。P1 冻结 FP64 严格逐场判据保持原貌，与本次 DNS 工程门槛分开记录。
 
+![Re=1600 TGV 的动能、耗散率和动能相对误差线图](dns_re1600_mixed_20261130.png)
+
+可打印版本见 [PDF 线图](dns_re1600_mixed_20261130.pdf)。图中 DNS 为公开 512³ 谱方法结果，LBM 曲线来自本轮 128³ 和 256³ 混合精度日志；耗散率由在线动能中心差分计算。
+
 ```sh
 python3 Benchmarks/TGV3D/T07_dns_re1600.py \
   --binary /path/to/mixed/lbm3d_tgv3d_summary \
@@ -24,6 +28,8 @@ python3 Benchmarks/TGV3D/T07_dns_re1600.py \
 ```
 
 脚本下载并核对公开 DNS 表的 SHA256，只保存求解器日志与紧凑 JSON 报告；也可用 `--reference` 指向已下载的表。重新分析已有日志时改用 `--log-128`、`--log-256` 和 `--run-root`。新构建应核对 CMake 缓存中的 `LBM_DISTRIBUTION_FP32=ON`。
+
+复绘线图时运行 `plot_dns_re1600.py`，传入 `--reference`、`--log-128`、`--log-256` 与 `--output-prefix`；脚本会输出 PNG 和 PDF。
 
 ## 历史 FP64 矩阵
 
