@@ -18,7 +18,7 @@ int main(int argc, char *argv[]) {
 
   {
     BL_PROFILE("main()");
-    lbm3d::Driver driver(tgv3d::MakeInitializer());
+    lbm3d::Driver driver(tgv3d::MakeProblem());
 #ifdef LBM_TIMING
     double measured_start = 0.0;
     driver.Run([&](lbm3d::LBM3D const& solver) {

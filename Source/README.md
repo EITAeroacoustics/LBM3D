@@ -1,6 +1,6 @@
 # LBM3D 求解器
 
-当前构建要求三维 CUDA、MPI、双精度 AMReX，只运行单层全周期 TGV。数值核心为 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA）。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
+当前构建要求三维 CUDA、MPI、双精度 AMReX；唯一已验证案例为单层全周期 TGV。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA）。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 ## 模块与数据流
 
@@ -12,10 +12,13 @@
 | `LBM3D/PhysicalPopulations.H` | 只读物理分布函数访问与按需宏观量计算 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移 |
 | `LBM3D/HaloExchange.*` | 一层紧凑界面交换与奇步反向散布 |
+| `LBM3D/Problem.H` | 案例交付的初始化函数与边界条件选择 |
 | `LBM3D/ProblemInit.H` | 案例宏观初始场回调与统一平衡态写入 |
 | `Benchmarks/TGV3D/` | TGV 初始场、在线诊断和回归测试 |
 
-主程序初始化 AMReX 后构造 `Driver`。`Driver::Run()` 启动求解器初始化，控制步数、物理时间和壁钟时间；`LBM3D::AdvanceOneStep()` 只推进一步。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的 `ProblemInit` 回调向 `InitialStateWriter::Fill()` 提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。
+主程序初始化 AMReX 后，将案例定义的 `Problem` 交给 `Driver`。案例只提供初始宏观场函数，并选择边界条件；TGV 在 `Benchmarks/TGV3D/Problem.cpp` 选择周期边界，输入文件中的 `geometry.is_periodic` 必须与之相符。当前 AA 实现只支持全周期边界。新的全周期案例可在自己的目录构造 `Problem` 并链接 `lbm3d_solver`，无需修改核心。
+
+`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；`LBM3D::AdvanceOneStep()` 只推进一步。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调向 `InitialStateWriter::Fill()` 提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。`physics.nu` 和网格尺寸仍是通用求解参数，由输入文件设置。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。完成步数决定物理方向解释，无第二份分布函数场。
 

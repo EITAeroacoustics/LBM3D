@@ -18,6 +18,8 @@ python3 Benchmarks/TGV3D/T08_gpu_smoke.py \
 
 物理分布函数只读接口改动仅涉及诊断解释，按一级门槛复测；七组运行的在线指标和紧凑字段均与改动前完全一致，见 [读取接口验证记录](physical_reader_validation_20261130.json)。碰撞、流移、存储编码和通信未改动，本次未重跑二级 DNS。
 
+`Problem` 案例接口整理后，两级门槛均在 GPU 工作站重新运行；三档 DNS 的在线指标与紧凑摘要和整理前逐行一致，周期边界与非周期 AMReX 输入不一致时能给出明确错误。配置、判据及哈希见 [案例接口验证记录](problem_interface_validation_20261130.json)。
+
 ## 当前混合精度 DNS 验收
 
 输入为全周期 `[0,2π]^3`、`L=1`、`U₀=0.04`、`ν=2.5×10⁻⁵`、`Re=1600`、`Ma≈0.0693`；128³、256³ 和 512³ 都运行到 `tU₀/L≈10`。公开参考为[高阶 CFD 工作坊的 TGV 说明](https://cfd.ku.edu/hiocfd/case_c3.5.pdf)及其 [512³ 谱方法 DNS 表](https://cfd.ku.edu/hiocfd/spectral_Re1600_512.gdiag)（SHA256 `60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a`）。

@@ -11,7 +11,7 @@ namespace lbm3d {
 // Owns one solver run: initialization, input limits, step loop, and diagnostics.
 class Driver {
 public:
-  explicit Driver(ProblemInit problem_init);
+  explicit Driver(Problem problem);
 
   void Run(std::function<void(LBM3D const&)> const& after_step = {});
   LBM3D const& Solver() const { return m_solver; }

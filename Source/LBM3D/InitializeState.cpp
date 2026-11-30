@@ -45,10 +45,12 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
                  << " f_bytes=" << sizeof(Population)
                  << " f_representation=" << populationRepresentation
                  << " macro_ncomp=0 macro_ngrow=0\n";
-  // The current AA route wraps every domain direction. HaloExchange only
-  // consumes this index-space topology; it does not choose boundary physics.
-  m_halo_exchange = std::make_unique<HaloExchange>(
-      m_distribution, Periodicity(Geom(lev).Domain().size()));
+  switch (m_boundary) {
+  case BoundaryCondition::Periodic:
+    m_halo_exchange = std::make_unique<HaloExchange>(
+        m_distribution, Periodicity(Geom(lev).Domain().size()));
+    break;
+  }
   InitialStateWriter const writer(m_distribution, Geom(lev));
   m_problem_init(writer);
 }

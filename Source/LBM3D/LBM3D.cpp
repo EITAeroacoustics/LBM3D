@@ -13,11 +13,15 @@ using namespace amrex;
 
 namespace lbm3d {
 
-LBM3D::LBM3D(ProblemInit problem_init)
-  : m_problem_init(std::move(problem_init)) {
+LBM3D::LBM3D(Problem problem)
+    : m_problem_init(std::move(problem.initialize)),
+      m_boundary(problem.boundary) {
   AMREX_ALWAYS_ASSERT(static_cast<bool>(m_problem_init));
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       max_level == 0, "LBM3D requires amr.max_level=0.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_boundary == BoundaryCondition::Periodic,
+      "LBM3D currently supports only periodic boundary conditions.");
 
   Real nu;
   ParmParse("physics").get("nu", nu);
@@ -26,7 +30,7 @@ LBM3D::LBM3D(ProblemInit problem_init)
       "physics.nu must be finite and positive.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       geom[0].isAllPeriodic(),
-      "LBM3D currently requires a fully periodic domain for AA storage.");
+      "Periodic boundary requires geometry.is_periodic = 1 1 1.");
   auto const cell_size = geom[0].CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::abs(cell_size[1] / cell_size[0] - 1.0) < 1.e-12 &&

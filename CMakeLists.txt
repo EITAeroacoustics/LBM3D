@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(LBM3D LANGUAGES CXX)
 
-option(LBM_TIMING "Measure synchronized TGV steps 101-600" OFF)
+option(LBM_TIMING "Measure synchronized solver steps 101-600" OFF)
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 
 find_package(AMReX REQUIRED)
@@ -41,7 +41,7 @@ setup_target_for_cuda_compilation(lbm3d_solver)
 
 add_executable(lbm3d
     Benchmarks/TGV3D/main.cpp
-    Benchmarks/TGV3D/ProblemInit.cpp)
+    Benchmarks/TGV3D/Problem.cpp)
 target_include_directories(lbm3d PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
 target_link_libraries(lbm3d PRIVATE lbm3d_solver)
@@ -52,7 +52,7 @@ setup_target_for_cuda_compilation(lbm3d)
 
 add_executable(lbm3d_tgv3d_summary EXCLUDE_FROM_ALL
     Benchmarks/TGV3D/field_summary.cpp
-    Benchmarks/TGV3D/ProblemInit.cpp)
+    Benchmarks/TGV3D/Problem.cpp)
 target_include_directories(lbm3d_tgv3d_summary PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
 target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_solver)

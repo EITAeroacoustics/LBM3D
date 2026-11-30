@@ -10,8 +10,7 @@ using namespace amrex;
 
 namespace lbm3d {
 
-Driver::Driver(ProblemInit problem_init)
-  : m_solver(std::move(problem_init)) {
+Driver::Driver(Problem problem) : m_solver(std::move(problem)) {
   ParmParse pp;
   pp.query("max_step", m_max_step);
   pp.query("stop_time", m_stop_time);

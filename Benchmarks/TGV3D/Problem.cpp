@@ -7,11 +7,12 @@
 
 namespace tgv3d {
 
-lbm3d::ProblemInit MakeInitializer() {
+lbm3d::Problem MakeProblem() {
   amrex::Real u0 = 0.02;
   amrex::ParmParse("tgv").query("U0", u0);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(u0), "tgv.U0 must be finite.");
-  return [u0](lbm3d::InitialStateWriter const& writer) {
+  lbm3d::Problem problem;
+  problem.initialize = [u0](lbm3d::InitialStateWriter const& writer) {
     auto const problo = writer.Geom().ProbLoArray();
     auto const probhi = writer.Geom().ProbHiArray();
     auto const dx = writer.Geom().CellSizeArray();
@@ -19,6 +20,8 @@ lbm3d::ProblemInit MakeInitializer() {
       return tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
     });
   };
+  problem.boundary = lbm3d::BoundaryCondition::Periodic;
+  return problem;
 }
 
 } // namespace tgv3d

@@ -8,7 +8,7 @@
 #include "Distribution.H"
 #include "PhysicalPopulations.H"
 
-#include "ProblemInit.H"
+#include "Problem.H"
 
 namespace lbm3d {
 
@@ -16,7 +16,7 @@ class HaloExchange;
 
 class LBM3D : public amrex::AmrMesh {
 public:
-  explicit LBM3D(ProblemInit problem_init);
+  explicit LBM3D(Problem problem);
   ~LBM3D() override;
 
   void InitData();
@@ -41,6 +41,7 @@ private:
                                amrex::DistributionMapping const& dm) override;
 
   ProblemInit m_problem_init;
+  BoundaryCondition m_boundary;
 
   int m_step = 0;
   amrex::Real m_time = 0.0;
