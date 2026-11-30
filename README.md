@@ -7,3 +7,5 @@ LBM3D 是面向三维低马赫流动的 CUDA/MPI 求解器。当前可运行案�
 从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；具体命令与模块说明见[求解器说明](Source/README.md)。TGV 输入和运行方法见[案例说明](Benchmarks/TGV3D/README.md)，测试入口、混合精度对照和单卡容量结果见[测试说明](Benchmarks/TGV3D/TESTS.md)。
 
 [项目目标](项目目标.md)记录后续能力规划，[实施任务](LBM3D实施任务.md)记录依赖与验收条件。冻结的 P1 双精度标量和紧凑场对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
+
+开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`；PR 也会自动检查改动代码。工具版本、命名约定与提交前数值审查规则见 [AGENTS.md](AGENTS.md)。格式检查不代替 CUDA 构建和数值回归。

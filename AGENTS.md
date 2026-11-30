@@ -13,6 +13,8 @@
 ## 实现与文档
 
 - 延续 AMReX 风格，模块职责和依赖方向清楚；仅为真实重复或明确边界增加抽象。检查集中在输入、资源和关键数值不变量，错误信息要指出原因。
+- C++ 类型、函数和枚举项用 `PascalCase`，局部变量、参数及 `constexpr` 常量用 `snake_case`，成员变量用 `m_` 前缀；宏用大写下划线。Python 函数与变量用 `snake_case`，常量用大写下划线。`i/j/k/q` 和 `rho/nu/tau/dt` 可作局部索引或标准物理符号；其余名称须说明物理量、方向或计数含义，避免 `user_2` 一类占位名。旧代码在相关修改时逐步统一。
+- `.editorconfig` 统一文本格式，`.clang-format` 规范 C++，`ruff.toml` 规范 Python。版本固定在 `Tools/style-requirements.txt`；提交钩子与 PR 检查格式化改动行，并检查被改 Python 文件的基础 lint。数值语义与命名含义仍由代码审查负责。配置和用法见 [风格检查](Tools/check_style.py)。
 - 不修改上游 AMReX；P1 冻结对照 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json) 保持原样。新测试只写标量、探针、紧凑摘要、计时和日志，不写全场或 checkpoint。
 - 文档各司其职：根 [README](README.md) 说明当前能力；[Source/README](Source/README.md) 说明架构与构建；[TGV/README](Benchmarks/TGV3D/README.md) 说明案例；[TESTS](Benchmarks/TGV3D/TESTS.md) 是测试判据与结果入口；[项目目标](项目目标.md) 和 [实施任务](LBM3D实施任务.md) 只保留路线与待办。具体容量数值以 [测试数据](Benchmarks/TGV3D/capacity_limits_20261130.json) 为准，避免多处复制。
 
@@ -23,6 +25,6 @@
 1. **范围与接口**：核对需求、模块边界、命名、未使用文件和输入选项；不混入无关重构或旧路线。
 2. **数值与数据流**：追踪初始化、AA 奇偶步、碰撞和诊断；检查 D3Q19 方向、质量、正性、FP64 运算及 FP32 只在偏差存储边界量化。
 3. **并行与资源**：检查 halo 分量和跨面方向、MPI 收发计数与同步、GPU 指针生命周期、ghost 容量及峰值显存；性能结论只用纯推进计时。
-4. **验证与交付**：按改动风险运行有意义的构建和测试；精度或存储改动需分别验证 FP64 与混合构建，通信改动需覆盖 AA 奇偶步及多卡。核对结果、文档和无全场输出；暂存后复查 `git diff --cached` 与 `git diff --cached --check`。
+4. **验证与交付**：按改动风险运行有意义的构建和测试；精度或存储改动需分别验证 FP64 与混合构建，通信改动需覆盖 AA 奇偶步及多卡。核对结果、文档和无全场输出；暂存后运行风格检查，并复查 `git diff --cached` 与 `git diff --cached --check`。
 
 数值错误、竞态、越界、目标工况内存不足、验收失败或无法解释的结果会阻断提交；容量搜索中预期的下一档 OOM 须明确记录。未运行的检查标为未运行。审查结论说明改动、证据和剩余限制，不把容量通过写成精度通过。
