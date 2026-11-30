@@ -41,9 +41,14 @@ LBM3D::LBM3D(ProblemInit problem_init)
 
 LBM3D::~LBM3D() = default;
 
+PhysicalPopulationReader LBM3D::PhysicalPopulations() const {
+  return {m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
+          m_cz_device.data(),      m_opposite,         (m_step % 2) != 0};
+}
+
 Real LBM3D::TotalMass() const {
-  // In a periodic AA step, streaming only permutes physical populations.
-  // Decode each valid value before summing at either AA parity.
+  // The global sum is invariant under the AA population permutation. Local
+  // density and velocity instead require the physical-population reader.
   auto const arrays = m_distribution.const_arrays();
   auto const* weights = m_weights_device.data();
   auto const local = ParReduce(

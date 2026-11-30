@@ -1,0 +1,65 @@
+#ifndef LBM3D_PHYSICAL_POPULATIONS_H_
+#define LBM3D_PHYSICAL_POPULATIONS_H_
+
+#include <AMReX_Array4.H>
+#include <AMReX_GpuContainers.H>
+
+#include "Distribution.H"
+#include "Moments.H"
+
+namespace lbm3d {
+
+// Read-only view of physical f_q at a valid cell after a completed AA step.
+// At even steps q is local. At odd steps q lives in the upstream neighbor's
+// opposite slot; the one-cell halo must have been filled before reading.
+class PhysicalPopulationReader {
+public:
+  PhysicalPopulationReader(amrex::Real const* weights, int const* cx,
+                           int const* cy, int const* cz,
+                           amrex::GpuArray<int, d3q19::ndir> opposite,
+                           bool flipped) noexcept
+      : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
+        m_flipped(flipped) {}
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+  Read(amrex::Array4<Population const> const& stored, int i, int j, int k,
+       int q) const noexcept {
+    Population const value =
+        m_flipped ? stored(i - m_cx[q], j - m_cy[q], k - m_cz[q], m_opposite[q])
+                  : stored(i, j, k, q);
+    return DecodePopulation(value, m_weights[q]);
+  }
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+  ReadCell(amrex::Array4<Population const> const& stored, int i, int j, int k,
+           amrex::Real* values) const noexcept {
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      values[q] = Read(stored, i, j, k, q);
+    }
+  }
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
+  MomentsFrom(amrex::Real const* values) const noexcept {
+    return ComputeMoments(values, m_cx, m_cy, m_cz);
+  }
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
+  ReadMoments(amrex::Array4<Population const> const& stored, int i, int j,
+              int k) const noexcept {
+    amrex::Real values[d3q19::ndir];
+    ReadCell(stored, i, j, k, values);
+    return MomentsFrom(values);
+  }
+
+private:
+  amrex::Real const* m_weights;
+  int const* m_cx;
+  int const* m_cy;
+  int const* m_cz;
+  amrex::GpuArray<int, d3q19::ndir> m_opposite;
+  bool m_flipped;
+};
+
+} // namespace lbm3d
+
+#endif

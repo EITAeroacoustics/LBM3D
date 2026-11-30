@@ -9,6 +9,7 @@
 | `Solver/Driver.*` | 初始化、步循环、停止条件和间隔质量日志 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
 | `LBM3D/D3Q19.H`、`Equilibrium.H`、`Moments.H` | 固定速度集、平衡态和格点宏观量 |
+| `LBM3D/PhysicalPopulations.H` | 只读物理分布函数访问与按需宏观量计算 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移 |
 | `LBM3D/HaloExchange.*` | 一层紧凑界面交换与奇步反向散布 |
 | `LBM3D/ProblemInit.H` | 案例宏观初始场回调与统一平衡态写入 |
@@ -17,6 +18,8 @@
 主程序初始化 AMReX 后构造 `Driver`。`Driver::Run()` 启动求解器初始化，控制步数、物理时间和壁钟时间；`LBM3D::AdvanceOneStep()` 只推进一步。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的 `ProblemInit` 回调向 `InitialStateWriter::Fill()` 提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。完成步数决定物理方向解释，无第二份分布函数场。
+
+`LBM3D::PhysicalPopulations()` 返回 GPU 可用的只读读取器：完成步数为偶数时从本格点的第 `q` 个存储分量读取，奇数时从上游邻居的反向分量读取；两者都由核心还原为 FP64 物理 `f_q`。读取器也可按需计算密度和速度，不分配宏观场。它供求解器与诊断实现使用；案例用户仍只提供初始宏观量，并从诊断结果查看宏观物理量。原始 `DistributionState()` 仅作为归约所需的存储容器，不能直接把其分量当成物理方向。
 
 `HaloExchange` 使用 AMReX `getFB(IntVect(1), periodicity)` 获取分块交叠和进程归属，再按 D3Q19 方向裁剪界面数据。正向填充与反向散布共用通信流程；MPI 缓冲只装需要的分布函数值。它缓存 FAB 地址，因而在其生命周期内不能重新定义对应分布函数场。AMReX 普通 `FillBoundary` 无法按该界面的实际方向裁剪分量，现保留专用交换器。
 

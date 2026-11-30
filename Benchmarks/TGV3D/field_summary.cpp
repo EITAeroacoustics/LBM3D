@@ -15,55 +15,9 @@
 #include <AMReX_ParmParse.H>
 
 #include <Driver.H>
-#include <D3Q19.H>
-#include <Moments.H>
 #include "TGVProblem.H"
 
 namespace {
-
-struct D3Q19Stencil {
-  amrex::GpuArray<amrex::Real, 19> weight{};
-  amrex::GpuArray<int, 19> cx{};
-  amrex::GpuArray<int, 19> cy{};
-  amrex::GpuArray<int, 19> cz{};
-  amrex::GpuArray<int, 19> opposite{};
-};
-
-D3Q19Stencil MakeD3Q19Stencil() {
-  D3Q19Stencil result;
-  for (int q = 0; q < 19; ++q) {
-    result.weight[q] = amrex::Real(lbm3d::d3q19::weight_numerators[q]) /
-                       amrex::Real(36.0);
-    result.cx[q] = lbm3d::d3q19::cx[q];
-    result.cy[q] = lbm3d::d3q19::cy[q];
-    result.cz[q] = lbm3d::d3q19::cz[q];
-    result.opposite[q] = lbm3d::d3q19::opposite[q];
-  }
-  return result;
-}
-
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE
-void ReadPopulations(amrex::Array4<lbm3d::Population const> const& f,
-                     int i, int j, int k, D3Q19Stencil const& stencil,
-                     bool flipped, amrex::Real* values) noexcept {
-  for (int q = 0; q < 19; ++q) {
-    auto const stored = flipped
-        ? f(i - stencil.cx[q], j - stencil.cy[q], k - stencil.cz[q],
-            stencil.opposite[q])
-        : f(i, j, k, q);
-    values[q] = lbm3d::DecodePopulation(stored, stencil.weight[q]);
-  }
-}
-
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE
-lbm3d::Moments CellMoments(
-    amrex::Array4<lbm3d::Population const> const& f,
-    int i, int j, int k, D3Q19Stencil const& stencil,
-    bool flipped) noexcept {
-  amrex::Real values[19];
-  ReadPopulations(f, i, j, k, stencil, flipped, values);
-  return lbm3d::ComputeMoments(values, stencil.cx, stencil.cy, stencil.cz);
-}
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE
 amrex::Real MomentComponent(lbm3d::Moments const& moments,
@@ -105,26 +59,19 @@ std::uint64_t field_hash(amrex::Real value, int i, int j, int k,
 }
 
 void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
-                       int output_comp, D3Q19Stencil const& stencil,
-                       bool flipped) {
+                       int output_comp,
+                       lbm3d::PhysicalPopulationReader physical) {
   auto const arrays = field.const_arrays();
   auto const values = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpMin, amrex::ReduceOpMax>{},
-      amrex::TypeList<amrex::Real, amrex::Real,
-                      amrex::Real, amrex::Real>{},
+      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real>{},
       field, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<amrex::Real, amrex::Real,
-                             amrex::Real, amrex::Real> {
-        auto const stored = flipped
-            ? arrays[box](i - stencil.cx[source_comp],
-                          j - stencil.cy[source_comp],
-                          k - stencil.cz[source_comp],
-                          stencil.opposite[source_comp])
-            : arrays[box](i, j, k, source_comp);
-        amrex::Real const value = lbm3d::DecodePopulation(
-            stored, stencil.weight[source_comp]);
+          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
+                             amrex::Real> {
+        amrex::Real const value =
+            physical.Read(arrays[box], i, j, k, source_comp);
         return {value, value * value, value, value};
       });
   amrex::Real sum = amrex::get<0>(values);
@@ -145,24 +92,12 @@ void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
   // Use the plotfile component number in the coordinate-sensitive hash.
   auto const fingerprint = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
-      amrex::TypeList<unsigned long long, unsigned long long>{},
-      field, amrex::IntVect(0),
+      amrex::TypeList<unsigned long long, unsigned long long>{}, field,
+      amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<unsigned long long, unsigned long long> {
-        amrex::Real value;
-        if (flipped) {
-          int const sx = stencil.cx[source_comp];
-          int const sy = stencil.cy[source_comp];
-          int const sz = stencil.cz[source_comp];
-          value = lbm3d::DecodePopulation(
-              arrays[box](i - sx, j - sy, k - sz,
-                          stencil.opposite[source_comp]),
-              stencil.weight[source_comp]);
-        } else {
-          value = lbm3d::DecodePopulation(
-              arrays[box](i, j, k, source_comp),
-              stencil.weight[source_comp]);
-        }
+        amrex::Real const value =
+            physical.Read(arrays[box], i, j, k, source_comp);
         const auto hash = field_hash(value, i, j, k, output_comp);
         return {hash & 0xffffffffULL, hash >> 32};
       });
@@ -180,19 +115,17 @@ void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
 }
 
 void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
-                       D3Q19Stencil const& stencil, bool flipped) {
+                       lbm3d::PhysicalPopulationReader physical) {
   auto const arrays = f.const_arrays();
   auto const values = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpMin, amrex::ReduceOpMax>{},
-      amrex::TypeList<amrex::Real, amrex::Real,
-                      amrex::Real, amrex::Real>{},
-      f, amrex::IntVect(0),
+      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real>{}, f,
+      amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<amrex::Real, amrex::Real,
-                             amrex::Real, amrex::Real> {
-        auto const moments =
-            CellMoments(arrays[box], i, j, k, stencil, flipped);
+          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
+                             amrex::Real> {
+        auto const moments = physical.ReadMoments(arrays[box], i, j, k);
         amrex::Real const value = MomentComponent(moments, component);
         return {value, value * value, value, value};
       });
@@ -213,12 +146,11 @@ void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
                                MPI_MAX, comm));
   auto const fingerprint = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
-      amrex::TypeList<unsigned long long, unsigned long long>{},
-      f, amrex::IntVect(0),
+      amrex::TypeList<unsigned long long, unsigned long long>{}, f,
+      amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<unsigned long long, unsigned long long> {
-        auto const moments =
-            CellMoments(arrays[box], i, j, k, stencil, flipped);
+        auto const moments = physical.ReadMoments(arrays[box], i, j, k);
         auto const hash = field_hash(
             MomentComponent(moments, component), i, j, k, component);
         return {hash & 0xffffffffULL, hash >> 32};
@@ -235,11 +167,10 @@ void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
                  << '\n';
 }
 
-void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver,
-                           D3Q19Stencil const& stencil) {
+void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver) {
   auto const& f = solver.DistributionState();
   auto const populations = f.const_arrays();
-  bool const flipped = solver.IsAAFlipped();
+  auto const physical = solver.PhysicalPopulations();
   auto const reduced = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpMin, amrex::ReduceOpMin,
@@ -251,9 +182,8 @@ void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver,
           -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
                              amrex::Real, unsigned long long> {
         amrex::Real values[19];
-        ReadPopulations(populations[box], i, j, k, stencil, flipped, values);
-        auto const moments = lbm3d::ComputeMoments(
-            values, stencil.cx, stencil.cy, stencil.cz);
+        physical.ReadCell(populations[box], i, j, k, values);
+        auto const moments = physical.MomentsFrom(values);
         amrex::Real const r = moments.rho;
         amrex::Real const ux = moments.ux;
         amrex::Real const uy = moments.uy;
@@ -308,8 +238,7 @@ void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver,
       "AA TGV has a nonfinite or nonpositive density or population.");
 }
 
-void PrintTgvMetrics(lbm3d::LBM3D const& solver,
-                     D3Q19Stencil const& stencil) {
+void PrintTgvMetrics(lbm3d::LBM3D const& solver) {
   double u0 = 0.02;
   amrex::ParmParse("tgv").query("U0", u0);
   constexpr double cs2 = 1.0 / 3.0;
@@ -324,7 +253,7 @@ void PrintTgvMetrics(lbm3d::LBM3D const& solver,
   double const ky = two_pi / (static_cast<double>(prob_hi[1]) - prob_lo[1]);
   double const kz = two_pi / (static_cast<double>(prob_hi[2]) - prob_lo[2]);
   auto const populations = f.const_arrays();
-  bool const flipped = solver.IsAAFlipped();
+  auto const physical_reader = solver.PhysicalPopulations();
   auto const values = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpMax, amrex::ReduceOpSum>{},
@@ -333,10 +262,8 @@ void PrintTgvMetrics(lbm3d::LBM3D const& solver,
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<double, double, double, unsigned long long> {
         amrex::Real physical[19];
-        ReadPopulations(populations[box], i, j, k, stencil,
-                        flipped, physical);
-        auto const moments = lbm3d::ComputeMoments(
-            physical, stencil.cx, stencil.cy, stencil.cz);
+        physical_reader.ReadCell(populations[box], i, j, k, physical);
+        auto const moments = physical_reader.MomentsFrom(physical);
         double const rho = static_cast<double>(moments.rho);
         double const ux = static_cast<double>(moments.ux);
         double const uy = static_cast<double>(moments.uy);
@@ -414,18 +341,17 @@ int main(int argc, char* argv[]) {
         "lbm3d.tgv_metrics_interval must be nonnegative.");
     lbm3d::Driver driver(tgv3d::MakeInitializer());
     lbm3d::LBM3D const& solver = driver.Solver();
-    D3Q19Stencil const stencil = MakeD3Q19Stencil();
     int last_online_step = -1;
     if (online_interval > 0) {
       driver.Run([&](lbm3d::LBM3D const& current) {
         int const step = current.Step();
         if (step == 1 || step % online_interval == 0) {
-          PrintOnlineTgvMetrics(current, stencil);
+          PrintOnlineTgvMetrics(current);
           last_online_step = step;
         }
       });
       if (solver.Step() != last_online_step) {
-        PrintOnlineTgvMetrics(solver, stencil);
+        PrintOnlineTgvMetrics(solver);
       }
     } else {
       driver.Run();
@@ -433,18 +359,18 @@ int main(int argc, char* argv[]) {
 
     // Derive the requested 23 compact summaries without a resident macro field.
     auto const& f = solver.DistributionState();
+    auto const physical = solver.PhysicalPopulations();
     for (int comp = 0; comp < 4; ++comp) {
-      PrintMacroSummary(f, comp, stencil, solver.IsAAFlipped());
+      PrintMacroSummary(f, comp, physical);
     }
     for (int comp = 0; comp < f.nComp(); ++comp) {
-      PrintFieldSummary(f, comp, 6 + comp, stencil,
-                        solver.IsAAFlipped());
+      PrintFieldSummary(f, comp, 6 + comp, physical);
     }
     if (online_interval > 0) {
       amrex::Print() << "TGV_PRECISION real_bytes="
                      << sizeof(amrex::Real) << '\n';
     } else {
-      PrintTgvMetrics(solver, stencil);
+      PrintTgvMetrics(solver);
     }
   }
   amrex::Finalize();

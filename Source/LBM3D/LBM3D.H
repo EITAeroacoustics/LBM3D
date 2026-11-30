@@ -6,6 +6,7 @@
 #include <AMReX_AmrMesh.H>
 #include <AMReX_GpuContainers.H>
 #include "Distribution.H"
+#include "PhysicalPopulations.H"
 
 #include "ProblemInit.H"
 
@@ -21,9 +22,11 @@ public:
   void InitData();
   void AdvanceOneStep();
 
+  // Raw AA storage for reductions; its components are not always physical f_q.
   DistributionFab const& DistributionState() const { return m_distribution; }
+  // Valid after InitData(); use with DistributionState() on valid cells.
+  PhysicalPopulationReader PhysicalPopulations() const;
   amrex::Real TotalMass() const;
-  bool IsAAFlipped() const { return (m_step % 2) != 0; }
   int Step() const { return m_step; }
   amrex::Real Time() const { return m_time; }
   amrex::Real TimeStep() const { return m_dt; }

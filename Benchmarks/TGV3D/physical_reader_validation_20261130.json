@@ -1,0 +1,50 @@
+{
+  "date": "2026-11-30",
+  "status": "passed",
+  "change": "core read-only physical population reader for AA parity and FP32 storage decoding",
+  "workstation": "4 x Tesla V100-SXM2-32GB, AMReX 26.11, CUDA 12.2, Open MPI 4.1.8",
+  "level_1": {
+    "status": "passed",
+    "script": "T08_gpu_smoke.py",
+    "binary_sha256": "551fcf72e2e782c024588e2abb382ff6e8dcb7494fe327fac9234e615ed6fd1f",
+    "input_sha256": "f713f3af855363303fa2b07c3258c9b4a5ec9d420ff7465fbc1235083770de52",
+    "remote_report": "/home/hanbo/workspace/LBM/deps/lbm3d-physical-reader-final-20261130/result.json",
+    "remote_report_sha256": "4908f4653b059333d79a748bf3ad227d6dc665af66b3a46ea11528d5486798e8",
+    "cases": [
+      "1:0",
+      "1:10",
+      "1:11",
+      "2:10",
+      "2:11",
+      "4:10",
+      "4:11"
+    ],
+    "compact_fields_per_case": 23,
+    "all_compact_fields_exact_match_to_previous": true,
+    "all_online_metrics_exact_match_to_previous": true,
+    "all_halo_counts_exact_match_to_previous": true,
+    "mpi_decomposition_checks": {
+      "2:10": {
+        "max_abs_compact_stat_difference": 0.0,
+        "position_hashes_match": true
+      },
+      "4:10": {
+        "max_abs_compact_stat_difference": 0.0,
+        "position_hashes_match": true
+      },
+      "2:11": {
+        "max_abs_compact_stat_difference": 0.0,
+        "position_hashes_match": true
+      },
+      "4:11": {
+        "max_abs_compact_stat_difference": 0.0,
+        "position_hashes_match": true
+      }
+    }
+  },
+  "level_2": {
+    "status": "not_run",
+    "reason": "Change is limited to read-only diagnostic interpretation; collision, streaming, storage encoding, and communication are unchanged.",
+    "previous_dns_acceptance": "initialization_validation_20261130.json"
+  }
+}
