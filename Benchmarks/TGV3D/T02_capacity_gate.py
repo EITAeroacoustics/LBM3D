@@ -233,17 +233,22 @@ def nvcc_version() -> str | None:
 def run_stage(binary: Path, case_dir: Path, run_root: Path, stage: str,
               n: int, steps: int, gpu_index: int, binary_hash: str,
               mass_rel_tol: float, real_bytes: int,
-              distribution_bytes: int = 8) -> dict:
+              distribution_bytes: int = 8, max_grid_size: int = 64,
+              arena_init_size: int | None = None) -> dict:
     directory = run_root / stage
     directory.mkdir()
     inputs = directory / "inputs"
     subprocess.run([sys.executable, str(case_dir / "make_inputs.py"),
                     "capacity", str(n), str(inputs)], check=True)
-    inputs.write_text(settings(inputs.read_text(), {
+    overrides = {
         "max_step": str(steps), "amr.n_cell": f"{n} {n} {n}",
-        "amr.max_grid_size": "64", "amr.blocking_factor_x": "8",
+        "amr.max_grid_size": str(max_grid_size), "amr.blocking_factor_x": "8",
         "amr.blocking_factor_y": "8", "amr.blocking_factor_z": "8",
-    }))
+    }
+    input_text = settings(inputs.read_text(), overrides)
+    if arena_init_size is not None:
+        input_text += f"\namrex.the_arena_init_size = {arena_init_size}\n"
+    inputs.write_text(input_text)
     input_hash = sha256(inputs)
     command = [str(binary), str(inputs),
                f"lbm3d.tgv_metrics_interval={max(1, steps // 2)}",
@@ -312,11 +317,17 @@ def main() -> None:
     parser.add_argument("--gpu-index", type=int, default=0)
     parser.add_argument("--real-bytes", type=int, choices=(4, 8), default=8)
     parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=8)
+    parser.add_argument("--max-grid-size", type=int, default=64)
+    parser.add_argument("--arena-init-size", type=int,
+                        help="AMReX initial GPU arena size in bytes; 0 disables preallocation")
     parser.add_argument("--mass-rel-tol", type=float, default=1.0e-8)
     args = parser.parse_args()
     if args.n < 8 or args.n % 8 or args.steps < 100 or \
+       args.max_grid_size < 8 or args.max_grid_size % 8 or \
+       (args.arena_init_size is not None and args.arena_init_size < 0) or \
        not math.isfinite(args.mass_rel_tol) or args.mass_rel_tol <= 0.0:
-        parser.error("n must be a multiple of 8, steps >= 100, mass tolerance positive")
+        parser.error("n and max-grid-size must be multiples of 8, steps >= 100, "
+                     "arena-init-size nonnegative, mass tolerance positive")
 
     binary = args.binary.resolve(strict=True)
     case_dir = args.case_dir.resolve(strict=True)
@@ -331,7 +342,8 @@ def main() -> None:
     report = {
         "target": "> 150000000 cells on one GPU, 10-step pilot and >= 100 steps",
         "n": args.n, "cells": args.n**3,
-        "max_grid_size": 64, "blocking_factor": 8, "resident_macro_components": 0,
+        "max_grid_size": args.max_grid_size, "blocking_factor": 8,
+        "arena_init_size": args.arena_init_size, "resident_macro_components": 0,
         "storage": "aa", "online_metric_interval": "half the run length",
         "real_bytes_expected": args.real_bytes,
         "distribution_bytes_expected": args.f_bytes,
@@ -348,7 +360,8 @@ def main() -> None:
         print(f"{stage}: {args.n}^3, {steps} steps", flush=True)
         row = run_stage(binary, case_dir, run_root, stage, args.n, steps,
                         args.gpu_index, binary_hash, args.mass_rel_tol,
-                        args.real_bytes, args.f_bytes)
+                        args.real_bytes, args.f_bytes, args.max_grid_size,
+                        args.arena_init_size)
         report["runs"].append(row)
         report["status"] = ("passed" if args.n**3 > TARGET_CELLS and
                             stage == "sustained" and row["status"] == "passed"

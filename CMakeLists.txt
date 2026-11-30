@@ -30,6 +30,8 @@ add_library(lbm3d_solver STATIC
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
 if (LBM_DISTRIBUTION_FP32)
     target_compile_definitions(lbm3d_solver PUBLIC LBM_DISTRIBUTION_FP32=1)
+else ()
+    target_compile_definitions(lbm3d_solver PUBLIC LBM_DISTRIBUTION_FP32=0)
 endif ()
 target_include_directories(lbm3d_solver
     PUBLIC
