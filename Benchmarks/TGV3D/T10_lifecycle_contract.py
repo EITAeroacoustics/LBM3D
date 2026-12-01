@@ -1,4 +1,4 @@
-"""Check that invalid solver lifecycle and case initialization fail clearly."""
+"""Check solver lifecycle failures and completed-step stop-time behavior."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ OVERRIDES = {
     "invalid_stop_time": ["stop_time=nan"],
     "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
     "invalid_tau": ["physics.nu=1.e308"],
+    "stop_after_threshold": ["max_step=10", "stop_time=1.0000005"],
 }
 
 
@@ -59,7 +60,8 @@ def main() -> None:
         "cases": {},
     }
     report_path = args.run_root / "result.json"
-    for mode, expected in CASES.items():
+    for mode in (*CASES, "stop_after_threshold"):
+        expected = CASES.get(mode)
         case_dir = args.run_root / mode
         case_dir.mkdir()
         log_path = case_dir / "run.log"
@@ -88,8 +90,13 @@ def main() -> None:
                 timeout=120,
                 check=False,
             )
-        message_found = expected in log_path.read_text(errors="replace")
-        passed = completed.returncode != 0 and message_found
+        log = log_path.read_text(errors="replace")
+        message_found = expected is None or expected in log
+        passed = (
+            completed.returncode == 0
+            if expected is None
+            else completed.returncode != 0 and message_found
+        )
         report["cases"][mode] = {
             "passed": passed,
             "exit_code": completed.returncode,

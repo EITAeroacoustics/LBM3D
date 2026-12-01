@@ -50,7 +50,7 @@ void Driver::Run(std::function<void(LBM3D const&)> const& after_step) {
     }
 
     int const step = m_solver.Step();
-    bool const reached_stop_time = m_solver.Time() >= m_stop_time - 1.e-6 * dt;
+    bool const reached_stop_time = m_solver.Time() >= m_stop_time;
     Real elapsed = 0.0;
     bool reached_wall_limit = false;
     if (!reached_stop_time && m_wall_time_limit_s > 0.0) {

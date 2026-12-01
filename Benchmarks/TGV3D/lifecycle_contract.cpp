@@ -61,6 +61,10 @@ int main(int argc, char* argv[]) {
       driver.Run();
       if (mode == "run_twice") {
         driver.Run();
+      } else if (mode == "stop_after_threshold") {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            driver.Solver().Step() == 2,
+            "stop_time must be reached by a completed step.");
       }
     }
   }
