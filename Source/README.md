@@ -42,4 +42,16 @@ cmake --build build/lbm3d --parallel 4
 build/lbm3d/lbm3d Benchmarks/TGV3D/inputs_physics_64
 ```
 
+独立案例可先执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
+
+```cmake
+find_package(LBM3D 0.1 CONFIG REQUIRED)
+include(AMReXTargetHelpers)
+add_executable(my_case main.cpp)
+target_link_libraries(my_case PRIVATE LBM3D::solver)
+setup_target_for_cuda_compilation(my_case)
+```
+
+配置案例时须同时提供 LBM3D 安装位置和构建求解器时使用的 AMReX。安装包导出公开头文件、FP32 偏差存储编译定义及求解器静态库，不包含 TGV 案例；包配置会拒绝精度或后端不匹配的 AMReX。
+
 构建目录默认启用混合精度。AMReX 仍须为双精度；已有构建目录会保留 CMake 缓存值，运行前应检查 `LBM_DISTRIBUTION_FP32=ON`。GPU 工作站使用系统 `/usr/bin/mpicxx` 构建的三维 CUDA AMReX，并用同一套系统 Open MPI 链接 LBM3D；该 MPI 未启用 CUDA 支持。输入需要全周期、三向等距网格、`physics.nu`，以及 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 至少一种停止条件；`max_step=0` 可只执行初始化。`lbm3d.progress_interval` 控制问题无关的步数日志间隔，默认 100。求解器检查网格间距、松弛时间及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需调用 `LBM3D::TotalMass()`，当前 TGV 摘要程序从分布函数归约质量并检查案例判据。TGV 另有 `tgv.U0`，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前没有体积源、非周期边界、重网格、重启或全场输出。

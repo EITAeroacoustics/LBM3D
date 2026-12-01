@@ -1,0 +1,15 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(AMReX @AMReX_VERSION@ EXACT CONFIG REQUIRED)
+
+if (NOT TARGET AMReX::amrex_3d OR NOT AMReX_MPI OR NOT AMReX_CUDA
+        OR NOT AMReX_PRECISION STREQUAL "DOUBLE")
+    set(LBM3D_FOUND FALSE)
+    set(LBM3D_NOT_FOUND_MESSAGE
+        "LBM3D requires the matching 3D CUDA/MPI DOUBLE AMReX build")
+    return()
+endif ()
+
+include("${CMAKE_CURRENT_LIST_DIR}/LBM3DTargets.cmake")
+check_required_components(LBM3D)

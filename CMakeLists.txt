@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(LBM3D LANGUAGES CXX)
+project(LBM3D VERSION 0.1.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 
 option(LBM_TIMING "Measure synchronized solver steps 11-60" OFF)
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
@@ -27,6 +30,8 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/HaloExchange.cpp)
+add_library(LBM3D::solver ALIAS lbm3d_solver)
+set_target_properties(lbm3d_solver PROPERTIES EXPORT_NAME solver)
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
 if (LBM_DISTRIBUTION_FP32)
     target_compile_definitions(lbm3d_solver PUBLIC LBM_DISTRIBUTION_FP32=1)
@@ -35,11 +40,43 @@ else ()
 endif ()
 target_include_directories(lbm3d_solver
     PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal)
 setup_target_for_cuda_compilation(lbm3d_solver)
+
+install(TARGETS lbm3d_solver EXPORT LBM3DTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES
+    Source/Solver/Driver.H
+    Source/LBM3D/D3Q19.H
+    Source/LBM3D/Distribution.H
+    Source/LBM3D/Equilibrium.H
+    Source/LBM3D/LBM3D.H
+    Source/LBM3D/Moments.H
+    Source/LBM3D/PhysicalPopulations.H
+    Source/LBM3D/Problem.H
+    Source/LBM3D/ProblemInit.H
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
+install(EXPORT LBM3DTargets
+    FILE LBM3DTargets.cmake
+    NAMESPACE LBM3D::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
+configure_package_config_file(
+    cmake/LBM3DConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMinorVersion)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
+
 add_library(lbm3d_tgv3d_problem STATIC
     Benchmarks/TGV3D/Problem.cpp)
 target_include_directories(lbm3d_tgv3d_problem PUBLIC

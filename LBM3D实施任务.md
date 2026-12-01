@@ -10,6 +10,7 @@ P1、T-01～T-03 和 P2 TGV 子阶段已验收，历史证据在 Git 提交 `758
 | --- | --- |
 | DEV-REVIEW：提交前代码审查 | 按 [AGENTS.md](AGENTS.md) 审查完整 diff、数值数据流、MPI/GPU 资源与改动范围；解决阻断问题，留下相应构建和测试证据。 |
 | TEST-EVIDENCE：可复核测试 | 记录提交、二进制和输入哈希、工具链、GPU/MPI 映射、网格、步数、判据、峰值显存及复跑命令；未运行项不记为通过。P1 后测试不写全场或 checkpoint。 |
+| CORE-PACKAGE：独立案例复用 | 安装 `LBM3D::solver`，从源码树外用同一套 AMReX 构建并运行周期静止场；不匹配的 AMReX 配置须在 CMake 配置阶段拒绝。 |
 
 ## 第二阶段后续能力
 
