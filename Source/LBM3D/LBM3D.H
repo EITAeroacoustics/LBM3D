@@ -5,6 +5,7 @@
 
 #include <AMReX_AmrMesh.H>
 #include <AMReX_GpuContainers.H>
+#include "D3Q19.H"
 #include "Distribution.H"
 #include "PhysicalPopulations.H"
 
@@ -61,12 +62,11 @@ private:
   amrex::Real m_dt;
   amrex::Real m_tau;
   DistributionFab m_distribution;
-  static constexpr int ndir = 19;
   amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;
   amrex::Gpu::DeviceVector<int> m_cx_device;
   amrex::Gpu::DeviceVector<int> m_cy_device;
   amrex::Gpu::DeviceVector<int> m_cz_device;
-  amrex::GpuArray<int, 19> m_opposite{};
+  amrex::GpuArray<int, d3q19::ndir> m_opposite{};
 
   std::unique_ptr<HaloExchange> m_halo_exchange;
 

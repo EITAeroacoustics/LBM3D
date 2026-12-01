@@ -5,6 +5,7 @@
 #include <AMReX_GpuDevice.H>
 #include <AMReX_MFIter.H>
 
+#include <D3Q19.H>
 #include <Equilibrium.H>
 #include <Moments.H>
 
@@ -24,9 +25,10 @@ template <bool Even>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
             Real tau, Real const* weights, int const* cx, int const* cy,
-            int const* cz, amrex::GpuArray<int, 19> const& opposite) noexcept {
-  Real incoming[19];
-  for (int q = 0; q < 19; ++q) {
+            int const* cz,
+            amrex::GpuArray<int, d3q19::ndir> const& opposite) noexcept {
+  Real incoming[d3q19::ndir];
+  for (int q = 0; q < d3q19::ndir; ++q) {
     if constexpr (Even) {
       incoming[q] = DecodePopulation(state(i, j, k, q), weights[q]);
     } else {
@@ -39,7 +41,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
 
   Moments const moments = ComputeMoments(incoming, cx, cy, cz);
-  for (int q = 0; q < 19; ++q) {
+  for (int q = 0; q < d3q19::ndir; ++q) {
     Real const equilibrium =
         lbm3d::Equilibrium(weights[q], cx[q], cy[q], cz[q], moments.rho,
                            moments.ux, moments.uy, moments.uz);
@@ -59,7 +61,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
 template <bool Even>
 void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
               int const* cx, int const* cy, int const* cz,
-              amrex::GpuArray<int, 19> const& opposite) {
+              amrex::GpuArray<int, d3q19::ndir> const& opposite) {
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
     Box const& bx = mfi.validbox();
     auto const state = distribution[mfi].array();
@@ -72,7 +74,8 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
 template <bool Even>
 void LaunchAARegion(DistributionFab& distribution, Real tau,
                     Real const* weights, int const* cx, int const* cy,
-                    int const* cz, amrex::GpuArray<int, 19> const& opposite,
+                    int const* cz,
+                    amrex::GpuArray<int, d3q19::ndir> const& opposite,
                     HaloExchange::AADependencyPlan const& dependencies,
                     bool remote_producers, int interior_stream_count) {
   MFItInfo mfi_info;

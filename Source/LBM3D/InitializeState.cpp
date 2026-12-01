@@ -48,15 +48,15 @@ void LBM3D::InitData() {
       !m_initialized,
       "LBM3D is already initialized; construct a new Driver for another run.");
   // Fixed D3Q19 data is uploaded once before level-zero initialization.
-  std::array<Real, ndir> weights{};
-  for (int q = 0; q < ndir; ++q) {
+  std::array<Real, d3q19::ndir> weights{};
+  for (int q = 0; q < d3q19::ndir; ++q) {
     weights[q] = Real(lbm3d::d3q19::weight_numerators[q]) / Real(36.0);
     m_opposite[q] = lbm3d::d3q19::opposite[q];
   }
-  m_weights_device.resize(ndir);
-  m_cx_device.resize(ndir);
-  m_cy_device.resize(ndir);
-  m_cz_device.resize(ndir);
+  m_weights_device.resize(d3q19::ndir);
+  m_cx_device.resize(d3q19::ndir);
+  m_cy_device.resize(d3q19::ndir);
+  m_cz_device.resize(d3q19::ndir);
   Gpu::copy(Gpu::hostToDevice, weights.begin(), weights.end(),
             m_weights_device.begin());
   Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cx.begin(), lbm3d::d3q19::cx.end(),
@@ -82,7 +82,7 @@ void LBM3D::ValidateInitialState() const {
 
 void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
                                     const DistributionMapping& dm) {
-  m_distribution.define(ba, dm, ndir, nghost);
+  m_distribution.define(ba, dm, d3q19::ndir, nghost);
   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
                  << " f_ngrow=" << m_distribution.nGrow()
                  << " f_bytes=" << sizeof(Population)

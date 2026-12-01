@@ -72,7 +72,7 @@ Real LBM3D::TotalMass() const {
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> GpuTuple<Real> {
         Real mass = 0.0;
-        for (int q = 0; q < ndir; ++q) {
+        for (int q = 0; q < d3q19::ndir; ++q) {
           mass += DecodePopulation(arrays[box](i, j, k, q), weights[q]);
         }
         return {mass};
