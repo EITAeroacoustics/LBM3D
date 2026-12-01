@@ -10,6 +10,7 @@ from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 
 def main() -> None:
@@ -25,15 +26,15 @@ def main() -> None:
     args.run_root.mkdir(parents=True, exist_ok=False)
     tests = [
         (
-            "T10_lifecycle_contract.py",
+            ROOT / "Tests/Core/T10_lifecycle_contract.py",
             [args.lifecycle, args.run_root / "lifecycle"],
         ),
         (
-            "T08_gpu_smoke.py",
+            HERE / "T08_gpu_smoke.py",
             [args.summary, args.run_root / "smoke", "--mpi-options", args.mpi_options],
         ),
         (
-            "T09_128_bitwise.py",
+            HERE / "T09_128_bitwise.py",
             [
                 args.bits,
                 args.run_root / "bitwise",
@@ -42,15 +43,15 @@ def main() -> None:
             ],
         ),
         (
-            "T11_mpi_bitwise.py",
+            HERE / "T11_mpi_bitwise.py",
             [args.mpi_bits, args.run_root / "mpi_bitwise"],
         ),
     ]
     results = {}
     for script, arguments in tests:
-        command = [sys.executable, str(HERE / script), *map(str, arguments)]
+        command = [sys.executable, str(script), *map(str, arguments)]
         exit_code = subprocess.run(command, check=False).returncode
-        results[script] = exit_code
+        results[script.name] = exit_code
         (args.run_root / "result.json").write_text(
             json.dumps({"status": "running", "exit_codes": results}, indent=2) + "\n"
         )

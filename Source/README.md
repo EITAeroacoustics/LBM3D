@@ -52,6 +52,8 @@ target_link_libraries(my_case PRIVATE LBM3D::solver)
 setup_target_for_cuda_compilation(my_case)
 ```
 
+`lbm3d_lifecycle_contract` 是独立的核心验证目标，关闭 TGV 案例构建后仍可显式构建；对应脚本与 16³ 输入位于 `Tests/Core`。
+
 配置案例时须同时提供 LBM3D 安装位置和构建求解器时使用的 AMReX。安装包导出公开头文件、FP32 偏差存储编译定义及求解器静态库，不包含 TGV 案例；包配置会拒绝精度或后端不匹配的 AMReX。
 
 `Tests/PackageConsumer` 是源码树外的最小案例。安装求解器后，单独配置、构建并运行：

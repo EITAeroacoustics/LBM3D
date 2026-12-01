@@ -53,7 +53,7 @@ python3 Benchmarks/TGV3D/T09_128_bitwise.py \
 
 ```sh
 cmake --build /path/to/mixed-build --target lbm3d_lifecycle_contract
-python3 Benchmarks/TGV3D/T10_lifecycle_contract.py \
+python3 Tests/Core/T10_lifecycle_contract.py \
   /path/to/mixed-build/lbm3d_lifecycle_contract /path/to/new-contract-run
 ```
 
@@ -187,7 +187,7 @@ python3 Benchmarks/TGV3D/T00_tgv_suite.py --mode quick \
 
 随后试验按 MPI peer 分批提前发送：先排队其余碰撞，再为各 peer 只计算尚未完成的界面生产者、打包、主机暂存和发送；接收仍暂存在紧凑缓冲区，保持原有本地拷贝和解包顺序。T08、T09、T11 均通过，128³ 第 10／11 步的 1／2／4 卡整场分布函数逐字节一致。512³ 弱扩展四卡从 55.59 降至 53.13 ms／步，但三档强扩展和多数较小弱扩展均变慢，例如 256³ 四卡强扩展从 2.15 增至 3.27 ms／步。按分阶段验收决定**不继续叠加提前解包，并撤回分批发送代码**。候选源码快照、哈希、六组扩展报告及完整时间和效率见[按 peer 分批发送实验记录](peer_batch_send_evaluation_20261201.json)。
 
-专项脚本：`T01_large_precision.py` 为历史 FP64 512³ 在线检查；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_dns_re1600.py`、`T09_128_bitwise.py` 保留历史精度验收和专项调查，`T10_lifecycle_contract.py` 检查运行契约，`T11_mpi_bitwise.py` 用于 MPI 改动后的跨卡整场逐字节核查，`T12_full_regression.py` 仅供明确要求的完整复查。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
+专项脚本：`T01_large_precision.py` 为历史 FP64 512³ 在线检查；`T02_capacity_gate.py` 验证固定容量；`T03_single_gpu_limit.py` 搜索单卡容量边界；`T04_strong_scaling.py`、`T05_weak_scaling.py`、`T06_scaling_efficiency.py` 检查扩展；`T07_dns_re1600.py`、`T09_128_bitwise.py` 保留历史精度验收和专项调查；核心目录 `Tests/Core/T10_lifecycle_contract.py` 检查运行契约；`T11_mpi_bitwise.py` 用于 MPI 改动后的跨卡整场逐字节核查，`T12_full_regression.py` 仅供明确要求的完整复查。单元测试运行 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
 
 ## 单卡容量边界
 
