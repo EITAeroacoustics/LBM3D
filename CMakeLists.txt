@@ -7,6 +7,7 @@ include(CMakePackageConfigHelpers)
 
 option(LBM_TIMING "Measure synchronized solver steps 11-60" OFF)
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
+option(LBM_BUILD_TGV "Build the TGV example and its validation executables" ON)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -77,38 +78,40 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
 
-add_library(lbm3d_tgv3d_problem STATIC
-    Benchmarks/TGV3D/Problem.cpp)
-target_include_directories(lbm3d_tgv3d_problem PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
-target_link_libraries(lbm3d_tgv3d_problem PUBLIC lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_tgv3d_problem)
+if (LBM_BUILD_TGV)
+    add_library(lbm3d_tgv3d_problem STATIC
+        Benchmarks/TGV3D/Problem.cpp)
+    target_include_directories(lbm3d_tgv3d_problem PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
+    target_link_libraries(lbm3d_tgv3d_problem PUBLIC lbm3d_solver)
+    setup_target_for_cuda_compilation(lbm3d_tgv3d_problem)
 
-add_executable(lbm3d Benchmarks/TGV3D/main.cpp)
-target_link_libraries(lbm3d PRIVATE lbm3d_tgv3d_problem)
-if (LBM_TIMING)
-    target_compile_definitions(lbm3d PRIVATE LBM_TIMING=1)
+    add_executable(lbm3d Benchmarks/TGV3D/main.cpp)
+    target_link_libraries(lbm3d PRIVATE lbm3d_tgv3d_problem)
+    if (LBM_TIMING)
+        target_compile_definitions(lbm3d PRIVATE LBM_TIMING=1)
+    endif ()
+    setup_target_for_cuda_compilation(lbm3d)
+
+    add_executable(lbm3d_tgv3d_summary EXCLUDE_FROM_ALL
+        Benchmarks/TGV3D/field_summary.cpp
+        Benchmarks/TGV3D/FieldSummary.cpp
+        Benchmarks/TGV3D/TgvDiagnostics.cpp)
+    target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_tgv3d_problem)
+    setup_target_for_cuda_compilation(lbm3d_tgv3d_summary)
+
+    add_executable(lbm3d_tgv3d_bits EXCLUDE_FROM_ALL
+        Benchmarks/TGV3D/field_bits.cpp)
+    target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_tgv3d_problem)
+    setup_target_for_cuda_compilation(lbm3d_tgv3d_bits)
+
+    add_executable(lbm3d_tgv3d_mpi_bits EXCLUDE_FROM_ALL
+        Benchmarks/TGV3D/field_bits_mpi.cpp)
+    target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_problem)
+    setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
+
+    add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
+        Benchmarks/TGV3D/lifecycle_contract.cpp)
+    target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
+    setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
 endif ()
-setup_target_for_cuda_compilation(lbm3d)
-
-add_executable(lbm3d_tgv3d_summary EXCLUDE_FROM_ALL
-    Benchmarks/TGV3D/field_summary.cpp
-    Benchmarks/TGV3D/FieldSummary.cpp
-    Benchmarks/TGV3D/TgvDiagnostics.cpp)
-target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_tgv3d_problem)
-setup_target_for_cuda_compilation(lbm3d_tgv3d_summary)
-
-add_executable(lbm3d_tgv3d_bits EXCLUDE_FROM_ALL
-    Benchmarks/TGV3D/field_bits.cpp)
-target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_tgv3d_problem)
-setup_target_for_cuda_compilation(lbm3d_tgv3d_bits)
-
-add_executable(lbm3d_tgv3d_mpi_bits EXCLUDE_FROM_ALL
-    Benchmarks/TGV3D/field_bits_mpi.cpp)
-target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_problem)
-setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
-
-add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
-    Benchmarks/TGV3D/lifecycle_contract.cpp)
-target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)

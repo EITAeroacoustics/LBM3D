@@ -42,7 +42,7 @@ cmake --build build/lbm3d --parallel 4
 build/lbm3d/lbm3d Benchmarks/TGV3D/inputs_physics_64
 ```
 
-独立案例可先执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
+独立案例可先用 `-DLBM_BUILD_TGV=OFF` 只构建核心，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。默认仍构建 TGV 案例。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
 
 ```cmake
 find_package(LBM3D 0.1 CONFIG REQUIRED)
@@ -60,11 +60,12 @@ setup_target_for_cuda_compilation(my_case)
 cmake -S Tests/PackageConsumer -B /path/to/consumer-build \
   -DLBM3D_DIR=/path/to/lbm3d-install/lib/cmake/LBM3D \
   -DAMReX_DIR=/path/to/amrex/lib/cmake/AMReX \
+  -DCMAKE_CXX_COMPILER=/path/to/c++ \
   -DCMAKE_CUDA_COMPILER=/path/to/nvcc -DCMAKE_CUDA_ARCHITECTURES=70
 cmake --build /path/to/consumer-build
-/path/to/consumer-build/lbm3d_package_consumer Tests/PackageConsumer/inputs
+ctest --test-dir /path/to/consumer-build --output-on-failure
 ```
 
-`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。案例通过安装包初始化静止宏观场，检查两个 AA 步的全局质量。
+`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。在本工作站，CMake 使用 `/usr/bin/c++`，AMReX 的 `MPI::MPI_CXX` 依赖提供系统 Open MPI 头文件和链接选项；不要把 `CMAKE_CXX_COMPILER` 设为 `mpicxx` 后再让 NVCC 单独编译 CUDA 源文件。案例通过安装包初始化静止宏观场，检查两个 AA 步的全局质量。
 
 构建目录默认启用混合精度。AMReX 仍须为双精度；已有构建目录会保留 CMake 缓存值，运行前应检查 `LBM_DISTRIBUTION_FP32=ON`。GPU 工作站使用系统 `/usr/bin/mpicxx` 构建的三维 CUDA AMReX，并用同一套系统 Open MPI 链接 LBM3D；该 MPI 未启用 CUDA 支持。输入需要全周期、三向等距网格、`physics.nu`，以及 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 至少一种停止条件；`max_step=0` 可只执行初始化。`lbm3d.progress_interval` 控制问题无关的步数日志间隔，默认 100。求解器检查网格间距、松弛时间及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需调用 `LBM3D::TotalMass()`，当前 TGV 摘要程序从分布函数归约质量并检查案例判据。TGV 另有 `tgv.U0`，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前没有体积源、非周期边界、重网格、重启或全场输出。
