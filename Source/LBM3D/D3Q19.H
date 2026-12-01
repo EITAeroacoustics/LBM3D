@@ -17,16 +17,36 @@ constexpr std::array<int, ndir> cz{
 constexpr std::array<int, ndir> opposite{
     0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17};
 
-constexpr bool SymmetricRestWeights() {
+constexpr bool ValidStencil() {
+  int weight_sum = 0;
   for (int q = 0; q < ndir; ++q) {
-    if (weight_numerators[q] != weight_numerators[opposite[q]]) {
+    int const other = opposite[q];
+    if (other < 0 || other >= ndir || opposite[other] != q ||
+        cx[other] != -cx[q] || cy[other] != -cy[q] || cz[other] != -cz[q] ||
+        weight_numerators[other] != weight_numerators[q] ||
+        weight_numerators[q] <= 0) {
       return false;
     }
+    int const speed_squared = cx[q] * cx[q] + cy[q] * cy[q] + cz[q] * cz[q];
+    if ((q == 0 && speed_squared != 0) ||
+        (q != 0 && (speed_squared == 0 || speed_squared > 2))) {
+      return false;
+    }
+    int const expected_weight =
+        speed_squared == 0 ? 12 : (speed_squared == 1 ? 2 : 1);
+    if (weight_numerators[q] != expected_weight) {
+      return false;
+    }
+    for (int p = 0; p < q; ++p) {
+      if (cx[p] == cx[q] && cy[p] == cy[q] && cz[p] == cz[q]) {
+        return false;
+      }
+    }
+    weight_sum += weight_numerators[q];
   }
-  return true;
+  return weight_sum == 36;
 }
-static_assert(SymmetricRestWeights(),
-              "AA shifted populations require equal opposite weights");
+static_assert(ValidStencil(), "AA requires a valid D3Q19 stencil");
 
 } // namespace lbm3d::d3q19
 
