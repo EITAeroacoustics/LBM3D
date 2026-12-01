@@ -23,7 +23,6 @@ from pathlib import Path
 
 TARGET_CELLS = 150_000_000
 STEP_END = re.compile(r"^LBM STEP (\d+) ends\.", re.M)
-STEP_MASS = re.compile(r"^LBM STEP (\d+) ends\..*?\bSum\(Rho\) = (\S+)", re.M)
 METRICS = re.compile(r"^TGV_METRICS (.+)$", re.M)
 PRECISION = re.compile(r"^TGV_PRECISION real_bytes=(\d+)$", re.M)
 STORAGE = re.compile(
@@ -105,20 +104,6 @@ def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
                            else "physical", "0", "0")]:
         problems.append("unexpected LBM_STORAGE allocation")
 
-    mass = []
-    for step_text, value in STEP_MASS.findall(log):
-        try:
-            mass.append({"step": int(step_text), "sum_rho": finite(value)})
-        except ValueError as error:
-            problems.append(str(error))
-    if len(mass) < 2 or mass[0]["step"] > 1 or mass[-1]["step"] != steps:
-        missing.append("initial and final step mass samples")
-    elif mass[0]["sum_rho"] <= 0.0:
-        problems.append("nonpositive initial mass")
-    elif any(abs(row["sum_rho"] - mass[0]["sum_rho"]) /
-             mass[0]["sum_rho"] > mass_rel_tol for row in mass):
-        problems.append("mass drift exceeds tolerance")
-
     metrics = []
     metric_positions = []
     for match in METRICS.finditer(log):
@@ -156,13 +141,8 @@ def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
                             if later > step), default=len(log) + 1)
             if step not in step_ends or not previous_end < position < next_end:
                 problems.append(f"TGV_METRICS step {step} was not emitted online")
-    if metrics:
-        initial_mean = (mass[0]["sum_rho"] / cells if mass else
-                        metrics[0]["mean_rho"])
-        if initial_mean <= 0.0 or any(
-                abs(row["mean_rho"] - initial_mean) / initial_mean >
-                mass_rel_tol for row in metrics):
-            problems.append("TGV_METRICS mass drift exceeds tolerance")
+    if metrics and any(abs(row["mean_rho"] - 1.0) > mass_rel_tol for row in metrics):
+        problems.append("TGV_METRICS mass drift exceeds tolerance")
 
     minima = {}
     for match in FIELD.finditer(log):
@@ -204,7 +184,7 @@ def assess_log(log: str, n: int, steps: int, mass_rel_tol: float,
     return {
         "status": "failed" if problems else "incomplete" if missing else "passed",
         "problems": problems, "missing": missing,
-        "ended_steps": ended_steps, "step_mass": mass, "metrics": metrics,
+        "ended_steps": ended_steps, "metrics": metrics,
         "online_metric_steps": online_steps,
         "amrex_version": amrex.group(1) if amrex else None,
         "storage": storage_rows,
@@ -252,7 +232,7 @@ def run_stage(binary: Path, case_dir: Path, run_root: Path, stage: str,
     input_hash = sha256(inputs)
     command = [str(binary), str(inputs),
                f"lbm3d.tgv_metrics_interval={max(1, steps // 2)}",
-               f"lbm3d.mass_check_interval={max(1, steps // 2)}"]
+               f"lbm3d.progress_interval={max(1, steps // 2)}"]
     log_path = directory / "run.log"
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)

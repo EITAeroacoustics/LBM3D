@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-01",
+  "change": "Remove hard-coded relative mass drift rejection from Driver; keep finite-state checks and TGV-specific conservation criteria in case tests.",
+  "driver_source_sha256": "1e04f98172856434e8a59c7558b161685302c50eb20a2f9e615321254241ed3d",
+  "remote_source": "/home/hanbo/workspace/LBM/deps/lbm3d-driver-policy-src-20261201",
+  "remote_build": "/home/hanbo/workspace/LBM/deps/lbm3d-driver-policy-build-20261201",
+  "lifecycle_binary_sha256": "e3115255944c41088e874a8c6e8069c831f1e67123f830680c5270b7b10570bb",
+  "lifecycle_report": "/home/hanbo/workspace/LBM/deps/lbm3d-driver-policy-contract-20261201/result.json",
+  "lifecycle_cases": 11,
+  "status": "passed",
+  "mixed_precision_result_or_error_checks": "not run by project policy"
+}

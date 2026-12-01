@@ -17,17 +17,16 @@ LBM3D::LBM3D(Problem problem)
     : m_problem_init(std::move(problem.initialize)),
       m_boundary(problem.boundary) {
   AMREX_ALWAYS_ASSERT(static_cast<bool>(m_problem_init));
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      max_level == 0, "LBM3D requires amr.max_level=0.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
+                                   "LBM3D requires amr.max_level=0.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_boundary == BoundaryCondition::Periodic,
       "LBM3D currently supports only periodic boundary conditions.");
 
   Real nu;
   ParmParse("physics").get("nu", nu);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(nu) && nu > Real(0.0),
-      "physics.nu must be finite and positive.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(nu) && nu > Real(0.0),
+                                   "physics.nu must be finite and positive.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       geom[0].isAllPeriodic(),
       "Periodic boundary requires geometry.is_periodic = 1 1 1.");
@@ -51,15 +50,15 @@ PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
 }
 
 Real LBM3D::TotalMass() const {
-  // The global sum is invariant under the AA population permutation. Local
-  // density and velocity instead require the physical-population reader.
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_initialized, "LBM3D must be initialized before reading its state.");
+  // The global sum is invariant under the AA population permutation.
   auto const arrays = m_distribution.const_arrays();
   auto const* weights = m_weights_device.data();
   auto const local = ParReduce(
-      TypeList<ReduceOpSum>{}, TypeList<Real>{},
-      m_distribution, IntVect(0),
-      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> GpuTuple<Real> {
+      TypeList<ReduceOpSum>{}, TypeList<Real>{}, m_distribution, IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> GpuTuple<Real> {
         Real mass = 0.0;
         for (int q = 0; q < ndir; ++q) {
           mass += DecodePopulation(arrays[box](i, j, k, q), weights[q]);
@@ -76,8 +75,8 @@ void LBM3D::AdvanceOneStep() {
       m_initialized, "LBM3D must be initialized before advancing.");
   if (Verbose()) {
     amrex::Print() << "[Level 0 step " << m_step + 1 << "] ";
-    amrex::Print() << "ADVANCE with time = " << m_time
-                   << " dt = " << m_dt << std::endl;
+    amrex::Print() << "ADVANCE with time = " << m_time << " dt = " << m_dt
+                   << std::endl;
   }
 
   AdvanceAA();

@@ -4,7 +4,7 @@
 
 `Problem.cpp` 只定义 TGV 的初始密度、速度及周期边界选择，并作为案例库供主程序和诊断目标共用；平衡态生成、AA 推进、Halo 交换和运行控制由问题无关的求解器负责。`FieldSummary.cpp` 生成紧凑字段摘要，`TgvDiagnostics.cpp` 计算 TGV 物理指标。当前边界选择必须与输入中的 `geometry.is_periodic = 1 1 1` 一致。
 
-`inputs_physics_64` 是基础输入；`inputs_smoke_64` 用于短程 AA 奇偶步和多卡门槛；`inputs_dns_re1600_128/256/512` 用于公开 DNS 精度验收，`inputs_strong_*` 和 `inputs_weak_*` 用于多卡扩展。容量脚本通过 `make_inputs.py` 生成目标网格输入。主程序 `lbm3d` 推进求解；摘要程序 `lbm3d_tgv3d_summary` 归约密度、速度和分布函数统计，不写全场。
+`inputs_physics_64` 是基础输入；`inputs_smoke_64` 用于短程 AA 奇偶步和多卡门槛；`inputs_dns_re1600_128/256/512` 用于公开 DNS 精度验收。当前效率测试的 `grid_size` 可选 128、256、512，默认 128：强扩展总计 `grid_size³`，弱扩展每卡 `grid_size³`，2／4 卡沿 z 方向分别扩展 2／4 倍；默认 64 分块，10 步预热加 50 步纯推进计时。对应输入为 `inputs_strong_*` 与 `inputs_weak_*gpu`；旧 736³ 输入和四卡 `1×2×2` 输入只保留作历史对照。容量脚本通过 `make_inputs.py` 生成目标网格输入。主程序 `lbm3d` 推进求解；摘要程序 `lbm3d_tgv3d_summary` 归约密度、速度和分布函数统计，不写全场。
 
 ```sh
 cmake --build /path/to/lbm3d-build --target lbm3d_tgv3d_summary

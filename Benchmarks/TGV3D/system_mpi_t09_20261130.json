@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "gate": "128^3 valid stored populations exact byte comparison",
+  "binary_sha256": "ee1bc6fad512946c79d31f753e04204bdf7320f655863217f6e7e871d20031ea",
+  "baseline_binary_sha256": "ba8201c0443c1a9a98d2bd17cf9e2b954287b181ba6426df256ef1cca6e923be",
+  "baseline_binary_matches_original": true,
+  "input_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
+  "reference_sha256": "599a9c0b12632e88b3e3657767eef4852069c29cc170a5d7314b8e4b99d2319b",
+  "expected_distribution_sha256": "fca33a30913600043d7f9b6d82f171c497de11e7539d7de69739981c51908463",
+  "expected_bytes": 159383552,
+  "gpu": 0,
+  "baseline_exit_code": 0,
+  "baseline_distribution_sha256": "fca33a30913600043d7f9b6d82f171c497de11e7539d7de69739981c51908463",
+  "baseline_bytes_streamed": 159383552,
+  "exit_code": 0,
+  "distribution_sha256": "fca33a30913600043d7f9b6d82f171c497de11e7539d7de69739981c51908463",
+  "bytes_streamed": 159383552,
+  "first_mismatch_byte": null,
+  "full_field_outputs": [],
+  "bitwise_equal": true
+}

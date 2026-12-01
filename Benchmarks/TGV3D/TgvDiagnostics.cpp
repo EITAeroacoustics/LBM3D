@@ -17,6 +17,7 @@ namespace tgv3d {
 
 void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver) {
   auto const& f = solver.DistributionState();
+  auto const& geom = solver.DomainGeometry();
   auto const populations = f.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
   auto const reduced = amrex::ParReduce(
@@ -70,12 +71,11 @@ void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver) {
       MPI_Allreduce(MPI_IN_PLACE, minimums, 2, real_type, MPI_MIN, comm));
   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &nonfinite, 1,
                                MPI_UNSIGNED_LONG_LONG, MPI_SUM, comm));
-  amrex::Real const cells =
-      static_cast<amrex::Real>(solver.Geom(0).Domain().numPts());
+  amrex::Real const cells = static_cast<amrex::Real>(geom.Domain().numPts());
   amrex::Print() << std::setprecision(17)
                  << "TGV_METRICS step=" << solver.Step()
                  << " time=" << solver.Time()
-                 << " cells=" << solver.Geom(0).Domain().numPts()
+                 << " cells=" << geom.Domain().numPts()
                  << " mean_rho=" << sums[0] / cells
                  << " mean_kinetic=" << sums[1] / cells
                  << " nonfinite=" << nonfinite << " min_rho=" << minimums[0]
@@ -92,7 +92,7 @@ void PrintTgvMetrics(lbm3d::LBM3D const& solver) {
   constexpr double cs2 = 1.0 / 3.0;
   int const step = solver.Step();
   auto const& f = solver.DistributionState();
-  auto const& geom = solver.Geom(0);
+  auto const& geom = solver.DomainGeometry();
   auto const prob_lo = geom.ProbLoArray();
   auto const prob_hi = geom.ProbHiArray();
   auto const dx = geom.CellSizeArray();

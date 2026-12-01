@@ -1,0 +1,169 @@
+"""Compare all stored 128^3 populations across one, two and four MPI ranks."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import select
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+HERE = Path(__file__).resolve().parent
+EXPECTED_BYTES = 128**3 * 19 * 4
+
+
+def run(
+    binary: Path,
+    output: Path,
+    steps: int,
+    ranks: int,
+    max_grid_size: int,
+    baseline: bytearray | None,
+) -> tuple[dict, bytearray | None]:
+    with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
+        fifo = Path(temporary) / "field.fifo"
+        os.mkfifo(fifo)
+        read_fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+        command = (
+            [str(binary)]
+            if ranks == 1
+            else [
+                "mpirun",
+                "--map-by",
+                "ppr:1:numa" if ranks == 2 else "ppr:2:numa",
+                "--bind-to",
+                "numa",
+                "-np",
+                str(ranks),
+                "python3",
+                str(HERE / "rank_gpu.py"),
+                str(binary),
+            ]
+        )
+        command += [
+            str(HERE / "inputs_dns_re1600_128"),
+            f"max_step={steps}",
+            "stop_time=1.e30",
+            f"amr.max_grid_size={max_grid_size}",
+            "lbm3d.progress_interval=11",
+            "amrex.the_arena_init_size=0",
+        ]
+        env = os.environ.copy()
+        env["LBM_FIELD_FIFO"] = str(fifo)
+        if ranks == 1:
+            env["CUDA_VISIBLE_DEVICES"] = "0"
+        else:
+            env["LBM_GPU_MAP"] = "0,2" if ranks == 2 else "0,1,2,3"
+        log_path = output / f"{ranks}gpu_step{steps}.log"
+        digest = hashlib.sha256()
+        received = 0
+        mismatch = None
+        captured = bytearray() if baseline is None else None
+        with log_path.open("w") as log:
+            process = subprocess.Popen(
+                command, stdout=log, stderr=subprocess.STDOUT, env=env
+            )
+            try:
+                while received < EXPECTED_BYTES:
+                    ready, _, _ = select.select([read_fd], [], [], 0.5)
+                    if ready:
+                        try:
+                            block = os.read(
+                                read_fd, min(1024 * 1024, EXPECTED_BYTES - received)
+                            )
+                        except BlockingIOError:
+                            block = b""
+                        if block:
+                            digest.update(block)
+                            if captured is not None:
+                                captured.extend(block)
+                            elif mismatch is None:
+                                reference = baseline[received : received + len(block)]
+                                if block != reference:
+                                    offset = next(
+                                        i
+                                        for i, (left, right) in enumerate(
+                                            zip(block, reference)
+                                        )
+                                        if left != right
+                                    )
+                                    mismatch = received + offset
+                            received += len(block)
+                    if (
+                        process.poll() is not None
+                        and not ready
+                        and received < EXPECTED_BYTES
+                    ):
+                        raise RuntimeError(
+                            f"{ranks} ranks exited before field completion: {log_path}"
+                        )
+                exit_code = process.wait(timeout=30)
+            finally:
+                os.close(read_fd)
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait()
+        content = log_path.read_text(errors="replace")
+        marker = f"FIELD_BITS_MPI cells={128**3} bytes={EXPECTED_BYTES}"
+        if (
+            exit_code
+            or marker not in content
+            or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
+        ):
+            raise RuntimeError(f"incomplete MPI field run: {log_path}")
+        if mismatch is not None:
+            raise ValueError(f"distribution mismatch at byte {mismatch}: {log_path}")
+        result = {
+            "steps": steps,
+            "ranks": ranks,
+            "bytes": received,
+            "sha256": digest.hexdigest(),
+            "first_mismatch_byte": mismatch,
+            "log": str(log_path),
+            "log_sha256": hashlib.sha256(log_path.read_bytes()).hexdigest(),
+            "command": command,
+        }
+        return result, captured
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("run_root", type=Path)
+    parser.add_argument("--max-grid-size", type=int, default=32)
+    args = parser.parse_args()
+    if args.max_grid_size not in (16, 32, 64):
+        parser.error("--max-grid-size must be 16, 32, or 64")
+    binary = args.binary.resolve(strict=True)
+    args.run_root.mkdir(parents=True, exist_ok=False)
+    report = {
+        "status": "running",
+        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
+        "input_sha256": hashlib.sha256(
+            (HERE / "inputs_dns_re1600_128").read_bytes()
+        ).hexdigest(),
+        "max_grid_size": args.max_grid_size,
+        "expected_bytes": EXPECTED_BYTES,
+        "runs": [],
+    }
+    for steps in (10, 11):
+        baseline = None
+        for ranks in (1, 2, 4):
+            result, captured = run(
+                binary, args.run_root, steps, ranks, args.max_grid_size, baseline
+            )
+            report["runs"].append(result)
+            if ranks == 1:
+                baseline = captured
+    report["status"] = "passed"
+    (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"passed: {args.run_root / 'result.json'}")
+
+
+if __name__ == "__main__":
+    main()

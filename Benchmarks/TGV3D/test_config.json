@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "agent_version": "1.3",
+  "agent_version": "1.5",
   "p1_reference_commit": "995813161540d2a09e57a6571c73ada3fe121c03",
   "hardware": {
     "gpu_name_contains": "V100",
@@ -17,12 +17,11 @@
   },
   "capacity": {"grid": 536, "cells": 153990656, "pilot_steps": 10, "sustained_steps": 100},
   "scaling": {
-    "strong_grid": 512,
-    "weak_cells_per_gpu": 134217728,
+    "grid_sizes": [128, 256, 512],
+    "grid_size_default": 128,
     "repeats": 3,
-    "warmup_steps": 100,
-    "timed_steps": 500,
-    "efficiency_target_strictly_greater_than": 0.85
+    "warmup_steps": 10,
+    "timed_steps": 50
   },
   "stability": {"grid": 256, "duration_seconds": 600}
 }

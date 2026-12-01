@@ -14,7 +14,7 @@ namespace lbm3d {
 
 class HaloExchange;
 
-class LBM3D : public amrex::AmrMesh {
+class LBM3D : private amrex::AmrMesh {
 public:
   explicit LBM3D(Problem problem);
   ~LBM3D() override;
@@ -25,10 +25,15 @@ public:
 
   // Raw AA storage for reductions; its components are not always physical f_q.
   DistributionFab const& DistributionState() const { return m_distribution; }
+  // The single-level domain geometry is read-only to callers.
+  amrex::Geometry const& DomainGeometry() const {
+    return amrex::AmrMesh::Geom(0);
+  }
   // Valid after InitData() until the next AdvanceOneStep(); reacquire each
   // step. Complete asynchronous reads before advancing; use on valid cells
   // only.
   PhysicalPopulationReader MakePhysicalPopulationReader() const;
+  // Global mass, computed only when requested by a diagnostic.
   amrex::Real TotalMass() const;
   int Step() const { return m_step; }
   amrex::Real Time() const { return m_time; }
@@ -36,6 +41,7 @@ public:
 
 private:
   void AdvanceAA();
+  void ValidateInitialState() const;
 
   // AmrMesh creates the level-zero grids and calls this initializer.
   void MakeNewLevelFromScratch(int lev, amrex::Real time,

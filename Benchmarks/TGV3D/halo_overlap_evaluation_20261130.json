@@ -1,0 +1,60 @@
+{
+  "date": "2026-11-30",
+  "environment": "4 x Tesla V100-SXM2-32GB; CUDA 12.2; AMReX 26.11; experimental timing executables linked system Open MPI 4.1.2 (CUDA-aware false), although the AMReX installation was built with Open MPI 4.1.8; host-staged communication path",
+  "problem": "periodic TGV, 256^3 cells, max_grid_size=64, mixed FP64 compute / FP32 deviation storage",
+  "phase_timing": {
+    "scope": "rank 0, cumulative seconds over steps 1-600; GPU synchronized between phases, so not a performance comparison",
+    "one_gpu": {
+      "collision_s": 3.48633323,
+      "pack_s": 0.000082278,
+      "staging_s": 0.000565857,
+      "mpi_wait_s": 0.000074729,
+      "local_copy_s": 0.515490753,
+      "unpack_s": 0.000520771
+    },
+    "two_gpus": {
+      "collision_s": 1.737124654,
+      "pack_s": 0.025525721,
+      "staging_s": 0.31086786,
+      "mpi_wait_s": 0.51582254,
+      "local_copy_s": 0.263103975,
+      "unpack_s": 0.020692709
+    },
+    "four_gpus": {
+      "collision_s": 0.875879366,
+      "pack_s": 0.021708317,
+      "staging_s": 0.32085817,
+      "mpi_wait_s": 0.632464293,
+      "local_copy_s": 0.133132722,
+      "unpack_s": 0.022111707
+    }
+  },
+  "performance": {
+    "scope": "phase instrumentation disabled; AdvanceOneStep only; 100 warmup + 500 timed steps; seconds per step",
+    "baseline_median_three_repeats": {
+      "one_gpu": 0.006609843078,
+      "two_gpus": 0.004289350236,
+      "four_gpus": 0.003083489376
+    },
+    "boundary_full_box_scan_median_three_repeats": {
+      "one_gpu": 0.01136111998,
+      "two_gpus": 0.00666305074,
+      "four_gpus": 0.00428582982
+    },
+    "boundary_compact_shell_one_repeat": {
+      "one_gpu": 0.008916183952,
+      "two_gpus": 0.005589246104,
+      "four_gpus": 0.003650824924
+    }
+  },
+  "decision": "Reject the two tested boundary-first Begin/Finish variants on this host-staged Open MPI 4.1.2 build: both regress at 1, 2 and 4 GPUs. Driver retains complete-step control; retain only optional phase instrumentation. This experiment does not determine performance on the intended Open MPI 4.1.8 GPU-aware build.",
+  "gpu_aware_follow_up": "The compact-boundary variant was subsequently rebuilt with Open MPI 4.1.8 CUDA-aware MPI and tested at 256^3 and 512^3; see halo_overlap_gpuaware_retest_20261130.json.",
+  "validation": {
+    "overlap_prototype": "T08 1/2/4 GPU smoke and T09 128^3 byte comparison passed",
+    "retained_code": "T08 1/2/4 GPU smoke and T09 128^3 byte comparison passed",
+    "retained_smoke_report_sha256": "7328ed79d59e152d1a3257ead307300994dd6018a2db054a0775fdb15cbac9a9",
+    "retained_bitwise_report_sha256": "49640c855aff283be2018c87a22b2aeecad069ad361a364ebbcecf73480c1a18",
+    "distribution_sha256": "fca33a30913600043d7f9b6d82f171c497de11e7539d7de69739981c51908463",
+    "bytes_compared": 159383552
+  }
+}

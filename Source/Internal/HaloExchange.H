@@ -3,6 +3,8 @@
 
 #include <AMReX_GpuContainers.H>
 #include <AMReX_MultiFab.H>
+#include <AMReX_BoxList.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
 
 #include "Distribution.H"
@@ -43,11 +45,27 @@ namespace lbm3d {
 // and the fixed D3Q19 stencil; no direction or normal is sent over MPI.
 class HaloExchange {
 public:
+  struct AABoxDependencies {
+    // Remote producers are collided before Begin; all other valid cells are
+    // collided while the exchange is in flight.
+    amrex::BoxList remote_send_producers;
+    amrex::BoxList after_remote_cells;
+  };
+
+  using AADependencyPlan = std::vector<AABoxDependencies>;
+
   // Cached Array4 views require f to remain defined for this exchanger's life.
   HaloExchange(DistributionFab& f, amrex::Periodicity const& periodicity);
 
   void Fill();
   void ScatterAA();
+  void BeginFill();
+  void BeginScatterAA();
+  void Finish(int interior_stream_count = 0);
+  bool HasRemoteExchange() const;
+  AADependencyPlan const& Dependencies(bool even) const {
+    return even ? m_even_dependencies : m_odd_dependencies;
+  }
 
 private:
   enum class TagUsage { Local, Send, Receive };
@@ -86,6 +104,7 @@ private:
 
   static void BuildPlan(Plan& plan, DistributionFab& f,
                         amrex::Periodicity const& periodicity);
+  static void CheckReverseTargets(Plan const& plan, DistributionFab const& f);
 
   static void PrepareTags(
       DistributionFab& f, std::vector<Segment> const& segments,
@@ -102,13 +121,25 @@ private:
                      amrex::FabArrayBase::CopyComTag const& tag,
                      amrex::Box const& dst_valid, amrex::Long& count);
 
+  static void BuildDependencies(AADependencyPlan& dependencies,
+                                Plan const& plan, DistributionFab const& f,
+                                bool even);
+
   void Exchange(bool reverse);
+  void Begin(bool reverse);
 
   Plan m_plan;
+  AADependencyPlan m_even_dependencies;
+  AADependencyPlan m_odd_dependencies;
   amrex::Gpu::DeviceVector<Population> m_send_buffer;
   amrex::Gpu::DeviceVector<Population> m_recv_buffer;
   amrex::Gpu::PinnedVector<Population> m_send_host_buffer;
   amrex::Gpu::PinnedVector<Population> m_recv_host_buffer;
+  std::vector<amrex::ParallelDescriptor::Message> m_receives;
+  std::vector<amrex::ParallelDescriptor::Message> m_sends;
+  bool m_active = false;
+  bool m_reverse = false;
+  int m_tag = 0;
 };
 
 } // namespace lbm3d

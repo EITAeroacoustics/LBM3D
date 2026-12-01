@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-01",
+  "status": "reverted_after_performance_regression",
+  "experiment": "On even AA steps, collide local halo producers, start asynchronous local ghost fill, then collide remaining cells. Odd steps keep the previous schedule. The path was disabled for serial local tags and cross-rank AMReX teams.",
+  "build": {
+    "candidate_binary_sha256": "7ae228cf1583633792630b21f923d8f38f051cda0f4ca736c60e308069a0c59f",
+    "retained_binary_sha256": "bf9261652a3a6185c8bb9f0b9daf12a92b3ef11f29190a20e96c625cb3d24207",
+    "compute": "FP64",
+    "storage": "FP32 rest deviation",
+    "mpi": "system Open MPI with host staging",
+    "gpu": "4 x V100 32 GB"
+  },
+  "numerical": {
+    "T08": {
+      "status": "passed",
+      "runs": 7,
+      "four_rank_early_local_branch_active": true,
+      "report": "/home/hanbo/workspace/LBM/deps/lbm3d-early-local-t08-20261201/result.json",
+      "report_sha256": "7657feaece8c03f92e31c1d793ad3fd6b05638ecb1ffce79648be20c4555a223"
+    },
+    "T09": {
+      "status": "passed",
+      "grid": "128^3",
+      "bitwise_equal_to_accepted_baseline": true,
+      "report": "/home/hanbo/workspace/LBM/deps/lbm3d-early-local-t09-20261201/result.json",
+      "report_sha256": "c397c4adbac893742eb522f1de2b9a7c16eb23f42a48c4b5e2fb6d5aabcbc621"
+    },
+    "T11": {
+      "status": "passed",
+      "steps": [10, 11],
+      "ranks": [1, 2, 4],
+      "all_valid_populations_bitwise_equal": true,
+      "report": "/home/hanbo/workspace/LBM/deps/lbm3d-early-local-t11-20261201/result.json",
+      "report_sha256": "8c9f4bcc0bd4ad8a4a08280deaa276d84699cc35c368fd73378e501b80e36a27"
+    }
+  },
+  "performance": {
+    "protocol": "736^3 fixed strong grid and 736^3 cells per GPU weak grid; max_grid_size=184; 10 warmup plus 50 timed complete steps; three interleaved repeats per GPU count; median times",
+    "strong": {
+      "2": {"retained_ms_per_step": 86.56690048, "candidate_ms_per_step": 95.35098808, "retained_efficiency": 0.8444351651112737, "candidate_efficiency": 0.7666144758633318, "candidate_slowdown_percent": 10.147166585950984},
+      "4": {"retained_ms_per_step": 55.0187303, "candidate_ms_per_step": 57.00654004, "retained_efficiency": 0.6643204459772857, "candidate_efficiency": 0.641132120092795, "candidate_slowdown_percent": 3.612969127351895}
+    },
+    "weak": {
+      "2": {"retained_ms_per_step": 161.8589696, "candidate_ms_per_step": 182.199124, "retained_efficiency": 0.9031795362423956, "candidate_efficiency": 0.8023284283188981, "candidate_slowdown_percent": 12.566590810670753},
+      "4": {"retained_ms_per_step": 173.5552461, "candidate_ms_per_step": 193.19354, "retained_efficiency": 0.842312245725887, "candidate_efficiency": 0.7566688658430298, "candidate_slowdown_percent": 11.31529835098426}
+    },
+    "candidate_strong_report": "/home/hanbo/workspace/LBM/deps/lbm3d-early-local-strong-20261201.json",
+    "candidate_strong_report_sha256": "85dbeaff09267100f78d82314a0519c1d0eb71db0c5849ff310fc562bb060f4f",
+    "candidate_weak_report": "/home/hanbo/workspace/LBM/deps/lbm3d-early-local-weak-20261201.json",
+    "candidate_weak_report_sha256": "a173fb8eca15d378747e8dd7585cf9907005f6383ec4f756eaf9f7ab82c14263",
+    "retained_report": "general_decomposition_validation_20261201.json"
+  },
+  "decision": "Retain the existing dependency-based Begin/Finish schedule. The extra local-producer pass and synchronization did not improve the measured 2/4-GPU scaling. No current trace isolates the exact cause of the slowdown."
+}

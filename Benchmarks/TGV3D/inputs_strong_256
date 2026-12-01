@@ -1,6 +1,6 @@
-# D3Q19 Taylor-Green vortex: physical-time checkpoints t = 0, 32, 64.
-# The solver uses dt = dx = 1 for this 64^3 grid.
-max_step = 600
+# D3Q19 periodic TGV strong scaling: 256^3 cells total.
+# 10 warmup + 50 timed steps; no full-field output.
+max_step = 60
 stop_time = 1.e30
 
 geometry.prob_lo = 0 0 0

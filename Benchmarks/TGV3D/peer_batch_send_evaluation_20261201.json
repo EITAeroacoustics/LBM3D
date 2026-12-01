@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-01",
+  "status": "reverted_after_scaling_regression",
+  "stage": "peer-batched early send with staged receive and original writeback order",
+  "implementation": "Post all receives, queue collision cells outside remote-send producer regions, then for each MPI peer collide its previously uncomputed producers, pack and stage only that peer's contiguous buffer range, synchronize that staging stream and post its send. Finish waits receives, all remaining collision, local copies and remote unpack in the original order. Producer cells shared by peers are assigned to the first peer, so each cell collides once. No full-field scratch or additional MPI messages are used.",
+  "candidate_source": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-src-20261201",
+  "candidate_source_sha256": {
+    "Source/Internal/HaloExchange.H": "b6631d550fed98bdc5ae18e9af92a8627bfe0fcd3f21784645bfa32a6dca509e",
+    "Source/LBM3D/AdvanceAA.cpp": "820b99513474d91593ecbf9abcdac82a1f8bf91eea9ea6f15b1445bd5b01c367",
+    "Source/LBM3D/HaloExchange.cpp": "33bae253114df555a4cc0520337a24c13fc76dc96548efb9def7176e1f8dfbed"
+  },
+  "candidate_binary_sha256": "514bc8e9060347983292da3f151e4d5b1cd0b8fbac833b823e53a76092184b5e",
+  "retained_binary_sha256": "bf9261652a3a6185c8bb9f0b9daf12a92b3ef11f29190a20e96c625cb3d24207",
+  "numerical": {
+    "T08": {"status": "passed", "runs": 7, "report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-t08-20261201/result.json", "report_sha256": "8db4eda9deec290e6da8bc8a3197b93537ee12e652d1320170a533263d52a1d3"},
+    "T09": {"status": "passed", "accepted_baseline_reproduced": true, "all_valid_populations_bitwise_equal": true, "bytes": 159383552, "report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-t09-20261201/result.json", "report_sha256": "2d37c00946a032eedf091249d62cb1d38e64aa1c8f5141f62ca66857c1780214"},
+    "T11": {"status": "passed", "steps": [10, 11], "ranks": [1, 2, 4], "all_valid_populations_bitwise_equal": true, "bytes_per_run": 159383552, "report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-t11-20261201/result.json", "report_sha256": "5a3a96f521f58a4c62ea544e57b896ecdfe38345ef8f3291f18f8461b04ef641"}
+  },
+  "protocol": "Three interleaved repeats for 1/2/4 GPUs per report; strong N^3 total and weak N^3 per GPU, N=128/256/512; max_grid_size=64; 10 warmup and 50 timed full steps; system Open MPI with host staging; FP64 arithmetic and FP32 rest-deviation storage. All 54 candidate runs completed 60 steps, preserved mass and wrote no full field.",
+  "measurements": [
+    {"grid_size": 128, "kind": "strong", "baseline_ms": {"2": 0.57519562, "4": 0.49932512}, "candidate_ms": {"2": 0.86064462, "4": 0.83696620}, "baseline_efficiency": {"2": 0.8402779736, "4": 0.4839774634}, "candidate_efficiency": {"2": 0.5163055455, "4": 0.2654561140}, "candidate_report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-strong128-20261201.json", "candidate_report_sha256": "52405a545ed28f898da27a593edb9255a0f8e32c1e1f18fc2b5d07e89aa0f224"},
+    {"grid_size": 128, "kind": "weak", "baseline_ms": {"2": 1.35340864, "4": 1.19354616}, "candidate_ms": {"2": 1.22337560, "4": 1.29886086}, "baseline_efficiency": {"2": 0.6636246832, "4": 0.7525099658}, "candidate_efficiency": {"2": 0.7147456104, "4": 0.6732070901}, "candidate_report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-weak128-20261201.json", "candidate_report_sha256": "67dd248d3f099af3e4162ff92156177af8963d404182385e141adc33bf80e160"},
+    {"grid_size": 256, "kind": "strong", "baseline_ms": {"2": 4.26132486, "4": 2.14993780}, "candidate_ms": {"2": 4.60518516, "4": 3.26856752}, "baseline_efficiency": {"2": 0.7769815817, "4": 0.7700155163}, "candidate_efficiency": {"2": 0.7187273573, "4": 0.5063185233}, "candidate_report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-strong256-20261201.json", "candidate_report_sha256": "de1fa2112b364dc034e639deaf17fc85ff6c21ee0fd05f8a7a20258941120fa4"},
+    {"grid_size": 256, "kind": "weak", "baseline_ms": {"2": 6.81604674, "4": 7.33409376}, "candidate_ms": {"2": 7.85238944, "4": 7.72112424}, "baseline_efficiency": {"2": 0.9742666055, "4": 0.9054488444}, "candidate_efficiency": {"2": 0.8465802532, "4": 0.8609727850}, "candidate_report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-weak256-20261201.json", "candidate_report_sha256": "0a7c5f1af143001af057e111eb1185e488d36e066343c6103ce4ad75ced377e6"},
+    {"grid_size": 512, "kind": "strong", "baseline_ms": {"2": 28.89194036, "4": 15.51259996}, "candidate_ms": {"2": 30.19188998, "4": 18.14315694}, "baseline_efficiency": {"2": 0.9084303371, "4": 0.8459676388}, "candidate_efficiency": {"2": 0.8694596585, "4": 0.7234306146}, "candidate_report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-strong512-20261201.json", "candidate_report_sha256": "b87dfa65b1bb84c0c160dee93197fc991f0927b734a0b27dfe028f51a1d12c9a"},
+    {"grid_size": 512, "kind": "weak", "baseline_ms": {"2": 53.07358810, "4": 55.58785690}, "candidate_ms": {"2": 52.88450112, "4": 53.12620294}, "baseline_efficiency": {"2": 0.9890894646, "4": 0.9443524138}, "candidate_efficiency": {"2": 0.9924597178, "4": 0.9879444447}, "candidate_report": "/home/hanbo/workspace/LBM/deps/lbm3d-peerbatch-weak512-20261201.json", "candidate_report_sha256": "68d1662f34a1da6eb649c38d55acabf9359cd9d92e6bd2ad44dc68ac5d21ef24"}
+  ],
+  "decision": "The first-stage early-send schedule is bitwise correct for tested 128^3 decompositions but has no consistent 2/4-GPU benefit. It regresses all strong-scaling sizes and most 128^3/256^3 weak-scaling cases. Do not add early-unpack complexity to this schedule; restore the retained Begin/Finish implementation. The isolated source and raw GPU reports remain available for review.",
+  "limits": "No communication phase trace was collected, so extra per-peer synchronization and kernel submission are plausible costs, not isolated causal measurements. Bitwise validation is at 128^3 and steps 10/11; larger performance runs checked scalar invariants and completion. The candidate path was active under the tested multiple-stream CUDA configuration by source and binary configuration, but no branch counter was emitted."
+}

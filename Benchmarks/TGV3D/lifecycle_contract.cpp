@@ -4,6 +4,7 @@
 #include <Driver.H>
 
 #include <string>
+#include <limits>
 #include <utility>
 
 namespace {
@@ -23,13 +24,19 @@ int main(int argc, char* argv[]) {
     std::string mode;
     amrex::ParmParse("test").get("mode", mode);
     lbm3d::Problem problem;
-    problem.boundary = lbm3d::BoundaryCondition::Periodic;
     problem.initialize = [mode](lbm3d::InitialStateWriter& writer) {
       if (mode == "fill_missing") {
         return;
       }
-      auto const rest = [] AMREX_GPU_DEVICE(int, int, int) noexcept {
-        return RestState{1.0, 0.0, 0.0, 0.0};
+      RestState initial{1.0, 0.0, 0.0, 0.0};
+      if (mode == "zero_density") {
+        initial.rho = 0.0;
+      }
+      if (mode == "nonfinite_velocity") {
+        initial.ux = std::numeric_limits<amrex::Real>::quiet_NaN();
+      }
+      auto const rest = [initial] AMREX_GPU_DEVICE(int, int, int) noexcept {
+        return initial;
       };
       writer.Fill(rest);
       if (mode == "fill_twice") {

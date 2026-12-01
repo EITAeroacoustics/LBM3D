@@ -1,0 +1,56 @@
+{
+  "date": "2026-11-30",
+  "question": "Can remote-interface-first collision hide CUDA-aware MPI halo communication without the old boundary/interior split cost?",
+  "environment": "4 x Tesla V100-SXM2-32GB; CUDA 12.2; AMReX 26.11; CUDA-aware Open MPI 4.1.8 with UCX 1.21.1; ldd verified the MPI library for both prototypes",
+  "method": "Periodic TGV, FP64 compute / FP32 deviation storage, max_grid_size=64. Explicit amrex.use_gpu_aware_mpi=1. Each configuration alternates baseline and candidate order over three runs; each run performs 100 warmup plus 500 timed AdvanceOneStep steps. Initialization, diagnostics and I/O are excluded. Results below are median seconds per step; positive change means the candidate is slower.",
+  "baseline_binary_sha256": "21545f1c476df87dce858dc93b580e87f524522e7c1370664567b2571618c1d9",
+  "box_group": {
+    "design": "Use the existing AMReX halo plan to identify boxes that supply remote sends at each AA parity. Collide those whole boxes first, begin nonblocking exchange, collide remaining boxes, then finish. Preserve the original one-kernel-per-box collision and use the complete-step path when there is no remote send.",
+    "source": "/home/hanbo/workspace/LBM/deps/lbm3d-overlap-box-src-20261130; the performance executable was preserved before a later diagnostic-only log edit",
+    "performance_binary_sha256": "fdfb97927bf26eb3ad3aa62f31dade913df28226dcd8d81b48878d26b9eacb7b",
+    "remote_box_counts_rank0": {
+      "256_one_gpu": "0 of 64",
+      "256_two_gpus": "32 of 32",
+      "256_four_gpus": "16 of 16",
+      "512_one_gpu": "0 of 512",
+      "512_two_gpus": "128 of 256",
+      "512_four_gpus": "96 of 128"
+    },
+    "results": {
+      "256_one_gpu": [0.006608920836, 0.006603909668, -0.08],
+      "256_two_same_numa": [0.003514491942, 0.003515845712, 0.04],
+      "256_two_cross_numa": [0.008477778126, 0.008530873014, 0.63],
+      "256_four_gpus": [0.004811356878, 0.004836601466, 0.52],
+      "512_one_gpu": [0.05269604357, 0.05269714814, 0.0],
+      "512_two_same_numa": [0.02674791763, 0.02676933061, 0.08],
+      "512_two_cross_numa": [0.04549913652, 0.04562293204, 0.27],
+      "512_four_gpus": [0.02469545628, 0.02484579632, 0.61]
+    },
+    "result_columns": ["baseline_median_s_per_step", "candidate_median_s_per_step", "candidate_time_change_percent"],
+    "raw_256": "/home/hanbo/workspace/LBM/deps/lbm3d-overlap-box-256-run-20261130/result.json; sha256 69b41b2ab248562728e0d4c89aa67be72eeade13cca3e1f11ab047e33548bdfa",
+    "raw_512": "/home/hanbo/workspace/LBM/deps/lbm3d-overlap-box-512-run-20261130/result.json; sha256 776e849936d365efb620fc633d1c999c0f3576ae5eb4c5ea8075c8dd71d43bd9",
+    "validation": "T08 1/2/4-rank cases passed; all seven online-metric and compact-field summaries matched the baseline exactly. T09 matched all 159383552 stored population bytes at 128^3. All 48 performance runs completed 600 steps and printed the expected total mass.",
+    "t08_report_sha256": "666c86874702c59a2926482b53f20b80e618ed6bb3b95792d3700a71330cd781",
+    "t09_report_sha256": "b57d073389e20c2185b8590031904bcb46cdb2870b18cff9c5222927018c50ce"
+  },
+  "face_batch": {
+    "design": "Derive remote-face flags from the outgoing AMReX tags. Precompute disjoint one-cell face boxes for each AA parity and submit them with one AMReX TagVector kernel; then traverse each original valid box once while skipping its already-collided remote faces. No full-field mask is stored.",
+    "source": "/home/hanbo/workspace/LBM/deps/lbm3d-overlap-face-src-20261130",
+    "performance_binary_sha256": "f7e95fc36541884bda5ee0cbebec62c07c6075aa1b8e7b85b06170789783baff",
+    "results": {
+      "256_one_gpu": [0.006612490998, 0.006609822248, -0.04],
+      "256_two_same_numa": [0.003505728484, 0.004976695778, 41.96],
+      "256_two_cross_numa": [0.008501084698, 0.0100423072, 18.13],
+      "256_four_gpus": [0.00482539041, 0.005543363676, 14.88],
+      "512_four_gpus": [0.02497025092, 0.02916224336, 16.79]
+    },
+    "result_columns": ["baseline_median_s_per_step", "candidate_median_s_per_step", "candidate_time_change_percent"],
+    "raw_256": "/home/hanbo/workspace/LBM/deps/lbm3d-overlap-face-256-run-20261130/result.json; sha256 8e7c669f954997f46e30f8033e8f32ae46ef4ca554e1cb0edf217e29c7dd7f76",
+    "raw_512_four_gpus": "/home/hanbo/workspace/LBM/deps/lbm3d-overlap-face-512-four-run-20261130/result.json; sha256 0a65ba50b062b3c02ff542a2ef97afae7dbf2158f6da915d51bf00b9b01b5ab2",
+    "validation": "T08 1/2/4-rank cases passed; all seven online-metric and compact-field summaries matched the baseline exactly. T09 matched all 159383552 stored population bytes at 128^3. All 30 performance runs completed 600 steps and printed the expected total mass.",
+    "t08_report_sha256": "c9a5645b9d6bcafa7fd054a01e50bc624fc49b302bd20029923860043b4e5fce",
+    "t09_report_sha256": "3f27cc725bcfc6712c2f5adcbfc43b221a65621ac7b09896b62e6f77151ae90c"
+  },
+  "interpretation": "Box grouping removes the old one-GPU split regression but has little independent work after Begin: every local box participates in remote sends at 256^3, and 96 of 128 do at 512^3 on four GPUs. Batched face collision supplies more independent work but its extra GPU work outweighs communication hiding on this stack. The measurements do not establish that MPI communication itself cannot overlap; they establish that neither tested scheduling design improves pure-step time.",
+  "decision": "The measured performance did not justify either prototype as a speedup. The user subsequently chose the box-group schedule as the maintained architecture; final integration and validation are recorded in halo_overlap_box_adoption_20261130.json. The face-batch prototype remains experimental."
+}

@@ -11,7 +11,7 @@ enum class BoundaryCondition { Periodic };
 
 struct Problem {
   ProblemInit initialize;
-  BoundaryCondition boundary;
+  BoundaryCondition boundary = BoundaryCondition::Periodic;
 };
 
 } // namespace lbm3d

@@ -3,6 +3,9 @@
 #include "HaloExchange.H"
 
 #include <AMReX_Gpu.H>
+#include <AMReX_Math.H>
+#include <AMReX_ParReduce.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
 #include <AMReX_Print.H>
 
@@ -13,6 +16,32 @@
 using namespace amrex;
 
 namespace lbm3d {
+
+namespace {
+
+Long CountInvalidInitialCells(DistributionFab const& distribution,
+                              PhysicalPopulationReader physical) {
+  auto const arrays = distribution.const_arrays();
+  return ParReduce(TypeList<ReduceOpSum>{}, TypeList<Long>{}, distribution,
+                   IntVect(0),
+                   [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                                        int k) noexcept -> GpuTuple<Long> {
+                     Real values[d3q19::ndir];
+                     physical.ReadCell(arrays[box], i, j, k, values);
+                     auto const moments = physical.MomentsFrom(values);
+                     bool valid = amrex::Math::isfinite(moments.rho) &&
+                                  moments.rho > Real(0.0) &&
+                                  amrex::Math::isfinite(moments.ux) &&
+                                  amrex::Math::isfinite(moments.uy) &&
+                                  amrex::Math::isfinite(moments.uz);
+                     for (int q = 0; q < d3q19::ndir; ++q) {
+                       valid = valid && amrex::Math::isfinite(values[q]);
+                     }
+                     return {valid ? Long(0) : Long(1)};
+                   });
+}
+
+} // namespace
 
 void LBM3D::InitData() {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -38,7 +67,17 @@ void LBM3D::InitData() {
             m_cz_device.begin());
 
   MakeNewGrids(0.0);
+  ValidateInitialState();
   m_initialized = true;
+}
+
+void LBM3D::ValidateInitialState() const {
+  Long invalid_cells =
+      CountInvalidInitialCells(m_distribution, MakePhysicalPopulationReader());
+  ParallelDescriptor::ReduceLongSum(invalid_cells);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      invalid_cells == 0,
+      "LBM3D initial state has nonfinite values or nonpositive density.");
 }
 
 void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,

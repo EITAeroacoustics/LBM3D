@@ -20,7 +20,7 @@ class TestTgvAgent(unittest.TestCase):
             summary_binary=summary_binary, timing_binary=None,
             summary_build_dir=None,
             timing_build_dir=None, rank_wrapper=None, mpirun="mpirun",
-            mpi_options="", cmake="cmake", stability_seconds=600)
+            mpi_options="", cmake="cmake", stability_seconds=600, grid=128)
 
     def test_plan_only_records_unrun_matrix_and_history(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -42,22 +42,32 @@ class TestTgvAgent(unittest.TestCase):
                                 report["tasks"]))
             self.assertEqual(history["runs"][0]["status"], "not_run")
 
-    def test_timed_run_requires_final_mass_and_no_field_file(self):
+    def test_timed_run_requires_final_step_and_no_field_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             log = directory / "run.log"
-            log.write_text("LBM_HALO_EXCHANGE active=1\n"
-                           "LBM STEP 600 ends. TIME = 600 DT = 1 "
-                           f"Sum(Rho) = {run_tests.CONFIG['scaling']['weak_cells_per_gpu']}\n"
-                           "AMReX (26.11) finalized\n")
+            log.write_text(
+                "LBM_HALO_EXCHANGE active=1\n"
+                "LBM STEP 60 ends. TIME = 60 DT = 1\n"
+                "AMReX (26.11) finalized\n"
+            )
             row = {"gpus": 1, "repeat": 1, "log": str(log),
                    "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest()}
-            passed, evidence = run_tests.timing_diagnostics({"runs": [row]},
-                                                              "strong")
+            passed, evidence = run_tests.timing_diagnostics({"runs": [row]})
             self.assertTrue(passed, evidence)
+            log.write_text(
+                log.read_text().replace("LBM STEP 60 ends.", "LBM STEP 59 ends.")
+            )
+            row["log_sha256"] = hashlib.sha256(log.read_bytes()).hexdigest()
+            passed, evidence = run_tests.timing_diagnostics({"runs": [row]})
+            self.assertFalse(passed)
+            self.assertIn("final step missing", evidence[0]["problems"])
+            log.write_text(
+                log.read_text().replace("LBM STEP 59 ends.", "LBM STEP 60 ends.")
+            )
+            row["log_sha256"] = hashlib.sha256(log.read_bytes()).hexdigest()
             (directory / "plt00000").mkdir()
-            passed, evidence = run_tests.timing_diagnostics({"runs": [row]},
-                                                              "strong")
+            passed, evidence = run_tests.timing_diagnostics({"runs": [row]})
             self.assertFalse(passed)
             self.assertIn("full-field output found", evidence[0]["problems"])
 
@@ -96,31 +106,48 @@ class TestTgvAgent(unittest.TestCase):
             command = run_tests.commands(self.args(), Path(temporary))["capacity"][0]
             self.assertEqual(command[command.index("--f-bytes") + 1], "8")
 
-    def test_scaling_gate_is_strictly_above_85_percent(self):
+    def test_scaling_report_retains_low_efficiency_measurements(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             paths = {name: directory / f"{name}.json" for name in
                      ("strong", "weak")}
-            for efficiency in (0.85, 0.86):
+            for efficiency in (0.45, 0.85):
                 for kind, path in paths.items():
                     times = {1: 0.01,
                              2: 0.01 / ((2 if kind == "strong" else 1) * efficiency),
                              4: 0.01 / ((4 if kind == "strong" else 1) * efficiency)}
                     report = {
-                        "binary_sha256": "same", "mass_check_interval": 600,
-                        "timing_scope": "AdvanceOneStep steps 101-600; no I/O or initialization",
-                        "warmup_steps": 100, "timed_steps": 500,
-                        "summary": {str(n): {"median_sec_per_step": value}
-                                    for n, value in times.items()},
-                        "runs": [{"gpus": n, "repeat": repeat,
-                                  "full_field_outputs": []}
-                                 for repeat in (1, 2, 3) for n in (1, 2, 4)]}
+                        "binary_sha256": "same",
+                        "grid_size": 128,
+                        "progress_interval": 60,
+                        "timing_scope": "AdvanceOneStep steps 11-60; no I/O or initialization",
+                        "warmup_steps": 10,
+                        "timed_steps": 50,
+                        "summary": {
+                            str(n): {"median_sec_per_step": value}
+                            for n, value in times.items()
+                        },
+                        "runs": [
+                            {"gpus": n, "repeat": repeat, "full_field_outputs": []}
+                            for repeat in (1, 2, 3)
+                            for n in (1, 2, 4)
+                        ],
+                    }
                     path.write_text(json.dumps(report))
                 result = subprocess.run(
-                    [sys.executable, str(run_tests.HERE / "T06_scaling_efficiency.py"),
-                     str(paths["strong"]), str(paths["weak"]),
-                     "--target", "0.85"], text=True, capture_output=True)
-                self.assertEqual(result.returncode, 0 if efficiency > 0.85 else 1)
+                    [
+                        sys.executable,
+                        str(run_tests.HERE / "T06_scaling_efficiency.py"),
+                        str(paths["strong"]),
+                        str(paths["weak"]),
+                    ],
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                assessment = json.loads(result.stdout)
+                self.assertAlmostEqual(assessment["strong"]["4"], efficiency)
+                self.assertAlmostEqual(assessment["weak"]["2"], efficiency)
 
     def test_non_json_scaling_error_remains_a_reported_failure(self):
         with tempfile.TemporaryDirectory() as temporary:

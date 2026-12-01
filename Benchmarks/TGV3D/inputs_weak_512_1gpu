@@ -1,6 +1,6 @@
-# D3Q19 periodic TGV weak scaling: 1 GPU, 512^3 cells per GPU.
-# dx = dy = dz = 0.125; 100 warmup + 500 timed steps; no full-field output.
-max_step = 600
+# D3Q19 periodic TGV weak scaling: 512^3 cells per GPU.
+# 10 warmup + 50 timed steps; no full-field output.
+max_step = 60
 stop_time = 1.e30
 
 geometry.prob_lo = 0 0 0

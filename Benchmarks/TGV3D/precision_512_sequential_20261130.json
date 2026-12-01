@@ -1,0 +1,459 @@
+{
+  "protocol": "system OpenMPI, 4x V100, 10 warmup + 50 timed steps, 3 paired repeats per rank and geometry, max_grid_size=64",
+  "binary_sha256": {
+    "mixed": "db7f9d03d097a1cfa5cda42f7f873a966e4c98029f32830d2cce2afd55886aca",
+    "fp64": "d1abb18342461eba3f75118d840211e3ebde5abe43e50c6ef28f1cb348df16ec"
+  },
+  "runs": [
+    {
+      "geometry": "strong",
+      "repeat": 1,
+      "ranks": 1,
+      "precision": "mixed",
+      "sec_per_step": 0.05249738054,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "8ac92a84d73870ed17be1b6538cc60507861143fe36d1bd24546493f993f7347",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r1-n1-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 1,
+      "ranks": 1,
+      "precision": "fp64",
+      "sec_per_step": 0.07094316174,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "1ad8655b1fbd5616ebe581b83301118f0a1121ede0bc0d26167c4b4c886852f2",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r1-n1-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 1,
+      "ranks": 2,
+      "precision": "mixed",
+      "sec_per_step": 0.02839949454,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "bafc3ce2df4097a2c297b9f1e6e08158648fe5e6a91965148dd71533281499fd",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r1-n2-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 1,
+      "ranks": 2,
+      "precision": "fp64",
+      "sec_per_step": 0.04147415144,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "682c21216954ec34d8c33bb65bb0a219f8af214148fb374baa8527b3402ed6de",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r1-n2-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 1,
+      "ranks": 4,
+      "precision": "mixed",
+      "sec_per_step": 0.01852775436,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "1adebd7158d34f646ee247874e54c23f92158147bb485f42eceb436a8286e84f",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r1-n4-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 1,
+      "ranks": 4,
+      "precision": "fp64",
+      "sec_per_step": 0.029434538,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "5f8ed8df0162a874f7f83bee838f20f6eb7ba9022b8878e88da4427b0536be01",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r1-n4-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 2,
+      "ranks": 4,
+      "precision": "fp64",
+      "sec_per_step": 0.02904290588,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "6669f4ac78c15ef0aab691f5c983648ccaf70870fa1883012e274c10b046a793",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r2-n4-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 2,
+      "ranks": 4,
+      "precision": "mixed",
+      "sec_per_step": 0.0178428838,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "7e628a6f31dda4873908f9090e264ccc40b5a40528616716d270a7d0e25dcbdc",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r2-n4-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 2,
+      "ranks": 2,
+      "precision": "fp64",
+      "sec_per_step": 0.04135710968,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "e35f193d279510d7e28b7fe73f557f46ffee2bd930e61f66d06d19d208217ac4",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r2-n2-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 2,
+      "ranks": 2,
+      "precision": "mixed",
+      "sec_per_step": 0.02841633124,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "3c62c4e5c08ef1d9d6a1dcffda05d4a35247e9ca222f77c9c1e8fdb73bb350b5",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r2-n2-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 2,
+      "ranks": 1,
+      "precision": "fp64",
+      "sec_per_step": 0.07092471532,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "98a80c45952662048407a61de12860819293d12966d5d823185fd88bdf30c5aa",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r2-n1-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 2,
+      "ranks": 1,
+      "precision": "mixed",
+      "sec_per_step": 0.05249956432,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "1ceaf04b42d85df60bd71155a53bd6953cf73847104da9ad69570a17b2f5abd8",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r2-n1-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 3,
+      "ranks": 1,
+      "precision": "mixed",
+      "sec_per_step": 0.05249976798,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "a9a899d5210fd56446eddeb234797cd9070b5c2e88d2bea1756021b5ee98249b",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r3-n1-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 3,
+      "ranks": 1,
+      "precision": "fp64",
+      "sec_per_step": 0.07098318052,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "824f7f3cbcecf033007353cf6ee017ebdae3e0ac0d9857f69d0d89455be80296",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r3-n1-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 3,
+      "ranks": 2,
+      "precision": "mixed",
+      "sec_per_step": 0.0285988384,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "f533cd0b351f6b19bc73afca1194104af5bfd47f9ae7c4282536cd1f803221c2",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r3-n2-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 3,
+      "ranks": 2,
+      "precision": "fp64",
+      "sec_per_step": 0.04125142296,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "2366984393c1fb68fc545a11f4ab02cfb3dde6286627e0ef7daf1d4286e1ac3f",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r3-n2-fp64/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 3,
+      "ranks": 4,
+      "precision": "mixed",
+      "sec_per_step": 0.01803785514,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "a8998d7f20ebac209d82458632e4a46426b236892b9b67d4374c2390305bc92e",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r3-n4-mixed/run.log"
+    },
+    {
+      "geometry": "strong",
+      "repeat": 3,
+      "ranks": 4,
+      "precision": "fp64",
+      "sec_per_step": 0.02925695256,
+      "mass": 134217728.0,
+      "input_sha256": "1308036cb00147be71de7c4a17d14cd8dbef13df7d876a4f1d1448003586a6b8",
+      "log_sha256": "b827baf7375b24a3416a1e285e6cb0379313c8a51e1b2a1fdd41581a46c4b4e9",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/strong-r3-n4-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 1,
+      "ranks": 1,
+      "precision": "mixed",
+      "sec_per_step": 0.05256514178,
+      "mass": 134217728.0,
+      "input_sha256": "7876f9adacc6a96f8b6beef757f91b9d4d99911f39f3d38ea2c1027bda236151",
+      "log_sha256": "18c6fab0be63ff73735f0e52488ef007a9d113ff55715bd2d224e9e4bf42ea00",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r1-n1-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 1,
+      "ranks": 1,
+      "precision": "fp64",
+      "sec_per_step": 0.07093300584,
+      "mass": 134217728.0,
+      "input_sha256": "7876f9adacc6a96f8b6beef757f91b9d4d99911f39f3d38ea2c1027bda236151",
+      "log_sha256": "864bfd1d6e104b04a10e184580452140234036ec1e0f8e283df0e79b37934cf9",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r1-n1-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 1,
+      "ranks": 2,
+      "precision": "mixed",
+      "sec_per_step": 0.05467190548,
+      "mass": 268435456.0,
+      "input_sha256": "e6e06ca65610d1fa0643df80c2595d6aa403cb47b40bb401ce54d8a05c6f764a",
+      "log_sha256": "680af3f3382ebb20a4dfd4188e965bec43d0b8379e47621f121975404992db4b",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r1-n2-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 1,
+      "ranks": 2,
+      "precision": "fp64",
+      "sec_per_step": 0.07521037972,
+      "mass": 268435456.0,
+      "input_sha256": "e6e06ca65610d1fa0643df80c2595d6aa403cb47b40bb401ce54d8a05c6f764a",
+      "log_sha256": "eb7bcd230e42eb9905eec04159655a26ad3163ddacafb3a0f07d8a3a2e7ec0cf",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r1-n2-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 1,
+      "ranks": 4,
+      "precision": "mixed",
+      "sec_per_step": 0.06037237058,
+      "mass": 536870912.0,
+      "input_sha256": "27dc14294ba787a80beb845ca44191d7296d24461ca72388424aa8781f76eba0",
+      "log_sha256": "e09b5d279b4ac6308552f23558e4b55d9aede42f14b2148dfbe2185d79089566",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r1-n4-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 1,
+      "ranks": 4,
+      "precision": "fp64",
+      "sec_per_step": 0.08948128252,
+      "mass": 536870912.0,
+      "input_sha256": "27dc14294ba787a80beb845ca44191d7296d24461ca72388424aa8781f76eba0",
+      "log_sha256": "4eb1d724114c4fcc5f3144cacc87c4a78b7c3d4bc82a295b8e9270fe90bb769d",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r1-n4-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 2,
+      "ranks": 4,
+      "precision": "fp64",
+      "sec_per_step": 0.0898464706,
+      "mass": 536870912.0,
+      "input_sha256": "27dc14294ba787a80beb845ca44191d7296d24461ca72388424aa8781f76eba0",
+      "log_sha256": "2b0afb513731d9024a6935d61a87274d773e9b65787589f73938a74c75f16333",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r2-n4-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 2,
+      "ranks": 4,
+      "precision": "mixed",
+      "sec_per_step": 0.06046114568,
+      "mass": 536870912.0,
+      "input_sha256": "27dc14294ba787a80beb845ca44191d7296d24461ca72388424aa8781f76eba0",
+      "log_sha256": "7b5225ff2bb175966b8553fc0c07f0d6827a7d3965f223856aaa729cfc294a73",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r2-n4-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 2,
+      "ranks": 2,
+      "precision": "fp64",
+      "sec_per_step": 0.0751710519,
+      "mass": 268435456.0,
+      "input_sha256": "e6e06ca65610d1fa0643df80c2595d6aa403cb47b40bb401ce54d8a05c6f764a",
+      "log_sha256": "0c1db56bbe9db5bdfc9bec4d7ca7e6d0348916710a87221315f57746d7a7acf8",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r2-n2-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 2,
+      "ranks": 2,
+      "precision": "mixed",
+      "sec_per_step": 0.05464248278,
+      "mass": 268435456.0,
+      "input_sha256": "e6e06ca65610d1fa0643df80c2595d6aa403cb47b40bb401ce54d8a05c6f764a",
+      "log_sha256": "41e0ebb27064c70358caf3f1b1a87c54aaa301814185ab5624e516eb57fd672f",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r2-n2-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 2,
+      "ranks": 1,
+      "precision": "fp64",
+      "sec_per_step": 0.07095422658,
+      "mass": 134217728.0,
+      "input_sha256": "7876f9adacc6a96f8b6beef757f91b9d4d99911f39f3d38ea2c1027bda236151",
+      "log_sha256": "5e6a4673fc6cbec0b4a108dfb6cbe41fcaf070615880276337db55c147bfd275",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r2-n1-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 2,
+      "ranks": 1,
+      "precision": "mixed",
+      "sec_per_step": 0.0524816195,
+      "mass": 134217728.0,
+      "input_sha256": "7876f9adacc6a96f8b6beef757f91b9d4d99911f39f3d38ea2c1027bda236151",
+      "log_sha256": "47d1096e5bb14c23e616bae7e3928fdc3af885b7c05484e98d600eb51bbfa6a2",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r2-n1-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 3,
+      "ranks": 1,
+      "precision": "mixed",
+      "sec_per_step": 0.05247582208,
+      "mass": 134217728.0,
+      "input_sha256": "7876f9adacc6a96f8b6beef757f91b9d4d99911f39f3d38ea2c1027bda236151",
+      "log_sha256": "0b37cd02984d4f1e84587530d394d7dccae612c5ad1134c78428997f7a1dfa22",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r3-n1-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 3,
+      "ranks": 1,
+      "precision": "fp64",
+      "sec_per_step": 0.07094215984,
+      "mass": 134217728.0,
+      "input_sha256": "7876f9adacc6a96f8b6beef757f91b9d4d99911f39f3d38ea2c1027bda236151",
+      "log_sha256": "a7e8110759601c39511396b77e5450f888858636c2514e477f3b66e3af0bc461",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r3-n1-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 3,
+      "ranks": 2,
+      "precision": "mixed",
+      "sec_per_step": 0.0546683832,
+      "mass": 268435456.0,
+      "input_sha256": "e6e06ca65610d1fa0643df80c2595d6aa403cb47b40bb401ce54d8a05c6f764a",
+      "log_sha256": "92e39be03f6ad9ac0224b04b486f38c4301131a52c0b1d2a3e02e808417d38a4",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r3-n2-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 3,
+      "ranks": 2,
+      "precision": "fp64",
+      "sec_per_step": 0.07519649306,
+      "mass": 268435456.0,
+      "input_sha256": "e6e06ca65610d1fa0643df80c2595d6aa403cb47b40bb401ce54d8a05c6f764a",
+      "log_sha256": "708e257ccea65f608150bc92cf71c016c0cc96c68804b5d2ff2a4ca90d04378d",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r3-n2-fp64/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 3,
+      "ranks": 4,
+      "precision": "mixed",
+      "sec_per_step": 0.06044252356,
+      "mass": 536870912.0,
+      "input_sha256": "27dc14294ba787a80beb845ca44191d7296d24461ca72388424aa8781f76eba0",
+      "log_sha256": "57a583ba54d016df4e5b1ff73d75fe73702fc0c8d6506ef78ee7c0d262bedc8a",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r3-n4-mixed/run.log"
+    },
+    {
+      "geometry": "weak",
+      "repeat": 3,
+      "ranks": 4,
+      "precision": "fp64",
+      "sec_per_step": 0.0899398853,
+      "mass": 536870912.0,
+      "input_sha256": "27dc14294ba787a80beb845ca44191d7296d24461ca72388424aa8781f76eba0",
+      "log_sha256": "094d96a38a576911f83d3c7b02839b7785aa44ebed79c401c64516378dc33945",
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-precision-512-20261130/weak-r3-n4-fp64/run.log"
+    }
+  ],
+  "summary": {
+    "strong": {
+      "mixed": {
+        "median_sec_per_step": {
+          "1": 0.05249956432,
+          "2": 0.02841633124,
+          "4": 0.01803785514
+        },
+        "efficiency": {
+          "1": 1.0,
+          "2": 0.9237569036726924,
+          "4": 0.7276303628192903
+        }
+      },
+      "fp64": {
+        "median_sec_per_step": {
+          "1": 0.07094316174,
+          "2": 0.04135710968,
+          "4": 0.02925695256
+        },
+        "efficiency": {
+          "1": 1.0,
+          "2": 0.8576900355092707,
+          "4": 0.6062077175887521
+        }
+      }
+    },
+    "weak": {
+      "mixed": {
+        "median_sec_per_step": {
+          "1": 0.0524816195,
+          "2": 0.0546683832,
+          "4": 0.06044252356
+        },
+        "efficiency": {
+          "1": 1.0,
+          "2": 0.9599994810162962,
+          "4": 0.8682896809876347
+        }
+      },
+      "fp64": {
+        "median_sec_per_step": {
+          "1": 0.07094215984,
+          "2": 0.07519649306,
+          "4": 0.0898464706
+        },
+        "efficiency": {
+          "1": 1.0,
+          "2": 0.9434237815238882,
+          "4": 0.7895931734017385
+        }
+      }
+    }
+  }
+}

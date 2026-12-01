@@ -1,0 +1,31 @@
+{
+  "binary_sha256": "3eaffc1cec7fc3156c49a246cc8273a8d6af3ff6d1d1f74cbcd12572805b7b5d",
+  "input_sha256": "f25c898823cfa1614a8df44c414ac615402bf95c8f64e72cc49ad13d4d31273f",
+  "rank_by": "numa",
+  "rank_gpu_map": "0,2,1,3",
+  "timing_scope": "steps 11-60, three repeats, no I/O or initialization",
+  "runs": [
+    {
+      "repeat": 1,
+      "sec_per_step": 0.0559261539,
+      "mass": 398688256.0,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-strong736-rank-numa-20261130/repeat1/run.log",
+      "log_sha256": "fa3c2d31ba9c6e6e2441ec16371097a0fd8d8ab23f1a2d6be7c9b1638a3c425f"
+    },
+    {
+      "repeat": 2,
+      "sec_per_step": 0.05622054458,
+      "mass": 398688256.0,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-strong736-rank-numa-20261130/repeat2/run.log",
+      "log_sha256": "2a9e1fde59d55766f9a927f0dd00bbc38238fbd80c83d384f6e35674e26199cc"
+    },
+    {
+      "repeat": 3,
+      "sec_per_step": 0.05624261478,
+      "mass": 398688256.0,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-strong736-rank-numa-20261130/repeat3/run.log",
+      "log_sha256": "5d1fd7bc08e11be7b14ea9c02c41f6867db5b0182f52a4f7532e4f643f2f5bb3"
+    }
+  ],
+  "median_sec_per_step": 0.05622054458
+}

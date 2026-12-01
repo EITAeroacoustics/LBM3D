@@ -1,0 +1,155 @@
+{
+  "binary_sha256": "d6607e69762b6388ec2969526e65c85dbdcb5bd426926f588a03ae1c31504356",
+  "method": "b388269 FP64 AA macro4, custom OpenMPI 4.1.8/UCX and matching AMReX, GPU-aware disabled, CUDA arch70, 10+50, 3 paired repeats, max_grid_size64, host staged",
+  "runs": [
+    {
+      "index": 1,
+      "ranks": 1,
+      "sec_per_step": 0.1152951823,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-host-perf-20261130/1_1.log",
+      "log_sha256": "b5ec6b1e4271cd8ab1336757936ad6f6b5fa79f248908a0cde037530853fb380",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/inputs_strong_512",
+        "amrex.use_gpu_aware_mpi=0",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0"
+      ]
+    },
+    {
+      "index": 2,
+      "ranks": 4,
+      "sec_per_step": 0.03892355552,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-host-perf-20261130/2_4.log",
+      "log_sha256": "81578834d1c03559c8fa23ee77a7137ddac57e8c8837606330e60784c5bac113",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/openmpi-4.1.8-ucx-cuda/bin/mpirun",
+        "--mca",
+        "pml",
+        "ucx",
+        "--mca",
+        "pml_ucx_tls",
+        "any",
+        "--mca",
+        "btl",
+        "^uct",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/inputs_strong_512",
+        "amrex.use_gpu_aware_mpi=0",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0"
+      ]
+    },
+    {
+      "index": 3,
+      "ranks": 4,
+      "sec_per_step": 0.0389197433,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-host-perf-20261130/3_4.log",
+      "log_sha256": "7f77dd3e3326e4e9eb1c33c8e4489f015c0d5f19339dfe6f8ef5c918eb99f7a0",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/openmpi-4.1.8-ucx-cuda/bin/mpirun",
+        "--mca",
+        "pml",
+        "ucx",
+        "--mca",
+        "pml_ucx_tls",
+        "any",
+        "--mca",
+        "btl",
+        "^uct",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/inputs_strong_512",
+        "amrex.use_gpu_aware_mpi=0",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0"
+      ]
+    },
+    {
+      "index": 4,
+      "ranks": 1,
+      "sec_per_step": 0.1152955366,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-host-perf-20261130/4_1.log",
+      "log_sha256": "fa7a8b64af24c72a976d1ea2f4247b1f361a65d8829ece10b1869c4956a8a947",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/inputs_strong_512",
+        "amrex.use_gpu_aware_mpi=0",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0"
+      ]
+    },
+    {
+      "index": 5,
+      "ranks": 1,
+      "sec_per_step": 0.1152520176,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-host-perf-20261130/5_1.log",
+      "log_sha256": "291c1e4d54e5d906f70979240d828f54e7ad4e266c5f776f9e100831763499bf",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/inputs_strong_512",
+        "amrex.use_gpu_aware_mpi=0",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0"
+      ]
+    },
+    {
+      "index": 6,
+      "ranks": 4,
+      "sec_per_step": 0.03890646958,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-host-perf-20261130/6_4.log",
+      "log_sha256": "5bc83e1bd40ae488d20bfd204aee03bca8f19167b26141691febdeee51d65e59",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/openmpi-4.1.8-ucx-cuda/bin/mpirun",
+        "--mca",
+        "pml",
+        "ucx",
+        "--mca",
+        "pml_ucx_tls",
+        "any",
+        "--mca",
+        "btl",
+        "^uct",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-ucx-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-before-macro-src-20261130/Benchmarks/TGV3D/inputs_strong_512",
+        "amrex.use_gpu_aware_mpi=0",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0"
+      ]
+    }
+  ],
+  "summary": {
+    "single_sec": 0.1152951823,
+    "four_sec": 0.0389197433,
+    "strong4_eff": 0.7405957267708906
+  }
+}

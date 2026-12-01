@@ -1,0 +1,45 @@
+{
+  "date": "2026-11-30",
+  "change": "LBM3D initializes AMReX with amrex.use_gpu_aware_mpi=0 by default; explicit input or AMREX_DEFAULT_INIT=1 remains effective; all executable entry points use the same runtime initializer.",
+  "reason": "On the V100 CUDA-aware UCX workstation, the maintained overlap binary at 512^3 cells/GPU reached 96.04%/87.25% 2/4-GPU weak efficiency with host staging, versus 75.86%/72.33% with direct device buffers.",
+  "source": "/home/hanbo/workspace/LBM/deps/lbm3d-default-staged-src-20261130",
+  "build": "/home/hanbo/workspace/LBM/deps/lbm3d-default-staged-build-ucx-20261130",
+  "build_options": "Release; CUDA 70; FP32 rest-deviation storage; LBM_TIMING=ON; phase instrumentation disabled; AMReX 26.11 and Open MPI 4.1.8 CUDA-aware with UCX 1.21.1",
+  "binary_sha256": {
+    "lbm3d": "0ebbf925a91b9a78f0ffa05aaa678d9cfa6738db91e500cc411b516d382e27ae",
+    "summary": "2cb547ca67729678b97fa5c2f06c60d9ea176d0bb0282dcbd8bcf74e941ab0e0",
+    "bits": "b9ca4bc878e3f4993014ab41d073e411ac1f0a5abaa5b85bfdd7f77241519a8c"
+  },
+  "mode_probe": {
+    "default_no_override": 0,
+    "AMREX_DEFAULT_INIT_override": 1,
+    "command_line_override": 1,
+    "log_directory": "/home/hanbo/workspace/LBM/deps/lbm3d-default-staged-verification-20261130"
+  },
+  "t08": {
+    "default": {
+      "status": "passed",
+      "report": "/home/hanbo/workspace/LBM/deps/lbm3d-default-staged-verification-20261130/t08-default-final/result.json",
+      "report_sha256": "8900358d5680bf3bd2d3ce32e67db2322a83bce7d440736832f62784175e8ace",
+      "observed_gpu_aware": 0
+    },
+    "explicit_direct": {
+      "status": "passed",
+      "report": "/home/hanbo/workspace/LBM/deps/lbm3d-default-staged-verification-20261130/t08-on-final/result.json",
+      "report_sha256": "10616aa214f02f19e5e9c927a31886d61bd2d910692bd1b41c9aaa21959badbe",
+      "observed_gpu_aware": 1
+    },
+    "cases": "Each mode passed 1/2/4 ranks at 0/10/11 steps as applicable; all online metrics and compact fields matched across modes exactly."
+  },
+  "t09": {
+    "status": "passed",
+    "report": "/home/hanbo/workspace/LBM/deps/lbm3d-default-staged-verification-20261130/t09-final/result.json",
+    "report_sha256": "03ee51fe5834fb8f6fcab9fd5627a8181165e4a146b8825b0d367cfbf89f282b",
+    "valid_bytes": 159383552,
+    "distribution_sha256": "fca33a30913600043d7f9b6d82f171c497de11e7539d7de69739981c51908463",
+    "bitwise_equal": true,
+    "first_mismatch_byte": null
+  },
+  "performance_record": "Benchmarks/TGV3D/halo_overlap_weak512_20261130.json",
+  "limits": "The 512^3/GPU weak-scaling timings precede this default-setting source change and were run on the same maintained overlap binary with explicit amrex.use_gpu_aware_mpi=0. The new source was tested for mode selection and numerical equivalence, not separately rebenchmarked."
+}

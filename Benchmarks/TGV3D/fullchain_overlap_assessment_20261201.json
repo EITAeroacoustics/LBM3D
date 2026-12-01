@@ -1,0 +1,115 @@
+{
+  "date": "2026-12-01",
+  "case": "mixed precision D3Q19 AA, 736^3 strong four-GPU, z-contiguous slabs, host-staged system Open MPI",
+  "conclusion": "MPI and most D2H/H2D are genuinely overlapped with interior GPU collision, but the local halo copy and unpack are still on the exposed tail; the entire chain is not hidden.",
+  "nsys": {
+    "tool": "Nsight Systems 2023.2.3; CUDA+MPI tracing; 11 steps, summaries exclude first step",
+    "same_binary_sha256": "addd24ae8210d4fcc37c6f790b24f561ee3feff2fcf798065c5213ce4125fbdf",
+    "max_grid_size_184": {
+      "rank_summary": {
+        "0": {
+          "tail_after_interior_mean_ms": 3.957,
+          "tail_after_interior_min_ms": 3.113,
+          "receive_wait_overlap_fraction": 0.96,
+          "h2d_overlap_fraction": 0.841
+        },
+        "1": {
+          "tail_after_interior_mean_ms": 3.292,
+          "tail_after_interior_min_ms": 3.073,
+          "receive_wait_overlap_fraction": 1.0,
+          "h2d_overlap_fraction": 1.0
+        },
+        "2": {
+          "tail_after_interior_mean_ms": 5.732,
+          "tail_after_interior_min_ms": 3.202,
+          "receive_wait_overlap_fraction": 0.899,
+          "h2d_overlap_fraction": 0.627
+        },
+        "3": {
+          "tail_after_interior_mean_ms": 3.146,
+          "tail_after_interior_min_ms": 3.051,
+          "receive_wait_overlap_fraction": 1.0,
+          "h2d_overlap_fraction": 1.0
+        }
+      },
+      "local_copy_kernel_ms_per_step_range_across_ranks": [
+        2.861,
+        3.138
+      ],
+      "rank0_trace": "/home/hanbo/workspace/LBM/deps/lbm3d-fullchain-audit-736-rank-0.nsys-rep",
+      "rank0_trace_sha256": "ab8b815c9f7051c2757ebe49e290dfa039d224ef9e7c4938319d5ed727ec1410"
+    },
+    "max_grid_size_736_736_184": {
+      "rank_summary": {
+        "0": {
+          "tail_after_interior_mean_ms": 1.039,
+          "tail_after_interior_min_ms": 1.012,
+          "receive_wait_overlap_fraction": 1.0,
+          "h2d_overlap_fraction": 1.0
+        },
+        "1": {
+          "tail_after_interior_mean_ms": 1.02,
+          "tail_after_interior_min_ms": 1.005,
+          "receive_wait_overlap_fraction": 1.0,
+          "h2d_overlap_fraction": 1.0
+        },
+        "2": {
+          "tail_after_interior_mean_ms": 1.385,
+          "tail_after_interior_min_ms": 1.048,
+          "receive_wait_overlap_fraction": 0.986,
+          "h2d_overlap_fraction": 0.901
+        },
+        "3": {
+          "tail_after_interior_mean_ms": 1.028,
+          "tail_after_interior_min_ms": 1.007,
+          "receive_wait_overlap_fraction": 1.0,
+          "h2d_overlap_fraction": 1.0
+        }
+      },
+      "local_copy_kernel_ms_per_step_range_across_ranks": [
+        0.854,
+        0.898
+      ],
+      "rank0_trace": "/home/hanbo/workspace/LBM/deps/lbm3d-fullchain-audit-736xy-rank-0.nsys-rep",
+      "rank0_trace_sha256": "b1dcee803ca2314a4b833a507a9c5b89114421dbd87f1a4df595228a16b29e0b"
+    },
+    "interpretation": "The exposed tail is the interval from the last interior kernel completion to remote unpack completion on the same rank. Trace durations include profiler overhead; compare structure, not production step time."
+  },
+  "exploratory_grid_shape_one_run": {
+    "configuration": "Runtime AMReX overrides amr.max_grid_size_x/y while retaining amr.max_grid_size_z=184; unchanged solver binary, 10 warmup + 50 pure steps.",
+    "uniform_184": {
+      "strong_1gpu_ms": 146.191,
+      "strong_4gpu_ms": 42.217,
+      "weak_4gpu_ms": 153.183,
+      "strong_rank0_local_halo_values": 10798592,
+      "weak_rank0_local_halo_values": 59445248,
+      "rank0_remote_send_values": 5416960
+    },
+    "xy_368_z_184": {
+      "strong_1gpu_ms": 141.846,
+      "strong_4gpu_ms": 41.257,
+      "weak_4gpu_ms": 147.174,
+      "strong_rank0_local_halo_values": 5402240,
+      "weak_rank0_local_halo_values": 37859840,
+      "rank0_remote_send_values": 5416960
+    },
+    "xy_736_z_184": {
+      "strong_1gpu_ms": 138.472,
+      "strong_4gpu_ms": 40.132,
+      "weak_4gpu_ms": 145.23,
+      "strong_rank0_local_halo_values": 2701856,
+      "weak_rank0_local_halo_values": 27058304,
+      "rank0_remote_send_values": 5416960,
+      "weak_4gpu_free_gpu_memory_mb": 2727
+    },
+    "xyz_736_weak_only": {
+      "weak_4gpu_ms": 144.711,
+      "weak_rank0_local_halo_values": 10825088,
+      "weak_4gpu_free_gpu_memory_mb": 2969
+    },
+    "log_directory": "/home/hanbo/workspace/LBM/deps/lbm3d-fullchain-grid-shape-20261201",
+    "limitation": "These shape runs are single exploratory repetitions. They do not establish new scaling defaults or bitwise correctness for the alternate decomposition."
+  },
+  "reason_full_hiding_is_not_yet_possible": "HaloExchange::Finish synchronizes interior streams before the local AA copy, then synchronizes all streams before remote unpack. This creates a positive tail even when remote MPI and H2D have completed.",
+  "recommended_next_step": "Construct a dependency-safe per-face schedule for both AA parities, with producer GPU events and a compact incoming boundary buffer if reverse unpack aliases interior writes; prove full-field bitwise equality on 1/2/4 ranks before a matched 736^3 timing comparison."
+}

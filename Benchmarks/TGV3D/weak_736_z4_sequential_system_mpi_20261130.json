@@ -1,0 +1,275 @@
+{
+  "binary_sha256": "1d4fecee890740c5d45d70f4f3d427c3d5c52b52eb465cb4dea6e86964ee6e8b",
+  "mass_check_interval": 60,
+  "timing_scope": "AdvanceOneStep steps 11-60; no I/O or initialization",
+  "input_sha256": {
+    "1": "ef5e7709b819c65dc25c76a46f9ebe6386ef5c9cc03da37421d85650071905c3",
+    "2": "ccf424b7da662b12c216e11152438ca8f09203992ddeeae3f17b39989e5aff21",
+    "4": "acd000980b5876f0b7f31423c0dd877626ab1cb5449dacc38916016338ef40c3"
+  },
+  "cells_per_gpu": 398688256,
+  "max_grid_size": 128,
+  "blocking_factor": 8,
+  "cell_size": [
+    0.08695652173913043,
+    0.08695652173913043,
+    0.08695652173913043
+  ],
+  "warmup_steps": 10,
+  "timed_steps": 50,
+  "run_order": [
+    [
+      1,
+      2,
+      4
+    ],
+    [
+      4,
+      2,
+      1
+    ],
+    [
+      1,
+      2,
+      4
+    ]
+  ],
+  "runs": [
+    {
+      "gpus": 1,
+      "repeat": 1,
+      "visible_devices": "0",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_1gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 7.298478913,
+      "sec_per_step": 0.1459695783,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/1gpu-r1/run.log",
+      "log_sha256": "e5027084c476860007fb7e2d8ec1d9c130a421228476e8a829dc3c6ae5e139f0",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 2,
+      "repeat": 1,
+      "visible_devices": "0,2",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_2gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 7.933136913,
+      "sec_per_step": 0.1586627383,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/2gpu-r1/run.log",
+      "log_sha256": "1f241a62617a5d6e6d567ff125337c04777c385cad822dc66fc29f6cc2a7ee0f",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 4,
+      "repeat": 1,
+      "visible_devices": "0,1,2,3",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_4gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 8.134573103,
+      "sec_per_step": 0.1626914621,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/4gpu-r1/run.log",
+      "log_sha256": "30b86a0727a7bca029f1a06710377f59d5839a02d38ac96fc754754223140b33",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 4,
+      "repeat": 2,
+      "visible_devices": "0,1,2,3",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_4gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 8.130295721,
+      "sec_per_step": 0.1626059144,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/4gpu-r2/run.log",
+      "log_sha256": "e5b6784478059208b76ecf68f362450c0ecc84ef9f02b794428f546978348611",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 2,
+      "repeat": 2,
+      "visible_devices": "0,2",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_2gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 7.910829983,
+      "sec_per_step": 0.1582165997,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/2gpu-r2/run.log",
+      "log_sha256": "f6c53fcd6074d63d23a7e7abd587d78a3314147edba23de1281eed148983041e",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 1,
+      "repeat": 2,
+      "visible_devices": "0",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_1gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 7.299341996,
+      "sec_per_step": 0.1459868399,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/1gpu-r2/run.log",
+      "log_sha256": "e4e1074ca64d0f647e9fc9a11941286cf2b76cb380f676938db668936957fca1",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 1,
+      "repeat": 3,
+      "visible_devices": "0",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_1gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 7.296702636,
+      "sec_per_step": 0.1459340527,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/1gpu-r3/run.log",
+      "log_sha256": "8a8f1072208b87c88908a35831a474c313e9cf67c4b6edb6f6d1566526d2ac25",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 2,
+      "repeat": 3,
+      "visible_devices": "0,2",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_2gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 7.925297954,
+      "sec_per_step": 0.1585059591,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/2gpu-r3/run.log",
+      "log_sha256": "fb0e52e9c116619e77d1f0a963e21b6c8226372909166322c7d2ead62167ba54",
+      "full_field_outputs": []
+    },
+    {
+      "gpus": 4,
+      "repeat": 3,
+      "visible_devices": "0,1,2,3",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-build-20261130/lbm3d",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-src-20261130/Benchmarks/TGV3D/inputs_weak_736_4gpu",
+        "max_step=60",
+        "lbm3d.mass_check_interval=60",
+        "amrex.the_arena_init_size=0",
+        "amr.max_grid_size=128"
+      ],
+      "elapsed_max_s": 8.13253446,
+      "sec_per_step": 0.1626506892,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-no-overlap-perf-20261130/weak/4gpu-r3/run.log",
+      "log_sha256": "5d097a39bb15303bc524974fe6fe0d2898c724c5f2e8f68b3b9f4bdf645d85a1",
+      "full_field_outputs": []
+    }
+  ],
+  "summary": {
+    "1": {
+      "median_sec_per_step": 0.1459695783,
+      "min_sec_per_step": 0.1459340527,
+      "max_sec_per_step": 0.1459868399,
+      "weak_efficiency": 1.0
+    },
+    "2": {
+      "median_sec_per_step": 0.1585059591,
+      "min_sec_per_step": 0.1582165997,
+      "max_sec_per_step": 0.1586627383,
+      "weak_efficiency": 0.9209090883952766
+    },
+    "4": {
+      "median_sec_per_step": 0.1626506892,
+      "min_sec_per_step": 0.1626059144,
+      "max_sec_per_step": 0.1626914621,
+      "weak_efficiency": 0.8974421136359994
+    }
+  }
+}

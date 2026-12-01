@@ -2,6 +2,7 @@
 #include "HaloExchange.H"
 
 #include <AMReX_GpuLaunch.H>
+#include <AMReX_GpuDevice.H>
 #include <AMReX_MFIter.H>
 
 #include <Equilibrium.H>
@@ -68,6 +69,34 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
   }
 }
 
+template <bool Even>
+void LaunchAARegion(DistributionFab& distribution, Real tau,
+                    Real const* weights, int const* cx, int const* cy,
+                    int const* cz, amrex::GpuArray<int, 19> const& opposite,
+                    HaloExchange::AADependencyPlan const& dependencies,
+                    bool remote_producers, int interior_stream_count) {
+  MFItInfo mfi_info;
+  if (!remote_producers) {
+    mfi_info.DisableDeviceSync().SetNumStreams(1);
+  }
+  for (MFIter mfi(distribution, mfi_info); mfi.isValid(); ++mfi) {
+    auto const state = distribution[mfi].array();
+    if (!remote_producers) {
+      // Reserve stream zero for outgoing staging. Other streams advance cells
+      // that cannot affect the outgoing buffer.
+      Gpu::Device::setStreamIndex(1 + mfi.index() % interior_stream_count);
+    }
+    auto const& regions = dependencies[mfi.index()];
+    auto const& cells = remote_producers ? regions.remote_send_producers
+                                         : regions.after_remote_cells;
+    for (Box const& box : cells) {
+      ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+        AdvanceCell<Even>(state, i, j, k, tau, weights, cx, cy, cz, opposite);
+      });
+    }
+  }
+}
+
 } // namespace
 
 // AA stores alternate time levels in two interpretations of the same f FAB.
@@ -84,6 +113,29 @@ void LBM3D::AdvanceAA() {
   auto const* cz_d = m_cz_device.data();
   auto const opposite = m_opposite;
 
+  if (Gpu::numGpuStreams() >= 2 && m_halo_exchange->HasRemoteExchange()) {
+    int const interior_stream_count =
+        Gpu::numGpuStreams() > 2 ? Gpu::numGpuStreams() - 2 : 1;
+    auto collide_region = [&](bool boundary) {
+      auto const& dependencies = m_halo_exchange->Dependencies(even);
+      if (even) {
+        LaunchAARegion<true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+                             dependencies, boundary, interior_stream_count);
+      } else {
+        LaunchAARegion<false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+                              dependencies, boundary, interior_stream_count);
+      }
+    };
+    collide_region(true);
+    if (even) {
+      m_halo_exchange->BeginFill();
+    } else {
+      m_halo_exchange->BeginScatterAA();
+    }
+    collide_region(false);
+    m_halo_exchange->Finish(interior_stream_count);
+    return;
+  }
   if (even) {
     LaunchAA<true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite);
   } else {

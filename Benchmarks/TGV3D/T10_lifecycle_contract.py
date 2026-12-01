@@ -17,6 +17,19 @@ CASES = {
     "run_twice": "LBM3D is already initialized; construct a new Driver",
     "fill_missing": "Problem initialization must call InitialStateWriter::Fill exactly once.",
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
+    "zero_density": "LBM3D initial state has nonfinite values or nonpositive density.",
+    "nonfinite_velocity": "LBM3D initial state has nonfinite values or nonpositive density.",
+    "negative_max_step": "max_step must be nonnegative.",
+    "invalid_stop_time": "stop_time must be finite and positive.",
+    "negative_wall_limit": "lbm3d.wall_time_limit_s must be finite and nonnegative.",
+    "missing_stop_limit": "Set max_step, stop_time, or a positive lbm3d.wall_time_limit_s.",
+    "zero_wall_only": "Set max_step, stop_time, or a positive lbm3d.wall_time_limit_s.",
+}
+
+OVERRIDES = {
+    "negative_max_step": ["max_step=-1"],
+    "invalid_stop_time": ["stop_time=nan"],
+    "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
 }
 
 
@@ -45,11 +58,24 @@ def main() -> None:
         case_dir = args.run_root / mode
         case_dir.mkdir()
         log_path = case_dir / "run.log"
+        input_path = INPUT
+        if mode in ("missing_stop_limit", "zero_wall_only"):
+            input_path = case_dir / "inputs_no_limit"
+            input_path.write_text(
+                "\n".join(
+                    line
+                    for line in INPUT.read_text().splitlines()
+                    if not line.startswith(("max_step", "stop_time"))
+                )
+                + "\n"
+            )
         env = os.environ.copy()
         env["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
         with log_path.open("w") as output:
             completed = subprocess.run(
-                [str(binary), str(INPUT), f"test.mode={mode}"],
+                [str(binary), str(input_path), f"test.mode={mode}"]
+                + OVERRIDES.get(mode, [])
+                + (["lbm3d.wall_time_limit_s=0"] if mode == "zero_wall_only" else []),
                 cwd=case_dir,
                 env=env,
                 stdout=output,

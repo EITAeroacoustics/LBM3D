@@ -23,13 +23,12 @@ def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
     rows = ["LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 f_bytes=8 "
             "f_representation=physical "
             "macro_ncomp=0 macro_ngrow=0",
-            f"LBM STEP 1 ends. TIME = 1 Sum(Rho) = {CELLS}"]
+            "LBM STEP 1 ends. TIME = 1"]
     if online:
         rows.extend((metric(1),
                      f"LBM STEP {steps // 2} ends. TIME = {steps // 2}",
                      metric(steps // 2)))
-    rows.extend((f"LBM STEP {steps} ends. TIME = {steps} "
-                 f"Sum(Rho) = {CELLS}",
+    rows.extend((f"LBM STEP {steps} ends. TIME = {steps}",
                  "TGV_PRECISION real_bytes=8",
                  metric(steps, minima=final_minima)))
     if not final_minima:
@@ -64,8 +63,7 @@ class CapacityParserTest(unittest.TestCase):
     def test_accepts_metrics_before_progress_log(self):
         output = log(100, online=True)
         for step in (1, 50, 100):
-            progress = (f"LBM STEP {step} ends. TIME = {step}" +
-                        (f" Sum(Rho) = {CELLS}" if step in (1, 100) else ""))
+            progress = f"LBM STEP {step} ends. TIME = {step}"
             output = output.replace(progress + "\n" + metric(step),
                                     metric(step) + "\n" + progress)
         self.assertEqual(self.assess(output, 100, True)["status"], "passed")
