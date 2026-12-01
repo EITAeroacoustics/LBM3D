@@ -44,5 +44,30 @@
     "max_one_vs_four_rank_abs_mean_kinetic_difference": 0.0,
     "max_one_vs_four_rank_abs_min_rho_difference": 0.0,
     "max_one_vs_four_rank_abs_min_population_difference": 0.0
+  },
+  "cuda_sanitizer": {
+    "scope": "16^3 rest state, two AA steps; two ranks use max_grid_size=8 and exchange 2560 stored values per peer on rank 0",
+    "binary_sha256": "e032dfe1d9cc9c06c839337557b282ed944b3e6f2bba5ae0f01ada2e45729625",
+    "input": "inputs_contract_16",
+    "input_sha256": "48daf058c5000d21cf2a49eab3fb47021f7fd2b017444a9f7ed3183cba688548",
+    "overrides": ["test.mode=normal", "max_step=2", "stop_time=16", "amrex.the_arena_init_size=0"],
+    "two_rank_extra_override": "amr.max_grid_size=8",
+    "tools": {
+      "memcheck_one_rank": {
+        "errors": 0,
+        "log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-stability-20261201/memcheck-r1.log",
+        "log_sha256": "86b1787f7ab0fa503614012d8dafbc858e8a65a3c42520134f9a5331eff84809"
+      },
+      "memcheck_two_ranks": {
+        "errors_per_rank": [0, 0],
+        "log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-stability-20261201/memcheck-r2.log",
+        "log_sha256": "14f450bae2284202c14278755642c496fe436e537c48245714132a0fbf350217"
+      },
+      "initcheck_two_ranks": {
+        "errors_per_rank": [0, 0],
+        "log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-stability-20261201/initcheck-r2.log",
+        "log_sha256": "c708f95757d8524265b84a4bfc7a40d3ecf575d6bb3804d9dbcc100bb0e62f3f"
+      }
+    }
   }
 }
