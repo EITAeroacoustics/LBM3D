@@ -45,7 +45,9 @@ python3 Benchmarks/TGV3D/T09_128_bitwise.py \
 
 该字节级门槛已在 V100 工作站验证，159,383,552 字节逐字节相同；环境、二进制哈希和日志校验值见 [字节级门槛验证记录](bitwise_gate_validation_20261130.json)。
 
-**生命周期契约：** 修改求解器初始化或运行控制接口时，构建 `lbm3d_lifecycle_contract` 并运行 `T10_lifecycle_contract.py`。它检查未初始化推进或读取、缺失初始化回调、重复运行、漏调或重复调用 `Fill()`、无效停止条件、无效松弛时间，以及初始状态的零密度和非有限速度均以明确错误退出；还检查 `stop_time` 略超过一步时间时须完成第二步。使用 16³ 输入，只保存日志、AMReX 错误回溯和结果摘要。
+**生命周期契约：** 修改求解器初始化或运行控制接口时，构建 `lbm3d_lifecycle_contract` 并运行 `T10_lifecycle_contract.py`。它检查未初始化推进或读取、缺失初始化回调、重复运行、漏调或重复调用 `Fill()`、无效停止条件、无效松弛时间，以及初始状态的零密度和非有限速度均以明确错误退出；还检查 `stop_time` 略超过一步时间时须完成第二步，以及单独设置正墙钟限时后须在第一步结束。使用 16³ 输入，只保存日志、AMReX 错误回溯和结果摘要。
+
+2026-12-01 的最新 T10 为 17/17 项通过；另以双卡、`max_grid_size=8` 验证墙钟限时只设一个正值时，实际发生紧凑 Halo 收发，两个 rank 都在第一步停止。结果在工作站 `/home/hanbo/workspace/LBM/deps/lbm3d-wall-contract-t10-20261201`，其中 `result.json` SHA-256 为 `93e15e54c4384d337aa676d23c50b7a2fdfdbb0e7861b5283a5d41febdd3e741`，`wall_limit_r2.log` 为 `720918eff154bb85c0639a5c8bfba14a51de8303babe2754955b84837de86c66`。
 
 `Driver` 不再用固定 `1e-8` 容差中止通用求解；全周期 TGV 的质量守恒判据留在案例测试。该职责调整通过 GPU 工作站 11 项运行契约测试，未重复校验混合精度结果或误差，见[运行控制验证记录](driver_policy_validation_20261201.json)。
 

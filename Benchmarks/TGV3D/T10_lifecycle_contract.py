@@ -36,6 +36,7 @@ OVERRIDES = {
     "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
     "invalid_tau": ["physics.nu=1.e308"],
     "stop_after_threshold": ["max_step=10", "stop_time=1.0000005"],
+    "wall_limit_only": ["lbm3d.wall_time_limit_s=1.e-9"],
 }
 
 
@@ -60,13 +61,13 @@ def main() -> None:
         "cases": {},
     }
     report_path = args.run_root / "result.json"
-    for mode in (*CASES, "stop_after_threshold"):
+    for mode in (*CASES, "stop_after_threshold", "wall_limit_only"):
         expected = CASES.get(mode)
         case_dir = args.run_root / mode
         case_dir.mkdir()
         log_path = case_dir / "run.log"
         input_path = INPUT
-        if mode in ("missing_stop_limit", "zero_wall_only"):
+        if mode in ("missing_stop_limit", "zero_wall_only", "wall_limit_only"):
             input_path = case_dir / "inputs_no_limit"
             input_path.write_text(
                 "\n".join(

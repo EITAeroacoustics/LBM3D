@@ -65,6 +65,10 @@ int main(int argc, char* argv[]) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             driver.Solver().Step() == 2,
             "stop_time must be reached by a completed step.");
+      } else if (mode == "wall_limit_only") {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            driver.Solver().Step() == 1,
+            "A positive wall limit must stop after the first completed step.");
       }
     }
   }
