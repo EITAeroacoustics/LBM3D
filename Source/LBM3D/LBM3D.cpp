@@ -16,7 +16,9 @@ namespace lbm3d {
 LBM3D::LBM3D(Problem problem)
     : m_problem_init(std::move(problem.initialize)),
       m_boundary(problem.boundary) {
-  AMREX_ALWAYS_ASSERT(static_cast<bool>(m_problem_init));
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      static_cast<bool>(m_problem_init),
+      "Problem initialization callback is required.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
                                    "LBM3D requires amr.max_level=0.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -32,6 +34,11 @@ LBM3D::LBM3D(Problem problem)
       "Periodic boundary requires geometry.is_periodic = 1 1 1.");
   auto const cell_size = geom[0].CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&
+          std::isfinite(cell_size[1]) && cell_size[1] > Real(0.0) &&
+          std::isfinite(cell_size[2]) && cell_size[2] > Real(0.0),
+      "LBM3D requires positive finite cell spacing in x, y and z.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::abs(cell_size[1] / cell_size[0] - 1.0) < 1.e-12 &&
           std::abs(cell_size[2] / cell_size[0] - 1.0) < 1.e-12,
       "LBM3D requires equal cell spacing in x, y and z.");
@@ -40,11 +47,16 @@ LBM3D::LBM3D(Problem problem)
   // With dt = dx, tau - 1/2 = 3 nu / dx.
   m_dt = cell_size[0];
   m_tau = 3.0 * nu / m_dt + 0.5;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(m_tau) && m_tau > Real(0.5),
+      "LBM3D relaxation time must be finite and greater than 0.5.");
 }
 
 LBM3D::~LBM3D() = default;
 
 PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_initialized, "LBM3D must be initialized before reading its state.");
   return {m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
           m_cz_device.data(),      m_opposite,         (m_step % 2) != 0};
 }

@@ -24,29 +24,38 @@ int main(int argc, char* argv[]) {
     std::string mode;
     amrex::ParmParse("test").get("mode", mode);
     lbm3d::Problem problem;
-    problem.initialize = [mode](lbm3d::InitialStateWriter& writer) {
-      if (mode == "fill_missing") {
-        return;
-      }
-      RestState initial{1.0, 0.0, 0.0, 0.0};
-      if (mode == "zero_density") {
-        initial.rho = 0.0;
-      }
-      if (mode == "nonfinite_velocity") {
-        initial.ux = std::numeric_limits<amrex::Real>::quiet_NaN();
-      }
-      auto const rest = [initial] AMREX_GPU_DEVICE(int, int, int) noexcept {
-        return initial;
-      };
-      writer.Fill(rest);
-      if (mode == "fill_twice") {
+    if (mode != "missing_problem_init") {
+      problem.initialize = [mode](lbm3d::InitialStateWriter& writer) {
+        if (mode == "fill_missing") {
+          return;
+        }
+        RestState initial{1.0, 0.0, 0.0, 0.0};
+        if (mode == "zero_density") {
+          initial.rho = 0.0;
+        }
+        if (mode == "nonfinite_velocity") {
+          initial.ux = std::numeric_limits<amrex::Real>::quiet_NaN();
+        }
+        auto const rest = [initial] AMREX_GPU_DEVICE(int, int, int) noexcept {
+          return initial;
+        };
         writer.Fill(rest);
-      }
-    };
+        if (mode == "fill_twice") {
+          writer.Fill(rest);
+        }
+      };
+    }
 
-    if (mode == "advance_before_init") {
+    if (mode == "advance_before_init" || mode == "reader_before_init" ||
+        mode == "distribution_before_init") {
       lbm3d::LBM3D solver(std::move(problem));
-      solver.AdvanceOneStep();
+      if (mode == "advance_before_init") {
+        solver.AdvanceOneStep();
+      } else if (mode == "reader_before_init") {
+        (void)solver.MakePhysicalPopulationReader();
+      } else {
+        (void)solver.DistributionState();
+      }
     } else {
       lbm3d::Driver driver(std::move(problem));
       driver.Run();

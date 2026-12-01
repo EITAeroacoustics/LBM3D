@@ -24,7 +24,11 @@ public:
   void AdvanceOneStep();
 
   // Raw AA storage for reductions; its components are not always physical f_q.
-  DistributionFab const& DistributionState() const { return m_distribution; }
+  DistributionFab const& DistributionState() const {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_initialized, "LBM3D must be initialized before reading its state.");
+    return m_distribution;
+  }
   // The single-level domain geometry is read-only to callers.
   amrex::Geometry const& DomainGeometry() const {
     return amrex::AmrMesh::Geom(0);

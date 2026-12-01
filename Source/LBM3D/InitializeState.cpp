@@ -67,8 +67,8 @@ void LBM3D::InitData() {
             m_cz_device.begin());
 
   MakeNewGrids(0.0);
-  ValidateInitialState();
   m_initialized = true;
+  ValidateInitialState();
 }
 
 void LBM3D::ValidateInitialState() const {

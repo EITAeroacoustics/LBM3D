@@ -14,6 +14,10 @@ HERE = Path(__file__).resolve().parent
 INPUT = HERE / "inputs_contract_16"
 CASES = {
     "advance_before_init": "LBM3D must be initialized before advancing.",
+    "reader_before_init": "LBM3D must be initialized before reading its state.",
+    "distribution_before_init": "LBM3D must be initialized before reading its state.",
+    "missing_problem_init": "Problem initialization callback is required.",
+    "invalid_tau": "LBM3D relaxation time must be finite and greater than 0.5.",
     "run_twice": "LBM3D is already initialized; construct a new Driver",
     "fill_missing": "Problem initialization must call InitialStateWriter::Fill exactly once.",
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
@@ -30,6 +34,7 @@ OVERRIDES = {
     "negative_max_step": ["max_step=-1"],
     "invalid_stop_time": ["stop_time=nan"],
     "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
+    "invalid_tau": ["physics.nu=1.e308"],
 }
 
 
