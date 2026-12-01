@@ -45,6 +45,16 @@
     "max_one_vs_four_rank_abs_min_rho_difference": 0.0,
     "max_one_vs_four_rank_abs_min_population_difference": 0.0
   },
+  "final_source_revalidation": {
+    "source_commit": "7abaf1f",
+    "source_check": "Checksum dry-run found no C++ source or top-level CMake differences between the repository and isolated GPU-workstation source.",
+    "binary_sha256": "07e3d7995dd35d4fee4402e105c385d8d4d958d8c324c3fc10d5e6a4f9c185e8",
+    "one_rank_log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-final-20261201/r1.log",
+    "one_rank_log_sha256": "b470e27ff7cfad34c1aa586eb39673519c9a04d030cc77adc0ce5eb2aff72073",
+    "four_rank_log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-final-20261201/r4.log",
+    "four_rank_log_sha256": "4196087dfabb5384bbed71873b7d1a58392109cc2fa8b7cfa1efae072f783369",
+    "eleven_online_rows_identical_to_previous_run": true
+  },
   "cuda_sanitizer": {
     "scope": "16^3 rest state, two AA steps; two ranks use max_grid_size=8 and exchange 2560 stored values per peer on rank 0",
     "binary_sha256": "e032dfe1d9cc9c06c839337557b282ed944b3e6f2bba5ae0f01ada2e45729625",
