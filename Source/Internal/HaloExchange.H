@@ -57,8 +57,7 @@ public:
   // Cached Array4 views require f to remain defined for this exchanger's life.
   HaloExchange(DistributionFab& f, amrex::Periodicity const& periodicity);
 
-  void Fill();
-  void ScatterAA();
+  // Begin/Finish also handle local-only exchange when there are no MPI peers.
   void BeginFill();
   void BeginScatterAA();
   void Finish(int interior_stream_count = 0);
@@ -125,7 +124,6 @@ private:
                                 Plan const& plan, DistributionFab const& f,
                                 bool even);
 
-  void Exchange(bool reverse);
   void Begin(bool reverse);
 
   Plan m_plan;

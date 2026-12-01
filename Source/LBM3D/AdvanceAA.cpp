@@ -143,10 +143,11 @@ void LBM3D::AdvanceAA() {
   }
 
   if (even) {
-    m_halo_exchange->Fill();
+    m_halo_exchange->BeginFill();
   } else {
-    m_halo_exchange->ScatterAA();
+    m_halo_exchange->BeginScatterAA();
   }
+  m_halo_exchange->Finish();
 }
 
 } // namespace lbm3d

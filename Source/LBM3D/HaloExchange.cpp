@@ -310,21 +310,12 @@ void HaloExchange::CopySegments(
   }
 }
 
-void HaloExchange::Fill() { Exchange(false); }
-
-void HaloExchange::ScatterAA() { Exchange(true); }
-
 void HaloExchange::BeginFill() { Begin(false); }
 
 void HaloExchange::BeginScatterAA() { Begin(true); }
 
 bool HaloExchange::HasRemoteExchange() const {
   return m_plan.send_count > 0 || m_plan.recv_count > 0;
-}
-
-void HaloExchange::Exchange(bool reverse) {
-  Begin(reverse);
-  Finish();
 }
 
 void HaloExchange::Begin(bool reverse) {
