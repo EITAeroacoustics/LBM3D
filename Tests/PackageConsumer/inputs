@@ -1,0 +1,11 @@
+max_step = 2
+geometry.prob_lo = 0 0 0
+geometry.prob_hi = 16 16 16
+geometry.is_periodic = 1 1 1
+amr.n_cell = 16 16 16
+amr.max_level = 0
+amr.blocking_factor = 8
+amr.max_grid_size = 16
+physics.nu = 0.06
+lbm3d.progress_interval = 1
+amrex.the_arena_init_size = 0
