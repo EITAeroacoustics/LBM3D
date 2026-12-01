@@ -10,4 +10,4 @@ MPI 通信固定通过主机暂存缓冲区；GPU 工作站的默认构建使用
 
 [项目目标](项目目标.md)记录后续能力规划，[实施任务](LBM3D实施任务.md)记录依赖与验收条件。冻结的 P1 双精度标量和紧凑场对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
 
-开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`；PR 也会自动检查改动代码。工具版本、命名约定与提交前数值审查规则见 [AGENTS.md](AGENTS.md)。格式检查不代替 CUDA 构建和数值回归。
+开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`；PR 自动检查改动代码风格及 CPU 单元测试。工具版本、命名约定与提交前数值审查规则见 [AGENTS.md](AGENTS.md)。这些检查不代替 CUDA 构建和数值回归。
