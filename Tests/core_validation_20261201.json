@@ -1,0 +1,61 @@
+{
+  "status": "passed_for_current_scope",
+  "scope": "3D CUDA/MPI, single-level fully periodic D3Q19 BGK AA, FP64 arithmetic and FP32 rest-deviation storage",
+  "review_base_commit": "e9b6146",
+  "workstation": "4 x Tesla V100-SXM2-32GB, AMReX 26.11 CUDA DOUBLE, system Open MPI 4.1.2",
+  "checks": {
+    "cpu_units": {
+      "status": "passed",
+      "count": 28,
+      "command": "python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'"
+    },
+    "gpu_smoke": {
+      "status": "passed",
+      "runs": 7,
+      "ranks": [1, 2, 4],
+      "result": "/home/hanbo/workspace/LBM/deps/lbm3d-stencil-final-t08-20261201/result.json",
+      "result_sha256": "2769b13ff8fe80402554c3493d611190170e522dc4e1cba18a77b26c5015630b"
+    },
+    "core_lifecycle": {
+      "status": "passed",
+      "cases": 17,
+      "core_only_build": true,
+      "result": "/home/hanbo/workspace/LBM/deps/lbm3d-core-test-t10-20261201/result.json",
+      "result_sha256": "a18f02c495ae3f7ec49952dcc1e50e0dd9895f1aa8306a762ec91a2d4b2cca5b"
+    },
+    "mpi_full_field_bits": {
+      "status": "passed",
+      "runs": 6,
+      "steps": [10, 11],
+      "ranks": [1, 2, 4],
+      "bytes_per_run": 159383552,
+      "identical_across_ranks_at_each_step": true,
+      "result": "/home/hanbo/workspace/LBM/deps/lbm3d-final-t11-20261201/result.json",
+      "result_sha256": "a209dcdd8c3bdb6fffddc8fe448f8ba1a9217d7f59b9d9c2802e45765e52cf20"
+    },
+    "installed_package": {
+      "status": "passed",
+      "core_only_build": true,
+      "static_library_sha256": "9d68cf67c686a381768d5ea5a2069a7ed30b9f69f1240e718098a01bfb60f86f",
+      "external_rest_case_ctest": "1/1 passed",
+      "ctest_log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-final-20261201/consumer-ctest.log",
+      "ctest_log_sha256": "88497ace52b59c8a78ff009ce874d169e34118bd19d7b31d3029a8c2a36f3264",
+      "fp32_amrex_rejected_at_configure": true,
+      "mismatch_log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-final-20261201/mismatch-config.log",
+      "mismatch_log_sha256": "e0167edc4c877551a4d980c1536e6c1d6c2c5f027c928bda4285570a5b080650"
+    },
+    "long_run_and_cuda_sanitizer": {
+      "status": "passed",
+      "record": "../Benchmarks/TGV3D/core_stability_20261201.json"
+    },
+    "tgv_dns_acceptance": {
+      "status": "historically_accepted",
+      "record": "../Benchmarks/TGV3D/dns_re1600_mixed_20261130.json"
+    }
+  },
+  "not_covered": [
+    "AMReX team configuration, absent from the current AMReX CMake build",
+    "multi-node MPI deployment, planned as a later project phase",
+    "nonperiodic boundaries, sources, local refinement, and VLES, outside the current solver scope"
+  ]
+}
