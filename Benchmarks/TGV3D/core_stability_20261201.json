@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "scope": "128^3 periodic TGV runtime stability and 1/4-rank consistency; not a DNS precision revalidation",
+  "commit": "389ed20",
+  "source_check": "Checksum dry-run found no C++ source differences between this commit and the isolated GPU-workstation build source.",
+  "toolchain": {
+    "amrex": "26.11, 3D CUDA MPI DOUBLE",
+    "mpi": "system Open MPI 4.1.2, host-staged communication",
+    "gpu": "Tesla V100-SXM2-32GB, one GPU per rank",
+    "storage": "FP32 rest-equilibrium deviations, FP64 arithmetic"
+  },
+  "binary_sha256": "7ebb19995bfdca965a4997fecb17530b205955931c722e8735cc301299119d6c",
+  "input": "inputs_physics_128",
+  "input_sha256": "09a92f6e7c5d2ae838d7a2fe392bc423cb7767011724180e4ce922e50390d830",
+  "overrides": [
+    "max_step=1000",
+    "stop_time=1.e30",
+    "lbm3d.tgv_metrics_interval=100",
+    "amrex.the_arena_init_size=0"
+  ],
+  "runs": {
+    "one_rank": {
+      "launcher": "CUDA_VISIBLE_DEVICES=0",
+      "completed_step": 1000,
+      "arena_peak_used_mb_per_rank": 197,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-stability-20261201/r1.log",
+      "log_sha256": "b470e27ff7cfad34c1aa586eb39673519c9a04d030cc77adc0ce5eb2aff72073"
+    },
+    "four_ranks": {
+      "launcher": "LBM_GPU_MAP=0,1,2,3 mpirun --map-by ppr:2:numa --bind-to numa -np 4 python3 rank_gpu.py",
+      "completed_step": 1000,
+      "arena_peak_used_mb_per_rank": 73,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-core-stability-20261201/r4.log",
+      "log_sha256": "4196087dfabb5384bbed71873b7d1a58392109cc2fa8b7cfa1efae072f783369"
+    }
+  },
+  "online_check": {
+    "sample_steps": [1, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+    "four_rank_max_abs_mean_rho_minus_one": 1.670641402995443e-11,
+    "four_rank_min_rho": 0.9995507240973895,
+    "four_rank_min_physical_population": 0.026144946369135544,
+    "nonfinite_cells": 0,
+    "max_one_vs_four_rank_abs_mean_rho_difference": 2.220446049250313e-16,
+    "max_one_vs_four_rank_abs_mean_kinetic_difference": 0.0,
+    "max_one_vs_four_rank_abs_min_rho_difference": 0.0,
+    "max_one_vs_four_rank_abs_min_population_difference": 0.0
+  }
+}

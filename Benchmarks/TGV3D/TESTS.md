@@ -8,6 +8,8 @@
 
 2026-12-01 架构审查曾通过 T12 全套门槛，并用 16、32、64 三种分块完成第 10／11 步的 1／2／4 卡整场逐字节检查；源码哈希、二进制哈希、工作站报告位置及未覆盖的 AMReX team 配置见[审查验证记录](architecture_review_validation_20261201.json)。这是已完成的历史验证，不构成后续重复验收要求。
 
+当前代码另在 GPU 工作站完成 128³、1000 步的单卡与四卡稳定性检查：11 个在线采样点无非有限值，密度与分布函数保持正值；两种卡数的平均动能逐点相同，平均密度最大差 `2.22e-16`。输入、二进制和日志哈希及显存记录见[长程稳定性记录](core_stability_20261201.json)。这项检查不重新评估混合精度的 DNS 误差。
+
 ```sh
 cmake --build /path/to/mixed-build --target lbm3d_tgv3d_summary \
   lbm3d_tgv3d_bits lbm3d_tgv3d_mpi_bits lbm3d_lifecycle_contract
@@ -43,7 +45,7 @@ python3 Benchmarks/TGV3D/T09_128_bitwise.py \
 
 该字节级门槛已在 V100 工作站验证，159,383,552 字节逐字节相同；环境、二进制哈希和日志校验值见 [字节级门槛验证记录](bitwise_gate_validation_20261130.json)。
 
-**生命周期契约：** 修改求解器初始化或运行控制接口时，构建 `lbm3d_lifecycle_contract` 并运行 `T10_lifecycle_contract.py`。它检查未初始化推进或读取、缺失初始化回调、重复运行、漏调或重复调用 `Fill()`、无效停止条件、无效松弛时间，以及初始状态的零密度和非有限速度均以明确错误退出；使用 16³、0 步输入，只保存日志、AMReX 错误回溯和结果摘要。
+**生命周期契约：** 修改求解器初始化或运行控制接口时，构建 `lbm3d_lifecycle_contract` 并运行 `T10_lifecycle_contract.py`。它检查未初始化推进或读取、缺失初始化回调、重复运行、漏调或重复调用 `Fill()`、无效停止条件、无效松弛时间，以及初始状态的零密度和非有限速度均以明确错误退出；还检查 `stop_time` 略超过一步时间时须完成第二步。使用 16³ 输入，只保存日志、AMReX 错误回溯和结果摘要。
 
 `Driver` 不再用固定 `1e-8` 容差中止通用求解；全周期 TGV 的质量守恒判据留在案例测试。该职责调整通过 GPU 工作站 11 项运行契约测试，未重复校验混合精度结果或误差，见[运行控制验证记录](driver_policy_validation_20261201.json)。
 
