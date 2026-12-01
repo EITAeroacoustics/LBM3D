@@ -74,4 +74,4 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 输入需要全周期、三向等距网格、`physics.nu`，以及 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 至少一种停止条件。`max_step=0` 可只执行初始化；`stop_time` 在完成某一步且该步物理时间达到目标时停止。`lbm3d.progress_interval` 控制问题无关的步数日志间隔，默认 100。
 
-求解器检查网格间距、松弛时间及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需调用 `LBM3D::TotalMass()`，当前 TGV 摘要程序从分布函数归约质量并检查案例判据。TGV 另有 `tgv.U0`，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前没有体积源、非周期边界、重网格、重启或全场输出。
+求解器检查网格间距、松弛时间及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`，当前 TGV 摘要程序从分布函数归约质量并检查案例判据。TGV 另有 `tgv.U0`，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前没有体积源、非周期边界、重网格、重启或全场输出。

@@ -13,7 +13,8 @@ class Driver {
 public:
   explicit Driver(Problem problem);
 
-  // Run once; construct a new Driver for another simulation.
+  // Run collectively once on all MPI ranks. after_step runs on every rank;
+  // callbacks must enter MPI collectives in the same order on every rank.
   void Run(std::function<void(LBM3D const&)> const& after_step = {});
   LBM3D const& Solver() const { return m_solver; }
 

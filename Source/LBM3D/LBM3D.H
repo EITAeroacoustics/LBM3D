@@ -20,8 +20,10 @@ public:
   explicit LBM3D(Problem problem);
   ~LBM3D() override;
 
-  // Initialize this solver once; construct a new solver for another run.
+  // Call collectively on all MPI ranks. Initialize once; construct a new
+  // solver for another run.
   void InitData();
+  // Call collectively on all MPI ranks for each completed AA step.
   void AdvanceOneStep();
 
   // Raw AA storage for reductions; its components are not always physical f_q.
@@ -38,7 +40,7 @@ public:
   // step. Complete asynchronous reads before advancing; use on valid cells
   // only.
   PhysicalPopulationReader MakePhysicalPopulationReader() const;
-  // Global mass, computed only when requested by a diagnostic.
+  // Collective across all MPI ranks; computed only when requested.
   amrex::Real TotalMass() const;
   int Step() const { return m_step; }
   amrex::Real Time() const { return m_time; }
