@@ -1,5 +1,7 @@
 #include "CasePackage.H"
 #include "RunDiagnostics.H"
+#include <SurfelCorrection.H>
+#include <SurfelPackage.H>
 
 #include <Driver.H>
 #include <InitialStateWriter.H>
@@ -26,12 +28,16 @@ int main(int argc, char* argv[]) {
     bool mapping_detail = false;
     package_pp.query("mapping_detail", mapping_detail);
     auto package = lbm3d::ReadCasePackage(directory);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !package.has_surfels,
-        "This solver build does not yet advance Surfel case packages.");
     lbm3d::GridLayout layout{package.boxes,
                              lbm3d::SelectCaseMapping(package, mapping_detail)};
     auto geometry = lbm3d::CaseGeometry(package);
+    std::unique_ptr<lbm3d::ibm::SurfelCorrection> surfel_correction;
+    if (package.has_surfels) {
+      auto local_surfels =
+          lbm3d::ReadSurfelBoxes(directory, layout.boxes, layout.mapping);
+      surfel_correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
+          std::move(local_surfels), layout.boxes, layout.mapping, geometry);
+    }
     amrex::AmrInfo mesh_info;
     mesh_info.blocking_factor = {package.blocking_factor};
     mesh_info.max_grid_size = {package.max_grid_size};
@@ -88,9 +94,24 @@ int main(int argc, char* argv[]) {
         diagnostics.AfterStep(solver);
       };
     }
-    driver.Run(observe_step);
+    driver.Run(observe_step, surfel_correction.get());
     auto const& solver = driver.Solver();
     diagnostics.Finish(solver);
+    if (surfel_correction) {
+      double cell_volume = 1.0;
+      for (int axis = 0; axis < 3; ++axis) {
+        cell_volume *= geometry.CellSize(axis);
+      }
+      double const fluid_mass =
+          cell_volume * solver.TotalMass() -
+          surfel_correction->MissingFluidMass(
+              solver.DistributionState(), solver.MakePhysicalPopulationReader(),
+              solver.RelaxationTime());
+      amrex::Print() << std::setprecision(17)
+                     << "LBM_IBM_MASS step=" << solver.Step()
+                     << " fluid_volume=" << surfel_correction->FluidVolume()
+                     << " fluid_mass=" << fluid_mass << '\n';
+    }
     amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real)
                    << '\n';
     amrex::Print() << "CASE PACKAGE completed step=" << driver.Solver().Step()

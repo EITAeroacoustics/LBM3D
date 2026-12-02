@@ -1,7 +1,7 @@
 """Check distributed Surfel packages, sparse MPI, sampling and volume bounce.
 
-The solver does not advance IBM yet. This test creates temporary 24^3 packages
-and no flow-field output; it covers static I/O and bounce contributions, not AA writeback.
+This test creates temporary 24^3 packages and no flow-field output. It
+checks static I/O and sparse Surfel routes; T23 checks actual AA writeback.
 """
 
 from __future__ import annotations

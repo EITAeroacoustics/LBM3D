@@ -1,0 +1,45 @@
+#ifndef LBM3D_IBM_SURFEL_CORRECTION_H_
+#define LBM3D_IBM_SURFEL_CORRECTION_H_
+
+#include <PopulationStepCorrection.H>
+#include <SurfelPackage.H>
+
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
+
+#include <memory>
+#include <vector>
+
+namespace lbm3d::ibm {
+
+// Fixed no-slip, single-level Surfel correction. Geometry and MPI ownership
+// are planned once; Prepare gathers sparse old-state values and Apply writes
+// one physical value per affected AA slot.
+class SurfelCorrection final : public PopulationStepCorrection {
+public:
+  SurfelCorrection(std::vector<SurfelBoxData> local_boxes,
+                   amrex::BoxArray const& boxes,
+                   amrex::DistributionMapping const& mapping,
+                   amrex::Geometry const& geometry);
+  ~SurfelCorrection() override;
+
+  void Prepare(DistributionFab const& old_state,
+               PhysicalPopulationReader const& physical,
+               amrex::Real tau) override;
+  void Apply(DistributionFab& next_state, bool old_step_even) override;
+
+  // Full cells are implicit; only sparse cut/solid cells need density samples.
+  double MissingFluidMass(DistributionFab const& state,
+                          PhysicalPopulationReader const& physical,
+                          amrex::Real tau);
+  double FluidVolume() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace lbm3d::ibm
+
+#endif

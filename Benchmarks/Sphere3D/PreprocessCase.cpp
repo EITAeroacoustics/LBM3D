@@ -87,13 +87,22 @@ lbm3d::PreprocessCase MakePreprocessCase() {
       std::isfinite(radius) && radius > 0.0 && subdivisions >= 0 &&
           subdivisions <= 7,
       "sphere.radius must be positive and subdivisions must be 0..7.");
+  lbm3d::MacroscopicState initial{1.0, 0.0, 0.0, 0.0};
+  sphere_pp.query("ux", initial.ux);
+  sphere_pp.query("uy", initial.uy);
+  sphere_pp.query("uz", initial.uz);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(initial.ux) &&
+                                       std::isfinite(initial.uy) &&
+                                       std::isfinite(initial.uz),
+                                   "sphere initial velocity must be finite.");
 
   lbm3d::PreprocessCase preprocess_case;
-  preprocess_case.initial_condition = [](lbm3d::InitialMacroWriter& writer) {
-    writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
-      return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
-    });
-  };
+  preprocess_case.initial_condition =
+      [initial](lbm3d::InitialMacroWriter& writer) {
+        writer.Fill([initial] AMREX_GPU_DEVICE(int, int, int) noexcept {
+          return initial;
+        });
+      };
   preprocess_case.surface_triangles = [radius, subdivisions](
                                           amrex::Geometry const& geometry) {
     Point3 center{};

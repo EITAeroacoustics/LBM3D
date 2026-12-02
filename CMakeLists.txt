@@ -65,6 +65,7 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelBounce.cpp
     Source/IBM/SurfelBounceRoutes.cpp
+    Source/IBM/SurfelCorrection.cpp
     Source/IBM/SurfelDirectPlan.cpp
     Source/IBM/SurfelRoutes.cpp
     Source/IBM/SurfelGather.cpp
@@ -85,7 +86,7 @@ add_executable(lbm3d
     Source/Solver/SamplePlane.cpp
     Source/Solver/StateMetrics.cpp
     Source/Solver/StateSummary.cpp)
-target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver)
+target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver lbm3d_ibm)
 target_compile_definitions(lbm3d PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)

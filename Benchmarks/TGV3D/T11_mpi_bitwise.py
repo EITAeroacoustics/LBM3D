@@ -25,7 +25,9 @@ def run(
     baseline: bytearray | None,
     package_path: Path,
     nu: float = 0.000025,
+    cells_per_axis: int = 128,
 ) -> tuple[dict, bytearray | None]:
+    expected_bytes = cells_per_axis**3 * 19 * 4
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
         fifo = Path(temporary) / "field.fifo"
         os.mkfifo(fifo)
@@ -70,12 +72,12 @@ def run(
                 command, stdout=log, stderr=subprocess.STDOUT, env=env
             )
             try:
-                while received < EXPECTED_BYTES:
+                while received < expected_bytes:
                     ready, _, _ = select.select([read_fd], [], [], 0.5)
                     if ready:
                         try:
                             block = os.read(
-                                read_fd, min(1024 * 1024, EXPECTED_BYTES - received)
+                                read_fd, min(1024 * 1024, expected_bytes - received)
                             )
                         except BlockingIOError:
                             block = b""
@@ -98,7 +100,7 @@ def run(
                     if (
                         process.poll() is not None
                         and not ready
-                        and received < EXPECTED_BYTES
+                        and received < expected_bytes
                     ):
                         raise RuntimeError(
                             f"{ranks} ranks exited before field completion: {log_path}"
@@ -110,7 +112,7 @@ def run(
                     process.terminate()
                     process.wait()
         content = log_path.read_text(errors="replace")
-        marker = f"FIELD_BITS_MPI cells={128**3} bytes={EXPECTED_BYTES}"
+        marker = f"FIELD_BITS_MPI cells={cells_per_axis**3} bytes={expected_bytes}"
         if (
             exit_code
             or marker not in content
