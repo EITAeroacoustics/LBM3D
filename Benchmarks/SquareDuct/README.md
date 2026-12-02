@@ -1,6 +1,6 @@
 # Strack–Cook 方管体积力案例
 
-方管沿 y 周期，x、z 四壁为半格无滑移回弹，并施加恒定 y 向体积力。前处理案例定义把 `duct.force_y` 写入 `CaseDefinition::uniform_body_force.y`，初始速度为零；通用求解器使用 Guo 力项及半步动量修正。
+方管沿 y 周期，x、z 四壁为半格无滑移回弹，并施加恒定 y 向体积力。前处理案例定义把 `duct.force_y` 写入 `PreprocessCase::uniform_body_force.y`，初始速度为零；通用求解器使用 Guo 力项及半步动量修正。
 
 ```sh
 build/lbm3d/lbm3d_preprocess Benchmarks/SquareDuct/inputs_duct_32 \

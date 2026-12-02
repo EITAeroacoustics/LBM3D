@@ -1,7 +1,5 @@
 #include "CasePackage.H"
 
-#include <CaseDefinition.H>
-
 #include <AMReX_GpuDevice.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_VisMF.H>
@@ -76,7 +74,8 @@ std::string CurrentRankSignature() {
 
 void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       MultiFab const& macro_field,
-                      CaseDefinition const& case_definition,
+                      BoundaryConditions const& boundary,
+                      BodyForce const& uniform_body_force,
                       IntVect const& blocking_factor,
                       IntVect const& max_grid_size, bool save_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -113,13 +112,12 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
                                      "Could not write case package Header.");
     header << std::setprecision(17) << package_version << '\n';
     for (int d = 0; d < 3; ++d) {
-      header << static_cast<int>(case_definition.boundary.lo[d]) << ' '
-             << static_cast<int>(case_definition.boundary.hi[d]) << ' ';
+      header << static_cast<int>(boundary.lo[d]) << ' '
+             << static_cast<int>(boundary.hi[d]) << ' ';
     }
     header << '\n'
-           << case_definition.uniform_body_force.x << ' '
-           << case_definition.uniform_body_force.y << ' '
-           << case_definition.uniform_body_force.z << '\n';
+           << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
+           << uniform_body_force.z << '\n';
     for (int d = 0; d < 3; ++d) {
       header << geom.ProbLo(d) << ' ' << geom.ProbHi(d) << ' ';
     }

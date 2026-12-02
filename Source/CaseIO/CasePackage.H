@@ -1,8 +1,7 @@
 #ifndef LBM3D_CASE_PACKAGE_H_
 #define LBM3D_CASE_PACKAGE_H_
 
-#include <BodyForce.H>
-#include <BoundaryConditions.H>
+#include <CaseData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_Geometry.H>
@@ -14,13 +13,12 @@
 
 namespace lbm3d {
 
-struct CaseDefinition;
-
 // The file stores four FP64 macro components (rho, ux, uy, uz) in VisMF.
 // Grid boxes are fixed by the case; MPI ownership may change at read time.
 void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::MultiFab const& macro_field,
-                      CaseDefinition const& case_definition,
+                      BoundaryConditions const& boundary,
+                      BodyForce const& uniform_body_force,
                       amrex::IntVect const& blocking_factor,
                       amrex::IntVect const& max_grid_size, bool save_mapping);
 

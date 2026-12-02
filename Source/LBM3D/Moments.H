@@ -4,21 +4,18 @@
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
 
+#include <CaseData.H>
+
 #include "D3Q19.H"
 
 namespace lbm3d {
 
-struct Moments {
-  amrex::Real rho;
-  amrex::Real ux;
-  amrex::Real uy;
-  amrex::Real uz;
-};
+using Moments = MacroscopicState;
 
 template <typename X, typename Y, typename Z>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-Moments ComputeMoments(amrex::Real const* populations,
-                       X const& cx, Y const& cy, Z const& cz) noexcept {
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Moments
+ComputeMoments(amrex::Real const* populations, X const& cx, Y const& cy,
+               Z const& cz) noexcept {
   amrex::Real rho = 0.0;
   amrex::Real mx = 0.0;
   amrex::Real my = 0.0;

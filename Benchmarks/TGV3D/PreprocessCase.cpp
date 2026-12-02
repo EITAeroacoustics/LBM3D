@@ -1,6 +1,5 @@
 #include "TGVCase.H"
-#include <InitialStateWriter.H>
-#include <Moments.H>
+#include <InitialMacroWriter.H>
 #include <TaylorGreenVortex.H>
 
 #include <AMReX.H>
@@ -10,13 +9,13 @@
 
 namespace tgv3d {
 
-lbm3d::CaseDefinition MakeCaseDefinition() {
-  lbm3d::CaseDefinition case_definition;
+lbm3d::PreprocessCase MakePreprocessCase() {
+  lbm3d::PreprocessCase preprocess_case;
   amrex::ParmParse case_pp("case");
   int initial_field = 1;
   case_pp.query("initial_field", initial_field);
   if (initial_field == 0) {
-    lbm3d::Moments uniform{1.0, 0.0, 0.0, 0.0};
+    lbm3d::MacroscopicState uniform{1.0, 0.0, 0.0, 0.0};
     case_pp.query("rho", uniform.rho);
     case_pp.query("ux", uniform.ux);
     case_pp.query("uy", uniform.uy);
@@ -26,8 +25,8 @@ lbm3d::CaseDefinition MakeCaseDefinition() {
             std::isfinite(uniform.ux) && std::isfinite(uniform.uy) &&
             std::isfinite(uniform.uz),
         "Uniform initial density must be positive and all fields finite.");
-    case_definition.initial_condition =
-        [uniform](lbm3d::InitialStateWriter& writer) {
+    preprocess_case.initial_condition =
+        [uniform](lbm3d::InitialMacroWriter& writer) {
           writer.Fill([uniform] AMREX_GPU_DEVICE(int, int, int) noexcept {
             return uniform;
           });
@@ -37,8 +36,8 @@ lbm3d::CaseDefinition MakeCaseDefinition() {
     amrex::ParmParse("tgv").query("U0", u0);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(u0),
                                      "tgv.U0 must be finite.");
-    case_definition.initial_condition =
-        [u0](lbm3d::InitialStateWriter& writer) {
+    preprocess_case.initial_condition =
+        [u0](lbm3d::InitialMacroWriter& writer) {
           auto const problo = writer.Geom().ProbLoArray();
           auto const probhi = writer.Geom().ProbHiArray();
           auto const dx = writer.Geom().CellSizeArray();
@@ -53,13 +52,13 @@ lbm3d::CaseDefinition MakeCaseDefinition() {
   int body_force = 0;
   case_pp.query("body_force", body_force);
   if (body_force == 1) {
-    case_pp.get("force_x", case_definition.uniform_body_force.x);
-    case_pp.get("force_y", case_definition.uniform_body_force.y);
-    case_pp.get("force_z", case_definition.uniform_body_force.z);
+    case_pp.get("force_x", preprocess_case.uniform_body_force.x);
+    case_pp.get("force_y", preprocess_case.uniform_body_force.y);
+    case_pp.get("force_z", preprocess_case.uniform_body_force.z);
   } else if (body_force != 0) {
     amrex::Abort("case.body_force supports only 0 (none) or 1 (uniform).");
   }
-  return case_definition;
+  return preprocess_case;
 }
 
 } // namespace tgv3d

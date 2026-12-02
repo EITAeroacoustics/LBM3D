@@ -1,6 +1,6 @@
 # 三维全周期 Taylor–Green 涡
 
-TGV 是前处理程序内置的开发案例。`CaseDefinition.cpp` 提供初始宏观场、全周期边界和可选的均匀体积力；`lbm3d_preprocess` 把它们写入案例包，`lbm3d` 只读取包并运行。核心生成平衡分布函数并执行 D3Q19 BGK AA。`case.initial_field=1`（默认）为 TGV，`0` 为由 `case.rho/ux/uy/uz` 指定的均匀场；`case.body_force=0`（默认）为无力，`1` 时读取 `case.force_x/y/z`。边界与 `geometry.is_periodic = 1 1 1` 一致。
+TGV 是前处理程序内置的开发案例。`PreprocessCase.cpp` 提供初始宏观场、全周期边界和可选的均匀体积力；`lbm3d_preprocess` 把它们写入案例包，`lbm3d` 只读取包并运行。核心生成平衡分布函数并执行 D3Q19 BGK AA。`case.initial_field=1`（默认）为 TGV，`0` 为由 `case.rho/ux/uy/uz` 指定的均匀场；`case.body_force=0`（默认）为无力，`1` 时读取 `case.force_x/y/z`。边界与 `geometry.is_periodic = 1 1 1` 一致。
 
 ```sh
 build/lbm3d/lbm3d_preprocess Benchmarks/TGV3D/inputs_physics_64 \

@@ -5,17 +5,11 @@
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
 
+#include <CaseData.H>
+
 #include "Moments.H"
 
 namespace lbm3d {
-
-// Uniform physical force per unit volume. The solver multiplies it by dt to
-// obtain the momentum impulse applied in one lattice step.
-struct BodyForce {
-  amrex::Real x = 0.0;
-  amrex::Real y = 0.0;
-  amrex::Real z = 0.0;
-};
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Moments ApplyHalfForce(
     Moments moments, amrex::GpuArray<amrex::Real, 3> const& impulse) noexcept {

@@ -1,17 +1,13 @@
 #ifndef LBM3D_CASE_DEFINITION_H_
 #define LBM3D_CASE_DEFINITION_H_
 
-#include "BodyForce.H"
-#include "BoundaryConditions.H"
+#include <CaseData.H>
 
 #include <functional>
 
 namespace lbm3d {
 
 class InitialStateWriter;
-
-// Approximate sea-level air kinematic viscosity at 15 C, in m^2/s.
-inline constexpr amrex::Real default_nu = 1.4e-5;
 
 // Host callback chooses the case's GPU callable initial macro field.
 using InitialCondition = std::function<void(InitialStateWriter&)>;

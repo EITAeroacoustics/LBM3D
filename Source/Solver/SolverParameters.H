@@ -1,11 +1,14 @@
 #ifndef LBM3D_SOLVER_PARAMETERS_H_
 #define LBM3D_SOLVER_PARAMETERS_H_
 
-#include <CaseDefinition.H>
+#include <AMReX_REAL.H>
 
 #include <optional>
 
 namespace lbm3d {
+
+// Approximate sea-level air kinematic viscosity at 15 C, in m^2/s.
+inline constexpr amrex::Real default_nu = 1.4e-5;
 
 struct SolverParameters {
   amrex::Real nu = default_nu;

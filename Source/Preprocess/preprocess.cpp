@@ -2,8 +2,8 @@
 
 #include <SquareDuctCase.H>
 #include <TGVCase.H>
-#include <CaseDefinition.H>
-#include <InitialStateWriter.H>
+#include <InitialMacroWriter.H>
+#include <PreprocessCase.H>
 
 #include <AMReX.H>
 #include <AMReX_AmrMesh.H>
@@ -46,11 +46,11 @@ int main(int argc, char* argv[]) {
     package_pp.query("save_mapping", save_mapping);
     std::string kind;
     amrex::ParmParse("case").get("kind", kind);
-    lbm3d::CaseDefinition case_definition;
+    lbm3d::PreprocessCase preprocess_case;
     if (kind == "tgv") {
-      case_definition = tgv3d::MakeCaseDefinition();
+      preprocess_case = tgv3d::MakePreprocessCase();
     } else if (kind == "square_duct") {
-      case_definition = square_duct::MakeCaseDefinition();
+      preprocess_case = square_duct::MakePreprocessCase();
     } else {
       amrex::Abort("case.kind supports tgv or square_duct.");
     }
@@ -61,22 +61,23 @@ int main(int argc, char* argv[]) {
     grid.Build();
     for (int d = 0; d < 3; ++d) {
       bool const periodic =
-          case_definition.boundary.lo[d] == lbm3d::BoundaryCondition::Periodic;
+          preprocess_case.boundary.lo[d] == lbm3d::BoundaryCondition::Periodic;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          periodic == (case_definition.boundary.hi[d] ==
+          periodic == (preprocess_case.boundary.hi[d] ==
                        lbm3d::BoundaryCondition::Periodic) &&
               periodic == grid.Geom(0).isPeriodic(d),
           "Case boundary must match geometry.is_periodic.");
     }
     amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
-    lbm3d::InitialStateWriter writer(macro_field, grid.Geom(0));
-    case_definition.initial_condition(writer);
+    lbm3d::InitialMacroWriter writer(macro_field, grid.Geom(0));
+    preprocess_case.initial_condition(writer);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
                                      "Case must fill its initial macro field.");
     amrex::Gpu::streamSynchronize();
-    lbm3d::WriteCasePackage(directory, grid.Geom(0), macro_field,
-                            case_definition, grid.blockingFactor(0),
-                            grid.effectiveMaxGridSize(0), save_mapping);
+    lbm3d::WriteCasePackage(
+        directory, grid.Geom(0), macro_field, preprocess_case.boundary,
+        preprocess_case.uniform_body_force, grid.blockingFactor(0),
+        grid.effectiveMaxGridSize(0), save_mapping);
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   }
   amrex::Finalize();
