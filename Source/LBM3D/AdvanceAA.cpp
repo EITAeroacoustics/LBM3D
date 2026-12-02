@@ -1,6 +1,7 @@
 #include "LBM3D.H"
 #include "Collision.H"
 #include "HaloExchange.H"
+#include "OpenBoundary.H"
 #include "PopulationStepCorrection.H"
 #include "WallBoundary.H"
 
@@ -119,6 +120,16 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
   auto const* cz_d = m_cz_device.data();
   auto const opposite = m_opposite;
   auto const force_impulse = m_force_impulse;
+  auto apply_boundaries = [&] {
+    if (m_wall_boundary) {
+      m_wall_boundary->Apply(even);
+    }
+    if (m_open_boundary) {
+      PhysicalPopulationReader new_physical(wi_d, cx_d, cy_d, cz_d, opposite,
+                                            even, force_impulse);
+      m_open_boundary->Apply(even, new_physical);
+    }
+  };
 
   if (!correction && Gpu::numGpuStreams() >= 2 &&
       m_halo_exchange->HasRemoteExchange()) {
@@ -152,9 +163,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
     }
     collide_region(false);
     m_halo_exchange->Finish(interior_stream_count);
-    if (m_wall_boundary) {
-      m_wall_boundary->Apply(even);
-    }
+    apply_boundaries();
     return;
   }
   if (even && m_has_body_force) {
@@ -183,9 +192,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
   if (correction && !even) {
     correction->Apply(f, false);
   }
-  if (m_wall_boundary) {
-    m_wall_boundary->Apply(even);
-  }
+  apply_boundaries();
 }
 
 } // namespace lbm3d

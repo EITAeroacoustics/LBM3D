@@ -17,6 +17,7 @@ namespace lbm3d {
 
 class HaloExchange;
 class WallBoundary;
+class OpenBoundary;
 class PopulationStepCorrection;
 
 class LBM3D : private amrex::AmrMesh {
@@ -83,6 +84,7 @@ private:
 
   std::unique_ptr<HaloExchange> m_halo_exchange;
   std::unique_ptr<WallBoundary> m_wall_boundary;
+  std::unique_ptr<OpenBoundary> m_open_boundary;
 
   static constexpr int nghost = 1;
 };

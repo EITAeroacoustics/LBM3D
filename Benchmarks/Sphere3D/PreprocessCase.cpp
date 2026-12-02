@@ -91,12 +91,23 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("ux", initial.ux);
   sphere_pp.query("uy", initial.uy);
   sphere_pp.query("uz", initial.uz);
+  bool inlet_outlet = false;
+  sphere_pp.query("inlet_outlet", inlet_outlet);
+  double outlet_density = 1.0;
+  sphere_pp.query("outlet_density", outlet_density);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(initial.ux) &&
                                        std::isfinite(initial.uy) &&
                                        std::isfinite(initial.uz),
                                    "sphere initial velocity must be finite.");
 
   lbm3d::PreprocessCase preprocess_case;
+  if (inlet_outlet) {
+    preprocess_case.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
+    preprocess_case.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
+    preprocess_case.boundary.inlet_velocity = {initial.ux, initial.uy,
+                                               initial.uz};
+    preprocess_case.boundary.outlet_density = outlet_density;
+  }
   preprocess_case.initial_condition =
       [initial](lbm3d::InitialMacroWriter& writer) {
         writer.Fill([initial] AMREX_GPU_DEVICE(int, int, int) noexcept {

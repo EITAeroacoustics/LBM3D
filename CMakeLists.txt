@@ -30,6 +30,7 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AdvanceAA.cpp
+    Source/LBM3D/OpenBoundary.cpp
     Source/LBM3D/WallBoundary.cpp
     Source/LBM3D/HaloExchange.cpp)
 add_library(LBM3D::solver ALIAS lbm3d_solver)

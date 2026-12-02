@@ -1,0 +1,105 @@
+#include "OpenBoundary.H"
+
+#include <AMReX_Gpu.H>
+#include <AMReX_GpuLaunch.H>
+#include <AMReX_MFIter.H>
+
+using namespace amrex;
+
+namespace lbm3d {
+
+OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
+                           BoundaryConditions const& boundary)
+    : m_distribution(distribution), m_lo_faces(distribution.boxArray().size()),
+      m_hi_faces(distribution.boxArray().size()),
+      m_inlet_velocity{boundary.inlet_velocity[0], boundary.inlet_velocity[1],
+                       boundary.inlet_velocity[2]},
+      m_outlet_density(boundary.outlet_density) {
+  Box lo_face = domain;
+  lo_face.setBig(0, domain.smallEnd(0));
+  Box hi_face = domain;
+  hi_face.setSmall(0, domain.bigEnd(0));
+  for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+    m_lo_faces[mfi.index()] = distribution.boxArray()[mfi.index()] & lo_face;
+    m_hi_faces[mfi.index()] = distribution.boxArray()[mfi.index()] & hi_face;
+  }
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    m_weights[q] = Real(d3q19::weight_numerators[q]) / Real(36.0);
+    m_cx[q] = d3q19::cx[q];
+    m_cy[q] = d3q19::cy[q];
+    m_cz[q] = d3q19::cz[q];
+    m_opposite[q] = d3q19::opposite[q];
+  }
+}
+
+void OpenBoundary::Apply(bool even, PhysicalPopulationReader new_physical) {
+  auto const inlet_velocity = m_inlet_velocity;
+  Real const outlet_density = m_outlet_density;
+  auto const weights = m_weights;
+  auto const cx = m_cx;
+  auto const cy = m_cy;
+  auto const cz = m_cz;
+  auto const opposite = m_opposite;
+
+  for (MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
+    auto const state = m_distribution[mfi].array();
+    auto const stored = m_distribution[mfi].const_array();
+    for (int side = 0; side < 2; ++side) {
+      Box const& face =
+          side == 0 ? m_lo_faces[mfi.index()] : m_hi_faces[mfi.index()];
+      if (!face.ok()) {
+        continue;
+      }
+      int const normal = side == 0 ? 1 : -1;
+      ParallelFor(face, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+        Real values[d3q19::ndir];
+        Real known_mass = 0.0;
+        Real opposite_mass = 0.0;
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          if (cx[q] * normal <= 0) {
+            values[q] = new_physical.Read(stored, i, j, k, q);
+            known_mass += values[q];
+          }
+        }
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          if (cx[q] * normal > 0) {
+            opposite_mass += values[opposite[q]];
+          }
+        }
+        Real const sum = known_mass + opposite_mass;
+        Real const rho =
+            side == 0 ? sum / (Real(1.0) - inlet_velocity[0]) : outlet_density;
+        Real const ux =
+            side == 0 ? inlet_velocity[0] : normal * (Real(1.0) - sum / rho);
+        Real const uy = inlet_velocity[1];
+        Real const uz = inlet_velocity[2];
+        Real momentum_y = 0.0;
+        Real momentum_z = 0.0;
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          if (cx[q] * normal > 0) {
+            values[q] = values[opposite[q]] +
+                        Real(6.0) * weights[q] * rho *
+                            (cx[q] * ux + cy[q] * uy + cz[q] * uz);
+          }
+          momentum_y += cy[q] * values[q];
+          momentum_z += cz[q] * values[q];
+        }
+        Real const correction_y = Real(0.5) * (rho * uy - momentum_y);
+        Real const correction_z = Real(0.5) * (rho * uz - momentum_z);
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          if (cx[q] * normal > 0) {
+            values[q] += cy[q] * correction_y + cz[q] * correction_z;
+            int const si = even ? i - cx[q] : i;
+            int const sj = even ? j - cy[q] : j;
+            int const sk = even ? k - cz[q] : k;
+            int const slot = even ? opposite[q] : q;
+            state(si, sj, sk, slot) = EncodePopulation(values[q], weights[q]);
+          }
+        }
+      });
+    }
+  }
+  Gpu::streamSynchronize();
+}
+
+} // namespace lbm3d

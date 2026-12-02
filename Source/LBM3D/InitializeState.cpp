@@ -2,6 +2,7 @@
 #include "InitialStateWriter.H"
 
 #include "HaloExchange.H"
+#include "OpenBoundary.H"
 #include "WallBoundary.H"
 
 #include <AMReX_Gpu.H>
@@ -104,17 +105,25 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
                  << " macro_ncomp=0 macro_ngrow=0\n";
   IntVect period(0);
   bool has_wall = false;
+  bool has_open = false;
   for (int d = 0; d < 3; ++d) {
     if (m_boundary.lo[d] == BoundaryCondition::Periodic) {
       period[d] = Geom(lev).Domain().length(d);
-    } else {
+    } else if (m_boundary.lo[d] == BoundaryCondition::NoSlipWall ||
+               m_boundary.hi[d] == BoundaryCondition::NoSlipWall) {
       has_wall = true;
+    } else {
+      has_open = true;
     }
   }
   m_halo_exchange =
       std::make_unique<HaloExchange>(m_distribution, Periodicity(period));
   if (has_wall) {
     m_wall_boundary = std::make_unique<WallBoundary>(
+        m_distribution, Geom(lev).Domain(), m_boundary);
+  }
+  if (has_open) {
+    m_open_boundary = std::make_unique<OpenBoundary>(
         m_distribution, Geom(lev).Domain(), m_boundary);
   }
   InitialStateWriter writer(m_distribution, Geom(lev), m_force_impulse);

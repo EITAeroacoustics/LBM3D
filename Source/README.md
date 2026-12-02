@@ -28,13 +28,13 @@
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
 | `IBM/SurfelCorrection.*` 等 | 单层固定无滑移 Surfel 的稀疏采样、体积反弹、跨 rank 路由、AA 槽写回及体积加权质量诊断；一阶数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
-| `Benchmarks/Sphere3D/` | 球面三角剖分、V6 案例包及 1／2／4 卡一阶球体试算验证 |
+| `Benchmarks/Sphere3D/` | 球面三角剖分、V6/V7 案例包及 1／2／4 卡一阶球体与入口／出口试算验证 |
 
-前处理程序从均匀场、TGV、方管或球体静止场的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV、方管和球体的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
+前处理程序从均匀场、TGV、方管或球体静止场的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic`、`NoSlipWall`，或 x-low `VelocityInlet` 与 x-high `PressureOutlet`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV、方管和球体的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
 `Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口先从 `Header` 构造单层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；初始化回调只消费内存中的初态，核心编码完成后释放暂存场。
 
-求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。物理壁面在 Halo 完成后处理：偶步将出界链接的存储值复制到壁面 ghost，奇步将 ghost 中的值复制回有效单元的反向分量；对 FP32 偏差值直接复制，避免重复量化。完成步数决定物理方向解释，无第二份分布函数场。
+求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。域外边界在 Halo 完成后处理：静止壁面偶步将出界链接的存储值复制到壁面 ghost，奇步将 ghost 中的值复制回有效单元的反向分量；入口／出口按当前 AA 奇偶步重构缺失的物理分布函数，并写入相应 ghost 或有效槽。完成步数决定物理方向解释，无第二份分布函数场。
 
 `LBM3D::MakePhysicalPopulationReader()` 返回 GPU 可用的只读读取器：完成步数为偶数时从本格点的第 `q` 个存储分量读取，奇数时从上游邻居的反向分量读取；两者都由核心还原为 FP64 物理 `f_q`。读取器捕获当前 AA 奇偶状态，仅在下一次 `AdvanceOneStep()` 前有效；异步诊断应在推进前完成，之后重新获取读取器。它按需计算密度和物理速度；有力时速度采用半步动量修正 `u=(Σ_q c_q f_q+dt F/2)/ρ`。初始化时，核心相应地把案例给出的物理速度转换为存储分布函数的原始动量。碰撞平衡态与 Guo 力项均使用物理速度。诊断不分配宏观场。原始 `DistributionState()` 仅作为归约所需的存储容器，不能直接把其分量当成物理方向。
 
@@ -59,7 +59,9 @@ cmake --build build/lbm3d --parallel 4
 
 ## 并行案例包
 
-`case.kind=sphere_static` 用位于域中心的八面体细分球面生成 V6 案例包，输入 `sphere.radius`，可选 `sphere.subdivisions`（默认 3）和初始均匀速度 `sphere.ux/uy/uz`（默认 0）。V6 保留 V4 的 `InitialMacros`、网格和物理元数据，并在 `Surfels/Box_<id>` 中按**有效网格块**保存凸球面的稀疏流体格体积／质心、定向面片和 D3Q19 扫掠交叠；写完全部块文件后才写 `Complete`。每个 rank 仅写入或读取当前拥有的块，因此包可用不同 rank 数重新映射。`T20_surfel_package.py` 在 1／2／4 rank 写入 × 1／2／4 rank 读取矩阵下检查静态记录一致。求解器已能以独立 Surfel 模块运行 V6 的一阶固定无滑移、单层 AA 路径；`T23_surfel_aa_bits.py` 检查 24³ 周期球体 0／1／2／10 步的 1／2／4 卡整场存储逐字节一致及体积加权质量。非凸曲面的流体体积分数与多面首次命中、二阶散射、入口／出口和 Re=100／250／300 球体物理验收仍未完成。
+`case.kind=sphere_static` 用位于域中心的八面体细分球面生成 V6 案例包，输入 `sphere.radius`，可选 `sphere.subdivisions`（默认 3）和初始均匀速度 `sphere.ux/uy/uz`（默认 0）。V6 保留 V4 的 `InitialMacros`、网格和物理元数据，并在 `Surfels/Box_<id>` 中按**有效网格块**保存凸球面的稀疏流体格体积／质心、定向面片和 D3Q19 扫掠交叠；写完全部块文件后才写 `Complete`。每个 rank 仅写入或读取当前拥有的块，因此包可用不同 rank 数重新映射。`T20_surfel_package.py` 在 1／2／4 rank 写入 × 1／2／4 rank 读取矩阵下检查静态记录一致。求解器已能以独立 Surfel 模块运行 V6 的一阶固定无滑移、单层 AA 路径；`T23_surfel_aa_bits.py` 检查 24³ 周期球体 0／1／2／10 步的 1／2／4 卡整场存储逐字节一致及体积加权质量。非凸曲面的流体体积分数与多面首次命中、二阶散射和 Re=100／250／300 球体物理验收仍未完成。V7 已接入 x-low 速度入口、x-high 固定密度出口的 AA 边界并通过短程多卡一致性测试；出口位置敏感性与球体物理精度尚未验证。
+
+球体前处理输入 `sphere.inlet_outlet=1` 并设置 `geometry.is_periodic=0 1 1` 时写 V7 包；入口速度取 `sphere.ux/uy/uz`，`sphere.outlet_density` 默认 1。均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 验证同一边界模块。当前入口／出口组合要求零体积力。`T24_open_boundary.py` 检查这两种 V7 包的 AA 奇偶步与多卡一致性，不作为球体物理放行证据。
 
 `lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V4 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力及可选的块到 rank 推荐映射；最后写入 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）或 `no_slip_wall`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
 
@@ -122,4 +124,4 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 前处理输入需要与案例边界配置相符的三轴 `geometry.is_periodic` 和三向等距网格。所有长度、时间、密度、速度、运动黏度和力密度均采用同一套无量纲标度；数值约定 `dt=dx`，格点传播速度为 1。求解器运行时必须显式给出无量纲 `physics.nu`，不存在空气物性默认值。方管案例另需 `duct.force_y`。求解器启动时另给 `max_step`、`stop_time` 或正值 `lbm3d.wall_time_limit_s` 至少一种停止条件。`max_step=0` 可只执行初始化；`stop_time` 在完成某一步且该步物理时间达到目标时停止。`lbm3d.wall_time_limit_s` 默认为 0（不启用壁钟停止），普通案例无需设置；`lbm3d.progress_interval` 控制问题无关的步数日志间隔，默认 100。
 
-求解器检查网格间距、松弛时间、力密度及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。运行结束时，求解器程序总会检查有效区分布函数及宏观量有限且密度为正；在线标量诊断仍由 `lbm3d.metrics_interval` 按需开启。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`。TGV 初始场使用 `tgv.U0`。当前体积力限于恒定均匀力密度；没有其他非周期边界、重网格、重启或求解结果全场输出。
+求解器检查网格间距、松弛时间、力密度及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。运行结束时，求解器程序总会检查有效区分布函数及宏观量有限且密度为正；在线标量诊断仍由 `lbm3d.metrics_interval` 按需开启。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`。TGV 初始场使用 `tgv.U0`。当前体积力限于恒定均匀力密度；入口／出口仅支持 x-low 均匀速度、x-high 固定密度及 y/z 周期的未物理验收路径；没有其他非周期边界、重网格、重启或求解结果全场输出。

@@ -25,6 +25,7 @@ namespace {
 
 constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
 constexpr char const* case_version_v6 = "LBM3D_CASE_V6";
+constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
 constexpr int signature_bytes = 256;
 
 std::string CurrentRankSignature() {
@@ -67,8 +68,14 @@ static void WriteCasePackageImpl(
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
     IntVect const& max_grid_size, bool save_mapping,
     std::vector<SurfelBoxData> const* local_surfels) {
+  bool const open_boundary =
+      boundary.lo[0] == BoundaryCondition::VelocityInlet ||
+      boundary.hi[0] == BoundaryCondition::PressureOutlet;
   char const* version =
       local_surfels == nullptr ? case_version_v4 : case_version_v6;
+  if (open_boundary) {
+    version = case_version_v7;
+  }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
       "Case package requires four valid-only macro fields.");
@@ -115,6 +122,12 @@ static void WriteCasePackageImpl(
     header << '\n'
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
+    if (open_boundary) {
+      header << (local_surfels != nullptr) << ' ' << boundary.inlet_velocity[0]
+             << ' ' << boundary.inlet_velocity[1] << ' '
+             << boundary.inlet_velocity[2] << ' ' << boundary.outlet_density
+             << '\n';
+    }
     for (int d = 0; d < 3; ++d) {
       header << geom.ProbLo(d) << ' ' << geom.ProbHi(d) << ' ';
     }
@@ -180,7 +193,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   std::string marker;
   complete_input >> marker;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      marker == case_version_v4 || marker == case_version_v6,
+      marker == case_version_v4 || marker == case_version_v6 ||
+          marker == case_version_v7,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -202,14 +216,20 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         static_cast<bool>(input >> lo >> hi),
         "Case package Header is missing boundary conditions.");
+    int const max_boundary = version == case_version_v7 ? 3 : 1;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        (lo == 0 || lo == 1) && (hi == 0 || hi == 1),
+        lo >= 0 && lo <= max_boundary && hi >= 0 && hi <= max_boundary,
         "Case package has an unsupported boundary type.");
     package.boundary.lo[d] = static_cast<BoundaryCondition>(lo);
     package.boundary.hi[d] = static_cast<BoundaryCondition>(hi);
   }
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
+  if (version == case_version_v7) {
+    input >> package.has_surfels >> package.boundary.inlet_velocity[0] >>
+        package.boundary.inlet_velocity[1] >>
+        package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
+  }
   for (int d = 0; d < 3; ++d) {
     input >> package.prob_lo[d] >> package.prob_hi[d];
   }

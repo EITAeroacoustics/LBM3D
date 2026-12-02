@@ -1,5 +1,6 @@
 #include "LBM3D.H"
 #include "HaloExchange.H"
+#include "OpenBoundary.H"
 #include "PopulationStepCorrection.H"
 #include "WallBoundary.H"
 
@@ -37,6 +38,36 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         periodic == geom[0].isPeriodic(d),
         "CaseDefinition boundary must match geometry.is_periodic.");
   }
+  bool const open_x = m_boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+                      m_boundary.hi[0] == BoundaryCondition::PressureOutlet;
+  bool has_open = false;
+  for (int d = 0; d < 3; ++d) {
+    has_open |= m_boundary.lo[d] == BoundaryCondition::VelocityInlet ||
+                m_boundary.lo[d] == BoundaryCondition::PressureOutlet ||
+                m_boundary.hi[d] == BoundaryCondition::VelocityInlet ||
+                m_boundary.hi[d] == BoundaryCondition::PressureOutlet;
+  }
+  if (has_open) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        open_x && m_boundary.lo[1] == BoundaryCondition::Periodic &&
+            m_boundary.lo[2] == BoundaryCondition::Periodic,
+        "Open boundaries require x-low velocity inlet, x-high pressure outlet, "
+        "and periodic y/z.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::isfinite(m_boundary.inlet_velocity[0]) &&
+            std::isfinite(m_boundary.inlet_velocity[1]) &&
+            std::isfinite(m_boundary.inlet_velocity[2]) &&
+            m_boundary.inlet_velocity[0] * m_boundary.inlet_velocity[0] +
+                    m_boundary.inlet_velocity[1] *
+                        m_boundary.inlet_velocity[1] +
+                    m_boundary.inlet_velocity[2] *
+                        m_boundary.inlet_velocity[2] <
+                0.09 &&
+            std::isfinite(m_boundary.outlet_density) &&
+            m_boundary.outlet_density > 0.0,
+        "Open-boundary inlet velocity and outlet density must be finite, with "
+        "|u|<0.3 and rho>0.");
+  }
   auto const cell_size = geom[0].CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&
@@ -60,6 +91,11 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
           std::isfinite(case_definition.uniform_body_force.y) &&
           std::isfinite(case_definition.uniform_body_force.z),
       "CaseDefinition uniform_body_force must be finite.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !has_open || (case_definition.uniform_body_force.x == 0.0 &&
+                    case_definition.uniform_body_force.y == 0.0 &&
+                    case_definition.uniform_body_force.z == 0.0),
+      "Open boundaries currently require zero uniform body force.");
   m_force_impulse = {m_dt * case_definition.uniform_body_force.x,
                      m_dt * case_definition.uniform_body_force.y,
                      m_dt * case_definition.uniform_body_force.z};
@@ -81,16 +117,17 @@ PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
 Real LBM3D::TotalMass() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before reading its state.");
-  // The global sum is invariant under the AA population permutation.
   auto const arrays = m_distribution.const_arrays();
-  auto const* weights = m_weights_device.data();
+  auto const physical = MakePhysicalPopulationReader();
   auto const local = ParReduce(
       TypeList<ReduceOpSum>{}, TypeList<Real>{}, m_distribution, IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> GpuTuple<Real> {
+        Real values[d3q19::ndir];
+        physical.ReadCell(arrays[box], i, j, k, values);
         Real mass = 0.0;
         for (int q = 0; q < d3q19::ndir; ++q) {
-          mass += DecodePopulation(arrays[box](i, j, k, q), weights[q]);
+          mass += values[q];
         }
         return {mass};
       });

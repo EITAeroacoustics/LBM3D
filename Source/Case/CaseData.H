@@ -8,8 +8,13 @@
 namespace lbm3d {
 
 // Periodicity is paired across an axis. Walls use stationary half-way
-// bounce-back at either physical face.
-enum class BoundaryCondition { Periodic, NoSlipWall };
+// bounce-back; the supported open pair is x-low inlet and x-high outlet.
+enum class BoundaryCondition {
+  Periodic,
+  NoSlipWall,
+  VelocityInlet,
+  PressureOutlet
+};
 
 struct BoundaryConditions {
   std::array<BoundaryCondition, 3> lo{BoundaryCondition::Periodic,
@@ -18,6 +23,8 @@ struct BoundaryConditions {
   std::array<BoundaryCondition, 3> hi{BoundaryCondition::Periodic,
                                       BoundaryCondition::Periodic,
                                       BoundaryCondition::Periodic};
+  std::array<amrex::Real, 3> inlet_velocity{0.0, 0.0, 0.0};
+  amrex::Real outlet_density = 1.0;
 };
 
 struct BodyForce {

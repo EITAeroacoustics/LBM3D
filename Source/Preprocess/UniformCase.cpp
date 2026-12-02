@@ -32,10 +32,15 @@ PreprocessCase MakeUniformCase() {
     if (boundary == "no_slip_wall") {
       result.boundary.lo[d] = BoundaryCondition::NoSlipWall;
       result.boundary.hi[d] = BoundaryCondition::NoSlipWall;
+    } else if (boundary == "inlet_outlet" && d == 0) {
+      result.boundary.lo[d] = BoundaryCondition::VelocityInlet;
+      result.boundary.hi[d] = BoundaryCondition::PressureOutlet;
+      result.boundary.inlet_velocity = {uniform.ux, uniform.uy, uniform.uz};
+      case_pp.query("outlet_rho", result.boundary.outlet_density);
     } else {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          boundary == "periodic",
-          "Uniform case boundary must be periodic or no_slip_wall.");
+          boundary == "periodic", "Uniform case boundary must be periodic, "
+                                  "no_slip_wall, or x inlet_outlet.");
     }
   }
   case_pp.query("force_x", result.uniform_body_force.x);
