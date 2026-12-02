@@ -1,6 +1,6 @@
 # Strack–Cook 方管体积力案例
 
-该案例按 [Strack 与 Cook 的方管算例](https://electronicsandbooks.com/edt/manual/Magazine/I/International%20Journal%20for%20Numerical%20Methods%20in%20Fluids/2007%20Volume%2055/2/114130860.pdf#page=8)设置：流向 y 周期，x、z 四壁半格无滑移回弹，恒定 y 向体积力。求解器采用 [Guo 等人的力项](https://pubmed.ncbi.nlm.nih.gov/12006014/)及半步动量修正；此处验证的是相同方管物理问题和解析解，并非逐位复现论文的离散力项。`duct.force_y` 是单位体积力密度，初始物理速度为零。
+该案例按 [Strack 与 Cook 的方管算例](https://electronicsandbooks.com/edt/manual/Magazine/I/International%20Journal%20for%20Numerical%20Methods%20in%20Fluids/2007%20Volume%2055/2/114130860.pdf#page=8)设置：流向 y 周期，x、z 四壁半格无滑移回弹，恒定 y 向体积力。案例把 `duct.force_y` 作为单位体积力密度写入 `CaseDefinition::uniform_body_force.y`，初始物理速度为零。求解器采用 [Guo 等人的力项](https://pubmed.ncbi.nlm.nih.gov/12006014/)及半步动量修正；此处验证的是相同方管物理问题和解析解，并非逐位复现论文的离散力项。
 
 ## 运行
 

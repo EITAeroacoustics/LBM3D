@@ -4,8 +4,9 @@
 #include <AMReX_Box.H>
 #include <AMReX_GpuContainers.H>
 
+#include "BoundaryConditions.H"
+#include "D3Q19.H"
 #include "Distribution.H"
-#include "Problem.H"
 
 #include <vector>
 

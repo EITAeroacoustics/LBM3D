@@ -1,6 +1,7 @@
 #include <AMReX.H>
 
 #include <Driver.H>
+#include <InitialStateWriter.H>
 
 #include <cmath>
 #include <utility>
@@ -8,13 +9,13 @@
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
-    lbm3d::Problem problem;
-    problem.initialize = [](lbm3d::InitialStateWriter& writer) {
+    lbm3d::CaseDefinition case_definition;
+    case_definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
       writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
         return lbm3d::Moments{1.0, 0.0, 0.0, 0.0};
       });
     };
-    lbm3d::Driver driver(std::move(problem));
+    lbm3d::Driver driver(std::move(case_definition));
     driver.Run([](lbm3d::LBM3D const& solver) {
       amrex::Real const mass = solver.TotalMass();
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

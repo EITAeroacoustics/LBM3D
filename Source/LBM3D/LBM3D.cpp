@@ -14,12 +14,12 @@ using namespace amrex;
 
 namespace lbm3d {
 
-LBM3D::LBM3D(Problem problem)
-    : m_problem_init(std::move(problem.initialize)),
-      m_boundary(problem.boundary) {
+LBM3D::LBM3D(CaseDefinition case_definition)
+    : m_initial_condition(std::move(case_definition.initial_condition)),
+      m_boundary(case_definition.boundary) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      static_cast<bool>(m_problem_init),
-      "Problem initialization callback is required.");
+      static_cast<bool>(m_initial_condition),
+      "CaseDefinition initial_condition callback is required.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
                                    "LBM3D requires amr.max_level=0.");
   Real nu;
@@ -33,7 +33,7 @@ LBM3D::LBM3D(Problem problem)
         "Periodic boundary conditions must be paired on each axis.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         periodic == geom[0].isPeriodic(d),
-        "Problem boundary conditions must match geometry.is_periodic.");
+        "CaseDefinition boundary must match geometry.is_periodic.");
   }
   auto const cell_size = geom[0].CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -54,14 +54,16 @@ LBM3D::LBM3D(Problem problem)
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(problem.body_force.x) &&
-          std::isfinite(problem.body_force.y) &&
-          std::isfinite(problem.body_force.z),
-      "Problem body force density must be finite.");
-  m_force_impulse = {m_dt * problem.body_force.x, m_dt * problem.body_force.y,
-                     m_dt * problem.body_force.z};
-  m_has_body_force = problem.body_force.x != 0.0 ||
-                     problem.body_force.y != 0.0 || problem.body_force.z != 0.0;
+      std::isfinite(case_definition.uniform_body_force.x) &&
+          std::isfinite(case_definition.uniform_body_force.y) &&
+          std::isfinite(case_definition.uniform_body_force.z),
+      "CaseDefinition uniform_body_force must be finite.");
+  m_force_impulse = {m_dt * case_definition.uniform_body_force.x,
+                     m_dt * case_definition.uniform_body_force.y,
+                     m_dt * case_definition.uniform_body_force.z};
+  m_has_body_force = case_definition.uniform_body_force.x != 0.0 ||
+                     case_definition.uniform_body_force.y != 0.0 ||
+                     case_definition.uniform_body_force.z != 0.0;
 }
 
 LBM3D::~LBM3D() = default;

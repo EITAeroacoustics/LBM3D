@@ -7,7 +7,7 @@
 
 #include <Driver.H>
 
-#include "TGVProblem.H"
+#include "TGVCase.H"
 
 #include <algorithm>
 #include <cstddef>
@@ -113,7 +113,7 @@ void StreamAllBoxes(lbm3d::DistributionFab const& distribution) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
-    lbm3d::Driver driver(tgv3d::MakeProblem());
+    lbm3d::Driver driver(tgv3d::MakeCaseDefinition());
     driver.Run();
     StreamAllBoxes(driver.Solver().DistributionState());
   }

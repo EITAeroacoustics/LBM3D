@@ -9,7 +9,7 @@
 #include "D3Q19.H"
 #include "Distribution.H"
 #include "PhysicalPopulations.H"
-#include "Problem.H"
+#include "CaseDefinition.H"
 
 namespace lbm3d {
 
@@ -18,7 +18,7 @@ class WallBoundary;
 
 class LBM3D : private amrex::AmrMesh {
 public:
-  explicit LBM3D(Problem problem);
+  explicit LBM3D(CaseDefinition case_definition);
   ~LBM3D() override;
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
@@ -56,7 +56,7 @@ private:
                                amrex::BoxArray const& ba,
                                amrex::DistributionMapping const& dm) override;
 
-  ProblemInit m_problem_init;
+  InitialCondition m_initial_condition;
   BoundaryConditions m_boundary;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse{};
   bool m_has_body_force = false;

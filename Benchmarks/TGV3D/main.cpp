@@ -7,18 +7,18 @@
 #endif
 
 #include <Driver.H>
-#include "TGVProblem.H"
+#include "TGVCase.H"
 
 #include <ostream>
 
 using namespace amrex;
 
-int main(int argc, char *argv[]) {
+int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
 
   {
     BL_PROFILE("main()");
-    lbm3d::Driver driver(tgv3d::MakeProblem());
+    lbm3d::Driver driver(tgv3d::MakeCaseDefinition());
 #ifdef LBM_TIMING
     double measured_start = 0.0;
     driver.Run([&](lbm3d::LBM3D const& solver) {

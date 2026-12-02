@@ -1,17 +1,14 @@
-#ifndef LBM3D_PROBLEM_H_
-#define LBM3D_PROBLEM_H_
+#ifndef LBM3D_INITIAL_STATE_WRITER_H_
+#define LBM3D_INITIAL_STATE_WRITER_H_
 
 #include <AMReX_GpuLaunch.H>
+#include <AMReX_GpuContainers.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MFIter.H>
 
-#include "BodyForce.H"
 #include "D3Q19.H"
 #include "Distribution.H"
 #include "Equilibrium.H"
-
-#include <array>
-#include <functional>
 
 namespace lbm3d {
 
@@ -74,28 +71,6 @@ private:
   amrex::Geometry const& m_geom;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse;
   bool m_filled = false;
-};
-
-// Host callback chooses the case's GPU callable initial macro field.
-using ProblemInit = std::function<void(InitialStateWriter&)>;
-
-// Periodicity is paired across an axis. A wall is stationary half-way
-// bounce-back at either physical face.
-enum class BoundaryCondition { Periodic, NoSlipWall };
-
-struct BoundaryConditions {
-  std::array<BoundaryCondition, 3> lo{BoundaryCondition::Periodic,
-                                      BoundaryCondition::Periodic,
-                                      BoundaryCondition::Periodic};
-  std::array<BoundaryCondition, 3> hi{BoundaryCondition::Periodic,
-                                      BoundaryCondition::Periodic,
-                                      BoundaryCondition::Periodic};
-};
-
-struct Problem {
-  ProblemInit initialize;
-  BoundaryConditions boundary;
-  BodyForce body_force;
 };
 
 } // namespace lbm3d

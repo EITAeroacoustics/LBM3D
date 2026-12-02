@@ -10,6 +10,7 @@
 
 #include <D3Q19.H>
 #include <LBM3D.H>
+#include <InitialStateWriter.H>
 
 #include <cmath>
 #include <cstdint>
@@ -130,32 +131,32 @@ int main(int argc, char* argv[]) {
   {
     std::string scenario;
     amrex::ParmParse("test").get("boundary", scenario);
-    lbm3d::Problem problem;
+    lbm3d::CaseDefinition case_definition;
     if (scenario == "slab") {
-      problem.boundary.lo[2] = lbm3d::BoundaryCondition::NoSlipWall;
-      problem.boundary.hi[2] = lbm3d::BoundaryCondition::NoSlipWall;
+      case_definition.boundary.lo[2] = lbm3d::BoundaryCondition::NoSlipWall;
+      case_definition.boundary.hi[2] = lbm3d::BoundaryCondition::NoSlipWall;
     } else if (scenario == "channel") {
       for (int d : {0, 2}) {
-        problem.boundary.lo[d] = lbm3d::BoundaryCondition::NoSlipWall;
-        problem.boundary.hi[d] = lbm3d::BoundaryCondition::NoSlipWall;
+        case_definition.boundary.lo[d] = lbm3d::BoundaryCondition::NoSlipWall;
+        case_definition.boundary.hi[d] = lbm3d::BoundaryCondition::NoSlipWall;
       }
     } else if (scenario == "box") {
-      problem.boundary.lo.fill(lbm3d::BoundaryCondition::NoSlipWall);
-      problem.boundary.hi.fill(lbm3d::BoundaryCondition::NoSlipWall);
+      case_definition.boundary.lo.fill(lbm3d::BoundaryCondition::NoSlipWall);
+      case_definition.boundary.hi.fill(lbm3d::BoundaryCondition::NoSlipWall);
     } else if (scenario == "unpaired") {
-      problem.boundary.hi[2] = lbm3d::BoundaryCondition::NoSlipWall;
+      case_definition.boundary.hi[2] = lbm3d::BoundaryCondition::NoSlipWall;
     } else {
       amrex::Abort("Unknown test.boundary.");
     }
-    auto const boundary = problem.boundary;
-    problem.initialize = [](lbm3d::InitialStateWriter& writer) {
+    auto const boundary = case_definition.boundary;
+    case_definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
       writer.Fill([] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
         return Macro{1.0 + 0.0001 * (i + 2 * j + 3 * k), 0.01 + 0.0001 * i,
                      -0.005 + 0.0001 * j, 0.02 + 0.0001 * k};
       });
     };
 
-    lbm3d::LBM3D solver(std::move(problem));
+    lbm3d::LBM3D solver(std::move(case_definition));
     solver.InitData();
     amrex::Real const initial_mass = solver.TotalMass();
     for (int step = 1; step <= 11; ++step) {

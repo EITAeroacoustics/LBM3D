@@ -11,7 +11,7 @@ namespace lbm3d {
 // Owns one solver run: initialization, stopping rules, and step progress.
 class Driver {
 public:
-  explicit Driver(Problem problem);
+  explicit Driver(CaseDefinition case_definition);
 
   // Run collectively once on all MPI ranks. after_step runs on every rank;
   // callbacks must enter MPI collectives in the same order on every rank.

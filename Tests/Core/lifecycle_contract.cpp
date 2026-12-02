@@ -2,6 +2,7 @@
 #include <AMReX_ParmParse.H>
 
 #include <Driver.H>
+#include <InitialStateWriter.H>
 
 #include <string>
 #include <limits>
@@ -23,32 +24,32 @@ int main(int argc, char* argv[]) {
   {
     std::string mode;
     amrex::ParmParse("test").get("mode", mode);
-    lbm3d::Problem problem;
-    if (mode != "missing_problem_init") {
-      problem.initialize = [mode](lbm3d::InitialStateWriter& writer) {
-        if (mode == "fill_missing") {
-          return;
-        }
-        RestState initial{1.0, 0.0, 0.0, 0.0};
-        if (mode == "zero_density") {
-          initial.rho = 0.0;
-        }
-        if (mode == "nonfinite_velocity") {
-          initial.ux = std::numeric_limits<amrex::Real>::quiet_NaN();
-        }
-        auto const rest = [initial] AMREX_GPU_DEVICE(int, int, int) noexcept {
-          return initial;
-        };
-        writer.Fill(rest);
-        if (mode == "fill_twice") {
-          writer.Fill(rest);
-        }
-      };
+    lbm3d::CaseDefinition case_definition;
+    if (mode != "missing_initial_condition") {
+      case_definition.initial_condition =
+          [mode](lbm3d::InitialStateWriter& writer) {
+            if (mode == "fill_missing") {
+              return;
+            }
+            RestState initial{1.0, 0.0, 0.0, 0.0};
+            if (mode == "zero_density") {
+              initial.rho = 0.0;
+            }
+            if (mode == "nonfinite_velocity") {
+              initial.ux = std::numeric_limits<amrex::Real>::quiet_NaN();
+            }
+            auto const rest = [initial] AMREX_GPU_DEVICE(
+                                  int, int, int) noexcept { return initial; };
+            writer.Fill(rest);
+            if (mode == "fill_twice") {
+              writer.Fill(rest);
+            }
+          };
     }
 
     if (mode == "advance_before_init" || mode == "reader_before_init" ||
         mode == "distribution_before_init") {
-      lbm3d::LBM3D solver(std::move(problem));
+      lbm3d::LBM3D solver(std::move(case_definition));
       if (mode == "advance_before_init") {
         solver.AdvanceOneStep();
       } else if (mode == "reader_before_init") {
@@ -57,7 +58,7 @@ int main(int argc, char* argv[]) {
         (void)solver.DistributionState();
       }
     } else {
-      lbm3d::Driver driver(std::move(problem));
+      lbm3d::Driver driver(std::move(case_definition));
       driver.Run();
       if (mode == "run_twice") {
         driver.Run();

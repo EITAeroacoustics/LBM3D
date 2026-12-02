@@ -54,13 +54,15 @@ install(TARGETS lbm3d_solver EXPORT LBM3DTargets
 install(FILES
     Source/Solver/Driver.H
     Source/LBM3D/BodyForce.H
+    Source/LBM3D/BoundaryConditions.H
     Source/LBM3D/D3Q19.H
     Source/LBM3D/Distribution.H
     Source/LBM3D/Equilibrium.H
+    Source/LBM3D/InitialStateWriter.H
     Source/LBM3D/LBM3D.H
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
-    Source/LBM3D/Problem.H
+    Source/LBM3D/CaseDefinition.H
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 install(EXPORT LBM3DTargets
     FILE LBM3DTargets.cmake
@@ -91,15 +93,15 @@ setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
 if (LBM_BUILD_TGV)
     option(LBM_TIMING "Measure synchronized solver steps 11-60" OFF)
-    add_library(lbm3d_tgv3d_problem STATIC
-        Benchmarks/TGV3D/Problem.cpp)
-    target_include_directories(lbm3d_tgv3d_problem PUBLIC
+    add_library(lbm3d_tgv3d_case STATIC
+        Benchmarks/TGV3D/CaseDefinition.cpp)
+    target_include_directories(lbm3d_tgv3d_case PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
-    target_link_libraries(lbm3d_tgv3d_problem PUBLIC lbm3d_solver)
-    setup_target_for_cuda_compilation(lbm3d_tgv3d_problem)
+    target_link_libraries(lbm3d_tgv3d_case PUBLIC lbm3d_solver)
+    setup_target_for_cuda_compilation(lbm3d_tgv3d_case)
 
     add_executable(lbm3d Benchmarks/TGV3D/main.cpp)
-    target_link_libraries(lbm3d PRIVATE lbm3d_tgv3d_problem)
+    target_link_libraries(lbm3d PRIVATE lbm3d_tgv3d_case)
     if (LBM_TIMING)
         target_compile_definitions(lbm3d PRIVATE LBM_TIMING=1)
     endif ()
@@ -109,24 +111,24 @@ if (LBM_BUILD_TGV)
         Benchmarks/TGV3D/field_summary.cpp
         Benchmarks/TGV3D/FieldSummary.cpp
         Benchmarks/TGV3D/TgvDiagnostics.cpp)
-    target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_tgv3d_problem)
+    target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_tgv3d_case)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_summary)
 
     add_executable(lbm3d_tgv3d_bits EXCLUDE_FROM_ALL
         Benchmarks/TGV3D/field_bits.cpp)
-    target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_tgv3d_problem)
+    target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_tgv3d_case)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_bits)
 
     add_executable(lbm3d_tgv3d_mpi_bits EXCLUDE_FROM_ALL
         Benchmarks/TGV3D/field_bits_mpi.cpp)
-    target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_problem)
+    target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_case)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
 endif ()
 
 if (LBM_BUILD_SQUARE_DUCT)
     add_executable(lbm3d_square_duct
         Benchmarks/SquareDuct/main.cpp
-        Benchmarks/SquareDuct/Problem.cpp)
+        Benchmarks/SquareDuct/CaseDefinition.cpp)
     target_link_libraries(lbm3d_square_duct PRIVATE lbm3d_solver)
     setup_target_for_cuda_compilation(lbm3d_square_duct)
 endif ()

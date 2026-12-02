@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "binary_sha256": "cb104ec3e23758faa02108877d0185f52087262085b327816b62695b0fe33071",
+  "binary_sha256": "54d12c7fbb36709a00e9b7ba3c87bb97aac129a9092dfb98409f6635af9d2c43",
   "mpirun": "mpirun",
   "runs": {
     "n16_r1": {
@@ -22,7 +22,7 @@
         31,
         31
       ],
-      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-force-t14-release-20261202/n16_r1/run.log"
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-case-definition-t14-20261202/n16_r1/run.log"
     },
     "n32_r1": {
       "metrics": {
@@ -43,7 +43,7 @@
         32,
         32
       ],
-      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-force-t14-release-20261202/n32_r1/run.log"
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-case-definition-t14-20261202/n32_r1/run.log"
     },
     "n64_r1": {
       "metrics": {
@@ -64,7 +64,7 @@
         35,
         35
       ],
-      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-force-t14-release-20261202/n64_r1/run.log"
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-case-definition-t14-20261202/n64_r1/run.log"
     },
     "n32_r2": {
       "metrics": {
@@ -85,7 +85,7 @@
         31,
         31
       ],
-      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-force-t14-release-20261202/n32_r2/run.log"
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-case-definition-t14-20261202/n32_r2/run.log"
     },
     "n32_r4": {
       "metrics": {
@@ -106,7 +106,7 @@
         31,
         31
       ],
-      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-force-t14-release-20261202/n32_r4/run.log"
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-case-definition-t14-20261202/n32_r4/run.log"
     }
   },
   "convergence": {

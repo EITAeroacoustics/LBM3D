@@ -1,4 +1,5 @@
-#include "TGVProblem.H"
+#include "TGVCase.H"
+#include <InitialStateWriter.H>
 #include <TaylorGreenVortex.H>
 
 #include <AMReX_ParmParse.H>
@@ -7,12 +8,12 @@
 
 namespace tgv3d {
 
-lbm3d::Problem MakeProblem() {
+lbm3d::CaseDefinition MakeCaseDefinition() {
   amrex::Real u0 = 0.02;
   amrex::ParmParse("tgv").query("U0", u0);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(u0), "tgv.U0 must be finite.");
-  lbm3d::Problem problem;
-  problem.initialize = [u0](lbm3d::InitialStateWriter& writer) {
+  lbm3d::CaseDefinition case_definition;
+  case_definition.initial_condition = [u0](lbm3d::InitialStateWriter& writer) {
     auto const problo = writer.Geom().ProbLoArray();
     auto const probhi = writer.Geom().ProbHiArray();
     auto const dx = writer.Geom().CellSizeArray();
@@ -20,7 +21,7 @@ lbm3d::Problem MakeProblem() {
       return tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
     });
   };
-  return problem;
+  return case_definition;
 }
 
 } // namespace tgv3d

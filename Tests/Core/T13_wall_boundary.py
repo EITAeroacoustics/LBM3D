@@ -117,7 +117,7 @@ def main() -> None:
             "geometry_mismatch",
             "inputs_wall_box_16",
             "slab",
-            "Problem boundary conditions must match geometry.is_periodic.",
+            "CaseDefinition boundary must match geometry.is_periodic.",
         ),
     ):
         directory = args.run_root / name

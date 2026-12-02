@@ -1,4 +1,4 @@
-#include "SquareDuctProblem.H"
+#include "SquareDuctCase.H"
 
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
@@ -120,7 +120,7 @@ void CompareWithReference(lbm3d::LBM3D const& solver) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
-    lbm3d::Driver driver(square_duct::MakeProblem());
+    lbm3d::Driver driver(square_duct::MakeCaseDefinition());
     driver.Run();
     CompareWithReference(driver.Solver());
   }

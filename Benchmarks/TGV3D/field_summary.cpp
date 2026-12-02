@@ -4,7 +4,7 @@
 
 #include <Driver.H>
 
-#include "TGVProblem.H"
+#include "TGVCase.H"
 #include "FieldSummary.H"
 #include "TgvDiagnostics.H"
 
@@ -16,7 +16,7 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         online_interval >= 0,
         "lbm3d.tgv_metrics_interval must be nonnegative.");
-    lbm3d::Driver driver(tgv3d::MakeProblem());
+    lbm3d::Driver driver(tgv3d::MakeCaseDefinition());
     lbm3d::LBM3D const& solver = driver.Solver();
     int last_online_step = -1;
     if (online_interval > 0) {

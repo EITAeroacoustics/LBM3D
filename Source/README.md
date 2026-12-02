@@ -14,11 +14,13 @@
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；单次 GPU 推进内完成 BGK 更新 |
 | `LBM3D/HaloExchange.cpp`、`Internal/HaloExchange.H` | 内部通信计划、一层紧凑界面交换与奇步反向散布 |
 | `LBM3D/WallBoundary.cpp`、`Internal/WallBoundary.H` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
-| `LBM3D/Problem.H` | 案例初始宏观场、边界条件和均匀体积力接口；求解器统一生成平衡态和存储分布函数 |
+| `LBM3D/CaseDefinition.H` | 组合案例的初始条件、逐面边界条件和均匀体积力密度 |
+| `LBM3D/InitialStateWriter.H` | 把案例初始宏观场统一转换为平衡分布函数 |
+| `LBM3D/BoundaryConditions.H` | 案例与壁面模块共用的逐面边界类型 |
 | `Benchmarks/TGV3D/` | TGV 初始场、字段摘要、TGV 指标、薄程序入口和回归测试 |
 | `Benchmarks/SquareDuct/` | 流向周期方管、解析速度剖面和 1／2／4 卡验收 |
 
-主程序初始化 AMReX 后，将案例定义的 `Problem` 交给 `Driver`。Halo 只通过主机暂存缓冲区与 MPI 交换数据。案例提供初始宏观场函数，并在 `Problem::boundary.lo/hi` 中逐面选择 `Periodic` 或 `NoSlipWall`；默认全周期。每个轴的周期面须成对，选择结果须与输入中的 `geometry.is_periodic` 一致。案例可通过 `Problem::body_force` 设置恒定的三维力密度，默认零力；力密度乘以单步 `dt` 得到动量冲量。TGV 使用默认全周期和零力。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 的 `Problem.cpp` 编入独立案例库，供 `lbm3d` 主程序及测试目标共用。新案例可在自己的目录构造 `Problem` 并链接 `lbm3d_solver`，无需修改核心。
+主程序初始化 AMReX 后，将案例构造的 `CaseDefinition` 交给 `Driver`。该结构只描述案例差异：`initial_condition` 给出初始密度和三维速度，`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度（默认零）。每个轴的周期面须成对，选择结果须与输入中的 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。黏度和网格由通用输入配置，停止条件由 `Driver` 管理。TGV 使用默认全周期和零力。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 的 `CaseDefinition.cpp` 编入独立案例库，供 `lbm3d` 主程序及测试目标共用。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
 `Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调必须调用 `InitialStateWriter::Fill()` 恰好一次，提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。`physics.nu` 和网格尺寸仍是通用求解参数，由输入文件设置。
 
