@@ -23,6 +23,7 @@
 | `CaseIO/StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 按需输出标量、紧凑摘要、测试 FIFO 字节流和宏观场截面 |
 | `Benchmarks/TGV3D/` | TGV 初始场定义、输入与调用生产程序的回归脚本 |
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
+| `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
 
 前处理程序从 TGV 或方管案例定义生成初始宏观场并写入案例包；求解器读包后将 `SolverParameters` 和 `CaseDefinition` 交给 `Driver`。`ReadSolverParameters()` 从输入读取可选的 `physics.nu`、停止条件和进度间隔；程序也可直接构造参数。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。`CaseDefinition` 只描述案例差异：`initial_condition` 给出初始密度和三维速度，`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度（默认零）。每个轴的周期面须成对，选择结果须与输入中的 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。网格由 AMReX 输入配置，停止条件由 `Driver` 管理。TGV 使用默认全周期和零力。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 和方管的 `CaseDefinition.cpp` 只链接前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 

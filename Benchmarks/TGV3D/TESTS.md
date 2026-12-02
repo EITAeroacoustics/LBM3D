@@ -17,7 +17,7 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 | `T15_case_package.py` | 1／2 卡前处理，1／2／4 卡重映射读取 | 第 0／2 步的 19 分量有效区字节完全一致；失配硬件签名触发重映射 |
 | `T11_mpi_bitwise.py` | 128³、10／11 步 1／2／4 卡 | 每个有效格点 19 个 FP32 存储值逐字节一致 |
 | `T14_square_duct.py` | 方管解析剖面与 MPI 壁面组合 | 16／32／64 网格误差小于 2%，相邻收敛阶至少 1.5，1／2／4 卡一致 |
-| `T16_square_duct_scaling.py` | 方管 y 向分区强弱扩展 | 目标 rank 并行前处理、每 rank 一个连续 y slab、10 步预热后的 50 步纯推进 |
+| [SquareDuctScaling/T16](../SquareDuctScaling/README.md) | 独立方管 y 向分区强弱扩展 | 目标 rank 并行前处理、每 rank 一个连续 y slab、10 步预热后的 50 步纯推进；无精度判据 |
 | `T04_strong_scaling.py`、`T05_weak_scaling.py` | 128／256／512 档强弱扩展 | 10 步预热后 50 步纯推进；1／2／4 卡交错重复三次 |
 | `T02_capacity_gate.py`、`T03_single_gpu_limit.py` | 单卡容量 | 10 步试算与独立的至少 100 步长算；标量健康检查与峰值显存 |
 
