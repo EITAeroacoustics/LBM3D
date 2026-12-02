@@ -48,7 +48,8 @@ BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
       for (auto const& support : direction.supports) {
         double const mass = support.volume * reflected;
         result.contributions.push_back(
-            {direction.triangle_id, support.source_cell, q, outgoing, mass});
+            {direction.triangle_id, direction.surfel_cell, support.source_cell,
+             q, outgoing, mass});
         scattered_mass += mass;
       }
       result.incoming_mass += incoming_mass;

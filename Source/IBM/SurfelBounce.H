@@ -13,6 +13,7 @@ namespace lbm3d::ibm {
 // volume. The surface identity gives a stable key for later AA writeback.
 struct BounceContribution {
   std::uint64_t triangle_id;
+  std::array<int, 3> surfel_cell;
   std::array<int, 3> target_cell;
   int incoming_direction;
   int outgoing_direction;

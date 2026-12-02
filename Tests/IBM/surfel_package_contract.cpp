@@ -5,6 +5,7 @@
 #include <LBM3D.H>
 #include <SurfelPackage.H>
 #include <SurfelBounce.H>
+#include <SurfelBounceRoutes.H>
 #include <SurfelDirectPlan.H>
 #include <SurfelGather.H>
 #include <SurfelGpuSampler.H>
@@ -444,6 +445,63 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
   AMREX_ALWAYS_ASSERT(bounce.maximum_direction_mass_residual < 1.e-12);
   AMREX_ALWAYS_ASSERT(std::abs(bounce.incoming_mass - bounce.outgoing_mass) <
                       1.e-10);
+  std::uint64_t local_slot_hash = 0;
+  for (auto const& contribution : bounce.contributions) {
+    std::uint64_t hash = Mix(14695981039346656037ULL, contribution.triangle_id);
+    for (int cell : contribution.surfel_cell) {
+      hash = Mix(hash, static_cast<std::uint64_t>(cell));
+    }
+    for (int cell : contribution.target_cell) {
+      hash = Mix(hash, static_cast<std::uint64_t>(cell));
+    }
+    hash = Mix(hash, contribution.outgoing_direction);
+    local_slot_hash ^= Mix(hash, Bits(contribution.mass));
+  }
+  std::uint64_t global_slot_hash = 0;
+  MPI_Allreduce(&local_slot_hash, &global_slot_hash, 1, MPI_UINT64_T, MPI_BXOR,
+                amrex::ParallelDescriptor::Communicator());
+  for (bool odd_step : {false, true}) {
+    auto const bounce_plan = lbm3d::ibm::BuildSurfelBounceRoutePlan(
+        local, package.boxes, mapping, geometry, odd_step);
+    auto const routed = lbm3d::ibm::RouteSurfelBounceMass(
+        bounce_plan, bounce.contributions, geometry);
+    std::uint64_t local_routed_hash = 0;
+    for (auto const& record : routed) {
+      amrex::IntVect const index(AMREX_D_DECL(
+          record.slot_cell[0], record.slot_cell[1], record.slot_cell[2]));
+      auto const intersections =
+          package.boxes.intersections(amrex::Box(index, index));
+      AMREX_ALWAYS_ASSERT(intersections.size() == 1);
+      AMREX_ALWAYS_ASSERT(mapping[intersections.front().first] ==
+                          amrex::ParallelDescriptor::MyProc());
+      int const component =
+          odd_step ? record.key.outgoing_direction
+                   : lbm3d::d3q19::opposite[record.key.outgoing_direction];
+      AMREX_ALWAYS_ASSERT(record.slot_component == component);
+      std::uint64_t hash = Mix(14695981039346656037ULL, record.key.triangle_id);
+      for (int cell : record.key.surfel_cell) {
+        hash = Mix(hash, static_cast<std::uint64_t>(cell));
+      }
+      for (int cell : record.key.target_cell) {
+        hash = Mix(hash, static_cast<std::uint64_t>(cell));
+      }
+      hash = Mix(hash, record.key.outgoing_direction);
+      local_routed_hash ^= Mix(hash, Bits(record.mass));
+    }
+    std::uint64_t global_routed_hash = 0;
+    MPI_Allreduce(&local_routed_hash, &global_routed_hash, 1, MPI_UINT64_T,
+                  MPI_BXOR, amrex::ParallelDescriptor::Communicator());
+    AMREX_ALWAYS_ASSERT(global_routed_hash == global_slot_hash);
+    long long const local_count = routed.size();
+    long long global_count = 0;
+    MPI_Allreduce(&local_count, &global_count, 1, MPI_LONG_LONG, MPI_SUM,
+                  amrex::ParallelDescriptor::Communicator());
+    long long expected_count = 0;
+    long long const local_expected = bounce.contributions.size();
+    MPI_Allreduce(&local_expected, &expected_count, 1, MPI_LONG_LONG, MPI_SUM,
+                  amrex::ParallelDescriptor::Communicator());
+    AMREX_ALWAYS_ASSERT(global_count == expected_count);
+  }
   std::uint64_t local_hash = 0;
   for (auto const& contribution : bounce.contributions) {
     std::uint64_t hash = Mix(14695981039346656037ULL, contribution.triangle_id);
