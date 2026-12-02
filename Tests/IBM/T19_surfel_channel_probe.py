@@ -13,8 +13,9 @@ OPPOSITE = np.array([0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 1
 WEIGHT = np.array([12, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]) / 36.0
 
 
-def channel_error(cells: int, correction: bool) -> tuple[float, float]:
-    wall_offset = 0.25
+def channel_error(
+    cells: int, wall_offset: float, correction: bool
+) -> tuple[float, float, float]:
     viscosity = 0.1
     tau = 0.5 + 3.0 * viscosity
     length = cells - 2.0 * wall_offset
@@ -111,16 +112,22 @@ def channel_error(cells: int, correction: bool) -> tuple[float, float]:
     )
     mass = np.dot(fluid_volume, populations.sum(axis=1)) / fluid_volume.sum()
     assert abs(mass - 1.0) < 1.0e-10
-    return float(np.max(np.abs(velocity - exact))), float(mass)
+    return float(np.max(np.abs(velocity - exact))), float(mass), float(velocity[0])
 
 
 if __name__ == "__main__":
     for correction in [False, True]:
         previous_error = None
         for cells in [8, 16, 32]:
-            error, mass = channel_error(cells, correction)
+            error, mass, _ = channel_error(cells, 0.25, correction)
             ratio = "--" if previous_error is None else f"{previous_error / error:.3f}"
             print(
                 f"cells={cells:2d} correction={correction} max_error={error:.9g} ratio={ratio} mass={mass:.12g}"
             )
             previous_error = error
+    for correction in [False, True]:
+        error, mass, first_velocity = channel_error(16, 0.75, correction)
+        print(
+            f"cells=16 wall_offset=0.75 correction={correction} "
+            f"max_error={error:.9g} first_velocity={first_velocity:.9g} mass={mass:.12g}"
+        )
