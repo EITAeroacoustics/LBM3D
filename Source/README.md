@@ -64,7 +64,7 @@ mpiexec -n 4 build/lbm3d/lbm3d_run /shared/tgv-case/inputs \
 
 案例包是初态输入，时间步从 0 开始；它不承担 Restart。默认运行一步，实际运行需通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件。运行输入中的 `physics.nu` 须与案例包一致；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
 
-非平衡初态或精确 Restart 所需的 FP32 `fMultiFab` 直接并行 I/O 尚未实现；触发条件、存储语义与验收要求见[实施任务](../LBM3D实施任务.md#按需启动的-fp32-分布函数-io)。
+输入分为两种模式：当前初值启动读取四分量宏观场、从第 0 步生成分布函数；未来精确 Restart 读取 19 分量 FP32 偏差场并恢复 AA 步数和时间，不重新生成平衡态。Restart 的直接 `fMultiFab` 并行 I/O 尚未实现；存储语义与验收要求见[实施任务](../LBM3D实施任务.md#按需启动的-fp32-分布函数-io)。
 
 独立案例可先用 `-DLBM_BUILD_CASES=OFF` 只构建核心，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。默认同时构建 TGV 和方管案例。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
 
