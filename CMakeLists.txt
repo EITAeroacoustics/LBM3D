@@ -6,7 +6,7 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
-option(LBM_BUILD_CASES "Include TGV and square-duct initialization in preprocessing" ON)
+option(LBM_BUILD_PREPROCESS "Build the preprocessing program with TGV and square-duct cases" ON)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -26,7 +26,6 @@ include(AMReXTargetHelpers)
 
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
-    Source/Solver/SolverInput.cpp
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AdvanceAA.cpp
@@ -59,6 +58,7 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_executable(lbm3d
     Source/Solver/run.cpp
+    Source/Solver/SolverInput.cpp
     Source/Solver/SamplePlane.cpp
     Source/Solver/StateMetrics.cpp
     Source/Solver/StateStream.cpp
@@ -71,7 +71,6 @@ install(TARGETS lbm3d_solver EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
-    Source/Solver/SolverInput.H
     Source/Solver/SolverParameters.H
     Source/Case/CaseData.H
     Source/LBM3D/BodyForce.H
@@ -103,16 +102,18 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
 
 add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
-    Tests/Core/lifecycle_contract.cpp)
+    Tests/Core/lifecycle_contract.cpp
+    Source/Solver/SolverInput.cpp)
 target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
-    Tests/Core/wall_boundary_contract.cpp)
+    Tests/Core/wall_boundary_contract.cpp
+    Source/Solver/SolverInput.cpp)
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
-if (LBM_BUILD_CASES)
+if (LBM_BUILD_PREPROCESS)
     add_library(lbm3d_tgv3d_case STATIC
         Benchmarks/TGV3D/PreprocessCase.cpp)
     target_include_directories(lbm3d_tgv3d_case PUBLIC

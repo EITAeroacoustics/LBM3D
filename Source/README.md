@@ -7,7 +7,8 @@
 | 模块 | 职责 |
 | --- | --- |
 | `Solver/Driver.*` | 初始化、步循环、停止条件和间隔步数进度日志 |
-| `Solver/SolverInput.*`、`Solver/SolverParameters.H` | 从运行输入读取黏度与停止条件；独立案例也可直接构造参数 |
+| `Solver/SolverInput.*` | 求解器程序的输入适配：从运行输入读取黏度与停止条件，不编入核心库 |
+| `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Solver/run.cpp`、`Solver/StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出诊断 |
 | `Preprocess/preprocess.cpp`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
@@ -70,7 +71,7 @@ TGV、方管案例脚本先调用前处理程序生成临时包，再调用同�
 
 输入分为两种模式：当前初值启动读取四分量宏观场、从第 0 步生成分布函数；未来精确 Restart 读取 19 分量 FP32 偏差场并恢复 AA 步数和时间，不重新生成平衡态。Restart 的直接 `fMultiFab` 并行 I/O 尚未实现；存储语义与验收要求见[实施任务](../LBM3D实施任务.md#按需启动的-fp32-分布函数-io)。
 
-独立案例可先用 `-DLBM_BUILD_CASES=OFF` 只构建核心，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。默认把 TGV 和方管初始化编入前处理程序，并仅构建前处理程序与求解器两个生产目标。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
+独立案例可用 `-DLBM_BUILD_PREPROCESS=OFF` 不构建前处理程序及内置 TGV、方管案例，然后执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。求解器程序与核心库仍会构建；默认同时生成前处理程序与求解器程序两个生产目标。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
 
 ```cmake
 find_package(LBM3D 0.1 CONFIG REQUIRED)
@@ -90,7 +91,7 @@ python3 Tests/Core/T13_wall_boundary.py \
 
 该脚本检查 1／2／4 卡下三类组合（两轴周期、一轴周期、全壁面），每类推进 11 步，核对壁面链接逐位回弹、存储质量与物理读取器质量一致、质量守恒和第 1／2／10／11 步的整场字段指纹；还检查单轴周期配置不成对与几何周期性不匹配时明确退出。新边界条件仍需单独的物理流动验收。
 
-配置案例时须同时提供 LBM3D 安装位置和构建求解器时使用的 AMReX。安装包导出公开头文件、FP32 偏差存储编译定义及求解器静态库，不包含 TGV 案例；包配置会拒绝精度或后端不匹配的 AMReX。
+配置案例时须同时提供 LBM3D 安装位置和构建求解器时使用的 AMReX。安装包导出公开头文件、FP32 偏差存储编译定义及求解器静态库，不包含输入解析适配层与 TGV 案例；包配置会拒绝精度或后端不匹配的 AMReX。
 
 `Tests/PackageConsumer` 是源码树外的最小案例。安装求解器后，单独配置、构建并运行：
 
