@@ -9,6 +9,7 @@
 #include <SurfelGather.H>
 #include <SurfelGpuSampler.H>
 #include <SurfelRoutes.H>
+#include <SurfelSlotRoutes.H>
 #include <SurfelSweptExchange.H>
 #include <SurfelVolumeExchange.H>
 
@@ -312,12 +313,12 @@ std::uint64_t CheckSweptExchange(lbm3d::ibm::SweptVolumes const& swept,
 std::pair<std::uint64_t, long long>
 CheckDirectPlan(std::vector<lbm3d::ibm::DirectTransportRecord> const& direct,
                 amrex::BoxArray const& boxes,
-                amrex::DistributionMapping const& mapping) {
+                amrex::DistributionMapping const& mapping, bool source_owned) {
   std::uint64_t local_hash = 0;
   std::set<std::pair<std::array<int, 3>, int>> seen;
   for (auto const& record : direct) {
-    amrex::IntVect const index(AMREX_D_DECL(
-        record.source_cell[0], record.source_cell[1], record.source_cell[2]));
+    auto const& owned = source_owned ? record.source_cell : record.target_cell;
+    amrex::IntVect const index(AMREX_D_DECL(owned[0], owned[1], owned[2]));
     auto const intersections = boxes.intersections(amrex::Box(index, index));
     AMREX_ALWAYS_ASSERT(intersections.size() == 1);
     AMREX_ALWAYS_ASSERT(mapping[intersections.front().first] ==
@@ -533,7 +534,12 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
   auto const direct = lbm3d::ibm::BuildSurfelDirectPlan(
       nearby_volumes, swept, boxes, mapping, geometry);
   auto const [direct_hash, direct_count] =
-      CheckDirectPlan(direct, boxes, mapping);
+      CheckDirectPlan(direct, boxes, mapping, true);
+  auto const odd_direct =
+      lbm3d::ibm::RouteOddDirectRecords(direct, boxes, mapping, geometry);
+  auto const [odd_hash, odd_count] =
+      CheckDirectPlan(odd_direct, boxes, mapping, false);
+  AMREX_ALWAYS_ASSERT(odd_hash == direct_hash && odd_count == direct_count);
   return {global_counts[0], global_counts[1], global_counts[2], bounce_hash,
           swept_hash,       direct_hash,      direct_count};
 }
