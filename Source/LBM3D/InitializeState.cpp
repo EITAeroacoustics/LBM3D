@@ -29,14 +29,11 @@ Long CountInvalidInitialCells(DistributionFab const& distribution,
                      Real values[d3q19::ndir];
                      physical.ReadCell(arrays[box], i, j, k, values);
                      auto const moments = physical.MomentsFrom(values);
-                     bool valid = amrex::Math::isfinite(moments.rho) &&
-                                  moments.rho > Real(0.0) &&
-                                  amrex::Math::isfinite(moments.ux) &&
-                                  amrex::Math::isfinite(moments.uy) &&
-                                  amrex::Math::isfinite(moments.uz);
-                     for (int q = 0; q < d3q19::ndir; ++q) {
-                       valid = valid && amrex::Math::isfinite(values[q]);
-                     }
+                     bool const valid = amrex::Math::isfinite(moments.rho) &&
+                                        moments.rho > Real(0.0) &&
+                                        amrex::Math::isfinite(moments.ux) &&
+                                        amrex::Math::isfinite(moments.uy) &&
+                                        amrex::Math::isfinite(moments.uz);
                      return {valid ? Long(0) : Long(1)};
                    });
 }
