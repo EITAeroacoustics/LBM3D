@@ -1,0 +1,103 @@
+"""Verify a two-rank VisMF case package against direct TGV initialization."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+from T11_mpi_bitwise import run
+
+
+HERE = Path(__file__).resolve().parent
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("preprocess", type=Path)
+    parser.add_argument("field_bits", type=Path)
+    parser.add_argument("run_root", type=Path)
+    args = parser.parse_args()
+    args.run_root.mkdir(parents=True, exist_ok=False)
+    direct_logs = args.run_root / "direct"
+    package_logs = args.run_root / "package"
+    fallback_logs = args.run_root / "fallback"
+    direct_logs.mkdir()
+    package_logs.mkdir()
+    fallback_logs.mkdir()
+    report = {"status": "running", "runs": []}
+    with tempfile.TemporaryDirectory(prefix="lbm3d-package-") as temporary:
+        package = Path(temporary) / "case"
+        command = [
+            "mpirun",
+            "--map-by",
+            "ppr:1:numa",
+            "--bind-to",
+            "numa",
+            "-np",
+            "2",
+            "python3",
+            str(HERE / "rank_gpu.py"),
+            str(args.preprocess.resolve(strict=True)),
+            str(HERE / "inputs_dns_re1600_128"),
+            "case.kind=tgv",
+            f"package.path={package}",
+            "amrex.the_arena_init_size=0",
+        ]
+        env = os.environ.copy()
+        env["LBM_GPU_MAP"] = "0,2"
+        with (args.run_root / "preprocess.log").open("w") as log:
+            subprocess.run(
+                command, stdout=log, stderr=subprocess.STDOUT, env=env, check=True
+            )
+        initial_baseline = None
+        for steps in (0, 2):
+            direct, baseline = run(args.field_bits, direct_logs, steps, 1, 64, None)
+            report["runs"].append({"mode": "direct", **direct})
+            assert baseline is not None
+            if steps == 0:
+                initial_baseline = baseline
+            for ranks in (1, 2, 4):
+                result, _ = run(
+                    args.field_bits,
+                    package_logs,
+                    steps,
+                    ranks,
+                    64,
+                    baseline,
+                    package / "inputs",
+                    package,
+                )
+                report["runs"].append({"mode": "package", **result})
+                log = Path(result["log"]).read_text()
+                expected_mapping = "recommended" if ranks == 2 else "remapped"
+                if f"CASE PACKAGE mapping={expected_mapping}" not in log:
+                    raise ValueError(f"Unexpected mapping selection: {result['log']}")
+        header = package / "Header"
+        lines = header.read_text().splitlines()
+        lines[-2] = '"unmatched-hardware"'
+        header.write_text("\n".join(lines) + "\n")
+        assert initial_baseline is not None
+        result, _ = run(
+            args.field_bits,
+            fallback_logs,
+            0,
+            2,
+            64,
+            initial_baseline,
+            package / "inputs",
+            package,
+        )
+        report["runs"].append({"mode": "mismatched_hardware", **result})
+        if "CASE PACKAGE mapping=remapped" not in Path(result["log"]).read_text():
+            raise ValueError("Hardware mismatch did not trigger remapping")
+    report["status"] = "passed"
+    (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"passed: {args.run_root / 'result.json'}")
+
+
+if __name__ == "__main__":
+    main()

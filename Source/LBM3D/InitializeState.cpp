@@ -79,9 +79,24 @@ void LBM3D::ValidateInitialState() const {
       "LBM3D initial state has nonfinite values or nonpositive density.");
 }
 
+void LBM3D::PostProcessBaseGrids(BoxArray& boxes) const {
+  if (m_grid_layout) {
+    boxes = m_grid_layout->boxes;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        boxes.isDisjoint() && boxes.minimalBox() == Geom(0).Domain() &&
+            boxes.numPts() == Geom(0).Domain().numPts(),
+        "Case package grid boxes must cover the level-zero domain exactly.");
+  }
+}
+
 void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
                                     const DistributionMapping& dm) {
-  m_distribution.define(ba, dm, d3q19::ndir, nghost);
+  DistributionMapping const& mapping =
+      m_grid_layout ? m_grid_layout->mapping : dm;
+  if (m_grid_layout) {
+    SetDistributionMap(lev, mapping);
+  }
+  m_distribution.define(ba, mapping, d3q19::ndir, nghost);
   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
                  << " f_ngrow=" << m_distribution.nGrow()
                  << " f_bytes=" << sizeof(Population)

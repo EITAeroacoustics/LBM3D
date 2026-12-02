@@ -11,8 +11,10 @@ using namespace amrex;
 
 namespace lbm3d {
 
-Driver::Driver(SolverParameters parameters, CaseDefinition case_definition)
-    : m_solver(parameters.nu, std::move(case_definition)),
+Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
+               std::optional<GridLayout> grid_layout)
+    : m_solver(parameters.nu, std::move(case_definition),
+               std::move(grid_layout)),
       m_max_step(parameters.max_step.value_or(std::numeric_limits<int>::max())),
       m_stop_time(
           parameters.stop_time.value_or(std::numeric_limits<Real>::max())),

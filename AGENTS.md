@@ -13,7 +13,7 @@
 - 同层通信使用 `HaloExchange`，只交换所需方向的存储值；物理壁面由 `WallBoundary` 在 Halo 完成后按 AA 奇偶步处理。当前没有 Pull、双缓冲、其他非周期边界、IBM、非均匀或随时间变化的体积源、局部加密或 VLES；不引入 CSoA 或旧输入兼容分支。
 - 默认 `max_grid_size=64`、`blocking_factor=8`。最大容量测试设 `amrex.the_arena_init_size=0`，网格块调整须单独标记，不改写默认配置。
 - MPI 交换固定使用主机暂存，不保留 GPU-aware MPI 运行时分支。GPU 工作站使用系统 Open MPI（未开启 CUDA 支持）构建 AMReX 与 LBM3D；默认网格和扩展测试均以这套依赖为口径。
-- 网格块到 MPI rank 的分配交由 AMReX；求解器的通信依赖与重叠调度依据实际分区生成，不按测试工作站拓扑固定分区方向。
+- 普通案例的网格块到 MPI rank 分配交由 AMReX；并行案例包可提供推荐映射，仅在 rank 数、主机和 GPU 配置匹配时采用，否则重新分区。求解器的通信依赖与重叠调度依据实际分区生成，不按测试工作站拓扑固定分区方向。
 - 保持现有 `HaloExchange` 的 `Begin/Finish` 通信调度。多种提前拷贝、提前解包和分批发送方案未显示稳定收益；后续不再以改进通信重叠调度为目标开展实现或性能试验。通信正确性修复仍按数值与多卡门槛验证。
 - 以后强、弱扩展分别允许 `grid_size=128/256/512`，默认 128；强扩展固定 `grid_size³` 总格点，弱扩展每卡 `grid_size³` 格点，2／4 卡沿 z 方向分别扩展 2／4 倍。以 10 步预热后的 50 步纯推进计时，1／2／4 卡各交错重复三次；单卡仅作效率基线，报告 2／4 卡的时间和效率，不做分段计时。默认 `max_grid_size=64`，容量档单独设 `amrex.the_arena_init_size=0`，不改变求解器默认分块。
 
@@ -22,7 +22,7 @@
 - 延续 AMReX 风格，模块职责和依赖方向清楚；仅为真实重复或明确边界增加抽象。检查集中在输入、资源和关键数值不变量，错误信息要指出原因。
 - C++ 类型、函数和枚举项用 `PascalCase`，局部变量、参数及 `constexpr` 常量用 `snake_case`，成员变量用 `m_` 前缀；宏用大写下划线。Python 函数与变量用 `snake_case`，常量用大写下划线。`i/j/k/q` 和 `rho/nu/tau/dt` 可作局部索引或标准物理符号；其余名称须说明物理量、方向或计数含义，避免 `user_2` 一类占位名。旧代码在相关修改时逐步统一。
 - `.editorconfig` 统一文本格式，`.clang-format` 规范 C++，`ruff.toml` 规范 Python。版本固定在 `Tools/style-requirements.txt`；提交钩子与 PR 检查格式化改动行，并检查被改 Python 文件的基础 lint。PR 同时运行不依赖 GPU 的 Python 单元测试；CUDA/MPI 门槛在工作站执行。数值语义与命名含义仍由代码审查负责。配置和用法见 [风格检查](Tools/check_style.py)。
-- 不修改上游 AMReX；P1 冻结对照 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json) 保持原样。新测试只写标量、探针、紧凑摘要、计时和日志，不写全场或 checkpoint。
+- 不修改上游 AMReX；P1 冻结对照 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json) 保持原样。数值测试只写标量、探针、紧凑摘要、计时和日志；案例包 I/O 测试可在临时目录写入四分量初始场，完成后删除，不写求解结果全场或 checkpoint。
 - 文档各司其职：根 [README](README.md) 说明当前能力；[Source/README](Source/README.md) 说明架构与构建；[TGV/README](Benchmarks/TGV3D/README.md) 和[方管/README](Benchmarks/SquareDuct/README.md) 说明案例；[TESTS](Benchmarks/TGV3D/TESTS.md) 是 TGV 测试判据与结果入口；[项目目标](项目目标.md) 和 [实施任务](LBM3D实施任务.md) 只保留路线与待办。具体容量数值以 [测试数据](Benchmarks/TGV3D/capacity_limits_20261130.json) 为准，避免多处复制。
 
 ## 提交前代码审查
@@ -32,6 +32,6 @@
 1. **范围与接口**：核对需求、模块边界、命名、未使用文件和输入选项；不混入无关重构或旧路线。
 2. **数值与数据流**：追踪初始化、AA 奇偶步、碰撞和诊断；检查 D3Q19 方向、质量、正性、FP64 运算及 FP32 只在偏差存储边界量化。
 3. **并行与资源**：检查 halo 分量和跨面方向、MPI 收发计数与同步、GPU 指针生命周期、ghost 容量及峰值显存；扩展性能只用 10 步预热后的 50 步纯推进计时。
-4. **验证与交付**：按改动范围做针对性检查。运行控制修改用 `T10_lifecycle_contract.py`；初始化、AA、通信或分布函数诊断修改用 `T08_gpu_smoke.py` 检查短程运行与多卡功能；壁面修改用 `T13_wall_boundary.py` 检查 AA 奇偶回弹、质量和 1／2／4 卡字段指纹；体积力修改用 `T14_square_duct.py` 检查解析剖面收敛和 1／2／4 卡一致性；MPI 写入修改可用 `T11_mpi_bitwise.py` 核对跨卡一致性。这些检查验证代码行为，不重做混合精度的物理误差验收。`T07_dns_re1600.py`、`T09_128_bitwise.py` 和汇总它们的 `T12_full_regression.py` 保留作历史复现或明确要求的专项调查，不作为例行门槛。新物理问题或新边界条件另做专项验收。仅文档、脚本格式改动不要求 GPU 重跑。核对结果、文档和无全场输出；暂存后运行风格检查，并复查 `git diff --cached` 与 `git diff --cached --check`。
+4. **验证与交付**：按改动范围做针对性检查。运行控制修改用 `T10_lifecycle_contract.py`；初始化、AA、通信或分布函数诊断修改用 `T08_gpu_smoke.py` 检查短程运行与多卡功能；壁面修改用 `T13_wall_boundary.py` 检查 AA 奇偶回弹、质量和 1／2／4 卡字段指纹；体积力修改用 `T14_square_duct.py` 检查解析剖面收敛和 1／2／4 卡一致性；案例包 I/O 修改用 `T15_case_package.py` 检查跨 rank 分布式读取、映射选择及整场逐字节一致性；MPI 写入修改可用 `T11_mpi_bitwise.py` 核对跨卡一致性。这些检查验证代码行为，不重做混合精度的物理误差验收。`T07_dns_re1600.py`、`T09_128_bitwise.py` 和汇总它们的 `T12_full_regression.py` 保留作历史复现或明确要求的专项调查，不作为例行门槛。新物理问题或新边界条件另做专项验收。仅文档、脚本格式改动不要求 GPU 重跑。核对结果、文档和无全场输出；暂存后运行风格检查，并复查 `git diff --cached` 与 `git diff --cached --check`。
 
 数值错误、竞态、越界、目标工况内存不足、验收失败或无法解释的结果会阻断提交；容量搜索中预期的下一档 OOM 须明确记录。未运行的检查标为未运行。审查结论说明改动、证据和剩余限制，不把容量通过写成精度通过。

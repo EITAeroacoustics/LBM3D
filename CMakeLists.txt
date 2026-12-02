@@ -49,6 +49,17 @@ target_include_directories(lbm3d_solver
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal)
 setup_target_for_cuda_compilation(lbm3d_solver)
 
+add_library(lbm3d_caseio STATIC Source/CaseIO/CasePackage.cpp)
+target_include_directories(lbm3d_caseio PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO)
+target_link_libraries(lbm3d_caseio PUBLIC lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_caseio)
+
+add_executable(lbm3d_run Source/CaseIO/run.cpp)
+target_link_libraries(lbm3d_run PRIVATE lbm3d_caseio)
+setup_target_for_cuda_compilation(lbm3d_run)
+install(TARGETS lbm3d_run RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 install(TARGETS lbm3d_solver EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
@@ -60,6 +71,7 @@ install(FILES
     Source/LBM3D/D3Q19.H
     Source/LBM3D/Distribution.H
     Source/LBM3D/Equilibrium.H
+    Source/LBM3D/GridLayout.H
     Source/LBM3D/InitialStateWriter.H
     Source/LBM3D/LBM3D.H
     Source/LBM3D/Moments.H
@@ -123,12 +135,25 @@ if (LBM_BUILD_CASES)
 
     add_executable(lbm3d_tgv3d_mpi_bits EXCLUDE_FROM_ALL
         Benchmarks/TGV3D/field_bits_mpi.cpp)
-    target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_case)
+    target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_case
+        lbm3d_caseio)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
 
-    add_executable(lbm3d_square_duct
-        Benchmarks/SquareDuct/main.cpp
+    add_library(lbm3d_square_duct_case STATIC
         Benchmarks/SquareDuct/CaseDefinition.cpp)
-    target_link_libraries(lbm3d_square_duct PRIVATE lbm3d_solver)
+    target_include_directories(lbm3d_square_duct_case PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/SquareDuct)
+    target_link_libraries(lbm3d_square_duct_case PUBLIC lbm3d_solver)
+    setup_target_for_cuda_compilation(lbm3d_square_duct_case)
+
+    add_executable(lbm3d_square_duct Benchmarks/SquareDuct/main.cpp)
+    target_link_libraries(lbm3d_square_duct PRIVATE lbm3d_square_duct_case)
     setup_target_for_cuda_compilation(lbm3d_square_duct)
+
+    add_executable(lbm3d_preprocess Source/CaseIO/preprocess.cpp)
+    target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio
+        lbm3d_tgv3d_case lbm3d_square_duct_case)
+    setup_target_for_cuda_compilation(lbm3d_preprocess)
+    install(TARGETS lbm3d_preprocess
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif ()

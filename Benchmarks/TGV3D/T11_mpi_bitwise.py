@@ -24,6 +24,8 @@ def run(
     ranks: int,
     max_grid_size: int,
     baseline: bytearray | None,
+    input_path: Path | None = None,
+    package_path: Path | None = None,
 ) -> tuple[dict, bytearray | None]:
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
         fifo = Path(temporary) / "field.fifo"
@@ -46,13 +48,15 @@ def run(
             ]
         )
         command += [
-            str(HERE / "inputs_dns_re1600_128"),
+            str(input_path or HERE / "inputs_dns_re1600_128"),
             f"max_step={steps}",
             "stop_time=1.e30",
             f"amr.max_grid_size={max_grid_size}",
             "lbm3d.progress_interval=11",
             "amrex.the_arena_init_size=0",
         ]
+        if package_path is not None:
+            command.append(f"package.path={package_path}")
         env = os.environ.copy()
         env["LBM_FIELD_FIFO"] = str(fifo)
         if ranks == 1:

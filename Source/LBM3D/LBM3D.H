@@ -2,12 +2,14 @@
 #define LBM3D_H_
 
 #include <memory>
+#include <optional>
 
 #include <AMReX_AmrMesh.H>
 #include <AMReX_GpuContainers.H>
 
 #include "D3Q19.H"
 #include "Distribution.H"
+#include "GridLayout.H"
 #include "PhysicalPopulations.H"
 #include "CaseDefinition.H"
 
@@ -18,7 +20,8 @@ class WallBoundary;
 
 class LBM3D : private amrex::AmrMesh {
 public:
-  LBM3D(amrex::Real nu, CaseDefinition case_definition);
+  LBM3D(amrex::Real nu, CaseDefinition case_definition,
+        std::optional<GridLayout> grid_layout = std::nullopt);
   ~LBM3D() override;
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
@@ -50,6 +53,7 @@ public:
 private:
   void AdvanceAA();
   void ValidateInitialState() const;
+  void PostProcessBaseGrids(amrex::BoxArray& boxes) const override;
 
   // AmrMesh creates the level-zero grids and calls this initializer.
   void MakeNewLevelFromScratch(int lev, amrex::Real time,
@@ -57,6 +61,7 @@ private:
                                amrex::DistributionMapping const& dm) override;
 
   InitialCondition m_initial_condition;
+  std::optional<GridLayout> m_grid_layout;
   BoundaryConditions m_boundary;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse{};
   bool m_has_body_force = false;

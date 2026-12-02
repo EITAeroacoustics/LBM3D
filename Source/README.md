@@ -16,14 +16,16 @@
 | `LBM3D/HaloExchange.cpp`、`Internal/HaloExchange.H` | 内部通信计划、一层紧凑界面交换与奇步反向散布 |
 | `LBM3D/WallBoundary.cpp`、`Internal/WallBoundary.H` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
 | `LBM3D/CaseDefinition.H` | 组合案例的初始条件、逐面边界条件和均匀体积力密度 |
+| `LBM3D/GridLayout.H` | 可选的案例网格块与本次运行的块到 rank 映射 |
 | `LBM3D/InitialStateWriter.H` | 把案例初始宏观场统一转换为平衡分布函数 |
 | `LBM3D/BoundaryConditions.H` | 案例与壁面模块共用的逐面边界类型 |
+| `CaseIO/CasePackage.*`、`preprocess.cpp`、`run.cpp` | 并行写入和读取初始场案例包；按运行环境选择网格块映射 |
 | `Benchmarks/TGV3D/` | TGV 初始场、字段摘要、TGV 指标、薄程序入口和回归测试 |
 | `Benchmarks/SquareDuct/` | 流向周期方管、解析速度剖面和 1／2／4 卡验收 |
 
 主程序初始化 AMReX 后，将 `SolverParameters` 和案例构造的 `CaseDefinition` 交给 `Driver`。`ReadSolverParameters()` 从输入读取可选的 `physics.nu`、停止条件和进度间隔；程序也可直接构造参数。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。`CaseDefinition` 只描述案例差异：`initial_condition` 给出初始密度和三维速度，`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度（默认零）。每个轴的周期面须成对，选择结果须与输入中的 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。网格由 AMReX 输入配置，停止条件由 `Driver` 管理。TGV 使用默认全周期和零力。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 的 `CaseDefinition.cpp` 编入独立案例库，供 `lbm3d` 主程序及测试目标共用。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
-`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调必须调用 `InitialStateWriter::Fill()` 恰好一次，提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。现有案例从输入文件读取 `SolverParameters`；网格尺寸仍由 AMReX 从输入读取。
+`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调须通过 `InitialStateWriter` 恰好填充一次：直接案例调用 `Fill()`，案例包读取调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本，案例包读取在初始化阶段暂存本 rank 所属的四分量宏观场。现有案例从输入文件读取 `SolverParameters`；网格尺寸仍由 AMReX 从输入读取。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。物理壁面在 Halo 完成后处理：偶步将出界链接的存储值复制到壁面 ghost，奇步将 ghost 中的值复制回有效单元的反向分量；对 FP32 偏差值直接复制，避免重复量化。完成步数决定物理方向解释，无第二份分布函数场。
 
@@ -46,6 +48,21 @@ cmake -S . -B build/lbm3d -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/lbm3d --parallel 4
 build/lbm3d/lbm3d Benchmarks/TGV3D/inputs_physics_64
 ```
+
+## 并行案例包
+
+`lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；`Header` 保存网格块、边界、体积力、黏度及可选的块到 rank 推荐映射，`inputs` 保存网格与几何参数。前处理目前支持 `case.kind=tgv` 和 `case.kind=square_duct`。读取后，案例物理设置仍交给 `CaseDefinition`，网格和运行映射单独作为 `GridLayout` 传入 `Driver`。例如：
+
+```sh
+mpiexec -n 2 build/lbm3d/lbm3d_preprocess \
+  Benchmarks/TGV3D/inputs_smoke_64 case.kind=tgv package.path=/shared/tgv-case
+mpiexec -n 4 build/lbm3d/lbm3d_run /shared/tgv-case/inputs \
+  package.path=/shared/tgv-case max_step=100 amrex.the_arena_init_size=0
+```
+
+各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。案例包默认保存推荐映射，前处理时可设 `package.save_mapping=0` 省略。推荐映射只有在 rank 数、逐 rank 主机名、GPU 型号、计算能力与显存容量均一致时才采用，否则 AMReX 重新建立 `DistributionMapping`。因此同一个案例包可在不同 rank 数下运行；`lbm3d_run` 不需要链接 TGV 或方管案例代码。运行机器上的所有 rank 都需要访问同一案例包目录。
+
+案例包是初态输入，时间步从 0 开始；它不承担 Restart。默认运行一步，实际运行需通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件。运行输入中的 `physics.nu` 须与案例包一致；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
 
 独立案例可先用 `-DLBM_BUILD_CASES=OFF` 只构建核心，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。默认同时构建 TGV 和方管案例。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
 
@@ -87,4 +104,4 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 输入需要与案例边界配置相符的三轴 `geometry.is_periodic`、三向等距网格，以及 `max_step`、`stop_time` 或正值 `lbm3d.wall_time_limit_s` 至少一种停止条件。`physics.nu` 是运动黏度；缺省值为 `1.4e-5 m²/s`，约对应 [NASA 标准海平面空气在 15 °C 的密度和动力黏度](https://www.grc.nasa.gov/www/BGH/airprop.html)之比。当前数值约定 `dt=dx`，因此只有空间和时间单位与此约定一致时，缺省值才表示该空气物性；其他尺度应显式设置换算后的 `physics.nu`。TGV 和方管验收输入继续显式给出各自的 `physics.nu`。方管案例另需 `duct.force_y`。`max_step=0` 可只执行初始化；`stop_time` 在完成某一步且该步物理时间达到目标时停止。`lbm3d.wall_time_limit_s` 默认为 0（不启用壁钟停止），普通案例无需设置；`lbm3d.progress_interval` 控制问题无关的步数日志间隔，默认 100。
 
-求解器检查网格间距、松弛时间、力密度及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`，当前 TGV 摘要程序从分布函数归约质量并检查案例判据。TGV 另有 `tgv.U0`，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前体积力限于恒定均匀力密度；没有其他非周期边界、重网格、重启或全场输出。
+求解器检查网格间距、松弛时间、力密度及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`，当前 TGV 摘要程序从分布函数归约质量并检查案例判据。TGV 另有 `tgv.U0`，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前体积力限于恒定均匀力密度；没有其他非周期边界、重网格、重启或求解结果全场输出。

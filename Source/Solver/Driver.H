@@ -5,13 +5,15 @@
 #include "SolverParameters.H"
 
 #include <functional>
+#include <optional>
 
 namespace lbm3d {
 
 // Owns one solver run: initialization, stopping rules, and step progress.
 class Driver {
 public:
-  Driver(SolverParameters parameters, CaseDefinition case_definition);
+  Driver(SolverParameters parameters, CaseDefinition case_definition,
+         std::optional<GridLayout> grid_layout = std::nullopt);
 
   // Run collectively once on all MPI ranks. after_step runs on every rank;
   // callbacks must enter MPI collectives in the same order on every rank.
