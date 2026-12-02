@@ -1,0 +1,600 @@
+{
+  "date": "2026-12-02",
+  "case": "periodic-y square duct with no-slip x/z walls and uniform y force",
+  "method": "distributed preprocessing per target rank count; each rank owns one contiguous y slab; 10 warmup + 50 timed AdvanceOneStep calls; 3 interleaved repeats; median times",
+  "precision": "FP64 compute, FP32 rest-equilibrium deviation storage",
+  "runs": {
+    "128": {
+      "status": "passed",
+      "solver_sha256": "aef7f10bcb1df996871bfeb22752bc4e80a41a10ef56f3a11d47afc9d0edea53",
+      "preprocess_sha256": "39a672e0c6bca7c985cce7a01e39b41eda4141d323dca4b919834a60f114b964",
+      "warmup_steps": 10,
+      "timed_steps": 50,
+      "modes": {
+        "strong": {
+          "grid_size": 128,
+          "cells_per_gpu_at_four_ranks": 2097152,
+          "max_grid_size": 64,
+          "input_sha256": {
+            "1": "270eba6f806806757a039383201260aa1e664ca21a0c1db3f1c026222a2e1ccf",
+            "2": "270eba6f806806757a039383201260aa1e664ca21a0c1db3f1c026222a2e1ccf",
+            "4": "270eba6f806806757a039383201260aa1e664ca21a0c1db3f1c026222a2e1ccf"
+          },
+          "y_slab_owners": {
+            "1": [
+              0
+            ],
+            "2": [
+              0,
+              1
+            ],
+            "4": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "runs": [
+            {
+              "gpus": 1,
+              "repeat": 1,
+              "sec_per_step": 0.00383102356,
+              "elapsed_max_s": 0.191551178,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/1gpu-r1/run.log",
+              "log_sha256": "1cd1b90712b9403afc5e24a5609c88176bc974b53082413324734b34a0ceb1e2"
+            },
+            {
+              "gpus": 2,
+              "repeat": 1,
+              "sec_per_step": 0.0021467111,
+              "elapsed_max_s": 0.107335555,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/2gpu-r1/run.log",
+              "log_sha256": "cccb6d8fb6df57150254fd20e7ef1f26c9bc83c0c58943771392a2ac2129dba3"
+            },
+            {
+              "gpus": 4,
+              "repeat": 1,
+              "sec_per_step": 0.00120633256,
+              "elapsed_max_s": 0.060316628,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/4gpu-r1/run.log",
+              "log_sha256": "324f698c5065268ab8414b39fe81b71799895393caf6fcc3a50a27338b8701aa"
+            },
+            {
+              "gpus": 4,
+              "repeat": 2,
+              "sec_per_step": 0.00121655724,
+              "elapsed_max_s": 0.060827862,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/4gpu-r2/run.log",
+              "log_sha256": "94fcc9d95954d8fb1cd9f5a6871ff96006f493e8fe110f3c2b8f1104644ebbdb"
+            },
+            {
+              "gpus": 2,
+              "repeat": 2,
+              "sec_per_step": 0.00217161632,
+              "elapsed_max_s": 0.108580816,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/2gpu-r2/run.log",
+              "log_sha256": "6c581d0ead17703ed58c1444e25090f00d8a31f4dddd9b0fd8e5d0a6beaef068"
+            },
+            {
+              "gpus": 1,
+              "repeat": 2,
+              "sec_per_step": 0.00383560758,
+              "elapsed_max_s": 0.191780379,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/1gpu-r2/run.log",
+              "log_sha256": "5b449475f365ed1e1d53c76e911c70a01d258c2b348871c328582687c2c10ee4"
+            },
+            {
+              "gpus": 1,
+              "repeat": 3,
+              "sec_per_step": 0.00383230188,
+              "elapsed_max_s": 0.191615094,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/1gpu-r3/run.log",
+              "log_sha256": "9240786e17d61d735d2dc2f9afda204756b359f7b87bfc419964cb61b5489bb8"
+            },
+            {
+              "gpus": 2,
+              "repeat": 3,
+              "sec_per_step": 0.00239080508,
+              "elapsed_max_s": 0.119540254,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/2gpu-r3/run.log",
+              "log_sha256": "0d00dd7e275d2396fc4e3c65393b48647f0e2899af17985e2dcd24c48a274643"
+            },
+            {
+              "gpus": 4,
+              "repeat": 3,
+              "sec_per_step": 0.00137067292,
+              "elapsed_max_s": 0.068533646,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/strong/4gpu-r3/run.log",
+              "log_sha256": "c595938e71591ad4b2b5b1d5969ea3f2e27ded55c06bdf82003792add8dde8d4"
+            }
+          ],
+          "summary": {
+            "1": {
+              "median_sec_per_step": 0.00383230188,
+              "efficiency": 1.0
+            },
+            "2": {
+              "median_sec_per_step": 0.00217161632,
+              "efficiency": 0.8823616411208404
+            },
+            "4": {
+              "median_sec_per_step": 0.00121655724,
+              "efficiency": 0.7875301206542489
+            }
+          }
+        },
+        "weak": {
+          "grid_size": 128,
+          "cells_per_gpu_at_four_ranks": 2097152,
+          "max_grid_size": 64,
+          "input_sha256": {
+            "1": "008a7ab74ee38a7a995690c3f326834761f89e374a61ec654b59bb3527a0d868",
+            "2": "bd6b16ecd54d2490c534fb93b1d134c7ce9b024b6377d4bb168a06a2b9bc0049",
+            "4": "270eba6f806806757a039383201260aa1e664ca21a0c1db3f1c026222a2e1ccf"
+          },
+          "y_slab_owners": {
+            "1": [
+              0
+            ],
+            "2": [
+              0,
+              1
+            ],
+            "4": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "runs": [
+            {
+              "gpus": 1,
+              "repeat": 1,
+              "sec_per_step": 0.0012558277,
+              "elapsed_max_s": 0.062791385,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/1gpu-r1/run.log",
+              "log_sha256": "a2b64939dc8f4f21a3e2baff5f1aec65a9b19b8af6da7fd607e7190b525bac30"
+            },
+            {
+              "gpus": 2,
+              "repeat": 1,
+              "sec_per_step": 0.00119869742,
+              "elapsed_max_s": 0.059934871,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/2gpu-r1/run.log",
+              "log_sha256": "345c6bea0d5d3686a2896c8e95f710daa838430439b9b17128144b2edc8b99fc"
+            },
+            {
+              "gpus": 4,
+              "repeat": 1,
+              "sec_per_step": 0.00120534524,
+              "elapsed_max_s": 0.060267262,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/4gpu-r1/run.log",
+              "log_sha256": "fec275a37ec5ff790f1b4e45bc2b8baa3d941026610efd16aefc96d4ebb4b15e"
+            },
+            {
+              "gpus": 4,
+              "repeat": 2,
+              "sec_per_step": 0.00120984656,
+              "elapsed_max_s": 0.060492328,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/4gpu-r2/run.log",
+              "log_sha256": "d4d315f40126794f98d67f18cb725243caf0ffe9e917df2d79c2ce8721fbec55"
+            },
+            {
+              "gpus": 2,
+              "repeat": 2,
+              "sec_per_step": 0.0011630024,
+              "elapsed_max_s": 0.05815012,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/2gpu-r2/run.log",
+              "log_sha256": "1e972fd2e965973ac433b6403e337226282d7b35acceb65a8ba71afb9d85e232"
+            },
+            {
+              "gpus": 1,
+              "repeat": 2,
+              "sec_per_step": 0.00112827612,
+              "elapsed_max_s": 0.056413806,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/1gpu-r2/run.log",
+              "log_sha256": "c31cf2603eaf4168dd75ce8f726c4ac5ca9321dd4ed02eaeb82fb5c7bbdbae36"
+            },
+            {
+              "gpus": 1,
+              "repeat": 3,
+              "sec_per_step": 0.00100246654,
+              "elapsed_max_s": 0.050123327,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/1gpu-r3/run.log",
+              "log_sha256": "6371093fffbeefbc05e1c1bbead4d6bdc7f57c67b312661ec344d59b7312aa50"
+            },
+            {
+              "gpus": 2,
+              "repeat": 3,
+              "sec_per_step": 0.00120726062,
+              "elapsed_max_s": 0.060363031,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/2gpu-r3/run.log",
+              "log_sha256": "5656bfb3afe605b0dee57c51f043ab1f4469cb133da8f05ec541a27c6045f65e"
+            },
+            {
+              "gpus": 4,
+              "repeat": 3,
+              "sec_per_step": 0.00117950782,
+              "elapsed_max_s": 0.058975391,
+              "log": "/tmp/lbm3d-duct-scaling-128-r3-20261202/weak/4gpu-r3/run.log",
+              "log_sha256": "1ff89c80d68105fdcc9fd3d31e0e1330ce92f7800f1e4f656388f712d16e9d80"
+            }
+          ],
+          "summary": {
+            "1": {
+              "median_sec_per_step": 0.00112827612,
+              "efficiency": 1.0
+            },
+            "2": {
+              "median_sec_per_step": 0.00119869742,
+              "efficiency": 0.9412518131556503
+            },
+            "4": {
+              "median_sec_per_step": 0.00120534524,
+              "efficiency": 0.9360605431187501
+            }
+          }
+        }
+      }
+    },
+    "256": {
+      "status": "passed",
+      "solver_sha256": "aef7f10bcb1df996871bfeb22752bc4e80a41a10ef56f3a11d47afc9d0edea53",
+      "preprocess_sha256": "39a672e0c6bca7c985cce7a01e39b41eda4141d323dca4b919834a60f114b964",
+      "warmup_steps": 10,
+      "timed_steps": 50,
+      "modes": {
+        "strong": {
+          "grid_size": 256,
+          "cells_per_gpu_at_four_ranks": 16777216,
+          "max_grid_size": 64,
+          "input_sha256": {
+            "1": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885",
+            "2": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885",
+            "4": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885"
+          },
+          "y_slab_owners": {
+            "1": [
+              0
+            ],
+            "2": [
+              0,
+              1
+            ],
+            "4": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "runs": [
+            {
+              "gpus": 1,
+              "repeat": 1,
+              "sec_per_step": 0.03071627812,
+              "elapsed_max_s": 1.535813906,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/1gpu-r1/run.log",
+              "log_sha256": "adebbfc8b69d1d92c86898db543b35f666e3a1c7ee71d0dcdbf235a45db6c712"
+            },
+            {
+              "gpus": 2,
+              "repeat": 1,
+              "sec_per_step": 0.0161785209,
+              "elapsed_max_s": 0.808926045,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/2gpu-r1/run.log",
+              "log_sha256": "59c078debb62060023c06dead14e35e32b0d56e697c3f1a2baf5391e1c99ae93"
+            },
+            {
+              "gpus": 4,
+              "repeat": 1,
+              "sec_per_step": 0.00855109058,
+              "elapsed_max_s": 0.427554529,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/4gpu-r1/run.log",
+              "log_sha256": "0ddd03374a99eaf713b01508848ff42eeb05ac2527cf05a54c89d6a703ab25a2"
+            },
+            {
+              "gpus": 4,
+              "repeat": 2,
+              "sec_per_step": 0.00845316622,
+              "elapsed_max_s": 0.422658311,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/4gpu-r2/run.log",
+              "log_sha256": "5b2daf131cfc489703d583cea14e0f287005eaa2d77054b5561af42ce9ccb03d"
+            },
+            {
+              "gpus": 2,
+              "repeat": 2,
+              "sec_per_step": 0.01617115032,
+              "elapsed_max_s": 0.808557516,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/2gpu-r2/run.log",
+              "log_sha256": "ee6d8ee5e1d4f9b24687337328e82edaa2e973498c56f45c054f6035e7c6cb21"
+            },
+            {
+              "gpus": 1,
+              "repeat": 2,
+              "sec_per_step": 0.03070080772,
+              "elapsed_max_s": 1.535040386,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/1gpu-r2/run.log",
+              "log_sha256": "c4ac052ed015af88528dd26cd1fa2e73399f805a784d3b76a3c48ae520177a4e"
+            },
+            {
+              "gpus": 1,
+              "repeat": 3,
+              "sec_per_step": 0.03083538506,
+              "elapsed_max_s": 1.541769253,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/1gpu-r3/run.log",
+              "log_sha256": "3b801fd2d89c7e07d4377125387eafeff83d4eeceed723f8e4a799d910b742fe"
+            },
+            {
+              "gpus": 2,
+              "repeat": 3,
+              "sec_per_step": 0.0161499115,
+              "elapsed_max_s": 0.807495575,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/2gpu-r3/run.log",
+              "log_sha256": "3403bb33900f9b06f74890f6d0675c359605c2f73c18da83b9411094c17f9bdd"
+            },
+            {
+              "gpus": 4,
+              "repeat": 3,
+              "sec_per_step": 0.0084077105,
+              "elapsed_max_s": 0.420385525,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/strong/4gpu-r3/run.log",
+              "log_sha256": "f0047a708e1c10cd147bc9a5f354db4b1b2a17b0c0f545a018b246cfe2fe017e"
+            }
+          ],
+          "summary": {
+            "1": {
+              "median_sec_per_step": 0.03071627812,
+              "efficiency": 1.0
+            },
+            "2": {
+              "median_sec_per_step": 0.01617115032,
+              "efficiency": 0.9497245870632658
+            },
+            "4": {
+              "median_sec_per_step": 0.00845316622,
+              "efficiency": 0.9084252373780957
+            }
+          }
+        },
+        "weak": {
+          "grid_size": 256,
+          "cells_per_gpu_at_four_ranks": 16777216,
+          "max_grid_size": 64,
+          "input_sha256": {
+            "1": "097d997ae5c6899f6316527826e4af2472b15385790e5112e59118c67a6d822f",
+            "2": "23ecf7e53276e86adaf2c82f237ce667dcd14a057da93c461d3c195f90432738",
+            "4": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885"
+          },
+          "y_slab_owners": {
+            "1": [
+              0
+            ],
+            "2": [
+              0,
+              1
+            ],
+            "4": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "runs": [
+            {
+              "gpus": 1,
+              "repeat": 1,
+              "sec_per_step": 0.00776727266,
+              "elapsed_max_s": 0.388363633,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/1gpu-r1/run.log",
+              "log_sha256": "6be05253108eef2304f10e7c70214185c50f2d3c53517b8609eb4195439b36b8"
+            },
+            {
+              "gpus": 2,
+              "repeat": 1,
+              "sec_per_step": 0.0084148325,
+              "elapsed_max_s": 0.420741625,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/2gpu-r1/run.log",
+              "log_sha256": "304bb78334f8169e1693d7a6b99b66bda45a2b1105d8c6928bead5e20754c25a"
+            },
+            {
+              "gpus": 4,
+              "repeat": 1,
+              "sec_per_step": 0.00878141702,
+              "elapsed_max_s": 0.439070851,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/4gpu-r1/run.log",
+              "log_sha256": "da5cd9db02bddacde65d557d1dc53cf0e25724de7899efb21748f2c0bcc07b7a"
+            },
+            {
+              "gpus": 4,
+              "repeat": 2,
+              "sec_per_step": 0.00841710346,
+              "elapsed_max_s": 0.420855173,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/4gpu-r2/run.log",
+              "log_sha256": "c775592dea8a7a0937b84f35f61d13a6b6c6bb66ea105374cdc8f6eabda3e0a5"
+            },
+            {
+              "gpus": 2,
+              "repeat": 2,
+              "sec_per_step": 0.00847212898,
+              "elapsed_max_s": 0.423606449,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/2gpu-r2/run.log",
+              "log_sha256": "b167513d120a1185788780b7a673a5111a1dd4e860b8aba5e793c32ed64e15e7"
+            },
+            {
+              "gpus": 1,
+              "repeat": 2,
+              "sec_per_step": 0.00770059506,
+              "elapsed_max_s": 0.385029753,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/1gpu-r2/run.log",
+              "log_sha256": "7478099d572a391583a3b973de6ad87586c42bf318dbfbd52525223ff9f57c1f"
+            },
+            {
+              "gpus": 1,
+              "repeat": 3,
+              "sec_per_step": 0.00774936306,
+              "elapsed_max_s": 0.387468153,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/1gpu-r3/run.log",
+              "log_sha256": "a49fb2a8374aca2a1ec84c27c2c45a8103c8975a75d724875968b9c9364d049f"
+            },
+            {
+              "gpus": 2,
+              "repeat": 3,
+              "sec_per_step": 0.00883857276,
+              "elapsed_max_s": 0.441928638,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/2gpu-r3/run.log",
+              "log_sha256": "9c32c3e141c9207865f2619a891f0fd0f00fa920614063770c8162681f8c94b6"
+            },
+            {
+              "gpus": 4,
+              "repeat": 3,
+              "sec_per_step": 0.00846841704,
+              "elapsed_max_s": 0.423420852,
+              "log": "/tmp/lbm3d-duct-scaling-256-r3-20261202/weak/4gpu-r3/run.log",
+              "log_sha256": "b65e61abbc6f425728f42a3d87a8139b72718c351f6d6ab9d8d04162aa9d6464"
+            }
+          ],
+          "summary": {
+            "1": {
+              "median_sec_per_step": 0.00774936306,
+              "efficiency": 1.0
+            },
+            "2": {
+              "median_sec_per_step": 0.00847212898,
+              "efficiency": 0.9146889852944614
+            },
+            "4": {
+              "median_sec_per_step": 0.00846841704,
+              "efficiency": 0.9150899186230913
+            }
+          }
+        }
+      }
+    },
+    "512-weak": {
+      "status": "passed",
+      "solver_sha256": "aef7f10bcb1df996871bfeb22752bc4e80a41a10ef56f3a11d47afc9d0edea53",
+      "preprocess_sha256": "39a672e0c6bca7c985cce7a01e39b41eda4141d323dca4b919834a60f114b964",
+      "warmup_steps": 10,
+      "timed_steps": 50,
+      "modes": {
+        "weak": {
+          "grid_size": 512,
+          "cells_per_gpu_at_four_ranks": 134217728,
+          "max_grid_size": 64,
+          "input_sha256": {
+            "1": "fc4bc433cf9f1de4196e9ea1994c58527a985e0f582dc5245b53ac571b459c36",
+            "2": "565f4aad895a17a92836b58ab68b5cdd85f7ea7d72efa9d28f166de4c95fa862",
+            "4": "e011d7a873fcd5015e6c11451eb69632e342fe7de7a42f465f6442c5b5284931"
+          },
+          "y_slab_owners": {
+            "1": [
+              0
+            ],
+            "2": [
+              0,
+              1
+            ],
+            "4": [
+              0,
+              1,
+              2,
+              3
+            ]
+          },
+          "runs": [
+            {
+              "gpus": 1,
+              "repeat": 1,
+              "sec_per_step": 0.06086693158,
+              "elapsed_max_s": 3.043346579,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/1gpu-r1/run.log",
+              "log_sha256": "9ef7048dfc34ca02482f79f24c1c134c312f082fe6477ce05a5978d27fb831c5"
+            },
+            {
+              "gpus": 2,
+              "repeat": 1,
+              "sec_per_step": 0.06374097976,
+              "elapsed_max_s": 3.187048988,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/2gpu-r1/run.log",
+              "log_sha256": "55b7ec0f62707b8dfaee93491c2323e355cd81c1932c71b0976684789e40924e"
+            },
+            {
+              "gpus": 4,
+              "repeat": 1,
+              "sec_per_step": 0.0643501463,
+              "elapsed_max_s": 3.217507315,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/4gpu-r1/run.log",
+              "log_sha256": "fb99155db4ef9164a318ad6370adab443322c5b860b8949ab5fae59caa548fec"
+            },
+            {
+              "gpus": 4,
+              "repeat": 2,
+              "sec_per_step": 0.06436480842,
+              "elapsed_max_s": 3.218240421,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/4gpu-r2/run.log",
+              "log_sha256": "d62745797ecc1696ee592fea29b4ce14761d15dcadbdd4547513eb5d55933fc0"
+            },
+            {
+              "gpus": 2,
+              "repeat": 2,
+              "sec_per_step": 0.06377820106,
+              "elapsed_max_s": 3.188910053,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/2gpu-r2/run.log",
+              "log_sha256": "9e5219d0bc21dadb320626d211eb93f86803844f7247a8b5569303e25ba65597"
+            },
+            {
+              "gpus": 1,
+              "repeat": 2,
+              "sec_per_step": 0.06085991976,
+              "elapsed_max_s": 3.042995988,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/1gpu-r2/run.log",
+              "log_sha256": "1b99d497522ac247d7c6367d33b2847f83f1cada044f54a330f39b78a1db5e2f"
+            },
+            {
+              "gpus": 1,
+              "repeat": 3,
+              "sec_per_step": 0.06088305656,
+              "elapsed_max_s": 3.044152828,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/1gpu-r3/run.log",
+              "log_sha256": "301275dccd5ffbf23a3ead408de2962606ee01a142f7053e83553934693b7c02"
+            },
+            {
+              "gpus": 2,
+              "repeat": 3,
+              "sec_per_step": 0.06301619922,
+              "elapsed_max_s": 3.150809961,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/2gpu-r3/run.log",
+              "log_sha256": "e64376ce6ae6283fc20f9c9827d44967ea291c78b58a2d7c9fb39fa0ae60a1b1"
+            },
+            {
+              "gpus": 4,
+              "repeat": 3,
+              "sec_per_step": 0.06442868954,
+              "elapsed_max_s": 3.221434477,
+              "log": "/tmp/lbm3d-duct-scaling-512-weak-r3-20261202/weak/4gpu-r3/run.log",
+              "log_sha256": "89ffd919d6467a99b60056a03f34cdf9525c7dae1777c241beec17e64005874b"
+            }
+          ],
+          "summary": {
+            "1": {
+              "median_sec_per_step": 0.06086693158,
+              "efficiency": 1.0
+            },
+            "2": {
+              "median_sec_per_step": 0.06374097976,
+              "efficiency": 0.9549105114037865
+            },
+            "4": {
+              "median_sec_per_step": 0.06436480842,
+              "efficiency": 0.9456554454854383
+            }
+          }
+        }
+      }
+    }
+  }
+}
