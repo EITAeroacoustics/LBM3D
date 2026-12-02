@@ -106,6 +106,7 @@ void LBM3D::AdvanceOneStep() {
                    << std::endl;
   }
 
+  // AdvanceAA includes Guo forcing in the collision when body force is set.
   AdvanceAA();
   m_time += m_dt;
   ++m_step;

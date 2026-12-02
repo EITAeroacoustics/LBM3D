@@ -67,9 +67,6 @@ void Driver::Run(std::function<void(LBM3D const&)> const& after_step) {
               << " TIME = " << m_solver.Time() << " DT = " << dt << '\n';
     }
 
-    if (reached_stop_time) {
-      break;
-    }
     if (reached_wall_limit) {
       Print() << "LBM wall time limit reached after " << elapsed
               << " s at step " << step << '\n';

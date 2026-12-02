@@ -6,8 +6,7 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
-option(LBM_BUILD_TGV "Build the TGV example and its validation executables" ON)
-option(LBM_BUILD_SQUARE_DUCT "Build the forced square-duct validation case" ON)
+option(LBM_BUILD_CASES "Build the TGV and square-duct cases" ON)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -91,7 +90,7 @@ add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
-if (LBM_BUILD_TGV)
+if (LBM_BUILD_CASES)
     option(LBM_TIMING "Measure synchronized solver steps 11-60" OFF)
     add_library(lbm3d_tgv3d_case STATIC
         Benchmarks/TGV3D/CaseDefinition.cpp)
@@ -123,9 +122,6 @@ if (LBM_BUILD_TGV)
         Benchmarks/TGV3D/field_bits_mpi.cpp)
     target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_case)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
-endif ()
-
-if (LBM_BUILD_SQUARE_DUCT)
     add_executable(lbm3d_square_duct
         Benchmarks/SquareDuct/main.cpp
         Benchmarks/SquareDuct/CaseDefinition.cpp)

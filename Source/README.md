@@ -11,7 +11,7 @@
 | `LBM3D/D3Q19.H`、`Equilibrium.H`、`Moments.H` | 固定速度集、平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H` | 只读物理分布函数访问与按需宏观量计算 |
 | `LBM3D/BodyForce.H` | 均匀体积力接口、半步动量修正和 Guo 力项 |
-| `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；单次 GPU 推进内完成 BGK 更新 |
+| `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；体积力非零时在 BGK 碰撞中加入 Guo 力项 |
 | `LBM3D/HaloExchange.cpp`、`Internal/HaloExchange.H` | 内部通信计划、一层紧凑界面交换与奇步反向散布 |
 | `LBM3D/WallBoundary.cpp`、`Internal/WallBoundary.H` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
 | `LBM3D/CaseDefinition.H` | 组合案例的初始条件、逐面边界条件和均匀体积力密度 |
@@ -46,7 +46,7 @@ cmake --build build/lbm3d --parallel 4
 build/lbm3d/lbm3d Benchmarks/TGV3D/inputs_physics_64
 ```
 
-独立案例可先用 `-DLBM_BUILD_TGV=OFF -DLBM_BUILD_SQUARE_DUCT=OFF` 只构建核心，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。默认同时构建 TGV 和方管案例。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
+独立案例可先用 `-DLBM_BUILD_CASES=OFF` 只构建核心，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。默认同时构建 TGV 和方管案例。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
 
 ```cmake
 find_package(LBM3D 0.1 CONFIG REQUIRED)
