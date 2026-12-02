@@ -37,6 +37,30 @@ def linear_scatter(
     }
 
 
+def velocity_scatter(
+    overlaps: dict[str, Fraction],
+    velocities: dict[str, Fraction],
+    mean_population: Fraction,
+    density: Fraction,
+    weight: Fraction,
+    outgoing_tangent_direction: int,
+) -> dict[str, Fraction]:
+    volume = sum(overlaps.values())
+    mean_velocity = sum(overlaps[cell] * velocities[cell] for cell in overlaps) / volume
+    coefficient = (
+        3
+        * density
+        * weight
+        * outgoing_tangent_direction
+        * (1 + 3 * outgoing_tangent_direction * mean_velocity)
+    )
+    return {
+        cell: overlap
+        * (mean_population + coefficient * (velocities[cell] - mean_velocity))
+        for cell, overlap in overlaps.items()
+    }
+
+
 def zero_wall_gradient(
     overlaps: dict[str, Fraction],
     distances: dict[str, Fraction],
@@ -150,6 +174,42 @@ class SurfelContract(unittest.TestCase):
             },
         )
         self.assertEqual(gradient, (Fraction(1, 10), Fraction(0), Fraction(0)))
+
+    def test_velocity_scatter_keeps_mass_for_nonuniform_velocity(self) -> None:
+        overlaps = {"near": Fraction(1, 4), "far": Fraction(3, 4)}
+        velocities = {"near": Fraction(1, 50), "far": Fraction(3, 50)}
+        mean_population = Fraction(1, 36)
+        returned = velocity_scatter(
+            overlaps, velocities, mean_population, Fraction(1), Fraction(1, 36), 1
+        )
+        self.assertEqual(
+            returned,
+            {"near": Fraction(1793, 288000), "far": Fraction(2069, 96000)},
+        )
+        self.assertEqual(sum(returned.values()), mean_population)
+        self.assertGreater(returned["far"] / overlaps["far"], mean_population)
+        self.assertLess(returned["near"] / overlaps["near"], mean_population)
+        reverse = velocity_scatter(
+            overlaps,
+            {cell: -value for cell, value in velocities.items()},
+            mean_population,
+            Fraction(1),
+            Fraction(1, 36),
+            -1,
+        )
+        self.assertEqual(reverse, returned)
+        uniform = velocity_scatter(
+            overlaps,
+            {"near": Fraction(1, 50), "far": Fraction(1, 50)},
+            mean_population,
+            Fraction(1),
+            Fraction(1, 36),
+            1,
+        )
+        self.assertEqual(
+            uniform,
+            {cell: overlap * mean_population for cell, overlap in overlaps.items()},
+        )
 
     def test_aa_physical_slot_mapping(self) -> None:
         # D3Q19 q=1 is +x and its opposite is q=2.
