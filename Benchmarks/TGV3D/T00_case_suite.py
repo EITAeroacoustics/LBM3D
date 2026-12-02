@@ -25,11 +25,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     chosen = args.checks.split(",")
-    if (
-        not chosen
-        or len(chosen) != len(set(chosen))
-        or any(check not in CHECKS for check in chosen)
-    ):
+    if len(chosen) != len(set(chosen)) or any(check not in CHECKS for check in chosen):
         parser.error("--checks must name each supported check at most once")
     preprocess = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)

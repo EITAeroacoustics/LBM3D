@@ -17,15 +17,15 @@ def metric(
     row = (
         f"LBM_METRICS step={step} time={step} cells={CELLS} "
         f"mean_rho={mean_rho} mean_kinetic=0.00001 "
-        "init_linf=0 nonfinite=0"
+        "nonfinite=0"
     )
     return row + (" min_rho=0.999 min_f=" + min_f if minima else "")
 
 
 def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
     rows = [
-        "LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 f_bytes=8 "
-        "f_representation=physical "
+        "LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 f_bytes=4 "
+        "f_representation=rest_deviation "
         "macro_ncomp=0 macro_ngrow=0",
         "LBM STEP 1 ends. TIME = 1",
     ]
@@ -44,11 +44,6 @@ def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
             metric(steps, minima=final_minima),
         )
     )
-    if not final_minima:
-        rows.extend(
-            f"FIELD_SUMMARY lev=0 comp={q} sum=1 norm2=1 min=0.01 max=1 hash0=1 hash1=1"
-            for q in (0, *range(6, 25))
-        )
     rows.extend(
         (
             "[The         Arena] max space (MB) allocated spread across MPI: "
@@ -63,13 +58,17 @@ def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
 
 class CapacityParserTest(unittest.TestCase):
     def assess(self, output: str, steps: int, online: bool) -> dict:
-        return assess_log(output, N, steps, 1.0e-8, 8, online, 8)
+        return assess_log(output, N, steps, 1.0e-8, online)
 
-    def test_pilot_accepts_final_scalar_and_field_summary(self):
-        result = self.assess(log(10, online=False, final_minima=False), 10, False)
+    def test_pilot_accepts_final_scalar_metrics(self):
+        result = self.assess(log(10, online=False), 10, False)
         self.assertEqual(result["status"], "passed")
         self.assertEqual(result["final_min_f"], 0.01)
         self.assertEqual(result["arena_max_used_mb"], 30000)
+
+    def test_missing_final_minima_are_incomplete(self):
+        result = self.assess(log(10, online=False, final_minima=False), 10, False)
+        self.assertEqual(result["status"], "incomplete")
 
     def test_sustained_accepts_online_diagnostics(self):
         result = self.assess(log(100, online=True), 100, True)
@@ -133,20 +132,20 @@ class CapacityParserTest(unittest.TestCase):
 
     def test_distribution_width_mismatch_fails(self):
         output = log(100, online=True).replace(
-            "f_bytes=8 f_representation=physical",
             "f_bytes=4 f_representation=rest_deviation",
+            "f_bytes=8 f_representation=physical",
         )
         self.assertEqual(self.assess(output, 100, True)["status"], "failed")
         self.assertEqual(
-            assess_log(output, N, 100, 1.0e-8, 8, True, 4)["status"], "passed"
+            assess_log(output, N, 100, 1.0e-8, True, 8)["status"], "passed"
         )
 
-    def test_repeated_matching_precision_is_valid(self):
+    def test_repeated_precision_row_fails(self):
         output = log(100, online=True).replace(
             "LBM_PRECISION real_bytes=8",
             "LBM_PRECISION real_bytes=8\nLBM_PRECISION real_bytes=8",
         )
-        self.assertEqual(self.assess(output, 100, True)["status"], "passed")
+        self.assertEqual(self.assess(output, 100, True)["status"], "failed")
 
     def test_missing_arena_is_incomplete(self):
         output = log(100, online=True)

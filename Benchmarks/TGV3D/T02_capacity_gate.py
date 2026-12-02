@@ -1,7 +1,7 @@
 """Probe the 536^3 TGV capacity target on one GPU without field output.
 
 Run a ten-step pilot, then a fresh process for at least 100 steps with the
-same binary. The final LBM_METRICS/FIELD_SUMMARY diagnostics check the pilot.
+same binary. LBM_METRICS checks density and population health in both runs.
 For the long run, LBM_METRICS must also appear during time stepping and carry
 min_rho and min_f; missing online evidence is reported as incomplete.
 """
@@ -32,7 +32,6 @@ STORAGE = re.compile(
     r"macro_ncomp=(\d+) macro_ngrow=(\d+)$",
     re.M,
 )
-FIELD = re.compile(r"^FIELD_SUMMARY (.+)$", re.M)
 ARENA = re.compile(
     r"\[The\s+Arena\]\s+(?:max space \(MB\) {kind}\s+spread across MPI|"
     r"space {kind}\s+\(MB\)):\s*\[?(\d+)"
@@ -86,7 +85,6 @@ def assess_log(
     n: int,
     steps: int,
     mass_rel_tol: float,
-    real_bytes: int,
     require_online: bool,
     distribution_bytes: int = 4,
 ) -> dict:
@@ -105,8 +103,8 @@ def assess_log(
     precision = PRECISION.findall(log)
     if not precision:
         missing.append("LBM_PRECISION row")
-    elif any(int(width) != real_bytes for width in precision):
-        problems.append(f"Real width differs from expected {real_bytes} bytes")
+    elif precision != ["8"]:
+        problems.append("expected one FP64 arithmetic precision row")
 
     storage_rows = STORAGE.findall(log)
     if not storage_rows:
@@ -176,25 +174,9 @@ def assess_log(
     if metrics and any(abs(row["mean_rho"] - 1.0) > mass_rel_tol for row in metrics):
         problems.append("LBM_METRICS mass drift exceeds tolerance")
 
-    minima = {}
-    for match in FIELD.finditer(log):
-        row = pairs(match.group(1))
-        try:
-            level = int(row["lev"])
-            component = int(row["comp"])
-            minimum = finite(row["min"])
-            maximum = finite(row["max"])
-            if level != 0 or component in minima or minimum > maximum:
-                problems.append("invalid FIELD_SUMMARY component")
-            minima[component] = minimum
-        except (KeyError, ValueError) as error:
-            problems.append(f"invalid FIELD_SUMMARY row: {error}")
     final_metric = metrics[-1] if metrics and metric_steps[-1] == steps else {}
     if not ("min_rho" in final_metric and "min_f" in final_metric):
-        if not {0, *range(6, 25)}.issubset(minima):
-            missing.append("final density and D3Q19 population minima")
-        elif minima[0] <= 0.0 or min(minima[q] for q in range(6, 25)) <= 0.0:
-            problems.append("nonpositive final density or population")
+        missing.append("final density and D3Q19 population minima")
 
     online_steps = [
         int(row["step"])
@@ -228,10 +210,8 @@ def assess_log(
         "online_metric_steps": online_steps,
         "amrex_version": amrex.group(1) if amrex else None,
         "storage": storage_rows,
-        "final_min_rho": final_metric.get("min_rho", minima.get(0)),
-        "final_min_f": final_metric.get(
-            "min_f", min((minima[q] for q in range(6, 25) if q in minima), default=None)
-        ),
+        "final_min_rho": final_metric.get("min_rho"),
+        "final_min_f": final_metric.get("min_f"),
         "arena_max_allocated_mb": allocated,
         "arena_max_used_mb": used,
     }
@@ -270,8 +250,7 @@ def run_stage(
     gpu_index: int,
     binary_hash: str,
     mass_rel_tol: float,
-    real_bytes: int,
-    distribution_bytes: int = 8,
+    distribution_bytes: int = 4,
     max_grid_size: int = 64,
     arena_init_size: int | None = None,
 ) -> dict:
@@ -290,11 +269,7 @@ def run_stage(
     )
     overrides = {
         "max_step": str(steps),
-        "amr.n_cell": f"{n} {n} {n}",
         "amr.max_grid_size": str(max_grid_size),
-        "amr.blocking_factor_x": "8",
-        "amr.blocking_factor_y": "8",
-        "amr.blocking_factor_z": "8",
     }
     input_text = settings(inputs.read_text(), overrides)
     if arena_init_size is not None:
@@ -321,7 +296,6 @@ def run_stage(
         f"package.path={package}",
         f"max_step={steps}",
         f"lbm3d.metrics_interval={max(1, steps // 2)}",
-        "lbm3d.field_summary=1",
         f"lbm3d.progress_interval={max(1, steps // 2)}",
     ]
     log_path = directory / "run.log"
@@ -351,7 +325,6 @@ def run_stage(
         n,
         steps,
         mass_rel_tol,
-        real_bytes,
         require_online=stage == "sustained",
         distribution_bytes=distribution_bytes,
     )
@@ -408,12 +381,12 @@ def main() -> None:
     parser.add_argument("--n", type=int, default=536)
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--gpu-index", type=int, default=0)
-    parser.add_argument("--real-bytes", type=int, choices=(4, 8), default=8)
     parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=4)
     parser.add_argument("--max-grid-size", type=int, default=64)
     parser.add_argument(
         "--arena-init-size",
         type=int,
+        default=0,
         help="AMReX initial GPU arena size in bytes; 0 disables preallocation",
     )
     parser.add_argument("--mass-rel-tol", type=float, default=1.0e-8)
@@ -461,7 +434,7 @@ def main() -> None:
         "resident_macro_components": 0,
         "storage": "aa",
         "online_metric_interval": "half the run length",
-        "real_bytes_expected": args.real_bytes,
+        "real_bytes_expected": 8,
         "distribution_bytes_expected": args.f_bytes,
         "mass_relative_tolerance": args.mass_rel_tol,
         "binary": str(binary),
@@ -490,7 +463,6 @@ def main() -> None:
             args.gpu_index,
             binary_hash,
             args.mass_rel_tol,
-            args.real_bytes,
             args.f_bytes,
             args.max_grid_size,
             args.arena_init_size,

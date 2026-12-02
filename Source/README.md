@@ -109,4 +109,4 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 输入需要与案例边界配置相符的三轴 `geometry.is_periodic`、三向等距网格，以及 `max_step`、`stop_time` 或正值 `lbm3d.wall_time_limit_s` 至少一种停止条件。`physics.nu` 是运动黏度；缺省值为 `1.4e-5 m²/s`，约对应 [NASA 标准海平面空气在 15 °C 的密度和动力黏度](https://www.grc.nasa.gov/www/BGH/airprop.html)之比。当前数值约定 `dt=dx`，因此只有空间和时间单位与此约定一致时，缺省值才表示该空气物性；其他尺度应显式设置换算后的 `physics.nu`。TGV 和方管验收输入继续显式给出各自的 `physics.nu`。方管案例另需 `duct.force_y`。`max_step=0` 可只执行初始化；`stop_time` 在完成某一步且该步物理时间达到目标时停止。`lbm3d.wall_time_limit_s` 默认为 0（不启用壁钟停止），普通案例无需设置；`lbm3d.progress_interval` 控制问题无关的步数日志间隔，默认 100。
 
-求解器检查网格间距、松弛时间、力密度及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`，当前 TGV 摘要程序从分布函数归约质量并检查案例判据。TGV 另有 `tgv.U0`，摘要程序的 `lbm3d.tgv_metrics_interval` 控制在线指标。当前体积力限于恒定均匀力密度；没有其他非周期边界、重网格、重启或求解结果全场输出。
+求解器检查网格间距、松弛时间、力密度及初始状态的有限性与正密度；状态读取接口须在 `InitData()` 后使用。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`；求解器程序用 `lbm3d.metrics_interval` 控制在线标量诊断。TGV 初始场使用 `tgv.U0`。当前体积力限于恒定均匀力密度；没有其他非周期边界、重网格、重启或求解结果全场输出。

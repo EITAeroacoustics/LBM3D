@@ -24,10 +24,8 @@ public:
 
 private:
   void
-  MakeNewLevelFromScratch(int lev, amrex::Real, amrex::BoxArray const& boxes,
+  MakeNewLevelFromScratch(int, amrex::Real, amrex::BoxArray const& boxes,
                           amrex::DistributionMapping const& mapping) override {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(lev == 0,
-                                     "Case packages support one grid level.");
     m_boxes = boxes;
     m_mapping = mapping;
   }

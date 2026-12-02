@@ -28,10 +28,10 @@ python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
   build/lbm3d/lbm3d Benchmarks/TGV3D /path/to/new-capacity-run \
   --preprocess build/lbm3d/lbm3d_preprocess \
   --min-n 576 --max-n 600 --step-n 8 --steps 100 \
-  --arena-init-size 0 --max-grid-size 64
+  --max-grid-size 64
 ```
 
-`amrex.the_arena_init_size=0` 只关闭初始预申请，运行时 Arena 仍按需分配。容量结果只界定给定网格、分块、步数、设备与内存占用。2026-11-30 工作站的已验收上限如下，原始记录见 [容量数据](capacity_limits_20261130.json)：
+容量脚本默认设置 `amrex.the_arena_init_size=0`，只关闭初始预申请，运行时 Arena 仍按需分配。容量测试只请求在线标量，不做最终 23 项整场摘要。容量结果只界定给定网格、分块、步数、设备与内存占用。2026-11-30 工作站的已验收上限如下，原始记录见 [容量数据](capacity_limits_20261130.json)：
 
 | 存储 | `max_grid_size` | 最大通过规模 | 峰值显存 | 下一档 |
 | --- | ---: | ---: | ---: | --- |

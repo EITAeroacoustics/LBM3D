@@ -63,6 +63,7 @@ def main() -> None:
     parser.add_argument(
         "--arena-init-size",
         type=int,
+        default=0,
         help="AMReX initial GPU arena size in bytes; use 0 for capacity search",
     )
     parser.add_argument(
@@ -174,7 +175,6 @@ def main() -> None:
                     args.gpu_index,
                     binary_hash,
                     args.mass_rel_tol,
-                    8,
                     args.f_bytes,
                     args.max_grid_size,
                     args.arena_init_size,
