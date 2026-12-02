@@ -79,8 +79,8 @@ void AddUnique(std::vector<Point3>& points, Point3 const& candidate,
   points.push_back(candidate);
 }
 
-Polyhedron ClipVolumePlane(Polyhedron const& faces, int axis, double position,
-                           double sign, double tolerance) {
+Polyhedron ClipVolumePlane(Polyhedron const& faces, Point3 const& inward_normal,
+                           double offset, double tolerance) {
   Polyhedron clipped_faces;
   std::vector<Point3> cap_points;
   bool has_inside = false;
@@ -88,9 +88,9 @@ Polyhedron ClipVolumePlane(Polyhedron const& faces, int axis, double position,
   for (auto const& face : faces) {
     std::vector<Point3> clipped;
     Point3 previous = face.back();
-    double previous_distance = sign * (previous[axis] - position);
+    double previous_distance = Dot(inward_normal, previous) - offset;
     for (Point3 const& current : face) {
-      double const current_distance = sign * (current[axis] - position);
+      double const current_distance = Dot(inward_normal, current) - offset;
       has_inside = has_inside || current_distance > 0.0;
       has_outside = has_outside || current_distance < 0.0;
       if ((previous_distance < 0.0) != (current_distance < 0.0)) {
@@ -130,10 +130,10 @@ Polyhedron ClipVolumePlane(Polyhedron const& faces, int axis, double position,
     for (double& component : center) {
       component /= static_cast<double>(cap_points.size());
     }
-    Point3 normal{};
-    normal[axis] = -sign;
+    Point3 normal{-inward_normal[0], -inward_normal[1], -inward_normal[2]};
     Point3 basis_u{};
-    basis_u[(axis + 1) % 3] = 1.0;
+    basis_u[std::abs(normal[0]) < std::abs(normal[1]) ? 0 : 1] = 1.0;
+    basis_u = Cross(normal, basis_u);
     Point3 const basis_v = Cross(normal, basis_u);
     std::sort(cap_points.begin(), cap_points.end(),
               [&](Point3 const& a, Point3 const& b) {
@@ -157,6 +157,22 @@ double PolyhedronVolume(Polyhedron const& faces, Point3 const& origin) {
     }
   }
   return std::abs(six_volume) / 6.0;
+}
+
+Polyhedron VoxelFaces(VoxelBox const& box) {
+  auto const& lo = box.lower;
+  auto const& hi = box.upper;
+  Point3 const p000{lo[0], lo[1], lo[2]};
+  Point3 const p001{lo[0], lo[1], hi[2]};
+  Point3 const p010{lo[0], hi[1], lo[2]};
+  Point3 const p011{lo[0], hi[1], hi[2]};
+  Point3 const p100{hi[0], lo[1], lo[2]};
+  Point3 const p101{hi[0], lo[1], hi[2]};
+  Point3 const p110{hi[0], hi[1], lo[2]};
+  Point3 const p111{hi[0], hi[1], hi[2]};
+  return {{p000, p001, p011, p010}, {p100, p110, p111, p101},
+          {p000, p100, p101, p001}, {p010, p011, p111, p110},
+          {p000, p010, p110, p100}, {p001, p101, p111, p011}};
 }
 
 } // namespace
@@ -263,8 +279,36 @@ double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
   }
   double const tolerance = max_width * 1.0e-12;
   for (int d = 0; d < 3; ++d) {
-    faces = ClipVolumePlane(faces, d, voxel.lower[d], 1.0, tolerance);
-    faces = ClipVolumePlane(faces, d, voxel.upper[d], -1.0, tolerance);
+    Point3 inward_normal{};
+    inward_normal[d] = 1.0;
+    faces = ClipVolumePlane(faces, inward_normal, voxel.lower[d], tolerance);
+    inward_normal[d] = -1.0;
+    faces = ClipVolumePlane(faces, inward_normal, -voxel.upper[d], tolerance);
+    if (faces.empty()) {
+      return 0.0;
+    }
+  }
+  return PolyhedronVolume(faces, voxel.lower);
+}
+
+double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
+                              VoxelBox const& voxel) {
+  if (surface.empty()) {
+    return 0.0;
+  }
+  Polyhedron faces = VoxelFaces(voxel);
+  double max_width = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    max_width = std::max(max_width, voxel.upper[d] - voxel.lower[d]);
+  }
+  double const tolerance = max_width * 1.0e-12;
+  for (Triangle const& triangle : surface) {
+    Point3 const outward =
+        Cross(Subtract(triangle.vertices[1], triangle.vertices[0]),
+              Subtract(triangle.vertices[2], triangle.vertices[0]));
+    Point3 const inward{-outward[0], -outward[1], -outward[2]};
+    faces = ClipVolumePlane(faces, inward, Dot(inward, triangle.vertices[0]),
+                            tolerance);
     if (faces.empty()) {
       return 0.0;
     }

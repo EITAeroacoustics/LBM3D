@@ -35,6 +35,11 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
 double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
                                VoxelBox const& voxel);
 
+// Intersection volume for a closed, consistently outward-oriented convex
+// triangle mesh. General nonconvex solids require a separate method.
+double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
+                              VoxelBox const& voxel);
+
 } // namespace lbm3d::preprocess
 
 #endif

@@ -3,8 +3,10 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <vector>
 
 using lbm3d::preprocess::ClipTriangleToVoxel;
+using lbm3d::preprocess::ConvexSolidVoxelVolume;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::SweptSurfelVoxelOverlap;
 using lbm3d::preprocess::Triangle;
@@ -105,4 +107,26 @@ int main() {
 
   Triangle const outside{{{{2.0, 0.0, 0.0}, {2.0, 1.0, 0.0}, {2.0, 0.0, 1.0}}}};
   assert(ClipTriangleToVoxel(outside, unit).area == 0.0);
+
+  Point3 const origin{0.0, 0.0, 0.0};
+  Point3 const x{1.0, 0.0, 0.0};
+  Point3 const y{0.0, 1.0, 0.0};
+  Point3 const z{0.0, 0.0, 1.0};
+  std::vector<Triangle> const tetrahedron{
+      {{x, y, z}}, {{origin, y, x}}, {{origin, x, z}}, {{origin, z, y}}};
+  assert(Near(ConvexSolidVoxelVolume(tetrahedron, unit), 1.0 / 6.0));
+  VoxelBox const half{{0.0, 0.0, 0.0}, {0.5, 0.5, 0.5}};
+  assert(Near(ConvexSolidVoxelVolume(tetrahedron, half), 5.0 / 48.0));
+  double solid_volume = 0.0;
+  for (int i = 0; i < 2; ++i) {
+    for (int j = 0; j < 2; ++j) {
+      for (int k = 0; k < 2; ++k) {
+        VoxelBox const box{{0.5 * i, 0.5 * j, 0.5 * k},
+                           {0.5 * (i + 1), 0.5 * (j + 1), 0.5 * (k + 1)}};
+        solid_volume += ConvexSolidVoxelVolume(tetrahedron, box);
+      }
+    }
+  }
+  assert(Near(solid_volume, 1.0 / 6.0));
+  assert(ConvexSolidVoxelVolume(tetrahedron, xy_neighbor) == 0.0);
 }
