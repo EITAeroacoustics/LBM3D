@@ -64,8 +64,9 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelRoutes.cpp
-    Source/IBM/SurfelGather.cpp)
-target_link_libraries(lbm3d_ibm PUBLIC lbm3d_caseio)
+    Source/IBM/SurfelGather.cpp
+    Source/IBM/SurfelGpuSampler.cpp)
+target_link_libraries(lbm3d_ibm PUBLIC lbm3d_caseio lbm3d_solver)
 target_include_directories(lbm3d_ibm PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM)
 setup_target_for_cuda_compilation(lbm3d_ibm)

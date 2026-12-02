@@ -1,0 +1,104 @@
+#include "SurfelGpuSampler.H"
+
+#include <AMReX.H>
+#include <AMReX_Gpu.H>
+#include <AMReX_GpuLaunch.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_ParallelDescriptor.H>
+
+#include <type_traits>
+
+namespace lbm3d::ibm {
+namespace {
+
+template <bool Forced>
+void LaunchSamples(amrex::Array4<Population const> const& stored,
+                   PhysicalPopulationReader const& physical, amrex::Real tau,
+                   SurfelRequest const* requests, SurfelSample* values,
+                   int count) {
+  amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
+    auto const& request = requests[index];
+    auto const& cell = request.source_cell;
+    Moments moments;
+    amrex::Real const post = physical.ReadPostCollision<Forced>(
+        stored, cell[0], cell[1], cell[2], request.incoming_direction, tau,
+        moments);
+    values[index] = {post, moments.rho, {moments.ux, moments.uy, moments.uz}};
+  });
+}
+
+} // namespace
+
+SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
+                                   std::vector<SurfelRequest> const& requests)
+    : m_distribution(distribution) {
+  static_assert(std::is_trivially_copyable_v<SurfelRequest> &&
+                std::is_trivially_copyable_v<SurfelSample>);
+  auto const& boxes = distribution.boxArray();
+  auto const& mapping = distribution.DistributionMap();
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  std::vector<std::vector<int>> by_box(boxes.size());
+  for (int request = 0; request < requests.size(); ++request) {
+    auto const& cell = requests[request].source_cell;
+    amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
+    auto const intersections = boxes.intersections(amrex::Box(index, index));
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        intersections.size() == 1 &&
+            mapping[intersections.front().first] == rank,
+        "Surfel sample source must belong to one local valid box.");
+    by_box[intersections.front().first].push_back(request);
+  }
+  m_batches.resize(boxes.size());
+  std::vector<SurfelRequest> ordered;
+  ordered.reserve(requests.size());
+  m_original_positions.reserve(requests.size());
+  for (int box = 0; box < boxes.size(); ++box) {
+    m_batches[box] = {static_cast<int>(ordered.size()),
+                      static_cast<int>(by_box[box].size())};
+    for (int request : by_box[box]) {
+      ordered.push_back(requests[request]);
+      m_original_positions.push_back(request);
+    }
+  }
+  m_device_requests.resize(ordered.size());
+  m_device_samples.resize(ordered.size());
+  m_host_samples.resize(ordered.size());
+  if (!ordered.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
+                     m_device_requests.begin());
+  }
+}
+
+void SurfelGpuSampler::Sample(PhysicalPopulationReader const& physical,
+                              amrex::Real tau,
+                              std::vector<SurfelSample>& values) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      values.size() == m_original_positions.size(),
+      "Surfel GPU sampler output size must match its request plan.");
+  for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
+    BoxBatch const batch = m_batches[mfi.index()];
+    if (batch.count == 0) {
+      continue;
+    }
+    auto const stored = m_distribution[mfi].const_array();
+    auto const* requests = m_device_requests.data() + batch.offset;
+    auto* samples = m_device_samples.data() + batch.offset;
+    if (physical.HasBodyForce()) {
+      LaunchSamples<true>(stored, physical, tau, requests, samples,
+                          batch.count);
+    } else {
+      LaunchSamples<false>(stored, physical, tau, requests, samples,
+                           batch.count);
+    }
+  }
+  if (!values.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
+                     m_device_samples.end(), m_host_samples.begin());
+    amrex::Gpu::streamSynchronizeAll();
+    for (int index = 0; index < m_original_positions.size(); ++index) {
+      values[m_original_positions[index]] = m_host_samples[index];
+    }
+  }
+}
+
+} // namespace lbm3d::ibm

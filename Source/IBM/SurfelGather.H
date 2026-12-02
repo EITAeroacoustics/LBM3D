@@ -31,6 +31,9 @@ struct SurfelGatherPlan {
   std::vector<int> outgoing_route_indices;
   std::vector<int> incoming_offsets;
   std::vector<SurfelRequest> incoming_requests;
+  // Incoming remote requests are followed by this rank's local routes.
+  std::vector<SurfelRequest> sample_requests;
+  std::vector<int> local_sample_for_route;
 };
 
 // Collective across the current AMReX MPI communicator. No run-time field
@@ -40,11 +43,12 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
                       amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping);
 
-// Collective sparse exchange. The callback is invoked only for source cells
-// owned by this rank; its output is ordered like plan.routes on return.
+// Collective sparse exchange. The callback fills one batch of samples from
+// source cells owned by this rank; output follows plan.routes.
 std::vector<SurfelSample> GatherSurfelSamples(
     SurfelGatherPlan const& plan,
-    std::function<SurfelSample(std::array<int, 3> const&, int)> const& sample);
+    std::function<void(std::vector<SurfelRequest> const&,
+                       std::vector<SurfelSample>&)> const& sample);
 
 } // namespace lbm3d::ibm
 

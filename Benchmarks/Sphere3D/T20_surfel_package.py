@@ -1,7 +1,7 @@
-"""Check distributed sphere Surfel package writing and rank remapping.
+"""Check distributed sphere Surfel packages, sparse MPI and GPU sampling.
 
-The solver does not advance IBM yet. This test only covers preprocessing and
-static case I/O. It creates temporary 24^3 packages and no flow-field output.
+The solver does not advance IBM yet. This test creates temporary 24^3 packages
+and no flow-field output; it covers static I/O and source sampling, not scatter.
 """
 
 from __future__ import annotations

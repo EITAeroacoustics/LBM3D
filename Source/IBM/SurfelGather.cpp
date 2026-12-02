@@ -130,18 +130,27 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
                                         recv_data[4 * request + 2]},
                                        recv_data[4 * request + 3]};
   }
+  plan.sample_requests = plan.incoming_requests;
+  plan.local_sample_for_route.assign(plan.routes.size(), -1);
+  for (int index = 0; index < plan.routes.size(); ++index) {
+    if (plan.routes[index].source_rank == my_rank) {
+      plan.local_sample_for_route[index] = plan.sample_requests.size();
+      plan.sample_requests.push_back(plan.route_requests[index]);
+    }
+  }
   return plan;
 }
 
 std::vector<SurfelSample> GatherSurfelSamples(
     SurfelGatherPlan const& plan,
-    std::function<SurfelSample(std::array<int, 3> const&, int)> const& sample) {
+    std::function<void(std::vector<SurfelRequest> const&,
+                       std::vector<SurfelSample>&)> const& sample) {
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
+  std::vector<SurfelSample> local_values(plan.sample_requests.size());
+  sample(plan.sample_requests, local_values);
   std::vector<double> send_data(5 * plan.incoming_requests.size());
   for (int request = 0; request < plan.incoming_requests.size(); ++request) {
-    auto const& source = plan.incoming_requests[request];
-    PackSample(send_data, request,
-               sample(source.source_cell, source.incoming_direction));
+    PackSample(send_data, request, local_values[request]);
   }
   std::vector<double> recv_data(5 * plan.outgoing_route_indices.size());
   auto const send_counts = ScaledCounts(plan.incoming_offsets, 5);
@@ -157,8 +166,7 @@ std::vector<SurfelSample> GatherSurfelSamples(
   for (int index = 0; index < plan.routes.size(); ++index) {
     SurfelSupportRoute const& route = plan.routes[index];
     if (route.source_rank == my_rank) {
-      auto const& request = plan.route_requests[index];
-      values[index] = sample(request.source_cell, request.incoming_direction);
+      values[index] = local_values[plan.local_sample_for_route[index]];
     } else {
       values[index] =
           UnpackSample(recv_data, plan.remote_request_for_route[index]);

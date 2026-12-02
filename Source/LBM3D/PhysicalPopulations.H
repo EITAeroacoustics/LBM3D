@@ -5,6 +5,7 @@
 #include <AMReX_GpuContainers.H>
 
 #include "BodyForce.H"
+#include "Collision.H"
 #include "Distribution.H"
 #include "Moments.H"
 
@@ -23,6 +24,11 @@ public:
       amrex::GpuArray<amrex::Real, 3> force_impulse) noexcept
       : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
         m_flipped(flipped), m_force_impulse(force_impulse) {}
+
+  bool HasBodyForce() const noexcept {
+    return m_force_impulse[0] != 0.0 || m_force_impulse[1] != 0.0 ||
+           m_force_impulse[2] != 0.0;
+  }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
   Read(amrex::Array4<Population const> const& stored, int i, int j, int k,
@@ -53,6 +59,22 @@ public:
     amrex::Real values[d3q19::ndir];
     ReadCell(stored, i, j, k, values);
     return MomentsFrom(values);
+  }
+
+  // Recompute one post-collision population from the completed AA state.
+  // The caller owns the source valid cell and receives the same moments used
+  // for its collision; this does not modify the distribution.
+  template <bool Forced>
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+  ReadPostCollision(amrex::Array4<Population const> const& stored, int i, int j,
+                    int k, int q, amrex::Real tau,
+                    Moments& moments) const noexcept {
+    amrex::Real incoming[d3q19::ndir];
+    ReadCell(stored, i, j, k, incoming);
+    moments = MomentsFrom(incoming);
+    return PostCollisionPopulation<Forced>(incoming[q], m_weights[q], m_cx[q],
+                                           m_cy[q], m_cz[q], moments, tau,
+                                           m_force_impulse);
   }
 
 private:

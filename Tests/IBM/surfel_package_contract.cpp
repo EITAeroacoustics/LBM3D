@@ -1,6 +1,11 @@
 #include <CasePackage.H>
+#include <D3Q19.H>
+#include <Equilibrium.H>
+#include <InitialStateWriter.H>
+#include <LBM3D.H>
 #include <SurfelPackage.H>
 #include <SurfelGather.H>
+#include <SurfelGpuSampler.H>
 #include <SurfelRoutes.H>
 
 #include <AMReX.H>
@@ -10,7 +15,6 @@
 
 #include <mpi.h>
 
-#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -41,6 +45,12 @@ struct Summary {
   double surface_volume = 0.0;
 };
 
+AMREX_GPU_HOST_DEVICE lbm3d::MacroscopicState SampleMacro(int i, int j,
+                                                          int k) noexcept {
+  return {1.0 + 0.0001 * (i + 2 * j + 3 * k), 0.001 * (i - 12),
+          0.0007 * (j - 12), 0.0003 * (k - 12)};
+}
+
 Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
                   double cell_volume, std::array<double, 3> const& center) {
   Summary result;
@@ -49,8 +59,8 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
     std::set<std::pair<std::uint64_t, std::array<int, 3>>> seen_surfels;
     result.fluid_cells += box.fluid_cells.size();
     for (auto const& fluid : box.fluid_cells) {
-      assert(std::isfinite(fluid.volume) && fluid.volume >= 0.0 &&
-             fluid.volume <= cell_volume);
+      AMREX_ALWAYS_ASSERT(std::isfinite(fluid.volume) && fluid.volume >= 0.0 &&
+                          fluid.volume <= cell_volume);
       result.solid_volume += cell_volume - fluid.volume;
       std::uint64_t hash = Mix(14695981039346656037ULL, box.box_id);
       for (int cell : fluid.cell) {
@@ -64,9 +74,10 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
     }
     result.directions += box.directions.size();
     for (auto const& direction : box.directions) {
-      assert(direction.incoming_direction > 0 &&
-             direction.incoming_direction < 19);
-      assert(std::isfinite(direction.area) && direction.area > 0.0);
+      AMREX_ALWAYS_ASSERT(direction.incoming_direction > 0 &&
+                          direction.incoming_direction < 19);
+      AMREX_ALWAYS_ASSERT(std::isfinite(direction.area) &&
+                          direction.area > 0.0);
       if (seen_surfels.insert({direction.triangle_id, direction.surfel_cell})
               .second) {
         double projected_centroid = 0.0;
@@ -91,7 +102,8 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
       hash = Mix(hash, Bits(direction.area));
       result.supports += direction.supports.size();
       for (auto const& support : direction.supports) {
-        assert(std::isfinite(support.volume) && support.volume > 0.0);
+        AMREX_ALWAYS_ASSERT(std::isfinite(support.volume) &&
+                            support.volume > 0.0);
         for (int cell : support.source_cell) {
           hash = Mix(hash, static_cast<std::uint64_t>(cell));
         }
@@ -124,9 +136,94 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
   return global;
 }
 
+void CheckGpuSamples(lbm3d::ibm::SurfelGatherPlan const& plan,
+                     lbm3d::LoadedCasePackage const& package,
+                     amrex::Geometry const& geometry,
+                     amrex::DistributionMapping const& mapping) {
+  lbm3d::CaseDefinition definition;
+  definition.boundary = package.boundary;
+  definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
+    writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+      return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
+    });
+  };
+  amrex::AmrInfo mesh_info;
+  mesh_info.blocking_factor = {package.blocking_factor};
+  mesh_info.max_grid_size = {package.max_grid_size};
+  lbm3d::LBM3D solver(0.1, std::move(definition), geometry, mesh_info,
+                      lbm3d::GridLayout{package.boxes, mapping});
+  solver.InitData();
+  lbm3d::ibm::SurfelGpuSampler sampler(solver.DistributionState(),
+                                       plan.sample_requests);
+  for (int step = 0; step < 3; ++step) {
+    auto const values = lbm3d::ibm::GatherSurfelSamples(
+        plan, [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
+                  std::vector<lbm3d::ibm::SurfelSample>& samples) {
+          AMREX_ALWAYS_ASSERT(requests.size() == plan.sample_requests.size());
+          sampler.Sample(solver.MakePhysicalPopulationReader(),
+                         solver.RelaxationTime(), samples);
+        });
+    for (int route = 0; route < values.size(); ++route) {
+      int const q = plan.route_requests[route].incoming_direction;
+      double const weight = double(lbm3d::d3q19::weight_numerators[q]) / 36.0;
+      AMREX_ALWAYS_ASSERT(
+          std::abs(values[route].post_collision_population - weight) < 1.0e-12);
+      AMREX_ALWAYS_ASSERT(std::abs(values[route].rho - 1.0) < 1.0e-12);
+      for (double velocity : values[route].velocity) {
+        AMREX_ALWAYS_ASSERT(std::abs(velocity) < 1.0e-12);
+      }
+    }
+    if (step < 2) {
+      solver.AdvanceOneStep();
+    }
+  }
+
+  lbm3d::CaseDefinition nonuniform_definition;
+  nonuniform_definition.boundary = package.boundary;
+  nonuniform_definition.initial_condition =
+      [](lbm3d::InitialStateWriter& writer) {
+        writer.Fill([] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+          return SampleMacro(i, j, k);
+        });
+      };
+  lbm3d::LBM3D nonuniform(0.1, std::move(nonuniform_definition), geometry,
+                          mesh_info, lbm3d::GridLayout{package.boxes, mapping});
+  nonuniform.InitData();
+  lbm3d::ibm::SurfelGpuSampler nonuniform_sampler(
+      nonuniform.DistributionState(), plan.sample_requests);
+  auto const samples = lbm3d::ibm::GatherSurfelSamples(
+      plan, [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
+                std::vector<lbm3d::ibm::SurfelSample>& values) {
+        AMREX_ALWAYS_ASSERT(requests.size() == plan.sample_requests.size());
+        nonuniform_sampler.Sample(nonuniform.MakePhysicalPopulationReader(),
+                                  nonuniform.RelaxationTime(), values);
+      });
+  for (int route = 0; route < samples.size(); ++route) {
+    auto const& request = plan.route_requests[route];
+    auto const& cell = request.source_cell;
+    int const q = request.incoming_direction;
+    auto const macro = SampleMacro(cell[0], cell[1], cell[2]);
+    double const weight = double(lbm3d::d3q19::weight_numerators[q]) / 36.0;
+    double const expected = lbm3d::Equilibrium(
+        weight, lbm3d::d3q19::cx[q], lbm3d::d3q19::cy[q], lbm3d::d3q19::cz[q],
+        macro.rho, macro.ux, macro.uy, macro.uz);
+    AMREX_ALWAYS_ASSERT(
+        std::abs(samples[route].post_collision_population - expected) < 1.e-7);
+    AMREX_ALWAYS_ASSERT(std::abs(samples[route].rho - macro.rho) < 1.e-7);
+    AMREX_ALWAYS_ASSERT(std::abs(samples[route].velocity[0] - macro.ux) <
+                        1.e-7);
+    AMREX_ALWAYS_ASSERT(std::abs(samples[route].velocity[1] - macro.uy) <
+                        1.e-7);
+    AMREX_ALWAYS_ASSERT(std::abs(samples[route].velocity[2] - macro.uz) <
+                        1.e-7);
+  }
+}
+
 long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
                       amrex::BoxArray const& boxes,
-                      amrex::DistributionMapping const& mapping) {
+                      amrex::DistributionMapping const& mapping,
+                      lbm3d::LoadedCasePackage const& package,
+                      amrex::Geometry const& geometry) {
   auto const plan = lbm3d::ibm::BuildSurfelGatherPlan(local, boxes, mapping);
   auto const& routes = plan.routes;
   long long support_count = 0;
@@ -135,7 +232,7 @@ long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
       support_count += direction.supports.size();
     }
   }
-  assert(routes.size() == support_count);
+  AMREX_ALWAYS_ASSERT(routes.size() == support_count);
   long long remote_supports = 0;
   for (auto const& route : routes) {
     auto const& support = local[route.local_box_index]
@@ -143,23 +240,29 @@ long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
                               .supports[route.support_index];
     auto const& cell = support.source_cell;
     amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-    assert(boxes[route.source_box_id].contains(index));
-    assert(route.source_rank == mapping[route.source_box_id]);
+    AMREX_ALWAYS_ASSERT(boxes[route.source_box_id].contains(index));
+    AMREX_ALWAYS_ASSERT(route.source_rank == mapping[route.source_box_id]);
     remote_supports += route.source_rank != amrex::ParallelDescriptor::MyProc();
   }
   AMREX_ALWAYS_ASSERT(plan.outgoing_route_indices.size() <= remote_supports);
   auto const samples = lbm3d::ibm::GatherSurfelSamples(
-      plan, [&](std::array<int, 3> const& cell, int direction) {
-        amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-        auto const intersections =
-            boxes.intersections(amrex::Box(index, index));
-        AMREX_ALWAYS_ASSERT(intersections.size() == 1);
-        AMREX_ALWAYS_ASSERT(mapping[intersections.front().first] ==
-                            amrex::ParallelDescriptor::MyProc());
-        double const value =
-            1000000.0 * cell[0] + 1000.0 * cell[1] + cell[2] + 0.01 * direction;
-        return lbm3d::ibm::SurfelSample{
-            value, value + 1.0, {value + 2.0, value + 3.0, value + 4.0}};
+      plan, [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
+                std::vector<lbm3d::ibm::SurfelSample>& values) {
+        AMREX_ALWAYS_ASSERT(requests.size() == values.size());
+        for (int request = 0; request < requests.size(); ++request) {
+          auto const& cell = requests[request].source_cell;
+          int const direction = requests[request].incoming_direction;
+          amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
+          auto const intersections =
+              boxes.intersections(amrex::Box(index, index));
+          AMREX_ALWAYS_ASSERT(intersections.size() == 1);
+          AMREX_ALWAYS_ASSERT(mapping[intersections.front().first] ==
+                              amrex::ParallelDescriptor::MyProc());
+          double const value = 1000000.0 * cell[0] + 1000.0 * cell[1] +
+                               cell[2] + 0.01 * direction;
+          values[request] = {
+              value, value + 1.0, {value + 2.0, value + 3.0, value + 4.0}};
+        }
       });
   AMREX_ALWAYS_ASSERT(samples.size() == routes.size());
   for (int route = 0; route < routes.size(); ++route) {
@@ -177,6 +280,7 @@ long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
   long long global_remote = 0;
   MPI_Allreduce(&remote_supports, &global_remote, 1, MPI_LONG_LONG, MPI_SUM,
                 amrex::ParallelDescriptor::Communicator());
+  CheckGpuSamples(plan, package, geometry, mapping);
   return global_remote;
 }
 
@@ -188,7 +292,7 @@ int main(int argc, char* argv[]) {
     std::string directory;
     amrex::ParmParse("package").get("path", directory);
     auto const package = lbm3d::ReadCasePackage(directory);
-    assert(package.has_surfels);
+    AMREX_ALWAYS_ASSERT(package.has_surfels);
     auto const mapping = lbm3d::SelectCaseMapping(package);
     auto const geometry = lbm3d::CaseGeometry(package);
     double cell_volume = 1.0;
@@ -201,7 +305,7 @@ int main(int argc, char* argv[]) {
         lbm3d::ReadSurfelBoxes(directory, package.boxes, mapping);
     auto const original = Summarize(original_boxes, cell_volume, center);
     long long const original_remote =
-        CheckRoutes(original_boxes, package.boxes, mapping);
+        CheckRoutes(original_boxes, package.boxes, mapping, package, geometry);
     amrex::Vector<int> owners = mapping.ProcessorMap();
     for (int box = 0; box < owners.size(); ++box) {
       owners[box] = (box + 1) % amrex::ParallelDescriptor::NProcs();
@@ -210,20 +314,22 @@ int main(int argc, char* argv[]) {
     auto const remapped_boxes =
         lbm3d::ReadSurfelBoxes(directory, package.boxes, alternate);
     auto const remapped = Summarize(remapped_boxes, cell_volume, center);
-    long long const remapped_remote =
-        CheckRoutes(remapped_boxes, package.boxes, alternate);
-    assert(original.boxes == package.boxes.size());
-    assert(original.fluid_cells > 0 && original.directions > 0 &&
-           original.supports > 0);
-    assert(original.boxes == remapped.boxes);
-    assert(original.fluid_cells == remapped.fluid_cells);
-    assert(original.directions == remapped.directions);
-    assert(original.supports == remapped.supports);
-    assert(original.hash == remapped.hash);
-    assert(std::abs(original.solid_volume - original.surface_volume) < 1.0e-10);
-    assert(std::abs(original.solid_volume - remapped.solid_volume) < 1.0e-10);
+    long long const remapped_remote = CheckRoutes(remapped_boxes, package.boxes,
+                                                  alternate, package, geometry);
+    AMREX_ALWAYS_ASSERT(original.boxes == package.boxes.size());
+    AMREX_ALWAYS_ASSERT(original.fluid_cells > 0 && original.directions > 0 &&
+                        original.supports > 0);
+    AMREX_ALWAYS_ASSERT(original.boxes == remapped.boxes);
+    AMREX_ALWAYS_ASSERT(original.fluid_cells == remapped.fluid_cells);
+    AMREX_ALWAYS_ASSERT(original.directions == remapped.directions);
+    AMREX_ALWAYS_ASSERT(original.supports == remapped.supports);
+    AMREX_ALWAYS_ASSERT(original.hash == remapped.hash);
+    AMREX_ALWAYS_ASSERT(
+        std::abs(original.solid_volume - original.surface_volume) < 1.0e-10);
+    AMREX_ALWAYS_ASSERT(
+        std::abs(original.solid_volume - remapped.solid_volume) < 1.0e-10);
     if (amrex::ParallelDescriptor::NProcs() > 1) {
-      assert(remapped_remote > 0);
+      AMREX_ALWAYS_ASSERT(remapped_remote > 0);
     }
     amrex::Print() << "SURFEL_PACKAGE ranks="
                    << amrex::ParallelDescriptor::NProcs()
