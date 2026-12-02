@@ -2,7 +2,6 @@
 #include "HaloExchange.H"
 #include "WallBoundary.H"
 
-#include <AMReX_ParmParse.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -14,7 +13,7 @@ using namespace amrex;
 
 namespace lbm3d {
 
-LBM3D::LBM3D(CaseDefinition case_definition)
+LBM3D::LBM3D(SolverParameters parameters, CaseDefinition case_definition)
     : m_initial_condition(std::move(case_definition.initial_condition)),
       m_boundary(case_definition.boundary) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -22,10 +21,9 @@ LBM3D::LBM3D(CaseDefinition case_definition)
       "CaseDefinition initial_condition callback is required.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
                                    "LBM3D requires amr.max_level=0.");
-  Real nu;
-  ParmParse("physics").get("nu", nu);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(nu) && nu > Real(0.0),
-                                   "physics.nu must be finite and positive.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(parameters.nu) && parameters.nu > Real(0.0),
+      "Solver viscosity nu must be finite and positive.");
   for (int d = 0; d < 3; ++d) {
     bool const periodic = m_boundary.lo[d] == BoundaryCondition::Periodic;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -49,7 +47,7 @@ LBM3D::LBM3D(CaseDefinition case_definition)
   //   nu = cs^2 (tau - 1/2) dt = (tau - 1/2) dt / 3.
   // With dt = dx, tau - 1/2 = 3 nu / dx.
   m_dt = cell_size[0];
-  m_tau = 3.0 * nu / m_dt + 0.5;
+  m_tau = 3.0 * parameters.nu / m_dt + 0.5;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");

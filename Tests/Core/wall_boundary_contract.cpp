@@ -11,6 +11,7 @@
 #include <D3Q19.H>
 #include <LBM3D.H>
 #include <InitialStateWriter.H>
+#include <SolverInput.H>
 
 #include <cmath>
 #include <cstdint>
@@ -156,7 +157,8 @@ int main(int argc, char* argv[]) {
       });
     };
 
-    lbm3d::LBM3D solver(std::move(case_definition));
+    lbm3d::LBM3D solver(lbm3d::ReadSolverParameters(),
+                        std::move(case_definition));
     solver.InitData();
     amrex::Real const initial_mass = solver.TotalMass();
     for (int step = 1; step <= 11; ++step) {

@@ -5,6 +5,7 @@
 #include <AMReX_Print.H>
 
 #include <Driver.H>
+#include <SolverInput.H>
 
 #include "TGVCase.H"
 
@@ -77,7 +78,8 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stream != nullptr,
                                      "Cannot open LBM_FIELD_STREAM_FD.");
 
-    lbm3d::Driver driver(tgv3d::MakeCaseDefinition());
+    lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
+                         tgv3d::MakeCaseDefinition());
     driver.Run();
     StreamValidPopulations(driver.Solver().DistributionState(), stream);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::fclose(stream) == 0,

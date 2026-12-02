@@ -26,6 +26,7 @@ include(AMReXTargetHelpers)
 
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
+    Source/Solver/SolverInput.cpp
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AdvanceAA.cpp
@@ -52,6 +53,7 @@ install(TARGETS lbm3d_solver EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
+    Source/Solver/SolverInput.H
     Source/LBM3D/BodyForce.H
     Source/LBM3D/BoundaryConditions.H
     Source/LBM3D/D3Q19.H
@@ -62,6 +64,7 @@ install(FILES
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/CaseDefinition.H
+    Source/LBM3D/SolverParameters.H
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 install(EXPORT LBM3DTargets
     FILE LBM3DTargets.cmake

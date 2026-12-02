@@ -11,8 +11,8 @@ using namespace amrex;
 
 namespace lbm3d {
 
-Driver::Driver(CaseDefinition case_definition)
-    : m_solver(std::move(case_definition)) {
+Driver::Driver(SolverParameters parameters, CaseDefinition case_definition)
+    : m_solver(parameters, std::move(case_definition)) {
   ParmParse pp;
   bool const has_step_limit = pp.query("max_step", m_max_step);
   bool const has_time_limit = pp.query("stop_time", m_stop_time);

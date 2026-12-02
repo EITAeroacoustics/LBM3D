@@ -9,6 +9,7 @@
 #include <AMReX_Print.H>
 
 #include <Driver.H>
+#include <SolverInput.H>
 
 #include <cmath>
 #include <iomanip>
@@ -43,7 +44,7 @@ std::vector<amrex::Real> ReferenceProfile(int nx, int nz, amrex::Real lx,
   return profile;
 }
 
-void CompareWithReference(lbm3d::LBM3D const& solver) {
+void CompareWithReference(lbm3d::LBM3D const& solver, amrex::Real nu) {
   auto const& geom = solver.DomainGeometry();
   auto const& domain = geom.Domain();
   int const nx = domain.length(0);
@@ -51,9 +52,7 @@ void CompareWithReference(lbm3d::LBM3D const& solver) {
   int const nz = domain.length(2);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       nx == nz, "Square duct requires equal x/z resolution.");
-  amrex::Real nu;
   amrex::Real force_y;
-  amrex::ParmParse("physics").get("nu", nu);
   amrex::ParmParse("duct").get("force_y", force_y);
   auto const lo = geom.ProbLoArray();
   auto const hi = geom.ProbHiArray();
@@ -120,9 +119,10 @@ void CompareWithReference(lbm3d::LBM3D const& solver) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
-    lbm3d::Driver driver(square_duct::MakeCaseDefinition());
+    auto const parameters = lbm3d::ReadSolverParameters();
+    lbm3d::Driver driver(parameters, square_duct::MakeCaseDefinition());
     driver.Run();
-    CompareWithReference(driver.Solver());
+    CompareWithReference(driver.Solver(), parameters.nu);
   }
   amrex::Finalize();
 }

@@ -6,6 +6,7 @@
 #include <AMReX_Print.H>
 
 #include <Driver.H>
+#include <SolverInput.H>
 
 #include "TGVCase.H"
 
@@ -113,7 +114,8 @@ void StreamAllBoxes(lbm3d::DistributionFab const& distribution) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
-    lbm3d::Driver driver(tgv3d::MakeCaseDefinition());
+    lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
+                         tgv3d::MakeCaseDefinition());
     driver.Run();
     StreamAllBoxes(driver.Solver().DistributionState());
   }

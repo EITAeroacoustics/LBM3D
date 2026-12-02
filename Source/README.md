@@ -20,9 +20,9 @@
 | `Benchmarks/TGV3D/` | TGV 初始场、字段摘要、TGV 指标、薄程序入口和回归测试 |
 | `Benchmarks/SquareDuct/` | 流向周期方管、解析速度剖面和 1／2／4 卡验收 |
 
-主程序初始化 AMReX 后，将案例构造的 `CaseDefinition` 交给 `Driver`。该结构只描述案例差异：`initial_condition` 给出初始密度和三维速度，`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度（默认零）。每个轴的周期面须成对，选择结果须与输入中的 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。黏度和网格由通用输入配置，停止条件由 `Driver` 管理。TGV 使用默认全周期和零力。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 的 `CaseDefinition.cpp` 编入独立案例库，供 `lbm3d` 主程序及测试目标共用。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
+主程序初始化 AMReX 后，将 `SolverParameters` 和案例构造的 `CaseDefinition` 交给 `Driver`。`SolverParameters` 显式传入运动黏度 `nu`；案例程序可用 `ReadSolverParameters()` 从 `physics.nu` 读取它，核心不直接解析该输入。`CaseDefinition` 只描述案例差异：`initial_condition` 给出初始密度和三维速度，`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度（默认零）。每个轴的周期面须成对，选择结果须与输入中的 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。网格由 AMReX 输入配置，停止条件由 `Driver` 管理。TGV 使用默认全周期和零力。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 的 `CaseDefinition.cpp` 编入独立案例库，供 `lbm3d` 主程序及测试目标共用。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
-`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调必须调用 `InitialStateWriter::Fill()` 恰好一次，提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。`physics.nu` 和网格尺寸仍是通用求解参数，由输入文件设置。
+`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。案例的初始化回调必须调用 `InitialStateWriter::Fill()` 恰好一次，提供每个有效格点的密度和三维速度；求解器统一计算 D3Q19 平衡态并编码存储值，不创建整场宏观量副本。现有案例从输入文件读取 `physics.nu` 并传入 `SolverParameters`；网格尺寸仍由 AMReX 从输入读取。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。物理壁面在 Halo 完成后处理：偶步将出界链接的存储值复制到壁面 ghost，奇步将 ghost 中的值复制回有效单元的反向分量；对 FP32 偏差值直接复制，避免重复量化。完成步数决定物理方向解释，无第二份分布函数场。
 
@@ -80,7 +80,7 @@ cmake --build /path/to/consumer-build
 ctest --test-dir /path/to/consumer-build --output-on-failure
 ```
 
-`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。在本工作站，CMake 使用 `/usr/bin/c++`，AMReX 的 `MPI::MPI_CXX` 依赖提供系统 Open MPI 头文件和链接选项；不要把 `CMAKE_CXX_COMPILER` 设为 `mpicxx` 后再让 NVCC 单独编译 CUDA 源文件。案例通过安装包初始化静止宏观场，检查两个 AA 步的全局质量。
+`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。在本工作站，CMake 使用 `/usr/bin/c++`，AMReX 的 `MPI::MPI_CXX` 依赖提供系统 Open MPI 头文件和链接选项；不要把 `CMAKE_CXX_COMPILER` 设为 `mpicxx` 后再让 NVCC 单独编译 CUDA 源文件。安装包示例直接传入 `SolverParameters{0.06}`，输入文件不提供 `physics.nu`，借此检查核心接口无需解析该参数；示例初始化静止宏观场并检查两个 AA 步的全局质量。
 
 构建目录默认启用混合精度。AMReX 仍须为双精度；已有构建目录会保留 CMake 缓存值，运行前应检查 `LBM_DISTRIBUTION_FP32=ON`。GPU 工作站使用系统 `/usr/bin/mpicxx` 构建的三维 CUDA AMReX，并用同一套系统 Open MPI 链接 LBM3D；该 MPI 未启用 CUDA 支持。
 

@@ -6,6 +6,5 @@ amr.n_cell = 16 16 16
 amr.max_level = 0
 amr.blocking_factor = 8
 amr.max_grid_size = 16
-physics.nu = 0.06
 lbm3d.progress_interval = 1
 amrex.the_arena_init_size = 0

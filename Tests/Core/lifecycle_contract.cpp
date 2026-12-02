@@ -3,6 +3,7 @@
 
 #include <Driver.H>
 #include <InitialStateWriter.H>
+#include <SolverInput.H>
 
 #include <string>
 #include <limits>
@@ -49,7 +50,8 @@ int main(int argc, char* argv[]) {
 
     if (mode == "advance_before_init" || mode == "reader_before_init" ||
         mode == "distribution_before_init") {
-      lbm3d::LBM3D solver(std::move(case_definition));
+      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters(),
+                          std::move(case_definition));
       if (mode == "advance_before_init") {
         solver.AdvanceOneStep();
       } else if (mode == "reader_before_init") {
@@ -58,7 +60,8 @@ int main(int argc, char* argv[]) {
         (void)solver.DistributionState();
       }
     } else {
-      lbm3d::Driver driver(std::move(case_definition));
+      lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
+                           std::move(case_definition));
       driver.Run();
       if (mode == "run_twice") {
         driver.Run();

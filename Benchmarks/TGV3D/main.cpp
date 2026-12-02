@@ -7,6 +7,7 @@
 #endif
 
 #include <Driver.H>
+#include <SolverInput.H>
 #include "TGVCase.H"
 
 #include <ostream>
@@ -18,7 +19,8 @@ int main(int argc, char* argv[]) {
 
   {
     BL_PROFILE("main()");
-    lbm3d::Driver driver(tgv3d::MakeCaseDefinition());
+    lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
+                         tgv3d::MakeCaseDefinition());
 #ifdef LBM_TIMING
     double measured_start = 0.0;
     driver.Run([&](lbm3d::LBM3D const& solver) {
