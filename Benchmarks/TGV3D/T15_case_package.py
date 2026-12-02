@@ -1,4 +1,4 @@
-"""Verify a two-rank VisMF case package against direct TGV initialization."""
+"""Verify distributed VisMF packages against a one-rank reference package."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
-    parser.add_argument("field_bits", type=Path)
+    parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
     args = parser.parse_args()
     args.run_root.mkdir(parents=True, exist_ok=False)
@@ -31,6 +31,22 @@ def main() -> None:
     report = {"status": "running", "runs": []}
     with tempfile.TemporaryDirectory(prefix="lbm3d-package-") as temporary:
         package = Path(temporary) / "case"
+        baseline_package = Path(temporary) / "reference"
+        baseline_env = os.environ.copy()
+        baseline_env["CUDA_VISIBLE_DEVICES"] = "0"
+        with (args.run_root / "preprocess-reference.log").open("w") as log:
+            subprocess.run(
+                [
+                    str(args.preprocess.resolve(strict=True)),
+                    str(HERE / "inputs_dns_re1600_128"),
+                    "case.kind=tgv",
+                    f"package.path={baseline_package}",
+                ],
+                env=baseline_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
         command = [
             "mpirun",
             "--map-by",
@@ -55,14 +71,23 @@ def main() -> None:
             )
         initial_baseline = None
         for steps in (0, 2):
-            direct, baseline = run(args.field_bits, direct_logs, steps, 1, 64, None)
-            report["runs"].append({"mode": "direct", **direct})
+            direct, baseline = run(
+                args.solver,
+                direct_logs,
+                steps,
+                1,
+                64,
+                None,
+                baseline_package / "inputs",
+                baseline_package,
+            )
+            report["runs"].append({"mode": "reference_package", **direct})
             assert baseline is not None
             if steps == 0:
                 initial_baseline = baseline
             for ranks in (1, 2, 4):
                 result, _ = run(
-                    args.field_bits,
+                    args.solver,
                     package_logs,
                     steps,
                     ranks,
@@ -82,7 +107,7 @@ def main() -> None:
         header.write_text("\n".join(lines) + "\n")
         assert initial_baseline is not None
         result, _ = run(
-            args.field_bits,
+            args.solver,
             fallback_logs,
             0,
             2,

@@ -19,12 +19,24 @@ import T02_capacity_gate as capacity
 
 
 def gpu_snapshot(index: int) -> dict:
-    output = subprocess.check_output([
-        "nvidia-smi", "--query-gpu=name,memory.total,memory.used,uuid",
-        "--format=csv,noheader,nounits", "-i", str(index)], text=True)
+    output = subprocess.check_output(
+        [
+            "nvidia-smi",
+            "--query-gpu=name,memory.total,memory.used,uuid",
+            "--format=csv,noheader,nounits",
+            "-i",
+            str(index),
+        ],
+        text=True,
+    )
     name, total, used, uuid = (part.strip() for part in output.strip().split(",", 3))
-    return {"index": index, "name": name, "memory_total_mib": int(total),
-            "memory_used_mib": int(used), "uuid": uuid}
+    return {
+        "index": index,
+        "name": name,
+        "memory_total_mib": int(total),
+        "memory_used_mib": int(used),
+        "uuid": uuid,
+    }
 
 
 def save(path: Path, report: dict) -> None:
@@ -33,12 +45,14 @@ def save(path: Path, report: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path,
-                        help="lbm3d_tgv3d_summary binary")
-    parser.add_argument("case_dir", type=Path,
-                        help="directory containing make_inputs.py")
-    parser.add_argument("run_root", type=Path,
-                        help="new directory for logs and capacity_search.json")
+    parser.add_argument("binary", type=Path, help="lbm3d solver binary")
+    parser.add_argument("--preprocess", type=Path, required=True)
+    parser.add_argument(
+        "case_dir", type=Path, help="directory containing make_inputs.py"
+    )
+    parser.add_argument(
+        "run_root", type=Path, help="new directory for logs and capacity_search.json"
+    )
     parser.add_argument("--min-n", type=int, default=536)
     parser.add_argument("--max-n", type=int, required=True)
     parser.add_argument("--step-n", type=int, default=8)
@@ -46,37 +60,61 @@ def main() -> None:
     parser.add_argument("--gpu-index", type=int, default=0)
     parser.add_argument("--f-bytes", type=int, choices=(4, 8), default=4)
     parser.add_argument("--max-grid-size", type=int, default=64)
-    parser.add_argument("--arena-init-size", type=int,
-                        help="AMReX initial GPU arena size in bytes; use 0 for capacity search")
-    parser.add_argument("--max-gpu-used-mib", type=int, default=1024,
-                        help="stop if another process occupies more GPU memory")
+    parser.add_argument(
+        "--arena-init-size",
+        type=int,
+        help="AMReX initial GPU arena size in bytes; use 0 for capacity search",
+    )
+    parser.add_argument(
+        "--max-gpu-used-mib",
+        type=int,
+        default=1024,
+        help="stop if another process occupies more GPU memory",
+    )
     parser.add_argument("--mass-rel-tol", type=float, default=1.0e-8)
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
-    if (args.min_n < 8 or args.min_n % 8 or args.max_n < args.min_n or
-        args.max_n % 8 or args.step_n < 8 or args.step_n % 8 or
-        (args.max_n - args.min_n) % args.step_n or args.steps < 100 or
-        args.gpu_index < 0 or args.max_gpu_used_mib < 0 or
-        args.max_grid_size < 8 or args.max_grid_size % 8 or
-        (args.arena_init_size is not None and args.arena_init_size < 0) or
-        not math.isfinite(args.mass_rel_tol) or args.mass_rel_tol <= 0):
-        parser.error("use multiples of 8, max-n >= min-n, steps >= 100, "
-                     "and a positive mass tolerance")
+    if (
+        args.min_n < 8
+        or args.min_n % 8
+        or args.max_n < args.min_n
+        or args.max_n % 8
+        or args.step_n < 8
+        or args.step_n % 8
+        or (args.max_n - args.min_n) % args.step_n
+        or args.steps < 100
+        or args.gpu_index < 0
+        or args.max_gpu_used_mib < 0
+        or args.max_grid_size < 8
+        or args.max_grid_size % 8
+        or (args.arena_init_size is not None and args.arena_init_size < 0)
+        or not math.isfinite(args.mass_rel_tol)
+        or args.mass_rel_tol <= 0
+    ):
+        parser.error(
+            "use multiples of 8, max-n >= min-n, steps >= 100, "
+            "and a positive mass tolerance"
+        )
 
     grids = list(range(args.min_n, args.max_n + 1, args.step_n))
-    plan = {"grids": grids, "cells": [n**3 for n in grids],
-            "pilot_steps": 10, "sustained_steps": args.steps,
-            "gpu_index": args.gpu_index,
-            "distribution_bytes": args.f_bytes,
-            "max_grid_size": args.max_grid_size,
-            "arena_init_size": args.arena_init_size,
-            "max_gpu_used_mib": args.max_gpu_used_mib,
-            "mass_relative_tolerance": args.mass_rel_tol}
+    plan = {
+        "grids": grids,
+        "cells": [n**3 for n in grids],
+        "pilot_steps": 10,
+        "sustained_steps": args.steps,
+        "gpu_index": args.gpu_index,
+        "distribution_bytes": args.f_bytes,
+        "max_grid_size": args.max_grid_size,
+        "arena_init_size": args.arena_init_size,
+        "max_gpu_used_mib": args.max_gpu_used_mib,
+        "mass_relative_tolerance": args.mass_rel_tol,
+    }
     if args.plan_only:
         print(json.dumps(plan, indent=2))
         return
 
     binary = args.binary.resolve(strict=True)
+    preprocess = args.preprocess.resolve(strict=True)
     case_dir = args.case_dir.resolve(strict=True)
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error("binary must be an executable file")
@@ -88,12 +126,21 @@ def main() -> None:
     run_root.mkdir(parents=True)
     report_path = run_root / "capacity_search.json"
     binary_hash = capacity.sha256(binary)
-    report = {"schema_version": 1, "plan": plan,
-              "binary": str(binary), "binary_sha256": binary_hash,
-              "input_generator_sha256": capacity.sha256(case_dir / "make_inputs.py"),
-              "host": platform.node(), "gpu": gpu_snapshot(args.gpu_index),
-              "largest_verified_n": None, "largest_verified_cells": None,
-              "first_unverified_n": None, "runs": [], "status": "running"}
+    report = {
+        "schema_version": 1,
+        "plan": plan,
+        "binary": str(binary),
+        "binary_sha256": binary_hash,
+        "preprocess_sha256": capacity.sha256(preprocess),
+        "input_generator_sha256": capacity.sha256(case_dir / "make_inputs.py"),
+        "host": platform.node(),
+        "gpu": gpu_snapshot(args.gpu_index),
+        "largest_verified_n": None,
+        "largest_verified_cells": None,
+        "first_unverified_n": None,
+        "runs": [],
+        "status": "running",
+    }
     save(report_path, report)
 
     for n in grids:
@@ -103,8 +150,10 @@ def main() -> None:
         report["runs"].append(candidate)
         for stage, steps in (("pilot", 10), ("sustained", args.steps)):
             gpu = gpu_snapshot(args.gpu_index)
-            if gpu["uuid"] != report["gpu"]["uuid"] or \
-               gpu["memory_used_mib"] > args.max_gpu_used_mib:
+            if (
+                gpu["uuid"] != report["gpu"]["uuid"]
+                or gpu["memory_used_mib"] > args.max_gpu_used_mib
+            ):
                 candidate["status"] = "not_run"
                 candidate["reason"] = "GPU identity changed or GPU is occupied"
                 candidate["gpu_before"] = gpu
@@ -115,18 +164,30 @@ def main() -> None:
             print(f"n={n} {stage}: {steps} steps", flush=True)
             try:
                 result = capacity.run_stage(
-                    binary, case_dir, run_dir, stage, n, steps,
-                    args.gpu_index, binary_hash, args.mass_rel_tol, 8,
-                    args.f_bytes, args.max_grid_size,
-                    args.arena_init_size)
+                    binary,
+                    preprocess,
+                    case_dir,
+                    run_dir,
+                    stage,
+                    n,
+                    steps,
+                    args.gpu_index,
+                    binary_hash,
+                    args.mass_rel_tol,
+                    8,
+                    args.f_bytes,
+                    args.max_grid_size,
+                    args.arena_init_size,
+                )
             except (OSError, subprocess.CalledProcessError, ValueError) as error:
                 candidate["status"] = "incomplete"
                 candidate["reason"] = str(error)
                 break
             candidate["stages"].append(result)
             save(report_path, report)
-            print(f"  {result['status']}; peak={result['gpu_peak_mib']} MiB",
-                  flush=True)
+            print(
+                f"  {result['status']}; peak={result['gpu_peak_mib']} MiB", flush=True
+            )
             if result["status"] != "passed":
                 candidate["status"] = result["status"]
                 break
@@ -136,8 +197,11 @@ def main() -> None:
             report["largest_verified_cells"] = n**3
         if candidate["status"] != "passed":
             report["first_unverified_n"] = n
-            report["status"] = "bracketed" if report["largest_verified_n"] \
-                is not None else "no_passing_grid"
+            report["status"] = (
+                "bracketed"
+                if report["largest_verified_n"] is not None
+                else "no_passing_grid"
+            )
             save(report_path, report)
             break
         save(report_path, report)
@@ -145,8 +209,11 @@ def main() -> None:
         report["status"] = "range_exhausted"
         save(report_path, report)
 
-    print(f"largest verified: {report['largest_verified_n']}^3; "
-          f"status={report['status']}; report={report_path}", flush=True)
+    print(
+        f"largest verified: {report['largest_verified_n']}^3; "
+        f"status={report['status']}; report={report_path}",
+        flush=True,
+    )
     if report["largest_verified_n"] is None:
         raise SystemExit(1)
 

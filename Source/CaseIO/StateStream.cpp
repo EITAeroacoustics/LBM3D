@@ -5,24 +5,18 @@
 #include <AMReX_ParallelContext.H>
 #include <AMReX_Print.H>
 
-#include <Driver.H>
-#include <CasePackage.H>
-#include <SolverInput.H>
+#include <LBM3D.H>
 
-#include <AMReX_ParmParse.H>
-
-#include "TGVCase.H"
+#include "StateStream.H"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
-#include <optional>
-#include <string>
-#include <utility>
 #include <vector>
 
+namespace lbm3d {
 namespace {
 
 std::vector<lbm3d::Population>
@@ -117,29 +111,8 @@ void StreamAllBoxes(lbm3d::DistributionFab const& distribution) {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
-  amrex::Initialize(argc, argv);
-  {
-    std::string package_path;
-    bool const from_package =
-        amrex::ParmParse("package").query("path", package_path);
-    auto parameters = lbm3d::ReadSolverParameters();
-    lbm3d::CaseDefinition definition;
-    std::optional<lbm3d::GridLayout> grid_layout;
-    if (from_package) {
-      auto package = lbm3d::ReadCasePackage(package_path);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          parameters.nu == package.nu,
-          "physics.nu must match the case package viscosity.");
-      definition = std::move(package.definition);
-      grid_layout = std::move(package.layout);
-    } else {
-      definition = tgv3d::MakeCaseDefinition();
-    }
-    lbm3d::Driver driver(parameters, std::move(definition),
-                         std::move(grid_layout));
-    driver.Run();
-    StreamAllBoxes(driver.Solver().DistributionState());
-  }
-  amrex::Finalize();
+void StreamStateToFifo(LBM3D const& solver) {
+  StreamAllBoxes(solver.DistributionState());
 }
+
+} // namespace lbm3d

@@ -1,0 +1,88 @@
+#include <iomanip>
+#include <limits>
+
+#include <AMReX.H>
+#include <AMReX_Math.H>
+#include <AMReX_ParReduce.H>
+#include <AMReX_ParallelContext.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
+
+#include <LBM3D.H>
+
+#include "StateMetrics.H"
+
+namespace lbm3d {
+
+void PrintStateMetrics(LBM3D const& solver) {
+  auto const& f = solver.DistributionState();
+  auto const& geom = solver.DomainGeometry();
+  auto const populations = f.const_arrays();
+  auto const physical = solver.MakePhysicalPopulationReader();
+  auto const reduced = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
+                      amrex::ReduceOpMin, amrex::ReduceOpMin,
+                      amrex::ReduceOpSum>{},
+      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
+                      unsigned long long>{},
+      f, amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
+                             unsigned long long> {
+        amrex::Real values[lbm3d::d3q19::ndir];
+        physical.ReadCell(populations[box], i, j, k, values);
+        auto const moments = physical.MomentsFrom(values);
+        amrex::Real const r = moments.rho;
+        amrex::Real const ux = moments.ux;
+        amrex::Real const uy = moments.uy;
+        amrex::Real const uz = moments.uz;
+        unsigned long long bad =
+            !(amrex::Math::isfinite(r) && amrex::Math::isfinite(ux) &&
+              amrex::Math::isfinite(uy) && amrex::Math::isfinite(uz));
+        amrex::Real min_f = std::numeric_limits<amrex::Real>::max();
+        for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+          amrex::Real const fq = values[q];
+          if (amrex::Math::isfinite(fq)) {
+            min_f = amrex::min(min_f, fq);
+          } else {
+            ++bad;
+          }
+        }
+        amrex::Real const mass =
+            amrex::Math::isfinite(r) ? r : amrex::Real(0.0);
+        amrex::Real const kinetic =
+            bad == 0 ? amrex::Real(0.5) * r * (ux * ux + uy * uy + uz * uz)
+                     : amrex::Real(0.0);
+        amrex::Real const min_rho =
+            amrex::Math::isfinite(r) ? r
+                                     : std::numeric_limits<amrex::Real>::max();
+        return {mass, kinetic, min_rho, min_f, bad};
+      });
+  amrex::Real sums[2] = {amrex::get<0>(reduced), amrex::get<1>(reduced)};
+  amrex::Real minimums[2] = {amrex::get<2>(reduced), amrex::get<3>(reduced)};
+  unsigned long long nonfinite = amrex::get<4>(reduced);
+  MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
+  auto const real_type =
+      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(MPI_IN_PLACE, sums, 2, real_type, MPI_SUM, comm));
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(MPI_IN_PLACE, minimums, 2, real_type, MPI_MIN, comm));
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &nonfinite, 1,
+                               MPI_UNSIGNED_LONG_LONG, MPI_SUM, comm));
+  amrex::Real const cells = static_cast<amrex::Real>(geom.Domain().numPts());
+  amrex::Print() << std::setprecision(17)
+                 << "LBM_METRICS step=" << solver.Step()
+                 << " time=" << solver.Time()
+                 << " cells=" << geom.Domain().numPts()
+                 << " mean_rho=" << sums[0] / cells
+                 << " mean_kinetic=" << sums[1] / cells
+                 << " nonfinite=" << nonfinite << " min_rho=" << minimums[0]
+                 << " min_f=" << minimums[1] << '\n';
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      nonfinite == 0 && minimums[0] > amrex::Real(0.0) &&
+          minimums[1] > amrex::Real(0.0),
+      "LBM state has a nonfinite or nonpositive density or population.");
+}
+
+} // namespace lbm3d

@@ -12,9 +12,9 @@
 
 #include <LBM3D.H>
 
-#include "FieldSummary.H"
+#include "StateSummary.H"
 
-namespace tgv3d {
+namespace lbm3d {
 namespace {
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
@@ -91,7 +91,7 @@ void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
       MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, real_type, MPI_MIN, comm));
   BL_MPI_REQUIRE(
       MPI_Allreduce(MPI_IN_PLACE, &maximum, 1, real_type, MPI_MAX, comm));
-  // Use the plotfile component number in the coordinate-sensitive hash.
+  // Use the summary component number in the coordinate-sensitive hash.
   auto const fingerprint = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
       amrex::TypeList<unsigned long long, unsigned long long>{}, field,
@@ -169,7 +169,7 @@ void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
 
 } // namespace
 
-void PrintSummaries(lbm3d::LBM3D const& solver) {
+void PrintStateSummary(lbm3d::LBM3D const& solver) {
   // Derive the requested 23 compact summaries without a resident macro field.
   auto const& f = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
@@ -181,4 +181,4 @@ void PrintSummaries(lbm3d::LBM3D const& solver) {
   }
 }
 
-} // namespace tgv3d
+} // namespace lbm3d

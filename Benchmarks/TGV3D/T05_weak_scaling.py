@@ -8,6 +8,7 @@ import re
 import shlex
 import statistics
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -38,6 +39,7 @@ def sha256(path: Path) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument("run_root", type=Path)
     parser.add_argument("report", type=Path)
     parser.add_argument(
@@ -55,6 +57,7 @@ def main() -> None:
     args = parser.parse_args()
 
     binary = args.binary.resolve()
+    preprocess = args.preprocess.resolve(strict=True)
     if args.max_grid_size <= 0 or args.max_grid_size % 8:
         parser.error("--max-grid-size must be a positive multiple of 8")
     max_grid_size = args.max_grid_size
@@ -63,6 +66,29 @@ def main() -> None:
         for ranks in CONFIGS
     }
     args.run_root.mkdir(parents=True, exist_ok=True)
+    package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-weak-")
+    packages = {}
+    prepare_env = os.environ.copy()
+    prepare_env["CUDA_VISIBLE_DEVICES"] = "0"
+    for ranks, input_path in inputs.items():
+        package = Path(package_temp.name) / f"{ranks}gpu"
+        prepare = [
+            str(preprocess),
+            str(input_path),
+            "case.kind=tgv",
+            f"package.path={package}",
+            f"amr.max_grid_size={max_grid_size}",
+            "amrex.the_arena_init_size=0",
+        ]
+        with (args.run_root / f"preprocess-{ranks}gpu.log").open("w") as output:
+            subprocess.run(
+                prepare,
+                env=prepare_env,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
+        packages[ranks] = package
     runs = []
 
     for repeat, order in enumerate(RUN_ORDER[: args.repeats], start=1):
@@ -78,11 +104,12 @@ def main() -> None:
             )
             application = [
                 str(binary),
-                str(inputs[ranks]),
+                str(packages[ranks] / "inputs"),
+                f"package.path={packages[ranks]}",
                 "max_step=60",
                 "lbm3d.progress_interval=60",
+                "lbm3d.timing=1",
                 "amrex.the_arena_init_size=0",
-                f"amr.max_grid_size={max_grid_size}",
             ]
             if launcher and args.rank_wrapper:
                 application = [
@@ -156,6 +183,7 @@ def main() -> None:
         }
     report = {
         "binary_sha256": sha256(binary),
+        "preprocess_sha256": sha256(preprocess),
         "progress_interval": 60,
         "timing_scope": "AdvanceOneStep steps 11-60; no I/O or initialization",
         "input_sha256": {str(ranks): sha256(path) for ranks, path in inputs.items()},
@@ -172,6 +200,7 @@ def main() -> None:
     }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2) + "\n")
+    package_temp.cleanup()
     print(json.dumps(summary, indent=2), flush=True)
 
 

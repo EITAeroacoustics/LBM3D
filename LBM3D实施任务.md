@@ -18,13 +18,15 @@ P1、T-01～T-03 和 P2 TGV 子阶段已验收，历史证据在 Git 提交 `758
 
 | 顺序与任务 | 交付与验收重点 |
 | --- | --- |
+| P2-IBM-01～03：Surfel 几何与静止边界 | 前处理将三角表面与体素相交生成表面元，保存法向、面积、位置及与 D3Q19 方向相关的几何权重；运行时按公开的收集—表面相互作用—散射思路实现守恒耦合，明确 AA 奇偶步读写依赖和跨 rank 表面元归属。先检查平面与球面的离散几何、无滑移、质量及动量交换，再以静止球体 Re=100 的阻力、尾流和网格收敛做物理验收。 |
+| P2-IBM-04～05：三维尾流与载荷 | 在前项通过后，以静止球体 Re=250 的非轴对称稳态、Re=300 的周期脱涡检查平均阻力、升力及 Strouhal 数；最后再考虑运动表面元和刚体耦合。 |
 | P2-VR-01～03：两层 AA 与粗细界面 | 先冻结静态 2:1 区域、局部时间和参考案例，再实现两层状态、入射分布函数重构及守恒校正；明确奇偶步与 ghost 时间语义。 |
 | P2-VR-04～07：多层与多卡 | 每层使用紧凑 halo，复合诊断排除被覆盖粗格；扩展固定区域，用全细单层参考验证误差、守恒、反射、同步及 1/2/4 卡实际收益。 |
 | P2-VLES-01～03：VLES | 冻结公开模型、常数与独立参考；以有效松弛时间耦合 BGK，验证零湍流极限、单层统计及分层耦合。 |
 | P2-INT-01：联合验收 | 在 Ma<0.3 的固定加密区域检查流场、湍流统计、界面守恒、时间同步和多卡一致性；前置为 VR 与 VLES 单项验收。 |
 | P2-01～04：多节点集群 | 先固定至少 10 个 GPU 节点的环境与矩阵，再测扩展和容量、至少 1 小时连续运行及一致性；按实测瓶颈优化并复测。 |
 
-静态局部加密、VLES 和集群任务目前未启动；各自案例、误差门槛和复跑协议须在实现前冻结。单层 TGV 回归必须持续通过。
+Surfel 路线依据 [PowerFLOW 公开边界流程](https://hiliftpw.larc.nasa.gov/Workshop1/ParticipantTalks/ASM2011/Fares-2011-0869.pdf)和[公开的收集、表面碰撞、散射描述](https://pure.tudelft.nl/ws/portalfiles/portal/231266901/1-s2.0-S0045793024003086-main.pdf)制定，具体权重和守恒校正需独立推导并验收；球体参考可用 [Johnson–Patel 三维尾流研究](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/abs/flow-past-a-sphere-up-to-a-reynolds-number-of-300/47906D7124155BF7F14833133FB854F8)及 [Kim–Kim–Choi IBM 数据](https://electronicsandbooks.com/edt/manual/Magazine/J/Journal%20of%20Computational%20Physics/Volume%20171/1/6.pdf)。IBM、静态局部加密、VLES 和集群任务目前未启动；各自案例、误差门槛和复跑协议须在实现前冻结。单层 TGV 与方管回归必须持续通过。
 
 ## 按需启动的 FP32 分布函数 I/O
 

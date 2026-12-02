@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 import compare_field_summary as compact
@@ -18,18 +21,17 @@ STORAGE = re.compile(
     r"macro_ncomp=0 macro_ngrow=0$",
     re.M,
 )
-METRICS = re.compile(r"^TGV_METRICS (.+)$", re.M)
+METRICS = re.compile(r"^LBM_METRICS (.+)$", re.M)
 FIELD_COUNT = 23
 STAT_TOL = 1e-9
 MASS_TOL = 1e-8
-INIT_TOL = 1e-8
 
 
 def parse_metrics(path: Path, expected_step: int) -> dict:
     log = path.read_text(errors="replace")
     if (
         len(STORAGE.findall(log)) != 1
-        or len(re.findall(r"^TGV_PRECISION real_bytes=8$", log, re.M)) != 1
+        or len(re.findall(r"^LBM_PRECISION real_bytes=8$", log, re.M)) != 1
         or not re.search(r"^AMReX \([^)]+\) finalized$", log, re.M)
     ):
         raise ValueError(f"incomplete FP64-compute/FP32-storage run: {path}")
@@ -50,8 +52,6 @@ def parse_metrics(path: Path, expected_step: int) -> dict:
         if "min_rho" in fields:
             values["min_rho"] = float(fields["min_rho"])
             values["min_f"] = float(fields["min_f"])
-        if "init_linf" in fields:
-            values["init_linf"] = float(fields["init_linf"])
         if not all(math.isfinite(value) for value in values.values()):
             raise ValueError(f"nonfinite metric: {path}")
         rows.append(values)
@@ -67,12 +67,11 @@ def parse_metrics(path: Path, expected_step: int) -> dict:
         )
     ):
         raise ValueError(f"invalid AA time series: {path}")
-    if expected_step == 0:
-        if rows[0].get("init_linf", math.inf) > INIT_TOL:
-            raise ValueError(f"initial macro field exceeds tolerance: {path}")
-    elif any(
-        int(row["step"]) != index for index, row in enumerate(rows, start=1)
-    ) or any(row.get("min_rho", 0) <= 0 or row.get("min_f", 0) <= 0 for row in rows):
+    if (
+        expected_step > 0
+        and any(int(row["step"]) != index for index, row in enumerate(rows, start=1))
+        or any(row.get("min_rho", 0) <= 0 or row.get("min_f", 0) <= 0 for row in rows)
+    ):
         raise ValueError(f"missing or invalid AA parity metrics: {path}")
     return {"initial": rows[0], "final": rows[-1], "samples": len(rows)}
 
@@ -80,22 +79,36 @@ def parse_metrics(path: Path, expected_step: int) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
     parser.add_argument("--rank-wrapper", type=Path, default=HERE / "rank_gpu.py")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
+    preprocess = args.preprocess.resolve(strict=True)
     inputs = HERE / "inputs_smoke_64"
     args.run_root.mkdir(parents=True, exist_ok=False)
+    package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-smoke-")
+    package = Path(package_temp.name) / "case"
+    prepare_env = os.environ.copy()
+    prepare_env["CUDA_VISIBLE_DEVICES"] = "0"
+    with (args.run_root / "preprocess.log").open("w") as output:
+        subprocess.run(
+            [str(preprocess), str(inputs), "case.kind=tgv", f"package.path={package}"],
+            env=prepare_env,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
     report_path = args.run_root / "result.json"
     report = {
         "status": "running",
         "gate": "mixed precision AA parity and 1/2/4-rank consistency",
         "binary_sha256": compact.sha256(binary),
+        "preprocess_sha256": compact.sha256(preprocess),
         "input_sha256": compact.sha256(inputs),
         "limits": {
-            "initial_macro_linf": INIT_TOL,
             "mass_drift": MASS_TOL,
             "compact_stat_atol": STAT_TOL,
         },
@@ -115,10 +128,14 @@ def main() -> None:
             (4, 11),
         ):
             directory = args.run_root / f"r{ranks}_s{steps}"
-            options = ["lbm3d.tgv_metrics_interval=1"] if steps else []
+            options = [
+                f"package.path={package}",
+                "lbm3d.metrics_interval=1",
+                "lbm3d.field_summary=1",
+            ]
             result = compact.run(
                 binary,
-                inputs,
+                package / "inputs",
                 directory,
                 ranks,
                 args.mpirun,
@@ -169,6 +186,7 @@ def main() -> None:
         report["status"] = "failed"
         report["reason"] = str(error)
     report_path.write_text(json.dumps(report, indent=2) + "\n")
+    package_temp.cleanup()
     print(f"{report['status']}: {report_path}")
     if report["status"] != "passed":
         raise SystemExit(1)

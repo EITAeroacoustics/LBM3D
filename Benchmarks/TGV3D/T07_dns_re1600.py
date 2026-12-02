@@ -14,6 +14,7 @@ import math
 import os
 import re
 import subprocess
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -87,7 +88,7 @@ def parse_log(path: Path, grid: int) -> list[dict[str, float]]:
         raise ValueError(f"incomplete mixed precision run: {path}")
     rows = []
     for line in log.splitlines():
-        if not line.startswith("TGV_METRICS "):
+        if not line.startswith("LBM_METRICS "):
             continue
         values = dict(item.split("=", 1) for item in line.split()[1:])
         row = {
@@ -185,20 +186,59 @@ def assess(
     return results
 
 
-def run_case(binary: Path, grid: int, run_root: Path, gpu: int) -> Path:
+def run_case(
+    binary: Path, preprocess: Path, grid: int, run_root: Path, gpu: int
+) -> Path:
     input_path = HERE / f"inputs_dns_re1600_{grid}"
     log_path = run_root / f"mixed_{grid}.log"
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = str(gpu)
-    with log_path.open("w") as output:
-        result = subprocess.run(
-            [str(binary), str(input_path)],
-            cwd=run_root,
-            env=env,
-            stdout=output,
-            stderr=subprocess.STDOUT,
-            check=False,
-        )
+    with tempfile.TemporaryDirectory(prefix="lbm3d-dns-") as temporary:
+        package = Path(temporary) / "case"
+        with (run_root / f"preprocess_{grid}.log").open("w") as output:
+            subprocess.run(
+                [
+                    str(preprocess),
+                    str(input_path),
+                    "case.kind=tgv",
+                    f"package.path={package}",
+                ],
+                env=env,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
+        command = [
+            str(binary),
+            str(package / "inputs"),
+            f"package.path={package}",
+            "max_step=100000",
+            "stop_time=250",
+            f"lbm3d.metrics_interval={grid * 25 // 128}",
+        ]
+        if grid == 512:
+            env["LBM_GPU_MAP"] = "0,1,2,3"
+            command = [
+                "mpirun",
+                "--map-by",
+                "ppr:2:numa",
+                "--bind-to",
+                "numa",
+                "-np",
+                "4",
+                "python3",
+                str(HERE / "rank_gpu.py"),
+                *command,
+            ]
+        with log_path.open("w") as output:
+            result = subprocess.run(
+                command,
+                cwd=run_root,
+                env=env,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
     if result.returncode:
         raise ValueError(f"{grid}^3 solver exited {result.returncode}: {log_path}")
     return log_path
@@ -207,6 +247,7 @@ def run_case(binary: Path, grid: int, run_root: Path, gpu: int) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
+    parser.add_argument("--preprocess", type=Path)
     parser.add_argument("--log-128", type=Path)
     parser.add_argument("--log-256", type=Path)
     parser.add_argument("--log-512", type=Path)
@@ -223,6 +264,8 @@ def main() -> None:
         parser.error("provide --binary or all of --log-128/256/512")
     if args.gpu < 0:
         parser.error("--gpu must be nonnegative")
+    if args.binary and not args.preprocess:
+        parser.error("--preprocess is required with --binary")
     args.run_root.mkdir(parents=True, exist_ok=args.binary is None)
     for grid, expected in INPUT_SHA256.items():
         if sha256(HERE / f"inputs_dns_re1600_{grid}") != expected:
@@ -232,8 +275,12 @@ def main() -> None:
         urllib.request.urlretrieve(DNS_URL, reference_path)
     reference = dns_table(reference_path)
     binary = args.binary.resolve(strict=True) if args.binary else None
+    preprocess = args.preprocess.resolve(strict=True) if args.preprocess else None
     logs = (
-        {grid: run_case(binary, grid, args.run_root, args.gpu) for grid in GRIDS}
+        {
+            grid: run_case(binary, preprocess, grid, args.run_root, args.gpu)
+            for grid in GRIDS
+        }
         if binary
         else {128: args.log_128, 256: args.log_256, 512: args.log_512}
     )

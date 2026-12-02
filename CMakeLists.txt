@@ -6,7 +6,7 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
-option(LBM_BUILD_CASES "Build the TGV and square-duct cases" ON)
+option(LBM_BUILD_CASES "Include TGV and square-duct initialization in preprocessing" ON)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -55,10 +55,15 @@ target_include_directories(lbm3d_caseio PUBLIC
 target_link_libraries(lbm3d_caseio PUBLIC lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
-add_executable(lbm3d_run Source/CaseIO/run.cpp)
-target_link_libraries(lbm3d_run PRIVATE lbm3d_caseio)
-setup_target_for_cuda_compilation(lbm3d_run)
-install(TARGETS lbm3d_run RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+add_executable(lbm3d
+    Source/CaseIO/run.cpp
+    Source/CaseIO/SamplePlane.cpp
+    Source/CaseIO/StateMetrics.cpp
+    Source/CaseIO/StateStream.cpp
+    Source/CaseIO/StateSummary.cpp)
+target_link_libraries(lbm3d PRIVATE lbm3d_caseio)
+setup_target_for_cuda_compilation(lbm3d)
+install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 install(TARGETS lbm3d_solver EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -106,7 +111,6 @@ target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
 if (LBM_BUILD_CASES)
-    option(LBM_TIMING "Measure synchronized solver steps 11-60" OFF)
     add_library(lbm3d_tgv3d_case STATIC
         Benchmarks/TGV3D/CaseDefinition.cpp)
     target_include_directories(lbm3d_tgv3d_case PUBLIC
@@ -114,41 +118,12 @@ if (LBM_BUILD_CASES)
     target_link_libraries(lbm3d_tgv3d_case PUBLIC lbm3d_solver)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_case)
 
-    add_executable(lbm3d Benchmarks/TGV3D/main.cpp)
-    target_link_libraries(lbm3d PRIVATE lbm3d_tgv3d_case)
-    if (LBM_TIMING)
-        target_compile_definitions(lbm3d PRIVATE LBM_TIMING=1)
-    endif ()
-    setup_target_for_cuda_compilation(lbm3d)
-
-    add_executable(lbm3d_tgv3d_summary EXCLUDE_FROM_ALL
-        Benchmarks/TGV3D/field_summary.cpp
-        Benchmarks/TGV3D/FieldSummary.cpp
-        Benchmarks/TGV3D/TgvDiagnostics.cpp)
-    target_link_libraries(lbm3d_tgv3d_summary PRIVATE lbm3d_tgv3d_case)
-    setup_target_for_cuda_compilation(lbm3d_tgv3d_summary)
-
-    add_executable(lbm3d_tgv3d_bits EXCLUDE_FROM_ALL
-        Benchmarks/TGV3D/field_bits.cpp)
-    target_link_libraries(lbm3d_tgv3d_bits PRIVATE lbm3d_tgv3d_case)
-    setup_target_for_cuda_compilation(lbm3d_tgv3d_bits)
-
-    add_executable(lbm3d_tgv3d_mpi_bits EXCLUDE_FROM_ALL
-        Benchmarks/TGV3D/field_bits_mpi.cpp)
-    target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_case
-        lbm3d_caseio)
-    setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
-
     add_library(lbm3d_square_duct_case STATIC
         Benchmarks/SquareDuct/CaseDefinition.cpp)
     target_include_directories(lbm3d_square_duct_case PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/SquareDuct)
     target_link_libraries(lbm3d_square_duct_case PUBLIC lbm3d_solver)
     setup_target_for_cuda_compilation(lbm3d_square_duct_case)
-
-    add_executable(lbm3d_square_duct Benchmarks/SquareDuct/main.cpp)
-    target_link_libraries(lbm3d_square_duct PRIVATE lbm3d_square_duct_case)
-    setup_target_for_cuda_compilation(lbm3d_square_duct)
 
     add_executable(lbm3d_preprocess Source/CaseIO/preprocess.cpp)
     target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio
