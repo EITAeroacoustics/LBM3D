@@ -12,8 +12,7 @@
 | `LBM3D/PhysicalPopulations.H` | 只读物理分布函数访问与按需宏观量计算 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；单次 GPU 推进内完成 BGK 更新 |
 | `LBM3D/HaloExchange.cpp`、`Internal/HaloExchange.H` | 内部通信计划、一层紧凑界面交换与奇步反向散布 |
-| `LBM3D/Problem.H` | 案例交付的初始化函数与边界条件选择 |
-| `LBM3D/ProblemInit.H` | 案例宏观初始场回调与统一平衡态写入 |
+| `LBM3D/Problem.H` | 案例初始宏观场与边界条件接口；求解器统一生成平衡态和存储分布函数 |
 | `Benchmarks/TGV3D/` | TGV 初始场、字段摘要、TGV 指标、薄程序入口和回归测试 |
 
 主程序初始化 AMReX 后，将案例定义的 `Problem` 交给 `Driver`。Halo 只通过主机暂存缓冲区与 MPI 交换数据。案例只提供初始宏观场函数，并选择边界条件；当前默认周期边界，TGV 在 `Benchmarks/TGV3D/Problem.cpp` 显式选择周期边界，输入文件中的 `geometry.is_periodic` 必须与之相符。当前 AA 实现只支持全周期边界。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 的 `Problem.cpp` 编入独立案例库，供 `lbm3d` 主程序及测试目标共用。新的全周期案例可在自己的目录构造 `Problem` 并链接 `lbm3d_solver`，无需修改核心。

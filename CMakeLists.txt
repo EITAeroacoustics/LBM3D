@@ -58,7 +58,6 @@ install(FILES
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/Problem.H
-    Source/LBM3D/ProblemInit.H
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 install(EXPORT LBM3DTargets
     FILE LBM3DTargets.cmake
