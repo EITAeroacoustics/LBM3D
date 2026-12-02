@@ -1,6 +1,6 @@
 # Sphere3D 静态 Surfel 案例包
 
-本目录验证 P2-IBM 前处理和单层一阶 Surfel 试算。`case.kind=sphere_static` 在域中心生成静止球体三角面，按网格块裁剪为 Surfel。`sphere.radius` 必填，`sphere.subdivisions` 默认 3；它从八面体开始，每级把每个三角面分为四面。可选 `sphere.ux/uy/uz` 设置初始均匀速度（默认 0）。全周期时写 V6 案例包；`sphere.inlet_outlet=1` 时设置 x-low 远场速度特征入口、x-high 固定密度出口及 y/z 周期，并写 V7 包。`sphere.outlet_density` 默认 1。球体流动／载荷仍未通过物理验收。
+本目录验证 P2-IBM 前处理和单层一阶 Surfel 试算。`case.kind=sphere_static` 在域中心生成静止球体三角面，按网格块裁剪为 Surfel。`sphere.radius` 必填，`sphere.subdivisions` 默认 3；`sphere.center_x/y/z` 可指定球心的物理坐标，未指定的轴取计算域中心；它从八面体开始，每级把每个三角面分为四面。可选 `sphere.ux/uy/uz` 设置初始均匀速度（默认 0）。全周期时写 V6 案例包；`sphere.inlet_outlet=1` 时设置 x-low 远场速度特征入口、x-high 固定密度出口及 y/z 周期，并写 V7 包。`sphere.outlet_density` 默认 1。球体流动／载荷仍未通过物理验收。
 
 在 GPU 工作站的验证构建中，执行：
 

@@ -5,6 +5,7 @@
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -95,6 +96,11 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("inlet_outlet", inlet_outlet);
   double outlet_density = 1.0;
   sphere_pp.query("outlet_density", outlet_density);
+  std::array<double, 3> requested_center{};
+  std::array<bool, 3> center_given{};
+  center_given[0] = sphere_pp.query("center_x", requested_center[0]);
+  center_given[1] = sphere_pp.query("center_y", requested_center[1]);
+  center_given[2] = sphere_pp.query("center_z", requested_center[2]);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(initial.ux) &&
                                        std::isfinite(initial.uy) &&
                                        std::isfinite(initial.uz),
@@ -114,13 +120,17 @@ lbm3d::PreprocessCase MakePreprocessCase() {
           return initial;
         });
       };
-  preprocess_case.surface_triangles = [radius, subdivisions](
+  preprocess_case.surface_triangles = [radius, subdivisions, requested_center,
+                                       center_given](
                                           amrex::Geometry const& geometry) {
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
-      center[d] = 0.5 * (geometry.ProbLo(d) + geometry.ProbHi(d));
+      center[d] = center_given[d]
+                      ? requested_center[d]
+                      : 0.5 * (geometry.ProbLo(d) + geometry.ProbHi(d));
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          center[d] - radius > geometry.ProbLo(d) + geometry.CellSize(d) &&
+          std::isfinite(center[d]) &&
+              center[d] - radius > geometry.ProbLo(d) + geometry.CellSize(d) &&
               center[d] + radius < geometry.ProbHi(d) - geometry.CellSize(d),
           "Sphere must be at least one cell from the domain boundary.");
     }

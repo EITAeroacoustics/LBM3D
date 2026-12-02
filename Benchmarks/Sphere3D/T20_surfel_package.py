@@ -12,7 +12,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from T21_surfel_transport import check_transport
+from T21_surfel_transport import check_transport, load_transport
 from T22_surfel_step import check_step
 
 
@@ -182,6 +182,25 @@ def main() -> None:
         f"offset_sphere dynamic_mass_residual={mass_residual:.3e} "
         f"dynamic_momentum_residual={momentum_residual:.3e}"
     )
+
+    shifted_package = args.run_root / "package_shifted"
+    shifted_inputs = args.run_root / "inputs_shifted"
+    shifted_inputs.write_text(
+        offset_inputs.read_text()
+        .replace("sphere.radius = 4.7\n", "sphere.radius = 4.7\nsphere.center_x = 9\n")
+        .replace(str(offset_package), str(shifted_package))
+    )
+    run(1, args.preprocess, [str(shifted_inputs)])
+    check_transport(shifted_package, 24)
+    original_volumes, _, _ = load_transport(offset_package)
+    shifted_volumes, _, _ = load_transport(shifted_package)
+    if len(original_volumes) != len(shifted_volumes):
+        raise ValueError("Translated sphere changed the number of fluid cells")
+    for cell, volume in original_volumes.items():
+        translated = (cell[0] - 3, cell[1], cell[2])
+        if abs(shifted_volumes.get(translated, -1.0) - volume) > 1e-9:
+            raise ValueError(f"Translated sphere changed fluid volume at {cell}")
+    print(f"shifted_sphere fluid_cells={len(shifted_volumes)} center_x=9")
 
 
 if __name__ == "__main__":

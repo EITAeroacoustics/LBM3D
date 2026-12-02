@@ -59,7 +59,7 @@ cmake --build build/lbm3d --parallel 4
 
 ## 并行案例包
 
-`case.kind=sphere_static` 用位于域中心的八面体细分球面生成 V6 案例包，输入 `sphere.radius`，可选 `sphere.subdivisions`（默认 3）和初始均匀速度 `sphere.ux/uy/uz`（默认 0）。V6 保留 V4 的 `InitialMacros`、网格和物理元数据，并在 `Surfels/Box_<id>` 中按**有效网格块**保存凸球面的稀疏流体格体积／质心、定向面片和 D3Q19 扫掠交叠；写完全部块文件后才写 `Complete`。每个 rank 仅写入或读取当前拥有的块，因此包可用不同 rank 数重新映射。`T20_surfel_package.py` 在 1／2／4 rank 写入 × 1／2／4 rank 读取矩阵下检查静态记录一致。求解器已能以独立 Surfel 模块运行 V6 的一阶固定无滑移、单层 AA 路径；`T23_surfel_aa_bits.py` 检查 24³ 周期球体 0／1／2／10 步的 1／2／4 卡整场存储逐字节一致及体积加权质量。非凸曲面的流体体积分数与多面首次命中、二阶散射和 Re=100／250／300 球体物理验收仍未完成。V7 已接入 x-low 远场速度特征入口、x-high 固定密度出口的 AA 边界并通过短程多卡一致性测试；出口位置敏感性与球体物理精度尚未验证。
+`case.kind=sphere_static` 用位于域中心的八面体细分球面生成 V6 案例包，输入 `sphere.radius`，可选 `sphere.subdivisions`（默认 3）、球心坐标 `sphere.center_x/y/z`（各轴默认域中心）和初始均匀速度 `sphere.ux/uy/uz`（默认 0）。V6 保留 V4 的 `InitialMacros`、网格和物理元数据，并在 `Surfels/Box_<id>` 中按**有效网格块**保存凸球面的稀疏流体格体积／质心、定向面片和 D3Q19 扫掠交叠；写完全部块文件后才写 `Complete`。每个 rank 仅写入或读取当前拥有的块，因此包可用不同 rank 数重新映射。`T20_surfel_package.py` 在 1／2／4 rank 写入 × 1／2／4 rank 读取矩阵下检查静态记录一致。求解器已能以独立 Surfel 模块运行 V6 的一阶固定无滑移、单层 AA 路径；`T23_surfel_aa_bits.py` 检查 24³ 周期球体 0／1／2／10 步的 1／2／4 卡整场存储逐字节一致及体积加权质量。非凸曲面的流体体积分数与多面首次命中、二阶散射和 Re=100／250／300 球体物理验收仍未完成。V7 已接入 x-low 远场速度特征入口、x-high 固定密度出口的 AA 边界并通过短程多卡一致性测试；出口位置敏感性与球体物理精度尚未验证。
 
 球体前处理输入 `sphere.inlet_outlet=1` 并设置 `geometry.is_periodic=0 1 1` 时写 V7 包；入口远场速度取 `sphere.ux/uy/uz`，`sphere.outlet_density` 默认 1，兼作入口特征关系的参考密度。入口的瞬时法向速度允许随出射压力扰动变化，满足 `u_x+c_s(ρ/ρ₀−1)=u_∞`，其中 `c_s=1/√3`；出口瞬时密度固定为 `ρ₀`。均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 验证同一边界模块。当前入口／出口组合要求零体积力。`T24_open_boundary.py` 检查这两种 V7 包的 AA 奇偶步与多卡一致性，不作为球体物理放行证据。
 
