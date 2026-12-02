@@ -15,7 +15,7 @@ WEIGHT = np.array([12, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]) / 
 
 def channel_error(
     cells: int, wall_offset: float, correction: str
-) -> tuple[float, float, float]:
+) -> tuple[float, float, float, float]:
     viscosity = 0.1
     tau = 0.5 + 3.0 * viscosity
     length = cells - 2.0 * wall_offset
@@ -148,22 +148,51 @@ def channel_error(
     )
     mass = np.dot(fluid_volume, populations.sum(axis=1)) / fluid_volume.sum()
     assert abs(mass - 1.0) < 1.0e-10
-    return float(np.max(np.abs(velocity - exact))), float(mass), float(velocity[0])
+    point_error = np.abs(velocity - exact)
+    mean_error = np.dot(fluid_volume, point_error) / fluid_volume.sum()
+    return (
+        float(np.max(point_error)),
+        float(mean_error),
+        float(mass),
+        float(velocity[0]),
+    )
 
 
 if __name__ == "__main__":
     for correction in ["none", "gradient", "local_velocity"]:
-        previous_error = None
+        previous_max = None
+        previous_l1 = None
         for cells in [8, 16, 32]:
-            error, mass, _ = channel_error(cells, 0.25, correction)
-            ratio = "--" if previous_error is None else f"{previous_error / error:.3f}"
-            print(
-                f"cells={cells:2d} correction={correction} max_error={error:.9g} ratio={ratio} mass={mass:.12g}"
+            max_error, l1_error, mass, _ = channel_error(cells, 0.25, correction)
+            max_ratio = (
+                "--" if previous_max is None else f"{previous_max / max_error:.3f}"
             )
-            previous_error = error
-    for correction in ["none", "gradient", "local_velocity"]:
-        error, mass, first_velocity = channel_error(16, 0.75, correction)
+            l1_ratio = "--" if previous_l1 is None else f"{previous_l1 / l1_error:.3f}"
+            print(
+                f"cells={cells:2d} correction={correction} "
+                f"max_error={max_error:.9g} max_ratio={max_ratio} "
+                f"l1_error={l1_error:.9g} l1_ratio={l1_ratio} "
+                f"mass={mass:.12g}"
+            )
+            previous_max = max_error
+            previous_l1 = l1_error
+    for correction in ["none", "gradient"]:
+        max_error, l1_error, mass, first_velocity = channel_error(16, 0.75, correction)
         print(
             f"cells=16 wall_offset=0.75 correction={correction} "
-            f"max_error={error:.9g} first_velocity={first_velocity:.9g} mass={mass:.12g}"
+            f"max_error={max_error:.9g} l1_error={l1_error:.9g} "
+            f"first_velocity={first_velocity:.9g} mass={mass:.12g}"
         )
+    previous_l1 = None
+    for cells in [8, 16, 32]:
+        max_error, l1_error, mass, first_velocity = channel_error(
+            cells, 0.75, "local_velocity"
+        )
+        l1_ratio = "--" if previous_l1 is None else f"{previous_l1 / l1_error:.3f}"
+        print(
+            f"cells={cells:2d} wall_offset=0.75 correction=local_velocity "
+            f"max_error={max_error:.9g} l1_error={l1_error:.9g} "
+            f"l1_ratio={l1_ratio} first_velocity={first_velocity:.9g} "
+            f"mass={mass:.12g}"
+        )
+        previous_l1 = l1_error
