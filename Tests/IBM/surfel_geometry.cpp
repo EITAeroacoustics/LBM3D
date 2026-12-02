@@ -256,6 +256,11 @@ int main() {
   Triangle const outside{{{{2.0, 0.0, 0.0}, {2.0, 1.0, 0.0}, {2.0, 0.0, 1.0}}}};
   assert(ClipTriangleToVoxel(outside, unit).area == 0.0);
 
+  auto const grid_aligned_sphere = SphereFacets(1, {12.0, 12.0, 12.0}, 5.0);
+  VoxelBox const tangent_cell{{14.0, 12.0, 8.0}, {15.0, 13.0, 9.0}};
+  assert(ClipTriangleToVoxel(grid_aligned_sphere[18], tangent_cell).area ==
+         0.0);
+
   Point3 const origin{0.0, 0.0, 0.0};
   Point3 const x{1.0, 0.0, 0.0};
   Point3 const y{0.0, 1.0, 0.0};

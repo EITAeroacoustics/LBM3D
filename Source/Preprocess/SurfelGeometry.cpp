@@ -239,7 +239,12 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
           area * (origin[d] + polygon[p][d] + polygon[p + 1][d]) / 3.0;
     }
   }
-  if (surfel.area == 0.0) {
+  double const max_face_area = std::max(
+      {(voxel.upper[0] - voxel.lower[0]) * (voxel.upper[1] - voxel.lower[1]),
+       (voxel.upper[0] - voxel.lower[0]) * (voxel.upper[2] - voxel.lower[2]),
+       (voxel.upper[1] - voxel.lower[1]) * (voxel.upper[2] - voxel.lower[2])});
+  // A line contact can leave a roundoff-sized polygon after voxel clipping.
+  if (surfel.area <= 1.0e-12 * max_face_area) {
     return {};
   }
   for (int d = 0; d < 3; ++d) {

@@ -59,7 +59,9 @@ BuildDirectionalSurfels(std::vector<SurfelRecord> const& surfels,
           }
         }
       }
-      plan.push_back(std::move(directional));
+      if (!directional.supports.empty()) {
+        plan.push_back(std::move(directional));
+      }
     }
   }
   std::sort(

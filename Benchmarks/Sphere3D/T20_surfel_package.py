@@ -12,6 +12,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from T21_surfel_transport import check_transport
+
 
 SUMMARY = re.compile(
     r"SURFEL_PACKAGE ranks=(\d+) boxes=(\d+) fluid_cells=(\d+) directions=(\d+) "
@@ -70,7 +72,7 @@ def main() -> None:
             "amr.blocking_factor = 8\n"
             "amr.max_grid_size = 8\n"
             "case.kind = sphere_static\n"
-            "sphere.radius = 3\n"
+            "sphere.radius = 5\n"
             "sphere.subdivisions = 1\n"
             f"package.path = {package}\n"
             "amrex.the_arena_init_size = 0\n"
@@ -85,6 +87,11 @@ def main() -> None:
             path.read_text().splitlines()[0].endswith(" 0 0") for path in box_files
         ):
             raise ValueError("Expected at least one empty Surfel box file")
+        active_boxes, balance_residual = check_transport(package, 24)
+        print(
+            f"writer={writer_ranks} active_boxes={active_boxes} "
+            f"max_balance_residual={balance_residual:.3e}"
+        )
         for reader_ranks in [1, 2, 4]:
             output = run(
                 reader_ranks,
@@ -126,6 +133,29 @@ def main() -> None:
             raise ValueError("Missing Surfel box was accepted")
     finally:
         renamed_box.rename(missing_box)
+
+    offset_package = args.run_root / "package_offset"
+    offset_inputs = args.run_root / "inputs_offset"
+    offset_inputs.write_text(
+        "geometry.prob_lo = 0 0 0\n"
+        "geometry.prob_hi = 24 24 24\n"
+        "geometry.is_periodic = 1 1 1\n"
+        "amr.n_cell = 24 24 24\n"
+        "amr.max_level = 0\n"
+        "amr.blocking_factor = 8\n"
+        "amr.max_grid_size = 8\n"
+        "case.kind = sphere_static\n"
+        "sphere.radius = 4.7\n"
+        "sphere.subdivisions = 2\n"
+        f"package.path = {offset_package}\n"
+        "amrex.the_arena_init_size = 0\n"
+    )
+    run(1, args.preprocess, [str(offset_inputs)])
+    active_boxes, balance_residual = check_transport(offset_package, 24)
+    print(
+        f"offset_sphere active_boxes={active_boxes} "
+        f"max_balance_residual={balance_residual:.3e}"
+    )
 
 
 if __name__ == "__main__":
