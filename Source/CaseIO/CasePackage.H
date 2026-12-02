@@ -23,11 +23,14 @@ void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::IntVect const& max_grid_size, bool save_mapping);
 
 struct LoadedCasePackage {
+  std::string version;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
   amrex::BoxArray boxes;
   std::array<amrex::Real, 3> prob_lo;
   std::array<amrex::Real, 3> prob_hi;
+  amrex::IntVect blocking_factor;
+  amrex::IntVect max_grid_size;
   amrex::Vector<int> recommended_mapping;
   amrex::Vector<std::string> recommended_rank_signatures;
 };

@@ -30,7 +30,7 @@ def main() -> None:
     package_logs.mkdir()
     fallback_logs.mkdir()
     viscosity_logs.mkdir()
-    report = {"status": "running", "runs": []}
+    report = {"status": "running", "runs": [], "negative_cases": {}}
     with tempfile.TemporaryDirectory(prefix="lbm3d-package-") as temporary:
         package = Path(temporary) / "case"
         baseline_package = Path(temporary) / "reference"
@@ -71,11 +71,12 @@ def main() -> None:
             subprocess.run(
                 command, stdout=log, stderr=subprocess.STDOUT, env=env, check=True
             )
-        package_inputs = (package / "inputs").read_text()
-        if "max_step" in package_inputs or "physics.nu" in package_inputs:
-            raise ValueError("Case package inputs must contain geometry only")
+        if (package / "inputs").exists():
+            raise ValueError("Case package must not contain runtime inputs")
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V3":
+            raise ValueError("Case package is missing its completion marker")
         header_lines = (package / "Header").read_text().splitlines()
-        if header_lines[0] != "LBM3D_CASE_V2" or header_lines[1].split() != ["0"] * 6:
+        if header_lines[0] != "LBM3D_CASE_V3" or header_lines[1].split() != ["0"] * 6:
             raise ValueError("Case package Header must not contain viscosity")
         initial_baseline = None
         for steps in (0, 2):
@@ -84,9 +85,7 @@ def main() -> None:
                 direct_logs,
                 steps,
                 1,
-                64,
                 None,
-                baseline_package / "inputs",
                 baseline_package,
             )
             report["runs"].append({"mode": "reference_package", **direct})
@@ -99,9 +98,7 @@ def main() -> None:
                     package_logs,
                     steps,
                     ranks,
-                    64,
                     baseline,
-                    package / "inputs",
                     package,
                 )
                 report["runs"].append({"mode": "package", **result})
@@ -114,9 +111,7 @@ def main() -> None:
             viscosity_logs,
             2,
             1,
-            64,
             None,
-            baseline_package / "inputs",
             baseline_package,
             nu=0.06,
         )
@@ -133,14 +128,42 @@ def main() -> None:
             fallback_logs,
             0,
             2,
-            64,
             initial_baseline,
-            package / "inputs",
             package,
         )
         report["runs"].append({"mode": "mismatched_hardware", **result})
         if "CASE PACKAGE mapping=remapped" not in Path(result["log"]).read_text():
             raise ValueError("Hardware mismatch did not trigger remapping")
+        invalid_package = Path(temporary) / "invalid"
+        with (args.run_root / "invalid_initial_field.log").open("w") as log:
+            invalid_result = subprocess.run(
+                [
+                    str(args.preprocess),
+                    str(HERE / "inputs_smoke_64"),
+                    "case.kind=tgv",
+                    "tgv.U0=1.e200",
+                    f"package.path={invalid_package}",
+                ],
+                env=baseline_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        if invalid_result.returncode == 0 or invalid_package.exists():
+            raise ValueError("Preprocessing accepted a nonfinite initial field")
+        report["negative_cases"]["invalid_initial_field"] = "passed"
+        (package / "Complete").unlink()
+        with (args.run_root / "incomplete_package.log").open("w") as log:
+            incomplete_result = subprocess.run(
+                [str(args.solver), f"package.path={package}", "max_step=0"],
+                env=baseline_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        if incomplete_result.returncode == 0:
+            raise ValueError("Solver accepted a package without Complete")
+        report["negative_cases"]["incomplete_package"] = "passed"
     report["status"] = "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed: {args.run_root / 'result.json'}")

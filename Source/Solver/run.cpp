@@ -17,6 +17,8 @@
 
 #include <cstdlib>
 #include <functional>
+#include <iomanip>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <utility>
@@ -37,7 +39,18 @@ lbm3d::GridLayout SelectGridLayout(lbm3d::LoadedCasePackage const& package) {
                   : amrex::DistributionMapping(package.boxes);
   amrex::Print() << "CASE PACKAGE mapping="
                  << (use_mapping ? "recommended" : "remapped") << '\n';
-  return {package.boxes, std::move(mapping), package.prob_lo, package.prob_hi};
+  return {package.boxes, std::move(mapping)};
+}
+
+amrex::Geometry CaseGeometry(lbm3d::LoadedCasePackage const& package) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!package.boxes.empty(),
+                                   "Case package has no grid boxes.");
+  amrex::Array<int, 3> periodic{};
+  for (int d = 0; d < 3; ++d) {
+    periodic[d] = package.boundary.lo[d] == lbm3d::BoundaryCondition::Periodic;
+  }
+  amrex::RealBox bounds(package.prob_lo, package.prob_hi);
+  return {package.boxes.minimalBox(), bounds, 0, periodic};
 }
 
 } // namespace
@@ -49,17 +62,21 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("package").get("path", directory);
     auto package = lbm3d::ReadCasePackage(directory);
     auto layout = SelectGridLayout(package);
+    auto geometry = CaseGeometry(package);
+    amrex::AmrInfo mesh_info;
+    mesh_info.blocking_factor = {package.blocking_factor};
+    mesh_info.max_grid_size = {package.max_grid_size};
+    auto initial_macros = std::make_shared<amrex::MultiFab>(
+        layout.boxes, layout.mapping, 4, 0,
+        amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
+    lbm3d::ReadInitialMacros(directory, *initial_macros);
     lbm3d::CaseDefinition definition;
     definition.boundary = package.boundary;
     definition.uniform_body_force = package.uniform_body_force;
-    definition.initial_condition =
-        [directory](lbm3d::InitialStateWriter& writer) {
-          amrex::MultiFab macro_field(
-              writer.GridBoxes(), writer.GridMapping(), 4, 0,
-              amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
-          lbm3d::ReadInitialMacros(directory, macro_field);
-          writer.FillFromMacroField(macro_field);
-        };
+    definition.initial_condition = [initial_macros = std::move(initial_macros)](
+                                       lbm3d::InitialStateWriter& writer) {
+      writer.FillFromMacroField(*initial_macros);
+    };
     auto parameters = lbm3d::ReadSolverParameters();
     amrex::ParmParse lbm_pp("lbm3d");
     int metrics_interval = 0;
@@ -76,7 +93,39 @@ int main(int argc, char* argv[]) {
     lbm_pp.query("sample_plane_index", sample_plane_index);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         metrics_interval >= 0, "lbm3d.metrics_interval must be nonnegative.");
-    lbm3d::Driver driver(parameters, std::move(definition), std::move(layout));
+    lbm3d::Driver driver(parameters, std::move(definition), geometry, mesh_info,
+                         std::move(layout));
+    amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
+                   << " version=" << package.version
+                   << " ranks=" << amrex::ParallelDescriptor::NProcs()
+                   << " boxes=" << package.boxes.size()
+                   << " cells=" << geometry.Domain().length(0) << ','
+                   << geometry.Domain().length(1) << ','
+                   << geometry.Domain().length(2)
+                   << " blocking_factor=" << package.blocking_factor[0] << ','
+                   << package.blocking_factor[1] << ','
+                   << package.blocking_factor[2]
+                   << " max_grid_size=" << package.max_grid_size[0] << ','
+                   << package.max_grid_size[1] << ','
+                   << package.max_grid_size[2]
+                   << " prob_lo=" << package.prob_lo[0] << ','
+                   << package.prob_lo[1] << ',' << package.prob_lo[2]
+                   << " prob_hi=" << package.prob_hi[0] << ','
+                   << package.prob_hi[1] << ',' << package.prob_hi[2]
+                   << " boundary=";
+    for (int d = 0; d < 3; ++d) {
+      amrex::Print() << static_cast<int>(package.boundary.lo[d]) << ','
+                     << static_cast<int>(package.boundary.hi[d])
+                     << (d == 2 ? ' ' : ',');
+    }
+    amrex::Print() << "force=" << package.uniform_body_force.x << ','
+                   << package.uniform_body_force.y << ','
+                   << package.uniform_body_force.z << " nu=" << parameters.nu
+                   << " dt=" << driver.Solver().TimeStep()
+                   << " tau=" << driver.Solver().RelaxationTime()
+                   << " metrics_interval=" << metrics_interval
+                   << " field_summary=" << field_summary << " timing=" << timing
+                   << '\n';
     double measured_start = 0.0;
     int last_metrics_step = -1;
     std::function<void(lbm3d::LBM3D const&)> observe_step;

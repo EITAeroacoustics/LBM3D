@@ -21,6 +21,7 @@ class WallBoundary;
 class LBM3D : private amrex::AmrMesh {
 public:
   LBM3D(amrex::Real nu, CaseDefinition case_definition,
+        amrex::Geometry const& geometry, amrex::AmrInfo const& mesh_info,
         std::optional<GridLayout> grid_layout = std::nullopt);
   ~LBM3D() override;
 
@@ -49,6 +50,7 @@ public:
   int Step() const { return m_step; }
   amrex::Real Time() const { return m_time; }
   amrex::Real TimeStep() const { return m_dt; }
+  amrex::Real RelaxationTime() const { return m_tau; }
 
 private:
   void AdvanceAA();

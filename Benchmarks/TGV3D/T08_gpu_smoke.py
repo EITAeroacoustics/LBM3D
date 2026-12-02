@@ -133,10 +133,10 @@ def main() -> None:
                 "physics.nu=0.06",
                 "lbm3d.metrics_interval=1",
                 "lbm3d.field_summary=1",
+                "amrex.the_arena_init_size=0",
             ]
             result = compact.run(
                 binary,
-                package / "inputs",
                 directory,
                 ranks,
                 args.mpirun,

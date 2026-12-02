@@ -119,6 +119,7 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
   }
   InitialStateWriter writer(m_distribution, Geom(lev), m_force_impulse);
   m_initial_condition(writer);
+  m_initial_condition = {};
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
                                    "CaseDefinition initial_condition must call "
                                    "InitialStateWriter::Fill exactly once.");

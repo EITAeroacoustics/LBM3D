@@ -11,6 +11,9 @@
 #include <AMReX.H>
 #include <AMReX_AmrMesh.H>
 #include <AMReX_Gpu.H>
+#include <AMReX_Math.H>
+#include <AMReX_ParReduce.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
@@ -36,6 +39,27 @@ private:
   amrex::BoxArray m_boxes;
   amrex::DistributionMapping m_mapping;
 };
+
+void ValidateInitialMacros(amrex::MultiFab const& macro_field) {
+  auto const fields = macro_field.const_arrays();
+  amrex::Long invalid_cells = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
+      macro_field, amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+        auto const& field = fields[box];
+        bool const valid = amrex::Math::isfinite(field(i, j, k, 0)) &&
+                           field(i, j, k, 0) > 0.0 &&
+                           amrex::Math::isfinite(field(i, j, k, 1)) &&
+                           amrex::Math::isfinite(field(i, j, k, 2)) &&
+                           amrex::Math::isfinite(field(i, j, k, 3));
+        return {valid ? amrex::Long(0) : amrex::Long(1)};
+      });
+  amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      invalid_cells == 0,
+      "Initial macro field has nonfinite values or nonpositive density.");
+}
 
 } // namespace
 
@@ -84,6 +108,7 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
                                      "Case must fill its initial macro field.");
     amrex::Gpu::streamSynchronize();
+    ValidateInitialMacros(macro_field);
     lbm3d::WriteCasePackage(
         directory, grid.Geom(0), macro_field, preprocess_case.boundary,
         preprocess_case.uniform_body_force, grid.blockingFactor(0),

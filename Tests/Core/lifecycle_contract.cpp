@@ -1,3 +1,5 @@
+#include "TestMesh.H"
+
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
 
@@ -25,6 +27,7 @@ int main(int argc, char* argv[]) {
   {
     std::string mode;
     amrex::ParmParse("test").get("mode", mode);
+    auto mesh = ReadTestMesh();
     lbm3d::CaseDefinition case_definition;
     if (mode != "missing_initial_condition") {
       case_definition.initial_condition =
@@ -51,7 +54,7 @@ int main(int argc, char* argv[]) {
     if (mode == "advance_before_init" || mode == "reader_before_init" ||
         mode == "distribution_before_init") {
       lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
-                          std::move(case_definition));
+                          std::move(case_definition), mesh.geometry, mesh.info);
       if (mode == "advance_before_init") {
         solver.AdvanceOneStep();
       } else if (mode == "reader_before_init") {
@@ -61,7 +64,8 @@ int main(int argc, char* argv[]) {
       }
     } else {
       lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
-                           std::move(case_definition));
+                           std::move(case_definition), mesh.geometry,
+                           mesh.info);
       driver.Run();
       if (mode == "run_twice") {
         driver.Run();

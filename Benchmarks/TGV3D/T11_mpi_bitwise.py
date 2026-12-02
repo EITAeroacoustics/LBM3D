@@ -22,9 +22,7 @@ def run(
     output: Path,
     steps: int,
     ranks: int,
-    max_grid_size: int,
     baseline: bytearray | None,
-    input_path: Path,
     package_path: Path,
     nu: float = 0.000025,
 ) -> tuple[dict, bytearray | None]:
@@ -49,11 +47,9 @@ def run(
             ]
         )
         command += [
-            str(input_path),
             f"physics.nu={nu:.17g}",
             f"max_step={steps}",
             "stop_time=1.e30",
-            f"amr.max_grid_size={max_grid_size}",
             "lbm3d.progress_interval=11",
             "amrex.the_arena_init_size=0",
         ]
@@ -185,9 +181,7 @@ def main() -> None:
                 args.run_root,
                 steps,
                 ranks,
-                args.max_grid_size,
                 baseline,
-                package / "inputs",
                 package,
             )
             report["runs"].append(result)

@@ -210,12 +210,12 @@ def run_case(
             )
         command = [
             str(binary),
-            str(package / "inputs"),
             f"package.path={package}",
             "physics.nu=0.000025",
             "max_step=100000",
             "stop_time=250",
             f"lbm3d.metrics_interval={grid * 25 // 128}",
+            "amrex.the_arena_init_size=0",
         ]
         if grid == 512:
             env["LBM_GPU_MAP"] = "0,1,2,3"

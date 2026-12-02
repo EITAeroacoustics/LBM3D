@@ -13,6 +13,7 @@ namespace lbm3d {
 class Driver {
 public:
   Driver(SolverParameters parameters, CaseDefinition case_definition,
+         amrex::Geometry const& geometry, amrex::AmrInfo const& mesh_info,
          std::optional<GridLayout> grid_layout = std::nullopt);
 
   // Run collectively once on all MPI ranks. after_step runs on every rank;

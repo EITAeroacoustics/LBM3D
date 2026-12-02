@@ -5,7 +5,7 @@
 ```sh
 build/lbm3d/lbm3d_preprocess Benchmarks/SquareDuct/inputs_duct_32 \
   case.kind=square_duct package.path=/tmp/duct-case
-build/lbm3d/lbm3d /tmp/duct-case/inputs \
+build/lbm3d/lbm3d \
   package.path=/tmp/duct-case physics.nu=0.06 max_step=400
 ```
 

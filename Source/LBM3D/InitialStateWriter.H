@@ -27,10 +27,6 @@ public:
 
   amrex::Geometry const& Geom() const { return m_geom; }
   bool IsFilled() const { return m_filled; }
-  amrex::BoxArray const& GridBoxes() const { return m_distribution.boxArray(); }
-  amrex::DistributionMapping const& GridMapping() const {
-    return m_distribution.DistributionMap();
-  }
 
   // macro_at_cell(i,j,k) is GPU callable and returns rho, ux, uy, uz.
   template <typename MacroAtCell> void Fill(MacroAtCell macro_at_cell) {
@@ -57,7 +53,7 @@ public:
     }
   }
 
-  // Convert a VisMF-loaded, host-resident macro field one box at a time.
+  // Convert a host-resident macro field one box at a time.
   void FillFromMacroField(amrex::MultiFab const& macro_field) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !m_filled && macro_field.nComp() == 4 && macro_field.nGrow() == 0 &&

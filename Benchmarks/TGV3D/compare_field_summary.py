@@ -38,7 +38,7 @@ def max_numeric_difference(baseline: dict, optimized: dict) -> float:
     return max(differences) if all(math.isfinite(value) for value in differences) else math.inf
 
 
-def run(binary: Path, inputs: Path, root: Path, ranks: int,
+def run(binary: Path, root: Path, ranks: int,
         mpirun: str, mpi_options: str, rank_wrapper: Optional[Path],
         input_options: list[str], expected_fields: int, steps: int) -> dict:
     visible, launcher = CONFIGS[ranks]
@@ -46,7 +46,7 @@ def run(binary: Path, inputs: Path, root: Path, ranks: int,
     log = root / "run.log"
     mpi_launcher = ([mpirun, *shlex.split(mpi_options), *launcher[1:]]
                     if launcher else [])
-    application = [str(binary), str(inputs), *input_options,
+    application = [str(binary), *input_options,
                    f"max_step={steps}"]
     if launcher and rank_wrapper:
         application = ["python3", str(rank_wrapper), *application]

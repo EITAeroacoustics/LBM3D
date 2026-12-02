@@ -13,9 +13,10 @@ using namespace amrex;
 
 namespace lbm3d {
 
-LBM3D::LBM3D(Real nu, CaseDefinition case_definition,
-             std::optional<GridLayout> grid_layout)
-    : m_initial_condition(std::move(case_definition.initial_condition)),
+LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
+             AmrInfo const& mesh_info, std::optional<GridLayout> grid_layout)
+    : AmrMesh(geometry, mesh_info),
+      m_initial_condition(std::move(case_definition.initial_condition)),
       m_grid_layout(std::move(grid_layout)),
       m_boundary(case_definition.boundary) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -23,14 +24,6 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition,
       "CaseDefinition initial_condition callback is required.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
                                    "LBM3D requires amr.max_level=0.");
-  if (m_grid_layout) {
-    for (int d = 0; d < 3; ++d) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          geom[0].ProbLo(d) == m_grid_layout->prob_lo[d] &&
-              geom[0].ProbHi(d) == m_grid_layout->prob_hi[d],
-          "Case package physical geometry does not match runtime inputs.");
-    }
-  }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(nu) && nu > Real(0.0),
       "Solver viscosity nu must be finite and positive.");

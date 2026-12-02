@@ -12,8 +12,9 @@ using namespace amrex;
 namespace lbm3d {
 
 Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
+               Geometry const& geometry, AmrInfo const& mesh_info,
                std::optional<GridLayout> grid_layout)
-    : m_solver(parameters.nu, std::move(case_definition),
+    : m_solver(parameters.nu, std::move(case_definition), geometry, mesh_info,
                std::move(grid_layout)),
       m_max_step(parameters.max_step.value_or(std::numeric_limits<int>::max())),
       m_stop_time(
@@ -35,8 +36,10 @@ Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_progress_interval > 0,
                                    "lbm3d.progress_interval must be positive");
 
-  Print() << " max_step = " << m_max_step << '\n';
-  Print() << " stop_time = " << m_stop_time << '\n';
+  Print() << "LBM_RUN_CONTROL max_step=" << m_max_step
+          << " stop_time=" << m_stop_time
+          << " wall_time_limit_s=" << m_wall_time_limit_s
+          << " progress_interval=" << m_progress_interval << '\n';
 }
 
 void Driver::Run(std::function<void(LBM3D const&)> const& after_step) {

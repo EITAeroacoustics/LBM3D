@@ -292,13 +292,14 @@ def run_stage(
         )
     command = [
         str(binary),
-        str(package / "inputs"),
         f"package.path={package}",
         "physics.nu=0.06",
         f"max_step={steps}",
         f"lbm3d.metrics_interval={max(1, steps // 2)}",
         f"lbm3d.progress_interval={max(1, steps // 2)}",
     ]
+    if arena_init_size is not None:
+        command.append(f"amrex.the_arena_init_size={arena_init_size}")
     log_path = directory / "run.log"
     baseline_mib = gpu_used_mib(gpu_index)
     peak_mib = baseline_mib

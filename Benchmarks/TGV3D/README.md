@@ -5,7 +5,7 @@ TGV 是前处理程序内置的开发案例。`PreprocessCase.cpp` 提供 TGV �
 ```sh
 build/lbm3d/lbm3d_preprocess Benchmarks/TGV3D/inputs_physics_64 \
   case.kind=tgv package.path=/tmp/tgv-case
-build/lbm3d/lbm3d /tmp/tgv-case/inputs \
+build/lbm3d/lbm3d \
   package.path=/tmp/tgv-case physics.nu=0.06 max_step=64 lbm3d.metrics_interval=16
 ```
 

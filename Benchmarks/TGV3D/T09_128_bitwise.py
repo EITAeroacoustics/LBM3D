@@ -56,9 +56,7 @@ def main() -> None:
             args.run_root,
             reference["final_step"],
             1,
-            64,
             None,
-            package / "inputs",
             package,
         )
     passed = (

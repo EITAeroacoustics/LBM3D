@@ -9,7 +9,7 @@ namespace lbm3d {
 
 class InitialStateWriter;
 
-// Host callback chooses the case's GPU callable initial macro field.
+// One-shot host callback supplies the initial macro state to the writer.
 using InitialCondition = std::function<void(InitialStateWriter&)>;
 
 // Case-specific inputs only; the solver owns equilibrium, forcing and AA.

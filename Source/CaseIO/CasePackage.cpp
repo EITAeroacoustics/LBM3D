@@ -19,44 +19,8 @@ namespace lbm3d {
 
 namespace {
 
-constexpr char const* package_version = "LBM3D_CASE_V2";
+constexpr char const* package_version = "LBM3D_CASE_V3";
 constexpr int signature_bytes = 256;
-
-void WriteInputs(std::string const& directory, Geometry const& geom,
-                 IntVect const& blocking_factor, IntVect const& max_grid_size) {
-  std::ofstream output(directory + "/inputs");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Could not write case package inputs.");
-  output << std::setprecision(17);
-  output << "# LBM3D case geometry; set a run stop condition separately.\n";
-  output << "amr.max_level = 0\n";
-  for (int d = 0; d < 3; ++d) {
-    char const axis = "xyz"[d];
-    output << "amr.blocking_factor_" << axis << " = " << blocking_factor[d]
-           << '\n';
-    output << "amr.max_grid_size_" << axis << " = " << max_grid_size[d] << '\n';
-  }
-  output << "amr.n_cell =";
-  for (int d = 0; d < 3; ++d) {
-    output << ' ' << geom.Domain().length(d);
-  }
-  output << "\ngeometry.prob_lo =";
-  for (int d = 0; d < 3; ++d) {
-    output << ' ' << geom.ProbLo(d);
-  }
-  output << "\ngeometry.prob_hi =";
-  for (int d = 0; d < 3; ++d) {
-    output << ' ' << geom.ProbHi(d);
-  }
-  output << "\ngeometry.is_periodic =";
-  for (int d = 0; d < 3; ++d) {
-    output << ' ' << geom.isPeriodic(d);
-  }
-  output << '\n';
-  output.close();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      output.good(), "Could not finish writing case package inputs.");
-}
 
 } // namespace
 
@@ -122,6 +86,10 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
       header << geom.ProbLo(d) << ' ' << geom.ProbHi(d) << ' ';
     }
     header << '\n';
+    for (int d = 0; d < 3; ++d) {
+      header << blocking_factor[d] << ' ' << max_grid_size[d] << ' ';
+    }
+    header << '\n';
     macro_field.boxArray().writeOn(header);
     header << '\n' << (save_mapping ? ranks : 0) << '\n';
     if (save_mapping) {
@@ -138,13 +106,27 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteInputs(directory, geom, blocking_factor, max_grid_size);
+    std::ofstream complete(directory + "/Complete");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
+                                     "Could not write case package Complete.");
+    complete << package_version << '\n';
+    complete.close();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
+                                     "Could not finish case package Complete.");
   }
   ParallelDescriptor::Barrier();
 }
 
 LoadedCasePackage ReadCasePackage(std::string const& directory) {
   Vector<char> buffer;
+  ParallelDescriptor::ReadAndBcastFile(directory + "/Complete", buffer);
+  std::istringstream complete_input(std::string(buffer.data()));
+  std::string marker;
+  complete_input >> marker;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      marker == package_version,
+      "Case package is incomplete or has an unsupported version.");
+  buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
   std::istringstream input(std::string(buffer.data()));
   std::string version;
@@ -152,6 +134,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(version == package_version,
                                    "Unsupported LBM3D case package version.");
   LoadedCasePackage package;
+  package.version = version;
   for (int d = 0; d < 3; ++d) {
     int lo = 0;
     int hi = 0;
@@ -168,6 +151,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       package.uniform_body_force.z;
   for (int d = 0; d < 3; ++d) {
     input >> package.prob_lo[d] >> package.prob_hi[d];
+  }
+  for (int d = 0; d < 3; ++d) {
+    input >> package.blocking_factor[d] >> package.max_grid_size[d];
   }
   package.boxes.readFrom(input);
   int saved_ranks = 0;
