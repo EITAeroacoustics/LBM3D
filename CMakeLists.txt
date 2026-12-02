@@ -93,6 +93,7 @@ install(FILES
     Source/Solver/SolverParameters.H
     Source/Case/CaseData.H
     Source/LBM3D/BodyForce.H
+    Source/LBM3D/Collision.H
     Source/LBM3D/D3Q19.H
     Source/LBM3D/Distribution.H
     Source/LBM3D/Equilibrium.H

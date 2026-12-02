@@ -1,4 +1,5 @@
 #include "LBM3D.H"
+#include "Collision.H"
 #include "HaloExchange.H"
 #include "WallBoundary.H"
 
@@ -8,7 +9,6 @@
 
 #include <BodyForce.H>
 #include <D3Q19.H>
-#include <Equilibrium.H>
 #include <Moments.H>
 
 using namespace amrex;
@@ -16,12 +16,6 @@ using namespace amrex;
 namespace lbm3d {
 
 namespace {
-
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real CollideBGK(Real incoming,
-                                                    Real equilibrium,
-                                                    Real tau) noexcept {
-  return incoming - (incoming - equilibrium) / tau;
-}
 
 template <bool Even, bool Forced>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
@@ -47,14 +41,9 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
     moments = ApplyHalfForce(moments, force_impulse);
   }
   for (int q = 0; q < d3q19::ndir; ++q) {
-    Real const equilibrium =
-        lbm3d::Equilibrium(weights[q], cx[q], cy[q], cz[q], moments.rho,
-                           moments.ux, moments.uy, moments.uz);
-    Real post_collision = CollideBGK(incoming[q], equilibrium, tau);
-    if constexpr (Forced) {
-      post_collision += GuoSource(weights[q], cx[q], cy[q], cz[q], moments,
-                                  force_impulse, tau);
-    }
+    Real const post_collision =
+        PostCollisionPopulation<Forced>(incoming[q], weights[q], cx[q], cy[q],
+                                        cz[q], moments, tau, force_impulse);
     Population const outgoing = EncodePopulation(post_collision, weights[q]);
     if constexpr (Even) {
       state(i, j, k, opposite[q]) = outgoing;
