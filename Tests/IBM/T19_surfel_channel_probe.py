@@ -14,7 +14,7 @@ WEIGHT = np.array([12, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]) / 
 
 
 def channel_error(
-    cells: int, wall_offset: float, correction: bool
+    cells: int, wall_offset: float, correction: str
 ) -> tuple[float, float, float]:
     viscosity = 0.1
     tau = 0.5 + 3.0 * viscosity
@@ -79,12 +79,31 @@ def channel_error(
                 next_populations[-2:, OPPOSITE[q]] += (
                     right_overlap[-2:] * reflected / fluid_volume[-2:]
                 )
-                if correction:
+                if correction == "gradient":
                     slope = 3.0 * WEIGHT[OPPOSITE[q]] * CY[OPPOSITE[q]] * right_gradient
                     next_populations[-2:, OPPOSITE[q]] += (
                         right_overlap[-2:]
                         * slope
                         * centered_distance[::-1]
+                        / fluid_volume[-2:]
+                    )
+                elif correction == "local_velocity":
+                    mean_velocity = (
+                        np.dot(right_overlap, velocity) / right_overlap.sum()
+                    )
+                    mean_density = np.dot(right_overlap, density) / right_overlap.sum()
+                    reflected_q = OPPOSITE[q]
+                    coefficient = (
+                        3.0
+                        * mean_density
+                        * WEIGHT[reflected_q]
+                        * CY[reflected_q]
+                        * (1.0 + 3.0 * CY[reflected_q] * mean_velocity)
+                    )
+                    next_populations[-2:, reflected_q] += (
+                        right_overlap[-2:]
+                        * coefficient
+                        * (velocity[-2:] - mean_velocity)
                         / fluid_volume[-2:]
                     )
             else:
@@ -96,10 +115,27 @@ def channel_error(
                 next_populations[:2, OPPOSITE[q]] += (
                     left_overlap[:2] * reflected / fluid_volume[:2]
                 )
-                if correction:
+                if correction == "gradient":
                     slope = 3.0 * WEIGHT[OPPOSITE[q]] * CY[OPPOSITE[q]] * left_gradient
                     next_populations[:2, OPPOSITE[q]] += (
                         left_overlap[:2] * slope * centered_distance / fluid_volume[:2]
+                    )
+                elif correction == "local_velocity":
+                    mean_velocity = np.dot(left_overlap, velocity) / left_overlap.sum()
+                    mean_density = np.dot(left_overlap, density) / left_overlap.sum()
+                    reflected_q = OPPOSITE[q]
+                    coefficient = (
+                        3.0
+                        * mean_density
+                        * WEIGHT[reflected_q]
+                        * CY[reflected_q]
+                        * (1.0 + 3.0 * CY[reflected_q] * mean_velocity)
+                    )
+                    next_populations[:2, reflected_q] += (
+                        left_overlap[:2]
+                        * coefficient
+                        * (velocity[:2] - mean_velocity)
+                        / fluid_volume[:2]
                     )
         populations = next_populations
 
@@ -116,7 +152,7 @@ def channel_error(
 
 
 if __name__ == "__main__":
-    for correction in [False, True]:
+    for correction in ["none", "gradient", "local_velocity"]:
         previous_error = None
         for cells in [8, 16, 32]:
             error, mass, _ = channel_error(cells, 0.25, correction)
@@ -125,7 +161,7 @@ if __name__ == "__main__":
                 f"cells={cells:2d} correction={correction} max_error={error:.9g} ratio={ratio} mass={mass:.12g}"
             )
             previous_error = error
-    for correction in [False, True]:
+    for correction in ["none", "gradient", "local_velocity"]:
         error, mass, first_velocity = channel_error(16, 0.75, correction)
         print(
             f"cells=16 wall_offset=0.75 correction={correction} "
