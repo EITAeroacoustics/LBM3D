@@ -173,6 +173,13 @@ target_include_directories(lbm3d_surfel_fluid_cells_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_compile_options(lbm3d_surfel_fluid_cells_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_surfel_closed_volume_contract EXCLUDE_FROM_ALL
+    Tests/IBM/surfel_closed_volume.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_surfel_closed_volume_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_compile_options(lbm3d_surfel_closed_volume_contract PRIVATE -UNDEBUG)
+
 add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_package_contract.cpp)
 target_link_libraries(lbm3d_surfel_package_contract PRIVATE lbm3d_caseio)

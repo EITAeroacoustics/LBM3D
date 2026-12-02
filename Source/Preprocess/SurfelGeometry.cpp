@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 #include <utility>
 
 namespace lbm3d::preprocess {
@@ -349,6 +351,79 @@ VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
 double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
                               VoxelBox const& voxel) {
   return ConvexSolidVoxelMoment(surface, voxel).volume;
+}
+
+VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
+                                    VoxelBox const& voxel,
+                                    Point3 const& origin) {
+  double volume = 0.0;
+  double absolute_volume = 0.0;
+  Point3 first_moment{};
+  for (Triangle const& face : surface) {
+    Point3 const& a = face.vertices[0];
+    Point3 const& b = face.vertices[1];
+    Point3 const& c = face.vertices[2];
+    double const signed_tetra = Dot(
+        Subtract(a, origin), Cross(Subtract(b, origin), Subtract(c, origin)));
+    if (signed_tetra == 0.0) {
+      continue;
+    }
+    Point3 lower = origin;
+    Point3 upper = origin;
+    for (Point3 const& point : face.vertices) {
+      for (int d = 0; d < 3; ++d) {
+        lower[d] = std::min(lower[d], point[d]);
+        upper[d] = std::max(upper[d], point[d]);
+      }
+    }
+    bool disjoint = false;
+    for (int d = 0; d < 3; ++d) {
+      disjoint =
+          disjoint || upper[d] <= voxel.lower[d] || lower[d] >= voxel.upper[d];
+    }
+    if (disjoint) {
+      continue;
+    }
+    std::vector<Triangle> tetrahedron;
+    tetrahedron.reserve(4);
+    auto append_face = [&](Point3 const& p, Point3 const& q, Point3 const& r,
+                           Point3 const& opposite) {
+      Triangle triangle{{p, q, r}};
+      if (Dot(Cross(Subtract(q, p), Subtract(r, p)), Subtract(opposite, p)) >
+          0.0) {
+        std::swap(triangle.vertices[1], triangle.vertices[2]);
+      }
+      tetrahedron.push_back(triangle);
+    };
+    append_face(a, b, c, origin);
+    append_face(origin, a, b, c);
+    append_face(origin, b, c, a);
+    append_face(origin, c, a, b);
+    VolumeMoment const overlap = ConvexSolidVoxelMoment(tetrahedron, voxel);
+    double const signed_overlap = std::copysign(overlap.volume, signed_tetra);
+    volume += signed_overlap;
+    absolute_volume += overlap.volume;
+    for (int d = 0; d < 3; ++d) {
+      first_moment[d] += signed_overlap * (overlap.centroid[d] - origin[d]);
+    }
+  }
+  double const cell_volume = (voxel.upper[0] - voxel.lower[0]) *
+                             (voxel.upper[1] - voxel.lower[1]) *
+                             (voxel.upper[2] - voxel.lower[2]);
+  double const tolerance = 256.0 * std::numeric_limits<double>::epsilon() *
+                           std::max(cell_volume, absolute_volume);
+  if (std::abs(volume) <= tolerance) {
+    return {};
+  }
+  if (volume < -tolerance || volume > cell_volume + tolerance) {
+    throw std::runtime_error("Closed surface has invalid voxel volume.");
+  }
+  VolumeMoment result;
+  result.volume = volume;
+  for (int d = 0; d < 3; ++d) {
+    result.centroid[d] = origin[d] + first_moment[d] / volume;
+  }
+  return result;
 }
 
 } // namespace lbm3d::preprocess

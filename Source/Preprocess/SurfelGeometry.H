@@ -49,6 +49,13 @@ double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
 VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
                                     VoxelBox const& voxel);
 
+// A closed, consistently outward-oriented mesh may be nonconvex. Its
+// intersection moment is the signed sum of tetrahedra from origin to each
+// triangle. Choose origin near the object to limit cancellation.
+VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
+                                    VoxelBox const& voxel,
+                                    Point3 const& origin);
+
 } // namespace lbm3d::preprocess
 
 #endif
