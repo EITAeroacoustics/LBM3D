@@ -125,6 +125,7 @@ if (LBM_BUILD_CASES)
         Benchmarks/TGV3D/field_bits_mpi.cpp)
     target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_case)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
+
     add_executable(lbm3d_square_duct
         Benchmarks/SquareDuct/main.cpp
         Benchmarks/SquareDuct/CaseDefinition.cpp)

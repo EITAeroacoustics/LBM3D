@@ -122,7 +122,7 @@ void LBM3D::AdvanceAA() {
   DistributionFab& f = m_distribution;
   // The completed-step count is also the AA storage parity.
   bool const even = (m_step % 2) == 0;
-  Real const tau_lev = m_tau;
+  Real const tau = m_tau;
   auto const* wi_d = m_weights_device.data();
   auto const* cx_d = m_cx_device.data();
   auto const* cy_d = m_cy_device.data();
@@ -133,24 +133,24 @@ void LBM3D::AdvanceAA() {
   if (Gpu::numGpuStreams() >= 2 && m_halo_exchange->HasRemoteExchange()) {
     int const interior_stream_count =
         Gpu::numGpuStreams() > 2 ? Gpu::numGpuStreams() - 2 : 1;
-    auto collide_region = [&](bool boundary) {
+    auto collide_region = [&](bool remote_producers) {
       auto const& dependencies = m_halo_exchange->Dependencies(even);
       if (even && m_has_body_force) {
-        LaunchAARegion<true, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
-                                   force_impulse, dependencies, boundary,
-                                   interior_stream_count);
+        LaunchAARegion<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                                   force_impulse, dependencies,
+                                   remote_producers, interior_stream_count);
       } else if (even) {
-        LaunchAARegion<true, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d,
-                                    opposite, force_impulse, dependencies,
-                                    boundary, interior_stream_count);
+        LaunchAARegion<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                                    force_impulse, dependencies,
+                                    remote_producers, interior_stream_count);
       } else if (m_has_body_force) {
-        LaunchAARegion<false, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d,
-                                    opposite, force_impulse, dependencies,
-                                    boundary, interior_stream_count);
+        LaunchAARegion<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                                    force_impulse, dependencies,
+                                    remote_producers, interior_stream_count);
       } else {
-        LaunchAARegion<false, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d,
-                                     opposite, force_impulse, dependencies,
-                                     boundary, interior_stream_count);
+        LaunchAARegion<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                                     force_impulse, dependencies,
+                                     remote_producers, interior_stream_count);
       }
     };
     collide_region(true);
@@ -167,16 +167,16 @@ void LBM3D::AdvanceAA() {
     return;
   }
   if (even && m_has_body_force) {
-    LaunchAA<true, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+    LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
                          force_impulse);
   } else if (even) {
-    LaunchAA<true, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+    LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
                           force_impulse);
   } else if (m_has_body_force) {
-    LaunchAA<false, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+    LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
                           force_impulse);
   } else {
-    LaunchAA<false, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+    LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
                            force_impulse);
   }
 

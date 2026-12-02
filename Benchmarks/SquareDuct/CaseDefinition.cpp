@@ -1,22 +1,12 @@
 #include "SquareDuctCase.H"
 #include <InitialStateWriter.H>
+#include <Moments.H>
 
 #include <AMReX_ParmParse.H>
 
 #include <cmath>
 
 namespace square_duct {
-
-namespace {
-
-struct RestState {
-  amrex::Real rho;
-  amrex::Real ux;
-  amrex::Real uy;
-  amrex::Real uz;
-};
-
-} // namespace
 
 lbm3d::CaseDefinition MakeCaseDefinition() {
   amrex::Real force_y;
@@ -31,7 +21,7 @@ lbm3d::CaseDefinition MakeCaseDefinition() {
   case_definition.uniform_body_force.y = force_y;
   case_definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
     writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
-      return RestState{1.0, 0.0, 0.0, 0.0};
+      return lbm3d::Moments{1.0, 0.0, 0.0, 0.0};
     });
   };
   return case_definition;

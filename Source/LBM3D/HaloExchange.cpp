@@ -212,33 +212,29 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
   dependencies.resize(boxes.size());
   std::vector<BoxList> remote_producers(boxes.size());
 
-  auto add_producers = [&](std::vector<Segment> const& segments,
-                           std::vector<BoxList>& producers) {
-    for (auto const& segment : segments) {
-      int const box_index = even ? segment.tag.srcIndex : segment.tag.dstIndex;
-      // A team-shared FAB is produced by its owner, not by this rank.
-      if (distribution[box_index] != ParallelDescriptor::MyProc()) {
-        continue;
-      }
-      Box cells = segment.box;
-      if (even) {
-        for (int d = 0; d < 3; ++d) {
-          cells.shift(d, segment.tag.sbox.smallEnd(d) -
-                             segment.tag.dbox.smallEnd(d));
-        }
-      } else {
-        cells.shift(0, -lbm3d::d3q19::cx[segment.q]);
-        cells.shift(1, -lbm3d::d3q19::cy[segment.q]);
-        cells.shift(2, -lbm3d::d3q19::cz[segment.q]);
-      }
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          boxes[box_index].contains(cells),
-          "AA halo producer must lie in its valid FAB.");
-      producers[box_index].push_back(cells);
+  auto const& outgoing = even ? plan.send : plan.recv;
+  for (auto const& segment : outgoing) {
+    int const box_index = even ? segment.tag.srcIndex : segment.tag.dstIndex;
+    // A team-shared FAB is produced by its owner, not by this rank.
+    if (distribution[box_index] != ParallelDescriptor::MyProc()) {
+      continue;
     }
-  };
-
-  add_producers(even ? plan.send : plan.recv, remote_producers);
+    Box cells = segment.box;
+    if (even) {
+      for (int d = 0; d < 3; ++d) {
+        cells.shift(d, segment.tag.sbox.smallEnd(d) -
+                           segment.tag.dbox.smallEnd(d));
+      }
+    } else {
+      cells.shift(0, -lbm3d::d3q19::cx[segment.q]);
+      cells.shift(1, -lbm3d::d3q19::cy[segment.q]);
+      cells.shift(2, -lbm3d::d3q19::cz[segment.q]);
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        boxes[box_index].contains(cells),
+        "AA halo producer must lie in its valid FAB.");
+    remote_producers[box_index].push_back(cells);
+  }
 
   for (int index = 0; index < boxes.size(); ++index) {
     if (distribution[index] != ParallelDescriptor::MyProc()) {
