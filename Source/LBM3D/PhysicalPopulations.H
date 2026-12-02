@@ -4,6 +4,7 @@
 #include <AMReX_Array4.H>
 #include <AMReX_GpuContainers.H>
 
+#include "BodyForce.H"
 #include "Distribution.H"
 #include "Moments.H"
 
@@ -16,12 +17,12 @@ namespace lbm3d {
 // finish any asynchronous reads before advancing and request a new reader.
 class PhysicalPopulationReader {
 public:
-  PhysicalPopulationReader(amrex::Real const* weights, int const* cx,
-                           int const* cy, int const* cz,
-                           amrex::GpuArray<int, d3q19::ndir> opposite,
-                           bool flipped) noexcept
+  PhysicalPopulationReader(
+      amrex::Real const* weights, int const* cx, int const* cy, int const* cz,
+      amrex::GpuArray<int, d3q19::ndir> opposite, bool flipped,
+      amrex::GpuArray<amrex::Real, 3> force_impulse) noexcept
       : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
-        m_flipped(flipped) {}
+        m_flipped(flipped), m_force_impulse(force_impulse) {}
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
   Read(amrex::Array4<Population const> const& stored, int i, int j, int k,
@@ -42,7 +43,8 @@ public:
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
   MomentsFrom(amrex::Real const* values) const noexcept {
-    return ComputeMoments(values, m_cx, m_cy, m_cz);
+    return ApplyHalfForce(ComputeMoments(values, m_cx, m_cy, m_cz),
+                          m_force_impulse);
   }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
@@ -60,6 +62,7 @@ private:
   int const* m_cz;
   amrex::GpuArray<int, d3q19::ndir> m_opposite;
   bool m_flipped;
+  amrex::GpuArray<amrex::Real, 3> m_force_impulse;
 };
 
 } // namespace lbm3d

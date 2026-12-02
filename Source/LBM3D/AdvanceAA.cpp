@@ -6,6 +6,7 @@
 #include <AMReX_GpuDevice.H>
 #include <AMReX_MFIter.H>
 
+#include <BodyForce.H>
 #include <D3Q19.H>
 #include <Equilibrium.H>
 #include <Moments.H>
@@ -22,12 +23,12 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real CollideBGK(Real incoming,
   return incoming - (incoming - equilibrium) / tau;
 }
 
-template <bool Even>
+template <bool Even, bool Forced>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
             Real tau, Real const* weights, int const* cx, int const* cy,
-            int const* cz,
-            amrex::GpuArray<int, d3q19::ndir> const& opposite) noexcept {
+            int const* cz, amrex::GpuArray<int, d3q19::ndir> const& opposite,
+            amrex::GpuArray<Real, 3> const& force_impulse) noexcept {
   Real incoming[d3q19::ndir];
   for (int q = 0; q < d3q19::ndir; ++q) {
     if constexpr (Even) {
@@ -41,13 +42,20 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
     }
   }
 
-  Moments const moments = ComputeMoments(incoming, cx, cy, cz);
+  Moments moments = ComputeMoments(incoming, cx, cy, cz);
+  if constexpr (Forced) {
+    moments = ApplyHalfForce(moments, force_impulse);
+  }
   for (int q = 0; q < d3q19::ndir; ++q) {
     Real const equilibrium =
         lbm3d::Equilibrium(weights[q], cx[q], cy[q], cz[q], moments.rho,
                            moments.ux, moments.uy, moments.uz);
-    Population const outgoing =
-        EncodePopulation(CollideBGK(incoming[q], equilibrium, tau), weights[q]);
+    Real post_collision = CollideBGK(incoming[q], equilibrium, tau);
+    if constexpr (Forced) {
+      post_collision += GuoSource(weights[q], cx[q], cy[q], cz[q], moments,
+                                  force_impulse, tau);
+    }
+    Population const outgoing = EncodePopulation(post_collision, weights[q]);
     if constexpr (Even) {
       state(i, j, k, opposite[q]) = outgoing;
     } else {
@@ -59,24 +67,27 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
 }
 
-template <bool Even>
+template <bool Even, bool Forced>
 void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
               int const* cx, int const* cy, int const* cz,
-              amrex::GpuArray<int, d3q19::ndir> const& opposite) {
+              amrex::GpuArray<int, d3q19::ndir> const& opposite,
+              amrex::GpuArray<Real, 3> const& force_impulse) {
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
     Box const& bx = mfi.validbox();
     auto const state = distribution[mfi].array();
     ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      AdvanceCell<Even>(state, i, j, k, tau, weights, cx, cy, cz, opposite);
+      AdvanceCell<Even, Forced>(state, i, j, k, tau, weights, cx, cy, cz,
+                                opposite, force_impulse);
     });
   }
 }
 
-template <bool Even>
+template <bool Even, bool Forced>
 void LaunchAARegion(DistributionFab& distribution, Real tau,
                     Real const* weights, int const* cx, int const* cy,
                     int const* cz,
                     amrex::GpuArray<int, d3q19::ndir> const& opposite,
+                    amrex::GpuArray<Real, 3> const& force_impulse,
                     HaloExchange::AADependencyPlan const& dependencies,
                     bool remote_producers, int interior_stream_count) {
   MFItInfo mfi_info;
@@ -95,7 +106,8 @@ void LaunchAARegion(DistributionFab& distribution, Real tau,
                                          : regions.after_remote_cells;
     for (Box const& box : cells) {
       ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        AdvanceCell<Even>(state, i, j, k, tau, weights, cx, cy, cz, opposite);
+        AdvanceCell<Even, Forced>(state, i, j, k, tau, weights, cx, cy, cz,
+                                  opposite, force_impulse);
       });
     }
   }
@@ -116,18 +128,29 @@ void LBM3D::AdvanceAA() {
   auto const* cy_d = m_cy_device.data();
   auto const* cz_d = m_cz_device.data();
   auto const opposite = m_opposite;
+  auto const force_impulse = m_force_impulse;
 
   if (Gpu::numGpuStreams() >= 2 && m_halo_exchange->HasRemoteExchange()) {
     int const interior_stream_count =
         Gpu::numGpuStreams() > 2 ? Gpu::numGpuStreams() - 2 : 1;
     auto collide_region = [&](bool boundary) {
       auto const& dependencies = m_halo_exchange->Dependencies(even);
-      if (even) {
-        LaunchAARegion<true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
-                             dependencies, boundary, interior_stream_count);
+      if (even && m_has_body_force) {
+        LaunchAARegion<true, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+                                   force_impulse, dependencies, boundary,
+                                   interior_stream_count);
+      } else if (even) {
+        LaunchAARegion<true, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d,
+                                    opposite, force_impulse, dependencies,
+                                    boundary, interior_stream_count);
+      } else if (m_has_body_force) {
+        LaunchAARegion<false, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d,
+                                    opposite, force_impulse, dependencies,
+                                    boundary, interior_stream_count);
       } else {
-        LaunchAARegion<false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
-                              dependencies, boundary, interior_stream_count);
+        LaunchAARegion<false, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d,
+                                     opposite, force_impulse, dependencies,
+                                     boundary, interior_stream_count);
       }
     };
     collide_region(true);
@@ -143,10 +166,18 @@ void LBM3D::AdvanceAA() {
     }
     return;
   }
-  if (even) {
-    LaunchAA<true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite);
+  if (even && m_has_body_force) {
+    LaunchAA<true, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+                         force_impulse);
+  } else if (even) {
+    LaunchAA<true, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+                          force_impulse);
+  } else if (m_has_body_force) {
+    LaunchAA<false, true>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+                          force_impulse);
   } else {
-    LaunchAA<false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite);
+    LaunchAA<false, false>(f, tau_lev, wi_d, cx_d, cy_d, cz_d, opposite,
+                           force_impulse);
   }
 
   if (even) {

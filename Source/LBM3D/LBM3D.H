@@ -5,10 +5,10 @@
 
 #include <AMReX_AmrMesh.H>
 #include <AMReX_GpuContainers.H>
+
 #include "D3Q19.H"
 #include "Distribution.H"
 #include "PhysicalPopulations.H"
-
 #include "Problem.H"
 
 namespace lbm3d {
@@ -58,6 +58,8 @@ private:
 
   ProblemInit m_problem_init;
   BoundaryConditions m_boundary;
+  amrex::GpuArray<amrex::Real, 3> m_force_impulse{};
+  bool m_has_body_force = false;
 
   bool m_initialized = false;
   int m_step = 0;

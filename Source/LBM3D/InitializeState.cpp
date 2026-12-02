@@ -101,7 +101,7 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
     m_wall_boundary = std::make_unique<WallBoundary>(
         m_distribution, Geom(lev).Domain(), m_boundary);
   }
-  InitialStateWriter writer(m_distribution, Geom(lev));
+  InitialStateWriter writer(m_distribution, Geom(lev), m_force_impulse);
   m_problem_init(writer);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
                                    "Problem initialization must call "

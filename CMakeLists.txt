@@ -7,6 +7,7 @@ include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 option(LBM_BUILD_TGV "Build the TGV example and its validation executables" ON)
+option(LBM_BUILD_SQUARE_DUCT "Build the forced square-duct validation case" ON)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -52,6 +53,7 @@ install(TARGETS lbm3d_solver EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
+    Source/LBM3D/BodyForce.H
     Source/LBM3D/D3Q19.H
     Source/LBM3D/Distribution.H
     Source/LBM3D/Equilibrium.H
@@ -119,4 +121,12 @@ if (LBM_BUILD_TGV)
         Benchmarks/TGV3D/field_bits_mpi.cpp)
     target_link_libraries(lbm3d_tgv3d_mpi_bits PRIVATE lbm3d_tgv3d_problem)
     setup_target_for_cuda_compilation(lbm3d_tgv3d_mpi_bits)
+endif ()
+
+if (LBM_BUILD_SQUARE_DUCT)
+    add_executable(lbm3d_square_duct
+        Benchmarks/SquareDuct/main.cpp
+        Benchmarks/SquareDuct/Problem.cpp)
+    target_link_libraries(lbm3d_square_duct PRIVATE lbm3d_solver)
+    setup_target_for_cuda_compilation(lbm3d_square_duct)
 endif ()

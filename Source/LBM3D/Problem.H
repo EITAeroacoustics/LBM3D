@@ -5,6 +5,7 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_MFIter.H>
 
+#include "BodyForce.H"
 #include "D3Q19.H"
 #include "Distribution.H"
 #include "Equilibrium.H"
@@ -18,8 +19,10 @@ namespace lbm3d {
 // those values to equilibrium populations and encodes the storage format.
 class InitialStateWriter {
 public:
-  InitialStateWriter(DistributionFab& distribution, amrex::Geometry const& geom)
-      : m_distribution(distribution), m_geom(geom) {}
+  InitialStateWriter(DistributionFab& distribution, amrex::Geometry const& geom,
+                     amrex::GpuArray<amrex::Real, 3> force_impulse)
+      : m_distribution(distribution), m_geom(geom),
+        m_force_impulse(force_impulse) {}
   InitialStateWriter(InitialStateWriter const&) = delete;
   InitialStateWriter& operator=(InitialStateWriter const&) = delete;
 
@@ -45,13 +48,21 @@ public:
     for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
       auto const f = m_distribution[mfi].array();
       amrex::Box const& box = mfi.validbox();
+      auto const force_impulse = m_force_impulse;
       amrex::ParallelFor(
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             auto const macro = macro_at_cell(i, j, k);
+            amrex::Real const half_inverse_rho = amrex::Real(0.5) / macro.rho;
+            amrex::Real const raw_ux =
+                macro.ux - force_impulse[0] * half_inverse_rho;
+            amrex::Real const raw_uy =
+                macro.uy - force_impulse[1] * half_inverse_rho;
+            amrex::Real const raw_uz =
+                macro.uz - force_impulse[2] * half_inverse_rho;
             for (int q = 0; q < d3q19::ndir; ++q) {
               amrex::Real const equilibrium =
                   lbm3d::Equilibrium(weights[q], cx[q], cy[q], cz[q], macro.rho,
-                                     macro.ux, macro.uy, macro.uz);
+                                     raw_ux, raw_uy, raw_uz);
               f(i, j, k, q) = EncodePopulation(equilibrium, weights[q]);
             }
           });
@@ -61,6 +72,7 @@ public:
 private:
   DistributionFab& m_distribution;
   amrex::Geometry const& m_geom;
+  amrex::GpuArray<amrex::Real, 3> m_force_impulse;
   bool m_filled = false;
 };
 
@@ -83,6 +95,7 @@ struct BoundaryConditions {
 struct Problem {
   ProblemInit initialize;
   BoundaryConditions boundary;
+  BodyForce body_force;
 };
 
 } // namespace lbm3d

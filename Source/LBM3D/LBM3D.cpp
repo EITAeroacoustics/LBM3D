@@ -53,6 +53,15 @@ LBM3D::LBM3D(Problem problem)
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(problem.body_force.x) &&
+          std::isfinite(problem.body_force.y) &&
+          std::isfinite(problem.body_force.z),
+      "Problem body force density must be finite.");
+  m_force_impulse = {m_dt * problem.body_force.x, m_dt * problem.body_force.y,
+                     m_dt * problem.body_force.z};
+  m_has_body_force = problem.body_force.x != 0.0 ||
+                     problem.body_force.y != 0.0 || problem.body_force.z != 0.0;
 }
 
 LBM3D::~LBM3D() = default;
@@ -61,7 +70,8 @@ PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before reading its state.");
   return {m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
-          m_cz_device.data(),      m_opposite,         (m_step % 2) != 0};
+          m_cz_device.data(),      m_opposite,         (m_step % 2) != 0,
+          m_force_impulse};
 }
 
 Real LBM3D::TotalMass() const {
