@@ -19,5 +19,4 @@ python3 Benchmarks/SquareDuct/T14_square_duct.py \
 
 `T14` 在 GPU 工作站运行 16／32／64 横向网格，并在 32 档比较 1／2／4 卡。它固定格点松弛时间 `τ=0.68`，随格距把 `physics.nu` 按 `dx`、`duct.force_y` 按 `dx²` 缩放。两种剖面误差需小于 2%，相邻两档收敛阶至少 1.5，多卡指标须一致且实际发生 MPI Halo 交换。2026-12-02 的验收数据见 [validation_20261202.json](validation_20261202.json)；它验证当前恒定均匀体积力与壁面组合，不覆盖时空变化的体积力。
 
-
 方管的强、弱并行扩展单列于 [SquareDuctScaling](../SquareDuctScaling/README.md)；本案例只承担解析剖面精度验收。

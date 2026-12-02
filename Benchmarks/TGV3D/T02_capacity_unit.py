@@ -1,4 +1,4 @@
-"""Synthetic scalar-log checks for the 150M-cell capacity probe."""
+"""Synthetic scalar-log checks for the single-GPU capacity probe."""
 
 import tempfile
 import unittest

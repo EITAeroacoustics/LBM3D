@@ -1,15 +1,29 @@
 # LBM3D
 
-LBM3D 是面向三维低马赫流动的 CUDA/MPI 求解器。数值核心与具体流动问题分离，案例提供初始宏观场、逐面边界条件和可选的均匀体积力。当前案例包括单层全周期 Taylor–Green 涡（TGV）和流向周期、四壁无滑移的 Strack–Cook 方管。核心固定采用 D3Q19、二阶平衡态、BGK 碰撞和原地 AA 流移，AMReX 负责网格分块与 GPU 并行。
+LBM3D 是面向三维低马赫流动研究的 CUDA/MPI 求解器。AMReX 管理网格、分布和 GPU 并行；问题无关的数值核心固定采用 D3Q19、二阶速度平衡态、BGK 碰撞和原地 Alternating Access（AA）流移。当前实现只建立单层网格，使用无量纲输入，目标马赫数 Ma<0.3。
 
-默认构建使用 FP64 运算、FP32 静止平衡态偏差存储。混合精度已在 Re=1600 的全周期 TGV 中通过公开 512³ 谱方法 DNS 的常规标量精度检查，现作为确定路线，不再例行复核其结果或误差。FP64 存储选项仅用于历史复现或明确的专项调查。当前不包含其他非周期边界类型、IBM、局部加密或 VLES。
+## 已验证完成的目标
 
-MPI 通信固定通过主机暂存缓冲区；GPU 工作站的默认构建使用系统 Open MPI。默认网格分块为 64。
+| 目标 | 已完成的验收与适用范围 |
+| --- | --- |
+| TGV 数值精度 | FP64 运算、FP32 静止平衡态偏差存储路线，在 Re=1600 全周期 TGV 的 128³／256³／512³ 计算中通过项目设定的公开谱方法 DNS 标量误差判据；该结论只适用于记录中的工况。[DNS 验收记录](Benchmarks/TGV3D/dns_re1600_mixed_20261130.json) |
+| 壁面与均匀体积力 | 流向周期、四壁无滑移的 Strack–Cook 方管通过 16／32／64 横向网格的解析剖面对比和收敛阶判据，并在 1／2／4 卡下通过一致性检查。[方管验收记录](Benchmarks/SquareDuct/validation_20261202.json) |
+| AA 多卡正确性 | 128³ TGV 在第 10／11 步的有效区 19 个存储分量于 1／2／4 卡间逐字节一致；核心运行控制、长程稳定性和 CUDA 内存检查也已通过各自的专项门槛。[核心交付核查](Tests/core_validation_20261201.json) |
+| 单卡容量 | 2026-11-30 在 V100 32 GB、`amrex.the_arena_init_size=0` 下，`max_grid_size=64` 通过 720³，`max_grid_size=128` 通过 744³；各包含 10 步试算和 100 步持续运行。容量数值对应记录中的版本、设备与配置。[容量记录](Benchmarks/TGV3D/capacity_limits_20261130.json) |
+| 多卡扩展 | 方管 `N=256` 的指定工作站测试中，2／4 卡强扩展效率为 94.97%／90.84%，弱扩展效率为 91.47%／91.51%；计时只覆盖 10 步预热后的 50 步推进。[扩展记录](Benchmarks/SquareDuctScaling/scaling_20261202.json) |
+| 核心复用 | 已安装 `LBM3D::solver` 静态库，并从源码树外构建、运行独立案例；案例不需要编入求解器核心。[核心交付核查](Tests/core_validation_20261201.json) |
 
-默认构建只生成 `lbm3d_preprocess` 与 `lbm3d` 两个程序：前者并行生成含初始宏观场、网格、边界与体积力的案例包，后者在 HPC 上并行读取并运行。均匀场前处理入口始终可用；TGV 和方管开发案例可选择编入前处理程序。案例包中的推荐块到 rank 映射仅在运行环境匹配时采用，其他情况由 AMReX 重新分区。命令及数据格式见[并行案例包](Source/README.md#并行案例包)。
+## 当前程序能力
 
-从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；具体命令与模块说明见[求解器说明](Source/README.md)。TGV 输入和运行方法见[TGV 案例](Benchmarks/TGV3D/README.md)，公开 DNS 验收和单卡容量结果见[TGV 测试](Benchmarks/TGV3D/TESTS.md)；方管解析对照见[方管案例](Benchmarks/SquareDuct/README.md)，独立的强弱扩展测试见[SquareDuctScaling](Benchmarks/SquareDuctScaling/README.md)。
+- 默认构建生成 `lbm3d_preprocess` 和 `lbm3d`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；求解器从案例包分布式读取本 rank 所需数据。案例包可保存推荐的块到 rank 映射，运行环境不匹配时由 AMReX 重新分区。当前内置均匀场、全周期 TGV 和方管开发案例。
+- 数值核心以一份 19 分量分布函数场和一层 ghost 推进。默认将 `g_q=f_q-w_q` 存为 FP32，宏观量、平衡态及碰撞运算使用 FP64；不常驻整场密度和速度。编译选项 `LBM_DISTRIBUTION_FP32=OFF` 只用于历史复现或专项调查。
+- 支持周期面、静止无滑移壁面及其组合，并可施加恒定均匀体积力。体积力使用 Guo 力项与半步速度修正；`HaloExchange` 只交换界面所需方向的存储值，MPI 数据经主机缓冲区暂存。
+- `Driver` 管理初始化、逐步推进与停止条件。求解器程序按需输出标量指标、紧凑字段摘要或宏观场截面；固定步窗计时和逐字节状态流仅在验证构建中启用。
 
-[项目目标](项目目标.md)记录后续能力规划，[实施任务](LBM3D实施任务.md)记录依赖与验收条件。冻结的 P1 双精度标量和紧凑场对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
+目前只支持从初始宏观场开始计算；精确 Restart、通用全场结果输出、IBM、局部加密和 VLES 尚未实现。多节点部署与性能仍待专项验收。[项目目标](项目目标.md)记录后续方向，[实施任务](LBM3D实施任务.md)记录交付条件。
 
-开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`；PR 自动检查改动代码风格及 CPU 单元测试。工具版本、命名约定与提交前数值审查规则见 [AGENTS.md](AGENTS.md)。这些检查不代替 CUDA 构建和数值回归。
+## 构建、案例与开发
+
+从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；命令、模块接口和案例包格式见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
+
+开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`。PR 自动检查改动代码风格及 CPU 单元测试；命名和提交前审查规则见 [AGENTS.md](AGENTS.md)。CUDA/MPI 数值门槛在 GPU 工作站执行。
