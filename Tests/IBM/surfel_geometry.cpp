@@ -8,8 +8,10 @@
 #include <vector>
 
 using lbm3d::preprocess::ClipTriangleToVoxel;
+using lbm3d::preprocess::ConvexSolidVoxelMoment;
 using lbm3d::preprocess::ConvexSolidVoxelVolume;
 using lbm3d::preprocess::Point3;
+using lbm3d::preprocess::SweptSurfelVoxelMoment;
 using lbm3d::preprocess::SweptSurfelVoxelOverlap;
 using lbm3d::preprocess::Triangle;
 using lbm3d::preprocess::VoxelBox;
@@ -91,16 +93,25 @@ void CheckDetailedBalance(std::vector<Triangle> const& surface) {
         continue;
       }
       double total = 0.0;
+      Point3 first_moment{};
       for (int i = -1; i <= 2; ++i) {
         for (int j = -1; j <= 2; ++j) {
           for (int k = -1; k <= 2; ++k) {
             VoxelBox const box{{double(i), double(j), double(k)},
                                {double(i + 1), double(j + 1), double(k + 1)}};
-            total += SweptSurfelVoxelOverlap(surfel, sweep, box);
+            auto const overlap = SweptSurfelVoxelMoment(surfel, sweep, box);
+            total += overlap.volume;
+            for (int d = 0; d < 3; ++d) {
+              first_moment[d] += overlap.volume * overlap.centroid[d];
+            }
           }
         }
       }
       assert(Near(total, surfel.area * projected));
+      for (int d = 0; d < 3; ++d) {
+        assert(Near(first_moment[d],
+                    total * (surfel.centroid[d] + 0.5 * sweep[d])));
+      }
     }
   }
   auto voxel_at = [](int i, int j, int k) {
@@ -159,6 +170,12 @@ int main() {
   assert(Near(square.normal[0], 1.0));
   VoxelBox const x_neighbor{{1.0, 0.0, 0.0}, {2.0, 1.0, 1.0}};
   assert(Near(SweptSurfelVoxelOverlap(square, {1.0, 0.0, 0.0}, unit), 0.5));
+  auto const axial_moment =
+      SweptSurfelVoxelMoment(square, {1.0, 0.0, 0.0}, unit);
+  assert(Near(axial_moment.volume, 0.5));
+  assert(Near(axial_moment.centroid[0], 0.75));
+  assert(Near(axial_moment.centroid[1], 0.5));
+  assert(Near(axial_moment.centroid[2], 0.5));
   assert(
       Near(SweptSurfelVoxelOverlap(square, {1.0, 0.0, 0.0}, x_neighbor), 0.5));
   assert(SweptSurfelVoxelOverlap(square, {-1.0, 0.0, 0.0}, unit) == 0.0);
@@ -166,6 +183,11 @@ int main() {
   VoxelBox const xy_neighbor{{1.0, 1.0, 0.0}, {2.0, 2.0, 1.0}};
   assert(
       Near(SweptSurfelVoxelOverlap(square, {1.0, 1.0, 0.0}, unit), 3.0 / 8.0));
+  auto const diagonal_moment =
+      SweptSurfelVoxelMoment(square, {1.0, 1.0, 0.0}, unit);
+  assert(Near(diagonal_moment.centroid[0], 13.0 / 18.0));
+  assert(Near(diagonal_moment.centroid[1], 11.0 / 18.0));
+  assert(Near(diagonal_moment.centroid[2], 0.5));
   assert(Near(SweptSurfelVoxelOverlap(square, {1.0, 1.0, 0.0}, x_neighbor),
               1.0 / 8.0));
   assert(Near(SweptSurfelVoxelOverlap(square, {1.0, 1.0, 0.0}, y_neighbor),
@@ -241,6 +263,13 @@ int main() {
   std::vector<Triangle> const tetrahedron{
       {{x, y, z}}, {{origin, y, x}}, {{origin, x, z}}, {{origin, z, y}}};
   assert(Near(ConvexSolidVoxelVolume(tetrahedron, unit), 1.0 / 6.0));
+  auto const tetra_moment = ConvexSolidVoxelMoment(tetrahedron, unit);
+  for (double coordinate : tetra_moment.centroid) {
+    assert(Near(coordinate, 0.25));
+    double const fluid_centroid =
+        (0.5 - tetra_moment.volume * coordinate) / (1.0 - tetra_moment.volume);
+    assert(Near(fluid_centroid, 11.0 / 20.0));
+  }
   VoxelBox const half{{0.0, 0.0, 0.0}, {0.5, 0.5, 0.5}};
   assert(Near(ConvexSolidVoxelVolume(tetrahedron, half), 5.0 / 48.0));
   double solid_volume = 0.0;
@@ -284,6 +313,11 @@ int main() {
       }
     }
     double const volume = ConvexSolidVoxelVolume(sphere, unit);
+    auto const sphere_moment = ConvexSolidVoxelMoment(sphere, unit);
+    assert(Near(sphere_moment.volume, volume));
+    for (double coordinate : sphere_moment.centroid) {
+      assert(Near(coordinate, 0.5));
+    }
     double mesh_volume = 0.0;
     double mesh_area = 0.0;
     for (Triangle const& face : sphere) {

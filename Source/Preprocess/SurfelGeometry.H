@@ -24,6 +24,11 @@ struct ClippedSurfel {
   double area = 0.0;
 };
 
+struct VolumeMoment {
+  double volume = 0.0;
+  Point3 centroid{};
+};
+
 // Preserve the input triangle's orientation. Grid-face facets belong to the
 // voxel on the face's upper side. A zero-area intersection has an empty
 // vertex list; callers check the original surface's validity separately.
@@ -34,11 +39,15 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
 // sweep is -c_q*dt for particles approaching the surface along c_q.
 double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
                                VoxelBox const& voxel);
+VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
+                                    Point3 const& sweep, VoxelBox const& voxel);
 
 // Intersection volume for a closed, consistently outward-oriented convex
 // triangle mesh. General nonconvex solids require a separate method.
 double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
                               VoxelBox const& voxel);
+VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
+                                    VoxelBox const& voxel);
 
 } // namespace lbm3d::preprocess
 

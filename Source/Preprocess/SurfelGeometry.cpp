@@ -147,16 +147,30 @@ Polyhedron ClipVolumePlane(Polyhedron const& faces, Point3 const& inward_normal,
   return clipped_faces;
 }
 
-double PolyhedronVolume(Polyhedron const& faces, Point3 const& origin) {
-  double six_volume = 0.0;
+VolumeMoment PolyhedronMeasure(Polyhedron const& faces, Point3 const& origin) {
+  double signed_volume = 0.0;
+  Point3 first_moment{};
   for (auto const& face : faces) {
     for (std::size_t p = 1; p + 1 < face.size(); ++p) {
-      six_volume +=
-          Dot(Subtract(face[0], origin),
-              Cross(Subtract(face[p], origin), Subtract(face[p + 1], origin)));
+      Point3 const a = Subtract(face[0], origin);
+      Point3 const b = Subtract(face[p], origin);
+      Point3 const c = Subtract(face[p + 1], origin);
+      double const tetra_volume = Dot(a, Cross(b, c)) / 6.0;
+      signed_volume += tetra_volume;
+      for (int d = 0; d < 3; ++d) {
+        first_moment[d] += tetra_volume * (a[d] + b[d] + c[d]) / 4.0;
+      }
     }
   }
-  return std::abs(six_volume) / 6.0;
+  if (signed_volume == 0.0) {
+    return {};
+  }
+  VolumeMoment result;
+  result.volume = std::abs(signed_volume);
+  for (int d = 0; d < 3; ++d) {
+    result.centroid[d] = origin[d] + first_moment[d] / signed_volume;
+  }
+  return result;
 }
 
 Polyhedron VoxelFaces(VoxelBox const& box) {
@@ -233,11 +247,12 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
   return surfel;
 }
 
-double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
-                               VoxelBox const& voxel) {
+VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
+                                    Point3 const& sweep,
+                                    VoxelBox const& voxel) {
   if (surfel.area == 0.0 ||
       Dot(sweep, surfel.normal) <= 1.0e-12 * Length(sweep)) {
-    return 0.0;
+    return {};
   }
   std::size_t const count = surfel.vertices.size();
   Polyhedron faces;
@@ -295,16 +310,21 @@ double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
     inward_normal[d] = -1.0;
     faces = ClipVolumePlane(faces, inward_normal, -voxel.upper[d], tolerance);
     if (faces.empty()) {
-      return 0.0;
+      return {};
     }
   }
-  return PolyhedronVolume(faces, voxel.lower);
+  return PolyhedronMeasure(faces, voxel.lower);
 }
 
-double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
-                              VoxelBox const& voxel) {
+double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
+                               VoxelBox const& voxel) {
+  return SweptSurfelVoxelMoment(surfel, sweep, voxel).volume;
+}
+
+VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
+                                    VoxelBox const& voxel) {
   if (surface.empty()) {
-    return 0.0;
+    return {};
   }
   Polyhedron faces = VoxelFaces(voxel);
   double max_width = 0.0;
@@ -320,10 +340,15 @@ double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
     faces = ClipVolumePlane(faces, inward, Dot(inward, triangle.vertices[0]),
                             tolerance);
     if (faces.empty()) {
-      return 0.0;
+      return {};
     }
   }
-  return PolyhedronVolume(faces, voxel.lower);
+  return PolyhedronMeasure(faces, voxel.lower);
+}
+
+double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
+                              VoxelBox const& voxel) {
+  return ConvexSolidVoxelMoment(surface, voxel).volume;
 }
 
 } // namespace lbm3d::preprocess

@@ -23,6 +23,36 @@ def reflect(
     return mass, returned, impulse_on_body
 
 
+def linear_scatter(
+    overlaps: dict[str, Fraction],
+    distances: dict[str, Fraction],
+    mean_population: Fraction,
+    slope: Fraction,
+) -> dict[str, Fraction]:
+    volume = sum(overlaps.values())
+    mean_distance = sum(overlaps[cell] * distances[cell] for cell in overlaps) / volume
+    return {
+        cell: overlap * (mean_population + slope * (distances[cell] - mean_distance))
+        for cell, overlap in overlaps.items()
+    }
+
+
+def zero_wall_gradient(
+    overlaps: dict[str, Fraction],
+    distances: dict[str, Fraction],
+    velocities: dict[str, tuple[Fraction, Fraction, Fraction]],
+) -> tuple[Fraction, Fraction, Fraction]:
+    denominator = sum(overlaps[cell] * distances[cell] ** 2 for cell in overlaps)
+    return tuple(
+        sum(
+            overlaps[cell] * distances[cell] * velocities[cell][component]
+            for cell in overlaps
+        )
+        / denominator
+        for component in range(3)
+    )
+
+
 def aa_slot(
     cell: tuple[int, int, int],
     q: int,
@@ -92,6 +122,34 @@ class SurfelContract(unittest.TestCase):
         )
         self.assertEqual(returned["a"] / Fraction(1, 4), equilibrium)
         self.assertEqual(returned["b"] / Fraction(3, 4), equilibrium)
+
+    def test_linear_scatter_keeps_mass_and_first_order_profile(self) -> None:
+        # An axial unit prism has two half-cell overlaps at distances 1/4, 3/4.
+        overlaps = {"near": Fraction(1, 2), "far": Fraction(1, 2)}
+        distances = {"near": Fraction(1, 4), "far": Fraction(3, 4)}
+        returned = linear_scatter(overlaps, distances, Fraction(1, 10), Fraction(1, 50))
+        self.assertEqual(
+            returned, {"near": Fraction(19, 400), "far": Fraction(21, 400)}
+        )
+        self.assertEqual(sum(returned.values()), Fraction(1, 10))
+        self.assertEqual(
+            returned["far"] / overlaps["far"] - returned["near"] / overlaps["near"],
+            Fraction(1, 100),
+        )
+        self.assertEqual(
+            linear_scatter(overlaps, distances, Fraction(1, 10), Fraction(0)),
+            {"near": Fraction(1, 20), "far": Fraction(1, 20)},
+        )
+
+        gradient = zero_wall_gradient(
+            overlaps,
+            distances,
+            {
+                "near": (Fraction(1, 40), Fraction(0), Fraction(0)),
+                "far": (Fraction(3, 40), Fraction(0), Fraction(0)),
+            },
+        )
+        self.assertEqual(gradient, (Fraction(1, 10), Fraction(0), Fraction(0)))
 
     def test_aa_physical_slot_mapping(self) -> None:
         # D3Q19 q=1 is +x and its opposite is q=2.
