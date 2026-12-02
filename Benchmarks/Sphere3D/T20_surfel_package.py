@@ -1,7 +1,7 @@
-"""Check distributed sphere Surfel packages, sparse MPI and GPU sampling.
+"""Check distributed Surfel packages, sparse MPI, sampling and volume bounce.
 
 The solver does not advance IBM yet. This test creates temporary 24^3 packages
-and no flow-field output; it covers static I/O and source sampling, not scatter.
+and no flow-field output; it covers static I/O and bounce contributions, not AA writeback.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from T22_surfel_step import check_step
 SUMMARY = re.compile(
     r"SURFEL_PACKAGE ranks=(\d+) boxes=(\d+) fluid_cells=(\d+) directions=(\d+) "
     r"supports=(\d+) hash=([0-9a-f]+).* remote_supports=(\d+) "
-    r"remapped_remote_supports=(\d+)"
+    r"remapped_remote_supports=(\d+).* bounce_hash=([0-9a-f]+)"
 )
 WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D" / "rank_gpu.py"
 
@@ -109,7 +109,7 @@ def main() -> None:
             match = SUMMARY.search(output)
             if match is None:
                 raise ValueError("Surfel inspector did not report a summary")
-            observed = match.group(2, 3, 4, 5, 6)
+            observed = match.group(2, 3, 4, 5, 6, 9)
             if reference is None:
                 reference = observed
             if observed != reference:
@@ -125,7 +125,7 @@ def main() -> None:
                 f"writer={writer_ranks} reader={reader_ranks} "
                 f"boxes={observed[0]} fluid_cells={observed[1]} "
                 f"directions={observed[2]} supports={observed[3]} "
-                f"hash={observed[4]} remote={remote} "
+                f"hash={observed[4]} bounce_hash={observed[5]} remote={remote} "
                 f"remapped_remote={remapped_remote}"
             )
 

@@ -1,0 +1,82 @@
+#include "SurfelBounce.H"
+
+#include <D3Q19.H>
+
+#include <AMReX.H>
+
+#include <algorithm>
+#include <cmath>
+
+namespace lbm3d::ibm {
+
+BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
+                                 SurfelGatherPlan const& gather_plan,
+                                 std::vector<SurfelSample> const& samples,
+                                 std::array<double, 3> const& moment_center) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      samples.size() == gather_plan.routes.size(),
+      "Surfel bounce samples must match the gather plan routes.");
+  BounceResult result;
+  result.contributions.reserve(samples.size());
+  int route_index = 0;
+  for (int box = 0; box < local_boxes.size(); ++box) {
+    auto const& directions = local_boxes[box].directions;
+    for (int direction_index = 0; direction_index < directions.size();
+         ++direction_index) {
+      auto const& direction = directions[direction_index];
+      double overlap_volume = 0.0;
+      double incoming_mass = 0.0;
+      for (int support = 0; support < direction.supports.size(); ++support) {
+        auto const& route = gather_plan.routes[route_index + support];
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            route.local_box_index == box &&
+                route.direction_index == direction_index &&
+                route.support_index == support,
+            "Surfel bounce route order must follow local direction supports.");
+        double const volume = direction.supports[support].volume;
+        overlap_volume += volume;
+        incoming_mass +=
+            volume * samples[route_index + support].post_collision_population;
+      }
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          overlap_volume > 0.0,
+          "Surfel bounce direction must have positive overlap volume.");
+      int const q = direction.incoming_direction;
+      int const outgoing = d3q19::opposite[q];
+      double const reflected = incoming_mass / overlap_volume;
+      double scattered_mass = 0.0;
+      for (auto const& support : direction.supports) {
+        double const mass = support.volume * reflected;
+        result.contributions.push_back(
+            {direction.triangle_id, support.source_cell, q, outgoing, mass});
+        scattered_mass += mass;
+      }
+      result.incoming_mass += incoming_mass;
+      result.outgoing_mass += scattered_mass;
+      result.maximum_direction_mass_residual =
+          std::max(result.maximum_direction_mass_residual,
+                   std::abs(scattered_mass - incoming_mass));
+      std::array<double, 3> const impulse{2.0 * incoming_mass * d3q19::cx[q],
+                                          2.0 * incoming_mass * d3q19::cy[q],
+                                          2.0 * incoming_mass * d3q19::cz[q]};
+      std::array<double, 3> const radius{
+          direction.centroid[0] - moment_center[0],
+          direction.centroid[1] - moment_center[1],
+          direction.centroid[2] - moment_center[2]};
+      for (int axis = 0; axis < 3; ++axis) {
+        result.body_impulse[axis] += impulse[axis];
+      }
+      result.body_torque_impulse[0] +=
+          radius[1] * impulse[2] - radius[2] * impulse[1];
+      result.body_torque_impulse[1] +=
+          radius[2] * impulse[0] - radius[0] * impulse[2];
+      result.body_torque_impulse[2] +=
+          radius[0] * impulse[1] - radius[1] * impulse[0];
+      route_index += direction.supports.size();
+    }
+  }
+  AMREX_ALWAYS_ASSERT(route_index == samples.size());
+  return result;
+}
+
+} // namespace lbm3d::ibm

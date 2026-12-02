@@ -63,6 +63,7 @@ target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_ibm STATIC
+    Source/IBM/SurfelBounce.cpp
     Source/IBM/SurfelRoutes.cpp
     Source/IBM/SurfelGather.cpp
     Source/IBM/SurfelGpuSampler.cpp)

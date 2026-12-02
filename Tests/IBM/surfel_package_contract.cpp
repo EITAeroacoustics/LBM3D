@@ -4,6 +4,7 @@
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <SurfelPackage.H>
+#include <SurfelBounce.H>
 #include <SurfelGather.H>
 #include <SurfelGpuSampler.H>
 #include <SurfelRoutes.H>
@@ -49,12 +50,44 @@ struct RouteCounts {
   long long remote_supports = 0;
   long long remote_requests = 0;
   long long sampled_requests = 0;
+  std::uint64_t bounce_hash = 0;
 };
 
 AMREX_GPU_HOST_DEVICE lbm3d::MacroscopicState SampleMacro(int i, int j,
                                                           int k) noexcept {
   return {1.0 + 0.0001 * (i + 2 * j + 3 * k), 0.001 * (i - 12),
           0.0007 * (j - 12), 0.0003 * (k - 12)};
+}
+
+void CheckBounceHandCase() {
+  lbm3d::SurfelDirectionData direction{};
+  direction.triangle_id = 7;
+  direction.incoming_direction = 1;
+  direction.centroid = {1.0, 2.0, 3.0};
+  direction.supports = {{{0, 0, 0}, 0.25, {0.0, 0.0, 0.0}},
+                        {{1, 0, 0}, 0.75, {1.0, 0.0, 0.0}}};
+  lbm3d::SurfelBoxData box{};
+  box.box_id = 0;
+  box.directions.push_back(direction);
+  lbm3d::ibm::SurfelGatherPlan plan;
+  plan.routes = {{0, 0, 0, 0, 0}, {0, 0, 1, 0, 0}};
+  std::vector<lbm3d::ibm::SurfelSample> const samples{
+      {0.2, 1.0, {0.0, 0.0, 0.0}}, {0.4, 1.0, {0.0, 0.0, 0.0}}};
+  auto const result =
+      lbm3d::ibm::ComputeNoSlipBounce({box}, plan, samples, {0.0, 0.0, 0.0});
+  AMREX_ALWAYS_ASSERT(result.contributions.size() == 2);
+  AMREX_ALWAYS_ASSERT(std::abs(result.incoming_mass - 0.35) < 1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(result.outgoing_mass - 0.35) < 1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(result.contributions[0].mass - 0.0875) < 1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(result.contributions[1].mass - 0.2625) < 1.e-14);
+  AMREX_ALWAYS_ASSERT(result.contributions[0].outgoing_direction == 2);
+  AMREX_ALWAYS_ASSERT(std::abs(result.body_impulse[0] - 0.7) < 1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(result.body_torque_impulse[1] - 2.1) < 1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(result.body_torque_impulse[2] + 1.4) < 1.e-14);
+  auto const empty =
+      lbm3d::ibm::ComputeNoSlipBounce({}, {}, {}, {0.0, 0.0, 0.0});
+  AMREX_ALWAYS_ASSERT(empty.contributions.empty() &&
+                      empty.incoming_mass == 0.0 && empty.outgoing_mass == 0.0);
 }
 
 Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
@@ -142,10 +175,11 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
   return global;
 }
 
-void CheckGpuSamples(lbm3d::ibm::SurfelGatherPlan const& plan,
-                     lbm3d::LoadedCasePackage const& package,
-                     amrex::Geometry const& geometry,
-                     amrex::DistributionMapping const& mapping) {
+std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
+                              lbm3d::ibm::SurfelGatherPlan const& plan,
+                              lbm3d::LoadedCasePackage const& package,
+                              amrex::Geometry const& geometry,
+                              amrex::DistributionMapping const& mapping) {
   lbm3d::CaseDefinition definition;
   definition.boundary = package.boundary;
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
@@ -223,6 +257,30 @@ void CheckGpuSamples(lbm3d::ibm::SurfelGatherPlan const& plan,
     AMREX_ALWAYS_ASSERT(std::abs(samples[route].velocity[2] - macro.uz) <
                         1.e-7);
   }
+  std::array<double, 3> center{};
+  for (int axis = 0; axis < 3; ++axis) {
+    center[axis] = 0.5 * (geometry.ProbLo(axis) + geometry.ProbHi(axis));
+  }
+  auto const bounce =
+      lbm3d::ibm::ComputeNoSlipBounce(local, plan, samples, center);
+  AMREX_ALWAYS_ASSERT(bounce.contributions.size() == samples.size());
+  AMREX_ALWAYS_ASSERT(bounce.maximum_direction_mass_residual < 1.e-12);
+  AMREX_ALWAYS_ASSERT(std::abs(bounce.incoming_mass - bounce.outgoing_mass) <
+                      1.e-10);
+  std::uint64_t local_hash = 0;
+  for (auto const& contribution : bounce.contributions) {
+    std::uint64_t hash = Mix(14695981039346656037ULL, contribution.triangle_id);
+    for (int cell : contribution.target_cell) {
+      hash = Mix(hash, static_cast<std::uint64_t>(cell));
+    }
+    hash = Mix(hash, contribution.incoming_direction);
+    hash = Mix(hash, contribution.outgoing_direction);
+    local_hash ^= Mix(hash, Bits(contribution.mass));
+  }
+  std::uint64_t global_hash = 0;
+  MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
+                amrex::ParallelDescriptor::Communicator());
+  return global_hash;
 }
 
 RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
@@ -290,8 +348,9 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
   long long global_counts[3]{};
   MPI_Allreduce(local_counts, global_counts, 3, MPI_LONG_LONG, MPI_SUM,
                 amrex::ParallelDescriptor::Communicator());
-  CheckGpuSamples(plan, package, geometry, mapping);
-  return {global_counts[0], global_counts[1], global_counts[2]};
+  std::uint64_t const bounce_hash =
+      CheckGpuSamples(local, plan, package, geometry, mapping);
+  return {global_counts[0], global_counts[1], global_counts[2], bounce_hash};
 }
 
 } // namespace
@@ -299,6 +358,7 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    CheckBounceHandCase();
     std::string directory;
     amrex::ParmParse("package").get("path", directory);
     auto const package = lbm3d::ReadCasePackage(directory);
@@ -334,6 +394,8 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT(original.directions == remapped.directions);
     AMREX_ALWAYS_ASSERT(original.supports == remapped.supports);
     AMREX_ALWAYS_ASSERT(original.hash == remapped.hash);
+    AMREX_ALWAYS_ASSERT(original_routes.bounce_hash ==
+                        remapped_routes.bounce_hash);
     AMREX_ALWAYS_ASSERT(
         std::abs(original.solid_volume - original.surface_volume) < 1.0e-10);
     AMREX_ALWAYS_ASSERT(
@@ -355,7 +417,8 @@ int main(int argc, char* argv[]) {
         << " remapped_remote_requests=" << remapped_routes.remote_requests
         << " sampled_requests=" << original_routes.sampled_requests
         << " remapped_sampled_requests=" << remapped_routes.sampled_requests
-        << '\n';
+        << " bounce_hash=" << std::hex << original_routes.bounce_hash
+        << std::dec << '\n';
   }
   amrex::Finalize();
 }
