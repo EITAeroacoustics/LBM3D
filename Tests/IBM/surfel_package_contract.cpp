@@ -1,5 +1,6 @@
 #include <CasePackage.H>
 #include <SurfelPackage.H>
+#include <SurfelGather.H>
 #include <SurfelRoutes.H>
 
 #include <AMReX.H>
@@ -126,7 +127,8 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
 long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
                       amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping) {
-  auto const routes = lbm3d::ibm::BuildSurfelRoutes(local, boxes, mapping);
+  auto const plan = lbm3d::ibm::BuildSurfelGatherPlan(local, boxes, mapping);
+  auto const& routes = plan.routes;
   long long support_count = 0;
   for (auto const& box : local) {
     for (auto const& direction : box.directions) {
@@ -144,6 +146,33 @@ long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
     assert(boxes[route.source_box_id].contains(index));
     assert(route.source_rank == mapping[route.source_box_id]);
     remote_supports += route.source_rank != amrex::ParallelDescriptor::MyProc();
+  }
+  AMREX_ALWAYS_ASSERT(plan.outgoing_route_indices.size() <= remote_supports);
+  auto const samples = lbm3d::ibm::GatherSurfelSamples(
+      plan, [&](std::array<int, 3> const& cell, int direction) {
+        amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
+        auto const intersections =
+            boxes.intersections(amrex::Box(index, index));
+        AMREX_ALWAYS_ASSERT(intersections.size() == 1);
+        AMREX_ALWAYS_ASSERT(mapping[intersections.front().first] ==
+                            amrex::ParallelDescriptor::MyProc());
+        double const value =
+            1000000.0 * cell[0] + 1000.0 * cell[1] + cell[2] + 0.01 * direction;
+        return lbm3d::ibm::SurfelSample{
+            value, value + 1.0, {value + 2.0, value + 3.0, value + 4.0}};
+      });
+  AMREX_ALWAYS_ASSERT(samples.size() == routes.size());
+  for (int route = 0; route < routes.size(); ++route) {
+    auto const& request = plan.route_requests[route];
+    auto const& cell = request.source_cell;
+    double const value = 1000000.0 * cell[0] + 1000.0 * cell[1] + cell[2] +
+                         0.01 * request.incoming_direction;
+    AMREX_ALWAYS_ASSERT(samples[route].post_collision_population == value);
+    AMREX_ALWAYS_ASSERT(samples[route].rho == value + 1.0);
+    for (int component = 0; component < 3; ++component) {
+      AMREX_ALWAYS_ASSERT(samples[route].velocity[component] ==
+                          value + 2.0 + component);
+    }
   }
   long long global_remote = 0;
   MPI_Allreduce(&remote_supports, &global_remote, 1, MPI_LONG_LONG, MPI_SUM,

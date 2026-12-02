@@ -62,7 +62,9 @@ target_include_directories(lbm3d_caseio PUBLIC
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
-add_library(lbm3d_ibm STATIC Source/IBM/SurfelRoutes.cpp)
+add_library(lbm3d_ibm STATIC
+    Source/IBM/SurfelRoutes.cpp
+    Source/IBM/SurfelGather.cpp)
 target_link_libraries(lbm3d_ibm PUBLIC lbm3d_caseio)
 target_include_directories(lbm3d_ibm PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM)
