@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 SUMMARY = re.compile(
-    r"SURFEL_PACKAGE ranks=(\d+) boxes=(\d+) directions=(\d+) "
+    r"SURFEL_PACKAGE ranks=(\d+) boxes=(\d+) fluid_cells=(\d+) directions=(\d+) "
     r"supports=(\d+) hash=([0-9a-f]+)"
 )
 WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D" / "rank_gpu.py"
@@ -76,13 +76,13 @@ def main() -> None:
             "amrex.the_arena_init_size = 0\n"
         )
         run(writer_ranks, args.preprocess, [str(inputs)])
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V5":
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V6":
             raise ValueError("Sphere package has the wrong completion version")
         box_files = list((package / "Surfels").glob("Box_*"))
         if len(box_files) != 27:
             raise ValueError("Sphere package is missing a block-local Surfel file")
         if not any(
-            path.read_text().splitlines()[0].endswith(" 0") for path in box_files
+            path.read_text().splitlines()[0].endswith(" 0 0") for path in box_files
         ):
             raise ValueError("Expected at least one empty Surfel box file")
         for reader_ranks in [1, 2, 4]:
@@ -94,7 +94,7 @@ def main() -> None:
             match = SUMMARY.search(output)
             if match is None:
                 raise ValueError("Surfel inspector did not report a summary")
-            observed = match.group(2, 3, 4, 5)
+            observed = match.group(2, 3, 4, 5, 6)
             if reference is None:
                 reference = observed
             if observed != reference:
@@ -104,9 +104,28 @@ def main() -> None:
                 )
             print(
                 f"writer={writer_ranks} reader={reader_ranks} "
-                f"boxes={observed[0]} directions={observed[1]} "
-                f"supports={observed[2]} hash={observed[3]}"
+                f"boxes={observed[0]} fluid_cells={observed[1]} "
+                f"directions={observed[2]} supports={observed[3]} "
+                f"hash={observed[4]}"
             )
+
+    missing_box = box_files[0]
+    renamed_box = missing_box.with_suffix(".missing")
+    missing_box.rename(renamed_box)
+    try:
+        try:
+            run(
+                1,
+                args.inspector,
+                [f"package.path={package}", "amrex.the_arena_init_size=0"],
+            )
+        except RuntimeError as error:
+            if "Could not read Surfel box file" not in str(error):
+                raise
+        else:
+            raise ValueError("Missing Surfel box was accepted")
+    finally:
+        renamed_box.rename(missing_box)
 
 
 if __name__ == "__main__":

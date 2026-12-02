@@ -11,9 +11,9 @@
 namespace lbm3d::preprocess {
 
 std::vector<SurfelBoxData>
-BuildSurfelBoxData(amrex::MultiFab const& macro_field,
-                   amrex::Geometry const& geometry,
-                   std::vector<SurfaceTriangle> const& triangles);
+BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
+                         amrex::Geometry const& geometry,
+                         std::vector<SurfaceTriangle> const& triangles);
 
 } // namespace lbm3d::preprocess
 

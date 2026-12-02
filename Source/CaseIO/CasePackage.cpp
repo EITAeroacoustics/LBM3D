@@ -24,7 +24,7 @@ namespace lbm3d {
 namespace {
 
 constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
-constexpr char const* case_version_v5 = "LBM3D_CASE_V5";
+constexpr char const* case_version_v6 = "LBM3D_CASE_V6";
 constexpr int signature_bytes = 256;
 
 std::string CurrentRankSignature() {
@@ -68,7 +68,7 @@ static void WriteCasePackageImpl(
     IntVect const& max_grid_size, bool save_mapping,
     std::vector<SurfelBoxData> const* local_surfels) {
   char const* version =
-      local_surfels == nullptr ? case_version_v4 : case_version_v5;
+      local_surfels == nullptr ? case_version_v4 : case_version_v6;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
       "Case package requires four valid-only macro fields.");
@@ -180,7 +180,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   std::string marker;
   complete_input >> marker;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      marker == case_version_v4 || marker == case_version_v5,
+      marker == case_version_v4 || marker == case_version_v6,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -191,7 +191,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
                                    "Unsupported LBM3D case package version.");
   LoadedCasePackage package;
   package.version = version;
-  package.has_surfels = version == case_version_v5;
+  package.has_surfels = version == case_version_v6;
   input >> package.units;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.units == "dimensionless",

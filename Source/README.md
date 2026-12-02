@@ -11,7 +11,7 @@
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Solver/run.cpp`、`Solver/RunDiagnostics.*`、`StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出诊断 |
 | `Preprocess/preprocess.cpp`、`UniformCase.*`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
-| `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心，并装配静态记录；流体格数据尚未写入案例包 |
+| `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心，并装配静态记录 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
 | `CaseIO/CasePackage.*`、`SurfelPackage.*` | 案例包格式、初始宏观场和静态 Surfel 的分布式读写，以及包内几何和推荐映射的解释 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
@@ -27,7 +27,7 @@
 | `Benchmarks/TGV3D/` | TGV 初始场定义、输入与调用生产程序的回归脚本 |
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
-| `Benchmarks/Sphere3D/` | 球面三角剖分与 Surfel V5 案例包的分布式 I/O 验证；尚无球体数值求解 |
+| `Benchmarks/Sphere3D/` | 球面三角剖分与 Surfel V6 案例包的分布式 I/O 验证；尚无球体数值求解 |
 
 前处理程序从均匀场、TGV、方管或球体静止场的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV、方管和球体的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
@@ -58,7 +58,7 @@ cmake --build build/lbm3d --parallel 4
 
 ## 并行案例包
 
-`case.kind=sphere_static` 用静止均匀场和位于域中心的八面体细分球面生成 V5 案例包，输入 `sphere.radius`，可选 `sphere.subdivisions`（默认 3）。V5 保留 V4 的 `InitialMacros`、网格和物理元数据，并在 `Surfels/Box_<id>` 中按**有效网格块**保存定向面片和 D3Q19 扫掠交叠；写完全部块文件后才写 `Complete`。每个 rank 仅写入或读取当前拥有的块，因此包可用不同 rank 数重新映射。`T20_surfel_package.py` 已在 1／2／4 rank 写入 × 1／2／4 rank 读取矩阵下验证静态记录一致。当前包尚缺完整流体体积分数与多面首次命中处理，求解器会明确拒绝 V5，不能据此运行 IBM 流场。
+`case.kind=sphere_static` 用静止均匀场和位于域中心的八面体细分球面生成 V6 案例包，输入 `sphere.radius`，可选 `sphere.subdivisions`（默认 3）。V6 保留 V4 的 `InitialMacros`、网格和物理元数据，并在 `Surfels/Box_<id>` 中按**有效网格块**保存凸球面的稀疏流体格体积／质心、定向面片和 D3Q19 扫掠交叠；写完全部块文件后才写 `Complete`。每个 rank 仅写入或读取当前拥有的块，因此包可用不同 rank 数重新映射。`T20_surfel_package.py` 在 1／2／4 rank 写入 × 1／2／4 rank 读取矩阵下检查静态记录一致。非凸曲面的流体体积分数与多面首次命中尚未实现；求解器会明确拒绝 V6，不能据此运行 IBM 流场。
 
 `lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V4 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力及可选的块到 rank 推荐映射；最后写入 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）或 `no_slip_wall`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
 

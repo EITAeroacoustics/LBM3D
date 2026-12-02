@@ -187,6 +187,7 @@ if (LBM_BUILD_PREPROCESS)
         Source/Preprocess/SurfelGeometry.cpp
         Source/Preprocess/SurfelGeneration.cpp
         Source/Preprocess/SurfelPlan.cpp
+        Source/Preprocess/SurfelFluidCells.cpp
         Source/Preprocess/SurfelPackageWriter.cpp)
     target_include_directories(lbm3d_preprocess PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess

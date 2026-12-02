@@ -11,6 +11,12 @@
 
 namespace lbm3d {
 
+struct SurfelFluidCellData {
+  std::array<int, 3> cell;
+  double volume;
+  std::array<double, 3> centroid;
+};
+
 struct SurfelOverlapData {
   std::array<int, 3> source_cell;
   double volume;
@@ -29,6 +35,7 @@ struct SurfelDirectionData {
 
 struct SurfelBoxData {
   int box_id;
+  std::vector<SurfelFluidCellData> fluid_cells;
   std::vector<SurfelDirectionData> directions;
 };
 

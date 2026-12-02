@@ -12,7 +12,7 @@
 namespace lbm3d {
 namespace {
 
-constexpr char const* surfel_version = "LBM3D_SURFELS_V1";
+constexpr char const* surfel_version = "LBM3D_SURFELS_V2";
 
 std::string BoxPath(std::string const& directory, int box_id) {
   return directory + "/Surfels/Box_" + std::to_string(box_id);
@@ -23,7 +23,17 @@ void WriteBox(std::string const& path, SurfelBoxData const& box) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
                                    "Could not create Surfel box file.");
   output << std::setprecision(17) << surfel_version << ' ' << box.box_id << ' '
-         << box.directions.size() << '\n';
+         << box.fluid_cells.size() << ' ' << box.directions.size() << '\n';
+  for (SurfelFluidCellData const& fluid : box.fluid_cells) {
+    for (int cell : fluid.cell) {
+      output << cell << ' ';
+    }
+    output << fluid.volume;
+    for (double coordinate : fluid.centroid) {
+      output << ' ' << coordinate;
+    }
+    output << '\n';
+  }
   for (SurfelDirectionData const& direction : box.directions) {
     output << direction.triangle_id;
     for (int cell : direction.surfel_cell) {
@@ -59,11 +69,30 @@ SurfelBoxData ReadBox(std::string const& path, int expected_box) {
                                    "Could not read Surfel box file.");
   std::string version;
   SurfelBoxData box;
+  std::size_t fluid_count = 0;
   std::size_t direction_count = 0;
-  input >> version >> box.box_id >> direction_count;
+  input >> version >> box.box_id >> fluid_count >> direction_count;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(input.good() && version == surfel_version &&
                                        box.box_id == expected_box,
                                    "Surfel box file has an invalid header.");
+  for (std::size_t index = 0; index < fluid_count; ++index) {
+    SurfelFluidCellData fluid;
+    for (int& cell : fluid.cell) {
+      input >> cell;
+    }
+    input >> fluid.volume;
+    for (double& coordinate : fluid.centroid) {
+      input >> coordinate;
+    }
+    bool valid =
+        input.good() && std::isfinite(fluid.volume) && fluid.volume >= 0.0;
+    for (double coordinate : fluid.centroid) {
+      valid = valid && std::isfinite(coordinate);
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        valid, "Surfel fluid-cell record is incomplete or invalid.");
+    box.fluid_cells.push_back(fluid);
+  }
   for (std::size_t index = 0; index < direction_count; ++index) {
     SurfelDirectionData direction;
     std::size_t support_count = 0;

@@ -89,7 +89,7 @@ int main(int argc, char* argv[]) {
                                      "Case must fill its initial macro field.");
     if (preprocess_case.surface_triangles) {
       auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
-      auto local_surfels = lbm3d::preprocess::BuildSurfelBoxData(
+      auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
           macro_field, grid.Geom(0), triangles);
       lbm3d::WriteSurfelCasePackage(
           directory, grid.Geom(0), macro_field, preprocess_case.boundary,

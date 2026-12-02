@@ -1,4 +1,5 @@
 #include "SurfelPackageWriter.H"
+#include "SurfelFluidCells.H"
 #include "SurfelPlan.H"
 
 #include <AMReX_MFIter.H>
@@ -8,9 +9,9 @@
 namespace lbm3d::preprocess {
 
 std::vector<SurfelBoxData>
-BuildSurfelBoxData(amrex::MultiFab const& macro_field,
-                   amrex::Geometry const& geometry,
-                   std::vector<SurfaceTriangle> const& triangles) {
+BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
+                         amrex::Geometry const& geometry,
+                         std::vector<SurfaceTriangle> const& triangles) {
   Point3 domain_lower{};
   Point3 cell_size{};
   for (int d = 0; d < 3; ++d) {
@@ -29,7 +30,13 @@ BuildSurfelBoxData(amrex::MultiFab const& macro_field,
     }
     auto surfels = BuildLocalSurfels(triangles, region);
     auto plan = BuildDirectionalSurfels(surfels, domain_lower, cell_size);
-    SurfelBoxData box_data{mfi.index(), {}};
+    auto fluid_cells = BuildConvexFluidCells(triangles, region);
+    SurfelBoxData box_data{mfi.index(), {}, {}};
+    box_data.fluid_cells.reserve(fluid_cells.size());
+    for (FluidCell const& fluid : fluid_cells) {
+      box_data.fluid_cells.push_back(
+          {fluid.cell, fluid.volume, fluid.centroid});
+    }
     box_data.directions.reserve(plan.size());
     for (DirectionalSurfel const& directional : plan) {
       SurfelDirectionData data{directional.triangle_id,
