@@ -1,5 +1,6 @@
 #include <CasePackage.H>
 #include <SurfelPackage.H>
+#include <SurfelRoutes.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -122,6 +123,34 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
   return global;
 }
 
+long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
+                      amrex::BoxArray const& boxes,
+                      amrex::DistributionMapping const& mapping) {
+  auto const routes = lbm3d::ibm::BuildSurfelRoutes(local, boxes, mapping);
+  long long support_count = 0;
+  for (auto const& box : local) {
+    for (auto const& direction : box.directions) {
+      support_count += direction.supports.size();
+    }
+  }
+  assert(routes.size() == support_count);
+  long long remote_supports = 0;
+  for (auto const& route : routes) {
+    auto const& support = local[route.local_box_index]
+                              .directions[route.direction_index]
+                              .supports[route.support_index];
+    auto const& cell = support.source_cell;
+    amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
+    assert(boxes[route.source_box_id].contains(index));
+    assert(route.source_rank == mapping[route.source_box_id]);
+    remote_supports += route.source_rank != amrex::ParallelDescriptor::MyProc();
+  }
+  long long global_remote = 0;
+  MPI_Allreduce(&remote_supports, &global_remote, 1, MPI_LONG_LONG, MPI_SUM,
+                amrex::ParallelDescriptor::Communicator());
+  return global_remote;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -139,17 +168,21 @@ int main(int argc, char* argv[]) {
       cell_volume *= geometry.CellSize(d);
       center[d] = 0.5 * (geometry.ProbLo(d) + geometry.ProbHi(d));
     }
-    auto const original =
-        Summarize(lbm3d::ReadSurfelBoxes(directory, package.boxes, mapping),
-                  cell_volume, center);
+    auto const original_boxes =
+        lbm3d::ReadSurfelBoxes(directory, package.boxes, mapping);
+    auto const original = Summarize(original_boxes, cell_volume, center);
+    long long const original_remote =
+        CheckRoutes(original_boxes, package.boxes, mapping);
     amrex::Vector<int> owners = mapping.ProcessorMap();
-    for (int& owner : owners) {
-      owner = (owner + 1) % amrex::ParallelDescriptor::NProcs();
+    for (int box = 0; box < owners.size(); ++box) {
+      owners[box] = (box + 1) % amrex::ParallelDescriptor::NProcs();
     }
     amrex::DistributionMapping const alternate(owners);
-    auto const remapped =
-        Summarize(lbm3d::ReadSurfelBoxes(directory, package.boxes, alternate),
-                  cell_volume, center);
+    auto const remapped_boxes =
+        lbm3d::ReadSurfelBoxes(directory, package.boxes, alternate);
+    auto const remapped = Summarize(remapped_boxes, cell_volume, center);
+    long long const remapped_remote =
+        CheckRoutes(remapped_boxes, package.boxes, alternate);
     assert(original.boxes == package.boxes.size());
     assert(original.fluid_cells > 0 && original.directions > 0 &&
            original.supports > 0);
@@ -160,6 +193,9 @@ int main(int argc, char* argv[]) {
     assert(original.hash == remapped.hash);
     assert(std::abs(original.solid_volume - original.surface_volume) < 1.0e-10);
     assert(std::abs(original.solid_volume - remapped.solid_volume) < 1.0e-10);
+    if (amrex::ParallelDescriptor::NProcs() > 1) {
+      assert(remapped_remote > 0);
+    }
     amrex::Print() << "SURFEL_PACKAGE ranks="
                    << amrex::ParallelDescriptor::NProcs()
                    << " boxes=" << original.boxes
@@ -168,7 +204,9 @@ int main(int argc, char* argv[]) {
                    << " supports=" << original.supports << " hash=" << std::hex
                    << original.hash << std::dec
                    << " solid_volume=" << std::setprecision(17)
-                   << original.solid_volume << '\n';
+                   << original.solid_volume
+                   << " remote_supports=" << original_remote
+                   << " remapped_remote_supports=" << remapped_remote << '\n';
   }
   amrex::Finalize();
 }

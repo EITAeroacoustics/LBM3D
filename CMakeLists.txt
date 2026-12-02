@@ -62,6 +62,12 @@ target_include_directories(lbm3d_caseio PUBLIC
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
+add_library(lbm3d_ibm STATIC Source/IBM/SurfelRoutes.cpp)
+target_link_libraries(lbm3d_ibm PUBLIC lbm3d_caseio)
+target_include_directories(lbm3d_ibm PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM)
+setup_target_for_cuda_compilation(lbm3d_ibm)
+
 add_executable(lbm3d
     Source/Solver/run.cpp
     Source/Solver/RunDiagnostics.cpp
@@ -182,7 +188,7 @@ target_compile_options(lbm3d_surfel_closed_volume_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_package_contract.cpp)
-target_link_libraries(lbm3d_surfel_package_contract PRIVATE lbm3d_caseio)
+target_link_libraries(lbm3d_surfel_package_contract PRIVATE lbm3d_ibm)
 target_compile_options(lbm3d_surfel_package_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_surfel_package_contract)
 

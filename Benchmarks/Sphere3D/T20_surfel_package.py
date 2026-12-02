@@ -18,7 +18,8 @@ from T22_surfel_step import check_step
 
 SUMMARY = re.compile(
     r"SURFEL_PACKAGE ranks=(\d+) boxes=(\d+) fluid_cells=(\d+) directions=(\d+) "
-    r"supports=(\d+) hash=([0-9a-f]+)"
+    r"supports=(\d+) hash=([0-9a-f]+).* remote_supports=(\d+) "
+    r"remapped_remote_supports=(\d+)"
 )
 WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D" / "rank_gpu.py"
 
@@ -116,11 +117,16 @@ def main() -> None:
                     f"writer={writer_ranks}, reader={reader_ranks}: "
                     f"{observed} differs from {reference}"
                 )
+            remote = int(match.group(7))
+            remapped_remote = int(match.group(8))
+            if reader_ranks > 1 and (remote == 0 or remapped_remote == 0):
+                raise ValueError("Multi-rank Surfel support routes were not exercised")
             print(
                 f"writer={writer_ranks} reader={reader_ranks} "
                 f"boxes={observed[0]} fluid_cells={observed[1]} "
                 f"directions={observed[2]} supports={observed[3]} "
-                f"hash={observed[4]}"
+                f"hash={observed[4]} remote={remote} "
+                f"remapped_remote={remapped_remote}"
             )
 
     missing_box = box_files[0]
