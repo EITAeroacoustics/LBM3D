@@ -56,7 +56,6 @@ private:
                                amrex::DistributionMapping const& dm) override;
 
   ProblemInit m_problem_init;
-  BoundaryCondition m_boundary;
 
   bool m_initialized = false;
   int m_step = 0;

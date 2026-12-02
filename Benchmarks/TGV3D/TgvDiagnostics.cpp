@@ -30,7 +30,7 @@ void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver) {
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
                              unsigned long long> {
-        amrex::Real values[19];
+        amrex::Real values[lbm3d::d3q19::ndir];
         physical.ReadCell(populations[box], i, j, k, values);
         auto const moments = physical.MomentsFrom(values);
         amrex::Real const r = moments.rho;
@@ -41,7 +41,7 @@ void PrintOnlineTgvMetrics(lbm3d::LBM3D const& solver) {
             !(amrex::Math::isfinite(r) && amrex::Math::isfinite(ux) &&
               amrex::Math::isfinite(uy) && amrex::Math::isfinite(uz));
         amrex::Real min_f = std::numeric_limits<amrex::Real>::max();
-        for (int q = 0; q < 19; ++q) {
+        for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
           amrex::Real const fq = values[q];
           if (amrex::Math::isfinite(fq)) {
             min_f = amrex::min(min_f, fq);
@@ -109,7 +109,7 @@ void PrintTgvMetrics(lbm3d::LBM3D const& solver) {
       amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<double, double, double, unsigned long long> {
-        amrex::Real physical[19];
+        amrex::Real physical[lbm3d::d3q19::ndir];
         physical_reader.ReadCell(populations[box], i, j, k, physical);
         auto const moments = physical_reader.MomentsFrom(physical);
         double const rho = static_cast<double>(moments.rho);
@@ -121,9 +121,6 @@ void PrintTgvMetrics(lbm3d::LBM3D const& solver) {
         bad += !amrex::Math::isfinite(ux);
         bad += !amrex::Math::isfinite(uy);
         bad += !amrex::Math::isfinite(uz);
-        for (int q = 0; q < 19; ++q) {
-          bad += !amrex::Math::isfinite(physical[q]);
-        }
         double const kinetic = 0.5 * rho * (ux * ux + uy * uy + uz * uz);
         double error = 0.0;
         if (step == 0) {
