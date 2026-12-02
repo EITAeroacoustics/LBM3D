@@ -2,7 +2,6 @@
 #include <cstring>
 #include <cmath>
 #include <iomanip>
-#include <limits>
 
 #include <AMReX.H>
 #include <AMReX_ParReduce.H>
@@ -60,9 +59,21 @@ field_hash(amrex::Real value, int i, int j, int k, int comp) noexcept {
   return hash ^ (hash >> 33);
 }
 
-void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
-                       int output_comp,
-                       lbm3d::PhysicalPopulationReader physical) {
+template <bool Macro>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+SummaryValue(amrex::Array4<Population const> const& stored, int i, int j, int k,
+             int component, PhysicalPopulationReader physical) noexcept {
+  if constexpr (Macro) {
+    return MomentComponent(physical.ReadMoments(stored, i, j, k), component);
+  } else {
+    return physical.Read(stored, i, j, k, component);
+  }
+}
+
+template <bool Macro>
+void PrintSummary(lbm3d::DistributionFab const& field, int component,
+                  lbm3d::PhysicalPopulationReader physical) {
+  int const output_comp = Macro ? component : 6 + component;
   auto const arrays = field.const_arrays();
   auto const values = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
@@ -73,7 +84,7 @@ void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
           -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
                              amrex::Real> {
         amrex::Real const value =
-            physical.Read(arrays[box], i, j, k, source_comp);
+            SummaryValue<Macro>(arrays[box], i, j, k, component, physical);
         return {value, value * value, value, value};
       });
   amrex::Real sum = amrex::get<0>(values);
@@ -99,61 +110,8 @@ void PrintFieldSummary(lbm3d::DistributionFab const& field, int source_comp,
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<unsigned long long, unsigned long long> {
         amrex::Real const value =
-            physical.Read(arrays[box], i, j, k, source_comp);
+            SummaryValue<Macro>(arrays[box], i, j, k, component, physical);
         const auto hash = field_hash(value, i, j, k, output_comp);
-        return {hash & 0xffffffffULL, hash >> 32};
-      });
-  unsigned long long hashes[2] = {amrex::get<0>(fingerprint),
-                                  amrex::get<1>(fingerprint)};
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, hashes, 2, MPI_UNSIGNED_LONG_LONG,
-                               MPI_SUM,
-                               amrex::ParallelContext::CommunicatorSub()));
-  amrex::Print() << std::setprecision(17)
-                 << "FIELD_SUMMARY lev=0 comp=" << output_comp << " sum=" << sum
-                 << " norm2=" << std::sqrt(squares) << " min=" << minimum
-                 << " max=" << maximum << " hash0=" << hashes[0]
-                 << " hash1=" << hashes[1] << '\n';
-}
-
-void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
-                       lbm3d::PhysicalPopulationReader physical) {
-  auto const arrays = f.const_arrays();
-  auto const values = amrex::ParReduce(
-      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
-                      amrex::ReduceOpMin, amrex::ReduceOpMax>{},
-      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real>{}, f,
-      amrex::IntVect(0),
-      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
-                             amrex::Real> {
-        auto const moments = physical.ReadMoments(arrays[box], i, j, k);
-        amrex::Real const value = MomentComponent(moments, component);
-        return {value, value * value, value, value};
-      });
-  amrex::Real sum = amrex::get<0>(values);
-  amrex::Real squares = amrex::get<1>(values);
-  amrex::Real minimum = amrex::get<2>(values);
-  amrex::Real maximum = amrex::get<3>(values);
-  MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
-  auto const real_type =
-      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &sum, 1, real_type, MPI_SUM, comm));
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &squares, 1, real_type, MPI_SUM, comm));
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, real_type, MPI_MIN, comm));
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &maximum, 1, real_type, MPI_MAX, comm));
-  auto const fingerprint = amrex::ParReduce(
-      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
-      amrex::TypeList<unsigned long long, unsigned long long>{}, f,
-      amrex::IntVect(0),
-      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<unsigned long long, unsigned long long> {
-        auto const moments = physical.ReadMoments(arrays[box], i, j, k);
-        auto const hash =
-            field_hash(MomentComponent(moments, component), i, j, k, component);
         return {hash & 0xffffffffULL, hash >> 32};
       });
   unsigned long long hashes[2] = {amrex::get<0>(fingerprint),
@@ -161,7 +119,7 @@ void PrintMacroSummary(lbm3d::DistributionFab const& f, int component,
   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, hashes, 2, MPI_UNSIGNED_LONG_LONG,
                                MPI_SUM, comm));
   amrex::Print() << std::setprecision(17)
-                 << "FIELD_SUMMARY lev=0 comp=" << component << " sum=" << sum
+                 << "FIELD_SUMMARY lev=0 comp=" << output_comp << " sum=" << sum
                  << " norm2=" << std::sqrt(squares) << " min=" << minimum
                  << " max=" << maximum << " hash0=" << hashes[0]
                  << " hash1=" << hashes[1] << '\n';
@@ -174,10 +132,10 @@ void PrintStateSummary(lbm3d::LBM3D const& solver) {
   auto const& f = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
   for (int comp = 0; comp < 4; ++comp) {
-    PrintMacroSummary(f, comp, physical);
+    PrintSummary<true>(f, comp, physical);
   }
   for (int comp = 0; comp < f.nComp(); ++comp) {
-    PrintFieldSummary(f, comp, 6 + comp, physical);
+    PrintSummary<false>(f, comp, physical);
   }
 }
 

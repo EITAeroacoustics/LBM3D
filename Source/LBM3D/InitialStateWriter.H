@@ -30,10 +30,12 @@ public:
   amrex::Geometry const& Geom() const { return m_geom; }
   bool IsFilled() const { return m_filled; }
   amrex::BoxArray const& GridBoxes() const {
-    return m_distribution->boxArray();
+    return m_distribution ? m_distribution->boxArray()
+                          : m_macro_field->boxArray();
   }
   amrex::DistributionMapping const& GridMapping() const {
-    return m_distribution->DistributionMap();
+    return m_distribution ? m_distribution->DistributionMap()
+                          : m_macro_field->DistributionMap();
   }
 
   // macro_at_cell(i,j,k) is GPU callable and returns rho, ux, uy, uz.
