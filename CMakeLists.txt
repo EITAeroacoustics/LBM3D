@@ -50,7 +50,9 @@ target_include_directories(lbm3d_solver
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal)
 setup_target_for_cuda_compilation(lbm3d_solver)
 
-add_library(lbm3d_caseio STATIC Source/CaseIO/CasePackage.cpp)
+add_library(lbm3d_caseio STATIC
+    Source/CaseIO/CasePackage.cpp
+    Source/CaseIO/SurfelPackage.cpp)
 add_library(LBM3D::caseio ALIAS lbm3d_caseio)
 set_target_properties(lbm3d_caseio PROPERTIES EXPORT_NAME caseio)
 target_include_directories(lbm3d_caseio PUBLIC
@@ -93,6 +95,7 @@ install(FILES
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/CaseDefinition.H
     Source/CaseIO/CasePackage.H
+    Source/CaseIO/SurfelPackage.H
     Source/Preprocess/InitialMacroWriter.H
     Source/Preprocess/PreprocessCase.H
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
@@ -162,13 +165,24 @@ target_include_directories(lbm3d_surfel_generation_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_compile_options(lbm3d_surfel_generation_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
+    Tests/IBM/surfel_package_contract.cpp)
+target_link_libraries(lbm3d_surfel_package_contract PRIVATE lbm3d_caseio)
+target_compile_options(lbm3d_surfel_package_contract PRIVATE -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_surfel_package_contract)
+
 if (LBM_BUILD_PREPROCESS)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
     add_executable(lbm3d_preprocess
         Source/Preprocess/preprocess.cpp
-        Source/Preprocess/UniformCase.cpp)
+        Source/Preprocess/UniformCase.cpp
+        Source/Preprocess/SurfelGeometry.cpp
+        Source/Preprocess/SurfelGeneration.cpp
+        Source/Preprocess/SurfelPlan.cpp
+        Source/Preprocess/SurfelPackageWriter.cpp)
     target_include_directories(lbm3d_preprocess PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
     target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio)
     target_compile_definitions(lbm3d_preprocess PRIVATE
         LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
@@ -190,8 +204,17 @@ if (LBM_BUILD_PREPROCESS)
             ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
         target_link_libraries(lbm3d_square_duct_case PUBLIC AMReX::amrex_3d)
         setup_target_for_cuda_compilation(lbm3d_square_duct_case)
+
+        add_library(lbm3d_sphere3d_case STATIC
+            Benchmarks/Sphere3D/PreprocessCase.cpp)
+        target_include_directories(lbm3d_sphere3d_case PUBLIC
+            ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/Sphere3D
+            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+        target_link_libraries(lbm3d_sphere3d_case PUBLIC AMReX::amrex_3d)
+        setup_target_for_cuda_compilation(lbm3d_sphere3d_case)
         target_link_libraries(lbm3d_preprocess PRIVATE
-            lbm3d_tgv3d_case lbm3d_square_duct_case)
+            lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
     endif ()
     setup_target_for_cuda_compilation(lbm3d_preprocess)
     install(TARGETS lbm3d_preprocess

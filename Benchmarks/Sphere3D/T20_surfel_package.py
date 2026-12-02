@@ -1,0 +1,113 @@
+"""Check distributed sphere Surfel package writing and rank remapping.
+
+The solver does not advance IBM yet. This test only covers preprocessing and
+static case I/O. It creates temporary 24^3 packages and no flow-field output.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+from pathlib import Path
+
+
+SUMMARY = re.compile(
+    r"SURFEL_PACKAGE ranks=(\d+) boxes=(\d+) directions=(\d+) "
+    r"supports=(\d+) hash=([0-9a-f]+)"
+)
+WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D" / "rank_gpu.py"
+
+
+def run(ranks: int, program: Path, arguments: list[str]) -> str:
+    env = os.environ.copy()
+    if ranks == 1:
+        env["CUDA_VISIBLE_DEVICES"] = "0"
+        command = [str(program), *arguments]
+    else:
+        env["LBM_GPU_MAP"] = ",".join(str(rank) for rank in range(ranks))
+        placement = "ppr:1:numa" if ranks == 2 else "ppr:2:numa"
+        command = [
+            "mpirun",
+            "--map-by",
+            placement,
+            "--bind-to",
+            "numa",
+            "-np",
+            str(ranks),
+            "python3",
+            str(WRAPPER),
+            str(program),
+            *arguments,
+        ]
+    result = subprocess.run(
+        command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"{' '.join(command)} failed:\n{result.stdout}")
+    return result.stdout
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("preprocess", type=Path)
+    parser.add_argument("inspector", type=Path)
+    parser.add_argument("run_root", type=Path)
+    args = parser.parse_args()
+    args.run_root.mkdir(parents=True, exist_ok=False)
+
+    reference = None
+    for writer_ranks in [1, 2, 4]:
+        package = args.run_root / f"package_{writer_ranks}"
+        inputs = args.run_root / f"inputs_{writer_ranks}"
+        inputs.write_text(
+            "geometry.prob_lo = 0 0 0\n"
+            "geometry.prob_hi = 24 24 24\n"
+            "geometry.is_periodic = 1 1 1\n"
+            "amr.n_cell = 24 24 24\n"
+            "amr.max_level = 0\n"
+            "amr.blocking_factor = 8\n"
+            "amr.max_grid_size = 8\n"
+            "case.kind = sphere_static\n"
+            "sphere.radius = 3\n"
+            "sphere.subdivisions = 1\n"
+            f"package.path = {package}\n"
+            "amrex.the_arena_init_size = 0\n"
+        )
+        run(writer_ranks, args.preprocess, [str(inputs)])
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V5":
+            raise ValueError("Sphere package has the wrong completion version")
+        box_files = list((package / "Surfels").glob("Box_*"))
+        if len(box_files) != 27:
+            raise ValueError("Sphere package is missing a block-local Surfel file")
+        if not any(
+            path.read_text().splitlines()[0].endswith(" 0") for path in box_files
+        ):
+            raise ValueError("Expected at least one empty Surfel box file")
+        for reader_ranks in [1, 2, 4]:
+            output = run(
+                reader_ranks,
+                args.inspector,
+                [f"package.path={package}", "amrex.the_arena_init_size=0"],
+            )
+            match = SUMMARY.search(output)
+            if match is None:
+                raise ValueError("Surfel inspector did not report a summary")
+            observed = match.group(2, 3, 4, 5)
+            if reference is None:
+                reference = observed
+            if observed != reference:
+                raise ValueError(
+                    f"writer={writer_ranks}, reader={reader_ranks}: "
+                    f"{observed} differs from {reference}"
+                )
+            print(
+                f"writer={writer_ranks} reader={reader_ranks} "
+                f"boxes={observed[0]} directions={observed[1]} "
+                f"supports={observed[2]} hash={observed[3]}"
+            )
+
+
+if __name__ == "__main__":
+    main()

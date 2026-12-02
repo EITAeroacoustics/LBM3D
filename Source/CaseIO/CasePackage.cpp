@@ -23,7 +23,8 @@ namespace lbm3d {
 
 namespace {
 
-constexpr char const* package_version = "LBM3D_CASE_V4";
+constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
+constexpr char const* case_version_v5 = "LBM3D_CASE_V5";
 constexpr int signature_bytes = 256;
 
 std::string CurrentRankSignature() {
@@ -60,12 +61,14 @@ void ValidateInitialMacros(MultiFab const& macro_field) {
 
 } // namespace
 
-void WriteCasePackage(std::string const& directory, Geometry const& geom,
-                      MultiFab const& macro_field,
-                      BoundaryConditions const& boundary,
-                      BodyForce const& uniform_body_force,
-                      IntVect const& blocking_factor,
-                      IntVect const& max_grid_size, bool save_mapping) {
+static void WriteCasePackageImpl(
+    std::string const& directory, Geometry const& geom,
+    MultiFab const& macro_field, BoundaryConditions const& boundary,
+    BodyForce const& uniform_body_force, IntVect const& blocking_factor,
+    IntVect const& max_grid_size, bool save_mapping,
+    std::vector<SurfelBoxData> const* local_surfels) {
+  char const* version =
+      local_surfels == nullptr ? case_version_v4 : case_version_v5;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
       "Case package requires four valid-only macro fields.");
@@ -94,12 +97,16 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   }
   ParallelDescriptor::Barrier();
   VisMF::Write(macro_field, directory + "/InitialMacros");
+  if (local_surfels != nullptr) {
+    WriteSurfelBoxes(directory, macro_field.boxArray(),
+                     macro_field.DistributionMap(), *local_surfels);
+  }
 
   if (ParallelDescriptor::IOProcessor()) {
     std::ofstream header(directory + "/Header");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
                                      "Could not write case package Header.");
-    header << std::setprecision(17) << package_version << '\n';
+    header << std::setprecision(17) << version << '\n';
     header << "dimensionless\n";
     for (int d = 0; d < 3; ++d) {
       header << static_cast<int>(boundary.lo[d]) << ' '
@@ -135,12 +142,35 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     std::ofstream complete(directory + "/Complete");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                      "Could not write case package Complete.");
-    complete << package_version << '\n';
+    complete << version << '\n';
     complete.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                      "Could not finish case package Complete.");
   }
   ParallelDescriptor::Barrier();
+}
+
+void WriteCasePackage(std::string const& directory, Geometry const& geom,
+                      MultiFab const& macro_field,
+                      BoundaryConditions const& boundary,
+                      BodyForce const& uniform_body_force,
+                      IntVect const& blocking_factor,
+                      IntVect const& max_grid_size, bool save_mapping) {
+  WriteCasePackageImpl(directory, geom, macro_field, boundary,
+                       uniform_body_force, blocking_factor, max_grid_size,
+                       save_mapping, nullptr);
+}
+
+void WriteSurfelCasePackage(std::string const& directory, Geometry const& geom,
+                            MultiFab const& macro_field,
+                            BoundaryConditions const& boundary,
+                            BodyForce const& uniform_body_force,
+                            IntVect const& blocking_factor,
+                            IntVect const& max_grid_size, bool save_mapping,
+                            std::vector<SurfelBoxData> const& local_surfels) {
+  WriteCasePackageImpl(directory, geom, macro_field, boundary,
+                       uniform_body_force, blocking_factor, max_grid_size,
+                       save_mapping, &local_surfels);
 }
 
 LoadedCasePackage ReadCasePackage(std::string const& directory) {
@@ -150,17 +180,18 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   std::string marker;
   complete_input >> marker;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      marker == package_version,
+      marker == case_version_v4 || marker == case_version_v5,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
   std::istringstream input(std::string(buffer.data()));
   std::string version;
   input >> version;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(version == package_version,
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(version == marker,
                                    "Unsupported LBM3D case package version.");
   LoadedCasePackage package;
   package.version = version;
+  package.has_surfels = version == case_version_v5;
   input >> package.units;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.units == "dimensionless",

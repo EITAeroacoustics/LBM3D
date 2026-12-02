@@ -1,0 +1,112 @@
+#include "SphereCase.H"
+
+#include <InitialMacroWriter.H>
+
+#include <AMReX.H>
+#include <AMReX_ParmParse.H>
+
+#include <cmath>
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+namespace sphere3d {
+namespace {
+
+using lbm3d::preprocess::Point3;
+using lbm3d::preprocess::SurfaceTriangle;
+using lbm3d::preprocess::Triangle;
+
+Point3 SphereMidpoint(Point3 const& a, Point3 const& b) {
+  Point3 point{0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])};
+  double const inverse_length =
+      1.0 / std::sqrt(point[0] * point[0] + point[1] * point[1] +
+                      point[2] * point[2]);
+  for (double& component : point) {
+    component *= inverse_length;
+  }
+  return point;
+}
+
+std::vector<SurfaceTriangle> SphereMesh(Point3 const& center, double radius,
+                                        int subdivisions) {
+  std::vector<Triangle> faces;
+  for (int sx : {-1, 1}) {
+    for (int sy : {-1, 1}) {
+      for (int sz : {-1, 1}) {
+        Triangle face{{Point3{double(sx), 0.0, 0.0},
+                       Point3{0.0, double(sy), 0.0},
+                       Point3{0.0, 0.0, double(sz)}}};
+        if (sx * sy * sz < 0) {
+          std::swap(face.vertices[1], face.vertices[2]);
+        }
+        faces.push_back(face);
+      }
+    }
+  }
+  for (int level = 0; level < subdivisions; ++level) {
+    std::vector<Triangle> refined;
+    refined.reserve(4 * faces.size());
+    for (Triangle const& face : faces) {
+      Point3 const& a = face.vertices[0];
+      Point3 const& b = face.vertices[1];
+      Point3 const& c = face.vertices[2];
+      Point3 const ab = SphereMidpoint(a, b);
+      Point3 const bc = SphereMidpoint(b, c);
+      Point3 const ca = SphereMidpoint(c, a);
+      refined.push_back({{a, ab, ca}});
+      refined.push_back({{ab, b, bc}});
+      refined.push_back({{ca, bc, c}});
+      refined.push_back({{ab, bc, ca}});
+    }
+    faces = std::move(refined);
+  }
+  std::vector<SurfaceTriangle> surface;
+  surface.reserve(faces.size());
+  for (std::size_t id = 0; id < faces.size(); ++id) {
+    Triangle& face = faces[id];
+    for (Point3& vertex : face.vertices) {
+      for (int d = 0; d < 3; ++d) {
+        vertex[d] = center[d] + radius * vertex[d];
+      }
+    }
+    surface.push_back({static_cast<std::uint64_t>(id), face});
+  }
+  return surface;
+}
+
+} // namespace
+
+lbm3d::PreprocessCase MakePreprocessCase() {
+  amrex::ParmParse sphere_pp("sphere");
+  double radius = 0.0;
+  int subdivisions = 3;
+  sphere_pp.get("radius", radius);
+  sphere_pp.query("subdivisions", subdivisions);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(radius) && radius > 0.0 && subdivisions >= 0 &&
+          subdivisions <= 7,
+      "sphere.radius must be positive and subdivisions must be 0..7.");
+
+  lbm3d::PreprocessCase preprocess_case;
+  preprocess_case.initial_condition = [](lbm3d::InitialMacroWriter& writer) {
+    writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+      return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
+    });
+  };
+  preprocess_case.surface_triangles = [radius, subdivisions](
+                                          amrex::Geometry const& geometry) {
+    Point3 center{};
+    for (int d = 0; d < 3; ++d) {
+      center[d] = 0.5 * (geometry.ProbLo(d) + geometry.ProbHi(d));
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          center[d] - radius > geometry.ProbLo(d) + geometry.CellSize(d) &&
+              center[d] + radius < geometry.ProbHi(d) - geometry.CellSize(d),
+          "Sphere must be at least one cell from the domain boundary.");
+    }
+    return SphereMesh(center, radius, subdivisions);
+  };
+  return preprocess_case;
+}
+
+} // namespace sphere3d

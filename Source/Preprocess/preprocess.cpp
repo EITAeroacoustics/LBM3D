@@ -1,9 +1,11 @@
 #include "CasePackage.H"
 
 #include <InitialMacroWriter.H>
+#include <SurfelPackageWriter.H>
 #include <UniformCase.H>
 
 #if LBM_HAS_BENCHMARK_CASES
+#include <SphereCase.H>
 #include <SquareDuctCase.H>
 #include <TGVCase.H>
 #endif
@@ -56,10 +58,13 @@ int main(int argc, char* argv[]) {
       preprocess_case = tgv3d::MakePreprocessCase();
     } else if (kind == "square_duct") {
       preprocess_case = square_duct::MakePreprocessCase();
+    } else if (kind == "sphere_static") {
+      preprocess_case = sphere3d::MakePreprocessCase();
 #endif
     } else {
 #if LBM_HAS_BENCHMARK_CASES
-      amrex::Abort("case.kind supports uniform, tgv or square_duct.");
+      amrex::Abort(
+          "case.kind supports uniform, tgv, square_duct or sphere_static.");
 #else
       amrex::Abort("case.kind supports uniform.");
 #endif
@@ -82,10 +87,20 @@ int main(int argc, char* argv[]) {
     preprocess_case.initial_condition(writer);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
                                      "Case must fill its initial macro field.");
-    lbm3d::WriteCasePackage(
-        directory, grid.Geom(0), macro_field, preprocess_case.boundary,
-        preprocess_case.uniform_body_force, grid.blockingFactor(0),
-        grid.effectiveMaxGridSize(0), save_mapping);
+    if (preprocess_case.surface_triangles) {
+      auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
+      auto local_surfels = lbm3d::preprocess::BuildSurfelBoxData(
+          macro_field, grid.Geom(0), triangles);
+      lbm3d::WriteSurfelCasePackage(
+          directory, grid.Geom(0), macro_field, preprocess_case.boundary,
+          preprocess_case.uniform_body_force, grid.blockingFactor(0),
+          grid.effectiveMaxGridSize(0), save_mapping, local_surfels);
+    } else {
+      lbm3d::WriteCasePackage(
+          directory, grid.Geom(0), macro_field, preprocess_case.boundary,
+          preprocess_case.uniform_body_force, grid.blockingFactor(0),
+          grid.effectiveMaxGridSize(0), save_mapping);
+    }
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   }
   amrex::Finalize();

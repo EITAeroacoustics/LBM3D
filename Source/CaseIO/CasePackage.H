@@ -3,6 +3,8 @@
 
 #include <CaseData.H>
 
+#include "SurfelPackage.H"
+
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
@@ -24,8 +26,16 @@ void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::IntVect const& blocking_factor,
                       amrex::IntVect const& max_grid_size, bool save_mapping);
 
+void WriteSurfelCasePackage(
+    std::string const& directory, amrex::Geometry const& geom,
+    amrex::MultiFab const& macro_field, BoundaryConditions const& boundary,
+    BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
+    amrex::IntVect const& max_grid_size, bool save_mapping,
+    std::vector<SurfelBoxData> const& local_surfels);
+
 struct LoadedCasePackage {
   std::string version;
+  bool has_surfels = false;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
   std::string units;

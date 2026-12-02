@@ -26,6 +26,9 @@ int main(int argc, char* argv[]) {
     bool mapping_detail = false;
     package_pp.query("mapping_detail", mapping_detail);
     auto package = lbm3d::ReadCasePackage(directory);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !package.has_surfels,
+        "This solver build does not yet advance Surfel case packages.");
     lbm3d::GridLayout layout{package.boxes,
                              lbm3d::SelectCaseMapping(package, mapping_detail)};
     auto geometry = lbm3d::CaseGeometry(package);
