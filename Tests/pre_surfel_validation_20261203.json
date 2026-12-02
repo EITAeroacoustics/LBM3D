@@ -1,0 +1,74 @@
+{
+  "status": "passed_current_single_level_scope",
+  "purpose": "Pre-Surfel baseline rerun; no Surfel IBM implementation is present",
+  "source_commit": "b578ae45936cc2f81dd4585c7d7483db903e44b6",
+  "source_change_since_commit": "Numerical sources unchanged; Surfel plan and this validation record added",
+  "workstation": "10.32.2.11, 4 x Tesla V100-SXM2-32GB, CUDA 12.2, GCC 11.4, system Open MPI 4.1.2, AMReX 26.11 3D CUDA DOUBLE",
+  "build": {
+    "cmake": "3.30.9",
+    "options": "Release; LBM_DISTRIBUTION_FP32=ON; LBM_ENABLE_TEST_HOOKS=ON; CMAKE_CUDA_ARCHITECTURES=70",
+    "source_dir": "/home/hanbo/workspace/LBM/deps/lbm3d-surfel-plan-20261203-src",
+    "build_dir": "/home/hanbo/workspace/LBM/deps/lbm3d-surfel-plan-20261203-build",
+    "solver_sha256": "19eb39a5515565f97877a1b1e28b6d30813cb9887c1ac35d242c9f8c9defa013",
+    "preprocess_sha256": "0911dfa522c5649d07467c61b795514186a056448dccca9c02fb56341a7880e8"
+  },
+  "inputs": {
+    "tgv_smoke_sha256": "8329af1ac87a31215b55f52ad0afd4dd498b7ce30f2422f06d6413d4a557a124",
+    "tgv_128_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
+    "duct_32_sha256": "d419c107cd5576389e4dfeec51e2b530c356ac571d33dd6b1d110404099d3f7c"
+  },
+  "checks": {
+    "python_units": "17/17 passed locally",
+    "T00_smoke_package_duct": {
+      "status": "passed",
+      "run_root": "/home/hanbo/workspace/LBM/deps/lbm3d-surfel-plan-20261203-t00",
+      "report_sha256": "c3b0f30ed01715a0ff8d93e6a07cddcdca92e19667144ff154f30ebba43b4c22",
+      "smoke": "64^3, 0/10/11 steps, 1/2/4 ranks; passed",
+      "package": "distributed preprocess/read and mapping checks; passed",
+      "duct": "16/32/64 transverse grids, analytic profile and 1/2/4-rank agreement; passed"
+    },
+    "T10_lifecycle": {
+      "status": "17/17 passed",
+      "run_root": "/home/hanbo/workspace/LBM/deps/lbm3d-surfel-plan-20261203-t10",
+      "report_sha256": "e31480215ba7278fc198831b1d2831e168a6b06a92478b728db6397c4d90d294"
+    },
+    "T13_wall": {
+      "status": "11/11 passed",
+      "run_root": "/home/hanbo/workspace/LBM/deps/lbm3d-surfel-plan-20261203-t13",
+      "report_sha256": "fac28de7ba1f559267f1abd13f665adbb6786525a0bd84c1b5aaaa79fc0bc3a3"
+    },
+    "T11_mpi_bits": {
+      "status": "passed",
+      "run_root": "/home/hanbo/workspace/LBM/deps/lbm3d-surfel-plan-20261203-t11",
+      "report_sha256": "c0d7f4f3c7551059116a957cad36cc729d59ae87f9b1aedf5fe86f67ab73c22a",
+      "grid": "128^3, max_grid_size=32",
+      "steps": [10, 11],
+      "ranks": [1, 2, 4],
+      "bytes_per_run": 159383552,
+      "all_valid_populations_bitwise_equal_across_ranks": true,
+      "gpu_map": "2 ranks: 0,2; 4 ranks: 0,1,2,3"
+    },
+    "T09_frozen_bits": {
+      "status": "passed",
+      "run_root": "/home/hanbo/workspace/LBM/deps/lbm3d-surfel-plan-20261203-t09",
+      "report_sha256": "ba4c30f73375b121e8d101e7f99d8200ceb43e3919e5c737beebd4aad5c41370",
+      "grid": "128^3",
+      "steps": 5093,
+      "bytes_checked": 159383552,
+      "distribution_sha256": "fca33a30913600043d7f9b6d82f171c497de11e7539d7de69739981c51908463"
+    }
+  },
+  "memory": {
+    "T09_amrex_arena_max_used_mb": 204,
+    "T11_four_rank_amrex_arena_max_used_mb_per_rank": 78,
+    "full_device_peak_mib": null,
+    "note": "AMReX Arena log values are not whole-device peak usage; no capacity claim is made"
+  },
+  "rerun": [
+    "python3 Benchmarks/TGV3D/T00_case_suite.py <build>/lbm3d_preprocess <build>/lbm3d <new-run-root> --checks smoke,package,duct",
+    "python3 Tests/Core/T10_lifecycle_contract.py <build>/lbm3d_lifecycle_contract <new-run-root>",
+    "python3 Tests/Core/T13_wall_boundary.py <build>/lbm3d_wall_boundary_contract <new-run-root>",
+    "python3 Benchmarks/TGV3D/T11_mpi_bitwise.py <build>/lbm3d <new-run-root> --preprocess <build>/lbm3d_preprocess",
+    "python3 Benchmarks/TGV3D/T09_128_bitwise.py <build>/lbm3d <new-run-root> --preprocess <build>/lbm3d_preprocess"
+  ]
+}
