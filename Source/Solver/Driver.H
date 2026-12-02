@@ -2,9 +2,9 @@
 #define LBM3D_DRIVER_H_
 
 #include "LBM3D.H"
+#include "SolverParameters.H"
 
 #include <functional>
-#include <limits>
 
 namespace lbm3d {
 
@@ -20,10 +20,10 @@ public:
 
 private:
   LBM3D m_solver;
-  int m_max_step = std::numeric_limits<int>::max();
-  amrex::Real m_stop_time = std::numeric_limits<amrex::Real>::max();
-  amrex::Real m_wall_time_limit_s = 0.0;
-  int m_progress_interval = 100;
+  int m_max_step;
+  amrex::Real m_stop_time;
+  amrex::Real m_wall_time_limit_s;
+  int m_progress_interval;
 };
 
 } // namespace lbm3d

@@ -10,7 +10,6 @@
 #include "Distribution.H"
 #include "PhysicalPopulations.H"
 #include "CaseDefinition.H"
-#include "SolverParameters.H"
 
 namespace lbm3d {
 
@@ -19,7 +18,7 @@ class WallBoundary;
 
 class LBM3D : private amrex::AmrMesh {
 public:
-  LBM3D(SolverParameters parameters, CaseDefinition case_definition);
+  LBM3D(amrex::Real nu, CaseDefinition case_definition);
   ~LBM3D() override;
 
   // Call collectively on all MPI ranks. Initialize once; construct a new

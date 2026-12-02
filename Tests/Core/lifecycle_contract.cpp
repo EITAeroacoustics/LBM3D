@@ -50,7 +50,7 @@ int main(int argc, char* argv[]) {
 
     if (mode == "advance_before_init" || mode == "reader_before_init" ||
         mode == "distribution_before_init") {
-      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters(),
+      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
                           std::move(case_definition));
       if (mode == "advance_before_init") {
         solver.AdvanceOneStep();

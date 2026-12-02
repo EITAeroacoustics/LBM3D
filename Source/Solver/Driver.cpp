@@ -1,10 +1,10 @@
 #include "Driver.H"
 
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
 #include <cmath>
+#include <limits>
 #include <utility>
 
 using namespace amrex;
@@ -12,14 +12,12 @@ using namespace amrex;
 namespace lbm3d {
 
 Driver::Driver(SolverParameters parameters, CaseDefinition case_definition)
-    : m_solver(parameters, std::move(case_definition)) {
-  ParmParse pp;
-  bool const has_step_limit = pp.query("max_step", m_max_step);
-  bool const has_time_limit = pp.query("stop_time", m_stop_time);
-  ParmParse lbm_pp("lbm3d");
-  bool const has_wall_limit =
-      lbm_pp.query("wall_time_limit_s", m_wall_time_limit_s);
-  lbm_pp.query("progress_interval", m_progress_interval);
+    : m_solver(parameters.nu, std::move(case_definition)),
+      m_max_step(parameters.max_step.value_or(std::numeric_limits<int>::max())),
+      m_stop_time(
+          parameters.stop_time.value_or(std::numeric_limits<Real>::max())),
+      m_wall_time_limit_s(parameters.wall_time_limit_s),
+      m_progress_interval(parameters.progress_interval) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_max_step >= 0,
                                    "max_step must be nonnegative.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(m_stop_time) &&
@@ -29,8 +27,8 @@ Driver::Driver(SolverParameters parameters, CaseDefinition case_definition)
       std::isfinite(m_wall_time_limit_s) && m_wall_time_limit_s >= Real(0.0),
       "lbm3d.wall_time_limit_s must be finite and nonnegative.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      has_step_limit || has_time_limit ||
-          (has_wall_limit && m_wall_time_limit_s > Real(0.0)),
+      parameters.max_step || parameters.stop_time ||
+          m_wall_time_limit_s > Real(0.0),
       "Set max_step, stop_time, or a positive lbm3d.wall_time_limit_s.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_progress_interval > 0,
                                    "lbm3d.progress_interval must be positive");

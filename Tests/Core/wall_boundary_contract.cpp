@@ -157,7 +157,7 @@ int main(int argc, char* argv[]) {
       });
     };
 
-    lbm3d::LBM3D solver(lbm3d::ReadSolverParameters(),
+    lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
                         std::move(case_definition));
     solver.InitData();
     amrex::Real const initial_mass = solver.TotalMass();
