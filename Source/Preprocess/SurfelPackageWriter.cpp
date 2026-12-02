@@ -12,6 +12,7 @@ std::vector<SurfelBoxData>
 BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
                          amrex::Geometry const& geometry,
                          std::vector<SurfaceTriangle> const& triangles) {
+  ValidateClosedSurface(triangles);
   Point3 domain_lower{};
   Point3 cell_size{};
   for (int d = 0; d < 3; ++d) {

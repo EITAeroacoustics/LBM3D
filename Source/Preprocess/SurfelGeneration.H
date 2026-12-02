@@ -27,6 +27,9 @@ struct SurfelRecord {
   ClippedSurfel geometry;
 };
 
+// Require a finite, nondegenerate, consistently outward-oriented closed mesh.
+void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles);
+
 // Generate only the surfels owned by this valid-cell region. The pair
 // (triangle_id, cell) identifies a surfel regardless of MPI rank mapping.
 std::vector<SurfelRecord>

@@ -2,9 +2,75 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
+#include <stdexcept>
 #include <utility>
 
 namespace lbm3d::preprocess {
+
+void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles) {
+  if (triangles.empty()) {
+    throw std::invalid_argument("Surface mesh has no triangles.");
+  }
+  using Edge = std::pair<Point3, Point3>;
+  struct EdgeIncidence {
+    int count = 0;
+    int orientation = 0;
+  };
+  std::map<Edge, EdgeIncidence> edges;
+  std::set<std::uint64_t> ids;
+  Point3 const origin = triangles.front().geometry.vertices[0];
+  double signed_volume = 0.0;
+  for (SurfaceTriangle const& triangle : triangles) {
+    if (!ids.insert(triangle.id).second) {
+      throw std::invalid_argument("Surface mesh has duplicate triangle IDs.");
+    }
+    auto const& vertices = triangle.geometry.vertices;
+    for (Point3 const& point : vertices) {
+      for (double coordinate : point) {
+        if (!std::isfinite(coordinate)) {
+          throw std::invalid_argument("Surface mesh has nonfinite vertices.");
+        }
+      }
+    }
+    Point3 const a{vertices[0][0] - origin[0], vertices[0][1] - origin[1],
+                   vertices[0][2] - origin[2]};
+    Point3 const b{vertices[1][0] - origin[0], vertices[1][1] - origin[1],
+                   vertices[1][2] - origin[2]};
+    Point3 const c{vertices[2][0] - origin[0], vertices[2][1] - origin[1],
+                   vertices[2][2] - origin[2]};
+    Point3 const cross{
+        (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+        (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])};
+    double const area_squared =
+        cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2];
+    if (!(area_squared > 0.0)) {
+      throw std::invalid_argument("Surface mesh has degenerate triangles.");
+    }
+    signed_volume +=
+        (a[0] * cross[0] + a[1] * cross[1] + a[2] * cross[2]) / 6.0;
+    for (int edge = 0; edge < 3; ++edge) {
+      Point3 const& from = vertices[edge];
+      Point3 const& to = vertices[(edge + 1) % 3];
+      bool const forward = from < to;
+      auto& incidence = edges[forward ? Edge{from, to} : Edge{to, from}];
+      ++incidence.count;
+      incidence.orientation += forward ? 1 : -1;
+    }
+  }
+  for (auto const& entry : edges) {
+    EdgeIncidence const& incidence = entry.second;
+    if (incidence.count != 2 || incidence.orientation != 0) {
+      throw std::invalid_argument(
+          "Surface mesh must be closed with consistent face orientation.");
+    }
+  }
+  if (!(signed_volume > 0.0)) {
+    throw std::invalid_argument("Surface mesh must face outward.");
+  }
+}
 
 std::vector<SurfelRecord>
 BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,

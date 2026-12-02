@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -17,6 +19,7 @@ using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::SurfelRecord;
 using lbm3d::preprocess::Triangle;
+using lbm3d::preprocess::ValidateClosedSurface;
 
 namespace {
 
@@ -52,6 +55,36 @@ int main() {
       }
     }
   }
+
+  ValidateClosedSurface(sphere);
+  auto rejected = [](std::vector<SurfaceTriangle> const& surface) {
+    try {
+      ValidateClosedSurface(surface);
+    } catch (std::invalid_argument const&) {
+      return true;
+    }
+    return false;
+  };
+  auto invalid = sphere;
+  invalid.pop_back();
+  assert(rejected(invalid));
+  invalid = sphere;
+  std::swap(invalid[0].geometry.vertices[1], invalid[0].geometry.vertices[2]);
+  assert(rejected(invalid));
+  invalid = sphere;
+  for (auto& face : invalid) {
+    std::swap(face.geometry.vertices[1], face.geometry.vertices[2]);
+  }
+  assert(rejected(invalid));
+  invalid = sphere;
+  invalid[0].id = invalid[1].id;
+  assert(rejected(invalid));
+  invalid = sphere;
+  invalid[0].geometry.vertices[1] = invalid[0].geometry.vertices[0];
+  assert(rejected(invalid));
+  invalid = sphere;
+  invalid[0].geometry.vertices[0][0] = std::numeric_limits<double>::quiet_NaN();
+  assert(rejected(invalid));
 
   auto all = BuildLocalSurfels(sphere, whole);
   std::reverse(sphere.begin(), sphere.end());
