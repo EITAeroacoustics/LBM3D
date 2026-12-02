@@ -10,6 +10,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -22,7 +23,7 @@ namespace lbm3d {
 
 namespace {
 
-constexpr char const* package_version = "LBM3D_CASE_V3";
+constexpr char const* package_version = "LBM3D_CASE_V4";
 constexpr int signature_bytes = 256;
 
 std::string CurrentRankSignature() {
@@ -99,6 +100,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
                                      "Could not write case package Header.");
     header << std::setprecision(17) << package_version << '\n';
+    header << "dimensionless\n";
     for (int d = 0; d < 3; ++d) {
       header << static_cast<int>(boundary.lo[d]) << ' '
              << static_cast<int>(boundary.hi[d]) << ' ';
@@ -159,6 +161,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
                                    "Unsupported LBM3D case package version.");
   LoadedCasePackage package;
   package.version = version;
+  input >> package.units;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      package.units == "dimensionless",
+      "Case package requires dimensionless units.");
   for (int d = 0; d < 3; ++d) {
     int lo = 0;
     int hi = 0;
@@ -216,7 +222,8 @@ Geometry CaseGeometry(LoadedCasePackage const& package) {
   return {package.boxes.minimalBox(), bounds, 0, periodic};
 }
 
-DistributionMapping SelectCaseMapping(LoadedCasePackage const& package) {
+DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
+                                      bool report_details) {
   bool use_mapping = package.recommended_rank_signatures.size() ==
                      ParallelDescriptor::NProcs();
   if (use_mapping) {
@@ -227,8 +234,32 @@ DistributionMapping SelectCaseMapping(LoadedCasePackage const& package) {
   }
   Print() << "CASE PACKAGE mapping="
           << (use_mapping ? "recommended" : "remapped") << '\n';
-  return use_mapping ? DistributionMapping(package.recommended_mapping)
-                     : DistributionMapping(package.boxes);
+  DistributionMapping mapping =
+      use_mapping ? DistributionMapping(package.recommended_mapping)
+                  : DistributionMapping(package.boxes);
+  if (report_details) {
+    int const rank = ParallelDescriptor::MyProc();
+    int local_boxes = 0;
+    Long local_cells = 0;
+    std::ostringstream box_ids;
+    auto const& owners = mapping.ProcessorMap();
+    for (int box = 0; box < package.boxes.size(); ++box) {
+      if (owners[box] == rank) {
+        ++local_boxes;
+        local_cells += package.boxes[box].numPts();
+        box_ids << (local_boxes == 1 ? "" : ",") << box;
+      }
+    }
+    char const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
+    AllPrint() << "CASE_MAPPING rank=" << rank
+               << " device_id=" << Gpu::Device::deviceId()
+               << " visible_devices="
+               << (visible == nullptr ? "unset" : visible)
+               << " boxes=" << local_boxes << " cells=" << local_cells
+               << " box_ids=" << box_ids.str()
+               << " hardware=" << CurrentRankSignature() << '\n';
+  }
+  return mapping;
 }
 
 void ReadInitialMacros(std::string const& directory, MultiFab& macro_field) {

@@ -9,7 +9,7 @@ build/lbm3d/lbm3d \
   package.path=/tmp/tgv-case physics.nu=0.06 max_step=64 lbm3d.metrics_interval=16
 ```
 
-当前功能回归与并行案例包检查只需已构建的两个程序：
+当前功能回归与并行案例包检查只需已构建的两个程序；运行以下测试套件前须以 `-DLBM_ENABLE_TEST_HOOKS=ON` 构建验证版：
 
 ```sh
 python3 Benchmarks/TGV3D/T00_case_suite.py \

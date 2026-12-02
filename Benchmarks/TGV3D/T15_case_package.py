@@ -73,10 +73,14 @@ def main() -> None:
             )
         if (package / "inputs").exists():
             raise ValueError("Case package must not contain runtime inputs")
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V3":
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V4":
             raise ValueError("Case package is missing its completion marker")
         header_lines = (package / "Header").read_text().splitlines()
-        if header_lines[0] != "LBM3D_CASE_V3" or header_lines[1].split() != ["0"] * 6:
+        if (
+            header_lines[0] != "LBM3D_CASE_V4"
+            or header_lines[1] != "dimensionless"
+            or header_lines[2].split() != ["0"] * 6
+        ):
             raise ValueError("Case package Header must not contain viscosity")
         initial_baseline = None
         for steps in (0, 2):
@@ -134,6 +138,47 @@ def main() -> None:
         report["runs"].append({"mode": "mismatched_hardware", **result})
         if "CASE PACKAGE mapping=remapped" not in Path(result["log"]).read_text():
             raise ValueError("Hardware mismatch did not trigger remapping")
+        with (args.run_root / "missing_dimensionless_viscosity.log").open("w") as log:
+            missing_viscosity = subprocess.run(
+                [str(args.solver), f"package.path={package}", "max_step=0"],
+                env=baseline_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        if (
+            missing_viscosity.returncode == 0
+            or "physics.nu"
+            not in (args.run_root / "missing_dimensionless_viscosity.log").read_text()
+        ):
+            raise ValueError("Dimensionless package accepted default viscosity")
+        report["negative_cases"]["missing_dimensionless_viscosity"] = "passed"
+        header_path = package / "Header"
+        original_header = header_path.read_text()
+        header_path.write_text(
+            original_header.replace("\ndimensionless\n", "\nsi\n", 1)
+        )
+        with (args.run_root / "invalid_units.log").open("w") as log:
+            invalid_units = subprocess.run(
+                [
+                    str(args.solver),
+                    f"package.path={package}",
+                    "physics.nu=0.000025",
+                    "max_step=0",
+                ],
+                env=baseline_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        header_path.write_text(original_header)
+        if (
+            invalid_units.returncode == 0
+            or "Case package requires dimensionless units."
+            not in (args.run_root / "invalid_units.log").read_text()
+        ):
+            raise ValueError("Solver accepted a package with unsupported units")
+        report["negative_cases"]["invalid_units"] = "passed"
         invalid_package = Path(temporary) / "invalid"
         with (args.run_root / "invalid_initial_field.log").open("w") as log:
             invalid_result = subprocess.run(

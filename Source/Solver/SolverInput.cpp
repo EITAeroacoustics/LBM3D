@@ -5,8 +5,9 @@
 namespace lbm3d {
 
 SolverParameters ReadSolverParameters() {
-  SolverParameters parameters;
-  amrex::ParmParse("physics").query("nu", parameters.nu);
+  amrex::Real nu;
+  amrex::ParmParse("physics").get("nu", nu);
+  SolverParameters parameters{nu};
   amrex::ParmParse pp;
   int max_step;
   if (pp.query("max_step", max_step)) {

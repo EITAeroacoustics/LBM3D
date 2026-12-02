@@ -28,6 +28,7 @@ struct LoadedCasePackage {
   std::string version;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
+  std::string units;
   amrex::BoxArray boxes;
   std::array<amrex::Real, 3> prob_lo;
   std::array<amrex::Real, 3> prob_hi;
@@ -39,7 +40,8 @@ struct LoadedCasePackage {
 
 LoadedCasePackage ReadCasePackage(std::string const& directory);
 amrex::Geometry CaseGeometry(LoadedCasePackage const& package);
-amrex::DistributionMapping SelectCaseMapping(LoadedCasePackage const& package);
+amrex::DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
+                                             bool report_details = false);
 void ReadInitialMacros(std::string const& directory,
                        amrex::MultiFab& macro_field);
 

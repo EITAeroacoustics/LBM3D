@@ -7,6 +7,7 @@ include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 option(LBM_BUILD_PREPROCESS "Build the preprocessing program" ON)
+option(LBM_ENABLE_TEST_HOOKS "Enable benchmark timing and FIFO field stream" OFF)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -58,12 +59,17 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_executable(lbm3d
     Source/Solver/run.cpp
+    Source/Solver/RunDiagnostics.cpp
     Source/Solver/SolverInput.cpp
     Source/Solver/SamplePlane.cpp
     Source/Solver/StateMetrics.cpp
-    Source/Solver/StateStream.cpp
     Source/Solver/StateSummary.cpp)
 target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver)
+target_compile_definitions(lbm3d PRIVATE
+    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
+if (LBM_ENABLE_TEST_HOOKS)
+    target_sources(lbm3d PRIVATE Source/Solver/StateStream.cpp)
+endif ()
 setup_target_for_cuda_compilation(lbm3d)
 install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 

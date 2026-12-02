@@ -1,8 +1,5 @@
 #include "CasePackage.H"
-#include "SamplePlane.H"
-#include "StateMetrics.H"
-#include "StateStream.H"
-#include "StateSummary.H"
+#include "RunDiagnostics.H"
 
 #include <Driver.H>
 #include <InitialStateWriter.H>
@@ -10,16 +7,13 @@
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>
-#include <AMReX_Gpu.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <cstdlib>
 #include <functional>
 #include <iomanip>
 #include <memory>
-#include <ostream>
 #include <string>
 #include <utility>
 
@@ -27,9 +21,13 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     std::string directory;
-    amrex::ParmParse("package").get("path", directory);
+    amrex::ParmParse package_pp("package");
+    package_pp.get("path", directory);
+    bool mapping_detail = false;
+    package_pp.query("mapping_detail", mapping_detail);
     auto package = lbm3d::ReadCasePackage(directory);
-    lbm3d::GridLayout layout{package.boxes, lbm3d::SelectCaseMapping(package)};
+    lbm3d::GridLayout layout{package.boxes,
+                             lbm3d::SelectCaseMapping(package, mapping_detail)};
     auto geometry = lbm3d::CaseGeometry(package);
     amrex::AmrInfo mesh_info;
     mesh_info.blocking_factor = {package.blocking_factor};
@@ -46,25 +44,12 @@ int main(int argc, char* argv[]) {
       writer.FillFromMacroField(*initial_macros);
     };
     auto parameters = lbm3d::ReadSolverParameters();
-    amrex::ParmParse lbm_pp("lbm3d");
-    int metrics_interval = 0;
-    bool field_summary = false;
-    bool timing = false;
-    std::string sample_plane_path;
-    int sample_plane_axis = 1;
-    int sample_plane_index = 0;
-    lbm_pp.query("metrics_interval", metrics_interval);
-    lbm_pp.query("field_summary", field_summary);
-    lbm_pp.query("timing", timing);
-    lbm_pp.query("sample_plane_path", sample_plane_path);
-    lbm_pp.query("sample_plane_axis", sample_plane_axis);
-    lbm_pp.query("sample_plane_index", sample_plane_index);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        metrics_interval >= 0, "lbm3d.metrics_interval must be nonnegative.");
+    lbm3d::RunDiagnostics diagnostics;
     lbm3d::Driver driver(parameters, std::move(definition), geometry, mesh_info,
                          std::move(layout));
     amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
                    << " version=" << package.version
+                   << " units=" << package.units
                    << " ranks=" << amrex::ParallelDescriptor::NProcs()
                    << " boxes=" << package.boxes.size()
                    << " cells=" << geometry.Domain().length(0) << ','
@@ -91,51 +76,18 @@ int main(int argc, char* argv[]) {
                    << package.uniform_body_force.z << " nu=" << parameters.nu
                    << " dt=" << driver.Solver().TimeStep()
                    << " tau=" << driver.Solver().RelaxationTime()
-                   << " metrics_interval=" << metrics_interval
-                   << " field_summary=" << field_summary << " timing=" << timing
-                   << '\n';
-    double measured_start = 0.0;
-    int last_metrics_step = -1;
+                   << " metrics_interval=" << diagnostics.MetricsInterval()
+                   << " field_summary=" << diagnostics.FieldSummary()
+                   << " timing=" << diagnostics.Timing() << '\n';
     std::function<void(lbm3d::LBM3D const&)> observe_step;
-    if (timing || metrics_interval > 0) {
+    if (diagnostics.ObservesSteps()) {
       observe_step = [&](lbm3d::LBM3D const& solver) {
-        int const step = solver.Step();
-        if (timing && step == 10) {
-          amrex::Gpu::streamSynchronizeAll();
-          amrex::ParallelDescriptor::Barrier();
-          amrex::Print() << "LBM_TIMING_START step=10" << std::endl;
-          amrex::ParallelDescriptor::Barrier();
-          measured_start = amrex::second();
-        } else if (timing && step == 60) {
-          amrex::Gpu::streamSynchronizeAll();
-          double elapsed = amrex::second() - measured_start;
-          amrex::ParallelDescriptor::ReduceRealMax(elapsed);
-          amrex::Print() << "LBM_BASELINE_TIMING steps=50 elapsed_max_s="
-                         << elapsed << " sec_per_step=" << elapsed / 50.0
-                         << '\n';
-        }
-        if (metrics_interval > 0 &&
-            (step == 1 || step % metrics_interval == 0)) {
-          lbm3d::PrintStateMetrics(solver);
-          last_metrics_step = step;
-        }
+        diagnostics.AfterStep(solver);
       };
     }
     driver.Run(observe_step);
     auto const& solver = driver.Solver();
-    if (metrics_interval > 0 && solver.Step() != last_metrics_step) {
-      lbm3d::PrintStateMetrics(solver);
-    }
-    if (field_summary) {
-      lbm3d::PrintStateSummary(solver);
-    }
-    if (!sample_plane_path.empty()) {
-      lbm3d::WriteSamplePlane(solver, sample_plane_axis, sample_plane_index,
-                              sample_plane_path);
-    }
-    if (std::getenv("LBM_FIELD_FIFO") != nullptr) {
-      lbm3d::StreamStateToFifo(solver);
-    }
+    diagnostics.Finish(solver);
     amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real)
                    << '\n';
     amrex::Print() << "CASE PACKAGE completed step=" << driver.Solver().Step()

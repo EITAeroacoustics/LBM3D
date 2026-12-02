@@ -9,17 +9,19 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
   build/lbm3d/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
 ```
 
-默认运行 `smoke,package`。`--checks` 可选择 `smoke,package,duct`。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
+默认运行 `smoke,package`，因此须先以 `-DLBM_ENABLE_TEST_HOOKS=ON` 构建验证版。`--checks` 可选择 `smoke,package,duct`。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
 
 | 脚本 | 用途 | 判据 |
 | --- | --- | --- |
 | `T08_gpu_smoke.py` | 64³、0／10／11 步的 1／2／4 卡短程回归 | 密度与分布函数为正、质量与动能合理、23 项摘要跨卡一致 |
-| `T15_case_package.py` | 1／2 卡前处理，1／2／4 卡重映射读取 | 第 0／2 步的 19 分量有效区字节完全一致；失配硬件签名触发重映射 |
+| `T15_case_package.py` | 1／2 卡前处理，1／2／4 卡重映射读取 | 第 0／2 步的 19 分量有效区字节完全一致；失配硬件签名触发重映射，非法单位、缺少黏度与不完整包被拒绝 |
 | `T11_mpi_bitwise.py` | 128³、10／11 步 1／2／4 卡 | 每个有效格点 19 个 FP32 存储值逐字节一致 |
 | `T14_square_duct.py` | 方管解析剖面与 MPI 壁面组合 | 16／32／64 网格误差小于 2%，相邻收敛阶至少 1.5，1／2／4 卡一致 |
 | `T02_capacity_gate.py`、`T03_single_gpu_limit.py` | 单卡容量 | 10 步试算与独立的至少 100 步长算；标量健康检查与峰值显存 |
 
-影响初始化、AA、Halo 或案例包 I/O 时，运行 `T08` 与 `T15`；影响 MPI 写入顺序时增加 `T11`。壁面和体积力修改另运行 [方管 T14](../SquareDuct/README.md)。运行控制与壁面内部契约分别由 `Tests/Core/T10_lifecycle_contract.py`、`T13_wall_boundary.py` 检查，它们是显式构建的核心单元测试目标，不属于案例程序。脚本的 CPU 单元测试命令为 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
+2026-12-03 在单张 GPU 上用 `max_step=0`、`amrex.the_arena_init_size=0` 和 `/usr/bin/time -f %M` 测得启动进程峰值主机 RSS：128³ 为 662,340 KiB，256³ 为 1,121,036 KiB；差值 448 MiB，恰好等于四分量 FP64 初态从 128³ 增至 256³ 的理论增量。前处理两个规模均约 572,820 KiB。临时案例包已删除；该测试只评估启动主机内存，不代表显存容量或推进性能。当前保留 rank 本地四分量初态读取，再逐块转换到 GPU；若目标节点内存不足，再评估按块流式读取。
+
+影响初始化、AA、Halo 或案例包 I/O 时，运行 `T08` 与 `T15`；影响 MPI 写入顺序时增加 `T11`。`T15`、`T11`、`T09` 和 SquareDuctScaling 的固定步窗计时需要 `-DLBM_ENABLE_TEST_HOOKS=ON` 的验证构建；生产构建默认关闭测试钩子。壁面和体积力修改另运行 [方管 T14](../SquareDuct/README.md)。运行控制与壁面内部契约分别由 `Tests/Core/T10_lifecycle_contract.py`、`T13_wall_boundary.py` 检查，它们是显式构建的核心单元测试目标，不属于案例程序。脚本的 CPU 单元测试命令为 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
 
 ## 单卡容量
 
