@@ -235,7 +235,8 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
 
 double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
                                VoxelBox const& voxel) {
-  if (surfel.area == 0.0 || Dot(sweep, surfel.normal) <= 0.0) {
+  if (surfel.area == 0.0 ||
+      Dot(sweep, surfel.normal) <= 1.0e-12 * Length(sweep)) {
     return 0.0;
   }
   std::size_t const count = surfel.vertices.size();
@@ -253,6 +254,15 @@ double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
     faces.push_back({surfel.vertices[p], surfel.vertices[next], far_face[next],
                      far_face[p]});
   }
+
+  faces.erase(std::remove_if(faces.begin(), faces.end(),
+                             [](auto const& face) {
+                               Point3 const normal =
+                                   Cross(Subtract(face[1], face[0]),
+                                         Subtract(face[2], face[0]));
+                               return Length(normal) == 0.0;
+                             }),
+              faces.end());
 
   Point3 prism_center = surfel.centroid;
   for (int d = 0; d < 3; ++d) {
