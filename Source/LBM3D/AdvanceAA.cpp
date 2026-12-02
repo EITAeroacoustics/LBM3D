@@ -1,6 +1,7 @@
 #include "LBM3D.H"
 #include "Collision.H"
 #include "HaloExchange.H"
+#include "PopulationStepCorrection.H"
 #include "WallBoundary.H"
 
 #include <AMReX_GpuLaunch.H>
@@ -107,7 +108,7 @@ void LaunchAARegion(DistributionFab& distribution, Real tau,
 // AA stores alternate time levels in two interpretations of the same f FAB.
 // Even steps reverse each local population; odd steps gather the reversed
 // populations, then scatter collision results to their neighboring locations.
-void LBM3D::AdvanceAA() {
+void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
   DistributionFab& f = m_distribution;
   // The completed-step count is also the AA storage parity.
   bool const even = (m_step % 2) == 0;
@@ -119,7 +120,8 @@ void LBM3D::AdvanceAA() {
   auto const opposite = m_opposite;
   auto const force_impulse = m_force_impulse;
 
-  if (Gpu::numGpuStreams() >= 2 && m_halo_exchange->HasRemoteExchange()) {
+  if (!correction && Gpu::numGpuStreams() >= 2 &&
+      m_halo_exchange->HasRemoteExchange()) {
     int const interior_stream_count =
         Gpu::numGpuStreams() > 2 ? Gpu::numGpuStreams() - 2 : 1;
     auto collide_region = [&](bool remote_producers) {
@@ -169,12 +171,18 @@ void LBM3D::AdvanceAA() {
                            force_impulse);
   }
 
+  if (correction && even) {
+    correction->Apply(f, true);
+  }
   if (even) {
     m_halo_exchange->BeginFill();
   } else {
     m_halo_exchange->BeginScatterAA();
   }
   m_halo_exchange->Finish();
+  if (correction && !even) {
+    correction->Apply(f, false);
+  }
   if (m_wall_boundary) {
     m_wall_boundary->Apply(even);
   }

@@ -42,13 +42,14 @@ Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
           << " progress_interval=" << m_progress_interval << '\n';
 }
 
-void Driver::Run(std::function<void(LBM3D const&)> const& after_step) {
+void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
+                 PopulationStepCorrection* correction) {
   m_solver.InitData();
   Real const dt = m_solver.TimeStep();
   Real const wall_start = amrex::second();
 
   while (m_solver.Step() < m_max_step && m_solver.Time() < m_stop_time) {
-    m_solver.AdvanceOneStep();
+    m_solver.AdvanceOneStep(correction);
     if (after_step) {
       after_step(m_solver);
     }

@@ -1,5 +1,6 @@
 #include "LBM3D.H"
 #include "HaloExchange.H"
+#include "PopulationStepCorrection.H"
 #include "WallBoundary.H"
 
 #include <AMReX_ParReduce.H>
@@ -98,7 +99,7 @@ Real LBM3D::TotalMass() const {
   return mass;
 }
 
-void LBM3D::AdvanceOneStep() {
+void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before advancing.");
   if (Verbose()) {
@@ -108,7 +109,10 @@ void LBM3D::AdvanceOneStep() {
   }
 
   // AdvanceAA includes Guo forcing in the collision when body force is set.
-  AdvanceAA();
+  if (correction) {
+    correction->Prepare(m_distribution, MakePhysicalPopulationReader(), m_tau);
+  }
+  AdvanceAA(correction);
   m_time += m_dt;
   ++m_step;
 

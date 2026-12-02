@@ -110,6 +110,7 @@ install(FILES
     Source/LBM3D/LBM3D.H
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
+    Source/LBM3D/PopulationStepCorrection.H
     Source/LBM3D/CaseDefinition.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/SurfelPackage.H
@@ -138,6 +139,13 @@ add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Source/Solver/SolverInput.cpp)
 target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
+
+add_executable(lbm3d_step_correction_contract EXCLUDE_FROM_ALL
+    Tests/Core/step_correction_contract.cpp)
+target_link_libraries(lbm3d_step_correction_contract PRIVATE lbm3d_solver)
+target_include_directories(lbm3d_step_correction_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+setup_target_for_cuda_compilation(lbm3d_step_correction_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp

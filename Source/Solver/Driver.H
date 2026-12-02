@@ -2,6 +2,7 @@
 #define LBM3D_DRIVER_H_
 
 #include "LBM3D.H"
+#include "PopulationStepCorrection.H"
 #include "SolverParameters.H"
 
 #include <functional>
@@ -18,7 +19,8 @@ public:
 
   // Run collectively once on all MPI ranks. after_step runs on every rank;
   // callbacks must enter MPI collectives in the same order on every rank.
-  void Run(std::function<void(LBM3D const&)> const& after_step = {});
+  void Run(std::function<void(LBM3D const&)> const& after_step = {},
+           PopulationStepCorrection* correction = nullptr);
   LBM3D const& Solver() const { return m_solver; }
 
 private:

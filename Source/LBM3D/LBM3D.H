@@ -17,6 +17,7 @@ namespace lbm3d {
 
 class HaloExchange;
 class WallBoundary;
+class PopulationStepCorrection;
 
 class LBM3D : private amrex::AmrMesh {
 public:
@@ -29,7 +30,7 @@ public:
   // solver for another run.
   void InitData();
   // Call collectively on all MPI ranks for each completed AA step.
-  void AdvanceOneStep();
+  void AdvanceOneStep(PopulationStepCorrection* correction = nullptr);
 
   // Raw AA storage for reductions; its components are not always physical f_q.
   DistributionFab const& DistributionState() const {
@@ -53,7 +54,7 @@ public:
   amrex::Real RelaxationTime() const { return m_tau; }
 
 private:
-  void AdvanceAA();
+  void AdvanceAA(PopulationStepCorrection* correction);
   void ValidateInitialState() const;
   void PostProcessBaseGrids(amrex::BoxArray& boxes) const override;
 
