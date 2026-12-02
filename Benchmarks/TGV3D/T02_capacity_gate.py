@@ -294,6 +294,7 @@ def run_stage(
         str(binary),
         str(package / "inputs"),
         f"package.path={package}",
+        "physics.nu=0.06",
         f"max_step={steps}",
         f"lbm3d.metrics_interval={max(1, steps // 2)}",
         f"lbm3d.progress_interval={max(1, steps // 2)}",

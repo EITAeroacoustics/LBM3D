@@ -145,6 +145,7 @@ def run(
         str(binary),
         str(package / "inputs"),
         f"package.path={package}",
+        f"physics.nu={BASE_NU * BASE_RESOLUTION / n:.17g}",
         f"max_step={steps}",
         f"lbm3d.sample_plane_path={directory / 'sample_plane.csv'}",
     ]

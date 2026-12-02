@@ -212,6 +212,7 @@ def run_case(
             str(binary),
             str(package / "inputs"),
             f"package.path={package}",
+            "physics.nu=0.000025",
             "max_step=100000",
             "stop_time=250",
             f"lbm3d.metrics_interval={grid * 25 // 128}",

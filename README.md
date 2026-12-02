@@ -6,7 +6,7 @@ LBM3D 是面向三维低马赫流动的 CUDA/MPI 求解器。数值核心与具�
 
 MPI 通信固定通过主机暂存缓冲区；GPU 工作站的默认构建使用系统 Open MPI。默认网格分块为 64。
 
-默认构建只生成 `lbm3d_preprocess` 与 `lbm3d` 两个程序：前者并行生成含初始宏观场、网格、边界与物理参数的案例包，后者在 HPC 上并行读取并运行。TGV 和方管的初始化编入前处理程序；案例脚本只调用这两个程序。案例包中的推荐块到 rank 映射仅在运行环境匹配时采用，其他情况由 AMReX 重新分区。命令及数据格式见[并行案例包](Source/README.md#并行案例包)。
+默认构建只生成 `lbm3d_preprocess` 与 `lbm3d` 两个程序：前者并行生成含初始宏观场、网格、边界与体积力的案例包，后者在 HPC 上并行读取并运行。TGV 和方管的初始化编入前处理程序；案例脚本只调用这两个程序。案例包中的推荐块到 rank 映射仅在运行环境匹配时采用，其他情况由 AMReX 重新分区。命令及数据格式见[并行案例包](Source/README.md#并行案例包)。
 
 从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；具体命令与模块说明见[求解器说明](Source/README.md)。TGV 输入和运行方法见[TGV 案例](Benchmarks/TGV3D/README.md)，公开 DNS 验收和单卡容量结果见[TGV 测试](Benchmarks/TGV3D/TESTS.md)；方管解析对照见[方管案例](Benchmarks/SquareDuct/README.md)，独立的强弱扩展测试见[SquareDuctScaling](Benchmarks/SquareDuctScaling/README.md)。
 

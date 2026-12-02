@@ -26,6 +26,7 @@ def run(
     baseline: bytearray | None,
     input_path: Path,
     package_path: Path,
+    nu: float = 0.000025,
 ) -> tuple[dict, bytearray | None]:
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
         fifo = Path(temporary) / "field.fifo"
@@ -49,6 +50,7 @@ def run(
         )
         command += [
             str(input_path),
+            f"physics.nu={nu:.17g}",
             f"max_step={steps}",
             "stop_time=1.e30",
             f"amr.max_grid_size={max_grid_size}",

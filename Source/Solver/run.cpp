@@ -60,7 +60,7 @@ int main(int argc, char* argv[]) {
           lbm3d::ReadInitialMacros(directory, macro_field);
           writer.FillFromMacroField(macro_field);
         };
-    auto parameters = lbm3d::ReadSolverParameters(package.nu);
+    auto parameters = lbm3d::ReadSolverParameters();
     amrex::ParmParse lbm_pp("lbm3d");
     int metrics_interval = 0;
     bool field_summary = false;

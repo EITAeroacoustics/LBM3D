@@ -21,7 +21,7 @@ namespace lbm3d {
 
 namespace {
 
-constexpr char const* package_version = "LBM3D_CASE_V1";
+constexpr char const* package_version = "LBM3D_CASE_V2";
 constexpr int signature_bytes = 256;
 
 void WriteInputs(std::string const& directory, Geometry const& geom,
@@ -76,7 +76,7 @@ std::string CurrentRankSignature() {
 
 void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       MultiFab const& macro_field,
-                      CaseDefinition const& case_definition, Real nu,
+                      CaseDefinition const& case_definition,
                       IntVect const& blocking_factor,
                       IntVect const& max_grid_size, bool save_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -111,7 +111,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     std::ofstream header(directory + "/Header");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
                                      "Could not write case package Header.");
-    header << std::setprecision(17) << package_version << '\n' << nu << '\n';
+    header << std::setprecision(17) << package_version << '\n';
     for (int d = 0; d < 3; ++d) {
       header << static_cast<int>(case_definition.boundary.lo[d]) << ' '
              << static_cast<int>(case_definition.boundary.hi[d]) << ' ';
@@ -154,7 +154,6 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(version == package_version,
                                    "Unsupported LBM3D case package version.");
   LoadedCasePackage package;
-  input >> package.nu;
   for (int d = 0; d < 3; ++d) {
     int lo = 0;
     int hi = 0;

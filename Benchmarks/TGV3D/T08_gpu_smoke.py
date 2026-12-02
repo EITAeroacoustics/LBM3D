@@ -130,6 +130,7 @@ def main() -> None:
             directory = args.run_root / f"r{ranks}_s{steps}"
             options = [
                 f"package.path={package}",
+                "physics.nu=0.06",
                 "lbm3d.metrics_interval=1",
                 "lbm3d.field_summary=1",
             ]

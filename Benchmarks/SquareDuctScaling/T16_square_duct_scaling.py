@@ -154,6 +154,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
                 str(args.solver),
                 str(package / "inputs"),
                 f"package.path={package}",
+                f"physics.nu={0.06 * 16 / grid:.17g}",
                 "max_step=60",
                 "lbm3d.progress_interval=60",
                 "lbm3d.timing=1",

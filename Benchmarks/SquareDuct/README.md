@@ -6,7 +6,7 @@
 build/lbm3d/lbm3d_preprocess Benchmarks/SquareDuct/inputs_duct_32 \
   case.kind=square_duct package.path=/tmp/duct-case
 build/lbm3d/lbm3d /tmp/duct-case/inputs \
-  package.path=/tmp/duct-case max_step=400
+  package.path=/tmp/duct-case physics.nu=0.06 max_step=400
 ```
 
 解析剖面测试脚本只调用这两个程序。求解器按需输出一个宏观场截面；脚本在 Python 中计算瞬态和稳态速度剖面的相对 L2 误差、横向速度均方根与平均密度，然后删除截面文件。

@@ -6,7 +6,7 @@ TGV 是前处理程序内置的开发案例。`CaseDefinition.cpp` 提供初始�
 build/lbm3d/lbm3d_preprocess Benchmarks/TGV3D/inputs_physics_64 \
   case.kind=tgv package.path=/tmp/tgv-case
 build/lbm3d/lbm3d /tmp/tgv-case/inputs \
-  package.path=/tmp/tgv-case max_step=64 lbm3d.metrics_interval=16
+  package.path=/tmp/tgv-case physics.nu=0.06 max_step=64 lbm3d.metrics_interval=16
 ```
 
 当前功能回归与并行案例包检查只需已构建的两个程序：

@@ -25,9 +25,11 @@ def main() -> None:
     direct_logs = args.run_root / "direct"
     package_logs = args.run_root / "package"
     fallback_logs = args.run_root / "fallback"
+    viscosity_logs = args.run_root / "viscosity"
     direct_logs.mkdir()
     package_logs.mkdir()
     fallback_logs.mkdir()
+    viscosity_logs.mkdir()
     report = {"status": "running", "runs": []}
     with tempfile.TemporaryDirectory(prefix="lbm3d-package-") as temporary:
         package = Path(temporary) / "case"
@@ -72,6 +74,9 @@ def main() -> None:
         package_inputs = (package / "inputs").read_text()
         if "max_step" in package_inputs or "physics.nu" in package_inputs:
             raise ValueError("Case package inputs must contain geometry only")
+        header_lines = (package / "Header").read_text().splitlines()
+        if header_lines[0] != "LBM3D_CASE_V2" or header_lines[1].split() != ["0"] * 6:
+            raise ValueError("Case package Header must not contain viscosity")
         initial_baseline = None
         for steps in (0, 2):
             direct, baseline = run(
@@ -104,6 +109,20 @@ def main() -> None:
                 expected_mapping = "recommended" if ranks == 2 else "remapped"
                 if f"CASE PACKAGE mapping={expected_mapping}" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
+        changed_viscosity, _ = run(
+            args.solver,
+            viscosity_logs,
+            2,
+            1,
+            64,
+            None,
+            baseline_package / "inputs",
+            baseline_package,
+            nu=0.06,
+        )
+        if changed_viscosity["sha256"] == direct["sha256"]:
+            raise ValueError("Solver did not use the runtime viscosity")
+        report["runs"].append({"mode": "changed_viscosity", **changed_viscosity})
         header = package / "Header"
         lines = header.read_text().splitlines()
         lines[-2] = '"unmatched-hardware"'

@@ -20,7 +20,7 @@ struct CaseDefinition;
 // Grid boxes are fixed by the case; MPI ownership may change at read time.
 void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::MultiFab const& macro_field,
-                      CaseDefinition const& case_definition, amrex::Real nu,
+                      CaseDefinition const& case_definition,
                       amrex::IntVect const& blocking_factor,
                       amrex::IntVect const& max_grid_size, bool save_mapping);
 
@@ -32,7 +32,6 @@ struct LoadedCasePackage {
   std::array<amrex::Real, 3> prob_hi;
   amrex::Vector<int> recommended_mapping;
   amrex::Vector<std::string> recommended_rank_signatures;
-  amrex::Real nu;
 };
 
 LoadedCasePackage ReadCasePackage(std::string const& directory);
