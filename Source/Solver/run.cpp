@@ -23,46 +23,14 @@
 #include <string>
 #include <utility>
 
-namespace {
-
-lbm3d::GridLayout SelectGridLayout(lbm3d::LoadedCasePackage const& package) {
-  bool use_mapping = package.recommended_rank_signatures.size() ==
-                     amrex::ParallelDescriptor::NProcs();
-  if (use_mapping) {
-    int const rank = amrex::ParallelDescriptor::MyProc();
-    use_mapping = package.recommended_rank_signatures[rank] ==
-                  lbm3d::CurrentRankSignature();
-    amrex::ParallelDescriptor::ReduceBoolAnd(use_mapping);
-  }
-  amrex::DistributionMapping mapping =
-      use_mapping ? amrex::DistributionMapping(package.recommended_mapping)
-                  : amrex::DistributionMapping(package.boxes);
-  amrex::Print() << "CASE PACKAGE mapping="
-                 << (use_mapping ? "recommended" : "remapped") << '\n';
-  return {package.boxes, std::move(mapping)};
-}
-
-amrex::Geometry CaseGeometry(lbm3d::LoadedCasePackage const& package) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!package.boxes.empty(),
-                                   "Case package has no grid boxes.");
-  amrex::Array<int, 3> periodic{};
-  for (int d = 0; d < 3; ++d) {
-    periodic[d] = package.boundary.lo[d] == lbm3d::BoundaryCondition::Periodic;
-  }
-  amrex::RealBox bounds(package.prob_lo, package.prob_hi);
-  return {package.boxes.minimalBox(), bounds, 0, periodic};
-}
-
-} // namespace
-
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     std::string directory;
     amrex::ParmParse("package").get("path", directory);
     auto package = lbm3d::ReadCasePackage(directory);
-    auto layout = SelectGridLayout(package);
-    auto geometry = CaseGeometry(package);
+    lbm3d::GridLayout layout{package.boxes, lbm3d::SelectCaseMapping(package)};
+    auto geometry = lbm3d::CaseGeometry(package);
     amrex::AmrInfo mesh_info;
     mesh_info.blocking_factor = {package.blocking_factor};
     mesh_info.max_grid_size = {package.max_grid_size};

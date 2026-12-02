@@ -10,7 +10,7 @@
 - 诊断读取物理 `f_q` 或格点宏观量时使用核心的 `PhysicalPopulationReader`；案例不自行解释 AA 存储分量或 FP32 偏差编码。`DistributionState()` 只提供归约容器，不代表物理方向。
 - 前处理案例通过 `PreprocessCase` 和 `InitialMacroWriter` 生成四分量初态；独立求解器案例通过 `CaseDefinition` 和 `InitialStateWriter` 提供初始状态、逐面边界条件与可选的均匀体积力密度；核心负责平衡态生成、存储编码、Guo 力项、AA 推进、Halo、无滑移壁面和运行控制。有力时宏观速度按半步冲量修正。支持周期面与静止无滑移壁面组合；每个轴上的周期面必须成对，且与 AMReX `geometry.is_periodic` 输入一致。
 - 默认构建只有 `lbm3d_preprocess` 与 `lbm3d` 两个生产程序。均匀场前处理入口始终可用；TGV 和方管开发案例可选择编入前处理程序。Benchmark 脚本调用这两个程序，不构建专用案例入口。案例物理判据在脚本中应用；求解器运行适配层只提供问题无关的按需指标、紧凑摘要、截面采样与测试 FIFO 字节流。
-- V3 案例包的 `Header` 是网格与几何的唯一运行来源；前处理在写包前检查整场初态，所有文件写完后才写 `Complete`。求解器入口先分布式读取初态，再将显式 `Geometry`、`AmrInfo` 和内存初态交给核心；黏度、停止条件和诊断仍来自运行输入。
+- V3 案例包的 `Header` 是网格与几何的唯一运行来源；案例包写入接口先检查整场初态，所有文件写完后才写 `Complete`。`CaseIO` 解释包内几何和推荐映射，求解器入口分布式读取初态，再将显式 `Geometry`、`AmrInfo` 和内存初态交给核心；黏度、停止条件和诊断仍来自运行输入。
 - `Driver` 仅负责问题无关的初始化、推进、停止条件和步数进度；不强制全局质量归约。质量及其容差由需要该诊断的案例或测试决定。
 - 同层通信使用 `HaloExchange`，只交换所需方向的存储值；物理壁面由 `WallBoundary` 在 Halo 完成后按 AA 奇偶步处理。当前没有 Pull、双缓冲、其他非周期边界、IBM、非均匀或随时间变化的体积源、局部加密或 VLES；不引入 CSoA 或旧输入兼容分支。
 - 默认 `max_grid_size=64`、`blocking_factor=8`。最大容量测试设 `amrex.the_arena_init_size=0`，网格块调整须单独标记，不改写默认配置。

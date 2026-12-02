@@ -12,7 +12,7 @@
 | `Solver/run.cpp`、`Solver/StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出诊断 |
 | `Preprocess/preprocess.cpp`、`UniformCase.*`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
-| `CaseIO/CasePackage.*` | 案例包格式、元数据和初始宏观场的并行读写 |
+| `CaseIO/CasePackage.*` | 案例包格式、初始宏观场的并行读写，以及包内几何和推荐映射的解释 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
 | `LBM3D/D3Q19.H`、`Equilibrium.H`、`Moments.H` | 固定速度集、平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H` | 只读物理分布函数访问与按需宏观量计算 |

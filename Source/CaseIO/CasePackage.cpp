@@ -1,7 +1,10 @@
 #include "CasePackage.H"
 
 #include <AMReX_GpuDevice.H>
+#include <AMReX_Math.H>
+#include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
 #include <AMReX_VisMF.H>
 
 #include <mpi.h>
@@ -22,8 +25,6 @@ namespace {
 constexpr char const* package_version = "LBM3D_CASE_V3";
 constexpr int signature_bytes = 256;
 
-} // namespace
-
 std::string CurrentRankSignature() {
   char host[MPI_MAX_PROCESSOR_NAME];
   int length = 0;
@@ -36,6 +37,28 @@ std::string CurrentRankSignature() {
   return text.str();
 }
 
+void ValidateInitialMacros(MultiFab const& macro_field) {
+  auto const fields = macro_field.const_arrays();
+  Long invalid_cells = ParReduce(
+      TypeList<ReduceOpSum>{}, TypeList<Long>{}, macro_field, IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> GpuTuple<Long> {
+        auto const& field = fields[box];
+        bool const valid = Math::isfinite(field(i, j, k, 0)) &&
+                           field(i, j, k, 0) > 0.0 &&
+                           Math::isfinite(field(i, j, k, 1)) &&
+                           Math::isfinite(field(i, j, k, 2)) &&
+                           Math::isfinite(field(i, j, k, 3));
+        return {valid ? Long(0) : Long(1)};
+      });
+  ParallelDescriptor::ReduceLongSum(invalid_cells);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      invalid_cells == 0,
+      "Initial macro field has nonfinite values or nonpositive density.");
+}
+
+} // namespace
+
 void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       MultiFab const& macro_field,
                       BoundaryConditions const& boundary,
@@ -45,6 +68,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
       "Case package requires four valid-only macro fields.");
+  ValidateInitialMacros(macro_field);
   int const ranks = ParallelDescriptor::NProcs();
   std::vector<char> local_signature(signature_bytes, '\0');
   std::vector<char> signatures;
@@ -179,6 +203,32 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
 
   return package;
+}
+
+Geometry CaseGeometry(LoadedCasePackage const& package) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!package.boxes.empty(),
+                                   "Case package has no grid boxes.");
+  Array<int, 3> periodic{};
+  for (int d = 0; d < 3; ++d) {
+    periodic[d] = package.boundary.lo[d] == BoundaryCondition::Periodic;
+  }
+  RealBox bounds(package.prob_lo, package.prob_hi);
+  return {package.boxes.minimalBox(), bounds, 0, periodic};
+}
+
+DistributionMapping SelectCaseMapping(LoadedCasePackage const& package) {
+  bool use_mapping = package.recommended_rank_signatures.size() ==
+                     ParallelDescriptor::NProcs();
+  if (use_mapping) {
+    int const rank = ParallelDescriptor::MyProc();
+    use_mapping =
+        package.recommended_rank_signatures[rank] == CurrentRankSignature();
+    ParallelDescriptor::ReduceBoolAnd(use_mapping);
+  }
+  Print() << "CASE PACKAGE mapping="
+          << (use_mapping ? "recommended" : "remapped") << '\n';
+  return use_mapping ? DistributionMapping(package.recommended_mapping)
+                     : DistributionMapping(package.boxes);
 }
 
 void ReadInitialMacros(std::string const& directory, MultiFab& macro_field) {

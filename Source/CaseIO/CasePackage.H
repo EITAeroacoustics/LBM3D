@@ -4,6 +4,7 @@
 #include <CaseData.H>
 
 #include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_Vector.H>
@@ -13,8 +14,9 @@
 
 namespace lbm3d {
 
-// The file stores four FP64 macro components (rho, ux, uy, uz) in VisMF.
-// Grid boxes are fixed by the case; MPI ownership may change at read time.
+// Write four FP64 macro components (rho, ux, uy, uz) in VisMF after validating
+// the complete field. Grid boxes are fixed; MPI ownership may change at read
+// time.
 void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::MultiFab const& macro_field,
                       BoundaryConditions const& boundary,
@@ -36,9 +38,10 @@ struct LoadedCasePackage {
 };
 
 LoadedCasePackage ReadCasePackage(std::string const& directory);
+amrex::Geometry CaseGeometry(LoadedCasePackage const& package);
+amrex::DistributionMapping SelectCaseMapping(LoadedCasePackage const& package);
 void ReadInitialMacros(std::string const& directory,
                        amrex::MultiFab& macro_field);
-std::string CurrentRankSignature();
 
 } // namespace lbm3d
 
