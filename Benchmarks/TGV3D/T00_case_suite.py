@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
-CHECKS = ("smoke", "package", "duct", "strong", "weak")
+CHECKS = ("smoke", "package", "duct")
 
 
 def main() -> None:
@@ -21,9 +21,8 @@ def main() -> None:
     parser.add_argument(
         "--checks",
         default="smoke,package",
-        help="comma-separated subset of smoke,package,duct,strong,weak",
+        help="comma-separated subset of smoke,package,duct",
     )
-    parser.add_argument("--grid", type=int, choices=(128, 256, 512), default=128)
     args = parser.parse_args()
     chosen = args.checks.split(",")
     if (
@@ -55,7 +54,7 @@ def main() -> None:
                 str(solver),
                 str(args.run_root / "package"),
             ]
-        elif check == "duct":
+        else:
             command = [
                 sys.executable,
                 str(HERE.parent / "SquareDuct/T14_square_duct.py"),
@@ -63,21 +62,6 @@ def main() -> None:
                 str(args.run_root / "duct"),
                 "--preprocess",
                 str(preprocess),
-            ]
-        else:
-            script = (
-                "T04_strong_scaling.py" if check == "strong" else "T05_weak_scaling.py"
-            )
-            command = [
-                sys.executable,
-                str(HERE / script),
-                str(solver),
-                str(args.run_root / check),
-                str(args.run_root / f"{check}.json"),
-                "--preprocess",
-                str(preprocess),
-                "--grid",
-                str(args.grid),
             ]
         completed = subprocess.run(command, check=False)
         report["checks"][check] = {

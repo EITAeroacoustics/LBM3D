@@ -16,4 +16,4 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
   build/lbm3d/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
 ```
 
-`--checks smoke,package,duct,strong,weak` 可显式选择测试；强弱扩展的 `--grid` 可选 128／256／512，默认 128。扩展脚本先生成临时案例包，再以 10 步预热、50 步纯推进计时。测试目录只保留日志、标量及紧凑摘要；临时初始场在结束后删除。输入与历史验收结果见 [TESTS.md](TESTS.md)。
+`--checks smoke,package,duct` 可显式选择测试。TGV3D 仍承担单卡容量测试；强弱扩展统一由 [SquareDuctScaling](../SquareDuctScaling/README.md) 测试。测试目录只保留日志、标量及紧凑摘要；临时初始场在结束后删除。输入与历史验收结果见 [TESTS.md](TESTS.md)。

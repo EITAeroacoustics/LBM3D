@@ -9,7 +9,7 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
   build/lbm3d/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
 ```
 
-默认运行 `smoke,package`。`--checks` 可选择 `smoke,package,duct,strong,weak`；`--grid` 仅用于强弱扩展，可选 128／256／512，默认 128。测试程序不运行 CMake。
+默认运行 `smoke,package`。`--checks` 可选择 `smoke,package,duct`。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
 
 | 脚本 | 用途 | 判据 |
 | --- | --- | --- |
@@ -17,8 +17,6 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 | `T15_case_package.py` | 1／2 卡前处理，1／2／4 卡重映射读取 | 第 0／2 步的 19 分量有效区字节完全一致；失配硬件签名触发重映射 |
 | `T11_mpi_bitwise.py` | 128³、10／11 步 1／2／4 卡 | 每个有效格点 19 个 FP32 存储值逐字节一致 |
 | `T14_square_duct.py` | 方管解析剖面与 MPI 壁面组合 | 16／32／64 网格误差小于 2%，相邻收敛阶至少 1.5，1／2／4 卡一致 |
-| [SquareDuctScaling/T16](../SquareDuctScaling/README.md) | 独立方管 y 向分区强弱扩展 | 目标 rank 并行前处理、每 rank 一个连续 y slab、10 步预热后的 50 步纯推进；无精度判据 |
-| `T04_strong_scaling.py`、`T05_weak_scaling.py` | 128／256／512 档强弱扩展 | 10 步预热后 50 步纯推进；1／2／4 卡交错重复三次 |
 | `T02_capacity_gate.py`、`T03_single_gpu_limit.py` | 单卡容量 | 10 步试算与独立的至少 100 步长算；标量健康检查与峰值显存 |
 
 影响初始化、AA、Halo 或案例包 I/O 时，运行 `T08` 与 `T15`；影响 MPI 写入顺序时增加 `T11`。壁面和体积力修改另运行 [方管 T14](../SquareDuct/README.md)。运行控制与壁面内部契约分别由 `Tests/Core/T10_lifecycle_contract.py`、`T13_wall_boundary.py` 检查，它们是显式构建的核心单元测试目标，不属于案例程序。脚本的 CPU 单元测试命令为 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
@@ -48,4 +46,4 @@ P1 FP64 的冻结标量与紧凑字段记录在 [reference_p1_fp64.json](referen
 
 Re=1600 全周期 TGV 已与公开的 [512³ 谱方法 DNS 表](https://cfd.ku.edu/hiocfd/spectral_Re1600_512.gdiag)比较。128³／256³／512³ 的动能相对 RMS 分别为 0.490%／0.244%／0.0216%；耗散 RMS 占 DNS 峰值分别为 2.029%／1.213%／0.2245%。完整输入、标量误差、日志哈希与判据见 [DNS 验收记录](dns_re1600_mixed_20261130.json)，线图见 [PNG](dns_re1600_mixed_20261130.png) 和 [PDF](dns_re1600_mixed_20261130.pdf)。该结果只覆盖记录中的 TGV 工况。
 
-AA 通信与并行性能的历史证据保留在 [通用分区验证](general_decomposition_validation_20261201.json)、[奇步依赖实验](odd_commit_dependency_evaluation_20261201.json)、[按 peer 发送实验](peer_batch_send_evaluation_20261201.json)及 [128³ 扩展协议](scaling_protocol_128_20261201.json)。早期局部通信重叠方案没有稳定收益，当前代码保持 `HaloExchange::Begin/Finish`。这些 JSON 的源码、二进制和日志哈希对应当时的版本，不应当作新构建的测试结果。
+AA 通信与并行性能的历史证据保留在 [通用分区验证](general_decomposition_validation_20261201.json)、[奇步依赖实验](odd_commit_dependency_evaluation_20261201.json)、[按 peer 发送实验](peer_batch_send_evaluation_20261201.json)及 [128³ 扩展协议](scaling_protocol_128_20261201.json)。早期局部通信重叠方案没有稳定收益，当前代码保持 `HaloExchange::Begin/Finish`。旧 TGV 扩展脚本与输入已从现行测试删除；历史 JSON 保持原貌，需复现时从其对应提交取回输入。这些 JSON 的源码、二进制和日志哈希对应当时的版本，不应当作新构建的测试结果。
