@@ -13,14 +13,16 @@ using namespace amrex;
 
 namespace lbm3d {
 
-LBM3D::LBM3D(Problem problem) : m_problem_init(std::move(problem.initialize)) {
+LBM3D::LBM3D(Problem problem)
+    : m_problem_init(std::move(problem.initialize)),
+      m_boundary(problem.boundary) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_problem_init),
       "Problem initialization callback is required.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
                                    "LBM3D requires amr.max_level=0.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      problem.boundary == BoundaryCondition::Periodic,
+      m_boundary == BoundaryCondition::Periodic,
       "LBM3D currently supports only periodic boundary conditions.");
 
   Real nu;
