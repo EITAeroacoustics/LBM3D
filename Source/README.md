@@ -63,7 +63,7 @@ mpiexec -n 4 build/lbm3d/lbm3d /shared/tgv-case/inputs \
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `lbm3d`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、`lbm3d.field_summary=1`（最终 23 个紧凑字段摘要）、`lbm3d.timing=1`（第 11～60 步计时），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis/index`（最终宏观场截面，供案例脚本计算解析误差）。设置 `LBM_FIELD_FIFO` 时，程序按全局网格块顺序向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试。所有诊断均在运行适配层按需执行，`Driver` 与数值核心不解析案例种类。
 
-各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。案例包默认保存推荐映射，前处理时可设 `package.save_mapping=0` 省略。推荐映射只有在 rank 数、逐 rank 主机名、GPU 型号、计算能力与显存容量均一致时才采用，否则 AMReX 重新建立 `DistributionMapping`。因此同一个案例包可在不同 rank 数下运行；`lbm3d` 不链接 TGV 或方管案例代码。运行机器上的所有 rank 都需要访问同一案例包目录。
+各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。案例包默认保存推荐映射，前处理时可设 `package.save_mapping=0` 省略。推荐映射只有在 rank 数、逐 rank 主机名、GPU 型号、计算能力与显存容量均一致时才采用，否则 AMReX 重新建立 `DistributionMapping`；损坏的映射在读取时直接报错。因此同一个案例包可在不同 rank 数下运行；`lbm3d` 不链接 TGV 或方管案例代码。运行机器上的所有 rank 都需要访问同一案例包目录。
 
 案例包是初态输入，时间步从 0 开始；它不承担 Restart。默认运行一步，实际运行需通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件。运行输入中的 `physics.nu` 须与案例包一致；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
 

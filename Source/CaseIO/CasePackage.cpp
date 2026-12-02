@@ -71,6 +71,9 @@ void WriteInputs(std::string const& directory, Geometry const& geom, Real nu,
     output << ' ' << geom.isPeriodic(d);
   }
   output << '\n';
+  output.close();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      output.good(), "Could not finish writing case package inputs.");
 }
 
 } // namespace
@@ -138,6 +141,9 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
                << '\n';
       }
     }
+    header.close();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        header.good(), "Could not finish writing case package Header.");
     WriteInputs(directory, geom, nu, blocking_factor, max_grid_size);
   }
   ParallelDescriptor::Barrier();
@@ -154,8 +160,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   LoadedCasePackage package;
   input >> package.nu;
   for (int d = 0; d < 3; ++d) {
-    int lo, hi;
-    input >> lo >> hi;
+    int lo = 0;
+    int hi = 0;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        static_cast<bool>(input >> lo >> hi),
+        "Case package Header is missing boundary conditions.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         (lo == 0 || lo == 1) && (hi == 0 || hi == 1),
         "Case package has an unsupported boundary type.");
@@ -173,7 +182,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   BoxArray boxes;
   boxes.readFrom(input);
   int saved_ranks = 0;
-  input >> saved_ranks;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      static_cast<bool>(input >> saved_ranks) && saved_ranks >= 0,
+      "Case package Header has an invalid saved rank count.");
   Vector<int> saved_map;
   Vector<std::string> saved_signatures;
   if (saved_ranks > 0) {
@@ -188,19 +199,17 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!input.fail(),
                                    "Case package Header is incomplete.");
+  for (int owner : saved_map) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        owner >= 0 && owner < saved_ranks,
+        "Case package mapping contains an invalid rank.");
+  }
 
   bool use_mapping = saved_ranks == ParallelDescriptor::NProcs();
   if (use_mapping) {
     int const rank = ParallelDescriptor::MyProc();
     use_mapping = saved_signatures[rank] == RankSignature();
     ParallelDescriptor::ReduceBoolAnd(use_mapping);
-  }
-  if (use_mapping) {
-    for (int owner : saved_map) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          owner >= 0 && owner < saved_ranks,
-          "Case package mapping contains an invalid rank.");
-    }
   }
   DistributionMapping mapping =
       use_mapping ? DistributionMapping(saved_map) : DistributionMapping(boxes);

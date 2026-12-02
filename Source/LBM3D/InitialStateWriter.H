@@ -64,12 +64,7 @@ public:
     amrex::GpuArray<int, d3q19::ndir> cx{};
     amrex::GpuArray<int, d3q19::ndir> cy{};
     amrex::GpuArray<int, d3q19::ndir> cz{};
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      weights[q] = amrex::Real(d3q19::weight_numerators[q]) / amrex::Real(36.0);
-      cx[q] = d3q19::cx[q];
-      cy[q] = d3q19::cy[q];
-      cz[q] = d3q19::cz[q];
-    }
+    FillStencil(weights, cx, cy, cz);
 
     for (amrex::MFIter mfi(*m_distribution, false); mfi.isValid(); ++mfi) {
       auto const f = (*m_distribution)[mfi].array();
@@ -98,12 +93,7 @@ public:
     amrex::GpuArray<int, d3q19::ndir> cx{};
     amrex::GpuArray<int, d3q19::ndir> cy{};
     amrex::GpuArray<int, d3q19::ndir> cz{};
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      weights[q] = amrex::Real(d3q19::weight_numerators[q]) / amrex::Real(36.0);
-      cx[q] = d3q19::cx[q];
-      cy[q] = d3q19::cy[q];
-      cz[q] = d3q19::cz[q];
-    }
+    FillStencil(weights, cx, cy, cz);
     amrex::Gpu::DeviceVector<amrex::Real> device_macro;
     for (amrex::MFIter mfi(*m_distribution, false); mfi.isValid(); ++mfi) {
       auto const& host_fab = macro_field[mfi];
@@ -131,6 +121,18 @@ public:
   }
 
 private:
+  static void FillStencil(amrex::GpuArray<amrex::Real, d3q19::ndir>& weights,
+                          amrex::GpuArray<int, d3q19::ndir>& cx,
+                          amrex::GpuArray<int, d3q19::ndir>& cy,
+                          amrex::GpuArray<int, d3q19::ndir>& cz) {
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      weights[q] = amrex::Real(d3q19::weight_numerators[q]) / amrex::Real(36.0);
+      cx[q] = d3q19::cx[q];
+      cy[q] = d3q19::cy[q];
+      cz[q] = d3q19::cz[q];
+    }
+  }
+
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE static void
   StoreEquilibrium(amrex::Array4<Population> const& f, int i, int j, int k,
                    Moments const& macro,
