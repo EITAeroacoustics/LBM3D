@@ -13,8 +13,8 @@
 
 namespace lbm3d {
 
-// On-site D3Q19 inlet velocity and outlet density on the x faces. The
-// transverse faces are periodic, so no open-boundary edges need a closure.
+// On-site D3Q19 x-low characteristic inlet anchored to a far-field velocity
+// and x-high fixed-density outlet. The transverse faces are periodic.
 class OpenBoundary {
 public:
   OpenBoundary(DistributionFab& distribution, amrex::Box const& domain,

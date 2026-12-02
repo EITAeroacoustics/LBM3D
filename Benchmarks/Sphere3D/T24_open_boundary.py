@@ -26,6 +26,7 @@ BOX = re.compile(
     re.M,
 )
 SPEED = (0.02, 0.01, -0.015)
+SOUND_SPEED = 0.5773502691896257645
 
 
 def physical_field(package: Path, storage: bytearray, step: int) -> dict:
@@ -85,7 +86,9 @@ def check_sphere_boundary(package: Path, storage: bytearray, step: int) -> float
                 uy = sum(CY[q] * values[q] for q in range(19)) / rho
                 uz = sum(CZ[q] * values[q] for q in range(19)) / rho
                 residual = (
-                    max(abs(ux - SPEED[0]), abs(uy), abs(uz))
+                    max(
+                        abs(ux + SOUND_SPEED * (rho - 1.0) - SPEED[0]), abs(uy), abs(uz)
+                    )
                     if x == 0
                     else abs(rho - 1.0)
                 )
@@ -106,13 +109,25 @@ def check_odd_plane(path: Path, kind: str, side: int) -> float:
         if int(row["i"]) != side:
             raise ValueError(f"Wrong boundary plane: {path}")
         if side == 0:
-            error = max(
-                error,
-                *(
-                    abs(float(row[name]) - target)
-                    for name, target in zip(("ux", "uy", "uz"), velocity)
-                ),
-            )
+            if kind == "sphere_static":
+                error = max(
+                    error,
+                    abs(
+                        float(row["ux"])
+                        + SOUND_SPEED * (float(row["rho"]) - 1.0)
+                        - SPEED[0]
+                    ),
+                    abs(float(row["uy"])),
+                    abs(float(row["uz"])),
+                )
+            else:
+                error = max(
+                    error,
+                    *(
+                        abs(float(row[name]) - target)
+                        for name, target in zip(("ux", "uy", "uz"), velocity)
+                    ),
+                )
         else:
             error = max(error, abs(float(row["rho"]) - 1.0))
     if not math.isfinite(error) or error > 1e-6:
@@ -179,7 +194,8 @@ def main() -> None:
             )
         if (package / "Complete").read_text().strip() != "LBM3D_CASE_V7":
             raise ValueError("Open-boundary package did not use V7")
-        for steps in (0, 1, 2, 10):
+        steps_to_check = (0, 1, 2, 10) if kind == "uniform" else (0, 1, 2, 10, 50)
+        for steps in steps_to_check:
             baseline = None
             for ranks in (1, 2, 4):
                 extra_options = ()
@@ -231,7 +247,7 @@ def main() -> None:
                         result["max_uniform_error"] = check_uniform(
                             package, captured, steps
                         )
-                    elif steps in (0, 2, 10):
+                    elif steps % 2 == 0:
                         result["max_boundary_error"] = check_sphere_boundary(
                             package, captured, steps
                         )

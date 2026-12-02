@@ -4,6 +4,8 @@
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
 
+#include <cmath>
+
 using namespace amrex;
 
 namespace lbm3d {
@@ -67,10 +69,21 @@ void OpenBoundary::Apply(bool even, PhysicalPopulationReader new_physical) {
           }
         }
         Real const sum = known_mass + opposite_mass;
-        Real const rho =
-            side == 0 ? sum / (Real(1.0) - inlet_velocity[0]) : outlet_density;
-        Real const ux =
-            side == 0 ? inlet_velocity[0] : normal * (Real(1.0) - sum / rho);
+        Real rho = outlet_density;
+        Real ux = normal * (Real(1.0) - sum / rho);
+        if (side == 0) {
+          // Known populations give S = rho(1-ux). Prescribing the incoming
+          // characteristic ux + cs(rho/rho0-1) = u_in gives this positive
+          // quadratic root; outgoing pressure fluctuations can leave.
+          constexpr Real sound_speed = Real(0.5773502691896257645);
+          Real const linear = Real(1.0) - inlet_velocity[0] - sound_speed;
+          Real const quadratic = sound_speed / outlet_density;
+          rho = Real(2.0) * sum /
+                (linear +
+                 std::sqrt(linear * linear + Real(4.0) * quadratic * sum));
+          ux = inlet_velocity[0] -
+               sound_speed * (rho / outlet_density - Real(1.0));
+        }
         Real const uy = inlet_velocity[1];
         Real const uz = inlet_velocity[2];
         Real momentum_y = 0.0;

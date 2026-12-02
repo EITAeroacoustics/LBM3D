@@ -1,0 +1,92 @@
+{
+  "status": "passed",
+  "workstation": "10.32.2.11",
+  "preprocess_sha256": "c1e4fbb89eb7f380c3d95a4d3c8ad100549640bbbf32e8ae0200b9013c3811d3",
+  "solver_sha256": "85a4c55444196c33bc56e0ec615ad863bcae10c09e8696f2e9f1125b2dd82049",
+  "input_sha256": {
+    "uniform": "9011c059a85d0192d6ee30a2f2b5ffd4a27aceb9237364e34fad0bfe6b5d01a0",
+    "sphere_static": "7b0fcbd2d14751b2dd90e8d76086a565eedcf33c3fee5ec89c23202d5ae66e19"
+  },
+  "test": "T24_open_boundary.py",
+  "grid": [
+    24,
+    24,
+    24
+  ],
+  "rank_counts": [
+    1,
+    2,
+    4
+  ],
+  "run_count": 29,
+  "cases": {
+    "uniform": {
+      "steps": [
+        0,
+        1,
+        2,
+        10
+      ],
+      "full_state_sha256_by_step": {
+        "0": [
+          "8d5a9ce52e3f9adc38103aa213de20a3baea5305c716ca96e827f77e445101b6"
+        ],
+        "1": [
+          "bd060908d2352228919b95b12fc9b140521da38f7231557db29d51bc01c77b3f"
+        ],
+        "2": [
+          "d3b722fddd903f359b2c3359b1c9444ac1f04e80ff4733fab2580a723955dc4b"
+        ],
+        "10": [
+          "5543fb6045f72d9948e03c71e15b456309b20e6e8e17fed65143610363ca2627"
+        ]
+      },
+      "max_uniform_absolute_error": 1.8055241329806293e-10,
+      "max_boundary_residual": 0.0,
+      "max_odd_inlet_residual": 1.350417694334638e-10,
+      "max_odd_outlet_residual": 5.820743886886248e-11
+    },
+    "sphere_static": {
+      "steps": [
+        0,
+        1,
+        2,
+        10,
+        50
+      ],
+      "full_state_sha256_by_step": {
+        "0": [
+          "ebdf8be7bf911b18959678717e79ea7faf9940acf3566694d4a785a0403b98d6"
+        ],
+        "1": [
+          "77cd33bd957ef24c5fbd7c7ae72f833e4e49c5060096548ab6c0c658b243256f"
+        ],
+        "2": [
+          "4f5721b39e019b20afd80a436a31044df8d62eee1bc34098166227f83cfa6f13"
+        ],
+        "10": [
+          "a19d9c7faf12670d1b3846b39a8289abcc62ee6d6cae8ed61f5b64629ee8abc2"
+        ],
+        "50": [
+          "c2545be2a651f268506d77b5eefaa69943b283600803cc44d4d1c2f24e2de9ca"
+        ]
+      },
+      "max_uniform_absolute_error": 0.0,
+      "max_boundary_residual": 4.5797289918714235e-10,
+      "max_odd_inlet_residual": 2.612487309816558e-10,
+      "max_odd_outlet_residual": 2.983144842261254e-10
+    }
+  },
+  "limits": "Short-term boundary and rank-consistency test; no Re=100/250/300 physical acceptance.",
+  "environment": {
+    "AMReX": "26.11",
+    "CUDA": "12.2",
+    "MPI": "Open MPI 4.1.2 (system, GPU-aware disabled)",
+    "GPU": "Tesla V100-SXM2-32GB",
+    "max_gpu_arena_used_mb_at_4_ranks_step_50": [
+      30,
+      31
+    ],
+    "rank_gpu_mapping": "one rank per GPU"
+  }
+}
