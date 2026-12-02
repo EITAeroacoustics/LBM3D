@@ -4,10 +4,9 @@
 
 namespace lbm3d {
 
-SolverParameters ReadSolverParameters() {
+SolverParameters ReadSolverParameters(amrex::Real nu) {
   SolverParameters parameters;
-  amrex::ParmParse physics_pp("physics");
-  physics_pp.query("nu", parameters.nu);
+  parameters.nu = nu;
   amrex::ParmParse pp;
   int max_step;
   if (pp.query("max_step", max_step)) {
@@ -21,6 +20,12 @@ SolverParameters ReadSolverParameters() {
   lbm_pp.query("wall_time_limit_s", parameters.wall_time_limit_s);
   lbm_pp.query("progress_interval", parameters.progress_interval);
   return parameters;
+}
+
+SolverParameters ReadSolverParameters() {
+  amrex::Real nu = default_nu;
+  amrex::ParmParse("physics").query("nu", nu);
+  return ReadSolverParameters(nu);
 }
 
 } // namespace lbm3d

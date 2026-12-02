@@ -69,6 +69,9 @@ def main() -> None:
             subprocess.run(
                 command, stdout=log, stderr=subprocess.STDOUT, env=env, check=True
             )
+        package_inputs = (package / "inputs").read_text()
+        if "max_step" in package_inputs or "physics.nu" in package_inputs:
+            raise ValueError("Case package inputs must contain geometry only")
         initial_baseline = None
         for steps in (0, 2):
             direct, baseline = run(

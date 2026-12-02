@@ -5,9 +5,11 @@
 #include "StateSummary.H"
 
 #include <Driver.H>
+#include <InitialStateWriter.H>
 #include <SolverInput.H>
 
 #include <AMReX.H>
+#include <AMReX_Arena.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
@@ -19,16 +21,46 @@
 #include <string>
 #include <utility>
 
+namespace {
+
+lbm3d::GridLayout SelectGridLayout(lbm3d::LoadedCasePackage const& package) {
+  bool use_mapping = package.recommended_rank_signatures.size() ==
+                     amrex::ParallelDescriptor::NProcs();
+  if (use_mapping) {
+    int const rank = amrex::ParallelDescriptor::MyProc();
+    use_mapping = package.recommended_rank_signatures[rank] ==
+                  lbm3d::CurrentRankSignature();
+    amrex::ParallelDescriptor::ReduceBoolAnd(use_mapping);
+  }
+  amrex::DistributionMapping mapping =
+      use_mapping ? amrex::DistributionMapping(package.recommended_mapping)
+                  : amrex::DistributionMapping(package.boxes);
+  amrex::Print() << "CASE PACKAGE mapping="
+                 << (use_mapping ? "recommended" : "remapped") << '\n';
+  return {package.boxes, std::move(mapping), package.prob_lo, package.prob_hi};
+}
+
+} // namespace
+
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     std::string directory;
     amrex::ParmParse("package").get("path", directory);
     auto package = lbm3d::ReadCasePackage(directory);
-    auto parameters = lbm3d::ReadSolverParameters();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        parameters.nu == package.nu,
-        "physics.nu must match the case package viscosity.");
+    auto layout = SelectGridLayout(package);
+    lbm3d::CaseDefinition definition;
+    definition.boundary = package.boundary;
+    definition.uniform_body_force = package.uniform_body_force;
+    definition.initial_condition =
+        [directory](lbm3d::InitialStateWriter& writer) {
+          amrex::MultiFab macro_field(
+              writer.GridBoxes(), writer.GridMapping(), 4, 0,
+              amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
+          lbm3d::ReadInitialMacros(directory, macro_field);
+          writer.FillFromMacroField(macro_field);
+        };
+    auto parameters = lbm3d::ReadSolverParameters(package.nu);
     amrex::ParmParse lbm_pp("lbm3d");
     int metrics_interval = 0;
     bool field_summary = false;
@@ -44,8 +76,7 @@ int main(int argc, char* argv[]) {
     lbm_pp.query("sample_plane_index", sample_plane_index);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         metrics_interval >= 0, "lbm3d.metrics_interval must be nonnegative.");
-    lbm3d::Driver driver(parameters, std::move(package.definition),
-                         std::move(package.layout));
+    lbm3d::Driver driver(parameters, std::move(definition), std::move(layout));
     double measured_start = 0.0;
     int last_metrics_step = -1;
     std::function<void(lbm3d::LBM3D const&)> observe_step;

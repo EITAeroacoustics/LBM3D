@@ -2,8 +2,8 @@
 
 #include <SquareDuctCase.H>
 #include <TGVCase.H>
+#include <CaseDefinition.H>
 #include <InitialStateWriter.H>
-#include <SolverInput.H>
 
 #include <AMReX.H>
 #include <AMReX_AmrMesh.H>
@@ -74,10 +74,11 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
                                      "Case must fill its initial macro field.");
     amrex::Gpu::streamSynchronize();
-    auto const parameters = lbm3d::ReadSolverParameters();
-    lbm3d::WriteCasePackage(
-        directory, grid.Geom(0), macro_field, case_definition, parameters.nu,
-        grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping);
+    amrex::Real nu = lbm3d::default_nu;
+    amrex::ParmParse("physics").query("nu", nu);
+    lbm3d::WriteCasePackage(directory, grid.Geom(0), macro_field,
+                            case_definition, nu, grid.blockingFactor(0),
+                            grid.effectiveMaxGridSize(0), save_mapping);
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   }
   amrex::Finalize();

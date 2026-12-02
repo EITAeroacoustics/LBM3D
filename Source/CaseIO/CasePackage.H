@@ -1,15 +1,20 @@
 #ifndef LBM3D_CASE_PACKAGE_H_
 #define LBM3D_CASE_PACKAGE_H_
 
-#include <CaseDefinition.H>
-#include <GridLayout.H>
+#include <BodyForce.H>
+#include <BoundaryConditions.H>
 
+#include <AMReX_BoxArray.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
+#include <AMReX_Vector.H>
 
+#include <array>
 #include <string>
 
 namespace lbm3d {
+
+struct CaseDefinition;
 
 // The file stores four FP64 macro components (rho, ux, uy, uz) in VisMF.
 // Grid boxes are fixed by the case; MPI ownership may change at read time.
@@ -20,12 +25,20 @@ void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::IntVect const& max_grid_size, bool save_mapping);
 
 struct LoadedCasePackage {
-  CaseDefinition definition;
-  GridLayout layout;
+  BoundaryConditions boundary;
+  BodyForce uniform_body_force;
+  amrex::BoxArray boxes;
+  std::array<amrex::Real, 3> prob_lo;
+  std::array<amrex::Real, 3> prob_hi;
+  amrex::Vector<int> recommended_mapping;
+  amrex::Vector<std::string> recommended_rank_signatures;
   amrex::Real nu;
 };
 
 LoadedCasePackage ReadCasePackage(std::string const& directory);
+void ReadInitialMacros(std::string const& directory,
+                       amrex::MultiFab& macro_field);
+std::string CurrentRankSignature();
 
 } // namespace lbm3d
 

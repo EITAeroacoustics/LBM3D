@@ -1,11 +1,9 @@
 #include "CasePackage.H"
 
-#include <InitialStateWriter.H>
+#include <CaseDefinition.H>
 
-#include <AMReX_Arena.H>
 #include <AMReX_GpuDevice.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_Print.H>
 #include <AMReX_VisMF.H>
 
 #include <mpi.h>
@@ -26,27 +24,13 @@ namespace {
 constexpr char const* package_version = "LBM3D_CASE_V1";
 constexpr int signature_bytes = 256;
 
-std::string RankSignature() {
-  char host[MPI_MAX_PROCESSOR_NAME];
-  int length = 0;
-  MPI_Get_processor_name(host, &length);
-  std::ostringstream text;
-  text << std::string(host, length) << '|' << Gpu::Device::deviceName() << '|'
-       << Gpu::Device::devicePropMajor() << '.'
-       << Gpu::Device::devicePropMinor() << '|'
-       << Gpu::Device::totalGlobalMem();
-  return text.str();
-}
-
-void WriteInputs(std::string const& directory, Geometry const& geom, Real nu,
+void WriteInputs(std::string const& directory, Geometry const& geom,
                  IntVect const& blocking_factor, IntVect const& max_grid_size) {
   std::ofstream output(directory + "/inputs");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
                                    "Could not write case package inputs.");
   output << std::setprecision(17);
-  output << "# LBM3D case package; set max_step for the production run.\n";
-  output << "max_step = 1\n";
-  output << "physics.nu = " << nu << '\n';
+  output << "# LBM3D case geometry; set a run stop condition separately.\n";
   output << "amr.max_level = 0\n";
   for (int d = 0; d < 3; ++d) {
     char const axis = "xyz"[d];
@@ -78,6 +62,18 @@ void WriteInputs(std::string const& directory, Geometry const& geom, Real nu,
 
 } // namespace
 
+std::string CurrentRankSignature() {
+  char host[MPI_MAX_PROCESSOR_NAME];
+  int length = 0;
+  MPI_Get_processor_name(host, &length);
+  std::ostringstream text;
+  text << std::string(host, length) << '|' << Gpu::Device::deviceName() << '|'
+       << Gpu::Device::devicePropMajor() << '.'
+       << Gpu::Device::devicePropMinor() << '|'
+       << Gpu::Device::totalGlobalMem();
+  return text.str();
+}
+
 void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       MultiFab const& macro_field,
                       CaseDefinition const& case_definition, Real nu,
@@ -90,7 +86,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   std::vector<char> local_signature(signature_bytes, '\0');
   std::vector<char> signatures;
   if (save_mapping) {
-    std::string const signature = RankSignature();
+    std::string const signature = CurrentRankSignature();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         signature.size() < signature_bytes,
         "Rank hardware signature exceeds package field size.");
@@ -144,7 +140,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteInputs(directory, geom, nu, blocking_factor, max_grid_size);
+    WriteInputs(directory, geom, blocking_factor, max_grid_size);
   }
   ParallelDescriptor::Barrier();
 }
@@ -168,62 +164,42 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         (lo == 0 || lo == 1) && (hi == 0 || hi == 1),
         "Case package has an unsupported boundary type.");
-    package.definition.boundary.lo[d] = static_cast<BoundaryCondition>(lo);
-    package.definition.boundary.hi[d] = static_cast<BoundaryCondition>(hi);
+    package.boundary.lo[d] = static_cast<BoundaryCondition>(lo);
+    package.boundary.hi[d] = static_cast<BoundaryCondition>(hi);
   }
-  input >> package.definition.uniform_body_force.x >>
-      package.definition.uniform_body_force.y >>
-      package.definition.uniform_body_force.z;
-  std::array<Real, 3> prob_lo{};
-  std::array<Real, 3> prob_hi{};
+  input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
+      package.uniform_body_force.z;
   for (int d = 0; d < 3; ++d) {
-    input >> prob_lo[d] >> prob_hi[d];
+    input >> package.prob_lo[d] >> package.prob_hi[d];
   }
-  BoxArray boxes;
-  boxes.readFrom(input);
+  package.boxes.readFrom(input);
   int saved_ranks = 0;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(input >> saved_ranks) && saved_ranks >= 0,
       "Case package Header has an invalid saved rank count.");
-  Vector<int> saved_map;
-  Vector<std::string> saved_signatures;
   if (saved_ranks > 0) {
-    saved_map.resize(boxes.size());
-    for (int& owner : saved_map) {
+    package.recommended_mapping.resize(package.boxes.size());
+    for (int& owner : package.recommended_mapping) {
       input >> owner;
     }
-    saved_signatures.resize(saved_ranks);
-    for (auto& signature : saved_signatures) {
+    package.recommended_rank_signatures.resize(saved_ranks);
+    for (auto& signature : package.recommended_rank_signatures) {
       input >> std::quoted(signature);
     }
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!input.fail(),
                                    "Case package Header is incomplete.");
-  for (int owner : saved_map) {
+  for (int owner : package.recommended_mapping) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         owner >= 0 && owner < saved_ranks,
         "Case package mapping contains an invalid rank.");
   }
 
-  bool use_mapping = saved_ranks == ParallelDescriptor::NProcs();
-  if (use_mapping) {
-    int const rank = ParallelDescriptor::MyProc();
-    use_mapping = saved_signatures[rank] == RankSignature();
-    ParallelDescriptor::ReduceBoolAnd(use_mapping);
-  }
-  DistributionMapping mapping =
-      use_mapping ? DistributionMapping(saved_map) : DistributionMapping(boxes);
-  package.layout = GridLayout{boxes, std::move(mapping), prob_lo, prob_hi};
-  package.definition.initial_condition =
-      [directory](InitialStateWriter& writer) {
-        MultiFab macro_field(writer.GridBoxes(), writer.GridMapping(), 4, 0,
-                             MFInfo().SetArena(The_Cpu_Arena()));
-        VisMF::Read(macro_field, directory + "/InitialMacros");
-        writer.FillFromMacroField(macro_field);
-      };
-  Print() << "CASE PACKAGE mapping="
-          << (use_mapping ? "recommended" : "remapped") << '\n';
   return package;
+}
+
+void ReadInitialMacros(std::string const& directory, MultiFab& macro_field) {
+  VisMF::Read(macro_field, directory + "/InitialMacros");
 }
 
 } // namespace lbm3d

@@ -56,11 +56,11 @@ target_link_libraries(lbm3d_caseio PUBLIC lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_executable(lbm3d
-    Source/CaseIO/run.cpp
-    Source/CaseIO/SamplePlane.cpp
-    Source/CaseIO/StateMetrics.cpp
-    Source/CaseIO/StateStream.cpp
-    Source/CaseIO/StateSummary.cpp)
+    Source/Solver/run.cpp
+    Source/Solver/SamplePlane.cpp
+    Source/Solver/StateMetrics.cpp
+    Source/Solver/StateStream.cpp
+    Source/Solver/StateSummary.cpp)
 target_link_libraries(lbm3d PRIVATE lbm3d_caseio)
 setup_target_for_cuda_compilation(lbm3d)
 install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -125,7 +125,7 @@ if (LBM_BUILD_CASES)
     target_link_libraries(lbm3d_square_duct_case PUBLIC lbm3d_solver)
     setup_target_for_cuda_compilation(lbm3d_square_duct_case)
 
-    add_executable(lbm3d_preprocess Source/CaseIO/preprocess.cpp)
+    add_executable(lbm3d_preprocess Source/Preprocess/preprocess.cpp)
     target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio
         lbm3d_tgv3d_case lbm3d_square_duct_case)
     setup_target_for_cuda_compilation(lbm3d_preprocess)
