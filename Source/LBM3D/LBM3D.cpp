@@ -68,6 +68,13 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "Open-boundary inlet velocity and outlet density must be finite, with "
         "|u|<0.3 and rho>0.");
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_boundary.sponge_width_cells >= 0 &&
+          (!m_boundary.sponge_width_cells ||
+           (has_open && m_boundary.sponge_width_cells <
+                            (geom[0].Domain().length(0) + 1) / 2)),
+      "Open-boundary sponge width must be nonnegative and less than half the "
+      "streamwise domain.");
   auto const cell_size = geom[0].CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&

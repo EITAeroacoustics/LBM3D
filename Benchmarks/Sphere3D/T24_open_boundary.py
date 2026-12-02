@@ -160,6 +160,7 @@ def main() -> None:
                 f"case.uy = {SPEED[1]}\n"
                 f"case.uz = {SPEED[2]}\n"
                 "case.boundary_x = inlet_outlet\n"
+                "case.sponge_width_cells = 2\n"
             )
         else:
             case_options = (
@@ -167,6 +168,7 @@ def main() -> None:
                 "sphere.subdivisions = 1\n"
                 f"sphere.ux = {SPEED[0]}\n"
                 "sphere.inlet_outlet = 1\n"
+                "sphere.sponge_width_cells = 2\n"
             )
         inputs.write_text(
             "geometry.prob_lo = 0 0 0\n"
@@ -192,8 +194,8 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 check=True,
             )
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V7":
-            raise ValueError("Open-boundary package did not use V7")
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V8":
+            raise ValueError("Open-boundary sponge package did not use V8")
         steps_to_check = (0, 1, 2, 10) if kind == "uniform" else (0, 1, 2, 10, 50)
         for steps in steps_to_check:
             baseline = None

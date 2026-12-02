@@ -96,6 +96,8 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("inlet_outlet", inlet_outlet);
   double outlet_density = 1.0;
   sphere_pp.query("outlet_density", outlet_density);
+  int sponge_width_cells = 0;
+  sphere_pp.query("sponge_width_cells", sponge_width_cells);
   std::array<double, 3> requested_center{};
   std::array<bool, 3> center_given{};
   center_given[0] = sphere_pp.query("center_x", requested_center[0]);
@@ -107,6 +109,7 @@ lbm3d::PreprocessCase MakePreprocessCase() {
                                    "sphere initial velocity must be finite.");
 
   lbm3d::PreprocessCase preprocess_case;
+  preprocess_case.boundary.sponge_width_cells = sponge_width_cells;
   if (inlet_outlet) {
     preprocess_case.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     preprocess_case.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
@@ -121,7 +124,7 @@ lbm3d::PreprocessCase MakePreprocessCase() {
         });
       };
   preprocess_case.surface_triangles = [radius, subdivisions, requested_center,
-                                       center_given](
+                                       center_given, sponge_width_cells](
                                           amrex::Geometry const& geometry) {
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
@@ -133,6 +136,13 @@ lbm3d::PreprocessCase MakePreprocessCase() {
               center[d] - radius > geometry.ProbLo(d) + geometry.CellSize(d) &&
               center[d] + radius < geometry.ProbHi(d) - geometry.CellSize(d),
           "Sphere must be at least one cell from the domain boundary.");
+    }
+    if (sponge_width_cells > 0) {
+      double const layer = (sponge_width_cells + 1) * geometry.CellSize(0);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          center[0] - radius > geometry.ProbLo(0) + layer &&
+              center[0] + radius < geometry.ProbHi(0) - layer,
+          "Sphere must lie outside both x-boundary sponge layers.");
     }
     return SphereMesh(center, radius, subdivisions);
   };

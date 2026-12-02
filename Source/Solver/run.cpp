@@ -13,11 +13,45 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
+#include <array>
 #include <functional>
 #include <iomanip>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
+
+namespace {
+
+void CheckSurfelSpongeSeparation(std::vector<lbm3d::SurfelBoxData> const& boxes,
+                                 amrex::Box const& domain, int width) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      width >= 0 && width < (domain.length(0) + 1) / 2,
+      "Case sponge width must be nonnegative and less than half the domain.");
+  if (width == 0) {
+    return;
+  }
+  int const first_undamped = domain.smallEnd(0) + width;
+  int const last_undamped = domain.bigEnd(0) - width;
+  auto check = [&](std::array<int, 3> const& cell) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        cell[0] > first_undamped && cell[0] < last_undamped,
+        "Surfel support must be separated from the x sponge by one cell.");
+  };
+  for (auto const& box : boxes) {
+    for (auto const& fluid_cell : box.fluid_cells) {
+      check(fluid_cell.cell);
+    }
+    for (auto const& direction : box.directions) {
+      check(direction.surfel_cell);
+      for (auto const& support : direction.supports) {
+        check(support.source_cell);
+      }
+    }
+  }
+}
+
+} // namespace
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
@@ -35,6 +69,8 @@ int main(int argc, char* argv[]) {
     if (package.has_surfels) {
       auto local_surfels =
           lbm3d::ReadSurfelBoxes(directory, layout.boxes, layout.mapping);
+      CheckSurfelSpongeSeparation(local_surfels, geometry.Domain(),
+                                  package.boundary.sponge_width_cells);
       surfel_correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
           std::move(local_surfels), layout.boxes, layout.mapping, geometry);
     }

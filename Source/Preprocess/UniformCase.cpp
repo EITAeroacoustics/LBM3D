@@ -22,6 +22,7 @@ PreprocessCase MakeUniformCase() {
       "Uniform initial density must be positive and all fields finite.");
 
   PreprocessCase result;
+  case_pp.query("sponge_width_cells", result.boundary.sponge_width_cells);
   result.initial_condition = [uniform](InitialMacroWriter& writer) {
     writer.Fill(
         [uniform] AMREX_GPU_DEVICE(int, int, int) noexcept { return uniform; });

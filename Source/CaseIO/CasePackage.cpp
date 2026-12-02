@@ -26,6 +26,7 @@ namespace {
 constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
 constexpr char const* case_version_v6 = "LBM3D_CASE_V6";
 constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
+constexpr char const* case_version_v8 = "LBM3D_CASE_V8";
 constexpr int signature_bytes = 256;
 
 std::string CurrentRankSignature() {
@@ -71,10 +72,17 @@ static void WriteCasePackageImpl(
   bool const open_boundary =
       boundary.lo[0] == BoundaryCondition::VelocityInlet ||
       boundary.hi[0] == BoundaryCondition::PressureOutlet;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      boundary.sponge_width_cells >= 0 &&
+          (open_boundary || boundary.sponge_width_cells == 0) &&
+          boundary.sponge_width_cells < (geom.Domain().length(0) + 1) / 2,
+      "Case sponge width must be nonnegative, require x-open boundaries, and "
+      "be less than half the streamwise domain.");
   char const* version =
       local_surfels == nullptr ? case_version_v4 : case_version_v6;
   if (open_boundary) {
-    version = case_version_v7;
+    version =
+        boundary.sponge_width_cells > 0 ? case_version_v8 : case_version_v7;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
@@ -127,6 +135,9 @@ static void WriteCasePackageImpl(
              << ' ' << boundary.inlet_velocity[1] << ' '
              << boundary.inlet_velocity[2] << ' ' << boundary.outlet_density
              << '\n';
+      if (version == case_version_v8) {
+        header << boundary.sponge_width_cells << '\n';
+      }
     }
     for (int d = 0; d < 3; ++d) {
       header << geom.ProbLo(d) << ' ' << geom.ProbHi(d) << ' ';
@@ -194,7 +205,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   complete_input >> marker;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == case_version_v4 || marker == case_version_v6 ||
-          marker == case_version_v7,
+          marker == case_version_v7 || marker == case_version_v8,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -216,7 +227,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         static_cast<bool>(input >> lo >> hi),
         "Case package Header is missing boundary conditions.");
-    int const max_boundary = version == case_version_v7 ? 3 : 1;
+    int const max_boundary =
+        version == case_version_v7 || version == case_version_v8 ? 3 : 1;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lo >= 0 && lo <= max_boundary && hi >= 0 && hi <= max_boundary,
         "Case package has an unsupported boundary type.");
@@ -225,10 +237,13 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
-  if (version == case_version_v7) {
+  if (version == case_version_v7 || version == case_version_v8) {
     input >> package.has_surfels >> package.boundary.inlet_velocity[0] >>
         package.boundary.inlet_velocity[1] >>
         package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
+    if (version == case_version_v8) {
+      input >> package.boundary.sponge_width_cells;
+    }
   }
   for (int d = 0; d < 3; ++d) {
     input >> package.prob_lo[d] >> package.prob_hi[d];

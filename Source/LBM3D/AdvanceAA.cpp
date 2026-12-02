@@ -11,6 +11,7 @@
 
 #include <BodyForce.H>
 #include <D3Q19.H>
+#include <Equilibrium.H>
 #include <Moments.H>
 
 using namespace amrex;
@@ -19,12 +20,13 @@ namespace lbm3d {
 
 namespace {
 
-template <bool Even, bool Forced>
+template <bool Even, bool Forced, bool Damped>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
             Real tau, Real const* weights, int const* cx, int const* cy,
             int const* cz, amrex::GpuArray<int, d3q19::ndir> const& opposite,
-            amrex::GpuArray<Real, 3> const& force_impulse) noexcept {
+            amrex::GpuArray<Real, 3> const& force_impulse,
+            OpenBoundary::Sponge const& sponge) noexcept {
   Real incoming[d3q19::ndir];
   for (int q = 0; q < d3q19::ndir; ++q) {
     if constexpr (Even) {
@@ -42,10 +44,29 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   if constexpr (Forced) {
     moments = ApplyHalfForce(moments, force_impulse);
   }
+  Real damping = 0.0;
+  if constexpr (Damped) {
+    int const lo_distance = i - sponge.lo_x;
+    int const hi_distance = sponge.hi_x - i;
+    int const distance = lo_distance < hi_distance ? lo_distance : hi_distance;
+    if (distance < sponge.width) {
+      Real const profile = Real(sponge.width - distance) / Real(sponge.width);
+      damping = sponge.maximum_strength * profile * profile;
+    }
+  }
   for (int q = 0; q < d3q19::ndir; ++q) {
-    Real const post_collision =
+    Real post_collision =
         PostCollisionPopulation<Forced>(incoming[q], weights[q], cx[q], cy[q],
                                         cz[q], moments, tau, force_impulse);
+    if constexpr (Damped) {
+      if (damping > 0.0) {
+        Real const far_field = Equilibrium(
+            weights[q], cx[q], cy[q], cz[q], sponge.reference_density,
+            sponge.reference_velocity[0], sponge.reference_velocity[1],
+            sponge.reference_velocity[2]);
+        post_collision += damping * (far_field - post_collision);
+      }
+    }
     Population const outgoing = EncodePopulation(post_collision, weights[q]);
     if constexpr (Even) {
       state(i, j, k, opposite[q]) = outgoing;
@@ -58,29 +79,31 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
 }
 
-template <bool Even, bool Forced>
-void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
-              int const* cx, int const* cy, int const* cz,
-              amrex::GpuArray<int, d3q19::ndir> const& opposite,
-              amrex::GpuArray<Real, 3> const& force_impulse) {
+template <bool Even, bool Forced, bool Damped>
+void LaunchAAImpl(DistributionFab& distribution, Real tau, Real const* weights,
+                  int const* cx, int const* cy, int const* cz,
+                  amrex::GpuArray<int, d3q19::ndir> const& opposite,
+                  amrex::GpuArray<Real, 3> const& force_impulse,
+                  OpenBoundary::Sponge const& sponge) {
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
     Box const& bx = mfi.validbox();
     auto const state = distribution[mfi].array();
     ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      AdvanceCell<Even, Forced>(state, i, j, k, tau, weights, cx, cy, cz,
-                                opposite, force_impulse);
+      AdvanceCell<Even, Forced, Damped>(state, i, j, k, tau, weights, cx, cy,
+                                        cz, opposite, force_impulse, sponge);
     });
   }
 }
 
-template <bool Even, bool Forced>
-void LaunchAARegion(DistributionFab& distribution, Real tau,
-                    Real const* weights, int const* cx, int const* cy,
-                    int const* cz,
-                    amrex::GpuArray<int, d3q19::ndir> const& opposite,
-                    amrex::GpuArray<Real, 3> const& force_impulse,
-                    HaloExchange::AADependencyPlan const& dependencies,
-                    bool remote_producers, int interior_stream_count) {
+template <bool Even, bool Forced, bool Damped>
+void LaunchAARegionImpl(DistributionFab& distribution, Real tau,
+                        Real const* weights, int const* cx, int const* cy,
+                        int const* cz,
+                        amrex::GpuArray<int, d3q19::ndir> const& opposite,
+                        amrex::GpuArray<Real, 3> const& force_impulse,
+                        HaloExchange::AADependencyPlan const& dependencies,
+                        bool remote_producers, int interior_stream_count,
+                        OpenBoundary::Sponge const& sponge) {
   MFItInfo mfi_info;
   if (!remote_producers) {
     mfi_info.DisableDeviceSync().SetNumStreams(1);
@@ -97,10 +120,45 @@ void LaunchAARegion(DistributionFab& distribution, Real tau,
                                          : regions.after_remote_cells;
     for (Box const& box : cells) {
       ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        AdvanceCell<Even, Forced>(state, i, j, k, tau, weights, cx, cy, cz,
-                                  opposite, force_impulse);
+        AdvanceCell<Even, Forced, Damped>(state, i, j, k, tau, weights, cx, cy,
+                                          cz, opposite, force_impulse, sponge);
       });
     }
+  }
+}
+
+template <bool Even, bool Forced>
+void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
+              int const* cx, int const* cy, int const* cz,
+              amrex::GpuArray<int, d3q19::ndir> const& opposite,
+              amrex::GpuArray<Real, 3> const& force_impulse,
+              OpenBoundary::Sponge const& sponge) {
+  if (sponge.width > 0) {
+    LaunchAAImpl<Even, Forced, true>(distribution, tau, weights, cx, cy, cz,
+                                     opposite, force_impulse, sponge);
+  } else {
+    LaunchAAImpl<Even, Forced, false>(distribution, tau, weights, cx, cy, cz,
+                                      opposite, force_impulse, sponge);
+  }
+}
+
+template <bool Even, bool Forced>
+void LaunchAARegion(DistributionFab& distribution, Real tau,
+                    Real const* weights, int const* cx, int const* cy,
+                    int const* cz,
+                    amrex::GpuArray<int, d3q19::ndir> const& opposite,
+                    amrex::GpuArray<Real, 3> const& force_impulse,
+                    HaloExchange::AADependencyPlan const& dependencies,
+                    bool remote_producers, int interior_stream_count,
+                    OpenBoundary::Sponge const& sponge) {
+  if (sponge.width > 0) {
+    LaunchAARegionImpl<Even, Forced, true>(
+        distribution, tau, weights, cx, cy, cz, opposite, force_impulse,
+        dependencies, remote_producers, interior_stream_count, sponge);
+  } else {
+    LaunchAARegionImpl<Even, Forced, false>(
+        distribution, tau, weights, cx, cy, cz, opposite, force_impulse,
+        dependencies, remote_producers, interior_stream_count, sponge);
   }
 }
 
@@ -120,6 +178,10 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
   auto const* cz_d = m_cz_device.data();
   auto const opposite = m_opposite;
   auto const force_impulse = m_force_impulse;
+  OpenBoundary::Sponge sponge;
+  if (m_open_boundary) {
+    sponge = m_open_boundary->SpongeProfile();
+  }
   auto apply_boundaries = [&] {
     if (m_wall_boundary) {
       m_wall_boundary->Apply(even);
@@ -138,21 +200,21 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
     auto collide_region = [&](bool remote_producers) {
       auto const& dependencies = m_halo_exchange->Dependencies(even);
       if (even && m_has_body_force) {
-        LaunchAARegion<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                                   force_impulse, dependencies,
-                                   remote_producers, interior_stream_count);
+        LaunchAARegion<true, true>(
+            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
+            dependencies, remote_producers, interior_stream_count, sponge);
       } else if (even) {
-        LaunchAARegion<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                                    force_impulse, dependencies,
-                                    remote_producers, interior_stream_count);
+        LaunchAARegion<true, false>(
+            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
+            dependencies, remote_producers, interior_stream_count, sponge);
       } else if (m_has_body_force) {
-        LaunchAARegion<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                                    force_impulse, dependencies,
-                                    remote_producers, interior_stream_count);
+        LaunchAARegion<false, true>(
+            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
+            dependencies, remote_producers, interior_stream_count, sponge);
       } else {
-        LaunchAARegion<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                                     force_impulse, dependencies,
-                                     remote_producers, interior_stream_count);
+        LaunchAARegion<false, false>(
+            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
+            dependencies, remote_producers, interior_stream_count, sponge);
       }
     };
     collide_region(true);
@@ -168,16 +230,16 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
   }
   if (even && m_has_body_force) {
     LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                         force_impulse);
+                         force_impulse, sponge);
   } else if (even) {
     LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                          force_impulse);
+                          force_impulse, sponge);
   } else if (m_has_body_force) {
     LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                          force_impulse);
+                          force_impulse, sponge);
   } else {
     LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                           force_impulse);
+                           force_impulse, sponge);
   }
 
   if (correction && even) {

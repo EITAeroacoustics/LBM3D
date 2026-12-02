@@ -17,9 +17,19 @@ namespace lbm3d {
 // and x-high fixed-density outlet. The transverse faces are periodic.
 class OpenBoundary {
 public:
+  struct Sponge {
+    int lo_x = 0;
+    int hi_x = 0;
+    int width = 0;
+    amrex::Real maximum_strength = 0.0;
+    amrex::Real reference_density = 1.0;
+    amrex::GpuArray<amrex::Real, 3> reference_velocity{};
+  };
+
   OpenBoundary(DistributionFab& distribution, amrex::Box const& domain,
                BoundaryConditions const& boundary);
   void Apply(bool even, PhysicalPopulationReader new_physical);
+  Sponge const& SpongeProfile() const { return m_sponge; }
 
 private:
   DistributionFab& m_distribution;
@@ -27,6 +37,7 @@ private:
   std::vector<amrex::Box> m_hi_faces;
   amrex::GpuArray<amrex::Real, 3> m_inlet_velocity{};
   amrex::Real m_outlet_density;
+  Sponge m_sponge;
   amrex::GpuArray<amrex::Real, d3q19::ndir> m_weights{};
   amrex::GpuArray<int, d3q19::ndir> m_cx{};
   amrex::GpuArray<int, d3q19::ndir> m_cy{};

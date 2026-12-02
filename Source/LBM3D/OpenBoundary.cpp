@@ -17,6 +17,12 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
       m_inlet_velocity{boundary.inlet_velocity[0], boundary.inlet_velocity[1],
                        boundary.inlet_velocity[2]},
       m_outlet_density(boundary.outlet_density) {
+  m_sponge.lo_x = domain.smallEnd(0);
+  m_sponge.hi_x = domain.bigEnd(0);
+  m_sponge.width = boundary.sponge_width_cells;
+  m_sponge.maximum_strength = 0.15;
+  m_sponge.reference_density = boundary.outlet_density;
+  m_sponge.reference_velocity = m_inlet_velocity;
   Box lo_face = domain;
   lo_face.setBig(0, domain.smallEnd(0));
   Box hi_face = domain;
