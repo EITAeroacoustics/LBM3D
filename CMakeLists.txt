@@ -142,6 +142,15 @@ add_executable(lbm3d_surfel_geometry_contract EXCLUDE_FROM_ALL
 target_include_directories(lbm3d_surfel_geometry_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
+target_compile_options(lbm3d_surfel_geometry_contract PRIVATE -UNDEBUG)
+
+add_executable(lbm3d_surfel_gradient_contract EXCLUDE_FROM_ALL
+    Tests/IBM/surfel_gradient.cpp
+    Source/Preprocess/SurfelGradient.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_surfel_gradient_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_compile_options(lbm3d_surfel_gradient_contract PRIVATE -UNDEBUG)
 
 if (LBM_BUILD_PREPROCESS)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
