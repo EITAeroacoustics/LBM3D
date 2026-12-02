@@ -1,0 +1,40 @@
+#ifndef LBM3D_PREPROCESS_SURFEL_GEOMETRY_H_
+#define LBM3D_PREPROCESS_SURFEL_GEOMETRY_H_
+
+#include <array>
+#include <vector>
+
+namespace lbm3d::preprocess {
+
+using Point3 = std::array<double, 3>;
+
+struct Triangle {
+  std::array<Point3, 3> vertices;
+};
+
+struct VoxelBox {
+  Point3 lower;
+  Point3 upper;
+};
+
+struct ClippedSurfel {
+  std::vector<Point3> vertices;
+  Point3 centroid{};
+  Point3 normal{};
+  double area = 0.0;
+};
+
+// Preserve the input triangle's orientation. Grid-face facets belong to the
+// voxel on the face's upper side. A zero-area intersection has an empty
+// vertex list; callers check the original surface's validity separately.
+ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
+                                  VoxelBox const& voxel);
+
+// Volume shared by a fluid-side swept Surfel prism and a target voxel. The
+// sweep is -c_q*dt for particles approaching the surface along c_q.
+double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
+                               VoxelBox const& voxel);
+
+} // namespace lbm3d::preprocess
+
+#endif

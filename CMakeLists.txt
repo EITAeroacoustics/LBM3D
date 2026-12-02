@@ -136,6 +136,12 @@ target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_solver)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
 setup_target_for_cuda_compilation(lbm3d_final_state_contract)
 
+add_executable(lbm3d_surfel_geometry_contract EXCLUDE_FROM_ALL
+    Tests/IBM/surfel_geometry.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_surfel_geometry_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+
 if (LBM_BUILD_PREPROCESS)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
     add_executable(lbm3d_preprocess

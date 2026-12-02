@@ -1,0 +1,275 @@
+#include "SurfelGeometry.H"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <utility>
+
+namespace lbm3d::preprocess {
+namespace {
+
+Point3 Subtract(Point3 const& a, Point3 const& b) {
+  return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+}
+
+Point3 Cross(Point3 const& a, Point3 const& b) {
+  return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+          a[0] * b[1] - a[1] * b[0]};
+}
+
+double Dot(Point3 const& a, Point3 const& b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+Point3 Add(Point3 const& a, Point3 const& b) {
+  return {a[0] + b[0], a[1] + b[1], a[2] + b[2]};
+}
+
+double Length(Point3 const& a) {
+  return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+}
+
+void AppendDistinct(std::vector<Point3>& polygon, Point3 const& point) {
+  if (polygon.empty() || polygon.back() != point) {
+    polygon.push_back(point);
+  }
+}
+
+std::vector<Point3> ClipPlane(std::vector<Point3> const& polygon, int axis,
+                              double position, double sign) {
+  std::vector<Point3> clipped;
+  if (polygon.empty()) {
+    return clipped;
+  }
+  Point3 previous = polygon.back();
+  double previous_distance = sign * (previous[axis] - position);
+  for (Point3 const& current : polygon) {
+    double const current_distance = sign * (current[axis] - position);
+    if ((previous_distance < 0.0) != (current_distance < 0.0)) {
+      double const fraction =
+          previous_distance / (previous_distance - current_distance);
+      Point3 intersection;
+      for (int d = 0; d < 3; ++d) {
+        intersection[d] = previous[d] + fraction * (current[d] - previous[d]);
+      }
+      AppendDistinct(clipped, intersection);
+    }
+    if (current_distance >= 0.0) {
+      AppendDistinct(clipped, current);
+    }
+    previous = current;
+    previous_distance = current_distance;
+  }
+  if (clipped.size() > 1 && clipped.front() == clipped.back()) {
+    clipped.pop_back();
+  }
+  return clipped;
+}
+
+using Polyhedron = std::vector<std::vector<Point3>>;
+
+void AddUnique(std::vector<Point3>& points, Point3 const& candidate,
+               double tolerance_squared) {
+  for (Point3 const& point : points) {
+    Point3 const delta = Subtract(point, candidate);
+    if (Dot(delta, delta) <= tolerance_squared) {
+      return;
+    }
+  }
+  points.push_back(candidate);
+}
+
+Polyhedron ClipVolumePlane(Polyhedron const& faces, int axis, double position,
+                           double sign, double tolerance) {
+  Polyhedron clipped_faces;
+  std::vector<Point3> cap_points;
+  bool has_inside = false;
+  bool has_outside = false;
+  for (auto const& face : faces) {
+    std::vector<Point3> clipped;
+    Point3 previous = face.back();
+    double previous_distance = sign * (previous[axis] - position);
+    for (Point3 const& current : face) {
+      double const current_distance = sign * (current[axis] - position);
+      has_inside = has_inside || current_distance > 0.0;
+      has_outside = has_outside || current_distance < 0.0;
+      if ((previous_distance < 0.0) != (current_distance < 0.0)) {
+        double const fraction =
+            previous_distance / (previous_distance - current_distance);
+        Point3 intersection;
+        for (int d = 0; d < 3; ++d) {
+          intersection[d] = previous[d] + fraction * (current[d] - previous[d]);
+        }
+        AppendDistinct(clipped, intersection);
+        AddUnique(cap_points, intersection, tolerance * tolerance);
+      }
+      if (current_distance >= 0.0) {
+        AppendDistinct(clipped, current);
+        if (current_distance == 0.0) {
+          AddUnique(cap_points, current, tolerance * tolerance);
+        }
+      }
+      previous = current;
+      previous_distance = current_distance;
+    }
+    if (clipped.size() > 1 && clipped.front() == clipped.back()) {
+      clipped.pop_back();
+    }
+    if (clipped.size() >= 3) {
+      clipped_faces.push_back(std::move(clipped));
+    }
+  }
+  if (!has_inside) {
+    return {};
+  }
+  if (has_outside && cap_points.size() >= 3) {
+    Point3 center{};
+    for (Point3 const& point : cap_points) {
+      center = Add(center, point);
+    }
+    for (double& component : center) {
+      component /= static_cast<double>(cap_points.size());
+    }
+    Point3 normal{};
+    normal[axis] = -sign;
+    Point3 basis_u{};
+    basis_u[(axis + 1) % 3] = 1.0;
+    Point3 const basis_v = Cross(normal, basis_u);
+    std::sort(cap_points.begin(), cap_points.end(),
+              [&](Point3 const& a, Point3 const& b) {
+                Point3 const ra = Subtract(a, center);
+                Point3 const rb = Subtract(b, center);
+                return std::atan2(Dot(ra, basis_v), Dot(ra, basis_u)) <
+                       std::atan2(Dot(rb, basis_v), Dot(rb, basis_u));
+              });
+    clipped_faces.push_back(std::move(cap_points));
+  }
+  return clipped_faces;
+}
+
+double PolyhedronVolume(Polyhedron const& faces, Point3 const& origin) {
+  double six_volume = 0.0;
+  for (auto const& face : faces) {
+    for (std::size_t p = 1; p + 1 < face.size(); ++p) {
+      six_volume +=
+          Dot(Subtract(face[0], origin),
+              Cross(Subtract(face[p], origin), Subtract(face[p + 1], origin)));
+    }
+  }
+  return std::abs(six_volume) / 6.0;
+}
+
+} // namespace
+
+ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
+                                  VoxelBox const& voxel) {
+  std::vector<Point3> polygon(triangle.vertices.begin(),
+                              triangle.vertices.end());
+  for (int d = 0; d < 3; ++d) {
+    polygon = ClipPlane(polygon, d, voxel.lower[d], 1.0);
+    polygon = ClipPlane(polygon, d, voxel.upper[d], -1.0);
+  }
+
+  ClippedSurfel surfel;
+  if (polygon.size() < 3) {
+    return surfel;
+  }
+  // A facet lying exactly on a grid face belongs to the voxel on that
+  // face's upper side. This prevents duplicate records in neighboring boxes.
+  for (int d = 0; d < 3; ++d) {
+    bool on_upper_face = true;
+    for (Point3 const& vertex : polygon) {
+      on_upper_face = on_upper_face && vertex[d] == voxel.upper[d];
+    }
+    if (on_upper_face) {
+      return surfel;
+    }
+  }
+  Point3 const orientation =
+      Cross(Subtract(triangle.vertices[1], triangle.vertices[0]),
+            Subtract(triangle.vertices[2], triangle.vertices[0]));
+  double const orientation_length = Length(orientation);
+  if (orientation_length == 0.0) {
+    return surfel;
+  }
+  for (int d = 0; d < 3; ++d) {
+    surfel.normal[d] = orientation[d] / orientation_length;
+  }
+
+  Point3 const origin = polygon[0];
+  for (std::size_t p = 1; p + 1 < polygon.size(); ++p) {
+    Point3 const cross =
+        Cross(Subtract(polygon[p], origin), Subtract(polygon[p + 1], origin));
+    double const area = 0.5 * Length(cross);
+    surfel.area += area;
+    for (int d = 0; d < 3; ++d) {
+      surfel.centroid[d] +=
+          area * (origin[d] + polygon[p][d] + polygon[p + 1][d]) / 3.0;
+    }
+  }
+  if (surfel.area == 0.0) {
+    return {};
+  }
+  for (int d = 0; d < 3; ++d) {
+    surfel.centroid[d] /= surfel.area;
+  }
+  surfel.vertices = std::move(polygon);
+  return surfel;
+}
+
+double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
+                               VoxelBox const& voxel) {
+  if (surfel.area == 0.0 || Dot(sweep, surfel.normal) <= 0.0) {
+    return 0.0;
+  }
+  std::size_t const count = surfel.vertices.size();
+  Polyhedron faces;
+  faces.reserve(count + 2);
+  faces.push_back(surfel.vertices);
+  std::vector<Point3> far_face;
+  far_face.reserve(count);
+  for (Point3 const& point : surfel.vertices) {
+    far_face.push_back(Add(point, sweep));
+  }
+  faces.push_back(far_face);
+  for (std::size_t p = 0; p < count; ++p) {
+    std::size_t const next = (p + 1) % count;
+    faces.push_back({surfel.vertices[p], surfel.vertices[next], far_face[next],
+                     far_face[p]});
+  }
+
+  Point3 prism_center = surfel.centroid;
+  for (int d = 0; d < 3; ++d) {
+    prism_center[d] += 0.5 * sweep[d];
+  }
+  for (auto& face : faces) {
+    Point3 const normal =
+        Cross(Subtract(face[1], face[0]), Subtract(face[2], face[0]));
+    Point3 center{};
+    for (Point3 const& point : face) {
+      center = Add(center, point);
+    }
+    for (double& component : center) {
+      component /= static_cast<double>(face.size());
+    }
+    if (Dot(normal, Subtract(center, prism_center)) < 0.0) {
+      std::reverse(face.begin(), face.end());
+    }
+  }
+
+  double max_width = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    max_width = std::max(max_width, voxel.upper[d] - voxel.lower[d]);
+  }
+  double const tolerance = max_width * 1.0e-12;
+  for (int d = 0; d < 3; ++d) {
+    faces = ClipVolumePlane(faces, d, voxel.lower[d], 1.0, tolerance);
+    faces = ClipVolumePlane(faces, d, voxel.upper[d], -1.0, tolerance);
+    if (faces.empty()) {
+      return 0.0;
+    }
+  }
+  return PolyhedronVolume(faces, voxel.lower);
+}
+
+} // namespace lbm3d::preprocess
