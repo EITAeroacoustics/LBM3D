@@ -19,7 +19,9 @@ from T22_surfel_step import check_step
 SUMMARY = re.compile(
     r"SURFEL_PACKAGE ranks=(\d+) boxes=(\d+) fluid_cells=(\d+) directions=(\d+) "
     r"supports=(\d+) hash=([0-9a-f]+).* remote_supports=(\d+) "
-    r"remapped_remote_supports=(\d+).* bounce_hash=([0-9a-f]+)"
+    r"remapped_remote_supports=(\d+).* bounce_hash=([0-9a-f]+) "
+    r"swept_hash=([0-9a-f]+) direct_hash=([0-9a-f]+) "
+    r"direct_records=(\d+)"
 )
 WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D" / "rank_gpu.py"
 
@@ -89,7 +91,9 @@ def main() -> None:
             path.read_text().splitlines()[0].endswith(" 0 0") for path in box_files
         ):
             raise ValueError("Expected at least one empty Surfel box file")
-        active_boxes, balance_residual = check_transport(package, 24)
+        active_boxes, balance_residual, expected_direct_records = check_transport(
+            package, 24
+        )
         print(
             f"writer={writer_ranks} active_boxes={active_boxes} "
             f"max_balance_residual={balance_residual:.3e}"
@@ -109,7 +113,9 @@ def main() -> None:
             match = SUMMARY.search(output)
             if match is None:
                 raise ValueError("Surfel inspector did not report a summary")
-            observed = match.group(2, 3, 4, 5, 6, 9)
+            observed = match.group(2, 3, 4, 5, 6, 9, 10, 11, 12)
+            if int(match.group(12)) != expected_direct_records:
+                raise ValueError("Distributed direct plan omits affected populations")
             if reference is None:
                 reference = observed
             if observed != reference:
@@ -125,7 +131,9 @@ def main() -> None:
                 f"writer={writer_ranks} reader={reader_ranks} "
                 f"boxes={observed[0]} fluid_cells={observed[1]} "
                 f"directions={observed[2]} supports={observed[3]} "
-                f"hash={observed[4]} bounce_hash={observed[5]} remote={remote} "
+                f"hash={observed[4]} bounce_hash={observed[5]} "
+                f"swept_hash={observed[6]} direct_hash={observed[7]} "
+                f"direct_records={observed[8]} remote={remote} "
                 f"remapped_remote={remapped_remote}"
             )
 
@@ -164,7 +172,7 @@ def main() -> None:
         "amrex.the_arena_init_size = 0\n"
     )
     run(1, args.preprocess, [str(offset_inputs)])
-    active_boxes, balance_residual = check_transport(offset_package, 24)
+    active_boxes, balance_residual, _ = check_transport(offset_package, 24)
     print(
         f"offset_sphere active_boxes={active_boxes} "
         f"max_balance_residual={balance_residual:.3e}"

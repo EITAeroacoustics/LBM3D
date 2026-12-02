@@ -54,7 +54,7 @@ def load_transport(
     return fluid_volume, directions, active_boxes
 
 
-def check_transport(package: Path, cells_per_axis: int) -> tuple[int, float]:
+def check_transport(package: Path, cells_per_axis: int) -> tuple[int, float, int]:
     fluid_volume, directions, active_boxes = load_transport(package)
     swept_volume: defaultdict[tuple[Cell, int], float] = defaultdict(float)
     for direction, supports in directions:
@@ -71,6 +71,7 @@ def check_transport(package: Path, cells_per_axis: int) -> tuple[int, float]:
             )
 
     max_residual = 0.0
+    direct_records = 0
     for i in range(cells_per_axis):
         for j in range(cells_per_axis):
             for k in range(cells_per_axis):
@@ -89,9 +90,15 @@ def check_transport(package: Path, cells_per_axis: int) -> tuple[int, float]:
                     reflected = swept_volume[(target, OPPOSITE[direction])]
                     residual = abs(direct + reflected - target_volume)
                     max_residual = max(max_residual, residual)
+                    if target_volume > 0.0 and (
+                        fluid_volume.get(source, 1.0) != 1.0
+                        or target_volume != 1.0
+                        or swept_volume[(source, direction)] != 0.0
+                    ):
+                        direct_records += 1
     if max_residual > TOLERANCE:
         raise ValueError(f"Stationary detailed balance failed: {max_residual}")
-    return active_boxes, max_residual
+    return active_boxes, max_residual, direct_records
 
 
 if __name__ == "__main__":
@@ -99,5 +106,10 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("cells_per_axis", type=int)
     args = parser.parse_args()
-    active, residual = check_transport(args.package, args.cells_per_axis)
-    print(f"active_boxes={active} max_balance_residual={residual:.3e}")
+    active, residual, direct_records = check_transport(
+        args.package, args.cells_per_axis
+    )
+    print(
+        f"active_boxes={active} max_balance_residual={residual:.3e} "
+        f"direct_records={direct_records}"
+    )

@@ -64,9 +64,11 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelBounce.cpp
+    Source/IBM/SurfelDirectPlan.cpp
     Source/IBM/SurfelRoutes.cpp
     Source/IBM/SurfelGather.cpp
     Source/IBM/SurfelGpuSampler.cpp
+    Source/IBM/SurfelSweptExchange.cpp
     Source/IBM/SurfelVolumeExchange.cpp)
 target_link_libraries(lbm3d_ibm PUBLIC lbm3d_caseio lbm3d_solver)
 target_include_directories(lbm3d_ibm PUBLIC

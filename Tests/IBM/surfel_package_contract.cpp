@@ -5,9 +5,11 @@
 #include <LBM3D.H>
 #include <SurfelPackage.H>
 #include <SurfelBounce.H>
+#include <SurfelDirectPlan.H>
 #include <SurfelGather.H>
 #include <SurfelGpuSampler.H>
 #include <SurfelRoutes.H>
+#include <SurfelSweptExchange.H>
 #include <SurfelVolumeExchange.H>
 
 #include <AMReX.H>
@@ -61,6 +63,14 @@ struct RouteCounts {
   long long remote_requests = 0;
   long long sampled_requests = 0;
   std::uint64_t bounce_hash = 0;
+  std::uint64_t swept_hash = 0;
+  std::uint64_t direct_hash = 0;
+  long long direct_records = 0;
+};
+
+struct VolumeCheck {
+  lbm3d::ibm::SparseCellVolumes known;
+  long long remote_count = 0;
 };
 
 AMREX_GPU_HOST_DEVICE lbm3d::MacroscopicState SampleMacro(int i, int j,
@@ -185,11 +195,11 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
   return global;
 }
 
-long long CheckVolumeExchange(std::vector<lbm3d::SurfelBoxData> const& local,
-                              amrex::BoxArray const& boxes,
-                              amrex::DistributionMapping const& mapping,
-                              amrex::Geometry const& geometry) {
-  auto const known =
+VolumeCheck CheckVolumeExchange(std::vector<lbm3d::SurfelBoxData> const& local,
+                                amrex::BoxArray const& boxes,
+                                amrex::DistributionMapping const& mapping,
+                                amrex::Geometry const& geometry) {
+  auto known =
       lbm3d::ibm::ExchangeSurfelCellVolumes(local, boxes, mapping, geometry);
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   auto const& domain = geometry.Domain();
@@ -257,7 +267,88 @@ long long CheckVolumeExchange(std::vector<lbm3d::SurfelBoxData> const& local,
                 amrex::ParallelDescriptor::Communicator());
   AMREX_ALWAYS_ASSERT(global_hashes[0] == global_hashes[1]);
   AMREX_ALWAYS_ASSERT(global_counts[0] == global_counts[1]);
-  return global_counts[1];
+  return {std::move(known), global_counts[1]};
+}
+
+std::uint64_t CheckSweptExchange(lbm3d::ibm::SweptVolumes const& swept,
+                                 std::vector<lbm3d::SurfelBoxData> const& local,
+                                 amrex::BoxArray const& boxes,
+                                 amrex::DistributionMapping const& mapping,
+                                 amrex::Geometry const& geometry) {
+  lbm3d::ibm::SparseCellVolumes local_volumes;
+  for (auto const& box : local) {
+    for (auto const& fluid : box.fluid_cells) {
+      local_volumes.emplace(fluid.cell, fluid.volume);
+    }
+  }
+  double cell_volume = 1.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    cell_volume *= geometry.CellSize(axis);
+  }
+  std::uint64_t local_hash = 0;
+  for (auto const& [source, volume] : swept) {
+    amrex::IntVect const index(
+        AMREX_D_DECL(source.cell[0], source.cell[1], source.cell[2]));
+    auto const intersections = boxes.intersections(amrex::Box(index, index));
+    AMREX_ALWAYS_ASSERT(intersections.size() == 1);
+    AMREX_ALWAYS_ASSERT(mapping[intersections.front().first] ==
+                        amrex::ParallelDescriptor::MyProc());
+    auto const found = local_volumes.find(source.cell);
+    double const fluid_volume =
+        found == local_volumes.end() ? cell_volume : found->second;
+    AMREX_ALWAYS_ASSERT(volume > 0.0 && volume <= fluid_volume + 1.e-10);
+    std::uint64_t hash = Mix(14695981039346656037ULL, source.direction);
+    for (int cell : source.cell) {
+      hash = Mix(hash, static_cast<std::uint64_t>(cell));
+    }
+    local_hash ^= Mix(hash, Bits(volume));
+  }
+  std::uint64_t global_hash = 0;
+  MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
+                amrex::ParallelDescriptor::Communicator());
+  return global_hash;
+}
+
+std::pair<std::uint64_t, long long>
+CheckDirectPlan(std::vector<lbm3d::ibm::DirectTransportRecord> const& direct,
+                amrex::BoxArray const& boxes,
+                amrex::DistributionMapping const& mapping) {
+  std::uint64_t local_hash = 0;
+  std::set<std::pair<std::array<int, 3>, int>> seen;
+  for (auto const& record : direct) {
+    amrex::IntVect const index(AMREX_D_DECL(
+        record.source_cell[0], record.source_cell[1], record.source_cell[2]));
+    auto const intersections = boxes.intersections(amrex::Box(index, index));
+    AMREX_ALWAYS_ASSERT(intersections.size() == 1);
+    AMREX_ALWAYS_ASSERT(mapping[intersections.front().first] ==
+                        amrex::ParallelDescriptor::MyProc());
+    AMREX_ALWAYS_ASSERT(
+        seen.insert({record.source_cell, record.direction}).second);
+    AMREX_ALWAYS_ASSERT(
+        record.source_volume >= 0.0 && record.target_volume > 0.0 &&
+        record.swept_volume >= 0.0 && record.direct_volume >= 0.0);
+    AMREX_ALWAYS_ASSERT(std::abs(record.direct_volume + record.swept_volume -
+                                 record.source_volume) < 1.e-12);
+    std::uint64_t hash = Mix(14695981039346656037ULL, record.direction);
+    for (int coordinate : record.source_cell) {
+      hash = Mix(hash, static_cast<std::uint64_t>(coordinate));
+    }
+    for (int coordinate : record.target_cell) {
+      hash = Mix(hash, static_cast<std::uint64_t>(coordinate));
+    }
+    hash = Mix(hash, Bits(record.source_volume));
+    hash = Mix(hash, Bits(record.target_volume));
+    hash = Mix(hash, Bits(record.swept_volume));
+    local_hash ^= Mix(hash, Bits(record.direct_volume));
+  }
+  std::uint64_t global_hash = 0;
+  long long local_count = direct.size();
+  long long global_count = 0;
+  MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
+                amrex::ParallelDescriptor::Communicator());
+  MPI_Allreduce(&local_count, &global_count, 1, MPI_LONG_LONG, MPI_SUM,
+                amrex::ParallelDescriptor::Communicator());
+  return {global_hash, global_count};
 }
 
 std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
@@ -372,7 +463,8 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
                         amrex::BoxArray const& boxes,
                         amrex::DistributionMapping const& mapping,
                         lbm3d::LoadedCasePackage const& package,
-                        amrex::Geometry const& geometry) {
+                        amrex::Geometry const& geometry,
+                        lbm3d::ibm::SparseCellVolumes const& nearby_volumes) {
   auto const plan = lbm3d::ibm::BuildSurfelGatherPlan(local, boxes, mapping);
   auto const& routes = plan.routes;
   long long support_count = 0;
@@ -435,7 +527,15 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
                 amrex::ParallelDescriptor::Communicator());
   std::uint64_t const bounce_hash =
       CheckGpuSamples(local, plan, package, geometry, mapping);
-  return {global_counts[0], global_counts[1], global_counts[2], bounce_hash};
+  auto const swept = lbm3d::ibm::ExchangeSurfelSweptVolumes(local, plan);
+  std::uint64_t const swept_hash =
+      CheckSweptExchange(swept, local, boxes, mapping, geometry);
+  auto const direct = lbm3d::ibm::BuildSurfelDirectPlan(
+      nearby_volumes, swept, boxes, mapping, geometry);
+  auto const [direct_hash, direct_count] =
+      CheckDirectPlan(direct, boxes, mapping);
+  return {global_counts[0], global_counts[1], global_counts[2], bounce_hash,
+          swept_hash,       direct_hash,      direct_count};
 }
 
 } // namespace
@@ -459,10 +559,11 @@ int main(int argc, char* argv[]) {
     auto const original_boxes =
         lbm3d::ReadSurfelBoxes(directory, package.boxes, mapping);
     auto const original = Summarize(original_boxes, cell_volume, center);
-    long long const original_volume_exchange =
+    VolumeCheck const original_volume_exchange =
         CheckVolumeExchange(original_boxes, package.boxes, mapping, geometry);
     RouteCounts const original_routes =
-        CheckRoutes(original_boxes, package.boxes, mapping, package, geometry);
+        CheckRoutes(original_boxes, package.boxes, mapping, package, geometry,
+                    original_volume_exchange.known);
     amrex::Vector<int> owners = mapping.ProcessorMap();
     for (int box = 0; box < owners.size(); ++box) {
       owners[box] = (box + 1) % amrex::ParallelDescriptor::NProcs();
@@ -471,10 +572,11 @@ int main(int argc, char* argv[]) {
     auto const remapped_boxes =
         lbm3d::ReadSurfelBoxes(directory, package.boxes, alternate);
     auto const remapped = Summarize(remapped_boxes, cell_volume, center);
-    long long const remapped_volume_exchange =
+    VolumeCheck const remapped_volume_exchange =
         CheckVolumeExchange(remapped_boxes, package.boxes, alternate, geometry);
-    RouteCounts const remapped_routes = CheckRoutes(
-        remapped_boxes, package.boxes, alternate, package, geometry);
+    RouteCounts const remapped_routes =
+        CheckRoutes(remapped_boxes, package.boxes, alternate, package, geometry,
+                    remapped_volume_exchange.known);
     AMREX_ALWAYS_ASSERT(original.boxes == package.boxes.size());
     AMREX_ALWAYS_ASSERT(original.fluid_cells > 0 && original.directions > 0 &&
                         original.supports > 0);
@@ -485,14 +587,20 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT(original.hash == remapped.hash);
     AMREX_ALWAYS_ASSERT(original_routes.bounce_hash ==
                         remapped_routes.bounce_hash);
+    AMREX_ALWAYS_ASSERT(original_routes.swept_hash ==
+                        remapped_routes.swept_hash);
+    AMREX_ALWAYS_ASSERT(original_routes.direct_hash ==
+                        remapped_routes.direct_hash);
+    AMREX_ALWAYS_ASSERT(original_routes.direct_records ==
+                        remapped_routes.direct_records);
     AMREX_ALWAYS_ASSERT(
         std::abs(original.solid_volume - original.surface_volume) < 1.0e-10);
     AMREX_ALWAYS_ASSERT(
         std::abs(original.solid_volume - remapped.solid_volume) < 1.0e-10);
     if (amrex::ParallelDescriptor::NProcs() > 1) {
       AMREX_ALWAYS_ASSERT(remapped_routes.remote_supports > 0);
-      AMREX_ALWAYS_ASSERT(original_volume_exchange > 0 &&
-                          remapped_volume_exchange > 0);
+      AMREX_ALWAYS_ASSERT(original_volume_exchange.remote_count > 0 &&
+                          remapped_volume_exchange.remote_count > 0);
     }
     amrex::Print()
         << "SURFEL_PACKAGE ranks=" << amrex::ParallelDescriptor::NProcs()
@@ -509,8 +617,12 @@ int main(int argc, char* argv[]) {
         << " sampled_requests=" << original_routes.sampled_requests
         << " remapped_sampled_requests=" << remapped_routes.sampled_requests
         << " bounce_hash=" << std::hex << original_routes.bounce_hash
-        << std::dec << " remote_volumes=" << original_volume_exchange
-        << " remapped_remote_volumes=" << remapped_volume_exchange << '\n';
+        << " swept_hash=" << original_routes.swept_hash << std::dec
+        << " direct_hash=" << std::hex << original_routes.direct_hash
+        << std::dec << " direct_records=" << original_routes.direct_records
+        << " remote_volumes=" << original_volume_exchange.remote_count
+        << " remapped_remote_volumes=" << remapped_volume_exchange.remote_count
+        << '\n';
   }
   amrex::Finalize();
 }
