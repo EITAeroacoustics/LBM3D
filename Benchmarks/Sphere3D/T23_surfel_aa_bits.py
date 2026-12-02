@@ -24,6 +24,7 @@ from T11_mpi_bitwise import run  # noqa: E402
 MASS = re.compile(
     r"^LBM_IBM_MASS step=(\d+) fluid_volume=([^ ]+) fluid_mass=([^ ]+)$", re.M
 )
+LOAD = re.compile(r"^LBM_IBM_LOAD step=(\d+) force=([^ ]+) torque=([^ ]+)$", re.M)
 BOX = re.compile(
     r"^\(\((\d+),(\d+),(\d+)\) \((\d+),(\d+),(\d+)\) \(0,0,0\)\)$",
     re.M,
@@ -138,6 +139,7 @@ def main() -> None:
     initial_mass = None
     for steps in (0, 1, 2, 10):
         baseline = None
+        reference_loads = None
         for ranks in (1, 2, 4):
             result, captured = run(
                 args.solver.resolve(strict=True),
@@ -148,6 +150,7 @@ def main() -> None:
                 package,
                 nu=0.1,
                 cells_per_axis=24,
+                extra_options=("ibm.load_interval=1",),
             )
             match = MASS.search(Path(result["log"]).read_text())
             if match is None or int(match.group(1)) != steps:
@@ -162,6 +165,33 @@ def main() -> None:
                 raise ValueError(f"Surfel fluid mass drift: {result['log']}")
             result["fluid_volume"] = volume
             result["fluid_mass"] = mass
+            if steps > 0:
+                matches = LOAD.findall(Path(result["log"]).read_text())
+                if len(matches) != steps or int(matches[-1][0]) != steps:
+                    raise ValueError(f"Missing Surfel loads: {result['log']}")
+                forces = tuple(float(value) for value in matches[-1][1].split(","))
+                torques = tuple(float(value) for value in matches[-1][2].split(","))
+                if len(forces) != 3 or len(torques) != 3:
+                    raise ValueError(f"Invalid Surfel loads: {result['log']}")
+                result["body_force"] = forces
+                result["body_torque"] = torques
+                transverse_load = max(abs(value) for value in (*forces[1:], *torques))
+                if forces[0] <= 0 or transverse_load > 1.0e-10:
+                    raise ValueError(f"Invalid symmetric-sphere loads: {result['log']}")
+                if reference_loads is None:
+                    reference_loads = (*forces, *torques)
+                elif (
+                    max(
+                        abs(value - reference)
+                        for value, reference in zip(
+                            (*forces, *torques), reference_loads
+                        )
+                    )
+                    > 1.0e-10
+                ):
+                    raise ValueError(
+                        f"Surfel loads changed across ranks: {result['log']}"
+                    )
             report["runs"].append(result)
             if ranks == 1:
                 baseline = captured

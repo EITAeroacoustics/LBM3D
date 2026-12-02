@@ -54,6 +54,12 @@ int main(int argc, char* argv[]) {
     };
     auto parameters = lbm3d::ReadSolverParameters();
     lbm3d::RunDiagnostics diagnostics;
+    int load_interval = 0;
+    if (surfel_correction) {
+      amrex::ParmParse("ibm").query("load_interval", load_interval);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          load_interval >= 0, "ibm.load_interval must be nonnegative.");
+    }
     lbm3d::Driver driver(parameters, std::move(definition), geometry, mesh_info,
                          std::move(layout));
     amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
@@ -89,9 +95,26 @@ int main(int argc, char* argv[]) {
                    << " field_summary=" << diagnostics.FieldSummary()
                    << " timing=" << diagnostics.Timing() << '\n';
     std::function<void(lbm3d::LBM3D const&)> observe_step;
-    if (diagnostics.ObservesSteps()) {
+    if (diagnostics.ObservesSteps() || load_interval > 0) {
       observe_step = [&](lbm3d::LBM3D const& solver) {
-        diagnostics.AfterStep(solver);
+        if (diagnostics.ObservesSteps()) {
+          diagnostics.AfterStep(solver);
+        }
+        if (load_interval > 0 && solver.Step() % load_interval == 0) {
+          auto const local_force = surfel_correction->LocalBodyImpulse();
+          auto const local_torque = surfel_correction->LocalBodyTorqueImpulse();
+          double loads[6]{local_force[0],  local_force[1],  local_force[2],
+                          local_torque[0], local_torque[1], local_torque[2]};
+          for (double& load : loads) {
+            amrex::ParallelDescriptor::ReduceRealSum(load);
+            load /= solver.TimeStep();
+          }
+          amrex::Print() << std::setprecision(17)
+                         << "LBM_IBM_LOAD step=" << solver.Step()
+                         << " force=" << loads[0] << ',' << loads[1] << ','
+                         << loads[2] << " torque=" << loads[3] << ','
+                         << loads[4] << ',' << loads[5] << '\n';
+        }
       };
     }
     driver.Run(observe_step, surfel_correction.get());

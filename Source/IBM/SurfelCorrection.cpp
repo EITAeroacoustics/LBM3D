@@ -144,6 +144,8 @@ struct SurfelCorrection::Impl {
   std::vector<SurfelRequest> special_requests;
   std::vector<double> missing_volumes;
   double fluid_volume = 0.0;
+  std::array<double, 3> body_impulse{};
+  std::array<double, 3> body_torque_impulse{};
   amrex::Gpu::DeviceVector<WriteJob> device_jobs;
   std::vector<SurfelSlotValue> slot_values;
   bool next_even = true;
@@ -178,6 +180,8 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
       });
   auto const bounce = ComputeNoSlipBounce(state.local_boxes, state.gather_plan,
                                           support_samples, state.moment_center);
+  state.body_impulse = bounce.body_impulse;
+  state.body_torque_impulse = bounce.body_torque_impulse;
   std::vector<SurfelSample> direct_samples(state.direct_requests.size());
   state.direct_sampler->Sample(physical, tau, direct_samples);
   std::vector<double> source_post_collision(state.direct.size());
@@ -232,5 +236,13 @@ SurfelCorrection::MissingFluidMass(DistributionFab const& distribution,
 }
 
 double SurfelCorrection::FluidVolume() const { return m_impl->fluid_volume; }
+
+std::array<double, 3> SurfelCorrection::LocalBodyImpulse() const {
+  return m_impl->body_impulse;
+}
+
+std::array<double, 3> SurfelCorrection::LocalBodyTorqueImpulse() const {
+  return m_impl->body_torque_impulse;
+}
 
 } // namespace lbm3d::ibm

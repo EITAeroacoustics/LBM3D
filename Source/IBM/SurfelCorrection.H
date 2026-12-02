@@ -8,6 +8,7 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -34,6 +35,8 @@ public:
                           PhysicalPopulationReader const& physical,
                           amrex::Real tau);
   double FluidVolume() const;
+  std::array<double, 3> LocalBodyImpulse() const;
+  std::array<double, 3> LocalBodyTorqueImpulse() const;
 
 private:
   struct Impl;

@@ -26,6 +26,7 @@ def run(
     package_path: Path,
     nu: float = 0.000025,
     cells_per_axis: int = 128,
+    extra_options: tuple[str, ...] = (),
 ) -> tuple[dict, bytearray | None]:
     expected_bytes = cells_per_axis**3 * 19 * 4
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
@@ -56,6 +57,7 @@ def run(
             "amrex.the_arena_init_size=0",
         ]
         command.append(f"package.path={package_path}")
+        command.extend(extra_options)
         env = os.environ.copy()
         env["LBM_FIELD_FIFO"] = str(fifo)
         if ranks == 1:
