@@ -70,6 +70,7 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelGather.cpp
     Source/IBM/SurfelGpuSampler.cpp
     Source/IBM/SurfelSlotRoutes.cpp
+    Source/IBM/SurfelSlotValues.cpp
     Source/IBM/SurfelSweptExchange.cpp
     Source/IBM/SurfelVolumeExchange.cpp)
 target_link_libraries(lbm3d_ibm PUBLIC lbm3d_caseio lbm3d_solver)

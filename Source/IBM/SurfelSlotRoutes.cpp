@@ -36,63 +36,76 @@ bool TargetOrder(DirectTransportRecord const& left,
           left.direction < right.direction);
 }
 
+struct PendingRecord {
+  DirectTransportRecord transport;
+  int local_source = -1;
+  int remote_receive = -1;
+};
+
 } // namespace
 
-std::vector<DirectTransportRecord>
-RouteOddDirectRecords(std::vector<DirectTransportRecord> const& source_owned,
-                      amrex::BoxArray const& boxes,
-                      amrex::DistributionMapping const& mapping,
-                      amrex::Geometry const& geometry) {
+OddDirectRoutePlan
+BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
+                        amrex::BoxArray const& boxes,
+                        amrex::DistributionMapping const& mapping,
+                        amrex::Geometry const& geometry) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  std::vector<std::vector<DirectTransportRecord>> by_rank(ranks);
-  for (auto const& record : source_owned) {
+  OddDirectRoutePlan plan;
+  plan.source_record_count = source_owned.size();
+  std::vector<std::vector<int>> by_rank(ranks);
+  std::vector<PendingRecord> pending;
+  for (int index = 0; index < source_owned.size(); ++index) {
+    auto const& record = source_owned[index];
     AMREX_ALWAYS_ASSERT(
         detail::OwnerOfCell(record.source_cell, boxes, mapping) == my_rank);
     int const target_rank =
         detail::OwnerOfCell(record.target_cell, boxes, mapping);
-    by_rank[target_rank].push_back(record);
-  }
-  std::vector<DirectTransportRecord> target_owned;
-  target_owned.swap(by_rank[my_rank]);
-  std::vector<int> send_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    send_offsets[rank + 1] = send_offsets[rank] + by_rank[rank].size();
-  }
-  std::vector<int> send_keys(4 * send_offsets.back());
-  std::vector<double> send_volumes(3 * send_offsets.back());
-  for (int rank = 0; rank < ranks; ++rank) {
-    int index = send_offsets[rank];
-    for (auto const& record : by_rank[rank]) {
-      for (int axis = 0; axis < 3; ++axis) {
-        send_keys[4 * index + axis] = record.target_cell[axis];
-      }
-      send_keys[4 * index + 3] = record.direction;
-      send_volumes[3 * index] = record.source_volume;
-      send_volumes[3 * index + 1] = record.target_volume;
-      send_volumes[3 * index + 2] = record.swept_volume;
-      ++index;
+    if (target_rank == my_rank) {
+      pending.push_back({record, index, -1});
+    } else {
+      by_rank[target_rank].push_back(index);
     }
   }
+  plan.send_offsets.resize(ranks + 1);
+  for (int rank = 0; rank < ranks; ++rank) {
+    plan.send_offsets[rank + 1] =
+        plan.send_offsets[rank] + by_rank[rank].size();
+    plan.send_indices.insert(plan.send_indices.end(), by_rank[rank].begin(),
+                             by_rank[rank].end());
+  }
+  std::vector<int> send_keys(4 * plan.send_indices.size());
+  std::vector<double> send_volumes(3 * plan.send_indices.size());
+  for (int index = 0; index < plan.send_indices.size(); ++index) {
+    auto const& record = source_owned[plan.send_indices[index]];
+    for (int axis = 0; axis < 3; ++axis) {
+      send_keys[4 * index + axis] = record.target_cell[axis];
+    }
+    send_keys[4 * index + 3] = record.direction;
+    send_volumes[3 * index] = record.source_volume;
+    send_volumes[3 * index + 1] = record.target_volume;
+    send_volumes[3 * index + 2] = record.swept_volume;
+  }
   std::vector<int> receive_counts(ranks);
-  auto const send_counts = Counts(send_offsets, 1);
+  auto const send_counts = Counts(plan.send_offsets, 1);
   MPI_Alltoall(send_counts.data(), 1, MPI_INT, receive_counts.data(), 1,
                MPI_INT, comm);
-  std::vector<int> receive_offsets(ranks + 1);
+  plan.receive_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
-    receive_offsets[rank + 1] = receive_offsets[rank] + receive_counts[rank];
+    plan.receive_offsets[rank + 1] =
+        plan.receive_offsets[rank] + receive_counts[rank];
   }
-  std::vector<int> receive_keys(4 * receive_offsets.back());
-  std::vector<double> receive_volumes(3 * receive_offsets.back());
-  auto const send_key_counts = Counts(send_offsets, 4);
-  auto const send_key_offsets = Scaled(send_offsets, 4);
-  auto const receive_key_counts = Counts(receive_offsets, 4);
-  auto const receive_key_offsets = Scaled(receive_offsets, 4);
-  auto const send_volume_counts = Counts(send_offsets, 3);
-  auto const send_volume_offsets = Scaled(send_offsets, 3);
-  auto const receive_volume_counts = Counts(receive_offsets, 3);
-  auto const receive_volume_offsets = Scaled(receive_offsets, 3);
+  std::vector<int> receive_keys(4 * plan.receive_offsets.back());
+  std::vector<double> receive_volumes(3 * plan.receive_offsets.back());
+  auto const send_key_counts = Counts(plan.send_offsets, 4);
+  auto const send_key_offsets = Scaled(plan.send_offsets, 4);
+  auto const receive_key_counts = Counts(plan.receive_offsets, 4);
+  auto const receive_key_offsets = Scaled(plan.receive_offsets, 4);
+  auto const send_volume_counts = Counts(plan.send_offsets, 3);
+  auto const send_volume_offsets = Scaled(plan.send_offsets, 3);
+  auto const receive_volume_counts = Counts(plan.receive_offsets, 3);
+  auto const receive_volume_offsets = Scaled(plan.receive_offsets, 3);
   MPI_Alltoallv(send_keys.data(), send_key_counts.data(),
                 send_key_offsets.data(), MPI_INT, receive_keys.data(),
                 receive_key_counts.data(), receive_key_offsets.data(), MPI_INT,
@@ -101,8 +114,8 @@ RouteOddDirectRecords(std::vector<DirectTransportRecord> const& source_owned,
                 send_volume_offsets.data(), MPI_DOUBLE, receive_volumes.data(),
                 receive_volume_counts.data(), receive_volume_offsets.data(),
                 MPI_DOUBLE, comm);
-  target_owned.reserve(target_owned.size() + receive_offsets.back());
-  for (int index = 0; index < receive_offsets.back(); ++index) {
+  pending.reserve(pending.size() + plan.receive_offsets.back());
+  for (int index = 0; index < plan.receive_offsets.back(); ++index) {
     std::array<int, 3> const target{receive_keys[4 * index],
                                     receive_keys[4 * index + 1],
                                     receive_keys[4 * index + 2]};
@@ -112,12 +125,50 @@ RouteOddDirectRecords(std::vector<DirectTransportRecord> const& source_owned,
         detail::ShiftCell(target, direction, -1, geometry, source));
     double const source_volume = receive_volumes[3 * index];
     double const swept_volume = receive_volumes[3 * index + 2];
-    target_owned.push_back({source, target, direction, source_volume,
-                            receive_volumes[3 * index + 1], swept_volume,
-                            std::max(0.0, source_volume - swept_volume)});
+    pending.push_back({{source, target, direction, source_volume,
+                        receive_volumes[3 * index + 1], swept_volume,
+                        std::max(0.0, source_volume - swept_volume)},
+                       -1,
+                       index});
   }
-  std::sort(target_owned.begin(), target_owned.end(), TargetOrder);
-  return target_owned;
+  std::sort(pending.begin(), pending.end(),
+            [](PendingRecord const& left, PendingRecord const& right) {
+              return TargetOrder(left.transport, right.transport);
+            });
+  plan.records.reserve(pending.size());
+  plan.local_source_for_record.reserve(pending.size());
+  plan.remote_receive_for_record.reserve(pending.size());
+  for (auto const& item : pending) {
+    plan.records.push_back(item.transport);
+    plan.local_source_for_record.push_back(item.local_source);
+    plan.remote_receive_for_record.push_back(item.remote_receive);
+  }
+  return plan;
+}
+
+std::vector<double>
+RouteOddDirectPostCollision(OddDirectRoutePlan const& plan,
+                            std::vector<double> const& source_post_collision) {
+  AMREX_ALWAYS_ASSERT(source_post_collision.size() == plan.source_record_count);
+  std::vector<double> send_values(plan.send_indices.size());
+  for (int index = 0; index < plan.send_indices.size(); ++index) {
+    send_values[index] = source_post_collision[plan.send_indices[index]];
+  }
+  std::vector<double> receive_values(plan.receive_offsets.back());
+  auto const send_counts = Counts(plan.send_offsets, 1);
+  auto const receive_counts = Counts(plan.receive_offsets, 1);
+  MPI_Alltoallv(send_values.data(), send_counts.data(),
+                plan.send_offsets.data(), MPI_DOUBLE, receive_values.data(),
+                receive_counts.data(), plan.receive_offsets.data(), MPI_DOUBLE,
+                amrex::ParallelDescriptor::Communicator());
+  std::vector<double> target_values(plan.records.size());
+  for (int index = 0; index < target_values.size(); ++index) {
+    int const local = plan.local_source_for_record[index];
+    int const remote = plan.remote_receive_for_record[index];
+    target_values[index] =
+        local >= 0 ? source_post_collision[local] : receive_values[remote];
+  }
+  return target_values;
 }
 
 } // namespace lbm3d::ibm

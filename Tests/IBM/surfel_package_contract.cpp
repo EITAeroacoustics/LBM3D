@@ -11,6 +11,7 @@
 #include <SurfelGpuSampler.H>
 #include <SurfelRoutes.H>
 #include <SurfelSlotRoutes.H>
+#include <SurfelSlotValues.H>
 #include <SurfelSweptExchange.H>
 #include <SurfelVolumeExchange.H>
 
@@ -67,6 +68,7 @@ struct RouteCounts {
   std::uint64_t bounce_hash = 0;
   std::uint64_t swept_hash = 0;
   std::uint64_t direct_hash = 0;
+  std::uint64_t slot_hash = 0;
   long long direct_records = 0;
 };
 
@@ -593,13 +595,65 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
       nearby_volumes, swept, boxes, mapping, geometry);
   auto const [direct_hash, direct_count] =
       CheckDirectPlan(direct, boxes, mapping, true);
-  auto const odd_direct =
-      lbm3d::ibm::RouteOddDirectRecords(direct, boxes, mapping, geometry);
+  auto const odd_plan =
+      lbm3d::ibm::BuildOddDirectRoutePlan(direct, boxes, mapping, geometry);
+  auto const& odd_direct = odd_plan.records;
   auto const [odd_hash, odd_count] =
       CheckDirectPlan(odd_direct, boxes, mapping, false);
   AMREX_ALWAYS_ASSERT(odd_hash == direct_hash && odd_count == direct_count);
+  std::array<double, 3> center{};
+  for (int axis = 0; axis < 3; ++axis) {
+    center[axis] = 0.5 * (geometry.ProbLo(axis) + geometry.ProbHi(axis));
+  }
+  auto const bounce =
+      lbm3d::ibm::ComputeNoSlipBounce(local, plan, samples, center);
+  std::vector<double> source_post_collision;
+  source_post_collision.reserve(direct.size());
+  for (auto const& record : direct) {
+    auto const& cell = record.source_cell;
+    source_post_collision.push_back(1000000.0 * cell[0] + 1000.0 * cell[1] +
+                                    cell[2] + 0.01 * record.direction);
+  }
+  auto const odd_post_collision =
+      lbm3d::ibm::RouteOddDirectPostCollision(odd_plan, source_post_collision);
+  for (int index = 0; index < odd_direct.size(); ++index) {
+    auto const& record = odd_direct[index];
+    auto const& cell = record.source_cell;
+    double const expected = 1000000.0 * cell[0] + 1000.0 * cell[1] + cell[2] +
+                            0.01 * record.direction;
+    AMREX_ALWAYS_ASSERT(odd_post_collision[index] == expected);
+  }
+  std::uint64_t parity_hash = 0;
+  for (bool odd_step : {false, true}) {
+    auto const bounce_plan = lbm3d::ibm::BuildSurfelBounceRoutePlan(
+        local, boxes, mapping, geometry, odd_step);
+    auto const routed = lbm3d::ibm::RouteSurfelBounceMass(
+        bounce_plan, bounce.contributions, geometry);
+    auto const& records = odd_step ? odd_direct : direct;
+    auto const& post_collision =
+        odd_step ? odd_post_collision : source_post_collision;
+    auto const values = lbm3d::ibm::AssembleSurfelSlotValues(
+        records, post_collision, routed, odd_step);
+    AMREX_ALWAYS_ASSERT(values.size() == records.size());
+    std::uint64_t local_hash = 0;
+    for (auto const& value : values) {
+      std::uint64_t hash = Mix(14695981039346656037ULL, value.direction);
+      for (int cell : value.target_cell) {
+        hash = Mix(hash, static_cast<std::uint64_t>(cell));
+      }
+      local_hash ^= Mix(hash, Bits(value.population));
+    }
+    std::uint64_t global_hash = 0;
+    MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
+                  amrex::ParallelDescriptor::Communicator());
+    if (odd_step) {
+      AMREX_ALWAYS_ASSERT(global_hash == parity_hash);
+    } else {
+      parity_hash = global_hash;
+    }
+  }
   return {global_counts[0], global_counts[1], global_counts[2], bounce_hash,
-          swept_hash,       direct_hash,      direct_count};
+          swept_hash,       direct_hash,      parity_hash,      direct_count};
 }
 
 } // namespace
@@ -655,6 +709,7 @@ int main(int argc, char* argv[]) {
                         remapped_routes.swept_hash);
     AMREX_ALWAYS_ASSERT(original_routes.direct_hash ==
                         remapped_routes.direct_hash);
+    AMREX_ALWAYS_ASSERT(original_routes.slot_hash == remapped_routes.slot_hash);
     AMREX_ALWAYS_ASSERT(original_routes.direct_records ==
                         remapped_routes.direct_records);
     AMREX_ALWAYS_ASSERT(
