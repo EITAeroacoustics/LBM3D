@@ -7,10 +7,14 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
+from collections import defaultdict
 from pathlib import Path
 
+from T21_surfel_transport import CX, CY, CZ, OPPOSITE, load_transport
+from T22_surfel_step import WEIGHTS
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "TGV3D"))
@@ -20,6 +24,74 @@ from T11_mpi_bitwise import run  # noqa: E402
 MASS = re.compile(
     r"^LBM_IBM_MASS step=(\d+) fluid_volume=([^ ]+) fluid_mass=([^ ]+)$", re.M
 )
+BOX = re.compile(
+    r"^\(\((\d+),(\d+),(\d+)\) \((\d+),(\d+),(\d+)\) \(0,0,0\)\)$",
+    re.M,
+)
+
+
+def check_one_step(package: Path, storage: bytearray) -> float:
+    boxes = [
+        tuple(int(value) for value in match)
+        for match in BOX.findall((package / "Header").read_text())
+    ]
+    if len(boxes) != 27:
+        raise ValueError("Expected 27 grid boxes in moving-sphere package")
+    stored: dict[tuple[int, int, int, int], float] = {}
+    offset = 0
+    for lo_x, lo_y, lo_z, hi_x, hi_y, hi_z in boxes:
+        nx = hi_x - lo_x + 1
+        ny = hi_y - lo_y + 1
+        nz = hi_z - lo_z + 1
+        count = nx * ny * nz
+        for q in range(19):
+            values = struct.unpack_from(f"<{count}f", storage, offset)
+            offset += 4 * count
+            for local, value in enumerate(values):
+                i = lo_x + local % nx
+                j = lo_y + (local // nx) % ny
+                k = lo_z + local // (nx * ny)
+                stored[(i, j, k, q)] = value
+    if offset != len(storage):
+        raise ValueError("Moving-sphere storage does not match the case grid")
+
+    fluid_volume, directions, _ = load_transport(package)
+    swept: defaultdict[tuple[tuple[int, int, int], int], float] = defaultdict(float)
+    for incoming, supports in directions:
+        for source, volume in supports:
+            swept[(source, incoming)] += volume
+
+    def physical(cell: tuple[int, int, int], q: int) -> float:
+        source = tuple(
+            (cell[axis] - velocity) % 24
+            for axis, velocity in enumerate((CX[q], CY[q], CZ[q]))
+        )
+        return stored[(*source, OPPOSITE[q])] + WEIGHTS[q] / 36.0
+
+    post_collision = [physical((0, 0, 0), q) for q in range(19)]
+    max_error = 0.0
+    for i in range(24):
+        for j in range(24):
+            for k in range(24):
+                target = (i, j, k)
+                target_volume = fluid_volume.get(target, 1.0)
+                if target_volume == 0.0:
+                    continue
+                for q in range(19):
+                    source = tuple(
+                        (target[axis] - velocity) % 24
+                        for axis, velocity in enumerate((CX[q], CY[q], CZ[q]))
+                    )
+                    direct = fluid_volume.get(source, 1.0) - swept[(source, q)]
+                    reflected = swept[(target, OPPOSITE[q])]
+                    expected = (
+                        direct * post_collision[q]
+                        + reflected * post_collision[OPPOSITE[q]]
+                    ) / target_volume
+                    max_error = max(max_error, abs(physical(target, q) - expected))
+    if max_error > 1.0e-8:
+        raise ValueError(f"Surfel one-step transport mismatch: {max_error}")
+    return max_error
 
 
 def main() -> None:
@@ -93,6 +165,8 @@ def main() -> None:
             report["runs"].append(result)
             if ranks == 1:
                 baseline = captured
+                if steps == 1:
+                    report["one_step_max_error"] = check_one_step(package, captured)
             print(f"{ranks} ranks, {steps} steps: passed", flush=True)
     if report["runs"][0]["sha256"] == report["runs"][3]["sha256"]:
         raise ValueError("Moving-sphere first step did not change AA storage")
