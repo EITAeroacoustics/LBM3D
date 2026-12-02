@@ -132,10 +132,19 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
   }
   plan.sample_requests = plan.incoming_requests;
   plan.local_sample_for_route.assign(plan.routes.size(), -1);
+  std::map<std::array<int, 4>, int> local_requests;
   for (int index = 0; index < plan.routes.size(); ++index) {
     if (plan.routes[index].source_rank == my_rank) {
-      plan.local_sample_for_route[index] = plan.sample_requests.size();
-      plan.sample_requests.push_back(plan.route_requests[index]);
+      auto const& request = plan.route_requests[index];
+      std::array<int, 4> const key{
+          request.source_cell[0], request.source_cell[1],
+          request.source_cell[2], request.incoming_direction};
+      auto [entry, inserted] =
+          local_requests.emplace(key, plan.sample_requests.size());
+      if (inserted) {
+        plan.sample_requests.push_back(request);
+      }
+      plan.local_sample_for_route[index] = entry->second;
     }
   }
   return plan;

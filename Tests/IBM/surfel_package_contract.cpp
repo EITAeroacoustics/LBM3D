@@ -45,6 +45,12 @@ struct Summary {
   double surface_volume = 0.0;
 };
 
+struct RouteCounts {
+  long long remote_supports = 0;
+  long long remote_requests = 0;
+  long long sampled_requests = 0;
+};
+
 AMREX_GPU_HOST_DEVICE lbm3d::MacroscopicState SampleMacro(int i, int j,
                                                           int k) noexcept {
   return {1.0 + 0.0001 * (i + 2 * j + 3 * k), 0.001 * (i - 12),
@@ -219,11 +225,11 @@ void CheckGpuSamples(lbm3d::ibm::SurfelGatherPlan const& plan,
   }
 }
 
-long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
-                      amrex::BoxArray const& boxes,
-                      amrex::DistributionMapping const& mapping,
-                      lbm3d::LoadedCasePackage const& package,
-                      amrex::Geometry const& geometry) {
+RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
+                        amrex::BoxArray const& boxes,
+                        amrex::DistributionMapping const& mapping,
+                        lbm3d::LoadedCasePackage const& package,
+                        amrex::Geometry const& geometry) {
   auto const plan = lbm3d::ibm::BuildSurfelGatherPlan(local, boxes, mapping);
   auto const& routes = plan.routes;
   long long support_count = 0;
@@ -277,11 +283,15 @@ long long CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
                           value + 2.0 + component);
     }
   }
-  long long global_remote = 0;
-  MPI_Allreduce(&remote_supports, &global_remote, 1, MPI_LONG_LONG, MPI_SUM,
+  long long local_counts[3]{
+      remote_supports,
+      static_cast<long long>(plan.outgoing_route_indices.size()),
+      static_cast<long long>(plan.sample_requests.size())};
+  long long global_counts[3]{};
+  MPI_Allreduce(local_counts, global_counts, 3, MPI_LONG_LONG, MPI_SUM,
                 amrex::ParallelDescriptor::Communicator());
   CheckGpuSamples(plan, package, geometry, mapping);
-  return global_remote;
+  return {global_counts[0], global_counts[1], global_counts[2]};
 }
 
 } // namespace
@@ -304,7 +314,7 @@ int main(int argc, char* argv[]) {
     auto const original_boxes =
         lbm3d::ReadSurfelBoxes(directory, package.boxes, mapping);
     auto const original = Summarize(original_boxes, cell_volume, center);
-    long long const original_remote =
+    RouteCounts const original_routes =
         CheckRoutes(original_boxes, package.boxes, mapping, package, geometry);
     amrex::Vector<int> owners = mapping.ProcessorMap();
     for (int box = 0; box < owners.size(); ++box) {
@@ -314,8 +324,8 @@ int main(int argc, char* argv[]) {
     auto const remapped_boxes =
         lbm3d::ReadSurfelBoxes(directory, package.boxes, alternate);
     auto const remapped = Summarize(remapped_boxes, cell_volume, center);
-    long long const remapped_remote = CheckRoutes(remapped_boxes, package.boxes,
-                                                  alternate, package, geometry);
+    RouteCounts const remapped_routes = CheckRoutes(
+        remapped_boxes, package.boxes, alternate, package, geometry);
     AMREX_ALWAYS_ASSERT(original.boxes == package.boxes.size());
     AMREX_ALWAYS_ASSERT(original.fluid_cells > 0 && original.directions > 0 &&
                         original.supports > 0);
@@ -329,19 +339,23 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT(
         std::abs(original.solid_volume - remapped.solid_volume) < 1.0e-10);
     if (amrex::ParallelDescriptor::NProcs() > 1) {
-      AMREX_ALWAYS_ASSERT(remapped_remote > 0);
+      AMREX_ALWAYS_ASSERT(remapped_routes.remote_supports > 0);
     }
-    amrex::Print() << "SURFEL_PACKAGE ranks="
-                   << amrex::ParallelDescriptor::NProcs()
-                   << " boxes=" << original.boxes
-                   << " fluid_cells=" << original.fluid_cells
-                   << " directions=" << original.directions
-                   << " supports=" << original.supports << " hash=" << std::hex
-                   << original.hash << std::dec
-                   << " solid_volume=" << std::setprecision(17)
-                   << original.solid_volume
-                   << " remote_supports=" << original_remote
-                   << " remapped_remote_supports=" << remapped_remote << '\n';
+    amrex::Print()
+        << "SURFEL_PACKAGE ranks=" << amrex::ParallelDescriptor::NProcs()
+        << " boxes=" << original.boxes
+        << " fluid_cells=" << original.fluid_cells
+        << " directions=" << original.directions
+        << " supports=" << original.supports << " hash=" << std::hex
+        << original.hash << std::dec
+        << " solid_volume=" << std::setprecision(17) << original.solid_volume
+        << " remote_supports=" << original_routes.remote_supports
+        << " remapped_remote_supports=" << remapped_routes.remote_supports
+        << " remote_requests=" << original_routes.remote_requests
+        << " remapped_remote_requests=" << remapped_routes.remote_requests
+        << " sampled_requests=" << original_routes.sampled_requests
+        << " remapped_sampled_requests=" << remapped_routes.sampled_requests
+        << '\n';
   }
   amrex::Finalize();
 }
