@@ -10,7 +10,7 @@
 | `Solver/SolverInput.*` | 求解器程序的输入适配：从运行输入读取黏度与停止条件，不编入核心库 |
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Solver/run.cpp`、`Solver/StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出诊断 |
-| `Preprocess/preprocess.cpp`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
+| `Preprocess/preprocess.cpp`、`UniformCase.*`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
 | `CaseIO/CasePackage.*` | 案例包格式、元数据和初始宏观场的并行读写 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
@@ -27,7 +27,7 @@
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
 
-前处理程序从 TGV 或方管的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 和方管的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
+前处理程序从均匀场、TGV 或方管的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic` 或 `NoSlipWall`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV 和方管的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
 `Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，案例包读取调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本，案例包读取在初始化阶段暂存本 rank 所属的四分量宏观场。网格尺寸仍由 AMReX 从案例包 `inputs` 读取。
 
@@ -54,7 +54,7 @@ cmake --build build/lbm3d --parallel 4
 
 ## 并行案例包
 
-`lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V2 `Header` 保存网格块、边界、体积力及可选的块到 rank 推荐映射，`inputs` 只保存网格与几何参数。前处理目前支持 `case.kind=tgv` 和 `case.kind=square_duct`。求解器程序选择本次运行映射，从运行输入读取黏度，再将物理设置与初始场读取回调交给 `Driver`。例如：
+`lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V2 `Header` 保存网格块、边界、体积力及可选的块到 rank 推荐映射，`inputs` 只保存网格与几何参数。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）或 `no_slip_wall`，并与 `geometry.is_periodic` 核对。启用开发案例后，还支持 `case.kind=tgv` 和 `case.kind=square_duct`。求解器程序选择本次运行映射，从运行输入读取黏度，再将物理设置与初始场读取回调交给 `Driver`。例如：
 
 ```sh
 mpiexec -n 2 build/lbm3d/lbm3d_preprocess \
@@ -71,7 +71,7 @@ TGV、方管案例脚本先调用前处理程序生成临时包，再调用同�
 
 输入分为两种模式：当前初值启动读取四分量宏观场、从第 0 步生成分布函数；未来精确 Restart 读取 19 分量 FP32 偏差场并恢复 AA 步数和时间，不重新生成平衡态。Restart 的直接 `fMultiFab` 并行 I/O 尚未实现；存储语义与验收要求见[实施任务](../LBM3D实施任务.md#按需启动的-fp32-分布函数-io)。
 
-独立案例可用 `-DLBM_BUILD_PREPROCESS=OFF` 不构建前处理程序及内置 TGV、方管案例，然后执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。求解器程序与核心库仍会构建；默认同时生成前处理程序与求解器程序两个生产目标。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
+`-DLBM_BUILD_PREPROCESS=OFF` 不构建前处理程序；`-DLBM_BUILD_BENCHMARK_CASES=OFF` 保留均匀场前处理程序，但不编入 TGV、方管开发案例。独立案例可按需选择，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。求解器程序与核心库仍会构建；默认同时生成前处理程序与求解器程序两个生产目标。案例项目在 CMake 中启用 C++ 与 CUDA，并按以下方式链接：
 
 ```cmake
 find_package(LBM3D 0.1 CONFIG REQUIRED)

@@ -6,7 +6,7 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
-option(LBM_BUILD_PREPROCESS "Build the preprocessing program with TGV and square-duct cases" ON)
+option(LBM_BUILD_PREPROCESS "Build the preprocessing program" ON)
 
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
@@ -114,27 +114,36 @@ target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
 if (LBM_BUILD_PREPROCESS)
-    add_library(lbm3d_tgv3d_case STATIC
-        Benchmarks/TGV3D/PreprocessCase.cpp)
-    target_include_directories(lbm3d_tgv3d_case PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-    target_link_libraries(lbm3d_tgv3d_case PUBLIC AMReX::amrex_3d)
-    setup_target_for_cuda_compilation(lbm3d_tgv3d_case)
+    option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
+    add_executable(lbm3d_preprocess
+        Source/Preprocess/preprocess.cpp
+        Source/Preprocess/UniformCase.cpp)
+    target_include_directories(lbm3d_preprocess PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio)
+    target_compile_definitions(lbm3d_preprocess PRIVATE
+        LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
+    if (LBM_BUILD_BENCHMARK_CASES)
+        add_library(lbm3d_tgv3d_case STATIC
+            Benchmarks/TGV3D/PreprocessCase.cpp)
+        target_include_directories(lbm3d_tgv3d_case PUBLIC
+            ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D
+            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+        target_link_libraries(lbm3d_tgv3d_case PUBLIC AMReX::amrex_3d)
+        setup_target_for_cuda_compilation(lbm3d_tgv3d_case)
 
-    add_library(lbm3d_square_duct_case STATIC
-        Benchmarks/SquareDuct/PreprocessCase.cpp)
-    target_include_directories(lbm3d_square_duct_case PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/SquareDuct
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-    target_link_libraries(lbm3d_square_duct_case PUBLIC AMReX::amrex_3d)
-    setup_target_for_cuda_compilation(lbm3d_square_duct_case)
-
-    add_executable(lbm3d_preprocess Source/Preprocess/preprocess.cpp)
-    target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio
-        lbm3d_tgv3d_case lbm3d_square_duct_case)
+        add_library(lbm3d_square_duct_case STATIC
+            Benchmarks/SquareDuct/PreprocessCase.cpp)
+        target_include_directories(lbm3d_square_duct_case PUBLIC
+            ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/SquareDuct
+            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+        target_link_libraries(lbm3d_square_duct_case PUBLIC AMReX::amrex_3d)
+        setup_target_for_cuda_compilation(lbm3d_square_duct_case)
+        target_link_libraries(lbm3d_preprocess PRIVATE
+            lbm3d_tgv3d_case lbm3d_square_duct_case)
+    endif ()
     setup_target_for_cuda_compilation(lbm3d_preprocess)
     install(TARGETS lbm3d_preprocess
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

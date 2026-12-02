@@ -1,9 +1,12 @@
 #include "CasePackage.H"
 
+#include <InitialMacroWriter.H>
+#include <UniformCase.H>
+
+#if LBM_HAS_BENCHMARK_CASES
 #include <SquareDuctCase.H>
 #include <TGVCase.H>
-#include <InitialMacroWriter.H>
-#include <PreprocessCase.H>
+#endif
 
 #include <AMReX.H>
 #include <AMReX_AmrMesh.H>
@@ -47,14 +50,21 @@ int main(int argc, char* argv[]) {
     std::string kind;
     amrex::ParmParse("case").get("kind", kind);
     lbm3d::PreprocessCase preprocess_case;
-    if (kind == "tgv") {
+    if (kind == "uniform") {
+      preprocess_case = lbm3d::MakeUniformCase();
+#if LBM_HAS_BENCHMARK_CASES
+    } else if (kind == "tgv") {
       preprocess_case = tgv3d::MakePreprocessCase();
     } else if (kind == "square_duct") {
       preprocess_case = square_duct::MakePreprocessCase();
+#endif
     } else {
-      amrex::Abort("case.kind supports tgv or square_duct.");
+#if LBM_HAS_BENCHMARK_CASES
+      amrex::Abort("case.kind supports uniform, tgv or square_duct.");
+#else
+      amrex::Abort("case.kind supports uniform.");
+#endif
     }
-
     InitialGrid grid;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(grid.IsSingleLevel(),
                                      "Case packages support amr.max_level=0.");

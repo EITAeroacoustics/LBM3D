@@ -12,42 +12,17 @@ namespace tgv3d {
 lbm3d::PreprocessCase MakePreprocessCase() {
   lbm3d::PreprocessCase preprocess_case;
   amrex::ParmParse case_pp("case");
-  int initial_field = 1;
-  case_pp.query("initial_field", initial_field);
-  if (initial_field == 0) {
-    lbm3d::MacroscopicState uniform{1.0, 0.0, 0.0, 0.0};
-    case_pp.query("rho", uniform.rho);
-    case_pp.query("ux", uniform.ux);
-    case_pp.query("uy", uniform.uy);
-    case_pp.query("uz", uniform.uz);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::isfinite(uniform.rho) && uniform.rho > 0.0 &&
-            std::isfinite(uniform.ux) && std::isfinite(uniform.uy) &&
-            std::isfinite(uniform.uz),
-        "Uniform initial density must be positive and all fields finite.");
-    preprocess_case.initial_condition =
-        [uniform](lbm3d::InitialMacroWriter& writer) {
-          writer.Fill([uniform] AMREX_GPU_DEVICE(int, int, int) noexcept {
-            return uniform;
-          });
-        };
-  } else if (initial_field == 1) {
-    amrex::Real u0 = 0.02;
-    amrex::ParmParse("tgv").query("U0", u0);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(u0),
-                                     "tgv.U0 must be finite.");
-    preprocess_case.initial_condition =
-        [u0](lbm3d::InitialMacroWriter& writer) {
-          auto const problo = writer.Geom().ProbLoArray();
-          auto const probhi = writer.Geom().ProbHiArray();
-          auto const dx = writer.Geom().CellSizeArray();
-          writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-            return tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
-          });
-        };
-  } else {
-    amrex::Abort("case.initial_field supports only 0 (uniform) or 1 (TGV).");
-  }
+  amrex::Real u0 = 0.02;
+  amrex::ParmParse("tgv").query("U0", u0);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(u0), "tgv.U0 must be finite.");
+  preprocess_case.initial_condition = [u0](lbm3d::InitialMacroWriter& writer) {
+    auto const problo = writer.Geom().ProbLoArray();
+    auto const probhi = writer.Geom().ProbHiArray();
+    auto const dx = writer.Geom().CellSizeArray();
+    writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+      return tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
+    });
+  };
 
   int body_force = 0;
   case_pp.query("body_force", body_force);
