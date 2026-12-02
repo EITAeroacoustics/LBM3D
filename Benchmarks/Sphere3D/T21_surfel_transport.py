@@ -16,13 +16,15 @@ CY = (0, 0, 0, 1, -1, 0, 0, 1, -1, -1, 1, 0, 0, 0, 0, 1, -1, 1, -1)
 CZ = (0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, -1, -1, 1, 1, -1, -1, 1)
 OPPOSITE = (0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17)
 TOLERANCE = 1.0e-9
+Cell = tuple[int, int, int]
+DirectionalSupports = tuple[int, list[tuple[Cell, float]]]
 
 
-def check_transport(package: Path, cells_per_axis: int) -> tuple[int, float]:
-    fluid_volume: dict[tuple[int, int, int], float] = {}
-    swept_volume: defaultdict[tuple[tuple[int, int, int], int], float] = defaultdict(
-        float
-    )
+def load_transport(
+    package: Path,
+) -> tuple[dict[Cell, float], list[DirectionalSupports], int]:
+    fluid_volume: dict[Cell, float] = {}
+    directions: list[DirectionalSupports] = []
     active_boxes = 0
     for box_file in sorted((package / "Surfels").glob("Box_*")):
         lines = iter(box_file.read_text().splitlines())
@@ -42,10 +44,22 @@ def check_transport(package: Path, cells_per_axis: int) -> tuple[int, float]:
             record = next(lines).split()
             direction = int(record[4])
             support_count = int(record[12])
+            supports: list[tuple[Cell, float]] = []
             for _ in range(support_count):
                 overlap = next(lines).split()
                 source = tuple(int(value) for value in overlap[:3])
-                swept_volume[(source, direction)] += float(overlap[3])
+                supports.append((source, float(overlap[3])))
+            directions.append((direction, supports))
+
+    return fluid_volume, directions, active_boxes
+
+
+def check_transport(package: Path, cells_per_axis: int) -> tuple[int, float]:
+    fluid_volume, directions, active_boxes = load_transport(package)
+    swept_volume: defaultdict[tuple[Cell, int], float] = defaultdict(float)
+    for direction, supports in directions:
+        for source, volume in supports:
+            swept_volume[(source, direction)] += volume
 
     if active_boxes < 2:
         raise ValueError("Surfel geometry did not cross grid boxes")

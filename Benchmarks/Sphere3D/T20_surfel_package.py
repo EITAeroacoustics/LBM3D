@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 from T21_surfel_transport import check_transport
+from T22_surfel_step import check_step
 
 
 SUMMARY = re.compile(
@@ -92,6 +93,12 @@ def main() -> None:
             f"writer={writer_ranks} active_boxes={active_boxes} "
             f"max_balance_residual={balance_residual:.3e}"
         )
+        if writer_ranks == 1:
+            mass_residual, momentum_residual = check_step(package, 24)
+            print(
+                f"writer=1 dynamic_mass_residual={mass_residual:.3e} "
+                f"dynamic_momentum_residual={momentum_residual:.3e}"
+            )
         for reader_ranks in [1, 2, 4]:
             output = run(
                 reader_ranks,
@@ -155,6 +162,11 @@ def main() -> None:
     print(
         f"offset_sphere active_boxes={active_boxes} "
         f"max_balance_residual={balance_residual:.3e}"
+    )
+    mass_residual, momentum_residual = check_step(offset_package, 24)
+    print(
+        f"offset_sphere dynamic_mass_residual={mass_residual:.3e} "
+        f"dynamic_momentum_residual={momentum_residual:.3e}"
     )
 
 
