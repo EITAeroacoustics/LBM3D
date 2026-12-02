@@ -14,6 +14,7 @@
 namespace lbm3d {
 
 class HaloExchange;
+class WallBoundary;
 
 class LBM3D : private amrex::AmrMesh {
 public:
@@ -56,7 +57,7 @@ private:
                                amrex::DistributionMapping const& dm) override;
 
   ProblemInit m_problem_init;
-  BoundaryCondition m_boundary;
+  BoundaryConditions m_boundary;
 
   bool m_initialized = false;
   int m_step = 0;
@@ -71,6 +72,7 @@ private:
   amrex::GpuArray<int, d3q19::ndir> m_opposite{};
 
   std::unique_ptr<HaloExchange> m_halo_exchange;
+  std::unique_ptr<WallBoundary> m_wall_boundary;
 
   static constexpr int nghost = 1;
 };

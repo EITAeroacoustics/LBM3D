@@ -1,0 +1,40 @@
+#ifndef LBM3D_WALL_BOUNDARY_H_
+#define LBM3D_WALL_BOUNDARY_H_
+
+#include <AMReX_Box.H>
+#include <AMReX_GpuContainers.H>
+
+#include "Distribution.H"
+#include "Problem.H"
+
+#include <vector>
+
+namespace lbm3d {
+
+// Stationary half-way bounce-back on physical faces. HaloExchange owns only
+// inter-box and periodic exchange; this plan owns links crossing a wall.
+class WallBoundary {
+public:
+  WallBoundary(DistributionFab& distribution, amrex::Box const& domain,
+               BoundaryConditions const& boundary);
+
+  // Apply after HaloExchange::Finish. Even AA copies valid -> wall ghost;
+  // odd AA copies wall ghost -> valid. The stored population is copied exactly.
+  void Apply(bool even);
+
+private:
+  DistributionFab& m_distribution;
+  std::vector<std::vector<amrex::Box>> m_wall_cells;
+  amrex::GpuArray<int, 3> m_domain_lo{};
+  amrex::GpuArray<int, 3> m_domain_hi{};
+  amrex::GpuArray<int, 3> m_wall_lo{};
+  amrex::GpuArray<int, 3> m_wall_hi{};
+  amrex::GpuArray<int, d3q19::ndir> m_cx{};
+  amrex::GpuArray<int, d3q19::ndir> m_cy{};
+  amrex::GpuArray<int, d3q19::ndir> m_cz{};
+  amrex::GpuArray<int, d3q19::ndir> m_opposite{};
+};
+
+} // namespace lbm3d
+
+#endif

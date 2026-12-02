@@ -1,5 +1,6 @@
 #include "LBM3D.H"
 #include "HaloExchange.H"
+#include "WallBoundary.H"
 
 #include <AMReX_ParmParse.H>
 #include <AMReX_ParReduce.H>
@@ -21,17 +22,19 @@ LBM3D::LBM3D(Problem problem)
       "Problem initialization callback is required.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
                                    "LBM3D requires amr.max_level=0.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_boundary == BoundaryCondition::Periodic,
-      "LBM3D currently supports only periodic boundary conditions.");
-
   Real nu;
   ParmParse("physics").get("nu", nu);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(nu) && nu > Real(0.0),
                                    "physics.nu must be finite and positive.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      geom[0].isAllPeriodic(),
-      "Periodic boundary requires geometry.is_periodic = 1 1 1.");
+  for (int d = 0; d < 3; ++d) {
+    bool const periodic = m_boundary.lo[d] == BoundaryCondition::Periodic;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        periodic == (m_boundary.hi[d] == BoundaryCondition::Periodic),
+        "Periodic boundary conditions must be paired on each axis.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        periodic == geom[0].isPeriodic(d),
+        "Problem boundary conditions must match geometry.is_periodic.");
+  }
   auto const cell_size = geom[0].CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&

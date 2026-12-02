@@ -1,6 +1,7 @@
 #include "LBM3D.H"
 
 #include "HaloExchange.H"
+#include "WallBoundary.H"
 
 #include <AMReX_Gpu.H>
 #include <AMReX_Math.H>
@@ -85,11 +86,20 @@ void LBM3D::MakeNewLevelFromScratch(int lev, Real, const BoxArray& ba,
                  << " f_bytes=" << sizeof(Population)
                  << " f_representation=" << populationRepresentation
                  << " macro_ncomp=0 macro_ngrow=0\n";
-  switch (m_boundary) {
-  case BoundaryCondition::Periodic:
-    m_halo_exchange = std::make_unique<HaloExchange>(
-        m_distribution, Periodicity(Geom(lev).Domain().size()));
-    break;
+  IntVect period(0);
+  bool has_wall = false;
+  for (int d = 0; d < 3; ++d) {
+    if (m_boundary.lo[d] == BoundaryCondition::Periodic) {
+      period[d] = Geom(lev).Domain().length(d);
+    } else {
+      has_wall = true;
+    }
+  }
+  m_halo_exchange =
+      std::make_unique<HaloExchange>(m_distribution, Periodicity(period));
+  if (has_wall) {
+    m_wall_boundary = std::make_unique<WallBoundary>(
+        m_distribution, Geom(lev).Domain(), m_boundary);
   }
   InitialStateWriter writer(m_distribution, Geom(lev));
   m_problem_init(writer);

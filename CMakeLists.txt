@@ -29,6 +29,7 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AdvanceAA.cpp
+    Source/LBM3D/WallBoundary.cpp
     Source/LBM3D/HaloExchange.cpp)
 add_library(LBM3D::solver ALIAS lbm3d_solver)
 set_target_properties(lbm3d_solver PROPERTIES EXPORT_NAME solver)
@@ -80,6 +81,11 @@ add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Tests/Core/lifecycle_contract.cpp)
 target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
+
+add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
+    Tests/Core/wall_boundary_contract.cpp)
+target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
 if (LBM_BUILD_TGV)
     option(LBM_TIMING "Measure synchronized solver steps 11-60" OFF)

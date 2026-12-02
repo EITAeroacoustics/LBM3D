@@ -1,5 +1,6 @@
 #include "LBM3D.H"
 #include "HaloExchange.H"
+#include "WallBoundary.H"
 
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_GpuDevice.H>
@@ -137,6 +138,9 @@ void LBM3D::AdvanceAA() {
     }
     collide_region(false);
     m_halo_exchange->Finish(interior_stream_count);
+    if (m_wall_boundary) {
+      m_wall_boundary->Apply(even);
+    }
     return;
   }
   if (even) {
@@ -151,6 +155,9 @@ void LBM3D::AdvanceAA() {
     m_halo_exchange->BeginScatterAA();
   }
   m_halo_exchange->Finish();
+  if (m_wall_boundary) {
+    m_wall_boundary->Apply(even);
+  }
 }
 
 } // namespace lbm3d

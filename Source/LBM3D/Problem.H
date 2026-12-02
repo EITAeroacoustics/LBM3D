@@ -9,6 +9,7 @@
 #include "Distribution.H"
 #include "Equilibrium.H"
 
+#include <array>
 #include <functional>
 
 namespace lbm3d {
@@ -66,13 +67,22 @@ private:
 // Host callback chooses the case's GPU callable initial macro field.
 using ProblemInit = std::function<void(InitialStateWriter&)>;
 
-// The case selects a boundary condition; the solver implements and validates
-// only the boundary conditions supported by its current AA advance.
-enum class BoundaryCondition { Periodic };
+// Periodicity is paired across an axis. A wall is stationary half-way
+// bounce-back at either physical face.
+enum class BoundaryCondition { Periodic, NoSlipWall };
+
+struct BoundaryConditions {
+  std::array<BoundaryCondition, 3> lo{BoundaryCondition::Periodic,
+                                      BoundaryCondition::Periodic,
+                                      BoundaryCondition::Periodic};
+  std::array<BoundaryCondition, 3> hi{BoundaryCondition::Periodic,
+                                      BoundaryCondition::Periodic,
+                                      BoundaryCondition::Periodic};
+};
 
 struct Problem {
   ProblemInit initialize;
-  BoundaryCondition boundary = BoundaryCondition::Periodic;
+  BoundaryConditions boundary;
 };
 
 } // namespace lbm3d

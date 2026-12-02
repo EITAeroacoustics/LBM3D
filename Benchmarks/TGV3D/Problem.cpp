@@ -20,7 +20,6 @@ lbm3d::Problem MakeProblem() {
       return tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
     });
   };
-  problem.boundary = lbm3d::BoundaryCondition::Periodic;
   return problem;
 }
 
