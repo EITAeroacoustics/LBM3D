@@ -63,7 +63,9 @@ void RunDiagnostics::AfterStep(LBM3D const& solver) {
 }
 
 void RunDiagnostics::Finish(LBM3D const& solver) {
-  if (m_metrics_interval > 0 && solver.Step() != m_last_metrics_step) {
+  if (m_metrics_interval == 0) {
+    ValidateFinalState(solver);
+  } else if (solver.Step() != m_last_metrics_step) {
     PrintStateMetrics(solver);
   }
   if (m_field_summary) {

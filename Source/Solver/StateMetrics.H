@@ -8,6 +8,7 @@ class LBM3D;
 namespace lbm3d {
 
 void PrintStateMetrics(LBM3D const& solver);
+void ValidateFinalState(LBM3D const& solver);
 
 } // namespace lbm3d
 

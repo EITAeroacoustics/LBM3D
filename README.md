@@ -11,7 +11,7 @@ LBM3D 是面向三维低马赫流动研究的 CUDA/MPI 求解器。AMReX 管理�
 | AA 多卡正确性 | 128³ TGV 在第 10／11 步的有效区 19 个存储分量于 1／2／4 卡间逐字节一致；核心运行控制、长程稳定性和 CUDA 内存检查也已通过各自的专项门槛。[核心交付核查](Tests/core_validation_20261201.json) |
 | 单卡容量 | 2026-11-30 在 V100 32 GB、`amrex.the_arena_init_size=0` 下，`max_grid_size=64` 通过 720³，`max_grid_size=128` 通过 744³；各包含 10 步试算和 100 步持续运行。容量数值对应记录中的版本、设备与配置。[容量记录](Benchmarks/TGV3D/capacity_limits_20261130.json) |
 | 多卡扩展 | 方管 `N=256` 的指定工作站测试中，2／4 卡强扩展效率为 94.97%／90.84%，弱扩展效率为 91.47%／91.51%；计时只覆盖 10 步预热后的 50 步推进。[扩展记录](Benchmarks/SquareDuctScaling/scaling_20261202.json) |
-| 核心复用 | 已安装 `LBM3D::solver` 静态库，并从源码树外构建、运行独立案例；案例不需要编入求解器核心。[核心交付核查](Tests/core_validation_20261201.json) |
+| 核心与案例包复用 | 已安装 `LBM3D::solver` 和 `LBM3D::caseio` 静态库，并从源码树外构建、运行独立求解器与并行前处理案例。[核心交付核查](Tests/core_validation_20261201.json)、[CaseIO 复用回归](Tests/review_fixes_validation_20261203.json) |
 
 ## 当前程序能力
 

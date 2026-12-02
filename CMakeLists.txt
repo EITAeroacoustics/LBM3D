@@ -51,9 +51,12 @@ target_include_directories(lbm3d_solver
 setup_target_for_cuda_compilation(lbm3d_solver)
 
 add_library(lbm3d_caseio STATIC Source/CaseIO/CasePackage.cpp)
+add_library(LBM3D::caseio ALIAS lbm3d_caseio)
+set_target_properties(lbm3d_caseio PROPERTIES EXPORT_NAME caseio)
 target_include_directories(lbm3d_caseio PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
@@ -73,7 +76,7 @@ endif ()
 setup_target_for_cuda_compilation(lbm3d)
 install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-install(TARGETS lbm3d_solver EXPORT LBM3DTargets
+install(TARGETS lbm3d_solver lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
@@ -89,6 +92,9 @@ install(FILES
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/CaseDefinition.H
+    Source/CaseIO/CasePackage.H
+    Source/Preprocess/InitialMacroWriter.H
+    Source/Preprocess/PreprocessCase.H
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 install(EXPORT LBM3DTargets
     FILE LBM3DTargets.cmake
@@ -115,9 +121,20 @@ setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp
-    Source/Solver/SolverInput.cpp)
+    Source/Solver/SolverInput.cpp
+    Source/Solver/StateStream.cpp)
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
+
+add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
+    Tests/Core/final_state_contract.cpp
+    Source/Solver/RunDiagnostics.cpp
+    Source/Solver/StateMetrics.cpp
+    Source/Solver/StateSummary.cpp
+    Source/Solver/SamplePlane.cpp)
+target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_solver)
+target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
+setup_target_for_cuda_compilation(lbm3d_final_state_contract)
 
 if (LBM_BUILD_PREPROCESS)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)

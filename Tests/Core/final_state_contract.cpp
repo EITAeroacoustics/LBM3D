@@ -1,0 +1,55 @@
+#include "TestMesh.H"
+
+#include <InitialStateWriter.H>
+#include <LBM3D.H>
+#include <RunDiagnostics.H>
+
+#include <AMReX.H>
+#include <AMReX_GpuLaunch.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_ParmParse.H>
+
+#include <limits>
+#include <string>
+#include <utility>
+
+int main(int argc, char* argv[]) {
+  amrex::Initialize(argc, argv);
+  {
+    std::string mode;
+    amrex::ParmParse("test").get("mode", mode);
+    auto mesh = ReadTestMesh();
+    lbm3d::CaseDefinition definition;
+    definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
+      writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+        return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
+      });
+    };
+    lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry, mesh.info);
+    solver.InitData();
+    solver.AdvanceOneStep();
+    if (mode == "nonfinite") {
+      // Inject a bad completed state through the test fixture only.
+      auto& distribution =
+          const_cast<lbm3d::DistributionFab&>(solver.DistributionState());
+      for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+        amrex::IntVect const cell(0);
+        if (!mfi.validbox().contains(cell)) {
+          continue;
+        }
+        auto const state = distribution[mfi].array();
+        lbm3d::Population const invalid =
+            std::numeric_limits<lbm3d::Population>::quiet_NaN();
+        amrex::ParallelFor(amrex::Box(cell, cell),
+                           [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                             state(i, j, k, 0) = invalid;
+                           });
+      }
+    } else {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(mode == "valid", "Unknown test mode.");
+    }
+    lbm3d::RunDiagnostics diagnostics;
+    diagnostics.Finish(solver);
+  }
+  amrex::Finalize();
+}

@@ -86,17 +86,14 @@ private:
   struct Plan {
     bool serial_local = false;
     bool serial_recv = false;
-    bool reverse_local_separate = false;
     amrex::Long send_count = 0;
     amrex::Long recv_count = 0;
     std::vector<Segment> local;
-    std::vector<Segment> reverse_local;
     std::vector<Segment> send;
     std::vector<Segment> recv;
     std::vector<Peer> send_peers;
     std::vector<Peer> recv_peers;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> local_tags;
-    amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> reverse_local_tags;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> send_tags;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> recv_tags;
   };

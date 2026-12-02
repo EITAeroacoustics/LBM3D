@@ -46,6 +46,8 @@ python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
 
 P1 FP64 的冻结标量与紧凑字段记录在 [reference_p1_fp64.json](reference_p1_fp64.json)，当时的矩阵配置保存在 [test_config.json](test_config.json)。旧版直接案例入口与其测试驱动已从当前构建删除；需要原样复现 P1 时检出记录中的历史提交。当前求解器的历史混合精度专项脚本 `T07_dns_re1600.py` 与 `T09_128_bitwise.py` 已改为调用前处理和通用求解器，日常测试不运行它们。
 
+`inputs_dns_re1600_128/256/512` 的文件哈希是历史验收的一部分，因此原件保持不变。其中的 `lbm3d.mass_check_interval` 和 `lbm3d.tgv_metrics_interval` 已不被现行求解器读取；专项脚本运行时会显式设置 `lbm3d.metrics_interval`。手工运行这些输入时，也应在求解器命令行显式设置现行诊断参数，不能把旧两项视为已启用的检查。
+
 Re=1600 全周期 TGV 已与公开的 [512³ 谱方法 DNS 表](https://cfd.ku.edu/hiocfd/spectral_Re1600_512.gdiag)比较。128³／256³／512³ 的动能相对 RMS 分别为 0.490%／0.244%／0.0216%；耗散 RMS 占 DNS 峰值分别为 2.029%／1.213%／0.2245%。完整输入、标量误差、日志哈希与判据见 [DNS 验收记录](dns_re1600_mixed_20261130.json)，线图见 [PNG](dns_re1600_mixed_20261130.png) 和 [PDF](dns_re1600_mixed_20261130.pdf)。该结果只覆盖记录中的 TGV 工况。
 
 早期通信重叠、GPU-aware MPI 和旧 TGV 扩展实验未成为当前验收门槛，其逐次运行 JSON 已从现行树移除，可从 Git 提交 `a89dafd` 查看。当前代码保持 `HaloExchange::Begin/Finish`；现行强弱扩展记录见 [SquareDuctScaling](../SquareDuctScaling/README.md)。历史结果对应当时的源码和环境，不代表新构建的测试结果。

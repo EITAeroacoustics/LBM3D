@@ -2,10 +2,7 @@
 
 #include <AMReX.H>
 #include <AMReX_GpuContainers.H>
-#include <AMReX_Gpu.H>
-#include <AMReX_MFIter.H>
 #include <AMReX_ParReduce.H>
-#include <AMReX_ParallelContext.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -14,10 +11,10 @@
 #include <LBM3D.H>
 #include <InitialStateWriter.H>
 #include <SolverInput.H>
+#include <StateStream.H>
 
 #include <cmath>
-#include <cstdint>
-#include <cstring>
+#include <cstdlib>
 #include <string>
 
 namespace {
@@ -88,45 +85,6 @@ amrex::Real PhysicalMass(lbm3d::LBM3D const& solver) {
   return mass;
 }
 
-std::uint64_t FieldFingerprint(lbm3d::DistributionFab const& f) {
-  std::uint64_t local = 0;
-  for (amrex::MFIter mfi(f, false); mfi.isValid(); ++mfi) {
-    auto const& fab = f[mfi];
-    auto const& full = fab.box();
-    auto const& valid = mfi.validbox();
-    std::size_t const cells = static_cast<std::size_t>(full.numPts());
-    amrex::Gpu::PinnedVector<lbm3d::Population> host(cells * f.nComp());
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, fab.dataPtr(),
-                     fab.dataPtr() + host.size(), host.begin());
-    amrex::Gpu::streamSynchronizeAll();
-    std::uint64_t hash = 14695981039346656037ULL;
-    hash = (hash ^ static_cast<std::uint64_t>(mfi.index())) * 1099511628211ULL;
-    for (int q = 0; q < f.nComp(); ++q) {
-      for (int k = valid.smallEnd(2); k <= valid.bigEnd(2); ++k) {
-        for (int j = valid.smallEnd(1); j <= valid.bigEnd(1); ++j) {
-          for (int i = valid.smallEnd(0); i <= valid.bigEnd(0); ++i) {
-            std::size_t const index =
-                static_cast<std::size_t>(q) * cells +
-                static_cast<std::size_t>(k - full.smallEnd(2)) *
-                    full.length(1) * full.length(0) +
-                static_cast<std::size_t>(j - full.smallEnd(1)) *
-                    full.length(0) +
-                static_cast<std::size_t>(i - full.smallEnd(0));
-            std::uint64_t bits = 0;
-            std::memcpy(&bits, &host[index], sizeof(lbm3d::Population));
-            hash = (hash ^ bits) * 1099511628211ULL;
-          }
-        }
-      }
-    }
-    local ^= hash;
-  }
-  std::uint64_t global = 0;
-  MPI_Allreduce(&local, &global, 1, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelContext::CommunicatorSub());
-  return global;
-}
-
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -184,10 +142,11 @@ int main(int argc, char* argv[]) {
           std::isfinite(physical_mass) &&
               std::abs(physical_mass - mass) / initial_mass < 1.e-8,
           "Physical populations must agree with AA storage mass.");
-      if (step == 1 || step == 2 || step == 10 || step == 11) {
-        amrex::Print() << "WALL_FIELD_HASH scenario=" << scenario
-                       << " step=" << step << " value="
-                       << FieldFingerprint(solver.DistributionState()) << '\n';
+      if ((step == 1 || step == 2 || step == 10 || step == 11) &&
+          std::getenv("LBM_FIELD_FIFO") != nullptr) {
+        lbm3d::StreamStateToFifo(solver);
+        amrex::Print() << "WALL_FIELD_STREAM scenario=" << scenario
+                       << " step=" << step << '\n';
       }
     }
   }

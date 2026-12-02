@@ -7,6 +7,10 @@
 
 #include <D3Q19.H>
 
+#ifdef BL_USE_TEAM
+#error "LBM3D HaloExchange does not support AMReX MPI teams."
+#endif
+
 using namespace amrex;
 
 namespace lbm3d::detail {
@@ -74,11 +78,7 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
                              Periodicity const& periodicity) {
   auto const& fb = f.getFB(IntVect(1), periodicity);
   auto const& boxes = f.boxArray();
-  auto const& distribution = f.DistributionMap();
   Long local_count = 0;
-#ifdef BL_USE_TEAM
-  Long reverse_local_count = 0;
-#endif
   Long send_count = 0;
   Long recv_count = 0;
   plan.serial_local = !fb.m_threadsafe_loc;
@@ -87,26 +87,9 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
   Long generic_send_count = 0;
   Long generic_recv_count = 0;
   for (auto const& tag : *fb.m_LocTags) {
-    // AMReX team members share local tags, but each rank writes its own FABs.
-    if (distribution[tag.dstIndex] != ParallelDescriptor::MyProc()) {
-      continue;
-    }
     generic_local_count += tag.dbox.numPts() * f.nComp();
     AddTag(plan.local, tag, boxes[tag.dstIndex], local_count);
   }
-#ifdef BL_USE_TEAM
-  // Forward copies write each rank's ghost FABs. The AA reverse copy writes
-  // the original source valid FABs, which may belong to another team rank.
-  plan.reverse_local_separate = ParallelDescriptor::TeamSize() > 1;
-  if (plan.reverse_local_separate) {
-    for (auto const& tag : *fb.m_LocTags) {
-      if (distribution[tag.srcIndex] == ParallelDescriptor::MyProc()) {
-        AddTag(plan.reverse_local, tag, boxes[tag.dstIndex],
-               reverse_local_count);
-      }
-    }
-  }
-#endif
   for (auto const& [rank, tags] : *fb.m_SndTags) {
     Peer peer{rank, send_count, 0};
     for (auto const& tag : tags) {
@@ -133,7 +116,6 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
   CheckReverseTargets(plan, f);
 
   PrepareTags(f, plan.local, plan.local_tags, TagUsage::Local);
-  PrepareTags(f, plan.reverse_local, plan.reverse_local_tags, TagUsage::Local);
   PrepareTags(f, plan.send, plan.send_tags, TagUsage::Send);
   PrepareTags(f, plan.recv, plan.recv_tags, TagUsage::Receive);
   plan.send_count = send_count;
@@ -176,7 +158,7 @@ void HaloExchange::CheckReverseTargets(Plan const& plan,
       same_population.push_back(target);
     }
   };
-  check(plan.reverse_local_separate ? plan.reverse_local : plan.local);
+  check(plan.local);
   check(plan.send);
 }
 
@@ -215,7 +197,6 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
   auto const& outgoing = even ? plan.send : plan.recv;
   for (auto const& segment : outgoing) {
     int const box_index = even ? segment.tag.srcIndex : segment.tag.dstIndex;
-    // A team-shared FAB is produced by its owner, not by this rank.
     if (distribution[box_index] != ParallelDescriptor::MyProc()) {
       continue;
     }
@@ -326,12 +307,6 @@ void HaloExchange::Begin(bool reverse) {
   auto& outgoing_host_buffer =
       reverse ? m_recv_host_buffer : m_send_host_buffer;
 
-#ifdef BL_USE_TEAM
-  if (ParallelDescriptor::TeamSize() > 1) {
-    Gpu::streamSynchronize();
-    ParallelDescriptor::MyTeam().MemoryBarrier();
-  }
-#endif
   m_tag = ParallelDescriptor::SeqNum();
   MPI_Comm const comm = ParallelContext::CommunicatorSub();
   m_receives.clear();
@@ -402,15 +377,10 @@ void HaloExchange::Finish(int interior_stream_count) {
     Gpu::streamSynchronize();
   }
   Gpu::Device::resetStreamIndex();
-  if (reverse && m_plan.reverse_local_separate) {
-    CopySegments(m_plan.reverse_local, m_plan.reverse_local_tags, nullptr,
-                 HaloOperation::ReverseLocal, false);
-  } else {
-    CopySegments(m_plan.local, m_plan.local_tags, nullptr,
-                 reverse ? HaloOperation::ReverseLocal
-                         : HaloOperation::ForwardLocal,
-                 reverse ? false : m_plan.serial_local);
-  }
+  CopySegments(m_plan.local, m_plan.local_tags, nullptr,
+               reverse ? HaloOperation::ReverseLocal
+                       : HaloOperation::ForwardLocal,
+               reverse ? false : m_plan.serial_local);
   Gpu::streamSynchronizeAll();
   // Local and remote AA destinations may overlap; unpack after local copies.
   Gpu::Device::setStreamIndex(receive_stream);
@@ -423,11 +393,6 @@ void HaloExchange::Finish(int interior_stream_count) {
     send.wait();
   }
   Gpu::streamSynchronizeAll();
-#ifdef BL_USE_TEAM
-  if (ParallelDescriptor::TeamSize() > 1) {
-    ParallelDescriptor::MyTeam().MemoryBarrier();
-  }
-#endif
   m_active = false;
 }
 

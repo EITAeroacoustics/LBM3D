@@ -14,6 +14,35 @@
 
 namespace lbm3d {
 
+void ValidateFinalState(LBM3D const& solver) {
+  auto const& distribution = solver.DistributionState();
+  auto const stored = distribution.const_arrays();
+  auto const physical = solver.MakePhysicalPopulationReader();
+  amrex::Long invalid_cells = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
+      distribution, amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+        amrex::Real populations[d3q19::ndir];
+        physical.ReadCell(stored[box], i, j, k, populations);
+        bool valid = true;
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          valid = valid && amrex::Math::isfinite(populations[q]);
+        }
+        auto const moments = physical.MomentsFrom(populations);
+        valid = valid && amrex::Math::isfinite(moments.rho) &&
+                moments.rho > amrex::Real(0.0) &&
+                amrex::Math::isfinite(moments.ux) &&
+                amrex::Math::isfinite(moments.uy) &&
+                amrex::Math::isfinite(moments.uz);
+        return {valid ? amrex::Long(0) : amrex::Long(1)};
+      });
+  amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      invalid_cells == 0,
+      "Final LBM state has nonfinite populations or invalid density/velocity.");
+}
+
 void PrintStateMetrics(LBM3D const& solver) {
   auto const& f = solver.DistributionState();
   auto const& geom = solver.DomainGeometry();
