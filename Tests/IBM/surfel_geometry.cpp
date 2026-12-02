@@ -1,3 +1,4 @@
+#include "D3Q19.H"
 #include "SurfelGeometry.H"
 
 #include <array>
@@ -11,6 +12,7 @@ using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::SweptSurfelVoxelOverlap;
 using lbm3d::preprocess::Triangle;
 using lbm3d::preprocess::VoxelBox;
+namespace stencil = lbm3d::d3q19;
 
 namespace {
 
@@ -129,4 +131,48 @@ int main() {
   }
   assert(Near(solid_volume, 1.0 / 6.0));
   assert(ConvexSolidVoxelVolume(tetrahedron, xy_neighbor) == 0.0);
+
+  std::vector<lbm3d::preprocess::ClippedSurfel> surfels;
+  for (Triangle const& triangle : tetrahedron) {
+    surfels.push_back(ClipTriangleToVoxel(triangle, unit));
+  }
+  auto voxel_at = [](int i, int j, int k) {
+    return VoxelBox{{double(i), double(j), double(k)},
+                    {double(i + 1), double(j + 1), double(k + 1)}};
+  };
+  auto fluid_volume = [&](int i, int j, int k) {
+    return 1.0 - ConvexSolidVoxelVolume(tetrahedron, voxel_at(i, j, k));
+  };
+  auto hit_volume = [&](int i, int j, int k, int q) {
+    double total = 0.0;
+    for (auto const& surfel : surfels) {
+      double const approach = stencil::cx[q] * surfel.normal[0] +
+                              stencil::cy[q] * surfel.normal[1] +
+                              stencil::cz[q] * surfel.normal[2];
+      if (approach < 0.0) {
+        total += SweptSurfelVoxelOverlap(surfel,
+                                         Point3{-double(stencil::cx[q]),
+                                                -double(stencil::cy[q]),
+                                                -double(stencil::cz[q])},
+                                         voxel_at(i, j, k));
+      }
+    }
+    return total;
+  };
+  for (int i = 0; i <= 1; ++i) {
+    for (int j = 0; j <= 1; ++j) {
+      for (int k = 0; k <= 1; ++k) {
+        for (int q = 1; q < lbm3d::d3q19::ndir; ++q) {
+          int const source_i = i - lbm3d::d3q19::cx[q];
+          int const source_j = j - lbm3d::d3q19::cy[q];
+          int const source_k = k - lbm3d::d3q19::cz[q];
+          double const direct = fluid_volume(source_i, source_j, source_k) -
+                                hit_volume(source_i, source_j, source_k, q);
+          double const bounced = hit_volume(i, j, k, lbm3d::d3q19::opposite[q]);
+          assert(direct >= -1.0e-12);
+          assert(Near(direct + bounced, fluid_volume(i, j, k)));
+        }
+      }
+    }
+  }
 }
