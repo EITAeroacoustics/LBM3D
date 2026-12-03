@@ -44,6 +44,7 @@ BLOCK_EDGE = 4
 BUFFER_CELLS = 2
 EXPECTED_CENTER = (96.0, 96.0, 96.0)
 EXPECTED_RADIUS = 6.0
+EXPECTED_DOMAIN = (0.0, 384.0, 0.0, 192.0, 0.0, 192.0)
 
 
 def sha256_file(path: Path) -> str:
@@ -113,7 +114,49 @@ def level_counts(levels: list[list[Box]]) -> list[int]:
     ]
 
 
-def source_case(package: Path) -> tuple[Path, Path, int, float, list[list[Box]]]:
+def check_reviewed_physics(values: dict[str, str], header: list[str]) -> None:
+    velocity = tuple(float(values.get(f"sphere.u{axis}", "0")) for axis in "xyz")
+    if (
+        tuple(map(int, values["geometry.is_periodic"].split())) != (0, 1, 1)
+        or values.get("sphere.inlet_outlet") != "1"
+        or velocity != (0.1, 0.0, 0.0)
+        or float(values.get("sphere.outlet_density", "1")) != 1.0
+        or int(values["sphere.sponge_width_cells"]) != 12
+        or float(values["sphere.wake_perturbation_amplitude"]) != 0.01
+    ):
+        raise ValueError("Support source is not the reviewed D96 Re=250 sphere case")
+    if (
+        len(header) < 7
+        or tuple(map(int, header[2].split())) != (2, 3, 0, 0, 0, 0)
+        or tuple(map(float, header[3].split())) != (0.0, 0.0, 0.0)
+        or tuple(map(float, header[4].split())) != (1.0, *velocity, 1.0)
+        or int(header[5]) != 12
+        or tuple(map(float, header[6].split())) != EXPECTED_DOMAIN
+    ):
+        raise ValueError("Completed Header differs from reviewed sphere boundaries")
+
+
+def record_fingerprints(
+    package: Path, paths_by_type: dict[str, list[Path]]
+) -> dict[str, dict[str, int | str]]:
+    fingerprints = {}
+    for label, paths in paths_by_type.items():
+        digest = hashlib.sha256()
+        for path in sorted(
+            paths, key=lambda item: item.relative_to(package).as_posix()
+        ):
+            relative = path.relative_to(package).as_posix()
+            digest.update(relative.encode())
+            digest.update(b"\0")
+            digest.update(sha256_file(path).encode("ascii"))
+            digest.update(b"\n")
+        fingerprints[label] = {"file_count": len(paths), "sha256": digest.hexdigest()}
+    return fingerprints
+
+
+def source_case(
+    package: Path,
+) -> tuple[Path, Path, int, float, list[list[Box]], dict[str, list[Path]]]:
     package = package.resolve(strict=True)
     if (package / "Complete").read_text().strip() != "LBM3D_CASE_V13":
         raise ValueError("Support source must be a completed V13 package")
@@ -139,29 +182,36 @@ def source_case(package: Path) -> tuple[Path, Path, int, float, list[list[Box]]]
         or values["sphere.subdivisions"] != "5"
     ):
         raise ValueError("Support source is not the reviewed D96 sphere geometry")
+    check_reviewed_physics(values, header)
     if header[-2:] != [str(finest), "1"]:
         raise ValueError("Completed Header does not match the finest V13 level")
     levels = read_layout(layout, finest + 1)
+    record_paths = {}
     for level, boxes in enumerate(levels):
-        exact_surfel_paths(package, level, len(boxes))
-    exact_box_paths(
+        record_paths[f"L{level}_surfels"] = exact_surfel_paths(
+            package, level, len(boxes)
+        )
+    record_paths[f"L{finest}_transport"] = exact_box_paths(
         package / "ReflectedTransport" / f"Level_{finest}",
         len(levels[-1]),
         f"L{finest} transport",
     )
-    return inputs, layout, finest, 2.0 / (1 << finest), levels
+    return inputs, layout, finest, 2.0 / (1 << finest), levels, record_paths
 
 
 def generate(package: Path, output: Path, max_box_edge: int = 32) -> dict:
     if max_box_edge not in (32, 64):
         raise ValueError("max_box_edge must be 32 or 64")
     package = package.resolve(strict=True)
-    inputs, source_layout, finest, fine_width, source_levels = source_case(package)
+    inputs, source_layout, finest, fine_width, source_levels, record_paths = (
+        source_case(package)
+    )
     valid, guard_centers, cut_cells, records = support_cells(
         package, finest_level=finest, fine_width=fine_width
     )
     if not cut_cells or not records["sources"] or not records["targets"]:
         raise ValueError("Completed package lacks actual cut and transport support")
+    record_snapshot = record_fingerprints(package, record_paths)
     blocks = support_blocks(valid, guard_centers)
     levels = [boxes.copy() for boxes in source_levels[:-1]]
     levels.append(merge_blocks(blocks, BLOCK_EDGE, max_box_edge // BLOCK_EDGE))
@@ -212,6 +262,10 @@ def generate(package: Path, output: Path, max_box_edge: int = 32) -> dict:
         "source_header_sha256": sha256_file(package / "Header"),
         "source_input_sha256": sha256_file(inputs),
         "source_layout_sha256": sha256_file(source_layout),
+        "source_record_fingerprint_format": (
+            "SHA256 of sorted UTF-8 relative path + NUL + content SHA256 hex + newline"
+        ),
+        "source_record_fingerprints": record_snapshot,
         "source_level_cells": source_counts,
         "support_records": records,
         "support_buffer_cells": BUFFER_CELLS,

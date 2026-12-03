@@ -13,6 +13,8 @@ sys.path.insert(0, str(HERE))
 from T38_l4_surface_shell import support_cells  # noqa: E402
 from T41_l5_package_support import required_blocks  # noqa: E402
 from T44_compact_support_shell import (  # noqa: E402
+    check_reviewed_physics,
+    record_fingerprints,
     rewritten_inputs,
     source_case,
     support_blocks,
@@ -21,6 +23,72 @@ from test_l5_package_support import write_package  # noqa: E402
 
 
 class CompactSupportShellTest(unittest.TestCase):
+    def test_reviewed_physics_rejects_changed_inputs_and_header(self) -> None:
+        values = {
+            "geometry.is_periodic": "0 1 1",
+            "sphere.inlet_outlet": "1",
+            "sphere.ux": "0.1",
+            "sphere.sponge_width_cells": "12",
+            "sphere.wake_perturbation_amplitude": "0.01",
+        }
+        header = [
+            "LBM3D_CASE_V13",
+            "dimensionless",
+            "2 3 0 0 0 0",
+            "0 0 0",
+            "1 0.1 0 0 1",
+            "12",
+            "0 384 0 192 0 192",
+        ]
+        check_reviewed_physics(values, header)
+        for key, altered in (
+            ("geometry.is_periodic", "1 1 1"),
+            ("sphere.inlet_outlet", "0"),
+            ("sphere.ux", "0.2"),
+            ("sphere.uy", "0.01"),
+            ("sphere.outlet_density", "1.01"),
+            ("sphere.sponge_width_cells", "10"),
+            ("sphere.wake_perturbation_amplitude", "0.02"),
+        ):
+            with self.subTest(input=key):
+                with self.assertRaisesRegex(ValueError, "Re=250"):
+                    check_reviewed_physics(values | {key: altered}, header)
+        for line, altered in (
+            (2, "0 3 0 0 0 0"),
+            (3, "0.01 0 0"),
+            (4, "1 0.2 0 0 1"),
+            (5, "10"),
+            (6, "0 380 0 192 0 192"),
+        ):
+            with self.subTest(header_line=line):
+                changed = header.copy()
+                changed[line] = altered
+                with self.assertRaisesRegex(ValueError, "Header"):
+                    check_reviewed_physics(values, changed)
+
+    def test_record_fingerprint_tracks_source_records_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            package, _ = write_package(Path(directory))
+            surfel = package / "Level5" / "Surfels" / "Box_0"
+            second_surfel = surfel.with_name("Box_1")
+            second_surfel.write_text("another Surfel box\n")
+            transport = package / "ReflectedTransport" / "Level_5" / "Box_0"
+            paths = {"L5_surfels": [second_surfel, surfel], "L5_transport": [transport]}
+            original = record_fingerprints(package, paths)
+            self.assertEqual(original["L5_surfels"]["file_count"], 2)
+            self.assertEqual(
+                original["L5_surfels"],
+                record_fingerprints(package, {"L5_surfels": [surfel, second_surfel]})[
+                    "L5_surfels"
+                ],
+            )
+            (package / "InitialMacros").write_text("unrelated initial field")
+            self.assertEqual(record_fingerprints(package, paths), original)
+            transport.write_text(transport.read_text() + "changed\n")
+            changed = record_fingerprints(package, paths)
+            self.assertEqual(changed["L5_surfels"], original["L5_surfels"])
+            self.assertNotEqual(changed["L5_transport"], original["L5_transport"])
+
     def test_actual_v13_records_include_direct_and_even_aa_slots(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, _ = write_package(Path(directory))
