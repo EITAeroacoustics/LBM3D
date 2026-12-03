@@ -256,6 +256,15 @@ python3 -m unittest discover -s Benchmarks/RefinedSphere3D \
 
 `manifest.json` 的状态为 `static_candidate_only`。生成器的几何覆盖和父层守护区静态检查不能代替完成包中的 Surfel、源格、目标格、偶步 AA 槽及梯度邻格检查；这些由 `T41_l5_package_support.py` 在前处理完成后核对。完成包、短程 1／2／4 卡整场一致性和物理载荷验收仍需分别执行。新增 L5 后每粗步加权更新量约为既有 L4 的 `8.83` 倍，因此长程用时须先实测短程吞吐再估算。
 
+`T44_compact_support_shell.py` 可在 **T42 宽壳的 V13 案例包写出 `Complete` 之后**，读取实际切割格、Surfel 支撑、正体积源、直接／反射目标、偶步 AA 槽及梯度邻格，以这些支撑格为中心再缓冲两格，生成更紧凑的 L5 静态布局。它保留源包的 L0–L4 盒，四格块对齐，默认最大盒边 32；`--max-box-edge 64` 仅供静态布局比较。脚本使用 T41 的 `required_blocks` 再审计一次覆盖，并递归补齐父层两格。输出同样含 `inputs`、`refinement_layout.txt`、`manifest.json` 和**只有网格、没有流场**的中心截面 VTK。命令如下：
+
+```bash
+python3 Benchmarks/RefinedSphere3D/T44_compact_support_shell.py \
+  /path/to/completed-v13-l5/package /path/to/compact-l5-candidate
+```
+
+这里的“两格”是**实际支撑格之外**的缓冲，不代表球面内外总共仅有两格；真实壳厚由记录、块对齐和父层守护共同决定。新布局仍须重新前处理，随后用 T41 审计新完成包、做 1／2／4 卡短程逐位检查，再作 Re=250 长程物理验收。已完成 L4 包上的纯 CPU 算法试验通过：默认 B4／最大盒边 32 的 L4 为 463,360 格、649 盒，原包为 389,632 格；若最大边设为 64，格数相同、盒数为 520。这说明该算法保证实际支撑外两格，但 L4 当前布局更紧凑，不应以此试验推断 L5 必然减小。
+
 ## L5 单因素敏感性案例准备
 
 `generate_l5_sensitivity_cases.py` 读取 T42 的六层 SAT 四格块候选目录，生成五个仅含布局、输入与哈希清单的变体：`l3_upstream`、`l3_downstream`、`upstream_plus_64`、`downstream_plus_64`、`lateral_period_256`。前两者分别只扩展 L3 局部前、后界面；后三者分别延长入口距离、出口距离或以球心为中心把 y/z 周期宽度从 192 增至 256。球心、球径、Re、速度、球面剖分、扰动公式和 L4/L5 球面附近物理盒位置均保持不变。脚本检查盒不重叠、每层父网格两格守护区及 L5 球面厚度；新增 L3 管段和扩大的域会增加新的初始场采样点，前处理后应以相同物理格心的四分量初态作对照，并对新增点核对原解析扰动公式。
