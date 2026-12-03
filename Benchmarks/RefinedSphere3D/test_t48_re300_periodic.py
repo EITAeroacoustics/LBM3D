@@ -25,7 +25,11 @@ def synthetic_rows(duration: float, amplitude_growth: float = 0.0) -> list[dict]
             {
                 "coarse_step": index + 1,
                 "tstar": time,
-                "cd": 0.656 + 0.0035 * math.sin(2.0 * phase),
+                "cd": (
+                    0.656
+                    + 0.0035 * math.sin(phase + 0.2)
+                    + 0.00035 * math.sin(2.0 * phase)
+                ),
                 "cl_y": 0.055 + amplitude * axis[0] * math.sin(phase),
                 "cl_z": 0.042 + amplitude * axis[1] * math.sin(phase),
             }
@@ -67,6 +71,28 @@ class Re300PeriodTest(unittest.TestCase):
         self.assertAlmostEqual(axis[1], math.sin(0.7), delta=0.01)
         mean = report["mean_lift_and_oscillation"]["mean_lift_vector"]
         self.assertGreater(abs(axis[0] * mean[1] - axis[1] * mean[0]), 0.001)
+        self.assertEqual(
+            report["lift_amplitude_reference_comparison"]["status"],
+            "not_comparable_mean_and_oscillation_axes",
+        )
+        self.assertIsNone(
+            report["relative_reference_difference"]["cl_oscillation_amplitude"]
+        )
+
+    def test_aligned_mean_and_oscillation_axes_can_compare_lift_amplitude(self) -> None:
+        rows = synthetic_rows(60.0)
+        aligned_mean = (0.069 * math.cos(0.7), 0.069 * math.sin(0.7))
+        for row in rows:
+            row["cl_y"] += aligned_mean[0] - 0.055
+            row["cl_z"] += aligned_mean[1] - 0.042
+        report = analyze(result_for(rows), rows)
+        self.assertEqual(
+            report["lift_amplitude_reference_comparison"]["status"],
+            "comparable",
+        )
+        self.assertIsNotNone(
+            report["relative_reference_difference"]["cl_oscillation_amplitude"]
+        )
 
     def test_incomplete_cycle_window_is_not_reported_as_complete(self) -> None:
         rows = synthetic_rows(30.0)
@@ -90,7 +116,11 @@ class Re300PeriodTest(unittest.TestCase):
                 {
                     "coarse_step": index + 1,
                     "tstar": time,
-                    "cd": 0.656 + 0.0035 * math.sin(2.0 * phase),
+                    "cd": (
+                        0.656
+                        + 0.0035 * math.sin(phase)
+                        + 0.00035 * math.sin(2.0 * phase)
+                    ),
                     "cl_y": 0.069 + 0.016 * math.sin(phase),
                     "cl_z": 0.0,
                 }

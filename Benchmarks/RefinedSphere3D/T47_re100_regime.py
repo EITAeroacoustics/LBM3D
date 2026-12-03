@@ -229,6 +229,14 @@ def fluid_fractions(
 def reattachment(
     centerline: list[dict], rear: float, diameter: float, coarse_width: float
 ) -> dict:
+    def contiguous(left: dict, right: dict) -> bool:
+        left_width = coarse_width / (1 << left["level"])
+        right_width = coarse_width / (1 << right["level"])
+        expected_gap = 0.5 * (left_width + right_width)
+        tolerance = 1.0e-9 * max(left_width, right_width)
+        gap = right["cell_x"] - left["cell_x"]
+        return 0.0 < gap <= expected_gap + tolerance
+
     unique = {}
     for row in centerline:
         key = (row["level"], row["cell"])
@@ -236,17 +244,28 @@ def reattachment(
             unique[key] = row
     cells = sorted(unique.values(), key=lambda row: row["cell_x"])
     crossing = None
+    rejected_candidates = 0
+    support_target_x = rear + 1.5 * diameter
     first_negative = next((row for row in cells if row["ux"] < 0.0), None)
-    for left, right in zip(cells, cells[1:]):
-        left_width = coarse_width / (1 << left["level"])
-        right_width = coarse_width / (1 << right["level"])
+    for index, (left, right) in enumerate(zip(cells, cells[1:])):
         if (
             left["ux"] < 0.0 <= right["ux"]
             and left["cell_x"] > rear
             and first_negative is not None
             and first_negative["cell_x"] <= rear + 0.5 * diameter
-            and right["cell_x"] - left["cell_x"] <= 2.0 * max(left_width, right_width)
+            and contiguous(left, right)
         ):
+            support = [right]
+            for downstream in cells[index + 2 :]:
+                previous = support[-1]
+                if downstream["ux"] <= 0.0 or not contiguous(previous, downstream):
+                    break
+                support.append(downstream)
+                if len(support) >= 3 and downstream["cell_x"] >= support_target_x:
+                    break
+            if len(support) < 3 or support[-1]["cell_x"] < support_target_x:
+                rejected_candidates += 1
+                continue
             fraction = -left["ux"] / (right["ux"] - left["ux"])
             x_zero = left["cell_x"] + fraction * (right["cell_x"] - left["cell_x"])
             crossing = {
@@ -263,6 +282,14 @@ def reattachment(
                     }
                     for row in (left, right)
                 ],
+                "downstream_positive_support": {
+                    "target_x": support_target_x,
+                    "last_cell_x": support[-1]["cell_x"],
+                    "full_fluid_cell_count": len(support),
+                    "minimum_ux_after_crossing": min(row["ux"] for row in support[1:]),
+                    "verified_distance_from_rear_d": (support[-1]["cell_x"] - rear)
+                    / diameter,
+                },
             }
             break
     return {
@@ -272,6 +299,8 @@ def reattachment(
         "first_negative_full_cell_x": (
             first_negative["cell_x"] if first_negative is not None else None
         ),
+        "rejected_short_or_interrupted_crossings": rejected_candidates,
+        "required_positive_support_to_x": support_target_x,
         "first_recovery_zero": crossing,
     }
 
@@ -345,18 +374,67 @@ def ring_metrics(
     reports = []
     for group in groups:
         ring = rows[group["first_point"] : group["first_point"] + group["point_count"]]
-        axial = [row["ux"] for row in ring]
-        radial = []
-        azimuthal = []
         actual_radii = []
+        radius_groups: list[dict] = []
         for row in ring:
             dy, dz = row["cell_y"] - center[1], row["cell_z"] - center[2]
             radius = math.hypot(dy, dz)
             if radius <= 0.0:
                 raise ValueError("Axisymmetry ring sample lies on the axis")
             actual_radii.append(radius)
-            radial.append((row["uy"] * dy + row["uz"] * dz) / radius)
-            azimuthal.append((-row["uy"] * dz + row["uz"] * dy) / radius)
+            if row["fluid_fraction"] < 1.0 - 1.0e-12:
+                continue
+            match = next(
+                (
+                    item
+                    for item in radius_groups
+                    if item["level"] == row["level"]
+                    and item["cell_x"] == row["cell_x"]
+                    and math.isclose(
+                        item["radius_squared"],
+                        dy * dy + dz * dz,
+                        rel_tol=1.0e-12,
+                    )
+                ),
+                None,
+            )
+            if match is None:
+                match = {
+                    "level": row["level"],
+                    "cell_x": row["cell_x"],
+                    "radius": radius,
+                    "radius_squared": dy * dy + dz * dz,
+                    "values": {},
+                    "quadrants": set(),
+                }
+                radius_groups.append(match)
+            if dy != 0.0 and dz != 0.0:
+                match["quadrants"].add((dy > 0.0, dz > 0.0))
+            match["values"][(row["level"], row["cell"])] = (
+                row["ux"],
+                (row["uy"] * dy + row["uz"] * dz) / radius,
+                (-row["uy"] * dz + row["uz"] * dy) / radius,
+            )
+        matched = []
+        for item in radius_groups:
+            values = list(item["values"].values())
+            if len(values) < 4 or len(item["quadrants"]) < 4:
+                continue
+            axial, radial, azimuthal = zip(*values)
+            matched.append(
+                {
+                    "level": item["level"],
+                    "cell_x": item["cell_x"],
+                    "actual_radius": item["radius"],
+                    "distinct_cells": len(values),
+                    "quadrants": 4,
+                    "axial_peak_to_peak_over_u": (max(axial) - min(axial)) / speed,
+                    "radial_peak_to_peak_over_u": (max(radial) - min(radial)) / speed,
+                    "azimuthal_peak_to_peak_over_u": (max(azimuthal) - min(azimuthal))
+                    / speed,
+                    "maximum_absolute_swirl_over_u": max(map(abs, azimuthal)) / speed,
+                }
+            )
         reports.append(
             {
                 "downstream_d": group["downstream_d"],
@@ -366,9 +444,23 @@ def ring_metrics(
                     {(row["level"], row["cell"]) for row in ring}
                 ),
                 "minimum_fluid_fraction": min(row["fluid_fraction"] for row in ring),
-                "axial_peak_to_peak_over_u": (max(axial) - min(axial)) / speed,
-                "radial_peak_to_peak_over_u": (max(radial) - min(radial)) / speed,
-                "maximum_absolute_swirl_over_u": max(map(abs, azimuthal)) / speed,
+                "status": "assessed" if matched else "not_evaluable",
+                "matched_radius_groups": matched,
+                "axial_peak_to_peak_over_u": (
+                    max(item["axial_peak_to_peak_over_u"] for item in matched)
+                    if matched
+                    else None
+                ),
+                "radial_peak_to_peak_over_u": (
+                    max(item["radial_peak_to_peak_over_u"] for item in matched)
+                    if matched
+                    else None
+                ),
+                "maximum_absolute_swirl_over_u": (
+                    max(item["maximum_absolute_swirl_over_u"] for item in matched)
+                    if matched
+                    else None
+                ),
             }
         )
     return reports
@@ -427,10 +519,14 @@ def analyze(metadata: dict, result: dict, samples: list[dict]) -> dict:
         samples, metadata["ring_groups"], metadata["center"], metadata["speed"]
     )
     zero = wake["first_recovery_zero"]
+    if zero is None:
+        status = "no_sustained_reattachment"
+    elif any(ring["status"] == "not_evaluable" for ring in rings):
+        status = "axisymmetry_not_evaluable"
+    else:
+        status = "diagnostic_complete"
     return {
-        "status": "diagnostic_complete"
-        if zero is not None
-        else "no_reattachment_bracket",
+        "status": status,
         "full_p2_ibm_acceptance": "not_assessed",
         "window": window,
         "cd_reference": 1.0852,

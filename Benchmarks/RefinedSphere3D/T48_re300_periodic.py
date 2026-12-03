@@ -25,6 +25,7 @@ REFERENCE = {
     "cl_oscillation_amplitude": 0.016,
 }
 MIN_SAMPLES_PER_REFERENCE_PERIOD = 20
+MIN_MEAN_TO_OSCILLATION_AXIS_ALIGNMENT = 0.999
 REFERENCE_SOURCE = (
     "https://user.engineering.uiowa.edu/~me_260/2024_Spring/Chapter%203/"
     "flow-past-a-sphere-up-to-a-reynolds-number-of-300.pdf"
@@ -206,6 +207,18 @@ def analyze(result: dict, rows: list[dict[str, float]]) -> dict:
         "cd_oscillation_amplitude": cd_amplitude,
         "cl_oscillation_amplitude": amplitude_mean,
     }
+    reference_differences = {
+        name: abs(value - REFERENCE[name]) / REFERENCE[name]
+        if value is not None
+        else None
+        for name, value in values.items()
+    }
+    alignment = axis["absolute_mean_to_oscillation_axis_alignment"]
+    lift_amplitude_comparable = (
+        alignment is not None and alignment >= MIN_MEAN_TO_OSCILLATION_AXIS_ALIGNMENT
+    )
+    if not lift_amplitude_comparable:
+        reference_differences["cl_oscillation_amplitude"] = None
     adequately_sampled = (
         samples_per_reference_period >= MIN_SAMPLES_PER_REFERENCE_PERIOD
         and (
@@ -240,6 +253,10 @@ def analyze(result: dict, rows: list[dict[str, float]]) -> dict:
             "reciprocal mean interval between upward zero crossings of the "
             "signed, demeaned transverse-force principal component"
         ),
+        "amplitude_method": (
+            "mean half peak-to-peak over complete PCA lift cycles; drag sampled "
+            "over the same cycles"
+        ),
         "upward_crossing_times_tstar": crossings,
         "complete_cycle_count": len(cycles),
         "cycles": cycles,
@@ -247,6 +264,14 @@ def analyze(result: dict, rows: list[dict[str, float]]) -> dict:
         "first_to_last_half_cl_amplitude_relative_change": amplitude_drift,
         "measured": values,
         "reference": REFERENCE,
+        "lift_amplitude_reference_comparison": {
+            "status": (
+                "comparable"
+                if lift_amplitude_comparable
+                else "not_comparable_mean_and_oscillation_axes"
+            ),
+            "minimum_absolute_axis_alignment": (MIN_MEAN_TO_OSCILLATION_AXIS_ALIGNMENT),
+        },
         "reference_source": {
             "force_coefficients_and_amplitudes": {
                 "url": REFERENCE_SOURCE + "#page=24",
@@ -257,12 +282,7 @@ def analyze(result: dict, rows: list[dict[str, float]]) -> dict:
                 "printed_page": 43,
             },
         },
-        "relative_reference_difference": {
-            name: abs(value - REFERENCE[name]) / REFERENCE[name]
-            if value is not None
-            else None
-            for name, value in values.items()
-        },
+        "relative_reference_difference": reference_differences,
         "not_assessed": [
             "physics tolerances, single-plane symmetry and amplitude stationarity",
             "lift amplitude comparison if the mean and oscillation axes differ",
