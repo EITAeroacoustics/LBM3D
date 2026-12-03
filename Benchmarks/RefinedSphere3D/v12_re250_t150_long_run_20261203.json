@@ -1,0 +1,313 @@
+{
+  "status": "physical_acceptance_failed",
+  "date": "2026-12-03",
+  "purpose": "Frozen P2-IBM Re=250 long-run physical diagnostic; trial_complete means the run finished, not physical acceptance.",
+  "protocol": "Benchmarks/RefinedSphere3D/ACCEPTANCE.md",
+  "run": {
+    "case": {
+      "reynolds": 250.0,
+      "speed": 0.1,
+      "diameter": 12.0,
+      "center": [
+        96.0,
+        96.0,
+        96.0
+      ],
+      "sphere_subdivisions": 5,
+      "wake_perturbation_amplitude": 0.01,
+      "viscosity": 0.0048000000000000004,
+      "domain_cells": [
+        192,
+        96,
+        96
+      ],
+      "level_cells": [
+        1769472,
+        105920,
+        224832,
+        132224
+      ]
+    },
+    "runtime": {
+      "ranks": 4,
+      "gpu_devices": "0,1,2,3",
+      "requested_coarse_steps": 9000,
+      "metrics_interval": 300,
+      "load_interval": 10,
+      "solver_wall_seconds": 4066.288713931048
+    },
+    "completed_coarse_steps": 9000,
+    "completed_tstar": 150.0,
+    "level_steps": [
+      9000,
+      18000,
+      36000,
+      72000
+    ],
+    "level_cells": [
+      1769472,
+      105920,
+      224832,
+      132224
+    ],
+    "gpu_arena_mb_range": {
+      "allocated": [
+        236,
+        245
+      ],
+      "used": [
+        230,
+        239
+      ]
+    },
+    "rerun_command": "python3 /tmp/lbm3d-v12-sparse-src-20261203/Benchmarks/RefinedSphere3D/T35_re250_sparse.py /tmp/lbm3d-v12-sparse-build-20261203/lbm3d /tmp/lbm3d-v12-wake-l1-l2-pilot-20261203/inputs /tmp/lbm3d-v12-re250-wake-l1-l2-9000-t35-20261203 --steps 9000 --ranks 4 --gpu-devices 0,1,2,3 --load-interval 10 --metrics-interval 300 --window-start-tstar 100 --sample-points-input /tmp/lbm3d-v12-wake-l1-l2-nearwall-points-20261203.csv --export-center-plane --timeout 21600",
+    "solver_command": [
+      "mpirun",
+      "-np",
+      "4",
+      "python3",
+      "/tmp/lbm3d-v12-sparse-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+      "/tmp/lbm3d-v12-sparse-build-20261203/lbm3d",
+      "/tmp/lbm3d-v12-wake-l1-l2-pilot-20261203/inputs",
+      "physics.nu=0.0048000000000000004",
+      "max_step=9000",
+      "lbm3d.wall_time_limit_s=0",
+      "lbm3d.progress_interval=900",
+      "lbm3d.metrics_interval=300",
+      "ibm.load_interval=10",
+      "amrex.the_arena_init_size=0",
+      "lbm3d.sample_plane_path=/tmp/lbm3d-v12-re250-wake-l1-l2-9000-t35-20261203/center_y.vtk",
+      "lbm3d.sample_plane_axis=1",
+      "lbm3d.sample_plane_position=96",
+      "lbm3d.sample_points_input=/tmp/lbm3d-v12-wake-l1-l2-nearwall-points-20261203.csv",
+      "lbm3d.sample_points_output=/tmp/lbm3d-v12-re250-wake-l1-l2-9000-t35-20261203/sample_points_output.csv"
+    ],
+    "note": "This run used the frozen V12 velocity-difference-scatter solver snapshot before the later CPU-only reflected-target and cut-cell moment work."
+  },
+  "provenance": {
+    "solver_sha256": "410520bffcc4f184f983548471021423b5734d46b53c33a591b77df1ad45615f",
+    "input_sha256": "0770c9ad0e3fa0d91342baeba5a26fd9aa0d70b1e4f40c6227a3dfc459b5392c",
+    "package_header_sha256": "8e11169a97c0a900fb32dddc962d886269beb327c48107b7547b760ed38cf4c5",
+    "layout_sha256": "ae49c7b64d05e5db083ff82b4383f1332bc48ec52c999f88bccd4f81fa896708",
+    "sample_points_input_sha256": "d7becad6f3bfec2dd8bb9a89de79546d137a80e72eafb0d2d8d8c34ec35a3f17",
+    "solver_log_sha256": "6cfdc8b92c6e9dccc305fbc30d4e124c9af33329db061286af61b1b55c0b2289",
+    "source_result_path": "/tmp/lbm3d-v12-re250-wake-l1-l2-9000-t35-20261203/result.json",
+    "mac_files": {
+      "result": {
+        "path": "/Users/hanbo/Downloads/LBM3D_Re250_V12_WakeL1L2_t150_result.json",
+        "bytes": 9357,
+        "sha256": "8890a68fe4526a063c3d170113c30e95085dff9a9a49e30a456219639bb2dc36"
+      },
+      "loads": {
+        "path": "/Users/hanbo/Downloads/LBM3D_Re250_V12_WakeL1L2_t150_loads.csv",
+        "bytes": 192926,
+        "sha256": "77affdcdc333be8a7a82cd7c2b2428664b014ea6a80a06bb9dfc930b09851004"
+      },
+      "samples": {
+        "path": "/Users/hanbo/Downloads/LBM3D_Re250_V12_WakeL1L2_t150_sample_points.csv",
+        "bytes": 1157550,
+        "sha256": "9899077fa3f820dc04c62bf9a42b78abec88543c609fcf2a2d170e5796e2fc7e"
+      },
+      "near_wall": {
+        "path": "/Users/hanbo/Downloads/LBM3D_Re250_V12_WakeL1L2_t150_near_wall.json",
+        "bytes": 3740,
+        "sha256": "b1aca6e57d899da69e33053a7eb172fbe2a2832bc06b3fdfe41c75e559442d40"
+      },
+      "front_near_wall": {
+        "path": "/Users/hanbo/Downloads/LBM3D_Re250_V12_WakeL1L2_t150_front_near_wall.json",
+        "bytes": 3657,
+        "sha256": "458a7703a157f106ec28ea61eb6229b4d2f2be43d999f19cae6283228ca2610a"
+      },
+      "actual_grid_vtk": {
+        "path": "/Users/hanbo/Downloads/LBM3D_Re250_V12_WakeL1L2_t150_center_y_actual_grid.vtk",
+        "bytes": 3534956,
+        "sha256": "3af93a441c777fc228500d6407bd0d2a9ca4705fae89f03c3d7a06e6e23b5ad0"
+      }
+    }
+  },
+  "frozen_gates": {
+    "tstar_100_to_150_mean_convergence": {
+      "status": "pass",
+      "sample_count": 301,
+      "cd_mean": 0.727667674278649,
+      "cd_half_window_difference": 1.132846157991807e-07,
+      "cd_half_window_relative_difference": 1.556818033884519e-07,
+      "cd_half_window_relative_limit": 0.005,
+      "cl_mean_vector": [
+        -0.050937916590297755,
+        1.3621589828233652e-08
+      ],
+      "cl_half_window_vector_difference": 4.968716954116025e-07,
+      "cl_half_window_vector_difference_limit": 0.002,
+      "note": "Mean-window metrics pass; sampled loads show small fluctuations without a clear sustained low-frequency cycle. This does not establish the physical accuracy gates."
+    },
+    "cd_reference": {
+      "status": "pass",
+      "reference": 0.701,
+      "measured": 0.727667674278649,
+      "relative_error": 0.03804233135327961,
+      "relative_error_limit": 0.05
+    },
+    "cl_reference": {
+      "status": "fail",
+      "reference": 0.059,
+      "measured": 0.05093791659029957,
+      "relative_error": -0.13664548152034617,
+      "relative_error_limit": 0.1,
+      "definition": "Magnitude of the time-mean transverse force vector, not time-mean instantaneous magnitude."
+    },
+    "front_attached_near_wall": {
+      "status": "fail",
+      "negative_fluid_volume_fraction_limit_for_alpha_at_least_0p01": 0.01,
+      "broad_region": {
+        "region": "front attached hemisphere; -0.9 <= radial_nx <= -0.2",
+        "cut_cell_count_all_alpha": 3936,
+        "alpha_at_least_0p01": {
+          "cut_cell_count": 3544,
+          "negative_cut_cell_count": 1332,
+          "fluid_volume": 31.62464115862067,
+          "negative_fluid_volume": 3.291059990998615,
+          "negative_fluid_volume_fraction": 0.1040663188711469,
+          "minimum_tangent_speed_over_u": -0.06835787411506626,
+          "paired_inversion_count": 1332,
+          "outward_reference_outside_finest_count": 0
+        },
+        "thin_alpha_below_0p01": {
+          "cut_cell_count": 392,
+          "minimum_tangent_speed_over_u": -0.0616699250887796
+        },
+        "by_fluid_fraction": {
+          "(0,0.0001]": {
+            "cut_cell_count": 48,
+            "negative_cut_cell_count": 44,
+            "negative_fluid_volume_fraction": 0.9982743701661201,
+            "minimum_tangent_speed_over_u": -0.03810614158020886
+          },
+          "(0.0001,0.001]": {
+            "cut_cell_count": 104,
+            "negative_cut_cell_count": 104,
+            "negative_fluid_volume_fraction": 1.0,
+            "minimum_tangent_speed_over_u": -0.058136015397104945
+          },
+          "(0.001,0.01]": {
+            "cut_cell_count": 240,
+            "negative_cut_cell_count": 240,
+            "negative_fluid_volume_fraction": 1.0,
+            "minimum_tangent_speed_over_u": -0.0616699250887796
+          },
+          "(0.01,0.1]": {
+            "cut_cell_count": 616,
+            "negative_cut_cell_count": 616,
+            "negative_fluid_volume_fraction": 1.0,
+            "minimum_tangent_speed_over_u": -0.06835787411506626
+          },
+          "(0.1,0.5]": {
+            "cut_cell_count": 888,
+            "negative_cut_cell_count": 716,
+            "negative_fluid_volume_fraction": 0.6973823936904971,
+            "minimum_tangent_speed_over_u": -0.0510669647831055
+          },
+          "(0.5,1]": {
+            "cut_cell_count": 2040,
+            "negative_cut_cell_count": 0,
+            "negative_fluid_volume_fraction": 0.0,
+            "minimum_tangent_speed_over_u": 0.012720679863163581
+          }
+        }
+      },
+      "front_nx_at_most_minus_0p6": {
+        "region": "front attached hemisphere; -0.9 <= radial_nx <= -0.6",
+        "cut_cell_count_all_alpha": 1704,
+        "alpha_at_least_0p01": {
+          "cut_cell_count": 1548,
+          "negative_cut_cell_count": 572,
+          "fluid_volume": 13.276154605438501,
+          "negative_fluid_volume": 1.1966815580077215,
+          "negative_fluid_volume_fraction": 0.09013766362117444,
+          "minimum_tangent_speed_over_u": -0.06835787411506626,
+          "paired_inversion_count": 572,
+          "outward_reference_outside_finest_count": 0
+        },
+        "thin_alpha_below_0p01": {
+          "cut_cell_count": 156,
+          "minimum_tangent_speed_over_u": -0.05068740246452476
+        },
+        "by_fluid_fraction": {
+          "(0,0.0001]": {
+            "cut_cell_count": 20,
+            "negative_cut_cell_count": 20,
+            "negative_fluid_volume_fraction": 1.0,
+            "minimum_tangent_speed_over_u": -0.02792862186559497
+          },
+          "(0.0001,0.001]": {
+            "cut_cell_count": 48,
+            "negative_cut_cell_count": 48,
+            "negative_fluid_volume_fraction": 1.0,
+            "minimum_tangent_speed_over_u": -0.04163151151391065
+          },
+          "(0.001,0.01]": {
+            "cut_cell_count": 88,
+            "negative_cut_cell_count": 88,
+            "negative_fluid_volume_fraction": 1.0,
+            "minimum_tangent_speed_over_u": -0.05068740246452476
+          },
+          "(0.01,0.1]": {
+            "cut_cell_count": 292,
+            "negative_cut_cell_count": 292,
+            "negative_fluid_volume_fraction": 1.0,
+            "minimum_tangent_speed_over_u": -0.06835787411506626
+          },
+          "(0.1,0.5]": {
+            "cut_cell_count": 400,
+            "negative_cut_cell_count": 280,
+            "negative_fluid_volume_fraction": 0.5391094748117569,
+            "minimum_tangent_speed_over_u": -0.0510669647831055
+          },
+          "(0.5,1]": {
+            "cut_cell_count": 856,
+            "negative_cut_cell_count": 0,
+            "negative_fluid_volume_fraction": 0.0,
+            "minimum_tangent_speed_over_u": 0.014924190679076773
+          }
+        }
+      },
+      "note": "No sampled cut cell has alpha exactly 0.01. Negative cut-cell tangential speed with a positive outward full-fluid reference is pervasive. This is a diagnostic of the frozen wall method, not a resolved no-slip wall-velocity measurement."
+    },
+    "short_field_bitwise_and_balance": {
+      "status": "baseline_screen_passed_updated_geometry_pending",
+      "prior_record": "Benchmarks/RefinedSphere3D/v12_p2_re250_screen_20261203.json",
+      "note": "The prior frozen-source V12 layout passed 0/1/2/10 coarse-step 1/2/4-rank bitwise screens. Updated preprocessing geometry and any future IBM method require their own regression."
+    },
+    "grid_and_surface_sensitivity": {
+      "status": "not_run",
+      "required": "D32/D48/D64 finest-grid and independently varied surface subdivision; final two raw Cd within 2%, Cl within 5%; surface Cd within 1%, Cl within 3%."
+    },
+    "interface_and_outer_boundary_sensitivity": {
+      "status": "not_run",
+      "required": "Move L3 interfaces, lateral period, entrance, exit and sponge width separately; late Cd within 1%, Cl within 3%."
+    },
+    "re100_and_re300": {
+      "status": "blocked_by_re250_failure",
+      "note": "The frozen protocol requires Re=250 acceptance before Re=100 and Re=300 physical acceptance."
+    }
+  },
+  "other_observations": {
+    "cd_std": 0.00029939379911362045,
+    "cl_y_std": 0.00020758238975805286,
+    "cl_z_std": 1.2896516921724618e-07,
+    "first_sample_to_final_fluid_mass_relative_change": -1.7325596378523372e-05,
+    "center_plane": {
+      "cells": 26652,
+      "cells_per_level": {
+        "0": 17620,
+        "1": 1920,
+        "2": 4712,
+        "3": 2400
+      },
+      "points": 1179648,
+      "bytes": 3534956
+    },
+    "note": "Open inlet/outlet means the fluid-mass change is recorded, not compared to a closed-domain conservation threshold."
+  },
+  "decision": "Do not release P2-IBM or start Re=100/300 acceptance on this wall method. Improve the thin-cut-cell wall scheme, rerun the same frozen Re=250 protocol, then perform sensitivity gates."
+}
