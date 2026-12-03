@@ -261,9 +261,12 @@ def reattachment(
                 if downstream["ux"] <= 0.0 or not contiguous(previous, downstream):
                     break
                 support.append(downstream)
-                if len(support) >= 3 and downstream["cell_x"] >= support_target_x:
+                if downstream["cell_x"] >= support_target_x:
                     break
-            if len(support) < 3 or support[-1]["cell_x"] < support_target_x:
+            if (
+                support[-1]["cell_x"] < support_target_x
+                or support[-1]["cell_x"] <= right["cell_x"]
+            ):
                 rejected_candidates += 1
                 continue
             fraction = -left["ux"] / (right["ux"] - left["ux"])

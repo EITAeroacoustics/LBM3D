@@ -271,6 +271,7 @@ def analyze(result: dict, rows: list[dict[str, float]]) -> dict:
                 else "not_comparable_mean_and_oscillation_axes"
             ),
             "minimum_absolute_axis_alignment": (MIN_MEAN_TO_OSCILLATION_AXIS_ALIGNMENT),
+            "basis": "temporary diagnostic comparability convention; not a physical acceptance threshold",
         },
         "reference_source": {
             "force_coefficients_and_amplitudes": {
