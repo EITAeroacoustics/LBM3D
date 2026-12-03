@@ -64,7 +64,7 @@ python3 Benchmarks/Sphere3D/T26_sphere_run.py \
 
 Re=100 的物理对照优先使用 [Kim–Kim–Choi 的球体阻力数据](https://electronicsandbooks.com/edt/manual/Magazine/J/Journal%20of%20Computational%20Physics/Volume%20171/1/6.pdf)（`C_D≈1.087`）及 [MFIX-Exa 的球体基准](https://mfix.netl.doe.gov/doc/mfix-exa/guide/latest/tutorials/fluid/steady-flow-around-sphere.html)（回流长度约 `0.88–0.89D`）。后者采用上游 8D、下游 16D、横向半宽 8D 的大计算域并做网格研究。当前小域试算仅用于边界稳定性筛选；正式物理验收须核查上下游位置、横向周期镜像、缓冲层位置、球面剖分和网格收敛。Re=250／300 还须检查非轴对称稳态或周期脱涡及对应载荷频率。
 
-Kim–Kim–Choi 的主表采用约 `−15D≤x≤15D`、径向远场 `15D`，远场给定来流、出口使用对流条件；该文的笛卡尔网格复核在 Re=250 给出 `C_D=0.706`、`C_L=0.061`。当前试算采用球心上游 `8D`、下游 `24D`、横向周期半宽 `8D` 和固定密度出口。两者的计算域及边界模型不同，高 Re 载荷差异须结合域尺寸敏感性解释，不能只归因于 Surfel 离散。
+[Kim–Kim–Choi (2001)](https://electronicsandbooks.com/edt/manual/Magazine/J/Journal%20of%20Computational%20Physics/Volume%20171/1/6.pdf#page=16) 的球体计算域为 `−15D≤x≤15D`、径向远场 `15D`，但球体段落未明确说明外边界条件。[Kim–Choi (2002)](https://electronicsandbooks.com/edt/manual/Magazine/J/Journal%20of%20Fluid%20Mechanics/2002%20Volume%20461/S0022112002008509.pdf#page=5) 在同尺寸的圆柱坐标域对入口和远场指定来流，对出口使用对流条件。[Kim–Kim–Choi (2001) 的笛卡尔网格复核](https://electronicsandbooks.com/edt/manual/Magazine/J/Journal%20of%20Computational%20Physics/Volume%20171/1/6.pdf#page=18)在 Re=250 给出 `C_D=0.706`、`C_L=0.061`。当前试算采用球心上游 `8D`、下游 `24D`、横向周期半宽 `8D` 和固定密度出口。计算域及已报告的边界模型不同，高 Re 载荷差异须结合域尺寸敏感性解释，不能只归因于 Surfel 离散。
 
 `T25_sphere_diagnostics.py` 还输出横向升力均值、波动及候选脱涡 Strouhal 数。载荷先以一个球径对流时间的滑动窗口平滑，再由后期窗口中选定升力分量的上穿均值周期求频率；至少需要五个周期且周期变异系数不超过 `0.2`，否则只记录变异系数而不报告 Strouhal 数。Re=250／300 对照目标为 Kim–Kim–Choi 的 `C_D=0.701, C_L=0.059` 与 `C_D=0.657, C_L=0.067, St=0.134`；这些是后续验收参考，不表示当前代码已经达到。
 

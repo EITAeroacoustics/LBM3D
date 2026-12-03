@@ -89,7 +89,7 @@ python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py \
 
 ## T35：复用 V12 包的 Re=250 物理试算
 
-`T35_re250_sparse.py` 只读取已完成的 V12 案例包和输入文件，不重新前处理或写出三维全场。它运行指定粗步数，在 `loads.csv` 保存逐次采样的阻力和两个横向升力系数，在 `result.json` 保存后期窗口统计、流体质量、哈希和完成状态。可选 `--export-center-plane` 在终态生成具有真实粗细单元的 ParaView 中心截面；`--measure-step-time` 另跑 10 步预热、50 步计时，要求启用测试钩子的构建，并保持载荷收集路径但不在计时窗输出载荷。脚本的 `trial_complete` 只表示计算和诊断完整，不自动宣称物理验收。
+`T35_re250_sparse.py` 只读取已完成的 V12 案例包和输入文件，不重新前处理或写出三维全场。它运行指定粗步数，在 `loads.csv` 保存逐次采样的阻力和两个横向升力系数，在 `result.json` 保存后期窗口统计、流体质量、哈希和完成状态。可选 `--export-center-plane` 在终态生成具有真实粗细单元的 ParaView 中心截面；`--measure-step-time` 另跑 10 步预热、50 步计时，要求启用测试钩子的构建，并保持载荷收集路径但不在计时窗输出载荷。脚本的 `trial_complete` 只表示计算和诊断完整，不自动宣称物理验收；物理判据见 [P2-IBM 球体物理验收协议](ACCEPTANCE.md)。
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
@@ -99,6 +99,16 @@ python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
 ```
 
 当前 V12 包的粗层 `dt=2`、`U∞=0.1`、`D=12`，故 `t*=coarse_step/60`；上例只到 `t*=20`，用于观察演化，不能判定后期稳态。与既有单层 `t*=150` 试算对应的是 9000 个粗步。载荷采样会启用逐细步载荷归约，长程运行的时长应使用同样启用载荷的短窗计时估算，不能直接采用 `ibm.load_interval=0` 的性能数据。Re=250 的域尺寸、粗细界面位置、网格和球面剖分敏感性及误差阈值仍需单独冻结和验收。
+
+`T37_re250_load_plot.py` 将 T35 的 `loads.csv` 绘为阻力系数及横向升力模长随 `t*` 的诊断曲线；参考线由命令行显式给出，短程曲线不作为物理验收：
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T37_re250_load_plot.py \
+  /path/to/T35-run-directory/loads.csv /path/to/loads.png \
+  --output-pdf /path/to/loads.pdf \
+  --reference-cd 0.701 --reference-cl 0.059 \
+  --window-start-tstar 100 --window-end-tstar 150
+```
 
 [2026-12-03 P2-IBM 短程筛查记录](v12_p2_re250_screen_20261203.json)保存两个尾流候选的 0／1／2／10 粗步、1／2／4 卡整场逐位门槛，以及原薄壳与延长 L1/L2 布局在 `t*=3–5` 的 Re=250 载荷与迎风面近壁速度分组。后者的平均 `C_D` 分别为 0.79472 和 0.79357，薄切割格反向切向速度的数量几乎不变。该窗口仍处于启动瞬态；更换布局也改变初始扰动在网格上的采样，不能单凭该差值判断界面误差或物理精度。记录还给出含载荷收集时的四卡纯推进对照，以及拷至 Mac 的真实分层中心截面 VTK 路径。
 延长 L1/L2 的试算另推进至 `t*=20`，`t*=15–20` 的平均 `C_D=0.72806`、横向载荷模长 `0.03820`；近壁反向速度仍在，流场仍处演化阶段，中心截面 VTK 和完整诊断见同一记录。
