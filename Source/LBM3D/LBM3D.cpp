@@ -17,15 +17,15 @@ namespace lbm3d {
 
 LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
              AmrInfo const& mesh_info, std::optional<GridLayout> grid_layout)
-    : AmrMesh(geometry, mesh_info),
-      m_initial_condition(std::move(case_definition.initial_condition)),
+    : m_initial_condition(std::move(case_definition.initial_condition)),
+      m_geometry(geometry), m_mesh_info(mesh_info),
       m_grid_layout(std::move(grid_layout)),
       m_boundary(case_definition.boundary) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
       "CaseDefinition initial_condition callback is required.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
-                                   "LBM3D requires amr.max_level=0.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_mesh_info.max_level == 0,
+                                   "Each LBM3D level requires max_level=0.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(nu) && nu > Real(0.0),
       "Solver viscosity nu must be finite and positive.");
@@ -35,7 +35,7 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         periodic == (m_boundary.hi[d] == BoundaryCondition::Periodic),
         "Periodic boundary conditions must be paired on each axis.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic == geom[0].isPeriodic(d),
+        periodic == m_geometry.isPeriodic(d),
         "CaseDefinition boundary must match geometry.is_periodic.");
   }
   bool const open_x = m_boundary.lo[0] == BoundaryCondition::VelocityInlet &&
@@ -72,10 +72,10 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
       m_boundary.sponge_width_cells >= 0 &&
           (!m_boundary.sponge_width_cells ||
            (has_open && m_boundary.sponge_width_cells <
-                            (geom[0].Domain().length(0) + 1) / 2)),
+                            (m_geometry.Domain().length(0) + 1) / 2)),
       "Open-boundary sponge width must be nonnegative and less than half the "
       "streamwise domain.");
-  auto const cell_size = geom[0].CellSizeArray();
+  auto const cell_size = m_geometry.CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&
           std::isfinite(cell_size[1]) && cell_size[1] > Real(0.0) &&
@@ -146,7 +146,7 @@ Real LBM3D::TotalMass() const {
 void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before advancing.");
-  if (Verbose()) {
+  if (m_mesh_info.verbose > 0) {
     amrex::Print() << "[Level 0 step " << m_step + 1 << "] ";
     amrex::Print() << "ADVANCE with time = " << m_time << " dt = " << m_dt
                    << std::endl;
@@ -160,9 +160,10 @@ void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   m_time += m_dt;
   ++m_step;
 
-  if (Verbose()) {
+  if (m_mesh_info.verbose > 0) {
     amrex::Print() << "[Level 0 step " << m_step << "] ";
-    amrex::Print() << "Advanced " << CountCells(0) << " cells" << std::endl;
+    amrex::Print() << "Advanced " << m_distribution.boxArray().numPts()
+                   << " cells" << std::endl;
   }
 }
 

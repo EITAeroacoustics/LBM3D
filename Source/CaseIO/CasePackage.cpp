@@ -27,6 +27,7 @@ constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
 constexpr char const* case_version_v6 = "LBM3D_CASE_V6";
 constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
 constexpr char const* case_version_v8 = "LBM3D_CASE_V8";
+constexpr char const* case_version_v9 = "LBM3D_CASE_V9";
 constexpr int signature_bytes = 256;
 
 std::string CurrentRankSignature() {
@@ -68,7 +69,8 @@ static void WriteCasePackageImpl(
     MultiFab const& macro_field, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
     IntVect const& max_grid_size, bool save_mapping,
-    std::vector<SurfelBoxData> const* local_surfels) {
+    std::vector<SurfelBoxData> const* local_surfels,
+    MultiFab const* fine_macros, Box const* coarse_region) {
   bool const open_boundary =
       boundary.lo[0] == BoundaryCondition::VelocityInlet ||
       boundary.hi[0] == BoundaryCondition::PressureOutlet;
@@ -78,9 +80,16 @@ static void WriteCasePackageImpl(
           boundary.sponge_width_cells < (geom.Domain().length(0) + 1) / 2,
       "Case sponge width must be nonnegative, require x-open boundaries, and "
       "be less than half the streamwise domain.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      (fine_macros == nullptr) == (coarse_region == nullptr) &&
+          (fine_macros == nullptr || local_surfels == nullptr),
+      "A refined package requires a fine field and region, without Surfel "
+      "data.");
   char const* version =
       local_surfels == nullptr ? case_version_v4 : case_version_v6;
-  if (open_boundary) {
+  if (fine_macros != nullptr) {
+    version = case_version_v9;
+  } else if (open_boundary) {
     version =
         boundary.sponge_width_cells > 0 ? case_version_v8 : case_version_v7;
   }
@@ -88,6 +97,19 @@ static void WriteCasePackageImpl(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
       "Case package requires four valid-only macro fields.");
   ValidateInitialMacros(macro_field);
+  if (fine_macros != nullptr) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        fine_macros->nComp() == 4 && fine_macros->nGrow() == 0 &&
+            amrex::grow(macro_field.boxArray().minimalBox(), -2)
+                .contains(*coarse_region) &&
+            fine_macros->boxArray().isDisjoint() &&
+            fine_macros->boxArray().minimalBox() ==
+                amrex::refine(*coarse_region, 2) &&
+            fine_macros->boxArray().numPts() ==
+                amrex::refine(*coarse_region, 2).numPts(),
+        "Fine initial macros must cover exactly the 2:1 refined region.");
+    ValidateInitialMacros(*fine_macros);
+  }
   int const ranks = ParallelDescriptor::NProcs();
   std::vector<char> local_signature(signature_bytes, '\0');
   std::vector<char> signatures;
@@ -112,6 +134,9 @@ static void WriteCasePackageImpl(
   }
   ParallelDescriptor::Barrier();
   VisMF::Write(macro_field, directory + "/InitialMacros");
+  if (fine_macros != nullptr) {
+    VisMF::Write(*fine_macros, directory + "/InitialMacros_1");
+  }
   if (local_surfels != nullptr) {
     WriteSurfelBoxes(directory, macro_field.boxArray(),
                      macro_field.DistributionMap(), *local_surfels);
@@ -130,12 +155,12 @@ static void WriteCasePackageImpl(
     header << '\n'
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
-    if (open_boundary) {
+    if (open_boundary || fine_macros != nullptr) {
       header << (local_surfels != nullptr) << ' ' << boundary.inlet_velocity[0]
              << ' ' << boundary.inlet_velocity[1] << ' '
              << boundary.inlet_velocity[2] << ' ' << boundary.outlet_density
              << '\n';
-      if (version == case_version_v8) {
+      if (version == case_version_v8 || version == case_version_v9) {
         header << boundary.sponge_width_cells << '\n';
       }
     }
@@ -160,6 +185,18 @@ static void WriteCasePackageImpl(
                << '\n';
       }
     }
+    if (fine_macros != nullptr) {
+      header << 2 << '\n';
+      header << *coarse_region << '\n';
+      fine_macros->boxArray().writeOn(header);
+      header << '\n';
+      if (save_mapping) {
+        for (int owner : fine_macros->DistributionMap().ProcessorMap()) {
+          header << owner << ' ';
+        }
+        header << '\n';
+      }
+    }
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
@@ -182,7 +219,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       IntVect const& max_grid_size, bool save_mapping) {
   WriteCasePackageImpl(directory, geom, macro_field, boundary,
                        uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping, nullptr);
+                       save_mapping, nullptr, nullptr, nullptr);
 }
 
 void WriteSurfelCasePackage(std::string const& directory, Geometry const& geom,
@@ -194,7 +231,18 @@ void WriteSurfelCasePackage(std::string const& directory, Geometry const& geom,
                             std::vector<SurfelBoxData> const& local_surfels) {
   WriteCasePackageImpl(directory, geom, macro_field, boundary,
                        uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping, &local_surfels);
+                       save_mapping, &local_surfels, nullptr, nullptr);
+}
+
+void WriteRefinedCasePackage(
+    std::string const& directory, Geometry const& coarse_geometry,
+    MultiFab const& coarse_macros, MultiFab const& fine_macros,
+    Box const& coarse_region, BoundaryConditions const& boundary,
+    BodyForce const& uniform_body_force, IntVect const& blocking_factor,
+    IntVect const& max_grid_size, bool save_mapping) {
+  WriteCasePackageImpl(directory, coarse_geometry, coarse_macros, boundary,
+                       uniform_body_force, blocking_factor, max_grid_size,
+                       save_mapping, nullptr, &fine_macros, &coarse_region);
 }
 
 LoadedCasePackage ReadCasePackage(std::string const& directory) {
@@ -205,7 +253,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   complete_input >> marker;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == case_version_v4 || marker == case_version_v6 ||
-          marker == case_version_v7 || marker == case_version_v8,
+          marker == case_version_v7 || marker == case_version_v8 ||
+          marker == case_version_v9,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -227,8 +276,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         static_cast<bool>(input >> lo >> hi),
         "Case package Header is missing boundary conditions.");
-    int const max_boundary =
-        version == case_version_v7 || version == case_version_v8 ? 3 : 1;
+    int const max_boundary = version == case_version_v7 ||
+                                     version == case_version_v8 ||
+                                     version == case_version_v9
+                                 ? 3
+                                 : 1;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lo >= 0 && lo <= max_boundary && hi >= 0 && hi <= max_boundary,
         "Case package has an unsupported boundary type.");
@@ -237,11 +289,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
-  if (version == case_version_v7 || version == case_version_v8) {
+  if (version == case_version_v7 || version == case_version_v8 ||
+      version == case_version_v9) {
     input >> package.has_surfels >> package.boundary.inlet_velocity[0] >>
         package.boundary.inlet_velocity[1] >>
         package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
-    if (version == case_version_v8) {
+    if (version == case_version_v8 || version == case_version_v9) {
       input >> package.boundary.sponge_width_cells;
     }
   }
@@ -252,6 +305,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     input >> package.blocking_factor[d] >> package.max_grid_size[d];
   }
   package.boxes.readFrom(input);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!package.boxes.empty(),
+                                   "Case package has no base grid boxes.");
   int saved_ranks = 0;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(input >> saved_ranks) && saved_ranks >= 0,
@@ -273,6 +328,41 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         owner >= 0 && owner < saved_ranks,
         "Case package mapping contains an invalid rank.");
   }
+  if (version == case_version_v9) {
+    auto& fine = package.fine_level.emplace();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !package.has_surfels,
+        "Fixed refined packages do not yet support Surfel geometry.");
+    input >> fine.ratio;
+    input >> fine.coarse_region;
+    fine.boxes.readFrom(input);
+    if (saved_ranks > 0) {
+      fine.recommended_mapping.resize(fine.boxes.size());
+      for (int& owner : fine.recommended_mapping) {
+        input >> owner;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            owner >= 0 && owner < saved_ranks,
+            "Fine case mapping contains an invalid rank.");
+      }
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !input.fail() && fine.ratio == 2 && !fine.boxes.empty() &&
+            fine.boxes.isDisjoint() &&
+            amrex::grow(package.boxes.minimalBox(), -2)
+                .contains(fine.coarse_region) &&
+            fine.boxes.minimalBox() == amrex::refine(fine.coarse_region, 2) &&
+            fine.boxes.numPts() ==
+                amrex::refine(fine.coarse_region, 2).numPts(),
+        "Case package has an invalid fixed 2:1 fine region.");
+    for (int index = 0; index < fine.boxes.size(); ++index) {
+      Box const& box = fine.boxes[index];
+      for (int d = 0; d < 3; ++d) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            box.smallEnd(d) % 2 == 0 && (box.bigEnd(d) + 1) % 2 == 0,
+            "Fine grid boxes must align with coarse-cell boundaries.");
+      }
+    }
+  }
 
   return package;
 }
@@ -286,6 +376,18 @@ Geometry CaseGeometry(LoadedCasePackage const& package) {
   }
   RealBox bounds(package.prob_lo, package.prob_hi);
   return {package.boxes.minimalBox(), bounds, 0, periodic};
+}
+
+Geometry FineCaseGeometry(LoadedCasePackage const& package) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(package.fine_level.has_value(),
+                                   "Case package has no fine level.");
+  Array<int, 3> periodic{};
+  for (int d = 0; d < 3; ++d) {
+    periodic[d] = package.boundary.lo[d] == BoundaryCondition::Periodic;
+  }
+  RealBox bounds(package.prob_lo, package.prob_hi);
+  return {amrex::refine(package.boxes.minimalBox(), package.fine_level->ratio),
+          bounds, 0, periodic};
 }
 
 DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
@@ -328,8 +430,47 @@ DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
   return mapping;
 }
 
+DistributionMapping SelectFineMapping(LoadedCasePackage const& package,
+                                      bool report_details) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(package.fine_level.has_value(),
+                                   "Case package has no fine level.");
+  auto const& fine = *package.fine_level;
+  bool use_mapping = package.recommended_rank_signatures.size() ==
+                     ParallelDescriptor::NProcs();
+  if (use_mapping) {
+    use_mapping =
+        package.recommended_rank_signatures[ParallelDescriptor::MyProc()] ==
+        CurrentRankSignature();
+    ParallelDescriptor::ReduceBoolAnd(use_mapping);
+  }
+  Print() << "CASE PACKAGE fine_mapping="
+          << (use_mapping ? "recommended" : "remapped") << '\n';
+  DistributionMapping mapping =
+      use_mapping ? DistributionMapping(fine.recommended_mapping)
+                  : DistributionMapping(fine.boxes);
+  if (report_details) {
+    int const rank = ParallelDescriptor::MyProc();
+    int local_boxes = 0;
+    Long local_cells = 0;
+    for (int box = 0; box < fine.boxes.size(); ++box) {
+      if (mapping[box] == rank) {
+        ++local_boxes;
+        local_cells += fine.boxes[box].numPts();
+      }
+    }
+    AllPrint() << "CASE_FINE_MAPPING rank=" << rank << " boxes=" << local_boxes
+               << " cells=" << local_cells << '\n';
+  }
+  return mapping;
+}
+
 void ReadInitialMacros(std::string const& directory, MultiFab& macro_field) {
   VisMF::Read(macro_field, directory + "/InitialMacros");
+}
+
+void ReadFineInitialMacros(std::string const& directory,
+                           MultiFab& macro_field) {
+  VisMF::Read(macro_field, directory + "/InitialMacros_1");
 }
 
 } // namespace lbm3d

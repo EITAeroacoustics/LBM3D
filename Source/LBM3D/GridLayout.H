@@ -10,6 +10,8 @@ namespace lbm3d {
 struct GridLayout {
   amrex::BoxArray boxes;
   amrex::DistributionMapping mapping;
+  // False only for a refined patch whose cells cover part of the level domain.
+  bool covers_domain = true;
 };
 
 } // namespace lbm3d

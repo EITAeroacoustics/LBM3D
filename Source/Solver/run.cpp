@@ -62,6 +62,9 @@ int main(int argc, char* argv[]) {
     bool mapping_detail = false;
     package_pp.query("mapping_detail", mapping_detail);
     auto package = lbm3d::ReadCasePackage(directory);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !package.fine_level,
+        "Refined case packages require the multilevel solver path.");
     lbm3d::GridLayout layout{package.boxes,
                              lbm3d::SelectCaseMapping(package, mapping_detail)};
     auto geometry = lbm3d::CaseGeometry(package);

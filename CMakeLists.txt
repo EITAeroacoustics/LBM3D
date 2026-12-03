@@ -32,7 +32,8 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/OpenBoundary.cpp
     Source/LBM3D/WallBoundary.cpp
-    Source/LBM3D/HaloExchange.cpp)
+    Source/LBM3D/HaloExchange.cpp
+    Source/Refinement/CoarseFineBoundary.cpp)
 add_library(LBM3D::solver ALIAS lbm3d_solver)
 set_target_properties(lbm3d_solver PROPERTIES EXPORT_NAME solver)
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
@@ -165,6 +166,19 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_solver)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
 setup_target_for_cuda_compilation(lbm3d_final_state_contract)
+
+add_executable(lbm3d_refinement_package_contract EXCLUDE_FROM_ALL
+    Tests/Core/refinement_package_contract.cpp)
+target_link_libraries(lbm3d_refinement_package_contract PRIVATE lbm3d_caseio)
+setup_target_for_cuda_compilation(lbm3d_refinement_package_contract)
+
+add_executable(lbm3d_refinement_level_contract EXCLUDE_FROM_ALL
+    Tests/Core/refinement_level_contract.cpp)
+target_link_libraries(lbm3d_refinement_level_contract PRIVATE
+    lbm3d_caseio lbm3d_solver)
+target_include_directories(lbm3d_refinement_level_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
+setup_target_for_cuda_compilation(lbm3d_refinement_level_contract)
 
 add_executable(lbm3d_surfel_geometry_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_geometry.cpp

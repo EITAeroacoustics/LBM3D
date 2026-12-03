@@ -15,6 +15,7 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
+#include <array>
 #include <string>
 
 namespace {
@@ -87,7 +88,54 @@ int main(int argc, char* argv[]) {
     preprocess_case.initial_condition(writer);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
                                      "Case must fill its initial macro field.");
-    if (preprocess_case.surface_triangles) {
+    amrex::ParmParse refinement_pp("refinement");
+    amrex::Vector<int> coarse_lo;
+    amrex::Vector<int> coarse_hi;
+    bool const refined = refinement_pp.queryarr("coarse_lo", coarse_lo);
+    bool const has_coarse_hi = refinement_pp.queryarr("coarse_hi", coarse_hi);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        refined == has_coarse_hi,
+        "refinement.coarse_lo and refinement.coarse_hi must be set together.");
+    if (refined) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          coarse_lo.size() == 3 && coarse_hi.size() == 3 &&
+              !preprocess_case.surface_triangles,
+          "Fixed refinement requires three coarse_lo/coarse_hi indices and "
+          "currently excludes Surfel geometry.");
+      amrex::Box coarse_region(amrex::IntVect(AMREX_D_DECL(
+                                   coarse_lo[0], coarse_lo[1], coarse_lo[2])),
+                               amrex::IntVect(AMREX_D_DECL(
+                                   coarse_hi[0], coarse_hi[1], coarse_hi[2])));
+      amrex::Box const interior = amrex::grow(grid.Geom(0).Domain(), -2);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          coarse_region.ok() && interior.contains(coarse_region),
+          "The fixed refined region must stay two coarse cells inside the "
+          "physical domain.");
+      amrex::BoxArray fine_boxes(amrex::refine(coarse_region, 2));
+      fine_boxes.maxSize(grid.effectiveMaxGridSize(0));
+      amrex::DistributionMapping fine_mapping(fine_boxes);
+      std::array<amrex::Real, 3> prob_lo;
+      std::array<amrex::Real, 3> prob_hi;
+      amrex::Array<int, 3> periodic{};
+      for (int d = 0; d < 3; ++d) {
+        prob_lo[d] = grid.Geom(0).ProbLo(d);
+        prob_hi[d] = grid.Geom(0).ProbHi(d);
+        periodic[d] = grid.Geom(0).isPeriodic(d);
+      }
+      amrex::Geometry fine_geometry(amrex::refine(grid.Geom(0).Domain(), 2),
+                                    amrex::RealBox(prob_lo, prob_hi), 0,
+                                    periodic);
+      amrex::MultiFab fine_macros(fine_boxes, fine_mapping, 4, 0);
+      lbm3d::InitialMacroWriter fine_writer(fine_macros, fine_geometry);
+      preprocess_case.initial_condition(fine_writer);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          fine_writer.IsFilled(),
+          "Case must fill its fine initial macro field.");
+      lbm3d::WriteRefinedCasePackage(
+          directory, grid.Geom(0), macro_field, fine_macros, coarse_region,
+          preprocess_case.boundary, preprocess_case.uniform_body_force,
+          grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping);
+    } else if (preprocess_case.surface_triangles) {
       auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
       auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
           macro_field, grid.Geom(0), triangles);

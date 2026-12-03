@@ -19,13 +19,14 @@ class HaloExchange;
 class WallBoundary;
 class OpenBoundary;
 class PopulationStepCorrection;
+class CoarseFineBoundary;
 
-class LBM3D : private amrex::AmrMesh {
+class LBM3D {
 public:
   LBM3D(amrex::Real nu, CaseDefinition case_definition,
         amrex::Geometry const& geometry, amrex::AmrInfo const& mesh_info,
         std::optional<GridLayout> grid_layout = std::nullopt);
-  ~LBM3D() override;
+  ~LBM3D();
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
   // solver for another run.
@@ -39,10 +40,8 @@ public:
         m_initialized, "LBM3D must be initialized before reading its state.");
     return m_distribution;
   }
-  // The single-level domain geometry is read-only to callers.
-  amrex::Geometry const& DomainGeometry() const {
-    return amrex::AmrMesh::Geom(0);
-  }
+  // The level geometry is read-only to callers.
+  amrex::Geometry const& DomainGeometry() const { return m_geometry; }
   // Valid after InitData() until the next AdvanceOneStep(); reacquire each
   // step. Complete asynchronous reads before advancing; use on valid cells
   // only.
@@ -55,16 +54,14 @@ public:
   amrex::Real RelaxationTime() const { return m_tau; }
 
 private:
+  friend class CoarseFineBoundary;
   void AdvanceAA(PopulationStepCorrection* correction);
   void ValidateInitialState() const;
-  void PostProcessBaseGrids(amrex::BoxArray& boxes) const override;
-
-  // AmrMesh creates the level-zero grids and calls this initializer.
-  void MakeNewLevelFromScratch(int lev, amrex::Real time,
-                               amrex::BoxArray const& ba,
-                               amrex::DistributionMapping const& dm) override;
+  void DefineState();
 
   InitialCondition m_initial_condition;
+  amrex::Geometry m_geometry;
+  amrex::AmrInfo m_mesh_info;
   std::optional<GridLayout> m_grid_layout;
   BoundaryConditions m_boundary;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse{};
