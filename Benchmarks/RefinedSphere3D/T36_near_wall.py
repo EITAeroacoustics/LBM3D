@@ -280,6 +280,9 @@ def analyze(args: argparse.Namespace) -> None:
         }
         for lower, upper in FRACTION_BINS
     }
+    attached_fluid_volume = 0.0
+    attached_negative_fluid_volume = 0.0
+    attached_cut_cells = 0
     for record in selected_records:
         fraction = record["fluid_fraction"]
         lower, upper = next(
@@ -300,6 +303,11 @@ def analyze(args: argparse.Namespace) -> None:
         group["fluid_volume"] += fluid_volume
         group["negative_fluid_volume"] += fluid_volume if normalized < 0.0 else 0.0
         group["weighted_tangent_speed_over_u_sum"] += fluid_volume * normalized
+        if fraction >= 0.01:
+            attached_cut_cells += 1
+            attached_fluid_volume += fluid_volume
+            if normalized < 0.0:
+                attached_negative_fluid_volume += fluid_volume
         old_minimum = group["minimum_tangent_speed_over_u"]
         group["minimum_tangent_speed_over_u"] = (
             normalized if old_minimum is None else min(old_minimum, normalized)
@@ -345,6 +353,16 @@ def analyze(args: argparse.Namespace) -> None:
         "normal_x_max": args.normal_x_max,
         "sample_count": metadata["sample_count"],
         "cut_cell_count": len(selected_records),
+        "alpha_ge_001": {
+            "cut_cell_count": attached_cut_cells,
+            "fluid_volume": attached_fluid_volume,
+            "negative_fluid_volume": attached_negative_fluid_volume,
+            "negative_fluid_volume_fraction": (
+                attached_negative_fluid_volume / attached_fluid_volume
+                if attached_fluid_volume
+                else None
+            ),
+        },
         "fluid_fraction_groups": groups,
         "interpretation": (
             "Negative attached-side tangential velocity and a positive outward "

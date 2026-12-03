@@ -53,8 +53,8 @@ def layout_counts(path: Path) -> list[int]:
                 raise ValueError("Sparse refinement layout contains an invalid box")
             counts[level] += (x1 - x0) * (y1 - y0) * (z1 - z0)
             boxes += 1
-    if level_count not in (4, 5) or boxes != box_count:
-        raise ValueError("Sparse sphere layout requires four or five complete levels")
+    if level_count not in (4, 5, 6) or boxes != box_count:
+        raise ValueError("Sparse sphere layout requires four to six complete levels")
     return counts
 
 

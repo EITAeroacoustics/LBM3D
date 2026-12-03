@@ -71,12 +71,12 @@ def case_settings(inputs: Path) -> dict:
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
         or input_vector(text, "geometry.is_periodic", int) != (0, 1, 1)
-        or input_value(text, "refinement.n_levels") not in ("4", "5")
+        or input_value(text, "refinement.n_levels") not in ("4", "5", "6")
         or version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13")
         or (package / "Header").read_text().splitlines()[0] != version
     ):
         raise ValueError(
-            "T35 requires a complete four- or five-level sparse open-boundary sphere"
+            "T35 requires a complete four- to six-level sparse open-boundary sphere"
         )
     if (
         version == "LBM3D_CASE_V13"
