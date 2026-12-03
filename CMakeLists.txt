@@ -263,6 +263,19 @@ target_include_directories(lbm3d_population_gradient_plan_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_compile_options(lbm3d_population_gradient_plan_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_reflected_population_transport_contract EXCLUDE_FROM_ALL
+    Tests/IBM/reflected_population_transport.cpp
+    Source/Preprocess/ReflectedPopulationTransport.cpp
+    Source/Preprocess/PopulationGradientPlan.cpp
+    Source/Preprocess/ReflectedTargetPlan.cpp
+    Source/Preprocess/SurfelGeneration.cpp
+    Source/Preprocess/SurfelPlan.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_reflected_population_transport_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
+target_compile_options(lbm3d_reflected_population_transport_contract PRIVATE -UNDEBUG)
+
 add_executable(lbm3d_reflected_transport_package_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_transport_package.cpp
     Source/CaseIO/ReflectedTransportPackage.cpp)
