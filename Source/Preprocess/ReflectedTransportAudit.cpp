@@ -1,0 +1,211 @@
+#include "ReflectedTransportAudit.H"
+
+#include "DistributedRecords.H"
+
+#include <D3Q19.H>
+
+#include <AMReX.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
+
+#include <mpi.h>
+
+#include <map>
+#include <set>
+#include <utility>
+
+namespace lbm3d::preprocess {
+namespace {
+
+using TargetKey = std::pair<CellIndex, int>;
+
+struct TargetVolumeRecord {
+  CellIndex target;
+  int direction;
+  double volume;
+};
+
+struct PredecessorQuery {
+  CellIndex target;
+  int direction;
+};
+
+struct PredecessorReply {
+  CellIndex target;
+  int direction;
+  double implicit_volume;
+};
+
+int FindBox(amrex::BoxArray const& boxes, CellIndex const& cell) {
+  amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
+  auto const intersections = boxes.intersections(amrex::Box(index, index));
+  return intersections.size() == 1 ? intersections.front().first : -1;
+}
+
+CellIndex Predecessor(CellIndex const& target, int q) {
+  return {target[0] - d3q19::cx[q], target[1] - d3q19::cy[q],
+          target[2] - d3q19::cz[q]};
+}
+
+CellIndex Successor(CellIndex const& source, int q) {
+  return {source[0] + d3q19::cx[q], source[1] + d3q19::cy[q],
+          source[2] + d3q19::cz[q]};
+}
+
+} // namespace
+
+void ValidateReflectedTransportRows(
+    std::vector<case_io::ReflectedTransportBoxData> const& local_boxes,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    FluidCellMoment const& fluid_moment,
+    std::vector<CellIndex> const& affected_cells) {
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const my_rank = amrex::ParallelDescriptor::MyProc();
+  std::map<CellIndex, int> box_cache;
+  auto box_of = [&](CellIndex const& cell) {
+    auto [entry, inserted] = box_cache.try_emplace(cell, -1);
+    if (inserted) {
+      entry->second = FindBox(boxes, cell);
+    }
+    return entry->second;
+  };
+  std::set<TargetKey> local_sources;
+  std::map<TargetKey, double> local_targets;
+  for (auto const& box : local_boxes) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        box.box_id >= 0 && box.box_id < boxes.size() &&
+            mapping[box.box_id] == my_rank,
+        "Reflected transport audit needs locally owned source boxes.");
+    for (auto const& source : box.sources) {
+      int const q = source.incoming_direction;
+      local_sources.emplace(source.source_cell, q);
+      CellIndex const ordinary_target = Successor(source.source_cell, q);
+      if (box_of(ordinary_target) >= 0) {
+        local_targets.try_emplace({ordinary_target, q}, 0.0);
+      }
+      for (auto const& target : source.targets) {
+        local_targets[{target.target_cell, target.outgoing_direction}] +=
+            target.moment.volume;
+      }
+    }
+  }
+
+  std::vector<std::vector<char>> outgoing(ranks);
+  for (auto const& [key, volume] : local_targets) {
+    int const box_id = box_of(key.first);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        box_id >= 0, "Reflected transport target leaves finest-level boxes.");
+    AppendRecord(outgoing[mapping[box_id]],
+                 TargetVolumeRecord{key.first, key.second, volume});
+  }
+  ReceivedByteChunks const target_messages = ExchangeByteChunks(outgoing);
+  std::map<TargetKey, double> rows;
+  for (int sender = 0; sender < ranks; ++sender) {
+    std::size_t cursor = target_messages.offsets[sender];
+    std::size_t const end = target_messages.offsets[sender + 1];
+    while (cursor < end) {
+      TargetVolumeRecord const record =
+          ReadRecord<TargetVolumeRecord>(target_messages.bytes, cursor, end);
+      rows[{record.target, record.direction}] += record.volume;
+    }
+  }
+  for (CellIndex const& cell : affected_cells) {
+    int const box_id = box_of(cell);
+    if (box_id < 0) {
+      continue;
+    }
+    for (int q = 1; q < d3q19::ndir; ++q) {
+      if (mapping[box_id] == my_rank) {
+        rows.try_emplace({cell, q}, 0.0);
+      }
+      CellIndex const target = Successor(cell, q);
+      int const target_box = box_of(target);
+      if (target_box >= 0 && mapping[target_box] == my_rank) {
+        rows.try_emplace({target, q}, 0.0);
+      }
+    }
+  }
+
+  outgoing.assign(ranks, {});
+  std::vector<TargetKey> missing_predecessors;
+  for (auto const& [key, volume] : rows) {
+    (void)volume;
+    CellIndex const source = Predecessor(key.first, key.second);
+    int const box_id = box_of(source);
+    if (box_id < 0) {
+      missing_predecessors.push_back(key);
+      continue;
+    }
+    AppendRecord(outgoing[mapping[box_id]],
+                 PredecessorQuery{key.first, key.second});
+  }
+  ReceivedByteChunks const queries = ExchangeByteChunks(outgoing);
+  outgoing.assign(ranks, {});
+  for (int requester = 0; requester < ranks; ++requester) {
+    std::size_t cursor = queries.offsets[requester];
+    std::size_t const end = queries.offsets[requester + 1];
+    while (cursor < end) {
+      PredecessorQuery const query =
+          ReadRecord<PredecessorQuery>(queries.bytes, cursor, end);
+      CellIndex const source = Predecessor(query.target, query.direction);
+      int const box_id = box_of(source);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          box_id >= 0 && mapping[box_id] == my_rank,
+          "Reflected transport predecessor query reached the wrong rank.");
+      double const implicit =
+          local_sources.count({source, query.direction}) == 0
+              ? fluid_moment(source).volume
+              : 0.0;
+      AppendRecord(outgoing[requester],
+                   PredecessorReply{query.target, query.direction, implicit});
+    }
+  }
+  ReceivedByteChunks const replies = ExchangeByteChunks(outgoing);
+  std::map<TargetKey, double> implicit_by_target;
+  for (TargetKey const& key : missing_predecessors) {
+    implicit_by_target.emplace(key, 0.0);
+  }
+  for (int sender = 0; sender < ranks; ++sender) {
+    std::size_t cursor = replies.offsets[sender];
+    std::size_t const end = replies.offsets[sender + 1];
+    while (cursor < end) {
+      PredecessorReply const reply =
+          ReadRecord<PredecessorReply>(replies.bytes, cursor, end);
+      auto [entry, inserted] = implicit_by_target.emplace(
+          TargetKey{reply.target, reply.direction}, reply.implicit_volume);
+      (void)entry;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          inserted,
+          "Reflected transport target row has duplicate predecessor.");
+    }
+  }
+
+  long long local_failures = 0;
+  for (auto const& [key, explicit_volume] : rows) {
+    auto const implicit = implicit_by_target.find(key);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        implicit != implicit_by_target.end(),
+        "Reflected transport target row lacks a predecessor reply.");
+    double const target_volume = fluid_moment(key.first).volume;
+    double const total = explicit_volume + implicit->second;
+    if (!case_io::TargetRowVolumeCloses(total, target_volume)) {
+      if (local_failures == 0) {
+        amrex::AllPrint() << "Reflected transport row mismatch rank=" << my_rank
+                          << " target=" << key.first[0] << ',' << key.first[1]
+                          << ',' << key.first[2] << " q=" << key.second
+                          << " explicit=" << explicit_volume
+                          << " implicit=" << implicit->second
+                          << " expected=" << target_volume << '\n';
+      }
+      ++local_failures;
+    }
+  }
+  long long global_failures = 0;
+  MPI_Allreduce(&local_failures, &global_failures, 1, MPI_LONG_LONG, MPI_SUM,
+                amrex::ParallelDescriptor::Communicator());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(global_failures == 0,
+                                   "Reflected transport target rows fail "
+                                   "static-equilibrium volume closure.");
+}
+
+} // namespace lbm3d::preprocess

@@ -2,7 +2,9 @@
 #define LBM3D_REFLECTED_TRANSPORT_PACKAGE_H_
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,16 @@ struct TransportMoment {
   double volume = 0.0;
   Point3 first_moment{};
 };
+
+// Both preprocessing and runtime check geometric row closure against the
+// target's own fluid volume. A zero-volume target permits no incoming volume.
+inline bool TargetRowVolumeCloses(double incoming_volume,
+                                  double target_volume) {
+  return std::isfinite(incoming_volume) && std::isfinite(target_volume) &&
+         target_volume >= 0.0 &&
+         std::abs(incoming_volume - target_volume) <=
+             131072.0 * std::numeric_limits<double>::epsilon() * target_volume;
+}
 
 struct ReflectedRouteData {
   std::uint64_t triangle_id = 0;

@@ -1,0 +1,28 @@
+#ifndef LBM3D_PREPROCESS_REFLECTED_TRANSPORT_WRITER_H_
+#define LBM3D_PREPROCESS_REFLECTED_TRANSPORT_WRITER_H_
+
+#include "SurfelTypes.H"
+
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
+
+#include <string>
+#include <vector>
+
+namespace lbm3d::preprocess {
+
+// Every rank constructs only its Surfel-owned fragments. Source/q fragments
+// cross MPI directly to their source-box owners, are merged there, and are
+// written as one rank-independent file per finest-level box. The function
+// checks the affected target rows across ranks before returning.
+void WriteConvexReflectedTransportBoxes(
+    std::string const& directory, int level,
+    amrex::BoxArray const& finest_boxes,
+    amrex::DistributionMapping const& finest_mapping,
+    amrex::Geometry const& geometry, amrex::Geometry const& coarse_geometry,
+    int sponge_width_cells, std::vector<SurfaceTriangle> const& triangles);
+
+} // namespace lbm3d::preprocess
+
+#endif

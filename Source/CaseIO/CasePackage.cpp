@@ -32,10 +32,15 @@ constexpr char const* case_version_v8 = "LBM3D_CASE_V8";
 constexpr char const* case_version_v10 = "LBM3D_CASE_V10";
 constexpr char const* case_version_v11 = "LBM3D_CASE_V11";
 constexpr char const* case_version_v12 = "LBM3D_CASE_V12";
+constexpr char const* case_version_v13 = "LBM3D_CASE_V13";
 constexpr int signature_bytes = 256;
 
 std::string RefinedSurfelDirectory(std::string const& directory, int level) {
   return directory + "/Level" + std::to_string(level);
+}
+
+bool IsSparseVersion(std::string const& version) {
+  return version == case_version_v12 || version == case_version_v13;
 }
 
 bool ContainsCell(Box const& box, std::array<int, 3> const& cell) {
@@ -305,11 +310,19 @@ void WriteRefinedCasePackage(
     InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
     IntVect const& max_grid_size, bool save_mapping,
-    RefinedSurfelFill const& fill_surfels, bool sparse_layout) {
+    RefinedSurfelFill const& fill_surfels, bool sparse_layout,
+    RefinedTransportWrite const& write_transport) {
   bool const has_surfels = static_cast<bool>(fill_surfels);
+  bool const has_transport = static_cast<bool>(write_transport);
   char const* version =
-      sparse_layout ? case_version_v12
-                    : (has_surfels ? case_version_v11 : case_version_v10);
+      has_transport
+          ? case_version_v13
+          : (sparse_layout
+                 ? case_version_v12
+                 : (has_surfels ? case_version_v11 : case_version_v10));
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !has_transport || (has_surfels && sparse_layout),
+      "V13 reflected transport requires sparse refined Surfels.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !refined_levels.empty() && refined_levels.size() <= 16 && fill_macros,
       "Refined writing requires 1 to 16 refined levels and an initial-field "
@@ -465,6 +478,9 @@ void WriteRefinedCasePackage(
         WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels);
       }
     }
+    if (has_transport && level == static_cast<int>(refined_levels.size())) {
+      write_transport(level, directory, level_geometry, boxes, mapping);
+    }
     if (level < static_cast<int>(refined_levels.size())) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           CanRefineByTwo(level_domain),
@@ -528,6 +544,9 @@ void WriteRefinedCasePackage(
     if (has_surfels) {
       header << refined_levels.size() << '\n';
     }
+    if (has_transport) {
+      header << 1 << '\n';
+    }
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
@@ -552,7 +571,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       marker == case_version_v4 || marker == case_version_v6 ||
           marker == case_version_v7 || marker == case_version_v8 ||
           marker == case_version_v10 || marker == case_version_v11 ||
-          marker == case_version_v12,
+          marker == case_version_v12 || marker == case_version_v13,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -577,7 +596,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     int const max_boundary =
         version == case_version_v7 || version == case_version_v8 ||
                 version == case_version_v10 || version == case_version_v11 ||
-                version == case_version_v12
+                IsSparseVersion(version)
             ? 3
             : 1;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -590,12 +609,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       package.uniform_body_force.z;
   if (version == case_version_v7 || version == case_version_v8 ||
       version == case_version_v10 || version == case_version_v11 ||
-      version == case_version_v12) {
+      IsSparseVersion(version)) {
     input >> package.has_surfels >> package.boundary.inlet_velocity[0] >>
         package.boundary.inlet_velocity[1] >>
         package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
     if (version == case_version_v8 || version == case_version_v10 ||
-        version == case_version_v11 || version == case_version_v12) {
+        version == case_version_v11 || IsSparseVersion(version)) {
       input >> package.boundary.sponge_width_cells;
     }
   }
@@ -608,7 +627,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   package.boxes.readFrom(input);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!package.boxes.empty(),
                                    "Case package has no base grid boxes.");
-  if (version == case_version_v12) {
+  if (IsSparseVersion(version)) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         package.boxes.isDisjoint() &&
             package.boxes.numPts() == package.boxes.minimalBox().numPts(),
@@ -636,12 +655,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         "Case package mapping contains an invalid rank.");
   }
   if (version == case_version_v10 || version == case_version_v11 ||
-      version == case_version_v12) {
+      IsSparseVersion(version)) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        version == case_version_v12 ||
+        IsSparseVersion(version) ||
             package.has_surfels == (version == case_version_v11),
         "V10 excludes Surfels; V11 requires finest-level Surfels.");
-    bool const sparse_layout = version == case_version_v12;
+    bool const sparse_layout = IsSparseVersion(version);
     bool const periodic_x =
         package.boundary.lo[0] == BoundaryCondition::Periodic &&
         package.boundary.hi[0] == BoundaryCondition::Periodic;
@@ -730,6 +749,14 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
             "V11 first refined patch must stay outside both level-0 "
             "open-boundary sponge layers.");
       }
+    }
+    if (version == case_version_v13) {
+      int reflected_transport = 0;
+      input >> reflected_transport;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !input.fail() && package.has_surfels && reflected_transport == 1,
+          "V13 requires a complete finest-level reflected transport plan.");
+      package.has_reflected_transport = true;
     }
   }
 
@@ -834,7 +861,7 @@ ReadRefinedSurfelBoxes(std::string const& directory,
                        DistributionMapping const& finest_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       (package.version == case_version_v11 ||
-       package.version == case_version_v12) &&
+       IsSparseVersion(package.version)) &&
           package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Refined Surfel read requires a finest-level Surfel case package.");
@@ -842,11 +869,11 @@ ReadRefinedSurfelBoxes(std::string const& directory,
   auto local_surfels =
       ReadSurfelBoxes(RefinedSurfelDirectory(directory, package.surfel_level),
                       boxes, finest_mapping);
-  if (package.version == case_version_v12) {
+  if (IsSparseVersion(package.version)) {
     ValidateLevelFluidBoxes(boxes, nullptr, local_surfels, true);
   }
   ValidateFinestSurfelSupport(boxes, local_surfels,
-                              package.version == case_version_v12);
+                              IsSparseVersion(package.version));
   return local_surfels;
 }
 
@@ -855,9 +882,9 @@ ReadRefinedFluidBoxes(std::string const& directory,
                       LoadedCasePackage const& package, int level,
                       DistributionMapping const& mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.version == case_version_v12 && package.has_surfels &&
-          level >= 0 && level < LevelCount(package),
-      "Multilevel fluid-volume records require a V12 Surfel package.");
+      IsSparseVersion(package.version) && package.has_surfels && level >= 0 &&
+          level < LevelCount(package),
+      "Multilevel fluid-volume records require a V12/V13 Surfel package.");
   auto const& boxes = LevelBoxes(package, level);
   auto local_boxes =
       ReadSurfelBoxes(RefinedSurfelDirectory(directory, level), boxes, mapping);
@@ -871,6 +898,37 @@ ReadRefinedFluidBoxes(std::string const& directory,
                           level + 1 == LevelCount(package));
   if (level + 1 == LevelCount(package)) {
     ValidateFinestSurfelSupport(boxes, local_boxes, true);
+  }
+  return local_boxes;
+}
+
+std::vector<case_io::ReflectedTransportBoxData>
+ReadRefinedTransportBoxes(std::string const& directory,
+                          LoadedCasePackage const& package,
+                          DistributionMapping const& finest_mapping) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      package.version == case_version_v13 && package.has_reflected_transport &&
+          package.has_surfels &&
+          package.surfel_level == LevelCount(package) - 1,
+      "Reflected transport read requires a V13 finest-level case package.");
+  int const level = package.surfel_level;
+  auto const& boxes = LevelBoxes(package, level);
+  auto const geometry = LevelGeometry(package, level);
+  int const rank = ParallelDescriptor::MyProc();
+  std::vector<case_io::ReflectedTransportBoxData> local_boxes;
+  for (int box_id = 0; box_id < boxes.size(); ++box_id) {
+    if (finest_mapping[box_id] != rank) {
+      continue;
+    }
+    auto box = case_io::ReadReflectedTransportBox(directory, level, box_id);
+    for (int d = 0; d < 3; ++d) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          box.box_lower[d] == boxes[box_id].smallEnd(d) &&
+              box.box_upper[d] == boxes[box_id].bigEnd(d) &&
+              box.cell_size[d] == geometry.CellSize(d),
+          "Reflected transport box geometry differs from V13 Header.");
+    }
+    local_boxes.push_back(std::move(box));
   }
   return local_boxes;
 }

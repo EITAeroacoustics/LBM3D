@@ -56,13 +56,16 @@ setup_target_for_cuda_compilation(lbm3d_solver)
 
 add_library(lbm3d_caseio STATIC
     Source/CaseIO/CasePackage.cpp
-    Source/CaseIO/SurfelPackage.cpp)
+    Source/CaseIO/SurfelPackage.cpp
+    Source/CaseIO/ReflectedTransportPackage.cpp)
 add_library(LBM3D::caseio ALIAS lbm3d_caseio)
 set_target_properties(lbm3d_caseio PROPERTIES EXPORT_NAME caseio)
 target_include_directories(lbm3d_caseio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
+target_include_directories(lbm3d_caseio PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
@@ -125,6 +128,7 @@ install(FILES
     Source/LBM3D/CaseDefinition.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/SurfelPackage.H
+    Source/CaseIO/ReflectedTransportPackage.H
     Source/Preprocess/InitialMacroWriter.H
     Source/Preprocess/PreprocessCase.H
     Source/Preprocess/SurfelTypes.H
@@ -284,6 +288,28 @@ target_include_directories(lbm3d_reflected_transport_package_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_compile_options(lbm3d_reflected_transport_package_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_reflected_transport_fragments_contract EXCLUDE_FROM_ALL
+    Tests/IBM/reflected_transport_fragments.cpp
+    Source/Preprocess/ReflectedTransportFragments.cpp
+    Source/Preprocess/SurfelGeometry.cpp
+    Source/Preprocess/SurfelGeneration.cpp
+    Source/Preprocess/SurfelPlan.cpp
+    Source/CaseIO/ReflectedTransportPackage.cpp)
+target_include_directories(lbm3d_reflected_transport_fragments_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
+target_compile_options(lbm3d_reflected_transport_fragments_contract PRIVATE
+    -UNDEBUG)
+
+add_executable(lbm3d_reflected_transport_distributed_contract EXCLUDE_FROM_ALL
+    Tests/IBM/reflected_transport_distributed.cpp)
+target_link_libraries(lbm3d_reflected_transport_distributed_contract PRIVATE
+    lbm3d_caseio)
+target_compile_options(lbm3d_reflected_transport_distributed_contract PRIVATE
+    -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_reflected_transport_distributed_contract)
+
 add_executable(lbm3d_surfel_fluid_cells_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_fluid_cells.cpp
     Source/Preprocess/SurfelFluidCells.cpp
@@ -326,7 +352,12 @@ if (LBM_BUILD_PREPROCESS)
         Source/Preprocess/SurfelGeneration.cpp
         Source/Preprocess/SurfelPlan.cpp
         Source/Preprocess/SurfelFluidCells.cpp
-        Source/Preprocess/SurfelPackageWriter.cpp)
+        Source/Preprocess/SurfelPackageWriter.cpp
+        Source/Preprocess/PopulationGradientPlan.cpp
+        Source/Preprocess/ReflectedTransportFragments.cpp
+        Source/Preprocess/ReflectedTransportWriter.cpp
+        Source/Preprocess/ReflectedTransportAudit.cpp
+        Source/Preprocess/DistributedRecords.cpp)
     target_include_directories(lbm3d_preprocess PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)

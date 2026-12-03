@@ -17,6 +17,7 @@ using lbm3d::case_io::ReadReflectedTransportBox;
 using lbm3d::case_io::ReflectedRouteData;
 using lbm3d::case_io::ReflectedSupportData;
 using lbm3d::case_io::ReflectedTransportBoxData;
+using lbm3d::case_io::TargetRowVolumeCloses;
 using lbm3d::case_io::TransportSourceFragment;
 using lbm3d::case_io::WriteReflectedTransportBox;
 
@@ -147,10 +148,47 @@ void CheckSplitAndRemap(std::filesystem::path const& directory) {
 }
 
 void CheckInvalidFragmentAndHeader(std::filesystem::path const& directory) {
+  assert(TargetRowVolumeCloses(1.0, 1.0));
+  assert(TargetRowVolumeCloses(0.0, 0.0));
+  assert(!TargetRowVolumeCloses(1.0e-30, 0.0));
+  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 1.0e-8), 1.0e-12));
+
   TransportSourceFragment duplicate = FragmentA();
   bool rejected = false;
   try {
     MergeTransportSourceFragments({duplicate, duplicate}, {1.0, 1.0, 1.0});
+  } catch (std::invalid_argument const&) {
+    rejected = true;
+  }
+  assert(rejected);
+
+  auto thin = FragmentA();
+  thin.fluid.volume *= 1.0e-12;
+  for (double& component : thin.fluid.first_moment) {
+    component *= 1.0e-12;
+  }
+  thin.reflected.front().moment.volume *= 1.0e-12;
+  for (double& component : thin.reflected.front().moment.first_moment) {
+    component *= 1.0e-12;
+  }
+  for (double& component : thin.supports.front().central_second_moment) {
+    component *= 1.0e-12;
+  }
+  auto thin_sources = MergeTransportSourceFragments({thin}, {1.0, 1.0, 1.0});
+  for (auto& target : thin_sources.front().targets) {
+    if (target.outgoing_direction == 1) {
+      target.moment.volume += 1.0e-20;
+    }
+  }
+  rejected = false;
+  try {
+    WriteReflectedTransportBox(directory.string(), {3,
+                                                    10,
+                                                    {-1, -1, -1},
+                                                    {0, 0, 0},
+                                                    {1.0, 1.0, 1.0},
+                                                    thin_sources,
+                                                    {Gradient(0)}});
   } catch (std::invalid_argument const&) {
     rejected = true;
   }

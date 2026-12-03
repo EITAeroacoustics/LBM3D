@@ -1,6 +1,7 @@
 #include "CasePackage.H"
 
 #include <InitialMacroWriter.H>
+#include <ReflectedTransportWriter.H>
 #include <SurfelPackageWriter.H>
 #include <UniformCase.H>
 
@@ -201,6 +202,8 @@ int main(int argc, char* argv[]) {
     package_pp.get("path", directory);
     bool save_mapping = true;
     package_pp.query("save_mapping", save_mapping);
+    bool reflected_transport = false;
+    package_pp.query("reflected_transport", reflected_transport);
     std::string kind;
     amrex::ParmParse("case").get("kind", kind);
     lbm3d::PreprocessCase preprocess_case;
@@ -246,6 +249,10 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !sparse_layout || n_levels > 1,
         "refinement.layout_file requires multiple levels.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !reflected_transport ||
+            (kind == "sphere_static" && sparse_layout && n_levels > 1),
+        "package.reflected_transport requires a sparse refined sphere case.");
     if (n_levels > 1) {
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -325,6 +332,19 @@ int main(int argc, char* argv[]) {
               macros, level_geometry, triangles);
         };
       }
+      lbm3d::RefinedTransportWrite write_transport;
+      if (reflected_transport) {
+        write_transport = [&](int level, std::string const& package_directory,
+                              amrex::Geometry const& level_geometry,
+                              amrex::BoxArray const& boxes,
+                              amrex::DistributionMapping const& mapping) {
+          auto triangles = preprocess_case.surface_triangles(level_geometry);
+          lbm3d::preprocess::WriteConvexReflectedTransportBoxes(
+              package_directory, level, boxes, mapping, level_geometry,
+              grid.Geom(0), preprocess_case.boundary.sponge_width_cells,
+              triangles);
+        };
+      }
       lbm3d::WriteRefinedCasePackage(
           directory, grid.Geom(0), grid.Boxes(), grid.Mapping(), refined_levels,
           [&](int, amrex::MultiFab& macros,
@@ -337,7 +357,7 @@ int main(int argc, char* argv[]) {
           },
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
-          fill_surfels, sparse_layout);
+          fill_surfels, sparse_layout, write_transport);
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
       lbm3d::InitialMacroWriter writer(macro_field, grid.Geom(0));

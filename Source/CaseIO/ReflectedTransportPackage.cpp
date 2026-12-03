@@ -10,6 +10,7 @@
 #include <limits>
 #include <locale>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -77,16 +78,27 @@ double CellVolume(Point3 const& cell_size) {
 void CheckMoment(TransportMoment const& moment, Point3 const& cell_size,
                  double cell_volume) {
   if (!std::isfinite(moment.volume) || moment.volume < 0.0 ||
-      moment.volume > cell_volume * (1.0 + 1.0e-10)) {
-    throw std::invalid_argument("Invalid reflected transport volume.");
+      moment.volume >
+          cell_volume * (1.0 + 64.0 * std::numeric_limits<double>::epsilon())) {
+    std::ostringstream message;
+    message.precision(17);
+    message << "Invalid reflected transport volume: volume=" << moment.volume
+            << " cell_volume=" << cell_volume;
+    throw std::invalid_argument(message.str());
   }
   for (int d = 0; d < 3; ++d) {
     double const first = moment.first_moment[d];
-    double const tolerance =
-        (1.0e-13 * cell_volume + 1.0e-10 * moment.volume) * cell_size[d];
+    double const tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+                             moment.volume * cell_size[d];
     if (!std::isfinite(first) || first < -tolerance ||
         first > moment.volume * cell_size[d] + tolerance) {
-      throw std::invalid_argument("Invalid source-relative first moment.");
+      std::ostringstream message;
+      message.precision(17);
+      message << "Invalid source-relative first moment: axis=" << d
+              << " volume=" << moment.volume << " first=" << first
+              << " maximum=" << moment.volume * cell_size[d]
+              << " tolerance=" << tolerance;
+      throw std::invalid_argument(message.str());
     }
   }
 }
@@ -160,17 +172,20 @@ void CheckSource(TransportSourceData const& source, Point3 const& cell_size) {
   if (direct_count > 1) {
     throw std::invalid_argument("Duplicate direct transport target.");
   }
-  double const tolerance =
-      1.0e-13 * cell_volume + 1.0e-10 * source.fluid.volume;
-  if (std::abs(sum.volume - source.fluid.volume) > tolerance ||
-      std::abs(reflected.volume - source.hit.volume) > tolerance) {
+  double const fluid_tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+                                 (source.targets.size() + 1) *
+                                 source.fluid.volume;
+  double const hit_tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+                               (source.targets.size() + 1) * source.hit.volume;
+  if (std::abs(sum.volume - source.fluid.volume) > fluid_tolerance ||
+      std::abs(reflected.volume - source.hit.volume) > hit_tolerance) {
     throw std::invalid_argument("Reflected transport volume does not close.");
   }
   for (int d = 0; d < 3; ++d) {
     if (std::abs(sum.first_moment[d] - source.fluid.first_moment[d]) >
-            tolerance * cell_size[d] ||
+            fluid_tolerance * cell_size[d] ||
         std::abs(reflected.first_moment[d] - source.hit.first_moment[d]) >
-            tolerance * cell_size[d]) {
+            hit_tolerance * cell_size[d]) {
       throw std::invalid_argument(
           "Reflected transport first moment does not close.");
     }
@@ -406,25 +421,57 @@ MergeTransportSourceFragments(std::vector<TransportSourceFragment> fragments,
     for (int d = 0; d < 3; ++d) {
       direct.first_moment[d] -= hit.first_moment[d];
     }
-    double const roundoff = 16.0 * std::numeric_limits<double>::epsilon() *
-                            (group.routes.size() + 1) * cell_volume;
-    if (direct.volume < 0.0 && direct.volume >= -roundoff) {
-      auto largest = std::max_element(
-          group.routes.begin(), group.routes.end(),
-          [](ReflectedRouteData const& left, ReflectedRouteData const& right) {
-            return left.moment.volume < right.moment.volume;
-          });
-      largest->moment.volume += direct.volume;
-      for (int d = 0; d < 3; ++d) {
-        largest->moment.first_moment[d] += direct.first_moment[d];
+    double const roundoff = 2048.0 * std::numeric_limits<double>::epsilon() *
+                            (group.routes.size() + 1) * group.fluid.volume;
+    auto largest = std::max_element(
+        group.routes.begin(), group.routes.end(),
+        [](ReflectedRouteData const& left, ReflectedRouteData const& right) {
+          return left.moment.volume < right.moment.volume;
+        });
+    bool tiny_direct = std::abs(direct.volume) <= roundoff;
+    for (int d = 0; d < 3; ++d) {
+      tiny_direct = tiny_direct &&
+                    std::abs(direct.first_moment[d]) <= roundoff * cell_size[d];
+    }
+    if (tiny_direct) {
+      if (largest->moment.volume + direct.volume <= 0.0) {
+        throw std::invalid_argument("Reflected roundoff route has no volume.");
       }
+      Add(largest->moment, direct);
       direct = {};
-      hit = {};
-      for (ReflectedRouteData const& route : group.routes) {
-        Add(hit, route.moment);
+    } else if (direct.volume > 0.0) {
+      for (int d = 0; d < 3; ++d) {
+        double const bounded = std::clamp(direct.first_moment[d], 0.0,
+                                          direct.volume * cell_size[d]);
+        double const difference = direct.first_moment[d] - bounded;
+        if (std::abs(difference) > roundoff * cell_size[d]) {
+          throw std::invalid_argument(
+              "Direct first moment leaves the source voxel.");
+        }
+        largest->moment.first_moment[d] += difference;
+        direct.first_moment[d] = bounded;
       }
     }
-    CheckMoment(direct, cell_size, cell_volume);
+    try {
+      CheckMoment(direct, cell_size, cell_volume);
+    } catch (std::invalid_argument const& error) {
+      std::ostringstream message;
+      message.precision(17);
+      message << "Direct transport source=" << group.source_cell[0] << ','
+              << group.source_cell[1] << ',' << group.source_cell[2]
+              << " q=" << group.incoming_direction
+              << " fluid=" << group.fluid.volume << " hit=" << hit.volume
+              << " direct=" << direct.volume
+              << " first=" << direct.first_moment[0] << ','
+              << direct.first_moment[1] << ',' << direct.first_moment[2]
+              << " roundoff=" << roundoff << ": " << error.what();
+      throw std::invalid_argument(message.str());
+    }
+    hit = {};
+    for (ReflectedRouteData const& route : group.routes) {
+      CheckMoment(route.moment, cell_size, cell_volume);
+      Add(hit, route.moment);
+    }
     std::map<TargetKey, TransportMoment> by_target;
     if (direct.volume > 0.0) {
       Add(by_target[{group.direct_target_cell, group.incoming_direction}],

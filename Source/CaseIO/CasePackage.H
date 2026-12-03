@@ -4,6 +4,7 @@
 #include <CaseData.H>
 
 #include "SurfelPackage.H"
+#include "ReflectedTransportPackage.H"
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
@@ -49,6 +50,9 @@ using InitialMacroFill =
 using RefinedSurfelFill = std::function<std::vector<SurfelBoxData>(
     int, amrex::MultiFab const&, amrex::Geometry const&,
     amrex::BoxArray const*)>;
+using RefinedTransportWrite = std::function<void(
+    int, std::string const&, amrex::Geometry const&, amrex::BoxArray const&,
+    amrex::DistributionMapping const&)>;
 
 void WriteRefinedCasePackage(
     std::string const& directory, amrex::Geometry const& coarse_geometry,
@@ -58,7 +62,8 @@ void WriteRefinedCasePackage(
     InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
     amrex::IntVect const& max_grid_size, bool save_mapping,
-    RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false);
+    RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
+    RefinedTransportWrite const& write_transport = {});
 
 struct RefinedLevelPackage {
   int ratio = 2;
@@ -70,6 +75,7 @@ struct RefinedLevelPackage {
 struct LoadedCasePackage {
   std::string version;
   bool has_surfels = false;
+  bool has_reflected_transport = false;
   int surfel_level = -1;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
@@ -101,6 +107,10 @@ std::vector<SurfelBoxData>
 ReadRefinedFluidBoxes(std::string const& directory,
                       LoadedCasePackage const& package, int level,
                       amrex::DistributionMapping const& mapping);
+std::vector<case_io::ReflectedTransportBoxData>
+ReadRefinedTransportBoxes(std::string const& directory,
+                          LoadedCasePackage const& package,
+                          amrex::DistributionMapping const& finest_mapping);
 
 // Single-level entry points retained for V4/V6/V7/V8 packages.
 amrex::Geometry CaseGeometry(LoadedCasePackage const& package);
