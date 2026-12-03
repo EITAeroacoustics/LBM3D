@@ -104,6 +104,17 @@ class EqualWidthBitwiseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Surfel loads differ"):
             compare(*self.results)
 
+    def test_same_version_rank_load_difference_is_rejected(self) -> None:
+        for version in (13, 14):
+            log = self.root / f"v{version}" / "step2-rank4.log"
+            log.write_text(
+                log.read_text().replace(
+                    "force=1,0,0", "force=1.0000000000000002,0,0", 1
+                )
+            )
+        with self.assertRaisesRegex(ValueError, "Surfel loads differ across ranks"):
+            compare(*self.results)
+
 
 if __name__ == "__main__":
     unittest.main()

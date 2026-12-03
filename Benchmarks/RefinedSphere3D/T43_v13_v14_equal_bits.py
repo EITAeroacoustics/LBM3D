@@ -94,6 +94,7 @@ def compare(v13_path: Path, v14_path: Path) -> dict:
 
     load_digest = hashlib.sha256()
     for steps in STEPS:
+        rank_reference_loads = None
         for ranks in RANKS:
             v13_run, v14_run = (matrix[steps, ranks] for matrix in matrices)
             for key in (
@@ -113,6 +114,10 @@ def compare(v13_path: Path, v14_path: Path) -> dict:
             loads = [LOAD.findall(log) for log in logs]
             if loads[0] != loads[1] or len(loads[0]) != steps:
                 raise ValueError(f"Surfel loads differ at step={steps}, ranks={ranks}")
+            if rank_reference_loads is None:
+                rank_reference_loads = loads[0]
+            elif loads[0] != rank_reference_loads:
+                raise ValueError(f"Surfel loads differ across ranks at step={steps}")
             if LEDGER.findall(logs[0]) != LEDGER.findall(logs[1]):
                 raise ValueError(
                     f"Momentum ledger differs at step={steps}, ranks={ranks}"

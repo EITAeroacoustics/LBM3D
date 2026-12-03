@@ -21,6 +21,7 @@ STEPS = (0, 1, 2, 10)
 RANKS = (1, 2, 4)
 POPULATION_BYTES = 4
 REFLECTED_VERSIONS = ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
+SMALL_SPHERE_FLUID_VOLUME = 32766.389395316633
 FIELD = re.compile(
     r"^HIERARCHY_FIELD_BITS levels=(\d+) cells=([\d,]+) bytes=(\d+)$", re.M
 )
@@ -56,6 +57,27 @@ def reviewed_sphere_geometry(text: str) -> bool:
         and input_values(text, "sphere.center_z", float) == (96.0,)
         and input_values(text, "sphere.subdivisions", int) == (5,)
         and input_values(text, "sphere.inlet_outlet", int) == (1,)
+    )
+
+
+def reviewed_small_sphere_geometry(text: str) -> bool:
+    return (
+        input_values(text, "geometry.prob_lo", float) == (0.0, 0.0, 0.0)
+        and input_values(text, "geometry.prob_hi", float) == (32.0, 32.0, 32.0)
+        and input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
+        and input_values(text, "amr.n_cell", int) == (32, 32, 32)
+        and input_values(text, "sphere.radius", float) == (0.75,)
+        and all(
+            input_values(text, f"sphere.center_{axis}", float) == (16.0,)
+            for axis in "xyz"
+        )
+        and input_values(text, "sphere.subdivisions", int) == (2,)
+        and input_values(text, "sphere.ux", float) == (0.02,)
+        and input_values(text, "sphere.inlet_outlet", int) == (1,)
+        and input_sponge_widths(text) == (2, 2)
+        and input_values(text, "refinement.n_levels", int) == (4,)
+        and input_values(text, "amr.max_grid_size", int) == (32,)
+        and input_values(text, "amr.blocking_factor", int) == (2,)
     )
 
 
@@ -140,6 +162,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--reviewed-layout", type=Path)
     parser.add_argument("--case-manifest", type=Path)
+    parser.add_argument("--small-sphere", action="store_true")
     parser.add_argument("--gpu-devices", default="0,1,2,3")
     parser.add_argument("--no-loads", action="store_true")
     parser.add_argument("--steps", nargs="+", type=int, choices=STEPS, default=STEPS)
@@ -151,6 +174,8 @@ def main() -> None:
         parser.error("Specify four GPU IDs and a positive timeout")
     if tuple(args.steps) != tuple(sorted(set(args.steps))):
         parser.error("--steps must be strictly increasing without duplicates")
+    if args.small_sphere and args.case_manifest is not None:
+        parser.error("--small-sphere cannot be combined with --case-manifest")
 
     contract = args.contract.resolve(strict=True)
     inputs = args.inputs.resolve(strict=True)
@@ -174,27 +199,46 @@ def main() -> None:
         version not in ("LBM3D_CASE_V12", *REFLECTED_VERSIONS)
         or (package / "Header").read_text().splitlines()[0] != version
         or sha256_file(layout) != sha256_file(reviewed_layout)
-        or (case_manifest is None and not reviewed_sphere_geometry(input_text))
+        or (
+            case_manifest is None
+            and not (
+                reviewed_small_sphere_geometry(input_text)
+                if args.small_sphere
+                else reviewed_sphere_geometry(input_text)
+            )
+        )
     ):
         raise ValueError("T34 requires the reviewed sparse-sphere package")
     if version in REFLECTED_VERSIONS and input_values(
         input_text, "package.reflected_transport", int
     ) != (1,):
         raise ValueError("V13/V14 sphere input must request reflected transport")
-    if case_manifest is None:
+    if args.small_sphere:
+        domain_volume = 32.0**3
+        viscosity = 0.1
+    elif case_manifest is None:
         domain_volume = 384.0 * 192.0 * 192.0
         viscosity = 0.0048
     else:
         domain_volume, viscosity = manifest_geometry(
             case_manifest, input_text, inputs, layout
         )
-    viscosity_option = "0.0048" if case_manifest is None else f"{viscosity:.17g}"
+    viscosity_option = (
+        "0.1"
+        if args.small_sphere
+        else "0.0048"
+        if case_manifest is None
+        else f"{viscosity:.17g}"
+    )
     level_cells = layout_counts(layout)
     level_count = len(level_cells)
     level_bytes = [cells * 19 * POPULATION_BYTES for cells in level_cells]
     field_bytes = sum(level_bytes)
-    reference_solid_volume = json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
-    reference_fluid_volume = domain_volume - reference_solid_volume
+    reference_fluid_volume = (
+        SMALL_SPHERE_FLUID_VOLUME
+        if args.small_sphere
+        else domain_volume - json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
+    )
 
     args.output.mkdir(parents=True, exist_ok=False)
     report = {
@@ -205,6 +249,7 @@ def main() -> None:
         "layout_sha256": sha256_file(layout),
         "reviewed_layout": str(reviewed_layout),
         "case_manifest": str(case_manifest) if case_manifest is not None else None,
+        "small_sphere": args.small_sphere,
         "contract_sha256": sha256_file(contract),
         "input_sha256": sha256_file(inputs),
         "level_cells": level_cells,

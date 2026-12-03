@@ -13,12 +13,44 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from T33_sparse_sphere import layout_counts  # noqa: E402
-from T34_sparse_sphere_bits import input_sponge_widths  # noqa: E402
+from T34_sparse_sphere_bits import (  # noqa: E402
+    input_sponge_widths,
+    reviewed_small_sphere_geometry,
+)
 from T35_re250_sparse import case_settings  # noqa: E402
 from T36_near_wall import prepare  # noqa: E402
 
 
 class V14ScriptInputsTest(unittest.TestCase):
+    def test_reviewed_small_sphere_accepts_equal_v14_widths(self) -> None:
+        text = (
+            "geometry.prob_lo = 0 0 0\n"
+            "geometry.prob_hi = 32 32 32\n"
+            "geometry.is_periodic = 0 1 1\n"
+            "amr.n_cell = 32 32 32\n"
+            "amr.blocking_factor = 2\n"
+            "amr.max_grid_size = 32\n"
+            "refinement.n_levels = 4\n"
+            "sphere.radius = 0.75\n"
+            "sphere.center_x = 16\n"
+            "sphere.center_y = 16\n"
+            "sphere.center_z = 16\n"
+            "sphere.subdivisions = 2\n"
+            "sphere.ux = 0.02\n"
+            "sphere.inlet_outlet = 1\n"
+            "sphere.sponge_width_cells = 2\n"
+            "sphere.outlet_sponge_width_cells = 2\n"
+        )
+        self.assertTrue(reviewed_small_sphere_geometry(text))
+        self.assertFalse(
+            reviewed_small_sphere_geometry(
+                text.replace(
+                    "sphere.outlet_sponge_width_cells = 2",
+                    "sphere.outlet_sponge_width_cells = 1",
+                )
+            )
+        )
+
     def test_six_level_v14_analysis_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             case = Path(directory)
