@@ -255,8 +255,8 @@ int main(int argc, char* argv[]) {
     auto const package = lbm3d::ReadCasePackage(directory);
     int const level_count = lbm3d::LevelCount(package);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        level_count == 4 || level_count == 5,
-        "Refined Surfel contract requires four or five levels.");
+        level_count >= 4 && level_count <= 6,
+        "Refined Surfel contract requires four to six levels.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !package.has_surfels || package.surfel_level == level_count - 1,
         "Refined Surfel contract requires Surfels on the finest level.");
