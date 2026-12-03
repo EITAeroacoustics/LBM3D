@@ -16,6 +16,8 @@ import sys
 import time
 from pathlib import Path
 
+from effective_plane_vtk import convert_composite_plane
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Refinement"))
 from T27_fixed_refinement import RANK_WRAPPER, sha256_file, version_output  # noqa: E402
@@ -549,6 +551,7 @@ def main() -> None:
     preprocess_log = args.output / "preprocess.log"
     solver_log = args.output / "solver.log"
     center_plane = args.output / "center_y.vtk"
+    actual_grid = args.output / "center_y_actual_grid.vtk"
     probe_input = args.output / "centerline_points.csv"
     probe_output = args.output / "centerline_values.csv"
     load_csv = args.output / "loads.csv"
@@ -692,12 +695,15 @@ def main() -> None:
             solver_log.read_text(errors="replace"), args, levels
         )
         if args.export_center_plane:
-            with center_plane.open() as stream:
-                if stream.readline().strip() != "# vtk DataFile Version 3.0":
-                    raise ValueError("Composite center plane is not a VTK file")
+            mesh = convert_composite_plane(center_plane, actual_grid)
             report["evidence"]["center_plane_path"] = str(center_plane)
             report["evidence"]["center_plane_sha256"] = sha256_file(center_plane)
             report["runtime"]["center_plane_bytes"] = center_plane.stat().st_size
+            report["evidence"]["actual_grid_path"] = str(actual_grid)
+            report["evidence"]["actual_grid_sha256"] = sha256_file(actual_grid)
+            report["runtime"]["actual_grid_bytes"] = mesh["bytes"]
+            report["runtime"]["actual_grid_cells"] = mesh["cells"]
+            report["runtime"]["actual_grid_cells_per_level"] = mesh["cells_per_level"]
             with probe_output.open(newline="") as stream:
                 if sum(1 for _ in csv.DictReader(stream)) != probe_count:
                     raise ValueError("Composite centerline probe count is incomplete")

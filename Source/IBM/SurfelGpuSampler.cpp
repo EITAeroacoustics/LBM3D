@@ -27,6 +27,18 @@ void LaunchSamples(amrex::Array4<Population const> const& stored,
   });
 }
 
+void LaunchDensities(amrex::Array4<Population const> const& stored,
+                     PhysicalPopulationReader const& physical,
+                     SurfelRequest const* requests, SurfelSample* values,
+                     int count) {
+  amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
+    auto const& cell = requests[index].source_cell;
+    auto const moments =
+        physical.ReadMoments(stored, cell[0], cell[1], cell[2]);
+    values[index] = {0.0, moments.rho, {moments.ux, moments.uy, moments.uz}};
+  });
+}
+
 } // namespace
 
 SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
@@ -97,6 +109,30 @@ void SurfelGpuSampler::Sample(PhysicalPopulationReader const& physical,
     amrex::Gpu::streamSynchronizeAll();
     for (int index = 0; index < m_original_positions.size(); ++index) {
       values[m_original_positions[index]] = m_host_samples[index];
+    }
+  }
+}
+
+void SurfelGpuSampler::SampleDensity(PhysicalPopulationReader const& physical,
+                                     std::vector<double>& densities) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      densities.size() == m_original_positions.size(),
+      "Surfel density sample count must match its request plan.");
+  for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
+    BoxBatch const batch = m_batches[mfi.index()];
+    if (batch.count == 0) {
+      continue;
+    }
+    auto const stored = m_distribution[mfi].const_array();
+    LaunchDensities(stored, physical, m_device_requests.data() + batch.offset,
+                    m_device_samples.data() + batch.offset, batch.count);
+  }
+  if (!densities.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
+                     m_device_samples.end(), m_host_samples.begin());
+    amrex::Gpu::streamSynchronizeAll();
+    for (int index = 0; index < m_original_positions.size(); ++index) {
+      densities[m_original_positions[index]] = m_host_samples[index].rho;
     }
   }
 }

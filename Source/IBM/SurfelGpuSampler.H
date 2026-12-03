@@ -21,6 +21,8 @@ public:
 
   void Sample(PhysicalPopulationReader const& physical, amrex::Real tau,
               std::vector<SurfelSample>& values);
+  void SampleDensity(PhysicalPopulationReader const& physical,
+                     std::vector<double>& densities);
 
 private:
   struct BoxBatch {

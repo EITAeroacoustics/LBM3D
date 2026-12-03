@@ -8,8 +8,16 @@
 
 namespace lbm3d::ibm {
 
+namespace {
+
+constexpr int load_chunk_size = 32;
+
+} // namespace
+
 SurfelGpuBounce::SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
-                                 std::array<double, 3> const& moment_center) {
+                                 std::array<double, 3> const& moment_center,
+                                 bool collect_loads)
+    : m_collect_loads(collect_loads) {
   std::vector<DirectionJob> jobs;
   std::vector<double> volumes;
   for (auto const& box : boxes) {
@@ -36,11 +44,15 @@ SurfelGpuBounce::SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
   m_volumes.resize(volumes.size());
   m_samples.resize(volumes.size());
   m_masses.resize(volumes.size());
-  m_incoming.resize(jobs.size());
-  m_outgoing.resize(jobs.size());
-  m_loads.resize(9);
+  if (m_collect_loads) {
+    m_incoming.resize(jobs.size());
+    m_outgoing.resize(jobs.size());
+    m_load_partials.resize((jobs.size() + load_chunk_size - 1) /
+                           load_chunk_size);
+    m_loads.resize(9);
+    m_host_loads.resize(9);
+  }
   m_host_masses.resize(volumes.size());
-  m_host_loads.resize(9);
   if (!jobs.empty()) {
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, jobs.begin(), jobs.end(),
                      m_jobs.begin());
@@ -67,6 +79,7 @@ SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
   auto* masses = m_masses.data();
   auto* incoming = m_incoming.data();
   auto* outgoing = m_outgoing.data();
+  bool const collect_loads = m_collect_loads;
   int const direction_count = m_jobs.size();
   amrex::ParallelFor(direction_count, [=] AMREX_GPU_DEVICE(int index) noexcept {
     auto const& job = jobs[index];
@@ -74,57 +87,92 @@ SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
         job.support_count, job.outgoing_velocity[0], job.outgoing_velocity[1],
         job.outgoing_velocity[2], job.weight, volumes + job.first_support,
         sample_values + job.first_support, masses + job.first_support);
-    incoming[index] = bounce.incoming_mass;
-    outgoing[index] = bounce.outgoing_mass;
+    if (collect_loads) {
+      incoming[index] = bounce.incoming_mass;
+      outgoing[index] = bounce.outgoing_mass;
+    }
   });
-  auto* loads = m_loads.data();
-  amrex::ParallelFor(1, [=] AMREX_GPU_DEVICE(int) noexcept {
-    double force[3]{};
-    double torque[3]{};
-    double incoming_mass = 0.0;
-    double outgoing_mass = 0.0;
-    double maximum_residual = 0.0;
-    for (int index = 0; index < direction_count; ++index) {
-      auto const& job = jobs[index];
-      double const impulse[3]{2.0 * incoming[index] * job.incoming_velocity[0],
-                              2.0 * incoming[index] * job.incoming_velocity[1],
-                              2.0 * incoming[index] * job.incoming_velocity[2]};
-      for (int axis = 0; axis < 3; ++axis) {
-        force[axis] += impulse[axis];
+  if (m_collect_loads) {
+    auto* partials = m_load_partials.data();
+    int const chunk_count = m_load_partials.size();
+    amrex::ParallelFor(chunk_count, [=] AMREX_GPU_DEVICE(int chunk) noexcept {
+      SurfelLoadPartial partial{};
+      int const first = chunk * load_chunk_size;
+      int const end = first + load_chunk_size < direction_count
+                          ? first + load_chunk_size
+                          : direction_count;
+      for (int index = first; index < end; ++index) {
+        auto const& job = jobs[index];
+        double const impulse[3]{
+            2.0 * incoming[index] * job.incoming_velocity[0],
+            2.0 * incoming[index] * job.incoming_velocity[1],
+            2.0 * incoming[index] * job.incoming_velocity[2]};
+        for (int axis = 0; axis < 3; ++axis) {
+          partial.force[axis] += impulse[axis];
+        }
+        partial.torque[0] +=
+            job.radius[1] * impulse[2] - job.radius[2] * impulse[1];
+        partial.torque[1] +=
+            job.radius[2] * impulse[0] - job.radius[0] * impulse[2];
+        partial.torque[2] +=
+            job.radius[0] * impulse[1] - job.radius[1] * impulse[0];
+        partial.incoming_mass += incoming[index];
+        partial.outgoing_mass += outgoing[index];
+        double const residual = outgoing[index] - incoming[index];
+        double const magnitude = residual < 0.0 ? -residual : residual;
+        partial.maximum_residual = magnitude > partial.maximum_residual
+                                       ? magnitude
+                                       : partial.maximum_residual;
       }
-      torque[0] += job.radius[1] * impulse[2] - job.radius[2] * impulse[1];
-      torque[1] += job.radius[2] * impulse[0] - job.radius[0] * impulse[2];
-      torque[2] += job.radius[0] * impulse[1] - job.radius[1] * impulse[0];
-      incoming_mass += incoming[index];
-      outgoing_mass += outgoing[index];
-      double const residual = outgoing[index] - incoming[index];
-      double const magnitude = residual < 0.0 ? -residual : residual;
-      maximum_residual =
-          magnitude > maximum_residual ? magnitude : maximum_residual;
-    }
-    for (int axis = 0; axis < 3; ++axis) {
-      loads[axis] = force[axis];
-      loads[3 + axis] = torque[axis];
-    }
-    loads[6] = incoming_mass;
-    loads[7] = outgoing_mass;
-    loads[8] = maximum_residual;
-  });
+      partials[chunk] = partial;
+    });
+    auto* loads = m_loads.data();
+    amrex::ParallelFor(1, [=] AMREX_GPU_DEVICE(int) noexcept {
+      double force[3]{};
+      double torque[3]{};
+      double incoming_mass = 0.0;
+      double outgoing_mass = 0.0;
+      double maximum_residual = 0.0;
+      for (int chunk = 0; chunk < chunk_count; ++chunk) {
+        auto const& partial = partials[chunk];
+        for (int axis = 0; axis < 3; ++axis) {
+          force[axis] += partial.force[axis];
+          torque[axis] += partial.torque[axis];
+        }
+        incoming_mass += partial.incoming_mass;
+        outgoing_mass += partial.outgoing_mass;
+        double const magnitude = partial.maximum_residual;
+        maximum_residual =
+            magnitude > maximum_residual ? magnitude : maximum_residual;
+      }
+      for (int axis = 0; axis < 3; ++axis) {
+        loads[axis] = force[axis];
+        loads[3 + axis] = torque[axis];
+      }
+      loads[6] = incoming_mass;
+      loads[7] = outgoing_mass;
+      loads[8] = maximum_residual;
+    });
+  }
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_masses.begin(), m_masses.end(),
                    m_host_masses.begin());
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_loads.begin(), m_loads.end(),
-                   m_host_loads.begin());
+  if (m_collect_loads) {
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_loads.begin(), m_loads.end(),
+                     m_host_loads.begin());
+  }
   amrex::Gpu::streamSynchronizeAll();
   for (int index = 0; index < result.contributions.size(); ++index) {
     result.contributions[index].mass = m_host_masses[index];
   }
-  for (int axis = 0; axis < 3; ++axis) {
-    result.body_impulse[axis] = m_host_loads[axis];
-    result.body_torque_impulse[axis] = m_host_loads[3 + axis];
+  if (m_collect_loads) {
+    for (int axis = 0; axis < 3; ++axis) {
+      result.body_impulse[axis] = m_host_loads[axis];
+      result.body_torque_impulse[axis] = m_host_loads[3 + axis];
+    }
+    result.incoming_mass = m_host_loads[6];
+    result.outgoing_mass = m_host_loads[7];
+    result.maximum_direction_mass_residual = m_host_loads[8];
   }
-  result.incoming_mass = m_host_loads[6];
-  result.outgoing_mass = m_host_loads[7];
-  result.maximum_direction_mass_residual = m_host_loads[8];
   return result;
 }
 

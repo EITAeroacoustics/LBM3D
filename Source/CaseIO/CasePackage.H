@@ -35,9 +35,9 @@ void WriteSurfelCasePackage(
     amrex::IntVect const& max_grid_size, bool save_mapping,
     std::vector<SurfelBoxData> const& local_surfels);
 
-// Each child field covers exactly refine(coarse_region, 2) in its parent level.
-// Only the layouts persist; each four-component field is generated, checked,
-// written and released before the next level is allocated.
+// V10/V11 children fill coarse_region; V12 children may be sparse and
+// coarse_region is their bounding box. Each four-component field is written
+// and released before the next level is allocated.
 struct RefinedLevelInput {
   amrex::Box coarse_region;
   amrex::BoxArray boxes;
@@ -47,7 +47,8 @@ struct RefinedLevelInput {
 using InitialMacroFill =
     std::function<void(int, amrex::MultiFab&, amrex::Geometry const&)>;
 using RefinedSurfelFill = std::function<std::vector<SurfelBoxData>(
-    amrex::MultiFab const&, amrex::Geometry const&)>;
+    int, amrex::MultiFab const&, amrex::Geometry const&,
+    amrex::BoxArray const*)>;
 
 void WriteRefinedCasePackage(
     std::string const& directory, amrex::Geometry const& coarse_geometry,
@@ -57,7 +58,7 @@ void WriteRefinedCasePackage(
     InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
     amrex::IntVect const& max_grid_size, bool save_mapping,
-    RefinedSurfelFill const& fill_surfels = {});
+    RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false);
 
 struct RefinedLevelPackage {
   int ratio = 2;
@@ -96,6 +97,10 @@ std::vector<SurfelBoxData>
 ReadRefinedSurfelBoxes(std::string const& directory,
                        LoadedCasePackage const& package,
                        amrex::DistributionMapping const& finest_mapping);
+std::vector<SurfelBoxData>
+ReadRefinedFluidBoxes(std::string const& directory,
+                      LoadedCasePackage const& package, int level,
+                      amrex::DistributionMapping const& mapping);
 
 // Single-level entry points retained for V4/V6/V7/V8 packages.
 amrex::Geometry CaseGeometry(LoadedCasePackage const& package);

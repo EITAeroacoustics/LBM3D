@@ -1,0 +1,71 @@
+#include "CompositeFluidVolumeCorrection.H"
+
+#include "SurfelGpuSampler.H"
+
+#include <AMReX.H>
+#include <AMReX_ParallelDescriptor.H>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace lbm3d::ibm {
+
+CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
+    std::vector<std::vector<SurfelBoxData>> local_boxes_by_level,
+    std::vector<DistributionFab const*> distributions,
+    std::vector<amrex::Real> cell_volumes) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !local_boxes_by_level.empty() &&
+          local_boxes_by_level.size() == distributions.size() &&
+          local_boxes_by_level.size() == cell_volumes.size(),
+      "Composite fluid-volume correction needs matching level data.");
+  m_levels.reserve(distributions.size());
+  for (std::size_t level = 0; level < distributions.size(); ++level) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        distributions[level] != nullptr && std::isfinite(cell_volumes[level]) &&
+            cell_volumes[level] > 0.0,
+        "Composite fluid-volume correction has invalid level geometry.");
+    std::vector<SurfelRequest> requests;
+    Level data;
+    for (auto const& box : local_boxes_by_level[level]) {
+      for (auto const& fluid : box.fluid_cells) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            std::isfinite(fluid.volume) && fluid.volume >= 0.0 &&
+                fluid.volume <= cell_volumes[level] * (1.0 + 1.0e-12),
+            "Refined fluid-cell volume is outside the level cell volume.");
+        requests.push_back({fluid.cell, 0});
+        double const missing =
+            std::max(0.0, cell_volumes[level] - fluid.volume);
+        data.missing_volumes.push_back(missing);
+        m_missing_volume += missing;
+      }
+    }
+    data.sampler =
+        std::make_unique<SurfelGpuSampler>(*distributions[level], requests);
+    m_levels.push_back(std::move(data));
+  }
+  amrex::ParallelDescriptor::ReduceRealSum(m_missing_volume);
+}
+
+CompositeFluidVolumeCorrection::~CompositeFluidVolumeCorrection() = default;
+
+double CompositeFluidVolumeCorrection::MissingFluidMass(
+    std::vector<PhysicalPopulationReader> const& readers) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      readers.size() == m_levels.size(),
+      "Composite fluid-volume density readers must match the levels.");
+  double mass = 0.0;
+  for (std::size_t level = 0; level < m_levels.size(); ++level) {
+    auto& data = m_levels[level];
+    std::vector<double> densities(data.missing_volumes.size());
+    data.sampler->SampleDensity(readers[level], densities);
+    for (std::size_t index = 0; index < densities.size(); ++index) {
+      mass += data.missing_volumes[index] * densities[index];
+    }
+  }
+  amrex::ParallelDescriptor::ReduceRealSum(mass);
+  return mass;
+}
+
+} // namespace lbm3d::ibm

@@ -14,6 +14,19 @@ using namespace amrex;
 
 namespace lbm3d {
 
+namespace {
+
+std::vector<BoxArray> AsBoxArrays(std::vector<Box> const& regions) {
+  std::vector<BoxArray> arrays;
+  arrays.reserve(regions.size());
+  for (Box const& region : regions) {
+    arrays.emplace_back(region);
+  }
+  return arrays;
+}
+
+} // namespace
+
 namespace detail {
 
 RunControl::RunControl(SolverParameters const& parameters)
@@ -105,7 +118,7 @@ RefinedDriver::RefinedDriver(SolverParameters parameters,
                              std::vector<Geometry> geometries,
                              AmrInfo const& mesh_info,
                              std::vector<GridLayout> layouts,
-                             std::vector<Box> covered_regions)
+                             std::vector<BoxArray> covered_regions)
     : m_covered_regions(std::move(covered_regions)), m_control(parameters) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       definitions.size() >= 2 && definitions.size() == geometries.size() &&
@@ -130,11 +143,22 @@ RefinedDriver::RefinedDriver(SolverParameters parameters,
   }
 }
 
+RefinedDriver::RefinedDriver(SolverParameters parameters,
+                             std::vector<CaseDefinition> definitions,
+                             std::vector<Geometry> geometries,
+                             AmrInfo const& mesh_info,
+                             std::vector<GridLayout> layouts,
+                             std::vector<Box> covered_regions)
+    : RefinedDriver(std::move(parameters), std::move(definitions),
+                    std::move(geometries), mesh_info, std::move(layouts),
+                    AsBoxArrays(covered_regions)) {}
+
 RefinedDriver::~RefinedDriver() = default;
 
 void RefinedDriver::Run(
     std::function<void(RefinedDriver const&)> const& after_step,
-    PopulationStepCorrection* finest_correction) {
+    PopulationStepCorrection* finest_correction,
+    std::function<void(RefinedDriver const&)> const& after_init) {
   for (auto& solver : m_levels) {
     solver->InitData();
   }
@@ -142,6 +166,9 @@ void RefinedDriver::Run(
   for (std::size_t level = 0; level < m_covered_regions.size(); ++level) {
     m_interfaces.push_back(std::make_unique<CoarseFineBoundary>(
         *m_levels[level], *m_levels[level + 1], m_covered_regions[level]));
+  }
+  if (after_init) {
+    after_init(*this);
   }
   m_control.Start();
 

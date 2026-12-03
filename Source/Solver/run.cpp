@@ -70,13 +70,18 @@ int main(int argc, char* argv[]) {
           package.boxes, lbm3d::SelectCaseMapping(package, mapping_detail)};
       auto geometry = lbm3d::CaseGeometry(package);
       std::unique_ptr<lbm3d::ibm::SurfelCorrection> surfel_correction;
+      int load_interval = 0;
       if (package.has_surfels) {
+        amrex::ParmParse("ibm").query("load_interval", load_interval);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            load_interval >= 0, "ibm.load_interval must be nonnegative.");
         auto local_surfels =
             lbm3d::ReadSurfelBoxes(directory, layout.boxes, layout.mapping);
         CheckSurfelSpongeSeparation(local_surfels, geometry.Domain(),
                                     package.boundary.sponge_width_cells);
         surfel_correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
-            std::move(local_surfels), layout.boxes, layout.mapping, geometry);
+            std::move(local_surfels), layout.boxes, layout.mapping, geometry,
+            load_interval > 0);
         auto const center = surfel_correction->MomentCenter();
         amrex::Print() << std::setprecision(17)
                        << "LBM_IBM_MOMENT_CENTER x=" << center[0]
@@ -99,12 +104,6 @@ int main(int argc, char* argv[]) {
           };
       auto parameters = lbm3d::ReadSolverParameters();
       lbm3d::RunDiagnostics diagnostics;
-      int load_interval = 0;
-      if (surfel_correction) {
-        amrex::ParmParse("ibm").query("load_interval", load_interval);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            load_interval >= 0, "ibm.load_interval must be nonnegative.");
-      }
       lbm3d::Driver driver(parameters, std::move(definition), geometry,
                            mesh_info, std::move(layout));
       amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory

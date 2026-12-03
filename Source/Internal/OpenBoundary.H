@@ -35,6 +35,7 @@ private:
   DistributionFab& m_distribution;
   std::vector<amrex::Box> m_lo_faces;
   std::vector<amrex::Box> m_hi_faces;
+  bool m_has_local_face = false;
   amrex::GpuArray<amrex::Real, 3> m_inlet_velocity{};
   amrex::Real m_outlet_density;
   Sponge m_sponge;

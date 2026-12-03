@@ -2,6 +2,7 @@
 #include <CompositeMetrics.H>
 #include <Driver.H>
 #include <InitialStateWriter.H>
+#include <CompositeFluidVolumeCorrection.H>
 #include <SurfelCorrection.H>
 
 #include "../Core/RefinementFieldStream.H"
@@ -63,6 +64,8 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("test").query("steps", steps);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(steps >= 0,
                                      "test.steps must be nonnegative.");
+    bool collect_loads = true;
+    amrex::ParmParse("test").query("collect_loads", collect_loads);
     amrex::Real nu = 0.1;
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::SolverParameters parameters(nu);
@@ -74,7 +77,7 @@ int main(int argc, char* argv[]) {
     std::vector<lbm3d::CaseDefinition> definitions;
     std::vector<amrex::Geometry> geometries;
     std::vector<lbm3d::GridLayout> layouts;
-    std::vector<amrex::Box> covered_regions;
+    std::vector<amrex::BoxArray> covered_regions;
     definitions.reserve(level_count);
     geometries.reserve(level_count);
     layouts.reserve(level_count);
@@ -88,8 +91,9 @@ int main(int argc, char* argv[]) {
       geometries.push_back(lbm3d::LevelGeometry(package, level));
       layouts.push_back(std::move(layout));
       if (level > 0) {
-        covered_regions.push_back(
-            package.refined_levels[level - 1].coarse_region);
+        auto covered = lbm3d::LevelBoxes(package, level);
+        covered.coarsen(2);
+        covered_regions.push_back(std::move(covered));
       }
     }
 
@@ -100,7 +104,7 @@ int main(int argc, char* argv[]) {
           directory, package, layouts[finest].mapping);
       correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
           std::move(local_surfels), layouts[finest].boxes,
-          layouts[finest].mapping, geometries[finest]);
+          layouts[finest].mapping, geometries[finest], collect_loads);
     }
 
     lbm3d::RefinedDriver driver(parameters, std::move(definitions),
@@ -111,9 +115,19 @@ int main(int argc, char* argv[]) {
     for (int level = 0; level < level_count; ++level) {
       solvers.push_back(&driver.Level(level));
     }
+    std::unique_ptr<lbm3d::ibm::CompositeFluidVolumeCorrection>
+        volume_correction;
+    std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
+    if (correction && package.version == "LBM3D_CASE_V12") {
+      for (int level = 0; level < level_count; ++level) {
+        fluid_boxes.push_back(lbm3d::ReadRefinedFluidBoxes(
+            directory, package, level,
+            lbm3d::SelectLevelMapping(package, level)));
+      }
+    }
     driver.Run(
         [&](lbm3d::RefinedDriver const& current_driver) {
-          if (!correction) {
+          if (!correction || !collect_loads) {
             return;
           }
           auto const local_force = correction->AccumulatedLocalBodyImpulse();
@@ -133,7 +147,27 @@ int main(int argc, char* argv[]) {
                          << loads[4] << ',' << loads[5] << '\n';
           correction->ResetAccumulatedLoad();
         },
-        correction.get());
+        correction.get(),
+        [&](lbm3d::RefinedDriver const& initialized) {
+          if (fluid_boxes.empty()) {
+            return;
+          }
+          std::vector<lbm3d::DistributionFab const*> distributions;
+          std::vector<amrex::Real> cell_volumes;
+          for (int level = 0; level < level_count; ++level) {
+            auto const& solver = initialized.Level(level);
+            distributions.push_back(&solver.DistributionState());
+            amrex::Real volume = 1.0;
+            for (int axis = 0; axis < 3; ++axis) {
+              volume *= solver.DomainGeometry().CellSize(axis);
+            }
+            cell_volumes.push_back(volume);
+          }
+          volume_correction =
+              std::make_unique<lbm3d::ibm::CompositeFluidVolumeCorrection>(
+                  std::move(fluid_boxes), std::move(distributions),
+                  std::move(cell_volumes));
+        });
 
     std::ostringstream level_steps;
     for (int level = 0; level < level_count; ++level) {
@@ -158,7 +192,15 @@ int main(int argc, char* argv[]) {
         coarse.DomainGeometry().Domain().numPts() * cell_volume;
     double missing_volume = 0.0;
     double missing_mass = 0.0;
-    if (correction) {
+    if (volume_correction) {
+      missing_volume = volume_correction->MissingFluidVolume();
+      std::vector<lbm3d::PhysicalPopulationReader> readers;
+      readers.reserve(level_count);
+      for (auto const* solver : solvers) {
+        readers.push_back(solver->MakePhysicalPopulationReader());
+      }
+      missing_mass = volume_correction->MissingFluidMass(readers);
+    } else if (correction) {
       missing_volume = correction->MissingFluidVolume();
       missing_mass = correction->MissingFluidMass(
           finest.DistributionState(), finest.MakePhysicalPopulationReader(),

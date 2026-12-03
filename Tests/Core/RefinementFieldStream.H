@@ -139,14 +139,13 @@ inline amrex::MultiFab MakeMacros(LBM3D const& solver) {
   auto const& distribution = solver.DistributionState();
   amrex::MultiFab macros(distribution.boxArray(),
                          distribution.DistributionMap(), 4, 0);
-  auto const arrays = distribution.const_arrays();
   auto const reader = solver.MakePhysicalPopulationReader();
   for (amrex::MFIter mfi(macros, false); mfi.isValid(); ++mfi) {
     auto output = macros.array(mfi);
-    int const box_index = mfi.index();
+    auto const stored = distribution.const_array(mfi);
     amrex::ParallelFor(
         mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-          auto const moments = reader.ReadMoments(arrays[box_index], i, j, k);
+          auto const moments = reader.ReadMoments(stored, i, j, k);
           output(i, j, k, 0) = moments.rho;
           output(i, j, k, 1) = moments.ux;
           output(i, j, k, 2) = moments.uy;

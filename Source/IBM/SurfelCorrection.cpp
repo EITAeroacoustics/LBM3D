@@ -7,10 +7,13 @@
 #include "SurfelGpuBounce.H"
 #include "SurfelGpuSampler.H"
 #include "SurfelGpuSlotWriter.H"
+#include "SurfelGrid.H"
 #include "SurfelSlotRoutes.H"
 #include "SurfelSlotValues.H"
 #include "SurfelSweptExchange.H"
 #include "SurfelVolumeExchange.H"
+
+#include <D3Q19.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -23,12 +26,64 @@
 #include <vector>
 
 namespace lbm3d::ibm {
+namespace {
+
+void CheckEvenSlotGuard(std::vector<SurfelBoxData> const& local_boxes,
+                        amrex::BoxArray const& boxes,
+                        amrex::Geometry const& geometry) {
+  std::set<std::array<int, 3>> required;
+  auto const& domain = geometry.Domain();
+  for (auto const& box : local_boxes) {
+    for (auto const& direction : box.directions) {
+      for (auto const& support : direction.supports) {
+        std::array<int, 3> even_slot{};
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            detail::ShiftCell(support.source_cell, direction.incoming_direction,
+                              1, geometry, even_slot),
+            "Even-step Surfel slot leaves the physical domain.");
+        for (int oz = -2; oz <= 2; ++oz) {
+          for (int oy = -2; oy <= 2; ++oy) {
+            for (int ox = -2; ox <= 2; ++ox) {
+              std::array<int, 3> cell{even_slot[0] + ox, even_slot[1] + oy,
+                                      even_slot[2] + oz};
+              for (int axis = 0; axis < 3; ++axis) {
+                if (cell[axis] < domain.smallEnd(axis)) {
+                  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+                      geometry.isPeriodic(axis),
+                      "Surfel even-slot guard leaves a nonperiodic domain.");
+                  cell[axis] += domain.length(axis);
+                } else if (cell[axis] > domain.bigEnd(axis)) {
+                  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+                      geometry.isPeriodic(axis),
+                      "Surfel even-slot guard leaves a nonperiodic domain.");
+                  cell[axis] -= domain.length(axis);
+                }
+              }
+              required.insert(cell);
+            }
+          }
+        }
+      }
+    }
+  }
+  for (auto const& cell : required) {
+    amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        boxes.intersections(amrex::Box(index, index)).size() == 1,
+        "Even-step Surfel slot guard must lie in a finest valid grid.");
+  }
+}
+
+} // namespace
+
 struct SurfelCorrection::Impl {
   explicit Impl(std::vector<SurfelBoxData> local, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping,
-                amrex::Geometry const& geometry)
+                amrex::Geometry const& geometry, bool collect_loads)
       : local_boxes(std::move(local)), geometry(geometry),
-        gather_plan(BuildSurfelGatherPlan(local_boxes, boxes, mapping)) {
+        gather_plan(BuildSurfelGatherPlan(local_boxes, boxes, mapping)),
+        collect_loads(collect_loads) {
+    CheckEvenSlotGuard(local_boxes, boxes, geometry);
     auto const nearby =
         ExchangeSurfelCellVolumes(local_boxes, boxes, mapping, geometry);
     auto const swept = ExchangeSurfelSweptVolumes(local_boxes, gather_plan);
@@ -89,12 +144,14 @@ struct SurfelCorrection::Impl {
     amrex::ParallelDescriptor::ReduceRealSum(local_missing);
     missing_fluid_volume = local_missing;
     fluid_volume = boxes.numPts() * cell_volume - missing_fluid_volume;
-    gpu_bounce = std::make_unique<SurfelGpuBounce>(local_boxes, moment_center);
+    gpu_bounce = std::make_unique<SurfelGpuBounce>(local_boxes, moment_center,
+                                                   collect_loads);
   }
 
   std::vector<SurfelBoxData> local_boxes;
   amrex::Geometry geometry;
   SurfelGatherPlan gather_plan;
+  bool collect_loads;
   std::vector<DirectTransportRecord> direct;
   OddDirectRoutePlan odd_direct;
   SurfelBounceRoutePlan even_bounce;
@@ -124,9 +181,10 @@ struct SurfelCorrection::Impl {
 SurfelCorrection::SurfelCorrection(std::vector<SurfelBoxData> local_boxes,
                                    amrex::BoxArray const& boxes,
                                    amrex::DistributionMapping const& mapping,
-                                   amrex::Geometry const& geometry)
+                                   amrex::Geometry const& geometry,
+                                   bool collect_loads)
     : m_impl(std::make_unique<Impl>(std::move(local_boxes), boxes, mapping,
-                                    geometry)) {}
+                                    geometry, collect_loads)) {}
 
 SurfelCorrection::~SurfelCorrection() = default;
 
@@ -147,12 +205,14 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
         state.support_sampler->Sample(physical, tau, samples);
       });
   auto const bounce = state.gpu_bounce->Compute(support_samples);
-  state.body_impulse = bounce.body_impulse;
-  state.body_torque_impulse = bounce.body_torque_impulse;
-  for (int axis = 0; axis < 3; ++axis) {
-    state.accumulated_body_impulse[axis] += bounce.body_impulse[axis];
-    state.accumulated_body_torque_impulse[axis] +=
-        bounce.body_torque_impulse[axis];
+  if (state.collect_loads) {
+    state.body_impulse = bounce.body_impulse;
+    state.body_torque_impulse = bounce.body_torque_impulse;
+    for (int axis = 0; axis < 3; ++axis) {
+      state.accumulated_body_impulse[axis] += bounce.body_impulse[axis];
+      state.accumulated_body_torque_impulse[axis] +=
+          bounce.body_torque_impulse[axis];
+    }
   }
   std::vector<SurfelSample> direct_samples(state.direct_requests.size());
   state.direct_sampler->Sample(physical, tau, direct_samples);

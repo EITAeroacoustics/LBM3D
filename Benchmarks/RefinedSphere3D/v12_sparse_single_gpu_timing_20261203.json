@@ -1,0 +1,42 @@
+{
+  "status": "passed",
+  "date": "2026-12-03",
+  "purpose": "Single-GPU runtime estimate for the reviewed V12 exact thin-shell sphere layout",
+  "hardware": "1 Tesla V100 32 GB; system Open MPI; CUDA backend",
+  "case": {
+    "reynolds": 250,
+    "sphere_diameter": 12.0,
+    "inlet_speed": 0.1,
+    "kinematic_viscosity": 0.0048,
+    "coarse_dt": 2.0,
+    "level_cells": [1769472, 81920, 159296, 132224],
+    "boxes": 934,
+    "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+    "package_header_sha256": "b9b1453fdaba178d96fa609aa16050f987cbbd29ff148001675dc06223e96592"
+  },
+  "run": {
+    "ranks": 1,
+    "gpu_map": "0",
+    "warmup_steps": 10,
+    "measured_steps": 50,
+    "elapsed_max_s": 240.3624981,
+    "seconds_per_coarse_step": 4.807249963,
+    "completed_coarse_steps": 60,
+    "completed_time": 120.0,
+    "fluid_volume": 14154872.552941419,
+    "fluid_mass": 14154872.26854066,
+    "gpu_arena_max_used_mb": 581,
+    "gpu_arena_max_allocated_mb": 588,
+    "pinned_arena_max_used_mb": 42,
+    "solver_sha256": "0ff63b3087e32db965b405ed4a0f1445ccd6262ae130b2d6657a7867368a087b",
+    "input_sha256": "daa1a39e98bf467614296db36c48eafb63aca00d6b53a69d6221312666aff6fc",
+    "remote_log": "/tmp/lbm3d-v12-sparse-pilot-10-r3-20261203/timing_1.log"
+  },
+  "estimated_pure_advance": [
+    {"coarse_steps": 300, "t_star": 5, "hours": 0.4006041636},
+    {"coarse_steps": 1200, "t_star": 20, "hours": 1.6024166543},
+    {"coarse_steps": 6000, "t_star": 100, "hours": 8.0120832717},
+    {"coarse_steps": 9000, "t_star": 150, "hours": 12.0181249075}
+  ],
+  "estimate_scope": "Linear extrapolation of pure numerical advance only; excludes preprocessing, initialization, diagnostics, and output. The measured binary includes the pending even-step coarse-fine copy consolidation, which has not yet received a post-change full-field bitwise regression."
+}

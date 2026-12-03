@@ -8,6 +8,30 @@ Each child region stays at least two parent-level cells inside its parent's
 valid region. V10 contains no Surfel; V11 places static Surfels only on the
 finest level. There is no runtime regridding.
 
+V12 permits a fixed sparse set of aligned boxes on each fine level. The
+coarsened child footprint, rather than its bounding box, defines which parent
+cells are covered. `CoarseFineBoundary` constructs a one-parent-cell shell on
+both the exterior and any interior coarse islands. Local device masks mark
+valid parent storage, uncovered parent donors, and valid fine cells separately;
+the distinction matters because an even AA outgoing slot may lie in a parent
+cell covered by the child while its donor remains uncovered. All fine boxes
+must consist of complete 2×2×2 children, and every covered parent cell must
+have two valid parent cells of margin. Sparse shell numerics and performance
+must pass the same 1/2/4-rank AA and conservation gates before a V12 sphere
+run is considered accepted.
+
+The donor gradient may use neighbors within one parent cell of the complete
+interface shell. Its eligibility mask is built from the shell union, not the
+individual shell box, so repartitioning the same coverage cannot change the
+linear reconstruction near a box seam.
+
+At a concave fine boundary, a directional population can leave the valid fine
+region for one virtual fine cell and reenter on the second fine hop. The full
+step incoming route and the preceding half-step ghost fill use the first fine
+step's saved outgoing population for that path; only paths whose two-step
+source is outside the fine coverage use a reconstructed coarse donor. This
+distinction does not arise for a single filled rectangular patch.
+
 The two-cell inset is a stencil and routing requirement, not a universal
 minimum patch width. Adjacent ratios are fixed at 2:1; the number of levels
 sets the finest time step and the sum of level substeps. Patch width and the
@@ -123,6 +147,12 @@ Their storage grows with patch surface area; the active 19-component fine
 distribution still grows with patch volume. Directional one-component route
 buffers are allocated once per interface and reused each step; this changes
 neither the GPU kernel order nor the AA storage values.
+
+On a coarse step that completes in even AA storage, all 19 restricted
+directions target the same unshifted shell layout. The kernels retain their
+direction order and synchronize as before, then copy the 19-component shell
+to the coarse level once. Odd AA restriction retains its per-direction copies
+because each destination is shifted by that direction.
 
 The coarse shell has two ghost cells. During the half step, each coarse donor
 lies in its shell box, so the current one-neighbor gradient and AA slot shift

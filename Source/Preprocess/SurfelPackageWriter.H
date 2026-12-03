@@ -5,6 +5,7 @@
 
 #include <SurfelPackage.H>
 
+#include <AMReX_BoxArray.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 
@@ -14,6 +15,12 @@ std::vector<SurfelBoxData>
 BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
                          amrex::Geometry const& geometry,
                          std::vector<SurfaceTriangle> const& triangles);
+
+std::vector<SurfelBoxData>
+BuildConvexFluidBoxData(amrex::MultiFab const& macro_field,
+                        amrex::Geometry const& geometry,
+                        std::vector<SurfaceTriangle> const& triangles,
+                        amrex::BoxArray const& covered_by_child);
 
 } // namespace lbm3d::preprocess
 

@@ -5,12 +5,24 @@
 
 #include <AMReX_GpuContainers.H>
 
+#include <array>
+
 namespace lbm3d::ibm {
+
+struct SurfelLoadPartial {
+  double force[3];
+  double torque[3];
+  double incoming_mass;
+  double outgoing_mass;
+  double maximum_residual;
+};
 
 class SurfelGpuBounce {
 public:
+  // Only force/torque diagnostics are skipped when collect_loads is false.
   SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
-                  std::array<double, 3> const& moment_center);
+                  std::array<double, 3> const& moment_center,
+                  bool collect_loads = true);
 
   BounceResult Compute(std::vector<SurfelSample> const& samples);
 
@@ -25,6 +37,7 @@ public:
   };
 
 private:
+  bool m_collect_loads;
   std::vector<BounceContribution> m_contributions;
   amrex::Gpu::DeviceVector<DirectionJob> m_jobs;
   amrex::Gpu::DeviceVector<double> m_volumes;
@@ -32,6 +45,7 @@ private:
   amrex::Gpu::DeviceVector<double> m_masses;
   amrex::Gpu::DeviceVector<double> m_incoming;
   amrex::Gpu::DeviceVector<double> m_outgoing;
+  amrex::Gpu::DeviceVector<SurfelLoadPartial> m_load_partials;
   amrex::Gpu::DeviceVector<double> m_loads;
   amrex::Gpu::PinnedVector<double> m_host_masses;
   amrex::Gpu::PinnedVector<double> m_host_loads;

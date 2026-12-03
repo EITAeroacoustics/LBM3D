@@ -5,7 +5,7 @@
 #include "PopulationStepCorrection.H"
 #include "SolverParameters.H"
 
-#include <AMReX_Box.H>
+#include <AMReX_BoxArray.H>
 
 #include <functional>
 #include <memory>
@@ -63,14 +63,22 @@ public:
                 std::vector<amrex::Geometry> geometries,
                 amrex::AmrInfo const& mesh_info,
                 std::vector<GridLayout> layouts,
+                std::vector<amrex::BoxArray> covered_regions);
+  // Rectangular coverage remains available to existing direct callers.
+  RefinedDriver(SolverParameters parameters,
+                std::vector<CaseDefinition> definitions,
+                std::vector<amrex::Geometry> geometries,
+                amrex::AmrInfo const& mesh_info,
+                std::vector<GridLayout> layouts,
                 std::vector<amrex::Box> covered_regions);
   ~RefinedDriver();
 
   void Run(std::function<void(RefinedDriver const&)> const& after_step = {},
-           PopulationStepCorrection* finest_correction = nullptr);
+           PopulationStepCorrection* finest_correction = nullptr,
+           std::function<void(RefinedDriver const&)> const& after_init = {});
   int LevelCount() const { return static_cast<int>(m_levels.size()); }
   LBM3D const& Level(int level) const { return *m_levels.at(level); }
-  std::vector<amrex::Box> const& CoveredRegions() const {
+  std::vector<amrex::BoxArray> const& CoveredRegions() const {
     return m_covered_regions;
   }
 
@@ -79,7 +87,7 @@ private:
 
   std::vector<std::unique_ptr<LBM3D>> m_levels;
   std::vector<std::unique_ptr<CoarseFineBoundary>> m_interfaces;
-  std::vector<amrex::Box> m_covered_regions;
+  std::vector<amrex::BoxArray> m_covered_regions;
   detail::RunControl m_control;
   int m_max_safe_coarse_step = 0;
 };

@@ -1,6 +1,6 @@
 # LBM3D 求解器
 
-当前构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过单层物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V10 路径用于全周期无 Surfel 场，V11 路径支持最细层 Surfel 和 x 向入口／出口；V11 已通过结构数值门槛，球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
+当前构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过单层物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V10 路径用于全周期无 Surfel 场，V11 支持最细层 Surfel 和 x 向入口／出口，V12 增加稀疏、非矩形层级；V11／V12 已通过短程结构数值门槛，球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 ## 模块与数据流
 
@@ -29,7 +29,7 @@
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
 | `Benchmarks/Refinement/` | 两层与四层的界面、全细参考、1／2／4 卡位级及容量／纯推进验收 |
-| `Benchmarks/RefinedSphere3D/` | V11 四层最细 Surfel、x-open/y,z 周期和 V10 零 Surfel 的短程多卡结构数值门槛 |
+| `Benchmarks/RefinedSphere3D/` | V11／V12 四层最细 Surfel、x-open/y,z 周期、V10 零 Surfel 的短程多卡门槛，以及 V12 稀疏球壳的 Re=250 诊断 |
 | `IBM/SurfelCorrection.*` 等 | 固定无滑移 Surfel 的稀疏采样、守恒速度差散布、跨 rank 路由、AA 槽写回及体积加权质量诊断；可挂接于单层或固定层级的最细层，数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
 | `Benchmarks/Sphere3D/` | 球面三角剖分、V6/V7/V8 案例包及 1／2／4 卡球体与入口／出口试算验证 |
 
@@ -71,6 +71,8 @@ V8 在 V7 开边界参数之后额外保存 `sponge_width_cells`。球体前处�
 V10 保存固定嵌套、逐级 2:1 的局部加密层级。`refinement.n_levels` 包含粗层，例如 4 表示 L0～L3；`refinement.level1.coarse_lo/hi` 指定 L0 上由 L1 覆盖的闭区间，下一层的坐标则属于其直接父层。每个子区距父层有效区域至少两父格。前处理按层生成并验证四分量宏观初态，使用 `VisMF` 写 `InitialMacros`、`InitialMacros_1` 等文件，全部完成后才写 `Header` 和 `Complete`。每层可独立保存推荐块映射；求解器按本次 rank／GPU 环境选择映射并分布式读取。V10 目前只用于全周期、零体积力、无 Surfel 的静态矩形子区；不支持运行中重网格化，也不把层级网格与 AMReX 内建 AMR 时间推进混用。四层 TGV 的精度与补丁尺寸关系见[加密验收说明](../Benchmarks/Refinement/README.md)。
 
 V11 沿用逐层初态和推荐映射，在 `Header` 中记录 `surfel_level`，仅在最细层的 `Level<N>/Surfels/Box_<id>` 按块保存静态 Surfel；本次映射可与前处理映射不同。V11 支持全周期或 x-low 速度入口、x-high 固定密度出口与 y/z 周期面，要求零体积力；当前仅生成固定凸球面，不支持曲面支撑跨粗细层。前处理要求完整球面距最细 patch 边缘至少两细格，静态流体格和 AA 写回目标均在最细有效区内。GPU 工作站的 `T31_refined_sphere_bits.py` 已通过四层 0／1／2／10 粗步 × 1／2／4 rank 全层有效区 19 分量逐字节一致、复合质量和累计载荷检查，以及 V10 零 Surfel 回归；T23／T24 集成回归也通过。[联合契约](../Benchmarks/RefinedSphere3D/README.md)记录测试输入与范围。这些结果不等于 Re=250／100／300 的阻力、尾流或脱涡物理验收。
+
+V12 允许每层由多个不重叠矩形盒组成稀疏固定区域，前处理按层写入分布式初态，并在 L0～L2 仅保存未被细层覆盖的流体体积记录；最细层保留 Surfel 支撑。`T33_sparse_sphere.py` 检查包的 1／2／4 rank 重映射、几何体积和短程求解，`T34_sparse_sphere_bits.py` 检查 0／1／2／10 粗步 × 1／2／4 rank 的全层 19 分量逐字节一致。`T35_re250_sparse.py` 与 `T36_near_wall.py` 记录 Re=250 载荷和切割格速度；目前只完成至 `t*=20` 的演化试算及网格敏感性筛查，尚未通过球体物理验收。[筛查记录](../Benchmarks/RefinedSphere3D/v12_p2_re250_screen_20261203.json)保留结果与限制。
 
 每层常驻一份 AA 分布函数和一层 ghost；`RefinedDriver` 每个 L0 步推进 L1 两步、L2 四步、L3 八步，完成后对未被下层覆盖的单元做体积加权复合诊断。`CoarseFineBoundary` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。分层生产入口支持复合标量诊断、终态复合宏观截面和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时需设 `lbm3d.metrics_interval=0`，避免计时窗包含诊断归约。紧凑整场摘要和测试 FIFO 仍只用于单层入口。补丁自身不设通用格数下限：父层两格边距是算法条件；V11 Surfel 另需满足最细层支撑留边。实际补丁厚度及关注区域到界面的距离须按局部特征尺度、界面误差和载荷收敛选择。四层 16³ 补丁未通过 TGV 密度精度门槛，64³ 的无力全周期 TGV 已与全细 512³ 参考对照；TGV 精度结果不能外推到开边界或 Surfel 球体。
 

@@ -37,7 +37,7 @@ std::vector<DirectTransportRecord> BuildSurfelDirectPlan(
     for (int q = 0; q < d3q19::ndir; ++q) {
       std::array<int, 3> source{};
       if (detail::ShiftCell(special_cell, q, -1, geometry, source) &&
-          detail::OwnerOfCell(source, boxes, mapping) == my_rank) {
+          detail::FindOwnerOfCell(source, boxes, mapping) == my_rank) {
         candidate_sources.insert(source);
       }
     }
@@ -54,6 +54,9 @@ std::vector<DirectTransportRecord> BuildSurfelDirectPlan(
     for (int q = 1; q < d3q19::ndir; ++q) {
       std::array<int, 3> target{};
       if (!detail::ShiftCell(source, q, 1, geometry, target)) {
+        continue;
+      }
+      if (detail::FindOwnerOfCell(target, boxes, mapping) < 0) {
         continue;
       }
       double const target_volume =

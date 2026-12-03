@@ -1,7 +1,7 @@
 #ifndef LBM3D_RUN_DIAGNOSTICS_H_
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
-#include <AMReX_Box.H>
+#include <AMReX_BoxArray.H>
 
 #include <string>
 #include <vector>
@@ -24,14 +24,15 @@ public:
   void Finish(LBM3D const& solver);
   void ValidateRefinedOptions() const;
   void AfterStep(std::vector<LBM3D const*> const& levels,
-                 std::vector<amrex::Box> const& covered_regions);
+                 std::vector<amrex::BoxArray> const& covered_regions);
   void Finish(std::vector<LBM3D const*> const& levels,
-              std::vector<amrex::Box> const& covered_regions);
+              std::vector<amrex::BoxArray> const& covered_regions);
 
 private:
   void RecordTiming(int step, bool refined);
-  void PrintCompositeMetrics(std::vector<LBM3D const*> const& levels,
-                             std::vector<amrex::Box> const& covered_regions);
+  void
+  PrintCompositeMetrics(std::vector<LBM3D const*> const& levels,
+                        std::vector<amrex::BoxArray> const& covered_regions);
   int m_metrics_interval = 0;
   bool m_field_summary = false;
   bool m_timing = false;

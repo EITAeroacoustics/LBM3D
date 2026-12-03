@@ -16,13 +16,14 @@ namespace lbm3d::ibm {
 
 // Fixed no-slip Surfel correction for one active level. Geometry and MPI
 // ownership are planned once; Prepare gathers sparse old-state values and Apply
-// writes one physical value per affected AA slot.
+// writes one physical value per affected AA slot. Bounce masses are always
+// computed; force and torque accumulation is optional.
 class SurfelCorrection final : public PopulationStepCorrection {
 public:
   SurfelCorrection(std::vector<SurfelBoxData> local_boxes,
                    amrex::BoxArray const& boxes,
                    amrex::DistributionMapping const& mapping,
-                   amrex::Geometry const& geometry);
+                   amrex::Geometry const& geometry, bool collect_loads = true);
   ~SurfelCorrection() override;
 
   void Prepare(DistributionFab const& old_state,

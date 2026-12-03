@@ -41,6 +41,18 @@ int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
   return domain.smallEnd(axis) + static_cast<int>(offset);
 }
 
+void ValidateCompositeLevels(
+    std::vector<LBM3D const*> const& levels,
+    std::vector<amrex::BoxArray> const& covered_regions) {
+  for (std::size_t level = 0; level < levels.size(); ++level) {
+    if (level < covered_regions.size()) {
+      ValidateFinalState(*levels[level], covered_regions[level], true);
+    } else {
+      ValidateFinalState(*levels[level], nullptr, true);
+    }
+  }
+}
+
 } // namespace
 
 RunDiagnostics::RunDiagnostics() {
@@ -111,16 +123,13 @@ void RunDiagnostics::ValidateRefinedOptions() const {
       "Refined sample planes require lbm3d.sample_plane_position.");
 }
 
-void RunDiagnostics::AfterStep(std::vector<LBM3D const*> const& levels,
-                               std::vector<amrex::Box> const& covered_regions) {
+void RunDiagnostics::AfterStep(
+    std::vector<LBM3D const*> const& levels,
+    std::vector<amrex::BoxArray> const& covered_regions) {
   int const step = levels.front()->Step();
   RecordTiming(step, true);
   if (m_metrics_interval > 0 && (step == 1 || step % m_metrics_interval == 0)) {
-    for (std::size_t level = 0; level < levels.size(); ++level) {
-      amrex::Box const* excluded =
-          level < covered_regions.size() ? &covered_regions[level] : nullptr;
-      ValidateFinalState(*levels[level], excluded, true);
-    }
+    ValidateCompositeLevels(levels, covered_regions);
     PrintCompositeMetrics(levels, covered_regions);
   }
 }
@@ -152,13 +161,10 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
 #endif
 }
 
-void RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
-                            std::vector<amrex::Box> const& covered_regions) {
-  for (std::size_t level = 0; level < levels.size(); ++level) {
-    amrex::Box const* excluded =
-        level < covered_regions.size() ? &covered_regions[level] : nullptr;
-    ValidateFinalState(*levels[level], excluded, true);
-  }
+void RunDiagnostics::Finish(
+    std::vector<LBM3D const*> const& levels,
+    std::vector<amrex::BoxArray> const& covered_regions) {
+  ValidateCompositeLevels(levels, covered_regions);
   if (levels.front()->Step() != m_last_metrics_step) {
     PrintCompositeMetrics(levels, covered_regions);
   }
@@ -176,7 +182,7 @@ void RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
 
 void RunDiagnostics::PrintCompositeMetrics(
     std::vector<LBM3D const*> const& levels,
-    std::vector<amrex::Box> const& covered_regions) {
+    std::vector<amrex::BoxArray> const& covered_regions) {
   auto const moments = ComputeCompositeMoments(levels, covered_regions);
   int const step = levels.front()->Step();
   amrex::Print() << std::setprecision(17)

@@ -67,6 +67,7 @@ target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_ibm STATIC
+    Source/IBM/CompositeFluidVolumeCorrection.cpp
     Source/IBM/SurfelBounce.cpp
     Source/IBM/SurfelBounceRoutes.cpp
     Source/IBM/SurfelCorrection.cpp
@@ -269,6 +270,12 @@ add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_refined_surfel_contract PRIVATE lbm3d_ibm)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
+
+add_executable(lbm3d_solid_isolation_contract EXCLUDE_FROM_ALL
+    Tests/IBM/refined_solid_isolation.cpp)
+target_link_libraries(lbm3d_solid_isolation_contract PRIVATE lbm3d_ibm)
+target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)
 
 if (LBM_BUILD_PREPROCESS)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)

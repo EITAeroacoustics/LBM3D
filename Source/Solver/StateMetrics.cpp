@@ -11,24 +11,27 @@
 #include <LBM3D.H>
 
 #include "StateMetrics.H"
+#include "CoverageMask.H"
 
 namespace lbm3d {
 
-void ValidateFinalState(LBM3D const& solver, amrex::Box const* excluded_region,
-                        bool require_positive_populations) {
+namespace {
+
+void ValidateState(LBM3D const& solver, amrex::BoxArray const* excluded_regions,
+                   bool require_positive_populations) {
   auto const& distribution = solver.DistributionState();
   auto const stored = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
-  amrex::Box const excluded_box =
-      excluded_region ? *excluded_region : amrex::Box();
-  bool const has_exclusion = excluded_region != nullptr;
+  amrex::iMultiFab mask(distribution.boxArray(), distribution.DistributionMap(),
+                        1, 0);
+  FillCoveredCellMask(mask, excluded_regions);
+  auto const covered = mask.const_arrays();
   amrex::Long invalid_cells = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> amrex::GpuTuple<amrex::Long> {
-        if (has_exclusion &&
-            excluded_box.contains(amrex::IntVect(AMREX_D_DECL(i, j, k)))) {
+        if (covered[box](i, j, k) != 0) {
           return {amrex::Long(0)};
         }
         amrex::Real populations[d3q19::ndir];
@@ -54,6 +57,24 @@ void ValidateFinalState(LBM3D const& solver, amrex::Box const* excluded_region,
             "invalid density/velocity."
           : "Final LBM state has nonfinite populations or invalid "
             "density/velocity.");
+}
+
+} // namespace
+
+void ValidateFinalState(LBM3D const& solver, amrex::Box const* excluded_region,
+                        bool require_positive_populations) {
+  if (excluded_region == nullptr) {
+    ValidateState(solver, nullptr, require_positive_populations);
+  } else {
+    amrex::BoxArray const regions(*excluded_region);
+    ValidateState(solver, &regions, require_positive_populations);
+  }
+}
+
+void ValidateFinalState(LBM3D const& solver,
+                        amrex::BoxArray const& excluded_regions,
+                        bool require_positive_populations) {
+  ValidateState(solver, &excluded_regions, require_positive_populations);
 }
 
 void PrintStateMetrics(LBM3D const& solver) {

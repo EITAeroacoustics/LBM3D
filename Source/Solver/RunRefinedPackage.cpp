@@ -5,6 +5,7 @@
 #include "SolverInput.H"
 
 #include <CasePackage.H>
+#include <CompositeFluidVolumeCorrection.H>
 #include <Driver.H>
 #include <InitialStateWriter.H>
 #include <SurfelCorrection.H>
@@ -95,7 +96,7 @@ void RunRefinedPackage(std::string const& directory,
   std::vector<CaseDefinition> definitions;
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
-  std::vector<amrex::Box> covered_regions;
+  std::vector<amrex::BoxArray> covered_regions;
   definitions.reserve(level_count);
   geometries.reserve(level_count);
   layouts.reserve(level_count);
@@ -109,14 +110,26 @@ void RunRefinedPackage(std::string const& directory,
     geometries.push_back(LevelGeometry(package, level));
     layouts.push_back(std::move(layout));
     if (level > 0) {
-      covered_regions.push_back(
-          package.refined_levels[level - 1].coarse_region);
+      amrex::BoxArray covered = layouts.back().boxes;
+      covered.coarsen(2);
+      covered_regions.push_back(std::move(covered));
     }
   }
 
   std::unique_ptr<ibm::SurfelCorrection> surfel_correction;
+  std::vector<std::vector<SurfelBoxData>> fluid_boxes_by_level;
   int load_interval = 0;
   if (package.has_surfels) {
+    amrex::ParmParse("ibm").query("load_interval", load_interval);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
+                                     "ibm.load_interval must be nonnegative.");
+    if (package.version == "LBM3D_CASE_V12") {
+      fluid_boxes_by_level.reserve(level_count);
+      for (int level = 0; level < level_count; ++level) {
+        fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
+            directory, package, level, layouts[level].mapping));
+      }
+    }
     int const finest_level = level_count - 1;
     auto local_surfels =
         ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
@@ -125,10 +138,7 @@ void RunRefinedPackage(std::string const& directory,
                                 finest_level);
     surfel_correction = std::make_unique<ibm::SurfelCorrection>(
         std::move(local_surfels), layouts.back().boxes, layouts.back().mapping,
-        geometries.back());
-    amrex::ParmParse("ibm").query("load_interval", load_interval);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
-                                     "ibm.load_interval must be nonnegative.");
+        geometries.back(), load_interval > 0);
     auto const center = surfel_correction->MomentCenter();
     amrex::Print() << std::setprecision(17)
                    << "LBM_IBM_MOMENT_CENTER x=" << center[0]
@@ -148,6 +158,7 @@ void RunRefinedPackage(std::string const& directory,
   RefinedDriver driver(parameters, std::move(definitions),
                        std::move(geometries), mesh_info, std::move(layouts),
                        std::move(covered_regions));
+  std::unique_ptr<ibm::CompositeFluidVolumeCorrection> fluid_correction;
   std::vector<LBM3D const*> level_solvers;
   level_solvers.reserve(level_count);
   for (int level = 0; level < level_count; ++level) {
@@ -155,14 +166,26 @@ void RunRefinedPackage(std::string const& directory,
   }
   auto print_ibm_mass = [&](char const* label) {
     auto const& finest = driver.Level(level_count - 1);
-    double const missing_mass = surfel_correction->MissingFluidMass(
-        finest.DistributionState(), finest.MakePhysicalPopulationReader(),
-        finest.RelaxationTime());
+    double missing_mass;
+    double missing_volume;
+    if (fluid_correction) {
+      std::vector<PhysicalPopulationReader> readers;
+      readers.reserve(level_count);
+      for (int level = 0; level < level_count; ++level) {
+        readers.push_back(driver.Level(level).MakePhysicalPopulationReader());
+      }
+      missing_mass = fluid_correction->MissingFluidMass(readers);
+      missing_volume = fluid_correction->MissingFluidVolume();
+    } else {
+      missing_mass = surfel_correction->MissingFluidMass(
+          finest.DistributionState(), finest.MakePhysicalPopulationReader(),
+          finest.RelaxationTime());
+      missing_volume = surfel_correction->MissingFluidVolume();
+    }
     double const fluid_mass =
         ComputeCompositeMoments(level_solvers, driver.CoveredRegions()).mass -
         missing_mass;
-    double const fluid_volume =
-        base_volume - surfel_correction->MissingFluidVolume();
+    double const fluid_volume = base_volume - missing_volume;
     amrex::Print() << std::setprecision(17) << label
                    << " step=" << driver.Level(0).Step()
                    << " fluid_volume=" << fluid_volume
@@ -213,7 +236,26 @@ void RunRefinedPackage(std::string const& directory,
           surfel_correction->ResetAccumulatedLoad();
         }
       },
-      surfel_correction.get());
+      surfel_correction.get(),
+      [&](RefinedDriver const& initialized) {
+        if (fluid_boxes_by_level.empty()) {
+          return;
+        }
+        std::vector<DistributionFab const*> distributions;
+        std::vector<amrex::Real> cell_volumes;
+        distributions.reserve(level_count);
+        cell_volumes.reserve(level_count);
+        for (int level = 0; level < level_count; ++level) {
+          auto const& solver = initialized.Level(level);
+          distributions.push_back(&solver.DistributionState());
+          auto const cell_size = solver.DomainGeometry().CellSizeArray();
+          cell_volumes.push_back(cell_size[0] * cell_size[1] * cell_size[2]);
+        }
+        fluid_correction =
+            std::make_unique<ibm::CompositeFluidVolumeCorrection>(
+                std::move(fluid_boxes_by_level), std::move(distributions),
+                std::move(cell_volumes));
+      });
   diagnostics.Finish(level_solvers, driver.CoveredRegions());
   if (surfel_correction) {
     print_ibm_mass("LBM_IBM_MASS");

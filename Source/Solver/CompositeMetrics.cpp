@@ -1,4 +1,5 @@
 #include "CompositeMetrics.H"
+#include "CoverageMask.H"
 
 #include <D3Q19.H>
 #include <LBM3D.H>
@@ -12,12 +13,14 @@ namespace lbm3d {
 namespace {
 
 std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
-                                        amrex::Box const* excluded) {
+                                        amrex::BoxArray const* excluded) {
   auto const& distribution = solver.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const reader = solver.MakePhysicalPopulationReader();
-  amrex::Box const excluded_box = excluded ? *excluded : amrex::Box();
-  bool const has_exclusion = excluded != nullptr;
+  amrex::iMultiFab mask(distribution.boxArray(), distribution.DistributionMap(),
+                        1, 0);
+  FillCoveredCellMask(mask, excluded);
+  auto const covered = mask.const_arrays();
   amrex::GpuArray<int, d3q19::ndir> cx{};
   amrex::GpuArray<int, d3q19::ndir> cy{};
   amrex::GpuArray<int, d3q19::ndir> cz{};
@@ -36,8 +39,7 @@ std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
                              amrex::Real> {
-        if (has_exclusion &&
-            excluded_box.contains(amrex::IntVect(AMREX_D_DECL(i, j, k)))) {
+        if (covered[box](i, j, k) != 0) {
           return {0.0, 0.0, 0.0, 0.0, 0.0};
         }
         amrex::Real mass = 0.0;
@@ -72,13 +74,13 @@ std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
 
 CompositeMoments
 ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
-                        std::vector<amrex::Box> const& covered_regions) {
+                        std::vector<amrex::BoxArray> const& covered_regions) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       levels.size() >= 2 && levels.size() == covered_regions.size() + 1,
       "Composite metrics require one covered region per parent level.");
   amrex::Real totals[5]{};
   for (std::size_t level = 0; level < levels.size(); ++level) {
-    amrex::Box const* excluded =
+    amrex::BoxArray const* excluded =
         level < covered_regions.size() ? &covered_regions[level] : nullptr;
     auto const moments = LocalMoments(*levels[level], excluded);
     for (int component = 0; component < 5; ++component) {
@@ -94,8 +96,20 @@ ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
 
 CompositeMoments ComputeCompositeMoments(LBM3D const& coarse, LBM3D const& fine,
                                          amrex::Box const& coarse_region) {
-  return ComputeCompositeMoments(std::vector<LBM3D const*>{&coarse, &fine},
-                                 std::vector<amrex::Box>{coarse_region});
+  return ComputeCompositeMoments(
+      std::vector<LBM3D const*>{&coarse, &fine},
+      std::vector<amrex::BoxArray>{amrex::BoxArray(coarse_region)});
+}
+
+CompositeMoments
+ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
+                        std::vector<amrex::Box> const& covered_regions) {
+  std::vector<amrex::BoxArray> footprints;
+  footprints.reserve(covered_regions.size());
+  for (auto const& region : covered_regions) {
+    footprints.emplace_back(region);
+  }
+  return ComputeCompositeMoments(levels, footprints);
 }
 
 } // namespace lbm3d

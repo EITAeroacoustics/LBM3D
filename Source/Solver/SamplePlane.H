@@ -2,6 +2,7 @@
 #define LBM3D_SAMPLE_PLANE_H_
 
 #include <AMReX_Box.H>
+#include <AMReX_BoxArray.H>
 
 #include <string>
 #include <vector>
@@ -19,6 +20,9 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
 void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
                       std::vector<amrex::Box> const& covered_regions, int axis,
                       int cell_index, std::string const& path);
+void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
+                      std::vector<amrex::BoxArray> const& covered_regions,
+                      int axis, int cell_index, std::string const& path);
 
 } // namespace lbm3d
 

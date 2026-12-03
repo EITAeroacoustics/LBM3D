@@ -1,4 +1,5 @@
 #include "SamplePlane.H"
+#include "CoverageMask.H"
 
 #include <LBM3D.H>
 
@@ -99,8 +100,8 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
 }
 
 void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
-                      std::vector<amrex::Box> const& covered_regions, int axis,
-                      int cell_index, std::string const& path) {
+                      std::vector<amrex::BoxArray> const& covered_regions,
+                      int axis, int cell_index, std::string const& path) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       levels.size() >= 2 && covered_regions.size() + 1 == levels.size(),
       "Composite sample plane requires one covered region per parent level.");
@@ -145,9 +146,11 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
     int const plane_index = domain.smallEnd(axis) +
                             (cell_index - fine_domain.smallEnd(axis)) / ratio;
     auto const physical = solver.MakePhysicalPopulationReader();
-    bool const has_covered = level < covered_regions.size();
-    amrex::Box const covered =
-        has_covered ? covered_regions[level] : amrex::Box();
+    amrex::iMultiFab mask(distribution.boxArray(),
+                          distribution.DistributionMap(), 1, 0);
+    FillCoveredCellMask(mask, level < covered_regions.size()
+                                  ? &covered_regions[level]
+                                  : nullptr);
     amrex::IntVect const domain_lo = domain.smallEnd();
     for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
       amrex::Box slice = mfi.validbox();
@@ -158,11 +161,11 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
       slice.setSmall(axis, plane_index);
       slice.setBig(axis, plane_index);
       auto const field = distribution[mfi].const_array();
+      auto const covered_cells = mask.const_array(mfi);
       amrex::ParallelFor(
           slice, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             int const cell[3] = {i, j, k};
-            if (has_covered &&
-                covered.contains(amrex::IntVect(AMREX_D_DECL(i, j, k)))) {
+            if (covered_cells(i, j, k) != 0) {
               return;
             }
             auto const macro = physical.ReadMoments(field, i, j, k);
@@ -182,6 +185,8 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
             }
           });
     }
+    // The mask belongs to this level; finish kernels that read it first.
+    amrex::Gpu::streamSynchronizeAll();
   }
   amrex::Gpu::streamSynchronizeAll();
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
@@ -253,6 +258,17 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
                  << " finest_index=" << cell_index
                  << " physical_position=" << origin[axis]
                  << " points=" << points << '\n';
+}
+
+void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
+                      std::vector<amrex::Box> const& covered_regions, int axis,
+                      int cell_index, std::string const& path) {
+  std::vector<amrex::BoxArray> footprints;
+  footprints.reserve(covered_regions.size());
+  for (auto const& region : covered_regions) {
+    footprints.emplace_back(region);
+  }
+  WriteSamplePlane(levels, footprints, axis, cell_index, path);
 }
 
 } // namespace lbm3d

@@ -30,6 +30,8 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
     m_lo_faces[mfi.index()] = distribution.boxArray()[mfi.index()] & lo_face;
     m_hi_faces[mfi.index()] = distribution.boxArray()[mfi.index()] & hi_face;
+    m_has_local_face |=
+        m_lo_faces[mfi.index()].ok() || m_hi_faces[mfi.index()].ok();
   }
   for (int q = 0; q < d3q19::ndir; ++q) {
     m_weights[q] = Real(d3q19::weight_numerators[q]) / Real(36.0);
@@ -41,6 +43,9 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
 }
 
 void OpenBoundary::Apply(bool even, PhysicalPopulationReader new_physical) {
+  if (!m_has_local_face) {
+    return;
+  }
   auto const inlet_velocity = m_inlet_velocity;
   Real const outlet_density = m_outlet_density;
   auto const weights = m_weights;

@@ -61,8 +61,8 @@ ExchangeSurfelCellVolumes(std::vector<SurfelBoxData> const& local_boxes,
       if (!detail::ShiftCell(cell, q, 1, geometry, neighbor)) {
         continue;
       }
-      int const owner = detail::OwnerOfCell(neighbor, boxes, mapping);
-      if (owner != my_rank) {
+      int const owner = detail::FindOwnerOfCell(neighbor, boxes, mapping);
+      if (owner >= 0 && owner != my_rank) {
         send_by_rank[owner].emplace(cell, volume);
       }
     }

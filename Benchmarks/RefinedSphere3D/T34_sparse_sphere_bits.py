@@ -1,0 +1,230 @@
+"""Check V12 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "Refinement"))
+from T27_fixed_refinement import RANK_WRAPPER, run_stream, sha256_file  # noqa: E402
+from T31_refined_sphere_bits import CHECK, LOAD, parse_loads, same_loads  # noqa: E402
+from T33_sparse_sphere import DEFAULT_LAYOUT, REFERENCE_GEOMETRY, layout_counts  # noqa: E402
+
+
+STEPS = (0, 1, 2, 10)
+RANKS = (1, 2, 4)
+POPULATION_BYTES = 4
+FIELD = re.compile(
+    r"^HIERARCHY_FIELD_BITS levels=(\d+) cells=([\d,]+) bytes=(\d+)$", re.M
+)
+
+
+def input_path(text: str, name: str, inputs: Path) -> Path:
+    values = re.findall(rf"^{re.escape(name)}\s*=\s*(\S+)\s*$", text, re.M)
+    if len(values) != 1:
+        raise ValueError(f"Expected one {name} entry in {inputs}")
+    path = Path(values[0])
+    if not path.is_absolute() and not path.exists():
+        path = inputs.parent / path
+    return path.resolve(strict=True)
+
+
+def reviewed_sphere_geometry(text: str) -> bool:
+    def values(name: str, cast: type) -> tuple:
+        matches = re.findall(rf"^{re.escape(name)}\s*=\s*(.*?)\s*$", text, re.M)
+        return (
+            tuple(cast(value) for value in matches[0].split())
+            if len(matches) == 1
+            else ()
+        )
+
+    return (
+        values("geometry.prob_lo", float) == (0.0, 0.0, 0.0)
+        and values("geometry.prob_hi", float) == (384.0, 192.0, 192.0)
+        and values("geometry.is_periodic", int) == (0, 1, 1)
+        and values("amr.n_cell", int) == (192, 96, 96)
+        and values("sphere.radius", float) == (6.0,)
+        and values("sphere.center_x", float) == (96.0,)
+        and values("sphere.center_y", float) == (96.0,)
+        and values("sphere.center_z", float) == (96.0,)
+        and values("sphere.subdivisions", int) == (5,)
+        and values("sphere.inlet_outlet", int) == (1,)
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("contract", type=Path)
+    parser.add_argument("inputs", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--reviewed-layout", type=Path)
+    parser.add_argument("--gpu-devices", default="0,1,2,3")
+    parser.add_argument("--no-loads", action="store_true")
+    parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument("--timeout", type=float, default=1200.0)
+    args = parser.parse_args()
+    devices = args.gpu_devices.split(",")
+    if len(devices) != 4 or any(not device for device in devices) or args.timeout <= 0:
+        parser.error("Specify four GPU IDs and a positive timeout")
+
+    contract = args.contract.resolve(strict=True)
+    inputs = args.inputs.resolve(strict=True)
+    input_text = inputs.read_text()
+    package = input_path(input_text, "package.path", inputs)
+    layout = input_path(input_text, "refinement.layout_file", inputs)
+    reviewed_layout = (
+        args.reviewed_layout.resolve(strict=True)
+        if args.reviewed_layout is not None
+        else DEFAULT_LAYOUT
+    )
+    if (
+        (package / "Complete").read_text().strip() != "LBM3D_CASE_V12"
+        or (package / "Header").read_text().splitlines()[0] != "LBM3D_CASE_V12"
+        or sha256_file(layout) != sha256_file(reviewed_layout)
+        or not reviewed_sphere_geometry(input_text)
+    ):
+        raise ValueError("T34 requires the reviewed V12 sparse-sphere package")
+    level_cells = layout_counts(layout)
+    level_bytes = [cells * 19 * POPULATION_BYTES for cells in level_cells]
+    field_bytes = sum(level_bytes)
+    reference_solid_volume = json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
+    reference_fluid_volume = 384.0 * 192.0 * 192.0 - reference_solid_volume
+
+    args.output.mkdir(parents=True, exist_ok=False)
+    report = {
+        "status": "running",
+        "package": str(package),
+        "package_header_sha256": sha256_file(package / "Header"),
+        "layout_sha256": sha256_file(layout),
+        "reviewed_layout": str(reviewed_layout),
+        "contract_sha256": sha256_file(contract),
+        "input_sha256": sha256_file(inputs),
+        "level_cells": level_cells,
+        "field_bytes": field_bytes,
+        "collect_loads": not args.no_loads,
+        "runs": [],
+    }
+    result_path = args.output / "result.json"
+
+    def save() -> None:
+        result_path.write_text(json.dumps(report, indent=2) + "\n")
+
+    try:
+        save()
+        zero_sha256 = None
+        for steps in STEPS:
+            reference = None
+            for ranks in RANKS:
+                label = f"step{steps}-rank{ranks}"
+                log_path = args.output / f"{label}.log"
+                command = [
+                    args.mpirun,
+                    "-np",
+                    str(ranks),
+                    "python3",
+                    str(RANK_WRAPPER),
+                    str(contract),
+                    str(inputs),
+                    "physics.nu=0.0048",
+                    "amrex.the_arena_init_size=0",
+                    f"test.steps={steps}",
+                    f"test.collect_loads={int(not args.no_loads)}",
+                ]
+                exit_code, log, field = run_stream(
+                    command,
+                    ",".join(devices[:ranks]),
+                    field_bytes,
+                    log_path,
+                    args.timeout,
+                    "LBM_REFINEMENT_FIELD_FIFO",
+                )
+                marker = FIELD.search(log)
+                check = CHECK.search(log)
+                if (
+                    exit_code != 0
+                    or marker is None
+                    or check is None
+                    or "REFINED_SURFEL_PASS" not in log
+                ):
+                    raise RuntimeError(f"Sparse Surfel contract failed: {log_path}")
+                actual_cells = [int(value) for value in marker.group(2).split(",")]
+                level_steps = [int(value) for value in check.group(3).split(",")]
+                time = float(check.group(4))
+                coarse_dt = float(check.group(5))
+                fluid_volume = float(check.group(6))
+                fluid_mass = float(check.group(7))
+                if (
+                    int(marker.group(1)) != 4
+                    or actual_cells != level_cells
+                    or int(marker.group(3)) != field_bytes
+                    or int(check.group(1)) != ranks
+                    or int(check.group(2)) != 1
+                    or level_steps != [steps * (1 << level) for level in range(4)]
+                    or not math.isfinite(time)
+                    or not math.isfinite(coarse_dt)
+                    or coarse_dt <= 0.0
+                    or abs(time - steps * coarse_dt) > 1.0e-12 * max(1.0, time)
+                    or not math.isfinite(fluid_volume)
+                    or abs(fluid_volume - reference_fluid_volume) > 1.0e-6
+                    or not 0.0 < fluid_mass < 2.0 * fluid_volume
+                ):
+                    raise ValueError(f"Invalid sparse sphere state: {log_path}")
+                if args.no_loads and LOAD.search(log):
+                    raise ValueError(f"Disabled loads were printed: {log_path}")
+                loads = [] if args.no_loads else parse_loads(log, LOAD, steps)
+                field_sha256 = hashlib.sha256(field).hexdigest()
+                level_sha256 = []
+                offset = 0
+                for width in level_bytes:
+                    level_sha256.append(
+                        hashlib.sha256(
+                            memoryview(field)[offset : offset + width]
+                        ).hexdigest()
+                    )
+                    offset += width
+                del field
+                if reference is None:
+                    reference = (field_sha256, level_sha256, fluid_mass, loads)
+                elif (
+                    field_sha256 != reference[0]
+                    or level_sha256 != reference[1]
+                    or abs(fluid_mass - reference[2]) > 1.0e-10 * fluid_volume
+                    or not same_loads(loads, reference[3])
+                ):
+                    raise ValueError(f"Rank-dependent sparse sphere state: {log_path}")
+                if steps == 0 and ranks == 1:
+                    zero_sha256 = field_sha256
+                if steps == 1 and ranks == 1 and field_sha256 == zero_sha256:
+                    raise ValueError("AA storage did not advance after one coarse step")
+                report["runs"].append(
+                    {
+                        "steps": steps,
+                        "ranks": ranks,
+                        "level_steps": level_steps,
+                        "fluid_volume": fluid_volume,
+                        "fluid_mass": fluid_mass,
+                        "field_sha256": field_sha256,
+                        "level_sha256": level_sha256,
+                        "last_load": loads[-1] if loads else None,
+                        "log": str(log_path),
+                    }
+                )
+                save()
+                print(f"{steps} coarse steps, {ranks} ranks passed", flush=True)
+        report["status"] = "passed"
+        save()
+    except Exception as error:
+        report["status"] = "failed"
+        report["error"] = str(error)
+        save()
+        raise
+
+
+if __name__ == "__main__":
+    main()

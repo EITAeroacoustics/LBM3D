@@ -7,30 +7,32 @@
 #include <utility>
 
 namespace lbm3d::preprocess {
+namespace {
+
+CellRegion MakeRegion(amrex::Box const& box, amrex::Geometry const& geometry) {
+  CellRegion region;
+  for (int d = 0; d < 3; ++d) {
+    region.domain_lower[d] = geometry.ProbLo(d);
+    region.cell_size[d] = geometry.CellSize(d);
+    region.lower[d] = box.smallEnd(d);
+    region.upper[d] = box.bigEnd(d);
+  }
+  return region;
+}
+
+} // namespace
 
 std::vector<SurfelBoxData>
 BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
                          amrex::Geometry const& geometry,
                          std::vector<SurfaceTriangle> const& triangles) {
   ValidateClosedSurface(triangles);
-  Point3 domain_lower{};
-  Point3 cell_size{};
-  for (int d = 0; d < 3; ++d) {
-    domain_lower[d] = geometry.ProbLo(d);
-    cell_size[d] = geometry.CellSize(d);
-  }
   std::vector<SurfelBoxData> local_boxes;
   for (amrex::MFIter mfi(macro_field, false); mfi.isValid(); ++mfi) {
-    amrex::Box const& box = mfi.validbox();
-    CellRegion region;
-    region.domain_lower = domain_lower;
-    region.cell_size = cell_size;
-    for (int d = 0; d < 3; ++d) {
-      region.lower[d] = box.smallEnd(d);
-      region.upper[d] = box.bigEnd(d);
-    }
+    CellRegion const region = MakeRegion(mfi.validbox(), geometry);
     auto surfels = BuildLocalSurfels(triangles, region);
-    auto plan = BuildDirectionalSurfels(surfels, domain_lower, cell_size);
+    auto plan =
+        BuildDirectionalSurfels(surfels, region.domain_lower, region.cell_size);
     auto fluid_cells = BuildConvexFluidCells(triangles, region);
     SurfelBoxData box_data{mfi.index(), {}, {}};
     box_data.fluid_cells.reserve(fluid_cells.size());
@@ -53,6 +55,31 @@ BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
                                  support.moment.centroid});
       }
       box_data.directions.push_back(std::move(data));
+    }
+    local_boxes.push_back(std::move(box_data));
+  }
+  return local_boxes;
+}
+
+std::vector<SurfelBoxData>
+BuildConvexFluidBoxData(amrex::MultiFab const& macro_field,
+                        amrex::Geometry const& geometry,
+                        std::vector<SurfaceTriangle> const& triangles,
+                        amrex::BoxArray const& covered_by_child) {
+  ValidateClosedSurface(triangles);
+  std::vector<SurfelBoxData> local_boxes;
+  for (amrex::MFIter mfi(macro_field, false); mfi.isValid(); ++mfi) {
+    CellRegion const region = MakeRegion(mfi.validbox(), geometry);
+    auto fluid_cells = BuildConvexFluidCells(triangles, region);
+    SurfelBoxData box_data{mfi.index(), {}, {}};
+    box_data.fluid_cells.reserve(fluid_cells.size());
+    for (FluidCell const& fluid : fluid_cells) {
+      amrex::IntVect const cell(
+          AMREX_D_DECL(fluid.cell[0], fluid.cell[1], fluid.cell[2]));
+      if (!covered_by_child.contains(cell)) {
+        box_data.fluid_cells.push_back(
+            {fluid.cell, fluid.volume, fluid.centroid});
+      }
     }
     local_boxes.push_back(std::move(box_data));
   }

@@ -4,19 +4,24 @@
 #include <LBM3D.H>
 
 #include <AMReX_BoxList.H>
+#include <AMReX_GpuContainers.H>
+#include <AMReX_iMultiFab.H>
 
 #include <memory>
 #include <vector>
 
 namespace lbm3d {
 
-// Fixed 2:1 volumetric transfer around a rectangular fine patch. Coarse
+// Fixed 2:1 volumetric transfer around a fine level. Coarse
 // populations are split into eight fine volumes and two fine substeps. The
 // coarse interface shell is reconstructed from those fine volumes, including
 // all D3Q19 edge and corner paths. Snapshots and outgoing scratch cover only
-// a one-coarse-voxel shell around the patch.
+// a one-coarse-voxel shell around the valid fine cells.
 class CoarseFineBoundary {
 public:
+  CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
+                     amrex::BoxArray const& coarse_covered);
+  // The rectangular form remains for existing fixed-patch contracts.
   CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                      amrex::Box const& coarse_region);
 
@@ -38,19 +43,21 @@ private:
     amrex::DistributionMapping mapping;
     std::vector<int> source_box_index;
     std::unique_ptr<DistributionFab> buffer;
+    amrex::Gpu::DeviceVector<int> source_local_index;
   };
 
   LBM3D& m_coarse;
   LBM3D& m_fine;
-  amrex::Box m_parent_region;
-  amrex::Box m_coarse_region;
-  amrex::Box m_fine_region;
   DistributionFab m_coarse_shell;
   DistributionFab m_fine_first;
   DistributionFab m_fine_second;
+  amrex::iMultiFab m_coarse_valid_mask;
+  amrex::iMultiFab m_coarse_donor_mask;
+  amrex::iMultiFab m_coarse_gradient_mask;
+  amrex::iMultiFab m_fine_valid_mask;
   std::vector<DirectionalRoute> m_fine_outgoing_routes;
   std::vector<DirectionalRoute> m_fine_incoming_routes;
-  std::vector<std::unique_ptr<DistributionFab>> m_restrict_even_buffers;
+  DistributionFab m_restrict_even_buffer;
   std::vector<std::unique_ptr<DistributionFab>> m_restrict_odd_buffers;
   amrex::DistributionMapping m_shell_mapping;
   int m_coarse_step_before = -1;
