@@ -223,21 +223,23 @@ def source_blocks(source_band: float, block_edge: int) -> set[tuple[int, int, in
 def support_cells(
     package: Path,
     include_transport: bool = True,
+    finest_level: int = 4,
+    fine_width: float = FINE_WIDTH,
 ) -> tuple[
     set[tuple[int, int, int]],
     set[tuple[int, int, int]],
     set[tuple[int, int, int]],
     dict[str, int],
 ]:
-    """Read the actual V13 L4 transport, gradient, and cut-Surfel supports."""
+    """Read actual V13 transport, gradient, and cut-Surfel supports."""
     transport = (
-        sorted((package / "ReflectedTransport" / "Level_4").glob("Box_*"))
+        sorted((package / "ReflectedTransport" / f"Level_{finest_level}").glob("Box_*"))
         if include_transport
         else []
     )
-    surfels = sorted((package / "Level4" / "Surfels").glob("Box_*"))
+    surfels = sorted((package / f"Level{finest_level}" / "Surfels").glob("Box_*"))
     if (include_transport and not transport) or not surfels:
-        raise ValueError("The package lacks the required L4 records")
+        raise ValueError(f"The package lacks the required L{finest_level} records")
     valid_cells: set[tuple[int, int, int]] = set()
     guard_centers: set[tuple[int, int, int]] = set()
     cut_fluid_cells: set[tuple[int, int, int]] = set()
@@ -253,11 +255,14 @@ def support_cells(
         with path.open() as stream:
             header = stream.readline().split()
             if (
-                header[:3] != ["LBM3D_REFLECTED_TRANSPORT_V1", "dimensionless", "4"]
-                or list(map(float, header[10:13])) != [FINE_WIDTH] * 3
+                header[:3]
+                != ["LBM3D_REFLECTED_TRANSPORT_V1", "dimensionless", str(finest_level)]
+                or list(map(float, header[10:13])) != [fine_width] * 3
                 or int(header[3]) != int(path.name.removeprefix("Box_"))
             ):
-                raise ValueError(f"Unexpected L4 transport header in {path}")
+                raise ValueError(
+                    f"Unexpected L{finest_level} transport header in {path}"
+                )
             expected_sources, expected_gradients = map(int, header[-2:])
             sources = 0
             gradients = 0
@@ -301,7 +306,7 @@ def support_cells(
             or neighbors != expected_neighbors
         ):
             raise ValueError(f"Incomplete transport records in {path}")
-    full_cell_volume = FINE_WIDTH**3
+    full_cell_volume = fine_width**3
     for path in surfels:
         with path.open() as stream:
             header = stream.readline().split()
@@ -331,13 +336,13 @@ def support_cells(
 
 
 def effective_lower_level_cuts(
-    package: Path, levels: list[list[Box]]
+    package: Path, levels: list[list[Box]], coarse_width: float = 2.0
 ) -> dict[str, int]:
-    # The package writer omits cells covered by the child from L0-L3 records.
+    # The package writer omits cells covered by the child from coarser records.
     counts = {}
-    for level in range(4):
+    for level in range(len(levels) - 1):
         paths = exact_surfel_paths(package, level, len(levels[level]))
-        cell_volume = (2.0 / (2**level)) ** 3
+        cell_volume = (coarse_width / (2**level)) ** 3
         cut_count = 0
         for path in paths:
             with path.open() as stream:

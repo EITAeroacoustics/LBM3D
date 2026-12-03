@@ -238,3 +238,18 @@ python3 Benchmarks/RefinedSphere3D/generate_grid_sensitivity_cases.py \
 ```
 
 请在 GPU 工作站生成并使用 `D32/inputs`、`D64/inputs` 分别运行前处理、`T34_sparse_sphere_bits.py --case-manifest` 和 `T35_re250_sparse.py`，命令形式与上面的域尺寸案例相同；`T36_near_wall.py prepare` 对两档须分别指定 `--cell-width 0.375`、`--cell-width 0.1875`。生成器只完成 CPU 布局与解析球面的一格邻域覆盖检查，尚未通过 GPU 案例包、Surfel 支撑、1／2／4 卡逐位或长程物理门槛。
+
+## T42：六层 L5 球面候选网格
+
+`T42_l5_surface_shell.py` 以冻结的 D96/L4 布局为父层，保持物理域、球心、半径和五级球面剖分不变，再增加格宽 `0.0625` 的 L5。脚本按与前处理相同的 8192 个球面三角形确定相交体素；从这些体素向各坐标方向覆盖最多三格 Surfel／反射输运／AA 写入依赖，再增加两格缓冲，按块对齐，并递归补齐父层两格守护区。输出 `refinement_layout.txt`、可直接用于前处理的 `inputs`、`manifest.json` 和仅显示 L3–L5 有效网格的 `surface_shell_center_y.vtk`。该 VTK 没有流场变量。
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T42_l5_surface_shell.py \
+  /path/to/new-d96-l5-static-candidate
+python3 -m unittest discover -s Benchmarks/RefinedSphere3D \
+  -p test_l5_static_layout.py
+```
+
+默认四格块候选有 L5 `2,441,216` 格、`3,602` 个盒，六层合计每粗步约 `89,841,536` 次加权格点更新；2054 条射线测得球面向内／外的最小连续厚度为 `6.5／6.0` 个 L5 格，最大为 `14.75／15.0` 格，球内按 L5 格中心计数的 `70.21%` 没有被 L5 覆盖。可用 `--block-edge 2` 生成对照：L5 为 `2,085,888` 格、`13,336` 个盒、约 `78,471,040` 次加权更新，球内未细化比例 `74.03%`。两格缓冲是实际 IBM／AA 支撑以外的最小要求；网格块对齐使实际壳厚更大。四格块候选盒数少，优先用于首次 V13 包验证。
+
+`manifest.json` 的状态为 `static_candidate_only`。生成器的几何覆盖和父层守护区静态检查不能代替完成包中的 Surfel、源格、目标格、偶步 AA 槽及梯度邻格检查；这些由 `T41_l5_package_support.py` 在前处理完成后核对。完成包、短程 1／2／4 卡整场一致性和物理载荷验收仍需分别执行。新增 L5 后每粗步加权更新量约为既有 L4 的 `8.83` 倍，因此长程用时须先实测短程吞吐再估算。
