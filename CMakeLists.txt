@@ -27,6 +27,7 @@ include(AMReXTargetHelpers)
 
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
+    Source/Solver/CompositeMetrics.cpp
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AdvanceAA.cpp
@@ -49,7 +50,8 @@ target_include_directories(lbm3d_solver
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>
     PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_solver)
 
 add_library(lbm3d_caseio STATIC
@@ -83,6 +85,7 @@ setup_target_for_cuda_compilation(lbm3d_ibm)
 
 add_executable(lbm3d
     Source/Solver/run.cpp
+    Source/Solver/RunRefinedPackage.cpp
     Source/Solver/RunDiagnostics.cpp
     Source/Solver/SolverInput.cpp
     Source/Solver/SamplePlane.cpp
@@ -101,6 +104,7 @@ install(TARGETS lbm3d_solver lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
+    Source/Solver/CompositeMetrics.H
     Source/Solver/SolverParameters.H
     Source/Case/CaseData.H
     Source/LBM3D/BodyForce.H
@@ -119,6 +123,7 @@ install(FILES
     Source/CaseIO/SurfelPackage.H
     Source/Preprocess/InitialMacroWriter.H
     Source/Preprocess/PreprocessCase.H
+    Source/Preprocess/SurfelTypes.H
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 install(EXPORT LBM3DTargets
     FILE LBM3DTargets.cmake
@@ -179,6 +184,26 @@ target_link_libraries(lbm3d_refinement_level_contract PRIVATE
 target_include_directories(lbm3d_refinement_level_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_refinement_level_contract)
+
+add_executable(lbm3d_full_fine_reference_contract EXCLUDE_FROM_ALL
+    Tests/Core/full_fine_reference_contract.cpp)
+target_link_libraries(lbm3d_full_fine_reference_contract PRIVATE
+    lbm3d_caseio lbm3d_solver)
+target_include_directories(lbm3d_full_fine_reference_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+setup_target_for_cuda_compilation(lbm3d_full_fine_reference_contract)
+
+add_executable(lbm3d_refinement_hierarchy_contract EXCLUDE_FROM_ALL
+    Tests/Core/refinement_hierarchy_contract.cpp)
+target_link_libraries(lbm3d_refinement_hierarchy_contract PRIVATE
+    lbm3d_caseio lbm3d_solver)
+target_include_directories(lbm3d_refinement_hierarchy_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+setup_target_for_cuda_compilation(lbm3d_refinement_hierarchy_contract)
+
+add_executable(lbm3d_refinement_macro_compare EXCLUDE_FROM_ALL
+    Benchmarks/Refinement/refinement_macro_compare.cpp)
+target_compile_features(lbm3d_refinement_macro_compare PRIVATE cxx_std_17)
 
 add_executable(lbm3d_volumetric_transfer_contract EXCLUDE_FROM_ALL
     Tests/Core/volumetric_transfer_contract.cpp)

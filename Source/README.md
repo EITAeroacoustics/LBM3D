@@ -1,15 +1,15 @@
 # LBM3D 求解器
 
-当前构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
+当前构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过单层物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密另有全周期、零体积力的 V10 路径。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 ## 模块与数据流
 
 | 模块 | 职责 |
 | --- | --- |
-| `Solver/Driver.*` | 初始化、步循环、停止条件和间隔步数进度日志 |
+| `Solver/Driver.*` | 单层或固定多层初始化、递归子步、停止条件和间隔步数进度日志 |
 | `Solver/SolverInput.*` | 求解器程序的输入适配：从运行输入读取黏度与停止条件，不编入核心库 |
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
-| `Solver/run.cpp`、`Solver/RunDiagnostics.*`、`StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出诊断 |
+| `Solver/run.cpp`、`Solver/RunRefinedPackage.*`、`Solver/RunDiagnostics.*`、`CompositeMetrics.*`、`StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出单层或复合诊断 |
 | `Preprocess/preprocess.cpp`、`UniformCase.*`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
 | `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心，并装配静态记录；非凸闭合曲面的单体素体积矩仍为独立 CPU 原型 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
@@ -24,15 +24,17 @@
 | `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界和均匀体积力 |
 | `LBM3D/GridLayout.H` | 可选的案例网格块与本次运行的块到 rank 映射；几何与网格配置显式传给核心 |
 | `LBM3D/InitialStateWriter.H` | 将给定宏观状态或案例包初态转换为 D3Q19 平衡分布函数 |
+| `Refinement/CoarseFineBoundary.*`、`VolumetricTransfer.H` | 固定 2:1 层间 AA 路由、逐方向守恒体积拆分／合并和界面面积级暂存 |
 | `Benchmarks/TGV3D/` | TGV 初始场定义、输入与调用生产程序的回归脚本 |
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
+| `Benchmarks/Refinement/` | 两层与四层的界面、全细参考、1／2／4 卡位级及容量／纯推进验收 |
 | `IBM/SurfelCorrection.*` 等 | 单层固定无滑移 Surfel 的稀疏采样、守恒速度差散布、跨 rank 路由、AA 槽写回及体积加权质量诊断；数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
 | `Benchmarks/Sphere3D/` | 球面三角剖分、V6/V7/V8 案例包及 1／2／4 卡球体与入口／出口试算验证 |
 
 前处理程序从均匀场、TGV、方管或球体静止场的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic`、`NoSlipWall`，或 x-low `VelocityInlet` 与 x-high `PressureOutlet`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV、方管和球体的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
-`Driver::Run()` 启动初始化并控制步数、物理时间和壁钟时间；一个 `Driver` 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。`LBM3D` 借助 AMReX `AmrMesh` 切分网格，当前只创建 level 0。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口先从 `Header` 构造单层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；初始化回调只消费内存中的初态，核心编码完成后释放暂存场。
+`Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`RefinedDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `RefinedDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。域外边界在 Halo 完成后处理：静止壁面偶步将出界链接的存储值复制到壁面 ghost，奇步将 ghost 中的值复制回有效单元的反向分量；入口／出口按当前 AA 奇偶步重构缺失的物理分布函数，并写入相应 ghost 或有效槽。完成步数决定物理方向解释，无第二份分布函数场。
 
@@ -63,7 +65,11 @@ cmake --build build/lbm3d --parallel 4
 
 球体前处理输入 `sphere.inlet_outlet=1` 并设置 `geometry.is_periodic=0 1 1` 时默认写 V7 包；设置正的 `sphere.sponge_width_cells` 后写 V8 包。入口远场速度取 `sphere.ux/uy/uz`，`sphere.outlet_density` 默认 1，兼作入口特征关系的参考密度。入口的瞬时法向速度允许随出射压力扰动变化，满足 `u_x+c_s(ρ/ρ₀−1)=u_∞`，其中 `c_s=1/√3`；出口瞬时密度固定为 `ρ₀`。均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 验证同一边界模块。当前入口／出口组合要求零体积力。`T24_open_boundary.py` 检查这两种 V8 包的 AA 奇偶步与多卡一致性，不作为球体物理放行证据。
 
-V8 在 V7 开边界参数之后额外保存 `sponge_width_cells`。球体前处理可设置 `sphere.sponge_width_cells`，均匀场可设置 `case.sponge_width_cells`；默认 0 表示沿用 V7 的无缓冲层路径。正宽度时，x 两端各有指定格数的二次缓冲层，在 BGK 碰撞后以最大强度 0.15 向远场平衡态松弛。球体前处理检查两端缓冲层与球面之间至少隔一格；求解器读取 Surfel 包后再次检查所有面片和支撑格都在缓冲层之外，防止 IBM 的碰撞采样与缓冲层的碰撞公式不一致。网格加密时应按相同物理宽度设置格数。普通周期和静止壁面案例不使用缓冲层；开边界的长程稳定性、缓冲层位置对载荷的影响及球体物理精度仍需分别验收。
+V8 在 V7 开边界参数之后额外保存 `sponge_width_cells`。球体前处理可设置 `sphere.sponge_width_cells`，均匀场可设置 `case.sponge_width_cells`；默认 0 表示沿用 V7 的无缓冲层路径。正宽度时，x 两端各有指定格数的二次缓冲层，在 BGK 碰撞后以最大强度 0.15 向远场平衡态松弛。球体前处理检查两端缓冲层与球面之间至少隔一格；求解器读取 Surfel 包后再次检查所有面片和支撑格都在缓冲层之外，防止 IBM 的碰撞采样与缓冲层的碰撞公式不一致。未来若将开边界与网格加密结合，缓冲层格数须保持相同物理宽度；当前 V10 不支持这项组合。普通周期和静止壁面案例不使用缓冲层；开边界的长程稳定性、缓冲层位置对载荷的影响及球体物理精度仍需分别验收。
+
+V10 保存固定嵌套、逐级 2:1 的局部加密层级。`refinement.n_levels` 包含粗层，例如 4 表示 L0～L3；`refinement.level1.coarse_lo/hi` 指定 L0 上由 L1 覆盖的闭区间，下一层的坐标则属于其直接父层。每个子区距父层有效区域至少两父格。前处理按层生成并验证四分量宏观初态，使用 `VisMF` 写 `InitialMacros`、`InitialMacros_1` 等文件，全部完成后才写 `Header` 和 `Complete`。每层可独立保存推荐块映射；求解器按本次 rank／GPU 环境选择映射并分布式读取。V10 目前只用于全周期、零体积力、无 Surfel 的静态矩形子区；不支持运行中重网格化，也不把层级网格与 AMReX 内建 AMR 时间推进混用。四层 TGV 的精度与补丁尺寸关系见[加密验收说明](../Benchmarks/Refinement/README.md)。
+
+每层常驻一份 AA 分布函数和一层 ghost；`RefinedDriver` 每个 L0 步推进 L1 两步、L2 四步、L3 八步，完成后对未被下层覆盖的单元做体积加权复合诊断。`CoarseFineBoundary` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。V10 生产入口支持复合标量诊断和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时需设 `lbm3d.metrics_interval=0`，避免计时窗包含诊断归约。宏观截面、紧凑整场摘要及测试 FIFO 仍只用于单层入口。补丁自身不设通用格数下限：父层两格边距是算法条件，实际补丁厚度及关注区域到界面的距离须按局部特征尺度和误差测试选择。当前四层 16³ 补丁未通过 TGV 密度精度门槛，64³ 的无力全周期 TGV 已与全细 512³ 参考对照；不能将此结论外推到壁面、开边界或 Surfel。
 
 `lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V4 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力及可选的块到 rank 推荐映射；最后写入 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）或 `no_slip_wall`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
 

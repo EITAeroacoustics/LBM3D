@@ -3,7 +3,7 @@
 
 #include <CaseData.H>
 
-#include "SurfelGeneration.H"
+#include "SurfelTypes.H"
 
 #include <functional>
 #include <vector>

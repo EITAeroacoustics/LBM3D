@@ -9,11 +9,6 @@
 
 namespace lbm3d::preprocess {
 
-struct SurfaceTriangle {
-  std::uint64_t id;
-  Triangle geometry;
-};
-
 struct CellRegion {
   std::array<int, 3> lower;
   std::array<int, 3> upper;

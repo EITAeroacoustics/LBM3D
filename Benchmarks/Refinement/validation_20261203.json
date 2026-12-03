@@ -1,0 +1,746 @@
+{
+  "date_utc": "2026-12-03",
+  "hardware": {
+    "gpu": "4 x NVIDIA Tesla V100-SXM2-32GB",
+    "host_ram_gib": 125,
+    "host_available_gib_before_t30": 121,
+    "tmpfs_gib": 63
+  },
+  "software": {
+    "amrex": "26.11 (installed AMReXConfigVersion.cmake)",
+    "cuda": "12.2.140",
+    "openmpi": "4.1.2",
+    "precision": "FP64 arithmetic, FP32 g_q=f_q-w_q storage"
+  },
+  "report_note": "Results are from the stated source snapshots and binaries. T28 16^3 physical failure remains a failed physical gate; T30 64^3 is the accepted high-resolution physical gate.",
+  "reports": {
+    "T27_two_level": {
+      "status": "passed",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-report-buffer-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "9821b4b1602ef65331586ae62de6d6811bf251c80e079390b656ce2c452dfd9c",
+        "source_snapshot_sha256": "908f22370f472e4ccf7989e90ab7b87efad6d378796c9eb08a1c4df36b4e0927",
+        "binary_sha256": {
+          "preprocess": "77f639954a433418f8f90d55d7a3727f6dce479df39f959410ad7162a05ff7e8",
+          "solver": "d6487f7c4c81d1afb12004aae83a2e43a8d0562542000b410a8da485f6a54ded",
+          "refinement_contract": "40064e9953f88e6c0e5bad46fbcd7b416c9fdcdad1d602263b855eeb530853c4",
+          "full_fine_contract": "e608b57384581e059f3f54e3e12c85ec6efae4dcfe57bec4325a216b92eb0144"
+        },
+        "gpu_mapping": {
+          "rank1": "0",
+          "rank2": "0,2",
+          "rank4": "0,1,2,3"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T27_fixed_refinement.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_level_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-report-buffer-final-20261203 --solver /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 9821b4b1602ef65331586ae62de6d6811bf251c80e079390b656ce2c452dfd9c"
+      },
+      "checks": {
+        "bitwise_rank_cases": 40,
+        "production_cases": 6,
+        "max_drift": {
+          "max_mass": 4.544426837825923e-11,
+          "max_momentum": 5.229540910129028e-11
+        },
+        "mass_momentum_tolerance": 1e-08,
+        "five_repeats_one_step": true
+      },
+      "tgv_64_to_128_step100": {
+        "density_rms": 1.4202894634799848e-06,
+        "velocity_rms": 1.1773619840492908e-05,
+        "kinetic_relative_difference": -0.004003400116226518
+      },
+      "local_regions": {
+        "interface": {
+          "density_rms": 3.7688148890690873e-06,
+          "velocity_rms": 0.0002530740950854984,
+          "density_ratio_to_coarse": 0.9487184639536025,
+          "velocity_ratio_to_coarse": 0.7513302286365207
+        },
+        "fine_interior": {
+          "density_rms": 1.2728208503420558e-06,
+          "velocity_rms": 1.0884954087136338e-05,
+          "density_ratio_to_coarse": 0.20277956846386505,
+          "velocity_ratio_to_coarse": 0.02961317224499808
+        },
+        "outside": {
+          "density_rms": 5.878058554369283e-06,
+          "velocity_rms": 0.0003590075741141819,
+          "density_ratio_to_coarse": 1.0220153243756775,
+          "velocity_ratio_to_coarse": 1.0000647848871274
+        }
+      },
+      "timing_10_warmup_50_measured": {
+        "1": {
+          "refined_ms_per_coarse_step": 3.3664206200000013,
+          "refined_arena_mb": 102,
+          "full_fine_ms_per_coarse_step": 2.1986817199999997,
+          "full_fine_arena_mb": 286
+        },
+        "2": {
+          "refined_ms_per_coarse_step": 4.471414579999999,
+          "refined_arena_mb": 70,
+          "full_fine_ms_per_coarse_step": 1.3788564200000009,
+          "full_fine_arena_mb": 158
+        },
+        "4": {
+          "refined_ms_per_coarse_step": 5.8630527,
+          "refined_arena_mb": 54,
+          "full_fine_ms_per_coarse_step": 1.2325208399999976,
+          "full_fine_arena_mb": 94
+        }
+      }
+    },
+    "T28_four_level_16_physical": {
+      "status": "failed",
+      "structural_status": "passed",
+      "physical_status": "failed",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-report-buffer-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "9e8ec6fb627a94981bd82d74e0c799b8bc8f58f550c6f9886555697cdea5df4b",
+        "source_snapshot_sha256": "8167a709f3f5c8c6a0e040f1d604c4ddd4f1ffd4b7bf9f93cba594bcc72418b6",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "package_contract": "4981fdadd9e9d6915e346aeca879cc6428b9201298c3c182b8543fce08c34773",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d",
+          "solver": "82c37627fcd898d9a30d350dc54f90d1044ab9a43593baa017ca9b6e7457a2d1"
+        },
+        "gpu_mapping": {
+          "rank1": "0",
+          "rank2": "0,2",
+          "rank4": "0,1,2,3"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T28_four_level.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_package_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-report-buffer-final-20261203 --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 9e8ec6fb627a94981bd82d74e0c799b8bc8f58f550c6f9886555697cdea5df4b"
+      },
+      "checks": {
+        "bitwise_rank_cases": 66,
+        "production_cases": 13,
+        "package_cases": 6,
+        "max_drift": {
+          "max_mass": 2.0105908177099125e-09,
+          "max_momentum": 1.398525921613035e-09
+        },
+        "mass_momentum_tolerance": 1e-08
+      },
+      "tgv_step10": {
+        "density_rms": 6.0632917013670095e-05,
+        "baseline_density_rms": 3.352864394726054e-05,
+        "density_ratio_to_coarse": 1.8083915683868304,
+        "velocity_rms": 0.0017245795492105604,
+        "velocity_ratio_to_coarse": 0.9495485288948716
+      },
+      "tgv_density_time_series": {
+        "10": {
+          "global": 6.0632917013670095e-05,
+          "interface1": 7.300516213174509e-05,
+          "interface2": 8.12627983896737e-05,
+          "interface3": 0.0001236320555197823
+        },
+        "0": {
+          "global": 3.561382556110796e-05,
+          "interface1": 2.1404057042682393e-05,
+          "interface2": 2.0044145868881806e-05,
+          "interface3": 8.601022229136064e-06
+        },
+        "1": {
+          "global": 5.8812267735015987e-05,
+          "interface1": 0.00010944126939483604,
+          "interface2": 0.00013053847407438598,
+          "interface3": 8.204901602388796e-05
+        },
+        "2": {
+          "global": 0.00010417863333098681,
+          "interface1": 0.00022157771943423683,
+          "interface2": 8.116662806457012e-05,
+          "interface3": 0.00010360793808497314
+        }
+      },
+      "physical_failures": [
+        "Four-level TGV exceeds global physical-scale or density growth gates; inspect per-interface density time series"
+      ],
+      "timing_10_warmup_50_measured": {
+        "1": {
+          "refined_ms_per_coarse_step": 17.98543224,
+          "refined_arena_mb": 46,
+          "full_fine_ms_per_coarse_step": 8.23081814,
+          "full_fine_arena_mb": 286
+        },
+        "2": {
+          "refined_ms_per_coarse_step": 22.44351476,
+          "refined_arena_mb": 38,
+          "full_fine_ms_per_coarse_step": 5.3266035,
+          "full_fine_arena_mb": 158
+        },
+        "4": {
+          "refined_ms_per_coarse_step": 21.633590520000002,
+          "refined_arena_mb": 38,
+          "full_fine_ms_per_coarse_step": 4.843002099999998,
+          "full_fine_arena_mb": 94
+        }
+      }
+    },
+    "T28_four_level_16_structural": {
+      "status": "passed",
+      "structural_status": "passed",
+      "physical_status": "not_run",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-structural-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "f4b14033febc0f11fecc998acbfff8fddb2b82ed547756de972a9f5f0a40132a",
+        "source_snapshot_sha256": "8eb0b26f3cc8b88b6c806f4e2aa4de6f461422fa7df693c13ccdd4f3dd99b765",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "package_contract": "4981fdadd9e9d6915e346aeca879cc6428b9201298c3c182b8543fce08c34773",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d",
+          "solver": "82c37627fcd898d9a30d350dc54f90d1044ab9a43593baa017ca9b6e7457a2d1"
+        },
+        "gpu_mapping": {
+          "rank1": "0",
+          "rank2": "0,2",
+          "rank4": "0,1,2,3"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T28_four_level.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_package_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-structural-final-20261203 --structural-only --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 f4b14033febc0f11fecc998acbfff8fddb2b82ed547756de972a9f5f0a40132a"
+      },
+      "checks": {
+        "bitwise_rank_cases": 39,
+        "production_cases": 13,
+        "package_cases": 6,
+        "max_drift": {
+          "max_mass": 8.977721282437616e-10,
+          "max_momentum": 1.398525921613035e-09
+        },
+        "production_matches_contract_mass_momentum3_kinetic": true
+      }
+    },
+    "T28_extremely_thin_patch": {
+      "status": "passed",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-thin-patch-v1-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "e250135f016cbbf975442fe4a2cd263b0e29e8a8e41d384a29babfd4b4d32d14",
+        "source_snapshot_sha256": "8eb0b26f3cc8b88b6c806f4e2aa4de6f461422fa7df693c13ccdd4f3dd99b765",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "package_contract": "4981fdadd9e9d6915e346aeca879cc6428b9201298c3c182b8543fce08c34773",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d",
+          "solver": "82c37627fcd898d9a30d350dc54f90d1044ab9a43593baa017ca9b6e7457a2d1"
+        },
+        "gpu_mapping": {
+          "rank1": "0",
+          "rank2": "0,2",
+          "rank4": "0,1,2,3"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T28_four_level.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_package_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d /home/hanbo/workspace/LBM/deps/lbm3d-v10-thin-patch-v1-20261203 --thin-only --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 e250135f016cbbf975442fe4a2cd263b0e29e8a8e41d384a29babfd4b4d32d14"
+      },
+      "geometry": {
+        "level0_cells_per_axis": 16,
+        "level1_and_2_cells_per_axis": 8,
+        "level3_cells_per_axis": 2,
+        "level3_covered_parent_cells_per_axis": 1,
+        "parent_margin_cells": 2
+      },
+      "checks": {
+        "bitwise_rank_cases": 12,
+        "steps": [
+          0,
+          1,
+          2,
+          10
+        ],
+        "ranks": [
+          1,
+          2,
+          4
+        ],
+        "max_drift": {
+          "max_mass": 8.977721282437616e-10,
+          "max_momentum": 1.3584671875054175e-09
+        },
+        "positive_19q": true
+      }
+    },
+    "T29_four_level_32_resolution": {
+      "status": "diagnostic_complete",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-resolution-buffer-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "2db79dccaa459351f1a7971a65ad6c76c4abc8202c2b2cdabcc1d502c13d78d0",
+        "source_snapshot_sha256": "8eb0b26f3cc8b88b6c806f4e2aa4de6f461422fa7df693c13ccdd4f3dd99b765",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d"
+        },
+        "gpu_mapping": {
+          "rank1": "0"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T29_four_level_resolution.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-report-buffer-final-20261203/result.json /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-resolution-buffer-final-20261203 --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 2db79dccaa459351f1a7971a65ad6c76c4abc8202c2b2cdabcc1d502c13d78d0"
+      },
+      "physical_time_series": {
+        "0": {
+          "global": {
+            "density_rms": 1.7872171142438364e-05,
+            "coarse_density_rms": 1.8838891180058255e-05,
+            "ratio_to_16": 0.501832388429387
+          },
+          "interface1": {
+            "density_rms": 1.0608978728442198e-05,
+            "coarse_density_rms": 1.3231676987292584e-05,
+            "ratio_to_16": 0.495652703003293
+          },
+          "interface2": {
+            "density_rms": 1.0015120784459787e-05,
+            "coarse_density_rms": 2.4867488591418095e-05,
+            "ratio_to_16": 0.4996531580828341
+          },
+          "interface3": {
+            "density_rms": 4.2997778905493305e-06,
+            "coarse_density_rms": 2.1590822651747814e-05,
+            "ratio_to_16": 0.4999147515261363
+          }
+        },
+        "4": {
+          "global": {
+            "density_rms": 2.5272669156544057e-05,
+            "coarse_density_rms": 1.881861411477715e-05,
+            "ratio_to_16": 0.4297176444617365
+          },
+          "interface1": {
+            "density_rms": 5.6291259190872256e-05,
+            "coarse_density_rms": 1.3211360785109087e-05,
+            "ratio_to_16": 0.5143513000364408
+          },
+          "interface2": {
+            "density_rms": 2.659663640252163e-05,
+            "coarse_density_rms": 2.484624989971559e-05,
+            "ratio_to_16": 0.20374557456038453
+          },
+          "interface3": {
+            "density_rms": 3.026376778246696e-05,
+            "coarse_density_rms": 2.15292940580758e-05,
+            "ratio_to_16": 0.3688498564523417
+          }
+        },
+        "8": {
+          "global": {
+            "density_rms": 2.5446948714964712e-05,
+            "coarse_density_rms": 1.8748431978034944e-05,
+            "ratio_to_16": 0.244262646776302
+          },
+          "interface1": {
+            "density_rms": 4.616571791523613e-05,
+            "coarse_density_rms": 1.317758533878155e-05,
+            "ratio_to_16": 0.2083500003209388
+          },
+          "interface2": {
+            "density_rms": 1.6855823694514316e-05,
+            "coarse_density_rms": 2.4744344960785975e-05,
+            "ratio_to_16": 0.20766938452962563
+          },
+          "interface3": {
+            "density_rms": 2.0920620331986807e-05,
+            "coarse_density_rms": 2.13509134524335e-05,
+            "ratio_to_16": 0.20192101800953652
+          }
+        },
+        "40": {
+          "global": {
+            "density_rms": 1.8160381873087936e-05,
+            "coarse_density_rms": 1.6181399649519485e-05,
+            "ratio_to_16": 0.2995135772371558
+          },
+          "interface1": {
+            "density_rms": 1.7458678116894625e-05,
+            "coarse_density_rms": 1.160900160583207e-05,
+            "ratio_to_16": 0.23914306340952576
+          },
+          "interface2": {
+            "density_rms": 1.5276279899152894e-05,
+            "coarse_density_rms": 2.128481572442074e-05,
+            "ratio_to_16": 0.187986141283243
+          },
+          "interface3": {
+            "density_rms": 1.729101008039816e-05,
+            "coarse_density_rms": 1.864028831042193e-05,
+            "ratio_to_16": 0.13985863138570429
+          }
+        }
+      },
+      "max_mass_drift_step20": 2.6620150693303463e-11,
+      "max_momentum_drift_step20": 5.569588044591934e-20
+    },
+    "T29_four_level_32_timing": {
+      "status": "diagnostic_complete",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-timing-buffer-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "e250135f016cbbf975442fe4a2cd263b0e29e8a8e41d384a29babfd4b4d32d14",
+        "source_snapshot_sha256": "8eb0b26f3cc8b88b6c806f4e2aa4de6f461422fa7df693c13ccdd4f3dd99b765",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d"
+        },
+        "gpu_mapping": {
+          "rank1": "0"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T29_four_level_resolution.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-report-buffer-final-20261203/result.json /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-timing-buffer-final-20261203 --timing-only --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 e250135f016cbbf975442fe4a2cd263b0e29e8a8e41d384a29babfd4b4d32d14"
+      },
+      "timing_10_warmup_50_measured": {
+        "1": {
+          "refined_ms_per_coarse_step": 18.55008234,
+          "refined_arena_mb": 70,
+          "full_fine_ms_per_coarse_step": 62.54480025999999,
+          "full_fine_arena_mb": 2086
+        },
+        "2": {
+          "refined_ms_per_coarse_step": 24.376206340000003,
+          "refined_arena_mb": 54,
+          "full_fine_ms_per_coarse_step": 36.6905056,
+          "full_fine_arena_mb": 1062
+        },
+        "4": {
+          "refined_ms_per_coarse_step": 26.022845699999998,
+          "refined_arena_mb": 46,
+          "full_fine_ms_per_coarse_step": 28.58084218,
+          "full_fine_arena_mb": 550
+        }
+      }
+    },
+    "T30_four_level_64_physical": {
+      "status": "passed",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-t30-physics-buffer-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "f4b14033febc0f11fecc998acbfff8fddb2b82ed547756de972a9f5f0a40132a",
+        "source_snapshot_sha256": "8eb0b26f3cc8b88b6c806f4e2aa4de6f461422fa7df693c13ccdd4f3dd99b765",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d",
+          "solver": "82c37627fcd898d9a30d350dc54f90d1044ab9a43593baa017ca9b6e7457a2d1",
+          "macro_compare": "c9be05fe0711143768e9ceae00c00ee878530c37290dc5a5034856e97873d40d"
+        },
+        "gpu_mapping": {
+          "rank1": "0"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T30_four_level_physics.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_macro_compare /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-resolution-buffer-final-20261203/result.json /home/hanbo/workspace/LBM/deps/lbm3d-v10-t30-physics-buffer-final-20261203 --times 4 8 40 --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 f4b14033febc0f11fecc998acbfff8fddb2b82ed547756de972a9f5f0a40132a"
+      },
+      "geometry": {
+        "domain": "[0,64]^3",
+        "level0_cells_per_axis": 64,
+        "level3_full_fine_cells_per_axis": 512,
+        "u0": 0.02,
+        "nu": 0.06,
+        "initial_density_signal_rms": 0.0001590990257669732
+      },
+      "physical_criteria": {
+        "global_density_below_32_at_t4_t8": true,
+        "global_density_initial_signal_fraction_max": 0.1,
+        "interface_density_below_32_at_same_time": true,
+        "interface_density_initial_signal_fraction_max": 0.3,
+        "global_velocity_reference_signal_fraction_max": 0.1,
+        "interface_t40_max_over_early_peak": 1.25,
+        "composite_mass_and_momentum_relative_drift_max": 1e-08,
+        "refined_active_population_positive_each_production_step": true
+      },
+      "physical_time_series": {
+        "4": {
+          "coarse_steps": 4,
+          "full_fine_steps": 32,
+          "max_mass_drift": 2.7646773801987683e-12,
+          "max_momentum_drift": 1.1111008598784798e-19,
+          "regions": {
+            "global": {
+              "density_rms": 9.635512247820233e-06,
+              "baseline_density_rms": 9.422312940362743e-06,
+              "density_ratio_to_coarse": 1.0226270671338245,
+              "density_relative_to_initial_signal": 0.06056298711679752,
+              "density_ratio_to_32": 0.3812621527285428,
+              "velocity_rms": 0.0004588425971018341,
+              "velocity_relative_to_signal": 0.046191013032616655
+            },
+            "interface1": {
+              "density_rms": 1.1819008666717517e-05,
+              "baseline_density_rms": 6.639568223906173e-06,
+              "density_ratio_to_coarse": 1.7800869376057393,
+              "density_relative_to_initial_signal": 0.07428712155678696,
+              "density_ratio_to_32": 0.20996170340836848,
+              "velocity_rms": 0.0003725747857889607,
+              "velocity_relative_to_signal": 0.04576402002006334
+            },
+            "interface2": {
+              "density_rms": 8.686616308724637e-06,
+              "baseline_density_rms": 1.241867092190198e-05,
+              "density_ratio_to_coarse": 0.6994803520725098,
+              "density_relative_to_initial_signal": 0.054598802644131986,
+              "density_ratio_to_32": 0.32660582252803433,
+              "velocity_rms": 0.000206751298232655,
+              "velocity_relative_to_signal": 0.01846075340984863
+            },
+            "interface3": {
+              "density_rms": 8.002398828601508e-06,
+              "baseline_density_rms": 1.0776367236475678e-05,
+              "density_ratio_to_coarse": 0.7425877991161172,
+              "density_relative_to_initial_signal": 0.05029822646634144,
+              "density_ratio_to_32": 0.2644217628856386,
+              "velocity_rms": 0.0001225604685535992,
+              "velocity_relative_to_signal": 0.01464816003617992
+            }
+          },
+          "full_fine_reference_arena_mb": 14389
+        },
+        "8": {
+          "coarse_steps": 8,
+          "full_fine_steps": 64,
+          "max_mass_drift": 2.7646773801987683e-12,
+          "max_momentum_drift": 1.3652107444479006e-19,
+          "regions": {
+            "global": {
+              "density_rms": 9.65683749181613e-06,
+              "baseline_density_rms": 9.38861909020273e-06,
+              "density_ratio_to_coarse": 1.0285684613505401,
+              "density_relative_to_initial_signal": 0.060697024669152694,
+              "density_ratio_to_32": 0.3794890145763207,
+              "velocity_rms": 0.0004556922822558653,
+              "velocity_relative_to_signal": 0.046193223320947545
+            },
+            "interface1": {
+              "density_rms": 9.790619177580718e-06,
+              "baseline_density_rms": 6.617055803976145e-06,
+              "density_ratio_to_coarse": 1.4796035378298609,
+              "density_relative_to_initial_signal": 0.06153789522206565,
+              "density_ratio_to_32": 0.21207553179519617,
+              "velocity_rms": 0.0003698393796439583,
+              "velocity_relative_to_signal": 0.04574307833838843
+            },
+            "interface2": {
+              "density_rms": 7.242914855971489e-06,
+              "baseline_density_rms": 1.2372980871189445e-05,
+              "density_ratio_to_coarse": 0.5853815609492016,
+              "density_relative_to_initial_signal": 0.0455245707574598,
+              "density_ratio_to_32": 0.4296980668069444,
+              "velocity_rms": 0.00020601144681981436,
+              "velocity_relative_to_signal": 0.01852323816607128
+            },
+            "interface3": {
+              "density_rms": 6.406221069855727e-06,
+              "baseline_density_rms": 1.072426443974785e-05,
+              "density_ratio_to_coarse": 0.5973576188696024,
+              "density_relative_to_initial_signal": 0.04026562098022333,
+              "density_ratio_to_32": 0.3062156364484502,
+              "velocity_rms": 0.0001227702631656736,
+              "velocity_relative_to_signal": 0.014776065417283624
+            }
+          },
+          "full_fine_reference_arena_mb": 14389
+        },
+        "40": {
+          "coarse_steps": 40,
+          "full_fine_steps": 320,
+          "max_mass_drift": 1.448419164627306e-11,
+          "max_momentum_drift": 1.5367349165322597e-19,
+          "regions": {
+            "global": {
+              "density_rms": 7.989067450213242e-06,
+              "baseline_density_rms": 8.03396785326309e-06,
+              "density_ratio_to_coarse": 0.9944111796474749,
+              "density_relative_to_initial_signal": 0.050214433505800044,
+              "density_ratio_to_32": 0.4399173710136749,
+              "velocity_rms": 0.0004312582411079451,
+              "velocity_relative_to_signal": 0.04621122560381516
+            },
+            "interface1": {
+              "density_rms": 5.977917877465511e-06,
+              "baseline_density_rms": 5.681970785947757e-06,
+              "density_ratio_to_coarse": 1.052085289183406,
+              "density_relative_to_initial_signal": 0.03757356683139695,
+              "density_ratio_to_32": 0.34240380843499985,
+              "velocity_rms": 0.00034987794549892515,
+              "velocity_relative_to_signal": 0.045746718340087526
+            },
+            "interface2": {
+              "density_rms": 5.853246492980809e-06,
+              "baseline_density_rms": 1.0600300535355188e-05,
+              "density_ratio_to_coarse": 0.5521774098251717,
+              "density_relative_to_initial_signal": 0.03678995810793874,
+              "density_ratio_to_32": 0.38315915469088685,
+              "velocity_rms": 0.00019637311597767572,
+              "velocity_relative_to_signal": 0.01866118819988026
+            },
+            "interface3": {
+              "density_rms": 6.03382526776777e-06,
+              "baseline_density_rms": 9.259298321277e-06,
+              "density_ratio_to_coarse": 0.6516503798028199,
+              "density_relative_to_initial_signal": 0.03792496678518513,
+              "density_ratio_to_32": 0.3489573622195719,
+              "velocity_rms": 0.00012169281415885868,
+              "velocity_relative_to_signal": 0.015471663957709499
+            }
+          },
+          "full_fine_reference_arena_mb": 14389
+        }
+      },
+      "production_state_checks": {
+        "fullfine512-step1": {
+          "passed": true,
+          "arena_allocated_max_mb": 10293
+        },
+        "hierarchy64-step4": {
+          "passed": true,
+          "arena_allocated_max_mb": 190
+        },
+        "hierarchy64-step40": {
+          "passed": true,
+          "arena_allocated_max_mb": 190
+        }
+      },
+      "resource_footprint": {
+        "full_fine_population_bytes": 10200547328,
+        "full_fine_macro_bytes": 4294967296,
+        "input_package_storage": "/dev/shm temporary memory filesystem",
+        "reference_output": "FIFO consumed one 128^3 FAB at a time; no full-field file"
+      },
+      "physical_failures": []
+    },
+    "T30_four_level_64_bitwise": {
+      "status": "bitwise_passed",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-t30-bits-buffer-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "f4b14033febc0f11fecc998acbfff8fddb2b82ed547756de972a9f5f0a40132a",
+        "source_snapshot_sha256": "8eb0b26f3cc8b88b6c806f4e2aa4de6f461422fa7df693c13ccdd4f3dd99b765",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d",
+          "solver": "82c37627fcd898d9a30d350dc54f90d1044ab9a43593baa017ca9b6e7457a2d1",
+          "macro_compare": "c9be05fe0711143768e9ceae00c00ee878530c37290dc5a5034856e97873d40d"
+        },
+        "gpu_mapping": {
+          "rank1": "0",
+          "rank2": "0,2",
+          "rank4": "0,1,2,3"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T30_four_level_physics.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_macro_compare /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-resolution-buffer-final-20261203/result.json /home/hanbo/workspace/LBM/deps/lbm3d-v10-t30-bits-buffer-final-20261203 --bitwise-only --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 f4b14033febc0f11fecc998acbfff8fddb2b82ed547756de972a9f5f0a40132a"
+      },
+      "checks": {
+        "bitwise_rank_cases": 12,
+        "steps": [
+          0,
+          1,
+          2,
+          10
+        ],
+        "ranks": [
+          1,
+          2,
+          4
+        ],
+        "field_bytes_each": 79691776,
+        "rank1_field_sha256_by_step": {
+          "0": "f333b260b1595df5bdeee2a3a319780d4e17af6fd74448b13c4d204106972ad6",
+          "1": "50e45ffa617eed5456e516edffd9fd8c744538647eabf36bdfcf55edbd84181a",
+          "2": "32449c61cbbc73c2a886ff4478ec0c59d7d7db2e674cdb39f17f04f49958116c",
+          "10": "361221923c426e265508e0cf129000f35f5f812a3a63b14245f64957e5e037c0"
+        },
+        "max_drift": {
+          "max_mass": 2.95374836158549e-12,
+          "max_momentum": 6.731529660922302e-19
+        }
+      }
+    },
+    "T30_four_level_64_long_run": {
+      "status": "passed",
+      "provenance": {
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-t30-long100-final-20261203/result.json",
+        "git_commit": "ac6f7ba3e4ab970451731aef7086cd008bb99502",
+        "dirty_diff_sha256": "cc911583e4ccac9fc8b9da24416bb806075c32d84dac890bab825c431ff5a047",
+        "source_snapshot_sha256": "7a0128751ddd531768509f19c7fa25bbe48f97b155bf6424aa4d67738461cf4a",
+        "binary_sha256": {
+          "preprocess": "a2d5bea9eaadf7fe2c4b7ea7bbfbf89f679f8da7ffabf86fab1e93b09c01baae",
+          "hierarchy_contract": "2d783b594aaa89bf9883e0c7b384e16d10d35febb49b8ec03fc019020429e7e0",
+          "full_fine_contract": "2cc5e7837f56447a182d0279b6d96ce241ca0c303a75d61793ed96d6ad31aa9d",
+          "solver": "7b96e082c9752565ffb61f6fdf9c57e903dae4f012c3b064d9db4fd1343d2c22",
+          "macro_compare": "c9be05fe0711143768e9ceae00c00ee878530c37290dc5a5034856e97873d40d"
+        },
+        "gpu_mapping": {
+          "rank1": "0"
+        },
+        "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-src-20261203/Benchmarks/Refinement/T30_four_level_physics.py /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_preprocess /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_hierarchy_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_full_fine_reference_contract /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d /home/hanbo/workspace/LBM/deps/lbm3d-v10-validation-build-20261203/lbm3d_refinement_macro_compare /home/hanbo/workspace/LBM/deps/lbm3d-v10-fourlevel-resolution-buffer-final-20261203/result.json /home/hanbo/workspace/LBM/deps/lbm3d-v10-t30-long100-final-20261203 --production-only --git-commit ac6f7ba3e4ab970451731aef7086cd008bb99502 --dirty-diff-sha256 cc911583e4ccac9fc8b9da24416bb806075c32d84dac890bab825c431ff5a047"
+      },
+      "coarse_steps": 100,
+      "level_steps": "100,200,400,800",
+      "active_19q_positive_each_step": true,
+      "max_mass_drift": 4.123068559623418e-11,
+      "max_momentum_drift": 6.59626908695345e-20,
+      "production_arena_mb": 190
+    }
+  },
+  "legacy_regressions": {
+    "source_snapshot_sha256": "8eb0b26f3cc8b88b6c806f4e2aa4de6f461422fa7df693c13ccdd4f3dd99b765",
+    "remote_build_directory": "/home/hanbo/workspace/LBM/deps/lbm3d-volumetric-build-20261203",
+    "binary_sha256": {
+      "lbm3d_preprocess": "a504f3cae4b1c1e57da76b304b729c68b7b7a3920aef8f74bb59d49a6da5e2fa",
+      "lbm3d": "2e9cc54e401fcee184003c08318e4d0ac93a8f12d553ea236a0bb69c6aee9ed1",
+      "lbm3d_lifecycle_contract": "37101bdefb317309d7bba6a9b257531514da353f51f17d3676c6abbc9e8be5ae",
+      "lbm3d_final_state_contract": "f94c8d437b258a17903cbac223988e666af7b2660b712a1ca10bc3aa3d257517",
+      "lbm3d_wall_boundary_contract": "fcff90d14734661c0ad5baa68d21f9c88528ac0c06b3842e9dc31ca5d49c1efb",
+      "lbm3d_surfel_package_contract": "1e707669c5ea871a9469dd520402e0417e91da643f7e1ed414206d07fbc7398b",
+      "lbm3d_volumetric_transfer_contract": "7ff559985eba31b1c99876c76d3f9a162fe795f2a1d2e8be083283c7dade5393"
+    },
+    "checks": {
+      "T10": {
+        "status": "passed",
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-T10-20261203/result.json"
+      },
+      "T17": {
+        "status": "passed",
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-T17-20261203/result.json"
+      },
+      "T08": {
+        "status": "passed",
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-T08-20261203/result.json"
+      },
+      "T15": {
+        "status": "passed",
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-T15-20261203/result.json"
+      },
+      "T24": {
+        "status": "passed",
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-T24-20261203/result.json"
+      },
+      "T13": {
+        "status": "passed",
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-T13-20261203/result.json"
+      },
+      "T14": {
+        "status": "passed",
+        "remote_result_json": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-T14-20261203/result.json"
+      },
+      "T20": {
+        "status": "passed",
+        "result": "nine 1/2/4-rank writer-reader combinations, terminal output only"
+      },
+      "volumetric_transfer_contract": {
+        "status": "passed",
+        "result": "VOLUMETRIC_TRANSFER_PASS, terminal output only"
+      }
+    }
+  },
+  "installed_package_consumer": {
+    "status": "passed",
+    "reason_for_check": "public PreprocessCase header now depends only on installed SurfelTypes",
+    "source_snapshot_sha256": "68cb8f6e473cd399290f7a7b9f66ad7cb38bd4219626185f26bbc6834294b032",
+    "installed_library_sha256": {
+      "solver": "8d3d48e34259b703bfdbeb12c72f70afe74d1134c4670e0b56c66e7954b10e47",
+      "caseio": "8ae502d2b62c41adcc50c0c60db0fe3698267e558c7a641143c204545194fa7e"
+    },
+    "ctest": "2/2 passed",
+    "remote_ctest_log": "/home/hanbo/workspace/LBM/deps/lbm3d-v10-final-consumer-build-20261203/Testing/Temporary/LastTest.log",
+    "ctest_log_sha256": "571720db2e78dc65c5707484c65931f22dc28813249e46fe7db3ac50d4c1060c"
+  }
+}

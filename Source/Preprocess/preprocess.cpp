@@ -15,8 +15,12 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <array>
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -38,6 +42,31 @@ private:
   amrex::BoxArray m_boxes;
   amrex::DistributionMapping m_mapping;
 };
+
+bool CanRefineByTwo(amrex::Box const& box) {
+  if (!box.ok()) {
+    return false;
+  }
+  std::uint64_t volume = 1;
+  auto const max_points =
+      static_cast<std::uint64_t>(std::numeric_limits<amrex::Long>::max());
+  for (int d = 0; d < 3; ++d) {
+    std::int64_t const lo = 2 * static_cast<std::int64_t>(box.smallEnd(d));
+    std::int64_t const hi = 2 * static_cast<std::int64_t>(box.bigEnd(d)) + 1;
+    if (lo < std::numeric_limits<int>::min() ||
+        lo > std::numeric_limits<int>::max() ||
+        hi < std::numeric_limits<int>::min() ||
+        hi > std::numeric_limits<int>::max()) {
+      return false;
+    }
+    auto const extent = static_cast<std::uint64_t>(hi - lo + 1);
+    if (volume > max_points / extent) {
+      return false;
+    }
+    volume *= extent;
+  }
+  return true;
+}
 
 } // namespace
 
@@ -83,71 +112,100 @@ int main(int argc, char* argv[]) {
               periodic == grid.Geom(0).isPeriodic(d),
           "Case boundary must match geometry.is_periodic.");
     }
-    amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
-    lbm3d::InitialMacroWriter writer(macro_field, grid.Geom(0));
-    preprocess_case.initial_condition(writer);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
-                                     "Case must fill its initial macro field.");
     amrex::ParmParse refinement_pp("refinement");
-    amrex::Vector<int> coarse_lo;
-    amrex::Vector<int> coarse_hi;
-    bool const refined = refinement_pp.queryarr("coarse_lo", coarse_lo);
-    bool const has_coarse_hi = refinement_pp.queryarr("coarse_hi", coarse_hi);
+    int n_levels = 1;
+    refinement_pp.query("n_levels", n_levels);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        refined == has_coarse_hi,
-        "refinement.coarse_lo and refinement.coarse_hi must be set together.");
-    if (refined) {
+        n_levels >= 1 && n_levels <= 17,
+        "refinement.n_levels must be between 1 and 17.");
+    if (n_levels > 1) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          coarse_lo.size() == 3 && coarse_hi.size() == 3 &&
-              !preprocess_case.surface_triangles,
-          "Fixed refinement requires three coarse_lo/coarse_hi indices and "
-          "currently excludes Surfel geometry.");
-      amrex::Box coarse_region(amrex::IntVect(AMREX_D_DECL(
-                                   coarse_lo[0], coarse_lo[1], coarse_lo[2])),
-                               amrex::IntVect(AMREX_D_DECL(
-                                   coarse_hi[0], coarse_hi[1], coarse_hi[2])));
-      amrex::Box const interior = amrex::grow(grid.Geom(0).Domain(), -2);
+          !preprocess_case.surface_triangles,
+          "Fixed refinement currently excludes Surfel geometry.");
+      auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          coarse_region.ok() && interior.contains(coarse_region),
-          "The fixed refined region must stay two coarse cells inside the "
-          "physical domain.");
-      amrex::BoxArray fine_boxes(amrex::refine(coarse_region, 2));
-      fine_boxes.maxSize(grid.effectiveMaxGridSize(0));
-      amrex::DistributionMapping fine_mapping(fine_boxes);
-      std::array<amrex::Real, 3> prob_lo;
-      std::array<amrex::Real, 3> prob_hi;
-      amrex::Array<int, 3> periodic{};
+          force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
+          "Fixed refinement currently requires zero body force.");
       for (int d = 0; d < 3; ++d) {
-        prob_lo[d] = grid.Geom(0).ProbLo(d);
-        prob_hi[d] = grid.Geom(0).ProbHi(d);
-        periodic[d] = grid.Geom(0).isPeriodic(d);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            preprocess_case.boundary.lo[d] ==
+                    lbm3d::BoundaryCondition::Periodic &&
+                preprocess_case.boundary.hi[d] ==
+                    lbm3d::BoundaryCondition::Periodic,
+            "Fixed refinement currently requires all periodic boundaries.");
       }
-      amrex::Geometry fine_geometry(amrex::refine(grid.Geom(0).Domain(), 2),
-                                    amrex::RealBox(prob_lo, prob_hi), 0,
-                                    periodic);
-      amrex::MultiFab fine_macros(fine_boxes, fine_mapping, 4, 0);
-      lbm3d::InitialMacroWriter fine_writer(fine_macros, fine_geometry);
-      preprocess_case.initial_condition(fine_writer);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          fine_writer.IsFilled(),
-          "Case must fill its fine initial macro field.");
+      std::vector<lbm3d::RefinedLevelInput> refined_levels;
+      refined_levels.reserve(n_levels - 1);
+      amrex::Box parent_region = grid.Geom(0).Domain();
+      amrex::Box level_domain = parent_region;
+      for (int level = 1; level < n_levels; ++level) {
+        amrex::ParmParse level_pp("refinement.level" + std::to_string(level));
+        amrex::Vector<int> coarse_lo;
+        amrex::Vector<int> coarse_hi;
+        bool const has_lo = level_pp.queryarr("coarse_lo", coarse_lo);
+        bool const has_hi = level_pp.queryarr("coarse_hi", coarse_hi);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            has_lo && has_hi && coarse_lo.size() == 3 && coarse_hi.size() == 3,
+            "Each refinement.levelN requires three coarse_lo and coarse_hi "
+            "indices in its parent level.");
+        amrex::Box coarse_region(
+            amrex::IntVect(
+                AMREX_D_DECL(coarse_lo[0], coarse_lo[1], coarse_lo[2])),
+            amrex::IntVect(
+                AMREX_D_DECL(coarse_hi[0], coarse_hi[1], coarse_hi[2])));
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            coarse_region.ok() && CanRefineByTwo(coarse_region) &&
+                amrex::grow(parent_region, -2).contains(coarse_region),
+            "Each refined region must fit integer index and point-count "
+            "ranges and stay two parent cells inside its parent coverage.");
+        amrex::IntVect coarse_max = grid.effectiveMaxGridSize(0);
+        for (int d = 0; d < 3; ++d) {
+          coarse_max[d] = std::max(1, coarse_max[d] / 2);
+        }
+        amrex::BoxArray fine_boxes(coarse_region);
+        fine_boxes.maxSize(coarse_max);
+        fine_boxes.refine(2);
+        amrex::DistributionMapping fine_mapping(fine_boxes);
+        refined_levels.push_back(
+            {coarse_region, std::move(fine_boxes), std::move(fine_mapping)});
+        parent_region = amrex::refine(coarse_region, 2);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            CanRefineByTwo(level_domain),
+            "Refined level geometry exceeds AMReX index or point-count range.");
+        level_domain.refine(2);
+      }
       lbm3d::WriteRefinedCasePackage(
-          directory, grid.Geom(0), macro_field, fine_macros, coarse_region,
+          directory, grid.Geom(0), grid.Boxes(), grid.Mapping(), refined_levels,
+          [&](int, amrex::MultiFab& macros,
+              amrex::Geometry const& level_geometry) {
+            lbm3d::InitialMacroWriter writer(macros, level_geometry);
+            preprocess_case.initial_condition(writer);
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+                writer.IsFilled(),
+                "Case must fill every initial macro field exactly once.");
+          },
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping);
-    } else if (preprocess_case.surface_triangles) {
-      auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
-      auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
-          macro_field, grid.Geom(0), triangles);
-      lbm3d::WriteSurfelCasePackage(
-          directory, grid.Geom(0), macro_field, preprocess_case.boundary,
-          preprocess_case.uniform_body_force, grid.blockingFactor(0),
-          grid.effectiveMaxGridSize(0), save_mapping, local_surfels);
     } else {
-      lbm3d::WriteCasePackage(
-          directory, grid.Geom(0), macro_field, preprocess_case.boundary,
-          preprocess_case.uniform_body_force, grid.blockingFactor(0),
-          grid.effectiveMaxGridSize(0), save_mapping);
+      amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
+      lbm3d::InitialMacroWriter writer(macro_field, grid.Geom(0));
+      preprocess_case.initial_condition(writer);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          writer.IsFilled(), "Case must fill its initial macro field.");
+      if (preprocess_case.surface_triangles) {
+        auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
+        auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
+            macro_field, grid.Geom(0), triangles);
+        lbm3d::WriteSurfelCasePackage(
+            directory, grid.Geom(0), macro_field, preprocess_case.boundary,
+            preprocess_case.uniform_body_force, grid.blockingFactor(0),
+            grid.effectiveMaxGridSize(0), save_mapping, local_surfels);
+      } else {
+        lbm3d::WriteCasePackage(
+            directory, grid.Geom(0), macro_field, preprocess_case.boundary,
+            preprocess_case.uniform_body_force, grid.blockingFactor(0),
+            grid.effectiveMaxGridSize(0), save_mapping);
+      }
     }
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   }

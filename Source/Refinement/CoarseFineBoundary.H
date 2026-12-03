@@ -5,14 +5,16 @@
 
 #include <AMReX_BoxList.H>
 
+#include <memory>
 #include <vector>
 
 namespace lbm3d {
 
-// Fixed 2:1 coarse-to-fine incoming distributions. The fine patch is a
-// rectangular region strictly inside the coarse domain. Coarse snapshots
-// use the fine boxes coarsened by two, with only two ghost cells; no full
-// coarse-field copy is kept.
+// Fixed 2:1 volumetric transfer around a rectangular fine patch. Coarse
+// populations are split into eight fine volumes and two fine substeps. The
+// coarse interface shell is reconstructed from those fine volumes, including
+// all D3Q19 edge and corner paths. Snapshots and outgoing scratch cover only
+// a one-coarse-voxel shell around the patch.
 class CoarseFineBoundary {
 public:
   CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
@@ -20,23 +22,41 @@ public:
 
   void SaveCoarseOld();
   void SaveCoarseNew();
-  // Call after fine even AA step, before its odd step reads the ghost.
+  // After the first fine step: save its outgoing populations and supply
+  // incoming populations for the second fine step.
   void FillFineHalfStep();
-  // Call after fine odd AA step to supply the missing incoming populations.
+  // After the second fine step: save its outgoing populations and supply
+  // incoming populations that crossed two fine voxels from coarse sources.
   void FillFineFullStep();
-  // Synchronize covered coarse physical populations from eight fine cells.
+  // Replace coarse shell populations by eight-volume coalescence; each
+  // physical direction has one AA storage owner.
   void RestrictFineToCoarse();
 
 private:
+  struct DirectionalRoute {
+    amrex::BoxArray boxes;
+    amrex::DistributionMapping mapping;
+    std::vector<int> source_box_index;
+    std::unique_ptr<DistributionFab> buffer;
+  };
+
   LBM3D& m_coarse;
   LBM3D& m_fine;
+  amrex::Box m_parent_region;
+  amrex::Box m_coarse_region;
   amrex::Box m_fine_region;
-  DistributionFab m_coarse_old;
-  DistributionFab m_coarse_new;
-  std::vector<amrex::BoxList> m_ghost_regions;
-  std::vector<amrex::BoxList> m_border_regions;
-  std::optional<PhysicalPopulationReader> m_old_reader;
-  std::optional<PhysicalPopulationReader> m_new_reader;
+  DistributionFab m_coarse_shell;
+  DistributionFab m_fine_first;
+  DistributionFab m_fine_second;
+  std::vector<DirectionalRoute> m_fine_outgoing_routes;
+  std::vector<DirectionalRoute> m_fine_incoming_routes;
+  std::vector<std::unique_ptr<DistributionFab>> m_restrict_even_buffers;
+  std::vector<std::unique_ptr<DistributionFab>> m_restrict_odd_buffers;
+  amrex::DistributionMapping m_shell_mapping;
+  int m_coarse_step_before = -1;
+  bool m_coarse_completed_odd = false;
+  bool m_half_step_saved = false;
+  bool m_full_step_saved = false;
 };
 
 } // namespace lbm3d

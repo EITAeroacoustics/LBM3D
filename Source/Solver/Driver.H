@@ -5,10 +5,37 @@
 #include "PopulationStepCorrection.H"
 #include "SolverParameters.H"
 
+#include <AMReX_Box.H>
+
 #include <functional>
+#include <memory>
 #include <optional>
+#include <vector>
 
 namespace lbm3d {
+
+class CoarseFineBoundary;
+
+namespace detail {
+
+class RunControl {
+public:
+  explicit RunControl(SolverParameters const& parameters);
+
+  void Start();
+  bool ShouldAdvance(LBM3D const& solver) const;
+  // Report progress and return true when the wall clock limit is reached.
+  bool FinishStep(LBM3D const& solver) const;
+
+private:
+  int m_max_step;
+  amrex::Real m_stop_time;
+  amrex::Real m_wall_time_limit_s;
+  int m_progress_interval;
+  amrex::Real m_wall_start = 0.0;
+};
+
+} // namespace detail
 
 // Owns one solver run: initialization, stopping rules, and step progress.
 class Driver {
@@ -25,10 +52,35 @@ public:
 
 private:
   LBM3D m_solver;
-  int m_max_step;
-  amrex::Real m_stop_time;
-  amrex::Real m_wall_time_limit_s;
-  int m_progress_interval;
+  detail::RunControl m_control;
+};
+
+// Owns a fixed hierarchy. Each child performs two steps per parent step.
+class RefinedDriver {
+public:
+  RefinedDriver(SolverParameters parameters,
+                std::vector<CaseDefinition> definitions,
+                std::vector<amrex::Geometry> geometries,
+                amrex::AmrInfo const& mesh_info,
+                std::vector<GridLayout> layouts,
+                std::vector<amrex::Box> covered_regions);
+  ~RefinedDriver();
+
+  void Run(std::function<void(RefinedDriver const&)> const& after_step = {});
+  int LevelCount() const { return static_cast<int>(m_levels.size()); }
+  LBM3D const& Level(int level) const { return *m_levels.at(level); }
+  std::vector<amrex::Box> const& CoveredRegions() const {
+    return m_covered_regions;
+  }
+
+private:
+  void AdvanceLevel(int level);
+
+  std::vector<std::unique_ptr<LBM3D>> m_levels;
+  std::vector<std::unique_ptr<CoarseFineBoundary>> m_interfaces;
+  std::vector<amrex::Box> m_covered_regions;
+  detail::RunControl m_control;
+  int m_max_safe_coarse_step = 0;
 };
 
 } // namespace lbm3d

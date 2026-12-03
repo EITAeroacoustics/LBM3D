@@ -14,20 +14,29 @@
 
 namespace lbm3d {
 
-void ValidateFinalState(LBM3D const& solver) {
+void ValidateFinalState(LBM3D const& solver, amrex::Box const* excluded_region,
+                        bool require_positive_populations) {
   auto const& distribution = solver.DistributionState();
   auto const stored = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
+  amrex::Box const excluded_box =
+      excluded_region ? *excluded_region : amrex::Box();
+  bool const has_exclusion = excluded_region != nullptr;
   amrex::Long invalid_cells = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+        if (has_exclusion &&
+            excluded_box.contains(amrex::IntVect(AMREX_D_DECL(i, j, k)))) {
+          return {amrex::Long(0)};
+        }
         amrex::Real populations[d3q19::ndir];
         physical.ReadCell(stored[box], i, j, k, populations);
         bool valid = true;
         for (int q = 0; q < d3q19::ndir; ++q) {
-          valid = valid && amrex::Math::isfinite(populations[q]);
+          valid = valid && amrex::Math::isfinite(populations[q]) &&
+                  (!require_positive_populations || populations[q] > 0.0);
         }
         auto const moments = physical.MomentsFrom(populations);
         valid = valid && amrex::Math::isfinite(moments.rho) &&
@@ -40,7 +49,11 @@ void ValidateFinalState(LBM3D const& solver) {
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       invalid_cells == 0,
-      "Final LBM state has nonfinite populations or invalid density/velocity.");
+      require_positive_populations
+          ? "Refined LBM state has nonfinite or nonpositive populations, or "
+            "invalid density/velocity."
+          : "Final LBM state has nonfinite populations or invalid "
+            "density/velocity.");
 }
 
 void PrintStateMetrics(LBM3D const& solver) {

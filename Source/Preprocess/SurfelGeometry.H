@@ -1,16 +1,11 @@
 #ifndef LBM3D_PREPROCESS_SURFEL_GEOMETRY_H_
 #define LBM3D_PREPROCESS_SURFEL_GEOMETRY_H_
 
-#include <array>
+#include "SurfelTypes.H"
+
 #include <vector>
 
 namespace lbm3d::preprocess {
-
-using Point3 = std::array<double, 3>;
-
-struct Triangle {
-  std::array<Point3, 3> vertices;
-};
 
 struct VoxelBox {
   Point3 lower;
