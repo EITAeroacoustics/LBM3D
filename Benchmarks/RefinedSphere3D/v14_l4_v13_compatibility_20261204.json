@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "scope": "Five-level D96 L4 V13 package read by the integrated V14 CUDA/MPI solver; 0/1/2/10 coarse steps x 1/2/4 ranks",
+  "remote_result": "/tmp/lbm3d-v14-l4-regression-20261204/result.json",
+  "remote_result_sha256": "f9fa9c09575cbd8189b070d19357c77f91256cbaf6bb30f3a40d6d22b9d86197",
+  "integrated_contract_sha256": "6b7ff65f349b675bab72331d572506d413947e407075ae0d8da4159931e369c9",
+  "input_sha256": "349d3692640cd58ed5bdbb045ad42a55e04b62e3acbd93e62a741eda25e40802",
+  "package_header_sha256": "f81fc781d7febb9ba4dd69610c4ef90e8be23fb930ed0f83471caec884ba67fc",
+  "reference_reports": {
+    "v13_d96_l4_aa_bitwise_012_20261204.json": "5b6ad19cd6426d8a94021d3228704b1e3baae69aef97fa64f0996c29cedf4b1d",
+    "v13_d96_l4_aa_bitwise_10_20261204.json": "98d14fde65ad67f06422288dae44eab1cd74193b43748c9651b4317b02b516ce"
+  },
+  "run_count": 12,
+  "comparisons": {
+    "field_sha256_all_12_exact": true,
+    "level_sha256_all_12_exact": true,
+    "fluid_mass_all_12_exact": true,
+    "last_load_all_12_exact": true,
+    "ledger_all_12_exact": true
+  },
+  "field_sha256_by_step": {
+    "0": "fa878771c2971f91f6eaf7c5c714fd06476d10ffef201893f17006dd087f2d28",
+    "1": "ebc30d8ffe18c4efd924cb677c99f29f4622333833486cbfbf6413be541b9313",
+    "2": "0506a57769c20a3a963dd18d4a11fa59391e4dbd28b50d1891040062f98ad9e4",
+    "10": "6658ae97e68765d2b02bb6ff50184cdbd73dfe3174f77eb861ca0d02cb6b6212"
+  },
+  "limits": "This proves five-level V13 storage and recorded loads match the archived short-run reference under the V14 integrated binary; it does not validate six-level Re=250 physics."
+}
