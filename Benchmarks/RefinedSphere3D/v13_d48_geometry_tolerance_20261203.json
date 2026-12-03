@@ -1,0 +1,93 @@
+{
+  "status": "geometry_roundoff_calibration_only",
+  "date": "2026-12-03",
+  "purpose": "Calibrate V13 reflected-target partition closure for the D48 Re=250 sparse layout; this is not a solver or physical acceptance result.",
+  "case": {
+    "sphere_diameter_physical": 12.0,
+    "diameter_in_finest_cells": 48,
+    "finest_cell_width": 0.25,
+    "sphere_subdivisions": 5,
+    "finest_boxes": 576,
+    "layout_sha256": "ae49c7b64d05e5db083ff82b4383f1332bc48ec52c999f88bccd4f81fa896708"
+  },
+  "scan": {
+    "compiler": "GPU workstation GCC -O3, CPU geometry code",
+    "touched_boxes": 258,
+    "surfels": 42680,
+    "directions": 379632,
+    "nonzero_supports": 1134624,
+    "geometric_zero_skips": 384,
+    "minimum_nonzero_support_volume": 1.4658599676057192e-16,
+    "swept_recalculation": {
+      "maximum_relative_volume_error": 0.0,
+      "maximum_normalized_first_moment_error": 2.8612638842859206e-14,
+      "relative_tolerance": "4096 * double epsilon, unchanged"
+    },
+    "reflected_target_partition": {
+      "maximum_relative_volume_error": 2.499768036274499e-11,
+      "maximum_normalized_first_moment_error": 2.4987043792603253e-11,
+      "old_relative_tolerance": "4096 * double epsilon",
+      "old_tolerance_volume_failures": 763,
+      "old_tolerance_first_moment_failures": 508,
+      "new_relative_tolerance": 1e-10,
+      "synthetic_relative_corruption": 1e-8,
+      "synthetic_corruption_rejected": "1134624/1134624 for volume and first moment"
+    },
+    "source_direct_residual": {
+      "source_direction_groups": 140472,
+      "reflected_routes": 2560162,
+      "maximum_routes_per_group": 64,
+      "negative_residual_groups": 19950,
+      "old_tolerance_failures": 224,
+      "maximum_negative_volume_over_fluid_volume": 7.257762180260737e-12,
+      "maximum_normalized_negative_first_moment": 7.231708495255696e-12,
+      "new_relative_tolerance": 1e-10,
+      "positive_residuals_merged_by_new_tolerance": 18712,
+      "positive_residuals_merged_by_old_tolerance": 18552,
+      "maximum_newly_merged_positive_volume": 3.1225022567582528e-16,
+      "synthetic_relative_corruption": 1e-8,
+      "synthetic_corruption_rejected": "140472/140472 source-direction groups"
+    },
+    "target_row_closure": {
+      "rows": 748136,
+      "positive_fluid_rows": 237079,
+      "old_relative_tolerance": "131072 * double epsilon * target fluid volume",
+      "old_tolerance_failures": 917,
+      "maximum_relative_error": 1.6783632815606806e-8,
+      "maximum_absolute_error": 1.6410484082740595e-15,
+      "worst_row": {
+        "target_cell": [399, 368, 376],
+        "direction": 15,
+        "target_fluid_volume": 1.4160091101404025e-8,
+        "incoming_volume": 1.4160090863746255e-8,
+        "cause": "A direct volume of about 1.416e-8 is the difference of source fluid and reflected hit volumes, each about 0.011635; no reflected contribution is missing from this row."
+      },
+      "fluid_fraction_at_least_0p01": {
+        "rows": 220232,
+        "old_tolerance_failures": 0,
+        "maximum_relative_error": 1.71984e-12
+      },
+      "sum_absolute_error": 3.194946466e-11,
+      "sum_signed_error": 1.178505792e-16,
+      "sum_target_fluid_volume": 2213.57795,
+      "mixed_roundoff_floor": "1024 * double epsilon * finest cell volume",
+      "mixed_relative_cap": "1e-6 * positive target fluid volume",
+      "mixed_roundoff_floor_failures": 0,
+      "one_e_minus_eight_relative_corruption_detected_positive_rows": "236648/237079; 431 ultra-thin rows are below the geometric cancellation resolution"
+    }
+  },
+  "provenance": {
+    "source_before_threshold_change": "3f93ce0180f794428d9edda6e4e312fbd32aa54f",
+    "scanner_sha256": "38a58f84c74d9e4f49e1502e43ffd059a47c667c1192d26a1ef0de5dd8cea831",
+    "scanner_driver_sha256": "dd8df105eb2ab4c73c18f5d45aa980e4fffa59f9d73bf95125a432ea134b46f7",
+    "source_residual_scanner_sha256": "e790e89e536b96ffbc38349d967683147b391a6ac9cf1d4309b0f8bdc66fa5b4",
+    "source_residual_log_sha256": "86be63d2ac3ac0aa8a3313334dbd582cca446eb3484e8b08c4b31b72354e9edf",
+    "target_row_scanner_sha256": "c7a61bfbb47a4ba28122c22f80aa02e2a298e547b8ec2858e8d0a73e44f229e7",
+    "target_row_log_sha256": "ae68841f38d9e4bd299bea7faaa33721d6f8d0bcd0a1d227462957b8ae9e157b",
+    "target_row_failures_sha256": "3d5a76be66c26cd7f3bd285349362271d23e1d2f6fae4f2c0aa1607b62cb1f93",
+    "scanner_logs": "/tmp/lbm3d-d48-geometry-scan-20261203/gcc/out{0,1,2,3}.txt",
+    "source_residual_scan": "/tmp/lbm3d-d48-geometry-scan-20261203/sources.out",
+    "target_row_scan": "/tmp/lbm3d-d48-geometry-scan-20261203/sources_detailed.out",
+    "target_row_failures": "/tmp/lbm3d-d48-geometry-scan-20261203/row_failures.tsv"
+  }
+}

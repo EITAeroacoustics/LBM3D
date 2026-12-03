@@ -71,12 +71,12 @@ def case_settings(inputs: Path) -> dict:
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
         or input_vector(text, "geometry.is_periodic", int) != (0, 1, 1)
-        or input_value(text, "refinement.n_levels") != "4"
+        or input_value(text, "refinement.n_levels") not in ("4", "5")
         or version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13")
         or (package / "Header").read_text().splitlines()[0] != version
     ):
         raise ValueError(
-            "T35 requires a complete four-level sparse open-boundary sphere"
+            "T35 requires a complete four- or five-level sparse open-boundary sphere"
         )
     if (
         version == "LBM3D_CASE_V13"
@@ -147,10 +147,11 @@ def parse_run(
         or run.group(1) != settings["version"]
         or run.group(2) != "dimensionless"
         or int(run.group(3)) != ranks
-        or int(run.group(4)) != 4
+        or int(run.group(4)) != len(settings["level_cells"])
         or level_cells != settings["level_cells"]
         or int(done.group(3)) != 2 * steps
-        or level_steps != [steps * (1 << level) for level in range(4)]
+        or level_steps
+        != [steps * (1 << level) for level in range(len(settings["level_cells"]))]
         or not math.isfinite(actual_time)
         or abs(actual_time - steps * settings["coarse_dt"]) > 1.0e-12 * actual_time
         or abs(float(run.group(6)) - viscosity) > 1.0e-12
@@ -163,7 +164,9 @@ def parse_run(
     metrics = []
     for step, level, mass, momentum, kinetic in METRICS.findall(log):
         values = (float(mass), *parse_vector(momentum), float(kinetic))
-        if int(level) != 4 or not all(math.isfinite(value) for value in values):
+        if int(level) != len(settings["level_cells"]) or not all(
+            math.isfinite(value) for value in values
+        ):
             raise ValueError("Invalid composite lattice metrics")
         metrics.append(
             {

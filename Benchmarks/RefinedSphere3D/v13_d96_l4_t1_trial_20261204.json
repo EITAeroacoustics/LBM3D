@@ -1,0 +1,176 @@
+{
+  "status": "trial_complete",
+  "role": "Re=250 physical diagnostic trial; no automatic physical acceptance",
+  "case": {
+    "package_version": "LBM3D_CASE_V13",
+    "reynolds": 250.0,
+    "speed": 0.1,
+    "diameter": 12.0,
+    "center": [
+      96.0,
+      96.0,
+      96.0
+    ],
+    "sphere_subdivisions": 5,
+    "wake_perturbation_amplitude": 0.01,
+    "viscosity": 0.0048000000000000004,
+    "domain_cells": [
+      192,
+      96,
+      96
+    ],
+    "level_cells": [
+      1769472,
+      105920,
+      224832,
+      132992,
+      389632
+    ]
+  },
+  "runtime": {
+    "ranks": 4,
+    "gpu_devices": "0,1,2,3",
+    "requested_coarse_steps": 60,
+    "metrics_interval": 60,
+    "load_interval": 10,
+    "solver_wall_seconds": 232.21586970298085
+  },
+  "evidence": {
+    "solver_sha256": "98c18bcd5e761c33aab4be6d835768802b34316b2721893870d9c1aed9f1962d",
+    "input_sha256": "349d3692640cd58ed5bdbb045ad42a55e04b62e3acbd93e62a741eda25e40802",
+    "package_header_sha256": "f81fc781d7febb9ba4dd69610c4ef90e8be23fb930ed0f83471caec884ba67fc",
+    "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+    "rerun_command": "python3 /tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/RefinedSphere3D/T35_re250_sparse.py /tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d /tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs /tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T35_t1_60_20261204 --steps 60 --ranks 4 --gpu-devices 0,1,2,3 --load-interval 10 --metrics-interval 60 --window-start-tstar 0.5 --export-center-plane --measure-step-time",
+    "solver_command": [
+      "mpirun",
+      "-np",
+      "4",
+      "python3",
+      "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+      "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d",
+      "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs",
+      "physics.nu=0.0048000000000000004",
+      "max_step=60",
+      "lbm3d.wall_time_limit_s=0",
+      "lbm3d.progress_interval=6",
+      "lbm3d.metrics_interval=60",
+      "ibm.load_interval=10",
+      "amrex.the_arena_init_size=0",
+      "lbm3d.sample_plane_path=/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T35_t1_60_20261204/center_y.vtk",
+      "lbm3d.sample_plane_axis=1",
+      "lbm3d.sample_plane_position=96"
+    ],
+    "solver_log_sha256": "bd4c9a24b728ea34157d00e9bb9bd412dbc092722abe10e880ce9fa274ab9a08",
+    "loads_csv_sha256": "e9603d3849e325d77c63c540524d3d2fbdae39c41b23feafa038c6dcfc9ca7b1",
+    "center_plane_sha256": "f7374ab00135885d25980b823f07a7ac4bb083321989105dda0487cfb26e891c",
+    "timing_command": [
+      "mpirun",
+      "-np",
+      "4",
+      "python3",
+      "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+      "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d",
+      "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs",
+      "physics.nu=0.0048000000000000004",
+      "max_step=60",
+      "lbm3d.wall_time_limit_s=0",
+      "lbm3d.progress_interval=1000",
+      "lbm3d.metrics_interval=0",
+      "ibm.load_interval=1000",
+      "lbm3d.timing=1",
+      "amrex.the_arena_init_size=0"
+    ]
+  },
+  "summary": {
+    "completed_coarse_steps": 60,
+    "completed_tstar": 1.0,
+    "coarse_dt": 2.0,
+    "level_steps": [
+      60,
+      120,
+      240,
+      480,
+      960
+    ],
+    "level_cells": [
+      1769472,
+      105920,
+      224832,
+      132992,
+      389632
+    ],
+    "final_fluid_volume": 14154872.55294142,
+    "final_fluid_mass": 14154872.538683962,
+    "first_sample_to_final_fluid_mass_relative_change": 4.487740122982792e-10,
+    "fluid_mass_samples": [
+      {
+        "step": 1,
+        "tstar": 0.016666666666666666,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154872.532331623
+      },
+      {
+        "step": 60,
+        "tstar": 1.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154872.538683962
+      }
+    ],
+    "final_composite_lattice_metrics": {
+      "step": 60,
+      "tstar": 1.0,
+      "lattice_mass": 14155770.805248719,
+      "lattice_momentum": [
+        1415365.5717472981,
+        -3.8223806457613936,
+        -1.1021148452527996e-05
+      ],
+      "lattice_kinetic": 70767.75859209923
+    },
+    "gpu_arena_mb_range": {
+      "allocated": [
+        633,
+        667
+      ],
+      "used": [
+        622,
+        657
+      ]
+    },
+    "window": {
+      "start_tstar": 0.5,
+      "end_tstar": 1.0,
+      "sample_count": 4,
+      "cd_mean": 0.8246695937773922,
+      "cd_std": 0.07113283016493709,
+      "cd_half_window_difference": 0.015294433410836916,
+      "cl_y_mean": -0.015082914520165823,
+      "cl_z_mean": 1.2736668653295778e-08,
+      "cl_vector_mean_magnitude": 0.0150829145201712,
+      "cl_y_std": 0.0026772010442630053,
+      "cl_z_std": 4.675279790496871e-08,
+      "cl_y_half_window_difference": -0.0016401641909870174,
+      "cl_z_half_window_difference": 5.515145271686938e-08
+    }
+  },
+  "center_plane": {
+    "cells": 29196,
+    "cells_per_level": {
+      "0": 17620,
+      "1": 1920,
+      "2": 4712,
+      "3": 1552,
+      "4": 3392
+    },
+    "sample_points": 4718592,
+    "mesh_points": 29959,
+    "bytes": 3748802
+  },
+  "pure_step_timing": {
+    "warmup_coarse_steps": 10,
+    "measured_coarse_steps": 50,
+    "collects_body_loads": true,
+    "elapsed_max_seconds": 100.5682949,
+    "seconds_per_coarse_step": 2.011365898
+  }
+}

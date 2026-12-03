@@ -25,11 +25,51 @@ FRACTION_BINS = (
 SAMPLE_COLUMNS = ("point", "level", "i", "j", "k", "rho", "ux", "uy", "uz")
 
 
-def read_fluid_cells(package: Path) -> dict[tuple[int, int, int], tuple[float, ...]]:
-    surfels = package / "Level3" / "Surfels"
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def case_inputs_and_layout(package: Path) -> tuple[Path, Path]:
+    package = package.resolve(strict=True)
+    inputs = package.parent / "inputs"
+    lines = inputs.read_text().splitlines()
+
+    def entry_path(name: str) -> Path:
+        values = []
+        for line in lines:
+            key, separator, value = line.partition("=")
+            if separator and key.strip() == name:
+                values.append(value.strip())
+        if len(values) != 1:
+            raise ValueError(f"Expected one {name} in {inputs}")
+        path = Path(values[0])
+        return (path if path.is_absolute() else inputs.parent / path).resolve(
+            strict=True
+        )
+
+    if entry_path("package.path") != package:
+        raise ValueError("Case inputs refer to a different package")
+    return inputs, entry_path("refinement.layout_file")
+
+
+def read_fluid_cells(
+    package: Path,
+) -> tuple[int, dict[tuple[int, int, int], tuple[float, ...]]]:
+    directories = list(package.glob("Level*/Surfels"))
+    if not directories:
+        raise ValueError("No refined Surfel directories in the package")
+    surfels = max(
+        directories,
+        key=lambda directory: int(directory.parent.name.removeprefix("Level")),
+    )
     paths = sorted(surfels.glob("Box_*"), key=lambda path: int(path.name[4:]))
     if not paths:
         raise ValueError(f"No finest-level Surfel boxes in {surfels}")
+    finest_level = int(surfels.parent.name.removeprefix("Level"))
     cells = {}
     for path in paths:
         with path.open() as stream:
@@ -49,7 +89,7 @@ def read_fluid_cells(package: Path) -> dict[tuple[int, int, int], tuple[float, .
                 if cell in cells or not all(map(math.isfinite, values)):
                     raise ValueError(f"Duplicate or nonfinite fluid cell: {cell}")
                 cells[cell] = values
-    return cells
+    return finest_level, cells
 
 
 def outward_reference(
@@ -90,7 +130,8 @@ def prepare(args: argparse.Namespace) -> None:
     ):
         raise ValueError("Cell width, speed, radius and coordinates must be valid")
 
-    cells = read_fluid_cells(package)
+    inputs, layout = case_inputs_and_layout(package)
+    finest_level, cells = read_fluid_cells(package)
     cell_volume = args.cell_width**3
     records = []
     points = []
@@ -100,6 +141,15 @@ def prepare(args: argparse.Namespace) -> None:
         fraction = volume / cell_volume
         if not 0.0 < fraction < 1.0 - 1.0e-12:
             continue
+        cell_position = cell_center(cell, prob_lo, args.cell_width)
+        if any(
+            abs(centroid[axis] - cell_position[axis]) > 0.5 * args.cell_width + 1.0e-10
+            for axis in range(3)
+        ):
+            raise ValueError(
+                "Cut-cell centroid is outside its voxel; check --cell-width "
+                "and --prob-lo"
+            )
         radius_vector = tuple(centroid[axis] - center[axis] for axis in range(3))
         distance = math.sqrt(sum(component**2 for component in radius_vector))
         if distance == 0.0:
@@ -114,7 +164,7 @@ def prepare(args: argparse.Namespace) -> None:
         tangent = tuple(component / tangent_length for component in tangent)
         reference = outward_reference(cell, normal, cells)
         point_index = len(points)
-        points.append(cell_center(cell, prob_lo, args.cell_width))
+        points.append(cell_position)
         reference_index = None
         if reference is not None:
             reference_index = len(points)
@@ -140,13 +190,15 @@ def prepare(args: argparse.Namespace) -> None:
         writer.writerow(("x", "y", "z"))
         writer.writerows(points)
     metadata = {
-        "package_header_sha256": hashlib.sha256(
-            (package / "Header").read_bytes()
-        ).hexdigest(),
+        "package_header_sha256": sha256_file(package / "Header"),
+        "input_sha256": sha256_file(inputs),
+        "layout_sha256": sha256_file(layout),
+        "sample_points_input_sha256": sha256_file(args.sample_input),
         "center": center,
         "prob_lo": prob_lo,
         "radius": args.radius,
         "cell_width": args.cell_width,
+        "finest_level": finest_level,
         "speed": args.speed,
         "region": "front attached hemisphere; -0.9 <= radial_nx <= -0.2",
         "sample_count": len(points),
@@ -161,8 +213,30 @@ def bin_label(lower: float, upper: float) -> str:
     return f"({lower:g},{upper:g}]"
 
 
+def verify_t35_evidence(metadata: dict, result: dict, sample_output: Path) -> None:
+    if result.get("status") != "trial_complete":
+        raise ValueError("T35 result is not a completed trial")
+    for name in ("input_sha256", "layout_sha256"):
+        if name not in metadata:
+            raise ValueError(f"Near-wall metadata lacks {name}; rerun prepare")
+    evidence = result.get("evidence", {})
+    expected = {
+        "package_header_sha256": metadata["package_header_sha256"],
+        "input_sha256": metadata["input_sha256"],
+        "layout_sha256": metadata["layout_sha256"],
+        "sample_points_input_sha256": metadata["sample_points_input_sha256"],
+        "sample_points_output_sha256": sha256_file(sample_output),
+    }
+    for name, digest in expected.items():
+        if evidence.get(name) != digest:
+            raise ValueError(f"T35 result {name} does not match near-wall samples")
+
+
 def analyze(args: argparse.Namespace) -> None:
     metadata = json.loads(args.metadata.read_text())
+    result = json.loads(args.t35_result.read_text())
+    verify_t35_evidence(metadata, result, args.sample_output)
+    finest_level = metadata.get("finest_level", 3)
     with args.sample_output.open(newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames is None or not set(SAMPLE_COLUMNS) <= set(
@@ -213,8 +287,10 @@ def analyze(args: argparse.Namespace) -> None:
         )
         group = groups[bin_label(lower, upper)]
         cut = sampled[record["cut_point"]]
-        if cut["level"] != 3 or tuple(record["cell"]) != cut["cell"]:
-            raise ValueError(f"Cut cell was not sampled on L3: {record['cell']}")
+        if cut["level"] != finest_level or tuple(record["cell"]) != cut["cell"]:
+            raise ValueError(
+                f"Cut cell was not sampled on L{finest_level}: {record['cell']}"
+            )
         tangent = record["streamwise_tangent"]
         cut_speed = sum(a * b for a, b in zip(cut["velocity"], tangent))
         normalized = cut_speed / metadata["speed"]
@@ -231,7 +307,7 @@ def analyze(args: argparse.Namespace) -> None:
         reference_index = record["reference_point"]
         if reference_index is not None:
             reference = sampled[reference_index]
-            if reference["level"] != 3:
+            if reference["level"] != finest_level:
                 group["reference_outside_finest_count"] += 1
                 continue
             if tuple(record["reference_cell"]) != reference["cell"]:
@@ -256,7 +332,11 @@ def analyze(args: argparse.Namespace) -> None:
         )
     report = {
         "status": "diagnostic_only",
+        "finest_level": finest_level,
         "package_header_sha256": metadata["package_header_sha256"],
+        "input_sha256": metadata["input_sha256"],
+        "layout_sha256": metadata["layout_sha256"],
+        "t35_result_sha256": sha256_file(args.t35_result),
         "region": (
             metadata["region"]
             if args.normal_x_max == -0.2
@@ -294,6 +374,7 @@ def main() -> None:
     prepare_command.add_argument("--speed", type=float, default=0.1)
     analyze_command = commands.add_parser("analyze")
     analyze_command.add_argument("metadata", type=Path)
+    analyze_command.add_argument("t35_result", type=Path)
     analyze_command.add_argument("sample_output", type=Path)
     analyze_command.add_argument("summary", type=Path)
     analyze_command.add_argument("--normal-x-max", type=float, default=-0.2)

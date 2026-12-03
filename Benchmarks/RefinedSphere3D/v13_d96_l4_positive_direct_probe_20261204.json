@@ -1,0 +1,186 @@
+{
+  "status": "final_thin_package_preprocessed_and_static_contracts_passed",
+  "case": "Re250_D96_L4_sub5_thin_b4",
+  "failed_package": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-20261204/package",
+  "failed_package_complete": false,
+  "failed_preprocess_log_sha256": "70bfcf1e55ecde199c405e45ae142517fe4fc02f38c10d6c189a849e4974bfdb",
+  "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+  "source_snapshot_manifest_sha256": "916789d58140a4b85a1d906360a55146ef71ec4ba99d4321197dcb385f0364c5",
+  "probe": {
+    "command": "/tmp/lbm3d_l4_row_probe /tmp/lbm3d-p2-v13-d96-l4-thin-b4-20261204/package",
+    "source_sha256": "61a82747350b2538a9410d2b598ef601f98cbc6804dd2538516b2e94742d5a8e",
+    "binary_sha256": "fd64021eb2d082058d4ce8e8839093592749cdf987144fbc068d2e5eebafad7e",
+    "log_sha256": "cb567db1cc213d2abd2eb3b2f5562d6932e93563b5352747373b24875ab74191",
+    "method": "Rebuild five nearby producer boxes with production sphere mesh and Surfel geometry functions; use the failed package's FP64 fluid-cell records; merge 88 actual directional fragments; evaluate four reflected rows and their four thin direct successors."
+  },
+  "cell_volume": 0.001953125,
+  "cut_cell_distribution": {
+    "positive_cut_cells": 43256,
+    "minimum_positive_volume_approx": 4.85759495625e-13,
+    "cells_with_volume_fraction_below_1e-9": 48,
+    "cells_with_volume_fraction_below_1e-10": 0
+  },
+  "thin_direct_static_scan": {
+    "method": "From the failed package's complete static L4 Surfels snapshot, estimate direct volume as source fluid volume minus summed directional support; this is not the final transport-row audit.",
+    "command": "python3 /tmp/l4_thin_direct_scan.py",
+    "source_sha256": "ce0fa536a976363ef5f30beae0be7ace8cab39a9d86d0088e6c85932f9d25f26",
+    "log_sha256": "b5063d19914d0afc8dfab4ef9f8ad95c7b3cbe1b4d337ce78f613dfa04655776",
+    "source_snapshot_manifest_sha256": "916789d58140a4b85a1d906360a55146ef71ec4ba99d4321197dcb385f0364c5",
+    "target_cut_cells": 48,
+    "target_volume_fraction_min": 2.4870886175999586e-10,
+    "target_volume_fraction_max": 2.48708861760711e-10,
+    "direct_rows_with_support": 432,
+    "rows_with_reflected_support_candidates": 0,
+    "maximum_estimated_absolute_relative_residual": 0.00018914888321419648,
+    "estimated_rows_above_1e-4": 25,
+    "estimated_rows_above_5e-4": 0,
+    "estimated_rows_above_1e-3": 0
+  },
+  "thin_direct_rows": [
+    {
+      "target": [
+        734,
+        786,
+        740
+      ],
+      "q": 1,
+      "incoming": 4.858108273303463e-13,
+      "target_volume": 4.857594956255487e-13,
+      "residual": 5.1331704797618994e-17,
+      "relative_residual": 0.00010567308567280879,
+      "old_tolerance": 4.857594956255486e-19,
+      "new_tolerance": 4.440892098500626e-16
+    },
+    {
+      "target": [
+        734,
+        786,
+        795
+      ],
+      "q": 1,
+      "incoming": 4.857946727179763e-13,
+      "target_volume": 4.857594956259184e-13,
+      "residual": 3.5177092057918446e-17,
+      "relative_residual": 7.241668433592124e-05,
+      "old_tolerance": 4.857594956259183e-19,
+      "new_tolerance": 4.440892098500626e-16
+    },
+    {
+      "target": [
+        734,
+        749,
+        795
+      ],
+      "q": 7,
+      "incoming": 4.857457751999972e-13,
+      "target_volume": 4.857594956254864e-13,
+      "residual": -1.3720425489210194e-17,
+      "relative_residual": -2.824530577944367e-05,
+      "old_tolerance": 4.857594956254863e-19,
+      "new_tolerance": 4.440892098500626e-16
+    },
+    {
+      "target": [
+        734,
+        740,
+        749
+      ],
+      "q": 11,
+      "incoming": 4.857806865099512e-13,
+      "target_volume": 4.857594956254839e-13,
+      "residual": 2.1190884467347404e-17,
+      "relative_residual": 4.362423104063288e-05,
+      "old_tolerance": 4.857594956254838e-19,
+      "new_tolerance": 4.440892098500626e-16
+    }
+  ],
+  "corrected_reflected_row_residuals": [
+    {
+      "target": [
+        732,
+        786,
+        740
+      ],
+      "q": 2,
+      "residual": 1.0885389811754465e-16
+    },
+    {
+      "target": [
+        732,
+        786,
+        795
+      ],
+      "q": 2,
+      "residual": -2.883977778811442e-17
+    },
+    {
+      "target": [
+        732,
+        747,
+        795
+      ],
+      "q": 8,
+      "residual": 9.367506770274758e-17
+    },
+    {
+      "target": [
+        732,
+        740,
+        747
+      ],
+      "q": 12,
+      "residual": 9.367506770274758e-17
+    }
+  ],
+  "correction": {
+    "positive_direct": "Keep positive direct routes when the valid target has positive fluid volume. For a valid zero-fluid target only, conservatively absorb a positive subtraction tail into the largest reflected route when its volume and each first moment are bounded by min(1e-9*source_fluid, 1024*epsilon*cell_volume); an invalid L4 target or AA slot still fails.",
+    "row_tolerance": "For positive targets, min(1e-3*target_volume, max(131072*epsilon*target_volume, 1024*epsilon*cell_volume)); zero-volume targets still require zero incoming volume.",
+    "negative_controls": "The old abs(direct) rule fails the new two-target assertion; the old 1e-6 relative cap fails the measured thin-row assertion. A 0.09% thin-row discrepancy is accepted, 0.1% and 0.2% are rejected by this cell-volume floor, and a missing whole row is rejected. The zero-fluid callback retains mass with one reflected target for a 1e-13 voxel-scale tail; a 1e-12 tail exceeds the absolute bound and is rejected. A positive-fluid target continues to retain its thin direct route.",
+    "codec_contract": "Local and remote codec contracts passed with assertions active (-DNDEBUG -UNDEBUG).",
+    "codec_contract_binary_sha256": "768e123855acd5b2f145c7db4b5a689ba488f5d1379d992001920ade41e6b021",
+    "runtime_solver_binary_sha256": "98c18bcd5e761c33aab4be6d835768802b34316b2721893870d9c1aed9f1962d",
+    "runtime_refined_contract_binary_sha256": "583d5af66f5e167a39209e7b9753b12c1166f258b21d2b3e419337d71cd48b04"
+  },
+  "zero_fluid_tail_static_scan": {
+    "method": "Read complete L4 Surfels records from the second failed b4 package; sum source directional support volumes and centroid-derived first moments. This is a static preflight, not the final reflected-route audit.",
+    "source_case": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-positive-direct-20261204",
+    "source_preprocess_log_sha256": "bd1af27bf4a5fd9d1ef4367bb8f88f0868c0782cf0074d9ee7767dba685e1ab2",
+    "script_sha256": "87851d02f4010e91c26d3e29c006d0168dfde18edf4dc52a0ab02c544bf8a8c9",
+    "log_sha256": "a12f8111c9cbbab1f3483c6c04a80b9d80cbf98a1b1410b2c58fe890f486143b",
+    "support_groups": 558240,
+    "positive_direct_to_zero_fluid_target": 82490,
+    "over_volume_bound": 0,
+    "over_first_moment_bound": 0,
+    "max_positive_tail_volume": 2.1228678537266177e-16,
+    "sum_positive_tail_volume": 1.7516929967391574e-12,
+    "maximum_first_moment_to_bound_ratio": 0.4638671875,
+    "bound": "min(1e-9*source_fluid, 1024*epsilon*cell_volume) in volume and bound*cell_width for each first moment",
+    "count_note": "A prior volume-only scan reported 82491 due to floating summation order; the volume-plus-first-moment scan uses sorted Box IDs and is the documented count.",
+    "gradient_zero_neighbor_geometry_probe_sha256": "658c1abb1a1fa50d46dc91ba8ab6c2852e5d166c36e33537e3ff9beb46438245",
+    "gradient_zero_neighbor_geometry_log_sha256": "7b84d67e649e1196632b3b99416e389f471ae4bd9cf4c88e7ff0bc5019a54b65",
+    "unique_zero_gradient_neighbors": 41000,
+    "zero_gradient_neighbors_with_cut_intersection": 0
+  },
+  "previous_preprocess_retry": {
+    "case_directory": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-positive-direct-20261204",
+    "binary_sha256": "bea7162b0c89d33ce68d09032075f668c628b1ad932090e6be1cb6017ad96bb6",
+    "input_sha256": "eafe0ec656d0706f9c937086229b0b5710ed64fba197354e014e35fa53b91638",
+    "pid": 791616,
+    "status": "failed_target_zero_fluid_route_before_Complete"
+  },
+  "current_preprocess": {
+    "case_directory": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204",
+    "binary_sha256": "899df47f2109792a11844b364dcfcbac222fdebab5873033037fb1b9fa2855a4",
+    "input_sha256": "349d3692640cd58ed5bdbb045ad42a55e04b62e3acbd93e62a741eda25e40802",
+    "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+    "pid": 801512,
+    "status": "complete",
+    "launch_record": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/preprocess_launch.json",
+    "package_header_sha256": "f81fc781d7febb9ba4dd69610c4ef90e8be23fb930ed0f83471caec884ba67fc",
+    "package_complete_sha256": "e1583733269d02f209edf935a6211c29300ea4f17217a1a47d10bbf5fd9680e5",
+    "preprocess_log_sha256": "482a70b05bcada4898a3192b16d3ca61d45375a90996f5e9dd31b7fb71025822",
+    "support_audit": "v13_d96_l4_support_verified_20261204.json",
+    "distributed_package_contracts": "v13_d96_l4_package_contracts_20261204.json",
+    "target_row_residuals": "v13_d96_l4_target_row_residuals_20261204.json"
+  }
+}

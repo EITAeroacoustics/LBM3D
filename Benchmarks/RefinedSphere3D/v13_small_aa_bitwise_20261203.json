@@ -1,0 +1,39 @@
+{
+  "status": "structural_check_passed_physical_acceptance_pending",
+  "date": "2026-12-03",
+  "purpose": "V13 reflected-transport AA full-field bitwise check across MPI rank counts; this small sphere is not the Re=250 physical acceptance case.",
+  "case": {
+    "domain_cells": [32, 32, 32],
+    "levels": 4,
+    "cells_per_level": [32768, 32768, 32768, 32768],
+    "sphere_radius": 0.75,
+    "sphere_subdivisions": 2,
+    "initial_speed": 0.02,
+    "viscosity": 0.00012,
+    "inlet_outlet": true
+  },
+  "method": {
+    "steps": [0, 1, 2, 10],
+    "mpi_ranks_at_each_step": [1, 2, 4],
+    "field": "All valid cells of all four levels, 19 FP32 AA stored deviations per cell, in canonical level and cell order",
+    "field_bytes_per_run": 9961472,
+    "comparison": "SHA-256 of the complete field byte stream; three rank counts match at every step",
+    "run_count": 12
+  },
+  "field_sha256_by_step": {
+    "0": "cda9eee62f4d8fc52dbcb335e1e8ff40ccd36c156aae539a454667537fdebd94",
+    "1": "fb950ba5391d37f168653542f177cb2428ea6adc46b5c149c3a83f03e5875be5",
+    "2": "f44b3d580e66c42c2453c8c25b0080bd611aa0021eaf537a85ae654d8eccfa70",
+    "10": "166a62f653dd39ee57f53699a0519212aabb05daa99cb5ad3ff52104f6b11cb9"
+  },
+  "provenance": {
+    "source_commit": "3f93ce0180f794428d9edda6e4e312fbd32aa54f",
+    "solver_sha256": "fbabf9034c2962e807d2568381963e8569b21ee7da96f78b262eb70be43437de",
+    "preprocess_sha256": "6130b83be825e53649c0c9192a0b14faf9918f085c752f3b57bd1629a42b41b9",
+    "package_header_sha256": "85bba3719078b869cac5ed2274536d1abe29013da0eea1a7b36a862d516ae5e9",
+    "inputs_sha256": "5378e416535c8a246988daa7e428e06b5f630ddcb2a3fc5fa1a1286df3de3382",
+    "remote_report": "/tmp/lbm3d-p2-v13-small-20261203/runtime_bitwise/result.json",
+    "remote_report_sha256": "027e94a50b014e71d8baaf639883415019f946016854b9f561c1fb494aadf7ba",
+    "remote_logs": "/tmp/lbm3d-p2-v13-small-20261203/runtime_bitwise/step{0,1,2,10}_rank{1,2,4}.log"
+  }
+}

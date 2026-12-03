@@ -1,0 +1,272 @@
+{
+  "status": "trial_complete",
+  "role": "Re=250 physical diagnostic trial; no automatic physical acceptance",
+  "case": {
+    "package_version": "LBM3D_CASE_V13",
+    "reynolds": 250.0,
+    "speed": 0.1,
+    "diameter": 12.0,
+    "center": [
+      96.0,
+      96.0,
+      96.0
+    ],
+    "sphere_subdivisions": 5,
+    "wake_perturbation_amplitude": 0.01,
+    "viscosity": 0.0048000000000000004,
+    "domain_cells": [
+      192,
+      96,
+      96
+    ],
+    "level_cells": [
+      1769472,
+      105920,
+      224832,
+      132992,
+      389632
+    ]
+  },
+  "runtime": {
+    "ranks": 4,
+    "gpu_devices": "0,1,2,3",
+    "requested_coarse_steps": 1200,
+    "metrics_interval": 60,
+    "load_interval": 10,
+    "solver_wall_seconds": 2511.2902698469697
+  },
+  "evidence": {
+    "solver_sha256": "98c18bcd5e761c33aab4be6d835768802b34316b2721893870d9c1aed9f1962d",
+    "input_sha256": "349d3692640cd58ed5bdbb045ad42a55e04b62e3acbd93e62a741eda25e40802",
+    "package_header_sha256": "f81fc781d7febb9ba4dd69610c4ef90e8be23fb930ed0f83471caec884ba67fc",
+    "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+    "rerun_command": "python3 /tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/RefinedSphere3D/T35_re250_sparse.py /tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d /tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs /tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T35_t20_1200_20261204 --steps 1200 --ranks 4 --gpu-devices 0,1,2,3 --load-interval 10 --metrics-interval 60 --window-start-tstar 15 --sample-points-input /tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T36_l4_points.csv --export-center-plane --timeout 21600",
+    "sample_points_input_path": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T36_l4_points.csv",
+    "sample_points_input_sha256": "923e55473a634f38896775a0357b4cd44144c7339b1e1a1ac9f7d151479cfba6",
+    "solver_command": [
+      "mpirun",
+      "-np",
+      "4",
+      "python3",
+      "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+      "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d",
+      "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs",
+      "physics.nu=0.0048000000000000004",
+      "max_step=1200",
+      "lbm3d.wall_time_limit_s=0",
+      "lbm3d.progress_interval=120",
+      "lbm3d.metrics_interval=60",
+      "ibm.load_interval=10",
+      "amrex.the_arena_init_size=0",
+      "lbm3d.sample_plane_path=/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T35_t20_1200_20261204/center_y.vtk",
+      "lbm3d.sample_plane_axis=1",
+      "lbm3d.sample_plane_position=96",
+      "lbm3d.sample_points_input=/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T36_l4_points.csv",
+      "lbm3d.sample_points_output=/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T35_t20_1200_20261204/sample_points_output.csv"
+    ],
+    "solver_log_sha256": "6fccefda451590bd323267204276ddb46947027009b3c72a5527791c70919d5f",
+    "loads_csv_sha256": "4d65bdb9f5b1b505cb16ec6775f4e12584f963cdaa6d3efa478d9f6f94d1d585",
+    "center_plane_sha256": "c0c43d408797637356b08e4c4b5e68878e66c9c9166bc39948e9635bf83c5626",
+    "sample_points_output_path": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T35_t20_1200_20261204/sample_points_output.csv",
+    "sample_points_output_sha256": "2d9ab11c9e38dc52a3c1f08c012e636c3e7d2fd8028015b593c195c0830220a3"
+  },
+  "summary": {
+    "completed_coarse_steps": 1200,
+    "completed_tstar": 20.0,
+    "coarse_dt": 2.0,
+    "level_steps": [
+      1200,
+      2400,
+      4800,
+      9600,
+      19200
+    ],
+    "level_cells": [
+      1769472,
+      105920,
+      224832,
+      132992,
+      389632
+    ],
+    "final_fluid_volume": 14154872.55294142,
+    "final_fluid_mass": 14154662.66965026,
+    "first_sample_to_final_fluid_mass_relative_change": -1.4826179528174733e-05,
+    "fluid_mass_samples": [
+      {
+        "step": 1,
+        "tstar": 0.016666666666666666,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154872.532331623
+      },
+      {
+        "step": 60,
+        "tstar": 1.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154872.538683962
+      },
+      {
+        "step": 120,
+        "tstar": 2.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154690.851127608
+      },
+      {
+        "step": 180,
+        "tstar": 3.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154636.503563767
+      },
+      {
+        "step": 240,
+        "tstar": 4.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154733.712893117
+      },
+      {
+        "step": 300,
+        "tstar": 5.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154730.222701056
+      },
+      {
+        "step": 360,
+        "tstar": 6.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154726.051480997
+      },
+      {
+        "step": 420,
+        "tstar": 7.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154722.029495614
+      },
+      {
+        "step": 480,
+        "tstar": 8.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154718.509498406
+      },
+      {
+        "step": 540,
+        "tstar": 9.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154715.203180064
+      },
+      {
+        "step": 600,
+        "tstar": 10.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154711.355518103
+      },
+      {
+        "step": 660,
+        "tstar": 11.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154698.250767697
+      },
+      {
+        "step": 720,
+        "tstar": 12.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154693.043051064
+      },
+      {
+        "step": 780,
+        "tstar": 13.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154688.068878556
+      },
+      {
+        "step": 840,
+        "tstar": 14.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154683.547659388
+      },
+      {
+        "step": 900,
+        "tstar": 15.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154679.453460675
+      },
+      {
+        "step": 960,
+        "tstar": 16.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154675.605284171
+      },
+      {
+        "step": 1020,
+        "tstar": 17.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154672.059193796
+      },
+      {
+        "step": 1080,
+        "tstar": 18.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154668.639310794
+      },
+      {
+        "step": 1140,
+        "tstar": 19.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154665.441498272
+      },
+      {
+        "step": 1200,
+        "tstar": 20.0,
+        "fluid_volume": 14154872.55294142,
+        "fluid_mass": 14154662.66965026
+      }
+    ],
+    "final_composite_lattice_metrics": {
+      "step": 1200,
+      "tstar": 20.0,
+      "lattice_mass": 14155563.082737587,
+      "lattice_momentum": [
+        1415439.1072481195,
+        33.6743556766076,
+        -9.396615486423343e-05
+      ],
+      "lattice_kinetic": 70792.96035799899
+    },
+    "gpu_arena_mb_range": {
+      "allocated": [
+        633,
+        667
+      ],
+      "used": [
+        622,
+        657
+      ]
+    },
+    "window": {
+      "start_tstar": 15.0,
+      "end_tstar": 20.0,
+      "sample_count": 31,
+      "cd_mean": 0.7120637871579827,
+      "cd_std": 0.0037904135856893376,
+      "cd_half_window_difference": -0.0010754790173274076,
+      "cl_y_mean": -0.04386865217662309,
+      "cl_z_mean": -1.87824899219785e-09,
+      "cl_vector_mean_magnitude": 0.043868652176623134,
+      "cl_y_std": 0.003390491251291135,
+      "cl_z_std": 1.270954532254676e-07,
+      "cl_y_half_window_difference": -0.005334225518884961,
+      "cl_z_half_window_difference": 1.1673931253088763e-08
+    }
+  },
+  "center_plane": {
+    "cells": 29196,
+    "cells_per_level": {
+      "0": 17620,
+      "1": 1920,
+      "2": 4712,
+      "3": 1552,
+      "4": 3392
+    },
+    "sample_points": 4718592,
+    "mesh_points": 29959,
+    "bytes": 3934427
+  }
+}

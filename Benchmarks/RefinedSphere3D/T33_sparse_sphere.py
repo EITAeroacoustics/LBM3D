@@ -33,6 +33,11 @@ FLUID_MASS = re.compile(
     r"^LBM_IBM_MASS step=(\d+) fluid_volume=([^ ]+) fluid_mass=([^\n]+)$",
     re.M,
 )
+V13_TRANSPORT_CONTRACT = re.compile(
+    r"^V13_TRANSPORT_CONTRACT boxes=(\d+) sources=(\d+) targets=(\d+) "
+    r"gradients=(\d+) hash=([0-9a-f]+)$",
+    re.M,
+)
 
 
 def layout_counts(path: Path) -> list[int]:
@@ -48,13 +53,17 @@ def layout_counts(path: Path) -> list[int]:
                 raise ValueError("Sparse refinement layout contains an invalid box")
             counts[level] += (x1 - x0) * (y1 - y0) * (z1 - z0)
             boxes += 1
-    if level_count != 4 or boxes != box_count:
-        raise ValueError("Sparse sphere layout requires four levels and complete boxes")
+    if level_count not in (4, 5) or boxes != box_count:
+        raise ValueError("Sparse sphere layout requires four or five complete levels")
     return counts
 
 
 def input_text(
-    package: Path, layout: Path, subdivisions: int, reflected_transport: bool = False
+    package: Path,
+    layout: Path,
+    subdivisions: int,
+    reflected_transport: bool = False,
+    level_count: int = 4,
 ) -> str:
     source = "\n".join(
         (
@@ -65,7 +74,7 @@ def input_text(
             "amr.max_level = 0",
             "amr.blocking_factor = 2",
             "amr.max_grid_size = 32",
-            "refinement.n_levels = 4",
+            f"refinement.n_levels = {level_count}",
             f"refinement.layout_file = {layout}",
             "case.kind = sphere_static",
             "sphere.radius = 6",
@@ -94,6 +103,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--layout-file", type=Path, default=DEFAULT_LAYOUT)
     parser.add_argument("--package-contract", type=Path)
+    parser.add_argument("--transport-package-contract", type=Path)
     parser.add_argument("--steps", type=int, default=10)
     parser.add_argument("--ranks", type=int, default=4)
     parser.add_argument("--gpu-devices")
@@ -117,6 +127,8 @@ def main() -> None:
 
     layout = args.layout_file.resolve(strict=True)
     expected_cells = layout_counts(layout)
+    if len(expected_cells) != 4:
+        parser.error("T33 creates only the reviewed four-level case; use T38 for L4")
     gpu_devices = args.gpu_devices or ",".join(map(str, range(args.ranks)))
     if len(gpu_devices.split(",")) != args.ranks:
         parser.error("--gpu-devices must list one device per rank")
@@ -125,6 +137,17 @@ def main() -> None:
     package_contract = (
         args.package_contract.resolve(strict=True) if args.package_contract else None
     )
+    transport_contract = (
+        args.transport_package_contract.resolve(strict=True)
+        if args.transport_package_contract
+        else None
+    )
+    if args.reflected_transport and (
+        package_contract is None or transport_contract is None
+    ):
+        parser.error("V13 requires --package-contract and --transport-package-contract")
+    if not args.reflected_transport and transport_contract is not None:
+        parser.error("--transport-package-contract requires --reflected-transport")
     if package_contract and args.gpu_devices and len(gpu_devices.split(",")) < 4:
         parser.error("--package-contract needs four GPU IDs in --gpu-devices")
     reference_solid_volume = None
@@ -167,6 +190,10 @@ def main() -> None:
         "preprocess_sha256": sha256_file(preprocess),
         "solver_sha256": sha256_file(solver),
     }
+    if package_contract is not None:
+        report["package_contract_sha256"] = sha256_file(package_contract)
+    if transport_contract is not None:
+        report["transport_package_contract_sha256"] = sha256_file(transport_contract)
     if reference_solid_volume is not None:
         report["reference_solid_volume"] = reference_solid_volume
     result_path = args.output / "result.json"
@@ -338,6 +365,60 @@ def main() -> None:
                         )
                     report["package_contract_solid_volumes"] = volumes
                     report["package_contract_levels"] = level_records[0]
+                if transport_contract:
+                    transport_records = []
+                    for rank_count in (1, 2, 4):
+                        contract_env = env.copy()
+                        contract_env["LBM_GPU_MAP"] = ",".join(
+                            contract_devices[:rank_count]
+                        )
+                        contract_log = (
+                            args.output / f"transport_contract_{rank_count}.log"
+                        )
+                        contract_command = [
+                            args.mpirun,
+                            "-np",
+                            str(rank_count),
+                            "python3",
+                            str(RANK_WRAPPER),
+                            str(transport_contract),
+                            str(input_path),
+                        ]
+                        with contract_log.open("w") as output:
+                            completed = subprocess.run(
+                                contract_command,
+                                env=contract_env,
+                                stdout=output,
+                                stderr=subprocess.STDOUT,
+                                timeout=args.timeout,
+                                check=False,
+                            )
+                        match = V13_TRANSPORT_CONTRACT.search(
+                            contract_log.read_text(errors="replace")
+                        )
+                        if completed.returncode or match is None:
+                            raise RuntimeError(
+                                f"V13 transport package contract failed with {rank_count} ranks"
+                            )
+                        record = {
+                            "boxes": int(match.group(1)),
+                            "sources": int(match.group(2)),
+                            "targets": int(match.group(3)),
+                            "gradients": int(match.group(4)),
+                            "hash": match.group(5),
+                        }
+                        if any(
+                            record[key] <= 0 for key in ("boxes", "sources", "targets")
+                        ):
+                            raise ValueError("V13 transport package is empty")
+                        transport_records.append(record)
+                    if any(
+                        record != transport_records[0]
+                        for record in transport_records[1:]
+                    ):
+                        raise ValueError("V13 transport package changes with MPI ranks")
+                    report["transport_package_contract"] = transport_records[0]
+                    report["transport_package_contract_ranks"] = [1, 2, 4]
                 save()
 
         log = (args.output / "solver.log").read_text(errors="replace")

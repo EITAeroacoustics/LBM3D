@@ -1,0 +1,48 @@
+{
+  "status": "interface_sensitivity_gate_failed",
+  "role": "D48 L3 outer-interface A/B physical sensitivity; no P2 acceptance",
+  "solver_sha256": "be808dd1b0737ac69a870063f94c7360026615733da384d966be25a8c8140d92",
+  "window": {
+    "start_tstar": 100.0,
+    "end_tstar": 150.0,
+    "sample_count": 301
+  },
+  "comparison": {
+    "cd_mean": {
+      "A": 0.7127795372589026,
+      "B": 0.7110650556715714,
+      "B_minus_A_relative": -0.002405346250433223,
+      "absolute_limit": 0.01,
+      "passes": true
+    },
+    "cl_vector_mean_magnitude": {
+      "A": 0.05619479902724473,
+      "B": 0.0611874351391951,
+      "B_minus_A_relative": 0.08884516358052647,
+      "absolute_limit": 0.03,
+      "passes": false
+    }
+  },
+  "nearwall": {
+    "A": {
+      "cut_cells": 3936,
+      "negative_count": 0,
+      "paired_inversion_count": 0,
+      "minimum_tangent_speed_over_u": 0.0018047473664016896,
+      "package_header_sha256": "66c71578f57fe7d625de67c2532a15136ec156c4ed6e7bc3405e48e4e2d72faa"
+    },
+    "B": {
+      "cut_cells": 3936,
+      "negative_count": 0,
+      "paired_inversion_count": 0,
+      "minimum_tangent_speed_over_u": 0.0018215429128196875,
+      "package_header_sha256": "73f3ab8b76adb8fb8e4b7f4bb116b4e89d64f5b399841899f029b876a04c5c8e"
+    }
+  },
+  "B_center_plane": {
+    "local_path": "/Users/hanbo/Downloads/LBM3D_Re250_V13_D48_outer_interface_B_tstar150_center_y_actual_grid.vtk",
+    "bytes": 4067314,
+    "sha256": "886e3883a5c14fcee5888d27d2238d8b71fce23be10f07ee72bd995068f535a0"
+  },
+  "interpretation": "Both long runs show plausible DNS scalar values, but B changes the lift magnitude by more than the 3% interface-sensitivity gate; geometric/interface uncertainty remains unresolved."
+}

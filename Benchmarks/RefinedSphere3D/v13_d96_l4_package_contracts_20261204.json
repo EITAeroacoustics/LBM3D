@@ -1,0 +1,112 @@
+{
+  "status": "passed",
+  "started_utc": "2026-12-03T19:51:43.959035+00:00",
+  "package_header_sha256": "f81fc781d7febb9ba4dd69610c4ef90e8be23fb930ed0f83471caec884ba67fc",
+  "input_sha256": "349d3692640cd58ed5bdbb045ad42a55e04b62e3acbd93e62a741eda25e40802",
+  "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+  "runs": [
+    {
+      "kind": "refinement",
+      "ranks": 1,
+      "command": [
+        "mpirun",
+        "-np",
+        "1",
+        "python3",
+        "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d_refinement_package_contract",
+        "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs"
+      ],
+      "binary_sha256": "c978cdc22b9797a74421eb9144e33d191554c9d8d68c198d4b18e959887fba70",
+      "log": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/package_contracts/refinement-rank1.log",
+      "log_sha256": "cc4990e12bfd4ce177450da02d09bc195be9040f49ac52941757f2603c3d5835",
+      "marker": "REFINEMENT_PACKAGE_PASS ranks=1 levels=5 level0_cells=1769472 level0_macro_hash=917e098e2015dd20 level0_fluid_cells=0 level0_solid_volume=0 level1_cells=105920 level1_macro_hash=da16f03921ba24d8 level1_fluid_cells=56 level1_solid_volume=56 level2_cells=224832 level2_macro_hash=8744d77cc15ab7e8 level2_fluid_cells=2472 level2_solid_volume=309 level3_cells=132992 level3_macro_hash=155bb7cc9eb01320 level3_fluid_cells=15040 level3_solid_volume=235 level4_cells=389632 level4_macro_hash=71fcbc228a2a7b00 level4_fluid_cells=177224 level4_solid_volume=303.4470585808221 surfel_level=4 surfel_directions=888816 surfel_fluid_cells=194792 composite_solid_volume=903.44705858082216"
+    },
+    {
+      "kind": "refinement",
+      "ranks": 2,
+      "command": [
+        "mpirun",
+        "-np",
+        "2",
+        "python3",
+        "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d_refinement_package_contract",
+        "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs"
+      ],
+      "binary_sha256": "c978cdc22b9797a74421eb9144e33d191554c9d8d68c198d4b18e959887fba70",
+      "log": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/package_contracts/refinement-rank2.log",
+      "log_sha256": "54dd3702adc00da09d52c4a7a04d205b017f83094d58193eab21c88f9c2bf371",
+      "marker": "REFINEMENT_PACKAGE_PASS ranks=2 levels=5 level0_cells=1769472 level0_macro_hash=917e098e2015dd20 level0_fluid_cells=0 level0_solid_volume=0 level1_cells=105920 level1_macro_hash=da16f03921ba24d8 level1_fluid_cells=56 level1_solid_volume=56 level2_cells=224832 level2_macro_hash=8744d77cc15ab7e8 level2_fluid_cells=2472 level2_solid_volume=309 level3_cells=132992 level3_macro_hash=155bb7cc9eb01320 level3_fluid_cells=15040 level3_solid_volume=235 level4_cells=389632 level4_macro_hash=71fcbc228a2a7b00 level4_fluid_cells=177224 level4_solid_volume=303.44705858082261 surfel_level=4 surfel_directions=888816 surfel_fluid_cells=194792 composite_solid_volume=903.44705858082261"
+    },
+    {
+      "kind": "refinement",
+      "ranks": 4,
+      "command": [
+        "mpirun",
+        "-np",
+        "4",
+        "python3",
+        "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d_refinement_package_contract",
+        "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs"
+      ],
+      "binary_sha256": "c978cdc22b9797a74421eb9144e33d191554c9d8d68c198d4b18e959887fba70",
+      "log": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/package_contracts/refinement-rank4.log",
+      "log_sha256": "4b48f15f91bfa59373426461981c7c4e78861ac677db31f7113c34df413feb4f",
+      "marker": "REFINEMENT_PACKAGE_PASS ranks=4 levels=5 level0_cells=1769472 level0_macro_hash=917e098e2015dd20 level0_fluid_cells=0 level0_solid_volume=0 level1_cells=105920 level1_macro_hash=da16f03921ba24d8 level1_fluid_cells=56 level1_solid_volume=56 level2_cells=224832 level2_macro_hash=8744d77cc15ab7e8 level2_fluid_cells=2472 level2_solid_volume=309 level3_cells=132992 level3_macro_hash=155bb7cc9eb01320 level3_fluid_cells=15040 level3_solid_volume=235 level4_cells=389632 level4_macro_hash=71fcbc228a2a7b00 level4_fluid_cells=177224 level4_solid_volume=303.44705858081863 surfel_level=4 surfel_directions=888816 surfel_fluid_cells=194792 composite_solid_volume=903.44705858081863"
+    },
+    {
+      "kind": "transport",
+      "ranks": 1,
+      "command": [
+        "mpirun",
+        "-np",
+        "1",
+        "python3",
+        "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d_reflected_transport_distributed_contract",
+        "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs"
+      ],
+      "binary_sha256": "8d85bda0559d9cc562e3ba560c30a1558e3ec8853d51641a4e74c7069a6d5b8a",
+      "log": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/package_contracts/transport-rank1.log",
+      "log_sha256": "45fb0c7c536bf511bf31b0e3b513ad7d2f438661cf9f4f9d7de99b710af89563",
+      "marker": "V13_TRANSPORT_CONTRACT boxes=637 sources=558240 targets=2394868 gradients=82600 hash=3f26befb40f1157a"
+    },
+    {
+      "kind": "transport",
+      "ranks": 2,
+      "command": [
+        "mpirun",
+        "-np",
+        "2",
+        "python3",
+        "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d_reflected_transport_distributed_contract",
+        "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs"
+      ],
+      "binary_sha256": "8d85bda0559d9cc562e3ba560c30a1558e3ec8853d51641a4e74c7069a6d5b8a",
+      "log": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/package_contracts/transport-rank2.log",
+      "log_sha256": "940467f8f4e33932f646b3fd4a621e427ff3e3b76de06a4006ff220f6ce84a6d",
+      "marker": "V13_TRANSPORT_CONTRACT boxes=637 sources=558240 targets=2394868 gradients=82600 hash=3f26befb40f1157a"
+    },
+    {
+      "kind": "transport",
+      "ranks": 4,
+      "command": [
+        "mpirun",
+        "-np",
+        "4",
+        "python3",
+        "/tmp/lbm3d-p2-v13-l4-validation-src-20261204/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-p2-v13-l4-validation-build-20261204/lbm3d_reflected_transport_distributed_contract",
+        "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/inputs"
+      ],
+      "binary_sha256": "8d85bda0559d9cc562e3ba560c30a1558e3ec8853d51641a4e74c7069a6d5b8a",
+      "log": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/package_contracts/transport-rank4.log",
+      "log_sha256": "1d5e26ef1991ecb6715e91de558da8ac4f558b1d3507e5600eba93d54073b14a",
+      "marker": "V13_TRANSPORT_CONTRACT boxes=637 sources=558240 targets=2394868 gradients=82600 hash=3f26befb40f1157a"
+    }
+  ],
+  "completed_utc": "2026-12-03T19:52:55.355913+00:00"
+}

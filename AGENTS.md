@@ -10,9 +10,9 @@
 - 诊断读取物理 `f_q` 或格点宏观量时使用核心的 `PhysicalPopulationReader`；案例不自行解释 AA 存储分量或 FP32 偏差编码。`DistributionState()` 只提供归约容器，不代表物理方向。
 - 前处理案例通过 `PreprocessCase` 和 `InitialMacroWriter` 生成四分量初态；独立求解器案例通过 `CaseDefinition` 和 `InitialStateWriter` 提供初始状态、逐面边界条件与可选的均匀体积力密度。核心负责平衡态生成、存储编码、Guo 力项、AA 单步推进、Halo 和域外边界；`Driver` 负责运行控制。有力时宏观速度按半步冲量修正。支持周期面与静止无滑移壁面组合；x-low 远场速度特征入口、x-high 固定密度出口且 y/z 周期是尚未物理验收的开发路径。每个轴上的周期面必须成对，且与 AMReX `geometry.is_periodic` 输入一致。
 - 默认构建只有 `lbm3d_preprocess` 与 `lbm3d` 两个生产程序。均匀场前处理入口始终可用；TGV、方管和球体开发案例可选择编入前处理程序。普通案例脚本调用这两个程序；局部加密验证另显式构建测试目标，不构建专用生产案例入口。案例物理判据在脚本中应用；求解器运行适配层提供按需指标、紧凑摘要与截面采样。固定步窗计时和测试 FIFO 字节流只在 `LBM_ENABLE_TEST_HOOKS=ON` 的验证构建中启用，生产构建默认关闭。
-- V4 案例包的 `Header` 是网格、几何与单位约定的唯一运行来源，统一采用 `dimensionless`；V6 增加按块保存的 Surfel 静态记录，V7 增加入口速度、出口密度及是否包含 Surfel 的标志；V8 增加开边界缓冲层的显式宽度；V10 保存固定 2:1 嵌套层级和逐层四分量宏观初态；V11 在最细层保存 Surfel 记录和所属层编号；V12 支持稀疏矩形块层级，并按层保存有效区的稀疏流体体积与质心记录。V6/V7/V8 的 Surfel 是单层开发路径，V11/V12 为固定多层开发路径，均未完成球体物理验收。案例包写入接口检查初态，分层包逐层生成、写入并释放暂存场；所有文件写完后才写 `Complete`。`CaseIO` 解释包内几何和推荐映射，求解器入口分布式读取初态，再将显式 `Geometry`、`AmrInfo` 和内存初态交给核心；Surfel 求解经过独立模块和问题无关的单步修正接口。求解器运行时必须显式传入无量纲 `physics.nu`；停止条件和诊断来自运行输入。
+- V4 案例包的 `Header` 是网格、几何与单位约定的唯一运行来源，统一采用 `dimensionless`；V6 增加按块保存的 Surfel 静态记录，V7 增加入口速度、出口密度及是否包含 Surfel 的标志；V8 增加开边界缓冲层的显式宽度；V10 保存固定 2:1 嵌套层级和逐层四分量宏观初态；V11 在最细层保存 Surfel 记录和所属层编号；V12 支持稀疏矩形块层级，并按层保存有效区的稀疏流体体积与质心记录；V13 按块保存固定凸体的反射目标输运计划。V6/V7/V8 的 Surfel 是单层开发路径，V11/V12/V13 为固定多层开发路径，均未完成球体物理验收。案例包写入接口检查初态，分层包逐层生成、写入并释放暂存场；所有文件写完后才写 `Complete`。`CaseIO` 解释包内几何和推荐映射，求解器入口分布式读取初态，再将显式 `Geometry`、`AmrInfo` 和内存初态交给核心；Surfel 求解经过独立模块和问题无关的单步修正接口。求解器运行时必须显式传入无量纲 `physics.nu`；停止条件和诊断来自运行输入。
 - `Driver` 和 `RefinedDriver` 仅负责问题无关的初始化、推进、停止条件和步数进度；多层递归每个父步包含两个子步。不强制全局质量归约；质量及其容差由需要该诊断的案例或测试决定。
-- 同层通信使用 `HaloExchange`，只交换所需方向的存储值；固定层间界面使用 `CoarseFineBoundary` 做逐方向守恒体积拆分／合并。域外静止壁面由 `WallBoundary`、x 向特征入口／固定密度出口由 `OpenBoundary` 在 Halo 完成后按 AA 奇偶步处理。V11/V12 仅在最细层执行 Surfel 修正；x-open/y,z 周期组合的 sponge 宽度按 L0 格数记录，细层不重复应用，首个细层 patch 与 L0 sponge 至少隔一粗格。当前没有 Pull、双缓冲、非均匀或随时间变化的体积源、动态重网格或 VLES；Surfel IBM、入口／出口以及 Surfel 与加密联合计算均未通过球体物理验收；不引入 CSoA 或旧输入兼容分支。
+- 同层通信使用 `HaloExchange`，只交换所需方向的存储值；固定层间界面使用 `CoarseFineBoundary` 做逐方向守恒体积拆分／合并。域外静止壁面由 `WallBoundary`、x 向特征入口／固定密度出口由 `OpenBoundary` 在 Halo 完成后按 AA 奇偶步处理。V11/V12/V13 仅在最细层执行 Surfel 修正；x-open/y,z 周期组合的 sponge 宽度按 L0 格数记录，细层不重复应用，首个细层 patch 与 L0 sponge 至少隔一粗格。当前没有 Pull、双缓冲、非均匀或随时间变化的体积源、动态重网格或 VLES；Surfel IBM、入口／出口以及 Surfel 与加密联合计算均未通过球体物理验收；不引入 CSoA 或旧输入兼容分支。
 - TGV 容量与 SquareDuctScaling 脚本默认 `max_grid_size=64`、`blocking_factor=8`；其他案例按各自输入设置。网格设置由前处理写入案例包。最大容量测试设 `amrex.the_arena_init_size=0`，修改分块参数时在测试记录中注明。
 - MPI 交换固定使用主机暂存，不保留 GPU-aware MPI 运行时分支。GPU 工作站使用系统 Open MPI（未开启 CUDA 支持）构建 AMReX 与 LBM3D；默认网格和扩展测试均以这套依赖为口径。
 - 当前不支持 AMReX MPI team 共享 FAB 配置；`HaloExchange` 只维护已验收的普通 MPI rank 路径，构建时遇到 `BL_USE_TEAM` 明确报错。
@@ -40,6 +40,8 @@
 
    V10 案例包、层间路由或 `RefinedDriver` 修改另用 `T27_fixed_refinement.py` 检查两层、`T28_four_level.py --structural-only` 检查四层 0／1／2／10／100 步的 1／2／4 卡逐字节一致和守恒，`T28_four_level.py --thin-only` 检查极薄补丁的结构正确性，`T30_four_level_physics.py` 对全细参考检查四层 64³ 的密度／速度、正性和复合守恒；`T29_four_level_resolution.py` 记录 16³→32³ 收敛趋势，T29/T30 相对比较使用同一构建的二进制。V11 最细层 Surfel、开边界或相关路由修改另用 `T31_refined_sphere_bits.py` 检查 0／1／2／10 粗步、1／2／4 rank 的全层 19 分量逐字节一致、复合质量、累计载荷和 V10 零 Surfel 回归，并重跑受影响的 T23／T24。T28 完整模式另记录每级面／棱／角的全细对照；16³ 四层 TGV 的密度物理门槛失败须保留在记录中，不把结构与位级通过写成该分辨率的物理精度通过。相邻层固定 2:1，每级子区距父边界至少两父格；V11 Surfel 支撑另需留在最细有效区内。不设统一最小层厚度，物理 patch 宽度按界面位置和载荷收敛确定。
 
-   V12 稀疏层级或 Surfel 流体记录修改另用 `T33_sparse_sphere.py` 检查分布式案例包、映射与固体体积，用 `T34_sparse_sphere_bits.py` 检查 0／1／2／10 粗步 × 1／2／4 rank 的整场 19 分量逐位一致。`T35_re250_sparse.py` 与 `T36_near_wall.py` 分别记录载荷和近壁速度，属于 Re=250 物理诊断，短程结果不等于物理验收。
+   V12 稀疏层级或 Surfel 流体记录修改另用 `T33_sparse_sphere.py` 检查分布式案例包、映射与固体体积，用 `T34_sparse_sphere_bits.py` 检查 0／1／2／10 粗步 × 1／2／4 rank 的整场 19 分量逐位一致。改动稀疏层间半步／整步时序时，另用 `T31_sparse_diagonal_gap.py` 检查一格虚拟缺口的对角方向到达时间、复合质量和 1／2／4 rank 全场逐位一致。`T35_re250_sparse.py` 与 `T36_near_wall.py` 分别记录载荷和近壁速度，属于 Re=250 物理诊断，短程结果不等于物理验收。
+
+   V13 反射输运修改另检查源格与目标格的体积、一阶矩闭合、碰撞后分布函数采样、GPU 反射目标归并及 AA 奇偶步唯一写入者；使用 V13 案例包重复 T33／T34 的分布式与整场逐位门槛。Re=250 长程载荷、近壁速度和网格／边界敏感性仍须按[球体物理验收协议](Benchmarks/RefinedSphere3D/ACCEPTANCE.md)独立判定，不能由小球或短程位级测试替代。
 
 数值错误、竞态、越界、目标工况内存不足、验收失败或无法解释的结果会阻断提交；容量搜索中预期的下一档 OOM 须明确记录。未运行的检查标为未运行。审查结论说明改动、证据和剩余限制，不把容量通过写成精度通过。

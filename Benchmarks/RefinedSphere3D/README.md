@@ -63,9 +63,11 @@ python3 Benchmarks/RefinedSphere3D/T33_sparse_sphere.py \
 
 `--package-contract` 让 1／2／4 个 MPI rank 分布式重读 V12 包，比较四层宏观场的逐格四分量位哈希、每层有效流体记录数及固体体积。默认五级球面剖分还与[既有 D48 几何体积](re250_d48_sub5_geometry_20261203.json) `903.4470585808224` 对照；终态复合流体体积也须给出同一固体体积。`--gpu-devices` 可指定四个 GPU 编号，例如 `0,1,2,3`。脚本保存输入、布局、案例包、各阶段日志和 `result.json`；选择 `--export-center-plane` 时还生成可在 ParaView 用 `cell_width` 查看实际粗细单元的 `center_y_actual_grid.vtk`。
 
+V13 使用 `--reflected-transport` 时，`--package-contract` 指向 `lbm3d_refinement_package_contract`，`--transport-package-contract` 指向 `lbm3d_reflected_transport_distributed_contract`。前者核对 1／2／4 rank 的四层初态、流体记录和固体体积，后者核对反射输运盒数、源列数、目标路由数及内容哈希，并在测试目标内部改变块到 rank 的映射再次读取。AA 结果的跨 rank 整场比较仍由 T34 完成。
+
 V12 通过 `VisMF` 按层分布式写入和读取四分量初态，按实际 BoxArray 重建覆盖关系；L0～L2 只保存未被子层覆盖的流体体积／质心记录，L3 保存 Surfel 方向与支持。推荐块映射仅在 rank 数及硬件签名匹配时使用，否则由 AMReX 重新分配。本路径是静态 2:1 分层、固定球面、x 向入口／出口和 y／z 周期边界的结构与短程数值试算；10 个粗步不能用于 Re=250 阻力、升力或尾迹验收，也不提供三维全场或精确 Restart。
 
-`T34_sparse_sphere_bits.py` 对 T33 已生成的 V12 包做 0／1／2／10 粗步、1／2／4 卡整场回归。它通过 FIFO 读取四层各盒有效区的 19 个 AA 存储分量，逐层计算 SHA-256 并比较不同 rank 的结果，同时检查子层步数、流体体积、质量与每步载荷；约 163 MB 的单次字节流只逐次处理，不保存全场文件。需要另行构建测试目标 `lbm3d_refined_surfel_contract`：
+`T34_sparse_sphere_bits.py` 默认对已生成的四层或五层 V12／V13 包做 0／1／2／10 粗步、1／2／4 卡整场回归。它通过 FIFO 读取各层有效区的 19 个 AA 存储分量，逐层计算 SHA-256 并比较不同 rank 的结果，同时检查子层步数、流体体积、质量与每步载荷；四层 D48 约 163 MB 的单次字节流只逐次处理，不保存全场文件。可用 `--steps 0 1 2` 先完成短程门槛，随后用 `--steps 10` 补齐余下三组；两份结果共同覆盖默认矩阵。需要另行构建测试目标 `lbm3d_refined_surfel_contract`：
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py \
@@ -87,9 +89,9 @@ python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py \
 
 [L3 迎风窄管实验布局](sphere_shell_wake_l1_l2_l3_front_layout.txt)同样保留原 L3 球壳和 L0～L2，仅在物理 `x=[84,88)`、`y/z=[90,102)` 增加 36,864 个 L3 格。它把球体迎风侧的局部 L3 界面从 `x=88` 移到 `x=84`，用于检查 T36 迎风切割格速度是否受该界面位置影响；球面几何和 Surfel 支撑保持不变。该布局也只是敏感性试验，不能由载荷变化直接推断壁面公式误差；案例包、多卡逐位及短程物理诊断结果见下文筛查记录。
 
-## T35：复用 V12 包的 Re=250 物理试算
+## T35：复用 V12／V13 包的 Re=250 物理试算
 
-`T35_re250_sparse.py` 只读取已完成的 V12 案例包和输入文件，不重新前处理或写出三维全场。它运行指定粗步数，在 `loads.csv` 保存逐次采样的阻力和两个横向升力系数，在 `result.json` 保存后期窗口统计、流体质量、哈希和完成状态。可选 `--export-center-plane` 在终态生成具有真实粗细单元的 ParaView 中心截面；`--measure-step-time` 另跑 10 步预热、50 步计时，要求启用测试钩子的构建，并保持载荷收集路径但不在计时窗输出载荷。脚本的 `trial_complete` 只表示计算和诊断完整，不自动宣称物理验收；物理判据见 [P2-IBM 球体物理验收协议](ACCEPTANCE.md)。
+`T35_re250_sparse.py` 只读取已完成的 V12 或 V13 案例包和输入文件，不重新前处理或写出三维全场。它运行指定粗步数，在 `loads.csv` 保存逐次采样的阻力和两个横向升力系数，在 `result.json` 保存后期窗口统计、流体质量、哈希和完成状态。可选 `--export-center-plane` 在终态生成具有真实粗细单元的 ParaView 中心截面；`--measure-step-time` 另跑 10 步预热、50 步计时，要求启用测试钩子的构建，并保持载荷收集路径但不在计时窗输出载荷。脚本的 `trial_complete` 只表示计算和诊断完整，不自动宣称物理验收；物理判据见 [P2-IBM 球体物理验收协议](ACCEPTANCE.md)。
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
@@ -98,7 +100,7 @@ python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
   --window-start-tstar 10
 ```
 
-当前 V12 包的粗层 `dt=2`、`U∞=0.1`、`D=12`，故 `t*=coarse_step/60`；上例只到 `t*=20`，用于观察演化，不能判定后期稳态。与既有单层 `t*=150` 试算对应的是 9000 个粗步。载荷采样会启用逐细步载荷归约，长程运行的时长应使用同样启用载荷的短窗计时估算，不能直接采用 `ibm.load_interval=0` 的性能数据。Re=250 的误差与敏感性门槛见 [验收协议](ACCEPTANCE.md)；域尺寸、粗细界面、网格和球面剖分尚未完成物理验收。
+当前基准布局的粗层 `dt=2`、`U∞=0.1`、`D=12`，故 `t*=coarse_step/60`；上例只到 `t*=20`，用于观察演化，不能判定后期稳态。9000 个粗步对应 `t*=150`，V12 已完成这项长程试算，结果见下文。载荷采样会启用逐细步载荷归约，长程运行的时长应使用同样启用载荷的短窗计时估算，不能直接采用 `ibm.load_interval=0` 的性能数据。Re=250 的误差与敏感性门槛见 [验收协议](ACCEPTANCE.md)；域尺寸、粗细界面、网格和球面剖分尚未完成物理验收。
 
 `T37_re250_load_plot.py` 将 T35 的 `loads.csv` 绘为阻力系数及横向升力模长随 `t*` 的诊断曲线；参考线由命令行显式给出，短程曲线不作为物理验收：
 
@@ -113,12 +115,65 @@ python3 Benchmarks/RefinedSphere3D/T37_re250_load_plot.py \
 [2026-12-03 P2-IBM 短程筛查记录](v12_p2_re250_screen_20261203.json)保存两个尾流候选的 0／1／2／10 粗步、1／2／4 卡整场逐位门槛，以及原薄壳与延长 L1/L2 布局在 `t*=3–5` 的 Re=250 载荷与迎风面近壁速度分组。后者的平均 `C_D` 分别为 0.79472 和 0.79357，薄切割格反向切向速度的数量几乎不变。该窗口仍处于启动瞬态；更换布局也改变初始扰动在网格上的采样，不能单凭该差值判断界面误差或物理精度。记录还给出含载荷收集时的四卡纯推进对照，以及拷至 Mac 的真实分层中心截面 VTK 路径。
 延长 L1/L2 的试算另推进至 `t*=20`，`t*=15–20` 的平均 `C_D=0.72806`、横向载荷模长 `0.03820`；近壁反向速度仍在，流场仍处演化阶段，中心截面 VTK 和完整诊断见同一记录。
 同一 V12 冻结源码的四卡长程试算已推进至 `t*=150`：[完整验收记录](v12_re250_t150_long_run_20261203.json)包含重跑命令、哈希和各项门槛。`t*=100–150` 的平均 `C_D=0.72767`，与参考值相差 3.80%，通过 5% 门槛；平均升力向量模长 `C_L=0.05094`，偏低 13.66%，未过 10% 门槛。迎风附着区 `α≥0.01` 的负切向速度占流体体积 10.41%，未过 1% 门槛。该次运行完成但 **Re=250 物理验收未通过**；网格、球面、界面和外边界敏感性仍待实施。终态实际分层中心截面 VTK 已导出至本机，路径和校验值见记录。
+
 仅向下游延长 L3 的候选通过了案例包及 0／1／2／10 粗步 × 1／2／4 卡逐位门槛；其 `t*=3–5` 平均 `C_D=0.79370`，对照原 L3 布局的 `0.79357`，迎风面近壁分组几乎不变，因此该短程试验不构成物理放行。
 仅向上游延长 L3 的候选也通过同一逐位门槛，`t*=3–5` 平均 `C_D=0.79418`；在两种布局的同一 1,704 个迎风切割格中，728 格的切向速度为负，占这些格的流体体积约 9.05%，说明只移动 x 向前界面尚未消除这一近壁现象。
 
+## V13：反射目标输运候选
+
+V13 在 V12 稀疏球壳上增加固定凸体的反射目标输运计划；前处理按块保存源支撑分区、目标行和梯度系数，求解器在 GPU 上使用碰撞后物理分布函数生成反射贡献与载荷，并写回 AA 目标槽。`T33_sparse_sphere.py --reflected-transport` 选择这一路线；不加此选项仍生成历史 V12 包。T34／T35／T36 根据包头读取 V12 或 V13，现有 V12 记录不因加入 V13 而改变。
+
+[V13 小球逐位记录](v13_small_aa_bitwise_20261203.json)覆盖 32³ 粗层、四层各 32³ 格、半径 0.75 的开发案例：0／1／2／10 粗步 × 1／2／4 rank 共 12 次，四层有效区全部 19 个 FP32 AA 存储分量在相同步数的不同 rank 数下具有相同的整场 SHA-256。D48 基准球壳的 V13 包已生成，几何闭合容差的扫描依据见[记录](v13_d48_geometry_tolerance_20261203.json)；关闭载荷诊断时，0／1／2／10 粗步 × 1／2／4 rank 的整场逐位比较也已[通过](v13_d48_aa_bitwise_noloads_20261203.json)。启用载荷的账本在第 3 粗步出现可重复的质量残差，详见[定位记录](v13_d48_ledger_probe_20261203.json)。这些均是层间时序修复前的定位资料。
+
+[FP64 界面通量诊断](v13_d48_interface_flux_diagnostic_20261204.json)显示 L3 单步原始质量、界面进出通量和 IBM 实际写回的残差小于 `1e-12`，L2 壳层总质量残差在 IBM 扰动后高于无 IBM 控制组。将 L3 外界面移远的三粗步对照使复合流体质量变化缩小约 465 倍，但原始复合质量和壳层残差仍变化；外边界质量项远小于该残差。这些修复前短诊断帮助定位了 `FillFineHalfStep` 中过早使用 `first(s)` 的层间时序错误，不能代替修复版长程验收。
+
+V13 球体按[球体物理验收协议](ACCEPTANCE.md)先完成 Re=250 的账本、长程载荷和各项敏感性；通过后再分别验收 Re=100 和 Re=300。D32／D64 和域尺寸生成器可加 `--reflected-transport` 生成 V13 输入，但生成布局不等于该工况已通过 GPU 包、逐位或物理门槛。
+
+以下是修复层间 `half-step reentry` 时序之前的历史诊断，不作为修复版的网格收敛或物理验收数据：[V13 D48 的 `t*=150` 长程记录](v13_d48_t150_trial_20261204.json)在固定后期窗口得到 `C_D=0.71649`（相对参考 +2.21%）和 `C_L=0.04665`（−20.94%）；两个半窗的均值差很小。[同期近壁诊断](v13_d48_t150_nearwall_20261204.json)中 `α≥0.01` 的 3936 个迎风切割格没有负切向速度。
+
+修复版默认混合精度 D48 的[带载荷短程逐位记录](v13_d48_reentry_fixed_aa_bitwise_20261204.json)已通过 0／1／2／10 粗步 × 1／2／4 rank 的 12 次运行，19 个存储分量在相同步数下整场逐位一致；最大质量账本残差为 `0.00596662`，低于该门槛约 `0.01415`。[修复版 `t*=150` 长程记录](v13_d48_reentry_fixed_t150_trial_20261204.json)在固定后期窗口 `t*=100–150` 得到 `C_D=0.7127795373`（相对参考 +1.680%）和 `C_L=0.0561947990`（−4.755%）；[同期近壁诊断](v13_d48_reentry_fixed_t150_nearwall_20261204.json)的 3936 个迎风切割格负切向速度流体体积为零。这些 D48 载荷、近壁和短程门槛均通过；网格、球面剖分、粗细界面和域边界敏感性尚未完成，因此 P2-IBM 的 Re=250 物理验收仍未放行。
+
+[修复版 D48 外层界面 A／B 对照](v13_d48_outer_interface_ab_reentry_fixed_t150_20261204.json)在同一 `t*=100–150` 窗口得到：移动 L3 外层界面后，`C_D` 相对 A 变化 −0.24%，通过 1% 门槛；`C_L` 变化 +8.88%，超过 3% 门槛。A／B 的 3936 个迎风切割格均无负切向速度，B 的[长程载荷](v13_d48_outer_interface_b_reentry_fixed_t150_trial_20261204.json)和[近壁记录](v13_d48_outer_interface_b_reentry_fixed_t150_nearwall_20261204.json)已保存。原始载荷接近 DNS 并不表示界面敏感性已通过；改变补丁时初始扰动的离散采样也可能变化，须继续分离来源并复测。B 的实际分层中心截面 VTK 路径及 SHA-256 在对照记录中。
+
+`T38_l4_surface_shell.py` 在原 D48 稀疏布局内增加球面 L4 薄壳，使球径由 48 个 L3 格提高到 96 个 L4 格。初始 `--support-band 0.375` 宽壳的 L4 有 481,792 格，仅用于生成完整静态 Surfel 支撑快照；该次前处理未写出 `Complete`，不能作为求解案例包。从快照提取实际切割格和源支撑、再向内外留两格三维守护带，得到 4 格对齐薄壳：L4 有 389,632 格、637 个盒，L3 补 768 格，L3 原有球内空洞保留。2,054 条采样射线的最小内／外厚度为 3／3.75 个 L4 格；盒对齐后局部最远格心延伸到球面内／外 9.21／10.35 格，因此“两格”指真实支撑之外的守护带，不是整圈壳层恰好两格。最终[五层布局](sphere_surface_l4_thin_layout.txt)已作为 43 KB 文本固定入库，SHA-256 为 `1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d`；重新生成案例不依赖那份失败快照。冻结布局能重建相同几何，但新案例目录会改变 `inputs` 中的绝对包路径及其 SHA；必须重新前处理和验证，不能把旧包的逐位记录直接视为新路径的重跑证据。生成器的中心截面 VTK 只显示网格层级，不是计算流场。五层案例包、逐位测试及物理结果须分别完成后才记为通过。
+
+在 GPU 工作站生成 L4 输入，使包和布局的绝对路径指向工作站。以下命令依次生成案例、前处理、检查 0／1／2／10 粗步 × 1／2／4 rank 的整场逐位一致性、准备近壁采样、计算至 `t*=20` 并导出真实分层流场截面：
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T38_l4_surface_shell.py /path/to/l4-case \
+  --frozen-layout
+LBM_GPU_MAP=0,1,2,3 mpirun -np 4 python3 Benchmarks/TGV3D/rank_gpu.py \
+  /path/to/lbm3d_preprocess /path/to/l4-case/inputs
+python3 Benchmarks/RefinedSphere3D/T39_l4_package_support.py \
+  /path/to/l4-case/package /path/to/l4-case/refinement_layout.txt \
+  /path/to/l4-support-report.json --block-edge 4
+python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py \
+  /path/to/lbm3d_refined_surfel_contract /path/to/l4-case/inputs \
+  /path/to/l4-bitwise-run \
+  --reviewed-layout /path/to/l4-case/refinement_layout.txt
+python3 Benchmarks/RefinedSphere3D/T36_near_wall.py prepare \
+  /path/to/l4-case/package /path/to/l4-points.csv /path/to/l4-nearwall.json \
+  --cell-width 0.125
+python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
+  /path/to/lbm3d /path/to/l4-case/inputs /path/to/l4-t20-run \
+  --steps 1200 --ranks 4 --load-interval 10 --metrics-interval 60 \
+  --window-start-tstar 15 --sample-points-input /path/to/l4-points.csv \
+  --export-center-plane
+python3 Benchmarks/RefinedSphere3D/T36_near_wall.py analyze \
+  /path/to/l4-nearwall.json /path/to/l4-t20-run/result.json \
+  /path/to/l4-t20-run/sample_points_output.csv \
+  /path/to/l4-nearwall-summary.json
+```
+
+本轮原始薄布局来自一次失败前处理留下的静态快照；其包未写出 `Complete`。复核该次生成包的来源时，可给 `T39` 追加 `--source-snapshot /path/to/l4-surfel-snapshot/package`，同时比较源与最终包的切格和支撑集合。常规复现使用上述冻结布局，`T39` 检查最终包的 L4 有效区与两格守护带覆盖源、目标、AA 槽和切割格；两种检查均不证明 Surfel 法向、体积和力臂逐位相同，也不代替物理验收。本轮五层包已写出 `Complete`，[T39 支撑审计](v13_d96_l4_support_verified_20261204.json)通过：L4 389,632 格、637 盒，L0～L3 有效切格为零，源快照与最终包的切格、守护中心集合相同；[1／2／4 rank 包合同](v13_d96_l4_package_contracts_20261204.json)也通过。[只读目标行复核](v13_d96_l4_target_row_residuals_20261204.json)覆盖 3,361,080 行，没有超出有界容差的行；流体体积分数至少 0.01 的目标行最大相对残差为 `8.22e-12`，最薄的 864 行最大相对残差为 `1.89e-4`。这只是静态体积账本，不是流场精度证明。L4 带载荷短程逐位门槛由 [0／1／2 步记录](v13_d96_l4_aa_bitwise_012_20261204.json)和[10 步记录](v13_d96_l4_aa_bitwise_10_20261204.json)共同覆盖 12 次运行；同一步数下，1／2／4 rank 的五层有效区 19 个存储分量整场 SHA 一致，最大质量账本残差 `0.00596651`。长程载荷和物理精度仍待验收。`T35 --export-center-plane` 生成含宏观场的 `center_y_actual_grid.vtk`；生成器的 `surface_shell_center_y.vtk` 仅含网格。
+
+[L4 `t*=1` 四卡短程记录](v13_d96_l4_t1_trial_20261204.json)完成 60 个粗步并输出真实分层中心截面；前 10 步预热、后 50 步纯推进的含载荷耗时为 `2.0114 s/粗步`。按这一早期短窗估算，`t*=20` 的 1200 步约需 40.2 分钟、`t*=150` 的 9000 步约需 5.03 小时，均未计入启动、文件 I/O 和后期变化，因此长程用时须实测。AMReX GPU arena 报告的四卡已用峰值范围为 622～657 MB，不能当作整卡总显存占用。`t*=1` 尚在启动过渡期，其载荷不用于 Re=250 的后期物理判定。
+
+[L4 `t*=20` 四卡试算](v13_d96_l4_t20_trial_20261204.json)完成 1200 个粗步，实际求解墙时约 41.9 分钟；固定 `t*=15–20` 窗口的 `C_D=0.7120637872`、平均横向升力向量模 `C_L=0.0438686522`，`C_{L,y}` 两半窗均值差约 `−0.00533`，说明横向载荷仍在演化。[T36 近壁检查](v13_d96_l4_t20_nearwall_20261204.json)覆盖 L4 球面迎风区 15,768 个切割格，所有流体体积分数组的负切向速度格数及体积均为零。该短窗不用于 `t*=100–150` 的后期载荷或网格收敛验收。[本机真实分层中心截面 VTK](/Users/hanbo/Downloads/LBM3D_Re250_V13_D96_L4_tstar20_center_y_actual_grid.vtk) 的 SHA-256 为 `c0c43d408797637356b08e4c4b5e68878e66c9c9166bc39948e9635bf83c5626`，含 29,196 个截面单元，其中 L4 为 3,392 个；球内固体格的场值不代表物理流场。用 `T37_re250_load_plot.py` 绘制的 [本机短程载荷图](/Users/hanbo/Downloads/LBM3D_Re250_V13_D96_L4_tstar20_loads_diagnostic.png)（SHA-256 `ce182ed2a2c70ca74f863a9cf0418ded3af53e67b94ba6b90a0ec0f97faa9bc7`）展示瞬时 `C_D` 和横向升力模；图中参考线仅供观察，横向升力物理门槛使用后期平均向量的模。
+
 ## T36：球面切割格近壁速度诊断
 
-`T36_near_wall.py` 读取 V12 包中 L3 的 `Surfels/Box_*` 流体体积和质心，选择球体迎风面 `-0.9 ≤ n_x ≤ -0.2` 的切割格，按流体体积分数分组，单列小于 `10⁻⁴`、`10⁻³` 和 `10⁻²` 的极薄切割格。`prepare` 为每个切割格生成一个格心采样点，并尽可能沿向外法向寻找一个完整流体格作参照；`analyze` 读取终态 `sample_points_output.csv`，报告切向速度反向的格数比例和流体体积比例、体积加权平均 `u_t/U∞`、最小 `u_t/U∞`，以及外侧参照为正时的配对反向比例。实际求解器读取的是格点宏观量，质心用于选取近壁格和确定切向方向，不执行质心插值。此诊断不自动判定 Re=250 物理验收。
+`T36_near_wall.py` 读取 V12 或 V13 包最细层 L3 或 L4 的 `Surfels/Box_*` 流体体积和质心，选择球体迎风面 `-0.9 ≤ n_x ≤ -0.2` 的切割格，按流体体积分数分组，单列小于 `10⁻⁴`、`10⁻³` 和 `10⁻²` 的极薄切割格。`prepare` 为每个切割格生成一个格心采样点，并尽可能沿向外法向寻找一个完整流体格作参照；`analyze` 读取终态 `sample_points_output.csv`，报告切向速度反向的格数比例和流体体积比例、体积加权平均 `u_t/U∞`、最小 `u_t/U∞`，以及外侧参照为正时的配对反向比例。实际求解器读取的是格点宏观量，质心用于选取近壁格和确定切向方向，不执行质心插值。此诊断不自动判定 Re=250 物理验收。
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T36_near_wall.py prepare \
@@ -127,13 +182,14 @@ python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
   /path/to/lbm3d /path/to/T33-run-directory/inputs /path/to/T35-run-directory \
   --steps 1200 --sample-points-input /absolute/path/to/points.csv
 python3 Benchmarks/RefinedSphere3D/T36_near_wall.py analyze \
-  near_wall_metadata.json /path/to/T35-run-directory/sample_points_output.csv \
+  near_wall_metadata.json /path/to/T35-run-directory/result.json \
+  /path/to/T35-run-directory/sample_points_output.csv \
   near_wall_summary.json
 ```
 
-默认球心 `(96,96,96)`、计算域起点 `(0,0,0)`、半径 6、L3 格宽 0.25、来流速度 0.1；若案例改变，`prepare` 的 `--center`、`--prob-lo`、`--radius`、`--cell-width` 和 `--speed` 必须与案例一致。诊断输入应与实际运行包保持一致；摘要记录包头 SHA-256，以便回溯。
+默认球心 `(96,96,96)`、计算域起点 `(0,0,0)`、半径 6、L3 格宽 0.25、来流速度 0.1；L4 案例须指定 `--cell-width 0.125`。若案例改变，`prepare` 的 `--center`、`--prob-lo`、`--radius`、`--cell-width` 和 `--speed` 必须与案例一致。`prepare` 从包旁的 `inputs` 读取对应布局，记录两者的 SHA-256。`analyze` 要求 T35 的运行状态为 `trial_complete`，并核对案例输入、布局、包头、采样输入及采样输出的 SHA-256；旧 metadata 缺少新增哈希时须用原包和相同参数重新 `prepare`。摘要记录这些哈希与 T35 结果文件的哈希，以便回溯。该状态不表示物理验收通过。
 
-若只看更靠迎风正面的 L3 切割格，可在 `analyze` 命令后加 `--normal-x-max -0.6`；它复用完整采样文件，仍校验所有点，但摘要只统计 `-0.9 ≤ n_x ≤ -0.6` 的格点，并记录筛选后的格数。
+若只看更靠迎风正面的最细层切割格，可在 `analyze` 命令后加 `--normal-x-max -0.6`；它复用完整采样文件，仍校验所有点，但摘要只统计 `-0.9 ≤ n_x ≤ -0.6` 的格点，并记录筛选后的格数。
 
 ## 域尺寸敏感性案例准备
 

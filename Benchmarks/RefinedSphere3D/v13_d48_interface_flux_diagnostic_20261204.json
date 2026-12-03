@@ -1,0 +1,963 @@
+{
+  "status": "diagnostic_only_unresolved",
+  "date": "2026-12-04",
+  "case": "V13 D48 four-level sparse sphere, Re=250, 1 MPI rank, 3 coarse steps",
+  "package": {
+    "path": "/tmp/lbm3d-p2-v13-d48-wake-pilot4-20261203/package",
+    "header_sha256": "66c71578f57fe7d625de67c2532a15136ec156c4ed6e7bc3405e48e4e2d72faa",
+    "aggregate_sha256": "34043d85a8dbd4d1a077dba6543b72d9a0c20f52be61c9c8885c6ebaef2f13ed",
+    "aggregate_method": "SHA-256 of sorted sha256sum lines from all package files, using their absolute remote paths",
+    "layout_sha256": "ae49c7b64d05e5db083ff82b4383f1332bc48ec52c999f88bccd4f81fa896708"
+  },
+  "diagnostic_binary": {
+    "path": "/tmp/lbm3d-v13-flux-probe-build-20261204/lbm3d",
+    "sha256": "c545d80f1de809395c87cacac4d78132a88b94c56e3c5a0756b1a21ae136ee46",
+    "source_snapshot": "/tmp/lbm3d-v13-flux-probe-src-20261204",
+    "build_options": {
+      "LBM_DISTRIBUTION_FP32": false,
+      "LBM_ENABLE_TEST_HOOKS": true
+    },
+    "temporary_instrumentation_only": true
+  },
+  "runtime": {
+    "physics.nu": 0.0048,
+    "max_step": 3,
+    "test.flux_probe_fine_dx": 0.25,
+    "test.disable_correction_after_coarse": {
+      "ibm_all_steps": null,
+      "ibm_only_first_coarse_step": 1
+    },
+    "gpu_shared_with_long_run_and_preprocess": true,
+    "timing_not_reported": true
+  },
+  "fine_mass_ledger": {
+    "definition": "M3_raw = V3 * sum(valid L3 cells, q) f_q. At each of the two fine substeps per L2 step, residual = delta(M3_raw) - (incoming_interface_mass - outgoing_interface_mass) - Writer_raw_delta.",
+    "route_values": "D3Q19 q=1..18; all sparse L3 interfaces are included in the closure. Outer-interface flux is also reported separately by target/source location relative to sphere radius.",
+    "writer_raw_delta": "V3 * sum over actual written AA slots of Decode(new)-Decode(old), measured inside Writer; this is distinct from its alpha-weighted fluid_delta.",
+    "expected": "Near zero up to FP64 reduction roundoff; this checks fine-level streaming and actual Writer effect, not the coarse-side balance."
+  },
+  "interface_geometry": {
+    "sphere_center": [
+      96.0,
+      96.0,
+      96.0
+    ],
+    "sphere_radius": 6.0,
+    "L3_cell_width": 0.25,
+    "outer_sparse_interface_cell_center_min_radius": 7.876983877094075,
+    "outer_sparse_interface_cell_center_max_radius": 8.583232200051446,
+    "outer_interface_minus_writer_max_slot_radius": 1.3446125618648352,
+    "note": "Static radial separation excludes direct Writer writes into the outer one-cell shell; transported disturbances can reach it after several fine substeps."
+  },
+  "runs": {
+    "ibm_all_steps": {
+      "log_path": "/tmp/lbm3d-v13-flux-on-fp64-20261204.log",
+      "log_sha256": "d93065ba4dc90eb57b2accd324402e595523cce15759b18bd39678d0a9d60d41",
+      "writer_step_count": 24,
+      "max_abs_writer_target_row_closure": 1.261652551303856e-17,
+      "max_abs_fine_substep_mass_residual": 5.266065361553274e-13,
+      "fine_substep_mass_residuals": [
+        -3.537448112211905e-13,
+        -2.0758395002928864e-13,
+        -1.7008616737257398e-13,
+        -2.8430036103088696e-13,
+        -4.3574865937756613e-13,
+        2.758904216193514e-14,
+        -4.272832088147993e-13,
+        1.5913659279220838e-13,
+        -1.2435885654582535e-13,
+        -1.2587153541687712e-14,
+        -3.672756543338096e-13,
+        -4.98212582300539e-13,
+        -1.5519530105478907e-13,
+        -1.5415446696920299e-13,
+        -3.5292602174052945e-13,
+        -5.009881398621019e-14,
+        -2.5078550347501505e-13,
+        -4.1380787685341147e-13,
+        5.1431081615760377e-14,
+        -4.5236037138352003e-13,
+        1.5795698082854415e-13,
+        -5.266065361553274e-13,
+        1.3780643293159756e-13,
+        -1.2193024367945782e-13
+      ],
+      "raw_composite_mass_by_coarse_step": {
+        "1": 14155775.833847266,
+        "2": 14155775.230393268,
+        "3": 14155774.329574924
+      },
+      "raw_composite_change_after_step_1": {
+        "2": -0.6034539975225925,
+        "3": -0.9008183442056179
+      },
+      "writer_raw_delta_by_coarse_step": {
+        "1": -0.1643120748599398,
+        "2": -0.5977233621339042,
+        "3": -0.9382582156077831
+      },
+      "raw_change_minus_writer_after_step_1": {
+        "2": -0.005730635388688343,
+        "3": 0.037439871402165203
+      },
+      "final_composite_fluid_mass": 14154872.598717704,
+      "outer_interface_net_flux_by_coarse_step": {
+        "1": 0.00032725569935609933,
+        "2": 3.570837151088308,
+        "3": 2.6680776093567027
+      },
+      "outer_interface_net_flux_by_direction_and_coarse_step": {
+        "1": [
+          0.002455513854273228,
+          -0.003775243879082346,
+          -0.0007667280956975553,
+          -0.0005352890753105299,
+          -0.0005466955441879584,
+          -0.0005466955441897348,
+          -0.1741796900258472,
+          -0.08714151517252255,
+          0.16851757427702685,
+          0.09731545063744829,
+          -0.0015242380646651732,
+          0.003869399289565534,
+          -0.0015242380646633968,
+          0.0038693992895646456,
+          -0.0016492097943965334,
+          -0.0009306642967814582,
+          -0.0016492097943965334,
+          -0.0009306642967814582
+        ],
+        "2": [
+          0.857733621749194,
+          -0.007790978981969232,
+          0.10438925613622896,
+          0.07617103436585237,
+          0.09020523715956097,
+          0.09020523715956053,
+          0.3728337463434577,
+          -0.10303536461770357,
+          0.656030229003183,
+          0.08215703104097583,
+          0.5154677763241482,
+          -0.01158879670027635,
+          0.51546777632415,
+          -0.011588796700277681,
+          0.09483785780712362,
+          0.07725221343398703,
+          0.09483785780712539,
+          0.07725221343398792
+        ],
+        "3": [
+          3.8376920765290747,
+          -2.4645149808108666,
+          -0.05632755914873977,
+          -0.24505758859614257,
+          -0.15087629615188414,
+          -0.1508762961518859,
+          1.7971241710586243,
+          -1.3428055896289275,
+          1.89917470637673,
+          -1.1173322778668846,
+          1.8487612551670765,
+          -1.2308419947516893,
+          1.8487612551670782,
+          -1.2308419947516878,
+          -0.09424361697030292,
+          -0.19273702157128447,
+          -0.09424361697030115,
+          -0.19273702157128492
+        ]
+      },
+      "restriction_C_to_D_fluid_mass_change": {
+        "L0_to_L1": {
+          "1": 2.9781833291053772e-05,
+          "2": 0.001684095710515976,
+          "3": -0.0010930486023426056
+        },
+        "L1_to_L2": {
+          "1": 0.0004123914986848831,
+          "2": -1.0054558515548706e-05,
+          "3": -0.00011033937335014343
+        },
+        "L2_to_L3": {
+          "1": -0.00045049935579299927,
+          "2": -3.1421751007437706,
+          "3": -2.127103481441736
+        }
+      },
+      "writer_target_and_AA_slot_radii": [
+        {
+          "old_even": true,
+          "target_radius": [
+            5.791966419099167,
+            6.5323713152292395
+          ],
+          "slot_radius": [
+            5.4586513902221725,
+            6.5323713152292395
+          ]
+        },
+        {
+          "old_even": false,
+          "target_radius": [
+            5.791966419099167,
+            6.5323713152292395
+          ],
+          "slot_radius": [
+            5.791966419099167,
+            6.5323713152292395
+          ]
+        }
+      ]
+    },
+    "ibm_only_first_coarse_step": {
+      "log_path": "/tmp/lbm3d-v13-flux-after1off-fp64-20261204.log",
+      "log_sha256": "c75e356f0922f9e797f42f102f4aac38b094ccb6b235c7874d1b7f52f0d399c6",
+      "writer_step_count": 8,
+      "max_abs_writer_target_row_closure": 1.261652551303856e-17,
+      "max_abs_fine_substep_mass_residual": 9.170442183403793e-13,
+      "fine_substep_mass_residuals": [
+        -3.537448112211905e-13,
+        -2.0758395002928864e-13,
+        -1.7008616737257398e-13,
+        -2.8430036103088696e-13,
+        -4.3574865937756613e-13,
+        2.758904216193514e-14,
+        -4.272832088147993e-13,
+        1.5913659279220838e-13,
+        -3.9968028886505635e-13,
+        -2.8199664825478976e-13,
+        -2.3447910280083306e-13,
+        -1.3811174426336947e-13,
+        1.9051427102567686e-13,
+        -3.4283687000424834e-13,
+        1.5409895581797173e-13,
+        -8.326672684688674e-13,
+        1.0436096431476471e-13,
+        -8.79296635503124e-14,
+        -6.23945339839338e-13,
+        1.7852386235972517e-13,
+        -1.0880185641326534e-13,
+        -9.170442183403793e-13,
+        2.851052727237402e-13,
+        -1.4477308241112041e-13
+      ],
+      "raw_composite_mass_by_coarse_step": {
+        "1": 14155775.833847266,
+        "2": 14155775.82929852,
+        "3": 14155775.864252321
+      },
+      "raw_composite_change_after_step_1": {
+        "2": -0.004548745229840279,
+        "3": 0.034953800961375237
+      },
+      "writer_raw_delta_by_coarse_step": {
+        "1": -0.1643120748599398,
+        "2": 0.0,
+        "3": 0.0
+      },
+      "raw_change_minus_writer_after_step_1": {
+        "2": -0.004548745229840279,
+        "3": 0.034953800961375237
+      },
+      "final_composite_fluid_mass": 14154873.786977436,
+      "outer_interface_net_flux_by_coarse_step": {
+        "1": 0.00032725569935609933,
+        "2": 3.570899357676273,
+        "3": 1.9441455656551265
+      },
+      "outer_interface_net_flux_by_direction_and_coarse_step": {
+        "1": [
+          0.002455513854273228,
+          -0.003775243879082346,
+          -0.0007667280956975553,
+          -0.0005352890753105299,
+          -0.0005466955441879584,
+          -0.0005466955441897348,
+          -0.1741796900258472,
+          -0.08714151517252255,
+          0.16851757427702685,
+          0.09731545063744829,
+          -0.0015242380646651732,
+          0.003869399289565534,
+          -0.0015242380646633968,
+          0.0038693992895646456,
+          -0.0016492097943965334,
+          -0.0009306642967814582,
+          -0.0016492097943965334,
+          -0.0009306642967814582
+        ],
+        "2": [
+          0.8576039515129033,
+          -0.007651511400275535,
+          0.10445319115076002,
+          0.07624276694296084,
+          0.09027310596525728,
+          0.09027310596525506,
+          0.3733212514568809,
+          -0.10366305546767318,
+          0.6564807773389525,
+          0.08155421161221454,
+          0.515936965406977,
+          -0.01220398706609016,
+          0.5159369654069761,
+          -0.012203987066090827,
+          0.09494293023994249,
+          0.07732987271868863,
+          0.09494293023994649,
+          0.07732987271868774
+        ],
+        "3": [
+          3.583911732518011,
+          -2.417172054745199,
+          -0.07038550786932607,
+          -0.25036930533007284,
+          -0.1604707052235379,
+          -0.16047070522349705,
+          1.645248630256984,
+          -1.309173479446884,
+          1.7624148442810204,
+          -1.0856046601724714,
+          1.704540270077544,
+          -1.1981482574146471,
+          1.7045402700775645,
+          -1.1981482574146374,
+          -0.10511984633957638,
+          -0.19816377801824014,
+          -0.10511984633956617,
+          -0.19816377801834228
+        ]
+      },
+      "restriction_C_to_D_fluid_mass_change": {
+        "L0_to_L1": {
+          "1": 2.9781833291053772e-05,
+          "2": 0.001684095710515976,
+          "3": -0.0010930486023426056
+        },
+        "L1_to_L2": {
+          "1": 0.0004123914986848831,
+          "2": -1.0058283805847168e-05,
+          "3": -0.0001103375107049942
+        },
+        "L2_to_L3": {
+          "1": -0.00045049935579299927,
+          "2": -3.1422370318323374,
+          "3": -1.4448605068027973
+        }
+      },
+      "writer_target_and_AA_slot_radii": [
+        {
+          "old_even": true,
+          "target_radius": [
+            5.791966419099167,
+            6.5323713152292395
+          ],
+          "slot_radius": [
+            5.4586513902221725,
+            6.5323713152292395
+          ]
+        },
+        {
+          "old_even": false,
+          "target_radius": [
+            5.791966419099167,
+            6.5323713152292395
+          ],
+          "slot_radius": [
+            5.791966419099167,
+            6.5323713152292395
+          ]
+        }
+      ]
+    }
+  },
+  "interpretation_limits": [
+    "The near-zero L3 ledger does not prove the L2-to-L3 coarse-side restriction conserves composite mass.",
+    "C-to-D restriction changes include intended interface flux correction, so a nonzero increment is not itself leakage.",
+    "The first-coarse-step-only IBM experiment is diagnostic and does not represent a valid sphere no-slip solution after step 1.",
+    "Raw composite mass includes solid regions; the alpha-weighted fluid mass and open/sponge budget require separate closure.",
+    "FP64 storage was used only for this specific numerical investigation; production default remains FP64 arithmetic with FP32 deviation storage.",
+    "Neither run is a physical accuracy or long-run P2-IBM acceptance."
+  ],
+  "coarse_shell_ledger": {
+    "status": "diagnostic_only_pending_B_and_outer_boundary_budget",
+    "shell_definition": "One L2 cell thick, valid L2 cells immediately outside the sparse L3 coverage; includes outer and inner surfaces.",
+    "formula": "For each D3Q19 q: r_q = [M_S^q(new after Restrict) - M_S^q(old)] - C_S^q - [F_R_to_S^q - F_S_to_R^q] - [O_L3^q - I_L3^q]. M_S is physical f_q times L2 cell volume; C_S is BGK postcollision minus old in S; R is farther active L2; I/O are both L3 substeps measured at their interface. Sum q for the first-order mass residual.",
+    "implementation": "Old L2 physical values and postcollision populations are independently reduced before AdvanceAA; new physical shell values are reduced after RestrictFineToCoarse and odd-parity halo fill. All fluxes use decoded FP64 populations and cell volume. Only L2-L3 is enabled by test.flux_probe_fine_dx=0.25.",
+    "binary": {
+      "path": "/tmp/lbm3d-v13-shell-probe-build-20261204/lbm3d",
+      "sha256": "7c5428219834ff735d763280ccc9c864ad6c294c525b775fa5de405ada5a3fb4",
+      "source_snapshot": "/tmp/lbm3d-v13-shell-probe-src-20261204",
+      "LBM_DISTRIBUTION_FP32": false
+    },
+    "runs": {
+      "ibm_all_steps": {
+        "log_path": "/tmp/lbm3d-v13-shell-original-fp64-20261204.log",
+        "log_sha256": "2b2e5a228ca260cf2271c399378951d5765c8e7ba5d5e66cd3781a713f5a36c4",
+        "max_abs_L2_step_total_residual": 0.030567407803159856,
+        "L2_step_totals": {
+          "1": {
+            "change": -1.045698013157903e-05,
+            "collision": -9.483993451686601e-14,
+            "far_net": -1.0597908397969036e-05,
+            "fine_net": 5.482246523413892e-08,
+            "residual": 8.610589598886248e-08
+          },
+          "2": {
+            "change": 2.6321522348382587e-06,
+            "collision": -7.789472192265556e-14,
+            "far_net": -2.8375352572496126e-05,
+            "fine_net": 3.088168605058783e-05,
+            "residual": 1.2581883464648017e-07
+          },
+          "3": {
+            "change": -0.002940907665173853,
+            "collision": -8.878488222396896e-14,
+            "far_net": -5.3382320228223534e-05,
+            "fine_net": -0.0029231599066461555,
+            "residual": 3.563456178930875e-05
+          },
+          "4": {
+            "change": -0.13537943714137057,
+            "collision": -8.727263703378618e-14,
+            "far_net": -0.0008201872473234673,
+            "fine_net": -0.132687802931736,
+            "residual": -0.0018714469622238493
+          },
+          "5": {
+            "change": -0.4824353264215375,
+            "collision": -8.995061639982538e-14,
+            "far_net": 0.004447380663306966,
+            "fine_net": -0.48131883367090866,
+            "residual": -0.005563873413845857
+          },
+          "6": {
+            "change": -0.5624766909833347,
+            "collision": -8.924458394510282e-14,
+            "far_net": 0.09828679665142381,
+            "fine_net": -0.6606998129931609,
+            "residual": -6.367464150842592e-05
+          },
+          "7": {
+            "change": -0.7498228402576679,
+            "collision": -9.5588901377619e-14,
+            "far_net": 0.34649863396550895,
+            "fine_net": -1.101990997423599,
+            "residual": 0.0056695232005178585
+          },
+          "8": {
+            "change": -1.611707512198187,
+            "collision": -8.872329954057179e-14,
+            "far_net": 0.7069265282333843,
+            "fine_net": -2.3121641399226047,
+            "residual": -0.006469900508877788
+          },
+          "9": {
+            "change": -1.4226147592657838,
+            "collision": -8.93209117780458e-14,
+            "far_net": 1.3696042123755392,
+            "fine_net": -2.797752193194129,
+            "residual": 0.005533221552895734
+          },
+          "10": {
+            "change": 0.9683493480499941,
+            "collision": -9.007551649009571e-14,
+            "far_net": 2.4091087796085677,
+            "fine_net": -1.4713268393616437,
+            "residual": 0.030567407803159856
+          },
+          "11": {
+            "change": 3.403264760930476,
+            "collision": -9.218320551340753e-14,
+            "far_net": 3.0989385374894773,
+            "fine_net": 0.28152041576879583,
+            "residual": 0.02280580767229501
+          },
+          "12": {
+            "change": 3.511827975831352,
+            "collision": -8.459899447643693e-14,
+            "far_net": 2.6032303697957495,
+            "fine_net": 0.9182513157334049,
+            "residual": -0.00965370969771763
+          }
+        },
+        "sum_total_residual_by_global_coarse_step": {
+          "1": -0.0018356004757039053,
+          "2": -0.0064279253637142125,
+          "3": 0.04925272733063297
+        },
+        "max_abs_single_direction_residual": 0.004044519762502974,
+        "raw_composite_mass_by_global_coarse_step": {
+          "1": 14155775.833847266,
+          "2": 14155775.230393268,
+          "3": 14155774.329574924
+        }
+      },
+      "ibm_disabled_from_step_0": {
+        "log_path": "/tmp/lbm3d-v13-shell-noibm-fp64-20261204.log",
+        "log_sha256": "daabb79614d6fb09400d2131fae962324f893c3d6d6360e282681feb50e3e150",
+        "max_abs_L2_step_total_residual": 1.282117254624432e-06,
+        "L2_step_totals": {
+          "1": {
+            "change": -1.045698013157903e-05,
+            "collision": -9.483993451686601e-14,
+            "far_net": -1.0597908397969036e-05,
+            "fine_net": 5.482246523413892e-08,
+            "residual": 8.610589598886248e-08
+          },
+          "2": {
+            "change": 2.6321522348382587e-06,
+            "collision": -7.789472192265556e-14,
+            "far_net": -2.8375352572496126e-05,
+            "fine_net": 3.088168605058783e-05,
+            "residual": 1.2581883464648017e-07
+          },
+          "3": {
+            "change": -2.6263954051586325e-05,
+            "collision": -8.878488222396896e-14,
+            "far_net": -5.3382320228223534e-05,
+            "fine_net": 2.840048352004132e-05,
+            "residual": -1.282117254624432e-06
+          },
+          "4": {
+            "change": -1.688083749229463e-05,
+            "collision": -8.706880702535891e-14,
+            "far_net": -6.891086617777376e-05,
+            "fine_net": 5.2432007703107075e-05,
+            "residual": -4.01978930558277e-07
+          },
+          "5": {
+            "change": -3.602853028894515e-05,
+            "collision": -8.724965194772949e-14,
+            "far_net": -9.202514986039745e-05,
+            "fine_net": 5.703895242392676e-05,
+            "residual": -1.0423327652256745e-06
+          },
+          "6": {
+            "change": -3.169480644871214e-05,
+            "collision": -8.500969025937444e-14,
+            "far_net": -0.00010618884764479475,
+            "fine_net": 7.529698726616019e-05,
+            "residual": -8.029459850635544e-07
+          },
+          "7": {
+            "change": -4.803652370455325e-05,
+            "collision": -9.271880138661537e-14,
+            "far_net": -0.00013006498861578564,
+            "fine_net": 8.273936127567438e-05,
+            "residual": -7.108962717205895e-07
+          },
+          "8": {
+            "change": -4.7999599097181544e-05,
+            "collision": -8.589092978517066e-14,
+            "far_net": -0.00014538922861095926,
+            "fine_net": 9.83020622156161e-05,
+            "residual": -9.124326159552602e-07
+          },
+          "9": {
+            "change": -6.195081405380165e-05,
+            "collision": -8.692439129598384e-14,
+            "far_net": -0.0001689021698991766,
+            "fine_net": 0.00010775089539860616,
+            "residual": -7.995394663094096e-07
+          },
+          "10": {
+            "change": -6.278501026812933e-05,
+            "collision": -8.789540276166186e-14,
+            "far_net": -0.00018469048489411222,
+            "fine_net": 0.0001229220456391289,
+            "residual": -1.0165709252497358e-06
+          },
+          "11": {
+            "change": -7.304758024062608e-05,
+            "collision": -9.235277473318426e-14,
+            "far_net": -0.0002077173565764312,
+            "fine_net": 0.0001353828703196669,
+            "residual": -7.130938915098604e-07
+          },
+          "12": {
+            "change": -7.576722253688217e-05,
+            "collision": -8.557087330385293e-14,
+            "far_net": -0.00022322413830178078,
+            "fine_net": 0.00014848972936132299,
+            "residual": -1.0328135108509003e-06
+          }
+        },
+        "sum_total_residual_by_global_coarse_step": {
+          "1": -1.4721714545473663e-06,
+          "2": -3.4686076379650786e-06,
+          "3": -3.562017793919906e-06
+        },
+        "max_abs_single_direction_residual": 0.00022838688075229457,
+        "raw_composite_mass_by_global_coarse_step": {
+          "1": 14155775.999993468,
+          "2": 14155775.999984639,
+          "3": 14155775.999895234
+        }
+      }
+    },
+    "interpretation": "The smooth no-IBM A control has L2-step total shell residual at most about 1.3e-6; with IBM on, disturbed flow reaches 0.0306 in A. B outer-interface relocation changes the disturbed residual and reduces three-step alpha-weighted fluid drift, but raw composite changes remain. This is interface-location sensitivity, not final attribution; external boundary mass terms are orders of magnitude smaller.",
+    "limits": [
+      "Per-direction residuals in the smooth control have compensating signs and are not used as individual acceptance gates; only the sum over 19 directions is the mass closure check.",
+      "Nonzero C-to-D restriction increment is expected because that operation incorporates interface flux; it is not itself a leak.",
+      "The old two-level refinement contract permits 1e-8 relative composite drift, whereas the new D48 temporary ledger used 1e-9; the scopes differ and neither threshold is changed here.",
+      "The coarse shell diagnostic uses FP64 storage only to reduce roundoff for this targeted investigation; default mixed storage remains unchanged."
+    ]
+  },
+  "external_boundary_budget_fp64": {
+    "source_log": "/tmp/lbm3d-p2-v13-d48-fp64-split3-20261203.log",
+    "source_log_sha256": "cdd24cb46da4481a182c01236ba075f7c73c9a9d46ee4a4ec306a4640dc2353e",
+    "source_binary": "/tmp/lbm3d-v13-ledger-fp64-build-20261203/lbm3d_refined_surfel_contract",
+    "source_binary_sha256": "eb5f77196a5cb63db22c68408813c2e713180722f5de9c3c8113d3dad26a55ab",
+    "status": "temporary_contract_emitted_step_1_to_3_ledger_before_threshold_assert",
+    "per_coarse_step": [
+      {
+        "coarse_step": 1,
+        "mass_residual": -1.2219172968325199e-05,
+        "open_exchange_mass": 1.127773430198431e-10,
+        "sponge_change_mass": 1.0801202710020163e-10,
+        "fluid_mass": 14154872.552929198
+      },
+      {
+        "coarse_step": 2,
+        "mass_residual": -0.013563122742449907,
+        "open_exchange_mass": 2.546585164964199e-11,
+        "sponge_change_mass": 1.1666705477854833e-10,
+        "fluid_mass": 14154872.539366076
+      },
+      {
+        "coarse_step": 3,
+        "mass_residual": 0.05935162841024164,
+        "open_exchange_mass": 1.0550138540565968e-10,
+        "sponge_change_mass": 1.30511508949586e-10,
+        "fluid_mass": 14154872.598717704
+      }
+    ],
+    "maximum_sum_of_absolute_external_mass_terms": 2.3601289435524566e-10,
+    "interpretation": "Open-boundary exchange and x-sponge mass terms are each around 1e-10 in this FP64 three-step case, many orders smaller than the step-3 fluid-mass ledger residual 0.05935. They do not explain that residual.",
+    "limit": "These figures are from a separate temporary FP64 contract executable on the same Header SHA; the strict 1e-9 temporary assertion stopped the contract at step 3. This is an external-budget diagnostic, not a production acceptance gate."
+  },
+  "outer_interface_ab": {
+    "status": "short_fp64_comparison_only",
+    "B_package": {
+      "path": "/tmp/lbm3d-p2-v13-d48-outer-interface-ab-20261204/B_outer/package",
+      "header_sha256": "73f3ab8b76adb8fb8e4b7f4bb116b4e89d64f5b399841899f029b876a04c5c8e",
+      "input_sha256": "eaf2397d3d0710d0a72d1066988338260b889c17e6c15d6b25c5a2c6d5cc0a48",
+      "aggregate_sha256": "0e7c01452d3990bf36484b837799ede870c5250f3348f5ec3eddd0ec84c5227a",
+      "layout_sha256": "7eb3d8238721fec15dab23fd564af76c2db980104f72c8497d8e62a814426a6c",
+      "L3_cells": 574400,
+      "L3_boxes": 1691,
+      "L3_outer_interface_min_cell_center_radius": 12.27993790700914,
+      "L3_outer_interface_gap_from_sphere_in_L3_cells": 25.11975162803656
+    },
+    "A_geometry_comparison": {
+      "L3_cells": 132224,
+      "L3_boxes": 576,
+      "L3_outer_interface_min_cell_center_radius": 7.876983877094075,
+      "L3_outer_interface_gap_from_sphere_in_L3_cells": 7.5079355083763,
+      "note": "B changes L3 coverage as well as outer-interface distance; it is a layout A/B, not a single-cell coefficient perturbation."
+    },
+    "same_FP64_binary_sha256": "7c5428219834ff735d763280ccc9c864ad6c294c525b775fa5de405ada5a3fb4",
+    "runs": {
+      "B_ibm_all_steps": {
+        "log_path": "/tmp/lbm3d-v13-shell-B-outer-on-fp64-20261204.log",
+        "log_sha256": "48903956cabd601201853f5a7cc01b5ec4fef168c7ff727cb40650d10e76564f",
+        "L2_step_totals": {
+          "1": {
+            "change": -2.0798160647927944e-05,
+            "collision": -2.0400781758356246e-13,
+            "far_net": -6.26816545512554e-05,
+            "fine_net": 4.1767707905648876e-05,
+            "residual": 1.1578620168293391e-07
+          },
+          "2": {
+            "change": 8.710704989312035e-06,
+            "collision": -1.682065944863531e-13,
+            "far_net": -0.00017122887088660832,
+            "fine_net": 0.00017951201845534115,
+            "residual": 4.275575887771263e-07
+          },
+          "3": {
+            "change": -0.003024681005065588,
+            "collision": -1.9023975103560353e-13,
+            "far_net": -0.0003242301405634862,
+            "fine_net": -0.0027353582703000257,
+            "residual": 3.490740598817866e-05
+          },
+          "4": {
+            "change": -0.13497575877553203,
+            "collision": -1.9408259721576115e-13,
+            "far_net": -0.001168648118119009,
+            "fine_net": -0.13194051224352688,
+            "residual": -0.0018665984136920473
+          },
+          "5": {
+            "change": -0.46391875297283036,
+            "collision": -1.8664236822729663e-13,
+            "far_net": 0.008266124345290393,
+            "fine_net": -0.4663089448874169,
+            "residual": -0.0058759324305171935
+          },
+          "6": {
+            "change": -0.3778060159811716,
+            "collision": -1.930539061945069e-13,
+            "far_net": 0.09994665825656313,
+            "fine_net": -0.47829365748707797,
+            "residual": 0.0005409832495363049
+          },
+          "7": {
+            "change": 0.21338746547276344,
+            "collision": -1.931358718787468e-13,
+            "far_net": 0.29754737366958217,
+            "fine_net": -0.09526269550197508,
+            "residual": 0.011102787305349474
+          },
+          "8": {
+            "change": 0.4661819035803063,
+            "collision": -1.8764286999206625e-13,
+            "far_net": 0.4080412192479521,
+            "fine_net": 0.05678429673059959,
+            "residual": 0.0013563876019422327
+          },
+          "9": {
+            "change": 0.24659266790024503,
+            "collision": -1.9445816484831013e-13,
+            "far_net": 0.309388973540905,
+            "fine_net": -0.05594840964255354,
+            "residual": -0.00684789599791198
+          },
+          "10": {
+            "change": 0.016262867187251118,
+            "collision": -1.878046329562011e-13,
+            "far_net": 0.14469238623435388,
+            "fine_net": -0.12378144315986983,
+            "residual": -0.004648075887045121
+          },
+          "11": {
+            "change": -0.057592674816326905,
+            "collision": -1.9686335894775198e-13,
+            "far_net": 0.05333811915724418,
+            "fine_net": -0.11119007808674297,
+            "residual": 0.0002592841133687504
+          },
+          "12": {
+            "change": -0.08063350279248027,
+            "collision": -1.9566293030237603e-13,
+            "far_net": 0.025138442483918055,
+            "fine_net": -0.10682168488216526,
+            "residual": 0.0010497396059626065
+          }
+        },
+        "sum_total_residual_by_global_coarse_step": {
+          "1": -0.0018311476639134086,
+          "2": 0.0071242257263108184,
+          "3": -0.010186948165625744
+        },
+        "max_abs_L2_step_total_residual": 0.011102787305349474,
+        "raw_composite_mass_by_global_coarse_step": {
+          "1": 14155775.833851708,
+          "2": 14155775.243943773,
+          "3": 14155774.282887293
+        },
+        "raw_composite_change_after_step_1": {
+          "2": -0.5899079348891973,
+          "3": -0.9610564801841974
+        },
+        "composite_fluid_mass_by_global_coarse_step": {
+          "1": 14154872.552933648,
+          "2": 14154872.5529229,
+          "3": 14154872.552835222
+        },
+        "composite_fluid_change_after_step_1": {
+          "2": -1.0747462511062622e-05,
+          "3": -8.767843246459961e-05
+        },
+        "total_fluid_change_step_1_to_3": -9.842589497566223e-05
+      },
+      "B_ibm_only_first_coarse_step": {
+        "log_path": "/tmp/lbm3d-v13-shell-B-outer-after1off-fp64-20261204.log",
+        "log_sha256": "25039b91dd02f694869fb29fd6eb032776b81bb619c0fffb09babe9a700699a2",
+        "L2_step_totals": {
+          "1": {
+            "change": -2.0798160647927944e-05,
+            "collision": -2.0400781758356246e-13,
+            "far_net": -6.26816545512554e-05,
+            "fine_net": 4.1767707905648876e-05,
+            "residual": 1.1578620168293391e-07
+          },
+          "2": {
+            "change": 8.710704989312035e-06,
+            "collision": -1.682065944863531e-13,
+            "far_net": -0.00017122887088660832,
+            "fine_net": 0.00017951201845534115,
+            "residual": 4.275575887771263e-07
+          },
+          "3": {
+            "change": -0.003024681005065588,
+            "collision": -1.9023975103560353e-13,
+            "far_net": -0.0003242301405634862,
+            "fine_net": -0.0027353582703000257,
+            "residual": 3.490740598817866e-05
+          },
+          "4": {
+            "change": -0.13497575877553203,
+            "collision": -1.9408259721576115e-13,
+            "far_net": -0.001168648118119009,
+            "fine_net": -0.13194051224352688,
+            "residual": -0.0018665984136920473
+          },
+          "5": {
+            "change": -0.46391875297283036,
+            "collision": -1.8664236822729663e-13,
+            "far_net": 0.008266124345290393,
+            "fine_net": -0.4663089448874169,
+            "residual": -0.0058759324305171935
+          },
+          "6": {
+            "change": -0.3778060159811716,
+            "collision": -1.930539061945069e-13,
+            "far_net": 0.09994665825656313,
+            "fine_net": -0.47829365748707797,
+            "residual": 0.0005409832495363049
+          },
+          "7": {
+            "change": 0.2147459298277994,
+            "collision": -1.931358718787468e-13,
+            "far_net": 0.29754737366958217,
+            "fine_net": -0.09388724540827287,
+            "residual": 0.01108580156668321
+          },
+          "8": {
+            "change": 0.548359995354339,
+            "collision": -1.894270330871084e-13,
+            "far_net": 0.4083651708061993,
+            "fine_net": 0.1374398390129441,
+            "residual": 0.0025549855353850237
+          },
+          "9": {
+            "change": 0.5485316752925016,
+            "collision": -1.9627702241287182e-13,
+            "far_net": 0.30312801040255444,
+            "fine_net": 0.2485267598516998,
+            "residual": -0.003123094961556376
+          },
+          "10": {
+            "change": 0.33636241626695806,
+            "collision": -1.9108109192145228e-13,
+            "far_net": 0.08057276160327653,
+            "fine_net": 0.2599238381300397,
+            "residual": -0.004134183466167143
+          },
+          "11": {
+            "change": -0.08341451319717663,
+            "collision": -1.968911145233676e-13,
+            "far_net": -0.1483010700092926,
+            "fine_net": 0.07113604433963161,
+            "residual": -0.006249487527318746
+          },
+          "12": {
+            "change": -0.40063150960489935,
+            "collision": -1.9521884109252596e-13,
+            "far_net": -0.2928531710293836,
+            "fine_net": -0.10494468384882971,
+            "residual": -0.0028336547264908585
+          }
+        },
+        "sum_total_residual_by_global_coarse_step": {
+          "1": -0.0018311476639134086,
+          "2": 0.008305837921087345,
+          "3": -0.016340420681533123
+        },
+        "max_abs_L2_step_total_residual": 0.01108580156668321,
+        "raw_composite_mass_by_global_coarse_step": {
+          "1": 14155775.833851708,
+          "2": 14155775.84285506,
+          "3": 14155775.814408762
+        },
+        "raw_composite_change_after_step_1": {
+          "2": 0.009003352373838425,
+          "3": -0.028446298092603683
+        },
+        "composite_fluid_mass_by_global_coarse_step": {
+          "1": 14154872.552933648,
+          "2": 14154873.312580252,
+          "3": 14154873.74098331
+        },
+        "composite_fluid_change_after_step_1": {
+          "2": 0.7596466038376093,
+          "3": 0.4284030571579933
+        },
+        "total_fluid_change_step_1_to_3": 1.1880496609956026
+      }
+    },
+    "A_ibm_all_steps_comparison": {
+      "log_path": "/tmp/lbm3d-v13-shell-original-fp64-20261204.log",
+      "log_sha256": "2b2e5a228ca260cf2271c399378951d5765c8e7ba5d5e66cd3781a713f5a36c4",
+      "sum_total_L2_shell_residual_by_global_coarse_step": {
+        "1": -0.0018356004757039053,
+        "2": -0.0064279253637142125,
+        "3": 0.04925272733063297
+      },
+      "max_abs_L2_step_total_residual": 0.030567407803159856,
+      "raw_composite_mass_by_global_coarse_step": {
+        "1": 14155775.833847266,
+        "2": 14155775.230393268,
+        "3": 14155774.329574924
+      },
+      "composite_fluid_mass_by_global_coarse_step": {
+        "1": 14154872.552929198,
+        "2": 14154872.539366076,
+        "3": 14154872.598717704
+      },
+      "total_fluid_change_step_1_to_3": 0.04578850604593754
+    },
+    "fluid_drift_absolute_reduction_factor_A_over_B": 465.2079217289278,
+    "one_two_four_rank_package_contracts": {
+      "status": "passed",
+      "base_level0_to_3_macro_hashes_match": true,
+      "composite_solid_volume": 903.447058580816,
+      "composite_solid_volume_rank_spread_upper_bound": 2e-12,
+      "transport_boxes": 1691,
+      "transport_sources": 140472,
+      "transport_targets": 602711,
+      "transport_gradients": 21040,
+      "transport_hash_all_ranks": "4b71a5b06c2fa0e3",
+      "logs": {
+        "base": {
+          "1": {
+            "remote_path": "/tmp/lbm3d-p2-v13-d48-outer-interface-ab-20261204/B_outer/base_contract_rank1.log",
+            "sha256": "e232b79941b82cdb7081ca6181153466132015f73e62005b69c27f6bf56a37b5"
+          },
+          "2": {
+            "remote_path": "/tmp/lbm3d-p2-v13-d48-outer-interface-ab-20261204/B_outer/base_contract_rank2.log",
+            "sha256": "06240d82c7b180f73a31eee9b670add5ca2e639d805817ae0cb747fa56755d30"
+          },
+          "4": {
+            "remote_path": "/tmp/lbm3d-p2-v13-d48-outer-interface-ab-20261204/B_outer/base_contract_rank4.log",
+            "sha256": "b37f6f6ee0d4d7fe01db1a618d2849db2be6afdce9c2ea0978d36d41e4d48c33"
+          }
+        },
+        "transport": {
+          "1": {
+            "remote_path": "/tmp/lbm3d-p2-v13-d48-outer-interface-ab-20261204/B_outer/transport_contract_rank1.log",
+            "sha256": "939b5ef468d2d021b4d73773e593f36a91df292179a3500f82b0f76f6a856600"
+          },
+          "2": {
+            "remote_path": "/tmp/lbm3d-p2-v13-d48-outer-interface-ab-20261204/B_outer/transport_contract_rank2.log",
+            "sha256": "b086f7f5e0f22113f47067d7d5fe6e73ddb2b17ed9e5371c64769684f9f08b62"
+          },
+          "4": {
+            "remote_path": "/tmp/lbm3d-p2-v13-d48-outer-interface-ab-20261204/B_outer/transport_contract_rank4.log",
+            "sha256": "0942fca74a69f0df73a4456c5c023783d7a8e475edb9eab05b66be6c314258b8"
+          }
+        }
+      }
+    },
+    "interpretation": "Moving the L3 outer sparse interface farther from the sphere reduces the three-step alpha-weighted fluid mass change by about 465x and the maximum one-L2-step shell residual from 0.0306 to 0.0111, while raw composite mass still changes. The IBM-first-step-only controls show raw/shell changes persist after correction stops. This supports interface-location sensitivity of the disturbed solution but does not identify a final conservation mechanism or establish long-run physical acceptance.",
+    "limits": [
+      "Both B runs use a shared GPU alongside the D48 long run; wall times are not performance evidence.",
+      "Switching IBM off after the first coarse step is a diagnostic perturbation, not a valid physical boundary condition.",
+      "A and B have different sparse L3 coverage; three coarse steps and rank-independent package contracts do not establish long-run solution quality."
+    ]
+  }
+}

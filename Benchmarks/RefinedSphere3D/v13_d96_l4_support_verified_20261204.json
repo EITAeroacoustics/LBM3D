@@ -1,0 +1,56 @@
+{
+  "status": "l4_support_verified",
+  "verification_scope": "L4 support, guards, lower cuts and radial thickness; snapshot comparisons apply only when a source snapshot is supplied. This does not validate Surfel values or flow.",
+  "package": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/package",
+  "layout": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/refinement_layout.txt",
+  "source_snapshot": "/tmp/lbm3d-p2-v13-d96-l4-shell-band0375-20261204/package",
+  "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+  "manifest_sha256": "9d781e39ce47676cfa98b8ca2f71ebc52744a860820dee1bd2527b725e080e88",
+  "support_header_sha256": "f81fc781d7febb9ba4dd69610c4ef90e8be23fb930ed0f83471caec884ba67fc",
+  "support_inputs_sha256": "bd0740eb4eb561f6773eb3eab403889352808a62fb5049513d15a224ac401239",
+  "support_source_status": "incomplete_package_after_surfel_barrier",
+  "support_layout_sha256": "5962497805360bc52d53a4380c6475b50585d49823176110b86978f4611afa25",
+  "support_manifest_sha256": "916789d58140a4b85a1d906360a55146ef71ec4ba99d4321197dcb385f0364c5",
+  "support_failure_log_sha256": "5fc02894cc89258dc4668c7fb36123162151be72dc205fdd137536c038bbbdca",
+  "support_surfel_boxes": 1092,
+  "support_records": {
+    "sources": 558240,
+    "targets": 2394868,
+    "gradients": 82600,
+    "neighbors": 1889928,
+    "cut_fluid_cells": 43256,
+    "surfels": 888816,
+    "distinct_valid_cells": 165768,
+    "distinct_guard_centers": 82600
+  },
+  "effective_lower_level_cut_cells": {
+    "L0": 0,
+    "L1": 0,
+    "L2": 0,
+    "L3": 0
+  },
+  "source_cut_cells": 43256,
+  "source_guard_centers": 82600,
+  "source_support_difference_cells": {
+    "extra_cuts": 0,
+    "missing_cuts": 0,
+    "extra_guard_centers": 0,
+    "missing_guard_centers": 0
+  },
+  "l4_cells": 389632,
+  "l4_boxes": 637,
+  "l4_radial_extents": {
+    "radius_min": 4.8488884035415785,
+    "radius_max": 7.293779455810273,
+    "inner_cells": 9.208892771667372,
+    "outer_cells": 10.350235646482183
+  },
+  "l4_sampled_ray_thickness": {
+    "ray_count": 2054,
+    "radial_sample_step_cells": 0.25,
+    "missing_surface_rays": 0,
+    "sampled_min_inner_cells": 3.0,
+    "sampled_min_outer_cells": 3.75
+  },
+  "weighted_cell_updates_per_coarse_step": 10178688
+}

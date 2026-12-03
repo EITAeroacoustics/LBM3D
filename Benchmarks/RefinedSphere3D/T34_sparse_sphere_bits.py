@@ -23,6 +23,14 @@ POPULATION_BYTES = 4
 FIELD = re.compile(
     r"^HIERARCHY_FIELD_BITS levels=(\d+) cells=([\d,]+) bytes=(\d+)$", re.M
 )
+LEDGER = re.compile(
+    r"^REFINED_SURFEL_LEDGER step=(\d+) mass_residual=([^ ]+) "
+    r"momentum_residual=([^,]+),([^,]+),([^ ]+) fluid_mass=([^ ]+) "
+    r"body_impulse=([^,]+),([^,]+),([^ ]+) "
+    r"open_exchange=([^,]+),([^,]+),([^,]+),([^ ]+) "
+    r"sponge_change=([^,]+),([^,]+),([^,]+),([^\n]+)$",
+    re.M,
+)
 
 
 def input_path(text: str, name: str, inputs: Path) -> Path:
@@ -89,7 +97,8 @@ def manifest_geometry(
         or input_values(text, "geometry.is_periodic", int)
         != tuple(manifest["periodic"])
         or input_values(text, "sphere.inlet_outlet", int) != (1,)
-        or input_values(text, "refinement.n_levels", int) != (4,)
+        or input_values(text, "refinement.n_levels", int)
+        != (manifest.get("level_count", 4),)
         or input_values(text, "amr.max_grid_size", int) != (32,)
         or input_values(text, "amr.blocking_factor", int) != (2,)
         or input_values(text, "sphere.wake_perturbation_amplitude", float)
@@ -118,12 +127,15 @@ def main() -> None:
     parser.add_argument("--case-manifest", type=Path)
     parser.add_argument("--gpu-devices", default="0,1,2,3")
     parser.add_argument("--no-loads", action="store_true")
+    parser.add_argument("--steps", nargs="+", type=int, choices=STEPS, default=STEPS)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--timeout", type=float, default=1200.0)
     args = parser.parse_args()
     devices = args.gpu_devices.split(",")
     if len(devices) != 4 or any(not device for device in devices) or args.timeout <= 0:
         parser.error("Specify four GPU IDs and a positive timeout")
+    if tuple(args.steps) != tuple(sorted(set(args.steps))):
+        parser.error("--steps must be strictly increasing without duplicates")
 
     contract = args.contract.resolve(strict=True)
     inputs = args.inputs.resolve(strict=True)
@@ -163,6 +175,7 @@ def main() -> None:
         )
     viscosity_option = "0.0048" if case_manifest is None else f"{viscosity:.17g}"
     level_cells = layout_counts(layout)
+    level_count = len(level_cells)
     level_bytes = [cells * 19 * POPULATION_BYTES for cells in level_cells]
     field_bytes = sum(level_bytes)
     reference_solid_volume = json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
@@ -182,6 +195,7 @@ def main() -> None:
         "level_cells": level_cells,
         "field_bytes": field_bytes,
         "collect_loads": not args.no_loads,
+        "requested_steps": args.steps,
         "runs": [],
     }
     result_path = args.output / "result.json"
@@ -192,7 +206,7 @@ def main() -> None:
     try:
         save()
         zero_sha256 = None
-        for steps in STEPS:
+        for steps in args.steps:
             reference = None
             for ranks in RANKS:
                 label = f"step{steps}-rank{ranks}"
@@ -234,12 +248,13 @@ def main() -> None:
                 fluid_volume = float(check.group(6))
                 fluid_mass = float(check.group(7))
                 if (
-                    int(marker.group(1)) != 4
+                    int(marker.group(1)) != level_count
                     or actual_cells != level_cells
                     or int(marker.group(3)) != field_bytes
                     or int(check.group(1)) != ranks
                     or int(check.group(2)) != 1
-                    or level_steps != [steps * (1 << level) for level in range(4)]
+                    or level_steps
+                    != [steps * (1 << level) for level in range(level_count)]
                     or not math.isfinite(time)
                     or not math.isfinite(coarse_dt)
                     or coarse_dt <= 0.0
@@ -252,6 +267,51 @@ def main() -> None:
                 if args.no_loads and LOAD.search(log):
                     raise ValueError(f"Disabled loads were printed: {log_path}")
                 loads = [] if args.no_loads else parse_loads(log, LOAD, steps)
+                ledger = []
+                if version == "LBM3D_CASE_V13" and not args.no_loads:
+                    markers = list(LEDGER.finditer(log))
+                    if [int(marker.group(1)) for marker in markers] != list(
+                        range(1, steps + 1)
+                    ):
+                        raise ValueError(f"Incomplete V13 momentum ledger: {log_path}")
+                    for marker in markers:
+                        mass = float(marker.group(6))
+                        residual = [float(marker.group(index)) for index in range(2, 6)]
+                        body_impulse = [
+                            float(marker.group(index)) for index in range(7, 10)
+                        ]
+                        open_exchange = [
+                            float(marker.group(index)) for index in range(10, 14)
+                        ]
+                        sponge_change = [
+                            float(marker.group(index)) for index in range(14, 18)
+                        ]
+                        if (
+                            not math.isfinite(mass)
+                            or mass <= 0.0
+                            or any(
+                                not math.isfinite(value) or abs(value) > 1.0e-9 * mass
+                                for value in residual
+                            )
+                            or any(
+                                not math.isfinite(value)
+                                for value in body_impulse
+                                + open_exchange
+                                + sponge_change
+                            )
+                        ):
+                            raise ValueError(f"V13 momentum ledger failed: {log_path}")
+                        ledger.append(
+                            {
+                                "step": int(marker.group(1)),
+                                "residual": residual,
+                                "body_impulse": body_impulse,
+                                "open_exchange": open_exchange,
+                                "sponge_change": sponge_change,
+                            }
+                        )
+                elif LEDGER.search(log):
+                    raise ValueError(f"Unexpected momentum ledger: {log_path}")
                 field_sha256 = hashlib.sha256(field).hexdigest()
                 level_sha256 = []
                 offset = 0
@@ -274,21 +334,27 @@ def main() -> None:
                     raise ValueError(f"Rank-dependent sparse sphere state: {log_path}")
                 if steps == 0 and ranks == 1:
                     zero_sha256 = field_sha256
-                if steps == 1 and ranks == 1 and field_sha256 == zero_sha256:
+                if (
+                    steps == 1
+                    and ranks == 1
+                    and zero_sha256 is not None
+                    and field_sha256 == zero_sha256
+                ):
                     raise ValueError("AA storage did not advance after one coarse step")
-                report["runs"].append(
-                    {
-                        "steps": steps,
-                        "ranks": ranks,
-                        "level_steps": level_steps,
-                        "fluid_volume": fluid_volume,
-                        "fluid_mass": fluid_mass,
-                        "field_sha256": field_sha256,
-                        "level_sha256": level_sha256,
-                        "last_load": loads[-1] if loads else None,
-                        "log": str(log_path),
-                    }
-                )
+                run_report = {
+                    "steps": steps,
+                    "ranks": ranks,
+                    "level_steps": level_steps,
+                    "fluid_volume": fluid_volume,
+                    "fluid_mass": fluid_mass,
+                    "field_sha256": field_sha256,
+                    "level_sha256": level_sha256,
+                    "last_load": loads[-1] if loads else None,
+                    "log": str(log_path),
+                }
+                if version == "LBM3D_CASE_V13" and not args.no_loads:
+                    run_report["ledger"] = ledger
+                report["runs"].append(run_report)
                 save()
                 print(f"{steps} coarse steps, {ranks} ranks passed", flush=True)
         report["status"] = "passed"
