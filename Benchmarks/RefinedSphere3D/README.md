@@ -252,4 +252,19 @@ python3 -m unittest discover -s Benchmarks/RefinedSphere3D \
 
 默认四格块候选有 L5 `2,441,216` 格、`3,602` 个盒，六层合计每粗步约 `89,841,536` 次加权格点更新；2054 条射线测得球面向内／外的最小连续厚度为 `6.5／6.0` 个 L5 格，最大为 `14.75／15.0` 格，球内按 L5 格中心计数的 `70.21%` 没有被 L5 覆盖。可用 `--block-edge 2` 生成对照：L5 为 `2,085,888` 格、`13,336` 个盒、约 `78,471,040` 次加权更新，球内未细化比例 `74.03%`。两格缓冲是实际 IBM／AA 支撑以外的最小要求；网格块对齐使实际壳厚更大。四格块候选盒数少，优先用于首次 V13 包验证。
 
+保持相同的 38,144 个四格基块，仅用 `--max-box-edge 64` 重新合并，可将 L5 盒数降至 2,472，格点覆盖和加权更新量不变；默认最大边长仍为 32，以保持现有布局哈希。64 格盒只是静态分块候选，尚未经过案例包或 GPU 性能对照。
+
 `manifest.json` 的状态为 `static_candidate_only`。生成器的几何覆盖和父层守护区静态检查不能代替完成包中的 Surfel、源格、目标格、偶步 AA 槽及梯度邻格检查；这些由 `T41_l5_package_support.py` 在前处理完成后核对。完成包、短程 1／2／4 卡整场一致性和物理载荷验收仍需分别执行。新增 L5 后每粗步加权更新量约为既有 L4 的 `8.83` 倍，因此长程用时须先实测短程吞吐再估算。
+
+## L5 单因素敏感性案例准备
+
+`generate_l5_sensitivity_cases.py` 读取 T42 的六层 SAT 四格块候选目录，生成五个仅含布局、输入与哈希清单的变体：`l3_upstream`、`l3_downstream`、`upstream_plus_64`、`downstream_plus_64`、`lateral_period_256`。前两者分别只扩展 L3 局部前、后界面；后三者分别延长入口距离、出口距离或以球心为中心把 y/z 周期宽度从 192 增至 256。球心、球径、Re、速度、球面剖分、扰动公式和 L4/L5 球面附近物理盒位置均保持不变。脚本检查盒不重叠、每层父网格两格守护区及 L5 球面厚度；新增 L3 管段和扩大的域会增加新的初始场采样点，前处理后应以相同物理格心的四分量初态作对照，并对新增点核对原解析扰动公式。
+
+```sh
+python3 Benchmarks/RefinedSphere3D/generate_l5_sensitivity_cases.py \
+  /path/to/l5-sat-b4-candidate /path/to/l5-sensitivity-cases
+LBM3D_L5_STATIC_BASELINE=/path/to/l5-sat-b4-candidate \
+  python3 -m unittest Benchmarks/RefinedSphere3D/test_l5_sensitivity_cases.py
+```
+
+各目录 `manifest.json` 状态为 `prepared_not_run`；这些静态候选尚未前处理，也未通过 T41 完成包支撑审计、1／2／4 卡整场逐位检查或 Re=250 长程物理判据。出口 sponge 宽度是另一项独立敏感性，当前五个变体没有改变两端宽度。

@@ -197,7 +197,7 @@ def audit(package: Path, layout: Path, edge: int) -> dict:
     ):
         raise ValueError("L5 support audit requires a completed six-level V13 sphere")
     if (
-        manifest["status"] != "static_candidate_only"
+        manifest["status"] not in ("static_candidate_only", "prepared_not_run")
         or manifest["support_buffer_cells"] != BUFFER_CELLS
         or manifest["layout_sha256"] != sha256_file(layout)
         or manifest["input_sha256"] != sha256_file(inputs)

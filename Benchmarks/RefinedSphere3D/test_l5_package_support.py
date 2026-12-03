@@ -156,6 +156,15 @@ class L5SupportTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Incomplete L5 transport"):
                 audit(package, layout, 4)
 
+    def test_prepared_sensitivity_manifest_is_audited(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            package, layout = write_package(Path(directory))
+            manifest_path = Path(directory) / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["status"] = "prepared_not_run"
+            manifest_path.write_text(json.dumps(manifest))
+            self.assertEqual(audit(package, layout, 4)["status"], "l5_support_verified")
+
     def test_lower_effective_cut_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))

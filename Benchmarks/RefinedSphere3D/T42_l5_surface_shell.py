@@ -326,6 +326,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--block-edge", type=int, choices=(2, 4), default=BLOCK_EDGE)
+    parser.add_argument(
+        "--max-box-edge", type=int, choices=(32, 64), default=MAX_BOX_EDGE
+    )
     args = parser.parse_args()
     if hashlib.sha256(FROZEN_LAYOUT.read_bytes()).hexdigest() != FROZEN_LAYOUT_SHA256:
         raise ValueError("The checked-in L4 parent layout has changed")
@@ -333,7 +336,7 @@ def main() -> None:
     triangles = sphere_triangles()
     blocks, surface_cells, candidate_cells = shell_blocks(triangles, args.block_edge)
     levels.append(
-        merge_blocks(blocks, args.block_edge, MAX_BOX_EDGE // args.block_edge)
+        merge_blocks(blocks, args.block_edge, args.max_box_edge // args.block_edge)
     )
     added_parent_cells = {}
     for child_level in range(5, 0, -1):
@@ -381,6 +384,7 @@ def main() -> None:
         "geometrically_intersected_l5_cells": len(surface_cells),
         "finest_cell_width": CELL_WIDTH,
         "l5_block_edge": args.block_edge,
+        "l5_max_box_edge": args.max_box_edge,
         "l5_blocks": len(blocks),
         "level_boxes": [len(boxes) for boxes in levels],
         "level_cells": level_cells,
