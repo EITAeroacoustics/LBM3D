@@ -37,6 +37,14 @@ double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
 VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
                                     Point3 const& sweep, VoxelBox const& voxel);
 
+// Source-space volume and centroid of the swept overlap whose reflected
+// endpoints lie in target_voxel. The sweep is -c_q*dt; target cells partition
+// SweptSurfelVoxelMoment for a planar facet.
+VolumeMoment ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel,
+                                        Point3 const& sweep,
+                                        VoxelBox const& source_voxel,
+                                        VoxelBox const& target_voxel);
+
 // Intersection volume for a closed, consistently outward-oriented convex
 // triangle mesh. General nonconvex solids require a separate method.
 double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,

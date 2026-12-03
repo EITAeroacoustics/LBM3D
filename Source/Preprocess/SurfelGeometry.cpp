@@ -149,7 +149,23 @@ Polyhedron ClipVolumePlane(Polyhedron const& faces, Point3 const& inward_normal,
   return clipped_faces;
 }
 
-VolumeMoment PolyhedronMeasure(Polyhedron const& faces, Point3 const& origin) {
+VolumeMoment PolyhedronMeasure(Polyhedron const& faces) {
+  if (faces.empty()) {
+    return {};
+  }
+  Point3 const anchor = faces.front().front();
+  Point3 mean_offset{};
+  std::size_t vertex_count = 0;
+  for (auto const& face : faces) {
+    for (Point3 const& vertex : face) {
+      mean_offset = Add(mean_offset, Subtract(vertex, anchor));
+      ++vertex_count;
+    }
+  }
+  for (double& component : mean_offset) {
+    component /= static_cast<double>(vertex_count);
+  }
+  Point3 const origin = Add(anchor, mean_offset);
   double signed_volume = 0.0;
   Point3 first_moment{};
   for (auto const& face : faces) {
@@ -254,9 +270,11 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
   return surfel;
 }
 
-VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
-                                    Point3 const& sweep,
-                                    VoxelBox const& voxel) {
+namespace {
+
+Polyhedron SweptSurfelVoxelPolyhedron(ClippedSurfel const& surfel,
+                                      Point3 const& sweep,
+                                      VoxelBox const& voxel) {
   if (surfel.area == 0.0 ||
       Dot(sweep, surfel.normal) <= 1.0e-12 * Length(sweep)) {
     return {};
@@ -320,7 +338,98 @@ VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
       return {};
     }
   }
-  return PolyhedronMeasure(faces, voxel.lower);
+  return faces;
+}
+
+Polyhedron ClipVolumePlaneClassified(Polyhedron faces,
+                                     Point3 const& inward_normal, double offset,
+                                     double tolerance) {
+  double minimum = std::numeric_limits<double>::infinity();
+  double maximum = -std::numeric_limits<double>::infinity();
+  for (auto const& face : faces) {
+    for (Point3 const& vertex : face) {
+      double const distance = Dot(inward_normal, vertex) - offset;
+      minimum = std::min(minimum, distance);
+      maximum = std::max(maximum, distance);
+    }
+  }
+  double const plane_tolerance = tolerance * Length(inward_normal);
+  if (maximum <= plane_tolerance) {
+    return {};
+  }
+  if (minimum >= -plane_tolerance) {
+    return faces;
+  }
+  return ClipVolumePlane(faces, inward_normal, offset, tolerance);
+}
+
+} // namespace
+
+VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
+                                    Point3 const& sweep,
+                                    VoxelBox const& voxel) {
+  return PolyhedronMeasure(SweptSurfelVoxelPolyhedron(surfel, sweep, voxel));
+}
+
+VolumeMoment ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel,
+                                        Point3 const& sweep,
+                                        VoxelBox const& source_voxel,
+                                        VoxelBox const& target_voxel) {
+  Polyhedron faces = SweptSurfelVoxelPolyhedron(surfel, sweep, source_voxel);
+  if (faces.empty()) {
+    return {};
+  }
+
+  // Work in source-voxel coordinates to keep target-plane distances accurate
+  // even when the physical domain is far from the global origin.
+  for (auto& face : faces) {
+    for (Point3& vertex : face) {
+      vertex = Subtract(vertex, source_voxel.lower);
+    }
+  }
+  double const projected_sweep = Dot(surfel.normal, sweep);
+  Point3 const wall_local = Subtract(surfel.vertices[0], source_voxel.lower);
+  double const wall_projection = Dot(surfel.normal, wall_local);
+  double max_width = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    max_width =
+        std::max(max_width, source_voxel.upper[d] - source_voxel.lower[d]);
+    max_width =
+        std::max(max_width, target_voxel.upper[d] - target_voxel.lower[d]);
+  }
+  double const tolerance =
+      64.0 * std::numeric_limits<double>::epsilon() * max_width;
+  for (int d = 0; d < 3; ++d) {
+    Point3 row{};
+    for (int component = 0; component < 3; ++component) {
+      row[component] =
+          (d == component ? 1.0 : 0.0) -
+          2.0 * sweep[d] * surfel.normal[component] / projected_sweep;
+    }
+    double const reflected_offset =
+        sweep[d] + 2.0 * sweep[d] * wall_projection / projected_sweep;
+    faces = ClipVolumePlaneClassified(
+        std::move(faces), row,
+        target_voxel.lower[d] - source_voxel.lower[d] - reflected_offset,
+        tolerance);
+    if (faces.empty()) {
+      return {};
+    }
+    Point3 const opposite_row{-row[0], -row[1], -row[2]};
+    faces = ClipVolumePlaneClassified(
+        std::move(faces), opposite_row,
+        source_voxel.lower[d] - target_voxel.upper[d] + reflected_offset,
+        tolerance);
+    if (faces.empty()) {
+      return {};
+    }
+  }
+  VolumeMoment moment = PolyhedronMeasure(faces);
+  if (moment.volume == 0.0) {
+    return {};
+  }
+  moment.centroid = Add(moment.centroid, source_voxel.lower);
+  return moment;
 }
 
 double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
@@ -350,7 +459,7 @@ VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
       return {};
     }
   }
-  return PolyhedronMeasure(faces, voxel.lower);
+  return PolyhedronMeasure(faces);
 }
 
 double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
