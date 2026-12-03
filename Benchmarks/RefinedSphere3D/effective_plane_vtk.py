@@ -131,7 +131,9 @@ def _effective_cells(nx: int, nz: int, rho: array, velocity: array, levels: arra
     return cells, counts
 
 
-def _write_effective_mesh(path: Path, origin: tuple, spacing: tuple, cells: list):
+def _write_effective_mesh(
+    path: Path, origin: tuple, spacing: tuple, cells: list
+) -> int:
     point_ids = {}
     points = []
     quads = []
@@ -183,16 +185,18 @@ def _write_effective_mesh(path: Path, origin: tuple, spacing: tuple, cells: list
         stream.write("SCALARS cell_width double 1\nLOOKUP_TABLE default\n")
         for cell in cells:
             stream.write(f"{cell[2] * spacing[0]:.17g}\n")
+    return len(points)
 
 
 def convert_composite_plane(source: Path, destination: Path) -> dict:
     nx, nz, origin, spacing, rho, velocity, levels = _read_composite(source)
     cells, counts = _effective_cells(nx, nz, rho, velocity, levels)
-    _write_effective_mesh(destination, origin, spacing, cells)
+    mesh_points = _write_effective_mesh(destination, origin, spacing, cells)
     return {
         "cells": len(cells),
         "cells_per_level": counts,
-        "points": nx * nz,
+        "sample_points": nx * nz,
+        "mesh_points": mesh_points,
         "bytes": destination.stat().st_size,
     }
 

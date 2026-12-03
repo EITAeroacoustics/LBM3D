@@ -304,7 +304,8 @@
         "2": 4712,
         "3": 2400
       },
-      "points": 1179648,
+      "sample_points": 1179648,
+      "mesh_points": 27223,
       "bytes": 3534956
     },
     "note": "Open inlet/outlet means the fluid-mass change is recorded, not compared to a closed-domain conservation threshold."
