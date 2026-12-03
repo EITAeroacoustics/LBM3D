@@ -1,4 +1,4 @@
-"""Audit actual L5 sphere support in a completed six-level V13 package."""
+"""Audit actual L5 sphere support in a completed six-level V13/V14 package."""
 
 from __future__ import annotations
 
@@ -225,8 +225,9 @@ def audit(
     manifest_path = package.parent / "manifest.json"
     values = settings(inputs)
     manifest = json.loads(manifest_path.read_text())
+    version = (package / "Complete").read_text().strip()
     if (
-        (package / "Complete").read_text().strip() != "LBM3D_CASE_V13"
+        version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
         or values.get("case.kind") != "sphere_static"
         or values.get("refinement.n_levels") != str(LEVEL_COUNT)
         or values.get("package.reflected_transport") != "1"
@@ -235,7 +236,7 @@ def audit(
         or Path(values["package.path"]).resolve() != package
         or Path(values["refinement.layout_file"]).resolve() != layout
     ):
-        raise ValueError("L5 support audit requires a completed six-level V13 sphere")
+        raise ValueError("L5 support audit requires a completed six-level V13/V14 sphere")
     if (
         manifest["status"] not in ("static_candidate_only", "prepared_not_run")
         or manifest["support_buffer_cells"] != BUFFER_CELLS
@@ -274,15 +275,27 @@ def audit(
         float(values.get(f"sphere.u{axis}", "0")) for axis in "xyz"
     )
     expected_outlet_density = float(values.get("sphere.outlet_density", "1"))
-    expected_sponge_width = int(values.get("sphere.sponge_width_cells", "0"))
+    shared_sponge_width = values.get("sphere.sponge_width_cells", "0")
+    inlet_sponge_width = int(
+        values.get("sphere.inlet_sponge_width_cells", shared_sponge_width)
+    )
+    outlet_sponge_width = int(
+        values.get("sphere.outlet_sponge_width_cells", shared_sponge_width)
+    )
+    expected_header_widths = (
+        (inlet_sponge_width, outlet_sponge_width)
+        if version == "LBM3D_CASE_V14"
+        else (inlet_sponge_width,)
+    )
     if (
         len(header) < 10
-        or header[:2] != ["LBM3D_CASE_V13", "dimensionless"]
+        or header[:2] != [version, "dimensionless"]
         or tuple(map(int, header[2].split())) != (2, 3, 0, 0, 0, 0)
         or tuple(map(float, header[3].split())) != (0.0, 0.0, 0.0)
         or tuple(map(float, header[4].split()))
         != (1.0, *expected_velocity, expected_outlet_density)
-        or int(header[5]) != expected_sponge_width
+        or tuple(map(int, header[5].split())) != expected_header_widths
+        or (version == "LBM3D_CASE_V13" and inlet_sponge_width != outlet_sponge_width)
         or tuple(map(float, header[6].split()))
         != tuple(value for pair in zip(prob_lo, prob_hi) for value in pair)
         or header[-2:] != [str(FINEST_LEVEL), "1"]
@@ -362,6 +375,7 @@ def audit(
         )
         + ("This does not validate transport row closure, Surfel values or flow."),
         "package": str(package),
+        "package_version": version,
         "layout": str(layout),
         "package_header_sha256": sha256_file(header_path),
         "manifest_sha256": sha256_file(manifest_path),

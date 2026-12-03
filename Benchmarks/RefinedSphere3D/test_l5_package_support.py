@@ -136,6 +136,31 @@ def write_package(root: Path) -> tuple[Path, Path]:
 
 
 class L5SupportTest(unittest.TestCase):
+    def test_v14_asymmetric_sponge_header_is_audited(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            package, layout = write_package(Path(directory))
+            inputs = Path(directory) / "inputs"
+            inputs.write_text(
+                inputs.read_text() + "sphere.outlet_sponge_width_cells = 2\n"
+            )
+            manifest_path = Path(directory) / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["input_sha256"] = sha256_file(inputs)
+            manifest_path.write_text(json.dumps(manifest))
+            (package / "Complete").write_text("LBM3D_CASE_V14\n")
+            header_path = package / "Header"
+            header = (
+                header_path.read_text()
+                .replace("LBM3D_CASE_V13\n", "LBM3D_CASE_V14\n", 1)
+                .replace("\n4\n", "\n4 2\n", 1)
+            )
+            header_path.write_text(header)
+            result = audit(package, layout, 4)
+            self.assertEqual(result["package_version"], "LBM3D_CASE_V14")
+            header_path.write_text(header.replace("\n4 2\n", "\n4 3\n", 1))
+            with self.assertRaisesRegex(ValueError, "Header disagrees"):
+                audit(package, layout, 4)
+
     def test_completed_synthetic_records_are_audited(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
