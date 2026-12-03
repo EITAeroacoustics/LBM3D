@@ -1,0 +1,429 @@
+#include "ReflectedPopulationGpu.H"
+
+#include <D3Q19.H>
+
+#include <AMReX_Gpu.H>
+#include <AMReX_GpuLaunch.H>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace lbm3d::ibm {
+namespace {
+
+using CellIndex = case_io::CellIndex;
+constexpr int load_chunk_size = 32;
+
+template <typename T>
+void CopyToDevice(std::vector<T> const& host,
+                  amrex::Gpu::DeviceVector<T>& device) {
+  device.resize(host.size());
+  if (!host.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, host.begin(), host.end(),
+                     device.begin());
+  }
+}
+
+int CheckedCount(std::size_t size) {
+  if (size > std::size_t(std::numeric_limits<int>::max())) {
+    throw std::invalid_argument(
+        "Reflected population plan exceeds GPU index range.");
+  }
+  return static_cast<int>(size);
+}
+
+} // namespace
+
+ReflectedPopulationGpu::ReflectedPopulationGpu(
+    std::vector<case_io::TransportSourceData> sources,
+    std::vector<case_io::GradientStencilData> gradients,
+    std::vector<CellIndex> cells)
+    : m_cell_count(cells.size()) {
+  static_assert(std::is_trivially_copyable_v<SourceJob>);
+  static_assert(std::is_trivially_copyable_v<NeighborJob>);
+  static_assert(std::is_trivially_copyable_v<RouteJob>);
+  static_assert(std::is_trivially_copyable_v<ReflectedSourceMass>);
+  static_assert(std::is_trivially_copyable_v<BodyLoadPartial>);
+
+  std::map<CellIndex, int> cell_indices;
+  for (CellIndex const& cell : cells) {
+    int const index = CheckedCount(cell_indices.size());
+    if (!cell_indices.emplace(cell, index).second) {
+      throw std::invalid_argument(
+          "Duplicate reflected population sample cell.");
+    }
+  }
+  std::map<CellIndex, case_io::GradientStencilData> stencils;
+  for (auto& gradient : gradients) {
+    std::sort(gradient.neighbors.begin(), gradient.neighbors.end(),
+              [](auto const& left, auto const& right) {
+                return left.cell < right.cell;
+              });
+    if (!stencils.emplace(gradient.source_cell, std::move(gradient)).second) {
+      throw std::invalid_argument("Duplicate reflected population gradient.");
+    }
+  }
+  std::sort(sources.begin(), sources.end(),
+            [](auto const& left, auto const& right) {
+              return std::tie(left.source_cell, left.incoming_direction) <
+                     std::tie(right.source_cell, right.incoming_direction);
+            });
+
+  std::vector<SourceJob> jobs;
+  std::vector<NeighborJob> neighbors;
+  std::vector<RouteJob> routes;
+  jobs.reserve(sources.size());
+  m_source_keys.reserve(sources.size());
+  m_route_offsets.reserve(sources.size() + 1);
+  m_route_offsets.push_back(0);
+  for (auto& source : sources) {
+    if (!m_source_keys.empty() &&
+        m_source_keys.back().cell == source.source_cell &&
+        m_source_keys.back().incoming_direction == source.incoming_direction) {
+      throw std::invalid_argument("Duplicate reflected population source.");
+    }
+    if (source.incoming_direction <= 0 ||
+        source.incoming_direction >= d3q19::ndir ||
+        !std::isfinite(source.fluid.volume) || source.fluid.volume <= 0.0 ||
+        !std::isfinite(source.hit.volume) || source.hit.volume <= 0.0 ||
+        source.targets.empty()) {
+      throw std::invalid_argument("Invalid reflected population source.");
+    }
+    auto const stencil = stencils.find(source.source_cell);
+    if (stencil == stencils.end()) {
+      throw std::invalid_argument("Reflected source has no gradient stencil.");
+    }
+    SourceJob job{};
+    job.cell_index = cell_indices.at(source.source_cell);
+    job.incoming_direction = source.incoming_direction;
+    int const q = source.incoming_direction;
+    int const velocity[3]{d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]};
+    for (int axis = 0; axis < 3; ++axis) {
+      job.source_cell[axis] = source.source_cell[axis];
+      job.velocity[axis] = velocity[axis];
+    }
+    job.first_neighbor = CheckedCount(neighbors.size());
+    job.first_route = CheckedCount(routes.size());
+    job.fluid_volume = source.fluid.volume;
+    for (int axis = 0; axis < 3; ++axis) {
+      job.fluid_first_moment[axis] = source.fluid.first_moment[axis];
+      job.hit_first_moment[axis] = source.hit.first_moment[axis];
+      job.source_coefficient[axis] = stencil->second.source_coefficient[axis];
+    }
+    for (int index = 0; index < 6; ++index) {
+      job.hit_second_moment[index] = source.hit_second_moment[index];
+    }
+    for (auto const& neighbor : stencil->second.neighbors) {
+      NeighborJob entry{};
+      entry.cell_index = cell_indices.at(neighbor.cell);
+      for (int axis = 0; axis < 3; ++axis) {
+        entry.coefficient[axis] = neighbor.coefficient[axis];
+      }
+      neighbors.push_back(entry);
+    }
+    job.neighbor_count = CheckedCount(neighbors.size()) - job.first_neighbor;
+
+    std::sort(source.targets.begin(), source.targets.end(),
+              [](auto const& left, auto const& right) {
+                return std::tie(left.target_cell, left.outgoing_direction) <
+                       std::tie(right.target_cell, right.outgoing_direction);
+              });
+    double routed_volume = 0.0;
+    double reflected_volume = 0.0;
+    for (auto const& target : source.targets) {
+      if (!std::isfinite(target.moment.volume) || target.moment.volume <= 0.0 ||
+          (target.outgoing_direction != source.incoming_direction &&
+           target.outgoing_direction !=
+               d3q19::opposite[source.incoming_direction])) {
+        throw std::invalid_argument("Invalid reflected population route.");
+      }
+      if (!m_route_keys.empty() &&
+          m_route_keys.back().source_cell == source.source_cell &&
+          m_route_keys.back().incoming_direction == source.incoming_direction &&
+          m_route_keys.back().target_cell == target.target_cell &&
+          m_route_keys.back().outgoing_direction == target.outgoing_direction) {
+        throw std::invalid_argument("Duplicate reflected population route.");
+      }
+      RouteJob entry{};
+      entry.volume = target.moment.volume;
+      entry.reflected = target.outgoing_direction != source.incoming_direction;
+      for (int axis = 0; axis < 3; ++axis) {
+        entry.first_moment[axis] = target.moment.first_moment[axis];
+      }
+      routes.push_back(entry);
+      m_route_keys.push_back({source.source_cell, source.incoming_direction,
+                              target.target_cell, target.outgoing_direction});
+      routed_volume += entry.volume;
+      if (entry.reflected) {
+        reflected_volume += entry.volume;
+      }
+    }
+    double const volume_tolerance =
+        64.0 * std::numeric_limits<double>::epsilon() *
+        (source.targets.size() + 1) * source.fluid.volume;
+    if (std::abs(routed_volume - source.fluid.volume) > volume_tolerance ||
+        std::abs(reflected_volume - source.hit.volume) > volume_tolerance) {
+      throw std::invalid_argument(
+          "Reflected source route volumes do not close.");
+    }
+    job.route_count = CheckedCount(routes.size()) - job.first_route;
+    jobs.push_back(job);
+    m_source_keys.push_back({source.source_cell, source.incoming_direction});
+    m_route_offsets.push_back(CheckedCount(routes.size()));
+  }
+  CopyToDevice(jobs, m_jobs);
+  CopyToDevice(neighbors, m_neighbors);
+  CopyToDevice(routes, m_routes);
+  m_values.resize(m_cell_count);
+  m_route_masses.resize(routes.size());
+  m_source_masses.resize(jobs.size());
+  m_status.resize(jobs.size());
+  m_load_partials.resize((jobs.size() + load_chunk_size - 1) / load_chunk_size);
+  if (!jobs.empty()) {
+    m_load_total.resize(1);
+    m_host_load.resize(1);
+  }
+  m_host_route_masses.resize(routes.size());
+  m_host_source_masses.resize(jobs.size());
+  m_host_status.resize(jobs.size());
+}
+
+ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
+    std::vector<PostCollisionCellValues> const& values) {
+  if (values.size() != m_cell_count) {
+    throw std::invalid_argument(
+        "Reflected population values do not match the sample cell list.");
+  }
+  m_has_computed = false;
+  if (m_jobs.empty()) {
+    m_has_computed = true;
+    return {};
+  }
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, values.begin(), values.end(),
+                   m_values.begin());
+  auto const* jobs = m_jobs.data();
+  auto const* neighbors = m_neighbors.data();
+  auto const* routes = m_routes.data();
+  auto const* samples = m_values.data();
+  auto* route_masses = m_route_masses.data();
+  auto* source_masses = m_source_masses.data();
+  auto* status = m_status.data();
+  int const source_count = CheckedCount(m_jobs.size());
+  amrex::ParallelFor(source_count, [=] AMREX_GPU_DEVICE(
+                                       int source_index) noexcept {
+    SourceJob const& job = jobs[source_index];
+    int const q = job.incoming_direction;
+    double const mean = samples[job.cell_index].populations[q];
+    if (!(mean >= 0.0)) {
+      status[source_index] = 1;
+      return;
+    }
+    double slope[3];
+    double centroid[3];
+    for (int axis = 0; axis < 3; ++axis) {
+      slope[axis] = job.source_coefficient[axis] * mean;
+      centroid[axis] = job.fluid_first_moment[axis] / job.fluid_volume;
+    }
+    for (int index = 0; index < job.neighbor_count; ++index) {
+      NeighborJob const& neighbor = neighbors[job.first_neighbor + index];
+      double const value = samples[neighbor.cell_index].populations[q];
+      if (!(value >= 0.0)) {
+        status[source_index] = 1;
+        return;
+      }
+      for (int axis = 0; axis < 3; ++axis) {
+        slope[axis] += neighbor.coefficient[axis] * value;
+      }
+    }
+    double limiter = 1.0;
+    for (int index = 0; index < job.route_count; ++index) {
+      RouteJob const& route = routes[job.first_route + index];
+      double correction = 0.0;
+      for (int axis = 0; axis < 3; ++axis) {
+        correction += slope[axis] * (route.first_moment[axis] -
+                                     route.volume * centroid[axis]);
+      }
+      if (correction < 0.0) {
+        double const bound = route.volume * mean / -correction;
+        limiter = bound < limiter ? bound : limiter;
+      }
+    }
+    if (limiter < 1.0 && limiter > 0.0) {
+      limiter = ::nextafter(limiter, 0.0);
+    }
+    double reflected_mass = 0.0;
+    for (int index = 0; index < job.route_count; ++index) {
+      RouteJob const& route = routes[job.first_route + index];
+      double correction = 0.0;
+      for (int axis = 0; axis < 3; ++axis) {
+        correction += slope[axis] * (route.first_moment[axis] -
+                                     route.volume * centroid[axis]);
+      }
+      double const mass = route.volume * mean + limiter * correction;
+      if (!(mass >= 0.0)) {
+        status[source_index] = 2;
+        return;
+      }
+      route_masses[job.first_route + index] = mass;
+      if (route.reflected) {
+        reflected_mass += mass;
+      }
+    }
+    ReflectedSourceMass output;
+    output.limiter = limiter;
+    output.source_mass = job.fluid_volume * mean;
+    output.reflected_mass = reflected_mass;
+    double const second[3][3]{
+        {job.hit_second_moment[0], job.hit_second_moment[1],
+         job.hit_second_moment[2]},
+        {job.hit_second_moment[1], job.hit_second_moment[3],
+         job.hit_second_moment[4]},
+        {job.hit_second_moment[2], job.hit_second_moment[4],
+         job.hit_second_moment[5]}};
+    for (int axis = 0; axis < 3; ++axis) {
+      double first_mass_moment = job.hit_first_moment[axis] * mean;
+      for (int component = 0; component < 3; ++component) {
+        first_mass_moment += limiter * slope[component] *
+                             (second[axis][component] -
+                              centroid[component] * job.hit_first_moment[axis]);
+      }
+      output.reflected_first_mass_moment[axis] = first_mass_moment;
+    }
+    source_masses[source_index] = output;
+    status[source_index] = 0;
+  });
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_route_masses.begin(),
+                   m_route_masses.end(), m_host_route_masses.begin());
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_source_masses.begin(),
+                   m_source_masses.end(), m_host_source_masses.begin());
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_status.begin(), m_status.end(),
+                   m_host_status.begin());
+  amrex::Gpu::streamSynchronizeAll();
+
+  for (std::size_t index = 0; index < m_source_keys.size(); ++index) {
+    if (m_host_status[index] != 0) {
+      throw std::runtime_error("Invalid postcollision population or reflected "
+                               "route mass at source " +
+                               std::to_string(index) + ".");
+    }
+  }
+  ReflectedPopulationGpuResult result;
+  result.route_masses.assign(m_host_route_masses.begin(),
+                             m_host_route_masses.end());
+  result.source_masses.assign(m_host_source_masses.begin(),
+                              m_host_source_masses.end());
+  for (std::size_t index = 0; index < m_source_keys.size(); ++index) {
+    auto const& source = result.source_masses[index];
+    if (!std::isfinite(source.source_mass) ||
+        !std::isfinite(source.reflected_mass) || source.reflected_mass < 0.0) {
+      throw std::runtime_error("Invalid reflected source hit mass.");
+    }
+    for (double const moment : source.reflected_first_mass_moment) {
+      if (!std::isfinite(moment)) {
+        throw std::runtime_error("Invalid reflected source hit moment.");
+      }
+    }
+    double routed_mass = 0.0;
+    for (int route = m_route_offsets[index]; route < m_route_offsets[index + 1];
+         ++route) {
+      routed_mass += result.route_masses[route];
+    }
+    double const tolerance =
+        64.0 * std::numeric_limits<double>::epsilon() *
+        (m_route_offsets[index + 1] - m_route_offsets[index] + 1) *
+        source.source_mass;
+    if (std::abs(routed_mass - source.source_mass) > tolerance) {
+      throw std::runtime_error(
+          "Reflected source population mass does not close.");
+    }
+  }
+  m_has_computed = true;
+  return result;
+}
+
+ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
+    amrex::Geometry const& geometry,
+    std::array<double, 3> const& moment_center) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_has_computed,
+      "Reflected body load needs a completed source transport step.");
+  ReflectedBodyLoad result;
+  if (m_jobs.empty()) {
+    return result;
+  }
+  amrex::GpuArray<double, 3> const prob_lo{
+      geometry.ProbLo(0), geometry.ProbLo(1), geometry.ProbLo(2)};
+  amrex::GpuArray<double, 3> const cell_size{
+      geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)};
+  amrex::GpuArray<int, 3> const domain_lower{geometry.Domain().smallEnd(0),
+                                             geometry.Domain().smallEnd(1),
+                                             geometry.Domain().smallEnd(2)};
+  amrex::GpuArray<double, 3> const center{moment_center[0], moment_center[1],
+                                          moment_center[2]};
+  auto const* jobs = m_jobs.data();
+  auto const* source_masses = m_source_masses.data();
+  auto* partials = m_load_partials.data();
+  int const source_count = CheckedCount(m_jobs.size());
+  int const chunk_count = CheckedCount(m_load_partials.size());
+  amrex::ParallelFor(chunk_count, [=] AMREX_GPU_DEVICE(int chunk) noexcept {
+    BodyLoadPartial partial{};
+    int const first = chunk * load_chunk_size;
+    int const end = first + load_chunk_size < source_count
+                        ? first + load_chunk_size
+                        : source_count;
+    for (int index = first; index < end; ++index) {
+      SourceJob const& job = jobs[index];
+      ReflectedSourceMass const& mass = source_masses[index];
+      double radius_moment[3];
+      for (int axis = 0; axis < 3; ++axis) {
+        double const source_lower =
+            prob_lo[axis] +
+            (job.source_cell[axis] - domain_lower[axis]) * cell_size[axis];
+        radius_moment[axis] =
+            (source_lower - center[axis]) * mass.reflected_mass +
+            mass.reflected_first_mass_moment[axis];
+        partial.impulse[axis] += 2.0 * job.velocity[axis] * mass.reflected_mass;
+      }
+      partial.torque_impulse[0] += 2.0 * (radius_moment[1] * job.velocity[2] -
+                                          radius_moment[2] * job.velocity[1]);
+      partial.torque_impulse[1] += 2.0 * (radius_moment[2] * job.velocity[0] -
+                                          radius_moment[0] * job.velocity[2]);
+      partial.torque_impulse[2] += 2.0 * (radius_moment[0] * job.velocity[1] -
+                                          radius_moment[1] * job.velocity[0]);
+    }
+    partials[chunk] = partial;
+  });
+  auto* total = m_load_total.data();
+  amrex::ParallelFor(1, [=] AMREX_GPU_DEVICE(int) noexcept {
+    BodyLoadPartial sum{};
+    for (int chunk = 0; chunk < chunk_count; ++chunk) {
+      BodyLoadPartial const& part = partials[chunk];
+      for (int axis = 0; axis < 3; ++axis) {
+        sum.impulse[axis] += part.impulse[axis];
+        sum.torque_impulse[axis] += part.torque_impulse[axis];
+      }
+    }
+    total[0] = sum;
+  });
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_load_total.begin(),
+                   m_load_total.end(), m_host_load.begin());
+  amrex::Gpu::streamSynchronizeAll();
+  for (int axis = 0; axis < 3; ++axis) {
+    result.impulse[axis] = m_host_load[0].impulse[axis];
+    result.torque_impulse[axis] = m_host_load[0].torque_impulse[axis];
+    if (!std::isfinite(result.impulse[axis]) ||
+        !std::isfinite(result.torque_impulse[axis])) {
+      throw std::runtime_error("Invalid reflected body load.");
+    }
+  }
+  return result;
+}
+
+} // namespace lbm3d::ibm

@@ -1,0 +1,47 @@
+#ifndef LBM3D_IBM_REFLECTED_TRANSPORT_CORRECTION_H_
+#define LBM3D_IBM_REFLECTED_TRANSPORT_CORRECTION_H_
+
+#include <PopulationStepCorrection.H>
+#include <ReflectedTransportPackage.H>
+#include <SurfelPackage.H>
+
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
+
+#include <array>
+#include <memory>
+#include <vector>
+
+namespace lbm3d::ibm {
+
+// Fixed convex-Surfel reflected transport for a V13 finest level. All
+// geometry and rank routing is planned once; each fine step only samples the
+// old physical state, transports masses, and replaces affected AA slots.
+class ReflectedTransportCorrection final : public PopulationStepCorrection {
+public:
+  ReflectedTransportCorrection(
+      std::vector<case_io::ReflectedTransportBoxData> local_transport_boxes,
+      std::vector<SurfelBoxData> local_surfel_boxes,
+      amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+      amrex::Geometry const& geometry, bool collect_loads);
+  ~ReflectedTransportCorrection() override;
+
+  void Prepare(DistributionFab const& old_state,
+               PhysicalPopulationReader const& physical,
+               amrex::Real tau) override;
+  void Apply(DistributionFab& next_state, bool old_step_even) override;
+
+  std::array<double, 3> MomentCenter() const;
+  std::array<double, 3> AccumulatedLocalBodyImpulse() const;
+  std::array<double, 3> AccumulatedLocalBodyTorqueImpulse() const;
+  void ResetAccumulatedLoad();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> m_impl;
+};
+
+} // namespace lbm3d::ibm
+
+#endif

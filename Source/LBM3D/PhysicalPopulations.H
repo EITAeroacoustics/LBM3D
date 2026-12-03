@@ -77,6 +77,23 @@ public:
                                            m_force_impulse);
   }
 
+  // Recompute all directions at one valid cell. Decode its AA state and
+  // evaluate the collision moments once; the output remains FP64.
+  template <bool Forced>
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+  ReadPostCollisionCell(amrex::Array4<Population const> const& stored, int i,
+                        int j, int k, amrex::Real tau,
+                        amrex::Real* values) const noexcept {
+    amrex::Real incoming[d3q19::ndir];
+    ReadCell(stored, i, j, k, incoming);
+    Moments const moments = MomentsFrom(incoming);
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      values[q] = PostCollisionPopulation<Forced>(
+          incoming[q], m_weights[q], m_cx[q], m_cy[q], m_cz[q], moments, tau,
+          m_force_impulse);
+    }
+  }
+
 private:
   amrex::Real const* m_weights;
   int const* m_cx;

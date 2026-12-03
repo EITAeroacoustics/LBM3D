@@ -1,0 +1,112 @@
+#include "TestMesh.H"
+
+#include <InitialStateWriter.H>
+#include <LBM3D.H>
+#include <ReflectedTargetRoutes.H>
+#include <SurfelGrid.H>
+
+#include <D3Q19.H>
+
+#include <AMReX.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_ParallelDescriptor.H>
+
+#include <mpi.h>
+
+#include <array>
+#include <vector>
+
+namespace {
+
+lbm3d::CaseDefinition InitialCase() {
+  lbm3d::CaseDefinition definition;
+  definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
+    writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+      return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
+    });
+  };
+  return definition;
+}
+
+void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
+  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.info);
+  solver.InitData();
+  auto const& state = solver.DistributionState();
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
+
+  std::array<int, 3> local_cell{-1, -1, -1};
+  for (amrex::MFIter mfi(state, false); mfi.isValid(); ++mfi) {
+    auto const& box = mfi.validbox();
+    local_cell = {box.smallEnd(0), box.smallEnd(1), box.smallEnd(2)};
+    break;
+  }
+  AMREX_ALWAYS_ASSERT(local_cell[0] >= 0);
+  std::vector<int> all_cells(3 * ranks);
+  MPI_Allgather(local_cell.data(), 3, MPI_INT, all_cells.data(), 3, MPI_INT,
+                comm);
+  int const next_rank = (rank + 1) % ranks;
+  lbm3d::case_io::CellIndex const target{all_cells[3 * next_rank],
+                                         all_cells[3 * next_rank + 1],
+                                         all_cells[3 * next_rank + 2]};
+  lbm3d::case_io::CellIndex const local_target{
+      local_cell[0] + 2, local_cell[1] + 1, local_cell[2]};
+  lbm3d::case_io::TransportSourceData source_a;
+  source_a.source_cell = local_cell;
+  source_a.incoming_direction = 1;
+  source_a.targets = {{local_target, 2, {0.5, {0.25, 0.25, 0.25}}},
+                      {target, 1, {0.5, {0.25, 0.25, 0.25}}}};
+  lbm3d::case_io::TransportSourceData source_b;
+  source_b.source_cell = {local_cell[0] + 1, local_cell[1], local_cell[2]};
+  source_b.incoming_direction = 3;
+  source_b.targets = {{target, 3, {0.5, {0.25, 0.25, 0.25}}},
+                      {local_target, 4, {0.5, {0.25, 0.25, 0.25}}}};
+  lbm3d::ibm::ReflectedTargetRoutes routes(
+      {source_b, source_a}, state.boxArray(), state.DistributionMap(),
+      mesh.geometry, old_step_even);
+  AMREX_ALWAYS_ASSERT(routes.SourceRoutes().size() == 4);
+  std::vector<double> masses;
+  for (std::size_t index = 0; index < routes.SourceRoutes().size(); ++index) {
+    masses.push_back(1000.0 + 100.0 * rank + index);
+  }
+  auto const received = routes.Route(masses);
+  AMREX_ALWAYS_ASSERT(received.size() == routes.TargetRoutes().size());
+  int local_count = 0;
+  for (std::size_t index = 0; index < received.size(); ++index) {
+    auto const& address = routes.TargetRoutes()[index];
+    AMREX_ALWAYS_ASSERT(received[index] == 1000.0 +
+                                               100.0 * address.source_rank +
+                                               address.source_route_index);
+    lbm3d::case_io::CellIndex expected_slot = address.target_cell;
+    if (old_step_even) {
+      AMREX_ALWAYS_ASSERT(lbm3d::ibm::detail::ShiftCell(
+          address.target_cell, address.outgoing_direction, -1, mesh.geometry,
+          expected_slot));
+    }
+    AMREX_ALWAYS_ASSERT(address.slot_cell == expected_slot);
+    AMREX_ALWAYS_ASSERT(
+        address.slot_component ==
+        (old_step_even ? lbm3d::d3q19::opposite[address.outgoing_direction]
+                       : address.outgoing_direction));
+    AMREX_ALWAYS_ASSERT(
+        lbm3d::ibm::detail::OwnerOfCell(address.slot_cell, state.boxArray(),
+                                        state.DistributionMap()) == rank);
+    ++local_count;
+  }
+  int global_count = local_count;
+  MPI_Allreduce(MPI_IN_PLACE, &global_count, 1, MPI_INT, MPI_SUM, comm);
+  AMREX_ALWAYS_ASSERT(global_count == 4 * ranks);
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+  amrex::Initialize(argc, argv);
+  {
+    auto const mesh = ReadTestMesh();
+    CheckRoutes(mesh, true);
+    CheckRoutes(mesh, false);
+  }
+  amrex::Finalize();
+}

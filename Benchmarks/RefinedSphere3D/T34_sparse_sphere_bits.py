@@ -1,4 +1,4 @@
-"""Check V12 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
+"""Check V12/V13 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
 
 from __future__ import annotations
 
@@ -130,6 +130,7 @@ def main() -> None:
     input_text = inputs.read_text()
     package = input_path(input_text, "package.path", inputs)
     layout = input_path(input_text, "refinement.layout_file", inputs)
+    version = (package / "Complete").read_text().strip()
     case_manifest = (
         args.case_manifest.resolve(strict=True)
         if args.case_manifest is not None
@@ -143,12 +144,16 @@ def main() -> None:
         else DEFAULT_LAYOUT
     )
     if (
-        (package / "Complete").read_text().strip() != "LBM3D_CASE_V12"
-        or (package / "Header").read_text().splitlines()[0] != "LBM3D_CASE_V12"
+        version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13")
+        or (package / "Header").read_text().splitlines()[0] != version
         or sha256_file(layout) != sha256_file(reviewed_layout)
         or (case_manifest is None and not reviewed_sphere_geometry(input_text))
     ):
-        raise ValueError("T34 requires the reviewed V12 sparse-sphere package")
+        raise ValueError("T34 requires the reviewed sparse-sphere package")
+    if version == "LBM3D_CASE_V13" and input_values(
+        input_text, "package.reflected_transport", int
+    ) != (1,):
+        raise ValueError("V13 sphere input must request reflected transport")
     if case_manifest is None:
         domain_volume = 384.0 * 192.0 * 192.0
         viscosity = 0.0048
@@ -166,6 +171,7 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",
+        "package_version": version,
         "package": str(package),
         "package_header_sha256": sha256_file(package / "Header"),
         "layout_sha256": sha256_file(layout),

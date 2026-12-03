@@ -71,6 +71,13 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_ibm STATIC
     Source/IBM/CompositeFluidVolumeCorrection.cpp
+    Source/IBM/PostCollisionCellSampler.cpp
+    Source/IBM/ReflectedPopulationGather.cpp
+    Source/IBM/ReflectedPopulationGpu.cpp
+    Source/IBM/ReflectedTargetRoutes.cpp
+    Source/IBM/ReflectedTargetRows.cpp
+    Source/IBM/ReflectedTargetWriter.cpp
+    Source/IBM/ReflectedTransportCorrection.cpp
     Source/IBM/SurfelBounce.cpp
     Source/IBM/SurfelBounceRoutes.cpp
     Source/IBM/SurfelCorrection.cpp
@@ -309,6 +316,48 @@ target_link_libraries(lbm3d_reflected_transport_distributed_contract PRIVATE
 target_compile_options(lbm3d_reflected_transport_distributed_contract PRIVATE
     -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_reflected_transport_distributed_contract)
+
+add_executable(lbm3d_post_collision_cell_sampler_contract EXCLUDE_FROM_ALL
+    Tests/IBM/post_collision_cell_sampler.cpp)
+target_include_directories(lbm3d_post_collision_cell_sampler_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+target_link_libraries(lbm3d_post_collision_cell_sampler_contract PRIVATE
+    lbm3d_ibm)
+target_compile_options(lbm3d_post_collision_cell_sampler_contract PRIVATE
+    -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_post_collision_cell_sampler_contract)
+
+add_executable(lbm3d_reflected_population_gather_contract EXCLUDE_FROM_ALL
+    Tests/IBM/reflected_population_gather.cpp)
+target_include_directories(lbm3d_reflected_population_gather_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+target_link_libraries(lbm3d_reflected_population_gather_contract PRIVATE
+    lbm3d_ibm)
+target_compile_options(lbm3d_reflected_population_gather_contract PRIVATE
+    -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_reflected_population_gather_contract)
+
+add_executable(lbm3d_reflected_target_routes_contract EXCLUDE_FROM_ALL
+    Tests/IBM/reflected_target_routes.cpp)
+target_include_directories(lbm3d_reflected_target_routes_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+target_link_libraries(lbm3d_reflected_target_routes_contract PRIVATE
+    lbm3d_ibm)
+target_compile_options(lbm3d_reflected_target_routes_contract PRIVATE
+    -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_reflected_target_routes_contract)
+
+add_executable(lbm3d_reflected_population_gpu_contract EXCLUDE_FROM_ALL
+    Tests/IBM/reflected_population_gpu.cpp
+    Source/Preprocess/ReflectedPopulationTransport.cpp)
+target_include_directories(lbm3d_reflected_population_gpu_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_link_libraries(lbm3d_reflected_population_gpu_contract PRIVATE
+    lbm3d_ibm)
+target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
+    -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
 
 add_executable(lbm3d_surfel_fluid_cells_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_fluid_cells.cpp

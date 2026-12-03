@@ -53,8 +53,10 @@ def layout_counts(path: Path) -> list[int]:
     return counts
 
 
-def input_text(package: Path, layout: Path, subdivisions: int) -> str:
-    return "\n".join(
+def input_text(
+    package: Path, layout: Path, subdivisions: int, reflected_transport: bool = False
+) -> str:
+    source = "\n".join(
         (
             "geometry.prob_lo = 0 0 0",
             "geometry.prob_hi = 384 192 192",
@@ -80,6 +82,9 @@ def input_text(package: Path, layout: Path, subdivisions: int) -> str:
             "",
         )
     )
+    if reflected_transport:
+        source += "package.reflected_transport = 1\n"
+    return source
 
 
 def main() -> None:
@@ -93,6 +98,7 @@ def main() -> None:
     parser.add_argument("--ranks", type=int, default=4)
     parser.add_argument("--gpu-devices")
     parser.add_argument("--subdivisions", type=int, default=5)
+    parser.add_argument("--reflected-transport", action="store_true")
     parser.add_argument("--metrics-interval", type=int, default=10)
     parser.add_argument("--load-interval", type=int, default=2)
     parser.add_argument("--export-center-plane", action="store_true")
@@ -136,7 +142,10 @@ def main() -> None:
     input_path = args.output / "inputs"
     local_layout = args.output / "refinement_layout.txt"
     shutil.copyfile(layout, local_layout)
-    input_path.write_text(input_text(package, local_layout, args.subdivisions))
+    input_path.write_text(
+        input_text(package, local_layout, args.subdivisions, args.reflected_transport)
+    )
+    package_version = "LBM3D_CASE_V13" if args.reflected_transport else "LBM3D_CASE_V12"
 
     env = os.environ.copy()
     env["LBM_GPU_MAP"] = gpu_devices
@@ -219,8 +228,8 @@ def main() -> None:
             if completed.returncode:
                 raise RuntimeError(f"{phase} failed; see {logfile}")
             if phase == "preprocess":
-                if (package / "Complete").read_text().strip() != "LBM3D_CASE_V12":
-                    raise ValueError("Preprocess did not complete a V12 case package")
+                if (package / "Complete").read_text().strip() != package_version:
+                    raise ValueError("Preprocess completed the wrong case version")
                 report["package_header_sha256"] = sha256_file(package / "Header")
                 if package_contract:
                     volumes = []
@@ -264,7 +273,7 @@ def main() -> None:
                         )
                         if completed.returncode or match is None:
                             raise RuntimeError(
-                                f"V12 package contract failed with {rank_count} ranks"
+                                f"Sphere package contract failed with {rank_count} ranks"
                             )
                         volumes.append(float(match.group(1)))
                         rank_levels = []
@@ -283,7 +292,7 @@ def main() -> None:
                                 for item in (macro_hash, fluid_cells, solid_volume)
                             ):
                                 raise ValueError(
-                                    f"V12 rank {rank_count} omitted level {level} "
+                                    f"Rank {rank_count} omitted level {level} "
                                     "field or fluid-volume data"
                                 )
                             rank_levels.append(
@@ -298,7 +307,7 @@ def main() -> None:
                         math.isclose(volume, volumes[0], rel_tol=1.0e-12)
                         for volume in volumes
                     ):
-                        raise ValueError("V12 solid volume changes with MPI ranks")
+                        raise ValueError("Sphere solid volume changes with MPI ranks")
                     for rank_levels in level_records[1:]:
                         for first, other in zip(level_records[0], rank_levels):
                             if (
@@ -311,7 +320,7 @@ def main() -> None:
                                 )
                             ):
                                 raise ValueError(
-                                    "V12 macro field or effective fluid data "
+                                    "Sphere macro field or effective fluid data "
                                     "changes with MPI ranks"
                                 )
                     if reference_solid_volume is not None and not all(
@@ -324,7 +333,7 @@ def main() -> None:
                         for volume in volumes
                     ):
                         raise ValueError(
-                            "V12 composite solid volume differs from the D48 "
+                            "Composite solid volume differs from the D48 "
                             "five-subdivision sphere geometry"
                         )
                     report["package_contract_solid_volumes"] = volumes
@@ -341,7 +350,7 @@ def main() -> None:
         actual_cells = [int(value) for value in run.group(5).split(",")]
         level_steps = [int(value) for value in done.group(4).split(",")]
         if (
-            run.group(1) != "LBM3D_CASE_V12"
+            run.group(1) != package_version
             or run.group(2) != "dimensionless"
             or int(run.group(3)) != args.ranks
             or int(run.group(4)) != 4

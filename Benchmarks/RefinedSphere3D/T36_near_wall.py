@@ -1,4 +1,4 @@
-"""Prepare and analyze V12 sphere cut-cell velocity samples near the front wall.
+"""Prepare and analyze V12/V13 cut-cell velocities near the sphere's front wall.
 
 This is a diagnostic, not a physical acceptance test. It uses the solver's
 existing final-state sample_points interface and needs no solver changes.
@@ -76,10 +76,12 @@ def cell_center(
 
 def prepare(args: argparse.Namespace) -> None:
     package = args.package.resolve(strict=True)
-    if (package / "Header").read_text().splitlines()[0] != "LBM3D_CASE_V12" or (
-        package / "Complete"
-    ).read_text().strip() != "LBM3D_CASE_V12":
-        raise ValueError("Near-wall samples require a completed V12 case package")
+    version = (package / "Header").read_text().splitlines()[0]
+    if (
+        version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13")
+        or (package / "Complete").read_text().strip() != version
+    ):
+        raise ValueError("Near-wall samples require a completed V12/V13 package")
     if (
         args.cell_width <= 0.0
         or args.speed <= 0.0

@@ -1,4 +1,4 @@
-"""Record a V12 sparse-sphere Re=250 trial from an existing case package."""
+"""Record a sparse-sphere Re=250 trial from an existing V12/V13 case package."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ TIMING = re.compile(
 def input_value(text: str, name: str) -> str:
     values = re.findall(rf"^{re.escape(name)}\s*=\s*(.*?)\s*$", text, re.M)
     if len(values) != 1:
-        raise ValueError(f"Expected one {name} in the V12 input")
+        raise ValueError(f"Expected one {name} in the sparse-sphere input")
     return values[0]
 
 
@@ -66,15 +66,23 @@ def case_settings(inputs: Path) -> dict:
     text = inputs.read_text()
     package = input_path(text, "package.path", inputs)
     layout = input_path(text, "refinement.layout_file", inputs)
+    version = (package / "Complete").read_text().strip()
     if (
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
         or input_vector(text, "geometry.is_periodic", int) != (0, 1, 1)
         or input_value(text, "refinement.n_levels") != "4"
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V12"
-        or (package / "Header").read_text().splitlines()[0] != "LBM3D_CASE_V12"
+        or version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13")
+        or (package / "Header").read_text().splitlines()[0] != version
     ):
-        raise ValueError("T35 requires a complete four-level V12 open-boundary sphere")
+        raise ValueError(
+            "T35 requires a complete four-level sparse open-boundary sphere"
+        )
+    if (
+        version == "LBM3D_CASE_V13"
+        and input_value(text, "package.reflected_transport") != "1"
+    ):
+        raise ValueError("V13 sphere input must request reflected transport")
     radius = float(input_value(text, "sphere.radius"))
     speed = float(input_value(text, "sphere.ux"))
     center = tuple(float(input_value(text, f"sphere.center_{axis}")) for axis in "xyz")
@@ -99,6 +107,7 @@ def case_settings(inputs: Path) -> dict:
     ):
         raise ValueError("Invalid sphere geometry, flow or coarse lattice spacing")
     return {
+        "version": version,
         "package": package,
         "layout": layout,
         "level_cells": layout_counts(layout),
@@ -127,7 +136,7 @@ def parse_run(
     final_mass = list(FLUID_MASS.finditer(log))
     final_mass = final_mass[-1] if final_mass else None
     if run is None or done is None or final_mass is None:
-        raise ValueError("Solver log lacks the complete V12 state")
+        raise ValueError("Solver log lacks the complete sparse-sphere state")
     completed = int(done.group(1))
     actual_time = float(done.group(2))
     level_steps = [int(value) for value in done.group(4).split(",")]
@@ -135,7 +144,7 @@ def parse_run(
     viscosity = settings["speed"] * settings["diameter"] / REYNOLDS
     if (
         completed != steps
-        or run.group(1) != "LBM3D_CASE_V12"
+        or run.group(1) != settings["version"]
         or run.group(2) != "dimensionless"
         or int(run.group(3)) != ranks
         or int(run.group(4)) != 4
@@ -347,6 +356,7 @@ def main() -> None:
         "status": "running",
         "role": "Re=250 physical diagnostic trial; no automatic physical acceptance",
         "case": {
+            "package_version": settings["version"],
             "reynolds": REYNOLDS,
             "speed": settings["speed"],
             "diameter": settings["diameter"],
@@ -435,7 +445,7 @@ def main() -> None:
             )
         report["runtime"]["solver_wall_seconds"] = time.perf_counter() - start
         if completed.returncode:
-            raise RuntimeError("V12 sphere solve failed; see solver.log")
+            raise RuntimeError("Sparse-sphere solve failed; see solver.log")
         log = (args.output / "solver.log").read_text(errors="replace")
         summary, loads = parse_run(
             log,

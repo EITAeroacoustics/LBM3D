@@ -3,6 +3,8 @@
 #include <Driver.H>
 #include <InitialStateWriter.H>
 #include <CompositeFluidVolumeCorrection.H>
+#include <PopulationStepCorrection.H>
+#include <ReflectedTransportCorrection.H>
 #include <SurfelCorrection.H>
 
 #include "../Core/RefinementFieldStream.H"
@@ -98,13 +100,25 @@ int main(int argc, char* argv[]) {
     }
 
     std::unique_ptr<lbm3d::ibm::SurfelCorrection> correction;
+    std::unique_ptr<lbm3d::ibm::ReflectedTransportCorrection>
+        reflected_correction;
     if (package.has_surfels) {
       int const finest = level_count - 1;
       auto local_surfels = lbm3d::ReadRefinedSurfelBoxes(
           directory, package, layouts[finest].mapping);
-      correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
-          std::move(local_surfels), layouts[finest].boxes,
-          layouts[finest].mapping, geometries[finest], collect_loads);
+      if (package.has_reflected_transport) {
+        auto local_transport = lbm3d::ReadRefinedTransportBoxes(
+            directory, package, layouts[finest].mapping);
+        reflected_correction =
+            std::make_unique<lbm3d::ibm::ReflectedTransportCorrection>(
+                std::move(local_transport), std::move(local_surfels),
+                layouts[finest].boxes, layouts[finest].mapping,
+                geometries[finest], collect_loads);
+      } else {
+        correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
+            std::move(local_surfels), layouts[finest].boxes,
+            layouts[finest].mapping, geometries[finest], collect_loads);
+      }
     }
 
     lbm3d::RefinedDriver driver(parameters, std::move(definitions),
@@ -118,7 +132,9 @@ int main(int argc, char* argv[]) {
     std::unique_ptr<lbm3d::ibm::CompositeFluidVolumeCorrection>
         volume_correction;
     std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
-    if (correction && package.version == "LBM3D_CASE_V12") {
+    if ((correction || reflected_correction) &&
+        (package.version == "LBM3D_CASE_V12" ||
+         package.version == "LBM3D_CASE_V13")) {
       for (int level = 0; level < level_count; ++level) {
         fluid_boxes.push_back(lbm3d::ReadRefinedFluidBoxes(
             directory, package, level,
@@ -127,12 +143,17 @@ int main(int argc, char* argv[]) {
     }
     driver.Run(
         [&](lbm3d::RefinedDriver const& current_driver) {
-          if (!correction || !collect_loads) {
+          if ((!correction && !reflected_correction) || !collect_loads) {
             return;
           }
-          auto const local_force = correction->AccumulatedLocalBodyImpulse();
+          auto const local_force =
+              reflected_correction
+                  ? reflected_correction->AccumulatedLocalBodyImpulse()
+                  : correction->AccumulatedLocalBodyImpulse();
           auto const local_torque =
-              correction->AccumulatedLocalBodyTorqueImpulse();
+              reflected_correction
+                  ? reflected_correction->AccumulatedLocalBodyTorqueImpulse()
+                  : correction->AccumulatedLocalBodyTorqueImpulse();
           double loads[6]{local_force[0],  local_force[1],  local_force[2],
                           local_torque[0], local_torque[1], local_torque[2]};
           for (double& value : loads) {
@@ -145,9 +166,16 @@ int main(int argc, char* argv[]) {
                          << " force=" << loads[0] << ',' << loads[1] << ','
                          << loads[2] << " torque=" << loads[3] << ','
                          << loads[4] << ',' << loads[5] << '\n';
-          correction->ResetAccumulatedLoad();
+          if (reflected_correction) {
+            reflected_correction->ResetAccumulatedLoad();
+          } else {
+            correction->ResetAccumulatedLoad();
+          }
         },
-        correction.get(),
+        reflected_correction
+            ? static_cast<lbm3d::PopulationStepCorrection*>(
+                  reflected_correction.get())
+            : static_cast<lbm3d::PopulationStepCorrection*>(correction.get()),
         [&](lbm3d::RefinedDriver const& initialized) {
           if (fluid_boxes.empty()) {
             return;
@@ -215,8 +243,8 @@ int main(int argc, char* argv[]) {
 
     lbm3d::test::StreamHierarchyField(solvers);
     amrex::Print() << std::setprecision(17) << "REFINED_SURFEL_CHECK ranks="
-                   << amrex::ParallelDescriptor::NProcs()
-                   << " surfels=" << (correction ? 1 : 0)
+                   << amrex::ParallelDescriptor::NProcs() << " surfels="
+                   << ((correction || reflected_correction) ? 1 : 0)
                    << " level_steps=" << level_steps.str()
                    << " time=" << coarse.Time()
                    << " coarse_dt=" << coarse.TimeStep()

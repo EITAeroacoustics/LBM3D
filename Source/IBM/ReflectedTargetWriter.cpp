@@ -1,0 +1,139 @@
+#include "ReflectedTargetWriter.H"
+
+#include "SurfelGrid.H"
+
+#include <D3Q19.H>
+
+#include <AMReX.H>
+#include <AMReX_Gpu.H>
+#include <AMReX_GpuLaunch.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_ParallelDescriptor.H>
+
+#include <algorithm>
+#include <cstddef>
+#include <limits>
+#include <map>
+
+namespace lbm3d::ibm {
+
+ReflectedTargetWriter::ReflectedTargetWriter(
+    ReflectedTargetRows const& rows,
+    std::vector<case_io::CellIndex> const& sample_cells,
+    DistributionFab const& distribution, std::size_t route_count) {
+  auto const& boxes = distribution.boxArray();
+  auto const& mapping = distribution.DistributionMap();
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      route_count <= std::size_t(std::numeric_limits<int>::max()) &&
+          sample_cells.size() <= std::size_t(std::numeric_limits<int>::max()),
+      "Too many reflected routes or cells for GPU slot indices.");
+  std::map<case_io::CellIndex, int> cell_indices;
+  for (std::size_t index = 0; index < sample_cells.size(); ++index) {
+    cell_indices.emplace(sample_cells[index], static_cast<int>(index));
+  }
+  std::map<std::pair<int, int>, int> implicit_indices;
+  std::vector<std::vector<SlotJob>> by_box(boxes.size());
+  for (auto const& row : rows.Rows()) {
+    if (row.target_volume == 0.0) {
+      continue;
+    }
+    amrex::IntVect const slot(
+        AMREX_D_DECL(row.slot_cell[0], row.slot_cell[1], row.slot_cell[2]));
+    auto const intersections = boxes.intersections(amrex::Box(slot, slot));
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        intersections.size() == 1 &&
+            mapping[intersections.front().first] == rank &&
+            row.first_route >= 0 && row.end_route >= row.first_route &&
+            std::size_t(row.end_route) <= route_count,
+        "Reflected target row must own one valid AA slot and route range.");
+    SlotJob job;
+    job.slot_cell = row.slot_cell;
+    job.slot_component = row.slot_component;
+    job.first_route = row.first_route;
+    job.end_route = row.end_route;
+    job.implicit_volume = row.implicit_volume;
+    job.target_volume = row.target_volume;
+    job.rest_weight =
+        double(d3q19::weight_numerators[row.outgoing_direction]) / 36.0;
+    if (row.has_implicit_predecessor) {
+      std::pair<int, int> const key{
+          cell_indices.at(row.implicit_predecessor_cell),
+          row.outgoing_direction};
+      auto [entry, inserted] = implicit_indices.try_emplace(
+          key, static_cast<int>(m_implicit_requests.size()));
+      if (inserted) {
+        m_implicit_requests.push_back(key);
+      }
+      job.implicit_sample_index = entry->second;
+    }
+    by_box[intersections.front().first].push_back(job);
+  }
+  m_box_offsets.resize(boxes.size() + 1);
+  std::vector<SlotJob> ordered;
+  for (std::size_t box = 0; box < boxes.size(); ++box) {
+    ordered.insert(ordered.end(), by_box[box].begin(), by_box[box].end());
+    m_box_offsets[box + 1] = static_cast<int>(ordered.size());
+  }
+  m_jobs.resize(ordered.size());
+  m_route_masses.resize(route_count);
+  m_sample_count = sample_cells.size();
+  m_host_implicit_values.resize(m_implicit_requests.size());
+  m_implicit_values.resize(m_implicit_requests.size());
+  if (!ordered.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
+                     m_jobs.begin());
+  }
+}
+
+void ReflectedTargetWriter::Prepare(
+    std::vector<double> const& route_masses,
+    std::vector<PostCollisionCellValues> const& cell_values) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      route_masses.size() == m_route_masses.size() &&
+          cell_values.size() == m_sample_count,
+      "Reflected target input must match its static row plan.");
+  if (!route_masses.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, route_masses.begin(),
+                     route_masses.end(), m_route_masses.begin());
+  }
+  for (std::size_t index = 0; index < m_implicit_requests.size(); ++index) {
+    auto const [cell, q] = m_implicit_requests[index];
+    m_host_implicit_values[index] = cell_values[cell].populations[q];
+  }
+  if (!m_host_implicit_values.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_host_implicit_values.begin(),
+                     m_host_implicit_values.end(), m_implicit_values.begin());
+  }
+  amrex::Gpu::streamSynchronizeAll();
+}
+
+void ReflectedTargetWriter::Apply(DistributionFab& state) const {
+  auto const* jobs = m_jobs.data();
+  auto const* route_masses = m_route_masses.data();
+  auto const* implicit_values = m_implicit_values.data();
+  for (amrex::MFIter mfi(state, false); mfi.isValid(); ++mfi) {
+    int const begin = m_box_offsets[mfi.index()];
+    int const count = m_box_offsets[mfi.index() + 1] - begin;
+    if (count == 0) {
+      continue;
+    }
+    auto const field = state[mfi].array();
+    amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
+      SlotJob const& job = jobs[begin + index];
+      double mass = 0.0;
+      if (job.implicit_sample_index >= 0) {
+        mass = job.implicit_volume * implicit_values[job.implicit_sample_index];
+      }
+      for (int route = job.first_route; route < job.end_route; ++route) {
+        mass += route_masses[route];
+      }
+      field(job.slot_cell[0], job.slot_cell[1], job.slot_cell[2],
+            job.slot_component) =
+          EncodePopulation(mass / job.target_volume, job.rest_weight);
+    });
+  }
+  amrex::Gpu::streamSynchronizeAll();
+}
+
+} // namespace lbm3d::ibm
