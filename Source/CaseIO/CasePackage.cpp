@@ -33,6 +33,7 @@ constexpr char const* case_version_v10 = "LBM3D_CASE_V10";
 constexpr char const* case_version_v11 = "LBM3D_CASE_V11";
 constexpr char const* case_version_v12 = "LBM3D_CASE_V12";
 constexpr char const* case_version_v13 = "LBM3D_CASE_V13";
+constexpr char const* case_version_v14 = "LBM3D_CASE_V14";
 constexpr int signature_bytes = 256;
 
 std::string RefinedSurfelDirectory(std::string const& directory, int level) {
@@ -40,7 +41,27 @@ std::string RefinedSurfelDirectory(std::string const& directory, int level) {
 }
 
 bool IsSparseVersion(std::string const& version) {
-  return version == case_version_v12 || version == case_version_v13;
+  return version == case_version_v12 || version == case_version_v13 ||
+         version == case_version_v14;
+}
+
+bool IsReflectedVersion(std::string const& version) {
+  return version == case_version_v13 || version == case_version_v14;
+}
+
+bool HasSponge(BoundaryConditions const& boundary) {
+  return boundary.inlet_sponge_width_cells > 0 ||
+         boundary.outlet_sponge_width_cells > 0;
+}
+
+bool SpongeWidthsFit(BoundaryConditions const& boundary, int domain_length,
+                     bool open_x) {
+  return boundary.inlet_sponge_width_cells >= 0 &&
+         boundary.outlet_sponge_width_cells >= 0 &&
+         (open_x || !HasSponge(boundary)) &&
+         std::int64_t{boundary.inlet_sponge_width_cells} +
+                 boundary.outlet_sponge_width_cells <
+             domain_length;
 }
 
 bool ContainsCell(Box const& box, std::array<int, 3> const& cell) {
@@ -179,16 +200,15 @@ static void WriteCasePackageImpl(
       boundary.lo[0] == BoundaryCondition::VelocityInlet ||
       boundary.hi[0] == BoundaryCondition::PressureOutlet;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      boundary.sponge_width_cells >= 0 &&
-          (open_boundary || boundary.sponge_width_cells == 0) &&
-          boundary.sponge_width_cells < (geom.Domain().length(0) + 1) / 2,
-      "Case sponge width must be nonnegative, require x-open boundaries, and "
-      "be less than half the streamwise domain.");
+      SpongeWidthsFit(boundary, geom.Domain().length(0), open_boundary) &&
+          boundary.inlet_sponge_width_cells ==
+              boundary.outlet_sponge_width_cells,
+      "Single-level packages require matching inlet and outlet sponge "
+      "widths that fit the x-open domain.");
   char const* version =
       local_surfels == nullptr ? case_version_v4 : case_version_v6;
   if (open_boundary) {
-    version =
-        boundary.sponge_width_cells > 0 ? case_version_v8 : case_version_v7;
+    version = HasSponge(boundary) ? case_version_v8 : case_version_v7;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
@@ -242,7 +262,7 @@ static void WriteCasePackageImpl(
              << boundary.inlet_velocity[2] << ' ' << boundary.outlet_density
              << '\n';
       if (version == case_version_v8) {
-        header << boundary.sponge_width_cells << '\n';
+        header << boundary.inlet_sponge_width_cells << '\n';
       }
     }
     for (int d = 0; d < 3; ++d) {
@@ -311,18 +331,26 @@ void WriteRefinedCasePackage(
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
     IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels, bool sparse_layout,
-    RefinedTransportWrite const& write_transport) {
+    RefinedTransportWrite const& write_transport,
+    bool write_split_sponge_widths) {
   bool const has_surfels = static_cast<bool>(fill_surfels);
   bool const has_transport = static_cast<bool>(write_transport);
+  bool const asymmetric_sponge =
+      boundary.inlet_sponge_width_cells != boundary.outlet_sponge_width_cells;
+  bool const split_sponge = write_split_sponge_widths || asymmetric_sponge;
   char const* version =
       has_transport
-          ? case_version_v13
+          ? (split_sponge ? case_version_v14 : case_version_v13)
           : (sparse_layout
                  ? case_version_v12
                  : (has_surfels ? case_version_v11 : case_version_v10));
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !has_transport || (has_surfels && sparse_layout),
-      "V13 reflected transport requires sparse refined Surfels.");
+      "Reflected transport requires sparse refined Surfels.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !split_sponge || has_transport,
+      "Separate inlet and outlet sponge widths require a sparse reflected "
+      "transport case package.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !refined_levels.empty() && refined_levels.size() <= 16 && fill_macros,
       "Refined writing requires 1 to 16 refined levels and an initial-field "
@@ -347,20 +375,18 @@ void WriteRefinedCasePackage(
       "V10 requires periodic x; V11 supports periodic x or the x-low "
       "velocity inlet and x-high pressure outlet pair.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      boundary.sponge_width_cells >= 0 &&
-          (open_x || boundary.sponge_width_cells == 0) &&
-          boundary.sponge_width_cells <
-              (coarse_geometry.Domain().length(0) + 1) / 2,
-      "Refined sponge width is measured in level-0 cells and must fit "
+      SpongeWidthsFit(boundary, coarse_geometry.Domain().length(0), open_x),
+      "Refined sponge widths are measured in level-0 cells and must fit "
       "within the x-open domain.");
-  if (has_surfels && boundary.sponge_width_cells > 0) {
+  if (has_surfels && HasSponge(boundary)) {
     Box const& first_patch = refined_levels.front().coarse_region;
     Box const& domain = coarse_geometry.Domain();
-    int const separation = boundary.sponge_width_cells + 1;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        first_patch.smallEnd(0) >= domain.smallEnd(0) + separation &&
-            first_patch.bigEnd(0) <= domain.bigEnd(0) - separation,
-        "V11 first refined patch must stay one level-0 cell outside both "
+        first_patch.smallEnd(0) >=
+                domain.smallEnd(0) + boundary.inlet_sponge_width_cells + 1 &&
+            first_patch.bigEnd(0) <=
+                domain.bigEnd(0) - boundary.outlet_sponge_width_cells - 1,
+        "First refined patch must stay one level-0 cell outside both "
         "open-boundary sponge layers.");
   }
   for (int d = 1; d < 3; ++d) {
@@ -506,7 +532,11 @@ void WriteRefinedCasePackage(
     header << has_surfels << ' ' << boundary.inlet_velocity[0] << ' '
            << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
            << ' ' << boundary.outlet_density << '\n'
-           << boundary.sponge_width_cells << '\n';
+           << boundary.inlet_sponge_width_cells;
+    if (version == case_version_v14) {
+      header << ' ' << boundary.outlet_sponge_width_cells;
+    }
+    header << '\n';
     for (int d = 0; d < 3; ++d) {
       header << coarse_geometry.ProbLo(d) << ' ' << coarse_geometry.ProbHi(d)
              << ' ';
@@ -571,7 +601,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       marker == case_version_v4 || marker == case_version_v6 ||
           marker == case_version_v7 || marker == case_version_v8 ||
           marker == case_version_v10 || marker == case_version_v11 ||
-          marker == case_version_v12 || marker == case_version_v13,
+          marker == case_version_v12 || marker == case_version_v13 ||
+          marker == case_version_v14,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -615,7 +646,13 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
     if (version == case_version_v8 || version == case_version_v10 ||
         version == case_version_v11 || IsSparseVersion(version)) {
-      input >> package.boundary.sponge_width_cells;
+      input >> package.boundary.inlet_sponge_width_cells;
+      if (version == case_version_v14) {
+        input >> package.boundary.outlet_sponge_width_cells;
+      } else {
+        package.boundary.outlet_sponge_width_cells =
+            package.boundary.inlet_sponge_width_cells;
+      }
     }
   }
   for (int d = 0; d < 3; ++d) {
@@ -676,10 +713,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
             package.uniform_body_force.x == 0.0 &&
             package.uniform_body_force.y == 0.0 &&
             package.uniform_body_force.z == 0.0 &&
-            package.boundary.sponge_width_cells >= 0 &&
-            (open_x || package.boundary.sponge_width_cells == 0) &&
-            package.boundary.sponge_width_cells <
-                (package.boxes.minimalBox().length(0) + 1) / 2,
+            SpongeWidthsFit(package.boundary,
+                            package.boxes.minimalBox().length(0), open_x),
         "Refined package requires zero force, periodic y/z, and supported "
         "x boundaries and sponge width.");
     int refined_count = 0;
@@ -739,23 +774,26 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && package.surfel_level == refined_count,
           "Refined Surfels must reside on the finest level.");
-      if (package.boundary.sponge_width_cells > 0) {
+      if (HasSponge(package.boundary)) {
         Box const& first_patch = package.refined_levels.front().coarse_region;
         Box const domain = package.boxes.minimalBox();
-        int const separation = package.boundary.sponge_width_cells + 1;
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            first_patch.smallEnd(0) >= domain.smallEnd(0) + separation &&
-                first_patch.bigEnd(0) <= domain.bigEnd(0) - separation,
-            "V11 first refined patch must stay outside both level-0 "
+            first_patch.smallEnd(0) >=
+                    domain.smallEnd(0) +
+                        package.boundary.inlet_sponge_width_cells + 1 &&
+                first_patch.bigEnd(0) <=
+                    domain.bigEnd(0) -
+                        package.boundary.outlet_sponge_width_cells - 1,
+            "First refined patch must stay outside both level-0 "
             "open-boundary sponge layers.");
       }
     }
-    if (version == case_version_v13) {
+    if (IsReflectedVersion(version)) {
       int reflected_transport = 0;
       input >> reflected_transport;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && package.has_surfels && reflected_transport == 1,
-          "V13 requires a complete finest-level reflected transport plan.");
+          "Reflected packages require a complete finest-level transport plan.");
       package.has_reflected_transport = true;
     }
   }
@@ -884,7 +922,7 @@ ReadRefinedFluidBoxes(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       IsSparseVersion(package.version) && package.has_surfels && level >= 0 &&
           level < LevelCount(package),
-      "Multilevel fluid-volume records require a V12/V13 Surfel package.");
+      "Multilevel fluid-volume records require a sparse Surfel package.");
   auto const& boxes = LevelBoxes(package, level);
   auto local_boxes =
       ReadSurfelBoxes(RefinedSurfelDirectory(directory, level), boxes, mapping);
@@ -907,10 +945,10 @@ ReadRefinedTransportBoxes(std::string const& directory,
                           LoadedCasePackage const& package,
                           DistributionMapping const& finest_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.version == case_version_v13 && package.has_reflected_transport &&
+      IsReflectedVersion(package.version) && package.has_reflected_transport &&
           package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
-      "Reflected transport read requires a V13 finest-level case package.");
+      "Reflected transport read requires a finest-level case package.");
   int const level = package.surfel_level;
   auto const& boxes = LevelBoxes(package, level);
   auto const geometry = LevelGeometry(package, level);
@@ -926,7 +964,7 @@ ReadRefinedTransportBoxes(std::string const& directory,
           box.box_lower[d] == boxes[box_id].smallEnd(d) &&
               box.box_upper[d] == boxes[box_id].bigEnd(d) &&
               box.cell_size[d] == geometry.CellSize(d),
-          "Reflected transport box geometry differs from V13 Header.");
+          "Reflected transport box geometry differs from case Header.");
     }
     local_boxes.push_back(std::move(box));
   }

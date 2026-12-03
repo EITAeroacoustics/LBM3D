@@ -15,6 +15,7 @@
 #include <AMReX_Print.H>
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <iomanip>
 #include <memory>
@@ -25,18 +26,21 @@
 namespace {
 
 void CheckSurfelSpongeSeparation(std::vector<lbm3d::SurfelBoxData> const& boxes,
-                                 amrex::Box const& domain, int width) {
+                                 amrex::Box const& domain, int inlet_width,
+                                 int outlet_width) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      width >= 0 && width < (domain.length(0) + 1) / 2,
-      "Case sponge width must be nonnegative and less than half the domain.");
-  if (width == 0) {
+      inlet_width >= 0 && outlet_width >= 0 &&
+          std::int64_t{inlet_width} + outlet_width < domain.length(0),
+      "Case sponge widths must be nonnegative and fit the x domain.");
+  if (inlet_width == 0 && outlet_width == 0) {
     return;
   }
-  int const first_undamped = domain.smallEnd(0) + width;
-  int const last_undamped = domain.bigEnd(0) - width;
+  int const first_undamped = domain.smallEnd(0) + inlet_width;
+  int const last_undamped = domain.bigEnd(0) - outlet_width;
   auto check = [&](std::array<int, 3> const& cell) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        cell[0] > first_undamped && cell[0] < last_undamped,
+        (inlet_width == 0 || cell[0] > first_undamped) &&
+            (outlet_width == 0 || cell[0] < last_undamped),
         "Surfel support must be separated from the x sponge by one cell.");
   };
   for (auto const& box : boxes) {
@@ -78,7 +82,8 @@ int main(int argc, char* argv[]) {
         auto local_surfels =
             lbm3d::ReadSurfelBoxes(directory, layout.boxes, layout.mapping);
         CheckSurfelSpongeSeparation(local_surfels, geometry.Domain(),
-                                    package.boundary.sponge_width_cells);
+                                    package.boundary.inlet_sponge_width_cells,
+                                    package.boundary.outlet_sponge_width_cells);
         surfel_correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
             std::move(local_surfels), layout.boxes, layout.mapping, geometry,
             load_interval > 0);

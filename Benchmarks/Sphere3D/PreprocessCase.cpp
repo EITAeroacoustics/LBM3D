@@ -101,6 +101,12 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("outlet_density", outlet_density);
   int sponge_width_cells = 0;
   sphere_pp.query("sponge_width_cells", sponge_width_cells);
+  int inlet_sponge_width_cells = sponge_width_cells;
+  int outlet_sponge_width_cells = sponge_width_cells;
+  bool const inlet_width_given =
+      sphere_pp.query("inlet_sponge_width_cells", inlet_sponge_width_cells);
+  bool const outlet_width_given =
+      sphere_pp.query("outlet_sponge_width_cells", outlet_sponge_width_cells);
   std::array<double, 3> requested_center{};
   std::array<bool, 3> center_given{};
   center_given[0] = sphere_pp.query("center_x", requested_center[0]);
@@ -115,7 +121,11 @@ lbm3d::PreprocessCase MakePreprocessCase() {
       "perturbation amplitude must be nonnegative.");
 
   lbm3d::PreprocessCase preprocess_case;
-  preprocess_case.boundary.sponge_width_cells = sponge_width_cells;
+  preprocess_case.boundary.inlet_sponge_width_cells = inlet_sponge_width_cells;
+  preprocess_case.boundary.outlet_sponge_width_cells =
+      outlet_sponge_width_cells;
+  preprocess_case.write_split_sponge_widths =
+      inlet_width_given || outlet_width_given;
   if (inlet_outlet) {
     preprocess_case.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     preprocess_case.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;

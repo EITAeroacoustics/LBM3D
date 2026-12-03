@@ -20,7 +20,8 @@ public:
   struct Sponge {
     int lo_x = 0;
     int hi_x = 0;
-    int width = 0;
+    int inlet_width = 0;
+    int outlet_width = 0;
     amrex::Real maximum_strength = 0.0;
     amrex::Real reference_density = 1.0;
     amrex::GpuArray<amrex::Real, 3> reference_velocity{};

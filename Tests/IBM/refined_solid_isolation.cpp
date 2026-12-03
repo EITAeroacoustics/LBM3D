@@ -54,7 +54,8 @@ MakeCaseDefinition(lbm3d::LoadedCasePackage const& package,
   lbm3d::CaseDefinition definition;
   definition.boundary = package.boundary;
   if (level > 0) {
-    definition.boundary.sponge_width_cells = 0;
+    definition.boundary.inlet_sponge_width_cells = 0;
+    definition.boundary.outlet_sponge_width_cells = 0;
   }
   definition.uniform_body_force = package.uniform_body_force;
   definition.initial_condition = [directory, level, boxes = layout.boxes,

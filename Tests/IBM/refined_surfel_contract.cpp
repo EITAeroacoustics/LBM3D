@@ -44,13 +44,14 @@ struct StepLedger {
 };
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-SpongeDamping(int i, int lo_x, int hi_x, int width) noexcept {
-  if (width == 0) {
-    return 0.0;
+SpongeDamping(int i, int lo_x, int hi_x, int inlet_width,
+              int outlet_width) noexcept {
+  int width = inlet_width;
+  int distance = i - lo_x;
+  if (distance >= width) {
+    width = outlet_width;
+    distance = hi_x - i;
   }
-  int const lo_distance = i - lo_x;
-  int const hi_distance = hi_x - i;
-  int const distance = lo_distance < hi_distance ? lo_distance : hi_distance;
   if (distance >= width) {
     return 0.0;
   }
@@ -88,7 +89,8 @@ BoundaryBudget OutgoingAndSponge(lbm3d::LBM3D const& coarse,
   int const hi_x = geometry.Domain().bigEnd(0);
   bool const has_open =
       boundary.lo[0] == lbm3d::BoundaryCondition::VelocityInlet;
-  int const width = boundary.sponge_width_cells;
+  int const inlet_width = boundary.inlet_sponge_width_cells;
+  int const outlet_width = boundary.outlet_sponge_width_cells;
   amrex::Real const tau = coarse.RelaxationTime();
   amrex::Real const rho_reference = boundary.outlet_density;
   amrex::GpuArray<amrex::Real, 3> const velocity_reference{
@@ -117,7 +119,8 @@ BoundaryBudget OutgoingAndSponge(lbm3d::LBM3D const& coarse,
                              amrex::Real, amrex::Real, amrex::Real,
                              amrex::Real> {
         bool const face = has_open && (i == lo_x || i == hi_x);
-        amrex::Real const damping = SpongeDamping(i, lo_x, hi_x, width);
+        amrex::Real const damping =
+            SpongeDamping(i, lo_x, hi_x, inlet_width, outlet_width);
         if (!face && damping == 0.0) {
           return {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         }
@@ -231,7 +234,8 @@ MakeCaseDefinition(lbm3d::LoadedCasePackage const& package,
   lbm3d::CaseDefinition definition;
   definition.boundary = package.boundary;
   if (level > 0) {
-    definition.boundary.sponge_width_cells = 0;
+    definition.boundary.inlet_sponge_width_cells = 0;
+    definition.boundary.outlet_sponge_width_cells = 0;
   }
   definition.uniform_body_force = package.uniform_body_force;
   definition.initial_condition = [directory, level, boxes = layout.boxes,
@@ -334,7 +338,8 @@ int main(int argc, char* argv[]) {
     std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
     if ((correction || reflected_correction) &&
         (package.version == "LBM3D_CASE_V12" ||
-         package.version == "LBM3D_CASE_V13")) {
+         package.version == "LBM3D_CASE_V13" ||
+         package.version == "LBM3D_CASE_V14")) {
       for (int level = 0; level < level_count; ++level) {
         fluid_boxes.push_back(lbm3d::ReadRefinedFluidBoxes(
             directory, package, level,

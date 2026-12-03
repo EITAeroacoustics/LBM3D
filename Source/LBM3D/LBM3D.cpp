@@ -9,6 +9,7 @@
 #include <AMReX_Print.H>
 
 #include <cmath>
+#include <cstdint>
 #include <utility>
 
 using namespace amrex;
@@ -69,11 +70,14 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "|u|<0.3 and rho>0.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_boundary.sponge_width_cells >= 0 &&
-          (!m_boundary.sponge_width_cells ||
-           (has_open && m_boundary.sponge_width_cells <
-                            (m_geometry.Domain().length(0) + 1) / 2)),
-      "Open-boundary sponge width must be nonnegative and less than half the "
+      m_boundary.inlet_sponge_width_cells >= 0 &&
+          m_boundary.outlet_sponge_width_cells >= 0 &&
+          (has_open || (m_boundary.inlet_sponge_width_cells == 0 &&
+                        m_boundary.outlet_sponge_width_cells == 0)) &&
+          std::int64_t{m_boundary.inlet_sponge_width_cells} +
+                  m_boundary.outlet_sponge_width_cells <
+              m_geometry.Domain().length(0),
+      "Open-boundary sponge widths must be nonnegative and fit the "
       "streamwise domain.");
   auto const cell_size = m_geometry.CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

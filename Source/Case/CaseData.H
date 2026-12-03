@@ -26,7 +26,8 @@ struct BoundaryConditions {
                                       BoundaryCondition::Periodic};
   std::array<amrex::Real, 3> inlet_velocity{0.0, 0.0, 0.0};
   amrex::Real outlet_density = 1.0;
-  int sponge_width_cells = 0;
+  int inlet_sponge_width_cells = 0;
+  int outlet_sponge_width_cells = 0;
 };
 
 struct BodyForce {

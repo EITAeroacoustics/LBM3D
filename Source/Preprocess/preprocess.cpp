@@ -179,12 +179,20 @@ void ValidateSurfaceInsideFinestPatch(
             "Surfel surface needs two finest-level cells before every "
             "refined-patch edge.");
       }
-      if (boundary.sponge_width_cells > 0) {
-        double const physical_width =
-            (boundary.sponge_width_cells + 1) * coarse_geometry.CellSize(0);
+      if (boundary.inlet_sponge_width_cells > 0 ||
+          boundary.outlet_sponge_width_cells > 0) {
+        double const inlet_width = (boundary.inlet_sponge_width_cells > 0
+                                        ? boundary.inlet_sponge_width_cells + 1
+                                        : 0) *
+                                   coarse_geometry.CellSize(0);
+        double const outlet_width =
+            (boundary.outlet_sponge_width_cells > 0
+                 ? boundary.outlet_sponge_width_cells + 1
+                 : 0) *
+            coarse_geometry.CellSize(0);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            vertex[0] > coarse_geometry.ProbLo(0) + physical_width &&
-                vertex[0] < coarse_geometry.ProbHi(0) - physical_width,
+            vertex[0] > coarse_geometry.ProbLo(0) + inlet_width &&
+                vertex[0] < coarse_geometry.ProbHi(0) - outlet_width,
             "Surfel surface must stay outside the level-0 open-boundary "
             "sponge layers.");
       }
@@ -341,8 +349,8 @@ int main(int argc, char* argv[]) {
           auto triangles = preprocess_case.surface_triangles(level_geometry);
           lbm3d::preprocess::WriteConvexReflectedTransportBoxes(
               package_directory, level, boxes, mapping, level_geometry,
-              grid.Geom(0), preprocess_case.boundary.sponge_width_cells,
-              triangles);
+              grid.Geom(0), preprocess_case.boundary.inlet_sponge_width_cells,
+              preprocess_case.boundary.outlet_sponge_width_cells, triangles);
         };
       }
       lbm3d::WriteRefinedCasePackage(
@@ -357,7 +365,8 @@ int main(int argc, char* argv[]) {
           },
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
-          fill_surfels, sparse_layout, write_transport);
+          fill_surfels, sparse_layout, write_transport,
+          preprocess_case.write_split_sponge_widths);
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
       lbm3d::InitialMacroWriter writer(macro_field, grid.Geom(0));

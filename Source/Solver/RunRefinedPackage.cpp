@@ -37,7 +37,8 @@ CaseDefinition MakeCaseDefinition(LoadedCasePackage const& package,
   if (level > 0) {
     // Every fine patch is inset from the physical x faces. Keep the sponge
     // only on L0, where its width is specified in coarse cells.
-    definition.boundary.sponge_width_cells = 0;
+    definition.boundary.inlet_sponge_width_cells = 0;
+    definition.boundary.outlet_sponge_width_cells = 0;
   }
   definition.uniform_body_force = package.uniform_body_force;
   definition.initial_condition = [directory, level, boxes = layout.boxes,
@@ -53,19 +54,25 @@ CaseDefinition MakeCaseDefinition(LoadedCasePackage const& package,
 
 void CheckSurfelSpongeSeparation(std::vector<SurfelBoxData> const& boxes,
                                  amrex::Box const& fine_domain,
-                                 int coarse_width, int finest_level) {
-  if (coarse_width == 0) {
+                                 int coarse_inlet_width,
+                                 int coarse_outlet_width, int finest_level) {
+  if (coarse_inlet_width == 0 && coarse_outlet_width == 0) {
     return;
   }
-  std::int64_t const fine_width = std::int64_t{coarse_width} << finest_level;
+  std::int64_t const fine_inlet_width = std::int64_t{coarse_inlet_width}
+                                        << finest_level;
+  std::int64_t const fine_outlet_width = std::int64_t{coarse_outlet_width}
+                                         << finest_level;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      fine_width < fine_domain.length(0) / 2,
+      fine_inlet_width + fine_outlet_width < fine_domain.length(0),
       "Case sponge width must leave a nonempty undamped x region.");
-  std::int64_t const first_undamped = fine_domain.smallEnd(0) + fine_width;
-  std::int64_t const last_undamped = fine_domain.bigEnd(0) - fine_width;
+  std::int64_t const first_undamped =
+      fine_domain.smallEnd(0) + fine_inlet_width;
+  std::int64_t const last_undamped = fine_domain.bigEnd(0) - fine_outlet_width;
   auto check = [&](std::array<int, 3> const& cell) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        cell[0] > first_undamped && cell[0] < last_undamped,
+        (coarse_inlet_width == 0 || cell[0] > first_undamped) &&
+            (coarse_outlet_width == 0 || cell[0] < last_undamped),
         "Surfel support must be separated from the x sponge by one fine "
         "cell.");
   };
@@ -127,7 +134,8 @@ void RunRefinedPackage(std::string const& directory,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
                                      "ibm.load_interval must be nonnegative.");
     if (package.version == "LBM3D_CASE_V12" ||
-        package.version == "LBM3D_CASE_V13") {
+        package.version == "LBM3D_CASE_V13" ||
+        package.version == "LBM3D_CASE_V14") {
       fluid_boxes_by_level.reserve(level_count);
       for (int level = 0; level < level_count; ++level) {
         fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
@@ -138,7 +146,8 @@ void RunRefinedPackage(std::string const& directory,
     auto local_surfels =
         ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
     CheckSurfelSpongeSeparation(local_surfels, geometries.back().Domain(),
-                                package.boundary.sponge_width_cells,
+                                package.boundary.inlet_sponge_width_cells,
+                                package.boundary.outlet_sponge_width_cells,
                                 finest_level);
     std::array<double, 3> center{};
     if (package.has_reflected_transport) {

@@ -119,7 +119,8 @@ int main(int argc, char* argv[]) {
       }
       cell_counts << " level" << level << "_cells=" << boxes.numPts();
       if ((package.version == "LBM3D_CASE_V12" ||
-           package.version == "LBM3D_CASE_V13") &&
+           package.version == "LBM3D_CASE_V13" ||
+           package.version == "LBM3D_CASE_V14") &&
           package.has_surfels) {
         cell_counts << " level" << level << "_macro_hash=" << std::hex
                     << macro_hash << std::dec;
@@ -191,7 +192,8 @@ int main(int argc, char* argv[]) {
             << " surfel_directions=" << surfel_directions
             << " surfel_fluid_cells=" << surfel_fluid_cells;
     if (package.version == "LBM3D_CASE_V12" ||
-        package.version == "LBM3D_CASE_V13") {
+        package.version == "LBM3D_CASE_V13" ||
+        package.version == "LBM3D_CASE_V14") {
       summary << std::setprecision(17)
               << " composite_solid_volume=" << composite_solid_volume;
     }

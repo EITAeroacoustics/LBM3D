@@ -36,9 +36,10 @@ void WriteSurfelCasePackage(
     amrex::IntVect const& max_grid_size, bool save_mapping,
     std::vector<SurfelBoxData> const& local_surfels);
 
-// V10/V11 children fill coarse_region; V12 children may be sparse and
+// V10/V11 children fill coarse_region; V12+ children may be sparse and
 // coarse_region is their bounding box. Each four-component field is written
-// and released before the next level is allocated.
+// and released before the next level is allocated. An explicit split sponge
+// writes V14 for reflected sparse packages, including equal-width baselines.
 struct RefinedLevelInput {
   amrex::Box coarse_region;
   amrex::BoxArray boxes;
@@ -63,7 +64,8 @@ void WriteRefinedCasePackage(
     BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
     amrex::IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
-    RefinedTransportWrite const& write_transport = {});
+    RefinedTransportWrite const& write_transport = {},
+    bool write_split_sponge_widths = false);
 
 struct RefinedLevelPackage {
   int ratio = 2;

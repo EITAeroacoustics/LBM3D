@@ -46,11 +46,14 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
   Real damping = 0.0;
   if constexpr (Damped) {
-    int const lo_distance = i - sponge.lo_x;
-    int const hi_distance = sponge.hi_x - i;
-    int const distance = lo_distance < hi_distance ? lo_distance : hi_distance;
-    if (distance < sponge.width) {
-      Real const profile = Real(sponge.width - distance) / Real(sponge.width);
+    int width = sponge.inlet_width;
+    int distance = i - sponge.lo_x;
+    if (distance >= width) {
+      width = sponge.outlet_width;
+      distance = sponge.hi_x - i;
+    }
+    if (distance < width) {
+      Real const profile = Real(width - distance) / Real(width);
       damping = sponge.maximum_strength * profile * profile;
     }
   }
@@ -133,7 +136,7 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
               amrex::GpuArray<int, d3q19::ndir> const& opposite,
               amrex::GpuArray<Real, 3> const& force_impulse,
               OpenBoundary::Sponge const& sponge) {
-  if (sponge.width > 0) {
+  if (sponge.inlet_width > 0 || sponge.outlet_width > 0) {
     LaunchAAImpl<Even, Forced, true>(distribution, tau, weights, cx, cy, cz,
                                      opposite, force_impulse, sponge);
   } else {
@@ -151,7 +154,7 @@ void LaunchAARegion(DistributionFab& distribution, Real tau,
                     HaloExchange::AADependencyPlan const& dependencies,
                     bool remote_producers, int interior_stream_count,
                     OpenBoundary::Sponge const& sponge) {
-  if (sponge.width > 0) {
+  if (sponge.inlet_width > 0 || sponge.outlet_width > 0) {
     LaunchAARegionImpl<Even, Forced, true>(
         distribution, tau, weights, cx, cy, cz, opposite, force_impulse,
         dependencies, remote_producers, interior_stream_count, sponge);

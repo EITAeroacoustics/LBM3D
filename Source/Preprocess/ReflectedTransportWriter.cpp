@@ -181,20 +181,25 @@ void UnpackFragments(
 void CheckOutsideSponge(CellIndex const& cell,
                         amrex::Geometry const& fine_geometry,
                         amrex::Geometry const& coarse_geometry,
-                        int sponge_width_cells) {
-  if (sponge_width_cells == 0) {
+                        int inlet_sponge_width_cells,
+                        int outlet_sponge_width_cells) {
+  if (inlet_sponge_width_cells == 0 && outlet_sponge_width_cells == 0) {
     return;
   }
-  double const lower = coarse_geometry.ProbLo(0) +
-                       (sponge_width_cells + 1) * coarse_geometry.CellSize(0);
-  double const upper = coarse_geometry.ProbHi(0) -
-                       (sponge_width_cells + 1) * coarse_geometry.CellSize(0);
+  double const lower =
+      coarse_geometry.ProbLo(0) +
+      (inlet_sponge_width_cells > 0 ? inlet_sponge_width_cells + 1 : 0) *
+          coarse_geometry.CellSize(0);
+  double const upper =
+      coarse_geometry.ProbHi(0) -
+      (outlet_sponge_width_cells > 0 ? outlet_sponge_width_cells + 1 : 0) *
+          coarse_geometry.CellSize(0);
   double const cell_lower =
       fine_geometry.ProbLo(0) + cell[0] * fine_geometry.CellSize(0);
   double const cell_upper = cell_lower + fine_geometry.CellSize(0);
   if (cell_lower < lower || cell_upper > upper) {
     throw std::runtime_error(
-        "V13 source/gradient cell " + std::to_string(cell[0]) + "," +
+        "Reflected source/gradient cell " + std::to_string(cell[0]) + "," +
         std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
         " overlaps x-open sponge or its one-cell guard.");
   }
@@ -207,10 +212,12 @@ void WriteConvexReflectedTransportBoxes(
     amrex::BoxArray const& finest_boxes,
     amrex::DistributionMapping const& finest_mapping,
     amrex::Geometry const& geometry, amrex::Geometry const& coarse_geometry,
-    int sponge_width_cells, std::vector<SurfaceTriangle> const& triangles) {
+    int inlet_sponge_width_cells, int outlet_sponge_width_cells,
+    std::vector<SurfaceTriangle> const& triangles) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      level > 0 && sponge_width_cells >= 0 && !triangles.empty(),
-      "V13 reflected transport requires a refined convex surface.");
+      level > 0 && inlet_sponge_width_cells >= 0 &&
+          outlet_sponge_width_cells >= 0 && !triangles.empty(),
+      "Reflected transport requires a refined convex surface.");
   ValidateClosedSurface(triangles);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
@@ -301,7 +308,7 @@ void WriteConvexReflectedTransportBoxes(
     gradient_sources.reserve(box.sources.size());
     for (auto const& source : box.sources) {
       CheckOutsideSponge(source.source_cell, geometry, coarse_geometry,
-                         sponge_width_cells);
+                         inlet_sponge_width_cells, outlet_sponge_width_cells);
       for (auto const& target : source.targets) {
         CellIndex const even_slot{
             target.target_cell[0] - d3q19::cx[target.outgoing_direction],
@@ -359,9 +366,9 @@ void WriteConvexReflectedTransportBoxes(
       for (auto const& neighbor : stencil.neighbors) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             valid_cell(neighbor.cell),
-            "V13 gradient neighbor leaves L3 valid boxes.");
+            "Reflected gradient neighbor leaves finest valid boxes.");
         CheckOutsideSponge(neighbor.cell, geometry, coarse_geometry,
-                           sponge_width_cells);
+                           inlet_sponge_width_cells, outlet_sponge_width_cells);
         gradient.neighbors.push_back({neighbor.cell, neighbor.coefficient});
       }
       box.gradients.push_back(std::move(gradient));
