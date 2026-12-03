@@ -1,4 +1,4 @@
-"""Record a sparse-sphere Re=250 trial from an existing V12/V13 case package."""
+"""Record a sparse-sphere Re=250 trial from an existing V12/V13/V14 case package."""
 
 from __future__ import annotations
 
@@ -72,17 +72,17 @@ def case_settings(inputs: Path) -> dict:
         or input_value(text, "sphere.inlet_outlet") != "1"
         or input_vector(text, "geometry.is_periodic", int) != (0, 1, 1)
         or input_value(text, "refinement.n_levels") not in ("4", "5", "6")
-        or version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13")
+        or version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13", "LBM3D_CASE_V14")
         or (package / "Header").read_text().splitlines()[0] != version
     ):
         raise ValueError(
             "T35 requires a complete four- to six-level sparse open-boundary sphere"
         )
     if (
-        version == "LBM3D_CASE_V13"
+        version in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
         and input_value(text, "package.reflected_transport") != "1"
     ):
-        raise ValueError("V13 sphere input must request reflected transport")
+        raise ValueError("V13/V14 sphere input must request reflected transport")
     radius = float(input_value(text, "sphere.radius"))
     speed = float(input_value(text, "sphere.ux"))
     center = tuple(float(input_value(text, f"sphere.center_{axis}")) for axis in "xyz")

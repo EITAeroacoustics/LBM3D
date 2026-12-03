@@ -1,4 +1,4 @@
-"""Check V12/V13 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
+"""Check V12/V13/V14 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from T33_sparse_sphere import DEFAULT_LAYOUT, REFERENCE_GEOMETRY, layout_counts 
 STEPS = (0, 1, 2, 10)
 RANKS = (1, 2, 4)
 POPULATION_BYTES = 4
+REFLECTED_VERSIONS = ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
 FIELD = re.compile(
     r"^HIERARCHY_FIELD_BITS levels=(\d+) cells=([\d,]+) bytes=(\d+)$", re.M
 )
@@ -65,6 +66,13 @@ def input_values(text: str, name: str, cast: type) -> tuple:
     )
 
 
+def input_sponge_widths(text: str) -> tuple[int, int]:
+    shared = input_values(text, "sphere.sponge_width_cells", int)
+    inlet = input_values(text, "sphere.inlet_sponge_width_cells", int)
+    outlet = input_values(text, "sphere.outlet_sponge_width_cells", int)
+    return (inlet or shared or (0,))[0], (outlet or shared or (0,))[0]
+
+
 def manifest_geometry(
     manifest_path: Path, text: str, inputs: Path, layout: Path
 ) -> tuple[float, float]:
@@ -92,8 +100,15 @@ def manifest_geometry(
         or speed != manifest["speed"]
         or input_values(text, "sphere.subdivisions", int)
         != (manifest["sphere_subdivisions"],)
-        or input_values(text, "sphere.sponge_width_cells", int)
-        != (manifest["sponge_width_cells"],)
+        or input_sponge_widths(text)
+        != (
+            manifest.get(
+                "inlet_sponge_width_cells", manifest.get("sponge_width_cells")
+            ),
+            manifest.get(
+                "outlet_sponge_width_cells", manifest.get("sponge_width_cells")
+            ),
+        )
         or input_values(text, "geometry.is_periodic", int)
         != tuple(manifest["periodic"])
         or input_values(text, "sphere.inlet_outlet", int) != (1,)
@@ -156,16 +171,16 @@ def main() -> None:
         else DEFAULT_LAYOUT
     )
     if (
-        version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13")
+        version not in ("LBM3D_CASE_V12", *REFLECTED_VERSIONS)
         or (package / "Header").read_text().splitlines()[0] != version
         or sha256_file(layout) != sha256_file(reviewed_layout)
         or (case_manifest is None and not reviewed_sphere_geometry(input_text))
     ):
         raise ValueError("T34 requires the reviewed sparse-sphere package")
-    if version == "LBM3D_CASE_V13" and input_values(
+    if version in REFLECTED_VERSIONS and input_values(
         input_text, "package.reflected_transport", int
     ) != (1,):
-        raise ValueError("V13 sphere input must request reflected transport")
+        raise ValueError("V13/V14 sphere input must request reflected transport")
     if case_manifest is None:
         domain_volume = 384.0 * 192.0 * 192.0
         viscosity = 0.0048
@@ -268,12 +283,12 @@ def main() -> None:
                     raise ValueError(f"Disabled loads were printed: {log_path}")
                 loads = [] if args.no_loads else parse_loads(log, LOAD, steps)
                 ledger = []
-                if version == "LBM3D_CASE_V13" and not args.no_loads:
+                if version in REFLECTED_VERSIONS and not args.no_loads:
                     markers = list(LEDGER.finditer(log))
                     if [int(marker.group(1)) for marker in markers] != list(
                         range(1, steps + 1)
                     ):
-                        raise ValueError(f"Incomplete V13 momentum ledger: {log_path}")
+                        raise ValueError(f"Incomplete momentum ledger: {log_path}")
                     for marker in markers:
                         mass = float(marker.group(6))
                         residual = [float(marker.group(index)) for index in range(2, 6)]
@@ -300,7 +315,7 @@ def main() -> None:
                                 + sponge_change
                             )
                         ):
-                            raise ValueError(f"V13 momentum ledger failed: {log_path}")
+                            raise ValueError(f"Momentum ledger failed: {log_path}")
                         ledger.append(
                             {
                                 "step": int(marker.group(1)),
@@ -352,7 +367,7 @@ def main() -> None:
                     "last_load": loads[-1] if loads else None,
                     "log": str(log_path),
                 }
-                if version == "LBM3D_CASE_V13" and not args.no_loads:
+                if version in REFLECTED_VERSIONS and not args.no_loads:
                     run_report["ledger"] = ledger
                 report["runs"].append(run_report)
                 save()

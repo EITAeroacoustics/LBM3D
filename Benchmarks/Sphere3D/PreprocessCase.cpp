@@ -173,7 +173,8 @@ lbm3d::PreprocessCase MakePreprocessCase() {
     });
   };
   preprocess_case.surface_triangles = [radius, subdivisions, requested_center,
-                                       center_given, sponge_width_cells](
+                                       center_given, inlet_sponge_width_cells,
+                                       outlet_sponge_width_cells](
                                           amrex::Geometry const& geometry) {
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
@@ -186,11 +187,16 @@ lbm3d::PreprocessCase MakePreprocessCase() {
               center[d] + radius < geometry.ProbHi(d) - geometry.CellSize(d),
           "Sphere must be at least one cell from the domain boundary.");
     }
-    if (sponge_width_cells > 0) {
-      double const layer = (sponge_width_cells + 1) * geometry.CellSize(0);
+    if (inlet_sponge_width_cells > 0 || outlet_sponge_width_cells > 0) {
+      double const inlet_layer =
+          (inlet_sponge_width_cells > 0 ? inlet_sponge_width_cells + 1 : 0) *
+          geometry.CellSize(0);
+      double const outlet_layer =
+          (outlet_sponge_width_cells > 0 ? outlet_sponge_width_cells + 1 : 0) *
+          geometry.CellSize(0);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          center[0] - radius > geometry.ProbLo(0) + layer &&
-              center[0] + radius < geometry.ProbHi(0) - layer,
+          center[0] - radius > geometry.ProbLo(0) + inlet_layer &&
+              center[0] + radius < geometry.ProbHi(0) - outlet_layer,
           "Sphere must lie outside both x-boundary sponge layers.");
     }
     return SphereMesh(center, radius, subdivisions);
