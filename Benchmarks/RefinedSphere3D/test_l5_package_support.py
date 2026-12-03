@@ -15,8 +15,10 @@ sys.path.insert(0, str(HERE))
 from T41_l5_package_support import (  # noqa: E402
     audit,
     check_layout,
+    contract_required_blocks,
     covered_blocks,
     required_blocks,
+    surfel_contract_centers,
 )
 
 
@@ -183,6 +185,45 @@ class L5SupportTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "two-cell buffer"):
                 audit(package, layout, 4)
+
+    def test_solver_contract_keeps_target_valid_without_extra_target_buffer(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            package, layout = write_package(Path(directory))
+            record = package / "ReflectedTransport" / "Level_5" / "Box_0"
+            record.write_text(
+                record.read_text().replace("T 512 512 512 2", "T 526 512 512 2")
+            )
+            manifest_path = Path(directory) / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["coverage_mode"] = "solver_contract"
+            manifest_path.write_text(json.dumps(manifest))
+            report = audit(package, layout, 4, "solver_contract")
+            self.assertEqual(report["status"], "l5_solver_contract_verified")
+            self.assertGreater(report["extra_conservative_blocks"], 0)
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                audit(package, layout, 4)
+
+    def test_solver_contract_still_requires_surfel_source_grow2(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            package, layout = write_package(Path(directory))
+            surfel = package / "Level5" / "Surfels" / "Box_0"
+            lines = surfel.read_text().splitlines()
+            lines[-1] = lines[-1].replace("512 512 512", "526 512 512", 1)
+            surfel.write_text("\n".join(lines) + "\n")
+            manifest_path = Path(directory) / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["coverage_mode"] = "solver_contract"
+            manifest_path.write_text(json.dumps(manifest))
+            centers = surfel_contract_centers([surfel])
+            self.assertIn((526, 512, 512), centers)
+            self.assertTrue(
+                contract_required_blocks(set(), centers, 4)
+                - covered_blocks(LEVELS[-1], 4)
+            )
+            with self.assertRaisesRegex(ValueError, "solver-contract"):
+                audit(package, layout, 4, "solver_contract")
 
     def test_parent_guard_and_overlap_are_checked(self) -> None:
         check_layout(LEVELS, (32, 32, 32), 4)

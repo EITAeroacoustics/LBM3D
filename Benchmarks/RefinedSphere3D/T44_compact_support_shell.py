@@ -26,9 +26,12 @@ from T38_l4_surface_shell import (
 )
 from T38_l4_surface_shell import center_plane_vtk as center_plane_l4
 from T41_l5_package_support import (
+    COVERAGE_MODES,
     check_layout as check_l5_layout,
+    contract_required_blocks,
     covered_blocks,
     required_blocks,
+    surfel_contract_centers,
 )
 from T42_l5_surface_shell import (
     center_plane_vtk as center_plane_l5,
@@ -199,9 +202,16 @@ def source_case(
     return inputs, layout, finest, 2.0 / (1 << finest), levels, record_paths
 
 
-def generate(package: Path, output: Path, max_box_edge: int = 32) -> dict:
+def generate(
+    package: Path,
+    output: Path,
+    max_box_edge: int = 32,
+    coverage_mode: str = "all_support_buffer",
+) -> dict:
     if max_box_edge not in (32, 64):
         raise ValueError("max_box_edge must be 32 or 64")
+    if coverage_mode not in COVERAGE_MODES:
+        raise ValueError(f"Unknown support coverage mode: {coverage_mode}")
     package = package.resolve(strict=True)
     inputs, source_layout, finest, fine_width, source_levels, record_paths = (
         source_case(package)
@@ -212,7 +222,16 @@ def generate(package: Path, output: Path, max_box_edge: int = 32) -> dict:
     if not cut_cells or not records["sources"] or not records["targets"]:
         raise ValueError("Completed package lacks actual cut and transport support")
     record_snapshot = record_fingerprints(package, record_paths)
-    blocks = support_blocks(valid, guard_centers)
+    contract_centers = surfel_contract_centers(record_paths[f"L{finest}_surfels"])
+    if not contract_centers <= guard_centers:
+        raise ValueError("Surfel contract centers differ from transport support")
+    contract_blocks = contract_required_blocks(valid, contract_centers, BLOCK_EDGE)
+    conservative_blocks = support_blocks(valid, guard_centers)
+    blocks = (
+        conservative_blocks
+        if coverage_mode == "all_support_buffer"
+        else contract_blocks
+    )
     levels = [boxes.copy() for boxes in source_levels[:-1]]
     levels.append(merge_blocks(blocks, BLOCK_EDGE, max_box_edge // BLOCK_EDGE))
     added_parent_cells = {}
@@ -220,12 +239,14 @@ def generate(package: Path, output: Path, max_box_edge: int = 32) -> dict:
         added_parent_cells[f"L{child_level - 1}"] = fill_parent_guard(
             levels, child_level
         )
-    # Reuse the completed-package auditor's independent support requirement.
-    # This includes the S-record direct target, T-record even-AA slot, cut
-    # fluid cells, gradient neighbors, and Surfel support cells.
-    missing_support = required_blocks(
-        valid, guard_centers, BLOCK_EDGE
-    ) - covered_blocks(levels[-1], BLOCK_EDGE)
+    # Check the selected requirement after merging; the solver-contract mode
+    # grows only Surfel cells and their support sources, as CasePackage does.
+    required = (
+        required_blocks(valid, guard_centers, BLOCK_EDGE)
+        if coverage_mode == "all_support_buffer"
+        else contract_required_blocks(valid, contract_centers, BLOCK_EDGE)
+    )
+    missing_support = required - covered_blocks(levels[-1], BLOCK_EDGE)
     if missing_support:
         raise ValueError(
             f"Compact shell misses {len(missing_support)} required support blocks"
@@ -268,8 +289,17 @@ def generate(package: Path, output: Path, max_box_edge: int = 32) -> dict:
         "source_record_fingerprints": record_snapshot,
         "source_level_cells": source_counts,
         "support_records": records,
+        "coverage_mode": coverage_mode,
         "support_buffer_cells": BUFFER_CELLS,
-        "support_buffer_meaning": "two fine cells beyond every actual IBM/AA support cell",
+        "support_buffer_meaning": (
+            "two fine cells beyond every actual IBM/AA support cell"
+            if coverage_mode == "all_support_buffer"
+            else "two fine cells around Surfel cells and support sources only"
+        ),
+        "surfel_contract_centers": len(contract_centers),
+        "solver_contract_required_blocks": len(contract_blocks),
+        "all_support_buffer_required_blocks": len(conservative_blocks),
+        "extra_conservative_blocks": len(conservative_blocks - contract_blocks),
         "finest_level": finest,
         "finest_cell_width": fine_width,
         "sphere_subdivisions": 5,
@@ -308,10 +338,19 @@ def main() -> None:
     parser.add_argument("source_package", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--max-box-edge", type=int, choices=(32, 64), default=32)
+    parser.add_argument(
+        "--coverage-mode", choices=COVERAGE_MODES, default="all_support_buffer"
+    )
     args = parser.parse_args()
     print(
         json.dumps(
-            generate(args.source_package, args.output, args.max_box_edge), indent=2
+            generate(
+                args.source_package,
+                args.output,
+                args.max_box_edge,
+                args.coverage_mode,
+            ),
+            indent=2,
         )
     )
 

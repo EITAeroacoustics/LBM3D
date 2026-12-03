@@ -22,6 +22,7 @@ from T38_l4_surface_shell import (
 FINEST_LEVEL = 5
 LEVEL_COUNT = FINEST_LEVEL + 1
 BUFFER_CELLS = 2
+COVERAGE_MODES = ("all_support_buffer", "solver_contract")
 
 
 def sha256_file(path: Path) -> str:
@@ -124,6 +125,38 @@ def required_blocks(
     return required
 
 
+def surfel_contract_centers(paths: list[Path]) -> set[tuple[int, int, int]]:
+    """Read only cells for which CasePackage requires a finest grow(cell, 2)."""
+    centers = set()
+    for path in paths:
+        with path.open() as stream:
+            header = stream.readline().split()
+            if header[0] != "LBM3D_SURFELS_V2" or int(header[1]) != int(
+                path.name.removeprefix("Box_")
+            ):
+                raise ValueError(f"Invalid Surfel record in {path}")
+            fluid_count, direction_count = map(int, header[-2:])
+            for _ in range(fluid_count):
+                stream.readline()
+            for _ in range(direction_count):
+                direction = stream.readline().split()
+                centers.add(tuple(map(int, direction[1:4])))
+                for _ in range(int(direction[-1])):
+                    centers.add(tuple(map(int, stream.readline().split()[:3])))
+    return centers
+
+
+def contract_required_blocks(
+    valid_cells: set[tuple[int, int, int]],
+    surfel_centers: set[tuple[int, int, int]],
+    edge: int,
+) -> set[tuple[int, int, int]]:
+    """Cover recorded valid cells and the two-cell CasePackage Surfel guard."""
+    return {
+        tuple(value // edge for value in cell) for cell in valid_cells
+    } | required_blocks(set(), surfel_centers, edge)
+
+
 def sampled_ray_thickness(
     blocks: set[tuple[int, int, int]],
     edge: int,
@@ -178,7 +211,14 @@ def sampled_ray_thickness(
     }
 
 
-def audit(package: Path, layout: Path, edge: int) -> dict:
+def audit(
+    package: Path,
+    layout: Path,
+    edge: int,
+    coverage_mode: str = "all_support_buffer",
+) -> dict:
+    if coverage_mode not in COVERAGE_MODES:
+        raise ValueError(f"Unknown support coverage mode: {coverage_mode}")
     package = package.resolve(strict=True)
     layout = layout.resolve(strict=True)
     inputs = package.parent / "inputs"
@@ -203,6 +243,7 @@ def audit(package: Path, layout: Path, edge: int) -> dict:
         or manifest["input_sha256"] != sha256_file(inputs)
         or manifest["l5_block_edge"] != edge
         or manifest["sphere_subdivisions"] != int(values["sphere.subdivisions"])
+        or manifest.get("coverage_mode", "all_support_buffer") != coverage_mode
     ):
         raise ValueError("L5 package inputs or layout differ from their manifest")
 
@@ -256,8 +297,11 @@ def audit(package: Path, layout: Path, edge: int) -> dict:
     ):
         raise ValueError("Completed package layout differs from its manifest counts")
     check_layout(levels, base_cells, edge)
+    finest_surfel_paths = []
     for level, boxes in enumerate(levels):
-        exact_surfel_paths(package, level, len(boxes))
+        paths = exact_surfel_paths(package, level, len(boxes))
+        if level == FINEST_LEVEL:
+            finest_surfel_paths = paths
     exact_box_paths(
         package / "ReflectedTransport" / f"Level_{FINEST_LEVEL}",
         len(levels[-1]),
@@ -272,10 +316,25 @@ def audit(package: Path, layout: Path, edge: int) -> dict:
     ):
         raise ValueError("L5 has no complete positive cut and transport records")
     blocks = covered_blocks(levels[-1], edge)
-    missing_blocks = required_blocks(valid, guard_centers, edge) - blocks
+    contract_centers = surfel_contract_centers(finest_surfel_paths)
+    if not contract_centers <= guard_centers:
+        raise ValueError("Surfel contract centers differ from support records")
+    contract_blocks = contract_required_blocks(valid, contract_centers, edge)
+    conservative_blocks = required_blocks(valid, guard_centers, edge)
+    required = (
+        conservative_blocks
+        if coverage_mode == "all_support_buffer"
+        else contract_blocks
+    )
+    missing_blocks = required - blocks
     if missing_blocks:
+        if coverage_mode == "all_support_buffer":
+            raise ValueError(
+                "L5 misses actual IBM/AA support or its two-cell buffer: "
+                f"{len(missing_blocks)} blocks"
+            )
         raise ValueError(
-            f"L5 misses actual IBM/AA support or its two-cell buffer: {len(missing_blocks)} blocks"
+            f"L5 misses solver-contract IBM/AA support: {len(missing_blocks)} blocks"
         )
     thickness = sampled_ray_thickness(blocks, edge, center, radius, prob_lo, fine_width)
     if (
@@ -285,13 +344,23 @@ def audit(package: Path, layout: Path, edge: int) -> dict:
     ):
         raise ValueError("L5 shell lacks two inner or outer cells on sampled rays")
     return {
-        "status": "l5_support_verified",
+        "status": (
+            "l5_support_verified"
+            if coverage_mode == "all_support_buffer"
+            else "l5_solver_contract_verified"
+        ),
+        "coverage_mode": coverage_mode,
         "verification_scope": (
-            "All actual cut, source, direct-target, reflected-target, even-AA-slot, "
+            "All recorded valid cut, source, direct-target, reflected-target, "
+            "even-AA-slot and gradient cells; two finest cells around each "
+            "Surfel cell and support source; lower effective cuts and parent "
+            "guards. "
+            if coverage_mode == "solver_contract"
+            else "All actual cut, source, direct-target, reflected-target, even-AA-slot, "
             "gradient and Surfel support cells with two extra L5 cells around "
             "every support cell; lower effective cuts and parent guards. "
-            "This does not validate transport row closure, Surfel values or flow."
-        ),
+        )
+        + ("This does not validate transport row closure, Surfel values or flow."),
         "package": str(package),
         "layout": str(layout),
         "package_header_sha256": sha256_file(header_path),
@@ -302,6 +371,10 @@ def audit(package: Path, layout: Path, edge: int) -> dict:
         "level_boxes": [len(boxes) for boxes in levels],
         "effective_lower_level_cut_cells": lower_cuts,
         "support_records": records,
+        "surfel_contract_centers": len(contract_centers),
+        "solver_contract_required_blocks": len(contract_blocks),
+        "all_support_buffer_required_blocks": len(conservative_blocks),
+        "extra_conservative_blocks": len(conservative_blocks - contract_blocks),
         "l5_cells": counts[-1],
         "l5_boxes": len(levels[-1]),
         "l5_cell_width": fine_width,
@@ -318,8 +391,11 @@ def main() -> None:
     parser.add_argument("layout", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--block-edge", type=int, choices=(2, 4), required=True)
+    parser.add_argument(
+        "--coverage-mode", choices=COVERAGE_MODES, default="all_support_buffer"
+    )
     args = parser.parse_args()
-    report = audit(args.package, args.layout, args.block_edge)
+    report = audit(args.package, args.layout, args.block_edge, args.coverage_mode)
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
