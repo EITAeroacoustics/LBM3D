@@ -180,6 +180,14 @@ target_include_directories(lbm3d_refinement_level_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_refinement_level_contract)
 
+add_executable(lbm3d_volumetric_transfer_contract EXCLUDE_FROM_ALL
+    Tests/Core/volumetric_transfer_contract.cpp)
+target_link_libraries(lbm3d_volumetric_transfer_contract PRIVATE AMReX::amrex_3d)
+target_include_directories(lbm3d_volumetric_transfer_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
+setup_target_for_cuda_compilation(lbm3d_volumetric_transfer_contract)
+
 add_executable(lbm3d_surfel_geometry_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_geometry.cpp
     Source/Preprocess/SurfelGeometry.cpp)

@@ -4,6 +4,7 @@
 #include <Distribution.H>
 #include <Equilibrium.H>
 #include <HaloExchange.H>
+#include "VolumetricTransfer.H"
 
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
@@ -208,17 +209,19 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
         int const x = i - shift[0];
         int const y = j - shift[1];
         int const z = k - shift[2];
-        Real mass = 0.0;
+        Real children[8];
         for (int oz = 0; oz < 2; ++oz) {
           for (int oy = 0; oy < 2; ++oy) {
             for (int ox = 0; ox < 2; ++ox) {
-              mass += DecodePopulation(
+              int const child = (oz * 2 + oy) * 2 + ox;
+              children[child] = DecodePopulation(
                   fine_state(2 * x + ox, 2 * y + oy, 2 * z + oz, direction),
                   weights[direction]);
             }
           }
         }
-        output(i, j, k, 0) = EncodePopulation(mass / 8.0, weights[direction]);
+        output(i, j, k, 0) = EncodePopulation(volumetric::Coalesce(children),
+                                              weights[direction]);
       });
     }
     Gpu::streamSynchronize();
