@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-04",
+  "scope": "Final rebuilt-source sparse-reentry regression on CUDA/OpenMPI V100 workstation; no physical-case acceptance",
+  "host": "hanbo@10.32.2.11",
+  "source_snapshot": "/tmp/lbm3d-p2-v13-l4-validation-src-20261204",
+  "source_snapshot_sha256": "9c4f2a2719a70d2b9e3712f0f2a8a7c2fd3263a95ba5e88501f4bc34c5925a8e",
+  "coarse_fine_boundary_cpp_sha256": "8014fda6d049effae76e6c6f007b1d0b499a48a2e73c3fa1ea00c151bec15cc0",
+  "build": "/tmp/lbm3d-p2-v13-l4-validation-build-20261204",
+  "binary_sha256": {
+    "solver": "4fcecd8d7a802eda8ff31eb60d2b6f567e9aace289f16d0f22dfde3e67ab63c3",
+    "sparse_gap_contract": "41ea15d324c472f68fed83cb805cec288a7f0a4f18fc931eb79f717e7949cdcb",
+    "preprocess": "34b3fdcf90423a111a85b49cab995710841eb17e3187ba9fe1c25d9ebc8202fe"
+  },
+  "t28_thin_only": {
+    "status": "passed",
+    "ranks": [
+      1,
+      2,
+      4
+    ],
+    "coarse_steps": [
+      0,
+      1,
+      2,
+      10
+    ],
+    "cases_passed": 12,
+    "all_19_component_valid_fields_byte_identical_across_ranks": true,
+    "field_sha256_by_step": {
+      "0": "5efab320ce82f07a127292b275334c727cea6d570f2a504f68247ab7bf62999a",
+      "1": "a43a9934bf70f6152d6e86c5d3943addbabe4f72891ee1bd905370f0cabb8c98",
+      "2": "51f8b3218ed5747418522b9c5a02bf19648f5ac75a7ba6f97a26e4fee5058753",
+      "10": "eb91e61fcb454f2b61fa512f554974018a7419e6003abfdfa5a5dfb68438d0ec"
+    },
+    "max_mass_relative_drift": 8.977721282437616e-10,
+    "max_momentum_relative_drift": 1.3584671875054175e-09,
+    "active_population_positive_each_production_step": true,
+    "physical_status": "not_run",
+    "raw_result": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T28_thin_postbuild_20261204/result.json",
+    "raw_result_sha256": "42a6c93d8b68dfc4d772af6fe8eb132f2e02aea6ce421daab11518b3b31af397"
+  },
+  "t31_sparse_diagonal_gap": {
+    "status": "passed",
+    "ranks": [
+      1,
+      2,
+      4
+    ],
+    "half_step_target_difference": 0.0,
+    "full_step_target_difference": 0.0011111109051853418,
+    "mass_relative_drift": 1.5158228556723588e-13,
+    "all_19_component_valid_fields_byte_identical_across_ranks": true,
+    "valid_field_sha256": "40779f06ed1a29fb0abb84b454959a65fbc94868dd1f1df0048c03b1aef4721f",
+    "log_sha256": {
+      "rank1": "e11b37d2f749dfa632e5c2036df1b71176eea9765bf7f4ae822699ddd0081eeb",
+      "rank2": "3b103e0d1a0aba887c44f0b58d9e444fae6009c2901a8312360e20f4b9afcc12",
+      "rank4": "e53fad32d68cb5ffb47a23f041d556682e1bb54e20cb933c25f2ef2542c3d449"
+    },
+    "logs": "/tmp/lbm3d-p2-v13-d96-l4-thin-b4-zero-tail-v2-20261204/T31_gap_postbuild_20261204"
+  },
+  "targeted_cpu_contracts": {
+    "reflected_transport_package": "passed",
+    "surfel_fluid_cells": "passed",
+    "sparse_diagonal_gap": "passed"
+  },
+  "t30_full_fine_512": {
+    "status": "not_run",
+    "reason": "The changed half-step branch is reached by a sparse one-cell virtual gap, not the filled rectangular T30 layout; T31 is its direct regression. Prior user direction uses 128-scale bitwise tests for routine precision gates."
+  },
+  "interpretation": "T28 and T31 establish short-step structure, conservation, positivity and cross-rank bitwise behavior of the rebuilt source; they do not establish Re=250 physical accuracy or a performance result."
+}

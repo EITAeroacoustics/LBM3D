@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-04",
+  "purpose": "Regression gates for the one-cell virtual-gap half-step fix in CoarseFineBoundary",
+  "remote_host": "hanbo@10.32.2.11",
+  "source_snapshot": "/tmp/lbm3d-p2-v13-sparse-gap-src-20261204",
+  "source_snapshot_sha256": "5feb16da947cbb3a88a57bd48c8e1c5b89c21b1b91b75079bd4f1ab702a32ee5",
+  "coarse_fine_boundary_cpp_sha256": "8014fda6d049effae76e6c6f007b1d0b499a48a2e73c3fa1ea00c151bec15cc0",
+  "build": "/tmp/lbm3d-p2-v13-sparse-gap-build-20261204",
+  "binary_sha256": {
+    "lbm3d_preprocess": "2a8f7dfee58115c6653ce024e3a7489e7ba176e54098ba4e9590073abd73df8a",
+    "lbm3d": "d07005ef50d3a8db9e30750ca093a15802105d2432670d8be6530e820dd42bd9",
+    "lbm3d_refinement_level_contract": "fdd99a50a04a4ce3b8f24f7d3fc7876384d9557fd6fc3ec7ee6ee2a26fd2b4ae",
+    "lbm3d_refinement_hierarchy_contract": "b5c808207097306628290be09d80d779c4073985384ffc871f00f9034b5cbee3",
+    "lbm3d_refinement_package_contract": "3d5d582aa5f470e3425b5042d085b59cea3c3e4d78dd1350814f9a90ce583d86",
+    "lbm3d_full_fine_reference_contract": "24f4aba24adde1d9f661703acdb24ac52042168ab805bf4ecb81338da9e640f4"
+  },
+  "t27_full": {
+    "status": "passed",
+    "result": "/tmp/lbm3d-p2-v13-sparse-gap-t27-20261204/result.json",
+    "result_sha256": "f44331d95fd7b41b60cd769057744d78c5a6008f0049fddfdb6f443da57b24d0",
+    "field_cases_passed": 40,
+    "production_cases_passed": 6,
+    "ranks": [1, 2, 4],
+    "includes": "uniform and TGV byte checks, face/edge/corner perturbations, full-fine references and resolution trend"
+  },
+  "t28_structural_only": {
+    "status": "passed",
+    "structural_status": "passed",
+    "physical_status": "not_run",
+    "result": "/tmp/lbm3d-p2-v13-sparse-gap-t28-structural-20261204/result.json",
+    "result_sha256": "55ef4f6817515e225b5fd8f319ded58116e72b05208ce0e016f02ecdb8a4144c",
+    "field_cases_passed": 39,
+    "package_cases_passed": 6,
+    "production_cases_passed": 13,
+    "ranks": [1, 2, 4]
+  },
+  "timing_interpretation": "Two long GPU runs were concurrent; T27 timing output is retained in its raw report but is not a performance result. T28 structural-only did not run physical or timing gates."
+}

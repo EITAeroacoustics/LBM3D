@@ -5,6 +5,8 @@
 
 namespace lbm3d::preprocess {
 
+inline constexpr double fluid_zero_cutoff_fraction = 1.0e-12;
+
 struct FluidCell {
   std::array<int, 3> cell;
   double volume;

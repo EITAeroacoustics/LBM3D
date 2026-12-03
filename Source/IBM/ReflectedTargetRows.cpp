@@ -213,8 +213,13 @@ ReflectedTargetRows::ReflectedTargetRows(
       continue;
     }
     int const owner = detail::FindOwnerOfCell(slot.first, boxes, mapping);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        owner >= 0, "Reflected target AA slot is not covered by this level.");
+    if (owner < 0) {
+      auto const fluid = local_fluid_volumes.find(key.target);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          fluid != local_fluid_volumes.end() && fluid->second == 0.0,
+          "Positive reflected target lacks a valid AA slot.");
+      continue;
+    }
     row_messages[owner].push_back(key);
   }
   ReceivedRecords<RowKey> const received_rows = ExchangeRecords(row_messages);
@@ -337,7 +342,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     if (!std::isfinite(row.target_volume) || row.target_volume < 0.0 ||
         !std::isfinite(row.explicit_volume) || row.explicit_volume < 0.0 ||
         !std::isfinite(row.implicit_volume) || row.implicit_volume < 0.0 ||
-        !case_io::TargetRowVolumeCloses(total, row.target_volume)) {
+        !case_io::TargetRowVolumeCloses(total, row.target_volume,
+                                        cell_volume)) {
       std::ostringstream message;
       message << std::setprecision(17)
               << "Reflected target row volume mismatch target="

@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-04",
+  "test": "T31 sparse diagonal one-cell virtual gap regression",
+  "status": "passed_with_negative_control",
+  "scope": "Real LBM3D AA collision and CoarseFineBoundary transfer; no Surfel or physical-case acceptance",
+  "geometry": {
+    "periodic_parent_cells": [16, 16, 16],
+    "parent_covered_cells": [[4, 4, 4], [5, 5, 4]],
+    "fine_source": [9, 8, 8],
+    "virtual_gap": [10, 9, 8],
+    "fine_target": [11, 10, 8],
+    "d3q19_direction": 7,
+    "direction_vector": [1, 1, 0]
+  },
+  "assertions": {
+    "half_step_target_difference_max": 1e-8,
+    "full_step_target_difference_min": 1e-5,
+    "composite_mass_relative_drift_max": 1e-6,
+    "rank_comparison": "all valid coarse and fine cells, all 19 AA storage components, byte equality at 1/2/4 ranks"
+  },
+  "remote": {
+    "host": "hanbo@10.32.2.11",
+    "source": "/tmp/lbm3d-p2-v13-sparse-gap-src-20261204",
+    "build": "/tmp/lbm3d-p2-v13-sparse-gap-build-20261204",
+    "logs": "/tmp/lbm3d-p2-v13-sparse-gap-run-20261204",
+    "amrex": "/home/hanbo/workspace/LBM/deps/amrex-26.11-install-3d",
+    "storage": "FP32 deviations, FP64 arithmetic",
+    "command": "python3 /tmp/lbm3d-p2-v13-sparse-gap-src-20261204/Benchmarks/Refinement/T31_sparse_diagonal_gap.py /tmp/lbm3d-p2-v13-sparse-gap-build-20261204/lbm3d_refinement_sparse_gap_contract /tmp/lbm3d-p2-v13-sparse-gap-run-20261204 --timeout 300"
+  },
+  "sha256": {
+    "test_cpp": "679f48257122f8cabdac23cf1dfacf4718fc5f10fea604802fed64592a5997d3",
+    "test_script": "5e5b777fc81cb8ece98cb923b5207ebe2e6f85d7cbc5a9f75a77139025b37c8a",
+    "old_half_step_source": "d4a5ad2299f925937764ec7019a9c13b4bb58c96bc0e702c190f8eaca2d538a1",
+    "fixed_half_step_source": "23cbc62fb1c011224f31f12b68f96dc881818c4bc0e1dab16d8aa7a5630a5abe"
+  },
+  "negative_control": {
+    "change": "Only restore the former FillFineHalfStep first(s) reentry branch in the isolated source snapshot",
+    "source_file": "/tmp/lbm3d-p2-v13-sparse-gap-run-20261204/CoarseFineBoundary.old.cpp",
+    "precondition": "Copy source_file over Source/Refinement/CoarseFineBoundary.cpp in the isolated snapshot and rebuild lbm3d_refinement_sparse_gap_contract before running; restore fixed_control.source_file afterward",
+    "command": "LBM_GPU_MAP=0 mpirun -np 1 python3 /tmp/lbm3d-p2-v13-sparse-gap-src-20261204/Benchmarks/TGV3D/rank_gpu.py /tmp/lbm3d-p2-v13-sparse-gap-build-20261204/lbm3d_refinement_sparse_gap_contract amrex.the_arena_init_size=0",
+    "ranks": 1,
+    "exit_code": 6,
+    "half_difference": 0.0011111109051853418,
+    "full_difference": 0.0011111109051853418,
+    "mass_relative_drift": 3.0141291150617104e-8,
+    "failed_assertion": "half_difference < 1e-8",
+    "binary_sha256": "1e11d515accb8867cf5f00de4b03fe0d81c4677f2fb6313a80cdbfeb4b591c8f",
+    "log": "/tmp/lbm3d-p2-v13-sparse-gap-run-20261204/old-half-rank1.log",
+    "log_sha256": "c6def8659c4cf5fb16510ff2a592041c53235b18f7ec778deee8261c32810825"
+  },
+  "fixed_control": {
+    "source_file": "/tmp/lbm3d-p2-v13-sparse-gap-run-20261204/CoarseFineBoundary.fixed.cpp",
+    "source_restored_sha256": "23cbc62fb1c011224f31f12b68f96dc881818c4bc0e1dab16d8aa7a5630a5abe",
+    "initial_binary_sha256": "7620464e03ac6277ebd0ac8133036cc9b34748ad49cf5c4de48f5fd4dbf22890",
+    "rebuilt_binary_sha256": "d3dbe8f79f31618e4cc5182214159c68023ced8f309e708618af3da087f2ead2",
+    "ranks": [1, 2, 4],
+    "half_difference": 0.0,
+    "full_difference": 0.0011111109051853418,
+    "mass_initial": 4608.0050076285834,
+    "mass_final": 4608.0050076292819,
+    "mass_relative_drift": 1.5158228556723588e-13,
+    "valid_field_sha256_all_ranks": "40779f06ed1a29fb0abb84b454959a65fbc94868dd1f1df0048c03b1aef4721f",
+    "logs_sha256": {
+      "rank1": "e13d53b662db14903f31db24c3ed12435481408d3c785e192fb6a04bc5ff01a0",
+      "rank2": "d9755e341fb136b8d22a9ac2bc82919fe10effcb4685108e2818058d8210ecac",
+      "rank4": "166afaa06e56d78203200505b102a92ae1374d981a9679d8c3d14d7f586350da"
+    }
+  }
+}

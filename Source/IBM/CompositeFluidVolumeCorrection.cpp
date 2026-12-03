@@ -68,4 +68,30 @@ double CompositeFluidVolumeCorrection::MissingFluidMass(
   return mass;
 }
 
+std::array<double, 3> CompositeFluidVolumeCorrection::MissingFluidMomentum(
+    std::vector<PhysicalPopulationReader> const& readers) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      readers.size() == m_levels.size(),
+      "Composite fluid-volume momentum readers must match the levels.");
+  std::array<double, 3> momentum{};
+  for (std::size_t level = 0; level < m_levels.size(); ++level) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !readers[level].HasBodyForce(),
+        "Composite missing-fluid lattice momentum requires zero body force.");
+    auto& data = m_levels[level];
+    std::vector<SurfelSample> samples(data.missing_volumes.size());
+    data.sampler->SampleMoments(readers[level], samples);
+    for (std::size_t index = 0; index < samples.size(); ++index) {
+      double const mass = data.missing_volumes[index] * samples[index].rho;
+      for (int axis = 0; axis < 3; ++axis) {
+        momentum[axis] += mass * samples[index].velocity[axis];
+      }
+    }
+  }
+  for (double& component : momentum) {
+    amrex::ParallelDescriptor::ReduceRealSum(component);
+  }
+  return momentum;
+}
+
 } // namespace lbm3d::ibm

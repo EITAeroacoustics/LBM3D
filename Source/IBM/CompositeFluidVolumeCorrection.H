@@ -7,6 +7,7 @@
 
 #include <AMReX_REAL.H>
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -27,6 +28,10 @@ public:
 
   double MissingFluidVolume() const { return m_missing_volume; }
   double MissingFluidMass(std::vector<PhysicalPopulationReader> const& readers);
+  // Integrated lattice momentum removed with the solid fraction of each
+  // active cell; units match ComputeCompositeMoments().momentum.
+  std::array<double, 3>
+  MissingFluidMomentum(std::vector<PhysicalPopulationReader> const& readers);
 
 private:
   struct Level {

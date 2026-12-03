@@ -118,7 +118,9 @@ int main(int argc, char* argv[]) {
         CheckField(field, expected, boxes.numPts());
       }
       cell_counts << " level" << level << "_cells=" << boxes.numPts();
-      if (package.version == "LBM3D_CASE_V12" && package.has_surfels) {
+      if ((package.version == "LBM3D_CASE_V12" ||
+           package.version == "LBM3D_CASE_V13") &&
+          package.has_surfels) {
         cell_counts << " level" << level << "_macro_hash=" << std::hex
                     << macro_hash << std::dec;
         auto local_boxes =
@@ -145,7 +147,7 @@ int main(int argc, char* argv[]) {
             local_box_count == boxes.size() &&
                 (level + 1 == lbm3d::LevelCount(package) ||
                  local_directions == 0),
-            "V12 effective fluid records must cover each box and only the "
+            "Sparse effective fluid records must cover each box and only the "
             "finest level may contain Surfel directions.");
         surfel_directions += local_directions;
         surfel_fluid_cells += local_fluid_cells;
@@ -188,7 +190,8 @@ int main(int argc, char* argv[]) {
             << " surfel_level=" << package.surfel_level
             << " surfel_directions=" << surfel_directions
             << " surfel_fluid_cells=" << surfel_fluid_cells;
-    if (package.version == "LBM3D_CASE_V12") {
+    if (package.version == "LBM3D_CASE_V12" ||
+        package.version == "LBM3D_CASE_V13") {
       summary << std::setprecision(17)
               << " composite_solid_volume=" << composite_solid_volume;
     }

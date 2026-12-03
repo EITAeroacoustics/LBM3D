@@ -37,7 +37,7 @@ std::vector<SurfaceTriangle> BoxSurface(Point3 const& lower,
 
 void CheckThinFluidSlabs() {
   for (double const base : {0.0, 96.0, 384.0}) {
-    for (double const thickness : {1.0e-8, 1.0e-9, 1.0e-10, 1.0e-11}) {
+    for (double const thickness : {1.0e-8, 1.0e-9, 1.0e-10, 1.0e-11, 2.0e-12}) {
       double const wall = base + 1.0 - thickness;
       auto const surface = BoxSurface({base - 1.0, base - 1.0, base - 1.0},
                                       {wall, base + 2.0, base + 2.0});

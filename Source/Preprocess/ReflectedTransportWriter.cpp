@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -220,6 +221,7 @@ void WriteConvexReflectedTransportBoxes(
     domain_lower[d] = geometry.ProbLo(d);
     cell_size[d] = geometry.CellSize(d);
   }
+  double const cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
   auto fluid_at = [&](CellIndex const& cell) { return fluid.At(cell); };
   std::map<CellIndex, int> box_cache;
   auto box_of = [&](CellIndex const& cell) {
@@ -291,7 +293,10 @@ void WriteConvexReflectedTransportBoxes(
       box.cell_size[d] = cell_size[d];
     }
     box.sources = MergeTransportSourceFragments(
-        std::move(by_source_box[box_id]), cell_size);
+        std::move(by_source_box[box_id]), cell_size,
+        [&](CellIndex const& target) {
+          return valid_cell(target) && fluid.At(target).volume == 0.0;
+        });
     std::vector<CellIndex> gradient_sources;
     gradient_sources.reserve(box.sources.size());
     for (auto const& source : box.sources) {
@@ -302,11 +307,24 @@ void WriteConvexReflectedTransportBoxes(
             target.target_cell[0] - d3q19::cx[target.outgoing_direction],
             target.target_cell[1] - d3q19::cy[target.outgoing_direction],
             target.target_cell[2] - d3q19::cz[target.outgoing_direction]};
-        if (!valid_cell(target.target_cell) || !valid_cell(even_slot) ||
-            fluid.At(target.target_cell).volume <= 0.0) {
-          throw std::runtime_error(
-              "V13 transport target, even AA slot, or target fluid cell "
-              "leaves the finest-level fluid grid.");
+        bool const target_valid = valid_cell(target.target_cell);
+        bool const even_slot_valid = valid_cell(even_slot);
+        double const target_fluid =
+            target_valid ? fluid.At(target.target_cell).volume : 0.0;
+        if (!target_valid || !even_slot_valid || target_fluid <= 0.0) {
+          std::ostringstream message;
+          message.precision(17);
+          message << "V13 transport source=" << source.source_cell[0] << ','
+                  << source.source_cell[1] << ',' << source.source_cell[2]
+                  << " q=" << source.incoming_direction
+                  << " target=" << target.target_cell[0] << ','
+                  << target.target_cell[1] << ',' << target.target_cell[2]
+                  << " outgoing=" << target.outgoing_direction
+                  << " target_valid=" << target_valid
+                  << " even_slot_valid=" << even_slot_valid
+                  << " target_fluid=" << target_fluid
+                  << " route_volume=" << target.moment.volume;
+          throw std::runtime_error(message.str());
         }
       }
       gradient_sources.push_back(source.source_cell);
@@ -321,7 +339,7 @@ void WriteConvexReflectedTransportBoxes(
               continue;
             }
             if (ConvexFluidVoxelMoment(mesh, CellBox(neighbor, fine_region))
-                    .volume > 0.0) {
+                    .volume > fluid_zero_cutoff_fraction * cell_volume) {
               throw std::runtime_error(
                   "V13 gradient neighborhood has a positive thin-fluid cell " +
                   std::to_string(neighbor[0]) + "," +
@@ -351,7 +369,8 @@ void WriteConvexReflectedTransportBoxes(
     local_boxes.push_back(std::move(box));
   }
   ValidateReflectedTransportRows(local_boxes, finest_boxes, finest_mapping,
-                                 fluid_at, fluid.AffectedCells());
+                                 fluid_at, fluid.AffectedCells(),
+                                 cell_size[0] * cell_size[1] * cell_size[2]);
   for (auto& box : local_boxes) {
     case_io::WriteReflectedTransportBox(directory, std::move(box));
   }

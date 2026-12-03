@@ -217,6 +217,14 @@ target_include_directories(lbm3d_refinement_hierarchy_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 setup_target_for_cuda_compilation(lbm3d_refinement_hierarchy_contract)
 
+add_executable(lbm3d_refinement_sparse_gap_contract EXCLUDE_FROM_ALL
+    Tests/Core/refinement_sparse_gap_contract.cpp)
+target_link_libraries(lbm3d_refinement_sparse_gap_contract PRIVATE lbm3d_solver)
+target_include_directories(lbm3d_refinement_sparse_gap_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
+setup_target_for_cuda_compilation(lbm3d_refinement_sparse_gap_contract)
+
 add_executable(lbm3d_refinement_macro_compare EXCLUDE_FROM_ALL
     Benchmarks/Refinement/refinement_macro_compare.cpp)
 target_compile_features(lbm3d_refinement_macro_compare PRIVATE cxx_std_17)

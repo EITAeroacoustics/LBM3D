@@ -357,9 +357,9 @@ void AddSupportSecondMoment(std::array<double, 6>& total,
 
 } // namespace
 
-std::vector<TransportSourceData>
-MergeTransportSourceFragments(std::vector<TransportSourceFragment> fragments,
-                              Point3 const& cell_size) {
+std::vector<TransportSourceData> MergeTransportSourceFragments(
+    std::vector<TransportSourceFragment> fragments, Point3 const& cell_size,
+    std::function<bool(CellIndex const&)> const& zero_fluid_direct_target) {
   double const cell_volume = CellVolume(cell_size);
   struct Group {
     CellIndex source_cell;
@@ -421,17 +421,41 @@ MergeTransportSourceFragments(std::vector<TransportSourceFragment> fragments,
     for (int d = 0; d < 3; ++d) {
       direct.first_moment[d] -= hit.first_moment[d];
     }
-    double const roundoff = 2048.0 * std::numeric_limits<double>::epsilon() *
-                            (group.routes.size() + 1) * group.fluid.volume;
+    double const roundoff = 1.0e-9 * group.fluid.volume;
     auto largest = std::max_element(
         group.routes.begin(), group.routes.end(),
         [](ReflectedRouteData const& left, ReflectedRouteData const& right) {
           return left.moment.volume < right.moment.volume;
         });
-    bool tiny_direct = std::abs(direct.volume) <= roundoff;
+    bool const zero_fluid_target =
+        direct.volume > 0.0 && zero_fluid_direct_target &&
+        zero_fluid_direct_target(group.direct_target_cell);
+    double const direct_limit =
+        zero_fluid_target
+            ? std::min(roundoff, 1024.0 *
+                                     std::numeric_limits<double>::epsilon() *
+                                     cell_volume)
+            : roundoff;
+    bool tiny_direct = (direct.volume <= 0.0 || zero_fluid_target) &&
+                       std::abs(direct.volume) <= direct_limit;
     for (int d = 0; d < 3; ++d) {
-      tiny_direct = tiny_direct &&
-                    std::abs(direct.first_moment[d]) <= roundoff * cell_size[d];
+      tiny_direct = tiny_direct && std::abs(direct.first_moment[d]) <=
+                                       direct_limit * cell_size[d];
+    }
+    if (zero_fluid_target && !tiny_direct) {
+      std::ostringstream message;
+      message.precision(17);
+      message << "Direct route into zero-fluid target exceeds roundoff "
+              << "source=" << group.source_cell[0] << ','
+              << group.source_cell[1] << ',' << group.source_cell[2]
+              << " q=" << group.incoming_direction
+              << " target=" << group.direct_target_cell[0] << ','
+              << group.direct_target_cell[1] << ','
+              << group.direct_target_cell[2] << " direct=" << direct.volume
+              << " first=" << direct.first_moment[0] << ','
+              << direct.first_moment[1] << ',' << direct.first_moment[2]
+              << " roundoff_limit=" << direct_limit;
+      throw std::invalid_argument(message.str());
     }
     if (tiny_direct) {
       if (largest->moment.volume + direct.volume <= 0.0) {

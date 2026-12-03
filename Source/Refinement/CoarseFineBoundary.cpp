@@ -376,7 +376,6 @@ void CoarseFineBoundary::FillFineHalfStep() {
   auto const coarse_donor_masks = m_coarse_donor_mask.const_arrays();
   auto const coarse_gradient_masks = m_coarse_gradient_mask.const_arrays();
   auto const fine_valid_masks = m_fine_valid_mask.const_arrays();
-  auto const first_states = m_fine_first.const_arrays();
   ParallelFor(m_fine_second, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
                                                   int k) noexcept {
     auto const incoming = incoming_arrays[local_box];
@@ -385,7 +384,6 @@ void CoarseFineBoundary::FillFineHalfStep() {
     auto const coarse_donor_mask = coarse_donor_masks[local_box];
     auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
     auto const fine_valid_mask = fine_valid_masks[local_box];
-    auto const first = first_states[local_box];
     Box const coarse_mask_box(coarse_donor_mask);
     Box const fine_mask_box(fine_valid_mask);
     int const source_x = CoarseIndex(i);
@@ -398,16 +396,8 @@ void CoarseFineBoundary::FillFineHalfStep() {
         incoming(i, j, k, opposite[q]) = Population(0);
         continue;
       }
-      IntVect const initial_source(
-          AMREX_D_DECL(i - cx[q], j - cy[q], k - cz[q]));
-      if (fine_mask_box.contains(initial_source) &&
-          fine_valid_mask(initial_source[0], initial_source[1],
-                          initial_source[2]) != 0) {
-        incoming(i, j, k, opposite[q]) =
-            first(initial_source[0], initial_source[1], initial_source[2],
-                  opposite[q]);
-        continue;
-      }
+      // A fine source across a one-cell gap reaches this virtual cell only
+      // after the first substep; its value enters the fine target at full step.
       Real const fine_population = ExplodeCoarseOutgoing(
           coarse_state, coarse_valid_mask, coarse_donor_mask,
           coarse_gradient_mask, coarse_mask_box, source_x, source_y, source_z,

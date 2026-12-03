@@ -1,9 +1,11 @@
 #ifndef LBM3D_REFLECTED_TRANSPORT_PACKAGE_H_
 #define LBM3D_REFLECTED_TRANSPORT_PACKAGE_H_
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -21,13 +23,22 @@ struct TransportMoment {
 };
 
 // Both preprocessing and runtime check geometric row closure against the
-// target's own fluid volume. A zero-volume target permits no incoming volume.
-inline bool TargetRowVolumeCloses(double incoming_volume,
-                                  double target_volume) {
+// target's own fluid volume. Thin direct routes can lose absolute precision
+// when subtracting nearly equal source and reflected volumes.
+inline bool TargetRowVolumeCloses(double incoming_volume, double target_volume,
+                                  double cell_volume) {
+  if (target_volume == 0.0) {
+    return incoming_volume == 0.0;
+  }
+  double const epsilon = std::numeric_limits<double>::epsilon();
+  // Thin-cell geometry has an absolute voxel-scale roundoff floor. Bound
+  // its relative allowance to 0.1%; an entire missing target row still fails.
+  double const tolerance = std::min(1.0e-3 * target_volume,
+                                    std::max(131072.0 * epsilon * target_volume,
+                                             1024.0 * epsilon * cell_volume));
   return std::isfinite(incoming_volume) && std::isfinite(target_volume) &&
-         target_volume >= 0.0 &&
-         std::abs(incoming_volume - target_volume) <=
-             131072.0 * std::numeric_limits<double>::epsilon() * target_volume;
+         target_volume > 0.0 &&
+         std::abs(incoming_volume - target_volume) <= tolerance;
 }
 
 struct ReflectedRouteData {
@@ -103,9 +114,11 @@ struct ReflectedTransportBoxData {
   std::vector<GradientStencilData> gradients;
 };
 
-std::vector<TransportSourceData>
-MergeTransportSourceFragments(std::vector<TransportSourceFragment> fragments,
-                              Point3 const& cell_size);
+// The optional callback identifies valid direct targets with zero fluid volume;
+// only bounded subtraction tails may be folded into a reflected route there.
+std::vector<TransportSourceData> MergeTransportSourceFragments(
+    std::vector<TransportSourceFragment> fragments, Point3 const& cell_size,
+    std::function<bool(CellIndex const&)> const& zero_fluid_direct_target = {});
 
 // One file per valid BoxArray box, including empty boxes. The preprocessing
 // owner writes it; any solver rank can later read that box after remapping.

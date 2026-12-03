@@ -36,6 +36,18 @@ T28 也记录 10＋50 粗步纯推进时间和 Arena 峰值。全细 128³ 在�
 
 ## 运行与证据
 
+T31 是稀疏粗细界面的对角路径回归：父层仅覆盖 `(4,4,4)`、`(5,5,4)`，细层粒子沿 `q=(1,1,0)` 从 `(9,8,8)` 穿过虚拟缺口 `(10,9,8)`，全步到达 `(11,10,8)`。测试用同一求解器分别运行均匀场和单点密度标记，要求半步目标未提前变化、全步正确变化，并检查复合质量和 1／2／4 rank 全部有效区 19 分量逐字节一致。构建 `lbm3d_refinement_sparse_gap_contract` 后运行：
+
+```bash
+python3 Benchmarks/Refinement/T31_sparse_diagonal_gap.py \
+  /path/to/build/lbm3d_refinement_sparse_gap_contract \
+  /path/to/new-run-directory
+```
+
+旧半步重入分支的单 rank 负控制会按预期失败；修复版三档 rank 均通过。源码、二进制、日志 SHA256 和数值见 [T31 记录](sparse_diagonal_gap_reentry_20261204.json)。此项检验一个稀疏路径，不代替多层局部加密或球体物理验收。
+
+同一修复版快照还通过 [T27 完整门槛及 T28 四层结构门槛](sparse_reentry_t27_t28_20261204.json)。最终源码重新链接后，[T28 极薄补丁与 T31 稀疏缺口复跑](sparse_reentry_postbuild_20261204.json)通过：T28 的 0／1／2／10 粗步 × 1／2／4 rank 全部有效区 19 分量逐位相同、守恒与正性通过；T31 的半步目标未提前变化，全步目标正确变化，三档 rank 整场逐位相同。T28 物理门槛与 T30 512³ 全细对照未重跑；后者的矩形补丁不经过本次修复的稀疏缺口分支。并发计算期间的 T27 计时不作性能结果。
+
 在启用 `LBM_ENABLE_TEST_HOOKS=ON`、CUDA/MPI 和 FP32 偏差存储的验证构建中，先构建 `lbm3d_preprocess`、`lbm3d`、`lbm3d_refinement_level_contract`、`lbm3d_refinement_hierarchy_contract`、`lbm3d_refinement_package_contract`、`lbm3d_full_fine_reference_contract` 和 `lbm3d_volumetric_transfer_contract`。T27/T28 的位置参数依次为脚本所列程序与一个尚不存在的结果目录；`T27 --solver` 指定生产程序。两个脚本的 `--help` 给出完整命令。
 
 整场字段仅通过测试 FIFO 在进程间传递，不写全场磁盘文件。结果目录保存逐项日志和 `result.json`，其中有网格、步数、GPU 映射、二进制 SHA256、源码快照 SHA256、Git 版本信息、AMReX/CUDA/OpenMPI 版本、计时与内存以及复跑命令。若远端源码快照不含 `.git`，运行时以 `--git-commit` 和 `--dirty-diff-sha256` 传入本地工作树记录。T29 另需将 T28 的 `result.json` 作为位置参数传入。

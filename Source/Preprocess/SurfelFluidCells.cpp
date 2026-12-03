@@ -197,10 +197,11 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
               "Fluid volume exceeds its cut-cell voxel volume.");
         }
         // Preserve the existing geometric resolution at both volume extremes.
-        if (cell_volume - fluid.volume <= 1.0e-12 * cell_volume) {
+        if (cell_volume - fluid.volume <=
+            fluid_zero_cutoff_fraction * cell_volume) {
           continue;
         }
-        if (fluid.volume <= 1.0e-12 * cell_volume) {
+        if (fluid.volume <= fluid_zero_cutoff_fraction * cell_volume) {
           cells.push_back({index, 0.0, {}});
           continue;
         }

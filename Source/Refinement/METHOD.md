@@ -26,10 +26,12 @@ individual shell box, so repartitioning the same coverage cannot change the
 linear reconstruction near a box seam.
 
 At a concave fine boundary, a directional population can leave the valid fine
-region for one virtual fine cell and reenter on the second fine hop. The full
-step incoming route and the preceding half-step ghost fill use the first fine
-step's saved outgoing population for that path; only paths whose two-step
-source is outside the fine coverage use a reconstructed coarse donor. This
+region for one virtual fine cell and reenter on the second fine hop. The
+half-step ghost fill uses the coarse virtual-cell outgoing population: the
+first fine-step outgoing value from the valid source has only reached the
+virtual cell at that time. The full-step incoming route carries that saved
+value across the virtual cell to the reentry target. Using it already in the
+half-step fill would advance the same value one fine step too early. This
 distinction does not arise for a single filled rectangular patch.
 
 The two-cell inset is a stencil and routing requirement, not a universal

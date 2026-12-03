@@ -12,6 +12,7 @@
 
 #include <map>
 #include <set>
+#include <sstream>
 #include <utility>
 
 namespace lbm3d::preprocess {
@@ -58,7 +59,7 @@ void ValidateReflectedTransportRows(
     std::vector<case_io::ReflectedTransportBoxData> const& local_boxes,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     FluidCellMoment const& fluid_moment,
-    std::vector<CellIndex> const& affected_cells) {
+    std::vector<CellIndex> const& affected_cells, double cell_volume) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   std::map<CellIndex, int> box_cache;
@@ -188,14 +189,17 @@ void ValidateReflectedTransportRows(
         "Reflected transport target row lacks a predecessor reply.");
     double const target_volume = fluid_moment(key.first).volume;
     double const total = explicit_volume + implicit->second;
-    if (!case_io::TargetRowVolumeCloses(total, target_volume)) {
+    if (!case_io::TargetRowVolumeCloses(total, target_volume, cell_volume)) {
       if (local_failures == 0) {
-        amrex::AllPrint() << "Reflected transport row mismatch rank=" << my_rank
-                          << " target=" << key.first[0] << ',' << key.first[1]
-                          << ',' << key.first[2] << " q=" << key.second
-                          << " explicit=" << explicit_volume
-                          << " implicit=" << implicit->second
-                          << " expected=" << target_volume << '\n';
+        std::ostringstream message;
+        message.precision(17);
+        message << "Reflected transport row mismatch rank=" << my_rank
+                << " target=" << key.first[0] << ',' << key.first[1] << ','
+                << key.first[2] << " q=" << key.second
+                << " explicit=" << explicit_volume
+                << " implicit=" << implicit->second
+                << " expected=" << target_volume;
+        amrex::AllPrint() << message.str() << '\n';
       }
       ++local_failures;
     }

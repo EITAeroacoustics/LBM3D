@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+using lbm3d::case_io::CellIndex;
 using lbm3d::case_io::GradientStencilData;
 using lbm3d::case_io::MergeTransportSourceFragments;
 using lbm3d::case_io::ReadReflectedTransportBox;
@@ -148,15 +149,140 @@ void CheckSplitAndRemap(std::filesystem::path const& directory) {
 }
 
 void CheckInvalidFragmentAndHeader(std::filesystem::path const& directory) {
-  assert(TargetRowVolumeCloses(1.0, 1.0));
-  assert(TargetRowVolumeCloses(0.0, 0.0));
-  assert(!TargetRowVolumeCloses(1.0e-30, 0.0));
-  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 1.0e-8), 1.0e-12));
+  assert(TargetRowVolumeCloses(1.0, 1.0, 1.0));
+  assert(TargetRowVolumeCloses(0.0, 0.0, 1.0));
+  assert(!TargetRowVolumeCloses(1.0e-30, 0.0, 1.0));
+  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 1.0e-8), 1.0e-12, 1.0e-12));
+  assert(!TargetRowVolumeCloses(0.1 * (1.0 + 1.0e-8), 0.1, 1.0));
+  assert(TargetRowVolumeCloses(1.4160090863746255e-8, 1.4160091101404025e-8,
+                               0.015625));
+  assert(!TargetRowVolumeCloses(1.0e-8 * (1.0 + 1.0e-6), 1.0e-8, 0.015625));
+  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 2.0e-3), 1.0e-12, 1.0));
+  double constexpr fine_cell_volume = 0.125 * 0.125 * 0.125;
+  double constexpr thin_target = 4.8575949562554869e-13;
+  assert(TargetRowVolumeCloses(thin_target + 5.1331704797618994e-17,
+                               thin_target, fine_cell_volume));
+  assert(TargetRowVolumeCloses(thin_target - 1.3720425489210194e-17,
+                               thin_target, fine_cell_volume));
+  assert(TargetRowVolumeCloses(thin_target * (1.0 + 9.0e-4), thin_target,
+                               fine_cell_volume));
+  assert(TargetRowVolumeCloses(thin_target * (1.0 - 9.0e-4), thin_target,
+                               fine_cell_volume));
+  assert(!TargetRowVolumeCloses(thin_target * (1.0 + 1.0e-3), thin_target,
+                                fine_cell_volume));
+  assert(!TargetRowVolumeCloses(thin_target * (1.0 - 1.0e-3), thin_target,
+                                fine_cell_volume));
+  assert(!TargetRowVolumeCloses(thin_target * 1.002, thin_target,
+                                fine_cell_volume));
+  assert(!TargetRowVolumeCloses(0.0, thin_target, fine_cell_volume));
 
   TransportSourceFragment duplicate = FragmentA();
   bool rejected = false;
   try {
     MergeTransportSourceFragments({duplicate, duplicate}, {1.0, 1.0, 1.0});
+  } catch (std::invalid_argument const&) {
+    rejected = true;
+  }
+  assert(rejected);
+
+  auto rounded = FragmentC();
+  rounded.fluid.volume *= 1.0e-12;
+  for (double& component : rounded.fluid.first_moment) {
+    component *= 1.0e-12;
+  }
+  rounded.reflected.front().moment.volume =
+      rounded.fluid.volume * (1.0 + 1.126e-10);
+  for (int d = 0; d < 3; ++d) {
+    rounded.reflected.front().moment.first_moment[d] =
+        rounded.fluid.first_moment[d] * (1.0 + 1.126e-10);
+  }
+  auto const merged_roundoff =
+      MergeTransportSourceFragments({rounded}, {1.0, 1.0, 1.0});
+  assert(merged_roundoff.size() == 1);
+  assert(merged_roundoff.front().hit.volume == rounded.fluid.volume);
+  assert(merged_roundoff.front().targets.size() == 1);
+  assert(merged_roundoff.front().targets.front().moment.volume ==
+         rounded.fluid.volume);
+
+  auto positive_direct = FragmentC();
+  double const direct_volume = 5.0e-10 * positive_direct.fluid.volume;
+  positive_direct.reflected.front().moment.volume =
+      positive_direct.fluid.volume - direct_volume;
+  for (int d = 0; d < 3; ++d) {
+    positive_direct.reflected.front().moment.first_moment[d] =
+        0.5 * positive_direct.reflected.front().moment.volume;
+  }
+  auto const merged_positive =
+      MergeTransportSourceFragments({positive_direct}, {1.0, 1.0, 1.0});
+  assert(merged_positive.size() == 1);
+  assert(merged_positive.front().targets.size() == 2);
+  double reflected_volume = 0.0;
+  double preserved_direct_volume = 0.0;
+  for (auto const& target : merged_positive.front().targets) {
+    if (target.outgoing_direction == 1) {
+      preserved_direct_volume = target.moment.volume;
+    } else if (target.outgoing_direction == 2) {
+      reflected_volume = target.moment.volume;
+    }
+  }
+  assert(preserved_direct_volume > 0.0);
+  assert(preserved_direct_volume < 1.0e-9 * positive_direct.fluid.volume);
+  assert(reflected_volume == positive_direct.reflected.front().moment.volume);
+  assert(reflected_volume + preserved_direct_volume ==
+         positive_direct.fluid.volume);
+  assert(TargetRowVolumeCloses(reflected_volume + preserved_direct_volume,
+                               positive_direct.fluid.volume, 1.0));
+  assert(
+      !TargetRowVolumeCloses(reflected_volume + 2.0 * preserved_direct_volume,
+                             positive_direct.fluid.volume, 1.0));
+
+  auto const zero_fluid_target = [](CellIndex const& target) {
+    return target == CellIndex{2, 0, 0};
+  };
+  auto positive_roundoff = positive_direct;
+  positive_roundoff.reflected.front().moment.volume =
+      positive_roundoff.fluid.volume - 1.0e-13;
+  for (int d = 0; d < 3; ++d) {
+    positive_roundoff.reflected.front().moment.first_moment[d] =
+        0.5 * positive_roundoff.reflected.front().moment.volume;
+  }
+  auto const merged_zero_target = MergeTransportSourceFragments(
+      {positive_roundoff}, {1.0, 1.0, 1.0}, zero_fluid_target);
+  assert(merged_zero_target.size() == 1);
+  assert(merged_zero_target.front().targets.size() == 1);
+  assert(merged_zero_target.front().targets.front().target_cell ==
+         CellIndex({1, 0, 0}));
+  assert(merged_zero_target.front().hit.volume ==
+         positive_roundoff.fluid.volume);
+  assert(merged_zero_target.front().targets.front().moment.volume ==
+         positive_roundoff.fluid.volume);
+
+  auto significant_direct = positive_roundoff;
+  significant_direct.reflected.front().moment.volume =
+      significant_direct.fluid.volume - 1.0e-12;
+  for (int d = 0; d < 3; ++d) {
+    significant_direct.reflected.front().moment.first_moment[d] =
+        0.5 * significant_direct.reflected.front().moment.volume;
+  }
+  rejected = false;
+  try {
+    MergeTransportSourceFragments({significant_direct}, {1.0, 1.0, 1.0},
+                                  zero_fluid_target);
+  } catch (std::invalid_argument const& error) {
+    rejected = std::string(error.what()).find("zero-fluid target") !=
+               std::string::npos;
+  }
+  assert(rejected);
+
+  rounded.reflected.front().moment.volume =
+      rounded.fluid.volume * (1.0 + 1.0e-8);
+  for (int d = 0; d < 3; ++d) {
+    rounded.reflected.front().moment.first_moment[d] =
+        rounded.fluid.first_moment[d] * (1.0 + 1.0e-8);
+  }
+  rejected = false;
+  try {
+    MergeTransportSourceFragments({rounded}, {1.0, 1.0, 1.0});
   } catch (std::invalid_argument const&) {
     rejected = true;
   }

@@ -16,6 +16,7 @@ namespace lbm3d::preprocess {
 namespace {
 
 using SurfelKey = std::pair<std::uint64_t, CellIndex>;
+constexpr double target_partition_relative_tolerance = 1.0e-10;
 
 std::string CellLabel(CellIndex const& cell) {
   return std::to_string(cell[0]) + "," + std::to_string(cell[1]) + "," +
@@ -53,9 +54,9 @@ void Add(case_io::TransportMoment& sum, case_io::TransportMoment const& part) {
 void CheckPartition(case_io::TransportMoment const& parts,
                     case_io::TransportMoment const& support,
                     Point3 const& cell_size, CellIndex const& source, int q,
-                    std::uint64_t triangle_id, char const* stage) {
-  double const tolerance =
-      4096.0 * std::numeric_limits<double>::epsilon() * support.volume;
+                    std::uint64_t triangle_id, char const* stage,
+                    double relative_tolerance) {
+  double const tolerance = relative_tolerance * support.volume;
   if (std::abs(parts.volume - support.volume) > tolerance) {
     std::ostringstream message;
     message.precision(17);
@@ -155,7 +156,8 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
             "; align the thin-cell fluid classifier before V13 writing.");
       }
       CheckPartition(swept_moment, expected, cell_size, source, q,
-                     direction.triangle_id, "swept");
+                     direction.triangle_id, "swept",
+                     4096.0 * std::numeric_limits<double>::epsilon());
       CellIndex const direct_target{source[0] + d3q19::cx[q],
                                     source[1] + d3q19::cy[q],
                                     source[2] + d3q19::cz[q]};
@@ -208,7 +210,8 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
         }
       }
       CheckPartition(partition, expected, cell_size, source, q,
-                     direction.triangle_id, "target partition");
+                     direction.triangle_id, "target partition",
+                     target_partition_relative_tolerance);
       fragments.push_back(std::move(fragment));
     }
   }

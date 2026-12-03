@@ -28,11 +28,12 @@ struct ReflectedTargetRow {
   double implicit_volume = 0.0;
 };
 
-// Build target-owned AA rows from the current distribution mapping. Every
-// affected fluid cell and ordinary successor is checked, even if its direct
-// source route has zero volume. Validated zero-volume rows are discarded so
-// Rows() contains only slots that must be written. Construction is collective
-// across MPI ranks; no root rank gathers the plan.
+// Build target-owned AA rows from the current distribution mapping. A sparse
+// level may omit the AA slot of a zero-fluid candidate inside a solid hole;
+// those candidates are skipped. Positive-fluid rows require a valid slot.
+// Remaining zero-volume rows are discarded after closure checks, so Rows()
+// contains only slots that must be written. Construction is collective across
+// MPI ranks; no root rank gathers the plan.
 class ReflectedTargetRows {
 public:
   ReflectedTargetRows(

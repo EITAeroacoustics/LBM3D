@@ -20,7 +20,7 @@ void ValidateReflectedTransportRows(
     std::vector<case_io::ReflectedTransportBoxData> const& local_boxes,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     FluidCellMoment const& fluid_moment,
-    std::vector<CellIndex> const& affected_cells);
+    std::vector<CellIndex> const& affected_cells, double cell_volume);
 
 } // namespace lbm3d::preprocess
 
