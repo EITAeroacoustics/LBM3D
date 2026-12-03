@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE.parent / "Refinement"))
 from T27_fixed_refinement import RANK_WRAPPER, run_stream, sha256_file  # noqa: E402
 from T31_refined_sphere_bits import CHECK, LOAD, parse_loads, same_loads  # noqa: E402
 from T33_sparse_sphere import DEFAULT_LAYOUT, REFERENCE_GEOMETRY, layout_counts  # noqa: E402
+from T42_l5_surface_shell import sphere_solid_volume  # noqa: E402
 
 
 STEPS = (0, 1, 2, 10)
@@ -234,11 +235,15 @@ def main() -> None:
     level_count = len(level_cells)
     level_bytes = [cells * 19 * POPULATION_BYTES for cells in level_cells]
     field_bytes = sum(level_bytes)
-    reference_fluid_volume = (
-        SMALL_SPHERE_FLUID_VOLUME
-        if args.small_sphere
-        else domain_volume - json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
-    )
+    subdivisions = input_values(input_text, "sphere.subdivisions", int)[0]
+    if args.small_sphere:
+        reference_fluid_volume = SMALL_SPHERE_FLUID_VOLUME
+    elif case_manifest is not None:
+        reference_fluid_volume = domain_volume - sphere_solid_volume(subdivisions)
+    else:
+        reference_fluid_volume = (
+            domain_volume - json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
+        )
 
     args.output.mkdir(parents=True, exist_ok=False)
     report = {
@@ -252,6 +257,8 @@ def main() -> None:
         "small_sphere": args.small_sphere,
         "contract_sha256": sha256_file(contract),
         "input_sha256": sha256_file(inputs),
+        "reference_solid_volume": domain_volume - reference_fluid_volume,
+        "reference_fluid_volume": reference_fluid_volume,
         "level_cells": level_cells,
         "field_bytes": field_bytes,
         "collect_loads": not args.no_loads,

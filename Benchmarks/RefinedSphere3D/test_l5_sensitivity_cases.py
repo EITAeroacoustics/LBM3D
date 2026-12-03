@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from T38_l4_surface_shell import read_layout  # noqa: E402
-from T34_sparse_sphere_bits import manifest_geometry  # noqa: E402
+from T34_sparse_sphere_bits import input_sponge_widths, manifest_geometry  # noqa: E402
 from generate_l5_sensitivity_cases import (  # noqa: E402
     BASE_PROB_LO,
     VARIANTS,
@@ -57,13 +57,24 @@ class L5SensitivityTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate input setting"):
             input_settings("sphere.radius = 6\nsphere.radius = 7\n")
 
+    def test_sponge_and_tessellation_change_one_factor_each(self) -> None:
+        base = [[(0, 0, 0, 32, 32, 32)] for _ in range(6)]
+        sponge, sponge_changes, sponge_factor, _ = variant("outlet_sponge_6", base)
+        mesh, mesh_changes, mesh_factor, _ = variant("sphere_subdivisions_6", base)
+        self.assertEqual(sponge, base)
+        self.assertEqual(mesh, base)
+        self.assertEqual(sponge_changes, {"sphere.outlet_sponge_width_cells": "6"})
+        self.assertEqual(mesh_changes, {"sphere.subdivisions": "6"})
+        self.assertEqual(sponge_factor["kind"], "outlet_sponge_width")
+        self.assertEqual(mesh_factor["kind"], "sphere_tessellation")
+
     @unittest.skipUnless(
         os.environ.get("LBM3D_L5_STATIC_BASELINE"),
-        "Set LBM3D_L5_STATIC_BASELINE to test a generated SAT B4 candidate",
+        "Set LBM3D_L5_STATIC_BASELINE to test a reviewed B4 candidate",
     )
-    def test_full_static_generation_from_sat_candidate(self) -> None:
+    def test_full_static_generation_from_reviewed_candidate(self) -> None:
         baseline = Path(os.environ["LBM3D_L5_STATIC_BASELINE"])
-        base_levels, base_source, _ = load_baseline(baseline)
+        base_levels, base_source, base_manifest = load_baseline(baseline)
         base_settings = input_settings(base_source)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "sensitivity"
@@ -75,6 +86,14 @@ class L5SensitivityTest(unittest.TestCase):
                 levels = read_layout(case / "refinement_layout.txt", 6)
                 settings = input_settings((case / "inputs").read_text())
                 self.assertEqual(report["status"], "prepared_not_run")
+                self.assertEqual(
+                    report["coverage_mode"],
+                    base_manifest.get("coverage_mode", "all_support_buffer"),
+                )
+                self.assertEqual(
+                    report["l5_max_box_edge"],
+                    base_manifest.get("l5_max_box_edge", 32),
+                )
                 domain_volume, viscosity = manifest_geometry(
                     case / "manifest.json",
                     (case / "inputs").read_text(),
@@ -99,7 +118,7 @@ class L5SensitivityTest(unittest.TestCase):
                 changed_keys = {
                     key
                     for key in settings
-                    if settings[key] != base_settings[key]
+                    if settings[key] != base_settings.get(key)
                     and key not in ("package.path", "refinement.layout_file")
                 }
                 self.assertEqual(
@@ -108,6 +127,16 @@ class L5SensitivityTest(unittest.TestCase):
                 self.assertEqual(
                     report["l5_sampled_ray_thickness"]["missing_surface_rays"], 0
                 )
+                if name == "outlet_sponge_6":
+                    self.assertEqual(
+                        input_sponge_widths((case / "inputs").read_text()), (12, 6)
+                    )
+                    self.assertEqual(
+                        report["package_version_requested"], "LBM3D_CASE_V14"
+                    )
+                if name == "sphere_subdivisions_6":
+                    self.assertEqual(settings["sphere.subdivisions"], "6")
+                    self.assertEqual(report["sphere_subdivisions"], 6)
 
 
 if __name__ == "__main__":

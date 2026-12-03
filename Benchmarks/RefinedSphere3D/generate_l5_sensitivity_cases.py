@@ -1,4 +1,4 @@
-"""Prepare five one-factor Re=250 variants of an audited static L5 layout."""
+"""Prepare one-factor Re=250 variants of a reviewed static L5 layout."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 
 from T38_l4_surface_shell import read_layout
 from T41_l5_package_support import (
+    COVERAGE_MODES,
     check_layout,
     covered_blocks,
     level_counts,
@@ -33,6 +34,8 @@ VARIANTS = (
     "upstream_plus_64",
     "downstream_plus_64",
     "lateral_period_256",
+    "outlet_sponge_6",
+    "sphere_subdivisions_6",
 )
 
 
@@ -79,13 +82,22 @@ def load_baseline(directory: Path) -> tuple[list[list[tuple[int, ...]]], str, di
         "sphere.wake_perturbation_amplitude": "0.01",
         "package.reflected_transport": "1",
     }
+    support_source = manifest.get("support_source")
+    coverage_mode = manifest.get("coverage_mode", "all_support_buffer")
+    max_box_edge = manifest.get("l5_max_box_edge", 32)
     if (
         any(settings.get(key) != value for key, value in expected.items())
         or Path(settings["refinement.layout_file"]).resolve() != layout
         or Path(settings["package.path"]).resolve() != directory / "package"
         or manifest["status"] != "static_candidate_only"
-        or manifest["support_source"]
-        != "subdivision_5_triangle_voxel_SAT_plus_5_cell_Chebyshev"
+        or coverage_mode not in COVERAGE_MODES
+        or max_box_edge not in (32, 64)
+        or not (
+            support_source == "subdivision_5_triangle_voxel_SAT_plus_5_cell_Chebyshev"
+            or isinstance(support_source, str)
+            and Path(support_source).is_absolute()
+            and "source_record_fingerprints" in manifest
+        )
         or manifest["l5_block_edge"] != BLOCK_EDGE
         or manifest["support_buffer_cells"] != 2
         or manifest["finest_cell_width"] != FINE_WIDTH
@@ -93,12 +105,17 @@ def load_baseline(directory: Path) -> tuple[list[list[tuple[int, ...]]], str, di
         or manifest["layout_sha256"] != sha256_file(layout)
         or manifest["input_sha256"] != sha256_file(inputs)
     ):
-        raise ValueError("Baseline differs from the reviewed L5 SAT B4 candidate")
+        raise ValueError("Baseline differs from the reviewed L5 B4 candidate")
     levels = read_layout(layout, expected_levels=6)
     if (
         level_counts(levels) != manifest["level_cells"]
         or [len(boxes) for boxes in levels] != manifest["level_boxes"]
         or sorted(levels[0]) != sorted(base_boxes(BASE_CELLS))
+        or any(
+            box[axis + 3] - box[axis] > max_box_edge
+            for box in levels[5]
+            for axis in range(3)
+        )
     ):
         raise ValueError("Baseline L5 layout differs from its manifest or base grid")
     check_layout(levels, BASE_CELLS, BLOCK_EDGE)
@@ -182,6 +199,22 @@ def variant(
             "amr.n_cell": "192 128 128",
         }
         factor = {"kind": "transverse_period", "from_d": 16.0, "to_d": 256 / 12}
+    elif name == "outlet_sponge_6":
+        levels = [boxes.copy() for boxes in base]
+        changes = {"sphere.outlet_sponge_width_cells": "6"}
+        factor = {
+            "kind": "outlet_sponge_width",
+            "from_coarse_cells": 12,
+            "to_coarse_cells": 6,
+        }
+    elif name == "sphere_subdivisions_6":
+        levels = [boxes.copy() for boxes in base]
+        changes = {"sphere.subdivisions": "6"}
+        factor = {
+            "kind": "sphere_tessellation",
+            "from_subdivisions": 5,
+            "to_subdivisions": 6,
+        }
     else:
         raise ValueError(f"Unknown L5 sensitivity variant: {name}")
     return levels, changes, factor, prob_lo
@@ -235,14 +268,17 @@ def write_case(
     inputs = directory / "inputs"
     write_layout(layout, levels)
     source = baseline_source
+    baseline_settings = input_settings(baseline_source)
     for key, value in {
         **changes,
         "refinement.layout_file": str(layout),
         "package.path": str(directory / "package"),
     }.items():
-        source = replace_setting(source, key, value)
+        if key == "sphere.outlet_sponge_width_cells" and key not in baseline_settings:
+            source += f"{key} = {value}\n"
+        else:
+            source = replace_setting(source, key, value)
     actual_settings = input_settings(source)
-    baseline_settings = input_settings(baseline_source)
     if {
         key: value
         for key, value in actual_settings.items()
@@ -265,9 +301,13 @@ def write_case(
         "input_changes_excluding_paths": changes,
         "baseline_layout_sha256": baseline_manifest["layout_sha256"],
         "baseline_input_sha256": baseline_manifest["input_sha256"],
+        "coverage_mode": baseline_manifest.get("coverage_mode", "all_support_buffer"),
+        "l5_max_box_edge": baseline_manifest.get("l5_max_box_edge", 32),
         "layout_sha256": sha256_file(layout),
         "input_sha256": sha256_file(inputs),
-        "package_version_requested": "LBM3D_CASE_V13",
+        "package_version_requested": (
+            "LBM3D_CASE_V14" if name == "outlet_sponge_6" else "LBM3D_CASE_V13"
+        ),
         "prob_lo": prob_lo,
         "prob_hi": tuple(
             map(int, changes.get("geometry.prob_hi", "384 192 192").split())
@@ -280,8 +320,12 @@ def write_case(
         "reynolds": 250.0,
         "speed": 0.1,
         "wake_perturbation_amplitude": 0.01,
-        "sphere_subdivisions": 5,
+        "sphere_subdivisions": int(actual_settings["sphere.subdivisions"]),
         "sponge_width_cells": 12,
+        "inlet_sponge_width_cells": 12,
+        "outlet_sponge_width_cells": int(
+            actual_settings.get("sphere.outlet_sponge_width_cells", "12")
+        ),
         "periodic": (0, 1, 1),
         "coarse_width": COARSE_WIDTH,
         "runtime_viscosity_required": 0.0048,
@@ -316,6 +360,10 @@ def write_case(
             "Re250_tstar_100_to_150_physical_window",
         ],
     }
+    if name == "sphere_subdivisions_6":
+        report["pending_checks"].insert(
+            0, "six_subdivision_geometry_may_require_a_common_wider_l5_shell"
+        )
     (directory / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 

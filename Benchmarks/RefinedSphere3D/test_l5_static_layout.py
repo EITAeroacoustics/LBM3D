@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 import unittest
@@ -9,16 +10,27 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from T33_sparse_sphere import REFERENCE_GEOMETRY  # noqa: E402
 from T42_l5_surface_shell import (  # noqa: E402
     CENTER,
     RADIUS,
     shell_blocks,
+    sphere_solid_volume,
     sphere_triangles,
     triangle_intersects_cell,
 )
 
 
 class L5StaticLayoutTest(unittest.TestCase):
+    def test_mesh_volume_tracks_subdivisions(self) -> None:
+        reference = json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
+        sub5 = sphere_solid_volume(5)
+        sub6 = sphere_solid_volume(6)
+        self.assertAlmostEqual(sub5, reference, delta=1.0e-8)
+        self.assertGreater(sub6, sub5)
+        self.assertLess(sub6, 4.0 * math.pi * RADIUS**3 / 3.0)
+        self.assertEqual(len(sphere_triangles(6)), 32768)
+
     def test_mesh_matches_sphere_resolution(self) -> None:
         triangles = sphere_triangles()
         self.assertEqual(len(triangles), 8192)

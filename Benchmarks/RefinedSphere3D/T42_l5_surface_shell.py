@@ -47,8 +47,10 @@ def midpoint(left: Point, right: Point) -> Point:
     return tuple(value * inverse_length for value in point)
 
 
-def sphere_triangles() -> list[Triangle]:
+def sphere_triangles(subdivisions: int = SUBDIVISIONS) -> list[Triangle]:
     """Match the octahedron subdivision in Sphere3D/PreprocessCase.cpp."""
+    if not 0 <= subdivisions <= 7:
+        raise ValueError("Sphere subdivisions must be 0..7")
     faces: list[Triangle] = []
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -61,7 +63,7 @@ def sphere_triangles() -> list[Triangle]:
                 if sx * sy * sz < 0:
                     face = (face[0], face[2], face[1])
                 faces.append(face)
-    for _ in range(SUBDIVISIONS):
+    for _ in range(subdivisions):
         refined: list[Triangle] = []
         for a, b, c in faces:
             ab, bc, ca = midpoint(a, b), midpoint(b, c), midpoint(c, a)
@@ -73,6 +75,22 @@ def sphere_triangles() -> list[Triangle]:
         )
         for face in faces
     ]
+
+
+def sphere_solid_volume(subdivisions: int) -> float:
+    """Compute the exact enclosed volume of the reviewed triangulated sphere."""
+    terms = []
+    for face in sphere_triangles(subdivisions):
+        a, b, c = (tuple(vertex[d] - CENTER[d] for d in range(3)) for vertex in face)
+        terms.append(
+            (
+                a[0] * (b[1] * c[2] - b[2] * c[1])
+                + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
+            )
+            / 6.0
+        )
+    return math.fsum(terms)
 
 
 def triangle_cell_bounds(

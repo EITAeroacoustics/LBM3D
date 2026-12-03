@@ -268,13 +268,51 @@ python3 Benchmarks/RefinedSphere3D/T44_compact_support_shell.py \
 
 ## L5 单因素敏感性案例准备
 
-`generate_l5_sensitivity_cases.py` 读取 T42 的六层 SAT 四格块候选目录，生成五个仅含布局、输入与哈希清单的变体：`l3_upstream`、`l3_downstream`、`upstream_plus_64`、`downstream_plus_64`、`lateral_period_256`。前两者分别只扩展 L3 局部前、后界面；后三者分别延长入口距离、出口距离或以球心为中心把 y/z 周期宽度从 192 增至 256。球心、球径、Re、速度、球面剖分、扰动公式和 L4/L5 球面附近物理盒位置均保持不变。脚本检查盒不重叠、每层父网格两格守护区及 L5 球面厚度；新增 L3 管段和扩大的域会增加新的初始场采样点，前处理后应以相同物理格心的四分量初态作对照，并对新增点核对原解析扰动公式。
+`generate_l5_sensitivity_cases.py` 接受 T42 的 SAT 宽壳或 T44 的实际支撑薄壳候选，保留其 `coverage_mode` 和 32／64 格最大盒边记录。它生成七个仅含布局、输入与哈希清单的单因素变体：`l3_upstream`、`l3_downstream`、`upstream_plus_64`、`downstream_plus_64`、`lateral_period_256`、`outlet_sponge_6`、`sphere_subdivisions_6`。前两个分别只扩展 L3 局部前、后界面；接下来的三个分别延长入口距离、出口距离或以球心为中心把 y/z 周期宽度从 192 增至 256。`outlet_sponge_6` 保持入口缓冲 12 个 L0 格，仅将出口改为 6 格，要求写出 V14 包；`sphere_subdivisions_6` 仅将球面八面体剖分由 5 次改为 6 次，保持网格盒原样。所有变体维持 Re=250 的球心、球径、速度和解析初始扰动公式。脚本检查盒不重叠、父层守护、L5 球面采样覆盖、输入单因素及哈希；球面剖分变体还须由新完成包确认更细三角面未越过细层有效区。新增 L3 管段和扩大域会增加初始场采样点，前处理后应在相同物理格心对照四分量初态，并核对新增点的解析扰动公式。
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/generate_l5_sensitivity_cases.py \
-  /path/to/l5-sat-b4-candidate /path/to/l5-sensitivity-cases
-LBM3D_L5_STATIC_BASELINE=/path/to/l5-sat-b4-candidate \
+  /path/to/reviewed-l5-candidate /path/to/l5-sensitivity-cases
+LBM3D_L5_STATIC_BASELINE=/path/to/reviewed-l5-candidate \
   python3 -m unittest Benchmarks/RefinedSphere3D/test_l5_sensitivity_cases.py
 ```
 
-各目录 `manifest.json` 状态为 `prepared_not_run`；这些静态候选尚未前处理，也未通过 T41 完成包支撑审计、1／2／4 卡整场逐位检查或 Re=250 长程物理判据。出口 sponge 宽度是另一项独立敏感性，当前五个变体没有改变两端宽度。
+各目录 `manifest.json` 状态为 `prepared_not_run`；它们还须分别完成分布式前处理、按清单 `coverage_mode` 运行 T41、1／2／4 卡整场逐位检查和 Re=250 后期载荷比较。球面剖分若使固定薄壳无法容纳新支撑，必须建立两次剖分共用的加宽布局再重跑两包，不能把网格改变混入剖分敏感性结论。
+
+### T45：三档固定物理补丁静态案例
+
+[验收协议](ACCEPTANCE.md)要求三档网格的各层补丁在物理空间一致。`T45_three_grid_static.py` 从**已有 `Complete` 和 `T41 --coverage-mode solver_contract` 通过记录的 B 案例**取得 L1–L4 母布局；冻结的 [L4 球面薄壳](sphere_surface_l4_thin_layout.txt)作为三档共用的 L5 物理壳层。它独立生成最细球径 `D/h=96/144/192` 的六层布局、输入和元数据，不改动 B 基线。三档 L0 格宽分别为 `4`、`8/3`、`2`，物理域 `384×192×192`、球径 12、来流 `0.1`、黏度 `0.0048`、解析初始扰动参数和入口／出口缓冲层的物理宽度 24 相同。缓冲层格数分别设为 6、9、12，避免粗格宽改变时把外边界也一起移动。共用 L5 壳比 B 最薄壳更厚，不能把三档的长程结果与 B 的载荷差当成纯网格误差。
+
+生成器要求三份**同一 AMReX 构建实际写出的**均匀单层探针 `Header`，从中读取 L0 的 BoxArray，不能手写分块算法。库版本和 `amr.max_grid_size=32`、`amr.blocking_factor=2` 必须与后续球体前处理一致；程序核对 `Header` 中的物理域、分块参数、盒边界以及 L0 全覆盖。已保存三份 CUDA/AMReX 26.11 一 rank 短前处理的 [D96](l0_probe_headers/D96.Header)、[D144](l0_probe_headers/D144.Header)、[D192](l0_probe_headers/D192.Header) 作为静态测试证据；入库时仅去除原始 Header 的行尾空格，所有字段与盒坐标保持原值。目标运行环境改变时，按以下输入分别重建三份探针，再把新 `Header` 传给 T45：
+
+```text
+package.path = /absolute/probe/D96/package
+geometry.prob_lo = 0 0 0
+geometry.prob_hi = 384 192 192
+geometry.is_periodic = 0 1 1
+amr.n_cell = 96 48 48
+amr.max_level = 0
+amr.max_grid_size = 32
+amr.blocking_factor = 2
+case.kind = uniform
+case.rho = 1
+case.ux = 0.1
+case.boundary_x = inlet_outlet
+amrex.the_arena_init_size = 0
+```
+
+把 `package.path` 和 `amr.n_cell` 分别改成 D144 的 `144 72 72`、D192 的 `192 96 96`，每份输入运行一次 `lbm3d_preprocess`。三份 `Header` 的 SHA-256 会写入各档清单。B 案例及 T41 审计就绪后运行：
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T45_three_grid_static.py \
+  /path/to/completed-B-case /path/to/B-T41-audit.json \
+  /path/to/D96/package/Header /path/to/D144/package/Header \
+  /path/to/D192/package/Header /path/to/three-grid-cases
+python3 -m unittest Benchmarks/RefinedSphere3D/test_t45_three_grid_static.py
+```
+
+共同母布局先在 `D/h=192` 的各层按 8 个索引格向外对齐并补足最粗档两父格守护，然后将所有 L1–L5 Box 索引分别乘 `1/2`、`3/4`、`1`。8 格物理边界在三档对应 4、6、8 个索引格，均满足奇偶父层对齐；`D/h=144` 的 T41 L5 块边为 **2**，其余两档为 **4**。生成器用 `Fraction` 逐盒比较 L1–L5 六个物理边界，要求每一级排序后的完整 Box 集合一致，并记录各级 SHA-256；L0 有效覆盖是同一物理域，实际 AMReX 基础盒数分别为 12、45、54。静态测试用冻结母布局核对五级哈希和 `T41.check_layout`；真正的 B 布局就绪后，需按上述命令重新生成并审查哈希。现有 T42/T44 只生成 `D/h=192` 基线，不能直接当作其他两档。
+
+以当前静态母布局试算，三档每粗步的 `Σ N_l 2^l` 加权更新量分别为 `14.88`、`50.22`、`119.03` 百万；到 `t*=150` 需 `4500`、`6750`、`9000` 粗步。最高档每步比 T42 SAT 宽壳候选多约 `32.5%`；T45 对实际 B 完成布局重算每步及到 `t*=150` 的相对更新量，并写入清单。上述只是格点更新量，不含通信、Surfel 和 I/O。
+
+T45 输出状态为 `prepared_not_run`。每档还必须分布式前处理生成真实球体包，核对球体包 L0 与对应探针 BoxArray 完全一致，按清单块边运行 T41 审计真实切格、源、目标与守护区，再运行 T34 的 0／1／2／10 步 × 1／2／4 rank 整场逐位门槛和固定 `t*=100–150` 物理窗口。只有这些完成后才能按协议检查三档原始载荷差；目前的共同物理补丁证明是**静态布局证明**，不等于真实 Surfel 支撑或 Re=250 物理验收。六次球面剖分若越出共用壳，剖分对照的两份布局须同步加宽。
