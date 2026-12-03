@@ -1,0 +1,22 @@
+{
+  "status": "geometry_only",
+  "case": "Re=250 refined static sphere, D=48 finest cells",
+  "finest_level": 2,
+  "finest_cell_width": 0.25,
+  "sphere_diameter_physical": 12.0,
+  "sphere_subdivisions": 5,
+  "surfel_box_files": 768,
+  "solid_cells": 52520,
+  "cut_cells": 10736,
+  "cut_cells_below_0_1_fluid_fraction": 2624,
+  "minimum_positive_fluid_fraction": 9.062458304898158e-7,
+  "solid_volume": 903.4470585808224,
+  "solid_volume_over_analytic_sphere": 0.9985282305206322,
+  "surface_area_over_analytic_sphere": 0.9992046727361737,
+  "source": {
+    "remote_package": "/tmp/lbm3d-re250-d48-long-20261203/package",
+    "input_sha256": "173f5ae23aa305316d1d463e71ee395630dd2b201540454e4b99aab5cf1adf7d",
+    "package_header_sha256": "21ad9f93107e30b77a152391458e295659913651fe202b8615c252597bb25ff4",
+    "preprocess_sha256": "5d07c4b12b6f1e431183c616cf4dc189247045af5089b2e0689563bfad2ab62d"
+  }
+}

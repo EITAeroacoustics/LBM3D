@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace lbm3d::preprocess {
@@ -20,6 +21,7 @@ struct Plane {
   Point3 normal;
   double offset;
   double tolerance;
+  double length;
 };
 
 std::vector<Plane> SurfacePlanes(std::vector<SurfaceTriangle> const& surface,
@@ -39,9 +41,46 @@ std::vector<Plane> SurfacePlanes(std::vector<SurfaceTriangle> const& surface,
       throw std::invalid_argument(
           "Convex surface contains a degenerate triangle.");
     }
-    planes.push_back({normal, Dot(normal, a), tolerance * length});
+    planes.push_back({normal, Dot(normal, a), tolerance * length, length});
   }
   return planes;
+}
+
+double InteriorRadiusSquared(Point3 const& center, Point3 const& surface_lower,
+                             Point3 const& surface_upper,
+                             std::vector<Plane> const& planes) {
+  double clearance = std::numeric_limits<double>::max();
+  double coordinate_scale = 1.0;
+  for (int d = 0; d < 3; ++d) {
+    coordinate_scale =
+        std::max({coordinate_scale, std::abs(center[d]),
+                  std::abs(surface_lower[d]), std::abs(surface_upper[d])});
+  }
+  for (Plane const& plane : planes) {
+    double const distance =
+        (plane.offset - Dot(plane.normal, center) - plane.tolerance) /
+        plane.length;
+    clearance = std::min(clearance, distance);
+  }
+  // Stay well away from every face so rounding cannot change a cut cell.
+  double const guard =
+      128.0 * std::numeric_limits<double>::epsilon() * coordinate_scale;
+  double const radius = 0.875 * (clearance - guard);
+  return std::isfinite(radius) && radius > 0.0 ? radius * radius : 0.0;
+}
+
+bool ClearlyInside(VoxelBox const& voxel, Point3 const& center,
+                   double radius_squared) {
+  if (radius_squared <= 0.0) {
+    return false;
+  }
+  double farthest_squared = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    double const distance = std::max(std::abs(voxel.lower[d] - center[d]),
+                                     std::abs(voxel.upper[d] - center[d]));
+    farthest_squared += distance * distance;
+  }
+  return farthest_squared < radius_squared;
 }
 
 enum class VoxelLocation { Outside, Inside, Intersected };
@@ -75,10 +114,7 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
   }
   Point3 surface_lower = surface.front().geometry.vertices.front();
   Point3 surface_upper = surface_lower;
-  std::vector<Triangle> triangles;
-  triangles.reserve(surface.size());
   for (SurfaceTriangle const& face : surface) {
-    triangles.push_back(face.geometry);
     for (Point3 const& vertex : face.geometry.vertices) {
       for (int d = 0; d < 3; ++d) {
         surface_lower[d] = std::min(surface_lower[d], vertex[d]);
@@ -86,7 +122,6 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
       }
     }
   }
-  auto const planes = SurfacePlanes(surface, region.cell_size);
   std::array<int, 3> lower{};
   std::array<int, 3> upper{};
   for (int d = 0; d < 3; ++d) {
@@ -99,6 +134,31 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
     }
     lower[d] = static_cast<int>(std::max(first, double(region.lower[d])));
     upper[d] = static_cast<int>(std::min(last, double(region.upper[d])));
+  }
+  Point3 const anchor = surface.front().geometry.vertices.front();
+  // The vertex mean is a convex combination and lies inside a convex solid.
+  Point3 center_offset{};
+  double vertex_count = 0.0;
+  for (SurfaceTriangle const& face : surface) {
+    for (Point3 const& vertex : face.geometry.vertices) {
+      vertex_count += 1.0;
+      for (int d = 0; d < 3; ++d) {
+        double const offset = vertex[d] - anchor[d];
+        center_offset[d] += (offset - center_offset[d]) / vertex_count;
+      }
+    }
+  }
+  Point3 center = anchor;
+  for (int d = 0; d < 3; ++d) {
+    center[d] += center_offset[d];
+  }
+  auto const planes = SurfacePlanes(surface, region.cell_size);
+  double const interior_radius_squared =
+      InteriorRadiusSquared(center, surface_lower, surface_upper, planes);
+  std::vector<Triangle> triangles;
+  triangles.reserve(surface.size());
+  for (SurfaceTriangle const& face : surface) {
+    triangles.push_back(face.geometry);
   }
   double const cell_volume =
       region.cell_size[0] * region.cell_size[1] * region.cell_size[2];
@@ -113,7 +173,10 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
               region.domain_lower[d] + index[d] * region.cell_size[d];
           voxel.upper[d] = voxel.lower[d] + region.cell_size[d];
         }
-        VoxelLocation const location = LocateVoxel(voxel, planes);
+        VoxelLocation const location =
+            ClearlyInside(voxel, center, interior_radius_squared)
+                ? VoxelLocation::Inside
+                : LocateVoxel(voxel, planes);
         if (location == VoxelLocation::Outside) {
           continue;
         }

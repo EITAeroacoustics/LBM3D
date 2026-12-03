@@ -1,11 +1,12 @@
 # Fixed local refinement: numerical contract
 
-A V10 case package stores one or more fixed, rectangular, nested 2:1
+V10 and V11 case packages store one or more fixed, rectangular, nested 2:1
 regions and a separate four-component `InitialMacros_<level>` VisMF for each
 fine level. Each level is read with its current `DistributionMapping`; the
 package's saved mapping is used only when rank hardware signatures match.
 Each child region stays at least two parent-level cells inside its parent's
-valid region. There is no runtime regridding.
+valid region. V10 contains no Surfel; V11 places static Surfels only on the
+finest level. There is no runtime regridding.
 
 The two-cell inset is a stencil and routing requirement, not a universal
 minimum patch width. Adjacent ratios are fixed at 2:1; the number of levels
@@ -42,9 +43,42 @@ mass drift of `+1.75e-7` after 100 coarse TGV steps. Uniform volumetric
 transfer reduced that diagnostic to about `+2.50e-11` on 1/2/4 ranks, but
 its 64³ TGV density and velocity errors against a full-fine 128³ reference
 exceeded even the single-level coarse errors. The accepted interface uses
-a conservative linear donor reconstruction. The accepted scope is fixed,
-all-periodic, unforced refinement without Surfel coupling; dynamic
-regridding and physical boundary combinations need separate validation.
+a conservative linear donor reconstruction. Its full-fine TGV accuracy gate
+applies to fixed, all-periodic, unforced refinement without Surfels. V11 has
+passed a separate short-run structural and numerical gate with a finest-level
+Surfel and an x-open/y,z-periodic boundary combination; sphere flow accuracy
+and dynamic regridding remain unvalidated.
+
+## Finest-level Surfel in V11
+
+The preprocessor generates each level's macro field in turn. On the finest
+level it also clips a complete convex surface, checks that the surface lies
+more than two fine cells inside the patch, and writes per-box Surfel records
+under `Level<N>/Surfels` before the package `Complete` marker. The Header
+records `surfel_level=N`; distributed reads use the current mapping. Fluid
+volume records stay two fine cells from the patch edge, while support and AA
+slot cells stay inside the finest valid region. IBM sampling, bounce, and
+scattering are applied only on that level. Cross-level Surfel routing is not
+implemented.
+
+For x-low velocity inlet and x-high density outlet, y and z remain periodic.
+The optional sponge width is stored in L0 cells and applied only on L0. The
+first refined patch is separated from both sponge layers by at least one
+undamped L0 cell, so the fine solver does not cover damped coarse cells with
+an undamped model.
+All levels still use zero body force. These are current V11 interface and
+geometry constraints, not a universal minimum patch thickness. The width of
+each physical patch and the surface-to-interface distance must be selected
+using interface location, flow features, and convergence of force and wake
+diagnostics.
+
+The [V11 refined sphere contract](../../Benchmarks/RefinedSphere3D/README.md)
+passed on the GPU workstation for 0/1/2/10 coarse steps and 1/2/4 MPI ranks:
+all 19 stored populations of every valid level are byte-identical across
+ranks, composite fluid mass and accumulated loads pass the contract, and the
+V10 zero-Surfel regression passes. Integrated T23/T24 regressions also pass.
+This does not establish Re=250/100/300 sphere accuracy, drag, wake, or
+shedding behavior.
 
 ## Selected interface route
 

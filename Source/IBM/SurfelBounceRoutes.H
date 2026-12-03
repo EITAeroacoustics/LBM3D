@@ -37,6 +37,8 @@ struct SurfelBounceRoutePlan {
   std::vector<int> send_indices;
   std::vector<int> receive_offsets;
   std::vector<BounceSlotKey> receive_keys;
+  // Sorted indices into local_indices followed by receive_keys.
+  std::vector<int> sorted_indices;
 };
 
 SurfelBounceRoutePlan
@@ -44,6 +46,11 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
                            amrex::BoxArray const& boxes,
                            amrex::DistributionMapping const& mapping,
                            amrex::Geometry const& geometry, bool odd_step);
+
+// Static, sorted slot addresses corresponding to RouteSurfelBounceMass output.
+std::vector<BounceSlotMass>
+BounceSlotAddresses(SurfelBounceRoutePlan const& plan,
+                    amrex::Geometry const& geometry);
 
 // Collective sparse exchange. Output remains one record per Surfel support;
 // the slot owner sorts the stable keys before any population sums.

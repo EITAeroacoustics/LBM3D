@@ -30,7 +30,47 @@ constexpr char const* case_version_v6 = "LBM3D_CASE_V6";
 constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
 constexpr char const* case_version_v8 = "LBM3D_CASE_V8";
 constexpr char const* case_version_v10 = "LBM3D_CASE_V10";
+constexpr char const* case_version_v11 = "LBM3D_CASE_V11";
 constexpr int signature_bytes = 256;
+
+std::string RefinedSurfelDirectory(std::string const& directory, int level) {
+  return directory + "/Level" + std::to_string(level);
+}
+
+bool ContainsCell(Box const& box, std::array<int, 3> const& cell) {
+  return box.contains(IntVect(AMREX_D_DECL(cell[0], cell[1], cell[2])));
+}
+
+void ValidateFinestSurfelSupport(
+    BoxArray const& boxes, std::vector<SurfelBoxData> const& local_boxes) {
+  Box const patch = boxes.minimalBox();
+  Box const direct_interior = amrex::grow(patch, -2);
+  Box const slot_interior = amrex::grow(patch, -1);
+  for (SurfelBoxData const& box : local_boxes) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        box.box_id >= 0 && box.box_id < boxes.size(),
+        "Finest-level Surfel box index is invalid.");
+    for (SurfelFluidCellData const& fluid : box.fluid_cells) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          ContainsCell(boxes[box.box_id], fluid.cell) &&
+              ContainsCell(direct_interior, fluid.cell),
+          "Surfel fluid cell needs two finest-level cells before the patch "
+          "edge for direct transport.");
+    }
+    for (SurfelDirectionData const& direction : box.directions) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          ContainsCell(boxes[box.box_id], direction.surfel_cell) &&
+              ContainsCell(slot_interior, direction.surfel_cell),
+          "Surfel cell must stay within the finest-level patch.");
+      for (SurfelOverlapData const& support : direction.supports) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            ContainsCell(slot_interior, support.source_cell),
+            "Surfel support and its AA target slot must stay in the "
+            "finest-level patch.");
+      }
+    }
+  }
+}
 
 std::string CurrentRankSignature() {
   char host[MPI_MAX_PROCESSOR_NAME];
@@ -231,46 +271,77 @@ void WriteRefinedCasePackage(
     std::vector<RefinedLevelInput> const& refined_levels,
     InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
-    IntVect const& max_grid_size, bool save_mapping) {
+    IntVect const& max_grid_size, bool save_mapping,
+    RefinedSurfelFill const& fill_surfels) {
+  bool const has_surfels = static_cast<bool>(fill_surfels);
+  char const* version = has_surfels ? case_version_v11 : case_version_v10;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !refined_levels.empty() && refined_levels.size() <= 16 && fill_macros,
-      "V10 writing requires 1 to 16 refined levels and an initial-field "
+      "Refined writing requires 1 to 16 refined levels and an initial-field "
       "callback.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       coarse_boxes.isDisjoint() &&
           coarse_boxes.minimalBox() == coarse_geometry.Domain() &&
           coarse_boxes.numPts() == coarse_geometry.Domain().numPts(),
-      "V10 base boxes must cover the complete coarse domain.");
+      "Refined base boxes must cover the complete coarse domain.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       uniform_body_force.x == 0.0 && uniform_body_force.y == 0.0 &&
-          uniform_body_force.z == 0.0 && boundary.sponge_width_cells == 0,
-      "V10 fixed refinement requires zero force and no open-boundary sponge.");
-  for (int d = 0; d < 3; ++d) {
+          uniform_body_force.z == 0.0,
+      "Fixed refinement requires zero body force.");
+  bool const open_x = boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+                      boundary.hi[0] == BoundaryCondition::PressureOutlet &&
+                      !coarse_geometry.isPeriodic(0);
+  bool const periodic_x = boundary.lo[0] == BoundaryCondition::Periodic &&
+                          boundary.hi[0] == BoundaryCondition::Periodic &&
+                          coarse_geometry.isPeriodic(0);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      has_surfels ? (open_x || periodic_x) : periodic_x,
+      "V10 requires periodic x; V11 supports periodic x or the x-low "
+      "velocity inlet and x-high pressure outlet pair.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      boundary.sponge_width_cells >= 0 &&
+          (open_x || boundary.sponge_width_cells == 0) &&
+          boundary.sponge_width_cells <
+              (coarse_geometry.Domain().length(0) + 1) / 2,
+      "Refined sponge width is measured in level-0 cells and must fit "
+      "within the x-open domain.");
+  if (has_surfels && boundary.sponge_width_cells > 0) {
+    Box const& first_patch = refined_levels.front().coarse_region;
+    Box const& domain = coarse_geometry.Domain();
+    int const separation = boundary.sponge_width_cells + 1;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        first_patch.smallEnd(0) >= domain.smallEnd(0) + separation &&
+            first_patch.bigEnd(0) <= domain.bigEnd(0) - separation,
+        "V11 first refined patch must stay one level-0 cell outside both "
+        "open-boundary sponge layers.");
+  }
+  for (int d = 1; d < 3; ++d) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         boundary.lo[d] == BoundaryCondition::Periodic &&
             boundary.hi[d] == BoundaryCondition::Periodic &&
             coarse_geometry.isPeriodic(d),
-        "V10 fixed refinement requires paired periodic boundaries.");
+        "Fixed refinement requires paired periodic y/z boundaries.");
   }
   Box parent_region = coarse_geometry.Domain();
   for (auto const& child : refined_levels) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         child.coarse_region.ok() && CanRefineByTwo(child.coarse_region) &&
             amrex::grow(parent_region, -2).contains(child.coarse_region),
-        "Each V10 refined region must fit integer index and point-count "
+        "Each refined region must fit integer index and point-count "
         "ranges and stay two cells inside its parent patch.");
     Box const child_region = amrex::refine(child.coarse_region, 2);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !child.boxes.empty() && child.boxes.isDisjoint() &&
             child.boxes.minimalBox() == child_region &&
             child.boxes.numPts() == child_region.numPts(),
-        "Each V10 child layout must cover exactly its refined parent region.");
+        "Each child layout must cover exactly its refined parent region.");
     for (int index = 0; index < child.boxes.size(); ++index) {
       for (int d = 0; d < 3; ++d) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             child.boxes[index].smallEnd(d) % 2 == 0 &&
                 child.boxes[index].bigEnd(d) % 2 != 0,
-            "V10 child boxes must align with complete parent-cell volumes.");
+            "Refined child boxes must align with complete parent-cell "
+            "volumes.");
       }
     }
     parent_region = child_region;
@@ -306,7 +377,7 @@ void WriteRefinedCasePackage(
   for (int d = 0; d < 3; ++d) {
     prob_lo[d] = coarse_geometry.ProbLo(d);
     prob_hi[d] = coarse_geometry.ProbHi(d);
-    periodic[d] = 1;
+    periodic[d] = coarse_geometry.isPeriodic(d);
   }
   Box level_domain = coarse_geometry.Domain();
   for (int level = 0; level <= static_cast<int>(refined_levels.size());
@@ -323,11 +394,25 @@ void WriteRefinedCasePackage(
       ValidateInitialMacros(macros);
       VisMF::Write(macros, directory + "/InitialMacros" +
                                (level == 0 ? "" : "_" + std::to_string(level)));
+      if (has_surfels && level == static_cast<int>(refined_levels.size())) {
+        auto local_surfels = fill_surfels(macros, level_geometry);
+        ValidateFinestSurfelSupport(boxes, local_surfels);
+        std::string const level_directory =
+            RefinedSurfelDirectory(directory, level);
+        if (ParallelDescriptor::IOProcessor()) {
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              std::filesystem::create_directory(level_directory),
+              "Could not create refined Surfel level directory.");
+        }
+        ParallelDescriptor::Barrier();
+        WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels);
+      }
     }
     if (level < static_cast<int>(refined_levels.size())) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           CanRefineByTwo(level_domain),
-          "V10 level geometry would exceed AMReX index or point-count range.");
+          "Refined level geometry would exceed AMReX index or point-count "
+          "range.");
       level_domain.refine(2);
     }
   }
@@ -336,7 +421,7 @@ void WriteRefinedCasePackage(
     std::ofstream header(directory + "/Header");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
                                      "Could not write case package Header.");
-    header << std::setprecision(17) << case_version_v10 << '\n';
+    header << std::setprecision(17) << version << '\n';
     header << "dimensionless\n";
     for (int d = 0; d < 3; ++d) {
       header << static_cast<int>(boundary.lo[d]) << ' '
@@ -345,7 +430,7 @@ void WriteRefinedCasePackage(
     header << '\n'
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
-    header << 0 << ' ' << boundary.inlet_velocity[0] << ' '
+    header << has_surfels << ' ' << boundary.inlet_velocity[0] << ' '
            << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
            << ' ' << boundary.outlet_density << '\n'
            << boundary.sponge_width_cells << '\n';
@@ -383,13 +468,16 @@ void WriteRefinedCasePackage(
         header << '\n';
       }
     }
+    if (has_surfels) {
+      header << refined_levels.size() << '\n';
+    }
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
     std::ofstream complete(directory + "/Complete");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                      "Could not write case package Complete.");
-    complete << case_version_v10 << '\n';
+    complete << version << '\n';
     complete.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                      "Could not finish case package Complete.");
@@ -406,7 +494,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == case_version_v4 || marker == case_version_v6 ||
           marker == case_version_v7 || marker == case_version_v8 ||
-          marker == case_version_v10,
+          marker == case_version_v10 || marker == case_version_v11,
       "Case package is incomplete or has an unsupported version.");
   buffer.clear();
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -428,11 +516,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         static_cast<bool>(input >> lo >> hi),
         "Case package Header is missing boundary conditions.");
-    int const max_boundary = version == case_version_v7 ||
-                                     version == case_version_v8 ||
-                                     version == case_version_v10
-                                 ? 3
-                                 : 1;
+    int const max_boundary =
+        version == case_version_v7 || version == case_version_v8 ||
+                version == case_version_v10 || version == case_version_v11
+            ? 3
+            : 1;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lo >= 0 && lo <= max_boundary && hi >= 0 && hi <= max_boundary,
         "Case package has an unsupported boundary type.");
@@ -442,11 +530,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
   if (version == case_version_v7 || version == case_version_v8 ||
-      version == case_version_v10) {
+      version == case_version_v10 || version == case_version_v11) {
     input >> package.has_surfels >> package.boundary.inlet_velocity[0] >>
         package.boundary.inlet_velocity[1] >>
         package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
-    if (version == case_version_v8 || version == case_version_v10) {
+    if (version == case_version_v8 || version == case_version_v10 ||
+        version == case_version_v11) {
       input >> package.boundary.sponge_width_cells;
     }
   }
@@ -480,15 +569,36 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         owner >= 0 && owner < saved_ranks,
         "Case package mapping contains an invalid rank.");
   }
-  if (version == case_version_v10) {
+  if (version == case_version_v10 || version == case_version_v11) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !package.has_surfels,
-        "Fixed refined packages do not yet support Surfel geometry.");
+        package.has_surfels == (version == case_version_v11),
+        "V10 excludes Surfels; V11 requires finest-level Surfels.");
+    bool const periodic_x =
+        package.boundary.lo[0] == BoundaryCondition::Periodic &&
+        package.boundary.hi[0] == BoundaryCondition::Periodic;
+    bool const open_x =
+        package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+        package.boundary.hi[0] == BoundaryCondition::PressureOutlet;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        (version == case_version_v10 ? periodic_x : periodic_x || open_x) &&
+            package.boundary.lo[1] == BoundaryCondition::Periodic &&
+            package.boundary.hi[1] == BoundaryCondition::Periodic &&
+            package.boundary.lo[2] == BoundaryCondition::Periodic &&
+            package.boundary.hi[2] == BoundaryCondition::Periodic &&
+            package.uniform_body_force.x == 0.0 &&
+            package.uniform_body_force.y == 0.0 &&
+            package.uniform_body_force.z == 0.0 &&
+            package.boundary.sponge_width_cells >= 0 &&
+            (open_x || package.boundary.sponge_width_cells == 0) &&
+            package.boundary.sponge_width_cells <
+                (package.boxes.minimalBox().length(0) + 1) / 2,
+        "Refined package requires zero force, periodic y/z, and supported "
+        "x boundaries and sponge width.");
     int refined_count = 0;
     input >> refined_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !input.fail() && refined_count > 0 && refined_count <= 16,
-        "V10 case package requires 1 to 16 refined levels.");
+        "Refined case package requires 1 to 16 refined levels.");
     package.refined_levels.resize(refined_count);
     Box parent_region = package.boxes.minimalBox();
     for (auto& child : package.refined_levels) {
@@ -508,7 +618,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
           !input.fail() && child.ratio == 2 && child.coarse_region.ok() &&
               CanRefineByTwo(child.coarse_region) &&
               amrex::grow(parent_region, -2).contains(child.coarse_region),
-          "V10 refined region exceeds AMReX index or point-count range or "
+          "Refined region exceeds AMReX index or point-count range or "
           "its parent patch.");
       Box const child_region = amrex::refine(child.coarse_region, 2);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -525,6 +635,22 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         }
       }
       parent_region = child.boxes.minimalBox();
+    }
+    if (version == case_version_v11) {
+      input >> package.surfel_level;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !input.fail() && package.surfel_level == refined_count,
+          "V11 Surfels must reside on the finest refined level.");
+      if (package.boundary.sponge_width_cells > 0) {
+        Box const& first_patch = package.refined_levels.front().coarse_region;
+        Box const domain = package.boxes.minimalBox();
+        int const separation = package.boundary.sponge_width_cells + 1;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            first_patch.smallEnd(0) >= domain.smallEnd(0) + separation &&
+                first_patch.bigEnd(0) <= domain.bigEnd(0) - separation,
+            "V11 first refined patch must stay outside both level-0 "
+            "open-boundary sponge layers.");
+      }
     }
   }
 
@@ -621,6 +747,22 @@ void ReadLevelInitialMacros(std::string const& directory, int level,
                                    "Case level index must be nonnegative.");
   VisMF::Read(macro_field, directory + "/InitialMacros" +
                                (level == 0 ? "" : "_" + std::to_string(level)));
+}
+
+std::vector<SurfelBoxData>
+ReadRefinedSurfelBoxes(std::string const& directory,
+                       LoadedCasePackage const& package,
+                       DistributionMapping const& finest_mapping) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      package.version == case_version_v11 && package.has_surfels &&
+          package.surfel_level == LevelCount(package) - 1,
+      "Refined Surfel read requires a V11 finest-level case package.");
+  auto const& boxes = LevelBoxes(package, package.surfel_level);
+  auto local_surfels =
+      ReadSurfelBoxes(RefinedSurfelDirectory(directory, package.surfel_level),
+                      boxes, finest_mapping);
+  ValidateFinestSurfelSupport(boxes, local_surfels);
+  return local_surfels;
 }
 
 void ReadInitialMacros(std::string const& directory, MultiFab& macro_field) {

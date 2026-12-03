@@ -17,14 +17,30 @@ struct SurfelSlotValue {
   double population;
 };
 
-// Inputs are owned by the AA slot writer and address the same parity. Each
-// target population has one direct record; bounce masses are sorted by their
-// stable Surfel key before summation. Values remain FP64 until AA encoding.
+struct SurfelSlotEntry {
+  SurfelSlotValue value;
+  int direct_index;
+  double direct_volume;
+  double target_volume;
+};
+
+struct SurfelSlotPlan {
+  std::vector<SurfelSlotEntry> entries;
+  // Consecutive, stable-key-ordered bounce contributions for each slot.
+  std::vector<int> bounce_offsets;
+};
+
+// Construct once for each AA parity and current rank mapping.
+SurfelSlotPlan
+BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
+                    std::vector<BounceSlotMass> const& bounce_addresses,
+                    bool odd_step);
+
+// Inputs are owned by the AA slot writer. Values remain FP64 until AA encoding.
 std::vector<SurfelSlotValue>
-AssembleSurfelSlotValues(std::vector<DirectTransportRecord> const& direct,
+AssembleSurfelSlotValues(SurfelSlotPlan const& plan,
                          std::vector<double> const& post_collision,
-                         std::vector<BounceSlotMass> const& bounce,
-                         bool odd_step);
+                         std::vector<BounceSlotMass> const& bounce);
 
 } // namespace lbm3d::ibm
 

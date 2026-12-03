@@ -66,7 +66,8 @@ public:
                 std::vector<amrex::Box> covered_regions);
   ~RefinedDriver();
 
-  void Run(std::function<void(RefinedDriver const&)> const& after_step = {});
+  void Run(std::function<void(RefinedDriver const&)> const& after_step = {},
+           PopulationStepCorrection* finest_correction = nullptr);
   int LevelCount() const { return static_cast<int>(m_levels.size()); }
   LBM3D const& Level(int level) const { return *m_levels.at(level); }
   std::vector<amrex::Box> const& CoveredRegions() const {
@@ -74,7 +75,7 @@ public:
   }
 
 private:
-  void AdvanceLevel(int level);
+  void AdvanceLevel(int level, PopulationStepCorrection* finest_correction);
 
   std::vector<std::unique_ptr<LBM3D>> m_levels;
   std::vector<std::unique_ptr<CoarseFineBoundary>> m_interfaces;

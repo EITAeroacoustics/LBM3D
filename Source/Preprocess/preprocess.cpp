@@ -68,6 +68,40 @@ bool CanRefineByTwo(amrex::Box const& box) {
   return true;
 }
 
+void ValidateSurfaceInsideFinestPatch(
+    std::vector<lbm3d::preprocess::SurfaceTriangle> const& triangles,
+    amrex::Geometry const& fine_geometry, amrex::Box const& fine_patch,
+    amrex::Geometry const& coarse_geometry,
+    lbm3d::BoundaryConditions const& boundary) {
+  for (auto const& triangle : triangles) {
+    for (auto const& vertex : triangle.geometry.vertices) {
+      for (int d = 0; d < 3; ++d) {
+        double const lower =
+            fine_geometry.ProbLo(d) +
+            (fine_patch.smallEnd(d) - fine_geometry.Domain().smallEnd(d) + 2) *
+                fine_geometry.CellSize(d);
+        double const upper =
+            fine_geometry.ProbLo(d) +
+            (fine_patch.bigEnd(d) - fine_geometry.Domain().smallEnd(d) - 1) *
+                fine_geometry.CellSize(d);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            vertex[d] > lower && vertex[d] < upper,
+            "Surfel surface needs two finest-level cells before every "
+            "refined-patch edge.");
+      }
+      if (boundary.sponge_width_cells > 0) {
+        double const physical_width =
+            (boundary.sponge_width_cells + 1) * coarse_geometry.CellSize(0);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            vertex[0] > coarse_geometry.ProbLo(0) + physical_width &&
+                vertex[0] < coarse_geometry.ProbHi(0) - physical_width,
+            "Surfel surface must stay outside the level-0 open-boundary "
+            "sponge layers.");
+      }
+    }
+  }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -119,21 +153,10 @@ int main(int argc, char* argv[]) {
         n_levels >= 1 && n_levels <= 17,
         "refinement.n_levels must be between 1 and 17.");
     if (n_levels > 1) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !preprocess_case.surface_triangles,
-          "Fixed refinement currently excludes Surfel geometry.");
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
           "Fixed refinement currently requires zero body force.");
-      for (int d = 0; d < 3; ++d) {
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            preprocess_case.boundary.lo[d] ==
-                    lbm3d::BoundaryCondition::Periodic &&
-                preprocess_case.boundary.hi[d] ==
-                    lbm3d::BoundaryCondition::Periodic,
-            "Fixed refinement currently requires all periodic boundaries.");
-      }
       std::vector<lbm3d::RefinedLevelInput> refined_levels;
       refined_levels.reserve(n_levels - 1);
       amrex::Box parent_region = grid.Geom(0).Domain();
@@ -174,6 +197,18 @@ int main(int argc, char* argv[]) {
             "Refined level geometry exceeds AMReX index or point-count range.");
         level_domain.refine(2);
       }
+      lbm3d::RefinedSurfelFill fill_surfels;
+      if (preprocess_case.surface_triangles) {
+        fill_surfels = [&](amrex::MultiFab const& macros,
+                           amrex::Geometry const& level_geometry) {
+          auto triangles = preprocess_case.surface_triangles(level_geometry);
+          ValidateSurfaceInsideFinestPatch(
+              triangles, level_geometry, macros.boxArray().minimalBox(),
+              grid.Geom(0), preprocess_case.boundary);
+          return lbm3d::preprocess::BuildConvexSurfelBoxData(
+              macros, level_geometry, triangles);
+        };
+      }
       lbm3d::WriteRefinedCasePackage(
           directory, grid.Geom(0), grid.Boxes(), grid.Mapping(), refined_levels,
           [&](int, amrex::MultiFab& macros,
@@ -185,7 +220,8 @@ int main(int argc, char* argv[]) {
                 "Case must fill every initial macro field exactly once.");
           },
           preprocess_case.boundary, preprocess_case.uniform_body_force,
-          grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping);
+          grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
+          fill_surfels);
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
       lbm3d::InitialMacroWriter writer(macro_field, grid.Geom(0));

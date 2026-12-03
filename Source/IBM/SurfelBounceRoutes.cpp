@@ -9,6 +9,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <numeric>
 #include <tuple>
 #include <vector>
 
@@ -146,7 +147,36 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
           receive_coordinates[7 * index + 5]},
          receive_coordinates[7 * index + 6]});
   }
+  auto const static_slots = BounceSlotAddresses(plan, geometry);
+  plan.sorted_indices.resize(static_slots.size());
+  std::iota(plan.sorted_indices.begin(), plan.sorted_indices.end(), 0);
+  std::sort(
+      plan.sorted_indices.begin(), plan.sorted_indices.end(),
+      [&](int a, int b) { return Before(static_slots[a], static_slots[b]); });
   return plan;
+}
+
+std::vector<BounceSlotMass>
+BounceSlotAddresses(SurfelBounceRoutePlan const& plan,
+                    amrex::Geometry const& geometry) {
+  std::vector<BounceSlotMass> slots;
+  slots.reserve(plan.local_indices.size() + plan.receive_keys.size());
+  for (int index : plan.local_indices) {
+    slots.push_back(
+        MakeSlotMass(plan.source_keys[index], 0.0, plan.odd_step, geometry));
+  }
+  for (auto const& key : plan.receive_keys) {
+    slots.push_back(MakeSlotMass(key, 0.0, plan.odd_step, geometry));
+  }
+  if (!plan.sorted_indices.empty()) {
+    std::vector<BounceSlotMass> ordered;
+    ordered.reserve(slots.size());
+    for (int index : plan.sorted_indices) {
+      ordered.push_back(slots[index]);
+    }
+    return ordered;
+  }
+  return slots;
 }
 
 std::vector<BounceSlotMass>
@@ -182,8 +212,12 @@ RouteSurfelBounceMass(SurfelBounceRoutePlan const& plan,
                                   receive_masses[index], plan.odd_step,
                                   geometry));
   }
-  std::sort(result.begin(), result.end(), Before);
-  return result;
+  std::vector<BounceSlotMass> ordered;
+  ordered.reserve(result.size());
+  for (int index : plan.sorted_indices) {
+    ordered.push_back(result[index]);
+  }
+  return ordered;
 }
 
 } // namespace lbm3d::ibm

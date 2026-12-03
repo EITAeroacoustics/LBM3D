@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
+import math
 import os
 import subprocess
 from pathlib import Path
@@ -27,6 +29,9 @@ def main() -> None:
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
     env.pop("LBM_FIELD_FIFO", None)
+    probes = args.run_root / "final_points.csv"
+    probes.write_text("x,y,z\n0.5,0.5,0.5\n15.5,8.5,8.5\n")
+    sampled = args.run_root / "final_points_out.csv"
     report = {
         "status": "running",
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -41,6 +46,13 @@ def main() -> None:
         ]
         if mode == "nonfinite_with_summary":
             command.append("lbm3d.field_summary=1")
+        if mode == "valid":
+            command.extend(
+                (
+                    f"lbm3d.sample_points_input={probes}",
+                    f"lbm3d.sample_points_output={sampled}",
+                )
+            )
         if mode == "nonfinite_r2":
             env["LBM_GPU_MAP"] = "0,1"
             command = [
@@ -69,6 +81,19 @@ def main() -> None:
             else completed.returncode != 0
             and "Final LBM state has nonfinite populations" in completed.stdout
         )
+        if mode == "valid" and passed:
+            with sampled.open(newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            passed = len(rows) == 2 and all(
+                int(row["level"]) == 0
+                and int(row["point"]) == index
+                and abs(float(row["rho"]) - 1.0) < 1e-7
+                and all(
+                    math.isfinite(float(row[name])) and abs(float(row[name])) < 1e-7
+                    for name in ("ux", "uy", "uz")
+                )
+                for index, row in enumerate(rows)
+            )
         report["cases"][mode] = {
             "passed": passed,
             "exit_code": completed.returncode,

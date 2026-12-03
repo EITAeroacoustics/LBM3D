@@ -14,9 +14,9 @@
 
 namespace lbm3d::ibm {
 
-// Fixed no-slip, single-level Surfel correction. Geometry and MPI ownership
-// are planned once; Prepare gathers sparse old-state values and Apply writes
-// one physical value per affected AA slot.
+// Fixed no-slip Surfel correction for one active level. Geometry and MPI
+// ownership are planned once; Prepare gathers sparse old-state values and Apply
+// writes one physical value per affected AA slot.
 class SurfelCorrection final : public PopulationStepCorrection {
 public:
   SurfelCorrection(std::vector<SurfelBoxData> local_boxes,
@@ -35,10 +35,14 @@ public:
                           PhysicalPopulationReader const& physical,
                           amrex::Real tau);
   double FluidVolume() const;
+  double MissingFluidVolume() const;
   // The torque origin is the area-weighted centroid of the static Surfels.
   std::array<double, 3> MomentCenter() const;
   std::array<double, 3> LocalBodyImpulse() const;
   std::array<double, 3> LocalBodyTorqueImpulse() const;
+  std::array<double, 3> AccumulatedLocalBodyImpulse() const;
+  std::array<double, 3> AccumulatedLocalBodyTorqueImpulse() const;
+  void ResetAccumulatedLoad();
 
 private:
   struct Impl;

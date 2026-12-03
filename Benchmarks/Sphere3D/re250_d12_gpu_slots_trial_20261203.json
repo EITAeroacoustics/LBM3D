@@ -1,0 +1,105 @@
+{
+  "case": "static_sphere",
+  "rank_count": 4,
+  "cells": [
+    384,
+    192,
+    192
+  ],
+  "diameter_cells": 12.0,
+  "subdivisions": 3,
+  "center": [
+    96.0,
+    96.0,
+    96.0
+  ],
+  "reynolds": 250.0,
+  "speed": 0.1,
+  "wake_perturbation_amplitude": 0.01,
+  "viscosity": 0.0048000000000000004,
+  "sponge_width_cells": 24,
+  "preprocess_sha256": "11a49d68e1b238182d830d5b5d77a337d6fc97830e6530c47a598e1bd3202a32",
+  "solver_sha256": "cc0f88c77b970df979164ad8fc8113dbd997faa17ae6c895017d85fb681c2fe3",
+  "input_sha256": "c32376d04e6c2e48ce15e8d343556ee060728357d7f644002bc704660b80a167",
+  "package_header_sha256": "24ef4780062540290e376ab15967ddeb23f7f46c08545c4f08f2ed0f69d013cf",
+  "load_series_sha256": "ff4d001312af027bdee74ebbe460eda28d339f04aa1cea279522f87b16d70dd9",
+  "minimum_positive_fluid_fraction": 0.0004049773535432788,
+  "surface_area_over_analytic_sphere": 0.9874118922932924,
+  "solid_volume_over_analytic_sphere": 0.9767976957668264,
+  "preprocess_command": [
+    "mpirun",
+    "--map-by",
+    "ppr:2:numa",
+    "--bind-to",
+    "numa",
+    "-np",
+    "4",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-src/Benchmarks/TGV3D/rank_gpu.py",
+    "/tmp/lbm3d-p2-ibm-writeplan-build/lbm3d_preprocess",
+    "/tmp/lbm3d-sphere-re250-d12-gpu-slots/inputs"
+  ],
+  "solver_command": [
+    "mpirun",
+    "--map-by",
+    "ppr:2:numa",
+    "--bind-to",
+    "numa",
+    "-np",
+    "4",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-src/Benchmarks/TGV3D/rank_gpu.py",
+    "/tmp/lbm3d-p2-ibm-writeplan-build/lbm3d",
+    "package.path=/tmp/lbm3d-sphere-re250-d12-gpu-slots/package",
+    "physics.nu=0.0048000000000000004",
+    "max_step=18000",
+    "stop_time=1.e30",
+    "lbm3d.wall_time_limit_s=0",
+    "lbm3d.progress_interval=3000",
+    "lbm3d.metrics_interval=400",
+    "ibm.load_interval=40",
+    "lbm3d.sample_plane_path=/tmp/lbm3d-sphere-re250-d12-gpu-slots/center_y.csv",
+    "lbm3d.sample_plane_axis=1",
+    "lbm3d.sample_plane_index=96",
+    "amrex.the_arena_init_size=0"
+  ],
+  "gpu_mapping": "0,1,2,3",
+  "gpu_arena_used_mb_range": [
+    343,
+    355
+  ],
+  "pure_step_timing": {
+    "warmup_steps": 10,
+    "measured_steps": 50,
+    "elapsed_max_seconds": 0.717902033,
+    "seconds_per_step": 0.01435804066
+  },
+  "diagnostics": {
+    "final_step": 18000,
+    "final_tstar": 150.0,
+    "window_start_tstar": 100.0,
+    "window_samples": 151,
+    "drag_mean": 0.8105372921461594,
+    "drag_std": 0.0004514225385249556,
+    "drag_last": 0.8105332027190864,
+    "drag_half_window_difference": 2.193946659234669e-05,
+    "lift_mean": [
+      -0.03218207564928142,
+      7.514824925829926e-09
+    ],
+    "lift_mean_magnitude": 0.03218207564928229,
+    "lift_std": [
+      0.00029261340315346856,
+      8.666485540660144e-08
+    ],
+    "lift_half_window_difference": [
+      -6.23549542636756e-05,
+      -2.2259719780321362e-08
+    ],
+    "shedding_strouhal": null,
+    "shedding_period_cv": null,
+    "minimum_density": 0.8972527234582233,
+    "minimum_population": 0.017381708862053022,
+    "wake_length_over_diameter": 1.7155503241105414
+  }
+}

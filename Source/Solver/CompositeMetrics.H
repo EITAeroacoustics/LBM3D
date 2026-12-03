@@ -17,8 +17,9 @@ struct CompositeMoments {
   amrex::Real kinetic_energy = 0.0;
 };
 
-// Physical integrals over coarse cells outside coarse_region and all fine
-// cells. The covered coarse cells are excluded exactly once.
+// Cell-volume integrals over coarse cells outside coarse_region and all fine
+// cells. Immersed solid/cut cells remain whole-cell lattice contributions;
+// callers must separately apply their fluid-volume correction.
 CompositeMoments ComputeCompositeMoments(LBM3D const& coarse, LBM3D const& fine,
                                          amrex::Box const& coarse_region);
 // covered_regions[level] is the child footprint in level's index space.

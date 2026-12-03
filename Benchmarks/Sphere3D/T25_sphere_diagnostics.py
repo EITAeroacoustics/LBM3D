@@ -48,21 +48,37 @@ def wake_length(
 def shedding_strouhal(
     samples: list[tuple[int, float]], speed: float, diameter: float
 ) -> tuple[float | None, float | None]:
-    mean_lift = statistics.mean(value for _, value in samples)
+    sample_step = statistics.median(
+        next_step - first_step
+        for (first_step, _), (next_step, _) in zip(samples, samples[1:])
+    )
+    radius = max(0, round(diameter / (2.0 * speed * sample_step)))
+    smoothed = [
+        (
+            step,
+            statistics.mean(
+                value
+                for _, value in samples[max(0, index - radius) : index + radius + 1]
+            ),
+        )
+        for index, (step, _) in enumerate(samples)
+    ]
+    mean_lift = statistics.mean(value for _, value in smoothed)
     crossings = []
-    for (first_step, first_lift), (next_step, next_lift) in zip(samples, samples[1:]):
+    for (first_step, first_lift), (next_step, next_lift) in zip(smoothed, smoothed[1:]):
         if first_lift < mean_lift <= next_lift:
             fraction = (mean_lift - first_lift) / (next_lift - first_lift)
             crossings.append(
                 (first_step + fraction * (next_step - first_step)) * speed / diameter
             )
-    if len(crossings) < 3:
+    if len(crossings) < 6:
         return None, None
     periods = [b - a for a, b in zip(crossings, crossings[1:])]
     mean_period = statistics.mean(periods)
     if mean_period <= 0.0:
         return None, None
-    return 1.0 / mean_period, statistics.pstdev(periods) / mean_period
+    period_cv = statistics.pstdev(periods) / mean_period
+    return (1.0 / mean_period if period_cv <= 0.2 else None), period_cv
 
 
 def summarize(

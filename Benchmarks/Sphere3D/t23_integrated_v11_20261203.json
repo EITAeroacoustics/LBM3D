@@ -1,0 +1,423 @@
+{
+  "status": "passed",
+  "preprocess_sha256": "e42141797ec207dc1713739c5c340d55bb9c2b9049d2b6bab77f827ba89c85a3",
+  "solver_sha256": "f429b8d0e58ea481f6e052b8d5ef3eb099ded6745141433b95df955875e35da9",
+  "input_sha256": "36c9ea79b0080a9748dff19595a2c280e033fe7cb30318b6e9b0d29fe75df88e",
+  "runs": [
+    {
+      "steps": 0,
+      "ranks": 1,
+      "bytes": 1050624,
+      "sha256": "ebdf8be7bf911b18959678717e79ea7faf9940acf3566694d4a785a0403b98d6",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/1gpu_step0.log",
+      "log_sha256": "ec460d2f5f92740281b2caa43d35260c933e2cba8d0b5fe9e07b12ce5b655302",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=0",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.14886696296
+    },
+    {
+      "steps": 0,
+      "ranks": 2,
+      "bytes": 1050624,
+      "sha256": "ebdf8be7bf911b18959678717e79ea7faf9940acf3566694d4a785a0403b98d6",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/2gpu_step0.log",
+      "log_sha256": "dd4dd6cb01227610150481c12e40430146e3d1042a28b04fe7b1a64f528fa4c4",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=0",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.14886696296
+    },
+    {
+      "steps": 0,
+      "ranks": 4,
+      "bytes": 1050624,
+      "sha256": "ebdf8be7bf911b18959678717e79ea7faf9940acf3566694d4a785a0403b98d6",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/4gpu_step0.log",
+      "log_sha256": "008514c878a8eae626c71e5b6834e7d12f533c1c8220faafec6734270fe3297e",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=0",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.14886696296
+    },
+    {
+      "steps": 1,
+      "ranks": 1,
+      "bytes": 1050624,
+      "sha256": "77cd33bd957ef24c5fbd7c7ae72f833e4e49c5060096548ab6c0c658b243256f",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/1gpu_step1.log",
+      "log_sha256": "4fb3b43039c155de9983d2a0357000e112b7d997713e1066a55f5335416f5c3c",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=1",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148864450253,
+      "body_force": [
+        3.218951494442538,
+        -3.741364856812979e-15,
+        -1.4307131868118717e-15
+      ],
+      "body_torque": [
+        -1.4675760606763788e-15,
+        1.8197422735344304e-13,
+        -1.9208072632448392e-13
+      ]
+    },
+    {
+      "steps": 1,
+      "ranks": 2,
+      "bytes": 1050624,
+      "sha256": "77cd33bd957ef24c5fbd7c7ae72f833e4e49c5060096548ab6c0c658b243256f",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/2gpu_step1.log",
+      "log_sha256": "0b2bfffa0911fe6db8f397206cda723555f056a1ff81a868c23c969e5a350f08",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=1",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148864450253,
+      "body_force": [
+        3.2189514944425386,
+        -6.661338147750939e-15,
+        -5.329070518200751e-15
+      ],
+      "body_torque": [
+        -4.390585117697299e-15,
+        1.212363542890671e-13,
+        -1.3011813848606835e-13
+      ]
+    },
+    {
+      "steps": 1,
+      "ranks": 4,
+      "bytes": 1050624,
+      "sha256": "77cd33bd957ef24c5fbd7c7ae72f833e4e49c5060096548ab6c0c658b243256f",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/4gpu_step1.log",
+      "log_sha256": "3a3002a9fedc11e755e977e4f3b60b188f6966c523e5b6b132484004ac503678",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=1",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148864450253,
+      "body_force": [
+        3.218951494442517,
+        -2.353672812205332e-14,
+        -3.227366290881051e-14
+      ],
+      "body_torque": [
+        -4.506811590587745e-15,
+        7.29407853561348e-14,
+        -7.482903185973555e-14
+      ]
+    },
+    {
+      "steps": 2,
+      "ranks": 1,
+      "bytes": 1050624,
+      "sha256": "afc7d2b11d7c813e0d17689810e8c88f05bc5e23e738083aa4213c18f87ff32d",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/1gpu_step2.log",
+      "log_sha256": "48433151f0d67be3431474a2864fde448a6d517f2b8e9ec6779fac77f530c973",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=2",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148862866583,
+      "body_force": [
+        1.5780748525159984,
+        -2.5695591487906455e-15,
+        -1.3962355577268326e-14
+      ],
+      "body_torque": [
+        -2.546574062733953e-15,
+        9.392139843633629e-14,
+        -9.801534583964155e-14
+      ]
+    },
+    {
+      "steps": 2,
+      "ranks": 2,
+      "bytes": 1050624,
+      "sha256": "afc7d2b11d7c813e0d17689810e8c88f05bc5e23e738083aa4213c18f87ff32d",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/2gpu_step2.log",
+      "log_sha256": "dc57f795b24fd9ad4653e995e57e673451d508f623ef78b2b8e84f9bbe933d01",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=2",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148862866581,
+      "body_force": [
+        1.5780748525159964,
+        -3.552713678800501e-15,
+        -1.2434497875801753e-14
+      ],
+      "body_torque": [
+        -3.0461744238152733e-15,
+        5.734301922188934e-14,
+        -6.367129046225273e-14
+      ]
+    },
+    {
+      "steps": 2,
+      "ranks": 4,
+      "bytes": 1050624,
+      "sha256": "afc7d2b11d7c813e0d17689810e8c88f05bc5e23e738083aa4213c18f87ff32d",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/4gpu_step2.log",
+      "log_sha256": "e753ebf66a94e7ee012c733e56b793a91cc82bfcfb713b40f33b3d4be5041c4b",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=2",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148862866581,
+      "body_force": [
+        1.5780748525160009,
+        -4.884981308350689e-15,
+        4.436555289810684e-15
+      ],
+      "body_torque": [
+        -3.658531810835086e-15,
+        3.4405638060786004e-14,
+        -3.9468428525424315e-14
+      ]
+    },
+    {
+      "steps": 10,
+      "ranks": 1,
+      "bytes": 1050624,
+      "sha256": "833362bf1ea2d773f5f67857373e4de7e9c48632e4eada10e9ef5f2a2b6734b3",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/1gpu_step10.log",
+      "log_sha256": "f177cced07e682b2a23281056f28562ef485a1a116492ca281f9e5aec77f5fa7",
+      "command": [
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=10",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148861068925,
+      "body_force": [
+        0.955676894527254,
+        -2.90132501357121e-15,
+        -3.295107242617945e-15
+      ],
+      "body_torque": [
+        -2.6315755130568164e-15,
+        5.713745448998608e-14,
+        -5.794757035326725e-14
+      ]
+    },
+    {
+      "steps": 10,
+      "ranks": 2,
+      "bytes": 1050624,
+      "sha256": "833362bf1ea2d773f5f67857373e4de7e9c48632e4eada10e9ef5f2a2b6734b3",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/2gpu_step10.log",
+      "log_sha256": "cadb2e719ca9523962ce6751a13652af2eadd751da117bb613f28eae0a0c2aef",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=10",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148861068925,
+      "body_force": [
+        0.9556768945272517,
+        -2.6645352591003757e-15,
+        8.881784197001252e-16
+      ],
+      "body_torque": [
+        -3.1814828549414642e-15,
+        3.289035710452026e-14,
+        -4.168887457467463e-14
+      ]
+    },
+    {
+      "steps": 10,
+      "ranks": 4,
+      "bytes": 1050624,
+      "sha256": "833362bf1ea2d773f5f67857373e4de7e9c48632e4eada10e9ef5f2a2b6734b3",
+      "first_mismatch_byte": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/4gpu_step10.log",
+      "log_sha256": "f73b98307ab793c2cf3e2aed35c706e085282668f4bbdf7a8db81ac7c38bc1c4",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-src-20261203/Benchmarks/TGV3D/rank_gpu.py",
+        "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-build-20261203/lbm3d",
+        "physics.nu=0.10000000000000001",
+        "max_step=10",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-vr-T23-20261203-1/package",
+        "ibm.load_interval=1"
+      ],
+      "fluid_volume": 13456.148869802242,
+      "fluid_mass": 13456.148861068925,
+      "body_force": [
+        0.9556768945272522,
+        -1.5987211554602254e-14,
+        -1.3725999503666486e-15
+      ],
+      "body_torque": [
+        -3.4746511223815446e-15,
+        2.2832430390806735e-14,
+        -2.3953061756287752e-14
+      ]
+    }
+  ],
+  "one_step_max_error": 1.4811715048912433e-10
+}

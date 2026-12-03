@@ -133,7 +133,8 @@ RefinedDriver::RefinedDriver(SolverParameters parameters,
 RefinedDriver::~RefinedDriver() = default;
 
 void RefinedDriver::Run(
-    std::function<void(RefinedDriver const&)> const& after_step) {
+    std::function<void(RefinedDriver const&)> const& after_step,
+    PopulationStepCorrection* finest_correction) {
   for (auto& solver : m_levels) {
     solver->InitData();
   }
@@ -148,7 +149,7 @@ void RefinedDriver::Run(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_levels.front()->Step() < m_max_safe_coarse_step,
         "Refined run reached the finest-level int step-count limit.");
-    AdvanceLevel(0);
+    AdvanceLevel(0, finest_correction);
     if (after_step) {
       after_step(*this);
     }
@@ -158,18 +159,19 @@ void RefinedDriver::Run(
   }
 }
 
-void RefinedDriver::AdvanceLevel(int level) {
+void RefinedDriver::AdvanceLevel(int level,
+                                 PopulationStepCorrection* finest_correction) {
   if (level + 1 == LevelCount()) {
-    m_levels[level]->AdvanceOneStep();
+    m_levels[level]->AdvanceOneStep(finest_correction);
     return;
   }
   auto& interface = *m_interfaces[level];
   interface.SaveCoarseOld();
   m_levels[level]->AdvanceOneStep();
   interface.SaveCoarseNew();
-  AdvanceLevel(level + 1);
+  AdvanceLevel(level + 1, finest_correction);
   interface.FillFineHalfStep();
-  AdvanceLevel(level + 1);
+  AdvanceLevel(level + 1, finest_correction);
   interface.FillFineFullStep();
   interface.RestrictFineToCoarse();
 }

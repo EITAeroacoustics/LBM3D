@@ -38,6 +38,10 @@ private:
   std::string m_sample_plane_path;
   int m_sample_plane_axis = 1;
   int m_sample_plane_index = 0;
+  bool m_has_sample_plane_position = false;
+  double m_sample_plane_position = 0.0;
+  std::string m_sample_points_input;
+  std::string m_sample_points_output;
   int m_last_metrics_step = -1;
   double m_measured_start = 0.0;
 };

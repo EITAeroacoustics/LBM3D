@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import math
@@ -12,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from T25_sphere_diagnostics import summarize
+from T25_sphere_diagnostics import LOAD, summarize
 
 HERE = Path(__file__).resolve().parent
 GPU_MAP = {1: ("0", None), 2: ("0,2", "ppr:1:numa"), 4: ("0,1,2,3", "ppr:2:numa")}
@@ -184,13 +185,28 @@ def main() -> None:
         subprocess.run(
             solver_command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True
         )
+    solver_output = solver_log.read_text()
     arena = re.search(
         r"\[The\s+Arena\] max space \(MB\) used\s+spread across MPI: "
         r"\[(\d+) \.\.\. (\d+)\]",
-        solver_log.read_text(),
+        solver_output,
     )
     if arena is None:
         raise ValueError("Solver log is missing peak GPU Arena usage")
+    load_series = args.output / "loads.csv"
+    load_scale = 2.0 / (args.speed**2 * math.pi * (args.diameter / 2.0) ** 2)
+    with load_series.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("tstar", "drag", "lift_y", "lift_z"))
+        for step, drag, lift_y, lift_z in LOAD.findall(solver_output):
+            writer.writerow(
+                (
+                    int(step) * args.speed / args.diameter,
+                    float(drag) * load_scale,
+                    float(lift_y) * load_scale,
+                    float(lift_z) * load_scale,
+                )
+            )
     step_timing = None
     if args.measure_step_time:
         timing_command = command(solver) + [
@@ -241,6 +257,7 @@ def main() -> None:
         "solver_sha256": solver_sha256,
         "input_sha256": digest(input_file),
         "package_header_sha256": digest(package / "Header"),
+        "load_series_sha256": digest(load_series),
         **geometry_metrics,
         "preprocess_command": command(preprocess) + [str(input_file)],
         "solver_command": solver_command,

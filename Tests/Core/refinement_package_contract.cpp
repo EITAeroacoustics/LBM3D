@@ -9,6 +9,7 @@
 #include <AMReX_Print.H>
 
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <sstream>
 #include <string>
@@ -37,6 +38,29 @@ void CheckField(amrex::MultiFab const& field,
       "Refined package distributed field mismatch.");
 }
 
+void CheckFiniteField(amrex::MultiFab const& field,
+                      amrex::Long expected_cells) {
+  amrex::Long local_cells = 0;
+  amrex::Long local_errors = 0;
+  for (amrex::MFIter mfi(field, false); mfi.isValid(); ++mfi) {
+    auto const values = field.const_array(mfi);
+    for (amrex::BoxIterator cell(mfi.validbox()); cell.ok(); ++cell) {
+      amrex::IntVect const& index = cell();
+      ++local_cells;
+      local_errors +=
+          !(std::isfinite(values(index, 0)) && values(index, 0) > 0.0);
+      for (int component = 1; component < 4; ++component) {
+        local_errors += !std::isfinite(values(index, component));
+      }
+    }
+  }
+  amrex::ParallelDescriptor::ReduceLongSum(local_cells);
+  amrex::ParallelDescriptor::ReduceLongSum(local_errors);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      local_cells == expected_cells && local_errors == 0,
+      "Refined package contains invalid distributed macro fields.");
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -55,13 +79,45 @@ int main(int argc, char* argv[]) {
                             0,
                             amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
       lbm3d::ReadLevelInitialMacros(directory, level, field);
-      CheckField(field, expected, boxes.numPts());
+      if (package.has_surfels) {
+        CheckFiniteField(field, boxes.numPts());
+      } else {
+        CheckField(field, expected, boxes.numPts());
+      }
       cell_counts << " level" << level << "_cells=" << boxes.numPts();
+    }
+    amrex::Long surfel_directions = 0;
+    amrex::Long surfel_fluid_cells = 0;
+    if (package.has_surfels) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          package.version == "LBM3D_CASE_V11" &&
+              package.surfel_level == lbm3d::LevelCount(package) - 1,
+          "Refined Surfel package must place geometry on the finest level.");
+      int const finest = package.surfel_level;
+      auto const mapping = lbm3d::SelectLevelMapping(package, finest);
+      auto local_surfels =
+          lbm3d::ReadRefinedSurfelBoxes(directory, package, mapping);
+      amrex::Long local_boxes = local_surfels.size();
+      for (auto const& box : local_surfels) {
+        surfel_directions += box.directions.size();
+        surfel_fluid_cells += box.fluid_cells.size();
+      }
+      amrex::ParallelDescriptor::ReduceLongSum(local_boxes);
+      amrex::ParallelDescriptor::ReduceLongSum(surfel_directions);
+      amrex::ParallelDescriptor::ReduceLongSum(surfel_fluid_cells);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          local_boxes == lbm3d::LevelBoxes(package, finest).size() &&
+              surfel_directions > 0 && surfel_fluid_cells > 0,
+          "V11 distributed Surfel records must cover every finest box and "
+          "contain the static surface.");
     }
     amrex::Print() << "REFINEMENT_PACKAGE_PASS ranks="
                    << amrex::ParallelDescriptor::NProcs()
                    << " levels=" << lbm3d::LevelCount(package)
-                   << cell_counts.str() << '\n';
+                   << cell_counts.str()
+                   << " surfel_level=" << package.surfel_level
+                   << " surfel_directions=" << surfel_directions
+                   << " surfel_fluid_cells=" << surfel_fluid_cells << '\n';
   }
   amrex::Finalize();
   return EXIT_SUCCESS;

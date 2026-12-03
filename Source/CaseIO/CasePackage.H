@@ -46,6 +46,8 @@ struct RefinedLevelInput {
 
 using InitialMacroFill =
     std::function<void(int, amrex::MultiFab&, amrex::Geometry const&)>;
+using RefinedSurfelFill = std::function<std::vector<SurfelBoxData>(
+    amrex::MultiFab const&, amrex::Geometry const&)>;
 
 void WriteRefinedCasePackage(
     std::string const& directory, amrex::Geometry const& coarse_geometry,
@@ -54,7 +56,8 @@ void WriteRefinedCasePackage(
     std::vector<RefinedLevelInput> const& refined_levels,
     InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
-    amrex::IntVect const& max_grid_size, bool save_mapping);
+    amrex::IntVect const& max_grid_size, bool save_mapping,
+    RefinedSurfelFill const& fill_surfels = {});
 
 struct RefinedLevelPackage {
   int ratio = 2;
@@ -66,6 +69,7 @@ struct RefinedLevelPackage {
 struct LoadedCasePackage {
   std::string version;
   bool has_surfels = false;
+  int surfel_level = -1;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
   std::string units;
@@ -88,6 +92,10 @@ amrex::DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
                                               bool report_details = false);
 void ReadLevelInitialMacros(std::string const& directory, int level,
                             amrex::MultiFab& macro_field);
+std::vector<SurfelBoxData>
+ReadRefinedSurfelBoxes(std::string const& directory,
+                       LoadedCasePackage const& package,
+                       amrex::DistributionMapping const& finest_mapping);
 
 // Single-level entry points retained for V4/V6/V7/V8 packages.
 amrex::Geometry CaseGeometry(LoadedCasePackage const& package);

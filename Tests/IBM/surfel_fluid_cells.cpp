@@ -70,4 +70,29 @@ int main() {
     assert(split[index].volume == sorted_all[index].volume);
     assert(split[index].centroid == sorted_all[index].centroid);
   }
+
+  auto larger_surface = surface;
+  for (auto& face : larger_surface) {
+    for (auto& vertex : face.geometry.vertices) {
+      for (int d = 0; d < 3; ++d) {
+        vertex[d] = 10.0 + 2.0 * (vertex[d] - center);
+      }
+    }
+  }
+  CellRegion const larger_region{
+      {0, 0, 0}, {19, 19, 19}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
+  auto const larger_cells =
+      BuildConvexFluidCells(larger_surface, larger_region);
+  int central_solid_cells = 0;
+  double larger_solid_volume = 0.0;
+  for (FluidCell const& cell : larger_cells) {
+    larger_solid_volume += 1.0 - cell.volume;
+    if (cell.cell[0] >= 9 && cell.cell[0] <= 10 && cell.cell[1] >= 9 &&
+        cell.cell[1] <= 10 && cell.cell[2] >= 9 && cell.cell[2] <= 10) {
+      assert(cell.volume == 0.0);
+      ++central_solid_cells;
+    }
+  }
+  assert(central_solid_cells == 8);
+  assert(std::abs(larger_solid_volume - 8.0 * solid_volume) < 1.0e-9);
 }

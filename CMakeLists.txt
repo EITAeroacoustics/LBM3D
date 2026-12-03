@@ -73,7 +73,9 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelDirectPlan.cpp
     Source/IBM/SurfelRoutes.cpp
     Source/IBM/SurfelGather.cpp
+    Source/IBM/SurfelGpuBounce.cpp
     Source/IBM/SurfelGpuSampler.cpp
+    Source/IBM/SurfelGpuSlotWriter.cpp
     Source/IBM/SurfelSlotRoutes.cpp
     Source/IBM/SurfelSlotValues.cpp
     Source/IBM/SurfelSweptExchange.cpp
@@ -89,6 +91,7 @@ add_executable(lbm3d
     Source/Solver/RunDiagnostics.cpp
     Source/Solver/SolverInput.cpp
     Source/Solver/SamplePlane.cpp
+    Source/Solver/SamplePoints.cpp
     Source/Solver/StateMetrics.cpp
     Source/Solver/StateSummary.cpp)
 target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver lbm3d_ibm)
@@ -167,7 +170,8 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Solver/RunDiagnostics.cpp
     Source/Solver/StateMetrics.cpp
     Source/Solver/StateSummary.cpp
-    Source/Solver/SamplePlane.cpp)
+    Source/Solver/SamplePlane.cpp
+    Source/Solver/SamplePoints.cpp)
 target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_solver)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
 setup_target_for_cuda_compilation(lbm3d_final_state_contract)
@@ -259,6 +263,12 @@ add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_surfel_package_contract PRIVATE lbm3d_ibm)
 target_compile_options(lbm3d_surfel_package_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_surfel_package_contract)
+
+add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
+    Tests/IBM/refined_surfel_contract.cpp)
+target_link_libraries(lbm3d_refined_surfel_contract PRIVATE lbm3d_ibm)
+target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
+setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
 
 if (LBM_BUILD_PREPROCESS)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)

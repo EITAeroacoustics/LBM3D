@@ -642,8 +642,11 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
     auto const& records = odd_step ? odd_direct : direct;
     auto const& post_collision =
         odd_step ? odd_post_collision : source_post_collision;
-    auto const values = lbm3d::ibm::AssembleSurfelSlotValues(
-        records, post_collision, routed, odd_step);
+    auto const slot_plan = lbm3d::ibm::BuildSurfelSlotPlan(
+        records, lbm3d::ibm::BounceSlotAddresses(bounce_plan, geometry),
+        odd_step);
+    auto const values =
+        lbm3d::ibm::AssembleSurfelSlotValues(slot_plan, post_collision, routed);
     AMREX_ALWAYS_ASSERT(values.size() == records.size());
     std::uint64_t local_hash = 0;
     for (auto const& value : values) {
