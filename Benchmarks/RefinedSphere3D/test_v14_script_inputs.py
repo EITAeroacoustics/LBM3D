@@ -57,7 +57,10 @@ class V14ScriptInputsTest(unittest.TestCase):
             package = case / "package"
             surfels = package / "Level5" / "Surfels"
             surfels.mkdir(parents=True)
-            (package / "Header").write_text("LBM3D_CASE_V14\n")
+            (package / "Header").write_text(
+                "LBM3D_CASE_V14\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
+                "1 0.1 0 0 1\n12 6\n0 384 0 192 0 192\n"
+            )
             (package / "Complete").write_text("LBM3D_CASE_V14\n")
             (surfels / "Box_0").write_text(
                 "LBM3D_SURFELS_V2 0 1 0\n0 1 1 0.5 0.5 1.5 1.5\n"
@@ -92,6 +95,14 @@ class V14ScriptInputsTest(unittest.TestCase):
             )
             self.assertEqual(input_sponge_widths(inputs.read_text()), (12, 6))
             self.assertEqual(case_settings(inputs)["level_cells"], [1] * 6)
+            inputs.write_text(
+                inputs.read_text().replace("sphere.ux = 0.1", "sphere.ux = 0.2")
+            )
+            with self.assertRaisesRegex(ValueError, "package Header"):
+                case_settings(inputs)
+            inputs.write_text(
+                inputs.read_text().replace("sphere.ux = 0.2", "sphere.ux = 0.1")
+            )
             args = argparse.Namespace(
                 package=package,
                 sample_input=case / "points.csv",

@@ -1,4 +1,4 @@
-"""Record a sparse-sphere Re=250 trial from an existing V12/V13/V14 case package."""
+"""Record a sparse-sphere Re=100/250/300 trial from an existing case package."""
 
 from __future__ import annotations
 
@@ -32,13 +32,15 @@ from T33_sparse_sphere import layout_counts
 from effective_plane_vtk import convert_composite_plane
 
 
-REYNOLDS = 250.0
+DEFAULT_REYNOLDS = 250
+SUPPORTED_REYNOLDS = (100, 250, 300)
 INITIAL_DENSITY = 1.0
 TIMING = re.compile(
     r"^LBM_REFINED_TIMING steps=50 elapsed_max_s=([^ ]+) "
     r"sec_per_step=([^\n]+)$",
     re.M,
 )
+RUN_PACKAGE = re.compile(r"^LBM_RUN_REFINED package=(.+?) version=", re.M)
 
 
 def input_value(text: str, name: str) -> str:
@@ -67,13 +69,15 @@ def case_settings(inputs: Path) -> dict:
     package = input_path(text, "package.path", inputs)
     layout = input_path(text, "refinement.layout_file", inputs)
     version = (package / "Complete").read_text().strip()
+    header = (package / "Header").read_text().splitlines()
     if (
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
         or input_vector(text, "geometry.is_periodic", int) != (0, 1, 1)
         or input_value(text, "refinement.n_levels") not in ("4", "5", "6")
         or version not in ("LBM3D_CASE_V12", "LBM3D_CASE_V13", "LBM3D_CASE_V14")
-        or (package / "Header").read_text().splitlines()[0] != version
+        or len(header) < 7
+        or header[:2] != [version, "dimensionless"]
     ):
         raise ValueError(
             "T35 requires a complete four- to six-level sparse open-boundary sphere"
@@ -92,6 +96,17 @@ def case_settings(inputs: Path) -> dict:
     prob_lo = input_vector(text, "geometry.prob_lo", float)
     prob_hi = input_vector(text, "geometry.prob_hi", float)
     widths = tuple((hi - lo) / count for hi, lo, count in zip(prob_hi, prob_lo, cells))
+    boundary = tuple(map(int, header[2].split()))
+    force = tuple(map(float, header[3].split()))
+    inlet = tuple(map(float, header[4].split()))
+    bounds = tuple(map(float, header[6].split()))
+    if (
+        boundary != (2, 3, 0, 0, 0, 0)
+        or force != (0.0, 0.0, 0.0)
+        or inlet != (1.0, speed, 0.0, 0.0, 1.0)
+        or bounds != tuple(value for pair in zip(prob_lo, prob_hi) for value in pair)
+    ):
+        raise ValueError("Sphere inputs differ from the completed package Header")
     if (
         any(not math.isfinite(value) for value in (*center, *prob_lo, *prob_hi))
         or not math.isfinite(radius)
@@ -130,21 +145,24 @@ def parse_run(
     load_interval: int,
     window_start: float,
     window_end: float,
+    reynolds: int = DEFAULT_REYNOLDS,
 ) -> tuple[dict, list[dict]]:
     run = RUN.search(log)
+    run_package = RUN_PACKAGE.search(log)
     done = DONE.search(log)
     final_mass = list(FLUID_MASS.finditer(log))
     final_mass = final_mass[-1] if final_mass else None
-    if run is None or done is None or final_mass is None:
+    if run is None or run_package is None or done is None or final_mass is None:
         raise ValueError("Solver log lacks the complete sparse-sphere state")
     completed = int(done.group(1))
     actual_time = float(done.group(2))
     level_steps = [int(value) for value in done.group(4).split(",")]
     level_cells = [int(value) for value in run.group(5).split(",")]
-    viscosity = settings["speed"] * settings["diameter"] / REYNOLDS
+    viscosity = settings["speed"] * settings["diameter"] / reynolds
     if (
         completed != steps
         or run.group(1) != settings["version"]
+        or Path(run_package.group(1)).resolve() != settings["package"]
         or run.group(2) != "dimensionless"
         or int(run.group(3)) != ranks
         or int(run.group(4)) != len(settings["level_cells"])
@@ -157,7 +175,9 @@ def parse_run(
         or abs(float(run.group(6)) - viscosity) > 1.0e-12
         or int(final_mass.group(1)) != steps
     ):
-        raise ValueError("Solver completion differs from the requested Re=250 case")
+        raise ValueError(
+            f"Solver completion or package differs from the requested Re={reynolds} case"
+        )
 
     coarse_dt = actual_time / completed
     tstar_scale = coarse_dt * settings["speed"] / settings["diameter"]
@@ -296,6 +316,9 @@ def main() -> None:
     parser.add_argument("inputs", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--steps", type=int, required=True)
+    parser.add_argument(
+        "--reynolds", type=int, choices=SUPPORTED_REYNOLDS, default=DEFAULT_REYNOLDS
+    )
     parser.add_argument("--ranks", type=int, choices=(1, 2, 4), default=4)
     parser.add_argument("--gpu-devices")
     parser.add_argument("--load-interval", type=int, default=1)
@@ -354,13 +377,16 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=False)
     environment = os.environ.copy()
     environment["LBM_GPU_MAP"] = devices
-    viscosity = settings["speed"] * settings["diameter"] / REYNOLDS
+    viscosity = settings["speed"] * settings["diameter"] / args.reynolds
     report = {
         "status": "running",
-        "role": "Re=250 physical diagnostic trial; no automatic physical acceptance",
+        "role": (
+            f"Re={args.reynolds} physical diagnostic trial; "
+            "no automatic physical acceptance"
+        ),
         "case": {
             "package_version": settings["version"],
-            "reynolds": REYNOLDS,
+            "reynolds": args.reynolds,
             "speed": settings["speed"],
             "diameter": settings["diameter"],
             "center": settings["center"],
@@ -411,6 +437,7 @@ def main() -> None:
 
     try:
         solver_options = [
+            f"package.path={settings['package']}",
             f"physics.nu={format_real(viscosity)}",
             f"max_step={args.steps}",
             "lbm3d.wall_time_limit_s=0",
@@ -459,6 +486,7 @@ def main() -> None:
             args.load_interval,
             args.window_start_tstar,
             window_end,
+            args.reynolds,
         )
         report["summary"] = summary
         report["evidence"]["solver_log_sha256"] = sha256_file(
@@ -509,6 +537,7 @@ def main() -> None:
             )
         if args.measure_step_time:
             timing_options = [
+                f"package.path={settings['package']}",
                 f"physics.nu={format_real(viscosity)}",
                 "max_step=60",
                 "lbm3d.wall_time_limit_s=0",

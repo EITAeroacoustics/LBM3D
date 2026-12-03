@@ -89,9 +89,9 @@ python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py \
 
 [L3 迎风窄管实验布局](sphere_shell_wake_l1_l2_l3_front_layout.txt)同样保留原 L3 球壳和 L0～L2，仅在物理 `x=[84,88)`、`y/z=[90,102)` 增加 36,864 个 L3 格。它把球体迎风侧的局部 L3 界面从 `x=88` 移到 `x=84`，用于检查 T36 迎风切割格速度是否受该界面位置影响；球面几何和 Surfel 支撑保持不变。该布局也只是敏感性试验，不能由载荷变化直接推断壁面公式误差；案例包、多卡逐位及短程物理诊断结果见下文筛查记录。
 
-## T35：复用 V12／V13 包的 Re=250 物理试算
+## T35：复用 V12／V13／V14 包的球体物理试算
 
-`T35_re250_sparse.py` 只读取已完成的 V12 或 V13 案例包和输入文件，不重新前处理或写出三维全场。它运行指定粗步数，在 `loads.csv` 保存逐次采样的阻力和两个横向升力系数，在 `result.json` 保存后期窗口统计、流体质量、哈希和完成状态。可选 `--export-center-plane` 在终态生成具有真实粗细单元的 ParaView 中心截面；`--measure-step-time` 另跑 10 步预热、50 步计时，要求启用测试钩子的构建，并保持载荷收集路径但不在计时窗输出载荷。脚本的 `trial_complete` 只表示计算和诊断完整，不自动宣称物理验收；物理判据见 [P2-IBM 球体物理验收协议](ACCEPTANCE.md)。
+`T35_re250_sparse.py` 只读取已完成的 V12／V13／V14 案例包和输入文件，不重新前处理或写出三维全场。`--reynolds` 可选 100／250／300，默认 250 以复现已有记录；脚本核对输入与包头中的来流速度、边界和物理域，并把实际包路径显式传给求解器。它运行指定粗步数，在 `loads.csv` 保存逐次采样的阻力和两个横向升力系数，在 `result.json` 保存后期窗口统计、流体质量、哈希和完成状态。可选 `--export-center-plane` 在终态生成具有真实粗细单元的 ParaView 中心截面；`--measure-step-time` 另跑 10 步预热、50 步计时，要求启用测试钩子的构建，并保持载荷收集路径但不在计时窗输出载荷。脚本的 `trial_complete` 只表示计算和诊断完整，不自动宣称物理验收；物理判据见 [P2-IBM 球体物理验收协议](ACCEPTANCE.md)。
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
@@ -101,6 +101,35 @@ python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
 ```
 
 当前基准布局的粗层 `dt=2`、`U∞=0.1`、`D=12`，故 `t*=coarse_step/60`；上例只到 `t*=20`，用于观察演化，不能判定后期稳态。9000 个粗步对应 `t*=150`，V12 已完成这项长程试算，结果见下文。载荷采样会启用逐细步载荷归约，长程运行的时长应使用同样启用载荷的短窗计时估算，不能直接采用 `ibm.load_interval=0` 的性能数据。Re=250 的误差与敏感性门槛见 [验收协议](ACCEPTANCE.md)；域尺寸、粗细界面、网格和球面剖分尚未完成物理验收。
+
+### Re=100／300 后期诊断
+
+`T47_re100_regime.py` 先准备稀疏采样点，再与同一次 T35 的 Re=100 结果配对分析。轴向探针从球尾延伸超过 `1.5D`，每个轴向站点在横向四个相邻格心取值并双线性插值到轴线；末态采样由求解器按实际复合网格定位。分析时从案例包的静态 Surfel 体积记录识别切割／实体格，只用完整流体格包围的轴向速度零点推算回流长度。另用六个环形探针组记录轴对称性与旋流。`prepare` 和 `analyze` 对包头、布局、输入、采样文件及全部静态 Surfel 文件的摘要进行核对。T35 必须显式选择从 `t*>0` 开始且截至最终时刻的后期窗口。
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T47_re100_regime.py prepare \
+  /path/to/case/inputs /path/to/re100_points.csv /path/to/re100_probe.json
+python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
+  /path/to/lbm3d /path/to/case/inputs /path/to/new-re100-run \
+  --reynolds 100 --ranks 4 --steps N --load-interval K \
+  --window-start-tstar T --sample-points-input /path/to/re100_points.csv
+python3 Benchmarks/RefinedSphere3D/T47_re100_regime.py analyze \
+  /path/to/re100_probe.json /path/to/new-re100-run/result.json \
+  /path/to/new-re100-run/sample_points_output.csv /path/to/re100_diagnostic.json
+```
+
+`T48_re300_periodic.py` 读取 T35 的 Re=300 `loads.csv`，对后期窗口中去均值的 `(C_{L,y},C_{L,z})` 求二维主成分，以有符号投影的上穿零点定义完整周期和 `St`；平均升力向量、主振荡轴、两轴标准差、逐周期振幅和周期漂移分别报告。窗口必须以运行终态结束、至少有五个完整周期；最大采样间距必须让参考周期和每个实测周期都至少有 20 个采样间隔，避免混叠。下例的 `N`、`T`、`K` 应在运行前根据预计后期窗口和采样密度设定；脚本不会自动挑选有利窗口。
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
+  /path/to/lbm3d /path/to/case/inputs /path/to/new-re300-run \
+  --reynolds 300 --ranks 4 --steps N --load-interval K \
+  --window-start-tstar T
+python3 Benchmarks/RefinedSphere3D/T48_re300_periodic.py \
+  /path/to/new-re300-run/result.json /path/to/re300_diagnostic.json
+```
+
+两项输出的 `diagnostic_complete` 只表示数据足以计算指标；`full_p2_ibm_acceptance=not_assessed`。Re=100 稳态／轴对称性和 Re=300 周期平稳性仍需结合所报告的半窗差、环形偏差、PCA 次轴方差与振幅漂移审查，并完成协议中的网格、球面、界面和外边界敏感性。案例包当前不保存原始 `sphere.radius`、球心和前处理输入摘要；若前处理后改动这些输入，现有包头校验不能证明标称直径与静态球面一致，物理验收必须使用保留原始输入的案例包。
 
 `T37_re250_load_plot.py` 将 T35 的 `loads.csv` 绘为阻力系数及横向升力模长随 `t*` 的诊断曲线；参考线由命令行显式给出，短程曲线不作为物理验收：
 
