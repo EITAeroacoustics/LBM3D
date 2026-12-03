@@ -3,6 +3,7 @@
 #include <InitialMacroWriter.H>
 
 #include <AMReX.H>
+#include <AMReX_GpuContainers.H>
 #include <AMReX_ParmParse.H>
 
 #include <array>
@@ -92,6 +93,8 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("ux", initial.ux);
   sphere_pp.query("uy", initial.uy);
   sphere_pp.query("uz", initial.uz);
+  double wake_perturbation_amplitude = 0.0;
+  sphere_pp.query("wake_perturbation_amplitude", wake_perturbation_amplitude);
   bool inlet_outlet = false;
   sphere_pp.query("inlet_outlet", inlet_outlet);
   double outlet_density = 1.0;
@@ -103,10 +106,13 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   center_given[0] = sphere_pp.query("center_x", requested_center[0]);
   center_given[1] = sphere_pp.query("center_y", requested_center[1]);
   center_given[2] = sphere_pp.query("center_z", requested_center[2]);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(initial.ux) &&
-                                       std::isfinite(initial.uy) &&
-                                       std::isfinite(initial.uz),
-                                   "sphere initial velocity must be finite.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(initial.ux) && std::isfinite(initial.uy) &&
+          std::isfinite(initial.uz) &&
+          std::isfinite(wake_perturbation_amplitude) &&
+          wake_perturbation_amplitude >= 0.0,
+      "Sphere initial velocity and wake perturbation must be finite; "
+      "perturbation amplitude must be nonnegative.");
 
   lbm3d::PreprocessCase preprocess_case;
   preprocess_case.boundary.sponge_width_cells = sponge_width_cells;
@@ -117,12 +123,45 @@ lbm3d::PreprocessCase MakePreprocessCase() {
                                                initial.uz};
     preprocess_case.boundary.outlet_density = outlet_density;
   }
-  preprocess_case.initial_condition =
-      [initial](lbm3d::InitialMacroWriter& writer) {
-        writer.Fill([initial] AMREX_GPU_DEVICE(int, int, int) noexcept {
-          return initial;
-        });
-      };
+  preprocess_case.initial_condition = [initial, radius, requested_center,
+                                       center_given,
+                                       wake_perturbation_amplitude](
+                                          lbm3d::InitialMacroWriter& writer) {
+    if (wake_perturbation_amplitude == 0.0) {
+      writer.Fill([initial] AMREX_GPU_DEVICE(int, int, int) noexcept {
+        return initial;
+      });
+      return;
+    }
+    auto const& geometry = writer.Geom();
+    amrex::GpuArray<double, 3> center{};
+    amrex::GpuArray<double, 3> lower{};
+    amrex::GpuArray<double, 3> cell_size{};
+    for (int axis = 0; axis < 3; ++axis) {
+      lower[axis] = geometry.ProbLo(axis);
+      cell_size[axis] = geometry.CellSize(axis);
+      center[axis] =
+          center_given[axis]
+              ? requested_center[axis]
+              : 0.5 * (geometry.ProbLo(axis) + geometry.ProbHi(axis));
+    }
+    double const inverse_width = 1.0 / (2.0 * radius);
+    double const wake_center_x = center[0] + 3.0 * radius;
+    // A localized yz streamfunction gives a divergence-free transverse seed.
+    writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+      double const x =
+          (lower[0] + (i + 0.5) * cell_size[0] - wake_center_x) * inverse_width;
+      double const y =
+          (lower[1] + (j + 0.5) * cell_size[1] - center[1]) * inverse_width;
+      double const z =
+          (lower[2] + (k + 0.5) * cell_size[2] - center[2]) * inverse_width;
+      double const envelope = ::exp(-0.5 * (x * x + y * y + z * z));
+      auto macro = initial;
+      macro.uy += wake_perturbation_amplitude * envelope * (1.0 - z * z);
+      macro.uz += wake_perturbation_amplitude * envelope * y * z;
+      return macro;
+    });
+  };
   preprocess_case.surface_triangles = [radius, subdivisions, requested_center,
                                        center_given, sponge_width_cells](
                                           amrex::Geometry const& geometry) {

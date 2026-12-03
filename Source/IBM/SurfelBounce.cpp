@@ -26,6 +26,8 @@ BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
       auto const& direction = directions[direction_index];
       double overlap_volume = 0.0;
       double incoming_mass = 0.0;
+      double mean_density = 0.0;
+      std::array<double, 3> mean_velocity{};
       for (int support = 0; support < direction.supports.size(); ++support) {
         auto const& route = gather_plan.routes[route_index + support];
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -35,8 +37,12 @@ BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
             "Surfel bounce route order must follow local direction supports.");
         double const volume = direction.supports[support].volume;
         overlap_volume += volume;
-        incoming_mass +=
-            volume * samples[route_index + support].post_collision_population;
+        auto const& sample = samples[route_index + support];
+        incoming_mass += volume * sample.post_collision_population;
+        mean_density += volume * sample.rho;
+        for (int axis = 0; axis < 3; ++axis) {
+          mean_velocity[axis] += volume * sample.velocity[axis];
+        }
       }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           overlap_volume > 0.0,
@@ -44,9 +50,30 @@ BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
       int const q = direction.incoming_direction;
       int const outgoing = d3q19::opposite[q];
       double const reflected = incoming_mass / overlap_volume;
+      mean_density /= overlap_volume;
+      for (double& component : mean_velocity) {
+        component /= overlap_volume;
+      }
+      double const projected_mean = d3q19::cx[outgoing] * mean_velocity[0] +
+                                    d3q19::cy[outgoing] * mean_velocity[1] +
+                                    d3q19::cz[outgoing] * mean_velocity[2];
+      double const weight = double(d3q19::weight_numerators[outgoing]) / 36.0;
+      double const scatter_coefficient =
+          3.0 * mean_density * weight * (1.0 + 3.0 * projected_mean);
+      // The volume-weighted velocity difference sums to zero for this
+      // Surfel-direction pair, so scattering preserves reflected mass.
       double scattered_mass = 0.0;
-      for (auto const& support : direction.supports) {
-        double const mass = support.volume * reflected;
+      for (int support_index = 0; support_index < direction.supports.size();
+           ++support_index) {
+        auto const& support = direction.supports[support_index];
+        auto const& sample = samples[route_index + support_index];
+        double const velocity_difference =
+            d3q19::cx[outgoing] * (sample.velocity[0] - mean_velocity[0]) +
+            d3q19::cy[outgoing] * (sample.velocity[1] - mean_velocity[1]) +
+            d3q19::cz[outgoing] * (sample.velocity[2] - mean_velocity[2]);
+        double const mass =
+            support.volume *
+            (reflected + scatter_coefficient * velocity_difference);
         result.contributions.push_back(
             {direction.triangle_id, direction.surfel_cell, support.source_cell,
              q, outgoing, mass});

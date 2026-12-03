@@ -1,0 +1,47 @@
+{
+  "diameters": [
+    8.0,
+    12.0,
+    16.0
+  ],
+  "reynolds": 100.0,
+  "sphere_subdivisions": 3,
+  "geometry_model": "fixed_tessellation",
+  "solver_sha256": "713f19a4d3ca09fda6efa516298b3d80007ba9e3ebc8cdb7915c9917985a7481",
+  "drag": {
+    "values": [
+      1.3101563538136536,
+      1.194988739447604,
+      1.152513309102659
+    ],
+    "reference": 1.087,
+    "relative_errors": [
+      0.20529563368321402,
+      0.09934566646513708,
+      0.060269833581103
+    ],
+    "first_change": 0.11516761436604961,
+    "second_change": 0.04247543034494505,
+    "monotonic": true,
+    "observed_order": 1.8543500179279313,
+    "zero_grid_limit": 1.0922496277955556
+  },
+  "wake": {
+    "values": [
+      0.9774373793418754,
+      0.9302446382811063,
+      0.9111760747844571
+    ],
+    "reference": 0.885,
+    "relative_errors": [
+      0.10444901620550887,
+      0.05112388506339689,
+      0.029577485632154857
+    ],
+    "first_change": 0.047192741060769094,
+    "second_change": 0.019068563496649205,
+    "monotonic": true,
+    "observed_order": 1.5995510753185065,
+    "zero_grid_limit": 0.8785429148022394
+  }
+}

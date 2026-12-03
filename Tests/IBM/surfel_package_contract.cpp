@@ -108,6 +108,16 @@ void CheckBounceHandCase() {
   AMREX_ALWAYS_ASSERT(std::abs(result.body_impulse[0] - 0.7) < 1.e-14);
   AMREX_ALWAYS_ASSERT(std::abs(result.body_torque_impulse[1] - 2.1) < 1.e-14);
   AMREX_ALWAYS_ASSERT(std::abs(result.body_torque_impulse[2] + 1.4) < 1.e-14);
+  std::vector<lbm3d::ibm::SurfelSample> const varying_velocity{
+      {0.2, 1.0, {0.1, 0.0, 0.0}}, {0.4, 1.0, {-0.1, 0.0, 0.0}}};
+  auto const scattered = lbm3d::ibm::ComputeNoSlipBounce(
+      {box}, plan, varying_velocity, {0.0, 0.0, 0.0});
+  AMREX_ALWAYS_ASSERT(std::abs(scattered.contributions[0].mass - 0.0803125) <
+                      1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(scattered.contributions[1].mass - 0.2696875) <
+                      1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(scattered.outgoing_mass - 0.35) < 1.e-14);
+  AMREX_ALWAYS_ASSERT(std::abs(scattered.body_impulse[0] - 0.7) < 1.e-14);
   auto const empty =
       lbm3d::ibm::ComputeNoSlipBounce({}, {}, {}, {0.0, 0.0, 0.0});
   AMREX_ALWAYS_ASSERT(empty.contributions.empty() &&

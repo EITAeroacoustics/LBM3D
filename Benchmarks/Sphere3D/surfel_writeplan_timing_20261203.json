@@ -1,0 +1,63 @@
+{
+  "case": "Re100_D8_subdivision4_timing",
+  "gpu_station": "10.32.2.11",
+  "gpu_count": 4,
+  "warmup_steps": 10,
+  "measured_steps": 50,
+  "physics_nu": 0.008,
+  "cells": [
+    256,
+    128,
+    128
+  ],
+  "sphere_subdivisions": 4,
+  "grid_size": 32,
+  "build_type": "Release",
+  "cuda_release_flags": "-O3 -DNDEBUG",
+  "before_solver_sha256": "7bc73fc6bc6da42bc9e808fe9fc7d8f256f4e2fb35df5ff1db9a0dd930856546",
+  "after_solver_sha256": "179d8ab10bf6f8acf3d0e267121b0f494de524094d0a1244aaf51b0895cde9e4",
+  "after_T23_storage_matches_before": true,
+  "after_T24_storage_matches_before": true,
+  "same_package_runs": [
+    {
+      "preprocess_ranks": 1,
+      "timing_order": [
+        "before",
+        "after",
+        "after",
+        "before"
+      ],
+      "before_seconds_per_step": [
+        0.01844707832,
+        0.0189807988
+      ],
+      "after_seconds_per_step": [
+        0.01731610928,
+        0.01398798564
+      ],
+      "before_median": 0.01871393856,
+      "after_median": 0.01565204746,
+      "median_reduction_percent": 16.36155366323914
+    },
+    {
+      "preprocess_ranks": 4,
+      "timing_order": [
+        "before",
+        "after",
+        "after",
+        "before"
+      ],
+      "before_seconds_per_step": [
+        0.018766041,
+        0.0192902112
+      ],
+      "after_seconds_per_step": [
+        0.0140709337,
+        0.01740740172
+      ],
+      "before_median": 0.0190281261,
+      "after_median": 0.01573916771,
+      "median_reduction_percent": 17.284720380321627
+    }
+  ]
+}

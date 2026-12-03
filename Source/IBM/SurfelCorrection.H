@@ -35,6 +35,8 @@ public:
                           PhysicalPopulationReader const& physical,
                           amrex::Real tau);
   double FluidVolume() const;
+  // The torque origin is the area-weighted centroid of the static Surfels.
+  std::array<double, 3> MomentCenter() const;
   std::array<double, 3> LocalBodyImpulse() const;
   std::array<double, 3> LocalBodyTorqueImpulse() const;
 

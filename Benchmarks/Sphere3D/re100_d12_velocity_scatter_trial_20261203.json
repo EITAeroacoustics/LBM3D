@@ -1,0 +1,82 @@
+{
+  "case": "static_sphere",
+  "rank_count": 4,
+  "cells": [
+    384,
+    192,
+    192
+  ],
+  "diameter_cells": 12.0,
+  "center": [
+    96.0,
+    96.0,
+    96.0
+  ],
+  "reynolds": 100.0,
+  "speed": 0.1,
+  "viscosity": 0.012000000000000002,
+  "sponge_width_cells": 24,
+  "preprocess_sha256": "ae413e0f03c3767928c835b779f3dd3ef99d2dd8fe354f3136109cb407d40692",
+  "solver_sha256": "713f19a4d3ca09fda6efa516298b3d80007ba9e3ebc8cdb7915c9917985a7481",
+  "input_sha256": "11d8d78b2cd6931f68dc4a814fb79f3efdc9eedaceb6dda41bd1d546ad511bc2",
+  "package_header_sha256": "24ef4780062540290e376ab15967ddeb23f7f46c08545c4f08f2ed0f69d013cf",
+  "preprocess_command": [
+    "mpirun",
+    "--map-by",
+    "ppr:2:numa",
+    "--bind-to",
+    "numa",
+    "-np",
+    "4",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-src/Benchmarks/TGV3D/rank_gpu.py",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-build/lbm3d_preprocess",
+    "/tmp/lbm3d-sphere-re100-d12-wide-velocity-scatter/inputs"
+  ],
+  "solver_command": [
+    "mpirun",
+    "--map-by",
+    "ppr:2:numa",
+    "--bind-to",
+    "numa",
+    "-np",
+    "4",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-src/Benchmarks/TGV3D/rank_gpu.py",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-build/lbm3d",
+    "package.path=/tmp/lbm3d-sphere-re100-d12-wide-velocity-scatter/package",
+    "physics.nu=0.012000000000000002",
+    "max_step=3600",
+    "stop_time=1.e30",
+    "wall_time_limit_s=0",
+    "lbm3d.progress_interval=600",
+    "lbm3d.metrics_interval=100",
+    "ibm.load_interval=40",
+    "lbm3d.sample_plane_path=/tmp/lbm3d-sphere-re100-d12-wide-velocity-scatter/center_y.csv",
+    "lbm3d.sample_plane_axis=1",
+    "lbm3d.sample_plane_index=96",
+    "amrex.the_arena_init_size=0"
+  ],
+  "gpu_mapping": "0,1,2,3",
+  "gpu_arena_used_mb_range": [
+    343,
+    348
+  ],
+  "diagnostics": {
+    "final_step": 3600,
+    "final_tstar": 30.0,
+    "window_start_tstar": 20.0,
+    "window_samples": 31,
+    "drag_mean": 1.194988739447604,
+    "drag_std": 0.002846358561691302,
+    "drag_last": 1.1948680684258912,
+    "drag_half_window_difference": -2.226705896446468e-05,
+    "lift_mean": [
+      -7.917513717135665e-10,
+      1.1818220488691686e-08
+    ],
+    "minimum_density": 0.9000000015366825,
+    "minimum_population": 0.01768677754120694,
+    "wake_length_over_diameter": 0.9302446382811063
+  }
+}

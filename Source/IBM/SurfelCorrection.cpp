@@ -19,7 +19,10 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <array>
+#include <cstdint>
+#include <map>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -33,24 +36,59 @@ struct WriteJob {
   double rest_weight;
 };
 
-void WriteSlotValues(DistributionFab& state,
-                     std::vector<SurfelSlotValue> const& values,
-                     amrex::Gpu::DeviceVector<WriteJob>& device_jobs) {
-  auto const& boxes = state.boxArray();
-  auto const& mapping = state.DistributionMap();
+struct WriteLocation {
+  std::array<int, 3> cell;
+  int component;
+  int box;
+};
+
+std::vector<WriteLocation>
+BuildWriteLocations(std::vector<DirectTransportRecord> const& direct,
+                    bool odd_step, amrex::BoxArray const& boxes,
+                    amrex::DistributionMapping const& mapping) {
+  using SlotKey = std::pair<std::array<int, 3>, int>;
+  std::map<SlotKey, int> by_slot;
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<std::vector<WriteJob>> by_box(boxes.size());
-  for (auto const& value : values) {
-    amrex::IntVect const cell(AMREX_D_DECL(
-        value.slot_cell[0], value.slot_cell[1], value.slot_cell[2]));
-    auto const intersections = boxes.intersections(amrex::Box(cell, cell));
+  for (auto const& record : direct) {
+    auto const& cell = odd_step ? record.target_cell : record.source_cell;
+    int const component =
+        odd_step ? record.direction : d3q19::opposite[record.direction];
+    amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
+    auto const intersections = boxes.intersections(amrex::Box(index, index));
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         intersections.size() == 1 &&
             mapping[intersections.front().first] == rank,
         "Surfel AA slot must belong to the local rank.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        by_slot.emplace(SlotKey{cell, component}, intersections.front().first)
+            .second,
+        "Each Surfel target population needs one direct writer.");
+  }
+  std::vector<WriteLocation> locations;
+  locations.reserve(by_slot.size());
+  for (auto const& [slot, box] : by_slot) {
+    locations.push_back({slot.first, slot.second, box});
+  }
+  return locations;
+}
+
+void WriteSlotValues(DistributionFab& state,
+                     std::vector<SurfelSlotValue> const& values,
+                     std::vector<WriteLocation> const& locations,
+                     amrex::Gpu::DeviceVector<WriteJob>& device_jobs) {
+  auto const& boxes = state.boxArray();
+  AMREX_ALWAYS_ASSERT(values.size() == locations.size());
+  std::vector<std::vector<WriteJob>> by_box(boxes.size());
+  for (int index = 0; index < values.size(); ++index) {
+    auto const& value = values[index];
+    auto const& location = locations[index];
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        value.slot_cell == location.cell &&
+            value.slot_component == location.component,
+        "Surfel AA slot order changed after route construction.");
     double const weight =
         double(d3q19::weight_numerators[value.direction]) / 36.0;
-    by_box[intersections.front().first].push_back(
+    by_box[location.box].push_back(
         {value.slot_cell, value.slot_component, value.population, weight});
   }
   std::vector<int> offsets(boxes.size() + 1);
@@ -96,6 +134,9 @@ struct SurfelCorrection::Impl {
     auto const swept = ExchangeSurfelSweptVolumes(local_boxes, gather_plan);
     direct = BuildSurfelDirectPlan(nearby, swept, boxes, mapping, geometry);
     odd_direct = BuildOddDirectRoutePlan(direct, boxes, mapping, geometry);
+    even_write_locations = BuildWriteLocations(direct, false, boxes, mapping);
+    odd_write_locations =
+        BuildWriteLocations(odd_direct.records, true, boxes, mapping);
     even_bounce = BuildSurfelBounceRoutePlan(local_boxes, boxes, mapping,
                                              geometry, false);
     odd_bounce =
@@ -107,9 +148,25 @@ struct SurfelCorrection::Impl {
             {direct[index].source_cell, direct[index].direction});
       }
     }
-    for (int axis = 0; axis < 3; ++axis) {
-      moment_center[axis] =
-          0.5 * (geometry.ProbLo(axis) + geometry.ProbHi(axis));
+    std::set<std::pair<std::uint64_t, std::array<int, 3>>> seen_surfels;
+    double surface_area = 0.0;
+    for (auto const& box : local_boxes) {
+      for (auto const& direction : box.directions) {
+        if (seen_surfels.insert({direction.triangle_id, direction.surfel_cell})
+                .second) {
+          surface_area += direction.area;
+          for (int axis = 0; axis < 3; ++axis) {
+            moment_center[axis] += direction.area * direction.centroid[axis];
+          }
+        }
+      }
+    }
+    amrex::ParallelDescriptor::ReduceRealSum(surface_area);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(surface_area > 0.0,
+                                     "Surfel surface area must be positive.");
+    for (double& component : moment_center) {
+      amrex::ParallelDescriptor::ReduceRealSum(component);
+      component /= surface_area;
     }
     double cell_volume = 1.0;
     for (int axis = 0; axis < 3; ++axis) {
@@ -133,6 +190,8 @@ struct SurfelCorrection::Impl {
   SurfelGatherPlan gather_plan;
   std::vector<DirectTransportRecord> direct;
   OddDirectRoutePlan odd_direct;
+  std::vector<WriteLocation> even_write_locations;
+  std::vector<WriteLocation> odd_write_locations;
   SurfelBounceRoutePlan even_bounce;
   SurfelBounceRoutePlan odd_bounce;
   std::vector<SurfelRequest> direct_requests;
@@ -210,7 +269,10 @@ void SurfelCorrection::Apply(DistributionFab& next_state, bool old_step_even) {
   auto& state = *m_impl;
   AMREX_ALWAYS_ASSERT(state.prepared);
   AMREX_ALWAYS_ASSERT(state.prepared_even == old_step_even);
-  WriteSlotValues(next_state, state.slot_values, state.device_jobs);
+  WriteSlotValues(next_state, state.slot_values,
+                  old_step_even ? state.even_write_locations
+                                : state.odd_write_locations,
+                  state.device_jobs);
   state.slot_values.clear();
   state.prepared = false;
   state.next_even = !old_step_even;
@@ -236,6 +298,10 @@ SurfelCorrection::MissingFluidMass(DistributionFab const& distribution,
 }
 
 double SurfelCorrection::FluidVolume() const { return m_impl->fluid_volume; }
+
+std::array<double, 3> SurfelCorrection::MomentCenter() const {
+  return m_impl->moment_center;
+}
 
 std::array<double, 3> SurfelCorrection::LocalBodyImpulse() const {
   return m_impl->body_impulse;

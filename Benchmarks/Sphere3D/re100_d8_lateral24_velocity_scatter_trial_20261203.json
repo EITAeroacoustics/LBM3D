@@ -1,0 +1,97 @@
+{
+  "case": "static_sphere",
+  "rank_count": 4,
+  "cells": [
+    256,
+    192,
+    192
+  ],
+  "diameter_cells": 8.0,
+  "center": [
+    64.0,
+    96.0,
+    96.0
+  ],
+  "reynolds": 100.0,
+  "speed": 0.1,
+  "wake_perturbation_amplitude": 0.0,
+  "viscosity": 0.008,
+  "sponge_width_cells": 16,
+  "preprocess_sha256": "ae413e0f03c3767928c835b779f3dd3ef99d2dd8fe354f3136109cb407d40692",
+  "solver_sha256": "713f19a4d3ca09fda6efa516298b3d80007ba9e3ebc8cdb7915c9917985a7481",
+  "input_sha256": "60ab746184067ff307b219fd5ad83f6c90fc6a77b273dec5e3ef2efda62fc83f",
+  "package_header_sha256": "aee34a2fb320616cc429b8c15b0d63db82a66e1d692839af27c88c82c6954e34",
+  "minimum_positive_fluid_fraction": 0.005460953900580101,
+  "preprocess_command": [
+    "mpirun",
+    "--map-by",
+    "ppr:2:numa",
+    "--bind-to",
+    "numa",
+    "-np",
+    "4",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-src/Benchmarks/TGV3D/rank_gpu.py",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-build/lbm3d_preprocess",
+    "/tmp/lbm3d-sphere-re100-d8-lateral24-velocity-scatter/inputs"
+  ],
+  "solver_command": [
+    "mpirun",
+    "--map-by",
+    "ppr:2:numa",
+    "--bind-to",
+    "numa",
+    "-np",
+    "4",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-src/Benchmarks/TGV3D/rank_gpu.py",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-p2-ibm-start-20261203-build/lbm3d",
+    "package.path=/tmp/lbm3d-sphere-re100-d8-lateral24-velocity-scatter/package",
+    "physics.nu=0.0080000000000000002",
+    "max_step=2400",
+    "stop_time=1.e30",
+    "lbm3d.wall_time_limit_s=0",
+    "lbm3d.progress_interval=400",
+    "lbm3d.metrics_interval=100",
+    "ibm.load_interval=40",
+    "lbm3d.sample_plane_path=/tmp/lbm3d-sphere-re100-d8-lateral24-velocity-scatter/center_y.csv",
+    "lbm3d.sample_plane_axis=1",
+    "lbm3d.sample_plane_index=96",
+    "amrex.the_arena_init_size=0"
+  ],
+  "gpu_mapping": "0,1,2,3",
+  "gpu_arena_used_mb_range": [
+    241,
+    242
+  ],
+  "pure_step_timing": {
+    "warmup_steps": 10,
+    "measured_steps": 50,
+    "elapsed_max_seconds": 12.98106424,
+    "seconds_per_step": 0.2596212847
+  },
+  "diagnostics": {
+    "final_step": 2400,
+    "final_tstar": 30.0,
+    "window_start_tstar": 20.0,
+    "window_samples": 21,
+    "drag_mean": 1.3089748905710041,
+    "drag_std": 0.0017720743153762162,
+    "drag_last": 1.308330247621597,
+    "drag_half_window_difference": 0.0008227114683942993,
+    "lift_mean": [
+      2.093006004158994e-08,
+      2.3707202435328808e-08
+    ],
+    "lift_mean_magnitude": 3.162433968724438e-08,
+    "lift_std": [
+      9.584958026985607e-08,
+      7.047086022530197e-08
+    ],
+    "shedding_strouhal": null,
+    "shedding_period_cv": null,
+    "minimum_density": 0.9000000015366825,
+    "minimum_population": 0.01792616562710868,
+    "wake_length_over_diameter": 0.9781000873850481
+  }
+}

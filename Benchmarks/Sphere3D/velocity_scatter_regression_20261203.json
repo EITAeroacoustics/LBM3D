@@ -1,0 +1,53 @@
+{
+  "status": "passed",
+  "gpu_station": "10.32.2.11",
+  "solver_sha256": "7bc73fc6bc6da42bc9e808fe9fc7d8f256f4e2fb35df5ff1db9a0dd930856546",
+  "prior_solver_sha256": "713f19a4d3ca09fda6efa516298b3d80007ba9e3ebc8cdb7915c9917985a7481",
+  "short_run_storage_matches_prior_solver": true,
+  "preprocess_sha256": "9f7db36f0bfb2ba3b4b3763610e90245aacbe0d0df067955014a390b6d4affd5",
+  "tests": {
+    "T18_surfel_reference": {
+      "status": "passed",
+      "cases": 7
+    },
+    "T20_surfel_package": {
+      "status": "passed",
+      "writer_ranks": [
+        1,
+        2,
+        4
+      ],
+      "reader_ranks": [
+        1,
+        2,
+        4
+      ],
+      "shifted_sphere": true
+    },
+    "T23_surfel_aa_bits": {
+      "status": "passed",
+      "runs": 12,
+      "one_step_max_error": 1.4811715048912433e-10,
+      "all_storage_mismatches_none": true
+    },
+    "T24_open_boundary": {
+      "status": "passed",
+      "runs": 29,
+      "all_storage_mismatches_none": true
+    },
+    "offset_sphere_moment_center": {
+      "status": "passed",
+      "ranks": [
+        1,
+        2,
+        4
+      ],
+      "target": [
+        9,
+        12,
+        12
+      ],
+      "maximum_absolute_error_bound": 1e-12
+    }
+  }
+}

@@ -45,6 +45,26 @@ def wake_length(
     return None
 
 
+def shedding_strouhal(
+    samples: list[tuple[int, float]], speed: float, diameter: float
+) -> tuple[float | None, float | None]:
+    mean_lift = statistics.mean(value for _, value in samples)
+    crossings = []
+    for (first_step, first_lift), (next_step, next_lift) in zip(samples, samples[1:]):
+        if first_lift < mean_lift <= next_lift:
+            fraction = (mean_lift - first_lift) / (next_lift - first_lift)
+            crossings.append(
+                (first_step + fraction * (next_step - first_step)) * speed / diameter
+            )
+    if len(crossings) < 3:
+        return None, None
+    periods = [b - a for a, b in zip(crossings, crossings[1:])]
+    mean_period = statistics.mean(periods)
+    if mean_period <= 0.0:
+        return None, None
+    return 1.0 / mean_period, statistics.pstdev(periods) / mean_period
+
+
 def summarize(
     log: Path,
     diameter: float,
@@ -64,6 +84,8 @@ def summarize(
     ]
     if not loads or not re.search(r"^AMReX \([^)]+\) finalized$", content, re.M):
         raise ValueError(f"Incomplete sphere run: {log}")
+    if any(not all(math.isfinite(force) for force in row[1:]) for row in loads):
+        raise ValueError(f"Nonfinite sphere load: {log}")
     metrics = [
         (int(step), int(nonfinite), float(min_rho), float(min_f))
         for step, nonfinite, min_rho, min_f in METRICS.findall(content)
@@ -86,6 +108,14 @@ def summarize(
         raise ValueError("The selected load window needs at least two samples")
     drag = [row[1] for row in selected]
     half = len(drag) // 2
+    lift_mean = [statistics.mean(row[axis] for row in selected) for axis in (2, 3)]
+    lift_std = [statistics.pstdev(row[axis] for row in selected) for axis in (2, 3)]
+    shedding_axis = 2 if lift_std[0] >= lift_std[1] else 3
+    strouhal, period_cv = (None, None)
+    if lift_std[shedding_axis - 2] > 0.001 * abs(statistics.mean(drag)):
+        strouhal, period_cv = shedding_strouhal(
+            [(row[0], row[shedding_axis]) for row in selected], speed, diameter
+        )
     result = {
         "final_step": metrics[-1][0],
         "final_tstar": metrics[-1][0] * speed / diameter,
@@ -96,9 +126,16 @@ def summarize(
         "drag_last": drag[-1],
         "drag_half_window_difference": statistics.mean(drag[half:])
         - statistics.mean(drag[:half]),
-        "lift_mean": [
-            statistics.mean(row[axis] for row in selected) for axis in (2, 3)
+        "lift_mean": lift_mean,
+        "lift_mean_magnitude": math.hypot(*lift_mean),
+        "lift_std": lift_std,
+        "lift_half_window_difference": [
+            statistics.mean(row[axis] for row in selected[half:])
+            - statistics.mean(row[axis] for row in selected[:half])
+            for axis in (2, 3)
         ],
+        "shedding_strouhal": strouhal,
+        "shedding_period_cv": period_cv,
         "minimum_density": min(row[2] for row in metrics),
         "minimum_population": min(row[3] for row in metrics),
     }

@@ -73,6 +73,10 @@ int main(int argc, char* argv[]) {
                                   package.boundary.sponge_width_cells);
       surfel_correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
           std::move(local_surfels), layout.boxes, layout.mapping, geometry);
+      auto const center = surfel_correction->MomentCenter();
+      amrex::Print() << std::setprecision(17)
+                     << "LBM_IBM_MOMENT_CENTER x=" << center[0]
+                     << " y=" << center[1] << " z=" << center[2] << '\n';
     }
     amrex::AmrInfo mesh_info;
     mesh_info.blocking_factor = {package.blocking_factor};
