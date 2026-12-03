@@ -68,20 +68,32 @@ def outward_reference(
     return None
 
 
+def cell_center(
+    cell: tuple[int, int, int], prob_lo: tuple[float, float, float], cell_width: float
+) -> tuple[float, float, float]:
+    return tuple(prob_lo[axis] + (cell[axis] + 0.5) * cell_width for axis in range(3))
+
+
 def prepare(args: argparse.Namespace) -> None:
     package = args.package.resolve(strict=True)
     if (package / "Header").read_text().splitlines()[0] != "LBM3D_CASE_V12" or (
         package / "Complete"
     ).read_text().strip() != "LBM3D_CASE_V12":
         raise ValueError("Near-wall samples require a completed V12 case package")
-    if args.cell_width <= 0.0 or args.speed <= 0.0 or args.radius <= 0.0:
-        raise ValueError("Cell width, speed and sphere radius must be positive")
+    if (
+        args.cell_width <= 0.0
+        or args.speed <= 0.0
+        or args.radius <= 0.0
+        or not all(map(math.isfinite, (*args.center, *args.prob_lo)))
+    ):
+        raise ValueError("Cell width, speed, radius and coordinates must be valid")
 
     cells = read_fluid_cells(package)
     cell_volume = args.cell_width**3
     records = []
     points = []
     center = tuple(args.center)
+    prob_lo = tuple(args.prob_lo)
     for cell, (volume, *centroid) in sorted(cells.items()):
         fraction = volume / cell_volume
         if not 0.0 < fraction < 1.0 - 1.0e-12:
@@ -100,11 +112,11 @@ def prepare(args: argparse.Namespace) -> None:
         tangent = tuple(component / tangent_length for component in tangent)
         reference = outward_reference(cell, normal, cells)
         point_index = len(points)
-        points.append(tuple((index + 0.5) * args.cell_width for index in cell))
+        points.append(cell_center(cell, prob_lo, args.cell_width))
         reference_index = None
         if reference is not None:
             reference_index = len(points)
-            points.append(tuple((index + 0.5) * args.cell_width for index in reference))
+            points.append(cell_center(reference, prob_lo, args.cell_width))
         records.append(
             {
                 "cell": cell,
@@ -130,6 +142,7 @@ def prepare(args: argparse.Namespace) -> None:
             (package / "Header").read_bytes()
         ).hexdigest(),
         "center": center,
+        "prob_lo": prob_lo,
         "radius": args.radius,
         "cell_width": args.cell_width,
         "speed": args.speed,
@@ -270,6 +283,9 @@ def main() -> None:
     prepare_command.add_argument("metadata", type=Path)
     prepare_command.add_argument(
         "--center", nargs=3, type=float, default=(96.0, 96.0, 96.0)
+    )
+    prepare_command.add_argument(
+        "--prob-lo", nargs=3, type=float, default=(0.0, 0.0, 0.0)
     )
     prepare_command.add_argument("--radius", type=float, default=6.0)
     prepare_command.add_argument("--cell-width", type=float, default=0.25)

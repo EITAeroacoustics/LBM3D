@@ -98,7 +98,7 @@ python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
   --window-start-tstar 10
 ```
 
-当前 V12 包的粗层 `dt=2`、`U∞=0.1`、`D=12`，故 `t*=coarse_step/60`；上例只到 `t*=20`，用于观察演化，不能判定后期稳态。与既有单层 `t*=150` 试算对应的是 9000 个粗步。载荷采样会启用逐细步载荷归约，长程运行的时长应使用同样启用载荷的短窗计时估算，不能直接采用 `ibm.load_interval=0` 的性能数据。Re=250 的域尺寸、粗细界面位置、网格和球面剖分敏感性及误差阈值仍需单独冻结和验收。
+当前 V12 包的粗层 `dt=2`、`U∞=0.1`、`D=12`，故 `t*=coarse_step/60`；上例只到 `t*=20`，用于观察演化，不能判定后期稳态。与既有单层 `t*=150` 试算对应的是 9000 个粗步。载荷采样会启用逐细步载荷归约，长程运行的时长应使用同样启用载荷的短窗计时估算，不能直接采用 `ibm.load_interval=0` 的性能数据。Re=250 的误差与敏感性门槛见 [验收协议](ACCEPTANCE.md)；域尺寸、粗细界面、网格和球面剖分尚未完成物理验收。
 
 `T37_re250_load_plot.py` 将 T35 的 `loads.csv` 绘为阻力系数及横向升力模长随 `t*` 的诊断曲线；参考线由命令行显式给出，短程曲线不作为物理验收：
 
@@ -130,6 +130,42 @@ python3 Benchmarks/RefinedSphere3D/T36_near_wall.py analyze \
   near_wall_summary.json
 ```
 
-默认球心 `(96,96,96)`、半径 6、L3 格宽 0.25、来流速度 0.1；若案例改变，`prepare` 的 `--center`、`--radius`、`--cell-width` 和 `--speed` 必须与案例一致。诊断输入应与实际运行包保持一致；摘要记录包头 SHA-256，以便回溯。
+默认球心 `(96,96,96)`、计算域起点 `(0,0,0)`、半径 6、L3 格宽 0.25、来流速度 0.1；若案例改变，`prepare` 的 `--center`、`--prob-lo`、`--radius`、`--cell-width` 和 `--speed` 必须与案例一致。诊断输入应与实际运行包保持一致；摘要记录包头 SHA-256，以便回溯。
 
 若只看更靠迎风正面的 L3 切割格，可在 `analyze` 命令后加 `--normal-x-max -0.6`；它复用完整采样文件，仍校验所有点，但摘要只统计 `-0.9 ≤ n_x ≤ -0.6` 的格点，并记录筛选后的格数。
+
+## 域尺寸敏感性案例准备
+
+`generate_domain_sensitivity_cases.py` 从已审核的 L1/L2 尾流布局生成三个单因素候选：把入口从球心前方 8D 移到 13.33D、把出口从后方 24D 移到 29.33D，或把横向周期宽度从 16D 增到 21.33D。球径、Re、来流速度、初始扰动、球面剖分和最细格宽保持不变；脚本校验四层盒的 2:1 对齐、互不重叠与两父格边距。它只写布局、输入和哈希清单，不运行前处理或求解。请在 GPU 工作站上生成，使输入中的绝对路径指向工作站文件：
+
+```sh
+python3 Benchmarks/RefinedSphere3D/generate_domain_sensitivity_cases.py \
+  /path/to/new-domain-cases
+LBM_GPU_MAP=0,1,2,3 mpirun -np 4 python3 Benchmarks/TGV3D/rank_gpu.py \
+  /path/to/lbm3d_preprocess \
+  /path/to/new-domain-cases/upstream_plus_64/inputs
+python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py \
+  /path/to/lbm3d_refined_surfel_contract \
+  /path/to/new-domain-cases/upstream_plus_64/inputs \
+  /path/to/new-upstream-bitwise-run \
+  --case-manifest /path/to/new-domain-cases/upstream_plus_64/manifest.json
+python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
+  /path/to/lbm3d \
+  /path/to/new-domain-cases/upstream_plus_64/inputs \
+  /path/to/new-upstream-long-run \
+  --steps 9000 --ranks 4 --load-interval 10 \
+  --window-start-tstar 100 --export-center-plane
+```
+
+其余两个候选目录名为 `downstream_plus_64` 和 `lateral_period_256`。入口移到负坐标后，`T36_near_wall.py prepare` 须传入 `--prob-lo -64 0 0`；横向扩大后须传入 `--center 96 128 128`。`T34_sparse_sphere_bits.py --case-manifest` 会核对输入和布局哈希、几何设置与动态域体积，再执行 0／1／2／10 步 × 1／2／4 卡整场逐位门槛。当前三个候选尚未经过 GPU 前处理、短程逐位或长程物理试验。
+
+## 网格敏感性案例准备
+
+`generate_grid_sensitivity_cases.py` 保持四层、物理域 `384×192×192`、球径 12、`U∞=0.1`、球面剖分五级及物理缓冲层宽度 24，生成最细球径 D32 和 D64 两档；现有 L1/L2 尾流案例为 D48 中档。L0 格宽依次为 3、2、1.5，球面最细格宽为 0.375、0.25、0.1875。生成器将细层盒边界映射到相邻偶数索引，并仅补足必需的两父格守护区；因此各档补丁的物理边界接近但不逐点相同，最细层盒边界相对 D48 的最大偏移分别为 0.25 和 0.125。界面位置须另做敏感性试验。
+
+```sh
+python3 Benchmarks/RefinedSphere3D/generate_grid_sensitivity_cases.py \
+  /path/to/new-grid-cases
+```
+
+请在 GPU 工作站生成并使用 `D32/inputs`、`D64/inputs` 分别运行前处理、`T34_sparse_sphere_bits.py --case-manifest` 和 `T35_re250_sparse.py`，命令形式与上面的域尺寸案例相同；`T36_near_wall.py prepare` 对两档须分别指定 `--cell-width 0.375`、`--cell-width 0.1875`。生成器只完成 CPU 布局与解析球面的一格邻域覆盖检查，尚未通过 GPU 案例包、Surfel 支撑、1／2／4 卡逐位或长程物理门槛。

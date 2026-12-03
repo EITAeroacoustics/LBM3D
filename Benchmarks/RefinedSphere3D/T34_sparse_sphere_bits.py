@@ -36,26 +36,77 @@ def input_path(text: str, name: str, inputs: Path) -> Path:
 
 
 def reviewed_sphere_geometry(text: str) -> bool:
-    def values(name: str, cast: type) -> tuple:
-        matches = re.findall(rf"^{re.escape(name)}\s*=\s*(.*?)\s*$", text, re.M)
-        return (
-            tuple(cast(value) for value in matches[0].split())
-            if len(matches) == 1
-            else ()
-        )
-
     return (
-        values("geometry.prob_lo", float) == (0.0, 0.0, 0.0)
-        and values("geometry.prob_hi", float) == (384.0, 192.0, 192.0)
-        and values("geometry.is_periodic", int) == (0, 1, 1)
-        and values("amr.n_cell", int) == (192, 96, 96)
-        and values("sphere.radius", float) == (6.0,)
-        and values("sphere.center_x", float) == (96.0,)
-        and values("sphere.center_y", float) == (96.0,)
-        and values("sphere.center_z", float) == (96.0,)
-        and values("sphere.subdivisions", int) == (5,)
-        and values("sphere.inlet_outlet", int) == (1,)
+        input_values(text, "geometry.prob_lo", float) == (0.0, 0.0, 0.0)
+        and input_values(text, "geometry.prob_hi", float) == (384.0, 192.0, 192.0)
+        and input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
+        and input_values(text, "amr.n_cell", int) == (192, 96, 96)
+        and input_values(text, "sphere.radius", float) == (6.0,)
+        and input_values(text, "sphere.center_x", float) == (96.0,)
+        and input_values(text, "sphere.center_y", float) == (96.0,)
+        and input_values(text, "sphere.center_z", float) == (96.0,)
+        and input_values(text, "sphere.subdivisions", int) == (5,)
+        and input_values(text, "sphere.inlet_outlet", int) == (1,)
     )
+
+
+def input_values(text: str, name: str, cast: type) -> tuple:
+    matches = re.findall(rf"^{re.escape(name)}\s*=\s*(.*?)\s*$", text, re.M)
+    return (
+        tuple(cast(value) for value in matches[0].split()) if len(matches) == 1 else ()
+    )
+
+
+def manifest_geometry(
+    manifest_path: Path, text: str, inputs: Path, layout: Path
+) -> tuple[float, float]:
+    manifest = json.loads(manifest_path.read_text())
+    prob_lo = input_values(text, "geometry.prob_lo", float)
+    prob_hi = input_values(text, "geometry.prob_hi", float)
+    base_cells = input_values(text, "amr.n_cell", int)
+    center = tuple(
+        input_values(text, f"sphere.center_{axis}", float)[0] for axis in "xyz"
+    )
+    diameter = 2.0 * input_values(text, "sphere.radius", float)[0]
+    speed = input_values(text, "sphere.ux", float)[0]
+    widths = tuple(
+        (hi - lo) / count for lo, hi, count in zip(prob_lo, prob_hi, base_cells)
+    )
+    if (
+        manifest["status"] != "prepared_not_run"
+        or manifest["input_sha256"] != sha256_file(inputs)
+        or manifest["layout_sha256"] != sha256_file(layout)
+        or prob_lo != tuple(manifest["prob_lo"])
+        or prob_hi != tuple(manifest["prob_hi"])
+        or base_cells != tuple(manifest["base_cells"])
+        or center != tuple(manifest["sphere_center"])
+        or diameter != manifest["sphere_diameter"]
+        or speed != manifest["speed"]
+        or input_values(text, "sphere.subdivisions", int)
+        != (manifest["sphere_subdivisions"],)
+        or input_values(text, "sphere.sponge_width_cells", int)
+        != (manifest["sponge_width_cells"],)
+        or input_values(text, "geometry.is_periodic", int)
+        != tuple(manifest["periodic"])
+        or input_values(text, "sphere.inlet_outlet", int) != (1,)
+        or input_values(text, "refinement.n_levels", int) != (4,)
+        or input_values(text, "amr.max_grid_size", int) != (32,)
+        or input_values(text, "amr.blocking_factor", int) != (2,)
+        or input_values(text, "sphere.wake_perturbation_amplitude", float)
+        != (manifest["wake_perturbation_amplitude"],)
+        or input_values(text, "case.kind", str) != ("sphere_static",)
+        or diameter != 12.0
+        or speed != 0.1
+        or not all(math.isclose(width, manifest["coarse_width"]) for width in widths)
+    ):
+        raise ValueError("Case input or layout differs from the sphere manifest")
+    domain_volume = math.prod(hi - lo for lo, hi in zip(prob_lo, prob_hi))
+    viscosity = speed * diameter / 250.0
+    if domain_volume <= 0.0 or not math.isclose(viscosity, 0.0048, abs_tol=1.0e-15):
+        raise ValueError(
+            "Sphere manifest has invalid domain volume or Re=250 viscosity"
+        )
+    return domain_volume, viscosity
 
 
 def main() -> None:
@@ -64,6 +115,7 @@ def main() -> None:
     parser.add_argument("inputs", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--reviewed-layout", type=Path)
+    parser.add_argument("--case-manifest", type=Path)
     parser.add_argument("--gpu-devices", default="0,1,2,3")
     parser.add_argument("--no-loads", action="store_true")
     parser.add_argument("--mpirun", default="mpirun")
@@ -78,23 +130,38 @@ def main() -> None:
     input_text = inputs.read_text()
     package = input_path(input_text, "package.path", inputs)
     layout = input_path(input_text, "refinement.layout_file", inputs)
+    case_manifest = (
+        args.case_manifest.resolve(strict=True)
+        if args.case_manifest is not None
+        else None
+    )
     reviewed_layout = (
         args.reviewed_layout.resolve(strict=True)
         if args.reviewed_layout is not None
+        else layout
+        if case_manifest is not None
         else DEFAULT_LAYOUT
     )
     if (
         (package / "Complete").read_text().strip() != "LBM3D_CASE_V12"
         or (package / "Header").read_text().splitlines()[0] != "LBM3D_CASE_V12"
         or sha256_file(layout) != sha256_file(reviewed_layout)
-        or not reviewed_sphere_geometry(input_text)
+        or (case_manifest is None and not reviewed_sphere_geometry(input_text))
     ):
         raise ValueError("T34 requires the reviewed V12 sparse-sphere package")
+    if case_manifest is None:
+        domain_volume = 384.0 * 192.0 * 192.0
+        viscosity = 0.0048
+    else:
+        domain_volume, viscosity = manifest_geometry(
+            case_manifest, input_text, inputs, layout
+        )
+    viscosity_option = "0.0048" if case_manifest is None else f"{viscosity:.17g}"
     level_cells = layout_counts(layout)
     level_bytes = [cells * 19 * POPULATION_BYTES for cells in level_cells]
     field_bytes = sum(level_bytes)
     reference_solid_volume = json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
-    reference_fluid_volume = 384.0 * 192.0 * 192.0 - reference_solid_volume
+    reference_fluid_volume = domain_volume - reference_solid_volume
 
     args.output.mkdir(parents=True, exist_ok=False)
     report = {
@@ -103,6 +170,7 @@ def main() -> None:
         "package_header_sha256": sha256_file(package / "Header"),
         "layout_sha256": sha256_file(layout),
         "reviewed_layout": str(reviewed_layout),
+        "case_manifest": str(case_manifest) if case_manifest is not None else None,
         "contract_sha256": sha256_file(contract),
         "input_sha256": sha256_file(inputs),
         "level_cells": level_cells,
@@ -131,7 +199,7 @@ def main() -> None:
                     str(RANK_WRAPPER),
                     str(contract),
                     str(inputs),
-                    "physics.nu=0.0048",
+                    f"physics.nu={viscosity_option}",
                     "amrex.the_arena_init_size=0",
                     f"test.steps={steps}",
                     f"test.collect_loads={int(not args.no_loads)}",
