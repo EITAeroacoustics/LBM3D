@@ -112,9 +112,14 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
   if (surface.empty()) {
     return {};
   }
-  Point3 surface_lower = surface.front().geometry.vertices.front();
+  std::vector<SurfaceTriangle> ordered_surface = surface;
+  std::sort(ordered_surface.begin(), ordered_surface.end(),
+            [](SurfaceTriangle const& a, SurfaceTriangle const& b) {
+              return a.id < b.id;
+            });
+  Point3 surface_lower = ordered_surface.front().geometry.vertices.front();
   Point3 surface_upper = surface_lower;
-  for (SurfaceTriangle const& face : surface) {
+  for (SurfaceTriangle const& face : ordered_surface) {
     for (Point3 const& vertex : face.geometry.vertices) {
       for (int d = 0; d < 3; ++d) {
         surface_lower[d] = std::min(surface_lower[d], vertex[d]);
@@ -135,11 +140,11 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
     lower[d] = static_cast<int>(std::max(first, double(region.lower[d])));
     upper[d] = static_cast<int>(std::min(last, double(region.upper[d])));
   }
-  Point3 const anchor = surface.front().geometry.vertices.front();
+  Point3 const anchor = ordered_surface.front().geometry.vertices.front();
   // The vertex mean is a convex combination and lies inside a convex solid.
   Point3 center_offset{};
   double vertex_count = 0.0;
-  for (SurfaceTriangle const& face : surface) {
+  for (SurfaceTriangle const& face : ordered_surface) {
     for (Point3 const& vertex : face.geometry.vertices) {
       vertex_count += 1.0;
       for (int d = 0; d < 3; ++d) {
@@ -152,12 +157,12 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
   for (int d = 0; d < 3; ++d) {
     center[d] += center_offset[d];
   }
-  auto const planes = SurfacePlanes(surface, region.cell_size);
+  auto const planes = SurfacePlanes(ordered_surface, region.cell_size);
   double const interior_radius_squared =
       InteriorRadiusSquared(center, surface_lower, surface_upper, planes);
   std::vector<Triangle> triangles;
-  triangles.reserve(surface.size());
-  for (SurfaceTriangle const& face : surface) {
+  triangles.reserve(ordered_surface.size());
+  for (SurfaceTriangle const& face : ordered_surface) {
     triangles.push_back(face.geometry);
   }
   double const cell_volume =
@@ -184,23 +189,22 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
           cells.push_back({index, 0.0, {}});
           continue;
         }
-        VolumeMoment const solid = ConvexSolidVoxelMoment(triangles, voxel);
-        if (solid.volume <= 1.0e-12 * cell_volume) {
+        VolumeMoment const fluid = ConvexFluidVoxelMoment(triangles, voxel);
+        if (fluid.volume >
+            cell_volume *
+                (1.0 + 64.0 * std::numeric_limits<double>::epsilon())) {
+          throw std::runtime_error(
+              "Fluid volume exceeds its cut-cell voxel volume.");
+        }
+        // Preserve the existing geometric resolution at both volume extremes.
+        if (cell_volume - fluid.volume <= 1.0e-12 * cell_volume) {
           continue;
         }
-        double const fluid_volume = cell_volume - solid.volume;
-        if (fluid_volume <= 1.0e-12 * cell_volume) {
+        if (fluid.volume <= 1.0e-12 * cell_volume) {
           cells.push_back({index, 0.0, {}});
           continue;
         }
-        Point3 fluid_centroid{};
-        for (int d = 0; d < 3; ++d) {
-          double const cell_center = 0.5 * (voxel.lower[d] + voxel.upper[d]);
-          fluid_centroid[d] =
-              (cell_volume * cell_center - solid.volume * solid.centroid[d]) /
-              fluid_volume;
-        }
-        cells.push_back({index, fluid_volume, fluid_centroid});
+        cells.push_back({index, fluid.volume, fluid.centroid});
       }
     }
   }

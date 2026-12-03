@@ -11,7 +11,66 @@ using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::Triangle;
 
+std::vector<SurfaceTriangle> BoxSurface(Point3 const& lower,
+                                        Point3 const& upper) {
+  Point3 const p000{lower[0], lower[1], lower[2]};
+  Point3 const p001{lower[0], lower[1], upper[2]};
+  Point3 const p010{lower[0], upper[1], lower[2]};
+  Point3 const p011{lower[0], upper[1], upper[2]};
+  Point3 const p100{upper[0], lower[1], lower[2]};
+  Point3 const p101{upper[0], lower[1], upper[2]};
+  Point3 const p110{upper[0], upper[1], lower[2]};
+  Point3 const p111{upper[0], upper[1], upper[2]};
+  std::vector<std::array<Point3, 4>> const faces{
+      {p000, p001, p011, p010}, {p100, p110, p111, p101},
+      {p000, p100, p101, p001}, {p010, p011, p111, p110},
+      {p000, p010, p110, p100}, {p001, p101, p111, p011}};
+  std::vector<SurfaceTriangle> triangles;
+  for (auto const& face : faces) {
+    triangles.push_back(
+        {triangles.size(), Triangle{{face[0], face[1], face[2]}}});
+    triangles.push_back(
+        {triangles.size(), Triangle{{face[0], face[2], face[3]}}});
+  }
+  return triangles;
+}
+
+void CheckThinFluidSlabs() {
+  for (double const base : {0.0, 96.0, 384.0}) {
+    for (double const thickness : {1.0e-8, 1.0e-9, 1.0e-10, 1.0e-11}) {
+      double const wall = base + 1.0 - thickness;
+      auto const surface = BoxSurface({base - 1.0, base - 1.0, base - 1.0},
+                                      {wall, base + 2.0, base + 2.0});
+      CellRegion const region{{int(base), int(base), int(base)},
+                              {int(base), int(base), int(base)},
+                              {0.0, 0.0, 0.0},
+                              {1.0, 1.0, 1.0}};
+      auto const cells = BuildConvexFluidCells(surface, region);
+      assert(cells.size() == 1);
+      auto const& fluid = cells.front();
+      double const expected_volume = base + 1.0 - wall;
+      double const expected_centroid = base + 1.0 - 0.5 * expected_volume;
+      assert(std::abs(fluid.volume - expected_volume) < 1.0e-14);
+      assert(std::abs(fluid.centroid[0] - expected_centroid) < 1.0e-10);
+      assert(std::abs(fluid.centroid[1] - base - 0.5) < 1.0e-10);
+      assert(std::abs(fluid.centroid[2] - base - 0.5) < 1.0e-10);
+      assert(fluid.centroid[0] >= base && fluid.centroid[0] <= base + 1.0);
+    }
+  }
+
+  double const base = 0.0;
+  double const wall = 1.0 - 5.0e-13;
+  CellRegion const region{
+      {0, 0, 0}, {0, 0, 0}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
+  auto const cells =
+      BuildConvexFluidCells(BoxSurface({base - 1.0, base - 1.0, base - 1.0},
+                                       {wall, base + 2.0, base + 2.0}),
+                            region);
+  assert(cells.size() == 1 && cells.front().volume == 0.0);
+}
+
 int main() {
+  CheckThinFluidSlabs();
   std::vector<SurfaceTriangle> surface;
   double const center = 5.0;
   double const radius = 3.0;
@@ -31,6 +90,15 @@ int main() {
   CellRegion const whole{
       {0, 0, 0}, {9, 9, 9}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
   auto const all = BuildConvexFluidCells(surface, whole);
+  auto reversed_surface = surface;
+  std::reverse(reversed_surface.begin(), reversed_surface.end());
+  auto const reordered = BuildConvexFluidCells(reversed_surface, whole);
+  assert(reordered.size() == all.size());
+  for (std::size_t index = 0; index < all.size(); ++index) {
+    assert(reordered[index].cell == all[index].cell);
+    assert(reordered[index].volume == all[index].volume);
+    assert(reordered[index].centroid == all[index].centroid);
+  }
   double solid_volume = 0.0;
   int solid_cells = 0;
   int cut_cells = 0;

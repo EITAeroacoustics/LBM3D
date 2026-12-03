@@ -51,6 +51,10 @@ double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
                               VoxelBox const& voxel);
 VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
                                     VoxelBox const& voxel);
+// Integrate the fluid complement directly. Subtracting a nearly full solid
+// moment from the voxel moment loses the centroid of a thin fluid cut cell.
+VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
+                                    VoxelBox const& voxel);
 
 // A closed, consistently outward-oriented mesh may be nonconvex. Its
 // intersection moment is the signed sum of tetrahedra from origin to each

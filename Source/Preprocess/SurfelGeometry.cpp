@@ -467,6 +467,76 @@ double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
   return ConvexSolidVoxelMoment(surface, voxel).volume;
 }
 
+VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
+                                    VoxelBox const& voxel) {
+  Point3 widths{};
+  double cell_volume = 1.0;
+  for (int d = 0; d < 3; ++d) {
+    widths[d] = voxel.upper[d] - voxel.lower[d];
+    cell_volume *= widths[d];
+  }
+  if (surface.empty()) {
+    return {cell_volume,
+            {0.5 * (voxel.lower[0] + voxel.upper[0]),
+             0.5 * (voxel.lower[1] + voxel.upper[1]),
+             0.5 * (voxel.lower[2] + voxel.upper[2])}};
+  }
+
+  VoxelBox const local_voxel{{0.0, 0.0, 0.0}, widths};
+  Polyhedron inside = VoxelFaces(local_voxel);
+  // Count each fluid piece when it first lies outside a solid halfspace.
+  double const tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+                           std::max({widths[0], widths[1], widths[2]});
+  double fluid_volume = 0.0;
+  Point3 fluid_first_moment{};
+  auto collect = [&](Polyhedron const& faces) {
+    VolumeMoment const part = PolyhedronMeasure(faces);
+    fluid_volume += part.volume;
+    for (int d = 0; d < 3; ++d) {
+      fluid_first_moment[d] += part.volume * part.centroid[d];
+    }
+  };
+  for (Triangle const& triangle : surface) {
+    Point3 const a = Subtract(triangle.vertices[0], voxel.lower);
+    Point3 const b = Subtract(triangle.vertices[1], voxel.lower);
+    Point3 const c = Subtract(triangle.vertices[2], voxel.lower);
+    Point3 const outward = Cross(Subtract(b, a), Subtract(c, a));
+    double const offset = Dot(outward, a);
+    double minimum = std::numeric_limits<double>::infinity();
+    double maximum = -std::numeric_limits<double>::infinity();
+    for (auto const& face : inside) {
+      for (Point3 const& point : face) {
+        double const distance = Dot(outward, point) - offset;
+        minimum = std::min(minimum, distance);
+        maximum = std::max(maximum, distance);
+      }
+    }
+    double const plane_tolerance = tolerance * Length(outward);
+    if (maximum <= plane_tolerance) {
+      continue;
+    }
+    if (minimum >= -plane_tolerance) {
+      collect(inside);
+      break;
+    }
+    collect(ClipVolumePlane(inside, outward, offset, tolerance));
+    Point3 const inward{-outward[0], -outward[1], -outward[2]};
+    inside = ClipVolumePlane(inside, inward, -offset, tolerance);
+    if (inside.empty()) {
+      break;
+    }
+  }
+  if (fluid_volume == 0.0) {
+    return {};
+  }
+  VolumeMoment result;
+  result.volume = fluid_volume;
+  for (int d = 0; d < 3; ++d) {
+    result.centroid[d] = voxel.lower[d] + fluid_first_moment[d] / fluid_volume;
+  }
+  return result;
+}
+
 VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
                                     VoxelBox const& voxel,
                                     Point3 const& origin) {
