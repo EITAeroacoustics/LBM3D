@@ -13,6 +13,7 @@ using lbm3d::preprocess::ConvexSolidVoxelVolume;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::ReflectedSurfelVoxelMoment;
 using lbm3d::preprocess::SweptSurfelVoxelMoment;
+using lbm3d::preprocess::SweptSurfelVoxelMoments;
 using lbm3d::preprocess::SweptSurfelVoxelOverlap;
 using lbm3d::preprocess::Triangle;
 using lbm3d::preprocess::VoxelBox;
@@ -85,7 +86,13 @@ void CheckReflectedPartition(Triangle const& triangle, Point3 const& sweep,
   VoxelBox const source{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
   auto const surfel = ClipTriangleToVoxel(triangle, surfel_box);
   auto const whole = SweptSurfelVoxelMoment(surfel, sweep, source);
+  auto const support_moments = SweptSurfelVoxelMoments(surfel, sweep, source);
   assert(whole.volume > 0.0);
+  assert(Near(support_moments.volume, whole.volume));
+  for (int d = 0; d < 3; ++d) {
+    assert(Near(support_moments.first_moment[d],
+                whole.volume * (whole.centroid[d] - source.lower[d])));
+  }
   double volume_sum = 0.0;
   Point3 first_moment{};
   int routes = 0;
@@ -212,6 +219,175 @@ void CheckThinReflectedSlab() {
   assert(std::abs(thin_route.volume - wall) < 1.0e-14);
 }
 
+void CheckSecondMomentCubeAndSlabs() {
+  for (double const base : {0.0, 384.0}) {
+    VoxelBox const source{{base, 0.0, 0.0}, {base + 1.0, 1.0, 1.0}};
+    for (double const requested_width : {1.0, 1.0e-9, 1.0e-12}) {
+      double const wall = source.upper[0] - requested_width;
+      double const width = source.upper[0] - wall;
+      lbm3d::preprocess::ClippedSurfel surfel;
+      surfel.vertices = {{wall, 0.0, 0.0},
+                         {wall, 1.0, 0.0},
+                         {wall, 1.0, 1.0},
+                         {wall, 0.0, 1.0}};
+      surfel.centroid = {wall, 0.5, 0.5};
+      surfel.normal = {1.0, 0.0, 0.0};
+      surfel.area = 1.0;
+      auto const moments =
+          SweptSurfelVoxelMoments(surfel, {1.0, 0.0, 0.0}, source);
+      double const first_x = width * (1.0 - 0.5 * width);
+      double const tolerance = 2.0e-12 * width;
+      assert(std::abs(moments.volume - width) < tolerance);
+      assert(std::abs(moments.first_moment[0] - first_x) < tolerance);
+      assert(std::abs(moments.first_moment[1] - 0.5 * width) < tolerance);
+      assert(std::abs(moments.first_moment[2] - 0.5 * width) < tolerance);
+      auto const& second = moments.central_second_moment;
+      assert(std::abs(second.xx - width * width * width / 12.0) <
+             2.0e-12 * width * width * width);
+      assert(std::abs(second.xy) < tolerance);
+      assert(std::abs(second.xz) < tolerance);
+      assert(std::abs(second.yy - width / 12.0) < tolerance);
+      assert(std::abs(second.yz) < tolerance);
+      assert(std::abs(second.zz - width / 12.0) < tolerance);
+    }
+  }
+}
+
+void CheckSecondMomentReflectedPartition() {
+  VoxelBox const source{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
+  lbm3d::preprocess::ClippedSurfel surfel;
+  surfel.vertices = {
+      {0.5, 0.0, 0.0}, {0.5, 1.0, 0.0}, {0.5, 1.0, 1.0}, {0.5, 0.0, 1.0}};
+  surfel.centroid = {0.5, 0.5, 0.5};
+  surfel.normal = {1.0, 0.0, 0.0};
+  surfel.area = 1.0;
+  Point3 const sweep{1.0, 0.0, 0.0};
+  auto const whole = SweptSurfelVoxelMoments(surfel, sweep, source);
+  double volume = 0.0;
+  Point3 first{};
+  lbm3d::preprocess::SymmetricSecondMoment second;
+  for (int half = 0; half < 2; ++half) {
+    double const y_lower = 0.5 * half;
+    VoxelBox const source_half{{0.0, y_lower, 0.0}, {1.0, y_lower + 0.5, 1.0}};
+    VoxelBox const target_half{{1.0, y_lower, 0.0}, {2.0, y_lower + 0.5, 1.0}};
+    auto const part = SweptSurfelVoxelMoments(surfel, sweep, source_half);
+    auto const reflected =
+        ReflectedSurfelVoxelMoment(surfel, sweep, source_half, target_half);
+    assert(Near(reflected.volume, part.volume));
+    for (int d = 0; d < 3; ++d) {
+      assert(Near(reflected.volume *
+                      (reflected.centroid[d] - source_half.lower[d]),
+                  part.first_moment[d]));
+    }
+    Point3 const centroid{part.first_moment[0] / part.volume,
+                          y_lower + part.first_moment[1] / part.volume,
+                          part.first_moment[2] / part.volume};
+    volume += part.volume;
+    for (int d = 0; d < 3; ++d) {
+      first[d] += part.volume * centroid[d];
+    }
+    second.xx +=
+        part.central_second_moment.xx + part.volume * centroid[0] * centroid[0];
+    second.xy +=
+        part.central_second_moment.xy + part.volume * centroid[0] * centroid[1];
+    second.xz +=
+        part.central_second_moment.xz + part.volume * centroid[0] * centroid[2];
+    second.yy +=
+        part.central_second_moment.yy + part.volume * centroid[1] * centroid[1];
+    second.yz +=
+        part.central_second_moment.yz + part.volume * centroid[1] * centroid[2];
+    second.zz +=
+        part.central_second_moment.zz + part.volume * centroid[2] * centroid[2];
+  }
+  assert(Near(volume, whole.volume));
+  for (int d = 0; d < 3; ++d) {
+    assert(Near(first[d], whole.first_moment[d]));
+  }
+  Point3 const centroid{first[0] / volume, first[1] / volume,
+                        first[2] / volume};
+  assert(Near(second.xx - volume * centroid[0] * centroid[0],
+              whole.central_second_moment.xx));
+  assert(Near(second.xy - volume * centroid[0] * centroid[1],
+              whole.central_second_moment.xy));
+  assert(Near(second.xz - volume * centroid[0] * centroid[2],
+              whole.central_second_moment.xz));
+  assert(Near(second.yy - volume * centroid[1] * centroid[1],
+              whole.central_second_moment.yy));
+  assert(Near(second.yz - volume * centroid[1] * centroid[2],
+              whole.central_second_moment.yz));
+  assert(Near(second.zz - volume * centroid[2] * centroid[2],
+              whole.central_second_moment.zz));
+}
+
+void CheckAffineTorqueMoment() {
+  VoxelBox const source{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
+  lbm3d::preprocess::ClippedSurfel surfel;
+  surfel.vertices = {
+      {0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 1.0, 1.0}, {0.0, 0.0, 1.0}};
+  surfel.centroid = {0.0, 0.5, 0.5};
+  surfel.normal = {1.0, 0.0, 0.0};
+  surfel.area = 1.0;
+  auto const support = SweptSurfelVoxelMoments(surfel, {1.0, 0.0, 0.0}, source);
+  Point3 const source_mean{0.25, 0.125, 0.75};
+  Point3 const body_center{-0.1, 0.2, 0.3};
+  Point3 const gradient{0.11, -0.07, 0.05};
+  Point3 const incoming_direction{1.0, 1.0, 0.0};
+  double const uniform_population = 0.17;
+  Point3 shift{};
+  for (int d = 0; d < 3; ++d) {
+    shift[d] = support.first_moment[d] / support.volume - source_mean[d];
+  }
+  auto const& central = support.central_second_moment;
+  std::array<Point3, 3> const about_source_mean{
+      Point3{central.xx + support.volume * shift[0] * shift[0],
+             central.xy + support.volume * shift[0] * shift[1],
+             central.xz + support.volume * shift[0] * shift[2]},
+      Point3{central.xy + support.volume * shift[1] * shift[0],
+             central.yy + support.volume * shift[1] * shift[1],
+             central.yz + support.volume * shift[1] * shift[2]},
+      Point3{central.xz + support.volume * shift[2] * shift[0],
+             central.yz + support.volume * shift[2] * shift[1],
+             central.zz + support.volume * shift[2] * shift[2]}};
+  std::array<Point3, 3> const analytic_raw{
+      Point3{1.0 / 3.0, 1.0 / 4.0, 1.0 / 4.0},
+      Point3{1.0 / 4.0, 1.0 / 3.0, 1.0 / 4.0},
+      Point3{1.0 / 4.0, 1.0 / 4.0, 1.0 / 3.0}};
+  double population_integral = uniform_population * support.volume;
+  for (int d = 0; d < 3; ++d) {
+    population_integral += support.volume * gradient[d] * shift[d];
+    for (int e = 0; e < 3; ++e) {
+      double const expected = analytic_raw[d][e] -
+                              0.5 * (source_mean[d] + source_mean[e]) +
+                              support.volume * source_mean[d] * source_mean[e];
+      assert(Near(about_source_mean[d][e], expected));
+    }
+  }
+  Point3 weighted_arm{};
+  Point3 analytic_arm{};
+  for (int d = 0; d < 3; ++d) {
+    weighted_arm[d] = uniform_population * support.volume * shift[d] +
+                      (source_mean[d] - body_center[d]) * population_integral;
+    analytic_arm[d] =
+        uniform_population * 0.5 - body_center[d] * population_integral;
+    for (int e = 0; e < 3; ++e) {
+      weighted_arm[d] += about_source_mean[d][e] * gradient[e];
+      analytic_arm[d] +=
+          gradient[e] * (analytic_raw[d][e] - 0.5 * source_mean[e]);
+    }
+  }
+  auto const cross = [](Point3 const& a, Point3 const& b) {
+    return Point3{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                  a[0] * b[1] - a[1] * b[0]};
+  };
+  // Bounceback contributes 2*c*f(r); the wall hit lies along c from r, so
+  // its lever arm gives the same cross product as the source point.
+  Point3 const torque = cross(weighted_arm, incoming_direction);
+  Point3 const analytic_torque = cross(analytic_arm, incoming_direction);
+  for (int d = 0; d < 3; ++d) {
+    assert(Near(2.0 * torque[d], 2.0 * analytic_torque[d]));
+  }
+}
+
 void CheckDetailedBalance(std::vector<Triangle> const& surface) {
   VoxelBox const unit{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
   std::vector<lbm3d::preprocess::ClippedSurfel> surfels;
@@ -307,6 +483,9 @@ int main() {
   CheckReflectedPartition(tilted_partition, {1, 1, 0}, 4);
   CheckReflectedTouchOnly();
   CheckThinReflectedSlab();
+  CheckSecondMomentCubeAndSlabs();
+  CheckSecondMomentReflectedPartition();
+  CheckAffineTorqueMoment();
 
   VoxelBox const unit{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
 

@@ -149,10 +149,7 @@ Polyhedron ClipVolumePlane(Polyhedron const& faces, Point3 const& inward_normal,
   return clipped_faces;
 }
 
-VolumeMoment PolyhedronMeasure(Polyhedron const& faces) {
-  if (faces.empty()) {
-    return {};
-  }
+Point3 PolyhedronInteriorOrigin(Polyhedron const& faces) {
   Point3 const anchor = faces.front().front();
   Point3 mean_offset{};
   std::size_t vertex_count = 0;
@@ -165,7 +162,14 @@ VolumeMoment PolyhedronMeasure(Polyhedron const& faces) {
   for (double& component : mean_offset) {
     component /= static_cast<double>(vertex_count);
   }
-  Point3 const origin = Add(anchor, mean_offset);
+  return Add(anchor, mean_offset);
+}
+
+VolumeMoment PolyhedronMeasure(Polyhedron const& faces) {
+  if (faces.empty()) {
+    return {};
+  }
+  Point3 const origin = PolyhedronInteriorOrigin(faces);
   double signed_volume = 0.0;
   Point3 first_moment{};
   for (auto const& face : faces) {
@@ -188,6 +192,64 @@ VolumeMoment PolyhedronMeasure(Polyhedron const& faces) {
   for (int d = 0; d < 3; ++d) {
     result.centroid[d] = origin[d] + first_moment[d] / signed_volume;
   }
+  return result;
+}
+
+SweptVolumeMoments PolyhedronMoments(Polyhedron const& faces,
+                                     Point3 const& reference) {
+  if (faces.empty()) {
+    return {};
+  }
+  Point3 const origin = PolyhedronInteriorOrigin(faces);
+  Point3 const shift = Subtract(origin, reference);
+  double signed_volume = 0.0;
+  Point3 first_local{};
+  SymmetricSecondMoment second_local;
+  for (auto const& face : faces) {
+    for (std::size_t p = 1; p + 1 < face.size(); ++p) {
+      Point3 const a = Subtract(face[0], origin);
+      Point3 const b = Subtract(face[p], origin);
+      Point3 const c = Subtract(face[p + 1], origin);
+      double const tetra_volume = Dot(a, Cross(b, c)) / 6.0;
+      signed_volume += tetra_volume;
+      Point3 const sum{a[0] + b[0] + c[0], a[1] + b[1] + c[1],
+                       a[2] + b[2] + c[2]};
+      for (int d = 0; d < 3; ++d) {
+        first_local[d] += tetra_volume * sum[d] / 4.0;
+      }
+      auto const second = [&](int i, int j) {
+        return tetra_volume *
+               (sum[i] * sum[j] + a[i] * a[j] + b[i] * b[j] + c[i] * c[j]) /
+               20.0;
+      };
+      second_local.xx += second(0, 0);
+      second_local.xy += second(0, 1);
+      second_local.xz += second(0, 2);
+      second_local.yy += second(1, 1);
+      second_local.yz += second(1, 2);
+      second_local.zz += second(2, 2);
+    }
+  }
+  if (signed_volume == 0.0) {
+    return {};
+  }
+  double const orientation = signed_volume > 0.0 ? 1.0 : -1.0;
+  SweptVolumeMoments result;
+  result.volume = orientation * signed_volume;
+  for (int d = 0; d < 3; ++d) {
+    result.first_moment[d] =
+        orientation * (first_local[d] + signed_volume * shift[d]);
+  }
+  auto const center_second = [&](double local, int i, int j) {
+    return orientation *
+           (local - first_local[i] * first_local[j] / signed_volume);
+  };
+  result.central_second_moment.xx = center_second(second_local.xx, 0, 0);
+  result.central_second_moment.xy = center_second(second_local.xy, 0, 1);
+  result.central_second_moment.xz = center_second(second_local.xz, 0, 2);
+  result.central_second_moment.yy = center_second(second_local.yy, 1, 1);
+  result.central_second_moment.yz = center_second(second_local.yz, 1, 2);
+  result.central_second_moment.zz = center_second(second_local.zz, 2, 2);
   return result;
 }
 
@@ -369,6 +431,14 @@ VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
                                     Point3 const& sweep,
                                     VoxelBox const& voxel) {
   return PolyhedronMeasure(SweptSurfelVoxelPolyhedron(surfel, sweep, voxel));
+}
+
+SweptVolumeMoments SweptSurfelVoxelMoments(ClippedSurfel const& surfel,
+                                           Point3 const& sweep,
+                                           VoxelBox const& source_voxel) {
+  return PolyhedronMoments(
+      SweptSurfelVoxelPolyhedron(surfel, sweep, source_voxel),
+      source_voxel.lower);
 }
 
 VolumeMoment ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel,

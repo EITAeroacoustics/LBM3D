@@ -24,6 +24,21 @@ struct VolumeMoment {
   Point3 centroid{};
 };
 
+struct SymmetricSecondMoment {
+  double xx = 0.0;
+  double xy = 0.0;
+  double xz = 0.0;
+  double yy = 0.0;
+  double yz = 0.0;
+  double zz = 0.0;
+};
+
+struct SweptVolumeMoments {
+  double volume = 0.0;
+  Point3 first_moment{};
+  SymmetricSecondMoment central_second_moment{};
+};
+
 // Preserve the input triangle's orientation. Grid-face facets belong to the
 // voxel on the face's upper side. A zero-area intersection has an empty
 // vertex list; callers check the original surface's validity separately.
@@ -36,6 +51,14 @@ double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
                                VoxelBox const& voxel);
 VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
                                     Point3 const& sweep, VoxelBox const& voxel);
+// Volume and first moment over the source support, where
+// r = position - source_voxel.lower. Its centroid is source_voxel.lower plus
+// first_moment / volume. The six second-moment entries integrate
+// (position - support_centroid)(position - support_centroid)^T. This centered
+// form retains accuracy for very thin supports.
+SweptVolumeMoments SweptSurfelVoxelMoments(ClippedSurfel const& surfel,
+                                           Point3 const& sweep,
+                                           VoxelBox const& source_voxel);
 
 // Source-space volume and centroid of the swept overlap whose reflected
 // endpoints lie in target_voxel. The sweep is -c_q*dt; target cells partition
