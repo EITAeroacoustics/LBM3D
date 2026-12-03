@@ -244,6 +244,17 @@ target_include_directories(lbm3d_surfel_generation_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_compile_options(lbm3d_surfel_generation_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_reflected_target_plan_contract EXCLUDE_FROM_ALL
+    Tests/IBM/reflected_target_plan.cpp
+    Source/Preprocess/ReflectedTargetPlan.cpp
+    Source/Preprocess/SurfelGeneration.cpp
+    Source/Preprocess/SurfelPlan.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_reflected_target_plan_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
+target_compile_options(lbm3d_reflected_target_plan_contract PRIVATE -UNDEBUG)
+
 add_executable(lbm3d_surfel_fluid_cells_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_fluid_cells.cpp
     Source/Preprocess/SurfelFluidCells.cpp
