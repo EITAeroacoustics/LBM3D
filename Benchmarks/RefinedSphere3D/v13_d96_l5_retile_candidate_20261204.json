@@ -24,7 +24,27 @@
     "report_sha256": "e112464f4237d9b7599d944872ce5c8d7484e9fb5d6ab34ddb5589d650eb40da"
   },
   "manifest_sha256": "3f071fddd514f8e432e4a7adace59d0a666f818f882d32fde9685ce1edb34ed2",
-  "cross_layout_field_comparison": "not_assessed: T34 streams by box order",
+  "cross_layout_field_comparison": {
+    "step_zero": {
+      "status": "passed",
+      "physical_coverage_equal_by_level": true,
+      "all_19_stored_components_equal_by_level": true,
+      "box_order_source": "InitialMacros*_H in each case package",
+      "canonical_field_sha256_by_level": [
+        "4825e0676857a3b38204f79bf851789281001ea0fa22786063b9d6e873743449",
+        "7ad19ee80e1a670a3732200ae7505f1ce65847e8ca75460e0a257b0ee2bac022",
+        "c94c2f88fa6b744b1550af34b48220aad4100458ff8805ee2d03a4029f587e03",
+        "c5fc0bfe72fd50e41c0df1d1d88a991199e4f7a52812eb65dc9ebac088ac8920",
+        "c340410d6447f3e8b41b9c4961f822dc80697bdd364ef28e8ad011d822202f2b",
+        "0f3ec9e7e3f66d02c362a3ce6e46656035a75d8311c55f710f21cfa1553958b1"
+      ],
+      "raw_stream_sha256_b32": "17d4bbfed23a1f72c3c8fef426e03f42545dad1c7a84386a90c3c15faae8cacb",
+      "raw_stream_sha256_b64": "229f5ef30d303513a64ab78c6530314cbb7c6edb17ea3f77789bcfbb290fe1ec",
+      "validation_script_sha256": "80b4ac5526ab0467a4581a92669b27b0c3a06cf9e325dd8b3bde9980de59a4d7",
+      "report_sha256": "44b023f0c8d6ee57759c573958ca41e7ad9dd4d36fe4831ef349b30433c6a37e"
+    },
+    "step_ten": "running_after_step_zero_gate"
+  },
   "step_1_2_10_bitwise": {
     "status": "passed",
     "steps": [1, 2, 10],
