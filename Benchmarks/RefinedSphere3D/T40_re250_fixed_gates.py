@@ -20,6 +20,7 @@ CL_STEADY_VECTOR_LIMIT = 0.002
 CD_REFERENCE_RELATIVE_LIMIT = 0.05
 CL_REFERENCE_RELATIVE_LIMIT = 0.10
 ATTACHED_NEGATIVE_VOLUME_LIMIT = 0.01
+PROTOCOL_WINDOWS = ((100.0, 150.0), (150.0, 200.0))
 PROTOCOL = Path(__file__).with_name("ACCEPTANCE.md")
 
 
@@ -64,6 +65,21 @@ def criterion(value: float | None, limit: float, passed: bool | None) -> dict:
     return {"value": value, "limit": limit, "passed": passed}
 
 
+def matches_protocol_final_window(summary: dict) -> bool:
+    window = summary.get("window", {})
+    selected = (window.get("start_tstar"), window.get("end_tstar"))
+    return (
+        selected in PROTOCOL_WINDOWS
+        and math.isclose(
+            finite_number(summary["completed_tstar"], "completed tstar"),
+            selected[1],
+            rel_tol=1.0e-12,
+            abs_tol=1.0e-10,
+        )
+        and window.get("sample_count", 0) >= 2
+    )
+
+
 def assess(t35: dict, near_wall: dict, t35_sha256: str) -> dict:
     matched_hashes = check_link(t35, near_wall, t35_sha256)
     if finite_number(t35["case"]["reynolds"], "Re") != 250.0:
@@ -71,12 +87,7 @@ def assess(t35: dict, near_wall: dict, t35_sha256: str) -> dict:
 
     summary = t35["summary"]
     window = summary.get("window", {})
-    fixed_window = (
-        window.get("start_tstar") == 100.0
-        and window.get("end_tstar") == 150.0
-        and finite_number(summary["completed_tstar"], "completed tstar") >= 150.0
-        and window.get("sample_count", 0) >= 2
-    )
+    fixed_window = matches_protocol_final_window(summary)
     checks = {}
     if fixed_window:
         cd = finite_number(window["cd_mean"], "mean Cd")

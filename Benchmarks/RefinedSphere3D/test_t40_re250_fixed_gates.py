@@ -87,6 +87,29 @@ class Re250FixedGateTest(unittest.TestCase):
             report["checks"]["attached_negative_fluid_volume_fraction"]["passed"]
         )
 
+    def test_protocol_extension_window_is_eligible(self) -> None:
+        trial, wall = trial_and_wall()
+        trial["summary"]["window"]["start_tstar"] = 150.0
+        trial["summary"]["window"]["end_tstar"] = 200.0
+        trial["summary"]["completed_tstar"] = 200.0
+        report = assess(trial, wall, "d" * 64)
+        self.assertEqual(report["status"], "automatic_subset_passed")
+        self.assertTrue(report["window"]["matches_fixed_window"])
+        trial["summary"]["window"]["start_tstar"] = 100.0
+        trial["summary"]["window"]["end_tstar"] = 150.0
+        report = assess(trial, wall, "d" * 64)
+        self.assertEqual(report["status"], "automatic_subset_incomplete")
+        trial["summary"]["completed_tstar"] = 150.0 + 5.0e-11
+        report = assess(trial, wall, "d" * 64)
+        self.assertEqual(report["status"], "automatic_subset_passed")
+        trial["summary"]["completed_tstar"] = 150.01
+        report = assess(trial, wall, "d" * 64)
+        self.assertEqual(report["status"], "automatic_subset_incomplete")
+        trial["summary"]["window"]["start_tstar"] = 125.0
+        trial["summary"]["window"]["end_tstar"] = 175.0
+        report = assess(trial, wall, "d" * 64)
+        self.assertEqual(report["status"], "automatic_subset_incomplete")
+
     def test_vector_steadiness_and_strict_negative_fraction(self) -> None:
         trial, wall = trial_and_wall()
         trial["summary"]["window"]["cl_z_half_window_difference"] = 0.003
