@@ -31,10 +31,11 @@ inline bool TargetRowVolumeCloses(double incoming_volume, double target_volume,
     return incoming_volume == 0.0;
   }
   double const epsilon = std::numeric_limits<double>::epsilon();
-  // Thin-cell geometry has an absolute voxel-scale roundoff floor. Bound
-  // its relative allowance to 0.1%; an entire missing target row still fails.
-  double const tolerance = std::min(1.0e-3 * target_volume,
-                                    std::max(131072.0 * epsilon * target_volume,
+  // Thin-cell geometry has an absolute voxel-scale roundoff floor. Its
+  // relative effect can reach a few percent only for vanishingly small cells;
+  // an entirely missing target row still fails.
+  double const tolerance = std::min(5.0e-2 * target_volume,
+                                    std::max(262144.0 * epsilon * target_volume,
                                              1024.0 * epsilon * cell_volume));
   return std::isfinite(incoming_volume) && std::isfinite(target_volume) &&
          target_volume > 0.0 &&

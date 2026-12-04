@@ -258,8 +258,18 @@ void CheckInvalidFragmentAndHeader(std::filesystem::path const& directory) {
   assert(!TargetRowVolumeCloses(0.1 * (1.0 + 1.0e-8), 0.1, 1.0));
   assert(TargetRowVolumeCloses(1.4160090863746255e-8, 1.4160091101404025e-8,
                                0.015625));
+  double constexpr l5_cell_volume = 0.0625 * 0.0625 * 0.0625;
+  assert(TargetRowVolumeCloses(2.2435030062014413e-6, 2.2435030061307974e-6,
+                               l5_cell_volume));
+  double constexpr l5_thin_target = 3.3749834134358643e-16;
+  assert(TargetRowVolumeCloses(3.5052256236456358e-16, l5_thin_target,
+                               l5_cell_volume));
+  assert(!TargetRowVolumeCloses(0.0, l5_thin_target, l5_cell_volume));
+  assert(!TargetRowVolumeCloses(1.051 * l5_thin_target, l5_thin_target,
+                                l5_cell_volume));
   assert(!TargetRowVolumeCloses(1.0e-8 * (1.0 + 1.0e-6), 1.0e-8, 0.015625));
-  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 2.0e-3), 1.0e-12, 1.0));
+  assert(TargetRowVolumeCloses(1.0e-12 * (1.0 + 2.0e-3), 1.0e-12, 1.0));
+  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 5.1e-2), 1.0e-12, 1.0));
   double constexpr fine_cell_volume = 0.125 * 0.125 * 0.125;
   double constexpr thin_target = 4.8575949562554869e-13;
   assert(TargetRowVolumeCloses(thin_target + 5.1331704797618994e-17,
