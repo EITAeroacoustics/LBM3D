@@ -421,7 +421,14 @@ std::vector<TransportSourceData> MergeTransportSourceFragments(
     for (int d = 0; d < 3; ++d) {
       direct.first_moment[d] -= hit.first_moment[d];
     }
-    double const roundoff = 1.0e-9 * group.fluid.volume;
+    // Independently clipped voxel fragments can differ by voxel-scale
+    // roundoff even when the remaining fluid volume is a very thin sliver.
+    // Bound that allowance by 5e-9 of the actual fluid so a larger missing
+    // route is still rejected.
+    double const roundoff = std::max(
+        1.0e-9 * group.fluid.volume,
+        std::min(16.0 * std::numeric_limits<double>::epsilon() * cell_volume,
+                 5.0e-9 * group.fluid.volume));
     auto largest = std::max_element(
         group.routes.begin(), group.routes.end(),
         [](ReflectedRouteData const& left, ReflectedRouteData const& right) {

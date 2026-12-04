@@ -76,6 +76,78 @@ GradientStencilData Gradient(int x) {
            {{x, 1, 0}, {0.0, 1.0, 0.0}}}};
 }
 
+TransportSourceFragment ThinSource(CellIndex const& source, int q,
+                                   double fluid_volume, double route_volume,
+                                   std::array<double, 3> const& direct_first) {
+  auto fragment = FragmentC();
+  fragment.source_cell = source;
+  fragment.incoming_direction = q;
+  fragment.direct_target_cell = source;
+  fragment.direct_target_cell[0] += q == 1 ? 1 : -1;
+  fragment.fluid.volume = fluid_volume;
+  fragment.reflected.front().target_cell = source;
+  fragment.reflected.front().moment.volume = route_volume;
+  for (int d = 0; d < 3; ++d) {
+    fragment.fluid.first_moment[d] = 0.03125 * fluid_volume;
+    fragment.reflected.front().moment.first_moment[d] =
+        fragment.fluid.first_moment[d] - direct_first[d];
+  }
+  fragment.supports.front().central_second_moment = {};
+  return fragment;
+}
+
+void CheckThinSourceRoundoff() {
+  std::array<double, 3> constexpr cell_size{0.0625, 0.0625, 0.0625};
+  auto const zero_fluid_target = [](CellIndex const&) { return true; };
+  // Observed at L5: a zero-fluid direct target and a source occupying only
+  // 1.38e-12 of its voxel. The residual is 2.69e-9 of the source fluid.
+  auto positive = ThinSource(
+      {1561, 1622, 1566}, 2, 3.3749834133898706e-16,
+      3.3749834133898706e-16 - 9.0884462744905807e-25,
+      {5.6798314895119329e-26, 5.6801396383030349e-26, 5.6794185701318563e-26});
+  auto const merged_positive =
+      MergeTransportSourceFragments({positive}, cell_size, zero_fluid_target);
+  assert(merged_positive.size() == 1);
+  assert(merged_positive.front().targets.size() == 1);
+  assert(merged_positive.front().targets.front().target_cell ==
+         positive.source_cell);
+  assert(merged_positive.front().targets.front().moment.volume ==
+         positive.fluid.volume);
+  assert(merged_positive.front().targets.front().moment.first_moment ==
+         positive.fluid.first_moment);
+
+  // The other observed residual is negative: independently clipped routes
+  // overshoot the same thin source by 1.15e-9 of its fluid volume.
+  auto negative = ThinSource({1622, 1561, 1505}, 2, 3.3749834134356168e-16,
+                             3.3749834173272081e-16,
+                             {-2.4321848199495223e-26, -2.4320529322669307e-26,
+                              -1.6310567162857247e-30});
+  auto const merged_negative =
+      MergeTransportSourceFragments({negative}, cell_size);
+  assert(merged_negative.size() == 1);
+  assert(merged_negative.front().targets.size() == 1);
+  assert(merged_negative.front().targets.front().moment.volume ==
+         negative.fluid.volume);
+  assert(merged_negative.front().targets.front().moment.first_moment ==
+         negative.fluid.first_moment);
+
+  // A route deficit of 1e-8 of fluid exceeds the bounded allowance.
+  positive.reflected.front().moment.volume =
+      positive.fluid.volume * (1.0 - 1.0e-8);
+  for (int d = 0; d < 3; ++d) {
+    positive.reflected.front().moment.first_moment[d] =
+        0.03125 * positive.reflected.front().moment.volume;
+  }
+  bool rejected = false;
+  try {
+    MergeTransportSourceFragments({positive}, cell_size, zero_fluid_target);
+  } catch (std::invalid_argument const& error) {
+    rejected = std::string(error.what()).find("zero-fluid target") !=
+               std::string::npos;
+  }
+  assert(rejected);
+}
+
 void CheckSplitAndRemap(std::filesystem::path const& directory) {
   TransportSourceFragment whole = FragmentA();
   TransportSourceFragment split = FragmentB();
@@ -353,5 +425,6 @@ int main() {
       ("lbm3d_reflected_transport_contract_" + std::to_string(suffix));
   CheckSplitAndRemap(directory);
   CheckInvalidFragmentAndHeader(directory);
+  CheckThinSourceRoundoff();
   std::filesystem::remove_all(directory);
 }
