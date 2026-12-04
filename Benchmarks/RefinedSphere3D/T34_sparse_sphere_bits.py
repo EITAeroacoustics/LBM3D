@@ -148,11 +148,16 @@ def manifest_geometry(
     ):
         raise ValueError("Case input or layout differs from the sphere manifest")
     domain_volume = math.prod(hi - lo for lo, hi in zip(prob_lo, prob_hi))
-    viscosity = speed * diameter / 250.0
-    if domain_volume <= 0.0 or not math.isclose(viscosity, 0.0048, abs_tol=1.0e-15):
-        raise ValueError(
-            "Sphere manifest has invalid domain volume or Re=250 viscosity"
-        )
+    reynolds = manifest["reynolds"]
+    if not math.isfinite(reynolds) or reynolds <= 0.0:
+        raise ValueError("Sphere manifest has invalid Reynolds number")
+    viscosity = speed * diameter / reynolds
+    if domain_volume <= 0.0 or not math.isclose(
+        viscosity,
+        manifest["runtime_viscosity_required"],
+        rel_tol=1.0e-12,
+    ):
+        raise ValueError("Sphere manifest has invalid domain volume or viscosity")
     return domain_volume, viscosity
 
 
