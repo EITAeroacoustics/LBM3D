@@ -1,0 +1,85 @@
+{
+  "status": "baseline_long_running_not_accepted",
+  "recorded_utc": "2026-12-04T03:24:18+00:00",
+  "case": "Re=250 fixed sphere, D=12, U=0.1, six levels, L5 finest cell width 0.0625",
+  "package": "/tmp/lbm3d-p2-v13-d96-l5-rowclose-contract-b32-20261204/package",
+  "package_version": "LBM3D_CASE_V13",
+  "input_sha256": "9e042ec45809c2616bf665d721192d5de564b3434c44e12d993a0aa5f58fc2ac",
+  "layout_sha256": "084c065ad181426de06fad8ece80a82273f2aa706e5b8272306536faf9ece6d1",
+  "package_header_sha256": "4a9e845398556ec61c10c8a66c2d50fcc6ae4d381f1c94f09cc8769bcd7c3a76",
+  "solver_sha256": "f3e25eb1efe1e3443a5dd2a0024d7cc0f4558c1f4505bf7b9a15787d6516abb2",
+  "contract_sha256": "940723a8f2021be213b39a8cb12dfc3c90b4795de4a12f501695ece28b8fb401",
+  "support_audit": {
+    "status": "l5_solver_contract_verified",
+    "coverage_mode": "solver_contract",
+    "level_cells": [
+      1769472,
+      105920,
+      225024,
+      139776,
+      482688,
+      1553920
+    ],
+    "level_boxes": [
+      54,
+      120,
+      228,
+      988,
+      3377,
+      2831
+    ],
+    "weighted_cell_updates_per_coarse_step": 61448064,
+    "l5_sampled_ray_thickness": {
+      "ray_count": 2054,
+      "missing_surface_rays": 0,
+      "sampled_min_inner_cells": 2.5,
+      "sampled_min_outer_cells": 3.75
+    },
+    "report_sha256": "91fbf39b904cb124b59b7e5bf46f0c306c60c3c52280ac01d1925a04fc1308ee"
+  },
+  "short_bitwise": {
+    "steps_0_1_2": {
+      "status": "passed",
+      "runs": 9,
+      "report_sha256": "ef19c7617162d1d644b9d76e4524672dcd17f17ddbf3d0d01a16f0a1c2275883"
+    },
+    "steps_10": {
+      "status": "passed",
+      "runs": 3,
+      "report_sha256": "96bb657bea3fc4db10b46ec875f05d2e62612456193d1bee07ba13c462342c3b"
+    }
+  },
+  "pilot": {
+    "status": "trial_complete",
+    "coarse_steps": 2,
+    "seconds_per_coarse_step": 8.657454329,
+    "timing_warmup_steps": 10,
+    "timing_measured_steps": 50,
+    "projected_9000_step_pure_hours": 21.643635822500002,
+    "center_plane_effective_cells": 35232,
+    "center_plane_sha256": "903b260e53b068333931d82b747875281d780f0d5e91320733a27847c6a3e9f5",
+    "report_sha256": "c30d2ecf1deadeae85bfcd2de96bd354575cfcd79d597581f4f7604a56373f72"
+  },
+  "long_run": {
+    "requested_coarse_steps": 9000,
+    "remote_directory": "/tmp/lbm3d-p2-v13-d96-l5-rowclose-chain-20261204-v4/gates/T35_t150",
+    "state_at_record": "running"
+  },
+  "physical_acceptance": "not_assessed",
+  "preprocess_ab_checks": {
+    "static_source": {
+      "status": "identical",
+      "file_count": 12003,
+      "compared_bytes": 3762748527,
+      "layout_sha256": "f3a1743bf9692c4360e2cd55fcfd067a1c69e9c9b912a1e9ea7e3b0ad67a8cd8",
+      "report_sha256": "e851c00313cc9ce54df156dd23d31b6d942c9b637d8fb221aefc7ae2f2d4e8a8"
+    },
+    "b32_contract": {
+      "status": "identical",
+      "file_count": 10461,
+      "compared_bytes": 3724808624,
+      "layout_sha256": "084c065ad181426de06fad8ece80a82273f2aa706e5b8272306536faf9ece6d1",
+      "report_sha256": "ef61459de35bf37e7c31fc9a2221f8f94a85ea981c7f3810ea6c08477d673a1f"
+    }
+  }
+}
