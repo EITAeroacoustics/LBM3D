@@ -49,6 +49,8 @@ private:
   std::vector<int> m_send_indices;
   std::vector<int> m_send_offsets;
   std::vector<int> m_receive_offsets;
+  std::vector<int> m_send_counts;
+  std::vector<int> m_receive_counts;
   std::vector<int> m_sorted_indices;
   std::vector<double> m_send_masses;
   std::vector<double> m_receive_masses;

@@ -271,14 +271,44 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   }
   m_coarse_gradient_mask.define(shell_boxes, m_shell_mapping, 1, 2);
   FillCoverageMask(m_coarse_gradient_mask, BoxArray(gradient_regions));
-  m_restrict_even_buffer.define(shell_boxes, m_shell_mapping, d3q19::ndir, 0);
-  m_restrict_odd_buffers.resize(d3q19::ndir);
-  for (int q = 1; q < d3q19::ndir; ++q) {
-    BoxArray shifted_boxes = shell_boxes;
-    shifted_boxes.shift(
-        IntVect(AMREX_D_DECL(-d3q19::cx[q], -d3q19::cy[q], -d3q19::cz[q])));
-    m_restrict_odd_buffers[q] =
-        std::make_unique<DistributionFab>(shifted_boxes, m_shell_mapping, 1, 0);
+  m_restrict_shell_values.define(shell_boxes, m_shell_mapping, d3q19::ndir, 0);
+  BoxList restrict_boxes;
+  Vector<int> restrict_owners;
+  std::vector<int> restrict_parent_boxes;
+  for (int parent = 0; parent < parent_boxes.size(); ++parent) {
+    BoxList candidates;
+    for (int shell_index = 0; shell_index < shell_boxes.size(); ++shell_index) {
+      Box const overlap =
+          amrex::grow(shell_boxes[shell_index], 1) & parent_boxes[parent];
+      if (overlap.ok()) {
+        candidates.push_back(overlap);
+      }
+    }
+    for (Box const& region : removeOverlap(candidates)) {
+      restrict_boxes.push_back(region);
+      restrict_owners.push_back(coarse_mapping[parent]);
+      restrict_parent_boxes.push_back(parent);
+    }
+  }
+  m_restrict_parent_values.define(BoxArray(restrict_boxes),
+                                  DistributionMapping(restrict_owners),
+                                  d3q19::ndir, 1);
+  m_restrict_shell_mask.define(m_restrict_parent_values.boxArray(),
+                               m_restrict_parent_values.DistributionMap(), 1,
+                               1);
+  FillCoverageMask(m_restrict_shell_mask, shell_boxes);
+  std::vector<int> local_parent_indices;
+  for (int route_box : m_restrict_parent_values.IndexArray()) {
+    int const parent = restrict_parent_boxes[route_box];
+    int const local_parent = coarse.m_distribution.localindex(parent);
+    AMREX_ALWAYS_ASSERT(local_parent >= 0);
+    local_parent_indices.push_back(local_parent);
+  }
+  m_restrict_parent_local_index.resize(local_parent_indices.size());
+  if (!local_parent_indices.empty()) {
+    Gpu::copy(Gpu::hostToDevice, local_parent_indices.begin(),
+              local_parent_indices.end(),
+              m_restrict_parent_local_index.begin());
   }
   shell_boxes.refine(2);
   m_fine_first.define(shell_boxes, m_shell_mapping, d3q19::ndir, 2);
@@ -606,46 +636,48 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
     }
     return EncodePopulation(volumetric::Coalesce(children), weights[direction]);
   };
-  // Every even AA component has the same shell ownership and can be written
-  // in one launch. The eight-child reduction order for each q is unchanged.
+  // Coalesce every physical direction once on its unshifted shell cell.
+  // The eight-child reduction order for each q is unchanged by AA parity.
+  auto const outputs = m_restrict_shell_values.arrays();
+  ParallelFor(m_restrict_shell_values, [=] AMREX_GPU_DEVICE(int local_box,
+                                                            int i, int j,
+                                                            int k) noexcept {
+    auto const output = outputs[local_box];
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      output(i, j, k, q) = coalesce_population(local_box, i, j, k, q, 0, 0, 0);
+    }
+  });
+  Gpu::streamSynchronize();
   if (!completed_odd) {
-    auto const outputs = m_restrict_even_buffer.arrays();
+    m_coarse.m_distribution.ParallelCopy(m_restrict_shell_values, 0, 0,
+                                         d3q19::ndir, 0, 0);
+  } else {
+    // Gather the narrow shell once onto the actual parent owners, including
+    // one ghost cell for the AA direction shift. Each valid parent slot is
+    // then written by its owning rank.
+    m_restrict_parent_values.ParallelCopy(m_restrict_shell_values, 0, 0,
+                                          d3q19::ndir, 0, 1);
+    auto const received = m_restrict_parent_values.const_arrays();
+    auto const shell_masks = m_restrict_shell_mask.const_arrays();
+    auto const coarse_fields = m_coarse.m_distribution.arrays();
+    int const* parent_local_index = m_restrict_parent_local_index.data();
     ParallelFor(
-        m_restrict_even_buffer,
+        m_restrict_parent_values,
         [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k) noexcept {
-          auto const output = outputs[local_box];
+          auto const source = received[local_box];
+          auto const shell_mask = shell_masks[local_box];
+          auto const destination = coarse_fields[parent_local_index[local_box]];
           for (int q = 0; q < d3q19::ndir; ++q) {
-            output(i, j, k, q) =
-                coalesce_population(local_box, i, j, k, q, 0, 0, 0);
+            int const source_x = i + cx[q];
+            int const source_y = j + cy[q];
+            int const source_z = k + cz[q];
+            if (shell_mask(source_x, source_y, source_z) != 0) {
+              destination(i, j, k, opposite[q]) =
+                  source(source_x, source_y, source_z, q);
+            }
           }
         });
     Gpu::streamSynchronize();
-    m_coarse.m_distribution.ParallelCopy(m_restrict_even_buffer, 0, 0,
-                                         d3q19::ndir, 0, 0);
-  } else {
-    // Odd AA slots are direction-shifted and retain separate copies.
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      IntVect const shift(
-          AMREX_D_DECL(-d3q19::cx[q], -d3q19::cy[q], -d3q19::cz[q]));
-      DistributionFab& source =
-          q == 0 ? m_restrict_even_buffer : *m_restrict_odd_buffers[q];
-      auto const outputs = source.arrays();
-      int const direction = q;
-      ParallelFor(source, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
-                                               int k) noexcept {
-        outputs[local_box](i, j, k, 0) = coalesce_population(
-            local_box, i, j, k, direction, shift[0], shift[1], shift[2]);
-      });
-    }
-    // Every direction reads immutable interface snapshots and writes a
-    // distinct temporary. Wait once, then retain the original q copy order.
-    Gpu::streamSynchronize();
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      DistributionFab& source =
-          q == 0 ? m_restrict_even_buffer : *m_restrict_odd_buffers[q];
-      m_coarse.m_distribution.ParallelCopy(source, 0, m_coarse.m_opposite[q], 1,
-                                           0, 0);
-    }
     m_coarse.m_halo_exchange->BeginFill();
     m_coarse.m_halo_exchange->Finish();
   }

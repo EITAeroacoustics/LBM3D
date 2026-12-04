@@ -191,6 +191,8 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   m_receive_masses.resize(m_receive_offsets.back());
   m_unsorted_masses.resize(m_target_routes.size());
   m_target_masses.resize(m_target_routes.size());
+  m_send_counts = Counts(m_send_offsets, 1);
+  m_receive_counts = Counts(m_receive_offsets, 1);
 }
 
 std::vector<double> const&
@@ -201,11 +203,9 @@ ReflectedTargetRoutes::Route(std::vector<double> const& source_masses) {
   for (std::size_t index = 0; index < m_send_indices.size(); ++index) {
     m_send_masses[index] = source_masses[m_send_indices[index]];
   }
-  auto const send_counts = Counts(m_send_offsets, 1);
-  auto const receive_counts = Counts(m_receive_offsets, 1);
-  MPI_Alltoallv(m_send_masses.data(), send_counts.data(), m_send_offsets.data(),
-                MPI_DOUBLE, m_receive_masses.data(), receive_counts.data(),
-                m_receive_offsets.data(), MPI_DOUBLE,
+  MPI_Alltoallv(m_send_masses.data(), m_send_counts.data(),
+                m_send_offsets.data(), MPI_DOUBLE, m_receive_masses.data(),
+                m_receive_counts.data(), m_receive_offsets.data(), MPI_DOUBLE,
                 amrex::ParallelDescriptor::Communicator());
   std::size_t position = 0;
   for (int index : m_local_indices) {

@@ -57,8 +57,10 @@ private:
   amrex::iMultiFab m_fine_valid_mask;
   std::vector<DirectionalRoute> m_fine_outgoing_routes;
   std::vector<DirectionalRoute> m_fine_incoming_routes;
-  DistributionFab m_restrict_even_buffer;
-  std::vector<std::unique_ptr<DistributionFab>> m_restrict_odd_buffers;
+  DistributionFab m_restrict_shell_values;
+  DistributionFab m_restrict_parent_values;
+  amrex::iMultiFab m_restrict_shell_mask;
+  amrex::Gpu::DeviceVector<int> m_restrict_parent_local_index;
   amrex::DistributionMapping m_shell_mapping;
   int m_coarse_step_before = -1;
   bool m_coarse_completed_odd = false;

@@ -1,0 +1,45 @@
+{
+  "status": "numerical_and_timing_passed",
+  "scope": "Static 2:1 coarse-fine odd-AA restriction; no sphere physical acceptance",
+  "baseline_commit": "995f4fc6721ac0b96698e65200062b6f60d7d083",
+  "build": {
+    "backend": "CUDA 12.2, system Open MPI, AMReX 26.11",
+    "storage": "FP32 rest-equilibrium deviation; FP64 arithmetic",
+    "configuration": "Release, CMAKE_CUDA_FLAGS_RELEASE=-O3 -DNDEBUG, LBM_ENABLE_TEST_HOOKS=ON",
+    "baseline_solver_sha256": "4c255b944320985e7712cfd91d0e8178e40a6d08523a9ca366975f70582c4d33",
+    "timed_candidate_solver_sha256": "b52db87985eb534ebe170491e2b797404fdc039ac87a22d2056667793ff4d1d3",
+    "final_named_candidate_solver_sha256": "ea428e842f970821ade2c4b0e63ed68e3f0c279ebf94fa32585b2935809fbc45"
+  },
+  "numerical_checks": {
+    "small_sphere_v13_header_sha256": "85bba3719078b869cac5ed2274536d1abe29013da0eea1a7b36a862d516ae5e9",
+    "small_sphere_layout_sha256": "1274d1e0efd54877919a44708d24e8ba005bbe976400c162a7c6541d5c89000c",
+    "small_sphere_t34": "0/1/2/10 coarse steps on 1/2/4 ranks: all 12 complete-field byte hashes, fluid masses and final body loads equal to baseline",
+    "sparse_gap_final_build": "1/2/4 ranks: SPARSE_GAP_PASS",
+    "d96_v13_header_sha256": "f81fc781d7febb9ba4dd69610c4ef90e8be23fb930ed0f83471caec884ba67fc",
+    "d96_layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+    "d96_t34_10_steps_4_ranks_field_sha256": "6658ae97e68765d2b02bb6ff50184cdbd73dfe3174f77eb861ca0d02cb6b6212",
+    "d96_t34_10_steps_4_ranks_equal_to_baseline": true
+  },
+  "pure_advance_timing": {
+    "warmup_coarse_steps": 10,
+    "measured_coarse_steps": 50,
+    "diagnostics_during_window": false,
+    "d96_five_levels_four_ranks_seconds_per_coarse_step": {
+      "baseline_then_candidate": [0.5652492779, 0.5294408358],
+      "candidate_then_baseline": [0.5254156862, 0.5683679713],
+      "baseline_median": 0.5668086246,
+      "candidate_median": 0.5274282610,
+      "median_time_reduction_fraction": 0.0694773542
+    },
+    "small_sphere_four_levels_seconds_per_coarse_step": {
+      "one_rank_baseline_candidate": [0.01466424822, 0.01341023808],
+      "two_ranks_baseline_candidate": [0.01501881840, 0.01415132818],
+      "four_ranks_baseline_candidate": [0.01562527966, 0.01434787068]
+    },
+    "d96_arena_allocated_mb_spread_across_ranks": {
+      "baseline": [422, 487],
+      "candidate": [422, 487]
+    }
+  },
+  "review": "The odd-AA coarse restriction now uses one 19-component ParallelCopy to target-owned narrow shell boxes, followed by one GPU slot scatter. The eight-child arithmetic order and single AA slot writer are unchanged. Two paired D96 windows show a positive result; this is a fixed-case timing observation, not a claim about all layouts or weak scaling."
+}
