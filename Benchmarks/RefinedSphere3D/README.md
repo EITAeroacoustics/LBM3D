@@ -69,6 +69,8 @@ V12 通过 `VisMF` 按层分布式写入和读取四分量初态，按实际 Box
 
 `T34_sparse_sphere_bits.py` 默认对已生成的四层或五层 V12／V13 包做 0／1／2／10 粗步、1／2／4 卡整场回归。它通过 FIFO 读取各层有效区的 19 个 AA 存储分量，逐层计算 SHA-256 并比较不同 rank 的结果，同时检查子层步数、流体体积、质量与每步载荷；四层 D48 约 163 MB 的单次字节流只逐次处理，不保存全场文件。可用 `--steps 0 1 2` 先完成短程门槛，随后用 `--steps 10` 补齐余下三组；两份结果共同覆盖默认矩阵。需要另行构建测试目标 `lbm3d_refined_surfel_contract`：
 
+六层案例若只改变 Box 分块，T34 的原始字节流会随 FAB 顺序改变。`T52_layout_field_compare.py <contract> <case-A> <case-B> <output> --steps 0` 从各包 `InitialMacros*_H` 读取真实 BoxArray 顺序，按物理格点重排每层 19 个存储分量后比较覆盖与值；`--steps 10` 可继续核对短程演化。它是跨布局一致性检查，不能替代每个布局自己的 1／2／4 rank T34 门槛或长程物理验收。
+
 ```sh
 python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py \
   /path/to/lbm3d_refined_surfel_contract \
