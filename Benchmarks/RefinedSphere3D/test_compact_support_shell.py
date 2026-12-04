@@ -11,10 +11,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from T38_l4_surface_shell import support_cells  # noqa: E402
+from T38_l4_surface_shell import occupied  # noqa: E402
 from T41_l5_package_support import required_blocks  # noqa: E402
 from T44_compact_support_shell import (  # noqa: E402
     check_reviewed_physics,
     record_fingerprints,
+    retile_level,
     rewritten_inputs,
     source_case,
     support_blocks,
@@ -135,10 +137,27 @@ class CompactSupportShellTest(unittest.TestCase):
         self.assertIn("package.path = /new/package\n", rewritten)
         self.assertIn("refinement.layout_file = /new/layout\n", rewritten)
         self.assertIn("amr.max_grid_size = 32\n", rewritten)
+        resized = rewritten_inputs(
+            source, Path("/new/package"), Path("/new/layout"), 64
+        )
+        self.assertIn("amr.max_grid_size = 64\n", resized)
         with self.assertRaisesRegex(ValueError, "one package and one layout"):
             rewritten_inputs(
                 source + "package.path = /duplicate\n", Path("/p"), Path("/l")
             )
+
+    def test_parent_retile_preserves_all_covered_cells(self) -> None:
+        boxes = [
+            (0, 0, 0, 4, 4, 4),
+            (4, 0, 0, 8, 4, 4),
+            (0, 4, 0, 2, 6, 2),
+        ]
+        merged = retile_level(boxes, 64)
+        self.assertLess(len(merged), len(boxes))
+        self.assertEqual(occupied(merged), occupied(boxes))
+        self.assertTrue(
+            all(max(box[3 + d] - box[d] for d in range(3)) <= 64 for box in merged)
+        )
 
 
 if __name__ == "__main__":

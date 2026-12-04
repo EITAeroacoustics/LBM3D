@@ -285,7 +285,11 @@ python3 -m unittest discover -s Benchmarks/RefinedSphere3D \
 
 `manifest.json` 的状态为 `static_candidate_only`。生成器的几何覆盖和父层守护区静态检查不能代替完成包中的 Surfel、源格、目标格、偶步 AA 槽及梯度邻格检查；这些由 `T41_l5_package_support.py` 在前处理完成后核对。完成包、短程 1／2／4 卡整场一致性和物理载荷验收仍需分别执行。新增 L5 后每粗步加权更新量约为既有 L4 的 `8.83` 倍，因此长程用时须先实测短程吞吐再估算。
 
-`T44_compact_support_shell.py` 可在 **T42 宽壳的 V13 案例包写出 `Complete` 之后**，读取实际切割格、Surfel 支撑、正体积源、直接／反射目标、偶步 AA 槽及梯度邻格。默认 `all_support_buffer` 对每个实际支撑格再缓冲两格；可选 `solver_contract` 仅保留所有必须有效的细格，并只对 C++ `CasePackage` 要求的 Surfel cell 与 support source 做完整三维两格守护。后者更贴近薄壳目标，但**不是球面径向内外总共两格**。两种模式均四格块对齐、递归补齐父层两格，并由清单中的 `coverage_mode` 区分。它只接受固定的 D96 几何、Re=250 验收使用的入口速度 0.1、周期面、出口密度、sponge 和初始扰动设置，并核对包头边界值；黏度由求解器运行输入确定。默认最大盒边 32；`--max-box-edge 64` 仅供静态布局比较。清单保存各层 Surfel 和最细层反射输运记录的文件数及有序聚合 SHA-256，不对初态文件哈希。输出含 `inputs`、`refinement_layout.txt`、`manifest.json` 和**只有网格、没有流场**的中心截面 VTK。薄壳候选命令如下：
+`T44_compact_support_shell.py` 可在 **T42 宽壳的 V13 案例包写出 `Complete` 之后**，读取实际切割格、Surfel 支撑、正体积源、直接／反射目标、偶步 AA 槽及梯度邻格。默认 `all_support_buffer` 对每个实际支撑格再缓冲两格；可选 `solver_contract` 仅保留所有必须有效的细格，并只对 C++ `CasePackage` 要求的 Surfel cell 与 support source 做完整三维两格守护。后者更贴近薄壳目标，但**不是球面径向内外总共两格**。两种模式均四格块对齐、递归补齐父层两格，并由清单中的 `coverage_mode` 区分。它只接受固定的 D96 几何、Re=250 验收使用的入口速度 0.1、周期面、出口密度、sponge 和初始扰动设置，并核对包头边界值；黏度由求解器运行输入确定。默认最大盒边 32；`--max-box-edge 64` 仅供静态布局比较。清单保存各层 Surfel 和最细层反射输运记录的文件数及有序聚合 SHA-256，不对初态文件哈希。输出含 `inputs`、`refinement_layout.txt`、`manifest.json` 和**只有网格、没有流场**的中心截面 VTK。
+
+可选 `--retile-parents --max-box-edge 64` 把 L0～L4 的相邻矩形块重新合并，同时把输入中的 `amr.max_grid_size` 改为 64。该操作保持每层有效格点集合不变，但新的块到 rank 映射仍须经过完成包、T41、T34 和单步计时验证，不能直接替换已运行的 B32 基线。T34 的原始字节流按盒顺序写出，跨布局的总 SHA-256 不能直接比较；T34 的逐位检查只比较同一布局的不同 rank 数。
+
+薄壳候选命令如下：
 
 ```bash
 python3 Benchmarks/RefinedSphere3D/T44_compact_support_shell.py \

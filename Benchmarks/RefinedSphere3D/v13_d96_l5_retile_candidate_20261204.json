@@ -1,0 +1,31 @@
+{
+  "status": "optional_layout_candidate_not_accepted",
+  "case": "Re=250 fixed sphere, D=12, six levels, B64 retiled parent boxes",
+  "source_layout_sha256": "084c065ad181426de06fad8ece80a82273f2aa706e5b8272306536faf9ece6d1",
+  "candidate_layout_sha256": "34feb03baf571169ab1b9cce5d7c11d4d70f3a64b998a2078e13e87864cc35c7",
+  "coverage_mode": "solver_contract",
+  "level_boxes_before": [54, 120, 228, 988, 3377, 2831],
+  "level_boxes_after": [12, 6, 27, 618, 2161, 2301],
+  "level_cells": [1769472, 105920, 225024, 139776, 482688, 1553920],
+  "weighted_cell_updates_per_coarse_step": 61448064,
+  "occupied_cells_equal_at_all_levels": true,
+  "package_version": "LBM3D_CASE_V13",
+  "package_complete": true,
+  "support_audit": {
+    "status": "l5_solver_contract_verified",
+    "sampled_min_inner_cells": 2.5,
+    "sampled_min_outer_cells": 3.75,
+    "report_sha256": "5fe0704e6ea9908ac5943b13ee61952c50be38623c6fcdbb152009466b12631f"
+  },
+  "zero_step_bitwise": {
+    "status": "passed",
+    "ranks": [1, 2, 4],
+    "field_sha256_within_candidate": "229f5ef30d303513a64ab78c6530314cbb7c6edb17ea3f77789bcfbb290fe1ec",
+    "report_sha256": "e112464f4237d9b7599d944872ce5c8d7484e9fb5d6ab34ddb5589d650eb40da"
+  },
+  "manifest_sha256": "3f071fddd514f8e432e4a7adace59d0a666f818f882d32fde9685ce1edb34ed2",
+  "cross_layout_field_comparison": "not_assessed: T34 streams by box order",
+  "step_1_2_10_bitwise": "not_run",
+  "pure_step_performance": "not_run",
+  "physical_acceptance": "not_assessed"
+}

@@ -70,11 +70,15 @@ def input_settings(path: Path) -> dict[str, str]:
     return result
 
 
-def rewritten_inputs(source: str, package: Path, layout: Path) -> str:
+def rewritten_inputs(
+    source: str, package: Path, layout: Path, max_grid_size: int | None = None
+) -> str:
     replacements = {
         "package.path": str(package),
         "refinement.layout_file": str(layout),
     }
+    if max_grid_size is not None:
+        replacements["amr.max_grid_size"] = str(max_grid_size)
     counts = dict.fromkeys(replacements, 0)
     lines = []
     for line in source.splitlines():
@@ -115,6 +119,22 @@ def level_counts(levels: list[list[Box]]) -> list[int]:
         sum(math.prod(box[d + 3] - box[d] for d in range(3)) for box in boxes)
         for boxes in levels
     ]
+
+
+def retile_level(boxes: list[Box], max_box_edge: int) -> list[Box]:
+    """Merge neighboring boxes without changing the level's covered cells."""
+    coordinates = (value for box in boxes for value in box)
+    if any(value % 2 for value in coordinates):
+        raise ValueError("Parent level boxes must be aligned to two cells")
+    edge = 4 if all(value % 4 == 0 for box in boxes for value in box) else 2
+    blocks = {
+        (i, j, k)
+        for x0, y0, z0, x1, y1, z1 in boxes
+        for k in range(z0 // edge, z1 // edge)
+        for j in range(y0 // edge, y1 // edge)
+        for i in range(x0 // edge, x1 // edge)
+    }
+    return merge_blocks(blocks, edge, max_box_edge // edge)
 
 
 def check_reviewed_physics(values: dict[str, str], header: list[str]) -> None:
@@ -207,6 +227,7 @@ def generate(
     output: Path,
     max_box_edge: int = 32,
     coverage_mode: str = "all_support_buffer",
+    retile_parents: bool = False,
 ) -> dict:
     if max_box_edge not in (32, 64):
         raise ValueError("max_box_edge must be 32 or 64")
@@ -239,6 +260,9 @@ def generate(
         added_parent_cells[f"L{child_level - 1}"] = fill_parent_guard(
             levels, child_level
         )
+    parent_box_counts_before = [len(boxes) for boxes in levels[:-1]]
+    if retile_parents:
+        levels[:-1] = [retile_level(boxes, max_box_edge) for boxes in levels[:-1]]
     # Check the selected requirement after merging; the solver-contract mode
     # grows only Surfel cells and their support sources, as CasePackage does.
     required = (
@@ -273,7 +297,7 @@ def generate(
         write_layout_l4(layout, levels)
         plane_counts = center_plane_l4(plane, levels)
     destination_inputs.write_text(
-        rewritten_inputs(inputs.read_text(), output / "package", layout)
+        rewritten_inputs(inputs.read_text(), output / "package", layout, max_box_edge)
     )
     counts = level_counts(levels)
     source_counts = level_counts(source_levels)
@@ -329,6 +353,9 @@ def generate(
         manifest["l5_max_box_edge"] = max_box_edge
         manifest["l5_sampled_ray_thickness"] = thickness
         manifest["l5_interior"] = interior
+    if retile_parents:
+        manifest["parent_box_counts_before"] = parent_box_counts_before
+        manifest["parent_max_box_edge"] = max_box_edge
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
@@ -338,6 +365,7 @@ def main() -> None:
     parser.add_argument("source_package", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--max-box-edge", type=int, choices=(32, 64), default=32)
+    parser.add_argument("--retile-parents", action="store_true")
     parser.add_argument(
         "--coverage-mode", choices=COVERAGE_MODES, default="all_support_buffer"
     )
@@ -349,6 +377,7 @@ def main() -> None:
                 args.output,
                 args.max_box_edge,
                 args.coverage_mode,
+                args.retile_parents,
             ),
             indent=2,
         )
