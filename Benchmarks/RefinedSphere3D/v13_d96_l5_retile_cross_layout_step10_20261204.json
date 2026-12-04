@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "steps": 10,
+  "viscosity": 0.0048,
+  "contract_sha256": "940723a8f2021be213b39a8cb12dfc3c90b4795de4a12f501695ece28b8fb401",
+  "script_sha256": "87fc78fdd0be13427ec048035625a3b658d7682dca54889a990c32b66b41895f",
+  "cases": [
+    {
+      "case": "/tmp/lbm3d-p2-v13-d96-l5-rowclose-contract-b32-20261204",
+      "package": "/tmp/lbm3d-p2-v13-d96-l5-rowclose-contract-b32-20261204/package",
+      "input_sha256": "9e042ec45809c2616bf665d721192d5de564b3434c44e12d993a0aa5f58fc2ac",
+      "layout_sha256": "084c065ad181426de06fad8ece80a82273f2aa706e5b8272306536faf9ece6d1",
+      "package_header_sha256": "4a9e845398556ec61c10c8a66c2d50fcc6ae4d381f1c94f09cc8769bcd7c3a76",
+      "box_order_source": "package InitialMacros*_H",
+      "raw_stream_sha256": "cab340c1b5fd66f8b9dda5ec24246e525ca3a28a905ac71ae43da6810cc62eef",
+      "field_sha256_by_level": [
+        "55739d59fa48b619ad7520ae7168a40d6982a7857fcafa3fa64e690fb8833568",
+        "e1b6e485e9dd414879a655570f20b5756fa723567785316f6b69badc32acae05",
+        "18e6f12c4ecf120942ed28eef2b2eff3d8c86c31040d60c8402d49e20864b889",
+        "7f4ab22eaff21a832e3f19dae3c4569c87cdfad3f8ebdc1e8911a3ac5b49d668",
+        "a6ac391e35d3ba0c8eba75a7826211cc98c02b0a3a167012e4aea4055fa78a82",
+        "8fa7c5dada42bdb27eae6b5a933540f6ce5b2d5cd8c086f76ce5f246aff58587"
+      ],
+      "coverage_sha256_by_level": [
+        "4559f13dc9858a6d92ae97c530a442f6e601158f2987df9c04239d54e8ffcdfe",
+        "940d112b3d212394563e4f16ac6118912b687fa6813eb4e60b91ba77cdf082db",
+        "1041282e1678e5ed2715f623d1ed8f0224afeb215658253d030284079f5caa19",
+        "7c7660e8bf226ac5e80074aad7947dd5ce1d5c3c3bf902545043964859cca653",
+        "7940b2d481008daa46592098b6de195f8a2c4f53529e61a46340303e4fd6fe79",
+        "f5c6657ac009682425a881591895ec8035894ddcfc7ae24c04501550493f1b2b"
+      ]
+    },
+    {
+      "case": "/tmp/lbm3d-p2-v13-d96-l5-rowclose-retiled-b64-static-20261204",
+      "package": "/tmp/lbm3d-p2-v13-d96-l5-rowclose-retiled-b64-static-20261204/package",
+      "input_sha256": "fc3793b505bc3a99486f4c2d1ce8493161c280877c1512fa48ec29b717674135",
+      "layout_sha256": "34feb03baf571169ab1b9cce5d7c11d4d70f3a64b998a2078e13e87864cc35c7",
+      "package_header_sha256": "4f5b4fa562373eaa948ca819e79e89e1e6107aafc6ed6d81dd08c83c70d60cf4",
+      "box_order_source": "package InitialMacros*_H",
+      "raw_stream_sha256": "e39a59cf94495f35c64591b02fb4b0eb9d719db151f17b752d31691ba3ffe8c1",
+      "field_sha256_by_level": [
+        "55739d59fa48b619ad7520ae7168a40d6982a7857fcafa3fa64e690fb8833568",
+        "e1b6e485e9dd414879a655570f20b5756fa723567785316f6b69badc32acae05",
+        "18e6f12c4ecf120942ed28eef2b2eff3d8c86c31040d60c8402d49e20864b889",
+        "7f4ab22eaff21a832e3f19dae3c4569c87cdfad3f8ebdc1e8911a3ac5b49d668",
+        "a6ac391e35d3ba0c8eba75a7826211cc98c02b0a3a167012e4aea4055fa78a82",
+        "8fa7c5dada42bdb27eae6b5a933540f6ce5b2d5cd8c086f76ce5f246aff58587"
+      ],
+      "coverage_sha256_by_level": [
+        "4559f13dc9858a6d92ae97c530a442f6e601158f2987df9c04239d54e8ffcdfe",
+        "940d112b3d212394563e4f16ac6118912b687fa6813eb4e60b91ba77cdf082db",
+        "1041282e1678e5ed2715f623d1ed8f0224afeb215658253d030284079f5caa19",
+        "7c7660e8bf226ac5e80074aad7947dd5ce1d5c3c3bf902545043964859cca653",
+        "7940b2d481008daa46592098b6de195f8a2c4f53529e61a46340303e4fd6fe79",
+        "f5c6657ac009682425a881591895ec8035894ddcfc7ae24c04501550493f1b2b"
+      ]
+    }
+  ],
+  "coverage_equal": true,
+  "field_equal": true
+}

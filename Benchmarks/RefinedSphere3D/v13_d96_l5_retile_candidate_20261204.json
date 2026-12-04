@@ -43,7 +43,23 @@
       "validation_script_sha256": "80b4ac5526ab0467a4581a92669b27b0c3a06cf9e325dd8b3bde9980de59a4d7",
       "report_sha256": "44b023f0c8d6ee57759c573958ca41e7ad9dd4d36fe4831ef349b30433c6a37e"
     },
-    "step_ten": "running_after_step_zero_gate"
+    "step_ten": {
+      "status": "passed",
+      "physical_coverage_equal_by_level": true,
+      "all_19_stored_components_equal_by_level": true,
+      "box_order_source": "InitialMacros*_H in each case package",
+      "canonical_field_sha256_by_level": [
+        "55739d59fa48b619ad7520ae7168a40d6982a7857fcafa3fa64e690fb8833568",
+        "e1b6e485e9dd414879a655570f20b5756fa723567785316f6b69badc32acae05",
+        "18e6f12c4ecf120942ed28eef2b2eff3d8c86c31040d60c8402d49e20864b889",
+        "7f4ab22eaff21a832e3f19dae3c4569c87cdfad3f8ebdc1e8911a3ac5b49d668",
+        "a6ac391e35d3ba0c8eba75a7826211cc98c02b0a3a167012e4aea4055fa78a82",
+        "8fa7c5dada42bdb27eae6b5a933540f6ce5b2d5cd8c086f76ce5f246aff58587"
+      ],
+      "validation_script_sha256": "87fc78fdd0be13427ec048035625a3b658d7682dca54889a990c32b66b41895f",
+      "report_file": "v13_d96_l5_retile_cross_layout_step10_20261204.json",
+      "report_sha256": "ee6c0327f0534a22f9f94f9689ceb02c509eb15abbcc41ee644ae253dac23c44"
+    }
   },
   "step_1_2_10_bitwise": {
     "status": "passed",
