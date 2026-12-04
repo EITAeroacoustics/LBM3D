@@ -25,7 +25,18 @@
   },
   "manifest_sha256": "3f071fddd514f8e432e4a7adace59d0a666f818f882d32fde9685ce1edb34ed2",
   "cross_layout_field_comparison": "not_assessed: T34 streams by box order",
-  "step_1_2_10_bitwise": "not_run",
+  "step_1_2_10_bitwise": {
+    "status": "passed",
+    "steps": [1, 2, 10],
+    "ranks_each_step": [1, 2, 4],
+    "field_bytes_each_run": 325036800,
+    "field_sha256_by_step": {
+      "1": "732bd18ec6b03c7dfe682b7bdcfbc754df91f8063366daa8784a33b40e2abbf7",
+      "2": "2e14243600904fbb4a776e1e6a776950774fbb7b7c78556e3c2d4a0038eca199",
+      "10": "e39a59cf94495f35c64591b02fb4b0eb9d719db151f17b752d31691ba3ffe8c1"
+    },
+    "report_sha256": "bbce6bf02497e55c923cbf3b394d51e9b9bd306e409e8db2566e4eb760af819a"
+  },
   "pure_step_performance": "not_run",
   "physical_acceptance": "not_assessed"
 }
