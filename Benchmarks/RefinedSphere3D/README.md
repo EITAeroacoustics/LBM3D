@@ -133,6 +133,19 @@ python3 Benchmarks/RefinedSphere3D/T48_re300_periodic.py \
   /path/to/new-re300-run/result.json /path/to/re300_diagnostic.json
 ```
 
+完成 T47 或 T48 后，用 `T53_re100_re300_fixed_gates.py` 对照已冻结的
+[Re=100／300 验收口径](RE100_RE300_ACCEPTANCE.md)计算可自动判定的标量门槛，
+并核对诊断文件对应同一次 T35 运行：
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T53_re100_re300_fixed_gates.py \
+  100 /path/to/new-re100-run/result.json /path/to/re100_diagnostic.json \
+  /path/to/re100_fixed_gates.json
+python3 Benchmarks/RefinedSphere3D/T53_re100_re300_fixed_gates.py \
+  300 /path/to/new-re300-run/result.json /path/to/re300_diagnostic.json \
+  /path/to/re300_fixed_gates.json
+```
+
 两项输出的 `diagnostic_complete` 只表示数据足以计算指标；`full_p2_ibm_acceptance=not_assessed`。Re=100 稳态／轴对称性和 Re=300 周期平稳性仍需结合所报告的半窗差、环形偏差、PCA 次轴方差与振幅漂移审查，并完成协议中的网格、球面、界面和外边界敏感性。案例包当前不保存原始 `sphere.radius`、球心和前处理输入摘要；若前处理后改动这些输入，现有包头校验不能证明标称直径与静态球面一致，物理验收必须使用保留原始输入的案例包。
 
 `T37_re250_load_plot.py` 将 T35 的 `loads.csv` 绘为阻力系数及横向升力模长随 `t*` 的诊断曲线；参考线由命令行显式给出，短程曲线不作为物理验收：
