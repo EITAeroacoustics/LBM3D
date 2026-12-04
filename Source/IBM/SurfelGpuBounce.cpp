@@ -17,7 +17,7 @@ constexpr int load_chunk_size = 32;
 SurfelGpuBounce::SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
                                  std::array<double, 3> const& moment_center,
                                  bool collect_loads)
-    : m_collect_loads(collect_loads) {
+    : m_load_buffers_allocated(collect_loads), m_collect_loads(collect_loads) {
   std::vector<DirectionJob> jobs;
   std::vector<double> volumes;
   for (auto const& box : boxes) {
@@ -44,7 +44,7 @@ SurfelGpuBounce::SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
   m_volumes.resize(volumes.size());
   m_samples.resize(volumes.size());
   m_masses.resize(volumes.size());
-  if (m_collect_loads) {
+  if (m_load_buffers_allocated) {
     m_incoming.resize(jobs.size());
     m_outgoing.resize(jobs.size());
     m_load_partials.resize((jobs.size() + load_chunk_size - 1) /
@@ -61,6 +61,13 @@ SurfelGpuBounce::SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, volumes.begin(), volumes.end(),
                      m_volumes.begin());
   }
+}
+
+void SurfelGpuBounce::SetCollectLoads(bool collect_loads) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !collect_loads || m_load_buffers_allocated,
+      "Surfel load buffers were not allocated at construction.");
+  m_collect_loads = collect_loads;
 }
 
 BounceResult
@@ -92,7 +99,7 @@ SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
       outgoing[index] = bounce.outgoing_mass;
     }
   });
-  if (m_collect_loads) {
+  if (collect_loads) {
     auto* partials = m_load_partials.data();
     int const chunk_count = m_load_partials.size();
     amrex::ParallelFor(chunk_count, [=] AMREX_GPU_DEVICE(int chunk) noexcept {
@@ -156,7 +163,7 @@ SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
   }
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_masses.begin(), m_masses.end(),
                    m_host_masses.begin());
-  if (m_collect_loads) {
+  if (collect_loads) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_loads.begin(), m_loads.end(),
                      m_host_loads.begin());
   }
@@ -164,7 +171,7 @@ SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
   for (int index = 0; index < result.contributions.size(); ++index) {
     result.contributions[index].mass = m_host_masses[index];
   }
-  if (m_collect_loads) {
+  if (collect_loads) {
     for (int axis = 0; axis < 3; ++axis) {
       result.body_impulse[axis] = m_host_loads[axis];
       result.body_torque_impulse[axis] = m_host_loads[3 + axis];

@@ -7,6 +7,8 @@
 
 #include <D3Q19.H>
 
+#include <algorithm>
+
 #ifdef BL_USE_TEAM
 #error "LBM3D HaloExchange does not support AMReX MPI teams."
 #endif
@@ -14,6 +16,33 @@
 using namespace amrex;
 
 namespace lbm3d::detail {
+
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+ApplyHaloExchange(HaloExchangeTag const& tag, Long global_index,
+                  Population* buffer, HaloOperation operation) noexcept {
+  Long const cell = global_index - tag.offset;
+  int const i = tag.lo[0] + static_cast<int>(cell % tag.len[0]);
+  int const j = tag.lo[1] + static_cast<int>((cell / tag.len[0]) % tag.len[1]);
+  int const k = tag.lo[2] + static_cast<int>(cell / (tag.len[0] * tag.len[1]));
+  int const q = tag.q;
+  if (operation == HaloOperation::ForwardPack) {
+    buffer[global_index] =
+        tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q);
+  } else if (operation == HaloOperation::ForwardLocal) {
+    tag.dst(i, j, k, q) =
+        tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q);
+  } else if (operation == HaloOperation::ForwardUnpack) {
+    tag.dst(i, j, k, q) = buffer[global_index];
+  } else if (operation == HaloOperation::ReversePack) {
+    buffer[global_index] = tag.dst(i, j, k, q);
+  } else if (operation == HaloOperation::ReverseLocal) {
+    tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q) =
+        tag.dst(i, j, k, q);
+  } else if (operation == HaloOperation::ReverseUnpack) {
+    tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q) =
+        buffer[global_index];
+  }
+}
 
 void LaunchHaloExchange(Long total_cells, Long first_cell, int ntags,
                         HaloExchangeTag const* tags, Population* buffer,
@@ -30,32 +59,24 @@ void LaunchHaloExchange(Long total_cells, Long first_cell, int ntags,
         right = middle;
       }
     }
-    auto const& tag = tags[left];
-    Long const cell = global_index - tag.offset;
-    int const i = tag.lo[0] + static_cast<int>(cell % tag.len[0]);
-    int const j =
-        tag.lo[1] + static_cast<int>((cell / tag.len[0]) % tag.len[1]);
-    int const k =
-        tag.lo[2] + static_cast<int>(cell / (tag.len[0] * tag.len[1]));
-    int const q = tag.q;
-    if (operation == HaloOperation::ForwardPack) {
-      buffer[global_index] =
-          tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q);
-    } else if (operation == HaloOperation::ForwardLocal) {
-      tag.dst(i, j, k, q) =
-          tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q);
-    } else if (operation == HaloOperation::ForwardUnpack) {
-      tag.dst(i, j, k, q) = buffer[global_index];
-    } else if (operation == HaloOperation::ReversePack) {
-      buffer[global_index] = tag.dst(i, j, k, q);
-    } else if (operation == HaloOperation::ReverseLocal) {
-      tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q) =
-          tag.dst(i, j, k, q);
-    } else if (operation == HaloOperation::ReverseUnpack) {
-      tag.src(i + tag.shift[0], j + tag.shift[1], k + tag.shift[2], q) =
-          buffer[global_index];
-    }
+    ApplyHaloExchange(tags[left], global_index, buffer, operation);
   });
+}
+
+void LaunchGroupedHaloExchange(Long group_count,
+                               HaloExchangeGroup const* groups,
+                               HaloExchangeTag const* tags, Population* buffer,
+                               HaloOperation operation) {
+  constexpr int group_size = 128;
+  ParallelFor<group_size>(
+      group_count * group_size, [=] AMREX_GPU_DEVICE(Long index) noexcept {
+        auto const& group = groups[index / group_size];
+        int const in_group = static_cast<int>(index % group_size);
+        if (in_group < group.count) {
+          ApplyHaloExchange(tags[group.tag_index], group.first_cell + in_group,
+                            buffer, operation);
+        }
+      });
 }
 
 } // namespace lbm3d::detail
@@ -115,9 +136,11 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
 
   CheckReverseTargets(plan, f);
 
-  PrepareTags(f, plan.local, plan.local_tags, TagUsage::Local);
-  PrepareTags(f, plan.send, plan.send_tags, TagUsage::Send);
-  PrepareTags(f, plan.recv, plan.recv_tags, TagUsage::Receive);
+  PrepareTags(f, plan.local, plan.local_tags, plan.local_groups,
+              TagUsage::Local);
+  PrepareTags(f, plan.send, plan.send_tags, plan.send_groups, TagUsage::Send);
+  PrepareTags(f, plan.recv, plan.recv_tags, plan.recv_groups,
+              TagUsage::Receive);
   plan.send_count = send_count;
   plan.recv_count = recv_count;
   Print() << "LBM_HALO_EXCHANGE active=1 pattern=aa"
@@ -233,12 +256,15 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
 void HaloExchange::PrepareTags(
     DistributionFab& f, std::vector<Segment> const& segments,
     Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag>& device_tags,
+    Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>& device_groups,
     TagUsage usage) {
   if (segments.empty()) {
     return;
   }
 
   Gpu::HostVector<lbm3d::detail::HaloExchangeTag> host_tags(segments.size());
+  std::vector<lbm3d::detail::HaloExchangeGroup> host_groups;
+  constexpr Long group_size = 128;
   for (std::size_t t = 0; t < segments.size(); ++t) {
     auto const& segment = segments[t];
     auto& tag = host_tags[t];
@@ -257,15 +283,25 @@ void HaloExchange::PrepareTags(
           segment.tag.sbox.smallEnd(d) - segment.tag.dbox.smallEnd(d);
     }
     tag.q = segment.q;
+    Long const cells = segment.box.numPts();
+    for (Long first = 0; first < cells; first += group_size) {
+      host_groups.push_back(
+          {segment.offset + first, static_cast<int>(t),
+           static_cast<int>(std::min(group_size, cells - first))});
+    }
   }
   device_tags.resize(segments.size());
   Gpu::copy(Gpu::hostToDevice, host_tags.begin(), host_tags.end(),
             device_tags.begin());
+  device_groups.resize(host_groups.size());
+  Gpu::copy(Gpu::hostToDevice, host_groups.begin(), host_groups.end(),
+            device_groups.begin());
 }
 
 void HaloExchange::CopySegments(
     std::vector<Segment> const& segments,
     Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const& device_tags,
+    Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup> const& device_groups,
     Population* buffer, HaloOperation operation, bool serial) {
   if (segments.empty()) {
     return;
@@ -279,11 +315,9 @@ void HaloExchange::CopySegments(
       Gpu::streamSynchronize();
     }
   } else {
-    Long const total_cells =
-        segments.back().offset + segments.back().box.numPts();
-    lbm3d::detail::LaunchHaloExchange(total_cells, 0,
-                                      static_cast<int>(segments.size()),
-                                      device_tags.data(), buffer, operation);
+    lbm3d::detail::LaunchGroupedHaloExchange(
+        static_cast<Long>(device_groups.size()), device_groups.data(),
+        device_tags.data(), buffer, operation);
   }
 }
 
@@ -321,7 +355,8 @@ void HaloExchange::Begin(bool reverse) {
   }
 
   CopySegments(
-      outgoing_segments, outgoing_tags, outgoing_buffer.data(),
+      outgoing_segments, outgoing_tags,
+      reverse ? m_plan.recv_groups : m_plan.send_groups, outgoing_buffer.data(),
       reverse ? HaloOperation::ReversePack : HaloOperation::ForwardPack, false);
   // Pack and stage on stream zero. The caller can queue interior collision
   // on other streams before Finish waits for this transfer and posts sends.
@@ -377,17 +412,18 @@ void HaloExchange::Finish(int interior_stream_count) {
     Gpu::streamSynchronize();
   }
   Gpu::Device::resetStreamIndex();
-  CopySegments(m_plan.local, m_plan.local_tags, nullptr,
+  CopySegments(m_plan.local, m_plan.local_tags, m_plan.local_groups, nullptr,
                reverse ? HaloOperation::ReverseLocal
                        : HaloOperation::ForwardLocal,
                reverse ? false : m_plan.serial_local);
   Gpu::streamSynchronizeAll();
   // Local and remote AA destinations may overlap; unpack after local copies.
   Gpu::Device::setStreamIndex(receive_stream);
-  CopySegments(incoming_segments, incoming_tags, incoming_buffer.data(),
-               reverse ? HaloOperation::ReverseUnpack
-                       : HaloOperation::ForwardUnpack,
-               reverse ? false : m_plan.serial_recv);
+  CopySegments(
+      incoming_segments, incoming_tags,
+      reverse ? m_plan.send_groups : m_plan.recv_groups, incoming_buffer.data(),
+      reverse ? HaloOperation::ReverseUnpack : HaloOperation::ForwardUnpack,
+      reverse ? false : m_plan.serial_recv);
   Gpu::Device::resetStreamIndex();
   for (auto& send : m_sends) {
     send.wait();

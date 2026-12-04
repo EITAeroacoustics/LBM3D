@@ -7,7 +7,10 @@
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
+#include <AMReX_ParallelDescriptor.H>
 
+#include <algorithm>
+#include <utility>
 #include <vector>
 
 using namespace amrex;
@@ -199,18 +202,10 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
       "Fine boxes must cover exactly the 2:1 refinement of the coarse "
       "covered cells.");
 
-  BoxList covered;
-  for (int index = 0; index < coarse_covered.size(); ++index) {
-    covered.push_back(coarse_covered[index]);
-  }
-  BoxList parent_coverage;
-  for (int index = 0; index < parent_boxes.size(); ++index) {
-    parent_coverage.push_back(parent_boxes[index]);
-  }
   for (int index = 0; index < coarse_covered.size(); ++index) {
     BoxList outside_parent;
     outside_parent.complementIn(amrex::grow(coarse_covered[index], 2),
-                                parent_coverage);
+                                parent_boxes);
     for (Box const& gap : outside_parent) {
       (void)gap;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -218,16 +213,12 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                  "coarse-fine side.");
     }
   }
-  BoxList fine_coverage;
-  for (int index = 0; index < fine_boxes.size(); ++index) {
-    fine_coverage.push_back(fine_boxes[index]);
-  }
   // Build a disjoint, one-parent-cell shell around every covered component.
   // It includes internal interfaces around coarse islands inside fine shells.
   BoxList shell;
   for (int index = 0; index < coarse_covered.size(); ++index) {
     BoxList outside;
-    outside.complementIn(amrex::grow(coarse_covered[index], 1), covered);
+    outside.complementIn(amrex::grow(coarse_covered[index], 1), coarse_covered);
     for (Box const& segment : outside) {
       BoxList unique;
       unique.complementIn(segment, shell);
@@ -237,7 +228,35 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
     }
   }
   BoxArray shell_boxes(shell);
-  m_shell_mapping = DistributionMapping(shell_boxes);
+  // Keep the shell near the ranks supplying its two 19-component snapshots.
+  DistributionMapping const default_mapping(shell_boxes);
+  Vector<int> shell_owners = default_mapping.ProcessorMap();
+  auto const& coarse_mapping = coarse.m_distribution.DistributionMap();
+  auto const& fine_mapping = fine.m_distribution.DistributionMap();
+  int const rank_count = ParallelDescriptor::NProcs();
+  std::vector<Long> source_cells(rank_count);
+  for (int index = 0; index < shell_boxes.size(); ++index) {
+    std::fill(source_cells.begin(), source_cells.end(), 0);
+    Box const coarse_needed = amrex::grow(shell_boxes[index], 2);
+    for (auto const& intersection : parent_boxes.intersections(coarse_needed)) {
+      source_cells[coarse_mapping[intersection.first]] +=
+          intersection.second.numPts();
+    }
+    Box const fine_needed =
+        amrex::grow(amrex::refine(shell_boxes[index], 2), 2);
+    for (auto const& intersection : fine_boxes.intersections(fine_needed)) {
+      source_cells[fine_mapping[intersection.first]] +=
+          intersection.second.numPts();
+    }
+    int owner = shell_owners[index];
+    for (int rank = 0; rank < rank_count; ++rank) {
+      if (source_cells[rank] > source_cells[owner]) {
+        owner = rank;
+      }
+    }
+    shell_owners[index] = owner;
+  }
+  m_shell_mapping = DistributionMapping(std::move(shell_owners));
   m_coarse_shell.define(shell_boxes, m_shell_mapping, d3q19::ndir, 2);
   m_coarse_valid_mask.define(shell_boxes, m_shell_mapping, 1, 2);
   FillCoverageMask(m_coarse_valid_mask, parent_boxes);
@@ -299,7 +318,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
       Box shifted = fine_boxes[index];
       shifted.shift(shift);
       BoxList outside;
-      outside.complementIn(shifted, fine_coverage);
+      outside.complementIn(shifted, fine_boxes);
       for (Box const& segment : outside) {
         route_boxes.push_back(segment);
         owners.push_back(fine.m_distribution.DistributionMap()[index]);
@@ -432,7 +451,17 @@ void CoarseFineBoundary::FillFineFullStep() {
       auto const fine_state = fine_states[source_local_index[local_box]];
       destination(i, j, k, 0) = fine_state(i, j, k, direction);
     });
-    Gpu::streamSynchronize();
+  }
+  // All outgoing route kernels read only the completed fine distribution and
+  // write separate direction buffers. Finish them before ParallelCopy reads
+  // those buffers, then preserve the original direction order of the copies.
+  Gpu::streamSynchronize();
+  for (int q = 1; q < d3q19::ndir; ++q) {
+    auto const& route = m_fine_outgoing_routes[q];
+    if (route.source_box_index.empty()) {
+      continue;
+    }
+    DistributionFab& outgoing = *route.buffer;
     m_fine_second.ParallelCopy(outgoing, 0, q, 1, 0, 0);
   }
   m_full_step_saved = true;
@@ -491,7 +520,17 @@ void CoarseFineBoundary::FillFineFullStep() {
       destination(i, j, k, 0) =
           EncodePopulation(fine_population, weights[direction]);
     });
-    Gpu::streamSynchronize();
+  }
+  // Incoming route kernels read only the coarse snapshot and first fine
+  // snapshot; each writes its own direction buffer. Copy after all producers
+  // finish so subsequent copies cannot affect any pending producer.
+  Gpu::streamSynchronize();
+  for (int q = 1; q < d3q19::ndir; ++q) {
+    auto const& route = m_fine_incoming_routes[q];
+    if (route.source_box_index.empty()) {
+      continue;
+    }
+    DistributionFab& incoming = *route.buffer;
     m_fine.m_distribution.ParallelCopy(incoming, 0, q, 1, 0, 0);
   }
 }
@@ -512,87 +551,101 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
   auto const first_states = m_fine_first.const_arrays();
   auto const second_states = m_fine_second.const_arrays();
   auto const fine_valid_masks = m_fine_valid_mask.const_arrays();
-  // Even AA storage uses the same unshifted shell for every q. Preserve the
-  // per-q kernel order, then copy all components to the coarse state once.
-  // Odd AA slots are direction-shifted and retain separate copies.
-  for (int q = 0; q < d3q19::ndir; ++q) {
-    IntVect shift(0);
-    if (completed_odd) {
-      shift =
-          IntVect(AMREX_D_DECL(-d3q19::cx[q], -d3q19::cy[q], -d3q19::cz[q]));
-    }
-    DistributionFab& source = completed_odd && q != 0
-                                  ? *m_restrict_odd_buffers[q]
-                                  : m_restrict_even_buffer;
-    int const output_component = completed_odd ? 0 : q;
-    auto const outputs = source.arrays();
-    int const direction = q;
-    ParallelFor(source, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
-                                             int k) noexcept {
-      auto const output = outputs[local_box];
-      auto const coarse_state = coarse_states[local_box];
-      auto const coarse_valid_mask = coarse_valid_masks[local_box];
-      auto const coarse_donor_mask = coarse_donor_masks[local_box];
-      auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
-      auto const first = first_states[local_box];
-      auto const second = second_states[local_box];
-      auto const fine_valid_mask = fine_valid_masks[local_box];
-      Box const coarse_mask_box(coarse_donor_mask);
-      Box const fine_mask_box(fine_valid_mask);
-      int const target_x = i - shift[0];
-      int const target_y = j - shift[1];
-      int const target_z = k - shift[2];
-      Real children[8];
-      for (int child = 0; child < 8; ++child) {
-        int const fine_x = 2 * target_x + (child & 1);
-        int const fine_y = 2 * target_y + ((child >> 1) & 1);
-        int const fine_z = 2 * target_z + ((child >> 2) & 1);
-        IntVect const half_source(AMREX_D_DECL(fine_x - cx[direction],
-                                               fine_y - cy[direction],
-                                               fine_z - cz[direction]));
-        if (fine_mask_box.contains(half_source) &&
-            fine_valid_mask(half_source[0], half_source[1], half_source[2]) !=
-                0) {
-          children[child] = DecodePopulation(
-              second(fine_x, fine_y, fine_z, direction), weights[direction]);
-          continue;
-        }
-        IntVect const initial_source(AMREX_D_DECL(fine_x - 2 * cx[direction],
-                                                  fine_y - 2 * cy[direction],
-                                                  fine_z - 2 * cz[direction]));
-        if (fine_mask_box.contains(initial_source) &&
-            fine_valid_mask(initial_source[0], initial_source[1],
-                            initial_source[2]) != 0) {
-          children[child] =
-              DecodePopulation(first(initial_source[0], initial_source[1],
-                                     initial_source[2], opposite[direction]),
-                               weights[direction]);
-          continue;
-        }
-        int const source_x = CoarseIndex(initial_source[0]);
-        int const source_y = CoarseIndex(initial_source[1]);
-        int const source_z = CoarseIndex(initial_source[2]);
-        children[child] = ExplodeCoarseOutgoing(
-            coarse_state, coarse_valid_mask, coarse_donor_mask,
-            coarse_gradient_mask, coarse_mask_box, source_x, source_y, source_z,
-            direction, ChildIndex(initial_source[0]),
-            ChildIndex(initial_source[1]), ChildIndex(initial_source[2]),
-            completed_odd, weights, cx, cy, cz, opposite);
+  auto coalesce_population =
+      [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k, int direction,
+                           int shift_x, int shift_y,
+                           int shift_z) noexcept -> Population {
+    auto const coarse_state = coarse_states[local_box];
+    auto const coarse_valid_mask = coarse_valid_masks[local_box];
+    auto const coarse_donor_mask = coarse_donor_masks[local_box];
+    auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
+    auto const first = first_states[local_box];
+    auto const second = second_states[local_box];
+    auto const fine_valid_mask = fine_valid_masks[local_box];
+    Box const coarse_mask_box(coarse_donor_mask);
+    Box const fine_mask_box(fine_valid_mask);
+    int const target_x = i - shift_x;
+    int const target_y = j - shift_y;
+    int const target_z = k - shift_z;
+    Real children[8];
+    for (int child = 0; child < 8; ++child) {
+      int const fine_x = 2 * target_x + (child & 1);
+      int const fine_y = 2 * target_y + ((child >> 1) & 1);
+      int const fine_z = 2 * target_z + ((child >> 2) & 1);
+      IntVect const half_source(AMREX_D_DECL(fine_x - cx[direction],
+                                             fine_y - cy[direction],
+                                             fine_z - cz[direction]));
+      if (fine_mask_box.contains(half_source) &&
+          fine_valid_mask(half_source[0], half_source[1], half_source[2]) !=
+              0) {
+        children[child] = DecodePopulation(
+            second(fine_x, fine_y, fine_z, direction), weights[direction]);
+        continue;
       }
-      output(i, j, k, output_component) =
-          EncodePopulation(volumetric::Coalesce(children), weights[direction]);
-    });
+      IntVect const initial_source(AMREX_D_DECL(fine_x - 2 * cx[direction],
+                                                fine_y - 2 * cy[direction],
+                                                fine_z - 2 * cz[direction]));
+      if (fine_mask_box.contains(initial_source) &&
+          fine_valid_mask(initial_source[0], initial_source[1],
+                          initial_source[2]) != 0) {
+        children[child] =
+            DecodePopulation(first(initial_source[0], initial_source[1],
+                                   initial_source[2], opposite[direction]),
+                             weights[direction]);
+        continue;
+      }
+      int const source_x = CoarseIndex(initial_source[0]);
+      int const source_y = CoarseIndex(initial_source[1]);
+      int const source_z = CoarseIndex(initial_source[2]);
+      children[child] = ExplodeCoarseOutgoing(
+          coarse_state, coarse_valid_mask, coarse_donor_mask,
+          coarse_gradient_mask, coarse_mask_box, source_x, source_y, source_z,
+          direction, ChildIndex(initial_source[0]),
+          ChildIndex(initial_source[1]), ChildIndex(initial_source[2]),
+          completed_odd, weights, cx, cy, cz, opposite);
+    }
+    return EncodePopulation(volumetric::Coalesce(children), weights[direction]);
+  };
+  // Every even AA component has the same shell ownership and can be written
+  // in one launch. The eight-child reduction order for each q is unchanged.
+  if (!completed_odd) {
+    auto const outputs = m_restrict_even_buffer.arrays();
+    ParallelFor(
+        m_restrict_even_buffer,
+        [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k) noexcept {
+          auto const output = outputs[local_box];
+          for (int q = 0; q < d3q19::ndir; ++q) {
+            output(i, j, k, q) =
+                coalesce_population(local_box, i, j, k, q, 0, 0, 0);
+          }
+        });
     Gpu::streamSynchronize();
-    if (completed_odd) {
+    m_coarse.m_distribution.ParallelCopy(m_restrict_even_buffer, 0, 0,
+                                         d3q19::ndir, 0, 0);
+  } else {
+    // Odd AA slots are direction-shifted and retain separate copies.
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      IntVect const shift(
+          AMREX_D_DECL(-d3q19::cx[q], -d3q19::cy[q], -d3q19::cz[q]));
+      DistributionFab& source =
+          q == 0 ? m_restrict_even_buffer : *m_restrict_odd_buffers[q];
+      auto const outputs = source.arrays();
+      int const direction = q;
+      ParallelFor(source, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
+                                               int k) noexcept {
+        outputs[local_box](i, j, k, 0) = coalesce_population(
+            local_box, i, j, k, direction, shift[0], shift[1], shift[2]);
+      });
+    }
+    // Every direction reads immutable interface snapshots and writes a
+    // distinct temporary. Wait once, then retain the original q copy order.
+    Gpu::streamSynchronize();
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      DistributionFab& source =
+          q == 0 ? m_restrict_even_buffer : *m_restrict_odd_buffers[q];
       m_coarse.m_distribution.ParallelCopy(source, 0, m_coarse.m_opposite[q], 1,
                                            0, 0);
     }
-  }
-  if (!completed_odd) {
-    m_coarse.m_distribution.ParallelCopy(m_restrict_even_buffer, 0, 0,
-                                         d3q19::ndir, 0, 0);
-  }
-  if (completed_odd) {
     m_coarse.m_halo_exchange->BeginFill();
     m_coarse.m_halo_exchange->Finish();
   }

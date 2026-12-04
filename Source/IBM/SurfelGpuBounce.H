@@ -25,6 +25,7 @@ public:
                   bool collect_loads = true);
 
   BounceResult Compute(std::vector<SurfelSample> const& samples);
+  void SetCollectLoads(bool collect_loads);
 
   // Trivially copyable device plan record.
   struct DirectionJob {
@@ -37,6 +38,7 @@ public:
   };
 
 private:
+  bool m_load_buffers_allocated;
   bool m_collect_loads;
   std::vector<BounceContribution> m_contributions;
   amrex::Gpu::DeviceVector<DirectionJob> m_jobs;

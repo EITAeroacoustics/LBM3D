@@ -32,6 +32,7 @@ public:
   // CUDA extended lambdas require their device record type to be accessible.
   struct SlotJob {
     case_io::CellIndex slot_cell{};
+    int local_box = 0;
     int slot_component = 0;
     int first_route = 0;
     int end_route = 0;
@@ -42,7 +43,6 @@ public:
   };
 
 private:
-  std::vector<int> m_box_offsets;
   std::vector<std::pair<int, int>> m_implicit_requests;
   std::size_t m_sample_count = 0;
   amrex::Gpu::PinnedVector<double> m_host_implicit_values;

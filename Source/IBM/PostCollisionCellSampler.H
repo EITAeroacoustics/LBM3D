@@ -32,16 +32,11 @@ public:
               std::vector<PostCollisionCellValues>& values);
 
 private:
-  struct BoxBatch {
-    int offset = 0;
-    int count = 0;
-  };
-
   DistributionFab const& m_distribution;
   std::vector<std::array<int, 3>> m_cells;
-  std::vector<BoxBatch> m_batches;
   std::vector<std::size_t> m_sorted_positions;
   amrex::Gpu::DeviceVector<std::array<int, 3>> m_device_cells;
+  amrex::Gpu::DeviceVector<int> m_device_local_boxes;
   amrex::Gpu::DeviceVector<PostCollisionCellValues> m_device_values;
   amrex::Gpu::PinnedVector<PostCollisionCellValues> m_host_values;
 };

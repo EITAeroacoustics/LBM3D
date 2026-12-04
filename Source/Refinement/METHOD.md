@@ -147,14 +147,24 @@ step; only the active fine patch collides. Coarse donor snapshots, fine
 outgoing staging, and incoming routes now use only this outer interface shell.
 Their storage grows with patch surface area; the active 19-component fine
 distribution still grows with patch volume. Directional one-component route
-buffers are allocated once per interface and reused each step; this changes
-neither the GPU kernel order nor the AA storage values.
+buffers are allocated once per interface and reused each step. Independent
+direction buffers are produced before one GPU synchronization, then copied in
+their original direction order; AA storage values are unchanged.
+
+The shell owner is chosen from the ranks that supply its coarse and fine
+19-component snapshots. For each shell box, the plan counts source valid
+cells inside the two-cell snapshot reach and selects the rank with the most
+cells; ties keep AMReX's default SFC owner. This uses the actual level
+mapping and applies to any partition direction. The shell geometry and AA
+slots do not change. During plan construction, coverage differences use the
+existing `BoxArray` objects instead of rebuilding them for each box.
 
 On a coarse step that completes in even AA storage, all 19 restricted
-directions target the same unshifted shell layout. The kernels retain their
-direction order and synchronize as before, then copy the 19-component shell
-to the coarse level once. Odd AA restriction retains its per-direction copies
-because each destination is shifted by that direction.
+directions target the same unshifted shell layout. One GPU kernel evaluates
+each direction in its original order for every shell cell, then copies the
+19-component shell to the coarse level once. Odd AA restriction keeps its
+direction-specific buffers and copies because each destination is shifted by
+that direction; all buffers are produced before one synchronization.
 
 The coarse shell has two ghost cells. During the half step, each coarse donor
 lies in its shell box, so the current one-neighbor gradient and AA slot shift

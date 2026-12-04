@@ -291,6 +291,11 @@ SurfelCorrection::AccumulatedLocalBodyTorqueImpulse() const {
   return m_impl->accumulated_body_torque_impulse;
 }
 
+void SurfelCorrection::SetCollectLoads(bool collect_loads) {
+  m_impl->gpu_bounce->SetCollectLoads(collect_loads);
+  m_impl->collect_loads = collect_loads;
+}
+
 void SurfelCorrection::ResetAccumulatedLoad() {
   m_impl->accumulated_body_impulse = {};
   m_impl->accumulated_body_torque_impulse = {};

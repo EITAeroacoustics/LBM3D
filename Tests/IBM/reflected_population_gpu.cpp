@@ -277,13 +277,17 @@ void CheckOrderAndBadInputs() {
   auto bad_values = StepValues(cells, 0);
   bad_values[0].populations[incoming_direction] = -0.01;
   bool rejected = false;
-  try {
-    (void)ordered.Compute(bad_values);
-  } catch (std::runtime_error const&) {
-    rejected = true;
-  }
-  if (!rejected) {
-    throw std::runtime_error("Negative postcollision population was accepted.");
+  for (bool include_source_masses : {true, false}) {
+    rejected = false;
+    try {
+      (void)ordered.Compute(bad_values, include_source_masses);
+    } catch (std::runtime_error const&) {
+      rejected = true;
+    }
+    if (!rejected) {
+      throw std::runtime_error(
+          "Negative postcollision population was accepted.");
+    }
   }
 
   auto missing_route = sources[1];
@@ -326,7 +330,11 @@ void CheckBodyLoad() {
       cell.populations[incoming_direction] = 1.0;
     }
     lbm3d::ibm::ReflectedPopulationGpu gpu(sources, gradients, cells);
-    (void)gpu.Compute(values);
+    auto const transport = gpu.Compute(values, false);
+    if (transport.route_masses.size() != gpu.Routes().size() ||
+        !transport.source_masses.empty()) {
+      throw std::runtime_error("Compact reflected GPU output mismatch.");
+    }
     auto const load = gpu.ReduceBodyLoad(geometry, center);
     CheckNear(load.impulse[0], count / 3.0, count);
     CheckNear(load.impulse[1], count / 3.0, count);

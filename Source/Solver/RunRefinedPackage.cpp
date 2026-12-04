@@ -229,6 +229,14 @@ void RunRefinedPackage(std::string const& directory,
                  << " levels=" << level_count
                  << " level_cells=" << cell_counts.str()
                  << " ratio=2 nu=" << parameters.nu << '\n';
+  auto set_collect_loads = [&](bool enabled) {
+    if (reflected_correction) {
+      reflected_correction->SetCollectLoads(enabled);
+    } else if (surfel_correction) {
+      surfel_correction->SetCollectLoads(enabled);
+    }
+  };
+  set_collect_loads(load_interval == 1);
   driver.Run(
       [&](RefinedDriver const&) {
         if (diagnostics.ObservesSteps()) {
@@ -267,6 +275,8 @@ void RunRefinedPackage(std::string const& directory,
           } else {
             surfel_correction->ResetAccumulatedLoad();
           }
+          set_collect_loads(load_interval > 0 &&
+                            step % load_interval == load_interval - 1);
         }
       },
       reflected_correction

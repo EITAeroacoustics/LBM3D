@@ -7,7 +7,6 @@
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
-#include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -33,6 +32,12 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     cell_indices.emplace(sample_cells[index], static_cast<int>(index));
   }
   std::map<std::pair<int, int>, int> implicit_indices;
+  std::vector<int> local_box_for_global(boxes.size(), -1);
+  auto const& local_indices = distribution.IndexArray();
+  for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
+       ++local_box) {
+    local_box_for_global[local_indices[local_box]] = local_box;
+  }
   std::vector<std::vector<SlotJob>> by_box(boxes.size());
   for (auto const& row : rows.Rows()) {
     if (row.target_volume == 0.0) {
@@ -49,6 +54,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
         "Reflected target row must own one valid AA slot and route range.");
     SlotJob job;
     job.slot_cell = row.slot_cell;
+    job.local_box = local_box_for_global[intersections.front().first];
     job.slot_component = row.slot_component;
     job.first_route = row.first_route;
     job.end_route = row.end_route;
@@ -69,11 +75,9 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     }
     by_box[intersections.front().first].push_back(job);
   }
-  m_box_offsets.resize(boxes.size() + 1);
   std::vector<SlotJob> ordered;
   for (std::size_t box = 0; box < boxes.size(); ++box) {
     ordered.insert(ordered.end(), by_box[box].begin(), by_box[box].end());
-    m_box_offsets[box + 1] = static_cast<int>(ordered.size());
   }
   m_jobs.resize(ordered.size());
   m_route_masses.resize(route_count);
@@ -112,15 +116,11 @@ void ReflectedTargetWriter::Apply(DistributionFab& state) const {
   auto const* jobs = m_jobs.data();
   auto const* route_masses = m_route_masses.data();
   auto const* implicit_values = m_implicit_values.data();
-  for (amrex::MFIter mfi(state, false); mfi.isValid(); ++mfi) {
-    int const begin = m_box_offsets[mfi.index()];
-    int const count = m_box_offsets[mfi.index() + 1] - begin;
-    if (count == 0) {
-      continue;
-    }
-    auto const field = state[mfi].array();
+  int const count = static_cast<int>(m_jobs.size());
+  if (count != 0) {
+    auto const fields = state.arrays();
     amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
-      SlotJob const& job = jobs[begin + index];
+      SlotJob const& job = jobs[index];
       double mass = 0.0;
       if (job.implicit_sample_index >= 0) {
         mass = job.implicit_volume * implicit_values[job.implicit_sample_index];
@@ -128,8 +128,8 @@ void ReflectedTargetWriter::Apply(DistributionFab& state) const {
       for (int route = job.first_route; route < job.end_route; ++route) {
         mass += route_masses[route];
       }
-      field(job.slot_cell[0], job.slot_cell[1], job.slot_cell[2],
-            job.slot_component) =
+      fields[job.local_box](job.slot_cell[0], job.slot_cell[1],
+                            job.slot_cell[2], job.slot_component) =
           EncodePopulation(mass / job.target_volume, job.rest_weight);
     });
   }

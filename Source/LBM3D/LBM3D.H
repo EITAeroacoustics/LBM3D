@@ -1,8 +1,10 @@
 #ifndef LBM3D_H_
 #define LBM3D_H_
 
+#include <array>
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <AMReX_AmrMesh.H>
 #include <AMReX_GpuContainers.H>
@@ -14,6 +16,23 @@
 #include "CaseDefinition.H"
 
 namespace lbm3d {
+
+namespace detail {
+
+// One 128-thread group in a local FAB. Full-box and Halo dependency groups
+// are constructed once for the active AA path.
+struct AACellGroup {
+  int local_box;
+  int first_cell;
+  int cell_count;
+  int lo_x;
+  int lo_y;
+  int lo_z;
+  int nx;
+  int ny;
+};
+
+} // namespace detail
 
 class HaloExchange;
 class WallBoundary;
@@ -58,6 +77,8 @@ private:
   void AdvanceAA(PopulationStepCorrection* correction);
   void ValidateInitialState() const;
   void DefineState();
+  void BuildAACellGroups();
+  void BuildAARegionGroups(int interior_stream_count);
 
   InitialCondition m_initial_condition;
   amrex::Geometry m_geometry;
@@ -73,6 +94,13 @@ private:
   amrex::Real m_dt;
   amrex::Real m_tau;
   DistributionFab m_distribution;
+  amrex::Gpu::DeviceVector<detail::AACellGroup> m_aa_cell_groups;
+  bool m_aa_groups_built = false;
+  std::array<amrex::Gpu::DeviceVector<detail::AACellGroup>, 2>
+      m_aa_remote_groups;
+  std::array<std::vector<amrex::Gpu::DeviceVector<detail::AACellGroup>>, 2>
+      m_aa_after_groups;
+  bool m_aa_region_groups_built = false;
   amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;
   amrex::Gpu::DeviceVector<int> m_cx_device;
   amrex::Gpu::DeviceVector<int> m_cy_device;

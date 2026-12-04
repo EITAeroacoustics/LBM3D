@@ -3,7 +3,9 @@
 #include <D3Q19.H>
 
 #include <AMReX_Gpu.H>
+#include <AMReX_GpuAtomic.H>
 #include <AMReX_GpuLaunch.H>
+#include <AMReX_Math.H>
 
 #include <algorithm>
 #include <cmath>
@@ -185,18 +187,20 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   m_route_masses.resize(routes.size());
   m_source_masses.resize(jobs.size());
   m_status.resize(jobs.size());
+  m_first_failure.resize(1);
   m_load_partials.resize((jobs.size() + load_chunk_size - 1) / load_chunk_size);
   if (!jobs.empty()) {
     m_load_total.resize(1);
     m_host_load.resize(1);
   }
   m_host_route_masses.resize(routes.size());
-  m_host_source_masses.resize(jobs.size());
-  m_host_status.resize(jobs.size());
+  m_host_first_failure.resize(1);
+  m_host_failure_reason.resize(1);
 }
 
 ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
-    std::vector<PostCollisionCellValues> const& values) {
+    std::vector<PostCollisionCellValues> const& values,
+    bool include_source_masses) {
   if (values.size() != m_cell_count) {
     throw std::invalid_argument(
         "Reflected population values do not match the sample cell list.");
@@ -215,7 +219,11 @@ ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
   auto* route_masses = m_route_masses.data();
   auto* source_masses = m_source_masses.data();
   auto* status = m_status.data();
+  auto* first_failure = m_first_failure.data();
   int const source_count = CheckedCount(m_jobs.size());
+  m_host_first_failure[0] = source_count;
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_host_first_failure.begin(),
+                   m_host_first_failure.end(), m_first_failure.begin());
   amrex::ParallelFor(source_count, [=] AMREX_GPU_DEVICE(
                                        int source_index) noexcept {
     SourceJob const& job = jobs[source_index];
@@ -223,6 +231,7 @@ ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
     double const mean = samples[job.cell_index].populations[q];
     if (!(mean >= 0.0)) {
       status[source_index] = 1;
+      amrex::Gpu::Atomic::Min(first_failure, source_index);
       return;
     }
     double slope[3];
@@ -236,6 +245,7 @@ ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
       double const value = samples[neighbor.cell_index].populations[q];
       if (!(value >= 0.0)) {
         status[source_index] = 1;
+        amrex::Gpu::Atomic::Min(first_failure, source_index);
         return;
       }
       for (int axis = 0; axis < 3; ++axis) {
@@ -269,6 +279,7 @@ ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
       double const mass = route.volume * mean + limiter * correction;
       if (!(mass >= 0.0)) {
         status[source_index] = 2;
+        amrex::Gpu::Atomic::Min(first_failure, source_index);
         return;
       }
       route_masses[job.first_route + index] = mass;
@@ -297,52 +308,64 @@ ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
       output.reflected_first_mass_moment[axis] = first_mass_moment;
     }
     source_masses[source_index] = output;
-    status[source_index] = 0;
+    if (!amrex::Math::isfinite(output.source_mass) ||
+        !amrex::Math::isfinite(output.reflected_mass) ||
+        output.reflected_mass < 0.0) {
+      status[source_index] = 3;
+      amrex::Gpu::Atomic::Min(first_failure, source_index);
+      return;
+    }
+    for (double const moment : output.reflected_first_mass_moment) {
+      if (!amrex::Math::isfinite(moment)) {
+        status[source_index] = 4;
+        amrex::Gpu::Atomic::Min(first_failure, source_index);
+        return;
+      }
+    }
+    double routed_mass = 0.0;
+    for (int route = job.first_route; route < job.first_route + job.route_count;
+         ++route) {
+      routed_mass += route_masses[route];
+    }
+    double const tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+                             (job.route_count + 1) * output.source_mass;
+    if (::fabs(routed_mass - output.source_mass) > tolerance) {
+      status[source_index] = 5;
+      amrex::Gpu::Atomic::Min(first_failure, source_index);
+    }
   });
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_route_masses.begin(),
                    m_route_masses.end(), m_host_route_masses.begin());
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_source_masses.begin(),
-                   m_source_masses.end(), m_host_source_masses.begin());
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_status.begin(), m_status.end(),
-                   m_host_status.begin());
+  if (include_source_masses) {
+    m_host_source_masses.resize(m_source_masses.size());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_source_masses.begin(),
+                     m_source_masses.end(), m_host_source_masses.begin());
+  }
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_first_failure.begin(),
+                   m_first_failure.end(), m_host_first_failure.begin());
   amrex::Gpu::streamSynchronizeAll();
 
-  for (std::size_t index = 0; index < m_source_keys.size(); ++index) {
-    if (m_host_status[index] != 0) {
-      throw std::runtime_error("Invalid postcollision population or reflected "
-                               "route mass at source " +
-                               std::to_string(index) + ".");
-    }
+  int const failed_source = m_host_first_failure[0];
+  if (failed_source != source_count) {
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_status.begin() + failed_source,
+                     m_status.begin() + failed_source + 1,
+                     m_host_failure_reason.begin());
+    amrex::Gpu::streamSynchronizeAll();
+    int const reason_code = m_host_failure_reason[0];
+    char const* reason =
+        reason_code <= 2   ? "Invalid postcollision population or route mass"
+        : reason_code == 3 ? "Invalid reflected source hit mass"
+        : reason_code == 4 ? "Invalid reflected source hit moment"
+                           : "Reflected source population mass does not close";
+    throw std::runtime_error(std::string(reason) + " at source " +
+                             std::to_string(failed_source) + ".");
   }
   ReflectedPopulationGpuResult result;
   result.route_masses.assign(m_host_route_masses.begin(),
                              m_host_route_masses.end());
-  result.source_masses.assign(m_host_source_masses.begin(),
-                              m_host_source_masses.end());
-  for (std::size_t index = 0; index < m_source_keys.size(); ++index) {
-    auto const& source = result.source_masses[index];
-    if (!std::isfinite(source.source_mass) ||
-        !std::isfinite(source.reflected_mass) || source.reflected_mass < 0.0) {
-      throw std::runtime_error("Invalid reflected source hit mass.");
-    }
-    for (double const moment : source.reflected_first_mass_moment) {
-      if (!std::isfinite(moment)) {
-        throw std::runtime_error("Invalid reflected source hit moment.");
-      }
-    }
-    double routed_mass = 0.0;
-    for (int route = m_route_offsets[index]; route < m_route_offsets[index + 1];
-         ++route) {
-      routed_mass += result.route_masses[route];
-    }
-    double const tolerance =
-        64.0 * std::numeric_limits<double>::epsilon() *
-        (m_route_offsets[index + 1] - m_route_offsets[index] + 1) *
-        source.source_mass;
-    if (std::abs(routed_mass - source.source_mass) > tolerance) {
-      throw std::runtime_error(
-          "Reflected source population mass does not close.");
-    }
+  if (include_source_masses) {
+    result.source_masses.assign(m_host_source_masses.begin(),
+                                m_host_source_masses.end());
   }
   m_has_computed = true;
   return result;

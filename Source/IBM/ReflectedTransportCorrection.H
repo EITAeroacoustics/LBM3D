@@ -35,6 +35,7 @@ public:
   std::array<double, 3> MomentCenter() const;
   std::array<double, 3> AccumulatedLocalBodyImpulse() const;
   std::array<double, 3> AccumulatedLocalBodyTorqueImpulse() const;
+  void SetCollectLoads(bool collect_loads);
   void ResetAccumulatedLoad();
 
 private:

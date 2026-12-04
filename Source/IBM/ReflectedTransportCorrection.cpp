@@ -173,7 +173,7 @@ void ReflectedTransportCorrection::Prepare(
     state.Initialize(old_state);
   }
   auto const& samples = state.gather->Gather(physical, tau);
-  auto result = state.gpu->Compute(samples);
+  auto result = state.gpu->Compute(samples, false);
   if (state.collect_loads) {
     state.AccumulateLoad();
   }
@@ -208,6 +208,10 @@ ReflectedTransportCorrection::AccumulatedLocalBodyImpulse() const {
 std::array<double, 3>
 ReflectedTransportCorrection::AccumulatedLocalBodyTorqueImpulse() const {
   return m_impl->accumulated_body_torque_impulse;
+}
+
+void ReflectedTransportCorrection::SetCollectLoads(bool collect_loads) {
+  m_impl->collect_loads = collect_loads;
 }
 
 void ReflectedTransportCorrection::ResetAccumulatedLoad() {

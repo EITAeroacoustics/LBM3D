@@ -99,35 +99,34 @@ void LaunchAAImpl(DistributionFab& distribution, Real tau, Real const* weights,
 }
 
 template <bool Even, bool Forced, bool Damped>
-void LaunchAARegionImpl(DistributionFab& distribution, Real tau,
-                        Real const* weights, int const* cx, int const* cy,
-                        int const* cz,
-                        amrex::GpuArray<int, d3q19::ndir> const& opposite,
-                        amrex::GpuArray<Real, 3> const& force_impulse,
-                        HaloExchange::AADependencyPlan const& dependencies,
-                        bool remote_producers, int interior_stream_count,
-                        OpenBoundary::Sponge const& sponge) {
-  MFItInfo mfi_info;
-  if (!remote_producers) {
-    mfi_info.DisableDeviceSync().SetNumStreams(1);
+void LaunchAABatchedImpl(DistributionFab& distribution,
+                         detail::AACellGroup const* groups,
+                         amrex::Long group_count, Real tau, Real const* weights,
+                         int const* cx, int const* cy, int const* cz,
+                         amrex::GpuArray<int, d3q19::ndir> const& opposite,
+                         amrex::GpuArray<Real, 3> const& force_impulse,
+                         OpenBoundary::Sponge const& sponge) {
+  if (group_count == 0) {
+    return;
   }
-  for (MFIter mfi(distribution, mfi_info); mfi.isValid(); ++mfi) {
-    auto const state = distribution[mfi].array();
-    if (!remote_producers) {
-      // Reserve stream zero for outgoing staging. Other streams advance cells
-      // that cannot affect the outgoing buffer.
-      Gpu::Device::setStreamIndex(1 + mfi.index() % interior_stream_count);
-    }
-    auto const& regions = dependencies[mfi.index()];
-    auto const& cells = remote_producers ? regions.remote_send_producers
-                                         : regions.after_remote_cells;
-    for (Box const& box : cells) {
-      ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        AdvanceCell<Even, Forced, Damped>(state, i, j, k, tau, weights, cx, cy,
-                                          cz, opposite, force_impulse, sponge);
-      });
-    }
-  }
+  constexpr int group_size = 128;
+  auto const states = distribution.arrays();
+  ParallelFor<group_size>(group_count * group_size,
+                          [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
+                            auto const& group = groups[index / group_size];
+                            int const cell =
+                                group.first_cell + int(index % group_size);
+                            if (cell >= group.cell_count) {
+                              return;
+                            }
+                            int const i = group.lo_x + cell % group.nx;
+                            int const plane = cell / group.nx;
+                            int const j = group.lo_y + plane % group.ny;
+                            int const k = group.lo_z + plane / group.ny;
+                            AdvanceCell<Even, Forced, Damped>(
+                                states[group.local_box], i, j, k, tau, weights,
+                                cx, cy, cz, opposite, force_impulse, sponge);
+                          });
 }
 
 template <bool Even, bool Forced>
@@ -135,33 +134,26 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
               int const* cx, int const* cy, int const* cz,
               amrex::GpuArray<int, d3q19::ndir> const& opposite,
               amrex::GpuArray<Real, 3> const& force_impulse,
-              OpenBoundary::Sponge const& sponge) {
+              OpenBoundary::Sponge const& sponge, bool batched,
+              detail::AACellGroup const* groups, amrex::Long group_count) {
   if (sponge.inlet_width > 0 || sponge.outlet_width > 0) {
-    LaunchAAImpl<Even, Forced, true>(distribution, tau, weights, cx, cy, cz,
-                                     opposite, force_impulse, sponge);
+    if (batched) {
+      LaunchAABatchedImpl<Even, Forced, true>(distribution, groups, group_count,
+                                              tau, weights, cx, cy, cz,
+                                              opposite, force_impulse, sponge);
+    } else {
+      LaunchAAImpl<Even, Forced, true>(distribution, tau, weights, cx, cy, cz,
+                                       opposite, force_impulse, sponge);
+    }
   } else {
-    LaunchAAImpl<Even, Forced, false>(distribution, tau, weights, cx, cy, cz,
-                                      opposite, force_impulse, sponge);
-  }
-}
-
-template <bool Even, bool Forced>
-void LaunchAARegion(DistributionFab& distribution, Real tau,
-                    Real const* weights, int const* cx, int const* cy,
-                    int const* cz,
-                    amrex::GpuArray<int, d3q19::ndir> const& opposite,
-                    amrex::GpuArray<Real, 3> const& force_impulse,
-                    HaloExchange::AADependencyPlan const& dependencies,
-                    bool remote_producers, int interior_stream_count,
-                    OpenBoundary::Sponge const& sponge) {
-  if (sponge.inlet_width > 0 || sponge.outlet_width > 0) {
-    LaunchAARegionImpl<Even, Forced, true>(
-        distribution, tau, weights, cx, cy, cz, opposite, force_impulse,
-        dependencies, remote_producers, interior_stream_count, sponge);
-  } else {
-    LaunchAARegionImpl<Even, Forced, false>(
-        distribution, tau, weights, cx, cy, cz, opposite, force_impulse,
-        dependencies, remote_producers, interior_stream_count, sponge);
+    if (batched) {
+      LaunchAABatchedImpl<Even, Forced, false>(
+          distribution, groups, group_count, tau, weights, cx, cy, cz, opposite,
+          force_impulse, sponge);
+    } else {
+      LaunchAAImpl<Even, Forced, false>(distribution, tau, weights, cx, cy, cz,
+                                        opposite, force_impulse, sponge);
+    }
   }
 }
 
@@ -200,49 +192,65 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
       m_halo_exchange->HasRemoteExchange()) {
     int const interior_stream_count =
         Gpu::numGpuStreams() > 2 ? Gpu::numGpuStreams() - 2 : 1;
-    auto collide_region = [&](bool remote_producers) {
-      auto const& dependencies = m_halo_exchange->Dependencies(even);
+    if (!m_aa_region_groups_built) {
+      BuildAARegionGroups(interior_stream_count);
+    }
+    auto collide_region = [&](auto const& groups) {
+      auto const* group_data = groups.data();
+      amrex::Long const group_count = groups.size();
       if (even && m_has_body_force) {
-        LaunchAARegion<true, true>(
-            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
-            dependencies, remote_producers, interior_stream_count, sponge);
+        LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                             force_impulse, sponge, true, group_data,
+                             group_count);
       } else if (even) {
-        LaunchAARegion<true, false>(
-            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
-            dependencies, remote_producers, interior_stream_count, sponge);
+        LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                              force_impulse, sponge, true, group_data,
+                              group_count);
       } else if (m_has_body_force) {
-        LaunchAARegion<false, true>(
-            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
-            dependencies, remote_producers, interior_stream_count, sponge);
+        LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                              force_impulse, sponge, true, group_data,
+                              group_count);
       } else {
-        LaunchAARegion<false, false>(
-            f, tau, wi_d, cx_d, cy_d, cz_d, opposite, force_impulse,
-            dependencies, remote_producers, interior_stream_count, sponge);
+        LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                               force_impulse, sponge, true, group_data,
+                               group_count);
       }
     };
-    collide_region(true);
+    int const parity = even ? 0 : 1;
+    Gpu::Device::resetStreamIndex();
+    collide_region(m_aa_remote_groups[parity]);
     if (even) {
       m_halo_exchange->BeginFill();
     } else {
       m_halo_exchange->BeginScatterAA();
     }
-    collide_region(false);
+    for (int stream = 0; stream < interior_stream_count; ++stream) {
+      Gpu::Device::setStreamIndex(1 + stream);
+      collide_region(m_aa_after_groups[parity][stream]);
+    }
+    Gpu::Device::resetStreamIndex();
     m_halo_exchange->Finish(interior_stream_count);
     apply_boundaries();
     return;
   }
+  bool const batched = correction != nullptr;
+  if (batched && !m_aa_groups_built) {
+    BuildAACellGroups();
+  }
+  auto const* groups = m_aa_cell_groups.data();
+  amrex::Long const group_count = m_aa_cell_groups.size();
   if (even && m_has_body_force) {
     LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                         force_impulse, sponge);
+                         force_impulse, sponge, batched, groups, group_count);
   } else if (even) {
     LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                          force_impulse, sponge);
+                          force_impulse, sponge, batched, groups, group_count);
   } else if (m_has_body_force) {
     LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                          force_impulse, sponge);
+                          force_impulse, sponge, batched, groups, group_count);
   } else {
     LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                           force_impulse, sponge);
+                           force_impulse, sponge, batched, groups, group_count);
   }
 
   if (correction && even) {

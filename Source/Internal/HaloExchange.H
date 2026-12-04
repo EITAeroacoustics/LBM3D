@@ -35,6 +35,14 @@ struct HaloExchangeTag {
   int q = 0;
 };
 
+// A consecutive run of up to 128 values belonging to one exchange tag.
+// The tag lookup is done once while building the exchange plan.
+struct HaloExchangeGroup {
+  amrex::Long first_cell = 0;
+  int tag_index = 0;
+  int count = 0;
+};
+
 } // namespace lbm3d::detail
 
 namespace lbm3d {
@@ -96,6 +104,9 @@ private:
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> local_tags;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> send_tags;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> recv_tags;
+    amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup> local_groups;
+    amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup> send_groups;
+    amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup> recv_groups;
   };
 
   static void BuildPlan(Plan& plan, DistributionFab& f,
@@ -105,11 +116,14 @@ private:
   static void PrepareTags(
       DistributionFab& f, std::vector<Segment> const& segments,
       amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag>& device_tags,
+      amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>& device_groups,
       TagUsage usage);
   static void
   CopySegments(std::vector<Segment> const& segments,
                amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const&
                    device_tags,
+               amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup> const&
+                   device_groups,
                Population* buffer, lbm3d::detail::HaloOperation operation,
                bool serial);
 

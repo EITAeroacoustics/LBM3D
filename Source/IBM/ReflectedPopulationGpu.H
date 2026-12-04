@@ -64,8 +64,11 @@ public:
     return m_route_offsets;
   }
 
+  // Source masses stay on GPU for load reduction and validity checks. Request
+  // their host copy only for a diagnostic or reference comparison.
   ReflectedPopulationGpuResult
-  Compute(std::vector<PostCollisionCellValues> const& values);
+  Compute(std::vector<PostCollisionCellValues> const& values,
+          bool include_source_masses = true);
 
   // Reduce this step's reflected mass and hit first moment on GPU. The
   // returned six FP64 values are local to this MPI rank and are impulses,
@@ -119,11 +122,13 @@ private:
   amrex::Gpu::DeviceVector<double> m_route_masses;
   amrex::Gpu::DeviceVector<ReflectedSourceMass> m_source_masses;
   amrex::Gpu::DeviceVector<int> m_status;
+  amrex::Gpu::DeviceVector<int> m_first_failure;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_partials;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_total;
   amrex::Gpu::PinnedVector<double> m_host_route_masses;
   amrex::Gpu::PinnedVector<ReflectedSourceMass> m_host_source_masses;
-  amrex::Gpu::PinnedVector<int> m_host_status;
+  amrex::Gpu::PinnedVector<int> m_host_first_failure;
+  amrex::Gpu::PinnedVector<int> m_host_failure_reason;
   amrex::Gpu::PinnedVector<BodyLoadPartial> m_host_load;
 };
 
