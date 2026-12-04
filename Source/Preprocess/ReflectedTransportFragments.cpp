@@ -55,8 +55,14 @@ void CheckPartition(case_io::TransportMoment const& parts,
                     case_io::TransportMoment const& support,
                     Point3 const& cell_size, CellIndex const& source, int q,
                     std::uint64_t triangle_id, char const* stage,
-                    double relative_tolerance) {
-  double const tolerance = relative_tolerance * support.volume;
+                    double relative_tolerance, double voxel_roundoff_cells) {
+  double const cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
+  // Independently clipped target polyhedra have a voxel-scale roundoff
+  // floor even when their swept support occupies a tiny part of the voxel.
+  double const tolerance =
+      std::max(relative_tolerance * support.volume,
+               voxel_roundoff_cells * std::numeric_limits<double>::epsilon() *
+                   cell_volume);
   if (std::abs(parts.volume - support.volume) > tolerance) {
     std::ostringstream message;
     message.precision(17);
@@ -157,7 +163,7 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
       }
       CheckPartition(swept_moment, expected, cell_size, source, q,
                      direction.triangle_id, "swept",
-                     4096.0 * std::numeric_limits<double>::epsilon());
+                     4096.0 * std::numeric_limits<double>::epsilon(), 0.0);
       CellIndex const direct_target{source[0] + d3q19::cx[q],
                                     source[1] + d3q19::cy[q],
                                     source[2] + d3q19::cz[q]};
@@ -211,7 +217,7 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
       }
       CheckPartition(partition, expected, cell_size, source, q,
                      direction.triangle_id, "target partition",
-                     target_partition_relative_tolerance);
+                     target_partition_relative_tolerance, 16.0);
       fragments.push_back(std::move(fragment));
     }
   }

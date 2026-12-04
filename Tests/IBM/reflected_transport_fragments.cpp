@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -130,6 +131,79 @@ void CheckSplitFacetTransport() {
   Require(rejected);
 }
 
+void CheckL5ThinSpherePartition() {
+  // Subdivision-5 sphere facet at D/h=96. Its four reflected pieces close to
+  // 3.7e-10 relatively, yet differ by only 3.9e-18 of a finest cell volume.
+  SurfaceTriangle const face{
+      6387,
+      Triangle{
+          {Point3{101.38085219223974, 97.559435651961891, 93.851840291631262},
+           Point3{101.49672835552332, 97.546510174145297, 94.157641819066939},
+           Point3{101.47063021705974, 97.243435978028955,
+                  93.872543303205418}}}};
+  Point3 const width{0.0625, 0.0625, 0.0625};
+  CellRegion const region{
+      {1623, 1556, 1503}, {1623, 1556, 1503}, {0.0, 0.0, 0.0}, width};
+  auto const surfels = BuildLocalSurfels({face}, region);
+  Require(surfels.size() == 1);
+  auto directions =
+      BuildDirectionalSurfels(surfels, region.domain_lower, width);
+  auto found = std::find_if(directions.begin(), directions.end(),
+                            [](DirectionalSurfel const& direction) {
+                              return direction.incoming_direction == 18;
+                            });
+  Require(found != directions.end());
+  DirectionalSurfel direction = *found;
+  CellIndex const source{1623, 1557, 1502};
+  direction.supports.erase(
+      std::remove_if(
+          direction.supports.begin(), direction.supports.end(),
+          [&](auto const& support) { return support.source_cell != source; }),
+      direction.supports.end());
+  Require(direction.supports.size() == 1);
+  double const cell_volume = width[0] * width[1] * width[2];
+  auto fluid = [=](CellIndex const& cell) -> VolumeMoment {
+    return {cell_volume,
+            {(cell[0] + 0.5) * width[0], (cell[1] + 0.5) * width[1],
+             (cell[2] + 0.5) * width[2]}};
+  };
+  auto const valid = [](CellIndex const&) { return true; };
+  auto const fragments = BuildReflectedTransportFragments(
+      0, surfels, {direction}, region.domain_lower, width, fluid, valid);
+  Require(fragments.size() == 1);
+  Require(fragments.front().reflected.size() == 4);
+  double sum = 0.0;
+  double smallest = cell_volume;
+  for (auto const& route : fragments.front().reflected) {
+    sum += route.moment.volume;
+    smallest = std::min(smallest, route.moment.volume);
+  }
+  double const support = direction.supports.front().moment.volume;
+  double const allowance =
+      std::max(1.0e-10 * support,
+               16.0 * std::numeric_limits<double>::epsilon() * cell_volume);
+  Require(std::abs(sum - support) < allowance);
+  Require(std::abs(sum - smallest - support) > allowance);
+
+  bool rejected_missing_target = false;
+  try {
+    BuildReflectedTransportFragments(
+        0, surfels, {direction}, region.domain_lower, width, fluid,
+        [](CellIndex const& cell) {
+          return cell != CellIndex{1623, 1556, 1502};
+        });
+  } catch (std::runtime_error const& error) {
+    rejected_missing_target =
+        std::string(error.what())
+            .find("Reflected target or even AA slot leaves") !=
+        std::string::npos;
+  }
+  Require(rejected_missing_target);
+}
+
 } // namespace
 
-int main() { CheckSplitFacetTransport(); }
+int main() {
+  CheckSplitFacetTransport();
+  CheckL5ThinSpherePartition();
+}
