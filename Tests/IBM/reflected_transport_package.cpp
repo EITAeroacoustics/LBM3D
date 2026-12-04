@@ -148,6 +148,36 @@ void CheckThinSourceRoundoff() {
   assert(rejected);
 }
 
+void CheckZeroFluidTargetVoxelRoundoff() {
+  std::array<double, 3> constexpr cell_size{0.0625, 0.0625, 0.0625};
+  auto const zero_fluid_target = [](CellIndex const&) { return true; };
+  // L5 produced a direct residual slightly above 1024 eps of one voxel.
+  // It must return to the reflected route, including its first moments.
+  double constexpr fluid_volume = 1.0e-4;
+  double constexpr residual = 6.4184768611141862e-17;
+  auto fragment = ThinSource(
+      {1626, 1569, 1534}, 2, fluid_volume, fluid_volume - residual,
+      {8.4364481546528314e-19, 4.2571875929001135e-18, 2.4148909326220103e-18});
+  auto const merged =
+      MergeTransportSourceFragments({fragment}, cell_size, zero_fluid_target);
+  assert(merged.size() == 1);
+  assert(merged.front().targets.size() == 1);
+  assert(merged.front().targets.front().target_cell == fragment.source_cell);
+  assert(merged.front().targets.front().moment.volume == fragment.fluid.volume);
+  assert(merged.front().targets.front().moment.first_moment ==
+         fragment.fluid.first_moment);
+
+  fragment.reflected.front().moment.volume = fluid_volume - 2.5e-16;
+  bool rejected = false;
+  try {
+    MergeTransportSourceFragments({fragment}, cell_size, zero_fluid_target);
+  } catch (std::invalid_argument const& error) {
+    rejected = std::string(error.what()).find("zero-fluid target") !=
+               std::string::npos;
+  }
+  assert(rejected);
+}
+
 void CheckSplitAndRemap(std::filesystem::path const& directory) {
   TransportSourceFragment whole = FragmentA();
   TransportSourceFragment split = FragmentB();
@@ -426,5 +456,6 @@ int main() {
   CheckSplitAndRemap(directory);
   CheckInvalidFragmentAndHeader(directory);
   CheckThinSourceRoundoff();
+  CheckZeroFluidTargetVoxelRoundoff();
   std::filesystem::remove_all(directory);
 }

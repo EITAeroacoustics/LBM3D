@@ -439,7 +439,7 @@ std::vector<TransportSourceData> MergeTransportSourceFragments(
         zero_fluid_direct_target(group.direct_target_cell);
     double const direct_limit =
         zero_fluid_target
-            ? std::min(roundoff, 1024.0 *
+            ? std::min(roundoff, 2048.0 *
                                      std::numeric_limits<double>::epsilon() *
                                      cell_volume)
             : roundoff;
