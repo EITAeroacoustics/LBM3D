@@ -1,0 +1,353 @@
+{
+  "status": "diagnostic_failed_as_intended",
+  "role": "preprocessor target-row tolerance diagnosis; not solver or physical acceptance",
+  "case": "D96 six-level L5 sphere shell, block edge 4, max box edge 32",
+  "ranks": 4,
+  "input_sha256": "5a78333a2d064602003217ebb1708aab549b4ec3ff88c22e282c01e95b9da847",
+  "layout_sha256": "f3a1743bf9692c4360e2cd55fcfd067a1c69e9c9b912a1e9ea7e3b0ad67a8cd8",
+  "diagnostic_preprocessor_sha256": "4ee3cf5dec07b1adfe3974019bb6bf4c49d607f1970015503423cee11663083b",
+  "diagnostic_audit_source_sha256": "d5b290bbb59e22b32e3e452c7b9a11bd71b5f1dbb1e2328f64310ab2dcf3f7de",
+  "diagnostic_log_sha256": "e429bd6b82aa96a31b5eeeb86841d59368aa538896a81e5c262c54eae57eb4e4",
+  "total_failed_rows_under_prior_tolerance": 76,
+  "failure_bins": [
+    {
+      "band": 0,
+      "alpha_range": "zero",
+      "failures": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0
+    },
+    {
+      "band": 1,
+      "alpha_range": "0<alpha<1e-12",
+      "failures": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0
+    },
+    {
+      "band": 2,
+      "alpha_range": "1e-12<=alpha<1e-8",
+      "failures": 41,
+      "max_relative": 0.07392760753705929,
+      "max_absolute_over_cell_volume": 1.0219702240426847e-13
+    },
+    {
+      "band": 3,
+      "alpha_range": "1e-8<=alpha<1e-4",
+      "failures": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0
+    },
+    {
+      "band": 4,
+      "alpha_range": "alpha>=1e-4",
+      "failures": 35,
+      "max_relative": 6.035043756823307e-10,
+      "max_absolute_over_cell_volume": 3.981866919522403e-13
+    }
+  ],
+  "rank_bins": [
+    {
+      "rank": 3,
+      "band": 0,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 3,
+      "band": 1,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 3,
+      "band": 2,
+      "count": 12,
+      "max_relative": 0.07183950418740473,
+      "max_absolute_over_cell_volume": 9.931044252137563e-14,
+      "worst_target": [
+        1561,
+        1449,
+        1566
+      ],
+      "direction": 3,
+      "expected_volume": 3.3749834134359333e-16,
+      "incoming_volume": 3.6174405484978855e-16
+    },
+    {
+      "rank": 3,
+      "band": 3,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 3,
+      "band": 4,
+      "count": 9,
+      "max_relative": 4.915547925504998e-10,
+      "max_absolute_over_cell_volume": 3.9814852803576883e-13,
+      "worst_target": [
+        1575,
+        1469,
+        1591
+      ],
+      "direction": 10,
+      "expected_volume": 1.3390944672129452e-07,
+      "incoming_volume": 1.3390944678711835e-07
+    },
+    {
+      "rank": 0,
+      "band": 0,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 0,
+      "band": 1,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 0,
+      "band": 2,
+      "count": 12,
+      "max_relative": 0.07392760753705929,
+      "max_absolute_over_cell_volume": 1.0219702240426847e-13,
+      "worst_target": [
+        1561,
+        1622,
+        1566
+      ],
+      "direction": 4,
+      "expected_volume": 3.3749834133898702e-16,
+      "incoming_volume": 3.6244878626190413e-16
+    },
+    {
+      "rank": 0,
+      "band": 3,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 0,
+      "band": 4,
+      "count": 5,
+      "max_relative": 6.035043756823307e-10,
+      "max_absolute_over_cell_volume": 3.3101798212198386e-13,
+      "worst_target": [
+        1575,
+        1602,
+        1591
+      ],
+      "direction": 8,
+      "expected_volume": 1.339094467212925e-07,
+      "incoming_volume": 1.3390944680210745e-07
+    },
+    {
+      "rank": 1,
+      "band": 0,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 1,
+      "band": 1,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 1,
+      "band": 2,
+      "count": 8,
+      "max_relative": 0.05394004147448706,
+      "max_absolute_over_cell_volume": 7.456634687273713e-14,
+      "worst_target": [
+        1505,
+        1561,
+        1449
+      ],
+      "direction": 1,
+      "expected_volume": 3.3749834134049405e-16,
+      "incoming_volume": 3.557030158699709e-16
+    },
+    {
+      "rank": 1,
+      "band": 3,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 1,
+      "band": 4,
+      "count": 11,
+      "max_relative": 5.893137003854446e-10,
+      "max_absolute_over_cell_volume": 3.232344947257104e-13,
+      "worst_target": [
+        1575,
+        1602,
+        1480
+      ],
+      "direction": 8,
+      "expected_volume": 1.3390944672129542e-07,
+      "incoming_volume": 1.339094468002101e-07
+    },
+    {
+      "rank": 2,
+      "band": 0,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 2,
+      "band": 1,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 2,
+      "band": 2,
+      "count": 9,
+      "max_relative": 0.06115805252310937,
+      "max_absolute_over_cell_volume": 8.454447630803803e-14,
+      "worst_target": [
+        1561,
+        1449,
+        1505
+      ],
+      "direction": 3,
+      "expected_volume": 3.3749834134013216e-16,
+      "incoming_volume": 3.5813908262627425e-16
+    },
+    {
+      "rank": 2,
+      "band": 3,
+      "count": 0,
+      "max_relative": 0.0,
+      "max_absolute_over_cell_volume": 0.0,
+      "worst_target": [
+        0,
+        0,
+        0
+      ],
+      "direction": 0,
+      "expected_volume": 0.0,
+      "incoming_volume": 0.0
+    },
+    {
+      "rank": 2,
+      "band": 4,
+      "count": 10,
+      "max_relative": 4.915767338370123e-10,
+      "max_absolute_over_cell_volume": 3.981866919522403e-13,
+      "worst_target": [
+        1575,
+        1469,
+        1480
+      ],
+      "direction": 10,
+      "expected_volume": 1.3390944672129158e-07,
+      "incoming_volume": 1.3390944678711835e-07
+    }
+  ],
+  "package_complete": false,
+  "physical_acceptance": "not_assessed"
+}

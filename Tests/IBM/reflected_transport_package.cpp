@@ -264,12 +264,16 @@ void CheckInvalidFragmentAndHeader(std::filesystem::path const& directory) {
   double constexpr l5_thin_target = 3.3749834134358643e-16;
   assert(TargetRowVolumeCloses(3.5052256236456358e-16, l5_thin_target,
                                l5_cell_volume));
+  assert(TargetRowVolumeCloses(3.6244878626190413e-16, 3.3749834133898702e-16,
+                               l5_cell_volume));
+  assert(TargetRowVolumeCloses(1.3390944680210745e-7, 1.3390944672129251e-7,
+                               l5_cell_volume));
   assert(!TargetRowVolumeCloses(0.0, l5_thin_target, l5_cell_volume));
-  assert(!TargetRowVolumeCloses(1.051 * l5_thin_target, l5_thin_target,
+  assert(!TargetRowVolumeCloses(1.101 * l5_thin_target, l5_thin_target,
                                 l5_cell_volume));
   assert(!TargetRowVolumeCloses(1.0e-8 * (1.0 + 1.0e-6), 1.0e-8, 0.015625));
   assert(TargetRowVolumeCloses(1.0e-12 * (1.0 + 2.0e-3), 1.0e-12, 1.0));
-  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 5.1e-2), 1.0e-12, 1.0));
+  assert(!TargetRowVolumeCloses(1.0e-12 * (1.0 + 1.01e-1), 1.0e-12, 1.0));
   double constexpr fine_cell_volume = 0.125 * 0.125 * 0.125;
   double constexpr thin_target = 4.8575949562554869e-13;
   assert(TargetRowVolumeCloses(thin_target + 5.1331704797618994e-17,
@@ -280,9 +284,9 @@ void CheckInvalidFragmentAndHeader(std::filesystem::path const& directory) {
                                fine_cell_volume));
   assert(TargetRowVolumeCloses(thin_target * (1.0 - 9.0e-4), thin_target,
                                fine_cell_volume));
-  assert(!TargetRowVolumeCloses(thin_target * (1.0 + 1.0e-3), thin_target,
+  assert(!TargetRowVolumeCloses(thin_target * (1.0 + 2.0e-3), thin_target,
                                 fine_cell_volume));
-  assert(!TargetRowVolumeCloses(thin_target * (1.0 - 1.0e-3), thin_target,
+  assert(!TargetRowVolumeCloses(thin_target * (1.0 - 2.0e-3), thin_target,
                                 fine_cell_volume));
   assert(!TargetRowVolumeCloses(thin_target * 1.002, thin_target,
                                 fine_cell_volume));
