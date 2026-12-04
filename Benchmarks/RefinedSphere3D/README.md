@@ -234,6 +234,14 @@ python3 Benchmarks/RefinedSphere3D/T40_re250_fixed_gates.py \
 
 T40 只判断上述可由两份摘要直接证明的项目。持续周期振荡、跨网格成片逆向速度、极薄格稳定性、三档网格、球面剖分、粗细界面及外边界敏感性仍须分别检查；即使 T40 输出 `automatic_subset_passed`，也不代表 P2-IBM 物理验收完成。
 
+`T50_near_wall_patches.py` 复用同次 T36 metadata、T35 完成记录和末态采样，识别 `α≥0.01` 且切向速度低于 `−0.01U∞` 的最细层切割格。它按 26 邻接列出连通区，给出格数、流体体积和以球径归一的空间范围，供相邻分辨率检查逆流斑是否持续存在；孤立格单独计数。脚本核对 T35 的输入及采样摘要，但输出仍是诊断，不自行判断跨网格物理验收。
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T50_near_wall_patches.py \
+  near_wall_metadata.json /path/to/T35-run/result.json \
+  /path/to/T35-run/sample_points_output.csv /path/to/T50-patches.json
+```
+
 ## 域尺寸敏感性案例准备
 
 `generate_domain_sensitivity_cases.py` 从已审核的 L1/L2 尾流布局生成三个单因素候选：把入口从球心前方 8D 移到 13.33D、把出口从后方 24D 移到 29.33D，或把横向周期宽度从 16D 增到 21.33D。球径、Re、来流速度、初始扰动、球面剖分和最细格宽保持不变；脚本校验四层盒的 2:1 对齐、互不重叠与两父格边距。它只写布局、输入和哈希清单，不运行前处理或求解。请在 GPU 工作站上生成，使输入中的绝对路径指向工作站文件：
