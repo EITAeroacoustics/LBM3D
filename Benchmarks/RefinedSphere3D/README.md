@@ -146,6 +146,13 @@ python3 Benchmarks/RefinedSphere3D/T53_re100_re300_fixed_gates.py \
   /path/to/re300_fixed_gates.json
 ```
 
+三档网格完成后，用 `T54_re100_re300_grid.py` 核对实际 L1～L5 物理补丁、同一求解器二进制、后期稳定性，以及 D144／D192 的原始量差异。输入 JSON 的 `reynolds` 为 `100` 或 `300`，`grids` 含 `D96`、`D144`、`D192` 三项，每项给出已完成的 `case` 目录、`t35` 结果和 `diagnostic`（T47 或 T48）路径。例如：
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T54_re100_re300_grid.py \
+  /path/to/re100_grid_suite.json /path/to/re100_grid_result.json
+```
+
 两项输出的 `diagnostic_complete` 只表示数据足以计算指标；`full_p2_ibm_acceptance=not_assessed`。Re=100 稳态／轴对称性和 Re=300 周期平稳性仍需结合所报告的半窗差、环形偏差、PCA 次轴方差与振幅漂移审查，并完成协议中的网格、球面、界面和外边界敏感性。案例包当前不保存原始 `sphere.radius`、球心和前处理输入摘要；若前处理后改动这些输入，现有包头校验不能证明标称直径与静态球面一致，物理验收必须使用保留原始输入的案例包。
 
 `T37_re250_load_plot.py` 将 T35 的 `loads.csv` 绘为阻力系数及横向升力模长随 `t*` 的诊断曲线；参考线由命令行显式给出，短程曲线不作为物理验收：
