@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Refinement"))
 from T27_fixed_refinement import RANK_WRAPPER, run_stream, sha256_file  # noqa: E402
+from T34_sparse_sphere_bits import input_path  # noqa: E402
 from T38_l4_surface_shell import read_layout  # noqa: E402
 
 NCOMP = 19
@@ -26,10 +27,12 @@ FIELD = re.compile(
 def package_box_order(
     case: Path, layout: list[list[tuple[int, ...]]]
 ) -> list[list[tuple[int, ...]]]:
+    inputs = case / "inputs"
+    package = input_path(inputs.read_text(), "package.path", inputs)
     levels = []
     for level, layout_boxes in enumerate(layout):
         suffix = "" if level == 0 else f"_{level}"
-        lines = (case / "package" / f"InitialMacros{suffix}_H").read_text().splitlines()
+        lines = (package / f"InitialMacros{suffix}_H").read_text().splitlines()
         count = int(re.findall(r"-?\d+", lines[4])[0])
         boxes = []
         for line in lines[5 : 5 + count]:
@@ -96,6 +99,8 @@ def run_case(
     timeout: float,
 ) -> dict:
     layout_path = case / "refinement_layout.txt"
+    inputs = case / "inputs"
+    package = input_path(inputs.read_text(), "package.path", inputs)
     layout = read_layout(layout_path, expected_levels=6)
     levels = package_box_order(case, layout)
     level_cells = [
@@ -114,7 +119,7 @@ def run_case(
         "python3",
         str(RANK_WRAPPER),
         str(contract),
-        str(case / "inputs"),
+        str(inputs),
         f"physics.nu={viscosity:.17g}",
         "amrex.the_arena_init_size=0",
         f"test.steps={steps}",
@@ -140,9 +145,10 @@ def run_case(
         raise RuntimeError(f"AA field stream failed for {case}")
     return {
         "case": str(case),
-        "input_sha256": sha256_file(case / "inputs"),
+        "package": str(package),
+        "input_sha256": sha256_file(inputs),
         "layout_sha256": sha256_file(layout_path),
-        "package_header_sha256": sha256_file(case / "package/Header"),
+        "package_header_sha256": sha256_file(package / "Header"),
         "box_order_source": "package InitialMacros*_H",
         "raw_stream_sha256": hashlib.sha256(field).hexdigest(),
         **canonical_hashes(field, levels),
