@@ -154,10 +154,13 @@ their original direction order; AA storage values are unchanged.
 The shell owner is chosen from the ranks that supply its coarse and fine
 19-component snapshots. For each shell box, the plan counts source valid
 cells inside the two-cell snapshot reach and selects the rank with the most
-cells; ties keep AMReX's default SFC owner. This uses the actual level
+cells. A tie keeps the initial AMReX owner when it is among the maxima;
+otherwise the lowest-rank maximum wins. This uses the actual level
 mapping and applies to any partition direction. The shell geometry and AA
 slots do not change. During plan construction, coverage differences use the
 existing `BoxArray` objects instead of rebuilding them for each box.
+The owner choice is local to each shell box; it does not limit shell work or
+memory per rank, so performance must be checked for each new layout.
 
 On a coarse step that completes in even AA storage, all 19 restricted
 directions target the same unshifted shell layout. One GPU kernel evaluates
