@@ -1,0 +1,159 @@
+{
+  "status": "static_layout_comparison_only",
+  "source_package": "/tmp/lbm3d-p2-v13-d96-l5-rowclose-source-20261204/package",
+  "source_header_sha256": "d7e9aacef032fc25bd160e73728cdf9055300bee8d91dba7782b89adce13478d",
+  "source_layout_sha256": "f3a1743bf9692c4360e2cd55fcfd067a1c69e9c9b912a1e9ea7e3b0ad67a8cd8",
+  "method": "Read actual V13 Surfel and transport support, tile solver-contract required cells at block edge 2 or 4, fill parent guards, then run L5 layout and cut-cell checks.",
+  "results": {
+    "2_32": {
+      "level_boxes": [
+        54,
+        120,
+        228,
+        988,
+        3377,
+        10111
+      ],
+      "level_cells": [
+        1769472,
+        105920,
+        225024,
+        139776,
+        482688,
+        1204480
+      ],
+      "weighted_cell_updates_per_coarse_step": 50265984,
+      "l5_blocks": 150560,
+      "l5_sampled_ray_thickness": {
+        "sampled_rays": 2054,
+        "sample_step_cells": 0.25,
+        "minimum_inner_cells": 2.5,
+        "minimum_outer_cells": 3.5,
+        "maximum_inner_cells": 6.5,
+        "maximum_outer_cells": 7.75,
+        "maximum_extra_inner_beyond_two_cells": 4.5,
+        "maximum_extra_outer_beyond_two_cells": 5.75
+      },
+      "l5_interior": {
+        "sphere_interior_l5_cell_centers": 3706160,
+        "refined_interior_l5_cell_centers": 504816,
+        "unrefined_interior_fraction": 0.8637900144624086,
+        "l5_cell_center_inner_radial_extent_cells": 6.029171394279132,
+        "l5_cell_center_outer_radial_extent_cells": 7.202470900652372
+      }
+    },
+    "2_64": {
+      "level_boxes": [
+        54,
+        120,
+        228,
+        988,
+        3377,
+        8759
+      ],
+      "level_cells": [
+        1769472,
+        105920,
+        225024,
+        139776,
+        482688,
+        1204480
+      ],
+      "weighted_cell_updates_per_coarse_step": 50265984,
+      "l5_blocks": 150560,
+      "l5_sampled_ray_thickness": {
+        "sampled_rays": 2054,
+        "sample_step_cells": 0.25,
+        "minimum_inner_cells": 2.5,
+        "minimum_outer_cells": 3.5,
+        "maximum_inner_cells": 6.5,
+        "maximum_outer_cells": 7.75,
+        "maximum_extra_inner_beyond_two_cells": 4.5,
+        "maximum_extra_outer_beyond_two_cells": 5.75
+      },
+      "l5_interior": {
+        "sphere_interior_l5_cell_centers": 3706160,
+        "refined_interior_l5_cell_centers": 504816,
+        "unrefined_interior_fraction": 0.8637900144624086,
+        "l5_cell_center_inner_radial_extent_cells": 6.029171394279132,
+        "l5_cell_center_outer_radial_extent_cells": 7.202470900652372
+      }
+    },
+    "4_32": {
+      "level_boxes": [
+        54,
+        120,
+        228,
+        988,
+        3377,
+        2831
+      ],
+      "level_cells": [
+        1769472,
+        105920,
+        225024,
+        139776,
+        482688,
+        1553920
+      ],
+      "weighted_cell_updates_per_coarse_step": 61448064,
+      "l5_blocks": 24280,
+      "l5_sampled_ray_thickness": {
+        "sampled_rays": 2054,
+        "sample_step_cells": 0.25,
+        "minimum_inner_cells": 2.5,
+        "minimum_outer_cells": 3.75,
+        "maximum_inner_cells": 9.75,
+        "maximum_outer_cells": 10.75,
+        "maximum_extra_inner_beyond_two_cells": 7.75,
+        "maximum_extra_outer_beyond_two_cells": 8.75
+      },
+      "l5_interior": {
+        "sphere_interior_l5_cell_centers": 3706160,
+        "refined_interior_l5_cell_centers": 659760,
+        "unrefined_interior_fraction": 0.8219828609666069,
+        "l5_cell_center_inner_radial_extent_cells": 9.439327636622409,
+        "l5_cell_center_outer_radial_extent_cells": 10.624340560680608
+      }
+    },
+    "4_64": {
+      "level_boxes": [
+        54,
+        120,
+        228,
+        988,
+        3377,
+        2301
+      ],
+      "level_cells": [
+        1769472,
+        105920,
+        225024,
+        139776,
+        482688,
+        1553920
+      ],
+      "weighted_cell_updates_per_coarse_step": 61448064,
+      "l5_blocks": 24280,
+      "l5_sampled_ray_thickness": {
+        "sampled_rays": 2054,
+        "sample_step_cells": 0.25,
+        "minimum_inner_cells": 2.5,
+        "minimum_outer_cells": 3.75,
+        "maximum_inner_cells": 9.75,
+        "maximum_outer_cells": 10.75,
+        "maximum_extra_inner_beyond_two_cells": 7.75,
+        "maximum_extra_outer_beyond_two_cells": 8.75
+      },
+      "l5_interior": {
+        "sphere_interior_l5_cell_centers": 3706160,
+        "refined_interior_l5_cell_centers": 659760,
+        "unrefined_interior_fraction": 0.8219828609666069,
+        "l5_cell_center_inner_radial_extent_cells": 9.439327636622409,
+        "l5_cell_center_outer_radial_extent_cells": 10.624340560680608
+      }
+    }
+  },
+  "conclusion": "Two-cell blocks reduce weighted cell updates but increase box count; package, bitwise and pure-step timing gates were not run for the two-cell candidates.",
+  "raw_report_sha256": "deeabdbf32b56fccbaa299cc47372dc28b782860e02aa2ddb16c6f12e67c7526"
+}
