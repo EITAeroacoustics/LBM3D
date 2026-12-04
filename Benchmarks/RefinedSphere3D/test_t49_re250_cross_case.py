@@ -22,6 +22,7 @@ from T49_re250_cross_case import (  # noqa: E402
     comparison,
     evaluate,
     load_case,
+    required_automatic_gates,
 )
 from T45_three_grid_static import (  # noqa: E402
     SPECS,
@@ -210,6 +211,7 @@ class Re250CrossCaseTest(unittest.TestCase):
             result = load_case(entry, "baseline")
             self.assertEqual(result["gates"]["t40"], "automatic_subset_failed")
             self.assertTrue(result["gates"]["t40_protocol_current"])
+            self.assertTrue(result["gates"]["t40_steady_passed"])
             self.assertEqual(result["cd"], 0.701)
             self.assertEqual(result["directory"], case.resolve())
             fixed["evidence"]["protocol_sha256"] = "0" * 64
@@ -217,6 +219,24 @@ class Re250CrossCaseTest(unittest.TestCase):
             self.assertFalse(
                 load_case(entry, "baseline")["gates"]["t40_protocol_current"]
             )
+
+    def test_coarse_and_sensitivity_cases_require_steady_window(self) -> None:
+        gates = {
+            "t40": "automatic_subset_failed",
+            "t40_protocol_current": True,
+            "t40_steady_passed": True,
+            "t41": "l5_solver_contract_verified",
+            "t34": "passed",
+        }
+        self.assertTrue(required_automatic_gates("D144", gates))
+        self.assertTrue(required_automatic_gates("l3_upstream", gates))
+        self.assertFalse(required_automatic_gates("D192", gates))
+        self.assertFalse(required_automatic_gates("baseline", gates))
+        gates["t40_steady_passed"] = False
+        self.assertFalse(required_automatic_gates("D96", gates))
+        gates["t40_steady_passed"] = True
+        gates["t40_protocol_current"] = False
+        self.assertFalse(required_automatic_gates("D144", gates))
 
     def test_failed_t34_is_reported_without_losing_t35(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -331,7 +351,13 @@ class Re250CrossCaseTest(unittest.TestCase):
                 "layout_sha256": "b" * 64,
                 "header_sha256": "c" * 64,
                 "t35_sha256": "d" * 64,
-                "gates": {"t40": "not_run", "t41": "not_run", "t34": "not_run"},
+                "gates": {
+                    "t40": "not_run",
+                    "t40_protocol_current": None,
+                    "t40_steady_passed": None,
+                    "t41": "not_run",
+                    "t34": "not_run",
+                },
                 "window": {
                     "start_tstar": 100.0,
                     "end_tstar": 150.0,
@@ -380,7 +406,13 @@ class Re250CrossCaseTest(unittest.TestCase):
                 "layout_sha256": "b" * 64,
                 "header_sha256": "c" * 64,
                 "t35_sha256": "d" * 64,
-                "gates": {"t40": "not_run", "t41": "not_run", "t34": "not_run"},
+                "gates": {
+                    "t40": "not_run",
+                    "t40_protocol_current": None,
+                    "t40_steady_passed": None,
+                    "t41": "not_run",
+                    "t34": "not_run",
+                },
                 "cd": 0.701,
                 "cl": 0.059,
             }

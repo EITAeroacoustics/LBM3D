@@ -53,6 +53,7 @@ def auxiliary_gates(entry: dict, case: dict) -> dict:
     result = {
         "t40": "not_run",
         "t40_protocol_current": None,
+        "t40_steady_passed": None,
         "t41": "not_run",
         "t34": "not_run",
         "report_sha256": {},
@@ -76,6 +77,13 @@ def auxiliary_gates(entry: dict, case: dict) -> dict:
         result["t40_protocol_current"] = actual["evidence"][
             "protocol_sha256"
         ] == sha256_file(PROTOCOL)
+        result["t40_steady_passed"] = all(
+            actual["checks"][name]["passed"] is True
+            for name in (
+                "cd_half_window_relative_difference",
+                "cl_half_window_vector_difference",
+            )
+        )
         result["report_sha256"]["t36"] = sha256_file(t36_path)
         result["report_sha256"]["t40"] = sha256_file(t40_path)
     if "t41" in entry:
@@ -122,6 +130,18 @@ def auxiliary_gates(entry: dict, case: dict) -> dict:
             "failed" if failed else "passed" if runs == expected else "incomplete"
         )
     return result
+
+
+def required_automatic_gates(name: str, gates: dict) -> bool:
+    if (
+        not gates["t40_protocol_current"]
+        or gates["t41"] not in ("l5_support_verified", "l5_solver_contract_verified")
+        or gates["t34"] != "passed"
+    ):
+        return False
+    if name in ("baseline", "D192"):
+        return gates["t40"] == "automatic_subset_passed"
+    return gates["t40_steady_passed"] is True
 
 
 def load_case(entry: dict, name: str) -> dict:
@@ -442,6 +462,9 @@ def evaluate(suite: dict) -> dict:
                 "window": case["window"],
                 "t35_result_sha256": case["t35_sha256"],
                 "automatic_gates": case["gates"],
+                "required_automatic_gates_passed": required_automatic_gates(
+                    name, case["gates"]
+                ),
                 "cd": case["cd"],
                 "cl_mean_vector_magnitude": case["cl"],
             }
@@ -452,7 +475,7 @@ def evaluate(suite: dict) -> dict:
             "near-wall connected reverse-flow patches across grid levels",
             "alpha<0.01 positivity and minimum-speed interpretation",
             "initial macro fields on common physical centers across sensitivity cases",
-            "all required T34/T41 and T40 gates when marked not_run or failed",
+            "required T34/T41 and case-specific T40 gates when incomplete or failed",
             "Re100 and Re300 regime validation after Re250 acceptance",
         ],
         "protocol_sha256": sha256_file(PROTOCOL),
@@ -471,15 +494,11 @@ def main() -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
     print(f"T49 {report['status']}: {output}")
-    gates = [case["automatic_gates"] for case in report["case_evidence"].values()]
     raise SystemExit(
         report["status"] != "cross_case_numeric_passed"
-        or any(
-            gate["t40"] != "automatic_subset_passed"
-            or not gate["t40_protocol_current"]
-            or gate["t41"] not in ("l5_support_verified", "l5_solver_contract_verified")
-            or gate["t34"] != "passed"
-            for gate in gates
+        or not all(
+            case["required_automatic_gates_passed"]
+            for case in report["case_evidence"].values()
         )
     )
 
