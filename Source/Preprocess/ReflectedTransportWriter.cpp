@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -314,6 +315,7 @@ void WriteConvexReflectedTransportBoxes(
       owned_boxes.push_back(box_id);
     }
   }
+  unsigned const geometry_workers = GeometryWorkerCount();
   std::unordered_map<int, std::size_t> owned_position;
   owned_position.reserve(owned_boxes.size());
   for (std::size_t position = 0; position < owned_boxes.size(); ++position) {
@@ -351,7 +353,6 @@ void WriteConvexReflectedTransportBoxes(
       double gpu_seconds = 0.0;
     };
     double phase_parts[5]{};
-    unsigned const geometry_workers = GeometryWorkerCount();
     int const local_box_count = static_cast<int>(owned_boxes.size());
     constexpr int geometry_batch_size = 8;
     for (int first = 0; first < local_box_count; first += geometry_batch_size) {
@@ -479,10 +480,9 @@ void WriteConvexReflectedTransportBoxes(
   }
 
   double const assembly_start = amrex::second();
-  std::vector<case_io::ReflectedTransportBoxData> local_boxes(
-      owned_boxes.size());
-  std::vector<std::unordered_set<CellIndex, CellHash>> zero_neighbors_by_box(
-      owned_boxes.size());
+  std::deque<ReflectedAuditRecord> audit_records;
+  std::vector<CellIndex> zero_neighbors;
+  double write_seconds = 0.0;
   std::vector<Triangle> mesh;
   mesh.reserve(triangles.size());
   for (auto const& face : triangles) {
@@ -490,130 +490,148 @@ void WriteConvexReflectedTransportBoxes(
   }
   CellRegion const fine_region =
       MakeRegion(finest_boxes.minimalBox(), geometry);
-  std::mutex assembly_box_lookup_mutex;
-  ParallelGeometry(owned_boxes.size(), [&](std::size_t position) {
-    int const box_id = owned_boxes[position];
-    std::unordered_map<CellIndex, int, CellHash> box_cache;
-    auto box_of = [&](CellIndex const& cell) {
-      auto [entry, inserted] = box_cache.try_emplace(cell, -1);
-      if (inserted) {
-        std::lock_guard<std::mutex> lock(assembly_box_lookup_mutex);
-        entry->second = FindBox(finest_boxes, cell);
-      }
-      return entry->second;
-    };
-    auto valid_cell = [&](CellIndex const& cell) { return box_of(cell) >= 0; };
-    amrex::Box const& grid_box = finest_boxes[box_id];
-    case_io::ReflectedTransportBoxData box;
-    box.level = level;
-    box.box_id = box_id;
-    for (int d = 0; d < 3; ++d) {
-      box.box_lower[d] = grid_box.smallEnd(d);
-      box.box_upper[d] = grid_box.bigEnd(d);
-      box.cell_size[d] = cell_size[d];
-    }
-    box.sources = MergeTransportSourceFragments(
-        std::move(by_source_box[position]), cell_size,
-        [&](CellIndex const& target) {
-          return valid_cell(target) && fluid.At(target).volume == 0.0;
-        });
-    std::vector<CellIndex> gradient_sources;
-    gradient_sources.reserve(box.sources.size());
-    auto& zero_neighbors = zero_neighbors_by_box[position];
-    for (auto const& source : box.sources) {
-      CheckOutsideSponge(source.source_cell, geometry, coarse_geometry,
-                         inlet_sponge_width_cells, outlet_sponge_width_cells);
-      for (auto const& target : source.targets) {
-        CellIndex const predecessor{
-            target.target_cell[0] - d3q19::cx[target.outgoing_direction],
-            target.target_cell[1] - d3q19::cy[target.outgoing_direction],
-            target.target_cell[2] - d3q19::cz[target.outgoing_direction]};
-        bool const target_valid = valid_cell(target.target_cell);
-        bool const predecessor_valid = valid_cell(predecessor);
-        double const target_fluid =
-            target_valid ? fluid.At(target.target_cell).volume : 0.0;
-        if (!target_valid || !predecessor_valid || target_fluid <= 0.0) {
-          std::ostringstream message;
-          message.precision(17);
-          message << "V13 transport source=" << source.source_cell[0] << ','
-                  << source.source_cell[1] << ',' << source.source_cell[2]
-                  << " q=" << source.incoming_direction
-                  << " target=" << target.target_cell[0] << ','
-                  << target.target_cell[1] << ',' << target.target_cell[2]
-                  << " outgoing=" << target.outgoing_direction
-                  << " target_valid=" << target_valid
-                  << " predecessor_valid=" << predecessor_valid
-                  << " target_fluid=" << target_fluid
-                  << " route_volume=" << target.moment.volume;
-          throw std::runtime_error(message.str());
+  // Bound the number of complete box plans resident during assembly.
+  constexpr int assembly_batch_size = 8;
+  for (int first = 0; first < static_cast<int>(owned_boxes.size());
+       first += assembly_batch_size) {
+    int const batch_count = std::min(
+        assembly_batch_size, static_cast<int>(owned_boxes.size()) - first);
+    std::vector<case_io::ReflectedTransportBoxData> local_boxes(batch_count);
+    std::vector<std::unordered_set<CellIndex, CellHash>> zero_neighbors_by_box(
+        batch_count);
+    std::mutex assembly_box_lookup_mutex;
+    ParallelGeometry(batch_count, geometry_workers, [&](std::size_t offset) {
+      std::size_t const position = first + offset;
+      int const box_id = owned_boxes[position];
+      std::unordered_map<CellIndex, int, CellHash> box_cache;
+      auto box_of = [&](CellIndex const& cell) {
+        auto [entry, inserted] = box_cache.try_emplace(cell, -1);
+        if (inserted) {
+          std::lock_guard<std::mutex> lock(assembly_box_lookup_mutex);
+          entry->second = FindBox(finest_boxes, cell);
         }
+        return entry->second;
+      };
+      auto valid_cell = [&](CellIndex const& cell) {
+        return box_of(cell) >= 0;
+      };
+      amrex::Box const& grid_box = finest_boxes[box_id];
+      case_io::ReflectedTransportBoxData box;
+      box.level = level;
+      box.box_id = box_id;
+      for (int d = 0; d < 3; ++d) {
+        box.box_lower[d] = grid_box.smallEnd(d);
+        box.box_upper[d] = grid_box.bigEnd(d);
+        box.cell_size[d] = cell_size[d];
       }
-      gradient_sources.push_back(source.source_cell);
-      for (int dx = -1; dx <= 1; ++dx) {
-        for (int dy = -1; dy <= 1; ++dy) {
-          for (int dz = -1; dz <= 1; ++dz) {
-            CellIndex const neighbor{source.source_cell[0] + dx,
-                                     source.source_cell[1] + dy,
-                                     source.source_cell[2] + dz};
-            if (!valid_cell(neighbor) || fluid.At(neighbor).volume != 0.0) {
-              continue;
+      box.sources = MergeTransportSourceFragments(
+          std::move(by_source_box[position]), cell_size,
+          [&](CellIndex const& target) {
+            return valid_cell(target) && fluid.At(target).volume == 0.0;
+          });
+      std::vector<CellIndex> gradient_sources;
+      gradient_sources.reserve(box.sources.size());
+      auto& zero_neighbors = zero_neighbors_by_box[offset];
+      for (auto const& source : box.sources) {
+        CheckOutsideSponge(source.source_cell, geometry, coarse_geometry,
+                           inlet_sponge_width_cells, outlet_sponge_width_cells);
+        for (auto const& target : source.targets) {
+          CellIndex const predecessor{
+              target.target_cell[0] - d3q19::cx[target.outgoing_direction],
+              target.target_cell[1] - d3q19::cy[target.outgoing_direction],
+              target.target_cell[2] - d3q19::cz[target.outgoing_direction]};
+          bool const target_valid = valid_cell(target.target_cell);
+          bool const predecessor_valid = valid_cell(predecessor);
+          double const target_fluid =
+              target_valid ? fluid.At(target.target_cell).volume : 0.0;
+          if (!target_valid || !predecessor_valid || target_fluid <= 0.0) {
+            std::ostringstream message;
+            message.precision(17);
+            message << "V13 transport source=" << source.source_cell[0] << ','
+                    << source.source_cell[1] << ',' << source.source_cell[2]
+                    << " q=" << source.incoming_direction
+                    << " target=" << target.target_cell[0] << ','
+                    << target.target_cell[1] << ',' << target.target_cell[2]
+                    << " outgoing=" << target.outgoing_direction
+                    << " target_valid=" << target_valid
+                    << " predecessor_valid=" << predecessor_valid
+                    << " target_fluid=" << target_fluid
+                    << " route_volume=" << target.moment.volume;
+            throw std::runtime_error(message.str());
+          }
+        }
+        gradient_sources.push_back(source.source_cell);
+        for (int dx = -1; dx <= 1; ++dx) {
+          for (int dy = -1; dy <= 1; ++dy) {
+            for (int dz = -1; dz <= 1; ++dz) {
+              CellIndex const neighbor{source.source_cell[0] + dx,
+                                       source.source_cell[1] + dy,
+                                       source.source_cell[2] + dz};
+              if (!valid_cell(neighbor) || fluid.At(neighbor).volume != 0.0) {
+                continue;
+              }
+              zero_neighbors.insert(neighbor);
             }
-            zero_neighbors.insert(neighbor);
           }
         }
       }
-    }
-    auto stencils = BuildPopulationGradientPlan(std::move(gradient_sources),
-                                                fluid_at, valid_cell);
-    for (auto const& stencil : stencils) {
-      case_io::GradientStencilData gradient{
-          stencil.source_cell, stencil.source_coefficient, {}};
-      for (auto const& neighbor : stencil.neighbors) {
-        if (!valid_cell(neighbor.cell)) {
-          throw std::runtime_error(
-              "Reflected gradient neighbor leaves finest valid boxes.");
+      auto stencils = BuildPopulationGradientPlan(std::move(gradient_sources),
+                                                  fluid_at, valid_cell);
+      for (auto const& stencil : stencils) {
+        case_io::GradientStencilData gradient{
+            stencil.source_cell, stencil.source_coefficient, {}};
+        for (auto const& neighbor : stencil.neighbors) {
+          if (!valid_cell(neighbor.cell)) {
+            throw std::runtime_error(
+                "Reflected gradient neighbor leaves finest valid boxes.");
+          }
+          CheckOutsideSponge(neighbor.cell, geometry, coarse_geometry,
+                             inlet_sponge_width_cells,
+                             outlet_sponge_width_cells);
+          gradient.neighbors.push_back({neighbor.cell, neighbor.coefficient});
         }
-        CheckOutsideSponge(neighbor.cell, geometry, coarse_geometry,
-                           inlet_sponge_width_cells, outlet_sponge_width_cells);
-        gradient.neighbors.push_back({neighbor.cell, neighbor.coefficient});
+        box.gradients.push_back(std::move(gradient));
       }
-      box.gradients.push_back(std::move(gradient));
+      local_boxes[offset] = std::move(box);
+    });
+    for (std::size_t offset = 0; offset < local_boxes.size(); ++offset) {
+      AppendReflectedAuditRecords(audit_records, local_boxes[offset],
+                                  finest_boxes, finest_mapping);
+      auto& per_box = zero_neighbors_by_box[offset];
+      zero_neighbors.insert(zero_neighbors.end(), per_box.begin(),
+                            per_box.end());
     }
-    local_boxes[position] = std::move(box);
-  });
-  std::vector<CellIndex> zero_neighbors;
-  for (auto& per_box : zero_neighbors_by_box) {
-    zero_neighbors.insert(zero_neighbors.end(), per_box.begin(), per_box.end());
+    double const batch_write_start = amrex::second();
+    for (auto& box : local_boxes) {
+      case_io::WriteReflectedTransportBox(directory, std::move(box));
+    }
+    write_seconds += amrex::second() - batch_write_start;
   }
   std::sort(zero_neighbors.begin(), zero_neighbors.end());
   zero_neighbors.erase(
       std::unique(zero_neighbors.begin(), zero_neighbors.end()),
       zero_neighbors.end());
-  ParallelGeometry(zero_neighbors.size(), [&](std::size_t position) {
-    CellIndex const& neighbor = zero_neighbors[position];
-    if (ConvexFluidVoxelMoment(mesh, CellBox(neighbor, fine_region)).volume >
-        fluid_zero_cutoff_fraction * cell_volume) {
-      throw std::runtime_error(
-          "V13 gradient neighborhood has a positive thin-fluid cell " +
-          std::to_string(neighbor[0]) + "," + std::to_string(neighbor[1]) +
-          "," + std::to_string(neighbor[2]) +
-          " classified as solid; resolve fluid cutoff first.");
-    }
-  });
+  ParallelGeometry(
+      zero_neighbors.size(), geometry_workers, [&](std::size_t position) {
+        CellIndex const& neighbor = zero_neighbors[position];
+        if (ConvexFluidVoxelMoment(mesh, CellBox(neighbor, fine_region))
+                .volume > fluid_zero_cutoff_fraction * cell_volume) {
+          throw std::runtime_error(
+              "V13 gradient neighborhood has a positive thin-fluid cell " +
+              std::to_string(neighbor[0]) + "," + std::to_string(neighbor[1]) +
+              "," + std::to_string(neighbor[2]) +
+              " classified as solid; resolve fluid cutoff first.");
+        }
+      });
   double const audit_start = amrex::second();
-  ValidateReflectedTransportRows(local_boxes, finest_boxes, finest_mapping,
+  ValidateReflectedTransportRows(audit_records, finest_boxes, finest_mapping,
                                  fluid_at, fluid.AffectedCells(),
                                  cell_size[0] * cell_size[1] * cell_size[2]);
-  double const write_start = amrex::second();
-  for (auto& box : local_boxes) {
-    case_io::WriteReflectedTransportBox(directory, std::move(box));
-  }
-  double phase_seconds[6]{fluid_seconds,
-                          fragment_seconds,
-                          exchange_seconds,
-                          audit_start - assembly_start,
-                          write_start - audit_start,
-                          amrex::second() - write_start};
+  double const audit_seconds = amrex::second() - audit_start;
+  double phase_seconds[6]{
+      fluid_seconds,    fragment_seconds,
+      exchange_seconds, audit_start - assembly_start - write_seconds,
+      audit_seconds,    write_seconds};
   MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 6, MPI_DOUBLE, MPI_MAX,
                 amrex::ParallelDescriptor::Communicator());
   amrex::Print() << "PREPROCESS reflected transport rank-max seconds: fluid="

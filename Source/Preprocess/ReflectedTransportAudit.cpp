@@ -77,8 +77,26 @@ CellIndex Successor(CellIndex const& source, int q) {
 
 } // namespace
 
+void AppendReflectedAuditRecords(std::deque<ReflectedAuditRecord>& records,
+                                 case_io::ReflectedTransportBoxData const& box,
+                                 amrex::BoxArray const& boxes,
+                                 amrex::DistributionMapping const& mapping) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      box.box_id >= 0 && box.box_id < boxes.size() &&
+          mapping[box.box_id] == amrex::ParallelDescriptor::MyProc(),
+      "Reflected transport audit needs locally owned source boxes.");
+  for (auto const& source : box.sources) {
+    records.push_back({source.source_cell, source.incoming_direction, 0.0,
+                       ReflectedAuditKind::Source});
+    for (auto const& target : source.targets) {
+      records.push_back({target.target_cell, target.outgoing_direction,
+                         target.moment.volume, ReflectedAuditKind::Target});
+    }
+  }
+}
+
 void ValidateReflectedTransportRows(
-    std::vector<case_io::ReflectedTransportBoxData> const& local_boxes,
+    std::deque<ReflectedAuditRecord> const& records,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     FluidCellMoment const& fluid_moment,
     std::vector<CellIndex> const& affected_cells, double cell_volume) {
@@ -97,22 +115,16 @@ void ValidateReflectedTransportRows(
   // Release target records before routing predecessor queries.
   {
     std::unordered_map<TargetKey, double, TargetHash> local_targets;
-    for (auto const& box : local_boxes) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          box.box_id >= 0 && box.box_id < boxes.size() &&
-              mapping[box.box_id] == my_rank,
-          "Reflected transport audit needs locally owned source boxes.");
-      for (auto const& source : box.sources) {
-        int const q = source.incoming_direction;
-        local_sources.emplace(source.source_cell, q);
-        CellIndex const ordinary_target = Successor(source.source_cell, q);
+    for (ReflectedAuditRecord const& record : records) {
+      if (record.kind == ReflectedAuditKind::Source) {
+        local_sources.emplace(record.cell, record.direction);
+        CellIndex const ordinary_target =
+            Successor(record.cell, record.direction);
         if (box_of(ordinary_target) >= 0) {
-          local_targets.try_emplace({ordinary_target, q}, 0.0);
+          local_targets.try_emplace({ordinary_target, record.direction}, 0.0);
         }
-        for (auto const& target : source.targets) {
-          local_targets[{target.target_cell, target.outgoing_direction}] +=
-              target.moment.volume;
-        }
+      } else {
+        local_targets[{record.cell, record.direction}] += record.volume;
       }
     }
 
