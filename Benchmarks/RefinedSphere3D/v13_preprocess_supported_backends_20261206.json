@@ -166,6 +166,22 @@
     },
     "package_comparison": "transport_files=64 records=19528229 max_relative=7.667e-01 max_cell_scaled=1.311e-13"
   },
+  "d192_one_rank_cpu_followup": {
+    "source_commit": "c8c7a52",
+    "launch": "One node, 1 MPI rank, ppr:1:node:PE=28, OMP_NUM_THREADS=28, OMP_PROC_BIND=close, OMP_PLACES=cores; same D192 layout and physical inputs as two/four-rank runs",
+    "wall_seconds": 253.72,
+    "rank_maxrss_kib": 5064432,
+    "binary_sha256": "7463e07fea097f356ebfa428a94111239a76b19243cb25bbd25eb08e3e53df62",
+    "input_sha256": "51a1157b54633fe2788ad1246721a8c7858131ba9389bf05d1355f52552ef540",
+    "package_files": 347,
+    "package_bytes": 5604147111,
+    "rank0_phase_lines": [
+      "PREPROCESS reflected transport rank-max seconds: fluid=6.653066443 fragments=86.98011206 exchange=2.265999996e-06 assembly=8.021103581 audit=32.34805459 write=52.99755376",
+      "PREPROCESS package rank-max seconds: initial_macros=2.689745468 surfel_geometry=16.25055965 surfel_write=45.55700868 transport=187.9148057"
+    ],
+    "distributed_read_check": "GPU refinement package contract passed with 1/2/4 reader ranks: all five initial-macro hashes and Surfel direction/fluid-cell counts agreed; composite solid volume differed only by MPI reduction order (up to 2.8e-11 absolute).",
+    "assessment": "Peak host memory fell from 4.83 GiB at one rank to 2.63 GiB at two ranks and 1.61 GiB at four ranks for fixed D192 work. This shows rank-local memory scales down with partitioning for this case; it does not prove a strict bound for larger per-rank geometry."
+  },
   "d192_two_ranks_followup": {
     "source_commit": "c8c7a52",
     "launch": "One node, 2 MPI ranks, ppr:2:node:PE=14, OMP_NUM_THREADS=14, OMP_PROC_BIND=close, OMP_PLACES=cores; same D192 layout and inputs except package.path and layout path",
