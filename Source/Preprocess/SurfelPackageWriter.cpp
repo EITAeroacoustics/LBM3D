@@ -43,13 +43,19 @@ BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
                          std::vector<SurfaceTriangle> const& triangles) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(macro_field, geometry);
+  if (boxes.empty()) {
+    return {};
+  }
+  PreparedConvexSurface const fluid_surface(
+      triangles,
+      {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
   std::vector<SurfelBoxData> local_boxes(boxes.size());
   ParallelGeometry(boxes.size(), [&](std::size_t position) {
     CellRegion const& region = boxes[position].region;
     auto surfels = BuildLocalSurfels(triangles, region);
     auto plan =
         BuildDirectionalSurfels(surfels, region.domain_lower, region.cell_size);
-    auto fluid_cells = BuildConvexFluidCells(triangles, region);
+    auto fluid_cells = fluid_surface.BuildCells(region);
     SurfelBoxData box_data{boxes[position].id, {}, {}};
     box_data.fluid_cells.reserve(fluid_cells.size());
     for (FluidCell const& fluid : fluid_cells) {
@@ -84,10 +90,15 @@ BuildConvexFluidBoxData(amrex::MultiFab const& macro_field,
                         amrex::BoxArray const& covered_by_child) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(macro_field, geometry);
+  if (boxes.empty()) {
+    return {};
+  }
+  PreparedConvexSurface const fluid_surface(
+      triangles,
+      {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
   std::vector<std::vector<FluidCell>> fluid_by_box(boxes.size());
   ParallelGeometry(boxes.size(), [&](std::size_t position) {
-    fluid_by_box[position] =
-        BuildConvexFluidCells(triangles, boxes[position].region);
+    fluid_by_box[position] = fluid_surface.BuildCells(boxes[position].region);
   });
   std::vector<SurfelBoxData> local_boxes;
   local_boxes.reserve(boxes.size());

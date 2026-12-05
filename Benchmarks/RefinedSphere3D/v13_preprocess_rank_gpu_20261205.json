@@ -52,9 +52,24 @@
     "t33_distributed_read_ranks": [1, 2, 4],
     "t34_full_field_runs_passed": 12
   },
+  "prepared_convex_surface_review": {
+    "purpose": "Reuse immutable convex surface geometry across local boxes and x slabs",
+    "four_rank_four_gpu_wall_seconds": 54.684533789986745,
+    "reflected_transport_rank_max_seconds": {
+      "fluid": 3.300900525,
+      "fragments": 27.17622924
+    },
+    "gpu_reflected_moment_evaluation_rank_max_seconds": 2.059420485,
+    "target_moment_cpu_fallbacks": 129147,
+    "package_files_byte_equal_to_previous_build": 1532,
+    "t33_status": "complete",
+    "t34_full_field_runs_passed": 12,
+    "conclusion": "D48 shows no measurable total-time gain; reuse removes repeated surface preparation without changing package bytes. GPU moment evaluation occupies a small part of this run."
+  },
   "limits": [
     "One timing run per configuration; the 4-GPU wall time uses T33 perf_counter and the others use time -p.",
     "All configurations use CUDA kernels; a CPU-only MPI+OpenMP build has not been tested.",
-    "Changing the MPI rank count also changes CPU concurrency, local memory pressure and I/O concurrency."
+    "Changing the MPI rank count also changes CPU concurrency, local memory pressure and I/O concurrency.",
+    "The prepared-surface timing is one run; the per-box GPU time is accumulated task time, not an exclusive wall-clock phase."
   ]
 }

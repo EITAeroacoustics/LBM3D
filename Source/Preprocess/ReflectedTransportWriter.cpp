@@ -91,6 +91,7 @@ public:
         1;
     int const local_x_cells =
         std::max(0, local_region.upper[0] - local_region.lower[0] + 1);
+    PreparedConvexSurface const fluid_surface(triangles, m_region.cell_size);
     std::vector<std::vector<char>> outgoing(ranks);
     auto route_cell = [&](FluidCell const& cell) {
       amrex::IntVect const index(
@@ -117,13 +118,13 @@ public:
     for (int first = 0; first < local_x_cells; first += slab_batch_size) {
       int const batch_count = std::min(slab_batch_size, local_x_cells - first);
       std::vector<std::vector<FluidCell>> cells_by_x(batch_count);
-      ParallelGeometry(
-          cells_by_x.size(), geometry_workers, [&](std::size_t offset) {
-            CellRegion slab = local_region;
-            slab.lower[0] += first + static_cast<int>(offset);
-            slab.upper[0] = slab.lower[0];
-            cells_by_x[offset] = BuildConvexFluidCells(triangles, slab);
-          });
+      ParallelGeometry(cells_by_x.size(), geometry_workers,
+                       [&](std::size_t offset) {
+                         CellRegion slab = local_region;
+                         slab.lower[0] += first + static_cast<int>(offset);
+                         slab.upper[0] = slab.lower[0];
+                         cells_by_x[offset] = fluid_surface.BuildCells(slab);
+                       });
       for (auto const& slab : cells_by_x) {
         for (FluidCell const& cell : slab) {
           route_cell(cell);
@@ -346,6 +347,7 @@ void WriteConvexReflectedTransportBoxes(
       double surfel_seconds = 0.0;
       double direction_seconds = 0.0;
       double moment_seconds = 0.0;
+      double gpu_seconds = 0.0;
       double pack_seconds = 0.0;
     };
     struct BoxGeometry {
@@ -357,7 +359,7 @@ void WriteConvexReflectedTransportBoxes(
       double direction_seconds = 0.0;
       double gpu_seconds = 0.0;
     };
-    double phase_parts[4]{};
+    double phase_parts[5]{};
     unsigned const geometry_workers = GeometryWorkerCount();
     int const local_box_count = static_cast<int>(owned_boxes.size());
     constexpr int geometry_batch_size = 8;
@@ -424,6 +426,7 @@ void WriteConvexReflectedTransportBoxes(
         packed.direction_seconds = box_geometry[offset].direction_seconds;
         packed.moment_seconds =
             box_geometry[offset].gpu_seconds + pack_start - moment_start;
+        packed.gpu_seconds = box_geometry[offset].gpu_seconds;
         packed.pack_seconds = amrex::second() - pack_start;
       });
       for (BoxFragments& packed : packed_boxes) {
@@ -433,7 +436,8 @@ void WriteConvexReflectedTransportBoxes(
         phase_parts[0] += packed.surfel_seconds;
         phase_parts[1] += packed.direction_seconds;
         phase_parts[2] += packed.moment_seconds;
-        phase_parts[3] += packed.pack_seconds;
+        phase_parts[3] += packed.gpu_seconds;
+        phase_parts[4] += packed.pack_seconds;
         for (int destination = 0; destination < ranks; ++destination) {
           auto& bytes = packed.outgoing[destination];
           outgoing[destination].insert(outgoing[destination].end(),
@@ -457,13 +461,14 @@ void WriteConvexReflectedTransportBoxes(
     amrex::Print() << "V13 GPU geometry CPU fallbacks: swept="
                    << fallback_counts[0] << " target=" << fallback_counts[1]
                    << '\n';
-    double rank_max_parts[4]{};
-    MPI_Allreduce(phase_parts, rank_max_parts, 4, MPI_DOUBLE, MPI_MAX,
+    double rank_max_parts[5]{};
+    MPI_Allreduce(phase_parts, rank_max_parts, 5, MPI_DOUBLE, MPI_MAX,
                   amrex::ParallelDescriptor::Communicator());
-    amrex::Print() << "PREPROCESS fragment CPU-work seconds rank-max: surfels="
+    amrex::Print() << "PREPROCESS fragment task-work seconds rank-max: surfels="
                    << rank_max_parts[0] << " directions=" << rank_max_parts[1]
                    << " moments=" << rank_max_parts[2]
-                   << " pack=" << rank_max_parts[3] << '\n';
+                   << " gpu=" << rank_max_parts[3]
+                   << " pack=" << rank_max_parts[4] << '\n';
     fragment_seconds = amrex::second() - fragments_start;
     double const exchange_start = amrex::second();
     ReceivedByteChunks const received = ExchangeByteChunks(outgoing);

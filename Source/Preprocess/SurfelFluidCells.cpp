@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace lbm3d::preprocess {
 namespace {
@@ -117,12 +118,25 @@ VoxelLocation LocateVoxel(VoxelBox const& voxel,
 
 } // namespace
 
-std::vector<FluidCell>
-BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
-                      CellRegion const& region) {
+struct PreparedConvexSurface::Data {
+  Point3 surface_lower{};
+  Point3 surface_upper{};
+  Point3 center{};
+  Point3 cell_size{};
+  double outer_radius_squared = 0.0;
+  double interior_radius_squared = 0.0;
+  double cell_volume = 0.0;
+  std::vector<Plane> planes;
+  std::vector<Triangle> triangles;
+};
+
+PreparedConvexSurface::PreparedConvexSurface(
+    std::vector<SurfaceTriangle> const& surface, Point3 const& cell_size) {
   if (surface.empty()) {
-    return {};
+    return;
   }
+  auto prepared = std::make_unique<Data>();
+  prepared->cell_size = cell_size;
   std::vector<SurfaceTriangle> ordered_surface = surface;
   std::sort(ordered_surface.begin(), ordered_surface.end(),
             [](SurfaceTriangle const& a, SurfaceTriangle const& b) {
@@ -138,19 +152,8 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
       }
     }
   }
-  std::array<int, 3> lower{};
-  std::array<int, 3> upper{};
-  for (int d = 0; d < 3; ++d) {
-    double const first = std::floor(
-        (surface_lower[d] - region.domain_lower[d]) / region.cell_size[d]);
-    double const last = std::floor((surface_upper[d] - region.domain_lower[d]) /
-                                   region.cell_size[d]);
-    if (last < region.lower[d] || first > region.upper[d]) {
-      return {};
-    }
-    lower[d] = static_cast<int>(std::max(first, double(region.lower[d])));
-    upper[d] = static_cast<int>(std::min(last, double(region.upper[d])));
-  }
+  prepared->surface_lower = surface_lower;
+  prepared->surface_upper = surface_upper;
   Point3 const anchor = ordered_surface.front().geometry.vertices.front();
   // The vertex mean is a convex combination and lies inside a convex solid.
   Point3 center_offset{};
@@ -168,6 +171,7 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
   for (int d = 0; d < 3; ++d) {
     center[d] += center_offset[d];
   }
+  prepared->center = center;
   double outer_radius_squared = 0.0;
   double coordinate_scale = 1.0;
   for (SurfaceTriangle const& face : ordered_surface) {
@@ -184,17 +188,45 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
   double const outer_radius =
       std::sqrt(outer_radius_squared) +
       128.0 * std::numeric_limits<double>::epsilon() * coordinate_scale;
-  outer_radius_squared = outer_radius * outer_radius;
-  auto const planes = SurfacePlanes(ordered_surface, region.cell_size);
-  double const interior_radius_squared =
-      InteriorRadiusSquared(center, surface_lower, surface_upper, planes);
-  std::vector<Triangle> triangles;
-  triangles.reserve(ordered_surface.size());
+  prepared->outer_radius_squared = outer_radius * outer_radius;
+  prepared->planes = SurfacePlanes(ordered_surface, cell_size);
+  prepared->interior_radius_squared = InteriorRadiusSquared(
+      center, surface_lower, surface_upper, prepared->planes);
+  prepared->triangles.reserve(ordered_surface.size());
   for (SurfaceTriangle const& face : ordered_surface) {
-    triangles.push_back(face.geometry);
+    prepared->triangles.push_back(face.geometry);
   }
-  double const cell_volume =
-      region.cell_size[0] * region.cell_size[1] * region.cell_size[2];
+  prepared->cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
+  m_data = std::move(prepared);
+}
+
+PreparedConvexSurface::~PreparedConvexSurface() = default;
+
+std::vector<FluidCell>
+PreparedConvexSurface::BuildCells(CellRegion const& region) const {
+  if (!m_data) {
+    return {};
+  }
+  Data const& prepared = *m_data;
+  if (region.cell_size != prepared.cell_size) {
+    throw std::invalid_argument(
+        "Prepared convex surface and cell region need the same cell size.");
+  }
+  std::array<int, 3> lower{};
+  std::array<int, 3> upper{};
+  for (int d = 0; d < 3; ++d) {
+    double const first =
+        std::floor((prepared.surface_lower[d] - region.domain_lower[d]) /
+                   region.cell_size[d]);
+    double const last =
+        std::floor((prepared.surface_upper[d] - region.domain_lower[d]) /
+                   region.cell_size[d]);
+    if (last < region.lower[d] || first > region.upper[d]) {
+      return {};
+    }
+    lower[d] = static_cast<int>(std::max(first, double(region.lower[d])));
+    upper[d] = static_cast<int>(std::min(last, double(region.upper[d])));
+  }
   std::vector<FluidCell> cells;
   for (int k = lower[2]; k <= upper[2]; ++k) {
     for (int j = lower[1]; j <= upper[1]; ++j) {
@@ -207,11 +239,13 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
           voxel.upper[d] = voxel.lower[d] + region.cell_size[d];
         }
         VoxelLocation const location =
-            ClearlyInside(voxel, center, interior_radius_squared)
+            ClearlyInside(voxel, prepared.center,
+                          prepared.interior_radius_squared)
                 ? VoxelLocation::Inside
-            : ClearlyOutside(voxel, center, outer_radius_squared)
+            : ClearlyOutside(voxel, prepared.center,
+                             prepared.outer_radius_squared)
                 ? VoxelLocation::Outside
-                : LocateVoxel(voxel, planes);
+                : LocateVoxel(voxel, prepared.planes);
         if (location == VoxelLocation::Outside) {
           continue;
         }
@@ -219,19 +253,20 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
           cells.push_back({index, 0.0, {}});
           continue;
         }
-        VolumeMoment const fluid = ConvexFluidVoxelMoment(triangles, voxel);
+        VolumeMoment const fluid =
+            ConvexFluidVoxelMoment(prepared.triangles, voxel);
         if (fluid.volume >
-            cell_volume *
+            prepared.cell_volume *
                 (1.0 + 64.0 * std::numeric_limits<double>::epsilon())) {
           throw std::runtime_error(
               "Fluid volume exceeds its cut-cell voxel volume.");
         }
         // Preserve the existing geometric resolution at both volume extremes.
-        if (cell_volume - fluid.volume <=
-            fluid_zero_cutoff_fraction * cell_volume) {
+        if (prepared.cell_volume - fluid.volume <=
+            fluid_zero_cutoff_fraction * prepared.cell_volume) {
           continue;
         }
-        if (fluid.volume <= fluid_zero_cutoff_fraction * cell_volume) {
+        if (fluid.volume <= fluid_zero_cutoff_fraction * prepared.cell_volume) {
           cells.push_back({index, 0.0, {}});
           continue;
         }

@@ -4,10 +4,10 @@
 #include <cassert>
 #include <cmath>
 
-using lbm3d::preprocess::BuildConvexFluidCells;
 using lbm3d::preprocess::CellRegion;
 using lbm3d::preprocess::FluidCell;
 using lbm3d::preprocess::Point3;
+using lbm3d::preprocess::PreparedConvexSurface;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::Triangle;
 
@@ -45,7 +45,8 @@ void CheckThinFluidSlabs() {
                               {int(base), int(base), int(base)},
                               {0.0, 0.0, 0.0},
                               {1.0, 1.0, 1.0}};
-      auto const cells = BuildConvexFluidCells(surface, region);
+      auto const cells =
+          PreparedConvexSurface(surface, region.cell_size).BuildCells(region);
       assert(cells.size() == 1);
       auto const& fluid = cells.front();
       double const expected_volume = base + 1.0 - wall;
@@ -63,9 +64,10 @@ void CheckThinFluidSlabs() {
   CellRegion const region{
       {0, 0, 0}, {0, 0, 0}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
   auto const cells =
-      BuildConvexFluidCells(BoxSurface({base - 1.0, base - 1.0, base - 1.0},
+      PreparedConvexSurface(BoxSurface({base - 1.0, base - 1.0, base - 1.0},
                                        {wall, base + 2.0, base + 2.0}),
-                            region);
+                            region.cell_size)
+          .BuildCells(region);
   assert(cells.size() == 1 && cells.front().volume == 0.0);
 }
 
@@ -89,10 +91,13 @@ int main() {
   }
   CellRegion const whole{
       {0, 0, 0}, {9, 9, 9}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
-  auto const all = BuildConvexFluidCells(surface, whole);
+  PreparedConvexSurface const prepared_surface(surface, whole.cell_size);
+  auto const all = prepared_surface.BuildCells(whole);
   auto reversed_surface = surface;
   std::reverse(reversed_surface.begin(), reversed_surface.end());
-  auto const reordered = BuildConvexFluidCells(reversed_surface, whole);
+  auto const reordered =
+      PreparedConvexSurface(reversed_surface, whole.cell_size)
+          .BuildCells(whole);
   assert(reordered.size() == all.size());
   for (std::size_t index = 0; index < all.size(); ++index) {
     assert(reordered[index].cell == all[index].cell);
@@ -123,8 +128,8 @@ int main() {
   left.upper[0] = 4;
   CellRegion right = whole;
   right.lower[0] = 5;
-  auto split = BuildConvexFluidCells(surface, left);
-  auto other = BuildConvexFluidCells(surface, right);
+  auto split = prepared_surface.BuildCells(left);
+  auto other = prepared_surface.BuildCells(right);
   split.insert(split.end(), other.begin(), other.end());
   auto by_cell = [](FluidCell const& a, FluidCell const& b) {
     return a.cell < b.cell;
@@ -150,7 +155,8 @@ int main() {
   CellRegion const larger_region{
       {0, 0, 0}, {19, 19, 19}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
   auto const larger_cells =
-      BuildConvexFluidCells(larger_surface, larger_region);
+      PreparedConvexSurface(larger_surface, larger_region.cell_size)
+          .BuildCells(larger_region);
   int central_solid_cells = 0;
   double larger_solid_volume = 0.0;
   for (FluidCell const& cell : larger_cells) {
