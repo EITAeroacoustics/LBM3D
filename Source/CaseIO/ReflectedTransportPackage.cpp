@@ -403,10 +403,14 @@ std::vector<TransportSourceData> MergeTransportSourceFragments(
       entry->second.supports.push_back(std::move(support));
     }
   }
+  // The groups now own the routes and supports; release the input storage.
+  std::vector<TransportSourceFragment>().swap(fragments);
   std::vector<TransportSourceData> sources;
   sources.reserve(groups.size());
-  for (auto& [key, group] : groups) {
-    (void)key;
+  for (auto group_it = groups.begin(); group_it != groups.end();) {
+    // Release each group before the output source array grows further.
+    Group group = std::move(group_it->second);
+    group_it = groups.erase(group_it);
     SortFragments(group.routes, group.supports);
     TransportMoment hit;
     for (ReflectedRouteData const& route : group.routes) {
