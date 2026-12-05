@@ -65,9 +65,57 @@
     "gpu_t15_case_package": "passed; 10 run cases and 4 negative-input cases",
     "gpu_t33_sparse_sphere": "complete; V13 D48 package, 1/2/4-rank package and reflected-transport contracts, one solver step",
     "gpu_t34_sparse_sphere_bits": "passed; 0/1/2/10 coarse steps x 1/2/4 ranks, 12 full-field comparisons",
-    "cpu_package_gpu_t34_interoperability": "passed; GPU solver read the CPU-produced D48 package at 0/1 coarse steps x 1/2/4 ranks, 6 full-field rank comparisons"
+    "cpu_package_gpu_t34_interoperability": "passed; GPU solver read the CPU-produced D48 package at 0/1 coarse steps x 1/2/4 ranks, six full-field runs and four cross-rank comparisons"
   },
-  "interpretation": "At D192 on this one V100 workstation, the temporary MPI+OpenMP trial was about 10 percent faster in full package wall time than optimized MPI+GPU and had lower measured host RSS. GPU work is a minority of this preprocessing pipeline; the MPI exchange itself is negligible in this measurement. Keep the current CUDA/MPI production build until a supported CPU build and multi-node I/O, memory and compatibility gates are completed.",
+  "current_source_followup": {
+    "source_commit": "fb39a44",
+    "date": "2026-12-06",
+    "cpu_trial_binary_sha256": "d5f17f357ae38588eee0890bf7941c62f05bd7813d765f065e083212e86eca90",
+    "gpu_binary_sha256": "ec2f6413af9db9049eb4dd19a76757557a1fce2c58e9ccbfec913cb0ab51c116",
+    "measurement": "One full package-generation run per backend and case on the same four-rank workstation; elapsed includes all initialization, geometry, communication, VisMF I/O and finalization; maxrss is GNU time maximum resident set size reported for the mpirun invocation in each run log, not the sum across ranks.",
+    "d48_four_levels": {
+      "cpu_seconds": 9.4,
+      "gpu_seconds": 11.85,
+      "cpu_maxrss_kib": 318664,
+      "gpu_maxrss_kib": 798504,
+      "transport_files": 576,
+      "transport_records_with_identical_identity_and_order": 1249167,
+      "maximum_cell_scaled_moment_difference": 1.599e-14,
+      "cpu_gpu_nontransport_files_byte_equal": true
+    },
+    "d192_five_levels": {
+      "cpu_seconds": 79.6,
+      "gpu_seconds": 85.71,
+      "cpu_maxrss_kib": 1849776,
+      "gpu_maxrss_kib": 2334052,
+      "transport_files": 64,
+      "transport_records_with_identical_identity_and_order": 19528229,
+      "maximum_cell_scaled_moment_difference": 1.311e-13,
+      "cpu_gpu_nontransport_files_byte_equal": true,
+      "rank_max_phase_seconds_cpu": {
+        "fragments": 25.7060585,
+        "mpi_exchange": 0.002985541,
+        "audit": 9.62153607,
+        "write": 14.59903541
+      },
+      "rank_max_phase_seconds_gpu": {
+        "fragments": 32.58080606,
+        "mpi_exchange": 0.003468701,
+        "audit": 9.436331653,
+        "write": 15.30147059
+      }
+    },
+    "checks": "T57_gpu_reflected_compare.py passed for both current-source case pairs. The GPU solver read the current CPU-produced D48 package and T34_sparse_sphere_bits.py passed 0/1 coarse steps x 1/2/4 ranks: six full-field runs, four cross-rank comparisons.",
+    "d48_cpu_package_gpu_solver_t34": {
+      "status": "passed",
+      "runs": 6,
+      "package_header_sha256": "3b15f0e4bf9cd4cb89459646890b27ba6d1f3ee3076fb6eb1cce3b5724c35959",
+      "field_sha256_prefix_step0": "47e81f5d7c3a5615",
+      "field_sha256_prefix_step1": "358185707e53afd7"
+    },
+    "limits": "CPU trial still uses tree-out compatibility changes and std::thread geometry workers. One run per case and backend does not establish multi-node scaling or a stable percent speedup."
+  },
+  "interpretation": "At D192 on this one V100 workstation, the temporary MPI+OpenMP trial was faster in both the original comparison and the current-source follow-up, with lower reported host RSS. GPU work is a minority of this preprocessing pipeline; the MPI exchange itself is negligible in this measurement. Keep the current CUDA/MPI production build until a supported CPU build and multi-node I/O, memory and compatibility gates are completed.",
   "limits": [
     "Only D48 and D192, one node, four MPI ranks, one static sphere geometry and one CPU/GPU hardware generation were measured.",
     "CPU trial has two tree-out compatibility changes and is not the supported production build; production CPU/OpenMP and broader solver package-read gates remain open. The D48 0/1-step GPU interoperability check passed.",
