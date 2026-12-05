@@ -44,7 +44,8 @@ struct SurfelBoxData {
 void WriteSurfelBoxes(std::string const& directory,
                       amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping,
-                      std::vector<SurfelBoxData> const& local_boxes);
+                      std::vector<SurfelBoxData> const& local_boxes,
+                      unsigned write_threads = 1);
 std::vector<SurfelBoxData>
 ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping);

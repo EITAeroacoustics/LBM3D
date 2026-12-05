@@ -195,7 +195,8 @@ static void WriteCasePackageImpl(
     MultiFab const& macro_field, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
     IntVect const& max_grid_size, bool save_mapping,
-    std::vector<SurfelBoxData> const* local_surfels) {
+    std::vector<SurfelBoxData> const* local_surfels,
+    unsigned surfel_write_threads) {
   bool const open_boundary =
       boundary.lo[0] == BoundaryCondition::VelocityInlet ||
       boundary.hi[0] == BoundaryCondition::PressureOutlet;
@@ -240,7 +241,8 @@ static void WriteCasePackageImpl(
   VisMF::Write(macro_field, directory + "/InitialMacros");
   if (local_surfels != nullptr) {
     WriteSurfelBoxes(directory, macro_field.boxArray(),
-                     macro_field.DistributionMap(), *local_surfels);
+                     macro_field.DistributionMap(), *local_surfels,
+                     surfel_write_threads);
   }
 
   if (ParallelDescriptor::IOProcessor()) {
@@ -308,7 +310,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       IntVect const& max_grid_size, bool save_mapping) {
   WriteCasePackageImpl(directory, geom, macro_field, boundary,
                        uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping, nullptr);
+                       save_mapping, nullptr, 1);
 }
 
 void WriteSurfelCasePackage(std::string const& directory, Geometry const& geom,
@@ -317,10 +319,11 @@ void WriteSurfelCasePackage(std::string const& directory, Geometry const& geom,
                             BodyForce const& uniform_body_force,
                             IntVect const& blocking_factor,
                             IntVect const& max_grid_size, bool save_mapping,
-                            std::vector<SurfelBoxData> const& local_surfels) {
+                            std::vector<SurfelBoxData> const& local_surfels,
+                            unsigned surfel_write_threads) {
   WriteCasePackageImpl(directory, geom, macro_field, boundary,
                        uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping, &local_surfels);
+                       save_mapping, &local_surfels, surfel_write_threads);
 }
 
 void WriteRefinedCasePackage(
@@ -332,7 +335,7 @@ void WriteRefinedCasePackage(
     IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels, bool sparse_layout,
     RefinedTransportWrite const& write_transport,
-    bool write_split_sponge_widths) {
+    bool write_split_sponge_widths, unsigned surfel_write_threads) {
   bool const has_surfels = static_cast<bool>(fill_surfels);
   bool const has_transport = static_cast<bool>(write_transport);
   bool const asymmetric_sponge =
@@ -508,7 +511,8 @@ void WriteRefinedCasePackage(
             "Could not create refined Surfel level directory.");
       }
       ParallelDescriptor::Barrier();
-      WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels);
+      WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels,
+                       surfel_write_threads);
       phase_seconds[2] += amrex::second() - surfel_write_start;
     }
     if (has_transport && level == static_cast<int>(refined_levels.size())) {

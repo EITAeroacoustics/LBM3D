@@ -2,6 +2,7 @@
 
 include(CMakeFindDependencyMacro)
 find_dependency(AMReX @AMReX_VERSION@ EXACT CONFIG REQUIRED)
+find_dependency(Threads REQUIRED)
 
 if (NOT TARGET AMReX::amrex_3d OR NOT AMReX_MPI OR NOT AMReX_CUDA
         OR NOT AMReX_PRECISION STREQUAL "DOUBLE")

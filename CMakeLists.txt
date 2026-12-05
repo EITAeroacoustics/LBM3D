@@ -4,6 +4,7 @@ project(LBM3D VERSION 0.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+find_package(Threads REQUIRED)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 option(LBM_BUILD_PREPROCESS "Build the preprocessing program" ON)
@@ -66,7 +67,7 @@ target_include_directories(lbm3d_caseio PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 target_include_directories(lbm3d_caseio PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
+target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_ibm STATIC
@@ -397,7 +398,6 @@ target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)
 
 if (LBM_BUILD_PREPROCESS)
-    find_package(Threads REQUIRED)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
     add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
         Tests/Preprocess/distributed_records.cpp

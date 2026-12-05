@@ -3,10 +3,16 @@
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace lbm3d {
@@ -20,8 +26,9 @@ std::string BoxPath(std::string const& directory, int box_id) {
 
 void WriteBox(std::string const& path, SurfelBoxData const& box) {
   std::ofstream output(path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Could not create Surfel box file.");
+  if (!output.good()) {
+    throw std::runtime_error("Could not create Surfel box file: " + path);
+  }
   output << std::setprecision(17) << surfel_version << ' ' << box.box_id << ' '
          << box.fluid_cells.size() << ' ' << box.directions.size() << '\n';
   for (SurfelFluidCellData const& fluid : box.fluid_cells) {
@@ -59,8 +66,9 @@ void WriteBox(std::string const& path, SurfelBoxData const& box) {
     }
   }
   output.close();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Could not finish Surfel box file.");
+  if (!output.good()) {
+    throw std::runtime_error("Could not finish Surfel box file: " + path);
+  }
 }
 
 struct BoxCounts {
@@ -166,7 +174,10 @@ SurfelBoxData ReadBox(std::string const& path, int expected_box) {
 void WriteSurfelBoxes(std::string const& directory,
                       amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping,
-                      std::vector<SurfelBoxData> const& local_boxes) {
+                      std::vector<SurfelBoxData> const& local_boxes,
+                      unsigned write_threads) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(write_threads > 0,
+                                   "Surfel box writer needs a host thread.");
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::vector<SurfelBoxData const*> by_id(boxes.size(), nullptr);
   for (SurfelBoxData const& box : local_boxes) {
@@ -182,12 +193,59 @@ void WriteSurfelBoxes(std::string const& directory,
         "Could not create Surfel data directory.");
   }
   amrex::ParallelDescriptor::Barrier();
+  std::vector<int> owned_ids;
   for (int box_id = 0; box_id < boxes.size(); ++box_id) {
     if (mapping[box_id] == rank) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           by_id[box_id] != nullptr,
           "Every locally owned grid box needs a Surfel box record.");
+      owned_ids.push_back(box_id);
+    }
+  }
+  std::size_t const worker_count =
+      std::min<std::size_t>(write_threads, owned_ids.size());
+  if (worker_count < 2) {
+    for (int box_id : owned_ids) {
       WriteBox(BoxPath(directory, box_id), *by_id[box_id]);
+    }
+  } else {
+    std::atomic<std::size_t> next{0};
+    std::mutex error_mutex;
+    std::exception_ptr error;
+    auto write_next = [&] {
+      try {
+        while (true) {
+          std::size_t const index = next.fetch_add(1);
+          if (index >= owned_ids.size()) {
+            return;
+          }
+          int const box_id = owned_ids[index];
+          WriteBox(BoxPath(directory, box_id), *by_id[box_id]);
+        }
+      } catch (...) {
+        std::lock_guard<std::mutex> lock(error_mutex);
+        if (!error) {
+          error = std::current_exception();
+        }
+      }
+    };
+    std::vector<std::thread> workers;
+    try {
+      for (std::size_t i = 1; i < worker_count; ++i) {
+        workers.emplace_back(write_next);
+      }
+    } catch (...) {
+      for (auto& worker : workers) {
+        worker.join();
+      }
+      throw;
+    }
+    write_next();
+    for (auto& worker : workers) {
+      worker.join();
+    }
+    if (error) {
+      std::rethrow_exception(error);
     }
   }
   amrex::ParallelDescriptor::Barrier();

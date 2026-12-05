@@ -230,6 +230,13 @@ int main(int argc, char* argv[]) {
     package_pp.query("save_mapping", save_mapping);
     bool reflected_transport = false;
     package_pp.query("reflected_transport", reflected_transport);
+    int surfel_write_threads = static_cast<int>(std::min(4u, geometry_workers));
+    package_pp.query("surfel_write_threads", surfel_write_threads);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        surfel_write_threads >= 1 &&
+            surfel_write_threads <= static_cast<int>(geometry_workers),
+        "package.surfel_write_threads must be 1..available host threads "
+        "per rank.");
     std::string kind;
     amrex::ParmParse("case").get("kind", kind);
     lbm3d::PreprocessCase preprocess_case;
@@ -383,7 +390,8 @@ int main(int argc, char* argv[]) {
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
           fill_surfels, sparse_layout, write_transport,
-          preprocess_case.write_split_sponge_widths);
+          preprocess_case.write_split_sponge_widths,
+          static_cast<unsigned>(surfel_write_threads));
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
       FillInitialMacros(macro_field, grid.Geom(0), preprocess_case);
@@ -395,7 +403,8 @@ int main(int argc, char* argv[]) {
         lbm3d::WriteSurfelCasePackage(
             directory, grid.Geom(0), macro_field, preprocess_case.boundary,
             preprocess_case.uniform_body_force, grid.blockingFactor(0),
-            grid.effectiveMaxGridSize(0), save_mapping, local_surfels);
+            grid.effectiveMaxGridSize(0), save_mapping, local_surfels,
+            static_cast<unsigned>(surfel_write_threads));
       } else {
         lbm3d::WriteCasePackage(
             directory, grid.Geom(0), macro_field, preprocess_case.boundary,

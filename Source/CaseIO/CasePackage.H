@@ -34,7 +34,8 @@ void WriteSurfelCasePackage(
     amrex::MultiFab const& macro_field, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
     amrex::IntVect const& max_grid_size, bool save_mapping,
-    std::vector<SurfelBoxData> const& local_surfels);
+    std::vector<SurfelBoxData> const& local_surfels,
+    unsigned surfel_write_threads = 1);
 
 // V10/V11 children fill coarse_region; V12+ children may be sparse and
 // coarse_region is their bounding box. Each four-component field is written
@@ -65,7 +66,7 @@ void WriteRefinedCasePackage(
     amrex::IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
     RefinedTransportWrite const& write_transport = {},
-    bool write_split_sponge_widths = false);
+    bool write_split_sponge_widths = false, unsigned surfel_write_threads = 1);
 
 struct RefinedLevelPackage {
   int ratio = 2;

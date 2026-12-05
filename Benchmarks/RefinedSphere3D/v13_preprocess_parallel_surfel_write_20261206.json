@@ -1,0 +1,42 @@
+{
+  "purpose": "Measure independent Surfel box-file writing with bounded host threads per MPI rank",
+  "source_commit_before_change": "694df23",
+  "method": "Four CUDA/MPI ranks bound to seven physical CPU cores each on one V100 workstation. The trial keeps each box file's text format and data unchanged; only different files owned by the same rank write concurrently. Full wall time includes initialization, all geometry, VisMF and V13 writing, MPI and finalization. One run per thread count and case.",
+  "d48_four_levels": {
+    "write_threads_per_rank": [1, 4, 8],
+    "wall_seconds": [11.88, 10.40, 10.14],
+    "rank_max_surfel_write_seconds": [2.287883295, 0.892939054, 0.737190221],
+    "gnu_time_maxrss_kib": [795320, 788888, 785736],
+    "one_vs_eight_package_files_byte_equal": 1532
+  },
+  "d192_five_levels": {
+    "write_threads_per_rank": [1, 2, 4, 8],
+    "wall_seconds": [86.13, 82.78, 76.38, 75.21],
+    "rank_max_surfel_write_seconds": [17.85345787, 11.46557258, 7.778732535, 6.778483933],
+    "gnu_time_maxrss_kib": [2102548, 2078700, 2113084, 2095156],
+    "one_vs_four_package_files_byte_equal": 362,
+    "two_vs_eight_package_files_byte_equal": 362
+  },
+  "final_production_build_d192": {
+    "binary_sha256": "c030539d3dfedbc746c48f6009bc9578142760d5def7c723a951986e8b5100c2",
+    "run_order": ["default_four_threads", "explicit_one_thread"],
+    "default_four_threads_wall_seconds": 76.23,
+    "explicit_one_thread_wall_seconds": 88.06,
+    "default_four_threads_rank_max_surfel_write_seconds": 7.846857666,
+    "explicit_one_thread_rank_max_surfel_write_seconds": 19.59838151,
+    "default_four_threads_maxrss_kib": 2080412,
+    "explicit_one_thread_maxrss_kib": 2085396,
+    "package_files_byte_equal": 362
+  },
+  "checks": {
+    "style": "passed for five changed C++ files",
+    "t15_case_package": "passed: 10 run cases and 4 negative-input cases",
+    "t20_surfel_package": "passed: 1/2/4-rank writers and 1/2/4-rank remapping readers, identical static-record hashes",
+    "t33_sparse_sphere": "complete: V13 four-rank preprocessing, one solver step, and 1/2/4-rank refinement and reflected-transport package contracts",
+    "t34_sparse_sphere_bits": "passed: 0/1/2/10 coarse steps x 1/2/4 ranks, 12 full-field runs",
+    "installed_package_consumer": "passed: external solver and CaseIO preprocessing consumers, 2 CTest cases"
+  },
+  "implementation": "Production preprocessor defaults to four host write threads per rank and accepts package.surfel_write_threads=1..GeometryWorkerCount(). Direct CaseIO callers default to one thread. Worker threads only write independent files and do not call MPI; completion remains after all writes and the existing MPI barrier.",
+  "decision": "Keep bounded concurrent Surfel writing. Four threads capture most of the observed benefit without making eight-thread I/O concurrency the default on an untested shared filesystem.",
+  "limits": "Only one node and one run per setting; multi-node shared-filesystem throughput and metadata contention are untested. The Surfel write stage includes directory synchronization and MPI barriers. GNU time maxrss around mpirun is not a sum of rank peaks."
+}
