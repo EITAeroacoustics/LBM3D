@@ -475,34 +475,34 @@ void WriteRefinedCasePackage(
       ValidateInitialMacros(macros);
       VisMF::Write(macros, directory + "/InitialMacros" +
                                (level == 0 ? "" : "_" + std::to_string(level)));
-      if (has_surfels &&
-          (sparse_layout || level == static_cast<int>(refined_levels.size()))) {
-        BoxArray covered_by_child;
-        BoxArray const* covered = nullptr;
-        if (level < static_cast<int>(refined_levels.size())) {
-          covered_by_child = amrex::coarsen(refined_levels[level].boxes, 2);
-          covered = &covered_by_child;
-        }
-        auto local_surfels =
-            fill_surfels(level, macros, level_geometry, covered);
-        if (sparse_layout) {
-          ValidateLevelFluidBoxes(boxes, covered, local_surfels,
-                                  level ==
-                                      static_cast<int>(refined_levels.size()));
-        }
-        if (level == static_cast<int>(refined_levels.size())) {
-          ValidateFinestSurfelSupport(boxes, local_surfels, sparse_layout);
-        }
-        std::string const level_directory =
-            RefinedSurfelDirectory(directory, level);
-        if (ParallelDescriptor::IOProcessor()) {
-          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-              std::filesystem::create_directory(level_directory),
-              "Could not create refined Surfel level directory.");
-        }
-        ParallelDescriptor::Barrier();
-        WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels);
+    }
+    if (has_surfels &&
+        (sparse_layout || level == static_cast<int>(refined_levels.size()))) {
+      BoxArray covered_by_child;
+      BoxArray const* covered = nullptr;
+      if (level < static_cast<int>(refined_levels.size())) {
+        covered_by_child = amrex::coarsen(refined_levels[level].boxes, 2);
+        covered = &covered_by_child;
       }
+      auto local_surfels =
+          fill_surfels(level, boxes, mapping, level_geometry, covered);
+      if (sparse_layout) {
+        ValidateLevelFluidBoxes(boxes, covered, local_surfels,
+                                level ==
+                                    static_cast<int>(refined_levels.size()));
+      }
+      if (level == static_cast<int>(refined_levels.size())) {
+        ValidateFinestSurfelSupport(boxes, local_surfels, sparse_layout);
+      }
+      std::string const level_directory =
+          RefinedSurfelDirectory(directory, level);
+      if (ParallelDescriptor::IOProcessor()) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            std::filesystem::create_directory(level_directory),
+            "Could not create refined Surfel level directory.");
+      }
+      ParallelDescriptor::Barrier();
+      WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels);
     }
     if (has_transport && level == static_cast<int>(refined_levels.size())) {
       write_transport(level, directory, level_geometry, boxes, mapping);

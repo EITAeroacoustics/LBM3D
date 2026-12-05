@@ -3,7 +3,7 @@
 #include "SurfelFluidCells.H"
 #include "SurfelPlan.H"
 
-#include <AMReX_MFIter.H>
+#include <AMReX_ParallelDescriptor.H>
 
 #include <utility>
 
@@ -26,11 +26,15 @@ struct LocalBox {
   CellRegion region;
 };
 
-std::vector<LocalBox> LocalBoxes(amrex::MultiFab const& macro_field,
+std::vector<LocalBox> LocalBoxes(amrex::BoxArray const& grid_boxes,
+                                 amrex::DistributionMapping const& mapping,
                                  amrex::Geometry const& geometry) {
   std::vector<LocalBox> boxes;
-  for (amrex::MFIter mfi(macro_field, false); mfi.isValid(); ++mfi) {
-    boxes.push_back({mfi.index(), MakeRegion(mfi.validbox(), geometry)});
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  for (int box_id = 0; box_id < grid_boxes.size(); ++box_id) {
+    if (mapping[box_id] == rank) {
+      boxes.push_back({box_id, MakeRegion(grid_boxes[box_id], geometry)});
+    }
   }
   return boxes;
 }
@@ -38,11 +42,12 @@ std::vector<LocalBox> LocalBoxes(amrex::MultiFab const& macro_field,
 } // namespace
 
 std::vector<SurfelBoxData>
-BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
+BuildConvexSurfelBoxData(amrex::BoxArray const& grid_boxes,
+                         amrex::DistributionMapping const& mapping,
                          amrex::Geometry const& geometry,
                          std::vector<SurfaceTriangle> const& triangles) {
   ValidateClosedSurface(triangles);
-  auto const boxes = LocalBoxes(macro_field, geometry);
+  auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
   if (boxes.empty()) {
     return {};
   }
@@ -84,12 +89,13 @@ BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
 }
 
 std::vector<SurfelBoxData>
-BuildConvexFluidBoxData(amrex::MultiFab const& macro_field,
+BuildConvexFluidBoxData(amrex::BoxArray const& grid_boxes,
+                        amrex::DistributionMapping const& mapping,
                         amrex::Geometry const& geometry,
                         std::vector<SurfaceTriangle> const& triangles,
                         amrex::BoxArray const& covered_by_child) {
   ValidateClosedSurface(triangles);
-  auto const boxes = LocalBoxes(macro_field, geometry);
+  auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
   if (boxes.empty()) {
     return {};
   }

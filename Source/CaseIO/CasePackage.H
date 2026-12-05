@@ -49,8 +49,8 @@ struct RefinedLevelInput {
 using InitialMacroFill =
     std::function<void(int, amrex::MultiFab&, amrex::Geometry const&)>;
 using RefinedSurfelFill = std::function<std::vector<SurfelBoxData>(
-    int, amrex::MultiFab const&, amrex::Geometry const&,
-    amrex::BoxArray const*)>;
+    int, amrex::BoxArray const&, amrex::DistributionMapping const&,
+    amrex::Geometry const&, amrex::BoxArray const*)>;
 using RefinedTransportWrite = std::function<void(
     int, std::string const&, amrex::Geometry const&, amrex::BoxArray const&,
     amrex::DistributionMapping const&)>;

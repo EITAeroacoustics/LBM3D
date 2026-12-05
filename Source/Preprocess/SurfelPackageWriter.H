@@ -6,18 +6,20 @@
 #include <SurfelPackage.H>
 
 #include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
-#include <AMReX_MultiFab.H>
 
 namespace lbm3d::preprocess {
 
 std::vector<SurfelBoxData>
-BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
+BuildConvexSurfelBoxData(amrex::BoxArray const& grid_boxes,
+                         amrex::DistributionMapping const& mapping,
                          amrex::Geometry const& geometry,
                          std::vector<SurfaceTriangle> const& triangles);
 
 std::vector<SurfelBoxData>
-BuildConvexFluidBoxData(amrex::MultiFab const& macro_field,
+BuildConvexFluidBoxData(amrex::BoxArray const& grid_boxes,
+                        amrex::DistributionMapping const& mapping,
                         amrex::Geometry const& geometry,
                         std::vector<SurfaceTriangle> const& triangles,
                         amrex::BoxArray const& covered_by_child);

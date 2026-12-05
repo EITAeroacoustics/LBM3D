@@ -339,21 +339,22 @@ int main(int argc, char* argv[]) {
       }
       lbm3d::RefinedSurfelFill fill_surfels;
       if (preprocess_case.surface_triangles) {
-        fill_surfels = [&](int, amrex::MultiFab const& macros,
+        fill_surfels = [&](int, amrex::BoxArray const& boxes,
+                           amrex::DistributionMapping const& mapping,
                            amrex::Geometry const& level_geometry,
                            amrex::BoxArray const* covered_by_child) {
           auto triangles = preprocess_case.surface_triangles(level_geometry);
           if (covered_by_child != nullptr) {
             return lbm3d::preprocess::BuildConvexFluidBoxData(
-                macros, level_geometry, triangles, *covered_by_child);
+                boxes, mapping, level_geometry, triangles, *covered_by_child);
           }
           if (!sparse_layout) {
-            ValidateSurfaceInsideFinestPatch(
-                triangles, level_geometry, macros.boxArray().minimalBox(),
-                grid.Geom(0), preprocess_case.boundary);
+            ValidateSurfaceInsideFinestPatch(triangles, level_geometry,
+                                             boxes.minimalBox(), grid.Geom(0),
+                                             preprocess_case.boundary);
           }
           return lbm3d::preprocess::BuildConvexSurfelBoxData(
-              macros, level_geometry, triangles);
+              boxes, mapping, level_geometry, triangles);
         };
       }
       lbm3d::RefinedTransportWrite write_transport;
@@ -385,7 +386,7 @@ int main(int argc, char* argv[]) {
       if (preprocess_case.surface_triangles) {
         auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
         auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
-            macro_field, grid.Geom(0), triangles);
+            grid.Boxes(), grid.Mapping(), grid.Geom(0), triangles);
         lbm3d::WriteSurfelCasePackage(
             directory, grid.Geom(0), macro_field, preprocess_case.boundary,
             preprocess_case.uniform_body_force, grid.blockingFactor(0),
