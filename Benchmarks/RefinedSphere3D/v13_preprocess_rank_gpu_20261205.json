@@ -66,10 +66,24 @@
     "t34_full_field_runs_passed": 12,
     "conclusion": "D48 shows no measurable total-time gain; reuse removes repeated surface preparation without changing package bytes. GPU moment evaluation occupies a small part of this run."
   },
+  "cpu_reflection_reference_trial": {
+    "method": "Temporary build replaces GPU reflected-moment jobs with the existing CPU reference geometry routine; MPI ranks, D48 input and CUDA AMReX remain the same",
+    "mpi_ranks": 4,
+    "unique_gpus_for_initial_field": 4,
+    "wall_seconds": 142.83,
+    "fragment_rank_max_seconds": 115.6065501,
+    "gpu_reflected_moment_evaluation_rank_max_seconds": 0.0,
+    "gpu_route_wall_seconds": 54.684533789986745,
+    "gpu_route_fragment_rank_max_seconds": 27.17622924,
+    "changed_package_files": 278,
+    "maximum_absolute_numeric_token_difference": 1.8160386389132199e-16,
+    "conclusion": "The CPU reference reflection route is substantially slower for this D48 case. This trial does not benchmark a CPU-only AMReX or OpenMP build and the package is not bitwise identical."
+  },
   "limits": [
     "One timing run per configuration; the 4-GPU wall time uses T33 perf_counter and the others use time -p.",
     "All configurations use CUDA kernels; a CPU-only MPI+OpenMP build has not been tested.",
     "Changing the MPI rank count also changes CPU concurrency, local memory pressure and I/O concurrency.",
-    "The prepared-surface timing is one run; the per-box GPU time is accumulated task time, not an exclusive wall-clock phase."
+    "The CPU reference and GPU moment paths use different clipping implementations; the trial compares available routes, not identical kernels on different backends.",
+    "The prepared-surface and CPU reference timings are one run each; the per-box GPU time is accumulated task time, not an exclusive wall-clock phase."
   ]
 }
