@@ -43,6 +43,8 @@ V13 前处理按 D3Q19 方向生成静态反射输运几何计划，并检查目
 
 V13 源片段合并在分组后释放输入数组，并在生成各源记录后移除对应分组，避免输入、全部分组和增长中的输出同时占用主机内存。[D192 配对记录](../Benchmarks/RefinedSphere3D/v13_preprocess_merge_release_20261206.json)中四 rank 最大常驻内存由约 2,320,000 降至 2,252,996 KiB，362 个包文件逐字节相同；完整耗时约 85 秒，单次差异不足以证明提速。
 
+每批生产者片段转交给源块后立即释放已搬走的本地容器与已复制的跨 rank 字节缓冲。[D48／D192 配对记录](../Benchmarks/RefinedSphere3D/v13_preprocess_batch_buffer_release_20261206.json)显示单节点四 rank 的进程最大常驻内存分别降低约 19／15 MB，案例包逐字节相同。当前实现仍将全部本地源片段保留到组装阶段，故这项释放只缩短批次暂存的生命周期，尚未使反射输运的总内存随块数有界。
+
 分层案例包写入完成时输出一行 `PREPROCESS package rank-max seconds`，分别统计四分量初态生成与 `VisMF` 写入、Surfel 几何与检查、Surfel 文件写入及同步、反射输运。每项是各 rank 在全部层上的累计时间再取最大值，最大值可能来自不同 rank，不能相加当作完整壁钟耗时。[D48／D192 阶段记录](../Benchmarks/RefinedSphere3D/v13_preprocess_stage_timing_20261206.json)确认加入计时前后案例包逐字节相同；D192 的反射输运和 Surfel 写入是当前值得继续评估的阶段。
 
 前处理对本 rank 所属的 Surfel 网格块并行写文件，默认每 rank 最多使用 4 个主机线程。`package.surfel_write_threads` 可设为 1 到本 rank 可用的几何工作线程数；设为 1 时顺序写入。这个参数只改变写盘调度，不进入案例包，也不改变块到 rank 映射；外部程序直接调用案例包库时默认顺序写入。共享文件系统上的线程数应以 `surfel_write` 阶段和完整前处理时间共同衡量。[单节点 1／2／4／8 线程试验](../Benchmarks/RefinedSphere3D/v13_preprocess_parallel_surfel_write_20261206.json)记录了目前的收益及适用范围。

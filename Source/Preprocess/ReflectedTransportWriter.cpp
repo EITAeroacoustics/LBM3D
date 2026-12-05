@@ -437,6 +437,9 @@ void WriteConvexReflectedTransportBoxes(
           by_source_box[owned_position.at(source_box)].push_back(
               std::move(fragment));
         }
+        // Later producer boxes must not retain this batch's moved storage.
+        std::vector<std::pair<int, case_io::TransportSourceFragment>>().swap(
+            packed.local);
         local_roundoff_supports += packed.roundoff_supports;
         local_swept_cpu_fallbacks += packed.swept_cpu_fallbacks;
         local_target_cpu_fallbacks += packed.target_cpu_fallbacks;
@@ -449,6 +452,7 @@ void WriteConvexReflectedTransportBoxes(
           auto& bytes = packed.outgoing[destination];
           outgoing[destination].insert(outgoing[destination].end(),
                                        bytes.begin(), bytes.end());
+          std::vector<char>().swap(bytes);
         }
       }
     }
