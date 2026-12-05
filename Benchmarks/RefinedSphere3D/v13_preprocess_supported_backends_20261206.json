@@ -220,6 +220,12 @@
     "cpu_minimal_uniform": "Passed: LBM_BUILD_BENCHMARK_CASES=OFF CPU/OpenMP build and one-rank 8^3 uniform V4 package with Complete marker"
   },
   "multinode_harness_check": "T59_preprocess_multinode.py passed a four-rank D48 OpenMP run on the current one-node workstation: 9.74 s full process wall, all four rank host/RSS records present, 1532 files and 384272035 package bytes, byte-identical to the earlier D48 CPU package. Requiring two distinct hosts failed during preflight before starting preprocessing, with no package created. Multi-node execution itself remains untested.",
+  "rejected_cuda_host_worker_trial": {
+    "method": "On the same one-node four-rank CUDA build, a temporary package.geometry_workers input capped host geometry workers at seven per rank instead of the default fourteen; the trial source change was then reverted.",
+    "d48": "10.29 s full wall, rank-max RSS 782016 KiB; package byte-identical to the prior CUDA package. The prior CUDA result was 10.51 s and rank-max RSS 782268 KiB.",
+    "d192": "76.35 s full wall, rank-max RSS 2032356 KiB; prior CUDA paired results were 76.50/77.10 s and rank-max RSS 2087072/2078588 KiB. Reflected transport was 59.15 s versus prior 59.81/60.21 s.",
+    "decision": "No clear end-to-end gain at D192, so the extra runtime option was not retained. D192 trial package completed but was not compared with a prior full package tree."
+  },
   "assessment": "D48 favors OpenMP by 1.47 s in this pair. D192 is effectively tied: CPU/GPU 76.70/76.50 s and 76.83/77.10 s in reversed orders. OpenMP uses less host memory per rank and no GPU device memory, making it the current first candidate for irregular static-geometry preprocessing; the CUDA/MPI solver remains separate.",
   "limits": [
     "One node, one static sphere layout, and two D192 pairs do not establish multi-node or all-case speed superiority.",
