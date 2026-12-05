@@ -461,6 +461,7 @@ void WriteRefinedCasePackage(
     periodic[d] = coarse_geometry.isPeriodic(d);
   }
   Box level_domain = coarse_geometry.Domain();
+  double phase_seconds[4]{};
   for (int level = 0; level <= static_cast<int>(refined_levels.size());
        ++level) {
     auto const& boxes =
@@ -469,6 +470,7 @@ void WriteRefinedCasePackage(
         level == 0 ? coarse_mapping : refined_levels[level - 1].mapping;
     Geometry const level_geometry(level_domain, RealBox(prob_lo, prob_hi), 0,
                                   periodic);
+    double const macros_start = amrex::second();
     {
       MultiFab macros(boxes, mapping, 4, 0);
       fill_macros(level, macros, level_geometry);
@@ -476,8 +478,10 @@ void WriteRefinedCasePackage(
       VisMF::Write(macros, directory + "/InitialMacros" +
                                (level == 0 ? "" : "_" + std::to_string(level)));
     }
+    phase_seconds[0] += amrex::second() - macros_start;
     if (has_surfels &&
         (sparse_layout || level == static_cast<int>(refined_levels.size()))) {
+      double const surfels_start = amrex::second();
       BoxArray covered_by_child;
       BoxArray const* covered = nullptr;
       if (level < static_cast<int>(refined_levels.size())) {
@@ -494,6 +498,8 @@ void WriteRefinedCasePackage(
       if (level == static_cast<int>(refined_levels.size())) {
         ValidateFinestSurfelSupport(boxes, local_surfels, sparse_layout);
       }
+      phase_seconds[1] += amrex::second() - surfels_start;
+      double const surfel_write_start = amrex::second();
       std::string const level_directory =
           RefinedSurfelDirectory(directory, level);
       if (ParallelDescriptor::IOProcessor()) {
@@ -503,9 +509,12 @@ void WriteRefinedCasePackage(
       }
       ParallelDescriptor::Barrier();
       WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels);
+      phase_seconds[2] += amrex::second() - surfel_write_start;
     }
     if (has_transport && level == static_cast<int>(refined_levels.size())) {
+      double const transport_start = amrex::second();
       write_transport(level, directory, level_geometry, boxes, mapping);
+      phase_seconds[3] += amrex::second() - transport_start;
     }
     if (level < static_cast<int>(refined_levels.size())) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -589,6 +598,12 @@ void WriteRefinedCasePackage(
                                      "Could not finish case package Complete.");
   }
   ParallelDescriptor::Barrier();
+  MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 4, MPI_DOUBLE, MPI_MAX,
+                ParallelDescriptor::Communicator());
+  amrex::Print() << "PREPROCESS package rank-max seconds: initial_macros="
+                 << phase_seconds[0] << " surfel_geometry=" << phase_seconds[1]
+                 << " surfel_write=" << phase_seconds[2]
+                 << " transport=" << phase_seconds[3] << '\n';
 }
 
 LoadedCasePackage ReadCasePackage(std::string const& directory) {

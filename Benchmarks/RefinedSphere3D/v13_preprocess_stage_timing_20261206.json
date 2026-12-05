@@ -1,0 +1,40 @@
+{
+  "purpose": "Account for complete refined case-package preprocessing time before choosing further geometry or I/O changes",
+  "source_commit_before_timing": "486b023",
+  "method": "Four CUDA/MPI ranks on one V100 workstation, ppr:4:node:PE=7. Added rank-maximum stage timing around initial macro fill/VisMF write, Surfel geometry and validation, Surfel file write and barriers, and reflected transport. One full run per case and mode; the rank maxima can come from different ranks and must not be added to recover wall time.",
+  "d48_four_levels": {
+    "baseline_wall_seconds": 11.63,
+    "timed_wall_seconds": 11.61,
+    "rank_max_initial_macros_seconds": 0.046691528,
+    "rank_max_surfel_geometry_seconds": 1.564596578,
+    "rank_max_surfel_write_seconds": 2.179257732,
+    "rank_max_transport_seconds": 5.97474383,
+    "baseline_timed_package_files_byte_equal": 1532
+  },
+  "d192_five_levels": {
+    "baseline_wall_seconds": 84.75,
+    "timed_wall_seconds": 85.16,
+    "rank_max_initial_macros_seconds": 0.437207757,
+    "rank_max_surfel_geometry_seconds": 9.546789713,
+    "rank_max_surfel_write_seconds": 17.32481256,
+    "rank_max_transport_seconds": 59.00756026,
+    "timed_split_package_files_byte_equal": 362
+  },
+  "buffered_surfel_write_trial": {
+    "case": "D192 five levels",
+    "buffer_bytes_per_rank": 262144,
+    "buffered_wall_seconds": 85.80,
+    "buffered_rank_max_surfel_write_seconds": 17.32256049,
+    "unbuffered_rank_max_surfel_write_seconds": 17.32481256,
+    "buffered_unbuffered_package_files_byte_equal": 362,
+    "decision": "Reverted: larger stream buffering did not improve write time or end-to-end time."
+  },
+  "checks": {
+    "style": "passed for the changed C++ file",
+    "t15_case_package": "passed: 10 run cases and 4 negative-input cases",
+    "t33_reflected_transport": "complete using the final unbuffered build: four-rank preprocessing and one solver step, 1/2/4-rank distributed refinement and V13 transport package contracts; transport hash 25ee4c8c82b1516e",
+    "final_preprocess_binary_sha256": "3632461fc7f5a4dfddf5fd098358639eef5ee924b2891d42453ac97bbec32779"
+  },
+  "conclusion": "Initial macro writing is small on these cases. Reflected transport is the largest measured stage; Surfel output and synchronization are also material at D192. Preserve one stage summary line in the refined package writer, and use it to measure future large cases before changing the file format or scheduling.",
+  "limits": "This is a single-node timing observation, not multi-node throughput evidence. Surfel write includes directory setup and MPI barriers; transport includes its own geometry, audit and output. GNU time maxrss around mpirun is not a sum of rank peaks."
+}
