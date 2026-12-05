@@ -96,8 +96,8 @@ void AppendReflectedAuditRecords(std::deque<ReflectedAuditRecord>& records,
 }
 
 void ValidateReflectedTransportRows(
-    std::deque<ReflectedAuditRecord> const& records,
-    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    std::deque<ReflectedAuditRecord>&& records, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping,
     FluidCellMoment const& fluid_moment,
     std::vector<CellIndex> const& affected_cells, double cell_volume) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -127,6 +127,7 @@ void ValidateReflectedTransportRows(
         local_targets[{record.cell, record.direction}] += record.volume;
       }
     }
+    std::deque<ReflectedAuditRecord>().swap(records);
 
     std::vector<std::vector<char>> outgoing(ranks);
     for (auto const& [key, volume] : local_targets) {

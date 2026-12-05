@@ -5,6 +5,7 @@
 
 #include <AMReX_ParallelDescriptor.H>
 
+#include <algorithm>
 #include <utility>
 
 namespace lbm3d::preprocess {
@@ -100,25 +101,30 @@ std::vector<SurfelBoxData> BuildConvexFluidBoxData(
   PreparedConvexSurface const fluid_surface(
       triangles,
       {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
-  std::vector<std::vector<FluidCell>> fluid_by_box(boxes.size());
-  ParallelGeometry(boxes.size(), geometry_workers, [&](std::size_t position) {
-    fluid_by_box[position] = fluid_surface.BuildCells(boxes[position].region);
-  });
   std::vector<SurfelBoxData> local_boxes;
   local_boxes.reserve(boxes.size());
-  for (std::size_t position = 0; position < boxes.size(); ++position) {
-    auto const& fluid_cells = fluid_by_box[position];
-    SurfelBoxData box_data{boxes[position].id, {}, {}};
-    box_data.fluid_cells.reserve(fluid_cells.size());
-    for (FluidCell const& fluid : fluid_cells) {
-      amrex::IntVect const cell(
-          AMREX_D_DECL(fluid.cell[0], fluid.cell[1], fluid.cell[2]));
-      if (!covered_by_child.contains(cell)) {
-        box_data.fluid_cells.push_back(
-            {fluid.cell, fluid.volume, fluid.centroid});
+  constexpr std::size_t batch_size = 8;
+  for (std::size_t first = 0; first < boxes.size(); first += batch_size) {
+    std::size_t const count = std::min(batch_size, boxes.size() - first);
+    std::vector<std::vector<FluidCell>> fluid_by_box(count);
+    ParallelGeometry(count, geometry_workers, [&](std::size_t offset) {
+      fluid_by_box[offset] =
+          fluid_surface.BuildCells(boxes[first + offset].region);
+    });
+    for (std::size_t offset = 0; offset < count; ++offset) {
+      auto const& fluid_cells = fluid_by_box[offset];
+      SurfelBoxData box_data{boxes[first + offset].id, {}, {}};
+      box_data.fluid_cells.reserve(fluid_cells.size());
+      for (FluidCell const& fluid : fluid_cells) {
+        amrex::IntVect const cell(
+            AMREX_D_DECL(fluid.cell[0], fluid.cell[1], fluid.cell[2]));
+        if (!covered_by_child.contains(cell)) {
+          box_data.fluid_cells.push_back(
+              {fluid.cell, fluid.volume, fluid.centroid});
+        }
       }
+      local_boxes.push_back(std::move(box_data));
     }
-    local_boxes.push_back(std::move(box_data));
   }
   return local_boxes;
 }

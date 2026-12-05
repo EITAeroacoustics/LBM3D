@@ -1,0 +1,37 @@
+{
+  "purpose": "Bound temporary host records during distributed V13 sphere preprocessing",
+  "source_baseline_commit": "f6198ca",
+  "hardware": "One workstation, 4 MPI ranks bound to 7 CPU cores each, 4 V100 GPUs, CUDA/MPI AMReX 26.11",
+  "measurement": "One complete D48 or D192 package run per variant; GNU time elapsed and launcher-reported maximum RSS. Inputs within each case differ only in package.path.",
+  "changes": [
+    "BuildConvexFluidBoxData computes and filters intermediate-level fluid cells in batches of eight local boxes, then releases each batch.",
+    "ValidateReflectedTransportRows consumes and frees raw audit records after building source and target keys, before MPI row queries."
+  ],
+  "d48_four_levels": {
+    "baseline_seconds": 11.85,
+    "fluid_batches_seconds": 11.9,
+    "baseline_maxrss_kib": 798504,
+    "fluid_batches_maxrss_kib": 811860,
+    "baseline_vs_fluid_batches_files_byte_equal": 1532
+  },
+  "d192_five_levels": {
+    "baseline_seconds": 85.71,
+    "fluid_batches_seconds": 85.85,
+    "fluid_batches_and_audit_release_seconds": 85.09,
+    "baseline_maxrss_kib": 2334052,
+    "fluid_batches_maxrss_kib": 2279988,
+    "fluid_batches_and_audit_release_maxrss_kib": 2249488,
+    "fluid_batches_vs_audit_release_files_byte_equal": 362
+  },
+  "checks": {
+    "style": "passed",
+    "t33_sparse_sphere": "passed; V13 D48 package, 1/2/4-rank package and reflected-transport contracts, one solver step",
+    "t34_sparse_sphere_bits": "passed; 0/1/2/10 coarse steps x 1/2/4 ranks, twelve full-field runs and eight cross-rank bitwise comparisons"
+  },
+  "limits": [
+    "A single run per variant does not establish a stable speedup or exact memory saving; D48 reported RSS rose slightly while D192 fell.",
+    "The package comparison does not compare the baseline D192 package with the batched D192 package; the latter was removed after the prior backend comparison.",
+    "The changes bound fluid-cell temporaries and shorten audit-record lifetime; assembled transport fragments and row maps remain resident until their respective phases finish.",
+    "No multi-node or Re=250 physical acceptance claim follows from these checks."
+  ]
+}

@@ -623,9 +623,9 @@ void WriteConvexReflectedTransportBoxes(
         }
       });
   double const audit_start = amrex::second();
-  ValidateReflectedTransportRows(audit_records, finest_boxes, finest_mapping,
-                                 fluid_at, fluid.AffectedCells(),
-                                 cell_size[0] * cell_size[1] * cell_size[2]);
+  ValidateReflectedTransportRows(
+      std::move(audit_records), finest_boxes, finest_mapping, fluid_at,
+      fluid.AffectedCells(), cell_size[0] * cell_size[1] * cell_size[2]);
   double const audit_seconds = amrex::second() - audit_start;
   double phase_seconds[6]{
       fluid_seconds,    fragment_seconds,
