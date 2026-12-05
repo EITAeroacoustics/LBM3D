@@ -93,146 +93,157 @@ void ValidateReflectedTransportRows(
     return entry->second;
   };
   std::unordered_set<TargetKey, TargetHash> local_sources;
-  std::unordered_map<TargetKey, double, TargetHash> local_targets;
-  for (auto const& box : local_boxes) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        box.box_id >= 0 && box.box_id < boxes.size() &&
-            mapping[box.box_id] == my_rank,
-        "Reflected transport audit needs locally owned source boxes.");
-    for (auto const& source : box.sources) {
-      int const q = source.incoming_direction;
-      local_sources.emplace(source.source_cell, q);
-      CellIndex const ordinary_target = Successor(source.source_cell, q);
-      if (box_of(ordinary_target) >= 0) {
-        local_targets.try_emplace({ordinary_target, q}, 0.0);
-      }
-      for (auto const& target : source.targets) {
-        local_targets[{target.target_cell, target.outgoing_direction}] +=
-            target.moment.volume;
-      }
-    }
-  }
-
-  std::vector<std::vector<char>> outgoing(ranks);
-  for (auto const& [key, volume] : local_targets) {
-    int const box_id = box_of(key.first);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        box_id >= 0, "Reflected transport target leaves finest-level boxes.");
-    int const destination = mapping[box_id];
-    if (destination != my_rank) {
-      AppendRecord(outgoing[destination],
-                   TargetVolumeRecord{key.first, key.second, volume});
-    }
-  }
-  ReceivedByteChunks const target_messages = ExchangeByteChunks(outgoing);
   std::unordered_map<TargetKey, double, TargetHash> rows;
-  for (int sender = 0; sender < ranks; ++sender) {
-    if (sender == my_rank) {
-      for (auto const& [key, volume] : local_targets) {
-        if (mapping[box_of(key.first)] == my_rank) {
-          rows[key] += volume;
+  // Release target records before routing predecessor queries.
+  {
+    std::unordered_map<TargetKey, double, TargetHash> local_targets;
+    for (auto const& box : local_boxes) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          box.box_id >= 0 && box.box_id < boxes.size() &&
+              mapping[box.box_id] == my_rank,
+          "Reflected transport audit needs locally owned source boxes.");
+      for (auto const& source : box.sources) {
+        int const q = source.incoming_direction;
+        local_sources.emplace(source.source_cell, q);
+        CellIndex const ordinary_target = Successor(source.source_cell, q);
+        if (box_of(ordinary_target) >= 0) {
+          local_targets.try_emplace({ordinary_target, q}, 0.0);
+        }
+        for (auto const& target : source.targets) {
+          local_targets[{target.target_cell, target.outgoing_direction}] +=
+              target.moment.volume;
         }
       }
-      continue;
     }
-    std::size_t cursor = target_messages.offsets[sender];
-    std::size_t const end = target_messages.offsets[sender + 1];
-    while (cursor < end) {
-      TargetVolumeRecord const record =
-          ReadRecord<TargetVolumeRecord>(target_messages.bytes, cursor, end);
-      rows[{record.target, record.direction}] += record.volume;
-    }
-  }
-  std::unordered_set<CellIndex, CellHash> zero_fluid_cells;
-  zero_fluid_cells.reserve(affected_cells.size());
-  for (CellIndex const& cell : affected_cells) {
-    if (fluid_moment(cell).volume == 0.0) {
-      zero_fluid_cells.insert(cell);
-    }
-  }
-  for (CellIndex const& cell : affected_cells) {
-    if (zero_fluid_cells.find(cell) != zero_fluid_cells.end()) {
-      bool surrounded_by_solid = true;
-      for (int q = 1; q < d3q19::ndir; ++q) {
-        if (zero_fluid_cells.find(Successor(cell, q)) ==
-            zero_fluid_cells.end()) {
-          surrounded_by_solid = false;
-          break;
-        }
+
+    std::vector<std::vector<char>> outgoing(ranks);
+    for (auto const& [key, volume] : local_targets) {
+      int const box_id = box_of(key.first);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          box_id >= 0, "Reflected transport target leaves finest-level boxes.");
+      int const destination = mapping[box_id];
+      if (destination != my_rank) {
+        AppendRecord(outgoing[destination],
+                     TargetVolumeRecord{key.first, key.second, volume});
       }
-      // A zero-fluid cell with only zero-fluid neighbors has no implicit
-      // transport. Explicit targets already have rows in local_targets.
-      if (surrounded_by_solid) {
+    }
+    ReceivedByteChunks const target_messages = ExchangeByteChunks(outgoing);
+    for (int sender = 0; sender < ranks; ++sender) {
+      if (sender == my_rank) {
+        for (auto const& [key, volume] : local_targets) {
+          if (mapping[box_of(key.first)] == my_rank) {
+            rows[key] += volume;
+          }
+        }
         continue;
       }
-    }
-    int const box_id = box_of(cell);
-    if (box_id < 0) {
-      continue;
-    }
-    for (int q = 1; q < d3q19::ndir; ++q) {
-      if (mapping[box_id] == my_rank) {
-        rows.try_emplace({cell, q}, 0.0);
+      std::size_t cursor = target_messages.offsets[sender];
+      std::size_t const end = target_messages.offsets[sender + 1];
+      while (cursor < end) {
+        TargetVolumeRecord const record =
+            ReadRecord<TargetVolumeRecord>(target_messages.bytes, cursor, end);
+        rows[{record.target, record.direction}] += record.volume;
       }
-      CellIndex const target = Successor(cell, q);
-      int const target_box = box_of(target);
-      if (target_box >= 0 && mapping[target_box] == my_rank) {
-        rows.try_emplace({target, q}, 0.0);
+    }
+  }
+  {
+    std::unordered_set<CellIndex, CellHash> zero_fluid_cells;
+    zero_fluid_cells.reserve(affected_cells.size());
+    for (CellIndex const& cell : affected_cells) {
+      if (fluid_moment(cell).volume == 0.0) {
+        zero_fluid_cells.insert(cell);
+      }
+    }
+    for (CellIndex const& cell : affected_cells) {
+      if (zero_fluid_cells.find(cell) != zero_fluid_cells.end()) {
+        bool surrounded_by_solid = true;
+        for (int q = 1; q < d3q19::ndir; ++q) {
+          if (zero_fluid_cells.find(Successor(cell, q)) ==
+              zero_fluid_cells.end()) {
+            surrounded_by_solid = false;
+            break;
+          }
+        }
+        // A zero-fluid cell with only zero-fluid neighbors has no implicit
+        // transport. Explicit targets already contributed to rows.
+        if (surrounded_by_solid) {
+          continue;
+        }
+      }
+      int const box_id = box_of(cell);
+      if (box_id < 0) {
+        continue;
+      }
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        if (mapping[box_id] == my_rank) {
+          rows.try_emplace({cell, q}, 0.0);
+        }
+        CellIndex const target = Successor(cell, q);
+        int const target_box = box_of(target);
+        if (target_box >= 0 && mapping[target_box] == my_rank) {
+          rows.try_emplace({target, q}, 0.0);
+        }
       }
     }
   }
 
-  outgoing.assign(ranks, {});
-  std::vector<TargetKey> missing_predecessors;
-  for (auto const& [key, volume] : rows) {
-    (void)volume;
-    CellIndex const source = Predecessor(key.first, key.second);
-    int const box_id = box_of(source);
-    if (box_id < 0) {
-      missing_predecessors.push_back(key);
-      continue;
-    }
-    AppendRecord(outgoing[mapping[box_id]],
-                 PredecessorQuery{key.first, key.second});
-  }
-  ReceivedByteChunks const queries = ExchangeByteChunks(outgoing);
-  outgoing.assign(ranks, {});
-  for (int requester = 0; requester < ranks; ++requester) {
-    std::size_t cursor = queries.offsets[requester];
-    std::size_t const end = queries.offsets[requester + 1];
-    while (cursor < end) {
-      PredecessorQuery const query =
-          ReadRecord<PredecessorQuery>(queries.bytes, cursor, end);
-      CellIndex const source = Predecessor(query.target, query.direction);
-      int const box_id = box_of(source);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          box_id >= 0 && mapping[box_id] == my_rank,
-          "Reflected transport predecessor query reached the wrong rank.");
-      double const implicit =
-          local_sources.count({source, query.direction}) == 0
-              ? fluid_moment(source).volume
-              : 0.0;
-      AppendRecord(outgoing[requester],
-                   PredecessorReply{query.target, query.direction, implicit});
-    }
-  }
-  ReceivedByteChunks const replies = ExchangeByteChunks(outgoing);
   std::unordered_map<TargetKey, double, TargetHash> implicit_by_target;
-  for (TargetKey const& key : missing_predecessors) {
-    implicit_by_target.emplace(key, 0.0);
-  }
-  for (int sender = 0; sender < ranks; ++sender) {
-    std::size_t cursor = replies.offsets[sender];
-    std::size_t const end = replies.offsets[sender + 1];
-    while (cursor < end) {
-      PredecessorReply const reply =
-          ReadRecord<PredecessorReply>(replies.bytes, cursor, end);
-      auto [entry, inserted] = implicit_by_target.emplace(
-          TargetKey{reply.target, reply.direction}, reply.implicit_volume);
-      (void)entry;
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          inserted,
-          "Reflected transport target row has duplicate predecessor.");
+  // Query and reply buffers do not overlap with the final row check.
+  {
+    std::vector<TargetKey> missing_predecessors;
+    std::vector<std::vector<char>> reply_outgoing(ranks);
+    {
+      std::vector<std::vector<char>> query_outgoing(ranks);
+      for (auto const& [key, volume] : rows) {
+        (void)volume;
+        CellIndex const source = Predecessor(key.first, key.second);
+        int const box_id = box_of(source);
+        if (box_id < 0) {
+          missing_predecessors.push_back(key);
+          continue;
+        }
+        AppendRecord(query_outgoing[mapping[box_id]],
+                     PredecessorQuery{key.first, key.second});
+      }
+      ReceivedByteChunks const queries = ExchangeByteChunks(query_outgoing);
+      for (int requester = 0; requester < ranks; ++requester) {
+        std::size_t cursor = queries.offsets[requester];
+        std::size_t const end = queries.offsets[requester + 1];
+        while (cursor < end) {
+          PredecessorQuery const query =
+              ReadRecord<PredecessorQuery>(queries.bytes, cursor, end);
+          CellIndex const source = Predecessor(query.target, query.direction);
+          int const box_id = box_of(source);
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              box_id >= 0 && mapping[box_id] == my_rank,
+              "Reflected transport predecessor query reached the wrong rank.");
+          double const implicit =
+              local_sources.count({source, query.direction}) == 0
+                  ? fluid_moment(source).volume
+                  : 0.0;
+          AppendRecord(
+              reply_outgoing[requester],
+              PredecessorReply{query.target, query.direction, implicit});
+        }
+      }
+    }
+    ReceivedByteChunks const replies = ExchangeByteChunks(reply_outgoing);
+    for (TargetKey const& key : missing_predecessors) {
+      implicit_by_target.emplace(key, 0.0);
+    }
+    for (int sender = 0; sender < ranks; ++sender) {
+      std::size_t cursor = replies.offsets[sender];
+      std::size_t const end = replies.offsets[sender + 1];
+      while (cursor < end) {
+        PredecessorReply const reply =
+            ReadRecord<PredecessorReply>(replies.bytes, cursor, end);
+        auto [entry, inserted] = implicit_by_target.emplace(
+            TargetKey{reply.target, reply.direction}, reply.implicit_volume);
+        (void)entry;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            inserted,
+            "Reflected transport target row has duplicate predecessor.");
+      }
     }
   }
 
