@@ -63,6 +63,18 @@ cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 
 [正式源码树的双后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)在同一工作站、四 rank、每 rank 七个物理核心下记录了逐 rank 内存。D48 完整前处理为 OpenMP 9.04 秒、CUDA 10.51 秒；D192 两组反序配对分别为 76.70／76.50 秒和 76.83／77.10 秒，端到端近乎持平。D192 CPU 进程峰值约 1.42～1.61 GiB／rank，GPU 进程约 1.93～1.99 GiB／rank，第二组 GPU 运行另采样到每卡约 1.14 GiB 设备内存。D192 两 rank 补测在每 rank 绑定十四个物理核心后，OpenMP／CUDA 用时 133.22／136.56 秒，进程峰值分别为 2.44～2.63／2.88～2.95 GiB／rank。D192 单 rank OpenMP 用时 253.72 秒、峰值 4.83 GiB；该包经 GPU 版 1／2／4 rank 分布式读取，五层宏观初态哈希一致。两端非反射文件逐字节相同，反射记录的身份和顺序相同、矩差在格尺度容差内；这组数据不证明多节点共享文件系统上的最优后端。
 
+跨节点前处理测量使用 [T59_preprocess_multinode.py](../Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py)。输出目录须位于所有节点可见的共享文件系统，前处理二进制在各节点须位于相同路径；脚本把输入中的稀疏布局复制到输出目录，先用相同的 MPI 分配检查主机数量和文件可见性，再启动实际计算。`result.json` 记录完整前处理壁钟时间、每 rank 主机峰值内存、主机名、包大小和阶段计时；预检时间不计入壁钟时间。例如在已分配至少两个、每节点有 28 个物理核心的 Open MPI 作业中：
+
+```sh
+python3 Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py \
+  /shared/bin/lbm3d_preprocess /shared/cases/sphere/inputs \
+  /shared/results/preprocess_d192_2nodes \
+  --ranks 8 --threads-per-rank 7 --min-hosts 2 \
+  --mpirun-args='--map-by ppr:4:node:PE=7 --bind-to core'
+```
+
+T59 只记录前处理资源和完成包；`--threads-per-rank` 设置 OpenMP 线程数，不控制 CUDA 构建中使用 `std::thread` 的几何工作者。跨 rank 的包读取、V13 记录及求解器逐位检查仍使用各自的合同测试。当前工作站只有一个节点，尚未执行上述两节点验收。
+
 `Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`RefinedDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `RefinedDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。域外边界在 Halo 完成后处理：静止壁面偶步将出界链接的存储值复制到壁面 ghost，奇步将 ghost 中的值复制回有效单元的反向分量；入口／出口按当前 AA 奇偶步重构缺失的物理分布函数，并写入相应 ghost 或有效槽。完成步数决定物理方向解释，无第二份分布函数场。

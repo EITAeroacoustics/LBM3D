@@ -219,6 +219,7 @@
     "reflected_fragment_contract": "Passed: renamed reflected-moment and fragment contract on CUDA build",
     "cpu_minimal_uniform": "Passed: LBM_BUILD_BENCHMARK_CASES=OFF CPU/OpenMP build and one-rank 8^3 uniform V4 package with Complete marker"
   },
+  "multinode_harness_check": "T59_preprocess_multinode.py passed a four-rank D48 OpenMP run on the current one-node workstation: 9.74 s full process wall, all four rank host/RSS records present, 1532 files and 384272035 package bytes, byte-identical to the earlier D48 CPU package. Requiring two distinct hosts failed during preflight before starting preprocessing, with no package created. Multi-node execution itself remains untested.",
   "assessment": "D48 favors OpenMP by 1.47 s in this pair. D192 is effectively tied: CPU/GPU 76.70/76.50 s and 76.83/77.10 s in reversed orders. OpenMP uses less host memory per rank and no GPU device memory, making it the current first candidate for irregular static-geometry preprocessing; the CUDA/MPI solver remains separate.",
   "limits": [
     "One node, one static sphere layout, and two D192 pairs do not establish multi-node or all-case speed superiority.",
