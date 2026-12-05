@@ -458,6 +458,14 @@ if (LBM_BUILD_PREPROCESS)
             lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
     endif ()
     setup_target_for_cuda_compilation(lbm3d_preprocess)
+    set(preprocess_cuda_release_options
+        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CUDA>>:-O3>
+        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CUDA>>:-DNDEBUG>
+        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CUDA>>:-Xcompiler=-O3>)
+    target_compile_options(lbm3d_caseio PRIVATE
+        ${preprocess_cuda_release_options})
+    target_compile_options(lbm3d_preprocess PRIVATE
+        ${preprocess_cuda_release_options})
     install(TARGETS lbm3d_preprocess
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif ()

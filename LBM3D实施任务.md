@@ -71,7 +71,7 @@ V13 片段路由改为本 rank 源块直接接收对象、跨 rank 才打包发�
 
 分层前处理的 Surfel 构造现仅接收网格块、rank 映射与几何；每层四分量宏观初态由 `VisMF` 写完后即释放。[D48 对照](Benchmarks/RefinedSphere3D/v13_preprocess_geometry_layout_20261205.json)中案例包 1532 个文件逐字节相同，T20 单层包、T33 分层包及 0／1／2／10 步 × 1／2／4 rank 的 T34 通过；四 rank 最大峰值常驻内存从 833,652 KiB 降至 805,016 KiB。D96 L4／L5 的内存与耗时仍待测量。
 
-V13 目标行审计将本 rank 的目标直接归入行表，只序列化跨 rank 记录。[D192 配对记录](Benchmarks/RefinedSphere3D/v13_preprocess_local_audit_20261206.json)中，四 rank 完整包 362 个文件逐字节相同，T33 与 T34 的 12 组整场逐位门槛通过；五秒采样的峰值常驻内存从 2.494 降至 2.448 GiB／rank。两次完整前处理均约 488 秒，审计阶段分别为 24.87 与 24.37 秒，未证实提速。当前工作站无纯 MPI+OpenMP 前处理构建，MPI+CPU 线程与 GPU 批量核的混合路线仍须以同算法对照才能和纯 CPU 架构作正式取舍。
+V13 目标行审计将本 rank 的目标直接归入行表，只序列化跨 rank 记录。[D192 配对记录](Benchmarks/RefinedSphere3D/v13_preprocess_local_audit_20261206.json)中，四 rank 完整包 362 个文件逐字节相同，T33 与 T34 的 12 组整场逐位门槛通过；五秒采样的峰值常驻内存从 2.494 降至 2.448 GiB／rank。两次完整前处理均约 488 秒，审计阶段分别为 24.87 与 24.37 秒，未证实提速。随后发现 CUDA Release 构建没有给 NVCC 编译的前处理和案例包代码传入 `-O3`；修正后同输入的 D192 四 rank 耗时约 84 秒。[MPI+OpenMP 与 MPI+GPU 树外对照](Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)在本工作站 D48／D192 两档均显示 CPU 版本更快，且两端包的记录身份与顺序一致；GPU 求解器读取 CPU 生成的 D48 包后，0／1 步 × 1／2／4 rank 整场逐位检查通过。当前生产范围仍为 CUDA/MPI；要正式选择 CPU 生产后端，尚需实现可维护的 CPU 构建、在目标多节点机器上测 I/O 与内存，并补齐更大规模的求解器兼容验收。
 
 后续球面几何敏感性（未实施）：当前 D96 L4 沿用五级八面体三角剖分（sub5），其闭合多面体积比解析球体约低 0.147%。在固定 L4 网格和相同计算协议下另做 sub6 对照，重新前处理并验证 Surfel 支撑和目标行后，比较阻力、横向升力与近壁结果；不能把 L4 加密的效应与面片剖分变化混为一项。
 
