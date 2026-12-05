@@ -1,0 +1,32 @@
+{
+  "purpose": "Avoid serializing and copying rank-local V13 target rows during preprocessing audit",
+  "case": "D192 five-level sphere, 0.01 initial wake perturbation, four MPI ranks and four V100 GPUs",
+  "input_sha256_with_package_path_normalized": "1973bb8324afb6b9ec3f23ec8507b8c06e52a90e9539cbfa996ceabb55644faf",
+  "baseline": {
+    "binary_sha256": "b89c3deec403780641b1e3b6a136fb04407fdab3b9d6c65ab63a0ddf0f25fb3b",
+    "elapsed_seconds": 488.17,
+    "audit_rank_max_seconds": 24.86860768,
+    "peak_rank_rss_kib_from_five_second_samples": 2615220
+  },
+  "candidate": {
+    "binary_sha256": "a007ae8075f4470f9dc4412b38e8d4ea7461f9eca6f04a0b630fafa68d99653b",
+    "elapsed_seconds": 488.15,
+    "audit_rank_max_seconds": 24.37088513,
+    "peak_rank_rss_kib_from_five_second_samples": 2567148
+  },
+  "checks": {
+    "d192_package_files": 362,
+    "d192_package_byte_equal": true,
+    "d48_package_files": 1532,
+    "d48_package_byte_equal": true,
+    "t33_sparse_sphere": "complete; four-rank V13 package, 1/2/4-rank distributed package contracts and one solver step",
+    "t34_sparse_sphere_bits": "passed; 0/1/2/10 coarse steps with 1/2/4 ranks, 12 full-field runs",
+    "style": "passed"
+  },
+  "conclusion": "The direct local audit path saves about 47 MiB of sampled host RSS per rank at D192. Neither total preprocessing time nor audit time has a confirmed improvement from one paired run.",
+  "limits": [
+    "One paired D192 run per binary; five-second RSS sampling may miss the exact peak.",
+    "The previously recorded 48.82-second D192 audit belonged to an older source revision and is not a paired baseline for this change.",
+    "These preprocessing checks do not establish sphere physical accuracy or an MPI+OpenMP versus MPI+GPU architecture comparison."
+  ]
+}

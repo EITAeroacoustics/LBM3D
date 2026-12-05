@@ -37,7 +37,7 @@
 
 前处理当前采用 MPI 分配网格块、`std::thread` 并行 CPU 几何工作，CUDA 计算成批的反射体积矩；它不是 OpenMP 构建，也没有纯 CPU 执行路径。[D48 对照记录](../Benchmarks/RefinedSphere3D/v13_preprocess_rank_gpu_20261205.json)中，四个 rank 共用一张 GPU 与各用一张 GPU 的耗时相近；在相同 rank 数下，临时改用 CPU 参考反射几何使总耗时从 54.68 秒增至 142.83 秒。因此当前保留 MPI、CPU 线程与 GPU 批量核的组合。该临时对照仍使用 CUDA AMReX，且案例包有末位浮点差异，不能替代纯 CPU／OpenMP 后端的完整验收。是否将 CPU 线程实现改为 OpenMP，需看线程调度和资源控制需求。V13 反射输运前，前处理逐块读取此前写出的 Surfel 流体体积与质心记录，仅向邻近块的所属 rank 路由；完整流体格仍隐式表示，无需重复计算整个最细层的凸体积矩。
 
-V13 前处理按 D3Q19 方向生成静态反射输运几何计划，并检查目标格及其流移前驱格处于最细有效区；本 rank 的源片段直接归入源块，仅跨 rank 片段使用 MPI 字节流。它不解释 AA 奇偶槽位。运行时的槽位映射、碰撞后分布函数采样和单步写回属于 `IBM/` 与求解器。`Tests/IBM/ReflectedTargetReference.*` 与 `ReflectedPopulationReference.*` 分别是测试专用的 CPU 几何和单步参考实现，不编入前处理或求解器生产程序。
+V13 前处理按 D3Q19 方向生成静态反射输运几何计划，并检查目标格及其流移前驱格处于最细有效区；本 rank 的源片段和目标行直接归入本地容器，仅跨 rank 记录使用 MPI 字节流。它不解释 AA 奇偶槽位。运行时的槽位映射、碰撞后分布函数采样和单步写回属于 `IBM/` 与求解器。`Tests/IBM/ReflectedTargetReference.*` 与 `ReflectedPopulationReference.*` 分别是测试专用的 CPU 几何和单步参考实现，不编入前处理或求解器生产程序。
 
 `Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`RefinedDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `RefinedDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 

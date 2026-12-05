@@ -118,12 +118,23 @@ void ValidateReflectedTransportRows(
     int const box_id = box_of(key.first);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box_id >= 0, "Reflected transport target leaves finest-level boxes.");
-    AppendRecord(outgoing[mapping[box_id]],
-                 TargetVolumeRecord{key.first, key.second, volume});
+    int const destination = mapping[box_id];
+    if (destination != my_rank) {
+      AppendRecord(outgoing[destination],
+                   TargetVolumeRecord{key.first, key.second, volume});
+    }
   }
   ReceivedByteChunks const target_messages = ExchangeByteChunks(outgoing);
   std::unordered_map<TargetKey, double, TargetHash> rows;
   for (int sender = 0; sender < ranks; ++sender) {
+    if (sender == my_rank) {
+      for (auto const& [key, volume] : local_targets) {
+        if (mapping[box_of(key.first)] == my_rank) {
+          rows[key] += volume;
+        }
+      }
+      continue;
+    }
     std::size_t cursor = target_messages.offsets[sender];
     std::size_t const end = target_messages.offsets[sender + 1];
     while (cursor < end) {
