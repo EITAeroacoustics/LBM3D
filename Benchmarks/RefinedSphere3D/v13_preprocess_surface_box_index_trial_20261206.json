@@ -1,0 +1,30 @@
+{
+  "purpose": "Test whether indexing surface triangles by AMReX grid box improves distributed V13 sphere preprocessing",
+  "source_commit": "353b5eb",
+  "status": "reverted_no_end_to_end_benefit",
+  "method": "Temporary CUDA/MPI build adds a per-rank triangle-to-owned-box index before Surfel clipping. Candidate lists preserve original triangle order; all geometry formulas, MPI routing and package writing remain unchanged. Four ranks on one V100 workstation, ppr:4:node:PE=7, one full run per mode and case.",
+  "binary_sha256": {
+    "baseline": "aea017021fcd348cf24fc2a53c5ef04dfc53f0435e59d1885fb092f350120c89",
+    "indexed": "4f51d59e7a544eaf1b293865cb6b0b7689f94e34b7712475f327f966a35b0b31"
+  },
+  "d48_four_levels": {
+    "baseline_seconds": 11.79,
+    "indexed_seconds": 12.06,
+    "baseline_maxrss_kib": 774244,
+    "indexed_maxrss_kib": 797104,
+    "rank_max_surfel_task_seconds_baseline": 0.06057468,
+    "rank_max_surfel_task_seconds_indexed": 0.030214811,
+    "package_files_byte_equal": 1532
+  },
+  "d192_five_levels": {
+    "baseline_seconds": 84.75,
+    "indexed_seconds": 85.30,
+    "baseline_maxrss_kib": 2100016,
+    "indexed_maxrss_kib": 2110052,
+    "rank_max_surfel_task_seconds_baseline": 0.249205881,
+    "rank_max_surfel_task_seconds_indexed": 0.225556651,
+    "package_files_byte_equal": 362
+  },
+  "decision": "The repeated triangle scan is real, but its measured cost is small compared with direction planning, moment construction, audit and write. The index reduced clipping time without improving full preprocessing time or memory on either case; the source change was removed. A much larger mesh-to-box ratio would require a separate measured case before reconsidering spatial indexing.",
+  "limits": "Single node and one run per mode; reported maxrss comes from GNU time around mpirun, not a sum across ranks. Package byte comparisons cover all files in each paired output tree."
+}
