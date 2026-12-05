@@ -357,13 +357,14 @@ void WriteConvexReflectedTransportBoxes(
       double direction_seconds = 0.0;
       double gpu_seconds = 0.0;
     };
-    std::vector<BoxFragments> packed_boxes(owned_boxes.size());
+    double phase_parts[4]{};
     unsigned const geometry_workers = GeometryWorkerCount();
     int const local_box_count = static_cast<int>(owned_boxes.size());
     constexpr int geometry_batch_size = 8;
     for (int first = 0; first < local_box_count; first += geometry_batch_size) {
       int const batch_count =
           std::min(geometry_batch_size, local_box_count - first);
+      std::vector<BoxFragments> packed_boxes(batch_count);
       std::vector<BoxGeometry> box_geometry(batch_count);
       ParallelGeometry(
           box_geometry.size(), geometry_workers, [&](std::size_t offset) {
@@ -391,7 +392,7 @@ void WriteConvexReflectedTransportBoxes(
         int const position = first + offset;
         int const box_id = owned_boxes[position];
         double const moment_start = amrex::second();
-        BoxFragments& packed = packed_boxes[position];
+        BoxFragments& packed = packed_boxes[offset];
         packed.outgoing.resize(ranks);
         std::unordered_map<CellIndex, int, CellHash> box_cache;
         auto box_of = [&](CellIndex const& cell) {
@@ -425,20 +426,19 @@ void WriteConvexReflectedTransportBoxes(
             box_geometry[offset].gpu_seconds + pack_start - moment_start;
         packed.pack_seconds = amrex::second() - pack_start;
       });
-    }
-    double phase_parts[4]{};
-    for (BoxFragments& packed : packed_boxes) {
-      local_roundoff_supports += packed.roundoff_supports;
-      local_swept_cpu_fallbacks += packed.swept_cpu_fallbacks;
-      local_target_cpu_fallbacks += packed.target_cpu_fallbacks;
-      phase_parts[0] += packed.surfel_seconds;
-      phase_parts[1] += packed.direction_seconds;
-      phase_parts[2] += packed.moment_seconds;
-      phase_parts[3] += packed.pack_seconds;
-      for (int destination = 0; destination < ranks; ++destination) {
-        auto& bytes = packed.outgoing[destination];
-        outgoing[destination].insert(outgoing[destination].end(), bytes.begin(),
-                                     bytes.end());
+      for (BoxFragments& packed : packed_boxes) {
+        local_roundoff_supports += packed.roundoff_supports;
+        local_swept_cpu_fallbacks += packed.swept_cpu_fallbacks;
+        local_target_cpu_fallbacks += packed.target_cpu_fallbacks;
+        phase_parts[0] += packed.surfel_seconds;
+        phase_parts[1] += packed.direction_seconds;
+        phase_parts[2] += packed.moment_seconds;
+        phase_parts[3] += packed.pack_seconds;
+        for (int destination = 0; destination < ranks; ++destination) {
+          auto& bytes = packed.outgoing[destination];
+          outgoing[destination].insert(outgoing[destination].end(),
+                                       bytes.begin(), bytes.end());
+        }
       }
     }
     std::uint64_t total_roundoff_supports = 0;
@@ -518,15 +518,15 @@ void WriteConvexReflectedTransportBoxes(
       CheckOutsideSponge(source.source_cell, geometry, coarse_geometry,
                          inlet_sponge_width_cells, outlet_sponge_width_cells);
       for (auto const& target : source.targets) {
-        CellIndex const even_slot{
+        CellIndex const predecessor{
             target.target_cell[0] - d3q19::cx[target.outgoing_direction],
             target.target_cell[1] - d3q19::cy[target.outgoing_direction],
             target.target_cell[2] - d3q19::cz[target.outgoing_direction]};
         bool const target_valid = valid_cell(target.target_cell);
-        bool const even_slot_valid = valid_cell(even_slot);
+        bool const predecessor_valid = valid_cell(predecessor);
         double const target_fluid =
             target_valid ? fluid.At(target.target_cell).volume : 0.0;
-        if (!target_valid || !even_slot_valid || target_fluid <= 0.0) {
+        if (!target_valid || !predecessor_valid || target_fluid <= 0.0) {
           std::ostringstream message;
           message.precision(17);
           message << "V13 transport source=" << source.source_cell[0] << ','
@@ -536,7 +536,7 @@ void WriteConvexReflectedTransportBoxes(
                   << target.target_cell[1] << ',' << target.target_cell[2]
                   << " outgoing=" << target.outgoing_direction
                   << " target_valid=" << target_valid
-                  << " even_slot_valid=" << even_slot_valid
+                  << " predecessor_valid=" << predecessor_valid
                   << " target_fluid=" << target_fluid
                   << " route_volume=" << target.moment.volume;
           throw std::runtime_error(message.str());

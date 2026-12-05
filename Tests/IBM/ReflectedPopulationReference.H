@@ -1,5 +1,5 @@
-#ifndef LBM3D_PREPROCESS_REFLECTED_POPULATION_TRANSPORT_H_
-#define LBM3D_PREPROCESS_REFLECTED_POPULATION_TRANSPORT_H_
+#ifndef LBM3D_TESTS_IBM_REFLECTED_POPULATION_REFERENCE_H_
+#define LBM3D_TESTS_IBM_REFLECTED_POPULATION_REFERENCE_H_
 
 #include "PopulationGradientPlan.H"
 
@@ -8,7 +8,15 @@
 #include <functional>
 #include <vector>
 
-namespace lbm3d::preprocess {
+namespace lbm3d::test {
+
+using preprocess::CellIndex;
+using preprocess::FluidCellMoment;
+using preprocess::Point3;
+using preprocess::PopulationGradientStencil;
+using preprocess::ReflectedSourcePlan;
+using preprocess::SourceVolumeMoment;
+using preprocess::ValidGridCell;
 
 struct PopulationTarget {
   CellIndex cell;
@@ -88,6 +96,6 @@ EvaluateReflectedPopulationStep(ReflectedPopulationPlan const& plan,
                                 FluidCellMoment const& fluid_moment,
                                 ValidGridCell const& valid_cell);
 
-} // namespace lbm3d::preprocess
+} // namespace lbm3d::test
 
 #endif

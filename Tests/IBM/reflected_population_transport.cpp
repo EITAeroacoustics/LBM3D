@@ -1,4 +1,5 @@
-#include "ReflectedPopulationTransport.H"
+#include "ReflectedPopulationReference.H"
+#include "ReflectedTargetReference.H"
 
 #include <D3Q19.H>
 
@@ -14,23 +15,23 @@
 using lbm3d::preprocess::BuildDirectionalSurfels;
 using lbm3d::preprocess::BuildLocalSurfels;
 using lbm3d::preprocess::BuildPopulationGradientPlan;
-using lbm3d::preprocess::BuildReflectedPopulationPlan;
 using lbm3d::preprocess::BuildReflectedTargetPlan;
 using lbm3d::preprocess::CellIndex;
 using lbm3d::preprocess::CellRegion;
 using lbm3d::preprocess::ConvexFluidVoxelMoment;
-using lbm3d::preprocess::EvaluatePopulationSource;
-using lbm3d::preprocess::EvaluateReflectedPopulationStep;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::PopulationGradientStencil;
-using lbm3d::preprocess::PopulationTarget;
-using lbm3d::preprocess::PopulationTransportSource;
-using lbm3d::preprocess::ReflectedPopulationPlan;
 using lbm3d::preprocess::SourceVolumeMoment;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::Triangle;
 using lbm3d::preprocess::VolumeMoment;
 using lbm3d::preprocess::VoxelBox;
+using lbm3d::test::BuildReflectedPopulationPlan;
+using lbm3d::test::EvaluatePopulationSource;
+using lbm3d::test::EvaluateReflectedPopulationStep;
+using lbm3d::test::PopulationTarget;
+using lbm3d::test::PopulationTransportSource;
+using lbm3d::test::ReflectedPopulationPlan;
 
 namespace {
 

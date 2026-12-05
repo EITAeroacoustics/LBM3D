@@ -1,4 +1,4 @@
-#include "ReflectedTargetPlan.H"
+#include "ReflectedTargetReference.H"
 
 #include <D3Q19.H>
 
@@ -172,16 +172,16 @@ BuildReflectedTargetPlan(std::vector<SurfelRecord> const& surfels,
             if (moment.volume <= 0.0) {
               continue;
             }
-            CellIndex const even_slot{target[0] + d3q19::cx[q],
-                                      target[1] + d3q19::cy[q],
-                                      target[2] + d3q19::cz[q]};
+            CellIndex const predecessor{target[0] + d3q19::cx[q],
+                                        target[1] + d3q19::cy[q],
+                                        target[2] + d3q19::cz[q]};
             if (!valid_cell(target)) {
               throw std::runtime_error(
                   "Reflected target leaves the finest valid grid.");
             }
-            if (!valid_cell(even_slot)) {
+            if (!valid_cell(predecessor)) {
               throw std::runtime_error(
-                  "Reflected even AA slot leaves the finest valid grid.");
+                  "Reflected target predecessor leaves the finest valid grid.");
             }
             if (fluid_at(target).volume <= 0.0) {
               throw std::runtime_error("Reflected target has no fluid volume.");

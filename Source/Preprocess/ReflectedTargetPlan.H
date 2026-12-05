@@ -38,18 +38,6 @@ struct ReflectedSourcePlan {
 using FluidCellMoment = std::function<VolumeMoment(CellIndex const&)>;
 using ValidGridCell = std::function<bool(CellIndex const&)>;
 
-// Build a CPU-only geometric plan for source cells touched by Surfels. The
-// complete clipped facets are transient preprocessing inputs; the directional
-// support alone does not contain enough shape information to find targets.
-// Fluid moments and valid-grid membership come from the full finest-level
-// geometry, including cells owned by another preprocessing rank.
-std::vector<ReflectedSourcePlan>
-BuildReflectedTargetPlan(std::vector<SurfelRecord> const& surfels,
-                         std::vector<DirectionalSurfel> const& directions,
-                         Point3 const& domain_lower, Point3 const& cell_size,
-                         FluidCellMoment const& fluid_moment,
-                         ValidGridCell const& valid_cell);
-
 } // namespace lbm3d::preprocess
 
 #endif

@@ -32,7 +32,7 @@ CELL_WIDTH = 0.0625
 SUBDIVISIONS = 5
 BLOCK_EDGE = 4
 MAX_BOX_EDGE = 32
-DEPENDENCY_CELLS = 3  # Surfel source -> reflected target -> even AA slot.
+DEPENDENCY_CELLS = 3  # Surfel source -> reflected target -> streaming predecessor.
 EXTRA_BUFFER_CELLS = 2
 SHELL_GROW_CELLS = DEPENDENCY_CELLS + EXTRA_BUFFER_CELLS
 

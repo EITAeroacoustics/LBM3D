@@ -1,4 +1,4 @@
-#include "ReflectedPopulationTransport.H"
+#include "ReflectedPopulationReference.H"
 
 #include <D3Q19.H>
 
@@ -11,8 +11,11 @@
 #include <tuple>
 #include <utility>
 
-namespace lbm3d::preprocess {
+namespace lbm3d::test {
 namespace {
+
+using preprocess::PopulationGradientNeighbor;
+using preprocess::ReflectedTargetRoute;
 
 using SourceKey = std::pair<CellIndex, int>;
 
@@ -287,4 +290,4 @@ EvaluateReflectedPopulationStep(ReflectedPopulationPlan const& plan,
   return result;
 }
 
-} // namespace lbm3d::preprocess
+} // namespace lbm3d::test

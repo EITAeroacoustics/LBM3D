@@ -288,12 +288,12 @@ std::vector<case_io::TransportSourceFragment> BuildFragments(
             if (moment.volume <= 0.0) {
               continue;
             }
-            CellIndex const even_slot{target[0] + d3q19::cx[q],
-                                      target[1] + d3q19::cy[q],
-                                      target[2] + d3q19::cz[q]};
-            if (!valid_cell(target) || !valid_cell(even_slot)) {
+            CellIndex const predecessor{target[0] + d3q19::cx[q],
+                                        target[1] + d3q19::cy[q],
+                                        target[2] + d3q19::cz[q]};
+            if (!valid_cell(target) || !valid_cell(predecessor)) {
               throw std::runtime_error(
-                  "Reflected target or even AA slot leaves the finest grid.");
+                  "Reflected target or predecessor leaves the finest grid.");
             }
             if (fluid_moment(target).volume <= 0.0) {
               throw std::runtime_error(

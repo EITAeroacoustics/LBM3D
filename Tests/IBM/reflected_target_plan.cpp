@@ -1,4 +1,4 @@
-#include "ReflectedTargetPlan.H"
+#include "ReflectedTargetReference.H"
 
 #include <D3Q19.H>
 
@@ -146,17 +146,17 @@ void CheckPlanarWall() {
   }
   assert(rejected_solid_target);
 
-  bool rejected_missing_even_slot = false;
+  bool rejected_missing_predecessor = false;
   try {
     BuildReflectedTargetPlan(
         surfels, selected, region.domain_lower, region.cell_size, fluid,
         [](CellIndex const& cell) { return cell[0] >= 0; });
   } catch (std::runtime_error const& error) {
-    rejected_missing_even_slot = std::string(error.what()) ==
-                                 "Reflected even AA slot leaves the finest "
-                                 "valid grid.";
+    rejected_missing_predecessor =
+        std::string(error.what()) ==
+        "Reflected target predecessor leaves the finest valid grid.";
   }
-  assert(rejected_missing_even_slot);
+  assert(rejected_missing_predecessor);
 
   for (double invalid_centroid :
        {std::numeric_limits<double>::quiet_NaN(), 3.0}) {

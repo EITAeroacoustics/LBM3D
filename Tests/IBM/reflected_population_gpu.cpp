@@ -5,7 +5,7 @@
 #include <PostCollisionCellSampler.H>
 #include <ReflectedPopulationGpu.H>
 #include <ReflectedPopulationGather.H>
-#include <ReflectedPopulationTransport.H>
+#include "ReflectedPopulationReference.H"
 
 #include <AMReX.H>
 
@@ -123,10 +123,10 @@ std::vector<CellValues> StepValues(std::vector<CellIndex> const& cells,
   return values;
 }
 
-lbm3d::preprocess::SourcePopulationResult
+lbm3d::test::SourcePopulationResult
 CpuSource(TransportSource const& source, Gradient const& gradient,
           std::map<CellIndex, CellValues> const& samples) {
-  lbm3d::preprocess::PopulationTransportSource cpu;
+  lbm3d::test::PopulationTransportSource cpu;
   cpu.cell = source.source_cell;
   cpu.incoming_direction = source.incoming_direction;
   cpu.fluid = {source.fluid.volume, source.fluid.first_moment};
@@ -150,7 +150,7 @@ CpuSource(TransportSource const& source, Gradient const& gradient,
             [](auto const& left, auto const& right) {
               return left.cell < right.cell;
             });
-  return lbm3d::preprocess::EvaluatePopulationSource(
+  return lbm3d::test::EvaluatePopulationSource(
       cpu, stencil, [&](CellIndex const& cell, int q) {
         return samples.at(cell).populations[q];
       });

@@ -257,7 +257,7 @@ target_compile_options(lbm3d_surfel_generation_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_reflected_target_plan_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_target_plan.cpp
-    Source/Preprocess/ReflectedTargetPlan.cpp
+    Tests/IBM/ReflectedTargetReference.cpp
     Source/Preprocess/SurfelGeneration.cpp
     Source/Preprocess/SurfelPlan.cpp
     Source/Preprocess/SurfelGeometry.cpp)
@@ -276,9 +276,9 @@ target_compile_options(lbm3d_population_gradient_plan_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_reflected_population_transport_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_population_transport.cpp
-    Source/Preprocess/ReflectedPopulationTransport.cpp
+    Tests/IBM/ReflectedPopulationReference.cpp
     Source/Preprocess/PopulationGradientPlan.cpp
-    Source/Preprocess/ReflectedTargetPlan.cpp
+    Tests/IBM/ReflectedTargetReference.cpp
     Source/Preprocess/SurfelGeneration.cpp
     Source/Preprocess/SurfelPlan.cpp
     Source/Preprocess/SurfelGeometry.cpp)
@@ -353,7 +353,7 @@ setup_target_for_cuda_compilation(lbm3d_reflected_target_routes_contract)
 
 add_executable(lbm3d_reflected_population_gpu_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_population_gpu.cpp
-    Source/Preprocess/ReflectedPopulationTransport.cpp)
+    Tests/IBM/ReflectedPopulationReference.cpp)
 target_include_directories(lbm3d_reflected_population_gpu_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)

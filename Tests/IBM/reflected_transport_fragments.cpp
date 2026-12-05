@@ -195,7 +195,7 @@ void CheckL5ThinSpherePartition() {
   } catch (std::runtime_error const& error) {
     rejected_missing_target =
         std::string(error.what())
-            .find("Reflected target or even AA slot leaves") !=
+            .find("Reflected target or predecessor leaves") !=
         std::string::npos;
   }
   Require(rejected_missing_target);

@@ -1,0 +1,60 @@
+{
+  "purpose": "Isolate MPI rank and GPU-count effects in V13 D48 preprocessing; this is not an MPI+OpenMP comparison",
+  "case": "T33_sparse_sphere.py, D48 sphere, four refinement levels, V13 reflected transport",
+  "hardware": {
+    "cpu": "2 x Intel Xeon E5-2680 v4, 28 physical cores, 56 logical CPUs",
+    "gpu": "4 x Tesla V100-SXM2-32GB"
+  },
+  "runs": [
+    {
+      "mpi_ranks": 1,
+      "unique_gpus": 1,
+      "wall_seconds": 466.5,
+      "reflected_transport_rank_max_seconds": {
+        "fluid": 47.08338507,
+        "fragments": 204.6362844,
+        "exchange": 1.927149759,
+        "assembly": 35.93585808,
+        "audit": 3.334262134,
+        "write": 4.172947309
+      }
+    },
+    {
+      "mpi_ranks": 4,
+      "unique_gpus": 1,
+      "wall_seconds": 54.53,
+      "reflected_transport_rank_max_seconds": {
+        "fluid": 3.322512639,
+        "fragments": 27.29322031,
+        "exchange": 0.533501743,
+        "assembly": 1.856502107,
+        "audit": 1.124289662,
+        "write": 1.086660322
+      }
+    },
+    {
+      "mpi_ranks": 4,
+      "unique_gpus": 4,
+      "wall_seconds": 54.650788052007556,
+      "reflected_transport_rank_max_seconds": {
+        "fluid": 3.333465248,
+        "fragments": 26.95039585,
+        "exchange": 0.534361462,
+        "assembly": 1.851418571,
+        "audit": 1.140746947,
+        "write": 1.116817525
+      }
+    }
+  ],
+  "checks": {
+    "four_rank_packages_files": 1532,
+    "four_rank_packages_byte_equal": true,
+    "t33_distributed_read_ranks": [1, 2, 4],
+    "t34_full_field_runs_passed": 12
+  },
+  "limits": [
+    "One timing run per configuration; the 4-GPU wall time uses T33 perf_counter and the others use time -p.",
+    "All configurations use CUDA kernels; a CPU-only MPI+OpenMP build has not been tested.",
+    "Changing the MPI rank count also changes CPU concurrency, local memory pressure and I/O concurrency."
+  ]
+}

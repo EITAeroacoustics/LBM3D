@@ -23,7 +23,7 @@ RADIUS = 6.0
 FINE_WIDTH = 0.125
 GUARD_CELLS = 2
 ANALYTIC_BLOCK_EDGE = 4
-# Match Source/LBM3D/D3Q19.H for direct targets and even AA slots.
+# Match Source/LBM3D/D3Q19.H for direct targets and predecessors.
 D3Q19_DIRECTIONS = (
     (0, 0, 0),
     (1, 0, 0),
@@ -366,7 +366,7 @@ def buffered_blocks(
     block_edge: int,
     buffer_cells: int,
 ) -> tuple[set[tuple[int, int, int]], set[tuple[int, int, int]]]:
-    # A Surfel source reaches reflected targets within +/-1, even AA slots
+    # A Surfel source reaches reflected targets within +/-1, predecessors
     # within +/-2, and gradient neighbors within +/-1. CasePackage also
     # requires the full 5^3 grow(cell, 2) around Surfel cells and sources.
     offsets = range(-buffer_cells, buffer_cells + 1)
