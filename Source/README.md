@@ -39,7 +39,7 @@
 
 V13 前处理按 D3Q19 方向生成静态反射输运几何计划，并检查目标格及其流移前驱格处于最细有效区；本 rank 的源片段和目标行直接归入本地容器，仅跨 rank 记录使用 MPI 字节流。目标行审计的目标、前驱查询和回复缓冲按阶段释放，避免三轮通信数据同时留在主机内存，见[内存对照](../Benchmarks/RefinedSphere3D/v13_preprocess_audit_memory_20261206.json)。源块计划按八块一批组装、写盘并释放，仅保留紧凑的审计记录；[配对测试](../Benchmarks/RefinedSphere3D/v13_preprocess_stream_boxes_20261206.json)中 D192 的四 rank 主机最大常驻内存从 2,548,300 降至 2,286,960 KiB，完整耗时为 84.60／85.37 秒，362 个包文件逐字节相同。它不解释 AA 奇偶槽位。运行时的槽位映射、碰撞后分布函数采样和单步写回属于 `IBM/` 与求解器。`Tests/IBM/ReflectedTargetReference.*` 与 `ReflectedPopulationReference.*` 分别是测试专用的 CPU 几何和单步参考实现，不编入前处理或求解器生产程序。
 
-中间层流体记录按八块生成、过滤并释放临时场；审计记录在形成源与目标键后释放，再进行跨 rank 行检查。[内存生命周期复测](../Benchmarks/RefinedSphere3D/v13_preprocess_memory_lifetime_20261206.json)记录了 D48 和 D192 的完整耗时、常驻内存及案例包逐字节对照；单次测量仅用于确认无明显回退，不作为稳定加速比。
+中间层流体记录按八块生成、过滤并释放临时场；审计记录在形成源与目标键后释放，再进行跨 rank 行检查。[内存生命周期复测](../Benchmarks/RefinedSphere3D/v13_preprocess_memory_lifetime_20261206.json)记录了 D48 和 D192 的完整耗时、常驻内存及案例包逐字节对照；单次测量仅用于确认无明显回退，不作为稳定加速比。把最终 Surfel 块也改为逐批写盘的试验未降低 D192 的后续反射输运峰值，完整耗时从约 76.7 增到 82.1 秒，已撤回。
 
 V13 源片段合并在分组后释放输入数组，并在生成各源记录后移除对应分组，避免输入、全部分组和增长中的输出同时占用主机内存。[D192 配对记录](../Benchmarks/RefinedSphere3D/v13_preprocess_merge_release_20261206.json)中四 rank 最大常驻内存由约 2,320,000 降至 2,252,996 KiB，362 个包文件逐字节相同；完整耗时约 85 秒，单次差异不足以证明提速。
 

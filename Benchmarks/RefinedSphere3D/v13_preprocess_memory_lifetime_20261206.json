@@ -28,6 +28,14 @@
     "t33_sparse_sphere": "passed; V13 D48 package, 1/2/4-rank package and reflected-transport contracts, one solver step",
     "t34_sparse_sphere_bits": "passed; 0/1/2/10 coarse steps x 1/2/4 ranks, twelve full-field runs and eight cross-rank bitwise comparisons"
   },
+  "rejected_streaming_surfel_trial": {
+    "source_commit": "f1a4528 plus uncommitted Surfel batch-sink trial, then reverted",
+    "method": "Current MPI/OpenMP build, one node, four ranks with seven physical cores each; complete V13 package runs measured by T59",
+    "d48": "10.19 s, rank-max RSS 301468 KiB; package byte-identical to the earlier 9.04 s CPU package with rank-max RSS 311776 KiB",
+    "d192": "82.08 s, rank-max RSS 1664028 KiB; earlier CPU paired runs were 76.70/76.83 s with rank-max RSS 1682788/1635044 KiB",
+    "d192_phase": "Surfel geometry 12.96 s, Surfel write 17.83 s, reflected transport 52.96 s on the trial; the increased early-stage time did not lower the later transport-stage peak",
+    "decision": "Reverted the seven-file trial: no stable peak-memory benefit and about 7% slower D192 complete preprocessing. D192 trial package was completed but not used for a solver bitwise gate."
+  },
   "limits": [
     "A single run per variant does not establish a stable speedup or exact memory saving; D48 reported RSS rose slightly while D192 fell.",
     "The package comparison does not compare the baseline D192 package with the batched D192 package; the latter was removed after the prior backend comparison.",
