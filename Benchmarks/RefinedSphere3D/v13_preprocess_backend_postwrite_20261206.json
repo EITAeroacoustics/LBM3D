@@ -1,0 +1,73 @@
+{
+  "purpose": "Pair MPI+OpenMP and MPI+GPU V13 preprocessing after parallel Surfel box writing",
+  "source_commit": "8135e6e",
+  "hardware": "One workstation: 2 x Xeon E5-2680 v4, 28 physical CPU cores, 4 x V100 32 GB, system Open MPI",
+  "launch": "Four MPI ranks, ppr:4:node:PE=7, bound to disjoint physical-core groups; OMP_NUM_THREADS=7, OMP_PROC_BIND=close, OMP_PLACES=cores, OMP_DYNAMIC=FALSE; package.surfel_write_threads=4",
+  "method": {
+    "cpu": "Tree-out CPU/OpenMP AMReX build of commit 8135e6e. Geometry workers and reflected-moment jobs use OpenMP; independent Surfel files use four host writer threads. The CPU trial has only the CPU hardware-signature compatibility branches and the OpenMP EvaluateOne launcher in place of the CUDA launcher.",
+    "gpu": "Production CUDA/MPI build of commit 8135e6e. Geometry workers use std::thread, reflected-moment jobs use CUDA, independent Surfel files use four host writer threads.",
+    "timing": "GNU time from process launch through completed V13 package; includes initialization, geometry, MPI, VisMF and text I/O, and finalization. Rank-max stages are per-rank sums followed by a maximum and cannot be added to obtain wall time.",
+    "binary_sha256": {
+      "cpu_trial": "027ffea269abd604c5587e47dc0644b680854c103abaf1977edbfcbb44f665ca",
+      "gpu_production": "c030539d3dfedbc746c48f6009bc9578142760d5def7c723a951986e8b5100c2"
+    },
+    "package_difference": "Only package.path differs between CPU and GPU inputs of the same case."
+  },
+  "d48_four_levels": {
+    "run_order": ["gpu", "cpu"],
+    "gpu_wall_seconds": [10.53],
+    "cpu_wall_seconds": [8.98],
+    "gpu_gnu_time_maxrss_kib": [783712],
+    "cpu_gnu_time_maxrss_kib": [304588],
+    "gpu_rank_max_stage_seconds": {
+      "initial_macros": 0.048773948,
+      "surfel_geometry": 1.589985143,
+      "surfel_write": 0.878536658,
+      "transport": 6.107667919
+    },
+    "cpu_rank_max_stage_seconds": {
+      "initial_macros": 0.048037284,
+      "surfel_geometry": 1.754738925,
+      "surfel_write": 2.172933604,
+      "transport": 4.711809902
+    },
+    "package_files_each": 1532,
+    "transport_files": 576,
+    "transport_records_with_identical_identity_and_order": 1249167,
+    "maximum_cell_scaled_moment_difference": 1.599e-14,
+    "cpu_package_byte_identical_to_previously_solver_checked_cpu_package": true
+  },
+  "d192_five_levels": {
+    "run_orders": [["cpu", "gpu"], ["gpu", "cpu"]],
+    "cpu_wall_seconds": [76.22, 76.20],
+    "gpu_wall_seconds": [78.50, 78.08],
+    "cpu_gnu_time_maxrss_kib": [1601428, 1649188],
+    "gpu_gnu_time_maxrss_kib": [2088008, 2077432],
+    "cpu_rank_max_stage_seconds": [
+      {"initial_macros": 0.841834558, "surfel_geometry": 9.990664024, "surfel_write": 15.99219122, "transport": 52.04950759},
+      {"initial_macros": 0.822878416, "surfel_geometry": 9.641824396, "surfel_write": 15.50158046, "transport": 52.36380135}
+    ],
+    "gpu_rank_max_stage_seconds": [
+      {"initial_macros": 0.434565818, "surfel_geometry": 10.4853665, "surfel_write": 9.290299823, "transport": 60.05196227},
+      {"initial_macros": 0.431842797, "surfel_geometry": 10.3759585, "surfel_write": 9.200018476, "transport": 59.62536127}
+    ],
+    "package_files_each": 362,
+    "transport_files": 64,
+    "transport_records_with_identical_identity_and_order": 19528229,
+    "maximum_cell_scaled_moment_difference": 1.311e-13
+  },
+  "checks": {
+    "d48_cpu_gpu": "T57_gpu_reflected_compare.py passed: nontransport files byte-identical; transport identities and order identical; moments within cell-scaled tolerance.",
+    "d192_cpu_gpu": "T57_gpu_reflected_compare.py passed on the first pair with the same checks. Its maximum relative difference is 0.7667 for near-zero moments; the maximum cell-scaled difference is 1.311e-13.",
+    "d48_cpu_solver_interoperability": "The new CPU package is byte-identical to the earlier pure-OpenMP D48 package that passed GPU solver T34 at 0/1 coarse steps x 1/2/4 ranks."
+  },
+  "assessment": "With the same source generation and four host writer threads, MPI+OpenMP was faster by 1.55 s on D48 and 1.88-2.28 s on the two D192 pairs, and used less reported host RSS. D192 is close in wall time: OpenMP transport was about 7-8 s faster, while GPU Surfel writing was about 6-7 s faster. This supports OpenMP as the first production candidate for irregular static-geometry preprocessing, but the difference is too small to claim robust large-scale speed superiority.",
+  "limits": [
+    "One node and one static sphere geometry; no multi-node shared-filesystem, strong/weak scaling, or larger per-rank memory test.",
+    "D48 has one paired run; D192 has two paired runs, so statistical uncertainty remains.",
+    "The CPU build is a tree-out trial and is not yet a supported production target.",
+    "CPU and GPU moment files are not byte-identical. Their identity, order and cell-scaled numerical agreement were checked.",
+    "GNU time maxrss around mpirun is not a sum of all rank peaks and excludes GPU device memory.",
+    "This is preprocessing package performance and interoperability evidence, not sphere Re=250 physical acceptance."
+  ]
+}
