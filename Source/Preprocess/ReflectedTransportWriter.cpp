@@ -404,6 +404,12 @@ void WriteConvexReflectedTransportBoxes(
             box_geometry[offset].directions, domain_lower, cell_size, fluid_at,
             valid_cell, box_geometry[offset].results, &packed.roundoff_supports,
             &packed.swept_cpu_fallbacks, &packed.target_cpu_fallbacks);
+        // Packing only needs the completed fragments, not their geometry
+        // inputs.
+        std::vector<SurfelRecord>().swap(box_geometry[offset].surfels);
+        std::vector<DirectionalSurfel>().swap(box_geometry[offset].directions);
+        std::vector<GpuReflectedMomentResult>().swap(
+            box_geometry[offset].results);
         double const pack_start = amrex::second();
         for (auto& fragment : fragments) {
           int const source_box = box_of(fragment.source_cell);
