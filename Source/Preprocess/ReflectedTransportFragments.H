@@ -2,6 +2,7 @@
 #define LBM3D_PREPROCESS_REFLECTED_TRANSPORT_FRAGMENTS_H_
 
 #include "ReflectedTargetPlan.H"
+#include "GpuReflectedMoments.H"
 
 #include <ReflectedTransportPackage.H>
 
@@ -16,6 +17,23 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
     Point3 const& domain_lower, Point3 const& cell_size,
     FluidCellMoment const& fluid_moment, ValidGridCell const& valid_cell,
     std::uint64_t* roundoff_supports = nullptr);
+
+std::vector<GpuReflectedMomentJob>
+BuildGpuReflectedMomentJobs(std::vector<SurfelRecord> const& surfels,
+                            std::vector<DirectionalSurfel> const& directions,
+                            Point3 const& domain_lower,
+                            Point3 const& cell_size);
+
+std::vector<case_io::TransportSourceFragment>
+BuildGpuReflectedTransportFragments(
+    int producer_box_id, std::vector<SurfelRecord> const& surfels,
+    std::vector<DirectionalSurfel> const& directions,
+    Point3 const& domain_lower, Point3 const& cell_size,
+    FluidCellMoment const& fluid_moment, ValidGridCell const& valid_cell,
+    std::vector<GpuReflectedMomentResult> const& gpu_results,
+    std::uint64_t* roundoff_supports = nullptr,
+    std::uint64_t* swept_cpu_fallbacks = nullptr,
+    std::uint64_t* target_cpu_fallbacks = nullptr);
 
 } // namespace lbm3d::preprocess
 

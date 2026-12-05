@@ -572,6 +572,13 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
     Point3 const c = Subtract(triangle.vertices[2], voxel.lower);
     Point3 const outward = Cross(Subtract(b, a), Subtract(c, a));
     double const offset = Dot(outward, a);
+    Point3 const farthest{outward[0] >= 0.0 ? widths[0] : 0.0,
+                          outward[1] >= 0.0 ? widths[1] : 0.0,
+                          outward[2] >= 0.0 ? widths[2] : 0.0};
+    double const plane_tolerance = tolerance * Length(outward);
+    if (Dot(outward, farthest) - offset < -plane_tolerance) {
+      continue;
+    }
     double minimum = std::numeric_limits<double>::infinity();
     double maximum = -std::numeric_limits<double>::infinity();
     for (auto const& face : inside) {
@@ -581,7 +588,6 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
         maximum = std::max(maximum, distance);
       }
     }
-    double const plane_tolerance = tolerance * Length(outward);
     if (maximum <= plane_tolerance) {
       continue;
     }

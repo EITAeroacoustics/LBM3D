@@ -245,14 +245,6 @@ target_include_directories(lbm3d_surfel_geometry_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_compile_options(lbm3d_surfel_geometry_contract PRIVATE -UNDEBUG)
 
-add_executable(lbm3d_surfel_gradient_contract EXCLUDE_FROM_ALL
-    Tests/IBM/surfel_gradient.cpp
-    Source/Preprocess/SurfelGradient.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_surfel_gradient_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_compile_options(lbm3d_surfel_gradient_contract PRIVATE -UNDEBUG)
-
 add_executable(lbm3d_surfel_generation_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_generation.cpp
     Source/Preprocess/SurfelGeneration.cpp
@@ -306,6 +298,7 @@ target_compile_options(lbm3d_reflected_transport_package_contract PRIVATE -UNDEB
 add_executable(lbm3d_reflected_transport_fragments_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_transport_fragments.cpp
     Source/Preprocess/ReflectedTransportFragments.cpp
+    Source/Preprocess/GpuReflectedMoments.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/SurfelGeneration.cpp
     Source/Preprocess/SurfelPlan.cpp
@@ -316,6 +309,9 @@ target_include_directories(lbm3d_reflected_transport_fragments_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_compile_options(lbm3d_reflected_transport_fragments_contract PRIVATE
     -UNDEBUG)
+target_link_libraries(lbm3d_reflected_transport_fragments_contract PRIVATE
+    AMReX::amrex_3d)
+setup_target_for_cuda_compilation(lbm3d_reflected_transport_fragments_contract)
 
 add_executable(lbm3d_reflected_transport_distributed_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_transport_distributed.cpp)
@@ -401,6 +397,7 @@ target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)
 
 if (LBM_BUILD_PREPROCESS)
+    find_package(Threads REQUIRED)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
     add_executable(lbm3d_preprocess
         Source/Preprocess/preprocess.cpp
@@ -412,13 +409,14 @@ if (LBM_BUILD_PREPROCESS)
         Source/Preprocess/SurfelPackageWriter.cpp
         Source/Preprocess/PopulationGradientPlan.cpp
         Source/Preprocess/ReflectedTransportFragments.cpp
+        Source/Preprocess/GpuReflectedMoments.cpp
         Source/Preprocess/ReflectedTransportWriter.cpp
         Source/Preprocess/ReflectedTransportAudit.cpp
         Source/Preprocess/DistributedRecords.cpp)
     target_include_directories(lbm3d_preprocess PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-    target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio)
+    target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio Threads::Threads)
     target_compile_definitions(lbm3d_preprocess PRIVATE
         LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
     if (LBM_BUILD_BENCHMARK_CASES)

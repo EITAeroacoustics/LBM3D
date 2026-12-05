@@ -1,4 +1,5 @@
 #include "SurfelPackageWriter.H"
+#include "ParallelGeometry.H"
 #include "SurfelFluidCells.H"
 #include "SurfelPlan.H"
 
@@ -20,6 +21,20 @@ CellRegion MakeRegion(amrex::Box const& box, amrex::Geometry const& geometry) {
   return region;
 }
 
+struct LocalBox {
+  int id;
+  CellRegion region;
+};
+
+std::vector<LocalBox> LocalBoxes(amrex::MultiFab const& macro_field,
+                                 amrex::Geometry const& geometry) {
+  std::vector<LocalBox> boxes;
+  for (amrex::MFIter mfi(macro_field, false); mfi.isValid(); ++mfi) {
+    boxes.push_back({mfi.index(), MakeRegion(mfi.validbox(), geometry)});
+  }
+  return boxes;
+}
+
 } // namespace
 
 std::vector<SurfelBoxData>
@@ -27,14 +42,15 @@ BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
                          amrex::Geometry const& geometry,
                          std::vector<SurfaceTriangle> const& triangles) {
   ValidateClosedSurface(triangles);
-  std::vector<SurfelBoxData> local_boxes;
-  for (amrex::MFIter mfi(macro_field, false); mfi.isValid(); ++mfi) {
-    CellRegion const region = MakeRegion(mfi.validbox(), geometry);
+  auto const boxes = LocalBoxes(macro_field, geometry);
+  std::vector<SurfelBoxData> local_boxes(boxes.size());
+  ParallelGeometry(boxes.size(), [&](std::size_t position) {
+    CellRegion const& region = boxes[position].region;
     auto surfels = BuildLocalSurfels(triangles, region);
     auto plan =
         BuildDirectionalSurfels(surfels, region.domain_lower, region.cell_size);
     auto fluid_cells = BuildConvexFluidCells(triangles, region);
-    SurfelBoxData box_data{mfi.index(), {}, {}};
+    SurfelBoxData box_data{boxes[position].id, {}, {}};
     box_data.fluid_cells.reserve(fluid_cells.size());
     for (FluidCell const& fluid : fluid_cells) {
       box_data.fluid_cells.push_back(
@@ -56,8 +72,8 @@ BuildConvexSurfelBoxData(amrex::MultiFab const& macro_field,
       }
       box_data.directions.push_back(std::move(data));
     }
-    local_boxes.push_back(std::move(box_data));
-  }
+    local_boxes[position] = std::move(box_data);
+  });
   return local_boxes;
 }
 
@@ -67,11 +83,17 @@ BuildConvexFluidBoxData(amrex::MultiFab const& macro_field,
                         std::vector<SurfaceTriangle> const& triangles,
                         amrex::BoxArray const& covered_by_child) {
   ValidateClosedSurface(triangles);
+  auto const boxes = LocalBoxes(macro_field, geometry);
+  std::vector<std::vector<FluidCell>> fluid_by_box(boxes.size());
+  ParallelGeometry(boxes.size(), [&](std::size_t position) {
+    fluid_by_box[position] =
+        BuildConvexFluidCells(triangles, boxes[position].region);
+  });
   std::vector<SurfelBoxData> local_boxes;
-  for (amrex::MFIter mfi(macro_field, false); mfi.isValid(); ++mfi) {
-    CellRegion const region = MakeRegion(mfi.validbox(), geometry);
-    auto fluid_cells = BuildConvexFluidCells(triangles, region);
-    SurfelBoxData box_data{mfi.index(), {}, {}};
+  local_boxes.reserve(boxes.size());
+  for (std::size_t position = 0; position < boxes.size(); ++position) {
+    auto const& fluid_cells = fluid_by_box[position];
+    SurfelBoxData box_data{boxes[position].id, {}, {}};
     box_data.fluid_cells.reserve(fluid_cells.size());
     for (FluidCell const& fluid : fluid_cells) {
       amrex::IntVect const cell(

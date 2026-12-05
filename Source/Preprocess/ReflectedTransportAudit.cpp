@@ -10,15 +10,37 @@
 
 #include <mpi.h>
 
-#include <map>
-#include <set>
+#include <cstddef>
+#include <cstdint>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace lbm3d::preprocess {
 namespace {
 
 using TargetKey = std::pair<CellIndex, int>;
+
+struct CellHash {
+  std::size_t operator()(CellIndex const& cell) const noexcept {
+    std::uint64_t value = 1469598103934665603ull;
+    for (int coordinate : cell) {
+      value ^= static_cast<std::uint32_t>(coordinate);
+      value *= 1099511628211ull;
+    }
+    return static_cast<std::size_t>(value);
+  }
+};
+
+struct TargetHash {
+  std::size_t operator()(TargetKey const& key) const noexcept {
+    std::uint64_t value = CellHash{}(key.first);
+    value ^= static_cast<std::uint32_t>(key.second);
+    value *= 1099511628211ull;
+    return static_cast<std::size_t>(value);
+  }
+};
 
 struct TargetVolumeRecord {
   CellIndex target;
@@ -62,7 +84,7 @@ void ValidateReflectedTransportRows(
     std::vector<CellIndex> const& affected_cells, double cell_volume) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  std::map<CellIndex, int> box_cache;
+  std::unordered_map<CellIndex, int, CellHash> box_cache;
   auto box_of = [&](CellIndex const& cell) {
     auto [entry, inserted] = box_cache.try_emplace(cell, -1);
     if (inserted) {
@@ -70,8 +92,8 @@ void ValidateReflectedTransportRows(
     }
     return entry->second;
   };
-  std::set<TargetKey> local_sources;
-  std::map<TargetKey, double> local_targets;
+  std::unordered_set<TargetKey, TargetHash> local_sources;
+  std::unordered_map<TargetKey, double, TargetHash> local_targets;
   for (auto const& box : local_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && box.box_id < boxes.size() &&
@@ -100,7 +122,7 @@ void ValidateReflectedTransportRows(
                  TargetVolumeRecord{key.first, key.second, volume});
   }
   ReceivedByteChunks const target_messages = ExchangeByteChunks(outgoing);
-  std::map<TargetKey, double> rows;
+  std::unordered_map<TargetKey, double, TargetHash> rows;
   for (int sender = 0; sender < ranks; ++sender) {
     std::size_t cursor = target_messages.offsets[sender];
     std::size_t const end = target_messages.offsets[sender + 1];
@@ -110,7 +132,29 @@ void ValidateReflectedTransportRows(
       rows[{record.target, record.direction}] += record.volume;
     }
   }
+  std::unordered_set<CellIndex, CellHash> zero_fluid_cells;
+  zero_fluid_cells.reserve(affected_cells.size());
   for (CellIndex const& cell : affected_cells) {
+    if (fluid_moment(cell).volume == 0.0) {
+      zero_fluid_cells.insert(cell);
+    }
+  }
+  for (CellIndex const& cell : affected_cells) {
+    if (zero_fluid_cells.find(cell) != zero_fluid_cells.end()) {
+      bool surrounded_by_solid = true;
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        if (zero_fluid_cells.find(Successor(cell, q)) ==
+            zero_fluid_cells.end()) {
+          surrounded_by_solid = false;
+          break;
+        }
+      }
+      // A zero-fluid cell with only zero-fluid neighbors has no implicit
+      // transport. Explicit targets already have rows in local_targets.
+      if (surrounded_by_solid) {
+        continue;
+      }
+    }
     int const box_id = box_of(cell);
     if (box_id < 0) {
       continue;
@@ -162,7 +206,7 @@ void ValidateReflectedTransportRows(
     }
   }
   ReceivedByteChunks const replies = ExchangeByteChunks(outgoing);
-  std::map<TargetKey, double> implicit_by_target;
+  std::unordered_map<TargetKey, double, TargetHash> implicit_by_target;
   for (TargetKey const& key : missing_predecessors) {
     implicit_by_target.emplace(key, 0.0);
   }

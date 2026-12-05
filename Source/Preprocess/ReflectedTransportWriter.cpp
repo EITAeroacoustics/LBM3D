@@ -1,6 +1,7 @@
 #include "ReflectedTransportWriter.H"
 
 #include "DistributedRecords.H"
+#include "ParallelGeometry.H"
 #include "PopulationGradientPlan.H"
 #include "ReflectedTransportAudit.H"
 #include "ReflectedTransportFragments.H"
@@ -19,16 +20,30 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
-#include <map>
-#include <set>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace lbm3d::preprocess {
 namespace {
+
+struct CellHash {
+  std::size_t operator()(CellIndex const& cell) const noexcept {
+    std::uint64_t value = 1469598103934665603ull;
+    for (int coordinate : cell) {
+      value ^= static_cast<std::uint32_t>(coordinate);
+      value *= 1099511628211ull;
+    }
+    return static_cast<std::size_t>(value);
+  }
+};
 
 int FindBox(amrex::BoxArray const& boxes, CellIndex const& cell) {
   amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
@@ -59,13 +74,81 @@ VoxelBox CellBox(CellIndex const& cell, CellRegion const& region) {
 class FluidLookup {
 public:
   FluidLookup(std::vector<SurfaceTriangle> const& triangles,
-              amrex::BoxArray const& boxes, amrex::Geometry const& geometry)
+              amrex::BoxArray const& boxes,
+              amrex::DistributionMapping const& mapping,
+              amrex::Geometry const& geometry)
       : m_region(MakeRegion(boxes.minimalBox(), geometry)) {
-    auto cells = BuildConvexFluidCells(triangles, m_region);
-    for (FluidCell const& cell : cells) {
-      m_affected.emplace(cell.cell, VolumeMoment{cell.volume, cell.centroid});
-      m_affected_cells.push_back(cell.cell);
+    int const rank = amrex::ParallelDescriptor::MyProc();
+    int const ranks = amrex::ParallelDescriptor::NProcs();
+    int const x_cells = m_region.upper[0] - m_region.lower[0] + 1;
+    CellRegion local_region = m_region;
+    local_region.lower[0] +=
+        static_cast<int>(static_cast<std::int64_t>(x_cells) * rank / ranks);
+    local_region.upper[0] =
+        m_region.lower[0] +
+        static_cast<int>(static_cast<std::int64_t>(x_cells) * (rank + 1) /
+                         ranks) -
+        1;
+    int const local_x_cells =
+        std::max(0, local_region.upper[0] - local_region.lower[0] + 1);
+    std::vector<std::vector<char>> outgoing(ranks);
+    auto route_cell = [&](FluidCell const& cell) {
+      amrex::IntVect const index(
+          AMREX_D_DECL(cell.cell[0], cell.cell[1], cell.cell[2]));
+      // A facet's source, reflected target and gradient neighbors lie within
+      // two cells of its producer or source box.
+      amrex::Box neighborhood(index, index);
+      neighborhood.grow(2);
+      auto const intersections = boxes.intersections(neighborhood);
+      std::vector<int> destinations;
+      destinations.reserve(intersections.size());
+      for (auto const& intersection : intersections) {
+        destinations.push_back(mapping[intersection.first]);
+      }
+      std::sort(destinations.begin(), destinations.end());
+      destinations.erase(std::unique(destinations.begin(), destinations.end()),
+                         destinations.end());
+      for (int destination : destinations) {
+        AppendRecord(outgoing[destination], cell);
+      }
+    };
+    unsigned const geometry_workers = GeometryWorkerCount();
+    constexpr int slab_batch_size = 8;
+    for (int first = 0; first < local_x_cells; first += slab_batch_size) {
+      int const batch_count = std::min(slab_batch_size, local_x_cells - first);
+      std::vector<std::vector<FluidCell>> cells_by_x(batch_count);
+      ParallelGeometry(
+          cells_by_x.size(), geometry_workers, [&](std::size_t offset) {
+            CellRegion slab = local_region;
+            slab.lower[0] += first + static_cast<int>(offset);
+            slab.upper[0] = slab.lower[0];
+            cells_by_x[offset] = BuildConvexFluidCells(triangles, slab);
+          });
+      for (auto const& slab : cells_by_x) {
+        for (FluidCell const& cell : slab) {
+          route_cell(cell);
+        }
+      }
     }
+    ReceivedByteChunks const received = ExchangeByteChunks(outgoing);
+    for (int sender = 0; sender < ranks; ++sender) {
+      std::size_t cursor = received.offsets[sender];
+      std::size_t const end = received.offsets[sender + 1];
+      while (cursor < end) {
+        FluidCell const cell =
+            ReadRecord<FluidCell>(received.bytes, cursor, end);
+        auto [entry, inserted] = m_affected.emplace(
+            cell.cell, VolumeMoment{cell.volume, cell.centroid});
+        (void)entry;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            inserted, "Reflected fluid cell was routed more than once.");
+        m_affected_cells.push_back(cell.cell);
+      }
+    }
+    std::sort(m_affected_cells.begin(), m_affected_cells.end(),
+              [](CellIndex const& a, CellIndex const& b) {
+                return std::tie(a[2], a[1], a[0]) < std::tie(b[2], b[1], b[0]);
+              });
   }
 
   VolumeMoment At(CellIndex const& cell) const {
@@ -89,7 +172,7 @@ public:
 
 private:
   CellRegion m_region;
-  std::map<CellIndex, VolumeMoment> m_affected;
+  std::unordered_map<CellIndex, VolumeMoment, CellHash> m_affected;
   std::vector<CellIndex> m_affected_cells;
 };
 
@@ -141,6 +224,7 @@ void PackFragment(std::vector<char>& bytes, int source_box_id,
 void UnpackFragments(
     ReceivedByteChunks const& received, amrex::BoxArray const& boxes,
     amrex::DistributionMapping const& mapping,
+    std::unordered_map<int, std::size_t> const& owned_position,
     std::vector<std::vector<case_io::TransportSourceFragment>>& by_source_box) {
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -173,7 +257,8 @@ void UnpackFragments(
         fragment.reflected.push_back({packed.triangle_id, packed.surfel_cell,
                                       route.target_cell, route.moment});
       }
-      by_source_box[packed.source_box_id].push_back(std::move(fragment));
+      by_source_box[owned_position.at(packed.source_box_id)].push_back(
+          std::move(fragment));
     }
   }
 }
@@ -221,7 +306,9 @@ void WriteConvexReflectedTransportBoxes(
   ValidateClosedSurface(triangles);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
-  FluidLookup const fluid(triangles, finest_boxes, geometry);
+  double const fluid_start = amrex::second();
+  FluidLookup const fluid(triangles, finest_boxes, finest_mapping, geometry);
+  double const fluid_seconds = amrex::second() - fluid_start;
   Point3 domain_lower;
   Point3 cell_size;
   for (int d = 0; d < 3; ++d) {
@@ -230,38 +317,128 @@ void WriteConvexReflectedTransportBoxes(
   }
   double const cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
   auto fluid_at = [&](CellIndex const& cell) { return fluid.At(cell); };
-  std::map<CellIndex, int> box_cache;
-  auto box_of = [&](CellIndex const& cell) {
-    auto [entry, inserted] = box_cache.try_emplace(cell, -1);
-    if (inserted) {
-      entry->second = FindBox(finest_boxes, cell);
+  std::vector<int> owned_boxes;
+  for (int box_id = 0; box_id < finest_boxes.size(); ++box_id) {
+    if (finest_mapping[box_id] == rank) {
+      owned_boxes.push_back(box_id);
     }
-    return entry->second;
-  };
-  auto valid_cell = [&](CellIndex const& cell) { return box_of(cell) >= 0; };
+  }
+  std::unordered_map<int, std::size_t> owned_position;
+  owned_position.reserve(owned_boxes.size());
+  for (std::size_t position = 0; position < owned_boxes.size(); ++position) {
+    owned_position.emplace(owned_boxes[position], position);
+  }
   std::vector<std::vector<case_io::TransportSourceFragment>> by_source_box(
-      finest_boxes.size());
+      owned_boxes.size());
+  double const fragments_start = amrex::second();
+  double fragment_seconds = 0.0;
+  double exchange_seconds = 0.0;
   {
     std::vector<std::vector<char>> outgoing(ranks);
     std::uint64_t local_roundoff_supports = 0;
-    for (int box_id = 0; box_id < finest_boxes.size(); ++box_id) {
-      if (finest_mapping[box_id] != rank) {
-        continue;
+    std::uint64_t local_swept_cpu_fallbacks = 0;
+    std::uint64_t local_target_cpu_fallbacks = 0;
+    struct BoxFragments {
+      std::vector<std::vector<char>> outgoing;
+      std::uint64_t roundoff_supports = 0;
+      std::uint64_t swept_cpu_fallbacks = 0;
+      std::uint64_t target_cpu_fallbacks = 0;
+      double surfel_seconds = 0.0;
+      double direction_seconds = 0.0;
+      double moment_seconds = 0.0;
+      double pack_seconds = 0.0;
+    };
+    struct BoxGeometry {
+      std::vector<SurfelRecord> surfels;
+      std::vector<DirectionalSurfel> directions;
+      std::vector<GpuReflectedMomentJob> jobs;
+      std::vector<GpuReflectedMomentResult> results;
+      double surfel_seconds = 0.0;
+      double direction_seconds = 0.0;
+      double gpu_seconds = 0.0;
+    };
+    std::vector<BoxFragments> packed_boxes(owned_boxes.size());
+    unsigned const geometry_workers = GeometryWorkerCount();
+    int const local_box_count = static_cast<int>(owned_boxes.size());
+    constexpr int geometry_batch_size = 8;
+    for (int first = 0; first < local_box_count; first += geometry_batch_size) {
+      int const batch_count =
+          std::min(geometry_batch_size, local_box_count - first);
+      std::vector<BoxGeometry> box_geometry(batch_count);
+      ParallelGeometry(
+          box_geometry.size(), geometry_workers, [&](std::size_t offset) {
+            CellRegion const region =
+                MakeRegion(finest_boxes[owned_boxes[first + offset]], geometry);
+            double const surfel_start = amrex::second();
+            BoxGeometry& prepared = box_geometry[offset];
+            prepared.surfels = BuildLocalSurfels(triangles, region);
+            double const direction_start = amrex::second();
+            prepared.directions = BuildDirectionalSurfels(
+                prepared.surfels, domain_lower, cell_size);
+            prepared.jobs = BuildGpuReflectedMomentJobs(
+                prepared.surfels, prepared.directions, domain_lower, cell_size);
+            prepared.surfel_seconds = direction_start - surfel_start;
+            prepared.direction_seconds = amrex::second() - direction_start;
+          });
+      for (BoxGeometry& prepared : box_geometry) {
+        double const gpu_start = amrex::second();
+        prepared.results = EvaluateGpuReflectedMoments(prepared.jobs);
+        prepared.gpu_seconds = amrex::second() - gpu_start;
+        std::vector<GpuReflectedMomentJob>().swap(prepared.jobs);
       }
-      CellRegion const region = MakeRegion(finest_boxes[box_id], geometry);
-      auto const surfels = BuildLocalSurfels(triangles, region);
-      auto const directions =
-          BuildDirectionalSurfels(surfels, domain_lower, cell_size);
-      auto fragments = BuildReflectedTransportFragments(
-          box_id, surfels, directions, domain_lower, cell_size, fluid_at,
-          valid_cell, &local_roundoff_supports);
-      for (auto const& fragment : fragments) {
-        int const source_box = box_of(fragment.source_cell);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            source_box >= 0,
-            "Reflected transport source leaves the finest-level valid boxes.");
-        PackFragment(outgoing[finest_mapping[source_box]], source_box,
-                     fragment);
+      std::mutex box_lookup_mutex;
+      ParallelGeometry(batch_count, geometry_workers, [&](std::size_t offset) {
+        int const position = first + offset;
+        int const box_id = owned_boxes[position];
+        double const moment_start = amrex::second();
+        BoxFragments& packed = packed_boxes[position];
+        packed.outgoing.resize(ranks);
+        std::unordered_map<CellIndex, int, CellHash> box_cache;
+        auto box_of = [&](CellIndex const& cell) {
+          auto [entry, inserted] = box_cache.try_emplace(cell, -1);
+          if (inserted) {
+            std::lock_guard<std::mutex> lock(box_lookup_mutex);
+            entry->second = FindBox(finest_boxes, cell);
+          }
+          return entry->second;
+        };
+        auto valid_cell = [&](CellIndex const& cell) {
+          return box_of(cell) >= 0;
+        };
+        auto fragments = BuildGpuReflectedTransportFragments(
+            box_id, box_geometry[offset].surfels,
+            box_geometry[offset].directions, domain_lower, cell_size, fluid_at,
+            valid_cell, box_geometry[offset].results, &packed.roundoff_supports,
+            &packed.swept_cpu_fallbacks, &packed.target_cpu_fallbacks);
+        double const pack_start = amrex::second();
+        for (auto const& fragment : fragments) {
+          int const source_box = box_of(fragment.source_cell);
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              source_box >= 0,
+              "Reflected transport source leaves finest-level valid boxes.");
+          PackFragment(packed.outgoing[finest_mapping[source_box]], source_box,
+                       fragment);
+        }
+        packed.surfel_seconds = box_geometry[offset].surfel_seconds;
+        packed.direction_seconds = box_geometry[offset].direction_seconds;
+        packed.moment_seconds =
+            box_geometry[offset].gpu_seconds + pack_start - moment_start;
+        packed.pack_seconds = amrex::second() - pack_start;
+      });
+    }
+    double phase_parts[4]{};
+    for (BoxFragments& packed : packed_boxes) {
+      local_roundoff_supports += packed.roundoff_supports;
+      local_swept_cpu_fallbacks += packed.swept_cpu_fallbacks;
+      local_target_cpu_fallbacks += packed.target_cpu_fallbacks;
+      phase_parts[0] += packed.surfel_seconds;
+      phase_parts[1] += packed.direction_seconds;
+      phase_parts[2] += packed.moment_seconds;
+      phase_parts[3] += packed.pack_seconds;
+      for (int destination = 0; destination < ranks; ++destination) {
+        auto& bytes = packed.outgoing[destination];
+        outgoing[destination].insert(outgoing[destination].end(), bytes.begin(),
+                                     bytes.end());
       }
     }
     std::uint64_t total_roundoff_supports = 0;
@@ -273,11 +450,33 @@ void WriteConvexReflectedTransportBoxes(
                      << total_roundoff_supports
                      << " (volume <= 64*epsilon^2*cell_volume)\n";
     }
+    std::uint64_t fallback_counts[2]{local_swept_cpu_fallbacks,
+                                     local_target_cpu_fallbacks};
+    MPI_Allreduce(MPI_IN_PLACE, fallback_counts, 2, MPI_UINT64_T, MPI_SUM,
+                  amrex::ParallelDescriptor::Communicator());
+    amrex::Print() << "V13 GPU geometry CPU fallbacks: swept="
+                   << fallback_counts[0] << " target=" << fallback_counts[1]
+                   << '\n';
+    double rank_max_parts[4]{};
+    MPI_Allreduce(phase_parts, rank_max_parts, 4, MPI_DOUBLE, MPI_MAX,
+                  amrex::ParallelDescriptor::Communicator());
+    amrex::Print() << "PREPROCESS fragment CPU-work seconds rank-max: surfels="
+                   << rank_max_parts[0] << " directions=" << rank_max_parts[1]
+                   << " moments=" << rank_max_parts[2]
+                   << " pack=" << rank_max_parts[3] << '\n';
+    fragment_seconds = amrex::second() - fragments_start;
+    double const exchange_start = amrex::second();
     ReceivedByteChunks const received = ExchangeByteChunks(outgoing);
-    UnpackFragments(received, finest_boxes, finest_mapping, by_source_box);
+    UnpackFragments(received, finest_boxes, finest_mapping, owned_position,
+                    by_source_box);
+    exchange_seconds = amrex::second() - exchange_start;
   }
 
-  std::vector<case_io::ReflectedTransportBoxData> local_boxes;
+  double const assembly_start = amrex::second();
+  std::vector<case_io::ReflectedTransportBoxData> local_boxes(
+      owned_boxes.size());
+  std::vector<std::unordered_set<CellIndex, CellHash>> zero_neighbors_by_box(
+      owned_boxes.size());
   std::vector<Triangle> mesh;
   mesh.reserve(triangles.size());
   for (auto const& face : triangles) {
@@ -285,11 +484,19 @@ void WriteConvexReflectedTransportBoxes(
   }
   CellRegion const fine_region =
       MakeRegion(finest_boxes.minimalBox(), geometry);
-  std::set<CellIndex> checked_zero_neighbors;
-  for (int box_id = 0; box_id < finest_boxes.size(); ++box_id) {
-    if (finest_mapping[box_id] != rank) {
-      continue;
-    }
+  std::mutex assembly_box_lookup_mutex;
+  ParallelGeometry(owned_boxes.size(), [&](std::size_t position) {
+    int const box_id = owned_boxes[position];
+    std::unordered_map<CellIndex, int, CellHash> box_cache;
+    auto box_of = [&](CellIndex const& cell) {
+      auto [entry, inserted] = box_cache.try_emplace(cell, -1);
+      if (inserted) {
+        std::lock_guard<std::mutex> lock(assembly_box_lookup_mutex);
+        entry->second = FindBox(finest_boxes, cell);
+      }
+      return entry->second;
+    };
+    auto valid_cell = [&](CellIndex const& cell) { return box_of(cell) >= 0; };
     amrex::Box const& grid_box = finest_boxes[box_id];
     case_io::ReflectedTransportBoxData box;
     box.level = level;
@@ -300,12 +507,13 @@ void WriteConvexReflectedTransportBoxes(
       box.cell_size[d] = cell_size[d];
     }
     box.sources = MergeTransportSourceFragments(
-        std::move(by_source_box[box_id]), cell_size,
+        std::move(by_source_box[position]), cell_size,
         [&](CellIndex const& target) {
           return valid_cell(target) && fluid.At(target).volume == 0.0;
         });
     std::vector<CellIndex> gradient_sources;
     gradient_sources.reserve(box.sources.size());
+    auto& zero_neighbors = zero_neighbors_by_box[position];
     for (auto const& source : box.sources) {
       CheckOutsideSponge(source.source_cell, geometry, coarse_geometry,
                          inlet_sponge_width_cells, outlet_sponge_width_cells);
@@ -341,19 +549,10 @@ void WriteConvexReflectedTransportBoxes(
             CellIndex const neighbor{source.source_cell[0] + dx,
                                      source.source_cell[1] + dy,
                                      source.source_cell[2] + dz};
-            if (!valid_cell(neighbor) || fluid.At(neighbor).volume != 0.0 ||
-                !checked_zero_neighbors.insert(neighbor).second) {
+            if (!valid_cell(neighbor) || fluid.At(neighbor).volume != 0.0) {
               continue;
             }
-            if (ConvexFluidVoxelMoment(mesh, CellBox(neighbor, fine_region))
-                    .volume > fluid_zero_cutoff_fraction * cell_volume) {
-              throw std::runtime_error(
-                  "V13 gradient neighborhood has a positive thin-fluid cell " +
-                  std::to_string(neighbor[0]) + "," +
-                  std::to_string(neighbor[1]) + "," +
-                  std::to_string(neighbor[2]) +
-                  " classified as solid; resolve fluid cutoff first.");
-            }
+            zero_neighbors.insert(neighbor);
           }
         }
       }
@@ -364,23 +563,59 @@ void WriteConvexReflectedTransportBoxes(
       case_io::GradientStencilData gradient{
           stencil.source_cell, stencil.source_coefficient, {}};
       for (auto const& neighbor : stencil.neighbors) {
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            valid_cell(neighbor.cell),
-            "Reflected gradient neighbor leaves finest valid boxes.");
+        if (!valid_cell(neighbor.cell)) {
+          throw std::runtime_error(
+              "Reflected gradient neighbor leaves finest valid boxes.");
+        }
         CheckOutsideSponge(neighbor.cell, geometry, coarse_geometry,
                            inlet_sponge_width_cells, outlet_sponge_width_cells);
         gradient.neighbors.push_back({neighbor.cell, neighbor.coefficient});
       }
       box.gradients.push_back(std::move(gradient));
     }
-    local_boxes.push_back(std::move(box));
+    local_boxes[position] = std::move(box);
+  });
+  std::vector<CellIndex> zero_neighbors;
+  for (auto& per_box : zero_neighbors_by_box) {
+    zero_neighbors.insert(zero_neighbors.end(), per_box.begin(), per_box.end());
   }
+  std::sort(zero_neighbors.begin(), zero_neighbors.end());
+  zero_neighbors.erase(
+      std::unique(zero_neighbors.begin(), zero_neighbors.end()),
+      zero_neighbors.end());
+  ParallelGeometry(zero_neighbors.size(), [&](std::size_t position) {
+    CellIndex const& neighbor = zero_neighbors[position];
+    if (ConvexFluidVoxelMoment(mesh, CellBox(neighbor, fine_region)).volume >
+        fluid_zero_cutoff_fraction * cell_volume) {
+      throw std::runtime_error(
+          "V13 gradient neighborhood has a positive thin-fluid cell " +
+          std::to_string(neighbor[0]) + "," + std::to_string(neighbor[1]) +
+          "," + std::to_string(neighbor[2]) +
+          " classified as solid; resolve fluid cutoff first.");
+    }
+  });
+  double const audit_start = amrex::second();
   ValidateReflectedTransportRows(local_boxes, finest_boxes, finest_mapping,
                                  fluid_at, fluid.AffectedCells(),
                                  cell_size[0] * cell_size[1] * cell_size[2]);
+  double const write_start = amrex::second();
   for (auto& box : local_boxes) {
     case_io::WriteReflectedTransportBox(directory, std::move(box));
   }
+  double phase_seconds[6]{fluid_seconds,
+                          fragment_seconds,
+                          exchange_seconds,
+                          audit_start - assembly_start,
+                          write_start - audit_start,
+                          amrex::second() - write_start};
+  MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 6, MPI_DOUBLE, MPI_MAX,
+                amrex::ParallelDescriptor::Communicator());
+  amrex::Print() << "PREPROCESS reflected transport rank-max seconds: fluid="
+                 << phase_seconds[0] << " fragments=" << phase_seconds[1]
+                 << " exchange=" << phase_seconds[2]
+                 << " assembly=" << phase_seconds[3]
+                 << " audit=" << phase_seconds[4]
+                 << " write=" << phase_seconds[5] << '\n';
   amrex::ParallelDescriptor::Barrier();
 }
 

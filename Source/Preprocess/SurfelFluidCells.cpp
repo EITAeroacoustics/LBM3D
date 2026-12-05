@@ -65,7 +65,7 @@ double InteriorRadiusSquared(Point3 const& center, Point3 const& surface_lower,
   // Stay well away from every face so rounding cannot change a cut cell.
   double const guard =
       128.0 * std::numeric_limits<double>::epsilon() * coordinate_scale;
-  double const radius = 0.875 * (clearance - guard);
+  double const radius = 0.99 * (clearance - guard);
   return std::isfinite(radius) && radius > 0.0 ? radius * radius : 0.0;
 }
 
@@ -81,6 +81,17 @@ bool ClearlyInside(VoxelBox const& voxel, Point3 const& center,
     farthest_squared += distance * distance;
   }
   return farthest_squared < radius_squared;
+}
+
+bool ClearlyOutside(VoxelBox const& voxel, Point3 const& center,
+                    double radius_squared) {
+  double nearest_squared = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    double const distance =
+        std::max({voxel.lower[d] - center[d], center[d] - voxel.upper[d], 0.0});
+    nearest_squared += distance * distance;
+  }
+  return nearest_squared > radius_squared;
 }
 
 enum class VoxelLocation { Outside, Inside, Intersected };
@@ -157,6 +168,23 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
   for (int d = 0; d < 3; ++d) {
     center[d] += center_offset[d];
   }
+  double outer_radius_squared = 0.0;
+  double coordinate_scale = 1.0;
+  for (SurfaceTriangle const& face : ordered_surface) {
+    for (Point3 const& vertex : face.geometry.vertices) {
+      double distance_squared = 0.0;
+      for (int d = 0; d < 3; ++d) {
+        double const distance = vertex[d] - center[d];
+        distance_squared += distance * distance;
+        coordinate_scale = std::max(coordinate_scale, std::abs(vertex[d]));
+      }
+      outer_radius_squared = std::max(outer_radius_squared, distance_squared);
+    }
+  }
+  double const outer_radius =
+      std::sqrt(outer_radius_squared) +
+      128.0 * std::numeric_limits<double>::epsilon() * coordinate_scale;
+  outer_radius_squared = outer_radius * outer_radius;
   auto const planes = SurfacePlanes(ordered_surface, region.cell_size);
   double const interior_radius_squared =
       InteriorRadiusSquared(center, surface_lower, surface_upper, planes);
@@ -181,6 +209,8 @@ BuildConvexFluidCells(std::vector<SurfaceTriangle> const& surface,
         VoxelLocation const location =
             ClearlyInside(voxel, center, interior_radius_squared)
                 ? VoxelLocation::Inside
+            : ClearlyOutside(voxel, center, outer_radius_squared)
+                ? VoxelLocation::Outside
                 : LocateVoxel(voxel, planes);
         if (location == VoxelLocation::Outside) {
           continue;

@@ -1,0 +1,34 @@
+{
+  "status": "passed",
+  "scope": "V13 convex-sphere reflected transport preprocessing, four V100 GPUs",
+  "baseline_binary_sha256": "edb1c67e664605cbe29eb2d28d0f6d2c8e5fac664087ecabae0b3f391782d94c",
+  "candidate_binary_sha256": "670cd760c11c1828f0f3eeecc28114053006b6cdabf1c32b124d3072f84b3852",
+  "d48": {
+    "input_sha256": "81115f15385489201ee1e0e82d27fe5edfa76763d8d2c389478174f837930110",
+    "baseline_seconds": [56.16, 55.30, 55.02],
+    "candidate_seconds": [40.45, 39.87, 40.27],
+    "baseline_median_seconds": 55.30,
+    "candidate_median_seconds": 40.27,
+    "median_speedup": 1.3732,
+    "package_check": "all three paired packages byte-identical"
+  },
+  "d192": {
+    "input_sha256": "59fecf90c569cb2d2475419308d280c8596a6c1644707fef5d1f33e5d0954f15",
+    "baseline_seconds": 725.21,
+    "candidate_seconds": 456.63,
+    "speedup": 1.5882,
+    "comparison": "single baseline and candidate runs, not paired repetitions",
+    "baseline_assembly_seconds_rank_max": 236.8528,
+    "candidate_assembly_seconds_rank_max": 23.8354,
+    "baseline_audit_seconds_rank_max": 116.1327,
+    "candidate_audit_seconds_rank_max": 48.8180,
+    "transport_files": 64,
+    "transport_records": 19528229,
+    "max_cell_scaled_moment_difference": 1.312e-13,
+    "package_check": "same record identity and order; nontransport files byte-identical; moment fields pass T57 scaled tolerance"
+  },
+  "limits": [
+    "D192 candidate did not rerun the short solver bitwise matrix",
+    "These results measure preprocessing and do not establish sphere physical accuracy"
+  ]
+}

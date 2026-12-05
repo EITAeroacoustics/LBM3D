@@ -565,7 +565,7 @@ def main() -> None:
             report["pure_step_timing"] = {
                 "warmup_coarse_steps": 10,
                 "measured_coarse_steps": 50,
-                "collects_body_loads": True,
+                "collects_body_loads": False,
                 "elapsed_max_seconds": float(timing.group(1)),
                 "seconds_per_coarse_step": float(timing.group(2)),
             }

@@ -17,7 +17,10 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
+#include <mpi.h>
+
 #include <algorithm>
+#include <cstdio>
 #include <cstdint>
 #include <limits>
 #include <sstream>
@@ -99,6 +102,15 @@ bool SameBoxes(amrex::BoxArray const& left, amrex::BoxArray const& right) {
   return first == second;
 }
 
+void FillInitialMacros(amrex::MultiFab& macros, amrex::Geometry const& geometry,
+                       lbm3d::PreprocessCase const& preprocess_case) {
+  lbm3d::InitialMacroWriter writer(macros, geometry);
+  preprocess_case.initial_condition(writer);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      writer.IsFilled(),
+      "Case must fill every initial macro field exactly once.");
+}
+
 std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
                                               int n_levels,
                                               amrex::BoxArray const& base_boxes,
@@ -163,6 +175,14 @@ void ValidateSurfaceInsideFinestPatch(
     amrex::Geometry const& fine_geometry, amrex::Box const& fine_patch,
     amrex::Geometry const& coarse_geometry,
     lbm3d::BoundaryConditions const& boundary) {
+  double const inlet_width = (boundary.inlet_sponge_width_cells > 0
+                                  ? boundary.inlet_sponge_width_cells + 1
+                                  : 0) *
+                             coarse_geometry.CellSize(0);
+  double const outlet_width = (boundary.outlet_sponge_width_cells > 0
+                                   ? boundary.outlet_sponge_width_cells + 1
+                                   : 0) *
+                              coarse_geometry.CellSize(0);
   for (auto const& triangle : triangles) {
     for (auto const& vertex : triangle.geometry.vertices) {
       for (int d = 0; d < 3; ++d) {
@@ -179,17 +199,7 @@ void ValidateSurfaceInsideFinestPatch(
             "Surfel surface needs two finest-level cells before every "
             "refined-patch edge.");
       }
-      if (boundary.inlet_sponge_width_cells > 0 ||
-          boundary.outlet_sponge_width_cells > 0) {
-        double const inlet_width = (boundary.inlet_sponge_width_cells > 0
-                                        ? boundary.inlet_sponge_width_cells + 1
-                                        : 0) *
-                                   coarse_geometry.CellSize(0);
-        double const outlet_width =
-            (boundary.outlet_sponge_width_cells > 0
-                 ? boundary.outlet_sponge_width_cells + 1
-                 : 0) *
-            coarse_geometry.CellSize(0);
+      if (inlet_width > 0.0 || outlet_width > 0.0) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             vertex[0] > coarse_geometry.ProbLo(0) + inlet_width &&
                 vertex[0] < coarse_geometry.ProbHi(0) - outlet_width,
@@ -203,6 +213,12 @@ void ValidateSurfaceInsideFinestPatch(
 } // namespace
 
 int main(int argc, char* argv[]) {
+  int mpi_thread_level = MPI_THREAD_SINGLE;
+  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &mpi_thread_level);
+  if (mpi_thread_level < MPI_THREAD_FUNNELED) {
+    std::fprintf(stderr, "LBM3D preprocessing needs MPI_THREAD_FUNNELED.\n");
+    MPI_Abort(MPI_COMM_WORLD, 1);
+  }
   amrex::Initialize(argc, argv);
   {
     amrex::ParmParse package_pp("package");
@@ -357,11 +373,7 @@ int main(int argc, char* argv[]) {
           directory, grid.Geom(0), grid.Boxes(), grid.Mapping(), refined_levels,
           [&](int, amrex::MultiFab& macros,
               amrex::Geometry const& level_geometry) {
-            lbm3d::InitialMacroWriter writer(macros, level_geometry);
-            preprocess_case.initial_condition(writer);
-            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-                writer.IsFilled(),
-                "Case must fill every initial macro field exactly once.");
+            FillInitialMacros(macros, level_geometry, preprocess_case);
           },
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
@@ -369,10 +381,7 @@ int main(int argc, char* argv[]) {
           preprocess_case.write_split_sponge_widths);
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
-      lbm3d::InitialMacroWriter writer(macro_field, grid.Geom(0));
-      preprocess_case.initial_condition(writer);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          writer.IsFilled(), "Case must fill its initial macro field.");
+      FillInitialMacros(macro_field, grid.Geom(0), preprocess_case);
       if (preprocess_case.surface_triangles) {
         auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
         auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
@@ -391,5 +400,6 @@ int main(int argc, char* argv[]) {
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   }
   amrex::Finalize();
+  MPI_Finalize();
   return 0;
 }
