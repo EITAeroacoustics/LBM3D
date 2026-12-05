@@ -101,6 +101,10 @@ amrex::DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
                                               bool report_details = false);
 void ReadLevelInitialMacros(std::string const& directory, int level,
                             amrex::MultiFab& macro_field);
+// Available while a refined package is being written, before Complete exists.
+std::vector<SurfelFluidCellData>
+ReadRefinedSurfelFluidCells(std::string const& directory, int level,
+                            int box_id);
 std::vector<SurfelBoxData>
 ReadRefinedSurfelBoxes(std::string const& directory,
                        LoadedCasePackage const& package,

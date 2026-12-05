@@ -1,0 +1,27 @@
+{
+  "purpose": "Reuse rank-local Surfel fluid records in V13 reflected transport instead of recomputing them over the finest-level bounding box",
+  "case": "D48 four-level sparse sphere, four MPI ranks, four V100 GPUs",
+  "baseline": {
+    "preprocess_seconds": 54.684533789986745,
+    "fluid_lookup_rank_max_seconds": 3.300900525
+  },
+  "candidate": {
+    "preprocess_seconds": 51.193113171029836,
+    "fluid_lookup_rank_max_seconds": 0.122958657,
+    "final_build_fluid_lookup_rank_max_seconds": 0.122310904
+  },
+  "checks": {
+    "t20_surfel_package": "passed, 1/2/4 writer and reader ranks",
+    "t33_sparse_sphere": "passed, including distributed reads and one solver step",
+    "t34_sparse_sphere_bits": "passed, 0/1/2/10 coarse steps with 1/2/4 ranks, 12 runs",
+    "t58_fluid_routing": "passed with final build, 40 static files identical across 1/2/4 ranks",
+    "final_build_complete_package_files": 1532,
+    "final_build_package_byte_equal_to_validated_candidate": true,
+    "final_build_package_byte_equal_to_baseline": true
+  },
+  "limits": [
+    "The full preprocessing times are one run each and include all preprocessing phases.",
+    "T33 and T34 ran with the candidate build before the final callback-signature cleanup; the final build produced a byte-identical complete package.",
+    "D96 L4/L5 time and peak host memory have not been measured for this change."
+  ]
+}

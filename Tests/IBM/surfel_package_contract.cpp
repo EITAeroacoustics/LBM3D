@@ -689,6 +689,19 @@ int main(int argc, char* argv[]) {
     }
     auto const original_boxes =
         lbm3d::ReadSurfelBoxes(directory, package.boxes, mapping);
+    for (auto const& box : original_boxes) {
+      auto const fluid_only =
+          lbm3d::ReadSurfelFluidCells(directory, box.box_id);
+      AMREX_ALWAYS_ASSERT(fluid_only.size() == box.fluid_cells.size());
+      for (std::size_t index = 0; index < fluid_only.size(); ++index) {
+        AMREX_ALWAYS_ASSERT(fluid_only[index].cell ==
+                            box.fluid_cells[index].cell);
+        AMREX_ALWAYS_ASSERT(fluid_only[index].volume ==
+                            box.fluid_cells[index].volume);
+        AMREX_ALWAYS_ASSERT(fluid_only[index].centroid ==
+                            box.fluid_cells[index].centroid);
+      }
+    }
     auto const original = Summarize(original_boxes, cell_volume, center);
     VolumeCheck const original_volume_exchange =
         CheckVolumeExchange(original_boxes, package.boxes, mapping, geometry);

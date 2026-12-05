@@ -9,6 +9,7 @@
 #include "SurfelGeneration.H"
 #include "SurfelPlan.H"
 
+#include <CasePackage.H>
 #include <D3Q19.H>
 #include <ReflectedTransportPackage.H>
 
@@ -73,27 +74,15 @@ VoxelBox CellBox(CellIndex const& cell, CellRegion const& region) {
 
 class FluidLookup {
 public:
-  FluidLookup(std::vector<SurfaceTriangle> const& triangles,
+  FluidLookup(std::string const& directory, int level,
               amrex::BoxArray const& boxes,
               amrex::DistributionMapping const& mapping,
               amrex::Geometry const& geometry)
       : m_region(MakeRegion(boxes.minimalBox(), geometry)) {
     int const rank = amrex::ParallelDescriptor::MyProc();
     int const ranks = amrex::ParallelDescriptor::NProcs();
-    int const x_cells = m_region.upper[0] - m_region.lower[0] + 1;
-    CellRegion local_region = m_region;
-    local_region.lower[0] +=
-        static_cast<int>(static_cast<std::int64_t>(x_cells) * rank / ranks);
-    local_region.upper[0] =
-        m_region.lower[0] +
-        static_cast<int>(static_cast<std::int64_t>(x_cells) * (rank + 1) /
-                         ranks) -
-        1;
-    int const local_x_cells =
-        std::max(0, local_region.upper[0] - local_region.lower[0] + 1);
-    PreparedConvexSurface const fluid_surface(triangles, m_region.cell_size);
     std::vector<std::vector<char>> outgoing(ranks);
-    auto route_cell = [&](FluidCell const& cell) {
+    auto route_cell = [&](SurfelFluidCellData const& cell) {
       amrex::IntVect const index(
           AMREX_D_DECL(cell.cell[0], cell.cell[1], cell.cell[2]));
       // A facet's source, reflected target and gradient neighbors lie within
@@ -110,25 +99,19 @@ public:
       destinations.erase(std::unique(destinations.begin(), destinations.end()),
                          destinations.end());
       for (int destination : destinations) {
-        AppendRecord(outgoing[destination], cell);
+        AppendRecord(outgoing[destination],
+                     FluidCell{cell.cell, cell.volume, cell.centroid});
       }
     };
-    unsigned const geometry_workers = GeometryWorkerCount();
-    constexpr int slab_batch_size = 8;
-    for (int first = 0; first < local_x_cells; first += slab_batch_size) {
-      int const batch_count = std::min(slab_batch_size, local_x_cells - first);
-      std::vector<std::vector<FluidCell>> cells_by_x(batch_count);
-      ParallelGeometry(cells_by_x.size(), geometry_workers,
-                       [&](std::size_t offset) {
-                         CellRegion slab = local_region;
-                         slab.lower[0] += first + static_cast<int>(offset);
-                         slab.upper[0] = slab.lower[0];
-                         cells_by_x[offset] = fluid_surface.BuildCells(slab);
-                       });
-      for (auto const& slab : cells_by_x) {
-        for (FluidCell const& cell : slab) {
-          route_cell(cell);
-        }
+    // The package already holds every affected valid cell. Transport queries
+    // exclude sparse-layout gaps, and full-fluid cells remain implicit.
+    for (int box_id = 0; box_id < boxes.size(); ++box_id) {
+      if (mapping[box_id] != rank) {
+        continue;
+      }
+      for (SurfelFluidCellData const& cell :
+           ReadRefinedSurfelFluidCells(directory, level, box_id)) {
+        route_cell(cell);
       }
     }
     ReceivedByteChunks const received = ExchangeByteChunks(outgoing);
@@ -308,7 +291,8 @@ void WriteConvexReflectedTransportBoxes(
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   double const fluid_start = amrex::second();
-  FluidLookup const fluid(triangles, finest_boxes, finest_mapping, geometry);
+  FluidLookup const fluid(directory, level, finest_boxes, finest_mapping,
+                          geometry);
   double const fluid_seconds = amrex::second() - fluid_start;
   Point3 domain_lower;
   Point3 cell_size;

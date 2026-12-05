@@ -48,6 +48,9 @@ void WriteSurfelBoxes(std::string const& directory,
 std::vector<SurfelBoxData>
 ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping);
+// Read the fluid prefix of one box without allocating its direction records.
+std::vector<SurfelFluidCellData>
+ReadSurfelFluidCells(std::string const& directory, int box_id);
 
 } // namespace lbm3d
 
