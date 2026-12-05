@@ -10,6 +10,27 @@
     "fluid_lookup_rank_max_seconds": 0.122958657,
     "final_build_fluid_lookup_rank_max_seconds": 0.122310904
   },
+  "peak_host_memory_trial": {
+    "method": "/usr/bin/time -v for each MPI rank; same D48 input, four ranks and four GPUs",
+    "baseline_rank_max_wall_seconds": 54.18,
+    "candidate_rank_max_wall_seconds": 51.36,
+    "baseline_rank_rss_kib": [931868, 917900, 937508, 929108],
+    "candidate_rank_rss_kib": [903476, 915568, 949168, 914004],
+    "package_file_count": 1532,
+    "package_byte_equal": true,
+    "conclusion": "The fluid lookup is faster, but whole-process peak RSS is not lower in this D48 trial."
+  },
+  "rejected_batch_exchange_trial": {
+    "method": "Exchange reflected fragments after each eight-box geometry batch instead of one exchange after all local boxes",
+    "t58_status": "passed, 1/2/4 ranks and identical static records",
+    "t33_status": "complete, four ranks and one solver step",
+    "d48_package_file_count": 1532,
+    "d48_package_byte_equal_to_current_build": true,
+    "preprocess_seconds": 75.9613499599509,
+    "fragment_exchange_rank_max_seconds": 29.03732383,
+    "current_fragment_exchange_rank_max_seconds": 0.521558633,
+    "decision": "Reverted; repeated collective synchronization outweighed the smaller per-batch send buffer."
+  },
   "checks": {
     "t20_surfel_package": "passed, 1/2/4 writer and reader ranks",
     "t33_sparse_sphere": "passed, including distributed reads and one solver step",

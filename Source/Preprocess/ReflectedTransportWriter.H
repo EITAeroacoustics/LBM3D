@@ -12,10 +12,10 @@
 
 namespace lbm3d::preprocess {
 
-// Every rank constructs only its Surfel-owned fragments. Source/q fragments
-// cross MPI directly to their source-box owners, are merged there, and are
-// written as one rank-independent file per finest-level box. The function
-// checks the affected target rows across ranks before returning.
+// Every rank constructs only its Surfel-owned fragments. Local source/q
+// fragments stay on this rank; remote fragments cross MPI to source-box owners.
+// Owners merge them and write one rank-independent file per finest-level box.
+// The function checks affected target rows across ranks before returning.
 void WriteConvexReflectedTransportBoxes(
     std::string const& directory, int level,
     amrex::BoxArray const& finest_boxes,

@@ -178,12 +178,22 @@ struct PackedRoute {
   case_io::TransportMoment moment;
 };
 
-void PackFragment(std::vector<char>& bytes, int source_box_id,
-                  case_io::TransportSourceFragment const& fragment) {
+void ValidateFragment(case_io::TransportSourceFragment const& fragment) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       fragment.supports.size() == 1 && !fragment.reflected.empty() &&
           fragment.reflected.size() <= 9,
       "Each distributed transport fragment needs one support and 1-9 routes.");
+  auto const& support = fragment.supports.front();
+  for (auto const& route : fragment.reflected) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        route.triangle_id == support.triangle_id &&
+            route.surfel_cell == support.surfel_cell,
+        "Distributed transport fragment route has the wrong Surfel key.");
+  }
+}
+
+void PackFragment(std::vector<char>& bytes, int source_box_id,
+                  case_io::TransportSourceFragment const& fragment) {
   auto const& support = fragment.supports.front();
   PackedFragment const packed{source_box_id,
                               fragment.producer_box_id,
@@ -197,10 +207,6 @@ void PackFragment(std::vector<char>& bytes, int source_box_id,
                               support.central_second_moment};
   AppendRecord(bytes, packed);
   for (auto const& route : fragment.reflected) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        route.triangle_id == support.triangle_id &&
-            route.surfel_cell == support.surfel_cell,
-        "Distributed transport fragment route has the wrong Surfel key.");
     AppendRecord(bytes, PackedRoute{route.target_cell, route.moment});
   }
 }
@@ -325,6 +331,7 @@ void WriteConvexReflectedTransportBoxes(
     std::uint64_t local_target_cpu_fallbacks = 0;
     struct BoxFragments {
       std::vector<std::vector<char>> outgoing;
+      std::vector<std::pair<int, case_io::TransportSourceFragment>> local;
       std::uint64_t roundoff_supports = 0;
       std::uint64_t swept_cpu_fallbacks = 0;
       std::uint64_t target_cpu_fallbacks = 0;
@@ -398,13 +405,19 @@ void WriteConvexReflectedTransportBoxes(
             valid_cell, box_geometry[offset].results, &packed.roundoff_supports,
             &packed.swept_cpu_fallbacks, &packed.target_cpu_fallbacks);
         double const pack_start = amrex::second();
-        for (auto const& fragment : fragments) {
+        for (auto& fragment : fragments) {
           int const source_box = box_of(fragment.source_cell);
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
               source_box >= 0,
               "Reflected transport source leaves finest-level valid boxes.");
-          PackFragment(packed.outgoing[finest_mapping[source_box]], source_box,
-                       fragment);
+          ValidateFragment(fragment);
+          int const destination = finest_mapping[source_box];
+          if (destination == rank) {
+            // Only cross-rank fragments need byte serialization.
+            packed.local.emplace_back(source_box, std::move(fragment));
+          } else {
+            PackFragment(packed.outgoing[destination], source_box, fragment);
+          }
         }
         packed.surfel_seconds = box_geometry[offset].surfel_seconds;
         packed.direction_seconds = box_geometry[offset].direction_seconds;
@@ -414,6 +427,10 @@ void WriteConvexReflectedTransportBoxes(
         packed.pack_seconds = amrex::second() - pack_start;
       });
       for (BoxFragments& packed : packed_boxes) {
+        for (auto& [source_box, fragment] : packed.local) {
+          by_source_box[owned_position.at(source_box)].push_back(
+              std::move(fragment));
+        }
         local_roundoff_supports += packed.roundoff_supports;
         local_swept_cpu_fallbacks += packed.swept_cpu_fallbacks;
         local_target_cpu_fallbacks += packed.target_cpu_fallbacks;
