@@ -1,6 +1,7 @@
 #include "CasePackage.H"
 
 #include <InitialMacroWriter.H>
+#include <ParallelGeometry.H>
 #include <ReflectedTransportWriter.H>
 #include <SurfelPackageWriter.H>
 #include <UniformCase.H>
@@ -220,6 +221,7 @@ int main(int argc, char* argv[]) {
     MPI_Abort(MPI_COMM_WORLD, 1);
   }
   amrex::Initialize(argc, argv);
+  unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
   {
     amrex::ParmParse package_pp("package");
     std::string directory;
@@ -346,7 +348,8 @@ int main(int argc, char* argv[]) {
           auto triangles = preprocess_case.surface_triangles(level_geometry);
           if (covered_by_child != nullptr) {
             return lbm3d::preprocess::BuildConvexFluidBoxData(
-                boxes, mapping, level_geometry, triangles, *covered_by_child);
+                boxes, mapping, level_geometry, triangles, *covered_by_child,
+                geometry_workers);
           }
           if (!sparse_layout) {
             ValidateSurfaceInsideFinestPatch(triangles, level_geometry,
@@ -354,7 +357,7 @@ int main(int argc, char* argv[]) {
                                              preprocess_case.boundary);
           }
           return lbm3d::preprocess::BuildConvexSurfelBoxData(
-              boxes, mapping, level_geometry, triangles);
+              boxes, mapping, level_geometry, triangles, geometry_workers);
         };
       }
       lbm3d::RefinedTransportWrite write_transport;
@@ -367,7 +370,8 @@ int main(int argc, char* argv[]) {
           lbm3d::preprocess::WriteConvexReflectedTransportBoxes(
               package_directory, level, boxes, mapping, level_geometry,
               grid.Geom(0), preprocess_case.boundary.inlet_sponge_width_cells,
-              preprocess_case.boundary.outlet_sponge_width_cells, triangles);
+              preprocess_case.boundary.outlet_sponge_width_cells, triangles,
+              geometry_workers);
         };
       }
       lbm3d::WriteRefinedCasePackage(
@@ -386,7 +390,8 @@ int main(int argc, char* argv[]) {
       if (preprocess_case.surface_triangles) {
         auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
         auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
-            grid.Boxes(), grid.Mapping(), grid.Geom(0), triangles);
+            grid.Boxes(), grid.Mapping(), grid.Geom(0), triangles,
+            geometry_workers);
         lbm3d::WriteSurfelCasePackage(
             directory, grid.Geom(0), macro_field, preprocess_case.boundary,
             preprocess_case.uniform_body_force, grid.blockingFactor(0),

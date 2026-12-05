@@ -41,14 +41,12 @@ std::vector<LocalBox> LocalBoxes(amrex::BoxArray const& grid_boxes,
 
 } // namespace
 
-std::vector<SurfelBoxData>
-BuildConvexSurfelBoxData(amrex::BoxArray const& grid_boxes,
-                         amrex::DistributionMapping const& mapping,
-                         amrex::Geometry const& geometry,
-                         std::vector<SurfaceTriangle> const& triangles) {
+std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
+    amrex::BoxArray const& grid_boxes,
+    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
+    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
-  unsigned const geometry_workers = GeometryWorkerCount();
   if (boxes.empty()) {
     return {};
   }
@@ -89,15 +87,13 @@ BuildConvexSurfelBoxData(amrex::BoxArray const& grid_boxes,
   return local_boxes;
 }
 
-std::vector<SurfelBoxData>
-BuildConvexFluidBoxData(amrex::BoxArray const& grid_boxes,
-                        amrex::DistributionMapping const& mapping,
-                        amrex::Geometry const& geometry,
-                        std::vector<SurfaceTriangle> const& triangles,
-                        amrex::BoxArray const& covered_by_child) {
+std::vector<SurfelBoxData> BuildConvexFluidBoxData(
+    amrex::BoxArray const& grid_boxes,
+    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
+    std::vector<SurfaceTriangle> const& triangles,
+    amrex::BoxArray const& covered_by_child, unsigned geometry_workers) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
-  unsigned const geometry_workers = GeometryWorkerCount();
   if (boxes.empty()) {
     return {};
   }

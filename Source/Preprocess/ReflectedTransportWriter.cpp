@@ -289,7 +289,7 @@ void WriteConvexReflectedTransportBoxes(
     amrex::DistributionMapping const& finest_mapping,
     amrex::Geometry const& geometry, amrex::Geometry const& coarse_geometry,
     int inlet_sponge_width_cells, int outlet_sponge_width_cells,
-    std::vector<SurfaceTriangle> const& triangles) {
+    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level > 0 && inlet_sponge_width_cells >= 0 &&
           outlet_sponge_width_cells >= 0 && !triangles.empty(),
@@ -315,7 +315,6 @@ void WriteConvexReflectedTransportBoxes(
       owned_boxes.push_back(box_id);
     }
   }
-  unsigned const geometry_workers = GeometryWorkerCount();
   std::unordered_map<int, std::size_t> owned_position;
   owned_position.reserve(owned_boxes.size());
   for (std::size_t position = 0; position < owned_boxes.size(); ++position) {

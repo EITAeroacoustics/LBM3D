@@ -15,8 +15,8 @@
 
 namespace lbm3d::preprocess {
 
-// Collective across the parent MPI communicator: call on every rank before
-// rank-local work can return early or enter a different branch.
+// Collective across the parent MPI communicator. The preprocessing entry
+// calls this once before any rank-local geometry work.
 inline unsigned GeometryWorkerCount() {
   MPI_Comm node_comm;
   MPI_Comm_split_type(amrex::ParallelDescriptor::Communicator(),
