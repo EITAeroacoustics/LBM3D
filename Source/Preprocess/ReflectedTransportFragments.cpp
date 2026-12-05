@@ -1,5 +1,5 @@
 #include "ReflectedTransportFragments.H"
-#include "GpuReflectedMoments.H"
+#include "ReflectedMoments.H"
 
 #include <D3Q19.H>
 
@@ -121,14 +121,16 @@ MatchFacets(std::vector<SurfelRecord> const& surfels,
 
 } // namespace
 
-std::vector<case_io::TransportSourceFragment> BuildFragments(
-    int producer_box_id, std::vector<SurfelRecord> const& surfels,
-    std::vector<DirectionalSurfel> const& directions,
-    Point3 const& domain_lower, Point3 const& cell_size,
-    FluidCellMoment const& fluid_moment, ValidGridCell const& valid_cell,
-    std::uint64_t* roundoff_supports,
-    std::vector<GpuReflectedMomentResult> const* gpu_results,
-    std::uint64_t* swept_cpu_fallbacks, std::uint64_t* target_cpu_fallbacks) {
+std::vector<case_io::TransportSourceFragment>
+BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
+               std::vector<DirectionalSurfel> const& directions,
+               Point3 const& domain_lower, Point3 const& cell_size,
+               FluidCellMoment const& fluid_moment,
+               ValidGridCell const& valid_cell,
+               std::uint64_t* roundoff_supports,
+               std::vector<ReflectedMomentResult> const* moment_results,
+               std::uint64_t* swept_reference_fallbacks,
+               std::uint64_t* target_reference_fallbacks) {
   if (producer_box_id < 0 || !fluid_moment || !valid_cell) {
     throw std::invalid_argument(
         "Reflected transport fragments need a box and fluid geometry.");
@@ -145,7 +147,7 @@ std::vector<case_io::TransportSourceFragment> BuildFragments(
                                 std::numeric_limits<double>::epsilon() *
                                 cell_volume;
   auto const direction_facets = MatchFacets(surfels, directions);
-  bool const gpu_geometry = gpu_results != nullptr;
+  bool const use_moment_results = moment_results != nullptr;
   std::vector<case_io::TransportSourceFragment> fragments;
   std::size_t job_index = 0;
   for (std::size_t index = 0; index < directions.size(); ++index) {
@@ -156,24 +158,26 @@ std::vector<case_io::TransportSourceFragment> BuildFragments(
                        -d3q19::cy[q] * cell_size[1],
                        -d3q19::cz[q] * cell_size[2]};
     for (SurfelOverlap const& overlap : direction.supports) {
-      GpuReflectedMomentResult const* gpu_result =
-          gpu_geometry ? &(*gpu_results)[job_index++] : nullptr;
+      ReflectedMomentResult const* moment_result =
+          use_moment_results ? &(*moment_results)[job_index++] : nullptr;
       CellIndex const source = overlap.source_cell;
       VoxelBox const source_box = CellBox(source, domain_lower, cell_size);
       case_io::TransportMoment const expected =
           LocalMoment(overlap.moment, source_box.lower);
-      bool const full_cpu = gpu_result == nullptr || gpu_result->needs_cpu != 0;
-      bool cpu_swept = full_cpu;
-      bool cpu_targets = full_cpu;
-      if (!full_cpu) {
+      bool const use_reference =
+          moment_result == nullptr || moment_result->needs_reference != 0;
+      bool reference_swept = use_reference;
+      bool reference_targets = use_reference;
+      if (!use_reference) {
         double const threshold =
             256.0 * std::numeric_limits<double>::epsilon() * cell_volume;
-        cpu_swept = gpu_result->swept_volume <= threshold;
-        for (double const volume : gpu_result->target_volume) {
-          cpu_targets = cpu_targets || (volume > 0.0 && volume <= threshold);
+        reference_swept = moment_result->swept_volume <= threshold;
+        for (double const volume : moment_result->target_volume) {
+          reference_targets =
+              reference_targets || (volume > 0.0 && volume <= threshold);
         }
       }
-      if (!full_cpu) {
+      if (!use_reference) {
         double const swept_tolerance =
             4096.0 * std::numeric_limits<double>::epsilon() * expected.volume;
         double const target_tolerance = std::max(
@@ -182,48 +186,54 @@ std::vector<case_io::TransportSourceFragment> BuildFragments(
         double target_volume = 0.0;
         Point3 target_first{};
         for (int target = 0; target < 9; ++target) {
-          double const volume = gpu_result->target_volume[target];
+          double const volume = moment_result->target_volume[target];
           if (volume <= 0.0) {
             continue;
           }
           target_volume += volume;
           for (int d = 0; d < 3; ++d) {
             target_first[d] +=
-                volume *
-                (gpu_result->target_centroid[target][d] - source_box.lower[d]);
+                volume * (moment_result->target_centroid[target][d] -
+                          source_box.lower[d]);
           }
         }
-        cpu_swept = cpu_swept || std::abs(gpu_result->swept_volume -
-                                          expected.volume) > swept_tolerance;
-        cpu_targets = cpu_targets || std::abs(target_volume - expected.volume) >
-                                         target_tolerance;
+        reference_swept =
+            reference_swept || std::abs(moment_result->swept_volume -
+                                        expected.volume) > swept_tolerance;
+        reference_targets =
+            reference_targets ||
+            std::abs(target_volume - expected.volume) > target_tolerance;
         for (int d = 0; d < 3; ++d) {
-          cpu_swept = cpu_swept || std::abs(gpu_result->swept_first[d] -
-                                            expected.first_moment[d]) >
-                                       swept_tolerance * cell_size[d];
-          cpu_targets = cpu_targets ||
-                        std::abs(target_first[d] - expected.first_moment[d]) >
-                            target_tolerance * cell_size[d];
+          reference_swept =
+              reference_swept || std::abs(moment_result->swept_first[d] -
+                                          expected.first_moment[d]) >
+                                     swept_tolerance * cell_size[d];
+          reference_targets =
+              reference_targets ||
+              std::abs(target_first[d] - expected.first_moment[d]) >
+                  target_tolerance * cell_size[d];
         }
       }
-      if (gpu_geometry && cpu_swept && swept_cpu_fallbacks != nullptr) {
-        ++*swept_cpu_fallbacks;
+      if (use_moment_results && reference_swept &&
+          swept_reference_fallbacks != nullptr) {
+        ++*swept_reference_fallbacks;
       }
-      if (gpu_geometry && cpu_targets && target_cpu_fallbacks != nullptr) {
-        ++*target_cpu_fallbacks;
+      if (use_moment_results && reference_targets &&
+          target_reference_fallbacks != nullptr) {
+        ++*target_reference_fallbacks;
       }
       SweptVolumeMoments swept;
-      if (cpu_swept) {
+      if (reference_swept) {
         swept = SweptSurfelVoxelMoments(facet, sweep, source_box);
       } else {
-        swept.volume = gpu_result->swept_volume;
+        swept.volume = moment_result->swept_volume;
         for (int d = 0; d < 3; ++d) {
-          swept.first_moment[d] = gpu_result->swept_first[d];
+          swept.first_moment[d] = moment_result->swept_first[d];
         }
         swept.central_second_moment = {
-            gpu_result->swept_second[0], gpu_result->swept_second[1],
-            gpu_result->swept_second[2], gpu_result->swept_second[3],
-            gpu_result->swept_second[4], gpu_result->swept_second[5]};
+            moment_result->swept_second[0], moment_result->swept_second[1],
+            moment_result->swept_second[2], moment_result->swept_second[3],
+            moment_result->swept_second[4], moment_result->swept_second[5]};
       }
       case_io::TransportMoment const swept_moment{swept.volume,
                                                   swept.first_moment};
@@ -273,15 +283,15 @@ std::vector<case_io::TransportSourceFragment> BuildFragments(
             CellIndex const target{source[0] + dx, source[1] + dy,
                                    source[2] + dz};
             VolumeMoment moment;
-            if (cpu_targets) {
+            if (reference_targets) {
               moment = ReflectedSurfelVoxelMoment(
                   facet, sweep, source_box,
                   CellBox(target, domain_lower, cell_size));
             } else {
-              moment.volume = gpu_result->target_volume[target_index];
+              moment.volume = moment_result->target_volume[target_index];
               for (int d = 0; d < 3; ++d) {
                 moment.centroid[d] =
-                    gpu_result->target_centroid[target_index][d];
+                    moment_result->target_centroid[target_index][d];
               }
             }
             ++target_index;
@@ -327,18 +337,17 @@ std::vector<case_io::TransportSourceFragment> BuildFragments(
   return fragments;
 }
 
-std::vector<GpuReflectedMomentJob>
-BuildGpuReflectedMomentJobs(std::vector<SurfelRecord> const& surfels,
-                            std::vector<DirectionalSurfel> const& directions,
-                            Point3 const& domain_lower,
-                            Point3 const& cell_size) {
+std::vector<ReflectedMomentJob>
+BuildReflectedMomentJobs(std::vector<SurfelRecord> const& surfels,
+                         std::vector<DirectionalSurfel> const& directions,
+                         Point3 const& domain_lower, Point3 const& cell_size) {
   auto const direction_facets = MatchFacets(surfels, directions);
-  std::vector<GpuReflectedMomentJob> jobs;
+  std::vector<ReflectedMomentJob> jobs;
   for (std::size_t index = 0; index < directions.size(); ++index) {
     DirectionalSurfel const& direction = directions[index];
     ClippedSurfel const& surfel = *direction_facets[index];
     for (SurfelOverlap const& overlap : direction.supports) {
-      GpuReflectedMomentJob job;
+      ReflectedMomentJob job;
       job.vertex_count = static_cast<int>(surfel.vertices.size());
       for (int p = 0; p < std::min(job.vertex_count, 9); ++p) {
         for (int d = 0; d < 3; ++d) {
@@ -373,25 +382,26 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
 }
 
 std::vector<case_io::TransportSourceFragment>
-BuildGpuReflectedTransportFragments(
+BuildReflectedTransportFragmentsFromMoments(
     int producer_box_id, std::vector<SurfelRecord> const& surfels,
     std::vector<DirectionalSurfel> const& directions,
     Point3 const& domain_lower, Point3 const& cell_size,
     FluidCellMoment const& fluid_moment, ValidGridCell const& valid_cell,
-    std::vector<GpuReflectedMomentResult> const& gpu_results,
-    std::uint64_t* roundoff_supports, std::uint64_t* swept_cpu_fallbacks,
-    std::uint64_t* target_cpu_fallbacks) {
+    std::vector<ReflectedMomentResult> const& moment_results,
+    std::uint64_t* roundoff_supports, std::uint64_t* swept_reference_fallbacks,
+    std::uint64_t* target_reference_fallbacks) {
   std::size_t expected_results = 0;
   for (DirectionalSurfel const& direction : directions) {
     expected_results += direction.supports.size();
   }
-  if (gpu_results.size() != expected_results) {
-    throw std::invalid_argument("GPU reflected moments do not match supports.");
+  if (moment_results.size() != expected_results) {
+    throw std::invalid_argument(
+        "Reflected moment count does not match supports.");
   }
   return BuildFragments(producer_box_id, surfels, directions, domain_lower,
                         cell_size, fluid_moment, valid_cell, roundoff_supports,
-                        &gpu_results, swept_cpu_fallbacks,
-                        target_cpu_fallbacks);
+                        &moment_results, swept_reference_fallbacks,
+                        target_reference_fallbacks);
 }
 
 } // namespace lbm3d::preprocess

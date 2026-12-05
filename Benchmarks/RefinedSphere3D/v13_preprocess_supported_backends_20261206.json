@@ -1,0 +1,189 @@
+{
+  "purpose": "Compare supported MPI/OpenMP and CUDA/MPI preprocessing builds on the same source after parallel Surfel writing",
+  "source_base_commit": "4543d09",
+  "hardware": "One workstation: 2 x Xeon E5-2680 v4, 28 physical CPU cores, 4 x V100 32 GB, system Open MPI, AMReX 26.11",
+  "build": {
+    "cpu": "LBM_PREPROCESS_ONLY=ON, 3D MPI/OpenMP/DOUBLE AMReX, Release; OpenMP geometry and reflected-moment tasks",
+    "gpu": "Default CUDA/MPI/DOUBLE AMReX, Release, sm_70; std::thread host geometry and CUDA reflected-moment tasks",
+    "measured_cpu_preprocess_sha256": "f57abb35d2040bc8543e07268b8faf1142ac39b9edc4df07dbf11fb7c577bf4b",
+    "measured_gpu_preprocess_sha256": "13b2098ebad66133704f2768d93aa6458514b7fa145545743f0dbb74c1783b90",
+    "postreview_cpu_preprocess_sha256": "7463e07fea097f356ebfa428a94111239a76b19243cb25bbd25eb08e3e53df62",
+    "postreview_gpu_preprocess_sha256": "e2b0038ea0a0e27d90d2d0ec7d0d84da8f449a7c27bfd88090b6b3379af356dd",
+    "postreview_note": "After timing, only formatting and an error-message string changed; both preprocessors were rebuilt. T15, T20 and the reflected-fragment contract used these postreview builds; D48/D192 timing, T33 and T34 used the measured builds."
+  },
+  "method": {
+    "launch": "4 MPI ranks, ppr:4:node:PE=7, disjoint physical cores; OMP_NUM_THREADS=7, OMP_PROC_BIND=close, OMP_PLACES=cores, OMP_DYNAMIC=FALSE; one rank per V100 in GPU build",
+    "inputs": "Same case and sparse layout; only package.path and copied layout path differ; package.save_mapping=0; default four Surfel writer threads per rank",
+    "wall": "Python perf_counter around mpirun from process launch through package Complete and MPI finalization",
+    "memory": "Each rank runs under /usr/bin/time; rank_maxrss_kib is that rank process peak. GPU process memory is sampled from nvidia-smi every 0.25 s during the second D192 pair.",
+    "package": "T57 checks exact nontransport bytes, exact transport record identity/order, and grid-scaled floating-point moment tolerance"
+  },
+  "d48_gpu_then_cpu": {
+    "gpu": {
+      "wall_seconds": 10.50825992890168,
+      "rank_elapsed_seconds": [
+        10.21,
+        10.24,
+        10.22,
+        10.19
+      ],
+      "rank_maxrss_kib": [
+        745840,
+        770576,
+        782268,
+        751240
+      ],
+      "package_files": 1532,
+      "package_bytes": 384273293,
+      "rank0_phase_lines": [
+        "PREPROCESS fragment task-work seconds rank-max: surfels=0.063834492 directions=3.26275396 moments=5.866358371 evaluation=2.068212586 pack=0.05998435",
+        "PREPROCESS reflected transport rank-max seconds: fluid=0.040698889 fragments=4.505330262 exchange=0.005000865 assembly=0.280888461 audit=0.414327982 write=0.970234689",
+        "PREPROCESS package rank-max seconds: initial_macros=0.04166075 surfel_geometry=1.590065911 surfel_write=0.932505477 transport=6.093468776"
+      ]
+    },
+    "cpu": {
+      "wall_seconds": 9.037303828983568,
+      "rank_elapsed_seconds": [
+        8.74,
+        8.74,
+        8.74,
+        8.74
+      ],
+      "rank_maxrss_kib": [
+        241392,
+        258368,
+        311776,
+        252272
+      ],
+      "package_files": 1532,
+      "package_bytes": 384272035,
+      "rank0_phase_lines": [
+        "PREPROCESS fragment task-work seconds rank-max: surfels=0.042291341 directions=2.655647589 moments=3.999455802 evaluation=0.902774387 pack=0.060297328",
+        "PREPROCESS reflected transport rank-max seconds: fluid=0.040057896 fragments=3.078441884 exchange=0.004141697 assembly=0.425800914 audit=0.449038464 write=0.963100189",
+        "PREPROCESS package rank-max seconds: initial_macros=0.049386045 surfel_geometry=1.705864411 surfel_write=2.111845836 transport=4.758561133"
+      ]
+    },
+    "package_comparison": "transport_files=576 records=1249167 max_relative=1.734e-06 max_cell_scaled=1.599e-14"
+  },
+  "d192_cpu_then_gpu": {
+    "cpu": {
+      "wall_seconds": 76.70393237296958,
+      "rank_elapsed_seconds": [
+        76.44,
+        76.42,
+        76.42,
+        76.41
+      ],
+      "rank_maxrss_kib": [
+        1682788,
+        1550204,
+        1565456,
+        1563952
+      ],
+      "package_files": 362,
+      "package_bytes": 5604093566,
+      "rank0_phase_lines": [
+        "PREPROCESS fragment task-work seconds rank-max: surfels=0.205665223 directions=17.80763275 moments=51.04653384 evaluation=5.77076351 pack=0.674459528",
+        "PREPROCESS reflected transport rank-max seconds: fluid=1.785766668 fragments=25.72760731 exchange=0.004987975 assembly=2.743653421 audit=8.905489161 write=14.20910473",
+        "PREPROCESS package rank-max seconds: initial_macros=0.815871333 surfel_geometry=9.780119102 surfel_write=15.6353573 transport=52.73476067"
+      ]
+    },
+    "gpu": {
+      "wall_seconds": 76.50151889992412,
+      "rank_elapsed_seconds": [
+        76.22,
+        76.23,
+        76.18,
+        76.2
+      ],
+      "rank_maxrss_kib": [
+        2064636,
+        2043908,
+        2019572,
+        2087072
+      ],
+      "package_files": 362,
+      "package_bytes": 5604098091,
+      "rank0_phase_lines": [
+        "PREPROCESS fragment task-work seconds rank-max: surfels=0.253586325 directions=18.08150277 moments=58.5205784 evaluation=12.44800312 pack=0.727857336",
+        "PREPROCESS reflected transport rank-max seconds: fluid=1.758178015 fragments=32.69919368 exchange=0.003079115 assembly=2.526141677 audit=9.334259326 write=14.46314184",
+        "PREPROCESS package rank-max seconds: initial_macros=0.432789316 surfel_geometry=9.690871 surfel_write=7.835042328 transport=59.81118503"
+      ]
+    },
+    "package_comparison": "transport_files=64 records=19528229 max_relative=7.667e-01 max_cell_scaled=1.311e-13"
+  },
+  "d192_gpu_then_cpu": {
+    "gpu": {
+      "wall_seconds": 77.1033987859264,
+      "rank_elapsed_seconds": [
+        76.81,
+        76.82,
+        76.76,
+        76.78
+      ],
+      "rank_maxrss_kib": [
+        2034364,
+        2078588,
+        2051180,
+        2066996
+      ],
+      "sampled_device_memory_mib_by_pid": {
+        "1421956": 1172,
+        "1421958": 1172,
+        "1421960": 1172,
+        "1421962": 1172
+      },
+      "package_files": 362,
+      "package_bytes": 5604098091,
+      "rank0_phase_lines": [
+        "PREPROCESS fragment task-work seconds rank-max: surfels=0.279692435 directions=18.72975997 moments=60.59777984 evaluation=12.39813175 pack=0.700075194",
+        "PREPROCESS reflected transport rank-max seconds: fluid=1.775502844 fragments=33.36659084 exchange=0.003094012 assembly=2.53150272 audit=9.121373792 write=14.4785021",
+        "PREPROCESS package rank-max seconds: initial_macros=0.431908567 surfel_geometry=9.581502047 surfel_write=7.951728948 transport=60.21006878"
+      ]
+    },
+    "cpu": {
+      "wall_seconds": 76.83331779495347,
+      "rank_elapsed_seconds": [
+        76.57,
+        76.57,
+        76.55,
+        76.53
+      ],
+      "rank_maxrss_kib": [
+        1566340,
+        1635044,
+        1613952,
+        1490680
+      ],
+      "sampled_device_memory_mib_by_pid": {},
+      "package_files": 362,
+      "package_bytes": 5604093566,
+      "rank0_phase_lines": [
+        "PREPROCESS fragment task-work seconds rank-max: surfels=0.207625855 directions=17.70150492 moments=50.49926305 evaluation=5.708417811 pack=0.682420837",
+        "PREPROCESS reflected transport rank-max seconds: fluid=1.814978843 fragments=25.46548919 exchange=0.002400018 assembly=2.85117524 audit=9.25764231 write=14.48880642",
+        "PREPROCESS package rank-max seconds: initial_macros=0.811673491 surfel_geometry=9.78535359 surfel_write=15.79667896 transport=52.71378202"
+      ]
+    },
+    "package_comparison": "transport_files=64 records=19528229 max_relative=7.667e-01 max_cell_scaled=1.311e-13"
+  },
+  "checks": {
+    "cpu_build_and_install": "Passed: clean CPU/OpenMP AMReX configure, lbm3d_preprocess build and install",
+    "cpu_distributed_records": "Passed: four-rank MPI byte-chunk contract",
+    "cpu_package_t33": "Passed: four-rank CPU-generated V13 D48 package, 1/2/4-rank package contracts, GPU solver one-step read",
+    "cpu_package_t34": "Passed: final OpenMP geometry build, 0/1/2/10 coarse steps x 1/2/4 ranks, 12 full-field bitwise and composite-mass runs",
+    "cpu_gpu_t57": "Passed on D48 and both D192 pairs",
+    "cpu_gpu_t15": "Passed: V4 VisMF case package, distributed GPU solver reads and mapping selection with both CPU/OpenMP and CUDA preprocessors; CPU signatures correctly remap, matching GPU signatures reuse recommended two-rank mapping",
+    "cpu_gpu_t20": "Passed: V6 Surfel package with 1/2/4 writer and reader ranks for both CPU/OpenMP and CUDA preprocessors",
+    "reflected_fragment_contract": "Passed: renamed reflected-moment and fragment contract on CUDA build",
+    "cpu_minimal_uniform": "Passed: LBM_BUILD_BENCHMARK_CASES=OFF CPU/OpenMP build and one-rank 8^3 uniform V4 package with Complete marker"
+  },
+  "assessment": "D48 favors OpenMP by 1.47 s in this pair. D192 is effectively tied: CPU/GPU 76.70/76.50 s and 76.83/77.10 s in reversed orders. OpenMP uses less host memory per rank and no GPU device memory, making it the current first candidate for irregular static-geometry preprocessing; the CUDA/MPI solver remains separate.",
+  "limits": [
+    "One node, one static sphere layout, and two D192 pairs do not establish multi-node or all-case speed superiority.",
+    "The source-fragment collection remains proportional to each rank surface workload; this build change does not bound peak memory for arbitrarily large per-rank jobs.",
+    "Shared-file-system scaling and larger rank-local package read/write remain unverified.",
+    "Sampled GPU memory may miss a short peak; it is not a device-memory allocation proof.",
+    "These checks do not establish Re=250 sphere physical acceptance."
+  ],
+  "excluded_hybrid_trial": "An initial CPU build kept std::thread geometry with OpenMP moments and took 15.45 s for D48 versus 10.41 s for CUDA. It was not a pure MPI/OpenMP comparison; switching CPU geometry tasks to OpenMP restored D48 to 9.04 s. The hybrid trial is excluded from backend conclusions."
+}

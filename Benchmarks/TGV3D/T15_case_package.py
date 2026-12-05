@@ -82,6 +82,7 @@ def main() -> None:
             or header_lines[2].split() != ["0"] * 6
         ):
             raise ValueError("Case package Header must not contain viscosity")
+        cpu_package = any("|CPU|0.0|0" in line for line in header_lines)
         initial_baseline = None
         for steps in (0, 2):
             direct, baseline = run(
@@ -107,7 +108,9 @@ def main() -> None:
                 )
                 report["runs"].append({"mode": "package", **result})
                 log = Path(result["log"]).read_text()
-                expected_mapping = "recommended" if ranks == 2 else "remapped"
+                expected_mapping = (
+                    "recommended" if ranks == 2 and not cpu_package else "remapped"
+                )
                 if f"CASE PACKAGE mapping={expected_mapping}" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
         changed_viscosity, _ = run(

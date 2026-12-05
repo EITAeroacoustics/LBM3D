@@ -328,28 +328,28 @@ void WriteConvexReflectedTransportBoxes(
   {
     std::vector<std::vector<char>> outgoing(ranks);
     std::uint64_t local_roundoff_supports = 0;
-    std::uint64_t local_swept_cpu_fallbacks = 0;
-    std::uint64_t local_target_cpu_fallbacks = 0;
+    std::uint64_t local_swept_reference_fallbacks = 0;
+    std::uint64_t local_target_reference_fallbacks = 0;
     struct BoxFragments {
       std::vector<std::vector<char>> outgoing;
       std::vector<std::pair<int, case_io::TransportSourceFragment>> local;
       std::uint64_t roundoff_supports = 0;
-      std::uint64_t swept_cpu_fallbacks = 0;
-      std::uint64_t target_cpu_fallbacks = 0;
+      std::uint64_t swept_reference_fallbacks = 0;
+      std::uint64_t target_reference_fallbacks = 0;
       double surfel_seconds = 0.0;
       double direction_seconds = 0.0;
       double moment_seconds = 0.0;
-      double gpu_seconds = 0.0;
+      double evaluation_seconds = 0.0;
       double pack_seconds = 0.0;
     };
     struct BoxGeometry {
       std::vector<SurfelRecord> surfels;
       std::vector<DirectionalSurfel> directions;
-      std::vector<GpuReflectedMomentJob> jobs;
-      std::vector<GpuReflectedMomentResult> results;
+      std::vector<ReflectedMomentJob> jobs;
+      std::vector<ReflectedMomentResult> results;
       double surfel_seconds = 0.0;
       double direction_seconds = 0.0;
-      double gpu_seconds = 0.0;
+      double evaluation_seconds = 0.0;
     };
     double phase_parts[5]{};
     int const local_box_count = static_cast<int>(owned_boxes.size());
@@ -369,16 +369,16 @@ void WriteConvexReflectedTransportBoxes(
             double const direction_start = amrex::second();
             prepared.directions = BuildDirectionalSurfels(
                 prepared.surfels, domain_lower, cell_size);
-            prepared.jobs = BuildGpuReflectedMomentJobs(
+            prepared.jobs = BuildReflectedMomentJobs(
                 prepared.surfels, prepared.directions, domain_lower, cell_size);
             prepared.surfel_seconds = direction_start - surfel_start;
             prepared.direction_seconds = amrex::second() - direction_start;
           });
       for (BoxGeometry& prepared : box_geometry) {
-        double const gpu_start = amrex::second();
-        prepared.results = EvaluateGpuReflectedMoments(prepared.jobs);
-        prepared.gpu_seconds = amrex::second() - gpu_start;
-        std::vector<GpuReflectedMomentJob>().swap(prepared.jobs);
+        double const evaluation_start = amrex::second();
+        prepared.results = EvaluateReflectedMoments(prepared.jobs);
+        prepared.evaluation_seconds = amrex::second() - evaluation_start;
+        std::vector<ReflectedMomentJob>().swap(prepared.jobs);
       }
       std::mutex box_lookup_mutex;
       ParallelGeometry(batch_count, geometry_workers, [&](std::size_t offset) {
@@ -399,17 +399,17 @@ void WriteConvexReflectedTransportBoxes(
         auto valid_cell = [&](CellIndex const& cell) {
           return box_of(cell) >= 0;
         };
-        auto fragments = BuildGpuReflectedTransportFragments(
+        auto fragments = BuildReflectedTransportFragmentsFromMoments(
             box_id, box_geometry[offset].surfels,
             box_geometry[offset].directions, domain_lower, cell_size, fluid_at,
             valid_cell, box_geometry[offset].results, &packed.roundoff_supports,
-            &packed.swept_cpu_fallbacks, &packed.target_cpu_fallbacks);
+            &packed.swept_reference_fallbacks,
+            &packed.target_reference_fallbacks);
         // Packing only needs the completed fragments, not their geometry
         // inputs.
         std::vector<SurfelRecord>().swap(box_geometry[offset].surfels);
         std::vector<DirectionalSurfel>().swap(box_geometry[offset].directions);
-        std::vector<GpuReflectedMomentResult>().swap(
-            box_geometry[offset].results);
+        std::vector<ReflectedMomentResult>().swap(box_geometry[offset].results);
         double const pack_start = amrex::second();
         for (auto& fragment : fragments) {
           int const source_box = box_of(fragment.source_cell);
@@ -428,8 +428,8 @@ void WriteConvexReflectedTransportBoxes(
         packed.surfel_seconds = box_geometry[offset].surfel_seconds;
         packed.direction_seconds = box_geometry[offset].direction_seconds;
         packed.moment_seconds =
-            box_geometry[offset].gpu_seconds + pack_start - moment_start;
-        packed.gpu_seconds = box_geometry[offset].gpu_seconds;
+            box_geometry[offset].evaluation_seconds + pack_start - moment_start;
+        packed.evaluation_seconds = box_geometry[offset].evaluation_seconds;
         packed.pack_seconds = amrex::second() - pack_start;
       });
       for (BoxFragments& packed : packed_boxes) {
@@ -441,12 +441,12 @@ void WriteConvexReflectedTransportBoxes(
         std::vector<std::pair<int, case_io::TransportSourceFragment>>().swap(
             packed.local);
         local_roundoff_supports += packed.roundoff_supports;
-        local_swept_cpu_fallbacks += packed.swept_cpu_fallbacks;
-        local_target_cpu_fallbacks += packed.target_cpu_fallbacks;
+        local_swept_reference_fallbacks += packed.swept_reference_fallbacks;
+        local_target_reference_fallbacks += packed.target_reference_fallbacks;
         phase_parts[0] += packed.surfel_seconds;
         phase_parts[1] += packed.direction_seconds;
         phase_parts[2] += packed.moment_seconds;
-        phase_parts[3] += packed.gpu_seconds;
+        phase_parts[3] += packed.evaluation_seconds;
         phase_parts[4] += packed.pack_seconds;
         for (int destination = 0; destination < ranks; ++destination) {
           auto& bytes = packed.outgoing[destination];
@@ -465,11 +465,11 @@ void WriteConvexReflectedTransportBoxes(
                      << total_roundoff_supports
                      << " (volume <= 64*epsilon^2*cell_volume)\n";
     }
-    std::uint64_t fallback_counts[2]{local_swept_cpu_fallbacks,
-                                     local_target_cpu_fallbacks};
+    std::uint64_t fallback_counts[2]{local_swept_reference_fallbacks,
+                                     local_target_reference_fallbacks};
     MPI_Allreduce(MPI_IN_PLACE, fallback_counts, 2, MPI_UINT64_T, MPI_SUM,
                   amrex::ParallelDescriptor::Communicator());
-    amrex::Print() << "V13 GPU geometry CPU fallbacks: swept="
+    amrex::Print() << "V13 reflected moment reference fallbacks: swept="
                    << fallback_counts[0] << " target=" << fallback_counts[1]
                    << '\n';
     double rank_max_parts[5]{};
@@ -478,7 +478,7 @@ void WriteConvexReflectedTransportBoxes(
     amrex::Print() << "PREPROCESS fragment task-work seconds rank-max: surfels="
                    << rank_max_parts[0] << " directions=" << rank_max_parts[1]
                    << " moments=" << rank_max_parts[2]
-                   << " gpu=" << rank_max_parts[3]
+                   << " evaluation=" << rank_max_parts[3]
                    << " pack=" << rank_max_parts[4] << '\n';
     fragment_seconds = amrex::second() - fragments_start;
     double const exchange_start = amrex::second();

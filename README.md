@@ -27,6 +27,6 @@ LBM3D 是面向三维低马赫流动研究的 CUDA/MPI 求解器。AMReX 管理�
 
 ## 构建、案例与开发
 
-从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；命令、模块接口和案例包格式见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
+从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。默认求解器与前处理构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；前处理还可用独立的 MPI/OpenMP AMReX 构建 CPU 版本。命令、模块接口和案例包格式见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
 
 开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`。PR 自动检查改动代码风格及 CPU 单元测试；命名和提交前审查规则见 [AGENTS.md](AGENTS.md)。CUDA/MPI 数值门槛在 GPU 工作站执行。

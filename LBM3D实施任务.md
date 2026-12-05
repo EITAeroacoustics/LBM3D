@@ -71,13 +71,13 @@ V13 片段路由改为本 rank 源块直接接收对象、跨 rank 才打包发�
 
 分层前处理的 Surfel 构造现仅接收网格块、rank 映射与几何；每层四分量宏观初态由 `VisMF` 写完后即释放。[D48 对照](Benchmarks/RefinedSphere3D/v13_preprocess_geometry_layout_20261205.json)中案例包 1532 个文件逐字节相同，T20 单层包、T33 分层包及 0／1／2／10 步 × 1／2／4 rank 的 T34 通过；四 rank 最大峰值常驻内存从 833,652 KiB 降至 805,016 KiB。D96 L4／L5 的内存与耗时仍待测量。
 
-V13 目标行审计将本 rank 的目标直接归入行表，只序列化跨 rank 记录。[D192 配对记录](Benchmarks/RefinedSphere3D/v13_preprocess_local_audit_20261206.json)中，四 rank 完整包 362 个文件逐字节相同，T33 与 T34 的 12 组整场逐位门槛通过；五秒采样的峰值常驻内存从 2.494 降至 2.448 GiB／rank。两次完整前处理均约 488 秒，审计阶段分别为 24.87 与 24.37 秒，未证实提速。随后发现 CUDA Release 构建没有给 NVCC 编译的前处理和案例包代码传入 `-O3`；修正后同输入的 D192 四 rank 耗时约 84 秒。[MPI+OpenMP 与 MPI+GPU 树外对照](Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)在本工作站 D48／D192 两档均显示 CPU 版本更快，且两端包的记录身份与顺序一致；GPU 求解器读取 CPU 生成的 D48 包后，0／1 步 × 1／2／4 rank 整场逐位检查通过。当前生产范围仍为 CUDA/MPI；要正式选择 CPU 生产后端，尚需实现可维护的 CPU 构建、在目标多节点机器上测 I/O 与内存，并补齐更大规模的求解器兼容验收。
+V13 目标行审计将本 rank 的目标直接归入行表，只序列化跨 rank 记录。[D192 配对记录](Benchmarks/RefinedSphere3D/v13_preprocess_local_audit_20261206.json)中，四 rank 完整包 362 个文件逐字节相同，T33 与 T34 的 12 组整场逐位门槛通过；五秒采样的峰值常驻内存从 2.494 降至 2.448 GiB／rank。两次完整前处理均约 488 秒，审计阶段分别为 24.87 与 24.37 秒，未证实提速。随后发现 CUDA Release 构建没有给 NVCC 编译的前处理和案例包代码传入 `-O3`；修正后同输入的 D192 四 rank 耗时约 84 秒。[MPI+OpenMP 与 MPI+GPU 树外对照](Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)在本工作站 D48／D192 两档均显示 CPU 版本更快，且两端包的记录身份与顺序一致；GPU 求解器读取 CPU 生成的 D48 包后，0／1 步 × 1／2／4 rank 整场逐位检查通过。该阶段生产范围仍为 CUDA/MPI；CPU 构建当时尚未纳入源码树，当前状态见后文正式构建复测。目标多节点 I/O、内存与更大规模求解器兼容验收仍待完成。
 
 V13 审计中三轮 MPI 字节流缓冲已按使用阶段释放，不再与最终目标行检查同时驻留。[D192 同构建对照](Benchmarks/RefinedSphere3D/v13_preprocess_audit_memory_20261206.json)的 362 个包文件逐字节相同，四 rank 完整前处理 83.20／83.44 秒，`time` 最大常驻内存 2,741,168／2,602,316 KiB；T33 分布式包合同和 T34 的 12 组整场逐位检查通过。该改动降低了本机峰值内存，尚未验证多节点或更大 D96 层级的峰值。
 
-V13 组装阶段的完整源块计划现按八块一批写盘并释放，只留下目标行审计所需的紧凑记录。[D192 配对记录](Benchmarks/RefinedSphere3D/v13_preprocess_stream_boxes_20261206.json)显示四 rank 主机最大常驻内存降约 10.3%，耗时增加约 0.9%，完整包 362 个文件逐字节相同。当前瓶颈仍需以目标机器多节点测试判定；CPU 生产后端和大规模分布式 I/O 仍是待验收事项。
+V13 组装阶段的完整源块计划现按八块一批写盘并释放，只留下目标行审计所需的紧凑记录。[D192 配对记录](Benchmarks/RefinedSphere3D/v13_preprocess_stream_boxes_20261206.json)显示四 rank 主机最大常驻内存降约 10.3%，耗时增加约 0.9%，完整包 362 个文件逐字节相同。当前瓶颈仍需以目标机器多节点测试判定；CPU 前处理的正式构建见后文，大规模分布式 I/O 仍待验收。
 
-后端架构进一步按 MPI+OpenMP 对 MPI+GPU 比较：树外纯 OpenMP 版本将几何和反射体积矩都交给 OpenMP；[单节点复测](Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)中，D48／D192 四 rank 的完整前处理分别为 9.26／77.01 秒，对照 CUDA 生产程序的 11.66／85.19 秒。D48 的 1／2／4 rank 纯 OpenMP 生成包通过相同的分布式包合同，D48／D192 与 GPU 包的反射目标记录身份和顺序一致，按格尺度归一的最大矩差分别为 `1.599e-14`／`1.311e-13`。这支持把 MPI+OpenMP 作为不规则静态几何前处理的首选候选；正式切换前仍需可维护的 CPU 生产构建、多节点强弱扩展、分布式读写及内存峰值验收。求解器继续采用 CUDA/MPI。
+后端架构进一步按 MPI+OpenMP 对 MPI+GPU 比较：树外纯 OpenMP 版本将几何和反射体积矩都交给 OpenMP；[单节点复测](Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)中，D48／D192 四 rank 的完整前处理分别为 9.26／77.01 秒，对照 CUDA 生产程序的 11.66／85.19 秒。D48 的 1／2／4 rank 纯 OpenMP 生成包通过相同的分布式包合同，D48／D192 与 GPU 包的反射目标记录身份和顺序一致，按格尺度归一的最大矩差分别为 `1.599e-14`／`1.311e-13`。这支持把 MPI+OpenMP 作为不规则静态几何前处理的首选候选；正式构建已在后续阶段补齐；多节点强弱扩展、分布式读写及内存峰值仍待验收。求解器继续采用 CUDA/MPI。
 
 按网格块预索引三角面片的[树外试验](Benchmarks/RefinedSphere3D/v13_preprocess_surface_box_index_trial_20261206.json)使 D48／D192 的 Surfel 裁剪略快，但四 rank 完整前处理分别由 11.79／84.75 秒变为 12.06／85.30 秒，包文件全部逐字节相同；候选代码已撤回。当前优先审查反射矩构造、目标行审计、暂存内存与分布式写盘，不为这两档规模保留面片索引。
 
@@ -85,7 +85,9 @@ V13 组装阶段的完整源块计划现按八块一批写盘并释放，只留�
 
 Surfel 文件现由本 rank 的多个主机线程按块独立写出，前处理默认每 rank 4 线程，`package.surfel_write_threads` 可控制到 1。作为[单节点配对试验](Benchmarks/RefinedSphere3D/v13_preprocess_parallel_surfel_write_20261206.json)，最终 D192 四 rank 构建的默认 4 线程／显式 1 线程完整前处理为 76.23／88.06 秒，362 个包文件逐字节相同；D48 也观察到完整耗时下降。T15、T20、T33、T34 及安装包外部调用测试均通过。多节点共享文件系统的最优并发数仍需单独测量。
 
-并行写盘后已在同一提交上[重新配对 MPI+OpenMP 与 MPI+GPU](Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)。D48 四 rank 为 8.98／10.53 秒，D192 两组相反顺序的四 rank 测量为 76.22／78.50 和 76.20／78.08 秒；OpenMP 主机常驻内存较低，D192 时间差仅约 2 秒。两端包通过 T57 对照，D48 OpenMP 包与已完成 GPU 求解器短程位级检查的旧 OpenMP 包逐字节相同。下一门槛是受支持的 CPU/OpenMP 前处理构建、目标多节点共享文件系统强弱扩展、逐 rank 峰值内存和包读取验收；当前 CUDA/MPI 生产范围维持现状。
+并行写盘后已在同一提交上[重新配对 MPI+OpenMP 与 MPI+GPU](Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)。D48 四 rank 为 8.98／10.53 秒，D192 两组相反顺序的四 rank 测量为 76.22／78.50 和 76.20／78.08 秒；OpenMP 主机常驻内存较低，D192 时间差仅约 2 秒。两端包通过 T57 对照，D48 OpenMP 包与已完成 GPU 求解器短程位级检查的旧 OpenMP 包逐字节相同。当时尚未有正式 CPU/OpenMP 前处理构建；后续记录已补齐构建、逐 rank 内存和单节点读取门槛，多节点共享文件系统强弱扩展仍待验收。
+
+前处理现有正式源码树内的 `LBM_PREPROCESS_ONLY=ON` 构建路径，使用三维 MPI/OpenMP/DOUBLE AMReX，只生成 `lbm3d_preprocess`；几何块和反射矩任务均由 OpenMP 调度，与默认 CUDA/MPI 前处理共用案例包、数值公式和分布式 I/O。[同版本复测](Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)中，D48 四 rank 的 OpenMP／CUDA 完整耗时为 9.04／10.51 秒，D192 两组反序配对为 76.70／76.50 和 76.83／77.10 秒；D192 性能基本持平，OpenMP 逐 rank 主机峰值更低且不占用 GPU 显存。两端 V13 包通过记录身份、顺序和格尺度矩差对照，CPU 包的 GPU 求解器短程读取与多卡位级门槛另见该记录。多节点共享文件系统、超大规模每 rank 峰值内存和不同几何的验证仍是正式选型门槛；求解器继续 CUDA/MPI。
 
 V13 片段生成的 D192 进程峰值出现在源块片段完成、MPI 交换之前。现保持八块并发，在每块片段独立构造后立即释放其 Surfel、方向和 GPU 矩结果。[片段生命周期对照](Benchmarks/RefinedSphere3D/v13_preprocess_fragment_lifetime_20261206.json)中，生产二进制的四 rank 完整耗时为 86.07／86.66 秒，最大常驻内存为 2,279,880／2,117,744 KiB；D192 的 362 个包文件与旧版逐字节相同。D48 包、T33 和 0／1／2／10 粗步 × 1／2／4 rank 的 T34 也通过。四块批次虽省内存但明显变慢，片段字节暂存反而增加内存与耗时，均已回退。源片段仍按本 rank 工作量常驻至组装，超大规模内存和多节点 I/O 尚需专项验证。
 

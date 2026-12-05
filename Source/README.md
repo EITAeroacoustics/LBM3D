@@ -1,6 +1,6 @@
 # LBM3D 求解器
 
-当前构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过单层物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V10 路径用于全周期无 Surfel 场，V11 支持最细层 Surfel 和 x 向入口／出口，V12 增加稀疏、非矩形层级，V13 增加固定凸体的反射目标输运候选；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
+求解器构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过单层物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V10 路径用于全周期无 Surfel 场，V11 支持最细层 Surfel 和 x 向入口／出口，V12 增加稀疏、非矩形层级，V13 增加固定凸体的反射目标输运候选；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 ## 模块与数据流
 
@@ -11,7 +11,7 @@
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Solver/run.cpp`、`Solver/RunRefinedPackage.*`、`Solver/RunDiagnostics.*`、`CompositeMetrics.*`、`StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出单层或复合诊断 |
 | `Preprocess/preprocess.cpp`、`UniformCase.*`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
-| `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*`、`ReflectedTransportWriter.*`、`GpuReflectedMoments.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心；V13 在各 rank 主线程分批提交 GPU 反射目标矩计算，CPU 几何构造和临界数值回退按块并行；受固体影响的流体格只路由到相邻块所属的 rank，随后生成源列、目标行与梯度重构计划。非凸闭合曲面的单体素体积矩仍为独立 CPU 原型 |
+| `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*`、`ReflectedTransportWriter.*`、`ReflectedMoments.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心；V13 在各 rank 主线程分批提交反射目标矩计算，CPU 几何构造和临界数值参考路径按块并行；反射矩可由 OpenMP 或 CUDA 执行；受固体影响的流体格只路由到相邻块所属的 rank，随后生成源列、目标行与梯度重构计划。非凸闭合曲面的单体素体积矩仍为独立 CPU 原型 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
 | `CaseIO/CasePackage.*`、`SurfelPackage.*`、`ReflectedTransportPackage.*` | 案例包格式、初始宏观场、静态 Surfel 与 V13 反射输运计划的分布式读写，以及包内几何和推荐映射的解释 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
@@ -35,7 +35,7 @@
 
 前处理程序从均匀场、TGV、方管或球体静止场的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；分层包每层用 `VisMF` 写完宏观初态即释放该层 `MultiFab`，Surfel 几何仅依赖网格块与 rank 映射。包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic`、`NoSlipWall`，或 x-low `VelocityInlet` 与 x-high `PressureOutlet`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV、方管和球体的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
-前处理生产构建采用 MPI 分配网格块、`std::thread` 并行 CPU 几何工作，CUDA 计算成批的反射体积矩；尚无受支持的 CPU／OpenMP 生产目标。[前处理后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)在树外建立纯 MPI+OpenMP 试验构建，几何工作和反射体积矩均用 OpenMP。单节点四 rank 的 D48／D192 完整前处理单次计时分别为 OpenMP 9.26／77.01 秒、GPU 11.66／85.19 秒；每 rank 七个 OpenMP 线程均略快于十四个。D48 的 1／2／4 rank OpenMP 生成包通过相同的分布式初态、体积与 V13 输运计划合同；CPU／GPU 非反射文件逐字节一致，反射记录的目标身份和顺序一致，按格尺度归一的最大力矩差异为 `1.311e-13`。D48 纯 OpenMP 包与已由 GPU 求解器完成 0／1 步 × 1／2／4 rank 整场位级检查的 CPU 包逐字节相同。当前静态球体前处理优先评估 MPI+OpenMP 架构；这组单节点、各一次的测试尚不能证明多节点或超大规模优势，也不改变 CUDA/MPI 生产范围。上述后端对照早于下文的 Surfel 并行写盘改动，新的 GPU 耗时不能与旧 OpenMP 耗时直接比较；最终选型须在同一版本上重测。V13 反射输运前，前处理逐块读取此前写出的 Surfel 流体体积与质心记录，仅向邻近块的所属 rank 路由；完整流体格仍隐式表示，无需重复计算整个最细层的凸体积矩。
+默认前处理构建采用 MPI 分配网格块、`std::thread` 并行主机几何工作，CUDA 计算成批的反射体积矩。`LBM_PREPROCESS_ONLY=ON` 可用独立安装的 CPU/OpenMP AMReX 构建相同的 `lbm3d_preprocess`，由 OpenMP 调度几何块和反射矩任务；两种构建共用案例包格式、几何公式和分布式写入，只在主机几何调度、反射矩批量启动与硬件映射签名处区分后端。[前处理后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)在树外建立纯 MPI+OpenMP 试验构建，几何工作和反射体积矩均用 OpenMP。单节点四 rank 的 D48／D192 完整前处理单次计时分别为 OpenMP 9.26／77.01 秒、GPU 11.66／85.19 秒；每 rank 七个 OpenMP 线程均略快于十四个。D48 的 1／2／4 rank OpenMP 生成包通过相同的分布式初态、体积与 V13 输运计划合同；CPU／GPU 非反射文件逐字节一致，反射记录的目标身份和顺序一致，按格尺度归一的最大力矩差异为 `1.311e-13`。D48 纯 OpenMP 包与已由 GPU 求解器完成 0／1 步 × 1／2／4 rank 整场位级检查的 CPU 包逐字节相同。当前静态球体前处理优先评估 MPI+OpenMP 架构；这组单节点、各一次的测试尚不能证明多节点或超大规模优势，也不改变 CUDA/MPI 生产范围。该组对照早于下文的 Surfel 并行写盘改动，正式选型以同版本、同输入的完整前处理测量为准。V13 反射输运前，前处理逐块读取此前写出的 Surfel 流体体积与质心记录，仅向邻近块的所属 rank 路由；完整流体格仍隐式表示，无需重复计算整个最细层的凸体积矩。
 
 V13 前处理按 D3Q19 方向生成静态反射输运几何计划，并检查目标格及其流移前驱格处于最细有效区；本 rank 的源片段和目标行直接归入本地容器，仅跨 rank 记录使用 MPI 字节流。目标行审计的目标、前驱查询和回复缓冲按阶段释放，避免三轮通信数据同时留在主机内存，见[内存对照](../Benchmarks/RefinedSphere3D/v13_preprocess_audit_memory_20261206.json)。源块计划按八块一批组装、写盘并释放，仅保留紧凑的审计记录；[配对测试](../Benchmarks/RefinedSphere3D/v13_preprocess_stream_boxes_20261206.json)中 D192 的四 rank 主机最大常驻内存从 2,548,300 降至 2,286,960 KiB，完整耗时为 84.60／85.37 秒，362 个包文件逐字节相同。它不解释 AA 奇偶槽位。运行时的槽位映射、碰撞后分布函数采样和单步写回属于 `IBM/` 与求解器。`Tests/IBM/ReflectedTargetReference.*` 与 `ReflectedPopulationReference.*` 分别是测试专用的 CPU 几何和单步参考实现，不编入前处理或求解器生产程序。
 
@@ -49,7 +49,19 @@ V13 源片段合并在分组后释放输入数组，并在生成各源记录后�
 
 前处理对本 rank 所属的 Surfel 网格块并行写文件，默认每 rank 最多使用 4 个主机线程。`package.surfel_write_threads` 可设为 1 到本 rank 可用的几何工作线程数；设为 1 时顺序写入。这个参数只改变写盘调度，不进入案例包，也不改变块到 rank 映射；外部程序直接调用案例包库时默认顺序写入。共享文件系统上的线程数应以 `surfel_write` 阶段和完整前处理时间共同衡量。[单节点 1／2／4／8 线程试验](../Benchmarks/RefinedSphere3D/v13_preprocess_parallel_surfel_write_20261206.json)记录了目前的收益及适用范围。
 
-[并行写盘后的同版本后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)在单节点四 rank、每 rank 四写线程下，D48 的 MPI+OpenMP／MPI+GPU 完整耗时为 8.98／10.53 秒；D192 按相反运行顺序做两组配对，分别为 76.22／78.50 和 76.20／78.08 秒。OpenMP 反射输运阶段较快，GPU 路径的 Surfel 写盘阶段较快。两端 D48／D192 包通过记录身份、顺序和格尺度浮点容差对照；OpenMP 仍是树外试验构建，未完成多节点共享文件系统和超大规模内存验收，尚不能将这组单机结果作为生产后端的最终选择。
+[并行写盘后的同版本后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)在单节点四 rank、每 rank 四写线程下，D48 的 MPI+OpenMP／MPI+GPU 完整耗时为 8.98／10.53 秒；D192 按相反运行顺序做两组配对，分别为 76.22／78.50 和 76.20／78.08 秒。OpenMP 反射输运阶段较快，GPU 路径的 Surfel 写盘阶段较快。两端 D48／D192 包通过记录身份、顺序和格尺度浮点容差对照；该组记录使用当时的树外 OpenMP 试验构建；现已提供源码树内的独立 OpenMP 构建路径，仍需多节点共享文件系统和超大规模内存验收，才能确定生产后端。
+
+MPI+OpenMP 前处理使用单独的构建目录和三维 MPI/OpenMP/DOUBLE AMReX：
+
+```sh
+cmake -S . -B build-preprocess-cpu -DCMAKE_BUILD_TYPE=Release \
+  -DAMReX_DIR=/path/to/cpu-amrex/lib/cmake/AMReX -DLBM_PREPROCESS_ONLY=ON
+cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
+```
+
+该构建只输出前处理程序，不构建 CPU 求解器。运行时按每个 rank 获得的物理核心数设置 `OMP_NUM_THREADS` 并绑定线程；各 rank 仍独立生成和写入自己的网格块。默认 CUDA/MPI 构建和求解器命令保持原样。后端比较须使用相同源码、输入、MPI 分区与写线程数，记录完整壁钟时间、逐 rank 峰值主机内存、GPU 显存、共享文件系统写入和案例包读取结果；单节点 D48／D192 对照仅支持把 OpenMP 列为优先候选。
+
+[正式源码树的双后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)在同一工作站、四 rank、每 rank 七个物理核心下记录了逐 rank 内存。D48 完整前处理为 OpenMP 9.04 秒、CUDA 10.51 秒；D192 两组反序配对分别为 76.70／76.50 秒和 76.83／77.10 秒，端到端近乎持平。D192 CPU 进程峰值约 1.42～1.61 GiB／rank，GPU 进程约 1.93～1.99 GiB／rank，第二组 GPU 运行另采样到每卡约 1.14 GiB 设备内存。两端非反射文件逐字节相同，反射记录的身份和顺序相同、矩差在格尺度容差内；这组数据不证明多节点共享文件系统上的最优后端。
 
 `Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`RefinedDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `RefinedDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 

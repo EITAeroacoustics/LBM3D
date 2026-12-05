@@ -8,6 +8,7 @@ find_package(Threads REQUIRED)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 option(LBM_BUILD_PREPROCESS "Build the preprocessing program" ON)
+option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
 option(LBM_ENABLE_TEST_HOOKS "Enable benchmark timing and FIFO field stream" OFF)
 
 find_package(AMReX REQUIRED)
@@ -15,16 +16,46 @@ if (NOT TARGET AMReX::amrex_3d)
     message(FATAL_ERROR "LBM3D requires a 3D AMReX installation")
 endif ()
 if (NOT AMReX_MPI)
-    message(FATAL_ERROR "LBM3D requires AMReX with MPI for multi-GPU runs")
-endif ()
-if (NOT AMReX_CUDA)
-    message(FATAL_ERROR "LBM3D requires AMReX with CUDA")
+    message(FATAL_ERROR "LBM3D requires AMReX with MPI")
 endif ()
 if (NOT AMReX_PRECISION STREQUAL "DOUBLE")
     message(FATAL_ERROR "LBM3D requires AMReX with DOUBLE precision")
 endif ()
-enable_language(CUDA)
-include(AMReXTargetHelpers)
+if (LBM_PREPROCESS_ONLY)
+    if (NOT LBM_BUILD_PREPROCESS)
+        message(FATAL_ERROR "LBM_PREPROCESS_ONLY requires LBM_BUILD_PREPROCESS=ON")
+    endif ()
+    if (NOT AMReX_OMP OR AMReX_CUDA)
+        message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build")
+    endif ()
+    find_package(OpenMP REQUIRED)
+else ()
+    if (NOT AMReX_CUDA)
+        message(FATAL_ERROR "LBM3D solver requires AMReX with CUDA")
+    endif ()
+    enable_language(CUDA)
+    include(AMReXTargetHelpers)
+endif ()
+
+add_library(lbm3d_caseio STATIC
+    Source/CaseIO/CasePackage.cpp
+    Source/CaseIO/SurfelPackage.cpp
+    Source/CaseIO/ReflectedTransportPackage.cpp)
+add_library(LBM3D::caseio ALIAS lbm3d_caseio)
+set_target_properties(lbm3d_caseio PROPERTIES EXPORT_NAME caseio)
+target_include_directories(lbm3d_caseio PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
+target_include_directories(lbm3d_caseio PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
+target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
+if (LBM_PREPROCESS_ONLY)
+    target_link_libraries(lbm3d_caseio PUBLIC OpenMP::OpenMP_CXX)
+    include(cmake/PreprocessTargets.cmake)
+    return()
+endif ()
+setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
@@ -54,21 +85,6 @@ target_include_directories(lbm3d_solver
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_solver)
-
-add_library(lbm3d_caseio STATIC
-    Source/CaseIO/CasePackage.cpp
-    Source/CaseIO/SurfelPackage.cpp
-    Source/CaseIO/ReflectedTransportPackage.cpp)
-add_library(LBM3D::caseio ALIAS lbm3d_caseio)
-set_target_properties(lbm3d_caseio PROPERTIES EXPORT_NAME caseio)
-target_include_directories(lbm3d_caseio PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
-target_include_directories(lbm3d_caseio PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
-setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_ibm STATIC
     Source/IBM/CompositeFluidVolumeCorrection.cpp
@@ -299,7 +315,7 @@ target_compile_options(lbm3d_reflected_transport_package_contract PRIVATE -UNDEB
 add_executable(lbm3d_reflected_transport_fragments_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_transport_fragments.cpp
     Source/Preprocess/ReflectedTransportFragments.cpp
-    Source/Preprocess/GpuReflectedMoments.cpp
+    Source/Preprocess/ReflectedMoments.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/SurfelGeneration.cpp
     Source/Preprocess/SurfelPlan.cpp
@@ -397,75 +413,4 @@ target_link_libraries(lbm3d_solid_isolation_contract PRIVATE lbm3d_ibm)
 target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)
 
-if (LBM_BUILD_PREPROCESS)
-    option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
-    add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
-        Tests/Preprocess/distributed_records.cpp
-        Source/Preprocess/DistributedRecords.cpp)
-    target_include_directories(lbm3d_distributed_records_contract PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-    target_link_libraries(lbm3d_distributed_records_contract PRIVATE
-        AMReX::amrex_3d)
-    setup_target_for_cuda_compilation(lbm3d_distributed_records_contract)
-    add_executable(lbm3d_preprocess
-        Source/Preprocess/preprocess.cpp
-        Source/Preprocess/UniformCase.cpp
-        Source/Preprocess/SurfelGeometry.cpp
-        Source/Preprocess/SurfelGeneration.cpp
-        Source/Preprocess/SurfelPlan.cpp
-        Source/Preprocess/SurfelFluidCells.cpp
-        Source/Preprocess/SurfelPackageWriter.cpp
-        Source/Preprocess/PopulationGradientPlan.cpp
-        Source/Preprocess/ReflectedTransportFragments.cpp
-        Source/Preprocess/GpuReflectedMoments.cpp
-        Source/Preprocess/ReflectedTransportWriter.cpp
-        Source/Preprocess/ReflectedTransportAudit.cpp
-        Source/Preprocess/DistributedRecords.cpp)
-    target_include_directories(lbm3d_preprocess PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-    target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio Threads::Threads)
-    target_compile_definitions(lbm3d_preprocess PRIVATE
-        LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
-    if (LBM_BUILD_BENCHMARK_CASES)
-        add_library(lbm3d_tgv3d_case STATIC
-            Benchmarks/TGV3D/PreprocessCase.cpp)
-        target_include_directories(lbm3d_tgv3d_case PUBLIC
-            ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D
-            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-        target_link_libraries(lbm3d_tgv3d_case PUBLIC AMReX::amrex_3d)
-        setup_target_for_cuda_compilation(lbm3d_tgv3d_case)
-
-        add_library(lbm3d_square_duct_case STATIC
-            Benchmarks/SquareDuct/PreprocessCase.cpp)
-        target_include_directories(lbm3d_square_duct_case PUBLIC
-            ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/SquareDuct
-            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-        target_link_libraries(lbm3d_square_duct_case PUBLIC AMReX::amrex_3d)
-        setup_target_for_cuda_compilation(lbm3d_square_duct_case)
-
-        add_library(lbm3d_sphere3d_case STATIC
-            Benchmarks/Sphere3D/PreprocessCase.cpp)
-        target_include_directories(lbm3d_sphere3d_case PUBLIC
-            ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/Sphere3D
-            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-            ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-        target_link_libraries(lbm3d_sphere3d_case PUBLIC AMReX::amrex_3d)
-        setup_target_for_cuda_compilation(lbm3d_sphere3d_case)
-        target_link_libraries(lbm3d_preprocess PRIVATE
-            lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
-    endif ()
-    setup_target_for_cuda_compilation(lbm3d_preprocess)
-    set(preprocess_cuda_release_options
-        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CUDA>>:-O3>
-        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CUDA>>:-DNDEBUG>
-        $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:CUDA>>:-Xcompiler=-O3>)
-    target_compile_options(lbm3d_caseio PRIVATE
-        ${preprocess_cuda_release_options})
-    target_compile_options(lbm3d_preprocess PRIVATE
-        ${preprocess_cuda_release_options})
-    install(TARGETS lbm3d_preprocess
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-endif ()
+include(cmake/PreprocessTargets.cmake)

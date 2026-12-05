@@ -1,20 +1,27 @@
-#include "GpuReflectedMoments.H"
+#include "ReflectedMoments.H"
 
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_GpuLaunch.H>
+#include <AMReX_Math.H>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <type_traits>
+
+#ifndef AMREX_USE_GPU
+#include <omp.h>
+#endif
 
 namespace lbm3d::preprocess {
 namespace {
 
 // A clipped triangle has at most nine vertices. Its swept prism starts with
 // at most 11 faces; six source and six target planes add at most one each.
-// The CPU path handles any numerical degeneracy that exceeds these limits.
+// The reference geometry path handles numerical degeneracies beyond these
+// limits.
 constexpr int max_faces = 24;
 constexpr int max_face_vertices = 48;
 constexpr int max_cap_vertices = 64;
@@ -284,7 +291,7 @@ AMREX_GPU_DEVICE void Measure(Polyhedron const& poly, double& volume,
 }
 
 AMREX_GPU_DEVICE void SweptMoments(Polyhedron const& poly, Vec3 reference,
-                                   GpuReflectedMomentResult& result) noexcept {
+                                   ReflectedMomentResult& result) noexcept {
   if (poly.count == 0) {
     return;
   }
@@ -340,7 +347,7 @@ AMREX_GPU_DEVICE void SweptMoments(Polyhedron const& poly, Vec3 reference,
   }
 }
 
-AMREX_GPU_DEVICE bool MakeSweptPolyhedron(GpuReflectedMomentJob const& job,
+AMREX_GPU_DEVICE bool MakeSweptPolyhedron(ReflectedMomentJob const& job,
                                           Scratch& scratch, Vec3 sweep,
                                           Vec3 source_lower) noexcept {
   Polyhedron& initial = scratch.poly[0];
@@ -414,12 +421,12 @@ AMREX_GPU_DEVICE bool MakeSweptPolyhedron(GpuReflectedMomentJob const& job,
   return true;
 }
 
-AMREX_GPU_DEVICE void EvaluateOne(GpuReflectedMomentJob const& job,
-                                  GpuReflectedMomentResult& result,
+AMREX_GPU_DEVICE void EvaluateOne(ReflectedMomentJob const& job,
+                                  ReflectedMomentResult& result,
                                   Scratch& scratch) noexcept {
   result = {};
   if (job.vertex_count < 3 || job.vertex_count > 9) {
-    result.needs_cpu = 1;
+    result.needs_reference = 1;
     return;
   }
   Vec3 const source_lower = Load(job.source_lower);
@@ -428,7 +435,7 @@ AMREX_GPU_DEVICE void EvaluateOne(GpuReflectedMomentJob const& job,
                    -job.direction[1] * job.cell_size[1],
                    -job.direction[2] * job.cell_size[2]};
   if (!MakeSweptPolyhedron(job, scratch, sweep, source_lower)) {
-    result.needs_cpu = 1;
+    result.needs_reference = 1;
     return;
   }
   Polyhedron& source = scratch.poly[0];
@@ -444,7 +451,7 @@ AMREX_GPU_DEVICE void EvaluateOne(GpuReflectedMomentJob const& job,
   }
   double const projected_sweep = Dot(normal, sweep);
   if (!(projected_sweep > 0.0)) {
-    result.needs_cpu = 1;
+    result.needs_reference = 1;
     return;
   }
   Vec3 const wall_local = Sub(Load(job.vertices[0]), source_lower);
@@ -475,7 +482,7 @@ AMREX_GPU_DEVICE void EvaluateOne(GpuReflectedMomentJob const& job,
           if (!ClipClassified(*current, *next, row,
                               target_lower - reflected_offset, tolerance,
                               changed)) {
-            result.needs_cpu = 1;
+            result.needs_reference = 1;
             return;
           }
           if (changed) {
@@ -491,7 +498,7 @@ AMREX_GPU_DEVICE void EvaluateOne(GpuReflectedMomentJob const& job,
                               -(shift[d] + 1) * job.cell_size[d] +
                                   reflected_offset,
                               tolerance, changed)) {
-            result.needs_cpu = 1;
+            result.needs_reference = 1;
             return;
           }
           if (changed) {
@@ -509,48 +516,50 @@ AMREX_GPU_DEVICE void EvaluateOne(GpuReflectedMomentJob const& job,
           result.target_centroid[target_index][0] = physical.x;
           result.target_centroid[target_index][1] = physical.y;
           result.target_centroid[target_index][2] = physical.z;
-          if (!isfinite(physical.x) || !isfinite(physical.y) ||
-              !isfinite(physical.z)) {
-            result.needs_cpu = 1;
+          if (!amrex::Math::isfinite(physical.x) ||
+              !amrex::Math::isfinite(physical.y) ||
+              !amrex::Math::isfinite(physical.z)) {
+            result.needs_reference = 1;
             return;
           }
         }
-        if (!isfinite(volume)) {
-          result.needs_cpu = 1;
+        if (!amrex::Math::isfinite(volume)) {
+          result.needs_reference = 1;
           return;
         }
         ++target_index;
       }
     }
   }
-  if (!isfinite(result.swept_volume)) {
-    result.needs_cpu = 1;
+  if (!amrex::Math::isfinite(result.swept_volume)) {
+    result.needs_reference = 1;
   }
   for (double const value : result.swept_first) {
-    if (!isfinite(value)) {
-      result.needs_cpu = 1;
+    if (!amrex::Math::isfinite(value)) {
+      result.needs_reference = 1;
     }
   }
   for (double const value : result.swept_second) {
-    if (!isfinite(value)) {
-      result.needs_cpu = 1;
+    if (!amrex::Math::isfinite(value)) {
+      result.needs_reference = 1;
     }
   }
 }
 
 } // namespace
 
-std::vector<GpuReflectedMomentResult>
-EvaluateGpuReflectedMoments(std::vector<GpuReflectedMomentJob> const& jobs) {
-  static_assert(std::is_trivially_copyable_v<GpuReflectedMomentJob>);
-  static_assert(std::is_trivially_copyable_v<GpuReflectedMomentResult>);
-  std::vector<GpuReflectedMomentResult> results(jobs.size());
+std::vector<ReflectedMomentResult>
+EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs) {
+  static_assert(std::is_trivially_copyable_v<ReflectedMomentJob>);
+  static_assert(std::is_trivially_copyable_v<ReflectedMomentResult>);
+  std::vector<ReflectedMomentResult> results(jobs.size());
   if (jobs.empty()) {
     return results;
   }
+#ifdef AMREX_USE_GPU
   std::size_t const capacity = std::min(batch_size, jobs.size());
-  amrex::Gpu::DeviceVector<GpuReflectedMomentJob> device_jobs(capacity);
-  amrex::Gpu::DeviceVector<GpuReflectedMomentResult> device_results(capacity);
+  amrex::Gpu::DeviceVector<ReflectedMomentJob> device_jobs(capacity);
+  amrex::Gpu::DeviceVector<ReflectedMomentResult> device_results(capacity);
   amrex::Gpu::DeviceVector<Scratch> device_scratch(capacity);
   auto* const job_data = device_jobs.dataPtr();
   auto* const result_data = device_results.dataPtr();
@@ -566,6 +575,15 @@ EvaluateGpuReflectedMoments(std::vector<GpuReflectedMomentJob> const& jobs) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_results.begin(),
                      device_results.begin() + count, results.begin() + first);
   }
+#else
+  std::vector<Scratch> thread_scratch(omp_get_max_threads());
+#pragma omp parallel for schedule(static)
+  for (std::int64_t index = 0; index < static_cast<std::int64_t>(jobs.size());
+       ++index) {
+    EvaluateOne(jobs[index], results[index],
+                thread_scratch[omp_get_thread_num()]);
+  }
+#endif
   return results;
 }
 

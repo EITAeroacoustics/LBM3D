@@ -3,21 +3,27 @@
 
 #include <AMReX_ParallelDescriptor.H>
 
+#ifdef AMREX_USE_GPU
 #include <mpi.h>
+#else
+#include <omp.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <exception>
 #include <mutex>
+#ifdef AMREX_USE_GPU
 #include <thread>
 #include <vector>
+#endif
 
 namespace lbm3d::preprocess {
 
-// Collective across the parent MPI communicator. The preprocessing entry
-// calls this once before any rank-local geometry work.
 inline unsigned GeometryWorkerCount() {
+#ifdef AMREX_USE_GPU
+  // Share host threads among ranks on the same node.
   MPI_Comm node_comm;
   MPI_Comm_split_type(amrex::ParallelDescriptor::Communicator(),
                       MPI_COMM_TYPE_SHARED, amrex::ParallelDescriptor::MyProc(),
@@ -28,10 +34,14 @@ inline unsigned GeometryWorkerCount() {
   unsigned const hardware_threads =
       std::max(1u, std::thread::hardware_concurrency());
   return std::max(1u, hardware_threads / local_ranks);
+#else
+  return static_cast<unsigned>(std::max(1, omp_get_max_threads()));
+#endif
 }
 
 template <typename Work>
 void ParallelGeometry(std::size_t count, unsigned worker_limit, Work work) {
+#ifdef AMREX_USE_GPU
   unsigned const workers = std::min<unsigned>(count, worker_limit);
   std::atomic<std::size_t> next{0};
   std::mutex error_mutex;
@@ -63,6 +73,33 @@ void ParallelGeometry(std::size_t count, unsigned worker_limit, Work work) {
   if (error) {
     std::rethrow_exception(error);
   }
+#else
+  if (count == 0) {
+    return;
+  }
+  unsigned const workers = std::min<unsigned>(count, worker_limit);
+  std::atomic<bool> failed{false};
+  std::mutex error_mutex;
+  std::exception_ptr error;
+#pragma omp parallel for num_threads(workers) schedule(dynamic)
+  for (std::size_t position = 0; position < count; ++position) {
+    if (failed.load(std::memory_order_relaxed)) {
+      continue;
+    }
+    try {
+      work(position);
+    } catch (...) {
+      std::lock_guard<std::mutex> lock(error_mutex);
+      if (!error) {
+        error = std::current_exception();
+        failed.store(true, std::memory_order_relaxed);
+      }
+    }
+  }
+  if (error) {
+    std::rethrow_exception(error);
+  }
+#endif
 }
 
 } // namespace lbm3d::preprocess

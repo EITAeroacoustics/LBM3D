@@ -136,10 +136,14 @@ std::string CurrentRankSignature() {
   int length = 0;
   MPI_Get_processor_name(host, &length);
   std::ostringstream text;
+#ifdef AMREX_USE_GPU
   text << std::string(host, length) << '|' << Gpu::Device::deviceName() << '|'
        << Gpu::Device::devicePropMajor() << '.'
        << Gpu::Device::devicePropMinor() << '|'
        << Gpu::Device::totalGlobalMem();
+#else
+  text << std::string(host, length) << "|CPU|0.0|0";
+#endif
   return text.str();
 }
 
@@ -888,9 +892,13 @@ DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
     char const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
     std::string const level_label =
         level == 0 ? "" : "level=" + std::to_string(level) + " ";
+#ifdef AMREX_USE_GPU
+    int const device_id = Gpu::Device::deviceId();
+#else
+    int const device_id = -1;
+#endif
     AllPrint() << "CASE_MAPPING " << level_label << "rank=" << rank
-               << " device_id=" << Gpu::Device::deviceId()
-               << " visible_devices="
+               << " device_id=" << device_id << " visible_devices="
                << (visible == nullptr ? "unset" : visible)
                << " boxes=" << local_boxes << " cells=" << local_cells
                << " box_ids=" << box_ids.str()
