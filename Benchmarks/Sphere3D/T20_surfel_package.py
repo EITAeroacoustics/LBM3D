@@ -26,7 +26,9 @@ SUMMARY = re.compile(
 WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D" / "rank_gpu.py"
 
 
-def run(ranks: int, program: Path, arguments: list[str]) -> str:
+def run(
+    ranks: int, program: Path, arguments: list[str], timeout: int | None = None
+) -> str:
     env = os.environ.copy()
     if ranks == 1:
         env["CUDA_VISIBLE_DEVICES"] = "0"
@@ -48,7 +50,12 @@ def run(ranks: int, program: Path, arguments: list[str]) -> str:
             *arguments,
         ]
     result = subprocess.run(
-        command, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+        command,
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=timeout,
     )
     if result.returncode != 0:
         raise RuntimeError(f"{' '.join(command)} failed:\n{result.stdout}")
@@ -154,6 +161,36 @@ def main() -> None:
             raise ValueError("Missing Surfel box was accepted")
     finally:
         renamed_box.rename(missing_box)
+
+    # One grid box leaves three ranks with no geometry work. They must still
+    # participate in the node-local worker-count collective.
+    one_box_records = []
+    for writer_ranks in [1, 4]:
+        one_box_package = args.run_root / f"one_box_package_{writer_ranks}"
+        one_box_inputs = args.run_root / f"one_box_inputs_{writer_ranks}"
+        one_box_inputs.write_text(
+            "geometry.prob_lo = 0 0 0\n"
+            "geometry.prob_hi = 24 24 24\n"
+            "geometry.is_periodic = 1 1 1\n"
+            "amr.n_cell = 24 24 24\n"
+            "amr.max_level = 0\n"
+            "amr.blocking_factor = 8\n"
+            "amr.max_grid_size = 24\n"
+            "case.kind = sphere_static\n"
+            "sphere.radius = 5\n"
+            "sphere.subdivisions = 1\n"
+            f"package.path = {one_box_package}\n"
+            "amrex.the_arena_init_size = 0\n"
+        )
+        run(writer_ranks, args.preprocess, [str(one_box_inputs)], timeout=120)
+        if (one_box_package / "Complete").read_text().strip() != "LBM3D_CASE_V6":
+            raise ValueError("One-box sphere package is incomplete")
+        one_box_records.append((one_box_package / "Surfels" / "Box_0").read_bytes())
+    if not one_box_records[0]:
+        raise ValueError("One-box sphere has no Surfel record")
+    if one_box_records[0] != one_box_records[1]:
+        raise ValueError("One-box Surfel data changed with empty MPI ranks")
+    print("one_box writer_ranks=1/4 surfel_bytes_equal=true")
 
     offset_package = args.run_root / "package_offset"
     offset_inputs = args.run_root / "inputs_offset"

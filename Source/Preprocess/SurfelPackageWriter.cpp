@@ -48,6 +48,7 @@ BuildConvexSurfelBoxData(amrex::BoxArray const& grid_boxes,
                          std::vector<SurfaceTriangle> const& triangles) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
+  unsigned const geometry_workers = GeometryWorkerCount();
   if (boxes.empty()) {
     return {};
   }
@@ -55,7 +56,7 @@ BuildConvexSurfelBoxData(amrex::BoxArray const& grid_boxes,
       triangles,
       {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
   std::vector<SurfelBoxData> local_boxes(boxes.size());
-  ParallelGeometry(boxes.size(), [&](std::size_t position) {
+  ParallelGeometry(boxes.size(), geometry_workers, [&](std::size_t position) {
     CellRegion const& region = boxes[position].region;
     auto surfels = BuildLocalSurfels(triangles, region);
     auto plan =
@@ -96,6 +97,7 @@ BuildConvexFluidBoxData(amrex::BoxArray const& grid_boxes,
                         amrex::BoxArray const& covered_by_child) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
+  unsigned const geometry_workers = GeometryWorkerCount();
   if (boxes.empty()) {
     return {};
   }
@@ -103,7 +105,7 @@ BuildConvexFluidBoxData(amrex::BoxArray const& grid_boxes,
       triangles,
       {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
   std::vector<std::vector<FluidCell>> fluid_by_box(boxes.size());
-  ParallelGeometry(boxes.size(), [&](std::size_t position) {
+  ParallelGeometry(boxes.size(), geometry_workers, [&](std::size_t position) {
     fluid_by_box[position] = fluid_surface.BuildCells(boxes[position].region);
   });
   std::vector<SurfelBoxData> local_boxes;
