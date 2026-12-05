@@ -399,6 +399,14 @@ setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)
 if (LBM_BUILD_PREPROCESS)
     find_package(Threads REQUIRED)
     option(LBM_BUILD_BENCHMARK_CASES "Include TGV and square-duct preprocessing cases" ON)
+    add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
+        Tests/Preprocess/distributed_records.cpp
+        Source/Preprocess/DistributedRecords.cpp)
+    target_include_directories(lbm3d_distributed_records_contract PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    target_link_libraries(lbm3d_distributed_records_contract PRIVATE
+        AMReX::amrex_3d)
+    setup_target_for_cuda_compilation(lbm3d_distributed_records_contract)
     add_executable(lbm3d_preprocess
         Source/Preprocess/preprocess.cpp
         Source/Preprocess/UniformCase.cpp

@@ -11,11 +11,11 @@ namespace lbm3d::preprocess {
 
 struct ReceivedByteChunks {
   std::vector<char> bytes;
-  std::vector<int> offsets;
+  std::vector<std::size_t> offsets;
 };
 
-// Pairwise all-to-all of bounded, rank-addressed byte streams. Each stream
-// contains trivially copyable transient records built by the same executable;
+// Exchange rank-addressed byte streams without an MPI-int limit on a complete
+// stream. Each stream contains transient records from the same executable;
 // the on-disk case format remains portable decimal text.
 ReceivedByteChunks
 ExchangeByteChunks(std::vector<std::vector<char>> const& outgoing);

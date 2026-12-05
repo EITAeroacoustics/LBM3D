@@ -6,52 +6,73 @@
 #include <mpi.h>
 
 #include <algorithm>
-#include <limits>
+#include <cstdint>
 
 namespace lbm3d::preprocess {
 
 ReceivedByteChunks
 ExchangeByteChunks(std::vector<std::vector<char>> const& outgoing) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const rank = amrex::ParallelDescriptor::MyProc();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       outgoing.size() == static_cast<std::size_t>(ranks),
       "Distributed transport needs one outgoing buffer per MPI rank.");
-  std::vector<int> send_counts(ranks);
-  std::vector<int> send_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        outgoing[rank].size() <=
-            static_cast<std::size_t>(std::numeric_limits<int>::max() -
-                                     send_offsets[rank]),
-        "Distributed transport byte exchange exceeds MPI int count range.");
-    send_counts[rank] = static_cast<int>(outgoing[rank].size());
-    send_offsets[rank + 1] = send_offsets[rank] + send_counts[rank];
+  std::vector<std::uint64_t> send_counts(ranks);
+  std::vector<std::uint64_t> receive_counts(ranks);
+  for (int peer = 0; peer < ranks; ++peer) {
+    send_counts[peer] = outgoing[peer].size();
   }
-  std::vector<int> receive_counts(ranks);
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  MPI_Alltoall(send_counts.data(), 1, MPI_INT, receive_counts.data(), 1,
-               MPI_INT, comm);
+  MPI_Alltoall(send_counts.data(), 1, MPI_UINT64_T, receive_counts.data(), 1,
+               MPI_UINT64_T, comm);
   ReceivedByteChunks received;
   received.offsets.resize(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
+  for (int peer = 0; peer < ranks; ++peer) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        receive_counts[rank] >= 0 &&
-            receive_counts[rank] <=
-                std::numeric_limits<int>::max() - received.offsets[rank],
-        "Distributed transport receive exceeds MPI int count range.");
-    received.offsets[rank + 1] = received.offsets[rank] + receive_counts[rank];
-  }
-  std::vector<char> send_bytes(send_offsets.back());
-  for (int rank = 0; rank < ranks; ++rank) {
-    std::copy(outgoing[rank].begin(), outgoing[rank].end(),
-              send_bytes.begin() + send_offsets[rank]);
+        receive_counts[peer] <=
+            received.bytes.max_size() - received.offsets[peer],
+        "Distributed transport receive exceeds host vector capacity.");
+    received.offsets[peer + 1] =
+        received.offsets[peer] + static_cast<std::size_t>(receive_counts[peer]);
   }
   received.bytes.resize(received.offsets.back());
-  char empty = 0;
-  MPI_Alltoallv(send_bytes.empty() ? &empty : send_bytes.data(),
-                send_counts.data(), send_offsets.data(), MPI_CHAR,
-                received.bytes.empty() ? &empty : received.bytes.data(),
-                receive_counts.data(), received.offsets.data(), MPI_CHAR, comm);
+  std::copy(outgoing[rank].begin(), outgoing[rank].end(),
+            received.bytes.begin() + received.offsets[rank]);
+
+  constexpr std::size_t chunk_bytes = 16 * 1024 * 1024;
+  constexpr int message_tag = 17319;
+  std::vector<MPI_Request> requests;
+  for (int sender = 0; sender < ranks; ++sender) {
+    if (sender == rank) {
+      continue;
+    }
+    for (std::size_t position = 0; position < receive_counts[sender];
+         position += chunk_bytes) {
+      int const count = static_cast<int>(std::min<std::size_t>(
+          chunk_bytes, receive_counts[sender] - position));
+      MPI_Request request;
+      MPI_Irecv(received.bytes.data() + received.offsets[sender] + position,
+                count, MPI_BYTE, sender, message_tag, comm, &request);
+      requests.push_back(request);
+    }
+  }
+  for (int destination = 0; destination < ranks; ++destination) {
+    if (destination == rank) {
+      continue;
+    }
+    for (std::size_t position = 0; position < send_counts[destination];
+         position += chunk_bytes) {
+      int const count = static_cast<int>(std::min<std::size_t>(
+          chunk_bytes, send_counts[destination] - position));
+      MPI_Request request;
+      MPI_Isend(outgoing[destination].data() + position, count, MPI_BYTE,
+                destination, message_tag, comm, &request);
+      requests.push_back(request);
+    }
+  }
+  for (MPI_Request& request : requests) {
+    MPI_Wait(&request, MPI_STATUS_IGNORE);
+  }
   return received;
 }
 
