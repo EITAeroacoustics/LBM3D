@@ -166,6 +166,32 @@
     },
     "package_comparison": "transport_files=64 records=19528229 max_relative=7.667e-01 max_cell_scaled=1.311e-13"
   },
+  "d192_two_ranks_followup": {
+    "source_commit": "c8c7a52",
+    "launch": "One node, 2 MPI ranks, ppr:2:node:PE=14, OMP_NUM_THREADS=14, OMP_PROC_BIND=close, OMP_PLACES=cores; same D192 layout and inputs except package.path and layout path",
+    "cpu": {
+      "wall_seconds": 133.22,
+      "rank_maxrss_kib": [2762324, 2561500],
+      "binary_sha256": "7463e07fea097f356ebfa428a94111239a76b19243cb25bbd25eb08e3e53df62",
+      "input_sha256": "5bbf9298c7844f6c4f49401d0517858bb221f80e081f11d4bfb0c42c6cf53305",
+      "rank0_phase_lines": [
+        "PREPROCESS reflected transport rank-max seconds: fluid=3.256701841 fragments=46.6743478 exchange=0.003220814 assembly=4.379058365 audit=17.03862381 write=27.24506107",
+        "PREPROCESS package rank-max seconds: initial_macros=1.455076418 surfel_geometry=11.60077624 surfel_write=26.13852789 transport=96.80422077"
+      ]
+    },
+    "gpu": {
+      "wall_seconds": 136.56,
+      "rank_maxrss_kib": [3097060, 3022068],
+      "binary_sha256": "b4bf61f3a2488277cec4f96602e85f2605f94da01c36c4b4972d15603d214070",
+      "input_sha256": "39186990f9d69ff1e850fda0f85b957ef5f9e76091d6291dfe4b04ce509c0441",
+      "rank0_phase_lines": [
+        "PREPROCESS reflected transport rank-max seconds: fluid=3.566880447 fragments=64.80235674 exchange=0.00312208 assembly=4.589047786 audit=16.83268515 write=26.61424426",
+        "PREPROCESS package rank-max seconds: initial_macros=0.82474874 surfel_geometry=11.2170907 surfel_write=10.803616 transport=115.2653796"
+      ]
+    },
+    "package_comparison": "T57 passed: 64 transport files, 19528229 records, identical nontransport bytes and transport identities/order; maximum cell-scaled moment difference 1.311e-13",
+    "limits": "A single CPU-then-GPU pair; GPU device memory was not sampled. This single-node comparison does not establish multi-node performance."
+  },
   "checks": {
     "cpu_build_and_install": "Passed: clean CPU/OpenMP AMReX configure, lbm3d_preprocess build and install",
     "cpu_distributed_records": "Passed: four-rank MPI byte-chunk contract",
