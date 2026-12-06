@@ -5,6 +5,9 @@
 
 #ifdef AMREX_USE_GPU
 #include <mpi.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #else
 #include <omp.h>
 #endif
@@ -33,7 +36,17 @@ inline unsigned GeometryWorkerCount() {
   MPI_Comm_free(&node_comm);
   unsigned const hardware_threads =
       std::max(1u, std::thread::hardware_concurrency());
-  return std::max(1u, hardware_threads / local_ranks);
+  unsigned workers = std::max(1u, hardware_threads / local_ranks);
+#ifdef __linux__
+  // MPI may bind this rank to fewer CPUs than the node-wide count.
+  cpu_set_t allowed_cpus;
+  CPU_ZERO(&allowed_cpus);
+  if (sched_getaffinity(0, sizeof(allowed_cpus), &allowed_cpus) == 0) {
+    workers =
+        std::min(workers, static_cast<unsigned>(CPU_COUNT(&allowed_cpus)));
+  }
+#endif
+  return std::max(1u, workers);
 #else
   return static_cast<unsigned>(std::max(1, omp_get_max_threads()));
 #endif

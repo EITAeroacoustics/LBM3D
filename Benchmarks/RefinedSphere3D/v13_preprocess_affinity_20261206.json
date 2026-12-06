@@ -1,0 +1,23 @@
+{
+  "purpose": "Check GPU-build host geometry worker count under MPI CPU binding",
+  "hardware": "One workstation, four MPI ranks bound with ppr:4:node:PE=7; 56 node-wide hardware threads and seven CPUs allowed per rank",
+  "finding": "The previous CUDA preprocessing path used hardware_concurrency()/local_ranks = 14 host workers per rank, while MPI affinity allowed seven CPUs. The Linux path now caps workers by sched_getaffinity().",
+  "same_input_d192_v13": {
+    "layout_sha256": "105640068a988215027a186b149eb845913c7ab0f4515ee065f743b13e2375e3",
+    "before_wall_seconds": 63.99816044000909,
+    "after_wall_seconds": 63.53030132793356,
+    "before_transport_fragment_rank_max_seconds": 32.54609065,
+    "after_transport_fragment_rank_max_seconds": 32.46567157,
+    "files_each": 362,
+    "bytes_each": 5603945679,
+    "assessment": "The wall difference from one run per version is too small to establish a performance gain. Respecting the assigned CPU set prevents host-worker oversubscription under this binding."
+  },
+  "checks": {
+    "cuda_build": "Passed",
+    "openmp_build": "Passed",
+    "t20_surfel_package": "Passed: 1/2/4-rank write and remapped read; one-box 1/4-rank byte equality",
+    "t33_sparse_sphere": "Passed: V13 package and distributed contracts; Header SHA-256, final fluid volume, mass and level steps match the previous reference",
+    "t34_sparse_sphere_bits": "Passed: 0/1/2/10 coarse steps x 1/2/4 ranks; all 12 full-field and per-level SHA-256 values, volume, mass, load and ledgers exactly match the previous reference"
+  },
+  "limits": "The affinity cap is implemented on Linux; other hosts keep the node-wide hardware-concurrency fallback. A single-node wall comparison does not establish multi-node scaling."
+}

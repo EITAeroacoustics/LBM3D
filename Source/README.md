@@ -71,6 +71,10 @@ cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 
 应用共享缓冲写入器后的[同源码后端补测](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)按 CPU／GPU／CPU 顺序运行 D192，完整时间分别为 58.97／64.00／57.25 秒，最高进程常驻内存分别约为 1.52／1.98／1.49 GiB 每 rank；GPU 运行中每卡采样约 1.17 GiB 设备内存。当前前处理以 MPI+OpenMP 为优先生产候选，CUDA 构建保留用于几何任务专项比较。两者仍需多节点、共享文件系统与更大网格的端到端验证。
 
+CUDA 前处理的主机几何线程在 Linux 上还受本 rank 的 CPU affinity 约束。此前四 rank 各绑定七个 CPU 时，节点级 `hardware_concurrency()` 估出的每 rank 工作线程数为十四；[同输入补测](../Benchmarks/RefinedSphere3D/v13_preprocess_affinity_20261206.json)在限制为七个后完整时间为 63.53 秒，原值为 64.00 秒，单次差异不足以证明提速。该约束保证预处理遵守 MPI 启动器分配的 CPU 资源。
+
+[案例包文件统计](../Benchmarks/RefinedSphere3D/v13_preprocess_file_layout_20261206.json)显示，D48 的 934 个 Surfel 文件中有 498 个空记录文件，576 个反射输运文件中有 298 个；D192 对应为 271 个中的 215 个、64 个中的 8 个。这些文件占用字节很少，但跨节点共享文件系统的元数据开销尚未测量。直接省略空文件会使合法空块与丢失文件无法区分，需要另设版本化索引；当前保持 V13/V14 包格式。
+
 同一 D192 案例的单节点 OpenMP 补测中，4 rank × 7 线程用时 77.06 秒、每 rank 峰值最高 1.57 GiB；8 rank × 3 线程用时 50.01 秒、最高 0.87 GiB。各 rank 独立峰值之和由 6.16 增至 6.78 GiB，包文件数由 362 增至 382。两份案例包的 337 个非 `InitialMacros` 文件逐字节相同，GPU 读取后的五层初态哈希及 Surfel 计数一致。写入 rank 数改变了 `VisMF` 文件布局，因此文件字节数不同；这组单次结果只支持在当前案例上优先试较多 MPI rank、较少线程的 OpenMP 配置，仍需多节点和更大几何规模验收。
 
 再把 D192 分成 16 rank × 1 线程，每 rank 峰值降到 0.50 GiB，但完整耗时升至 65.15 秒；配对的 8 rank × 3 线程为 49.55 秒。两份包的静态文件逐字节相同，16 rank 包通过 GPU 端初态与 Surfel 读取合同。该工作站上 8 rank 的时间更短，16 rank 适合优先压低单进程内存的情形；两种设置占用的物理核心数也不同，不能据此推算跨节点扩展效率。
