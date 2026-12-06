@@ -32,6 +32,10 @@ def main() -> None:
     probes = args.run_root / "final_points.csv"
     probes.write_text("x,y,z\n0.5,0.5,0.5\n15.5,8.5,8.5\n")
     sampled = args.run_root / "final_points_out.csv"
+    malformed = args.run_root / "malformed_points.csv"
+    malformed.write_text("x,y,z\n0.5,invalid,0.5\n")
+    outside = args.run_root / "outside_points.csv"
+    outside.write_text("x,y,z\n16,0.5,0.5\n")
     report = {
         "status": "running",
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -52,20 +56,42 @@ def main() -> None:
             "lbm3d.sample_plane_position must lie inside the physical domain.",
         ),
     }
+    invalid_points = {
+        "missing_points": (
+            args.run_root / "missing_points.csv",
+            "Cannot open lbm3d.sample_points_input:",
+        ),
+        "missing_points_r2": (
+            args.run_root / "missing_points.csv",
+            "Cannot open lbm3d.sample_points_input:",
+        ),
+        "malformed_points": (
+            malformed,
+            "Sample point CSV contains an invalid coordinate row at line 2:",
+        ),
+        "outside_points": (
+            outside,
+            "Sample point lies outside the physical domain at line 2:",
+        ),
+    }
     for mode in (
         "valid",
+        "valid_points_r2",
         "nonfinite",
         "negative",
         "negative_with_metrics",
         "nonfinite_with_summary",
         "nonfinite_r2",
         *invalid_planes,
+        *invalid_points,
     ):
-        test_mode = {
-            "valid": "valid",
-            "negative": "negative",
-            "negative_with_metrics": "negative",
-        }.get(mode, "valid" if mode in invalid_planes else "nonfinite")
+        test_mode = (
+            "negative"
+            if mode in ("negative", "negative_with_metrics")
+            else "nonfinite"
+            if mode.startswith("nonfinite")
+            else "valid"
+        )
         command = [
             str(binary),
             str(INPUT),
@@ -75,7 +101,7 @@ def main() -> None:
             command.append("lbm3d.metrics_interval=1")
         if mode == "nonfinite_with_summary":
             command.append("lbm3d.field_summary=1")
-        if mode == "valid":
+        if mode in ("valid", "valid_points_r2"):
             command.extend(
                 (
                     f"lbm3d.sample_points_input={probes}",
@@ -89,7 +115,14 @@ def main() -> None:
                     invalid_planes[mode][0],
                 )
             )
-        if mode == "nonfinite_r2":
+        if mode in invalid_points:
+            command.extend(
+                (
+                    f"lbm3d.sample_points_input={invalid_points[mode][0]}",
+                    f"lbm3d.sample_points_output={sampled}",
+                )
+            )
+        if mode.endswith("_r2"):
             env["LBM_GPU_MAP"] = "0,1"
             command = [
                 args.mpirun,
@@ -111,12 +144,7 @@ def main() -> None:
         )
         log_path = args.run_root / f"{mode}.log"
         log_path.write_text(completed.stdout)
-        expected_error = (
-            "LBM state has a nonfinite or nonpositive density or population"
-            if mode == "negative_with_metrics"
-            else "Final LBM state has nonfinite or nonpositive populations"
-        )
-        if mode == "valid":
+        if mode in ("valid", "valid_points_r2"):
             passed = completed.returncode == 0
         elif mode in invalid_planes:
             passed = (
@@ -124,9 +152,20 @@ def main() -> None:
                 and invalid_planes[mode][1] in completed.stdout
                 and "LBM_STORAGE" not in completed.stdout
             )
+        elif mode in invalid_points:
+            passed = (
+                completed.returncode != 0
+                and invalid_points[mode][1] in completed.stdout
+                and "LBM_STORAGE" not in completed.stdout
+            )
         else:
+            expected_error = (
+                "LBM state has a nonfinite or nonpositive density or population"
+                if mode == "negative_with_metrics"
+                else "Final LBM state has nonfinite or nonpositive populations"
+            )
             passed = completed.returncode != 0 and expected_error in completed.stdout
-        if mode == "valid" and passed:
+        if mode in ("valid", "valid_points_r2") and passed:
             with sampled.open(newline="") as stream:
                 rows = list(csv.DictReader(stream))
             passed = len(rows) == 2 and all(

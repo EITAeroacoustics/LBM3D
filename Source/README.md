@@ -106,6 +106,8 @@ Surfel 前处理可从输入文件分别读取 `surfel.clipping_fraction`、`sur
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `lbm3d`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）；截面位置会在推进前按案例几何校验。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，输出终态稀疏宏观量，分层时取最细有效层。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～60 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。这些操作集中在应用层 `RunDiagnostics`，`Driver` 与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 
+启用稀疏采样时，根 rank 在初态读取前逐行检查 CSV 格式和坐标范围，不常驻一份预检点集；终态按实际网格层级定位并采样。
+
 各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。CPU 前处理默认省略推荐映射，由 CUDA 求解器按本次 rank 和设备重新分区。需要保存前处理布局作专项分析时可设 `package.save_mapping=1`；只有 rank 数及逐 rank 主机、GPU 配置签名完全匹配时求解器才采用它，CPU 前处理写出的签名不会与 CUDA 求解器匹配。设置 `package.mapping_detail=1` 可打印求解器实际采用的块 ID 和格点数。[CPU 包重映射与分布式读取记录](../Tests/preprocess_cpu_mapping_20261206.json)覆盖 V4、V6、V13 包及方管 slab 布局。损坏的映射在读取时直接报错；同一个案例包可在不同 rank 数下运行。`lbm3d` 不链接 TGV 或方管案例代码，运行机器上的所有 rank 都需要访问同一案例包目录。
 
 案例包是初态输入，时间步从 0 开始；它不承担 Restart。V4 增加固定的无量纲标记，旧 V3 包须用当前前处理程序重新生成。运行时须通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件；前处理不会把步数写入案例包。黏度由求解器运行输入确定，不保存在案例包中；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。

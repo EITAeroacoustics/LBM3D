@@ -41,49 +41,64 @@ struct BoxBatch {
   int count = 0;
 };
 
-std::vector<PointLocation> ReadPoints(std::string const& path) {
-  amrex::Vector<char> buffer;
-  amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!buffer.empty(),
-                                   "Sample point CSV is empty.");
-  std::istringstream input{std::string(buffer.data())};
+template <typename OnPoint>
+void ForEachPoint(std::istream& input, std::string const& path,
+                  OnPoint on_point) {
   std::string line;
   std::getline(input, line);
   if (!line.empty() && line.back() == '\r') {
     line.pop_back();
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(line == "x,y,z",
-                                   "Sample point CSV must begin with x,y,z.");
-  std::vector<PointLocation> points;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      line == "x,y,z", "Sample point CSV must begin with x,y,z: " + path);
+  std::size_t line_number = 1;
+  std::size_t point_count = 0;
   while (std::getline(input, line)) {
+    ++line_number;
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
     }
     if (line.empty()) {
       continue;
     }
-    PointLocation point;
+    std::array<amrex::Real, 3> requested{};
     char first_comma = 0;
     char second_comma = 0;
     std::istringstream row{line};
-    bool const parsed = static_cast<bool>(row >> point.requested[0] >>
-                                          first_comma >> point.requested[1] >>
-                                          second_comma >> point.requested[2]);
+    bool const parsed =
+        static_cast<bool>(row >> requested[0] >> first_comma >> requested[1] >>
+                          second_comma >> requested[2]);
     row >> std::ws;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         parsed && first_comma == ',' && second_comma == ',' && row.eof() &&
-            std::isfinite(point.requested[0]) &&
-            std::isfinite(point.requested[1]) &&
-            std::isfinite(point.requested[2]),
-        "Sample point CSV contains an invalid coordinate row.");
-    points.push_back(point);
+            std::isfinite(requested[0]) && std::isfinite(requested[1]) &&
+            std::isfinite(requested[2]),
+        "Sample point CSV contains an invalid coordinate row at line " +
+            std::to_string(line_number) + ": " + path);
+    on_point(requested, line_number);
+    ++point_count;
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!points.empty(),
-                                   "Sample point CSV has no coordinates.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      points.size() <=
+      point_count > 0, "Sample point CSV has no coordinates: " + path);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      point_count <=
           static_cast<std::size_t>(std::numeric_limits<int>::max() / 4),
       "Sample point count exceeds the MPI count limit.");
+}
+
+std::vector<PointLocation> ReadPoints(std::string const& path) {
+  amrex::Vector<char> buffer;
+  amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!buffer.empty(),
+                                   "Sample point CSV is empty.");
+  std::istringstream input{std::string(buffer.data())};
+  std::vector<PointLocation> points;
+  ForEachPoint(input, path,
+               [&](std::array<amrex::Real, 3> const& requested, std::size_t) {
+                 PointLocation point;
+                 point.requested = requested;
+                 points.push_back(point);
+               });
   return points;
 }
 
@@ -128,6 +143,32 @@ void LocatePoints(std::vector<PointLocation>& points,
 }
 
 } // namespace
+
+void ValidateSamplePointsInput(std::string const& input_path,
+                               amrex::Geometry const& geometry) {
+  if (amrex::ParallelDescriptor::IOProcessor()) {
+    std::ifstream input(input_path);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(input.is_open(),
+                                     "Cannot open lbm3d.sample_points_input: " +
+                                         input_path);
+    ForEachPoint(input, input_path,
+                 [&](std::array<amrex::Real, 3> const& requested,
+                     std::size_t line_number) {
+                   for (int axis = 0; axis < 3; ++axis) {
+                     amrex::Real const offset =
+                         (requested[axis] - geometry.ProbLo(axis)) /
+                         geometry.CellSize(axis);
+                     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+                         offset >= 0.0 &&
+                             offset < geometry.Domain().length(axis),
+                         "Sample point lies outside the physical domain at "
+                         "line " +
+                             std::to_string(line_number) + ": " + input_path);
+                   }
+                 });
+  }
+  amrex::ParallelDescriptor::Barrier();
+}
 
 void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
                        std::string const& input_path,

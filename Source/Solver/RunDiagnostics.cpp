@@ -96,6 +96,9 @@ RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
       !m_timing && std::getenv("LBM_FIELD_FIFO") == nullptr,
       "Benchmark timing and LBM_FIELD_FIFO require LBM_ENABLE_TEST_HOOKS.");
 #endif
+  if (!m_sample_points_input.empty()) {
+    ValidateSamplePointsInput(m_sample_points_input, output_geometry);
+  }
 }
 
 void RunDiagnostics::RecordTiming(int step, bool refined) {
