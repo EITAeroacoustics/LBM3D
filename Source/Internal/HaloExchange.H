@@ -13,6 +13,8 @@
 
 namespace lbm3d::detail {
 
+inline constexpr int halo_group_size = 128;
+
 enum class HaloOperation {
   ForwardPack,
   ForwardLocal,
@@ -35,7 +37,7 @@ struct HaloExchangeTag {
   int q = 0;
 };
 
-// A consecutive run of up to 128 values belonging to one exchange tag.
+// A consecutive run of up to halo_group_size values in one exchange tag.
 // The tag lookup is done once while building the exchange plan.
 struct HaloExchangeGroup {
   amrex::Long first_cell = 0;

@@ -69,11 +69,10 @@ void LaunchGroupedHaloExchange(Long group_count,
                                HaloExchangeGroup const* groups,
                                HaloExchangeTag const* tags, Population* buffer,
                                HaloOperation operation) {
-  constexpr int group_size = 128;
-  ParallelFor<group_size>(
-      group_count * group_size, [=] AMREX_GPU_DEVICE(Long index) noexcept {
-        auto const& group = groups[index / group_size];
-        int const in_group = static_cast<int>(index % group_size);
+  ParallelFor<halo_group_size>(
+      group_count * halo_group_size, [=] AMREX_GPU_DEVICE(Long index) noexcept {
+        auto const& group = groups[index / halo_group_size];
+        int const in_group = static_cast<int>(index % halo_group_size);
         if (in_group < group.count) {
           ApplyHaloExchange(tags[group.tag_index], group.first_cell + in_group,
                             buffer, operation);
@@ -270,7 +269,7 @@ void HaloExchange::PrepareTags(
 
   Gpu::HostVector<lbm3d::detail::HaloExchangeTag> host_tags(segments.size());
   std::vector<lbm3d::detail::HaloExchangeGroup> host_groups;
-  constexpr Long group_size = 128;
+  constexpr Long group_size = detail::halo_group_size;
   for (std::size_t t = 0; t < segments.size(); ++t) {
     auto const& segment = segments[t];
     auto& tag = host_tags[t];
