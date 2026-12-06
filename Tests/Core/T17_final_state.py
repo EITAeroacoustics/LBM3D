@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -77,6 +78,8 @@ def main() -> None:
     for mode in (
         "valid",
         "valid_points_r2",
+        "partial_metrics",
+        "partial_metrics_r2",
         "nonfinite",
         "negative",
         "negative_with_metrics",
@@ -85,13 +88,13 @@ def main() -> None:
         *invalid_planes,
         *invalid_points,
     ):
-        test_mode = (
-            "negative"
-            if mode in ("negative", "negative_with_metrics")
-            else "nonfinite"
-            if mode.startswith("nonfinite")
-            else "valid"
-        )
+        test_mode = "valid"
+        if mode in ("negative", "negative_with_metrics"):
+            test_mode = "negative"
+        elif mode.startswith("nonfinite"):
+            test_mode = "nonfinite"
+        elif mode.startswith("partial_metrics"):
+            test_mode = "partial_metrics"
         command = [
             str(binary),
             str(INPUT),
@@ -146,6 +149,20 @@ def main() -> None:
         log_path.write_text(completed.stdout)
         if mode in ("valid", "valid_points_r2"):
             passed = completed.returncode == 0
+        elif mode.startswith("partial_metrics"):
+            metrics = re.search(
+                r"^LBM_METRICS step=0 time=0 cells=(\d+) "
+                r"mean_rho=([\d.eE+-]+) mean_kinetic=([\d.eE+-]+)",
+                completed.stdout,
+                re.M,
+            )
+            passed = (
+                completed.returncode == 0
+                and metrics is not None
+                and int(metrics[1]) == 2048
+                and abs(float(metrics[2]) - 1.0) < 1e-12
+                and float(metrics[3]) == 0.0
+            )
         elif mode in invalid_planes:
             passed = (
                 completed.returncode != 0

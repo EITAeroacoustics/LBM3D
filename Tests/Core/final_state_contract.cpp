@@ -1,8 +1,10 @@
 #include "TestMesh.H"
 
+#include <GridLayout.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <RunDiagnostics.H>
+#include <StateMetrics.H>
 
 #include <AMReX.H>
 #include <AMReX_GpuLaunch.H>
@@ -10,6 +12,7 @@
 #include <AMReX_ParmParse.H>
 
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -25,33 +28,47 @@ int main(int argc, char* argv[]) {
         return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
       });
     };
-    lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry, mesh.info);
+    std::optional<lbm3d::GridLayout> layout;
+    if (mode == "partial_metrics") {
+      amrex::Box partial = mesh.geometry.Domain();
+      partial.setBig(0, partial.smallEnd(0) + partial.length(0) / 2 - 1);
+      amrex::BoxArray boxes(partial);
+      layout.emplace(
+          lbm3d::GridLayout{boxes, amrex::DistributionMapping(boxes), false});
+    }
+    lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry, mesh.info,
+                        std::move(layout));
     lbm3d::RunDiagnostics diagnostics(mesh.geometry);
     solver.InitData();
-    solver.AdvanceOneStep();
-    if (mode == "nonfinite" || mode == "negative") {
-      // Inject a bad completed state through the test fixture only.
-      auto& distribution =
-          const_cast<lbm3d::DistributionFab&>(solver.DistributionState());
-      for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-        amrex::IntVect const cell(0);
-        if (!mfi.validbox().contains(cell)) {
-          continue;
-        }
-        auto const state = distribution[mfi].array();
-        lbm3d::Population const invalid =
-            mode == "nonfinite"
-                ? std::numeric_limits<lbm3d::Population>::quiet_NaN()
-                : lbm3d::EncodePopulation(-0.01, 1.0 / 3.0);
-        amrex::ParallelFor(amrex::Box(cell, cell),
-                           [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-                             state(i, j, k, 0) = invalid;
-                           });
-      }
+    if (mode == "partial_metrics") {
+      lbm3d::PrintStateMetrics(solver);
     } else {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(mode == "valid", "Unknown test mode.");
+      solver.AdvanceOneStep();
+      if (mode == "nonfinite" || mode == "negative") {
+        // Inject a bad completed state through the test fixture only.
+        auto& distribution =
+            const_cast<lbm3d::DistributionFab&>(solver.DistributionState());
+        for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+          amrex::IntVect const cell(0);
+          if (!mfi.validbox().contains(cell)) {
+            continue;
+          }
+          auto const state = distribution[mfi].array();
+          lbm3d::Population const invalid =
+              mode == "nonfinite"
+                  ? std::numeric_limits<lbm3d::Population>::quiet_NaN()
+                  : lbm3d::EncodePopulation(-0.01, 1.0 / 3.0);
+          amrex::ParallelFor(
+              amrex::Box(cell, cell),
+              [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                state(i, j, k, 0) = invalid;
+              });
+        }
+      } else {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(mode == "valid", "Unknown test mode.");
+      }
+      diagnostics.Finish(solver);
     }
-    diagnostics.Finish(solver);
   }
   amrex::Finalize();
 }

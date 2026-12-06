@@ -76,7 +76,6 @@ void ValidateFinalState(LBM3D const& solver,
 
 void PrintStateMetrics(LBM3D const& solver) {
   auto const& f = solver.DistributionState();
-  auto const& geom = solver.DomainGeometry();
   auto const populations = f.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
   auto const reduced = amrex::ParReduce(
@@ -143,11 +142,11 @@ void PrintStateMetrics(LBM3D const& solver) {
         " nonfinite=" + std::to_string(nonfinite) +
         "; inspect collision, boundary and correction inputs.");
   }
-  amrex::Real const cells = static_cast<amrex::Real>(geom.Domain().numPts());
+  amrex::Long const valid_cells = f.boxArray().numPts();
+  amrex::Real const cells = static_cast<amrex::Real>(valid_cells);
   amrex::Print() << std::setprecision(17)
                  << "LBM_METRICS step=" << solver.Step()
-                 << " time=" << solver.Time()
-                 << " cells=" << geom.Domain().numPts()
+                 << " time=" << solver.Time() << " cells=" << valid_cells
                  << " mean_rho=" << sums[0] / cells
                  << " mean_kinetic=" << sums[1] / cells
                  << " nonfinite=" << nonfinite << " min_rho=" << minimums[0]

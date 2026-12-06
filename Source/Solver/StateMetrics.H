@@ -9,6 +9,8 @@ class LBM3D;
 
 namespace lbm3d {
 
+// Mean values use the level's valid cells, which may cover only part of its
+// geometry domain. Composite physical metrics use ComputeCompositeMoments.
 void PrintStateMetrics(LBM3D const& solver);
 void ValidateFinalState(LBM3D const& solver);
 void ValidateFinalState(LBM3D const& solver,
