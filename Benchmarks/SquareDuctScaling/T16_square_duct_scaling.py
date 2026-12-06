@@ -42,8 +42,16 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def make_input(path: Path, grid: int, y_cells: int, max_grid_size: int) -> None:
+def make_input(
+    path: Path, grid: int, y_cells: int, max_grid_size: int, max_grid_size_xz: int
+) -> None:
     scale = 16 / grid
+    xz_grid_size = (
+        f"amr.max_grid_size_x = {max_grid_size_xz}\n"
+        f"amr.max_grid_size_z = {max_grid_size_xz}\n"
+        if max_grid_size_xz != max_grid_size
+        else ""
+    )
     path.write_text(
         "max_step = 60\n"
         "geometry.prob_lo = 0 0 0\n"
@@ -53,6 +61,7 @@ def make_input(path: Path, grid: int, y_cells: int, max_grid_size: int) -> None:
         "amr.max_level = 0\n"
         "amr.blocking_factor = 8\n"
         f"amr.max_grid_size = {max_grid_size}\n"
+        f"{xz_grid_size}"
         f"physics.nu = {0.06 * scale:.17g}\n"
         f"duct.force_y = {0.00006 * scale * scale:.17g}\n"
         "amrex.the_arena_init_size = 0\n"
@@ -140,15 +149,16 @@ def run_command(command: list[str], log: Path, env: dict[str, str]) -> str:
 
 def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
     grid = args.grid
+    strong_y_cells = args.strong_y_factor * grid
     mode_dir = args.run_root / mode
     mode_dir.mkdir()
     packages = {}
     inputs = {}
     slab_owners = {}
     for ranks in GPU_MAPS:
-        y_cells = 4 * grid if mode == "strong" else ranks * grid
+        y_cells = strong_y_cells if mode == "strong" else ranks * grid
         input_path = mode_dir / f"inputs-{ranks}gpu"
-        make_input(input_path, grid, y_cells, args.max_grid_size)
+        make_input(input_path, grid, y_cells, args.max_grid_size, args.max_grid_size_xz)
         package = packages_root / f"{mode}-{ranks}gpu"
         env = os.environ.copy()
         env.pop("CUDA_VISIBLE_DEVICES", None)
@@ -210,7 +220,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
                 )
             boxes = grid_boxes(package / "Header")
             owners = solver_mapping(content, ranks, len(boxes))
-            y_cells = 4 * grid if mode == "strong" else ranks * grid
+            y_cells = strong_y_cells if mode == "strong" else ranks * grid
             actual_slabs = check_y_slabs(boxes, owners, ranks, y_cells)
             if str(ranks) in slab_owners and slab_owners[str(ranks)] != actual_slabs:
                 raise RuntimeError(f"solver y-slab mapping changed: {log}")
@@ -255,8 +265,12 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
         }
     return {
         "grid_size": grid,
-        "cells_per_gpu_at_four_ranks": grid**3,
+        "strong_y_factor": args.strong_y_factor if mode == "strong" else None,
+        "cells_per_gpu_at_four_ranks": (
+            grid * strong_y_cells * grid // 4 if mode == "strong" else grid**3
+        ),
         "max_grid_size": args.max_grid_size,
+        "max_grid_size_xz": args.max_grid_size_xz,
         "input_sha256": inputs,
         "y_slab_owners": slab_owners,
         "runs": runs,
@@ -271,15 +285,25 @@ def main() -> None:
     parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument("--mode", choices=("strong", "weak", "both"), default="both")
     parser.add_argument("--grid", type=int, default=128)
+    parser.add_argument("--strong-y-factor", type=int, default=4)
     parser.add_argument("--max-grid-size", type=int, default=64)
+    parser.add_argument("--max-grid-size-xz", type=int)
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
     args = parser.parse_args()
+    if args.max_grid_size_xz is None:
+        args.max_grid_size_xz = args.max_grid_size
     if args.max_grid_size <= 0 or args.max_grid_size % 8:
         parser.error("--max-grid-size must be a positive multiple of 8")
+    if args.max_grid_size_xz <= 0 or args.max_grid_size_xz % 8:
+        parser.error("--max-grid-size-xz must be a positive multiple of 8")
     if args.grid <= 0 or args.grid % args.max_grid_size:
         parser.error("--grid must be a positive multiple of --max-grid-size")
+    if args.grid % args.max_grid_size_xz:
+        parser.error("--grid must be a multiple of --max-grid-size-xz")
+    if args.strong_y_factor <= 0:
+        parser.error("--strong-y-factor must be positive")
     args.solver = args.solver.resolve(strict=True)
     args.preprocess = args.preprocess.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
