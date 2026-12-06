@@ -1,0 +1,218 @@
+#include <D3Q19.H>
+#include <Distribution.H>
+#include <HaloExchange.H>
+
+#include <AMReX.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_GpuContainers.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_ParReduce.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
+#include <AMReX_Vector.H>
+
+namespace {
+
+constexpr int domain_cells = 16;
+constexpr int box_cells = 8;
+
+AMREX_GPU_HOST_DEVICE int EncodedValue(int q, int i, int j, int k) noexcept {
+  return q * 100000 + i * 1000 + j * 40 + k;
+}
+
+int Wrap(int coordinate) {
+  if (coordinate < 0) {
+    return coordinate + domain_cells;
+  }
+  return coordinate >= domain_cells ? coordinate - domain_cells : coordinate;
+}
+
+int SourceBox(amrex::BoxArray const& boxes, int i, int j, int k) {
+  amrex::IntVect const cell(i, j, k);
+  for (int box = 0; box < boxes.size(); ++box) {
+    if (boxes[box].contains(cell)) {
+      return box;
+    }
+  }
+  amrex::Abort("Halo test source cell is outside the grid.");
+  return -1;
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+  amrex::Initialize(argc, argv);
+  {
+    amrex::BoxArray boxes(
+        amrex::Box(amrex::IntVect(0), amrex::IntVect(domain_cells - 1)));
+    boxes.maxSize(box_cells);
+    amrex::Vector<int> owners(boxes.size());
+    for (int box = 0; box < boxes.size(); ++box) {
+      owners[box] = box % amrex::ParallelDescriptor::NProcs();
+    }
+    amrex::DistributionMapping mapping(owners);
+    lbm3d::DistributionFab populations(boxes, mapping, lbm3d::d3q19::ndir, 1);
+    populations.setVal(lbm3d::Population(-1), 0, lbm3d::d3q19::ndir, 1);
+
+    amrex::GpuArray<int, lbm3d::d3q19::ndir> cx{}, cy{}, cz{};
+    for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+      cx[q] = lbm3d::d3q19::cx[q];
+      cy[q] = lbm3d::d3q19::cy[q];
+      cz[q] = lbm3d::d3q19::cz[q];
+    }
+    for (amrex::MFIter mfi(populations); mfi.isValid(); ++mfi) {
+      auto const values = populations.array(mfi);
+      amrex::ParallelFor(
+          mfi.validbox(), lbm3d::d3q19::ndir,
+          [=] AMREX_GPU_DEVICE(int i, int j, int k, int q) noexcept {
+            values(i, j, k, q) =
+                static_cast<lbm3d::Population>(EncodedValue(q, i, j, k));
+          });
+    }
+    amrex::Gpu::streamSynchronize();
+
+    amrex::Long face_links = 0;
+    amrex::Long edge_links = 0;
+    amrex::Long remote_face_links = 0;
+    amrex::Long remote_edge_links = 0;
+    for (int box = 0; box < boxes.size(); ++box) {
+      if (owners[box] != amrex::ParallelDescriptor::MyProc()) {
+        continue;
+      }
+      auto const& valid = boxes[box];
+      for (int k = valid.smallEnd(2); k <= valid.bigEnd(2); ++k) {
+        for (int j = valid.smallEnd(1); j <= valid.bigEnd(1); ++j) {
+          for (int i = valid.smallEnd(0); i <= valid.bigEnd(0); ++i) {
+            for (int q = 1; q < lbm3d::d3q19::ndir; ++q) {
+              int const ni = i + cx[q];
+              int const nj = j + cy[q];
+              int const nk = k + cz[q];
+              if (valid.contains(amrex::IntVect(ni, nj, nk))) {
+                continue;
+              }
+              int const source = SourceBox(boxes, Wrap(ni), Wrap(nj), Wrap(nk));
+              bool const edge =
+                  cx[q] * cx[q] + cy[q] * cy[q] + cz[q] * cz[q] == 2;
+              if (edge) {
+                ++edge_links;
+                remote_edge_links += owners[source] != owners[box];
+              } else {
+                ++face_links;
+                remote_face_links += owners[source] != owners[box];
+              }
+            }
+          }
+        }
+      }
+    }
+
+    lbm3d::HaloExchange halo(populations,
+                             amrex::Periodicity(amrex::IntVect(domain_cells)));
+    halo.BeginFill();
+    halo.Finish();
+    auto const arrays = populations.const_arrays();
+    amrex::Long mismatches = amrex::ParReduce(
+        amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
+        populations, amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                             int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+          amrex::Long count = 0;
+          for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+            int const ni = (i + cx[q] + domain_cells) % domain_cells;
+            int const nj = (j + cy[q] + domain_cells) % domain_cells;
+            int const nk = (k + cz[q] + domain_cells) % domain_cells;
+            auto const expected =
+                static_cast<lbm3d::Population>(EncodedValue(q, ni, nj, nk));
+            if (arrays[box](i + cx[q], j + cy[q], k + cz[q], q) != expected) {
+              ++count;
+            }
+          }
+          return {count};
+        });
+    amrex::ParallelDescriptor::ReduceLongSum(mismatches);
+    amrex::ParallelDescriptor::ReduceLongSum(face_links);
+    amrex::ParallelDescriptor::ReduceLongSum(edge_links);
+    amrex::ParallelDescriptor::ReduceLongSum(remote_face_links);
+    amrex::ParallelDescriptor::ReduceLongSum(remote_edge_links);
+    amrex::Print() << "HALO_CONTRACT ranks="
+                   << amrex::ParallelDescriptor::NProcs()
+                   << " face_links=" << face_links
+                   << " edge_links=" << edge_links
+                   << " remote_face_links=" << remote_face_links
+                   << " remote_edge_links=" << remote_edge_links
+                   << " mismatches=" << mismatches << '\n';
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        mismatches == 0, "D3Q19 Halo reads must match source cells.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(face_links > 0 && edge_links > 0,
+                                     "Halo test must cover faces and edges.");
+    if (amrex::ParallelDescriptor::NProcs() > 1) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          remote_face_links > 0 && remote_edge_links > 0,
+          "Halo test must cover remote faces and edges.");
+    }
+
+    for (amrex::MFIter mfi(populations); mfi.isValid(); ++mfi) {
+      auto const values = populations.array(mfi);
+      auto const& valid = mfi.validbox();
+      int const ilo = valid.smallEnd(0);
+      int const ihi = valid.bigEnd(0);
+      int const jlo = valid.smallEnd(1);
+      int const jhi = valid.bigEnd(1);
+      int const klo = valid.smallEnd(2);
+      int const khi = valid.bigEnd(2);
+      amrex::ParallelFor(
+          amrex::grow(valid, 1), lbm3d::d3q19::ndir,
+          [=] AMREX_GPU_DEVICE(int i, int j, int k, int q) noexcept {
+            bool const inside = i >= ilo && i <= ihi && j >= jlo && j <= jhi &&
+                                k >= klo && k <= khi;
+            int const wi = (i + domain_cells) % domain_cells;
+            int const wj = (j + domain_cells) % domain_cells;
+            int const wk = (k + domain_cells) % domain_cells;
+            values(i, j, k, q) = inside ? lbm3d::Population(-1)
+                                        : static_cast<lbm3d::Population>(
+                                              EncodedValue(q, wi, wj, wk));
+          });
+    }
+    amrex::Gpu::streamSynchronize();
+    halo.BeginScatterAA();
+    halo.Finish();
+    auto const reverse_arrays = populations.const_arrays();
+    amrex::Long reverse_mismatches = amrex::ParReduce(
+        amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
+        populations, amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                             int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+          amrex::Long count = 0;
+          for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+            auto const actual = reverse_arrays[box](i, j, k, q);
+            auto const expected =
+                static_cast<lbm3d::Population>(EncodedValue(q, i, j, k));
+            count += actual != lbm3d::Population(-1) && actual != expected;
+          }
+          return {count};
+        });
+    amrex::Long reverse_written = amrex::ParReduce(
+        amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
+        populations, amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                             int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+          amrex::Long count = 0;
+          for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+            count += reverse_arrays[box](i, j, k, q) != lbm3d::Population(-1);
+          }
+          return {count};
+        });
+    amrex::ParallelDescriptor::ReduceLongSum(reverse_mismatches);
+    amrex::ParallelDescriptor::ReduceLongSum(reverse_written);
+    amrex::Print() << "HALO_REVERSE ranks="
+                   << amrex::ParallelDescriptor::NProcs()
+                   << " expected_writes=" << face_links + edge_links
+                   << " actual_writes=" << reverse_written
+                   << " mismatches=" << reverse_mismatches << '\n';
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        reverse_written == face_links + edge_links && reverse_mismatches == 0,
+        "AA reverse Halo must write every neighboring valid population once.");
+  }
+  amrex::Finalize();
+}

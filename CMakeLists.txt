@@ -184,6 +184,11 @@ add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
+add_executable(lbm3d_halo_exchange_contract EXCLUDE_FROM_ALL
+    Tests/Core/halo_exchange_contract.cpp)
+target_link_libraries(lbm3d_halo_exchange_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_halo_exchange_contract)
+
 add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Tests/Core/final_state_contract.cpp
     Source/Solver/RunDiagnostics.cpp

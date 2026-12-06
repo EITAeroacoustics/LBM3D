@@ -1,0 +1,93 @@
+{
+  "status": "passed",
+  "binary_sha256": "7ba0be3ec67475bfabd55531794ab7f8a941445a9e8da767567c48d4fcc6ec6e",
+  "mpi_options": "--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct",
+  "gpu_maps": {
+    "1": "0",
+    "2": "0,2",
+    "3": "0,1,2",
+    "4": "0,1,2,3"
+  },
+  "runs": {
+    "1": {
+      "passed": true,
+      "exit_code": 0,
+      "forward": [
+        "1",
+        "3072",
+        "11520",
+        "0",
+        "0",
+        "0"
+      ],
+      "reverse": [
+        "1",
+        "14592",
+        "14592",
+        "0"
+      ],
+      "log": "/tmp/lbm3d-halo-contract-final-20261207/1rank/run.log",
+      "log_sha256": "5cae275037c9205be6cef072729675b02b0500a24779aab70a907c68e0d0ea3b"
+    },
+    "2": {
+      "passed": true,
+      "exit_code": 0,
+      "forward": [
+        "2",
+        "3072",
+        "11520",
+        "1024",
+        "4096",
+        "0"
+      ],
+      "reverse": [
+        "2",
+        "14592",
+        "14592",
+        "0"
+      ],
+      "log": "/tmp/lbm3d-halo-contract-final-20261207/2rank/run.log",
+      "log_sha256": "50b91a6f0b057507534ce2b473f4161966cd377fa0132a1487406916d39c4765"
+    },
+    "3": {
+      "passed": true,
+      "exit_code": 0,
+      "forward": [
+        "3",
+        "3072",
+        "11520",
+        "3072",
+        "11136",
+        "0"
+      ],
+      "reverse": [
+        "3",
+        "14592",
+        "14592",
+        "0"
+      ],
+      "log": "/tmp/lbm3d-halo-contract-final-20261207/3rank/run.log",
+      "log_sha256": "b9c1d41d0614ec04e82cfe3aa43eb0737faf39c12331bcc08183cf2a13e83d32"
+    },
+    "4": {
+      "passed": true,
+      "exit_code": 0,
+      "forward": [
+        "4",
+        "3072",
+        "11520",
+        "2048",
+        "7936",
+        "0"
+      ],
+      "reverse": [
+        "4",
+        "14592",
+        "14592",
+        "0"
+      ],
+      "log": "/tmp/lbm3d-halo-contract-final-20261207/4rank/run.log",
+      "log_sha256": "4905f8a36192a392c2458560e518f04811c0c02f6b911a4bd6c2b98e9b93062e"
+    }
+  }
+}

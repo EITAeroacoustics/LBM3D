@@ -51,8 +51,10 @@ namespace lbm3d {
 
 // Exchange only the populations read across each interface. The destination
 // still has one ghost cell, but each face or edge carries only its needed q.
-// Both ranks derive face orientation and q from AMReX FillBoundary geometry
-// and the fixed D3Q19 stencil; no direction or normal is sent over MPI.
+// D3Q19 has no direction crossing three axes, so corner ghost values are
+// unused. Both ranks derive face orientation and q from AMReX FillBoundary
+// geometry and the fixed D3Q19 stencil; no direction or normal is sent over
+// MPI.
 class HaloExchange {
 public:
   struct AABoxDependencies {

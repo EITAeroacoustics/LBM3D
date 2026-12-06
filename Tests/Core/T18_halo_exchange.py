@@ -1,0 +1,124 @@
+"""Check compact D3Q19 Halo fill and AA reverse scatter on 1/2/3/4 ranks."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+
+HERE = Path(__file__).resolve().parent
+RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
+GPU_MAPS = {1: "0", 2: "0,2", 3: "0,1,2", 4: "0,1,2,3"}
+FORWARD = re.compile(
+    r"^HALO_CONTRACT ranks=(\d+) face_links=(\d+) edge_links=(\d+) "
+    r"remote_face_links=(\d+) remote_edge_links=(\d+) mismatches=(\d+)$",
+    re.M,
+)
+REVERSE = re.compile(
+    r"^HALO_REVERSE ranks=(\d+) expected_writes=(\d+) "
+    r"actual_writes=(\d+) mismatches=(\d+)$",
+    re.M,
+)
+FINALIZED = re.compile(r"^AMReX \([^)]+\) finalized$", re.M)
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("run_root", type=Path)
+    parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument("--mpi-options", default="")
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
+    args.run_root.mkdir(parents=True, exist_ok=False)
+    report = {
+        "status": "running",
+        "binary_sha256": sha256(binary),
+        "mpi_options": args.mpi_options,
+        "gpu_maps": GPU_MAPS,
+        "runs": {},
+    }
+    report_path = args.run_root / "result.json"
+    for ranks, gpu_map in GPU_MAPS.items():
+        run_dir = args.run_root / f"{ranks}rank"
+        run_dir.mkdir()
+        command = [str(binary), "amrex.the_arena_init_size=0"]
+        if ranks > 1:
+            command = [
+                args.mpirun,
+                *shlex.split(args.mpi_options),
+                "--map-by",
+                "ppr:1:numa" if ranks == 2 else "ppr:2:numa",
+                "--bind-to",
+                "numa",
+                "-np",
+                str(ranks),
+                "python3",
+                str(RANK_WRAPPER),
+                *command,
+            ]
+        env = os.environ.copy()
+        env["LBM_GPU_MAP"] = gpu_map
+        if ranks == 1:
+            env["CUDA_VISIBLE_DEVICES"] = gpu_map
+        log_path = run_dir / "run.log"
+        with log_path.open("w") as output:
+            result = subprocess.run(
+                command,
+                cwd=run_dir,
+                env=env,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                timeout=120,
+                check=False,
+            )
+        log = log_path.read_text(errors="replace")
+        forward = FORWARD.search(log)
+        reverse = REVERSE.search(log)
+        passed = (
+            result.returncode == 0
+            and forward is not None
+            and reverse is not None
+            and int(forward[1]) == int(reverse[1]) == ranks
+            and int(forward[2]) > 0
+            and int(forward[3]) > 0
+            and (ranks == 1 or int(forward[4]) > 0 and int(forward[5]) > 0)
+            and int(forward[6]) == int(reverse[4]) == 0
+            and int(reverse[2]) == int(reverse[3])
+            and FINALIZED.search(log) is not None
+        )
+        report["runs"][str(ranks)] = {
+            "passed": passed,
+            "exit_code": result.returncode,
+            "forward": forward.groups() if forward else None,
+            "reverse": reverse.groups() if reverse else None,
+            "log": str(log_path),
+            "log_sha256": sha256(log_path),
+        }
+        report_path.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{ranks} rank: {'passed' if passed else 'failed'}", flush=True)
+        if not passed:
+            break
+    report["status"] = (
+        "passed"
+        if len(report["runs"]) == 4
+        and all(run["passed"] for run in report["runs"].values())
+        else "failed"
+    )
+    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    if report["status"] != "passed":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

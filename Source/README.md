@@ -139,7 +139,15 @@ target_link_libraries(my_case PRIVATE LBM3D::solver)
 setup_target_for_cuda_compilation(my_case)
 ```
 
-`lbm3d_lifecycle_contract`、`lbm3d_wall_boundary_contract` 和 `lbm3d_final_state_contract` 是独立的验证目标，关闭 TGV 案例构建后仍可显式构建；对应脚本与 16³ 输入位于 `Tests/Core`。壁面验证命令：
+`lbm3d_lifecycle_contract`、`lbm3d_halo_exchange_contract`、`lbm3d_wall_boundary_contract` 和 `lbm3d_final_state_contract` 是独立的验证目标，关闭 TGV 案例构建后仍可显式构建；对应脚本与 16³ 输入位于 `Tests/Core`。紧凑 Halo 验证命令：
+
+```sh
+cmake --build build/lbm3d --target lbm3d_halo_exchange_contract
+python3 Tests/Core/T18_halo_exchange.py \
+  build/lbm3d/lbm3d_halo_exchange_contract /path/to/new-halo-run
+```
+
+T18 检查 16³ 全周期网格的全部 D3Q19 正向 ghost 读址与 AA 反向有效区写回，分别覆盖 1／2／3／4 rank 的面、棱跨块链接和跨 rank 链接；D3Q19 不访问三轴角点。壁面验证命令：
 
 ```sh
 cmake --build build/lbm3d --target lbm3d_wall_boundary_contract
