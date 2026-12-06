@@ -38,6 +38,18 @@
 
 固定分层的 Driver、复合指标和截面接口统一接收 `BoxArray` 表示每层子区域在父层坐标中的实际覆盖范围；单个矩形区域也用只含一个 `Box` 的 `BoxArray` 表示。
 
+`ReadCasePackage()` 将磁盘版本解释为求解器可用的能力标志。稀疏 Surfel 包含逐层流体体积和质心记录时，`has_fluid_volume_records` 为真；调用方据此读取记录，无需判断 V12／V13／V14 版本字符串。例如：
+
+```cpp
+auto package = lbm3d::ReadCasePackage(directory);
+if (package.has_fluid_volume_records) {
+  int level = 0;
+  auto mapping = lbm3d::SelectLevelMapping(package, level);
+  auto fluid_boxes =
+      lbm3d::ReadRefinedFluidBoxes(directory, package, level, mapping);
+}
+```
+
 前处理的功能、职责边界、CPU/OpenMP 构建、输入选项和案例包使用方法集中在[前处理说明](Preprocess/README.md)。它生成初始宏观场和静态几何，求解器读取案例包后独立解析黏度与停止条件。前处理各 rank 只写自己拥有的网格块；现有球面几何仍在每个 rank 完整生成，跨节点分布式几何读取尚未实现。
 
 前处理后端、阶段计时、写盘和内存试验保存在 [RefinedSphere3D 测试记录](../Benchmarks/RefinedSphere3D/README.md)及同目录的 JSON 记录中。历史单节点对照确定当前采用 MPI+OpenMP CPU 前处理；多节点共享文件系统和更大几何规模仍需验收。
