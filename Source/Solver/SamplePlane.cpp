@@ -71,12 +71,13 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
                    host.begin());
   amrex::Gpu::streamSynchronizeAll();
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, host.data(), static_cast<int>(host.size()),
-                    amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
-                    MPI_SUM, comm));
   int rank = -1;
   BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
+  BL_MPI_REQUIRE(
+      MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host.data(), host.data(),
+                 static_cast<int>(host.size()),
+                 amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
+                 MPI_SUM, 0, comm));
   if (rank != 0) {
     return;
   }
@@ -198,24 +199,25 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
   amrex::Gpu::streamSynchronizeAll();
 
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
-  BL_MPI_REQUIRE(MPI_Allreduce(
-      MPI_IN_PLACE, host_values.data(), static_cast<int>(host_values.size()),
-      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(), MPI_SUM,
-      comm));
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, host_levels.data(),
-                               static_cast<int>(points), MPI_INT, MPI_SUM,
-                               comm));
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, host_owners.data(),
-                               static_cast<int>(points), MPI_INT, MPI_SUM,
-                               comm));
+  int rank = -1;
+  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
+  BL_MPI_REQUIRE(
+      MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host_values.data(),
+                 host_values.data(), static_cast<int>(host_values.size()),
+                 amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
+                 MPI_SUM, 0, comm));
+  BL_MPI_REQUIRE(MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host_levels.data(),
+                            host_levels.data(), static_cast<int>(points),
+                            MPI_INT, MPI_SUM, 0, comm));
+  BL_MPI_REQUIRE(MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host_owners.data(),
+                            host_owners.data(), static_cast<int>(points),
+                            MPI_INT, MPI_SUM, 0, comm));
+  if (rank != 0) {
+    return;
+  }
   for (int count : host_owners) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         count == 1, "Composite sample plane has a missing or duplicate cell.");
-  }
-  int rank = -1;
-  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
-  if (rank != 0) {
-    return;
   }
 
   std::array<int, 3> dimensions{fine_domain.length(0), fine_domain.length(1),

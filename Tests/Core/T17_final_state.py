@@ -33,6 +33,7 @@ def main() -> None:
     probes = args.run_root / "final_points.csv"
     probes.write_text("x,y,z\n0.5,0.5,0.5\n15.5,8.5,8.5\n")
     sampled = args.run_root / "final_points_out.csv"
+    sampled_plane = args.run_root / "final_plane.csv"
     malformed = args.run_root / "malformed_points.csv"
     malformed.write_text("x,y,z\n0.5,invalid,0.5\n")
     outside = args.run_root / "outside_points.csv"
@@ -79,6 +80,7 @@ def main() -> None:
         "valid",
         "valid_points_r2",
         "valid_points_r4",
+        "valid_plane_r4",
         "partial_metrics",
         "partial_metrics_r2",
         "nonfinite",
@@ -114,6 +116,15 @@ def main() -> None:
             )
         if mode.startswith("valid_points_r"):
             command.append("amr.max_grid_size=8")
+        if mode == "valid_plane_r4":
+            command.extend(
+                (
+                    "amr.max_grid_size=8",
+                    f"lbm3d.sample_plane_path={sampled_plane}",
+                    "lbm3d.sample_plane_axis=1",
+                    "lbm3d.sample_plane_index=8",
+                )
+            )
         if mode in invalid_planes:
             command.extend(
                 (
@@ -151,7 +162,7 @@ def main() -> None:
         )
         log_path = args.run_root / f"{mode}.log"
         log_path.write_text(completed.stdout)
-        if mode in ("valid", "valid_points_r2", "valid_points_r4"):
+        if mode in ("valid", "valid_points_r2", "valid_points_r4", "valid_plane_r4"):
             passed = completed.returncode == 0
         elif mode.startswith("partial_metrics"):
             metrics = re.search(
@@ -206,6 +217,15 @@ def main() -> None:
                     for name in ("ux", "uy", "uz")
                 )
                 for index, row in enumerate(rows)
+            )
+        if mode == "valid_plane_r4" and passed:
+            with sampled_plane.open(newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            passed = len(rows) == 16 * 16 and all(
+                int(row["j"]) == 8
+                and abs(float(row["rho"]) - 1.0) < 1e-7
+                and all(abs(float(row[name])) < 1e-7 for name in ("ux", "uy", "uz"))
+                for row in rows
             )
         report["cases"][mode] = {
             "passed": passed,
