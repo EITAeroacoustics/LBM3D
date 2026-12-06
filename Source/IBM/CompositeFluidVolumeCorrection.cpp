@@ -44,6 +44,7 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
     }
     data.sampler =
         std::make_unique<SurfelGpuSampler>(*distributions[level], requests);
+    data.densities.resize(data.missing_volumes.size());
     m_levels.push_back(std::move(data));
   }
   amrex::ParallelDescriptor::ReduceRealSum(m_missing_volume);
@@ -59,10 +60,9 @@ double CompositeFluidVolumeCorrection::MissingFluidMass(
   double mass = 0.0;
   for (std::size_t level = 0; level < m_levels.size(); ++level) {
     auto& data = m_levels[level];
-    std::vector<double> densities(data.missing_volumes.size());
-    data.sampler->SampleDensity(readers[level], densities);
-    for (std::size_t index = 0; index < densities.size(); ++index) {
-      mass += data.missing_volumes[index] * densities[index];
+    data.sampler->SampleDensity(readers[level], data.densities);
+    for (std::size_t index = 0; index < data.densities.size(); ++index) {
+      mass += data.missing_volumes[index] * data.densities[index];
     }
   }
   amrex::ParallelDescriptor::ReduceRealSum(mass);

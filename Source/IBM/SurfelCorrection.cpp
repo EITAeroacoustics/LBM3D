@@ -124,6 +124,7 @@ struct SurfelCorrection::Impl {
         local_missing += missing;
       }
     }
+    special_densities.resize(special_requests.size());
     amrex::ParallelDescriptor::ReduceRealSum(local_missing);
     missing_fluid_volume = local_missing;
     fluid_volume = boxes.numPts() * cell_volume - missing_fluid_volume;
@@ -151,6 +152,7 @@ struct SurfelCorrection::Impl {
   std::unique_ptr<SurfelGpuSampler> direct_sampler;
   std::unique_ptr<SurfelGpuSampler> special_sampler;
   std::vector<SurfelRequest> special_requests;
+  std::vector<double> special_densities;
   std::vector<double> missing_volumes;
   double fluid_volume = 0.0;
   double missing_fluid_volume = 0.0;
@@ -230,18 +232,17 @@ void SurfelCorrection::Apply(DistributionFab& next_state, bool old_step_even) {
 
 double
 SurfelCorrection::MissingFluidMass(DistributionFab const& distribution,
-                                   PhysicalPopulationReader const& physical,
-                                   amrex::Real tau) {
+                                   PhysicalPopulationReader const& physical) {
   auto& state = *m_impl;
   if (!state.special_sampler) {
     state.special_sampler = std::make_unique<SurfelGpuSampler>(
         distribution, state.special_requests);
   }
-  std::vector<SurfelSample> samples(state.special_requests.size());
-  state.special_sampler->Sample(physical, tau, samples);
+  state.special_sampler->SampleDensity(physical, state.special_densities);
   double missing_mass = 0.0;
-  for (int index = 0; index < samples.size(); ++index) {
-    missing_mass += state.missing_volumes[index] * samples[index].rho;
+  for (int index = 0; index < state.special_densities.size(); ++index) {
+    missing_mass +=
+        state.missing_volumes[index] * state.special_densities[index];
   }
   amrex::ParallelDescriptor::ReduceRealSum(missing_mass);
   return missing_mass;

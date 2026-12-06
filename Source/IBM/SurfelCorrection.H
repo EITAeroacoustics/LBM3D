@@ -33,8 +33,7 @@ public:
 
   // Full cells are implicit; only sparse cut/solid cells need density samples.
   double MissingFluidMass(DistributionFab const& state,
-                          PhysicalPopulationReader const& physical,
-                          amrex::Real tau);
+                          PhysicalPopulationReader const& physical);
   double FluidVolume() const;
   double MissingFluidVolume() const;
   // The torque origin is the area-weighted centroid of the static Surfels.

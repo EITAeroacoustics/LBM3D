@@ -488,8 +488,7 @@ int main(int argc, char* argv[]) {
     } else if (correction) {
       missing_volume = correction->MissingFluidVolume();
       missing_mass = correction->MissingFluidMass(
-          finest.DistributionState(), finest.MakePhysicalPopulationReader(),
-          finest.RelaxationTime());
+          finest.DistributionState(), finest.MakePhysicalPopulationReader());
     }
     double const fluid_volume = domain_volume - missing_volume;
     double const fluid_mass = moments.mass - missing_mass;

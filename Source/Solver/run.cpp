@@ -121,11 +121,10 @@ int main(int argc, char* argv[]) {
         for (int axis = 0; axis < 3; ++axis) {
           cell_volume *= geometry.CellSize(axis);
         }
-        double const fluid_mass =
-            cell_volume * solver.TotalMass() -
-            surfel_correction->MissingFluidMass(
-                solver.DistributionState(),
-                solver.MakePhysicalPopulationReader(), solver.RelaxationTime());
+        double const fluid_mass = cell_volume * solver.TotalMass() -
+                                  surfel_correction->MissingFluidMass(
+                                      solver.DistributionState(),
+                                      solver.MakePhysicalPopulationReader());
         amrex::Print() << std::setprecision(17)
                        << "LBM_IBM_MASS step=" << solver.Step()
                        << " fluid_volume=" << surfel_correction->FluidVolume()

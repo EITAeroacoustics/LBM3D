@@ -145,8 +145,7 @@ void RunRefinedPackage(std::string const& directory,
       missing_volume = fluid_correction->MissingFluidVolume();
     } else {
       missing_mass = surfel_correction->MissingFluidMass(
-          finest.DistributionState(), finest.MakePhysicalPopulationReader(),
-          finest.RelaxationTime());
+          finest.DistributionState(), finest.MakePhysicalPopulationReader());
       missing_volume = surfel_correction->MissingFluidVolume();
     }
     double const fluid_mass =
