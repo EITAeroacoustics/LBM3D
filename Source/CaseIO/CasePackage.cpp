@@ -264,6 +264,7 @@ static void WriteCasePackageImpl(
                      surfel_write_threads);
   }
 
+  ParallelDescriptor::Barrier();
   if (ParallelDescriptor::IOProcessor()) {
     std::ofstream header(directory + "/Header");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
@@ -542,6 +543,7 @@ void WriteRefinedCasePackage(
     }
   }
 
+  ParallelDescriptor::Barrier();
   if (ParallelDescriptor::IOProcessor()) {
     std::ofstream header(directory + "/Header");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),

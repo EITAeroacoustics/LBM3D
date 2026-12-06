@@ -1,0 +1,21 @@
+{
+  "purpose": "Verify package publication after all MPI ranks finish writing",
+  "change": "Barrier before the root rank writes Header and publishes Complete in single-level and refined writers",
+  "cpu_preprocess_sha256": "3119114ae82da6e40cd6363daa2a3aa61ad9070e89b62e9a748c45ff0c10bb16",
+  "T15_case_package": {
+    "status": "passed",
+    "result_path_on_workstation": "/tmp/lbm3d-t15-prepublish-barrier-20261206/result.json"
+  },
+  "T33_sparse_sphere": {
+    "status": "complete",
+    "package_version": "LBM3D_CASE_V13",
+    "preprocess_ranks": 4,
+    "solver_steps": 2,
+    "package_header_sha256": "3b15f0e4bf9cd4cb89459646890b27ba6d1f3ee3076fb6eb1cce3b5724c35959",
+    "transport_hash": "552f54aef5102c3d",
+    "transport_contract_ranks": [1, 2, 4],
+    "complete_tmp_files_after_success": 0,
+    "result_path_on_workstation": "/tmp/lbm3d-t33-prepublish-barrier-20261206/result.json"
+  },
+  "scope": "Single-node CPU writer and CUDA reader; cross-node shared-filesystem visibility remains unverified"
+}
