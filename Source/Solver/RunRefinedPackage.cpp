@@ -137,9 +137,7 @@ void RunRefinedPackage(std::string const& directory,
     amrex::ParmParse("ibm").query("load_interval", load_interval);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
                                      "ibm.load_interval must be nonnegative.");
-    if (package.version == "LBM3D_CASE_V12" ||
-        package.version == "LBM3D_CASE_V13" ||
-        package.version == "LBM3D_CASE_V14") {
+    if (package.has_fluid_volume_records) {
       fluid_boxes_by_level.reserve(level_count);
       for (int level = 0; level < level_count; ++level) {
         fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(

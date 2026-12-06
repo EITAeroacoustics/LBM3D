@@ -886,6 +886,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
                                    "Case package Header has extra records.");
 
+  package.has_fluid_volume_records =
+      IsSparseVersion(version) && package.has_surfels;
   return package;
 }
 

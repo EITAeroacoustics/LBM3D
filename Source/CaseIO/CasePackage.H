@@ -79,6 +79,8 @@ struct LoadedCasePackage {
   std::string version;
   bool has_surfels = false;
   bool has_reflected_transport = false;
+  // The package contains per-level fluid volume and centroid records.
+  bool has_fluid_volume_records = false;
   int surfel_level = -1;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
