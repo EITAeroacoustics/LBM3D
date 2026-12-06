@@ -1,0 +1,23 @@
+{
+  "purpose": "Evaluate contiguous sorted edge and triangle-ID records in closed Surfel mesh validation",
+  "source_base_commit": "50da13c",
+  "status": "reverted_no_end_to_end_benefit",
+  "method": "One baseline-then-candidate D192 five-level V13 complete run on one workstation, four MPI ranks bound to seven physical cores each; identical input and package layout. The candidate replaces std::map/std::set validation records with sorted vectors without changing the geometric formulas.",
+  "baseline": {
+    "binary_sha256": "84dcd95ea93d4ee8c9bf56b0c32c5b58021cbbac478bd9079db248b645bff02f",
+    "wall_seconds": 56.89704889594577,
+    "surfel_geometry_rank_max_seconds": 9.749567344,
+    "transport_rank_max_seconds": 42.74879066,
+    "rank_max_rss_kib": 1589160
+  },
+  "candidate": {
+    "binary_sha256": "098e25c98d33a2ffed8fce3a349d9643d25024153928a2fa7492b1e9062f01b1",
+    "wall_seconds": 56.95134299504571,
+    "surfel_geometry_rank_max_seconds": 9.756939108,
+    "transport_rank_max_seconds": 42.81673198,
+    "rank_max_rss_kib": 1573744
+  },
+  "package_comparison": "Passed: all 362 files, 5603941154 bytes per package, byte-identical",
+  "decision": "No measured complete-run or Surfel-stage speedup. The small peak-RSS difference from one pair is not a stable memory result; retain the simpler existing validator.",
+  "limits": "One single-node pair does not measure much larger external meshes or multi-node shared-file-system behavior."
+}
