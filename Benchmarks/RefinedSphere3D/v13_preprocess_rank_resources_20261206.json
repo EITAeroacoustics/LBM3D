@@ -1,0 +1,72 @@
+{
+  "purpose": "Measure per-rank CPU time and memory of the CPU-only MPI/OpenMP preprocessor before changing rank partitioning or geometry scheduling.",
+  "host": "One GPU workstation, four Open MPI ranks bound to seven physical CPU cores each; CPU/OpenMP AMReX 26.11; no CUDA preprocessing.",
+  "binary_sha256": "a8b814ce37a8b9161d2310d188b41e285e3d21b22e09b4107acf1a0c40b1f69f",
+  "measurements": {
+    "d48_four_levels_sub5": {
+      "status": "passed",
+      "full_wall_seconds": 6.980006007943302,
+      "rank_user_seconds": [
+        19.06,
+        20.42,
+        17.74,
+        19.44
+      ],
+      "rank_system_seconds": [
+        0.53,
+        0.47,
+        0.48,
+        0.5
+      ],
+      "rank_wall_seconds": [
+        6.73,
+        6.73,
+        6.73,
+        6.72
+      ],
+      "rank_maxrss_kib": [
+        242972,
+        253740,
+        295524,
+        263952
+      ],
+      "package_files": 1532,
+      "package_bytes": 384222639,
+      "package_byte_identical_to_t33_final": true
+    },
+    "d192_five_levels_sub5": {
+      "status": "passed",
+      "full_wall_seconds": 56.30395526904613,
+      "rank_user_seconds": [
+        159.35,
+        159.12,
+        159.8,
+        160.6
+      ],
+      "rank_system_seconds": [
+        4.59,
+        4.48,
+        5.03,
+        4.74
+      ],
+      "rank_wall_seconds": [
+        56.05,
+        56.04,
+        56.03,
+        56.02
+      ],
+      "rank_maxrss_kib": [
+        1595092,
+        1491876,
+        1567364,
+        1505552
+      ],
+      "package_files": 362,
+      "package_bytes": 5603941154,
+      "rank_user_time_spread_percent": 0.93,
+      "mean_rank_cpu_core_equivalents": 2.92
+    }
+  },
+  "assessment": "D192 user CPU time is balanced across ranks. Mean CPU use is about 2.9 cores per rank across the full run, compared with seven assigned cores. This aggregate does not distinguish MPI waits, serial work, and filesystem time; rank remapping is not supported by this measurement alone.",
+  "limits": "One node and one run per size. Multi-node shared-filesystem scaling and large geometry remain untested."
+}

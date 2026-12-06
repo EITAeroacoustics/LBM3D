@@ -85,7 +85,7 @@ MPI+OpenMP 构建可单独安装 `lbm3d_preprocess`、`LBM3D::caseio` 及前处�
 
 当前前处理固定采用 MPI+OpenMP。历史单节点比较未测得 CUDA 前处理的端到端优势；CPU 路线逐 rank 主机内存较低，不占用求解 GPU。跨节点共享文件系统上的强弱扩展、峰值内存和案例包读取仍需实测。
 
-跨节点前处理测量使用 [T59_preprocess_multinode.py](../Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py)。输出目录须位于所有节点可见的共享文件系统，前处理二进制在各节点须位于相同路径；脚本把输入中的稀疏布局复制到输出目录，先用相同的 MPI 分配检查主机数量和文件可见性，再启动实际计算。`result.json` 记录完整前处理壁钟时间、每 rank 主机峰值内存、同节点各 rank 峰值 RSS 之和、主机名、包大小和阶段计时。该和是本作业 rank 进程 RSS 的保守上界，不含文件系统页缓存和其他进程；各 rank 峰值也不一定同时发生。预检时间不计入壁钟时间。例如在已分配至少两个、每节点有 28 个物理核心的 Open MPI 作业中：
+跨节点前处理测量使用 [T59_preprocess_multinode.py](../Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py)。输出目录须位于所有节点可见的共享文件系统，前处理二进制在各节点须位于相同路径；脚本把输入中的稀疏布局复制到输出目录，先用相同的 MPI 分配检查主机数量和文件可见性，再启动实际计算。`result.json` 记录完整前处理壁钟时间、各 rank 的壁钟／用户态／系统态 CPU 时间与峰值 RSS、同节点各 rank 峰值 RSS 之和、主机名、包大小和阶段计时。该和是本作业 rank 进程 RSS 的保守上界，不含文件系统页缓存和其他进程；各 rank 峰值也不一定同时发生。预检时间不计入壁钟时间。例如在已分配至少两个、每节点有 28 个物理核心的 Open MPI 作业中：
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py \
@@ -95,7 +95,7 @@ python3 Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py \
   --mpirun-args='--map-by ppr:4:node:PE=7 --bind-to core'
 ```
 
-T59 只记录前处理资源和完成包；`--threads-per-rank` 设置 OpenMP 线程数，不控制 CUDA 构建中使用 `std::thread` 的几何工作者。跨 rank 的包读取、V13 记录及求解器逐位检查仍使用各自的合同测试。当前工作站只有一个节点，尚未执行上述两节点验收。
+T59 只记录前处理资源和完成包；`--threads-per-rank` 设置 OpenMP 线程数。跨 rank 的包读取、V13 记录及求解器逐位检查仍使用各自的合同测试。当前工作站只有一个节点，尚未执行上述两节点验收。
 
 `Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`RefinedDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `RefinedDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 

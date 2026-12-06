@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a case preprocessor with per-rank memory and host records."""
+"""Measure distributed CPU preprocessing by rank and host."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ output=$3
 test -f "$inputs"
 test -x "$binary"
 hostname > "$output/rank_${rank}.host"
-exec /usr/bin/time -f '%M' -o "$output/rank_${rank}.rss_kib" \\
+exec /usr/bin/time -f '%M %e %U %S' -o "$output/rank_${rank}.resources" \\
     "$binary" "$inputs" > "$output/rank_${rank}.log" 2>&1
 """
 
@@ -188,14 +188,23 @@ def main() -> None:
     elapsed = time.perf_counter() - started
 
     hosts = {}
-    maxrss_kib = {}
+    resources = {}
     for rank in range(args.ranks):
         host_path = output / f"rank_{rank}.host"
-        rss_path = output / f"rank_{rank}.rss_kib"
+        resource_path = output / f"rank_{rank}.resources"
         if host_path.exists():
             hosts[str(rank)] = host_path.read_text().strip()
-        if rss_path.exists():
-            maxrss_kib[str(rank)] = int(rss_path.read_text().strip())
+        if resource_path.exists():
+            maxrss, elapsed_rank, user, system = (
+                resource_path.read_text().splitlines()[-1].split()
+            )
+            resources[str(rank)] = {
+                "maxrss_kib": int(maxrss),
+                "wall_seconds": float(elapsed_rank),
+                "user_seconds": float(user),
+                "system_seconds": float(system),
+            }
+    maxrss_kib = {rank: data["maxrss_kib"] for rank, data in resources.items()}
     node_rank_rss_upper_kib = {}
     for rank, host in hosts.items():
         if rank in maxrss_kib:
@@ -220,7 +229,7 @@ def main() -> None:
         and not timed_out
         and complete
         and len(hosts) == args.ranks
-        and len(maxrss_kib) == args.ranks
+        and len(resources) == args.ranks
         and len(set(hosts.values())) >= args.min_hosts
     )
     failure_reason = None
@@ -244,6 +253,7 @@ def main() -> None:
         "hosts_by_rank": hosts,
         "preflight_hosts": preflight_hosts,
         "maxrss_kib_by_rank": maxrss_kib,
+        "rank_resources": resources,
         "node_rank_rss_upper_kib": node_rank_rss_upper_kib,
         "min_hosts": args.min_hosts,
         "package_complete": complete,
