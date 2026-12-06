@@ -12,15 +12,12 @@ namespace lbm3d {
 
 namespace {
 
-std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
-                                        amrex::BoxArray const* excluded) {
+template <typename IsCovered>
+std::array<amrex::Real, 5> ReduceMoments(LBM3D const& solver,
+                                         IsCovered is_covered) {
   auto const& distribution = solver.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const reader = solver.MakePhysicalPopulationReader();
-  amrex::iMultiFab mask(distribution.boxArray(), distribution.DistributionMap(),
-                        1, 0);
-  FillCoveredCellMask(mask, excluded);
-  auto const covered = mask.const_arrays();
   auto const sums = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpSum, amrex::ReduceOpSum,
@@ -31,7 +28,7 @@ std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
                              amrex::Real> {
-        if (covered[box](i, j, k) != 0) {
+        if (is_covered(box, i, j, k)) {
           return {0.0, 0.0, 0.0, 0.0, 0.0};
         }
         auto const moments = reader.ReadMoments(arrays[box], i, j, k);
@@ -50,6 +47,24 @@ std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
   return {amrex::get<0>(sums) * volume, amrex::get<1>(sums) * volume,
           amrex::get<2>(sums) * volume, amrex::get<3>(sums) * volume,
           amrex::get<4>(sums) * volume};
+}
+
+std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
+                                        amrex::BoxArray const* excluded) {
+  if (excluded == nullptr) {
+    return ReduceMoments(
+        solver,
+        [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
+  }
+  auto const& distribution = solver.DistributionState();
+  amrex::iMultiFab mask(distribution.boxArray(), distribution.DistributionMap(),
+                        1, 0);
+  FillCoveredCellMask(mask, excluded);
+  auto const covered = mask.const_arrays();
+  return ReduceMoments(
+      solver, [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
+        return covered[box](i, j, k) != 0;
+      });
 }
 
 } // namespace

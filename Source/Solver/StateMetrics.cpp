@@ -18,21 +18,18 @@ namespace lbm3d {
 
 namespace {
 
-void ValidateState(LBM3D const& solver, amrex::BoxArray const* excluded_regions,
-                   bool require_positive_populations) {
-  auto const& distribution = solver.DistributionState();
+template <typename IsCovered>
+amrex::Long CountInvalidCells(DistributionFab const& distribution,
+                              PhysicalPopulationReader physical,
+                              bool require_positive_populations,
+                              IsCovered is_covered) {
   auto const stored = distribution.const_arrays();
-  auto const physical = solver.MakePhysicalPopulationReader();
-  amrex::iMultiFab mask(distribution.boxArray(), distribution.DistributionMap(),
-                        1, 0);
-  FillCoveredCellMask(mask, excluded_regions);
-  auto const covered = mask.const_arrays();
-  amrex::Long invalid_cells = amrex::ParReduce(
+  return amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> amrex::GpuTuple<amrex::Long> {
-        if (covered[box](i, j, k) != 0) {
+        if (is_covered(box, i, j, k)) {
           return {amrex::Long(0)};
         }
         amrex::Real populations[d3q19::ndir];
@@ -50,6 +47,28 @@ void ValidateState(LBM3D const& solver, amrex::BoxArray const* excluded_regions,
                 amrex::Math::isfinite(moments.uz);
         return {valid ? amrex::Long(0) : amrex::Long(1)};
       });
+}
+
+void ValidateState(LBM3D const& solver, amrex::BoxArray const* excluded_regions,
+                   bool require_positive_populations) {
+  auto const& distribution = solver.DistributionState();
+  auto const physical = solver.MakePhysicalPopulationReader();
+  amrex::Long invalid_cells;
+  if (excluded_regions == nullptr) {
+    invalid_cells = CountInvalidCells(
+        distribution, physical, require_positive_populations,
+        [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
+  } else {
+    amrex::iMultiFab mask(distribution.boxArray(),
+                          distribution.DistributionMap(), 1, 0);
+    FillCoveredCellMask(mask, excluded_regions);
+    auto const covered = mask.const_arrays();
+    invalid_cells = CountInvalidCells(
+        distribution, physical, require_positive_populations,
+        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
+          return covered[box](i, j, k) != 0;
+        });
+  }
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       invalid_cells == 0,

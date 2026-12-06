@@ -1,11 +1,11 @@
 #include "SamplePlane.H"
-#include "CoverageMask.H"
 
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_Box.H>
+#include <AMReX_BoxList.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_MFIter.H>
@@ -148,11 +148,6 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
     int const plane_index = domain.smallEnd(axis) +
                             (cell_index - fine_domain.smallEnd(axis)) / ratio;
     auto const physical = solver.MakePhysicalPopulationReader();
-    amrex::iMultiFab mask(distribution.boxArray(),
-                          distribution.DistributionMap(), 1, 0);
-    FillCoveredCellMask(mask, level < covered_regions.size()
-                                  ? &covered_regions[level]
-                                  : nullptr);
     amrex::IntVect const domain_lo = domain.smallEnd();
     for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
       amrex::Box slice = mfi.validbox();
@@ -163,31 +158,34 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
       slice.setSmall(axis, plane_index);
       slice.setBig(axis, plane_index);
       auto const field = distribution[mfi].const_array();
-      auto const covered_cells = mask.const_array(mfi);
-      amrex::ParallelFor(
-          slice, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-            int const cell[3] = {i, j, k};
-            if (covered_cells(i, j, k) != 0) {
-              return;
-            }
-            auto const macro = physical.ReadMoments(field, i, j, k);
-            int const first0 = (cell[d0] - domain_lo[d0]) * ratio;
-            int const first1 = (cell[d1] - domain_lo[d1]) * ratio;
-            for (int b = 0; b < ratio; ++b) {
-              for (int a = 0; a < ratio; ++a) {
-                std::size_t const pixel =
-                    first0 + a + static_cast<std::size_t>(n0) * (first1 + b);
-                values[pixel] = macro.rho;
-                values[points + pixel] = macro.ux;
-                values[2 * points + pixel] = macro.uy;
-                values[3 * points + pixel] = macro.uz;
-                resolution[pixel] = level;
-                owners[pixel] = 1;
+      amrex::BoxList visible;
+      if (level < covered_regions.size()) {
+        covered_regions[level].complementIn(visible, slice);
+      } else {
+        visible.push_back(slice);
+      }
+      for (amrex::Box const& cells : visible) {
+        amrex::ParallelFor(
+            cells, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+              int const cell[3] = {i, j, k};
+              auto const macro = physical.ReadMoments(field, i, j, k);
+              int const first0 = (cell[d0] - domain_lo[d0]) * ratio;
+              int const first1 = (cell[d1] - domain_lo[d1]) * ratio;
+              for (int b = 0; b < ratio; ++b) {
+                for (int a = 0; a < ratio; ++a) {
+                  std::size_t const pixel =
+                      first0 + a + static_cast<std::size_t>(n0) * (first1 + b);
+                  values[pixel] = macro.rho;
+                  values[points + pixel] = macro.ux;
+                  values[2 * points + pixel] = macro.uy;
+                  values[3 * points + pixel] = macro.uz;
+                  resolution[pixel] = level;
+                  owners[pixel] = 1;
+                }
               }
-            }
-          });
+            });
+      }
     }
-    // The mask belongs to this level; finish kernels that read it first.
     amrex::Gpu::streamSynchronizeAll();
   }
   amrex::Gpu::streamSynchronizeAll();
