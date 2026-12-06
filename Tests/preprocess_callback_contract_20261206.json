@@ -1,0 +1,9 @@
+{
+  "purpose": "Verify the host OpenMP initial-macro callback contract for built-in and external CPU preprocessing cases",
+  "change": "InitialMacroWriter requires a const-callable noexcept cell callback and documents deterministic concurrent use",
+  "cpu_preprocess_sha256": "6c58b80de55e2f68cfd7ed487777641a2cc74e213f0a14da5392144ca033075f",
+  "cpu_build": "passed: lbm3d_preprocess with uniform, TGV, square-duct and sphere cases",
+  "T15_case_package": "passed: nine runs and four negative inputs; /tmp/lbm3d-t15-macro-callback-20261206/result.json",
+  "external_case": "passed: installed LBM3D::caseio consumer compiled and wrote/read a V4 package with two MPI ranks",
+  "scope": "The callback is shared by host threads; application-provided state must be thread-safe and deterministic. No new numerical algorithm was introduced."
+}

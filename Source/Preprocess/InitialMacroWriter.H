@@ -5,10 +5,14 @@
 #include <AMReX_MFIter.H>
 #include <AMReX_MultiFab.H>
 
+#include <type_traits>
+
 namespace lbm3d {
 
 // The case supplies rho and velocity on valid cells of the four-component
-// initial macro field. D3Q19 conversion belongs to the solver.
+// initial macro field. D3Q19 conversion belongs to the solver. Fill invokes
+// one shared, read-only cell callback on host OpenMP threads; it must be
+// deterministic and safe for concurrent calls.
 class InitialMacroWriter {
 public:
   InitialMacroWriter(amrex::MultiFab& macro_field, amrex::Geometry const& geom)
@@ -18,12 +22,16 @@ public:
   bool IsFilled() const { return m_filled; }
 
   template <typename MacroAtCell> void Fill(MacroAtCell macro_at_cell) {
+    static_assert(
+        std::is_nothrow_invocable_v<MacroAtCell const&, int, int, int>,
+        "Initial macro cell callbacks must be const-callable and noexcept.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !m_filled, "InitialMacroWriter::Fill must be called exactly once.");
     m_filled = true;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_macro_field.nComp() == 4 && m_macro_field.nGrow() == 0,
         "Initial macro field requires four components and no ghost cells.");
+    MacroAtCell const& callback = macro_at_cell;
     for (amrex::MFIter mfi(m_macro_field, false); mfi.isValid(); ++mfi) {
       auto const field = m_macro_field[mfi].array();
       auto const& box = mfi.validbox();
@@ -31,7 +39,7 @@ public:
       for (int k = box.smallEnd(2); k <= box.bigEnd(2); ++k) {
         for (int j = box.smallEnd(1); j <= box.bigEnd(1); ++j) {
           for (int i = box.smallEnd(0); i <= box.bigEnd(0); ++i) {
-            auto const macro = macro_at_cell(i, j, k);
+            auto const macro = callback(i, j, k);
             field(i, j, k, 0) = macro.rho;
             field(i, j, k, 1) = macro.ux;
             field(i, j, k, 2) = macro.uy;
