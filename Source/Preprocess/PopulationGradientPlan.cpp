@@ -1,4 +1,5 @@
 #include "PopulationGradientPlan.H"
+#include "SurfelTolerances.H"
 
 #include <algorithm>
 #include <array>
@@ -40,7 +41,8 @@ Matrix3 FactorNormalMatrix(Matrix3 const& normal) {
     throw std::runtime_error("Population gradient stencil has no 3D span.");
   }
   Matrix3 lower{};
-  double const pivot_floor = 128.0 * std::numeric_limits<double>::epsilon();
+  double const pivot_floor =
+      gradient_pivot_guard_ulps * std::numeric_limits<double>::epsilon();
   for (int row = 0; row < 3; ++row) {
     for (int column = 0; column <= row; ++column) {
       double value = normal[row][column] / trace;

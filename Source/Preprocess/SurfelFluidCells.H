@@ -7,8 +7,6 @@
 
 namespace lbm3d::preprocess {
 
-inline constexpr double fluid_zero_cutoff_fraction = 1.0e-12;
-
 struct FluidCell {
   std::array<int, 3> cell;
   double volume;
@@ -22,7 +20,8 @@ struct FluidCell {
 class PreparedConvexSurface {
 public:
   PreparedConvexSurface(std::vector<SurfaceTriangle> const& surface,
-                        Point3 const& cell_size);
+                        Point3 const& cell_size,
+                        SurfelTolerances const& tolerances = {});
   ~PreparedConvexSurface();
 
   std::vector<FluidCell> BuildCells(CellRegion const& region) const;

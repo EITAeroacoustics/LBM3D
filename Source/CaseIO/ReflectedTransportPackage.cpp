@@ -20,6 +20,11 @@ namespace {
 
 constexpr char const* transport_version = "LBM3D_REFLECTED_TRANSPORT_V1";
 constexpr char const* unit_system = "dimensionless";
+constexpr double moment_bound_roundoff_ulps = 64.0;
+constexpr double direct_roundoff_relative = 1.0e-9;
+constexpr double direct_roundoff_max_relative = 5.0e-9;
+constexpr double direct_roundoff_voxel_ulps = 16.0;
+constexpr double zero_fluid_direct_roundoff_ulps = 2048.0;
 using SourceKey = std::pair<CellIndex, int>;
 using TargetKey = std::pair<CellIndex, int>;
 
@@ -79,7 +84,8 @@ void CheckMoment(TransportMoment const& moment, Point3 const& cell_size,
                  double cell_volume) {
   if (!std::isfinite(moment.volume) || moment.volume < 0.0 ||
       moment.volume >
-          cell_volume * (1.0 + 64.0 * std::numeric_limits<double>::epsilon())) {
+          cell_volume * (1.0 + moment_bound_roundoff_ulps *
+                                   std::numeric_limits<double>::epsilon())) {
     std::ostringstream message;
     message.precision(17);
     message << "Invalid reflected transport volume: volume=" << moment.volume
@@ -88,7 +94,8 @@ void CheckMoment(TransportMoment const& moment, Point3 const& cell_size,
   }
   for (int d = 0; d < 3; ++d) {
     double const first = moment.first_moment[d];
-    double const tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+    double const tolerance = moment_bound_roundoff_ulps *
+                             std::numeric_limits<double>::epsilon() *
                              moment.volume * cell_size[d];
     if (!std::isfinite(first) || first < -tolerance ||
         first > moment.volume * cell_size[d] + tolerance) {
@@ -172,10 +179,11 @@ void CheckSource(TransportSourceData const& source, Point3 const& cell_size) {
   if (direct_count > 1) {
     throw std::invalid_argument("Duplicate direct transport target.");
   }
-  double const fluid_tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
-                                 (source.targets.size() + 1) *
-                                 source.fluid.volume;
-  double const hit_tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+  double const fluid_tolerance =
+      moment_bound_roundoff_ulps * std::numeric_limits<double>::epsilon() *
+      (source.targets.size() + 1) * source.fluid.volume;
+  double const hit_tolerance = moment_bound_roundoff_ulps *
+                               std::numeric_limits<double>::epsilon() *
                                (source.targets.size() + 1) * source.hit.volume;
   if (std::abs(sum.volume - source.fluid.volume) > fluid_tolerance ||
       std::abs(reflected.volume - source.hit.volume) > hit_tolerance) {
@@ -430,9 +438,10 @@ std::vector<TransportSourceData> MergeTransportSourceFragments(
     // Bound that allowance by 5e-9 of the actual fluid so a larger missing
     // route is still rejected.
     double const roundoff = std::max(
-        1.0e-9 * group.fluid.volume,
-        std::min(16.0 * std::numeric_limits<double>::epsilon() * cell_volume,
-                 5.0e-9 * group.fluid.volume));
+        direct_roundoff_relative * group.fluid.volume,
+        std::min(direct_roundoff_voxel_ulps *
+                     std::numeric_limits<double>::epsilon() * cell_volume,
+                 direct_roundoff_max_relative * group.fluid.volume));
     auto largest = std::max_element(
         group.routes.begin(), group.routes.end(),
         [](ReflectedRouteData const& left, ReflectedRouteData const& right) {
@@ -443,7 +452,7 @@ std::vector<TransportSourceData> MergeTransportSourceFragments(
         zero_fluid_direct_target(group.direct_target_cell);
     double const direct_limit =
         zero_fluid_target
-            ? std::min(roundoff, 2048.0 *
+            ? std::min(roundoff, zero_fluid_direct_roundoff_ulps *
                                      std::numeric_limits<double>::epsilon() *
                                      cell_volume)
             : roundoff;

@@ -272,7 +272,8 @@ Polyhedron VoxelFaces(VoxelBox const& box) {
 } // namespace
 
 ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
-                                  VoxelBox const& voxel) {
+                                  VoxelBox const& voxel,
+                                  SurfelTolerances const& tolerances) {
   std::vector<Point3> polygon(triangle.vertices.begin(),
                               triangle.vertices.end());
   for (int d = 0; d < 3; ++d) {
@@ -322,7 +323,7 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
        (voxel.upper[0] - voxel.lower[0]) * (voxel.upper[2] - voxel.lower[2]),
        (voxel.upper[1] - voxel.lower[1]) * (voxel.upper[2] - voxel.lower[2])});
   // A line contact can leave a roundoff-sized polygon after voxel clipping.
-  if (surfel.area <= 1.0e-12 * max_face_area) {
+  if (surfel.area <= tolerances.area_fraction * max_face_area) {
     return {};
   }
   for (int d = 0; d < 3; ++d) {
@@ -336,9 +337,10 @@ namespace {
 
 Polyhedron SweptSurfelVoxelPolyhedron(ClippedSurfel const& surfel,
                                       Point3 const& sweep,
-                                      VoxelBox const& voxel) {
-  if (surfel.area == 0.0 ||
-      Dot(sweep, surfel.normal) <= 1.0e-12 * Length(sweep)) {
+                                      VoxelBox const& voxel,
+                                      SurfelTolerances const& tolerances) {
+  if (surfel.area == 0.0 || Dot(sweep, surfel.normal) <=
+                                tolerances.grazing_fraction * Length(sweep)) {
     return {};
   }
   std::size_t const count = surfel.vertices.size();
@@ -389,7 +391,7 @@ Polyhedron SweptSurfelVoxelPolyhedron(ClippedSurfel const& surfel,
   for (int d = 0; d < 3; ++d) {
     max_width = std::max(max_width, voxel.upper[d] - voxel.lower[d]);
   }
-  double const tolerance = max_width * 1.0e-12;
+  double const tolerance = max_width * tolerances.clipping_fraction;
   for (int d = 0; d < 3; ++d) {
     Point3 inward_normal{};
     inward_normal[d] = 1.0;
@@ -428,24 +430,28 @@ Polyhedron ClipVolumePlaneClassified(Polyhedron faces,
 } // namespace
 
 VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
-                                    Point3 const& sweep,
-                                    VoxelBox const& voxel) {
-  return PolyhedronMeasure(SweptSurfelVoxelPolyhedron(surfel, sweep, voxel));
+                                    Point3 const& sweep, VoxelBox const& voxel,
+                                    SurfelTolerances const& tolerances) {
+  return PolyhedronMeasure(
+      SweptSurfelVoxelPolyhedron(surfel, sweep, voxel, tolerances));
 }
 
 SweptVolumeMoments SweptSurfelVoxelMoments(ClippedSurfel const& surfel,
                                            Point3 const& sweep,
-                                           VoxelBox const& source_voxel) {
+                                           VoxelBox const& source_voxel,
+                                           SurfelTolerances const& tolerances) {
   return PolyhedronMoments(
-      SweptSurfelVoxelPolyhedron(surfel, sweep, source_voxel),
+      SweptSurfelVoxelPolyhedron(surfel, sweep, source_voxel, tolerances),
       source_voxel.lower);
 }
 
 VolumeMoment ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel,
                                         Point3 const& sweep,
                                         VoxelBox const& source_voxel,
-                                        VoxelBox const& target_voxel) {
-  Polyhedron faces = SweptSurfelVoxelPolyhedron(surfel, sweep, source_voxel);
+                                        VoxelBox const& target_voxel,
+                                        SurfelTolerances const& tolerances) {
+  Polyhedron faces =
+      SweptSurfelVoxelPolyhedron(surfel, sweep, source_voxel, tolerances);
   if (faces.empty()) {
     return {};
   }
@@ -467,8 +473,8 @@ VolumeMoment ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel,
     max_width =
         std::max(max_width, target_voxel.upper[d] - target_voxel.lower[d]);
   }
-  double const tolerance =
-      64.0 * std::numeric_limits<double>::epsilon() * max_width;
+  double const tolerance = reflection_plane_guard_ulps *
+                           std::numeric_limits<double>::epsilon() * max_width;
   for (int d = 0; d < 3; ++d) {
     Point3 row{};
     for (int component = 0; component < 3; ++component) {
@@ -503,12 +509,14 @@ VolumeMoment ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel,
 }
 
 double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
-                               VoxelBox const& voxel) {
-  return SweptSurfelVoxelMoment(surfel, sweep, voxel).volume;
+                               VoxelBox const& voxel,
+                               SurfelTolerances const& tolerances) {
+  return SweptSurfelVoxelMoment(surfel, sweep, voxel, tolerances).volume;
 }
 
 VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
-                                    VoxelBox const& voxel) {
+                                    VoxelBox const& voxel,
+                                    SurfelTolerances const& tolerances) {
   if (surface.empty()) {
     return {};
   }
@@ -517,7 +525,7 @@ VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
   for (int d = 0; d < 3; ++d) {
     max_width = std::max(max_width, voxel.upper[d] - voxel.lower[d]);
   }
-  double const tolerance = max_width * 1.0e-12;
+  double const tolerance = max_width * tolerances.clipping_fraction;
   for (Triangle const& triangle : surface) {
     Point3 const outward =
         Cross(Subtract(triangle.vertices[1], triangle.vertices[0]),
@@ -533,8 +541,9 @@ VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
 }
 
 double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
-                              VoxelBox const& voxel) {
-  return ConvexSolidVoxelMoment(surface, voxel).volume;
+                              VoxelBox const& voxel,
+                              SurfelTolerances const& tolerances) {
+  return ConvexSolidVoxelMoment(surface, voxel, tolerances).volume;
 }
 
 VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
@@ -555,7 +564,8 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
   VoxelBox const local_voxel{{0.0, 0.0, 0.0}, widths};
   Polyhedron inside = VoxelFaces(local_voxel);
   // Count each fluid piece when it first lies outside a solid halfspace.
-  double const tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+  double const tolerance = fluid_clip_guard_ulps *
+                           std::numeric_limits<double>::epsilon() *
                            std::max({widths[0], widths[1], widths[2]});
   double fluid_volume = 0.0;
   Point3 fluid_first_moment{};
@@ -614,8 +624,8 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
 }
 
 VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
-                                    VoxelBox const& voxel,
-                                    Point3 const& origin) {
+                                    VoxelBox const& voxel, Point3 const& origin,
+                                    SurfelTolerances const& tolerances) {
   double volume = 0.0;
   double absolute_volume = 0.0;
   Point3 first_moment{};
@@ -659,7 +669,8 @@ VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
     append_face(origin, a, b, c);
     append_face(origin, b, c, a);
     append_face(origin, c, a, b);
-    VolumeMoment const overlap = ConvexSolidVoxelMoment(tetrahedron, voxel);
+    VolumeMoment const overlap =
+        ConvexSolidVoxelMoment(tetrahedron, voxel, tolerances);
     double const signed_overlap = std::copysign(overlap.volume, signed_tetra);
     volume += signed_overlap;
     absolute_volume += overlap.volume;
@@ -670,7 +681,8 @@ VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
   double const cell_volume = (voxel.upper[0] - voxel.lower[0]) *
                              (voxel.upper[1] - voxel.lower[1]) *
                              (voxel.upper[2] - voxel.lower[2]);
-  double const tolerance = 256.0 * std::numeric_limits<double>::epsilon() *
+  double const tolerance = closed_volume_guard_ulps *
+                           std::numeric_limits<double>::epsilon() *
                            std::max(cell_volume, absolute_volume);
   if (std::abs(volume) <= tolerance) {
     return {};

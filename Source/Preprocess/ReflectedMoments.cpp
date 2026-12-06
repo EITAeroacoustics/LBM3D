@@ -331,7 +331,8 @@ void SweptMoments(Polyhedron const& poly, Vec3 reference,
 }
 
 bool MakeSweptPolyhedron(ReflectedMomentJob const& job, Scratch& scratch,
-                         Vec3 sweep, Vec3 source_lower) noexcept {
+                         Vec3 sweep, Vec3 source_lower,
+                         SurfelTolerances const& tolerances) noexcept {
   Polyhedron& initial = scratch.poly[0];
   initial.count = 0;
   Face& near_face = initial.faces[initial.count++];
@@ -376,7 +377,7 @@ bool MakeSweptPolyhedron(ReflectedMomentJob const& job, Scratch& scratch,
   }
   double max_width =
       fmax(job.cell_size[0], fmax(job.cell_size[1], job.cell_size[2]));
-  double const tolerance = max_width * 1.0e-12;
+  double const tolerance = max_width * tolerances.clipping_fraction;
   Polyhedron* current = &scratch.poly[0];
   Polyhedron* next = &scratch.poly[1];
   for (int d = 0; d < 3; ++d) {
@@ -404,7 +405,8 @@ bool MakeSweptPolyhedron(ReflectedMomentJob const& job, Scratch& scratch,
 }
 
 void EvaluateOne(ReflectedMomentJob const& job, ReflectedMomentResult& result,
-                 Scratch& scratch) noexcept {
+                 Scratch& scratch,
+                 SurfelTolerances const& tolerances) noexcept {
   result = {};
   if (job.vertex_count < 3 || job.vertex_count > 9) {
     result.needs_reference = 1;
@@ -415,7 +417,7 @@ void EvaluateOne(ReflectedMomentJob const& job, ReflectedMomentResult& result,
   Vec3 const sweep{-job.direction[0] * job.cell_size[0],
                    -job.direction[1] * job.cell_size[1],
                    -job.direction[2] * job.cell_size[2]};
-  if (!MakeSweptPolyhedron(job, scratch, sweep, source_lower)) {
+  if (!MakeSweptPolyhedron(job, scratch, sweep, source_lower, tolerances)) {
     result.needs_reference = 1;
     return;
   }
@@ -439,7 +441,8 @@ void EvaluateOne(ReflectedMomentJob const& job, ReflectedMomentResult& result,
   double const wall_projection = Dot(normal, wall_local);
   double const max_width =
       fmax(job.cell_size[0], fmax(job.cell_size[1], job.cell_size[2]));
-  double const tolerance = 64.0 * machine_epsilon * max_width;
+  double const tolerance =
+      reflection_plane_guard_ulps * machine_epsilon * max_width;
   int target_index = 0;
   for (int dz = job.direction[2] == 0 ? 0 : -1;
        dz <= (job.direction[2] == 0 ? 0 : 1); ++dz) {
@@ -530,7 +533,8 @@ void EvaluateOne(ReflectedMomentJob const& job, ReflectedMomentResult& result,
 } // namespace
 
 std::vector<ReflectedMomentResult>
-EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs) {
+EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs,
+                         SurfelTolerances const& tolerances) {
   std::vector<ReflectedMomentResult> results(jobs.size());
   if (jobs.empty()) {
     return results;
@@ -540,7 +544,7 @@ EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs) {
   for (std::int64_t index = 0; index < static_cast<std::int64_t>(jobs.size());
        ++index) {
     EvaluateOne(jobs[index], results[index],
-                thread_scratch[omp_get_thread_num()]);
+                thread_scratch[omp_get_thread_num()], tolerances);
   }
   return results;
 }

@@ -74,7 +74,8 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles) {
 
 std::vector<SurfelRecord>
 BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
-                  CellRegion const& region) {
+                  CellRegion const& region,
+                  SurfelTolerances const& tolerances) {
   std::vector<SurfelRecord> surfels;
   for (SurfaceTriangle const& triangle : triangles) {
     std::array<int, 3> first{};
@@ -113,7 +114,7 @@ BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
             voxel.upper[d] = voxel.lower[d] + region.cell_size[d];
           }
           ClippedSurfel geometry =
-              ClipTriangleToVoxel(triangle.geometry, voxel);
+              ClipTriangleToVoxel(triangle.geometry, voxel, tolerances);
           if (geometry.area > 0.0) {
             surfels.push_back({triangle.id, cell, std::move(geometry)});
           }

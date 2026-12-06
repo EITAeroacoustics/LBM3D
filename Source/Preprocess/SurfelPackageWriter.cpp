@@ -45,7 +45,8 @@ std::vector<LocalBox> LocalBoxes(amrex::BoxArray const& grid_boxes,
 std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers) {
+    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers,
+    SurfelTolerances const& tolerances) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
   if (boxes.empty()) {
@@ -53,13 +54,14 @@ std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
   }
   PreparedConvexSurface const fluid_surface(
       triangles,
-      {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
+      {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)},
+      tolerances);
   std::vector<SurfelBoxData> local_boxes(boxes.size());
   ParallelGeometry(boxes.size(), geometry_workers, [&](std::size_t position) {
     CellRegion const& region = boxes[position].region;
-    auto surfels = BuildLocalSurfels(triangles, region);
-    auto plan =
-        BuildDirectionalSurfels(surfels, region.domain_lower, region.cell_size);
+    auto surfels = BuildLocalSurfels(triangles, region, tolerances);
+    auto plan = BuildDirectionalSurfels(surfels, region.domain_lower,
+                                        region.cell_size, tolerances);
     auto fluid_cells = fluid_surface.BuildCells(region);
     SurfelBoxData box_data{boxes[position].id, {}, {}};
     box_data.fluid_cells.reserve(fluid_cells.size());
@@ -92,7 +94,8 @@ std::vector<SurfelBoxData> BuildConvexFluidBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
     std::vector<SurfaceTriangle> const& triangles,
-    amrex::BoxArray const& covered_by_child, unsigned geometry_workers) {
+    amrex::BoxArray const& covered_by_child, unsigned geometry_workers,
+    SurfelTolerances const& tolerances) {
   ValidateClosedSurface(triangles);
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
   if (boxes.empty()) {
@@ -100,7 +103,8 @@ std::vector<SurfelBoxData> BuildConvexFluidBoxData(
   }
   PreparedConvexSurface const fluid_surface(
       triangles,
-      {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
+      {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)},
+      tolerances);
   std::vector<SurfelBoxData> local_boxes;
   local_boxes.reserve(boxes.size());
   constexpr std::size_t batch_size = 8;

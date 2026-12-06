@@ -25,7 +25,8 @@ struct DirectionalSurfel {
 // volume when the full transport plan is assembled.
 std::vector<DirectionalSurfel>
 BuildDirectionalSurfels(std::vector<SurfelRecord> const& surfels,
-                        Point3 const& domain_lower, Point3 const& cell_size);
+                        Point3 const& domain_lower, Point3 const& cell_size,
+                        SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess
 

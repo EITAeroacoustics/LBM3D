@@ -16,7 +16,8 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
     std::vector<DirectionalSurfel> const& directions,
     Point3 const& domain_lower, Point3 const& cell_size,
     FluidCellMoment const& fluid_moment, ValidGridCell const& valid_cell,
-    std::uint64_t* roundoff_supports = nullptr);
+    std::uint64_t* roundoff_supports = nullptr,
+    SurfelTolerances const& tolerances = {});
 
 std::vector<ReflectedMomentJob>
 BuildReflectedMomentJobs(std::vector<SurfelRecord> const& surfels,
@@ -32,7 +33,8 @@ BuildReflectedTransportFragmentsFromMoments(
     std::vector<ReflectedMomentResult> const& moment_results,
     std::uint64_t* roundoff_supports = nullptr,
     std::uint64_t* swept_reference_fallbacks = nullptr,
-    std::uint64_t* target_reference_fallbacks = nullptr);
+    std::uint64_t* target_reference_fallbacks = nullptr,
+    SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess
 

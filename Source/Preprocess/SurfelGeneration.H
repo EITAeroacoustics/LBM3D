@@ -29,7 +29,8 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles);
 // (triangle_id, cell) identifies a surfel regardless of MPI rank mapping.
 std::vector<SurfelRecord>
 BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
-                  CellRegion const& region);
+                  CellRegion const& region,
+                  SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess
 

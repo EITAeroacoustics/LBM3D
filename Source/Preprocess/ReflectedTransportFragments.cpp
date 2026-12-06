@@ -17,7 +17,6 @@ namespace lbm3d::preprocess {
 namespace {
 
 using SurfelKey = std::pair<std::uint64_t, CellIndex>;
-constexpr double target_partition_relative_tolerance = 1.0e-10;
 
 std::string CellLabel(CellIndex const& cell) {
   return std::to_string(cell[0]) + "," + std::to_string(cell[1]) + "," +
@@ -130,7 +129,8 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
                std::uint64_t* roundoff_supports,
                std::vector<ReflectedMomentResult> const* moment_results,
                std::uint64_t* swept_reference_fallbacks,
-               std::uint64_t* target_reference_fallbacks) {
+               std::uint64_t* target_reference_fallbacks,
+               SurfelTolerances const& tolerances) {
   if (producer_box_id < 0 || !fluid_moment || !valid_cell) {
     throw std::invalid_argument(
         "Reflected transport fragments need a box and fluid geometry.");
@@ -143,9 +143,9 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
     }
     cell_volume *= cell_size[d];
   }
-  double const geometric_zero = 64.0 * std::numeric_limits<double>::epsilon() *
-                                std::numeric_limits<double>::epsilon() *
-                                cell_volume;
+  double const geometric_zero =
+      geometric_zero_epsilon_squared * std::numeric_limits<double>::epsilon() *
+      std::numeric_limits<double>::epsilon() * cell_volume;
   auto const direction_facets = MatchFacets(surfels, directions);
   bool const use_moment_results = moment_results != nullptr;
   std::vector<case_io::TransportSourceFragment> fragments;
@@ -169,8 +169,9 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
       bool reference_swept = use_reference;
       bool reference_targets = use_reference;
       if (!use_reference) {
-        double const threshold =
-            256.0 * std::numeric_limits<double>::epsilon() * cell_volume;
+        double const threshold = moment_reference_guard_ulps *
+                                 std::numeric_limits<double>::epsilon() *
+                                 cell_volume;
         reference_swept = moment_result->swept_volume <= threshold;
         for (double const volume : moment_result->target_volume) {
           reference_targets =
@@ -178,11 +179,13 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
         }
       }
       if (!use_reference) {
-        double const swept_tolerance =
-            4096.0 * std::numeric_limits<double>::epsilon() * expected.volume;
-        double const target_tolerance = std::max(
-            target_partition_relative_tolerance * expected.volume,
-            16.0 * std::numeric_limits<double>::epsilon() * cell_volume);
+        double const swept_tolerance = swept_partition_guard_ulps *
+                                       std::numeric_limits<double>::epsilon() *
+                                       expected.volume;
+        double const target_tolerance =
+            std::max(tolerances.target_partition_fraction * expected.volume,
+                     target_partition_guard_ulps *
+                         std::numeric_limits<double>::epsilon() * cell_volume);
         double target_volume = 0.0;
         Point3 target_first{};
         for (int target = 0; target < 9; ++target) {
@@ -224,7 +227,7 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
       }
       SweptVolumeMoments swept;
       if (reference_swept) {
-        swept = SweptSurfelVoxelMoments(facet, sweep, source_box);
+        swept = SweptSurfelVoxelMoments(facet, sweep, source_box, tolerances);
       } else {
         swept.volume = moment_result->swept_volume;
         for (int d = 0; d < 3; ++d) {
@@ -256,7 +259,9 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
       }
       CheckPartition(swept_moment, expected, cell_size, source, q,
                      direction.triangle_id, "swept",
-                     4096.0 * std::numeric_limits<double>::epsilon(), 0.0);
+                     swept_partition_guard_ulps *
+                         std::numeric_limits<double>::epsilon(),
+                     0.0);
       CellIndex const direct_target{source[0] + d3q19::cx[q],
                                     source[1] + d3q19::cy[q],
                                     source[2] + d3q19::cz[q]};
@@ -286,7 +291,7 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
             if (reference_targets) {
               moment = ReflectedSurfelVoxelMoment(
                   facet, sweep, source_box,
-                  CellBox(target, domain_lower, cell_size));
+                  CellBox(target, domain_lower, cell_size), tolerances);
             } else {
               moment.volume = moment_result->target_volume[target_index];
               for (int d = 0; d < 3; ++d) {
@@ -321,7 +326,8 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
       }
       CheckPartition(partition, expected, cell_size, source, q,
                      direction.triangle_id, "target partition",
-                     target_partition_relative_tolerance, 16.0);
+                     tolerances.target_partition_fraction,
+                     target_partition_guard_ulps);
       fragments.push_back(std::move(fragment));
     }
   }
@@ -375,10 +381,10 @@ std::vector<case_io::TransportSourceFragment> BuildReflectedTransportFragments(
     std::vector<DirectionalSurfel> const& directions,
     Point3 const& domain_lower, Point3 const& cell_size,
     FluidCellMoment const& fluid_moment, ValidGridCell const& valid_cell,
-    std::uint64_t* roundoff_supports) {
+    std::uint64_t* roundoff_supports, SurfelTolerances const& tolerances) {
   return BuildFragments(producer_box_id, surfels, directions, domain_lower,
                         cell_size, fluid_moment, valid_cell, roundoff_supports,
-                        nullptr, nullptr, nullptr);
+                        nullptr, nullptr, nullptr, tolerances);
 }
 
 std::vector<case_io::TransportSourceFragment>
@@ -389,7 +395,8 @@ BuildReflectedTransportFragmentsFromMoments(
     FluidCellMoment const& fluid_moment, ValidGridCell const& valid_cell,
     std::vector<ReflectedMomentResult> const& moment_results,
     std::uint64_t* roundoff_supports, std::uint64_t* swept_reference_fallbacks,
-    std::uint64_t* target_reference_fallbacks) {
+    std::uint64_t* target_reference_fallbacks,
+    SurfelTolerances const& tolerances) {
   std::size_t expected_results = 0;
   for (DirectionalSurfel const& direction : directions) {
     expected_results += direction.supports.size();
@@ -401,7 +408,7 @@ BuildReflectedTransportFragmentsFromMoments(
   return BuildFragments(producer_box_id, surfels, directions, domain_lower,
                         cell_size, fluid_moment, valid_cell, roundoff_supports,
                         &moment_results, swept_reference_fallbacks,
-                        target_reference_fallbacks);
+                        target_reference_fallbacks, tolerances);
 }
 
 } // namespace lbm3d::preprocess

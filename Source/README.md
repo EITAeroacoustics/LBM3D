@@ -11,7 +11,7 @@
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Solver/run.cpp`、`Solver/RunRefinedPackage.*`、`Solver/RunDiagnostics.*`、`CompositeMetrics.*`、`StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出单层或复合诊断 |
 | `Preprocess/preprocess.cpp`、`UniformCase.*`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
-| `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*`、`ReflectedTransportWriter.*`、`ReflectedMoments.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心；V13 分批生成反射目标矩，OpenMP 并行几何和矩计算；受固体影响的流体格只路由到相邻块所属的 rank，随后生成源列、目标行与梯度重构计划。非凸闭合曲面的单体素体积矩仍为独立 CPU 原型 |
+| `Preprocess/SurfelTolerances.H`、`SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*`、`ReflectedTransportWriter.*`、`ReflectedMoments.*` | 集中定义 Surfel 几何容差及 FP64 舍入护栏；按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心；V13 分批生成反射目标矩，OpenMP 并行几何和矩计算；受固体影响的流体格只路由到相邻块所属的 rank，随后生成源列、目标行与梯度重构计划。非凸闭合曲面的单体素体积矩仍为独立 CPU 原型 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
 | `CaseIO/CasePackage.*`、`SurfelPackage.*`、`ReflectedTransportPackage.*` | 案例包格式、初始宏观场、静态 Surfel 与 V13 反射输运计划的分布式读写，以及包内几何和推荐映射的解释 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
@@ -156,6 +156,8 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 ```
 
 自定义前处理案例调用 `InitialMacroWriter::Fill` 时，逐格回调由本 rank 的多个 OpenMP 主机线程共享调用；回调应只读、线程安全、对同一格点返回确定结果，并声明 `noexcept`。接口在编译期检查只读调用和 `noexcept`，避免异常越过 OpenMP 并行区域。
+
+Surfel 前处理可从输入文件分别读取 `surfel.clipping_fraction`、`surfel.area_fraction`、`surfel.grazing_fraction`、`surfel.fluid_zero_fraction` 和 `surfel.target_partition_fraction`；未设置时依次采用 `1e-12`、`1e-12`、`1e-12`、`1e-12`、`1e-10`。它们分别控制格宽尺度的几何裁剪、格面面积尺度的小面片剔除、近切向方向筛选、格体积尺度的近零流体分类，以及反射目标分配相对体积检查；输入须为有限正数，其中裁剪与近零流体比例小于 `0.5`，其余比例小于 `1`。前处理在日志中输出实际采用的值；改变参数须重新生成案例包。以 FP64 机器精度定义的舍入护栏和案例包完整性检查是固定数值契约，集中使用有名称的常量，不作为案例调参项。
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `lbm3d`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，输出终态稀疏宏观量，分层时取最细有效层。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～60 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。这些操作集中在应用层 `RunDiagnostics`，`Driver` 与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 

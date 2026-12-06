@@ -11,7 +11,8 @@ namespace lbm3d::preprocess {
 
 std::vector<DirectionalSurfel>
 BuildDirectionalSurfels(std::vector<SurfelRecord> const& surfels,
-                        Point3 const& domain_lower, Point3 const& cell_size) {
+                        Point3 const& domain_lower, Point3 const& cell_size,
+                        SurfelTolerances const& tolerances) {
   std::vector<DirectionalSurfel> plan;
   for (SurfelRecord const& surfel : surfels) {
     for (int q = 1; q < d3q19::ndir; ++q) {
@@ -25,7 +26,7 @@ BuildDirectionalSurfels(std::vector<SurfelRecord> const& surfels,
         approach += sweep[d] * surfel.geometry.normal[d];
         sweep_squared += sweep[d] * sweep[d];
       }
-      if (approach <= 1.0e-12 * std::sqrt(sweep_squared)) {
+      if (approach <= tolerances.grazing_fraction * std::sqrt(sweep_squared)) {
         continue;
       }
       DirectionalSurfel directional{surfel.triangle_id,
@@ -51,8 +52,8 @@ BuildDirectionalSurfels(std::vector<SurfelRecord> const& surfels,
               voxel.lower[d] = domain_lower[d] + cell[d] * cell_size[d];
               voxel.upper[d] = voxel.lower[d] + cell_size[d];
             }
-            VolumeMoment const moment =
-                SweptSurfelVoxelMoment(surfel.geometry, sweep, voxel);
+            VolumeMoment const moment = SweptSurfelVoxelMoment(
+                surfel.geometry, sweep, voxel, tolerances);
             if (moment.volume > 0.0) {
               directional.supports.push_back({cell, moment});
             }

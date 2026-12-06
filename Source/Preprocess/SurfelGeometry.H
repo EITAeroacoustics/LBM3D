@@ -2,6 +2,7 @@
 #define LBM3D_PREPROCESS_SURFEL_GEOMETRY_H_
 
 #include "SurfelTypes.H"
+#include "SurfelTolerances.H"
 
 #include <vector>
 
@@ -43,37 +44,44 @@ struct SweptVolumeMoments {
 // voxel on the face's upper side. A zero-area intersection has an empty
 // vertex list; callers check the original surface's validity separately.
 ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
-                                  VoxelBox const& voxel);
+                                  VoxelBox const& voxel,
+                                  SurfelTolerances const& tolerances = {});
 
 // Volume shared by a fluid-side swept Surfel prism and a target voxel. The
 // sweep is -c_q*dt for particles approaching the surface along c_q.
 double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
-                               VoxelBox const& voxel);
+                               VoxelBox const& voxel,
+                               SurfelTolerances const& tolerances = {});
 VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
-                                    Point3 const& sweep, VoxelBox const& voxel);
+                                    Point3 const& sweep, VoxelBox const& voxel,
+                                    SurfelTolerances const& tolerances = {});
 // Volume and first moment over the source support, where
 // r = position - source_voxel.lower. Its centroid is source_voxel.lower plus
 // first_moment / volume. The six second-moment entries integrate
 // (position - support_centroid)(position - support_centroid)^T. This centered
 // form retains accuracy for very thin supports.
-SweptVolumeMoments SweptSurfelVoxelMoments(ClippedSurfel const& surfel,
-                                           Point3 const& sweep,
-                                           VoxelBox const& source_voxel);
+SweptVolumeMoments
+SweptSurfelVoxelMoments(ClippedSurfel const& surfel, Point3 const& sweep,
+                        VoxelBox const& source_voxel,
+                        SurfelTolerances const& tolerances = {});
 
 // Source-space volume and centroid of the swept overlap whose reflected
 // endpoints lie in target_voxel. The sweep is -c_q*dt; target cells partition
 // SweptSurfelVoxelMoment for a planar facet.
-VolumeMoment ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel,
-                                        Point3 const& sweep,
-                                        VoxelBox const& source_voxel,
-                                        VoxelBox const& target_voxel);
+VolumeMoment
+ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel, Point3 const& sweep,
+                           VoxelBox const& source_voxel,
+                           VoxelBox const& target_voxel,
+                           SurfelTolerances const& tolerances = {});
 
 // Intersection volume for a closed, consistently outward-oriented convex
 // triangle mesh. General nonconvex solids require a separate method.
 double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
-                              VoxelBox const& voxel);
+                              VoxelBox const& voxel,
+                              SurfelTolerances const& tolerances = {});
 VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
-                                    VoxelBox const& voxel);
+                                    VoxelBox const& voxel,
+                                    SurfelTolerances const& tolerances = {});
 // Integrate the fluid complement directly. Subtracting a nearly full solid
 // moment from the voxel moment loses the centroid of a thin fluid cut cell.
 VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
@@ -83,8 +91,8 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
 // intersection moment is the signed sum of tetrahedra from origin to each
 // triangle. Choose origin near the object to limit cancellation.
 VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
-                                    VoxelBox const& voxel,
-                                    Point3 const& origin);
+                                    VoxelBox const& voxel, Point3 const& origin,
+                                    SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess
 

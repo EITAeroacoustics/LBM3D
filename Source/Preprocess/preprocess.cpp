@@ -23,11 +23,14 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <iomanip>
 #include <istream>
 #include <limits>
 #include <numeric>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -116,6 +119,41 @@ void FillInitialMacros(amrex::MultiFab& macros, amrex::Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       writer.IsFilled(),
       "Case must fill every initial macro field exactly once.");
+}
+
+void CheckSurfelTolerance(char const* name, double value, double upper_bound) {
+  if (!(std::isfinite(value) && value > 0.0 && value < upper_bound)) {
+    amrex::Abort(std::string("surfel.") + name + " must be finite and in (0, " +
+                 std::to_string(upper_bound) + ").");
+  }
+}
+
+lbm3d::preprocess::SurfelTolerances ReadSurfelTolerances() {
+  lbm3d::preprocess::SurfelTolerances tolerances;
+  amrex::ParmParse surfel_pp("surfel");
+  surfel_pp.query("clipping_fraction", tolerances.clipping_fraction);
+  surfel_pp.query("area_fraction", tolerances.area_fraction);
+  surfel_pp.query("grazing_fraction", tolerances.grazing_fraction);
+  surfel_pp.query("fluid_zero_fraction", tolerances.fluid_zero_fraction);
+  surfel_pp.query("target_partition_fraction",
+                  tolerances.target_partition_fraction);
+  CheckSurfelTolerance("clipping_fraction", tolerances.clipping_fraction, 0.5);
+  CheckSurfelTolerance("area_fraction", tolerances.area_fraction, 1.0);
+  CheckSurfelTolerance("grazing_fraction", tolerances.grazing_fraction, 1.0);
+  CheckSurfelTolerance("fluid_zero_fraction", tolerances.fluid_zero_fraction,
+                       0.5);
+  CheckSurfelTolerance("target_partition_fraction",
+                       tolerances.target_partition_fraction, 1.0);
+  std::ostringstream message;
+  message << std::setprecision(17) << "SURFEL_TOLERANCES clipping_fraction="
+          << tolerances.clipping_fraction
+          << " area_fraction=" << tolerances.area_fraction
+          << " grazing_fraction=" << tolerances.grazing_fraction
+          << " fluid_zero_fraction=" << tolerances.fluid_zero_fraction
+          << " target_partition_fraction="
+          << tolerances.target_partition_fraction;
+  amrex::Print() << message.str() << '\n';
+  return tolerances;
 }
 
 std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
@@ -267,6 +305,9 @@ int main(int argc, char* argv[]) {
       amrex::Abort("case.kind supports uniform.");
 #endif
     }
+    auto const surfel_tolerances = preprocess_case.surface_triangles
+                                       ? ReadSurfelTolerances()
+                                       : lbm3d::preprocess::SurfelTolerances{};
     InitialGrid grid;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(grid.IsSingleLevel(),
                                      "Case packages support amr.max_level=0.");
@@ -365,7 +406,7 @@ int main(int argc, char* argv[]) {
           if (covered_by_child != nullptr) {
             return lbm3d::preprocess::BuildConvexFluidBoxData(
                 boxes, mapping, level_geometry, triangles, *covered_by_child,
-                geometry_workers);
+                geometry_workers, surfel_tolerances);
           }
           if (!sparse_layout) {
             ValidateSurfaceInsideFinestPatch(triangles, level_geometry,
@@ -373,7 +414,8 @@ int main(int argc, char* argv[]) {
                                              preprocess_case.boundary);
           }
           return lbm3d::preprocess::BuildConvexSurfelBoxData(
-              boxes, mapping, level_geometry, triangles, geometry_workers);
+              boxes, mapping, level_geometry, triangles, geometry_workers,
+              surfel_tolerances);
         };
       }
       lbm3d::RefinedTransportWrite write_transport;
@@ -387,7 +429,7 @@ int main(int argc, char* argv[]) {
               package_directory, level, boxes, mapping, level_geometry,
               grid.Geom(0), preprocess_case.boundary.inlet_sponge_width_cells,
               preprocess_case.boundary.outlet_sponge_width_cells, triangles,
-              geometry_workers);
+              geometry_workers, surfel_tolerances);
         };
       }
       lbm3d::WriteRefinedCasePackage(
@@ -408,7 +450,7 @@ int main(int argc, char* argv[]) {
         auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
         auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
             grid.Boxes(), grid.Mapping(), grid.Geom(0), triangles,
-            geometry_workers);
+            geometry_workers, surfel_tolerances);
         lbm3d::WriteSurfelCasePackage(
             directory, grid.Geom(0), macro_field, preprocess_case.boundary,
             preprocess_case.uniform_body_force, grid.blockingFactor(0),

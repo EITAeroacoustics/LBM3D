@@ -1,6 +1,8 @@
 #ifndef LBM3D_PREPROCESS_REFLECTED_MOMENTS_H_
 #define LBM3D_PREPROCESS_REFLECTED_MOMENTS_H_
 
+#include "SurfelTolerances.H"
+
 #include <vector>
 
 namespace lbm3d::preprocess {
@@ -27,7 +29,8 @@ struct ReflectedMomentResult {
 // Results are ordered like the D3Q19 target loops in
 // ReflectedTransportFragments.
 std::vector<ReflectedMomentResult>
-EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs);
+EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs,
+                         SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess
 

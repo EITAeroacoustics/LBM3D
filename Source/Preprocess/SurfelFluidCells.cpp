@@ -26,11 +26,12 @@ struct Plane {
 };
 
 std::vector<Plane> SurfacePlanes(std::vector<SurfaceTriangle> const& surface,
-                                 Point3 const& cell_size) {
+                                 Point3 const& cell_size,
+                                 SurfelTolerances const& tolerances) {
   std::vector<Plane> planes;
   planes.reserve(surface.size());
-  double const tolerance =
-      1.0e-12 * std::max({cell_size[0], cell_size[1], cell_size[2]});
+  double const tolerance = tolerances.clipping_fraction *
+                           std::max({cell_size[0], cell_size[1], cell_size[2]});
   for (SurfaceTriangle const& triangle : surface) {
     Point3 const& a = triangle.geometry.vertices[0];
     Point3 const& b = triangle.geometry.vertices[1];
@@ -64,9 +65,10 @@ double InteriorRadiusSquared(Point3 const& center, Point3 const& surface_lower,
     clearance = std::min(clearance, distance);
   }
   // Stay well away from every face so rounding cannot change a cut cell.
-  double const guard =
-      128.0 * std::numeric_limits<double>::epsilon() * coordinate_scale;
-  double const radius = 0.99 * (clearance - guard);
+  double const guard = surface_radius_guard_ulps *
+                       std::numeric_limits<double>::epsilon() *
+                       coordinate_scale;
+  double const radius = interior_radius_retention * (clearance - guard);
   return std::isfinite(radius) && radius > 0.0 ? radius * radius : 0.0;
 }
 
@@ -126,17 +128,20 @@ struct PreparedConvexSurface::Data {
   double outer_radius_squared = 0.0;
   double interior_radius_squared = 0.0;
   double cell_volume = 0.0;
+  SurfelTolerances tolerances;
   std::vector<Plane> planes;
   std::vector<Triangle> triangles;
 };
 
 PreparedConvexSurface::PreparedConvexSurface(
-    std::vector<SurfaceTriangle> const& surface, Point3 const& cell_size) {
+    std::vector<SurfaceTriangle> const& surface, Point3 const& cell_size,
+    SurfelTolerances const& tolerances) {
   if (surface.empty()) {
     return;
   }
   auto prepared = std::make_unique<Data>();
   prepared->cell_size = cell_size;
+  prepared->tolerances = tolerances;
   std::vector<SurfaceTriangle> ordered_surface = surface;
   std::sort(ordered_surface.begin(), ordered_surface.end(),
             [](SurfaceTriangle const& a, SurfaceTriangle const& b) {
@@ -185,11 +190,12 @@ PreparedConvexSurface::PreparedConvexSurface(
       outer_radius_squared = std::max(outer_radius_squared, distance_squared);
     }
   }
-  double const outer_radius =
-      std::sqrt(outer_radius_squared) +
-      128.0 * std::numeric_limits<double>::epsilon() * coordinate_scale;
+  double const outer_radius = std::sqrt(outer_radius_squared) +
+                              surface_radius_guard_ulps *
+                                  std::numeric_limits<double>::epsilon() *
+                                  coordinate_scale;
   prepared->outer_radius_squared = outer_radius * outer_radius;
-  prepared->planes = SurfacePlanes(ordered_surface, cell_size);
+  prepared->planes = SurfacePlanes(ordered_surface, cell_size, tolerances);
   prepared->interior_radius_squared = InteriorRadiusSquared(
       center, surface_lower, surface_upper, prepared->planes);
   prepared->triangles.reserve(ordered_surface.size());
@@ -257,16 +263,18 @@ PreparedConvexSurface::BuildCells(CellRegion const& region) const {
             ConvexFluidVoxelMoment(prepared.triangles, voxel);
         if (fluid.volume >
             prepared.cell_volume *
-                (1.0 + 64.0 * std::numeric_limits<double>::epsilon())) {
+                (1.0 + fluid_volume_guard_ulps *
+                           std::numeric_limits<double>::epsilon())) {
           throw std::runtime_error(
               "Fluid volume exceeds its cut-cell voxel volume.");
         }
         // Preserve the existing geometric resolution at both volume extremes.
         if (prepared.cell_volume - fluid.volume <=
-            fluid_zero_cutoff_fraction * prepared.cell_volume) {
+            prepared.tolerances.fluid_zero_fraction * prepared.cell_volume) {
           continue;
         }
-        if (fluid.volume <= fluid_zero_cutoff_fraction * prepared.cell_volume) {
+        if (fluid.volume <=
+            prepared.tolerances.fluid_zero_fraction * prepared.cell_volume) {
           cells.push_back({index, 0.0, {}});
           continue;
         }

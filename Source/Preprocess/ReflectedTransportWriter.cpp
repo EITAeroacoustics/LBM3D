@@ -289,7 +289,8 @@ void WriteConvexReflectedTransportBoxes(
     amrex::DistributionMapping const& finest_mapping,
     amrex::Geometry const& geometry, amrex::Geometry const& coarse_geometry,
     int inlet_sponge_width_cells, int outlet_sponge_width_cells,
-    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers) {
+    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers,
+    SurfelTolerances const& tolerances) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level > 0 && inlet_sponge_width_cells >= 0 &&
           outlet_sponge_width_cells >= 0 && !triangles.empty(),
@@ -365,10 +366,10 @@ void WriteConvexReflectedTransportBoxes(
                 MakeRegion(finest_boxes[owned_boxes[first + offset]], geometry);
             double const surfel_start = amrex::second();
             BoxGeometry& prepared = box_geometry[offset];
-            prepared.surfels = BuildLocalSurfels(triangles, region);
+            prepared.surfels = BuildLocalSurfels(triangles, region, tolerances);
             double const direction_start = amrex::second();
             prepared.directions = BuildDirectionalSurfels(
-                prepared.surfels, domain_lower, cell_size);
+                prepared.surfels, domain_lower, cell_size, tolerances);
             prepared.jobs = BuildReflectedMomentJobs(
                 prepared.surfels, prepared.directions, domain_lower, cell_size);
             prepared.surfel_seconds = direction_start - surfel_start;
@@ -376,7 +377,7 @@ void WriteConvexReflectedTransportBoxes(
           });
       for (BoxGeometry& prepared : box_geometry) {
         double const evaluation_start = amrex::second();
-        prepared.results = EvaluateReflectedMoments(prepared.jobs);
+        prepared.results = EvaluateReflectedMoments(prepared.jobs, tolerances);
         prepared.evaluation_seconds = amrex::second() - evaluation_start;
         std::vector<ReflectedMomentJob>().swap(prepared.jobs);
       }
@@ -404,7 +405,7 @@ void WriteConvexReflectedTransportBoxes(
             box_geometry[offset].directions, domain_lower, cell_size, fluid_at,
             valid_cell, box_geometry[offset].results, &packed.roundoff_supports,
             &packed.swept_reference_fallbacks,
-            &packed.target_reference_fallbacks);
+            &packed.target_reference_fallbacks, tolerances);
         // Packing only needs the completed fragments, not their geometry
         // inputs.
         std::vector<SurfelRecord>().swap(box_geometry[offset].surfels);
@@ -463,7 +464,8 @@ void WriteConvexReflectedTransportBoxes(
     if (total_roundoff_supports > 0) {
       amrex::Print() << "V13 geometric-zero swept supports="
                      << total_roundoff_supports
-                     << " (volume <= 64*epsilon^2*cell_volume)\n";
+                     << " (volume <= " << geometric_zero_epsilon_squared
+                     << "*epsilon^2*cell_volume)\n";
     }
     std::uint64_t fallback_counts[2]{local_swept_reference_fallbacks,
                                      local_target_reference_fallbacks};
@@ -624,7 +626,7 @@ void WriteConvexReflectedTransportBoxes(
       zero_neighbors.size(), geometry_workers, [&](std::size_t position) {
         CellIndex const& neighbor = zero_neighbors[position];
         if (ConvexFluidVoxelMoment(mesh, CellBox(neighbor, fine_region))
-                .volume > fluid_zero_cutoff_fraction * cell_volume) {
+                .volume > tolerances.fluid_zero_fraction * cell_volume) {
           throw std::runtime_error(
               "V13 gradient neighborhood has a positive thin-fluid cell " +
               std::to_string(neighbor[0]) + "," + std::to_string(neighbor[1]) +
