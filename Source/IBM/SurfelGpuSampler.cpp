@@ -31,15 +31,29 @@ void LaunchSamples(amrex::Array4<Population const> const& stored,
   });
 }
 
-void LaunchDensities(amrex::Array4<Population const> const& stored,
-                     PhysicalPopulationReader const& physical,
-                     SurfelRequest const* requests, SurfelSample* values,
-                     int count) {
+void LaunchMoments(amrex::Array4<Population const> const& stored,
+                   PhysicalPopulationReader const& physical,
+                   SurfelRequest const* requests, SurfelSample* values,
+                   int count) {
   amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
     auto const& cell = requests[index].source_cell;
     auto const moments =
         physical.ReadMoments(stored, cell[0], cell[1], cell[2]);
     values[index] = {0.0, moments.rho, {moments.ux, moments.uy, moments.uz}};
+  });
+}
+
+void LaunchDensities(amrex::Array4<Population const> const& stored,
+                     PhysicalPopulationReader const& physical,
+                     SurfelRequest const* requests, double* densities,
+                     int count) {
+  amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
+    auto const& cell = requests[index].source_cell;
+    amrex::Real rho = 0.0;
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      rho += physical.Read(stored, cell[0], cell[1], cell[2], q);
+    }
+    densities[index] = rho;
   });
 }
 
@@ -78,8 +92,6 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
     }
   }
   m_device_requests.resize(ordered.size());
-  m_device_samples.resize(ordered.size());
-  m_host_samples.resize(ordered.size());
   if (!ordered.empty()) {
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
                      m_device_requests.begin());
@@ -92,6 +104,8 @@ void SurfelGpuSampler::Sample(PhysicalPopulationReader const& physical,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       values.size() == m_original_positions.size(),
       "Surfel GPU sampler output size must match its request plan.");
+  m_device_samples.resize(values.size());
+  m_host_samples.resize(values.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     BoxBatch const batch = m_batches[mfi.index()];
     if (batch.count == 0) {
@@ -123,14 +137,16 @@ void SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       values.size() == m_original_positions.size(),
       "Surfel moment sample count must match its request plan.");
+  m_device_samples.resize(values.size());
+  m_host_samples.resize(values.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     BoxBatch const batch = m_batches[mfi.index()];
     if (batch.count == 0) {
       continue;
     }
     auto const stored = m_distribution[mfi].const_array();
-    LaunchDensities(stored, physical, m_device_requests.data() + batch.offset,
-                    m_device_samples.data() + batch.offset, batch.count);
+    LaunchMoments(stored, physical, m_device_requests.data() + batch.offset,
+                  m_device_samples.data() + batch.offset, batch.count);
   }
   if (!values.empty()) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
@@ -147,6 +163,8 @@ void SurfelGpuSampler::SampleDensity(PhysicalPopulationReader const& physical,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       densities.size() == m_original_positions.size(),
       "Surfel density sample count must match its request plan.");
+  m_device_densities.resize(densities.size());
+  m_host_densities.resize(densities.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     BoxBatch const batch = m_batches[mfi.index()];
     if (batch.count == 0) {
@@ -154,14 +172,14 @@ void SurfelGpuSampler::SampleDensity(PhysicalPopulationReader const& physical,
     }
     auto const stored = m_distribution[mfi].const_array();
     LaunchDensities(stored, physical, m_device_requests.data() + batch.offset,
-                    m_device_samples.data() + batch.offset, batch.count);
+                    m_device_densities.data() + batch.offset, batch.count);
   }
   if (!densities.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
-                     m_device_samples.end(), m_host_samples.begin());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_densities.begin(),
+                     m_device_densities.end(), m_host_densities.begin());
     amrex::Gpu::streamSynchronizeAll();
     for (int index = 0; index < m_original_positions.size(); ++index) {
-      densities[m_original_positions[index]] = m_host_samples[index].rho;
+      densities[m_original_positions[index]] = m_host_densities[index];
     }
   }
 }

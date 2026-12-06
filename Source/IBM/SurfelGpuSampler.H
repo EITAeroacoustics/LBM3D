@@ -43,6 +43,8 @@ private:
   amrex::Gpu::DeviceVector<SurfelRequest> m_device_requests;
   amrex::Gpu::DeviceVector<SurfelSample> m_device_samples;
   amrex::Gpu::PinnedVector<SurfelSample> m_host_samples;
+  amrex::Gpu::DeviceVector<double> m_device_densities;
+  amrex::Gpu::PinnedVector<double> m_host_densities;
 };
 
 } // namespace lbm3d::ibm
