@@ -196,6 +196,12 @@ def main() -> None:
             hosts[str(rank)] = host_path.read_text().strip()
         if rss_path.exists():
             maxrss_kib[str(rank)] = int(rss_path.read_text().strip())
+    node_rank_rss_upper_kib = {}
+    for rank, host in hosts.items():
+        if rank in maxrss_kib:
+            node_rank_rss_upper_kib[host] = (
+                node_rank_rss_upper_kib.get(host, 0) + maxrss_kib[rank]
+            )
     package = output / "package"
     complete = (package / "Complete").is_file()
     file_count, byte_count = package_size(package) if package.exists() else (0, 0)
@@ -238,6 +244,7 @@ def main() -> None:
         "hosts_by_rank": hosts,
         "preflight_hosts": preflight_hosts,
         "maxrss_kib_by_rank": maxrss_kib,
+        "node_rank_rss_upper_kib": node_rank_rss_upper_kib,
         "min_hosts": args.min_hosts,
         "package_complete": complete,
         "package_files": file_count,
@@ -257,6 +264,7 @@ def main() -> None:
                     "wall_seconds",
                     "hosts_by_rank",
                     "maxrss_kib_by_rank",
+                    "node_rank_rss_upper_kib",
                 )
             }
         )
