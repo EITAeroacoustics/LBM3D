@@ -51,6 +51,8 @@ V13 源片段合并在分组后释放输入数组，并在生成各源记录后�
 
 前处理对本 rank 所属的 Surfel 网格块并行写文件，默认每 rank 最多使用 4 个主机线程。`package.surfel_write_threads` 可设为 1 到本 rank 可用的几何工作线程数；设为 1 时顺序写入。这个参数只改变写盘调度，不进入案例包，也不改变块到 rank 映射；外部程序直接调用案例包库时默认顺序写入。共享文件系统上的线程数应以 `surfel_write` 阶段和完整前处理时间共同衡量。[单节点 1／2／4／8 线程试验](../Benchmarks/RefinedSphere3D/v13_preprocess_parallel_surfel_write_20261206.json)记录了目前的收益及适用范围。
 
+四分量初态通过 AMReX `VisMF` 并行写入。前处理可用 `package.vismf_noutfiles` 设置每层最多同时使用的数据文件数，必须为正数，实际值由 AMReX 限制在 MPI rank 数以内；未设置时沿用当前 AMReX 的默认值。前处理会打印实际值。该参数仅控制写盘文件并发，不写入案例包，也不改变求解器的读取映射；共享文件系统上应结合实际吞吐和元数据压力选择。
+
 Surfel 文件使用 64 KiB 主机缓冲和 `to_chars` 写入原有十进制文本格式。[同输入对照](../Benchmarks/RefinedSphere3D/v13_preprocess_surfel_text_writer_20261206.json)中，四 rank 的细球面 D48 两组完整运行分别由 85.33／85.79 秒降至 78.78／76.77 秒，各组 1,532 个包文件逐字节相同；最终源码复测为 76.37 秒。D192 的 Surfel 写入阶段缩短，但未测得完整运行提速。文件数仍随网格块数增长，跨节点共享文件系统吞吐尚未验收。
 
 V13 反射输运文件复用同一 64 KiB 十进制写入器，维持文件格式和先写临时文件再改名的完成语义。[D192 单组配对记录](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)中，四 rank 的写入阶段由 14.43 秒降至 3.92 秒，完整前处理由 66.52 秒降至 58.97 秒；两份 362 文件、约 5.60 GB 的案例包逐字节相同。该单组数据不代表稳定的端到端加速比，跨节点共享文件系统表现仍需验收。

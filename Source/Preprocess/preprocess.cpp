@@ -19,6 +19,7 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
+#include <AMReX_VisMF.H>
 
 #include <mpi.h>
 
@@ -275,6 +276,13 @@ int main(int argc, char* argv[]) {
     package_pp.get("path", directory);
     bool save_mapping = false;
     package_pp.query("save_mapping", save_mapping);
+    int vismf_noutfiles = amrex::VisMF::GetNOutFiles();
+    package_pp.query("vismf_noutfiles", vismf_noutfiles);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        vismf_noutfiles > 0, "package.vismf_noutfiles must be positive.");
+    amrex::VisMF::SetNOutFiles(vismf_noutfiles);
+    amrex::Print() << "CASE PACKAGE vismf_noutfiles="
+                   << amrex::VisMF::GetNOutFiles() << '\n';
     bool reflected_transport = false;
     package_pp.query("reflected_transport", reflected_transport);
     int surfel_write_threads = static_cast<int>(std::min(4u, geometry_workers));
