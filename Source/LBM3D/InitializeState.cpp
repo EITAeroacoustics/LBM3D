@@ -1,4 +1,5 @@
 #include "LBM3D.H"
+#include "AAWorkPlan.H"
 #include "HaloExchange.H"
 #include "InitialStateWriter.H"
 #include "OpenBoundary.H"
@@ -114,6 +115,7 @@ void LBM3D::InitData() {
     m_grid_layout = base_grid.Build();
   }
   DefineState();
+  m_aa_plan = std::make_unique<detail::AAWorkPlan>();
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout.reset();
   m_initialized = true;
@@ -188,8 +190,8 @@ void LBM3D::BuildAACellGroups() {
        ++local_box) {
     AppendAACellGroups(groups, boxes[local_indices[local_box]], local_box);
   }
-  UploadAACellGroups(groups, m_aa_cell_groups);
-  m_aa_groups_built = true;
+  UploadAACellGroups(groups, m_aa_plan->all_cells);
+  m_aa_plan->all_cells_built = true;
 }
 
 void LBM3D::BuildAARegionGroups(int interior_stream_count) {
@@ -210,14 +212,14 @@ void LBM3D::BuildAARegionGroups(int interior_stream_count) {
         AppendAACellGroups(stream_groups, box, local_box);
       }
     }
-    UploadAACellGroups(remote, m_aa_remote_groups[parity]);
-    auto& device_after = m_aa_after_groups[parity];
+    UploadAACellGroups(remote, m_aa_plan->remote_groups[parity]);
+    auto& device_after = m_aa_plan->after_groups[parity];
     device_after.resize(interior_stream_count);
     for (int stream = 0; stream < interior_stream_count; ++stream) {
       UploadAACellGroups(after[stream], device_after[stream]);
     }
   }
-  m_aa_region_groups_built = true;
+  m_aa_plan->region_groups_built = true;
 }
 
 } // namespace lbm3d

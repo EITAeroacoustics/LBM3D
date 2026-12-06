@@ -1,4 +1,5 @@
 #include "LBM3D.H"
+#include "AAWorkPlan.H"
 #include "HaloExchange.H"
 #include "OpenBoundary.H"
 #include "PhysicalPopulations.H"

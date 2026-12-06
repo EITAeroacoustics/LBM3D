@@ -1,4 +1,5 @@
 #include "LBM3D.H"
+#include "AAWorkPlan.H"
 #include "Collision.H"
 #include "HaloExchange.H"
 #include "OpenBoundary.H"
@@ -214,7 +215,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
       m_halo_exchange->HasRemoteExchange()) {
     int const interior_stream_count =
         Gpu::numGpuStreams() > 2 ? Gpu::numGpuStreams() - 2 : 1;
-    if (!m_aa_region_groups_built) {
+    if (!m_aa_plan->region_groups_built) {
       BuildAARegionGroups(interior_stream_count);
     }
     auto collide_region = [&](auto const& groups) {
@@ -224,7 +225,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     };
     int const parity = even ? 0 : 1;
     Gpu::Device::resetStreamIndex();
-    collide_region(m_aa_remote_groups[parity]);
+    collide_region(m_aa_plan->remote_groups[parity]);
     if (even) {
       m_halo_exchange->BeginFill();
     } else {
@@ -232,7 +233,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     }
     for (int stream = 0; stream < interior_stream_count; ++stream) {
       Gpu::Device::setStreamIndex(1 + stream);
-      collide_region(m_aa_after_groups[parity][stream]);
+      collide_region(m_aa_plan->after_groups[parity][stream]);
     }
     Gpu::Device::resetStreamIndex();
     m_halo_exchange->Finish(interior_stream_count);
@@ -240,11 +241,11 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     return;
   }
   bool const batched = correction != nullptr;
-  if (batched && !m_aa_groups_built) {
+  if (batched && !m_aa_plan->all_cells_built) {
     BuildAACellGroups();
   }
-  auto const* groups = m_aa_cell_groups.data();
-  amrex::Long const group_count = m_aa_cell_groups.size();
+  auto const* groups = m_aa_plan->all_cells.data();
+  amrex::Long const group_count = m_aa_plan->all_cells.size();
   launch_collision(batched, groups, group_count);
 
   if (correction && even) {

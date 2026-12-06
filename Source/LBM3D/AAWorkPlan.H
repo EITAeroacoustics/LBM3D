@@ -1,0 +1,37 @@
+#ifndef LBM3D_AA_WORK_PLAN_H_
+#define LBM3D_AA_WORK_PLAN_H_
+
+#include <AMReX_GpuContainers.H>
+
+#include <array>
+#include <vector>
+
+namespace lbm3d::detail {
+
+inline constexpr int aa_group_size = 128;
+
+// One GPU thread group in a local FAB. Full-box and Halo dependency groups
+// are constructed once for the active AA path.
+struct AACellGroup {
+  int local_box;
+  int first_cell;
+  int cell_count;
+  int lo_x;
+  int lo_y;
+  int lo_z;
+  int nx;
+  int ny;
+};
+
+struct AAWorkPlan {
+  amrex::Gpu::DeviceVector<AACellGroup> all_cells;
+  bool all_cells_built = false;
+  std::array<amrex::Gpu::DeviceVector<AACellGroup>, 2> remote_groups;
+  std::array<std::vector<amrex::Gpu::DeviceVector<AACellGroup>>, 2>
+      after_groups;
+  bool region_groups_built = false;
+};
+
+} // namespace lbm3d::detail
+
+#endif

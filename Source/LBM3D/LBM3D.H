@@ -1,10 +1,8 @@
 #ifndef LBM3D_H_
 #define LBM3D_H_
 
-#include <array>
 #include <memory>
 #include <optional>
-#include <vector>
 
 #include <AMReX_AmrMesh.H>
 #include <AMReX_Geometry.H>
@@ -18,22 +16,7 @@
 namespace lbm3d {
 
 namespace detail {
-
-inline constexpr int aa_group_size = 128;
-
-// One GPU thread group in a local FAB. Full-box and Halo dependency groups
-// are constructed once for the active AA path.
-struct AACellGroup {
-  int local_box;
-  int first_cell;
-  int cell_count;
-  int lo_x;
-  int lo_y;
-  int lo_z;
-  int nx;
-  int ny;
-};
-
+struct AAWorkPlan;
 } // namespace detail
 
 class CoarseFineBoundary;
@@ -98,13 +81,7 @@ private:
   amrex::Real m_dt;
   amrex::Real m_tau;
   DistributionFab m_distribution;
-  amrex::Gpu::DeviceVector<detail::AACellGroup> m_aa_cell_groups;
-  bool m_aa_groups_built = false;
-  std::array<amrex::Gpu::DeviceVector<detail::AACellGroup>, 2>
-      m_aa_remote_groups;
-  std::array<std::vector<amrex::Gpu::DeviceVector<detail::AACellGroup>>, 2>
-      m_aa_after_groups;
-  bool m_aa_region_groups_built = false;
+  std::unique_ptr<detail::AAWorkPlan> m_aa_plan;
   amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;
   amrex::Gpu::DeviceVector<int> m_cx_device;
   amrex::Gpu::DeviceVector<int> m_cy_device;
