@@ -20,6 +20,7 @@
 #include <array>
 #include <iomanip>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -131,7 +132,7 @@ void RunRefinedPackage(std::string const& directory,
   for (int level = 0; level < level_count; ++level) {
     level_solvers.push_back(&driver.Level(level));
   }
-  auto print_ibm_mass = [&](char const* label) {
+  auto print_ibm_mass = [&](char const* label, double composite_mass) {
     auto const& finest = driver.Level(level_count - 1);
     double missing_mass;
     double missing_volume;
@@ -148,8 +149,7 @@ void RunRefinedPackage(std::string const& directory,
           finest.DistributionState(), finest.MakePhysicalPopulationReader());
       missing_volume = surfel_correction->MissingFluidVolume();
     }
-    double const fluid_mass =
-        diagnostics.CompositeMassAtStep(driver.Level(0).Step()) - missing_mass;
+    double const fluid_mass = composite_mass - missing_mass;
     double const fluid_volume = base_volume - missing_volume;
     amrex::Print() << std::setprecision(17) << label
                    << " step=" << driver.Level(0).Step()
@@ -179,15 +179,15 @@ void RunRefinedPackage(std::string const& directory,
   set_collect_loads(load_interval == 1);
   driver.Run(
       [&](RefinedDriver const&) {
+        std::optional<double> composite_mass;
         if (diagnostics.ObservesSteps()) {
-          diagnostics.AfterStep(level_solvers, driver.CoveredRegions());
+          composite_mass =
+              diagnostics.AfterStep(level_solvers, driver.CoveredRegions());
         }
         if (surfel_correction || reflected_correction) {
           int const step = driver.Level(0).Step();
-          int const metrics_interval = diagnostics.MetricsInterval();
-          if (metrics_interval > 0 &&
-              (step == 1 || step % metrics_interval == 0)) {
-            print_ibm_mass("LBM_IBM_FLUID_MASS");
+          if (composite_mass) {
+            print_ibm_mass("LBM_IBM_FLUID_MASS", *composite_mass);
           }
           if (load_interval > 0 && step % load_interval == 0) {
             auto const local_force =
@@ -232,9 +232,10 @@ void RunRefinedPackage(std::string const& directory,
                 std::move(fluid_boxes_by_level), std::move(distributions),
                 std::move(cell_volumes));
       });
-  diagnostics.Finish(level_solvers, driver.CoveredRegions());
+  double const final_composite_mass =
+      diagnostics.Finish(level_solvers, driver.CoveredRegions());
   if (surfel_correction || reflected_correction) {
-    print_ibm_mass("LBM_IBM_MASS");
+    print_ibm_mass("LBM_IBM_MASS", final_composite_mass);
   }
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   std::ostringstream step_counts;

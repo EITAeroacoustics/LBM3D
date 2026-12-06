@@ -40,17 +40,18 @@ public:
   void AfterStep(LBM3D const& solver);
   void Finish(LBM3D const& solver);
   void ValidateRefinedOptions() const;
-  void AfterStep(std::vector<LBM3D const*> const& levels,
-                 std::vector<amrex::BoxArray> const& covered_regions);
-  void Finish(std::vector<LBM3D const*> const& levels,
-              std::vector<amrex::BoxArray> const& covered_regions);
-  // Available after the composite metrics for this step have been printed.
-  double CompositeMassAtStep(int step) const;
+  // Return the composite mass only when this step emits metrics.
+  std::optional<double>
+  AfterStep(std::vector<LBM3D const*> const& levels,
+            std::vector<amrex::BoxArray> const& covered_regions);
+  // Return the final composite mass, reusing this step's metrics if available.
+  double Finish(std::vector<LBM3D const*> const& levels,
+                std::vector<amrex::BoxArray> const& covered_regions);
 
 private:
   void RecordTiming(int step, bool refined);
   void RequireCompletedTiming(int step) const;
-  void
+  double
   PrintCompositeMetrics(std::vector<LBM3D const*> const& levels,
                         std::vector<amrex::BoxArray> const& covered_regions);
   int m_metrics_interval = 0;

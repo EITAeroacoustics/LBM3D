@@ -187,15 +187,16 @@ void RunDiagnostics::ValidateRefinedOptions() const {
       "Refined sample planes require lbm3d.sample_plane_position.");
 }
 
-void RunDiagnostics::AfterStep(
-    std::vector<LBM3D const*> const& levels,
-    std::vector<amrex::BoxArray> const& covered_regions) {
+std::optional<double>
+RunDiagnostics::AfterStep(std::vector<LBM3D const*> const& levels,
+                          std::vector<amrex::BoxArray> const& covered_regions) {
   int const step = levels.front()->Step();
   RecordTiming(step, true);
   if (m_metrics_interval > 0 && (step == 1 || step % m_metrics_interval == 0)) {
     ValidateCompositeLevels(levels, covered_regions);
-    PrintCompositeMetrics(levels, covered_regions);
+    return PrintCompositeMetrics(levels, covered_regions);
   }
+  return std::nullopt;
 }
 
 void RunDiagnostics::Finish(LBM3D const& solver) {
@@ -222,9 +223,9 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
 #endif
 }
 
-void RunDiagnostics::Finish(
-    std::vector<LBM3D const*> const& levels,
-    std::vector<amrex::BoxArray> const& covered_regions) {
+double
+RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
+                       std::vector<amrex::BoxArray> const& covered_regions) {
   if (levels.front()->Step() != m_last_metrics_step) {
     ValidateCompositeLevels(levels, covered_regions);
     PrintCompositeMetrics(levels, covered_regions);
@@ -237,9 +238,10 @@ void RunDiagnostics::Finish(
   if (!m_sample_points_input.empty()) {
     WriteSamplePoints(levels, m_sample_points_input, m_sample_points_output);
   }
+  return *m_last_composite_mass;
 }
 
-void RunDiagnostics::PrintCompositeMetrics(
+double RunDiagnostics::PrintCompositeMetrics(
     std::vector<LBM3D const*> const& levels,
     std::vector<amrex::BoxArray> const& covered_regions) {
   auto const moments = ComputeCompositeMoments(levels, covered_regions);
@@ -252,13 +254,7 @@ void RunDiagnostics::PrintCompositeMetrics(
                  << moments.momentum[1] << ',' << moments.momentum[2]
                  << " kinetic=" << moments.kinetic_energy << '\n';
   m_last_metrics_step = step;
-}
-
-double RunDiagnostics::CompositeMassAtStep(int step) const {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_last_metrics_step == step && m_last_composite_mass.has_value(),
-      "Composite mass must be read after this step's metrics are computed.");
-  return *m_last_composite_mass;
+  return moments.mass;
 }
 
 } // namespace lbm3d
