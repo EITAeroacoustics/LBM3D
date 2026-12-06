@@ -283,17 +283,14 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     return;
   }
 
-  std::vector<amrex::Real> values(4 * points.size());
-  std::vector<bool> seen(points.size(), false);
+  std::vector<int> gathered_index(points.size(), -1);
   for (int index = 0; index < gathered_positions.size(); ++index) {
     int const position = gathered_positions[index];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        position >= 0 && position < points.size() && !seen[position],
+        position >= 0 && position < points.size() &&
+            gathered_index[position] < 0,
         "Sample point has a duplicate or missing owner.");
-    seen[position] = true;
-    for (int component = 0; component < 4; ++component) {
-      values[4 * position + component] = gathered_values[4 * index + component];
-    }
+    gathered_index[position] = index;
   }
 
   std::ofstream output(output_path);
@@ -302,8 +299,8 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
   output << "point,x,y,z,level,i,j,k,cell_x,cell_y,cell_z,rho,ux,uy,uz\n"
          << std::setprecision(17);
   for (int position = 0; position < points.size(); ++position) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(seen[position],
-                                     "Sample point has no owner.");
+    int const index = gathered_index[position];
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(index >= 0, "Sample point has no owner.");
     auto const& point = points[position];
     auto const& geometry = levels[point.level]->DomainGeometry();
     output << position;
@@ -322,7 +319,7 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
                         geometry.CellSize(axis);
     }
     for (int component = 0; component < 4; ++component) {
-      output << ',' << values[4 * position + component];
+      output << ',' << gathered_values[4 * index + component];
     }
     output << '\n';
   }
