@@ -23,7 +23,7 @@ RADIUS = 6.0
 FINE_WIDTH = 0.125
 GUARD_CELLS = 2
 ANALYTIC_BLOCK_EDGE = 4
-# Match Source/LBM3D/D3Q19.H for direct targets and predecessors.
+# Match Source/Case/D3Q19.H for direct targets and predecessors.
 D3Q19_DIRECTIONS = (
     (0, 0, 0),
     (1, 0, 0),

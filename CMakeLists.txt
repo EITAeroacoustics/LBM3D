@@ -43,11 +43,10 @@ target_include_directories(lbm3d_caseio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
-target_include_directories(lbm3d_caseio PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
 set(lbm3d_caseio_headers
     Source/Case/CaseData.H
+    Source/Case/D3Q19.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/SurfelPackage.H
     Source/CaseIO/ReflectedTransportPackage.H)
@@ -151,7 +150,6 @@ install(FILES
     Source/Solver/SolverParameters.H
     Source/LBM3D/BodyForce.H
     Source/LBM3D/Collision.H
-    Source/LBM3D/D3Q19.H
     Source/LBM3D/Distribution.H
     Source/LBM3D/Equilibrium.H
     Source/LBM3D/GridLayout.H
@@ -247,7 +245,7 @@ add_executable(lbm3d_volumetric_transfer_contract EXCLUDE_FROM_ALL
     Tests/Core/volumetric_transfer_contract.cpp)
 target_link_libraries(lbm3d_volumetric_transfer_contract PRIVATE AMReX::amrex_3d)
 target_include_directories(lbm3d_volumetric_transfer_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_volumetric_transfer_contract)
 
