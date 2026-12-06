@@ -170,7 +170,7 @@ void RefinedDriver::AdvanceLevel(int level,
     return;
   }
   auto& interface = *m_interfaces[level];
-  interface.SaveCoarseOld();
+  interface.BeginCoarseStep();
   m_levels[level]->AdvanceOneStep();
   interface.SaveCoarseNew();
   AdvanceLevel(level + 1, finest_correction);

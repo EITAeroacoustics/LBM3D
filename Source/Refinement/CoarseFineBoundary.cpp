@@ -381,7 +381,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   }
 }
 
-void CoarseFineBoundary::SaveCoarseOld() {
+void CoarseFineBoundary::BeginCoarseStep() {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_fine.Step() == 2 * m_coarse.Step(),
       "Coarse and fine AA levels must start each coarse step synchronized.");

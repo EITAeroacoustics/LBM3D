@@ -172,7 +172,7 @@ int main(int argc, char* argv[]) {
         amrex::Gpu::streamSynchronizeAll();
         timing_start = amrex::second();
       }
-      interface.SaveCoarseOld();
+      interface.BeginCoarseStep();
       coarse.AdvanceOneStep();
       interface.SaveCoarseNew();
       fine.AdvanceOneStep();

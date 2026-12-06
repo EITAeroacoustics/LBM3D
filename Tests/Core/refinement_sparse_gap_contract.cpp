@@ -117,7 +117,7 @@ Observation RunScenario(bool marked) {
       lbm3d::ComputeCompositeMoments(levels, coverage).mass;
 
   lbm3d::CoarseFineBoundary interface(coarse, fine, coarse_covered);
-  interface.SaveCoarseOld();
+  interface.BeginCoarseStep();
   coarse.AdvanceOneStep();
   interface.SaveCoarseNew();
   fine.AdvanceOneStep();

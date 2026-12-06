@@ -22,7 +22,8 @@ public:
   CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                      amrex::BoxArray const& coarse_covered);
 
-  void SaveCoarseOld();
+  // Record the synchronized coarse/fine step before advancing the coarse level.
+  void BeginCoarseStep();
   void SaveCoarseNew();
   // After the first fine step: save its outgoing populations and supply
   // incoming populations for the second fine step.
