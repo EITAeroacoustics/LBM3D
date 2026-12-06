@@ -1,4 +1,5 @@
 #include "CasePackage.H"
+#include "MemoryInputBuffer.H"
 
 #include <AMReX_GpuDevice.H>
 #include <AMReX_Math.H>
@@ -16,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <istream>
 #include <limits>
 #include <sstream>
 #include <vector>
@@ -656,11 +658,14 @@ void WriteRefinedCasePackage(
 }
 
 LoadedCasePackage ReadCasePackage(std::string const& directory) {
-  Vector<char> buffer;
-  ParallelDescriptor::ReadAndBcastFile(directory + "/Complete", buffer);
-  std::istringstream complete_input(std::string(buffer.data()));
   std::string marker;
-  complete_input >> marker;
+  {
+    Vector<char> bytes;
+    ParallelDescriptor::ReadAndBcastFile(directory + "/Complete", bytes);
+    case_io::MemoryInputBuffer input_buffer(bytes.data(), bytes.size() - 1);
+    std::istream input(&input_buffer);
+    input >> marker;
+  }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == case_version_v4 || marker == case_version_v6 ||
           marker == case_version_v7 || marker == case_version_v8 ||
@@ -668,9 +673,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
           marker == case_version_v12 || marker == case_version_v13 ||
           marker == case_version_v14,
       "Case package is incomplete or has an unsupported version.");
-  buffer.clear();
+  Vector<char> buffer;
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
-  std::istringstream input(std::string(buffer.data()));
+  case_io::MemoryInputBuffer header_buffer(buffer.data(), buffer.size() - 1);
+  std::istream input(&header_buffer);
   std::string version;
   input >> version;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(version == marker,

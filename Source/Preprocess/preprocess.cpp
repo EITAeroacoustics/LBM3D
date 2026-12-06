@@ -1,4 +1,5 @@
 #include "CasePackage.H"
+#include "MemoryInputBuffer.H"
 
 #include <InitialMacroWriter.H>
 #include <ParallelGeometry.H>
@@ -24,7 +25,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <limits>
-#include <sstream>
+#include <istream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -118,7 +119,9 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
                                               amrex::Box const& base_domain) {
   amrex::Vector<char> buffer;
   amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
-  std::istringstream input(std::string(buffer.data()));
+  lbm3d::case_io::MemoryInputBuffer input_buffer(buffer.data(),
+                                                 buffer.size() - 1);
+  std::istream input(&input_buffer);
   std::string magic;
   int level_count = 0;
   int box_count = 0;
