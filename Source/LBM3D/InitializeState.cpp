@@ -77,12 +77,17 @@ Long CountInvalidInitialCells(DistributionFab const& distribution,
                                         int k) noexcept -> GpuTuple<Long> {
                      Real values[d3q19::ndir];
                      physical.ReadCell(arrays[box], i, j, k, values);
+                     bool valid = true;
+                     for (int q = 0; q < d3q19::ndir; ++q) {
+                       valid = valid && amrex::Math::isfinite(values[q]) &&
+                               values[q] > Real(0.0);
+                     }
                      auto const moments = physical.MomentsFrom(values);
-                     bool const valid = amrex::Math::isfinite(moments.rho) &&
-                                        moments.rho > Real(0.0) &&
-                                        amrex::Math::isfinite(moments.ux) &&
-                                        amrex::Math::isfinite(moments.uy) &&
-                                        amrex::Math::isfinite(moments.uz);
+                     valid = valid && amrex::Math::isfinite(moments.rho) &&
+                             moments.rho > Real(0.0) &&
+                             amrex::Math::isfinite(moments.ux) &&
+                             amrex::Math::isfinite(moments.uy) &&
+                             amrex::Math::isfinite(moments.uz);
                      return {valid ? Long(0) : Long(1)};
                    });
 }
@@ -127,7 +132,8 @@ void LBM3D::ValidateInitialState() const {
   ParallelDescriptor::ReduceLongSum(invalid_cells);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       invalid_cells == 0,
-      "LBM3D initial state has nonfinite values or nonpositive density.");
+      "LBM3D initial state has nonfinite values, nonpositive density, or "
+      "nonpositive populations.");
 }
 
 void LBM3D::DefineState() {

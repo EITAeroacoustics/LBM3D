@@ -124,6 +124,9 @@ int main(int argc, char* argv[]) {
             if (mode == "nonfinite_velocity") {
               initial.ux = std::numeric_limits<amrex::Real>::quiet_NaN();
             }
+            if (mode == "negative_population") {
+              initial.ux = 0.9;
+            }
             auto const rest = [initial] AMREX_GPU_DEVICE(
                                   int, int, int) noexcept { return initial; };
             writer.Fill(rest);
