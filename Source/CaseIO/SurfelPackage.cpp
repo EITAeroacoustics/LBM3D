@@ -168,6 +168,9 @@ SurfelBoxData ReadBox(std::string const& path, int expected_box) {
     }
     box.directions.push_back(std::move(direction));
   }
+  std::string extra;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
+                                   "Surfel box file has extra records.");
   return box;
 }
 

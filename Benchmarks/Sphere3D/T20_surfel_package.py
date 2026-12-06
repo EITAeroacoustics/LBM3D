@@ -172,6 +172,24 @@ def main() -> None:
     finally:
         renamed_box.rename(missing_box)
 
+    original_box = missing_box.read_bytes()
+    missing_box.write_bytes(original_box + b"X\n")
+    try:
+        try:
+            run(
+                1,
+                args.inspector,
+                [f"package.path={package}", "amrex.the_arena_init_size=0"],
+                gpu_inspector=True,
+            )
+        except RuntimeError as error:
+            if "Surfel box file has extra records" not in str(error):
+                raise
+        else:
+            raise ValueError("Extra Surfel box record was accepted")
+    finally:
+        missing_box.write_bytes(original_box)
+
     # One grid box leaves three ranks with no geometry work. All ranks must
     # still participate in package writing and its MPI barriers.
     one_box_records = []
