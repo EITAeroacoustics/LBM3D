@@ -44,8 +44,8 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   }
   AMREX_ALWAYS_ASSERT(local_cell[0] >= 0);
   std::vector<int> all_cells(3 * ranks);
-  MPI_Allgather(local_cell.data(), 3, MPI_INT, all_cells.data(), 3, MPI_INT,
-                comm);
+  BL_MPI_REQUIRE(MPI_Allgather(local_cell.data(), 3, MPI_INT, all_cells.data(),
+                               3, MPI_INT, comm));
   int const next_rank = (rank + 1) % ranks;
   lbm3d::case_io::CellIndex const target{all_cells[3 * next_rank],
                                          all_cells[3 * next_rank + 1],
@@ -95,7 +95,8 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
     ++local_count;
   }
   int global_count = local_count;
-  MPI_Allreduce(MPI_IN_PLACE, &global_count, 1, MPI_INT, MPI_SUM, comm);
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(MPI_IN_PLACE, &global_count, 1, MPI_INT, MPI_SUM, comm));
   AMREX_ALWAYS_ASSERT(global_count == 4 * ranks);
 }
 

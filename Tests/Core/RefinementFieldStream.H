@@ -8,7 +8,10 @@
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelContext.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
+
+#include <mpi.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -65,7 +68,7 @@ amrex::Long StreamLevel(std::FILE* stream, FabArray const& distribution,
                         bool write_boxes) {
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   int rank = -1;
-  MPI_Comm_rank(comm, &rank);
+  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
   auto const& boxes = distribution.boxArray();
   auto const& owners = distribution.DistributionMap();
   amrex::Long cells = 0;
@@ -86,10 +89,12 @@ amrex::Long StreamLevel(std::FILE* stream, FabArray const& distribution,
     }
     if (rank == 0 && owners[box_index] != 0) {
       values.resize(count);
-      MPI_Recv(values.data(), static_cast<int>(bytes), MPI_BYTE,
-               owners[box_index], 1600, comm, MPI_STATUS_IGNORE);
+      BL_MPI_REQUIRE(MPI_Recv(values.data(), static_cast<int>(bytes), MPI_BYTE,
+                              owners[box_index], 1600, comm,
+                              MPI_STATUS_IGNORE));
     } else if (rank != 0 && owners[box_index] == rank) {
-      MPI_Send(values.data(), static_cast<int>(bytes), MPI_BYTE, 0, 1600, comm);
+      BL_MPI_REQUIRE(MPI_Send(values.data(), static_cast<int>(bytes), MPI_BYTE,
+                              0, 1600, comm));
     }
     if (rank == 0) {
       if (write_boxes) {
@@ -114,7 +119,7 @@ inline void StreamCompositeField(LBM3D const& coarse, LBM3D const& fine) {
                                    "LBM_REFINEMENT_FIELD_FIFO is required.");
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   int rank = -1;
-  MPI_Comm_rank(comm, &rank);
+  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
   std::FILE* stream = nullptr;
   if (rank == 0) {
     stream = std::fopen(fifo_path, "wb");
@@ -164,7 +169,7 @@ inline void StreamMacroscopicFields(LBM3D const& coarse,
                                    "LBM_REFINEMENT_MACRO_FIFO is required.");
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   int rank = -1;
-  MPI_Comm_rank(comm, &rank);
+  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
   std::FILE* stream = nullptr;
   if (rank == 0) {
     stream = std::fopen(fifo_path, "wb");
@@ -191,7 +196,8 @@ inline void StreamHierarchyField(std::vector<LBM3D const*> const& levels) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(fifo_path != nullptr,
                                    "LBM_REFINEMENT_FIELD_FIFO is required.");
   int rank = -1;
-  MPI_Comm_rank(amrex::ParallelContext::CommunicatorSub(), &rank);
+  BL_MPI_REQUIRE(
+      MPI_Comm_rank(amrex::ParallelContext::CommunicatorSub(), &rank));
   std::FILE* stream = nullptr;
   if (rank == 0) {
     stream = std::fopen(fifo_path, "wb");
@@ -221,7 +227,8 @@ inline void StreamHierarchyMacros(std::vector<LBM3D const*> const& levels) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(fifo_path != nullptr,
                                    "LBM_REFINEMENT_MACRO_FIFO is required.");
   int rank = -1;
-  MPI_Comm_rank(amrex::ParallelContext::CommunicatorSub(), &rank);
+  BL_MPI_REQUIRE(
+      MPI_Comm_rank(amrex::ParallelContext::CommunicatorSub(), &rank));
   std::FILE* stream = nullptr;
   if (rank == 0) {
     stream = std::fopen(fifo_path, "wb");

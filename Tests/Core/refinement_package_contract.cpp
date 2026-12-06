@@ -85,8 +85,9 @@ std::uint64_t CheckFiniteField(amrex::MultiFab const& field,
       local_cells == expected_cells && local_errors == 0,
       "Refined package contains invalid distributed macro fields.");
   std::uint64_t global_hash = 0;
-  MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T,
+                               MPI_BXOR,
+                               amrex::ParallelDescriptor::Communicator()));
   return global_hash;
 }
 

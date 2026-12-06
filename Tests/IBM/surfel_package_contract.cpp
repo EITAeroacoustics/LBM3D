@@ -193,14 +193,17 @@ Summary Summarize(std::vector<lbm3d::SurfelBoxData> const& local,
   long long local_counts[4]{result.boxes, result.fluid_cells, result.directions,
                             result.supports};
   long long global_counts[4]{};
-  MPI_Allreduce(local_counts, global_counts, 4, MPI_LONG_LONG, MPI_SUM,
-                amrex::ParallelDescriptor::Communicator());
-  MPI_Allreduce(&result.hash, &global.hash, 1, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(local_counts, global_counts, 4, MPI_LONG_LONG,
+                               MPI_SUM,
+                               amrex::ParallelDescriptor::Communicator()));
+  BL_MPI_REQUIRE(MPI_Allreduce(&result.hash, &global.hash, 1, MPI_UINT64_T,
+                               MPI_BXOR,
+                               amrex::ParallelDescriptor::Communicator()));
   double local_volumes[2]{result.solid_volume, result.surface_volume};
   double global_volumes[2]{};
-  MPI_Allreduce(local_volumes, global_volumes, 2, MPI_DOUBLE, MPI_SUM,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(local_volumes, global_volumes, 2, MPI_DOUBLE,
+                               MPI_SUM,
+                               amrex::ParallelDescriptor::Communicator()));
   global.boxes = global_counts[0];
   global.fluid_cells = global_counts[1];
   global.directions = global_counts[2];
@@ -276,10 +279,12 @@ VolumeCheck CheckVolumeExchange(std::vector<lbm3d::SurfelBoxData> const& local,
   }
   std::uint64_t global_hashes[2]{send_hash, receive_hash};
   long long global_counts[2]{send_count, receive_count};
-  MPI_Allreduce(MPI_IN_PLACE, global_hashes, 2, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelDescriptor::Communicator());
-  MPI_Allreduce(MPI_IN_PLACE, global_counts, 2, MPI_LONG_LONG, MPI_SUM,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, global_hashes, 2, MPI_UINT64_T,
+                               MPI_BXOR,
+                               amrex::ParallelDescriptor::Communicator()));
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, global_counts, 2, MPI_LONG_LONG,
+                               MPI_SUM,
+                               amrex::ParallelDescriptor::Communicator()));
   AMREX_ALWAYS_ASSERT(global_hashes[0] == global_hashes[1]);
   AMREX_ALWAYS_ASSERT(global_counts[0] == global_counts[1]);
   return {std::move(known), global_counts[1]};
@@ -319,8 +324,9 @@ std::uint64_t CheckSweptExchange(lbm3d::ibm::SweptVolumes const& swept,
     local_hash ^= Mix(hash, Bits(volume));
   }
   std::uint64_t global_hash = 0;
-  MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T,
+                               MPI_BXOR,
+                               amrex::ParallelDescriptor::Communicator()));
   return global_hash;
 }
 
@@ -359,10 +365,12 @@ CheckDirectPlan(std::vector<lbm3d::ibm::DirectTransportRecord> const& direct,
   std::uint64_t global_hash = 0;
   long long local_count = direct.size();
   long long global_count = 0;
-  MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelDescriptor::Communicator());
-  MPI_Allreduce(&local_count, &global_count, 1, MPI_LONG_LONG, MPI_SUM,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T,
+                               MPI_BXOR,
+                               amrex::ParallelDescriptor::Communicator()));
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_count, &global_count, 1, MPI_LONG_LONG,
+                               MPI_SUM,
+                               amrex::ParallelDescriptor::Communicator()));
   return {global_hash, global_count};
 }
 
@@ -471,8 +479,9 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
     local_slot_hash ^= Mix(hash, Bits(contribution.mass));
   }
   std::uint64_t global_slot_hash = 0;
-  MPI_Allreduce(&local_slot_hash, &global_slot_hash, 1, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_slot_hash, &global_slot_hash, 1,
+                               MPI_UINT64_T, MPI_BXOR,
+                               amrex::ParallelDescriptor::Communicator()));
   for (bool odd_step : {false, true}) {
     auto const bounce_plan = lbm3d::ibm::BuildSurfelBounceRoutePlan(
         local, package.boxes, mapping, geometry, odd_step);
@@ -502,17 +511,20 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
       local_routed_hash ^= Mix(hash, Bits(record.mass));
     }
     std::uint64_t global_routed_hash = 0;
-    MPI_Allreduce(&local_routed_hash, &global_routed_hash, 1, MPI_UINT64_T,
-                  MPI_BXOR, amrex::ParallelDescriptor::Communicator());
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_routed_hash, &global_routed_hash, 1,
+                                 MPI_UINT64_T, MPI_BXOR,
+                                 amrex::ParallelDescriptor::Communicator()));
     AMREX_ALWAYS_ASSERT(global_routed_hash == global_slot_hash);
     long long const local_count = routed.size();
     long long global_count = 0;
-    MPI_Allreduce(&local_count, &global_count, 1, MPI_LONG_LONG, MPI_SUM,
-                  amrex::ParallelDescriptor::Communicator());
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_count, &global_count, 1, MPI_LONG_LONG,
+                                 MPI_SUM,
+                                 amrex::ParallelDescriptor::Communicator()));
     long long expected_count = 0;
     long long const local_expected = bounce.contributions.size();
-    MPI_Allreduce(&local_expected, &expected_count, 1, MPI_LONG_LONG, MPI_SUM,
-                  amrex::ParallelDescriptor::Communicator());
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_expected, &expected_count, 1,
+                                 MPI_LONG_LONG, MPI_SUM,
+                                 amrex::ParallelDescriptor::Communicator()));
     AMREX_ALWAYS_ASSERT(global_count == expected_count);
   }
   std::uint64_t local_hash = 0;
@@ -526,8 +538,9 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
     local_hash ^= Mix(hash, Bits(contribution.mass));
   }
   std::uint64_t global_hash = 0;
-  MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T,
+                               MPI_BXOR,
+                               amrex::ParallelDescriptor::Communicator()));
   return global_hash;
 }
 
@@ -595,8 +608,9 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
       static_cast<long long>(plan.outgoing_route_indices.size()),
       static_cast<long long>(plan.sample_requests.size())};
   long long global_counts[3]{};
-  MPI_Allreduce(local_counts, global_counts, 3, MPI_LONG_LONG, MPI_SUM,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(local_counts, global_counts, 3, MPI_LONG_LONG,
+                               MPI_SUM,
+                               amrex::ParallelDescriptor::Communicator()));
   std::uint64_t const bounce_hash =
       CheckGpuSamples(local, plan, package, geometry, mapping);
   auto const swept = lbm3d::ibm::ExchangeSurfelSweptVolumes(local, plan);
@@ -658,8 +672,9 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
       local_hash ^= Mix(hash, Bits(value.population));
     }
     std::uint64_t global_hash = 0;
-    MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T, MPI_BXOR,
-                  amrex::ParallelDescriptor::Communicator());
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_hash, &global_hash, 1, MPI_UINT64_T,
+                                 MPI_BXOR,
+                                 amrex::ParallelDescriptor::Communicator()));
     if (odd_step) {
       AMREX_ALWAYS_ASSERT(global_hash == parity_hash);
     } else {

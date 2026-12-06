@@ -100,9 +100,11 @@ Summary Inspect(std::string const& directory,
   }
   Summary global;
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  MPI_Allreduce(local.counts.data(), global.counts.data(), local.counts.size(),
-                MPI_LONG_LONG, MPI_SUM, comm);
-  MPI_Allreduce(&local.hash, &global.hash, 1, MPI_UINT64_T, MPI_BXOR, comm);
+  BL_MPI_REQUIRE(MPI_Allreduce(local.counts.data(), global.counts.data(),
+                               local.counts.size(), MPI_LONG_LONG, MPI_SUM,
+                               comm));
+  BL_MPI_REQUIRE(MPI_Allreduce(&local.hash, &global.hash, 1, MPI_UINT64_T,
+                               MPI_BXOR, comm));
   return global;
 }
 

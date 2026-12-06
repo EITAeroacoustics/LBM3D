@@ -21,7 +21,9 @@ std::size_t PayloadBytes(int source, int destination, int phase) {
 } // namespace
 
 int main(int argc, char* argv[]) {
-  MPI_Init(&argc, &argv);
+  if (MPI_Init(&argc, &argv) != MPI_SUCCESS) {
+    return 1;
+  }
   amrex::Initialize(argc, argv);
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -54,5 +56,5 @@ int main(int argc, char* argv[]) {
   }
 
   amrex::Finalize();
-  MPI_Finalize();
+  return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;
 }
