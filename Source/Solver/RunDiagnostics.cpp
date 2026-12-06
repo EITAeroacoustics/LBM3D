@@ -56,6 +56,21 @@ void ValidateCompositeLevels(
 
 } // namespace
 
+void ReduceAndPrintIbmLoad(int step, double time_step,
+                           std::array<double, 3> const& local_force,
+                           std::array<double, 3> const& local_torque) {
+  double loads[6]{local_force[0],  local_force[1],  local_force[2],
+                  local_torque[0], local_torque[1], local_torque[2]};
+  amrex::ParallelDescriptor::ReduceRealSum(loads, 6);
+  for (double& load : loads) {
+    load /= time_step;
+  }
+  amrex::Print() << std::setprecision(17) << "LBM_IBM_LOAD step=" << step
+                 << " force=" << loads[0] << ',' << loads[1] << ',' << loads[2]
+                 << " torque=" << loads[3] << ',' << loads[4] << ',' << loads[5]
+                 << '\n';
+}
+
 RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
   amrex::ParmParse lbm_pp("lbm3d");
   lbm_pp.query("metrics_interval", m_metrics_interval);

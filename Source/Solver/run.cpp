@@ -108,17 +108,8 @@ int main(int argc, char* argv[]) {
             auto const local_force = surfel_correction->LocalBodyImpulse();
             auto const local_torque =
                 surfel_correction->LocalBodyTorqueImpulse();
-            double loads[6]{local_force[0],  local_force[1],  local_force[2],
-                            local_torque[0], local_torque[1], local_torque[2]};
-            amrex::ParallelDescriptor::ReduceRealSum(loads, 6);
-            for (double& load : loads) {
-              load /= solver.TimeStep();
-            }
-            amrex::Print() << std::setprecision(17)
-                           << "LBM_IBM_LOAD step=" << solver.Step()
-                           << " force=" << loads[0] << ',' << loads[1] << ','
-                           << loads[2] << " torque=" << loads[3] << ','
-                           << loads[4] << ',' << loads[5] << '\n';
+            lbm3d::ReduceAndPrintIbmLoad(solver.Step(), solver.TimeStep(),
+                                         local_force, local_torque);
           }
         };
       }

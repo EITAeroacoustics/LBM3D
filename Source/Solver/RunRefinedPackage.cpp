@@ -193,17 +193,8 @@ void RunRefinedPackage(std::string const& directory,
                 reflected_correction
                     ? reflected_correction->AccumulatedLocalBodyTorqueImpulse()
                     : surfel_correction->AccumulatedLocalBodyTorqueImpulse();
-            double loads[6]{local_force[0],  local_force[1],  local_force[2],
-                            local_torque[0], local_torque[1], local_torque[2]};
-            amrex::ParallelDescriptor::ReduceRealSum(loads, 6);
-            for (double& load : loads) {
-              load /= driver.Level(0).TimeStep();
-            }
-            amrex::Print() << std::setprecision(17)
-                           << "LBM_IBM_LOAD step=" << step
-                           << " force=" << loads[0] << ',' << loads[1] << ','
-                           << loads[2] << " torque=" << loads[3] << ','
-                           << loads[4] << ',' << loads[5] << '\n';
+            ReduceAndPrintIbmLoad(step, driver.Level(0).TimeStep(), local_force,
+                                  local_torque);
           }
           if (reflected_correction) {
             reflected_correction->ResetAccumulatedLoad();

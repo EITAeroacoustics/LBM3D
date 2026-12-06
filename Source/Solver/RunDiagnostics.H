@@ -4,6 +4,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_Geometry.H>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,11 @@ namespace lbm3d {
 
 class LBM3D;
 struct SolverParameters;
+
+// Collective across ranks; reduce body impulses and report force per unit time.
+void ReduceAndPrintIbmLoad(int step, double time_step,
+                           std::array<double, 3> const& local_force,
+                           std::array<double, 3> const& local_torque);
 
 // Application diagnostics; numerical stepping and stop rules stay in Driver.
 class RunDiagnostics {
