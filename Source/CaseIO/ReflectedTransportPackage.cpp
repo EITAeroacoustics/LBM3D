@@ -1,4 +1,5 @@
 #include "ReflectedTransportPackage.H"
+#include "BufferedTextOutput.H"
 
 #include <D3Q19.H>
 
@@ -6,7 +7,6 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <limits>
 #include <locale>
 #include <map>
@@ -291,19 +291,19 @@ void Canonicalize(ReflectedTransportBoxData& box) {
   }
 }
 
-void WriteCell(std::ostream& output, CellIndex const& cell) {
+void WriteCell(BufferedTextOutput& output, CellIndex const& cell) {
   for (int const coordinate : cell) {
     output << ' ' << coordinate;
   }
 }
 
-void WritePoint(std::ostream& output, Point3 const& point) {
+void WritePoint(BufferedTextOutput& output, Point3 const& point) {
   for (double const coordinate : point) {
     output << ' ' << coordinate;
   }
 }
 
-void WriteMoment(std::ostream& output, TransportMoment const& moment) {
+void WriteMoment(BufferedTextOutput& output, TransportMoment const& moment) {
   output << ' ' << moment.volume;
   WritePoint(output, moment.first_moment);
 }
@@ -561,13 +561,12 @@ void WriteReflectedTransportBox(std::string const& directory,
   std::filesystem::create_directories(path.parent_path());
   std::filesystem::path temporary = path;
   temporary += ".tmp";
-  std::ofstream output(temporary);
-  output.imbue(std::locale::classic());
-  if (!output) {
+  BufferedTextOutput output(temporary.string());
+  if (!output.Good()) {
     throw std::runtime_error("Could not create reflected transport box.");
   }
-  output << std::setprecision(17) << transport_version << ' ' << unit_system
-         << ' ' << box.level << ' ' << box.box_id;
+  output << transport_version << ' ' << unit_system << ' ' << box.level << ' '
+         << box.box_id;
   WriteCell(output, box.box_lower);
   WriteCell(output, box.box_upper);
   WritePoint(output, box.cell_size);
@@ -605,8 +604,8 @@ void WriteReflectedTransportBox(std::string const& directory,
       output << '\n';
     }
   }
-  output.close();
-  if (!output) {
+  output.Close();
+  if (!output.Good()) {
     throw std::runtime_error("Could not finish reflected transport box.");
   }
   std::filesystem::rename(temporary, path);

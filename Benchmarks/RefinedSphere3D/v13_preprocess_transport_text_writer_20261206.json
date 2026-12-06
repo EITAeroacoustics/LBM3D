@@ -1,0 +1,54 @@
+{
+  "purpose": "Measure shared bounded decimal writer for V13 reflected transport package files",
+  "baseline_commit": "709e98d",
+  "hardware": "One workstation, four MPI ranks with seven physical CPU cores per rank, MPI/OpenMP AMReX 26.11",
+  "method": "One paired D192 five-level V13 complete preprocess run, baseline followed by candidate, with the same geometry, sparse layout, rank binding and four Surfel writer threads per rank. Stage values are maxima of rank-local accumulated times and are not additive wall times.",
+  "layout_sha256": "105640068a988215027a186b149eb845913c7ab0f4515ee065f743b13e2375e3",
+  "baseline": {
+    "binary_sha256": "a653380fa9a742f49d34088d1b1a7c8258531e26add46f45b4c8c0caa159020c",
+    "wall_seconds": 66.52487579896115,
+    "transport_phase_rank_max_seconds": 52.44368293,
+    "transport_write_rank_max_seconds": 14.43359747,
+    "rank_max_rss_kib": 1595140
+  },
+  "candidate": {
+    "binary_sha256": "84dcd95ea93d4ee8c9bf56b0c32c5b58021cbbac478bd9079db248b645bff02f",
+    "wall_seconds": 58.96875631599687,
+    "transport_phase_rank_max_seconds": 44.5831665,
+    "transport_write_rank_max_seconds": 3.91987682,
+    "rank_max_rss_kib": 1592504
+  },
+  "package_comparison": {
+    "files_each": 362,
+    "bytes_each": 5603941154,
+    "diff_qr": "Passed: all package files byte-identical"
+  },
+  "same_source_backend_comparison": {
+    "method": "Same D192 input, four MPI ranks, seven bound physical cores per rank, the final bounded writer in both builds. Run order: CPU, GPU, CPU. Each run is one sample; only output path changes.",
+    "cpu_first_wall_seconds": 58.96875631599687,
+    "gpu_wall_seconds": 63.99816044000909,
+    "cpu_repeat_wall_seconds": 57.25264272396453,
+    "cpu_binary_sha256": "84dcd95ea93d4ee8c9bf56b0c32c5b58021cbbac478bd9079db248b645bff02f",
+    "gpu_binary_sha256": "7f5f72d311686db964ff1054f68c779e04ae4c3862cfdf8f9817c8a578c469f5",
+    "cpu_repeat_rank_max_rss_kib": 1566144,
+    "gpu_rank_max_rss_kib": 2071156,
+    "gpu_device_memory_sample_mib_per_rank": 1172,
+    "cpu_repeat_package_files": 362,
+    "gpu_package_files": 362,
+    "cpu_repeat_package_bytes": 5603941154,
+    "gpu_package_bytes": 5603945679,
+    "cpu_repeat_transport_fragment_rank_max_seconds": 25.79949887,
+    "gpu_transport_fragment_rank_max_seconds": 32.54609065,
+    "gpu_transport_write_rank_max_seconds": 3.811006075,
+    "cpu_gpu_package_comparison": "Passed: all nontransport bytes identical; 64 transport files and 19526841 record identities/orders match; maximum grid-cell-scaled moment difference 1.311e-13",
+    "assessment": "MPI/OpenMP is the preferred preprocessing candidate on this single node: both CPU runs were faster and used less process memory than the GPU run. Device memory is a point sample, not a peak. GPU and CPU packages can differ in floating-point geometry records."
+  },
+  "checks": {
+    "cpu_build": "Passed",
+    "cuda_build": "Passed",
+    "t20_surfel_package": "Passed: 1/2/4-rank write and remapped read; one-box 1/4-rank file equality",
+    "t33_sparse_sphere": "Passed: V13 D48 distributed package contracts for 1/2/4 ranks; Header SHA-256 and final mass match the previous reference",
+    "t34_sparse_sphere_bits": "Passed: 0/1/2/10 coarse steps x 1/2/4 ranks; all 12 full-field and per-level SHA-256 values, fluid volume, mass, last load and ledgers exactly match the previous reference"
+  },
+  "limits": "The writer comparison is a single pair; the backend order is CPU/GPU/CPU with one GPU sample. These establish the observed single-node results, not a stable multi-node speedup. Multi-node shared-file-system throughput and file-count scaling remain unmeasured."
+}

@@ -53,6 +53,8 @@ V13 源片段合并在分组后释放输入数组，并在生成各源记录后�
 
 Surfel 文件使用 64 KiB 主机缓冲和 `to_chars` 写入原有十进制文本格式。[同输入对照](../Benchmarks/RefinedSphere3D/v13_preprocess_surfel_text_writer_20261206.json)中，四 rank 的细球面 D48 两组完整运行分别由 85.33／85.79 秒降至 78.78／76.77 秒，各组 1,532 个包文件逐字节相同；最终源码复测为 76.37 秒。D192 的 Surfel 写入阶段缩短，但未测得完整运行提速。文件数仍随网格块数增长，跨节点共享文件系统吞吐尚未验收。
 
+V13 反射输运文件复用同一 64 KiB 十进制写入器，维持文件格式和先写临时文件再改名的完成语义。[D192 单组配对记录](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)中，四 rank 的写入阶段由 14.43 秒降至 3.92 秒，完整前处理由 66.52 秒降至 58.97 秒；两份 362 文件、约 5.60 GB 的案例包逐字节相同。该单组数据不代表稳定的端到端加速比，跨节点共享文件系统表现仍需验收。
+
 [并行写盘后的同版本后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)在单节点四 rank、每 rank 四写线程下，D48 的 MPI+OpenMP／MPI+GPU 完整耗时为 8.98／10.53 秒；D192 按相反运行顺序做两组配对，分别为 76.22／78.50 和 76.20／78.08 秒。OpenMP 反射输运阶段较快，GPU 路径的 Surfel 写盘阶段较快。两端 D48／D192 包通过记录身份、顺序和格尺度浮点容差对照；该组记录使用当时的树外 OpenMP 试验构建；现已提供源码树内的独立 OpenMP 构建路径，仍需多节点共享文件系统和超大规模内存验收，才能确定生产后端。
 
 MPI+OpenMP 前处理使用单独的构建目录和三维 MPI/OpenMP/DOUBLE AMReX：
@@ -66,6 +68,8 @@ cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 该构建只输出前处理程序，不构建 CPU 求解器。运行时按每个 rank 获得的物理核心数设置 `OMP_NUM_THREADS` 并绑定线程；各 rank 仍独立生成和写入自己的网格块。默认 CUDA/MPI 构建和求解器命令保持原样。后端比较须使用相同源码、输入、MPI 分区与写线程数，记录完整壁钟时间、逐 rank 峰值主机内存、GPU 显存、共享文件系统写入和案例包读取结果；单节点 D48／D192 对照仅支持把 OpenMP 列为优先候选。
 
 [正式源码树的双后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)在同一工作站、四 rank、每 rank 七个物理核心下记录了逐 rank 内存。D48 完整前处理为 OpenMP 9.04 秒、CUDA 10.51 秒；D192 两组反序配对分别为 76.70／76.50 秒和 76.83／77.10 秒，端到端近乎持平。D192 CPU 进程峰值约 1.42～1.61 GiB／rank，GPU 进程约 1.93～1.99 GiB／rank，第二组 GPU 运行另采样到每卡约 1.14 GiB 设备内存。D192 两 rank 补测在每 rank 绑定十四个物理核心后，OpenMP／CUDA 用时 133.22／136.56 秒，进程峰值分别为 2.44～2.63／2.88～2.95 GiB／rank。D192 单 rank OpenMP 用时 253.72 秒、峰值 4.83 GiB；该包经 GPU 版 1／2／4 rank 分布式读取，五层宏观初态哈希一致。两端非反射文件逐字节相同，反射记录的身份和顺序相同、矩差在格尺度容差内；这组数据不证明多节点共享文件系统上的最优后端。
+
+应用共享缓冲写入器后的[同源码后端补测](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)按 CPU／GPU／CPU 顺序运行 D192，完整时间分别为 58.97／64.00／57.25 秒，最高进程常驻内存分别约为 1.52／1.98／1.49 GiB 每 rank；GPU 运行中每卡采样约 1.17 GiB 设备内存。当前前处理以 MPI+OpenMP 为优先生产候选，CUDA 构建保留用于几何任务专项比较。两者仍需多节点、共享文件系统与更大网格的端到端验证。
 
 同一 D192 案例的单节点 OpenMP 补测中，4 rank × 7 线程用时 77.06 秒、每 rank 峰值最高 1.57 GiB；8 rank × 3 线程用时 50.01 秒、最高 0.87 GiB。各 rank 独立峰值之和由 6.16 增至 6.78 GiB，包文件数由 362 增至 382。两份案例包的 337 个非 `InitialMacros` 文件逐字节相同，GPU 读取后的五层初态哈希及 Surfel 计数一致。写入 rank 数改变了 `VisMF` 文件布局，因此文件字节数不同；这组单次结果只支持在当前案例上优先试较多 MPI rank、较少线程的 OpenMP 配置，仍需多节点和更大几何规模验收。
 
