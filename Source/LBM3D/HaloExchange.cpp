@@ -46,22 +46,11 @@ ApplyHaloExchange(HaloExchangeTag const& tag, Long global_index,
   }
 }
 
-void LaunchHaloExchange(Long total_cells, Long first_cell, int ntags,
-                        HaloExchangeTag const* tags, Population* buffer,
-                        HaloOperation operation) {
+void LaunchHaloSegment(Long total_cells, Long first_cell,
+                       HaloExchangeTag const* tag, Population* buffer,
+                       HaloOperation operation) {
   ParallelFor(total_cells, [=] AMREX_GPU_DEVICE(Long index) noexcept {
-    Long const global_index = index + first_cell;
-    int left = 0;
-    int right = ntags;
-    while (left + 1 < right) {
-      int const middle = (left + right) / 2;
-      if (tags[middle].offset <= global_index) {
-        left = middle;
-      } else {
-        right = middle;
-      }
-    }
-    ApplyHaloExchange(tags[left], global_index, buffer, operation);
+    ApplyHaloExchange(*tag, index + first_cell, buffer, operation);
   });
 }
 
@@ -314,9 +303,9 @@ void HaloExchange::CopySegments(
 
   if (serial) {
     for (std::size_t t = 0; t < segments.size(); ++t) {
-      lbm3d::detail::LaunchHaloExchange(
-          segments[t].box.numPts(), segments[t].offset, 1,
-          device_tags.data() + t, buffer, operation);
+      lbm3d::detail::LaunchHaloSegment(
+          segments[t].box.numPts(), segments[t].offset, device_tags.data() + t,
+          buffer, operation);
       Gpu::streamSynchronize();
     }
   } else {
