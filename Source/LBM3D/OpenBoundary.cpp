@@ -11,6 +11,14 @@ using namespace amrex;
 
 namespace lbm3d {
 
+namespace {
+
+// TODO(verify): Calibrate this candidate against boundary reflections and
+// converged sphere loads before accepting an open-boundary sphere result.
+constexpr amrex::Real candidate_sponge_maximum_strength = 0.15;
+
+} // namespace
+
 OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
                            BoundaryConditions const& boundary)
     : m_distribution(distribution), m_lo_faces(distribution.boxArray().size()),
@@ -22,7 +30,7 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
   m_sponge.hi_x = domain.bigEnd(0);
   m_sponge.inlet_width = boundary.inlet_sponge_width_cells;
   m_sponge.outlet_width = boundary.outlet_sponge_width_cells;
-  m_sponge.maximum_strength = 0.15;
+  m_sponge.maximum_strength = candidate_sponge_maximum_strength;
   m_sponge.reference_density = boundary.outlet_density;
   m_sponge.reference_velocity = m_inlet_velocity;
   Box lo_face = domain;
