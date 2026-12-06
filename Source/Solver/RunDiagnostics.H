@@ -2,6 +2,7 @@
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
 #include <AMReX_BoxArray.H>
+#include <AMReX_Geometry.H>
 
 #include <string>
 #include <vector>
@@ -18,7 +19,7 @@ public:
   static constexpr int timing_end_step =
       timing_warmup_steps + timing_measured_steps;
 
-  RunDiagnostics();
+  explicit RunDiagnostics(amrex::Geometry const& output_geometry);
 
   bool ObservesSteps() const { return m_metrics_interval > 0 || m_timing; }
   int MetricsInterval() const { return m_metrics_interval; }
@@ -45,7 +46,6 @@ private:
   int m_sample_plane_axis = 1;
   int m_sample_plane_index = 0;
   bool m_has_sample_plane_position = false;
-  double m_sample_plane_position = 0.0;
   std::string m_sample_points_input;
   std::string m_sample_points_output;
   int m_last_metrics_step = -1;

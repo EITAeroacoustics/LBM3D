@@ -125,6 +125,9 @@ void RunRefinedPackage(std::string const& directory,
       covered_regions.push_back(std::move(covered));
     }
   }
+  auto const parameters = ReadSolverParameters();
+  RunDiagnostics diagnostics(geometries.back());
+  diagnostics.ValidateRefinedOptions();
 
   std::unique_ptr<ibm::SurfelCorrection> surfel_correction;
   std::unique_ptr<ibm::ReflectedTransportCorrection> reflected_correction;
@@ -178,9 +181,6 @@ void RunRefinedPackage(std::string const& directory,
   for (int axis = 0; axis < 3; ++axis) {
     base_volume *= geometries.front().CellSize(axis);
   }
-  auto const parameters = ReadSolverParameters();
-  RunDiagnostics diagnostics;
-  diagnostics.ValidateRefinedOptions();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !diagnostics.Timing() || load_interval == 0 ||
           load_interval > RunDiagnostics::timing_end_step,

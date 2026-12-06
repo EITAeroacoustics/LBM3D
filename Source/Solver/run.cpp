@@ -74,6 +74,8 @@ int main(int argc, char* argv[]) {
       lbm3d::GridLayout layout{
           package.boxes, lbm3d::SelectCaseMapping(package, mapping_detail)};
       auto geometry = lbm3d::CaseGeometry(package);
+      auto parameters = lbm3d::ReadSolverParameters();
+      lbm3d::RunDiagnostics diagnostics(geometry);
       std::unique_ptr<lbm3d::ibm::SurfelCorrection> surfel_correction;
       int load_interval = 0;
       if (package.has_surfels) {
@@ -108,8 +110,6 @@ int main(int argc, char* argv[]) {
                std::move(initial_macros)](lbm3d::InitialStateWriter& writer) {
             writer.FillFromMacroField(*initial_macros);
           };
-      auto parameters = lbm3d::ReadSolverParameters();
-      lbm3d::RunDiagnostics diagnostics;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !diagnostics.Timing() || load_interval == 0 ||
               load_interval > lbm3d::RunDiagnostics::timing_end_step,

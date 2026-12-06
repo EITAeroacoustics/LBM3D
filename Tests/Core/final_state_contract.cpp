@@ -26,6 +26,7 @@ int main(int argc, char* argv[]) {
       });
     };
     lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry, mesh.info);
+    lbm3d::RunDiagnostics diagnostics(mesh.geometry);
     solver.InitData();
     solver.AdvanceOneStep();
     if (mode == "nonfinite" || mode == "negative") {
@@ -50,7 +51,6 @@ int main(int argc, char* argv[]) {
     } else {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(mode == "valid", "Unknown test mode.");
     }
-    lbm3d::RunDiagnostics diagnostics;
     diagnostics.Finish(solver);
   }
   amrex::Finalize();

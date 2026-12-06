@@ -38,6 +38,20 @@ def main() -> None:
         "input_sha256": hashlib.sha256(INPUT.read_bytes()).hexdigest(),
         "cases": {},
     }
+    invalid_planes = {
+        "invalid_plane_axis": (
+            "lbm3d.sample_plane_axis=3",
+            "lbm3d.sample_plane_axis must be 0, 1, or 2.",
+        ),
+        "invalid_plane_index": (
+            "lbm3d.sample_plane_index=16",
+            "lbm3d.sample_plane_index lies outside the domain.",
+        ),
+        "invalid_plane_position": (
+            "lbm3d.sample_plane_position=16",
+            "lbm3d.sample_plane_position must lie inside the physical domain.",
+        ),
+    }
     for mode in (
         "valid",
         "nonfinite",
@@ -45,12 +59,13 @@ def main() -> None:
         "negative_with_metrics",
         "nonfinite_with_summary",
         "nonfinite_r2",
+        *invalid_planes,
     ):
         test_mode = {
             "valid": "valid",
             "negative": "negative",
             "negative_with_metrics": "negative",
-        }.get(mode, "nonfinite")
+        }.get(mode, "valid" if mode in invalid_planes else "nonfinite")
         command = [
             str(binary),
             str(INPUT),
@@ -65,6 +80,13 @@ def main() -> None:
                 (
                     f"lbm3d.sample_points_input={probes}",
                     f"lbm3d.sample_points_output={sampled}",
+                )
+            )
+        if mode in invalid_planes:
+            command.extend(
+                (
+                    f"lbm3d.sample_plane_path={args.run_root / 'invalid_plane.csv'}",
+                    invalid_planes[mode][0],
                 )
             )
         if mode == "nonfinite_r2":
@@ -94,12 +116,16 @@ def main() -> None:
             if mode == "negative_with_metrics"
             else "Final LBM state has nonfinite or nonpositive populations"
         )
-        passed = (
-            completed.returncode == 0
-            if mode == "valid"
-            else completed.returncode != 0
-            and expected_error in completed.stdout
-        )
+        if mode == "valid":
+            passed = completed.returncode == 0
+        elif mode in invalid_planes:
+            passed = (
+                completed.returncode != 0
+                and invalid_planes[mode][1] in completed.stdout
+                and "LBM_STORAGE" not in completed.stdout
+            )
+        else:
+            passed = completed.returncode != 0 and expected_error in completed.stdout
         if mode == "valid" and passed:
             with sampled.open(newline="") as stream:
                 rows = list(csv.DictReader(stream))
