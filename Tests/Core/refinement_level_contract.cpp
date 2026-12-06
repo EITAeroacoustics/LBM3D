@@ -99,6 +99,9 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("test").query("print_step_metrics", print_step_metrics);
     bool measure_timing = false;
     amrex::ParmParse("test").query("measure_timing", measure_timing);
+    bool reject_missing_snapshot = false;
+    amrex::ParmParse("test").query("reject_missing_snapshot",
+                                   reject_missing_snapshot);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !measure_timing || steps == 60,
         "Refinement timing requires 10 warmup and 50 measured coarse steps.");
@@ -154,6 +157,13 @@ int main(int argc, char* argv[]) {
     }
     lbm3d::CoarseFineBoundary interface(
         coarse, fine, amrex::BoxArray(fine_level.coarse_region));
+    if (reject_missing_snapshot) {
+      interface.BeginCoarseStep();
+      coarse.AdvanceOneStep();
+      fine.AdvanceOneStep();
+      interface.FillFineHalfStep();
+      amrex::Abort("FillFineHalfStep accepted a missing coarse snapshot.");
+    }
     std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};
     std::vector<amrex::BoxArray> const covered_regions{
         amrex::BoxArray(fine_level.coarse_region)};

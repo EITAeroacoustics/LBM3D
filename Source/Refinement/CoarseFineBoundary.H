@@ -1,9 +1,10 @@
 #ifndef LBM3D_COARSE_FINE_BOUNDARY_H_
 #define LBM3D_COARSE_FINE_BOUNDARY_H_
 
-#include <LBM3D.H>
+#include <Distribution.H>
 
-#include <AMReX_BoxList.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_iMultiFab.H>
 
@@ -11,6 +12,8 @@
 #include <vector>
 
 namespace lbm3d {
+
+class LBM3D;
 
 // Fixed 2:1 volumetric transfer around a fine level. Coarse
 // populations are split into eight fine volumes and two fine substeps. The
@@ -62,6 +65,7 @@ private:
   amrex::DistributionMapping m_shell_mapping;
   int m_coarse_step_before = -1;
   bool m_coarse_completed_odd = false;
+  bool m_coarse_snapshot_saved = false;
   bool m_half_step_saved = false;
   bool m_full_step_saved = false;
 };

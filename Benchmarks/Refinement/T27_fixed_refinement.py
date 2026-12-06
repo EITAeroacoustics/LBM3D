@@ -587,6 +587,32 @@ def main() -> None:
                     report["evidence"]["amrex_version"] = (
                         version_match.group(1) if version_match else "unavailable"
                     )
+                    missing_snapshot_log = args.run_root / "missing-snapshot.log"
+                    code, log = run_plain(
+                        [
+                            args.mpirun,
+                            "-np",
+                            "1",
+                            "python3",
+                            str(RANK_WRAPPER),
+                            str(contract),
+                            str(inputs),
+                            "test.reject_missing_snapshot=1",
+                        ],
+                        "0",
+                        missing_snapshot_log,
+                        args.timeout,
+                    )
+                    if (
+                        code == 0
+                        or "FillFineHalfStep requires the current coarse snapshot"
+                        not in log
+                    ):
+                        raise RuntimeError("Missing coarse snapshot was not rejected")
+                    report["cases"]["missing_snapshot"] = {
+                        "passed": True,
+                        "log": str(missing_snapshot_log),
+                    }
                     save()
                 expected_cells = 2 * cells**3
                 expected_bytes = expected_cells * 19 * args.population_bytes

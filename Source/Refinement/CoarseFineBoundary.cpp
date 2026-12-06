@@ -2,7 +2,9 @@
 #include "VolumetricTransfer.H"
 
 #include <Distribution.H>
+#include <LBM3D.H>
 
+#include <AMReX_BoxList.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
@@ -386,19 +388,26 @@ void CoarseFineBoundary::BeginCoarseStep() {
       m_fine.Step() == 2 * m_coarse.Step(),
       "Coarse and fine AA levels must start each coarse step synchronized.");
   m_coarse_step_before = m_coarse.Step();
+  m_coarse_snapshot_saved = false;
   m_half_step_saved = false;
   m_full_step_saved = false;
 }
 
 void CoarseFineBoundary::SaveCoarseNew() {
-  AMREX_ALWAYS_ASSERT(m_coarse.Step() == m_coarse_step_before + 1);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_coarse.Step() == m_coarse_step_before + 1,
+                                   "SaveCoarseNew requires one completed "
+                                   "coarse step after BeginCoarseStep.");
   m_coarse_completed_odd = (m_coarse.Step() % 2) != 0;
   m_coarse_shell.ParallelCopy(m_coarse.m_distribution, 0, 0, d3q19::ndir, 0, 2);
+  m_coarse_snapshot_saved = true;
 }
 
 void CoarseFineBoundary::FillFineHalfStep() {
-  AMREX_ALWAYS_ASSERT(m_coarse.Step() == m_coarse_step_before + 1 &&
-                      m_fine.Step() % 2 == 1);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_coarse_snapshot_saved && m_coarse.Step() == m_coarse_step_before + 1 &&
+          m_fine.Step() == 2 * m_coarse_step_before + 1,
+      "FillFineHalfStep requires the current coarse snapshot and exactly "
+      "one completed fine substep.");
   // After an even AA step, source opposite[q] is the first fine
   // post-collision outgoing q. Preserve only the one-coarse-cell shell.
   m_fine_first.ParallelCopy(m_fine.m_distribution, 0, 0, d3q19::ndir, 0, 2);
@@ -454,7 +463,10 @@ void CoarseFineBoundary::FillFineHalfStep() {
 }
 
 void CoarseFineBoundary::FillFineFullStep() {
-  AMREX_ALWAYS_ASSERT(m_half_step_saved && m_fine.Step() % 2 == 0);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_half_step_saved && m_fine.Step() == 2 * m_coarse.Step(),
+      "FillFineFullStep requires the half-step transfer and exactly two "
+      "completed fine substeps.");
   // Only the box owning the valid source has the outgoing q in its outside
   // ghost. A generic ParallelCopy with source ghosts could choose an
   // unwritten duplicate from a neighboring FAB at a box corner.
@@ -559,8 +571,11 @@ void CoarseFineBoundary::FillFineFullStep() {
 }
 
 void CoarseFineBoundary::RestrictFineToCoarse() {
-  AMREX_ALWAYS_ASSERT(m_half_step_saved && m_full_step_saved &&
-                      m_fine.Step() == 2 * m_coarse.Step());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_half_step_saved && m_full_step_saved &&
+          m_fine.Step() == 2 * m_coarse.Step(),
+      "RestrictFineToCoarse requires both fine transfers at the matching "
+      "coarse and fine time.");
   bool const completed_odd = m_coarse_completed_odd;
   Real const* weights = m_fine.m_weights_device.data();
   int const* cx = m_fine.m_cx_device.data();
