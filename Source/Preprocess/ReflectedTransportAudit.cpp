@@ -54,8 +54,6 @@ struct PredecessorQuery {
 };
 
 struct PredecessorReply {
-  CellIndex target;
-  int direction;
   double implicit_volume;
 };
 
@@ -204,7 +202,7 @@ void ValidateReflectedTransportRows(
   std::unordered_map<TargetKey, double, TargetHash> implicit_by_target;
   // Query and reply buffers do not overlap with the final row check.
   {
-    std::vector<TargetKey> missing_predecessors;
+    std::vector<std::vector<TargetKey>> remote_queries(ranks);
     std::vector<std::vector<char>> reply_outgoing(ranks);
     {
       std::vector<std::vector<char>> query_outgoing(ranks);
@@ -213,15 +211,27 @@ void ValidateReflectedTransportRows(
         CellIndex const source = Predecessor(key.first, key.second);
         int const box_id = box_of(source);
         if (box_id < 0) {
-          missing_predecessors.push_back(key);
+          implicit_by_target.emplace(key, 0.0);
           continue;
         }
-        AppendRecord(query_outgoing[mapping[box_id]],
-                     PredecessorQuery{key.first, key.second});
+        int const owner = mapping[box_id];
+        if (owner == my_rank) {
+          double const implicit = local_sources.count({source, key.second}) == 0
+                                      ? fluid_moment(source).volume
+                                      : 0.0;
+          implicit_by_target.emplace(key, implicit);
+        } else {
+          remote_queries[owner].push_back(key);
+          AppendRecord(query_outgoing[owner],
+                       PredecessorQuery{key.first, key.second});
+        }
       }
       ReceivedByteChunks const queries =
           ExchangeByteChunks(std::move(query_outgoing));
       for (int requester = 0; requester < ranks; ++requester) {
+        if (requester == my_rank) {
+          continue;
+        }
         std::size_t cursor = queries.offsets[requester];
         std::size_t const end = queries.offsets[requester + 1];
         while (cursor < end) {
@@ -236,30 +246,28 @@ void ValidateReflectedTransportRows(
               local_sources.count({source, query.direction}) == 0
                   ? fluid_moment(source).volume
                   : 0.0;
-          AppendRecord(
-              reply_outgoing[requester],
-              PredecessorReply{query.target, query.direction, implicit});
+          AppendRecord(reply_outgoing[requester], PredecessorReply{implicit});
         }
       }
     }
     ReceivedByteChunks const replies =
         ExchangeByteChunks(std::move(reply_outgoing));
-    for (TargetKey const& key : missing_predecessors) {
-      implicit_by_target.emplace(key, 0.0);
-    }
     for (int sender = 0; sender < ranks; ++sender) {
       std::size_t cursor = replies.offsets[sender];
       std::size_t const end = replies.offsets[sender + 1];
-      while (cursor < end) {
+      for (TargetKey const& key : remote_queries[sender]) {
         PredecessorReply const reply =
             ReadRecord<PredecessorReply>(replies.bytes, cursor, end);
-        auto [entry, inserted] = implicit_by_target.emplace(
-            TargetKey{reply.target, reply.direction}, reply.implicit_volume);
+        auto [entry, inserted] =
+            implicit_by_target.emplace(key, reply.implicit_volume);
         (void)entry;
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             inserted,
             "Reflected transport target row has duplicate predecessor.");
       }
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cursor == end,
+                                       "Reflected transport predecessor reply "
+                                       "count does not match queries.");
     }
   }
 
