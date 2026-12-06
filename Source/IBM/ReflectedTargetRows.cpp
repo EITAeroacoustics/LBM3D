@@ -355,9 +355,6 @@ ReflectedTargetRows::ReflectedTargetRows(
               << " expected=" << row.target_volume;
       amrex::Abort(message.str());
     }
-    if (row.has_implicit_predecessor) {
-      m_implicit_cells.push_back(row.implicit_predecessor_cell);
-    }
   }
   // A validated zero-volume row carries no population and must not be written.
   m_rows.erase(std::remove_if(m_rows.begin(), m_rows.end(),
@@ -365,10 +362,6 @@ ReflectedTargetRows::ReflectedTargetRows(
                                 return row.target_volume == 0.0;
                               }),
                m_rows.end());
-  std::sort(m_implicit_cells.begin(), m_implicit_cells.end());
-  m_implicit_cells.erase(
-      std::unique(m_implicit_cells.begin(), m_implicit_cells.end()),
-      m_implicit_cells.end());
 }
 
 } // namespace lbm3d::ibm

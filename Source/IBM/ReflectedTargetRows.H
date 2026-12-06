@@ -47,15 +47,8 @@ public:
     return m_rows;
   }
 
-  // The caller can append these cells to the source/gradient Gather request.
-  // Each implicit predecessor's physical q is its row's outgoing_direction.
-  std::vector<case_io::CellIndex> const& ImplicitCells() const noexcept {
-    return m_implicit_cells;
-  }
-
 private:
   std::vector<ReflectedTargetRow> m_rows;
-  std::vector<case_io::CellIndex> m_implicit_cells;
 };
 
 } // namespace lbm3d::ibm

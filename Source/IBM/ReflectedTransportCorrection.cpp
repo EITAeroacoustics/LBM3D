@@ -7,11 +7,15 @@
 #include "ReflectedTargetWriter.H"
 #include "SurfelSurfaceCenter.H"
 
+#include <D3Q19.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 
+#include <array>
+#include <initializer_list>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -65,25 +69,37 @@ struct ReflectedTransportCorrection::Impl {
         sources, surfel_boxes, *even_routes, boxes, mapping, geometry, true);
     odd_rows = std::make_unique<ReflectedTargetRows>(
         sources, surfel_boxes, *odd_routes, boxes, mapping, geometry, false);
+    std::map<CellIndex, int> source_masks;
     for (auto const& source : sources) {
-      needed_cells.push_back(source.source_cell);
+      source_masks[source.source_cell] |= 1 << source.incoming_direction;
+      needed_values.push_back({source.source_cell, source.incoming_direction});
     }
     for (auto const& gradient : gradients) {
+      auto const source = source_masks.find(gradient.source_cell);
+      if (source == source_masks.end()) {
+        continue;
+      }
       for (auto const& neighbor : gradient.neighbors) {
-        needed_cells.push_back(neighbor.cell);
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          if (source->second & (1 << q)) {
+            needed_values.push_back({neighbor.cell, q});
+          }
+        }
       }
     }
-    auto const& even_implicit = even_rows->ImplicitCells();
-    needed_cells.insert(needed_cells.end(), even_implicit.begin(),
-                        even_implicit.end());
-    auto const& odd_implicit = odd_rows->ImplicitCells();
-    needed_cells.insert(needed_cells.end(), odd_implicit.begin(),
-                        odd_implicit.end());
+    for (auto const* rows : {even_rows.get(), odd_rows.get()}) {
+      for (auto const& row : rows->Rows()) {
+        if (row.has_implicit_predecessor) {
+          needed_values.push_back(
+              {row.implicit_predecessor_cell, row.outgoing_direction});
+        }
+      }
+    }
   }
 
   void Initialize(DistributionFab const& distribution) {
     gather = std::make_unique<ReflectedPopulationGather>(
-        distribution, std::move(needed_cells));
+        distribution, std::move(needed_values));
     gpu = std::make_unique<ReflectedPopulationGpu>(
         std::move(sources), std::move(gradients), gather->Cells());
     CheckRouteOrder(*gpu, *even_routes);
@@ -109,7 +125,7 @@ struct ReflectedTransportCorrection::Impl {
   std::array<double, 3> moment_center{};
   std::vector<case_io::TransportSourceData> sources;
   std::vector<case_io::GradientStencilData> gradients;
-  std::vector<CellIndex> needed_cells;
+  std::vector<ReflectedPopulationGather::DirectionRequest> needed_values;
   std::unique_ptr<ReflectedTargetRoutes> even_routes;
   std::unique_ptr<ReflectedTargetRoutes> odd_routes;
   std::unique_ptr<ReflectedTargetRows> even_rows;

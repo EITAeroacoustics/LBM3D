@@ -17,6 +17,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -369,8 +370,14 @@ void CheckSolverSteps() {
       TetrahedronGradient(sources[0].source_cell),
       TetrahedronGradient(sources[1].source_cell)};
   auto const cells = SampleCells(sources);
+  std::vector<lbm3d::ibm::ReflectedPopulationGather::DirectionRequest> requests;
+  for (auto const& cell : cells) {
+    for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+      requests.push_back({cell, q});
+    }
+  }
   lbm3d::ibm::ReflectedPopulationGather gather(solver.DistributionState(),
-                                               cells);
+                                               std::move(requests));
   lbm3d::ibm::ReflectedPopulationGpu transport(sources, gradients,
                                                gather.Cells());
   for (int step = 0; step < 3; ++step) {

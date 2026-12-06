@@ -1,6 +1,7 @@
 #include "ReflectedPopulationGather.H"
 
 #include "SurfelGrid.H"
+#include <D3Q19.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
@@ -11,12 +12,21 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <tuple>
 #include <utility>
 
 namespace lbm3d::ibm {
 namespace {
 
 constexpr int components = d3q19::ndir;
+
+int DirectionCount(int mask) {
+  int count = 0;
+  for (int q = 0; q < components; ++q) {
+    count += (mask & (1 << q)) != 0;
+  }
+  return count;
+}
 
 std::vector<int> Counts(std::vector<int> const& offsets, int stride) {
   std::vector<int> counts(offsets.size() - 1);
@@ -37,10 +47,23 @@ std::vector<int> Displacements(std::vector<int> const& offsets, int stride) {
 } // namespace
 
 ReflectedPopulationGather::ReflectedPopulationGather(
-    DistributionFab const& distribution, std::vector<CellIndex> requested_cells)
-    : m_cells(std::move(requested_cells)) {
-  std::sort(m_cells.begin(), m_cells.end());
-  m_cells.erase(std::unique(m_cells.begin(), m_cells.end()), m_cells.end());
+    DistributionFab const& distribution,
+    std::vector<DirectionRequest> requested_values) {
+  std::sort(requested_values.begin(), requested_values.end(),
+            [](DirectionRequest const& left, DirectionRequest const& right) {
+              return std::tie(left.cell, left.direction) <
+                     std::tie(right.cell, right.direction);
+            });
+  for (auto const& request : requested_values) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        request.direction >= 0 && request.direction < components,
+        "Reflected population request has an invalid D3Q19 direction.");
+    if (m_cells.empty() || m_cells.back() != request.cell) {
+      m_cells.push_back(request.cell);
+      m_cell_direction_masks.push_back(0);
+    }
+    m_cell_direction_masks.back() |= 1 << request.direction;
+  }
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
@@ -67,12 +90,14 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     m_remote_positions.insert(m_remote_positions.end(), by_rank[rank].begin(),
                               by_rank[rank].end());
   }
-  std::vector<int> send_cells(3 * m_remote_positions.size());
+  std::vector<int> send_cells(4 * m_remote_positions.size());
   for (std::size_t index = 0; index < m_remote_positions.size(); ++index) {
-    CellIndex const& cell = m_cells[m_remote_positions[index]];
+    std::size_t const position = m_remote_positions[index];
+    CellIndex const& cell = m_cells[position];
     for (int axis = 0; axis < 3; ++axis) {
-      send_cells[3 * index + axis] = cell[axis];
+      send_cells[4 * index + axis] = cell[axis];
     }
+    send_cells[4 * index + 3] = m_cell_direction_masks[position];
   }
   auto const outgoing_counts = Counts(m_outgoing_offsets, 1);
   std::vector<int> incoming_counts(ranks);
@@ -87,11 +112,11 @@ ReflectedPopulationGather::ReflectedPopulationGather(
         "Too many incoming reflected population samples for MPI_Alltoallv.");
     m_incoming_offsets[rank + 1] = static_cast<int>(next);
   }
-  std::vector<int> receive_cells(3 * m_incoming_offsets.back());
-  auto const send_counts = Counts(m_outgoing_offsets, 3);
-  auto const send_displacements = Displacements(m_outgoing_offsets, 3);
-  auto const receive_counts = Counts(m_incoming_offsets, 3);
-  auto const receive_displacements = Displacements(m_incoming_offsets, 3);
+  std::vector<int> receive_cells(4 * m_incoming_offsets.back());
+  auto const send_counts = Counts(m_outgoing_offsets, 4);
+  auto const send_displacements = Displacements(m_outgoing_offsets, 4);
+  auto const receive_counts = Counts(m_incoming_offsets, 4);
+  auto const receive_displacements = Displacements(m_incoming_offsets, 4);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_cells.data(), send_counts.data(),
                                send_displacements.data(), MPI_INT,
                                receive_cells.data(), receive_counts.data(),
@@ -104,9 +129,10 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   }
   std::vector<CellIndex> incoming_cells(m_incoming_offsets.back());
   for (std::size_t index = 0; index < incoming_cells.size(); ++index) {
-    CellIndex const cell{receive_cells[3 * index], receive_cells[3 * index + 1],
-                         receive_cells[3 * index + 2]};
+    CellIndex const cell{receive_cells[4 * index], receive_cells[4 * index + 1],
+                         receive_cells[4 * index + 2]};
     incoming_cells[index] = cell;
+    m_incoming_direction_masks.push_back(receive_cells[4 * index + 3]);
     sampled_cells.push_back(cell);
   }
   m_sampler = std::make_unique<PostCollisionCellSampler>(
@@ -123,8 +149,33 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   }
   m_local_values.resize(m_sampler->Cells().size());
   m_values.resize(m_cells.size());
-  m_send_values.resize(components * m_incoming_sample_indices.size());
-  m_receive_values.resize(components * m_remote_positions.size());
+  m_send_value_offsets.push_back(0);
+  for (int mask : m_incoming_direction_masks) {
+    m_send_value_offsets.push_back(m_send_value_offsets.back() +
+                                   DirectionCount(mask));
+  }
+  m_receive_value_offsets.push_back(0);
+  for (std::size_t position : m_remote_positions) {
+    m_receive_value_offsets.push_back(
+        m_receive_value_offsets.back() +
+        DirectionCount(m_cell_direction_masks[position]));
+  }
+  m_send_values.resize(m_send_value_offsets.back());
+  m_receive_values.resize(m_receive_value_offsets.back());
+  m_send_counts.resize(ranks);
+  m_send_displacements.resize(ranks);
+  m_receive_counts.resize(ranks);
+  m_receive_displacements.resize(ranks);
+  for (int rank = 0; rank < ranks; ++rank) {
+    m_send_displacements[rank] = m_send_value_offsets[m_incoming_offsets[rank]];
+    m_send_counts[rank] = m_send_value_offsets[m_incoming_offsets[rank + 1]] -
+                          m_send_displacements[rank];
+    m_receive_displacements[rank] =
+        m_receive_value_offsets[m_outgoing_offsets[rank]];
+    m_receive_counts[rank] =
+        m_receive_value_offsets[m_outgoing_offsets[rank + 1]] -
+        m_receive_displacements[rank];
+  }
 }
 
 std::vector<PostCollisionCellValues> const&
@@ -139,23 +190,28 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
        ++index) {
     auto const& populations =
         m_local_values[m_incoming_sample_indices[index]].populations;
-    std::copy_n(populations, components,
-                m_send_values.begin() + components * index);
+    int offset = m_send_value_offsets[index];
+    int const mask = m_incoming_direction_masks[index];
+    for (int q = 0; q < components; ++q) {
+      if (mask & (1 << q)) {
+        m_send_values[offset++] = populations[q];
+      }
+    }
   }
-  auto const send_counts = Counts(m_incoming_offsets, components);
-  auto const send_displacements = Displacements(m_incoming_offsets, components);
-  auto const receive_counts = Counts(m_outgoing_offsets, components);
-  auto const receive_displacements =
-      Displacements(m_outgoing_offsets, components);
-  BL_MPI_REQUIRE(MPI_Alltoallv(m_send_values.data(), send_counts.data(),
-                               send_displacements.data(), MPI_DOUBLE,
-                               m_receive_values.data(), receive_counts.data(),
-                               receive_displacements.data(), MPI_DOUBLE,
+  BL_MPI_REQUIRE(MPI_Alltoallv(m_send_values.data(), m_send_counts.data(),
+                               m_send_displacements.data(), MPI_DOUBLE,
+                               m_receive_values.data(), m_receive_counts.data(),
+                               m_receive_displacements.data(), MPI_DOUBLE,
                                amrex::ParallelDescriptor::Communicator()));
   for (std::size_t index = 0; index < m_remote_positions.size(); ++index) {
     auto& populations = m_values[m_remote_positions[index]].populations;
-    std::copy_n(m_receive_values.begin() + components * index, components,
-                populations);
+    int offset = m_receive_value_offsets[index];
+    int const mask = m_cell_direction_masks[m_remote_positions[index]];
+    for (int q = 0; q < components; ++q) {
+      if (mask & (1 << q)) {
+        populations[q] = m_receive_values[offset++];
+      }
+    }
   }
   return m_values;
 }
