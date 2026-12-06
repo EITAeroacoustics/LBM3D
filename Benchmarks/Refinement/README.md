@@ -48,7 +48,7 @@ python3 Benchmarks/Refinement/T31_sparse_diagonal_gap.py \
 
 同一修复版快照还通过 [T27 完整门槛及 T28 四层结构门槛](sparse_reentry_t27_t28_20261204.json)。最终源码重新链接后，[T28 极薄补丁与 T31 稀疏缺口复跑](sparse_reentry_postbuild_20261204.json)通过：T28 的 0／1／2／10 粗步 × 1／2／4 rank 全部有效区 19 分量逐位相同、守恒与正性通过；T31 的半步目标未提前变化，全步目标正确变化，三档 rank 整场逐位相同。T28 物理门槛与 T30 512³ 全细对照未重跑；后者的矩形补丁不经过本次修复的稀疏缺口分支。并发计算期间的 T27 计时不作性能结果。
 
-在启用 `LBM_ENABLE_TEST_HOOKS=ON`、CUDA/MPI 和 FP32 偏差存储的验证构建中，先构建 `lbm3d_preprocess`、`lbm3d`、`lbm3d_refinement_level_contract`、`lbm3d_refinement_hierarchy_contract`、`lbm3d_refinement_package_contract`、`lbm3d_full_fine_reference_contract` 和 `lbm3d_volumetric_transfer_contract`。T27/T28 的位置参数依次为脚本所列程序与一个尚不存在的结果目录；`T27 --solver` 指定生产程序。两个脚本的 `--help` 给出完整命令。
+分别构建 MPI/OpenMP CPU 版的 `lbm3d_preprocess`，以及启用 `LBM_ENABLE_TEST_HOOKS=ON`、CUDA/MPI 和 FP32 偏差存储的 `lbm3d`、`lbm3d_refinement_level_contract`、`lbm3d_refinement_hierarchy_contract`、`lbm3d_refinement_package_contract`、`lbm3d_full_fine_reference_contract` 和 `lbm3d_volumetric_transfer_contract`。T27/T28 的位置参数依次为脚本所列程序与一个尚不存在的结果目录；`T27 --solver` 指定生产程序。两个脚本的 `--help` 给出完整命令。
 
 整场字段仅通过测试 FIFO 在进程间传递，不写全场磁盘文件。结果目录保存逐项日志和 `result.json`，其中有网格、步数、GPU 映射、二进制 SHA256、源码快照 SHA256、Git 版本信息、AMReX/CUDA/OpenMPI 版本、计时与内存以及复跑命令。若远端源码快照不含 `.git`，运行时以 `--git-commit` 和 `--dirty-diff-sha256` 传入本地工作树记录。T29 另需将 T28 的 `result.json` 作为位置参数传入。
 

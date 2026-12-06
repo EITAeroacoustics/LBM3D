@@ -161,7 +161,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
             "case.kind=square_duct",
             f"package.path={package}",
         ]
-        log = mode_dir / f"preprocess-{ranks}gpu.log"
+        log = mode_dir / f"preprocess-{ranks}ranks.log"
         content = run_command(command, log, env)
         if f"CASE PACKAGE written={package}" not in content:
             raise RuntimeError(f"incomplete distributed preprocessing: {log}")

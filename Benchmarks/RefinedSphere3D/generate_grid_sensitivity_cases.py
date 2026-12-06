@@ -145,7 +145,7 @@ def write_case(
         "layout_note": (
             "Each old fine-box boundary maps to the nearest even index; "
             "parent coverage expands only where needed for the two-cell guard. "
-            "GPU preprocessing must still verify complete Surfel support."
+            "CPU preprocessing must still verify complete Surfel support."
         ),
     }
     if reflected_transport:
