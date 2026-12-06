@@ -708,8 +708,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         version == case_version_v7 || version == case_version_v8 ||
                 version == case_version_v10 || version == case_version_v11 ||
                 IsSparseVersion(version)
-            ? 3
-            : 1;
+            ? static_cast<int>(BoundaryCondition::PressureOutlet)
+            : static_cast<int>(BoundaryCondition::NoSlipWall);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lo >= 0 && lo <= max_boundary && hi >= 0 && hi <= max_boundary,
         "Case package has an unsupported boundary type.");

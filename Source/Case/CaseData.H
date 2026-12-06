@@ -9,12 +9,12 @@ namespace lbm3d {
 
 // Periodicity is paired across an axis. Walls use stationary half-way
 // bounce-back; the supported open pair is x-low characteristic inlet and
-// x-high fixed-density outlet.
-enum class BoundaryCondition {
-  Periodic,
-  NoSlipWall,
-  VelocityInlet,
-  PressureOutlet
+// x-high fixed-density outlet. Values are stored in case package Headers.
+enum class BoundaryCondition : int {
+  Periodic = 0,
+  NoSlipWall = 1,
+  VelocityInlet = 2,
+  PressureOutlet = 3
 };
 
 struct BoundaryConditions {
