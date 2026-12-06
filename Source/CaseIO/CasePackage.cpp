@@ -665,6 +665,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     case_io::MemoryInputBuffer input_buffer(bytes.data(), bytes.size() - 1);
     std::istream input(&input_buffer);
     input >> marker;
+    std::string extra;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !(input >> extra), "Case package Complete has extra records.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == case_version_v4 || marker == case_version_v6 ||
@@ -867,6 +870,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       package.has_reflected_transport = true;
     }
   }
+
+  std::string extra;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
+                                   "Case package Header has extra records.");
 
   return package;
 }

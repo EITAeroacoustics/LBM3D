@@ -1,0 +1,11 @@
+{
+  "purpose": "Reject extra Header and Complete records in distributed case packages",
+  "cpu_preprocess_sha256": "67f5472306faf1e9f257f3c864d46b9ff854c41f03564a7d767424e547305b18",
+  "gpu_solver_sha256": "f717d4bfbbf1e6a353d7f62054292f7b42d1da36106a18ae4702344db02fa103",
+  "checks": {
+    "T18_case_manifest": "passed: 8^3 V4 uniform package accepted at max_step=0; appended Header and Complete records independently rejected; /tmp/lbm3d-t18-case-manifest-final-20261206",
+    "V13_valid": "passed: existing 32^3 four-level sparse sphere package accepted at max_step=0",
+    "V13_extra_header": "passed: appended Header record rejected; /tmp/lbm3d-v13-header-extra-20261206.log"
+  },
+  "limit": "No larger-scale run or numerical time advance was performed; the full T15 128^3 case-package suite was not rerun under the current small-test constraint"
+}
