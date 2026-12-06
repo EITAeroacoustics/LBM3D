@@ -25,17 +25,17 @@ struct Plane {
   double length;
 };
 
-std::vector<Plane> SurfacePlanes(std::vector<SurfaceTriangle> const& surface,
-                                 Point3 const& cell_size,
-                                 SurfelTolerances const& tolerances) {
+std::vector<Plane>
+SurfacePlanes(std::vector<SurfaceTriangle const*> const& surface,
+              Point3 const& cell_size, SurfelTolerances const& tolerances) {
   std::vector<Plane> planes;
   planes.reserve(surface.size());
   double const tolerance = tolerances.clipping_fraction *
                            std::max({cell_size[0], cell_size[1], cell_size[2]});
-  for (SurfaceTriangle const& triangle : surface) {
-    Point3 const& a = triangle.geometry.vertices[0];
-    Point3 const& b = triangle.geometry.vertices[1];
-    Point3 const& c = triangle.geometry.vertices[2];
+  for (SurfaceTriangle const* triangle : surface) {
+    Point3 const& a = triangle->geometry.vertices[0];
+    Point3 const& b = triangle->geometry.vertices[1];
+    Point3 const& c = triangle->geometry.vertices[2];
     Point3 const normal = Cross({b[0] - a[0], b[1] - a[1], b[2] - a[2]},
                                 {c[0] - a[0], c[1] - a[1], c[2] - a[2]});
     double const length = std::sqrt(Dot(normal, normal));
@@ -142,15 +142,19 @@ PreparedConvexSurface::PreparedConvexSurface(
   auto prepared = std::make_unique<Data>();
   prepared->cell_size = cell_size;
   prepared->tolerances = tolerances;
-  std::vector<SurfaceTriangle> ordered_surface = surface;
+  std::vector<SurfaceTriangle const*> ordered_surface;
+  ordered_surface.reserve(surface.size());
+  for (SurfaceTriangle const& triangle : surface) {
+    ordered_surface.push_back(&triangle);
+  }
   std::sort(ordered_surface.begin(), ordered_surface.end(),
-            [](SurfaceTriangle const& a, SurfaceTriangle const& b) {
-              return a.id < b.id;
+            [](SurfaceTriangle const* a, SurfaceTriangle const* b) {
+              return a->id < b->id;
             });
-  Point3 surface_lower = ordered_surface.front().geometry.vertices.front();
+  Point3 surface_lower = ordered_surface.front()->geometry.vertices.front();
   Point3 surface_upper = surface_lower;
-  for (SurfaceTriangle const& face : ordered_surface) {
-    for (Point3 const& vertex : face.geometry.vertices) {
+  for (SurfaceTriangle const* face : ordered_surface) {
+    for (Point3 const& vertex : face->geometry.vertices) {
       for (int d = 0; d < 3; ++d) {
         surface_lower[d] = std::min(surface_lower[d], vertex[d]);
         surface_upper[d] = std::max(surface_upper[d], vertex[d]);
@@ -159,12 +163,12 @@ PreparedConvexSurface::PreparedConvexSurface(
   }
   prepared->surface_lower = surface_lower;
   prepared->surface_upper = surface_upper;
-  Point3 const anchor = ordered_surface.front().geometry.vertices.front();
+  Point3 const anchor = ordered_surface.front()->geometry.vertices.front();
   // The vertex mean is a convex combination and lies inside a convex solid.
   Point3 center_offset{};
   double vertex_count = 0.0;
-  for (SurfaceTriangle const& face : ordered_surface) {
-    for (Point3 const& vertex : face.geometry.vertices) {
+  for (SurfaceTriangle const* face : ordered_surface) {
+    for (Point3 const& vertex : face->geometry.vertices) {
       vertex_count += 1.0;
       for (int d = 0; d < 3; ++d) {
         double const offset = vertex[d] - anchor[d];
@@ -179,8 +183,8 @@ PreparedConvexSurface::PreparedConvexSurface(
   prepared->center = center;
   double outer_radius_squared = 0.0;
   double coordinate_scale = 1.0;
-  for (SurfaceTriangle const& face : ordered_surface) {
-    for (Point3 const& vertex : face.geometry.vertices) {
+  for (SurfaceTriangle const* face : ordered_surface) {
+    for (Point3 const& vertex : face->geometry.vertices) {
       double distance_squared = 0.0;
       for (int d = 0; d < 3; ++d) {
         double const distance = vertex[d] - center[d];
@@ -199,8 +203,8 @@ PreparedConvexSurface::PreparedConvexSurface(
   prepared->interior_radius_squared = InteriorRadiusSquared(
       center, surface_lower, surface_upper, prepared->planes);
   prepared->triangles.reserve(ordered_surface.size());
-  for (SurfaceTriangle const& face : ordered_surface) {
-    prepared->triangles.push_back(face.geometry);
+  for (SurfaceTriangle const* face : ordered_surface) {
+    prepared->triangles.push_back(face->geometry);
   }
   prepared->cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
   m_data = std::move(prepared);
