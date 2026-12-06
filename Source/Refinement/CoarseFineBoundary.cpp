@@ -178,10 +178,6 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real ExplodeCoarseOutgoing(
 } // namespace
 
 CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
-                                       Box const& coarse_region)
-    : CoarseFineBoundary(coarse, fine, BoxArray(coarse_region)) {}
-
-CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                                        BoxArray const& coarse_covered)
     : m_coarse(coarse), m_fine(fine) {
   auto const& parent_boxes = coarse.m_distribution.boxArray();

@@ -152,7 +152,8 @@ int main(int argc, char* argv[]) {
                   1.e-7,
           "Uniform coarse and fine fields did not initialize correctly.");
     }
-    lbm3d::CoarseFineBoundary interface(coarse, fine, fine_level.coarse_region);
+    lbm3d::CoarseFineBoundary interface(
+        coarse, fine, amrex::BoxArray(fine_level.coarse_region));
     std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};
     std::vector<amrex::BoxArray> const covered_regions{
         amrex::BoxArray(fine_level.coarse_region)};

@@ -21,9 +21,6 @@ class CoarseFineBoundary {
 public:
   CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                      amrex::BoxArray const& coarse_covered);
-  // The rectangular form remains for existing fixed-patch contracts.
-  CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
-                     amrex::Box const& coarse_region);
 
   void SaveCoarseOld();
   void SaveCoarseNew();
