@@ -1,0 +1,12 @@
+{
+  "purpose": "Replace current T45 L0 probe fixtures with headers from the MPI/OpenMP CPU preprocessor",
+  "preprocess_binary_sha256": "3119114ae82da6e40cd6363daa2a3aa61ad9070e89b62e9a748c45ff0c10bb16",
+  "build": "AMReX 26.11, 3D, MPI/OpenMP, FP64; one MPI rank; amr.max_grid_size=32; amr.blocking_factor=2",
+  "headers": {
+    "D96": {"boxes": 12, "old_cuda_sha256": "f64f0eee107347252e875210000a15f8fc3d77c3bd2384fc91d4d39a8fae3c30", "cpu_sha256": "3740bc6ab4906c7aa7603baa392608cd3924045219a59c81b8f0ec75c5b93bcb"},
+    "D144": {"boxes": 45, "old_cuda_sha256": "ce43b8428010f3cdf4805f408e56d9111fab3b5d05b1fd024df1d301556f8208", "cpu_sha256": "ab59405a70bfcf045432024751688b33d3531c6430561e54f0000f2a3007fa60"},
+    "D192": {"boxes": 54, "old_cuda_sha256": "696974e0dfbe5a6d6b09c768c10f63a8cb8ddb69a5024dbc1a1076c7ae0fa92d", "cpu_sha256": "7a35c4689ba31f80e80ada3e067161e4eca104e2bb96e87b142ab99f231e28a5"}
+  },
+  "checks": "All three L0 box lists exactly match the former CUDA fixtures; T45 and T49 unit suites passed 14 tests with one existing skip.",
+  "scope": "These fixtures exercise the current CPU build's base grid; regenerate on a different AMReX build before preparing a production grid suite."
+}

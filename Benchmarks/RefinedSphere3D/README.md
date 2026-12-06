@@ -293,7 +293,7 @@ python3 Benchmarks/RefinedSphere3D/T35_re250_sparse.py \
   --window-start-tstar 100 --export-center-plane
 ```
 
-其余两个候选目录名为 `downstream_plus_64` 和 `lateral_period_256`。入口移到负坐标后，`T36_near_wall.py prepare` 须传入 `--prob-lo -64 0 0`；横向扩大后须传入 `--center 96 128 128`。`T34_sparse_sphere_bits.py --case-manifest` 会核对输入和布局哈希、几何设置与动态域体积，再执行 0／1／2／10 步 × 1／2／4 卡整场逐位门槛。当前三个候选尚未经过 GPU 前处理、短程逐位或长程物理试验。
+其余两个候选目录名为 `downstream_plus_64` 和 `lateral_period_256`。入口移到负坐标后，`T36_near_wall.py prepare` 须传入 `--prob-lo -64 0 0`；横向扩大后须传入 `--center 96 128 128`。`T34_sparse_sphere_bits.py --case-manifest` 会核对输入和布局哈希、几何设置与动态域体积，再执行 0／1／2／10 步 × 1／2／4 卡整场逐位门槛。当前三个候选尚未经过 CPU 前处理、短程逐位或长程物理试验。
 
 ## 网格敏感性案例准备
 
@@ -354,7 +354,7 @@ LBM3D_L5_STATIC_BASELINE=/path/to/reviewed-l5-candidate \
 
 [验收协议](ACCEPTANCE.md)要求三档网格的各层补丁在物理空间一致。`T45_three_grid_static.py` 从**已有 `Complete` 和 `T41 --coverage-mode solver_contract` 通过记录的 B 案例**取得 L1–L4 母布局；冻结的 [L4 球面薄壳](sphere_surface_l4_thin_layout.txt)作为三档共用的 L5 物理壳层。它独立生成最细球径 `D/h=96/144/192` 的六层布局、输入和元数据，不改动 B 基线。三档 L0 格宽分别为 `4`、`8/3`、`2`，物理域 `384×192×192`、球径 12、来流 `0.1`、黏度 `0.0048`、解析初始扰动参数和入口／出口缓冲层的物理宽度 24 相同。缓冲层格数分别设为 6、9、12，避免粗格宽改变时把外边界也一起移动。共用 L5 壳比 B 最薄壳更厚，不能把三档的长程结果与 B 的载荷差当成纯网格误差。
 
-生成器要求三份**同一 AMReX 构建实际写出的**均匀单层探针 `Header`，从中读取 L0 的 BoxArray，不能手写分块算法。库版本和 `amr.max_grid_size=32`、`amr.blocking_factor=2` 必须与后续球体前处理一致；程序核对 `Header` 中的物理域、分块参数、盒边界以及 L0 全覆盖。已保存三份 CUDA/AMReX 26.11 一 rank 短前处理的 [D96](l0_probe_headers/D96.Header)、[D144](l0_probe_headers/D144.Header)、[D192](l0_probe_headers/D192.Header) 作为静态测试证据；入库时仅去除原始 Header 的行尾空格，所有字段与盒坐标保持原值。目标运行环境改变时，按以下输入分别重建三份探针，再把新 `Header` 传给 T45：
+生成器要求三份**同一 AMReX 构建实际写出的**均匀单层探针 `Header`，从中读取 L0 的 BoxArray，不能手写分块算法。库版本和 `amr.max_grid_size=32`、`amr.blocking_factor=2` 必须与后续球体前处理一致；程序核对 `Header` 中的物理域、分块参数、盒边界以及 L0 全覆盖。已保存三份 CPU/OpenMP AMReX 26.11 一 rank 短前处理的 [D96](l0_probe_headers/D96.Header)、[D144](l0_probe_headers/D144.Header)、[D192](l0_probe_headers/D192.Header) 作为静态测试证据；与旧 CUDA 探针的 L0 盒布局逐盒相同，当前 Header 不保存推荐映射。入库时仅去除原始 Header 的行尾空格。目标运行环境改变时，按以下输入分别重建三份探针，再把新 `Header` 传给 T45：
 
 ```text
 package.path = /absolute/probe/D96/package
