@@ -64,6 +64,7 @@ public:
     amrex::BoxList after_remote_cells;
   };
 
+  // Indexed by the local FAB position in DistributionFab::IndexArray().
   using AADependencyPlan = std::vector<AABoxDependencies>;
 
   // Cached Array4 views require f to remain defined for this exchanger's life.

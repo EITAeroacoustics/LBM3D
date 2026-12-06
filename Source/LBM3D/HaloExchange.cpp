@@ -209,14 +209,21 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
                                      Plan const& plan, DistributionFab const& f,
                                      bool even) {
   auto const& boxes = f.boxArray();
-  auto const& distribution = f.DistributionMap();
-  dependencies.resize(boxes.size());
-  std::vector<BoxList> remote_producers(boxes.size());
+  auto const& local_indices = f.IndexArray();
+  std::unordered_map<int, std::size_t> local_positions;
+  local_positions.reserve(local_indices.size());
+  for (std::size_t local_box = 0; local_box < local_indices.size();
+       ++local_box) {
+    local_positions.emplace(local_indices[local_box], local_box);
+  }
+  dependencies.resize(local_indices.size());
+  std::vector<BoxList> remote_producers(local_indices.size());
 
   auto const& outgoing = even ? plan.send : plan.recv;
   for (auto const& segment : outgoing) {
     int const box_index = even ? segment.tag.srcIndex : segment.tag.dstIndex;
-    if (distribution[box_index] != ParallelDescriptor::MyProc()) {
+    auto const local = local_positions.find(box_index);
+    if (local == local_positions.end()) {
       continue;
     }
     Box cells = segment.box;
@@ -233,17 +240,15 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         boxes[box_index].contains(cells),
         "AA halo producer must lie in its valid FAB.");
-    remote_producers[box_index].push_back(cells);
+    remote_producers[local->second].push_back(cells);
   }
 
-  for (int index = 0; index < boxes.size(); ++index) {
-    if (distribution[index] != ParallelDescriptor::MyProc()) {
-      continue;
-    }
-    auto& regions = dependencies[index];
-    regions.remote_send_producers = removeOverlap(remote_producers[index]);
+  for (std::size_t local_box = 0; local_box < local_indices.size();
+       ++local_box) {
+    auto& regions = dependencies[local_box];
+    regions.remote_send_producers = removeOverlap(remote_producers[local_box]);
     regions.remote_send_producers.simplify();
-    regions.after_remote_cells.complementIn(boxes[index],
+    regions.after_remote_cells.complementIn(boxes[local_indices[local_box]],
                                             regions.remote_send_producers);
     regions.after_remote_cells.simplify();
   }

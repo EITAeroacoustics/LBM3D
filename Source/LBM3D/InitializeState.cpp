@@ -244,7 +244,7 @@ void LBM3D::BuildAARegionGroups(int interior_stream_count) {
     for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
          ++local_box) {
       int const global_box = local_indices[local_box];
-      auto const& regions = dependencies[global_box];
+      auto const& regions = dependencies[local_box];
       for (Box const& box : regions.remote_send_producers) {
         AppendAACellGroups(remote, box, local_box);
       }

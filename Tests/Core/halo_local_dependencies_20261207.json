@@ -1,0 +1,99 @@
+{
+  "status": "passed",
+  "change": "AA even and odd dependency plans use local FAB indices; collision and exchange order stay fixed.",
+  "source_sha256": {
+    "Source/LBM3D/HaloExchange.cpp": "bcd510bb243f818959f3f07861cd8ce1e280998a758f0418a96e87bcad12c3c1",
+    "Source/LBM3D/HaloExchange.H": "bb06b8bc546f4e3cd7445f99828d7be3de201155182fef8f7c8ae9723baaf90a",
+    "Source/LBM3D/InitializeState.cpp": "45bcde0c9325354a737dafc6b83f20d41b37aaf326bb68e257623065387748a8"
+  },
+  "T18": {
+    "binary_sha256": "94c5c8eb09b83472518d3fa605ec9b489c7b540fcd70fb8c1e5cd8e791c8e09b",
+    "ranks": {
+      "1": {
+        "passed": true,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      },
+      "2": {
+        "passed": true,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      },
+      "3": {
+        "passed": true,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      },
+      "4": {
+        "passed": true,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      }
+    }
+  },
+  "T08": {
+    "binary_sha256": "4e5f06d81e30494b835100f759801905079a5de7a8b09240fa061d2f232202e1",
+    "runs": [
+      "1:0",
+      "1:10",
+      "1:11",
+      "2:10",
+      "2:11",
+      "4:10",
+      "4:11"
+    ],
+    "position_hashes_match": true
+  },
+  "T11": {
+    "binary_sha256": "4e5f06d81e30494b835100f759801905079a5de7a8b09240fa061d2f232202e1",
+    "field_bytes": 159383552,
+    "steps": {
+      "10": {
+        "sha256": "f826aa4f74564b6a1e371968bc73e082fbf9dc5c998e3c16ff5d4184bea33bd1",
+        "owned_boxes": {
+          "1": [
+            64
+          ],
+          "2": [
+            32,
+            32
+          ],
+          "3": [
+            22,
+            21,
+            21
+          ],
+          "4": [
+            16,
+            16,
+            16,
+            16
+          ]
+        }
+      },
+      "11": {
+        "sha256": "c5f17a55f9ebb6abbe1cf9eaacacbfc030745489a79f0897c087294ea0e7c5a5",
+        "owned_boxes": {
+          "1": [
+            64
+          ],
+          "2": [
+            32,
+            32
+          ],
+          "3": [
+            22,
+            21,
+            21
+          ],
+          "4": [
+            16,
+            16,
+            16,
+            16
+          ]
+        }
+      }
+    }
+  }
+}
