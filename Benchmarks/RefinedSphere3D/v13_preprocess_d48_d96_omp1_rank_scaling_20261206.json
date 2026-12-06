@@ -1,0 +1,150 @@
+{
+  "purpose": "Measure complete V13 D48 and D96 CPU preprocessing with one OpenMP thread per MPI rank",
+  "source_head_at_measurement": "6f2e767367b7dc48ca3a78c92cf02ab51b5bb7a4",
+  "source_provenance": "Built from an uncommitted worktree; its exact diff was not archived. The binary SHA-256 identifies the measured executable, but timings are exploratory rather than a reproducible release benchmark.",
+  "binary_sha256": "7fc890e7444ea6b1dc66e8d7d38dffc7e77d7e6563ab19d37ba8165f8520d181",
+  "runner_sha256": "055c1f76f535d4c178a476ed801937b426dd047f7bd45bbda70ac30ddc582354",
+  "environment": {
+    "host": "one workstation, 2 x Intel Xeon E5-2680 v4, 28 physical cores",
+    "mpi": "system Open MPI 4.1.2",
+    "backend": "3D MPI/OpenMP/DOUBLE CPU AMReX, Release, LBM_PREPROCESS_ONLY=ON",
+    "threads_per_rank": 1,
+    "binding": "--map-by ppr:N:node:PE=1 --bind-to core; OMP_PROC_BIND=close; OMP_PLACES=cores; OMP_DYNAMIC=FALSE"
+  },
+  "method": "One full run each at 1, 2 and 4 MPI ranks. T60 wall time includes mpirun startup, geometry, MPI, case-package I/O, Complete publication and finalization. Each run used the same binary and original input; only output and copied layout paths changed. Package Complete and all rank resource records were required. Package data was removed after checking Header and Complete.",
+  "previous_fixed_28_cores_report": "v13_preprocess_d48_d96_rank_scaling_20261206.json",
+  "cases": {
+    "D48": {
+      "original_input_sha256": "1d47191968e03f43f48896cd7d6d4d8f18567bdc0ea034c766b91493d734f2aa",
+      "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+      "refinement_levels": 4,
+      "finest_diameter_cells": 48,
+      "sphere_subdivisions": 5,
+      "wake_perturbation_amplitude": 0.0,
+      "base_cells": [
+        192,
+        96,
+        96
+      ],
+      "max_grid_size": 32,
+      "reflected_transport": true,
+      "ranks": {
+        "1": {
+          "wall_seconds": 56.01813723705709,
+          "rank_max_stage_seconds": {
+            "initial_macros": 0.128901009,
+            "surfel_geometry": 14.37485965,
+            "surfel_write": 1.001254584,
+            "transport": 39.95058543
+          },
+          "max_rank_rss_kib": 516500,
+          "node_rank_rss_peak_sum_upper_kib": 516500,
+          "package_files": 1520,
+          "package_bytes": 384220249,
+          "speedup_vs_one_rank": 1.0,
+          "strong_scaling_efficiency": 1.0
+        },
+        "2": {
+          "wall_seconds": 33.255810254020616,
+          "rank_max_stage_seconds": {
+            "initial_macros": 0.081045709,
+            "surfel_geometry": 7.716873592,
+            "surfel_write": 0.858253243,
+            "transport": 24.19721801
+          },
+          "max_rank_rss_kib": 290552,
+          "node_rank_rss_peak_sum_upper_kib": 559152,
+          "package_files": 1524,
+          "package_bytes": 384220087,
+          "speedup_vs_one_rank": 1.684461656750177,
+          "strong_scaling_efficiency": 0.8422308283750884
+        },
+        "4": {
+          "wall_seconds": 20.56995829497464,
+          "rank_max_stage_seconds": {
+            "initial_macros": 0.04711436,
+            "surfel_geometry": 4.143431791,
+            "surfel_write": 1.052408154,
+            "transport": 15.1188006
+          },
+          "max_rank_rss_kib": 188520,
+          "node_rank_rss_peak_sum_upper_kib": 671872,
+          "package_files": 1532,
+          "package_bytes": 384219505,
+          "speedup_vs_one_rank": 2.7232985324400314,
+          "strong_scaling_efficiency": 0.6808246331100078
+        }
+      },
+      "header_sha256": "3b15f0e4bf9cd4cb89459646890b27ba6d1f3ee3076fb6eb1cce3b5724c35959"
+    },
+    "D96": {
+      "original_input_sha256": "349d3692640cd58ed5bdbb045ad42a55e04b62e3acbd93e62a741eda25e40802",
+      "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+      "refinement_levels": 5,
+      "finest_diameter_cells": 96,
+      "sphere_subdivisions": 5,
+      "wake_perturbation_amplitude": 0.01,
+      "base_cells": [
+        192,
+        96,
+        96
+      ],
+      "max_grid_size": 32,
+      "reflected_transport": true,
+      "ranks": {
+        "1": {
+          "wall_seconds": 166.3656738679856,
+          "rank_max_stage_seconds": {
+            "initial_macros": 0.195381031,
+            "surfel_geometry": 36.26498084,
+            "surfel_write": 2.338783542,
+            "transport": 126.9280151
+          },
+          "max_rank_rss_kib": 1262412,
+          "node_rank_rss_peak_sum_upper_kib": 1262412,
+          "package_files": 2348,
+          "package_bytes": 1077303652,
+          "speedup_vs_one_rank": 1.0,
+          "strong_scaling_efficiency": 1.0
+        },
+        "2": {
+          "wall_seconds": 113.17676039598882,
+          "rank_max_stage_seconds": {
+            "initial_macros": 0.117070569,
+            "surfel_geometry": 19.16051874,
+            "surfel_write": 2.09604485,
+            "transport": 91.81287434
+          },
+          "max_rank_rss_kib": 640424,
+          "node_rank_rss_peak_sum_upper_kib": 1278296,
+          "package_files": 2353,
+          "package_bytes": 1077303247,
+          "speedup_vs_one_rank": 1.4699632087532513,
+          "strong_scaling_efficiency": 0.7349816043766256
+        },
+        "4": {
+          "wall_seconds": 64.53999137901701,
+          "rank_max_stage_seconds": {
+            "initial_macros": 0.073857144,
+            "surfel_geometry": 10.21261331,
+            "surfel_write": 2.340382792,
+            "transport": 52.19040724
+          },
+          "max_rank_rss_kib": 366492,
+          "node_rank_rss_peak_sum_upper_kib": 1389500,
+          "package_files": 2363,
+          "package_bytes": 1077302581,
+          "speedup_vs_one_rank": 2.577714535023532,
+          "strong_scaling_efficiency": 0.644428633755883
+        }
+      },
+      "header_sha256": "4ba39d4075ef7017ae737502eeadaa94ad5a03013ea5d43356d9ca2042d9cb8c"
+    }
+  },
+  "checks": {
+    "all_six_runs_passed": true,
+    "all_six_packages_completed": true,
+    "header_hash_identical_across_rank_counts_within_each_case": true
+  },
+  "limits": "Single-node, one run per rank count. This is MPI strong scaling from 1 to 4 physical CPU cores with OMP_NUM_THREADS=1; full preprocessing includes I/O. Static package records beyond Header and Complete were not compared in this timing run. D48 uses zero wake perturbation and D96 uses 0.01."
+}

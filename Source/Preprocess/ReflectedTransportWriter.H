@@ -4,12 +4,14 @@
 #include "SurfelTypes.H"
 #include "SurfelTolerances.H"
 
-#include <AMReX_BoxArray.H>
-#include <AMReX_DistributionMapping.H>
-#include <AMReX_Geometry.H>
-
 #include <string>
 #include <vector>
+
+namespace amrex {
+class BoxArray;
+class DistributionMapping;
+class Geometry;
+} // namespace amrex
 
 namespace lbm3d::preprocess {
 

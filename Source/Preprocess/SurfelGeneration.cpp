@@ -72,6 +72,35 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles) {
   }
 }
 
+SurfaceBounds
+ComputeSurfaceBounds(std::vector<SurfaceTriangle> const& triangles) {
+  SurfaceBounds bounds{triangles.front().geometry.vertices[0],
+                       triangles.front().geometry.vertices[0]};
+  for (SurfaceTriangle const& triangle : triangles) {
+    for (Point3 const& vertex : triangle.geometry.vertices) {
+      for (int d = 0; d < 3; ++d) {
+        bounds.lower[d] = std::min(bounds.lower[d], vertex[d]);
+        bounds.upper[d] = std::max(bounds.upper[d], vertex[d]);
+      }
+    }
+  }
+  return bounds;
+}
+
+bool SurfaceMayOverlapRegion(SurfaceBounds const& bounds,
+                             CellRegion const& region) {
+  for (int d = 0; d < 3; ++d) {
+    double const first_cell = std::floor(
+        (bounds.lower[d] - region.domain_lower[d]) / region.cell_size[d]);
+    double const last_cell = std::floor(
+        (bounds.upper[d] - region.domain_lower[d]) / region.cell_size[d]);
+    if (last_cell < region.lower[d] || first_cell > region.upper[d]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::vector<SurfelRecord>
 BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
                   CellRegion const& region,

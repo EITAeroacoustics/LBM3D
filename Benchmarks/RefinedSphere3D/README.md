@@ -178,9 +178,13 @@ python3 Benchmarks/RefinedSphere3D/T37_re250_load_plot.py \
 
 V13 在 V12 稀疏球壳上增加固定凸体的反射目标输运计划；前处理按块保存源支撑分区、目标行和梯度系数，求解器在 GPU 上使用碰撞后物理分布函数生成反射贡献与载荷，并写回 AA 目标槽。`T33_sparse_sphere.py --reflected-transport` 选择这一路线；不加此选项仍生成历史 V12 包。T34／T35／T36 根据包头读取 V12 或 V13，现有 V12 记录不因加入 V13 而改变。
 
-`T58_fluid_routing.py /path/to/lbm3d_preprocess` 使用临时四层小球稀疏包，分别以 1／2／4 个 MPI rank 写入，并逐字节比较全部 Surfel 与反射输运静态记录；用于检查前处理的流体格邻域路由是否随 rank 分配改变。它不代替 T34 的求解器整场逐位门槛或球体物理验收。
+`T58_fluid_routing.py /path/to/lbm3d_preprocess` 使用临时四层小球稀疏包，以 1／2／4 个 MPI rank 写入并逐字节比较 Surfel 与反射输运静态记录；另用单个 L0 块的布局检查 1／4 rank 下仍以布局文件定义块、只重新分配 rank。它不代替 T34 的求解器整场逐位门槛或球体物理验收。
 
-`T59_preprocess_multinode.py` 记录前处理的完整壁钟时间、逐 rank 峰值主机内存、同节点各 rank 峰值 RSS 之和与实际主机分布，并在计算前检查共享输出目录与所需主机数。跨节点运行方法见[前处理构建与测量](../../Source/README.md)；T59 不判断球体物理精度。
+`T60_preprocess_multinode.py` 记录前处理的完整壁钟时间、逐 rank 峰值主机内存、同节点各 rank 峰值 RSS 之和与实际主机分布，并在计算前检查共享输出目录与所需主机数。运行方法见[前处理说明](../../Source/Preprocess/README.md)；T60 不判断球体物理精度。
+
+[D48／D96 前处理 rank 对照](v13_preprocess_d48_d96_rank_scaling_20261206.json)使用同一 CPU 二进制与单节点 28 个物理核心，分别比较 1×28、2×14、4×7 rank×OpenMP 线程布局；每档两次完整案例包写入。该对照固定总 CPU 核心数，反映 MPI/OpenMP 分解对完整前处理时间的影响，不是增加计算资源的强扩展效率。
+
+[D48／D96 单线程 rank 对照](v13_preprocess_d48_d96_omp1_rank_scaling_20261206.json)保持每 rank 一个 OpenMP 线程，比较 1／2／4 rank 各一次完整包写入；总 CPU 核心数随 rank 数增加，可计算 2／4 rank 的强扩展效率。两组测量均来自当时未归档精确 diff 的工作树，二进制也分别构建；结果用于探索 rank 布局，不作为可严格复现的发布性能基线。
 
 [V13 小球逐位记录](v13_small_aa_bitwise_20261203.json)覆盖 32³ 粗层、四层各 32³ 格、半径 0.75 的开发案例：0／1／2／10 粗步 × 1／2／4 rank 共 12 次，四层有效区全部 19 个 FP32 AA 存储分量在相同步数的不同 rank 数下具有相同的整场 SHA-256。D48 基准球壳的 V13 包已生成，几何闭合容差的扫描依据见[记录](v13_d48_geometry_tolerance_20261203.json)；关闭载荷诊断时，0／1／2／10 粗步 × 1／2／4 rank 的整场逐位比较也已[通过](v13_d48_aa_bitwise_noloads_20261203.json)。启用载荷的账本在第 3 粗步出现可重复的质量残差，详见[定位记录](v13_d48_ledger_probe_20261203.json)。这些均是层间时序修复前的定位资料。
 

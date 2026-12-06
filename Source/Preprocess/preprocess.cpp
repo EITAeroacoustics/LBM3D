@@ -15,13 +15,13 @@
 
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
-#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 #include <AMReX_VisMF.H>
 
 #include <mpi.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <iomanip>
@@ -80,6 +80,18 @@ void ValidateSurfaceInsideFinestPatch(
     amrex::Geometry const& fine_geometry, amrex::Box const& fine_patch,
     amrex::Geometry const& coarse_geometry,
     lbm3d::BoundaryConditions const& boundary) {
+  std::array<double, 3> patch_lower;
+  std::array<double, 3> patch_upper;
+  for (int d = 0; d < 3; ++d) {
+    patch_lower[d] =
+        fine_geometry.ProbLo(d) +
+        (fine_patch.smallEnd(d) - fine_geometry.Domain().smallEnd(d) + 2) *
+            fine_geometry.CellSize(d);
+    patch_upper[d] =
+        fine_geometry.ProbLo(d) +
+        (fine_patch.bigEnd(d) - fine_geometry.Domain().smallEnd(d) - 1) *
+            fine_geometry.CellSize(d);
+  }
   double const inlet_width = (boundary.inlet_sponge_width_cells > 0
                                   ? boundary.inlet_sponge_width_cells + 1
                                   : 0) *
@@ -91,16 +103,8 @@ void ValidateSurfaceInsideFinestPatch(
   for (auto const& triangle : triangles) {
     for (auto const& vertex : triangle.geometry.vertices) {
       for (int d = 0; d < 3; ++d) {
-        double const lower =
-            fine_geometry.ProbLo(d) +
-            (fine_patch.smallEnd(d) - fine_geometry.Domain().smallEnd(d) + 2) *
-                fine_geometry.CellSize(d);
-        double const upper =
-            fine_geometry.ProbLo(d) +
-            (fine_patch.bigEnd(d) - fine_geometry.Domain().smallEnd(d) - 1) *
-                fine_geometry.CellSize(d);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            vertex[d] > lower && vertex[d] < upper,
+            vertex[d] > patch_lower[d] && vertex[d] < patch_upper[d],
             "Surfel surface needs two finest-level cells before every "
             "refined-patch edge.");
       }
@@ -175,7 +179,6 @@ int main(int argc, char* argv[]) {
     lbm3d::preprocess::InitialGrid grid;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(grid.IsSingleLevel(),
                                      "Case packages support amr.max_level=0.");
-    grid.Build();
     for (int d = 0; d < 3; ++d) {
       bool const periodic =
           preprocess_case.boundary.lo[d] == lbm3d::BoundaryCondition::Periodic;
@@ -200,12 +203,15 @@ int main(int argc, char* argv[]) {
         !reflected_transport ||
             (kind == "sphere_static" && sparse_layout && n_levels > 1),
         "package.reflected_transport requires a sparse refined sphere case.");
+    if (!sparse_layout) {
+      grid.Build();
+    }
     if (n_levels > 1) {
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
           "Fixed refinement currently requires zero body force.");
-      auto refined_levels = lbm3d::preprocess::BuildRefinedLevels(
+      auto refined_levels = lbm3d::preprocess::ConfigureRefinedGrid(
           grid, n_levels, sparse_layout, layout_file);
       lbm3d::RefinedSurfelFill fill_surfels;
       if (preprocess_case.surface_triangles) {

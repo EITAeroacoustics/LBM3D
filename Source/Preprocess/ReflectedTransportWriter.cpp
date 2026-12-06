@@ -14,13 +14,15 @@
 #include <ReflectedTransportPackage.H>
 
 #include <AMReX.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
 #include <mpi.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -315,9 +317,11 @@ void WriteConvexReflectedTransportBoxes(
     SurfelTolerances const& tolerances) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level > 0 && inlet_sponge_width_cells >= 0 &&
-          outlet_sponge_width_cells >= 0 && !triangles.empty(),
-      "Reflected transport requires a refined convex surface.");
+          outlet_sponge_width_cells >= 0,
+      "Reflected transport requires a fine level and nonnegative sponge "
+      "widths.");
   ValidateClosedSurface(triangles);
+  SurfaceBounds const surface_bounds = ComputeSurfaceBounds(triangles);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   double const fluid_start = amrex::second();
@@ -335,9 +339,14 @@ void WriteConvexReflectedTransportBoxes(
       MakeRegion(finest_boxes.minimalBox(), geometry);
   auto fluid_at = [&](CellIndex const& cell) { return fluid.At(cell); };
   std::vector<int> owned_boxes;
+  std::vector<int> producer_boxes;
   for (int box_id = 0; box_id < finest_boxes.size(); ++box_id) {
     if (finest_mapping[box_id] == rank) {
       owned_boxes.push_back(box_id);
+      if (SurfaceMayOverlapRegion(surface_bounds,
+                                  MakeRegion(finest_boxes[box_id], geometry))) {
+        producer_boxes.push_back(box_id);
+      }
     }
   }
   std::unordered_map<int, std::size_t> owned_position;
@@ -359,23 +368,14 @@ void WriteConvexReflectedTransportBoxes(
       std::uint64_t roundoff_supports = 0;
       std::uint64_t swept_reference_fallbacks = 0;
       std::uint64_t target_reference_fallbacks = 0;
-      double surfel_seconds = 0.0;
-      double direction_seconds = 0.0;
-      double moment_seconds = 0.0;
-      double evaluation_seconds = 0.0;
-      double pack_seconds = 0.0;
     };
     struct BoxGeometry {
       std::vector<SurfelRecord> surfels;
       std::vector<DirectionalSurfel> directions;
       std::vector<ReflectedMomentJob> jobs;
       std::vector<ReflectedMomentResult> results;
-      double surfel_seconds = 0.0;
-      double direction_seconds = 0.0;
-      double evaluation_seconds = 0.0;
     };
-    double phase_parts[5]{};
-    int const local_box_count = static_cast<int>(owned_boxes.size());
+    int const local_box_count = static_cast<int>(producer_boxes.size());
     int max_box_count = local_box_count;
     if (ranks > 1) {
       MPI_Allreduce(&local_box_count, &max_box_count, 1, MPI_INT, MPI_MAX,
@@ -392,30 +392,23 @@ void WriteConvexReflectedTransportBoxes(
       std::vector<BoxGeometry> box_geometry(batch_count);
       ParallelGeometry(
           box_geometry.size(), geometry_workers, [&](std::size_t offset) {
-            CellRegion const region =
-                MakeRegion(finest_boxes[owned_boxes[first + offset]], geometry);
-            double const surfel_start = amrex::second();
+            CellRegion const region = MakeRegion(
+                finest_boxes[producer_boxes[first + offset]], geometry);
             BoxGeometry& prepared = box_geometry[offset];
             prepared.surfels = BuildLocalSurfels(triangles, region, tolerances);
-            double const direction_start = amrex::second();
             prepared.directions = BuildDirectionalSurfels(
                 prepared.surfels, domain_lower, cell_size, tolerances);
             prepared.jobs = BuildReflectedMomentJobs(
                 prepared.surfels, prepared.directions, domain_lower, cell_size);
-            prepared.surfel_seconds = direction_start - surfel_start;
-            prepared.direction_seconds = amrex::second() - direction_start;
           });
       for (BoxGeometry& prepared : box_geometry) {
-        double const evaluation_start = amrex::second();
         prepared.results = EvaluateReflectedMoments(prepared.jobs, tolerances);
-        prepared.evaluation_seconds = amrex::second() - evaluation_start;
         std::vector<ReflectedMomentJob>().swap(prepared.jobs);
       }
       std::mutex box_lookup_mutex;
       ParallelGeometry(batch_count, geometry_workers, [&](std::size_t offset) {
         int const position = first + offset;
-        int const box_id = owned_boxes[position];
-        double const moment_start = amrex::second();
+        int const box_id = producer_boxes[position];
         BoxFragments& packed = packed_boxes[offset];
         packed.outgoing.resize(ranks);
         std::unordered_map<CellIndex, int, CellHash> box_cache;
@@ -441,7 +434,6 @@ void WriteConvexReflectedTransportBoxes(
         std::vector<SurfelRecord>().swap(box_geometry[offset].surfels);
         std::vector<DirectionalSurfel>().swap(box_geometry[offset].directions);
         std::vector<ReflectedMomentResult>().swap(box_geometry[offset].results);
-        double const pack_start = amrex::second();
         for (auto& fragment : fragments) {
           int const source_box = box_of(fragment.source_cell);
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -456,12 +448,6 @@ void WriteConvexReflectedTransportBoxes(
             PackFragment(packed.outgoing[destination], source_box, fragment);
           }
         }
-        packed.surfel_seconds = box_geometry[offset].surfel_seconds;
-        packed.direction_seconds = box_geometry[offset].direction_seconds;
-        packed.moment_seconds =
-            box_geometry[offset].evaluation_seconds + pack_start - moment_start;
-        packed.evaluation_seconds = box_geometry[offset].evaluation_seconds;
-        packed.pack_seconds = amrex::second() - pack_start;
       });
       for (BoxFragments& packed : packed_boxes) {
         for (auto& [source_box, fragment] : packed.local) {
@@ -474,11 +460,6 @@ void WriteConvexReflectedTransportBoxes(
         local_roundoff_supports += packed.roundoff_supports;
         local_swept_reference_fallbacks += packed.swept_reference_fallbacks;
         local_target_reference_fallbacks += packed.target_reference_fallbacks;
-        phase_parts[0] += packed.surfel_seconds;
-        phase_parts[1] += packed.direction_seconds;
-        phase_parts[2] += packed.moment_seconds;
-        phase_parts[3] += packed.evaluation_seconds;
-        phase_parts[4] += packed.pack_seconds;
         for (int destination = 0; destination < ranks; ++destination) {
           auto& bytes = packed.outgoing[destination];
           outgoing[destination].insert(outgoing[destination].end(),
@@ -518,14 +499,6 @@ void WriteConvexReflectedTransportBoxes(
     amrex::Print() << "V13 reflected moment reference fallbacks: swept="
                    << fallback_counts[0] << " target=" << fallback_counts[1]
                    << '\n';
-    double rank_max_parts[5]{};
-    MPI_Allreduce(phase_parts, rank_max_parts, 5, MPI_DOUBLE, MPI_MAX,
-                  amrex::ParallelDescriptor::Communicator());
-    amrex::Print() << "PREPROCESS fragment task-work seconds rank-max: surfels="
-                   << rank_max_parts[0] << " directions=" << rank_max_parts[1]
-                   << " moments=" << rank_max_parts[2]
-                   << " evaluation=" << rank_max_parts[3]
-                   << " pack=" << rank_max_parts[4] << '\n';
     fragment_seconds += amrex::second() - summary_start;
   }
 
@@ -624,10 +597,6 @@ void WriteConvexReflectedTransportBoxes(
         case_io::GradientStencilData gradient{
             stencil.source_cell, stencil.source_coefficient, {}};
         for (auto const& neighbor : stencil.neighbors) {
-          if (!valid_cell(neighbor.cell)) {
-            throw std::runtime_error(
-                "Reflected gradient neighbor leaves finest valid boxes.");
-          }
           CheckOutsideSponge(neighbor.cell, geometry, coarse_geometry,
                              inlet_sponge_width_cells,
                              outlet_sponge_width_cells);

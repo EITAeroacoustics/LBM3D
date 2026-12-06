@@ -72,6 +72,33 @@ def package_size(package: Path) -> tuple[int, int]:
     return file_count, byte_count
 
 
+def run_launcher(
+    command: list[str], log_path: Path, timeout: float, environment: dict[str, str]
+) -> tuple[int, bool, float]:
+    started = time.perf_counter()
+    timed_out = False
+    with log_path.open("w") as launcher_log:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=launcher_log,
+            stderr=subprocess.STDOUT,
+            env=environment,
+            start_new_session=True,
+        )
+        try:
+            return_code = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                return_code = process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                return_code = process.wait()
+    return return_code, timed_out, time.perf_counter() - started
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
@@ -104,7 +131,8 @@ def main() -> None:
         str(args.ranks),
         *shlex.split(args.mpirun_args),
     ]
-    preflight = subprocess.run(
+    preflight_log = output / "preflight.log"
+    preflight_code, preflight_timed_out, _ = run_launcher(
         [
             *launcher,
             "/bin/sh",
@@ -120,10 +148,9 @@ def main() -> None:
             str(output),
             str(layout or ""),
         ],
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
-        timeout=min(120.0, args.timeout),
+        preflight_log,
+        min(120.0, args.timeout),
+        os.environ.copy(),
     )
     preflight_hosts = []
     for rank in range(args.ranks):
@@ -131,15 +158,22 @@ def main() -> None:
         if host_path.exists():
             preflight_hosts.append(host_path.read_text().strip())
     if (
-        preflight.returncode != 0
+        preflight_code != 0
+        or preflight_timed_out
         or len(preflight_hosts) != args.ranks
         or len(set(preflight_hosts)) < args.min_hosts
     ):
-        reason = (
-            preflight.stderr.strip()
-            if preflight.returncode != 0
-            else f"Expected {args.ranks} ranks on at least {args.min_hosts} hosts; got {preflight_hosts}."
-        )
+        if preflight_timed_out:
+            reason = "Preflight exceeded the configured timeout."
+        elif preflight_code != 0:
+            reason = preflight_log.read_text().strip()[-2000:] or (
+                f"Preflight launcher exited with status {preflight_code}."
+            )
+        else:
+            reason = (
+                f"Expected {args.ranks} ranks on at least {args.min_hosts} "
+                f"hosts; got {preflight_hosts}."
+            )
         result = {
             "status": "failed",
             "phase": "preflight",
@@ -158,54 +192,37 @@ def main() -> None:
         str(output),
     ]
     environment = os.environ.copy()
-    environment.pop("CUDA_VISIBLE_DEVICES", None)
-    environment.pop("LBM_GPU_MAP", None)
     environment.update(
         OMP_NUM_THREADS=str(args.threads_per_rank),
         OMP_PROC_BIND="close",
         OMP_PLACES="cores",
         OMP_DYNAMIC="FALSE",
     )
-    started = time.perf_counter()
-    timed_out = False
-    with (output / "launcher.log").open("w") as launcher_log:
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=launcher_log,
-            stderr=subprocess.STDOUT,
-            env=environment,
-            start_new_session=True,
-        )
-        try:
-            return_code = process.wait(timeout=args.timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                return_code = process.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                return_code = process.wait()
-    elapsed = time.perf_counter() - started
+    return_code, timed_out, elapsed = run_launcher(
+        command, output / "launcher.log", args.timeout, environment
+    )
 
     hosts = {}
     resources = {}
+    invalid_resource_ranks = []
     for rank in range(args.ranks):
         host_path = output / f"rank_{rank}.host"
         resource_path = output / f"rank_{rank}.resources"
         if host_path.exists():
             hosts[str(rank)] = host_path.read_text().strip()
         if resource_path.exists():
-            maxrss, elapsed_rank, user, system = (
-                resource_path.read_text().splitlines()[-1].split()
-            )
-            resources[str(rank)] = {
-                "maxrss_kib": int(maxrss),
-                "wall_seconds": float(elapsed_rank),
-                "user_seconds": float(user),
-                "system_seconds": float(system),
-            }
+            try:
+                maxrss, elapsed_rank, user, system = (
+                    resource_path.read_text().splitlines()[-1].split()
+                )
+                resources[str(rank)] = {
+                    "maxrss_kib": int(maxrss),
+                    "wall_seconds": float(elapsed_rank),
+                    "user_seconds": float(user),
+                    "system_seconds": float(system),
+                }
+            except (IndexError, ValueError):
+                invalid_resource_ranks.append(rank)
     maxrss_kib = {rank: data["maxrss_kib"] for rank, data in resources.items()}
     node_rank_rss_upper_kib = {}
     for rank, host in hosts.items():
@@ -241,6 +258,10 @@ def main() -> None:
         failure_reason = f"MPI launcher exited with status {return_code}."
     elif not complete:
         failure_reason = "Case package has no Complete marker."
+    elif invalid_resource_ranks:
+        failure_reason = (
+            f"Invalid /usr/bin/time records from ranks {invalid_resource_ranks}."
+        )
     elif not passed:
         failure_reason = "A rank record is missing or the host count is too small."
     result = {
@@ -256,6 +277,7 @@ def main() -> None:
         "preflight_hosts": preflight_hosts,
         "maxrss_kib_by_rank": maxrss_kib,
         "rank_resources": resources,
+        "invalid_resource_ranks": invalid_resource_ranks,
         "node_rank_rss_upper_kib": node_rank_rss_upper_kib,
         "min_hosts": args.min_hosts,
         "package_complete": complete,

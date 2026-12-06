@@ -1,9 +1,6 @@
 #include "ReflectedMoments.H"
 
-#include <AMReX_Math.H>
-
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 
 #include <omp.h>
@@ -500,14 +497,13 @@ void EvaluateOne(ReflectedMomentJob const& job, ReflectedMomentResult& result,
           result.target_centroid[target_index][0] = physical.x;
           result.target_centroid[target_index][1] = physical.y;
           result.target_centroid[target_index][2] = physical.z;
-          if (!amrex::Math::isfinite(physical.x) ||
-              !amrex::Math::isfinite(physical.y) ||
-              !amrex::Math::isfinite(physical.z)) {
+          if (!std::isfinite(physical.x) || !std::isfinite(physical.y) ||
+              !std::isfinite(physical.z)) {
             result.needs_reference = 1;
             return;
           }
         }
-        if (!amrex::Math::isfinite(volume)) {
+        if (!std::isfinite(volume)) {
           result.needs_reference = 1;
           return;
         }
@@ -515,16 +511,16 @@ void EvaluateOne(ReflectedMomentJob const& job, ReflectedMomentResult& result,
       }
     }
   }
-  if (!amrex::Math::isfinite(result.swept_volume)) {
+  if (!std::isfinite(result.swept_volume)) {
     result.needs_reference = 1;
   }
   for (double const value : result.swept_first) {
-    if (!amrex::Math::isfinite(value)) {
+    if (!std::isfinite(value)) {
       result.needs_reference = 1;
     }
   }
   for (double const value : result.swept_second) {
-    if (!amrex::Math::isfinite(value)) {
+    if (!std::isfinite(value)) {
       result.needs_reference = 1;
     }
   }

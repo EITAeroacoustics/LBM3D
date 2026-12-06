@@ -157,8 +157,6 @@ def main() -> None:
         ]
 
     preprocess_env = os.environ.copy()
-    preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
-    preprocess_env.pop("LBM_GPU_MAP", None)
     preprocess_env.setdefault("OMP_NUM_THREADS", "1")
     preprocess_ranks = args.preprocess_ranks or args.ranks
     preprocess_command = ["mpirun", "-np", str(preprocess_ranks), str(preprocess)]

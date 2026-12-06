@@ -3,6 +3,7 @@
 
 #include "ReflectedTargetPlan.H"
 #include "ReflectedMoments.H"
+#include "SurfelPlan.H"
 
 #include <ReflectedTransportPackage.H>
 

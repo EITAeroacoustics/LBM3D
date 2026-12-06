@@ -79,6 +79,20 @@ bool SpongeWidthsFit(BoundaryConditions const& boundary, int domain_length,
              domain_length;
 }
 
+void ValidateOpenBoundaryParameters(BoundaryConditions const& boundary) {
+  auto const& velocity = boundary.inlet_velocity;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(velocity[0]) && std::isfinite(velocity[1]) &&
+          std::isfinite(velocity[2]) &&
+          velocity[0] * velocity[0] + velocity[1] * velocity[1] +
+                  velocity[2] * velocity[2] <
+              0.09 &&
+          std::isfinite(boundary.outlet_density) &&
+          boundary.outlet_density > 0.0,
+      "Open-boundary inlet velocity and outlet density must be finite, "
+      "with |u|<0.3 and rho>0.");
+}
+
 bool ContainsCell(Box const& box, std::array<int, 3> const& cell) {
   return box.contains(IntVect(AMREX_D_DECL(cell[0], cell[1], cell[2])));
 }
@@ -245,17 +259,7 @@ static void WriteCasePackageImpl(
       "Single-level body force must be finite; open boundaries require "
       "zero force.");
   if (open_boundary) {
-    auto const& velocity = boundary.inlet_velocity;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::isfinite(velocity[0]) && std::isfinite(velocity[1]) &&
-            std::isfinite(velocity[2]) &&
-            velocity[0] * velocity[0] + velocity[1] * velocity[1] +
-                    velocity[2] * velocity[2] <
-                0.09 &&
-            std::isfinite(boundary.outlet_density) &&
-            boundary.outlet_density > 0.0,
-        "Open-boundary inlet velocity and outlet density must be finite, "
-        "with |u|<0.3 and rho>0.");
+    ValidateOpenBoundaryParameters(boundary);
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       SpongeWidthsFit(boundary, geom.Domain().length(0), open_boundary) &&
@@ -429,6 +433,9 @@ void WriteRefinedCasePackage(
       has_surfels ? (open_x || periodic_x) : periodic_x,
       "V10 requires periodic x; V11 supports periodic x or the x-low "
       "velocity inlet and x-high pressure outlet pair.");
+  if (open_x) {
+    ValidateOpenBoundaryParameters(boundary);
+  }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       SpongeWidthsFit(boundary, coarse_geometry.Domain().length(0), open_x),
       "Refined sponge widths are measured in level-0 cells and must fit "
@@ -759,6 +766,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!input.fail(),
                                    "Case package Header is incomplete.");
+  if (package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+      package.boundary.hi[0] == BoundaryCondition::PressureOutlet) {
+    ValidateOpenBoundaryParameters(package.boundary);
+  }
   for (int owner : package.recommended_mapping) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         owner >= 0 && owner < saved_ranks,

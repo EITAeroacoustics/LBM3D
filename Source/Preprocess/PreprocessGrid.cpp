@@ -1,6 +1,7 @@
 #include "PreprocessGrid.H"
-
 #include "MemoryInputBuffer.H"
+
+#include <CasePackage.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxList.H>
@@ -11,7 +12,6 @@
 #include <cstdint>
 #include <istream>
 #include <limits>
-#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,40 +44,8 @@ bool CanRefineByTwo(amrex::Box const& box) {
   return true;
 }
 
-bool SameBoxes(amrex::BoxArray const& left, amrex::BoxArray const& right) {
-  if (left.size() != right.size()) {
-    return false;
-  }
-  std::vector<int> first(left.size());
-  std::vector<int> second(right.size());
-  std::iota(first.begin(), first.end(), 0);
-  std::iota(second.begin(), second.end(), 0);
-  auto less = [](amrex::Box const& a, amrex::Box const& b) {
-    for (int d = 0; d < 3; ++d) {
-      if (a.smallEnd(d) != b.smallEnd(d)) {
-        return a.smallEnd(d) < b.smallEnd(d);
-      }
-      if (a.bigEnd(d) != b.bigEnd(d)) {
-        return a.bigEnd(d) < b.bigEnd(d);
-      }
-    }
-    return false;
-  };
-  std::sort(first.begin(), first.end(),
-            [&](int a, int b) { return less(left[a], left[b]); });
-  std::sort(second.begin(), second.end(),
-            [&](int a, int b) { return less(right[a], right[b]); });
-  for (std::size_t index = 0; index < first.size(); ++index) {
-    if (left[first[index]] != right[second[index]]) {
-      return false;
-    }
-  }
-  return true;
-}
-
 std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
                                               int n_levels,
-                                              amrex::BoxArray const& base_boxes,
                                               amrex::Box const& base_domain) {
   std::vector<amrex::Vector<amrex::Box>> listed(n_levels);
   {
@@ -131,22 +99,22 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
     }
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      SameBoxes(levels.front(), base_boxes),
-      "Sparse layout level 0 boxes must match the AMReX base grid; set "
-      "amr.max_grid_size to the layout's level-0 box size.");
+      levels.front().numPts() == base_domain.numPts(),
+      "Sparse layout level 0 boxes must cover the complete base domain.");
   return levels;
 }
 
 } // namespace
 
 std::vector<RefinedLevelInput>
-BuildRefinedLevels(InitialGrid const& grid, int n_levels, bool sparse_layout,
-                   std::string const& layout_file) {
+ConfigureRefinedGrid(InitialGrid& grid, int n_levels, bool sparse_layout,
+                     std::string const& layout_file) {
   std::vector<RefinedLevelInput> refined_levels;
   refined_levels.reserve(n_levels - 1);
   if (sparse_layout) {
-    auto layouts = ReadSparseLayout(layout_file, n_levels, grid.Boxes(),
-                                    grid.Geom(0).Domain());
+    auto layouts =
+        ReadSparseLayout(layout_file, n_levels, grid.Geom(0).Domain());
+    grid.UseBaseLayout(layouts.front());
     for (int level = 1; level < n_levels; ++level) {
       amrex::BoxArray fine_boxes = std::move(layouts[level]);
       amrex::Box const coarse_region =

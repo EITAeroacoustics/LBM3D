@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import subprocess
 import tempfile
@@ -20,23 +19,43 @@ def write_layout(path: Path) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
-def write_inputs(path: Path, layout: Path, package: Path) -> None:
+def write_single_base_box_layout(path: Path) -> None:
+    path.write_text(
+        "LBM3D_REFINEMENT_LAYOUT_V1\n"
+        "4 4\n"
+        "0 0 0 0 32 32 32\n"
+        "1 16 16 16 48 48 48\n"
+        "2 48 48 48 80 80 80\n"
+        "3 112 112 112 144 144 144\n"
+    )
+
+
+def write_inputs(
+    path: Path,
+    layout: Path,
+    package: Path,
+    *,
+    radius: float = 0.75,
+    center: tuple[float, float, float] = (16, 16, 16),
+    max_grid_size: int = 16,
+    blocking_factor: int = 8,
+) -> None:
     path.write_text(
         "geometry.prob_lo = 0 0 0\n"
         "geometry.prob_hi = 32 32 32\n"
         "geometry.is_periodic = 0 1 1\n"
         "amr.n_cell = 32 32 32\n"
         "amr.max_level = 0\n"
-        "amr.blocking_factor = 8\n"
-        "amr.max_grid_size = 16\n"
+        f"amr.blocking_factor = {blocking_factor}\n"
+        f"amr.max_grid_size = {max_grid_size}\n"
         "refinement.n_levels = 4\n"
         f"refinement.layout_file = {layout}\n"
         "case.kind = sphere_static\n"
-        "sphere.radius = 0.75\n"
+        f"sphere.radius = {radius}\n"
         "sphere.subdivisions = 2\n"
-        "sphere.center_x = 16\n"
-        "sphere.center_y = 16\n"
-        "sphere.center_z = 16\n"
+        f"sphere.center_x = {center[0]}\n"
+        f"sphere.center_y = {center[1]}\n"
+        f"sphere.center_z = {center[2]}\n"
         "sphere.ux = 0.02\n"
         "sphere.inlet_outlet = 1\n"
         "sphere.sponge_width_cells = 2\n"
@@ -68,58 +87,65 @@ def main() -> None:
     preprocess = args.preprocess.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="lbm3d-fluid-routing-") as temp:
         root = Path(temp)
-        layout = root / "layout.txt"
-        write_layout(layout)
-        reference = None
-        for ranks in (1, 2, 4):
-            package = root / f"package-{ranks}"
-            inputs = root / f"inputs-{ranks}"
-            write_inputs(inputs, layout, package)
-            command = [
-                args.mpirun,
-                "-np",
-                str(ranks),
-                "--bind-to",
-                "none",
-                str(preprocess),
-                str(inputs),
-            ]
-            env = os.environ.copy()
-            env.pop("CUDA_VISIBLE_DEVICES", None)
-            env.pop("LBM_GPU_MAP", None)
-            result = subprocess.run(
-                command,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=600,
-                check=False,
-            )
-            if result.returncode:
-                raise RuntimeError(
-                    f"Preprocessing failed with {ranks} ranks:\n"
-                    f"{result.stdout}\n{result.stderr}"
+        for label, layout_writer, max_grid_size, blocking_factor, rank_counts in (
+            ("multi-box", write_layout, 16, 8, (1, 2, 4)),
+            ("single-base-box", write_single_base_box_layout, 32, 2, (1, 4)),
+        ):
+            layout = root / f"{label}-layout.txt"
+            layout_writer(layout)
+            reference = None
+            for ranks in rank_counts:
+                package = root / f"{label}-package-{ranks}"
+                inputs = root / f"{label}-inputs-{ranks}"
+                write_inputs(
+                    inputs,
+                    layout,
+                    package,
+                    max_grid_size=max_grid_size,
+                    blocking_factor=blocking_factor,
                 )
-            records = static_records(package)
-            if reference is None:
-                reference = records
-            elif records != reference:
-                differences = sorted(
-                    path
-                    for path in records.keys() | reference.keys()
-                    if records.get(path) != reference.get(path)
+                command = [
+                    args.mpirun,
+                    "-np",
+                    str(ranks),
+                    "--bind-to",
+                    "none",
+                    str(preprocess),
+                    str(inputs),
+                ]
+                result = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=600,
+                    check=False,
                 )
-                raise RuntimeError(
-                    f"Static records differ with {ranks} ranks: {differences[:5]}"
+                if result.returncode:
+                    raise RuntimeError(
+                        f"Preprocessing failed for {label} with {ranks} ranks:\n"
+                        f"{result.stdout}\n{result.stderr}"
+                    )
+                records = static_records(package)
+                if reference is None:
+                    reference = records
+                elif records != reference:
+                    differences = sorted(
+                        path
+                        for path in records.keys() | reference.keys()
+                        if records.get(path) != reference.get(path)
+                    )
+                    raise RuntimeError(
+                        f"{label} static records differ with {ranks} ranks: "
+                        f"{differences[:5]}"
+                    )
+                times = re.findall(
+                    r"PREPROCESS reflected transport rank-max seconds: fluid=([^ ]+)",
+                    result.stdout,
                 )
-            times = re.findall(
-                r"PREPROCESS reflected transport rank-max seconds: fluid=([^ ]+)",
-                result.stdout,
-            )
-            print(
-                f"ranks={ranks} static_files={len(records)} "
-                f"fluid_seconds={times[-1] if times else 'unreported'}"
-            )
+                print(
+                    f"layout={label} ranks={ranks} static_files={len(records)} "
+                    f"fluid_seconds={times[-1] if times else 'unreported'}"
+                )
 
 
 if __name__ == "__main__":

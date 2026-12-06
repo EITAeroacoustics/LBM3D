@@ -561,8 +561,6 @@ def main() -> None:
     environment = os.environ.copy()
     environment["LBM_GPU_MAP"] = gpu_devices
     preprocess_environment = os.environ.copy()
-    preprocess_environment.pop("LBM_GPU_MAP", None)
-    preprocess_environment.pop("CUDA_VISIBLE_DEVICES", None)
     report = {
         "status": "running",
         "role": "diagnostic trial; physical acceptance needs convergence checks",
@@ -617,19 +615,14 @@ def main() -> None:
         report["evidence"]["input_sha256"] = sha256_file(input_path)
         save()
 
-        def command(binary: Path, *options: str, gpu: bool) -> list[str]:
-            arguments = [
-                args.mpirun,
-                "-np",
-                str(args.ranks),
-            ]
-            if gpu:
-                arguments.extend(("python3", str(RANK_WRAPPER)))
-            arguments.extend((str(binary), str(input_path), *options))
-            return arguments
-
         start = time.perf_counter()
-        preprocess_command = command(preprocess, gpu=False)
+        preprocess_command = [
+            args.mpirun,
+            "-np",
+            str(args.ranks),
+            str(preprocess),
+            str(input_path),
+        ]
         with preprocess_log.open("w") as output:
             completed = subprocess.run(
                 preprocess_command,
@@ -679,7 +672,16 @@ def main() -> None:
                     f"lbm3d.sample_points_output={probe_output}",
                 ]
             )
-        solver_command = command(solver, *solver_options, gpu=True)
+        solver_command = [
+            args.mpirun,
+            "-np",
+            str(args.ranks),
+            "python3",
+            str(RANK_WRAPPER),
+            str(solver),
+            str(input_path),
+            *solver_options,
+        ]
         start = time.perf_counter()
         with solver_log.open("w") as output:
             completed = subprocess.run(

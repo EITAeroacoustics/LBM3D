@@ -1,0 +1,243 @@
+{
+  "purpose": "Compare complete V13 D48 and D96 CPU preprocessing time at 1, 2 and 4 MPI ranks",
+  "source_head_at_measurement": "6f2e767367b7dc48ca3a78c92cf02ab51b5bb7a4",
+  "source_provenance": "Built from an uncommitted worktree; its exact diff was not archived. The binary SHA-256 identifies the measured executable, but timings are exploratory rather than a reproducible release benchmark.",
+  "binary_sha256": "d0e0aef3773dd3dc5580a565edadcae4b6ff95237d00cf3c3a66e6283db842e3",
+  "environment": {
+    "host": "one workstation, 2 x Intel Xeon E5-2680 v4, 28 physical cores",
+    "mpi": "system Open MPI 4.1.2",
+    "backend": "3D MPI/OpenMP/DOUBLE CPU AMReX, Release, LBM_PREPROCESS_ONLY=ON",
+    "thread_layout": {
+      "1": "1 rank x 28 OpenMP threads",
+      "2": "2 ranks x 14 OpenMP threads",
+      "4": "4 ranks x 7 OpenMP threads"
+    },
+    "binding": "--map-by ppr:N:node:PE=28/N --bind-to core; OMP_PROC_BIND=close; OMP_PLACES=cores; OMP_DYNAMIC=FALSE"
+  },
+  "method": "Two full runs per case and rank count, first 1/2/4 then 4/2/1. T60 wall time includes mpirun startup, all geometry, MPI, package I/O, Complete publication and finalization. Each run used the same binary and original case input; only output and copied layout paths changed. Package Complete and all rank resource records were required. Full package data was removed after measuring; logs remained in the remote scratch directory until report capture.",
+  "cases": {
+    "D48": {
+      "original_input_sha256": "1d47191968e03f43f48896cd7d6d4d8f18567bdc0ea034c766b91493d734f2aa",
+      "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+      "refinement_levels": 4,
+      "finest_diameter_cells": 48,
+      "sphere_subdivisions": 5,
+      "wake_perturbation_amplitude": 0.0,
+      "base_cells": [
+        192,
+        96,
+        96
+      ],
+      "max_grid_size": 32,
+      "reflected_transport": true,
+      "ranks": {
+        "1": {
+          "samples": [
+            {
+              "wall_seconds": 18.811727085965686,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.158458254,
+                "surfel_geometry": 3.884745946,
+                "surfel_write": 1.099854358,
+                "transport": 13.01151135
+              },
+              "max_rank_rss_kib": 852400,
+              "package_files": 1520,
+              "package_bytes": 384220249
+            },
+            {
+              "wall_seconds": 18.36079091904685,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.09125674,
+                "surfel_geometry": 3.77819283,
+                "surfel_write": 1.07785148,
+                "transport": 12.76091754
+              },
+              "max_rank_rss_kib": 855600,
+              "package_files": 1520,
+              "package_bytes": 384220249
+            }
+          ],
+          "median_wall_seconds": 18.586259002506267,
+          "speedup_vs_one_rank_fixed_cores": 1.0
+        },
+        "2": {
+          "samples": [
+            {
+              "wall_seconds": 12.43967256101314,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.056772995,
+                "surfel_geometry": 2.703063549,
+                "surfel_write": 1.333231034,
+                "transport": 8.516880703
+              },
+              "max_rank_rss_kib": 473108,
+              "package_files": 1524,
+              "package_bytes": 384220087
+            },
+            {
+              "wall_seconds": 12.542516348068602,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.057899842,
+                "surfel_geometry": 2.577661646,
+                "surfel_write": 1.176768894,
+                "transport": 8.784758302
+              },
+              "max_rank_rss_kib": 483748,
+              "package_files": 1524,
+              "package_bytes": 384220087
+            }
+          ],
+          "median_wall_seconds": 12.491094454540871,
+          "speedup_vs_one_rank_fixed_cores": 1.4879608084101572
+        },
+        "4": {
+          "samples": [
+            {
+              "wall_seconds": 8.38390522392001,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.034740799,
+                "surfel_geometry": 1.744190236,
+                "surfel_write": 0.751218688,
+                "transport": 5.508974646
+              },
+              "max_rank_rss_kib": 308312,
+              "package_files": 1532,
+              "package_bytes": 384219505
+            },
+            {
+              "wall_seconds": 8.182299608946778,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.035663043,
+                "surfel_geometry": 1.654026334,
+                "surfel_write": 0.666956727,
+                "transport": 5.382906092
+              },
+              "max_rank_rss_kib": 302484,
+              "package_files": 1532,
+              "package_bytes": 384219505
+            }
+          ],
+          "median_wall_seconds": 8.283102416433394,
+          "speedup_vs_one_rank_fixed_cores": 2.243876517285572
+        }
+      },
+      "header_sha256": "3b15f0e4bf9cd4cb89459646890b27ba6d1f3ee3076fb6eb1cce3b5724c35959"
+    },
+    "D96": {
+      "original_input_sha256": "349d3692640cd58ed5bdbb045ad42a55e04b62e3acbd93e62a741eda25e40802",
+      "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+      "refinement_levels": 5,
+      "finest_diameter_cells": 96,
+      "sphere_subdivisions": 5,
+      "wake_perturbation_amplitude": 0.01,
+      "base_cells": [
+        192,
+        96,
+        96
+      ],
+      "max_grid_size": 32,
+      "reflected_transport": true,
+      "ranks": {
+        "1": {
+          "samples": [
+            {
+              "wall_seconds": 54.401140379020944,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.127300317,
+                "surfel_geometry": 6.993074325,
+                "surfel_write": 2.604192232,
+                "transport": 43.96562293
+              },
+              "max_rank_rss_kib": 1530496,
+              "package_files": 2348,
+              "package_bytes": 1077303652
+            },
+            {
+              "wall_seconds": 54.85552493890282,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.129268192,
+                "surfel_geometry": 6.729698439,
+                "surfel_write": 2.558511035,
+                "transport": 44.7421367
+              },
+              "max_rank_rss_kib": 1534444,
+              "package_files": 2348,
+              "package_bytes": 1077303652
+            }
+          ],
+          "median_wall_seconds": 54.62833265896188,
+          "speedup_vs_one_rank_fixed_cores": 1.0
+        },
+        "2": {
+          "samples": [
+            {
+              "wall_seconds": 37.15307407802902,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.078261493,
+                "surfel_geometry": 4.590348153,
+                "surfel_write": 2.100663928,
+                "transport": 30.46385641
+              },
+              "max_rank_rss_kib": 841184,
+              "package_files": 2353,
+              "package_bytes": 1077303247
+            },
+            {
+              "wall_seconds": 37.055251077981666,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.074130547,
+                "surfel_geometry": 4.531226804,
+                "surfel_write": 2.057867752,
+                "transport": 30.3776512
+              },
+              "max_rank_rss_kib": 803224,
+              "package_files": 2353,
+              "package_bytes": 1077303247
+            }
+          ],
+          "median_wall_seconds": 37.104162578005344,
+          "speedup_vs_one_rank_fixed_cores": 1.4722966067247814
+        },
+        "4": {
+          "samples": [
+            {
+              "wall_seconds": 24.979064375977032,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.049529198,
+                "surfel_geometry": 3.250041852,
+                "surfel_write": 1.45944505,
+                "transport": 20.06519842
+              },
+              "max_rank_rss_kib": 512560,
+              "package_files": 2363,
+              "package_bytes": 1077302581
+            },
+            {
+              "wall_seconds": 25.574081704951823,
+              "rank_max_stage_seconds": {
+                "initial_macros": 0.051938025,
+                "surfel_geometry": 3.238355647,
+                "surfel_write": 1.776532471,
+                "transport": 20.40124838
+              },
+              "max_rank_rss_kib": 506440,
+              "package_files": 2363,
+              "package_bytes": 1077302581
+            }
+          ],
+          "median_wall_seconds": 25.276573040464427,
+          "speedup_vs_one_rank_fixed_cores": 2.161223856236729
+        }
+      },
+      "header_sha256": "4ba39d4075ef7017ae737502eeadaa94ad5a03013ea5d43356d9ca2042d9cb8c"
+    }
+  },
+  "checks": {
+    "all_twelve_runs_passed": true,
+    "all_twelve_packages_completed": true,
+    "header_hash_identical_across_rank_counts_within_each_case": true
+  },
+  "limits": "One node and two runs per point. Because the total physical CPU core allocation is fixed at 28, ratios describe the effect of changing MPI/OpenMP decomposition, not conventional strong-scaling efficiency. D48 uses zero wake perturbation; D96 uses 0.01. Package content beyond Header and Complete was not compared across ranks in this timing run.",
+  "runner_sha256": "055c1f76f535d4c178a476ed801937b426dd047f7bd45bbda70ac30ddc582354"
+}

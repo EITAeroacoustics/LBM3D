@@ -1,7 +1,7 @@
 #ifndef LBM3D_PREPROCESS_REFLECTED_TARGET_PLAN_H_
 #define LBM3D_PREPROCESS_REFLECTED_TARGET_PLAN_H_
 
-#include "SurfelPlan.H"
+#include "SurfelGeometry.H"
 
 #include <array>
 #include <cstdint>

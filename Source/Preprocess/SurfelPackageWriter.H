@@ -1,13 +1,18 @@
 #ifndef LBM3D_PREPROCESS_SURFEL_PACKAGE_WRITER_H_
 #define LBM3D_PREPROCESS_SURFEL_PACKAGE_WRITER_H_
 
-#include "SurfelGeneration.H"
+#include "SurfelTolerances.H"
+#include "SurfelTypes.H"
 
 #include <SurfelPackage.H>
 
-#include <AMReX_BoxArray.H>
-#include <AMReX_DistributionMapping.H>
-#include <AMReX_Geometry.H>
+#include <vector>
+
+namespace amrex {
+class BoxArray;
+class DistributionMapping;
+class Geometry;
+} // namespace amrex
 
 namespace lbm3d::preprocess {
 

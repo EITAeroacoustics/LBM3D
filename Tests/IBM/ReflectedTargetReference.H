@@ -2,6 +2,7 @@
 #define LBM3D_TESTS_IBM_REFLECTED_TARGET_REFERENCE_H_
 
 #include <ReflectedTargetPlan.H>
+#include <SurfelPlan.H>
 
 namespace lbm3d::preprocess {
 

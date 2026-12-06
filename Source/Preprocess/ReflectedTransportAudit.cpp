@@ -57,6 +57,12 @@ struct PredecessorReply {
   double implicit_volume;
 };
 
+struct TargetRow {
+  double explicit_volume = 0.0;
+  double implicit_volume = 0.0;
+  bool has_predecessor = false;
+};
+
 int FindBox(amrex::BoxArray const& boxes, CellIndex const& cell) {
   amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
   auto const intersections = boxes.intersections(amrex::Box(index, index));
@@ -109,7 +115,7 @@ void ValidateReflectedTransportRows(
     return entry->second;
   };
   std::unordered_set<TargetKey, TargetHash> local_sources;
-  std::unordered_map<TargetKey, double, TargetHash> rows;
+  std::unordered_map<TargetKey, TargetRow, TargetHash> rows;
   // Release target records before routing predecessor queries.
   {
     std::unordered_map<TargetKey, double, TargetHash> local_targets;
@@ -144,7 +150,7 @@ void ValidateReflectedTransportRows(
       if (sender == my_rank) {
         for (auto const& [key, volume] : local_targets) {
           if (mapping[box_of(key.first)] == my_rank) {
-            rows[key] += volume;
+            rows[key].explicit_volume += volume;
           }
         }
         continue;
@@ -154,7 +160,8 @@ void ValidateReflectedTransportRows(
       while (cursor < end) {
         TargetVolumeRecord const record =
             ReadRecord<TargetVolumeRecord>(target_messages.bytes, cursor, end);
-        rows[{record.target, record.direction}] += record.volume;
+        rows[{record.target, record.direction}].explicit_volume +=
+            record.volume;
       }
     }
   }
@@ -188,38 +195,36 @@ void ValidateReflectedTransportRows(
       }
       for (int q = 1; q < d3q19::ndir; ++q) {
         if (mapping[box_id] == my_rank) {
-          rows.try_emplace({cell, q}, 0.0);
+          rows.try_emplace({cell, q});
         }
         CellIndex const target = Successor(cell, q);
         int const target_box = box_of(target);
         if (target_box >= 0 && mapping[target_box] == my_rank) {
-          rows.try_emplace({target, q}, 0.0);
+          rows.try_emplace({target, q});
         }
       }
     }
   }
 
-  std::unordered_map<TargetKey, double, TargetHash> implicit_by_target;
   // Query and reply buffers do not overlap with the final row check.
   {
     std::vector<std::vector<TargetKey>> remote_queries(ranks);
     std::vector<std::vector<char>> reply_outgoing(ranks);
     {
       std::vector<std::vector<char>> query_outgoing(ranks);
-      for (auto const& [key, volume] : rows) {
-        (void)volume;
+      for (auto& [key, row] : rows) {
         CellIndex const source = Predecessor(key.first, key.second);
         int const box_id = box_of(source);
         if (box_id < 0) {
-          implicit_by_target.emplace(key, 0.0);
+          row.has_predecessor = true;
           continue;
         }
         int const owner = mapping[box_id];
         if (owner == my_rank) {
-          double const implicit = local_sources.count({source, key.second}) == 0
-                                      ? fluid_moment(source).volume
-                                      : 0.0;
-          implicit_by_target.emplace(key, implicit);
+          row.implicit_volume = local_sources.count({source, key.second}) == 0
+                                    ? fluid_moment(source).volume
+                                    : 0.0;
+          row.has_predecessor = true;
         } else {
           remote_queries[owner].push_back(key);
           AppendRecord(query_outgoing[owner],
@@ -258,12 +263,12 @@ void ValidateReflectedTransportRows(
       for (TargetKey const& key : remote_queries[sender]) {
         PredecessorReply const reply =
             ReadRecord<PredecessorReply>(replies.bytes, cursor, end);
-        auto [entry, inserted] =
-            implicit_by_target.emplace(key, reply.implicit_volume);
-        (void)entry;
+        TargetRow& row = rows.at(key);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            inserted,
+            !row.has_predecessor,
             "Reflected transport target row has duplicate predecessor.");
+        row.implicit_volume = reply.implicit_volume;
+        row.has_predecessor = true;
       }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cursor == end,
                                        "Reflected transport predecessor reply "
@@ -272,13 +277,12 @@ void ValidateReflectedTransportRows(
   }
 
   long long local_failures = 0;
-  for (auto const& [key, explicit_volume] : rows) {
-    auto const implicit = implicit_by_target.find(key);
+  for (auto const& [key, row] : rows) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        implicit != implicit_by_target.end(),
+        row.has_predecessor,
         "Reflected transport target row lacks a predecessor reply.");
     double const target_volume = fluid_moment(key.first).volume;
-    double const total = explicit_volume + implicit->second;
+    double const total = row.explicit_volume + row.implicit_volume;
     if (!case_io::TargetRowVolumeCloses(total, target_volume, cell_volume)) {
       if (local_failures == 0) {
         std::ostringstream message;
@@ -286,8 +290,8 @@ void ValidateReflectedTransportRows(
         message << "Reflected transport row mismatch rank=" << my_rank
                 << " target=" << key.first[0] << ',' << key.first[1] << ','
                 << key.first[2] << " q=" << key.second
-                << " explicit=" << explicit_volume
-                << " implicit=" << implicit->second
+                << " explicit=" << row.explicit_volume
+                << " implicit=" << row.implicit_volume
                 << " expected=" << target_volume;
         amrex::AllPrint() << message.str() << '\n';
       }

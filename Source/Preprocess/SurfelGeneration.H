@@ -22,8 +22,20 @@ struct SurfelRecord {
   ClippedSurfel geometry;
 };
 
+struct SurfaceBounds {
+  Point3 lower;
+  Point3 upper;
+};
+
 // Require a finite, nondegenerate, consistently outward-oriented closed mesh.
 void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles);
+
+// Cheap conservative cull for blocks before clipping any triangles. The
+// surface must already have passed ValidateClosedSurface.
+SurfaceBounds
+ComputeSurfaceBounds(std::vector<SurfaceTriangle> const& triangles);
+bool SurfaceMayOverlapRegion(SurfaceBounds const& bounds,
+                             CellRegion const& region);
 
 // Generate only the surfels owned by this valid-cell region. The pair
 // (triangle_id, cell) identifies a surfel regardless of MPI rank mapping.

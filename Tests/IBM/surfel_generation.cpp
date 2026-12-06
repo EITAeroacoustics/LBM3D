@@ -15,7 +15,9 @@
 using lbm3d::preprocess::BuildDirectionalSurfels;
 using lbm3d::preprocess::BuildLocalSurfels;
 using lbm3d::preprocess::CellRegion;
+using lbm3d::preprocess::ComputeSurfaceBounds;
 using lbm3d::preprocess::Point3;
+using lbm3d::preprocess::SurfaceMayOverlapRegion;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::SurfelRecord;
 using lbm3d::preprocess::Triangle;
@@ -57,6 +59,18 @@ int main() {
   }
 
   ValidateClosedSurface(sphere);
+  auto const surface_bounds = ComputeSurfaceBounds(sphere);
+  for (int k = -1; k <= 3; ++k) {
+    for (int j = -1; j <= 3; ++j) {
+      for (int i = -1; i <= 3; ++i) {
+        CellRegion const cell{
+            {i, j, k}, {i, j, k}, whole.domain_lower, whole.cell_size};
+        if (!SurfaceMayOverlapRegion(surface_bounds, cell)) {
+          assert(BuildLocalSurfels(sphere, cell).empty());
+        }
+      }
+    }
+  }
   auto rejected = [](std::vector<SurfaceTriangle> const& surface) {
     try {
       ValidateClosedSurface(surface);
