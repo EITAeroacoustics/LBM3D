@@ -4,6 +4,8 @@
 
 #include <AMReX.H>
 
+#include <cstddef>
+#include <limits>
 #include <map>
 #include <utility>
 #include <vector>
@@ -19,6 +21,11 @@ SurfelSlotPlan
 BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
                     std::vector<BounceSlotMass> const& bounce_addresses,
                     bool odd_step) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      direct.size() <= std::size_t(std::numeric_limits<int>::max()) &&
+          bounce_addresses.size() <=
+              std::size_t(std::numeric_limits<int>::max()),
+      "Surfel slot plan exceeds the GPU index range.");
   std::map<SlotKey, SurfelSlotEntry> slots;
   for (int index = 0; index < direct.size(); ++index) {
     auto const& record = direct[index];
