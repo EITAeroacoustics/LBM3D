@@ -1,7 +1,6 @@
 #include "CompositeMetrics.H"
 #include "CoverageMask.H"
 
-#include <D3Q19.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 
@@ -22,14 +21,6 @@ std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
                         1, 0);
   FillCoveredCellMask(mask, excluded);
   auto const covered = mask.const_arrays();
-  amrex::GpuArray<int, d3q19::ndir> cx{};
-  amrex::GpuArray<int, d3q19::ndir> cy{};
-  amrex::GpuArray<int, d3q19::ndir> cz{};
-  for (int q = 0; q < d3q19::ndir; ++q) {
-    cx[q] = d3q19::cx[q];
-    cy[q] = d3q19::cy[q];
-    cz[q] = d3q19::cz[q];
-  }
   auto const sums = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpSum, amrex::ReduceOpSum,
@@ -43,24 +34,14 @@ std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
         if (covered[box](i, j, k) != 0) {
           return {0.0, 0.0, 0.0, 0.0, 0.0};
         }
-        amrex::Real mass = 0.0;
-        amrex::Real momentum_x = 0.0;
-        amrex::Real momentum_y = 0.0;
-        amrex::Real momentum_z = 0.0;
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          amrex::Real const population = reader.Read(arrays[box], i, j, k, q);
-          mass += population;
-          momentum_x += cx[q] * population;
-          momentum_y += cy[q] * population;
-          momentum_z += cz[q] * population;
-        }
-        amrex::Real const kinetic = mass > 0.0 ? 0.5 *
-                                                     (momentum_x * momentum_x +
-                                                      momentum_y * momentum_y +
-                                                      momentum_z * momentum_z) /
-                                                     mass
-                                               : 0.0;
-        return {mass, momentum_x, momentum_y, momentum_z, kinetic};
+        auto const moments = reader.ReadMoments(arrays[box], i, j, k);
+        amrex::Real const momentum_x = moments.rho * moments.ux;
+        amrex::Real const momentum_y = moments.rho * moments.uy;
+        amrex::Real const momentum_z = moments.rho * moments.uz;
+        amrex::Real const kinetic =
+            0.5 * (momentum_x * moments.ux + momentum_y * moments.uy +
+                   momentum_z * moments.uz);
+        return {moments.rho, momentum_x, momentum_y, momentum_z, kinetic};
       });
   amrex::Real volume = 1.0;
   for (int d = 0; d < 3; ++d) {
