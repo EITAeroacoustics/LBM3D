@@ -32,10 +32,12 @@ public:
         m_macro_field.nComp() == 4 && m_macro_field.nGrow() == 0,
         "Initial macro field requires four components and no ghost cells.");
     MacroAtCell const& callback = macro_at_cell;
-    for (amrex::MFIter mfi(m_macro_field, false); mfi.isValid(); ++mfi) {
+    // One OpenMP team traverses all tiles, so small grid boxes do not create a
+    // separate parallel region for each box.
+#pragma omp parallel
+    for (amrex::MFIter mfi(m_macro_field, true); mfi.isValid(); ++mfi) {
       auto const field = m_macro_field[mfi].array();
-      auto const& box = mfi.validbox();
-#pragma omp parallel for collapse(2)
+      auto const box = mfi.tilebox();
       for (int k = box.smallEnd(2); k <= box.bigEnd(2); ++k) {
         for (int j = box.smallEnd(1); j <= box.bigEnd(1); ++j) {
           for (int i = box.smallEnd(0); i <= box.bigEnd(0); ++i) {
