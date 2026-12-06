@@ -83,6 +83,15 @@ public:
     int const rank = amrex::ParallelDescriptor::MyProc();
     int const ranks = amrex::ParallelDescriptor::NProcs();
     std::vector<std::vector<char>> outgoing(ranks);
+    auto retain_cell = [&](CellIndex const& cell, double volume,
+                           Point3 const& centroid) {
+      auto [entry, inserted] =
+          m_affected.emplace(cell, VolumeMoment{volume, centroid});
+      (void)entry;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          inserted, "Reflected fluid cell was routed more than once.");
+      m_affected_cells.push_back(cell);
+    };
     auto route_cell = [&](SurfelFluidCellData const& cell) {
       amrex::IntVect const index(
           AMREX_D_DECL(cell.cell[0], cell.cell[1], cell.cell[2]));
@@ -100,8 +109,12 @@ public:
       destinations.erase(std::unique(destinations.begin(), destinations.end()),
                          destinations.end());
       for (int destination : destinations) {
-        AppendRecord(outgoing[destination],
-                     FluidCell{cell.cell, cell.volume, cell.centroid});
+        if (destination == rank) {
+          retain_cell(cell.cell, cell.volume, cell.centroid);
+        } else {
+          AppendRecord(outgoing[destination],
+                       FluidCell{cell.cell, cell.volume, cell.centroid});
+        }
       }
     };
     // The package already holds every affected valid cell. Transport queries
@@ -115,19 +128,17 @@ public:
         route_cell(cell);
       }
     }
-    ReceivedByteChunks const received = ExchangeByteChunks(std::move(outgoing));
-    for (int sender = 0; sender < ranks; ++sender) {
-      std::size_t cursor = received.offsets[sender];
-      std::size_t const end = received.offsets[sender + 1];
-      while (cursor < end) {
-        FluidCell const cell =
-            ReadRecord<FluidCell>(received.bytes, cursor, end);
-        auto [entry, inserted] = m_affected.emplace(
-            cell.cell, VolumeMoment{cell.volume, cell.centroid});
-        (void)entry;
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            inserted, "Reflected fluid cell was routed more than once.");
-        m_affected_cells.push_back(cell.cell);
+    if (ranks > 1) {
+      ReceivedByteChunks const received =
+          ExchangeByteChunks(std::move(outgoing));
+      for (int sender = 0; sender < ranks; ++sender) {
+        std::size_t cursor = received.offsets[sender];
+        std::size_t const end = received.offsets[sender + 1];
+        while (cursor < end) {
+          FluidCell const cell =
+              ReadRecord<FluidCell>(received.bytes, cursor, end);
+          retain_cell(cell.cell, cell.volume, cell.centroid);
+        }
       }
     }
     std::sort(m_affected_cells.begin(), m_affected_cells.end(),
