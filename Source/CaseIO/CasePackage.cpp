@@ -36,6 +36,18 @@ constexpr char const* case_version_v13 = "LBM3D_CASE_V13";
 constexpr char const* case_version_v14 = "LBM3D_CASE_V14";
 constexpr int signature_bytes = 256;
 
+void WriteCompleteMarker(std::string const& directory, char const* version) {
+  std::string const temporary = directory + "/Complete.tmp";
+  std::ofstream complete(temporary);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
+                                   "Could not write case package Complete.");
+  complete << version << '\n';
+  complete.close();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
+                                   "Could not finish case package Complete.");
+  std::filesystem::rename(temporary, directory + "/Complete");
+}
+
 std::string RefinedSurfelDirectory(std::string const& directory, int level) {
   return directory + "/Level" + std::to_string(level);
 }
@@ -298,13 +310,7 @@ static void WriteCasePackageImpl(
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    std::ofstream complete(directory + "/Complete");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
-                                     "Could not write case package Complete.");
-    complete << version << '\n';
-    complete.close();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
-                                     "Could not finish case package Complete.");
+    WriteCompleteMarker(directory, version);
   }
   ParallelDescriptor::Barrier();
 }
@@ -600,13 +606,7 @@ void WriteRefinedCasePackage(
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    std::ofstream complete(directory + "/Complete");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
-                                     "Could not write case package Complete.");
-    complete << version << '\n';
-    complete.close();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
-                                     "Could not finish case package Complete.");
+    WriteCompleteMarker(directory, version);
   }
   ParallelDescriptor::Barrier();
   MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 4, MPI_DOUBLE, MPI_MAX,
