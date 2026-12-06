@@ -165,7 +165,13 @@ def main() -> None:
                 else "Final LBM state has nonfinite or nonpositive populations"
             )
             passed = completed.returncode != 0 and expected_error in completed.stdout
-            if mode != "negative_with_metrics":
+            if mode == "negative_with_metrics":
+                passed = (
+                    passed
+                    and "step=1 nonfinite=0" in completed.stdout
+                    and "LBM_METRICS" not in completed.stdout
+                )
+            else:
                 passed = passed and "step=1 invalid_cells=1" in completed.stdout
         if mode in ("valid", "valid_points_r2") and passed:
             with sampled.open(newline="") as stream:

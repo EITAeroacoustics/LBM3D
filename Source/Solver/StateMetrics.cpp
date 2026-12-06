@@ -102,14 +102,7 @@ void PrintStateMetrics(LBM3D const& solver) {
                              unsigned long long> {
         amrex::Real values[lbm3d::d3q19::ndir];
         physical.ReadCell(populations[box], i, j, k, values);
-        auto const moments = physical.MomentsFrom(values);
-        amrex::Real const r = moments.rho;
-        amrex::Real const ux = moments.ux;
-        amrex::Real const uy = moments.uy;
-        amrex::Real const uz = moments.uz;
-        unsigned long long bad =
-            !(amrex::Math::isfinite(r) && amrex::Math::isfinite(ux) &&
-              amrex::Math::isfinite(uy) && amrex::Math::isfinite(uz));
+        unsigned long long bad = 0;
         amrex::Real min_f = std::numeric_limits<amrex::Real>::max();
         for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
           amrex::Real const fq = values[q];
@@ -119,6 +112,17 @@ void PrintStateMetrics(LBM3D const& solver) {
             ++bad;
           }
         }
+        if (bad != 0 || min_f <= amrex::Real(0.0)) {
+          return {amrex::Real(0.0), amrex::Real(0.0),
+                  std::numeric_limits<amrex::Real>::max(), min_f, bad};
+        }
+        auto const moments = physical.MomentsFrom(values);
+        amrex::Real const r = moments.rho;
+        amrex::Real const ux = moments.ux;
+        amrex::Real const uy = moments.uy;
+        amrex::Real const uz = moments.uz;
+        bad = !(amrex::Math::isfinite(r) && amrex::Math::isfinite(ux) &&
+                amrex::Math::isfinite(uy) && amrex::Math::isfinite(uz));
         amrex::Real const mass =
             amrex::Math::isfinite(r) ? r : amrex::Real(0.0);
         amrex::Real const kinetic =
@@ -141,6 +145,15 @@ void PrintStateMetrics(LBM3D const& solver) {
       MPI_Allreduce(MPI_IN_PLACE, minimums, 2, real_type, MPI_MIN, comm));
   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &nonfinite, 1,
                                MPI_UNSIGNED_LONG_LONG, MPI_SUM, comm));
+  if (nonfinite != 0 || minimums[0] <= amrex::Real(0.0) ||
+      minimums[1] <= amrex::Real(0.0)) {
+    amrex::Abort(
+        "LBM state has a nonfinite or nonpositive density or population. "
+        "step=" +
+        std::to_string(solver.Step()) +
+        " nonfinite=" + std::to_string(nonfinite) +
+        "; inspect collision, boundary and correction inputs.");
+  }
   amrex::Real const cells = static_cast<amrex::Real>(geom.Domain().numPts());
   amrex::Print() << std::setprecision(17)
                  << "LBM_METRICS step=" << solver.Step()
@@ -150,10 +163,6 @@ void PrintStateMetrics(LBM3D const& solver) {
                  << " mean_kinetic=" << sums[1] / cells
                  << " nonfinite=" << nonfinite << " min_rho=" << minimums[0]
                  << " min_f=" << minimums[1] << '\n';
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      nonfinite == 0 && minimums[0] > amrex::Real(0.0) &&
-          minimums[1] > amrex::Real(0.0),
-      "LBM state has a nonfinite or nonpositive density or population.");
 }
 
 } // namespace lbm3d
