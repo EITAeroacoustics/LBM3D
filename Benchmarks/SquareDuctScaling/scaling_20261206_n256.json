@@ -1,0 +1,235 @@
+{
+  "status": "passed",
+  "solver_sha256": "f2c50d7da23ca7537d38c472cfed95df035dd59f9f995bdedadfe198c1bfadcd",
+  "preprocess_sha256": "d0c47cbd44c20c75da8522a26dbcf1bef9f67164591a2da17781bf9b95e3ed87",
+  "warmup_steps": 10,
+  "timed_steps": 50,
+  "modes": {
+    "strong": {
+      "grid_size": 256,
+      "cells_per_gpu_at_four_ranks": 16777216,
+      "max_grid_size": 64,
+      "input_sha256": {
+        "1": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885",
+        "2": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885",
+        "4": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885"
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "sec_per_step": 0.03085049488,
+          "elapsed_max_s": 1.542524744,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/1gpu-r1/run.log",
+          "log_sha256": "ae456fe5c45a77b162f280f8a2043fc3bcaeed3c5dcb7e5af5394e6876580e31"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "sec_per_step": 0.01685618624,
+          "elapsed_max_s": 0.842809312,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/2gpu-r1/run.log",
+          "log_sha256": "2ea60977e510df86cb01ac4bd849039ff7d3c60801301cd31b55d95f40b8a9eb"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "sec_per_step": 0.0089437061,
+          "elapsed_max_s": 0.447185305,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/4gpu-r1/run.log",
+          "log_sha256": "6ca2c8e8dc17459e31b8f35167cb0b91e722bfdf0b72b82b2a84d4e61dd9e34f"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "sec_per_step": 0.0086359537,
+          "elapsed_max_s": 0.431797685,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/4gpu-r2/run.log",
+          "log_sha256": "53917f62c3c2c73e555dd7f4981aaac8b1153dacac222ba0338bfd232cf08beb"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "sec_per_step": 0.01673315192,
+          "elapsed_max_s": 0.836657596,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/2gpu-r2/run.log",
+          "log_sha256": "04f216174eaca88f940c8fc44dbb859d70dc0afefd91eba964a007f6c79298fc"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "sec_per_step": 0.03082192282,
+          "elapsed_max_s": 1.541096141,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/1gpu-r2/run.log",
+          "log_sha256": "e7ff9af683405c457cf00d9b142aa2dbd048f530a2735f436073660500886ba5"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "sec_per_step": 0.03084774846,
+          "elapsed_max_s": 1.542387423,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/1gpu-r3/run.log",
+          "log_sha256": "95da8e6df29d3ac352d2adf241e3dbd398d4b6e861081651bbd06235125f4a7f"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "sec_per_step": 0.01688241638,
+          "elapsed_max_s": 0.844120819,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/2gpu-r3/run.log",
+          "log_sha256": "5f287f059873ec7f57da3a40bec412d26fe67e326b812bbdc00984529e6c8031"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "sec_per_step": 0.00880552782,
+          "elapsed_max_s": 0.440276391,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/strong/4gpu-r3/run.log",
+          "log_sha256": "17f0c6420d9c49080f94a976a2b4aacf323216e39b99ab3290c2fcb54e2124b0"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.03084774846,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.01685618624,
+          "efficiency": 0.9150275163310013
+        },
+        "4": {
+          "median_sec_per_step": 0.00880552782,
+          "efficiency": 0.8758063426344385
+        }
+      }
+    },
+    "weak": {
+      "grid_size": 256,
+      "cells_per_gpu_at_four_ranks": 16777216,
+      "max_grid_size": 64,
+      "input_sha256": {
+        "1": "097d997ae5c6899f6316527826e4af2472b15385790e5112e59118c67a6d822f",
+        "2": "23ecf7e53276e86adaf2c82f237ce667dcd14a057da93c461d3c195f90432738",
+        "4": "eea7c2cd92c2f72c2bbad8fbf13695e802a82d96209d9d0567c20aa28a398885"
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "sec_per_step": 0.00769900028,
+          "elapsed_max_s": 0.384950014,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/1gpu-r1/run.log",
+          "log_sha256": "921ef89f0c853c2aa7621c7c9f1ef74f40423e7ff7e8da3df2a77e72b86878aa"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "sec_per_step": 0.00842343392,
+          "elapsed_max_s": 0.421171696,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/2gpu-r1/run.log",
+          "log_sha256": "7609667ec0bd2bcbaa73a25fa34dd95d2395c0b6304c07933d872c1fc0862b58"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "sec_per_step": 0.00885704832,
+          "elapsed_max_s": 0.442852416,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/4gpu-r1/run.log",
+          "log_sha256": "9a488e7fc66f12f22e22cf3335d5a8a9bababca12d26978575bc3f9bb8349714"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "sec_per_step": 0.00863467588,
+          "elapsed_max_s": 0.431733794,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/4gpu-r2/run.log",
+          "log_sha256": "2cd55c1818dd6d6d2640d5aff0240b083c5a1623e4aa3a93c493625cee4d251f"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "sec_per_step": 0.0086028785,
+          "elapsed_max_s": 0.430143925,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/2gpu-r2/run.log",
+          "log_sha256": "9e59d4b30b3ee972caba6bd2418a23a07d6a87edc87afd6c8394d0d698fe0ea6"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "sec_per_step": 0.00775496414,
+          "elapsed_max_s": 0.387748207,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/1gpu-r2/run.log",
+          "log_sha256": "4c533e2ae4b9ae789113d5299fdeb4ce36a8392f5b9f42f76699447811980ffc"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "sec_per_step": 0.00770086848,
+          "elapsed_max_s": 0.385043424,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/1gpu-r3/run.log",
+          "log_sha256": "a90654f01c804faebd870cfa245fcf632d580d63b12bd01be1536099d7983954"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "sec_per_step": 0.00847088588,
+          "elapsed_max_s": 0.423544294,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/2gpu-r3/run.log",
+          "log_sha256": "eb16299530e0d2b26d46b20f8728d51f8ff796f9d31ee3873001b3057cdfd7b3"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "sec_per_step": 0.00867819952,
+          "elapsed_max_s": 0.433909976,
+          "log": "/tmp/lbm3d-scaling-current-256-20261206/weak/4gpu-r3/run.log",
+          "log_sha256": "6d8728b333220a99f83e2feb48b6e8439c0ae08bbfde4cc7b74a506afadbda00"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.00770086848,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.00847088588,
+          "efficiency": 0.9090983622128551
+        },
+        "4": {
+          "median_sec_per_step": 0.00867819952,
+          "efficiency": 0.8873808976449991
+        }
+      }
+    }
+  }
+}
