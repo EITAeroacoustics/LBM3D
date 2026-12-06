@@ -2,13 +2,19 @@
 #define LBM3D_IBM_POST_COLLISION_CELL_SAMPLER_H_
 
 #include <Distribution.H>
-#include <PhysicalPopulations.H>
+#include <D3Q19.H>
 
 #include <AMReX_GpuContainers.H>
 
 #include <array>
 #include <cstddef>
 #include <vector>
+
+namespace lbm3d {
+
+class PhysicalPopulationReader;
+
+} // namespace lbm3d
 
 namespace lbm3d::ibm {
 
