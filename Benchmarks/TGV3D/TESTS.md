@@ -23,7 +23,7 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 
 2026-12-06 的 [T11 质数 rank 记录](t11_prime_rank_20261206.json)使用 64 个 32³ 网格块，3 rank 实际分得 22／21／21 块。第 10／11 步的 159,383,552 字节有效区分布函数分别与 1／2／4 rank 逐字节一致。
 
-AA 双缓冲合同需显式构建 `lbm3d_aa_double_buffer_contract` 后在单张 GPU 上运行。参考实现独立计算初始平衡态、FP32 偏差编码、宏观矩和 BGK 碰撞，再按规范方向双缓冲流移；它仍与求解器共用 D3Q19 速度集，不能代替 TGV 或方管的物理验收。2026-12-07 工作站运行至 1000 步，上表六个检查点均为 0 个逐位差异，二进制和日志哈希见[独立参考记录](../../Tests/Core/aa_double_buffer_independent_20261207.json)；[原参考记录](../../Tests/Core/aa_double_buffer_20261207.json)保留历史测试口径。
+AA 双缓冲合同需显式构建 `lbm3d_aa_double_buffer_contract` 后在单张 GPU 上运行。参考实现独立计算初始平衡态、FP32 偏差编码、宏观矩和 BGK 碰撞，再按规范方向双缓冲流移；它仍与求解器共用 D3Q19 速度集，不能代替 TGV 或方管的物理验收。2026-12-07 工作站运行至 1000 步，上表六个检查点均为 0 个逐位差异；同一目标经 CUDA Compute Sanitizer `memcheck` 检查报告 0 个设备内存错误。二进制和日志哈希见[独立参考记录](../../Tests/Core/aa_double_buffer_independent_20261207.json)；[原参考记录](../../Tests/Core/aa_double_buffer_20261207.json)保留历史测试口径。
 
 ```sh
 cmake --build build-cuda --target lbm3d_aa_double_buffer_contract

@@ -17,5 +17,11 @@
     "100": 0,
     "1000": 0
   },
+  "cuda_memcheck": {
+    "tool": "compute-sanitizer 2023.2.2.0 --tool memcheck",
+    "error_summary": 0,
+    "remote_log": "/tmp/lbm3d-aa-memcheck-20261207.log",
+    "log_sha256": "9b3eb9e8df907deb466aa20708262c347dadd907976885b1e039a8af8290de2e"
+  },
   "scope": "Independent initialization, rest-deviation encoding, macroscopic moments and BGK collision in a canonical double-buffer reference, compared bitwise with the production AA solver on one periodic GPU rank. D3Q19 stencil constants are shared."
 }
