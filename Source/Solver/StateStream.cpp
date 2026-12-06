@@ -7,6 +7,8 @@
 
 #include <LBM3D.H>
 
+#include <mpi.h>
+
 #include "StateStream.H"
 
 #include <algorithm>

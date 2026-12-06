@@ -9,6 +9,8 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
+#include <mpi.h>
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>

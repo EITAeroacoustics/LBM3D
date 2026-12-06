@@ -7,6 +7,8 @@
 
 #include <D3Q19.H>
 
+#include <mpi.h>
+
 #include <algorithm>
 #include <limits>
 

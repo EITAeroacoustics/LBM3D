@@ -8,6 +8,8 @@
 #include <AMReX_ParallelContext.H>
 #include <AMReX_ParallelDescriptor.H>
 
+#include <mpi.h>
+
 namespace lbm3d {
 
 namespace {

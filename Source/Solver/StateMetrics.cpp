@@ -12,6 +12,8 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
+#include <mpi.h>
+
 #include <iomanip>
 #include <limits>
 #include <string>
