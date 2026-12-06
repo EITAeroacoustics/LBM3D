@@ -70,15 +70,7 @@ void ValidateState(LBM3D const& solver,
 
 } // namespace
 
-void ValidateFinalState(LBM3D const& solver,
-                        amrex::Box const* excluded_region) {
-  if (excluded_region == nullptr) {
-    ValidateState(solver, nullptr);
-  } else {
-    amrex::BoxArray const regions(*excluded_region);
-    ValidateState(solver, &regions);
-  }
-}
+void ValidateFinalState(LBM3D const& solver) { ValidateState(solver, nullptr); }
 
 void ValidateFinalState(LBM3D const& solver,
                         amrex::BoxArray const& excluded_regions) {
