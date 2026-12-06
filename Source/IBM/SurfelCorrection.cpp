@@ -108,6 +108,8 @@ struct SurfelCorrection::Impl {
             {direct[index].source_cell, direct[index].direction});
       }
     }
+    direct_samples.resize(direct_requests.size());
+    source_post_collision.resize(direct.size());
     moment_center = ComputeSurfelSurfaceCenter(local_boxes);
     double cell_volume = 1.0;
     for (int axis = 0; axis < 3; ++axis) {
@@ -141,6 +143,8 @@ struct SurfelCorrection::Impl {
   std::unique_ptr<SurfelGpuSlotWriter> odd_writer;
   std::vector<SurfelRequest> direct_requests;
   std::vector<int> direct_sample_indices;
+  std::vector<SurfelSample> direct_samples;
+  std::vector<double> source_post_collision;
   std::array<double, 3> moment_center{};
   std::unique_ptr<SurfelGpuSampler> support_sampler;
   std::unique_ptr<SurfelGpuBounce> gpu_bounce;
@@ -194,23 +198,23 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
           bounce.body_torque_impulse[axis];
     }
   }
-  std::vector<SurfelSample> direct_samples(state.direct_requests.size());
-  state.direct_sampler->Sample(physical, tau, direct_samples);
-  std::vector<double> source_post_collision(state.direct.size());
-  for (int request = 0; request < direct_samples.size(); ++request) {
-    source_post_collision[state.direct_sample_indices[request]] =
-        direct_samples[request].post_collision_population;
+  state.direct_sampler->Sample(physical, tau, state.direct_samples);
+  // Zero-volume records stay zero; each positive-volume record is sampled
+  // and overwritten on every step.
+  for (int request = 0; request < state.direct_samples.size(); ++request) {
+    state.source_post_collision[state.direct_sample_indices[request]] =
+        state.direct_samples[request].post_collision_population;
   }
   state.prepared_even = old_step_even;
   if (state.prepared_even) {
     auto routed = RouteSurfelBounceMass(state.even_bounce, bounce.contributions,
                                         state.geometry);
-    state.even_writer->Prepare(source_post_collision, routed);
+    state.even_writer->Prepare(state.source_post_collision, routed);
   } else {
     auto routed = RouteSurfelBounceMass(state.odd_bounce, bounce.contributions,
                                         state.geometry);
-    auto odd_post =
-        RouteOddDirectPostCollision(state.odd_direct, source_post_collision);
+    auto odd_post = RouteOddDirectPostCollision(state.odd_direct,
+                                                state.source_post_collision);
     state.odd_writer->Prepare(odd_post, routed);
   }
   state.prepared = true;
