@@ -36,7 +36,8 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
         m_lo_faces[mfi.index()].ok() || m_hi_faces[mfi.index()].ok();
   }
   for (int q = 0; q < d3q19::ndir; ++q) {
-    m_weights[q] = Real(d3q19::weight_numerators[q]) / Real(36.0);
+    m_weights[q] =
+        Real(d3q19::weight_numerators[q]) / Real(d3q19::weight_denominator);
     m_cx[q] = d3q19::cx[q];
     m_cy[q] = d3q19::cy[q];
     m_cz[q] = d3q19::cz[q];

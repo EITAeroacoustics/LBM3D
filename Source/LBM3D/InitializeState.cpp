@@ -99,7 +99,8 @@ void LBM3D::InitData() {
   // Fixed D3Q19 data is uploaded once before level-zero initialization.
   std::array<Real, d3q19::ndir> weights{};
   for (int q = 0; q < d3q19::ndir; ++q) {
-    weights[q] = Real(lbm3d::d3q19::weight_numerators[q]) / Real(36.0);
+    weights[q] = Real(lbm3d::d3q19::weight_numerators[q]) /
+                 Real(lbm3d::d3q19::weight_denominator);
     m_opposite[q] = lbm3d::d3q19::opposite[q];
   }
   m_weights_device.resize(d3q19::ndir);

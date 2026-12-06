@@ -46,8 +46,9 @@ BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
       auto const bounce = ScatterDirection(
           direction.supports.size(), d3q19::cx[outgoing], d3q19::cy[outgoing],
           d3q19::cz[outgoing],
-          double(d3q19::weight_numerators[outgoing]) / 36.0, volumes.data(),
-          samples.data() + route_index, masses.data());
+          double(d3q19::weight_numerators[outgoing]) /
+              double(d3q19::weight_denominator),
+          volumes.data(), samples.data() + route_index, masses.data());
       for (int support_index = 0; support_index < direction.supports.size();
            ++support_index) {
         auto const& support = direction.supports[support_index];

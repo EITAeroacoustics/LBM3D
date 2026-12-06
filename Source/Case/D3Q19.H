@@ -6,6 +6,7 @@
 namespace lbm3d::d3q19 {
 
 constexpr int ndir = 19;
+constexpr int weight_denominator = 36;
 constexpr std::array<int, ndir> weight_numerators{12, 2, 2, 2, 2, 2, 2, 1, 1, 1,
                                                   1,  1, 1, 1, 1, 1, 1, 1, 1};
 constexpr std::array<int, ndir> cx{0,  1, -1, 0, 0,  0, 0, 1, -1, 1,
@@ -44,7 +45,7 @@ constexpr bool ValidStencil() {
     }
     weight_sum += weight_numerators[q];
   }
-  return weight_sum == 36;
+  return weight_sum == weight_denominator;
 }
 static_assert(ValidStencil(), "AA requires a valid D3Q19 stencil");
 

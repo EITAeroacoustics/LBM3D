@@ -29,7 +29,8 @@ SurfelGpuBounce::SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
            static_cast<int>(direction.supports.size()),
            {d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]},
            {d3q19::cx[outgoing], d3q19::cy[outgoing], d3q19::cz[outgoing]},
-           double(d3q19::weight_numerators[outgoing]) / 36.0,
+           double(d3q19::weight_numerators[outgoing]) /
+               double(d3q19::weight_denominator),
            {direction.centroid[0] - moment_center[0],
             direction.centroid[1] - moment_center[1],
             direction.centroid[2] - moment_center[2]}});

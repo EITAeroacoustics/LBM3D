@@ -98,7 +98,8 @@ private:
                           amrex::GpuArray<int, d3q19::ndir>& cy,
                           amrex::GpuArray<int, d3q19::ndir>& cz) {
     for (int q = 0; q < d3q19::ndir; ++q) {
-      weights[q] = amrex::Real(d3q19::weight_numerators[q]) / amrex::Real(36.0);
+      weights[q] = amrex::Real(d3q19::weight_numerators[q]) /
+                   amrex::Real(d3q19::weight_denominator);
       cx[q] = d3q19::cx[q];
       cy[q] = d3q19::cy[q];
       cz[q] = d3q19::cz[q];

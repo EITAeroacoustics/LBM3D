@@ -60,8 +60,8 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     job.end_route = row.end_route;
     job.implicit_volume = row.implicit_volume;
     job.target_volume = row.target_volume;
-    job.rest_weight =
-        double(d3q19::weight_numerators[row.outgoing_direction]) / 36.0;
+    job.rest_weight = double(d3q19::weight_numerators[row.outgoing_direction]) /
+                      double(d3q19::weight_denominator);
     if (row.has_implicit_predecessor) {
       std::pair<int, int> const key{
           cell_indices.at(row.implicit_predecessor_cell),

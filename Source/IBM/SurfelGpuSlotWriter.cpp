@@ -25,8 +25,8 @@ SurfelGpuSlotWriter::SurfelGpuSlotWriter(
         intersections.size() == 1 &&
             mapping[intersections.front().first] == rank,
         "Surfel AA slot must belong to the local rank.");
-    double const weight =
-        double(d3q19::weight_numerators[slot.direction]) / 36.0;
+    double const weight = double(d3q19::weight_numerators[slot.direction]) /
+                          double(d3q19::weight_denominator);
     by_box[intersections.front().first].push_back(
         {slot.slot_cell, slot.slot_component, entry.direct_index,
          plan.bounce_offsets[index], plan.bounce_offsets[index + 1],
