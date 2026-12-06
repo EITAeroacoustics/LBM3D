@@ -1,0 +1,13 @@
+{
+  "purpose": "Transmit only source identity, Surfel key, route count, and non-reconstructible reflected moments in V13 MPI fragments",
+  "change": "Reconstruct the D3Q19 direct target and source-fluid moment on the receiving source-box rank from the direction and the already-routed FluidLookup",
+  "packed_fragment_bytes_before": 144,
+  "packed_fragment_bytes_after": 96,
+  "candidate_preprocess_sha256": "daaeab01c4103b726b77dd67e7cfe3454e3673310839e80a15eb8e287351fc0c",
+  "checks": {
+    "build": "passed: CPU/OpenMP lbm3d_preprocess on GPU workstation",
+    "package_parity": "passed: 32^3 V13 sparse sphere, 1/2/4 MPI ranks and four OpenMP threads per rank; 40 static files byte-identical to the previous executable at each rank count; /tmp/lbm3d-fragment-payload-parity-20261206",
+    "T58_fluid_routing": "passed: 32^3 V13 sparse sphere, 1/2/4 MPI ranks; 40 static files identical across rank counts"
+  },
+  "limit": "No larger-scale throughput test was run"
+}

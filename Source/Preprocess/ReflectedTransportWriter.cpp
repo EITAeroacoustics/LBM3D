@@ -166,11 +166,9 @@ struct PackedFragment {
   int producer_box_id;
   CellIndex source_cell;
   int incoming_direction;
-  CellIndex direct_target_cell;
   std::uint64_t triangle_id;
   CellIndex surfel_cell;
   int route_count;
-  case_io::TransportMoment fluid;
   std::array<double, 6> central_second_moment;
 };
 
@@ -200,11 +198,9 @@ void PackFragment(std::vector<char>& bytes, int source_box_id,
                               fragment.producer_box_id,
                               fragment.source_cell,
                               fragment.incoming_direction,
-                              fragment.direct_target_cell,
                               support.triangle_id,
                               support.surfel_cell,
                               static_cast<int>(fragment.reflected.size()),
-                              fragment.fluid,
                               support.central_second_moment};
   AppendRecord(bytes, packed);
   for (auto const& route : fragment.reflected) {
@@ -214,7 +210,8 @@ void PackFragment(std::vector<char>& bytes, int source_box_id,
 
 void UnpackFragments(
     ReceivedByteChunks const& received, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping,
+    amrex::DistributionMapping const& mapping, FluidLookup const& fluid,
+    CellRegion const& region,
     std::unordered_map<int, std::size_t> const& owned_position,
     std::vector<std::vector<case_io::TransportSourceFragment>>& by_source_box) {
   int const rank = amrex::ParallelDescriptor::MyProc();
@@ -228,17 +225,31 @@ void UnpackFragments(
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           packed.source_box_id >= 0 && packed.source_box_id < boxes.size() &&
               mapping[packed.source_box_id] == rank && packed.route_count > 0 &&
-              packed.route_count <= 9 &&
+              packed.route_count <= 9 && packed.incoming_direction > 0 &&
+              packed.incoming_direction < d3q19::ndir &&
               boxes[packed.source_box_id].contains(amrex::IntVect(
                   AMREX_D_DECL(packed.source_cell[0], packed.source_cell[1],
                                packed.source_cell[2]))),
           "Distributed transport fragment reached the wrong source box.");
+      CellIndex const direct_target{
+          packed.source_cell[0] + d3q19::cx[packed.incoming_direction],
+          packed.source_cell[1] + d3q19::cy[packed.incoming_direction],
+          packed.source_cell[2] + d3q19::cz[packed.incoming_direction]};
+      // FluidLookup already routes each affected source cell to its owner.
+      VolumeMoment const source_fluid = fluid.At(packed.source_cell);
+      Point3 const source_lower = CellBox(packed.source_cell, region).lower;
+      case_io::TransportMoment fluid_moment;
+      fluid_moment.volume = source_fluid.volume;
+      for (int d = 0; d < 3; ++d) {
+        fluid_moment.first_moment[d] =
+            source_fluid.volume * (source_fluid.centroid[d] - source_lower[d]);
+      }
       case_io::TransportSourceFragment fragment{
           packed.producer_box_id,
           packed.source_cell,
           packed.incoming_direction,
-          packed.direct_target_cell,
-          packed.fluid,
+          direct_target,
+          fluid_moment,
           {},
           {{packed.triangle_id, packed.surfel_cell,
             packed.central_second_moment}}};
@@ -309,6 +320,8 @@ void WriteConvexReflectedTransportBoxes(
     cell_size[d] = geometry.CellSize(d);
   }
   double const cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
+  CellRegion const fine_region =
+      MakeRegion(finest_boxes.minimalBox(), geometry);
   auto fluid_at = [&](CellIndex const& cell) { return fluid.At(cell); };
   std::vector<int> owned_boxes;
   for (int box_id = 0; box_id < finest_boxes.size(); ++box_id) {
@@ -485,8 +498,8 @@ void WriteConvexReflectedTransportBoxes(
     fragment_seconds = amrex::second() - fragments_start;
     double const exchange_start = amrex::second();
     ReceivedByteChunks const received = ExchangeByteChunks(std::move(outgoing));
-    UnpackFragments(received, finest_boxes, finest_mapping, owned_position,
-                    by_source_box);
+    UnpackFragments(received, finest_boxes, finest_mapping, fluid, fine_region,
+                    owned_position, by_source_box);
     exchange_seconds = amrex::second() - exchange_start;
   }
 
@@ -499,8 +512,6 @@ void WriteConvexReflectedTransportBoxes(
   for (auto const& face : triangles) {
     mesh.push_back(face.geometry);
   }
-  CellRegion const fine_region =
-      MakeRegion(finest_boxes.minimalBox(), geometry);
   // Bound the number of complete box plans resident during assembly.
   constexpr int assembly_batch_size = 8;
   for (int first = 0; first < static_cast<int>(owned_boxes.size());
