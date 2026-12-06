@@ -336,11 +336,9 @@ void WriteConvexReflectedTransportBoxes(
   }
   std::vector<std::vector<case_io::TransportSourceFragment>> by_source_box(
       owned_boxes.size());
-  double const fragments_start = amrex::second();
   double fragment_seconds = 0.0;
   double exchange_seconds = 0.0;
   {
-    std::vector<std::vector<char>> outgoing(ranks);
     std::uint64_t local_roundoff_supports = 0;
     std::uint64_t local_swept_reference_fallbacks = 0;
     std::uint64_t local_target_reference_fallbacks = 0;
@@ -367,10 +365,18 @@ void WriteConvexReflectedTransportBoxes(
     };
     double phase_parts[5]{};
     int const local_box_count = static_cast<int>(owned_boxes.size());
+    int max_box_count = local_box_count;
+    if (ranks > 1) {
+      MPI_Allreduce(&local_box_count, &max_box_count, 1, MPI_INT, MPI_MAX,
+                    amrex::ParallelDescriptor::Communicator());
+    }
     constexpr int geometry_batch_size = 8;
-    for (int first = 0; first < local_box_count; first += geometry_batch_size) {
+    constexpr int geometry_batches_per_exchange = 4;
+    std::vector<std::vector<char>> outgoing(ranks);
+    for (int first = 0; first < max_box_count; first += geometry_batch_size) {
+      double const batch_start = amrex::second();
       int const batch_count =
-          std::min(geometry_batch_size, local_box_count - first);
+          std::max(0, std::min(geometry_batch_size, local_box_count - first));
       std::vector<BoxFragments> packed_boxes(batch_count);
       std::vector<BoxGeometry> box_geometry(batch_count);
       ParallelGeometry(
@@ -469,7 +475,21 @@ void WriteConvexReflectedTransportBoxes(
           std::vector<char>().swap(bytes);
         }
       }
+      fragment_seconds += amrex::second() - batch_start;
+      int const completed_batches = first / geometry_batch_size + 1;
+      if (ranks > 1 &&
+          (completed_batches % geometry_batches_per_exchange == 0 ||
+           first + geometry_batch_size >= max_box_count)) {
+        double const exchange_start = amrex::second();
+        ReceivedByteChunks const received =
+            ExchangeByteChunks(std::move(outgoing));
+        UnpackFragments(received, finest_boxes, finest_mapping, fluid,
+                        fine_region, owned_position, by_source_box);
+        outgoing = std::vector<std::vector<char>>(ranks);
+        exchange_seconds += amrex::second() - exchange_start;
+      }
     }
+    double const summary_start = amrex::second();
     std::uint64_t total_roundoff_supports = 0;
     MPI_Allreduce(&local_roundoff_supports, &total_roundoff_supports, 1,
                   MPI_UINT64_T, MPI_SUM,
@@ -495,12 +515,7 @@ void WriteConvexReflectedTransportBoxes(
                    << " moments=" << rank_max_parts[2]
                    << " evaluation=" << rank_max_parts[3]
                    << " pack=" << rank_max_parts[4] << '\n';
-    fragment_seconds = amrex::second() - fragments_start;
-    double const exchange_start = amrex::second();
-    ReceivedByteChunks const received = ExchangeByteChunks(std::move(outgoing));
-    UnpackFragments(received, finest_boxes, finest_mapping, fluid, fine_region,
-                    owned_position, by_source_box);
-    exchange_seconds = amrex::second() - exchange_start;
+    fragment_seconds += amrex::second() - summary_start;
   }
 
   double const assembly_start = amrex::second();
