@@ -37,6 +37,8 @@
 
 前处理采用 MPI 分配网格块，并以 OpenMP 并行生成初始场、Surfel 几何和反射体积矩；各 rank 分布式写入案例包。前处理只支持 CPU/OpenMP AMReX，不链接求解器，也不解释 AA 存储。CPU 与 CUDA 求解器使用相同的案例包格式。历史 MPI+GPU 对照保存在[后端测试记录](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)；当前路线已确定为 MPI+OpenMP，跨节点共享文件系统和更大几何的扩展验收仍待完成。
 
+当前 `PreprocessCase::surface_triangles` 在每个 rank 生成完整的闭合三角网；闭合性校验和凸体流体体积矩也使用完整几何。因此几何内存仍随每 rank 的完整面片数增长，现阶段不能把静态 Surfel 前处理称为分布式几何读取。先前试验过按块筛选候选面片，虽保持数值结果，但没有可确认的完整前处理提速，已撤回，见[试验记录](../Benchmarks/RefinedSphere3D/v13_preprocess_surface_box_index_trial_20261206.json)。后续若接入大型外部网格，须同时设计分布式闭合性校验和保持凸体体积矩正确的几何查询，不能仅按网格块裁掉其余面片。
+
 V13 前处理按 D3Q19 方向生成静态反射输运几何计划，并检查目标格及其流移前驱格处于最细有效区；本 rank 的源片段和目标行直接归入本地容器，仅跨 rank 记录使用 MPI 字节流。目标行审计的目标、前驱查询和回复缓冲按阶段释放，避免三轮通信数据同时留在主机内存，见[内存对照](../Benchmarks/RefinedSphere3D/v13_preprocess_audit_memory_20261206.json)。源块计划按八块一批组装、写盘并释放，仅保留紧凑的审计记录；[配对测试](../Benchmarks/RefinedSphere3D/v13_preprocess_stream_boxes_20261206.json)中 D192 的四 rank 主机最大常驻内存从 2,548,300 降至 2,286,960 KiB，完整耗时为 84.60／85.37 秒，362 个包文件逐字节相同。它不解释 AA 奇偶槽位。运行时的槽位映射、碰撞后分布函数采样和单步写回属于 `IBM/` 与求解器。`Tests/IBM/ReflectedTargetReference.*` 与 `ReflectedPopulationReference.*` 分别是测试专用的 CPU 几何和单步参考实现，不编入前处理或求解器生产程序。
 
 反射目标体积与完整扫掠支撑使用同一个相对几何零阈值 `64 ε² V_cell`。在 D48 的 sub6 球面上，原 CPU／GPU 包相差 12 条最大体积 `6.38×10⁻⁴¹` 的目标路由；统一阈值后两端记录身份一致，T33／T34 门槛通过，见[目标零体积对照](../Benchmarks/RefinedSphere3D/v13_preprocess_sub6_target_zero_20261206.json)。该阈值随格体积缩放，不编码特定球面坐标或分辨率。
