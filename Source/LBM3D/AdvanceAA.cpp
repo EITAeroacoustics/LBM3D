@@ -58,6 +58,9 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
       damping = sponge.maximum_strength * profile * profile;
     }
   }
+  // All 19 reads finish before any write. Even reversal permutes local slots;
+  // odd target A[q, x+c_q] was read by this cell as incoming[opposite[q]].
+  // Each cell therefore writes exactly its own read-address set.
   for (int q = 0; q < d3q19::ndir; ++q) {
     Real post_collision =
         PostCollisionPopulation<Forced>(incoming[q], weights[q], cx[q], cy[q],
