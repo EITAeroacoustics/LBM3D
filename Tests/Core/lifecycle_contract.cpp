@@ -111,6 +111,12 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("test").get("mode", mode);
     auto mesh = ReadTestMesh();
     lbm3d::CaseDefinition case_definition;
+    if (mode == "invalid_boundary") {
+      case_definition.boundary.lo[0] =
+          static_cast<lbm3d::BoundaryCondition>(99);
+      case_definition.boundary.hi[0] =
+          static_cast<lbm3d::BoundaryCondition>(99);
+    }
     if (mode != "missing_initial_condition") {
       case_definition.initial_condition =
           [mode](lbm3d::InitialStateWriter& writer) {

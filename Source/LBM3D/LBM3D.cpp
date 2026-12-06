@@ -31,30 +31,22 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(nu) && nu > Real(0.0),
       "Solver viscosity nu must be finite and positive.");
-  for (int d = 0; d < 3; ++d) {
-    bool const periodic = m_boundary.lo[d] == BoundaryCondition::Periodic;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic == (m_boundary.hi[d] == BoundaryCondition::Periodic),
-        "Periodic boundary conditions must be paired on each axis.");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic == m_geometry.isPeriodic(d),
-        "CaseDefinition boundary must match geometry.is_periodic.");
-  }
   bool const open_x = m_boundary.lo[0] == BoundaryCondition::VelocityInlet &&
                       m_boundary.hi[0] == BoundaryCondition::PressureOutlet;
-  bool has_open = false;
   for (int d = 0; d < 3; ++d) {
-    has_open |= m_boundary.lo[d] == BoundaryCondition::VelocityInlet ||
-                m_boundary.lo[d] == BoundaryCondition::PressureOutlet ||
-                m_boundary.hi[d] == BoundaryCondition::VelocityInlet ||
-                m_boundary.hi[d] == BoundaryCondition::PressureOutlet;
-  }
-  if (has_open) {
+    bool const periodic = m_boundary.lo[d] == BoundaryCondition::Periodic &&
+                          m_boundary.hi[d] == BoundaryCondition::Periodic;
+    bool const walls = m_boundary.lo[d] == BoundaryCondition::NoSlipWall &&
+                       m_boundary.hi[d] == BoundaryCondition::NoSlipWall;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        open_x && m_boundary.lo[1] == BoundaryCondition::Periodic &&
-            m_boundary.lo[2] == BoundaryCondition::Periodic,
-        "Open boundaries require x-low velocity inlet, x-high pressure outlet, "
-        "and periodic y/z.");
+        periodic == m_geometry.isPeriodic(d) &&
+            (periodic || walls || (d == 0 && open_x)) &&
+            (!open_x || d == 0 || periodic),
+        "CaseDefinition boundary must pair periodic faces or no-slip walls, "
+        "or use x-low velocity inlet and x-high pressure outlet with "
+        "periodic y/z; geometry.is_periodic must match.");
+  }
+  if (open_x) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(m_boundary.inlet_velocity[0]) &&
             std::isfinite(m_boundary.inlet_velocity[1]) &&
@@ -73,8 +65,8 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_boundary.inlet_sponge_width_cells >= 0 &&
           m_boundary.outlet_sponge_width_cells >= 0 &&
-          (has_open || (m_boundary.inlet_sponge_width_cells == 0 &&
-                        m_boundary.outlet_sponge_width_cells == 0)) &&
+          (open_x || (m_boundary.inlet_sponge_width_cells == 0 &&
+                      m_boundary.outlet_sponge_width_cells == 0)) &&
           std::int64_t{m_boundary.inlet_sponge_width_cells} +
                   m_boundary.outlet_sponge_width_cells <
               m_geometry.Domain().length(0),
@@ -104,9 +96,9 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
           std::isfinite(case_definition.uniform_body_force.z),
       "CaseDefinition uniform_body_force must be finite.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !has_open || (case_definition.uniform_body_force.x == 0.0 &&
-                    case_definition.uniform_body_force.y == 0.0 &&
-                    case_definition.uniform_body_force.z == 0.0),
+      !open_x || (case_definition.uniform_body_force.x == 0.0 &&
+                  case_definition.uniform_body_force.y == 0.0 &&
+                  case_definition.uniform_body_force.z == 0.0),
       "Open boundaries currently require zero uniform body force.");
   m_force_impulse = {m_dt * case_definition.uniform_body_force.x,
                      m_dt * case_definition.uniform_body_force.y,

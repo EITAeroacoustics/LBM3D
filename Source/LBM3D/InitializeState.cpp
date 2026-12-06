@@ -199,8 +199,7 @@ void LBM3D::DefineState() {
   for (int d = 0; d < 3; ++d) {
     if (m_boundary.lo[d] == BoundaryCondition::Periodic) {
       period[d] = m_geometry.Domain().length(d);
-    } else if (m_boundary.lo[d] == BoundaryCondition::NoSlipWall ||
-               m_boundary.hi[d] == BoundaryCondition::NoSlipWall) {
+    } else if (m_boundary.lo[d] == BoundaryCondition::NoSlipWall) {
       has_wall = true;
     } else {
       has_open = true;

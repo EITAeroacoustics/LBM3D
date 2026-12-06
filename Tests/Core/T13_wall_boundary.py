@@ -23,6 +23,7 @@ CHECK = re.compile(
 )
 FIELD = re.compile(r"^WALL_FIELD_STREAM scenario=(\w+) step=(\d+)$", re.M)
 FIELD_BYTES = re.compile(r"^FIELD_BITS_MPI cells=(\d+) bytes=(\d+)$", re.M)
+BOUNDARY_ERROR = "CaseDefinition boundary must pair periodic faces or no-slip walls"
 STREAM_STEPS = (1, 2, 10, 11)
 CELLS = 16**3
 POPULATIONS = 19
@@ -247,13 +248,13 @@ def main() -> None:
             "unpaired",
             "inputs_wall_slab_16",
             "unpaired",
-            "Periodic boundary conditions must be paired on each axis.",
+            BOUNDARY_ERROR,
         ),
         (
             "geometry_mismatch",
             "inputs_wall_box_16",
             "slab",
-            "CaseDefinition boundary must match geometry.is_periodic.",
+            BOUNDARY_ERROR,
         ),
     ):
         directory = args.run_root / name

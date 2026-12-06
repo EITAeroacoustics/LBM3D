@@ -17,6 +17,7 @@ CASES = {
     "reader_before_init": "LBM3D must be initialized before reading its state.",
     "distribution_before_init": "LBM3D must be initialized before reading its state.",
     "missing_initial_condition": "CaseDefinition initial_condition callback is required.",
+    "invalid_boundary": "CaseDefinition boundary must pair periodic faces or no-slip walls",
     "invalid_tau": "LBM3D relaxation time must be finite and greater than 0.5.",
     "run_twice": "LBM3D is already initialized; create a new solver instance.",
     "fill_missing": "CaseDefinition initial_condition must call InitialStateWriter::Fill exactly once.",
@@ -32,6 +33,7 @@ CASES = {
 }
 
 OVERRIDES = {
+    "invalid_boundary": ["geometry.is_periodic=0 1 1"],
     "negative_max_step": ["max_step=-1"],
     "invalid_stop_time": ["stop_time=nan"],
     "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
