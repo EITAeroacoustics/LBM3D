@@ -84,10 +84,17 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   std::vector<std::vector<int>> by_rank(ranks);
   std::vector<case_io::TransportSourceData const*> sorted_sources;
   sorted_sources.reserve(local_sources.size());
+  std::size_t route_count = 0;
   for (auto const& source : local_sources) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         detail::OwnerOfCell(source.source_cell, boxes, mapping) == my_rank,
         "Reflected source must belong to its current MPI rank.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        source.targets.size() <= std::size_t(std::numeric_limits<int>::max() /
+                                             sizeof(ReflectedTargetRoute)) -
+                                     route_count,
+        "Too many reflected routes for MPI_Alltoallv.");
+    route_count += source.targets.size();
     sorted_sources.push_back(&source);
   }
   std::sort(sorted_sources.begin(), sorted_sources.end(),
@@ -119,10 +126,6 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
       }
     }
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_source_routes.size() <= std::size_t(std::numeric_limits<int>::max() /
-                                            sizeof(ReflectedTargetRoute)),
-      "Too many reflected routes for MPI_Alltoallv.");
   m_send_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     m_send_offsets[rank + 1] =
