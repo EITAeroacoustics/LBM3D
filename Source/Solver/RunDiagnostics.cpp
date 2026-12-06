@@ -85,19 +85,22 @@ RunDiagnostics::RunDiagnostics() {
 
 void RunDiagnostics::RecordTiming(int step, bool refined) {
 #if LBM_ENABLE_TEST_HOOKS
-  if (m_timing && step == 10) {
+  if (m_timing && step == timing_warmup_steps) {
     amrex::Gpu::streamSynchronizeAll();
     amrex::ParallelDescriptor::Barrier();
-    amrex::Print() << "LBM_TIMING_START step=10" << std::endl;
+    amrex::Print() << "LBM_TIMING_START step=" << timing_warmup_steps
+                   << std::endl;
     amrex::ParallelDescriptor::Barrier();
     m_measured_start = amrex::second();
-  } else if (m_timing && step == 60) {
+  } else if (m_timing && step == timing_end_step) {
     amrex::Gpu::streamSynchronizeAll();
     double elapsed = amrex::second() - m_measured_start;
     amrex::ParallelDescriptor::ReduceRealMax(elapsed);
     amrex::Print() << (refined ? "LBM_REFINED_TIMING" : "LBM_BASELINE_TIMING")
-                   << " steps=50 elapsed_max_s=" << elapsed
-                   << " sec_per_step=" << elapsed / 50.0 << '\n';
+                   << " steps=" << timing_measured_steps
+                   << " elapsed_max_s=" << elapsed
+                   << " sec_per_step=" << elapsed / timing_measured_steps
+                   << '\n';
   }
 #else
   (void)step;

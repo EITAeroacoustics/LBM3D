@@ -110,6 +110,10 @@ int main(int argc, char* argv[]) {
           };
       auto parameters = lbm3d::ReadSolverParameters();
       lbm3d::RunDiagnostics diagnostics;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !diagnostics.Timing() || load_interval == 0 ||
+              load_interval > lbm3d::RunDiagnostics::timing_end_step,
+          "Pure-step timing requires ibm.load_interval=0 or greater than 60.");
       lbm3d::Driver driver(parameters, std::move(definition), geometry,
                            mesh_info, std::move(layout));
       amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory

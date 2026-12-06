@@ -181,6 +181,10 @@ void RunRefinedPackage(std::string const& directory,
   auto const parameters = ReadSolverParameters();
   RunDiagnostics diagnostics;
   diagnostics.ValidateRefinedOptions();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !diagnostics.Timing() || load_interval == 0 ||
+          load_interval > RunDiagnostics::timing_end_step,
+      "Pure-step timing requires ibm.load_interval=0 or greater than 60.");
   RefinedDriver driver(parameters, std::move(definitions),
                        std::move(geometries), mesh_info, std::move(layouts),
                        std::move(covered_regions));

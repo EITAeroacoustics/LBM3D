@@ -52,6 +52,8 @@
 
 SquareDuctScaling 性能脚本以 `lbm3d.timing=1` 启用同步计时，只覆盖第 11～60 步的完整数值推进，不含初始化和输出。强弱扩展以单卡时间为基线，报告 2、4 卡的单步时间与效率；TGV3D 承担数值回归和单卡容量测试，不做强弱扩展。`Driver` 只控制完整单步。
 
+纯单步计时要求 `lbm3d.metrics_interval=0`；若案例包含 Surfel，`ibm.load_interval` 还必须为 0 或大于 60，避免载荷采样进入第 11～60 步的测量窗。
+
 ## 存储精度
 
 默认使用 `fMultiFab`，以 FP32 存储 `g_q=f_q-w_q`；`w_q` 为全局静止平衡态（ρ₀=1、u=0）的 D3Q19 权重。初始化和碰撞写回时才转换为 FP32，Halo 直接搬运 `g_q`。读取时还原为 FP64，宏观量、平衡态、碰撞和诊断归约始终使用 FP64。混合精度已通过 Re=1600 TGV 与公开 DNS 的常规标量精度检查，详见 [TGV 测试说明](../Benchmarks/TGV3D/TESTS.md)。`-DLBM_DISTRIBUTION_FP32=OFF` 保留供历史复现或专项调查。

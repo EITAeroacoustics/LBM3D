@@ -13,6 +13,11 @@ class LBM3D;
 // Application diagnostics; numerical stepping and stop rules stay in Driver.
 class RunDiagnostics {
 public:
+  static constexpr int timing_warmup_steps = 10;
+  static constexpr int timing_measured_steps = 50;
+  static constexpr int timing_end_step =
+      timing_warmup_steps + timing_measured_steps;
+
   RunDiagnostics();
 
   bool ObservesSteps() const { return m_metrics_interval > 0 || m_timing; }
