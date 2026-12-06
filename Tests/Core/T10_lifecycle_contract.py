@@ -94,6 +94,8 @@ def main() -> None:
             )
         log = log_path.read_text(errors="replace")
         message_found = expected is None or expected in log
+        if mode in ("zero_density", "nonfinite_velocity", "negative_population"):
+            message_found = message_found and "invalid_cells=4096" in log
         passed = (
             completed.returncode == 0
             if expected is None

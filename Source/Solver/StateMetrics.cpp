@@ -13,6 +13,7 @@
 
 #include <iomanip>
 #include <limits>
+#include <string>
 
 namespace lbm3d {
 
@@ -38,6 +39,9 @@ amrex::Long CountInvalidCells(DistributionFab const& distribution,
           valid = valid && amrex::Math::isfinite(populations[q]) &&
                   populations[q] > 0.0;
         }
+        if (!valid) {
+          return {amrex::Long(1)};
+        }
         auto const moments = physical.MomentsFrom(populations);
         valid = valid && amrex::Math::isfinite(moments.rho) &&
                 moments.rho > amrex::Real(0.0) &&
@@ -62,10 +66,14 @@ void ValidateState(LBM3D const& solver,
     invalid_cells = CountInvalidCells(distribution, physical, covered.View());
   }
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      invalid_cells == 0,
-      "Final LBM state has nonfinite or nonpositive populations, or invalid "
-      "density/velocity.");
+  if (invalid_cells != 0) {
+    amrex::Abort("Final LBM state has nonfinite or nonpositive populations, "
+                 "or invalid density/velocity. step=" +
+                 std::to_string(solver.Step()) +
+                 " invalid_cells=" + std::to_string(invalid_cells) +
+                 "; inspect the last step and its boundary or correction "
+                 "inputs.");
+  }
 }
 
 } // namespace

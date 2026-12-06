@@ -5,6 +5,7 @@
 #include "PhysicalPopulations.H"
 #include "WallBoundary.H"
 
+#include <AMReX.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
@@ -16,6 +17,7 @@
 
 #include <array>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -80,6 +82,9 @@ Long CountInvalidInitialCells(DistributionFab const& distribution,
                        valid = valid && amrex::Math::isfinite(values[q]) &&
                                values[q] > Real(0.0);
                      }
+                     if (!valid) {
+                       return {Long(1)};
+                     }
                      auto const moments = physical.MomentsFrom(values);
                      valid = valid && amrex::Math::isfinite(moments.rho) &&
                              moments.rho > Real(0.0) &&
@@ -129,10 +134,13 @@ void LBM3D::ValidateInitialState() const {
   Long invalid_cells =
       CountInvalidInitialCells(m_distribution, MakePhysicalPopulationReader());
   ParallelDescriptor::ReduceLongSum(invalid_cells);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      invalid_cells == 0,
-      "LBM3D initial state has nonfinite values, nonpositive density, or "
-      "nonpositive populations.");
+  if (invalid_cells != 0) {
+    amrex::Abort(
+        "LBM3D initial state has nonfinite values, nonpositive density, or "
+        "nonpositive populations. invalid_cells=" +
+        std::to_string(invalid_cells) +
+        "; check the initial density and velocity supplied by the case.");
+  }
 }
 
 void LBM3D::DefineState() {
