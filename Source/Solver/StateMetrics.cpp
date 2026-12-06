@@ -1,5 +1,5 @@
 #include "StateMetrics.H"
-#include "CoverageMask.H"
+#include "CoveredCellPlan.H"
 
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
@@ -59,15 +59,9 @@ void ValidateState(LBM3D const& solver, amrex::BoxArray const* excluded_regions,
         distribution, physical, require_positive_populations,
         [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
   } else {
-    amrex::iMultiFab mask(distribution.boxArray(),
-                          distribution.DistributionMap(), 1, 0);
-    FillCoveredCellMask(mask, excluded_regions);
-    auto const covered = mask.const_arrays();
+    CoveredCellPlan covered(distribution, *excluded_regions);
     invalid_cells = CountInvalidCells(
-        distribution, physical, require_positive_populations,
-        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
-          return covered[box](i, j, k) != 0;
-        });
+        distribution, physical, require_positive_populations, covered.View());
   }
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

@@ -1,5 +1,5 @@
 #include "CompositeMetrics.H"
-#include "CoverageMask.H"
+#include "CoveredCellPlan.H"
 
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
@@ -57,14 +57,8 @@ std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
         [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
   }
   auto const& distribution = solver.DistributionState();
-  amrex::iMultiFab mask(distribution.boxArray(), distribution.DistributionMap(),
-                        1, 0);
-  FillCoveredCellMask(mask, excluded);
-  auto const covered = mask.const_arrays();
-  return ReduceMoments(
-      solver, [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
-        return covered[box](i, j, k) != 0;
-      });
+  CoveredCellPlan covered(distribution, *excluded);
+  return ReduceMoments(solver, covered.View());
 }
 
 } // namespace
