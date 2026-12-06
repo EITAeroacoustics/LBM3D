@@ -4,7 +4,6 @@
 #include "SurfelGeometry.H"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -31,12 +30,6 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles);
 std::vector<SurfelRecord>
 BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
                   CellRegion const& region);
-
-// Candidate indices preserve the input triangle order for deterministic plans.
-std::vector<SurfelRecord>
-BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
-                  CellRegion const& region,
-                  std::vector<std::size_t> const& candidate_indices);
 
 } // namespace lbm3d::preprocess
 

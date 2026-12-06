@@ -5,7 +5,6 @@
 #include "PopulationGradientPlan.H"
 #include "ReflectedTransportAudit.H"
 #include "ReflectedTransportFragments.H"
-#include "SurfaceBoxCandidates.H"
 #include "SurfelFluidCells.H"
 #include "SurfelGeneration.H"
 #include "SurfelPlan.H"
@@ -327,8 +326,6 @@ void WriteConvexReflectedTransportBoxes(
   double fragment_seconds = 0.0;
   double exchange_seconds = 0.0;
   {
-    auto const candidates = BuildSurfaceBoxCandidates(triangles, finest_boxes,
-                                                      geometry, owned_boxes);
     std::vector<std::vector<char>> outgoing(ranks);
     std::uint64_t local_roundoff_supports = 0;
     std::uint64_t local_swept_reference_fallbacks = 0;
@@ -368,8 +365,7 @@ void WriteConvexReflectedTransportBoxes(
                 MakeRegion(finest_boxes[owned_boxes[first + offset]], geometry);
             double const surfel_start = amrex::second();
             BoxGeometry& prepared = box_geometry[offset];
-            prepared.surfels = BuildLocalSurfels(triangles, region,
-                                                 candidates[first + offset]);
+            prepared.surfels = BuildLocalSurfels(triangles, region);
             double const direction_start = amrex::second();
             prepared.directions = BuildDirectionalSurfels(
                 prepared.surfels, domain_lower, cell_size);

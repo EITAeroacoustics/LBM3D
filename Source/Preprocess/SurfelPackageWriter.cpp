@@ -1,6 +1,5 @@
 #include "SurfelPackageWriter.H"
 #include "ParallelGeometry.H"
-#include "SurfaceBoxCandidates.H"
 #include "SurfelFluidCells.H"
 #include "SurfelPlan.H"
 
@@ -52,20 +51,13 @@ std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
   if (boxes.empty()) {
     return {};
   }
-  std::vector<int> owned_box_ids;
-  owned_box_ids.reserve(boxes.size());
-  for (LocalBox const& box : boxes) {
-    owned_box_ids.push_back(box.id);
-  }
-  auto const candidates =
-      BuildSurfaceBoxCandidates(triangles, grid_boxes, geometry, owned_box_ids);
   PreparedConvexSurface const fluid_surface(
       triangles,
       {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)});
   std::vector<SurfelBoxData> local_boxes(boxes.size());
   ParallelGeometry(boxes.size(), geometry_workers, [&](std::size_t position) {
     CellRegion const& region = boxes[position].region;
-    auto surfels = BuildLocalSurfels(triangles, region, candidates[position]);
+    auto surfels = BuildLocalSurfels(triangles, region);
     auto plan =
         BuildDirectionalSurfels(surfels, region.domain_lower, region.cell_size);
     auto fluid_cells = fluid_surface.BuildCells(region);
