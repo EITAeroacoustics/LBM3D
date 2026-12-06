@@ -27,6 +27,9 @@ public:
   bool FinishStep(LBM3D const& solver) const;
 
 private:
+  // A wall limit is approximate; polling every four completed steps avoids
+  // a collective on every step and can overshoot by at most three steps.
+  static constexpr int wall_check_interval = 4;
   int m_max_step;
   amrex::Real m_stop_time;
   amrex::Real m_wall_time_limit_s;
