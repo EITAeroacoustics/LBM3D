@@ -27,6 +27,11 @@ BOX = re.compile(
     r"^\(\((-?\d+),(-?\d+),(-?\d+)\) "
     r"\((-?\d+),(-?\d+),(-?\d+)\) \(0,0,0\)\)$"
 )
+CASE_MAPPING = re.compile(
+    r"^CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=\d+ "
+    r"box_ids=([0-9,]*) hardware=",
+    re.M,
+)
 
 
 def sha256(path: Path) -> str:
@@ -54,11 +59,13 @@ def make_input(path: Path, grid: int, y_cells: int, max_grid_size: int) -> None:
     )
 
 
-def launch_prefix(ranks: int, mpirun: str, mpi_options: str) -> list[str]:
+def launch_prefix(
+    ranks: int, mpirun: str, mpi_options: str, gpu_wrapper: bool = False
+) -> list[str]:
     if ranks == 1:
         return []
     placement = "ppr:1:numa" if ranks == 2 else "ppr:2:numa"
-    return [
+    command = [
         mpirun,
         *shlex.split(mpi_options),
         "--map-by",
@@ -67,33 +74,56 @@ def launch_prefix(ranks: int, mpirun: str, mpi_options: str) -> list[str]:
         "numa",
         "-np",
         str(ranks),
-        "python3",
-        str(RANK_WRAPPER),
     ]
+    if gpu_wrapper:
+        command.extend(("python3", str(RANK_WRAPPER)))
+    return command
 
 
-def check_y_slabs(header: Path, ranks: int, y_cells: int) -> list[int]:
+def grid_boxes(header: Path) -> list[re.Match[str]]:
     lines = header.read_text().splitlines()
     boxes = [match for line in lines if (match := BOX.fullmatch(line))]
-    end = lines.index(")")
-    saved_ranks = int(lines[end + 1])
-    owners = [int(value) for value in lines[end + 2].split()]
-    if saved_ranks != ranks or len(owners) != len(boxes):
-        raise ValueError(f"incomplete box-to-rank mapping: {header}")
+    if not boxes:
+        raise ValueError(f"case package has no grid boxes: {header}")
+    return boxes
+
+
+def solver_mapping(content: str, ranks: int, box_count: int) -> list[int]:
+    owners = [-1] * box_count
+    seen_ranks = set()
+    for match in CASE_MAPPING.finditer(content):
+        rank = int(match[1])
+        count = int(match[2])
+        box_ids = [int(value) for value in match[3].split(",") if value]
+        if rank >= ranks or rank in seen_ranks or count != len(box_ids):
+            raise ValueError("invalid solver rank-to-box report")
+        seen_ranks.add(rank)
+        for box_id in box_ids:
+            if box_id >= box_count or owners[box_id] >= 0:
+                raise ValueError("solver assigned a box more than once")
+            owners[box_id] = rank
+    if len(seen_ranks) != ranks or -1 in owners:
+        raise ValueError("incomplete solver rank-to-box report")
+    return owners
+
+
+def check_y_slabs(
+    boxes: list[re.Match[str]], owners: list[int], ranks: int, y_cells: int
+) -> list[int]:
     slab_cells = y_cells // ranks
     slab_owners: dict[int, int] = {}
     for box, owner in zip(boxes, owners):
         y_lo, y_hi = int(box[2]), int(box[5])
         slab = y_lo // slab_cells
         if y_hi // slab_cells != slab or slab >= ranks:
-            raise ValueError(f"grid box crosses a y slab: {header}")
+            raise ValueError("grid box crosses a y slab")
         previous = slab_owners.setdefault(slab, owner)
         if previous != owner:
-            raise ValueError(f"a y slab is split across ranks: {header}")
+            raise ValueError("a y slab is split across ranks")
     if set(slab_owners) != set(range(ranks)) or set(slab_owners.values()) != set(
         range(ranks)
     ):
-        raise ValueError(f"ranks do not own one complete y slab each: {header}")
+        raise ValueError("ranks do not own one complete y slab each")
     return [slab_owners[slab] for slab in range(ranks)]
 
 
@@ -121,9 +151,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
         make_input(input_path, grid, y_cells, args.max_grid_size)
         package = packages_root / f"{mode}-{ranks}gpu"
         env = os.environ.copy()
-        env["LBM_GPU_MAP"] = GPU_MAPS[ranks]
-        if ranks == 1:
-            env["CUDA_VISIBLE_DEVICES"] = "0"
+        env["OMP_NUM_THREADS"] = "1"
         command = [
             *launch_prefix(ranks, args.mpirun, args.mpi_options),
             str(args.preprocess),
@@ -135,7 +163,6 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
         content = run_command(command, log, env)
         if f"CASE PACKAGE written={package}" not in content:
             raise RuntimeError(f"incomplete distributed preprocessing: {log}")
-        slab_owners[str(ranks)] = check_y_slabs(package / "Header", ranks, y_cells)
         packages[ranks] = package
         inputs[str(ranks)] = sha256(input_path)
 
@@ -150,7 +177,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
             if ranks == 1:
                 env["CUDA_VISIBLE_DEVICES"] = "0"
             command = [
-                *launch_prefix(ranks, args.mpirun, args.mpi_options),
+                *launch_prefix(ranks, args.mpirun, args.mpi_options, True),
                 str(args.solver),
                 f"package.path={package}",
                 f"physics.nu={0.06 * 16 / grid:.17g}",
@@ -158,6 +185,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
                 "amrex.the_arena_init_size=0",
                 "lbm3d.progress_interval=60",
                 "lbm3d.timing=1",
+                "package.mapping_detail=1",
             ]
             log = run_dir / "run.log"
             content = run_command(command, log, env)
@@ -171,13 +199,20 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
                 or content[
                     start + len("LBM_TIMING_START step=10\n") : match.start()
                 ].strip()
-                or "CASE PACKAGE mapping=recommended" not in content
+                or "CASE PACKAGE mapping=remapped" not in content
                 or "CASE PACKAGE completed step=60" not in content
                 or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
             ):
                 raise RuntimeError(
                     f"incomplete pure-step timing or remapped case: {log}"
                 )
+            boxes = grid_boxes(package / "Header")
+            owners = solver_mapping(content, ranks, len(boxes))
+            y_cells = 4 * grid if mode == "strong" else ranks * grid
+            actual_slabs = check_y_slabs(boxes, owners, ranks, y_cells)
+            if str(ranks) in slab_owners and slab_owners[str(ranks)] != actual_slabs:
+                raise RuntimeError(f"solver y-slab mapping changed: {log}")
+            slab_owners[str(ranks)] = actual_slabs
             if ranks > 1 and not re.search(r"rank0_send_values=[1-9]\d*/", content):
                 raise RuntimeError(f"inter-rank halo was not exercised: {log}")
             full_fields = [

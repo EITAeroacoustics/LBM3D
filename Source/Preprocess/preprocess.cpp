@@ -226,7 +226,7 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse package_pp("package");
     std::string directory;
     package_pp.get("path", directory);
-    bool save_mapping = true;
+    bool save_mapping = false;
     package_pp.query("save_mapping", save_mapping);
     bool reflected_transport = false;
     package_pp.query("reflected_transport", reflected_transport);

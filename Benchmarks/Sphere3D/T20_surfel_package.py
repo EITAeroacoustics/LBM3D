@@ -27,14 +27,18 @@ WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D" / "rank_gpu.py"
 
 
 def run(
-    ranks: int, program: Path, arguments: list[str], timeout: int | None = None
+    ranks: int,
+    program: Path,
+    arguments: list[str],
+    timeout: int | None = None,
+    gpu_inspector: bool = False,
 ) -> str:
     env = os.environ.copy()
     if ranks == 1:
-        env["CUDA_VISIBLE_DEVICES"] = "0"
+        if gpu_inspector:
+            env["CUDA_VISIBLE_DEVICES"] = "0"
         command = [str(program), *arguments]
     else:
-        env["LBM_GPU_MAP"] = ",".join(str(rank) for rank in range(ranks))
         placement = "ppr:1:numa" if ranks == 2 else "ppr:2:numa"
         command = [
             "mpirun",
@@ -44,11 +48,15 @@ def run(
             "numa",
             "-np",
             str(ranks),
-            "python3",
-            str(WRAPPER),
-            str(program),
-            *arguments,
         ]
+        if gpu_inspector:
+            env["LBM_GPU_MAP"] = ",".join(str(rank) for rank in range(ranks))
+            command.extend(("python3", str(WRAPPER)))
+        command.extend((str(program), *arguments))
+    if not gpu_inspector:
+        env["OMP_NUM_THREADS"] = "1"
+        env.pop("CUDA_VISIBLE_DEVICES", None)
+        env.pop("LBM_GPU_MAP", None)
     result = subprocess.run(
         command,
         env=env,
@@ -116,6 +124,7 @@ def main() -> None:
                 reader_ranks,
                 args.inspector,
                 [f"package.path={package}", "amrex.the_arena_init_size=0"],
+                gpu_inspector=True,
             )
             match = SUMMARY.search(output)
             if match is None:
@@ -153,6 +162,7 @@ def main() -> None:
                 1,
                 args.inspector,
                 [f"package.path={package}", "amrex.the_arena_init_size=0"],
+                gpu_inspector=True,
             )
         except RuntimeError as error:
             if "Could not read Surfel box file" not in str(error):
@@ -162,8 +172,8 @@ def main() -> None:
     finally:
         renamed_box.rename(missing_box)
 
-    # One grid box leaves three ranks with no geometry work. They must still
-    # participate in the node-local worker-count collective.
+    # One grid box leaves three ranks with no geometry work. All ranks must
+    # still participate in package writing and its MPI barriers.
     one_box_records = []
     for writer_ranks in [1, 4]:
         one_box_package = args.run_root / f"one_box_package_{writer_ranks}"

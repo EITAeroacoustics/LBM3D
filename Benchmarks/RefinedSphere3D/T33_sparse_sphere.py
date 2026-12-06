@@ -172,6 +172,9 @@ def main() -> None:
 
     env = os.environ.copy()
     env["LBM_GPU_MAP"] = gpu_devices
+    preprocess_env = os.environ.copy()
+    preprocess_env.pop("LBM_GPU_MAP", None)
+    preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
     nu = 0.1 * 12.0 / 250.0
     report: dict = {
         "status": "running",
@@ -201,17 +204,16 @@ def main() -> None:
     def save() -> None:
         result_path.write_text(json.dumps(report, indent=2) + "\n")
 
-    def command(binary: Path, *options: str) -> list[str]:
-        return [
+    def command(binary: Path, *options: str, gpu: bool) -> list[str]:
+        arguments = [
             args.mpirun,
             "-np",
             str(args.ranks),
-            "python3",
-            str(RANK_WRAPPER),
-            str(binary),
-            str(input_path),
-            *options,
         ]
+        if gpu:
+            arguments.extend(("python3", str(RANK_WRAPPER)))
+        arguments.extend((str(binary), str(input_path), *options))
+        return arguments
 
     try:
         save()
@@ -240,18 +242,19 @@ def main() -> None:
             ),
         ):
             logfile = args.output / f"{phase}.log"
+            phase_command = command(binary, *options, gpu=phase == "solver")
             start = time.perf_counter()
             with logfile.open("w") as output:
                 completed = subprocess.run(
-                    command(binary, *options),
-                    env=env,
+                    phase_command,
+                    env=env if phase == "solver" else preprocess_env,
                     stdout=output,
                     stderr=subprocess.STDOUT,
                     timeout=args.timeout,
                     check=False,
                 )
             report[f"{phase}_seconds"] = time.perf_counter() - start
-            report[f"{phase}_command"] = command(binary, *options)
+            report[f"{phase}_command"] = phase_command
             if completed.returncode:
                 raise RuntimeError(f"{phase} failed; see {logfile}")
             if phase == "preprocess":

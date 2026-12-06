@@ -11,7 +11,7 @@
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Solver/run.cpp`、`Solver/RunRefinedPackage.*`、`Solver/RunDiagnostics.*`、`CompositeMetrics.*`、`StateMetrics.*`、`StateSummary.*`、`StateStream.*`、`SamplePlane.*` | 读取案例包、选择本次运行映射、调用 Driver 并按需输出单层或复合诊断 |
 | `Preprocess/preprocess.cpp`、`UniformCase.*`、`InitialMacroWriter.H`、`PreprocessCase.H` | 选择案例、构造网格、生成四分量初始宏观场并写出案例包 |
-| `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*`、`ReflectedTransportWriter.*`、`ReflectedMoments.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心；V13 在各 rank 主线程分批提交反射目标矩计算，CPU 几何构造和临界数值参考路径按块并行；反射矩可由 OpenMP 或 CUDA 执行；受固体影响的流体格只路由到相邻块所属的 rank，随后生成源列、目标行与梯度重构计划。非凸闭合曲面的单体素体积矩仍为独立 CPU 原型 |
+| `Preprocess/SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelPlan.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*`、`ReflectedTransportWriter.*`、`ReflectedMoments.*` | 按本 rank 拥有的网格块裁剪三角面，生成方向性扫掠交叠和凸体流体格体积／质心；V13 分批生成反射目标矩，OpenMP 并行几何和矩计算；受固体影响的流体格只路由到相邻块所属的 rank，随后生成源列、目标行与梯度重构计划。非凸闭合曲面的单体素体积矩仍为独立 CPU 原型 |
 | `Case/CaseData.H` | 前处理、案例包和求解器共用的边界、体积力和宏观状态值类型 |
 | `CaseIO/CasePackage.*`、`SurfelPackage.*`、`ReflectedTransportPackage.*` | 案例包格式、初始宏观场、静态 Surfel 与 V13 反射输运计划的分布式读写，以及包内几何和推荐映射的解释 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
@@ -55,7 +55,7 @@ Surfel 文件使用 64 KiB 主机缓冲和 `to_chars` 写入原有十进制文�
 
 V13 反射输运文件复用同一 64 KiB 十进制写入器，维持文件格式和先写临时文件再改名的完成语义。[D192 单组配对记录](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)中，四 rank 的写入阶段由 14.43 秒降至 3.92 秒，完整前处理由 66.52 秒降至 58.97 秒；两份 362 文件、约 5.60 GB 的案例包逐字节相同。该单组数据不代表稳定的端到端加速比，跨节点共享文件系统表现仍需验收。
 
-[并行写盘后的同版本后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)在单节点四 rank、每 rank 四写线程下，D48 的 MPI+OpenMP／MPI+GPU 完整耗时为 8.98／10.53 秒；D192 按相反运行顺序做两组配对，分别为 76.22／78.50 和 76.20／78.08 秒。OpenMP 反射输运阶段较快，GPU 路径的 Surfel 写盘阶段较快。两端 D48／D192 包通过记录身份、顺序和格尺度浮点容差对照；该组记录使用当时的树外 OpenMP 试验构建；现已提供源码树内的独立 OpenMP 构建路径，仍需多节点共享文件系统和超大规模内存验收，才能确定生产后端。
+[并行写盘后的历史后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)在单节点四 rank、每 rank 四写线程下，D48 的 MPI+OpenMP／MPI+GPU 完整耗时为 8.98／10.53 秒；D192 两组反序配对分别为 76.22／78.50 和 76.20／78.08 秒。两端包的记录身份和顺序一致，浮点矩满足格尺度容差。该数据用于解释已确定的 MPI+OpenMP 前处理选型；多节点共享文件系统与超大规模内存仍需验收。
 
 MPI+OpenMP 前处理使用单独的构建目录和三维 MPI/OpenMP/DOUBLE AMReX：
 
@@ -155,7 +155,7 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `lbm3d`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，输出终态稀疏宏观量，分层时取最细有效层。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～60 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。这些操作集中在应用层 `RunDiagnostics`，`Driver` 与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 
-各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。案例包默认保存推荐映射，前处理时可设 `package.save_mapping=0` 省略。推荐映射只有在 rank 数及逐 rank 主机名、GPU 型号、计算能力、显存容量、`CUDA_VISIBLE_DEVICES` 和 AMReX 设备编号均一致时才采用，否则 AMReX 重新建立 `DistributionMapping`。设备可见列表使用运行环境给出的标识；若硬件枚举顺序改变，仍须由运行环境保证标识指向同一张物理卡。设置 `package.mapping_detail=1` 可打印每个 rank 的设备 ID、可见设备、块 ID 和格点数，供分析分区与读取局部性。损坏的映射在读取时直接报错。因此同一个案例包可在不同 rank 数下运行；`lbm3d` 不链接 TGV 或方管案例代码。运行机器上的所有 rank 都需要访问同一案例包目录。
+各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。CPU 前处理默认省略推荐映射，由 CUDA 求解器按本次 rank 和设备重新分区。需要保存前处理布局作专项分析时可设 `package.save_mapping=1`；只有 rank 数及逐 rank 主机、GPU 配置签名完全匹配时求解器才采用它，CPU 前处理写出的签名不会与 CUDA 求解器匹配。设置 `package.mapping_detail=1` 可打印求解器实际采用的块 ID 和格点数。[CPU 包重映射与分布式读取记录](../Tests/preprocess_cpu_mapping_20261206.json)覆盖 V4、V6、V13 包及方管 slab 布局。损坏的映射在读取时直接报错；同一个案例包可在不同 rank 数下运行。`lbm3d` 不链接 TGV 或方管案例代码，运行机器上的所有 rank 都需要访问同一案例包目录。
 
 案例包是初态输入，时间步从 0 开始；它不承担 Restart。V4 增加固定的无量纲标记，旧 V3 包须用当前前处理程序重新生成。运行时须通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件；前处理不会把步数写入案例包。黏度由求解器运行输入确定，不保存在案例包中；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
 

@@ -1,0 +1,69 @@
+{
+  "purpose": "Verify CPU-only MPI/OpenMP preprocessing, default omission of the CPU hardware mapping, and distributed CUDA solver reads after remapping.",
+  "environment": "One 28-physical-core workstation with four V100 GPUs; system Open MPI; separate CPU/OpenMP and CUDA AMReX installations.",
+  "preprocess_binary_sha256": "5eeb9ae5db05d96c4af1eb2127db4600ad728c0fbb3685b78c7523bedf6ad2df",
+  "solver_binary_sha256": "5f8ae8d415deb808057a8799f951b4d1ec11cdbcb6c836d7103f82d9c889f106",
+  "contract_binary_sha256": {
+    "surfel_package": "51c22f7124f86cea53e364f6e39d3d534fe9b1bb0a52264b557dbd9c1f70fe13",
+    "refinement_package": "6cdfd64337870d924e6612999aec37fe725fa187272977bca8ce33e26e3de354",
+    "reflected_transport_distributed": "1ec0fc3a42169dca771098c821a0c2c76391b4a02981bbce4713d0dc9554868d"
+  },
+  "checks": {
+    "T15_case_package": {
+      "status": "passed",
+      "source": "Benchmarks/TGV3D/T15_case_package.py",
+      "runs": 9,
+      "field_comparison": "128^3, 19 stored populations, steps 0 and 2, one/two/four CUDA ranks; all compared bytes matched the one-rank reference",
+      "mapping": "Default CPU package omitted the saved mapping; an explicit CPU signature package was remapped by the CUDA solver",
+      "negative_cases": [
+        "missing_dimensionless_viscosity",
+        "invalid_units",
+        "invalid_initial_field",
+        "incomplete_package"
+      ]
+    },
+    "T20_surfel_package": {
+      "status": "passed",
+      "source": "Benchmarks/Sphere3D/T20_surfel_package.py",
+      "writer_reader_matrix": "1/2/4 CPU writer ranks by 1/2/4 CUDA reader ranks",
+      "geometry": "27 boxes; 624 fluid cells; 4224 directions; 12816 supports; 9528 direct records; static hash bf9c88b1d45f368f in all nine combinations",
+      "additional_checks": "One-box 1/4-writer byte equality, shifted sphere, missing box rejection, and near-zero mass and momentum residuals"
+    },
+    "T16_square_duct_scaling_smoke": {
+      "status": "passed",
+      "source": "Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py",
+      "size": "N=32, max_grid_size=32, one repeat per rank and mode",
+      "runs": 6,
+      "strong_y_slab_owners": {
+        "1": [0],
+        "2": [0, 1],
+        "4": [0, 1, 2, 3]
+      },
+      "weak_y_slab_owners": {
+        "1": [0],
+        "2": [0, 1],
+        "4": [0, 1, 2, 3]
+      },
+      "meaning": "Verified actual CUDA solver mapping, Halo use, and completion; timings are not scaling-efficiency evidence."
+    },
+    "T33_sparse_sphere": {
+      "status": "complete",
+      "source": "Benchmarks/RefinedSphere3D/T33_sparse_sphere.py",
+      "preprocess_command": "OMP_NUM_THREADS=7 mpirun -np 4 lbm3d_preprocess inputs",
+      "preprocess_seconds": 7.832230640924536,
+      "package_contract_ranks": [1, 2, 4],
+      "transport_contract_ranks": [1, 2, 4],
+      "transport": {
+        "boxes": 576,
+        "sources": 140472,
+        "targets": 602215,
+        "gradients": 21040,
+        "hash": "552f54aef5102c3d"
+      },
+      "cuda_solver_ranks": 4,
+      "coarse_steps": 2,
+      "case_header_sha256": "3b15f0e4bf9cd4cb89459646890b27ba6d1f3ee3076fb6eb1cce3b5724c35959"
+    }
+  },
+  "limits": "All checks used one workstation. T32 long-running pilot, multi-node shared-filesystem I/O, and physical Re=250 acceptance were not run."
+}

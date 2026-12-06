@@ -24,18 +24,18 @@ def main() -> None:
     args.run_root.mkdir(parents=True, exist_ok=False)
     direct_logs = args.run_root / "direct"
     package_logs = args.run_root / "package"
-    fallback_logs = args.run_root / "fallback"
     viscosity_logs = args.run_root / "viscosity"
     direct_logs.mkdir()
     package_logs.mkdir()
-    fallback_logs.mkdir()
     viscosity_logs.mkdir()
     report = {"status": "running", "runs": [], "negative_cases": {}}
     with tempfile.TemporaryDirectory(prefix="lbm3d-package-") as temporary:
         package = Path(temporary) / "case"
         baseline_package = Path(temporary) / "reference"
-        baseline_env = os.environ.copy()
-        baseline_env["CUDA_VISIBLE_DEVICES"] = "0"
+        preprocess_env = os.environ.copy()
+        preprocess_env["OMP_NUM_THREADS"] = "1"
+        solver_env = os.environ.copy()
+        solver_env["CUDA_VISIBLE_DEVICES"] = "0"
         with (args.run_root / "preprocess-reference.log").open("w") as log:
             subprocess.run(
                 [
@@ -44,11 +44,13 @@ def main() -> None:
                     "case.kind=tgv",
                     f"package.path={baseline_package}",
                 ],
-                env=baseline_env,
+                env=preprocess_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=True,
             )
+        if "|CPU|" in (baseline_package / "Header").read_text():
+            raise ValueError("Default CPU package unexpectedly saved a rank mapping")
         command = [
             "mpirun",
             "--map-by",
@@ -57,19 +59,20 @@ def main() -> None:
             "numa",
             "-np",
             "2",
-            "python3",
-            str(HERE / "rank_gpu.py"),
             str(args.preprocess.resolve(strict=True)),
             str(HERE / "inputs_dns_re1600_128"),
             "case.kind=tgv",
+            "package.save_mapping=1",
             f"package.path={package}",
             "amrex.the_arena_init_size=0",
         ]
-        env = os.environ.copy()
-        env["LBM_GPU_MAP"] = "0,2"
         with (args.run_root / "preprocess.log").open("w") as log:
             subprocess.run(
-                command, stdout=log, stderr=subprocess.STDOUT, env=env, check=True
+                command,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                env=preprocess_env,
+                check=True,
             )
         if (package / "inputs").exists():
             raise ValueError("Case package must not contain runtime inputs")
@@ -82,8 +85,8 @@ def main() -> None:
             or header_lines[2].split() != ["0"] * 6
         ):
             raise ValueError("Case package Header must not contain viscosity")
-        cpu_package = any("|CPU|0.0|0" in line for line in header_lines)
-        initial_baseline = None
+        if not any("|CPU|0.0|0" in line for line in header_lines):
+            raise ValueError("CPU preprocessing did not write a CPU rank signature")
         for steps in (0, 2):
             direct, baseline = run(
                 args.solver,
@@ -95,8 +98,6 @@ def main() -> None:
             )
             report["runs"].append({"mode": "reference_package", **direct})
             assert baseline is not None
-            if steps == 0:
-                initial_baseline = baseline
             for ranks in (1, 2, 4):
                 result, _ = run(
                     args.solver,
@@ -108,10 +109,7 @@ def main() -> None:
                 )
                 report["runs"].append({"mode": "package", **result})
                 log = Path(result["log"]).read_text()
-                expected_mapping = (
-                    "recommended" if ranks == 2 and not cpu_package else "remapped"
-                )
-                if f"CASE PACKAGE mapping={expected_mapping}" not in log:
+                if "CASE PACKAGE mapping=remapped" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
         changed_viscosity, _ = run(
             args.solver,
@@ -125,55 +123,10 @@ def main() -> None:
         if changed_viscosity["sha256"] == direct["sha256"]:
             raise ValueError("Solver did not use the runtime viscosity")
         report["runs"].append({"mode": "changed_viscosity", **changed_viscosity})
-        swapped_env = env.copy()
-        swapped_env["LBM_GPU_MAP"] = "2,0"
-        swapped_log = args.run_root / "swapped_gpu_mapping.log"
-        with swapped_log.open("w") as log:
-            subprocess.run(
-                [
-                    "mpirun",
-                    "--map-by",
-                    "ppr:1:numa",
-                    "--bind-to",
-                    "numa",
-                    "-np",
-                    "2",
-                    "python3",
-                    str(HERE / "rank_gpu.py"),
-                    str(args.solver.resolve(strict=True)),
-                    f"package.path={package}",
-                    "physics.nu=0.000025",
-                    "max_step=0",
-                    "amrex.the_arena_init_size=0",
-                ],
-                env=swapped_env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=True,
-            )
-        if "CASE PACKAGE mapping=remapped" not in swapped_log.read_text():
-            raise ValueError("Changing rank-to-GPU assignment reused a mapping")
-        report["negative_cases"]["swapped_gpu_mapping"] = "passed"
-        header = package / "Header"
-        lines = header.read_text().splitlines()
-        lines[-2] = '"unmatched-hardware"'
-        header.write_text("\n".join(lines) + "\n")
-        assert initial_baseline is not None
-        result, _ = run(
-            args.solver,
-            fallback_logs,
-            0,
-            2,
-            initial_baseline,
-            package,
-        )
-        report["runs"].append({"mode": "mismatched_hardware", **result})
-        if "CASE PACKAGE mapping=remapped" not in Path(result["log"]).read_text():
-            raise ValueError("Hardware mismatch did not trigger remapping")
         with (args.run_root / "missing_dimensionless_viscosity.log").open("w") as log:
             missing_viscosity = subprocess.run(
                 [str(args.solver), f"package.path={package}", "max_step=0"],
-                env=baseline_env,
+                env=solver_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=False,
@@ -198,7 +151,7 @@ def main() -> None:
                     "physics.nu=0.000025",
                     "max_step=0",
                 ],
-                env=baseline_env,
+                env=solver_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=False,
@@ -221,7 +174,7 @@ def main() -> None:
                     "tgv.U0=1.e200",
                     f"package.path={invalid_package}",
                 ],
-                env=baseline_env,
+                env=preprocess_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=False,
@@ -233,7 +186,7 @@ def main() -> None:
         with (args.run_root / "incomplete_package.log").open("w") as log:
             incomplete_result = subprocess.run(
                 [str(args.solver), f"package.path={package}", "max_step=0"],
-                env=baseline_env,
+                env=solver_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=False,
