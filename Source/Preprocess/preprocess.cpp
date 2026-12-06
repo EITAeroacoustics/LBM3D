@@ -25,8 +25,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
-#include <limits>
 #include <istream>
+#include <limits>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,14 +82,10 @@ bool SameBoxes(amrex::BoxArray const& left, amrex::BoxArray const& right) {
   if (left.size() != right.size()) {
     return false;
   }
-  std::vector<amrex::Box> first;
-  std::vector<amrex::Box> second;
-  first.reserve(left.size());
-  second.reserve(right.size());
-  for (int index = 0; index < left.size(); ++index) {
-    first.push_back(left[index]);
-    second.push_back(right[index]);
-  }
+  std::vector<int> first(left.size());
+  std::vector<int> second(right.size());
+  std::iota(first.begin(), first.end(), 0);
+  std::iota(second.begin(), second.end(), 0);
   auto less = [](amrex::Box const& a, amrex::Box const& b) {
     for (int d = 0; d < 3; ++d) {
       if (a.smallEnd(d) != b.smallEnd(d)) {
@@ -100,9 +97,16 @@ bool SameBoxes(amrex::BoxArray const& left, amrex::BoxArray const& right) {
     }
     return false;
   };
-  std::sort(first.begin(), first.end(), less);
-  std::sort(second.begin(), second.end(), less);
-  return first == second;
+  std::sort(first.begin(), first.end(),
+            [&](int a, int b) { return less(left[a], left[b]); });
+  std::sort(second.begin(), second.end(),
+            [&](int a, int b) { return less(right[a], right[b]); });
+  for (std::size_t index = 0; index < first.size(); ++index) {
+    if (left[first[index]] != right[second[index]]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void FillInitialMacros(amrex::MultiFab& macros, amrex::Geometry const& geometry,
