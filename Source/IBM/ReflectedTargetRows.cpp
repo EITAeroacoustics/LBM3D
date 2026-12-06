@@ -78,8 +78,8 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
     send_counts[rank] = send_offsets[rank + 1] - send_offsets[rank];
   }
   std::vector<int> receive_counts(ranks);
-  MPI_Alltoall(send_counts.data(), 1, MPI_INT, receive_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
+                              receive_counts.data(), 1, MPI_INT, comm));
   std::vector<int> receive_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
@@ -103,9 +103,10 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
     receive_bytes[rank] = receive_counts[rank] * sizeof(T);
     receive_positions[rank] = receive_offsets[rank] * sizeof(T);
   }
-  MPI_Alltoallv(send_values.data(), send_bytes.data(), send_positions.data(),
-                MPI_BYTE, receive_values.data(), receive_bytes.data(),
-                receive_positions.data(), MPI_BYTE, comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_bytes.data(),
+                               send_positions.data(), MPI_BYTE,
+                               receive_values.data(), receive_bytes.data(),
+                               receive_positions.data(), MPI_BYTE, comm));
   return {std::move(receive_values), std::move(receive_offsets)};
 }
 

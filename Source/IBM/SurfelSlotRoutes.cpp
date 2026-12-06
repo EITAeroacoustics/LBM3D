@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <vector>
 
 namespace lbm3d::ibm {
@@ -54,6 +55,9 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   OddDirectRoutePlan plan;
   plan.source_record_count = source_owned.size();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      source_owned.size() <= std::size_t(std::numeric_limits<int>::max() / 4),
+      "Odd Surfel source records exceed MPI key displacement capacity.");
   std::vector<std::vector<int>> by_rank(ranks);
   std::vector<PendingRecord> pending;
   for (int index = 0; index < source_owned.size(); ++index) {
@@ -70,6 +74,11 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
   }
   plan.send_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        by_rank[rank].size() <=
+            std::size_t(std::numeric_limits<int>::max() / 4 -
+                        plan.send_offsets[rank]),
+        "Odd Surfel routes exceed MPI key displacement capacity.");
     plan.send_offsets[rank + 1] =
         plan.send_offsets[rank] + by_rank[rank].size();
     plan.send_indices.insert(plan.send_indices.end(), by_rank[rank].begin(),
@@ -89,10 +98,15 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
   }
   std::vector<int> receive_counts(ranks);
   auto const send_counts = Counts(plan.send_offsets, 1);
-  MPI_Alltoall(send_counts.data(), 1, MPI_INT, receive_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
+                              receive_counts.data(), 1, MPI_INT, comm));
   plan.receive_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        receive_counts[rank] >= 0 &&
+            receive_counts[rank] <= std::numeric_limits<int>::max() / 4 -
+                                        plan.receive_offsets[rank],
+        "Received odd Surfel routes exceed MPI key displacement capacity.");
     plan.receive_offsets[rank + 1] =
         plan.receive_offsets[rank] + receive_counts[rank];
   }
@@ -106,14 +120,15 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
   auto const send_volume_offsets = Scaled(plan.send_offsets, 3);
   auto const receive_volume_counts = Counts(plan.receive_offsets, 3);
   auto const receive_volume_offsets = Scaled(plan.receive_offsets, 3);
-  MPI_Alltoallv(send_keys.data(), send_key_counts.data(),
-                send_key_offsets.data(), MPI_INT, receive_keys.data(),
-                receive_key_counts.data(), receive_key_offsets.data(), MPI_INT,
-                comm);
-  MPI_Alltoallv(send_volumes.data(), send_volume_counts.data(),
-                send_volume_offsets.data(), MPI_DOUBLE, receive_volumes.data(),
-                receive_volume_counts.data(), receive_volume_offsets.data(),
-                MPI_DOUBLE, comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_keys.data(), send_key_counts.data(),
+                               send_key_offsets.data(), MPI_INT,
+                               receive_keys.data(), receive_key_counts.data(),
+                               receive_key_offsets.data(), MPI_INT, comm));
+  BL_MPI_REQUIRE(
+      MPI_Alltoallv(send_volumes.data(), send_volume_counts.data(),
+                    send_volume_offsets.data(), MPI_DOUBLE,
+                    receive_volumes.data(), receive_volume_counts.data(),
+                    receive_volume_offsets.data(), MPI_DOUBLE, comm));
   pending.reserve(pending.size() + plan.receive_offsets.back());
   for (int index = 0; index < plan.receive_offsets.back(); ++index) {
     std::array<int, 3> const target{receive_keys[4 * index],
@@ -157,10 +172,11 @@ RouteOddDirectPostCollision(OddDirectRoutePlan const& plan,
   std::vector<double> receive_values(plan.receive_offsets.back());
   auto const send_counts = Counts(plan.send_offsets, 1);
   auto const receive_counts = Counts(plan.receive_offsets, 1);
-  MPI_Alltoallv(send_values.data(), send_counts.data(),
-                plan.send_offsets.data(), MPI_DOUBLE, receive_values.data(),
-                receive_counts.data(), plan.receive_offsets.data(), MPI_DOUBLE,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_counts.data(),
+                               plan.send_offsets.data(), MPI_DOUBLE,
+                               receive_values.data(), receive_counts.data(),
+                               plan.receive_offsets.data(), MPI_DOUBLE,
+                               amrex::ParallelDescriptor::Communicator()));
   std::vector<double> target_values(plan.records.size());
   for (int index = 0; index < target_values.size(); ++index) {
     int const local = plan.local_source_for_record[index];

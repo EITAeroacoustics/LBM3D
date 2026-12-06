@@ -137,8 +137,8 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   }
   auto const outgoing_counts = Counts(m_send_offsets, 1);
   std::vector<int> incoming_counts(ranks);
-  MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT, incoming_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
+                              incoming_counts.data(), 1, MPI_INT, comm));
   m_receive_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
@@ -156,10 +156,10 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   auto const receive_counts = Counts(m_receive_offsets, record_bytes);
   auto const receive_displacements =
       Displacements(m_receive_offsets, record_bytes);
-  MPI_Alltoallv(send_routes.data(), send_counts.data(),
-                send_displacements.data(), MPI_BYTE, receive_routes.data(),
-                receive_counts.data(), receive_displacements.data(), MPI_BYTE,
-                comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_routes.data(), send_counts.data(),
+                               send_displacements.data(), MPI_BYTE,
+                               receive_routes.data(), receive_counts.data(),
+                               receive_displacements.data(), MPI_BYTE, comm));
   m_target_routes.reserve(m_local_indices.size() + receive_routes.size());
   for (int index : m_local_indices) {
     m_target_routes.push_back(m_source_routes[index]);
@@ -203,10 +203,11 @@ ReflectedTargetRoutes::Route(std::vector<double> const& source_masses) {
   for (std::size_t index = 0; index < m_send_indices.size(); ++index) {
     m_send_masses[index] = source_masses[m_send_indices[index]];
   }
-  MPI_Alltoallv(m_send_masses.data(), m_send_counts.data(),
-                m_send_offsets.data(), MPI_DOUBLE, m_receive_masses.data(),
-                m_receive_counts.data(), m_receive_offsets.data(), MPI_DOUBLE,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Alltoallv(m_send_masses.data(), m_send_counts.data(),
+                               m_send_offsets.data(), MPI_DOUBLE,
+                               m_receive_masses.data(), m_receive_counts.data(),
+                               m_receive_offsets.data(), MPI_DOUBLE,
+                               amrex::ParallelDescriptor::Communicator()));
   std::size_t position = 0;
   for (int index : m_local_indices) {
     m_unsorted_masses[position++] = source_masses[index];

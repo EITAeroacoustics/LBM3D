@@ -163,7 +163,7 @@ void ValidateFinestSurfelSupport(BoxArray const& boxes,
 std::string CurrentRankSignature() {
   char host[MPI_MAX_PROCESSOR_NAME];
   int length = 0;
-  MPI_Get_processor_name(host, &length);
+  BL_MPI_REQUIRE(MPI_Get_processor_name(host, &length));
   std::ostringstream text;
 #ifdef AMREX_USE_GPU
   text << std::string(host, length) << '|' << Gpu::Device::deviceName() << '|'
@@ -656,8 +656,8 @@ void WriteRefinedCasePackage(
     WriteCompleteMarker(directory, version);
   }
   ParallelDescriptor::Barrier();
-  MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 4, MPI_DOUBLE, MPI_MAX,
-                ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 4, MPI_DOUBLE,
+                               MPI_MAX, ParallelDescriptor::Communicator()));
   amrex::Print() << "PREPROCESS package rank-max seconds: initial_macros="
                  << phase_seconds[0] << " surfel_geometry=" << phase_seconds[1]
                  << " surfel_write=" << phase_seconds[2]

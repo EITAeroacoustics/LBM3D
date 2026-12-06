@@ -23,8 +23,8 @@ ExchangeByteChunks(std::vector<std::vector<char>>&& outgoing) {
     send_counts[peer] = outgoing[peer].size();
   }
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  MPI_Alltoall(send_counts.data(), 1, MPI_UINT64_T, receive_counts.data(), 1,
-               MPI_UINT64_T, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_UINT64_T,
+                              receive_counts.data(), 1, MPI_UINT64_T, comm));
   ReceivedByteChunks received;
   received.offsets.resize(ranks + 1);
   for (int peer = 0; peer < ranks; ++peer) {
@@ -51,8 +51,9 @@ ExchangeByteChunks(std::vector<std::vector<char>>&& outgoing) {
       int const count = static_cast<int>(std::min<std::size_t>(
           chunk_bytes, receive_counts[sender] - position));
       MPI_Request request;
-      MPI_Irecv(received.bytes.data() + received.offsets[sender] + position,
-                count, MPI_BYTE, sender, message_tag, comm, &request);
+      BL_MPI_REQUIRE(
+          MPI_Irecv(received.bytes.data() + received.offsets[sender] + position,
+                    count, MPI_BYTE, sender, message_tag, comm, &request));
       requests.push_back(request);
     }
   }
@@ -65,13 +66,14 @@ ExchangeByteChunks(std::vector<std::vector<char>>&& outgoing) {
       int const count = static_cast<int>(std::min<std::size_t>(
           chunk_bytes, send_counts[destination] - position));
       MPI_Request request;
-      MPI_Isend(outgoing[destination].data() + position, count, MPI_BYTE,
-                destination, message_tag, comm, &request);
+      BL_MPI_REQUIRE(MPI_Isend(outgoing[destination].data() + position, count,
+                               MPI_BYTE, destination, message_tag, comm,
+                               &request));
       requests.push_back(request);
     }
   }
   for (MPI_Request& request : requests) {
-    MPI_Wait(&request, MPI_STATUS_IGNORE);
+    BL_MPI_REQUIRE(MPI_Wait(&request, MPI_STATUS_IGNORE));
   }
   outgoing.clear();
   return received;

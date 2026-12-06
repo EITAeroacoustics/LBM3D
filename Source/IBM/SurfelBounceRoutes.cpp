@@ -9,6 +9,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <limits>
 #include <numeric>
 #include <tuple>
 #include <vector>
@@ -86,6 +87,11 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
                                 d3q19::opposite[direction.incoming_direction]};
         auto const slot = MakeSlotMass(key, 0.0, odd_step, geometry);
         int const owner = detail::OwnerOfCell(slot.slot_cell, boxes, mapping);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            plan.source_keys.size() <
+                std::size_t(std::numeric_limits<int>::max() / 7),
+            "Surfel bounce sources exceed MPI coordinate displacement "
+            "capacity.");
         int const index = plan.source_keys.size();
         plan.source_keys.push_back(key);
         if (owner == my_rank) {
@@ -98,6 +104,11 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
   }
   plan.send_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        by_rank[rank].size() <=
+            std::size_t(std::numeric_limits<int>::max() / 7 -
+                        plan.send_offsets[rank]),
+        "Surfel bounce routes exceed MPI coordinate displacement capacity.");
     plan.send_offsets[rank + 1] =
         plan.send_offsets[rank] + by_rank[rank].size();
     plan.send_indices.insert(plan.send_indices.end(), by_rank[rank].begin(),
@@ -105,10 +116,15 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
   }
   auto const send_counts = Counts(plan.send_offsets, 1);
   std::vector<int> receive_counts(ranks);
-  MPI_Alltoall(send_counts.data(), 1, MPI_INT, receive_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
+                              receive_counts.data(), 1, MPI_INT, comm));
   plan.receive_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        receive_counts[rank] >= 0 &&
+            receive_counts[rank] <= std::numeric_limits<int>::max() / 7 -
+                                        plan.receive_offsets[rank],
+        "Received Surfel bounce routes exceed MPI displacement capacity.");
     plan.receive_offsets[rank + 1] =
         plan.receive_offsets[rank] + receive_counts[rank];
   }
@@ -129,13 +145,15 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
   auto const send_coordinate_offsets = Scaled(plan.send_offsets, 7);
   auto const receive_coordinate_counts = Counts(plan.receive_offsets, 7);
   auto const receive_coordinate_offsets = Scaled(plan.receive_offsets, 7);
-  MPI_Alltoallv(send_coordinates.data(), send_coordinate_counts.data(),
-                send_coordinate_offsets.data(), MPI_INT,
-                receive_coordinates.data(), receive_coordinate_counts.data(),
-                receive_coordinate_offsets.data(), MPI_INT, comm);
-  MPI_Alltoallv(send_ids.data(), send_counts.data(), plan.send_offsets.data(),
-                MPI_UINT64_T, receive_ids.data(), receive_counts.data(),
-                plan.receive_offsets.data(), MPI_UINT64_T, comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(
+      send_coordinates.data(), send_coordinate_counts.data(),
+      send_coordinate_offsets.data(), MPI_INT, receive_coordinates.data(),
+      receive_coordinate_counts.data(), receive_coordinate_offsets.data(),
+      MPI_INT, comm));
+  BL_MPI_REQUIRE(MPI_Alltoallv(
+      send_ids.data(), send_counts.data(), plan.send_offsets.data(),
+      MPI_UINT64_T, receive_ids.data(), receive_counts.data(),
+      plan.receive_offsets.data(), MPI_UINT64_T, comm));
   plan.receive_keys.reserve(plan.receive_offsets.back());
   for (int index = 0; index < plan.receive_offsets.back(); ++index) {
     plan.receive_keys.push_back(
@@ -203,10 +221,10 @@ RouteSurfelBounceMass(SurfelBounceRoutePlan const& plan,
   std::vector<double> receive_masses(plan.receive_keys.size());
   auto const send_counts = Counts(plan.send_offsets, 1);
   auto const receive_counts = Counts(plan.receive_offsets, 1);
-  MPI_Alltoallv(send_masses.data(), send_counts.data(),
-                plan.send_offsets.data(), MPI_DOUBLE, receive_masses.data(),
-                receive_counts.data(), plan.receive_offsets.data(), MPI_DOUBLE,
-                comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_masses.data(), send_counts.data(),
+                               plan.send_offsets.data(), MPI_DOUBLE,
+                               receive_masses.data(), receive_counts.data(),
+                               plan.receive_offsets.data(), MPI_DOUBLE, comm));
   for (int index = 0; index < plan.receive_keys.size(); ++index) {
     result.push_back(MakeSlotMass(plan.receive_keys[index],
                                   receive_masses[index], plan.odd_step,

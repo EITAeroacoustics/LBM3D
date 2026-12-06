@@ -9,6 +9,7 @@
 #include <mpi.h>
 
 #include <array>
+#include <limits>
 #include <vector>
 
 namespace lbm3d::ibm {
@@ -69,6 +70,11 @@ ExchangeSurfelCellVolumes(std::vector<SurfelBoxData> const& local_boxes,
   }
   std::vector<int> send_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        send_by_rank[rank].size() <=
+            std::size_t(std::numeric_limits<int>::max() / 3 -
+                        send_offsets[rank]),
+        "Surfel volume records exceed MPI cell displacement capacity.");
     send_offsets[rank + 1] = send_offsets[rank] + send_by_rank[rank].size();
   }
   std::vector<int> send_cells(3 * send_offsets.back());
@@ -84,10 +90,15 @@ ExchangeSurfelCellVolumes(std::vector<SurfelBoxData> const& local_boxes,
   }
   std::vector<int> receive_counts(ranks);
   auto const send_counts = Counts(send_offsets, 1);
-  MPI_Alltoall(send_counts.data(), 1, MPI_INT, receive_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
+                              receive_counts.data(), 1, MPI_INT, comm));
   std::vector<int> receive_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        receive_counts[rank] >= 0 &&
+            receive_counts[rank] <=
+                std::numeric_limits<int>::max() / 3 - receive_offsets[rank],
+        "Received Surfel volumes exceed MPI cell displacement capacity.");
     receive_offsets[rank + 1] = receive_offsets[rank] + receive_counts[rank];
   }
   std::vector<int> receive_cells(3 * receive_offsets.back());
@@ -96,13 +107,14 @@ ExchangeSurfelCellVolumes(std::vector<SurfelBoxData> const& local_boxes,
   auto const send_cell_offsets = Scaled(send_offsets, 3);
   auto const receive_cell_counts = Counts(receive_offsets, 3);
   auto const receive_cell_offsets = Scaled(receive_offsets, 3);
-  MPI_Alltoallv(send_cells.data(), send_cell_counts.data(),
-                send_cell_offsets.data(), MPI_INT, receive_cells.data(),
-                receive_cell_counts.data(), receive_cell_offsets.data(),
-                MPI_INT, comm);
-  MPI_Alltoallv(send_volumes.data(), send_counts.data(), send_offsets.data(),
-                MPI_DOUBLE, receive_volumes.data(), receive_counts.data(),
-                receive_offsets.data(), MPI_DOUBLE, comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_cells.data(), send_cell_counts.data(),
+                               send_cell_offsets.data(), MPI_INT,
+                               receive_cells.data(), receive_cell_counts.data(),
+                               receive_cell_offsets.data(), MPI_INT, comm));
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_volumes.data(), send_counts.data(),
+                               send_offsets.data(), MPI_DOUBLE,
+                               receive_volumes.data(), receive_counts.data(),
+                               receive_offsets.data(), MPI_DOUBLE, comm));
   for (int index = 0; index < receive_volumes.size(); ++index) {
     std::array<int, 3> const cell{receive_cells[3 * index],
                                   receive_cells[3 * index + 1],

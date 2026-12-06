@@ -299,8 +299,9 @@ void ValidateReflectedTransportRows(
     }
   }
   long long global_failures = 0;
-  MPI_Allreduce(&local_failures, &global_failures, 1, MPI_LONG_LONG, MPI_SUM,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_failures, &global_failures, 1,
+                               MPI_LONG_LONG, MPI_SUM,
+                               amrex::ParallelDescriptor::Communicator()));
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(global_failures == 0,
                                    "Reflected transport target rows fail "
                                    "static-equilibrium volume closure.");

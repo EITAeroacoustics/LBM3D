@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <tuple>
 #include <vector>
 
@@ -66,6 +67,11 @@ ExchangeSurfelSweptVolumes(std::vector<SurfelBoxData> const& local_boxes,
   records.swap(by_rank[my_rank]);
   std::vector<int> send_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        by_rank[rank].size() <=
+            std::size_t(std::numeric_limits<int>::max() / 7 -
+                        send_offsets[rank]),
+        "Surfel swept records exceed MPI coordinate displacement capacity.");
     send_offsets[rank + 1] = send_offsets[rank] + by_rank[rank].size();
   }
   std::vector<int> send_coordinates(7 * send_offsets.back());
@@ -85,10 +91,15 @@ ExchangeSurfelSweptVolumes(std::vector<SurfelBoxData> const& local_boxes,
   }
   std::vector<int> receive_counts(ranks);
   auto const send_counts = Counts(send_offsets, 1);
-  MPI_Alltoall(send_counts.data(), 1, MPI_INT, receive_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
+                              receive_counts.data(), 1, MPI_INT, comm));
   std::vector<int> receive_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        receive_counts[rank] >= 0 &&
+            receive_counts[rank] <=
+                std::numeric_limits<int>::max() / 7 - receive_offsets[rank],
+        "Received Surfel swept records exceed MPI displacement capacity.");
     receive_offsets[rank + 1] = receive_offsets[rank] + receive_counts[rank];
   }
   std::vector<int> receive_coordinates(7 * receive_offsets.back());
@@ -98,16 +109,19 @@ ExchangeSurfelSweptVolumes(std::vector<SurfelBoxData> const& local_boxes,
   auto const send_coordinate_offsets = Scaled(send_offsets, 7);
   auto const receive_coordinate_counts = Counts(receive_offsets, 7);
   auto const receive_coordinate_offsets = Scaled(receive_offsets, 7);
-  MPI_Alltoallv(send_coordinates.data(), send_coordinate_counts.data(),
-                send_coordinate_offsets.data(), MPI_INT,
-                receive_coordinates.data(), receive_coordinate_counts.data(),
-                receive_coordinate_offsets.data(), MPI_INT, comm);
-  MPI_Alltoallv(send_ids.data(), send_counts.data(), send_offsets.data(),
-                MPI_UINT64_T, receive_ids.data(), receive_counts.data(),
-                receive_offsets.data(), MPI_UINT64_T, comm);
-  MPI_Alltoallv(send_volumes.data(), send_counts.data(), send_offsets.data(),
-                MPI_DOUBLE, receive_volumes.data(), receive_counts.data(),
-                receive_offsets.data(), MPI_DOUBLE, comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(
+      send_coordinates.data(), send_coordinate_counts.data(),
+      send_coordinate_offsets.data(), MPI_INT, receive_coordinates.data(),
+      receive_coordinate_counts.data(), receive_coordinate_offsets.data(),
+      MPI_INT, comm));
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_ids.data(), send_counts.data(),
+                               send_offsets.data(), MPI_UINT64_T,
+                               receive_ids.data(), receive_counts.data(),
+                               receive_offsets.data(), MPI_UINT64_T, comm));
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_volumes.data(), send_counts.data(),
+                               send_offsets.data(), MPI_DOUBLE,
+                               receive_volumes.data(), receive_counts.data(),
+                               receive_offsets.data(), MPI_DOUBLE, comm));
   records.reserve(records.size() + receive_volumes.size());
   for (int index = 0; index < receive_volumes.size(); ++index) {
     records.push_back(

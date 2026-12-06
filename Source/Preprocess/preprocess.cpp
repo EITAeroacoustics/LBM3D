@@ -124,10 +124,17 @@ void ValidateSurfaceInsideFinestPatch(
 
 int main(int argc, char* argv[]) {
   int mpi_thread_level = MPI_THREAD_SINGLE;
-  MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &mpi_thread_level);
+  int const init_status =
+      MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &mpi_thread_level);
+  if (init_status != MPI_SUCCESS) {
+    std::fprintf(stderr, "MPI_Init_thread failed with code %d.\n", init_status);
+    return 1;
+  }
   if (mpi_thread_level < MPI_THREAD_FUNNELED) {
     std::fprintf(stderr, "LBM3D preprocessing needs MPI_THREAD_FUNNELED.\n");
-    MPI_Abort(MPI_COMM_WORLD, 1);
+    int const abort_status = MPI_Abort(MPI_COMM_WORLD, 1);
+    std::fprintf(stderr, "MPI_Abort returned code %d.\n", abort_status);
+    return 1;
   }
   amrex::Initialize(argc, argv);
   unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
@@ -288,6 +295,11 @@ int main(int argc, char* argv[]) {
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   }
   amrex::Finalize();
-  MPI_Finalize();
+  int const finalize_status = MPI_Finalize();
+  if (finalize_status != MPI_SUCCESS) {
+    std::fprintf(stderr, "MPI_Finalize failed with code %d.\n",
+                 finalize_status);
+    return 1;
+  }
   return 0;
 }

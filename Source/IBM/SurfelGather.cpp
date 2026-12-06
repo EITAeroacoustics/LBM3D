@@ -5,6 +5,7 @@
 #include <mpi.h>
 
 #include <array>
+#include <limits>
 #include <map>
 #include <utility>
 
@@ -52,6 +53,9 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
                       amrex::DistributionMapping const& mapping) {
   SurfelGatherPlan plan;
   plan.routes = BuildSurfelRoutes(local_boxes, boxes, mapping);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      plan.routes.size() <= std::size_t(std::numeric_limits<int>::max() / 5),
+      "Surfel gather route count exceeds MPI displacement capacity.");
   plan.route_requests.reserve(plan.routes.size());
   for (SurfelSupportRoute const& route : plan.routes) {
     auto const& direction =
@@ -83,6 +87,11 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
   }
   plan.outgoing_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        by_rank[rank].size() <=
+            std::size_t(std::numeric_limits<int>::max() / 5 -
+                        plan.outgoing_offsets[rank]),
+        "Surfel gather outgoing requests exceed MPI displacement capacity.");
     plan.outgoing_offsets[rank + 1] =
         plan.outgoing_offsets[rank] + by_rank[rank].size();
     plan.outgoing_route_indices.insert(plan.outgoing_route_indices.end(),
@@ -108,10 +117,15 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
 
   std::vector<int> incoming_counts(ranks);
   auto const outgoing_counts = ScaledCounts(plan.outgoing_offsets, 1);
-  MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT, incoming_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
+                              incoming_counts.data(), 1, MPI_INT, comm));
   plan.incoming_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        incoming_counts[rank] >= 0 &&
+            incoming_counts[rank] <= std::numeric_limits<int>::max() / 5 -
+                                         plan.incoming_offsets[rank],
+        "Surfel gather incoming requests exceed MPI displacement capacity.");
     plan.incoming_offsets[rank + 1] =
         plan.incoming_offsets[rank] + incoming_counts[rank];
   }
@@ -120,9 +134,10 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
   auto const send_offsets = ScaledOffsets(plan.outgoing_offsets, 4);
   auto const recv_counts = ScaledCounts(plan.incoming_offsets, 4);
   auto const recv_offsets = ScaledOffsets(plan.incoming_offsets, 4);
-  MPI_Alltoallv(send_data.data(), send_counts.data(), send_offsets.data(),
-                MPI_INT, recv_data.data(), recv_counts.data(),
-                recv_offsets.data(), MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_data.data(), send_counts.data(),
+                               send_offsets.data(), MPI_INT, recv_data.data(),
+                               recv_counts.data(), recv_offsets.data(), MPI_INT,
+                               comm));
   plan.incoming_requests.resize(plan.incoming_offsets.back());
   for (int request = 0; request < plan.incoming_requests.size(); ++request) {
     plan.incoming_requests[request] = {{recv_data[4 * request],
@@ -139,6 +154,10 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
       std::array<int, 4> const key{
           request.source_cell[0], request.source_cell[1],
           request.source_cell[2], request.incoming_direction};
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          plan.sample_requests.size() <
+              std::size_t(std::numeric_limits<int>::max()),
+          "Surfel gather local sample index exceeds int capacity.");
       auto [entry, inserted] =
           local_requests.emplace(key, plan.sample_requests.size());
       if (inserted) {
@@ -166,9 +185,10 @@ std::vector<SurfelSample> GatherSurfelSamples(
   auto const send_offsets = ScaledOffsets(plan.incoming_offsets, 5);
   auto const recv_counts = ScaledCounts(plan.outgoing_offsets, 5);
   auto const recv_offsets = ScaledOffsets(plan.outgoing_offsets, 5);
-  MPI_Alltoallv(send_data.data(), send_counts.data(), send_offsets.data(),
-                MPI_DOUBLE, recv_data.data(), recv_counts.data(),
-                recv_offsets.data(), MPI_DOUBLE, comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_data.data(), send_counts.data(),
+                               send_offsets.data(), MPI_DOUBLE,
+                               recv_data.data(), recv_counts.data(),
+                               recv_offsets.data(), MPI_DOUBLE, comm));
 
   std::vector<SurfelSample> values(plan.routes.size());
   int const my_rank = amrex::ParallelDescriptor::MyProc();

@@ -378,8 +378,9 @@ void WriteConvexReflectedTransportBoxes(
     int const local_box_count = static_cast<int>(producer_boxes.size());
     int max_box_count = local_box_count;
     if (ranks > 1) {
-      MPI_Allreduce(&local_box_count, &max_box_count, 1, MPI_INT, MPI_MAX,
-                    amrex::ParallelDescriptor::Communicator());
+      BL_MPI_REQUIRE(MPI_Allreduce(&local_box_count, &max_box_count, 1, MPI_INT,
+                                   MPI_MAX,
+                                   amrex::ParallelDescriptor::Communicator()));
     }
     constexpr int geometry_batch_size = 8;
     constexpr int geometry_batches_per_exchange = 4;
@@ -483,9 +484,9 @@ void WriteConvexReflectedTransportBoxes(
     }
     double const summary_start = amrex::second();
     std::uint64_t total_roundoff_supports = 0;
-    MPI_Allreduce(&local_roundoff_supports, &total_roundoff_supports, 1,
-                  MPI_UINT64_T, MPI_SUM,
-                  amrex::ParallelDescriptor::Communicator());
+    BL_MPI_REQUIRE(MPI_Allreduce(
+        &local_roundoff_supports, &total_roundoff_supports, 1, MPI_UINT64_T,
+        MPI_SUM, amrex::ParallelDescriptor::Communicator()));
     if (total_roundoff_supports > 0) {
       amrex::Print() << "V13 geometric-zero swept supports="
                      << total_roundoff_supports
@@ -494,8 +495,9 @@ void WriteConvexReflectedTransportBoxes(
     }
     std::uint64_t fallback_counts[2]{local_swept_reference_fallbacks,
                                      local_target_reference_fallbacks};
-    MPI_Allreduce(MPI_IN_PLACE, fallback_counts, 2, MPI_UINT64_T, MPI_SUM,
-                  amrex::ParallelDescriptor::Communicator());
+    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, fallback_counts, 2, MPI_UINT64_T,
+                                 MPI_SUM,
+                                 amrex::ParallelDescriptor::Communicator()));
     amrex::Print() << "V13 reflected moment reference fallbacks: swept="
                    << fallback_counts[0] << " target=" << fallback_counts[1]
                    << '\n';
@@ -644,8 +646,9 @@ void WriteConvexReflectedTransportBoxes(
       fluid_seconds,    fragment_seconds,
       exchange_seconds, audit_start - assembly_start - write_seconds,
       audit_seconds,    write_seconds};
-  MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 6, MPI_DOUBLE, MPI_MAX,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 6, MPI_DOUBLE,
+                               MPI_MAX,
+                               amrex::ParallelDescriptor::Communicator()));
   amrex::Print() << "PREPROCESS reflected transport rank-max seconds: fluid="
                  << phase_seconds[0] << " fragments=" << phase_seconds[1]
                  << " exchange=" << phase_seconds[2]

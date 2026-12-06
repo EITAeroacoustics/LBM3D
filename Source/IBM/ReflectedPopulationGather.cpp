@@ -76,8 +76,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   }
   auto const outgoing_counts = Counts(m_outgoing_offsets, 1);
   std::vector<int> incoming_counts(ranks);
-  MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT, incoming_counts.data(), 1,
-               MPI_INT, comm);
+  BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
+                              incoming_counts.data(), 1, MPI_INT, comm));
   m_incoming_offsets.resize(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
@@ -92,10 +92,10 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   auto const send_displacements = Displacements(m_outgoing_offsets, 3);
   auto const receive_counts = Counts(m_incoming_offsets, 3);
   auto const receive_displacements = Displacements(m_incoming_offsets, 3);
-  MPI_Alltoallv(send_cells.data(), send_counts.data(),
-                send_displacements.data(), MPI_INT, receive_cells.data(),
-                receive_counts.data(), receive_displacements.data(), MPI_INT,
-                comm);
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_cells.data(), send_counts.data(),
+                               send_displacements.data(), MPI_INT,
+                               receive_cells.data(), receive_counts.data(),
+                               receive_displacements.data(), MPI_INT, comm));
 
   std::vector<CellIndex> sampled_cells;
   sampled_cells.reserve(m_local_positions.size() + m_incoming_offsets.back());
@@ -147,10 +147,11 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   auto const receive_counts = Counts(m_outgoing_offsets, components);
   auto const receive_displacements =
       Displacements(m_outgoing_offsets, components);
-  MPI_Alltoallv(m_send_values.data(), send_counts.data(),
-                send_displacements.data(), MPI_DOUBLE, m_receive_values.data(),
-                receive_counts.data(), receive_displacements.data(), MPI_DOUBLE,
-                amrex::ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Alltoallv(m_send_values.data(), send_counts.data(),
+                               send_displacements.data(), MPI_DOUBLE,
+                               m_receive_values.data(), receive_counts.data(),
+                               receive_displacements.data(), MPI_DOUBLE,
+                               amrex::ParallelDescriptor::Communicator()));
   for (std::size_t index = 0; index < m_remote_positions.size(); ++index) {
     auto& populations = m_values[m_remote_positions[index]].populations;
     std::copy_n(m_receive_values.begin() + components * index, components,
