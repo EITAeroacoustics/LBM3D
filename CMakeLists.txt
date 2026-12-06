@@ -137,7 +137,9 @@ target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver lbm3d_ibm)
 target_compile_definitions(lbm3d PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)
-    target_sources(lbm3d PRIVATE Source/Solver/StateStream.cpp)
+    target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp)
+    target_include_directories(lbm3d PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
 setup_target_for_cuda_compilation(lbm3d)
 install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -185,8 +187,10 @@ setup_target_for_cuda_compilation(lbm3d_aa_double_buffer_contract)
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp
     Source/Solver/SolverInput.cpp
-    Source/Solver/StateStream.cpp)
+    Tests/Core/StateStream.cpp)
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
+target_include_directories(lbm3d_wall_boundary_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
 add_executable(lbm3d_halo_exchange_contract EXCLUDE_FROM_ALL
