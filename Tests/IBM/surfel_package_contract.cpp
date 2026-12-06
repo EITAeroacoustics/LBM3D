@@ -1,4 +1,5 @@
 #include <CasePackage.H>
+#include <PhysicalPopulations.H>
 #include <D3Q19.H>
 #include <Equilibrium.H>
 #include <InitialStateWriter.H>

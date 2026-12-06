@@ -2,6 +2,7 @@
 #include "Collision.H"
 #include "HaloExchange.H"
 #include "OpenBoundary.H"
+#include "PhysicalPopulations.H"
 #include "PopulationStepCorrection.H"
 #include "WallBoundary.H"
 

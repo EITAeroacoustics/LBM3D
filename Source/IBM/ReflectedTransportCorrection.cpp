@@ -5,6 +5,7 @@
 #include "ReflectedTargetRoutes.H"
 #include "ReflectedTargetRows.H"
 #include "ReflectedTargetWriter.H"
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>

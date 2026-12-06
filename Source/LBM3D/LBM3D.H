@@ -7,13 +7,13 @@
 #include <vector>
 
 #include <AMReX_AmrMesh.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>
 
+#include "CaseDefinition.H"
 #include "D3Q19.H"
 #include "Distribution.H"
 #include "GridLayout.H"
-#include "PhysicalPopulations.H"
-#include "CaseDefinition.H"
 
 namespace lbm3d {
 
@@ -34,11 +34,12 @@ struct AACellGroup {
 
 } // namespace detail
 
-class HaloExchange;
-class WallBoundary;
-class OpenBoundary;
-class PopulationStepCorrection;
 class CoarseFineBoundary;
+class HaloExchange;
+class OpenBoundary;
+class PhysicalPopulationReader;
+class PopulationStepCorrection;
+class WallBoundary;
 
 class LBM3D {
 public:

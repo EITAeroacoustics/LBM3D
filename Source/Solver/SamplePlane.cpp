@@ -2,8 +2,10 @@
 #include "CoverageMask.H"
 
 #include <LBM3D.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_Box.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_MFIter.H>
@@ -258,17 +260,6 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
                  << " finest_index=" << cell_index
                  << " physical_position=" << origin[axis]
                  << " points=" << points << '\n';
-}
-
-void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
-                      std::vector<amrex::Box> const& covered_regions, int axis,
-                      int cell_index, std::string const& path) {
-  std::vector<amrex::BoxArray> footprints;
-  footprints.reserve(covered_regions.size());
-  for (auto const& region : covered_regions) {
-    footprints.emplace_back(region);
-  }
-  WriteSamplePlane(levels, footprints, axis, cell_index, path);
 }
 
 } // namespace lbm3d

@@ -7,11 +7,12 @@
 #include <CaseData.H>
 #include <D3Q19.H>
 #include <Distribution.H>
-#include <PhysicalPopulations.H>
 
 #include <vector>
 
 namespace lbm3d {
+
+class PhysicalPopulationReader;
 
 // On-site D3Q19 x-low characteristic inlet anchored to a far-field velocity
 // and x-high fixed-density outlet. The transverse faces are periodic.

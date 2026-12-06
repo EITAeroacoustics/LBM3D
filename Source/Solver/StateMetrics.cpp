@@ -1,5 +1,8 @@
-#include <iomanip>
-#include <limits>
+#include "StateMetrics.H"
+#include "CoverageMask.H"
+
+#include <LBM3D.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_Math.H>
@@ -8,10 +11,8 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
-#include <LBM3D.H>
-
-#include "StateMetrics.H"
-#include "CoverageMask.H"
+#include <iomanip>
+#include <limits>
 
 namespace lbm3d {
 

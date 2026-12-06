@@ -14,6 +14,7 @@
 #include "SurfelVolumeExchange.H"
 
 #include <D3Q19.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>

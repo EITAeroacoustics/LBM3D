@@ -14,19 +14,6 @@ using namespace amrex;
 
 namespace lbm3d {
 
-namespace {
-
-std::vector<BoxArray> AsBoxArrays(std::vector<Box> const& regions) {
-  std::vector<BoxArray> arrays;
-  arrays.reserve(regions.size());
-  for (Box const& region : regions) {
-    arrays.emplace_back(region);
-  }
-  return arrays;
-}
-
-} // namespace
-
 namespace detail {
 
 RunControl::RunControl(SolverParameters const& parameters)
@@ -142,16 +129,6 @@ RefinedDriver::RefinedDriver(SolverParameters parameters,
         mesh_info, std::move(layouts[level])));
   }
 }
-
-RefinedDriver::RefinedDriver(SolverParameters parameters,
-                             std::vector<CaseDefinition> definitions,
-                             std::vector<Geometry> geometries,
-                             AmrInfo const& mesh_info,
-                             std::vector<GridLayout> layouts,
-                             std::vector<Box> covered_regions)
-    : RefinedDriver(std::move(parameters), std::move(definitions),
-                    std::move(geometries), mesh_info, std::move(layouts),
-                    AsBoxArrays(covered_regions)) {}
 
 RefinedDriver::~RefinedDriver() = default;
 

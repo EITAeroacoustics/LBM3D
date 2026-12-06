@@ -1,4 +1,5 @@
 #include <CasePackage.H>
+#include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>
 #include <Driver.H>
 #include <InitialStateWriter.H>

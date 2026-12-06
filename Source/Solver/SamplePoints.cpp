@@ -1,6 +1,7 @@
 #include "SamplePoints.H"
 
 #include <LBM3D.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_Gpu.H>

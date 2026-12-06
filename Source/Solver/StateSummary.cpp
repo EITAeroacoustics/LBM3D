@@ -1,7 +1,7 @@
-#include <cstdint>
-#include <cstring>
-#include <cmath>
-#include <iomanip>
+#include "StateSummary.H"
+
+#include <LBM3D.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_ParReduce.H>
@@ -9,9 +9,10 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
-#include <LBM3D.H>
-
-#include "StateSummary.H"
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <iomanip>
 
 namespace lbm3d {
 namespace {

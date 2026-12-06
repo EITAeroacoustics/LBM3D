@@ -2,9 +2,10 @@
 #define LBM3D_POPULATION_STEP_CORRECTION_H_
 
 #include "Distribution.H"
-#include "PhysicalPopulations.H"
 
 namespace lbm3d {
+
+class PhysicalPopulationReader;
 
 // Optional interface correction for a completed AA step. Prepare reads only
 // the old physical state. Apply replaces affected output slots exactly once:

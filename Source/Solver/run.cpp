@@ -7,6 +7,7 @@
 #include <Driver.H>
 #include <InitialStateWriter.H>
 #include <SolverInput.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>

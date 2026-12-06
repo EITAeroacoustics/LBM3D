@@ -1,4 +1,5 @@
 #include "OpenBoundary.H"
+#include "PhysicalPopulations.H"
 
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
@@ -86,7 +87,7 @@ void OpenBoundary::Apply(bool even, PhysicalPopulationReader new_physical) {
         if (side == 0) {
           // Known populations give S = rho(1-ux). Prescribing the incoming
           // characteristic ux + cs(rho/rho0-1) = u_in gives this positive
-          // quadratic root; outgoing pressure fluctuations can leave.
+          // quadratic root. The inlet velocity is a far-field reference.
           constexpr Real sound_speed = Real(0.5773502691896257645);
           Real const linear = Real(1.0) - inlet_velocity[0] - sound_speed;
           Real const quadratic = sound_speed / outlet_density;

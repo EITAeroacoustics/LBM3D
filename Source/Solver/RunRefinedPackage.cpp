@@ -8,6 +8,7 @@
 #include <CompositeFluidVolumeCorrection.H>
 #include <Driver.H>
 #include <InitialStateWriter.H>
+#include <PhysicalPopulations.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>
 #include <SurfelCorrection.H>

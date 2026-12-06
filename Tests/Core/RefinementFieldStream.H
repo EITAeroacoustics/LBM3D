@@ -2,6 +2,7 @@
 #define LBM3D_REFINEMENT_FIELD_STREAM_H_
 
 #include <LBM3D.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>

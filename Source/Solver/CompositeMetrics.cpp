@@ -3,6 +3,7 @@
 
 #include <D3Q19.H>
 #include <LBM3D.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelContext.H>
@@ -92,24 +93,6 @@ ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
   BL_MPI_REQUIRE(
       MPI_Allreduce(MPI_IN_PLACE, totals, 5, type, MPI_SUM, communicator));
   return {totals[0], {totals[1], totals[2], totals[3]}, totals[4]};
-}
-
-CompositeMoments ComputeCompositeMoments(LBM3D const& coarse, LBM3D const& fine,
-                                         amrex::Box const& coarse_region) {
-  return ComputeCompositeMoments(
-      std::vector<LBM3D const*>{&coarse, &fine},
-      std::vector<amrex::BoxArray>{amrex::BoxArray(coarse_region)});
-}
-
-CompositeMoments
-ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
-                        std::vector<amrex::Box> const& covered_regions) {
-  std::vector<amrex::BoxArray> footprints;
-  footprints.reserve(covered_regions.size());
-  for (auto const& region : covered_regions) {
-    footprints.emplace_back(region);
-  }
-  return ComputeCompositeMoments(levels, footprints);
 }
 
 } // namespace lbm3d

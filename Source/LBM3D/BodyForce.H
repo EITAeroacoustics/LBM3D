@@ -5,8 +5,6 @@
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
 
-#include <CaseData.H>
-
 #include "Moments.H"
 
 namespace lbm3d {

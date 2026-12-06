@@ -1,4 +1,5 @@
 #include "TestMesh.H"
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_GpuContainers.H>

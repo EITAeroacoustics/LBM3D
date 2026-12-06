@@ -1,8 +1,8 @@
 #include "LBM3D.H"
-#include "InitialStateWriter.H"
-
 #include "HaloExchange.H"
+#include "InitialStateWriter.H"
 #include "OpenBoundary.H"
+#include "PhysicalPopulations.H"
 #include "WallBoundary.H"
 
 #include <AMReX_Gpu.H>

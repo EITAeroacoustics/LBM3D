@@ -1,7 +1,6 @@
 #ifndef LBM3D_COMPOSITE_METRICS_H_
 #define LBM3D_COMPOSITE_METRICS_H_
 
-#include <AMReX_Box.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_REAL.H>
 
@@ -18,17 +17,10 @@ struct CompositeMoments {
   amrex::Real kinetic_energy = 0.0;
 };
 
-// Cell-volume integrals over coarse cells outside coarse_region and all fine
-// cells. Immersed solid/cut cells remain whole-cell lattice contributions;
-// callers must separately apply their fluid-volume correction.
-CompositeMoments ComputeCompositeMoments(LBM3D const& coarse, LBM3D const& fine,
-                                         amrex::Box const& coarse_region);
-// covered_regions[level] is the child footprint in level's index space.
-CompositeMoments
-ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
-                        std::vector<amrex::Box> const& covered_regions);
-
-// Each BoxArray is the actual child footprint in its parent index space.
+// Cell-volume integrals over cells outside each child footprint. Immersed
+// solid/cut cells remain whole-cell lattice contributions; callers separately
+// apply their fluid-volume correction. Each BoxArray is the child footprint
+// in its parent level's index space.
 CompositeMoments
 ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
                         std::vector<amrex::BoxArray> const& covered_regions);

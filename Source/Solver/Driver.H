@@ -2,7 +2,6 @@
 #define LBM3D_DRIVER_H_
 
 #include "LBM3D.H"
-#include "PopulationStepCorrection.H"
 #include "SolverParameters.H"
 
 #include <AMReX_BoxArray.H>
@@ -64,13 +63,6 @@ public:
                 amrex::AmrInfo const& mesh_info,
                 std::vector<GridLayout> layouts,
                 std::vector<amrex::BoxArray> covered_regions);
-  // Rectangular coverage remains available to existing direct callers.
-  RefinedDriver(SolverParameters parameters,
-                std::vector<CaseDefinition> definitions,
-                std::vector<amrex::Geometry> geometries,
-                amrex::AmrInfo const& mesh_info,
-                std::vector<GridLayout> layouts,
-                std::vector<amrex::Box> covered_regions);
   ~RefinedDriver();
 
   void Run(std::function<void(RefinedDriver const&)> const& after_step = {},

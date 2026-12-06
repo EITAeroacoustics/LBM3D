@@ -1,4 +1,5 @@
 #include "TestMesh.H"
+#include <PhysicalPopulations.H>
 
 #include <InitialStateWriter.H>
 #include <LBM3D.H>

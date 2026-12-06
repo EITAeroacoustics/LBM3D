@@ -1,4 +1,5 @@
 #include "SurfelGpuSampler.H"
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_Gpu.H>

@@ -1,4 +1,5 @@
 #include <CoarseFineBoundary.H>
+#include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>
 #include <D3Q19.H>
 #include <InitialStateWriter.H>

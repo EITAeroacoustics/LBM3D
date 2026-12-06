@@ -153,9 +153,14 @@ int main(int argc, char* argv[]) {
       }
     }
     auto const initial = InitialMoments(macros, geometries, covered_regions);
+    std::vector<amrex::BoxArray> coverage;
+    coverage.reserve(covered_regions.size());
+    for (auto const& region : covered_regions) {
+      coverage.emplace_back(region);
+    }
     lbm3d::RefinedDriver driver(parameters, std::move(definitions),
                                 std::move(geometries), mesh_info,
-                                std::move(layouts), covered_regions);
+                                std::move(layouts), std::move(coverage));
     std::vector<lbm3d::LBM3D const*> solvers;
     solvers.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
@@ -178,7 +183,7 @@ int main(int argc, char* argv[]) {
         return;
       }
       auto const current =
-          lbm3d::ComputeCompositeMoments(solvers, covered_regions);
+          lbm3d::ComputeCompositeMoments(solvers, driver.CoveredRegions());
       max_mass_drift = std::max(
           max_mass_drift, std::abs(current.mass - initial.mass) / initial.mass);
       for (int d = 0; d < 3; ++d) {
@@ -196,7 +201,8 @@ int main(int argc, char* argv[]) {
           "Hierarchy subcycling must synchronize every level in physical "
           "time and step count.");
     }
-    auto const final = lbm3d::ComputeCompositeMoments(solvers, covered_regions);
+    auto const final =
+        lbm3d::ComputeCompositeMoments(solvers, driver.CoveredRegions());
     max_mass_drift = std::max(
         max_mass_drift, std::abs(final.mass - initial.mass) / initial.mass);
     for (int d = 0; d < 3; ++d) {

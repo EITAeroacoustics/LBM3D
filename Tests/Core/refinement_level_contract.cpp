@@ -1,8 +1,9 @@
 #include <CasePackage.H>
+#include <CoarseFineBoundary.H>
 #include <CompositeMetrics.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
-#include <CoarseFineBoundary.H>
+#include <PhysicalPopulations.H>
 
 #include "RefinementFieldStream.H"
 #include "RefinementPerturbation.H"
@@ -21,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -151,8 +153,11 @@ int main(int argc, char* argv[]) {
           "Uniform coarse and fine fields did not initialize correctly.");
     }
     lbm3d::CoarseFineBoundary interface(coarse, fine, fine_level.coarse_region);
+    std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};
+    std::vector<amrex::BoxArray> const covered_regions{
+        amrex::BoxArray(fine_level.coarse_region)};
     auto const composite_initial =
-        lbm3d::ComputeCompositeMoments(coarse, fine, fine_level.coarse_region);
+        lbm3d::ComputeCompositeMoments(levels, covered_regions);
     amrex::Real const independent_initial =
         IndependentCompositeMass(coarse, fine, fine_level.coarse_region);
     auto previous = composite_initial;
@@ -188,8 +193,8 @@ int main(int argc, char* argv[]) {
       if (measure_timing) {
         continue;
       }
-      auto const current = lbm3d::ComputeCompositeMoments(
-          coarse, fine, fine_level.coarse_region);
+      auto const current =
+          lbm3d::ComputeCompositeMoments(levels, covered_regions);
       max_step_mass_drift =
           std::max(max_step_mass_drift, std::abs(current.mass - previous.mass) /
                                             composite_initial.mass);
@@ -216,8 +221,7 @@ int main(int argc, char* argv[]) {
       previous = current;
     }
     if (measure_timing) {
-      previous = lbm3d::ComputeCompositeMoments(coarse, fine,
-                                                fine_level.coarse_region);
+      previous = lbm3d::ComputeCompositeMoments(levels, covered_regions);
       max_step_mass_drift = -1.0;
       max_total_mass_drift = std::abs(previous.mass - composite_initial.mass) /
                              composite_initial.mass;

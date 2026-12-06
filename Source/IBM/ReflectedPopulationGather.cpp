@@ -1,6 +1,7 @@
 #include "ReflectedPopulationGather.H"
 
 #include "SurfelGrid.H"
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
