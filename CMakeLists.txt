@@ -93,7 +93,6 @@ target_include_directories(lbm3d_solver
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>
     PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Internal
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_solver)
 
