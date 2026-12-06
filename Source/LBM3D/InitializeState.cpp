@@ -9,6 +9,7 @@
 
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
+#include <AMReX_MFIter.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
@@ -85,6 +86,47 @@ Long CountInvalidInitialCells(DistributionFab const& distribution,
 }
 
 } // namespace
+
+void InitialStateWriter::FillFromMacroField(
+    amrex::MultiFab const& macro_field) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !m_filled && macro_field.nComp() == 4 && macro_field.nGrow() == 0 &&
+          macro_field.boxArray() == m_distribution.boxArray() &&
+          macro_field.DistributionMap() == m_distribution.DistributionMap(),
+      "Initial macro field layout must match the distribution layout.");
+  m_filled = true;
+  amrex::GpuArray<amrex::Real, d3q19::ndir> weights{};
+  amrex::GpuArray<int, d3q19::ndir> cx{};
+  amrex::GpuArray<int, d3q19::ndir> cy{};
+  amrex::GpuArray<int, d3q19::ndir> cz{};
+  FillStencil(weights, cx, cy, cz);
+  amrex::Gpu::DeviceVector<amrex::Real> device_macro;
+  for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
+    auto const& host_fab = macro_field[mfi];
+    amrex::Box const& box = mfi.validbox();
+    auto const points = box.numPts();
+    device_macro.resize(4 * points);
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_fab.dataPtr(),
+                     host_fab.dataPtr() + 4 * points, device_macro.begin());
+    auto const* values = device_macro.data();
+    auto const f = m_distribution[mfi].array();
+    auto const lo = box.smallEnd();
+    int const nx = box.length(0);
+    int const ny = box.length(1);
+    auto const force_impulse = m_force_impulse;
+    amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+      amrex::Long const index =
+          static_cast<amrex::Long>(i - lo[0]) +
+          static_cast<amrex::Long>(nx) *
+              ((j - lo[1]) + static_cast<amrex::Long>(ny) * (k - lo[2]));
+      Moments const macro{values[index], values[points + index],
+                          values[2 * points + index],
+                          values[3 * points + index]};
+      StoreEquilibrium(f, i, j, k, macro, force_impulse, weights, cx, cy, cz);
+    });
+    amrex::Gpu::streamSynchronize();
+  }
+}
 
 void LBM3D::InitData() {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
