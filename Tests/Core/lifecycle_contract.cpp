@@ -1,4 +1,6 @@
 #include "TestMesh.H"
+#include <D3Q19.H>
+#include <Distribution.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
@@ -8,11 +10,89 @@
 #include <InitialStateWriter.H>
 #include <SolverInput.H>
 
+#include <algorithm>
+#include <array>
+#include <cstring>
 #include <string>
 #include <limits>
 #include <utility>
 
 namespace {
+
+void CheckAAStorageContract() {
+  constexpr int side = 3;
+  constexpr int directions = lbm3d::d3q19::ndir;
+  constexpr int value_count = side * side * side * directions;
+  auto const wrap = [](int value) { return (value + side) % side; };
+  auto const index_of = [](int x, int y, int z, int q) {
+    return ((z * side + y) * side + x) * directions + q;
+  };
+  std::array<lbm3d::Population, value_count> stored{};
+  for (int index = 0; index < value_count; ++index) {
+    int const q = index % directions;
+    amrex::Real const weight =
+        amrex::Real(lbm3d::d3q19::weight_numerators[q]) / 36.0;
+    stored[index] = lbm3d::EncodePopulation(
+        weight + amrex::Real(index + 1) * 0.00001, weight);
+  }
+  for (bool const even : {true, false}) {
+    std::array<lbm3d::Population, value_count> permuted{};
+    std::array<amrex::Real, value_count> physical_permuted{};
+    std::array<int, value_count> read_count{};
+    std::array<int, value_count> write_count{};
+    for (int z = 0; z < side; ++z) {
+      for (int y = 0; y < side; ++y) {
+        for (int x = 0; x < side; ++x) {
+          std::array<int, directions> reads{};
+          std::array<int, directions> writes{};
+          for (int q = 0; q < directions; ++q) {
+            int const opposite = lbm3d::d3q19::opposite[q];
+            int const source =
+                even ? index_of(x, y, z, q)
+                     : index_of(wrap(x - lbm3d::d3q19::cx[q]),
+                                wrap(y - lbm3d::d3q19::cy[q]),
+                                wrap(z - lbm3d::d3q19::cz[q]), opposite);
+            int const target = even
+                                   ? index_of(x, y, z, opposite)
+                                   : index_of(wrap(x + lbm3d::d3q19::cx[q]),
+                                              wrap(y + lbm3d::d3q19::cy[q]),
+                                              wrap(z + lbm3d::d3q19::cz[q]), q);
+            reads[q] = source;
+            writes[q] = target;
+            ++read_count[source];
+            ++write_count[target];
+            amrex::Real const source_weight =
+                amrex::Real(
+                    lbm3d::d3q19::weight_numerators[source % directions]) /
+                36.0;
+            permuted[target] = stored[source];
+            physical_permuted[target] =
+                lbm3d::DecodePopulation(stored[source], source_weight);
+          }
+          std::sort(reads.begin(), reads.end());
+          std::sort(writes.begin(), writes.end());
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              reads == writes,
+              "AA parity must read and write the same 19 addresses per cell.");
+        }
+      }
+    }
+    for (int index = 0; index < value_count; ++index) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          read_count[index] == 1 && write_count[index] == 1,
+          "AA parity must assign each stored value one cell owner.");
+      int const q = index % directions;
+      amrex::Real const weight =
+          amrex::Real(lbm3d::d3q19::weight_numerators[q]) / 36.0;
+      amrex::Real const decoded =
+          lbm3d::DecodePopulation(permuted[index], weight);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          std::memcmp(&decoded, &physical_permuted[index], sizeof(decoded)) ==
+              0,
+          "AA slot permutation must commute with rest-deviation decoding.");
+    }
+  }
+}
 
 struct RestState {
   amrex::Real rho;
@@ -26,6 +106,7 @@ struct RestState {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    CheckAAStorageContract();
     std::string mode;
     amrex::ParmParse("test").get("mode", mode);
     auto mesh = ReadTestMesh();
