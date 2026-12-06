@@ -51,6 +51,8 @@ V13 源片段合并在分组后释放输入数组，并在生成各源记录后�
 
 前处理对本 rank 所属的 Surfel 网格块并行写文件，默认每 rank 最多使用 4 个主机线程。`package.surfel_write_threads` 可设为 1 到本 rank 可用的几何工作线程数；设为 1 时顺序写入。这个参数只改变写盘调度，不进入案例包，也不改变块到 rank 映射；外部程序直接调用案例包库时默认顺序写入。共享文件系统上的线程数应以 `surfel_write` 阶段和完整前处理时间共同衡量。[单节点 1／2／4／8 线程试验](../Benchmarks/RefinedSphere3D/v13_preprocess_parallel_surfel_write_20261206.json)记录了目前的收益及适用范围。
 
+Surfel 文件使用 64 KiB 主机缓冲和 `to_chars` 写入原有十进制文本格式。[同输入对照](../Benchmarks/RefinedSphere3D/v13_preprocess_surfel_text_writer_20261206.json)中，四 rank 的细球面 D48 两组完整运行分别由 85.33／85.79 秒降至 78.78／76.77 秒，各组 1,532 个包文件逐字节相同；最终源码复测为 76.37 秒。D192 的 Surfel 写入阶段缩短，但未测得完整运行提速。文件数仍随网格块数增长，跨节点共享文件系统吞吐尚未验收。
+
 [并行写盘后的同版本后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)在单节点四 rank、每 rank 四写线程下，D48 的 MPI+OpenMP／MPI+GPU 完整耗时为 8.98／10.53 秒；D192 按相反运行顺序做两组配对，分别为 76.22／78.50 和 76.20／78.08 秒。OpenMP 反射输运阶段较快，GPU 路径的 Surfel 写盘阶段较快。两端 D48／D192 包通过记录身份、顺序和格尺度浮点容差对照；该组记录使用当时的树外 OpenMP 试验构建；现已提供源码树内的独立 OpenMP 构建路径，仍需多节点共享文件系统和超大规模内存验收，才能确定生产后端。
 
 MPI+OpenMP 前处理使用单独的构建目录和三维 MPI/OpenMP/DOUBLE AMReX：

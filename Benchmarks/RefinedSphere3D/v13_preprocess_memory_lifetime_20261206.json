@@ -36,6 +36,21 @@
     "d192_phase": "Surfel geometry 12.96 s, Surfel write 17.83 s, reflected transport 52.96 s on the trial; the increased early-stage time did not lower the later transport-stage peak",
     "decision": "Reverted the seven-file trial: no stable peak-memory benefit and about 7% slower D192 complete preprocessing. D192 trial package was completed but not used for a solver bitwise gate."
   },
+  "rejected_target_row_map_trial": {
+    "source_commit": "71e4e27 plus an uncommitted target-row audit change, then reverted",
+    "method": "D192 V13 complete package, one workstation, 4 MPI ranks x 7 OpenMP threads, same input and rank binding; candidate merges explicit and implicit target volumes into one hash map",
+    "layout_sha256": "105640068a988215027a186b149eb845913c7ab0f4515ee065f743b13e2375e3",
+    "baseline_binary_sha256": "277615b548f9cc4f49f0639adf7ffd591b282fdcc26a15f31372d203650d1f82",
+    "candidate_binary_sha256": "735a498fdb68358e0af001cb31fa75c42aea2051afd59cf96ffd8abea3e0e369",
+    "baseline_seconds": 76.02,
+    "candidate_seconds": 76.36,
+    "baseline_rank_max_rss_kib": 1603328,
+    "candidate_rank_max_rss_kib": 1608248,
+    "baseline_node_rank_rss_upper_kib": 6179484,
+    "candidate_node_rank_rss_upper_kib": 6264140,
+    "package_files_byte_equal": 362,
+    "decision": "Reverted: the duplicate audit map is not the observed process-memory peak, and the candidate did not improve complete preprocessing time or memory."
+  },
   "limits": [
     "A single run per variant does not establish a stable speedup or exact memory saving; D48 reported RSS rose slightly while D192 fell.",
     "The package comparison does not compare the baseline D192 package with the batched D192 package; the latter was removed after the prior backend comparison.",

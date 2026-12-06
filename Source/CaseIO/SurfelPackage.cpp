@@ -5,14 +5,17 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace lbm3d {
@@ -24,13 +27,83 @@ std::string BoxPath(std::string const& directory, int box_id) {
   return directory + "/Surfels/Box_" + std::to_string(box_id);
 }
 
+class BufferedSurfelOutput {
+public:
+  explicit BufferedSurfelOutput(std::string const& path)
+      : m_output(path), m_path(path) {
+    m_buffer.reserve(buffer_bytes);
+  }
+
+  bool Good() const { return m_output.good(); }
+
+  void Close() {
+    Flush();
+    m_output.close();
+  }
+
+  BufferedSurfelOutput& operator<<(char character) {
+    m_buffer.push_back(character);
+    FlushIfFull();
+    return *this;
+  }
+
+  BufferedSurfelOutput& operator<<(char const* text) {
+    m_buffer.append(text);
+    FlushIfFull();
+    return *this;
+  }
+
+  template <typename Integer,
+            std::enable_if_t<std::is_integral_v<Integer>, int> = 0>
+  BufferedSurfelOutput& operator<<(Integer value) {
+    char digits[32];
+    auto const result = std::to_chars(digits, digits + sizeof(digits), value);
+    m_buffer.append(digits, result.ptr);
+    FlushIfFull();
+    return *this;
+  }
+
+  BufferedSurfelOutput& operator<<(double value) {
+    char digits[128];
+    auto const result = std::to_chars(digits, digits + sizeof(digits), value,
+                                      std::chars_format::general, 17);
+    m_buffer.append(digits, result.ptr);
+    FlushIfFull();
+    return *this;
+  }
+
+private:
+  static constexpr std::size_t buffer_bytes = 64 * 1024;
+
+  void FlushIfFull() {
+    if (m_buffer.size() >= buffer_bytes) {
+      Flush();
+    }
+  }
+
+  void Flush() {
+    if (m_buffer.empty()) {
+      return;
+    }
+    m_output.write(m_buffer.data(), m_buffer.size());
+    if (!m_output.good()) {
+      throw std::runtime_error("Could not write Surfel box file: " + m_path);
+    }
+    m_buffer.clear();
+  }
+
+  std::ofstream m_output;
+  std::string m_buffer;
+  std::string m_path;
+};
+
 void WriteBox(std::string const& path, SurfelBoxData const& box) {
-  std::ofstream output(path);
-  if (!output.good()) {
+  BufferedSurfelOutput output(path);
+  if (!output.Good()) {
     throw std::runtime_error("Could not create Surfel box file: " + path);
   }
-  output << std::setprecision(17) << surfel_version << ' ' << box.box_id << ' '
-         << box.fluid_cells.size() << ' ' << box.directions.size() << '\n';
+  output << surfel_version << ' ' << box.box_id << ' ' << box.fluid_cells.size()
+         << ' ' << box.directions.size() << '\n';
   for (SurfelFluidCellData const& fluid : box.fluid_cells) {
     for (int cell : fluid.cell) {
       output << cell << ' ';
@@ -65,8 +138,8 @@ void WriteBox(std::string const& path, SurfelBoxData const& box) {
       output << '\n';
     }
   }
-  output.close();
-  if (!output.good()) {
+  output.Close();
+  if (!output.Good()) {
     throw std::runtime_error("Could not finish Surfel box file: " + path);
   }
 }
