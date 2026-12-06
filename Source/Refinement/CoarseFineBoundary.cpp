@@ -230,26 +230,37 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   auto const& fine_mapping = fine.m_distribution.DistributionMap();
   int const rank_count = ParallelDescriptor::NProcs();
   std::vector<Long> source_cells(rank_count);
+  std::vector<int> source_ranks;
   for (int index = 0; index < shell_boxes.size(); ++index) {
-    std::fill(source_cells.begin(), source_cells.end(), 0);
+    source_ranks.clear();
+    auto count_source = [&](int rank, Long cells) {
+      if (source_cells[rank] == 0) {
+        source_ranks.push_back(rank);
+      }
+      source_cells[rank] += cells;
+    };
     Box const coarse_needed = amrex::grow(shell_boxes[index], 2);
     for (auto const& intersection : parent_boxes.intersections(coarse_needed)) {
-      source_cells[coarse_mapping[intersection.first]] +=
-          intersection.second.numPts();
+      count_source(coarse_mapping[intersection.first],
+                   intersection.second.numPts());
     }
     Box const fine_needed =
         amrex::grow(amrex::refine(shell_boxes[index], 2), 2);
     for (auto const& intersection : fine_boxes.intersections(fine_needed)) {
-      source_cells[fine_mapping[intersection.first]] +=
-          intersection.second.numPts();
+      count_source(fine_mapping[intersection.first],
+                   intersection.second.numPts());
     }
+    std::sort(source_ranks.begin(), source_ranks.end());
     int owner = shell_owners[index];
-    for (int rank = 0; rank < rank_count; ++rank) {
+    for (int rank : source_ranks) {
       if (source_cells[rank] > source_cells[owner]) {
         owner = rank;
       }
     }
     shell_owners[index] = owner;
+    for (int rank : source_ranks) {
+      source_cells[rank] = 0;
+    }
   }
   m_shell_mapping = DistributionMapping(std::move(shell_owners));
   m_coarse_shell.define(shell_boxes, m_shell_mapping, d3q19::ndir, 2);
