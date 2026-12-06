@@ -8,6 +8,7 @@
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 
+#include <map>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -67,7 +68,7 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<std::vector<int>> by_box(boxes.size());
+  std::map<int, std::vector<int>> by_box;
   std::vector<std::pair<int, amrex::Box>> intersections;
   for (int request = 0; request < requests.size(); ++request) {
     auto const& cell = requests[request].source_cell;
@@ -79,14 +80,15 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
         "Surfel sample source must belong to one local valid box.");
     by_box[intersections.front().first].push_back(request);
   }
-  m_batches.resize(boxes.size());
+  m_batches.resize(distribution.IndexArray().size());
   std::vector<SurfelRequest> ordered;
   ordered.reserve(requests.size());
   m_original_positions.reserve(requests.size());
-  for (int box = 0; box < boxes.size(); ++box) {
-    m_batches[box] = {static_cast<int>(ordered.size()),
-                      static_cast<int>(by_box[box].size())};
-    for (int request : by_box[box]) {
+  for (auto const& [box, request_indices] : by_box) {
+    m_batches[distribution.localindex(box)] = {
+        static_cast<int>(ordered.size()),
+        static_cast<int>(request_indices.size())};
+    for (int request : request_indices) {
       ordered.push_back(requests[request]);
       m_original_positions.push_back(request);
     }
@@ -107,7 +109,7 @@ void SurfelGpuSampler::Sample(PhysicalPopulationReader const& physical,
   m_device_samples.resize(values.size());
   m_host_samples.resize(values.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
-    BoxBatch const batch = m_batches[mfi.index()];
+    BoxBatch const batch = m_batches[m_distribution.localindex(mfi.index())];
     if (batch.count == 0) {
       continue;
     }
@@ -140,7 +142,7 @@ void SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical,
   m_device_samples.resize(values.size());
   m_host_samples.resize(values.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
-    BoxBatch const batch = m_batches[mfi.index()];
+    BoxBatch const batch = m_batches[m_distribution.localindex(mfi.index())];
     if (batch.count == 0) {
       continue;
     }
@@ -166,7 +168,7 @@ void SurfelGpuSampler::SampleDensity(PhysicalPopulationReader const& physical,
   m_device_densities.resize(densities.size());
   m_host_densities.resize(densities.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
-    BoxBatch const batch = m_batches[mfi.index()];
+    BoxBatch const batch = m_batches[m_distribution.localindex(mfi.index())];
     if (batch.count == 0) {
       continue;
     }
