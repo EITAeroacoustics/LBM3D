@@ -27,10 +27,10 @@ BOX = re.compile(
     r"^\(\((-?\d+),(-?\d+),(-?\d+)\) "
     r"\((-?\d+),(-?\d+),(-?\d+)\) \(0,0,0\)\)$"
 )
+# MPI stdout may place another rank's mapping after text on the same line.
 CASE_MAPPING = re.compile(
-    r"^CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=\d+ "
+    r"CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=\d+ "
     r"box_ids=([0-9,]*) hardware=",
-    re.M,
 )
 
 
