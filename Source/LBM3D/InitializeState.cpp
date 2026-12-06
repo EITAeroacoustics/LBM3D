@@ -2,12 +2,12 @@
 #include "HaloExchange.H"
 #include "InitialStateWriter.H"
 #include "OpenBoundary.H"
+#include "PhysicalPopulationValidation.H"
 #include "PhysicalPopulations.H"
 #include "WallBoundary.H"
 
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
-#include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
@@ -77,21 +77,9 @@ Long CountInvalidInitialCells(DistributionFab const& distribution,
                                         int k) noexcept -> GpuTuple<Long> {
                      Real values[d3q19::ndir];
                      physical.ReadCell(arrays[box], i, j, k, values);
-                     bool valid = true;
-                     for (int q = 0; q < d3q19::ndir; ++q) {
-                       valid = valid && amrex::Math::isfinite(values[q]) &&
-                               values[q] > Real(0.0);
-                     }
-                     if (!valid) {
-                       return {Long(1)};
-                     }
-                     auto const moments = physical.MomentsFrom(values);
-                     valid = valid && amrex::Math::isfinite(moments.rho) &&
-                             moments.rho > Real(0.0) &&
-                             amrex::Math::isfinite(moments.ux) &&
-                             amrex::Math::isfinite(moments.uy) &&
-                             amrex::Math::isfinite(moments.uz);
-                     return {valid ? Long(0) : Long(1)};
+                     return {detail::ValidPhysicalCell(values, physical)
+                                 ? Long(0)
+                                 : Long(1)};
                    });
 }
 

@@ -2,6 +2,7 @@
 #include "CoveredCellPlan.H"
 
 #include <LBM3D.H>
+#include <PhysicalPopulationValidation.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
@@ -34,21 +35,9 @@ amrex::Long CountInvalidCells(DistributionFab const& distribution,
         }
         amrex::Real populations[d3q19::ndir];
         physical.ReadCell(stored[box], i, j, k, populations);
-        bool valid = true;
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          valid = valid && amrex::Math::isfinite(populations[q]) &&
-                  populations[q] > 0.0;
-        }
-        if (!valid) {
-          return {amrex::Long(1)};
-        }
-        auto const moments = physical.MomentsFrom(populations);
-        valid = valid && amrex::Math::isfinite(moments.rho) &&
-                moments.rho > amrex::Real(0.0) &&
-                amrex::Math::isfinite(moments.ux) &&
-                amrex::Math::isfinite(moments.uy) &&
-                amrex::Math::isfinite(moments.uz);
-        return {valid ? amrex::Long(0) : amrex::Long(1)};
+        return {detail::ValidPhysicalCell(populations, physical)
+                    ? amrex::Long(0)
+                    : amrex::Long(1)};
       });
 }
 
