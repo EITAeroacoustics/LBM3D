@@ -71,16 +71,24 @@ void RunRefinedPackage(std::string const& directory,
     amrex::ParmParse("ibm").query("load_interval", load_interval);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
                                      "ibm.load_interval must be nonnegative.");
+    int const finest_level = level_count - 1;
     if (package.has_fluid_volume_records) {
       fluid_boxes_by_level.reserve(level_count);
-      for (int level = 0; level < level_count; ++level) {
+      for (int level = 0; level < finest_level; ++level) {
         fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
             directory, package, level, layouts[level].mapping));
       }
     }
-    int const finest_level = level_count - 1;
     auto local_surfels =
         ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
+    if (package.has_fluid_volume_records) {
+      std::vector<SurfelBoxData> finest_fluid_boxes;
+      finest_fluid_boxes.reserve(local_surfels.size());
+      for (auto const& box : local_surfels) {
+        finest_fluid_boxes.push_back({box.box_id, box.fluid_cells, {}});
+      }
+      fluid_boxes_by_level.push_back(std::move(finest_fluid_boxes));
+    }
     ValidateSurfelSpongeSeparation(local_surfels, geometries.back().Domain(),
                                    package.boundary.inlet_sponge_width_cells,
                                    package.boundary.outlet_sponge_width_cells,
