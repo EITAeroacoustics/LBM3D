@@ -36,6 +36,7 @@ public:
 
 private:
   void RecordTiming(int step, bool refined);
+  void RequireCompletedTiming(int step) const;
   void
   PrintCompositeMetrics(std::vector<LBM3D const*> const& levels,
                         std::vector<amrex::BoxArray> const& covered_regions);
@@ -50,6 +51,7 @@ private:
   std::string m_sample_points_output;
   int m_last_metrics_step = -1;
   double m_measured_start = 0.0;
+  bool m_timing_completed = false;
 };
 
 } // namespace lbm3d

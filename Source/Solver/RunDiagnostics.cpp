@@ -22,6 +22,7 @@
 #include <cmath>
 #include <iomanip>
 #include <ostream>
+#include <string>
 
 namespace lbm3d {
 
@@ -119,11 +120,21 @@ void RunDiagnostics::RecordTiming(int step, bool refined) {
                    << " elapsed_max_s=" << elapsed
                    << " sec_per_step=" << elapsed / timing_measured_steps
                    << '\n';
+    m_timing_completed = true;
   }
 #else
   (void)step;
   (void)refined;
 #endif
+}
+
+void RunDiagnostics::RequireCompletedTiming(int step) const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !m_timing || m_timing_completed,
+      "lbm3d.timing requires 10 warmup and 50 measured steps; run ended at "
+      "step " +
+          std::to_string(step) +
+          ". Increase max_step, stop_time, or lbm3d.wall_time_limit_s.");
 }
 
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
@@ -161,6 +172,7 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
   } else if (solver.Step() != m_last_metrics_step) {
     PrintStateMetrics(solver);
   }
+  RequireCompletedTiming(solver.Step());
   if (m_field_summary) {
     PrintStateSummary(solver);
   }
@@ -185,6 +197,7 @@ void RunDiagnostics::Finish(
     ValidateCompositeLevels(levels, covered_regions);
     PrintCompositeMetrics(levels, covered_regions);
   }
+  RequireCompletedTiming(levels.front()->Step());
   if (!m_sample_plane_path.empty()) {
     WriteSamplePlane(levels, covered_regions, m_sample_plane_axis,
                      m_sample_plane_index, m_sample_plane_path);
