@@ -208,6 +208,33 @@
     "package_comparison": "T57 passed: 64 transport files, 19528229 records, identical nontransport bytes and transport identities/order; maximum cell-scaled moment difference 1.311e-13",
     "limits": "A single CPU-then-GPU pair; GPU device memory was not sampled. This single-node comparison does not establish multi-node performance."
   },
+  "d192_four_vs_eight_cpu_ranks_followup": {
+    "source_commit": "ac4b8a5",
+    "hardware": "Same single workstation, disjoint physical cores; four ranks use 28 cores, eight ranks use 24 cores",
+    "inputs": "Same D192 physical case and sparse layout; package.path and copied layout_file path differ; package.save_mapping=0",
+    "four_ranks": {
+      "launch": "4 MPI ranks, ppr:4:node:PE=7, OMP_NUM_THREADS=7",
+      "wall_seconds": 77.05981021199841,
+      "max_rank_rss_kib": 1642008,
+      "sum_rank_peak_rss_kib": 6459732,
+      "package_files": 362,
+      "package_bytes": 5604093566,
+      "transport_seconds": 53.098265
+    },
+    "eight_ranks": {
+      "launch": "8 MPI ranks, ppr:8:node:PE=3, OMP_NUM_THREADS=3",
+      "wall_seconds": 50.01151474297512,
+      "max_rank_rss_kib": 916684,
+      "sum_rank_peak_rss_kib": 7109672,
+      "package_files": 382,
+      "package_bytes": 5604093384,
+      "transport_seconds": 33.40792808
+    },
+    "binary_sha256": "7463e07fea097f356ebfa428a94111239a76b19243cb25bbd25eb08e3e53df62",
+    "gpu_read_macro_hashes_by_level": ["79638557543c2f00", "67eab54e3435e000", "c14d59c9bed44300", "5912f53d670e4f00", "7d4b5243a16fd800"],
+    "validation": "Both packages have Complete. All 337 non-InitialMacros files have identical paths and bytes. GPU package contract read each package with one rank: all five logical macro hashes, Surfel counts and composite solid volume agree. InitialMacros VisMF file layout differs with writer rank count.",
+    "assessment": "Eight ranks took 0.649 times the four-rank wall time and 0.558 times the maximum rank RSS, despite using fewer physical cores. The sum of independent rank peaks increased from 6.16 to 6.78 GiB and the package file count from 362 to 382. This is one-node D192 evidence that more MPI partitions can help the current geometry and record-writing workload; it is not a pure strong-scaling efficiency measurement, a multi-node result or a proof of bounded per-rank memory for arbitrary geometry."
+  },
   "checks": {
     "cpu_build_and_install": "Passed: clean CPU/OpenMP AMReX configure, lbm3d_preprocess build and install",
     "cpu_distributed_records": "Passed: four-rank MPI byte-chunk contract",

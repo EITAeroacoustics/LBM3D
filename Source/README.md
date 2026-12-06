@@ -63,6 +63,8 @@ cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 
 [正式源码树的双后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)在同一工作站、四 rank、每 rank 七个物理核心下记录了逐 rank 内存。D48 完整前处理为 OpenMP 9.04 秒、CUDA 10.51 秒；D192 两组反序配对分别为 76.70／76.50 秒和 76.83／77.10 秒，端到端近乎持平。D192 CPU 进程峰值约 1.42～1.61 GiB／rank，GPU 进程约 1.93～1.99 GiB／rank，第二组 GPU 运行另采样到每卡约 1.14 GiB 设备内存。D192 两 rank 补测在每 rank 绑定十四个物理核心后，OpenMP／CUDA 用时 133.22／136.56 秒，进程峰值分别为 2.44～2.63／2.88～2.95 GiB／rank。D192 单 rank OpenMP 用时 253.72 秒、峰值 4.83 GiB；该包经 GPU 版 1／2／4 rank 分布式读取，五层宏观初态哈希一致。两端非反射文件逐字节相同，反射记录的身份和顺序相同、矩差在格尺度容差内；这组数据不证明多节点共享文件系统上的最优后端。
 
+同一 D192 案例的单节点 OpenMP 补测中，4 rank × 7 线程用时 77.06 秒、每 rank 峰值最高 1.57 GiB；8 rank × 3 线程用时 50.01 秒、最高 0.87 GiB。各 rank 独立峰值之和由 6.16 增至 6.78 GiB，包文件数由 362 增至 382。两份案例包的 337 个非 `InitialMacros` 文件逐字节相同，GPU 读取后的五层初态哈希及 Surfel 计数一致。写入 rank 数改变了 `VisMF` 文件布局，因此文件字节数不同；这组单次结果只支持在当前案例上优先试较多 MPI rank、较少线程的 OpenMP 配置，仍需多节点和更大几何规模验收。
+
 跨节点前处理测量使用 [T59_preprocess_multinode.py](../Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py)。输出目录须位于所有节点可见的共享文件系统，前处理二进制在各节点须位于相同路径；脚本把输入中的稀疏布局复制到输出目录，先用相同的 MPI 分配检查主机数量和文件可见性，再启动实际计算。`result.json` 记录完整前处理壁钟时间、每 rank 主机峰值内存、主机名、包大小和阶段计时；预检时间不计入壁钟时间。例如在已分配至少两个、每节点有 28 个物理核心的 Open MPI 作业中：
 
 ```sh
