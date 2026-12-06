@@ -206,12 +206,10 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
     BoxList outside_parent;
     outside_parent.complementIn(amrex::grow(coarse_covered[index], 2),
                                 parent_boxes);
-    for (Box const& gap : outside_parent) {
-      (void)gap;
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          false, "Fine coverage requires two valid parent cells on every "
-                 "coarse-fine side.");
-    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        outside_parent.isEmpty(),
+        "Fine coverage requires two valid parent cells on every coarse-fine "
+        "side.");
   }
   // Build a disjoint, one-parent-cell shell around every covered component.
   // It includes internal interfaces around coarse islands inside fine shells.
