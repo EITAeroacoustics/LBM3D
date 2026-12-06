@@ -265,8 +265,8 @@ void RunRefinedPackage(std::string const& directory,
                     : surfel_correction->AccumulatedLocalBodyTorqueImpulse();
             double loads[6]{local_force[0],  local_force[1],  local_force[2],
                             local_torque[0], local_torque[1], local_torque[2]};
+            amrex::ParallelDescriptor::ReduceRealSum(loads, 6);
             for (double& load : loads) {
-              amrex::ParallelDescriptor::ReduceRealSum(load);
               load /= driver.Level(0).TimeStep();
             }
             amrex::Print() << std::setprecision(17)
