@@ -1,4 +1,5 @@
 #include "SurfelGather.H"
+#include "MpiOffsets.H"
 
 #include <AMReX_ParallelDescriptor.H>
 
@@ -11,22 +12,6 @@
 
 namespace lbm3d::ibm {
 namespace {
-
-std::vector<int> ScaledCounts(std::vector<int> const& offsets, int stride) {
-  std::vector<int> counts(offsets.size() - 1);
-  for (int rank = 0; rank < counts.size(); ++rank) {
-    counts[rank] = stride * (offsets[rank + 1] - offsets[rank]);
-  }
-  return counts;
-}
-
-std::vector<int> ScaledOffsets(std::vector<int> const& offsets, int stride) {
-  std::vector<int> scaled(offsets.size() - 1);
-  for (int rank = 0; rank < scaled.size(); ++rank) {
-    scaled[rank] = stride * offsets[rank];
-  }
-  return scaled;
-}
 
 void PackSample(std::vector<double>& buffer, int index,
                 SurfelSample const& sample) {
@@ -46,6 +31,9 @@ SurfelSample UnpackSample(std::vector<double> const& buffer, int index) {
 }
 
 } // namespace
+
+using detail::MpiCounts;
+using detail::MpiDisplacements;
 
 SurfelGatherPlan
 BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
@@ -116,7 +104,7 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
   }
 
   std::vector<int> incoming_counts(ranks);
-  auto const outgoing_counts = ScaledCounts(plan.outgoing_offsets, 1);
+  auto const outgoing_counts = MpiCounts(plan.outgoing_offsets, 1);
   BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
                               incoming_counts.data(), 1, MPI_INT, comm));
   plan.incoming_offsets.resize(ranks + 1);
@@ -130,10 +118,10 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
         plan.incoming_offsets[rank] + incoming_counts[rank];
   }
   std::vector<int> recv_data(4 * plan.incoming_offsets.back());
-  auto const send_counts = ScaledCounts(plan.outgoing_offsets, 4);
-  auto const send_offsets = ScaledOffsets(plan.outgoing_offsets, 4);
-  auto const recv_counts = ScaledCounts(plan.incoming_offsets, 4);
-  auto const recv_offsets = ScaledOffsets(plan.incoming_offsets, 4);
+  auto const send_counts = MpiCounts(plan.outgoing_offsets, 4);
+  auto const send_offsets = MpiDisplacements(plan.outgoing_offsets, 4);
+  auto const recv_counts = MpiCounts(plan.incoming_offsets, 4);
+  auto const recv_offsets = MpiDisplacements(plan.incoming_offsets, 4);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_data.data(), send_counts.data(),
                                send_offsets.data(), MPI_INT, recv_data.data(),
                                recv_counts.data(), recv_offsets.data(), MPI_INT,
@@ -181,10 +169,10 @@ std::vector<SurfelSample> GatherSurfelSamples(
     PackSample(send_data, request, local_values[request]);
   }
   std::vector<double> recv_data(5 * plan.outgoing_route_indices.size());
-  auto const send_counts = ScaledCounts(plan.incoming_offsets, 5);
-  auto const send_offsets = ScaledOffsets(plan.incoming_offsets, 5);
-  auto const recv_counts = ScaledCounts(plan.outgoing_offsets, 5);
-  auto const recv_offsets = ScaledOffsets(plan.outgoing_offsets, 5);
+  auto const send_counts = MpiCounts(plan.incoming_offsets, 5);
+  auto const send_offsets = MpiDisplacements(plan.incoming_offsets, 5);
+  auto const recv_counts = MpiCounts(plan.outgoing_offsets, 5);
+  auto const recv_offsets = MpiDisplacements(plan.outgoing_offsets, 5);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_data.data(), send_counts.data(),
                                send_offsets.data(), MPI_DOUBLE,
                                recv_data.data(), recv_counts.data(),

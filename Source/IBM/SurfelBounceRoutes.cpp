@@ -1,4 +1,5 @@
 #include "SurfelBounceRoutes.H"
+#include "MpiOffsets.H"
 #include "SurfelGrid.H"
 
 #include <D3Q19.H>
@@ -16,22 +17,6 @@
 
 namespace lbm3d::ibm {
 namespace {
-
-std::vector<int> Counts(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * (offsets[rank + 1] - offsets[rank]);
-  }
-  return values;
-}
-
-std::vector<int> Scaled(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * offsets[rank];
-  }
-  return values;
-}
 
 BounceSlotKey KeyOf(BounceContribution const& contribution) {
   return {contribution.triangle_id, contribution.surfel_cell,
@@ -67,6 +52,9 @@ BounceSlotMass MakeSlotMass(BounceSlotKey const& key, double mass,
 }
 
 } // namespace
+
+using detail::MpiCounts;
+using detail::MpiDisplacements;
 
 SurfelBounceRoutePlan
 BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
@@ -114,7 +102,7 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
     plan.send_indices.insert(plan.send_indices.end(), by_rank[rank].begin(),
                              by_rank[rank].end());
   }
-  auto const send_counts = Counts(plan.send_offsets, 1);
+  auto const send_counts = MpiCounts(plan.send_offsets, 1);
   std::vector<int> receive_counts(ranks);
   BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
                               receive_counts.data(), 1, MPI_INT, comm));
@@ -141,10 +129,11 @@ BuildSurfelBounceRoutePlan(std::vector<SurfelBoxData> const& local_boxes,
   }
   std::vector<int> receive_coordinates(7 * plan.receive_offsets.back());
   std::vector<std::uint64_t> receive_ids(plan.receive_offsets.back());
-  auto const send_coordinate_counts = Counts(plan.send_offsets, 7);
-  auto const send_coordinate_offsets = Scaled(plan.send_offsets, 7);
-  auto const receive_coordinate_counts = Counts(plan.receive_offsets, 7);
-  auto const receive_coordinate_offsets = Scaled(plan.receive_offsets, 7);
+  auto const send_coordinate_counts = MpiCounts(plan.send_offsets, 7);
+  auto const send_coordinate_offsets = MpiDisplacements(plan.send_offsets, 7);
+  auto const receive_coordinate_counts = MpiCounts(plan.receive_offsets, 7);
+  auto const receive_coordinate_offsets =
+      MpiDisplacements(plan.receive_offsets, 7);
   BL_MPI_REQUIRE(MPI_Alltoallv(
       send_coordinates.data(), send_coordinate_counts.data(),
       send_coordinate_offsets.data(), MPI_INT, receive_coordinates.data(),
@@ -219,8 +208,8 @@ RouteSurfelBounceMass(SurfelBounceRoutePlan const& plan,
     send_masses[index] = contributions[source].mass;
   }
   std::vector<double> receive_masses(plan.receive_keys.size());
-  auto const send_counts = Counts(plan.send_offsets, 1);
-  auto const receive_counts = Counts(plan.receive_offsets, 1);
+  auto const send_counts = MpiCounts(plan.send_offsets, 1);
+  auto const receive_counts = MpiCounts(plan.receive_offsets, 1);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_masses.data(), send_counts.data(),
                                plan.send_offsets.data(), MPI_DOUBLE,
                                receive_masses.data(), receive_counts.data(),

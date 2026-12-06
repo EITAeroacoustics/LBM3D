@@ -1,4 +1,5 @@
 #include "SurfelSweptExchange.H"
+#include "MpiOffsets.H"
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -30,23 +31,10 @@ bool Before(SweptRecord const& left, SweptRecord const& right) {
                   right.surfel_cell);
 }
 
-std::vector<int> Counts(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * (offsets[rank + 1] - offsets[rank]);
-  }
-  return values;
-}
-
-std::vector<int> Scaled(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * offsets[rank];
-  }
-  return values;
-}
-
 } // namespace
+
+using detail::MpiCounts;
+using detail::MpiDisplacements;
 
 SweptVolumes
 ExchangeSurfelSweptVolumes(std::vector<SurfelBoxData> const& local_boxes,
@@ -90,7 +78,7 @@ ExchangeSurfelSweptVolumes(std::vector<SurfelBoxData> const& local_boxes,
     }
   }
   std::vector<int> receive_counts(ranks);
-  auto const send_counts = Counts(send_offsets, 1);
+  auto const send_counts = MpiCounts(send_offsets, 1);
   BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
                               receive_counts.data(), 1, MPI_INT, comm));
   std::vector<int> receive_offsets(ranks + 1);
@@ -105,10 +93,10 @@ ExchangeSurfelSweptVolumes(std::vector<SurfelBoxData> const& local_boxes,
   std::vector<int> receive_coordinates(7 * receive_offsets.back());
   std::vector<std::uint64_t> receive_ids(receive_offsets.back());
   std::vector<double> receive_volumes(receive_offsets.back());
-  auto const send_coordinate_counts = Counts(send_offsets, 7);
-  auto const send_coordinate_offsets = Scaled(send_offsets, 7);
-  auto const receive_coordinate_counts = Counts(receive_offsets, 7);
-  auto const receive_coordinate_offsets = Scaled(receive_offsets, 7);
+  auto const send_coordinate_counts = MpiCounts(send_offsets, 7);
+  auto const send_coordinate_offsets = MpiDisplacements(send_offsets, 7);
+  auto const receive_coordinate_counts = MpiCounts(receive_offsets, 7);
+  auto const receive_coordinate_offsets = MpiDisplacements(receive_offsets, 7);
   BL_MPI_REQUIRE(MPI_Alltoallv(
       send_coordinates.data(), send_coordinate_counts.data(),
       send_coordinate_offsets.data(), MPI_INT, receive_coordinates.data(),

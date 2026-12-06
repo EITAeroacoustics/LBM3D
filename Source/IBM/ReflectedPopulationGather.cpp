@@ -1,5 +1,6 @@
 #include "ReflectedPopulationGather.H"
 
+#include "MpiOffsets.H"
 #include "SurfelGrid.H"
 #include <D3Q19.H>
 #include <PhysicalPopulations.H>
@@ -28,23 +29,10 @@ int DirectionCount(int mask) {
   return count;
 }
 
-std::vector<int> Counts(std::vector<int> const& offsets, int stride) {
-  std::vector<int> counts(offsets.size() - 1);
-  for (std::size_t rank = 0; rank < counts.size(); ++rank) {
-    counts[rank] = stride * (offsets[rank + 1] - offsets[rank]);
-  }
-  return counts;
-}
-
-std::vector<int> Displacements(std::vector<int> const& offsets, int stride) {
-  std::vector<int> displacements(offsets.size() - 1);
-  for (std::size_t rank = 0; rank < displacements.size(); ++rank) {
-    displacements[rank] = stride * offsets[rank];
-  }
-  return displacements;
-}
-
 } // namespace
+
+using detail::MpiCounts;
+using detail::MpiDisplacements;
 
 ReflectedPopulationGather::ReflectedPopulationGather(
     DistributionFab const& distribution,
@@ -99,7 +87,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     }
     send_cells[4 * index + 3] = m_cell_direction_masks[position];
   }
-  auto const outgoing_counts = Counts(m_outgoing_offsets, 1);
+  auto const outgoing_counts = MpiCounts(m_outgoing_offsets, 1);
   std::vector<int> incoming_counts(ranks);
   BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
                               incoming_counts.data(), 1, MPI_INT, comm));
@@ -113,10 +101,10 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     m_incoming_offsets[rank + 1] = static_cast<int>(next);
   }
   std::vector<int> receive_cells(4 * m_incoming_offsets.back());
-  auto const send_counts = Counts(m_outgoing_offsets, 4);
-  auto const send_displacements = Displacements(m_outgoing_offsets, 4);
-  auto const receive_counts = Counts(m_incoming_offsets, 4);
-  auto const receive_displacements = Displacements(m_incoming_offsets, 4);
+  auto const send_counts = MpiCounts(m_outgoing_offsets, 4);
+  auto const send_displacements = MpiDisplacements(m_outgoing_offsets, 4);
+  auto const receive_counts = MpiCounts(m_incoming_offsets, 4);
+  auto const receive_displacements = MpiDisplacements(m_incoming_offsets, 4);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_cells.data(), send_counts.data(),
                                send_displacements.data(), MPI_INT,
                                receive_cells.data(), receive_counts.data(),

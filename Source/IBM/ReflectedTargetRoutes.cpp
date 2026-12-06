@@ -1,5 +1,6 @@
 #include "ReflectedTargetRoutes.H"
 
+#include "MpiOffsets.H"
 #include "SurfelGrid.H"
 
 #include <D3Q19.H>
@@ -18,22 +19,6 @@
 
 namespace lbm3d::ibm {
 namespace {
-
-std::vector<int> Counts(std::vector<int> const& offsets, int stride) {
-  std::vector<int> counts(offsets.size() - 1);
-  for (std::size_t rank = 0; rank < counts.size(); ++rank) {
-    counts[rank] = stride * (offsets[rank + 1] - offsets[rank]);
-  }
-  return counts;
-}
-
-std::vector<int> Displacements(std::vector<int> const& offsets, int stride) {
-  std::vector<int> displacements(offsets.size() - 1);
-  for (std::size_t rank = 0; rank < displacements.size(); ++rank) {
-    displacements[rank] = stride * offsets[rank];
-  }
-  return displacements;
-}
 
 bool Before(ReflectedTargetRoute const& left,
             ReflectedTargetRoute const& right) {
@@ -72,6 +57,9 @@ ReflectedTargetRoute MakeRoute(case_io::CellIndex const& source_cell,
 }
 
 } // namespace
+
+using detail::MpiCounts;
+using detail::MpiDisplacements;
 
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     std::vector<case_io::TransportSourceData> const& local_sources,
@@ -138,7 +126,7 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   for (int index : m_send_indices) {
     send_routes.push_back(m_source_routes[index]);
   }
-  auto const outgoing_counts = Counts(m_send_offsets, 1);
+  auto const outgoing_counts = MpiCounts(m_send_offsets, 1);
   std::vector<int> incoming_counts(ranks);
   BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
                               incoming_counts.data(), 1, MPI_INT, comm));
@@ -154,11 +142,12 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   }
   std::vector<ReflectedTargetRoute> receive_routes(m_receive_offsets.back());
   int const record_bytes = sizeof(ReflectedTargetRoute);
-  auto const send_counts = Counts(m_send_offsets, record_bytes);
-  auto const send_displacements = Displacements(m_send_offsets, record_bytes);
-  auto const receive_counts = Counts(m_receive_offsets, record_bytes);
+  auto const send_counts = MpiCounts(m_send_offsets, record_bytes);
+  auto const send_displacements =
+      MpiDisplacements(m_send_offsets, record_bytes);
+  auto const receive_counts = MpiCounts(m_receive_offsets, record_bytes);
   auto const receive_displacements =
-      Displacements(m_receive_offsets, record_bytes);
+      MpiDisplacements(m_receive_offsets, record_bytes);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_routes.data(), send_counts.data(),
                                send_displacements.data(), MPI_BYTE,
                                receive_routes.data(), receive_counts.data(),
@@ -194,8 +183,8 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   m_receive_masses.resize(m_receive_offsets.back());
   m_unsorted_masses.resize(m_target_routes.size());
   m_target_masses.resize(m_target_routes.size());
-  m_send_counts = Counts(m_send_offsets, 1);
-  m_receive_counts = Counts(m_receive_offsets, 1);
+  m_send_counts = MpiCounts(m_send_offsets, 1);
+  m_receive_counts = MpiCounts(m_receive_offsets, 1);
 }
 
 std::vector<double> const&

@@ -1,4 +1,5 @@
 #include "SurfelVolumeExchange.H"
+#include "MpiOffsets.H"
 #include "SurfelGrid.H"
 
 #include <D3Q19.H>
@@ -13,25 +14,9 @@
 #include <vector>
 
 namespace lbm3d::ibm {
-namespace {
 
-std::vector<int> Scaled(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * offsets[rank];
-  }
-  return values;
-}
-
-std::vector<int> Counts(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * (offsets[rank + 1] - offsets[rank]);
-  }
-  return values;
-}
-
-} // namespace
+using detail::MpiCounts;
+using detail::MpiDisplacements;
 
 SparseCellVolumes
 ExchangeSurfelCellVolumes(std::vector<SurfelBoxData> const& local_boxes,
@@ -89,7 +74,7 @@ ExchangeSurfelCellVolumes(std::vector<SurfelBoxData> const& local_boxes,
     }
   }
   std::vector<int> receive_counts(ranks);
-  auto const send_counts = Counts(send_offsets, 1);
+  auto const send_counts = MpiCounts(send_offsets, 1);
   BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
                               receive_counts.data(), 1, MPI_INT, comm));
   std::vector<int> receive_offsets(ranks + 1);
@@ -103,10 +88,10 @@ ExchangeSurfelCellVolumes(std::vector<SurfelBoxData> const& local_boxes,
   }
   std::vector<int> receive_cells(3 * receive_offsets.back());
   std::vector<double> receive_volumes(receive_offsets.back());
-  auto const send_cell_counts = Counts(send_offsets, 3);
-  auto const send_cell_offsets = Scaled(send_offsets, 3);
-  auto const receive_cell_counts = Counts(receive_offsets, 3);
-  auto const receive_cell_offsets = Scaled(receive_offsets, 3);
+  auto const send_cell_counts = MpiCounts(send_offsets, 3);
+  auto const send_cell_offsets = MpiDisplacements(send_offsets, 3);
+  auto const receive_cell_counts = MpiCounts(receive_offsets, 3);
+  auto const receive_cell_offsets = MpiDisplacements(receive_offsets, 3);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_cells.data(), send_cell_counts.data(),
                                send_cell_offsets.data(), MPI_INT,
                                receive_cells.data(), receive_cell_counts.data(),

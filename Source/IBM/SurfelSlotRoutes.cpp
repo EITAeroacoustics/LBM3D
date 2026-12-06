@@ -1,4 +1,5 @@
 #include "SurfelSlotRoutes.H"
+#include "MpiOffsets.H"
 #include "SurfelGrid.H"
 
 #include <AMReX.H>
@@ -14,22 +15,6 @@
 namespace lbm3d::ibm {
 namespace {
 
-std::vector<int> Counts(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * (offsets[rank + 1] - offsets[rank]);
-  }
-  return values;
-}
-
-std::vector<int> Scaled(std::vector<int> const& offsets, int stride) {
-  std::vector<int> values(offsets.size() - 1);
-  for (int rank = 0; rank < values.size(); ++rank) {
-    values[rank] = stride * offsets[rank];
-  }
-  return values;
-}
-
 bool TargetOrder(DirectTransportRecord const& left,
                  DirectTransportRecord const& right) {
   return left.target_cell < right.target_cell ||
@@ -44,6 +29,9 @@ struct PendingRecord {
 };
 
 } // namespace
+
+using detail::MpiCounts;
+using detail::MpiDisplacements;
 
 OddDirectRoutePlan
 BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
@@ -97,7 +85,7 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
     send_volumes[3 * index + 2] = record.swept_volume;
   }
   std::vector<int> receive_counts(ranks);
-  auto const send_counts = Counts(plan.send_offsets, 1);
+  auto const send_counts = MpiCounts(plan.send_offsets, 1);
   BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
                               receive_counts.data(), 1, MPI_INT, comm));
   plan.receive_offsets.resize(ranks + 1);
@@ -112,14 +100,14 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
   }
   std::vector<int> receive_keys(4 * plan.receive_offsets.back());
   std::vector<double> receive_volumes(3 * plan.receive_offsets.back());
-  auto const send_key_counts = Counts(plan.send_offsets, 4);
-  auto const send_key_offsets = Scaled(plan.send_offsets, 4);
-  auto const receive_key_counts = Counts(plan.receive_offsets, 4);
-  auto const receive_key_offsets = Scaled(plan.receive_offsets, 4);
-  auto const send_volume_counts = Counts(plan.send_offsets, 3);
-  auto const send_volume_offsets = Scaled(plan.send_offsets, 3);
-  auto const receive_volume_counts = Counts(plan.receive_offsets, 3);
-  auto const receive_volume_offsets = Scaled(plan.receive_offsets, 3);
+  auto const send_key_counts = MpiCounts(plan.send_offsets, 4);
+  auto const send_key_offsets = MpiDisplacements(plan.send_offsets, 4);
+  auto const receive_key_counts = MpiCounts(plan.receive_offsets, 4);
+  auto const receive_key_offsets = MpiDisplacements(plan.receive_offsets, 4);
+  auto const send_volume_counts = MpiCounts(plan.send_offsets, 3);
+  auto const send_volume_offsets = MpiDisplacements(plan.send_offsets, 3);
+  auto const receive_volume_counts = MpiCounts(plan.receive_offsets, 3);
+  auto const receive_volume_offsets = MpiDisplacements(plan.receive_offsets, 3);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_keys.data(), send_key_counts.data(),
                                send_key_offsets.data(), MPI_INT,
                                receive_keys.data(), receive_key_counts.data(),
@@ -170,8 +158,8 @@ RouteOddDirectPostCollision(OddDirectRoutePlan const& plan,
     send_values[index] = source_post_collision[plan.send_indices[index]];
   }
   std::vector<double> receive_values(plan.receive_offsets.back());
-  auto const send_counts = Counts(plan.send_offsets, 1);
-  auto const receive_counts = Counts(plan.receive_offsets, 1);
+  auto const send_counts = MpiCounts(plan.send_offsets, 1);
+  auto const receive_counts = MpiCounts(plan.receive_offsets, 1);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_counts.data(),
                                plan.send_offsets.data(), MPI_DOUBLE,
                                receive_values.data(), receive_counts.data(),
