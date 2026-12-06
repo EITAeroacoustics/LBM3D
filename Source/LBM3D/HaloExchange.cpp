@@ -8,6 +8,7 @@
 #include <D3Q19.H>
 
 #include <algorithm>
+#include <limits>
 
 #ifdef BL_USE_TEAM
 #error "LBM3D HaloExchange does not support AMReX MPI teams."
@@ -23,7 +24,8 @@ ApplyHaloExchange(HaloExchangeTag const& tag, Long global_index,
   Long const cell = global_index - tag.offset;
   int const i = tag.lo[0] + static_cast<int>(cell % tag.len[0]);
   int const j = tag.lo[1] + static_cast<int>((cell / tag.len[0]) % tag.len[1]);
-  int const k = tag.lo[2] + static_cast<int>(cell / (tag.len[0] * tag.len[1]));
+  int const k =
+      tag.lo[2] + static_cast<int>(cell / (Long(tag.len[0]) * tag.len[1]));
   int const q = tag.q;
   if (operation == HaloOperation::ForwardPack) {
     buffer[global_index] =
@@ -84,6 +86,7 @@ void LaunchGroupedHaloExchange(Long group_count,
 namespace lbm3d {
 
 using detail::HaloOperation;
+constexpr Long max_mpi_values_per_message = std::numeric_limits<int>::max();
 
 HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity) {
   BuildPlan(m_plan, f, periodicity);
@@ -261,6 +264,9 @@ void HaloExchange::PrepareTags(
   if (segments.empty()) {
     return;
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      segments.size() <= std::numeric_limits<int>::max(),
+      "AA halo has too many segments for its device tag index.");
 
   Gpu::HostVector<lbm3d::detail::HaloExchangeTag> host_tags(segments.size());
   std::vector<lbm3d::detail::HaloExchangeGroup> host_groups;
@@ -349,9 +355,15 @@ void HaloExchange::Begin(bool reverse) {
       reverse ? m_send_host_buffer : m_recv_host_buffer;
   for (auto const& peer : incoming_peers) {
     int const rank = ParallelContext::global_to_local_rank(peer.rank);
-    m_receives.push_back(
-        ParallelDescriptor::Arecv(incoming_host_buffer.data() + peer.offset,
-                                  peer.count, rank, m_tag, comm));
+    Long first = 0;
+    while (first < peer.count) {
+      int const count = static_cast<int>(
+          std::min(peer.count - first, max_mpi_values_per_message));
+      m_receives.push_back(ParallelDescriptor::Arecv(
+          incoming_host_buffer.data() + peer.offset + first, count, rank, m_tag,
+          comm));
+      first += count;
+    }
   }
 
   CopySegments(
@@ -388,9 +400,15 @@ void HaloExchange::Finish(int interior_stream_count) {
   m_sends.reserve(outgoing_peers.size());
   for (auto const& peer : outgoing_peers) {
     int const rank = ParallelContext::global_to_local_rank(peer.rank);
-    m_sends.push_back(
-        ParallelDescriptor::Asend(outgoing_host_buffer.data() + peer.offset,
-                                  peer.count, rank, m_tag, comm));
+    Long first = 0;
+    while (first < peer.count) {
+      int const count = static_cast<int>(
+          std::min(peer.count - first, max_mpi_values_per_message));
+      m_sends.push_back(ParallelDescriptor::Asend(outgoing_host_buffer.data() +
+                                                      peer.offset + first,
+                                                  count, rank, m_tag, comm));
+      first += count;
+    }
   }
   for (auto& receive : m_receives) {
     receive.wait();

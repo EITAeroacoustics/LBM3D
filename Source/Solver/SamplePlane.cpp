@@ -76,7 +76,7 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
                     amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
                     MPI_SUM, comm));
   int rank = -1;
-  MPI_Comm_rank(comm, &rank);
+  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
   if (rank != 0) {
     return;
   }
@@ -213,7 +213,7 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
         count == 1, "Composite sample plane has a missing or duplicate cell.");
   }
   int rank = -1;
-  MPI_Comm_rank(comm, &rank);
+  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
   if (rank != 0) {
     return;
   }

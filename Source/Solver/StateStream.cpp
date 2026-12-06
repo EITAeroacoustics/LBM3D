@@ -66,7 +66,7 @@ void StreamAllBoxes(lbm3d::DistributionFab const& distribution) {
                                    "LBM_FIELD_FIFO is required.");
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   int rank = -1;
-  MPI_Comm_rank(comm, &rank);
+  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
   std::FILE* stream = nullptr;
   if (rank == 0) {
     stream = std::fopen(fifo_path, "wb");
@@ -89,10 +89,11 @@ void StreamAllBoxes(lbm3d::DistributionFab const& distribution) {
     }
     if (rank == 0 && owners[index] != 0) {
       values.resize(count);
-      MPI_Recv(values.data(), static_cast<int>(bytes), MPI_BYTE, owners[index],
-               1500, comm, MPI_STATUS_IGNORE);
+      BL_MPI_REQUIRE(MPI_Recv(values.data(), static_cast<int>(bytes), MPI_BYTE,
+                              owners[index], 1500, comm, MPI_STATUS_IGNORE));
     } else if (rank != 0 && owners[index] == rank) {
-      MPI_Send(values.data(), static_cast<int>(bytes), MPI_BYTE, 0, 1500, comm);
+      BL_MPI_REQUIRE(MPI_Send(values.data(), static_cast<int>(bytes), MPI_BYTE,
+                              0, 1500, comm));
     }
     if (rank == 0) {
       std::size_t const written = std::fwrite(values.data(), 1, bytes, stream);
