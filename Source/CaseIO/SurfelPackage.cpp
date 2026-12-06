@@ -210,11 +210,12 @@ void WriteSurfelBoxes(std::string const& directory,
     }
   } else {
     std::atomic<std::size_t> next{0};
+    std::atomic<bool> failed{false};
     std::mutex error_mutex;
     std::exception_ptr error;
     auto write_next = [&] {
       try {
-        while (true) {
+        while (!failed.load(std::memory_order_relaxed)) {
           std::size_t const index = next.fetch_add(1);
           if (index >= owned_ids.size()) {
             return;
@@ -226,6 +227,7 @@ void WriteSurfelBoxes(std::string const& directory,
         std::lock_guard<std::mutex> lock(error_mutex);
         if (!error) {
           error = std::current_exception();
+          failed.store(true, std::memory_order_relaxed);
         }
       }
     };
@@ -235,6 +237,7 @@ void WriteSurfelBoxes(std::string const& directory,
         workers.emplace_back(write_next);
       }
     } catch (...) {
+      failed.store(true, std::memory_order_relaxed);
       for (auto& worker : workers) {
         worker.join();
       }

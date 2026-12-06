@@ -44,11 +44,12 @@ void ParallelGeometry(std::size_t count, unsigned worker_limit, Work work) {
 #ifdef AMREX_USE_GPU
   unsigned const workers = std::min<unsigned>(count, worker_limit);
   std::atomic<std::size_t> next{0};
+  std::atomic<bool> failed{false};
   std::mutex error_mutex;
   std::exception_ptr error;
   auto worker = [&] {
     try {
-      while (true) {
+      while (!failed.load(std::memory_order_relaxed)) {
         std::size_t const position = next.fetch_add(1);
         if (position >= count) {
           return;
@@ -59,6 +60,7 @@ void ParallelGeometry(std::size_t count, unsigned worker_limit, Work work) {
       std::lock_guard<std::mutex> lock(error_mutex);
       if (!error) {
         error = std::current_exception();
+        failed.store(true, std::memory_order_relaxed);
       }
     }
   };
@@ -68,6 +70,7 @@ void ParallelGeometry(std::size_t count, unsigned worker_limit, Work work) {
       threads.emplace_back(worker);
     }
   } catch (...) {
+    failed.store(true, std::memory_order_relaxed);
     for (auto& thread : threads) {
       thread.join();
     }
