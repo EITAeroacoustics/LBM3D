@@ -151,6 +151,8 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
         make_input(input_path, grid, y_cells, args.max_grid_size)
         package = packages_root / f"{mode}-{ranks}gpu"
         env = os.environ.copy()
+        env.pop("CUDA_VISIBLE_DEVICES", None)
+        env.pop("LBM_GPU_MAP", None)
         env["OMP_NUM_THREADS"] = "1"
         command = [
             *launch_prefix(ranks, args.mpirun, args.mpi_options),

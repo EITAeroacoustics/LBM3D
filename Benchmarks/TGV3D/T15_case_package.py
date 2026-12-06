@@ -33,6 +33,8 @@ def main() -> None:
         package = Path(temporary) / "case"
         baseline_package = Path(temporary) / "reference"
         preprocess_env = os.environ.copy()
+        preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
+        preprocess_env.pop("LBM_GPU_MAP", None)
         preprocess_env["OMP_NUM_THREADS"] = "1"
         solver_env = os.environ.copy()
         solver_env["CUDA_VISIBLE_DEVICES"] = "0"

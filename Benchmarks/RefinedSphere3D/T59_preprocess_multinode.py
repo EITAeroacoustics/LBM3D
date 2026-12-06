@@ -158,6 +158,8 @@ def main() -> None:
         str(output),
     ]
     environment = os.environ.copy()
+    environment.pop("CUDA_VISIBLE_DEVICES", None)
+    environment.pop("LBM_GPU_MAP", None)
     environment.update(
         OMP_NUM_THREADS=str(args.threads_per_rank),
         OMP_PROC_BIND="close",

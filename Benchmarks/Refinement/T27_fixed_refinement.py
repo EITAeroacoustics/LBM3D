@@ -568,7 +568,8 @@ def main() -> None:
                 inputs = temporary_path / f"{kind}.inputs"
                 inputs.write_text(input_text(kind, cells, package))
                 preprocess_env = os.environ.copy()
-                preprocess_env["CUDA_VISIBLE_DEVICES"] = "0"
+                preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
+                preprocess_env.pop("LBM_GPU_MAP", None)
                 with (args.run_root / f"{kind}-preprocess.log").open("w") as output:
                     subprocess.run(
                         [str(preprocess), str(inputs)],

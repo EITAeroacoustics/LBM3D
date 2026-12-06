@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import tempfile
@@ -83,8 +84,16 @@ def main() -> None:
                 str(preprocess),
                 str(inputs),
             ]
+            env = os.environ.copy()
+            env.pop("CUDA_VISIBLE_DEVICES", None)
+            env.pop("LBM_GPU_MAP", None)
             result = subprocess.run(
-                command, capture_output=True, text=True, timeout=600, check=False
+                command,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
             )
             if result.returncode:
                 raise RuntimeError(

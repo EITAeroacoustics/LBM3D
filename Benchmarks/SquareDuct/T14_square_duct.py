@@ -119,7 +119,8 @@ def run(
     package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-duct-")
     package = Path(package_temp.name) / "case"
     prepare_env = os.environ.copy()
-    prepare_env["CUDA_VISIBLE_DEVICES"] = "0"
+    prepare_env.pop("CUDA_VISIBLE_DEVICES", None)
+    prepare_env.pop("LBM_GPU_MAP", None)
     prepare = [
         str(preprocess),
         str(directory / "inputs"),

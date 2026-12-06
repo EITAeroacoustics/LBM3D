@@ -417,7 +417,8 @@ def main() -> None:
 
     def preprocess_case(inputs: Path) -> None:
         env = os.environ.copy()
-        env["CUDA_VISIBLE_DEVICES"] = "0"
+        env.pop("CUDA_VISIBLE_DEVICES", None)
+        env.pop("LBM_GPU_MAP", None)
         log_path = args.run_root / f"preprocess-{inputs.stem}.log"
         with log_path.open("w") as output:
             subprocess.run(

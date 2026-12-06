@@ -1,0 +1,27 @@
+{
+  "purpose": "Verify CPU/MPI preprocessing launch is separate from CUDA solver launch in active benchmark scripts",
+  "workstation": "single node with system Open MPI and four V100 GPUs",
+  "test": "T26_sphere_run.py, 64x32x32 cells, diameter 6, three steps, one or two CPU writers and one or two CUDA readers",
+  "runs": [
+    {
+      "preprocess_ranks": 1,
+      "solver_ranks": 1,
+      "result": "/tmp/lbm3d-t26-cpu-route-smoke2-20261206/result.json"
+    },
+    {
+      "preprocess_ranks": 2,
+      "solver_ranks": 2,
+      "result": "/tmp/lbm3d-t26-cpu-route-smoke2rank-20261206/result.json"
+    },
+    {
+      "preprocess_ranks": 2,
+      "solver_ranks": 1,
+      "result": "/tmp/lbm3d-t26-cpu-route-remap-20261206/result.json"
+    }
+  ],
+  "package_header_sha256": "62e3973ebf7e500e56e74c34fafc04c611633ea8aa0c4394ec0ee8064a2e7ac9",
+  "all_runs": "passed; CUDA solver selected remapped mapping and completed step 3",
+  "drag_mean_each_run": 131.7634325794205,
+  "T58_fluid_routing": "passed; 1, 2 and 4 CPU ranks wrote the same 40 static files",
+  "scope": "launch and package compatibility only; three steps do not validate sphere physics or multi-node throughput"
+}

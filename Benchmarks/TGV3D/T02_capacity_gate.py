@@ -278,18 +278,21 @@ def run_stage(
     input_hash = sha256(inputs)
     package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-capacity-")
     package = Path(package_temp.name) / "case"
-    env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
+    preprocess_env = os.environ.copy()
+    preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
+    preprocess_env.pop("LBM_GPU_MAP", None)
     prepare = [str(preprocess), str(inputs), "case.kind=tgv", f"package.path={package}"]
     with (directory / "preprocess.log").open("w") as output:
         subprocess.run(
             prepare,
             cwd=directory,
-            env=env,
+            env=preprocess_env,
             stdout=output,
             stderr=subprocess.STDOUT,
             check=True,
         )
+    env = os.environ.copy()
+    env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
     command = [
         str(binary),
         f"package.path={package}",

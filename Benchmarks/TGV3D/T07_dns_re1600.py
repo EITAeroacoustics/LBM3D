@@ -191,8 +191,9 @@ def run_case(
 ) -> Path:
     input_path = HERE / f"inputs_dns_re1600_{grid}"
     log_path = run_root / f"mixed_{grid}.log"
-    env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = str(gpu)
+    preprocess_env = os.environ.copy()
+    preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
+    preprocess_env.pop("LBM_GPU_MAP", None)
     with tempfile.TemporaryDirectory(prefix="lbm3d-dns-") as temporary:
         package = Path(temporary) / "case"
         with (run_root / f"preprocess_{grid}.log").open("w") as output:
@@ -203,11 +204,13 @@ def run_case(
                     "case.kind=tgv",
                     f"package.path={package}",
                 ],
-                env=env,
+                env=preprocess_env,
                 stdout=output,
                 stderr=subprocess.STDOUT,
                 check=True,
             )
+        env = os.environ.copy()
+        env["CUDA_VISIBLE_DEVICES"] = str(gpu)
         command = [
             str(binary),
             f"package.path={package}",

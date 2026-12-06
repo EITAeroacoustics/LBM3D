@@ -70,6 +70,7 @@ def main() -> None:
     parser.add_argument("--steps", type=int, required=True)
     parser.add_argument("--start-tstar", type=float, required=True)
     parser.add_argument("--ranks", type=int, choices=GPU_MAP, default=4)
+    parser.add_argument("--preprocess-ranks", type=int)
     parser.add_argument("--sponge-width-cells", type=int, required=True)
     parser.add_argument("--subdivisions", type=int, default=3)
     parser.add_argument("--wake-perturbation-amplitude", type=float, default=0.0)
@@ -85,6 +86,8 @@ def main() -> None:
         parser.error("Wake perturbation amplitude must be nonnegative")
     if args.steps <= 0 or args.sponge_width_cells <= 0:
         parser.error("Steps and sponge width must be positive")
+    if args.preprocess_ranks is not None and args.preprocess_ranks <= 0:
+        parser.error("Preprocess ranks must be positive")
     if args.metrics_interval <= 0 or args.load_interval <= 0:
         parser.error("Diagnostic intervals must be positive")
     if args.steps % args.metrics_interval or args.steps % args.load_interval:
@@ -153,10 +156,16 @@ def main() -> None:
             str(binary),
         ]
 
+    preprocess_env = os.environ.copy()
+    preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
+    preprocess_env.pop("LBM_GPU_MAP", None)
+    preprocess_env.setdefault("OMP_NUM_THREADS", "1")
+    preprocess_ranks = args.preprocess_ranks or args.ranks
+    preprocess_command = ["mpirun", "-np", str(preprocess_ranks), str(preprocess)]
     with (args.output / "preprocess.log").open("w") as log:
         subprocess.run(
-            command(preprocess) + [str(input_file)],
-            env=env,
+            preprocess_command + [str(input_file)],
+            env=preprocess_env,
             stdout=log,
             stderr=subprocess.STDOUT,
             check=True,
@@ -244,6 +253,7 @@ def main() -> None:
     report = {
         "case": "static_sphere",
         "rank_count": args.ranks,
+        "preprocess_rank_count": preprocess_ranks,
         "cells": args.cells,
         "diameter_cells": args.diameter,
         "subdivisions": args.subdivisions,
@@ -259,7 +269,7 @@ def main() -> None:
         "package_header_sha256": digest(package / "Header"),
         "load_series_sha256": digest(load_series),
         **geometry_metrics,
-        "preprocess_command": command(preprocess) + [str(input_file)],
+        "preprocess_command": preprocess_command + [str(input_file)],
         "solver_command": solver_command,
         "gpu_mapping": gpu_map,
         "gpu_arena_used_mb_range": [int(arena[1]), int(arena[2])],

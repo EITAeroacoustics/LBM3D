@@ -196,7 +196,8 @@ def main() -> None:
         label = inputs.stem
         log_path = args.run_root / f"preprocess-{label}.log"
         environment = os.environ.copy()
-        environment["CUDA_VISIBLE_DEVICES"] = "0"
+        environment.pop("CUDA_VISIBLE_DEVICES", None)
+        environment.pop("LBM_GPU_MAP", None)
         with log_path.open("w") as output:
             completed = subprocess.run(
                 [str(preprocess), str(inputs)],

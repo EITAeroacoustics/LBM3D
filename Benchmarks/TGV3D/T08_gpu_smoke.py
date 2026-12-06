@@ -92,7 +92,8 @@ def main() -> None:
     package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-smoke-")
     package = Path(package_temp.name) / "case"
     prepare_env = os.environ.copy()
-    prepare_env["CUDA_VISIBLE_DEVICES"] = "0"
+    prepare_env.pop("CUDA_VISIBLE_DEVICES", None)
+    prepare_env.pop("LBM_GPU_MAP", None)
     with (args.run_root / "preprocess.log").open("w") as output:
         subprocess.run(
             [str(preprocess), str(inputs), "case.kind=tgv", f"package.path={package}"],

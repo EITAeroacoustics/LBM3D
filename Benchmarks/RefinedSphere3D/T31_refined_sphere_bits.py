@@ -326,7 +326,8 @@ def main() -> None:
                 inputs.write_text(input_text(package, with_surfels))
                 preprocess_log = args.run_root / f"{case_name}-preprocess.log"
                 environment = os.environ.copy()
-                environment["CUDA_VISIBLE_DEVICES"] = "0"
+                environment.pop("CUDA_VISIBLE_DEVICES", None)
+                environment.pop("LBM_GPU_MAP", None)
                 with preprocess_log.open("w") as output:
                     completed = subprocess.run(
                         [str(preprocess), str(inputs)],

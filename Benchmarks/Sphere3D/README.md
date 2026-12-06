@@ -50,7 +50,7 @@ python3 Benchmarks/Sphere3D/T25_sphere_diagnostics.py /path/to/solver.log \
   --center-x 64 --center-z 32 --plane /path/to/center-y.csv
 ```
 
-`T26_sphere_run.py` 将前处理、1／2／4 卡求解和上述诊断固定为可复核的一次运行。输入明确指定网格、球径、球心、Re、速度、缓冲宽度与后期统计起点；脚本保留输入、日志、中心截面和带二进制／输入哈希、最小正流体体积分数与 GPU Arena 峰值的 `result.json`，完成后删除临时四分量宏观初态包。运行示例：
+`T26_sphere_run.py` 将 CPU/MPI 前处理、1／2／4 卡求解和上述诊断固定为可复核的一次运行。前处理直接由 MPI 启动，不使用 GPU rank 包装器；`--preprocess-ranks` 可独立指定其 rank 数，`OMP_NUM_THREADS` 可设置每个前处理 rank 的线程数，未设置时使用 1。输入明确指定网格、球径、球心、Re、速度、缓冲宽度与后期统计起点；脚本保留输入、日志、中心截面和带二进制／输入哈希、最小正流体体积分数与 GPU Arena 峰值的 `result.json`，完成后删除临时四分量宏观初态包。运行示例：
 
 ```sh
 python3 Benchmarks/Sphere3D/T26_sphere_run.py \

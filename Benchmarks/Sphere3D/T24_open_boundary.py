@@ -185,7 +185,8 @@ def main() -> None:
         )
         report[f"{kind}_input_sha256"] = hashlib.sha256(inputs.read_bytes()).hexdigest()
         env = os.environ.copy()
-        env["CUDA_VISIBLE_DEVICES"] = "0"
+        env.pop("CUDA_VISIBLE_DEVICES", None)
+        env.pop("LBM_GPU_MAP", None)
         with (directory / "preprocess.log").open("w") as log:
             subprocess.run(
                 [str(args.preprocess.resolve(strict=True)), str(inputs)],

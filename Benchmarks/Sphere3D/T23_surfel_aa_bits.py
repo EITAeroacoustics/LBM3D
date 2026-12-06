@@ -120,7 +120,8 @@ def main() -> None:
         "amrex.the_arena_init_size = 0\n"
     )
     env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = "0"
+    env.pop("CUDA_VISIBLE_DEVICES", None)
+    env.pop("LBM_GPU_MAP", None)
     with (args.run_root / "preprocess.log").open("w") as log:
         subprocess.run(
             [str(args.preprocess.resolve(strict=True)), str(inputs)],
