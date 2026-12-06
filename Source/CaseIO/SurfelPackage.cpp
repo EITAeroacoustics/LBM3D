@@ -181,34 +181,43 @@ void WriteSurfelBoxes(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(write_threads > 0,
                                    "Surfel box writer needs a host thread.");
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<SurfelBoxData const*> by_id(boxes.size(), nullptr);
+  std::vector<SurfelBoxData const*> owned_boxes;
+  owned_boxes.reserve(local_boxes.size());
   for (SurfelBoxData const& box : local_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && box.box_id < boxes.size() &&
-            mapping[box.box_id] == rank && by_id[box.box_id] == nullptr,
-        "Surfel box records must be unique and owned by the writing rank.");
-    by_id[box.box_id] = &box;
+            mapping[box.box_id] == rank,
+        "Surfel box records must be owned by the writing rank.");
+    owned_boxes.push_back(&box);
   }
+  std::sort(owned_boxes.begin(), owned_boxes.end(),
+            [](SurfelBoxData const* a, SurfelBoxData const* b) {
+              return a->box_id < b->box_id;
+            });
+  std::size_t position = 0;
+  for (int box_id = 0; box_id < boxes.size(); ++box_id) {
+    if (mapping[box_id] == rank) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          position < owned_boxes.size() &&
+              owned_boxes[position]->box_id == box_id,
+          "Every locally owned grid box needs one Surfel box record.");
+      ++position;
+    }
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      position == owned_boxes.size(),
+      "Surfel box records must be unique and owned by the writing rank.");
   if (amrex::ParallelDescriptor::IOProcessor()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::filesystem::create_directory(directory + "/Surfels"),
         "Could not create Surfel data directory.");
   }
   amrex::ParallelDescriptor::Barrier();
-  std::vector<int> owned_ids;
-  for (int box_id = 0; box_id < boxes.size(); ++box_id) {
-    if (mapping[box_id] == rank) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          by_id[box_id] != nullptr,
-          "Every locally owned grid box needs a Surfel box record.");
-      owned_ids.push_back(box_id);
-    }
-  }
   std::size_t const worker_count =
-      std::min<std::size_t>(write_threads, owned_ids.size());
+      std::min<std::size_t>(write_threads, owned_boxes.size());
   if (worker_count < 2) {
-    for (int box_id : owned_ids) {
-      WriteBox(BoxPath(directory, box_id), *by_id[box_id]);
+    for (SurfelBoxData const* box : owned_boxes) {
+      WriteBox(BoxPath(directory, box->box_id), *box);
     }
   } else {
     std::atomic<std::size_t> next{0};
@@ -219,11 +228,11 @@ void WriteSurfelBoxes(std::string const& directory,
       try {
         while (!failed.load(std::memory_order_relaxed)) {
           std::size_t const index = next.fetch_add(1);
-          if (index >= owned_ids.size()) {
+          if (index >= owned_boxes.size()) {
             return;
           }
-          int const box_id = owned_ids[index];
-          WriteBox(BoxPath(directory, box_id), *by_id[box_id]);
+          SurfelBoxData const* box = owned_boxes[index];
+          WriteBox(BoxPath(directory, box->box_id), *box);
         }
       } catch (...) {
         std::lock_guard<std::mutex> lock(error_mutex);

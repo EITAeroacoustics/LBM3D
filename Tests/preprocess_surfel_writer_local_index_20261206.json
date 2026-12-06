@@ -1,0 +1,13 @@
+{
+  "purpose": "Keep Surfel writer index storage proportional to locally owned boxes",
+  "change": "Sort pointers to local Surfel records and validate exact ownership without a global box-sized pointer table",
+  "previous_preprocess_sha256": "650870de83f2a6b023b832a0d47b033111fa55da34bcd4d039cd9ba8496fbfe3",
+  "candidate_preprocess_sha256": "12dba854e5b747dfa7db7940b4fbf032b1457add38d9754b51750169a7bac55a",
+  "surfel_inspector_sha256": "3d2f277af849866952096d1910dc1c81b4af2b1c4bf8aec9365d2d69c419314a",
+  "checks": {
+    "T20_surfel_package": "passed: 24^3 V6 package, 1/2/4 writer by 1/2/4 reader ranks, missing-box rejection and one-box empty-rank case; /tmp/lbm3d-t20-local-surfel-writer-20261206",
+    "package_parity": "passed: same four-rank T20 input, all 34 package files byte-identical; /tmp/lbm3d-t20-local-surfel-writer-20261206/writer_comparison.json",
+    "T58_fluid_routing": "passed: 32^3 V13 sparse case, 1/2/4 writer ranks, 40 static files identical across rank counts"
+  },
+  "limit": "The package still writes an empty file for every inactive Surfel box; no larger-scale RSS or filesystem test was run"
+}
