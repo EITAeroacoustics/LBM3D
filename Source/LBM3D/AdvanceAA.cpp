@@ -177,6 +177,25 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   if (m_open_boundary) {
     sponge = m_open_boundary->SpongeProfile();
   }
+  auto launch_collision = [&](bool batched, detail::AACellGroup const* groups,
+                              amrex::Long group_count) {
+    if (even && m_has_body_force) {
+      LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                           force_impulse, sponge, batched, groups, group_count);
+    } else if (even) {
+      LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                            force_impulse, sponge, batched, groups,
+                            group_count);
+    } else if (m_has_body_force) {
+      LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                            force_impulse, sponge, batched, groups,
+                            group_count);
+    } else {
+      LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
+                             force_impulse, sponge, batched, groups,
+                             group_count);
+    }
+  };
   auto apply_boundaries = [&] {
     if (m_wall_boundary) {
       m_wall_boundary->Apply(even);
@@ -198,23 +217,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     auto collide_region = [&](auto const& groups) {
       auto const* group_data = groups.data();
       amrex::Long const group_count = groups.size();
-      if (even && m_has_body_force) {
-        LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                             force_impulse, sponge, true, group_data,
-                             group_count);
-      } else if (even) {
-        LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                              force_impulse, sponge, true, group_data,
-                              group_count);
-      } else if (m_has_body_force) {
-        LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                              force_impulse, sponge, true, group_data,
-                              group_count);
-      } else {
-        LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                               force_impulse, sponge, true, group_data,
-                               group_count);
-      }
+      launch_collision(true, group_data, group_count);
     };
     int const parity = even ? 0 : 1;
     Gpu::Device::resetStreamIndex();
@@ -239,19 +242,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   }
   auto const* groups = m_aa_cell_groups.data();
   amrex::Long const group_count = m_aa_cell_groups.size();
-  if (even && m_has_body_force) {
-    LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                         force_impulse, sponge, batched, groups, group_count);
-  } else if (even) {
-    LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                          force_impulse, sponge, batched, groups, group_count);
-  } else if (m_has_body_force) {
-    LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                          force_impulse, sponge, batched, groups, group_count);
-  } else {
-    LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                           force_impulse, sponge, batched, groups, group_count);
-  }
+  launch_collision(batched, groups, group_count);
 
   if (correction && even) {
     correction->Apply(f, true);
