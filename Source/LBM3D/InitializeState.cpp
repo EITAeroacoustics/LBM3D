@@ -131,7 +131,7 @@ void InitialStateWriter::FillFromMacroField(
 void LBM3D::InitData() {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_initialized,
-      "LBM3D is already initialized; construct a new Driver for another run.");
+      "LBM3D is already initialized; create a new solver instance.");
   // Fixed D3Q19 data is uploaded once before level-zero initialization.
   std::array<Real, d3q19::ndir> weights{};
   for (int q = 0; q < d3q19::ndir; ++q) {

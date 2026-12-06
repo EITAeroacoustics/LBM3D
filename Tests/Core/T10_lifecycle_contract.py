@@ -18,7 +18,7 @@ CASES = {
     "distribution_before_init": "LBM3D must be initialized before reading its state.",
     "missing_initial_condition": "CaseDefinition initial_condition callback is required.",
     "invalid_tau": "LBM3D relaxation time must be finite and greater than 0.5.",
-    "run_twice": "LBM3D is already initialized; construct a new Driver",
+    "run_twice": "LBM3D is already initialized; create a new solver instance.",
     "fill_missing": "CaseDefinition initial_condition must call InitialStateWriter::Fill exactly once.",
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
     "zero_density": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
