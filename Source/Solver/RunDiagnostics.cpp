@@ -3,6 +3,7 @@
 #include "CompositeMetrics.H"
 #include "SamplePlane.H"
 #include "SamplePoints.H"
+#include "SolverParameters.H"
 #include "StateMetrics.H"
 #include "StateSummary.H"
 
@@ -100,6 +101,22 @@ RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
   if (!m_sample_points_input.empty()) {
     ValidateSamplePointsInput(m_sample_points_input, output_geometry);
   }
+}
+
+void RunDiagnostics::ValidateTimingRun(SolverParameters const& parameters,
+                                       int ibm_load_interval) const {
+  if (!m_timing) {
+    return;
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      parameters.wall_time_limit_s == 0.0,
+      "Pure-step timing requires lbm3d.wall_time_limit_s=0.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      parameters.progress_interval >= timing_end_step,
+      "Pure-step timing requires lbm3d.progress_interval>=60.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      ibm_load_interval == 0 || ibm_load_interval > timing_end_step,
+      "Pure-step timing requires ibm.load_interval=0 or greater than 60.");
 }
 
 void RunDiagnostics::RecordTiming(int step, bool refined) {

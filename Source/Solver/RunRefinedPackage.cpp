@@ -114,10 +114,7 @@ void RunRefinedPackage(std::string const& directory,
   for (int axis = 0; axis < 3; ++axis) {
     base_volume *= geometries.front().CellSize(axis);
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !diagnostics.Timing() || load_interval == 0 ||
-          load_interval > RunDiagnostics::timing_end_step,
-      "Pure-step timing requires ibm.load_interval=0 or greater than 60.");
+  diagnostics.ValidateTimingRun(parameters, load_interval);
   RefinedDriver driver(parameters, std::move(definitions),
                        std::move(geometries), mesh_info, std::move(layouts),
                        std::move(covered_regions));

@@ -10,6 +10,7 @@
 namespace lbm3d {
 
 class LBM3D;
+struct SolverParameters;
 
 // Application diagnostics; numerical stepping and stop rules stay in Driver.
 class RunDiagnostics {
@@ -20,6 +21,9 @@ public:
       timing_warmup_steps + timing_measured_steps;
 
   explicit RunDiagnostics(amrex::Geometry const& output_geometry);
+
+  void ValidateTimingRun(SolverParameters const& parameters,
+                         int ibm_load_interval) const;
 
   bool ObservesSteps() const { return m_metrics_interval > 0 || m_timing; }
   int MetricsInterval() const { return m_metrics_interval; }

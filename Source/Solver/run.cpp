@@ -63,10 +63,7 @@ int main(int argc, char* argv[]) {
       mesh_info.max_grid_size = {package.max_grid_size};
       auto definition =
           lbm3d::MakePackageCaseDefinition(package, directory, 0, layout);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !diagnostics.Timing() || load_interval == 0 ||
-              load_interval > lbm3d::RunDiagnostics::timing_end_step,
-          "Pure-step timing requires ibm.load_interval=0 or greater than 60.");
+      diagnostics.ValidateTimingRun(parameters, load_interval);
       lbm3d::Driver driver(parameters, std::move(definition), geometry,
                            mesh_info, std::move(layout));
       amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
