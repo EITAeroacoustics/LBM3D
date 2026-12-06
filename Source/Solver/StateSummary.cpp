@@ -32,7 +32,7 @@ MomentComponent(lbm3d::Moments const& moments, int component) noexcept {
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE std::uint64_t
-value_bits(amrex::Real value) noexcept {
+ValueBits(amrex::Real value) noexcept {
   const double number = static_cast<double>(value);
 #if defined(__CUDA_ARCH__)
   return static_cast<std::uint64_t>(__double_as_longlong(number));
@@ -44,8 +44,8 @@ value_bits(amrex::Real value) noexcept {
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE std::uint64_t
-field_hash(amrex::Real value, int i, int j, int k, int comp) noexcept {
-  std::uint64_t hash = value_bits(value);
+FieldHash(amrex::Real value, int i, int j, int k, int comp) noexcept {
+  std::uint64_t hash = ValueBits(value);
   hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(i)) *
           0x9e3779b185ebca87ULL;
   hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(j)) *
@@ -112,7 +112,7 @@ void PrintSummary(lbm3d::DistributionFab const& field, int component,
           -> amrex::GpuTuple<unsigned long long, unsigned long long> {
         amrex::Real const value =
             SummaryValue<Macro>(arrays[box], i, j, k, component, physical);
-        const auto hash = field_hash(value, i, j, k, output_comp);
+        const auto hash = FieldHash(value, i, j, k, output_comp);
         return {hash & 0xffffffffULL, hash >> 32};
       });
   unsigned long long hashes[2] = {amrex::get<0>(fingerprint),
