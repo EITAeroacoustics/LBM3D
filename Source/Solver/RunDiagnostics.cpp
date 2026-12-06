@@ -167,8 +167,8 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
 void RunDiagnostics::Finish(
     std::vector<LBM3D const*> const& levels,
     std::vector<amrex::BoxArray> const& covered_regions) {
-  ValidateCompositeLevels(levels, covered_regions);
   if (levels.front()->Step() != m_last_metrics_step) {
+    ValidateCompositeLevels(levels, covered_regions);
     PrintCompositeMetrics(levels, covered_regions);
   }
   if (!m_sample_plane_path.empty()) {
