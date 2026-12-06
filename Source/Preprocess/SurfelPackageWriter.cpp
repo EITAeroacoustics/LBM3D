@@ -50,14 +50,14 @@ std::vector<LocalBox> LocalBoxes(amrex::BoxArray const& grid_boxes,
 std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers,
+    ClosedSurface const& surface, unsigned geometry_workers,
     SurfelTolerances const& tolerances) {
-  ValidateClosedSurface(triangles);
+  auto const& triangles = surface.Triangles();
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
   if (boxes.empty()) {
     return {};
   }
-  SurfaceBounds const bounds = ComputeSurfaceBounds(triangles);
+  SurfaceBounds const& bounds = surface.Bounds();
   std::vector<SurfelBoxData> local_boxes(boxes.size());
   std::vector<std::size_t> active_positions;
   for (std::size_t position = 0; position < boxes.size(); ++position) {
@@ -112,15 +112,14 @@ std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
 std::vector<SurfelBoxData> BuildConvexFluidBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    std::vector<SurfaceTriangle> const& triangles,
-    amrex::BoxArray const& covered_by_child, unsigned geometry_workers,
-    SurfelTolerances const& tolerances) {
-  ValidateClosedSurface(triangles);
+    ClosedSurface const& surface, amrex::BoxArray const& covered_by_child,
+    unsigned geometry_workers, SurfelTolerances const& tolerances) {
+  auto const& triangles = surface.Triangles();
   auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
   if (boxes.empty()) {
     return {};
   }
-  SurfaceBounds const bounds = ComputeSurfaceBounds(triangles);
+  SurfaceBounds const& bounds = surface.Bounds();
   std::vector<SurfelBoxData> local_boxes(boxes.size());
   std::vector<std::size_t> active_positions;
   for (std::size_t position = 0; position < boxes.size(); ++position) {

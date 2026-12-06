@@ -15,8 +15,7 @@ struct SurfelTolerances {
 };
 
 // Fixed FP64 roundoff guards are distinct from geometric resolution choices.
-inline constexpr double surface_radius_guard_ulps = 128.0;
-inline constexpr double interior_radius_retention = 0.99;
+inline constexpr double box_plane_guard_ulps = 64.0;
 inline constexpr double reflection_plane_guard_ulps = 64.0;
 inline constexpr double fluid_clip_guard_ulps = 64.0;
 inline constexpr double fluid_volume_guard_ulps = 64.0;

@@ -313,15 +313,15 @@ void WriteConvexReflectedTransportBoxes(
     amrex::DistributionMapping const& finest_mapping,
     amrex::Geometry const& geometry, amrex::Geometry const& coarse_geometry,
     int inlet_sponge_width_cells, int outlet_sponge_width_cells,
-    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers,
+    ClosedSurface const& surface, unsigned geometry_workers,
     SurfelTolerances const& tolerances) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level > 0 && inlet_sponge_width_cells >= 0 &&
           outlet_sponge_width_cells >= 0,
       "Reflected transport requires a fine level and nonnegative sponge "
       "widths.");
-  ValidateClosedSurface(triangles);
-  SurfaceBounds const surface_bounds = ComputeSurfaceBounds(triangles);
+  auto const& triangles = surface.Triangles();
+  SurfaceBounds const& surface_bounds = surface.Bounds();
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   double const fluid_start = amrex::second();

@@ -1,7 +1,7 @@
 #ifndef LBM3D_PREPROCESS_REFLECTED_TRANSPORT_WRITER_H_
 #define LBM3D_PREPROCESS_REFLECTED_TRANSPORT_WRITER_H_
 
-#include "SurfelTypes.H"
+#include "SurfelGeneration.H"
 #include "SurfelTolerances.H"
 
 #include <string>
@@ -25,7 +25,7 @@ void WriteConvexReflectedTransportBoxes(
     amrex::DistributionMapping const& finest_mapping,
     amrex::Geometry const& geometry, amrex::Geometry const& coarse_geometry,
     int inlet_sponge_width_cells, int outlet_sponge_width_cells,
-    std::vector<SurfaceTriangle> const& triangles, unsigned geometry_workers,
+    ClosedSurface const& surface, unsigned geometry_workers,
     SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess

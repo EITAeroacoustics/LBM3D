@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -206,6 +207,13 @@ int main(int argc, char* argv[]) {
     if (!sparse_layout) {
       grid.Build();
     }
+    std::optional<lbm3d::preprocess::ClosedSurface> surface;
+    if (preprocess_case.surface_triangles) {
+      surface.emplace(preprocess_case.surface_triangles(grid.Geom(0)));
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !reflected_transport || surface.has_value(),
+        "Reflected transport requires case surface geometry.");
     if (n_levels > 1) {
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -214,24 +222,23 @@ int main(int argc, char* argv[]) {
       auto refined_levels = lbm3d::preprocess::ConfigureRefinedGrid(
           grid, n_levels, sparse_layout, layout_file);
       lbm3d::RefinedSurfelFill fill_surfels;
-      if (preprocess_case.surface_triangles) {
+      if (surface) {
         fill_surfels = [&](int, amrex::BoxArray const& boxes,
                            amrex::DistributionMapping const& mapping,
                            amrex::Geometry const& level_geometry,
                            amrex::BoxArray const* covered_by_child) {
-          auto triangles = preprocess_case.surface_triangles(level_geometry);
           if (covered_by_child != nullptr) {
             return lbm3d::preprocess::BuildConvexFluidBoxData(
-                boxes, mapping, level_geometry, triangles, *covered_by_child,
+                boxes, mapping, level_geometry, *surface, *covered_by_child,
                 geometry_workers, surfel_tolerances);
           }
           if (!sparse_layout) {
-            ValidateSurfaceInsideFinestPatch(triangles, level_geometry,
-                                             boxes.minimalBox(), grid.Geom(0),
-                                             preprocess_case.boundary);
+            ValidateSurfaceInsideFinestPatch(
+                surface->Triangles(), level_geometry, boxes.minimalBox(),
+                grid.Geom(0), preprocess_case.boundary);
           }
           return lbm3d::preprocess::BuildConvexSurfelBoxData(
-              boxes, mapping, level_geometry, triangles, geometry_workers,
+              boxes, mapping, level_geometry, *surface, geometry_workers,
               surfel_tolerances);
         };
       }
@@ -241,11 +248,10 @@ int main(int argc, char* argv[]) {
                               amrex::Geometry const& level_geometry,
                               amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping) {
-          auto triangles = preprocess_case.surface_triangles(level_geometry);
           lbm3d::preprocess::WriteConvexReflectedTransportBoxes(
               package_directory, level, boxes, mapping, level_geometry,
               grid.Geom(0), preprocess_case.boundary.inlet_sponge_width_cells,
-              preprocess_case.boundary.outlet_sponge_width_cells, triangles,
+              preprocess_case.boundary.outlet_sponge_width_cells, *surface,
               geometry_workers, surfel_tolerances);
         };
       }
@@ -263,10 +269,9 @@ int main(int argc, char* argv[]) {
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
       FillInitialMacros(macro_field, grid.Geom(0), preprocess_case);
-      if (preprocess_case.surface_triangles) {
-        auto triangles = preprocess_case.surface_triangles(grid.Geom(0));
+      if (surface) {
         auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
-            grid.Boxes(), grid.Mapping(), grid.Geom(0), triangles,
+            grid.Boxes(), grid.Mapping(), grid.Geom(0), *surface,
             geometry_workers, surfel_tolerances);
         lbm3d::WriteSurfelCasePackage(
             directory, grid.Geom(0), macro_field, preprocess_case.boundary,

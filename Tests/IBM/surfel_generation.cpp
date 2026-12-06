@@ -15,6 +15,7 @@
 using lbm3d::preprocess::BuildDirectionalSurfels;
 using lbm3d::preprocess::BuildLocalSurfels;
 using lbm3d::preprocess::CellRegion;
+using lbm3d::preprocess::ClosedSurface;
 using lbm3d::preprocess::ComputeSurfaceBounds;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::SurfaceMayOverlapRegion;
@@ -59,6 +60,12 @@ int main() {
   }
 
   ValidateClosedSurface(sphere);
+  ClosedSurface const validated(sphere);
+  assert(validated.Triangles().size() == sphere.size());
+  for (int d = 0; d < 3; ++d) {
+    assert(Near(validated.Bounds().lower[d], 0.2));
+    assert(Near(validated.Bounds().upper[d], 1.8));
+  }
   auto const surface_bounds = ComputeSurfaceBounds(sphere);
   for (int k = -1; k <= 3; ++k) {
     for (int j = -1; j <= 3; ++j) {

@@ -18,7 +18,8 @@ class InitialMacroWriter;
 
 struct PreprocessCase {
   std::function<void(InitialMacroWriter&)> initial_condition;
-  // Each rank constructs the complete closed surface for its local boxes.
+  // Each rank constructs one physical surface using the level-0 geometry.
+  // The same surface is used by every refinement level on that rank.
   std::function<std::vector<preprocess::SurfaceTriangle>(
       amrex::Geometry const&)>
       surface_triangles;

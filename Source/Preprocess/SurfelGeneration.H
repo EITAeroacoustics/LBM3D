@@ -30,6 +30,20 @@ struct SurfaceBounds {
 // Require a finite, nondegenerate, consistently outward-oriented closed mesh.
 void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles);
 
+// The physical surface is built and validated once per preprocessing rank.
+// Refinement levels reuse it while generating their own cell-scale records.
+class ClosedSurface {
+public:
+  explicit ClosedSurface(std::vector<SurfaceTriangle> triangles);
+
+  std::vector<SurfaceTriangle> const& Triangles() const { return m_triangles; }
+  SurfaceBounds const& Bounds() const { return m_bounds; }
+
+private:
+  std::vector<SurfaceTriangle> m_triangles;
+  SurfaceBounds m_bounds;
+};
+
 // Cheap conservative cull for blocks before clipping any triangles. The
 // surface must already have passed ValidateClosedSurface.
 SurfaceBounds

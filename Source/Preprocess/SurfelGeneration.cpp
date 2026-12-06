@@ -88,6 +88,12 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles) {
   }
 }
 
+ClosedSurface::ClosedSurface(std::vector<SurfaceTriangle> triangles)
+    : m_triangles(std::move(triangles)) {
+  ValidateClosedSurface(m_triangles);
+  m_bounds = ComputeSurfaceBounds(m_triangles);
+}
+
 SurfaceBounds
 ComputeSurfaceBounds(std::vector<SurfaceTriangle> const& triangles) {
   SurfaceBounds bounds{triangles.front().geometry.vertices[0],
