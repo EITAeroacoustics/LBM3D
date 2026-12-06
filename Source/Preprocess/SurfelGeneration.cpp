@@ -72,11 +72,15 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles) {
   }
 }
 
-std::vector<SurfelRecord>
-BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
-                  CellRegion const& region) {
+namespace {
+
+template <typename TriangleAt>
+std::vector<SurfelRecord> BuildLocalSurfelsFor(std::size_t triangle_count,
+                                               TriangleAt triangle_at,
+                                               CellRegion const& region) {
   std::vector<SurfelRecord> surfels;
-  for (SurfaceTriangle const& triangle : triangles) {
+  for (std::size_t index = 0; index < triangle_count; ++index) {
+    SurfaceTriangle const& triangle = triangle_at(index);
     std::array<int, 3> first{};
     std::array<int, 3> last{};
     bool overlaps_region = true;
@@ -122,6 +126,31 @@ BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
     }
   }
   return surfels;
+}
+
+} // namespace
+
+std::vector<SurfelRecord>
+BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
+                  CellRegion const& region) {
+  return BuildLocalSurfelsFor(
+      triangles.size(),
+      [&](std::size_t index) -> SurfaceTriangle const& {
+        return triangles[index];
+      },
+      region);
+}
+
+std::vector<SurfelRecord>
+BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
+                  CellRegion const& region,
+                  std::vector<std::size_t> const& candidate_indices) {
+  return BuildLocalSurfelsFor(
+      candidate_indices.size(),
+      [&](std::size_t index) -> SurfaceTriangle const& {
+        return triangles[candidate_indices[index]];
+      },
+      region);
 }
 
 } // namespace lbm3d::preprocess

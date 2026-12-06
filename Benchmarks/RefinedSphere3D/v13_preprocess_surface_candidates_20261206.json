@@ -1,0 +1,29 @@
+{
+  "purpose": "Remove repeated full-surface scans from local Surfel and V13 reflected-transport box generation",
+  "change": "Route each input triangle by its cell-index bounding box through AMReX BoxArray intersections, retain input triangle order per owned box, and release the V13 candidate lists before transport-plan assembly.",
+  "hardware": "One workstation, 4 MPI ranks, 7 physical CPU cores per rank, 4 V100 GPUs, system Open MPI, AMReX 26.11",
+  "method": "T59 full-process wall and per-rank peak RSS; same D48/D192 inputs and sparse layouts as v13_preprocess_supported_backends_20261206.json; CPU uses MPI/OpenMP, GPU uses CUDA/MPI.",
+  "d48": {
+    "cpu": {"wall_seconds": 9.136, "rank_maxrss_kib": 312440, "package_files": 1532, "package_bytes": 384272035, "prior_package_byte_equal": true},
+    "gpu": {"wall_seconds": 10.540, "rank_maxrss_kib": 790264, "package_files": 1532, "package_bytes": 384273293, "prior_package_byte_equal": true},
+    "prior_wall_seconds": {"cpu": 9.04, "gpu": 10.51}
+  },
+  "d192": {
+    "cpu": {"wall_seconds": 76.258, "rank_maxrss_kib": 1637356, "package_files": 362, "package_bytes": 5604093566},
+    "gpu": {"wall_seconds": 77.933, "rank_maxrss_kib": 2072300, "package_files": 362, "package_bytes": 5604098091},
+    "prior_wall_seconds": {"cpu": [76.70, 76.83], "gpu": [76.50, 77.10]},
+    "cpu_gpu_t57": "Passed: 64 transport files, 19528229 records, identical record identities and ordering, maximum cell-scaled moment difference 1.311e-13."
+  },
+  "gates": {
+    "t33": "Passed: CPU-generated V13 D48 package, 1/2/4-rank distributed package and transport contracts, GPU solver one step.",
+    "t34": "Passed: 0/1/2/10 coarse steps x 1/2/4 ranks, 12 full-field runs and cross-rank bitwise comparisons.",
+    "final_scope_adjustment": "After limiting candidate-list lifetime to fragment generation, both backends rebuilt. The final CPU binary completed D48 in 9.04 s and its 1532-file package was byte-identical both to the prior candidate package and to the exact T33 package consumed by the passing T34 matrix."
+  },
+  "assessment": "The candidate lists remove an O(triangles x owned boxes) full-surface scan and keep each box's triangle order. D48 output is byte-identical within each backend; D192 time and rank-local memory remain in the prior range. This measurement does not establish an end-to-end speedup.",
+  "limits": [
+    "The full input triangle surface is still replicated on every rank.",
+    "Candidate lists cover only Surfel clipping; convex fluid voxel moments still use the complete prepared surface.",
+    "V13 source fragments and outgoing bytes still accumulate until assembly/exchange; peak host memory is not strictly bounded for arbitrarily large rank-local geometry.",
+    "No multi-node shared-file-system run or Re=250 physical acceptance was performed."
+  ]
+}

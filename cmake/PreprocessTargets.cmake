@@ -15,6 +15,7 @@ if (LBM_BUILD_PREPROCESS)
         Source/Preprocess/UniformCase.cpp
         Source/Preprocess/SurfelGeometry.cpp
         Source/Preprocess/SurfelGeneration.cpp
+        Source/Preprocess/SurfaceBoxCandidates.cpp
         Source/Preprocess/SurfelPlan.cpp
         Source/Preprocess/SurfelFluidCells.cpp
         Source/Preprocess/SurfelPackageWriter.cpp
