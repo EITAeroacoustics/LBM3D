@@ -184,6 +184,57 @@ def main() -> None:
         if invalid_result.returncode == 0 or invalid_package.exists():
             raise ValueError("Preprocessing accepted a nonfinite initial field")
         report["negative_cases"]["invalid_initial_field"] = "passed"
+        open_inputs = Path(temporary) / "open_inputs"
+        open_inputs.write_text(
+            (HERE / "inputs_smoke_64")
+            .read_text()
+            .replace("geometry.is_periodic = 1 1 1", "geometry.is_periodic = 0 1 1")
+        )
+        for name, settings, message in (
+            (
+                "invalid_inlet_velocity",
+                ("case.boundary_x=inlet_outlet", "case.ux=0.4"),
+                "Open-boundary inlet velocity and outlet density must be finite",
+            ),
+            (
+                "invalid_outlet_density",
+                ("case.boundary_x=inlet_outlet", "case.outlet_rho=-1"),
+                "Open-boundary inlet velocity and outlet density must be finite",
+            ),
+            (
+                "open_boundary_force",
+                ("case.boundary_x=inlet_outlet", "case.force_x=1"),
+                "open boundaries require zero force",
+            ),
+            (
+                "boundary_geometry_mismatch",
+                (),
+                "Case boundary must match geometry.is_periodic",
+            ),
+        ):
+            rejected_package = Path(temporary) / name
+            log_path = args.run_root / f"{name}.log"
+            with log_path.open("w") as log:
+                rejected = subprocess.run(
+                    [
+                        str(args.preprocess),
+                        str(open_inputs),
+                        "case.kind=uniform",
+                        *settings,
+                        f"package.path={rejected_package}",
+                    ],
+                    env=preprocess_env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
+            if (
+                rejected.returncode == 0
+                or rejected_package.exists()
+                or message not in log_path.read_text()
+            ):
+                raise ValueError(f"Preprocessing accepted {name}: {log_path}")
+            report["negative_cases"][name] = "passed"
         (package / "Complete").unlink()
         with (args.run_root / "incomplete_package.log").open("w") as log:
             incomplete_result = subprocess.run(

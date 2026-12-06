@@ -10,6 +10,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -217,8 +218,43 @@ static void WriteCasePackageImpl(
     std::vector<SurfelBoxData> const* local_surfels,
     unsigned surfel_write_threads) {
   bool const open_boundary =
-      boundary.lo[0] == BoundaryCondition::VelocityInlet ||
+      boundary.lo[0] == BoundaryCondition::VelocityInlet &&
       boundary.hi[0] == BoundaryCondition::PressureOutlet;
+  for (int d = 0; d < 3; ++d) {
+    bool const periodic = boundary.lo[d] == BoundaryCondition::Periodic &&
+                          boundary.hi[d] == BoundaryCondition::Periodic;
+    bool const walls = boundary.lo[d] == BoundaryCondition::NoSlipWall &&
+                       boundary.hi[d] == BoundaryCondition::NoSlipWall;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        periodic == geom.isPeriodic(d) &&
+            (periodic || walls || (d == 0 && open_boundary)) &&
+            (!open_boundary || d == 0 || periodic),
+        "Single-level boundary must pair periodic faces or no-slip walls, "
+        "or use x-low velocity inlet and x-high pressure outlet with "
+        "periodic y/z; geometry.is_periodic must match.");
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(uniform_body_force.x) &&
+          std::isfinite(uniform_body_force.y) &&
+          std::isfinite(uniform_body_force.z) &&
+          (!open_boundary ||
+           (uniform_body_force.x == 0.0 && uniform_body_force.y == 0.0 &&
+            uniform_body_force.z == 0.0)),
+      "Single-level body force must be finite; open boundaries require "
+      "zero force.");
+  if (open_boundary) {
+    auto const& velocity = boundary.inlet_velocity;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::isfinite(velocity[0]) && std::isfinite(velocity[1]) &&
+            std::isfinite(velocity[2]) &&
+            velocity[0] * velocity[0] + velocity[1] * velocity[1] +
+                    velocity[2] * velocity[2] <
+                0.09 &&
+            std::isfinite(boundary.outlet_density) &&
+            boundary.outlet_density > 0.0,
+        "Open-boundary inlet velocity and outlet density must be finite, "
+        "with |u|<0.3 and rho>0.");
+  }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       SpongeWidthsFit(boundary, geom.Domain().length(0), open_boundary) &&
           boundary.inlet_sponge_width_cells ==

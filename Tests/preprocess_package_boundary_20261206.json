@@ -1,0 +1,9 @@
+{
+  "purpose": "Reject unsupported single-level boundary and force settings before publishing a case package",
+  "change": "CaseIO validates boundary pairing, geometry periodicity, open-boundary parameters and uniform force at the package-writing boundary",
+  "preprocess": "CPU MPI/OpenMP build passed",
+  "solver": "CUDA/MPI build passed",
+  "T15_case_package": "passed: 9 runs and 8 negative inputs; /tmp/lbm3d-t15-package-boundary-final-20261206/result.json",
+  "T24_open_boundary": "passed: 29 small runs on 1, 2 and 4 ranks; /tmp/lbm3d-t24-package-physics-20261206/result.json",
+  "scope": "Validation and case package tests only; no larger-scale performance or physical-accuracy run"
+}
