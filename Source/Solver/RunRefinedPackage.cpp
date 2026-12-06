@@ -1,6 +1,5 @@
 #include "RunRefinedPackage.H"
 
-#include "CompositeMetrics.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
@@ -143,8 +142,7 @@ void RunRefinedPackage(std::string const& directory,
       missing_volume = surfel_correction->MissingFluidVolume();
     }
     double const fluid_mass =
-        ComputeCompositeMoments(level_solvers, driver.CoveredRegions()).mass -
-        missing_mass;
+        diagnostics.CompositeMassAtStep(driver.Level(0).Step()) - missing_mass;
     double const fluid_volume = base_volume - missing_volume;
     amrex::Print() << std::setprecision(17) << label
                    << " step=" << driver.Level(0).Step()

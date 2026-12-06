@@ -244,6 +244,7 @@ void RunDiagnostics::PrintCompositeMetrics(
     std::vector<amrex::BoxArray> const& covered_regions) {
   auto const moments = ComputeCompositeMoments(levels, covered_regions);
   int const step = levels.front()->Step();
+  m_last_composite_mass = moments.mass;
   amrex::Print() << std::setprecision(17)
                  << "LBM_COMPOSITE_METRICS step=" << step
                  << " levels=" << levels.size() << " mass=" << moments.mass
@@ -251,6 +252,13 @@ void RunDiagnostics::PrintCompositeMetrics(
                  << moments.momentum[1] << ',' << moments.momentum[2]
                  << " kinetic=" << moments.kinetic_energy << '\n';
   m_last_metrics_step = step;
+}
+
+double RunDiagnostics::CompositeMassAtStep(int step) const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_last_metrics_step == step && m_last_composite_mass.has_value(),
+      "Composite mass must be read after this step's metrics are computed.");
+  return *m_last_composite_mass;
 }
 
 } // namespace lbm3d

@@ -5,6 +5,7 @@
 #include <AMReX_Geometry.H>
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,8 @@ public:
                  std::vector<amrex::BoxArray> const& covered_regions);
   void Finish(std::vector<LBM3D const*> const& levels,
               std::vector<amrex::BoxArray> const& covered_regions);
+  // Available after the composite metrics for this step have been printed.
+  double CompositeMassAtStep(int step) const;
 
 private:
   void RecordTiming(int step, bool refined);
@@ -60,6 +63,7 @@ private:
   std::string m_sample_points_input;
   std::string m_sample_points_output;
   int m_last_metrics_step = -1;
+  std::optional<double> m_last_composite_mass;
   double m_measured_start = 0.0;
   bool m_timing_completed = false;
 };
