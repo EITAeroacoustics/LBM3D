@@ -1,13 +1,15 @@
 #ifndef LBM3D_RUN_DIAGNOSTICS_H_
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
-#include <AMReX_BoxArray.H>
-#include <AMReX_Geometry.H>
-
 #include <array>
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace amrex {
+class BoxArray;
+class Geometry;
+} // namespace amrex
 
 namespace lbm3d {
 

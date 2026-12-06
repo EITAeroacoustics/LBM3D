@@ -3,9 +3,6 @@
 
 namespace lbm3d {
 class LBM3D;
-}
-
-namespace lbm3d {
 
 void PrintStateSummary(LBM3D const& solver);
 

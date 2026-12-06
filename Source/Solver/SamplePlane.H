@@ -1,10 +1,12 @@
 #ifndef LBM3D_SAMPLE_PLANE_H_
 #define LBM3D_SAMPLE_PLANE_H_
 
-#include <AMReX_BoxArray.H>
-
 #include <string>
 #include <vector>
+
+namespace amrex {
+class BoxArray;
+} // namespace amrex
 
 namespace lbm3d {
 class LBM3D;

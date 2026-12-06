@@ -1,10 +1,12 @@
 #ifndef LBM3D_SAMPLE_POINTS_H_
 #define LBM3D_SAMPLE_POINTS_H_
 
-#include <AMReX_Geometry.H>
-
 #include <string>
 #include <vector>
+
+namespace amrex {
+class Geometry;
+} // namespace amrex
 
 namespace lbm3d {
 

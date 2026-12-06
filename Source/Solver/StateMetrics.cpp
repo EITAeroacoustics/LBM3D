@@ -6,6 +6,7 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_BoxArray.H>
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelContext.H>

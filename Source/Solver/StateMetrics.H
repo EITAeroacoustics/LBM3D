@@ -1,13 +1,12 @@
 #ifndef LBM3D_STATE_METRICS_H_
 #define LBM3D_STATE_METRICS_H_
 
-#include <AMReX_BoxArray.H>
+namespace amrex {
+class BoxArray;
+} // namespace amrex
 
 namespace lbm3d {
 class LBM3D;
-}
-
-namespace lbm3d {
 
 // Mean values use the level's valid cells, which may cover only part of its
 // geometry domain. Composite physical metrics use ComputeCompositeMoments.

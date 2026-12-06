@@ -6,6 +6,7 @@
 
 #include <AMReX.H>
 #include <AMReX_Box.H>
+#include <AMReX_BoxArray.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuContainers.H>

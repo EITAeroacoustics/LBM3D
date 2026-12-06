@@ -14,6 +14,8 @@
 #include <LBM3D.H>
 
 #include <AMReX.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
