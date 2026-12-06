@@ -1,9 +1,7 @@
-#include <Collision.H>
 #include <D3Q19.H>
 #include <Distribution.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
-#include <Moments.H>
 
 #include <AMReX.H>
 #include <AMReX_AmrMesh.H>
@@ -55,6 +53,66 @@ Stencil MakeStencil() {
   return stencil;
 }
 
+AMREX_GPU_DEVICE lbm3d::MacroscopicState InitialMacro(int i, int j,
+                                                      int k) noexcept {
+  amrex::Real const rho =
+      1.0 + 0.002 * (i - 3) + 0.001 * (j - 3) - 0.0015 * (k - 3);
+  amrex::Real const ux = 0.012 * (j - 3) / side;
+  amrex::Real const uy = -0.01 * (k - 3) / side;
+  amrex::Real const uz = 0.008 * (i - 3) / side;
+  return {rho, ux, uy, uz};
+}
+
+AMREX_GPU_DEVICE amrex::Real
+ReferenceEquilibrium(amrex::Real weight, int cx, int cy, int cz,
+                     lbm3d::MacroscopicState macro) noexcept {
+  amrex::Real const cu = cx * macro.ux + cy * macro.uy + cz * macro.uz;
+  amrex::Real const speed_squared =
+      macro.ux * macro.ux + macro.uy * macro.uy + macro.uz * macro.uz;
+  return weight * macro.rho *
+         (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * speed_squared);
+}
+
+AMREX_GPU_DEVICE amrex::Real ReferenceDecode(lbm3d::Population stored,
+                                             amrex::Real weight) noexcept {
+#if LBM_DISTRIBUTION_FP32
+  return static_cast<amrex::Real>(stored) + weight;
+#else
+  (void)weight;
+  return stored;
+#endif
+}
+
+AMREX_GPU_DEVICE lbm3d::Population
+ReferenceEncode(amrex::Real physical, amrex::Real weight) noexcept {
+#if LBM_DISTRIBUTION_FP32
+  return static_cast<lbm3d::Population>(physical - weight);
+#else
+  (void)weight;
+  return physical;
+#endif
+}
+
+void InitializeReference(lbm3d::DistributionFab& field,
+                         Stencil const& stencil) {
+  auto const weights = stencil.weights;
+  auto const cx = stencil.cx;
+  auto const cy = stencil.cy;
+  auto const cz = stencil.cz;
+  for (amrex::MFIter mfi(field, false); mfi.isValid(); ++mfi) {
+    auto const output = field[mfi].array();
+    amrex::ParallelFor(
+        mfi.validbox(), directions,
+        [=] AMREX_GPU_DEVICE(int i, int j, int k, int q) noexcept {
+          auto const macro = InitialMacro(i, j, k);
+          amrex::Real const equilibrium =
+              ReferenceEquilibrium(weights[q], cx[q], cy[q], cz[q], macro);
+          output(i, j, k, q) = ReferenceEncode(equilibrium, weights[q]);
+        });
+  }
+  amrex::Gpu::streamSynchronize();
+}
+
 void AdvanceReference(lbm3d::DistributionFab const& current,
                       lbm3d::DistributionFab& next, amrex::Real tau,
                       Stencil const& stencil) {
@@ -62,7 +120,6 @@ void AdvanceReference(lbm3d::DistributionFab const& current,
   auto const cx = stencil.cx;
   auto const cy = stencil.cy;
   auto const cz = stencil.cz;
-  amrex::GpuArray<amrex::Real, 3> const zero_force{};
   for (amrex::MFIter mfi(next, false); mfi.isValid(); ++mfi) {
     auto const old = current[mfi].const_array();
     auto const output = next[mfi].array();
@@ -76,14 +133,25 @@ void AdvanceReference(lbm3d::DistributionFab const& current,
           int const sz = (k - cz[q] + side) % side;
           amrex::Real incoming[directions];
           for (int p = 0; p < directions; ++p) {
-            incoming[p] =
-                lbm3d::DecodePopulation(old(sx, sy, sz, p), weights[p]);
+            incoming[p] = ReferenceDecode(old(sx, sy, sz, p), weights[p]);
           }
-          auto const moments = lbm3d::ComputeMoments(incoming, cx, cy, cz);
-          auto const collided = lbm3d::PostCollisionPopulation<false>(
-              incoming[q], weights[q], cx[q], cy[q], cz[q], moments, tau,
-              zero_force);
-          output(i, j, k, q) = lbm3d::EncodePopulation(collided, weights[q]);
+          amrex::Real rho = 0.0;
+          amrex::Real mx = 0.0;
+          amrex::Real my = 0.0;
+          amrex::Real mz = 0.0;
+          for (int p = 0; p < directions; ++p) {
+            rho += incoming[p];
+            mx += cx[p] * incoming[p];
+            my += cy[p] * incoming[p];
+            mz += cz[p] * incoming[p];
+          }
+          lbm3d::MacroscopicState const macro{rho, mx / rho, my / rho,
+                                              mz / rho};
+          amrex::Real const equilibrium =
+              ReferenceEquilibrium(weights[q], cx[q], cy[q], cz[q], macro);
+          amrex::Real const collided =
+              incoming[q] - (incoming[q] - equilibrium) / tau;
+          output(i, j, k, q) = ReferenceEncode(collided, weights[q]);
         });
   }
   amrex::Gpu::streamSynchronize();
@@ -133,12 +201,7 @@ lbm3d::CaseDefinition MakeCase() {
   lbm3d::CaseDefinition definition;
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
     writer.Fill([] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      amrex::Real const rho =
-          1.0 + 0.002 * (i - 3) + 0.001 * (j - 3) - 0.0015 * (k - 3);
-      amrex::Real const ux = 0.012 * (j - 3) / side;
-      amrex::Real const uy = -0.01 * (k - 3) / side;
-      amrex::Real const uz = 0.008 * (i - 3) / side;
-      return lbm3d::MacroscopicState{rho, ux, uy, uz};
+      return InitialMacro(i, j, k);
     });
   };
   return definition;
@@ -170,11 +233,10 @@ int main(int argc, char* argv[]) {
 
     lbm3d::DistributionFab first(boxes, mapping, directions, 0);
     lbm3d::DistributionFab second(boxes, mapping, directions, 0);
-    first.ParallelCopy(solver.DistributionState(), 0, 0, directions, 0, 0);
-    amrex::Gpu::streamSynchronize();
     auto* current = &first;
     auto* next = &second;
     Stencil const stencil = MakeStencil();
+    InitializeReference(*current, stencil);
     CheckReference(solver, *current, stencil);
     for (int step = 1; step <= final_step; ++step) {
       solver.AdvanceOneStep();

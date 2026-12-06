@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "test": "lbm3d_aa_double_buffer_contract",
+  "grid": [8, 8, 8],
+  "steps": 1000,
+  "storage": "FP32 rest-equilibrium deviation",
+  "arithmetic": "FP64",
+  "ranks": 1,
+  "binary_sha256": "a9012f9919c75a19e02d237a1928fda058e881151c8103809bd948835168f428",
+  "log_sha256": "02031c13309d4a4b9d65caadf51c12443a5ad4e51fec2ca5e17e06f46f68a039",
+  "remote_log": "/tmp/lbm3d-aa-independent-20261207.log",
+  "checkpoint_mismatches": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "10": 0,
+    "100": 0,
+    "1000": 0
+  },
+  "scope": "Independent initialization, rest-deviation encoding, macroscopic moments and BGK collision in a canonical double-buffer reference, compared bitwise with the production AA solver on one periodic GPU rank. D3Q19 stencil constants are shared."
+}
