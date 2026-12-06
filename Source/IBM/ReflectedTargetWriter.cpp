@@ -32,13 +32,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     cell_indices.emplace(sample_cells[index], static_cast<int>(index));
   }
   std::map<std::pair<int, int>, int> implicit_indices;
-  std::vector<int> local_box_for_global(boxes.size(), -1);
-  auto const& local_indices = distribution.IndexArray();
-  for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
-       ++local_box) {
-    local_box_for_global[local_indices[local_box]] = local_box;
-  }
-  std::vector<std::vector<SlotJob>> by_box(boxes.size());
+  std::map<int, std::vector<SlotJob>> by_box;
   for (auto const& row : rows.Rows()) {
     if (row.target_volume == 0.0) {
       continue;
@@ -54,7 +48,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
         "Reflected target row must own one valid AA slot and route range.");
     SlotJob job;
     job.slot_cell = row.slot_cell;
-    job.local_box = local_box_for_global[intersections.front().first];
+    job.local_box = distribution.localindex(intersections.front().first);
     job.slot_component = row.slot_component;
     job.first_route = row.first_route;
     job.end_route = row.end_route;
@@ -76,8 +70,9 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     by_box[intersections.front().first].push_back(job);
   }
   std::vector<SlotJob> ordered;
-  for (std::size_t box = 0; box < boxes.size(); ++box) {
-    ordered.insert(ordered.end(), by_box[box].begin(), by_box[box].end());
+  for (auto const& entry : by_box) {
+    auto const& jobs = entry.second;
+    ordered.insert(ordered.end(), jobs.begin(), jobs.end());
   }
   m_jobs.resize(ordered.size());
   m_route_masses.resize(route_count);

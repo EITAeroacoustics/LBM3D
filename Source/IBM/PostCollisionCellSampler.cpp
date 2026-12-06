@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <type_traits>
 #include <utility>
 
@@ -40,7 +41,7 @@ PostCollisionCellSampler::PostCollisionCellSampler(
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<std::vector<std::size_t>> by_box(boxes.size());
+  std::map<int, std::vector<std::size_t>> by_box;
   for (std::size_t index = 0; index < m_cells.size(); ++index) {
     auto const& cell = m_cells[index];
     amrex::IntVect const coordinate(AMREX_D_DECL(cell[0], cell[1], cell[2]));
@@ -53,21 +54,16 @@ PostCollisionCellSampler::PostCollisionCellSampler(
     by_box[intersections.front().first].push_back(index);
   }
 
-  std::vector<int> local_box_for_global(boxes.size(), -1);
-  auto const& local_indices = distribution.IndexArray();
-  for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
-       ++local_box) {
-    local_box_for_global[local_indices[local_box]] = local_box;
-  }
   std::vector<std::array<int, 3>> ordered;
   std::vector<int> ordered_local_boxes;
   ordered.reserve(m_cells.size());
   ordered_local_boxes.reserve(m_cells.size());
   m_sorted_positions.reserve(m_cells.size());
-  for (std::size_t box = 0; box < boxes.size(); ++box) {
-    for (std::size_t index : by_box[box]) {
+  for (auto const& [box, cell_indices] : by_box) {
+    int const local_box = distribution.localindex(box);
+    for (std::size_t index : cell_indices) {
       ordered.push_back(m_cells[index]);
-      ordered_local_boxes.push_back(local_box_for_global[box]);
+      ordered_local_boxes.push_back(local_box);
       m_sorted_positions.push_back(index);
     }
   }

@@ -1,0 +1,13 @@
+{
+  "change": "Build postcollision sample and reflected target plans only for boxes used on the local MPI rank; preserve ascending global box order.",
+  "gpu_workstation": "10.32.2.11, AMReX 26.11, CUDA/MPI, FP32 rest-deviation storage",
+  "checks": {
+    "build": "lbm3d, lbm3d_post_collision_cell_sampler_contract, lbm3d_reflected_population_gpu_contract, lbm3d_refined_surfel_contract passed",
+    "postcollision_sampler": "4-rank GPU contract passed",
+    "reflected_population_gpu": "4-rank GPU contract passed",
+    "v13_small_sphere": "T34_sparse_sphere_bits.py passed: 0/1/2/10 coarse steps x 1/2/4 ranks, all 12 full-field checks",
+    "prior_result_comparison": "All 12 full-field and per-level SHA-256 hashes matched the prior V13 small-sphere result. Maximum absolute ledger difference was 2.541098841762901e-21."
+  },
+  "scope": "Index-plan host allocations only; no collision, transport, AA, or floating-point operation changed.",
+  "performance": "Not measured; this change reduces plan memory from all global boxes to boxes used by local requests."
+}
