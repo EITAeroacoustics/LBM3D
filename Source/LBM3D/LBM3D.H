@@ -80,6 +80,8 @@ private:
   void AdvanceAA(PopulationStepCorrection* correction, bool old_step_even);
   void ValidateInitialState() const;
   void DefineState();
+  // Refill ghost values after a friend modifies completed AA storage.
+  void FillCurrentHalo();
   void BuildAACellGroups();
   void BuildAARegionGroups(int interior_stream_count);
 

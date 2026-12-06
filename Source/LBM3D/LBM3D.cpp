@@ -117,6 +117,11 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
 
 LBM3D::~LBM3D() = default;
 
+void LBM3D::FillCurrentHalo() {
+  m_halo_exchange->BeginFill();
+  m_halo_exchange->Finish();
+}
+
 PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before reading its state.");

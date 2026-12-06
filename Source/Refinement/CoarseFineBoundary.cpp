@@ -2,7 +2,6 @@
 #include "VolumetricTransfer.H"
 
 #include <Distribution.H>
-#include <HaloExchange.H>
 
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
@@ -672,8 +671,7 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
           }
         });
     Gpu::streamSynchronize();
-    m_coarse.m_halo_exchange->BeginFill();
-    m_coarse.m_halo_exchange->Finish();
+    m_coarse.FillCurrentHalo();
   }
 }
 
