@@ -4,11 +4,16 @@
 #include "SurfelGather.H"
 
 #include <Distribution.H>
-#include <PhysicalPopulations.H>
 
 #include <AMReX_GpuContainers.H>
 
 #include <vector>
+
+namespace lbm3d {
+
+class PhysicalPopulationReader;
+
+} // namespace lbm3d
 
 namespace lbm3d::ibm {
 
