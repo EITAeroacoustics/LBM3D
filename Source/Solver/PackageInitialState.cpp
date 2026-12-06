@@ -1,0 +1,34 @@
+#include "PackageInitialState.H"
+
+#include <CasePackage.H>
+#include <GridLayout.H>
+#include <InitialStateWriter.H>
+
+#include <AMReX_Arena.H>
+#include <AMReX_MultiFab.H>
+
+namespace lbm3d {
+
+CaseDefinition MakePackageCaseDefinition(LoadedCasePackage const& package,
+                                         std::string const& directory,
+                                         int level, GridLayout const& layout) {
+  CaseDefinition definition;
+  definition.boundary = package.boundary;
+  if (level > 0) {
+    // Sponge widths are specified in L0 cells and apply only on L0.
+    definition.boundary.inlet_sponge_width_cells = 0;
+    definition.boundary.outlet_sponge_width_cells = 0;
+  }
+  definition.uniform_body_force = package.uniform_body_force;
+  definition.initial_condition = [directory, level, boxes = layout.boxes,
+                                  mapping = layout.mapping](
+                                     InitialStateWriter& writer) {
+    amrex::MultiFab macros(boxes, mapping, 4, 0,
+                           amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
+    ReadLevelInitialMacros(directory, level, macros);
+    writer.FillFromMacroField(macros);
+  };
+  return definition;
+}
+
+} // namespace lbm3d

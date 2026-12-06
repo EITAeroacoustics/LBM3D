@@ -126,6 +126,7 @@ setup_target_for_cuda_compilation(lbm3d_ibm)
 add_executable(lbm3d
     Source/Solver/run.cpp
     Source/Solver/RunRefinedPackage.cpp
+    Source/Solver/PackageInitialState.cpp
     Source/Solver/RunDiagnostics.cpp
     Source/Solver/SolverInput.cpp
     Source/Solver/SamplePlane.cpp

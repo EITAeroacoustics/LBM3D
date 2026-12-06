@@ -1,6 +1,7 @@
 #include "RunRefinedPackage.H"
 
 #include "CompositeMetrics.H"
+#include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
 #include "SurfelRunChecks.H"
@@ -8,13 +9,11 @@
 #include <CasePackage.H>
 #include <CompositeFluidVolumeCorrection.H>
 #include <Driver.H>
-#include <InitialStateWriter.H>
 #include <PhysicalPopulations.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>
 #include <SurfelCorrection.H>
 
-#include <AMReX_Arena.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -27,33 +26,6 @@
 #include <vector>
 
 namespace lbm3d {
-
-namespace {
-
-CaseDefinition MakeCaseDefinition(LoadedCasePackage const& package,
-                                  std::string const& directory, int level,
-                                  GridLayout const& layout) {
-  CaseDefinition definition;
-  definition.boundary = package.boundary;
-  if (level > 0) {
-    // Every fine patch is inset from the physical x faces. Keep the sponge
-    // only on L0, where its width is specified in coarse cells.
-    definition.boundary.inlet_sponge_width_cells = 0;
-    definition.boundary.outlet_sponge_width_cells = 0;
-  }
-  definition.uniform_body_force = package.uniform_body_force;
-  definition.initial_condition = [directory, level, boxes = layout.boxes,
-                                  mapping = layout.mapping](
-                                     InitialStateWriter& writer) {
-    amrex::MultiFab macros(boxes, mapping, 4, 0,
-                           amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
-    ReadLevelInitialMacros(directory, level, macros);
-    writer.FillFromMacroField(macros);
-  };
-  return definition;
-}
-
-} // namespace
 
 void RunRefinedPackage(std::string const& directory,
                        LoadedCasePackage const& package, bool mapping_detail) {
@@ -79,7 +51,7 @@ void RunRefinedPackage(std::string const& directory,
                       SelectLevelMapping(package, level, mapping_detail),
                       level == 0};
     definitions.push_back(
-        MakeCaseDefinition(package, directory, level, layout));
+        MakePackageCaseDefinition(package, directory, level, layout));
     geometries.push_back(LevelGeometry(package, level));
     layouts.push_back(std::move(layout));
     if (level > 0) {

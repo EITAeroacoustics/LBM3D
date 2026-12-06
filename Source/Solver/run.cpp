@@ -1,4 +1,5 @@
 #include "CasePackage.H"
+#include "PackageInitialState.H"
 #include "RunRefinedPackage.H"
 #include "RunDiagnostics.H"
 #include "SurfelRunChecks.H"
@@ -6,12 +7,10 @@
 #include <SurfelPackage.H>
 
 #include <Driver.H>
-#include <InitialStateWriter.H>
 #include <SolverInput.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
-#include <AMReX_Arena.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -62,18 +61,8 @@ int main(int argc, char* argv[]) {
       amrex::AmrInfo mesh_info;
       mesh_info.blocking_factor = {package.blocking_factor};
       mesh_info.max_grid_size = {package.max_grid_size};
-      lbm3d::CaseDefinition definition;
-      definition.boundary = package.boundary;
-      definition.uniform_body_force = package.uniform_body_force;
-      definition.initial_condition =
-          [directory, boxes = layout.boxes,
-           mapping = layout.mapping](lbm3d::InitialStateWriter& writer) {
-            amrex::MultiFab initial_macros(
-                boxes, mapping, 4, 0,
-                amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
-            lbm3d::ReadInitialMacros(directory, initial_macros);
-            writer.FillFromMacroField(initial_macros);
-          };
+      auto definition =
+          lbm3d::MakePackageCaseDefinition(package, directory, 0, layout);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !diagnostics.Timing() || load_interval == 0 ||
               load_interval > lbm3d::RunDiagnostics::timing_end_step,
