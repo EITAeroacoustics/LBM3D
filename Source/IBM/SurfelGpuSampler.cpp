@@ -2,12 +2,15 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_BoxArray.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace lbm3d::ibm {
 namespace {
@@ -51,10 +54,11 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
   auto const& mapping = distribution.DistributionMap();
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::vector<std::vector<int>> by_box(boxes.size());
+  std::vector<std::pair<int, amrex::Box>> intersections;
   for (int request = 0; request < requests.size(); ++request) {
     auto const& cell = requests[request].source_cell;
     amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-    auto const intersections = boxes.intersections(amrex::Box(index, index));
+    boxes.intersections(amrex::Box(index, index), intersections);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         intersections.size() == 1 &&
             mapping[intersections.front().first] == rank,
