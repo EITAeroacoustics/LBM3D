@@ -16,6 +16,7 @@
 
 #include <mpi.h>
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <iomanip>
@@ -119,107 +120,10 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
   int const n0 = fine_domain.length(d0);
   int const n1 = fine_domain.length(d1);
   std::size_t const points = static_cast<std::size_t>(n0) * n1;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      4 * points <= static_cast<std::size_t>(std::numeric_limits<int>::max()),
-      "Composite sample plane exceeds the MPI count limit.");
-
-  std::vector<amrex::Real> host_values(4 * points, 0.0);
-  std::vector<int> host_levels(points, 0);
-  std::vector<int> host_owners(points, 0);
-  amrex::Gpu::DeviceVector<amrex::Real> device_values(host_values.size());
-  amrex::Gpu::DeviceVector<int> device_levels(points);
-  amrex::Gpu::DeviceVector<int> device_owners(points);
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_values.begin(),
-                   host_values.end(), device_values.begin());
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_levels.begin(),
-                   host_levels.end(), device_levels.begin());
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_owners.begin(),
-                   host_owners.end(), device_owners.begin());
-  amrex::Gpu::streamSynchronizeAll();
-  auto* values = device_values.data();
-  auto* resolution = device_levels.data();
-  auto* owners = device_owners.data();
-
-  int const finest_level = static_cast<int>(levels.size()) - 1;
-  for (int level = 0; level < levels.size(); ++level) {
-    auto const& solver = *levels[level];
-    auto const& domain = solver.DomainGeometry().Domain();
-    auto const& distribution = solver.DistributionState();
-    int const ratio = 1 << (finest_level - level);
-    int const plane_index = domain.smallEnd(axis) +
-                            (cell_index - fine_domain.smallEnd(axis)) / ratio;
-    auto const physical = solver.MakePhysicalPopulationReader();
-    amrex::IntVect const domain_lo = domain.smallEnd();
-    for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-      amrex::Box slice = mfi.validbox();
-      if (plane_index < slice.smallEnd(axis) ||
-          plane_index > slice.bigEnd(axis)) {
-        continue;
-      }
-      slice.setSmall(axis, plane_index);
-      slice.setBig(axis, plane_index);
-      auto const field = distribution[mfi].const_array();
-      amrex::BoxList visible;
-      if (level < covered_regions.size()) {
-        covered_regions[level].complementIn(visible, slice);
-      } else {
-        visible.push_back(slice);
-      }
-      for (amrex::Box const& cells : visible) {
-        amrex::ParallelFor(
-            cells, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-              int const cell[3] = {i, j, k};
-              auto const macro = physical.ReadMoments(field, i, j, k);
-              int const first0 = (cell[d0] - domain_lo[d0]) * ratio;
-              int const first1 = (cell[d1] - domain_lo[d1]) * ratio;
-              for (int b = 0; b < ratio; ++b) {
-                for (int a = 0; a < ratio; ++a) {
-                  std::size_t const pixel =
-                      first0 + a + static_cast<std::size_t>(n0) * (first1 + b);
-                  values[pixel] = macro.rho;
-                  values[points + pixel] = macro.ux;
-                  values[2 * points + pixel] = macro.uy;
-                  values[3 * points + pixel] = macro.uz;
-                  resolution[pixel] = level;
-                  owners[pixel] = 1;
-                }
-              }
-            });
-      }
-    }
-    amrex::Gpu::streamSynchronizeAll();
-  }
-  amrex::Gpu::streamSynchronizeAll();
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
-                   device_values.end(), host_values.begin());
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_levels.begin(),
-                   device_levels.end(), host_levels.begin());
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_owners.begin(),
-                   device_owners.end(), host_owners.begin());
-  amrex::Gpu::streamSynchronizeAll();
 
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   int rank = -1;
   BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
-  BL_MPI_REQUIRE(
-      MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host_values.data(),
-                 host_values.data(), static_cast<int>(host_values.size()),
-                 amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
-                 MPI_SUM, 0, comm));
-  BL_MPI_REQUIRE(MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host_levels.data(),
-                            host_levels.data(), static_cast<int>(points),
-                            MPI_INT, MPI_SUM, 0, comm));
-  BL_MPI_REQUIRE(MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host_owners.data(),
-                            host_owners.data(), static_cast<int>(points),
-                            MPI_INT, MPI_SUM, 0, comm));
-  if (rank != 0) {
-    return;
-  }
-  for (int count : host_owners) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        count == 1, "Composite sample plane has a missing or duplicate cell.");
-  }
-
   std::array<int, 3> dimensions{fine_domain.length(0), fine_domain.length(1),
                                 fine_domain.length(2)};
   dimensions[axis] = 1;
@@ -229,33 +133,170 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
                 (d == axis ? cell_index - fine_domain.smallEnd(d) + 0.5 : 0.5) *
                     fine_geometry.CellSize(d);
   }
-  std::ofstream output(path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Cannot write the composite sample plane.");
-  output << "# vtk DataFile Version 3.0\n"
-         << "LBM3D composite macroscopic plane\n"
-         << "ASCII\nDATASET STRUCTURED_POINTS\n"
-         << std::setprecision(17) << "DIMENSIONS " << dimensions[0] << ' '
-         << dimensions[1] << ' ' << dimensions[2] << "\nORIGIN " << origin[0]
-         << ' ' << origin[1] << ' ' << origin[2] << "\nSPACING "
-         << fine_geometry.CellSize(0) << ' ' << fine_geometry.CellSize(1) << ' '
-         << fine_geometry.CellSize(2) << "\nPOINT_DATA " << points
-         << "\nSCALARS rho double 1\nLOOKUP_TABLE default\n";
-  for (std::size_t pixel = 0; pixel < points; ++pixel) {
-    output << host_values[pixel] << '\n';
+  std::ofstream output;
+  if (rank == 0) {
+    output.open(path);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        output.good(), "Cannot write the composite sample plane.");
+    output << "# vtk DataFile Version 3.0\n"
+           << "LBM3D composite macroscopic plane\n"
+           << "ASCII\nDATASET STRUCTURED_POINTS\n"
+           << std::setprecision(17) << "DIMENSIONS " << dimensions[0] << ' '
+           << dimensions[1] << ' ' << dimensions[2] << "\nORIGIN " << origin[0]
+           << ' ' << origin[1] << ' ' << origin[2] << "\nSPACING "
+           << fine_geometry.CellSize(0) << ' ' << fine_geometry.CellSize(1)
+           << ' ' << fine_geometry.CellSize(2) << "\nPOINT_DATA " << points
+           << "\n";
   }
-  output << "VECTORS velocity double\n";
-  for (std::size_t pixel = 0; pixel < points; ++pixel) {
-    output << host_values[points + pixel] << ' '
-           << host_values[2 * points + pixel] << ' '
-           << host_values[3 * points + pixel] << '\n';
-  }
-  output << "SCALARS refinement_level int 1\nLOOKUP_TABLE default\n";
-  for (int level : host_levels) {
-    output << level << '\n';
-  }
+
+  // Stream rows to bound each rank's staging memory by plane width rather
+  // than the full finest-level cross section. VTK groups scalar and vector
+  // arrays, so generate the same chunks once for each output array.
+  constexpr int rows_per_chunk = 64;
+  std::size_t const capacity =
+      static_cast<std::size_t>(n0) * std::min(n1, rows_per_chunk);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      output.good(), "Failed to write the composite sample plane.");
+      capacity <= static_cast<std::size_t>(std::numeric_limits<int>::max() / 4),
+      "Composite sample plane row chunk exceeds the MPI count limit.");
+  std::vector<amrex::Real> host_values(4 * capacity);
+  std::vector<int> host_levels(capacity);
+  std::vector<int> host_owners(capacity);
+  amrex::Gpu::DeviceVector<amrex::Real> device_values(host_values.size());
+  amrex::Gpu::DeviceVector<int> device_levels(capacity);
+  amrex::Gpu::DeviceVector<int> device_owners(capacity);
+  int const finest_level = static_cast<int>(levels.size()) - 1;
+  for (int component = 0; component < 3; ++component) {
+    if (rank == 0) {
+      output << (component == 0 ? "SCALARS rho double 1\nLOOKUP_TABLE default\n"
+                 : component == 1
+                     ? "VECTORS velocity double\n"
+                     : "SCALARS refinement_level int 1\nLOOKUP_TABLE "
+                       "default\n");
+    }
+    for (int row_begin = 0; row_begin < n1; row_begin += rows_per_chunk) {
+      int const row_end = std::min(n1, row_begin + rows_per_chunk);
+      std::size_t const chunk_points =
+          static_cast<std::size_t>(n0) * (row_end - row_begin);
+      std::fill_n(host_values.begin(), 4 * chunk_points, amrex::Real(0.0));
+      std::fill_n(host_levels.begin(), chunk_points, 0);
+      std::fill_n(host_owners.begin(), chunk_points, 0);
+      amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_values.begin(),
+                       host_values.begin() + 4 * chunk_points,
+                       device_values.begin());
+      amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_levels.begin(),
+                       host_levels.begin() + chunk_points,
+                       device_levels.begin());
+      amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_owners.begin(),
+                       host_owners.begin() + chunk_points,
+                       device_owners.begin());
+      amrex::Gpu::streamSynchronizeAll();
+      auto* values = device_values.data();
+      auto* resolution = device_levels.data();
+      auto* owners = device_owners.data();
+
+      for (int level = 0; level < levels.size(); ++level) {
+        auto const& solver = *levels[level];
+        auto const& domain = solver.DomainGeometry().Domain();
+        auto const& distribution = solver.DistributionState();
+        int const ratio = 1 << (finest_level - level);
+        int const plane_index =
+            domain.smallEnd(axis) +
+            (cell_index - fine_domain.smallEnd(axis)) / ratio;
+        int const level_row_begin = domain.smallEnd(d1) + row_begin / ratio;
+        int const level_row_end = domain.smallEnd(d1) + (row_end - 1) / ratio;
+        auto const physical = solver.MakePhysicalPopulationReader();
+        amrex::IntVect const domain_lo = domain.smallEnd();
+        for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+          amrex::Box slice = mfi.validbox();
+          if (plane_index < slice.smallEnd(axis) ||
+              plane_index > slice.bigEnd(axis) ||
+              level_row_begin > slice.bigEnd(d1) ||
+              level_row_end < slice.smallEnd(d1)) {
+            continue;
+          }
+          slice.setSmall(axis, plane_index);
+          slice.setBig(axis, plane_index);
+          slice.setSmall(d1, std::max(slice.smallEnd(d1), level_row_begin));
+          slice.setBig(d1, std::min(slice.bigEnd(d1), level_row_end));
+          auto const field = distribution[mfi].const_array();
+          amrex::BoxList visible;
+          if (level < covered_regions.size()) {
+            covered_regions[level].complementIn(visible, slice);
+          } else {
+            visible.push_back(slice);
+          }
+          for (amrex::Box const& cells : visible) {
+            amrex::ParallelFor(
+                cells, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                  int const cell[3] = {i, j, k};
+                  auto const macro = physical.ReadMoments(field, i, j, k);
+                  int const first0 = (cell[d0] - domain_lo[d0]) * ratio;
+                  int const first1 = (cell[d1] - domain_lo[d1]) * ratio;
+                  for (int b = 0; b < ratio; ++b) {
+                    int const row = first1 + b;
+                    if (row < row_begin || row >= row_end) {
+                      continue;
+                    }
+                    for (int a = 0; a < ratio; ++a) {
+                      std::size_t const pixel =
+                          first0 + a +
+                          static_cast<std::size_t>(n0) * (row - row_begin);
+                      values[pixel] = macro.rho;
+                      values[chunk_points + pixel] = macro.ux;
+                      values[2 * chunk_points + pixel] = macro.uy;
+                      values[3 * chunk_points + pixel] = macro.uz;
+                      resolution[pixel] = level;
+                      owners[pixel] = 1;
+                    }
+                  }
+                });
+          }
+        }
+      }
+      amrex::Gpu::streamSynchronizeAll();
+      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
+                       device_values.begin() + 4 * chunk_points,
+                       host_values.begin());
+      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_levels.begin(),
+                       device_levels.begin() + chunk_points,
+                       host_levels.begin());
+      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_owners.begin(),
+                       device_owners.begin() + chunk_points,
+                       host_owners.begin());
+      amrex::Gpu::streamSynchronizeAll();
+      BL_MPI_REQUIRE(MPI_Reduce(
+          rank == 0 ? MPI_IN_PLACE : host_values.data(), host_values.data(),
+          static_cast<int>(4 * chunk_points),
+          amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(), MPI_SUM,
+          0, comm));
+      BL_MPI_REQUIRE(MPI_Reduce(
+          rank == 0 ? MPI_IN_PLACE : host_levels.data(), host_levels.data(),
+          static_cast<int>(chunk_points), MPI_INT, MPI_SUM, 0, comm));
+      BL_MPI_REQUIRE(MPI_Reduce(
+          rank == 0 ? MPI_IN_PLACE : host_owners.data(), host_owners.data(),
+          static_cast<int>(chunk_points), MPI_INT, MPI_SUM, 0, comm));
+      if (rank == 0) {
+        for (std::size_t pixel = 0; pixel < chunk_points; ++pixel) {
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              host_owners[pixel] == 1,
+              "Composite sample plane has a missing or duplicate cell.");
+          if (component == 0) {
+            output << host_values[pixel] << '\n';
+          } else if (component == 1) {
+            output << host_values[chunk_points + pixel] << ' '
+                   << host_values[2 * chunk_points + pixel] << ' '
+                   << host_values[3 * chunk_points + pixel] << '\n';
+          } else {
+            output << host_levels[pixel] << '\n';
+          }
+        }
+      }
+    }
+  }
+  if (rank == 0) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        output.good(), "Failed to write the composite sample plane.");
+  }
   amrex::Print() << "LBM_SAMPLE_PLANE path=" << path << " axis=" << axis
                  << " finest_index=" << cell_index
                  << " physical_position=" << origin[axis]
