@@ -141,10 +141,10 @@ def run(
             "command": command,
         }
         if expected_boxes is not None:
+            # MPI may append another rank's mapping to an existing log line.
             mapping_rows = re.findall(
-                r"^CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=(\d+)",
+                r"CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=(\d+)",
                 content,
-                re.M,
             )
             owned_boxes = {int(rank): int(boxes) for rank, boxes, _ in mapping_rows}
             if (
