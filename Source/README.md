@@ -67,6 +67,8 @@ cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 
 该构建只输出前处理程序，不构建 CPU 求解器。运行时按每个 rank 获得的物理核心数设置 `OMP_NUM_THREADS` 并绑定线程；各 rank 仍独立生成和写入自己的网格块。默认 CUDA/MPI 构建和求解器命令保持原样。后端比较须使用相同源码、输入、MPI 分区与写线程数，记录完整壁钟时间、逐 rank 峰值主机内存、GPU 显存、共享文件系统写入和案例包读取结果；单节点 D48／D192 对照仅支持把 OpenMP 列为优先候选。
 
+MPI+OpenMP 构建可单独安装 `lbm3d_preprocess`、`LBM3D::caseio` 及前处理公共头文件，供外部案例项目链接；该安装包不提供 `LBM3D::solver`。CPU 前处理与 CUDA 求解器使用不同的 AMReX 构建，应安装到不同前缀，并在外部项目配置时分别指定匹配的 `LBM3D_DIR` 与 `AMReX_DIR`。[安装包验证](../Tests/PackageConsumer/preprocess_cpu_package_20261206.json)覆盖外部案例的双 rank 写入／读取、CUDA 包原有消费者和后端不匹配时的明确拒绝。
+
 [正式源码树的双后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)在同一工作站、四 rank、每 rank 七个物理核心下记录了逐 rank 内存。D48 完整前处理为 OpenMP 9.04 秒、CUDA 10.51 秒；D192 两组反序配对分别为 76.70／76.50 秒和 76.83／77.10 秒，端到端近乎持平。D192 CPU 进程峰值约 1.42～1.61 GiB／rank，GPU 进程约 1.93～1.99 GiB／rank，第二组 GPU 运行另采样到每卡约 1.14 GiB 设备内存。D192 两 rank 补测在每 rank 绑定十四个物理核心后，OpenMP／CUDA 用时 133.22／136.56 秒，进程峰值分别为 2.44～2.63／2.88～2.95 GiB／rank。D192 单 rank OpenMP 用时 253.72 秒、峰值 4.83 GiB；该包经 GPU 版 1／2／4 rank 分布式读取，五层宏观初态哈希一致。两端非反射文件逐字节相同，反射记录的身份和顺序相同、矩差在格尺度容差内；这组数据不证明多节点共享文件系统上的最优后端。
 
 应用共享缓冲写入器后的[同源码后端补测](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)按 CPU／GPU／CPU 顺序运行 D192，完整时间分别为 58.97／64.00／57.25 秒，最高进程常驻内存分别约为 1.52／1.98／1.49 GiB 每 rank；GPU 运行中每卡采样约 1.17 GiB 设备内存。当前前处理以 MPI+OpenMP 为优先生产候选，CUDA 构建保留用于几何任务专项比较。两者仍需多节点、共享文件系统与更大网格的端到端验证。

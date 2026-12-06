@@ -1,0 +1,21 @@
+{
+  "purpose": "Verify installed MPI/OpenMP preprocessing API and CUDA package compatibility",
+  "workstation": "One Linux node, AMReX 26.11, system Open MPI, CMake 3.30.9",
+  "cpu_package": {
+    "build": "LBM_PREPROCESS_ONLY=ON with 3D MPI/OpenMP DOUBLE AMReX: passed",
+    "install": "lbm3d_preprocess, liblbm3d_caseio.a, seven public headers and LBM3DTargets/Config: passed",
+    "external_case": "Tests/PackageConsumer configured and built against installed LBM3D::caseio without CUDA: passed",
+    "ctest": "installed_caseio_preprocess: 1/1 passed",
+    "mpi_two_rank": "External case wrote and read a distributed V4 package: passed"
+  },
+  "cuda_package": {
+    "build_and_install": "lbm3d, lbm3d_preprocess, solver and caseio exports: passed",
+    "external_case": "Both installed solver and caseio consumers built with CUDA AMReX: passed",
+    "ctest": "installed_solver_rest_state and installed_caseio_preprocess: 2/2 passed"
+  },
+  "backend_mismatch": {
+    "cpu_package_with_cuda_amrex": "Configuration rejected with matching CPU/OpenMP AMReX message",
+    "cuda_package_with_cpu_amrex": "Configuration rejected with matching CUDA AMReX message"
+  },
+  "scope": "Build, installation and external API contract; numerical preprocessing kernels and case package format are unchanged."
+}

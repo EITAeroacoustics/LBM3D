@@ -50,9 +50,23 @@ target_include_directories(lbm3d_caseio PUBLIC
 target_include_directories(lbm3d_caseio PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
+set(lbm3d_caseio_headers
+    Source/Case/CaseData.H
+    Source/CaseIO/CasePackage.H
+    Source/CaseIO/SurfelPackage.H
+    Source/CaseIO/ReflectedTransportPackage.H
+    Source/Preprocess/InitialMacroWriter.H
+    Source/Preprocess/PreprocessCase.H
+    Source/Preprocess/SurfelTypes.H)
 if (LBM_PREPROCESS_ONLY)
     target_link_libraries(lbm3d_caseio PUBLIC OpenMP::OpenMP_CXX)
     include(cmake/PreprocessTargets.cmake)
+    install(TARGETS lbm3d_caseio EXPORT LBM3DTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(FILES ${lbm3d_caseio_headers}
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
+    set(LBM_PACKAGE_BACKEND OPENMP)
+    include(cmake/ExportPackage.cmake)
     return()
 endif ()
 setup_target_for_cuda_compilation(lbm3d_caseio)
@@ -137,7 +151,6 @@ install(FILES
     Source/Solver/Driver.H
     Source/Solver/CompositeMetrics.H
     Source/Solver/SolverParameters.H
-    Source/Case/CaseData.H
     Source/LBM3D/BodyForce.H
     Source/LBM3D/Collision.H
     Source/LBM3D/D3Q19.H
@@ -150,29 +163,10 @@ install(FILES
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/PopulationStepCorrection.H
     Source/LBM3D/CaseDefinition.H
-    Source/CaseIO/CasePackage.H
-    Source/CaseIO/SurfelPackage.H
-    Source/CaseIO/ReflectedTransportPackage.H
-    Source/Preprocess/InitialMacroWriter.H
-    Source/Preprocess/PreprocessCase.H
-    Source/Preprocess/SurfelTypes.H
+    ${lbm3d_caseio_headers}
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
-install(EXPORT LBM3DTargets
-    FILE LBM3DTargets.cmake
-    NAMESPACE LBM3D::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
-configure_package_config_file(
-    cmake/LBM3DConfig.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfig.cmake
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
-write_basic_package_version_file(
-    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfigVersion.cmake
-    VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMinorVersion)
-install(FILES
-    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfig.cmake
-    ${CMAKE_CURRENT_BINARY_DIR}/LBM3DConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/LBM3D)
+set(LBM_PACKAGE_BACKEND CUDA)
+include(cmake/ExportPackage.cmake)
 
 add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Tests/Core/lifecycle_contract.cpp
