@@ -355,8 +355,9 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
   }
 
   std::ofstream output(output_path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Could not write sample point CSV.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      output.good(), "Cannot open sample point output: " + output_path +
+                         "; check the directory and permissions.");
   output << "point,x,y,z,level,i,j,k,cell_x,cell_y,cell_z,rho,ux,uy,uz\n"
          << std::setprecision(17);
   for (int position = 0; position < points.size(); ++position) {
@@ -384,8 +385,9 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     }
     output << '\n';
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Could not finish sample point CSV.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      output.good(), "Failed to write sample point output: " + output_path +
+                         "; check free space and permissions.");
 }
 
 } // namespace lbm3d

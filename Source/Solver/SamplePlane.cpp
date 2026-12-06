@@ -61,7 +61,8 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
   if (rank == 0) {
     output.open(path);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        output.is_open(), "Cannot write the requested sample plane.");
+        output.is_open(), "Cannot open sample plane output: " + path +
+                              "; check the directory and permissions.");
     output << "i,j,k,rho,ux,uy,uz\n" << std::setprecision(17);
   }
   for (int row_begin = 0; row_begin < n1; row_begin += rows_per_chunk) {
@@ -125,8 +126,9 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
     }
   }
   if (rank == 0) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                     "Failed to write the sample plane.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        output.good(), "Failed to write sample plane output: " + path +
+                           "; check free space and permissions.");
   }
 }
 
@@ -164,7 +166,8 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
   if (rank == 0) {
     output.open(path);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        output.good(), "Cannot write the composite sample plane.");
+        output.good(), "Cannot open composite sample plane output: " + path +
+                           "; check the directory and permissions.");
     output << "# vtk DataFile Version 3.0\n"
            << "LBM3D composite macroscopic plane\n"
            << "ASCII\nDATASET STRUCTURED_POINTS\n"
@@ -355,7 +358,8 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
   }
   if (rank == 0) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        output.good(), "Failed to write the composite sample plane.");
+        output.good(), "Failed to write composite sample plane output: " +
+                           path + "; check free space and permissions.");
   }
   amrex::Print() << "LBM_SAMPLE_PLANE path=" << path << " axis=" << axis
                  << " finest_index=" << cell_index
