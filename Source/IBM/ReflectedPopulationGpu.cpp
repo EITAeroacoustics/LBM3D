@@ -46,7 +46,7 @@ int CheckedCount(std::size_t size) {
 ReflectedPopulationGpu::ReflectedPopulationGpu(
     std::vector<case_io::TransportSourceData> sources,
     std::vector<case_io::GradientStencilData> gradients,
-    std::vector<CellIndex> cells)
+    std::vector<CellIndex> const& cells)
     : m_cell_count(cells.size()) {
   static_assert(std::is_trivially_copyable_v<SourceJob>);
   static_assert(std::is_trivially_copyable_v<NeighborJob>);

@@ -52,7 +52,7 @@ class ReflectedPopulationGpu {
 public:
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
-                         std::vector<case_io::CellIndex> cells);
+                         std::vector<case_io::CellIndex> const& cells);
 
   std::vector<ReflectedSourceKey> const& Sources() const noexcept {
     return m_source_keys;

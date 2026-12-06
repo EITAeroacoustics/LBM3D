@@ -82,10 +82,10 @@ struct ReflectedTransportCorrection::Impl {
   }
 
   void Initialize(DistributionFab const& distribution) {
-    gather =
-        std::make_unique<ReflectedPopulationGather>(distribution, needed_cells);
-    gpu = std::make_unique<ReflectedPopulationGpu>(sources, gradients,
-                                                   gather->Cells());
+    gather = std::make_unique<ReflectedPopulationGather>(
+        distribution, std::move(needed_cells));
+    gpu = std::make_unique<ReflectedPopulationGpu>(
+        std::move(sources), std::move(gradients), gather->Cells());
     CheckRouteOrder(*gpu, *even_routes);
     CheckRouteOrder(*gpu, *odd_routes);
     even_writer = std::make_unique<ReflectedTargetWriter>(
