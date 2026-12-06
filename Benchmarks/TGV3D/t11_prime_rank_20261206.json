@@ -1,0 +1,253 @@
+{
+  "status": "passed",
+  "binary_sha256": "f405bdc488333be684e6f6c9944ed859e9bb893a0b1382e228d74ff64f51d527",
+  "preprocess_sha256": "155a59630e2bb4b29bb7ceb91048ecb632eb658dd6fde5500715ab894673baa8",
+  "input_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
+  "max_grid_size": 32,
+  "expected_bytes": 159383552,
+  "expected_boxes": 64,
+  "runs": [
+    {
+      "steps": 10,
+      "ranks": 1,
+      "bytes": 159383552,
+      "sha256": "f826aa4f74564b6a1e371968bc73e082fbf9dc5c998e3c16ff5d4184bea33bd1",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/1gpu_step10.log",
+      "log_sha256": "79a74f2b2517d3efdf95caaa2200f89ff27fb2bd2e84713728f6796ee66b7b43",
+      "command": [
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=10",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        64
+      ]
+    },
+    {
+      "steps": 10,
+      "ranks": 2,
+      "bytes": 159383552,
+      "sha256": "f826aa4f74564b6a1e371968bc73e082fbf9dc5c998e3c16ff5d4184bea33bd1",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/2gpu_step10.log",
+      "log_sha256": "5210fc70a319d4b3c705dfbc9aa6b1c3798eb01c0fb2b6b15ce91fd6026d18da",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/tmp/lbm3d-solver-header-clean-src-20261206/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=10",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        32,
+        32
+      ]
+    },
+    {
+      "steps": 10,
+      "ranks": 3,
+      "bytes": 159383552,
+      "sha256": "f826aa4f74564b6a1e371968bc73e082fbf9dc5c998e3c16ff5d4184bea33bd1",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/3gpu_step10.log",
+      "log_sha256": "69fbaac00485504c9a4e4e71a626ffbdcc0706708357d184a958fe9d8dfe92cf",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "3",
+        "python3",
+        "/tmp/lbm3d-solver-header-clean-src-20261206/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=10",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        22,
+        21,
+        21
+      ]
+    },
+    {
+      "steps": 10,
+      "ranks": 4,
+      "bytes": 159383552,
+      "sha256": "f826aa4f74564b6a1e371968bc73e082fbf9dc5c998e3c16ff5d4184bea33bd1",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/4gpu_step10.log",
+      "log_sha256": "e59186cdcd6a079929f0741b3bbc22ce8a14c690407d2be31774a42995ef21e9",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/tmp/lbm3d-solver-header-clean-src-20261206/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=10",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        16,
+        16,
+        16,
+        16
+      ]
+    },
+    {
+      "steps": 11,
+      "ranks": 1,
+      "bytes": 159383552,
+      "sha256": "c5f17a55f9ebb6abbe1cf9eaacacbfc030745489a79f0897c087294ea0e7c5a5",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/1gpu_step11.log",
+      "log_sha256": "ac8378452a7bd58f3d554625499434a86eb239d30722c03a677676c1942babfd",
+      "command": [
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=11",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        64
+      ]
+    },
+    {
+      "steps": 11,
+      "ranks": 2,
+      "bytes": 159383552,
+      "sha256": "c5f17a55f9ebb6abbe1cf9eaacacbfc030745489a79f0897c087294ea0e7c5a5",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/2gpu_step11.log",
+      "log_sha256": "a4bfd3ae64bdfa105801d6324e7a7aab97a4e8e22f169ba1bf1267492f86c00d",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "2",
+        "python3",
+        "/tmp/lbm3d-solver-header-clean-src-20261206/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=11",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        32,
+        32
+      ]
+    },
+    {
+      "steps": 11,
+      "ranks": 3,
+      "bytes": 159383552,
+      "sha256": "c5f17a55f9ebb6abbe1cf9eaacacbfc030745489a79f0897c087294ea0e7c5a5",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/3gpu_step11.log",
+      "log_sha256": "c6fddbe1633d37a18817d39da5b5a2a4e9c4a22a6f2c1c63a07d6bf6da5ccab4",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "3",
+        "python3",
+        "/tmp/lbm3d-solver-header-clean-src-20261206/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=11",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        22,
+        21,
+        21
+      ]
+    },
+    {
+      "steps": 11,
+      "ranks": 4,
+      "bytes": 159383552,
+      "sha256": "c5f17a55f9ebb6abbe1cf9eaacacbfc030745489a79f0897c087294ea0e7c5a5",
+      "first_mismatch_byte": null,
+      "log": "/tmp/lbm3d-t11-rank3-20261206/4gpu_step11.log",
+      "log_sha256": "9a9af0afda175be5d590a4f212df943a72cb2f77ddba9ef2dc4b8f255f863382",
+      "command": [
+        "mpirun",
+        "--map-by",
+        "ppr:2:numa",
+        "--bind-to",
+        "numa",
+        "-np",
+        "4",
+        "python3",
+        "/tmp/lbm3d-solver-header-clean-src-20261206/Benchmarks/TGV3D/rank_gpu.py",
+        "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+        "physics.nu=2.5000000000000001e-05",
+        "max_step=11",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+        "package.path=/tmp/lbm3d-bits-nia8hip4/case",
+        "package.mapping_detail=1"
+      ],
+      "owned_boxes": [
+        16,
+        16,
+        16,
+        16
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""Compare packaged 128^3 populations across one, two and four MPI ranks."""
+"""Compare packaged 128^3 populations across one to four MPI ranks."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ def run(
     nu: float = 0.000025,
     cells_per_axis: int = 128,
     extra_options: tuple[str, ...] = (),
+    expected_boxes: int | None = None,
 ) -> tuple[dict, bytearray | None]:
     expected_bytes = cells_per_axis**3 * 19 * 4
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
@@ -57,13 +58,19 @@ def run(
             "amrex.the_arena_init_size=0",
         ]
         command.append(f"package.path={package_path}")
+        if expected_boxes is not None:
+            command.append("package.mapping_detail=1")
         command.extend(extra_options)
         env = os.environ.copy()
         env["LBM_FIELD_FIFO"] = str(fifo)
         if ranks == 1:
             env["CUDA_VISIBLE_DEVICES"] = "0"
         else:
-            env["LBM_GPU_MAP"] = "0,2" if ranks == 2 else "0,1,2,3"
+            env["LBM_GPU_MAP"] = {
+                2: "0,2",
+                3: "0,1,2",
+                4: "0,1,2,3",
+            }[ranks]
         log_path = output / f"{ranks}gpu_step{steps}.log"
         digest = hashlib.sha256()
         received = 0
@@ -133,6 +140,21 @@ def run(
             "log_sha256": hashlib.sha256(log_path.read_bytes()).hexdigest(),
             "command": command,
         }
+        if expected_boxes is not None:
+            mapping_rows = re.findall(
+                r"^CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=(\d+)",
+                content,
+                re.M,
+            )
+            owned_boxes = {int(rank): int(boxes) for rank, boxes, _ in mapping_rows}
+            if (
+                len(mapping_rows) != ranks
+                or set(owned_boxes) != set(range(ranks))
+                or any(count == 0 for count in owned_boxes.values())
+                or sum(owned_boxes.values()) != expected_boxes
+            ):
+                raise RuntimeError(f"invalid rank-to-box mapping: {log_path}")
+            result["owned_boxes"] = [owned_boxes[rank] for rank in range(ranks)]
         return result, captured
 
 
@@ -176,11 +198,14 @@ def main() -> None:
         ).hexdigest(),
         "max_grid_size": args.max_grid_size,
         "expected_bytes": EXPECTED_BYTES,
+        "expected_boxes": (128 // args.max_grid_size) ** 3,
         "runs": [],
     }
+    if report["expected_boxes"] % 3 == 0:
+        raise RuntimeError("Three-rank test must divide boxes unevenly.")
     for steps in (10, 11):
         baseline = None
-        for ranks in (1, 2, 4):
+        for ranks in (1, 2, 3, 4):
             result, captured = run(
                 binary,
                 args.run_root,
@@ -188,6 +213,7 @@ def main() -> None:
                 ranks,
                 baseline,
                 package,
+                expected_boxes=report["expected_boxes"],
             )
             report["runs"].append(result)
             if ranks == 1:
