@@ -1,6 +1,7 @@
 #include "SamplePlane.H"
 
 #include <LBM3D.H>
+#include <Moments.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
@@ -24,6 +25,12 @@
 #include <vector>
 
 namespace lbm3d {
+
+namespace {
+
+enum class PlaneArray { Density, Velocity, RefinementLevel };
+
+} // namespace
 
 void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
                       std::string const& path) {
@@ -156,19 +163,25 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
   std::size_t const capacity =
       static_cast<std::size_t>(n0) * std::min(n1, rows_per_chunk);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      capacity <= static_cast<std::size_t>(std::numeric_limits<int>::max() / 4),
+      capacity <= static_cast<std::size_t>(std::numeric_limits<int>::max() / 3),
       "Composite sample plane row chunk exceeds the MPI count limit.");
-  std::vector<amrex::Real> host_values(4 * capacity);
+  std::vector<amrex::Real> host_values(3 * capacity);
   std::vector<int> host_levels(capacity);
   std::vector<int> host_owners(capacity);
   amrex::Gpu::DeviceVector<amrex::Real> device_values(host_values.size());
   amrex::Gpu::DeviceVector<int> device_levels(capacity);
   amrex::Gpu::DeviceVector<int> device_owners(capacity);
   int const finest_level = static_cast<int>(levels.size()) - 1;
-  for (int component = 0; component < 3; ++component) {
+  std::array<PlaneArray, 3> const arrays{
+      PlaneArray::Density, PlaneArray::Velocity, PlaneArray::RefinementLevel};
+  for (PlaneArray const output_array : arrays) {
+    int const value_components = output_array == PlaneArray::Density    ? 1
+                                 : output_array == PlaneArray::Velocity ? 3
+                                                                        : 0;
     if (rank == 0) {
-      output << (component == 0 ? "SCALARS rho double 1\nLOOKUP_TABLE default\n"
-                 : component == 1
+      output << (output_array == PlaneArray::Density
+                     ? "SCALARS rho double 1\nLOOKUP_TABLE default\n"
+                 : output_array == PlaneArray::Velocity
                      ? "VECTORS velocity double\n"
                      : "SCALARS refinement_level int 1\nLOOKUP_TABLE "
                        "default\n");
@@ -177,18 +190,25 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
       int const row_end = std::min(n1, row_begin + rows_per_chunk);
       std::size_t const chunk_points =
           static_cast<std::size_t>(n0) * (row_end - row_begin);
-      std::fill_n(host_values.begin(), 4 * chunk_points, amrex::Real(0.0));
-      std::fill_n(host_levels.begin(), chunk_points, 0);
-      std::fill_n(host_owners.begin(), chunk_points, 0);
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_values.begin(),
-                       host_values.begin() + 4 * chunk_points,
-                       device_values.begin());
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_levels.begin(),
-                       host_levels.begin() + chunk_points,
-                       device_levels.begin());
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_owners.begin(),
-                       host_owners.begin() + chunk_points,
-                       device_owners.begin());
+      if (value_components > 0) {
+        std::fill_n(host_values.begin(), value_components * chunk_points,
+                    amrex::Real(0.0));
+        amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_values.begin(),
+                         host_values.begin() + value_components * chunk_points,
+                         device_values.begin());
+      }
+      if (output_array == PlaneArray::RefinementLevel) {
+        std::fill_n(host_levels.begin(), chunk_points, 0);
+        amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_levels.begin(),
+                         host_levels.begin() + chunk_points,
+                         device_levels.begin());
+      }
+      if (output_array == PlaneArray::Density) {
+        std::fill_n(host_owners.begin(), chunk_points, 0);
+        amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_owners.begin(),
+                         host_owners.begin() + chunk_points,
+                         device_owners.begin());
+      }
       amrex::Gpu::streamSynchronizeAll();
       auto* values = device_values.data();
       auto* resolution = device_levels.data();
@@ -229,7 +249,10 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
             amrex::ParallelFor(
                 cells, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
                   int const cell[3] = {i, j, k};
-                  auto const macro = physical.ReadMoments(field, i, j, k);
+                  Moments macro{};
+                  if (output_array != PlaneArray::RefinementLevel) {
+                    macro = physical.ReadMoments(field, i, j, k);
+                  }
                   int const first0 = (cell[d0] - domain_lo[d0]) * ratio;
                   int const first1 = (cell[d1] - domain_lo[d1]) * ratio;
                   for (int b = 0; b < ratio; ++b) {
@@ -241,12 +264,16 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
                       std::size_t const pixel =
                           first0 + a +
                           static_cast<std::size_t>(n0) * (row - row_begin);
-                      values[pixel] = macro.rho;
-                      values[chunk_points + pixel] = macro.ux;
-                      values[2 * chunk_points + pixel] = macro.uy;
-                      values[3 * chunk_points + pixel] = macro.uz;
-                      resolution[pixel] = level;
-                      owners[pixel] = 1;
+                      if (output_array == PlaneArray::Density) {
+                        values[pixel] = macro.rho;
+                        owners[pixel] = 1;
+                      } else if (output_array == PlaneArray::Velocity) {
+                        values[pixel] = macro.ux;
+                        values[chunk_points + pixel] = macro.uy;
+                        values[2 * chunk_points + pixel] = macro.uz;
+                      } else {
+                        resolution[pixel] = level;
+                      }
                     }
                   }
                 });
@@ -254,38 +281,51 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
         }
       }
       amrex::Gpu::streamSynchronizeAll();
-      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
-                       device_values.begin() + 4 * chunk_points,
-                       host_values.begin());
-      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_levels.begin(),
-                       device_levels.begin() + chunk_points,
-                       host_levels.begin());
-      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_owners.begin(),
-                       device_owners.begin() + chunk_points,
-                       host_owners.begin());
+      if (value_components > 0) {
+        amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
+                         device_values.begin() +
+                             value_components * chunk_points,
+                         host_values.begin());
+      }
+      if (output_array == PlaneArray::RefinementLevel) {
+        amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_levels.begin(),
+                         device_levels.begin() + chunk_points,
+                         host_levels.begin());
+      }
+      if (output_array == PlaneArray::Density) {
+        amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_owners.begin(),
+                         device_owners.begin() + chunk_points,
+                         host_owners.begin());
+      }
       amrex::Gpu::streamSynchronizeAll();
-      BL_MPI_REQUIRE(MPI_Reduce(
-          rank == 0 ? MPI_IN_PLACE : host_values.data(), host_values.data(),
-          static_cast<int>(4 * chunk_points),
-          amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(), MPI_SUM,
-          0, comm));
-      BL_MPI_REQUIRE(MPI_Reduce(
-          rank == 0 ? MPI_IN_PLACE : host_levels.data(), host_levels.data(),
-          static_cast<int>(chunk_points), MPI_INT, MPI_SUM, 0, comm));
-      BL_MPI_REQUIRE(MPI_Reduce(
-          rank == 0 ? MPI_IN_PLACE : host_owners.data(), host_owners.data(),
-          static_cast<int>(chunk_points), MPI_INT, MPI_SUM, 0, comm));
+      if (value_components > 0) {
+        BL_MPI_REQUIRE(MPI_Reduce(
+            rank == 0 ? MPI_IN_PLACE : host_values.data(), host_values.data(),
+            static_cast<int>(value_components * chunk_points),
+            amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
+            MPI_SUM, 0, comm));
+      }
+      if (output_array == PlaneArray::RefinementLevel) {
+        BL_MPI_REQUIRE(MPI_Reduce(
+            rank == 0 ? MPI_IN_PLACE : host_levels.data(), host_levels.data(),
+            static_cast<int>(chunk_points), MPI_INT, MPI_SUM, 0, comm));
+      }
+      if (output_array == PlaneArray::Density) {
+        BL_MPI_REQUIRE(MPI_Reduce(
+            rank == 0 ? MPI_IN_PLACE : host_owners.data(), host_owners.data(),
+            static_cast<int>(chunk_points), MPI_INT, MPI_SUM, 0, comm));
+      }
       if (rank == 0) {
         for (std::size_t pixel = 0; pixel < chunk_points; ++pixel) {
-          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-              host_owners[pixel] == 1,
-              "Composite sample plane has a missing or duplicate cell.");
-          if (component == 0) {
+          if (output_array == PlaneArray::Density) {
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+                host_owners[pixel] == 1,
+                "Composite sample plane has a missing or duplicate cell.");
             output << host_values[pixel] << '\n';
-          } else if (component == 1) {
-            output << host_values[chunk_points + pixel] << ' '
-                   << host_values[2 * chunk_points + pixel] << ' '
-                   << host_values[3 * chunk_points + pixel] << '\n';
+          } else if (output_array == PlaneArray::Velocity) {
+            output << host_values[pixel] << ' '
+                   << host_values[chunk_points + pixel] << ' '
+                   << host_values[2 * chunk_points + pixel] << '\n';
           } else {
             output << host_levels[pixel] << '\n';
           }
