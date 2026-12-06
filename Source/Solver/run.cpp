@@ -1,6 +1,7 @@
 #include "CasePackage.H"
 #include "RunRefinedPackage.H"
 #include "RunDiagnostics.H"
+#include "SurfelRunChecks.H"
 #include <SurfelCorrection.H>
 #include <SurfelPackage.H>
 
@@ -15,49 +16,11 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <array>
-#include <cstdint>
 #include <functional>
 #include <iomanip>
 #include <memory>
 #include <string>
 #include <utility>
-#include <vector>
-
-namespace {
-
-void CheckSurfelSpongeSeparation(std::vector<lbm3d::SurfelBoxData> const& boxes,
-                                 amrex::Box const& domain, int inlet_width,
-                                 int outlet_width) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      inlet_width >= 0 && outlet_width >= 0 &&
-          std::int64_t{inlet_width} + outlet_width < domain.length(0),
-      "Case sponge widths must be nonnegative and fit the x domain.");
-  if (inlet_width == 0 && outlet_width == 0) {
-    return;
-  }
-  int const first_undamped = domain.smallEnd(0) + inlet_width;
-  int const last_undamped = domain.bigEnd(0) - outlet_width;
-  auto check = [&](std::array<int, 3> const& cell) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        (inlet_width == 0 || cell[0] > first_undamped) &&
-            (outlet_width == 0 || cell[0] < last_undamped),
-        "Surfel support must be separated from the x sponge by one cell.");
-  };
-  for (auto const& box : boxes) {
-    for (auto const& fluid_cell : box.fluid_cells) {
-      check(fluid_cell.cell);
-    }
-    for (auto const& direction : box.directions) {
-      check(direction.surfel_cell);
-      for (auto const& support : direction.supports) {
-        check(support.source_cell);
-      }
-    }
-  }
-}
-
-} // namespace
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
@@ -84,9 +47,10 @@ int main(int argc, char* argv[]) {
             load_interval >= 0, "ibm.load_interval must be nonnegative.");
         auto local_surfels =
             lbm3d::ReadSurfelBoxes(directory, layout.boxes, layout.mapping);
-        CheckSurfelSpongeSeparation(local_surfels, geometry.Domain(),
-                                    package.boundary.inlet_sponge_width_cells,
-                                    package.boundary.outlet_sponge_width_cells);
+        lbm3d::ValidateSurfelSpongeSeparation(
+            local_surfels, geometry.Domain(),
+            package.boundary.inlet_sponge_width_cells,
+            package.boundary.outlet_sponge_width_cells, 0);
         surfel_correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
             std::move(local_surfels), layout.boxes, layout.mapping, geometry,
             load_interval > 0);

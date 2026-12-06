@@ -131,7 +131,8 @@ add_executable(lbm3d
     Source/Solver/SamplePlane.cpp
     Source/Solver/SamplePoints.cpp
     Source/Solver/StateMetrics.cpp
-    Source/Solver/StateSummary.cpp)
+    Source/Solver/StateSummary.cpp
+    Source/Solver/SurfelRunChecks.cpp)
 target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver lbm3d_ibm)
 target_compile_definitions(lbm3d PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)

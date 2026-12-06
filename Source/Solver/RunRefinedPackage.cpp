@@ -3,6 +3,7 @@
 #include "CompositeMetrics.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
+#include "SurfelRunChecks.H"
 
 #include <CasePackage.H>
 #include <CompositeFluidVolumeCorrection.H>
@@ -19,7 +20,6 @@
 #include <AMReX_Print.H>
 
 #include <array>
-#include <cstdint>
 #include <iomanip>
 #include <memory>
 #include <sstream>
@@ -51,43 +51,6 @@ CaseDefinition MakeCaseDefinition(LoadedCasePackage const& package,
     writer.FillFromMacroField(macros);
   };
   return definition;
-}
-
-void CheckSurfelSpongeSeparation(std::vector<SurfelBoxData> const& boxes,
-                                 amrex::Box const& fine_domain,
-                                 int coarse_inlet_width,
-                                 int coarse_outlet_width, int finest_level) {
-  if (coarse_inlet_width == 0 && coarse_outlet_width == 0) {
-    return;
-  }
-  std::int64_t const fine_inlet_width = std::int64_t{coarse_inlet_width}
-                                        << finest_level;
-  std::int64_t const fine_outlet_width = std::int64_t{coarse_outlet_width}
-                                         << finest_level;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      fine_inlet_width + fine_outlet_width < fine_domain.length(0),
-      "Case sponge width must leave a nonempty undamped x region.");
-  std::int64_t const first_undamped =
-      fine_domain.smallEnd(0) + fine_inlet_width;
-  std::int64_t const last_undamped = fine_domain.bigEnd(0) - fine_outlet_width;
-  auto check = [&](std::array<int, 3> const& cell) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        (coarse_inlet_width == 0 || cell[0] > first_undamped) &&
-            (coarse_outlet_width == 0 || cell[0] < last_undamped),
-        "Surfel support must be separated from the x sponge by one fine "
-        "cell.");
-  };
-  for (auto const& box : boxes) {
-    for (auto const& fluid_cell : box.fluid_cells) {
-      check(fluid_cell.cell);
-    }
-    for (auto const& direction : box.directions) {
-      check(direction.surfel_cell);
-      for (auto const& support : direction.supports) {
-        check(support.source_cell);
-      }
-    }
-  }
 }
 
 } // namespace
@@ -147,10 +110,10 @@ void RunRefinedPackage(std::string const& directory,
     int const finest_level = level_count - 1;
     auto local_surfels =
         ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
-    CheckSurfelSpongeSeparation(local_surfels, geometries.back().Domain(),
-                                package.boundary.inlet_sponge_width_cells,
-                                package.boundary.outlet_sponge_width_cells,
-                                finest_level);
+    ValidateSurfelSpongeSeparation(local_surfels, geometries.back().Domain(),
+                                   package.boundary.inlet_sponge_width_cells,
+                                   package.boundary.outlet_sponge_width_cells,
+                                   finest_level);
     std::array<double, 3> center{};
     if (package.has_reflected_transport) {
       auto local_transport =
