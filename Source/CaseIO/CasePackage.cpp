@@ -931,18 +931,25 @@ DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
   auto const& recommended =
       level == 0 ? package.recommended_mapping
                  : package.refined_levels[level - 1].recommended_mapping;
-  bool use_mapping = package.recommended_rank_signatures.size() ==
-                     ParallelDescriptor::NProcs();
+  bool const has_recommendation = !recommended.empty();
+  bool const rank_count_matches = package.recommended_rank_signatures.size() ==
+                                  ParallelDescriptor::NProcs();
+  bool use_mapping = has_recommendation && rank_count_matches;
   if (use_mapping) {
     int const rank = ParallelDescriptor::MyProc();
     use_mapping =
         package.recommended_rank_signatures[rank] == CurrentRankSignature();
     ParallelDescriptor::ReduceBoolAnd(use_mapping);
   }
+  char const* reason = use_mapping           ? "matched"
+                       : !has_recommendation ? "no_recommendation"
+                       : !rank_count_matches ? "rank_count_mismatch"
+                                             : "hardware_mismatch";
   Print() << "CASE PACKAGE "
           << (level == 0 ? "mapping="
                          : "level" + std::to_string(level) + "_mapping=")
-          << (use_mapping ? "recommended" : "remapped") << '\n';
+          << (use_mapping ? "recommended" : "remapped") << " reason=" << reason
+          << '\n';
   DistributionMapping mapping = use_mapping ? DistributionMapping(recommended)
                                             : DistributionMapping(boxes);
   if (report_details) {

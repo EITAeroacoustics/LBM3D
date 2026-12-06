@@ -54,6 +54,8 @@ if (package.has_fluid_volume_records) {
 }
 ```
 
+推荐映射只在 rank 数和逐 rank 硬件签名均匹配时采用；求解器日志的 `CASE PACKAGE mapping=... reason=...` 说明选择原因。当前 CPU 前处理写入 CPU 签名，因此其推荐映射在 CUDA 求解器上会回退为 AMReX 重新分区；该映射仍可作为案例包的历史记录。
+
 前处理的功能、职责边界、CPU/OpenMP 构建、输入选项和案例包使用方法集中在[前处理说明](Preprocess/README.md)。它生成初始宏观场和静态几何，求解器读取案例包后独立解析黏度与停止条件。前处理各 rank 只写自己拥有的网格块；现有球面几何仍在每个 rank 完整生成，跨节点分布式几何读取尚未实现。
 
 前处理后端、阶段计时、写盘和内存试验保存在 [RefinedSphere3D 测试记录](../Benchmarks/RefinedSphere3D/README.md)及同目录的 JSON 记录中。历史单节点对照确定当前采用 MPI+OpenMP CPU 前处理；多节点共享文件系统和更大几何规模仍需验收。

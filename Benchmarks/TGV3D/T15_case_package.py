@@ -100,6 +100,11 @@ def main() -> None:
             )
             report["runs"].append({"mode": "reference_package", **direct})
             assert baseline is not None
+            if (
+                "CASE PACKAGE mapping=remapped reason=no_recommendation"
+                not in Path(direct["log"]).read_text()
+            ):
+                raise ValueError("Unsigned case package must use a new mapping")
             for ranks in (1, 2, 4):
                 result, _ = run(
                     args.solver,
@@ -111,7 +116,8 @@ def main() -> None:
                 )
                 report["runs"].append({"mode": "package", **result})
                 log = Path(result["log"]).read_text()
-                if "CASE PACKAGE mapping=remapped" not in log:
+                reason = "hardware_mismatch" if ranks == 2 else "rank_count_mismatch"
+                if f"CASE PACKAGE mapping=remapped reason={reason}" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
         changed_viscosity, _ = run(
             args.solver,
