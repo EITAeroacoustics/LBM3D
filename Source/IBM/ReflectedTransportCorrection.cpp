@@ -5,16 +5,14 @@
 #include "ReflectedTargetRoutes.H"
 #include "ReflectedTargetRows.H"
 #include "ReflectedTargetWriter.H"
+#include "SurfelSurfaceCenter.H"
+
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
-#include <AMReX_ParallelDescriptor.H>
 
-#include <algorithm>
-#include <cstdint>
 #include <iterator>
 #include <memory>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -22,32 +20,6 @@ namespace lbm3d::ibm {
 namespace {
 
 using CellIndex = case_io::CellIndex;
-
-std::array<double, 3>
-SurfaceCenter(std::vector<SurfelBoxData> const& local_boxes) {
-  std::set<std::pair<std::uint64_t, CellIndex>> seen;
-  double area = 0.0;
-  std::array<double, 3> first_moment{};
-  for (auto const& box : local_boxes) {
-    for (auto const& direction : box.directions) {
-      if (!seen.emplace(direction.triangle_id, direction.surfel_cell).second) {
-        continue;
-      }
-      area += direction.area;
-      for (int axis = 0; axis < 3; ++axis) {
-        first_moment[axis] += direction.area * direction.centroid[axis];
-      }
-    }
-  }
-  amrex::ParallelDescriptor::ReduceRealSum(area);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(area > 0.0,
-                                   "V13 Surfel surface has no positive area.");
-  for (double& component : first_moment) {
-    amrex::ParallelDescriptor::ReduceRealSum(component);
-    component /= area;
-  }
-  return first_moment;
-}
 
 void CheckRouteOrder(ReflectedPopulationGpu const& gpu,
                      ReflectedTargetRoutes const& routes) {
@@ -76,7 +48,7 @@ struct ReflectedTransportCorrection::Impl {
        amrex::DistributionMapping const& mapping,
        amrex::Geometry const& geometry, bool record_loads)
       : geometry(geometry), collect_loads(record_loads),
-        moment_center(SurfaceCenter(surfel_boxes)) {
+        moment_center(ComputeSurfelSurfaceCenter(surfel_boxes)) {
     for (auto& box : transport_boxes) {
       sources.insert(sources.end(),
                      std::make_move_iterator(box.sources.begin()),

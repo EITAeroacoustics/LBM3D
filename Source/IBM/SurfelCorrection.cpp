@@ -10,17 +10,16 @@
 #include "SurfelGrid.H"
 #include "SurfelSlotRoutes.H"
 #include "SurfelSlotValues.H"
+#include "SurfelSurfaceCenter.H"
 #include "SurfelSweptExchange.H"
 #include "SurfelVolumeExchange.H"
 
-#include <D3Q19.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <array>
-#include <cstdint>
 #include <memory>
 #include <set>
 #include <utility>
@@ -109,26 +108,7 @@ struct SurfelCorrection::Impl {
             {direct[index].source_cell, direct[index].direction});
       }
     }
-    std::set<std::pair<std::uint64_t, std::array<int, 3>>> seen_surfels;
-    double surface_area = 0.0;
-    for (auto const& box : local_boxes) {
-      for (auto const& direction : box.directions) {
-        if (seen_surfels.insert({direction.triangle_id, direction.surfel_cell})
-                .second) {
-          surface_area += direction.area;
-          for (int axis = 0; axis < 3; ++axis) {
-            moment_center[axis] += direction.area * direction.centroid[axis];
-          }
-        }
-      }
-    }
-    amrex::ParallelDescriptor::ReduceRealSum(surface_area);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(surface_area > 0.0,
-                                     "Surfel surface area must be positive.");
-    for (double& component : moment_center) {
-      amrex::ParallelDescriptor::ReduceRealSum(component);
-      component /= surface_area;
-    }
+    moment_center = ComputeSurfelSurfaceCenter(local_boxes);
     double cell_volume = 1.0;
     for (int axis = 0; axis < 3; ++axis) {
       cell_volume *= geometry.CellSize(axis);
