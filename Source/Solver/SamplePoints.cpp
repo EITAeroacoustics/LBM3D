@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <limits>
 #include <sstream>
+#include <type_traits>
 #include <vector>
 
 namespace lbm3d {
@@ -28,6 +29,18 @@ struct PointLocation {
   std::array<int, 3> cell{};
   int level = -1;
   int box = -1;
+};
+
+struct OwnedPoint {
+  std::array<int, 3> cell;
+  int level;
+  int box;
+  int position;
+};
+
+struct DistributedPoints {
+  std::vector<PointLocation> all;
+  std::vector<OwnedPoint> local;
 };
 
 struct DeviceCell {
@@ -87,11 +100,9 @@ void ForEachPoint(std::istream& input, std::string const& path,
 }
 
 std::vector<PointLocation> ReadPoints(std::string const& path) {
-  amrex::Vector<char> buffer;
-  amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!buffer.empty(),
-                                   "Sample point CSV is empty.");
-  std::istringstream input{std::string(buffer.data())};
+  std::ifstream input(path);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      input.is_open(), "Cannot open lbm3d.sample_points_input: " + path);
   std::vector<PointLocation> points;
   ForEachPoint(input, path,
                [&](std::array<amrex::Real, 3> const& requested, std::size_t) {
@@ -142,6 +153,56 @@ void LocatePoints(std::vector<PointLocation>& points,
   }
 }
 
+DistributedPoints DistributePoints(std::string const& path,
+                                   std::vector<LBM3D const*> const& levels) {
+  static_assert(std::is_trivially_copyable_v<OwnedPoint>);
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const root = amrex::ParallelDescriptor::IOProcessorNumber();
+  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
+  DistributedPoints points;
+  std::vector<int> counts(ranks), offsets(ranks), byte_counts(ranks),
+      byte_offsets(ranks);
+  std::vector<OwnedPoint> outgoing;
+  if (rank == root) {
+    points.all = ReadPoints(path);
+    LocatePoints(points.all, levels);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        points.all.size() <=
+            std::size_t(std::numeric_limits<int>::max() / sizeof(OwnedPoint)),
+        "Sample point ownership exchange exceeds the MPI byte count limit.");
+    for (auto const& point : points.all) {
+      int const owner =
+          levels[point.level]->DistributionState().DistributionMap()[point.box];
+      ++counts[owner];
+    }
+    for (int owner = 1; owner < ranks; ++owner) {
+      offsets[owner] = offsets[owner - 1] + counts[owner - 1];
+    }
+    auto next = offsets;
+    outgoing.resize(points.all.size());
+    for (int position = 0; position < points.all.size(); ++position) {
+      auto const& point = points.all[position];
+      int const owner =
+          levels[point.level]->DistributionState().DistributionMap()[point.box];
+      outgoing[next[owner]++] = {point.cell, point.level, point.box, position};
+    }
+    for (int owner = 0; owner < ranks; ++owner) {
+      byte_counts[owner] = counts[owner] * sizeof(OwnedPoint);
+      byte_offsets[owner] = offsets[owner] * sizeof(OwnedPoint);
+    }
+  }
+  int local_count = 0;
+  BL_MPI_REQUIRE(MPI_Scatter(counts.data(), 1, MPI_INT, &local_count, 1,
+                             MPI_INT, root, comm));
+  points.local.resize(local_count);
+  BL_MPI_REQUIRE(
+      MPI_Scatterv(outgoing.data(), byte_counts.data(), byte_offsets.data(),
+                   MPI_BYTE, points.local.data(),
+                   local_count * sizeof(OwnedPoint), MPI_BYTE, root, comm));
+  return points;
+}
+
 } // namespace
 
 void ValidateSamplePointsInput(std::string const& input_path,
@@ -175,8 +236,9 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
                        std::string const& output_path) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
                                    "Sample points require a solver level.");
-  auto points = ReadPoints(input_path);
-  LocatePoints(points, levels);
+  auto distributed = DistributePoints(input_path, levels);
+  auto const& points = distributed.all;
+  auto const& owned_points = distributed.local;
 
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::vector<DeviceCell> local_cells;
@@ -184,12 +246,10 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
   std::vector<std::vector<BoxBatch>> batches(levels.size());
   for (int level = 0; level < levels.size(); ++level) {
     auto const& distribution = levels[level]->DistributionState();
-    auto const& mapping = distribution.DistributionMap();
     std::vector<std::vector<int>> by_box(distribution.boxArray().size());
-    for (int position = 0; position < points.size(); ++position) {
-      auto const& point = points[position];
-      if (point.level == level && mapping[point.box] == rank) {
-        by_box[point.box].push_back(position);
+    for (int index = 0; index < owned_points.size(); ++index) {
+      if (owned_points[index].level == level) {
+        by_box[owned_points[index].box].push_back(index);
       }
     }
     batches[level].resize(by_box.size());
@@ -197,10 +257,11 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
       auto& batch = batches[level][box];
       batch.first = static_cast<int>(local_cells.size());
       batch.count = static_cast<int>(by_box[box].size());
-      for (int position : by_box[box]) {
-        auto const& cell = points[position].cell;
+      for (int index : by_box[box]) {
+        auto const& point = owned_points[index];
+        auto const& cell = point.cell;
         local_cells.push_back({cell[0], cell[1], cell[2]});
-        local_positions.push_back(position);
+        local_positions.push_back(point.position);
       }
     }
   }

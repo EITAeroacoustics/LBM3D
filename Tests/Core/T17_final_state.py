@@ -78,6 +78,7 @@ def main() -> None:
     for mode in (
         "valid",
         "valid_points_r2",
+        "valid_points_r4",
         "partial_metrics",
         "partial_metrics_r2",
         "nonfinite",
@@ -104,13 +105,15 @@ def main() -> None:
             command.append("lbm3d.metrics_interval=1")
         if mode == "nonfinite_with_summary":
             command.append("lbm3d.field_summary=1")
-        if mode in ("valid", "valid_points_r2"):
+        if mode in ("valid", "valid_points_r2", "valid_points_r4"):
             command.extend(
                 (
                     f"lbm3d.sample_points_input={probes}",
                     f"lbm3d.sample_points_output={sampled}",
                 )
             )
+        if mode.startswith("valid_points_r"):
+            command.append("amr.max_grid_size=8")
         if mode in invalid_planes:
             command.extend(
                 (
@@ -125,12 +128,13 @@ def main() -> None:
                     f"lbm3d.sample_points_output={sampled}",
                 )
             )
-        if mode.endswith("_r2"):
-            env["LBM_GPU_MAP"] = "0,1"
+        if mode.endswith(("_r2", "_r4")):
+            ranks = 4 if mode.endswith("_r4") else 2
+            env["LBM_GPU_MAP"] = ",".join(str(rank) for rank in range(ranks))
             command = [
                 args.mpirun,
                 "-np",
-                "2",
+                str(ranks),
                 "python3",
                 str(RANK_WRAPPER),
                 *command,
@@ -147,7 +151,7 @@ def main() -> None:
         )
         log_path = args.run_root / f"{mode}.log"
         log_path.write_text(completed.stdout)
-        if mode in ("valid", "valid_points_r2"):
+        if mode in ("valid", "valid_points_r2", "valid_points_r4"):
             passed = completed.returncode == 0
         elif mode.startswith("partial_metrics"):
             metrics = re.search(
@@ -190,7 +194,7 @@ def main() -> None:
                 )
             else:
                 passed = passed and "step=1 invalid_cells=1" in completed.stdout
-        if mode in ("valid", "valid_points_r2") and passed:
+        if mode in ("valid", "valid_points_r2", "valid_points_r4") and passed:
             with sampled.open(newline="") as stream:
                 rows = list(csv.DictReader(stream))
             passed = len(rows) == 2 and all(
