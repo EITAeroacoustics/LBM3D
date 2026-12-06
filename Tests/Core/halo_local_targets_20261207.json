@@ -1,0 +1,126 @@
+{
+  "status": "passed",
+  "change": "Reverse-target overlap validation allocates only for local source boxes.",
+  "source_sha256": "ebc4568d1fdb6c80fc833d3ff9e6b21956504ed01816d4a51d2375dfdd4f20d9",
+  "mpi_options": "--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct",
+  "T18": {
+    "binary_sha256": "c03c8973512cca631715aae748f6d01f0729de88b90abc1d682b3f5167a53bfc",
+    "ranks": {
+      "1": {
+        "face_links": 3072,
+        "edge_links": 11520,
+        "remote_face_links": 0,
+        "remote_edge_links": 0,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      },
+      "2": {
+        "face_links": 3072,
+        "edge_links": 11520,
+        "remote_face_links": 1024,
+        "remote_edge_links": 4096,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      },
+      "3": {
+        "face_links": 3072,
+        "edge_links": 11520,
+        "remote_face_links": 3072,
+        "remote_edge_links": 11136,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      },
+      "4": {
+        "face_links": 3072,
+        "edge_links": 11520,
+        "remote_face_links": 2048,
+        "remote_edge_links": 7936,
+        "forward_mismatches": 0,
+        "reverse_mismatches": 0
+      }
+    }
+  },
+  "T08": {
+    "binary_sha256": "44ef693f346de79fae9a5771d34951b2a8e1275e8549efc5aefee33548109832",
+    "runs": [
+      "1:0",
+      "1:10",
+      "1:11",
+      "2:10",
+      "2:11",
+      "4:10",
+      "4:11"
+    ],
+    "comparisons": {
+      "2:10": {
+        "position_hashes_match": true,
+        "max_abs_compact_stat_difference": 0.0
+      },
+      "4:10": {
+        "position_hashes_match": true,
+        "max_abs_compact_stat_difference": 0.0
+      },
+      "2:11": {
+        "position_hashes_match": true,
+        "max_abs_compact_stat_difference": 0.0
+      },
+      "4:11": {
+        "position_hashes_match": true,
+        "max_abs_compact_stat_difference": 0.0
+      }
+    }
+  },
+  "T11": {
+    "binary_sha256": "44ef693f346de79fae9a5771d34951b2a8e1275e8549efc5aefee33548109832",
+    "max_grid_size": 32,
+    "field_bytes": 159383552,
+    "steps": {
+      "10": {
+        "sha256": "f826aa4f74564b6a1e371968bc73e082fbf9dc5c998e3c16ff5d4184bea33bd1",
+        "owned_boxes": {
+          "1": [
+            64
+          ],
+          "2": [
+            32,
+            32
+          ],
+          "3": [
+            22,
+            21,
+            21
+          ],
+          "4": [
+            16,
+            16,
+            16,
+            16
+          ]
+        }
+      },
+      "11": {
+        "sha256": "c5f17a55f9ebb6abbe1cf9eaacacbfc030745489a79f0897c087294ea0e7c5a5",
+        "owned_boxes": {
+          "1": [
+            64
+          ],
+          "2": [
+            32,
+            32
+          ],
+          "3": [
+            22,
+            21,
+            21
+          ],
+          "4": [
+            16,
+            16,
+            16,
+            16
+          ]
+        }
+      }
+    }
+  }
+}

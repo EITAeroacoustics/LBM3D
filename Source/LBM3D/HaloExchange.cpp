@@ -10,7 +10,9 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
+#include <unordered_map>
 
 #ifdef BL_USE_TEAM
 #error "LBM3D HaloExchange does not support AMReX MPI teams."
@@ -150,7 +152,8 @@ void HaloExchange::CheckReverseTargets(Plan const& plan,
   // must feed at most one neighboring valid cell, including periodic images.
   auto const& boxes = f.boxArray();
   auto const& distribution = f.DistributionMap();
-  std::vector<std::vector<Box>> targets(boxes.size() * d3q19::ndir);
+  std::unordered_map<int, std::array<std::vector<Box>, d3q19::ndir>> targets;
+  targets.reserve(f.IndexArray().size());
   auto check = [&](std::vector<Segment> const& segments) {
     for (auto const& segment : segments) {
       int const source = segment.tag.srcIndex;
@@ -165,7 +168,7 @@ void HaloExchange::CheckReverseTargets(Plan const& plan,
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           boxes[source].contains(target),
           "AA reverse halo target must be in a valid FAB.");
-      auto& same_population = targets[source * d3q19::ndir + segment.q];
+      auto& same_population = targets[source][segment.q];
       for (Box const& previous : same_population) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             !(target & previous).ok(),
