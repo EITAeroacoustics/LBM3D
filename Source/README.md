@@ -69,6 +69,8 @@ cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 
 再把 D192 分成 16 rank × 1 线程，每 rank 峰值降到 0.50 GiB，但完整耗时升至 65.15 秒；配对的 8 rank × 3 线程为 49.55 秒。两份包的静态文件逐字节相同，16 rank 包通过 GPU 端初态与 Surfel 读取合同。该工作站上 8 rank 的时间更短，16 rank 适合优先压低单进程内存的情形；两种设置占用的物理核心数也不同，不能据此推算跨节点扩展效率。
 
+[最密内置球面 sub7 对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)使用 D48 四层网格和 131,072 个三角面：四 rank 的 OpenMP／CUDA 完整前处理为 83.19／85.25 秒，每 rank 峰值主机 RSS 最高 0.91／1.46 GiB；两端输运记录身份一致。CPU 改为 8 rank × 3 线程后为 77.49 秒、每 rank 最高 0.53 GiB，静态文件及分布式读取后的初态一致。此档 Surfel 几何和文件写入占主要时间，增加 rank 的单机收益较小；这些单次结果仍不替代跨节点测量。
+
 跨节点前处理测量使用 [T59_preprocess_multinode.py](../Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py)。输出目录须位于所有节点可见的共享文件系统，前处理二进制在各节点须位于相同路径；脚本把输入中的稀疏布局复制到输出目录，先用相同的 MPI 分配检查主机数量和文件可见性，再启动实际计算。`result.json` 记录完整前处理壁钟时间、每 rank 主机峰值内存、同节点各 rank 峰值 RSS 之和、主机名、包大小和阶段计时。该和是本作业 rank 进程 RSS 的保守上界，不含文件系统页缓存和其他进程；各 rank 峰值也不一定同时发生。预检时间不计入壁钟时间。例如在已分配至少两个、每节点有 28 个物理核心的 Open MPI 作业中：
 
 ```sh

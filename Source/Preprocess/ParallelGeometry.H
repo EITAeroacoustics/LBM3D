@@ -63,8 +63,15 @@ void ParallelGeometry(std::size_t count, unsigned worker_limit, Work work) {
     }
   };
   std::vector<std::thread> threads;
-  for (unsigned i = 1; i < workers; ++i) {
-    threads.emplace_back(worker);
+  try {
+    for (unsigned i = 1; i < workers; ++i) {
+      threads.emplace_back(worker);
+    }
+  } catch (...) {
+    for (auto& thread : threads) {
+      thread.join();
+    }
+    throw;
   }
   worker();
   for (auto& thread : threads) {

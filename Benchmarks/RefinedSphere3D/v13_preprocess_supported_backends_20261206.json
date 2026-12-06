@@ -257,6 +257,44 @@
     "validation": "Both packages have Complete and all 337 non-InitialMacros files have identical paths and bytes. The GPU package contract read the sixteen-rank package with one rank: its five logical macro hashes, Surfel counts and composite solid volume match the previously validated eight-rank package. Different VisMF writer counts produce different InitialMacros file layouts.",
     "assessment": "Sixteen ranks further reduced maximum rank RSS from 0.867 to 0.500 GiB but increased wall time from 49.55 to 65.15 seconds. Fragment generation rose from about 18.67 to 34.26 seconds with one OpenMP thread per rank and only 16 occupied physical cores. For this node and D192 case, eight ranks with three threads are faster; sixteen ranks may be useful when per-rank memory is the overriding constraint. This one-node trial does not establish the best multi-node process/thread layout."
   },
+  "d48_sub7_supported_surface_followup": {
+    "source_commit": "dccb32e",
+    "case": "Four-level D48 V13 sphere, subdivisions=7 (131072 triangles), zero wake perturbation; finest cell width 0.25; same grid and physical inputs as the sub6 backend pair",
+    "launch": "One node; 4 ranks x 7 physical cores per rank for CPU and GPU builds; separate runs, no competing job; 8 ranks x 3 cores for the CPU partition followup",
+    "cpu_four_ranks": {
+      "wall_seconds": 83.18583266402129,
+      "max_rank_rss_kib": 950552,
+      "node_rank_rss_upper_kib": 3413772,
+      "package_files": 1532,
+      "package_bytes": 1123942961,
+      "surfel_geometry_seconds": 57.07910321,
+      "surfel_write_seconds": 55.03703759,
+      "transport_seconds": 15.09148229
+    },
+    "gpu_four_ranks": {
+      "wall_seconds": 85.25473154999781,
+      "max_rank_rss_kib": 1530712,
+      "node_rank_rss_upper_kib": 5794148,
+      "package_files": 1532,
+      "package_bytes": 1123942862,
+      "surfel_geometry_seconds": 59.06753164,
+      "surfel_write_seconds": 50.98495501,
+      "transport_seconds": 19.0638839
+    },
+    "cpu_eight_ranks": {
+      "wall_seconds": 77.48517065995838,
+      "max_rank_rss_kib": 557924,
+      "node_rank_rss_upper_kib": 3696412,
+      "package_files": 1548,
+      "package_bytes": 1123942665,
+      "surfel_geometry_seconds": 57.34913255,
+      "surfel_write_seconds": 55.23680345,
+      "transport_seconds": 13.06778294
+    },
+    "validation": "T57 passed on the four-rank CPU/GPU pair: 576 transport files, 1252224 records, identical route identities/order and maximum cell-scaled moment difference 4.219e-15. Four- versus eight-rank CPU packages have identical paths and bytes for all 1512 non-InitialMacros files. GPU package contract read both CPU packages with one rank: all four logical macro hashes, Surfel counts and composite solid volume agree.",
+    "rejected_surfel_writer_buffer_trial": "A 256 KiB std::filebuf buffer per Surfel box writer was tested on an adjacent D48 sub7 four-rank CPU pair with package.save_mapping=1. Baseline and candidate had all 1532 package files byte-identical. Baseline wall=83.4934 s, surfel_write rank-max=55.0819 s, max-rank RSS=933412 KiB; candidate wall=85.3948 s, surfel_write rank-max=56.9255 s, max-rank RSS=954792 KiB. No end-to-end or write-stage benefit; source change was reverted.",
+    "assessment": "At the maximum currently accepted sphere subdivision, complete CPU and GPU preprocessing times remain close and CPU rank RSS is lower. Increasing CPU ranks from four to eight reduced per-rank RSS and wall time only modestly; both Surfel geometry and writing remain about 55-57 seconds in the rank-max phase reports. These are single-node, single-run observations and do not establish multi-node scaling, device-memory usage or physical accuracy at sub7."
+  },
   "checks": {
     "cpu_build_and_install": "Passed: clean CPU/OpenMP AMReX configure, lbm3d_preprocess build and install",
     "cpu_distributed_records": "Passed: four-rank MPI byte-chunk contract",
@@ -265,6 +303,7 @@
     "cpu_gpu_t57": "Passed on D48 and both D192 pairs",
     "cpu_gpu_t15": "Passed: V4 VisMF case package, distributed GPU solver reads and mapping selection with both CPU/OpenMP and CUDA preprocessors; CPU signatures correctly remap, matching GPU signatures reuse recommended two-rank mapping",
     "cpu_gpu_t20": "Passed: V6 Surfel package with 1/2/4 writer and reader ranks for both CPU/OpenMP and CUDA preprocessors",
+    "gpu_thread_creation_cleanup": "After joining already-started geometry workers when std::thread construction throws, both CPU and CUDA preprocessors rebuilt. The CUDA D48 V13 T33 passed four-rank preprocessing, one-step solver and 1/2/4-rank package contracts; the transport contract remained boxes=576 sources=140472 targets=602215 gradients=21040 hash=a96c454adeaf4a3a. T34 passed all 0/1/2/10 steps x 1/2/4 ranks. Compared with the immediately preceding dccb32e T34 run on the same input, all 12 full-field and per-level SHA-256 values, fluid volumes, masses, loads and ledgers were exactly unchanged. Thread-start failure was not injected; the catch/join path is verified by C++ control flow and successful builds, not by a fault-injection test.",
     "reflected_fragment_contract": "Passed: renamed reflected-moment and fragment contract on CUDA build",
     "cpu_minimal_uniform": "Passed: LBM_BUILD_BENCHMARK_CASES=OFF CPU/OpenMP build and one-rank 8^3 uniform V4 package with Complete marker"
   },
