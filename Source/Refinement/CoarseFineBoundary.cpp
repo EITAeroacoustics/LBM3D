@@ -270,14 +270,17 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   BoxList restrict_boxes;
   Vector<int> restrict_owners;
   std::vector<int> restrict_parent_boxes;
+  BoxArray grown_shell_boxes = shell_boxes;
+  grown_shell_boxes.grow(1);
   for (int parent = 0; parent < parent_boxes.size(); ++parent) {
     BoxList candidates;
-    for (int shell_index = 0; shell_index < shell_boxes.size(); ++shell_index) {
-      Box const overlap =
-          amrex::grow(shell_boxes[shell_index], 1) & parent_boxes[parent];
-      if (overlap.ok()) {
-        candidates.push_back(overlap);
-      }
+    auto intersections = grown_shell_boxes.intersections(parent_boxes[parent]);
+    std::sort(intersections.begin(), intersections.end(),
+              [](auto const& left, auto const& right) {
+                return left.first < right.first;
+              });
+    for (auto const& intersection : intersections) {
+      candidates.push_back(intersection.second);
     }
     for (Box const& region : removeOverlap(candidates)) {
       restrict_boxes.push_back(region);
@@ -364,13 +367,15 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
     for (int index = 0; index < shell_boxes.size(); ++index) {
       Box shifted = shell_boxes[index];
       shifted.shift(shift);
-      for (int fine_index = 0; fine_index < fine_boxes.size(); ++fine_index) {
-        Box const target = shifted & fine_boxes[fine_index];
-        if (target.ok()) {
-          incoming_boxes.push_back(target);
-          incoming_owners.push_back(m_shell_mapping[index]);
-          incoming_route.source_box_index.push_back(index);
-        }
+      auto intersections = fine_boxes.intersections(shifted);
+      std::sort(intersections.begin(), intersections.end(),
+                [](auto const& left, auto const& right) {
+                  return left.first < right.first;
+                });
+      for (auto const& intersection : intersections) {
+        incoming_boxes.push_back(intersection.second);
+        incoming_owners.push_back(m_shell_mapping[index]);
+        incoming_route.source_box_index.push_back(index);
       }
     }
     if (!incoming_route.source_box_index.empty()) {
