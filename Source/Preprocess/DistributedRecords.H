@@ -14,11 +14,12 @@ struct ReceivedByteChunks {
   std::vector<std::size_t> offsets;
 };
 
-// Exchange rank-addressed byte streams without an MPI-int limit on a complete
-// stream. Each stream contains transient records from the same executable;
-// the on-disk case format remains portable decimal text.
+// Consume rank-addressed byte streams and release send buffers before the
+// caller parses received records. No complete stream is limited by MPI int.
+// Transient records remain local to the same executable; the on-disk case
+// format uses portable decimal text.
 ReceivedByteChunks
-ExchangeByteChunks(std::vector<std::vector<char>> const& outgoing);
+ExchangeByteChunks(std::vector<std::vector<char>>&& outgoing);
 
 template <typename Record>
 void AppendRecord(std::vector<char>& bytes, Record const& record) {

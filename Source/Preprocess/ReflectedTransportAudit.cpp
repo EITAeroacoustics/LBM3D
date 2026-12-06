@@ -140,7 +140,8 @@ void ValidateReflectedTransportRows(
                      TargetVolumeRecord{key.first, key.second, volume});
       }
     }
-    ReceivedByteChunks const target_messages = ExchangeByteChunks(outgoing);
+    ReceivedByteChunks const target_messages =
+        ExchangeByteChunks(std::move(outgoing));
     for (int sender = 0; sender < ranks; ++sender) {
       if (sender == my_rank) {
         for (auto const& [key, volume] : local_targets) {
@@ -218,7 +219,8 @@ void ValidateReflectedTransportRows(
         AppendRecord(query_outgoing[mapping[box_id]],
                      PredecessorQuery{key.first, key.second});
       }
-      ReceivedByteChunks const queries = ExchangeByteChunks(query_outgoing);
+      ReceivedByteChunks const queries =
+          ExchangeByteChunks(std::move(query_outgoing));
       for (int requester = 0; requester < ranks; ++requester) {
         std::size_t cursor = queries.offsets[requester];
         std::size_t const end = queries.offsets[requester + 1];
@@ -240,7 +242,8 @@ void ValidateReflectedTransportRows(
         }
       }
     }
-    ReceivedByteChunks const replies = ExchangeByteChunks(reply_outgoing);
+    ReceivedByteChunks const replies =
+        ExchangeByteChunks(std::move(reply_outgoing));
     for (TargetKey const& key : missing_predecessors) {
       implicit_by_target.emplace(key, 0.0);
     }

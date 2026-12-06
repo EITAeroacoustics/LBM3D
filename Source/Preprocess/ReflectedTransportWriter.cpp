@@ -115,7 +115,7 @@ public:
         route_cell(cell);
       }
     }
-    ReceivedByteChunks const received = ExchangeByteChunks(outgoing);
+    ReceivedByteChunks const received = ExchangeByteChunks(std::move(outgoing));
     for (int sender = 0; sender < ranks; ++sender) {
       std::size_t cursor = received.offsets[sender];
       std::size_t const end = received.offsets[sender + 1];
@@ -482,7 +482,7 @@ void WriteConvexReflectedTransportBoxes(
                    << " pack=" << rank_max_parts[4] << '\n';
     fragment_seconds = amrex::second() - fragments_start;
     double const exchange_start = amrex::second();
-    ReceivedByteChunks const received = ExchangeByteChunks(outgoing);
+    ReceivedByteChunks const received = ExchangeByteChunks(std::move(outgoing));
     UnpackFragments(received, finest_boxes, finest_mapping, owned_position,
                     by_source_box);
     exchange_seconds = amrex::second() - exchange_start;

@@ -1,0 +1,14 @@
+{
+  "purpose": "Verify that CPU preprocessing releases MPI send records after exchange and before received-record assembly",
+  "workstation": "single node, system Open MPI, 4 ranks x 3 OpenMP threads",
+  "case": "V13 sparse sphere D48, reflected transport",
+  "baseline_binary_sha256": "cef4783f5e86902c813d22cf9f89589136405dda425cb2bae0d0512d026dedbe",
+  "candidate_binary_sha256": "0608b11662f7158e436ec49b48256ae0f061aa8e39af8194b118bfa5e8275db0",
+  "distributed_records_contract_ranks_passed": [1, 2, 4],
+  "package_files": 1532,
+  "package_bytes": 384220651,
+  "package_comparison": "all files byte-identical",
+  "wall_seconds": {"baseline": 8.8877, "candidate": 8.8382},
+  "sum_of_rank_peak_rss_kib": {"baseline": 813572, "candidate": 815052},
+  "conclusion": "Send buffer lifetime is shorter; this case shows no measurable wall-time or peak-RSS improvement. Multi-node resource behavior remains unverified."
+}

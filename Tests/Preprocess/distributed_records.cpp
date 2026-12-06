@@ -6,6 +6,7 @@
 #include <mpi.h>
 
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -35,7 +36,8 @@ int main(int argc, char* argv[]) {
             (rank * 37 + destination * 11 + phase + index) % 251);
       }
     }
-    auto const received = lbm3d::preprocess::ExchangeByteChunks(outgoing);
+    auto const received =
+        lbm3d::preprocess::ExchangeByteChunks(std::move(outgoing));
     AMREX_ALWAYS_ASSERT(received.offsets.size() ==
                         static_cast<std::size_t>(ranks + 1));
     for (int sender = 0; sender < ranks; ++sender) {

@@ -11,7 +11,7 @@
 namespace lbm3d::preprocess {
 
 ReceivedByteChunks
-ExchangeByteChunks(std::vector<std::vector<char>> const& outgoing) {
+ExchangeByteChunks(std::vector<std::vector<char>>&& outgoing) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -73,6 +73,7 @@ ExchangeByteChunks(std::vector<std::vector<char>> const& outgoing) {
   for (MPI_Request& request : requests) {
     MPI_Wait(&request, MPI_STATUS_IGNORE);
   }
+  outgoing.clear();
   return received;
 }
 
