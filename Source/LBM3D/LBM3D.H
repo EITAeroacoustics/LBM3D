@@ -19,7 +19,9 @@ namespace lbm3d {
 
 namespace detail {
 
-// One 128-thread group in a local FAB. Full-box and Halo dependency groups
+inline constexpr int aa_group_size = 128;
+
+// One GPU thread group in a local FAB. Full-box and Halo dependency groups
 // are constructed once for the active AA path.
 struct AACellGroup {
   int local_box;

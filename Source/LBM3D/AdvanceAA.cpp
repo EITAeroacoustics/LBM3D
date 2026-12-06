@@ -110,24 +110,23 @@ void LaunchAABatchedImpl(DistributionFab& distribution,
   if (group_count == 0) {
     return;
   }
-  constexpr int group_size = 128;
   auto const states = distribution.arrays();
-  ParallelFor<group_size>(group_count * group_size,
-                          [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
-                            auto const& group = groups[index / group_size];
-                            int const cell =
-                                group.first_cell + int(index % group_size);
-                            if (cell >= group.cell_count) {
-                              return;
-                            }
-                            int const i = group.lo_x + cell % group.nx;
-                            int const plane = cell / group.nx;
-                            int const j = group.lo_y + plane % group.ny;
-                            int const k = group.lo_z + plane / group.ny;
-                            AdvanceCell<Even, Forced, Damped>(
-                                states[group.local_box], i, j, k, tau, weights,
-                                cx, cy, cz, opposite, force_impulse, sponge);
-                          });
+  ParallelFor<detail::aa_group_size>(
+      group_count * detail::aa_group_size,
+      [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
+        auto const& group = groups[index / detail::aa_group_size];
+        int const cell = group.first_cell + int(index % detail::aa_group_size);
+        if (cell >= group.cell_count) {
+          return;
+        }
+        int const i = group.lo_x + cell % group.nx;
+        int const plane = cell / group.nx;
+        int const j = group.lo_y + plane % group.ny;
+        int const k = group.lo_z + plane / group.ny;
+        AdvanceCell<Even, Forced, Damped>(states[group.local_box], i, j, k, tau,
+                                          weights, cx, cy, cz, opposite,
+                                          force_impulse, sponge);
+      });
 }
 
 template <bool Even, bool Forced>

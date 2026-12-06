@@ -25,8 +25,6 @@ namespace lbm3d {
 
 namespace {
 
-constexpr int aa_group_size = 128;
-
 void AppendAACellGroups(std::vector<detail::AACellGroup>& groups,
                         Box const& box, int local_box) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -34,7 +32,7 @@ void AppendAACellGroups(std::vector<detail::AACellGroup>& groups,
       "An AA grid region exceeds the supported cell-index range.");
   int const cell_count = static_cast<int>(box.numPts());
   for (Long first_cell = 0; first_cell < cell_count;
-       first_cell += aa_group_size) {
+       first_cell += detail::aa_group_size) {
     groups.push_back({local_box, static_cast<int>(first_cell), cell_count,
                       box.smallEnd(0), box.smallEnd(1), box.smallEnd(2),
                       box.length(0), box.length(1)});
