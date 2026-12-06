@@ -28,7 +28,7 @@ int main(int argc, char* argv[]) {
     lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry, mesh.info);
     solver.InitData();
     solver.AdvanceOneStep();
-    if (mode == "nonfinite") {
+    if (mode == "nonfinite" || mode == "negative") {
       // Inject a bad completed state through the test fixture only.
       auto& distribution =
           const_cast<lbm3d::DistributionFab&>(solver.DistributionState());
@@ -39,7 +39,9 @@ int main(int argc, char* argv[]) {
         }
         auto const state = distribution[mfi].array();
         lbm3d::Population const invalid =
-            std::numeric_limits<lbm3d::Population>::quiet_NaN();
+            mode == "nonfinite"
+                ? std::numeric_limits<lbm3d::Population>::quiet_NaN()
+                : lbm3d::EncodePopulation(-0.01, 1.0 / 3.0);
         amrex::ParallelFor(amrex::Box(cell, cell),
                            [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
                              state(i, j, k, 0) = invalid;

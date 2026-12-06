@@ -12,11 +12,9 @@ namespace lbm3d {
 
 void PrintStateMetrics(LBM3D const& solver);
 void ValidateFinalState(LBM3D const& solver,
-                        amrex::Box const* excluded_region = nullptr,
-                        bool require_positive_populations = false);
+                        amrex::Box const* excluded_region = nullptr);
 void ValidateFinalState(LBM3D const& solver,
-                        amrex::BoxArray const& excluded_regions,
-                        bool require_positive_populations);
+                        amrex::BoxArray const& excluded_regions);
 
 } // namespace lbm3d
 

@@ -38,12 +38,26 @@ def main() -> None:
         "input_sha256": hashlib.sha256(INPUT.read_bytes()).hexdigest(),
         "cases": {},
     }
-    for mode in ("valid", "nonfinite", "nonfinite_with_summary", "nonfinite_r2"):
+    for mode in (
+        "valid",
+        "nonfinite",
+        "negative",
+        "negative_with_metrics",
+        "nonfinite_with_summary",
+        "nonfinite_r2",
+    ):
+        test_mode = {
+            "valid": "valid",
+            "negative": "negative",
+            "negative_with_metrics": "negative",
+        }.get(mode, "nonfinite")
         command = [
             str(binary),
             str(INPUT),
-            f"test.mode={'valid' if mode == 'valid' else 'nonfinite'}",
+            f"test.mode={test_mode}",
         ]
+        if mode == "negative_with_metrics":
+            command.append("lbm3d.metrics_interval=1")
         if mode == "nonfinite_with_summary":
             command.append("lbm3d.field_summary=1")
         if mode == "valid":
@@ -75,11 +89,16 @@ def main() -> None:
         )
         log_path = args.run_root / f"{mode}.log"
         log_path.write_text(completed.stdout)
+        expected_error = (
+            "LBM state has a nonfinite or nonpositive density or population"
+            if mode == "negative_with_metrics"
+            else "Final LBM state has nonfinite or nonpositive populations"
+        )
         passed = (
             completed.returncode == 0
             if mode == "valid"
             else completed.returncode != 0
-            and "Final LBM state has nonfinite populations" in completed.stdout
+            and expected_error in completed.stdout
         )
         if mode == "valid" and passed:
             with sampled.open(newline="") as stream:

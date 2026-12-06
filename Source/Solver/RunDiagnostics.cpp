@@ -46,9 +46,9 @@ void ValidateCompositeLevels(
     std::vector<amrex::BoxArray> const& covered_regions) {
   for (std::size_t level = 0; level < levels.size(); ++level) {
     if (level < covered_regions.size()) {
-      ValidateFinalState(*levels[level], covered_regions[level], true);
+      ValidateFinalState(*levels[level], covered_regions[level]);
     } else {
-      ValidateFinalState(*levels[level], nullptr, true);
+      ValidateFinalState(*levels[level]);
     }
   }
 }

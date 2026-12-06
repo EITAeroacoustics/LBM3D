@@ -21,7 +21,6 @@ namespace {
 template <typename IsCovered>
 amrex::Long CountInvalidCells(DistributionFab const& distribution,
                               PhysicalPopulationReader physical,
-                              bool require_positive_populations,
                               IsCovered is_covered) {
   auto const stored = distribution.const_arrays();
   return amrex::ParReduce(
@@ -37,7 +36,7 @@ amrex::Long CountInvalidCells(DistributionFab const& distribution,
         bool valid = true;
         for (int q = 0; q < d3q19::ndir; ++q) {
           valid = valid && amrex::Math::isfinite(populations[q]) &&
-                  (!require_positive_populations || populations[q] > 0.0);
+                  populations[q] > 0.0;
         }
         auto const moments = physical.MomentsFrom(populations);
         valid = valid && amrex::Math::isfinite(moments.rho) &&
@@ -49,46 +48,41 @@ amrex::Long CountInvalidCells(DistributionFab const& distribution,
       });
 }
 
-void ValidateState(LBM3D const& solver, amrex::BoxArray const* excluded_regions,
-                   bool require_positive_populations) {
+void ValidateState(LBM3D const& solver,
+                   amrex::BoxArray const* excluded_regions) {
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
   amrex::Long invalid_cells;
   if (excluded_regions == nullptr) {
     invalid_cells = CountInvalidCells(
-        distribution, physical, require_positive_populations,
+        distribution, physical,
         [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
   } else {
     CoveredCellPlan covered(distribution, *excluded_regions);
-    invalid_cells = CountInvalidCells(
-        distribution, physical, require_positive_populations, covered.View());
+    invalid_cells = CountInvalidCells(distribution, physical, covered.View());
   }
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       invalid_cells == 0,
-      require_positive_populations
-          ? "Refined LBM state has nonfinite or nonpositive populations, or "
-            "invalid density/velocity."
-          : "Final LBM state has nonfinite populations or invalid "
-            "density/velocity.");
+      "Final LBM state has nonfinite or nonpositive populations, or invalid "
+      "density/velocity.");
 }
 
 } // namespace
 
-void ValidateFinalState(LBM3D const& solver, amrex::Box const* excluded_region,
-                        bool require_positive_populations) {
+void ValidateFinalState(LBM3D const& solver,
+                        amrex::Box const* excluded_region) {
   if (excluded_region == nullptr) {
-    ValidateState(solver, nullptr, require_positive_populations);
+    ValidateState(solver, nullptr);
   } else {
     amrex::BoxArray const regions(*excluded_region);
-    ValidateState(solver, &regions, require_positive_populations);
+    ValidateState(solver, &regions);
   }
 }
 
 void ValidateFinalState(LBM3D const& solver,
-                        amrex::BoxArray const& excluded_regions,
-                        bool require_positive_populations) {
-  ValidateState(solver, &excluded_regions, require_positive_populations);
+                        amrex::BoxArray const& excluded_regions) {
+  ValidateState(solver, &excluded_regions);
 }
 
 void PrintStateMetrics(LBM3D const& solver) {
