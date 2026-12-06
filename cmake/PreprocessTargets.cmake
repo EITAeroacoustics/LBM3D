@@ -8,6 +8,7 @@ target_link_libraries(lbm3d_distributed_records_contract PRIVATE
     AMReX::amrex_3d)
 add_executable(lbm3d_preprocess
     Source/Preprocess/preprocess.cpp
+    Source/Preprocess/PreprocessGrid.cpp
     Source/Preprocess/UniformCase.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/SurfelGeneration.cpp
