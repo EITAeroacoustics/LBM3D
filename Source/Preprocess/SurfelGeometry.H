@@ -86,6 +86,8 @@ VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
 // moment from the voxel moment loses the centroid of a thin fluid cut cell.
 VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
                                     VoxelBox const& voxel);
+VolumeMoment ConvexFluidVoxelMoment(std::vector<SurfaceTriangle> const& surface,
+                                    VoxelBox const& voxel);
 
 // A closed, consistently outward-oriented mesh may be nonconvex. Its
 // intersection moment is the signed sum of tetrahedra from origin to each

@@ -546,15 +546,19 @@ double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
   return ConvexSolidVoxelMoment(surface, voxel, tolerances).volume;
 }
 
-VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
-                                    VoxelBox const& voxel) {
+namespace {
+
+template <typename TriangleAt>
+VolumeMoment ConvexFluidVoxelMomentFrom(std::size_t triangle_count,
+                                        TriangleAt triangle_at,
+                                        VoxelBox const& voxel) {
   Point3 widths{};
   double cell_volume = 1.0;
   for (int d = 0; d < 3; ++d) {
     widths[d] = voxel.upper[d] - voxel.lower[d];
     cell_volume *= widths[d];
   }
-  if (surface.empty()) {
+  if (triangle_count == 0) {
     return {cell_volume,
             {0.5 * (voxel.lower[0] + voxel.upper[0]),
              0.5 * (voxel.lower[1] + voxel.upper[1]),
@@ -576,7 +580,8 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
       fluid_first_moment[d] += part.volume * part.centroid[d];
     }
   };
-  for (Triangle const& triangle : surface) {
+  for (std::size_t index = 0; index < triangle_count; ++index) {
+    Triangle const& triangle = triangle_at(index);
     Point3 const a = Subtract(triangle.vertices[0], voxel.lower);
     Point3 const b = Subtract(triangle.vertices[1], voxel.lower);
     Point3 const c = Subtract(triangle.vertices[2], voxel.lower);
@@ -621,6 +626,26 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
     result.centroid[d] = voxel.lower[d] + fluid_first_moment[d] / fluid_volume;
   }
   return result;
+}
+
+} // namespace
+
+VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
+                                    VoxelBox const& voxel) {
+  return ConvexFluidVoxelMomentFrom(
+      surface.size(),
+      [&](std::size_t index) -> Triangle const& { return surface[index]; },
+      voxel);
+}
+
+VolumeMoment ConvexFluidVoxelMoment(std::vector<SurfaceTriangle> const& surface,
+                                    VoxelBox const& voxel) {
+  return ConvexFluidVoxelMomentFrom(
+      surface.size(),
+      [&](std::size_t index) -> Triangle const& {
+        return surface[index].geometry;
+      },
+      voxel);
 }
 
 VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,

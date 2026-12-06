@@ -18,6 +18,9 @@ class InitialMacroWriter;
 
 struct PreprocessCase {
   std::function<void(InitialMacroWriter&)> initial_condition;
+  // Current contract: every rank constructs the complete closed surface.
+  // A distributed geometry source also needs distributed closure validation
+  // and an exact volume-moment query before this callback can be replaced.
   std::function<std::vector<preprocess::SurfaceTriangle>(
       amrex::Geometry const&)>
       surface_triangles;

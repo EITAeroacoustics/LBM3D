@@ -533,11 +533,6 @@ void WriteConvexReflectedTransportBoxes(
   std::deque<ReflectedAuditRecord> audit_records;
   std::vector<CellIndex> zero_neighbors;
   double write_seconds = 0.0;
-  std::vector<Triangle> mesh;
-  mesh.reserve(triangles.size());
-  for (auto const& face : triangles) {
-    mesh.push_back(face.geometry);
-  }
   // Bound the number of complete box plans resident during assembly.
   constexpr int assembly_batch_size = 8;
   for (int first = 0; first < static_cast<int>(owned_boxes.size());
@@ -662,7 +657,7 @@ void WriteConvexReflectedTransportBoxes(
   ParallelGeometry(
       zero_neighbors.size(), geometry_workers, [&](std::size_t position) {
         CellIndex const& neighbor = zero_neighbors[position];
-        if (ConvexFluidVoxelMoment(mesh, CellBox(neighbor, fine_region))
+        if (ConvexFluidVoxelMoment(triangles, CellBox(neighbor, fine_region))
                 .volume > tolerances.fluid_zero_fraction * cell_volume) {
           throw std::runtime_error(
               "V13 gradient neighborhood has a positive thin-fluid cell " +

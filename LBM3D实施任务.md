@@ -81,6 +81,8 @@ V13 组装阶段的完整源块计划现按八块一批写盘并释放，只留�
 
 按网格块预索引三角面片的[树外试验](Benchmarks/RefinedSphere3D/v13_preprocess_surface_box_index_trial_20261206.json)使 D48／D192 的 Surfel 裁剪略快，但四 rank 完整前处理分别由 11.79／84.75 秒变为 12.06／85.30 秒，包文件全部逐字节相同；候选代码已撤回。当前优先审查反射矩构造、目标行审计、暂存内存与分布式写盘，不为这两档规模保留面片索引。
 
+分布式几何输入仍未实施。当前 `PreprocessCase::surface_triangles` 在每个 rank 生成完整网格，`ValidateClosedSurface` 校验全网格，`ConvexFluidVoxelMoment` 按全体三角片的确定顺序裁剪体素。后续目标是按几何分片并行读取带稳定三角片和顶点编号的面片，不经根 rank 汇集；闭合性与定向检查按边键分区归并，只交换端点编号、方向和计数；体积／一阶矩查询必须为每个本地切割格取得足以保持守恒与确定性的几何信息。验收应先用小网格对照单 rank 完整几何的 Surfel、反射目标和流体体积记录，再做 1／2／4 rank 案例包与求解器整场一致性检查，最后在允许大规模测试时证明每 rank 几何常驻内存随本地所需面片增长，而不随全体面片数增长。仅按块筛选面片或减少 MPI 字节数不满足这个目标。
+
 [分层包阶段计时](Benchmarks/RefinedSphere3D/v13_preprocess_stage_timing_20261206.json)现区分初态写入、Surfel 几何、Surfel 写盘及同步、反射输运。D192 四 rank 的各阶段 rank 最大值分别为 0.44／9.55／17.32／59.01 秒；这些最大值可能来自不同 rank，不能相加为完整壁钟耗时。将 Surfel 流缓冲增至每 rank 256 KiB 未缩短写盘或完整耗时，已撤回。后续优化需针对反射输运的主要计算和 Surfel 文本格式的实际成本做专项对照。
 
 Surfel 文件现由本 rank 的多个主机线程按块独立写出，前处理默认每 rank 4 线程，`package.surfel_write_threads` 可控制到 1。作为[单节点配对试验](Benchmarks/RefinedSphere3D/v13_preprocess_parallel_surfel_write_20261206.json)，最终 D192 四 rank 构建的默认 4 线程／显式 1 线程完整前处理为 76.23／88.06 秒，362 个包文件逐字节相同；D48 也观察到完整耗时下降。T15、T20、T33、T34 及安装包外部调用测试均通过。多节点共享文件系统的最优并发数仍需单独测量。

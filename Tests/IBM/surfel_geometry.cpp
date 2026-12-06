@@ -8,10 +8,12 @@
 #include <vector>
 
 using lbm3d::preprocess::ClipTriangleToVoxel;
+using lbm3d::preprocess::ConvexFluidVoxelMoment;
 using lbm3d::preprocess::ConvexSolidVoxelMoment;
 using lbm3d::preprocess::ConvexSolidVoxelVolume;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::ReflectedSurfelVoxelMoment;
+using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::SweptSurfelVoxelMoment;
 using lbm3d::preprocess::SweptSurfelVoxelMoments;
 using lbm3d::preprocess::SweptSurfelVoxelOverlap;
@@ -78,6 +80,28 @@ std::vector<Triangle> SphereFacets(int subdivisions, Point3 const& center,
     }
   }
   return faces;
+}
+
+void CheckFluidSurfaceViews() {
+  auto const surface = SphereFacets(1, {0.5, 0.5, 0.5}, 0.8);
+  std::vector<SurfaceTriangle> identified;
+  identified.reserve(surface.size());
+  for (std::size_t index = 0; index < surface.size(); ++index) {
+    identified.push_back({index, surface[index]});
+  }
+  for (int k = -1; k <= 1; ++k) {
+    for (int j = -1; j <= 1; ++j) {
+      for (int i = -1; i <= 1; ++i) {
+        VoxelBox const voxel{{double(i), double(j), double(k)},
+                             {double(i + 1), double(j + 1), double(k + 1)}};
+        auto const plain = ConvexFluidVoxelMoment(surface, voxel);
+        auto const identified_moment =
+            ConvexFluidVoxelMoment(identified, voxel);
+        assert(plain.volume == identified_moment.volume);
+        assert(plain.centroid == identified_moment.centroid);
+      }
+    }
+  }
 }
 
 void CheckReflectedPartition(Triangle const& triangle, Point3 const& sweep,
@@ -468,6 +492,7 @@ void CheckDetailedBalance(std::vector<Triangle> const& surface) {
 } // namespace
 
 int main() {
+  CheckFluidSurfaceViews();
   Triangle const axis_partition{
       {Point3{0, 0, 0}, Point3{0, 1, 0}, Point3{0, 0, 1}}};
   Triangle const oblique_partition{
