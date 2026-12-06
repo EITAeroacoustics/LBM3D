@@ -114,6 +114,8 @@ void LBM3D::InitData() {
     m_grid_layout = base_grid.Build();
   }
   DefineState();
+  // The distribution owns its box layout; exchange plans keep derived tags.
+  m_grid_layout.reset();
   m_initialized = true;
   ValidateInitialState();
 }
