@@ -15,6 +15,7 @@
 
 #include <AMReX.H>
 #include <AMReX_AmrMesh.H>
+#include <AMReX_BoxList.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -117,45 +118,46 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
                                               int n_levels,
                                               amrex::BoxArray const& base_boxes,
                                               amrex::Box const& base_domain) {
-  amrex::Vector<char> buffer;
-  amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
-  lbm3d::case_io::MemoryInputBuffer input_buffer(buffer.data(),
-                                                 buffer.size() - 1);
-  std::istream input(&input_buffer);
-  std::string magic;
-  int level_count = 0;
-  int box_count = 0;
-  input >> magic >> level_count >> box_count;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      magic == "LBM3D_REFINEMENT_LAYOUT_V1" && level_count == n_levels &&
-          box_count > 0,
-      "Sparse layout must declare the configured level count and boxes.");
-  std::vector<std::vector<amrex::Box>> listed(n_levels);
-  for (int index = 0; index < box_count; ++index) {
-    int level = -1;
-    int lo[3]{};
-    int hi[3]{};
-    input >> level >> lo[0] >> lo[1] >> lo[2] >> hi[0] >> hi[1] >> hi[2];
+  std::vector<amrex::Vector<amrex::Box>> listed(n_levels);
+  {
+    amrex::Vector<char> buffer;
+    amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
+    lbm3d::case_io::MemoryInputBuffer input_buffer(buffer.data(),
+                                                   buffer.size() - 1);
+    std::istream input(&input_buffer);
+    std::string magic;
+    int level_count = 0;
+    int box_count = 0;
+    input >> magic >> level_count >> box_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !input.fail() && level >= 0 && level < n_levels && lo[0] < hi[0] &&
-            lo[1] < hi[1] && lo[2] < hi[2],
-        "Sparse layout has an invalid half-open box record.");
-    listed[level].emplace_back(
-        amrex::IntVect(AMREX_D_DECL(lo[0], lo[1], lo[2])),
-        amrex::IntVect(AMREX_D_DECL(hi[0] - 1, hi[1] - 1, hi[2] - 1)));
+        magic == "LBM3D_REFINEMENT_LAYOUT_V1" && level_count == n_levels &&
+            box_count > 0,
+        "Sparse layout must declare the configured level count and boxes.");
+    for (int index = 0; index < box_count; ++index) {
+      int level = -1;
+      int lo[3]{};
+      int hi[3]{};
+      input >> level >> lo[0] >> lo[1] >> lo[2] >> hi[0] >> hi[1] >> hi[2];
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !input.fail() && level >= 0 && level < n_levels && lo[0] < hi[0] &&
+              lo[1] < hi[1] && lo[2] < hi[2],
+          "Sparse layout has an invalid half-open box record.");
+      listed[level].emplace_back(
+          amrex::IntVect(AMREX_D_DECL(lo[0], lo[1], lo[2])),
+          amrex::IntVect(AMREX_D_DECL(hi[0] - 1, hi[1] - 1, hi[2] - 1)));
+    }
+    std::string trailing;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !(input >> trailing),
+        "Sparse layout contains more boxes than its declared count.");
   }
-  std::string trailing;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !(input >> trailing),
-      "Sparse layout contains more boxes than its declared count.");
   std::vector<amrex::BoxArray> levels;
   levels.reserve(n_levels);
   amrex::Box domain = base_domain;
   for (int level = 0; level < n_levels; ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!listed[level].empty(),
                                      "Sparse layout has an empty level.");
-    amrex::BoxArray boxes(listed[level].data(),
-                          static_cast<int>(listed[level].size()));
+    amrex::BoxArray boxes{amrex::BoxList(std::move(listed[level]))};
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         boxes.isDisjoint() && domain.contains(boxes.minimalBox()),
         "Sparse layout boxes must be disjoint and inside their level domain.");
