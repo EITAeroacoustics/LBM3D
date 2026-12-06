@@ -295,7 +295,7 @@ BuildFragments(int producer_box_id, std::vector<SurfelRecord> const& surfels,
               }
             }
             ++target_index;
-            if (moment.volume <= 0.0) {
+            if (moment.volume <= geometric_zero) {
               continue;
             }
             CellIndex const predecessor{target[0] + d3q19::cx[q],
