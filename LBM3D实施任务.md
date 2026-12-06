@@ -87,7 +87,7 @@ Surfel 文件现由本 rank 的多个主机线程按块独立写出，前处理�
 
 并行写盘后已在同一提交上[重新配对 MPI+OpenMP 与 MPI+GPU](Benchmarks/RefinedSphere3D/v13_preprocess_backend_postwrite_20261206.json)。D48 四 rank 为 8.98／10.53 秒，D192 两组相反顺序的四 rank 测量为 76.22／78.50 和 76.20／78.08 秒；OpenMP 主机常驻内存较低，D192 时间差仅约 2 秒。两端包通过 T57 对照，D48 OpenMP 包与已完成 GPU 求解器短程位级检查的旧 OpenMP 包逐字节相同。当时尚未有正式 CPU/OpenMP 前处理构建；后续记录已补齐构建、逐 rank 内存和单节点读取门槛，多节点共享文件系统强弱扩展仍待验收。
 
-前处理现有正式源码树内的 `LBM_PREPROCESS_ONLY=ON` 构建路径，使用三维 MPI/OpenMP/DOUBLE AMReX，只生成 `lbm3d_preprocess`；几何块和反射矩任务均由 OpenMP 调度，与默认 CUDA/MPI 前处理共用案例包、数值公式和分布式 I/O。[同版本复测](Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)中，D48 四 rank 的 OpenMP／CUDA 完整耗时为 9.04／10.51 秒，D192 两组反序配对为 76.70／76.50 和 76.83／77.10 秒；D192 性能基本持平，OpenMP 逐 rank 主机峰值更低且不占用 GPU 显存。两端 V13 包通过记录身份、顺序和格尺度矩差对照，CPU 包的 GPU 求解器短程读取与多卡位级门槛另见该记录。多节点共享文件系统、超大规模每 rank 峰值内存和不同几何的验证仍是正式选型门槛；求解器继续 CUDA/MPI。
+前处理已固定为三维 MPI/OpenMP/DOUBLE AMReX 的独立 CPU 构建：`LBM_PREPROCESS_ONLY=ON` 只生成 `lbm3d_preprocess`，几何块、初始宏观场和反射矩均由 CPU/OpenMP 计算。默认 CUDA/MPI 构建只生成求解器 `lbm3d`，两者共享案例包格式并在独立构建目录使用各自的 AMReX 安装。选型依据保留在[同版本后端对照](Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)与[共享写入器补测](Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)。多节点共享文件系统、超大规模逐 rank 内存和不同几何的验收仍需继续；求解器继续 CUDA/MPI。
 
 V13 片段生成的 D192 进程峰值出现在源块片段完成、MPI 交换之前。现保持八块并发，在每块片段独立构造后立即释放其 Surfel、方向和 GPU 矩结果。[片段生命周期对照](Benchmarks/RefinedSphere3D/v13_preprocess_fragment_lifetime_20261206.json)中，生产二进制的四 rank 完整耗时为 86.07／86.66 秒，最大常驻内存为 2,279,880／2,117,744 KiB；D192 的 362 个包文件与旧版逐字节相同。D48 包、T33 和 0／1／2／10 粗步 × 1／2／4 rank 的 T34 也通过。四块批次虽省内存但明显变慢，片段字节暂存反而增加内存与耗时，均已回退。源片段仍按本 rank 工作量常驻至组装，超大规模内存和多节点 I/O 尚需专项验证。
 

@@ -1,19 +1,12 @@
 #include "ReflectedMoments.H"
 
-#include <AMReX_Gpu.H>
-#include <AMReX_GpuContainers.H>
-#include <AMReX_GpuLaunch.H>
 #include <AMReX_Math.H>
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 
-#ifndef AMREX_USE_GPU
 #include <omp.h>
-#endif
 
 namespace lbm3d::preprocess {
 namespace {
@@ -25,8 +18,6 @@ namespace {
 constexpr int max_faces = 24;
 constexpr int max_face_vertices = 48;
 constexpr int max_cap_vertices = 64;
-// Three scratch polyhedra per job keep this batch below about 200 MiB.
-constexpr std::size_t batch_size = 2048;
 constexpr double machine_epsilon = 2.2204460492503131e-16;
 
 struct Vec3 {
@@ -49,48 +40,44 @@ struct Scratch {
   Polyhedron poly[3];
 };
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Vec3 Add(Vec3 a, Vec3 b) noexcept {
+inline Vec3 Add(Vec3 a, Vec3 b) noexcept {
   return {a.x + b.x, a.y + b.y, a.z + b.z};
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Vec3 Sub(Vec3 a, Vec3 b) noexcept {
+inline Vec3 Sub(Vec3 a, Vec3 b) noexcept {
   return {a.x - b.x, a.y - b.y, a.z - b.z};
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Vec3 Scale(Vec3 a, double b) noexcept {
+inline Vec3 Scale(Vec3 a, double b) noexcept {
   return {a.x * b, a.y * b, a.z * b};
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE double Dot(Vec3 a, Vec3 b) noexcept {
+inline double Dot(Vec3 a, Vec3 b) noexcept {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Vec3 Cross(Vec3 a, Vec3 b) noexcept {
+inline Vec3 Cross(Vec3 a, Vec3 b) noexcept {
   return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE double Length(Vec3 a) noexcept {
-  return sqrt(Dot(a, a));
-}
+inline double Length(Vec3 a) noexcept { return sqrt(Dot(a, a)); }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE double Component(Vec3 a, int d) noexcept {
+inline double Component(Vec3 a, int d) noexcept {
   return d == 0 ? a.x : (d == 1 ? a.y : a.z);
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Vec3 Axis(int d, double value) noexcept {
+inline Vec3 Axis(int d, double value) noexcept {
   return d == 0 ? Vec3{value, 0.0, 0.0}
                 : (d == 1 ? Vec3{0.0, value, 0.0} : Vec3{0.0, 0.0, value});
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Vec3 Load(double const* a) noexcept {
-  return {a[0], a[1], a[2]};
-}
+inline Vec3 Load(double const* a) noexcept { return {a[0], a[1], a[2]}; }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE bool Equal(Vec3 a, Vec3 b) noexcept {
+inline bool Equal(Vec3 a, Vec3 b) noexcept {
   return a.x == b.x && a.y == b.y && a.z == b.z;
 }
 
-AMREX_GPU_DEVICE bool AppendDistinct(Face& face, Vec3 point) noexcept {
+bool AppendDistinct(Face& face, Vec3 point) noexcept {
   if (face.count != 0 && Equal(face.vertices[face.count - 1], point)) {
     return true;
   }
@@ -101,8 +88,8 @@ AMREX_GPU_DEVICE bool AppendDistinct(Face& face, Vec3 point) noexcept {
   return true;
 }
 
-AMREX_GPU_DEVICE bool AddUnique(Vec3* points, int& count, Vec3 candidate,
-                                double tolerance_squared) noexcept {
+bool AddUnique(Vec3* points, int& count, Vec3 candidate,
+               double tolerance_squared) noexcept {
   for (int i = 0; i < count; ++i) {
     Vec3 const delta = Sub(points[i], candidate);
     if (Dot(delta, delta) <= tolerance_squared) {
@@ -116,8 +103,7 @@ AMREX_GPU_DEVICE bool AddUnique(Vec3* points, int& count, Vec3 candidate,
   return true;
 }
 
-AMREX_GPU_DEVICE void Copy(Polyhedron const& source,
-                           Polyhedron& destination) noexcept {
+void Copy(Polyhedron const& source, Polyhedron& destination) noexcept {
   destination.count = source.count;
   for (int f = 0; f < source.count; ++f) {
     destination.faces[f].count = source.faces[f].count;
@@ -127,9 +113,8 @@ AMREX_GPU_DEVICE void Copy(Polyhedron const& source,
   }
 }
 
-AMREX_GPU_DEVICE bool Clip(Polyhedron const& source, Polyhedron& destination,
-                           Vec3 normal, double offset,
-                           double tolerance) noexcept {
+bool Clip(Polyhedron const& source, Polyhedron& destination, Vec3 normal,
+          double offset, double tolerance) noexcept {
   destination.count = 0;
   Vec3 cap[max_cap_vertices]{};
   int cap_count = 0;
@@ -222,10 +207,9 @@ AMREX_GPU_DEVICE bool Clip(Polyhedron const& source, Polyhedron& destination,
   return true;
 }
 
-AMREX_GPU_DEVICE bool ClipClassified(Polyhedron const& source,
-                                     Polyhedron& destination, Vec3 normal,
-                                     double offset, double tolerance,
-                                     bool& clipped) noexcept {
+bool ClipClassified(Polyhedron const& source, Polyhedron& destination,
+                    Vec3 normal, double offset, double tolerance,
+                    bool& clipped) noexcept {
   double minimum = 1.0e300;
   double maximum = -1.0e300;
   for (int f = 0; f < source.count; ++f) {
@@ -250,7 +234,7 @@ AMREX_GPU_DEVICE bool ClipClassified(Polyhedron const& source,
   return Clip(source, destination, normal, offset, tolerance);
 }
 
-AMREX_GPU_DEVICE Vec3 InteriorOrigin(Polyhedron const& poly) noexcept {
+Vec3 InteriorOrigin(Polyhedron const& poly) noexcept {
   Vec3 const anchor = poly.faces[0].vertices[0];
   Vec3 mean{};
   int count = 0;
@@ -264,8 +248,7 @@ AMREX_GPU_DEVICE Vec3 InteriorOrigin(Polyhedron const& poly) noexcept {
   return Add(anchor, Scale(mean, 1.0 / count));
 }
 
-AMREX_GPU_DEVICE void Measure(Polyhedron const& poly, double& volume,
-                              Vec3& centroid) noexcept {
+void Measure(Polyhedron const& poly, double& volume, Vec3& centroid) noexcept {
   volume = 0.0;
   centroid = {};
   if (poly.count == 0) {
@@ -290,8 +273,8 @@ AMREX_GPU_DEVICE void Measure(Polyhedron const& poly, double& volume,
   }
 }
 
-AMREX_GPU_DEVICE void SweptMoments(Polyhedron const& poly, Vec3 reference,
-                                   ReflectedMomentResult& result) noexcept {
+void SweptMoments(Polyhedron const& poly, Vec3 reference,
+                  ReflectedMomentResult& result) noexcept {
   if (poly.count == 0) {
     return;
   }
@@ -347,9 +330,8 @@ AMREX_GPU_DEVICE void SweptMoments(Polyhedron const& poly, Vec3 reference,
   }
 }
 
-AMREX_GPU_DEVICE bool MakeSweptPolyhedron(ReflectedMomentJob const& job,
-                                          Scratch& scratch, Vec3 sweep,
-                                          Vec3 source_lower) noexcept {
+bool MakeSweptPolyhedron(ReflectedMomentJob const& job, Scratch& scratch,
+                         Vec3 sweep, Vec3 source_lower) noexcept {
   Polyhedron& initial = scratch.poly[0];
   initial.count = 0;
   Face& near_face = initial.faces[initial.count++];
@@ -421,9 +403,8 @@ AMREX_GPU_DEVICE bool MakeSweptPolyhedron(ReflectedMomentJob const& job,
   return true;
 }
 
-AMREX_GPU_DEVICE void EvaluateOne(ReflectedMomentJob const& job,
-                                  ReflectedMomentResult& result,
-                                  Scratch& scratch) noexcept {
+void EvaluateOne(ReflectedMomentJob const& job, ReflectedMomentResult& result,
+                 Scratch& scratch) noexcept {
   result = {};
   if (job.vertex_count < 3 || job.vertex_count > 9) {
     result.needs_reference = 1;
@@ -550,32 +531,10 @@ AMREX_GPU_DEVICE void EvaluateOne(ReflectedMomentJob const& job,
 
 std::vector<ReflectedMomentResult>
 EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs) {
-  static_assert(std::is_trivially_copyable_v<ReflectedMomentJob>);
-  static_assert(std::is_trivially_copyable_v<ReflectedMomentResult>);
   std::vector<ReflectedMomentResult> results(jobs.size());
   if (jobs.empty()) {
     return results;
   }
-#ifdef AMREX_USE_GPU
-  std::size_t const capacity = std::min(batch_size, jobs.size());
-  amrex::Gpu::DeviceVector<ReflectedMomentJob> device_jobs(capacity);
-  amrex::Gpu::DeviceVector<ReflectedMomentResult> device_results(capacity);
-  amrex::Gpu::DeviceVector<Scratch> device_scratch(capacity);
-  auto* const job_data = device_jobs.dataPtr();
-  auto* const result_data = device_results.dataPtr();
-  auto* const scratch_data = device_scratch.dataPtr();
-  for (std::size_t first = 0; first < jobs.size(); first += capacity) {
-    std::size_t const count = std::min(capacity, jobs.size() - first);
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, jobs.begin() + first,
-                     jobs.begin() + first + count, device_jobs.begin());
-    amrex::ParallelFor(
-        static_cast<int>(count), [=] AMREX_GPU_DEVICE(int index) noexcept {
-          EvaluateOne(job_data[index], result_data[index], scratch_data[index]);
-        });
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_results.begin(),
-                     device_results.begin() + count, results.begin() + first);
-  }
-#else
   std::vector<Scratch> thread_scratch(omp_get_max_threads());
 #pragma omp parallel for schedule(static)
   for (std::int64_t index = 0; index < static_cast<std::int64_t>(jobs.size());
@@ -583,7 +542,6 @@ EvaluateReflectedMoments(std::vector<ReflectedMomentJob> const& jobs) {
     EvaluateOne(jobs[index], results[index],
                 thread_scratch[omp_get_thread_num()]);
   }
-#endif
   return results;
 }
 

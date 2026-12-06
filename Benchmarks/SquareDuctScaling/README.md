@@ -9,7 +9,7 @@
 ```sh
 python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
   build/lbm3d/lbm3d /path/to/new-duct-scaling \
-  --preprocess build/lbm3d/lbm3d_preprocess --grid 128
+  --preprocess build-preprocess-cpu/lbm3d_preprocess --grid 128
 ```
 
 可用 `--mode strong --grid 256` 或 `--mode weak --grid 512` 分开测试。32 GB 卡上的 `N=512` 强扩展单卡基线仅分布函数有效区就约需 40.8 GB，因此该档只用于弱扩展。案例包位于测试目录下的临时子目录，结束后删除；日志与 `result.json` 保留。若 AMReX 自动映射没有形成 y 向 slab，脚本在计时前报错，不改变求解器的分区策略。

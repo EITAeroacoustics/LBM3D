@@ -27,8 +27,7 @@ PreprocessCase MakeUniformCase() {
   result.boundary.inlet_sponge_width_cells = shared_sponge_width;
   result.boundary.outlet_sponge_width_cells = shared_sponge_width;
   result.initial_condition = [uniform](InitialMacroWriter& writer) {
-    writer.Fill(
-        [uniform] AMREX_GPU_DEVICE(int, int, int) noexcept { return uniform; });
+    writer.Fill([uniform](int, int, int) noexcept { return uniform; });
   };
   for (int d = 0; d < 3; ++d) {
     std::string boundary = "periodic";

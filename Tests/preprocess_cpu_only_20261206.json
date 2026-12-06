@@ -1,0 +1,31 @@
+{
+  "purpose": "Retire the CUDA preprocessing path and keep MPI/OpenMP preprocessing separate from the CUDA/MPI solver.",
+  "environment": "One 4xV100 workstation (10.32.2.11); system Open MPI; CPU and CUDA AMReX 26.11 in separate build directories.",
+  "build_and_install": {
+    "cpu_preprocess": "passed: Release lbm3d_preprocess; linked libgomp and libmpi, no CUDA runtime dependency",
+    "cuda_solver": "passed: Release lbm3d; no lbm3d_preprocess or host-geometry contract targets in the CUDA build",
+    "cpu_external_package": "passed: installed LBM3D::caseio external consumer CTest 1/1",
+    "cuda_external_package": "passed: installed LBM3D::solver external consumer CTest 1/1"
+  },
+  "tests": {
+    "cpu_geometry_and_transport_contracts": "passed: nine CPU targets including reflected transport fragments, Surfel geometry, generation, fluid cells, closed volume, target plan, gradient plan, population transport and package format",
+    "T15_case_package": "passed: final CPU preprocessor with CUDA solver, distributed V4 package and field checks",
+    "T20_surfel_package": "passed: CPU writer ranks 1/2/4 x CUDA reader ranks 1/2/4; static record hashes identical",
+    "T33_sparse_sphere": "passed: V13 CPU writer 4 ranks, CUDA solver one step, distributed package and transport contracts",
+    "T34_sparse_sphere_bits": "passed: 0/1/2/10 coarse steps x CUDA ranks 1/2/4, all 12 full-field checks",
+    "T33_package_repeat": "passed: final T33 package byte-identical to the package used in T34"
+  },
+  "v13_package": {
+    "header_sha256": "4992cce84c8115507ab9bdd53ed888c920a2f6823d62a96807c06ca4d04fa6cc",
+    "files": 1532,
+    "bytes": 384222639,
+    "transport": {
+      "boxes": 576,
+      "sources": 140472,
+      "targets": 602215,
+      "gradients": 21040,
+      "hash": "552f54aef5102c3d"
+    }
+  },
+  "remaining_validation": "Multi-node shared-filesystem scalability and larger per-rank geometry/memory have not been tested."
+}

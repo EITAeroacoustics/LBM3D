@@ -7,7 +7,6 @@ include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
-option(LBM_BUILD_PREPROCESS "Build the preprocessing program" ON)
 option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
 option(LBM_ENABLE_TEST_HOOKS "Enable benchmark timing and FIFO field stream" OFF)
 
@@ -22,9 +21,6 @@ if (NOT AMReX_PRECISION STREQUAL "DOUBLE")
     message(FATAL_ERROR "LBM3D requires AMReX with DOUBLE precision")
 endif ()
 if (LBM_PREPROCESS_ONLY)
-    if (NOT LBM_BUILD_PREPROCESS)
-        message(FATAL_ERROR "LBM_PREPROCESS_ONLY requires LBM_BUILD_PREPROCESS=ON")
-    endif ()
     if (NOT AMReX_OMP OR AMReX_CUDA)
         message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build")
     endif ()
@@ -54,11 +50,12 @@ set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/SurfelPackage.H
-    Source/CaseIO/ReflectedTransportPackage.H
-    Source/Preprocess/InitialMacroWriter.H
-    Source/Preprocess/PreprocessCase.H
-    Source/Preprocess/SurfelTypes.H)
+    Source/CaseIO/ReflectedTransportPackage.H)
 if (LBM_PREPROCESS_ONLY)
+    list(APPEND lbm3d_caseio_headers
+        Source/Preprocess/InitialMacroWriter.H
+        Source/Preprocess/PreprocessCase.H
+        Source/Preprocess/SurfelTypes.H)
     target_link_libraries(lbm3d_caseio PUBLIC OpenMP::OpenMP_CXX)
     include(cmake/PreprocessTargets.cmake)
     install(TARGETS lbm3d_caseio EXPORT LBM3DTargets
@@ -248,82 +245,6 @@ target_include_directories(lbm3d_volumetric_transfer_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_volumetric_transfer_contract)
 
-add_executable(lbm3d_surfel_geometry_contract EXCLUDE_FROM_ALL
-    Tests/IBM/surfel_geometry.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_surfel_geometry_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_compile_options(lbm3d_surfel_geometry_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_surfel_generation_contract EXCLUDE_FROM_ALL
-    Tests/IBM/surfel_generation.cpp
-    Source/Preprocess/SurfelGeneration.cpp
-    Source/Preprocess/SurfelPlan.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_surfel_generation_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_compile_options(lbm3d_surfel_generation_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_reflected_target_plan_contract EXCLUDE_FROM_ALL
-    Tests/IBM/reflected_target_plan.cpp
-    Tests/IBM/ReflectedTargetReference.cpp
-    Source/Preprocess/SurfelGeneration.cpp
-    Source/Preprocess/SurfelPlan.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_reflected_target_plan_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_compile_options(lbm3d_reflected_target_plan_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_population_gradient_plan_contract EXCLUDE_FROM_ALL
-    Tests/IBM/population_gradient_plan.cpp
-    Source/Preprocess/PopulationGradientPlan.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_population_gradient_plan_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_compile_options(lbm3d_population_gradient_plan_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_reflected_population_transport_contract EXCLUDE_FROM_ALL
-    Tests/IBM/reflected_population_transport.cpp
-    Tests/IBM/ReflectedPopulationReference.cpp
-    Source/Preprocess/PopulationGradientPlan.cpp
-    Tests/IBM/ReflectedTargetReference.cpp
-    Source/Preprocess/SurfelGeneration.cpp
-    Source/Preprocess/SurfelPlan.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_reflected_population_transport_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_compile_options(lbm3d_reflected_population_transport_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_reflected_transport_package_contract EXCLUDE_FROM_ALL
-    Tests/IBM/reflected_transport_package.cpp
-    Source/CaseIO/ReflectedTransportPackage.cpp)
-target_include_directories(lbm3d_reflected_transport_package_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_compile_options(lbm3d_reflected_transport_package_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_reflected_transport_fragments_contract EXCLUDE_FROM_ALL
-    Tests/IBM/reflected_transport_fragments.cpp
-    Source/Preprocess/ReflectedTransportFragments.cpp
-    Source/Preprocess/ReflectedMoments.cpp
-    Source/Preprocess/SurfelGeometry.cpp
-    Source/Preprocess/SurfelGeneration.cpp
-    Source/Preprocess/SurfelPlan.cpp
-    Source/CaseIO/ReflectedTransportPackage.cpp)
-target_include_directories(lbm3d_reflected_transport_fragments_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D)
-target_compile_options(lbm3d_reflected_transport_fragments_contract PRIVATE
-    -UNDEBUG)
-target_link_libraries(lbm3d_reflected_transport_fragments_contract PRIVATE
-    AMReX::amrex_3d)
-setup_target_for_cuda_compilation(lbm3d_reflected_transport_fragments_contract)
-
 add_executable(lbm3d_reflected_transport_distributed_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_transport_distributed.cpp)
 target_link_libraries(lbm3d_reflected_transport_distributed_contract PRIVATE
@@ -374,21 +295,6 @@ target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
     -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
 
-add_executable(lbm3d_surfel_fluid_cells_contract EXCLUDE_FROM_ALL
-    Tests/IBM/surfel_fluid_cells.cpp
-    Source/Preprocess/SurfelFluidCells.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_surfel_fluid_cells_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_compile_options(lbm3d_surfel_fluid_cells_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_surfel_closed_volume_contract EXCLUDE_FROM_ALL
-    Tests/IBM/surfel_closed_volume.cpp
-    Source/Preprocess/SurfelGeometry.cpp)
-target_include_directories(lbm3d_surfel_closed_volume_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_compile_options(lbm3d_surfel_closed_volume_contract PRIVATE -UNDEBUG)
-
 add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_package_contract.cpp)
 target_link_libraries(lbm3d_surfel_package_contract PRIVATE lbm3d_ibm)
@@ -406,5 +312,3 @@ add_executable(lbm3d_solid_isolation_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_solid_isolation_contract PRIVATE lbm3d_ibm)
 target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)
-
-include(cmake/PreprocessTargets.cmake)

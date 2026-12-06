@@ -35,7 +35,7 @@
 
 前处理程序从均匀场、TGV、方管或球体静止场的 `PreprocessCase` 定义生成四分量初始宏观场，将边界、均匀体积力和网格写入案例包；它不读取黏度或运行停止条件，也不链接 `lbm3d_solver`。求解器程序读取案例包元数据，根据本次 rank 与硬件选择映射，再从运行输入读取 `physics.nu`、停止条件与进度间隔并交给 `Driver`。`Driver` 不解析输入，只将黏度传给 `LBM3D` 并管理运行控制。前处理的 `InitialMacroWriter` 只写密度和速度；分层包每层用 `VisMF` 写完宏观初态即释放该层 `MultiFab`，Surfel 几何仅依赖网格块与 rank 映射。包启动时求解器程序读取 `InitialMacros`，由核心 `InitialStateWriter` 转换为分布函数。独立案例仍可通过求解器 `CaseDefinition` 的回调直接初始化。`boundary.lo/hi` 逐面选择 `Periodic`、`NoSlipWall`，或 x-low `VelocityInlet` 与 x-high `PressureOutlet`，`uniform_body_force` 给出恒定三维力密度。每个轴的周期面须成对，且与 `geometry.is_periodic` 一致。力密度乘以单步 `dt` 得到动量冲量；Guo 力项、半步速度修正和平衡态生成均在求解器核心中。Halo 只通过主机暂存缓冲区与 MPI 交换数据。`LBM3D` 内部使用 `AmrMesh` 管理网格，不对案例开放其网格修改接口；案例通过 `DomainGeometry()` 读取单层几何。`lbm3d_solver` 公开案例所需的求解器头文件，通信实现头文件仅供库内部编译；TGV、方管和球体的 `PreprocessCase.cpp` 只编入前处理程序。新案例可在自己的目录构造 `CaseDefinition` 并链接 `lbm3d_solver`，无需修改核心。
 
-默认前处理构建采用 MPI 分配网格块、`std::thread` 并行主机几何工作，CUDA 计算成批的反射体积矩。`LBM_PREPROCESS_ONLY=ON` 可用独立安装的 CPU/OpenMP AMReX 构建相同的 `lbm3d_preprocess`，由 OpenMP 调度几何块和反射矩任务；两种构建共用案例包格式、几何公式和分布式写入，只在主机几何调度、反射矩批量启动与硬件映射签名处区分后端。[前处理后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_backend_compare_20261206.json)在树外建立纯 MPI+OpenMP 试验构建，几何工作和反射体积矩均用 OpenMP。单节点四 rank 的 D48／D192 完整前处理单次计时分别为 OpenMP 9.26／77.01 秒、GPU 11.66／85.19 秒；每 rank 七个 OpenMP 线程均略快于十四个。D48 的 1／2／4 rank OpenMP 生成包通过相同的分布式初态、体积与 V13 输运计划合同；CPU／GPU 非反射文件逐字节一致，反射记录的目标身份和顺序一致，按格尺度归一的最大力矩差异为 `1.311e-13`。D48 纯 OpenMP 包与已由 GPU 求解器完成 0／1 步 × 1／2／4 rank 整场位级检查的 CPU 包逐字节相同。当前静态球体前处理优先评估 MPI+OpenMP 架构；这组单节点、各一次的测试尚不能证明多节点或超大规模优势，也不改变 CUDA/MPI 生产范围。该组对照早于下文的 Surfel 并行写盘改动，正式选型以同版本、同输入的完整前处理测量为准。V13 反射输运前，前处理逐块读取此前写出的 Surfel 流体体积与质心记录，仅向邻近块的所属 rank 路由；完整流体格仍隐式表示，无需重复计算整个最细层的凸体积矩。
+前处理采用 MPI 分配网格块，并以 OpenMP 并行生成初始场、Surfel 几何和反射体积矩；各 rank 分布式写入案例包。前处理只支持 CPU/OpenMP AMReX，不链接求解器，也不解释 AA 存储。CPU 与 CUDA 求解器使用相同的案例包格式。历史 MPI+GPU 对照保存在[后端测试记录](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)；当前路线已确定为 MPI+OpenMP，跨节点共享文件系统和更大几何的扩展验收仍待完成。
 
 V13 前处理按 D3Q19 方向生成静态反射输运几何计划，并检查目标格及其流移前驱格处于最细有效区；本 rank 的源片段和目标行直接归入本地容器，仅跨 rank 记录使用 MPI 字节流。目标行审计的目标、前驱查询和回复缓冲按阶段释放，避免三轮通信数据同时留在主机内存，见[内存对照](../Benchmarks/RefinedSphere3D/v13_preprocess_audit_memory_20261206.json)。源块计划按八块一批组装、写盘并释放，仅保留紧凑的审计记录；[配对测试](../Benchmarks/RefinedSphere3D/v13_preprocess_stream_boxes_20261206.json)中 D192 的四 rank 主机最大常驻内存从 2,548,300 降至 2,286,960 KiB，完整耗时为 84.60／85.37 秒，362 个包文件逐字节相同。它不解释 AA 奇偶槽位。运行时的槽位映射、碰撞后分布函数采样和单步写回属于 `IBM/` 与求解器。`Tests/IBM/ReflectedTargetReference.*` 与 `ReflectedPopulationReference.*` 分别是测试专用的 CPU 几何和单步参考实现，不编入前处理或求解器生产程序。
 
@@ -65,15 +65,15 @@ cmake -S . -B build-preprocess-cpu -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 ```
 
-该构建只输出前处理程序，不构建 CPU 求解器。运行时按每个 rank 获得的物理核心数设置 `OMP_NUM_THREADS` 并绑定线程；各 rank 仍独立生成和写入自己的网格块。默认 CUDA/MPI 构建和求解器命令保持原样。后端比较须使用相同源码、输入、MPI 分区与写线程数，记录完整壁钟时间、逐 rank 峰值主机内存、GPU 显存、共享文件系统写入和案例包读取结果；单节点 D48／D192 对照仅支持把 OpenMP 列为优先候选。
+该构建只输出前处理程序。运行时按每个 rank 获得的物理核心数设置 `OMP_NUM_THREADS` 并绑定线程；各 rank 独立生成和写入自己拥有的网格块。CUDA/MPI 求解器在另一个构建目录编译。
 
 MPI+OpenMP 构建可单独安装 `lbm3d_preprocess`、`LBM3D::caseio` 及前处理公共头文件，供外部案例项目链接；该安装包不提供 `LBM3D::solver`。CPU 前处理与 CUDA 求解器使用不同的 AMReX 构建，应安装到不同前缀，并在外部项目配置时分别指定匹配的 `LBM3D_DIR` 与 `AMReX_DIR`。[安装包验证](../Tests/PackageConsumer/preprocess_cpu_package_20261206.json)覆盖外部案例的双 rank 写入／读取、CUDA 包原有消费者和后端不匹配时的明确拒绝。
 
 [正式源码树的双后端对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)在同一工作站、四 rank、每 rank 七个物理核心下记录了逐 rank 内存。D48 完整前处理为 OpenMP 9.04 秒、CUDA 10.51 秒；D192 两组反序配对分别为 76.70／76.50 秒和 76.83／77.10 秒，端到端近乎持平。D192 CPU 进程峰值约 1.42～1.61 GiB／rank，GPU 进程约 1.93～1.99 GiB／rank，第二组 GPU 运行另采样到每卡约 1.14 GiB 设备内存。D192 两 rank 补测在每 rank 绑定十四个物理核心后，OpenMP／CUDA 用时 133.22／136.56 秒，进程峰值分别为 2.44～2.63／2.88～2.95 GiB／rank。D192 单 rank OpenMP 用时 253.72 秒、峰值 4.83 GiB；该包经 GPU 版 1／2／4 rank 分布式读取，五层宏观初态哈希一致。两端非反射文件逐字节相同，反射记录的身份和顺序相同、矩差在格尺度容差内；这组数据不证明多节点共享文件系统上的最优后端。
 
-应用共享缓冲写入器后的[同源码后端补测](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)按 CPU／GPU／CPU 顺序运行 D192，完整时间分别为 58.97／64.00／57.25 秒，最高进程常驻内存分别约为 1.52／1.98／1.49 GiB 每 rank；GPU 运行中每卡采样约 1.17 GiB 设备内存。当前前处理以 MPI+OpenMP 为优先生产候选，CUDA 构建保留用于几何任务专项比较。两者仍需多节点、共享文件系统与更大网格的端到端验证。
+应用共享缓冲写入器后的[同源码后端补测](../Benchmarks/RefinedSphere3D/v13_preprocess_transport_text_writer_20261206.json)按 CPU／GPU／CPU 顺序运行 D192，完整时间分别为 58.97／64.00／57.25 秒，最高进程常驻内存分别约为 1.52／1.98／1.49 GiB 每 rank；GPU 运行中每卡采样约 1.17 GiB 设备内存。当前前处理已固定采用 MPI+OpenMP；该 GPU 数据保留作历史选型依据。多节点、共享文件系统与更大网格的端到端扩展仍待验证。
 
-CUDA 前处理的主机几何线程在 Linux 上还受本 rank 的 CPU affinity 约束。此前四 rank 各绑定七个 CPU 时，节点级 `hardware_concurrency()` 估出的每 rank 工作线程数为十四；[同输入补测](../Benchmarks/RefinedSphere3D/v13_preprocess_affinity_20261206.json)在限制为七个后完整时间为 63.53 秒，原值为 64.00 秒，单次差异不足以证明提速。该约束保证预处理遵守 MPI 启动器分配的 CPU 资源。
+历史 CUDA 前处理的主机几何线程在 Linux 上还受本 rank 的 CPU affinity 约束。此前四 rank 各绑定七个 CPU 时，节点级 `hardware_concurrency()` 估出的每 rank 工作线程数为十四；[同输入补测](../Benchmarks/RefinedSphere3D/v13_preprocess_affinity_20261206.json)在限制为七个后完整时间为 63.53 秒，原值为 64.00 秒，单次差异不足以证明提速。该约束保证预处理遵守 MPI 启动器分配的 CPU 资源。
 
 [案例包文件统计](../Benchmarks/RefinedSphere3D/v13_preprocess_file_layout_20261206.json)显示，D48 的 934 个 Surfel 文件中有 498 个空记录文件，576 个反射输运文件中有 298 个；D192 对应为 271 个中的 215 个、64 个中的 8 个。这些文件占用字节很少，但跨节点共享文件系统的元数据开销尚未测量。直接省略空文件会使合法空块与丢失文件无法区分，需要另设版本化索引；当前保持 V13/V14 包格式。
 
@@ -83,7 +83,7 @@ CUDA 前处理的主机几何线程在 Linux 上还受本 rank 的 CPU affinity 
 
 [最密内置球面 sub7 对照](../Benchmarks/RefinedSphere3D/v13_preprocess_supported_backends_20261206.json)使用 D48 四层网格和 131,072 个三角面：四 rank 的 OpenMP／CUDA 完整前处理为 83.19／85.25 秒，每 rank 峰值主机 RSS 最高 0.91／1.46 GiB；两端输运记录身份一致。CPU 改为 8 rank × 3 线程后为 77.49 秒、每 rank 最高 0.53 GiB，静态文件及分布式读取后的初态一致。此档 Surfel 几何和文件写入占主要时间，增加 rank 的单机收益较小；这些单次结果仍不替代跨节点测量。
 
-当前前处理推荐 MPI+OpenMP：这几组案例没有测得 CUDA 版端到端提速，而 CPU 版的每 rank 主机内存较低，也不占用求解 GPU。初始宏观场生成可用 AMReX 的 CUDA 后端，但 Surfel 几何、记录装配和文件写入仍主要在主机端；因此不能把求解器适合 GPU 直接推论到前处理。CUDA 版继续用于后端合同测试；若后续出现计算密集、可批量搬运的新几何任务，再按完整壁钟、主机与设备内存及包读取结果重新比较。跨节点共享文件系统上的选择尚待实测。
+当前前处理固定采用 MPI+OpenMP。历史单节点比较未测得 CUDA 前处理的端到端优势；CPU 路线逐 rank 主机内存较低，不占用求解 GPU。跨节点共享文件系统上的强弱扩展、峰值内存和案例包读取仍需实测。
 
 跨节点前处理测量使用 [T59_preprocess_multinode.py](../Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py)。输出目录须位于所有节点可见的共享文件系统，前处理二进制在各节点须位于相同路径；脚本把输入中的稀疏布局复制到输出目录，先用相同的 MPI 分配检查主机数量和文件可见性，再启动实际计算。`result.json` 记录完整前处理壁钟时间、每 rank 主机峰值内存、同节点各 rank 峰值 RSS 之和、主机名、包大小和阶段计时。该和是本作业 rank 进程 RSS 的保守上界，不含文件系统页缓存和其他进程；各 rank 峰值也不一定同时发生。预检时间不计入壁钟时间。例如在已分配至少两个、每节点有 28 个物理核心的 Open MPI 作业中：
 
@@ -120,7 +120,7 @@ cmake -S . -B build/lbm3d -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/lbm3d --parallel 4
 ```
 
-上述为默认生产构建。运行 T15／T11／T09 或 SquareDuctScaling 前，在单独的验证构建目录设置 `-DLBM_ENABLE_TEST_HOOKS=ON`；脚本仍只调用 `lbm3d_preprocess` 与 `lbm3d`，不执行编译。
+上述 CUDA/MPI 构建只生成求解器。运行 T15／T11／T09 或 SquareDuctScaling 前，在单独的验证构建目录设置 `-DLBM_ENABLE_TEST_HOOKS=ON`；脚本使用 CPU 前处理和 GPU 求解器两个独立构建的可执行程序，不执行编译。
 
 ## 并行案例包
 
@@ -145,7 +145,7 @@ V14 只扩展带反射输运的稀疏案例包，允许入口和出口采用不�
 `lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V4 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力及可选的块到 rank 推荐映射；最后写入 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）或 `no_slip_wall`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
 
 ```sh
-mpiexec -n 2 build/lbm3d/lbm3d_preprocess \
+mpiexec -n 2 build-preprocess-cpu/lbm3d_preprocess \
   Benchmarks/TGV3D/inputs_smoke_64 case.kind=tgv package.path=/shared/tgv-case
 mpiexec -n 4 build/lbm3d/lbm3d \
   package.path=/shared/tgv-case physics.nu=0.06 max_step=100 amrex.the_arena_init_size=0
@@ -159,7 +159,7 @@ TGV、方管案例脚本先调用前处理程序生成临时包，再调用同�
 
 当前只支持初值启动：读取四分量宏观场，从第 0 步生成分布函数。规划中的精确 Restart 将读取 19 分量 FP32 偏差场并恢复 AA 步数和时间，不重新生成平衡态；相应的 `fMultiFab` 并行 I/O 尚未实现。存储语义与验收要求见[实施任务](../LBM3D实施任务.md#按需启动的-fp32-分布函数-io)。
 
-`-DLBM_BUILD_PREPROCESS=OFF` 不构建前处理程序；`-DLBM_BUILD_BENCHMARK_CASES=OFF` 保留均匀场前处理程序，但不编入 TGV、方管和球体开发案例。独立案例可按需选择，再执行 `cmake --install build/lbm3d --prefix /path/to/lbm3d-install`。求解器程序与核心库仍会构建；默认同时生成前处理程序与求解器程序两个生产目标。安装包导出 `LBM3D::solver` 和 `LBM3D::caseio`：外部求解器案例链接前者，外部并行前处理程序链接后者并调用 `WriteCasePackage()` 写出同一 V4 案例包。案例项目在 CMake 中启用 C++ 与 CUDA，例如：
+`-DLBM_BUILD_BENCHMARK_CASES=OFF` 可在 CPU 前处理构建中只保留均匀场入口，不编入 TGV、方管和球体开发案例。CPU 安装包导出 `LBM3D::caseio` 和前处理公共头文件；CUDA 安装包导出 `LBM3D::solver` 和求解器读取案例包所需的 `LBM3D::caseio`。外部案例须分别使用与其 AMReX 后端相匹配的安装前缀。求解器案例的 CMake 配置例如：
 
 ```cmake
 find_package(LBM3D 0.1 CONFIG REQUIRED)
@@ -167,10 +167,6 @@ include(AMReXTargetHelpers)
 add_executable(my_case main.cpp)
 target_link_libraries(my_case PRIVATE LBM3D::solver)
 setup_target_for_cuda_compilation(my_case)
-
-add_executable(my_preprocess preprocess.cpp)
-target_link_libraries(my_preprocess PRIVATE LBM3D::caseio)
-setup_target_for_cuda_compilation(my_preprocess)
 ```
 
 `lbm3d_lifecycle_contract`、`lbm3d_wall_boundary_contract` 和 `lbm3d_final_state_contract` 是独立的验证目标，关闭 TGV 案例构建后仍可显式构建；对应脚本与 16³ 输入位于 `Tests/Core`。壁面验证命令：

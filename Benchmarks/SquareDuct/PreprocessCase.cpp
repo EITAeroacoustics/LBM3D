@@ -19,7 +19,7 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   }
   preprocess_case.uniform_body_force.y = force_y;
   preprocess_case.initial_condition = [](lbm3d::InitialMacroWriter& writer) {
-    writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+    writer.Fill([](int, int, int) noexcept {
       return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
     });
   };

@@ -29,7 +29,7 @@ int main(int argc, char* argv[]) {
     amrex::MultiFab macro_field(boxes, mapping, 4, 0);
     lbm3d::PreprocessCase definition;
     definition.initial_condition = [](lbm3d::InitialMacroWriter& writer) {
-      writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+      writer.Fill([](int, int, int) noexcept {
         return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
       });
     };

@@ -6,7 +6,7 @@
 
 ```sh
 python3 Benchmarks/TGV3D/T00_case_suite.py \
-  build/lbm3d/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
+  build-preprocess-cpu/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
 ```
 
 默认运行 `smoke,package`，因此须先以 `-DLBM_ENABLE_TEST_HOOKS=ON` 构建验证版。`--checks` 可选择 `smoke,package,duct`。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
@@ -28,7 +28,7 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 ```sh
 python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
   build/lbm3d/lbm3d Benchmarks/TGV3D /path/to/new-capacity-run \
-  --preprocess build/lbm3d/lbm3d_preprocess \
+  --preprocess build-preprocess-cpu/lbm3d_preprocess \
   --min-n 576 --max-n 600 --step-n 8 --steps 100 \
   --max-grid-size 64
 ```

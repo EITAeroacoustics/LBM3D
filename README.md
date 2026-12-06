@@ -17,7 +17,7 @@ LBM3D 是面向三维低马赫流动研究的 CUDA/MPI 求解器。AMReX 管理�
 
 ## 当前程序能力
 
-- 默认构建生成 `lbm3d_preprocess` 和 `lbm3d`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；求解器从案例包分布式读取本 rank 所需数据。案例包可保存推荐的块到 rank 映射，运行环境不匹配时由 AMReX 重新分区。当前内置均匀场、全周期 TGV 和方管开发案例；`sphere_static` 还可运行固定无滑移 Surfel 开发路径，支持可选的初始均匀速度及局域尾流扰动。速度差散布尚在试验，球体物理验收未完成。
+- CPU 的 MPI/OpenMP 构建生成 `lbm3d_preprocess`，CUDA/MPI 构建生成 `lbm3d`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；求解器从案例包分布式读取本 rank 所需数据。案例包可保存推荐的块到 rank 映射，运行环境不匹配时由 AMReX 重新分区。当前内置均匀场、全周期 TGV 和方管开发案例；`sphere_static` 还可运行固定无滑移 Surfel 开发路径，支持可选的初始均匀速度及局域尾流扰动。速度差散布尚在试验，球体物理验收未完成。
 - 数值核心以一份 19 分量分布函数场和一层 ghost 推进。默认将 `g_q=f_q-w_q` 存为 FP32，宏观量、平衡态及碰撞运算使用 FP64；不常驻整场密度和速度。编译选项 `LBM_DISTRIBUTION_FP32=OFF` 只用于历史复现或专项调查。
 - 支持周期面、静止无滑移壁面及其组合，并可施加恒定均匀体积力。体积力使用 Guo 力项与半步速度修正；`HaloExchange` 只交换界面所需方向的存储值，MPI 数据经主机缓冲区暂存。
 - 固定局部加密按层分布式读取四分量初态，递归执行每级两个子步，以守恒体积拆分／合并耦合粗细界面。V10 用于全周期、零体积力、无 Surfel 的静态嵌套区域；V11 可在最细层放置固定球面 Surfel，并组合 x 向入口／出口与 y/z 周期面；V12 允许每层使用多个稀疏矩形盒。相邻层固定 2:1，每个子区距父区边缘至少两父格；Surfel 支撑格须留在最细层内部，开边界 sponge 只作用于 L0 且与首个细层 patch 隔开。补丁没有统一的物理最小厚度，须按界面位置和载荷收敛选择。
@@ -27,6 +27,6 @@ LBM3D 是面向三维低马赫流动研究的 CUDA/MPI 求解器。AMReX 管理�
 
 ## 构建、案例与开发
 
-从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。默认求解器与前处理构建需要独立安装的三维 CUDA、MPI、双精度 AMReX；前处理还可用独立的 MPI/OpenMP AMReX 构建 CPU 版本。命令、模块接口和案例包格式见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
+从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。前处理需要三维 MPI/OpenMP/双精度 AMReX；求解器需要独立的三维 CUDA/MPI/双精度 AMReX。命令、模块接口和案例包格式见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
 
 开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`。PR 自动检查改动代码风格及 CPU 单元测试；命名和提交前审查规则见 [AGENTS.md](AGENTS.md)。CUDA/MPI 数值门槛在 GPU 工作站执行。
