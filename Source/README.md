@@ -65,6 +65,8 @@ cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
 
 同一 D192 案例的单节点 OpenMP 补测中，4 rank × 7 线程用时 77.06 秒、每 rank 峰值最高 1.57 GiB；8 rank × 3 线程用时 50.01 秒、最高 0.87 GiB。各 rank 独立峰值之和由 6.16 增至 6.78 GiB，包文件数由 362 增至 382。两份案例包的 337 个非 `InitialMacros` 文件逐字节相同，GPU 读取后的五层初态哈希及 Surfel 计数一致。写入 rank 数改变了 `VisMF` 文件布局，因此文件字节数不同；这组单次结果只支持在当前案例上优先试较多 MPI rank、较少线程的 OpenMP 配置，仍需多节点和更大几何规模验收。
 
+再把 D192 分成 16 rank × 1 线程，每 rank 峰值降到 0.50 GiB，但完整耗时升至 65.15 秒；配对的 8 rank × 3 线程为 49.55 秒。两份包的静态文件逐字节相同，16 rank 包通过 GPU 端初态与 Surfel 读取合同。该工作站上 8 rank 的时间更短，16 rank 适合优先压低单进程内存的情形；两种设置占用的物理核心数也不同，不能据此推算跨节点扩展效率。
+
 跨节点前处理测量使用 [T59_preprocess_multinode.py](../Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py)。输出目录须位于所有节点可见的共享文件系统，前处理二进制在各节点须位于相同路径；脚本把输入中的稀疏布局复制到输出目录，先用相同的 MPI 分配检查主机数量和文件可见性，再启动实际计算。`result.json` 记录完整前处理壁钟时间、每 rank 主机峰值内存、主机名、包大小和阶段计时；预检时间不计入壁钟时间。例如在已分配至少两个、每节点有 28 个物理核心的 Open MPI 作业中：
 
 ```sh

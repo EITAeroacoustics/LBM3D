@@ -235,6 +235,28 @@
     "validation": "Both packages have Complete. All 337 non-InitialMacros files have identical paths and bytes. GPU package contract read each package with one rank: all five logical macro hashes, Surfel counts and composite solid volume agree. InitialMacros VisMF file layout differs with writer rank count.",
     "assessment": "Eight ranks took 0.649 times the four-rank wall time and 0.558 times the maximum rank RSS, despite using fewer physical cores. The sum of independent rank peaks increased from 6.16 to 6.78 GiB and the package file count from 362 to 382. This is one-node D192 evidence that more MPI partitions can help the current geometry and record-writing workload; it is not a pure strong-scaling efficiency measurement, a multi-node result or a proof of bounded per-rank memory for arbitrary geometry."
   },
+  "d192_eight_vs_sixteen_cpu_ranks_followup": {
+    "source_commit": "426422c",
+    "hardware": "Same single workstation; eight ranks bind three cores each, sixteen ranks bind one core each",
+    "inputs": "Same D192 physical case and sparse layout; package.path and copied layout_file path differ; package.save_mapping=0",
+    "eight_ranks": {
+      "wall_seconds": 49.548310721991584,
+      "max_rank_rss_kib": 909312,
+      "sum_rank_peak_rss_kib": 7119436,
+      "package_files": 382,
+      "fragment_seconds": 18.67178965
+    },
+    "sixteen_ranks": {
+      "wall_seconds": 65.14803618600126,
+      "max_rank_rss_kib": 524800,
+      "sum_rank_peak_rss_kib": 6822804,
+      "package_files": 422,
+      "fragment_seconds": 34.26250494
+    },
+    "binary_sha256": "7463e07fea097f356ebfa428a94111239a76b19243cb25bbd25eb08e3e53df62",
+    "validation": "Both packages have Complete and all 337 non-InitialMacros files have identical paths and bytes. The GPU package contract read the sixteen-rank package with one rank: its five logical macro hashes, Surfel counts and composite solid volume match the previously validated eight-rank package. Different VisMF writer counts produce different InitialMacros file layouts.",
+    "assessment": "Sixteen ranks further reduced maximum rank RSS from 0.867 to 0.500 GiB but increased wall time from 49.55 to 65.15 seconds. Fragment generation rose from about 18.67 to 34.26 seconds with one OpenMP thread per rank and only 16 occupied physical cores. For this node and D192 case, eight ranks with three threads are faster; sixteen ranks may be useful when per-rank memory is the overriding constraint. This one-node trial does not establish the best multi-node process/thread layout."
+  },
   "checks": {
     "cpu_build_and_install": "Passed: clean CPU/OpenMP AMReX configure, lbm3d_preprocess build and install",
     "cpu_distributed_records": "Passed: four-rank MPI byte-chunk contract",
