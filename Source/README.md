@@ -97,6 +97,8 @@ python3 Benchmarks/RefinedSphere3D/T59_preprocess_multinode.py \
 
 T59 只记录前处理资源和完成包；`--threads-per-rank` 设置 OpenMP 线程数。跨 rank 的包读取、V13 记录及求解器逐位检查仍使用各自的合同测试。当前工作站只有一个节点，尚未执行上述两节点验收。
 
+[当前 CPU 构建的 rank／线程对照](../Benchmarks/RefinedSphere3D/v13_preprocess_rank_thread_sweep_20261206.json)在单节点 D192 五层包上测得 4 rank ×7 线程约 56.2 秒、8 rank ×3 线程约 39.6 秒。八 rank 的单进程峰值内存较低，同节点各进程峰值之和较高；两种分区的 Surfel 与反射输运文件逐字节相同，GPU 求解器的四 rank 分布式读取合同一致。前处理 rank 数可独立于求解器 GPU 数选择，按目标节点的核心、内存和共享文件系统实测设置。
+
 `Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`RefinedDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `RefinedDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时已读取的宏观场调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 
 求解器常驻一份 19 分量分布函数场和一层 ghost，不常驻整场密度或速度。每个格点在碰撞时计算 FP64 宏观量；质量、TGV 指标和最终摘要从分布函数按需归约。AA 偶步在本地反向存储碰撞结果并填充 ghost，奇步从邻居读取、向邻居位置散布，再把 ghost 中的新值送回拥有有效单元的进程。域外边界在 Halo 完成后处理：静止壁面偶步将出界链接的存储值复制到壁面 ghost，奇步将 ghost 中的值复制回有效单元的反向分量；入口／出口按当前 AA 奇偶步重构缺失的物理分布函数，并写入相应 ghost 或有效槽。完成步数决定物理方向解释，无第二份分布函数场。

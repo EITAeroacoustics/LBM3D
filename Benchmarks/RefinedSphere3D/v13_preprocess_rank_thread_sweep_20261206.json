@@ -1,0 +1,42 @@
+{
+  "purpose": "Compare MPI-rank and OpenMP-thread layouts for the CPU-only D192 five-level V13 preprocessor; validate that a package written with eight ranks is read correctly by the four-GPU solver environment.",
+  "environment": "One workstation with 28 physical CPU cores and 4 V100 GPUs; system Open MPI; CPU/OpenMP preprocessing and separate CUDA package reader.",
+  "same_cpu_binary_sha256": "a8b814ce37a8b9161d2310d188b41e285e3d21b22e09b4107acf1a0c40b1f69f",
+  "configurations": {
+    "four_ranks_seven_threads": {
+      "full_wall_seconds": [
+        56.30395526904613,
+        56.154860564973205
+      ],
+      "max_rank_rss_kib": [
+        1595092,
+        1582268
+      ],
+      "sum_rank_peak_rss_kib": [
+        6159884,
+        6202524
+      ],
+      "package_files": 362,
+      "package_bytes": 5603941154
+    },
+    "eight_ranks_three_threads": {
+      "full_wall_seconds": 39.577851422014646,
+      "max_rank_rss_kib": 902384,
+      "sum_rank_peak_rss_kib": 7022012,
+      "package_files": 382,
+      "package_bytes": 5603940972
+    }
+  },
+  "validation": {
+    "surfel_and_transport_files": "All Level0-4/Surfels and ReflectedTransport files are byte-identical across four- and eight-rank packages.",
+    "distributed_gpu_reader": "The four-rank CUDA refinement package contract passed for both packages, with identical five-level macro hashes, fluid-cell counts, Surfel directions, and composite solid volume 903.44705858080602.",
+    "level_macro_hashes": [
+      "79638557543c2f00",
+      "67eab54e3435e000",
+      "c14d59c9bed44300",
+      "5912f53d670e4f00",
+      "7d4b5243a16fd800"
+    ]
+  },
+  "assessment": "Eight CPU ranks with three threads finished about 29.5% sooner than four ranks with seven threads on this node and reduced per-rank peak RSS. The sum of rank peak RSS increased by about 13%. This is a runtime allocation choice, not a hardcoded solver mapping; multi-node scaling and filesystem behavior remain untested."
+}
