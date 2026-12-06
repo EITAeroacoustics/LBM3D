@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <set>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace lbm3d::preprocess {
 
@@ -13,19 +13,20 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles) {
   if (triangles.empty()) {
     throw std::invalid_argument("Surface mesh has no triangles.");
   }
-  using Edge = std::pair<Point3, Point3>;
-  struct EdgeIncidence {
-    int count = 0;
-    int orientation = 0;
+  struct DirectedEdge {
+    // Vertices remain owned by triangles throughout this local validation.
+    Point3 const* lower;
+    Point3 const* upper;
+    bool forward;
   };
-  std::map<Edge, EdgeIncidence> edges;
-  std::set<std::uint64_t> ids;
+  std::vector<DirectedEdge> edges;
+  edges.reserve(3 * triangles.size());
+  std::vector<std::uint64_t> ids;
+  ids.reserve(triangles.size());
   Point3 const origin = triangles.front().geometry.vertices[0];
   double signed_volume = 0.0;
   for (SurfaceTriangle const& triangle : triangles) {
-    if (!ids.insert(triangle.id).second) {
-      throw std::invalid_argument("Surface mesh has duplicate triangle IDs.");
-    }
+    ids.push_back(triangle.id);
     auto const& vertices = triangle.geometry.vertices;
     for (Point3 const& point : vertices) {
       for (double coordinate : point) {
@@ -55,17 +56,32 @@ void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles) {
       Point3 const& from = vertices[edge];
       Point3 const& to = vertices[(edge + 1) % 3];
       bool const forward = from < to;
-      auto& incidence = edges[forward ? Edge{from, to} : Edge{to, from}];
-      ++incidence.count;
-      incidence.orientation += forward ? 1 : -1;
+      edges.push_back(forward ? DirectedEdge{&from, &to, true}
+                              : DirectedEdge{&to, &from, false});
     }
   }
-  for (auto const& entry : edges) {
-    EdgeIncidence const& incidence = entry.second;
-    if (incidence.count != 2 || incidence.orientation != 0) {
+  std::sort(ids.begin(), ids.end());
+  if (std::adjacent_find(ids.begin(), ids.end()) != ids.end()) {
+    throw std::invalid_argument("Surface mesh has duplicate triangle IDs.");
+  }
+  auto same_edge = [](DirectedEdge const& a, DirectedEdge const& b) {
+    return *a.lower == *b.lower && *a.upper == *b.upper;
+  };
+  std::sort(edges.begin(), edges.end(),
+            [](DirectedEdge const& a, DirectedEdge const& b) {
+              return std::tie(*a.lower, *a.upper) <
+                     std::tie(*b.lower, *b.upper);
+            });
+  for (std::size_t first = 0; first < edges.size();) {
+    std::size_t last = first + 1;
+    while (last < edges.size() && same_edge(edges[first], edges[last])) {
+      ++last;
+    }
+    if (last - first != 2 || edges[first].forward == edges[first + 1].forward) {
       throw std::invalid_argument(
           "Surface mesh must be closed with consistent face orientation.");
     }
+    first = last;
   }
   if (!(signed_volume > 0.0)) {
     throw std::invalid_argument("Surface mesh must face outward.");

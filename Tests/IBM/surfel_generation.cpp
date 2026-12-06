@@ -94,6 +94,12 @@ int main() {
   invalid[0].id = invalid[1].id;
   assert(rejected(invalid));
   invalid = sphere;
+  for (auto face : sphere) {
+    face.id += sphere.size();
+    invalid.push_back(face);
+  }
+  assert(rejected(invalid));
+  invalid = sphere;
   invalid[0].geometry.vertices[1] = invalid[0].geometry.vertices[0];
   assert(rejected(invalid));
   invalid = sphere;
