@@ -43,71 +43,91 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
   int const d1 = axis == 2 ? 1 : 2;
   int const n0 = domain.length(d0);
   int const n1 = domain.length(d1);
-  std::size_t const points = static_cast<std::size_t>(n0) * n1;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(4 * points <=
-                                       std::numeric_limits<int>::max(),
-                                   "Sample plane exceeds the MPI count limit.");
-  std::vector<amrex::Real> host(4 * points, 0.0);
+  constexpr int rows_per_chunk = 64;
+  std::size_t const capacity =
+      static_cast<std::size_t>(n0) * std::min(n1, rows_per_chunk);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      capacity <= static_cast<std::size_t>(std::numeric_limits<int>::max() / 4),
+      "Sample plane row chunk exceeds the MPI count limit.");
+  std::vector<amrex::Real> host(4 * capacity);
   amrex::Gpu::DeviceVector<amrex::Real> device(host.size());
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, host.begin(), host.end(),
-                   device.begin());
-  auto* values = device.data();
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
   auto const lo = domain.smallEnd();
-  for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-    amrex::Box slice = mfi.validbox();
-    if (cell_index < slice.smallEnd(axis) || cell_index > slice.bigEnd(axis)) {
-      continue;
-    }
-    slice.setSmall(axis, cell_index);
-    slice.setBig(axis, cell_index);
-    auto const f = distribution[mfi].const_array();
-    amrex::ParallelFor(slice,
-                       [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-                         int const coord[3] = {i, j, k};
-                         std::size_t const index =
-                             (coord[d0] - lo[d0]) + n0 * (coord[d1] - lo[d1]);
-                         auto const macro = physical.ReadMoments(f, i, j, k);
-                         values[index] = macro.rho;
-                         values[points + index] = macro.ux;
-                         values[2 * points + index] = macro.uy;
-                         values[3 * points + index] = macro.uz;
-                       });
-  }
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
-                   host.begin());
-  amrex::Gpu::streamSynchronizeAll();
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   int rank = -1;
   BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
-  BL_MPI_REQUIRE(
-      MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host.data(), host.data(),
-                 static_cast<int>(host.size()),
-                 amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
-                 MPI_SUM, 0, comm));
-  if (rank != 0) {
-    return;
+  std::ofstream output;
+  if (rank == 0) {
+    output.open(path);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        output.is_open(), "Cannot write the requested sample plane.");
+    output << "i,j,k,rho,ux,uy,uz\n" << std::setprecision(17);
   }
-  std::ofstream output(path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.is_open(),
-                                   "Cannot write the requested sample plane.");
-  output << "i,j,k,rho,ux,uy,uz\n" << std::setprecision(17);
-  for (int b = 0; b < n1; ++b) {
-    for (int a = 0; a < n0; ++a) {
-      int coord[3] = {lo[0], lo[1], lo[2]};
-      coord[axis] = cell_index;
-      coord[d0] += a;
-      coord[d1] += b;
-      std::size_t const index = a + static_cast<std::size_t>(n0) * b;
-      output << coord[0] << ',' << coord[1] << ',' << coord[2] << ','
-             << host[index] << ',' << host[points + index] << ','
-             << host[2 * points + index] << ',' << host[3 * points + index]
-             << '\n';
+  for (int row_begin = 0; row_begin < n1; row_begin += rows_per_chunk) {
+    int const row_end = std::min(n1, row_begin + rows_per_chunk);
+    std::size_t const chunk_points =
+        static_cast<std::size_t>(n0) * (row_end - row_begin);
+    std::fill_n(host.begin(), 4 * chunk_points, amrex::Real(0.0));
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, host.begin(),
+                     host.begin() + 4 * chunk_points, device.begin());
+    amrex::Gpu::streamSynchronizeAll();
+    auto* values = device.data();
+    for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+      amrex::Box slice = mfi.validbox();
+      if (cell_index < slice.smallEnd(axis) ||
+          cell_index > slice.bigEnd(axis) ||
+          lo[d1] + row_begin > slice.bigEnd(d1) ||
+          lo[d1] + row_end - 1 < slice.smallEnd(d1)) {
+        continue;
+      }
+      slice.setSmall(axis, cell_index);
+      slice.setBig(axis, cell_index);
+      slice.setSmall(d1, std::max(slice.smallEnd(d1), lo[d1] + row_begin));
+      slice.setBig(d1, std::min(slice.bigEnd(d1), lo[d1] + row_end - 1));
+      auto const f = distribution[mfi].const_array();
+      amrex::ParallelFor(
+          slice, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+            int const coord[3] = {i, j, k};
+            std::size_t const index =
+                (coord[d0] - lo[d0]) +
+                static_cast<std::size_t>(n0) * (coord[d1] - lo[d1] - row_begin);
+            auto const macro = physical.ReadMoments(f, i, j, k);
+            values[index] = macro.rho;
+            values[chunk_points + index] = macro.ux;
+            values[2 * chunk_points + index] = macro.uy;
+            values[3 * chunk_points + index] = macro.uz;
+          });
+    }
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(),
+                     device.begin() + 4 * chunk_points, host.begin());
+    amrex::Gpu::streamSynchronizeAll();
+    BL_MPI_REQUIRE(
+        MPI_Reduce(rank == 0 ? MPI_IN_PLACE : host.data(), host.data(),
+                   static_cast<int>(4 * chunk_points),
+                   amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
+                   MPI_SUM, 0, comm));
+    if (rank == 0) {
+      for (int b = row_begin; b < row_end; ++b) {
+        for (int a = 0; a < n0; ++a) {
+          int coord[3] = {lo[0], lo[1], lo[2]};
+          coord[axis] = cell_index;
+          coord[d0] += a;
+          coord[d1] += b;
+          std::size_t const index =
+              a + static_cast<std::size_t>(n0) * (b - row_begin);
+          output << coord[0] << ',' << coord[1] << ',' << coord[2] << ','
+                 << host[index] << ',' << host[chunk_points + index] << ','
+                 << host[2 * chunk_points + index] << ','
+                 << host[3 * chunk_points + index] << '\n';
+        }
+      }
     }
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Failed to write the sample plane.");
+  if (rank == 0) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
+                                     "Failed to write the sample plane.");
+  }
 }
 
 void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
