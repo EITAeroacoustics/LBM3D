@@ -16,15 +16,23 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 | `T08_gpu_smoke.py` | 64³、0／10／11 步的 1／2／4 卡短程回归 | 密度与分布函数为正、质量与动能合理、23 项摘要跨卡一致 |
 | `T15_case_package.py` | 1／2 卡前处理，1／2／4 卡读取推荐或重新建立的映射 | 第 0／2 步的 19 分量有效区字节完全一致；更换 rank 对应 GPU 或硬件签名失配时重映射，非法单位、缺少黏度与不完整包被拒绝 |
 | `T11_mpi_bitwise.py` | 128³、10／11 步 1／2／3／4 卡；3 卡采用非整除块分配 | 每个有效格点 19 个 FP32 存储值逐字节一致，并核对实际块归属 |
+| `lbm3d_aa_double_buffer_contract` | 8³ 非均匀全周期初态，单卡推进 1000 步 | 第 0／1／2／10／100／1000 步的 19 个分布函数存储值与规范方向双缓冲参考逐位一致 |
 | `Tests/Core/T18_halo_exchange.py` | 16³、1／2／3／4 rank 直接 Halo 合同 | 正向面／棱 ghost 值与源格一致，AA 反向写回数量及存储值一致；D3Q19 不使用三轴角点 |
 | `T14_square_duct.py` | 方管解析剖面与 MPI 壁面组合 | 16／32／64 网格误差小于 2%，相邻收敛阶至少 1.5，1／2／4 卡一致 |
 | `T02_capacity_gate.py`、`T03_single_gpu_limit.py` | 单卡容量 | 10 步试算与独立的至少 100 步长算；标量健康检查与峰值显存 |
 
 2026-12-06 的 [T11 质数 rank 记录](t11_prime_rank_20261206.json)使用 64 个 32³ 网格块，3 rank 实际分得 22／21／21 块。第 10／11 步的 159,383,552 字节有效区分布函数分别与 1／2／4 rank 逐字节一致。
 
+AA 双缓冲合同需显式构建 `lbm3d_aa_double_buffer_contract` 后在单张 GPU 上运行；验证目标只比较流移和 AA 奇偶存储语义，参考与求解器共用 BGK 碰撞公式，不能代替独立的碰撞物理验收。2026-12-07 工作站运行至 1000 步，上表六个检查点均为 0 个逐位差异，二进制和日志哈希见[测试记录](../../Tests/Core/aa_double_buffer_20261207.json)。
+
+```sh
+cmake --build build-cuda --target lbm3d_aa_double_buffer_contract
+CUDA_VISIBLE_DEVICES=0 build-cuda/lbm3d_aa_double_buffer_contract amrex.the_arena_init_size=0
+```
+
 2026-12-03 在单张 GPU 上用 `max_step=0`、`amrex.the_arena_init_size=0` 和 `/usr/bin/time -f %M` 测得启动进程峰值主机 RSS：128³ 为 662,340 KiB，256³ 为 1,121,036 KiB；差值 448 MiB，恰好等于四分量 FP64 初态从 128³ 增至 256³ 的理论增量。前处理两个规模均约 572,820 KiB。临时案例包已删除；该测试只评估启动主机内存，不代表显存容量或推进性能。当前保留 rank 本地四分量初态读取，再逐块转换到 GPU；若目标节点内存不足，再评估按块流式读取。
 
-影响初始化、AA、Halo 或案例包 I/O 时，运行 `T08` 与 `T15`；Halo 计划或交换修改另用 `T18` 直接检查面／棱读写，影响 MPI 写入顺序时增加 `T11`。`T15`、`T11`、`T09` 和 SquareDuctScaling 的固定步窗计时需要 `-DLBM_ENABLE_TEST_HOOKS=ON` 的验证构建；生产构建默认关闭测试钩子。壁面和体积力修改另运行 [方管 T14](../SquareDuct/README.md)。运行控制与 AA 槽位奇偶映射由 `Tests/Core/T10_lifecycle_contract.py` 检查，壁面内部契约由 `T13_wall_boundary.py` 检查；它们是显式构建的核心单元测试目标，不属于案例程序。脚本的 CPU 单元测试命令为 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
+影响初始化、AA、Halo 或案例包 I/O 时，运行 `T08` 与 `T15`；AA 碰撞／流移内核或奇偶存储映射修改另运行 1000 步双缓冲合同；Halo 计划或交换修改另用 `T18` 直接检查面／棱读写，影响 MPI 写入顺序时增加 `T11`。`T15`、`T11`、`T09` 和 SquareDuctScaling 的固定步窗计时需要 `-DLBM_ENABLE_TEST_HOOKS=ON` 的验证构建；生产构建默认关闭测试钩子。壁面和体积力修改另运行 [方管 T14](../SquareDuct/README.md)。运行控制与 AA 槽位奇偶映射由 `Tests/Core/T10_lifecycle_contract.py` 检查，壁面内部契约由 `T13_wall_boundary.py` 检查；它们是显式构建的核心单元测试目标，不属于案例程序。脚本的 CPU 单元测试命令为 `python3 -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'`。
 
 ## 单卡容量
 

@@ -1,0 +1,21 @@
+{
+  "status": "passed",
+  "test": "lbm3d_aa_double_buffer_contract",
+  "grid": [8, 8, 8],
+  "steps": 1000,
+  "storage": "FP32 rest-equilibrium deviation",
+  "arithmetic": "FP64",
+  "ranks": 1,
+  "binary_sha256": "cbdeaab96094848bd842fa1ed49ed7df81fe97e1d266b522c56a180abb9bfebc",
+  "log_sha256": "02031c13309d4a4b9d65caadf51c12443a5ad4e51fec2ca5e17e06f46f68a039",
+  "remote_log": "/tmp/lbm3d-aa-double-buffer-contract-20261207.log",
+  "checkpoint_mismatches": {
+    "0": 0,
+    "1": 0,
+    "2": 0,
+    "10": 0,
+    "100": 0,
+    "1000": 0
+  },
+  "scope": "Canonical two-buffer streaming versus production in-place AA on one periodic GPU rank; both paths use the same BGK collision function."
+}

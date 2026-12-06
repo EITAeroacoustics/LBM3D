@@ -177,6 +177,11 @@ target_include_directories(lbm3d_step_correction_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 setup_target_for_cuda_compilation(lbm3d_step_correction_contract)
 
+add_executable(lbm3d_aa_double_buffer_contract EXCLUDE_FROM_ALL
+    Tests/Core/aa_double_buffer_contract.cpp)
+target_link_libraries(lbm3d_aa_double_buffer_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_aa_double_buffer_contract)
+
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp
     Source/Solver/SolverInput.cpp
