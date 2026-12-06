@@ -139,8 +139,11 @@ std::string CurrentRankSignature() {
 #ifdef AMREX_USE_GPU
   text << std::string(host, length) << '|' << Gpu::Device::deviceName() << '|'
        << Gpu::Device::devicePropMajor() << '.'
-       << Gpu::Device::devicePropMinor() << '|'
-       << Gpu::Device::totalGlobalMem();
+       << Gpu::Device::devicePropMinor() << '|' << Gpu::Device::totalGlobalMem()
+       << '|';
+  char const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
+  text << (visible == nullptr ? "unset" : visible) << '|'
+       << Gpu::Device::deviceId();
 #else
   text << std::string(host, length) << "|CPU|0.0|0";
 #endif

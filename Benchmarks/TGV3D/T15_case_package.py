@@ -125,6 +125,35 @@ def main() -> None:
         if changed_viscosity["sha256"] == direct["sha256"]:
             raise ValueError("Solver did not use the runtime viscosity")
         report["runs"].append({"mode": "changed_viscosity", **changed_viscosity})
+        swapped_env = env.copy()
+        swapped_env["LBM_GPU_MAP"] = "2,0"
+        swapped_log = args.run_root / "swapped_gpu_mapping.log"
+        with swapped_log.open("w") as log:
+            subprocess.run(
+                [
+                    "mpirun",
+                    "--map-by",
+                    "ppr:1:numa",
+                    "--bind-to",
+                    "numa",
+                    "-np",
+                    "2",
+                    "python3",
+                    str(HERE / "rank_gpu.py"),
+                    str(args.solver.resolve(strict=True)),
+                    f"package.path={package}",
+                    "physics.nu=0.000025",
+                    "max_step=0",
+                    "amrex.the_arena_init_size=0",
+                ],
+                env=swapped_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
+        if "CASE PACKAGE mapping=remapped" not in swapped_log.read_text():
+            raise ValueError("Changing rank-to-GPU assignment reused a mapping")
+        report["negative_cases"]["swapped_gpu_mapping"] = "passed"
         header = package / "Header"
         lines = header.read_text().splitlines()
         lines[-2] = '"unmatched-hardware"'
