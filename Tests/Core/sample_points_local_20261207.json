@@ -1,0 +1,23 @@
+{
+  "status": "passed",
+  "change": "Point-sampling batches use local FAB positions instead of allocating one vector per global grid block on every rank.",
+  "source_sha256": {
+    "Source/Solver/SamplePoints.cpp": "665c4dda3b2ccfe2cb280d39d8b33c75b781d7da3acd453e7642e7f32ff9f028",
+    "Tests/Core/T17_final_state.py": "5ae49c29ebd651be2a0b5d5b7a303dbc4f544b99d86e4df085400f7a805409a2"
+  },
+  "gpu_workstation": "hanbo@10.32.2.11",
+  "cuda_build": ["lbm3d", "lbm3d_final_state_contract"],
+  "T17_final_state": {
+    "status": "passed",
+    "cases": 19,
+    "point_sample_ranks": [1, 2, 3, 4],
+    "binary_sha256": "ed0f697248422d2dcfb5bae7fedadc1118456a0403918742df411c66bb8b7e7c",
+    "result": "/tmp/lbm3d-sample-point-local-t17-20261207/result.json"
+  },
+  "previous_output_byte_comparison": {
+    "point_csv_identical": true,
+    "point_csv_sha256": "0aa20c26b05c8e7d91bd2a44ea8734f3b6355b6d83ddfda2c249f2a2422018e8",
+    "plane_csv_identical": true,
+    "plane_csv_sha256": "c70aa30c225171b19f5f7df574b978e70236af4078136abc148ccaf37f607228"
+  }
+}

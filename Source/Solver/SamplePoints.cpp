@@ -247,10 +247,13 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
   std::vector<std::vector<BoxBatch>> batches(levels.size());
   for (int level = 0; level < levels.size(); ++level) {
     auto const& distribution = levels[level]->DistributionState();
-    std::vector<std::vector<int>> by_box(distribution.boxArray().size());
+    std::vector<std::vector<int>> by_box(distribution.local_size());
     for (int index = 0; index < owned_points.size(); ++index) {
       if (owned_points[index].level == level) {
-        by_box[owned_points[index].box].push_back(index);
+        int const local_box = distribution.localindex(owned_points[index].box);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            local_box >= 0, "Sample point owner must hold its grid block.");
+        by_box[local_box].push_back(index);
       }
     }
     batches[level].resize(by_box.size());
@@ -281,7 +284,8 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
       auto const& distribution = solver.DistributionState();
       auto const physical = solver.MakePhysicalPopulationReader();
       for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-        BoxBatch const batch = batches[level][mfi.index()];
+        BoxBatch const batch =
+            batches[level][distribution.localindex(mfi.index())];
         if (batch.count == 0) {
           continue;
         }
