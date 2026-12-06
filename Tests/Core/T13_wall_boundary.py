@@ -1,4 +1,4 @@
-"""Check AA wall links and bytewise 1/2/4-GPU state agreement."""
+"""Check AA wall links and bytewise 1/2/3/4-GPU state agreement."""
 
 from __future__ import annotations
 
@@ -163,7 +163,7 @@ def main() -> None:
     for scenario in ("slab", "channel", "box"):
         input_path = HERE / f"inputs_wall_{scenario}_16"
         reference_fields = None
-        for ranks in (1, 2, 4):
+        for ranks in (1, 2, 3, 4):
             directory = args.run_root / f"{scenario}_r{ranks}"
             directory.mkdir()
             command = [

@@ -1,0 +1,28 @@
+{
+  "status": "passed",
+  "change": "Wall and open-boundary face plans are indexed by locally owned FABs instead of all global boxes.",
+  "source_sha256": {
+    "Source/LBM3D/OpenBoundary.cpp": "a1f0823df91a1e9930efc6f4ff419bfbfb7deb8f4e23910efbbb7d7981ffa470",
+    "Source/LBM3D/WallBoundary.cpp": "99c251f1ad9f659113aba59142640863054a1db4d4b3c3cfc6b1222b88c7ba08",
+    "Tests/Core/T13_wall_boundary.py": "5f484fb20dd53db33e79cde91ab66a153eda6c9c537f853a724d980cc74267a4",
+    "Benchmarks/Sphere3D/T24_open_boundary.py": "9e93ddd2bbfa8af12be56ce2593a8a83e7d6e53d6fe71b42fb4c3675dbf2e5a6"
+  },
+  "gpu_workstation": "hanbo@10.32.2.11",
+  "ranks": [1, 2, 3, 4],
+  "T13_wall_boundary": {
+    "status": "passed",
+    "runs": 12,
+    "negative_cases": 2,
+    "prior_1_2_4_field_hashes_identical": "9/9",
+    "binary_sha256": "6146aa341a1df6f47cba28d071d85ceb0fad7c1baad2109041775776f7b1c1c3",
+    "result": "/tmp/lbm3d-boundary-local-t13-r3-20261207/result.json"
+  },
+  "T24_open_boundary": {
+    "status": "passed",
+    "runs": 38,
+    "prior_1_2_4_field_hashes_identical": "29/29",
+    "solver_sha256": "971cc73393ffa251679896cc5abd121bbcda8c109040ce95ee6e0ca76c374125",
+    "result": "/tmp/lbm3d-boundary-local-t24-r3-20261207/result.json",
+    "sphere_Re_physical_acceptance": "not_run"
+  }
+}

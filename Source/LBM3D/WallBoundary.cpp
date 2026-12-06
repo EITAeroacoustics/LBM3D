@@ -10,8 +10,7 @@ namespace lbm3d {
 
 WallBoundary::WallBoundary(DistributionFab& distribution, Box const& domain,
                            BoundaryConditions const& boundary)
-    : m_distribution(distribution),
-      m_wall_cells(distribution.boxArray().size()) {
+    : m_distribution(distribution), m_wall_cells(distribution.local_size()) {
   for (int d = 0; d < 3; ++d) {
     m_domain_lo[d] = domain.smallEnd(d);
     m_domain_hi[d] = domain.bigEnd(d);
@@ -27,6 +26,7 @@ WallBoundary::WallBoundary(DistributionFab& distribution, Box const& domain,
 
   auto const& boxes = distribution.boxArray();
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+    int const local_box = distribution.localindex(mfi.index());
     BoxList faces;
     for (int d = 0; d < 3; ++d) {
       if (m_wall_lo[d]) {
@@ -49,7 +49,7 @@ WallBoundary::WallBoundary(DistributionFab& distribution, Box const& domain,
     // Corner cells may belong to several faces. Visit each cell once so a
     // diagonal population crossing two walls is reflected exactly once.
     for (Box const& cells : removeOverlap(faces)) {
-      m_wall_cells[mfi.index()].push_back(cells);
+      m_wall_cells[local_box].push_back(cells);
     }
   }
 }
@@ -65,8 +65,9 @@ void WallBoundary::Apply(bool even) {
   auto const opposite = m_opposite;
 
   for (MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
+    int const local_box = m_distribution.localindex(mfi.index());
     auto const state = m_distribution[mfi].array();
-    for (Box const& cells : m_wall_cells[mfi.index()]) {
+    for (Box const& cells : m_wall_cells[local_box]) {
       ParallelFor(cells, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
         for (int q = 1; q < d3q19::ndir; ++q) {
           int const ni = i + cx[q];

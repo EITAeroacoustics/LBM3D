@@ -200,7 +200,7 @@ def main() -> None:
         steps_to_check = (0, 1, 2, 10) if kind == "uniform" else (0, 1, 2, 10, 50)
         for steps in steps_to_check:
             baseline = None
-            for ranks in (1, 2, 4):
+            for ranks in (1, 2, 3, 4):
                 extra_options = ()
                 if ranks == 1 and steps == 1:
                     plane = directory / "odd_inlet.csv"

@@ -21,8 +21,8 @@ constexpr amrex::Real candidate_sponge_maximum_strength = 0.15;
 
 OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
                            BoundaryConditions const& boundary)
-    : m_distribution(distribution), m_lo_faces(distribution.boxArray().size()),
-      m_hi_faces(distribution.boxArray().size()),
+    : m_distribution(distribution), m_lo_faces(distribution.local_size()),
+      m_hi_faces(distribution.local_size()),
       m_inlet_velocity{boundary.inlet_velocity[0], boundary.inlet_velocity[1],
                        boundary.inlet_velocity[2]},
       m_outlet_density(boundary.outlet_density) {
@@ -38,10 +38,11 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
   Box hi_face = domain;
   hi_face.setSmall(0, domain.bigEnd(0));
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-    m_lo_faces[mfi.index()] = distribution.boxArray()[mfi.index()] & lo_face;
-    m_hi_faces[mfi.index()] = distribution.boxArray()[mfi.index()] & hi_face;
+    int const local_box = distribution.localindex(mfi.index());
+    m_lo_faces[local_box] = distribution.boxArray()[mfi.index()] & lo_face;
+    m_hi_faces[local_box] = distribution.boxArray()[mfi.index()] & hi_face;
     m_has_local_face |=
-        m_lo_faces[mfi.index()].ok() || m_hi_faces[mfi.index()].ok();
+        m_lo_faces[local_box].ok() || m_hi_faces[local_box].ok();
   }
   for (int q = 0; q < d3q19::ndir; ++q) {
     m_weights[q] =
@@ -66,11 +67,12 @@ void OpenBoundary::Apply(bool even, PhysicalPopulationReader new_physical) {
   auto const opposite = m_opposite;
 
   for (MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
+    int const local_box = m_distribution.localindex(mfi.index());
     auto const state = m_distribution[mfi].array();
     auto const stored = m_distribution[mfi].const_array();
     for (int side = 0; side < 2; ++side) {
       Box const& face =
-          side == 0 ? m_lo_faces[mfi.index()] : m_hi_faces[mfi.index()];
+          side == 0 ? m_lo_faces[local_box] : m_hi_faces[local_box];
       if (!face.ok()) {
         continue;
       }
