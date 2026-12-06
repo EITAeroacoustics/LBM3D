@@ -82,7 +82,10 @@ public:
       auto const force_impulse = m_force_impulse;
       amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j,
                                                    int k) noexcept {
-        auto const index = (i - lo[0]) + nx * ((j - lo[1]) + ny * (k - lo[2]));
+        amrex::Long const index =
+            static_cast<amrex::Long>(i - lo[0]) +
+            static_cast<amrex::Long>(nx) *
+                ((j - lo[1]) + static_cast<amrex::Long>(ny) * (k - lo[2]));
         Moments const macro{values[index], values[points + index],
                             values[2 * points + index],
                             values[3 * points + index]};
