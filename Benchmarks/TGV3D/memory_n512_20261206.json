@@ -1,0 +1,96 @@
+{
+  "purpose": "same-build FP32-deviation AA memory check at 512 cubed",
+  "cells": 134217728,
+  "valid_distribution_bytes": 10200547328,
+  "ghosted_distribution_bytes": 11187044352,
+  "row": {
+    "stage": "sustained",
+    "n": 512,
+    "cells": 134217728,
+    "target_steps": 100,
+    "pid": 1739211,
+    "returncode": 0,
+    "command": [
+      "/tmp/lbm3d-solver-header-clean-build-20261206/lbm3d",
+      "package.path=/tmp/lbm3d-capacity-7tekszyp/case",
+      "physics.nu=0.06",
+      "max_step=100",
+      "lbm3d.metrics_interval=50",
+      "lbm3d.progress_interval=50",
+      "amrex.the_arena_init_size=0"
+    ],
+    "binary_sha256_before": "c0d12e1779a437f5f29698d28909100dfa0826d84c3208fce98afd1fd502a0b5",
+    "binary_sha256_after": "c0d12e1779a437f5f29698d28909100dfa0826d84c3208fce98afd1fd502a0b5",
+    "input": "/tmp/lbm3d-memory-n512-20261206/sustained/inputs",
+    "input_sha256": "a36e0a8db6ebce6d711201f8a34cfa219bd63feda52aed09196501c4c727c6b6",
+    "log": "/tmp/lbm3d-memory-n512-20261206/sustained/run.log",
+    "log_sha256": "30ae16224ec60b74d2330b0de2ee1a3c4d3aa825ab508e76ce73e5a0f49a8232",
+    "wall_s": 14.499961331952363,
+    "gpu_baseline_mib": 5,
+    "gpu_peak_mib": 11635,
+    "gpu_peak_delta_mib": 11630,
+    "gpu_sample_interval_s": 0.2,
+    "gpu_sample_error": null,
+    "full_field_files": [],
+    "diagnostics": {
+      "status": "passed",
+      "problems": [],
+      "missing": [],
+      "ended_steps": [
+        1,
+        50,
+        100
+      ],
+      "metrics": [
+        {
+          "step": 1.0,
+          "cells": 134217728.0,
+          "mean_rho": 0.9999999999999171,
+          "mean_kinetic": 4.9992470846432907e-05,
+          "nonfinite": 0.0,
+          "min_rho": 0.9995500452109811,
+          "min_f": 0.02614447581840472
+        },
+        {
+          "step": 50.0,
+          "cells": 134217728.0,
+          "mean_rho": 1.0000000000002014,
+          "mean_kinetic": 4.895454442543487e-05,
+          "nonfinite": 0.0,
+          "min_rho": 0.9995512024302118,
+          "min_f": 0.026160584555731878
+        },
+        {
+          "step": 100.0,
+          "cells": 134217728.0,
+          "mean_rho": 1.000000000000389,
+          "mean_kinetic": 4.790470468946179e-05,
+          "nonfinite": 0.0,
+          "min_rho": 0.9995576571516269,
+          "min_f": 0.026177610645795032
+        }
+      ],
+      "online_metric_steps": [
+        1,
+        50
+      ],
+      "amrex_version": "26.11",
+      "storage": [
+        [
+          "aa",
+          "19",
+          "1",
+          "4",
+          "rest_deviation",
+          "0",
+          "0"
+        ]
+      ],
+      "final_min_rho": 0.9995576571516269,
+      "final_min_f": 0.026177610645795032,
+      "arena_max_allocated_mb": 10722,
+      "arena_max_used_mb": 10718
+    },
+    "status": "passed"
+  }
+}

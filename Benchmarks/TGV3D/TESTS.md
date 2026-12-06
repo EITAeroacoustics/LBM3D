@@ -42,6 +42,8 @@ python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
 | FP32 偏差／FP64 运算 | 64 | 720³ | 31,263 MiB | 728³ OOM |
 | FP32 偏差／FP64 运算 | 128 | 744³ | 31,897 MiB | 752³ OOM |
 
+2026-12-06 对当前混合存储构建补测了单卡 512³、`max_grid_size=64`、Arena 初始量 0、100 步的[显存记录](memory_n512_20261206.json)。有效区 19 分量需 9,728 MiB；计入每块一层 ghost 后，分布函数理论分配为 10,668.8 MiB。`nvidia-smi` 相对运行前基线采得峰值增加 11,630 MiB，即约 90.86 B／有效格点，比 ghost 分布函数多 961.2 MiB；其中包含 CUDA／AMReX 运行开销及暂存，0.2 秒采样无法精确拆分各项。100 步标量健康检查通过。此结果是单卡内存核对，不包含多 rank 的 MPI 暂存峰值。
+
 ## 历史验收
 
 P1 FP64 的冻结标量与紧凑字段记录在 [reference_p1_fp64.json](reference_p1_fp64.json)，当时的矩阵配置保存在 [test_config.json](test_config.json)。旧版直接案例入口与其测试驱动已从当前构建删除；需要原样复现 P1 时检出记录中的历史提交。当前求解器的历史混合精度专项脚本 `T07_dns_re1600.py` 与 `T09_128_bitwise.py` 已改为调用前处理和通用求解器，日常测试不运行它们。
