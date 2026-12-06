@@ -154,7 +154,6 @@ struct SurfelCorrection::Impl {
   std::array<double, 3> body_torque_impulse{};
   std::array<double, 3> accumulated_body_impulse{};
   std::array<double, 3> accumulated_body_torque_impulse{};
-  bool next_even = true;
   bool prepared_even = false;
   bool prepared = false;
 };
@@ -171,7 +170,7 @@ SurfelCorrection::~SurfelCorrection() = default;
 
 void SurfelCorrection::Prepare(DistributionFab const& old_state,
                                PhysicalPopulationReader const& physical,
-                               amrex::Real tau) {
+                               amrex::Real tau, bool old_step_even) {
   auto& state = *m_impl;
   AMREX_ALWAYS_ASSERT(!state.prepared);
   if (!state.support_sampler) {
@@ -202,7 +201,7 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
     source_post_collision[state.direct_sample_indices[request]] =
         direct_samples[request].post_collision_population;
   }
-  state.prepared_even = state.next_even;
+  state.prepared_even = old_step_even;
   if (state.prepared_even) {
     auto routed = RouteSurfelBounceMass(state.even_bounce, bounce.contributions,
                                         state.geometry);
@@ -223,7 +222,6 @@ void SurfelCorrection::Apply(DistributionFab& next_state, bool old_step_even) {
   AMREX_ALWAYS_ASSERT(state.prepared_even == old_step_even);
   (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
   state.prepared = false;
-  state.next_even = !old_step_even;
 }
 
 double

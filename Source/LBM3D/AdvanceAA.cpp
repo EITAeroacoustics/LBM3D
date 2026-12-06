@@ -163,10 +163,10 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
 // AA stores alternate time levels in two interpretations of the same f FAB.
 // Even steps reverse each local population; odd steps gather the reversed
 // populations, then scatter collision results to their neighboring locations.
-void LBM3D::AdvanceAA(PopulationStepCorrection* correction) {
+void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
+                      bool old_step_even) {
   DistributionFab& f = m_distribution;
-  // The completed-step count is also the AA storage parity.
-  bool const even = (m_step % 2) == 0;
+  bool const even = old_step_even;
   Real const tau = m_tau;
   auto const* wi_d = m_weights_device.data();
   auto const* cx_d = m_cx_device.data();

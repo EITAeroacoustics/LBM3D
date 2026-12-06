@@ -75,7 +75,7 @@ public:
 
 private:
   friend class CoarseFineBoundary;
-  void AdvanceAA(PopulationStepCorrection* correction);
+  void AdvanceAA(PopulationStepCorrection* correction, bool old_step_even);
   void ValidateInitialState() const;
   void DefineState();
   void BuildAACellGroups();

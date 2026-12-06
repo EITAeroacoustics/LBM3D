@@ -150,11 +150,13 @@ Real LBM3D::TotalMass() const {
 void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before advancing.");
+  bool const old_step_even = (m_step % 2) == 0;
   // AdvanceAA includes Guo forcing in the collision when body force is set.
   if (correction) {
-    correction->Prepare(m_distribution, MakePhysicalPopulationReader(), m_tau);
+    correction->Prepare(m_distribution, MakePhysicalPopulationReader(), m_tau,
+                        old_step_even);
   }
-  AdvanceAA(correction);
+  AdvanceAA(correction, old_step_even);
   m_time += m_dt;
   ++m_step;
 }

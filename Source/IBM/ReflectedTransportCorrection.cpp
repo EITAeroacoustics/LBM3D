@@ -120,7 +120,6 @@ struct ReflectedTransportCorrection::Impl {
   std::unique_ptr<ReflectedTargetWriter> odd_writer;
   std::array<double, 3> accumulated_body_impulse{};
   std::array<double, 3> accumulated_body_torque_impulse{};
-  bool next_even = true;
   bool prepared_even = false;
   bool prepared = false;
 };
@@ -138,7 +137,7 @@ ReflectedTransportCorrection::~ReflectedTransportCorrection() = default;
 
 void ReflectedTransportCorrection::Prepare(
     DistributionFab const& old_state, PhysicalPopulationReader const& physical,
-    amrex::Real tau) {
+    amrex::Real tau, bool old_step_even) {
   auto& state = *m_impl;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!state.prepared,
                                    "V13 correction was prepared twice.");
@@ -150,7 +149,7 @@ void ReflectedTransportCorrection::Prepare(
   if (state.collect_loads) {
     state.AccumulateLoad();
   }
-  state.prepared_even = state.next_even;
+  state.prepared_even = old_step_even;
   auto& routes = state.prepared_even ? *state.even_routes : *state.odd_routes;
   auto& writer = state.prepared_even ? *state.even_writer : *state.odd_writer;
   auto const& target_masses = routes.Route(result.route_masses);
@@ -166,7 +165,6 @@ void ReflectedTransportCorrection::Apply(DistributionFab& next_state,
                                    "V13 correction AA parity differs.");
   (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
   state.prepared = false;
-  state.next_even = !old_step_even;
 }
 
 std::array<double, 3> ReflectedTransportCorrection::MomentCenter() const {

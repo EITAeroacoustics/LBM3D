@@ -28,8 +28,8 @@ public:
   ~ReflectedTransportCorrection() override;
 
   void Prepare(DistributionFab const& old_state,
-               PhysicalPopulationReader const& physical,
-               amrex::Real tau) override;
+               PhysicalPopulationReader const& physical, amrex::Real tau,
+               bool old_step_even) override;
   void Apply(DistributionFab& next_state, bool old_step_even) override;
 
   std::array<double, 3> MomentCenter() const;

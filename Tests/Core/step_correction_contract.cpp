@@ -14,23 +14,32 @@ namespace {
 
 class NoOpCorrection final : public lbm3d::PopulationStepCorrection {
 public:
+  explicit NoOpCorrection(bool first_step_even)
+      : m_expected_even(first_step_even) {}
+
   void Prepare(lbm3d::DistributionFab const& old_state,
-               lbm3d::PhysicalPopulationReader const&, amrex::Real) override {
+               lbm3d::PhysicalPopulationReader const&, amrex::Real,
+               bool old_step_even) override {
     AMREX_ALWAYS_ASSERT(old_state.nComp() == lbm3d::d3q19::ndir);
     AMREX_ALWAYS_ASSERT(m_prepared == m_applied);
+    AMREX_ALWAYS_ASSERT(old_step_even == m_expected_even);
+    m_prepared_even = old_step_even;
     ++m_prepared;
   }
 
   void Apply(lbm3d::DistributionFab& next_state, bool old_step_even) override {
     AMREX_ALWAYS_ASSERT(next_state.nComp() == lbm3d::d3q19::ndir);
     AMREX_ALWAYS_ASSERT(m_prepared == m_applied + 1);
-    AMREX_ALWAYS_ASSERT(old_step_even == (m_applied % 2 == 0));
+    AMREX_ALWAYS_ASSERT(old_step_even == m_prepared_even);
+    m_expected_even = !m_expected_even;
     ++m_applied;
   }
 
   int Applied() const { return m_applied; }
 
 private:
+  bool m_expected_even;
+  bool m_prepared_even = false;
   int m_prepared = 0;
   int m_applied = 0;
 };
@@ -73,18 +82,25 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     auto const mesh = ReadTestMesh();
-    lbm3d::LBM3D baseline(0.06, InitialCase(), mesh.geometry, mesh.info);
-    lbm3d::LBM3D corrected(0.06, InitialCase(), mesh.geometry, mesh.info);
-    baseline.InitData();
-    corrected.InitData();
-    NoOpCorrection no_op;
-    for (int step = 0; step < 4; ++step) {
-      baseline.AdvanceOneStep();
-      corrected.AdvanceOneStep(&no_op);
-      AMREX_ALWAYS_ASSERT(CountDifferent(baseline.DistributionState(),
-                                         corrected.DistributionState()) == 0);
+    for (int uncorrected_steps = 0; uncorrected_steps <= 1;
+         ++uncorrected_steps) {
+      lbm3d::LBM3D baseline(0.06, InitialCase(), mesh.geometry, mesh.info);
+      lbm3d::LBM3D corrected(0.06, InitialCase(), mesh.geometry, mesh.info);
+      baseline.InitData();
+      corrected.InitData();
+      for (int step = 0; step < uncorrected_steps; ++step) {
+        baseline.AdvanceOneStep();
+        corrected.AdvanceOneStep();
+      }
+      NoOpCorrection no_op(uncorrected_steps % 2 == 0);
+      for (int step = 0; step < 4; ++step) {
+        baseline.AdvanceOneStep();
+        corrected.AdvanceOneStep(&no_op);
+        AMREX_ALWAYS_ASSERT(CountDifferent(baseline.DistributionState(),
+                                           corrected.DistributionState()) == 0);
+      }
+      AMREX_ALWAYS_ASSERT(no_op.Applied() == 4);
     }
-    AMREX_ALWAYS_ASSERT(no_op.Applied() == 4);
   }
   amrex::Finalize();
 }
