@@ -158,6 +158,10 @@ int main(int argc, char* argv[]) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             driver.Solver().Step() == 2,
             "stop_time must be reached by a completed step.");
+      } else if (mode == "fractional_time") {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            driver.Solver().Step() == 10 && driver.Solver().Time() == 1.0,
+            "Fractional dt must reach stop_time at the matching step.");
       } else if (mode == "wall_limit_only") {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             driver.Solver().Step() == 1,

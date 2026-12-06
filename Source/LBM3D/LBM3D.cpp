@@ -162,7 +162,6 @@ void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
                         old_step_even);
   }
   AdvanceAA(correction, old_step_even);
-  m_time += m_dt;
   ++m_step;
 }
 

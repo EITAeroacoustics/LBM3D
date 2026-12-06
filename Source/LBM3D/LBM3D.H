@@ -71,7 +71,7 @@ public:
   // Collective across all MPI ranks; computed only when requested.
   amrex::Real TotalMass() const;
   int Step() const { return m_step; }
-  amrex::Real Time() const { return m_time; }
+  amrex::Real Time() const { return static_cast<amrex::Real>(m_step) * m_dt; }
   amrex::Real TimeStep() const { return m_dt; }
   amrex::Real RelaxationTime() const { return m_tau; }
 
@@ -95,7 +95,6 @@ private:
 
   bool m_initialized = false;
   int m_step = 0;
-  amrex::Real m_time = 0.0;
   amrex::Real m_dt;
   amrex::Real m_tau;
   DistributionFab m_distribution;
