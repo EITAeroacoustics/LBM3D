@@ -13,7 +13,7 @@ namespace lbm3d::ibm {
 SurfelGpuSlotWriter::SurfelGpuSlotWriter(
     SurfelSlotPlan const& plan, amrex::BoxArray const& boxes,
     amrex::DistributionMapping const& mapping) {
-  std::vector<std::vector<SlotJob>> by_box(boxes.size());
+  std::map<int, std::vector<SlotJob>> by_box;
   int const rank = amrex::ParallelDescriptor::MyProc();
   for (int index = 0; index < plan.entries.size(); ++index) {
     auto const& entry = plan.entries[index];
@@ -34,10 +34,10 @@ SurfelGpuSlotWriter::SurfelGpuSlotWriter(
   }
   std::vector<SlotJob> ordered;
   ordered.reserve(plan.entries.size());
-  m_box_offsets.resize(boxes.size() + 1);
-  for (int box = 0; box < boxes.size(); ++box) {
-    ordered.insert(ordered.end(), by_box[box].begin(), by_box[box].end());
-    m_box_offsets[box + 1] = ordered.size();
+  for (auto const& [box, jobs] : by_box) {
+    m_batches.emplace(box, BoxBatch{static_cast<int>(ordered.size()),
+                                    static_cast<int>(jobs.size())});
+    ordered.insert(ordered.end(), jobs.begin(), jobs.end());
   }
   m_jobs.resize(ordered.size());
   m_direct_values.resize(plan.entries.size());
@@ -72,11 +72,12 @@ void SurfelGpuSlotWriter::Apply(DistributionFab& state) const {
   auto const* direct = m_direct_values.data();
   auto const* bounce = m_bounce_masses.data();
   for (amrex::MFIter mfi(state, false); mfi.isValid(); ++mfi) {
-    int const begin = m_box_offsets[mfi.index()];
-    int const count = m_box_offsets[mfi.index() + 1] - begin;
-    if (count == 0) {
+    auto const batch = m_batches.find(mfi.index());
+    if (batch == m_batches.end()) {
       continue;
     }
+    int const begin = batch->second.offset;
+    int const count = batch->second.count;
     auto const field = state[mfi].array();
     amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
       auto const& job = jobs[begin + index];

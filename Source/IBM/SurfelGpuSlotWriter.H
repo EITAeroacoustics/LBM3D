@@ -9,6 +9,8 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_GpuContainers.H>
 
+#include <map>
+
 namespace lbm3d::ibm {
 
 // One fixed AA parity: static targets and contribution order live on device.
@@ -34,7 +36,12 @@ public:
   };
 
 private:
-  std::vector<int> m_box_offsets;
+  struct BoxBatch {
+    int offset;
+    int count;
+  };
+
+  std::map<int, BoxBatch> m_batches;
   amrex::Gpu::DeviceVector<SlotJob> m_jobs;
   amrex::Gpu::DeviceVector<double> m_direct_values;
   amrex::Gpu::DeviceVector<double> m_bounce_masses;
