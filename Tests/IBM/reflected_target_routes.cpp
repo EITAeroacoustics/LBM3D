@@ -70,7 +70,7 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   for (std::size_t index = 0; index < routes.SourceRoutes().size(); ++index) {
     masses.push_back(1000.0 + 100.0 * rank + index);
   }
-  auto const received = routes.Route(masses);
+  auto const received = routes.Route(masses.data(), masses.size());
   AMREX_ALWAYS_ASSERT(received.size() == routes.TargetRoutes().size());
   int local_count = 0;
   for (std::size_t index = 0; index < received.size(); ++index) {

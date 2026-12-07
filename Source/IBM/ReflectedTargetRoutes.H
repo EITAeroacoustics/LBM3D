@@ -7,6 +7,7 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 
+#include <cstddef>
 #include <vector>
 
 namespace lbm3d::ibm {
@@ -40,7 +41,9 @@ public:
     return m_target_routes;
   }
 
-  std::vector<double> const& Route(std::vector<double> const& source_masses);
+  // Accept contiguous route masses from either host or pinned host storage.
+  std::vector<double> const& Route(double const* source_masses,
+                                   std::size_t source_count);
 
 private:
   std::vector<ReflectedTargetRoute> m_source_routes;

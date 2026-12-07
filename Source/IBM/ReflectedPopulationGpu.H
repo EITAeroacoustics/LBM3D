@@ -36,7 +36,7 @@ struct ReflectedSourceMass {
 };
 
 struct ReflectedPopulationGpuResult {
-  std::vector<double> route_masses;
+  amrex::Gpu::PinnedVector<double> route_masses;
   std::vector<ReflectedSourceMass> source_masses;
 };
 
@@ -127,7 +127,6 @@ private:
   amrex::Gpu::DeviceVector<int> m_first_failure;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_partials;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_total;
-  amrex::Gpu::PinnedVector<double> m_host_route_masses;
   amrex::Gpu::PinnedVector<ReflectedSourceMass> m_host_source_masses;
   amrex::Gpu::PinnedVector<int> m_host_first_failure;
   amrex::Gpu::PinnedVector<int> m_host_failure_reason;

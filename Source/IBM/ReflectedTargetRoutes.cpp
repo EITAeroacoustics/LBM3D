@@ -188,9 +188,10 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
 }
 
 std::vector<double> const&
-ReflectedTargetRoutes::Route(std::vector<double> const& source_masses) {
+ReflectedTargetRoutes::Route(double const* source_masses,
+                             std::size_t source_count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      source_masses.size() == m_source_routes.size(),
+      source_count == m_source_routes.size(),
       "Reflected route masses must match source route order.");
   for (std::size_t index = 0; index < m_send_indices.size(); ++index) {
     m_send_masses[index] = source_masses[m_send_indices[index]];

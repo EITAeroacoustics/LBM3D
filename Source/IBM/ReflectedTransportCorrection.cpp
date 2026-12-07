@@ -168,7 +168,8 @@ void ReflectedTransportCorrection::Prepare(
   state.prepared_even = old_step_even;
   auto& routes = state.prepared_even ? *state.even_routes : *state.odd_routes;
   auto& writer = state.prepared_even ? *state.even_writer : *state.odd_writer;
-  auto const& target_masses = routes.Route(result.route_masses);
+  auto const& target_masses =
+      routes.Route(result.route_masses.data(), result.route_masses.size());
   writer.Prepare(target_masses, samples);
   state.prepared = true;
 }

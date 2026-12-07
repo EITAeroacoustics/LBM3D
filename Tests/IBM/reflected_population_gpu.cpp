@@ -167,7 +167,7 @@ void CheckValues(lbm3d::ibm::ReflectedPopulationGpu& gpu,
   for (std::size_t index = 0; index < cells.size(); ++index) {
     samples.emplace(cells[index], values[index]);
   }
-  auto const result = gpu.Compute(values);
+  auto const& result = gpu.Compute(values);
   if (result.source_masses.size() != sources.size() ||
       result.route_masses.size() != gpu.Routes().size()) {
     throw std::runtime_error("Reflected GPU output size mismatch.");
@@ -332,7 +332,7 @@ void CheckBodyLoad() {
       cell.populations[incoming_direction] = 1.0;
     }
     lbm3d::ibm::ReflectedPopulationGpu gpu(sources, gradients, cells);
-    auto const transport = gpu.Compute(values, false);
+    auto const& transport = gpu.Compute(values, false);
     if (transport.route_masses.size() != gpu.Routes().size() ||
         !transport.source_masses.empty()) {
       throw std::runtime_error("Compact reflected GPU output mismatch.");
