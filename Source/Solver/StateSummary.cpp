@@ -90,17 +90,14 @@ void PrintSummary(lbm3d::DistributionFab const& field, int component,
             SummaryValue<Macro>(arrays[box], i, j, k, component, physical);
         return {value, value * value, value, value};
       });
-  amrex::Real sum = amrex::get<0>(values);
-  amrex::Real squares = amrex::get<1>(values);
+  amrex::Real sums[2] = {amrex::get<0>(values), amrex::get<1>(values)};
   amrex::Real minimum = amrex::get<2>(values);
   amrex::Real maximum = amrex::get<3>(values);
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   auto const real_type =
       amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
   BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &sum, 1, real_type, MPI_SUM, comm));
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &squares, 1, real_type, MPI_SUM, comm));
+      MPI_Allreduce(MPI_IN_PLACE, sums, 2, real_type, MPI_SUM, comm));
   BL_MPI_REQUIRE(
       MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, real_type, MPI_MIN, comm));
   BL_MPI_REQUIRE(
@@ -122,10 +119,10 @@ void PrintSummary(lbm3d::DistributionFab const& field, int component,
   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, hashes, 2, MPI_UNSIGNED_LONG_LONG,
                                MPI_SUM, comm));
   amrex::Print() << std::setprecision(17)
-                 << "FIELD_SUMMARY lev=0 comp=" << output_comp << " sum=" << sum
-                 << " norm2=" << std::sqrt(squares) << " min=" << minimum
-                 << " max=" << maximum << " hash0=" << hashes[0]
-                 << " hash1=" << hashes[1] << '\n';
+                 << "FIELD_SUMMARY lev=0 comp=" << output_comp
+                 << " sum=" << sums[0] << " norm2=" << std::sqrt(sums[1])
+                 << " min=" << minimum << " max=" << maximum
+                 << " hash0=" << hashes[0] << " hash1=" << hashes[1] << '\n';
 }
 
 } // namespace
