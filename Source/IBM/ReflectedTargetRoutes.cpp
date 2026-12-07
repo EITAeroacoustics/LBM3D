@@ -73,18 +73,22 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   std::vector<case_io::TransportSourceData const*> sorted_sources;
   sorted_sources.reserve(local_sources.size());
   std::size_t route_count = 0;
+  bool route_count_fits = true;
+  std::size_t const max_routes = std::size_t(std::numeric_limits<int>::max() /
+                                             sizeof(ReflectedTargetRoute));
   for (auto const& source : local_sources) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         detail::OwnerOfCell(source.source_cell, boxes, mapping) == my_rank,
         "Reflected source must belong to its current MPI rank.");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        source.targets.size() <= std::size_t(std::numeric_limits<int>::max() /
-                                             sizeof(ReflectedTargetRoute)) -
-                                     route_count,
-        "Too many reflected routes for MPI_Alltoallv.");
-    route_count += source.targets.size();
+    if (source.targets.size() > max_routes - route_count) {
+      route_count_fits = false;
+    } else {
+      route_count += source.targets.size();
+    }
     sorted_sources.push_back(&source);
   }
+  detail::RequireAllRanks(route_count_fits,
+                          "Too many reflected routes for MPI_Alltoallv.");
   std::sort(sorted_sources.begin(), sorted_sources.end(),
             [](auto const* left, auto const* right) {
               return std::tie(left->source_cell, left->incoming_direction) <
@@ -131,15 +135,19 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
                               incoming_counts.data(), 1, MPI_INT, comm));
   m_receive_offsets.resize(ranks + 1);
+  bool receive_count_fits = true;
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
         std::size_t(m_receive_offsets[rank]) + incoming_counts[rank];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        next <= std::size_t(std::numeric_limits<int>::max() /
-                            sizeof(ReflectedTargetRoute)),
-        "Too many received reflected routes for MPI_Alltoallv.");
+    if (next > max_routes) {
+      receive_count_fits = false;
+      break;
+    }
     m_receive_offsets[rank + 1] = static_cast<int>(next);
   }
+  detail::RequireAllRanks(
+      receive_count_fits,
+      "Too many received reflected routes for MPI_Alltoallv.");
   std::vector<ReflectedTargetRoute> receive_routes(m_receive_offsets.back());
   int const record_bytes = sizeof(ReflectedTargetRoute);
   auto const send_counts = MpiCounts(m_send_offsets, record_bytes);
