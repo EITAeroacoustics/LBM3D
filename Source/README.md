@@ -15,7 +15,7 @@
 | `Tests/Core/StateStream.*` | 仅在验证构建中向 FIFO 输出有效区分布函数存储字节，供逐位测试使用 |
 | [`Preprocess/`](Preprocess/README.md) | 选择案例、构造固定网格、生成四分量初态及静态几何并写出案例包；功能边界和使用方法见专用说明 |
 | `Preprocess/PreprocessGrid.*` | 读取稀疏布局作为 L0 块来源，或构造 AMReX 基础网格与矩形加密层级，并分配网格块 |
-| `Preprocess/SurfelGeometry.*`、`SurfelFluidCells.*`、`ReflectedTransportWriter.*` 等 | 生成球面静态几何、凸体流体格记录和反射输运计划 |
+| `Preprocess/SurfelGeometry.*`、`SurfelFluidCells.*`、`SurfelPackageWriter.*` 等 | 生成球面静态几何、凸体流体格记录和反射输运计划 |
 | `Model/PhysicalConditions.H` | 前处理、案例包与求解器共用的边界条件和均匀体积力值类型；求解器核心直接引用该契约 |
 | `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H` | 案例初始宏观状态及 Surfel 静态几何值类型，供前处理、案例包和 IBM 使用 |
 | `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*`、`ReflectedTransportPackage.*`、`ReflectedTransportMerge.*`、`ReflectedTransportBoxWriter.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何和推荐映射，写入头文件提供前处理所需的四分量初态与静态记录接口 |

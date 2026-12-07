@@ -264,7 +264,7 @@ RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
   if (!m_sample_points_input.empty()) {
     WriteSamplePoints(levels, m_sample_points_input, m_sample_points_output);
   }
-  return *m_last_composite_mass;
+  return m_last_composite_mass;
 }
 
 double

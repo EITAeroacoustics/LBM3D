@@ -70,7 +70,7 @@ private:
   std::string m_sample_points_input;
   std::string m_sample_points_output;
   int m_last_metrics_step = -1;
-  std::optional<double> m_last_composite_mass;
+  double m_last_composite_mass = 0.0;
   std::vector<std::unique_ptr<CoveredCellPlan>> m_covered_plans;
   std::vector<CoveredCellPlan const*> m_covered_plan_views;
   double m_measured_start = 0.0;
