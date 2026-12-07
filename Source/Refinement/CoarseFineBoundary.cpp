@@ -213,7 +213,7 @@ void CoarseFineBoundary::FillFineFullStep() {
   auto const fine_states = m_fine.m_distribution.const_arrays();
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto const& route = m_fine_outgoing_routes[q];
-    if (route.source_box_index.empty()) {
+    if (!route.buffer) {
       continue;
     }
     DistributionFab& outgoing = *route.buffer;
@@ -233,7 +233,7 @@ void CoarseFineBoundary::FillFineFullStep() {
   Gpu::streamSynchronize();
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto const& route = m_fine_outgoing_routes[q];
-    if (route.source_box_index.empty()) {
+    if (!route.buffer) {
       continue;
     }
     DistributionFab& outgoing = *route.buffer;
@@ -255,7 +255,7 @@ void CoarseFineBoundary::FillFineFullStep() {
   auto const fine_valid_masks = m_fine_valid_mask.const_arrays();
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto const& route = m_fine_incoming_routes[q];
-    if (route.source_box_index.empty()) {
+    if (!route.buffer) {
       continue;
     }
     DistributionFab& incoming = *route.buffer;
@@ -302,7 +302,7 @@ void CoarseFineBoundary::FillFineFullStep() {
   Gpu::streamSynchronize();
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto const& route = m_fine_incoming_routes[q];
-    if (route.source_box_index.empty()) {
+    if (!route.buffer) {
       continue;
     }
     DistributionFab& incoming = *route.buffer;

@@ -4,7 +4,6 @@
 #include <Distribution.H>
 
 #include <AMReX_BoxArray.H>
-#include <AMReX_DistributionMapping.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_iMultiFab.H>
 
@@ -47,9 +46,6 @@ public:
 
 private:
   struct DirectionalRoute {
-    amrex::BoxArray boxes;
-    amrex::DistributionMapping mapping;
-    std::vector<int> source_box_index;
     std::unique_ptr<DistributionFab> buffer;
     amrex::Gpu::DeviceVector<int> source_local_index;
   };
@@ -69,7 +65,6 @@ private:
   DistributionFab m_restrict_parent_values;
   amrex::iMultiFab m_restrict_shell_mask;
   amrex::Gpu::DeviceVector<int> m_restrict_parent_local_index;
-  amrex::DistributionMapping m_shell_mapping;
   int m_coarse_step_before = -1;
   bool m_coarse_completed_odd = false;
   bool m_coarse_snapshot_saved = false;

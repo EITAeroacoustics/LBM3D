@@ -4,6 +4,7 @@
 #include <LBM3D.H>
 
 #include <AMReX_BoxList.H>
+#include <AMReX_DistributionMapping.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -158,11 +159,11 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
       source_cells[rank] = 0;
     }
   }
-  m_shell_mapping = DistributionMapping(std::move(shell_owners));
-  m_coarse_shell.define(shell_boxes, m_shell_mapping, d3q19::ndir, 2);
-  m_coarse_valid_mask.define(shell_boxes, m_shell_mapping, 1, 2);
+  DistributionMapping const shell_mapping(std::move(shell_owners));
+  m_coarse_shell.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
+  m_coarse_valid_mask.define(shell_boxes, shell_mapping, 1, 2);
   FillCoverageMask(m_coarse_valid_mask, parent_boxes);
-  m_coarse_donor_mask.define(shell_boxes, m_shell_mapping, 1, 2);
+  m_coarse_donor_mask.define(shell_boxes, shell_mapping, 1, 2);
   FillCoverageMask(m_coarse_donor_mask, parent_boxes, &coarse_covered);
   // The gradient stencil may extend one cell beyond any shell segment. Use
   // the union here so changing how the same interface is tiled cannot alter
@@ -171,9 +172,9 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   for (int index = 0; index < shell_boxes.size(); ++index) {
     gradient_regions.push_back(amrex::grow(shell_boxes[index], 1));
   }
-  m_coarse_gradient_mask.define(shell_boxes, m_shell_mapping, 1, 2);
+  m_coarse_gradient_mask.define(shell_boxes, shell_mapping, 1, 2);
   FillCoverageMask(m_coarse_gradient_mask, BoxArray(gradient_regions));
-  m_restrict_shell_values.define(shell_boxes, m_shell_mapping, d3q19::ndir, 0);
+  m_restrict_shell_values.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
   BoxList restrict_boxes;
   Vector<int> restrict_owners;
   std::vector<int> restrict_parent_boxes;
@@ -218,20 +219,21 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
               m_restrict_parent_local_index.begin());
   }
   shell_boxes.refine(2);
-  m_fine_first.define(shell_boxes, m_shell_mapping, d3q19::ndir, 2);
-  m_fine_second.define(shell_boxes, m_shell_mapping, d3q19::ndir, 0);
-  m_fine_valid_mask.define(shell_boxes, m_shell_mapping, 1, 2);
+  m_fine_first.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
+  m_fine_second.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
+  m_fine_valid_mask.define(shell_boxes, shell_mapping, 1, 2);
   FillCoverageMask(m_fine_valid_mask, fine_boxes);
 
   // The route buffer and its source FAB have the same owner rank. Convert
   // global BoxArray indices to this rank's const_arrays() indices once.
   auto bind_route_source = [](DirectionalRoute& route,
+                              std::vector<int> const& source_box_index,
                               DistributionFab const& source) {
     std::vector<int> local_indices;
     local_indices.reserve(route.buffer->local_size());
     for (int route_box_index : route.buffer->IndexArray()) {
-      int const source_box_index = route.source_box_index[route_box_index];
-      int const local_index = source.localindex(source_box_index);
+      int const local_index =
+          source.localindex(source_box_index[route_box_index]);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           local_index >= 0,
           "Coarse-fine route buffer and source must have the same owner rank.");
@@ -249,6 +251,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   for (int q = 1; q < d3q19::ndir; ++q) {
     BoxList route_boxes;
     Vector<int> owners;
+    std::vector<int> source_box_index;
     auto& route = m_fine_outgoing_routes[q];
     IntVect const shift(AMREX_D_DECL(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]));
     for (int index = 0; index < fine_boxes.size(); ++index) {
@@ -259,19 +262,18 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
       for (Box const& segment : outside) {
         route_boxes.push_back(segment);
         owners.push_back(fine.m_distribution.DistributionMap()[index]);
-        route.source_box_index.push_back(index);
+        source_box_index.push_back(index);
       }
     }
-    if (!route.source_box_index.empty()) {
-      route.boxes = BoxArray(route_boxes);
-      route.mapping = DistributionMapping(owners);
-      route.buffer =
-          std::make_unique<DistributionFab>(route.boxes, route.mapping, 1, 0);
-      bind_route_source(route, fine.m_distribution);
+    if (!source_box_index.empty()) {
+      route.buffer = std::make_unique<DistributionFab>(
+          BoxArray(route_boxes), DistributionMapping(owners), 1, 0);
+      bind_route_source(route, source_box_index, fine.m_distribution);
     }
 
     BoxList incoming_boxes;
     Vector<int> incoming_owners;
+    std::vector<int> incoming_source_box_index;
     auto& incoming_route = m_fine_incoming_routes[q];
     for (int index = 0; index < shell_boxes.size(); ++index) {
       Box shifted = shell_boxes[index];
@@ -283,16 +285,15 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                 });
       for (auto const& intersection : intersections) {
         incoming_boxes.push_back(intersection.second);
-        incoming_owners.push_back(m_shell_mapping[index]);
-        incoming_route.source_box_index.push_back(index);
+        incoming_owners.push_back(shell_mapping[index]);
+        incoming_source_box_index.push_back(index);
       }
     }
-    if (!incoming_route.source_box_index.empty()) {
-      incoming_route.boxes = BoxArray(incoming_boxes);
-      incoming_route.mapping = DistributionMapping(incoming_owners);
+    if (!incoming_source_box_index.empty()) {
       incoming_route.buffer = std::make_unique<DistributionFab>(
-          incoming_route.boxes, incoming_route.mapping, 1, 0);
-      bind_route_source(incoming_route, m_coarse_shell);
+          BoxArray(incoming_boxes), DistributionMapping(incoming_owners), 1, 0);
+      bind_route_source(incoming_route, incoming_source_box_index,
+                        m_coarse_shell);
     }
   }
 }
