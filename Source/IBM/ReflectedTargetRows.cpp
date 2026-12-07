@@ -17,6 +17,8 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -335,6 +337,7 @@ ReflectedTargetRows::ReflectedTargetRows(
       row.implicit_volume = reply.volume;
     }
   }
+  std::string mismatch;
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto const& row = m_rows[index];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -348,14 +351,30 @@ ReflectedTargetRows::ReflectedTargetRows(
                                         cell_volume)) {
       std::ostringstream message;
       message << std::setprecision(17)
-              << "Reflected target row volume mismatch target="
-              << row.target_cell[0] << ',' << row.target_cell[1] << ','
-              << row.target_cell[2] << " q=" << row.outgoing_direction
+              << "Reflected target row volume mismatch on rank " << my_rank
+              << " target=" << row.target_cell[0] << ',' << row.target_cell[1]
+              << ',' << row.target_cell[2] << " q=" << row.outgoing_direction
               << " explicit=" << row.explicit_volume
               << " implicit=" << row.implicit_volume
               << " expected=" << row.target_volume;
-      amrex::Abort(message.str());
+      mismatch = message.str();
+      break;
     }
+  }
+  // Construction is collective. Report the first bad row on every rank so
+  // callers can catch the failure without leaving peers in a later MPI call.
+  int failing_rank = mismatch.empty() ? ranks : my_rank;
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &failing_rank, 1, MPI_INT, MPI_MIN,
+                               amrex::ParallelDescriptor::Communicator()));
+  if (failing_rank < ranks) {
+    int message_size = static_cast<int>(mismatch.size());
+    BL_MPI_REQUIRE(MPI_Bcast(&message_size, 1, MPI_INT, failing_rank,
+                             amrex::ParallelDescriptor::Communicator()));
+    mismatch.resize(message_size);
+    BL_MPI_REQUIRE(MPI_Bcast(mismatch.data(), message_size, MPI_CHAR,
+                             failing_rank,
+                             amrex::ParallelDescriptor::Communicator()));
+    throw std::runtime_error(mismatch);
   }
   // A validated zero-volume row carries no population and must not be written.
   m_rows.erase(std::remove_if(m_rows.begin(), m_rows.end(),

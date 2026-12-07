@@ -2,6 +2,7 @@
 
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <ReflectedTargetRows.H>
 #include <ReflectedTargetRoutes.H>
 #include <SurfelGrid.H>
 
@@ -14,6 +15,9 @@
 #include <mpi.h>
 
 #include <array>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -100,6 +104,44 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   AMREX_ALWAYS_ASSERT(global_count == 4 * ranks);
 }
 
+void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
+  auto const& boxes = mesh.layout.boxes;
+  auto const& mapping = mesh.layout.mapping;
+  int first_box = -1;
+  for (int index = 0; index < boxes.size(); ++index) {
+    if (mapping[index] == 0) {
+      first_box = index;
+      break;
+    }
+  }
+  AMREX_ALWAYS_ASSERT(first_box >= 0);
+  std::vector<lbm3d::SurfelBoxData> surfel_boxes;
+  if (amrex::ParallelDescriptor::MyProc() == 0) {
+    amrex::Box const box = boxes[first_box];
+    auto const& lo = box.smallEnd();
+    lbm3d::SurfelBoxData data;
+    data.box_id = first_box;
+    double const volume = mesh.geometry.CellSize(0) *
+                          mesh.geometry.CellSize(1) * mesh.geometry.CellSize(2);
+    data.fluid_cells.push_back(
+        {{lo[0] + 3, lo[1] + 3, lo[2] + 3}, 0.5 * volume, {0.0, 0.0, 0.0}});
+    surfel_boxes.push_back(std::move(data));
+  }
+  std::vector<lbm3d::case_io::TransportSourceData> const sources;
+  lbm3d::ibm::ReflectedTargetRoutes routes(sources, boxes, mapping,
+                                           mesh.geometry, old_step_even);
+  std::string error;
+  try {
+    lbm3d::ibm::ReflectedTargetRows rows(sources, surfel_boxes, routes, boxes,
+                                         mapping, mesh.geometry, old_step_even);
+  } catch (std::runtime_error const& failure) {
+    error = failure.what();
+  }
+  AMREX_ALWAYS_ASSERT(error.find("Reflected target row volume mismatch") !=
+                      std::string::npos);
+  AMREX_ALWAYS_ASSERT(error.find("on rank 0") != std::string::npos);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -108,6 +150,8 @@ int main(int argc, char* argv[]) {
     auto const mesh = ReadTestMesh();
     CheckRoutes(mesh, true);
     CheckRoutes(mesh, false);
+    CheckRowFailureIsCollective(mesh, true);
+    CheckRowFailureIsCollective(mesh, false);
   }
   amrex::Finalize();
 }
