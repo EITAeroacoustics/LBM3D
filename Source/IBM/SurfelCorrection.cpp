@@ -179,7 +179,8 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
                                PhysicalPopulationReader const& physical,
                                amrex::Real tau, bool old_step_even) {
   auto& state = *m_impl;
-  AMREX_ALWAYS_ASSERT(!state.prepared);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !state.prepared, "Surfel correction was prepared twice in one AA step.");
   if (!state.support_sampler) {
     state.support_sampler = std::make_unique<SurfelGpuSampler>(
         old_state, state.gather_plan.sample_requests);
@@ -227,8 +228,11 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
 
 void SurfelCorrection::Apply(DistributionFab& next_state, bool old_step_even) {
   auto& state = *m_impl;
-  AMREX_ALWAYS_ASSERT(state.prepared);
-  AMREX_ALWAYS_ASSERT(state.prepared_even == old_step_even);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      state.prepared, "Surfel correction Apply requires Prepare first.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      state.prepared_even == old_step_even,
+      "Surfel correction AA parity differs between Prepare and Apply.");
   (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
   state.prepared = false;
 }

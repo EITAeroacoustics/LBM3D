@@ -190,21 +190,26 @@ std::vector<BounceSlotMass>
 RouteSurfelBounceMass(SurfelBounceRoutePlan const& plan,
                       std::vector<BounceContribution> const& contributions,
                       amrex::Geometry const& geometry) {
-  AMREX_ALWAYS_ASSERT(contributions.size() == plan.source_keys.size());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      contributions.size() == plan.source_keys.size(),
+      "Surfel bounce contributions differ from the source route plan.");
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   std::vector<BounceSlotMass> result;
   result.reserve(plan.local_indices.size() + plan.receive_keys.size());
   for (int index : plan.local_indices) {
     auto const& contribution = contributions[index];
-    AMREX_ALWAYS_ASSERT(SameKey(KeyOf(contribution), plan.source_keys[index]));
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        SameKey(KeyOf(contribution), plan.source_keys[index]),
+        "Local Surfel bounce contribution differs from its source route.");
     result.push_back(MakeSlotMass(plan.source_keys[index], contribution.mass,
                                   plan.odd_step, geometry));
   }
   std::vector<double> send_masses(plan.send_indices.size());
   for (int index = 0; index < plan.send_indices.size(); ++index) {
     int const source = plan.send_indices[index];
-    AMREX_ALWAYS_ASSERT(
-        SameKey(KeyOf(contributions[source]), plan.source_keys[source]));
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        SameKey(KeyOf(contributions[source]), plan.source_keys[source]),
+        "Remote Surfel bounce contribution differs from its source route.");
     send_masses[index] = contributions[source].mass;
   }
   std::vector<double> receive_masses(plan.receive_keys.size());

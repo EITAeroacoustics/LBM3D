@@ -29,7 +29,9 @@ BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
   std::map<SlotKey, SurfelSlotEntry> slots;
   for (int index = 0; index < direct.size(); ++index) {
     auto const& record = direct[index];
-    AMREX_ALWAYS_ASSERT(record.target_volume > 0.0);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        record.target_volume > 0.0,
+        "Surfel direct target must have positive fluid volume.");
     std::array<int, 3> const slot_cell =
         odd_step ? record.target_cell : record.source_cell;
     int const slot_component =
@@ -57,9 +59,12 @@ BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
            SlotKey{bounce_addresses[bounce_index].slot_cell,
                    bounce_addresses[bounce_index].slot_component} == key) {
       auto const& bounce = bounce_addresses[bounce_index];
-      AMREX_ALWAYS_ASSERT(slot.value.target_cell == bounce.key.target_cell);
-      AMREX_ALWAYS_ASSERT(slot.value.direction ==
-                          bounce.key.outgoing_direction);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          slot.value.target_cell == bounce.key.target_cell,
+          "Surfel bounce target cell differs from its direct slot.");
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          slot.value.direction == bounce.key.outgoing_direction,
+          "Surfel bounce direction differs from its direct slot.");
       ++bounce_index;
     }
   }
@@ -74,7 +79,9 @@ std::vector<SurfelSlotValue>
 AssembleSurfelSlotValues(SurfelSlotPlan const& plan,
                          std::vector<double> const& post_collision,
                          std::vector<BounceSlotMass> const& bounce) {
-  AMREX_ALWAYS_ASSERT(plan.bounce_offsets.back() == bounce.size());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      plan.bounce_offsets.back() == bounce.size(),
+      "Surfel bounce mass count differs from the slot plan.");
   std::vector<SurfelSlotValue> values;
   values.reserve(plan.entries.size());
   for (int index = 0; index < plan.entries.size(); ++index) {

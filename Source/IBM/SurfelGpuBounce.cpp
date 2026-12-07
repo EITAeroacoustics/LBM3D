@@ -73,7 +73,9 @@ void SurfelGpuBounce::SetCollectLoads(bool collect_loads) {
 
 BounceResult
 SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
-  AMREX_ALWAYS_ASSERT(samples.size() == m_contributions.size());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      samples.size() == m_contributions.size(),
+      "Surfel GPU bounce samples differ from the contribution plan.");
   BounceResult result;
   result.contributions = m_contributions;
   if (samples.empty()) {

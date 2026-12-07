@@ -44,8 +44,9 @@ std::vector<DirectTransportRecord> BuildSurfelDirectPlan(
   }
   for (auto const& [source, volume] : swept_volumes) {
     (void)volume;
-    AMREX_ALWAYS_ASSERT(detail::OwnerOfCell(source.cell, boxes, mapping) ==
-                        my_rank);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        detail::OwnerOfCell(source.cell, boxes, mapping) == my_rank,
+        "Surfel swept source must belong to the current rank.");
     candidate_sources.insert(source.cell);
   }
   std::vector<DirectTransportRecord> records;

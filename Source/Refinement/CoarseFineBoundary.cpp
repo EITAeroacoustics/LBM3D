@@ -310,7 +310,9 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   for (int route_box : m_restrict_parent_values.IndexArray()) {
     int const parent = restrict_parent_boxes[route_box];
     int const local_parent = coarse.m_distribution.localindex(parent);
-    AMREX_ALWAYS_ASSERT(local_parent >= 0);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        local_parent >= 0,
+        "Coarse-fine restriction route must have a local parent box owner.");
     local_parent_indices.push_back(local_parent);
   }
   m_restrict_parent_local_index.resize(local_parent_indices.size());

@@ -81,7 +81,9 @@ BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
       route_index += direction.supports.size();
     }
   }
-  AMREX_ALWAYS_ASSERT(route_index == samples.size());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      route_index == samples.size(),
+      "Surfel sample count differs from its direction support plan.");
   return result;
 }
 

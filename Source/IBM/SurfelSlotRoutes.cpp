@@ -50,8 +50,9 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
   std::vector<PendingRecord> pending;
   for (int index = 0; index < source_owned.size(); ++index) {
     auto const& record = source_owned[index];
-    AMREX_ALWAYS_ASSERT(
-        detail::OwnerOfCell(record.source_cell, boxes, mapping) == my_rank);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        detail::OwnerOfCell(record.source_cell, boxes, mapping) == my_rank,
+        "Odd Surfel direct source must belong to the current rank.");
     int const target_rank =
         detail::OwnerOfCell(record.target_cell, boxes, mapping);
     if (target_rank == my_rank) {
@@ -124,8 +125,9 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
                                     receive_keys[4 * index + 2]};
     int const direction = receive_keys[4 * index + 3];
     std::array<int, 3> source{};
-    AMREX_ALWAYS_ASSERT(
-        detail::ShiftCell(target, direction, -1, geometry, source));
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        detail::ShiftCell(target, direction, -1, geometry, source),
+        "Odd Surfel direct source lies outside the physical domain.");
     double const source_volume = receive_volumes[3 * index];
     double const swept_volume = receive_volumes[3 * index + 2];
     pending.push_back({{source, target, direction, source_volume,
@@ -152,7 +154,9 @@ BuildOddDirectRoutePlan(std::vector<DirectTransportRecord> const& source_owned,
 std::vector<double>
 RouteOddDirectPostCollision(OddDirectRoutePlan const& plan,
                             std::vector<double> const& source_post_collision) {
-  AMREX_ALWAYS_ASSERT(source_post_collision.size() == plan.source_record_count);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      source_post_collision.size() == plan.source_record_count,
+      "Odd Surfel postcollision values differ from the source route plan.");
   std::vector<double> send_values(plan.send_indices.size());
   for (int index = 0; index < plan.send_indices.size(); ++index) {
     send_values[index] = source_post_collision[plan.send_indices[index]];

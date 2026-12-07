@@ -51,8 +51,12 @@ SurfelGpuSlotWriter::SurfelGpuSlotWriter(
 
 void SurfelGpuSlotWriter::Prepare(std::vector<double> const& post_collision,
                                   std::vector<BounceSlotMass> const& bounce) {
-  AMREX_ALWAYS_ASSERT(post_collision.size() == m_direct_values.size());
-  AMREX_ALWAYS_ASSERT(bounce.size() == m_bounce_masses.size());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      post_collision.size() == m_direct_values.size(),
+      "Surfel direct value count differs from the GPU slot plan.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      bounce.size() == m_bounce_masses.size(),
+      "Surfel bounce mass count differs from the GPU slot plan.");
   if (!post_collision.empty()) {
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, post_collision.begin(),
                      post_collision.end(), m_direct_values.begin());
