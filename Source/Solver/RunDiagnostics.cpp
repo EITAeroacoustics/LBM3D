@@ -167,8 +167,7 @@ void RunDiagnostics::RequireCompletedTiming(int step) const {
       !m_timing || m_timing_completed,
       "lbm3d.timing requires 10 warmup and 50 measured steps; run ended at "
       "step " +
-          std::to_string(step) +
-          ". Increase max_step, stop_time, or lbm3d.wall_time_limit_s.");
+          std::to_string(step) + ". Increase max_step or stop_time.");
 }
 
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
