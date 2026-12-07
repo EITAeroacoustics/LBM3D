@@ -15,7 +15,8 @@ namespace lbm3d {
 
 // Read-only view of physical f_q at a valid cell after a completed AA step.
 // At even steps q is local. At odd steps q lives in the upstream neighbor's
-// opposite slot; the one-cell halo must have been filled before reading.
+// opposite slot, which may be a ghost written by that same odd step. Read
+// only after the solver has completed its phase-matched halo exchange.
 // This snapshot captures AA parity. It expires at the next AdvanceOneStep();
 // finish any asynchronous reads before advancing and request a new reader.
 class PhysicalPopulationReader {
@@ -57,7 +58,8 @@ public:
   }
 
   // Recompute all directions at one valid cell. Decode its AA state and
-  // evaluate the collision moments once; the output remains FP64.
+  // evaluate BGK/Guo collision once, before optional sponge and boundary
+  // changes; the output remains FP64.
   template <bool Forced>
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
   ReadPostCollisionCell(amrex::Array4<Population const> const& stored, int i,
