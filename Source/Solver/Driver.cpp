@@ -104,12 +104,12 @@ void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
   }
 }
 
-RefinedDriver::RefinedDriver(SolverParameters parameters,
-                             std::vector<CaseDefinition> definitions,
-                             std::vector<Geometry> geometries,
-                             AmrInfo const& mesh_info,
-                             std::vector<GridLayout> layouts,
-                             std::vector<BoxArray> covered_regions)
+HierarchyDriver::HierarchyDriver(SolverParameters parameters,
+                                 std::vector<CaseDefinition> definitions,
+                                 std::vector<Geometry> geometries,
+                                 AmrInfo const& mesh_info,
+                                 std::vector<GridLayout> layouts,
+                                 std::vector<BoxArray> covered_regions)
     : m_covered_regions(std::move(covered_regions)), m_control(parameters) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       definitions.size() >= 2 && definitions.size() == geometries.size() &&
@@ -134,12 +134,12 @@ RefinedDriver::RefinedDriver(SolverParameters parameters,
   }
 }
 
-RefinedDriver::~RefinedDriver() = default;
+HierarchyDriver::~HierarchyDriver() = default;
 
-void RefinedDriver::Run(
-    std::function<void(RefinedDriver const&)> const& after_step,
+void HierarchyDriver::Run(
+    std::function<void(HierarchyDriver const&)> const& after_step,
     PopulationStepCorrection* finest_correction,
-    std::function<void(RefinedDriver const&)> const& after_init) {
+    std::function<void(HierarchyDriver const&)> const& after_init) {
   for (auto& solver : m_levels) {
     solver->InitData();
   }
@@ -167,8 +167,8 @@ void RefinedDriver::Run(
   }
 }
 
-void RefinedDriver::AdvanceLevel(int level,
-                                 PopulationStepCorrection* finest_correction) {
+void HierarchyDriver::AdvanceLevel(
+    int level, PopulationStepCorrection* finest_correction) {
   if (level + 1 == LevelCount()) {
     m_levels[level]->AdvanceOneStep(finest_correction);
     return;

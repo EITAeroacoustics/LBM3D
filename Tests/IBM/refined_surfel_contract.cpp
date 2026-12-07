@@ -61,7 +61,7 @@ SpongeDamping(int i, int lo_x, int hi_x, int inlet_width,
 }
 
 Four FluidTotals(
-    lbm3d::RefinedDriver const& driver,
+    lbm3d::HierarchyDriver const& driver,
     lbm3d::ibm::CompositeFluidVolumeCorrection& volume_correction) {
   std::vector<lbm3d::LBM3D const*> levels;
   std::vector<lbm3d::PhysicalPopulationReader> readers;
@@ -325,9 +325,9 @@ int main(int argc, char* argv[]) {
       }
     }
 
-    lbm3d::RefinedDriver driver(parameters, std::move(definitions),
-                                std::move(geometries), mesh_info,
-                                std::move(layouts), covered_regions);
+    lbm3d::HierarchyDriver driver(parameters, std::move(definitions),
+                                  std::move(geometries), mesh_info,
+                                  std::move(layouts), covered_regions);
     std::vector<lbm3d::LBM3D const*> solvers;
     solvers.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
@@ -348,7 +348,7 @@ int main(int argc, char* argv[]) {
       }
     }
     driver.Run(
-        [&](lbm3d::RefinedDriver const& current_driver) {
+        [&](lbm3d::HierarchyDriver const& current_driver) {
           if ((!correction && !reflected_correction) || !collect_loads) {
             return;
           }
@@ -428,7 +428,7 @@ int main(int argc, char* argv[]) {
             ? static_cast<lbm3d::PopulationStepCorrection*>(
                   reflected_correction.get())
             : static_cast<lbm3d::PopulationStepCorrection*>(correction.get()),
-        [&](lbm3d::RefinedDriver const& initialized) {
+        [&](lbm3d::HierarchyDriver const& initialized) {
           if (fluid_boxes.empty()) {
             return;
           }

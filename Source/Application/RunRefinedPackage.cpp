@@ -124,9 +124,9 @@ void RunRefinedPackage(std::string const& directory,
     base_volume *= geometries.front().CellSize(axis);
   }
   diagnostics.ValidateTimingRun(parameters, load_interval);
-  RefinedDriver driver(parameters, std::move(definitions),
-                       std::move(geometries), mesh_info, std::move(layouts),
-                       std::move(covered_regions));
+  HierarchyDriver driver(parameters, std::move(definitions),
+                         std::move(geometries), mesh_info, std::move(layouts),
+                         std::move(covered_regions));
   std::unique_ptr<ibm::CompositeFluidVolumeCorrection> fluid_correction;
   std::vector<LBM3D const*> level_solvers;
   level_solvers.reserve(level_count);
@@ -178,9 +178,9 @@ void RunRefinedPackage(std::string const& directory,
     }
   };
   set_collect_loads(load_interval == 1);
-  std::function<void(RefinedDriver const&)> observe_step;
+  std::function<void(HierarchyDriver const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {
-    observe_step = [&](RefinedDriver const&) {
+    observe_step = [&](HierarchyDriver const&) {
       std::optional<double> composite_mass;
       if (diagnostics.ObservesSteps()) {
         composite_mass =
@@ -221,7 +221,7 @@ void RunRefinedPackage(std::string const& directory,
       reflected_correction
           ? static_cast<PopulationStepCorrection*>(reflected_correction.get())
           : static_cast<PopulationStepCorrection*>(surfel_correction.get()),
-      [&](RefinedDriver const& initialized) {
+      [&](HierarchyDriver const& initialized) {
         if (fluid_boxes_by_level.empty()) {
           return;
         }

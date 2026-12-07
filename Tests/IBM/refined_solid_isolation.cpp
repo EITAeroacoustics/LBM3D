@@ -79,7 +79,7 @@ MakeCaseDefinition(lbm3d::LoadedCasePackage const& package,
   return definition;
 }
 
-Snapshot TakeSnapshot(lbm3d::RefinedDriver const& driver,
+Snapshot TakeSnapshot(lbm3d::HierarchyDriver const& driver,
                       lbm3d::ibm::SurfelCorrection& correction) {
   Snapshot snapshot;
   auto const& state = driver.Level(3).DistributionState();
@@ -197,11 +197,11 @@ void RunPass(lbm3d::LoadedCasePackage const& package,
   amrex::AmrInfo mesh_info;
   mesh_info.blocking_factor = {package.blocking_factor};
   mesh_info.max_grid_size = {package.max_grid_size};
-  lbm3d::RefinedDriver driver(parameters, std::move(definitions),
-                              std::move(geometries), mesh_info,
-                              std::move(layouts), std::move(covered_regions));
+  lbm3d::HierarchyDriver driver(parameters, std::move(definitions),
+                                std::move(geometries), mesh_info,
+                                std::move(layouts), std::move(covered_regions));
   driver.Run(
-      [&](lbm3d::RefinedDriver const& current) {
+      [&](lbm3d::HierarchyDriver const& current) {
         int const step = current.Level(0).Step();
         for (int index = 0; index < checkpoint_steps.size(); ++index) {
           if (step != checkpoint_steps[index]) {
