@@ -165,7 +165,9 @@ def main() -> None:
                 gpu_inspector=True,
             )
         except RuntimeError as error:
-            if "Could not read Surfel box file" not in str(error):
+            if "Could not read Surfel box file" not in str(error) or str(
+                missing_box
+            ) not in str(error):
                 raise
         else:
             raise ValueError("Missing Surfel box was accepted")
@@ -183,7 +185,9 @@ def main() -> None:
                 gpu_inspector=True,
             )
         except RuntimeError as error:
-            if "Surfel box file has extra records" not in str(error):
+            if "Surfel box file has extra records" not in str(error) or str(
+                missing_box
+            ) not in str(error):
                 raise
         else:
             raise ValueError("Extra Surfel box record was accepted")
