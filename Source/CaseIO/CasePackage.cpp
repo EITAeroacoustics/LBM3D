@@ -684,15 +684,18 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
           marker == case_version_v10 || marker == case_version_v11 ||
           marker == case_version_v12 || marker == case_version_v13 ||
           marker == case_version_v14,
-      "Case package is incomplete or has an unsupported version.");
+      "Case package Complete is empty or has an unsupported version: " +
+          directory + "/Complete; regenerate the package.");
   Vector<char> buffer;
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
   case_io::MemoryInputBuffer header_buffer(buffer.data(), buffer.size() - 1);
   std::istream input(&header_buffer);
   std::string version;
   input >> version;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(version == marker,
-                                   "Unsupported LBM3D case package version.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      version == marker,
+      "Case package Header version is missing or differs from Complete: " +
+          directory + "/Header; regenerate the package.");
   LoadedCasePackage package;
   package.version = version;
   package.has_surfels = version == case_version_v6;
