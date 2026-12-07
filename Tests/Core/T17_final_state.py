@@ -33,6 +33,13 @@ def main() -> None:
     probes = args.run_root / "final_points.csv"
     probes.write_text("x,y,z\n0.5,0.5,0.5\n15.5,8.5,8.5\n")
     sampled = args.run_root / "final_points_out.csv"
+    batch_count = 65537
+    batch_probes = args.run_root / "batched_points.csv"
+    with batch_probes.open("w") as stream:
+        stream.write("x,y,z\n")
+        for index in range(batch_count):
+            stream.write(f"{0.5 if index % 2 == 0 else 15.5},8.5,8.5\n")
+    batch_sampled = args.run_root / "batched_points_out.csv"
     sampled_plane = args.run_root / "final_plane.csv"
     malformed = args.run_root / "malformed_points.csv"
     malformed.write_text("x,y,z\n0.5,invalid,0.5\n")
@@ -77,9 +84,12 @@ def main() -> None:
         ),
     }
     point_modes = ("valid", "valid_points_r2", "valid_points_r3", "valid_points_r4")
-    valid_modes = (*point_modes, "valid_plane_r4")
+    batch_modes = ("valid_points_batch", "valid_points_batch_r4")
+    valid_modes = (*point_modes, *batch_modes, "valid_plane_r4")
+    batch_output_hash = None
     for mode in (
         *point_modes,
+        *batch_modes,
         "valid_plane_r4",
         "partial_metrics",
         "partial_metrics_r2",
@@ -107,14 +117,16 @@ def main() -> None:
             command.append("lbm3d.metrics_interval=1")
         if mode == "nonfinite_with_summary":
             command.append("lbm3d.field_summary=1")
-        if mode in point_modes:
+        if mode in (*point_modes, *batch_modes):
+            point_input = batch_probes if mode in batch_modes else probes
+            point_output = batch_sampled if mode in batch_modes else sampled
             command.extend(
                 (
-                    f"lbm3d.sample_points_input={probes}",
-                    f"lbm3d.sample_points_output={sampled}",
+                    f"lbm3d.sample_points_input={point_input}",
+                    f"lbm3d.sample_points_output={point_output}",
                 )
             )
-        if mode.startswith("valid_points_r"):
+        if mode.startswith("valid_points_r") or mode == "valid_points_batch_r4":
             command.append("amr.max_grid_size=8")
         if mode == "valid_plane_r4":
             command.extend(
@@ -218,6 +230,29 @@ def main() -> None:
                 )
                 for index, row in enumerate(rows)
             )
+        if mode in batch_modes and passed:
+            count = 0
+            with batch_sampled.open(newline="") as stream:
+                for row in csv.DictReader(stream):
+                    expected_x = 0.5 if count % 2 == 0 else 15.5
+                    if not (
+                        int(row["point"]) == count
+                        and float(row["x"]) == expected_x
+                        and int(row["level"]) == 0
+                        and abs(float(row["rho"]) - 1.0) < 1e-7
+                        and all(
+                            abs(float(row[name])) < 1e-7 for name in ("ux", "uy", "uz")
+                        )
+                    ):
+                        passed = False
+                        break
+                    count += 1
+            passed = passed and count == batch_count
+            output_hash = hashlib.sha256(batch_sampled.read_bytes()).hexdigest()
+            if mode == "valid_points_batch":
+                batch_output_hash = output_hash
+            else:
+                passed = passed and output_hash == batch_output_hash
         if mode == "valid_plane_r4" and passed:
             with sampled_plane.open(newline="") as stream:
                 rows = list(csv.DictReader(stream))

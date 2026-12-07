@@ -17,9 +17,10 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
-#include <limits>
+#include <memory>
 #include <sstream>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace lbm3d {
@@ -55,62 +56,73 @@ struct BoxBatch {
   int count = 0;
 };
 
-template <typename OnPoint>
-void ForEachPoint(std::istream& input, std::string const& path,
-                  OnPoint on_point) {
-  std::string line;
-  std::getline(input, line);
-  if (!line.empty() && line.back() == '\r') {
-    line.pop_back();
-  }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      line == "x,y,z", "Sample point CSV must begin with x,y,z: " + path);
-  std::size_t line_number = 1;
-  std::size_t point_count = 0;
-  while (std::getline(input, line)) {
-    ++line_number;
-    if (!line.empty() && line.back() == '\r') {
-      line.pop_back();
-    }
-    if (line.empty()) {
-      continue;
-    }
-    std::array<amrex::Real, 3> requested{};
-    char first_comma = 0;
-    char second_comma = 0;
-    std::istringstream row{line};
-    bool const parsed =
-        static_cast<bool>(row >> requested[0] >> first_comma >> requested[1] >>
-                          second_comma >> requested[2]);
-    row >> std::ws;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        parsed && first_comma == ',' && second_comma == ',' && row.eof() &&
-            std::isfinite(requested[0]) && std::isfinite(requested[1]) &&
-            std::isfinite(requested[2]),
-        "Sample point CSV contains an invalid coordinate row at line " +
-            std::to_string(line_number) + ": " + path);
-    on_point(requested, line_number);
-    ++point_count;
-  }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      point_count > 0, "Sample point CSV has no coordinates: " + path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      point_count <=
-          static_cast<std::size_t>(std::numeric_limits<int>::max() / 4),
-      "Sample point count exceeds the MPI count limit.");
-}
+constexpr std::size_t sample_points_per_batch = 65536;
 
-std::vector<PointLocation> ReadPoints(std::string const& path) {
-  std::ifstream input(path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      input.is_open(), "Cannot open lbm3d.sample_points_input: " + path);
+class PointCsvReader {
+public:
+  explicit PointCsvReader(std::string const& path)
+      : m_input(path), m_path(path) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_input.is_open(), "Cannot open lbm3d.sample_points_input: " + path);
+    std::string header;
+    std::getline(m_input, header);
+    if (!header.empty() && header.back() == '\r') {
+      header.pop_back();
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        header == "x,y,z", "Sample point CSV must begin with x,y,z: " + path);
+  }
+
+  bool Next(PointLocation& point) {
+    while (std::getline(m_input, m_line)) {
+      ++m_line_number;
+      if (!m_line.empty() && m_line.back() == '\r') {
+        m_line.pop_back();
+      }
+      if (m_line.empty()) {
+        continue;
+      }
+      char first_comma = 0;
+      char second_comma = 0;
+      std::istringstream row{m_line};
+      bool const parsed = static_cast<bool>(row >> point.requested[0] >>
+                                            first_comma >> point.requested[1] >>
+                                            second_comma >> point.requested[2]);
+      row >> std::ws;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          parsed && first_comma == ',' && second_comma == ',' && row.eof() &&
+              std::isfinite(point.requested[0]) &&
+              std::isfinite(point.requested[1]) &&
+              std::isfinite(point.requested[2]),
+          "Sample point CSV contains an invalid coordinate row at line " +
+              std::to_string(m_line_number) + ": " + m_path);
+      ++m_point_count;
+      return true;
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_input.bad(),
+                                     "Cannot read sample point CSV: " + m_path);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_point_count > 0, "Sample point CSV has no coordinates: " + m_path);
+    return false;
+  }
+
+  std::size_t LineNumber() const { return m_line_number; }
+
+private:
+  std::ifstream m_input;
+  std::string m_path;
+  std::string m_line;
+  std::size_t m_line_number = 1;
+  std::size_t m_point_count = 0;
+};
+
+std::vector<PointLocation> ReadPointBatch(PointCsvReader& reader) {
   std::vector<PointLocation> points;
-  ForEachPoint(input, path,
-               [&](std::array<amrex::Real, 3> const& requested, std::size_t) {
-                 PointLocation point;
-                 point.requested = requested;
-                 points.push_back(point);
-               });
+  points.reserve(sample_points_per_batch);
+  PointLocation point;
+  while (points.size() < sample_points_per_batch && reader.Next(point)) {
+    points.push_back(point);
+  }
   return points;
 }
 
@@ -154,7 +166,7 @@ void LocatePoints(std::vector<PointLocation>& points,
   }
 }
 
-DistributedPoints DistributePoints(std::string const& path,
+DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    std::vector<LBM3D const*> const& levels) {
   static_assert(std::is_trivially_copyable_v<OwnedPoint>);
   int const rank = amrex::ParallelDescriptor::MyProc();
@@ -166,12 +178,8 @@ DistributedPoints DistributePoints(std::string const& path,
       byte_offsets(ranks);
   std::vector<OwnedPoint> outgoing;
   if (rank == root) {
-    points.all = ReadPoints(path);
+    points.all = std::move(root_points);
     LocatePoints(points.all, levels);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        points.all.size() <=
-            std::size_t(std::numeric_limits<int>::max() / sizeof(OwnedPoint)),
-        "Sample point ownership exchange exceeds the MPI byte count limit.");
     for (auto const& point : points.all) {
       int const owner =
           levels[point.level]->DistributionState().DistributionMap()[point.box];
@@ -209,35 +217,29 @@ DistributedPoints DistributePoints(std::string const& path,
 void ValidateSamplePointsInput(std::string const& input_path,
                                amrex::Geometry const& geometry) {
   if (amrex::ParallelDescriptor::IOProcessor()) {
-    std::ifstream input(input_path);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(input.is_open(),
-                                     "Cannot open lbm3d.sample_points_input: " +
-                                         input_path);
-    ForEachPoint(input, input_path,
-                 [&](std::array<amrex::Real, 3> const& requested,
-                     std::size_t line_number) {
-                   for (int axis = 0; axis < 3; ++axis) {
-                     amrex::Real const offset =
-                         (requested[axis] - geometry.ProbLo(axis)) /
-                         geometry.CellSize(axis);
-                     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-                         offset >= 0.0 &&
-                             offset < geometry.Domain().length(axis),
-                         "Sample point lies outside the physical domain at "
-                         "line " +
-                             std::to_string(line_number) + ": " + input_path);
-                   }
-                 });
+    PointCsvReader reader(input_path);
+    PointLocation point;
+    while (reader.Next(point)) {
+      for (int axis = 0; axis < 3; ++axis) {
+        amrex::Real const offset =
+            (point.requested[axis] - geometry.ProbLo(axis)) /
+            geometry.CellSize(axis);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            offset >= 0.0 && offset < geometry.Domain().length(axis),
+            "Sample point lies outside the physical domain at line " +
+                std::to_string(reader.LineNumber()) + ": " + input_path);
+      }
+    }
   }
   amrex::ParallelDescriptor::Barrier();
 }
 
-void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
-                       std::string const& input_path,
-                       std::string const& output_path) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
-                                   "Sample points require a solver level.");
-  auto distributed = DistributePoints(input_path, levels);
+namespace {
+
+void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
+                           std::vector<PointLocation> root_points,
+                           std::ofstream& output, std::size_t point_offset) {
+  auto distributed = DistributePoints(std::move(root_points), levels);
   auto const& points = distributed.all;
   auto const& owned_points = distributed.local;
 
@@ -359,18 +361,12 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     gathered_index[position] = index;
   }
 
-  std::ofstream output(output_path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      output.good(), "Cannot open sample point output: " + output_path +
-                         "; check the directory and permissions.");
-  output << "point,x,y,z,level,i,j,k,cell_x,cell_y,cell_z,rho,ux,uy,uz\n"
-         << std::setprecision(17);
   for (int position = 0; position < points.size(); ++position) {
     int const index = gathered_index[position];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(index >= 0, "Sample point has no owner.");
     auto const& point = points[position];
     auto const& geometry = levels[point.level]->DomainGeometry();
-    output << position;
+    output << point_offset + position;
     for (amrex::Real coordinate : point.requested) {
       output << ',' << coordinate;
     }
@@ -390,10 +386,49 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     }
     output << '\n';
   }
-  output.close();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      output.good(), "Failed to write sample point output: " + output_path +
-                         "; check free space and permissions.");
+}
+
+} // namespace
+
+void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
+                       std::string const& input_path,
+                       std::string const& output_path) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
+                                   "Sample points require a solver level.");
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  int const root = amrex::ParallelDescriptor::IOProcessorNumber();
+  MPI_Comm const communicator = amrex::ParallelDescriptor::Communicator();
+  std::unique_ptr<PointCsvReader> reader;
+  std::ofstream output;
+  if (rank == root) {
+    reader = std::make_unique<PointCsvReader>(input_path);
+    output.open(output_path);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        output.good(), "Cannot open sample point output: " + output_path +
+                           "; check the directory and permissions.");
+    output << "point,x,y,z,level,i,j,k,cell_x,cell_y,cell_z,rho,ux,uy,uz\n"
+           << std::setprecision(17);
+  }
+  std::size_t point_offset = 0;
+  while (true) {
+    std::vector<PointLocation> requested;
+    if (rank == root) {
+      requested = ReadPointBatch(*reader);
+    }
+    int batch_count = static_cast<int>(requested.size());
+    BL_MPI_REQUIRE(MPI_Bcast(&batch_count, 1, MPI_INT, root, communicator));
+    if (batch_count == 0) {
+      break;
+    }
+    WriteSamplePointBatch(levels, std::move(requested), output, point_offset);
+    point_offset += batch_count;
+  }
+  if (rank == root) {
+    output.close();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        output.good(), "Failed to write sample point output: " + output_path +
+                           "; check free space and permissions.");
+  }
 }
 
 } // namespace lbm3d
