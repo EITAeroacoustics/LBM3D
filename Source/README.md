@@ -40,7 +40,7 @@
 | `IBM/ReflectedTransportCorrection.*`、`ReflectedPopulationGpu.*` 等 | 固定无滑移 Surfel 的反射目标输运、跨 rank 路由、AA 槽写回及体积加权质量诊断；仅挂接于固定层级的最细层，数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
 | `Benchmarks/Sphere3D/` | 球面三角剖分和 V8 单层均匀流入口／出口回归 |
 
-源码依赖按“依赖方 → 被依赖方”表示：`Preprocess → CaseIO／Case／Model`，`CaseIO → Case／Model`，`LBM3D → Model`，`Refinement → LBM3D`，`Solver → LBM3D／Refinement`，`IBM → LBM3D／Case／Model`，`Application → Solver／LBM3D／CaseIO／IBM`。构建目标中，`lbm3d_solver` 包含单层 Driver 与 LBM3D 核心；`lbm3d_hierarchy` 包含固定层级 Driver、复合诊断和层间接口，并依赖 `lbm3d_solver`。`lbm3d_ibm` 依赖单层核心，生产程序显式链接层级目标与案例包读取目标。
+源码依赖按“依赖方 → 被依赖方”表示：`Preprocess → CaseIO／Case／Model`，`CaseIO → Case／Model`，`LBM3D → Model`，`Refinement → LBM3D`，`Solver → LBM3D／Refinement`，`IBM → LBM3D／Case／Model`，`Application → Solver／LBM3D／CaseIO／IBM／Case`。构建目标中，`lbm3d_solver` 包含单层 Driver 与 LBM3D 核心；`lbm3d_hierarchy` 包含固定层级 Driver、复合诊断和层间接口，并依赖 `lbm3d_solver`。`lbm3d_ibm` 依赖单层核心，生产程序显式链接层级目标与案例包读取目标。
 
 CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy` 和 `LBM3D::caseio`，不安装案例包写入及反射输运合并头文件；CPU 前处理安装包另导出 `LBM3D::caseio_writer`，编入静态记录写入和反射输运片段合并。单层案例链接 `LBM3D::solver`，固定层级案例链接 `LBM3D::hierarchy`。`lbm3d_ibm` 保持源码内的独立目标，由生产程序和验证目标使用；球体物理验收前不将其候选接口作为已安装的稳定库接口。
 
