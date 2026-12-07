@@ -141,9 +141,10 @@ memory per rank, so performance must be checked for each new layout.
 On a coarse step that completes in even AA storage, all 19 restricted
 directions target the same unshifted shell layout. One GPU kernel evaluates
 each direction in its original order for every shell cell, then copies the
-19-component shell to the coarse level once. Odd AA restriction keeps its
-direction-specific buffers and copies because each destination is shifted by
-that direction; all buffers are produced before one synchronization.
+19-component shell to the coarse level once. Odd AA restriction copies the
+same 19-component shell once to the parent owners, including one ghost cell
+for direction shifts. Each parent owner then writes its shifted reverse AA
+slots on GPU and refreshes the coarse-level halo.
 
 The coarse shell has two ghost cells. During the half step, each coarse donor
 lies in its shell box, so the current one-neighbor gradient and AA slot shift
