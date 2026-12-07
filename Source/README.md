@@ -19,7 +19,7 @@
 | `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H` | 前处理、案例包、求解器和 IBM 共用的边界、体积力、宏观状态及静态几何值类型 |
 | `CaseIO/CasePackage.*`、`SurfelPackage.*`、`ReflectedTransportPackage.*` | 案例包格式、初始宏观场、静态 Surfel 与 V13 反射输运计划的分布式读写，以及包内几何和推荐映射的解释 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
-| `Case/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | 前处理和求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
+| `Model/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | Surfel 静态输运计划与求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H`、`PopulationStepCorrection.H` | 只读物理分布函数访问、按需宏观量计算及问题无关的单步接口修正点 |
 | `LBM3D/Forcing.H` | 半步动量修正和 Guo 力项 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；体积力非零时在 BGK 碰撞中加入 Guo 力项 |
