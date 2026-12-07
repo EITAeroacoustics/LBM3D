@@ -89,7 +89,7 @@ SquareDuctScaling 性能脚本以 `lbm3d.timing=1` 启用同步计时，只覆�
 
 ## 存储精度
 
-默认使用 `fMultiFab`，以 FP32 存储 `g_q=f_q-w_q`；`w_q` 为全局静止平衡态（ρ₀=1、u=0）的 D3Q19 权重。初始化和碰撞写回时才转换为 FP32，Halo 直接搬运 `g_q`。读取时还原为 FP64，宏观量、平衡态、碰撞和诊断归约始终使用 FP64。混合精度已通过 Re=1600 TGV 与公开 DNS 的常规标量精度检查，详见 [TGV 测试说明](../Benchmarks/TGV3D/TESTS.md)。`-DLBM_DISTRIBUTION_FP32=OFF` 保留供历史复现或专项调查。
+默认使用 `fMultiFab`，以 FP32 存储 `g_q=f_q-w_q`；`w_q` 为全局静止平衡态（ρ₀=1、u=0）的 D3Q19 权重。初始化、碰撞、层间传输、边界和 IBM 生成物理 `f_q` 后，只在写回存储槽时编码为 FP32 偏差；Halo 直接搬运已编码的 `g_q`。读取时还原为 FP64，宏观量、平衡态、碰撞和诊断归约始终使用 FP64。混合精度已通过 Re=1600 TGV 与公开 DNS 的常规标量精度检查，详见 [TGV 测试说明](../Benchmarks/TGV3D/TESTS.md)。`-DLBM_DISTRIBUTION_FP32=OFF` 保留供历史复现或专项调查。
 
 ## 构建与运行
 
