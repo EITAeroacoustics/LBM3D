@@ -394,14 +394,17 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
   solver.InitData();
   lbm3d::ibm::SurfelGpuSampler sampler(solver.DistributionState(),
                                        plan.sample_requests);
+  lbm3d::ibm::SurfelGatherWorkspace gather_workspace(plan);
   for (int step = 0; step < 3; ++step) {
-    auto const values = lbm3d::ibm::GatherSurfelSamples(
-        plan, [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
-                  std::vector<lbm3d::ibm::SurfelSample>& samples) {
+    auto const& values = lbm3d::ibm::GatherSurfelSamples(
+        plan,
+        [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
+            std::vector<lbm3d::ibm::SurfelSample>& samples) {
           AMREX_ALWAYS_ASSERT(requests.size() == plan.sample_requests.size());
           sampler.Sample(solver.MakePhysicalPopulationReader(),
                          solver.RelaxationTime(), samples);
-        });
+        },
+        gather_workspace);
     for (int route = 0; route < values.size(); ++route) {
       int const q = plan.route_requests[route].incoming_direction;
       double const weight = double(lbm3d::d3q19::weight_numerators[q]) / 36.0;
@@ -430,13 +433,15 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
   nonuniform.InitData();
   lbm3d::ibm::SurfelGpuSampler nonuniform_sampler(
       nonuniform.DistributionState(), plan.sample_requests);
-  auto const samples = lbm3d::ibm::GatherSurfelSamples(
-      plan, [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
-                std::vector<lbm3d::ibm::SurfelSample>& values) {
+  auto const& samples = lbm3d::ibm::GatherSurfelSamples(
+      plan,
+      [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
+          std::vector<lbm3d::ibm::SurfelSample>& values) {
         AMREX_ALWAYS_ASSERT(requests.size() == plan.sample_requests.size());
         nonuniform_sampler.Sample(nonuniform.MakePhysicalPopulationReader(),
                                   nonuniform.RelaxationTime(), values);
-      });
+      },
+      gather_workspace);
   for (int route = 0; route < samples.size(); ++route) {
     auto const& request = plan.route_requests[route];
     auto const& cell = request.source_cell;
@@ -571,9 +576,11 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
     remote_supports += route.source_rank != amrex::ParallelDescriptor::MyProc();
   }
   AMREX_ALWAYS_ASSERT(plan.outgoing_route_indices.size() <= remote_supports);
-  auto const samples = lbm3d::ibm::GatherSurfelSamples(
-      plan, [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
-                std::vector<lbm3d::ibm::SurfelSample>& values) {
+  lbm3d::ibm::SurfelGatherWorkspace gather_workspace(plan);
+  auto const& samples = lbm3d::ibm::GatherSurfelSamples(
+      plan,
+      [&](std::vector<lbm3d::ibm::SurfelRequest> const& requests,
+          std::vector<lbm3d::ibm::SurfelSample>& values) {
         AMREX_ALWAYS_ASSERT(requests.size() == values.size());
         for (int request = 0; request < requests.size(); ++request) {
           auto const& cell = requests[request].source_cell;
@@ -589,7 +596,8 @@ RouteCounts CheckRoutes(std::vector<lbm3d::SurfelBoxData> const& local,
           values[request] = {
               value, value + 1.0, {value + 2.0, value + 3.0, value + 4.0}};
         }
-      });
+      },
+      gather_workspace);
   AMREX_ALWAYS_ASSERT(samples.size() == routes.size());
   for (int route = 0; route < routes.size(); ++route) {
     auto const& request = plan.route_requests[route];

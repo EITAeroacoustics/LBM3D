@@ -157,28 +157,36 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
   return plan;
 }
 
-std::vector<SurfelSample> GatherSurfelSamples(
+SurfelGatherWorkspace::SurfelGatherWorkspace(SurfelGatherPlan const& plan)
+    : local_values(plan.sample_requests.size()),
+      send_data(5 * plan.incoming_requests.size()),
+      receive_data(5 * plan.outgoing_route_indices.size()),
+      send_counts(MpiCounts(plan.incoming_offsets, 5)),
+      send_offsets(MpiDisplacements(plan.incoming_offsets, 5)),
+      receive_counts(MpiCounts(plan.outgoing_offsets, 5)),
+      receive_offsets(MpiDisplacements(plan.outgoing_offsets, 5)),
+      values(plan.routes.size()) {}
+
+std::vector<SurfelSample> const& GatherSurfelSamples(
     SurfelGatherPlan const& plan,
     std::function<void(std::vector<SurfelRequest> const&,
-                       std::vector<SurfelSample>&)> const& sample) {
+                       std::vector<SurfelSample>&)> const& sample,
+    SurfelGatherWorkspace& workspace) {
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  std::vector<SurfelSample> local_values(plan.sample_requests.size());
+  auto& local_values = workspace.local_values;
   sample(plan.sample_requests, local_values);
-  std::vector<double> send_data(5 * plan.incoming_requests.size());
+  auto& send_data = workspace.send_data;
   for (int request = 0; request < plan.incoming_requests.size(); ++request) {
     PackSample(send_data, request, local_values[request]);
   }
-  std::vector<double> recv_data(5 * plan.outgoing_route_indices.size());
-  auto const send_counts = MpiCounts(plan.incoming_offsets, 5);
-  auto const send_offsets = MpiDisplacements(plan.incoming_offsets, 5);
-  auto const recv_counts = MpiCounts(plan.outgoing_offsets, 5);
-  auto const recv_offsets = MpiDisplacements(plan.outgoing_offsets, 5);
-  BL_MPI_REQUIRE(MPI_Alltoallv(send_data.data(), send_counts.data(),
-                               send_offsets.data(), MPI_DOUBLE,
-                               recv_data.data(), recv_counts.data(),
-                               recv_offsets.data(), MPI_DOUBLE, comm));
+  auto& recv_data = workspace.receive_data;
+  BL_MPI_REQUIRE(
+      MPI_Alltoallv(send_data.data(), workspace.send_counts.data(),
+                    workspace.send_offsets.data(), MPI_DOUBLE, recv_data.data(),
+                    workspace.receive_counts.data(),
+                    workspace.receive_offsets.data(), MPI_DOUBLE, comm));
 
-  std::vector<SurfelSample> values(plan.routes.size());
+  auto& values = workspace.values;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   for (int index = 0; index < plan.routes.size(); ++index) {
     SurfelSupportRoute const& route = plan.routes[index];

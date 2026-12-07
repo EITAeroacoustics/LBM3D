@@ -36,6 +36,20 @@ struct SurfelGatherPlan {
   std::vector<int> local_sample_for_route;
 };
 
+// Reuses the fixed-size buffers of one static gather plan across steps.
+struct SurfelGatherWorkspace {
+  explicit SurfelGatherWorkspace(SurfelGatherPlan const& plan);
+
+  std::vector<SurfelSample> local_values;
+  std::vector<double> send_data;
+  std::vector<double> receive_data;
+  std::vector<int> send_counts;
+  std::vector<int> send_offsets;
+  std::vector<int> receive_counts;
+  std::vector<int> receive_offsets;
+  std::vector<SurfelSample> values;
+};
+
 // Collective across the current AMReX MPI communicator. No run-time field
 // values are exchanged while constructing this static request plan.
 SurfelGatherPlan
@@ -45,10 +59,11 @@ BuildSurfelGatherPlan(std::vector<SurfelBoxData> const& local_boxes,
 
 // Collective sparse exchange. The callback fills one batch of samples from
 // source cells owned by this rank; output follows plan.routes.
-std::vector<SurfelSample> GatherSurfelSamples(
+std::vector<SurfelSample> const& GatherSurfelSamples(
     SurfelGatherPlan const& plan,
     std::function<void(std::vector<SurfelRequest> const&,
-                       std::vector<SurfelSample>&)> const& sample);
+                       std::vector<SurfelSample>&)> const& sample,
+    SurfelGatherWorkspace& workspace);
 
 } // namespace lbm3d::ibm
 

@@ -82,7 +82,7 @@ struct SurfelCorrection::Impl {
                 amrex::Geometry const& geometry, bool collect_loads)
       : local_boxes(std::move(local)), geometry(geometry),
         gather_plan(BuildSurfelGatherPlan(local_boxes, boxes, mapping)),
-        collect_loads(collect_loads) {
+        gather_workspace(gather_plan), collect_loads(collect_loads) {
     CheckEvenSlotGuard(local_boxes, boxes, geometry);
     auto const nearby =
         ExchangeSurfelCellVolumes(local_boxes, boxes, mapping, geometry);
@@ -135,6 +135,7 @@ struct SurfelCorrection::Impl {
   std::vector<SurfelBoxData> local_boxes;
   amrex::Geometry geometry;
   SurfelGatherPlan gather_plan;
+  SurfelGatherWorkspace gather_workspace;
   bool collect_loads;
   std::vector<DirectTransportRecord> direct;
   OddDirectRoutePlan odd_direct;
@@ -185,11 +186,13 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
     state.direct_sampler =
         std::make_unique<SurfelGpuSampler>(old_state, state.direct_requests);
   }
-  auto const support_samples = GatherSurfelSamples(
-      state.gather_plan, [&](std::vector<SurfelRequest> const&,
-                             std::vector<SurfelSample>& samples) {
+  auto const& support_samples = GatherSurfelSamples(
+      state.gather_plan,
+      [&](std::vector<SurfelRequest> const&,
+          std::vector<SurfelSample>& samples) {
         state.support_sampler->Sample(physical, tau, samples);
-      });
+      },
+      state.gather_workspace);
   auto const bounce = state.gpu_bounce->Compute(support_samples);
   if (state.collect_loads) {
     state.body_impulse = bounce.body_impulse;
