@@ -14,6 +14,7 @@
 #endif
 
 #include <AMReX.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 #include <AMReX_VisMF.H>
@@ -24,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <iomanip>
 #include <optional>
 #include <sstream>
@@ -137,10 +139,10 @@ int main(int argc, char* argv[]) {
     return 1;
   }
   amrex::Initialize(argc, argv);
-  unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
-  {
+  std::string directory;
+  try {
+    unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
     amrex::ParmParse package_pp("package");
-    std::string directory;
     package_pp.get("path", directory);
     bool save_mapping = false;
     package_pp.query("save_mapping", save_mapping);
@@ -293,6 +295,11 @@ int main(int argc, char* argv[]) {
       }
     }
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
+  } catch (std::exception const& error) {
+    amrex::Abort("LBM3D preprocess rank " +
+                 std::to_string(amrex::ParallelDescriptor::MyProc()) +
+                 " failed while writing package '" + directory + "': " +
+                 error.what() + ". Check the package path and case inputs.");
   }
   amrex::Finalize();
   int const finalize_status = MPI_Finalize();

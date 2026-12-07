@@ -190,6 +190,37 @@ def main() -> None:
         if invalid_result.returncode == 0 or invalid_package.exists():
             raise ValueError("Preprocessing accepted a nonfinite initial field")
         report["negative_cases"]["invalid_initial_field"] = "passed"
+        blocked_parent = Path(temporary) / "not_a_directory"
+        blocked_parent.write_text("occupied\n")
+        blocked_package = blocked_parent / "case"
+        blocked_log = args.run_root / "invalid_package_path.log"
+        with blocked_log.open("w") as log:
+            blocked_result = subprocess.run(
+                [
+                    "mpirun",
+                    "-np",
+                    "2",
+                    str(args.preprocess),
+                    str(HERE / "inputs_smoke_64"),
+                    "case.kind=uniform",
+                    f"package.path={blocked_package}",
+                ],
+                env=preprocess_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+                timeout=30,
+            )
+        blocked_output = blocked_log.read_text()
+        if (
+            blocked_result.returncode == 0
+            or "LBM3D preprocess rank" not in blocked_output
+            or str(blocked_package) not in blocked_output
+        ):
+            raise ValueError(
+                "Preprocessing did not report the failed MPI package write"
+            )
+        report["negative_cases"]["invalid_package_path"] = "passed"
         open_inputs = Path(temporary) / "open_inputs"
         open_inputs.write_text(
             (HERE / "inputs_smoke_64")
