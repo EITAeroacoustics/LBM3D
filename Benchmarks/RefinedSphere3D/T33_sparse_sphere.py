@@ -428,7 +428,7 @@ def main() -> None:
             or int(run.group(4)) != 4
             or actual_cells != expected_cells
             or int(done.group(1)) != args.steps
-            or int(done.group(3)) != 2 * args.steps
+            or int(done.group(3)) != level_steps[-1]
             or level_steps != [args.steps * (1 << level) for level in range(4)]
             or int(fluid.group(1)) != args.steps
             or not math.isfinite(float(fluid.group(2)))

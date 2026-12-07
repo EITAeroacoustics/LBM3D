@@ -302,9 +302,8 @@ int main(int argc, char* argv[]) {
           directory, package, layouts[finest].mapping);
       reflected_correction =
           std::make_unique<lbm3d::ibm::ReflectedTransportCorrection>(
-              std::move(local_transport), std::move(local_surfels),
-              layouts[finest].boxes, layouts[finest].mapping,
-              geometries[finest], collect_loads);
+              std::move(local_transport), local_surfels, layouts[finest].boxes,
+              layouts[finest].mapping, geometries[finest], collect_loads);
     }
 
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),

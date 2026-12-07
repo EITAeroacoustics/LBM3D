@@ -69,12 +69,6 @@ void RunRefinedPackage(std::string const& directory,
     }
     auto local_surfels =
         ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
-    std::vector<SurfelBoxData> finest_fluid_boxes;
-    finest_fluid_boxes.reserve(local_surfels.size());
-    for (auto const& box : local_surfels) {
-      finest_fluid_boxes.push_back({box.box_id, box.fluid_cells, {}});
-    }
-    fluid_boxes_by_level.push_back(std::move(finest_fluid_boxes));
     ValidateSurfelSpongeSeparation(local_surfels, geometries.back().Domain(),
                                    package.boundary.inlet_sponge_width_cells,
                                    package.boundary.outlet_sponge_width_cells,
@@ -82,9 +76,15 @@ void RunRefinedPackage(std::string const& directory,
     auto local_transport =
         ReadRefinedTransportBoxes(directory, package, layouts.back().mapping);
     reflected_correction = std::make_unique<ibm::ReflectedTransportCorrection>(
-        std::move(local_transport), std::move(local_surfels),
-        layouts.back().boxes, layouts.back().mapping, geometries.back(),
-        load_interval > 0);
+        std::move(local_transport), local_surfels, layouts.back().boxes,
+        layouts.back().mapping, geometries.back(), load_interval > 0);
+    std::vector<SurfelBoxData> finest_fluid_boxes;
+    finest_fluid_boxes.reserve(local_surfels.size());
+    for (auto& box : local_surfels) {
+      finest_fluid_boxes.push_back(
+          {box.box_id, std::move(box.fluid_cells), {}});
+    }
+    fluid_boxes_by_level.push_back(std::move(finest_fluid_boxes));
     auto const center = reflected_correction->MomentCenter();
     amrex::Print() << std::setprecision(17)
                    << "LBM_IBM_MOMENT_CENTER x=" << center[0]

@@ -48,8 +48,8 @@ void CheckRouteOrder(ReflectedPopulationGpu const& gpu,
 
 struct ReflectedTransportCorrection::Impl {
   Impl(std::vector<case_io::ReflectedTransportBoxData> transport_boxes,
-       std::vector<SurfelBoxData> surfel_boxes, amrex::BoxArray const& boxes,
-       amrex::DistributionMapping const& mapping,
+       std::vector<SurfelBoxData> const& surfel_boxes,
+       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
        amrex::Geometry const& geometry, bool record_loads)
       : geometry(geometry), collect_loads(record_loads),
         moment_center(ComputeSurfelSurfaceCenter(surfel_boxes)) {
@@ -145,12 +145,12 @@ struct ReflectedTransportCorrection::Impl {
 
 ReflectedTransportCorrection::ReflectedTransportCorrection(
     std::vector<case_io::ReflectedTransportBoxData> local_transport_boxes,
-    std::vector<SurfelBoxData> local_surfel_boxes, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    bool collect_loads)
+    std::vector<SurfelBoxData> const& local_surfel_boxes,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool collect_loads)
     : m_impl(std::make_unique<Impl>(std::move(local_transport_boxes),
-                                    std::move(local_surfel_boxes), boxes,
-                                    mapping, geometry, collect_loads)) {}
+                                    local_surfel_boxes, boxes, mapping,
+                                    geometry, collect_loads)) {}
 
 ReflectedTransportCorrection::~ReflectedTransportCorrection() = default;
 
