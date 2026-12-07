@@ -20,7 +20,7 @@ RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
 GPU_MAPS = {1: "0", 2: "0,2", 4: "0,1,2,3"}
 RUN_ORDER = ((1, 2, 4), (4, 2, 1), (1, 2, 4))
 TIMING = re.compile(
-    r"LBM_BASELINE_TIMING steps=50 elapsed_max_s=([0-9.eE+-]+) "
+    r"LBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=([0-9.eE+-]+) "
     r"sec_per_step=([0-9.eE+-]+)"
 )
 BOX = re.compile(

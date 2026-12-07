@@ -171,7 +171,8 @@ void RunDiagnostics::RecordTiming(int step, bool refined) {
     amrex::Gpu::streamSynchronizeAll();
     double elapsed = amrex::second() - m_measured_start;
     amrex::ParallelDescriptor::ReduceRealMax(elapsed);
-    amrex::Print() << (refined ? "LBM_REFINED_TIMING" : "LBM_BASELINE_TIMING")
+    amrex::Print() << (refined ? "LBM_REFINED_TIMING"
+                               : "LBM_SINGLE_LEVEL_TIMING")
                    << " steps=" << timing_measured_steps
                    << " elapsed_max_s=" << elapsed
                    << " sec_per_step=" << elapsed / timing_measured_steps
