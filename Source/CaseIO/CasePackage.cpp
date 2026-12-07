@@ -1,6 +1,7 @@
 #include "CasePackage.H"
 #include "MemoryInputBuffer.H"
 #include "ReflectedTransportPackage.H"
+#include "RefinementBoxLimits.H"
 #include "SurfelPackage.H"
 
 #include <AMReX_GpuDevice.H>
@@ -22,7 +23,6 @@
 #include <fstream>
 #include <iomanip>
 #include <istream>
-#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -202,31 +202,6 @@ void ValidateInitialMacros(MultiFab const& macro_field) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       invalid_cells == 0,
       "Initial macro field has nonfinite values or nonpositive density.");
-}
-
-bool CanRefineByTwo(Box const& box) {
-  if (!box.ok()) {
-    return false;
-  }
-  std::uint64_t volume = 1;
-  auto const max_points =
-      static_cast<std::uint64_t>(std::numeric_limits<amrex::Long>::max());
-  for (int d = 0; d < 3; ++d) {
-    std::int64_t const lo = 2 * static_cast<std::int64_t>(box.smallEnd(d));
-    std::int64_t const hi = 2 * static_cast<std::int64_t>(box.bigEnd(d)) + 1;
-    if (lo < std::numeric_limits<int>::min() ||
-        lo > std::numeric_limits<int>::max() ||
-        hi < std::numeric_limits<int>::min() ||
-        hi > std::numeric_limits<int>::max()) {
-      return false;
-    }
-    auto const extent = static_cast<std::uint64_t>(hi - lo + 1);
-    if (volume > max_points / extent) {
-      return false;
-    }
-    volume *= extent;
-  }
-  return true;
 }
 
 } // namespace
@@ -474,7 +449,8 @@ void WriteRefinedCasePackage(
   BoxArray parent_boxes = coarse_boxes;
   for (auto const& child : refined_levels) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        child.coarse_region.ok() && CanRefineByTwo(child.coarse_region) &&
+        child.coarse_region.ok() &&
+            case_io::detail::CanRefineByTwo(child.coarse_region) &&
             amrex::grow(parent_region, -2).contains(child.coarse_region),
         "Each refined region must fit integer index and point-count "
         "ranges and stay two cells inside its parent patch.");
@@ -593,7 +569,7 @@ void WriteRefinedCasePackage(
     }
     if (level < static_cast<int>(refined_levels.size())) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          CanRefineByTwo(level_domain),
+          case_io::detail::CanRefineByTwo(level_domain),
           "Refined level geometry would exceed AMReX index or point-count "
           "range.");
       level_domain.refine(2);
@@ -836,7 +812,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && child.ratio == 2 && child.coarse_region.ok() &&
-              CanRefineByTwo(child.coarse_region) &&
+              case_io::detail::CanRefineByTwo(child.coarse_region) &&
               amrex::grow(parent_region, -2).contains(child.coarse_region),
           "Refined region exceeds AMReX index or point-count range or "
           "its parent patch.");
@@ -919,7 +895,7 @@ Geometry LevelGeometry(LoadedCasePackage const& package, int level) {
   Box domain = package.boxes.minimalBox();
   for (int child = 0; child < level; ++child) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        CanRefineByTwo(domain),
+        case_io::detail::CanRefineByTwo(domain),
         "Case level geometry exceeds AMReX index or point-count range.");
     domain.refine(2);
   }
