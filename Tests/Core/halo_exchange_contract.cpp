@@ -39,6 +39,15 @@ int SourceBox(amrex::BoxArray const& boxes, int i, int j, int k) {
   return -1;
 }
 
+bool InRegions(amrex::BoxList const& regions, amrex::IntVect const& cell) {
+  for (amrex::Box const& region : regions) {
+    if (region.contains(cell)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -114,6 +123,45 @@ int main(int argc, char* argv[]) {
 
     lbm3d::HaloExchange halo(populations,
                              amrex::Periodicity(amrex::IntVect(domain_cells)));
+    amrex::Long dependency_mismatches = 0;
+    // D3Q19 has opposite direction pairs, so a cell touches a remote FAB
+    // exactly when either AA parity must collide it before sending.
+    for (bool even : {true, false}) {
+      auto const& dependencies = halo.Dependencies(even);
+      for (int box = 0; box < boxes.size(); ++box) {
+        if (owners[box] != amrex::ParallelDescriptor::MyProc()) {
+          continue;
+        }
+        auto const& valid = boxes[box];
+        auto const& regions = dependencies[populations.localindex(box)];
+        for (int k = valid.smallEnd(2); k <= valid.bigEnd(2); ++k) {
+          for (int j = valid.smallEnd(1); j <= valid.bigEnd(1); ++j) {
+            for (int i = valid.smallEnd(0); i <= valid.bigEnd(0); ++i) {
+              bool remote_producer = false;
+              for (int q = 1; q < lbm3d::d3q19::ndir; ++q) {
+                int const neighbor = SourceBox(
+                    boxes, Wrap(i + cx[q]), Wrap(j + cy[q]), Wrap(k + cz[q]));
+                remote_producer |= owners[neighbor] != owners[box];
+              }
+              amrex::IntVect const cell(i, j, k);
+              bool const planned_remote =
+                  InRegions(regions.remote_send_producers, cell);
+              bool const planned_after =
+                  InRegions(regions.after_remote_cells, cell);
+              dependency_mismatches += planned_remote != remote_producer ||
+                                       planned_after == remote_producer;
+            }
+          }
+        }
+      }
+    }
+    amrex::ParallelDescriptor::ReduceLongSum(dependency_mismatches);
+    amrex::Print() << "HALO_DEPENDENCIES ranks="
+                   << amrex::ParallelDescriptor::NProcs()
+                   << " mismatches=" << dependency_mismatches << '\n';
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        dependency_mismatches == 0,
+        "AA remote producers must match the remote interface cells.");
     halo.BeginFill();
     halo.Finish();
     auto const arrays = populations.const_arrays();

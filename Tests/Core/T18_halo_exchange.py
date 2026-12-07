@@ -36,6 +36,7 @@ REVERSE = re.compile(
     r"actual_writes=(\d+) mismatches=(\d+)$",
     re.M,
 )
+DEPENDENCIES = re.compile(r"^HALO_DEPENDENCIES ranks=(\d+) mismatches=(\d+)$", re.M)
 FINALIZED = re.compile(r"^AMReX \([^)]+\) finalized$", re.M)
 
 
@@ -98,12 +99,14 @@ def main() -> None:
         required = REQUIRED.search(log)
         forward = FORWARD.search(log)
         reverse = REVERSE.search(log)
+        dependencies = DEPENDENCIES.search(log)
         passed = (
             result.returncode == 0
             and volume is not None
             and required is not None
             and forward is not None
             and reverse is not None
+            and dependencies is not None
             and int(volume[1]) == int(required[1])
             and int(volume[3]) == int(volume[5]) == int(required[2])
             and int(volume[1]) <= int(volume[2])
@@ -115,6 +118,8 @@ def main() -> None:
             and (ranks == 1 or int(forward[4]) > 0 and int(forward[5]) > 0)
             and int(forward[6]) == int(reverse[4]) == 0
             and int(reverse[2]) == int(reverse[3])
+            and int(dependencies[1]) == ranks
+            and int(dependencies[2]) == 0
             and FINALIZED.search(log) is not None
         )
         report["runs"][str(ranks)] = {
@@ -124,6 +129,7 @@ def main() -> None:
             "required": required.groups() if required else None,
             "forward": forward.groups() if forward else None,
             "reverse": reverse.groups() if reverse else None,
+            "dependencies": dependencies.groups() if dependencies else None,
             "log": str(log_path),
             "log_sha256": sha256(log_path),
         }
