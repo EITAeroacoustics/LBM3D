@@ -2,9 +2,8 @@
 #define LBM3D_CASE_PACKAGE_H_
 
 #include <CaseData.H>
-
-#include "SurfelPackage.H"
-#include "ReflectedTransportPackage.H"
+#include <ReflectedTransportData.H>
+#include <SurfelData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>

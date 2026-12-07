@@ -1,5 +1,7 @@
 #include "CasePackage.H"
 #include "MemoryInputBuffer.H"
+#include "ReflectedTransportPackage.H"
+#include "SurfelPackage.H"
 
 #include <AMReX_GpuDevice.H>
 #include <AMReX_Math.H>
