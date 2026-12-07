@@ -45,18 +45,16 @@ amrex::Long CountInvalidCells(DistributionFab const& distribution,
       });
 }
 
-void ValidateState(LBM3D const& solver,
-                   amrex::BoxArray const* excluded_regions) {
+void ValidateState(LBM3D const& solver, CoveredCellPlan const* covered) {
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
   amrex::Long invalid_cells;
-  if (excluded_regions == nullptr) {
+  if (covered == nullptr) {
     invalid_cells = CountInvalidCells(
         distribution, physical,
         [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
   } else {
-    CoveredCellPlan covered(distribution, *excluded_regions);
-    invalid_cells = CountInvalidCells(distribution, physical, covered.View());
+    invalid_cells = CountInvalidCells(distribution, physical, covered->View());
   }
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
   if (invalid_cells != 0) {
@@ -75,7 +73,12 @@ void ValidateFinalState(LBM3D const& solver) { ValidateState(solver, nullptr); }
 
 void ValidateFinalState(LBM3D const& solver,
                         amrex::BoxArray const& excluded_regions) {
-  ValidateState(solver, &excluded_regions);
+  CoveredCellPlan covered(solver.DistributionState(), excluded_regions);
+  ValidateState(solver, &covered);
+}
+
+void ValidateFinalState(LBM3D const& solver, CoveredCellPlan const& covered) {
+  ValidateState(solver, &covered);
 }
 
 void PrintStateMetrics(LBM3D const& solver) {

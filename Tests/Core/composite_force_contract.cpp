@@ -1,4 +1,6 @@
 #include <CompositeMetrics.H>
+#include <CompositeMetricsPlan.H>
+#include <CoveredCellPlan.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 
@@ -67,7 +69,14 @@ lbm3d::CompositeMoments RunCase(lbm3d::BodyForce force) {
   fine.InitData();
   std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};
   std::vector<amrex::BoxArray> const covered_regions{coverage};
-  return lbm3d::ComputeCompositeMoments(levels, covered_regions);
+  lbm3d::CoveredCellPlan const covered(coarse.DistributionState(), coverage);
+  std::vector<lbm3d::CoveredCellPlan const*> const plans{&covered, nullptr};
+  auto const cached = lbm3d::detail::ComputeCompositeMoments(levels, plans);
+  auto const one_shot = lbm3d::ComputeCompositeMoments(levels, covered_regions);
+  AMREX_ALWAYS_ASSERT(cached.mass == one_shot.mass &&
+                      cached.momentum == one_shot.momentum &&
+                      cached.kinetic_energy == one_shot.kinetic_energy);
+  return cached;
 }
 
 void CheckNear(amrex::Real actual, amrex::Real expected, char const* quantity) {

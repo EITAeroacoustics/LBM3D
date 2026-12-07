@@ -1,6 +1,8 @@
 #include "RunDiagnostics.H"
 
 #include "CompositeMetrics.H"
+#include "CompositeMetricsPlan.H"
+#include "CoveredCellPlan.H"
 #include "SamplePlane.H"
 #include "SamplePoints.H"
 #include "SolverParameters.H"
@@ -25,6 +27,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iomanip>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <system_error>
@@ -48,10 +51,10 @@ int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
 
 void ValidateCompositeLevels(
     std::vector<LBM3D const*> const& levels,
-    std::vector<amrex::BoxArray> const& covered_regions) {
+    std::vector<CoveredCellPlan const*> const& covered_plans) {
   for (std::size_t level = 0; level < levels.size(); ++level) {
-    if (level < covered_regions.size()) {
-      ValidateFinalState(*levels[level], covered_regions[level]);
+    if (covered_plans[level] != nullptr) {
+      ValidateFinalState(*levels[level], *covered_plans[level]);
     } else {
       ValidateFinalState(*levels[level]);
     }
@@ -131,6 +134,27 @@ RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
   }
 }
 
+RunDiagnostics::~RunDiagnostics() = default;
+
+void RunDiagnostics::EnsureCompositePlans(
+    std::vector<LBM3D const*> const& levels,
+    std::vector<amrex::BoxArray> const& covered_regions) {
+  if (!m_covered_plan_views.empty()) {
+    return;
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      levels.size() >= 2 && levels.size() == covered_regions.size() + 1,
+      "Composite diagnostics require one covered region per parent level.");
+  m_covered_plans.reserve(covered_regions.size());
+  m_covered_plan_views.reserve(levels.size());
+  for (std::size_t level = 0; level < covered_regions.size(); ++level) {
+    m_covered_plans.push_back(std::make_unique<CoveredCellPlan>(
+        levels[level]->DistributionState(), covered_regions[level]));
+    m_covered_plan_views.push_back(m_covered_plans.back().get());
+  }
+  m_covered_plan_views.push_back(nullptr);
+}
+
 void RunDiagnostics::ValidateTimingRun(SolverParameters const& parameters,
                                        int ibm_load_interval) const {
   if (!m_timing) {
@@ -205,7 +229,8 @@ RunDiagnostics::AfterStep(std::vector<LBM3D const*> const& levels,
   int const step = levels.front()->Step();
   RecordTiming(step, true);
   if (m_metrics_interval > 0 && (step == 1 || step % m_metrics_interval == 0)) {
-    ValidateCompositeLevels(levels, covered_regions);
+    EnsureCompositePlans(levels, covered_regions);
+    ValidateCompositeLevels(levels, m_covered_plan_views);
     return PrintCompositeMetrics(levels, covered_regions);
   }
   return std::nullopt;
@@ -239,7 +264,8 @@ double
 RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
                        std::vector<amrex::BoxArray> const& covered_regions) {
   if (levels.front()->Step() != m_last_metrics_step) {
-    ValidateCompositeLevels(levels, covered_regions);
+    EnsureCompositePlans(levels, covered_regions);
+    ValidateCompositeLevels(levels, m_covered_plan_views);
     PrintCompositeMetrics(levels, covered_regions);
   }
   RequireCompletedTiming(levels.front()->Step());
@@ -256,7 +282,9 @@ RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
 double RunDiagnostics::PrintCompositeMetrics(
     std::vector<LBM3D const*> const& levels,
     std::vector<amrex::BoxArray> const& covered_regions) {
-  auto const moments = ComputeCompositeMoments(levels, covered_regions);
+  EnsureCompositePlans(levels, covered_regions);
+  auto const moments =
+      detail::ComputeCompositeMoments(levels, m_covered_plan_views);
   int const step = levels.front()->Step();
   m_last_composite_mass = moments.mass;
   amrex::Print() << std::setprecision(17)

@@ -1,4 +1,5 @@
 #include "CompositeMetrics.H"
+#include "CompositeMetricsPlan.H"
 #include "CoveredCellPlan.H"
 
 #include <LBM3D.H>
@@ -9,6 +10,8 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>
+
+#include <memory>
 
 namespace lbm3d {
 
@@ -52,30 +55,26 @@ std::array<amrex::Real, 5> ReduceMoments(LBM3D const& solver,
 }
 
 std::array<amrex::Real, 5> LocalMoments(LBM3D const& solver,
-                                        amrex::BoxArray const* excluded) {
-  if (excluded == nullptr) {
+                                        CoveredCellPlan const* covered) {
+  if (covered == nullptr) {
     return ReduceMoments(
         solver,
         [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
   }
-  auto const& distribution = solver.DistributionState();
-  CoveredCellPlan covered(distribution, *excluded);
-  return ReduceMoments(solver, covered.View());
+  return ReduceMoments(solver, covered->View());
 }
 
 } // namespace
 
-CompositeMoments
-ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
-                        std::vector<amrex::BoxArray> const& covered_regions) {
+CompositeMoments detail::ComputeCompositeMoments(
+    std::vector<LBM3D const*> const& levels,
+    std::vector<CoveredCellPlan const*> const& covered_plans) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      levels.size() >= 2 && levels.size() == covered_regions.size() + 1,
+      levels.size() >= 2 && levels.size() == covered_plans.size(),
       "Composite metrics require one covered region per parent level.");
   amrex::Real totals[5]{};
   for (std::size_t level = 0; level < levels.size(); ++level) {
-    amrex::BoxArray const* excluded =
-        level < covered_regions.size() ? &covered_regions[level] : nullptr;
-    auto const moments = LocalMoments(*levels[level], excluded);
+    auto const moments = LocalMoments(*levels[level], covered_plans[level]);
     for (int component = 0; component < 5; ++component) {
       totals[component] += moments[component];
     }
@@ -85,6 +84,25 @@ ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
   BL_MPI_REQUIRE(
       MPI_Allreduce(MPI_IN_PLACE, totals, 5, type, MPI_SUM, communicator));
   return {totals[0], {totals[1], totals[2], totals[3]}, totals[4]};
+}
+
+CompositeMoments
+ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
+                        std::vector<amrex::BoxArray> const& covered_regions) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      levels.size() >= 2 && levels.size() == covered_regions.size() + 1,
+      "Composite metrics require one covered region per parent level.");
+  std::vector<std::unique_ptr<CoveredCellPlan>> owned_plans;
+  std::vector<CoveredCellPlan const*> plans;
+  owned_plans.reserve(covered_regions.size());
+  plans.reserve(levels.size());
+  for (std::size_t level = 0; level < covered_regions.size(); ++level) {
+    owned_plans.push_back(std::make_unique<CoveredCellPlan>(
+        levels[level]->DistributionState(), covered_regions[level]));
+    plans.push_back(owned_plans.back().get());
+  }
+  plans.push_back(nullptr);
+  return detail::ComputeCompositeMoments(levels, plans);
 }
 
 } // namespace lbm3d

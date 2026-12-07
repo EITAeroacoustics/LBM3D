@@ -2,6 +2,7 @@
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,6 +15,7 @@ class Geometry;
 namespace lbm3d {
 
 class LBM3D;
+class CoveredCellPlan;
 struct SolverParameters;
 
 // Collective across ranks; reduce body impulses and report force per unit time.
@@ -30,6 +32,7 @@ public:
       timing_warmup_steps + timing_measured_steps;
 
   explicit RunDiagnostics(amrex::Geometry const& output_geometry);
+  ~RunDiagnostics();
 
   void ValidateTimingRun(SolverParameters const& parameters,
                          int ibm_load_interval) const;
@@ -51,6 +54,9 @@ public:
                 std::vector<amrex::BoxArray> const& covered_regions);
 
 private:
+  void
+  EnsureCompositePlans(std::vector<LBM3D const*> const& levels,
+                       std::vector<amrex::BoxArray> const& covered_regions);
   void RecordTiming(int step, bool refined);
   void RequireCompletedTiming(int step) const;
   double
@@ -67,6 +73,8 @@ private:
   std::string m_sample_points_output;
   int m_last_metrics_step = -1;
   std::optional<double> m_last_composite_mass;
+  std::vector<std::unique_ptr<CoveredCellPlan>> m_covered_plans;
+  std::vector<CoveredCellPlan const*> m_covered_plan_views;
   double m_measured_start = 0.0;
   bool m_timing_completed = false;
 };
