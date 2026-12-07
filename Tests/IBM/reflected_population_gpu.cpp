@@ -308,6 +308,25 @@ void CheckOrderAndBadInputs() {
   if (!rejected) {
     throw std::runtime_error("Missing thin-cell route was accepted.");
   }
+
+  auto missing_neighbor_cells = SampleCells({sources[0]});
+  CellIndex const missing_neighbor = Offset(sources[0].source_cell, 2);
+  missing_neighbor_cells.erase(std::find(missing_neighbor_cells.begin(),
+                                         missing_neighbor_cells.end(),
+                                         missing_neighbor));
+  rejected = false;
+  try {
+    lbm3d::ibm::ReflectedPopulationGpu invalid({sources[0]}, {gradients[0]},
+                                               missing_neighbor_cells);
+  } catch (std::invalid_argument const& error) {
+    rejected = std::string(error.what()).find("sample cell=(0,0,1)") !=
+                   std::string::npos &&
+               std::string(error.what()).find("gradient sample requests") !=
+                   std::string::npos;
+  }
+  if (!rejected) {
+    throw std::runtime_error("Missing gradient sample cell lacks context.");
+  }
 }
 
 void CheckBodyLoad() {

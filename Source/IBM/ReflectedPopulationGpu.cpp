@@ -63,6 +63,16 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
           "Duplicate reflected population sample cell.");
     }
   }
+  auto sample_index = [&](CellIndex const& cell) {
+    auto const found = cell_indices.find(cell);
+    if (found == cell_indices.end()) {
+      throw std::invalid_argument(
+          "Reflected transport sample cell=(" + std::to_string(cell[0]) + "," +
+          std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
+          ") is missing; check the source and gradient sample requests.");
+    }
+    return found->second;
+  };
   std::map<CellIndex, case_io::GradientStencilData> stencils;
   for (auto& gradient : gradients) {
     std::sort(gradient.neighbors.begin(), gradient.neighbors.end(),
@@ -104,7 +114,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
       throw std::invalid_argument("Reflected source has no gradient stencil.");
     }
     SourceJob job{};
-    job.cell_index = cell_indices.at(source.source_cell);
+    job.cell_index = sample_index(source.source_cell);
     job.incoming_direction = source.incoming_direction;
     int const q = source.incoming_direction;
     int const velocity[3]{d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]};
@@ -125,7 +135,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     }
     for (auto const& neighbor : stencil->second.neighbors) {
       NeighborJob entry{};
-      entry.cell_index = cell_indices.at(neighbor.cell);
+      entry.cell_index = sample_index(neighbor.cell);
       for (int axis = 0; axis < 3; ++axis) {
         entry.coefficient[axis] = neighbor.coefficient[axis];
       }
