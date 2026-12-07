@@ -68,7 +68,8 @@ add_executable(lbm3d_reflected_transport_fragments_contract EXCLUDE_FROM_ALL
 target_include_directories(lbm3d_reflected_transport_fragments_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_compile_options(lbm3d_reflected_transport_fragments_contract PRIVATE
     -UNDEBUG)
 target_link_libraries(lbm3d_reflected_transport_fragments_contract PRIVATE
@@ -79,7 +80,8 @@ add_executable(lbm3d_surfel_geometry_contract EXCLUDE_FROM_ALL
     Source/Preprocess/SurfelGeometry.cpp)
 target_include_directories(lbm3d_surfel_geometry_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_compile_options(lbm3d_surfel_geometry_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_surfel_generation_contract EXCLUDE_FROM_ALL
@@ -89,7 +91,8 @@ add_executable(lbm3d_surfel_generation_contract EXCLUDE_FROM_ALL
     Source/Preprocess/SurfelGeometry.cpp)
 target_include_directories(lbm3d_surfel_generation_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_compile_options(lbm3d_surfel_generation_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_reflected_target_plan_contract EXCLUDE_FROM_ALL
@@ -100,7 +103,8 @@ add_executable(lbm3d_reflected_target_plan_contract EXCLUDE_FROM_ALL
     Source/Preprocess/SurfelGeometry.cpp)
 target_include_directories(lbm3d_reflected_target_plan_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_compile_options(lbm3d_reflected_target_plan_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_population_gradient_plan_contract EXCLUDE_FROM_ALL
@@ -121,7 +125,8 @@ add_executable(lbm3d_reflected_population_transport_contract EXCLUDE_FROM_ALL
     Source/Preprocess/SurfelGeometry.cpp)
 target_include_directories(lbm3d_reflected_population_transport_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_compile_options(lbm3d_reflected_population_transport_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_reflected_transport_package_contract EXCLUDE_FROM_ALL
@@ -129,7 +134,8 @@ add_executable(lbm3d_reflected_transport_package_contract EXCLUDE_FROM_ALL
     Source/CaseIO/ReflectedTransportPackage.cpp)
 target_include_directories(lbm3d_reflected_transport_package_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_compile_options(lbm3d_reflected_transport_package_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_surfel_fluid_cells_contract EXCLUDE_FROM_ALL
