@@ -52,7 +52,9 @@ void FillCoverageMask(iMultiFab& mask, BoxArray const& included,
             for (int i = overlap.smallEnd(0); i <= overlap.bigEnd(0); ++i) {
               auto const offset =
                   static_cast<std::size_t>(i - lo_x) +
-                  static_cast<std::size_t>(nx) * ((j - lo_y) + ny * (k - lo_z));
+                  static_cast<std::size_t>(nx) *
+                      (static_cast<std::size_t>(j - lo_y) +
+                       static_cast<std::size_t>(ny) * (k - lo_z));
               host[offset] = value;
             }
           }
