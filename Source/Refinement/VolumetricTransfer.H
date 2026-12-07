@@ -6,6 +6,8 @@
 
 namespace lbm3d::volumetric {
 
+inline constexpr amrex::Real minimum_child_fraction = 1.e-6;
+
 // A coarse voxel contains eight fine voxels. These routines act on physical
 // populations, before FP32 deviation encoding and independently of AA parity.
 // The caller owns the two fine substeps and routes each directional population
@@ -24,12 +26,12 @@ LimitSlopesForPositiveChildren(amrex::Real mean, amrex::Real& gradient_x,
   amrex::Real const abs_y = gradient_y < 0.0 ? -gradient_y : gradient_y;
   amrex::Real const abs_z = gradient_z < 0.0 ? -gradient_z : gradient_z;
   amrex::Real const excursion = 0.25 * (abs_x + abs_y + abs_z);
-  amrex::Real const allowed_excursion = mean * (1.0 - 1.e-6);
+  amrex::Real const allowed_excursion = mean * (1.0 - minimum_child_fraction);
   if (excursion <= allowed_excursion) {
     return false;
   }
   // One common factor preserves the eight-child mean of each physical f_q.
-  // The most depleted child remains at least 1e-6 of its positive donor.
+  // The most depleted child retains the minimum fraction of its donor.
   amrex::Real const scale = allowed_excursion / excursion;
   gradient_x *= scale;
   gradient_y *= scale;

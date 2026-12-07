@@ -18,7 +18,8 @@ class LBM3D;
 // populations are split into eight fine volumes and two fine substeps. The
 // coarse interface shell is reconstructed from those fine volumes, including
 // D3Q19 face and edge directions near patch corners. Snapshots and scratch
-// cover only a one-coarse-voxel shell around the valid fine cells.
+// are limited to the interface: the shell is one parent cell wide and its
+// coarse snapshot has two ghost cells for directional donor reads.
 class CoarseFineBoundary {
 public:
   // Check fixed child coverage and the two-cell parent guard before a level
