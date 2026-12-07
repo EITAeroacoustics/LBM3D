@@ -24,7 +24,7 @@ struct PostCollisionCellValues {
 
 // Cache the current rank's unique valid cells in lexicographic order. Each
 // sample decodes one completed AA state, collides all 19 directions on GPU,
-// and transfers one FP64 record per requested cell to the host.
+// and transfers all 19 FP64 postcollision values per sampled cell to the host.
 class PostCollisionCellSampler {
 public:
   PostCollisionCellSampler(DistributionFab const& distribution,

@@ -12,8 +12,9 @@ namespace lbm3d::ibm {
 
 // A reflected source also needs postcollision values at the neighbors in its
 // gradient stencil. Resolve those cells against the solver's current mapping,
-// not the preprocessing rank layout. Request each remote cell once and return
-// only its requested directions over MPI. Returned cells follow Cells(); only
+// not the preprocessing rank layout. Request each remote cell once and send
+// only its requested directions over MPI; the local GPU-to-host sampler still
+// stages all 19 directions per cell. Returned cells follow Cells(); only
 // requested directions are defined in remote cell values.
 class ReflectedPopulationGather {
 public:
