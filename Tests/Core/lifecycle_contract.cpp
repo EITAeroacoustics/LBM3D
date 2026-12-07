@@ -119,6 +119,9 @@ int main(int argc, char* argv[]) {
       case_definition.boundary.hi[0] =
           static_cast<lbm3d::BoundaryCondition>(99);
     }
+    if (mode == "force_impulse_overflow") {
+      case_definition.uniform_body_force.x = 1.e308;
+    }
     if (mode != "missing_initial_condition") {
       case_definition.initial_condition =
           [mode](lbm3d::InitialStateWriter& writer) {

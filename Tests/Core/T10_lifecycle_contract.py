@@ -21,6 +21,7 @@ CASES = {
     "missing_initial_condition": "CaseDefinition initial_condition callback is required.",
     "invalid_boundary": "CaseDefinition boundary must pair periodic faces or no-slip walls",
     "invalid_tau": "LBM3D relaxation time must be finite and greater than 0.5.",
+    "force_impulse_overflow": "Uniform body-force impulse must be finite",
     "run_twice": "LBM3D is already initialized; create a new solver instance.",
     "fill_missing": "CaseDefinition initial_condition must call InitialStateWriter::Fill exactly once.",
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
@@ -41,6 +42,7 @@ OVERRIDES = {
     "invalid_stop_time": ["stop_time=nan"],
     "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
     "invalid_tau": ["physics.nu=1.e308"],
+    "force_impulse_overflow": ["geometry.prob_hi=32 32 32"],
     "stop_after_threshold": ["max_step=10", "stop_time=1.0000005"],
     "fractional_time": [
         "max_step=12",

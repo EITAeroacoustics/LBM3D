@@ -103,6 +103,11 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   m_force_impulse = {m_dt * case_definition.uniform_body_force.x,
                      m_dt * case_definition.uniform_body_force.y,
                      m_dt * case_definition.uniform_body_force.z};
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(m_force_impulse[0]) && std::isfinite(m_force_impulse[1]) &&
+          std::isfinite(m_force_impulse[2]),
+      "Uniform body-force impulse must be finite; reduce the force density "
+      "or cell spacing.");
   m_has_body_force = case_definition.uniform_body_force.x != 0.0 ||
                      case_definition.uniform_body_force.y != 0.0 ||
                      case_definition.uniform_body_force.z != 0.0;
