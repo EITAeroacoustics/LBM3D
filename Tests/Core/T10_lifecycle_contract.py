@@ -31,6 +31,8 @@ CASES = {
     "device_macro_field": "Initial macro field must use a host-accessible Arena",
     "partial_domain": "Single-level Driver requires grid boxes covering the complete geometry domain",
     "empty_core_layout": "GridLayout boxes must be nonempty, disjoint",
+    "short_mapping": "GridLayout mapping must assign one MPI rank to every grid box.",
+    "invalid_mapping_owner": "GridLayout mapping contains a rank outside this MPI job.",
     "zero_density": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "nonfinite_velocity": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "negative_population": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
@@ -126,7 +128,12 @@ def main() -> None:
             )
         log = log_path.read_text(errors="replace")
         message_found = expected is None or expected in log
-        if mode in ("partial_domain", "empty_core_layout"):
+        if mode in (
+            "partial_domain",
+            "empty_core_layout",
+            "short_mapping",
+            "invalid_mapping_owner",
+        ):
             message_found = (
                 message_found
                 and "Invalid grid reached initial-field callback." not in log

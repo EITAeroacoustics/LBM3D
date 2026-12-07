@@ -6,6 +6,7 @@
 #include <AMReX.H>
 #include <AMReX_Arena.H>
 #include <AMReX_MultiFab.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
@@ -164,10 +165,19 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "advance_before_init" || mode == "reader_before_init" ||
-        mode == "distribution_before_init" || mode == "empty_core_layout") {
+        mode == "distribution_before_init" || mode == "empty_core_layout" ||
+        mode == "short_mapping" || mode == "invalid_mapping_owner") {
       lbm3d::GridLayout layout = mesh.layout;
       if (mode == "empty_core_layout") {
         layout.boxes = amrex::BoxArray();
+      } else if (mode == "short_mapping") {
+        auto owners = layout.mapping.ProcessorMap();
+        owners.pop_back();
+        layout.mapping = amrex::DistributionMapping(std::move(owners));
+      } else if (mode == "invalid_mapping_owner") {
+        auto owners = layout.mapping.ProcessorMap();
+        owners[0] = amrex::ParallelDescriptor::NProcs();
+        layout.mapping = amrex::DistributionMapping(std::move(owners));
       }
       lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
                           std::move(case_definition), mesh.geometry,

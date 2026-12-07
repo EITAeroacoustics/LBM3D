@@ -76,7 +76,7 @@ if (package.has_surfels) {
 
 `Moments` 是碰撞与诊断使用的核心内部值类型。独立案例的 `InitialStateWriter::Fill()` 回调只需返回具有 `rho`、`ux`、`uy`、`uz` 字段的宏观状态；[安装包单层示例](../Tests/PackageConsumer/main.cpp)展示了这一接口。
 
-`LBM3D`、`Driver` 和 `FixedHierarchyDriver` 的构造接口都要求调用方提供 `GridLayout`。核心在构造时检查块非空、互不重叠且位于几何域内；声明覆盖整域时还检查完整覆盖，避免无效布局进入设备分配。`FixedHierarchyDriver` 根据层级自行设定覆盖语义：L0 必须填满几何域，细层允许局部覆盖，调用方只需提供块和映射。生产入口直接使用案例包中的块及本次选定的 `DistributionMapping`；自行集成时可参考 [单层安装包示例](../Tests/PackageConsumer/main.cpp)和[固定层级示例](../Tests/PackageConsumer/hierarchy.cpp)。网格生成与 rank 分配属于调用方，核心不接收 `AmrInfo`，也不重新生成块。
+`LBM3D`、`Driver` 和 `FixedHierarchyDriver` 的构造接口都要求调用方提供 `GridLayout`。核心在构造时检查块非空、互不重叠且位于几何域内；声明覆盖整域时还检查完整覆盖。映射须为每个块指定一个当前 MPI 作业内的 rank，核心在设备分配前检查块数和 owner 范围。`FixedHierarchyDriver` 根据层级自行设定覆盖语义：L0 必须填满几何域，细层允许局部覆盖，调用方只需提供块和映射。生产入口直接使用案例包中的块及本次选定的 `DistributionMapping`；自行集成时可参考 [单层安装包示例](../Tests/PackageConsumer/main.cpp)和[固定层级示例](../Tests/PackageConsumer/hierarchy.cpp)。网格生成与 rank 分配属于调用方，核心不接收 `AmrInfo`，也不重新生成块。
 
 求解器初始化时先在所有 rank 汇总无效初态格点数，再向调用方抛出含格点数的 C++ 异常；初始化失败的实例不能继续推进或重新初始化。生产程序入口捕获运行异常，报告出错 rank、案例包路径和原因，并通过 AMReX 终止整个 MPI 作业，避免其余 rank 停在后续集合通信。
 

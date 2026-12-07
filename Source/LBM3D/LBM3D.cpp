@@ -35,6 +35,15 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
       "GridLayout boxes must be nonempty, disjoint, inside the geometry "
       "domain, and cover it when covers_domain is true.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_grid_layout.mapping.size() == boxes.size(),
+      "GridLayout mapping must assign one MPI rank to every grid box.");
+  int const ranks = ParallelDescriptor::NProcs();
+  for (int owner : m_grid_layout.mapping.ProcessorMap()) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        owner >= 0 && owner < ranks,
+        "GridLayout mapping contains a rank outside this MPI job.");
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(nu) && nu > Real(0.0),
       "Solver viscosity nu must be finite and positive.");
   bool const open_x = m_boundary.lo[0] == BoundaryCondition::VelocityInlet &&
