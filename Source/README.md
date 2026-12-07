@@ -24,7 +24,7 @@
 | `LBM3D/Forcing.H` | 半步动量修正和 Guo 力项 |
 | `LBM3D/AAWorkPlan.*` | 按 Halo 依赖生成奇偶步的 GPU 格点分组；初始化一次，推进时复用 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；体积力非零时在 BGK 碰撞中加入 Guo 力项 |
-| `LBM3D/HaloExchange.*` | 内部通信计划、一层紧凑界面交换与奇步反向散布 |
+| `LBM3D/HaloExchangePlan.cpp`、`HaloExchange.cpp`、`HaloExchange.H` | 前者从 AMReX 通信标签建立紧凑分量和 AA 依赖计划；后者执行每步的打包、主机暂存、MPI 收发及本地拷贝 |
 | `LBM3D/WallBoundary.*` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
 | `LBM3D/OpenBoundary.*` | x 向入口／出口的 AA 缺失分布函数重构与可选缓冲层 |
 | `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界和均匀体积力 |

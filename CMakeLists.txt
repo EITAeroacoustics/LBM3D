@@ -95,7 +95,8 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/OpenBoundary.cpp
     Source/LBM3D/WallBoundary.cpp
-    Source/LBM3D/HaloExchange.cpp)
+    Source/LBM3D/HaloExchange.cpp
+    Source/LBM3D/HaloExchangePlan.cpp)
 add_library(LBM3D::solver ALIAS lbm3d_solver)
 set_target_properties(lbm3d_solver PROPERTIES EXPORT_NAME solver)
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
