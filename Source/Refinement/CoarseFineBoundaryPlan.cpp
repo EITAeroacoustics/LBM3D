@@ -74,8 +74,9 @@ void FillCoverageMask(iMultiFab& mask, BoxArray const& included,
 void CoarseFineBoundary::ValidateLayout(BoxArray const& parent_boxes,
                                         BoxArray const& fine_boxes,
                                         BoxArray const& coarse_covered) {
+  Long const fine_cells = fine_boxes.numPts();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      coarse_covered.numPts() * 8 == fine_boxes.numPts(),
+      fine_cells % 8 == 0 && coarse_covered.numPts() == fine_cells / 8,
       "Fine boxes must contain complete eight-cell children at ratio 2:1.");
   BoxArray expected_fine_coverage = coarse_covered;
   expected_fine_coverage.refine(2);
