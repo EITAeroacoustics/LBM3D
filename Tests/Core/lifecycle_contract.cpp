@@ -4,6 +4,8 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_Arena.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_ParmParse.H>
 
 #include <Driver.H>
@@ -121,6 +123,15 @@ int main(int argc, char* argv[]) {
       case_definition.initial_condition =
           [mode](lbm3d::InitialStateWriter& writer) {
             if (mode == "fill_missing") {
+              return;
+            }
+            if (mode == "device_macro_field") {
+              amrex::BoxArray boxes(writer.Geom().Domain());
+              amrex::DistributionMapping mapping(boxes);
+              amrex::MultiFab macros(
+                  boxes, mapping, 4, 0,
+                  amrex::MFInfo().SetArena(amrex::The_Device_Arena()));
+              writer.FillFromMacroField(macros);
               return;
             }
             RestState initial{1.0, 0.0, 0.0, 0.0};

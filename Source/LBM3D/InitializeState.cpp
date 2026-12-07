@@ -8,6 +8,7 @@
 #include "WallBoundary.H"
 
 #include <AMReX.H>
+#include <AMReX_Arena.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParReduce.H>
@@ -94,6 +95,10 @@ void InitialStateWriter::FillFromMacroField(
           macro_field.boxArray() == m_distribution.boxArray() &&
           macro_field.DistributionMap() == m_distribution.DistributionMap(),
       "Initial macro field layout must match the distribution layout.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      macro_field.arena()->isHostAccessible(),
+      "Initial macro field must use a host-accessible Arena; allocate it "
+      "with amrex::The_Cpu_Arena() before FillFromMacroField.");
   m_filled = true;
   amrex::GpuArray<amrex::Real, d3q19::ndir> weights{};
   amrex::GpuArray<int, d3q19::ndir> cx{};

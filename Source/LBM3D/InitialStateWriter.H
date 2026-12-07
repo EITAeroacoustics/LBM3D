@@ -52,7 +52,8 @@ public:
     }
   }
 
-  // Convert a host-resident macro field one box at a time.
+  // Convert a four-component macro field one box at a time. Its Arena must
+  // be host-accessible (for example, amrex::The_Cpu_Arena()).
   void FillFromMacroField(amrex::MultiFab const& macro_field);
 
 private:
