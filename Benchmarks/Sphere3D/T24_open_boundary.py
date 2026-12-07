@@ -256,6 +256,57 @@ def main() -> None:
                         )
                 report["runs"].append({"kind": kind, **result})
                 print(f"{kind}: {ranks} ranks, {steps} steps passed", flush=True)
+
+    narrow = args.run_root / "single_x_cell"
+    narrow.mkdir()
+    narrow_package = narrow / "package"
+    narrow_input = narrow / "inputs"
+    narrow_input.write_text(
+        "geometry.prob_lo = 0 0 0\n"
+        "geometry.prob_hi = 1 8 8\n"
+        "geometry.is_periodic = 0 1 1\n"
+        "amr.n_cell = 1 8 8\n"
+        "amr.max_level = 0\n"
+        "amr.blocking_factor = 1\n"
+        "amr.max_grid_size = 8\n"
+        "case.kind = uniform\n"
+        "case.rho = 1\n"
+        "case.ux = 0.05\n"
+        "case.uy = 0\n"
+        "case.uz = 0\n"
+        "case.boundary_x = inlet_outlet\n"
+        "case.sponge_width_cells = 0\n"
+        f"package.path = {narrow_package}\n"
+        "amrex.the_arena_init_size = 0\n"
+    )
+    with (narrow / "preprocess.log").open("w") as log:
+        subprocess.run(
+            [str(args.preprocess.resolve(strict=True)), str(narrow_input)],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+    env = os.environ.copy()
+    env["CUDA_VISIBLE_DEVICES"] = "0"
+    rejected = subprocess.run(
+        [
+            str(args.solver.resolve(strict=True)),
+            str(narrow_input),
+            "physics.nu=0.1",
+            "max_step=0",
+        ],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    (narrow / "solver.log").write_text(rejected.stdout)
+    expected = "x-open inlet and outlet require distinct boundary cells along x."
+    if rejected.returncode == 0 or expected not in rejected.stdout:
+        raise ValueError("Single-cell x-open domain was not rejected by the solver")
+    report["single_x_cell_rejected"] = True
     report["status"] = "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 

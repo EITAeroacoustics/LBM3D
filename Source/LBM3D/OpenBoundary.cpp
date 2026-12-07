@@ -26,6 +26,9 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
       m_inlet_velocity{boundary.inlet_velocity[0], boundary.inlet_velocity[1],
                        boundary.inlet_velocity[2]},
       m_outlet_density(boundary.outlet_density) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      domain.length(0) >= 2,
+      "x-open inlet and outlet require distinct boundary cells along x.");
   m_sponge.lo_x = domain.smallEnd(0);
   m_sponge.hi_x = domain.bigEnd(0);
   m_sponge.inlet_width = boundary.inlet_sponge_width_cells;
