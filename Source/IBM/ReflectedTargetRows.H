@@ -1,8 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_ROWS_H_
 #define LBM3D_IBM_REFLECTED_TARGET_ROWS_H_
 
-#include "ReflectedTargetRoutes.H"
-
+#include <ReflectedTransportData.H>
 #include <SurfelData.H>
 
 #include <AMReX_BoxArray.H>
@@ -12,6 +11,8 @@
 #include <vector>
 
 namespace lbm3d::ibm {
+
+class ReflectedTargetRoutes;
 
 struct ReflectedTargetRow {
   case_io::CellIndex target_cell{};

@@ -3,6 +3,7 @@
 #include <CaseData.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <PostCollisionCellSampler.H>
 #include <ReflectedTargetRows.H>
 #include <ReflectedTargetRoutes.H>
 #include <ReflectedTargetWriter.H>

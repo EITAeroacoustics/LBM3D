@@ -1,10 +1,8 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_WRITER_H_
 #define LBM3D_IBM_REFLECTED_TARGET_WRITER_H_
 
-#include "ReflectedTargetRows.H"
-
 #include <Distribution.H>
-#include <PostCollisionCellSampler.H>
+#include <ReflectedTransportData.H>
 
 #include <AMReX_GpuContainers.H>
 
@@ -12,6 +10,9 @@
 #include <vector>
 
 namespace lbm3d::ibm {
+
+class ReflectedTargetRows;
+struct PostCollisionCellValues;
 
 // One GPU writer owns each affected AA slot. Source masses are already routed
 // to this rank and sorted by the static target-row plan. An untouched direct

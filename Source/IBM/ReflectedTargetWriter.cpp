@@ -1,5 +1,7 @@
 #include "ReflectedTargetWriter.H"
 
+#include "PostCollisionCellSampler.H"
+#include "ReflectedTargetRows.H"
 #include "SurfelGrid.H"
 
 #include <D3Q19.H>
