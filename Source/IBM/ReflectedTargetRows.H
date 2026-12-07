@@ -3,7 +3,7 @@
 
 #include "ReflectedTargetRoutes.H"
 
-#include <SurfelPackage.H>
+#include <SurfelData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>

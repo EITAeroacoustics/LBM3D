@@ -3,7 +3,7 @@
 
 #include "PostCollisionCellSampler.H"
 
-#include <ReflectedTransportPackage.H>
+#include <ReflectedTransportData.H>
 
 #include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>

@@ -2,8 +2,8 @@
 #define LBM3D_IBM_REFLECTED_TRANSPORT_CORRECTION_H_
 
 #include <PopulationStepCorrection.H>
-#include <ReflectedTransportPackage.H>
-#include <SurfelPackage.H>
+#include <ReflectedTransportData.H>
+#include <SurfelData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>

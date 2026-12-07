@@ -3,7 +3,7 @@
 
 #include "ReflectedTargetPlan.H"
 
-#include <ReflectedTransportPackage.H>
+#include <ReflectedTransportData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>

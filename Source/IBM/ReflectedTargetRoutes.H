@@ -1,7 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 #define LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 
-#include <ReflectedTransportPackage.H>
+#include <ReflectedTransportData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>

@@ -47,6 +47,8 @@ target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
 set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/Case/D3Q19.H
+    Source/Case/ReflectedTransportData.H
+    Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/SurfelPackage.H
     Source/CaseIO/ReflectedTransportPackage.H)
@@ -118,7 +120,7 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelSlotValues.cpp
     Source/IBM/SurfelSweptExchange.cpp
     Source/IBM/SurfelVolumeExchange.cpp)
-target_link_libraries(lbm3d_ibm PUBLIC lbm3d_caseio lbm3d_solver)
+target_link_libraries(lbm3d_ibm PUBLIC lbm3d_solver)
 target_include_directories(lbm3d_ibm PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM)
 setup_target_for_cuda_compilation(lbm3d_ibm)
@@ -317,18 +319,21 @@ setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
 
 add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_package_contract.cpp)
-target_link_libraries(lbm3d_surfel_package_contract PRIVATE lbm3d_ibm)
+target_link_libraries(lbm3d_surfel_package_contract PRIVATE
+    lbm3d_ibm lbm3d_caseio)
 target_compile_options(lbm3d_surfel_package_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_surfel_package_contract)
 
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_surfel_contract.cpp)
-target_link_libraries(lbm3d_refined_surfel_contract PRIVATE lbm3d_ibm)
+target_link_libraries(lbm3d_refined_surfel_contract PRIVATE
+    lbm3d_ibm lbm3d_caseio)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
 
 add_executable(lbm3d_solid_isolation_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_solid_isolation.cpp)
-target_link_libraries(lbm3d_solid_isolation_contract PRIVATE lbm3d_ibm)
+target_link_libraries(lbm3d_solid_isolation_contract PRIVATE
+    lbm3d_ibm lbm3d_caseio)
 target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)

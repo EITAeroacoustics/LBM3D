@@ -4,7 +4,7 @@
 #include "SurfelGeneration.H"
 #include "SurfelTolerances.H"
 
-#include <SurfelPackage.H>
+#include <SurfelData.H>
 
 #include <vector>
 

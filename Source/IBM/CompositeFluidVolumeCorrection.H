@@ -3,7 +3,7 @@
 
 #include <Distribution.H>
 #include <PhysicalPopulations.H>
-#include <SurfelPackage.H>
+#include <SurfelData.H>
 
 #include <AMReX_REAL.H>
 

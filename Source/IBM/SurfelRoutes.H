@@ -1,7 +1,7 @@
 #ifndef LBM3D_IBM_SURFEL_ROUTES_H_
 #define LBM3D_IBM_SURFEL_ROUTES_H_
 
-#include <SurfelPackage.H>
+#include <SurfelData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>

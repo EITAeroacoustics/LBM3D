@@ -2,7 +2,7 @@
 #define LBM3D_IBM_SURFEL_CORRECTION_H_
 
 #include <PopulationStepCorrection.H>
-#include <SurfelPackage.H>
+#include <SurfelData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>

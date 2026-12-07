@@ -5,7 +5,7 @@
 #include "ReflectedMoments.H"
 #include "SurfelPlan.H"
 
-#include <ReflectedTransportPackage.H>
+#include <ReflectedTransportData.H>
 
 namespace lbm3d::preprocess {
 

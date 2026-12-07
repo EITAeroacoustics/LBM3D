@@ -1,5 +1,7 @@
 #include "ReflectedTransportFragments.H"
 
+#include <ReflectedTransportPackage.H>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>

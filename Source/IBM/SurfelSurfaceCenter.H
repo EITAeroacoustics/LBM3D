@@ -1,7 +1,7 @@
 #ifndef LBM3D_IBM_SURFEL_SURFACE_CENTER_H_
 #define LBM3D_IBM_SURFEL_SURFACE_CENTER_H_
 
-#include <SurfelPackage.H>
+#include <SurfelData.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
