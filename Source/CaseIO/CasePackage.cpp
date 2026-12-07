@@ -782,19 +782,26 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     bool const open_x =
         package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
         package.boundary.hi[0] == BoundaryCondition::PressureOutlet;
+    bool const supported_x =
+        package.has_surfels ? periodic_x || open_x : periodic_x;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        (version == case_version_v10 ? periodic_x : periodic_x || open_x) &&
-            package.boundary.lo[1] == BoundaryCondition::Periodic &&
-            package.boundary.hi[1] == BoundaryCondition::Periodic &&
-            package.boundary.lo[2] == BoundaryCondition::Periodic &&
-            package.boundary.hi[2] == BoundaryCondition::Periodic &&
-            package.uniform_body_force.x == 0.0 &&
-            package.uniform_body_force.y == 0.0 &&
-            package.uniform_body_force.z == 0.0 &&
-            SpongeWidthsFit(package.boundary,
-                            package.boxes.minimalBox().length(0), open_x),
-        "Refined package requires zero force, periodic y/z, and supported "
-        "x boundaries and sponge width.");
+        supported_x,
+        "Refined package without Surfels requires periodic x; with Surfels, "
+        "use periodic x or x inlet/outlet.");
+    bool const periodic_yz =
+        package.boundary.lo[1] == BoundaryCondition::Periodic &&
+        package.boundary.hi[1] == BoundaryCondition::Periodic &&
+        package.boundary.lo[2] == BoundaryCondition::Periodic &&
+        package.boundary.hi[2] == BoundaryCondition::Periodic;
+    bool const zero_force = package.uniform_body_force.x == 0.0 &&
+                            package.uniform_body_force.y == 0.0 &&
+                            package.uniform_body_force.z == 0.0;
+    bool const sponge_fits = SpongeWidthsFit(
+        package.boundary, package.boxes.minimalBox().length(0), open_x);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        periodic_yz && zero_force && sponge_fits,
+        "Refined package requires zero force, periodic y/z, and a supported "
+        "sponge width.");
     int refined_count = 0;
     input >> refined_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
