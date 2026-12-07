@@ -12,6 +12,10 @@
 
 namespace lbm3d::ibm {
 
+namespace {
+constexpr double max_fluid_volume_excess_fraction = 1.0e-12;
+} // namespace
+
 CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
     std::vector<std::vector<SurfelBoxData>> local_boxes_by_level,
     std::vector<DistributionFab const*> distributions,
@@ -33,7 +37,8 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
       for (auto const& fluid : box.fluid_cells) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             std::isfinite(fluid.volume) && fluid.volume >= 0.0 &&
-                fluid.volume <= cell_volumes[level] * (1.0 + 1.0e-12),
+                fluid.volume <= cell_volumes[level] *
+                                    (1.0 + max_fluid_volume_excess_fraction),
             "Refined fluid-cell volume is outside the level cell volume.");
         requests.push_back({fluid.cell});
         double const missing =

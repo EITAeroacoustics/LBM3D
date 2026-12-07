@@ -16,6 +16,8 @@
 
 前处理的几何分辨率容差由 `surfel.clipping_fraction`、`area_fraction`、`grazing_fraction`、`fluid_zero_fraction` 和 `target_partition_fraction` 控制；默认值见 `SurfelTolerances.H`，有效值在日志中输出。FP64 舍入保护与这些可配置容差分开，例如不可分辨扫掠支撑以 `64ε² V_cell` 判别，扫掠重算使用 `4096ε V_support` 的尺度。求解器用固定的 `route_closure_roundoff_ulps=64` 检查源路线体积及每步质量闭合；它只容纳 FP64 求和舍入，不是几何调参项。正流体目标即使极薄也保留真实直达路线；目标行体积与一阶矩闭合、零体积行及源端非负性由案例包校验。具体常量和错误界以 `ReflectedTransportFragments.cpp`、`ReflectedTransportMerge.cpp`、`ReflectedTransportValidation.cpp` 与 `ReflectedPopulationGpu.cpp` 为准。
 
+复合流体质量诊断允许静态记录的流体体积至多高于单格体积 `1e-12` 的相对量，并将这部分舍入超额视为零缺失体积；界限由 `CompositeFluidVolumeCorrection.cpp` 中的 `max_fluid_volume_excess_fraction` 定义，不改变 IBM 输运。
+
 AA 偶步从本格点正向槽读取，碰撞后写本格点反向槽；奇步从上游邻居反向槽读取，再向邻居正向槽散布。IBM 只通过 `PhysicalPopulationReader` 解码物理方向。偶步 IBM 写回须在 Halo 填充之前完成；奇步须在常规反向散布与 Halo 完成后覆盖有效区目标槽。具体 rank 路由和通信顺序见[并行步序](PARALLEL_SCHEDULE.md)。
 
 ## 验证状态
