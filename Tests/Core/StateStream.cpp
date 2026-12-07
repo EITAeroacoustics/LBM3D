@@ -1,7 +1,5 @@
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
-#include <AMReX_GpuContainers.H>
-#include <AMReX_MFIter.H>
 #include <AMReX_ParallelContext.H>
 #include <AMReX_Print.H>
 
@@ -10,8 +8,8 @@
 #include <mpi.h>
 
 #include "StateStream.H"
+#include "ValidBoxPack.H"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -20,47 +18,6 @@
 
 namespace lbm3d {
 namespace {
-
-std::vector<lbm3d::Population>
-PackValidBox(lbm3d::DistributionFab const& distribution, int box_index) {
-  for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-    if (mfi.index() != box_index) {
-      continue;
-    }
-    auto const& fab = distribution[mfi];
-    auto const& full = fab.box();
-    auto const& valid = mfi.validbox();
-    std::size_t const full_cells = static_cast<std::size_t>(full.numPts());
-    std::size_t const count = full_cells * distribution.nComp();
-    amrex::Gpu::PinnedVector<lbm3d::Population> host(count);
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, fab.dataPtr(),
-                     fab.dataPtr() + count, host.begin());
-    amrex::Gpu::streamSynchronizeAll();
-
-    std::vector<lbm3d::Population> packed(
-        static_cast<std::size_t>(valid.numPts()) * distribution.nComp());
-    std::size_t const nx = full.length(0);
-    std::size_t const plane = nx * full.length(1);
-    std::size_t output = 0;
-    for (int q = 0; q < distribution.nComp(); ++q) {
-      for (int k = valid.smallEnd(2); k <= valid.bigEnd(2); ++k) {
-        for (int j = valid.smallEnd(1); j <= valid.bigEnd(1); ++j) {
-          std::size_t const offset = q * full_cells +
-                                     (k - full.smallEnd(2)) * plane +
-                                     (j - full.smallEnd(1)) * nx +
-                                     (valid.smallEnd(0) - full.smallEnd(0));
-          std::copy_n(host.data() + offset, valid.length(0),
-                      packed.data() + output);
-          output += valid.length(0);
-        }
-      }
-    }
-    AMREX_ALWAYS_ASSERT(output == packed.size());
-    return packed;
-  }
-  amrex::Abort("Owned distribution box not found.");
-  return {};
-}
 
 void StreamAllBoxes(lbm3d::DistributionFab const& distribution) {
   char const* fifo_path = std::getenv("LBM_FIELD_FIFO");
@@ -86,7 +43,7 @@ void StreamAllBoxes(lbm3d::DistributionFab const& distribution) {
     AMREX_ALWAYS_ASSERT(bytes <= std::numeric_limits<int>::max());
     std::vector<lbm3d::Population> values;
     if (owners[index] == rank) {
-      values = PackValidBox(distribution, index);
+      values = test::PackValidBox<lbm3d::Population>(distribution, index);
       AMREX_ALWAYS_ASSERT(values.size() == count);
     }
     if (rank == 0 && owners[index] != 0) {
