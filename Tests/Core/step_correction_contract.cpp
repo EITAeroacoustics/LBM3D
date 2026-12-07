@@ -1,5 +1,6 @@
 #include "TestMesh.H"
 
+#include <CaseData.H>
 #include <Driver.H>
 #include <InitialStateWriter.H>
 #include <PopulationStepCorrection.H>

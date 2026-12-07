@@ -1,3 +1,4 @@
+#include <CaseData.H>
 #include <D3Q19.H>
 #include <Distribution.H>
 #include <InitialStateWriter.H>

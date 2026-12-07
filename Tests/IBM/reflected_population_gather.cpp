@@ -1,4 +1,5 @@
 #include "TestMesh.H"
+#include <CaseData.H>
 #include <PhysicalPopulations.H>
 
 #include <InitialStateWriter.H>

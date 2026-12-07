@@ -4,7 +4,7 @@
 #include <AMReX_Box.H>
 #include <AMReX_GpuContainers.H>
 
-#include <CaseData.H>
+#include <PhysicalConditions.H>
 #include <D3Q19.H>
 #include <Distribution.H>
 

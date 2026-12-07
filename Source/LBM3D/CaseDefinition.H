@@ -1,7 +1,7 @@
 #ifndef LBM3D_CASE_DEFINITION_H_
 #define LBM3D_CASE_DEFINITION_H_
 
-#include <CaseData.H>
+#include <PhysicalConditions.H>
 
 #include <functional>
 

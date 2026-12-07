@@ -1,3 +1,4 @@
+#include <CaseData.H>
 #include <CoarseFineBoundary.H>
 #include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>

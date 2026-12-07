@@ -49,6 +49,7 @@ target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
 set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/Model/D3Q19.H
+    Source/Model/PhysicalConditions.H
     Source/Case/ReflectedTransportData.H
     Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
@@ -109,7 +110,6 @@ target_include_directories(lbm3d_solver
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 setup_target_for_cuda_compilation(lbm3d_solver)
@@ -138,7 +138,8 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelGpuSampler.cpp)
 target_link_libraries(lbm3d_ibm PUBLIC lbm3d_solver)
 target_include_directories(lbm3d_ibm PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
 setup_target_for_cuda_compilation(lbm3d_ibm)
 
 add_executable(lbm3d
@@ -199,14 +200,16 @@ setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
 
 add_executable(lbm3d_step_correction_contract EXCLUDE_FROM_ALL
     Tests/Core/step_correction_contract.cpp)
-target_link_libraries(lbm3d_step_correction_contract PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_step_correction_contract PRIVATE
+    lbm3d_caseio lbm3d_solver)
 target_include_directories(lbm3d_step_correction_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 setup_target_for_cuda_compilation(lbm3d_step_correction_contract)
 
 add_executable(lbm3d_aa_double_buffer_contract EXCLUDE_FROM_ALL
     Tests/Core/aa_double_buffer_contract.cpp)
-target_link_libraries(lbm3d_aa_double_buffer_contract PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_aa_double_buffer_contract PRIVATE
+    lbm3d_caseio lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_aa_double_buffer_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
@@ -231,7 +234,8 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Application/StateSummary.cpp
     Source/Application/SamplePlane.cpp
     Source/Application/SamplePoints.cpp)
-target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_hierarchy)
+target_link_libraries(lbm3d_final_state_contract PRIVATE
+    lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_final_state_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
@@ -252,7 +256,8 @@ setup_target_for_cuda_compilation(lbm3d_refinement_level_contract)
 
 add_executable(lbm3d_composite_force_contract EXCLUDE_FROM_ALL
     Tests/Core/composite_force_contract.cpp)
-target_link_libraries(lbm3d_composite_force_contract PRIVATE lbm3d_hierarchy)
+target_link_libraries(lbm3d_composite_force_contract PRIVATE
+    lbm3d_caseio lbm3d_hierarchy)
 setup_target_for_cuda_compilation(lbm3d_composite_force_contract)
 
 add_executable(lbm3d_full_fine_reference_contract EXCLUDE_FROM_ALL
@@ -273,7 +278,8 @@ setup_target_for_cuda_compilation(lbm3d_refinement_hierarchy_contract)
 
 add_executable(lbm3d_refinement_sparse_gap_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_sparse_gap_contract.cpp)
-target_link_libraries(lbm3d_refinement_sparse_gap_contract PRIVATE lbm3d_hierarchy)
+target_link_libraries(lbm3d_refinement_sparse_gap_contract PRIVATE
+    lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_refinement_sparse_gap_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)

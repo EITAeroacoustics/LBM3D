@@ -2,6 +2,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
+#include <CaseData.H>
 #include <CasePackage.H>
 #include <CasePackageWriter.H>
 #include <InitialMacroWriter.H>

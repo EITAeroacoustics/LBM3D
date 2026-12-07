@@ -1,3 +1,4 @@
+#include <CaseData.H>
 #include <CompositeMetrics.H>
 #include <CompositeMetricsPlan.H>
 #include <CoveredCellPlan.H>

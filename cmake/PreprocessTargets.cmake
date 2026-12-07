@@ -31,25 +31,22 @@ if (LBM_BUILD_BENCHMARK_CASES)
         Benchmarks/TGV3D/PreprocessCase.cpp)
     target_include_directories(lbm3d_tgv3d_case PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-    target_link_libraries(lbm3d_tgv3d_case PUBLIC AMReX::amrex_3d)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    target_link_libraries(lbm3d_tgv3d_case PUBLIC lbm3d_caseio)
 
     add_library(lbm3d_square_duct_case STATIC
         Benchmarks/SquareDuct/PreprocessCase.cpp)
     target_include_directories(lbm3d_square_duct_case PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/SquareDuct
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-    target_link_libraries(lbm3d_square_duct_case PUBLIC AMReX::amrex_3d)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    target_link_libraries(lbm3d_square_duct_case PUBLIC lbm3d_caseio)
 
     add_library(lbm3d_sphere3d_case STATIC
         Benchmarks/Sphere3D/PreprocessCase.cpp)
     target_include_directories(lbm3d_sphere3d_case PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/Sphere3D
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
-    target_link_libraries(lbm3d_sphere3d_case PUBLIC AMReX::amrex_3d)
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    target_link_libraries(lbm3d_sphere3d_case PUBLIC lbm3d_caseio)
     target_link_libraries(lbm3d_preprocess PRIVATE
         lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
 endif ()

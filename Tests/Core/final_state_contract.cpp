@@ -1,5 +1,6 @@
 #include "TestMesh.H"
 
+#include <CaseData.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
