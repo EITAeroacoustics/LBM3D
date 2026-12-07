@@ -7,19 +7,28 @@
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 
+#include <limits>
+
 using namespace amrex;
 
 namespace lbm3d {
 
 namespace {
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE int CoarseIndex(int fine_index) noexcept {
-  return fine_index >= 0 ? fine_index / 2 : (fine_index - 1) / 2;
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr int
+CoarseIndex(int fine_index) noexcept {
+  int const quotient = fine_index / 2;
+  return quotient - (fine_index < 0 && fine_index % 2 != 0);
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE int ChildIndex(int fine_index) noexcept {
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr int
+ChildIndex(int fine_index) noexcept {
   return fine_index - 2 * CoarseIndex(fine_index);
 }
+
+static_assert(CoarseIndex(std::numeric_limits<int>::min()) ==
+              std::numeric_limits<int>::min() / 2);
+static_assert(ChildIndex(std::numeric_limits<int>::min() + 1) == 1);
 
 // A completed odd AA step has just collided locally into opposite slots.
 // A completed even step has just scattered each source's outgoing q to
