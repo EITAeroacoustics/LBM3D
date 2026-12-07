@@ -10,14 +10,13 @@
 #include <FixedHierarchyDriver.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
-#include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>
 
+#include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <array>
 #include <functional>
 #include <iomanip>
 #include <memory>

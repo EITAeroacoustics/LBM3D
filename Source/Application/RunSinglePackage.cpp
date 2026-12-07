@@ -7,7 +7,6 @@
 #include <CasePackage.H>
 #include <Driver.H>
 
-#include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
