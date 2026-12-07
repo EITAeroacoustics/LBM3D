@@ -112,7 +112,7 @@ cmake --build build/lbm3d --parallel 4
 
 `case.kind=sphere_static` 在稀疏固定层级的最细层生成固定凸球面的 V13/V14 静态 Surfel 与反射目标计划。输入包含 `sphere.radius`、可选的 `sphere.subdivisions`、球心、初始速度及 x 向入口／出口设置；要求 `refinement.layout_file` 提供多层稀疏矩形块。包可用不同 rank 数重新映射。T33 检查分布式写读和几何，T34 检查 0／1／2／10 粗步的整场逐位一致。
 
-均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 验证 x-low 远场速度特征入口和 x-high 固定密度出口。入口瞬时法向速度满足 `u_x+c_s(ρ/ρ₀−1)=u_∞`，其中 `c_s=1/√3`；出口瞬时密度固定为 `ρ₀`。`T24_open_boundary.py` 检查 V8 均匀流的 AA 奇偶步与多卡一致性。球体的同类边界通过 V13/V14 分层包使用，物理精度仍需单独验收。
+均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 验证 x-low 远场速度特征入口和 x-high 固定密度出口。入口瞬时法向速度满足 `u_x+c_s(ρ/ρ₀−1)=u_∞`，其中 `c_s=1/√3`；出口瞬时密度固定为 `ρ₀`。当前重构还在入口与出口两面都指定横向速度为 `case.uy/uz`，这属于待物理验收的边界模型。`T24_open_boundary.py` 检查 V8 均匀流的 AA 奇偶步与多卡一致性；球体的同类边界通过 V13/V14 分层包使用，物理精度仍需单独验收。
 
 V8 在 V7 开边界参数之后保存 `sponge_width_cells`。均匀场可设置 `case.sponge_width_cells`。V13/V14 球体案例在 L0 应用入口／出口缓冲，首个细层 patch 与缓冲层至少隔一个 L0 格；V14 可分别记录两端宽度。普通周期和静止壁面案例不使用缓冲层。
 

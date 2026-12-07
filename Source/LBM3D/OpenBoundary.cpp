@@ -13,8 +13,10 @@ namespace lbm3d {
 
 namespace {
 
-// TODO(verify): Calibrate this candidate against boundary reflections and
-// converged sphere loads before accepting an open-boundary sphere result.
+// T24 exercised this candidate in short runs (see
+// Benchmarks/Sphere3D/open_boundary_sponge_evidence_20261203.json).
+// TODO(verify): Calibrate it against boundary reflections and converged
+// sphere loads before accepting an open-boundary sphere result.
 constexpr amrex::Real candidate_sponge_maximum_strength = 0.15;
 
 } // namespace

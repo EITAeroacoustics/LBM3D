@@ -15,7 +15,8 @@ namespace lbm3d {
 class PhysicalPopulationReader;
 
 // On-site D3Q19 x-low characteristic inlet anchored to a far-field velocity
-// and x-high fixed-density outlet. The transverse faces are periodic.
+// and x-high fixed-density outlet. Both faces prescribe the far-field
+// transverse velocity; the transverse domain faces are periodic.
 class OpenBoundary {
 public:
   struct Sponge {
