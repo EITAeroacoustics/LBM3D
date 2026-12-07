@@ -1,0 +1,56 @@
+#ifndef LBM3D_FIXED_HIERARCHY_DRIVER_H_
+#define LBM3D_FIXED_HIERARCHY_DRIVER_H_
+
+#include "LBM3D.H"
+#include "RunControl.H"
+#include "SolverParameters.H"
+
+#include <AMReX_BoxArray.H>
+
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace lbm3d {
+
+class CoarseFineBoundary;
+
+// Owns a fixed hierarchy. Each child performs two steps per parent step.
+class FixedHierarchyDriver {
+public:
+  // Child coverage is derived from each finer level's boxes at ratio 2:1.
+  FixedHierarchyDriver(SolverParameters parameters,
+                       std::vector<CaseDefinition> definitions,
+                       std::vector<amrex::Geometry> geometries,
+                       amrex::AmrInfo const& mesh_info,
+                       std::vector<GridLayout> layouts);
+  ~FixedHierarchyDriver();
+
+  // Run collectively once. after_init runs after every level and interface
+  // is initialized, before the first coarse step. after_step runs after both
+  // child steps and restriction. Both callbacks run on every rank and must
+  // enter MPI collectives in the same order. The optional finest_correction
+  // must remain alive until Run returns.
+  void
+  Run(std::function<void(FixedHierarchyDriver const&)> const& after_step = {},
+      PopulationStepCorrection* finest_correction = nullptr,
+      std::function<void(FixedHierarchyDriver const&)> const& after_init = {});
+  int LevelCount() const { return static_cast<int>(m_levels.size()); }
+  LBM3D const& Level(int level) const { return *m_levels.at(level); }
+  std::vector<amrex::BoxArray> const& CoveredRegions() const {
+    return m_covered_regions;
+  }
+
+private:
+  void AdvanceLevel(int level, PopulationStepCorrection* finest_correction);
+
+  std::vector<std::unique_ptr<LBM3D>> m_levels;
+  std::vector<std::unique_ptr<CoarseFineBoundary>> m_interfaces;
+  std::vector<amrex::BoxArray> m_covered_regions;
+  detail::RunControl m_control;
+  int m_max_safe_coarse_step = 0;
+};
+
+} // namespace lbm3d
+
+#endif

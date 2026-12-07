@@ -1,0 +1,36 @@
+#ifndef LBM3D_RUN_CONTROL_H_
+#define LBM3D_RUN_CONTROL_H_
+
+#include "SolverParameters.H"
+
+namespace lbm3d {
+
+class LBM3D;
+
+namespace detail {
+
+class RunControl {
+public:
+  explicit RunControl(SolverParameters const& parameters);
+
+  void Start();
+  bool ShouldAdvance(LBM3D const& solver) const;
+  // Report progress and return true when the wall clock limit is reached.
+  bool FinishStep(LBM3D const& solver) const;
+
+private:
+  // A wall limit is approximate; polling every four completed steps avoids
+  // a collective on every step and can overshoot by at most three steps.
+  static constexpr int wall_check_interval = 4;
+  int m_max_step;
+  amrex::Real m_stop_time;
+  amrex::Real m_wall_time_limit_s;
+  int m_progress_interval;
+  amrex::Real m_wall_start = 0.0;
+};
+
+} // namespace detail
+
+} // namespace lbm3d
+
+#endif

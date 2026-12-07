@@ -6,7 +6,7 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| `Solver/Driver.*`、`RunControl.cpp`、`FixedHierarchyDriver.cpp` | 单层与固定多层运行入口分别编译；共用停止条件和间隔步数进度日志，固定层级递归子步 |
+| `Solver/Driver.*`、`FixedHierarchyDriver.*`、`RunControl.*` | 单层与固定多层运行入口分别编译并导出；共用内部运行控制，固定层级递归子步 |
 | `Application/SolverInput.*` | 求解器程序的输入适配：从运行输入读取黏度与停止条件，不编入核心库 |
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Application/PackageInitialState.*` | 把单层或分层案例包的宏观初态、边界和体积力转为核心的 `CaseDefinition`，细层不重复施加 L0 缓冲层 |

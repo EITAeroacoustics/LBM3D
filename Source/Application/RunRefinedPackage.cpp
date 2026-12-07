@@ -7,7 +7,7 @@
 
 #include <CasePackage.H>
 #include <CompositeFluidVolumeCorrection.H>
-#include <Driver.H>
+#include <FixedHierarchyDriver.H>
 #include <PhysicalPopulations.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>

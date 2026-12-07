@@ -1,7 +1,7 @@
 #include <AMReX.H>
 
 #include <CompositeMetrics.H>
-#include <Driver.H>
+#include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
 
 #include <cmath>

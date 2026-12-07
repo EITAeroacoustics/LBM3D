@@ -1,7 +1,7 @@
 #include <CasePackage.H>
 #include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>
-#include <Driver.H>
+#include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
 #include <CompositeFluidVolumeCorrection.H>
 #include <D3Q19.H>

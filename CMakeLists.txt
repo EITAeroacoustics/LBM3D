@@ -179,6 +179,8 @@ install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
+    Source/Solver/FixedHierarchyDriver.H
+    Source/Solver/RunControl.H
     Source/Solver/CompositeMetrics.H
     Source/Solver/SolverParameters.H
     Source/LBM3D/Forcing.H

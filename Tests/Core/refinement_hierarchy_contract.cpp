@@ -1,6 +1,6 @@
 #include <CasePackage.H>
 #include <CompositeMetrics.H>
-#include <Driver.H>
+#include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
 
 #include "RefinementFieldStream.H"

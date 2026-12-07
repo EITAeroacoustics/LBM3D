@@ -1,4 +1,6 @@
-#include "Driver.H"
+#include "RunControl.H"
+
+#include <LBM3D.H>
 
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
