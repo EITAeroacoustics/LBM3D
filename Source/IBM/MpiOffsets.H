@@ -1,7 +1,7 @@
 #ifndef LBM3D_IBM_MPI_OFFSETS_H_
 #define LBM3D_IBM_MPI_OFFSETS_H_
 
-#include <AMReX.H>
+#include <AMReX_BLassert.H>
 
 #include <cstddef>
 #include <limits>
