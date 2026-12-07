@@ -23,7 +23,10 @@ CASES = {
     "invalid_tau": "LBM3D relaxation time must be finite and greater than 0.5.",
     "force_impulse_overflow": "Uniform body-force impulse must be finite",
     "run_twice": "LBM3D is already initialized; create a new solver instance.",
-    "fill_missing": "CaseDefinition initial_condition must call InitialStateWriter::Fill exactly once.",
+    "fill_missing": (
+        "CaseDefinition initial_condition must fill the initial state with "
+        "InitialStateWriter::Fill or FillFromMacroField."
+    ),
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
     "device_macro_field": "Initial macro field must use a host-accessible Arena",
     "partial_domain": "Single-level Driver requires grid boxes covering the complete geometry domain",
