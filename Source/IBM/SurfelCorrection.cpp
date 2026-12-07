@@ -77,10 +77,11 @@ void CheckEvenSlotGuard(std::vector<SurfelBoxData> const& local_boxes,
 } // namespace
 
 struct SurfelCorrection::Impl {
-  explicit Impl(std::vector<SurfelBoxData> local, amrex::BoxArray const& boxes,
+  explicit Impl(std::vector<SurfelBoxData> local_boxes,
+                amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping,
                 amrex::Geometry const& geometry, bool collect_loads)
-      : local_boxes(std::move(local)), geometry(geometry),
+      : geometry(geometry),
         gather_plan(BuildSurfelGatherPlan(local_boxes, boxes, mapping)),
         gather_workspace(gather_plan), collect_loads(collect_loads) {
     CheckEvenSlotGuard(local_boxes, boxes, geometry);
@@ -132,7 +133,6 @@ struct SurfelCorrection::Impl {
                                                    collect_loads);
   }
 
-  std::vector<SurfelBoxData> local_boxes;
   amrex::Geometry geometry;
   SurfelGatherPlan gather_plan;
   SurfelGatherWorkspace gather_workspace;
