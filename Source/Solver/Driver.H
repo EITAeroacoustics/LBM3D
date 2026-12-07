@@ -48,6 +48,7 @@ public:
 
   // Run collectively once on all MPI ranks. after_step runs on every rank;
   // callbacks must enter MPI collectives in the same order on every rank.
+  // The optional correction must remain alive until Run returns.
   void Run(std::function<void(LBM3D const&)> const& after_step = {},
            PopulationStepCorrection* correction = nullptr);
   LBM3D const& Solver() const { return m_solver; }
@@ -68,6 +69,11 @@ public:
                 std::vector<amrex::BoxArray> covered_regions);
   ~RefinedDriver();
 
+  // Run collectively once. after_init runs after every level and interface
+  // is initialized, before the first coarse step. after_step runs after both
+  // child steps and restriction. Both callbacks run on every rank and must
+  // enter MPI collectives in the same order. The optional finest_correction
+  // must remain alive until Run returns.
   void Run(std::function<void(RefinedDriver const&)> const& after_step = {},
            PopulationStepCorrection* finest_correction = nullptr,
            std::function<void(RefinedDriver const&)> const& after_init = {});
