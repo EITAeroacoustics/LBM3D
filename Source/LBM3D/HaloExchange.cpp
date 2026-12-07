@@ -210,22 +210,15 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
                                      bool even) {
   auto const& boxes = f.boxArray();
   auto const& local_indices = f.IndexArray();
-  std::unordered_map<int, std::size_t> local_positions;
-  local_positions.reserve(local_indices.size());
-  for (std::size_t local_box = 0; local_box < local_indices.size();
-       ++local_box) {
-    local_positions.emplace(local_indices[local_box], local_box);
-  }
   dependencies.resize(local_indices.size());
   std::vector<BoxList> remote_producers(local_indices.size());
 
   auto const& outgoing = even ? plan.send : plan.recv;
   for (auto const& segment : outgoing) {
     int const box_index = even ? segment.tag.srcIndex : segment.tag.dstIndex;
-    auto const local = local_positions.find(box_index);
-    if (local == local_positions.end()) {
-      continue;
-    }
+    int const local_box = f.localindex(box_index);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        local_box >= 0, "AA halo producer must belong to the local rank.");
     Box cells = segment.box;
     if (even) {
       for (int d = 0; d < 3; ++d) {
@@ -240,7 +233,7 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         boxes[box_index].contains(cells),
         "AA halo producer must lie in its valid FAB.");
-    remote_producers[local->second].push_back(cells);
+    remote_producers[local_box].push_back(cells);
   }
 
   for (std::size_t local_box = 0; local_box < local_indices.size();
