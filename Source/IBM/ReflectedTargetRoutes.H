@@ -54,10 +54,9 @@ private:
   std::vector<int> m_receive_offsets;
   std::vector<int> m_send_counts;
   std::vector<int> m_receive_counts;
-  std::vector<int> m_sorted_indices;
+  std::vector<int> m_unsorted_to_sorted;
   std::vector<double> m_send_masses;
   std::vector<double> m_receive_masses;
-  std::vector<double> m_unsorted_masses;
   std::vector<double> m_target_masses;
 };
 

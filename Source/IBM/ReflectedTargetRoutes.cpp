@@ -167,21 +167,24 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
       m_target_routes.push_back(receive_routes[index]);
     }
   }
-  m_sorted_indices.resize(m_target_routes.size());
-  std::iota(m_sorted_indices.begin(), m_sorted_indices.end(), 0);
-  std::sort(m_sorted_indices.begin(), m_sorted_indices.end(),
+  std::vector<int> sorted_indices(m_target_routes.size());
+  std::iota(sorted_indices.begin(), sorted_indices.end(), 0);
+  std::sort(sorted_indices.begin(), sorted_indices.end(),
             [&](int left, int right) {
               return Before(m_target_routes[left], m_target_routes[right]);
             });
   std::vector<ReflectedTargetRoute> sorted;
   sorted.reserve(m_target_routes.size());
-  for (int index : m_sorted_indices) {
+  m_unsorted_to_sorted.resize(m_target_routes.size());
+  for (std::size_t sorted_index = 0; sorted_index < sorted_indices.size();
+       ++sorted_index) {
+    int const index = sorted_indices[sorted_index];
+    m_unsorted_to_sorted[index] = static_cast<int>(sorted_index);
     sorted.push_back(m_target_routes[index]);
   }
   m_target_routes = std::move(sorted);
   m_send_masses.resize(m_send_indices.size());
   m_receive_masses.resize(m_receive_offsets.back());
-  m_unsorted_masses.resize(m_target_routes.size());
   m_target_masses.resize(m_target_routes.size());
   m_send_counts = MpiCounts(m_send_offsets, 1);
   m_receive_counts = MpiCounts(m_receive_offsets, 1);
@@ -203,13 +206,10 @@ ReflectedTargetRoutes::Route(double const* source_masses,
                                amrex::ParallelDescriptor::Communicator()));
   std::size_t position = 0;
   for (int index : m_local_indices) {
-    m_unsorted_masses[position++] = source_masses[index];
+    m_target_masses[m_unsorted_to_sorted[position++]] = source_masses[index];
   }
   for (double mass : m_receive_masses) {
-    m_unsorted_masses[position++] = mass;
-  }
-  for (std::size_t index = 0; index < m_sorted_indices.size(); ++index) {
-    m_target_masses[index] = m_unsorted_masses[m_sorted_indices[index]];
+    m_target_masses[m_unsorted_to_sorted[position++]] = mass;
   }
   return m_target_masses;
 }

@@ -34,9 +34,6 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   std::map<std::pair<int, int>, int> implicit_indices;
   std::map<int, std::vector<SlotJob>> by_box;
   for (auto const& row : rows.Rows()) {
-    if (row.target_volume == 0.0) {
-      continue;
-    }
     amrex::IntVect const slot(
         AMREX_D_DECL(row.slot_cell[0], row.slot_cell[1], row.slot_cell[2]));
     auto const intersections = boxes.intersections(amrex::Box(slot, slot));
