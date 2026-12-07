@@ -1,5 +1,5 @@
-#ifndef LBM3D_BODY_FORCE_H_
-#define LBM3D_BODY_FORCE_H_
+#ifndef LBM3D_FORCING_H_
+#define LBM3D_FORCING_H_
 
 #include <AMReX_GpuContainers.H>
 #include <AMReX_GpuQualifiers.H>

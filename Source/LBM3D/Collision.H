@@ -4,7 +4,7 @@
 #include <AMReX_GpuContainers.H>
 #include <AMReX_GpuQualifiers.H>
 
-#include "BodyForce.H"
+#include "Forcing.H"
 #include "Equilibrium.H"
 #include "Moments.H"
 

@@ -4,7 +4,7 @@
 #include <AMReX_Array4.H>
 #include <AMReX_GpuContainers.H>
 
-#include "BodyForce.H"
+#include "Forcing.H"
 #include "Collision.H"
 #include "Distribution.H"
 #include "Moments.H"

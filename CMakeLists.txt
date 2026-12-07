@@ -154,7 +154,7 @@ install(FILES
     Source/Solver/Driver.H
     Source/Solver/CompositeMetrics.H
     Source/Solver/SolverParameters.H
-    Source/LBM3D/BodyForce.H
+    Source/LBM3D/Forcing.H
     Source/LBM3D/Collision.H
     Source/LBM3D/Distribution.H
     Source/LBM3D/Equilibrium.H

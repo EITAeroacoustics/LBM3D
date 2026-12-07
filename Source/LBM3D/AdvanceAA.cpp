@@ -11,7 +11,7 @@
 #include <AMReX_GpuDevice.H>
 #include <AMReX_MFIter.H>
 
-#include <BodyForce.H>
+#include "Forcing.H"
 #include <D3Q19.H>
 #include <Equilibrium.H>
 #include <Moments.H>
