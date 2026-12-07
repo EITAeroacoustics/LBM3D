@@ -1,5 +1,6 @@
 #include "ReflectedTargetRows.H"
 
+#include "MpiOffsets.H"
 #include "SurfelGrid.H"
 
 #include <D3Q19.H>
@@ -97,14 +98,13 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
     send_values.insert(send_values.end(), part.begin(), part.end());
   }
   std::vector<T> receive_values(receive_offsets.back());
-  std::vector<int> send_bytes(ranks), send_positions(ranks);
-  std::vector<int> receive_bytes(ranks), receive_positions(ranks);
-  for (int rank = 0; rank < ranks; ++rank) {
-    send_bytes[rank] = send_counts[rank] * sizeof(T);
-    send_positions[rank] = send_offsets[rank] * sizeof(T);
-    receive_bytes[rank] = receive_counts[rank] * sizeof(T);
-    receive_positions[rank] = receive_offsets[rank] * sizeof(T);
-  }
+  int const record_bytes = sizeof(T);
+  auto const send_bytes = detail::MpiCounts(send_offsets, record_bytes);
+  auto const send_positions =
+      detail::MpiDisplacements(send_offsets, record_bytes);
+  auto const receive_bytes = detail::MpiCounts(receive_offsets, record_bytes);
+  auto const receive_positions =
+      detail::MpiDisplacements(receive_offsets, record_bytes);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_bytes.data(),
                                send_positions.data(), MPI_BYTE,
                                receive_values.data(), receive_bytes.data(),
