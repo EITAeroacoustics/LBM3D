@@ -20,6 +20,14 @@ FixedHierarchyDriver::FixedHierarchyDriver(
           definitions.size() == layouts.size(),
       "A refined run requires matching level definitions, geometry and "
       "layout for at least two levels.");
+  auto const& base_boxes = layouts.front().boxes;
+  auto const& base_domain = geometries.front().Domain();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !base_boxes.empty() && base_boxes.isDisjoint() &&
+          base_boxes.minimalBox() == base_domain &&
+          base_boxes.numPts() == base_domain.numPts(),
+      "FixedHierarchyDriver requires level 0 grid boxes covering the "
+      "complete geometry domain; only refined levels may be partial.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       definitions.size() <= 31, "Too many refined levels for int step counts.");
   std::int64_t const fine_steps_per_coarse = std::int64_t{1}

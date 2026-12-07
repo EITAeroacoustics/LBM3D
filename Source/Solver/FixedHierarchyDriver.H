@@ -15,7 +15,8 @@ namespace lbm3d {
 
 class CoarseFineBoundary;
 
-// Owns a fixed hierarchy. Each child performs two steps per parent step.
+// Owns a fixed hierarchy with a complete level 0 domain. Each child performs
+// two steps per parent step and may cover only part of its parent.
 class FixedHierarchyDriver {
 public:
   // Child coverage is derived from each finer level's boxes at ratio 2:1.

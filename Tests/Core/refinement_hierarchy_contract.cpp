@@ -97,9 +97,11 @@ int main(int argc, char* argv[]) {
     bool stream_field = false;
     bool stream_macro = false;
     bool measure_timing = false;
+    bool reject_partial_base = false;
     amrex::ParmParse("test").query("stream_field", stream_field);
     amrex::ParmParse("test").query("stream_macro", stream_macro);
     amrex::ParmParse("test").query("measure_timing", measure_timing);
+    amrex::ParmParse("test").query("reject_partial_base", reject_partial_base);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !measure_timing || steps == 60,
         "Hierarchy timing requires 10 warmup and 50 measured coarse steps.");
@@ -153,6 +155,13 @@ int main(int argc, char* argv[]) {
       }
     }
     auto const initial = InitialMoments(macros, geometries, covered_regions);
+    if (reject_partial_base) {
+      amrex::Box partial = layouts.front().boxes.minimalBox();
+      partial.setBig(0, partial.smallEnd(0) + partial.length(0) / 2 - 1);
+      amrex::BoxArray partial_boxes(partial);
+      layouts.front() = {partial_boxes,
+                         amrex::DistributionMapping(partial_boxes), false};
+    }
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
                                        std::move(geometries), mesh_info,
                                        std::move(layouts));

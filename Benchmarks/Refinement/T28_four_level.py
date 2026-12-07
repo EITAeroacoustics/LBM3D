@@ -635,6 +635,31 @@ def main() -> None:
             )
             save()
 
+            partial_base_log = args.run_root / "partial-base-rejection.log"
+            partial_base_code, partial_base_text = run_plain(
+                contract_command(
+                    packages["uniform"], 0, 1, ["test.reject_partial_base=1"]
+                ),
+                gpu_map(1),
+                partial_base_log,
+                args.timeout,
+            )
+            partial_base_passed = (
+                partial_base_code != 0
+                and (
+                    "FixedHierarchyDriver requires level 0 grid boxes covering "
+                    "the complete geometry domain"
+                )
+                in partial_base_text
+            )
+            report["package"]["partial_base_rejection"] = {
+                "passed": partial_base_passed,
+                "log": str(partial_base_log),
+            }
+            save()
+            if not partial_base_passed:
+                raise RuntimeError("Fixed hierarchy accepted a partial base domain")
+
             for name in ("uniform", "near_parent"):
                 for ranks in (1, 2, 4):
                     key = f"{name}:rank{ranks}"
