@@ -72,7 +72,7 @@ if (package.has_surfels) {
 
 前处理后端、阶段计时、写盘和内存试验保存在 [RefinedSphere3D 测试记录](../Benchmarks/RefinedSphere3D/README.md)及同目录的 JSON 记录中。历史单节点对照确定当前采用 MPI+OpenMP CPU 前处理；多节点共享文件系统和更大几何规模仍需验收。
 
-`Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；单层网格块须填满 `Geometry.Domain()`，构造时即检查覆盖，避免不完整的单层布局触发初态生成或分布函数分配。`FixedHierarchyDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步；L0 须填满计算域，细层可只覆盖部分区域。分层 Driver 构造时检查无体积力、相邻层 2:1 时间步、完整八子格覆盖和父层两格守护，使错误布局在设备分配前失败。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `FixedHierarchyDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时读取宏观场并调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，在初始化回调中按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
+`Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；单层网格块须填满 `Geometry.Domain()`，构造时即检查覆盖，避免不完整的单层布局触发初态生成或分布函数分配。`FixedHierarchyDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步；L0 须填满计算域，细层可只覆盖部分区域。分层 Driver 构造时检查无体积力、相邻层 2:1 时间步、完整八子格覆盖和父层两格守护，并要求细层 `Geometry.Domain()` 等于父层索引域的 2:1 加密，物理边界与周期性逐轴一致，使错位布局在设备分配前失败；直接构造 `CoarseFineBoundary` 也执行同一几何检查。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `FixedHierarchyDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时读取宏观场并调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，在初始化回调中按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 
 `Moments` 是碰撞与诊断使用的核心内部值类型。独立案例的 `InitialStateWriter::Fill()` 回调只需返回具有 `rho`、`ux`、`uy`、`uz` 字段的宏观状态；[安装包单层示例](../Tests/PackageConsumer/main.cpp)展示了这一接口。
 

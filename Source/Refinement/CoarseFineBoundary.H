@@ -4,6 +4,7 @@
 #include <Distribution.H>
 
 #include <AMReX_BoxArray.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_iMultiFab.H>
 
@@ -22,6 +23,10 @@ class LBM3D;
 // coarse snapshot has two ghost cells for directional donor reads.
 class CoarseFineBoundary {
 public:
+  // Both levels describe the same physical domain; fine indices refine the
+  // parent domain by 2 in every direction.
+  static void ValidateGeometry(amrex::Geometry const& parent,
+                               amrex::Geometry const& fine);
   // Check fixed child coverage and the two-cell parent guard before a level
   // allocates its distribution. The constructor applies the same check for
   // callers that build an interface directly.

@@ -660,31 +660,43 @@ def main() -> None:
             if not partial_base_passed:
                 raise RuntimeError("Fixed hierarchy accepted a partial base domain")
 
-            for option, expected in (
+            for label, option, expected in (
                 (
                     "reject_refined_force",
+                    "reject_refined_force=1",
                     "FixedHierarchyDriver requires zero uniform body force",
                 ),
                 (
                     "reject_child_guard",
+                    "reject_child_guard=1",
                     "Fine coverage requires two valid parent cells",
                 ),
+                (
+                    "reject_geometry_index",
+                    "reject_geometry=index",
+                    "Fixed 2:1 refinement requires the fine index domain",
+                ),
+                (
+                    "reject_geometry_bounds",
+                    "reject_geometry=bounds",
+                    "Fixed 2:1 refinement requires the fine index domain",
+                ),
             ):
-                log_path = args.run_root / f"{option}.log"
+                log_path = args.run_root / f"{label}.log"
                 code, log = run_plain(
-                    contract_command(packages["uniform"], 0, 1, [f"test.{option}=1"]),
+                    contract_command(packages["uniform"], 0, 1, [f"test.{option}"]),
                     gpu_map(1),
                     log_path,
                     args.timeout,
                 )
                 passed = code != 0 and expected in log and "LBM_STORAGE" not in log
-                report["package"][option] = {
+                report["package"][label] = {
                     "passed": passed,
                     "log": str(log_path),
                 }
                 save()
                 if not passed:
-                    raise RuntimeError(f"Fixed hierarchy did not reject {option}")
+                    raise RuntimeError(f"Fixed hierarchy did not reject {label}")
 
             for name in ("uniform", "near_parent"):
                 for ranks in (1, 2, 4):

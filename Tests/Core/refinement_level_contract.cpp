@@ -78,6 +78,29 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("package").get("path", directory);
     auto const package = lbm3d::ReadCasePackage(directory);
     AMREX_ALWAYS_ASSERT(package.refined_levels.size() == 1);
+    std::string invalid_geometry;
+    amrex::ParmParse("test").query("invalid_geometry", invalid_geometry);
+    if (!invalid_geometry.empty()) {
+      auto const parent = lbm3d::CaseGeometry(package);
+      auto const fine = lbm3d::LevelGeometry(package, 1);
+      auto fine_domain = fine.Domain();
+      auto prob_lo = package.prob_lo;
+      amrex::Array<int, 3> periodic{};
+      for (int axis = 0; axis < 3; ++axis) {
+        periodic[axis] = fine.isPeriodic(axis);
+      }
+      if (invalid_geometry == "index") {
+        fine_domain.shift(0, 1);
+      } else if (invalid_geometry == "bounds") {
+        prob_lo[0] += 0.5 * fine.CellSize(0);
+      } else {
+        amrex::Abort("Unknown refinement geometry test probe.");
+      }
+      amrex::Geometry const invalid_fine(
+          fine_domain, amrex::RealBox(prob_lo, package.prob_hi), 0, periodic);
+      lbm3d::CoarseFineBoundary::ValidateGeometry(parent, invalid_fine);
+      amrex::Abort("Invalid refinement geometry was accepted.");
+    }
     auto const& fine_level = package.refined_levels.front();
     bool uniform = true;
     amrex::ParmParse("test").query("uniform", uniform);

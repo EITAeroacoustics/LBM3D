@@ -71,6 +71,24 @@ void FillCoverageMask(iMultiFab& mask, BoxArray const& included,
 
 } // namespace
 
+void CoarseFineBoundary::ValidateGeometry(Geometry const& parent,
+                                          Geometry const& fine) {
+  Box expected_fine_domain = parent.Domain();
+  expected_fine_domain.refine(2);
+  bool same_physical_domain = true;
+  for (int axis = 0; axis < 3; ++axis) {
+    same_physical_domain = same_physical_domain &&
+                           parent.ProbLo(axis) == fine.ProbLo(axis) &&
+                           parent.ProbHi(axis) == fine.ProbHi(axis) &&
+                           parent.isPeriodic(axis) == fine.isPeriodic(axis);
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      fine.Domain() == expected_fine_domain && same_physical_domain,
+      "Fixed 2:1 refinement requires the fine index domain to refine the "
+      "parent domain and both levels to share physical bounds and "
+      "periodicity.");
+}
+
 void CoarseFineBoundary::ValidateLayout(BoxArray const& parent_boxes,
                                         BoxArray const& fine_boxes,
                                         BoxArray const& coarse_covered) {
@@ -107,6 +125,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
           !fine.m_has_body_force,
       "CoarseFineBoundary requires initialized, unforced, aligned 2:1 AA "
       "levels with complete eight-cell fine children.");
+  ValidateGeometry(coarse.m_geometry, fine.m_geometry);
   ValidateLayout(parent_boxes, fine_boxes, coarse_covered);
   // Build a disjoint, one-parent-cell shell around every covered component.
   // It includes internal interfaces around coarse islands inside fine shells.

@@ -49,6 +49,8 @@ FixedHierarchyDriver::FixedHierarchyDriver(
       "max_step would overflow the finest-level int step count.");
   m_covered_regions.reserve(layouts.size() - 1);
   for (std::size_t level = 1; level < layouts.size(); ++level) {
+    CoarseFineBoundary::ValidateGeometry(geometries[level - 1],
+                                         geometries[level]);
     auto covered = layouts[level].boxes;
     covered.coarsen(2);
     CoarseFineBoundary::ValidateLayout(layouts[level - 1].boxes,

@@ -101,6 +101,7 @@ int main(int argc, char* argv[]) {
     bool reject_partial_base = false;
     bool reject_refined_force = false;
     bool reject_child_guard = false;
+    std::string reject_geometry;
     amrex::ParmParse("test").query("stream_field", stream_field);
     amrex::ParmParse("test").query("stream_macro", stream_macro);
     amrex::ParmParse("test").query("measure_timing", measure_timing);
@@ -108,6 +109,7 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("test").query("reject_refined_force",
                                    reject_refined_force);
     amrex::ParmParse("test").query("reject_child_guard", reject_child_guard);
+    amrex::ParmParse("test").query("reject_geometry", reject_geometry);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !measure_timing || steps == 60,
         "Hierarchy timing requires 10 warmup and 50 measured coarse steps.");
@@ -172,6 +174,23 @@ int main(int argc, char* argv[]) {
       int const shift = geometries[1].Domain().smallEnd(0) -
                         child_boxes.minimalBox().smallEnd(0);
       child_boxes.shift(0, shift);
+    }
+    if (!reject_geometry.empty()) {
+      auto fine_domain = geometries[1].Domain();
+      auto prob_lo = package.prob_lo;
+      amrex::Array<int, 3> periodic{};
+      for (int axis = 0; axis < 3; ++axis) {
+        periodic[axis] = geometries[1].isPeriodic(axis);
+      }
+      if (reject_geometry == "index") {
+        fine_domain.shift(0, 1);
+      } else if (reject_geometry == "bounds") {
+        prob_lo[0] += 0.5 * geometries[1].CellSize(0);
+      } else {
+        amrex::Abort("Unknown hierarchy geometry test probe.");
+      }
+      geometries[1] = amrex::Geometry(
+          fine_domain, amrex::RealBox(prob_lo, package.prob_hi), 0, periodic);
     }
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
                                        std::move(geometries),

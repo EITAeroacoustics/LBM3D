@@ -614,6 +614,36 @@ def main() -> None:
                         "log": str(missing_snapshot_log),
                     }
                     save()
+                    for probe in ("index", "bounds"):
+                        geometry_log = args.run_root / f"invalid-geometry-{probe}.log"
+                        code, log = run_plain(
+                            [
+                                args.mpirun,
+                                "-np",
+                                "1",
+                                "python3",
+                                str(RANK_WRAPPER),
+                                str(contract),
+                                str(inputs),
+                                f"test.invalid_geometry={probe}",
+                            ],
+                            "0",
+                            geometry_log,
+                            args.timeout,
+                        )
+                        if (
+                            code == 0
+                            or "Fixed 2:1 refinement requires the fine index domain"
+                            not in log
+                        ):
+                            raise RuntimeError(
+                                f"Invalid refinement {probe} geometry was not rejected"
+                            )
+                        report["cases"][f"invalid_geometry:{probe}"] = {
+                            "passed": True,
+                            "log": str(geometry_log),
+                        }
+                        save()
                 expected_cells = 2 * cells**3
                 expected_bytes = expected_cells * 19 * args.population_bytes
                 for steps in steps_to_check:
