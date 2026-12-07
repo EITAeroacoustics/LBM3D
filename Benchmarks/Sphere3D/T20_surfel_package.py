@@ -153,6 +153,51 @@ def main() -> None:
                 f"remapped_remote={remapped_remote}"
             )
 
+    # A complete final overlap record does not require a trailing newline.
+    active_box = next(
+        path
+        for path in box_files
+        if int(path.read_text().splitlines()[0].split()[3]) > 0
+    )
+    complete_box = active_box.read_bytes()
+    if not complete_box.endswith(b"\n"):
+        raise ValueError("Surfel writer omitted the final newline")
+    active_box.write_bytes(complete_box[:-1])
+    try:
+        output = run(
+            1,
+            args.inspector,
+            [f"package.path={package}", "amrex.the_arena_init_size=0"],
+            gpu_inspector=True,
+        )
+        match = SUMMARY.search(output)
+        if match is None or match.group(2, 3, 4, 5, 6, 9, 10, 11, 12) != reference:
+            raise ValueError("Surfel box without trailing newline changed its data")
+    finally:
+        active_box.write_bytes(complete_box)
+
+    header, records = complete_box.split(b"\n", 1)
+    header_fields = header.split()
+    header_fields[2] = b"1000000000000"
+    active_box.write_bytes(b" ".join(header_fields) + b"\n" + records)
+    try:
+        try:
+            run(
+                1,
+                args.inspector,
+                [f"package.path={package}", "amrex.the_arena_init_size=0"],
+                gpu_inspector=True,
+            )
+        except RuntimeError as error:
+            if "Surfel fluid-cell record" not in str(error) or str(
+                active_box
+            ) not in str(error):
+                raise
+        else:
+            raise ValueError("Oversized Surfel fluid-cell count was accepted")
+    finally:
+        active_box.write_bytes(complete_box)
+
     missing_box = box_files[0]
     renamed_box = missing_box.with_suffix(".missing")
     missing_box.rename(renamed_box)

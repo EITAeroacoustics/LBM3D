@@ -85,7 +85,8 @@ BoxCounts ReadHeader(std::istream& input, int expected_box,
   BoxCounts counts;
   input >> version >> box_id >> counts.fluid >> counts.directions;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      input.good() && version == surfel_version && box_id == expected_box,
+      static_cast<bool>(input) && version == surfel_version &&
+          box_id == expected_box,
       "Surfel box file has an invalid header: " + path);
   return counts;
 }
@@ -103,8 +104,8 @@ std::vector<SurfelFluidCellData> ReadFluidCells(std::istream& input,
     for (double& coordinate : fluid.centroid) {
       input >> coordinate;
     }
-    bool valid =
-        input.good() && std::isfinite(fluid.volume) && fluid.volume >= 0.0;
+    bool valid = static_cast<bool>(input) && std::isfinite(fluid.volume) &&
+                 fluid.volume >= 0.0;
     for (double coordinate : fluid.centroid) {
       valid = valid && std::isfinite(coordinate);
     }
@@ -140,7 +141,7 @@ SurfelBoxData ReadBox(std::string const& path, int expected_box) {
     }
     input >> direction.area >> support_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        input.good() && direction.incoming_direction > 0 &&
+        static_cast<bool>(input) && direction.incoming_direction > 0 &&
             direction.incoming_direction < 19 &&
             std::isfinite(direction.area) && direction.area > 0.0 &&
             support_count > 0 && support_count <= 4,
@@ -163,8 +164,8 @@ SurfelBoxData ReadBox(std::string const& path, int expected_box) {
       for (double& coordinate : overlap.centroid) {
         input >> coordinate;
       }
-      bool valid =
-          input.good() && std::isfinite(overlap.volume) && overlap.volume > 0.0;
+      bool valid = static_cast<bool>(input) && std::isfinite(overlap.volume) &&
+                   overlap.volume > 0.0;
       for (double coordinate : overlap.centroid) {
         valid = valid && std::isfinite(coordinate);
       }
