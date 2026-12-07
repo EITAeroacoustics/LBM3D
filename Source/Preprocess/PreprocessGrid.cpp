@@ -35,7 +35,9 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         magic == "LBM3D_REFINEMENT_LAYOUT_V1" && level_count == n_levels &&
             box_count > 0,
-        "Sparse layout must declare the configured level count and boxes.");
+        ("Sparse layout " + path +
+         " must declare the configured level count and boxes.")
+            .c_str());
     for (int index = 0; index < box_count; ++index) {
       int level = -1;
       int lo[3]{};
@@ -44,7 +46,9 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && level >= 0 && level < n_levels && lo[0] < hi[0] &&
               lo[1] < hi[1] && lo[2] < hi[2],
-          "Sparse layout has an invalid half-open box record.");
+          ("Sparse layout " + path + " record " + std::to_string(index + 1) +
+           " has an invalid half-open box.")
+              .c_str());
       listed[level].emplace_back(
           amrex::IntVect(AMREX_D_DECL(lo[0], lo[1], lo[2])),
           amrex::IntVect(AMREX_D_DECL(hi[0] - 1, hi[1] - 1, hi[2] - 1)));
