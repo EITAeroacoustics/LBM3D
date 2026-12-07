@@ -69,6 +69,36 @@ bool IsReflectedVersion(std::string const& version) {
   return version == case_version_v13 || version == case_version_v14;
 }
 
+void ValidateRefinedChildGeometry(Box const& coarse_region,
+                                  BoxArray const& boxes,
+                                  Box const& parent_region,
+                                  BoxArray const& parent_boxes,
+                                  bool sparse_layout) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      coarse_region.ok() && case_io::detail::CanRefineByTwo(coarse_region) &&
+          amrex::grow(parent_region, -2).contains(coarse_region),
+      "Refined region must fit integer index and point-count ranges and "
+      "stay two cells inside its parent patch.");
+  Box const child_region = amrex::refine(coarse_region, 2);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !boxes.empty() && boxes.isDisjoint() &&
+          boxes.minimalBox() == child_region &&
+          (sparse_layout || boxes.numPts() == child_region.numPts()),
+      "Refined child boxes must be disjoint and match the declared bounds.");
+  for (int index = 0; index < boxes.size(); ++index) {
+    Box const& box = boxes[index];
+    for (int d = 0; d < 3; ++d) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          box.smallEnd(d) % 2 == 0 && box.bigEnd(d) % 2 != 0,
+          "Refined child boxes must align with complete parent cells.");
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !sparse_layout ||
+            parent_boxes.contains(amrex::grow(amrex::coarsen(box, 2), 2), true),
+        "Sparse child box needs two valid parent cells on every side.");
+  }
+}
+
 bool HasSponge(BoundaryConditions const& boundary) {
   return boundary.inlet_sponge_width_cells > 0 ||
          boundary.outlet_sponge_width_cells > 0;
@@ -448,33 +478,9 @@ void WriteRefinedCasePackage(
   Box parent_region = coarse_geometry.Domain();
   BoxArray parent_boxes = coarse_boxes;
   for (auto const& child : refined_levels) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        child.coarse_region.ok() &&
-            case_io::detail::CanRefineByTwo(child.coarse_region) &&
-            amrex::grow(parent_region, -2).contains(child.coarse_region),
-        "Each refined region must fit integer index and point-count "
-        "ranges and stay two cells inside its parent patch.");
-    Box const child_region = amrex::refine(child.coarse_region, 2);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !child.boxes.empty() && child.boxes.isDisjoint() &&
-            child.boxes.minimalBox() == child_region &&
-            (sparse_layout || child.boxes.numPts() == child_region.numPts()),
-        "Refined child layout must be disjoint and match its declared bounds.");
-    for (int index = 0; index < child.boxes.size(); ++index) {
-      Box const parent_box = amrex::coarsen(child.boxes[index], 2);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !sparse_layout ||
-              parent_boxes.contains(amrex::grow(parent_box, 2), true),
-          "Sparse child box needs two valid parent cells on every side.");
-      for (int d = 0; d < 3; ++d) {
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            child.boxes[index].smallEnd(d) % 2 == 0 &&
-                child.boxes[index].bigEnd(d) % 2 != 0,
-            "Refined child boxes must align with complete parent-cell "
-            "volumes.");
-      }
-    }
-    parent_region = child_region;
+    ValidateRefinedChildGeometry(child.coarse_region, child.boxes,
+                                 parent_region, parent_boxes, sparse_layout);
+    parent_region = child.boxes.minimalBox();
     parent_boxes = child.boxes;
   }
 
@@ -811,33 +817,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         }
       }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !input.fail() && child.ratio == 2 && child.coarse_region.ok() &&
-              case_io::detail::CanRefineByTwo(child.coarse_region) &&
-              amrex::grow(parent_region, -2).contains(child.coarse_region),
-          "Refined region exceeds AMReX index or point-count range or "
-          "its parent patch.");
-      Box const child_region = amrex::refine(child.coarse_region, 2);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !child.boxes.empty() && child.boxes.isDisjoint() &&
-              child.boxes.minimalBox() == child_region &&
-              (sparse_layout || child.boxes.numPts() == child_region.numPts()),
-          "Case package has an invalid nested 2:1 refined region.");
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !sparse_layout || child.coarse_region ==
-                                amrex::coarsen(child.boxes, 2).minimalBox(),
-          "Sparse child bounds must match its actual boxes.");
-      for (int index = 0; index < child.boxes.size(); ++index) {
-        Box const& box = child.boxes[index];
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            !sparse_layout || parent_boxes.contains(
-                                  amrex::grow(amrex::coarsen(box, 2), 2), true),
-            "Sparse child box needs two valid parent cells on every side.");
-        for (int d = 0; d < 3; ++d) {
-          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-              box.smallEnd(d) % 2 == 0 && box.bigEnd(d) % 2 != 0,
-              "Refined boxes must align with parent-cell boundaries.");
-        }
-      }
+          !input.fail() && child.ratio == 2,
+          "Case package has an incomplete or unsupported refined level.");
+      ValidateRefinedChildGeometry(child.coarse_region, child.boxes,
+                                   parent_region, parent_boxes, sparse_layout);
       parent_region = child.boxes.minimalBox();
       parent_boxes = child.boxes;
     }
