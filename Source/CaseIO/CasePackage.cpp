@@ -671,12 +671,14 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !(input >> extra), "Case package Complete has extra records.");
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+  bool const supported_marker =
       marker == case_version_v4 || marker == case_version_v6 ||
-          marker == case_version_v7 || marker == case_version_v8 ||
-          marker == case_version_v10 || marker == case_version_v11 ||
-          marker == case_version_v12 || marker == case_version_v13 ||
-          marker == case_version_v14,
+      marker == case_version_v7 || marker == case_version_v8 ||
+      marker == case_version_v10 || marker == case_version_v11 ||
+      marker == case_version_v12 || marker == case_version_v13 ||
+      marker == case_version_v14;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      supported_marker,
       "Case package Complete is empty or has an unsupported version: " +
           directory + "/Complete; regenerate the package.");
   Vector<char> buffer;

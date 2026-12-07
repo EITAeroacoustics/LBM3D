@@ -47,29 +47,32 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "periodic y/z; geometry.is_periodic must match.");
   }
   if (open_x) {
+    auto const& velocity = m_boundary.inlet_velocity;
+    bool const finite_velocity = std::isfinite(velocity[0]) &&
+                                 std::isfinite(velocity[1]) &&
+                                 std::isfinite(velocity[2]);
+    bool const valid_open_values =
+        finite_velocity &&
+        (velocity[0] * velocity[0] + velocity[1] * velocity[1] +
+             velocity[2] * velocity[2] <
+         0.09) &&
+        std::isfinite(m_boundary.outlet_density) &&
+        m_boundary.outlet_density > 0.0;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::isfinite(m_boundary.inlet_velocity[0]) &&
-            std::isfinite(m_boundary.inlet_velocity[1]) &&
-            std::isfinite(m_boundary.inlet_velocity[2]) &&
-            m_boundary.inlet_velocity[0] * m_boundary.inlet_velocity[0] +
-                    m_boundary.inlet_velocity[1] *
-                        m_boundary.inlet_velocity[1] +
-                    m_boundary.inlet_velocity[2] *
-                        m_boundary.inlet_velocity[2] <
-                0.09 &&
-            std::isfinite(m_boundary.outlet_density) &&
-            m_boundary.outlet_density > 0.0,
+        valid_open_values,
         "Open-boundary inlet velocity and outlet density must be finite, with "
         "|u|<0.3 and rho>0.");
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+  bool const valid_sponge_width =
       m_boundary.inlet_sponge_width_cells >= 0 &&
-          m_boundary.outlet_sponge_width_cells >= 0 &&
-          (open_x || (m_boundary.inlet_sponge_width_cells == 0 &&
-                      m_boundary.outlet_sponge_width_cells == 0)) &&
-          std::int64_t{m_boundary.inlet_sponge_width_cells} +
-                  m_boundary.outlet_sponge_width_cells <
-              m_geometry.Domain().length(0),
+      m_boundary.outlet_sponge_width_cells >= 0 &&
+      (open_x || (m_boundary.inlet_sponge_width_cells == 0 &&
+                  m_boundary.outlet_sponge_width_cells == 0)) &&
+      std::int64_t{m_boundary.inlet_sponge_width_cells} +
+              m_boundary.outlet_sponge_width_cells <
+          m_geometry.Domain().length(0);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      valid_sponge_width,
       "Open-boundary sponge widths must be nonnegative and fit the "
       "streamwise domain.");
   auto const cell_size = m_geometry.CellSizeArray();
