@@ -426,7 +426,9 @@ void HaloExchange::Finish(int interior_stream_count) {
                        : HaloOperation::ForwardLocal,
                reverse ? false : m_plan.serial_local);
   Gpu::streamSynchronizeAll();
-  // Local and remote AA destinations may overlap; unpack after local copies.
+  // Forward FillBoundary tags do not establish that local and remote ghost
+  // targets are disjoint. Reverse targets are checked in CheckReverseTargets,
+  // but both phases use the same ordered completion path.
   Gpu::Device::setStreamIndex(receive_stream);
   CopySegments(
       incoming_segments, incoming_tags,
