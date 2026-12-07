@@ -168,7 +168,7 @@ python3 Tests/Core/T13_wall_boundary.py \
 
 配置案例时须同时提供 LBM3D 安装位置和构建求解器时使用的 AMReX。安装包导出公开头文件、求解器与案例包静态库，以及求解器当前构建的分布函数存储精度编译定义；不包含输入解析适配层与 TGV 案例。包配置会拒绝精度或后端不匹配的 AMReX。
 
-`Tests/PackageConsumer` 是源码树外的最小求解器案例及前处理案例，并在两种后端下分别链接导出的 `LBM3D::caseio`。安装后单独配置、构建并运行：
+`Tests/PackageConsumer` 是源码树外的最小求解器案例及前处理案例，并在两种后端下分别链接导出的 `LBM3D::caseio`。求解器样例显式传入单块 `GridLayout`，多 rank 运行时可检查没有本地网格块的进程。安装后单独配置、构建并运行：
 
 ```sh
 cmake -S Tests/PackageConsumer -B /path/to/consumer-build \
