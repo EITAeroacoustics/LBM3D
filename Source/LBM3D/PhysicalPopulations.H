@@ -67,7 +67,10 @@ public:
                         amrex::Real* values) const noexcept {
     amrex::Real incoming[d3q19::ndir];
     ReadCell(stored, i, j, k, incoming);
-    Moments const moments = MomentsFrom(incoming);
+    Moments moments = ComputeMoments(incoming, m_cx, m_cy, m_cz);
+    if constexpr (Forced) {
+      moments = ApplyHalfForce(moments, m_force_impulse);
+    }
     for (int q = 0; q < d3q19::ndir; ++q) {
       values[q] = PostCollisionPopulation<Forced>(
           incoming[q], m_weights[q], m_cx[q], m_cy[q], m_cz[q], moments, tau,
