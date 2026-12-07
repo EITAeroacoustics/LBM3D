@@ -88,15 +88,14 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
-    Source/Solver/CompositeMetrics.cpp
+    Source/Solver/RunControl.cpp
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AAWorkPlan.cpp
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/OpenBoundary.cpp
     Source/LBM3D/WallBoundary.cpp
-    Source/LBM3D/HaloExchange.cpp
-    Source/Refinement/CoarseFineBoundary.cpp)
+    Source/LBM3D/HaloExchange.cpp)
 add_library(LBM3D::solver ALIAS lbm3d_solver)
 set_target_properties(lbm3d_solver PROPERTIES EXPORT_NAME solver)
 target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
@@ -111,10 +110,19 @@ target_include_directories(lbm3d_solver
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
-        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 setup_target_for_cuda_compilation(lbm3d_solver)
+
+add_library(lbm3d_hierarchy STATIC
+    Source/Solver/FixedHierarchyDriver.cpp
+    Source/Solver/CompositeMetrics.cpp
+    Source/Refinement/CoarseFineBoundary.cpp)
+add_library(LBM3D::hierarchy ALIAS lbm3d_hierarchy)
+set_target_properties(lbm3d_hierarchy PROPERTIES EXPORT_NAME hierarchy)
+target_link_libraries(lbm3d_hierarchy PUBLIC lbm3d_solver)
+target_include_directories(lbm3d_hierarchy PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
+setup_target_for_cuda_compilation(lbm3d_hierarchy)
 
 add_library(lbm3d_ibm STATIC
     Source/IBM/CompositeFluidVolumeCorrection.cpp
@@ -154,7 +162,7 @@ add_executable(lbm3d
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp
     Source/Application/SurfelRunChecks.cpp)
-target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver lbm3d_ibm)
+target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
 target_include_directories(lbm3d PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_definitions(lbm3d PRIVATE
@@ -167,7 +175,7 @@ endif ()
 setup_target_for_cuda_compilation(lbm3d)
 install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-install(TARGETS lbm3d_solver lbm3d_caseio EXPORT LBM3DTargets
+install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
@@ -231,7 +239,7 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Application/StateSummary.cpp
     Source/Application/SamplePlane.cpp
     Source/Application/SamplePoints.cpp)
-target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_hierarchy)
 target_include_directories(lbm3d_final_state_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
@@ -245,14 +253,14 @@ setup_target_for_cuda_compilation(lbm3d_refinement_package_contract)
 add_executable(lbm3d_refinement_level_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_level_contract.cpp)
 target_link_libraries(lbm3d_refinement_level_contract PRIVATE
-    lbm3d_caseio lbm3d_solver)
+    lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_refinement_level_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
 setup_target_for_cuda_compilation(lbm3d_refinement_level_contract)
 
 add_executable(lbm3d_composite_force_contract EXCLUDE_FROM_ALL
     Tests/Core/composite_force_contract.cpp)
-target_link_libraries(lbm3d_composite_force_contract PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_composite_force_contract PRIVATE lbm3d_hierarchy)
 setup_target_for_cuda_compilation(lbm3d_composite_force_contract)
 
 add_executable(lbm3d_full_fine_reference_contract EXCLUDE_FROM_ALL
@@ -266,14 +274,14 @@ setup_target_for_cuda_compilation(lbm3d_full_fine_reference_contract)
 add_executable(lbm3d_refinement_hierarchy_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_hierarchy_contract.cpp)
 target_link_libraries(lbm3d_refinement_hierarchy_contract PRIVATE
-    lbm3d_caseio lbm3d_solver)
+    lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_refinement_hierarchy_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 setup_target_for_cuda_compilation(lbm3d_refinement_hierarchy_contract)
 
 add_executable(lbm3d_refinement_sparse_gap_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_sparse_gap_contract.cpp)
-target_link_libraries(lbm3d_refinement_sparse_gap_contract PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_refinement_sparse_gap_contract PRIVATE lbm3d_hierarchy)
 target_include_directories(lbm3d_refinement_sparse_gap_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
@@ -353,13 +361,13 @@ setup_target_for_cuda_compilation(lbm3d_surfel_package_contract)
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_surfel_contract.cpp)
 target_link_libraries(lbm3d_refined_surfel_contract PRIVATE
-    lbm3d_ibm lbm3d_caseio)
+    lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
 
 add_executable(lbm3d_solid_isolation_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_solid_isolation.cpp)
 target_link_libraries(lbm3d_solid_isolation_contract PRIVATE
-    lbm3d_ibm lbm3d_caseio)
+    lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
 target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)

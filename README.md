@@ -13,7 +13,7 @@ LBM3D 是面向三维低马赫流动研究的 CUDA/MPI 求解器。AMReX 管理�
 | 四层 Surfel 联合数值路径 | V11 在最细层放置球面 Surfel，组合 x-low 速度入口、x-high 固定密度出口与 y/z 周期面；V12 支持稀疏、非矩形的固定加密区域。T31 的 V11 及 T34 的 V12 已通过 0／1／2／10 粗步 × 1／2／4 rank 的四层有效区 19 分量逐字节一致与复合质量检查，T23／T24 集成回归也通过。这是短程结构与数值数据流门槛，尚不构成 Re=250／100／300 球体物理验收。[联合契约](Benchmarks/RefinedSphere3D/README.md) |
 | 单卡容量 | 2026-11-30 在 V100 32 GB、`amrex.the_arena_init_size=0` 下，`max_grid_size=64` 通过 720³，`max_grid_size=128` 通过 744³；各包含 10 步试算和 100 步持续运行。容量数值对应记录中的版本、设备与配置。[容量记录](Benchmarks/TGV3D/capacity_limits_20261130.json) |
 | 多卡扩展 | 方管强弱扩展检验覆盖 `N=128／256／512` 三档。最近一次 `N=512` 统一检验在指定工作站上得到 2／4 卡强扩展效率 93.71%／93.00%，弱扩展效率 94.85%／94.12%；只计入 10 步预热后的 50 步推进。512 档强扩展总域为 `512×1024×512`，以保证单卡基线可运行。[测试方法与各档结果](Benchmarks/SquareDuctScaling/README.md)、[512 档原始记录](Benchmarks/SquareDuctScaling/scaling_20261207_n512_both.json) |
-| 核心与案例包复用 | 已安装 `LBM3D::solver` 和 `LBM3D::caseio` 静态库，并从源码树外构建、运行独立求解器与并行前处理案例。[核心交付核查](Tests/core_validation_20261201.json)、[CaseIO 复用回归](Tests/review_fixes_validation_20261203.json) |
+| 核心与案例包复用 | CUDA 安装包提供单层 `LBM3D::solver`、固定层级 `LBM3D::hierarchy` 和 `LBM3D::caseio`；CPU 前处理安装包提供读写目标。源码树外案例已分别构建运行。[核心交付核查](Tests/core_validation_20261201.json)、[CaseIO 复用回归](Tests/review_fixes_validation_20261203.json) |
 
 ## 当前程序能力
 

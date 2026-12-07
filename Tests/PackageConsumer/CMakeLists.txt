@@ -13,7 +13,7 @@ if (TARGET LBM3D::solver)
     target_link_libraries(lbm3d_package_consumer PRIVATE LBM3D::solver)
     setup_target_for_cuda_compilation(lbm3d_package_consumer)
     add_executable(lbm3d_package_hierarchy_consumer hierarchy.cpp)
-    target_link_libraries(lbm3d_package_hierarchy_consumer PRIVATE LBM3D::solver)
+    target_link_libraries(lbm3d_package_hierarchy_consumer PRIVATE LBM3D::hierarchy)
     setup_target_for_cuda_compilation(lbm3d_package_hierarchy_consumer)
 endif ()
 
