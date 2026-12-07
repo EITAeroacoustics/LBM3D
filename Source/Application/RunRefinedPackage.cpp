@@ -76,7 +76,7 @@ void RunRefinedPackage(std::string const& directory,
         ReadRefinedTransportBoxes(directory, package, layouts.back().mapping);
     reflected_correction = std::make_unique<ibm::ReflectedTransportCorrection>(
         std::move(local_transport), local_surfels, layouts.back().boxes,
-        layouts.back().mapping, geometries.back(), load_interval > 0);
+        layouts.back().mapping, geometries.back(), load_interval == 1);
     std::vector<SurfelBoxData> finest_fluid_boxes;
     finest_fluid_boxes.reserve(local_surfels.size());
     for (auto& box : local_surfels) {
@@ -131,9 +131,6 @@ void RunRefinedPackage(std::string const& directory,
                  << " levels=" << level_count
                  << " level_cells=" << cell_counts.str()
                  << " ratio=2 nu=" << parameters.nu << '\n';
-  if (reflected_correction) {
-    reflected_correction->SetCollectLoads(load_interval == 1);
-  }
   std::function<void(FixedHierarchyDriver const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {
     observe_step = [&](FixedHierarchyDriver const&) {
