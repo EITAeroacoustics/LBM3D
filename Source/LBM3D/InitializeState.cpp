@@ -120,18 +120,13 @@ void LBM3D::InitData() {
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};
+  ValidateInitialState();
   m_initialized = true;
-  try {
-    ValidateInitialState();
-  } catch (...) {
-    m_initialized = false;
-    throw;
-  }
 }
 
 void LBM3D::ValidateInitialState() const {
   Long invalid_cells =
-      CountInvalidInitialCells(m_distribution, MakePhysicalPopulationReader());
+      CountInvalidInitialCells(m_distribution, CurrentPhysicalReader());
   ParallelDescriptor::ReduceLongSum(invalid_cells);
   if (invalid_cells != 0) {
     throw std::runtime_error(

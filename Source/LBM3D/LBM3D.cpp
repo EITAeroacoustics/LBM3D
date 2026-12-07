@@ -121,16 +121,18 @@ void LBM3D::FillCurrentHalo() {
 PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before reading its state.");
+  return CurrentPhysicalReader();
+}
+
+PhysicalPopulationReader LBM3D::CurrentPhysicalReader() const {
   return {m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
           m_cz_device.data(),      m_opposite,         (m_step % 2) != 0,
           m_force_impulse};
 }
 
 Real LBM3D::TotalMass() const {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_initialized, "LBM3D must be initialized before reading its state.");
-  auto const arrays = m_distribution.const_arrays();
   auto const physical = MakePhysicalPopulationReader();
+  auto const arrays = m_distribution.const_arrays();
   auto const local = ParReduce(
       TypeList<ReduceOpSum>{}, TypeList<Real>{}, m_distribution, IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,

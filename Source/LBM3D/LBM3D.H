@@ -60,6 +60,8 @@ private:
   friend class CoarseFineBoundary;
   void AdvanceAA(PopulationStepCorrection* correction, bool old_step_even);
   void ValidateInitialState() const;
+  // Build the reader for initial validation before publishing the state.
+  PhysicalPopulationReader CurrentPhysicalReader() const;
   void DefineState();
   // Refill ghost values after a friend modifies completed AA storage.
   void FillCurrentHalo();
