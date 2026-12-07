@@ -31,7 +31,7 @@ void CheckRouteOrder(ReflectedPopulationGpu const& gpu,
   auto const& source_routes = routes.SourceRoutes();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       gpu_routes.size() == source_routes.size(),
-      "V13 source and AA target route counts differ.");
+      "Reflected transport source and AA target route counts differ.");
   for (std::size_t index = 0; index < gpu_routes.size(); ++index) {
     auto const& gpu_route = gpu_routes[index];
     auto const& target_route = source_routes[index];
@@ -40,7 +40,7 @@ void CheckRouteOrder(ReflectedPopulationGpu const& gpu,
             gpu_route.incoming_direction == target_route.incoming_direction &&
             gpu_route.target_cell == target_route.target_cell &&
             gpu_route.outgoing_direction == target_route.outgoing_direction,
-        "V13 source and AA target route order differs.");
+        "Reflected transport source and AA target route order differs.");
   }
 }
 
@@ -158,8 +158,8 @@ void ReflectedTransportCorrection::Prepare(
     DistributionFab const& old_state, PhysicalPopulationReader const& physical,
     amrex::Real tau, bool old_step_even) {
   auto& state = *m_impl;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!state.prepared,
-                                   "V13 correction was prepared twice.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !state.prepared, "Reflected transport correction was prepared twice.");
   if (!state.gather) {
     state.Initialize(old_state);
   }
@@ -180,9 +180,9 @@ void ReflectedTransportCorrection::Prepare(
 void ReflectedTransportCorrection::Apply(DistributionFab& next_state,
                                          bool old_step_even) {
   auto& state = *m_impl;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(state.prepared &&
-                                       state.prepared_even == old_step_even,
-                                   "V13 correction AA parity differs.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      state.prepared && state.prepared_even == old_step_even,
+      "Reflected transport correction AA parity differs.");
   (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
   state.prepared = false;
 }

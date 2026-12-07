@@ -13,7 +13,7 @@
 namespace lbm3d::ibm {
 
 // Route each aggregated source/q contribution to the owner of its AA output
-// slot. Source-route indices match the flattened, sorted V13 source records.
+// slot. Source-route indices match the flattened, sorted transport records.
 // The returned order is independent of the current rank mapping.
 struct ReflectedTargetRoute {
   case_io::CellIndex source_cell{};
