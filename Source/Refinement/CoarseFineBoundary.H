@@ -18,8 +18,8 @@ class LBM3D;
 // Fixed 2:1 volumetric transfer around a fine level. Coarse
 // populations are split into eight fine volumes and two fine substeps. The
 // coarse interface shell is reconstructed from those fine volumes, including
-// all D3Q19 edge and corner paths. Snapshots and outgoing scratch cover only
-// a one-coarse-voxel shell around the valid fine cells.
+// D3Q19 face and edge directions near patch corners. Snapshots and scratch
+// cover only a one-coarse-voxel shell around the valid fine cells.
 class CoarseFineBoundary {
 public:
   CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
