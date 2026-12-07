@@ -89,15 +89,8 @@ inline bool SpongeWidthsFit(BoundaryConditions const& boundary,
 }
 
 inline void ValidateOpenBoundaryParameters(BoundaryConditions const& boundary) {
-  auto const& velocity = boundary.inlet_velocity;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(velocity[0]) && std::isfinite(velocity[1]) &&
-          std::isfinite(velocity[2]) &&
-          velocity[0] * velocity[0] + velocity[1] * velocity[1] +
-                  velocity[2] * velocity[2] <
-              0.09 &&
-          std::isfinite(boundary.outlet_density) &&
-          boundary.outlet_density > 0.0,
+      OpenBoundaryValuesValid(boundary),
       "Open-boundary inlet velocity and outlet density must be finite, "
       "with |u|<0.3 and rho>0.");
 }

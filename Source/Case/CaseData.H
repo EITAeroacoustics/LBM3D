@@ -4,6 +4,7 @@
 #include <AMReX_REAL.H>
 
 #include <array>
+#include <cmath>
 
 namespace lbm3d {
 
@@ -29,6 +30,21 @@ struct BoundaryConditions {
   int inlet_sponge_width_cells = 0;
   int outlet_sponge_width_cells = 0;
 };
+
+// The current x-open boundary accepts finite inlet speed below 0.3 lattice
+// units and a positive outlet density. This is an input bound, not a claim
+// that every accepted case satisfies the target Mach number.
+inline bool OpenBoundaryValuesValid(BoundaryConditions const& boundary) {
+  constexpr amrex::Real max_inlet_speed_squared = 0.09;
+  auto const& velocity = boundary.inlet_velocity;
+  return std::isfinite(velocity[0]) && std::isfinite(velocity[1]) &&
+         std::isfinite(velocity[2]) &&
+         velocity[0] * velocity[0] + velocity[1] * velocity[1] +
+                 velocity[2] * velocity[2] <
+             max_inlet_speed_squared &&
+         std::isfinite(boundary.outlet_density) &&
+         boundary.outlet_density > 0.0;
+}
 
 struct BodyForce {
   amrex::Real x = 0.0;

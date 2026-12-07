@@ -53,19 +53,8 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "periodic y/z; geometry.is_periodic must match.");
   }
   if (open_x) {
-    auto const& velocity = m_boundary.inlet_velocity;
-    bool const finite_velocity = std::isfinite(velocity[0]) &&
-                                 std::isfinite(velocity[1]) &&
-                                 std::isfinite(velocity[2]);
-    bool const valid_open_values =
-        finite_velocity &&
-        (velocity[0] * velocity[0] + velocity[1] * velocity[1] +
-             velocity[2] * velocity[2] <
-         0.09) &&
-        std::isfinite(m_boundary.outlet_density) &&
-        m_boundary.outlet_density > 0.0;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        valid_open_values,
+        OpenBoundaryValuesValid(m_boundary),
         "Open-boundary inlet velocity and outlet density must be finite, with "
         "|u|<0.3 and rho>0.");
   }
