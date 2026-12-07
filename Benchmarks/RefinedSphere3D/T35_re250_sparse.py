@@ -162,7 +162,7 @@ def parse_run(
         or int(run.group(3)) != ranks
         or int(run.group(4)) != len(settings["level_cells"])
         or level_cells != settings["level_cells"]
-        or int(done.group(3)) != 2 * steps
+        or int(done.group(3)) != level_steps[-1]
         or level_steps
         != [steps * (1 << level) for level in range(len(settings["level_cells"]))]
         or not math.isfinite(actual_time)
