@@ -8,6 +8,8 @@
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 
+#include <cstddef>
+#include <limits>
 #include <map>
 #include <type_traits>
 #include <utility>
@@ -49,6 +51,9 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
     : m_distribution(distribution) {
   static_assert(std::is_trivially_copyable_v<SurfelRequest> &&
                 std::is_trivially_copyable_v<SurfelSample>);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      requests.size() <= std::size_t(std::numeric_limits<int>::max()),
+      "Too many Surfel diagnostic cells for 32-bit GPU request indices.");
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   int const rank = amrex::ParallelDescriptor::MyProc();

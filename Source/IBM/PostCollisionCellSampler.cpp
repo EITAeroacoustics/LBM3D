@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <type_traits>
 #include <utility>
@@ -37,6 +38,9 @@ PostCollisionCellSampler::PostCollisionCellSampler(
   static_assert(std::is_trivially_copyable_v<PostCollisionCellValues>);
   std::sort(m_cells.begin(), m_cells.end());
   m_cells.erase(std::unique(m_cells.begin(), m_cells.end()), m_cells.end());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_cells.size() <= std::size_t(std::numeric_limits<int>::max()),
+      "Too many postcollision sample cells for 32-bit GPU indices.");
 
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
