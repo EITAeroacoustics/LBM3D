@@ -285,8 +285,7 @@ int main(int argc, char* argv[]) {
     layouts.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
       lbm3d::GridLayout layout{lbm3d::LevelBoxes(package, level),
-                               lbm3d::SelectLevelMapping(package, level),
-                               level == 0};
+                               lbm3d::SelectLevelMapping(package, level)};
       definitions.push_back(
           MakeCaseDefinition(package, directory, level, layout));
       geometries.push_back(lbm3d::LevelGeometry(package, level));

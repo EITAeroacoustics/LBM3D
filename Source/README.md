@@ -73,7 +73,7 @@ if (package.has_fluid_volume_records) {
 
 `Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；单层网格块须填满 `Geometry.Domain()`，构造时即检查覆盖，避免不完整的单层布局触发初态生成或分布函数分配。`FixedHierarchyDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步；L0 须填满计算域，细层可只覆盖部分区域。分层 Driver 构造时检查无体积力、相邻层 2:1 时间步、完整八子格覆盖和父层两格守护，使错误布局在设备分配前失败。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `FixedHierarchyDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时读取宏观场并调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，在初始化回调中按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 
-`LBM3D`、`Driver` 和 `FixedHierarchyDriver` 的构造接口都要求调用方提供 `GridLayout`。核心在构造时检查块非空、互不重叠且位于几何域内；声明覆盖整域时还检查完整覆盖，避免无效布局进入设备分配。生产入口直接使用案例包中的块及本次选定的 `DistributionMapping`；自行集成时可参考 [单层安装包示例](../Tests/PackageConsumer/main.cpp)和[固定层级示例](../Tests/PackageConsumer/hierarchy.cpp)。网格生成与 rank 分配属于调用方，核心不接收 `AmrInfo`，也不重新生成块。
+`LBM3D`、`Driver` 和 `FixedHierarchyDriver` 的构造接口都要求调用方提供 `GridLayout`。核心在构造时检查块非空、互不重叠且位于几何域内；声明覆盖整域时还检查完整覆盖，避免无效布局进入设备分配。`FixedHierarchyDriver` 根据层级自行设定覆盖语义：L0 必须填满几何域，细层允许局部覆盖，调用方只需提供块和映射。生产入口直接使用案例包中的块及本次选定的 `DistributionMapping`；自行集成时可参考 [单层安装包示例](../Tests/PackageConsumer/main.cpp)和[固定层级示例](../Tests/PackageConsumer/hierarchy.cpp)。网格生成与 rank 分配属于调用方，核心不接收 `AmrInfo`，也不重新生成块。
 
 求解器库保留 C++ 异常供调用方处理；生产程序入口捕获运行异常，报告出错 rank、案例包路径和原因，并通过 AMReX 终止整个 MPI 作业，避免其余 rank 停在后续集合通信。
 

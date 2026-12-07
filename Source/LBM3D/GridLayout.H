@@ -10,7 +10,8 @@ namespace lbm3d {
 struct GridLayout {
   amrex::BoxArray boxes;
   amrex::DistributionMapping mapping;
-  // False only for a refined patch whose cells cover part of the level domain.
+  // Direct LBM3D callers may allow a partial level; FixedHierarchyDriver
+  // derives this flag from the level index.
   bool covers_domain = true;
 };
 

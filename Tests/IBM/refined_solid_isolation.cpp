@@ -157,8 +157,7 @@ void RunPass(lbm3d::LoadedCasePackage const& package,
   amrex::Long local_perturbed = 0;
   for (int level = 0; level < level_count; ++level) {
     lbm3d::GridLayout layout{lbm3d::LevelBoxes(package, level),
-                             lbm3d::SelectLevelMapping(package, level),
-                             level == 0};
+                             lbm3d::SelectLevelMapping(package, level)};
     auto const fluid_boxes =
         lbm3d::ReadRefinedFluidBoxes(directory, package, level, layout.mapping);
     auto solid_cells = ZeroVolumeCells(fluid_boxes, layout.boxes.size());

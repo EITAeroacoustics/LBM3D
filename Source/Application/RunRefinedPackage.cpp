@@ -47,8 +47,7 @@ void RunRefinedPackage(std::string const& directory,
   layouts.reserve(level_count);
   for (int level = 0; level < level_count; ++level) {
     GridLayout layout{LevelBoxes(package, level),
-                      SelectLevelMapping(package, level, mapping_detail),
-                      level == 0};
+                      SelectLevelMapping(package, level, mapping_detail)};
     definitions.push_back(
         MakePackageCaseDefinition(package, directory, level, layout));
     geometries.push_back(LevelGeometry(package, level));

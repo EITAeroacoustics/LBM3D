@@ -53,6 +53,9 @@ FixedHierarchyDriver::FixedHierarchyDriver(
   }
   m_levels.reserve(definitions.size());
   for (std::size_t level = 0; level < definitions.size(); ++level) {
+    // The hierarchy determines whether a level covers its geometry domain.
+    // Callers only provide boxes and their rank mapping.
+    layouts[level].covers_domain = level == 0;
     m_levels.push_back(
         std::make_unique<LBM3D>(parameters.nu, std::move(definitions[level]),
                                 geometries[level], std::move(layouts[level])));

@@ -20,6 +20,7 @@ class CoarseFineBoundary;
 class FixedHierarchyDriver {
 public:
   // Child coverage is derived from each finer level's boxes at ratio 2:1.
+  // The driver sets GridLayout::covers_domain for every level.
   FixedHierarchyDriver(SolverParameters parameters,
                        std::vector<CaseDefinition> definitions,
                        std::vector<amrex::Geometry> geometries,
