@@ -199,7 +199,7 @@ void RunRefinedPackage(std::string const& directory,
   }
   amrex::Print() << "CASE PACKAGE completed step=" << driver.Level(0).Step()
                  << " time=" << driver.Level(0).Time()
-                 << " fine_step=" << driver.Level(1).Step()
+                 << " fine_step=" << driver.Level(level_count - 1).Step()
                  << " level_steps=" << step_counts.str() << '\n';
 }
 
