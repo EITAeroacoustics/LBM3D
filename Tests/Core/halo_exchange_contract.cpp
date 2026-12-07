@@ -106,6 +106,11 @@ int main(int argc, char* argv[]) {
         }
       }
     }
+    amrex::Print() << "HALO_REQUIRED rank0_local_values="
+                   << face_links + edge_links - remote_face_links -
+                          remote_edge_links
+                   << " rank0_remote_values="
+                   << remote_face_links + remote_edge_links << '\n';
 
     lbm3d::HaloExchange halo(populations,
                              amrex::Periodicity(amrex::IntVect(domain_cells)));

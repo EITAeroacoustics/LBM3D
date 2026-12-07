@@ -20,6 +20,17 @@ FORWARD = re.compile(
     r"remote_face_links=(\d+) remote_edge_links=(\d+) mismatches=(\d+)$",
     re.M,
 )
+VOLUME = re.compile(
+    r"^LBM_HALO_EXCHANGE active=1 pattern=aa "
+    r"rank0_local_values=(\d+)/(\d+) "
+    r"rank0_send_values=(\d+)/(\d+) "
+    r"rank0_recv_values=(\d+)/(\d+)$",
+    re.M,
+)
+REQUIRED = re.compile(
+    r"^HALO_REQUIRED rank0_local_values=(\d+) rank0_remote_values=(\d+)$",
+    re.M,
+)
 REVERSE = re.compile(
     r"^HALO_REVERSE ranks=(\d+) expected_writes=(\d+) "
     r"actual_writes=(\d+) mismatches=(\d+)$",
@@ -83,12 +94,21 @@ def main() -> None:
                 check=False,
             )
         log = log_path.read_text(errors="replace")
+        volume = VOLUME.search(log)
+        required = REQUIRED.search(log)
         forward = FORWARD.search(log)
         reverse = REVERSE.search(log)
         passed = (
             result.returncode == 0
+            and volume is not None
+            and required is not None
             and forward is not None
             and reverse is not None
+            and int(volume[1]) == int(required[1])
+            and int(volume[3]) == int(volume[5]) == int(required[2])
+            and int(volume[1]) <= int(volume[2])
+            and int(volume[3]) <= int(volume[4])
+            and int(volume[5]) <= int(volume[6])
             and int(forward[1]) == int(reverse[1]) == ranks
             and int(forward[2]) > 0
             and int(forward[3]) > 0
@@ -100,6 +120,8 @@ def main() -> None:
         report["runs"][str(ranks)] = {
             "passed": passed,
             "exit_code": result.returncode,
+            "volume": volume.groups() if volume else None,
+            "required": required.groups() if required else None,
             "forward": forward.groups() if forward else None,
             "reverse": reverse.groups() if reverse else None,
             "log": str(log_path),

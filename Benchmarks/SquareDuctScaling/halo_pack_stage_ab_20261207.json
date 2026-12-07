@@ -1,0 +1,287 @@
+{
+  "status": "candidate_rejected_source_reverted",
+  "change": "Remove the device-stream synchronization between Halo pack and asynchronous device-to-host staging in HaloExchange::Begin.",
+  "reason": "The candidate increased the 2- and 4-rank median step time in 128^3 per-rank weak scaling; a repeated baseline recovered the original timing.",
+  "configuration": {
+    "machine": "four V100 32 GB GPUs",
+    "mpi": "system Open MPI with UCX PML; host staging",
+    "precision": "FP64 arithmetic, FP32 rest-deviation storage",
+    "benchmark": "SquareDuctScaling T16 weak, grid=128, max_grid_size=64",
+    "timing": "10 warmup + 50 timed steps, three interleaved repeats per binary",
+    "run_order": "baseline, candidate, baseline"
+  },
+  "baseline_first": {
+    "solver_sha256": "b8febeae6d268239352b1207ecec3ec43ee5958824066de7a76c1be9abd5589d",
+    "preprocess_sha256": "3aaa0e961fd87121f7f58af939ef8cdb8d85a3e9850cf45e93cae0319f45d285",
+    "status": "passed",
+    "median_sec_per_step": {
+      "1": 0.0009976173,
+      "2": 0.00109231226,
+      "4": 0.00125212892
+    },
+    "weak_efficiency": {
+      "2": 0.9133077935058607,
+      "4": 0.7967368887222891
+    },
+    "runs": [
+      {
+        "rank": 1,
+        "repeat": 1,
+        "sec_per_step": 0.0011361651,
+        "log_sha256": "f30bd1b466f0634560fc4c994b5d9cfff4830ffa5476d96836811f50a09d5bce"
+      },
+      {
+        "rank": 2,
+        "repeat": 1,
+        "sec_per_step": 0.00122393946,
+        "log_sha256": "a3ae839e3f27857bcafaa86ff52dfd5cd3a712b4f4a3dd36e29e7bda6b31577c"
+      },
+      {
+        "rank": 4,
+        "repeat": 1,
+        "sec_per_step": 0.00124258188,
+        "log_sha256": "40c1be3f3e93ff0480a2a049b3560e14abd5693aa254dcbc9ceb3ab637fcd084"
+      },
+      {
+        "rank": 4,
+        "repeat": 2,
+        "sec_per_step": 0.00125212892,
+        "log_sha256": "fa47a218ef9fa8bc07ae96ea3763fbefea08c8c469168b351eb411db27397f18"
+      },
+      {
+        "rank": 2,
+        "repeat": 2,
+        "sec_per_step": 0.00109231226,
+        "log_sha256": "e3ea58d1dcf51c409f5e20574c8cd41feaa6910830f8431a7d0b2468dac3f37d"
+      },
+      {
+        "rank": 1,
+        "repeat": 2,
+        "sec_per_step": 0.00099718528,
+        "log_sha256": "366a13e197fbdb26e034cb9c2a086c853a41038ad6bfd2b7f77cdfd3337c5524"
+      },
+      {
+        "rank": 1,
+        "repeat": 3,
+        "sec_per_step": 0.0009976173,
+        "log_sha256": "fc13a7749ffc2024570ab139e33ccd20c6441b198f4d8154bed3b9249d77ccc3"
+      },
+      {
+        "rank": 2,
+        "repeat": 3,
+        "sec_per_step": 0.00108971584,
+        "log_sha256": "db2847224ba6a1a1b409df84003bc34f0de0342a362948ccd2f8274085281e5f"
+      },
+      {
+        "rank": 4,
+        "repeat": 3,
+        "sec_per_step": 0.00133175882,
+        "log_sha256": "30273c6a1382913374b2e56873f71638ffd1d8712679896c708e32ddbbcf7b35"
+      }
+    ]
+  },
+  "candidate": {
+    "solver_sha256": "c0317e0b31103523b690d984225c302039f048e0e6db651df43957e479f416ce",
+    "preprocess_sha256": "3aaa0e961fd87121f7f58af939ef8cdb8d85a3e9850cf45e93cae0319f45d285",
+    "status": "passed",
+    "median_sec_per_step": {
+      "1": 0.00100064766,
+      "2": 0.00135224118,
+      "4": 0.0015537165
+    },
+    "weak_efficiency": {
+      "2": 0.7399920034974826,
+      "4": 0.6440349059818828
+    },
+    "runs": [
+      {
+        "rank": 1,
+        "repeat": 1,
+        "sec_per_step": 0.00113553114,
+        "log_sha256": "0062ac0f8ab0d26aec4e937875aca2388d14f15bd6be1f3dd69ec7f86cfa918f"
+      },
+      {
+        "rank": 2,
+        "repeat": 1,
+        "sec_per_step": 0.00147721216,
+        "log_sha256": "fc6286cc6eb1961e34ebf215c806ada1e8ce45a5ffa960affa1c951ac9f1eca7"
+      },
+      {
+        "rank": 4,
+        "repeat": 1,
+        "sec_per_step": 0.0015537165,
+        "log_sha256": "25b21b54d28028fab40cc668aa5a9f97ce10d752006e6cebe7011bbfd293c2e3"
+      },
+      {
+        "rank": 4,
+        "repeat": 2,
+        "sec_per_step": 0.00165033352,
+        "log_sha256": "9dc88c800b825733c528648e8b3d59d22198114d32d1709a0a593b87f4bd93de"
+      },
+      {
+        "rank": 2,
+        "repeat": 2,
+        "sec_per_step": 0.00134772256,
+        "log_sha256": "bc95494106183882ab5b93d77b5a7c1942ce033ad0dfaa35198dceefbb0585fa"
+      },
+      {
+        "rank": 1,
+        "repeat": 2,
+        "sec_per_step": 0.00100064766,
+        "log_sha256": "9d8315f9a8b2b6922327b4a7bf1e4c6e8ef579d94ee3da78bb0801280c55ccfa"
+      },
+      {
+        "rank": 1,
+        "repeat": 3,
+        "sec_per_step": 0.0009966464,
+        "log_sha256": "ce891c20320988c57a43e38b8e4b79eeb4a3c3e1de57da01621127d92a808a97"
+      },
+      {
+        "rank": 2,
+        "repeat": 3,
+        "sec_per_step": 0.00135224118,
+        "log_sha256": "46b89880cbb48d521348960c3688b1636ef89fd11a273e875930e1b52b31f55b"
+      },
+      {
+        "rank": 4,
+        "repeat": 3,
+        "sec_per_step": 0.00153000858,
+        "log_sha256": "ea38f196551d9310241a410614ad6e653f197865e50f3a93b215f6ff400225c6"
+      }
+    ]
+  },
+  "baseline_repeat": {
+    "solver_sha256": "b8febeae6d268239352b1207ecec3ec43ee5958824066de7a76c1be9abd5589d",
+    "preprocess_sha256": "3aaa0e961fd87121f7f58af939ef8cdb8d85a3e9850cf45e93cae0319f45d285",
+    "status": "passed",
+    "median_sec_per_step": {
+      "1": 0.00105191064,
+      "2": 0.00114428018,
+      "4": 0.00125036922
+    },
+    "weak_efficiency": {
+      "2": 0.919277165143243,
+      "4": 0.8412800180733815
+    },
+    "runs": [
+      {
+        "rank": 1,
+        "repeat": 1,
+        "sec_per_step": 0.00113500476,
+        "log_sha256": "b1e04860b1ad09d1a6d81917664f4c592605b8863510dfd4a162824282032d22"
+      },
+      {
+        "rank": 2,
+        "repeat": 1,
+        "sec_per_step": 0.00123357146,
+        "log_sha256": "ff61bcb78671ef3c242086dba8fb6f6df09bd43b37123d0d62a01a1af9053b05"
+      },
+      {
+        "rank": 4,
+        "repeat": 1,
+        "sec_per_step": 0.00125036922,
+        "log_sha256": "e9351d001ec16ca9f0027e1c116e3da2ea681999bacf04d631e47293a76056f4"
+      },
+      {
+        "rank": 4,
+        "repeat": 2,
+        "sec_per_step": 0.0012439352,
+        "log_sha256": "e5ff179c80714bfb4d13ad29363ade6367f72da12954bfc3776804cc3471f63c"
+      },
+      {
+        "rank": 2,
+        "repeat": 2,
+        "sec_per_step": 0.00114428018,
+        "log_sha256": "5a5bd3a0bf2a855e66bff087b212b39f7ce27371135b93e63c490582e8b54aa2"
+      },
+      {
+        "rank": 1,
+        "repeat": 2,
+        "sec_per_step": 0.00105191064,
+        "log_sha256": "9c8d4b565da1b1bf15b59f97cddf657d1a38c182d90374cee908b64d18723aa6"
+      },
+      {
+        "rank": 1,
+        "repeat": 3,
+        "sec_per_step": 0.0009981794,
+        "log_sha256": "5065cf8fe9c97affde41bf583a644a9342a45bf23422722af38b0e57ba164d44"
+      },
+      {
+        "rank": 2,
+        "repeat": 3,
+        "sec_per_step": 0.00108876578,
+        "log_sha256": "d48540c79f42ab36eb2636a9a60e94fcc00c6b6bde1bdd49d48e298cad21778f"
+      },
+      {
+        "rank": 4,
+        "repeat": 3,
+        "sec_per_step": 0.00133953732,
+        "log_sha256": "2d6bf464b4e3b6c3da859f0c50623e670f2c6a9b4225274d3d6b9835723e2182"
+      }
+    ]
+  },
+  "candidate_correctness": {
+    "T18_halo_exchange": {
+      "status": "passed",
+      "ranks": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "T11_mpi_bitwise": {
+      "status": "passed",
+      "steps": [
+        10,
+        11
+      ],
+      "ranks": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "bytes_per_field": 159383552,
+      "field_sha256": {
+        "10": "f826aa4f74564b6a1e371968bc73e082fbf9dc5c998e3c16ff5d4184bea33bd1",
+        "11": "c5f17a55f9ebb6abbe1cf9eaacacbfc030745489a79f0897c087294ea0e7c5a5"
+      }
+    }
+  },
+  "scope": "This A/B comparison covers only the 128 weak-scaling case; it does not establish behavior at 256 or 512.",
+  "unchanged_halo_minimality": {
+    "status": "passed",
+    "test_binary_sha256": "4396716f5f672900b6e8a9416768606ef9949890bdeeccf7865485f5a9bd9eff",
+    "rank0_counts": {
+      "1": {
+        "required_local": 14592,
+        "required_remote": 0,
+        "actual_local": 14592,
+        "actual_send": 0,
+        "actual_receive": 0
+      },
+      "2": {
+        "required_local": 4736,
+        "required_remote": 2560,
+        "actual_local": 4736,
+        "actual_send": 2560,
+        "actual_receive": 2560
+      },
+      "3": {
+        "required_local": 192,
+        "required_remote": 5280,
+        "actual_local": 192,
+        "actual_send": 5280,
+        "actual_receive": 5280
+      },
+      "4": {
+        "required_local": 1152,
+        "required_remote": 2496,
+        "actual_local": 1152,
+        "actual_send": 2496,
+        "actual_receive": 2496
+      }
+    }
+  }
+}
