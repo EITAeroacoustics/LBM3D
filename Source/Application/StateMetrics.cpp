@@ -24,37 +24,16 @@ namespace lbm3d {
 
 namespace {
 
-template <typename IsCovered>
-amrex::Long CountInvalidCells(DistributionFab const& distribution,
-                              PhysicalPopulationReader physical,
-                              IsCovered is_covered) {
-  auto const stored = distribution.const_arrays();
-  return amrex::ParReduce(
-      amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
-      distribution, amrex::IntVect(0),
-      [=] AMREX_GPU_DEVICE(int box, int i, int j,
-                           int k) noexcept -> amrex::GpuTuple<amrex::Long> {
-        if (is_covered(box, i, j, k)) {
-          return {amrex::Long(0)};
-        }
-        amrex::Real populations[d3q19::ndir];
-        physical.ReadCell(stored[box], i, j, k, populations);
-        return {detail::ValidPhysicalCell(populations, physical)
-                    ? amrex::Long(0)
-                    : amrex::Long(1)};
-      });
-}
-
 amrex::Long LocalInvalidCells(LBM3D const& solver,
                               CoveredCellPlan const* covered) {
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
   if (covered == nullptr) {
-    return CountInvalidCells(
-        distribution, physical,
-        [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
+    return detail::CountInvalidPhysicalCells(distribution, physical,
+                                             detail::NoCoveredCells{});
   }
-  return CountInvalidCells(distribution, physical, covered->View());
+  return detail::CountInvalidPhysicalCells(distribution, physical,
+                                           covered->View());
 }
 
 void RequireValidState(amrex::Long invalid_cells, int step, int level = -1) {

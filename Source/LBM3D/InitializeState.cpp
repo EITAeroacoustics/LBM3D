@@ -11,7 +11,6 @@
 #include <AMReX_Arena.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_MFIter.H>
-#include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
 #include <AMReX_Print.H>
@@ -25,25 +24,6 @@
 using namespace amrex;
 
 namespace lbm3d {
-
-namespace {
-
-Long CountInvalidInitialCells(DistributionFab const& distribution,
-                              PhysicalPopulationReader physical) {
-  auto const arrays = distribution.const_arrays();
-  return ParReduce(TypeList<ReduceOpSum>{}, TypeList<Long>{}, distribution,
-                   IntVect(0),
-                   [=] AMREX_GPU_DEVICE(int box, int i, int j,
-                                        int k) noexcept -> GpuTuple<Long> {
-                     Real values[d3q19::ndir];
-                     physical.ReadCell(arrays[box], i, j, k, values);
-                     return {detail::ValidPhysicalCell(values, physical)
-                                 ? Long(0)
-                                 : Long(1)};
-                   });
-}
-
-} // namespace
 
 void InitialStateWriter::FillFromMacroField(
     amrex::MultiFab const& macro_field) {
@@ -125,8 +105,8 @@ void LBM3D::InitData() {
 }
 
 void LBM3D::ValidateInitialState() const {
-  Long invalid_cells =
-      CountInvalidInitialCells(m_distribution, CurrentPhysicalReader());
+  Long invalid_cells = detail::CountInvalidPhysicalCells(
+      m_distribution, CurrentPhysicalReader(), detail::NoCoveredCells{});
   ParallelDescriptor::ReduceLongSum(invalid_cells);
   if (invalid_cells != 0) {
     throw std::runtime_error(
