@@ -204,6 +204,8 @@ void RunRefinedPackage(std::string const& directory,
             ReduceAndPrintIbmLoad(step, driver.Level(0).TimeStep(), local_force,
                                   local_torque);
           }
+          // Each sample is one coarse step, including its fine substeps.
+          // Discard unsampled steps before enabling the next sampled step.
           if (reflected_correction) {
             reflected_correction->ResetAccumulatedLoad();
           } else {
