@@ -56,6 +56,16 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       version == marker,
       "Case package Header version is missing or differs from Complete: " +
           directory + "/Header; regenerate the package.");
+  bool const sparse_layout = IsSparseVersion(version);
+  bool const has_open_boundary_fields =
+      version == case_version_v7 || version == case_version_v8 ||
+      version == case_version_v10 || version == case_version_v11 ||
+      sparse_layout;
+  bool const has_sponge_fields = version == case_version_v8 ||
+                                 version == case_version_v10 ||
+                                 version == case_version_v11 || sparse_layout;
+  bool const has_refined_levels = version == case_version_v10 ||
+                                  version == case_version_v11 || sparse_layout;
   LoadedCasePackage package;
   package.version = version;
   package.has_surfels = version == case_version_v6;
@@ -70,9 +80,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         static_cast<bool>(input >> lo >> hi),
         "Case package Header is missing boundary conditions.");
     int const max_boundary =
-        version == case_version_v7 || version == case_version_v8 ||
-                version == case_version_v10 || version == case_version_v11 ||
-                IsSparseVersion(version)
+        has_open_boundary_fields
             ? static_cast<int>(BoundaryCondition::PressureOutlet)
             : static_cast<int>(BoundaryCondition::NoSlipWall);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -83,14 +91,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
-  if (version == case_version_v7 || version == case_version_v8 ||
-      version == case_version_v10 || version == case_version_v11 ||
-      IsSparseVersion(version)) {
+  if (has_open_boundary_fields) {
     input >> package.has_surfels >> package.boundary.inlet_velocity[0] >>
         package.boundary.inlet_velocity[1] >>
         package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
-    if (version == case_version_v8 || version == case_version_v10 ||
-        version == case_version_v11 || IsSparseVersion(version)) {
+    if (has_sponge_fields) {
       input >> package.boundary.inlet_sponge_width_cells;
       if (version == case_version_v14) {
         input >> package.boundary.outlet_sponge_width_cells;
@@ -136,13 +141,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         owner >= 0 && owner < saved_ranks,
         "Case package mapping contains an invalid rank.");
   }
-  if (version == case_version_v10 || version == case_version_v11 ||
-      IsSparseVersion(version)) {
+  if (has_refined_levels) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        IsSparseVersion(version) ||
-            package.has_surfels == (version == case_version_v11),
+        sparse_layout || package.has_surfels == (version == case_version_v11),
         "V10 excludes Surfels; V11 requires finest-level Surfels.");
-    bool const sparse_layout = IsSparseVersion(version);
     bool const periodic_x =
         package.boundary.lo[0] == BoundaryCondition::Periodic &&
         package.boundary.hi[0] == BoundaryCondition::Periodic;
@@ -231,8 +233,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
                                    "Case package Header has extra records.");
 
-  package.has_fluid_volume_records =
-      IsSparseVersion(version) && package.has_surfels;
+  package.has_fluid_volume_records = sparse_layout && package.has_surfels;
   return package;
 }
 
@@ -380,9 +381,9 @@ std::vector<SurfelBoxData>
 ReadRefinedSurfelBoxes(std::string const& directory,
                        LoadedCasePackage const& package,
                        DistributionMapping const& finest_mapping) {
+  bool const sparse_layout = IsSparseVersion(package.version);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      (package.version == case_version_v11 ||
-       IsSparseVersion(package.version)) &&
+      (package.version == case_version_v11 || sparse_layout) &&
           package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Refined Surfel read requires a finest-level Surfel case package.");
@@ -390,11 +391,10 @@ ReadRefinedSurfelBoxes(std::string const& directory,
   auto local_surfels =
       ReadSurfelBoxes(RefinedSurfelDirectory(directory, package.surfel_level),
                       boxes, finest_mapping);
-  if (IsSparseVersion(package.version)) {
+  if (sparse_layout) {
     ValidateLevelFluidBoxes(boxes, nullptr, local_surfels, true);
   }
-  ValidateFinestSurfelSupport(boxes, local_surfels,
-                              IsSparseVersion(package.version));
+  ValidateFinestSurfelSupport(boxes, local_surfels, sparse_layout);
   return local_surfels;
 }
 
