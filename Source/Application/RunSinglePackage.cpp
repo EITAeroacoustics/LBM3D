@@ -87,17 +87,25 @@ void RunSinglePackage(std::string const& directory,
                  << " metrics_interval=" << diagnostics.MetricsInterval()
                  << " field_summary=" << diagnostics.FieldSummary()
                  << " timing=" << diagnostics.Timing() << '\n';
+  if (surfel_correction) {
+    surfel_correction->SetCollectLoads(load_interval == 1);
+  }
   std::function<void(LBM3D const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {
     observe_step = [&](LBM3D const& solver) {
       if (diagnostics.ObservesSteps()) {
         diagnostics.AfterStep(solver);
       }
-      if (load_interval > 0 && solver.Step() % load_interval == 0) {
-        auto const local_force = surfel_correction->LocalBodyImpulse();
-        auto const local_torque = surfel_correction->LocalBodyTorqueImpulse();
-        ReduceAndPrintIbmLoad(solver.Step(), solver.TimeStep(), local_force,
-                              local_torque);
+      if (load_interval > 0) {
+        int const step = solver.Step();
+        if (step % load_interval == 0) {
+          auto const local_force = surfel_correction->LocalBodyImpulse();
+          auto const local_torque = surfel_correction->LocalBodyTorqueImpulse();
+          ReduceAndPrintIbmLoad(step, solver.TimeStep(), local_force,
+                                local_torque);
+        }
+        surfel_correction->SetCollectLoads(step % load_interval ==
+                                           load_interval - 1);
       }
     };
   }
