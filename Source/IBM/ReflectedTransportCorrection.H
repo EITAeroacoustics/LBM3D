@@ -30,6 +30,10 @@ public:
       amrex::Geometry const& geometry, bool collect_loads);
   ~ReflectedTransportCorrection() override;
 
+  // Build distribution-dependent routes collectively after the finest level
+  // is initialized and before its first AA step.
+  void Initialize(DistributionFab const& distribution);
+
   void Prepare(DistributionFab const& old_state,
                PhysicalPopulationReader const& physical, amrex::Real tau,
                bool old_step_even) override;

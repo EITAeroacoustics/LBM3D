@@ -396,6 +396,10 @@ int main(int argc, char* argv[]) {
         },
         reflected_correction.get(),
         [&](lbm3d::FixedHierarchyDriver const& initialized) {
+          if (reflected_correction) {
+            reflected_correction->Initialize(
+                initialized.Level(level_count - 1).DistributionState());
+          }
           if (fluid_boxes.empty()) {
             return;
           }

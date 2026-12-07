@@ -165,6 +165,10 @@ void RunRefinedPackage(std::string const& directory,
   }
   driver.Run(observe_step, reflected_correction.get(),
              [&](FixedHierarchyDriver const& initialized) {
+               if (reflected_correction) {
+                 reflected_correction->Initialize(
+                     initialized.Level(level_count - 1).DistributionState());
+               }
                if (fluid_boxes_by_level.empty()) {
                  return;
                }

@@ -178,15 +178,21 @@ ReflectedTransportCorrection::ReflectedTransportCorrection(
 
 ReflectedTransportCorrection::~ReflectedTransportCorrection() = default;
 
+void ReflectedTransportCorrection::Initialize(
+    DistributionFab const& distribution) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !m_impl->gather, "Reflected transport was already initialized.");
+  m_impl->Initialize(distribution);
+}
+
 void ReflectedTransportCorrection::Prepare(
     DistributionFab const& old_state, PhysicalPopulationReader const& physical,
     amrex::Real tau, bool old_step_even) {
   auto& state = *m_impl;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !state.prepared, "Reflected transport correction was prepared twice.");
-  if (!state.gather) {
-    state.Initialize(old_state);
-  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      state.gather, "Initialize reflected transport before its first step.");
   auto const& samples = state.gather->Gather(physical, tau);
   auto const& result = state.gpu->Compute(samples, false);
   if (state.collect_loads) {
