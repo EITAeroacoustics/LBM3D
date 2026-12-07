@@ -19,9 +19,10 @@ public:
   WallBoundary(DistributionFab& distribution, amrex::Box const& domain,
                BoundaryConditions const& boundary);
 
-  // Apply after HaloExchange::Finish. Even AA copies valid -> wall ghost;
-  // odd AA copies wall ghost -> valid. The stored population is copied exactly.
-  void Apply(bool even);
+  // Apply after HaloExchange::Finish. A step begun at an even index copies
+  // valid -> wall ghost; an odd index copies wall ghost -> valid. Stored
+  // values are copied exactly.
+  void Apply(bool old_step_even);
 
 private:
   DistributionFab& m_distribution;

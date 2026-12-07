@@ -54,7 +54,7 @@ WallBoundary::WallBoundary(DistributionFab& distribution, Box const& domain,
   }
 }
 
-void WallBoundary::Apply(bool even) {
+void WallBoundary::Apply(bool old_step_even) {
   auto const lo = m_domain_lo;
   auto const hi = m_domain_hi;
   auto const wall_lo = m_wall_lo;
@@ -78,7 +78,7 @@ void WallBoundary::Apply(bool even) {
               (wall_lo[1] && nj < lo[1]) || (wall_hi[1] && nj > hi[1]) ||
               (wall_lo[2] && nk < lo[2]) || (wall_hi[2] && nk > hi[2]);
           if (crosses_wall) {
-            if (even) {
+            if (old_step_even) {
               state(ni, nj, nk, q) = state(i, j, k, opposite[q]);
             } else {
               state(i, j, k, opposite[q]) = state(ni, nj, nk, q);

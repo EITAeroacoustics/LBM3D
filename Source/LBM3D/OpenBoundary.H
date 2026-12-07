@@ -30,7 +30,8 @@ public:
 
   OpenBoundary(DistributionFab& distribution, amrex::Box const& domain,
                BoundaryConditions const& boundary);
-  void Apply(bool even, PhysicalPopulationReader new_physical);
+  // old_step_even is the parity of the step index before the advance.
+  void Apply(bool old_step_even, PhysicalPopulationReader new_physical);
   Sponge const& SpongeProfile() const { return m_sponge; }
 
 private:

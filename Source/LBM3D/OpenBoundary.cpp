@@ -57,7 +57,8 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
   }
 }
 
-void OpenBoundary::Apply(bool even, PhysicalPopulationReader new_physical) {
+void OpenBoundary::Apply(bool old_step_even,
+                         PhysicalPopulationReader new_physical) {
   if (!m_has_local_face) {
     return;
   }
@@ -129,10 +130,10 @@ void OpenBoundary::Apply(bool even, PhysicalPopulationReader new_physical) {
         for (int q = 0; q < d3q19::ndir; ++q) {
           if (cx[q] * normal > 0) {
             values[q] += cy[q] * correction_y + cz[q] * correction_z;
-            int const si = even ? i - cx[q] : i;
-            int const sj = even ? j - cy[q] : j;
-            int const sk = even ? k - cz[q] : k;
-            int const slot = even ? opposite[q] : q;
+            int const si = old_step_even ? i - cx[q] : i;
+            int const sj = old_step_even ? j - cy[q] : j;
+            int const sk = old_step_even ? k - cz[q] : k;
+            int const slot = old_step_even ? opposite[q] : q;
             state(si, sj, sk, slot) = EncodePopulation(values[q], weights[q]);
           }
         }

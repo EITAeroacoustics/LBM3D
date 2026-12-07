@@ -169,7 +169,6 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
 void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
                       bool old_step_even) {
   DistributionFab& f = m_distribution;
-  bool const even = old_step_even;
   Real const tau = m_tau;
   auto const* wi_d = m_weights_device.data();
   auto const* cx_d = m_cx_device.data();
@@ -183,10 +182,10 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   }
   auto launch_collision = [&](bool batched, detail::AACellGroup const* groups,
                               amrex::Long group_count) {
-    if (even && m_has_body_force) {
+    if (old_step_even && m_has_body_force) {
       LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
                            force_impulse, sponge, batched, groups, group_count);
-    } else if (even) {
+    } else if (old_step_even) {
       LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
                             force_impulse, sponge, batched, groups,
                             group_count);
@@ -202,12 +201,12 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   };
   auto apply_boundaries = [&] {
     if (m_wall_boundary) {
-      m_wall_boundary->Apply(even);
+      m_wall_boundary->Apply(old_step_even);
     }
     if (m_open_boundary) {
       PhysicalPopulationReader new_physical(wi_d, cx_d, cy_d, cz_d, opposite,
-                                            even, force_impulse);
-      m_open_boundary->Apply(even, new_physical);
+                                            old_step_even, force_impulse);
+      m_open_boundary->Apply(old_step_even, new_physical);
     }
   };
 
@@ -223,10 +222,10 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
       amrex::Long const group_count = groups.size();
       launch_collision(true, group_data, group_count);
     };
-    int const parity = even ? 0 : 1;
+    int const parity = old_step_even ? 0 : 1;
     Gpu::Device::resetStreamIndex();
     collide_region(m_aa_plan->remote_groups[parity]);
-    if (even) {
+    if (old_step_even) {
       m_halo_exchange->BeginFill();
     } else {
       m_halo_exchange->BeginScatterAA();
@@ -248,16 +247,16 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   amrex::Long const group_count = m_aa_plan->all_cells.size();
   launch_collision(batched, groups, group_count);
 
-  if (correction && even) {
+  if (correction && old_step_even) {
     correction->Apply(f, true);
   }
-  if (even) {
+  if (old_step_even) {
     m_halo_exchange->BeginFill();
   } else {
     m_halo_exchange->BeginScatterAA();
   }
   m_halo_exchange->Finish();
-  if (correction && !even) {
+  if (correction && !old_step_even) {
     correction->Apply(f, false);
   }
   apply_boundaries();
