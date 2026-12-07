@@ -68,19 +68,12 @@ void FillCoverageMask(iMultiFab& mask, BoxArray const& included,
 
 } // namespace
 
-CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
-                                       BoxArray const& coarse_covered)
-    : m_coarse(coarse), m_fine(fine) {
-  auto const& parent_boxes = coarse.m_distribution.boxArray();
-  auto const& fine_boxes = fine.m_distribution.boxArray();
+void CoarseFineBoundary::ValidateLayout(BoxArray const& parent_boxes,
+                                        BoxArray const& fine_boxes,
+                                        BoxArray const& coarse_covered) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      coarse.m_initialized && fine.m_initialized &&
-          coarse_covered.numPts() * 8 == fine_boxes.numPts() &&
-          fine.m_dt * 2.0 == coarse.m_dt && !coarse.m_has_body_force &&
-          !fine.m_has_body_force,
-      "CoarseFineBoundary requires initialized, unforced, aligned 2:1 AA "
-      "levels with complete eight-cell fine children.");
-  // Different BoxArray tilings may describe the same refined coverage.
+      coarse_covered.numPts() * 8 == fine_boxes.numPts(),
+      "Fine boxes must contain complete eight-cell children at ratio 2:1.");
   BoxArray expected_fine_coverage = coarse_covered;
   expected_fine_coverage.refine(2);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -88,7 +81,6 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
           Covers(fine_boxes, expected_fine_coverage),
       "Fine boxes must cover exactly the 2:1 refinement of the coarse "
       "covered cells.");
-
   for (int index = 0; index < coarse_covered.size(); ++index) {
     BoxList outside_parent;
     outside_parent.complementIn(amrex::grow(coarse_covered[index], 2),
@@ -98,6 +90,20 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
         "Fine coverage requires two valid parent cells on every coarse-fine "
         "side.");
   }
+}
+
+CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
+                                       BoxArray const& coarse_covered)
+    : m_coarse(coarse), m_fine(fine) {
+  auto const& parent_boxes = coarse.m_distribution.boxArray();
+  auto const& fine_boxes = fine.m_distribution.boxArray();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      coarse.m_initialized && fine.m_initialized &&
+          fine.m_dt * 2.0 == coarse.m_dt && !coarse.m_has_body_force &&
+          !fine.m_has_body_force,
+      "CoarseFineBoundary requires initialized, unforced, aligned 2:1 AA "
+      "levels with complete eight-cell fine children.");
+  ValidateLayout(parent_boxes, fine_boxes, coarse_covered);
   // Build a disjoint, one-parent-cell shell around every covered component.
   // It includes internal interfaces around coarse islands inside fine shells.
   BoxList shell;

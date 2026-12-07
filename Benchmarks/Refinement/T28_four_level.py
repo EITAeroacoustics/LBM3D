@@ -660,6 +660,32 @@ def main() -> None:
             if not partial_base_passed:
                 raise RuntimeError("Fixed hierarchy accepted a partial base domain")
 
+            for option, expected in (
+                (
+                    "reject_refined_force",
+                    "FixedHierarchyDriver requires zero uniform body force",
+                ),
+                (
+                    "reject_child_guard",
+                    "Fine coverage requires two valid parent cells",
+                ),
+            ):
+                log_path = args.run_root / f"{option}.log"
+                code, log = run_plain(
+                    contract_command(packages["uniform"], 0, 1, [f"test.{option}=1"]),
+                    gpu_map(1),
+                    log_path,
+                    args.timeout,
+                )
+                passed = code != 0 and expected in log and "LBM_STORAGE" not in log
+                report["package"][option] = {
+                    "passed": passed,
+                    "log": str(log_path),
+                }
+                save()
+                if not passed:
+                    raise RuntimeError(f"Fixed hierarchy did not reject {option}")
+
             for name in ("uniform", "near_parent"):
                 for ranks in (1, 2, 4):
                     key = f"{name}:rank{ranks}"

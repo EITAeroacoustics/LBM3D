@@ -22,6 +22,13 @@ class LBM3D;
 // cover only a one-coarse-voxel shell around the valid fine cells.
 class CoarseFineBoundary {
 public:
+  // Check fixed child coverage and the two-cell parent guard before a level
+  // allocates its distribution. The constructor applies the same check for
+  // callers that build an interface directly.
+  static void ValidateLayout(amrex::BoxArray const& parent_boxes,
+                             amrex::BoxArray const& fine_boxes,
+                             amrex::BoxArray const& coarse_covered);
+
   CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                      amrex::BoxArray const& coarse_covered);
 

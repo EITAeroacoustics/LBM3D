@@ -98,10 +98,15 @@ int main(int argc, char* argv[]) {
     bool stream_macro = false;
     bool measure_timing = false;
     bool reject_partial_base = false;
+    bool reject_refined_force = false;
+    bool reject_child_guard = false;
     amrex::ParmParse("test").query("stream_field", stream_field);
     amrex::ParmParse("test").query("stream_macro", stream_macro);
     amrex::ParmParse("test").query("measure_timing", measure_timing);
     amrex::ParmParse("test").query("reject_partial_base", reject_partial_base);
+    amrex::ParmParse("test").query("reject_refined_force",
+                                   reject_refined_force);
+    amrex::ParmParse("test").query("reject_child_guard", reject_child_guard);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !measure_timing || steps == 60,
         "Hierarchy timing requires 10 warmup and 50 measured coarse steps.");
@@ -158,6 +163,15 @@ int main(int argc, char* argv[]) {
       amrex::BoxArray partial_boxes(partial);
       layouts.front() = {partial_boxes,
                          amrex::DistributionMapping(partial_boxes), false};
+    }
+    if (reject_refined_force) {
+      definitions[1].uniform_body_force.x = 0.001;
+    }
+    if (reject_child_guard) {
+      auto& child_boxes = layouts[1].boxes;
+      int const shift = geometries[1].Domain().smallEnd(0) -
+                        child_boxes.minimalBox().smallEnd(0);
+      child_boxes.shift(0, shift);
     }
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
                                        std::move(geometries),

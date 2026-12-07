@@ -27,6 +27,13 @@ FixedHierarchyDriver::FixedHierarchyDriver(
           base_boxes.numPts() == base_domain.numPts(),
       "FixedHierarchyDriver requires level 0 grid boxes covering the "
       "complete geometry domain; only refined levels may be partial.");
+  for (auto const& definition : definitions) {
+    auto const& force = definition.uniform_body_force;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
+        "FixedHierarchyDriver requires zero uniform body force on every "
+        "level; fixed coarse-fine transfer does not support forcing.");
+  }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       definitions.size() <= 31, "Too many refined levels for int step counts.");
   std::int64_t const fine_steps_per_coarse = std::int64_t{1}
@@ -40,6 +47,8 @@ FixedHierarchyDriver::FixedHierarchyDriver(
   for (std::size_t level = 1; level < layouts.size(); ++level) {
     auto covered = layouts[level].boxes;
     covered.coarsen(2);
+    CoarseFineBoundary::ValidateLayout(layouts[level - 1].boxes,
+                                       layouts[level].boxes, covered);
     m_covered_regions.push_back(std::move(covered));
   }
   m_levels.reserve(definitions.size());
@@ -47,6 +56,12 @@ FixedHierarchyDriver::FixedHierarchyDriver(
     m_levels.push_back(
         std::make_unique<LBM3D>(parameters.nu, std::move(definitions[level]),
                                 geometries[level], std::move(layouts[level])));
+  }
+  for (std::size_t level = 1; level < m_levels.size(); ++level) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_levels[level]->TimeStep() * 2.0 == m_levels[level - 1]->TimeStep(),
+        "FixedHierarchyDriver requires a 2:1 time step between adjacent "
+        "levels.");
   }
 }
 
