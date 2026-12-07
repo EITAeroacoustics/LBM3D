@@ -37,7 +37,7 @@
 | `IBM/SurfelCorrection.*`、`ReflectedTransportCorrection.*`、`ReflectedPopulationGpu.*` 等 | 固定无滑移 Surfel 的稀疏采样、速度差散布或 V13 反射目标输运、跨 rank 路由、AA 槽写回及体积加权质量诊断；可挂接于单层或固定层级的最细层，数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
 | `Benchmarks/Sphere3D/` | 球面三角剖分、V6/V7/V8 案例包及 1／2／4 卡球体与入口／出口试算验证 |
 
-源码依赖方向为 `Case → CaseIO`、`Case → LBM3D`、`LBM3D → Refinement`、`Case／LBM3D → IBM`，最后由 `Solver` 入口组合这些模块；箭头左侧是被依赖模块。`Case` 中的 Surfel 和反射输运头文件只定义共享数据，磁盘读写接口留在 `CaseIO`。`Preprocess` 依赖 `Case` 和 `CaseIO`，不引用数值核心。Halo 与域外边界头文件只供 `LBM3D` 实现使用。核心不读取案例包，也不引用 `Refinement` 或 `IBM`；求解器入口负责把案例包转换为核心的网格、初态、边界与体积力输入。
+源码依赖方向为 `Case → CaseIO`、`Case → LBM3D`、`LBM3D → Refinement`、`Case／LBM3D → IBM`，最后由 `Solver` 入口组合这些模块；箭头左侧是被依赖模块。`Case` 中的 Surfel 和反射输运头文件只定义共享数据，磁盘读写接口留在 `CaseIO`。`Preprocess` 依赖 `Case` 和 `CaseIO`，不引用数值核心。Halo 与域外边界头文件只供 `LBM3D` 实现使用。核心不读取案例包，也不调用 `Refinement` 或 `IBM`；固定层间接口通过 `LBM3D` 的 `friend` 权限访问 AA 存储并刷新 Halo，`Driver` 负责调用该接口。求解器入口把案例包转换为核心的网格、初态、边界与体积力输入。
 
 公共头文件按接口所需包含：`Driver.H` 提供运行控制入口，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`；实现自定义单步修正时显式包含 `PopulationStepCorrection.H`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
 

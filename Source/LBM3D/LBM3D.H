@@ -59,6 +59,7 @@ public:
   amrex::Real RelaxationTime() const { return m_tau; }
 
 private:
+  // Fixed refinement owns AA interface writes and must refresh their halo.
   friend class CoarseFineBoundary;
   void AdvanceAA(PopulationStepCorrection* correction, bool old_step_even);
   void ValidateInitialState() const;
