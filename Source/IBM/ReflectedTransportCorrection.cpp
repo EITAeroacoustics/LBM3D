@@ -137,6 +137,8 @@ struct ReflectedTransportCorrection::Impl {
         *odd_rows, gather->Cells(), distribution,
         odd_routes->TargetRoutes().size());
     odd_rows.reset();
+    even_routes->ReleaseRouteRecords();
+    odd_routes->ReleaseRouteRecords();
   }
 
   void AccumulateLoad() {

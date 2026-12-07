@@ -41,6 +41,10 @@ public:
     return m_target_routes;
   }
 
+  // Route records are needed to build and verify the target rows. The
+  // per-step exchange only needs the indices and offsets derived from them.
+  void ReleaseRouteRecords();
+
   // Accept contiguous route masses from either host or pinned host storage.
   std::vector<double> const& Route(double const* source_masses,
                                    std::size_t source_count);

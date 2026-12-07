@@ -128,6 +128,11 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   BL_MPI_REQUIRE(
       MPI_Allreduce(MPI_IN_PLACE, &global_count, 1, MPI_INT, MPI_SUM, comm));
   AMREX_ALWAYS_ASSERT(global_count == 4 * ranks);
+  std::vector<double> const expected(received.begin(), received.end());
+  routes.ReleaseRouteRecords();
+  AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
+                      routes.TargetRoutes().empty());
+  AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
 }
 
 void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {

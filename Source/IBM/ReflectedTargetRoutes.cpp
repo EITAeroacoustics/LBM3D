@@ -190,11 +190,16 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   m_receive_counts = MpiCounts(m_receive_offsets, 1);
 }
 
+void ReflectedTargetRoutes::ReleaseRouteRecords() {
+  std::vector<ReflectedTargetRoute>().swap(m_source_routes);
+  std::vector<ReflectedTargetRoute>().swap(m_target_routes);
+}
+
 std::vector<double> const&
 ReflectedTargetRoutes::Route(double const* source_masses,
                              std::size_t source_count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      source_count == m_source_routes.size(),
+      source_count == m_local_indices.size() + m_send_indices.size(),
       "Reflected route masses must match source route order.");
   for (std::size_t index = 0; index < m_send_indices.size(); ++index) {
     m_send_masses[index] = source_masses[m_send_indices[index]];
