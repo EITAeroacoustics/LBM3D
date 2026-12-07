@@ -36,12 +36,6 @@ BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
                     std::vector<BounceSlotMass> const& bounce_addresses,
                     bool odd_step);
 
-// Inputs are owned by the AA slot writer. Values remain FP64 until AA encoding.
-std::vector<SurfelSlotValue>
-AssembleSurfelSlotValues(SurfelSlotPlan const& plan,
-                         std::vector<double> const& post_collision,
-                         std::vector<BounceSlotMass> const& bounce);
-
 } // namespace lbm3d::ibm
 
 #endif

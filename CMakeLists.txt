@@ -112,7 +112,6 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/ReflectedTargetRows.cpp
     Source/IBM/ReflectedTargetWriter.cpp
     Source/IBM/ReflectedTransportCorrection.cpp
-    Source/IBM/SurfelBounce.cpp
     Source/IBM/SurfelBounceRoutes.cpp
     Source/IBM/SurfelCorrection.cpp
     Source/IBM/SurfelDirectPlan.cpp
@@ -331,7 +330,8 @@ target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
 setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
 
 add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
-    Tests/IBM/surfel_package_contract.cpp)
+    Tests/IBM/surfel_package_contract.cpp
+    Tests/IBM/SurfelReference.cpp)
 target_link_libraries(lbm3d_surfel_package_contract PRIVATE
     lbm3d_ibm lbm3d_caseio)
 target_compile_options(lbm3d_surfel_package_contract PRIVATE -UNDEBUG)

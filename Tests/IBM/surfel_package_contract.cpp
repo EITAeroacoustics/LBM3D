@@ -16,6 +16,8 @@
 #include <SurfelSweptExchange.H>
 #include <SurfelVolumeExchange.H>
 
+#include "SurfelReference.H"
+
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>

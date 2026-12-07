@@ -75,29 +75,4 @@ BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
   return plan;
 }
 
-std::vector<SurfelSlotValue>
-AssembleSurfelSlotValues(SurfelSlotPlan const& plan,
-                         std::vector<double> const& post_collision,
-                         std::vector<BounceSlotMass> const& bounce) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      plan.bounce_offsets.back() == bounce.size(),
-      "Surfel bounce mass count differs from the slot plan.");
-  std::vector<SurfelSlotValue> values;
-  values.reserve(plan.entries.size());
-  for (int index = 0; index < plan.entries.size(); ++index) {
-    auto const& slot = plan.entries[index];
-    double mass = slot.direct_volume > 0.0
-                      ? slot.direct_volume * post_collision[slot.direct_index]
-                      : 0.0;
-    for (int contribution = plan.bounce_offsets[index];
-         contribution < plan.bounce_offsets[index + 1]; ++contribution) {
-      mass += bounce[contribution].mass;
-    }
-    auto value = slot.value;
-    value.population = mass / slot.target_volume;
-    values.push_back(value);
-  }
-  return values;
-}
-
 } // namespace lbm3d::ibm

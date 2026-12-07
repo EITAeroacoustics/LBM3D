@@ -79,13 +79,6 @@ ScatterDirection(int support_count, int outgoing_x, int outgoing_y,
   return {incoming_mass, outgoing_mass};
 }
 
-// Fixed no-slip volume bounce with the current velocity-difference scatter
-// candidate. Cut-cell accuracy remains under physical validation.
-BounceResult ComputeNoSlipBounce(std::vector<SurfelBoxData> const& local_boxes,
-                                 SurfelGatherPlan const& gather_plan,
-                                 std::vector<SurfelSample> const& samples,
-                                 std::array<double, 3> const& moment_center);
-
 } // namespace lbm3d::ibm
 
 #endif
