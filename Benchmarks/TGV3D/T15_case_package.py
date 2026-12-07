@@ -53,6 +53,35 @@ def main() -> None:
             )
         if "|CPU|" in (baseline_package / "Header").read_text():
             raise ValueError("Default CPU package unexpectedly saved a rank mapping")
+        baseline_header = baseline_package / "Header"
+        valid_header = baseline_header.read_text()
+        incomplete_boxes = valid_header.splitlines()
+        box_header = next(
+            index for index, line in enumerate(incomplete_boxes) if line.startswith("(")
+        )
+        box_count = int(incomplete_boxes[box_header].split()[0][1:])
+        if box_count < 2:
+            raise ValueError("Base coverage test requires at least two grid boxes")
+        incomplete_boxes[box_header] = f"({box_count - 1} 0"
+        del incomplete_boxes[box_header + 1]
+        baseline_header.write_text("\n".join(incomplete_boxes) + "\n")
+        missing_box_log = args.run_root / "missing_base_box.log"
+        with missing_box_log.open("w") as log:
+            missing_box = subprocess.run(
+                [str(args.solver), f"package.path={baseline_package}", "max_step=0"],
+                env=solver_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        baseline_header.write_text(valid_header)
+        if (
+            missing_box.returncode == 0
+            or "Case package base boxes must cover their complete domain."
+            not in missing_box_log.read_text()
+        ):
+            raise ValueError("Solver accepted a package with a missing base box")
+        report["negative_cases"]["missing_base_box"] = "passed"
         command = [
             "mpirun",
             "--map-by",

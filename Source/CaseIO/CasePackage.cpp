@@ -280,6 +280,12 @@ static void WriteCasePackageImpl(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
       "Case package requires four valid-only macro fields.");
+  auto const& base_boxes = macro_field.boxArray();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !base_boxes.empty() && base_boxes.isDisjoint() &&
+          base_boxes.minimalBox() == geom.Domain() &&
+          base_boxes.numPts() == geom.Domain().numPts(),
+      "Single-level case boxes must cover the complete geometry domain.");
   ValidateInitialMacros(macro_field);
   int const ranks = ParallelDescriptor::NProcs();
   std::vector<char> local_signature(signature_bytes, '\0');
@@ -752,14 +758,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     input >> package.blocking_factor[d] >> package.max_grid_size[d];
   }
   package.boxes.readFrom(input);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!package.boxes.empty(),
-                                   "Case package has no base grid boxes.");
-  if (IsSparseVersion(version)) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        package.boxes.isDisjoint() &&
-            package.boxes.numPts() == package.boxes.minimalBox().numPts(),
-        "Sparse case package base boxes must cover the complete domain.");
-  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !package.boxes.empty() && package.boxes.isDisjoint() &&
+          package.boxes.numPts() == package.boxes.minimalBox().numPts(),
+      "Case package base boxes must cover their complete domain.");
   int saved_ranks = 0;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(input >> saved_ranks) && saved_ranks >= 0,
