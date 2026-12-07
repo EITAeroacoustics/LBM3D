@@ -4,6 +4,8 @@
 #include <AMReX_Array4.H>
 #include <AMReX_GpuContainers.H>
 
+#include <D3Q19.H>
+
 #include "Forcing.H"
 #include "Collision.H"
 #include "Distribution.H"
