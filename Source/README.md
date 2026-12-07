@@ -41,6 +41,8 @@
 
 源码依赖按“依赖方 → 被依赖方”表示：`Preprocess → CaseIO／Case／Model`，`CaseIO → Case／Model`，`LBM3D → Case／Model`，`Refinement → LBM3D`，`Solver → LBM3D／Refinement`，`IBM → LBM3D／Case／Model`，`Application → Solver／LBM3D／CaseIO／IBM`。构建目标中，`lbm3d_solver` 包含 `Solver`、`LBM3D` 和 `Refinement`；`lbm3d_ibm` 依赖它，程序入口链接两者与 `lbm3d_caseio`。
 
+安装包目前只导出 `LBM3D::solver` 和 `LBM3D::caseio`。`lbm3d_ibm` 保持源码内的独立目标，由生产程序和验证目标使用；球体物理验收前不将其候选接口作为已安装的稳定库接口。
+
 `Case` 的 Surfel 和反射输运头文件只定义共享数据，磁盘读写留在 `CaseIO`；`Preprocess` 不引用数值核心。`LBM3D` 不读取案例包，也不调用 `Refinement` 或 `IBM`；固定层间接口通过 `LBM3D` 的 `friend` 权限访问 AA 存储并刷新 Halo，由 `Solver/Driver` 调度。`Application` 将案例包转换为核心的网格、初态、边界与体积力输入。
 
 公共头文件按接口所需包含：`Driver.H` 提供运行控制入口，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`；实现自定义单步修正时显式包含 `PopulationStepCorrection.H`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
