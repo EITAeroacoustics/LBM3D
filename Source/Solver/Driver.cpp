@@ -1,4 +1,5 @@
 #include "Driver.H"
+#include "RunControl.H"
 
 #include <utility>
 
@@ -25,20 +26,22 @@ Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
     : m_solver(
           parameters.nu, std::move(case_definition), geometry,
           RequireCompleteDomain(std::move(grid_layout), geometry.Domain())),
-      m_control(parameters) {}
+      m_control(std::make_unique<detail::RunControl>(parameters)) {}
+
+Driver::~Driver() = default;
 
 void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
                  PopulationStepCorrection* correction) {
   m_solver.InitData();
-  m_control.Start();
+  m_control->Start();
 
-  while (m_control.ShouldAdvance(m_solver)) {
+  while (m_control->ShouldAdvance(m_solver)) {
     m_solver.AdvanceOneStep(correction);
     if (after_step) {
       after_step(m_solver);
     }
 
-    if (m_control.FinishStep(m_solver)) {
+    if (m_control->FinishStep(m_solver)) {
       break;
     }
   }

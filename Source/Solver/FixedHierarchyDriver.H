@@ -2,7 +2,6 @@
 #define LBM3D_FIXED_HIERARCHY_DRIVER_H_
 
 #include "LBM3D.H"
-#include "RunControl.H"
 #include "SolverParameters.H"
 
 #include <AMReX_BoxArray.H>
@@ -14,6 +13,9 @@
 namespace lbm3d {
 
 class CoarseFineBoundary;
+namespace detail {
+class RunControl;
+} // namespace detail
 
 // Owns a fixed hierarchy with a complete level 0 domain. Each child performs
 // two steps per parent step and may cover only part of its parent.
@@ -48,7 +50,7 @@ private:
   std::vector<std::unique_ptr<LBM3D>> m_levels;
   std::vector<std::unique_ptr<CoarseFineBoundary>> m_interfaces;
   std::vector<amrex::BoxArray> m_covered_regions;
-  detail::RunControl m_control;
+  std::unique_ptr<detail::RunControl> m_control;
   int m_max_safe_coarse_step = 0;
 };
 

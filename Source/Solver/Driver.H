@@ -2,12 +2,16 @@
 #define LBM3D_DRIVER_H_
 
 #include "LBM3D.H"
-#include "RunControl.H"
 #include "SolverParameters.H"
 
 #include <functional>
+#include <memory>
 
 namespace lbm3d {
+
+namespace detail {
+class RunControl;
+} // namespace detail
 
 // Owns one complete-domain solver run: initialization, stopping rules, and
 // step progress. Partial fine levels belong to FixedHierarchyDriver.
@@ -15,6 +19,7 @@ class Driver {
 public:
   Driver(SolverParameters parameters, CaseDefinition case_definition,
          amrex::Geometry const& geometry, GridLayout grid_layout);
+  ~Driver();
 
   // Run collectively once on all MPI ranks. after_step runs on every rank;
   // callbacks must enter MPI collectives in the same order on every rank.
@@ -25,7 +30,7 @@ public:
 
 private:
   LBM3D m_solver;
-  detail::RunControl m_control;
+  std::unique_ptr<detail::RunControl> m_control;
 };
 
 } // namespace lbm3d

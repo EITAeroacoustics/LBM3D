@@ -1,4 +1,5 @@
 #include "FixedHierarchyDriver.H"
+#include "RunControl.H"
 
 #include <CoarseFineBoundary.H>
 
@@ -13,7 +14,7 @@ namespace lbm3d {
 FixedHierarchyDriver::FixedHierarchyDriver(
     SolverParameters parameters, std::vector<CaseDefinition> definitions,
     std::vector<Geometry> geometries, std::vector<GridLayout> layouts)
-    : m_control(parameters) {
+    : m_control(std::make_unique<detail::RunControl>(parameters)) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       definitions.size() >= 2 && definitions.size() == geometries.size() &&
           definitions.size() == layouts.size(),
@@ -85,9 +86,9 @@ void FixedHierarchyDriver::Run(
   if (after_init) {
     after_init(*this);
   }
-  m_control.Start();
+  m_control->Start();
 
-  while (m_control.ShouldAdvance(*m_levels.front())) {
+  while (m_control->ShouldAdvance(*m_levels.front())) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_levels.front()->Step() < m_max_safe_coarse_step,
         "Refined run reached the finest-level int step-count limit.");
@@ -95,7 +96,7 @@ void FixedHierarchyDriver::Run(
     if (after_step) {
       after_step(*this);
     }
-    if (m_control.FinishStep(*m_levels.front())) {
+    if (m_control->FinishStep(*m_levels.front())) {
       break;
     }
   }
