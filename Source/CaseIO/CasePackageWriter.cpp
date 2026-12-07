@@ -1,7 +1,7 @@
 #include "CasePackageWriter.H"
 
 #include "CasePackagePrivate.H"
-#include "SurfelPackage.H"
+#include "SurfelBoxWriter.H"
 
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>

@@ -55,12 +55,14 @@ set(lbm3d_caseio_headers
     Source/CaseIO/ReflectedTransportPackage.H)
 if (LBM_PREPROCESS_ONLY)
     add_library(lbm3d_caseio_writer STATIC
-        Source/CaseIO/CasePackageWriter.cpp)
+        Source/CaseIO/CasePackageWriter.cpp
+        Source/CaseIO/SurfelBoxWriter.cpp)
     add_library(LBM3D::caseio_writer ALIAS lbm3d_caseio_writer)
     set_target_properties(lbm3d_caseio_writer PROPERTIES EXPORT_NAME caseio_writer)
     target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio)
     list(APPEND lbm3d_caseio_headers
         Source/CaseIO/CasePackageWriter.H
+        Source/CaseIO/SurfelBoxWriter.H
         Source/Preprocess/InitialMacroWriter.H
         Source/Preprocess/PreprocessCase.H
         Source/Preprocess/SurfelTypes.H

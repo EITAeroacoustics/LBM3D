@@ -11,13 +11,8 @@
 
 namespace lbm3d {
 
-// Each rank writes or reads only the files for its owned valid boxes. A box
-// file exists even when that box has no surfels, so a new mapping can read it.
-void WriteSurfelBoxes(std::string const& directory,
-                      amrex::BoxArray const& boxes,
-                      amrex::DistributionMapping const& mapping,
-                      std::vector<SurfelBoxData> const& local_boxes,
-                      unsigned write_threads = 1);
+// Each rank reads only the files for its owned valid boxes. A box file exists
+// even when that box has no surfels, so a new mapping can read it.
 std::vector<SurfelBoxData>
 ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping);

@@ -17,7 +17,7 @@
 | `Preprocess/PreprocessGrid.*` | 读取稀疏布局作为 L0 块来源，或构造 AMReX 基础网格与矩形加密层级，并分配网格块 |
 | `Preprocess/SurfelGeometry.*`、`SurfelFluidCells.*`、`ReflectedTransportWriter.*` 等 | 生成球面静态几何、凸体流体格记录和可选的反射输运计划 |
 | `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H` | 前处理、案例包、求解器和 IBM 共用的边界、体积力、宏观状态及静态几何值类型 |
-| `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`ReflectedTransportPackage.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何和推荐映射，写入头文件提供前处理所需的四分量初态与静态记录接口 |
+| `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*`、`ReflectedTransportPackage.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何和推荐映射，写入头文件提供前处理所需的四分量初态与静态记录接口 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
 | `Model/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | Surfel 静态输运计划与求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H`、`PopulationStepCorrection.H` | 只读物理分布函数访问、按需宏观量计算及问题无关的单步接口修正点 |
@@ -41,7 +41,7 @@
 
 源码依赖按“依赖方 → 被依赖方”表示：`Preprocess → CaseIO／Case／Model`，`CaseIO → Case／Model`，`LBM3D → Case／Model`，`Refinement → LBM3D`，`Solver → LBM3D／Refinement`，`IBM → LBM3D／Case／Model`，`Application → Solver／LBM3D／CaseIO／IBM`。构建目标中，`lbm3d_solver` 包含 `Solver`、`LBM3D` 和 `Refinement`；`lbm3d_ibm` 依赖它，程序入口链接两者与 `lbm3d_caseio`。
 
-CUDA 安装包导出 `LBM3D::solver` 和 `LBM3D::caseio`，不安装 `CasePackageWriter.H`；CPU 前处理安装包另导出 `LBM3D::caseio_writer`。`lbm3d_ibm` 保持源码内的独立目标，由生产程序和验证目标使用；球体物理验收前不将其候选接口作为已安装的稳定库接口。
+CUDA 安装包导出 `LBM3D::solver` 和 `LBM3D::caseio`，不安装 `CasePackageWriter.H` 或 `SurfelBoxWriter.H`；CPU 前处理安装包另导出 `LBM3D::caseio_writer`，编入这两个写入实现。`lbm3d_ibm` 保持源码内的独立目标，由生产程序和验证目标使用；球体物理验收前不将其候选接口作为已安装的稳定库接口。
 
 `Case` 的 Surfel 和反射输运头文件只定义共享数据，磁盘读写留在 `CaseIO`；`Preprocess` 不引用数值核心。`LBM3D` 不读取案例包，也不调用 `Refinement` 或 `IBM`；固定层间接口通过 `LBM3D` 的 `friend` 权限访问 AA 存储并刷新 Halo，由 `Solver/Driver` 调度。`Application` 将案例包转换为核心的网格、初态、边界与体积力输入。
 
