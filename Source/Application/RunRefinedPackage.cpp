@@ -11,6 +11,7 @@
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 #include <ReflectedTransportCorrection.H>
+#include <SurfelData.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>

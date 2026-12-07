@@ -2,7 +2,6 @@
 #define LBM3D_IBM_REFLECTED_TARGET_ROWS_H_
 
 #include <ReflectedTransportData.H>
-#include <SurfelData.H>
 
 #include <vector>
 
@@ -11,6 +10,10 @@ class BoxArray;
 class DistributionMapping;
 class Geometry;
 } // namespace amrex
+
+namespace lbm3d {
+struct SurfelBoxData;
+}
 
 namespace lbm3d::ibm {
 

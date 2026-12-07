@@ -3,7 +3,6 @@
 
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportData.H>
-#include <SurfelData.H>
 
 #include <array>
 #include <memory>
@@ -14,6 +13,10 @@ class BoxArray;
 class DistributionMapping;
 class Geometry;
 } // namespace amrex
+
+namespace lbm3d {
+struct SurfelBoxData;
+}
 
 namespace lbm3d::ibm {
 

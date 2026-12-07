@@ -5,6 +5,7 @@
 #include "SurfelGrid.H"
 
 #include <D3Q19.H>
+#include <SurfelData.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>

@@ -9,6 +9,7 @@
 #include <Equilibrium.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>
+#include <SurfelData.H>
 
 #include "../Core/RefinementFieldStream.H"
 

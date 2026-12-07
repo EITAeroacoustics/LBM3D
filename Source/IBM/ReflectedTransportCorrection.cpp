@@ -8,6 +8,7 @@
 
 #include <D3Q19.H>
 #include <PhysicalPopulations.H>
+#include <SurfelData.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>

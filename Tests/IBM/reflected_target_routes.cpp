@@ -8,6 +8,7 @@
 #include <ReflectedTargetRoutes.H>
 #include <ReflectedTargetWriter.H>
 #include <SurfelGrid.H>
+#include <SurfelData.H>
 
 #include <D3Q19.H>
 
