@@ -31,6 +31,12 @@ namespace {
 
 enum class PlaneArray { Density, Velocity, RefinementLevel };
 
+int RowsPerChunk(int plane_width) {
+  constexpr int max_rows = 64;
+  constexpr int target_points = 65536;
+  return std::max(1, std::min(max_rows, target_points / plane_width));
+}
+
 } // namespace
 
 void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
@@ -44,7 +50,7 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
   int const d1 = axis == 2 ? 1 : 2;
   int const n0 = domain.length(d0);
   int const n1 = domain.length(d1);
-  constexpr int rows_per_chunk = 64;
+  int const rows_per_chunk = RowsPerChunk(n0);
   std::size_t const capacity =
       static_cast<std::size_t>(n0) * std::min(n1, rows_per_chunk);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -181,10 +187,10 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
            << "\n";
   }
 
-  // Stream rows to bound each rank's staging memory by plane width rather
-  // than the full finest-level cross section. VTK groups scalar and vector
-  // arrays, so generate the same chunks once for each output array.
-  constexpr int rows_per_chunk = 64;
+  // Stream rows to keep staging near 65,536 points, or one row for a wider
+  // plane. VTK groups scalar and vector arrays, so repeat the chunks for each
+  // output array.
+  int const rows_per_chunk = RowsPerChunk(n0);
   std::size_t const capacity =
       static_cast<std::size_t>(n0) * std::min(n1, rows_per_chunk);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

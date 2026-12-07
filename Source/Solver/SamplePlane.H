@@ -12,6 +12,7 @@ namespace lbm3d {
 class LBM3D;
 
 // Write one physical macro plane on rank zero for case-level diagnostics.
+// Staging uses at most 65,536 points per row batch, or one wider row.
 void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
                       std::string const& path);
 
