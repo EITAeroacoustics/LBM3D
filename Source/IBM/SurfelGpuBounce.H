@@ -24,7 +24,8 @@ public:
                   std::array<double, 3> const& moment_center,
                   bool collect_loads = true);
 
-  BounceResult Compute(std::vector<SurfelSample> const& samples);
+  // The returned workspace remains valid until the next Compute call.
+  BounceResult const& Compute(std::vector<SurfelSample> const& samples);
   void SetCollectLoads(bool collect_loads);
 
   // Trivially copyable device plan record.
@@ -40,7 +41,7 @@ public:
 private:
   bool m_load_buffers_allocated;
   bool m_collect_loads;
-  std::vector<BounceContribution> m_contributions;
+  BounceResult m_result;
   amrex::Gpu::DeviceVector<DirectionJob> m_jobs;
   amrex::Gpu::DeviceVector<double> m_volumes;
   amrex::Gpu::DeviceVector<SurfelSample> m_samples;

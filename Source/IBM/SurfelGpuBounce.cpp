@@ -36,8 +36,9 @@ SurfelGpuBounce::SurfelGpuBounce(std::vector<SurfelBoxData> const& boxes,
             direction.centroid[2] - moment_center[2]}});
       for (auto const& support : direction.supports) {
         volumes.push_back(support.volume);
-        m_contributions.push_back({direction.triangle_id, direction.surfel_cell,
-                                   support.source_cell, q, outgoing, 0.0});
+        m_result.contributions.push_back(
+            {direction.triangle_id, direction.surfel_cell, support.source_cell,
+             q, outgoing, 0.0});
       }
     }
   }
@@ -71,15 +72,18 @@ void SurfelGpuBounce::SetCollectLoads(bool collect_loads) {
   m_collect_loads = collect_loads;
 }
 
-BounceResult
+BounceResult const&
 SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      samples.size() == m_contributions.size(),
+      samples.size() == m_result.contributions.size(),
       "Surfel GPU bounce samples differ from the contribution plan.");
-  BounceResult result;
-  result.contributions = m_contributions;
+  m_result.body_impulse = {};
+  m_result.body_torque_impulse = {};
+  m_result.incoming_mass = 0.0;
+  m_result.outgoing_mass = 0.0;
+  m_result.maximum_direction_mass_residual = 0.0;
   if (samples.empty()) {
-    return result;
+    return m_result;
   }
   amrex::Gpu::copy(amrex::Gpu::hostToDevice, samples.begin(), samples.end(),
                    m_samples.begin());
@@ -171,19 +175,19 @@ SurfelGpuBounce::Compute(std::vector<SurfelSample> const& samples) {
                      m_host_loads.begin());
   }
   amrex::Gpu::streamSynchronizeAll();
-  for (int index = 0; index < result.contributions.size(); ++index) {
-    result.contributions[index].mass = m_host_masses[index];
+  for (int index = 0; index < m_result.contributions.size(); ++index) {
+    m_result.contributions[index].mass = m_host_masses[index];
   }
   if (collect_loads) {
     for (int axis = 0; axis < 3; ++axis) {
-      result.body_impulse[axis] = m_host_loads[axis];
-      result.body_torque_impulse[axis] = m_host_loads[3 + axis];
+      m_result.body_impulse[axis] = m_host_loads[axis];
+      m_result.body_torque_impulse[axis] = m_host_loads[3 + axis];
     }
-    result.incoming_mass = m_host_loads[6];
-    result.outgoing_mass = m_host_loads[7];
-    result.maximum_direction_mass_residual = m_host_loads[8];
+    m_result.incoming_mass = m_host_loads[6];
+    m_result.outgoing_mass = m_host_loads[7];
+    m_result.maximum_direction_mass_residual = m_host_loads[8];
   }
-  return result;
+  return m_result;
 }
 
 } // namespace lbm3d::ibm

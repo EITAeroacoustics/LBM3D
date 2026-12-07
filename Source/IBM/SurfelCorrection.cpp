@@ -194,7 +194,7 @@ void SurfelCorrection::Prepare(DistributionFab const& old_state,
         state.support_sampler->Sample(physical, tau, samples);
       },
       state.gather_workspace);
-  auto const bounce = state.gpu_bounce->Compute(support_samples);
+  auto const& bounce = state.gpu_bounce->Compute(support_samples);
   if (state.collect_loads) {
     state.body_impulse = bounce.body_impulse;
     state.body_torque_impulse = bounce.body_torque_impulse;
