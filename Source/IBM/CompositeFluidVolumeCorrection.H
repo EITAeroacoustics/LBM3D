@@ -2,7 +2,6 @@
 #define LBM3D_COMPOSITE_FLUID_VOLUME_CORRECTION_H_
 
 #include <Distribution.H>
-#include <PhysicalPopulations.H>
 #include <SurfelData.H>
 
 #include <AMReX_REAL.H>
@@ -10,6 +9,10 @@
 #include <array>
 #include <memory>
 #include <vector>
+
+namespace lbm3d {
+class PhysicalPopulationReader;
+}
 
 namespace lbm3d::ibm {
 
