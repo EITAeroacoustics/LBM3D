@@ -105,12 +105,8 @@ void RunSinglePackage(std::string const& directory,
   auto const& solver = driver.Solver();
   diagnostics.Finish(solver);
   if (surfel_correction) {
-    double cell_volume = 1.0;
-    for (int axis = 0; axis < 3; ++axis) {
-      cell_volume *= geometry.CellSize(axis);
-    }
     double const fluid_mass =
-        cell_volume * solver.TotalMass() -
+        solver.TotalMass() -
         surfel_correction->MissingFluidMass(
             solver.DistributionState(), solver.MakePhysicalPopulationReader());
     amrex::Print() << std::setprecision(17)

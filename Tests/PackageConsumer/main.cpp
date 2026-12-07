@@ -18,7 +18,7 @@ int main(int argc, char* argv[]) {
     lbm3d::SolverParameters parameters{0.06};
     parameters.max_step = 2;
     amrex::Box domain(amrex::IntVect(0), amrex::IntVect(15));
-    amrex::RealBox bounds(0.0, 0.0, 0.0, 16.0, 16.0, 16.0);
+    amrex::RealBox bounds(0.0, 0.0, 0.0, 32.0, 32.0, 32.0);
     amrex::Array<int, 3> periodic{1, 1, 1};
     amrex::Geometry geometry(domain, bounds, 0, periodic);
     amrex::AmrInfo mesh_info;
@@ -28,7 +28,7 @@ int main(int argc, char* argv[]) {
     driver.Run([](lbm3d::LBM3D const& solver) {
       amrex::Real const mass = solver.TotalMass();
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          std::abs(mass - 4096.0) < 1.e-9,
+          std::abs(mass - 32768.0) < 1.e-9,
           "Installed solver must preserve rest-state mass on each AA step.");
     });
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

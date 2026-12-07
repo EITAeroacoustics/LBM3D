@@ -142,7 +142,8 @@ Real LBM3D::TotalMass() const {
       });
   Real mass = local;
   ParallelDescriptor::ReduceRealSum(mass);
-  return mass;
+  auto const cell_size = m_geometry.CellSizeArray();
+  return mass * cell_size[0] * cell_size[1] * cell_size[2];
 }
 
 void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {

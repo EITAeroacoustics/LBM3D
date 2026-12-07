@@ -51,7 +51,8 @@ public:
   // step. Complete asynchronous reads before advancing; use on valid cells
   // only.
   PhysicalPopulationReader MakePhysicalPopulationReader() const;
-  // Collective across all MPI ranks; computed only when requested.
+  // Cell-volume integral of density over valid cells. Collective across all
+  // MPI ranks; computed only when requested.
   amrex::Real TotalMass() const;
   int Step() const { return m_step; }
   amrex::Real Time() const { return static_cast<amrex::Real>(m_step) * m_dt; }

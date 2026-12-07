@@ -83,7 +83,8 @@ amrex::Real PhysicalMass(lbm3d::LBM3D const& solver) {
         return {physical.ReadMoments(arrays[box], i, j, k).rho};
       });
   amrex::ParallelDescriptor::ReduceRealSum(mass);
-  return mass;
+  auto const cell_size = solver.DomainGeometry().CellSizeArray();
+  return mass * cell_size[0] * cell_size[1] * cell_size[2];
 }
 
 } // namespace

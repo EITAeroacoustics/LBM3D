@@ -63,13 +63,10 @@ amrex::Real IndependentCompositeMass(lbm3d::LBM3D const& coarse,
       });
   amrex::ParallelDescriptor::ReduceRealSum(covered_mass);
   amrex::Real coarse_volume = 1.0;
-  amrex::Real fine_volume = 1.0;
   for (int d = 0; d < 3; ++d) {
     coarse_volume *= coarse.DomainGeometry().CellSize(d);
-    fine_volume *= fine.DomainGeometry().CellSize(d);
   }
-  return coarse_volume * (coarse.TotalMass() - covered_mass) +
-         fine_volume * fine.TotalMass();
+  return coarse.TotalMass() - coarse_volume * covered_mass + fine.TotalMass();
 }
 
 } // namespace
@@ -141,6 +138,12 @@ int main(int argc, char* argv[]) {
     fine.InitData();
     amrex::Real const coarse_mass = coarse.TotalMass();
     amrex::Real const fine_mass = fine.TotalMass();
+    auto const coarse_cell_size = coarse.DomainGeometry().CellSizeArray();
+    auto const fine_cell_size = fine.DomainGeometry().CellSizeArray();
+    amrex::Real const coarse_cell_volume =
+        coarse_cell_size[0] * coarse_cell_size[1] * coarse_cell_size[2];
+    amrex::Real const fine_cell_volume =
+        fine_cell_size[0] * fine_cell_size[1] * fine_cell_size[2];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         fine.TimeStep() == coarse.TimeStep() / 2.0 &&
             std::abs((fine.RelaxationTime() - 0.5) /
@@ -148,11 +151,13 @@ int main(int argc, char* argv[]) {
                      2.0) < 1.e-13,
         "Independent coarse and fine AA level initialization failed.");
     if (uniform && perturbation == "none") {
+      amrex::Real const expected_coarse_mass =
+          1.125 * package.boxes.numPts() * coarse_cell_volume;
+      amrex::Real const expected_fine_mass =
+          1.125 * fine_level.boxes.numPts() * fine_cell_volume;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          std::abs(coarse_mass / (1.125 * package.boxes.numPts()) - 1.0) <
-                  1.e-7 &&
-              std::abs(fine_mass / (1.125 * fine_level.boxes.numPts()) - 1.0) <
-                  1.e-7,
+          std::abs(coarse_mass / expected_coarse_mass - 1.0) < 1.e-7 &&
+              std::abs(fine_mass / expected_fine_mass - 1.0) < 1.e-7,
           "Uniform coarse and fine fields did not initialize correctly.");
     }
     lbm3d::CoarseFineBoundary interface(
