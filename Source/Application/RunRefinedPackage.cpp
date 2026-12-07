@@ -109,17 +109,13 @@ void RunRefinedPackage(std::string const& directory,
                    << " y=" << center[1] << " z=" << center[2] << '\n';
   }
 
-  amrex::AmrInfo mesh_info;
-  mesh_info.blocking_factor = {package.blocking_factor};
-  mesh_info.max_grid_size = {package.max_grid_size};
   double base_volume = geometries.front().Domain().numPts();
   for (int axis = 0; axis < 3; ++axis) {
     base_volume *= geometries.front().CellSize(axis);
   }
   diagnostics.ValidateTimingRun(parameters, load_interval);
   FixedHierarchyDriver driver(parameters, std::move(definitions),
-                              std::move(geometries), mesh_info,
-                              std::move(layouts));
+                              std::move(geometries), std::move(layouts));
   std::unique_ptr<ibm::CompositeFluidVolumeCorrection> fluid_correction;
   std::vector<LBM3D const*> level_solvers;
   level_solvers.reserve(level_count);

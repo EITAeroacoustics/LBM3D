@@ -4,7 +4,6 @@
 #include <LBM3D.H>
 
 #include <AMReX.H>
-#include <AMReX_AmrMesh.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
@@ -223,12 +222,8 @@ int main(int argc, char* argv[]) {
     amrex::Geometry const geometry(domain, bounds, 0, periodic);
     amrex::BoxArray const boxes(domain);
     amrex::DistributionMapping const mapping(boxes);
-    amrex::AmrInfo mesh_info;
-    mesh_info.blocking_factor = {amrex::IntVect(side)};
-    mesh_info.max_grid_size = {amrex::IntVect(side)};
     lbm3d::GridLayout layout{boxes, mapping, true};
-    lbm3d::LBM3D solver(0.06, MakeCase(), geometry, mesh_info,
-                        std::move(layout));
+    lbm3d::LBM3D solver(0.06, MakeCase(), geometry, std::move(layout));
     solver.InitData();
 
     lbm3d::DistributionFab first(boxes, mapping, directions, 0);

@@ -13,7 +13,6 @@
 #include <AMReX_ParmParse.H>
 
 #include <limits>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -29,15 +28,14 @@ int main(int argc, char* argv[]) {
         return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
       });
     };
-    std::optional<lbm3d::GridLayout> layout;
+    lbm3d::GridLayout layout = mesh.layout;
     if (mode == "partial_metrics") {
       amrex::Box partial = mesh.geometry.Domain();
       partial.setBig(0, partial.smallEnd(0) + partial.length(0) / 2 - 1);
       amrex::BoxArray boxes(partial);
-      layout.emplace(
-          lbm3d::GridLayout{boxes, amrex::DistributionMapping(boxes), false});
+      layout = {boxes, amrex::DistributionMapping(boxes), false};
     }
-    lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry, mesh.info,
+    lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry,
                         std::move(layout));
     lbm3d::RunDiagnostics diagnostics(mesh.geometry);
     solver.InitData();
@@ -50,7 +48,7 @@ int main(int argc, char* argv[]) {
             });
           };
       lbm3d::LBM3D second(0.06, std::move(second_definition), mesh.geometry,
-                          mesh.info);
+                          mesh.layout);
       second.InitData();
       solver.AdvanceOneStep();
       second.AdvanceOneStep();

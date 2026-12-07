@@ -362,7 +362,7 @@ lbm3d::CaseDefinition InitialCase() {
 
 void CheckSolverSteps() {
   auto const mesh = ReadTestMesh();
-  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.info);
+  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.layout);
   solver.InitData();
   std::vector<TransportSource> const sources{
       TetrahedronSource({0, 0, 0}, 1.0), TetrahedronSource({3, 4, 5}, 1.0e-12)};

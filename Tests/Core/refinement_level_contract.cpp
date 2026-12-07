@@ -127,13 +127,10 @@ int main(int argc, char* argv[]) {
         *fine_macros, lbm3d::LevelGeometry(package, 1),
         fine_level.coarse_region, lbm3d::CaseGeometry(package).CellSize(0),
         perturbation);
-    amrex::AmrInfo mesh_info;
-    mesh_info.blocking_factor = {package.blocking_factor};
-    mesh_info.max_grid_size = {package.max_grid_size};
     lbm3d::LBM3D coarse(nu, MakeCaseDefinition(package, coarse_macros),
-                        lbm3d::CaseGeometry(package), mesh_info, coarse_layout);
+                        lbm3d::CaseGeometry(package), coarse_layout);
     lbm3d::LBM3D fine(nu, MakeCaseDefinition(package, fine_macros),
-                      lbm3d::LevelGeometry(package, 1), mesh_info, fine_layout);
+                      lbm3d::LevelGeometry(package, 1), fine_layout);
     coarse.InitData();
     fine.InitData();
     amrex::Real const coarse_mass = coarse.TotalMass();

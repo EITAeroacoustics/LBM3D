@@ -5,7 +5,6 @@
 #include <LBM3D.H>
 
 #include <AMReX.H>
-#include <AMReX_AmrMesh.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
@@ -54,17 +53,12 @@ lbm3d::CompositeMoments RunCase(lbm3d::BodyForce force) {
   fine_boxes.refine(2);
   fine_boxes.maxSize(4);
 
-  amrex::AmrInfo mesh_info;
-  mesh_info.blocking_factor = {amrex::IntVect(1)};
-  mesh_info.max_grid_size = {amrex::IntVect(4)};
   lbm3d::GridLayout coarse_layout{
       coarse_boxes, amrex::DistributionMapping(coarse_boxes), true};
   lbm3d::GridLayout fine_layout{fine_boxes,
                                 amrex::DistributionMapping(fine_boxes), false};
-  lbm3d::LBM3D coarse(0.06, MakeCase(force), coarse_geometry, mesh_info,
-                      coarse_layout);
-  lbm3d::LBM3D fine(0.06, MakeCase(force), fine_geometry, mesh_info,
-                    fine_layout);
+  lbm3d::LBM3D coarse(0.06, MakeCase(force), coarse_geometry, coarse_layout);
+  lbm3d::LBM3D fine(0.06, MakeCase(force), fine_geometry, fine_layout);
   coarse.InitData();
   fine.InitData();
   std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};

@@ -37,7 +37,7 @@ lbm3d::CaseDefinition InitialCase(bool forced) {
 }
 
 void CheckGather(TestMesh const& mesh, bool forced) {
-  lbm3d::LBM3D solver(0.06, InitialCase(forced), mesh.geometry, mesh.info);
+  lbm3d::LBM3D solver(0.06, InitialCase(forced), mesh.geometry, mesh.layout);
   solver.InitData();
   auto const& state = solver.DistributionState();
   int const ranks = amrex::ParallelDescriptor::NProcs();

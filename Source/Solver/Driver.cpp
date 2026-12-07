@@ -7,9 +7,8 @@ using namespace amrex;
 namespace lbm3d {
 
 Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
-               Geometry const& geometry, AmrInfo const& mesh_info,
-               std::optional<GridLayout> grid_layout)
-    : m_solver(parameters.nu, std::move(case_definition), geometry, mesh_info,
+               Geometry const& geometry, GridLayout grid_layout)
+    : m_solver(parameters.nu, std::move(case_definition), geometry,
                std::move(grid_layout)),
       m_control(parameters) {}
 

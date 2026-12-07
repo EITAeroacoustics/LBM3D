@@ -12,8 +12,7 @@ namespace lbm3d {
 
 FixedHierarchyDriver::FixedHierarchyDriver(
     SolverParameters parameters, std::vector<CaseDefinition> definitions,
-    std::vector<Geometry> geometries, AmrInfo const& mesh_info,
-    std::vector<GridLayout> layouts)
+    std::vector<Geometry> geometries, std::vector<GridLayout> layouts)
     : m_control(parameters) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       definitions.size() >= 2 && definitions.size() == geometries.size() &&
@@ -45,9 +44,9 @@ FixedHierarchyDriver::FixedHierarchyDriver(
   }
   m_levels.reserve(definitions.size());
   for (std::size_t level = 0; level < definitions.size(); ++level) {
-    m_levels.push_back(std::make_unique<LBM3D>(
-        parameters.nu, std::move(definitions[level]), geometries[level],
-        mesh_info, std::move(layouts[level])));
+    m_levels.push_back(
+        std::make_unique<LBM3D>(parameters.nu, std::move(definitions[level]),
+                                geometries[level], std::move(layouts[level])));
   }
 }
 

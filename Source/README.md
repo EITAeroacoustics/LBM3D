@@ -28,7 +28,7 @@
 | `LBM3D/WallBoundary.*` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
 | `LBM3D/OpenBoundary.*` | x 向入口／出口的 AA 缺失分布函数重构与可选缓冲层 |
 | `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界和均匀体积力 |
-| `LBM3D/GridLayout.H` | 可选的案例网格块与本次运行的块到 rank 映射；几何与网格配置显式传给核心 |
+| `LBM3D/GridLayout.H` | 必需的案例网格块与本次运行的块到 rank 映射；核心只消费已构建的网格布局 |
 | `LBM3D/InitialStateWriter.H` | 将给定宏观状态或案例包初态转换为 D3Q19 平衡分布函数 |
 | `Refinement/CoarseFineBoundaryPlan.cpp`、`CoarseFineBoundary.cpp`、`VolumetricTransfer.H` | 前者建立固定 2:1 层间壳层与方向路由，后者执行逐方向守恒体积拆分／合并；暂存只占界面面积级内存，奇步限制回粗层采用一次批量跨 rank 拷贝 |
 | `Benchmarks/TGV3D/` | TGV 初始场定义、输入与调用生产程序的回归脚本 |
@@ -72,6 +72,8 @@ if (package.has_fluid_volume_records) {
 前处理后端、阶段计时、写盘和内存试验保存在 [RefinedSphere3D 测试记录](../Benchmarks/RefinedSphere3D/README.md)及同目录的 JSON 记录中。历史单节点对照确定当前采用 MPI+OpenMP CPU 前处理；多节点共享文件系统和更大几何规模仍需验收。
 
 `Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；单层网格块须填满 `Geometry.Domain()`。`FixedHierarchyDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步；L0 须填满计算域，细层可只覆盖部分区域。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `FixedHierarchyDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时读取宏观场并调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，在初始化回调中按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
+
+`LBM3D`、`Driver` 和 `FixedHierarchyDriver` 的构造接口都要求调用方提供 `GridLayout`。生产入口直接使用案例包中的块及本次选定的 `DistributionMapping`；自行集成时可参考 [单层安装包示例](../Tests/PackageConsumer/main.cpp)和[固定层级示例](../Tests/PackageConsumer/hierarchy.cpp)。网格生成与 rank 分配属于调用方，核心不接收 `AmrInfo`，也不重新生成块。
 
 求解器库保留 C++ 异常供调用方处理；生产程序入口捕获运行异常，报告出错 rank、案例包路径和原因，并通过 AMReX 终止整个 MPI 作业，避免其余 rank 停在后续集合通信。
 

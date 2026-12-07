@@ -113,9 +113,6 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::SolverParameters parameters(nu);
     parameters.max_step = steps;
-    amrex::AmrInfo mesh_info;
-    mesh_info.blocking_factor = {package.blocking_factor};
-    mesh_info.max_grid_size = {package.max_grid_size};
 
     std::vector<std::shared_ptr<amrex::MultiFab>> macros;
     std::vector<lbm3d::CaseDefinition> definitions;
@@ -163,7 +160,7 @@ int main(int argc, char* argv[]) {
                          amrex::DistributionMapping(partial_boxes), false};
     }
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
-                                       std::move(geometries), mesh_info,
+                                       std::move(geometries),
                                        std::move(layouts));
     std::vector<lbm3d::LBM3D const*> solvers;
     solvers.reserve(level_count);

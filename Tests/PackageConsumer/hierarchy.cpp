@@ -38,8 +38,6 @@ int main(int argc, char* argv[]) {
     for (int axis = 0; axis < 3; ++axis) {
       expected_mass *= geometries.front().CellSize(axis);
     }
-    amrex::AmrInfo mesh_info;
-    mesh_info.max_grid_size = {amrex::IntVect(8)};
     amrex::BoxArray coarse_boxes(coarse_domain);
     coarse_boxes.maxSize(amrex::IntVect(8));
     amrex::BoxArray fine_boxes(
@@ -51,7 +49,7 @@ int main(int argc, char* argv[]) {
     layouts.push_back(
         {fine_boxes, amrex::DistributionMapping(fine_boxes), false});
     lbm3d::FixedHierarchyDriver driver(parameters, {RestCase(), RestCase()},
-                                       std::move(geometries), mesh_info,
+                                       std::move(geometries),
                                        std::move(layouts));
     auto check = [expected_mass](lbm3d::FixedHierarchyDriver const& current) {
       auto const& coarse = current.Level(0);

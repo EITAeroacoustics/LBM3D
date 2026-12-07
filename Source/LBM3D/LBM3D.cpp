@@ -18,16 +18,13 @@ using namespace amrex;
 namespace lbm3d {
 
 LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
-             AmrInfo const& mesh_info, std::optional<GridLayout> grid_layout)
+             GridLayout grid_layout)
     : m_initial_condition(std::move(case_definition.initial_condition)),
-      m_geometry(geometry), m_mesh_info(mesh_info),
-      m_grid_layout(std::move(grid_layout)),
+      m_geometry(geometry), m_grid_layout(std::move(grid_layout)),
       m_boundary(case_definition.boundary) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
       "CaseDefinition initial_condition callback is required.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_mesh_info.max_level == 0,
-                                   "Each LBM3D level requires max_level=0.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(nu) && nu > Real(0.0),
       "Solver viscosity nu must be finite and positive.");

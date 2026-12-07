@@ -121,7 +121,7 @@ int main(int argc, char* argv[]) {
 
     auto mesh = ReadTestMesh();
     lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
-                        std::move(case_definition), mesh.geometry, mesh.info);
+                        std::move(case_definition), mesh.geometry, mesh.layout);
     solver.InitData();
     amrex::Real const initial_mass = solver.TotalMass();
     for (int step = 1; step <= 11; ++step) {

@@ -23,7 +23,6 @@ public:
   FixedHierarchyDriver(SolverParameters parameters,
                        std::vector<CaseDefinition> definitions,
                        std::vector<amrex::Geometry> geometries,
-                       amrex::AmrInfo const& mesh_info,
                        std::vector<GridLayout> layouts);
   ~FixedHierarchyDriver();
 

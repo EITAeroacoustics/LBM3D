@@ -388,10 +388,7 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
       return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
     });
   };
-  amrex::AmrInfo mesh_info;
-  mesh_info.blocking_factor = {package.blocking_factor};
-  mesh_info.max_grid_size = {package.max_grid_size};
-  lbm3d::LBM3D solver(0.1, std::move(definition), geometry, mesh_info,
+  lbm3d::LBM3D solver(0.1, std::move(definition), geometry,
                       lbm3d::GridLayout{package.boxes, mapping});
   solver.InitData();
   lbm3d::ibm::SurfelGpuSampler sampler(solver.DistributionState(),
@@ -431,7 +428,7 @@ std::uint64_t CheckGpuSamples(std::vector<lbm3d::SurfelBoxData> const& local,
         });
       };
   lbm3d::LBM3D nonuniform(0.1, std::move(nonuniform_definition), geometry,
-                          mesh_info, lbm3d::GridLayout{package.boxes, mapping});
+                          lbm3d::GridLayout{package.boxes, mapping});
   nonuniform.InitData();
   lbm3d::ibm::SurfelGpuSampler nonuniform_sampler(
       nonuniform.DistributionState(), plan.sample_requests);

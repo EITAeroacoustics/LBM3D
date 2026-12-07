@@ -76,11 +76,8 @@ int main(int argc, char* argv[]) {
                                        lbm3d::InitialStateWriter& writer) {
       writer.FillFromMacroField(*initial_macros);
     };
-    amrex::AmrInfo mesh_info;
-    mesh_info.blocking_factor = {package.blocking_factor};
-    mesh_info.max_grid_size = {package.max_grid_size};
     lbm3d::LBM3D solver(nu, std::move(definition), lbm3d::CaseGeometry(package),
-                        mesh_info, layout);
+                        layout);
     solver.InitData();
     amrex::Real timing_start = 0.0;
     amrex::Real measured_seconds = 0.0;

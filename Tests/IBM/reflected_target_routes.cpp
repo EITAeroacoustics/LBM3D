@@ -29,7 +29,7 @@ lbm3d::CaseDefinition InitialCase() {
 }
 
 void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
-  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.info);
+  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.layout);
   solver.InitData();
   auto const& state = solver.DistributionState();
   int const ranks = amrex::ParallelDescriptor::NProcs();

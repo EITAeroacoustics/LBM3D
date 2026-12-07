@@ -2,9 +2,6 @@
 #define LBM3D_H_
 
 #include <memory>
-#include <optional>
-
-#include <AMReX_AmrMesh.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>
 
@@ -29,8 +26,7 @@ class WallBoundary;
 class LBM3D {
 public:
   LBM3D(amrex::Real nu, CaseDefinition case_definition,
-        amrex::Geometry const& geometry, amrex::AmrInfo const& mesh_info,
-        std::optional<GridLayout> grid_layout = std::nullopt);
+        amrex::Geometry const& geometry, GridLayout grid_layout);
   ~LBM3D();
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
@@ -72,8 +68,7 @@ private:
 
   InitialCondition m_initial_condition;
   amrex::Geometry m_geometry;
-  amrex::AmrInfo m_mesh_info;
-  std::optional<GridLayout> m_grid_layout;
+  GridLayout m_grid_layout;
   BoundaryConditions m_boundary;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse{};
   bool m_has_body_force = false;

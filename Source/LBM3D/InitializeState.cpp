@@ -20,32 +20,12 @@
 
 #include <array>
 #include <string>
-#include <utility>
 
 using namespace amrex;
 
 namespace lbm3d {
 
 namespace {
-
-class BaseGrid : private AmrMesh {
-public:
-  BaseGrid(Geometry const& geometry, AmrInfo const& mesh_info)
-      : AmrMesh(geometry, mesh_info) {}
-
-  GridLayout Build() {
-    MakeNewGrids(0.0);
-    return std::move(m_layout);
-  }
-
-private:
-  void MakeNewLevelFromScratch(int, Real, BoxArray const& boxes,
-                               DistributionMapping const& mapping) override {
-    m_layout = {boxes, mapping};
-  }
-
-  GridLayout m_layout;
-};
 
 Long CountInvalidInitialCells(DistributionFab const& distribution,
                               PhysicalPopulationReader physical) {
@@ -113,7 +93,7 @@ void LBM3D::InitData() {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_initialized,
       "LBM3D is already initialized; create a new solver instance.");
-  // Fixed D3Q19 data is uploaded once before level-zero initialization.
+  // Upload the fixed D3Q19 stencil once for this level.
   std::array<Real, d3q19::ndir> weights{};
   for (int q = 0; q < d3q19::ndir; ++q) {
     weights[q] = Real(lbm3d::d3q19::weight_numerators[q]) /
@@ -133,14 +113,10 @@ void LBM3D::InitData() {
   Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cz.begin(), lbm3d::d3q19::cz.end(),
             m_cz_device.begin());
 
-  if (!m_grid_layout) {
-    BaseGrid base_grid(m_geometry, m_mesh_info);
-    m_grid_layout = base_grid.Build();
-  }
   DefineState();
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
   // The distribution owns its box layout; exchange plans keep derived tags.
-  m_grid_layout.reset();
+  m_grid_layout = {};
   m_initialized = true;
   ValidateInitialState();
 }
@@ -159,15 +135,16 @@ void LBM3D::ValidateInitialState() const {
 }
 
 void LBM3D::DefineState() {
-  auto const& ba = m_grid_layout->boxes;
-  auto const& mapping = m_grid_layout->mapping;
+  auto const& ba = m_grid_layout.boxes;
+  auto const& mapping = m_grid_layout.mapping;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !ba.empty() && ba.isDisjoint() &&
           m_geometry.Domain().contains(ba.minimalBox()) &&
-          (!m_grid_layout->covers_domain ||
+          (!m_grid_layout.covers_domain ||
            (ba.minimalBox() == m_geometry.Domain() &&
             ba.numPts() == m_geometry.Domain().numPts())),
-      "Level grid boxes must be disjoint and cover their declared region.");
+      "GridLayout boxes must be nonempty, disjoint, inside the geometry "
+      "domain, and cover it when covers_domain is true.");
   m_distribution.define(ba, mapping, d3q19::ndir, nghost);
   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
                  << " f_ngrow=" << m_distribution.nGrow()

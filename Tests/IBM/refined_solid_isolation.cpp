@@ -188,12 +188,8 @@ void RunPass(lbm3d::LoadedCasePackage const& package,
       std::move(local_surfels), layouts[finest].boxes, layouts[finest].mapping,
       geometries[finest]);
 
-  amrex::AmrInfo mesh_info;
-  mesh_info.blocking_factor = {package.blocking_factor};
-  mesh_info.max_grid_size = {package.max_grid_size};
   lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
-                                     std::move(geometries), mesh_info,
-                                     std::move(layouts));
+                                     std::move(geometries), std::move(layouts));
   driver.Run(
       [&](lbm3d::FixedHierarchyDriver const& current) {
         int const step = current.Level(0).Step();

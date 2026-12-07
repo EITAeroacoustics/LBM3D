@@ -8,7 +8,6 @@
 #include "RefinementFieldStream.H"
 
 #include <AMReX.H>
-#include <AMReX_AmrMesh.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -101,17 +100,12 @@ Observation RunScenario(bool marked) {
                       !fine_boxes[0].contains(gap) &&
                       !fine_boxes[1].contains(gap));
 
-  amrex::AmrInfo mesh_info;
-  mesh_info.blocking_factor = {amrex::IntVect(1)};
-  mesh_info.max_grid_size = {amrex::IntVect(8)};
   lbm3d::GridLayout coarse_layout{
       coarse_boxes, amrex::DistributionMapping(coarse_boxes), true};
   lbm3d::GridLayout fine_layout{fine_boxes,
                                 amrex::DistributionMapping(fine_boxes), false};
-  lbm3d::LBM3D coarse(0.06, MakeCase(false), coarse_geometry, mesh_info,
-                      coarse_layout);
-  lbm3d::LBM3D fine(0.06, MakeCase(marked), fine_geometry, mesh_info,
-                    fine_layout);
+  lbm3d::LBM3D coarse(0.06, MakeCase(false), coarse_geometry, coarse_layout);
+  lbm3d::LBM3D fine(0.06, MakeCase(marked), fine_geometry, fine_layout);
   coarse.InitData();
   fine.InitData();
   std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};

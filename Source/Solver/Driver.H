@@ -6,7 +6,6 @@
 #include "SolverParameters.H"
 
 #include <functional>
-#include <optional>
 
 namespace lbm3d {
 
@@ -15,8 +14,7 @@ namespace lbm3d {
 class Driver {
 public:
   Driver(SolverParameters parameters, CaseDefinition case_definition,
-         amrex::Geometry const& geometry, amrex::AmrInfo const& mesh_info,
-         std::optional<GridLayout> grid_layout = std::nullopt);
+         amrex::Geometry const& geometry, GridLayout grid_layout);
 
   // Run collectively once on all MPI ranks. after_step runs on every rank;
   // callbacks must enter MPI collectives in the same order on every rank.

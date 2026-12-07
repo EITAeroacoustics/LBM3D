@@ -50,13 +50,9 @@ void RunSinglePackage(std::string const& directory,
                    << "LBM_IBM_MOMENT_CENTER x=" << center[0]
                    << " y=" << center[1] << " z=" << center[2] << '\n';
   }
-  amrex::AmrInfo mesh_info;
-  mesh_info.blocking_factor = {package.blocking_factor};
-  mesh_info.max_grid_size = {package.max_grid_size};
   auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
   diagnostics.ValidateTimingRun(parameters, load_interval);
-  Driver driver(parameters, std::move(definition), geometry, mesh_info,
-                std::move(layout));
+  Driver driver(parameters, std::move(definition), geometry, std::move(layout));
   amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
                  << " version=" << package.version << " units=" << package.units
                  << " ranks=" << amrex::ParallelDescriptor::NProcs()

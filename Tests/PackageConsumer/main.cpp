@@ -22,13 +22,11 @@ int main(int argc, char* argv[]) {
     amrex::RealBox bounds(0.0, 0.0, 0.0, 32.0, 32.0, 32.0);
     amrex::Array<int, 3> periodic{1, 1, 1};
     amrex::Geometry geometry(domain, bounds, 0, periodic);
-    amrex::AmrInfo mesh_info;
-    mesh_info.max_grid_size = {amrex::IntVect(16)};
     // One box leaves extra MPI ranks without local cells.
     amrex::BoxArray boxes(domain);
     lbm3d::GridLayout layout{boxes, amrex::DistributionMapping(boxes)};
     lbm3d::Driver driver(parameters, std::move(case_definition), geometry,
-                         mesh_info, std::move(layout));
+                         std::move(layout));
     driver.Run([](lbm3d::LBM3D const& solver) {
       amrex::Real const mass = solver.TotalMass();
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

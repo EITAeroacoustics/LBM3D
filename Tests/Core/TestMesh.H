@@ -4,11 +4,33 @@
 #include <AMReX_AmrMesh.H>
 #include <AMReX_ParmParse.H>
 
+#include <GridLayout.H>
+
 #include <array>
 
 struct TestMesh {
   amrex::Geometry geometry;
-  amrex::AmrInfo info;
+  lbm3d::GridLayout layout;
+};
+
+class TestBaseGrid : private amrex::AmrMesh {
+public:
+  TestBaseGrid(amrex::Geometry const& geometry, amrex::AmrInfo const& info)
+      : amrex::AmrMesh(geometry, info) {}
+
+  lbm3d::GridLayout Build() {
+    MakeNewGrids(0.0);
+    return m_layout;
+  }
+
+private:
+  void
+  MakeNewLevelFromScratch(int, amrex::Real, amrex::BoxArray const& boxes,
+                          amrex::DistributionMapping const& mapping) override {
+    m_layout = {boxes, mapping};
+  }
+
+  lbm3d::GridLayout m_layout;
 };
 
 inline TestMesh ReadTestMesh() {
@@ -32,10 +54,11 @@ inline TestMesh ReadTestMesh() {
   amrex::Box domain(amrex::IntVect(0),
                     amrex::IntVect(cells[0] - 1, cells[1] - 1, cells[2] - 1));
   amrex::RealBox bounds(lo, hi);
-  TestMesh mesh{amrex::Geometry(domain, bounds, 0, periodic), {}};
-  mesh.info.blocking_factor = {amrex::IntVect(blocking_factor)};
-  mesh.info.max_grid_size = {amrex::IntVect(max_grid_size)};
-  return mesh;
+  amrex::Geometry geometry(domain, bounds, 0, periodic);
+  amrex::AmrInfo info;
+  info.blocking_factor = {amrex::IntVect(blocking_factor)};
+  info.max_grid_size = {amrex::IntVect(max_grid_size)};
+  return {geometry, TestBaseGrid(geometry, info).Build()};
 }
 
 #endif
