@@ -56,22 +56,6 @@ public:
     return MomentsFrom(values);
   }
 
-  // Recompute one post-collision population from the completed AA state.
-  // The caller owns the source valid cell and receives the same moments used
-  // for its collision; this does not modify the distribution.
-  template <bool Forced>
-  AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-  ReadPostCollision(amrex::Array4<Population const> const& stored, int i, int j,
-                    int k, int q, amrex::Real tau,
-                    Moments& moments) const noexcept {
-    amrex::Real incoming[d3q19::ndir];
-    ReadCell(stored, i, j, k, incoming);
-    moments = MomentsFrom(incoming);
-    return PostCollisionPopulation<Forced>(incoming[q], m_weights[q], m_cx[q],
-                                           m_cy[q], m_cz[q], moments, tau,
-                                           m_force_impulse);
-  }
-
   // Recompute all directions at one valid cell. Decode its AA state and
   // evaluate the collision moments once; the output remains FP64.
   template <bool Forced>
