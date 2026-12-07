@@ -73,10 +73,10 @@ ReflectedPopulationGather::ReflectedPopulationGather(
       by_rank[owner].push_back(index);
     }
   }
-  m_outgoing_offsets.resize(ranks + 1);
+  std::vector<int> outgoing_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
-    m_outgoing_offsets[rank + 1] =
-        m_outgoing_offsets[rank] + static_cast<int>(by_rank[rank].size());
+    outgoing_offsets[rank + 1] =
+        outgoing_offsets[rank] + static_cast<int>(by_rank[rank].size());
     m_remote_positions.insert(m_remote_positions.end(), by_rank[rank].begin(),
                               by_rank[rank].end());
   }
@@ -89,35 +89,35 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     }
     send_cells[4 * index + 3] = m_cell_direction_masks[position];
   }
-  auto const outgoing_counts = MpiCounts(m_outgoing_offsets, 1);
+  auto const outgoing_counts = MpiCounts(outgoing_offsets, 1);
   std::vector<int> incoming_counts(ranks);
   BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
                               incoming_counts.data(), 1, MPI_INT, comm));
-  m_incoming_offsets.resize(ranks + 1);
+  std::vector<int> incoming_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
-        std::size_t(m_incoming_offsets[rank]) + incoming_counts[rank];
+        std::size_t(incoming_offsets[rank]) + incoming_counts[rank];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         next <= std::size_t(std::numeric_limits<int>::max() / components),
         "Too many incoming reflected population samples for MPI_Alltoallv.");
-    m_incoming_offsets[rank + 1] = static_cast<int>(next);
+    incoming_offsets[rank + 1] = static_cast<int>(next);
   }
-  std::vector<int> receive_cells(4 * m_incoming_offsets.back());
-  auto const send_counts = MpiCounts(m_outgoing_offsets, 4);
-  auto const send_displacements = MpiDisplacements(m_outgoing_offsets, 4);
-  auto const receive_counts = MpiCounts(m_incoming_offsets, 4);
-  auto const receive_displacements = MpiDisplacements(m_incoming_offsets, 4);
+  std::vector<int> receive_cells(4 * incoming_offsets.back());
+  auto const send_counts = MpiCounts(outgoing_offsets, 4);
+  auto const send_displacements = MpiDisplacements(outgoing_offsets, 4);
+  auto const receive_counts = MpiCounts(incoming_offsets, 4);
+  auto const receive_displacements = MpiDisplacements(incoming_offsets, 4);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_cells.data(), send_counts.data(),
                                send_displacements.data(), MPI_INT,
                                receive_cells.data(), receive_counts.data(),
                                receive_displacements.data(), MPI_INT, comm));
 
   std::vector<CellIndex> sampled_cells;
-  sampled_cells.reserve(m_local_positions.size() + m_incoming_offsets.back());
+  sampled_cells.reserve(m_local_positions.size() + incoming_offsets.back());
   for (std::size_t position : m_local_positions) {
     sampled_cells.push_back(m_cells[position]);
   }
-  std::vector<CellIndex> incoming_cells(m_incoming_offsets.back());
+  std::vector<CellIndex> incoming_cells(incoming_offsets.back());
   for (std::size_t index = 0; index < incoming_cells.size(); ++index) {
     CellIndex const cell{receive_cells[4 * index], receive_cells[4 * index + 1],
                          receive_cells[4 * index + 2]};
@@ -157,13 +157,13 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   m_receive_counts.resize(ranks);
   m_receive_displacements.resize(ranks);
   for (int rank = 0; rank < ranks; ++rank) {
-    m_send_displacements[rank] = m_send_value_offsets[m_incoming_offsets[rank]];
-    m_send_counts[rank] = m_send_value_offsets[m_incoming_offsets[rank + 1]] -
+    m_send_displacements[rank] = m_send_value_offsets[incoming_offsets[rank]];
+    m_send_counts[rank] = m_send_value_offsets[incoming_offsets[rank + 1]] -
                           m_send_displacements[rank];
     m_receive_displacements[rank] =
-        m_receive_value_offsets[m_outgoing_offsets[rank]];
+        m_receive_value_offsets[outgoing_offsets[rank]];
     m_receive_counts[rank] =
-        m_receive_value_offsets[m_outgoing_offsets[rank + 1]] -
+        m_receive_value_offsets[outgoing_offsets[rank + 1]] -
         m_receive_displacements[rank];
   }
 }

@@ -38,8 +38,6 @@ private:
   std::vector<std::size_t> m_local_positions;
   std::vector<std::size_t> m_local_sample_indices;
   std::vector<std::size_t> m_remote_positions;
-  std::vector<int> m_outgoing_offsets;
-  std::vector<int> m_incoming_offsets;
   std::vector<int> m_incoming_direction_masks;
   std::vector<int> m_send_value_offsets;
   std::vector<int> m_receive_value_offsets;
