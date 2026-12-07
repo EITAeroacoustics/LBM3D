@@ -11,7 +11,8 @@
 
 #include <CasePackage.H>
 #include <D3Q19.H>
-#include <ReflectedTransportPackage.H>
+#include <ReflectedTransportMerge.H>
+#include <ReflectedTransportBoxWriter.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>

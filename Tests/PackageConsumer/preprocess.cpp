@@ -6,6 +6,9 @@
 #include <CasePackageWriter.H>
 #include <InitialMacroWriter.H>
 #include <PreprocessCase.H>
+#include <ReflectedTransportBoxWriter.H>
+#include <ReflectedTransportMerge.H>
+#include <ReflectedTransportPackage.H>
 
 #include <filesystem>
 #include <string>
@@ -51,6 +54,23 @@ int main(int argc, char* argv[]) {
       AMREX_ALWAYS_ASSERT(readback.min(comp) == 0.0 &&
                           readback.max(comp) == 0.0);
     }
+    auto const sources =
+        lbm3d::case_io::MergeTransportSourceFragments({}, {1.0, 1.0, 1.0});
+    AMREX_ALWAYS_ASSERT(sources.empty());
+    lbm3d::case_io::ReflectedTransportBoxData transport_box;
+    transport_box.level = 0;
+    transport_box.box_id = 0;
+    transport_box.box_lower = {0, 0, 0};
+    transport_box.box_upper = {0, 0, 0};
+    transport_box.cell_size = {1.0, 1.0, 1.0};
+    std::string const transport_directory = directory + "_transport";
+    lbm3d::case_io::WriteReflectedTransportBox(transport_directory,
+                                               transport_box);
+    auto const transport =
+        lbm3d::case_io::ReadReflectedTransportBox(transport_directory, 0, 0);
+    AMREX_ALWAYS_ASSERT(transport.level == 0 && transport.box_id == 0 &&
+                        transport.sources.empty());
+    std::filesystem::remove_all(transport_directory);
     amrex::ParallelDescriptor::Barrier();
     if (amrex::ParallelDescriptor::IOProcessor()) {
       std::filesystem::remove_all(directory);

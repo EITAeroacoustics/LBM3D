@@ -1,4 +1,6 @@
 #include "ReflectedTransportPackage.H"
+#include "ReflectedTransportMerge.H"
+#include "ReflectedTransportBoxWriter.H"
 
 #include <algorithm>
 #include <cassert>

@@ -63,8 +63,7 @@ add_executable(lbm3d_reflected_transport_fragments_contract EXCLUDE_FROM_ALL
     Source/Preprocess/ReflectedMoments.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/SurfelGeneration.cpp
-    Source/Preprocess/SurfelPlan.cpp
-    Source/CaseIO/ReflectedTransportPackage.cpp)
+    Source/Preprocess/SurfelPlan.cpp)
 target_include_directories(lbm3d_reflected_transport_fragments_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
@@ -73,7 +72,7 @@ target_include_directories(lbm3d_reflected_transport_fragments_contract PRIVATE
 target_compile_options(lbm3d_reflected_transport_fragments_contract PRIVATE
     -UNDEBUG)
 target_link_libraries(lbm3d_reflected_transport_fragments_contract PRIVATE
-    AMReX::amrex_3d OpenMP::OpenMP_CXX)
+    lbm3d_caseio_writer OpenMP::OpenMP_CXX)
 
 add_executable(lbm3d_surfel_geometry_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_geometry.cpp
@@ -130,13 +129,14 @@ target_include_directories(lbm3d_reflected_population_transport_contract PRIVATE
 target_compile_options(lbm3d_reflected_population_transport_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_reflected_transport_package_contract EXCLUDE_FROM_ALL
-    Tests/IBM/reflected_transport_package.cpp
-    Source/CaseIO/ReflectedTransportPackage.cpp)
+    Tests/IBM/reflected_transport_package.cpp)
 target_include_directories(lbm3d_reflected_transport_package_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_compile_options(lbm3d_reflected_transport_package_contract PRIVATE -UNDEBUG)
+target_link_libraries(lbm3d_reflected_transport_package_contract PRIVATE
+    lbm3d_caseio_writer)
 
 add_executable(lbm3d_surfel_fluid_cells_contract EXCLUDE_FROM_ALL
     Tests/IBM/surfel_fluid_cells.cpp

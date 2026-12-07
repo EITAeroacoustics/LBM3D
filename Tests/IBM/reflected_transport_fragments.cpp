@@ -1,6 +1,6 @@
 #include "ReflectedTransportFragments.H"
 
-#include <ReflectedTransportPackage.H>
+#include <ReflectedTransportMerge.H>
 
 #include <algorithm>
 #include <cmath>
