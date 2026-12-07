@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -290,7 +291,7 @@ static void WriteCasePackageImpl(
         "Rank hardware signature exceeds package field size.");
     std::copy(signature.begin(), signature.end(), local_signature.begin());
     if (ParallelDescriptor::IOProcessor()) {
-      signatures.resize(ranks * signature_bytes);
+      signatures.resize(static_cast<std::size_t>(ranks) * signature_bytes);
     }
     ParallelDescriptor::Gather(local_signature.data(), signature_bytes,
                                signatures.data(), signature_bytes,
@@ -349,8 +350,9 @@ static void WriteCasePackageImpl(
       }
       header << '\n';
       for (int r = 0; r < ranks; ++r) {
-        header << std::quoted(
-                      std::string(signatures.data() + r * signature_bytes))
+        header << std::quoted(std::string(signatures.data() +
+                                          static_cast<std::size_t>(r) *
+                                              signature_bytes))
                << '\n';
       }
     }
@@ -504,7 +506,7 @@ void WriteRefinedCasePackage(
         "Rank hardware signature exceeds package field size.");
     std::copy(signature.begin(), signature.end(), local_signature.begin());
     if (ParallelDescriptor::IOProcessor()) {
-      signatures.resize(ranks * signature_bytes);
+      signatures.resize(static_cast<std::size_t>(ranks) * signature_bytes);
     }
     ParallelDescriptor::Gather(local_signature.data(), signature_bytes,
                                signatures.data(), signature_bytes,
@@ -631,8 +633,9 @@ void WriteRefinedCasePackage(
       }
       header << '\n';
       for (int rank = 0; rank < ranks; ++rank) {
-        header << std::quoted(
-                      std::string(signatures.data() + rank * signature_bytes))
+        header << std::quoted(std::string(signatures.data() +
+                                          static_cast<std::size_t>(rank) *
+                                              signature_bytes))
                << '\n';
       }
     }
@@ -982,7 +985,7 @@ DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
     int const ranks = ParallelDescriptor::NProcs();
     std::vector<char> gathered;
     if (ParallelDescriptor::IOProcessor()) {
-      gathered.resize(ranks * mapping_report_bytes);
+      gathered.resize(static_cast<std::size_t>(ranks) * mapping_report_bytes);
     }
     ParallelDescriptor::Gather(local_bytes.data(), mapping_report_bytes,
                                gathered.data(), mapping_report_bytes,
@@ -1003,7 +1006,9 @@ DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
       std::string const level_label =
           level == 0 ? "" : "level=" + std::to_string(level) + " ";
       for (int rank = 0; rank < ranks; ++rank) {
-        char const* metadata = gathered.data() + rank * mapping_report_bytes;
+        char const* metadata =
+            gathered.data() +
+            static_cast<std::size_t>(rank) * mapping_report_bytes;
         std::string const rank_metadata(metadata);
         std::string const rank_signature(metadata + rank_metadata.size() + 1);
         Print() << "CASE_MAPPING " << level_label << "rank=" << rank << ' '
