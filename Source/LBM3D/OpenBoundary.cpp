@@ -24,10 +24,7 @@ constexpr amrex::Real candidate_sponge_maximum_strength = 0.15;
 OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
                            BoundaryConditions const& boundary)
     : m_distribution(distribution), m_lo_faces(distribution.local_size()),
-      m_hi_faces(distribution.local_size()),
-      m_inlet_velocity{boundary.inlet_velocity[0], boundary.inlet_velocity[1],
-                       boundary.inlet_velocity[2]},
-      m_outlet_density(boundary.outlet_density) {
+      m_hi_faces(distribution.local_size()) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       domain.length(0) >= 2,
       "x-open inlet and outlet require distinct boundary cells along x.");
@@ -37,7 +34,9 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
   m_sponge.outlet_width = boundary.outlet_sponge_width_cells;
   m_sponge.maximum_strength = candidate_sponge_maximum_strength;
   m_sponge.reference_density = boundary.outlet_density;
-  m_sponge.reference_velocity = m_inlet_velocity;
+  for (int axis = 0; axis < 3; ++axis) {
+    m_sponge.reference_velocity[axis] = boundary.inlet_velocity[axis];
+  }
   Box lo_face = domain;
   lo_face.setBig(0, domain.smallEnd(0));
   Box hi_face = domain;
@@ -64,8 +63,8 @@ void OpenBoundary::Apply(bool old_step_even,
   if (!m_has_local_face) {
     return;
   }
-  auto const inlet_velocity = m_inlet_velocity;
-  Real const outlet_density = m_outlet_density;
+  auto const inlet_velocity = m_sponge.reference_velocity;
+  Real const outlet_density = m_sponge.reference_density;
   auto const weights = m_weights;
   auto const cx = m_cx;
   auto const cy = m_cy;

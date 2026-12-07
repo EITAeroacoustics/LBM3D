@@ -25,6 +25,7 @@ public:
     int inlet_width = 0;
     int outlet_width = 0;
     amrex::Real maximum_strength = 0.0;
+    // Shared far-field state for boundary reconstruction and sponge damping.
     amrex::Real reference_density = 1.0;
     amrex::GpuArray<amrex::Real, 3> reference_velocity{};
   };
@@ -40,8 +41,6 @@ private:
   std::vector<amrex::Box> m_lo_faces;
   std::vector<amrex::Box> m_hi_faces;
   bool m_has_local_face = false;
-  amrex::GpuArray<amrex::Real, 3> m_inlet_velocity{};
-  amrex::Real m_outlet_density;
   Sponge m_sponge;
   amrex::GpuArray<amrex::Real, d3q19::ndir> m_weights{};
   amrex::GpuArray<int, d3q19::ndir> m_cx{};
