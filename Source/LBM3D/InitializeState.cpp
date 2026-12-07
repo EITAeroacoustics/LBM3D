@@ -137,14 +137,6 @@ void LBM3D::ValidateInitialState() const {
 void LBM3D::DefineState() {
   auto const& ba = m_grid_layout.boxes;
   auto const& mapping = m_grid_layout.mapping;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !ba.empty() && ba.isDisjoint() &&
-          m_geometry.Domain().contains(ba.minimalBox()) &&
-          (!m_grid_layout.covers_domain ||
-           (ba.minimalBox() == m_geometry.Domain() &&
-            ba.numPts() == m_geometry.Domain().numPts())),
-      "GridLayout boxes must be nonempty, disjoint, inside the geometry "
-      "domain, and cover it when covers_domain is true.");
   m_distribution.define(ba, mapping, d3q19::ndir, nghost);
   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
                  << " f_ngrow=" << m_distribution.nGrow()

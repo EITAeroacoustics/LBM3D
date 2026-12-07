@@ -25,6 +25,15 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
       "CaseDefinition initial_condition callback is required.");
+  auto const& boxes = m_grid_layout.boxes;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !boxes.empty() && boxes.isDisjoint() &&
+          m_geometry.Domain().contains(boxes.minimalBox()) &&
+          (!m_grid_layout.covers_domain ||
+           (boxes.minimalBox() == m_geometry.Domain() &&
+            boxes.numPts() == m_geometry.Domain().numPts())),
+      "GridLayout boxes must be nonempty, disjoint, inside the geometry "
+      "domain, and cover it when covers_domain is true.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(nu) && nu > Real(0.0),
       "Solver viscosity nu must be finite and positive.");

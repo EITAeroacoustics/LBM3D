@@ -27,6 +27,7 @@ CASES = {
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
     "device_macro_field": "Initial macro field must use a host-accessible Arena",
     "partial_domain": "Single-level Driver requires grid boxes covering the complete geometry domain",
+    "empty_core_layout": "GridLayout boxes must be nonempty, disjoint",
     "zero_density": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "nonfinite_velocity": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "negative_population": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
@@ -121,7 +122,7 @@ def main() -> None:
             )
         log = log_path.read_text(errors="replace")
         message_found = expected is None or expected in log
-        if mode == "partial_domain":
+        if mode in ("partial_domain", "empty_core_layout"):
             message_found = (
                 message_found
                 and "Invalid grid reached initial-field callback." not in log

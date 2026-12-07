@@ -161,14 +161,20 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "advance_before_init" || mode == "reader_before_init" ||
-        mode == "distribution_before_init") {
+        mode == "distribution_before_init" || mode == "empty_core_layout") {
+      lbm3d::GridLayout layout = mesh.layout;
+      if (mode == "empty_core_layout") {
+        layout.boxes = amrex::BoxArray();
+      }
       lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
                           std::move(case_definition), mesh.geometry,
-                          mesh.layout);
+                          std::move(layout));
       if (mode == "advance_before_init") {
         solver.AdvanceOneStep();
       } else if (mode == "reader_before_init") {
         (void)solver.MakePhysicalPopulationReader();
+      } else if (mode == "empty_core_layout") {
+        solver.InitData();
       } else {
         (void)solver.DistributionState();
       }
