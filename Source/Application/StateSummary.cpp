@@ -19,6 +19,9 @@
 namespace lbm3d {
 namespace {
 
+// Keep the established population IDs in FIELD_SUMMARY run records.
+constexpr int first_population_summary_component = 6;
+
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
 MomentComponent(lbm3d::Moments const& moments, int component) noexcept {
   if (component == 0) {
@@ -76,19 +79,24 @@ SummaryValue(amrex::Array4<Population const> const& stored, int i, int j, int k,
 template <bool Macro>
 void PrintSummary(lbm3d::DistributionFab const& field, int component,
                   lbm3d::PhysicalPopulationReader physical) {
-  int const output_comp = Macro ? component : 6 + component;
+  int const output_comp =
+      Macro ? component : first_population_summary_component + component;
   auto const arrays = field.const_arrays();
   auto const values = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
-                      amrex::ReduceOpMin, amrex::ReduceOpMax>{},
-      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real>{},
+                      amrex::ReduceOpMin, amrex::ReduceOpMax,
+                      amrex::ReduceOpSum, amrex::ReduceOpSum>{},
+      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
+                      unsigned long long, unsigned long long>{},
       field, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
-                             amrex::Real> {
+          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
+                             unsigned long long, unsigned long long> {
         amrex::Real const value =
             SummaryValue<Macro>(arrays[box], i, j, k, component, physical);
-        return {value, value * value, value, value};
+        auto const hash = FieldHash(value, i, j, k, output_comp);
+        return {value, value * value,        value,
+                value, hash & 0xffffffffULL, hash >> 32};
       });
   amrex::Real sums[2] = {amrex::get<0>(values), amrex::get<1>(values)};
   amrex::Real minimum = amrex::get<2>(values);
@@ -102,20 +110,7 @@ void PrintSummary(lbm3d::DistributionFab const& field, int component,
       MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, real_type, MPI_MIN, comm));
   BL_MPI_REQUIRE(
       MPI_Allreduce(MPI_IN_PLACE, &maximum, 1, real_type, MPI_MAX, comm));
-  // Use the summary component number in the coordinate-sensitive hash.
-  auto const fingerprint = amrex::ParReduce(
-      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
-      amrex::TypeList<unsigned long long, unsigned long long>{}, field,
-      amrex::IntVect(0),
-      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<unsigned long long, unsigned long long> {
-        amrex::Real const value =
-            SummaryValue<Macro>(arrays[box], i, j, k, component, physical);
-        const auto hash = FieldHash(value, i, j, k, output_comp);
-        return {hash & 0xffffffffULL, hash >> 32};
-      });
-  unsigned long long hashes[2] = {amrex::get<0>(fingerprint),
-                                  amrex::get<1>(fingerprint)};
+  unsigned long long hashes[2] = {amrex::get<4>(values), amrex::get<5>(values)};
   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, hashes, 2, MPI_UNSIGNED_LONG_LONG,
                                MPI_SUM, comm));
   amrex::Print() << std::setprecision(17)
