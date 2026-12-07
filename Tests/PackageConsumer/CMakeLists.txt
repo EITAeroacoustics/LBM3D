@@ -12,6 +12,9 @@ if (TARGET LBM3D::solver)
     add_executable(lbm3d_package_consumer main.cpp)
     target_link_libraries(lbm3d_package_consumer PRIVATE LBM3D::solver)
     setup_target_for_cuda_compilation(lbm3d_package_consumer)
+    add_executable(lbm3d_package_hierarchy_consumer hierarchy.cpp)
+    target_link_libraries(lbm3d_package_hierarchy_consumer PRIVATE LBM3D::solver)
+    setup_target_for_cuda_compilation(lbm3d_package_hierarchy_consumer)
 endif ()
 
 if (NOT TARGET LBM3D::solver)
@@ -24,6 +27,8 @@ add_test(NAME installed_caseio_link COMMAND lbm3d_package_caseio_link)
 if (TARGET LBM3D::solver)
     add_test(NAME installed_solver_rest_state
         COMMAND lbm3d_package_consumer ${CMAKE_CURRENT_SOURCE_DIR}/inputs)
+    add_test(NAME installed_hierarchy_rest_state
+        COMMAND lbm3d_package_hierarchy_consumer)
 endif ()
 if (NOT TARGET LBM3D::solver)
     add_test(NAME installed_caseio_preprocess
