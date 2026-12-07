@@ -31,8 +31,9 @@ public:
   SurfelGpuSampler(DistributionFab const& distribution,
                    std::vector<SurfelRequest> const& requests);
 
-  void SampleMoments(PhysicalPopulationReader const& physical,
-                     std::vector<SurfelSample>& values);
+  // The returned samples remain valid until the next SampleMoments call.
+  std::vector<SurfelSample> const&
+  SampleMoments(PhysicalPopulationReader const& physical);
   void SampleDensity(PhysicalPopulationReader const& physical,
                      std::vector<double>& densities);
 
@@ -48,6 +49,7 @@ private:
   amrex::Gpu::DeviceVector<SurfelRequest> m_device_requests;
   amrex::Gpu::DeviceVector<SurfelSample> m_device_samples;
   amrex::Gpu::PinnedVector<SurfelSample> m_host_samples;
+  std::vector<SurfelSample> m_samples;
   amrex::Gpu::DeviceVector<double> m_device_densities;
   amrex::Gpu::PinnedVector<double> m_host_densities;
 };

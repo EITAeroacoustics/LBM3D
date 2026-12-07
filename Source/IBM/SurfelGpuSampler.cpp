@@ -94,13 +94,11 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
   }
 }
 
-void SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical,
-                                     std::vector<SurfelSample>& values) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      values.size() == m_original_positions.size(),
-      "Surfel moment sample count must match its request plan.");
-  m_device_samples.resize(values.size());
-  m_host_samples.resize(values.size());
+std::vector<SurfelSample> const&
+SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical) {
+  m_samples.resize(m_original_positions.size());
+  m_device_samples.resize(m_samples.size());
+  m_host_samples.resize(m_samples.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     BoxBatch const batch = m_batches[m_distribution.localindex(mfi.index())];
     if (batch.count == 0) {
@@ -110,14 +108,15 @@ void SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical,
     LaunchMoments(stored, physical, m_device_requests.data() + batch.offset,
                   m_device_samples.data() + batch.offset, batch.count);
   }
-  if (!values.empty()) {
+  if (!m_samples.empty()) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
                      m_device_samples.end(), m_host_samples.begin());
     amrex::Gpu::streamSynchronizeAll();
     for (int index = 0; index < m_original_positions.size(); ++index) {
-      values[m_original_positions[index]] = m_host_samples[index];
+      m_samples[m_original_positions[index]] = m_host_samples[index];
     }
   }
+  return m_samples;
 }
 
 void SurfelGpuSampler::SampleDensity(PhysicalPopulationReader const& physical,
