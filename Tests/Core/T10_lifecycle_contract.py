@@ -45,6 +45,7 @@ OVERRIDES = {
         "geometry.prob_hi=1.6 1.6 1.6",
     ],
     "wall_limit_only": ["lbm3d.wall_time_limit_s=1.e-9"],
+    "wall_limit_at_max_step": ["max_step=1", "lbm3d.wall_time_limit_s=1.e-9"],
 }
 
 
@@ -69,7 +70,13 @@ def main() -> None:
         "cases": {},
     }
     report_path = args.run_root / "result.json"
-    for mode in (*CASES, "stop_after_threshold", "fractional_time", "wall_limit_only"):
+    for mode in (
+        *CASES,
+        "stop_after_threshold",
+        "fractional_time",
+        "wall_limit_only",
+        "wall_limit_at_max_step",
+    ):
         expected = CASES.get(mode)
         case_dir = args.run_root / mode
         case_dir.mkdir()
@@ -103,8 +110,12 @@ def main() -> None:
         message_found = expected is None or expected in log
         if mode in ("zero_density", "nonfinite_velocity", "negative_population"):
             message_found = message_found and "invalid_cells=4096" in log
+        if mode == "wall_limit_at_max_step":
+            message_found = (
+                "LBM STEP 1 ends." in log and "LBM wall time limit reached" not in log
+            )
         passed = (
-            completed.returncode == 0
+            completed.returncode == 0 and message_found
             if expected is None
             else completed.returncode != 0 and message_found
         )
