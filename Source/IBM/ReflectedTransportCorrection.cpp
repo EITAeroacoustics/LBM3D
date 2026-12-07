@@ -78,13 +78,10 @@ struct ReflectedTransportCorrection::Impl {
       needed_values.push_back({source.source_cell, source.incoming_direction});
     }
     for (auto const& gradient : gradients) {
-      auto const source = source_masks.find(gradient.source_cell);
-      if (source == source_masks.end()) {
-        continue;
-      }
+      int const source_directions = source_masks.at(gradient.source_cell);
       for (auto const& neighbor : gradient.neighbors) {
         for (int q = 0; q < d3q19::ndir; ++q) {
-          if (source->second & (1 << q)) {
+          if (source_directions & (1 << q)) {
             needed_values.push_back({neighbor.cell, q});
           }
         }
