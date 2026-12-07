@@ -5,6 +5,7 @@
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 
+#include <AMReX.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelContext.H>
 #include <AMReX_ParallelDescriptor.H>

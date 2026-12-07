@@ -1,6 +1,8 @@
 #include "Driver.H"
 #include "RunControl.H"
 
+#include <AMReX.H>
+
 #include <utility>
 
 using namespace amrex;

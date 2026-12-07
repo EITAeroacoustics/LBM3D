@@ -2,6 +2,7 @@
 
 #include <LBM3D.H>
 
+#include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 

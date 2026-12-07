@@ -4,6 +4,8 @@
 #include <CoarseFineBoundary.H>
 #include <LBM3D.H>
 
+#include <AMReX.H>
+
 #include <cstdint>
 #include <limits>
 #include <utility>
