@@ -14,7 +14,7 @@
 
 梯度限制器对同一 `(源格,q)` 的全部路线使用同一个 `0≤θ≤1`，使各路线质量非负；一阶矩偏差的源端和为零，因此限制器不改变该源方向的总质量。若源平均 `f*_q` 已经为负，应报告数值失稳。最终目标物理分布函数由目标槽唯一写入者在 FP64 中稳定归并，再编码成 FP32 静止平衡态偏差。
 
-前处理的几何分辨率容差由 `surfel.clipping_fraction`、`area_fraction`、`grazing_fraction`、`fluid_zero_fraction` 和 `target_partition_fraction` 控制；默认值见 `SurfelTolerances.H`，有效值在日志中输出。FP64 舍入保护与这些可配置容差分开，例如不可分辨扫掠支撑以 `64ε² V_cell` 判别，扫掠重算使用 `4096ε V_support` 的尺度。求解器用固定的 `route_closure_roundoff_ulps=64` 检查源路线体积及每步质量闭合；它只容纳 FP64 求和舍入，不是几何调参项。正流体目标即使极薄也保留真实直达路线；目标行体积与一阶矩闭合、零体积行及源端非负性由案例包校验。具体常量和错误界以 `ReflectedTransportFragments.cpp`、`ReflectedTransportMerge.cpp`、`ReflectedTransportValidation.cpp` 与 `ReflectedPopulationGpu.cpp` 为准。
+前处理的几何分辨率容差由 `surfel.clipping_fraction`、`area_fraction`、`grazing_fraction`、`fluid_zero_fraction` 和 `target_partition_fraction` 控制；默认值见 `SurfelTolerances.H`，有效值在日志中输出。FP64 舍入保护与这些可配置容差分开，例如不可分辨扫掠支撑以 `64ε² V_cell` 判别，扫掠重算使用 `4096ε V_support` 的尺度。求解器用固定的 `route_closure_roundoff_ulps=64` 检查源路线体积及每步质量闭合；它只容纳 FP64 求和舍入，不是几何调参项。正流体目标即使极薄也保留真实直达路线。案例包校验静态几何，目标行构建时检查体积闭合并去掉零体积行；每步的源端和隐式前驱分布函数有效性由求解器检查。具体常量和错误界以 `ReflectedTransportFragments.cpp`、`ReflectedTransportMerge.cpp`、`ReflectedTransportValidation.cpp`、`ReflectedTargetRows.cpp`、`ReflectedPopulationGpu.cpp` 与 `ReflectedTargetWriter.cpp` 为准。
 
 复合流体质量诊断允许静态记录的流体体积至多高于单格体积 `1e-12` 的相对量，并将这部分舍入超额视为零缺失体积；界限由 `CompositeFluidVolumeCorrection.cpp` 中的 `max_fluid_volume_excess_fraction` 定义，不改变 IBM 输运。
 

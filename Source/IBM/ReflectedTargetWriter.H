@@ -8,9 +8,7 @@
 
 #include <AMReX_GpuContainers.H>
 
-#include <array>
 #include <cstddef>
-#include <utility>
 #include <vector>
 
 namespace lbm3d::ibm {
@@ -43,7 +41,13 @@ public:
   };
 
 private:
-  std::vector<std::pair<int, int>> m_implicit_requests;
+  struct ImplicitRequest {
+    int sample_index;
+    int direction;
+    case_io::CellIndex cell;
+  };
+
+  std::vector<ImplicitRequest> m_implicit_requests;
   std::size_t m_sample_count = 0;
   amrex::Gpu::PinnedVector<double> m_host_implicit_values;
   amrex::Gpu::DeviceVector<SlotJob> m_jobs;

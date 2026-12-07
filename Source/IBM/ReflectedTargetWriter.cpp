@@ -10,9 +10,13 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace lbm3d::ibm {
 
@@ -60,7 +64,8 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       auto [entry, inserted] = implicit_indices.try_emplace(
           key, static_cast<int>(m_implicit_requests.size()));
       if (inserted) {
-        m_implicit_requests.push_back(key);
+        m_implicit_requests.push_back(
+            {key.first, key.second, row.implicit_predecessor_cell});
       }
       job.implicit_sample_index = entry->second;
     }
@@ -89,13 +94,24 @@ void ReflectedTargetWriter::Prepare(
       route_masses.size() == m_route_masses.size() &&
           cell_values.size() == m_sample_count,
       "Reflected target input must match its static row plan.");
+  for (std::size_t index = 0; index < m_implicit_requests.size(); ++index) {
+    auto const& request = m_implicit_requests[index];
+    double const population =
+        cell_values[request.sample_index].populations[request.direction];
+    if (!std::isfinite(population) || population < 0.0) {
+      throw std::runtime_error(
+          "Invalid postcollision implicit predecessor population at cell=(" +
+          std::to_string(request.cell[0]) + "," +
+          std::to_string(request.cell[1]) + "," +
+          std::to_string(request.cell[2]) +
+          ") q=" + std::to_string(request.direction) +
+          "; check the previous AA step and its boundary or Surfel inputs.");
+    }
+    m_host_implicit_values[index] = population;
+  }
   if (!route_masses.empty()) {
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, route_masses.begin(),
                      route_masses.end(), m_route_masses.begin());
-  }
-  for (std::size_t index = 0; index < m_implicit_requests.size(); ++index) {
-    auto const [cell, q] = m_implicit_requests[index];
-    m_host_implicit_values[index] = cell_values[cell].populations[q];
   }
   if (!m_host_implicit_values.empty()) {
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_host_implicit_values.begin(),

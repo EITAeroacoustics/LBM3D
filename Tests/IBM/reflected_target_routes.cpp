@@ -5,6 +5,7 @@
 #include <LBM3D.H>
 #include <ReflectedTargetRows.H>
 #include <ReflectedTargetRoutes.H>
+#include <ReflectedTargetWriter.H>
 #include <SurfelGrid.H>
 
 #include <D3Q19.H>
@@ -15,6 +16,7 @@
 
 #include <mpi.h>
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -165,6 +167,76 @@ void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
   AMREX_ALWAYS_ASSERT(error.find("on rank 0") != std::string::npos);
 }
 
+void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
+  if (amrex::ParallelDescriptor::NProcs() != 1) {
+    return;
+  }
+  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.layout);
+  solver.InitData();
+  auto const& state = solver.DistributionState();
+  int const box_id = state.IndexArray().front();
+  auto const& box = state.boxArray()[box_id];
+  lbm3d::case_io::CellIndex cell{box.smallEnd(0) + box.length(0) / 2,
+                                 box.smallEnd(1) + box.length(1) / 2,
+                                 box.smallEnd(2) + box.length(2) / 2};
+  std::array<double, 3> centroid{};
+  double volume = 1.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    centroid[axis] =
+        mesh.geometry.ProbLo(axis) +
+        (cell[axis] - mesh.geometry.Domain().smallEnd(axis) + 0.5) *
+            mesh.geometry.CellSize(axis);
+    volume *= mesh.geometry.CellSize(axis);
+  }
+  lbm3d::SurfelBoxData surfel_box{box_id, {{cell, volume, centroid}}, {}};
+  std::vector<lbm3d::case_io::TransportSourceData> const sources;
+  lbm3d::ibm::ReflectedTargetRoutes routes(sources, state.boxArray(),
+                                           state.DistributionMap(),
+                                           mesh.geometry, old_step_even);
+  lbm3d::ibm::ReflectedTargetRows rows(
+      sources, {surfel_box}, routes, state.boxArray(), state.DistributionMap(),
+      mesh.geometry, old_step_even);
+  std::vector<lbm3d::case_io::CellIndex> sample_cells;
+  for (auto const& row : rows.Rows()) {
+    if (row.has_implicit_predecessor) {
+      sample_cells.push_back(row.implicit_predecessor_cell);
+    }
+  }
+  std::sort(sample_cells.begin(), sample_cells.end());
+  sample_cells.erase(std::unique(sample_cells.begin(), sample_cells.end()),
+                     sample_cells.end());
+  AMREX_ALWAYS_ASSERT(!sample_cells.empty());
+  lbm3d::ibm::ReflectedTargetWriter writer(rows, sample_cells, state, 0);
+  std::vector<lbm3d::ibm::PostCollisionCellValues> values(sample_cells.size());
+  for (auto& sample : values) {
+    for (double& population : sample.populations) {
+      population = 0.1;
+    }
+  }
+  writer.Prepare({}, values);
+  auto const& row = *std::find_if(
+      rows.Rows().begin(), rows.Rows().end(),
+      [](auto const& candidate) { return candidate.has_implicit_predecessor; });
+  auto const position = std::find(sample_cells.begin(), sample_cells.end(),
+                                  row.implicit_predecessor_cell) -
+                        sample_cells.begin();
+  std::string const address =
+      "cell=(" + std::to_string(row.implicit_predecessor_cell[0]) + "," +
+      std::to_string(row.implicit_predecessor_cell[1]) + "," +
+      std::to_string(row.implicit_predecessor_cell[2]) +
+      ") q=" + std::to_string(row.outgoing_direction);
+  for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN()}) {
+    values[position].populations[row.outgoing_direction] = invalid;
+    bool rejected = false;
+    try {
+      writer.Prepare({}, values);
+    } catch (std::runtime_error const& error) {
+      rejected = std::string(error.what()).find(address) != std::string::npos;
+    }
+    AMREX_ALWAYS_ASSERT(rejected);
+  }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -176,6 +248,8 @@ int main(int argc, char* argv[]) {
     CheckRoutes(mesh, false);
     CheckRowFailureIsCollective(mesh, true);
     CheckRowFailureIsCollective(mesh, false);
+    CheckImplicitPopulationRejected(mesh, true);
+    CheckImplicitPopulationRejected(mesh, false);
   }
   amrex::Finalize();
 }
