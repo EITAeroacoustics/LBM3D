@@ -17,7 +17,7 @@ void ValidateSurfelSpongeSeparation(std::vector<SurfelBoxData> const& boxes,
       inlet_width >= 0 && outlet_width >= 0 && level >= 0 &&
           level < std::numeric_limits<int>::digits,
       "Surfel sponge widths must be nonnegative and the refinement level "
-      "must fit the solver's int step count.");
+      "must fit the sponge scaling range.");
   std::int64_t const scale = std::int64_t{1} << level;
   std::int64_t const inlet_cells = scale * inlet_width;
   std::int64_t const outlet_cells = scale * outlet_width;
