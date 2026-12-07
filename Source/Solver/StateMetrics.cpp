@@ -17,6 +17,7 @@
 
 #include <iomanip>
 #include <limits>
+#include <sstream>
 #include <string>
 
 namespace lbm3d {
@@ -138,12 +139,14 @@ void PrintStateMetrics(LBM3D const& solver) {
                                MPI_UNSIGNED_LONG_LONG, MPI_SUM, comm));
   if (nonfinite != 0 || minimums[0] <= amrex::Real(0.0) ||
       minimums[1] <= amrex::Real(0.0)) {
-    amrex::Abort(
-        "LBM state has a nonfinite or nonpositive density or population. "
-        "step=" +
-        std::to_string(solver.Step()) +
-        " nonfinite=" + std::to_string(nonfinite) +
-        "; inspect collision, boundary and correction inputs.");
+    std::ostringstream message;
+    message << std::setprecision(17)
+            << "LBM state has a nonfinite or nonpositive density or "
+               "population. step="
+            << solver.Step() << " nonfinite=" << nonfinite
+            << " min_rho=" << minimums[0] << " min_f=" << minimums[1]
+            << "; inspect collision, boundary and correction inputs.";
+    amrex::Abort(message.str());
   }
   amrex::Long const valid_cells = f.boxArray().numPts();
   amrex::Real const cells = static_cast<amrex::Real>(valid_cells);
