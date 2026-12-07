@@ -65,7 +65,7 @@ if (package.has_fluid_volume_records) {
 
 前处理后端、阶段计时、写盘和内存试验保存在 [RefinedSphere3D 测试记录](../Benchmarks/RefinedSphere3D/README.md)及同目录的 JSON 记录中。历史单节点对照确定当前采用 MPI+OpenMP CPU 前处理；多节点共享文件系统和更大几何规模仍需验收。
 
-`Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`HierarchyDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `HierarchyDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时读取宏观场并调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，在初始化回调中按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
+`Driver::Run()` 启动单层初始化并控制步数、物理时间和壁钟时间；`FixedHierarchyDriver::Run()` 对固定层级使用同一运行控制，在一个父步内递归推进每个子层两步。一个 Driver 只运行一次，独立重算需创建新实例。`LBM3D::AdvanceOneStep()` 只推进一步，且须在初始化完成后调用；AA 奇偶步实现是求解器私有步骤。每个 `LBM3D` 实例只管理本层 AMReX level 0 的分布函数，固定层级由 `FixedHierarchyDriver` 组合。求解器的初始化回调须通过 `InitialStateWriter` 恰好填充一次：独立案例调用 `Fill()`，包启动时读取宏观场并调用 `FillFromMacroField()`；两条路径均由核心生成 D3Q19 平衡态并编码存储值。普通案例不创建整场宏观量副本。包启动时，求解器入口从 `Header` 构造各层几何与网格配置，在初始化回调中按本次映射分布式读取本 rank 的四分量宏观场；编码完成后释放该层暂存场。
 
 求解器库保留 C++ 异常供调用方处理；生产程序入口捕获运行异常，报告出错 rank、案例包路径和原因，并通过 AMReX 终止整个 MPI 作业，避免其余 rank 停在后续集合通信。
 
@@ -118,7 +118,7 @@ V13 在 V12 稀疏层级上增加按块保存的反射目标几何输运计划�
 
 V14 只扩展带反射输运的稀疏案例包，允许入口和出口采用不同的 L0 缓冲层宽度。`sphere.sponge_width_cells` 仍为两端共同默认值；`sphere.inlet_sponge_width_cells`、`sphere.outlet_sponge_width_cells` 可分别覆盖它。显式提供任一新键便写 V14，即使两个宽度相等；未提供新键的历史输入仍写 V13。V14 `Header` 在原宽度行写入入口、出口两个整数；读取旧 V13 时，单个宽度映射到两端，维持原碰撞阻尼。两端缓冲层仅作用于 L0，最细层 Surfel 及其反射输运支撑都须离各自缓冲层至少一格。V14 是出口宽度敏感性测试所需的输入契约，尚未通过物理验收。
 
-每层常驻一份 AA 分布函数和一层 ghost；`HierarchyDriver` 每个 L0 步推进第 ℓ 层 `2^ℓ` 步，完成后对未被下层覆盖的单元做体积加权复合诊断。复合动量和动能与单层诊断一样使用半步力修正后的物理速度；`lbm3d_composite_force_contract` 检查有力双层初态的复合口径。`CoarseFineBoundary` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。分层生产入口支持复合标量诊断、终态复合宏观截面和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时须满足上述纯单步计时配置。紧凑整场摘要仍只用于单层入口；验证构建的分层 FIFO 按需输出各层有效区 19 分量，供测试脚本在内存中比较，不保存整场文件。补丁自身不设通用格数下限：父层两格边距是算法条件；V11 Surfel 另需满足最细层支撑留边。实际补丁厚度及关注区域到界面的距离须按局部特征尺度、界面误差和载荷收敛选择。四层 16³ 补丁未通过 TGV 密度精度门槛，64³ 的无力全周期 TGV 已与全细 512³ 参考对照；TGV 精度结果不能外推到开边界或 Surfel 球体。
+每层常驻一份 AA 分布函数和一层 ghost；`FixedHierarchyDriver` 每个 L0 步推进第 ℓ 层 `2^ℓ` 步，完成后对未被下层覆盖的单元做体积加权复合诊断。复合动量和动能与单层诊断一样使用半步力修正后的物理速度；`lbm3d_composite_force_contract` 检查有力双层初态的复合口径。`CoarseFineBoundary` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。分层生产入口支持复合标量诊断、终态复合宏观截面和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时须满足上述纯单步计时配置。紧凑整场摘要仍只用于单层入口；验证构建的分层 FIFO 按需输出各层有效区 19 分量，供测试脚本在内存中比较，不保存整场文件。补丁自身不设通用格数下限：父层两格边距是算法条件；V11 Surfel 另需满足最细层支撑留边。实际补丁厚度及关注区域到界面的距离须按局部特征尺度、界面误差和载荷收敛选择。四层 16³ 补丁未通过 TGV 密度精度门槛，64³ 的无力全周期 TGV 已与全细 512³ 参考对照；TGV 精度结果不能外推到开边界或 Surfel 球体。
 
 `lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V4 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力及可选的块到 rank 推荐映射；所有数据和包头写完后，以同目录重命名发布 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）或 `no_slip_wall`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
 
@@ -184,7 +184,7 @@ python3 Tests/Core/T13_wall_boundary.py \
 
 配置案例时须同时提供 LBM3D 安装位置和构建求解器时使用的 AMReX。安装包导出公开头文件、求解器与案例包静态库，以及求解器当前构建的分布函数存储精度编译定义；不包含输入解析适配层与 TGV 案例。包配置会拒绝精度或后端不匹配的 AMReX。
 
-`Tests/PackageConsumer` 是源码树外的最小求解器案例及前处理案例，并在两种后端下分别链接导出的 `LBM3D::caseio`。单层样例用单块 `GridLayout` 检查没有本地网格块的 rank；两层样例用多块布局检查安装后的 `HierarchyDriver` 与复合质量，并运行跨 rank Halo 路径。安装后单独配置、构建并运行：
+`Tests/PackageConsumer` 是源码树外的最小求解器案例及前处理案例，并在两种后端下分别链接导出的 `LBM3D::caseio`。单层样例用单块 `GridLayout` 检查没有本地网格块的 rank；两层样例用多块布局检查安装后的 `FixedHierarchyDriver` 与复合质量，并运行跨 rank Halo 路径。安装后单独配置、构建并运行：
 
 ```sh
 cmake -S Tests/PackageConsumer -B /path/to/consumer-build \

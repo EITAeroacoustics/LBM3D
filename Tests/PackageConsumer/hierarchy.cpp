@@ -52,10 +52,10 @@ int main(int argc, char* argv[]) {
         {fine_boxes, amrex::DistributionMapping(fine_boxes), false});
     amrex::BoxArray covered = fine_boxes;
     covered.coarsen(2);
-    lbm3d::HierarchyDriver driver(parameters, {RestCase(), RestCase()},
-                                  std::move(geometries), mesh_info,
-                                  std::move(layouts), {std::move(covered)});
-    auto check = [expected_mass](lbm3d::HierarchyDriver const& current) {
+    lbm3d::FixedHierarchyDriver driver(
+        parameters, {RestCase(), RestCase()}, std::move(geometries), mesh_info,
+        std::move(layouts), {std::move(covered)});
+    auto check = [expected_mass](lbm3d::FixedHierarchyDriver const& current) {
       auto const& coarse = current.Level(0);
       auto const& fine = current.Level(1);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

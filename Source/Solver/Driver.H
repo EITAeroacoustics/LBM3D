@@ -59,24 +59,25 @@ private:
 };
 
 // Owns a fixed hierarchy. Each child performs two steps per parent step.
-class HierarchyDriver {
+class FixedHierarchyDriver {
 public:
-  HierarchyDriver(SolverParameters parameters,
-                  std::vector<CaseDefinition> definitions,
-                  std::vector<amrex::Geometry> geometries,
-                  amrex::AmrInfo const& mesh_info,
-                  std::vector<GridLayout> layouts,
-                  std::vector<amrex::BoxArray> covered_regions);
-  ~HierarchyDriver();
+  FixedHierarchyDriver(SolverParameters parameters,
+                       std::vector<CaseDefinition> definitions,
+                       std::vector<amrex::Geometry> geometries,
+                       amrex::AmrInfo const& mesh_info,
+                       std::vector<GridLayout> layouts,
+                       std::vector<amrex::BoxArray> covered_regions);
+  ~FixedHierarchyDriver();
 
   // Run collectively once. after_init runs after every level and interface
   // is initialized, before the first coarse step. after_step runs after both
   // child steps and restriction. Both callbacks run on every rank and must
   // enter MPI collectives in the same order. The optional finest_correction
   // must remain alive until Run returns.
-  void Run(std::function<void(HierarchyDriver const&)> const& after_step = {},
-           PopulationStepCorrection* finest_correction = nullptr,
-           std::function<void(HierarchyDriver const&)> const& after_init = {});
+  void
+  Run(std::function<void(FixedHierarchyDriver const&)> const& after_step = {},
+      PopulationStepCorrection* finest_correction = nullptr,
+      std::function<void(FixedHierarchyDriver const&)> const& after_init = {});
   int LevelCount() const { return static_cast<int>(m_levels.size()); }
   LBM3D const& Level(int level) const { return *m_levels.at(level); }
   std::vector<amrex::BoxArray> const& CoveredRegions() const {

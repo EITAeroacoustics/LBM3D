@@ -158,9 +158,9 @@ int main(int argc, char* argv[]) {
     for (auto const& region : covered_regions) {
       coverage.emplace_back(region);
     }
-    lbm3d::HierarchyDriver driver(parameters, std::move(definitions),
-                                  std::move(geometries), mesh_info,
-                                  std::move(layouts), std::move(coverage));
+    lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
+                                       std::move(geometries), mesh_info,
+                                       std::move(layouts), std::move(coverage));
     std::vector<lbm3d::LBM3D const*> solvers;
     solvers.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
@@ -170,7 +170,7 @@ int main(int argc, char* argv[]) {
     amrex::Real max_momentum_drift = 0.0;
     amrex::Real timing_start = 0.0;
     amrex::Real measured_seconds = 0.0;
-    driver.Run([&](lbm3d::HierarchyDriver const& current_driver) {
+    driver.Run([&](lbm3d::FixedHierarchyDriver const& current_driver) {
       int const step = current_driver.Level(0).Step();
       if (measure_timing) {
         if (step == 10) {
