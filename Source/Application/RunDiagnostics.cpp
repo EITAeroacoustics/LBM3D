@@ -1,6 +1,5 @@
 #include "RunDiagnostics.H"
 
-#include "CompositeMetrics.H"
 #include "CompositeMetricsPlan.H"
 #include "CoveredCellPlan.H"
 #include "SamplePlane.H"
@@ -219,7 +218,7 @@ RunDiagnostics::AfterStep(std::vector<LBM3D const*> const& levels,
   if (m_metrics_interval > 0 && (step == 1 || step % m_metrics_interval == 0)) {
     EnsureCompositePlans(levels, covered_regions);
     ValidateCompositeState(levels, m_covered_plan_views);
-    return PrintCompositeMetrics(levels, covered_regions);
+    return PrintCompositeMetrics(levels);
   }
   return std::nullopt;
 }
@@ -254,7 +253,7 @@ RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
   if (levels.front()->Step() != m_last_metrics_step) {
     EnsureCompositePlans(levels, covered_regions);
     ValidateCompositeState(levels, m_covered_plan_views);
-    PrintCompositeMetrics(levels, covered_regions);
+    PrintCompositeMetrics(levels);
   }
   RequireCompletedTiming(levels.front()->Step());
   if (!m_sample_plane_path.empty()) {
@@ -267,10 +266,8 @@ RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
   return *m_last_composite_mass;
 }
 
-double RunDiagnostics::PrintCompositeMetrics(
-    std::vector<LBM3D const*> const& levels,
-    std::vector<amrex::BoxArray> const& covered_regions) {
-  EnsureCompositePlans(levels, covered_regions);
+double
+RunDiagnostics::PrintCompositeMetrics(std::vector<LBM3D const*> const& levels) {
   auto const moments =
       detail::ComputeCompositeMoments(levels, m_covered_plan_views);
   int const step = levels.front()->Step();
