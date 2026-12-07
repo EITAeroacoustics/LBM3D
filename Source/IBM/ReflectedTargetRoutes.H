@@ -3,12 +3,14 @@
 
 #include <ReflectedTransportData.H>
 
-#include <AMReX_BoxArray.H>
-#include <AMReX_DistributionMapping.H>
-#include <AMReX_Geometry.H>
-
 #include <cstddef>
 #include <vector>
+
+namespace amrex {
+class BoxArray;
+class DistributionMapping;
+class Geometry;
+} // namespace amrex
 
 namespace lbm3d::ibm {
 

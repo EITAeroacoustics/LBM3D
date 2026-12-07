@@ -6,6 +6,9 @@
 #include <D3Q19.H>
 
 #include <AMReX.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>

@@ -4,11 +4,13 @@
 #include <ReflectedTransportData.H>
 #include <SurfelData.H>
 
-#include <AMReX_BoxArray.H>
-#include <AMReX_DistributionMapping.H>
-#include <AMReX_Geometry.H>
-
 #include <vector>
+
+namespace amrex {
+class BoxArray;
+class DistributionMapping;
+class Geometry;
+} // namespace amrex
 
 namespace lbm3d::ibm {
 
