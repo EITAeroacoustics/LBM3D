@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -54,7 +55,11 @@ PostCollisionCellSampler::PostCollisionCellSampler(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         intersections.size() == 1 &&
             mapping[intersections.front().first] == rank,
-        "Postcollision cell sample must belong to one local valid box.");
+        "Postcollision sample cell=(" + std::to_string(cell[0]) + "," +
+            std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
+            ") must belong to one valid box on rank " + std::to_string(rank) +
+            "; check the current grid mapping and "
+            "transport requests.");
     by_box[intersections.front().first].push_back(index);
   }
 

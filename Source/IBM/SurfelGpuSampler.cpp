@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <limits>
 #include <map>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -66,7 +67,11 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         intersections.size() == 1 &&
             mapping[intersections.front().first] == rank,
-        "Surfel sample source must belong to one local valid box.");
+        "Surfel sample cell=(" + std::to_string(cell[0]) + "," +
+            std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
+            ") must belong to one valid box on rank " + std::to_string(rank) +
+            "; check the fluid-cell records and "
+            "current grid mapping.");
     by_box[intersections.front().first].push_back(request);
   }
   m_batches.resize(distribution.IndexArray().size());
