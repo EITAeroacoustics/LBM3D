@@ -90,6 +90,7 @@ def main() -> None:
         "fractional_time",
         "wall_limit_only",
         "wall_limit_at_max_step",
+        "catch_invalid_initial_state",
     ):
         expected = CASES.get(mode)
         case_dir = args.run_root / mode
@@ -130,6 +131,8 @@ def main() -> None:
             )
         if mode in ("zero_density", "nonfinite_velocity", "negative_population"):
             message_found = message_found and "invalid_cells=4096" in log
+        if mode == "catch_invalid_initial_state":
+            message_found = "INITIAL_STATE_EXCEPTION_CAUGHT" in log
         if mode == "wall_limit_at_max_step":
             message_found = (
                 "LBM STEP 1 ends." in log and "LBM wall time limit reached" not in log
@@ -148,10 +151,34 @@ def main() -> None:
         report_path.write_text(json.dumps(report, indent=2) + "\n")
         print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
     if args.second_gpu is not None:
+        env = os.environ.copy()
+        env["LBM_GPU_MAP"] = f"{args.gpu},{args.second_gpu}"
+
+        def run_mpi_case(
+            mode: str, command: list[str]
+        ) -> tuple[int | None, bool, Path, str]:
+            case_dir = args.run_root / mode
+            case_dir.mkdir()
+            log_path = case_dir / "run.log"
+            with log_path.open("w") as output:
+                try:
+                    completed = subprocess.run(
+                        command,
+                        cwd=case_dir,
+                        env=env,
+                        stdout=output,
+                        stderr=subprocess.STDOUT,
+                        timeout=30,
+                        check=False,
+                    )
+                    exit_code = completed.returncode
+                    timed_out = False
+                except subprocess.TimeoutExpired:
+                    exit_code = None
+                    timed_out = True
+            return exit_code, timed_out, log_path, log_path.read_text(errors="replace")
+
         mode = "asymmetric_initialization"
-        case_dir = args.run_root / mode
-        case_dir.mkdir()
-        log_path = case_dir / "run.log"
         command = [
             args.mpirun,
             *shlex.split(args.mpi_options),
@@ -174,30 +201,42 @@ def main() -> None:
             str(INPUT),
             "test.mode=success",
         ]
-        env = os.environ.copy()
-        env["LBM_GPU_MAP"] = f"{args.gpu},{args.second_gpu}"
-        with log_path.open("w") as output:
-            try:
-                completed = subprocess.run(
-                    command,
-                    cwd=case_dir,
-                    env=env,
-                    stdout=output,
-                    stderr=subprocess.STDOUT,
-                    timeout=30,
-                    check=False,
-                )
-                exit_code = completed.returncode
-                timed_out = False
-            except subprocess.TimeoutExpired:
-                exit_code = None
-                timed_out = True
-        log = log_path.read_text(errors="replace")
+        exit_code, timed_out, log_path, log = run_mpi_case(mode, command)
         passed = (
             not timed_out
             and exit_code != 0
             and CASES["fill_missing"] in log
             and "MPI_ABORT was invoked on rank 0" in log
+        )
+        report["cases"][mode] = {
+            "passed": passed,
+            "exit_code": exit_code,
+            "timed_out": timed_out,
+            "log": str(log_path),
+        }
+        report_path.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
+        mode = "collective_invalid_initial_state_catch"
+        command = [
+            args.mpirun,
+            *shlex.split(args.mpi_options),
+            "--oversubscribe",
+            "--bind-to",
+            "none",
+            "-np",
+            "2",
+            "python3",
+            str(RANK_WRAPPER),
+            str(binary),
+            str(INPUT),
+            "test.mode=catch_invalid_initial_state",
+        ]
+        exit_code, timed_out, log_path, log = run_mpi_case(mode, command)
+        passed = (
+            not timed_out
+            and exit_code == 0
+            and "INITIAL_STATE_EXCEPTION_CAUGHT" in log
+            and "MPI_ABORT" not in log
         )
         report["cases"][mode] = {
             "passed": passed,

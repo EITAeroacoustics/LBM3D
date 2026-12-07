@@ -19,6 +19,7 @@
 #include <D3Q19.H>
 
 #include <array>
+#include <stdexcept>
 #include <string>
 
 using namespace amrex;
@@ -90,9 +91,11 @@ void InitialStateWriter::FillFromMacroField(
 }
 
 void LBM3D::InitData() {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_initialized,
-      "LBM3D is already initialized; create a new solver instance.");
+  if (m_init_started) {
+    throw std::logic_error(
+        "LBM3D is already initialized; create a new solver instance.");
+  }
+  m_init_started = true;
   // Upload the fixed D3Q19 stencil once for this level.
   std::array<Real, d3q19::ndir> weights{};
   for (int q = 0; q < d3q19::ndir; ++q) {
@@ -118,7 +121,12 @@ void LBM3D::InitData() {
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};
   m_initialized = true;
-  ValidateInitialState();
+  try {
+    ValidateInitialState();
+  } catch (...) {
+    m_initialized = false;
+    throw;
+  }
 }
 
 void LBM3D::ValidateInitialState() const {
@@ -126,7 +134,7 @@ void LBM3D::ValidateInitialState() const {
       CountInvalidInitialCells(m_distribution, MakePhysicalPopulationReader());
   ParallelDescriptor::ReduceLongSum(invalid_cells);
   if (invalid_cells != 0) {
-    amrex::Abort(
+    throw std::runtime_error(
         "LBM3D initial state has nonfinite values, nonpositive density, or "
         "nonpositive populations. invalid_cells=" +
         std::to_string(invalid_cells) +

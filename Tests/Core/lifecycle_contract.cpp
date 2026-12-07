@@ -7,6 +7,7 @@
 #include <AMReX_Arena.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParmParse.H>
+#include <AMReX_Print.H>
 
 #include <Driver.H>
 #include <GridLayout.H>
@@ -16,8 +17,9 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <string>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace {
@@ -142,7 +144,8 @@ int main(int argc, char* argv[]) {
               return;
             }
             RestState initial{1.0, 0.0, 0.0, 0.0};
-            if (mode == "zero_density") {
+            if (mode == "zero_density" ||
+                mode == "catch_invalid_initial_state") {
               initial.rho = 0.0;
             }
             if (mode == "nonfinite_velocity") {
@@ -189,7 +192,33 @@ int main(int argc, char* argv[]) {
       lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
                            std::move(case_definition), mesh.geometry,
                            std::move(layout));
-      driver.Run();
+      if (mode == "catch_invalid_initial_state") {
+        bool caught_invalid_state = false;
+        try {
+          driver.Run();
+        } catch (std::runtime_error const& error) {
+          caught_invalid_state =
+              std::string(error.what()).find("invalid_cells=4096") !=
+              std::string::npos;
+        }
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            caught_invalid_state,
+            "A caller must be able to catch an invalid initial state.");
+        bool retry_blocked = false;
+        try {
+          driver.Run();
+        } catch (std::logic_error const& error) {
+          retry_blocked =
+              std::string(error.what()).find("already initialized") !=
+              std::string::npos;
+        }
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            retry_blocked,
+            "A failed solver initialization must not restart in place.");
+        amrex::Print() << "INITIAL_STATE_EXCEPTION_CAUGHT\n";
+      } else {
+        driver.Run();
+      }
       if (mode == "run_twice") {
         driver.Run();
       } else if (mode == "stop_after_threshold") {

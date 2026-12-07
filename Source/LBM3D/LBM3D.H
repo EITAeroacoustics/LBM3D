@@ -30,7 +30,7 @@ public:
   ~LBM3D();
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
-  // solver for another run.
+  // solver after either completion or a failed initialization.
   void InitData();
   // Call collectively on all MPI ranks for each completed AA step.
   void AdvanceOneStep(PopulationStepCorrection* correction = nullptr);
@@ -73,6 +73,7 @@ private:
   amrex::GpuArray<amrex::Real, 3> m_force_impulse{};
   bool m_has_body_force = false;
 
+  bool m_init_started = false;
   bool m_initialized = false;
   int m_step = 0;
   amrex::Real m_dt;
