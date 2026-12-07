@@ -90,12 +90,14 @@ def main() -> None:
     }
     point_modes = ("valid", "valid_points_r2", "valid_points_r3", "valid_points_r4")
     batch_modes = ("valid_points_batch", "valid_points_batch_r4")
-    valid_modes = (*point_modes, *batch_modes, "valid_plane_r4")
+    valid_modes = (*point_modes, *batch_modes, "valid_plane_r4", "valid_composite_r2")
     batch_output_hash = None
     for mode in (
         *point_modes,
         *batch_modes,
         "valid_plane_r4",
+        "valid_composite_r2",
+        "invalid_composite_r2",
         "partial_metrics",
         "partial_metrics_r2",
         "nonfinite",
@@ -113,6 +115,8 @@ def main() -> None:
             test_mode = "nonfinite"
         elif mode.startswith("partial_metrics"):
             test_mode = "partial_metrics"
+        elif mode.endswith("_composite_r2"):
+            test_mode = mode.removesuffix("_r2")
         command = [
             str(binary),
             str(INPUT),
@@ -142,6 +146,8 @@ def main() -> None:
                     "lbm3d.sample_plane_index=8",
                 )
             )
+        if mode.endswith("_composite_r2"):
+            command.append("amr.max_grid_size=8")
         if mode in invalid_planes:
             command.extend(
                 (
@@ -195,6 +201,13 @@ def main() -> None:
                 and int(metrics[1]) == 2048
                 and abs(float(metrics[2]) - 1.0) < 1e-12
                 and float(metrics[3]) == 0.0
+            )
+        elif mode == "invalid_composite_r2":
+            passed = (
+                completed.returncode != 0
+                and "Final LBM state has nonfinite or nonpositive populations"
+                in completed.stdout
+                and "step=1 level=1 invalid_cells=1" in completed.stdout
             )
         elif mode in invalid_planes:
             passed = (

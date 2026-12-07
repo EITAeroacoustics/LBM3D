@@ -6,7 +6,6 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
-#include <AMReX_BoxArray.H>
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelContext.H>
@@ -19,6 +18,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace lbm3d {
 
@@ -45,40 +45,62 @@ amrex::Long CountInvalidCells(DistributionFab const& distribution,
       });
 }
 
-void ValidateState(LBM3D const& solver, CoveredCellPlan const* covered) {
+amrex::Long LocalInvalidCells(LBM3D const& solver,
+                              CoveredCellPlan const* covered) {
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
-  amrex::Long invalid_cells;
   if (covered == nullptr) {
-    invalid_cells = CountInvalidCells(
+    return CountInvalidCells(
         distribution, physical,
         [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
-  } else {
-    invalid_cells = CountInvalidCells(distribution, physical, covered->View());
   }
+  return CountInvalidCells(distribution, physical, covered->View());
+}
+
+void RequireValidState(amrex::Long invalid_cells, int step, int level = -1) {
+  if (invalid_cells == 0) {
+    return;
+  }
+  std::string const level_detail =
+      level >= 0 ? " level=" + std::to_string(level) : "";
+  amrex::Abort("Final LBM state has nonfinite or nonpositive populations, "
+               "or invalid density/velocity. step=" +
+               std::to_string(step) + level_detail +
+               " invalid_cells=" + std::to_string(invalid_cells) +
+               "; inspect the last step and its boundary or correction "
+               "inputs.");
+}
+
+void ValidateState(LBM3D const& solver, CoveredCellPlan const* covered) {
+  amrex::Long invalid_cells = LocalInvalidCells(solver, covered);
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
-  if (invalid_cells != 0) {
-    amrex::Abort("Final LBM state has nonfinite or nonpositive populations, "
-                 "or invalid density/velocity. step=" +
-                 std::to_string(solver.Step()) +
-                 " invalid_cells=" + std::to_string(invalid_cells) +
-                 "; inspect the last step and its boundary or correction "
-                 "inputs.");
-  }
+  RequireValidState(invalid_cells, solver.Step());
 }
 
 } // namespace
 
 void ValidateFinalState(LBM3D const& solver) { ValidateState(solver, nullptr); }
 
-void ValidateFinalState(LBM3D const& solver,
-                        amrex::BoxArray const& excluded_regions) {
-  CoveredCellPlan covered(solver.DistributionState(), excluded_regions);
-  ValidateState(solver, &covered);
-}
-
-void ValidateFinalState(LBM3D const& solver, CoveredCellPlan const& covered) {
-  ValidateState(solver, &covered);
+void ValidateCompositeState(
+    std::vector<LBM3D const*> const& levels,
+    std::vector<CoveredCellPlan const*> const& covered_plans) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      levels.size() >= 2 && levels.size() == covered_plans.size(),
+      "Composite state validation requires one coverage plan per level.");
+  std::vector<amrex::Long> invalid_cells(levels.size());
+  for (std::size_t level = 0; level < levels.size(); ++level) {
+    invalid_cells[level] =
+        LocalInvalidCells(*levels[level], covered_plans[level]);
+  }
+  auto const type = amrex::ParallelDescriptor::Mpi_typemap<amrex::Long>::type();
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, invalid_cells.data(),
+                               static_cast<int>(invalid_cells.size()), type,
+                               MPI_SUM,
+                               amrex::ParallelContext::CommunicatorSub()));
+  for (std::size_t level = 0; level < levels.size(); ++level) {
+    RequireValidState(invalid_cells[level], levels[level]->Step(),
+                      static_cast<int>(level));
+  }
 }
 
 void PrintStateMetrics(LBM3D const& solver) {

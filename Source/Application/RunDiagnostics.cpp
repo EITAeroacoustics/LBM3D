@@ -49,18 +49,6 @@ int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
   return domain.smallEnd(axis) + static_cast<int>(offset);
 }
 
-void ValidateCompositeLevels(
-    std::vector<LBM3D const*> const& levels,
-    std::vector<CoveredCellPlan const*> const& covered_plans) {
-  for (std::size_t level = 0; level < levels.size(); ++level) {
-    if (covered_plans[level] != nullptr) {
-      ValidateFinalState(*levels[level], *covered_plans[level]);
-    } else {
-      ValidateFinalState(*levels[level]);
-    }
-  }
-}
-
 } // namespace
 
 void ReduceAndPrintIbmLoad(int step, double time_step,
@@ -230,7 +218,7 @@ RunDiagnostics::AfterStep(std::vector<LBM3D const*> const& levels,
   RecordTiming(step, true);
   if (m_metrics_interval > 0 && (step == 1 || step % m_metrics_interval == 0)) {
     EnsureCompositePlans(levels, covered_regions);
-    ValidateCompositeLevels(levels, m_covered_plan_views);
+    ValidateCompositeState(levels, m_covered_plan_views);
     return PrintCompositeMetrics(levels, covered_regions);
   }
   return std::nullopt;
@@ -265,7 +253,7 @@ RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
                        std::vector<amrex::BoxArray> const& covered_regions) {
   if (levels.front()->Step() != m_last_metrics_step) {
     EnsureCompositePlans(levels, covered_regions);
-    ValidateCompositeLevels(levels, m_covered_plan_views);
+    ValidateCompositeState(levels, m_covered_plan_views);
     PrintCompositeMetrics(levels, covered_regions);
   }
   RequireCompletedTiming(levels.front()->Step());

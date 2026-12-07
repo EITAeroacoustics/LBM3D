@@ -9,6 +9,7 @@
 #include <AMReX.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
 #include <limits>
@@ -40,7 +41,43 @@ int main(int argc, char* argv[]) {
                         std::move(layout));
     lbm3d::RunDiagnostics diagnostics(mesh.geometry);
     solver.InitData();
-    if (mode == "partial_metrics") {
+    if (mode == "valid_composite" || mode == "invalid_composite") {
+      lbm3d::CaseDefinition second_definition;
+      second_definition.initial_condition =
+          [](lbm3d::InitialStateWriter& writer) {
+            writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+              return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
+            });
+          };
+      lbm3d::LBM3D second(0.06, std::move(second_definition), mesh.geometry,
+                          mesh.info);
+      second.InitData();
+      solver.AdvanceOneStep();
+      second.AdvanceOneStep();
+      if (mode == "invalid_composite" &&
+          amrex::ParallelDescriptor::MyProc() == 1) {
+        auto& distribution =
+            const_cast<lbm3d::DistributionFab&>(second.DistributionState());
+        bool injected = false;
+        for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+          amrex::Box const box = mfi.validbox();
+          amrex::IntVect const cell = box.smallEnd();
+          auto const state = distribution[mfi].array();
+          lbm3d::Population const invalid =
+              lbm3d::EncodePopulation(-0.01, 1.0 / 3.0);
+          amrex::ParallelFor(
+              amrex::Box(cell, cell),
+              [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                state(i, j, k, 0) = invalid;
+              });
+          injected = true;
+          break;
+        }
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(injected,
+                                         "Rank 1 needs a local test box.");
+      }
+      lbm3d::ValidateCompositeState({&solver, &second}, {nullptr, nullptr});
+    } else if (mode == "partial_metrics") {
       lbm3d::PrintStateMetrics(solver);
     } else {
       solver.AdvanceOneStep();
