@@ -130,33 +130,24 @@ ValidateLevelFluidBoxes(BoxArray const& boxes, BoxArray const* covered_by_child,
 
 inline void
 ValidateFinestSurfelSupport(BoxArray const& boxes,
-                            std::vector<SurfelBoxData> const& local_boxes,
-                            bool sparse_layout = false) {
-  Box const patch = boxes.minimalBox();
-  Box const direct_interior = amrex::grow(patch, -2);
-  Box const slot_interior = amrex::grow(patch, -1);
+                            std::vector<SurfelBoxData> const& local_boxes) {
   for (SurfelBoxData const& box : local_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && box.box_id < boxes.size(),
         "Finest-level Surfel box index is invalid.");
     for (SurfelFluidCellData const& fluid : box.fluid_cells) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          ContainsCell(boxes[box.box_id], fluid.cell) &&
-              (sparse_layout || ContainsCell(direct_interior, fluid.cell)),
-          "Surfel fluid cell needs two finest-level cells before the patch "
-          "edge for direct transport.");
+          ContainsCell(boxes[box.box_id], fluid.cell),
+          "Surfel fluid cell must belong to its finest-level box.");
     }
     for (SurfelDirectionData const& direction : box.directions) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           ContainsCell(boxes[box.box_id], direction.surfel_cell) &&
-              (sparse_layout
-                   ? CoveredWithGuard(boxes, direction.surfel_cell, 2)
-                   : ContainsCell(slot_interior, direction.surfel_cell)),
+              CoveredWithGuard(boxes, direction.surfel_cell, 2),
           "Surfel cell must stay within the finest-level patch.");
       for (SurfelOverlapData const& support : direction.supports) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            sparse_layout ? CoveredWithGuard(boxes, support.source_cell, 2)
-                          : ContainsCell(slot_interior, support.source_cell),
+            CoveredWithGuard(boxes, support.source_cell, 2),
             "Surfel support must stay inside finest-level coverage.");
       }
     }

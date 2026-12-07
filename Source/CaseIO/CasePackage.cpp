@@ -387,7 +387,7 @@ ReadRefinedSurfelBoxes(std::string const& directory,
       ReadSurfelBoxes(RefinedSurfelDirectory(directory, package.surfel_level),
                       boxes, finest_mapping);
   ValidateLevelFluidBoxes(boxes, nullptr, local_surfels, true);
-  ValidateFinestSurfelSupport(boxes, local_surfels, true);
+  ValidateFinestSurfelSupport(boxes, local_surfels);
   return local_surfels;
 }
 
@@ -411,7 +411,7 @@ ReadRefinedFluidBoxes(std::string const& directory,
   ValidateLevelFluidBoxes(boxes, covered, local_boxes,
                           level + 1 == LevelCount(package));
   if (level + 1 == LevelCount(package)) {
-    ValidateFinestSurfelSupport(boxes, local_boxes, true);
+    ValidateFinestSurfelSupport(boxes, local_boxes);
   }
   return local_boxes;
 }

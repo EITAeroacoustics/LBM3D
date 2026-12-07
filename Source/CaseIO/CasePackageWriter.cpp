@@ -336,8 +336,7 @@ void WriteRefinedCasePackage(
                                (level == 0 ? "" : "_" + std::to_string(level)));
     }
     phase_seconds[0] += amrex::second() - macros_start;
-    if (has_surfels &&
-        (sparse_layout || level == static_cast<int>(refined_levels.size()))) {
+    if (has_surfels) {
       double const surfels_start = amrex::second();
       BoxArray covered_by_child;
       BoxArray const* covered = nullptr;
@@ -347,13 +346,10 @@ void WriteRefinedCasePackage(
       }
       auto local_surfels =
           fill_surfels(level, boxes, mapping, level_geometry, covered);
-      if (sparse_layout) {
-        ValidateLevelFluidBoxes(boxes, covered, local_surfels,
-                                level ==
-                                    static_cast<int>(refined_levels.size()));
-      }
+      ValidateLevelFluidBoxes(boxes, covered, local_surfels,
+                              level == static_cast<int>(refined_levels.size()));
       if (level == static_cast<int>(refined_levels.size())) {
-        ValidateFinestSurfelSupport(boxes, local_surfels, sparse_layout);
+        ValidateFinestSurfelSupport(boxes, local_surfels);
       }
       phase_seconds[1] += amrex::second() - surfels_start;
       double const surfel_write_start = amrex::second();
