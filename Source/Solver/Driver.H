@@ -61,12 +61,12 @@ private:
 // Owns a fixed hierarchy. Each child performs two steps per parent step.
 class FixedHierarchyDriver {
 public:
+  // Child coverage is derived from each finer level's boxes at ratio 2:1.
   FixedHierarchyDriver(SolverParameters parameters,
                        std::vector<CaseDefinition> definitions,
                        std::vector<amrex::Geometry> geometries,
                        amrex::AmrInfo const& mesh_info,
-                       std::vector<GridLayout> layouts,
-                       std::vector<amrex::BoxArray> covered_regions);
+                       std::vector<GridLayout> layouts);
   ~FixedHierarchyDriver();
 
   // Run collectively once. after_init runs after every level and interface

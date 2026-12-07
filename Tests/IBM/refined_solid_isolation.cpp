@@ -153,7 +153,6 @@ void RunPass(lbm3d::LoadedCasePackage const& package,
   std::vector<lbm3d::CaseDefinition> definitions;
   std::vector<amrex::Geometry> geometries;
   std::vector<lbm3d::GridLayout> layouts;
-  std::vector<amrex::BoxArray> covered_regions;
   std::set<Cell> finest_zero_volume;
   amrex::Long local_perturbed = 0;
   for (int level = 0; level < level_count; ++level) {
@@ -178,11 +177,6 @@ void RunPass(lbm3d::LoadedCasePackage const& package,
                                              std::move(solid_cells)));
     geometries.push_back(lbm3d::LevelGeometry(package, level));
     layouts.push_back(std::move(layout));
-    if (level > 0) {
-      auto covered = lbm3d::LevelBoxes(package, level);
-      covered.coarsen(2);
-      covered_regions.push_back(std::move(covered));
-    }
   }
   amrex::ParallelDescriptor::ReduceLongSum(local_perturbed);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -197,9 +191,9 @@ void RunPass(lbm3d::LoadedCasePackage const& package,
   amrex::AmrInfo mesh_info;
   mesh_info.blocking_factor = {package.blocking_factor};
   mesh_info.max_grid_size = {package.max_grid_size};
-  lbm3d::FixedHierarchyDriver driver(
-      parameters, std::move(definitions), std::move(geometries), mesh_info,
-      std::move(layouts), std::move(covered_regions));
+  lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
+                                     std::move(geometries), mesh_info,
+                                     std::move(layouts));
   driver.Run(
       [&](lbm3d::FixedHierarchyDriver const& current) {
         int const step = current.Level(0).Step();

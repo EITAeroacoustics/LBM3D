@@ -42,11 +42,9 @@ void RunRefinedPackage(std::string const& directory,
   std::vector<CaseDefinition> definitions;
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
-  std::vector<amrex::BoxArray> covered_regions;
   definitions.reserve(level_count);
   geometries.reserve(level_count);
   layouts.reserve(level_count);
-  covered_regions.reserve(level_count - 1);
   for (int level = 0; level < level_count; ++level) {
     GridLayout layout{LevelBoxes(package, level),
                       SelectLevelMapping(package, level, mapping_detail),
@@ -55,11 +53,6 @@ void RunRefinedPackage(std::string const& directory,
         MakePackageCaseDefinition(package, directory, level, layout));
     geometries.push_back(LevelGeometry(package, level));
     layouts.push_back(std::move(layout));
-    if (level > 0) {
-      amrex::BoxArray covered = layouts.back().boxes;
-      covered.coarsen(2);
-      covered_regions.push_back(std::move(covered));
-    }
   }
   auto const parameters = ReadSolverParameters();
   RunDiagnostics diagnostics(geometries.back());
@@ -126,7 +119,7 @@ void RunRefinedPackage(std::string const& directory,
   diagnostics.ValidateTimingRun(parameters, load_interval);
   FixedHierarchyDriver driver(parameters, std::move(definitions),
                               std::move(geometries), mesh_info,
-                              std::move(layouts), std::move(covered_regions));
+                              std::move(layouts));
   std::unique_ptr<ibm::CompositeFluidVolumeCorrection> fluid_correction;
   std::vector<LBM3D const*> level_solvers;
   level_solvers.reserve(level_count);

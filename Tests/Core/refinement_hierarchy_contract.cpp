@@ -153,14 +153,9 @@ int main(int argc, char* argv[]) {
       }
     }
     auto const initial = InitialMoments(macros, geometries, covered_regions);
-    std::vector<amrex::BoxArray> coverage;
-    coverage.reserve(covered_regions.size());
-    for (auto const& region : covered_regions) {
-      coverage.emplace_back(region);
-    }
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
                                        std::move(geometries), mesh_info,
-                                       std::move(layouts), std::move(coverage));
+                                       std::move(layouts));
     std::vector<lbm3d::LBM3D const*> solvers;
     solvers.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {

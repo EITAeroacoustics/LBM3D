@@ -283,11 +283,9 @@ int main(int argc, char* argv[]) {
     std::vector<lbm3d::CaseDefinition> definitions;
     std::vector<amrex::Geometry> geometries;
     std::vector<lbm3d::GridLayout> layouts;
-    std::vector<amrex::BoxArray> covered_regions;
     definitions.reserve(level_count);
     geometries.reserve(level_count);
     layouts.reserve(level_count);
-    covered_regions.reserve(level_count - 1);
     for (int level = 0; level < level_count; ++level) {
       lbm3d::GridLayout layout{lbm3d::LevelBoxes(package, level),
                                lbm3d::SelectLevelMapping(package, level),
@@ -296,11 +294,6 @@ int main(int argc, char* argv[]) {
           MakeCaseDefinition(package, directory, level, layout));
       geometries.push_back(lbm3d::LevelGeometry(package, level));
       layouts.push_back(std::move(layout));
-      if (level > 0) {
-        auto covered = lbm3d::LevelBoxes(package, level);
-        covered.coarsen(2);
-        covered_regions.push_back(std::move(covered));
-      }
     }
 
     std::unique_ptr<lbm3d::ibm::SurfelCorrection> correction;
@@ -327,7 +320,7 @@ int main(int argc, char* argv[]) {
 
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
                                        std::move(geometries), mesh_info,
-                                       std::move(layouts), covered_regions);
+                                       std::move(layouts));
     std::vector<lbm3d::LBM3D const*> solvers;
     solvers.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
@@ -466,7 +459,7 @@ int main(int argc, char* argv[]) {
       level_steps << (level == 0 ? "" : ",") << solver.Step();
     }
     auto const moments =
-        lbm3d::ComputeCompositeMoments(solvers, covered_regions);
+        lbm3d::ComputeCompositeMoments(solvers, driver.CoveredRegions());
     auto const& coarse = driver.Level(0);
     auto const& finest = driver.Level(level_count - 1);
     double cell_volume = 1.0;
