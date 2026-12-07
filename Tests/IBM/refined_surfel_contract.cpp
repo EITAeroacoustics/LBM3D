@@ -9,7 +9,6 @@
 #include <Equilibrium.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>
-#include <SurfelCorrection.H>
 
 #include "../Core/RefinementFieldStream.H"
 
@@ -293,26 +292,19 @@ int main(int argc, char* argv[]) {
       layouts.push_back(std::move(layout));
     }
 
-    std::unique_ptr<lbm3d::ibm::SurfelCorrection> correction;
     std::unique_ptr<lbm3d::ibm::ReflectedTransportCorrection>
         reflected_correction;
     if (package.has_surfels) {
       int const finest = level_count - 1;
       auto local_surfels = lbm3d::ReadRefinedSurfelBoxes(
           directory, package, layouts[finest].mapping);
-      if (package.has_reflected_transport) {
-        auto local_transport = lbm3d::ReadRefinedTransportBoxes(
-            directory, package, layouts[finest].mapping);
-        reflected_correction =
-            std::make_unique<lbm3d::ibm::ReflectedTransportCorrection>(
-                std::move(local_transport), std::move(local_surfels),
-                layouts[finest].boxes, layouts[finest].mapping,
-                geometries[finest], collect_loads);
-      } else {
-        correction = std::make_unique<lbm3d::ibm::SurfelCorrection>(
-            std::move(local_surfels), layouts[finest].boxes,
-            layouts[finest].mapping, geometries[finest], collect_loads);
-      }
+      auto local_transport = lbm3d::ReadRefinedTransportBoxes(
+          directory, package, layouts[finest].mapping);
+      reflected_correction =
+          std::make_unique<lbm3d::ibm::ReflectedTransportCorrection>(
+              std::move(local_transport), std::move(local_surfels),
+              layouts[finest].boxes, layouts[finest].mapping,
+              geometries[finest], collect_loads);
     }
 
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
@@ -327,10 +319,7 @@ int main(int argc, char* argv[]) {
         volume_correction;
     std::optional<StepLedger> ledger;
     std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
-    if ((correction || reflected_correction) &&
-        (package.version == "LBM3D_CASE_V12" ||
-         package.version == "LBM3D_CASE_V13" ||
-         package.version == "LBM3D_CASE_V14")) {
+    if (reflected_correction) {
       for (int level = 0; level < level_count; ++level) {
         fluid_boxes.push_back(lbm3d::ReadRefinedFluidBoxes(
             directory, package, level,
@@ -339,17 +328,13 @@ int main(int argc, char* argv[]) {
     }
     driver.Run(
         [&](lbm3d::FixedHierarchyDriver const& current_driver) {
-          if ((!correction && !reflected_correction) || !collect_loads) {
+          if (!reflected_correction || !collect_loads) {
             return;
           }
           auto const local_force =
-              reflected_correction
-                  ? reflected_correction->AccumulatedLocalBodyImpulse()
-                  : correction->AccumulatedLocalBodyImpulse();
+              reflected_correction->AccumulatedLocalBodyImpulse();
           auto const local_torque =
-              reflected_correction
-                  ? reflected_correction->AccumulatedLocalBodyTorqueImpulse()
-                  : correction->AccumulatedLocalBodyTorqueImpulse();
+              reflected_correction->AccumulatedLocalBodyTorqueImpulse();
           double loads[6]{local_force[0],  local_force[1],  local_force[2],
                           local_torque[0], local_torque[1], local_torque[2]};
           for (double& value : loads) {
@@ -408,16 +393,9 @@ int main(int argc, char* argv[]) {
             ledger->previous_boundary =
                 OutgoingAndSponge(current_driver.Level(0), package.boundary);
           }
-          if (reflected_correction) {
-            reflected_correction->ResetAccumulatedLoad();
-          } else {
-            correction->ResetAccumulatedLoad();
-          }
+          reflected_correction->ResetAccumulatedLoad();
         },
-        reflected_correction
-            ? static_cast<lbm3d::PopulationStepCorrection*>(
-                  reflected_correction.get())
-            : static_cast<lbm3d::PopulationStepCorrection*>(correction.get()),
+        reflected_correction.get(),
         [&](lbm3d::FixedHierarchyDriver const& initialized) {
           if (fluid_boxes.empty()) {
             return;
@@ -458,7 +436,6 @@ int main(int argc, char* argv[]) {
     auto const moments =
         lbm3d::ComputeCompositeMoments(solvers, driver.CoveredRegions());
     auto const& coarse = driver.Level(0);
-    auto const& finest = driver.Level(level_count - 1);
     double cell_volume = 1.0;
     for (int axis = 0; axis < 3; ++axis) {
       cell_volume *= coarse.DomainGeometry().CellSize(axis);
@@ -475,10 +452,6 @@ int main(int argc, char* argv[]) {
         readers.push_back(solver->MakePhysicalPopulationReader());
       }
       missing_mass = volume_correction->MissingFluidMass(readers);
-    } else if (correction) {
-      missing_volume = correction->MissingFluidVolume();
-      missing_mass = correction->MissingFluidMass(
-          finest.DistributionState(), finest.MakePhysicalPopulationReader());
     }
     double const fluid_volume = domain_volume - missing_volume;
     double const fluid_mass = moments.mass - missing_mass;
@@ -489,8 +462,8 @@ int main(int argc, char* argv[]) {
 
     lbm3d::test::StreamHierarchyField(solvers);
     amrex::Print() << std::setprecision(17) << "REFINED_SURFEL_CHECK ranks="
-                   << amrex::ParallelDescriptor::NProcs() << " surfels="
-                   << ((correction || reflected_correction) ? 1 : 0)
+                   << amrex::ParallelDescriptor::NProcs()
+                   << " surfels=" << (reflected_correction ? 1 : 0)
                    << " level_steps=" << level_steps.str()
                    << " time=" << coarse.Time()
                    << " coarse_dt=" << coarse.TimeStep()

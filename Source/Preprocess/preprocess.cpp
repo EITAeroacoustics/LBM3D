@@ -153,8 +153,6 @@ int main(int argc, char* argv[]) {
     amrex::VisMF::SetNOutFiles(vismf_noutfiles);
     amrex::Print() << "CASE PACKAGE vismf_noutfiles="
                    << amrex::VisMF::GetNOutFiles() << '\n';
-    bool reflected_transport = false;
-    package_pp.query("reflected_transport", reflected_transport);
     int surfel_write_threads = static_cast<int>(std::min(4u, geometry_workers));
     package_pp.query("surfel_write_threads", surfel_write_threads);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -210,9 +208,9 @@ int main(int argc, char* argv[]) {
         !sparse_layout || n_levels > 1,
         "refinement.layout_file requires multiple levels.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !reflected_transport ||
-            (kind == "sphere_static" && sparse_layout && n_levels > 1),
-        "package.reflected_transport requires a sparse refined sphere case.");
+        !preprocess_case.surface_triangles || (sparse_layout && n_levels > 1),
+        "Sphere Surfels require a sparse refined layout and V13 reflected "
+        "transport.");
     if (!sparse_layout) {
       grid.Build();
     }
@@ -220,9 +218,6 @@ int main(int argc, char* argv[]) {
     if (preprocess_case.surface_triangles) {
       surface.emplace(preprocess_case.surface_triangles(grid.Geom(0)));
     }
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !reflected_transport || surface.has_value(),
-        "Reflected transport requires case surface geometry.");
     if (n_levels > 1) {
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -252,7 +247,7 @@ int main(int argc, char* argv[]) {
         };
       }
       lbm3d::RefinedTransportWrite write_transport;
-      if (reflected_transport) {
+      if (surface) {
         write_transport = [&](int level, std::string const& package_directory,
                               amrex::Geometry const& level_geometry,
                               amrex::BoxArray const& boxes,
@@ -278,21 +273,10 @@ int main(int argc, char* argv[]) {
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
       FillInitialMacros(macro_field, grid.Geom(0), preprocess_case);
-      if (surface) {
-        auto local_surfels = lbm3d::preprocess::BuildConvexSurfelBoxData(
-            grid.Boxes(), grid.Mapping(), grid.Geom(0), *surface,
-            geometry_workers, surfel_tolerances);
-        lbm3d::WriteSurfelCasePackage(
-            directory, grid.Geom(0), macro_field, preprocess_case.boundary,
-            preprocess_case.uniform_body_force, grid.blockingFactor(0),
-            grid.effectiveMaxGridSize(0), save_mapping, local_surfels,
-            static_cast<unsigned>(surfel_write_threads));
-      } else {
-        lbm3d::WriteCasePackage(
-            directory, grid.Geom(0), macro_field, preprocess_case.boundary,
-            preprocess_case.uniform_body_force, grid.blockingFactor(0),
-            grid.effectiveMaxGridSize(0), save_mapping);
-      }
+      lbm3d::WriteCasePackage(
+          directory, grid.Geom(0), macro_field, preprocess_case.boundary,
+          preprocess_case.uniform_body_force, grid.blockingFactor(0),
+          grid.effectiveMaxGridSize(0), save_mapping);
     }
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   } catch (std::exception const& error) {

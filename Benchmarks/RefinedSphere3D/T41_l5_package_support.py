@@ -230,7 +230,6 @@ def audit(
         version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
         or values.get("case.kind") != "sphere_static"
         or values.get("refinement.n_levels") != str(LEVEL_COUNT)
-        or values.get("package.reflected_transport") != "1"
         or values.get("sphere.inlet_outlet") != "1"
         or vector(values, "geometry.is_periodic", int) != (0, 1, 1)
         or Path(values["package.path"]).resolve() != package

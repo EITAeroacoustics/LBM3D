@@ -102,7 +102,6 @@ def check_source_inputs(package: Path) -> tuple[dict[str, str], str]:
         "sphere.inlet_outlet": "1",
         "sphere.sponge_width_cells": "12",
         "sphere.wake_perturbation_amplitude": "0.01",
-        "package.reflected_transport": "1",
     }
     if any(inputs.get(key) != value for key, value in expected_inputs.items()):
         raise ValueError("Support package inputs do not match the D96 sphere case")
@@ -713,7 +712,7 @@ def main() -> None:
     plane_counts = center_plane_vtk(plane, levels)
     inputs.write_text(
         input_text(
-            output / "package", layout, 5, reflected_transport=True, level_count=5
+            output / "package", layout, 5, level_count=5
         )
     )
     report = {

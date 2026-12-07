@@ -7,7 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from T31_refined_sphere_bits import LOAD
+from sphere_test_common import REFINED_LOAD as LOAD
 from T34_sparse_sphere_bits import LEDGER, RANKS, STEPS, sha256_file
 
 

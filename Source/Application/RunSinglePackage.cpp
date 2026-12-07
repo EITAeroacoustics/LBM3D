@@ -3,22 +3,16 @@
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
-#include "SurfelRunChecks.H"
 
 #include <CasePackage.H>
 #include <Driver.H>
-#include <PhysicalPopulations.H>
-#include <SurfelCorrection.H>
-#include <SurfelPackage.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
 #include <functional>
 #include <iomanip>
-#include <memory>
 #include <string>
 #include <utility>
 
@@ -30,28 +24,8 @@ void RunSinglePackage(std::string const& directory,
   auto geometry = CaseGeometry(package);
   auto parameters = ReadSolverParameters();
   RunDiagnostics diagnostics(geometry);
-  std::unique_ptr<ibm::SurfelCorrection> surfel_correction;
-  int load_interval = 0;
-  if (package.has_surfels) {
-    amrex::ParmParse("ibm").query("load_interval", load_interval);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
-                                     "ibm.load_interval must be nonnegative.");
-    auto local_surfels =
-        ReadSurfelBoxes(directory, layout.boxes, layout.mapping);
-    ValidateSurfelSpongeSeparation(local_surfels, geometry.Domain(),
-                                   package.boundary.inlet_sponge_width_cells,
-                                   package.boundary.outlet_sponge_width_cells,
-                                   0);
-    surfel_correction = std::make_unique<ibm::SurfelCorrection>(
-        std::move(local_surfels), layout.boxes, layout.mapping, geometry,
-        load_interval > 0);
-    auto const center = surfel_correction->MomentCenter();
-    amrex::Print() << std::setprecision(17)
-                   << "LBM_IBM_MOMENT_CENTER x=" << center[0]
-                   << " y=" << center[1] << " z=" << center[2] << '\n';
-  }
   auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
-  diagnostics.ValidateTimingRun(parameters, load_interval);
+  diagnostics.ValidateTimingRun(parameters, 0);
   Driver driver(parameters, std::move(definition), geometry, std::move(layout));
   amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
                  << " version=" << package.version << " units=" << package.units
@@ -83,41 +57,13 @@ void RunSinglePackage(std::string const& directory,
                  << " metrics_interval=" << diagnostics.MetricsInterval()
                  << " field_summary=" << diagnostics.FieldSummary()
                  << " timing=" << diagnostics.Timing() << '\n';
-  if (surfel_correction) {
-    surfel_correction->SetCollectLoads(load_interval == 1);
-  }
   std::function<void(LBM3D const&)> observe_step;
-  if (diagnostics.ObservesSteps() || load_interval > 0) {
-    observe_step = [&](LBM3D const& solver) {
-      if (diagnostics.ObservesSteps()) {
-        diagnostics.AfterStep(solver);
-      }
-      if (load_interval > 0) {
-        int const step = solver.Step();
-        if (step % load_interval == 0) {
-          auto const local_force = surfel_correction->LocalBodyImpulse();
-          auto const local_torque = surfel_correction->LocalBodyTorqueImpulse();
-          ReduceAndPrintIbmLoad(step, solver.TimeStep(), local_force,
-                                local_torque);
-        }
-        surfel_correction->SetCollectLoads(step % load_interval ==
-                                           load_interval - 1);
-      }
-    };
+  if (diagnostics.ObservesSteps()) {
+    observe_step = [&](LBM3D const& solver) { diagnostics.AfterStep(solver); };
   }
-  driver.Run(observe_step, surfel_correction.get());
+  driver.Run(observe_step);
   auto const& solver = driver.Solver();
   diagnostics.Finish(solver);
-  if (surfel_correction) {
-    double const fluid_mass =
-        solver.TotalMass() -
-        surfel_correction->MissingFluidMass(
-            solver.DistributionState(), solver.MakePhysicalPopulationReader());
-    amrex::Print() << std::setprecision(17)
-                   << "LBM_IBM_MASS step=" << solver.Step()
-                   << " fluid_volume=" << surfel_correction->FluidVolume()
-                   << " fluid_mass=" << fluid_mass << '\n';
-  }
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   amrex::Print() << "CASE PACKAGE completed step=" << driver.Solver().Step()
                  << " time=" << driver.Solver().Time() << '\n';

@@ -1,4 +1,4 @@
-"""Prepare fixed-domain D32/D64 V12 or V13 sphere grids."""
+"""Prepare fixed-domain D32/D64 V13 sphere grids."""
 
 from __future__ import annotations
 
@@ -101,7 +101,6 @@ def write_case(
     cells: tuple[int, int, int],
     sponge_cells: int,
     scale_numerator: int,
-    reflected_transport: bool = False,
 ) -> dict:
     output.mkdir()
     layout_path = output / "refinement_layout.txt"
@@ -113,8 +112,6 @@ def write_case(
     source = input_text(package_path, layout_path, 5)
     source = replace_setting(source, "amr.n_cell", " ".join(map(str, cells)))
     source = replace_setting(source, "sphere.sponge_width_cells", str(sponge_cells))
-    if reflected_transport:
-        source += "package.reflected_transport = 1\n"
     input_path = output / "inputs"
     input_path.write_text(source)
     report = {
@@ -148,8 +145,7 @@ def write_case(
             "CPU preprocessing must still verify complete Surfel support."
         ),
     }
-    if reflected_transport:
-        report["package_version"] = "LBM3D_CASE_V13"
+    report["package_version"] = "LBM3D_CASE_V13"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -158,7 +154,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--base-layout", type=Path, default=DEFAULT_LAYOUT)
-    parser.add_argument("--reflected-transport", action="store_true")
     args = parser.parse_args()
     reference_path = args.base_layout.resolve(strict=True)
     reference = read_layout(reference_path)
@@ -186,7 +181,6 @@ def main() -> None:
             cells,
             sponge_cells,
             numerator,
-            args.reflected_transport,
         )
     (output_root / "manifest.json").write_text(json.dumps(reports, indent=2) + "\n")
     print(json.dumps({name: item["level_cells"] for name, item in reports.items()}))

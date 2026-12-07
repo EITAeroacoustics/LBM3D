@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from T32_re250_refined import RANK_WRAPPER, format_real, sha256_file
+from sphere_test_common import RANK_WRAPPER, format_real, sha256_file
 from effective_plane_vtk import convert_composite_plane
 
 
@@ -62,7 +62,6 @@ def input_text(
     package: Path,
     layout: Path,
     subdivisions: int,
-    reflected_transport: bool = False,
     level_count: int = 4,
 ) -> str:
     source = "\n".join(
@@ -91,8 +90,6 @@ def input_text(
             "",
         )
     )
-    if reflected_transport:
-        source += "package.reflected_transport = 1\n"
     return source
 
 
@@ -108,7 +105,6 @@ def main() -> None:
     parser.add_argument("--ranks", type=int, default=4)
     parser.add_argument("--gpu-devices")
     parser.add_argument("--subdivisions", type=int, default=5)
-    parser.add_argument("--reflected-transport", action="store_true")
     parser.add_argument("--metrics-interval", type=int, default=10)
     parser.add_argument("--load-interval", type=int, default=2)
     parser.add_argument("--export-center-plane", action="store_true")
@@ -142,12 +138,6 @@ def main() -> None:
         if args.transport_package_contract
         else None
     )
-    if args.reflected_transport and (
-        package_contract is None or transport_contract is None
-    ):
-        parser.error("V13 requires --package-contract and --transport-package-contract")
-    if not args.reflected_transport and transport_contract is not None:
-        parser.error("--transport-package-contract requires --reflected-transport")
     if package_contract and args.gpu_devices and len(gpu_devices.split(",")) < 4:
         parser.error("--package-contract needs four GPU IDs in --gpu-devices")
     reference_solid_volume = None
@@ -165,10 +155,8 @@ def main() -> None:
     input_path = args.output / "inputs"
     local_layout = args.output / "refinement_layout.txt"
     shutil.copyfile(layout, local_layout)
-    input_path.write_text(
-        input_text(package, local_layout, args.subdivisions, args.reflected_transport)
-    )
-    package_version = "LBM3D_CASE_V13" if args.reflected_transport else "LBM3D_CASE_V12"
+    input_path.write_text(input_text(package, local_layout, args.subdivisions))
+    package_version = "LBM3D_CASE_V13"
 
     env = os.environ.copy()
     env["LBM_GPU_MAP"] = gpu_devices

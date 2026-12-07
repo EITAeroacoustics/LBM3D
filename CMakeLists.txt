@@ -135,18 +135,7 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/ReflectedTargetRows.cpp
     Source/IBM/ReflectedTargetWriter.cpp
     Source/IBM/ReflectedTransportCorrection.cpp
-    Source/IBM/SurfelBounceRoutes.cpp
-    Source/IBM/SurfelCorrection.cpp
-    Source/IBM/SurfelDirectPlan.cpp
-    Source/IBM/SurfelRoutes.cpp
-    Source/IBM/SurfelGather.cpp
-    Source/IBM/SurfelGpuBounce.cpp
-    Source/IBM/SurfelGpuSampler.cpp
-    Source/IBM/SurfelGpuSlotWriter.cpp
-    Source/IBM/SurfelSlotRoutes.cpp
-    Source/IBM/SurfelSlotPlan.cpp
-    Source/IBM/SurfelSweptExchange.cpp
-    Source/IBM/SurfelVolumeExchange.cpp)
+    Source/IBM/SurfelGpuSampler.cpp)
 target_link_libraries(lbm3d_ibm PUBLIC lbm3d_solver)
 target_include_directories(lbm3d_ibm PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM)
@@ -311,16 +300,6 @@ target_compile_options(lbm3d_reflected_transport_distributed_contract PRIVATE
     -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_reflected_transport_distributed_contract)
 
-add_executable(lbm3d_post_collision_cell_sampler_contract EXCLUDE_FROM_ALL
-    Tests/IBM/post_collision_cell_sampler.cpp)
-target_include_directories(lbm3d_post_collision_cell_sampler_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-target_link_libraries(lbm3d_post_collision_cell_sampler_contract PRIVATE
-    lbm3d_ibm)
-target_compile_options(lbm3d_post_collision_cell_sampler_contract PRIVATE
-    -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_post_collision_cell_sampler_contract)
-
 add_executable(lbm3d_reflected_population_gather_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_population_gather.cpp)
 target_include_directories(lbm3d_reflected_population_gather_contract PRIVATE
@@ -353,24 +332,9 @@ target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
     -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
 
-add_executable(lbm3d_surfel_package_contract EXCLUDE_FROM_ALL
-    Tests/IBM/surfel_package_contract.cpp
-    Tests/IBM/SurfelReference.cpp)
-target_link_libraries(lbm3d_surfel_package_contract PRIVATE
-    lbm3d_ibm lbm3d_caseio)
-target_compile_options(lbm3d_surfel_package_contract PRIVATE -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_surfel_package_contract)
-
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_surfel_contract.cpp)
 target_link_libraries(lbm3d_refined_surfel_contract PRIVATE
     lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
-
-add_executable(lbm3d_solid_isolation_contract EXCLUDE_FROM_ALL
-    Tests/IBM/refined_solid_isolation.cpp)
-target_link_libraries(lbm3d_solid_isolation_contract PRIVATE
-    lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
-target_compile_options(lbm3d_solid_isolation_contract PRIVATE -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_solid_isolation_contract)

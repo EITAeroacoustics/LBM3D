@@ -50,7 +50,6 @@ class Re100RegimeTest(unittest.TestCase):
                 "geometry.is_periodic = 0 1 1\n"
                 "refinement.n_levels = 4\n"
                 f"package.path = {package}\n"
-                "package.reflected_transport = 1\n"
                 f"refinement.layout_file = {layout}\n"
                 "sphere.radius = 1\nsphere.ux = 0.1\n"
                 "sphere.center_x = 4\nsphere.center_y = 16\n"

@@ -80,7 +80,6 @@ def load_baseline(directory: Path) -> tuple[list[list[tuple[int, ...]]], str, di
         "sphere.inlet_outlet": "1",
         "sphere.sponge_width_cells": "12",
         "sphere.wake_perturbation_amplitude": "0.01",
-        "package.reflected_transport": "1",
     }
     support_source = manifest.get("support_source")
     coverage_mode = manifest.get("coverage_mode", "all_support_buffer")

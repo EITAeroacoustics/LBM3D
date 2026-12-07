@@ -26,12 +26,9 @@ namespace lbm3d::case_io::detail {
 using namespace amrex;
 
 inline constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
-inline constexpr char const* case_version_v6 = "LBM3D_CASE_V6";
 inline constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
 inline constexpr char const* case_version_v8 = "LBM3D_CASE_V8";
 inline constexpr char const* case_version_v10 = "LBM3D_CASE_V10";
-inline constexpr char const* case_version_v11 = "LBM3D_CASE_V11";
-inline constexpr char const* case_version_v12 = "LBM3D_CASE_V12";
 inline constexpr char const* case_version_v13 = "LBM3D_CASE_V13";
 inline constexpr char const* case_version_v14 = "LBM3D_CASE_V14";
 inline constexpr int signature_bytes = 256;
@@ -43,8 +40,7 @@ inline std::string RefinedSurfelDirectory(std::string const& directory,
 }
 
 inline bool IsSparseVersion(std::string const& version) {
-  return version == case_version_v12 || version == case_version_v13 ||
-         version == case_version_v14;
+  return version == case_version_v13 || version == case_version_v14;
 }
 
 inline bool IsReflectedVersion(std::string const& version) {

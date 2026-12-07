@@ -86,7 +86,6 @@ class V14ScriptInputsTest(unittest.TestCase):
                 "sphere.subdivisions = 5\n"
                 "sphere.sponge_width_cells = 12\n"
                 "sphere.outlet_sponge_width_cells = 6\n"
-                "package.reflected_transport = 1\n"
                 "geometry.is_periodic = 0 1 1\n"
                 "geometry.prob_lo = 0 0 0\n"
                 "geometry.prob_hi = 384 192 192\n"

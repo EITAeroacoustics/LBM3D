@@ -1,12 +1,11 @@
 #ifndef LBM3D_IBM_SURFEL_GPU_SAMPLER_H_
 #define LBM3D_IBM_SURFEL_GPU_SAMPLER_H_
 
-#include "SurfelGather.H"
-
 #include <Distribution.H>
 
 #include <AMReX_GpuContainers.H>
 
+#include <array>
 #include <vector>
 
 namespace lbm3d {
@@ -17,15 +16,21 @@ class PhysicalPopulationReader;
 
 namespace lbm3d::ibm {
 
-// Holds source ownership and device request buffers for one fixed gather plan.
-// Sample is called after a completed AA step, before the next advance.
+struct SurfelSample {
+  double rho;
+  std::array<double, 3> velocity;
+};
+
+struct SurfelRequest {
+  std::array<int, 3> source_cell;
+};
+
+// Samples sparse fluid cells for composite mass and momentum diagnostics.
 class SurfelGpuSampler {
 public:
   SurfelGpuSampler(DistributionFab const& distribution,
                    std::vector<SurfelRequest> const& requests);
 
-  void Sample(PhysicalPopulationReader const& physical, amrex::Real tau,
-              std::vector<SurfelSample>& values);
   void SampleMoments(PhysicalPopulationReader const& physical,
                      std::vector<SurfelSample>& values);
   void SampleDensity(PhysicalPopulationReader const& physical,

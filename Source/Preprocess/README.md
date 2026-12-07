@@ -9,7 +9,7 @@
 | 网格 | 建立 L0 网格块与固定 2:1 加密层级；可读取稀疏矩形布局 | 按本次 rank 和设备选择块映射，按包内几何推进 |
 | 初态 | 案例通过 `PreprocessCase::initial_condition` 填入密度和三维速度；逐层并行写出四分量 `InitialMacros` | 由宏观初态生成 D3Q19 平衡分布函数并编码 AA 存储 |
 | 物理设置 | 保存逐面边界条件、可选均匀体积力和 `dimensionless` 单位约定 | 实施边界、Guo 力项和数值推进；从运行输入读取 `physics.nu` |
-| 固定几何 | 在本 rank 所属块内裁剪球面三角形，写入 Surfel、流体格体积／质心及可选反射输运计划 | 在时间步内执行 Surfel 修正和 AA 槽写回 |
+| 固定几何 | 在本 rank 所属块内裁剪球面三角形，写入 Surfel、流体格体积／质心及反射输运计划 | 在时间步内执行 Surfel 修正和 AA 槽写回 |
 | 运行控制 | 不保存停止条件或诊断选项 | `Driver` 控制步数和停止条件；求解器入口按需执行诊断 |
 
 `preprocess.cpp` 选择案例并组织写包；`PreprocessGrid.*` 构造网格；`InitialMacroWriter.H` 约束初态填写；`SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelFluidCells.*` 和 `SurfelPlan.*` 生成静态几何；`ReflectedTransportWriter.*` 生成 V13/V14 的反射输运记录；`CaseIO/` 负责包格式与并行 I/O。宏观初态路径不使用 D3Q19；只有 Surfel 静态输运计划及其包校验使用 `Model/D3Q19.H` 中的方向定义。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
@@ -20,7 +20,7 @@
 
 1. 无稀疏布局时，AMReX 根据输入构建 L0 网格块；指定 `refinement.layout_file` 时，文件中的 L0 块为准，前处理只检查其无重叠且完整覆盖基础域，再为这些块建立本次 rank 映射。`refinement.n_levels` 和逐层矩形区域定义固定加密。
 2. MPI rank 只生成并写入自己拥有的网格块；初始宏观场由 rank 内 OpenMP 线程填充，通过 AMReX `VisMF` 按层并行写出并释放暂存场。
-3. 有球面时，前处理先按曲面包围盒跳过不相交块的几何计算，再生成静态 Surfel 和流体格记录；空块仍写入空记录。请求 `package.reflected_transport=1` 时，另生成反射目标计划。MPI 只路由需要跨 rank 归属的静态记录。
+3. 有球面时，前处理先按曲面包围盒跳过不相交块的几何计算，再生成静态 Surfel、流体格记录和 V13/V14 反射目标计划；空块仍写入空记录。MPI 只路由需要跨 rank 归属的静态记录。
 4. 各层数据和 `Header` 写完后才发布 `Complete`。求解器可使用不同的 rank 数重新映射并分布式读取，初值从第 0 步开始。
 
 当前球面回调仍在**每个 rank 构造完整闭合三角网**，但每次运行只构造、校验一次，所有层级共用这份物理几何；流体体积矩要求凸体。网格块的分布式写入不等于几何的分布式读取。复杂外部曲面、精确 Restart 和球体 Re=250／100／300 物理验收尚未完成。案例包中的四分量宏观场是初值，不是求解结果，也不足以精确恢复运行中的分布函数状态。
@@ -54,7 +54,6 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 | `package.vismf_noutfiles=N` | 限制各层 `VisMF` 并发数据文件数；不写入包头 |
 | `package.surfel_write_threads=N` | 设置每 rank 的 Surfel 文件写线程数，默认最多 4；不改变数值记录 |
 | `refinement.n_levels=N`、`refinement.layout_file=...` | 定义固定层数及稀疏矩形布局；无布局文件时逐层设置 `refinement.levelN.coarse_lo/hi` |
-| `package.reflected_transport=1` | 为稀疏加密的 `sphere_static` 包生成静态反射输运计划 |
 | `surfel.*_fraction` | 调整几何容差；缺省值与允许范围由程序校验并在日志中输出 |
 
 均匀场可设置 `case.rho/ux/uy/uz`、`case.force_x/y/z` 和逐轴 `case.boundary_x/y/z`；默认密度为 1、速度与力为 0、三轴周期。球体布局与专项输入见[分层球体案例](../../Benchmarks/RefinedSphere3D/README.md)，包版本和求解器诊断见[总体说明](../README.md)。
@@ -69,4 +68,4 @@ python3 Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py \
   --mpirun-args='--map-by ppr:4:node:PE=7 --bind-to core'
 ```
 
-前处理相关验证包括案例包分布式读写 `T15_case_package.py`、Surfel 包 `T20_surfel_package.py`、稀疏球体包 `T33_sparse_sphere.py`，以及源码树外的[安装包消费者](../../Tests/PackageConsumer/CMakeLists.txt)；各测试按其说明选择前处理和求解器构建。
+前处理相关验证包括案例包分布式读写 `T15_case_package.py`、V13/V14 球体包 `T33_sparse_sphere.py`，以及源码树外的[安装包消费者](../../Tests/PackageConsumer/CMakeLists.txt)；各测试按其说明选择前处理和求解器构建。

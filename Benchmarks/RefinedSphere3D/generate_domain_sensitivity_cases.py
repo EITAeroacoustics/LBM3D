@@ -1,4 +1,4 @@
-"""Prepare isolated V12 or V13 sphere cases for domain sensitivity."""
+"""Prepare isolated V13 sphere cases for domain sensitivity."""
 
 from __future__ import annotations
 
@@ -62,7 +62,6 @@ def write_case(
     center: tuple[int, int, int],
     shifts: tuple[int, int, int],
     source_hash: str,
-    reflected_transport: bool = False,
 ) -> dict:
     cells = tuple(
         (upper - lower) // COARSE_WIDTH for lower, upper in zip(prob_lo, prob_hi)
@@ -85,8 +84,6 @@ def write_case(
         ("sphere.center_z", str(center[2])),
     ):
         source = replace_setting(source, name, value)
-    if reflected_transport:
-        source += "package.reflected_transport = 1\n"
     input_path = output / "inputs"
     input_path.write_text(source)
     report = {
@@ -113,8 +110,7 @@ def write_case(
         "downstream_diameters": (prob_hi[0] - center[0]) / 12,
         "lateral_period_diameters": (prob_hi[1] - prob_lo[1]) / 12,
     }
-    if reflected_transport:
-        report["package_version"] = "LBM3D_CASE_V13"
+    report["package_version"] = "LBM3D_CASE_V13"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -123,7 +119,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--base-layout", type=Path, default=DEFAULT_LAYOUT)
-    parser.add_argument("--reflected-transport", action="store_true")
     args = parser.parse_args()
     reference_path = args.base_layout.resolve(strict=True)
     reference = read_layout(reference_path)
@@ -157,7 +152,6 @@ def main() -> None:
             center,
             shifts,
             source_hash,
-            args.reflected_transport,
         )
     (output_root / "manifest.json").write_text(json.dumps(reports, indent=2) + "\n")
     print(json.dumps({name: item["level_cells"] for name, item in reports.items()}))

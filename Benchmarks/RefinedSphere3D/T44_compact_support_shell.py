@@ -194,7 +194,6 @@ def source_case(
         finest not in (4, 5)
         or Path(values["package.path"]).resolve() != package
         or values.get("case.kind") != "sphere_static"
-        or values.get("package.reflected_transport") != "1"
         or tuple(map(float, values["geometry.prob_lo"].split())) != (0.0, 0.0, 0.0)
         or tuple(map(float, values["geometry.prob_hi"].split()))
         != (384.0, 192.0, 192.0)

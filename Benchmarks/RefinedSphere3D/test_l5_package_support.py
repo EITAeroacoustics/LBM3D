@@ -66,7 +66,6 @@ def write_package(root: Path) -> tuple[Path, Path]:
                 "sphere.sponge_width_cells = 4",
                 "sphere.wake_perturbation_amplitude = 0.01",
                 f"package.path = {package}",
-                "package.reflected_transport = 1",
                 "",
             )
         )

@@ -59,7 +59,6 @@ def write_inputs(
         "sphere.ux = 0.02\n"
         "sphere.inlet_outlet = 1\n"
         "sphere.sponge_width_cells = 2\n"
-        "package.reflected_transport = 1\n"
         f"package.path = {package}\n"
         "amrex.the_arena_init_size = 0\n"
     )

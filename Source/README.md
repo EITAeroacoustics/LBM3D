@@ -1,6 +1,6 @@
 # LBM3D 求解器
 
-求解器构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过单层物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V10 路径用于全周期无 Surfel 场，V11 支持最细层 Surfel 和 x 向入口／出口，V12 增加稀疏、非矩形层级，V13 增加固定凸体的反射目标输运候选；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
+求解器构建要求三维 CUDA、MPI、双精度 AMReX；TGV 已通过单层物理精度验收，方管案例用于体积力与壁面的解析剖面验证。问题无关的数值核心固定采用 D3Q19、二阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V10 路径用于全周期无 Surfel 场，V13/V14 在稀疏层级的最细层支持固定凸体 Surfel 反射输运及 x 向入口／出口；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 ## 模块与数据流
 
@@ -15,7 +15,7 @@
 | `Tests/Core/StateStream.*` | 仅在验证构建中向 FIFO 输出有效区分布函数存储字节，供逐位测试使用 |
 | [`Preprocess/`](Preprocess/README.md) | 选择案例、构造固定网格、生成四分量初态及静态几何并写出案例包；功能边界和使用方法见专用说明 |
 | `Preprocess/PreprocessGrid.*` | 读取稀疏布局作为 L0 块来源，或构造 AMReX 基础网格与矩形加密层级，并分配网格块 |
-| `Preprocess/SurfelGeometry.*`、`SurfelFluidCells.*`、`ReflectedTransportWriter.*` 等 | 生成球面静态几何、凸体流体格记录和可选的反射输运计划 |
+| `Preprocess/SurfelGeometry.*`、`SurfelFluidCells.*`、`ReflectedTransportWriter.*` 等 | 生成球面静态几何、凸体流体格记录和反射输运计划 |
 | `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H` | 前处理、案例包、求解器和 IBM 共用的边界、体积力、宏观状态及静态几何值类型 |
 | `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*`、`ReflectedTransportPackage.*`、`ReflectedTransportMerge.*`、`ReflectedTransportBoxWriter.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何和推荐映射，写入头文件提供前处理所需的四分量初态与静态记录接口 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
@@ -35,9 +35,9 @@
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
 | `Benchmarks/Refinement/` | 两层与四层的界面、全细参考、1／2／4 卡位级及容量／纯推进验收 |
-| `Benchmarks/RefinedSphere3D/` | V11／V12／V13 固定最细层 Surfel、x-open/y,z 周期的多卡数值门槛、Re=250 载荷与近壁诊断；V13 D48 四层和 D96 五层候选的网格、界面敏感性检查 |
-| `IBM/SurfelCorrection.*`、`ReflectedTransportCorrection.*`、`ReflectedPopulationGpu.*` 等 | 固定无滑移 Surfel 的稀疏采样、速度差散布或 V13 反射目标输运、跨 rank 路由、AA 槽写回及体积加权质量诊断；可挂接于单层或固定层级的最细层，数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
-| `Benchmarks/Sphere3D/` | 球面三角剖分、V6/V7/V8 案例包及 1／2／4 卡球体与入口／出口试算验证 |
+| `Benchmarks/RefinedSphere3D/` | V13/V14 固定最细层 Surfel、x-open/y,z 周期的多卡数值门槛、Re=250 载荷与近壁诊断；V13 D48 四层和 D96 五层候选的网格、界面敏感性检查 |
+| `IBM/ReflectedTransportCorrection.*`、`ReflectedPopulationGpu.*` 等 | 固定无滑移 Surfel 的反射目标输运、跨 rank 路由、AA 槽写回及体积加权质量诊断；仅挂接于固定层级的最细层，数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
+| `Benchmarks/Sphere3D/` | 球面三角剖分和 V8 单层均匀流入口／出口回归 |
 
 源码依赖按“依赖方 → 被依赖方”表示：`Preprocess → CaseIO／Case／Model`，`CaseIO → Case／Model`，`LBM3D → Case／Model`，`Refinement → LBM3D`，`Solver → LBM3D／Refinement`，`IBM → LBM3D／Case／Model`，`Application → Solver／LBM3D／CaseIO／IBM`。构建目标中，`lbm3d_solver` 包含单层 Driver 与 LBM3D 核心；`lbm3d_hierarchy` 包含固定层级 Driver、复合诊断和层间接口，并依赖 `lbm3d_solver`。`lbm3d_ibm` 依赖单层核心，生产程序显式链接层级目标与案例包读取目标。
 
@@ -53,7 +53,7 @@ CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy` 和 `LBM3D::caseio`，
 
 固定分层的 Driver、复合指标和截面接口统一接收 `BoxArray` 表示每层子区域在父层坐标中的实际覆盖范围；单个矩形区域也用只含一个 `Box` 的 `BoxArray` 表示。
 
-`ReadCasePackage()` 将磁盘版本解释为求解器可用的能力标志。稀疏 Surfel 包含逐层流体体积和质心记录时，`has_fluid_volume_records` 为真；调用方据此读取记录，无需判断 V12／V13／V14 版本字符串。例如：
+`ReadCasePackage()` 将磁盘版本解释为求解器可用的能力标志。稀疏 Surfel 包含逐层流体体积和质心记录时，`has_fluid_volume_records` 为真；调用方据此读取记录，无需在业务代码中判断 V13／V14 版本字符串。例如：
 
 ```cpp
 auto package = lbm3d::ReadCasePackage(directory);
@@ -110,23 +110,21 @@ cmake --build build/lbm3d --parallel 4
 
 ## 并行案例包
 
-`case.kind=sphere_static` 用位于域中心的八面体细分球面生成 V6 案例包，输入 `sphere.radius`，可选 `sphere.subdivisions`（默认 3）、球心坐标 `sphere.center_x/y/z`（各轴默认域中心）和初始均匀速度 `sphere.ux/uy/uz`（默认 0）。V6 保留 V4 的 `InitialMacros`、网格和物理元数据，并在 `Surfels/Box_<id>` 中按**有效网格块**保存凸球面的稀疏流体格体积／质心、定向面片和 D3Q19 扫掠交叠；写完全部块文件后才写 `Complete`。每个 rank 仅写入或读取当前拥有的块，因此包可用不同 rank 数重新映射。`T20_surfel_package.py` 在 1／2／4 rank 写入 × 1／2／4 rank 读取矩阵下检查静态记录一致。求解器已能以独立 Surfel 模块运行 V6 的固定无滑移、单层 AA 路径，现试验守恒速度差散布；`T23_surfel_aa_bits.py` 检查 24³ 周期球体 0／1／2／10 步的 1／2／4 卡整场存储逐字节一致及体积加权质量。非凸曲面的流体体积分数与多面首次命中、近壁局部精度和 Re=100／250／300 球体物理验收仍未完成。V7 已接入 x-low 远场速度特征入口、x-high 固定密度出口的 AA 边界并通过短程多卡一致性测试；出口位置敏感性与球体物理精度尚未验证。
+`case.kind=sphere_static` 在稀疏固定层级的最细层生成固定凸球面的 V13/V14 静态 Surfel 与反射目标计划。输入包含 `sphere.radius`、可选的 `sphere.subdivisions`、球心、初始速度及 x 向入口／出口设置；要求 `refinement.layout_file` 提供多层稀疏矩形块。包可用不同 rank 数重新映射。T33 检查分布式写读和几何，T34 检查 0／1／2／10 粗步的整场逐位一致。
 
-球体前处理输入 `sphere.inlet_outlet=1` 并设置 `geometry.is_periodic=0 1 1` 时默认写 V7 包；设置正的 `sphere.sponge_width_cells` 后写 V8 包。入口远场速度取 `sphere.ux/uy/uz`，`sphere.outlet_density` 默认 1，兼作入口特征关系的参考密度。入口的瞬时法向速度允许随出射压力扰动变化，满足 `u_x+c_s(ρ/ρ₀−1)=u_∞`，其中 `c_s=1/√3`；出口瞬时密度固定为 `ρ₀`。均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 验证同一边界模块。当前入口／出口组合要求零体积力。`T24_open_boundary.py` 检查这两种 V8 包的 AA 奇偶步与多卡一致性，不作为球体物理放行证据。
+均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 验证 x-low 远场速度特征入口和 x-high 固定密度出口。入口瞬时法向速度满足 `u_x+c_s(ρ/ρ₀−1)=u_∞`，其中 `c_s=1/√3`；出口瞬时密度固定为 `ρ₀`。`T24_open_boundary.py` 检查 V8 均匀流的 AA 奇偶步与多卡一致性。球体的同类边界通过 V13/V14 分层包使用，物理精度仍需单独验收。
 
-V8 在 V7 开边界参数之后额外保存 `sponge_width_cells`。球体前处理可设置 `sphere.sponge_width_cells`，均匀场可设置 `case.sponge_width_cells`；默认 0 表示沿用 V7 的无缓冲层路径。正宽度时，x 两端各有指定格数的二次缓冲层，在 BGK 碰撞后以最大强度 0.15 向远场平衡态松弛。球体前处理检查两端缓冲层与球面之间至少隔一格；求解器读取 Surfel 包后再次检查所有面片和支撑格都在缓冲层之外，防止 IBM 的碰撞采样与缓冲层的碰撞公式不一致。V11 将宽度按 L0 粗格数保存，仅在 L0 应用 sponge；首个细层 patch 与两端 sponge 各隔至少一个 L0 格，避免同一物理区域出现粗细层不同的松弛规则。普通周期和静止壁面案例不使用缓冲层；开边界的长程稳定性、缓冲层位置对载荷的影响及球体物理精度仍需分别验收。
+V8 在 V7 开边界参数之后保存 `sponge_width_cells`。均匀场可设置 `case.sponge_width_cells`。V13/V14 球体案例在 L0 应用入口／出口缓冲，首个细层 patch 与缓冲层至少隔一个 L0 格；V14 可分别记录两端宽度。普通周期和静止壁面案例不使用缓冲层。
 
 V10 保存固定嵌套、逐级 2:1 的局部加密层级。`refinement.n_levels` 包含粗层，例如 4 表示 L0～L3；`refinement.level1.coarse_lo/hi` 指定 L0 上由 L1 覆盖的闭区间，下一层的坐标则属于其直接父层。每个子区距父层有效区域至少两父格。前处理按层生成并验证四分量宏观初态，使用 `VisMF` 写 `InitialMacros`、`InitialMacros_1` 等文件，全部完成后才写 `Header` 和 `Complete`。每层可独立保存推荐块映射；求解器按本次 rank／GPU 环境选择映射并分布式读取。V10 目前只用于全周期、零体积力、无 Surfel 的静态矩形子区；不支持运行中重网格化，也不把层级网格与 AMReX 内建 AMR 时间推进混用。四层 TGV 的精度与补丁尺寸关系见[加密验收说明](../Benchmarks/Refinement/README.md)。
 
-V11 沿用逐层初态和推荐映射，在 `Header` 中记录 `surfel_level`，仅在最细层的 `Level<N>/Surfels/Box_<id>` 按块保存静态 Surfel；本次映射可与前处理映射不同。V11 支持全周期或 x-low 速度入口、x-high 固定密度出口与 y/z 周期面，要求零体积力；当前仅生成固定凸球面，不支持曲面支撑跨粗细层。前处理要求完整球面距最细 patch 边缘至少两细格，静态流体格和 AA 写回目标均在最细有效区内。GPU 工作站的 `T31_refined_sphere_bits.py` 已通过四层 0／1／2／10 粗步 × 1／2／4 rank 全层有效区 19 分量逐字节一致、复合质量和累计载荷检查，以及 V10 零 Surfel 回归；T23／T24 集成回归也通过。[联合契约](../Benchmarks/RefinedSphere3D/README.md)记录测试输入与范围。这些结果不等于 Re=250／100／300 的阻力、尾流或脱涡物理验收。
+V13/V14 沿用逐层初态和推荐映射，在最细层按块保存静态 Surfel、流体格体积／质心和反射目标计划；本次映射可与前处理映射不同。固定凸球面支撑和 AA 写回目标须留在最细有效区内，体积力为零。短程结构与位级检查见[联合契约](../Benchmarks/RefinedSphere3D/README.md)，不等于球体物理验收。
 
-V12 允许每层由多个不重叠矩形盒组成稀疏固定区域，前处理按层写入分布式初态，并在 L0～L2 仅保存未被细层覆盖的流体体积记录；最细层保留 Surfel 支撑。`T33_sparse_sphere.py` 检查包的分布式读取、几何体积和短程求解，`T34_sparse_sphere_bits.py` 检查 0／1／2／10 粗步 × 1／2／4 rank 的全层 19 分量逐字节一致。`T35_re250_sparse.py` 与 `T36_near_wall.py` 记录 Re=250 载荷和切割格速度。[V12 长程记录](../Benchmarks/RefinedSphere3D/v12_re250_t150_long_run_20261203.json)已运行至 `t*=150`：阻力达到预定误差门槛，横向升力和迎风近壁反向速度未达到门槛，**Re=250 物理验收失败**。
-
-V13 在 V12 稀疏层级上增加按块保存的反射目标几何输运计划。前处理按源格及 D3Q19 方向合并源支撑的体积和一阶矩，并检查反射后每个目标格／方向的入射体积；独立 IBM 模块使用碰撞后的物理分布函数及局部梯度重构，在 GPU 上生成源列贡献、载荷和 AA 目标槽值。`T33_sparse_sphere.py --reflected-transport` 生成 V13 包；T34／T35／T36 可读取 V13 包。小球开发包已经通过 0／1／2／10 粗步 × 1／2／4 rank 的整场逐位比较，详见[小球 AA 记录](../Benchmarks/RefinedSphere3D/v13_small_aa_bitwise_20261203.json)。修复层间虚拟缺口的半步时序后，D48 带载荷的 0／1／2／10 粗步 × 1／2／4 rank 整场逐位与质量账本通过；[`t*=150` 记录](../Benchmarks/RefinedSphere3D/v13_d48_reentry_fixed_t150_trial_20261204.json)的后期阻力和横向升力均接近参考，[近壁检查](../Benchmarks/RefinedSphere3D/v13_d48_reentry_fixed_t150_nearwall_20261204.json)通过。但是[外层界面 A／B 对照](../Benchmarks/RefinedSphere3D/v13_d48_outer_interface_ab_reentry_fixed_t150_20261204.json)中横向升力变化 +8.88%，超过 3% 敏感性门槛。D96 五层 L4 球壳已完成包、目标行及 0／1／2／10 步 × 1／2／4 rank 整场逐位检查，[`t*=1` 试算](../Benchmarks/RefinedSphere3D/v13_d96_l4_t1_trial_20261204.json)和[`t*=20` 试算](../Benchmarks/RefinedSphere3D/v13_d96_l4_t20_trial_20261204.json)已输出真实中心截面；后者的[近壁检查](../Benchmarks/RefinedSphere3D/v13_d96_l4_t20_nearwall_20261204.json)未发现迎风切格负切向速度，但后期载荷、网格和界面敏感性尚待验收，Re=250 物理验收未放行。V13 的公式与几何闭合条件见[方法契约](IBM/METHOD.md)。
+V13 在稀疏层级上按块保存反射目标几何输运计划。前处理按源格及 D3Q19 方向合并源支撑的体积和一阶矩，并检查反射后每个目标格／方向的入射体积；独立 IBM 模块使用碰撞后的物理分布函数及局部梯度重构，在 GPU 上生成源列贡献、载荷和 AA 目标槽值。`T33_sparse_sphere.py` 生成 V13 包；T34／T35／T36 可读取 V13 包。小球开发包已经通过 0／1／2／10 粗步 × 1／2／4 rank 的整场逐位比较，详见[小球 AA 记录](../Benchmarks/RefinedSphere3D/v13_small_aa_bitwise_20261203.json)。修复层间虚拟缺口的半步时序后，D48 带载荷的 0／1／2／10 粗步 × 1／2／4 rank 整场逐位与质量账本通过；[`t*=150` 记录](../Benchmarks/RefinedSphere3D/v13_d48_reentry_fixed_t150_trial_20261204.json)的后期阻力和横向升力均接近参考，[近壁检查](../Benchmarks/RefinedSphere3D/v13_d48_reentry_fixed_t150_nearwall_20261204.json)通过。但是[外层界面 A／B 对照](../Benchmarks/RefinedSphere3D/v13_d48_outer_interface_ab_reentry_fixed_t150_20261204.json)中横向升力变化 +8.88%，超过 3% 敏感性门槛。D96 五层 L4 球壳已完成包、目标行及 0／1／2／10 步 × 1／2／4 rank 整场逐位检查，[`t*=1` 试算](../Benchmarks/RefinedSphere3D/v13_d96_l4_t1_trial_20261204.json)和[`t*=20` 试算](../Benchmarks/RefinedSphere3D/v13_d96_l4_t20_trial_20261204.json)已输出真实中心截面；后者的[近壁检查](../Benchmarks/RefinedSphere3D/v13_d96_l4_t20_nearwall_20261204.json)未发现迎风切格负切向速度，但后期载荷、网格和界面敏感性尚待验收，Re=250 物理验收未放行。V13 的公式与几何闭合条件见[方法契约](IBM/METHOD.md)。
 
 V14 只扩展带反射输运的稀疏案例包，允许入口和出口采用不同的 L0 缓冲层宽度。`sphere.sponge_width_cells` 仍为两端共同默认值；`sphere.inlet_sponge_width_cells`、`sphere.outlet_sponge_width_cells` 可分别覆盖它。显式提供任一新键便写 V14，即使两个宽度相等；未提供新键的历史输入仍写 V13。V14 `Header` 在原宽度行写入入口、出口两个整数；读取旧 V13 时，单个宽度映射到两端，维持原碰撞阻尼。两端缓冲层仅作用于 L0，最细层 Surfel 及其反射输运支撑都须离各自缓冲层至少一格。V14 是出口宽度敏感性测试所需的输入契约，尚未通过物理验收。
 
-每层常驻一份 AA 分布函数和一层 ghost；`FixedHierarchyDriver` 从各细层网格块粗化得到父层覆盖区域，不要求调用方重复提供；每个 L0 步推进第 ℓ 层 `2^ℓ` 步，完成后对未被下层覆盖的单元做体积加权复合诊断。复合动量和动能与单层诊断一样使用半步力修正后的物理速度；`lbm3d_composite_force_contract` 检查有力双层初态的复合口径。`CoarseFineBoundary` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。分层生产入口支持复合标量诊断、终态复合宏观截面和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时须满足上述纯单步计时配置。紧凑整场摘要仍只用于单层入口；验证构建的分层 FIFO 按需输出各层有效区 19 分量，供测试脚本在内存中比较，不保存整场文件。补丁自身不设通用格数下限：父层两格边距是算法条件；V11 Surfel 另需满足最细层支撑留边。实际补丁厚度及关注区域到界面的距离须按局部特征尺度、界面误差和载荷收敛选择。四层 16³ 补丁未通过 TGV 密度精度门槛，64³ 的无力全周期 TGV 已与全细 512³ 参考对照；TGV 精度结果不能外推到开边界或 Surfel 球体。
+每层常驻一份 AA 分布函数和一层 ghost；`FixedHierarchyDriver` 从各细层网格块粗化得到父层覆盖区域，不要求调用方重复提供；每个 L0 步推进第 ℓ 层 `2^ℓ` 步，完成后对未被下层覆盖的单元做体积加权复合诊断。复合动量和动能与单层诊断一样使用半步力修正后的物理速度；`lbm3d_composite_force_contract` 检查有力双层初态的复合口径。`CoarseFineBoundary` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。分层生产入口支持复合标量诊断、终态复合宏观截面和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时须满足上述纯单步计时配置。紧凑整场摘要仍只用于单层入口；验证构建的分层 FIFO 按需输出各层有效区 19 分量，供测试脚本在内存中比较，不保存整场文件。补丁自身不设通用格数下限：父层两格边距是算法条件；V13/V14 Surfel 另需满足最细层支撑留边。实际补丁厚度及关注区域到界面的距离须按局部特征尺度、界面误差和载荷收敛选择。四层 16³ 补丁未通过 TGV 密度精度门槛，64³ 的无力全周期 TGV 已与全细 512³ 参考对照；TGV 精度结果不能外推到开边界或 Surfel 球体。
 
 `lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 `VisMF` 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V4 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力及可选的块到 rank 推荐映射；所有数据和包头写完后，以同目录重命名发布 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）或 `no_slip_wall`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
 
@@ -145,7 +143,7 @@ TGV、方管案例脚本先调用前处理程序生成临时包，再调用同�
 
 启用稀疏采样时，根 rank 在初态读取前逐行检查 CSV 格式和坐标范围，不常驻一份预检点集；终态按实际网格层级定位并采样。
 
-各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。CPU 前处理默认省略推荐映射，由 CUDA 求解器按本次 rank 和设备重新分区。需要保存前处理布局作专项分析时可设 `package.save_mapping=1`；只有 rank 数及逐 rank 主机、GPU 配置签名完全匹配时求解器才采用它，CPU 前处理写出的签名不会与 CUDA 求解器匹配。设置 `package.mapping_detail=1` 时，根 rank 按 rank 顺序打印实际采用的块 ID、格点数和硬件签名；只为该诊断收集各 rank 的短硬件标识。[CPU 包重映射与分布式读取记录](../Tests/preprocess_cpu_mapping_20261206.json)覆盖 V4、V6、V13 包及方管 slab 布局。损坏的映射在读取时直接报错；同一个案例包可在不同 rank 数下运行。`lbm3d` 不链接 TGV 或方管案例代码，运行机器上的所有 rank 都需要访问同一案例包目录。
+各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。CPU 前处理默认省略推荐映射，由 CUDA 求解器按本次 rank 和设备重新分区。需要保存前处理布局作专项分析时可设 `package.save_mapping=1`；只有 rank 数及逐 rank 主机、GPU 配置签名完全匹配时求解器才采用它，CPU 前处理写出的签名不会与 CUDA 求解器匹配。设置 `package.mapping_detail=1` 时，根 rank 按 rank 顺序打印实际采用的块 ID、格点数和硬件签名；只为该诊断收集各 rank 的短硬件标识。损坏的映射在读取时直接报错；同一个案例包可在不同 rank 数下运行。`lbm3d` 不链接 TGV 或方管案例代码，运行机器上的所有 rank 都需要访问同一案例包目录。
 
 案例包是初态输入，时间步从 0 开始；它不承担 Restart。V4 增加固定的无量纲标记，旧 V3 包须用当前前处理程序重新生成。运行时须通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件；前处理不会把步数写入案例包。黏度由求解器运行输入确定，不保存在案例包中；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
 

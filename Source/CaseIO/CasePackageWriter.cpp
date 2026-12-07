@@ -65,9 +65,7 @@ static void WriteCasePackageImpl(
     std::string const& directory, Geometry const& geom,
     MultiFab const& macro_field, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
-    IntVect const& max_grid_size, bool save_mapping,
-    std::vector<SurfelBoxData> const* local_surfels,
-    unsigned surfel_write_threads) {
+    IntVect const& max_grid_size, bool save_mapping) {
   bool const open_boundary =
       boundary.lo[0] == BoundaryCondition::VelocityInlet &&
       boundary.hi[0] == BoundaryCondition::PressureOutlet;
@@ -102,8 +100,7 @@ static void WriteCasePackageImpl(
               boundary.outlet_sponge_width_cells,
       "Single-level packages require matching inlet and outlet sponge "
       "widths that fit the x-open domain.");
-  char const* version =
-      local_surfels == nullptr ? case_version_v4 : case_version_v6;
+  char const* version = case_version_v4;
   if (open_boundary) {
     version = HasSponge(boundary) ? case_version_v8 : case_version_v7;
   }
@@ -141,12 +138,6 @@ static void WriteCasePackageImpl(
   }
   ParallelDescriptor::Barrier();
   VisMF::Write(macro_field, directory + "/InitialMacros");
-  if (local_surfels != nullptr) {
-    WriteSurfelBoxes(directory, macro_field.boxArray(),
-                     macro_field.DistributionMap(), *local_surfels,
-                     surfel_write_threads);
-  }
-
   ParallelDescriptor::Barrier();
   if (ParallelDescriptor::IOProcessor()) {
     std::ofstream header(directory + "/Header");
@@ -162,10 +153,9 @@ static void WriteCasePackageImpl(
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
     if (open_boundary) {
-      header << (local_surfels != nullptr) << ' ' << boundary.inlet_velocity[0]
-             << ' ' << boundary.inlet_velocity[1] << ' '
-             << boundary.inlet_velocity[2] << ' ' << boundary.outlet_density
-             << '\n';
+      header << 0 << ' ' << boundary.inlet_velocity[0] << ' '
+             << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
+             << ' ' << boundary.outlet_density << '\n';
       if (version == case_version_v8) {
         header << boundary.inlet_sponge_width_cells << '\n';
       }
@@ -208,20 +198,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       IntVect const& max_grid_size, bool save_mapping) {
   WriteCasePackageImpl(directory, geom, macro_field, boundary,
                        uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping, nullptr, 1);
-}
-
-void WriteSurfelCasePackage(std::string const& directory, Geometry const& geom,
-                            MultiFab const& macro_field,
-                            BoundaryConditions const& boundary,
-                            BodyForce const& uniform_body_force,
-                            IntVect const& blocking_factor,
-                            IntVect const& max_grid_size, bool save_mapping,
-                            std::vector<SurfelBoxData> const& local_surfels,
-                            unsigned surfel_write_threads) {
-  WriteCasePackageImpl(directory, geom, macro_field, boundary,
-                       uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping, &local_surfels, surfel_write_threads);
+                       save_mapping);
 }
 
 void WriteRefinedCasePackage(
@@ -240,14 +217,13 @@ void WriteRefinedCasePackage(
       boundary.inlet_sponge_width_cells != boundary.outlet_sponge_width_cells;
   bool const split_sponge = write_split_sponge_widths || asymmetric_sponge;
   char const* version =
-      has_transport
-          ? (split_sponge ? case_version_v14 : case_version_v13)
-          : (sparse_layout
-                 ? case_version_v12
-                 : (has_surfels ? case_version_v11 : case_version_v10));
+      has_surfels ? (split_sponge ? case_version_v14 : case_version_v13)
+                  : case_version_v10;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !has_transport || (has_surfels && sparse_layout),
-      "Reflected transport requires sparse refined Surfels.");
+      has_surfels ? (has_transport && sparse_layout)
+                  : (!has_transport && !sparse_layout),
+      "Refined Surfels require a sparse V13/V14 transport plan; "
+      "V10 uses a complete patch without Surfels.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !split_sponge || has_transport,
       "Separate inlet and outlet sponge widths require a sparse reflected "
@@ -273,7 +249,7 @@ void WriteRefinedCasePackage(
                           coarse_geometry.isPeriodic(0);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       has_surfels ? (open_x || periodic_x) : periodic_x,
-      "V10 requires periodic x; V11 supports periodic x or the x-low "
+      "V10 requires periodic x; V13/V14 support periodic x or the x-low "
       "velocity inlet and x-high pressure outlet pair.");
   if (open_x) {
     ValidateOpenBoundaryParameters(boundary);

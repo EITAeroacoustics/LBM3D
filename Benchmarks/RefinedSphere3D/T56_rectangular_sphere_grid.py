@@ -108,7 +108,6 @@ def write_inputs(
         "sphere.inlet_outlet = 1",
         f"sphere.sponge_width_cells = {24 // base_width}",
         f"sphere.wake_perturbation_amplitude = {wake_perturbation:g}",
-        "package.reflected_transport = 1",
         f"package.path = {package}",
         "amrex.the_arena_init_size = 0",
     )

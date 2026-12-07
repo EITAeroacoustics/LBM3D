@@ -1,4 +1,4 @@
-"""Check V12/V13/V14 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
+"""Check V13/V14 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
 
 from __future__ import annotations
 
@@ -13,7 +13,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Refinement"))
 from T27_fixed_refinement import RANK_WRAPPER, run_stream, sha256_file  # noqa: E402
-from T31_refined_sphere_bits import CHECK, LOAD, parse_loads, same_loads  # noqa: E402
+from sphere_test_common import (  # noqa: E402
+    REFINED_CHECK as CHECK,
+    REFINED_LOAD as LOAD,
+    parse_loads,
+    same_loads,
+)
 from T33_sparse_sphere import DEFAULT_LAYOUT, REFERENCE_GEOMETRY, layout_counts  # noqa: E402
 from T42_l5_surface_shell import sphere_solid_volume  # noqa: E402
 
@@ -152,13 +157,14 @@ def manifest_geometry(
     if not math.isfinite(reynolds) or reynolds <= 0.0:
         raise ValueError("Sphere manifest has invalid Reynolds number")
     viscosity = speed * diameter / reynolds
+    runtime_viscosity = float(manifest["runtime_viscosity_required"])
     if domain_volume <= 0.0 or not math.isclose(
         viscosity,
-        manifest["runtime_viscosity_required"],
+        runtime_viscosity,
         rel_tol=1.0e-12,
     ):
         raise ValueError("Sphere manifest has invalid domain volume or viscosity")
-    return domain_volume, viscosity
+    return domain_volume, runtime_viscosity
 
 
 def main() -> None:
@@ -202,7 +208,7 @@ def main() -> None:
         else DEFAULT_LAYOUT
     )
     if (
-        version not in ("LBM3D_CASE_V12", *REFLECTED_VERSIONS)
+        version not in REFLECTED_VERSIONS
         or (package / "Header").read_text().splitlines()[0] != version
         or sha256_file(layout) != sha256_file(reviewed_layout)
         or (
@@ -215,10 +221,6 @@ def main() -> None:
         )
     ):
         raise ValueError("T34 requires the reviewed sparse-sphere package")
-    if version in REFLECTED_VERSIONS and input_values(
-        input_text, "package.reflected_transport", int
-    ) != (1,):
-        raise ValueError("V13/V14 sphere input must request reflected transport")
     if args.small_sphere:
         domain_volume = 32.0**3
         viscosity = 0.1

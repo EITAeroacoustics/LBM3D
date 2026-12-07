@@ -25,15 +25,7 @@ void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::IntVect const& blocking_factor,
                       amrex::IntVect const& max_grid_size, bool save_mapping);
 
-void WriteSurfelCasePackage(
-    std::string const& directory, amrex::Geometry const& geom,
-    amrex::MultiFab const& macro_field, BoundaryConditions const& boundary,
-    BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
-    amrex::IntVect const& max_grid_size, bool save_mapping,
-    std::vector<SurfelBoxData> const& local_surfels,
-    unsigned surfel_write_threads = 1);
-
-// V10/V11 children fill coarse_region; V12+ children may be sparse and
+// V10 children fill coarse_region; V13/V14 children may be sparse and
 // coarse_region is their bounding box. Each four-component field is written
 // and released before the next level is allocated. An explicit split sponge
 // writes V14 for reflected sparse packages, including equal-width baselines.

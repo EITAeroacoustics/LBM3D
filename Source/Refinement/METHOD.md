@@ -1,14 +1,13 @@
 # Fixed local refinement: numerical contract
 
-V10 and V11 case packages store one or more fixed, rectangular, nested 2:1
-regions and a separate four-component `InitialMacros_<level>` VisMF for each
-fine level. Each level is read with its current `DistributionMapping`; the
+V10 and V13/V14 case packages store fixed nested 2:1 regions and a separate
+four-component `InitialMacros_<level>` VisMF for each fine level. Each level is read with its current `DistributionMapping`; the
 package's saved mapping is used only when rank hardware signatures match.
 Each child region stays at least two parent-level cells inside its parent's
-valid region. V10 contains no Surfel; V11 places static Surfels only on the
-finest level. There is no runtime regridding.
+valid region. V10 contains no Surfel; V13/V14 place static Surfels and reflected
+transport records only on the finest level. There is no runtime regridding.
 
-V12 permits a fixed sparse set of aligned boxes on each fine level. The
+V13/V14 permit a fixed sparse set of aligned boxes on each fine level. The
 coarsened child footprint, rather than its bounding box, defines which parent
 cells are covered. `CoarseFineBoundary` constructs a one-parent-cell shell on
 both the exterior and any interior coarse islands. Local device masks mark
@@ -17,8 +16,7 @@ the distinction matters because an even AA outgoing slot may lie in a parent
 cell covered by the child while its donor remains uncovered. All fine boxes
 must consist of complete 2×2×2 children, and every covered parent cell must
 have two valid parent cells of margin. Sparse shell numerics and performance
-must pass the same 1/2/4-rank AA and conservation gates before a V12 sphere
-run is considered accepted.
+must pass the same 1/2/4-rank AA and conservation gates before a V13/V14 sphere run is considered accepted.
 
 The donor gradient may use neighbors within one parent cell of the complete
 interface shell. Its eligibility mask is built from the shell union, not the
@@ -70,41 +68,19 @@ transfer reduced that diagnostic to about `+2.50e-11` on 1/2/4 ranks, but
 its 64³ TGV density and velocity errors against a full-fine 128³ reference
 exceeded even the single-level coarse errors. The accepted interface uses
 a conservative linear donor reconstruction. Its full-fine TGV accuracy gate
-applies to fixed, all-periodic, unforced refinement without Surfels. V11 has
-passed a separate short-run structural and numerical gate with a finest-level
+applies to fixed, all-periodic, unforced refinement without Surfels. V13/V14 have
+passed separate short-run structural and numerical gates with a finest-level
 Surfel and an x-open/y,z-periodic boundary combination; sphere flow accuracy
 and dynamic regridding remain unvalidated.
 
-## Finest-level Surfel in V11
+## Finest-level Surfel in V13/V14
 
-The preprocessor generates each level's macro field in turn. On the finest
-level it also clips a complete convex surface, checks that the surface lies
-more than two fine cells inside the patch, and writes per-box Surfel records
-under `Level<N>/Surfels` before the package `Complete` marker. The Header
-records `surfel_level=N`; distributed reads use the current mapping. Fluid
-volume records stay two fine cells from the patch edge, while support and AA
-slot cells stay inside the finest valid region. IBM sampling, bounce, and
-scattering are applied only on that level. Cross-level Surfel routing is not
-implemented.
-
-For x-low velocity inlet and x-high density outlet, y and z remain periodic.
-The optional sponge width is stored in L0 cells and applied only on L0. The
-first refined patch is separated from both sponge layers by at least one
-undamped L0 cell, so the fine solver does not cover damped coarse cells with
-an undamped model.
-All levels still use zero body force. These are current V11 interface and
-geometry constraints, not a universal minimum patch thickness. The width of
-each physical patch and the surface-to-interface distance must be selected
-using interface location, flow features, and convergence of force and wake
-diagnostics.
-
-The [V11 refined sphere contract](../../Benchmarks/RefinedSphere3D/README.md)
-passed on the GPU workstation for 0/1/2/10 coarse steps and 1/2/4 MPI ranks:
-all 19 stored populations of every valid level are byte-identical across
-ranks, composite fluid mass and accumulated loads pass the contract, and the
-V10 zero-Surfel regression passes. Integrated T23/T24 regressions also pass.
-This does not establish Re=250/100/300 sphere accuracy, drag, wake, or
-shedding behavior.
+The preprocessor writes per-box Surfel, fluid-cell and reflected-transport
+records under the finest level before publishing `Complete`. Distributed
+reads use the current mapping. Surfel support and AA target slots must remain
+inside the finest valid region; cross-level Surfel routing is not implemented.
+For x-open cases, sponge widths are stored in L0 cells and applied only on L0.
+The first refined patch stays at least one undamped L0 cell from each sponge.
 
 ## Selected interface route
 

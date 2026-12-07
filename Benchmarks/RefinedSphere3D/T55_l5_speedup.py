@@ -9,7 +9,7 @@ import statistics
 import subprocess
 from pathlib import Path
 
-from T32_re250_refined import RANK_WRAPPER, sha256_file
+from sphere_test_common import RANK_WRAPPER, sha256_file
 from T35_re250_sparse import TIMING, case_settings, input_value
 
 

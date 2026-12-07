@@ -46,7 +46,7 @@ def minimal_case(root: Path) -> tuple[dict, dict]:
     inputs = case / "inputs"
     levels = [[(0, 0, 0, 32, 32, 32)] for _ in range(6)]
     write_layout(layout, levels)
-    inputs.write_text(input_text(package, layout, 5, True, 6))
+    inputs.write_text(input_text(package, layout, 5, 6))
     (package / "Complete").write_text("LBM3D_CASE_V13\n")
     (package / "Header").write_text(
         "LBM3D_CASE_V13\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"

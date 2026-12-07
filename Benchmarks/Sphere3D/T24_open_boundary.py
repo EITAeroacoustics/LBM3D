@@ -1,4 +1,4 @@
-"""Check x inlet/outlet AA closure and open-boundary sphere rank invariance."""
+"""Check x inlet/outlet AA closure with a uniform flow."""
 
 from __future__ import annotations
 
@@ -14,8 +14,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from T22_surfel_step import CX, CY, CZ, OPPOSITE, WEIGHTS
-
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "TGV3D"))
 from T11_mpi_bitwise import run  # noqa: E402
@@ -26,7 +24,11 @@ BOX = re.compile(
     re.M,
 )
 SPEED = (0.02, 0.01, -0.015)
-SOUND_SPEED = 0.5773502691896257645
+CX = (0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0)
+CY = (0, 0, 0, 1, -1, 0, 0, 1, -1, -1, 1, 0, 0, 0, 0, 1, -1, 1, -1)
+CZ = (0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, -1, -1, 1, 1, -1, -1, 1)
+OPPOSITE = (0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17)
+WEIGHTS = (12, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 
 
 def physical_field(package: Path, storage: bytearray, step: int) -> dict:
@@ -72,62 +74,23 @@ def check_uniform(package: Path, storage: bytearray, step: int) -> float:
     return error
 
 
-def check_sphere_boundary(package: Path, storage: bytearray, step: int) -> float:
-    if step % 2:
-        raise ValueError("Boundary moments require even AA storage")
-    field = physical_field(package, storage, step)
-    error = 0.0
-    for x in (0, 23):
-        for y in range(24):
-            for z in range(24):
-                values = [field[(x, y, z, q)] for q in range(19)]
-                rho = sum(values)
-                ux = sum(CX[q] * values[q] for q in range(19)) / rho
-                uy = sum(CY[q] * values[q] for q in range(19)) / rho
-                uz = sum(CZ[q] * values[q] for q in range(19)) / rho
-                residual = (
-                    max(
-                        abs(ux + SOUND_SPEED * (rho - 1.0) - SPEED[0]), abs(uy), abs(uz)
-                    )
-                    if x == 0
-                    else abs(rho - 1.0)
-                )
-                error = max(error, residual)
-    if not math.isfinite(error) or error > 1e-6:
-        raise ValueError(f"Sphere open-boundary moments changed: {error}")
-    return error
-
-
-def check_odd_plane(path: Path, kind: str, side: int) -> float:
+def check_odd_plane(path: Path, side: int) -> float:
     with path.open(newline="") as stream:
         rows = list(csv.DictReader(stream))
     if len(rows) != 24**2:
         raise ValueError(f"Incomplete odd-step boundary plane: {path}")
-    velocity = SPEED if kind == "uniform" else (SPEED[0], 0.0, 0.0)
     error = 0.0
     for row in rows:
         if int(row["i"]) != side:
             raise ValueError(f"Wrong boundary plane: {path}")
         if side == 0:
-            if kind == "sphere_static":
-                error = max(
-                    error,
-                    abs(
-                        float(row["ux"])
-                        + SOUND_SPEED * (float(row["rho"]) - 1.0)
-                        - SPEED[0]
-                    ),
-                    abs(float(row["uy"])),
-                    abs(float(row["uz"])),
-                )
-            else:
-                error = max(
-                    error,
-                    *(
-                        abs(float(row[name]) - target)
-                        for name, target in zip(("ux", "uy", "uz"), velocity)
-                    ),
-                )
+            error = max(
+                error,
+                *(
+                    abs(float(row[name]) - target)
+                    for name, target in zip(("ux", "uy", "uz"), SPEED)
+                ),
+            )
         else:
             error = max(error, abs(float(row["rho"]) - 1.0))
     if not math.isfinite(error) or error > 1e-6:
@@ -148,28 +111,19 @@ def main() -> None:
         "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
         "runs": [],
     }
-    for kind in ("uniform", "sphere_static"):
+    for kind in ("uniform",):
         directory = args.run_root / kind
         directory.mkdir()
         package = directory / "package"
         inputs = directory / "inputs"
-        if kind == "uniform":
-            case_options = (
-                "case.rho = 1\n"
-                f"case.ux = {SPEED[0]}\n"
-                f"case.uy = {SPEED[1]}\n"
-                f"case.uz = {SPEED[2]}\n"
-                "case.boundary_x = inlet_outlet\n"
-                "case.sponge_width_cells = 2\n"
-            )
-        else:
-            case_options = (
-                "sphere.radius = 5\n"
-                "sphere.subdivisions = 1\n"
-                f"sphere.ux = {SPEED[0]}\n"
-                "sphere.inlet_outlet = 1\n"
-                "sphere.sponge_width_cells = 2\n"
-            )
+        case_options = (
+            "case.rho = 1\n"
+            f"case.ux = {SPEED[0]}\n"
+            f"case.uy = {SPEED[1]}\n"
+            f"case.uz = {SPEED[2]}\n"
+            "case.boundary_x = inlet_outlet\n"
+            "case.sponge_width_cells = 2\n"
+        )
         inputs.write_text(
             "geometry.prob_lo = 0 0 0\n"
             "geometry.prob_hi = 24 24 24\n"
@@ -197,7 +151,7 @@ def main() -> None:
             )
         if (package / "Complete").read_text().strip() != "LBM3D_CASE_V8":
             raise ValueError("Open-boundary sponge package did not use V8")
-        steps_to_check = (0, 1, 2, 10) if kind == "uniform" else (0, 1, 2, 10, 50)
+        steps_to_check = (0, 1, 2, 10)
         for steps in steps_to_check:
             baseline = None
             for ranks in (1, 2, 3, 4):
@@ -223,7 +177,7 @@ def main() -> None:
                 if ranks == 1:
                     baseline = captured
                     if steps == 1:
-                        result["odd_inlet_error"] = check_odd_plane(plane, kind, 0)
+                        result["odd_inlet_error"] = check_odd_plane(plane, 0)
                         outlet_run = directory / "odd_outlet"
                         outlet_run.mkdir(exist_ok=True)
                         outlet_plane = outlet_run / "plane.csv"
@@ -242,18 +196,9 @@ def main() -> None:
                                 "lbm3d.sample_plane_index=23",
                             ),
                         )
-                        result["odd_outlet_error"] = check_odd_plane(
-                            outlet_plane, kind, 23
-                        )
+                        result["odd_outlet_error"] = check_odd_plane(outlet_plane, 23)
                         report["runs"].append({"kind": kind, **outlet_result})
-                    if kind == "uniform":
-                        result["max_uniform_error"] = check_uniform(
-                            package, captured, steps
-                        )
-                    elif steps % 2 == 0:
-                        result["max_boundary_error"] = check_sphere_boundary(
-                            package, captured, steps
-                        )
+                    result["max_uniform_error"] = check_uniform(package, captured, steps)
                 report["runs"].append({"kind": kind, **result})
                 print(f"{kind}: {ranks} ranks, {steps} steps passed", flush=True)
 

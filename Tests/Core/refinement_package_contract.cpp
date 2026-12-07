@@ -119,10 +119,7 @@ int main(int argc, char* argv[]) {
         CheckField(field, expected, boxes.numPts());
       }
       cell_counts << " level" << level << "_cells=" << boxes.numPts();
-      if ((package.version == "LBM3D_CASE_V12" ||
-           package.version == "LBM3D_CASE_V13" ||
-           package.version == "LBM3D_CASE_V14") &&
-          package.has_surfels) {
+      if (package.has_surfels) {
         cell_counts << " level" << level << "_macro_hash=" << std::hex
                     << macro_hash << std::dec;
         auto local_boxes =
@@ -160,28 +157,6 @@ int main(int argc, char* argv[]) {
                     << local_solid_volume;
       }
     }
-    if (package.has_surfels && package.version == "LBM3D_CASE_V11") {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          package.surfel_level == lbm3d::LevelCount(package) - 1,
-          "Refined Surfel package must place geometry on the finest level.");
-      int const finest = package.surfel_level;
-      auto const mapping = lbm3d::SelectLevelMapping(package, finest);
-      auto local_surfels =
-          lbm3d::ReadRefinedSurfelBoxes(directory, package, mapping);
-      amrex::Long local_boxes = local_surfels.size();
-      for (auto const& box : local_surfels) {
-        surfel_directions += box.directions.size();
-        surfel_fluid_cells += box.fluid_cells.size();
-      }
-      amrex::ParallelDescriptor::ReduceLongSum(local_boxes);
-      amrex::ParallelDescriptor::ReduceLongSum(surfel_directions);
-      amrex::ParallelDescriptor::ReduceLongSum(surfel_fluid_cells);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          local_boxes == lbm3d::LevelBoxes(package, finest).size() &&
-              surfel_directions > 0 && surfel_fluid_cells > 0,
-          "V11 distributed Surfel records must cover every finest box and "
-          "contain the static surface.");
-    }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !package.has_surfels || surfel_directions > 0,
         "Refined Surfel package has no surface directions.");
@@ -192,9 +167,7 @@ int main(int argc, char* argv[]) {
             << " surfel_level=" << package.surfel_level
             << " surfel_directions=" << surfel_directions
             << " surfel_fluid_cells=" << surfel_fluid_cells;
-    if (package.version == "LBM3D_CASE_V12" ||
-        package.version == "LBM3D_CASE_V13" ||
-        package.version == "LBM3D_CASE_V14") {
+    if (package.has_surfels) {
       summary << std::setprecision(17)
               << " composite_solid_volume=" << composite_solid_volume;
     }

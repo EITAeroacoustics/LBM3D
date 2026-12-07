@@ -35,7 +35,7 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
             std::isfinite(fluid.volume) && fluid.volume >= 0.0 &&
                 fluid.volume <= cell_volumes[level] * (1.0 + 1.0e-12),
             "Refined fluid-cell volume is outside the level cell volume.");
-        requests.push_back({fluid.cell, 0});
+        requests.push_back({fluid.cell});
         double const missing =
             std::max(0.0, cell_volumes[level] - fluid.volume);
         data.missing_volumes.push_back(missing);

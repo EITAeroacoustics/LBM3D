@@ -118,8 +118,7 @@ int main(int argc, char* argv[]) {
     auto const package = lbm3d::ReadCasePackage(directory);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         (package.version == "LBM3D_CASE_V13" ||
-         package.version == "LBM3D_CASE_V14") &&
-            package.has_reflected_transport,
+         package.version == "LBM3D_CASE_V14"),
         "Reflected transport contract needs a complete reflected package.");
     int const level = lbm3d::LevelCount(package) - 1;
     auto const& boxes = lbm3d::LevelBoxes(package, level);

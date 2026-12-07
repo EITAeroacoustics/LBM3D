@@ -27,7 +27,6 @@ struct RefinedLevelPackage {
 struct LoadedCasePackage {
   std::string version;
   bool has_surfels = false;
-  bool has_reflected_transport = false;
   // The package contains per-level fluid volume and centroid records.
   bool has_fluid_volume_records = false;
   int surfel_level = -1;
@@ -70,7 +69,7 @@ ReadRefinedTransportBoxes(std::string const& directory,
                           LoadedCasePackage const& package,
                           amrex::DistributionMapping const& finest_mapping);
 
-// Single-level entry points retained for V4/V6/V7/V8 packages.
+// Single-level entry points for V4/V7/V8 packages.
 amrex::Geometry CaseGeometry(LoadedCasePackage const& package);
 amrex::DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
                                              bool report_details = false);

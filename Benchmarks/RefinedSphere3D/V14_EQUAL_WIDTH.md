@@ -1,6 +1,6 @@
 # V13/V14 等宽逐位门槛
 
-用同一份已审核的稀疏球壳布局和同一个前处理程序，分别生成两个案例包。V13 输入仅保留 `sphere.sponge_width_cells = 12`；V14 输入另加 `sphere.outlet_sponge_width_cells = 12`。两个输入的 `package.path` 必须不同，其余物理参数、分块和 MPI rank 数相同，且都设置 `package.reflected_transport = 1`。显式的新键使等宽案例写出 V14；旧 V13 的单宽度在读取时映射为入口、出口各 12 格。
+用同一份已审核的稀疏球壳布局和同一个前处理程序，分别生成两个案例包。V13 输入仅保留 `sphere.sponge_width_cells = 12`；V14 输入另加 `sphere.outlet_sponge_width_cells = 12`。两个输入的 `package.path` 必须不同，其余物理参数、分块和 MPI rank 数相同。显式的新键使等宽案例写出 V14；V13 的单宽度在读取时映射为入口、出口各 12 格。
 
 在 GPU 工作站上以相同 rank 数分别前处理，然后使用同一个 `lbm3d_refined_surfel_contract` 二进制，对两个包分别运行 T34 的完整矩阵；`--reviewed-layout` 指向各自输入使用的同一布局：
 

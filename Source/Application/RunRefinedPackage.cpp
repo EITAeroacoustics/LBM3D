@@ -12,7 +12,6 @@
 #include <PhysicalPopulations.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>
-#include <SurfelCorrection.H>
 
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
@@ -58,7 +57,6 @@ void RunRefinedPackage(std::string const& directory,
   RunDiagnostics diagnostics(geometries.back());
   diagnostics.ValidateRefinedOptions();
 
-  std::unique_ptr<ibm::SurfelCorrection> surfel_correction;
   std::unique_ptr<ibm::ReflectedTransportCorrection> reflected_correction;
   std::vector<std::vector<SurfelBoxData>> fluid_boxes_by_level;
   int load_interval = 0;
@@ -88,22 +86,13 @@ void RunRefinedPackage(std::string const& directory,
                                    package.boundary.inlet_sponge_width_cells,
                                    package.boundary.outlet_sponge_width_cells,
                                    finest_level);
-    std::array<double, 3> center{};
-    if (package.has_reflected_transport) {
-      auto local_transport =
-          ReadRefinedTransportBoxes(directory, package, layouts.back().mapping);
-      reflected_correction =
-          std::make_unique<ibm::ReflectedTransportCorrection>(
-              std::move(local_transport), std::move(local_surfels),
-              layouts.back().boxes, layouts.back().mapping, geometries.back(),
-              load_interval > 0);
-      center = reflected_correction->MomentCenter();
-    } else {
-      surfel_correction = std::make_unique<ibm::SurfelCorrection>(
-          std::move(local_surfels), layouts.back().boxes,
-          layouts.back().mapping, geometries.back(), load_interval > 0);
-      center = surfel_correction->MomentCenter();
-    }
+    auto local_transport =
+        ReadRefinedTransportBoxes(directory, package, layouts.back().mapping);
+    reflected_correction = std::make_unique<ibm::ReflectedTransportCorrection>(
+        std::move(local_transport), std::move(local_surfels),
+        layouts.back().boxes, layouts.back().mapping, geometries.back(),
+        load_interval > 0);
+    auto const center = reflected_correction->MomentCenter();
     amrex::Print() << std::setprecision(17)
                    << "LBM_IBM_MOMENT_CENTER x=" << center[0]
                    << " y=" << center[1] << " z=" << center[2] << '\n';
@@ -123,22 +112,13 @@ void RunRefinedPackage(std::string const& directory,
     level_solvers.push_back(&driver.Level(level));
   }
   auto print_ibm_mass = [&](char const* label, double composite_mass) {
-    auto const& finest = driver.Level(level_count - 1);
-    double missing_mass;
-    double missing_volume;
-    if (fluid_correction) {
-      std::vector<PhysicalPopulationReader> readers;
-      readers.reserve(level_count);
-      for (int level = 0; level < level_count; ++level) {
-        readers.push_back(driver.Level(level).MakePhysicalPopulationReader());
-      }
-      missing_mass = fluid_correction->MissingFluidMass(readers);
-      missing_volume = fluid_correction->MissingFluidVolume();
-    } else {
-      missing_mass = surfel_correction->MissingFluidMass(
-          finest.DistributionState(), finest.MakePhysicalPopulationReader());
-      missing_volume = surfel_correction->MissingFluidVolume();
+    std::vector<PhysicalPopulationReader> readers;
+    readers.reserve(level_count);
+    for (int level = 0; level < level_count; ++level) {
+      readers.push_back(driver.Level(level).MakePhysicalPopulationReader());
     }
+    double const missing_mass = fluid_correction->MissingFluidMass(readers);
+    double const missing_volume = fluid_correction->MissingFluidVolume();
     double const fluid_mass = composite_mass - missing_mass;
     double const fluid_volume = base_volume - missing_volume;
     amrex::Print() << std::setprecision(17) << label
@@ -159,14 +139,9 @@ void RunRefinedPackage(std::string const& directory,
                  << " levels=" << level_count
                  << " level_cells=" << cell_counts.str()
                  << " ratio=2 nu=" << parameters.nu << '\n';
-  auto set_collect_loads = [&](bool enabled) {
-    if (reflected_correction) {
-      reflected_correction->SetCollectLoads(enabled);
-    } else if (surfel_correction) {
-      surfel_correction->SetCollectLoads(enabled);
-    }
-  };
-  set_collect_loads(load_interval == 1);
+  if (reflected_correction) {
+    reflected_correction->SetCollectLoads(load_interval == 1);
+  }
   std::function<void(FixedHierarchyDriver const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {
     observe_step = [&](FixedHierarchyDriver const&) {
@@ -175,7 +150,7 @@ void RunRefinedPackage(std::string const& directory,
         composite_mass =
             diagnostics.AfterStep(level_solvers, driver.CoveredRegions());
       }
-      if (surfel_correction || reflected_correction) {
+      if (reflected_correction) {
         int const step = driver.Level(0).Step();
         if (composite_mass) {
           print_ibm_mass("LBM_IBM_FLUID_MASS", *composite_mass);
@@ -183,55 +158,45 @@ void RunRefinedPackage(std::string const& directory,
         if (load_interval > 0) {
           if (step % load_interval == 0) {
             auto const local_force =
-                reflected_correction
-                    ? reflected_correction->AccumulatedLocalBodyImpulse()
-                    : surfel_correction->AccumulatedLocalBodyImpulse();
+                reflected_correction->AccumulatedLocalBodyImpulse();
             auto const local_torque =
-                reflected_correction
-                    ? reflected_correction->AccumulatedLocalBodyTorqueImpulse()
-                    : surfel_correction->AccumulatedLocalBodyTorqueImpulse();
+                reflected_correction->AccumulatedLocalBodyTorqueImpulse();
             ReduceAndPrintIbmLoad(step, driver.Level(0).TimeStep(), local_force,
                                   local_torque);
           }
           // Each sample is one coarse step, including its fine substeps.
           // Discard unsampled steps before enabling the next sampled step.
-          if (reflected_correction) {
-            reflected_correction->ResetAccumulatedLoad();
-          } else {
-            surfel_correction->ResetAccumulatedLoad();
-          }
-          set_collect_loads(step % load_interval == load_interval - 1);
+          reflected_correction->ResetAccumulatedLoad();
+          reflected_correction->SetCollectLoads(step % load_interval ==
+                                                load_interval - 1);
         }
       }
     };
   }
-  driver.Run(
-      observe_step,
-      reflected_correction
-          ? static_cast<PopulationStepCorrection*>(reflected_correction.get())
-          : static_cast<PopulationStepCorrection*>(surfel_correction.get()),
-      [&](FixedHierarchyDriver const& initialized) {
-        if (fluid_boxes_by_level.empty()) {
-          return;
-        }
-        std::vector<DistributionFab const*> distributions;
-        std::vector<amrex::Real> cell_volumes;
-        distributions.reserve(level_count);
-        cell_volumes.reserve(level_count);
-        for (int level = 0; level < level_count; ++level) {
-          auto const& solver = initialized.Level(level);
-          distributions.push_back(&solver.DistributionState());
-          auto const cell_size = solver.DomainGeometry().CellSizeArray();
-          cell_volumes.push_back(cell_size[0] * cell_size[1] * cell_size[2]);
-        }
-        fluid_correction =
-            std::make_unique<ibm::CompositeFluidVolumeCorrection>(
-                std::move(fluid_boxes_by_level), std::move(distributions),
-                std::move(cell_volumes));
-      });
+  driver.Run(observe_step, reflected_correction.get(),
+             [&](FixedHierarchyDriver const& initialized) {
+               if (fluid_boxes_by_level.empty()) {
+                 return;
+               }
+               std::vector<DistributionFab const*> distributions;
+               std::vector<amrex::Real> cell_volumes;
+               distributions.reserve(level_count);
+               cell_volumes.reserve(level_count);
+               for (int level = 0; level < level_count; ++level) {
+                 auto const& solver = initialized.Level(level);
+                 distributions.push_back(&solver.DistributionState());
+                 auto const cell_size = solver.DomainGeometry().CellSizeArray();
+                 cell_volumes.push_back(cell_size[0] * cell_size[1] *
+                                        cell_size[2]);
+               }
+               fluid_correction =
+                   std::make_unique<ibm::CompositeFluidVolumeCorrection>(
+                       std::move(fluid_boxes_by_level),
+                       std::move(distributions), std::move(cell_volumes));
+             });
   double const final_composite_mass =
       diagnostics.Finish(level_solvers, driver.CoveredRegions());
-  if (surfel_correction || reflected_correction) {
+  if (reflected_correction) {
     print_ibm_mass("LBM_IBM_MASS", final_composite_mass);
   }
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';

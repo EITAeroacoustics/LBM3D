@@ -37,11 +37,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         !(input >> extra), "Case package Complete has extra records.");
   }
   bool const supported_marker =
-      marker == case_version_v4 || marker == case_version_v6 ||
-      marker == case_version_v7 || marker == case_version_v8 ||
-      marker == case_version_v10 || marker == case_version_v11 ||
-      marker == case_version_v12 || marker == case_version_v13 ||
-      marker == case_version_v14;
+      marker == case_version_v4 || marker == case_version_v7 ||
+      marker == case_version_v8 || marker == case_version_v10 ||
+      marker == case_version_v13 || marker == case_version_v14;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       supported_marker,
       "Case package Complete is empty or has an unsupported version: " +
@@ -59,16 +57,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   bool const sparse_layout = IsSparseVersion(version);
   bool const has_open_boundary_fields =
       version == case_version_v7 || version == case_version_v8 ||
-      version == case_version_v10 || version == case_version_v11 ||
-      sparse_layout;
+      version == case_version_v10 || sparse_layout;
   bool const has_sponge_fields = version == case_version_v8 ||
-                                 version == case_version_v10 ||
-                                 version == case_version_v11 || sparse_layout;
-  bool const has_refined_levels = version == case_version_v10 ||
-                                  version == case_version_v11 || sparse_layout;
+                                 version == case_version_v10 || sparse_layout;
+  bool const has_refined_levels = version == case_version_v10 || sparse_layout;
   LoadedCasePackage package;
   package.version = version;
-  package.has_surfels = version == case_version_v6;
   input >> package.units;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.units == "dimensionless",
@@ -105,6 +99,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       }
     }
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      has_refined_levels || !package.has_surfels,
+      "Single-level Surfel packages are unsupported; regenerate as V13/V14 "
+      "with a refined transport plan.");
   for (int d = 0; d < 3; ++d) {
     input >> package.prob_lo[d] >> package.prob_hi[d];
   }
@@ -143,8 +141,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   if (has_refined_levels) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        sparse_layout || package.has_surfels == (version == case_version_v11),
-        "V10 excludes Surfels; V11 requires finest-level Surfels.");
+        package.has_surfels == sparse_layout,
+        "V10 excludes Surfels; V13/V14 require finest-level Surfels.");
     bool const periodic_x =
         package.boundary.lo[0] == BoundaryCondition::Periodic &&
         package.boundary.hi[0] == BoundaryCondition::Periodic;
@@ -200,7 +198,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       parent_region = child.boxes.minimalBox();
       parent_boxes = child.boxes;
     }
-    if (version == case_version_v11 || (sparse_layout && package.has_surfels)) {
+    if (sparse_layout) {
       input >> package.surfel_level;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && package.surfel_level == refined_count,
@@ -225,7 +223,6 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && package.has_surfels && reflected_transport == 1,
           "Reflected packages require a complete finest-level transport plan.");
-      package.has_reflected_transport = true;
     }
   }
 
@@ -233,7 +230,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
                                    "Case package Header has extra records.");
 
-  package.has_fluid_volume_records = sparse_layout && package.has_surfels;
+  package.has_fluid_volume_records = sparse_layout;
   return package;
 }
 
@@ -383,8 +380,7 @@ ReadRefinedSurfelBoxes(std::string const& directory,
                        DistributionMapping const& finest_mapping) {
   bool const sparse_layout = IsSparseVersion(package.version);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      (package.version == case_version_v11 || sparse_layout) &&
-          package.has_surfels &&
+      sparse_layout && package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Refined Surfel read requires a finest-level Surfel case package.");
   auto const& boxes = LevelBoxes(package, package.surfel_level);
@@ -428,8 +424,7 @@ ReadRefinedTransportBoxes(std::string const& directory,
                           LoadedCasePackage const& package,
                           DistributionMapping const& finest_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      IsReflectedVersion(package.version) && package.has_reflected_transport &&
-          package.has_surfels &&
+      IsReflectedVersion(package.version) && package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Reflected transport read requires a finest-level case package.");
   int const level = package.surfel_level;
