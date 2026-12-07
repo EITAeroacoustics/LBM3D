@@ -126,6 +126,9 @@ int main(int argc, char* argv[]) {
     if (mode != "missing_initial_condition") {
       case_definition.initial_condition =
           [mode](lbm3d::InitialStateWriter& writer) {
+            if (mode == "partial_domain") {
+              amrex::Abort("Invalid grid reached initial-field callback.");
+            }
             if (mode == "fill_missing") {
               return;
             }

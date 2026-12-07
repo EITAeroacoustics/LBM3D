@@ -121,6 +121,12 @@ def main() -> None:
             )
         log = log_path.read_text(errors="replace")
         message_found = expected is None or expected in log
+        if mode == "partial_domain":
+            message_found = (
+                message_found
+                and "Invalid grid reached initial-field callback." not in log
+                and "LBM_STORAGE" not in log
+            )
         if mode in ("zero_density", "nonfinite_velocity", "negative_population"):
             message_found = message_found and "invalid_cells=4096" in log
         if mode == "wall_limit_at_max_step":

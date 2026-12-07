@@ -6,21 +6,30 @@ using namespace amrex;
 
 namespace lbm3d {
 
+namespace {
+
+GridLayout RequireCompleteDomain(GridLayout layout, Box const& domain) {
+  auto const& boxes = layout.boxes;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !boxes.empty() && boxes.isDisjoint() && boxes.minimalBox() == domain &&
+          boxes.numPts() == domain.numPts(),
+      "Single-level Driver requires grid boxes covering the complete "
+      "geometry domain; use FixedHierarchyDriver for partial refined levels.");
+  return layout;
+}
+
+} // namespace
+
 Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
                Geometry const& geometry, GridLayout grid_layout)
-    : m_solver(parameters.nu, std::move(case_definition), geometry,
-               std::move(grid_layout)),
+    : m_solver(
+          parameters.nu, std::move(case_definition), geometry,
+          RequireCompleteDomain(std::move(grid_layout), geometry.Domain())),
       m_control(parameters) {}
 
 void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
                  PopulationStepCorrection* correction) {
   m_solver.InitData();
-  auto const& boxes = m_solver.DistributionState().boxArray();
-  auto const& domain = m_solver.DomainGeometry().Domain();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      boxes.minimalBox() == domain && boxes.numPts() == domain.numPts(),
-      "Single-level Driver requires grid boxes covering the complete "
-      "geometry domain; use FixedHierarchyDriver for partial refined levels.");
   m_control.Start();
 
   while (m_control.ShouldAdvance(m_solver)) {
