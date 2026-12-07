@@ -1,6 +1,7 @@
 #ifndef LBM3D_INITIAL_STATE_WRITER_H_
 #define LBM3D_INITIAL_STATE_WRITER_H_
 
+#include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_Geometry.H>
@@ -28,6 +29,7 @@ public:
   bool IsFilled() const { return m_filled; }
 
   // macro_at_cell(i,j,k) is GPU callable and returns rho, ux, uy, uz.
+  // Fill completes its GPU work before returning, so captured data may expire.
   template <typename MacroAtCell> void Fill(MacroAtCell macro_at_cell) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !m_filled, "InitialStateWriter::Fill must be called exactly once.");
@@ -50,6 +52,7 @@ public:
                              force_impulse, weights, cx, cy, cz);
           });
     }
+    amrex::Gpu::streamSynchronize();
   }
 
   // Convert a four-component macro field one box at a time. Its Arena must
