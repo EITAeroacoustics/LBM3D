@@ -19,11 +19,11 @@ static_assert(sizeof(amrex::Real) == 8,
 #if LBM_DISTRIBUTION_FP32
 using Population = float;
 using DistributionFab = amrex::fMultiFab;
-inline constexpr char const* populationRepresentation = "rest_deviation";
+inline constexpr char const* population_representation = "rest_deviation";
 #else
 using Population = amrex::Real;
 using DistributionFab = amrex::MultiFab;
-inline constexpr char const* populationRepresentation = "physical";
+inline constexpr char const* population_representation = "physical";
 #endif
 static_assert(sizeof(Population) == (LBM_DISTRIBUTION_FP32 ? 4 : 8),
               "distribution storage precision does not match build option");

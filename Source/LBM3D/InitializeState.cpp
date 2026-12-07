@@ -124,7 +124,7 @@ void LBM3D::DefineState() {
   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
                  << " f_ngrow=" << m_distribution.nGrow()
                  << " f_bytes=" << sizeof(Population)
-                 << " f_representation=" << populationRepresentation
+                 << " f_representation=" << population_representation
                  << " macro_ncomp=0 macro_ngrow=0\n";
   IntVect period(0);
   bool has_wall = false;
