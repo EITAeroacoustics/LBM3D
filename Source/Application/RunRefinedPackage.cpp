@@ -33,11 +33,6 @@ void RunRefinedPackage(std::string const& directory,
   int const level_count = LevelCount(package);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level_count >= 2, "A refined run requires at least two levels.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.uniform_body_force.x == 0.0 &&
-          package.uniform_body_force.y == 0.0 &&
-          package.uniform_body_force.z == 0.0,
-      "Fixed refinement currently requires zero body force.");
 
   std::vector<CaseDefinition> definitions;
   std::vector<amrex::Geometry> geometries;
@@ -65,23 +60,21 @@ void RunRefinedPackage(std::string const& directory,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
                                      "ibm.load_interval must be nonnegative.");
     int const finest_level = level_count - 1;
-    if (package.has_fluid_volume_records) {
-      fluid_boxes_by_level.reserve(level_count);
-      for (int level = 0; level < finest_level; ++level) {
-        fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
-            directory, package, level, layouts[level].mapping));
-      }
+    // V13/V14 Surfel packages always contain fluid-volume records on all
+    // levels; V10 has no Surfels.
+    fluid_boxes_by_level.reserve(level_count);
+    for (int level = 0; level < finest_level; ++level) {
+      fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
+          directory, package, level, layouts[level].mapping));
     }
     auto local_surfels =
         ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
-    if (package.has_fluid_volume_records) {
-      std::vector<SurfelBoxData> finest_fluid_boxes;
-      finest_fluid_boxes.reserve(local_surfels.size());
-      for (auto const& box : local_surfels) {
-        finest_fluid_boxes.push_back({box.box_id, box.fluid_cells, {}});
-      }
-      fluid_boxes_by_level.push_back(std::move(finest_fluid_boxes));
+    std::vector<SurfelBoxData> finest_fluid_boxes;
+    finest_fluid_boxes.reserve(local_surfels.size());
+    for (auto const& box : local_surfels) {
+      finest_fluid_boxes.push_back({box.box_id, box.fluid_cells, {}});
     }
+    fluid_boxes_by_level.push_back(std::move(finest_fluid_boxes));
     ValidateSurfelSpongeSeparation(local_surfels, geometries.back().Domain(),
                                    package.boundary.inlet_sponge_width_cells,
                                    package.boundary.outlet_sponge_width_cells,
