@@ -4,13 +4,18 @@
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
 
-#include <CaseData.H>
-
 #include "D3Q19.H"
 
 namespace lbm3d {
 
-using Moments = MacroscopicState;
+// Macroscopic values used by collision and diagnostics. Case input only needs
+// to provide the same rho/velocity fields; it does not define this core type.
+struct Moments {
+  amrex::Real rho;
+  amrex::Real ux;
+  amrex::Real uy;
+  amrex::Real uz;
+};
 
 template <typename X, typename Y, typename Z>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Moments
