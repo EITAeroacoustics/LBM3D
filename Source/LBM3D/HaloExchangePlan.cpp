@@ -109,8 +109,9 @@ void HaloExchange::CheckReverseTargets(Plan const& plan,
 void HaloExchange::AddTag(std::vector<Segment>& segments,
                           FabArrayBase::CopyComTag const& tag,
                           Box const& dst_valid, Long& count) {
-  // AA reads and writes x+c[q] after its even step. Intersecting that
-  // region excludes tangential strips never accessed.
+  // For stored component q, both exchanges touch x+c[q] for a valid cell x.
+  // The next odd gather reads q there as physical opposite(q); odd scatter
+  // writes q there before reverse exchange. Exclude tangential ghost strips.
   for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
     Box needed = dst_valid;
     needed.shift(0, lbm3d::d3q19::cx[q]);
