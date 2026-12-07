@@ -3,9 +3,6 @@
 
 #include "PostCollisionCellSampler.H"
 
-#include <AMReX_BoxArray.H>
-#include <AMReX_DistributionMapping.H>
-
 #include <array>
 #include <cstddef>
 #include <memory>

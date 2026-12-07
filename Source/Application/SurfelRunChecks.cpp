@@ -1,6 +1,6 @@
 #include "SurfelRunChecks.H"
 
-#include <SurfelPackage.H>
+#include <SurfelData.H>
 
 #include <AMReX.H>
 

@@ -11,6 +11,9 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
 
 #include <array>
 #include <initializer_list>
