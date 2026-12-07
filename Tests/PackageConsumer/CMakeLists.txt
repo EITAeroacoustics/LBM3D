@@ -19,7 +19,7 @@ endif ()
 
 if (NOT TARGET LBM3D::solver)
     add_executable(lbm3d_package_preprocess_consumer preprocess.cpp)
-    target_link_libraries(lbm3d_package_preprocess_consumer PRIVATE LBM3D::caseio)
+    target_link_libraries(lbm3d_package_preprocess_consumer PRIVATE LBM3D::caseio_writer)
 endif ()
 
 enable_testing()

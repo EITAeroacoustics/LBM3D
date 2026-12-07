@@ -51,11 +51,16 @@ set(lbm3d_caseio_headers
     Source/Case/ReflectedTransportData.H
     Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
-    Source/CaseIO/CasePackageWriter.H
     Source/CaseIO/SurfelPackage.H
     Source/CaseIO/ReflectedTransportPackage.H)
 if (LBM_PREPROCESS_ONLY)
+    add_library(lbm3d_caseio_writer STATIC
+        Source/CaseIO/CasePackageWriter.cpp)
+    add_library(LBM3D::caseio_writer ALIAS lbm3d_caseio_writer)
+    set_target_properties(lbm3d_caseio_writer PROPERTIES EXPORT_NAME caseio_writer)
+    target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio)
     list(APPEND lbm3d_caseio_headers
+        Source/CaseIO/CasePackageWriter.H
         Source/Preprocess/InitialMacroWriter.H
         Source/Preprocess/PreprocessCase.H
         Source/Preprocess/SurfelTypes.H
@@ -64,7 +69,7 @@ if (LBM_PREPROCESS_ONLY)
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess>)
     target_link_libraries(lbm3d_caseio PUBLIC OpenMP::OpenMP_CXX)
     include(cmake/PreprocessTargets.cmake)
-    install(TARGETS lbm3d_caseio EXPORT LBM3DTargets
+    install(TARGETS lbm3d_caseio lbm3d_caseio_writer EXPORT LBM3DTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(FILES ${lbm3d_caseio_headers}
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
