@@ -54,8 +54,10 @@ private:
   LBM3D& m_coarse;
   LBM3D& m_fine;
   DistributionFab m_coarse_shell;
-  DistributionFab m_fine_first;
-  DistributionFab m_fine_second;
+  // Preserve first-step outgoing populations for reentry and restriction.
+  DistributionFab m_fine_first_step_snapshot;
+  // Reuse this shell for half-step incoming and second-step outgoing values.
+  DistributionFab m_fine_transfer_stage;
   amrex::iMultiFab m_coarse_valid_mask;
   amrex::iMultiFab m_coarse_donor_mask;
   amrex::iMultiFab m_coarse_gradient_mask;

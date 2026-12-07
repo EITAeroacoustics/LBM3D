@@ -221,8 +221,8 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
               m_restrict_parent_local_index.begin());
   }
   shell_boxes.refine(2);
-  m_fine_first.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
-  m_fine_second.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
+  m_fine_first_step_snapshot.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
+  m_fine_transfer_stage.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
   m_fine_valid_mask.define(shell_boxes, shell_mapping, 1, 2);
   FillCoverageMask(m_fine_valid_mask, fine_boxes);
 

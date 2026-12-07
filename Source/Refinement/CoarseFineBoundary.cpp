@@ -150,7 +150,8 @@ void CoarseFineBoundary::FillFineHalfStep() {
       "one completed fine substep.");
   // After an even AA step, source opposite[q] is the first fine
   // post-collision outgoing q. Preserve only the one-coarse-cell shell.
-  m_fine_first.ParallelCopy(m_fine.m_distribution, 0, 0, d3q19::ndir, 0, 2);
+  m_fine_first_step_snapshot.ParallelCopy(m_fine.m_distribution, 0, 0,
+                                          d3q19::ndir, 0, 2);
   m_half_step_saved = true;
 
   Real const* weights = m_fine.m_weights_device.data();
@@ -161,14 +162,15 @@ void CoarseFineBoundary::FillFineHalfStep() {
   bool const completed_odd = m_coarse_completed_odd;
   // This shell doubles as temporary incoming storage until the second fine
   // step. Copy from its valid cells into the fine patch's exterior ghost.
-  auto const incoming_arrays = m_fine_second.arrays();
+  DistributionFab& stage = m_fine_transfer_stage;
+  auto const incoming_arrays = stage.arrays();
   auto const coarse_states = m_coarse_shell.const_arrays();
   auto const coarse_valid_masks = m_coarse_valid_mask.const_arrays();
   auto const coarse_donor_masks = m_coarse_donor_mask.const_arrays();
   auto const coarse_gradient_masks = m_coarse_gradient_mask.const_arrays();
   auto const fine_valid_masks = m_fine_valid_mask.const_arrays();
-  ParallelFor(m_fine_second, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
-                                                  int k) noexcept {
+  ParallelFor(stage, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
+                                          int k) noexcept {
     auto const incoming = incoming_arrays[local_box];
     auto const coarse_state = coarse_states[local_box];
     auto const coarse_valid_mask = coarse_valid_masks[local_box];
@@ -199,7 +201,7 @@ void CoarseFineBoundary::FillFineHalfStep() {
     }
   });
   Gpu::streamSynchronize();
-  m_fine.m_distribution.ParallelCopy(m_fine_second, 0, 0, d3q19::ndir, 0, 1);
+  m_fine.m_distribution.ParallelCopy(stage, 0, 0, d3q19::ndir, 0, 1);
 }
 
 void CoarseFineBoundary::FillFineFullStep() {
@@ -237,7 +239,7 @@ void CoarseFineBoundary::FillFineFullStep() {
       continue;
     }
     DistributionFab& outgoing = *route.buffer;
-    m_fine_second.ParallelCopy(outgoing, 0, q, 1, 0, 0);
+    m_fine_transfer_stage.ParallelCopy(outgoing, 0, q, 1, 0, 0);
   }
   m_full_step_saved = true;
 
@@ -251,7 +253,7 @@ void CoarseFineBoundary::FillFineFullStep() {
   auto const coarse_valid_masks = m_coarse_valid_mask.const_arrays();
   auto const coarse_donor_masks = m_coarse_donor_mask.const_arrays();
   auto const coarse_gradient_masks = m_coarse_gradient_mask.const_arrays();
-  auto const first_states = m_fine_first.const_arrays();
+  auto const first_states = m_fine_first_step_snapshot.const_arrays();
   auto const fine_valid_masks = m_fine_valid_mask.const_arrays();
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto const& route = m_fine_incoming_routes[q];
@@ -326,8 +328,8 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
   auto const coarse_valid_masks = m_coarse_valid_mask.const_arrays();
   auto const coarse_donor_masks = m_coarse_donor_mask.const_arrays();
   auto const coarse_gradient_masks = m_coarse_gradient_mask.const_arrays();
-  auto const first_states = m_fine_first.const_arrays();
-  auto const second_states = m_fine_second.const_arrays();
+  auto const first_states = m_fine_first_step_snapshot.const_arrays();
+  auto const second_states = m_fine_transfer_stage.const_arrays();
   auto const fine_valid_masks = m_fine_valid_mask.const_arrays();
   auto coalesce_population =
       [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k, int direction,
