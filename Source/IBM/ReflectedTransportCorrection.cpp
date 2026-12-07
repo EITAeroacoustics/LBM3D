@@ -110,11 +110,10 @@ struct ReflectedTransportCorrection::Impl {
     even_writer = std::make_unique<ReflectedTargetWriter>(
         *even_rows, gather->Cells(), distribution,
         even_routes->TargetRoutes().size());
+    even_rows.reset();
     odd_writer = std::make_unique<ReflectedTargetWriter>(
         *odd_rows, gather->Cells(), distribution,
         odd_routes->TargetRoutes().size());
-    // The writers own their GPU slot jobs; row plans are no longer read.
-    even_rows.reset();
     odd_rows.reset();
   }
 
