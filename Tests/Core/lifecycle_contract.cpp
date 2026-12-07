@@ -13,6 +13,7 @@
 #include <Driver.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
+#include <PopulationStepCorrection.H>
 #include <SolverInput.H>
 
 #include <algorithm>
@@ -107,6 +108,17 @@ struct RestState {
   amrex::Real uz;
 };
 
+class ThrowingCorrection final : public lbm3d::PopulationStepCorrection {
+public:
+  void Prepare(lbm3d::DistributionFab const&,
+               lbm3d::PhysicalPopulationReader const&, amrex::Real,
+               bool) override {}
+
+  void Apply(lbm3d::DistributionFab&, bool) override {
+    throw std::runtime_error("Intentional correction failure.");
+  }
+};
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -164,9 +176,27 @@ int main(int argc, char* argv[]) {
           };
     }
 
-    if (mode == "advance_before_init" || mode == "reader_before_init" ||
-        mode == "distribution_before_init" || mode == "empty_core_layout" ||
-        mode == "short_mapping" || mode == "invalid_mapping_owner") {
+    if (mode == "failed_step_retry") {
+      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
+                          std::move(case_definition), mesh.geometry,
+                          std::move(mesh.layout));
+      solver.InitData();
+      ThrowingCorrection correction;
+      bool caught = false;
+      try {
+        solver.AdvanceOneStep(&correction);
+      } catch (std::runtime_error const& error) {
+        caught = std::string(error.what()) == "Intentional correction failure.";
+      }
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          caught && solver.Step() == 0,
+          "A failed correction must leave the step count unchanged.");
+      amrex::Print() << "CORRECTION_FAILURE_CAUGHT\n";
+      solver.AdvanceOneStep();
+    } else if (mode == "advance_before_init" || mode == "reader_before_init" ||
+               mode == "distribution_before_init" ||
+               mode == "empty_core_layout" || mode == "short_mapping" ||
+               mode == "invalid_mapping_owner") {
       lbm3d::GridLayout layout = mesh.layout;
       if (mode == "empty_core_layout") {
         layout.boxes = amrex::BoxArray();

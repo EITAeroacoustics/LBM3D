@@ -32,7 +32,8 @@ public:
   // Call collectively on all MPI ranks. Initialize once; construct a new
   // solver after either completion or a failed initialization.
   void InitData();
-  // Call collectively on all MPI ranks for each completed AA step.
+  // Call collectively on all MPI ranks for each completed AA step. After a
+  // failed step, discard this solver because its in-place state may be partial.
   void AdvanceOneStep(PopulationStepCorrection* correction = nullptr);
 
   // Raw AA storage for reductions; its components are not always physical f_q.

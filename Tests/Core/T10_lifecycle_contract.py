@@ -16,6 +16,7 @@ INPUT = HERE / "inputs_contract_16"
 RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
 CASES = {
     "advance_before_init": "LBM3D must be initialized before advancing.",
+    "failed_step_retry": "LBM3D must be initialized before advancing.",
     "reader_before_init": "LBM3D must be initialized before reading its state.",
     "distribution_before_init": "LBM3D must be initialized before reading its state.",
     "missing_initial_condition": "CaseDefinition initial_condition callback is required.",
@@ -143,6 +144,8 @@ def main() -> None:
             message_found = message_found and "invalid_cells=4096" in log
         if mode == "catch_invalid_initial_state":
             message_found = "INITIAL_STATE_EXCEPTION_CAUGHT" in log
+        if mode == "failed_step_retry":
+            message_found = message_found and "CORRECTION_FAILURE_CAUGHT" in log
         if mode == "wall_limit_at_max_step":
             message_found = (
                 "LBM STEP 1 ends." in log and "LBM wall time limit reached" not in log

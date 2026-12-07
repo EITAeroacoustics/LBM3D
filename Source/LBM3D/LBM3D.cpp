@@ -164,13 +164,17 @@ void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before advancing.");
   bool const old_step_even = (m_step % 2) == 0;
+  auto const physical = CurrentPhysicalReader();
+  // A failed correction or exchange can leave AA storage between time levels.
+  // Publish the state again only after the entire step completes.
+  m_initialized = false;
   // AdvanceAA includes Guo forcing in the collision when body force is set.
   if (correction) {
-    correction->Prepare(m_distribution, MakePhysicalPopulationReader(), m_tau,
-                        old_step_even);
+    correction->Prepare(m_distribution, physical, m_tau, old_step_even);
   }
   AdvanceAA(correction, old_step_even);
   ++m_step;
+  m_initialized = true;
 }
 
 } // namespace lbm3d
