@@ -30,7 +30,7 @@
 | `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界和均匀体积力 |
 | `LBM3D/GridLayout.H` | 可选的案例网格块与本次运行的块到 rank 映射；几何与网格配置显式传给核心 |
 | `LBM3D/InitialStateWriter.H` | 将给定宏观状态或案例包初态转换为 D3Q19 平衡分布函数 |
-| `Refinement/CoarseFineBoundary.*`、`VolumetricTransfer.H` | 固定 2:1 层间 AA 路由、逐方向守恒体积拆分／合并和界面面积级暂存；奇步限制回粗层采用一次批量跨 rank 拷贝 |
+| `Refinement/CoarseFineBoundaryPlan.cpp`、`CoarseFineBoundary.cpp`、`VolumetricTransfer.H` | 前者建立固定 2:1 层间壳层与方向路由，后者执行逐方向守恒体积拆分／合并；暂存只占界面面积级内存，奇步限制回粗层采用一次批量跨 rank 拷贝 |
 | `Benchmarks/TGV3D/` | TGV 初始场定义、输入与调用生产程序的回归脚本 |
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |

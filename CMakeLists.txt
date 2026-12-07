@@ -116,6 +116,7 @@ setup_target_for_cuda_compilation(lbm3d_solver)
 add_library(lbm3d_hierarchy STATIC
     Source/Solver/FixedHierarchyDriver.cpp
     Source/Solver/CompositeMetrics.cpp
+    Source/Refinement/CoarseFineBoundaryPlan.cpp
     Source/Refinement/CoarseFineBoundary.cpp)
 add_library(LBM3D::hierarchy ALIAS lbm3d_hierarchy)
 set_target_properties(lbm3d_hierarchy PROPERTIES EXPORT_NAME hierarchy)
