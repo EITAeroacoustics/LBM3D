@@ -18,6 +18,7 @@
 #include <AMReX_Print.H>
 
 #include <array>
+#include <functional>
 #include <iomanip>
 #include <memory>
 #include <optional>
@@ -177,19 +178,21 @@ void RunRefinedPackage(std::string const& directory,
     }
   };
   set_collect_loads(load_interval == 1);
-  driver.Run(
-      [&](RefinedDriver const&) {
-        std::optional<double> composite_mass;
-        if (diagnostics.ObservesSteps()) {
-          composite_mass =
-              diagnostics.AfterStep(level_solvers, driver.CoveredRegions());
+  std::function<void(RefinedDriver const&)> observe_step;
+  if (diagnostics.ObservesSteps() || load_interval > 0) {
+    observe_step = [&](RefinedDriver const&) {
+      std::optional<double> composite_mass;
+      if (diagnostics.ObservesSteps()) {
+        composite_mass =
+            diagnostics.AfterStep(level_solvers, driver.CoveredRegions());
+      }
+      if (surfel_correction || reflected_correction) {
+        int const step = driver.Level(0).Step();
+        if (composite_mass) {
+          print_ibm_mass("LBM_IBM_FLUID_MASS", *composite_mass);
         }
-        if (surfel_correction || reflected_correction) {
-          int const step = driver.Level(0).Step();
-          if (composite_mass) {
-            print_ibm_mass("LBM_IBM_FLUID_MASS", *composite_mass);
-          }
-          if (load_interval > 0 && step % load_interval == 0) {
+        if (load_interval > 0) {
+          if (step % load_interval == 0) {
             auto const local_force =
                 reflected_correction
                     ? reflected_correction->AccumulatedLocalBodyImpulse()
@@ -206,10 +209,13 @@ void RunRefinedPackage(std::string const& directory,
           } else {
             surfel_correction->ResetAccumulatedLoad();
           }
-          set_collect_loads(load_interval > 0 &&
-                            step % load_interval == load_interval - 1);
+          set_collect_loads(step % load_interval == load_interval - 1);
         }
-      },
+      }
+    };
+  }
+  driver.Run(
+      observe_step,
       reflected_correction
           ? static_cast<PopulationStepCorrection*>(reflected_correction.get())
           : static_cast<PopulationStepCorrection*>(surfel_correction.get()),
