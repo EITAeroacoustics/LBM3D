@@ -9,7 +9,7 @@
 #include "SurfelGpuSlotWriter.H"
 #include "SurfelGrid.H"
 #include "SurfelSlotRoutes.H"
-#include "SurfelSlotValues.H"
+#include "SurfelSlotPlan.H"
 #include "SurfelSurfaceCenter.H"
 #include "SurfelSweptExchange.H"
 #include "SurfelVolumeExchange.H"

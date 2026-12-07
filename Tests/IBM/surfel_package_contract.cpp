@@ -12,7 +12,7 @@
 #include <SurfelGpuSampler.H>
 #include <SurfelRoutes.H>
 #include <SurfelSlotRoutes.H>
-#include <SurfelSlotValues.H>
+#include <SurfelSlotPlan.H>
 #include <SurfelSweptExchange.H>
 #include <SurfelVolumeExchange.H>
 

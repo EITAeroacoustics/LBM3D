@@ -1,5 +1,5 @@
-#ifndef LBM3D_IBM_SURFEL_SLOT_VALUES_H_
-#define LBM3D_IBM_SURFEL_SLOT_VALUES_H_
+#ifndef LBM3D_IBM_SURFEL_SLOT_PLAN_H_
+#define LBM3D_IBM_SURFEL_SLOT_PLAN_H_
 
 #include "SurfelBounceRoutes.H"
 #include "SurfelDirectPlan.H"
@@ -9,16 +9,16 @@
 
 namespace lbm3d::ibm {
 
-struct SurfelSlotValue {
+// One physical target population and its parity-specific AA storage slot.
+struct SurfelSlotAddress {
   std::array<int, 3> target_cell;
   int direction;
   std::array<int, 3> slot_cell;
   int slot_component;
-  double population;
 };
 
 struct SurfelSlotEntry {
-  SurfelSlotValue value;
+  SurfelSlotAddress address;
   int direct_index;
   double direct_volume;
   double target_volume;

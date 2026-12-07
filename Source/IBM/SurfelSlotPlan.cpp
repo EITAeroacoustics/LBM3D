@@ -1,4 +1,4 @@
-#include "SurfelSlotValues.H"
+#include "SurfelSlotPlan.H"
 
 #include <D3Q19.H>
 
@@ -39,7 +39,7 @@ BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
     auto const [it, inserted] =
         slots.emplace(SlotKey{slot_cell, slot_component},
                       SurfelSlotEntry{{record.target_cell, record.direction,
-                                       slot_cell, slot_component, 0.0},
+                                       slot_cell, slot_component},
                                       index,
                                       record.direct_volume,
                                       record.target_volume});
@@ -60,10 +60,10 @@ BuildSurfelSlotPlan(std::vector<DirectTransportRecord> const& direct,
                    bounce_addresses[bounce_index].slot_component} == key) {
       auto const& bounce = bounce_addresses[bounce_index];
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          slot.value.target_cell == bounce.key.target_cell,
+          slot.address.target_cell == bounce.key.target_cell,
           "Surfel bounce target cell differs from its direct slot.");
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          slot.value.direction == bounce.key.outgoing_direction,
+          slot.address.direction == bounce.key.outgoing_direction,
           "Surfel bounce direction differs from its direct slot.");
       ++bounce_index;
     }

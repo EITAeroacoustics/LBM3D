@@ -17,7 +17,7 @@ SurfelGpuSlotWriter::SurfelGpuSlotWriter(
   int const rank = amrex::ParallelDescriptor::MyProc();
   for (int index = 0; index < plan.entries.size(); ++index) {
     auto const& entry = plan.entries[index];
-    auto const& slot = entry.value;
+    auto const& slot = entry.address;
     amrex::IntVect const cell(
         AMREX_D_DECL(slot.slot_cell[0], slot.slot_cell[1], slot.slot_cell[2]));
     auto const intersections = boxes.intersections(amrex::Box(cell, cell));

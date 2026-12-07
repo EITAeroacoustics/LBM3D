@@ -1,7 +1,7 @@
 #ifndef LBM3D_IBM_SURFEL_GPU_SLOT_WRITER_H_
 #define LBM3D_IBM_SURFEL_GPU_SLOT_WRITER_H_
 
-#include "SurfelSlotValues.H"
+#include "SurfelSlotPlan.H"
 
 #include <Distribution.H>
 

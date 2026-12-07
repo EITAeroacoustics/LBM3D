@@ -105,9 +105,8 @@ AssembleSurfelSlotValues(SurfelSlotPlan const& plan,
          contribution < plan.bounce_offsets[index + 1]; ++contribution) {
       mass += bounce[contribution].mass;
     }
-    auto value = slot.value;
-    value.population = mass / slot.target_volume;
-    values.push_back(value);
+    values.push_back({slot.address.target_cell, slot.address.direction,
+                      mass / slot.target_volume});
   }
   return values;
 }
