@@ -390,6 +390,7 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     }
     output << '\n';
   }
+  output.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       output.good(), "Failed to write sample point output: " + output_path +
                          "; check free space and permissions.");

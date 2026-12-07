@@ -127,6 +127,7 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
     }
   }
   if (rank == 0) {
+    output.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         output.good(), "Failed to write sample plane output: " + path +
                            "; check free space and permissions.");
@@ -358,6 +359,7 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
     }
   }
   if (rank == 0) {
+    output.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         output.good(), "Failed to write composite sample plane output: " +
                            path + "; check free space and permissions.");
