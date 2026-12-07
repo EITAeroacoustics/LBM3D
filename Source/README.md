@@ -158,7 +158,18 @@ python3 Tests/Core/T18_halo_exchange.py \
   build/lbm3d/lbm3d_halo_exchange_contract /path/to/new-halo-run
 ```
 
-T18 检查 16³ 全周期网格的全部 D3Q19 正向 ghost 读址与 AA 反向有效区写回，并核对 rank 0 的本地、发送和接收值数恰好等于跨块读址所需值数；分别覆盖 1／2／3／4 rank 的面、棱跨块链接和跨 rank 链接。D3Q19 不访问三轴角点。壁面验证命令：
+T18 检查 16³ 全周期网格的全部 D3Q19 正向 ghost 读址与 AA 反向有效区写回，并核对 rank 0 的本地、发送和接收值数恰好等于跨块读址所需值数；还逐格核对奇偶步的远端发送生产者和其余碰撞区。测试覆盖 1／2／3／4 rank 的面、棱跨块链接和跨 rank 链接。D3Q19 不访问三轴角点。
+
+初始化与运行控制使用 `T10_lifecycle_contract.py` 验证。GPU 工作站上可指定第二张卡，额外检查一个 rank 在初始化时失败后整个 MPI 作业能及时报错退出：
+
+```sh
+cmake --build build/lbm3d --target lbm3d_lifecycle_contract
+python3 Tests/Core/T10_lifecycle_contract.py \
+  build/lbm3d/lbm3d_lifecycle_contract /path/to/new-lifecycle-run \
+  --gpu 0 --second-gpu 1
+```
+
+壁面验证命令：
 
 ```sh
 cmake --build build/lbm3d --target lbm3d_wall_boundary_contract

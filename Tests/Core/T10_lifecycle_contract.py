@@ -6,12 +6,14 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
 INPUT = HERE / "inputs_contract_16"
+RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
 CASES = {
     "advance_before_init": "LBM3D must be initialized before advancing.",
     "reader_before_init": "LBM3D must be initialized before reading its state.",
@@ -59,9 +61,16 @@ def main() -> None:
     parser.add_argument("binary", type=Path)
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--second-gpu", type=int)
+    parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument("--mpi-options", default="")
     args = parser.parse_args()
     if args.gpu < 0:
         parser.error("--gpu must be nonnegative")
+    if args.second_gpu is not None and (
+        args.second_gpu < 0 or args.second_gpu == args.gpu
+    ):
+        parser.error("--second-gpu must be a distinct nonnegative GPU index")
     binary = args.binary.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
@@ -124,6 +133,66 @@ def main() -> None:
             "passed": passed,
             "exit_code": completed.returncode,
             "expected_message_found": message_found,
+            "log": str(log_path),
+        }
+        report_path.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
+    if args.second_gpu is not None:
+        mode = "asymmetric_initialization"
+        case_dir = args.run_root / mode
+        case_dir.mkdir()
+        log_path = case_dir / "run.log"
+        command = [
+            args.mpirun,
+            *shlex.split(args.mpi_options),
+            "--oversubscribe",
+            "--bind-to",
+            "none",
+            "-np",
+            "1",
+            "python3",
+            str(RANK_WRAPPER),
+            str(binary),
+            str(INPUT),
+            "test.mode=fill_missing",
+            ":",
+            "-np",
+            "1",
+            "python3",
+            str(RANK_WRAPPER),
+            str(binary),
+            str(INPUT),
+            "test.mode=success",
+        ]
+        env = os.environ.copy()
+        env["LBM_GPU_MAP"] = f"{args.gpu},{args.second_gpu}"
+        with log_path.open("w") as output:
+            try:
+                completed = subprocess.run(
+                    command,
+                    cwd=case_dir,
+                    env=env,
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                    timeout=30,
+                    check=False,
+                )
+                exit_code = completed.returncode
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                exit_code = None
+                timed_out = True
+        log = log_path.read_text(errors="replace")
+        passed = (
+            not timed_out
+            and exit_code != 0
+            and CASES["fill_missing"] in log
+            and "MPI_ABORT was invoked on rank 0" in log
+        )
+        report["cases"][mode] = {
+            "passed": passed,
+            "exit_code": exit_code,
+            "timed_out": timed_out,
             "log": str(log_path),
         }
         report_path.write_text(json.dumps(report, indent=2) + "\n")
