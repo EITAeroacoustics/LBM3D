@@ -64,6 +64,10 @@ public:
     return m_route_offsets;
   }
 
+  // The correction checks route order once during initialization. Neither
+  // route keys nor offsets are needed by the per-step GPU calculation.
+  void ReleaseRouteMetadata();
+
   // Source masses stay on GPU for load reduction and validity checks. Request
   // their host copy only for a diagnostic or reference comparison.
   // The result is owned by this sampler and remains valid until Compute is

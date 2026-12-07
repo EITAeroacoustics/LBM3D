@@ -129,6 +129,7 @@ struct ReflectedTransportCorrection::Impl {
         std::move(sources), std::move(gradients), gather->Cells());
     CheckRouteOrder(*gpu, *even_routes);
     CheckRouteOrder(*gpu, *odd_routes);
+    gpu->ReleaseRouteMetadata();
     even_writer = std::make_unique<ReflectedTargetWriter>(
         *even_rows, gather->Cells(), distribution,
         even_routes->TargetRoutes().size());

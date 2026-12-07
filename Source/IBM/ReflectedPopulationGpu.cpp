@@ -209,6 +209,11 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   m_result.route_masses.resize(routes.size());
 }
 
+void ReflectedPopulationGpu::ReleaseRouteMetadata() {
+  std::vector<ReflectedRouteKey>().swap(m_route_keys);
+  std::vector<int>().swap(m_route_offsets);
+}
+
 ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
     std::vector<PostCollisionCellValues> const& values,
     bool include_source_masses) {
