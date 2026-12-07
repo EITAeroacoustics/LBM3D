@@ -2,7 +2,6 @@
 
 include(CMakeFindDependencyMacro)
 find_dependency(AMReX @AMReX_VERSION@ EXACT CONFIG REQUIRED)
-find_dependency(Threads REQUIRED)
 
 if (NOT TARGET AMReX::amrex_3d OR NOT AMReX_MPI
         OR NOT AMReX_PRECISION STREQUAL "DOUBLE")
@@ -18,6 +17,7 @@ if ("@LBM_PACKAGE_BACKEND@" STREQUAL "OPENMP")
             "LBM3D preprocessing requires the matching CPU/OpenMP AMReX build")
         return()
     endif ()
+    find_dependency(Threads REQUIRED)
     find_dependency(OpenMP REQUIRED COMPONENTS CXX)
 elseif (NOT AMReX_CUDA)
     set(LBM3D_FOUND FALSE)

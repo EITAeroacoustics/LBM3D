@@ -4,7 +4,6 @@ project(LBM3D VERSION 0.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-find_package(Threads REQUIRED)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
@@ -24,6 +23,7 @@ if (LBM_PREPROCESS_ONLY)
     if (NOT AMReX_OMP OR AMReX_CUDA)
         message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build")
     endif ()
+    find_package(Threads REQUIRED)
     find_package(OpenMP REQUIRED)
 else ()
     if (NOT AMReX_CUDA)
@@ -45,7 +45,7 @@ target_include_directories(lbm3d_caseio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
-target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d Threads::Threads)
+target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/Model/D3Q19.H
@@ -63,7 +63,7 @@ if (LBM_PREPROCESS_ONLY)
         Source/CaseIO/ReflectedTransportBoxWriter.cpp)
     add_library(LBM3D::caseio_writer ALIAS lbm3d_caseio_writer)
     set_target_properties(lbm3d_caseio_writer PROPERTIES EXPORT_NAME caseio_writer)
-    target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio)
+    target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio Threads::Threads)
     target_include_directories(lbm3d_caseio_writer PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess>)
     target_link_libraries(lbm3d_caseio_writer PUBLIC OpenMP::OpenMP_CXX)
