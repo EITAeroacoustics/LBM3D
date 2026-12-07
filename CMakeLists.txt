@@ -51,6 +51,7 @@ set(lbm3d_caseio_headers
     Source/Case/ReflectedTransportData.H
     Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
+    Source/CaseIO/CasePackageWriter.H
     Source/CaseIO/SurfelPackage.H
     Source/CaseIO/ReflectedTransportPackage.H)
 if (LBM_PREPROCESS_ONLY)

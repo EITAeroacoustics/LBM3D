@@ -1,4 +1,4 @@
-#include "CasePackage.H"
+#include "CasePackageWriter.H"
 #include "PreprocessGrid.H"
 
 #include <InitialMacroWriter.H>

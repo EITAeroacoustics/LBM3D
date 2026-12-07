@@ -1,7 +1,7 @@
 #include "PreprocessGrid.H"
 #include "MemoryInputBuffer.H"
 
-#include <CasePackage.H>
+#include <CasePackageWriter.H>
 #include <RefinementBoxLimits.H>
 
 #include <AMReX.H>

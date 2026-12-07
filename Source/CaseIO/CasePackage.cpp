@@ -1,4 +1,5 @@
 #include "CasePackage.H"
+#include "CasePackageWriter.H"
 #include "MemoryInputBuffer.H"
 #include "ReflectedTransportPackage.H"
 #include "RefinementBoxLimits.H"

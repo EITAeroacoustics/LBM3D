@@ -3,6 +3,7 @@
 #include <AMReX_ParmParse.H>
 
 #include <CasePackage.H>
+#include <CasePackageWriter.H>
 #include <InitialMacroWriter.H>
 #include <PreprocessCase.H>
 
