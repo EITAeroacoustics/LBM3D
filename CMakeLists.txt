@@ -76,6 +76,7 @@ add_library(lbm3d_solver STATIC
     Source/Solver/CompositeMetrics.cpp
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
+    Source/LBM3D/AAWorkPlan.cpp
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/OpenBoundary.cpp
     Source/LBM3D/WallBoundary.cpp

@@ -22,6 +22,7 @@
 | `Model/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | Surfel 静态输运计划与求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H`、`PopulationStepCorrection.H` | 只读物理分布函数访问、按需宏观量计算及问题无关的单步接口修正点 |
 | `LBM3D/Forcing.H` | 半步动量修正和 Guo 力项 |
+| `LBM3D/AAWorkPlan.*` | 按 Halo 依赖生成奇偶步的 GPU 格点分组；初始化一次，推进时复用 |
 | `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；体积力非零时在 BGK 碰撞中加入 Guo 力项 |
 | `LBM3D/HaloExchange.*` | 内部通信计划、一层紧凑界面交换与奇步反向散布 |
 | `LBM3D/WallBoundary.*` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
