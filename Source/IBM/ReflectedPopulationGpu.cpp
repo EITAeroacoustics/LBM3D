@@ -360,8 +360,14 @@ ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
         : reason_code == 3 ? "Invalid reflected source hit mass"
         : reason_code == 4 ? "Invalid reflected source hit moment"
                            : "Reflected source population mass does not close";
-    throw std::runtime_error(std::string(reason) + " at source " +
-                             std::to_string(failed_source) + ".");
+    auto const& source = m_source_keys[failed_source];
+    throw std::runtime_error(
+        std::string(reason) + " at source " + std::to_string(failed_source) +
+        " cell=(" + std::to_string(source.cell[0]) + "," +
+        std::to_string(source.cell[1]) + "," + std::to_string(source.cell[2]) +
+        ") q=" + std::to_string(source.incoming_direction) +
+        "; check local populations and the Surfel "
+        "transport plan.");
   }
   if (include_source_masses) {
     m_result.source_masses.assign(m_host_source_masses.begin(),

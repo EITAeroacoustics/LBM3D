@@ -18,6 +18,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -284,8 +285,10 @@ void CheckOrderAndBadInputs() {
     rejected = false;
     try {
       (void)ordered.Compute(bad_values, include_source_masses);
-    } catch (std::runtime_error const&) {
-      rejected = true;
+    } catch (std::runtime_error const& error) {
+      std::string const message = error.what();
+      rejected = message.find("cell=(0,0,0) q=7") != std::string::npos &&
+                 message.find("check local populations") != std::string::npos;
     }
     if (!rejected) {
       throw std::runtime_error(
