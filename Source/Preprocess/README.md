@@ -12,7 +12,7 @@
 | 固定几何 | 在本 rank 所属块内裁剪球面三角形，写入 Surfel、流体格体积／质心及可选反射输运计划 | 在时间步内执行 Surfel 修正和 AA 槽写回 |
 | 运行控制 | 不保存停止条件或诊断选项 | `Driver` 控制步数和停止条件；求解器入口按需执行诊断 |
 
-`preprocess.cpp` 选择案例并组织写包；`PreprocessGrid.*` 构造网格；`InitialMacroWriter.H` 约束初态填写；`SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelFluidCells.*` 和 `SurfelPlan.*` 生成静态几何；`ReflectedTransportWriter.*` 生成 V13/V14 的反射输运记录；`CaseIO/` 负责包格式与并行 I/O。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
+`preprocess.cpp` 选择案例并组织写包；`PreprocessGrid.*` 构造网格；`InitialMacroWriter.H` 约束初态填写；`SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelFluidCells.*` 和 `SurfelPlan.*` 生成静态几何；`ReflectedTransportWriter.*` 生成 V13/V14 的反射输运记录；`CaseIO/` 负责包格式与并行 I/O。宏观初态路径不使用 D3Q19；只有 Surfel 静态输运计划及其包校验使用 `Model/D3Q19.H` 中的方向定义。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
 
 内置 `case.kind=uniform` 始终可用。默认构建还包含开发案例 `tgv`、`square_duct` 和 `sphere_static`；设置 `LBM_BUILD_BENCHMARK_CASES=OFF` 时只编入均匀场。新案例应提供 `PreprocessCase`，按当前应用入口接入，不修改 LBM3D 数值核心。
 
