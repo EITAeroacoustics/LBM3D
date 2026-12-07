@@ -45,7 +45,7 @@ CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy` 和 `LBM3D::caseio`，
 
 `Case` 的 Surfel 和反射输运头文件只定义共享数据，磁盘读写留在 `CaseIO`；`Preprocess` 不引用数值核心。`LBM3D` 不读取案例包，也不调用 `Refinement` 或 `IBM`；固定层间接口通过 `LBM3D` 的 `friend` 权限访问 AA 存储并刷新 Halo，由 `Solver/Driver` 调度。`Application` 将案例包转换为核心的网格、初态、边界与体积力输入。
 
-案例包读取方包含 `CasePackage.H` 并链接 `LBM3D::caseio`；前处理写入方包含 `CasePackageWriter.H` 并链接仅在 CPU 前处理构建中提供的 `LBM3D::caseio_writer`。例如前处理调用 `WriteCasePackage(directory, geometry, macro_field, boundary, body_force, blocking_factor, max_grid_size, save_mapping)`，求解器调用 `ReadCasePackage(directory)` 和 `ReadLevelInitialMacros(directory, level, macro_field)`；两侧共享磁盘格式和内部校验，读写主体分别位于 `CasePackage.cpp` 与 `CasePackageWriter.cpp`。
+案例包读取方包含 `CasePackage.H` 并链接 `LBM3D::caseio`；前处理写入方包含 `CasePackageWriter.H` 并链接仅在 CPU 前处理构建中提供的 `LBM3D::caseio_writer`。前处理头文件路径与 OpenMP 编译要求由写入目标提供，不挂在只读的 `caseio` 目标上。例如前处理调用 `WriteCasePackage(directory, geometry, macro_field, boundary, body_force, blocking_factor, max_grid_size, save_mapping)`，求解器调用 `ReadCasePackage(directory)` 和 `ReadLevelInitialMacros(directory, level, macro_field)`；两侧共享磁盘格式和内部校验，读写主体分别位于 `CasePackage.cpp` 与 `CasePackageWriter.cpp`。
 
 反射输运前处理可包含 `ReflectedTransportMerge.H` 与 `ReflectedTransportBoxWriter.H`：先调用 `MergeTransportSourceFragments(fragments, cell_size)`，将结果填入所属块的 `ReflectedTransportBoxData::sources`，再调用 `WriteReflectedTransportBox(directory, std::move(box))`。求解器只包含 `ReflectedTransportPackage.H` 并调用 `ReadReflectedTransportBox(directory, level, box_id)`。
 
