@@ -8,6 +8,7 @@
 #include <CasePackage.H>
 #include <CompositeFluidVolumeCorrection.H>
 #include <FixedHierarchyDriver.H>
+#include <LBM3D.H>
 #include <PhysicalPopulations.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>

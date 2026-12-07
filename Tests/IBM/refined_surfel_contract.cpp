@@ -3,6 +3,7 @@
 #include <CompositeMetrics.H>
 #include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
+#include <LBM3D.H>
 #include <CompositeFluidVolumeCorrection.H>
 #include <D3Q19.H>
 #include <Equilibrium.H>

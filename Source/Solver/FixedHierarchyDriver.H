@@ -1,10 +1,12 @@
 #ifndef LBM3D_FIXED_HIERARCHY_DRIVER_H_
 #define LBM3D_FIXED_HIERARCHY_DRIVER_H_
 
-#include "LBM3D.H"
+#include <CaseDefinition.H>
+#include <GridLayout.H>
 #include "SolverParameters.H"
 
 #include <AMReX_BoxArray.H>
+#include <AMReX_Geometry.H>
 
 #include <functional>
 #include <memory>
@@ -13,6 +15,8 @@
 namespace lbm3d {
 
 class CoarseFineBoundary;
+class LBM3D;
+class PopulationStepCorrection;
 namespace detail {
 class RunControl;
 } // namespace detail

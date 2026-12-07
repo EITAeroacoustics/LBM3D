@@ -2,6 +2,7 @@
 #include <CompositeMetrics.H>
 #include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
+#include <LBM3D.H>
 
 #include "RefinementFieldStream.H"
 #include "RefinementPerturbation.H"

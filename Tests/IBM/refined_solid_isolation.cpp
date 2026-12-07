@@ -1,6 +1,7 @@
 #include <CasePackage.H>
 #include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
+#include <LBM3D.H>
 #include <SurfelCorrection.H>
 
 #include "../Core/RefinementFieldStream.H"

@@ -2,6 +2,7 @@
 #include "RunControl.H"
 
 #include <CoarseFineBoundary.H>
+#include <LBM3D.H>
 
 #include <cstdint>
 #include <limits>
