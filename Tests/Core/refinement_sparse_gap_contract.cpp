@@ -28,6 +28,8 @@ constexpr int source_z = 8;
 constexpr int target_x = 11;
 constexpr int target_y = 10;
 constexpr int target_z = 8;
+constexpr amrex::Real background_density = 1.125;
+constexpr amrex::Real marked_density_increase = 0.04;
 
 static_assert(lbm3d::d3q19::cx[diagonal_direction] == 1 &&
               lbm3d::d3q19::cy[diagonal_direction] == 1 &&
@@ -38,9 +40,10 @@ lbm3d::CaseDefinition MakeCase(bool marked) {
   definition.initial_condition = [marked](lbm3d::InitialStateWriter& writer) {
     writer.Fill([marked] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
       amrex::Real const rho =
-          1.125 + (marked && i == source_x && j == source_y && k == source_z
-                       ? 0.04
-                       : 0.0);
+          background_density +
+          (marked && i == source_x && j == source_y && k == source_z
+               ? marked_density_increase
+               : 0.0);
       return lbm3d::MacroscopicState{rho, 0.0, 0.0, 0.0};
     });
   };
@@ -148,6 +151,12 @@ int main(int argc, char* argv[]) {
         std::abs(marked.full_step_target - baseline.full_step_target);
     amrex::Real const mass_drift =
         std::abs(marked.mass_final - marked.mass_initial) / marked.mass_initial;
+    // The two fine islands cover only two parent cells. Their bounding box
+    // also contains uncovered coarse cells, which must remain in the mass.
+    amrex::Real const expected_background_mass =
+        background_density * 16.0 * 16.0 * 16.0;
+    amrex::Real const expected_marked_mass =
+        expected_background_mass + marked_density_increase * 0.5 * 0.5 * 0.5;
     amrex::Print() << std::setprecision(17) << "SPARSE_GAP_CHECK ranks="
                    << amrex::ParallelDescriptor::NProcs()
                    << " half_difference=" << half_difference
@@ -155,6 +164,11 @@ int main(int argc, char* argv[]) {
                    << " mass_initial=" << marked.mass_initial
                    << " mass_final=" << marked.mass_final
                    << " mass_drift=" << mass_drift << '\n';
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::abs(baseline.mass_initial - expected_background_mass) < 2.e-5 &&
+            std::abs(marked.mass_initial - expected_marked_mass) < 2.e-5,
+        "Sparse composite mass must include coarse cells inside fine-level "
+        "bounding-box gaps.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         half_difference < 1.e-8,
         "A one-cell virtual gap must not expose the first fine source at "
