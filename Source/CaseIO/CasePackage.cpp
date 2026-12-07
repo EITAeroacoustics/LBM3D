@@ -217,7 +217,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
             "open-boundary sponge layers.");
       }
     }
-    if (IsReflectedVersion(version)) {
+    if (sparse_layout) {
       int reflected_transport = 0;
       input >> reflected_transport;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -230,7 +230,6 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
                                    "Case package Header has extra records.");
 
-  package.has_fluid_volume_records = sparse_layout;
   return package;
 }
 
@@ -387,10 +386,8 @@ ReadRefinedSurfelBoxes(std::string const& directory,
   auto local_surfels =
       ReadSurfelBoxes(RefinedSurfelDirectory(directory, package.surfel_level),
                       boxes, finest_mapping);
-  if (sparse_layout) {
-    ValidateLevelFluidBoxes(boxes, nullptr, local_surfels, true);
-  }
-  ValidateFinestSurfelSupport(boxes, local_surfels, sparse_layout);
+  ValidateLevelFluidBoxes(boxes, nullptr, local_surfels, true);
+  ValidateFinestSurfelSupport(boxes, local_surfels, true);
   return local_surfels;
 }
 
@@ -424,7 +421,7 @@ ReadRefinedTransportBoxes(std::string const& directory,
                           LoadedCasePackage const& package,
                           DistributionMapping const& finest_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      IsReflectedVersion(package.version) && package.has_surfels &&
+      IsSparseVersion(package.version) && package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Reflected transport read requires a finest-level case package.");
   int const level = package.surfel_level;

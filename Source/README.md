@@ -53,11 +53,11 @@ CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy` 和 `LBM3D::caseio`，
 
 固定分层的 Driver、复合指标和截面接口统一接收 `BoxArray` 表示每层子区域在父层坐标中的实际覆盖范围；单个矩形区域也用只含一个 `Box` 的 `BoxArray` 表示。
 
-`ReadCasePackage()` 将磁盘版本解释为求解器可用的能力标志。稀疏 Surfel 包含逐层流体体积和质心记录时，`has_fluid_volume_records` 为真；调用方据此读取记录，无需在业务代码中判断 V13／V14 版本字符串。例如：
+`ReadCasePackage()` 校验包版本并解析层级。V13/V14 Surfel 包始终包含逐层流体体积和质心记录；V10 无 Surfel。调用方可根据 `has_surfels` 读取这些记录，无需在业务代码中判断版本字符串。例如：
 
 ```cpp
 auto package = lbm3d::ReadCasePackage(directory);
-if (package.has_fluid_volume_records) {
+if (package.has_surfels) {
   int level = 0;
   auto mapping = lbm3d::SelectLevelMapping(package, level);
   auto fluid_boxes =

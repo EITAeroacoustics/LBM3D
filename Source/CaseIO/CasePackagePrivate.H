@@ -43,10 +43,6 @@ inline bool IsSparseVersion(std::string const& version) {
   return version == case_version_v13 || version == case_version_v14;
 }
 
-inline bool IsReflectedVersion(std::string const& version) {
-  return version == case_version_v13 || version == case_version_v14;
-}
-
 inline void ValidateRefinedChildGeometry(Box const& coarse_region,
                                          BoxArray const& boxes,
                                          Box const& parent_region,
