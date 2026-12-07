@@ -103,18 +103,19 @@ void RunRefinedPackage(std::string const& directory,
   for (int level = 0; level < level_count; ++level) {
     level_solvers.push_back(&driver.Level(level));
   }
-  auto print_ibm_mass = [&](char const* label, double composite_mass) {
+  auto print_ibm_mass = [&](FixedHierarchyDriver const& current,
+                            char const* label, double composite_mass) {
     std::vector<PhysicalPopulationReader> readers;
     readers.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
-      readers.push_back(driver.Level(level).MakePhysicalPopulationReader());
+      readers.push_back(current.Level(level).MakePhysicalPopulationReader());
     }
     double const missing_mass = fluid_correction->MissingFluidMass(readers);
     double const missing_volume = fluid_correction->MissingFluidVolume();
     double const fluid_mass = composite_mass - missing_mass;
     double const fluid_volume = base_volume - missing_volume;
     amrex::Print() << std::setprecision(17) << label
-                   << " step=" << driver.Level(0).Step()
+                   << " step=" << current.Level(0).Step()
                    << " fluid_volume=" << fluid_volume
                    << " fluid_mass=" << fluid_mass << '\n';
   };
@@ -133,16 +134,16 @@ void RunRefinedPackage(std::string const& directory,
                  << " ratio=2 nu=" << parameters.nu << '\n';
   std::function<void(FixedHierarchyDriver const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {
-    observe_step = [&](FixedHierarchyDriver const&) {
+    observe_step = [&](FixedHierarchyDriver const& current) {
       std::optional<double> composite_mass;
       if (diagnostics.ObservesSteps()) {
         composite_mass =
-            diagnostics.AfterStep(level_solvers, driver.CoveredRegions());
+            diagnostics.AfterStep(level_solvers, current.CoveredRegions());
       }
       if (reflected_correction) {
-        int const step = driver.Level(0).Step();
+        int const step = current.Level(0).Step();
         if (composite_mass) {
-          print_ibm_mass("LBM_IBM_FLUID_MASS", *composite_mass);
+          print_ibm_mass(current, "LBM_IBM_FLUID_MASS", *composite_mass);
         }
         if (load_interval > 0) {
           if (step % load_interval == 0) {
@@ -150,8 +151,8 @@ void RunRefinedPackage(std::string const& directory,
                 reflected_correction->AccumulatedLocalBodyImpulse();
             auto const local_torque =
                 reflected_correction->AccumulatedLocalBodyTorqueImpulse();
-            ReduceAndPrintIbmLoad(step, driver.Level(0).TimeStep(), local_force,
-                                  local_torque);
+            ReduceAndPrintIbmLoad(step, current.Level(0).TimeStep(),
+                                  local_force, local_torque);
           }
           // Each sample is one coarse step, including its fine substeps.
           // Discard unsampled steps before enabling the next sampled step.
@@ -186,7 +187,7 @@ void RunRefinedPackage(std::string const& directory,
   double const final_composite_mass =
       diagnostics.Finish(level_solvers, driver.CoveredRegions());
   if (reflected_correction) {
-    print_ibm_mass("LBM_IBM_MASS", final_composite_mass);
+    print_ibm_mass(driver, "LBM_IBM_MASS", final_composite_mass);
   }
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   std::ostringstream step_counts;
