@@ -16,6 +16,7 @@
 #include <mpi.h>
 
 #include <array>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -31,6 +32,27 @@ lbm3d::CaseDefinition InitialCase() {
     });
   };
   return definition;
+}
+
+void CheckShiftAtIndexLimits() {
+  std::array<amrex::Real, 3> const physical_lo{0.0, 0.0, 0.0};
+  std::array<amrex::Real, 3> const physical_hi{4.0, 4.0, 4.0};
+  amrex::RealBox const bounds(physical_lo, physical_hi);
+  amrex::Array<int, 3> const periodic{1, 0, 0};
+  for (int const lo_x :
+       {std::numeric_limits<int>::min(), std::numeric_limits<int>::max() - 4}) {
+    int const hi_x = lo_x + 3;
+    amrex::Box const domain(amrex::IntVect(lo_x, 0, 0),
+                            amrex::IntVect(hi_x, 3, 3));
+    amrex::Geometry const geometry(domain, bounds, 0, periodic);
+    std::array<int, 3> neighbor{};
+    AMREX_ALWAYS_ASSERT(
+        lbm3d::ibm::detail::ShiftCell({hi_x, 1, 1}, 1, 1, geometry, neighbor));
+    AMREX_ALWAYS_ASSERT((neighbor == std::array<int, 3>{lo_x, 1, 1}));
+    AMREX_ALWAYS_ASSERT(
+        lbm3d::ibm::detail::ShiftCell({lo_x, 1, 1}, 1, -1, geometry, neighbor));
+    AMREX_ALWAYS_ASSERT((neighbor == std::array<int, 3>{hi_x, 1, 1}));
+  }
 }
 
 void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
@@ -148,6 +170,7 @@ void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    CheckShiftAtIndexLimits();
     auto const mesh = ReadTestMesh();
     CheckRoutes(mesh, true);
     CheckRoutes(mesh, false);
