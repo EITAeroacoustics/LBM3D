@@ -26,6 +26,7 @@ CASES = {
     "fill_missing": "CaseDefinition initial_condition must call InitialStateWriter::Fill exactly once.",
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
     "device_macro_field": "Initial macro field must use a host-accessible Arena",
+    "partial_domain": "Single-level Driver requires grid boxes covering the complete geometry domain",
     "zero_density": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "nonfinite_velocity": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "negative_population": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",

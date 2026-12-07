@@ -10,7 +10,8 @@
 
 namespace lbm3d {
 
-// Owns one solver run: initialization, stopping rules, and step progress.
+// Owns one complete-domain solver run: initialization, stopping rules, and
+// step progress. Partial fine levels belong to FixedHierarchyDriver.
 class Driver {
 public:
   Driver(SolverParameters parameters, CaseDefinition case_definition,

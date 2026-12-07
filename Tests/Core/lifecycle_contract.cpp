@@ -9,6 +9,7 @@
 #include <AMReX_ParmParse.H>
 
 #include <Driver.H>
+#include <GridLayout.H>
 #include <InitialStateWriter.H>
 #include <SolverInput.H>
 
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <string>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -168,9 +170,17 @@ int main(int argc, char* argv[]) {
         (void)solver.DistributionState();
       }
     } else {
+      std::optional<lbm3d::GridLayout> layout;
+      if (mode == "partial_domain") {
+        amrex::Box partial = mesh.geometry.Domain();
+        partial.setBig(0, partial.smallEnd(0) + partial.length(0) / 2 - 1);
+        amrex::BoxArray boxes(partial);
+        layout.emplace(
+            lbm3d::GridLayout{boxes, amrex::DistributionMapping(boxes), false});
+      }
       lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
-                           std::move(case_definition), mesh.geometry,
-                           mesh.info);
+                           std::move(case_definition), mesh.geometry, mesh.info,
+                           std::move(layout));
       driver.Run();
       if (mode == "run_twice") {
         driver.Run();
