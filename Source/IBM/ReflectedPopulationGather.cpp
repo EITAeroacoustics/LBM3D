@@ -59,7 +59,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
-  detail::RequireAllRanks(
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_cells.size() <=
           std::size_t(std::numeric_limits<int>::max() / components),
       "Too many reflected population samples for MPI_Alltoallv.");
@@ -94,19 +94,14 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
                               incoming_counts.data(), 1, MPI_INT, comm));
   m_incoming_offsets.resize(ranks + 1);
-  bool incoming_count_fits = true;
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
         std::size_t(m_incoming_offsets[rank]) + incoming_counts[rank];
-    if (next > std::size_t(std::numeric_limits<int>::max() / components)) {
-      incoming_count_fits = false;
-      break;
-    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        next <= std::size_t(std::numeric_limits<int>::max() / components),
+        "Too many incoming reflected population samples for MPI_Alltoallv.");
     m_incoming_offsets[rank + 1] = static_cast<int>(next);
   }
-  detail::RequireAllRanks(
-      incoming_count_fits,
-      "Too many incoming reflected population samples for MPI_Alltoallv.");
   std::vector<int> receive_cells(4 * m_incoming_offsets.back());
   auto const send_counts = MpiCounts(m_outgoing_offsets, 4);
   auto const send_displacements = MpiDisplacements(m_outgoing_offsets, 4);

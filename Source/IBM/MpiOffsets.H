@@ -2,19 +2,12 @@
 #define LBM3D_IBM_MPI_OFFSETS_H_
 
 #include <AMReX.H>
-#include <AMReX_ParallelDescriptor.H>
 
 #include <cstddef>
 #include <limits>
 #include <vector>
 
 namespace lbm3d::ibm::detail {
-
-inline void RequireAllRanks(bool local_valid, char const* message) {
-  int invalid = !local_valid;
-  amrex::ParallelDescriptor::ReduceIntMax(invalid);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(invalid == 0, message);
-}
 
 // Callers build nondecreasing prefix offsets. MPI_Alltoallv uses int counts
 // and displacements, so the scaled total must also fit in int.

@@ -68,19 +68,14 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   std::vector<int> send_offsets(ranks + 1);
-  bool send_count_fits = true;
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
         std::size_t(send_offsets[rank]) + outgoing[rank].size();
-    if (next > std::size_t(std::numeric_limits<int>::max() / sizeof(T))) {
-      send_count_fits = false;
-      break;
-    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        next <= std::size_t(std::numeric_limits<int>::max() / sizeof(T)),
+        "Reflected target row exchange exceeds MPI count range.");
     send_offsets[rank + 1] = static_cast<int>(next);
   }
-  detail::RequireAllRanks(send_count_fits,
-                          "Reflected target row exchange exceeds MPI count "
-                          "range.");
   std::vector<int> send_counts(ranks);
   for (int rank = 0; rank < ranks; ++rank) {
     send_counts[rank] = send_offsets[rank + 1] - send_offsets[rank];
@@ -89,19 +84,14 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
   BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
                               receive_counts.data(), 1, MPI_INT, comm));
   std::vector<int> receive_offsets(ranks + 1);
-  bool receive_count_fits = true;
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
         std::size_t(receive_offsets[rank]) + receive_counts[rank];
-    if (next > std::size_t(std::numeric_limits<int>::max() / sizeof(T))) {
-      receive_count_fits = false;
-      break;
-    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        next <= std::size_t(std::numeric_limits<int>::max() / sizeof(T)),
+        "Received reflected target rows exceed MPI count range.");
     receive_offsets[rank + 1] = static_cast<int>(next);
   }
-  detail::RequireAllRanks(receive_count_fits,
-                          "Received reflected target rows exceed MPI count "
-                          "range.");
   std::vector<T> send_values;
   send_values.reserve(send_offsets.back());
   for (auto const& part : outgoing) {
