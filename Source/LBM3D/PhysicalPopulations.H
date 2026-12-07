@@ -20,13 +20,6 @@ namespace lbm3d {
 // finish any asynchronous reads before advancing and request a new reader.
 class PhysicalPopulationReader {
 public:
-  PhysicalPopulationReader(
-      amrex::Real const* weights, int const* cx, int const* cy, int const* cz,
-      amrex::GpuArray<int, d3q19::ndir> opposite, bool flipped,
-      amrex::GpuArray<amrex::Real, 3> force_impulse) noexcept
-      : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
-        m_flipped(flipped), m_force_impulse(force_impulse) {}
-
   bool HasBodyForce() const noexcept {
     return m_force_impulse[0] != 0.0 || m_force_impulse[1] != 0.0 ||
            m_force_impulse[2] != 0.0;
@@ -97,6 +90,15 @@ public:
   }
 
 private:
+  friend class LBM3D;
+
+  PhysicalPopulationReader(
+      amrex::Real const* weights, int const* cx, int const* cy, int const* cz,
+      amrex::GpuArray<int, d3q19::ndir> opposite, bool flipped,
+      amrex::GpuArray<amrex::Real, 3> force_impulse) noexcept
+      : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
+        m_flipped(flipped), m_force_impulse(force_impulse) {}
+
   amrex::Real const* m_weights;
   int const* m_cx;
   int const* m_cy;
