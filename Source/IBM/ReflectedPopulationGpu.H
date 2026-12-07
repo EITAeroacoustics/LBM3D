@@ -66,7 +66,9 @@ public:
 
   // Source masses stay on GPU for load reduction and validity checks. Request
   // their host copy only for a diagnostic or reference comparison.
-  ReflectedPopulationGpuResult
+  // The result is owned by this sampler and remains valid until Compute is
+  // called again. Reusing it avoids allocating route output on every step.
+  ReflectedPopulationGpuResult const&
   Compute(std::vector<PostCollisionCellValues> const& values,
           bool include_source_masses = true);
 
@@ -130,6 +132,7 @@ private:
   amrex::Gpu::PinnedVector<int> m_host_first_failure;
   amrex::Gpu::PinnedVector<int> m_host_failure_reason;
   amrex::Gpu::PinnedVector<BodyLoadPartial> m_host_load;
+  ReflectedPopulationGpuResult m_result;
 };
 
 } // namespace lbm3d::ibm

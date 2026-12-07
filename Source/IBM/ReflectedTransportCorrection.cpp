@@ -161,7 +161,7 @@ void ReflectedTransportCorrection::Prepare(
     state.Initialize(old_state);
   }
   auto const& samples = state.gather->Gather(physical, tau);
-  auto result = state.gpu->Compute(samples, false);
+  auto const& result = state.gpu->Compute(samples, false);
   if (state.collect_loads) {
     state.AccumulateLoad();
   }

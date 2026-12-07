@@ -196,9 +196,10 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   m_host_route_masses.resize(routes.size());
   m_host_first_failure.resize(1);
   m_host_failure_reason.resize(1);
+  m_result.route_masses.resize(routes.size());
 }
 
-ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
+ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
     std::vector<PostCollisionCellValues> const& values,
     bool include_source_masses) {
   if (values.size() != m_cell_count) {
@@ -207,8 +208,9 @@ ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
   }
   m_has_computed = false;
   if (m_jobs.empty()) {
+    m_result.source_masses.clear();
     m_has_computed = true;
-    return {};
+    return m_result;
   }
   amrex::Gpu::copy(amrex::Gpu::hostToDevice, values.begin(), values.end(),
                    m_values.begin());
@@ -360,15 +362,16 @@ ReflectedPopulationGpuResult ReflectedPopulationGpu::Compute(
     throw std::runtime_error(std::string(reason) + " at source " +
                              std::to_string(failed_source) + ".");
   }
-  ReflectedPopulationGpuResult result;
-  result.route_masses.assign(m_host_route_masses.begin(),
-                             m_host_route_masses.end());
+  std::copy(m_host_route_masses.begin(), m_host_route_masses.end(),
+            m_result.route_masses.begin());
   if (include_source_masses) {
-    result.source_masses.assign(m_host_source_masses.begin(),
-                                m_host_source_masses.end());
+    m_result.source_masses.assign(m_host_source_masses.begin(),
+                                  m_host_source_masses.end());
+  } else {
+    m_result.source_masses.clear();
   }
   m_has_computed = true;
-  return result;
+  return m_result;
 }
 
 ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
