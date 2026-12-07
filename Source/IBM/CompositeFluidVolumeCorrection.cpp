@@ -89,9 +89,7 @@ std::array<double, 3> CompositeFluidVolumeCorrection::MissingFluidMomentum(
       }
     }
   }
-  for (double& component : momentum) {
-    amrex::ParallelDescriptor::ReduceRealSum(component);
-  }
+  amrex::ParallelDescriptor::ReduceRealSum(momentum.data(), 3);
   return momentum;
 }
 
