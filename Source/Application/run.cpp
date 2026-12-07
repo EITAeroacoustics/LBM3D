@@ -4,14 +4,16 @@
 #include <CasePackage.H>
 
 #include <AMReX.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
+#include <exception>
 #include <string>
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
-  {
-    std::string directory;
+  std::string directory;
+  try {
     amrex::ParmParse package_pp("package");
     package_pp.get("path", directory);
     bool mapping_detail = false;
@@ -22,6 +24,11 @@ int main(int argc, char* argv[]) {
     } else {
       lbm3d::RunSinglePackage(directory, package, mapping_detail);
     }
+  } catch (std::exception const& error) {
+    amrex::Abort(
+        "LBM3D rank " + std::to_string(amrex::ParallelDescriptor::MyProc()) +
+        " failed while running package '" + directory + "': " + error.what() +
+        " Check the preceding rank log and package inputs.");
   }
   amrex::Finalize();
   return 0;
