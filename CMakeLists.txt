@@ -59,6 +59,8 @@ if (LBM_PREPROCESS_ONLY)
         Source/Preprocess/PreprocessCase.H
         Source/Preprocess/SurfelTypes.H
         Source/Preprocess/SurfelTolerances.H)
+    target_include_directories(lbm3d_caseio PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess>)
     target_link_libraries(lbm3d_caseio PUBLIC OpenMP::OpenMP_CXX)
     include(cmake/PreprocessTargets.cmake)
     install(TARGETS lbm3d_caseio EXPORT LBM3DTargets
