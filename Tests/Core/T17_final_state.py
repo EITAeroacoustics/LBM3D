@@ -32,6 +32,7 @@ def main() -> None:
     env.pop("LBM_FIELD_FIFO", None)
     probes = args.run_root / "final_points.csv"
     probes.write_text("x,y,z\n0.5,0.5,0.5\n15.5,8.5,8.5\n")
+    probes_hash = hashlib.sha256(probes.read_bytes()).hexdigest()
     sampled = args.run_root / "final_points_out.csv"
     batch_count = 65537
     batch_probes = args.run_root / "batched_points.csv"
@@ -81,6 +82,10 @@ def main() -> None:
         "outside_points": (
             outside,
             "Sample point lies outside the physical domain at line 2:",
+        ),
+        "same_points": (
+            probes,
+            "Sample point input and output refer to the same file:",
         ),
     }
     point_modes = ("valid", "valid_points_r2", "valid_points_r3", "valid_points_r4")
@@ -145,10 +150,11 @@ def main() -> None:
                 )
             )
         if mode in invalid_points:
+            point_output = invalid_points[mode][0] if mode == "same_points" else sampled
             command.extend(
                 (
                     f"lbm3d.sample_points_input={invalid_points[mode][0]}",
-                    f"lbm3d.sample_points_output={sampled}",
+                    f"lbm3d.sample_points_output={point_output}",
                 )
             )
         if mode.endswith(("_r2", "_r3", "_r4")):
@@ -202,6 +208,11 @@ def main() -> None:
                 and invalid_points[mode][1] in completed.stdout
                 and "LBM_STORAGE" not in completed.stdout
             )
+            if mode == "same_points":
+                passed = (
+                    passed
+                    and hashlib.sha256(probes.read_bytes()).hexdigest() == probes_hash
+                )
         else:
             expected_error = (
                 "LBM state has a nonfinite or nonpositive density or population"

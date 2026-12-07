@@ -23,9 +23,11 @@
 
 #include <cstdlib>
 #include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <ostream>
 #include <string>
+#include <system_error>
 
 namespace lbm3d {
 
@@ -116,6 +118,15 @@ RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
       "Benchmark timing and LBM_FIELD_FIFO require LBM_ENABLE_TEST_HOOKS.");
 #endif
   if (!m_sample_points_input.empty()) {
+    if (amrex::ParallelDescriptor::IOProcessor()) {
+      std::error_code path_error;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !std::filesystem::equivalent(m_sample_points_input,
+                                       m_sample_points_output, path_error),
+          "Sample point input and output refer to the same file: " +
+              m_sample_points_input +
+              "; choose a different lbm3d.sample_points_output.");
+    }
     ValidateSamplePointsInput(m_sample_points_input, output_geometry);
   }
 }
