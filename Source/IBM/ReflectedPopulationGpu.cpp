@@ -22,6 +22,7 @@ namespace {
 
 using CellIndex = case_io::CellIndex;
 constexpr int load_chunk_size = 32;
+constexpr double route_closure_roundoff_ulps = 64.0;
 
 template <typename T>
 void CopyToDevice(std::vector<T> const& host,
@@ -168,7 +169,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
       }
     }
     double const volume_tolerance =
-        64.0 * std::numeric_limits<double>::epsilon() *
+        route_closure_roundoff_ulps * std::numeric_limits<double>::epsilon() *
         (source.targets.size() + 1) * source.fluid.volume;
     if (std::abs(routed_volume - source.fluid.volume) > volume_tolerance ||
         std::abs(reflected_volume - source.hit.volume) > volume_tolerance) {
@@ -328,7 +329,8 @@ ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
          ++route) {
       routed_mass += route_masses[route];
     }
-    double const tolerance = 64.0 * std::numeric_limits<double>::epsilon() *
+    double const tolerance = route_closure_roundoff_ulps *
+                             std::numeric_limits<double>::epsilon() *
                              (job.route_count + 1) * output.source_mass;
     if (::fabs(routed_mass - output.source_mass) > tolerance) {
       status[source_index] = 5;
