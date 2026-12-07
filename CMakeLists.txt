@@ -126,18 +126,20 @@ target_include_directories(lbm3d_ibm PUBLIC
 setup_target_for_cuda_compilation(lbm3d_ibm)
 
 add_executable(lbm3d
-    Source/Solver/run.cpp
-    Source/Solver/RunSinglePackage.cpp
-    Source/Solver/RunRefinedPackage.cpp
-    Source/Solver/PackageInitialState.cpp
-    Source/Solver/RunDiagnostics.cpp
-    Source/Solver/SolverInput.cpp
-    Source/Solver/SamplePlane.cpp
-    Source/Solver/SamplePoints.cpp
-    Source/Solver/StateMetrics.cpp
-    Source/Solver/StateSummary.cpp
-    Source/Solver/SurfelRunChecks.cpp)
+    Source/Application/run.cpp
+    Source/Application/RunSinglePackage.cpp
+    Source/Application/RunRefinedPackage.cpp
+    Source/Application/PackageInitialState.cpp
+    Source/Application/RunDiagnostics.cpp
+    Source/Application/SolverInput.cpp
+    Source/Application/SamplePlane.cpp
+    Source/Application/SamplePoints.cpp
+    Source/Application/StateMetrics.cpp
+    Source/Application/StateSummary.cpp
+    Source/Application/SurfelRunChecks.cpp)
 target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_solver lbm3d_ibm)
+target_include_directories(lbm3d PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_definitions(lbm3d PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)
@@ -172,8 +174,10 @@ include(cmake/ExportPackage.cmake)
 
 add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Tests/Core/lifecycle_contract.cpp
-    Source/Solver/SolverInput.cpp)
+    Source/Application/SolverInput.cpp)
 target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
+target_include_directories(lbm3d_lifecycle_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
 
 add_executable(lbm3d_step_correction_contract EXCLUDE_FROM_ALL
@@ -190,11 +194,12 @@ setup_target_for_cuda_compilation(lbm3d_aa_double_buffer_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp
-    Source/Solver/SolverInput.cpp
+    Source/Application/SolverInput.cpp
     Tests/Core/StateStream.cpp)
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 target_include_directories(lbm3d_wall_boundary_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
 add_executable(lbm3d_halo_exchange_contract EXCLUDE_FROM_ALL
@@ -204,12 +209,14 @@ setup_target_for_cuda_compilation(lbm3d_halo_exchange_contract)
 
 add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Tests/Core/final_state_contract.cpp
-    Source/Solver/RunDiagnostics.cpp
-    Source/Solver/StateMetrics.cpp
-    Source/Solver/StateSummary.cpp
-    Source/Solver/SamplePlane.cpp
-    Source/Solver/SamplePoints.cpp)
+    Source/Application/RunDiagnostics.cpp
+    Source/Application/StateMetrics.cpp
+    Source/Application/StateSummary.cpp
+    Source/Application/SamplePlane.cpp
+    Source/Application/SamplePoints.cpp)
 target_link_libraries(lbm3d_final_state_contract PRIVATE lbm3d_solver)
+target_include_directories(lbm3d_final_state_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
 setup_target_for_cuda_compilation(lbm3d_final_state_contract)
 
