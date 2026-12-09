@@ -30,14 +30,17 @@ constexpr int default_probe_x = 40;
 constexpr int default_sponge_width_cells = 16;
 constexpr int reflected_start_step = 50;
 constexpr int default_last_step = 160;
-constexpr int maximum_last_step = 220;
+constexpr int spectrum_last_step = 220;
+constexpr int extended_last_step = 440;
 
-TestMesh PeriodicReferenceMesh() {
-  // Even at the maximum observation step, the periodic right-going pulse
-  // cannot wrap around this doubled x domain and reach the probe again.
-  amrex::Box domain(amrex::IntVect(0, 0, 0), amrex::IntVect(127, 63, 7));
+TestMesh PeriodicReferenceMesh(int last_step) {
+  // Spectral windows use 384 cells so the right-going packet stays inside
+  // through step 440: its initial x=32 plus cs*440 is below 384.
+  int const length_x = last_step == default_last_step ? 128 : 384;
+  amrex::Box domain(amrex::IntVect(0, 0, 0),
+                    amrex::IntVect(length_x - 1, 63, 7));
   std::array<amrex::Real, 3> lo{0.0, 0.0, 0.0};
-  std::array<amrex::Real, 3> hi{128.0, 64.0, 8.0};
+  std::array<amrex::Real, 3> hi{amrex::Real(length_x), 64.0, 8.0};
   amrex::RealBox bounds(lo, hi);
   amrex::Array<int, 3> periodic{1, 1, 1};
   amrex::Geometry geometry(domain, bounds, 0, periodic);
@@ -250,11 +253,13 @@ int main(int argc, char* argv[]) {
             sponge_width_cells > 0 && sponge_width_cells <= 16 &&
             transverse_mode >= 0 && transverse_mode <= 2 && probe_x >= 36 &&
             probe_x <= 44 &&
-            (last_step == default_last_step || last_step == maximum_last_step),
+            (last_step == default_last_step ||
+             last_step == spectrum_last_step ||
+             last_step == extended_last_step),
         "Oblique wave fixture needs a positive sponge maximum, a width "
         "from 1 to 16 cells, transverse mode 0, 1 or 2, probe x in 36..44, "
-        "and 160 or 220 steps.");
-    auto const reference_mesh = PeriodicReferenceMesh();
+        "and 160, 220, or 440 steps.");
+    auto const reference_mesh = PeriodicReferenceMesh(last_step);
     lbm3d::LBM3D reference(0.02, WaveCase(false, transverse_mode),
                            reference_mesh.geometry, reference_mesh.layout);
     lbm3d::LBM3D open(0.02, WaveCase(true, transverse_mode), mesh.geometry,

@@ -1,0 +1,295 @@
+{
+  "status": "diagnostic_only",
+  "method": "Compare old 128-cell and new 384-cell periodic references at 220 steps, then extend the 384-cell reference to 440 steps. Ratios use unequal finite incident and returned Hann windows.",
+  "old_record": "v17_oblique_window_tail_20261210.json",
+  "open_domain_cells": [
+    64,
+    64,
+    8
+  ],
+  "reference_x_cells_old": 128,
+  "reference_x_cells_new": 384,
+  "sponge_width_cells": 16,
+  "sponge_maximum": 0.3,
+  "incident_steps": [
+    0,
+    45
+  ],
+  "return_start_step": 50,
+  "old_binary_sha256": "b2becde4541d4492bd664b1cce97d2ef4608c9cf9ce43e848d14c687d1c92ac3",
+  "old_source_sha256": "772f95fe5537b9bd2e786f7951975f411945c5bfe24892cded9f688b7d2bb78e",
+  "new_binary_sha256": "1266074721cfc91cdd3bfb9be5ce4c7fc43eb3578a0549827b6aef7246c53c03",
+  "new_source_sha256": "eda8d85917392448c8c2ab4856f6ecc6c19706810af257e203a10804d5aa0866",
+  "new_script_sha256": "ed2adf227b11dbb98f1967db5a53cec3236dc7c6882a426f921215b152f27c3a",
+  "input_sha256": "9399550913c58b987aa17e282c1dbb4fd52d88bc6aa0ac998d4894c3e9198a9f",
+  "rank4_45deg_probe40_step440_printed_summary_equals_rank1": true,
+  "rank4_45deg_probe40_step440_log_sha256": "2de854f0bcb1fde5f718349675efe31bc67fb19646c1edb08e2ca61ac87e6227",
+  "cases": [
+    {
+      "transverse_mode": 0,
+      "probe_x": 40,
+      "nominal_angle_deg": 0.0,
+      "reference128_step220_tail_open": 0.0005272368813998878,
+      "reference128_step220_tail_sponge": 0.19070809008364975,
+      "reference384_step220_tail_open": 2.4968898977561676e-09,
+      "reference384_step220_tail_sponge": 0.000841588066303139,
+      "reference384_step440_tail_open": 1.4678878260425321e-06,
+      "reference384_step440_tail_sponge": 0.0005976900479149114,
+      "near_0p0136": {
+        "old_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.0008192438738648184,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.00015715398620623608,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.013605442176870748,
+          "sponge_over_open": 0.00013510164528284004,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        }
+      },
+      "near_0p0317": {
+        "old_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.0014805721515184652,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.00018508337260414253,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.031746031746031744,
+          "sponge_over_open": 0.0001503716835000907,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        }
+      },
+      "new_220_log_sha256": "fe4343ae149d5bbf6e5fb4186598b6f026175be9f394f1e7d2d10eda919e384f",
+      "new_440_log_sha256": "f9ec062ff88f114847044fd40629382d2ab8ed1cd64867fca344165f574a580b"
+    },
+    {
+      "transverse_mode": 1,
+      "probe_x": 40,
+      "nominal_angle_deg": 26.56505117707799,
+      "reference128_step220_tail_open": 0.1715523258580317,
+      "reference128_step220_tail_sponge": 0.2534231210963665,
+      "reference384_step220_tail_open": 0.17355906179826816,
+      "reference384_step220_tail_sponge": 0.2702413399993903,
+      "reference384_step440_tail_open": 0.1534168857730649,
+      "reference384_step440_tail_sponge": 0.13409622720513167,
+      "near_0p0136": {
+        "old_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.17872137317695683,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.17900987997977594,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.013605442176870748,
+          "sponge_over_open": 0.0677195488771518,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        }
+      },
+      "near_0p0317": {
+        "old_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.0105961348066137,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.010846991038821602,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.031746031746031744,
+          "sponge_over_open": 0.00855230234366304,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        }
+      },
+      "new_220_log_sha256": "a8c48f2417e9150469bcd72f2c5b1063f83fea5985e6e34cedb1d4cb550f28c7",
+      "new_440_log_sha256": "27ad39a4f6d9891f0caebd49a7f4b7f771a318fbdff925823d534916a8937f7f"
+    },
+    {
+      "transverse_mode": 2,
+      "probe_x": 36,
+      "nominal_angle_deg": 45.0,
+      "reference128_step220_tail_open": 0.36657293090114673,
+      "reference128_step220_tail_sponge": 0.597151798925061,
+      "reference384_step220_tail_open": 0.36905357050602416,
+      "reference384_step220_tail_sponge": 0.5786963041013448,
+      "reference384_step440_tail_open": 0.12358755418023273,
+      "reference384_step440_tail_sponge": 0.4256347171316297,
+      "near_0p0136": {
+        "old_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.9890010197523056,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.9890072434982917,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.013605442176870748,
+          "sponge_over_open": null,
+          "supported_by_pulse": true,
+          "supported_by_return": false
+        }
+      },
+      "near_0p0317": {
+        "old_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.05968578778304185,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.05968045707777618,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.031746031746031744,
+          "sponge_over_open": 0.03716460834434182,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        }
+      },
+      "new_220_log_sha256": "2fdac682ece842a5676480cc39ab26f0695da040b93341b609ec1870477b1dda",
+      "new_440_log_sha256": "d01f139086daebcde1c2e174c9b2b261ae83bc85aaf572b88c3edfbba69e36d9"
+    },
+    {
+      "transverse_mode": 2,
+      "probe_x": 40,
+      "nominal_angle_deg": 45.0,
+      "reference128_step220_tail_open": 0.3125391078344914,
+      "reference128_step220_tail_sponge": 0.4758853799185058,
+      "reference384_step220_tail_open": 0.30351358124097333,
+      "reference384_step220_tail_sponge": 0.4779159424976368,
+      "reference384_step440_tail_open": 0.14529306553394516,
+      "reference384_step440_tail_sponge": 0.30637912052519345,
+      "near_0p0136": {
+        "old_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.9587973370435162,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.9586391573811713,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.013605442176870748,
+          "sponge_over_open": null,
+          "supported_by_pulse": true,
+          "supported_by_return": false
+        }
+      },
+      "near_0p0317": {
+        "old_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.04945825757234841,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.04946193778557239,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.031746031746031744,
+          "sponge_over_open": 0.03232932281084579,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        }
+      },
+      "new_220_log_sha256": "f7e78b9c2dcebcdbbe66b42690f65d272da03e3caa3997c67d8a34bb2b076e24",
+      "new_440_log_sha256": "2b32c542e9df79ab11d802d22beeae91366c24e24aa5525704cc77bdd0fed8f6"
+    },
+    {
+      "transverse_mode": 2,
+      "probe_x": 44,
+      "nominal_angle_deg": 45.0,
+      "reference128_step220_tail_open": 0.2576578628155833,
+      "reference128_step220_tail_sponge": 0.3235728145855016,
+      "reference384_step220_tail_open": 0.264234873078789,
+      "reference384_step220_tail_sponge": 0.3469041361718916,
+      "reference384_step440_tail_open": 0.16510763838551537,
+      "reference384_step440_tail_sponge": 0.1691208687351906,
+      "near_0p0136": {
+        "old_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.9201367856526664,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.013574660633484163,
+          "sponge_over_open": 0.919972259749396,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.013605442176870748,
+          "sponge_over_open": null,
+          "supported_by_pulse": true,
+          "supported_by_return": false
+        }
+      },
+      "near_0p0317": {
+        "old_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.04263256859024062,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_220": {
+          "frequency_dt": 0.03167420814479638,
+          "sponge_over_open": 0.042635395449497016,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        },
+        "new_440": {
+          "frequency_dt": 0.031746031746031744,
+          "sponge_over_open": 0.028941502180071094,
+          "supported_by_pulse": true,
+          "supported_by_return": true
+        }
+      },
+      "new_220_log_sha256": "be4ebf4f512b012f9420dcd67d146a53e7c8968d4dc553d2c8a46fd8a6b1c8e5",
+      "new_440_log_sha256": "3627fecb65eca8218b8464effb8d9274eb02aeb3218068ea42a1f8219a9cac8f"
+    }
+  ],
+  "limitations": "The 45-degree return is still present at step 440. Hann-windowed ratios from different window lengths are not directly comparable and are not calibrated reflection coefficients."
+}

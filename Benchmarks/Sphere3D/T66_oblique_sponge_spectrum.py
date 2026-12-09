@@ -23,7 +23,8 @@ SAMPLE_FIELDS = {
     "sponge_left_cos",
     "sponge_left_sin",
 }
-LAST_STEP = 220
+DEFAULT_LAST_STEP = 220
+EXTENDED_LAST_STEP = 440
 INCIDENT_END = 45
 RETURN_START = 50
 MAX_BIN = 16
@@ -40,7 +41,7 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def read_samples(log: Path, mode: int) -> dict[int, dict[str, float]]:
+def read_samples(log: Path, mode: int, last_step: int) -> dict[int, dict[str, float]]:
     samples = {}
     summaries = []
     for line in log.read_text().splitlines():
@@ -59,7 +60,7 @@ def read_samples(log: Path, mode: int) -> dict[int, dict[str, float]]:
     if (
         len(summaries) != 1
         or int(summaries[0]["transverse_mode"]) != mode
-        or sorted(samples) != list(range(LAST_STEP + 1))
+        or sorted(samples) != list(range(last_step + 1))
     ):
         raise ValueError(f"Incomplete mode {mode} wave record: {log}")
     return samples
@@ -92,7 +93,9 @@ def tail_fraction_of_peak(values: list[complex]) -> float:
     return abs(values[-1]) / peak if peak > 0.0 else 0.0
 
 
-def run_case(binary: Path, inputs: Path, output: Path, mode: int, probe_x: int) -> dict:
+def run_case(
+    binary: Path, inputs: Path, output: Path, mode: int, probe_x: int, last_step: int
+) -> dict:
     log = output / f"mode{mode}_probe{probe_x}.log"
     environment = os.environ.copy()
     environment["OMP_NUM_THREADS"] = "1"
@@ -108,7 +111,7 @@ def run_case(binary: Path, inputs: Path, output: Path, mode: int, probe_x: int) 
                 f"test.probe_x={probe_x}",
                 "test.sponge_width_cells=16",
                 "test.sponge_maximum=0.3",
-                f"test.last_step={LAST_STEP}",
+                f"test.last_step={last_step}",
                 "test.record_wave=1",
             ],
             stdout=stream,
@@ -116,18 +119,18 @@ def run_case(binary: Path, inputs: Path, output: Path, mode: int, probe_x: int) 
             env=environment,
             check=True,
         )
-    samples = read_samples(log, mode)
+    samples = read_samples(log, mode, last_step)
     incident = mode_series(samples, "open_right", range(INCIDENT_END + 1))
-    open_return = mode_series(samples, "open_left", range(RETURN_START, LAST_STEP + 1))
+    open_return = mode_series(samples, "open_left", range(RETURN_START, last_step + 1))
     sponge_return = mode_series(
-        samples, "sponge_left", range(RETURN_START, LAST_STEP + 1)
+        samples, "sponge_left", range(RETURN_START, last_step + 1)
     )
     incident_peak = max(
-        hann_magnitude(incident, bin_index / (LAST_STEP + 1))
+        hann_magnitude(incident, bin_index / (last_step + 1))
         for bin_index in range(1, MAX_BIN + 1)
     )
     open_return_peak = max(
-        hann_magnitude(open_return, bin_index / (LAST_STEP + 1))
+        hann_magnitude(open_return, bin_index / (last_step + 1))
         for bin_index in range(1, MAX_BIN + 1)
     )
     if (
@@ -139,7 +142,7 @@ def run_case(binary: Path, inputs: Path, output: Path, mode: int, probe_x: int) 
         raise ValueError(f"Mode {mode} has no finite incident or returned spectrum")
     bins = []
     for bin_index in range(1, MAX_BIN + 1):
-        frequency_dt = bin_index / (LAST_STEP + 1)
+        frequency_dt = bin_index / (last_step + 1)
         incident_magnitude = hann_magnitude(incident, frequency_dt)
         open_magnitude = hann_magnitude(open_return, frequency_dt)
         sponge_magnitude = hann_magnitude(sponge_return, frequency_dt)
@@ -179,12 +182,18 @@ def main() -> None:
     parser.add_argument("binary", type=Path)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--last-step",
+        type=int,
+        choices=(DEFAULT_LAST_STEP, EXTENDED_LAST_STEP),
+        default=DEFAULT_LAST_STEP,
+    )
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     inputs = args.inputs.resolve(strict=True)
     args.output.mkdir(parents=True, exist_ok=False)
     cases = [
-        run_case(binary, inputs, args.output, mode, probe_x)
+        run_case(binary, inputs, args.output, mode, probe_x, args.last_step)
         for mode, probe_x in PROBE_CASES
     ]
     report = {
@@ -192,8 +201,8 @@ def main() -> None:
         "method": (
             "Complex transverse Fourier modes at x=40 and additional 45-degree "
             "probes at x=36 and x=44; Hann-windowed time DFT "
-            "of the 0-45 step incident right-going signal and 50-220 step "
-            "left-going signal after subtracting a doubled periodic reference. "
+            "of the 0-45 step incident right-going signal and the returned "
+            "left-going signal after subtracting an expanded periodic reference. "
             "The reported ratio compares returned sponge and open amplitudes "
             "at the same frequency and angle."
         ),
@@ -201,7 +210,7 @@ def main() -> None:
         "sponge_width_cells": 16,
         "sponge_maximum": 0.3,
         "incident_steps": [0, INCIDENT_END],
-        "returned_steps": [RETURN_START, LAST_STEP],
+        "returned_steps": [RETURN_START, args.last_step],
         "min_incident_fraction_of_peak": MIN_INCIDENT_FRACTION,
         "min_open_return_fraction_of_peak": MIN_OPEN_RETURN_FRACTION,
         "binary_sha256": sha256(binary),
@@ -214,7 +223,8 @@ def main() -> None:
         "limitations": (
             "The unequal finite windows and Gaussian carrier limit spectral "
             "resolution; the reported tail fractions show whether a returned "
-            "signal remains at step 220. This amplitude comparison is not a "
+            f"signal remains at step {args.last_step}. This amplitude "
+            "comparison is not a "
             "reflection coefficient or a sphere-flow validation."
         ),
     }
