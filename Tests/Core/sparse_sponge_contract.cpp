@@ -3,6 +3,7 @@
 #include <AMReX.H>
 
 #include <cmath>
+#include <limits>
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
@@ -44,6 +45,23 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !lbm3d::SpongeDefinitionValid(invalid, domain),
         "V17 must not contain duplicate definitions of a face.");
+    int const large_end = std::numeric_limits<int>::max() - 1;
+    amrex::Box const large_domain(
+        amrex::IntVect(AMREX_D_DECL(0, 0, 0)),
+        amrex::IntVect(AMREX_D_DECL(large_end, 0, 0)));
+    constexpr int large_width = 1'200'000'000;
+    lbm3d::SpongeDefinition large_definition;
+    large_definition.regions = {
+        {amrex::Box(amrex::IntVect(AMREX_D_DECL(0, 0, 0)),
+                    amrex::IntVect(AMREX_D_DECL(large_width - 1, 0, 0))),
+         0, false, 0.3},
+        {amrex::Box(
+             amrex::IntVect(AMREX_D_DECL(large_end - large_width + 1, 0, 0)),
+             amrex::IntVect(AMREX_D_DECL(large_end, 0, 0))),
+         0, true, 0.3}};
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !lbm3d::SpongeDefinitionValid(large_definition, large_domain),
+        "Opposite sponge widths must not overflow when they overlap.");
     auto close = [](double first, double second) {
       return std::abs(first - second) < 1.e-14;
     };

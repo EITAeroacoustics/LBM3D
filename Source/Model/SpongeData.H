@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace lbm3d {
@@ -57,7 +58,8 @@ inline bool SpongeDefinitionValid(SpongeDefinition const& definition,
     widths[axis][side] = region.cells.length(axis);
   }
   for (int axis = 0; axis < 3; ++axis) {
-    if (widths[axis][0] + widths[axis][1] >= domain.length(axis)) {
+    if (std::int64_t{widths[axis][0]} + widths[axis][1] >=
+        domain.length(axis)) {
       return false;
     }
   }
