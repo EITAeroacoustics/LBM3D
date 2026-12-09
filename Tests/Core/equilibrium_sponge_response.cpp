@@ -19,12 +19,18 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iomanip>
 #include <memory>
 #include <utility>
 
 namespace {
 
 constexpr int sponge_width_cells = 12;
+constexpr int probe_x = 40;
+constexpr int incident_end_step = 30;
+constexpr int reflected_start_step = 80;
+constexpr int reflected_end_step = 110;
+constexpr std::array<amrex::Real, 3> wave_strengths{0.0, 0.15, 0.3};
 
 lbm3d::CaseDefinition PulseCase() {
   lbm3d::CaseDefinition definition;
@@ -222,7 +228,7 @@ int main(int argc, char* argv[]) {
 
     std::array<std::unique_ptr<lbm3d::LBM3D>, 3> waves;
     for (int index = 0; index < 3; ++index) {
-      amrex::Real const strength = index == 0 ? 0.0 : (index == 1 ? 0.15 : 0.3);
+      amrex::Real const strength = wave_strengths[index];
       waves[index] = std::make_unique<lbm3d::LBM3D>(
           0.02, OutgoingWaveCase(), mesh.geometry, mesh.layout,
           lbm3d::SpongeStrengths{strength, strength});
@@ -233,28 +239,35 @@ int main(int argc, char* argv[]) {
     auto precomputed_case = OutgoingWaveCase();
     precomputed_case.boundary.inlet_sponge_width_cells = 0;
     precomputed_case.boundary.outlet_sponge_width_cells = 0;
-    precomputed_case.sponge_strength = PrecomputedWaveSponge(mesh, 0.15);
+    precomputed_case.sponge_strength =
+        PrecomputedWaveSponge(mesh, wave_strengths[1]);
     lbm3d::LBM3D precomputed(0.02, std::move(precomputed_case), mesh.geometry,
                              mesh.layout);
     precomputed.InitData();
     std::array<amrex::Real, 3> incident_max{};
     std::array<amrex::Real, 3> reflected_max{};
+    std::array<std::array<WaveAmplitudes, reflected_end_step + 1>, 3> samples{};
+    for (int index = 0; index < 3; ++index) {
+      samples[index][0] = ProbeWave(*waves[index], probe_x);
+    }
     amrex::Long route_mismatches = 0;
     // For a small pulse, rho' = a+ + a- and jx/cs = a+ - a-. The right-going
     // incident pulse reaches x=40 near step 14; the left-going reflection
     // from x=63 returns near step 94 at cs=1/sqrt(3).
-    for (int step = 1; step <= 110; ++step) {
+    for (int step = 1; step <= reflected_end_step; ++step) {
       for (auto& wave : waves) {
         wave->AdvanceOneStep();
       }
       precomputed.AdvanceOneStep();
-      if (step == 1 || step == 2 || step == 10 || step == 109 || step == 110) {
+      if (step == 1 || step == 2 || step == 10 || step == 109 ||
+          step == reflected_end_step) {
         route_mismatches += StoredMismatchCount(*waves[1], precomputed);
       }
-      if (step <= 30 || step >= 80) {
+      if (step <= incident_end_step || step >= reflected_start_step) {
         for (int index = 0; index < 3; ++index) {
-          auto const amplitude = ProbeWave(*waves[index], 40);
-          if (step <= 30) {
+          auto const amplitude = ProbeWave(*waves[index], probe_x);
+          samples[index][step] = amplitude;
+          if (step <= incident_end_step) {
             incident_max[index] =
                 std::max(incident_max[index], std::abs(amplitude.right));
           } else {
@@ -272,8 +285,12 @@ int main(int argc, char* argv[]) {
     for (int index = 0; index < 3; ++index) {
       reflection_ratio[index] = reflected_max[index] / incident_max[index];
     }
-    amrex::Print() << "SPONGE_WAVE probe_x=40 incident_steps=1:30"
-                   << " reflected_steps=80:110 incident0=" << incident_max[0]
+    amrex::Print() << "SPONGE_WAVE probe_x=" << probe_x
+                   << " strengths=" << wave_strengths[0] << ','
+                   << wave_strengths[1] << ',' << wave_strengths[2]
+                   << " incident_steps=1:" << incident_end_step
+                   << " reflected_steps=" << reflected_start_step << ':'
+                   << reflected_end_step << " incident0=" << incident_max[0]
                    << " ratio0=" << reflection_ratio[0]
                    << " ratio015=" << reflection_ratio[1]
                    << " ratio03=" << reflection_ratio[2] << '\n';
@@ -292,6 +309,18 @@ int main(int argc, char* argv[]) {
             reflection_ratio[1] > minimum_reduction * reflection_ratio[2],
         "The left-going reflection ratio must fall by at least one order of "
         "magnitude at each tested Type II sponge strength.");
+    amrex::Print() << std::setprecision(17);
+    for (int step = 0; step <= reflected_end_step; ++step) {
+      if (step <= incident_end_step || step >= reflected_start_step) {
+        amrex::Print() << "SPONGE_WAVE_SAMPLE step=" << step;
+        for (int index = 0; index < 3; ++index) {
+          amrex::Print() << " right" << index << '='
+                         << samples[index][step].right << " left" << index
+                         << '=' << samples[index][step].left;
+        }
+        amrex::Print() << '\n';
+      }
+    }
   }
   amrex::Finalize();
 }
