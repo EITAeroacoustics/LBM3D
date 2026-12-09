@@ -187,6 +187,7 @@ install(FILES
     Source/LBM3D/GridLayout.H
     Source/LBM3D/InitialStateWriter.H
     Source/LBM3D/LBM3D.H
+    Source/LBM3D/LegacySpongeProfile.H
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/PopulationStepCorrection.H
