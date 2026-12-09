@@ -145,6 +145,31 @@ def main() -> None:
             report["active_cells"] = active
         packages[name] = package
 
+    invalid_package = args.run_root / "invalid_region_count"
+    invalid_package.mkdir()
+    (invalid_package / "Complete").write_text("LBM3D_CASE_V17\n")
+    invalid_header = (packages["sparse"] / "Header").read_text().splitlines()
+    invalid_header[6] = "0 7"
+    (invalid_package / "Header").write_text("\n".join(invalid_header) + "\n")
+    rejected = subprocess.run(
+        [
+            str(args.solver),
+            "physics.nu=0.02",
+            "max_step=0",
+            f"package.path={invalid_package}",
+            "amrex.the_arena_init_size=0",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=environment,
+    )
+    if rejected.returncode == 0 or "one to six regions" not in (
+        rejected.stdout + rejected.stderr
+    ):
+        raise ValueError("Invalid V17 sponge region count was not rejected early")
+    report["invalid_region_count_rejected"] = True
+
     plain_result, plain_field = run(
         args.solver,
         args.run_root / "plain",

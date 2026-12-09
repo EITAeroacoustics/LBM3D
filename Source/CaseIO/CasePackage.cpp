@@ -120,8 +120,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     int region_count = 0;
     input >> refined >> region_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !input.fail() && (refined == 0 || refined == 1) && region_count > 0,
-        "V17 sponge Header requires a refinement flag and regions.");
+        !input.fail() && (refined == 0 || refined == 1) && region_count > 0 &&
+            region_count <= 6,
+        "V17 sponge Header requires a refinement flag and one to six regions.");
     has_refined_levels = refined == 1;
     sparse_layout = package.has_surfels;
     sponge.regions.resize(region_count);
