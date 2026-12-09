@@ -30,15 +30,11 @@ void AppendAACellGroups(std::vector<detail::AACellGroup>& groups,
   }
 }
 
-struct LocalSpongePatch {
-  Box cells;
-  int strength_box;
-};
-
-std::vector<std::vector<LocalSpongePatch>>
+std::vector<std::vector<detail::LocalSpongePatch>>
 LocalSpongePatches(DistributionFab const& distribution,
                    MultiFab const* strength) {
-  std::vector<std::vector<LocalSpongePatch>> patches(distribution.local_size());
+  std::vector<std::vector<detail::LocalSpongePatch>> patches(
+      distribution.local_size());
   if (strength == nullptr) {
     return patches;
   }
@@ -61,7 +57,7 @@ LocalSpongePatches(DistributionFab const& distribution,
 void AppendSplitGroups(std::vector<detail::AACellGroup>& regular,
                        std::vector<detail::AACellGroup>& absorbed,
                        Box const& cells, int local_box,
-                       std::vector<LocalSpongePatch> const& patches) {
+                       std::vector<detail::LocalSpongePatch> const& patches) {
   BoxList affected;
   for (auto const& patch : patches) {
     Box const overlap = cells & patch.cells;
@@ -85,13 +81,17 @@ void UploadAACellGroups(std::vector<detail::AACellGroup> const& host,
 
 } // namespace
 
+void LBM3D::BuildSpongePatchPlan() {
+  m_aa_plan->sponge_patches =
+      LocalSpongePatches(m_distribution, m_sponge_strength.get());
+}
+
 void LBM3D::BuildAACellGroups() {
   std::vector<detail::AACellGroup> groups;
   std::vector<detail::AACellGroup> absorbed;
   auto const& boxes = m_distribution.boxArray();
   auto const& local_indices = m_distribution.IndexArray();
-  auto const patches =
-      LocalSpongePatches(m_distribution, m_sponge_strength.get());
+  auto const& patches = m_aa_plan->sponge_patches;
   for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
        ++local_box) {
     AppendSplitGroups(groups, absorbed, boxes[local_indices[local_box]],
@@ -104,8 +104,7 @@ void LBM3D::BuildAACellGroups() {
 
 void LBM3D::BuildAARegionGroups(int interior_stream_count) {
   auto const& local_indices = m_distribution.IndexArray();
-  auto const patches =
-      LocalSpongePatches(m_distribution, m_sponge_strength.get());
+  auto const& patches = m_aa_plan->sponge_patches;
   for (int parity = 0; parity < 2; ++parity) {
     auto const& dependencies = m_halo_exchange->Dependencies(parity == 0);
     std::vector<detail::AACellGroup> remote;

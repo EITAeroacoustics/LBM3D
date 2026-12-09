@@ -169,6 +169,7 @@ void LBM3D::InitData() {
     ValidateSpongeStrength(*m_sponge_strength);
   }
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
+  BuildSpongePatchPlan();
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};
   ValidateInitialState();

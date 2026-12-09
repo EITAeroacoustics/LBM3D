@@ -68,6 +68,7 @@ private:
   void DefineState();
   // Refill ghost values after a friend modifies completed AA storage.
   void FillCurrentHalo();
+  void BuildSpongePatchPlan();
   void BuildAACellGroups();
   void BuildAARegionGroups(int interior_stream_count);
 

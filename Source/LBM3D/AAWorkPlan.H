@@ -1,6 +1,7 @@
 #ifndef LBM3D_AA_WORK_PLAN_H_
 #define LBM3D_AA_WORK_PLAN_H_
 
+#include <AMReX_Box.H>
 #include <AMReX_GpuContainers.H>
 
 #include <array>
@@ -24,7 +25,14 @@ struct AACellGroup {
   int strength_box = -1;
 };
 
+struct LocalSpongePatch {
+  amrex::Box cells;
+  int strength_box;
+};
+
 struct AAWorkPlan {
+  // Validated once at initialization; both AA planning paths reuse it.
+  std::vector<std::vector<LocalSpongePatch>> sponge_patches;
   amrex::Gpu::DeviceVector<AACellGroup> all_cells;
   amrex::Gpu::DeviceVector<AACellGroup> all_sponge_cells;
   bool all_cells_built = false;
