@@ -38,6 +38,8 @@ T34 使用 T33 输出的 `inputs` 和已完成包。测试目标 `lbm3d_refined_
 
 `T61_side_far_field_sphere.py --sparse-sponge` 生成 V17 小球包，其中 x-min 与 y-min 两个 L0 贴边缓冲区在角部重叠，旧式宽度为零；同样检查 0／1／2／10 粗步与 1／2／4 rank 的全层分布函数逐位一致。V17 的强度场由前处理预计算并按块保存，具体输入见[前处理说明](../../Source/Preprocess/README.md)。这项短程检查也不代替反射率、载荷和网格敏感性验收。
 
+给 T61 传入 `--solver /path/to/lbm3d` 时，还会用生产程序检查有效包可启动，并分别对 V15 旧宽度或 V17 稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
+
 [V17 四层 GPU 检查记录](v17_small_face_sponge_gpu_20261209.json)包含 12 组全层逐位检查。
 
 [V17 同步源码复测记录](v17_side_far_field_exact_source_20261210.json)使用已同步本地 C++ 源文件的工作站副本，重新检查 0／1／2／10 粗步 × 1／2／4 rank 的全层逐位一致性；包重叠拒绝检查也通过。

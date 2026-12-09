@@ -158,8 +158,7 @@ add_executable(lbm3d
     Source/Application/SamplePlane.cpp
     Source/Application/SamplePoints.cpp
     Source/Application/StateMetrics.cpp
-    Source/Application/StateSummary.cpp
-    Source/Application/SurfelRunChecks.cpp)
+    Source/Application/StateSummary.cpp)
 target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
 target_include_directories(lbm3d PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)

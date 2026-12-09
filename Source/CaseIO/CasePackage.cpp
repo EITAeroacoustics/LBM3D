@@ -251,6 +251,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       parent_region = child.boxes.minimalBox();
       parent_boxes = child.boxes;
     }
+    // Fine boxes nest inside the first patch, and Surfel support is checked
+    // against the finest valid boxes when its records are read. Separating
+    // this L0 patch therefore separates every Surfel support cell.
     if (sparse_layout) {
       input >> package.surfel_level;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

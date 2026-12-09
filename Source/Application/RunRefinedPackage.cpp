@@ -3,7 +3,6 @@
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
-#include "SurfelRunChecks.H"
 
 #include <CasePackage.H>
 #include <CompositeFluidVolumeCorrection.H>
@@ -75,10 +74,6 @@ void RunRefinedPackage(std::string const& directory,
     }
     auto local_surfels =
         ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
-    ValidateSurfelSpongeSeparation(local_surfels, geometries.back().Domain(),
-                                   package.boundary.inlet_sponge_width_cells,
-                                   package.boundary.outlet_sponge_width_cells,
-                                   finest_level);
     auto local_transport =
         ReadRefinedTransportBoxes(directory, package, layouts.back().mapping);
     reflected_correction = std::make_unique<ibm::ReflectedTransportCorrection>(

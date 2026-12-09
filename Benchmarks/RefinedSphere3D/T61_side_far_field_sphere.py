@@ -21,9 +21,11 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--gpu-devices", default="0,1,2,3")
     parser.add_argument("--sparse-sponge", action="store_true")
+    parser.add_argument("--solver", type=Path)
     args = parser.parse_args()
     preprocess = args.preprocess.resolve(strict=True)
     contract = args.contract.resolve(strict=True)
+    solver = args.solver.resolve(strict=True) if args.solver else None
     args.output.mkdir(parents=True, exist_ok=False)
     layout = args.output / "layout.txt"
     shutil.copyfile(LAYOUT, layout)
@@ -107,6 +109,55 @@ def main() -> None:
             raise ValueError(
                 "A sponge overlapping the first refined patch was accepted"
             )
+    if solver:
+        with (args.output / "solver_valid.log").open("w") as log:
+            subprocess.run(
+                [
+                    str(solver),
+                    "physics.nu=0.02",
+                    "max_step=0",
+                    f"package.path={package}",
+                    "amrex.the_arena_init_size=0",
+                ],
+                cwd=args.output,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
+        invalid = args.output / "reader_overlap_package"
+        invalid.mkdir()
+        (invalid / "Complete").write_bytes((package / "Complete").read_bytes())
+        header = (package / "Header").read_text()
+        if args.sparse_sponge:
+            before = "((0,0,0) (3,31,31) (0,0,0)) 0 0"
+            after = "((0,0,0) (15,31,31) (0,0,0)) 0 0"
+            expected = "V17 sponge must stay one level-0 cell outside"
+        else:
+            before, after = "\n2 2\n", "\n16 2\n"
+            expected = "First refined patch must stay outside both level-0"
+        if header.count(before) != 1:
+            raise ValueError("Unexpected sponge fixture in case Header")
+        (invalid / "Header").write_text(header.replace(before, after, 1))
+        rejected = subprocess.run(
+            [
+                str(solver),
+                "physics.nu=0.02",
+                "max_step=0",
+                f"package.path={invalid}",
+                "amrex.the_arena_init_size=0",
+            ],
+            cwd=invalid,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if rejected.returncode == 0 or expected not in (
+            rejected.stdout + rejected.stderr
+        ):
+            raise ValueError("Case reader did not reject sponge-patch overlap")
+        print("Case reader rejected sponge-patch overlap", flush=True)
     subprocess.run(
         [
             sys.executable,
