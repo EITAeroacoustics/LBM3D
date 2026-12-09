@@ -6,9 +6,11 @@
 
 #include <Driver.H>
 #include <D3Q19.H>
+#include <Distribution.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
 
+#include <cstddef>
 #include <memory>
 #include <utility>
 
@@ -114,9 +116,15 @@ int main(int argc, char* argv[]) {
         [=] AMREX_GPU_DEVICE(int box, int i, int j,
                              int k) noexcept -> amrex::GpuTuple<amrex::Long> {
           for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
-            if (plain_two_values[box](i, j, k, q) !=
-                zero_two_values[box](i, j, k, q)) {
-              return {amrex::Long(1)};
+            auto const* plain_bytes = reinterpret_cast<unsigned char const*>(
+                &plain_two_values[box](i, j, k, q));
+            auto const* zero_bytes = reinterpret_cast<unsigned char const*>(
+                &zero_two_values[box](i, j, k, q));
+            for (std::size_t byte = 0; byte < sizeof(lbm3d::Population);
+                 ++byte) {
+              if (plain_bytes[byte] != zero_bytes[byte]) {
+                return {amrex::Long(1)};
+              }
             }
           }
           return {amrex::Long(0)};
