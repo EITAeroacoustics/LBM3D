@@ -38,8 +38,19 @@ if (TARGET LBM3D::solver)
             COMMAND ${CMAKE_COMMAND}
                 -DTEST_MPIEXEC=${LBM3D_TEST_MPIEXEC}
                 -DTEST_BINARY=$<TARGET_FILE:lbm3d_package_sponge_consumer>
-                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_partial_sponge.cmake)
+                -DTEST_OPTION=test.rank_zero_sponge_only=1
+                "-DEXPECTED_ERROR=CaseDefinition.sponge_strength must be present on every MPI rank"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid_sponge.cmake)
         set_tests_properties(installed_solver_partial_sponge_rejected
+            PROPERTIES TIMEOUT 30)
+        add_test(NAME installed_solver_misowned_sponge_rejected
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_MPIEXEC=${LBM3D_TEST_MPIEXEC}
+                -DTEST_BINARY=$<TARGET_FILE:lbm3d_package_sponge_consumer>
+                -DTEST_OPTION=test.misowned_sponge=1
+                "-DEXPECTED_ERROR=Sparse sponge patch must belong to one local distribution box"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid_sponge.cmake)
+        set_tests_properties(installed_solver_misowned_sponge_rejected
             PROPERTIES TIMEOUT 30)
     endif ()
     add_test(NAME installed_hierarchy_rest_state

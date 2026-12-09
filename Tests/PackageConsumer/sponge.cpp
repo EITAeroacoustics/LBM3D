@@ -47,10 +47,16 @@ int main(int argc, char* argv[]) {
     bool rank_zero_sponge_only = false;
     amrex::ParmParse("test").query("rank_zero_sponge_only",
                                    rank_zero_sponge_only);
+    bool misowned_sponge = false;
+    amrex::ParmParse("test").query("misowned_sponge", misowned_sponge);
     if (!rank_zero_sponge_only || amrex::ParallelDescriptor::MyProc() == 0) {
+      int const owner =
+          misowned_sponge
+              ? (mapping[0] + 1) % amrex::ParallelDescriptor::NProcs()
+              : mapping[0];
       auto coefficients = std::make_shared<amrex::MultiFab>(
-          sponge_boxes,
-          amrex::DistributionMapping(amrex::Vector<int>{mapping[0]}), 1, 0);
+          sponge_boxes, amrex::DistributionMapping(amrex::Vector<int>{owner}),
+          1, 0);
       coefficients->setVal(0.2);
       sponge_case.sponge_strength = std::move(coefficients);
     }
