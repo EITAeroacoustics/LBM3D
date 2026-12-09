@@ -40,6 +40,8 @@
 
    L0 Type II 缓冲层修改另运行 `lbm3d_equilibrium_sponge_contract`、1／2／4 rank 的 `lbm3d_equilibrium_sponge_response`、`lbm3d_far_field_response`、`T65_oblique_sponge_sensitivity.py` 和 T24：检查半步宏观量、源项矩、x/y 正入射与单一 45° 模态的有限窗响应、负强度拒绝，以及等价的旧宽度／预计算稀疏剖面的 AA 存储逐位一致；V17 稀疏区域修改另运行 `lbm3d_sparse_sponge_contract`、`T62_sparse_sponge.py` 与 `T61_side_far_field_sphere.py --sparse-sponge`，检查重叠限幅、仅受影响格点存储、分层读写、1／2／4 rank 前处理写包，并对六面重叠缓冲做 0／1／2／10 步 × 1／2／4 卡整场一致性检查。单探针反射比只验证候选吸收趋势，不能代替频率相关反射率、球体后期载荷及出口距离敏感性验收。
 
+   V17 案例包的开放面组合修改另运行 `T66_periodic_x_side_sponge.py`，检查 x 周期、y/z 开放远场与仅侧面缓冲的四层写包、1／2／4 rank 短程全场逐位一致及生产入口启动。
+
    V10 案例包、层间路由或 `FixedHierarchyDriver` 修改另用 `T27_fixed_refinement.py` 检查两层、`T28_four_level.py --structural-only` 检查四层 0／1／2／10／100 步的 1／2／4 卡逐字节一致和守恒，`T28_four_level.py --thin-only` 检查极薄补丁的结构正确性，`T30_four_level_physics.py` 对全细参考检查四层 64³ 的密度／速度、正性和复合守恒；`T29_four_level_resolution.py` 记录 16³→32³ 收敛趋势，T29/T30 相对比较使用同一构建的二进制。T28 完整模式另记录每级面／棱／角的全细对照；16³ 四层 TGV 的密度物理门槛失败须保留在记录中，不把结构与位级通过写成该分辨率的物理精度通过。相邻层固定 2:1，每级子区距父边界至少两父格；V13/V14 Surfel 支撑须留在最细有效区内。不设统一最小层厚度，物理 patch 宽度按界面位置和载荷收敛确定。
 
    V13/V14 稀疏层级或 Surfel 流体记录修改另用 `T33_sparse_sphere.py` 检查分布式案例包、映射与固体体积，用 `T34_sparse_sphere_bits.py` 检查 0／1／2／10 粗步 × 1／2／4 rank 的整场 19 分量逐位一致。改动稀疏层间半步／整步时序时，另用 `T31_sparse_diagonal_gap.py` 检查一格虚拟缺口的对角方向到达时间、复合质量和 1／2／4 rank 全场逐位一致。`T35_re250_sparse.py` 与 `T36_near_wall.py` 分别记录载荷和近壁速度，属于 Re=250 物理诊断，短程结果不等于物理验收。
