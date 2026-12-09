@@ -1,5 +1,9 @@
 #include "SpongePackage.H"
 
+#include <SpongeLayout.H>
+
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_VisMF.H>
 
 namespace lbm3d {
