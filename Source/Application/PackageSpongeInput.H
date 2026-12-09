@@ -9,12 +9,12 @@ namespace lbm3d {
 
 struct PackageRunInput {
   SolverParameters solver;
-  SpongeStrengths legacy_sponge_strengths;
+  LegacySpongeStrengths legacy_sponge_strengths;
 };
 
 PackageRunInput ReadPackageRunInput(SpongeInputMode sponge_mode);
 void PrintSpongeRunConfiguration(LoadedCasePackage const& package,
-                                 SpongeStrengths const& legacy_strengths,
+                                 LegacySpongeStrengths const& legacy_strengths,
                                  SpongeInputMode sponge_mode);
 
 } // namespace lbm3d

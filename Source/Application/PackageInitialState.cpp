@@ -14,7 +14,7 @@ namespace lbm3d {
 
 CaseDefinition MakePackageCaseDefinition(
     LoadedCasePackage const& package, std::string const& directory, int level,
-    GridLayout const& layout, SpongeStrengths const& legacy_strengths) {
+    GridLayout const& layout, LegacySpongeStrengths const& legacy_strengths) {
   CaseDefinition definition;
   definition.boundary = package.boundary;
   if (level == 0) {

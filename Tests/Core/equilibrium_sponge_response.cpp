@@ -196,9 +196,9 @@ lbm3d::CaseDefinition OutgoingWaveCase(int sponge_width_cells,
   return definition;
 }
 
-lbm3d::CaseDefinition LegacyWaveCase(TestMesh const& mesh,
-                                     lbm3d::CaseDefinition definition,
-                                     lbm3d::SpongeStrengths const& strengths) {
+lbm3d::CaseDefinition
+LegacyWaveCase(TestMesh const& mesh, lbm3d::CaseDefinition definition,
+               lbm3d::LegacySpongeStrengths const& strengths) {
   definition.sponge_strength = lbm3d::MakeLegacySpongeField(
       mesh.layout, mesh.geometry, definition.boundary, strengths);
   definition.boundary.inlet_sponge_width_cells = 0;

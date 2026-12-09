@@ -34,7 +34,7 @@ PackageRunInput ReadPackageRunInput(SpongeInputMode sponge_mode) {
 }
 
 void PrintSpongeRunConfiguration(LoadedCasePackage const& package,
-                                 SpongeStrengths const& legacy_strengths,
+                                 LegacySpongeStrengths const& legacy_strengths,
                                  SpongeInputMode sponge_mode) {
   if (sponge_mode == SpongeInputMode::Precomputed) {
     amrex::Print() << " sponge_mode=precomputed sparse_cells="

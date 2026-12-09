@@ -12,13 +12,13 @@ namespace lbm3d {
 
 struct BoundaryConditions;
 struct GridLayout;
-struct SpongeStrengths;
+struct LegacySpongeStrengths;
 
 // Adapt historical x-width inputs to the core's sparse coefficient field.
 std::shared_ptr<amrex::MultiFab const>
 MakeLegacySpongeField(GridLayout const& layout, amrex::Geometry const& geometry,
                       BoundaryConditions const& boundary,
-                      SpongeStrengths const& strengths);
+                      LegacySpongeStrengths const& strengths);
 
 } // namespace lbm3d
 

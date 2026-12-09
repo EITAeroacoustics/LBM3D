@@ -19,7 +19,7 @@ namespace lbm3d {
 std::shared_ptr<amrex::MultiFab const>
 MakeLegacySpongeField(GridLayout const& layout, amrex::Geometry const& geometry,
                       BoundaryConditions const& boundary,
-                      SpongeStrengths const& strengths) {
+                      LegacySpongeStrengths const& strengths) {
   amrex::Box const domain = geometry.Domain();
   int const inlet_width = boundary.inlet_sponge_width_cells;
   int const outlet_width = boundary.outlet_sponge_width_cells;

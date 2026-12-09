@@ -49,7 +49,7 @@ struct SpongeFixture {
 
 SpongeFixture MakeSponge(lbm3d::LBM3D const& coarse,
                          lbm3d::BoundaryConditions const& boundary,
-                         lbm3d::SpongeStrengths strengths) {
+                         lbm3d::LegacySpongeStrengths strengths) {
   SpongeFixture sponge;
   auto const domain = coarse.DomainGeometry().Domain();
   sponge.profile.lo_x = domain.smallEnd(0);
@@ -87,7 +87,7 @@ Four FluidTotals(
 
 Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
                           lbm3d::BoundaryConditions const& boundary,
-                          lbm3d::SpongeStrengths strengths) {
+                          lbm3d::LegacySpongeStrengths strengths) {
   if (boundary.lo[0] != lbm3d::BoundaryCondition::VelocityInlet) {
     return {};
   }
@@ -162,7 +162,7 @@ Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
 
 Four SpongeNetChange(lbm3d::LBM3D const& coarse,
                      lbm3d::BoundaryConditions const& boundary,
-                     lbm3d::SpongeStrengths strengths) {
+                     lbm3d::LegacySpongeStrengths strengths) {
   if (boundary.lo[0] != lbm3d::BoundaryCondition::VelocityInlet) {
     return {};
   }
@@ -300,7 +300,7 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::SolverParameters parameters(nu);
     parameters.max_step = steps;
-    lbm3d::SpongeStrengths const sponge_strengths{};
+    lbm3d::LegacySpongeStrengths const sponge_strengths{};
 
     std::vector<lbm3d::CaseDefinition> definitions;
     std::vector<amrex::Geometry> geometries;
