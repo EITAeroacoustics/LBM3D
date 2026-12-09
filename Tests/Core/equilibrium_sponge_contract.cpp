@@ -15,6 +15,8 @@ int main() {
   lbm3d::EquilibriumSponge sponge;
   sponge.reference_density = 1.0;
   sponge.reference_ux = 0.02;
+  sponge.reference_uy = -0.03;
+  sponge.reference_uz = 0.04;
   auto close = [](double actual, double expected) {
     return std::abs(actual - expected) < 1.e-13;
   };
@@ -37,7 +39,13 @@ int main() {
                 raw.rho + half * sponge.reference_density) &&
           close((1.0 + half) * corrected.rho * corrected.ux,
                 raw.rho * raw.ux +
-                    half * sponge.reference_density * sponge.reference_ux);
+                    half * sponge.reference_density * sponge.reference_ux) &&
+          close((1.0 + half) * corrected.rho * corrected.uy,
+                raw.rho * raw.uy +
+                    half * sponge.reference_density * sponge.reference_uy) &&
+          close((1.0 + half) * corrected.rho * corrected.uz,
+                raw.rho * raw.uz +
+                    half * sponge.reference_density * sponge.reference_uz);
   double source_mass = 0.0;
   double source_mx = 0.0;
   double source_my = 0.0;
@@ -61,8 +69,12 @@ int main() {
           close(source_mx,
                 strength * (sponge.reference_density * sponge.reference_ux -
                             corrected.rho * corrected.ux)) &&
-          close(source_my, -strength * corrected.rho * corrected.uy) &&
-          close(source_mz, -strength * corrected.rho * corrected.uz);
+          close(source_my,
+                strength * (sponge.reference_density * sponge.reference_uy -
+                            corrected.rho * corrected.uy)) &&
+          close(source_mz,
+                strength * (sponge.reference_density * sponge.reference_uz -
+                            corrected.rho * corrected.uz));
   if (!valid) {
     std::cerr
         << "Type II sponge profile or equilibrium-source moments failed\n";

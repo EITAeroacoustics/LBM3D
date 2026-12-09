@@ -26,7 +26,7 @@ struct EquilibriumSponge {
   amrex::Real reference_uy = 0.0;
   amrex::Real reference_uz = 0.0;
 
-  // Eq. (26) with n=m=1/2, solved for rho* and rho*u*.
+  // Eq. (26) with n=m=1/2, solved for collision-time rho* and rho*u*.
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Moments
   CorrectedMoments(Moments raw, amrex::Real strength) const noexcept {
     amrex::Real const half = 0.5 * strength;

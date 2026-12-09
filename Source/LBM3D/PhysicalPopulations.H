@@ -43,6 +43,9 @@ public:
     }
   }
 
+  // Moments of stored f_q, with the Guo half-force correction. A Type II
+  // sponge forms rho*, u* transiently during collision; those corrected
+  // moments have no separate stored field and are not returned here.
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
   MomentsFrom(amrex::Real const* values) const noexcept {
     return ApplyHalfForce(ComputeMoments(values, m_cx, m_cy, m_cz),
