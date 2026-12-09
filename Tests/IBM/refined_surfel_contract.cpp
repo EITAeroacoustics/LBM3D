@@ -11,6 +11,7 @@
 #include <SurfelData.H>
 #include <Collision.H>
 #include <EquilibriumSponge.H>
+#include <LegacySpongeProfile.H>
 
 #include "../Core/RefinementFieldStream.H"
 

@@ -2,6 +2,8 @@
 
 方管沿 y 周期，x、z 四壁为半格无滑移回弹，并施加恒定 y 向体积力。前处理案例定义把 `duct.force_y` 写入 `PreprocessCase::uniform_body_force.y`，初始速度为零；通用求解器使用 Guo 力项及半步动量修正。
 
+下述 2026-12-02 解析剖面验收来自二阶平衡态构建；当前三阶平衡态须重新运行该物理判据。
+
 ```sh
 build-preprocess-cpu/lbm3d_preprocess Benchmarks/SquareDuct/inputs_duct_32 \
   case.kind=square_duct package.path=/tmp/duct-case

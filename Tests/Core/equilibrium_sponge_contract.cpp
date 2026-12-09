@@ -1,4 +1,5 @@
 #include <EquilibriumSponge.H>
+#include <LegacySpongeProfile.H>
 
 #include <cmath>
 #include <iostream>

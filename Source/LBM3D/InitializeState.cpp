@@ -2,6 +2,7 @@
 #include "AAWorkPlan.H"
 #include "HaloExchange.H"
 #include "InitialStateWriter.H"
+#include "LegacySpongeProfile.H"
 #include "OpenBoundary.H"
 #include "PhysicalPopulationValidation.H"
 #include "PhysicalPopulations.H"

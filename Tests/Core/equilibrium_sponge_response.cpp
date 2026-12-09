@@ -3,6 +3,7 @@
 #include <CaseData.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <LegacySpongeProfile.H>
 #include <PhysicalPopulations.H>
 #include <SpongeData.H>
 
