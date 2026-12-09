@@ -1,0 +1,116 @@
+{
+  "status": "diagnostic_only",
+  "method": "45-degree Gaussian acoustic packet; transverse Fourier mode 2, x-characteristic; subtract the same mode from a doubled periodic-x reference before taking the returned peak",
+  "mesh_open": [
+    64,
+    64,
+    8
+  ],
+  "mesh_periodic_reference": [
+    128,
+    64,
+    8
+  ],
+  "probe_x": 40,
+  "incident_steps": [
+    5,
+    45
+  ],
+  "returned_steps": [
+    50,
+    160
+  ],
+  "outlet_sponge_width_cells": 16,
+  "units": "dimensionless",
+  "binary_sha256": "fc11dfebf387d7f6bea83990583b2f42afd40a80c56e60ccf31cefba147c0309",
+  "source_sha256": "e60f92f2407172d61b6d7219856502b48d4ee2e5b9b5f354cddde6cab562d36c",
+  "input_sha256": "9399550913c58b987aa17e282c1dbb4fd52d88bc6aa0ac998d4894c3e9198a9f",
+  "runs": [
+    {
+      "angle_deg": 45,
+      "transverse_mode": 2,
+      "sponge_maximum": 0.15,
+      "open_incident": 0.000890068926,
+      "sponge_incident": 0.0008900688512,
+      "open_incident_step": 12,
+      "sponge_incident_step": 12,
+      "open_reflected": 0.0004210608474,
+      "sponge_reflected": 8.827690283e-05,
+      "open_reflected_step": 121,
+      "sponge_reflected_step": 99,
+      "open_ratio": 0.4730654392,
+      "sponge_ratio": 0.09917985863,
+      "ranks": 1,
+      "attenuation_factor": 4.769773275890784
+    },
+    {
+      "angle_deg": 45,
+      "transverse_mode": 2,
+      "sponge_maximum": 0.3,
+      "open_incident": 0.000890068926,
+      "sponge_incident": 0.0008900687757,
+      "open_incident_step": 12,
+      "sponge_incident_step": 12,
+      "open_reflected": 0.0004210608474,
+      "sponge_reflected": 0.0001094570019,
+      "open_reflected_step": 121,
+      "sponge_reflected_step": 96,
+      "open_ratio": 0.4730654392,
+      "sponge_ratio": 0.1229758923,
+      "ranks": 1,
+      "attenuation_factor": 3.8468144475500585
+    },
+    {
+      "angle_deg": 45,
+      "transverse_mode": 2,
+      "sponge_maximum": 0.5,
+      "open_incident": 0.000890068926,
+      "sponge_incident": 0.0008900686755,
+      "open_incident_step": 12,
+      "sponge_incident_step": 12,
+      "open_reflected": 0.0004210608474,
+      "sponge_reflected": 0.000120357047,
+      "open_reflected_step": 121,
+      "sponge_reflected_step": 94,
+      "open_ratio": 0.4730654392,
+      "sponge_ratio": 0.1352222029,
+      "ranks": 1,
+      "attenuation_factor": 3.4984302063903145
+    },
+    {
+      "angle_deg": 45,
+      "transverse_mode": 2,
+      "sponge_maximum": 0.3,
+      "open_incident": 0.000890068926,
+      "sponge_incident": 0.0008900687757,
+      "open_incident_step": 12,
+      "sponge_incident_step": 12,
+      "open_reflected": 0.0004210608474,
+      "sponge_reflected": 0.0001094570019,
+      "open_reflected_step": 121,
+      "sponge_reflected_step": 96,
+      "open_ratio": 0.4730654392,
+      "sponge_ratio": 0.1229758923,
+      "ranks": 2,
+      "attenuation_factor": 3.8468144475500585
+    },
+    {
+      "angle_deg": 45,
+      "transverse_mode": 2,
+      "sponge_maximum": 0.3,
+      "open_incident": 0.000890068926,
+      "sponge_incident": 0.0008900687757,
+      "open_incident_step": 12,
+      "sponge_incident_step": 12,
+      "open_reflected": 0.0004210608474,
+      "sponge_reflected": 0.0001094570019,
+      "open_reflected_step": 121,
+      "sponge_reflected_step": 96,
+      "open_ratio": 0.4730654392,
+      "sponge_ratio": 0.1229758923,
+      "ranks": 4,
+      "attenuation_factor": 3.8468144475500585
+    }
+  ],
+  "limitations": "One transverse mode and finite time window; this is not a frequency-resolved or multi-angle reflection coefficient and does not validate sphere loads."
+}
