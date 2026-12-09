@@ -26,7 +26,9 @@ struct CaseDefinition {
   // Static finite nonnegative FP64 coefficients on affected cells of this
   // solver level; absent elsewhere. Supply the field on every MPI rank,
   // including ranks with no local sponge cells. Use a device-accessible
-  // Arena. The reference state comes from boundary.
+  // Arena. The solver retains this shared field; callers must not change its
+  // coefficients while the solver exists. The reference state comes from
+  // boundary.
   std::shared_ptr<amrex::MultiFab const> sponge_strength;
 };
 
