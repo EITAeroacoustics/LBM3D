@@ -29,10 +29,12 @@ constexpr amrex::Real wave_number = 0.1963495408493620774; // 2*pi*2/64
 constexpr int probe_x = 40;
 constexpr int default_sponge_width_cells = 16;
 constexpr int reflected_start_step = 50;
-constexpr int last_step = 160;
+constexpr int default_last_step = 160;
+constexpr int maximum_last_step = 220;
 
 TestMesh PeriodicReferenceMesh() {
-  // The pulse cannot wrap around this doubled x domain within last_step.
+  // Even at the maximum observation step, the periodic right-going pulse
+  // cannot wrap around this doubled x domain and reach the probe again.
   amrex::Box domain(amrex::IntVect(0, 0, 0), amrex::IntVect(127, 63, 7));
   std::array<amrex::Real, 3> lo{0.0, 0.0, 0.0};
   std::array<amrex::Real, 3> hi{128.0, 64.0, 8.0};
@@ -180,7 +182,7 @@ struct WaveMeasurements {
   int reflected_step = 0;
 };
 
-void Record(int step, WaveMode mode, WaveMode reference,
+void Record(int step, WaveMode mode, WaveMode reference, int final_step,
             WaveMeasurements& measurements) {
   amrex::Real const incident = mode.RightAmplitude();
   amrex::Real const reflected = mode.LeftDifference(reference);
@@ -188,16 +190,32 @@ void Record(int step, WaveMode mode, WaveMode reference,
     measurements.incident = incident;
     measurements.incident_step = step;
   }
-  if (step >= reflected_start_step && step <= last_step) {
+  if (step >= reflected_start_step && step <= final_step) {
     measurements.returned_square_sum += reflected * reflected;
     if (reflected > measurements.reflected) {
       measurements.reflected = reflected;
       measurements.reflected_step = step;
     }
   }
-  if (step == last_step) {
+  if (step == final_step) {
     measurements.final_reflected = reflected;
   }
+}
+
+void PrintWaveSample(int step, WaveMode reference, WaveMode open,
+                     WaveMode sponge) {
+  amrex::Print() << "SPONGE_OBLIQUE_SAMPLE step=" << step
+                 << " open_right_cos=" << open.right_cosine
+                 << " open_right_sin=" << open.right_sine
+                 << " sponge_right_cos=" << sponge.right_cosine
+                 << " sponge_right_sin=" << sponge.right_sine
+                 << " open_left_cos="
+                 << open.left_cosine - reference.left_cosine
+                 << " open_left_sin=" << open.left_sine - reference.left_sine
+                 << " sponge_left_cos="
+                 << sponge.left_cosine - reference.left_cosine
+                 << " sponge_left_sin="
+                 << sponge.left_sine - reference.left_sine << '\n';
 }
 
 } // namespace
@@ -216,16 +234,21 @@ int main(int argc, char* argv[]) {
     amrex::Real sponge_maximum = 0.3;
     int sponge_width_cells = default_sponge_width_cells;
     int transverse_mode = 2;
+    int last_step = default_last_step;
+    bool record_wave = false;
     amrex::ParmParse test_pp("test");
     test_pp.query("sponge_maximum", sponge_maximum);
     test_pp.query("sponge_width_cells", sponge_width_cells);
     test_pp.query("transverse_mode", transverse_mode);
+    test_pp.query("last_step", last_step);
+    test_pp.query("record_wave", record_wave);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(sponge_maximum) && sponge_maximum > 0.0 &&
             sponge_width_cells > 0 && sponge_width_cells <= 16 &&
-            transverse_mode >= 0 && transverse_mode <= 2,
+            transverse_mode >= 0 && transverse_mode <= 2 &&
+            (last_step == default_last_step || last_step == maximum_last_step),
         "Oblique wave fixture needs a positive sponge maximum, a width "
-        "from 1 to 16 cells and transverse mode 0, 1 or 2.");
+        "from 1 to 16 cells, transverse mode 0, 1 or 2, and 160 or 220 steps.");
     auto const reference_mesh = PeriodicReferenceMesh();
     lbm3d::LBM3D reference(0.02, WaveCase(false, transverse_mode),
                            reference_mesh.geometry, reference_mesh.layout);
@@ -241,11 +264,16 @@ int main(int argc, char* argv[]) {
     sponge.InitData();
     WaveMeasurements open_measurements;
     WaveMeasurements sponge_measurements;
+    if (record_wave) {
+      PrintWaveSample(0, ProbeMode(reference, transverse_mode),
+                      ProbeMode(open, transverse_mode),
+                      ProbeMode(sponge, transverse_mode));
+    }
     for (int step = 1; step <= last_step; ++step) {
       reference.AdvanceOneStep();
       open.AdvanceOneStep();
       sponge.AdvanceOneStep();
-      if (step >= 5) {
+      if (step >= 5 || record_wave) {
         WaveMode const reference_mode = ProbeMode(reference, transverse_mode);
         WaveMode const open_mode = ProbeMode(open, transverse_mode);
         WaveMode const sponge_mode = ProbeMode(sponge, transverse_mode);
@@ -255,8 +283,14 @@ int main(int argc, char* argv[]) {
               "The periodic reference must match the open run before a "
               "boundary signal can reach the probe.");
         }
-        Record(step, open_mode, reference_mode, open_measurements);
-        Record(step, sponge_mode, reference_mode, sponge_measurements);
+        if (record_wave) {
+          PrintWaveSample(step, reference_mode, open_mode, sponge_mode);
+        }
+        if (step >= 5) {
+          Record(step, open_mode, reference_mode, last_step, open_measurements);
+          Record(step, sponge_mode, reference_mode, last_step,
+                 sponge_measurements);
+        }
       }
     }
     amrex::Real const open_ratio =
