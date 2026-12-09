@@ -18,7 +18,7 @@
 
 2026-12-10 生产构建复核使用源码提交 `93f0310`、AMReX 26.11 和 V100 `sm_70`，设置 Release `-O3 -DNDEBUG`、`LBM_DISTRIBUTION_FP32=ON`、`LBM_ENABLE_TEST_HOOKS=OFF`。安装包外部案例的 5 项测试全部通过；生产程序读取 T62 生成的 V17 六面包（7,552 个受影响格点），完成一步推进。该检查覆盖发布配置的构建、链接和短程启动，不代表声学反射率或球体载荷验收。
 
-`T64_sponge_wave_sensitivity.py` 调用 GPU 验证目标 `lbm3d_equilibrium_sponge_response`，测量正入射声脉冲在 8／12／16 格缓冲厚度、2／4 格脉冲宽度和 `u_x=0／0.05` 背景流下的返回特征量；最大强度依次为 0／0.15／0.3。全部工况执行原有逐级十倍反射降低断言，并检查旧宽度与等价稀疏强度场的 AA 存储逐位一致；默认工况和 16 格、2 格脉冲、`u_x=0.05` 另做 1／2／4 rank 检查。运行方法：
+`T64_sponge_wave_sensitivity.py` 调用 GPU 验证目标 `lbm3d_equilibrium_sponge_response`，测量正入射声脉冲在 8／12／16 格缓冲厚度、2／4 格脉冲宽度和 `u_x=0／0.05` 背景流下的返回特征量；最大强度依次为 0／0.15／0.3。全部工况执行原有逐级十倍反射降低断言，并检查旧宽度与等价稀疏强度场，以及稀疏强度场与全域零填充强度场的 AA 存储逐位一致；默认工况和 16 格、2 格脉冲、`u_x=0.05` 另做 1／2／4 rank 检查。运行方法：
 
 ```sh
 python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \

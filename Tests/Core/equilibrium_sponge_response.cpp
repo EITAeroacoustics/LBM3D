@@ -206,6 +206,31 @@ lbm3d::CaseDefinition LegacyWaveCase(TestMesh const& mesh,
   return definition;
 }
 
+lbm3d::LegacySpongeProfile WaveSpongeProfile(amrex::Box const& domain,
+                                             int width,
+                                             amrex::Real maximum_strength) {
+  lbm3d::LegacySpongeProfile profile;
+  profile.lo_x = domain.smallEnd(0);
+  profile.hi_x = domain.bigEnd(0);
+  profile.inlet_width = width;
+  profile.outlet_width = width;
+  profile.inlet_strength = maximum_strength;
+  profile.outlet_strength = maximum_strength;
+  return profile;
+}
+
+void FillWaveSpongeField(amrex::MultiFab& field,
+                         lbm3d::LegacySpongeProfile const& profile) {
+  for (amrex::MFIter mfi(field, false); mfi.isValid(); ++mfi) {
+    auto const values = field[mfi].array();
+    amrex::ParallelFor(mfi.validbox(),
+                       [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                         values(i, j, k, 0) = profile.Strength(i);
+                       });
+  }
+  amrex::Gpu::streamSynchronize();
+}
+
 std::shared_ptr<amrex::MultiFab const>
 PrecomputedWaveSponge(TestMesh const& mesh, int sponge_width_cells,
                       amrex::Real maximum_strength) {
@@ -228,21 +253,19 @@ PrecomputedWaveSponge(TestMesh const& mesh, int sponge_width_cells,
   }
   auto field = std::make_shared<amrex::MultiFab>(
       layout.boxes, amrex::DistributionMapping(owners), 1, 0);
-  lbm3d::LegacySpongeProfile profile;
-  profile.lo_x = domain.smallEnd(0);
-  profile.hi_x = domain.bigEnd(0);
-  profile.inlet_width = sponge_width_cells;
-  profile.outlet_width = sponge_width_cells;
-  profile.inlet_strength = maximum_strength;
-  profile.outlet_strength = maximum_strength;
-  for (amrex::MFIter mfi(*field, false); mfi.isValid(); ++mfi) {
-    auto const values = (*field)[mfi].array();
-    amrex::ParallelFor(mfi.validbox(),
-                       [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-                         values(i, j, k, 0) = profile.Strength(i);
-                       });
-  }
-  amrex::Gpu::streamSynchronize();
+  FillWaveSpongeField(
+      *field, WaveSpongeProfile(domain, sponge_width_cells, maximum_strength));
+  return field;
+}
+
+std::shared_ptr<amrex::MultiFab const>
+DenseWaveSponge(TestMesh const& mesh, int sponge_width_cells,
+                amrex::Real maximum_strength) {
+  auto field = std::make_shared<amrex::MultiFab>(mesh.layout.boxes,
+                                                 mesh.layout.mapping, 1, 0);
+  FillWaveSpongeField(*field,
+                      WaveSpongeProfile(mesh.geometry.Domain(),
+                                        sponge_width_cells, maximum_strength));
   return field;
 }
 
@@ -409,6 +432,14 @@ int main(int argc, char* argv[]) {
     lbm3d::LBM3D precomputed(0.02, std::move(precomputed_case), mesh.geometry,
                              mesh.layout);
     precomputed.InitData();
+    auto dense_case =
+        OutgoingWaveCase(sponge_width_cells, pulse_width_cells, background_ux);
+    dense_case.boundary.inlet_sponge_width_cells = 0;
+    dense_case.boundary.outlet_sponge_width_cells = 0;
+    dense_case.sponge_strength =
+        DenseWaveSponge(mesh, sponge_width_cells, wave_strengths[1]);
+    lbm3d::LBM3D dense(0.02, std::move(dense_case), mesh.geometry, mesh.layout);
+    dense.InitData();
     std::array<amrex::Real, 3> incident_max{};
     std::array<amrex::Real, 3> reflected_max{};
     std::array<std::array<WaveAmplitudes, reflected_end_step + 1>, 3> samples{};
@@ -417,6 +448,7 @@ int main(int argc, char* argv[]) {
       incident_max[index] = std::abs(samples[index][0].right);
     }
     amrex::Long route_mismatches = 0;
+    amrex::Long dense_mismatches = 0;
     // The two windows bracket passage at x=40 and the return from x=63 for
     // the tested background speeds. A narrow pulse excites more frequencies.
     for (int step = 1; step <= reflected_end_step; ++step) {
@@ -424,9 +456,11 @@ int main(int argc, char* argv[]) {
         wave->AdvanceOneStep();
       }
       precomputed.AdvanceOneStep();
+      dense.AdvanceOneStep();
       if (step == 1 || step == 2 || step == 10 || step == 109 ||
           step == reflected_end_step) {
         route_mismatches += StoredMismatchCount(*waves[1], precomputed);
+        dense_mismatches += StoredMismatchCount(precomputed, dense);
       }
       if (step <= incident_end_step || step >= reflected_start_step) {
         for (int index = 0; index < 3; ++index) {
@@ -468,6 +502,12 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         route_mismatches == 0,
         "The precomputed sparse field and equivalent legacy x profile must "
+        "produce bitwise-identical finite AA distributions.");
+    amrex::Print() << "SPONGE_DENSE_EQUIVALENCE steps=1,2,10,109,110"
+                   << " mismatched_populations=" << dense_mismatches << '\n';
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        dense_mismatches == 0,
+        "Sparse and dense sponge layouts with identical coefficients must "
         "produce bitwise-identical finite AA distributions.");
     constexpr amrex::Real minimum_reduction = 10.0;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

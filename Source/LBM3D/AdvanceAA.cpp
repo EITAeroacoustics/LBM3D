@@ -28,6 +28,14 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
             int const* cz, amrex::GpuArray<int, d3q19::ndir> const& opposite,
             amrex::GpuArray<Real, 3> const& force_impulse,
             EquilibriumSponge const& sponge, Real strength) noexcept {
+  if constexpr (Sponge) {
+    if (strength == 0.0) {
+      // Match the regular collision arithmetic on zero-valued patches.
+      AdvanceCell<Even, Forced, false>(state, i, j, k, tau, weights, cx, cy, cz,
+                                       opposite, force_impulse, sponge, 0.0);
+      return;
+    }
+  }
   Real incoming[d3q19::ndir];
   for (int q = 0; q < d3q19::ndir; ++q) {
     if constexpr (Even) {
@@ -48,10 +56,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
     moments = ApplyHalfForce(moments, force_impulse);
   }
   if constexpr (Sponge) {
-    // Preserve the no-sponge arithmetic exactly for zero-valued sparse cells.
-    if (strength != 0.0) {
-      moments = sponge.CorrectedMoments(moments, strength);
-    }
+    moments = sponge.CorrectedMoments(moments, strength);
   }
   // All 19 reads finish before any write. Even reversal permutes local slots;
   // odd target A[q, x+c_q] was read by this cell as incoming[opposite[q]].
@@ -61,10 +66,8 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
         PostCollisionPopulation<Forced>(incoming[q], weights[q], cx[q], cy[q],
                                         cz[q], moments, tau, force_impulse);
     if constexpr (Sponge) {
-      if (strength != 0.0) {
-        post_collision += sponge.SourcePopulation(weights[q], cx[q], cy[q],
-                                                  cz[q], moments, strength);
-      }
+      post_collision += sponge.SourcePopulation(weights[q], cx[q], cy[q], cz[q],
+                                                moments, strength);
     }
     Population const outgoing = EncodePopulation(post_collision, weights[q]);
     if constexpr (Even) {
