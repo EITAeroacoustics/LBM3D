@@ -8,12 +8,14 @@
 #include <AMReX.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 #include <AMReX_MultiFab.H>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 namespace {
@@ -81,6 +83,17 @@ int main(int argc, char* argv[]) {
         mesh.geometry.Domain().length(1) == 64 && mesh.geometry.isPeriodic(0) &&
             !mesh.geometry.isPeriodic(1) && mesh.geometry.isPeriodic(2),
         "Far-field response test requires a 64-cell y-open domain.");
+    int invalid_sponge = 0;
+    amrex::ParmParse("test").query("invalid_sponge", invalid_sponge);
+    if (invalid_sponge != 0) {
+      auto strength = std::make_shared<amrex::MultiFab>(
+          mesh.layout.boxes, mesh.layout.mapping, 1, 0);
+      strength->setVal(-0.1);
+      lbm3d::LBM3D rejected(0.02, MatchedSpongeCase(std::move(strength)),
+                            mesh.geometry, mesh.layout);
+      rejected.InitData();
+      throw std::runtime_error("Negative sponge strength was accepted.");
+    }
     lbm3d::LBM3D open(0.02, PulseCase(true), mesh.geometry, mesh.layout);
     lbm3d::LBM3D wall(0.02, PulseCase(false), mesh.geometry, mesh.layout);
     open.InitData();

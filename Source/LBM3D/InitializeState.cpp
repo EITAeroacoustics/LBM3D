@@ -12,6 +12,8 @@
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
+#include <AMReX_Math.H>
+#include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
 #include <AMReX_Print.H>
@@ -66,6 +68,22 @@ BuildLegacySpongeStrength(DistributionFab const& distribution,
   }
   Gpu::streamSynchronize();
   return field;
+}
+
+void ValidateSpongeStrength(MultiFab const& strength) {
+  auto const values = strength.const_arrays();
+  Long invalid_cells = ParReduce(
+      TypeList<ReduceOpSum>{}, TypeList<Long>{}, strength, IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> GpuTuple<Long> {
+        Real const value = values[box](i, j, k, 0);
+        return {Math::isfinite(value) && value >= 0.0 ? Long(0) : Long(1)};
+      });
+  ParallelDescriptor::ReduceLongSum(invalid_cells);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      invalid_cells == 0,
+      "Sponge strength field contains nonfinite or negative coefficients; "
+      "regenerate the case package or correct CaseDefinition.sponge_strength.");
 }
 
 } // namespace
@@ -145,6 +163,9 @@ void LBM3D::InitData() {
   if (!m_sponge_strength) {
     m_sponge_strength = BuildLegacySpongeStrength(m_distribution, m_geometry,
                                                   m_equilibrium_sponge);
+  }
+  if (m_sponge_strength) {
+    ValidateSpongeStrength(*m_sponge_strength);
   }
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
   // The distribution owns its box layout; exchange plans keep derived tags.

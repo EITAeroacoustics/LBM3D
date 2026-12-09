@@ -88,10 +88,12 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   if (m_sponge_strength) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->nComp() == 1 && m_sponge_strength->nGrow() == 0 &&
+            !m_sponge_strength->boxArray().empty() &&
+            m_sponge_strength->boxArray().isDisjoint() &&
             m_boundary.inlet_sponge_width_cells == 0 &&
             m_boundary.outlet_sponge_width_cells == 0,
-        "A precomputed sponge field needs one valid-cell coefficient and "
-        "cannot be combined with inlet/outlet sponge widths.");
+        "A precomputed sponge field needs nonempty disjoint boxes, one "
+        "valid-cell coefficient and no inlet/outlet sponge widths.");
   }
   auto const cell_size = m_geometry.CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

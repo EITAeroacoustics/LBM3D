@@ -130,7 +130,7 @@ L0 缓冲层参考 [Xu 与 Sagaut 的 Type II 吸收项，式 (24)～(26)](https
 
 缓冲格点在 BGK 碰撞外逐方向计算远场与局部平衡态之差。V17 案例包可定义六个贴计算域外边界的矩形缓冲层，各面分别设置 L0 厚度和最大强度。前处理按 L0 格点计算 `β(x)=min(sqrt(sum_r β_r(x)^2), max_{r:x∈r} β_max,r)`，并只在受影响格点保存一分量 FP64 稀疏强度场 `SpongeStrength`。所有区域共用入口速度与出口密度给出的远场参考态。每个面的强度从内缘向外边界按二次剖面增加。求解器按稀疏块与普通格点预先拆分 AA 任务，普通格点仍执行无吸收项的碰撞内核；强度场不参与 MPI halo 交换。V17 的缓冲强度由案例包确定，运行输入不再设置 `lbm3d.*sponge_strength`。V16 使用旧的全局封顶规则，须重新前处理为 V17。这增加受影响格点和任务计划的常驻内存，实际计算收益仍需纯推进计时确认。
 
-直接调用核心时，`LBM3D(nu, definition, geometry, layout, {0.15, 0.30})` 分别指定旧式入口、出口最大强度；通过 `Driver` 调用时使用 `SolverParameters.sponge_strengths`。旧式宽度路径在初始化时也构造稀疏强度场，碰撞时不再逐格判定 x 位置。V17 则由 `CaseDefinition::sponge_strength` 传入案例包中的稀疏场，L0 使用该场，细层不重复应用。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，海绵参考密度和速度分别取 `CaseDefinition::boundary.outlet_density` 与 `inlet_velocity`，与 x 轴是否开放无关。
+直接调用核心时，`LBM3D(nu, definition, geometry, layout, {0.15, 0.30})` 分别指定旧式入口、出口最大强度；通过 `Driver` 调用时使用 `SolverParameters.sponge_strengths`。旧式宽度路径在初始化时也构造稀疏强度场，碰撞时不再逐格判定 x 位置。V17 则由 `CaseDefinition::sponge_strength` 传入案例包中的稀疏场，L0 使用该场，细层不重复应用。强度场须由互不重叠的块组成，单分量、无 ghost，系数有限且非负；初始化时统一检查一次。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，海绵参考密度和速度分别取 `CaseDefinition::boundary.outlet_density` 与 `inlet_velocity`，与 x 轴是否开放无关。
 
 验证构建显式运行 `lbm3d_equilibrium_sponge_contract` 检查剖面、半步修正和源项矩，运行 `lbm3d_equilibrium_sponge_response Tests/Core/inputs_equilibrium_sponge_response` 检查非均匀场响应与右行脉冲晚期探针，再用 T24 检查开边界的 AA／多 rank 一致性。单探针幅值只作反射趋势诊断，不作为球体物理验收。
 

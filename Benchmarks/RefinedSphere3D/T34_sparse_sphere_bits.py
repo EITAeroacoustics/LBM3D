@@ -1,4 +1,4 @@
-"""Check V13-V16 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
+"""Check supported sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ REFLECTED_VERSIONS = (
     "LBM3D_CASE_V13",
     "LBM3D_CASE_V14",
     "LBM3D_CASE_V15",
-    "LBM3D_CASE_V16",
     "LBM3D_CASE_V17",
 )
 SMALL_SPHERE_FLUID_VOLUME = 32766.389395316633
@@ -227,29 +226,8 @@ def main() -> None:
     if (
         version not in REFLECTED_VERSIONS
         or (
-            version in ("LBM3D_CASE_V15", "LBM3D_CASE_V16", "LBM3D_CASE_V17")
+            version in ("LBM3D_CASE_V15", "LBM3D_CASE_V17")
             and input_values(input_text, "sphere.side_far_field", int) != (1,)
-        )
-        or (
-            version == "LBM3D_CASE_V16"
-            and (
-                input_sponge_widths(input_text) != (0, 0)
-                or input_values(input_text, "sponge.region_count", int) != (2,)
-                or input_values(input_text, "sponge.maximum_combined_strength", float)
-                != (0.25,)
-                or input_values(input_text, "sponge.region0.lo", int) != (0, 0, 0)
-                or input_values(input_text, "sponge.region0.hi", int) != (3, 31, 31)
-                or input_values(input_text, "sponge.region0.normal_axis", int) != (0,)
-                or input_values(input_text, "sponge.region0.upper_side", int) != (0,)
-                or input_values(input_text, "sponge.region0.maximum_strength", float)
-                != (0.15,)
-                or input_values(input_text, "sponge.region1.lo", int) != (2, 0, 0)
-                or input_values(input_text, "sponge.region1.hi", int) != (5, 31, 31)
-                or input_values(input_text, "sponge.region1.normal_axis", int) != (0,)
-                or input_values(input_text, "sponge.region1.upper_side", int) != (1,)
-                or input_values(input_text, "sponge.region1.maximum_strength", float)
-                != (0.20,)
-            )
         )
         or (
             version == "LBM3D_CASE_V17"
@@ -269,7 +247,7 @@ def main() -> None:
             case_manifest is None
             and not (
                 reviewed_small_sphere_geometry(
-                    input_text, version in ("LBM3D_CASE_V16", "LBM3D_CASE_V17")
+                    input_text, version == "LBM3D_CASE_V17"
                 )
                 if args.small_sphere
                 else reviewed_sphere_geometry(input_text)

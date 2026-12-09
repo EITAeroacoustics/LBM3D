@@ -20,8 +20,8 @@ struct CaseDefinition {
   BoundaryConditions boundary;
   // Uniform physical force density. Zero means an unforced case.
   BodyForce uniform_body_force;
-  // One FP64 coefficient on each affected level-0 cell; absent elsewhere.
-  // The reference density and velocity come from boundary.
+  // Finite nonnegative FP64 coefficients on affected level-0 cells;
+  // absent elsewhere. The reference state comes from boundary.
   std::shared_ptr<amrex::MultiFab> sponge_strength;
 };
 
