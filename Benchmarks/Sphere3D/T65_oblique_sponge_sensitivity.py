@@ -32,6 +32,9 @@ RANK_COMPARISON = (
     "sponge_reflected",
     "open_ratio",
     "sponge_ratio",
+    "open_return_l2",
+    "sponge_return_l2",
+    "window_l2_ratio",
     "open_reflected_step",
     "sponge_reflected_step",
 )
@@ -127,7 +130,8 @@ def main() -> None:
         "method": (
             "45-degree Gaussian acoustic packet; transverse Fourier mode 2, "
             "x-characteristic; subtract the same mode from a doubled periodic-x "
-            "reference before taking the returned peak"
+            "reference before measuring the returned peak and the L2 amplitude "
+            "over steps 50-160"
         ),
         "mesh_open": [64, 64, 8],
         "mesh_periodic_reference": [128, 64, 8],
@@ -146,9 +150,9 @@ def main() -> None:
         "runs": runs,
         "limitations": (
             "One transverse mode and a finite return window ending at step 160; "
-            "the endpoint can retain a substantial signal. This is not a "
-            "frequency-resolved or multi-angle reflection coefficient and "
-            "does not validate sphere loads."
+            "the endpoint can retain a substantial signal. The window L2 ratio "
+            "is a single-probe amplitude comparison, not a frequency-resolved "
+            "or multi-angle reflection coefficient; sphere loads are untested."
         ),
     }
     (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")

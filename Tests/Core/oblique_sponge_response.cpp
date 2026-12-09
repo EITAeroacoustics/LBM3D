@@ -155,28 +155,32 @@ WaveMode ProbeMode(lbm3d::LBM3D const& solver) {
           scale * left_sine};
 }
 
-struct WavePeaks {
+struct WaveMeasurements {
   amrex::Real incident = 0.0;
   amrex::Real reflected = 0.0;
   amrex::Real final_reflected = 0.0;
+  amrex::Real returned_square_sum = 0.0;
   int incident_step = 0;
   int reflected_step = 0;
 };
 
-void Record(int step, WaveMode mode, WaveMode reference, WavePeaks& peaks) {
+void Record(int step, WaveMode mode, WaveMode reference,
+            WaveMeasurements& measurements) {
   amrex::Real const incident = mode.RightAmplitude();
   amrex::Real const reflected = mode.LeftDifference(reference);
-  if (step >= 5 && step <= 45 && incident > peaks.incident) {
-    peaks.incident = incident;
-    peaks.incident_step = step;
+  if (step >= 5 && step <= 45 && incident > measurements.incident) {
+    measurements.incident = incident;
+    measurements.incident_step = step;
   }
-  if (step >= reflected_start_step && step <= last_step &&
-      reflected > peaks.reflected) {
-    peaks.reflected = reflected;
-    peaks.reflected_step = step;
+  if (step >= reflected_start_step && step <= last_step) {
+    measurements.returned_square_sum += reflected * reflected;
+    if (reflected > measurements.reflected) {
+      measurements.reflected = reflected;
+      measurements.reflected_step = step;
+    }
   }
   if (step == last_step) {
-    peaks.final_reflected = reflected;
+    measurements.final_reflected = reflected;
   }
 }
 
@@ -214,8 +218,8 @@ int main(int argc, char* argv[]) {
     reference.InitData();
     open.InitData();
     sponge.InitData();
-    WavePeaks open_peaks;
-    WavePeaks sponge_peaks;
+    WaveMeasurements open_measurements;
+    WaveMeasurements sponge_measurements;
     for (int step = 1; step <= last_step; ++step) {
       reference.AdvanceOneStep();
       open.AdvanceOneStep();
@@ -230,31 +234,43 @@ int main(int argc, char* argv[]) {
               "The periodic reference must match the open run before a "
               "boundary signal can reach the probe.");
         }
-        Record(step, open_mode, reference_mode, open_peaks);
-        Record(step, sponge_mode, reference_mode, sponge_peaks);
+        Record(step, open_mode, reference_mode, open_measurements);
+        Record(step, sponge_mode, reference_mode, sponge_measurements);
       }
     }
-    amrex::Real const open_ratio = open_peaks.reflected / open_peaks.incident;
+    amrex::Real const open_ratio =
+        open_measurements.reflected / open_measurements.incident;
     amrex::Real const sponge_ratio =
-        sponge_peaks.reflected / sponge_peaks.incident;
-    amrex::Print() << "OBLIQUE_SPONGE angle_deg=45 transverse_mode=2"
-                   << " sponge_width_cells=" << sponge_width_cells
-                   << " sponge_maximum=" << sponge_maximum
-                   << " open_incident=" << open_peaks.incident
-                   << " sponge_incident=" << sponge_peaks.incident
-                   << " open_incident_step=" << open_peaks.incident_step
-                   << " sponge_incident_step=" << sponge_peaks.incident_step
-                   << " open_reflected=" << open_peaks.reflected
-                   << " sponge_reflected=" << sponge_peaks.reflected
-                   << " open_final_reflected=" << open_peaks.final_reflected
-                   << " sponge_final_reflected=" << sponge_peaks.final_reflected
-                   << " open_reflected_step=" << open_peaks.reflected_step
-                   << " sponge_reflected_step=" << sponge_peaks.reflected_step
-                   << " open_ratio=" << open_ratio
-                   << " sponge_ratio=" << sponge_ratio << '\n';
+        sponge_measurements.reflected / sponge_measurements.incident;
+    // L2 over the same return window compares the full sampled signal, not
+    // just its highest peak. It is not a frequency-resolved reflectance.
+    amrex::Real const open_return_l2 =
+        std::sqrt(open_measurements.returned_square_sum);
+    amrex::Real const sponge_return_l2 =
+        std::sqrt(sponge_measurements.returned_square_sum);
+    amrex::Real const window_l2_ratio = sponge_return_l2 / open_return_l2;
+    amrex::Print()
+        << "OBLIQUE_SPONGE angle_deg=45 transverse_mode=2"
+        << " sponge_width_cells=" << sponge_width_cells
+        << " sponge_maximum=" << sponge_maximum
+        << " open_incident=" << open_measurements.incident
+        << " sponge_incident=" << sponge_measurements.incident
+        << " open_incident_step=" << open_measurements.incident_step
+        << " sponge_incident_step=" << sponge_measurements.incident_step
+        << " open_reflected=" << open_measurements.reflected
+        << " sponge_reflected=" << sponge_measurements.reflected
+        << " open_final_reflected=" << open_measurements.final_reflected
+        << " sponge_final_reflected=" << sponge_measurements.final_reflected
+        << " open_reflected_step=" << open_measurements.reflected_step
+        << " sponge_reflected_step=" << sponge_measurements.reflected_step
+        << " open_ratio=" << open_ratio << " sponge_ratio=" << sponge_ratio
+        << " open_return_l2=" << open_return_l2
+        << " sponge_return_l2=" << sponge_return_l2
+        << " window_l2_ratio=" << window_l2_ratio << '\n';
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        open_peaks.incident > 1.e-5 && sponge_peaks.incident > 1.e-5 &&
-            open_peaks.reflected > 1.e-4 && std::isfinite(open_ratio) &&
+        open_measurements.incident > 1.e-5 &&
+            sponge_measurements.incident > 1.e-5 &&
+            open_measurements.reflected > 1.e-4 && std::isfinite(open_ratio) &&
             std::isfinite(sponge_ratio) && open_ratio > 2.0 * sponge_ratio,
         "The outlet sponge must halve the returned 45-degree acoustic mode "
         "relative to the same open boundary without a sponge.");
