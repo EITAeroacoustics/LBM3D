@@ -11,6 +11,7 @@
 #include <LegacySpongeField.H>
 
 #include <AMReX.H>
+#include <AMReX_Array.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_Math.H>
@@ -20,6 +21,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
+#include <AMReX_RealBox.H>
 
 #include <algorithm>
 #include <array>
@@ -72,48 +74,61 @@ lbm3d::Moments ProbeCenterMoments(lbm3d::LBM3D const& solver,
           values[3] / values[0]};
 }
 
-lbm3d::Moments NextUniformSpongeMoments(lbm3d::Moments const& current,
-                                        amrex::Real tau) {
+lbm3d::Moments
+NextUniformSpongeMoments(lbm3d::Moments const& current, amrex::Real tau,
+                         std::array<amrex::Real, 3> const& impulse) {
   amrex::Real const half = 0.5 * uniform_sponge_strength;
   amrex::Real const corrected_density =
       (current.rho + half * uniform_reference_density) / (1.0 + half);
   amrex::Real const next_density =
       current.rho + (corrected_density - current.rho) / tau +
       uniform_sponge_strength * (uniform_reference_density - corrected_density);
-  auto next_momentum = [=](amrex::Real momentum) {
+  auto next_momentum = [=](amrex::Real momentum, amrex::Real force_impulse) {
     amrex::Real const corrected = momentum / (1.0 + half);
     return momentum + (corrected - momentum) / tau -
-           uniform_sponge_strength * corrected;
+           uniform_sponge_strength * corrected + force_impulse;
   };
-  return {next_density, next_momentum(current.rho * current.ux) / next_density,
-          next_momentum(current.rho * current.uy) / next_density,
-          next_momentum(current.rho * current.uz) / next_density};
+  return {next_density,
+          next_momentum(current.rho * current.ux, impulse[0]) / next_density,
+          next_momentum(current.rho * current.uy, impulse[1]) / next_density,
+          next_momentum(current.rho * current.uz, impulse[2]) / next_density};
 }
 
-void CheckUniformSpongeMoments(TestMesh const& mesh) {
+void CheckUniformSpongeMoments(TestMesh const& mesh,
+                               lbm3d::BodyForce const& force) {
   auto strength = std::make_shared<amrex::MultiFab>(mesh.layout.boxes,
                                                     mesh.layout.mapping, 1, 0);
   strength->setVal(uniform_sponge_strength);
   lbm3d::CaseDefinition definition;
-  definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
-  definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
   definition.boundary.outlet_density = uniform_reference_density;
+  definition.uniform_body_force = force;
   definition.sponge_strength = std::move(strength);
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
     writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
       return lbm3d::MacroscopicState{1.05, 0.02, 0.01, 0.0};
     });
   };
-  lbm3d::LBM3D solver(0.02, std::move(definition), mesh.geometry, mesh.layout);
-  solver.InitData();
-  lbm3d::Moments expected{1.05, 0.02, 0.01, 0.0};
   amrex::Box const& domain = mesh.geometry.Domain();
+  std::array<amrex::Real, 3> lo{}, hi{};
+  for (int axis = 0; axis < 3; ++axis) {
+    lo[axis] = mesh.geometry.ProbLo(axis);
+    hi[axis] = mesh.geometry.ProbHi(axis);
+  }
+  amrex::Geometry const periodic_geometry(domain, amrex::RealBox(lo, hi), 0,
+                                          amrex::Array<int, 3>{1, 1, 1});
+  lbm3d::LBM3D solver(0.02, std::move(definition), periodic_geometry,
+                      mesh.layout);
+  solver.InitData();
+  amrex::Real const dt = periodic_geometry.CellSize(0);
+  std::array<amrex::Real, 3> const impulse{dt * force.x, dt * force.y,
+                                           dt * force.z};
+  lbm3d::Moments expected{1.05, 0.02, 0.01, 0.0};
   amrex::IntVect probe_cell = domain.smallEnd();
   for (int axis = 0; axis < 3; ++axis) {
     probe_cell[axis] += domain.length(axis) / 2;
   }
-  // The uniform interior follows the Type II moment recurrence before any
-  // open-boundary signal can reach this probe in the first two AA steps.
+  // A periodic uniform field follows the Type II moment recurrence exactly;
+  // Guo's half-step force is included in the physical momentum.
   for (int step = 0; step <= 2; ++step) {
     auto const actual = ProbeCenterMoments(solver, probe_cell);
     amrex::Real const density_error = std::abs(actual.rho - expected.rho);
@@ -121,8 +136,9 @@ void CheckUniformSpongeMoments(TestMesh const& mesh) {
         {std::abs(actual.rho * actual.ux - expected.rho * expected.ux),
          std::abs(actual.rho * actual.uy - expected.rho * expected.uy),
          std::abs(actual.rho * actual.uz - expected.rho * expected.uz)});
-    amrex::Print() << "SPONGE_UNIFORM step=" << step
-                   << " density_error=" << density_error
+    amrex::Print() << "SPONGE_UNIFORM forced="
+                   << (force.x != 0.0 || force.y != 0.0 || force.z != 0.0)
+                   << " step=" << step << " density_error=" << density_error
                    << " momentum_error=" << momentum_error << '\n';
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         density_error < uniform_moment_tolerance &&
@@ -132,7 +148,8 @@ void CheckUniformSpongeMoments(TestMesh const& mesh) {
             std::to_string(step) + ".");
     if (step < 2) {
       solver.AdvanceOneStep();
-      expected = NextUniformSpongeMoments(expected, solver.RelaxationTime());
+      expected =
+          NextUniformSpongeMoments(expected, solver.RelaxationTime(), impulse);
     }
   }
 }
@@ -344,7 +361,8 @@ int main(int argc, char* argv[]) {
             std::abs(background_ux) <= 0.05,
         "Sponge response fixture needs 64 x cells, periodic y/z, a 1-16 "
         "cell sponge, positive pulse width and |background_ux|<=0.05.");
-    CheckUniformSpongeMoments(mesh);
+    CheckUniformSpongeMoments(mesh, {});
+    CheckUniformSpongeMoments(mesh, {2.e-4, -1.e-4, 5.e-5});
     lbm3d::LBM3D reference(
         0.02,
         LegacyWaveCase(mesh, PulseCase(sponge_width_cells, background_ux),

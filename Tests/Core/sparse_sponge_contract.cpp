@@ -61,7 +61,8 @@ int main(int argc, char* argv[]) {
          0, true, 0.3}};
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !lbm3d::SpongeDefinitionValid(large_definition, large_domain),
-        "Opposite sponge widths must not overflow when they overlap.");
+        "Opposite sponge layers must leave an interior cell, even for large "
+        "indices.");
     auto close = [](double first, double second) {
       return std::abs(first - second) < 1.e-14;
     };

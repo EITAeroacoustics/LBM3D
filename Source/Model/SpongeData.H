@@ -57,6 +57,8 @@ inline bool SpongeDefinitionValid(SpongeDefinition const& definition,
     }
     widths[axis][side] = region.cells.length(axis);
   }
+  // Opposite layers on one axis leave at least one interior cell. Layers
+  // attached to different axes may overlap at edges and corners.
   for (int axis = 0; axis < 3; ++axis) {
     if (std::int64_t{widths[axis][0]} + widths[axis][1] >=
         domain.length(axis)) {
