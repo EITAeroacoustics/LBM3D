@@ -219,12 +219,10 @@ int main(int argc, char* argv[]) {
     int sponge_width_cells = default_sponge_width_cells;
     amrex::Real pulse_width_cells = default_pulse_width_cells;
     amrex::Real background_ux = 0.0;
-    int diagnostic_only = 0;
     amrex::ParmParse test_pp("test");
     test_pp.query("sponge_width_cells", sponge_width_cells);
     test_pp.query("pulse_width_cells", pulse_width_cells);
     test_pp.query("background_ux", background_ux);
-    test_pp.query("diagnostic_only", diagnostic_only);
     auto const mesh = ReadTestMesh();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         mesh.geometry.Domain().length(0) == 64 &&
@@ -335,16 +333,14 @@ int main(int argc, char* argv[]) {
         "The precomputed sparse field and equivalent legacy x profile must "
         "produce bitwise-identical finite AA distributions.");
     constexpr amrex::Real minimum_reduction = 10.0;
-    if (!diagnostic_only) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          std::isfinite(reflection_ratio[0]) &&
-              std::isfinite(reflection_ratio[1]) &&
-              std::isfinite(reflection_ratio[2]) &&
-              reflection_ratio[0] > minimum_reduction * reflection_ratio[1] &&
-              reflection_ratio[1] > minimum_reduction * reflection_ratio[2],
-          "The left-going reflection ratio must fall by at least one order "
-          "of magnitude at each tested Type II sponge strength.");
-    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::isfinite(reflection_ratio[0]) &&
+            std::isfinite(reflection_ratio[1]) &&
+            std::isfinite(reflection_ratio[2]) &&
+            reflection_ratio[0] > minimum_reduction * reflection_ratio[1] &&
+            reflection_ratio[1] > minimum_reduction * reflection_ratio[2],
+        "The left-going reflection ratio must fall by at least one order of "
+        "magnitude at each tested Type II sponge strength.");
     amrex::Print() << std::setprecision(17);
     for (int step = 0; step <= reflected_end_step; ++step) {
       if (step <= incident_end_step || step >= reflected_start_step) {

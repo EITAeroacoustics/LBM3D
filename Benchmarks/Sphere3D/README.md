@@ -16,7 +16,7 @@
 
 [V17 完整 T62 复测记录](v17_face_sponge_core_audit_20261210.json)使用已同步本地 C++ 源文件的工作站副本，包含 27 组运行，其中两面与六面配置各有 12 组整场测试；结果均通过。
 
-`T64_sponge_wave_sensitivity.py` 调用 GPU 验证目标 `lbm3d_equilibrium_sponge_response`，测量正入射声脉冲在 8／12／16 格缓冲厚度、2／4 格脉冲宽度和 `u_x=0／0.05` 背景流下的返回特征量；最大强度依次为 0／0.15／0.3。默认 12 格、4 格脉冲、零背景流在 1／2／4 rank 执行原有十倍反射降低断言；其余工况作为诊断，不以该断言筛选。每组同时检查旧宽度与等价稀疏强度场的 AA 存储逐位一致，另对 16 格、2 格脉冲、`u_x=0.05` 做 1／2／4 rank 检查。运行方法：
+`T64_sponge_wave_sensitivity.py` 调用 GPU 验证目标 `lbm3d_equilibrium_sponge_response`，测量正入射声脉冲在 8／12／16 格缓冲厚度、2／4 格脉冲宽度和 `u_x=0／0.05` 背景流下的返回特征量；最大强度依次为 0／0.15／0.3。全部工况执行原有逐级十倍反射降低断言，并检查旧宽度与等价稀疏强度场的 AA 存储逐位一致；默认工况和 16 格、2 格脉冲、`u_x=0.05` 另做 1／2／4 rank 检查。运行方法：
 
 ```sh
 python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \
