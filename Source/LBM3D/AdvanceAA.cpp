@@ -21,7 +21,7 @@ namespace lbm3d {
 
 namespace {
 
-template <bool Even, bool Forced, bool Absorbed>
+template <bool Even, bool Forced, bool Sponge>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
             Real tau, Real const* weights, int const* cx, int const* cy,
@@ -45,7 +45,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   if constexpr (Forced) {
     moments = ApplyHalfForce(moments, force_impulse);
   }
-  if constexpr (Absorbed) {
+  if constexpr (Sponge) {
     if (strength != 0.0) {
       moments = sponge.CorrectedMoments(moments, strength);
     }
@@ -57,7 +57,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
     Real post_collision =
         PostCollisionPopulation<Forced>(incoming[q], weights[q], cx[q], cy[q],
                                         cz[q], moments, tau, force_impulse);
-    if constexpr (Absorbed) {
+    if constexpr (Sponge) {
       if (strength != 0.0) {
         post_collision += sponge.SourcePopulation(weights[q], cx[q], cy[q],
                                                   cz[q], moments, strength);
@@ -75,7 +75,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
 }
 
-template <bool Even, bool Forced, bool Absorbed>
+template <bool Even, bool Forced>
 void LaunchAAImpl(DistributionFab& distribution, Real tau, Real const* weights,
                   int const* cx, int const* cy, int const* cz,
                   amrex::GpuArray<int, d3q19::ndir> const& opposite,
@@ -85,14 +85,13 @@ void LaunchAAImpl(DistributionFab& distribution, Real tau, Real const* weights,
     Box const& bx = mfi.validbox();
     auto const state = distribution[mfi].array();
     ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      AdvanceCell<Even, Forced, Absorbed>(state, i, j, k, tau, weights, cx, cy,
-                                          cz, opposite, force_impulse, sponge,
-                                          0.0);
+      AdvanceCell<Even, Forced, false>(state, i, j, k, tau, weights, cx, cy, cz,
+                                       opposite, force_impulse, sponge, 0.0);
     });
   }
 }
 
-template <bool Even, bool Forced, bool Absorbed>
+template <bool Even, bool Forced, bool Sponge>
 void LaunchAABatchedImpl(DistributionFab& distribution,
                          detail::AACellGroup const* groups,
                          amrex::Long group_count, Real tau, Real const* weights,
@@ -105,7 +104,7 @@ void LaunchAABatchedImpl(DistributionFab& distribution,
     return;
   }
   auto const states = distribution.arrays();
-  if constexpr (Absorbed) {
+  if constexpr (Sponge) {
     auto const strengths = sponge_strength->const_arrays();
     ParallelFor<detail::aa_group_size>(
         group_count * detail::aa_group_size,
@@ -164,8 +163,8 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
         distribution, sponge_groups, sponge_count, tau, weights, cx, cy, cz,
         opposite, force_impulse, sponge, sponge_strength);
   } else {
-    LaunchAAImpl<Even, Forced, false>(distribution, tau, weights, cx, cy, cz,
-                                      opposite, force_impulse, sponge);
+    LaunchAAImpl<Even, Forced>(distribution, tau, weights, cx, cy, cz, opposite,
+                               force_impulse, sponge);
   }
 }
 
