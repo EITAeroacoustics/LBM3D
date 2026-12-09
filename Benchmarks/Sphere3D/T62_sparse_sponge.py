@@ -250,10 +250,23 @@ def main() -> None:
     )
     if header[6].split() != ["0", "6"] or active != 7552:
         raise ValueError(f"Six-face sponge metadata or sparse volume changed: {active}")
-    result, _ = run(
-        args.solver, all_faces, 1, 1, None, package, nu=0.02, expected_cells=CELLS
-    )
-    report["runs"].append({"kind": "six_faces", **result})
+    for steps in (0, 1, 2, 10):
+        baseline = None
+        for ranks in (1, 2, 4):
+            result, captured = run(
+                args.solver,
+                all_faces,
+                steps,
+                ranks,
+                baseline,
+                package,
+                nu=0.02,
+                expected_cells=CELLS,
+            )
+            if ranks == 1:
+                baseline = captured
+            report["runs"].append({"kind": "six_faces", **result})
+            print(f"six-face sponge: {ranks} ranks, {steps} steps passed", flush=True)
     report["six_face_active_cells"] = active
     report["status"] = "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
