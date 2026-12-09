@@ -32,9 +32,14 @@ constexpr amrex::Real diagonal_component = 0.7071067811865475244;
 constexpr amrex::Real corner_diagonal_component = 0.5773502691896257645;
 
 lbm3d::SpongeDefinition AbsorptionDefinition(amrex::Box const& domain,
-                                             bool three_faces) {
+                                             int active_faces) {
   lbm3d::SpongeDefinition definition;
-  for (int axis = three_faces ? 0 : 1; axis <= 2; ++axis) {
+  for (int axis = active_faces == 2 ? 1 : 0; axis <= 2; ++axis) {
+    if (active_faces == 6) {
+      amrex::Box lower = domain;
+      lower.setBig(axis, domain.smallEnd(axis) + sponge_width_cells - 1);
+      definition.regions.push_back({lower, axis, false, sponge_maximum});
+    }
     amrex::Box region = domain;
     region.setSmall(axis, domain.bigEnd(axis) - sponge_width_cells + 1);
     definition.regions.push_back({region, axis, true, sponge_maximum});
@@ -43,9 +48,9 @@ lbm3d::SpongeDefinition AbsorptionDefinition(amrex::Box const& domain,
 }
 
 std::shared_ptr<amrex::MultiFab const> AbsorptionStrength(TestMesh const& mesh,
-                                                          bool three_faces) {
+                                                          int active_faces) {
   auto const definition =
-      AbsorptionDefinition(mesh.geometry.Domain(), three_faces);
+      AbsorptionDefinition(mesh.geometry.Domain(), active_faces);
   AMREX_ALWAYS_ASSERT(
       lbm3d::SpongeDefinitionValid(definition, mesh.geometry.Domain()));
   auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
@@ -75,10 +80,10 @@ std::shared_ptr<amrex::MultiFab const> AbsorptionStrength(TestMesh const& mesh,
 }
 
 lbm3d::CaseDefinition
-PulseCase(bool three_faces,
+PulseCase(bool three_dimensional,
           std::shared_ptr<amrex::MultiFab const> strength = {}) {
   lbm3d::CaseDefinition definition;
-  if (three_faces) {
+  if (three_dimensional) {
     definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
   }
@@ -87,27 +92,27 @@ PulseCase(bool three_faces,
   definition.boundary.lo[2] = lbm3d::BoundaryCondition::FarField;
   definition.boundary.hi[2] = lbm3d::BoundaryCondition::FarField;
   definition.sponge_strength = std::move(strength);
-  definition.initial_condition =
-      [three_faces](lbm3d::InitialStateWriter& writer) {
-        writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-          amrex::Real const x = three_faces ? amrex::Real(i - 32) / 4.0 : 0.0;
-          amrex::Real const y = amrex::Real(j - 32) / 4.0;
-          amrex::Real const z = amrex::Real(k - 32) / 4.0;
-          amrex::Real const density_change =
-              1.e-3 * std::exp(-x * x - y * y - z * z);
-          amrex::Real const diagonal_velocity =
-              sound_speed * density_change *
-              (three_faces ? corner_diagonal_component : diagonal_component);
-          return lbm3d::MacroscopicState{1.0 + density_change,
-                                         three_faces ? diagonal_velocity : 0.0,
-                                         diagonal_velocity, diagonal_velocity};
-        });
-      };
+  definition.initial_condition = [three_dimensional](
+                                     lbm3d::InitialStateWriter& writer) {
+    writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+      amrex::Real const x = three_dimensional ? amrex::Real(i - 32) / 4.0 : 0.0;
+      amrex::Real const y = amrex::Real(j - 32) / 4.0;
+      amrex::Real const z = amrex::Real(k - 32) / 4.0;
+      amrex::Real const density_change =
+          1.e-3 * std::exp(-x * x - y * y - z * z);
+      amrex::Real const diagonal_velocity =
+          sound_speed * density_change *
+          (three_dimensional ? corner_diagonal_component : diagonal_component);
+      return lbm3d::MacroscopicState{
+          1.0 + density_change, three_dimensional ? diagonal_velocity : 0.0,
+          diagonal_velocity, diagonal_velocity};
+    });
+  };
   return definition;
 }
 
 amrex::Real ProbeDensity(lbm3d::LBM3D const& solver, int position,
-                         bool three_faces) {
+                         bool three_dimensional) {
   auto const& distribution = solver.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
@@ -116,15 +121,16 @@ amrex::Real ProbeDensity(lbm3d::LBM3D const& solver, int position,
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> amrex::GpuTuple<amrex::Real> {
-        return {(!three_faces || i == position) && j == position &&
+        return {(!three_dimensional || i == position) && j == position &&
                         k == position
                     ? physical.ReadMoments(arrays[box], i, j, k).rho - 1.0
                     : 0.0};
       });
   amrex::ParallelDescriptor::ReduceRealSum(density);
   // Average along the periodic edge; sample one cell at the 3D corner.
-  return three_faces ? density
-                     : density / solver.DomainGeometry().Domain().length(0);
+  return three_dimensional
+             ? density
+             : density / solver.DomainGeometry().Domain().length(0);
 }
 
 } // namespace
@@ -133,48 +139,71 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     auto const mesh = ReadTestMesh();
-    int three_faces_input = 0;
-    amrex::ParmParse("test").query("three_faces", three_faces_input);
-    bool const three_faces = three_faces_input != 0;
+    int active_faces = 2;
+    amrex::ParmParse("test").query("sponge_faces", active_faces);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        active_faces == 2 || active_faces == 3 || active_faces == 6,
+        "Sponge response fixture supports 2, 3 or 6 active faces.");
+    bool const three_dimensional = active_faces != 2;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         mesh.geometry.Domain().length(1) == 64 &&
             mesh.geometry.Domain().length(2) == 64 &&
-            mesh.geometry.Domain().length(0) == (three_faces ? 64 : 8) &&
-            mesh.geometry.isPeriodic(0) == !three_faces &&
+            mesh.geometry.Domain().length(0) == (three_dimensional ? 64 : 8) &&
+            mesh.geometry.isPeriodic(0) == !three_dimensional &&
             !mesh.geometry.isPeriodic(1) && !mesh.geometry.isPeriodic(2),
         "Sponge response needs a 64-cell open y/z domain and the selected "
         "x-periodic edge or x-open corner geometry.");
-    lbm3d::LBM3D open(0.02, PulseCase(three_faces), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D open(0.02, PulseCase(three_dimensional), mesh.geometry,
+                      mesh.layout);
     lbm3d::LBM3D sponge(
-        0.02, PulseCase(three_faces, AbsorptionStrength(mesh, three_faces)),
+        0.02,
+        PulseCase(three_dimensional, AbsorptionStrength(mesh, active_faces)),
         mesh.geometry, mesh.layout);
     open.InitData();
     sponge.InitData();
     amrex::Real open_overlap = 0.0;
     amrex::Real sponge_overlap = 0.0;
+    amrex::Real open_opposite = 0.0;
+    amrex::Real sponge_opposite = 0.0;
     amrex::Real open_late = 0.0;
     amrex::Real sponge_late = 0.0;
     for (int step = 1; step <= 140; ++step) {
       open.AdvanceOneStep();
       sponge.AdvanceOneStep();
       if (step >= 35 && step <= 85) {
-        open_overlap = std::max(open_overlap,
-                                std::abs(ProbeDensity(open, 56, three_faces)));
-        sponge_overlap = std::max(
-            sponge_overlap, std::abs(ProbeDensity(sponge, 56, three_faces)));
+        open_overlap = std::max(
+            open_overlap, std::abs(ProbeDensity(open, 56, three_dimensional)));
+        sponge_overlap =
+            std::max(sponge_overlap,
+                     std::abs(ProbeDensity(sponge, 56, three_dimensional)));
+        if (active_faces == 6) {
+          open_opposite =
+              std::max(open_opposite, std::abs(ProbeDensity(open, 8, true)));
+          sponge_opposite = std::max(sponge_opposite,
+                                     std::abs(ProbeDensity(sponge, 8, true)));
+        }
       }
       if (step >= 95) {
-        open_late =
-            std::max(open_late, std::abs(ProbeDensity(open, 40, three_faces)));
-        sponge_late = std::max(sponge_late,
-                               std::abs(ProbeDensity(sponge, 40, three_faces)));
+        open_late = std::max(
+            open_late, std::abs(ProbeDensity(open, 40, three_dimensional)));
+        sponge_late = std::max(
+            sponge_late, std::abs(ProbeDensity(sponge, 40, three_dimensional)));
       }
     }
-    amrex::Print() << "MULTIFACE_SPONGE_WAVE faces=" << (three_faces ? 3 : 2)
+    amrex::Print() << "MULTIFACE_SPONGE_WAVE faces=" << active_faces
                    << " overlap_open=" << open_overlap
                    << " overlap_sponge=" << sponge_overlap
                    << " late_open=" << open_late
                    << " late_sponge=" << sponge_late << '\n';
+    if (active_faces == 6) {
+      amrex::Print() << "SIX_FACE_MIN_OVERLAP open=" << open_opposite
+                     << " sponge=" << sponge_opposite << '\n';
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          std::isfinite(open_opposite) && std::isfinite(sponge_opposite) &&
+              open_opposite > 5.0 * sponge_opposite,
+          "The three min-face sponges must attenuate the early pulse in "
+          "their overlap by at least fivefold.");
+    }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(open_overlap) && std::isfinite(sponge_overlap) &&
             open_overlap > 5.0 * sponge_overlap,

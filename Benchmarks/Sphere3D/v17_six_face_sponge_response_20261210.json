@@ -1,0 +1,33 @@
+{
+  "test": "lbm3d_multiface_sponge_response",
+  "input": "Tests/Core/inputs_six_face_sponge_response",
+  "backend": "AMReX 26.11 CUDA/MPI, system Open MPI, FP64 operations, FP32 deviation storage",
+  "ranks": [1, 2, 4],
+  "setup": {
+    "cells": [64, 64, 64],
+    "periodic": [false, false, false],
+    "open_faces": ["x-min", "x-max", "y-min", "y-max", "z-min", "z-max"],
+    "sponge_faces": ["x-min", "x-max", "y-min", "y-max", "z-min", "z-max"],
+    "width_cells": 16,
+    "maximum_strength": 0.3,
+    "initial_velocity_direction": [0.5773502691896258, 0.5773502691896258, 0.5773502691896258]
+  },
+  "observations": {
+    "overlap_probe_xyz": [56, 56, 56],
+    "overlap_window_steps": [35, 85],
+    "overlap_open_peak": 0.00004325285748,
+    "overlap_sponge_peak": 0.0000006751226487,
+    "overlap_reduction": 64.06666635,
+    "min_overlap_probe_xyz": [8, 8, 8],
+    "min_overlap_window_steps": [35, 85],
+    "min_overlap_open_peak": 0.000001758202128,
+    "min_overlap_sponge_peak": 0.0000001677768656,
+    "min_overlap_reduction": 10.47940741,
+    "late_probe_xyz": [40, 40, 40],
+    "late_window_steps": [95, 140],
+    "late_open_peak": 0.00001127361087,
+    "late_sponge_peak": 0.0000008423015603,
+    "late_reduction": 13.38429299
+  },
+  "result": "The asserted test passed at 1, 2 and 4 ranks; printed probe peaks agreed at the reported precision. These are finite-window local amplitudes, not a reflection coefficient."
+}

@@ -28,6 +28,6 @@ python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \
 
 `lbm3d_far_field_response Tests/Core/inputs_far_field_response` 还检查 y-high 稀疏 Type II 缓冲与 y 向开放远场组合。该直接核心测试使用 x/z 周期、y 双侧开放，正入射声波在 y=40 的 80～110 步返回峰值须比无缓冲远场至少低十倍；负强度场仍须在初始化时拒绝。用 `mpirun -np 1/2/4` 分别运行。[y 侧面响应记录](v17_y_face_sponge_response_20261210.json)中无缓冲与缓冲峰值分别为 `2.21348e-4`、`2.56757e-6`，1／2／4 rank 的打印值一致。这项测试覆盖侧面吸收项，不代表六面角部或斜入射的物理验收。
 
-`lbm3d_multiface_sponge_response` 有两个输入：`Tests/Core/inputs_edge_sponge_response` 使用 x 周期、y/z 开放的网格，在 y-high/z-high 交线附近施加两个重叠的预计算稀疏缓冲层；`Tests/Core/inputs_corner_sponge_response` 使用六面开放的 64³ 网格，在 x-high/y-high/z-high 三面交点附近施加三个重叠缓冲层。初始速度分别沿 y/z 平面 45° 或三维体对角线，高斯小扰动在重叠区探针的峰值须至少衰减五倍，后期内侧探针响应须至少降低三倍。两个输入均用 `mpirun -np 1/2/4` 运行；[交线记录](v17_edge_sponge_response_20261210.json)与[三面交点记录](v17_corner_sponge_response_20261210.json)保存各自结果。这些测试只验证有限时间窗内的局部波幅，未给出频率反射率或球体载荷结论。
+`lbm3d_multiface_sponge_response` 有三个输入：`Tests/Core/inputs_edge_sponge_response` 使用 x 周期、y/z 开放网格，在 y-high/z-high 交线附近施加两个重叠缓冲层；`Tests/Core/inputs_corner_sponge_response` 使用六面开放的 64³ 网格，在 x-high/y-high/z-high 三面交点附近施加三个缓冲层；`Tests/Core/inputs_six_face_sponge_response` 在同一网格开启全部六面。初始速度分别沿 y/z 平面 45° 或三维体对角线，高斯小扰动在 max 面重叠区探针的峰值须至少衰减五倍，后期内侧探针响应须至少降低三倍；六面工况另要求 min 面重叠区的早期峰值降低五倍。三个输入均用 `mpirun -np 1/2/4` 运行；[交线](v17_edge_sponge_response_20261210.json)、[三面交点](v17_corner_sponge_response_20261210.json)与[六面](v17_six_face_sponge_response_20261210.json)记录保存各自结果。这些测试只验证有限时间窗内的局部波幅，未给出频率反射率或球体载荷结论。
 
 [V16 单层 GPU 历史检查记录](v16_sparse_sponge_gpu_20261209.json)保存旧矩形区与全局封顶规则的二进制哈希与逐步整场哈希。
