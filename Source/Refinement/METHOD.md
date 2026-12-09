@@ -1,13 +1,13 @@
 # Fixed local refinement: numerical contract
 
-V10 and V13/V14 case packages store fixed nested 2:1 regions and a separate
+V10 and sparse Surfel case packages store fixed nested 2:1 regions and a separate
 four-component `InitialMacros_<level>` VisMF for each fine level. Each level is read with its current `DistributionMapping`; the
 package's saved mapping is used only when rank hardware signatures match.
 Each child region stays at least two parent-level cells inside its parent's
-valid region. V10 contains no Surfel; V13/V14 place static Surfels and reflected
+valid region. V10 contains no Surfel; sparse Surfel packages place static Surfels and reflected
 transport records only on the finest level. There is no runtime regridding.
 
-V13/V14 permit a fixed sparse set of aligned boxes on each fine level. The
+Sparse Surfel packages permit a fixed set of aligned boxes on each fine level. The
 coarsened child footprint, rather than its bounding box, defines which parent
 cells are covered. `CoarseFineBoundary` constructs a one-parent-cell shell on
 both the exterior and any interior coarse islands. Local device masks mark
@@ -16,7 +16,7 @@ the distinction matters because an even AA outgoing slot may lie in a parent
 cell covered by the child while its donor remains uncovered. All fine boxes
 must consist of complete 2×2×2 children, and every covered parent cell must
 have two valid parent cells of margin. Sparse shell numerics and performance
-must pass the same 1/2/4-rank AA and conservation gates before a V13/V14 sphere run is considered accepted.
+must pass the same 1/2/4-rank AA and conservation gates before a sphere run is considered accepted.
 
 The donor gradient may use neighbors within one parent cell of the complete
 interface shell. Its eligibility mask is built from the shell union, not the
@@ -38,9 +38,9 @@ sets the finest time step and the sum of level substeps. Patch width and the
 distance from a feature to an interface must be chosen from that case's flow
 length scale and error study. The four-level 16-cell patch checks hierarchy
 correctness; it does not meet the TGV density accuracy gate. A 32-cell patch
-reduces that error at fixed physical times, while the four-level 64-cell TGV
-passes the documented full-fine reference gate. This does not establish a
-universal cell-count threshold for other flows.
+reduces that error at fixed physical times, while the historical second-order
+four-level 64-cell TGV passes the documented full-fine reference gate. This
+does not establish a universal cell-count threshold for other flows.
 
 An extreme four-level layout with a 2³-cell finest patch (one covered parent
 cell per axis) passed 0/1/2/10 coarse-step, 1/2/4-rank byte-identity,
@@ -68,19 +68,22 @@ transfer reduced that diagnostic to about `+2.50e-11` on 1/2/4 ranks, but
 its 64³ TGV density and velocity errors against a full-fine 128³ reference
 exceeded even the single-level coarse errors. The accepted interface uses
 a conservative linear donor reconstruction. Its full-fine TGV accuracy gate
-applies to fixed, all-periodic, unforced refinement without Surfels. V13/V14 have
-passed separate short-run structural and numerical gates with a finest-level
-Surfel and an x-open/y,z-periodic boundary combination; sphere flow accuracy
-and dynamic regridding remain unvalidated.
+applies to fixed, all-periodic, unforced refinement without Surfels. Sparse
+Surfel packages have passed separate short-run structural and numerical gates
+with a finest-level Surfel and x-open boundaries, with either periodic or
+far-field y/z faces. Sphere flow accuracy and dynamic regridding remain
+unvalidated.
 
-## Finest-level Surfel in V13/V14
+## Finest-level Surfel
 
 The preprocessor writes per-box Surfel, fluid-cell and reflected-transport
 records under the finest level before publishing `Complete`. Distributed
 reads use the current mapping. Surfel support and AA target slots must remain
 inside the finest valid region; cross-level Surfel routing is not implemented.
-For x-open cases, sponge widths are stored in L0 cells and applied only on L0.
-The first refined patch stays at least one undamped L0 cell from each sponge.
+For x-open cases, older packages store sponge widths in L0 cells; V17 stores a
+sparse L0 strength field for open faces. Neither path applies sponge on fine
+levels. The first refined patch stays at least one undamped L0 cell from each
+sponge region.
 
 ## Selected interface route
 

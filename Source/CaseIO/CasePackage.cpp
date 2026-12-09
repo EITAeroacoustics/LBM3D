@@ -133,8 +133,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       has_refined_levels || !package.has_surfels,
-      "Single-level Surfel packages are unsupported; regenerate as V13/V14 "
-      "with a refined transport plan.");
+      "Single-level Surfel packages are unsupported; regenerate with a "
+      "refined transport plan.");
   for (int d = 0; d < 3; ++d) {
     input >> package.prob_lo[d] >> package.prob_hi[d];
   }
@@ -187,7 +187,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   if (has_refined_levels) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         package.has_surfels == sparse_layout,
-        "V10 excludes Surfels; V13/V14 require finest-level Surfels.");
+        "Refined packages must pair Surfels with a sparse transport layout.");
     bool const periodic_x =
         package.boundary.lo[0] == BoundaryCondition::Periodic &&
         package.boundary.hi[0] == BoundaryCondition::Periodic;

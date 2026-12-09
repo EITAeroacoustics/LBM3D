@@ -20,7 +20,7 @@ struct SurfelBoxData;
 
 namespace lbm3d::ibm {
 
-// Fixed convex-Surfel reflected transport for a V13/V14 finest level. All
+// Fixed convex-Surfel reflected transport on the finest level. All
 // geometry and rank routing is planned once; each fine step only samples the
 // old physical state, transports masses, and replaces affected AA slots.
 // Surfel records are read during construction and are not retained.

@@ -67,8 +67,7 @@ void RunRefinedPackage(std::string const& directory,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
                                      "ibm.load_interval must be nonnegative.");
     int const finest_level = level_count - 1;
-    // V13/V14 Surfel packages always contain fluid-volume records on all
-    // levels; V10 has no Surfels.
+    // Refined Surfel packages contain fluid-volume records on all levels.
     fluid_boxes_by_level.reserve(level_count);
     for (int level = 0; level < finest_level; ++level) {
       fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
