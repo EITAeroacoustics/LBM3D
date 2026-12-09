@@ -25,8 +25,10 @@ SAMPLE_FIELDS = {
 }
 DEFAULT_LAST_STEP = 220
 EXTENDED_LAST_STEP = 440
+LONG_LAST_STEP = 880
 INCIDENT_END = 45
 RETURN_START = 50
+TAIL_WINDOW_STEPS = 50
 MAX_BIN = 16
 MIN_INCIDENT_FRACTION = 0.01
 MIN_OPEN_RETURN_FRACTION = 0.05
@@ -91,6 +93,11 @@ def hann_magnitude(values: list[complex], frequency_dt: float) -> float:
 def tail_fraction_of_peak(values: list[complex]) -> float:
     peak = max(map(abs, values))
     return abs(values[-1]) / peak if peak > 0.0 else 0.0
+
+
+def tail_window_peak_fraction(values: list[complex]) -> float:
+    peak = max(map(abs, values))
+    return max(map(abs, values[-TAIL_WINDOW_STEPS:])) / peak if peak > 0.0 else 0.0
 
 
 def run_case(
@@ -172,6 +179,10 @@ def run_case(
         "nominal_angle_deg": math.degrees(math.atan2(mode, 2)),
         "open_return_tail_fraction_of_peak": tail_fraction_of_peak(open_return),
         "sponge_return_tail_fraction_of_peak": tail_fraction_of_peak(sponge_return),
+        "open_return_tail_window_peak_fraction": tail_window_peak_fraction(open_return),
+        "sponge_return_tail_window_peak_fraction": tail_window_peak_fraction(
+            sponge_return
+        ),
         "log_sha256": sha256(log),
         "bins": bins,
     }
@@ -185,7 +196,7 @@ def main() -> None:
     parser.add_argument(
         "--last-step",
         type=int,
-        choices=(DEFAULT_LAST_STEP, EXTENDED_LAST_STEP),
+        choices=(DEFAULT_LAST_STEP, EXTENDED_LAST_STEP, LONG_LAST_STEP),
         default=DEFAULT_LAST_STEP,
     )
     args = parser.parse_args()
@@ -211,6 +222,7 @@ def main() -> None:
         "sponge_maximum": 0.3,
         "incident_steps": [0, INCIDENT_END],
         "returned_steps": [RETURN_START, args.last_step],
+        "tail_window_steps": TAIL_WINDOW_STEPS,
         "min_incident_fraction_of_peak": MIN_INCIDENT_FRACTION,
         "min_open_return_fraction_of_peak": MIN_OPEN_RETURN_FRACTION,
         "binary_sha256": sha256(binary),
@@ -222,8 +234,9 @@ def main() -> None:
         "cases": cases,
         "limitations": (
             "The unequal finite windows and Gaussian carrier limit spectral "
-            "resolution; the reported tail fractions show whether a returned "
-            f"signal remains at step {args.last_step}. This amplitude "
+            "resolution; the endpoint fraction is phase-sensitive, so the "
+            f"last {TAIL_WINDOW_STEPS} samples also report their peak relative "
+            "to the full return window. This amplitude "
             "comparison is not a "
             "reflection coefficient or a sphere-flow validation."
         ),

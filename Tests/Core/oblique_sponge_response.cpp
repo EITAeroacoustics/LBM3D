@@ -32,11 +32,14 @@ constexpr int reflected_start_step = 50;
 constexpr int default_last_step = 160;
 constexpr int spectrum_last_step = 220;
 constexpr int extended_last_step = 440;
+constexpr int long_last_step = 880;
 
 TestMesh PeriodicReferenceMesh(int last_step) {
-  // Spectral windows use 384 cells so the right-going packet stays inside
-  // through step 440: its initial x=32 plus cs*440 is below 384.
-  int const length_x = last_step == default_last_step ? 128 : 384;
+  // The 160-step reference may reach its periodic edge but cannot return to
+  // the probe in that window. Longer windows keep the packet away from it.
+  int const length_x = last_step == default_last_step
+                           ? 128
+                           : (last_step == long_last_step ? 1024 : 384);
   amrex::Box domain(amrex::IntVect(0, 0, 0),
                     amrex::IntVect(length_x - 1, 63, 7));
   std::array<amrex::Real, 3> lo{0.0, 0.0, 0.0};
@@ -255,10 +258,10 @@ int main(int argc, char* argv[]) {
             probe_x <= 44 &&
             (last_step == default_last_step ||
              last_step == spectrum_last_step ||
-             last_step == extended_last_step),
+             last_step == extended_last_step || last_step == long_last_step),
         "Oblique wave fixture needs a positive sponge maximum, a width "
         "from 1 to 16 cells, transverse mode 0, 1 or 2, probe x in 36..44, "
-        "and 160, 220, or 440 steps.");
+        "and 160, 220, 440, or 880 steps.");
     auto const reference_mesh = PeriodicReferenceMesh(last_step);
     lbm3d::LBM3D reference(0.02, WaveCase(false, transverse_mode),
                            reference_mesh.geometry, reference_mesh.layout);

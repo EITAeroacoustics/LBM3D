@@ -56,6 +56,8 @@ T66 现记录 `open_return_tail_fraction_of_peak` 和 `sponge_return_tail_fracti
 
 [参照域与观测窗复核](v17_oblique_reference_window_20261210.json)将 T66 周期参照域沿 x 从 128 格扩至 384 格，并增加可选 `--last-step 440`；默认 T65 的 160 步参照域与 17 组数值保持不变。原 128 格参照波在 220 步内可能绕回：0° 海绵返回信号的末点／峰值比从 0.191 降至 0.001。45° 延长至 440 步后，x=36／40／44 的末点比仍为 0.426／0.306／0.169。不同长度的 Hann 窗频谱比值不能直接比较；低频反射率仍需独立的长窗测量。
 
+[880 步长窗诊断](v17_oblique_long_window_20261210.json)使用 1024 格周期参照域。T66 同时记录最后 50 步内的返回峰值与整个返回窗峰值之比，避免单个末点恰好落在振荡波谷。约 26.6° 工况的海绵尾窗峰值比为 0.506；45° 的 x=36／40／44 探针分别为 0.338／0.332／0.333，明显高于对应末点比 0.189／0.100／0.049。返回信号仍未结束，当前频谱比值不能视为单次反射系数或宽频吸收验收。
+
 `lbm3d_far_field_response Tests/Core/inputs_far_field_response` 还检查 y-high 稀疏 Type II 缓冲与 y 向开放远场组合。该直接核心测试使用 x/z 周期、y 双侧开放，正入射声波在 y=40 的 80～110 步返回峰值须比无缓冲远场至少低十倍；负强度场仍须在初始化时拒绝。用 `mpirun -np 1/2/4` 分别运行。[y 侧面响应记录](v17_y_face_sponge_response_20261210.json)中无缓冲与缓冲峰值分别为 `2.21348e-4`、`2.56757e-6`，1／2／4 rank 的打印值一致。这项测试覆盖侧面吸收项，不代表六面角部或斜入射的物理验收。
 
 `lbm3d_multiface_sponge_response` 有三个输入：`Tests/Core/inputs_edge_sponge_response` 使用 x 周期、y/z 开放网格，在 y-high/z-high 交线附近施加两个重叠缓冲层；`Tests/Core/inputs_corner_sponge_response` 使用六面开放的 64³ 网格，在 x-high/y-high/z-high 三面交点附近施加三个缓冲层；`Tests/Core/inputs_six_face_sponge_response` 在同一网格开启全部六面。初始速度分别沿 y/z 平面 45° 或三维体对角线，高斯小扰动在 max 面重叠区探针的峰值须至少衰减五倍，后期内侧探针响应须至少降低三倍；六面工况另要求 min 面重叠区的早期峰值降低五倍。三个输入均用 `mpirun -np 1/2/4` 运行；[交线](v17_edge_sponge_response_20261210.json)、[三面交点](v17_corner_sponge_response_20261210.json)与[六面](v17_six_face_sponge_response_20261210.json)记录保存各自结果。这些测试只验证有限时间窗内的局部波幅，未给出频率反射率或球体载荷结论。
