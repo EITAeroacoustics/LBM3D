@@ -2,6 +2,7 @@
 #include "AAWorkPlan.H"
 #include "HaloExchange.H"
 
+#include <AMReX.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_MFIter.H>
@@ -48,6 +49,8 @@ LocalSpongePatches(DistributionFab const& distribution,
             mapping[parents.front().first] ==
                 strength->DistributionMap()[mfi.index()],
         "Sparse sponge patch must belong to one local distribution box.");
+    // GPU array handles use each MultiFab's local index, not the global box
+    // index. Keep both indices in the group after confirming the same owner.
     int const local_box = distribution.localindex(parents.front().first);
     patches[local_box].push_back({cells, strength->localindex(mfi.index())});
   }

@@ -1,9 +1,11 @@
 #ifndef LBM3D_H_
 #define LBM3D_H_
 
-#include <memory>
+#include <AMReX.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>
+
+#include <memory>
 
 #include "CaseDefinition.H"
 #include "D3Q19.H"
