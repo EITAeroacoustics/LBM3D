@@ -1,0 +1,58 @@
+{
+  "status": "diagnostic_only",
+  "method": "Returned-mode amplitude at the final sample divided by the maximum amplitude in the return window; new GPU rerun reproduced every previously recorded spectral bin exactly.",
+  "previous_record": "v17_oblique_probe_sensitivity_20261210.json",
+  "returned_steps": [
+    50,
+    220
+  ],
+  "sponge_width_cells": 16,
+  "sponge_maximum": 0.3,
+  "binary_sha256": "b2becde4541d4492bd664b1cce97d2ef4608c9cf9ce43e848d14c687d1c92ac3",
+  "source_sha256": "772f95fe5537b9bd2e786f7951975f411945c5bfe24892cded9f688b7d2bb78e",
+  "script_sha256": "107a9303a23aa06b97eabe2a0ae876feaa926ce8149c21be0a410bf733e0448f",
+  "input_sha256": "9399550913c58b987aa17e282c1dbb4fd52d88bc6aa0ac998d4894c3e9198a9f",
+  "cases": [
+    {
+      "transverse_mode": 0,
+      "probe_x": 40,
+      "nominal_angle_deg": 0.0,
+      "open_return_tail_fraction_of_peak": 0.0005272368813998878,
+      "sponge_return_tail_fraction_of_peak": 0.19070809008364975,
+      "log_sha256": "79d07dd1c823207838495f0883c6d3c399c0a7cf999cbd20d35300efa74b72fa"
+    },
+    {
+      "transverse_mode": 1,
+      "probe_x": 40,
+      "nominal_angle_deg": 26.56505117707799,
+      "open_return_tail_fraction_of_peak": 0.1715523258580317,
+      "sponge_return_tail_fraction_of_peak": 0.2534231210963665,
+      "log_sha256": "cccf99a7c6a90be3256fe3bc5a640b907d61c0d8f63eac6a21e8570954c1ec79"
+    },
+    {
+      "transverse_mode": 2,
+      "probe_x": 36,
+      "nominal_angle_deg": 45.0,
+      "open_return_tail_fraction_of_peak": 0.36657293090114673,
+      "sponge_return_tail_fraction_of_peak": 0.597151798925061,
+      "log_sha256": "9166f1db840dd0ef7cf788069177465de90ee701e748659d4f71ca53e4506b32"
+    },
+    {
+      "transverse_mode": 2,
+      "probe_x": 40,
+      "nominal_angle_deg": 45.0,
+      "open_return_tail_fraction_of_peak": 0.3125391078344914,
+      "sponge_return_tail_fraction_of_peak": 0.4758853799185058,
+      "log_sha256": "74248ccb56e40c7f15f21e05ae0a37efd937de29b39a14d787f110ae3a2a17da"
+    },
+    {
+      "transverse_mode": 2,
+      "probe_x": 44,
+      "nominal_angle_deg": 45.0,
+      "open_return_tail_fraction_of_peak": 0.2576578628155833,
+      "sponge_return_tail_fraction_of_peak": 0.3235728145855016,
+      "log_sha256": "4246407c7ac8f0a30579cbd0c14755e2d2665d6c27a1a9c6d11bfde9d450b9c5"
+    }
+  ],
+  "limitations": "The nonzero tail shows that the finite return window does not contain the complete returned signal; these fractions do not measure physical reflection coefficients."
+}

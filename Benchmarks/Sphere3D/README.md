@@ -52,6 +52,8 @@ python3 Benchmarks/Sphere3D/T66_oblique_sponge_spectrum.py \
   Tests/Core/inputs_oblique_sponge_response /path/to/new-spectrum-run
 ```
 
+T66 现记录 `open_return_tail_fraction_of_peak` 和 `sponge_return_tail_fraction_of_peak`，即返回时间窗末点幅值与该窗口最大幅值之比。[重跑记录](v17_oblique_window_tail_20261210.json)中，45° 的 x=36／40／44 探针在末点仍有海绵返回峰值的 0.597／0.476／0.324；原有频谱数值逐项相同。当前时间窗截断了返回波，解释低频频谱比值前需延长观测。历史频谱记录生成于加入此字段之前。
+
 `lbm3d_far_field_response Tests/Core/inputs_far_field_response` 还检查 y-high 稀疏 Type II 缓冲与 y 向开放远场组合。该直接核心测试使用 x/z 周期、y 双侧开放，正入射声波在 y=40 的 80～110 步返回峰值须比无缓冲远场至少低十倍；负强度场仍须在初始化时拒绝。用 `mpirun -np 1/2/4` 分别运行。[y 侧面响应记录](v17_y_face_sponge_response_20261210.json)中无缓冲与缓冲峰值分别为 `2.21348e-4`、`2.56757e-6`，1／2／4 rank 的打印值一致。这项测试覆盖侧面吸收项，不代表六面角部或斜入射的物理验收。
 
 `lbm3d_multiface_sponge_response` 有三个输入：`Tests/Core/inputs_edge_sponge_response` 使用 x 周期、y/z 开放网格，在 y-high/z-high 交线附近施加两个重叠缓冲层；`Tests/Core/inputs_corner_sponge_response` 使用六面开放的 64³ 网格，在 x-high/y-high/z-high 三面交点附近施加三个缓冲层；`Tests/Core/inputs_six_face_sponge_response` 在同一网格开启全部六面。初始速度分别沿 y/z 平面 45° 或三维体对角线，高斯小扰动在 max 面重叠区探针的峰值须至少衰减五倍，后期内侧探针响应须至少降低三倍；六面工况另要求 min 面重叠区的早期峰值降低五倍。三个输入均用 `mpirun -np 1/2/4` 运行；[交线](v17_edge_sponge_response_20261210.json)、[三面交点](v17_corner_sponge_response_20261210.json)与[六面](v17_six_face_sponge_response_20261210.json)记录保存各自结果。这些测试只验证有限时间窗内的局部波幅，未给出频率反射率或球体载荷结论。

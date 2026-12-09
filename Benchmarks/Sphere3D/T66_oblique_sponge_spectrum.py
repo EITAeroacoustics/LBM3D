@@ -87,6 +87,11 @@ def hann_magnitude(values: list[complex], frequency_dt: float) -> float:
     )
 
 
+def tail_fraction_of_peak(values: list[complex]) -> float:
+    peak = max(map(abs, values))
+    return abs(values[-1]) / peak if peak > 0.0 else 0.0
+
+
 def run_case(binary: Path, inputs: Path, output: Path, mode: int, probe_x: int) -> dict:
     log = output / f"mode{mode}_probe{probe_x}.log"
     environment = os.environ.copy()
@@ -162,6 +167,8 @@ def run_case(binary: Path, inputs: Path, output: Path, mode: int, probe_x: int) 
         "transverse_mode": mode,
         "probe_x": probe_x,
         "nominal_angle_deg": math.degrees(math.atan2(mode, 2)),
+        "open_return_tail_fraction_of_peak": tail_fraction_of_peak(open_return),
+        "sponge_return_tail_fraction_of_peak": tail_fraction_of_peak(sponge_return),
         "log_sha256": sha256(log),
         "bins": bins,
     }
@@ -206,8 +213,8 @@ def main() -> None:
         "cases": cases,
         "limitations": (
             "The unequal finite windows and Gaussian carrier limit spectral "
-            "resolution; a returned signal can remain at step 220 for angled "
-            "modes. This is an amplitude comparison, not a calibrated "
+            "resolution; the reported tail fractions show whether a returned "
+            "signal remains at step 220. This amplitude comparison is not a "
             "reflection coefficient or a sphere-flow validation."
         ),
     }
