@@ -26,4 +26,6 @@ python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \
 
 脚本调用 `T63_sponge_reflection_spectrum.py`，仅对入射谱达到峰值 1% 的频点报告返回／入射比；有背景流时分别用 `c_s+u_x`、`c_s-u_x` 标注入射和返回波长。这是连续介质声速给出的名义波长，短波段仍可能有 LBM 离散色散。[本轮频率与参数扫描记录](v17_sponge_wave_sensitivity_20261210.json)包含 16 组运行。以零背景流、2 格脉冲、强度 0.15 为例，8／12／16 格厚度的峰值返回比为 0.0463／0.0126／0.00334。此有限时间窗、正入射平面波测试不涵盖斜入射、六面角部声波或球体后期载荷，仍是诊断记录。
 
+`lbm3d_far_field_response Tests/Core/inputs_far_field_response` 还检查 y-high 稀疏 Type II 缓冲与 y 向开放远场组合。该直接核心测试使用 x/z 周期、y 双侧开放，正入射声波在 y=40 的 80～110 步返回峰值须比无缓冲远场至少低十倍；负强度场仍须在初始化时拒绝。用 `mpirun -np 1/2/4` 分别运行。[y 侧面响应记录](v17_y_face_sponge_response_20261210.json)中无缓冲与缓冲峰值分别为 `2.21348e-4`、`2.56757e-6`，1／2／4 rank 的打印值一致。这项测试覆盖侧面吸收项，不代表六面角部或斜入射的物理验收。
+
 [V16 单层 GPU 历史检查记录](v16_sparse_sponge_gpu_20261209.json)保存旧矩形区与全局封顶规则的二进制哈希与逐步整场哈希。

@@ -7,6 +7,9 @@
 #include <SpongeData.H>
 
 #include <AMReX.H>
+#include <AMReX_Gpu.H>
+#include <AMReX_GpuLaunch.H>
+#include <AMReX_MFIter.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
@@ -22,9 +25,12 @@
 namespace {
 
 constexpr int y_sponge_width_cells = 8;
+constexpr amrex::Real minimum_sponge_reduction = 10.0;
 
-lbm3d::CaseDefinition PulseCase(bool far_field) {
+lbm3d::CaseDefinition
+PulseCase(bool far_field, std::shared_ptr<amrex::MultiFab const> sponge = {}) {
   lbm3d::CaseDefinition definition;
+  definition.sponge_strength = std::move(sponge);
   for (int side = 0; side < 2; ++side) {
     auto& condition =
         side == 0 ? definition.boundary.lo[1] : definition.boundary.hi[1];
@@ -60,22 +66,48 @@ MatchedSpongeCase(std::shared_ptr<amrex::MultiFab> strength,
   return definition;
 }
 
-std::shared_ptr<amrex::MultiFab> YFaceStrength(TestMesh const& mesh,
-                                               amrex::Real value) {
-  amrex::Box const domain = mesh.geometry.Domain();
-  amrex::Box region = domain;
-  region.setBig(1, domain.smallEnd(1) + y_sponge_width_cells - 1);
+std::shared_ptr<amrex::MultiFab>
+AllocateSpongeField(TestMesh const& mesh, lbm3d::SpongeRegion const& region) {
   lbm3d::SpongeDefinition definition;
-  definition.regions.push_back({region, 1, false, 0.2});
+  definition.regions.push_back(region);
   auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
   amrex::Vector<int> owners;
   owners.reserve(layout.parent_boxes.size());
   for (int parent : layout.parent_boxes) {
     owners.push_back(mesh.layout.mapping[parent]);
   }
-  auto strength = std::make_shared<amrex::MultiFab>(
+  return std::make_shared<amrex::MultiFab>(
       layout.boxes, amrex::DistributionMapping(owners), 1, 0);
+}
+
+std::shared_ptr<amrex::MultiFab> YFaceStrength(TestMesh const& mesh,
+                                               amrex::Real value) {
+  amrex::Box const domain = mesh.geometry.Domain();
+  amrex::Box region = domain;
+  region.setBig(1, domain.smallEnd(1) + y_sponge_width_cells - 1);
+  auto strength = AllocateSpongeField(mesh, {region, 1, false, 0.2});
   strength->setVal(value);
+  return strength;
+}
+
+std::shared_ptr<amrex::MultiFab> YUpperSpongeProfile(TestMesh const& mesh,
+                                                     amrex::Real maximum) {
+  amrex::Box const domain = mesh.geometry.Domain();
+  amrex::Box region = domain;
+  region.setSmall(1, domain.bigEnd(1) - y_sponge_width_cells + 1);
+  auto strength = AllocateSpongeField(mesh, {region, 1, true, maximum});
+  int const upper_y = domain.bigEnd(1);
+  for (amrex::MFIter mfi(*strength, false); mfi.isValid(); ++mfi) {
+    auto const values = (*strength)[mfi].array();
+    amrex::ParallelFor(mfi.validbox(),
+                       [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                         amrex::Real const position =
+                             amrex::Real(y_sponge_width_cells - (upper_y - j)) /
+                             y_sponge_width_cells;
+                         values(i, j, k, 0) = maximum * position * position;
+                       });
+  }
+  amrex::Gpu::streamSynchronize();
   return strength;
 }
 
@@ -116,16 +148,23 @@ int main(int argc, char* argv[]) {
     }
     lbm3d::LBM3D open(0.02, PulseCase(true), mesh.geometry, mesh.layout);
     lbm3d::LBM3D wall(0.02, PulseCase(false), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D sponge(0.02, PulseCase(true, YUpperSpongeProfile(mesh, 0.2)),
+                        mesh.geometry, mesh.layout);
     open.InitData();
     wall.InitData();
+    sponge.InitData();
     amrex::Real open_late = 0.0;
     amrex::Real wall_late = 0.0;
+    amrex::Real sponge_late = 0.0;
     for (int step = 1; step <= 110; ++step) {
       open.AdvanceOneStep();
       wall.AdvanceOneStep();
+      sponge.AdvanceOneStep();
       if (step >= 80) {
         open_late = std::max(open_late, std::abs(ProbeDensityChange(open, 40)));
         wall_late = std::max(wall_late, std::abs(ProbeDensityChange(wall, 40)));
+        sponge_late =
+            std::max(sponge_late, std::abs(ProbeDensityChange(sponge, 40)));
       }
     }
     amrex::Print() << "FAR_FIELD_WAVE probe_y=40 steps=80:110"
@@ -134,6 +173,15 @@ int main(int argc, char* argv[]) {
         std::isfinite(open_late) && std::isfinite(wall_late) &&
             wall_late > 0.0 && open_late < wall_late,
         "The y far-field pulse must reflect less than a no-slip wall.");
+    amrex::Print() << "Y_SPONGE_WAVE probe_y=40 width=" << y_sponge_width_cells
+                   << " maximum=0.2 steps=80:110"
+                   << " open=" << open_late << " sponge=" << sponge_late
+                   << '\n';
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::isfinite(sponge_late) &&
+            open_late > minimum_sponge_reduction * sponge_late,
+        "A y-face Type II sponge must reduce the returned pulse by at least "
+        "tenfold relative to the same far-field boundary without a sponge.");
 
     // A supplied y-face sponge must use the case reference state even when x
     // is periodic. An implicit x-open dependency would pull rho toward 1.
