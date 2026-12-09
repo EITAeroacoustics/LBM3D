@@ -1,12 +1,13 @@
 #ifndef LBM3D_SPONGE_PACKAGE_H_
 #define LBM3D_SPONGE_PACKAGE_H_
 
+#include <AMReX_MultiFab.H>
+
 #include <memory>
 #include <string>
 
 namespace amrex {
 class DistributionMapping;
-class MultiFab;
 } // namespace amrex
 
 namespace lbm3d {

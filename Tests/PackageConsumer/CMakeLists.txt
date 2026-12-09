@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 project(LBM3DPackageConsumer LANGUAGES CXX)
 
 find_package(LBM3D 0.1 CONFIG REQUIRED)
-add_executable(lbm3d_package_caseio_link caseio_link.cpp)
+add_executable(lbm3d_package_caseio_link caseio_link.cpp sponge_header.cpp)
 target_link_libraries(lbm3d_package_caseio_link PRIVATE LBM3D::caseio)
 if (TARGET LBM3D::solver)
     enable_language(CUDA)
