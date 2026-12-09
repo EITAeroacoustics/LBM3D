@@ -1,4 +1,4 @@
-"""Record a V13-V16 sphere Re=100/250/300 trial from a case package."""
+"""Record a supported sphere Re=100/250/300 trial from a case package."""
 
 from __future__ import annotations
 
@@ -72,18 +72,9 @@ def case_settings(inputs: Path) -> dict:
     header = (package / "Header").read_text().splitlines()
     if len(header) < 7:
         raise ValueError("Sphere package Header is incomplete")
-    open_sides = version in ("LBM3D_CASE_V15", "LBM3D_CASE_V16", "LBM3D_CASE_V17")
+    open_sides = version in ("LBM3D_CASE_V15", "LBM3D_CASE_V17")
     sponge_regions = 0
-    if version == "LBM3D_CASE_V16":
-        sponge_header = header[6].split()
-        if len(sponge_header) != 3 or sponge_header[0] != "1":
-            raise ValueError("V16 refined sponge metadata is incomplete")
-        sponge_regions = int(sponge_header[2])
-        if sponge_regions < 1 or sponge_regions != int(
-            input_value(text, "sponge.region_count")
-        ):
-            raise ValueError("V16 sponge region count differs from input")
-    elif version == "LBM3D_CASE_V17":
+    if version == "LBM3D_CASE_V17":
         sponge_header = header[6].split()
         if len(sponge_header) != 2 or sponge_header[0] != "1":
             raise ValueError("V17 refined sponge metadata is incomplete")
@@ -103,7 +94,6 @@ def case_settings(inputs: Path) -> dict:
             "LBM3D_CASE_V13",
             "LBM3D_CASE_V14",
             "LBM3D_CASE_V15",
-            "LBM3D_CASE_V16",
             "LBM3D_CASE_V17",
         )
         or header[:2] != [version, "dimensionless"]
