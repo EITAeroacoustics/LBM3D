@@ -34,7 +34,9 @@ python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \
 
 [返回窗口 L2 诊断记录](v17_oblique_sponge_window_l2_20261210.json)在同一探针上增加 `window_l2_ratio = sqrt(sum(a_sponge²) / sum(a_open²))`，求和范围为 50～160 步；原有峰值和步数均未改变。测试现在同时要求返回峰值降低至少一半、窗口 L2 幅值低于无缓冲工况。16 格厚度下，最大强度 0.15／0.3／0.5 的窗口比值分别为 0.255／0.303／0.328，说明较强缓冲在此工况中也会增大整个窗口的返回幅值。所有扫描配置的窗口比值仍小于 1。默认强度 0.5 尚需按目标声波频率、入射角与计算域校准；此单探针指标不等于频率反射率或球体载荷验收。
 
-使用 `T65_oblique_sponge_sensitivity.py` 复现完整扫描和报告：
+当前 T65 又加入 y 向第 0、1 傅里叶模态，名义入射角分别为 0°、约 26.6°，与原 45° 模态同用 16 格、最大强度 0.3 的配置做 1／2／4 rank 对照。[三方向记录](v17_oblique_multiangle_20261210.json)共 17 组运行，三种角度的返回峰值与窗口 L2 均小于未加海绵的开边界，打印指标跨 rank 一致；原 45° 的 11 组指标与上一轮记录逐项相同。26.6° 与 45° 在第 160 步仍有返回信号；三种名义角度和有限时间窗不构成全角度或频率分辨反射率验收。
+
+使用 `T65_oblique_sponge_sensitivity.py` 复现当前扫描和报告：
 
 ```sh
 python3 Benchmarks/Sphere3D/T65_oblique_sponge_sensitivity.py \

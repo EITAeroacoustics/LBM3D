@@ -24,7 +24,7 @@
 namespace {
 
 constexpr amrex::Real sound_speed = 0.5773502691896257645;
-constexpr amrex::Real diagonal = 0.7071067811865475244;
+constexpr int longitudinal_mode = 2;
 constexpr amrex::Real wave_number = 0.1963495408493620774; // 2*pi*2/64
 constexpr int probe_x = 40;
 constexpr int default_sponge_width_cells = 16;
@@ -78,24 +78,33 @@ OutletSponge(TestMesh const& mesh, int width, amrex::Real maximum) {
 }
 
 lbm3d::CaseDefinition
-WaveCase(bool open_x, std::shared_ptr<amrex::MultiFab const> strength = {}) {
+WaveCase(bool open_x, int transverse_mode,
+         std::shared_ptr<amrex::MultiFab const> strength = {}) {
   lbm3d::CaseDefinition definition;
   if (open_x) {
     definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
   }
   definition.sponge_strength = std::move(strength);
-  definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
-    writer.Fill([] AMREX_GPU_DEVICE(int i, int j, int) noexcept {
-      amrex::Real const x = amrex::Real(i - 32) / 8.0;
-      amrex::Real const density_change =
-          1.e-3 * std::exp(-x * x) *
-          std::cos(wave_number * amrex::Real(i - 32 + j));
-      amrex::Real const velocity = sound_speed * diagonal * density_change;
-      return lbm3d::MacroscopicState{1.0 + density_change, velocity, velocity,
-                                     0.0};
-    });
-  };
+  definition.initial_condition =
+      [transverse_mode](lbm3d::InitialStateWriter& writer) {
+        amrex::Real const transverse_wave_number =
+            wave_number * transverse_mode / longitudinal_mode;
+        amrex::Real const direction_norm = std::hypot(
+            amrex::Real(longitudinal_mode), amrex::Real(transverse_mode));
+        amrex::Real const direction_x = longitudinal_mode / direction_norm;
+        amrex::Real const direction_y = transverse_mode / direction_norm;
+        writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int) noexcept {
+          amrex::Real const x = amrex::Real(i - 32) / 8.0;
+          amrex::Real const density_change =
+              1.e-3 * std::exp(-x * x) *
+              std::cos(wave_number * amrex::Real(i - 32) +
+                       transverse_wave_number * j);
+          return lbm3d::MacroscopicState{
+              1.0 + density_change, sound_speed * direction_x * density_change,
+              sound_speed * direction_y * density_change, 0.0};
+        });
+      };
   return definition;
 }
 
@@ -116,10 +125,15 @@ struct WaveMode {
   }
 };
 
-WaveMode ProbeMode(lbm3d::LBM3D const& solver) {
+WaveMode ProbeMode(lbm3d::LBM3D const& solver, int transverse_mode) {
   auto const& distribution = solver.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
+  amrex::Real const transverse_wave_number =
+      wave_number * transverse_mode / longitudinal_mode;
+  amrex::Real const direction_x =
+      longitudinal_mode /
+      std::hypot(amrex::Real(longitudinal_mode), amrex::Real(transverse_mode));
   auto const local = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpSum, amrex::ReduceOpSum>{},
@@ -134,11 +148,11 @@ WaveMode ProbeMode(lbm3d::LBM3D const& solver) {
         auto const macro = physical.ReadMoments(arrays[box], i, j, k);
         amrex::Real const density_change = macro.rho - 1.0;
         amrex::Real const x_momentum =
-            macro.rho * macro.ux / (sound_speed * diagonal);
+            macro.rho * macro.ux / (sound_speed * direction_x);
         amrex::Real const right = 0.5 * (density_change + x_momentum);
         amrex::Real const left = 0.5 * (density_change - x_momentum);
-        amrex::Real const cosine = std::cos(wave_number * j);
-        amrex::Real const sine = std::sin(wave_number * j);
+        amrex::Real const cosine = std::cos(transverse_wave_number * j);
+        amrex::Real const sine = std::sin(transverse_wave_number * j);
         return {right * cosine, right * sine, left * cosine, left * sine};
       });
   amrex::Real right_cosine = amrex::get<0>(local);
@@ -149,7 +163,9 @@ WaveMode ProbeMode(lbm3d::LBM3D const& solver) {
   amrex::ParallelDescriptor::ReduceRealSum(right_sine);
   amrex::ParallelDescriptor::ReduceRealSum(left_cosine);
   amrex::ParallelDescriptor::ReduceRealSum(left_sine);
-  amrex::Real const scale = 2.0 / solver.DomainGeometry().Domain().length(1) /
+  amrex::Real const mode_factor = transverse_mode == 0 ? 1.0 : 2.0;
+  amrex::Real const scale = mode_factor /
+                            solver.DomainGeometry().Domain().length(1) /
                             solver.DomainGeometry().Domain().length(2);
   return {scale * right_cosine, scale * right_sine, scale * left_cosine,
           scale * left_sine};
@@ -199,21 +215,26 @@ int main(int argc, char* argv[]) {
         "Oblique wave fixture needs 64x64x8 with x open and y/z periodic.");
     amrex::Real sponge_maximum = 0.3;
     int sponge_width_cells = default_sponge_width_cells;
+    int transverse_mode = 2;
     amrex::ParmParse test_pp("test");
     test_pp.query("sponge_maximum", sponge_maximum);
     test_pp.query("sponge_width_cells", sponge_width_cells);
+    test_pp.query("transverse_mode", transverse_mode);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(sponge_maximum) && sponge_maximum > 0.0 &&
-            sponge_width_cells > 0 && sponge_width_cells <= 16,
-        "Oblique wave fixture needs a positive sponge maximum and a width "
-        "from 1 to 16 cells, so its inner edge stays beyond the probe.");
+            sponge_width_cells > 0 && sponge_width_cells <= 16 &&
+            transverse_mode >= 0 && transverse_mode <= 2,
+        "Oblique wave fixture needs a positive sponge maximum, a width "
+        "from 1 to 16 cells and transverse mode 0, 1 or 2.");
     auto const reference_mesh = PeriodicReferenceMesh();
-    lbm3d::LBM3D reference(0.02, WaveCase(false), reference_mesh.geometry,
-                           reference_mesh.layout);
-    lbm3d::LBM3D open(0.02, WaveCase(true), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D reference(0.02, WaveCase(false, transverse_mode),
+                           reference_mesh.geometry, reference_mesh.layout);
+    lbm3d::LBM3D open(0.02, WaveCase(true, transverse_mode), mesh.geometry,
+                      mesh.layout);
     lbm3d::LBM3D sponge(
         0.02,
-        WaveCase(true, OutletSponge(mesh, sponge_width_cells, sponge_maximum)),
+        WaveCase(true, transverse_mode,
+                 OutletSponge(mesh, sponge_width_cells, sponge_maximum)),
         mesh.geometry, mesh.layout);
     reference.InitData();
     open.InitData();
@@ -225,9 +246,9 @@ int main(int argc, char* argv[]) {
       open.AdvanceOneStep();
       sponge.AdvanceOneStep();
       if (step >= 5) {
-        WaveMode const reference_mode = ProbeMode(reference);
-        WaveMode const open_mode = ProbeMode(open);
-        WaveMode const sponge_mode = ProbeMode(sponge);
+        WaveMode const reference_mode = ProbeMode(reference, transverse_mode);
+        WaveMode const open_mode = ProbeMode(open, transverse_mode);
+        WaveMode const sponge_mode = ProbeMode(sponge, transverse_mode);
         if (step == 5) {
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
               open_mode.LeftDifference(reference_mode) < 1.e-8,
@@ -249,8 +270,12 @@ int main(int argc, char* argv[]) {
     amrex::Real const sponge_return_l2 =
         std::sqrt(sponge_measurements.returned_square_sum);
     amrex::Real const window_l2_ratio = sponge_return_l2 / open_return_l2;
+    amrex::Real const angle_deg = std::atan2(amrex::Real(transverse_mode),
+                                             amrex::Real(longitudinal_mode)) *
+                                  180.0 / std::acos(-1.0);
     amrex::Print()
-        << "OBLIQUE_SPONGE angle_deg=45 transverse_mode=2"
+        << "OBLIQUE_SPONGE angle_deg=" << angle_deg
+        << " transverse_mode=" << transverse_mode
         << " sponge_width_cells=" << sponge_width_cells
         << " sponge_maximum=" << sponge_maximum
         << " open_incident=" << open_measurements.incident
@@ -273,7 +298,7 @@ int main(int argc, char* argv[]) {
             open_measurements.reflected > 1.e-4 && std::isfinite(open_ratio) &&
             std::isfinite(sponge_ratio) && std::isfinite(window_l2_ratio) &&
             open_ratio > 2.0 * sponge_ratio && window_l2_ratio < 1.0,
-        "The outlet sponge must halve the returned 45-degree peak and lower "
+        "The outlet sponge must halve the returned peak and lower "
         "its window L2 amplitude relative to the same open boundary without "
         "a sponge.");
   }

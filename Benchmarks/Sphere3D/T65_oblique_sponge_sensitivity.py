@@ -1,4 +1,4 @@
-"""Measure one 45-degree acoustic mode across outlet sponge settings."""
+"""Measure outlet sponge response across strengths and three wave directions."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ WIDTHS = (8, 12, 16)
 MAXIMA = (0.15, 0.3, 0.5)
 RANK_CHECK = (16, 0.3)
 INTEGER_FIELDS = {
-    "angle_deg",
     "transverse_mode",
     "sponge_width_cells",
     "open_incident_step",
@@ -49,9 +48,15 @@ def sha256(path: Path) -> str:
 
 
 def run_case(
-    binary: Path, inputs: Path, output: Path, width: int, maximum: float, ranks: int
+    binary: Path,
+    inputs: Path,
+    output: Path,
+    width: int,
+    maximum: float,
+    ranks: int,
+    transverse_mode: int = 2,
 ) -> dict:
-    name = f"width{width}_maximum{maximum:g}_ranks{ranks}"
+    name = f"mode{transverse_mode}_width{width}_maximum{maximum:g}_ranks{ranks}"
     log = output / f"{name}.log"
     command = [
         "mpirun",
@@ -61,6 +66,7 @@ def run_case(
         str(inputs),
         f"test.sponge_width_cells={width}",
         f"test.sponge_maximum={maximum}",
+        f"test.transverse_mode={transverse_mode}",
     ]
     environment = os.environ.copy()
     environment["OMP_NUM_THREADS"] = "1"
@@ -89,6 +95,9 @@ def run_case(
     if (
         values["sponge_width_cells"] != width
         or values["sponge_maximum"] != maximum
+        or values["transverse_mode"] != transverse_mode
+        or abs(values["angle_deg"] - math.degrees(math.atan2(transverse_mode, 2)))
+        > 1e-3
         or not all(
             math.isfinite(value)
             for key, value in values.items()
@@ -112,23 +121,28 @@ def main() -> None:
         run_case(binary, inputs, args.output, width, maximum, 1)
         for width, maximum in itertools.product(WIDTHS, MAXIMA)
     ]
-    for ranks in (2, 4):
-        runs.append(run_case(binary, inputs, args.output, *RANK_CHECK, ranks))
-    reference = next(
-        run
-        for run in runs
-        if run["ranks"] == 1
-        and (run["sponge_width_cells"], run["sponge_maximum"]) == RANK_CHECK
-    )
+    for mode in (0, 1):
+        runs.append(run_case(binary, inputs, args.output, *RANK_CHECK, 1, mode))
+    for mode in (0, 1, 2):
+        for ranks in (2, 4):
+            runs.append(run_case(binary, inputs, args.output, *RANK_CHECK, ranks, mode))
     for run in runs:
-        if run["ranks"] > 1 and any(
-            run[key] != reference[key] for key in RANK_COMPARISON
-        ):
-            raise ValueError("Printed oblique-wave results differ across ranks")
+        if run["ranks"] > 1:
+            reference = next(
+                candidate
+                for candidate in runs
+                if candidate["ranks"] == 1
+                and candidate["transverse_mode"] == run["transverse_mode"]
+                and (candidate["sponge_width_cells"], candidate["sponge_maximum"])
+                == RANK_CHECK
+            )
+            if any(run[key] != reference[key] for key in RANK_COMPARISON):
+                raise ValueError("Printed oblique-wave results differ across ranks")
     report = {
         "status": "diagnostic_only",
         "method": (
-            "45-degree Gaussian acoustic packet; transverse Fourier mode 2, "
+            "Gaussian acoustic packet with transverse Fourier modes 0, 1, 2 "
+            "(nominal incidence angles 0, 26.565, 45 degrees); "
             "x-characteristic; subtract the same mode from a doubled periodic-x "
             "reference before measuring the returned peak and the L2 amplitude "
             "over steps 50-160"
@@ -139,6 +153,7 @@ def main() -> None:
         "incident_steps": [5, 45],
         "returned_steps": [50, 160],
         "outlet_sponge_width_cells": list(WIDTHS),
+        "tested_transverse_modes": [0, 1, 2],
         "units": "dimensionless",
         "run_count": len(runs),
         "binary_sha256": sha256(binary),
@@ -149,10 +164,11 @@ def main() -> None:
         "script_sha256": sha256(Path(__file__)),
         "runs": runs,
         "limitations": (
-            "One transverse mode and a finite return window ending at step 160; "
+            "Three transverse modes and a finite return window ending at step 160; "
             "the endpoint can retain a substantial signal. The window L2 ratio "
             "is a single-probe amplitude comparison, not a frequency-resolved "
-            "or multi-angle reflection coefficient; sphere loads are untested."
+            "reflection coefficient; the three nominal angles do not establish "
+            "all-angle performance, and sphere loads are untested."
         ),
     }
     (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
