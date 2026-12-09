@@ -249,6 +249,7 @@ int main(int argc, char* argv[]) {
     std::array<std::array<WaveAmplitudes, reflected_end_step + 1>, 3> samples{};
     for (int index = 0; index < 3; ++index) {
       samples[index][0] = ProbeWave(*waves[index], probe_x);
+      incident_max[index] = std::abs(samples[index][0].right);
     }
     amrex::Long route_mismatches = 0;
     // For a small pulse, rho' = a+ + a- and jx/cs = a+ - a-. The right-going
@@ -288,7 +289,7 @@ int main(int argc, char* argv[]) {
     amrex::Print() << "SPONGE_WAVE probe_x=" << probe_x
                    << " strengths=" << wave_strengths[0] << ','
                    << wave_strengths[1] << ',' << wave_strengths[2]
-                   << " incident_steps=1:" << incident_end_step
+                   << " incident_steps=0:" << incident_end_step
                    << " reflected_steps=" << reflected_start_step << ':'
                    << reflected_end_step << " incident0=" << incident_max[0]
                    << " ratio0=" << reflection_ratio[0]
