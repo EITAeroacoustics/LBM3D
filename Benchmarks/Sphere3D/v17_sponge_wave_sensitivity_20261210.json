@@ -1,0 +1,982 @@
+{
+  "status": "diagnostic_only",
+  "source_files_sha256": {
+    "Tests/Core/equilibrium_sponge_response.cpp": "7e907c71d6669d663a036a2752847352a86f9f4c3a4c1822fe520147af932a4b",
+    "Benchmarks/Sphere3D/T63_sponge_reflection_spectrum.py": "a6383e35e37eb70ea0cad15dfc0cc02b7e161cf928402a5775706e1ca2461e5e",
+    "Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py": "c981b495fbd6b7afec29429805463158a2201498055d408d1e61bf27ce656ede"
+  },
+  "binary_sha256": "9e737ea0a3ace235785fc3a536f7b58ae93252dd591a5b0f1408e13da7756184",
+  "input_sha256": "b7a55ddc358a0a3d1a261f3d0102e1e43f1e6282c699c27c6ce2d124b1c0d74e",
+  "method": "Finite-window plane-averaged acoustic characteristic ratio",
+  "minimum_incident_spectrum_fraction": 0.01,
+  "run_count": 16,
+  "runs": [
+    {
+      "width_cells": 8,
+      "pulse_width_cells": 2,
+      "background_ux": 0.0,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5727992456,
+        0.04630709309,
+        0.003616984028
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7087133498752702,
+            0.054165072031515354,
+            0.004037193158403515
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.4182920989966755,
+            0.03717690798221954,
+            0.0031010056966428593
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.16371872444401236,
+            0.017478749160611238,
+            0.0015406702108144744
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.4744645862196,
+          "reflected_wavelength_cells": 4.4744645862196,
+          "reflection_ratio_by_strength": [
+            0.04041787544984456,
+            0.0047816444116862405,
+            0.0003854038542531947
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.5795716689756802,
+          "reflected_wavelength_cells": 3.5795716689756802,
+          "reflection_ratio_by_strength": [
+            0.004793022709579001,
+            0.0003951088298221193,
+            0.00035208194704921424
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 8,
+      "pulse_width_cells": 2,
+      "background_ux": 0.05,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5222744774,
+        0.04032355177,
+        0.002946733253
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.6981633333718176,
+            0.049881715807655984,
+            0.00347368507255882
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.38582575932486907,
+            0.032989545462657366,
+            0.0025879053420391636
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.14004272214309324,
+            0.01472820549133628,
+            0.0012353005321862696
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.8619645862196,
+          "reflected_wavelength_cells": 4.0869645862196,
+          "reflection_ratio_by_strength": [
+            0.03189259702642073,
+            0.003740423604898812,
+            0.0002801178560855204
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.8895716689756807,
+          "reflected_wavelength_cells": 3.26957166897568,
+          "reflection_ratio_by_strength": [
+            0.0020067319309701854,
+            0.0003944129665475955,
+            0.00020868016147561764
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 8,
+      "pulse_width_cells": 4,
+      "background_ux": 0.0,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.7676485172,
+        0.05996104773,
+        0.004433553197
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7987038971023156,
+            0.05955741430779665,
+            0.004298496304246042
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.5791602956208172,
+            0.048855828517156384,
+            0.004136447522654142
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.23576796327203783,
+            0.026434866437505894,
+            0.003044625956287153
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 8,
+      "pulse_width_cells": 4,
+      "background_ux": 0.05,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.7260930843,
+        0.0536492662,
+        0.00374639365
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.7836473556433128,
+            0.05461599983885563,
+            0.0037078402998575555
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.5326537876065586,
+            0.04318380925439029,
+            0.0034473840176695906
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.21204922714588775,
+            0.02293626497433437,
+            0.0023778554829019948
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 12,
+      "pulse_width_cells": 2,
+      "background_ux": 0.0,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5727992456,
+        0.01262615184,
+        0.0002424041128
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7087133498752702,
+            0.014700975581563932,
+            0.0002643496554694351
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.4182920989966755,
+            0.010122807791180426,
+            0.00018811014475156172
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.16371872444401236,
+            0.004780215190140934,
+            8.567537655738308e-05
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.4744645862196,
+          "reflected_wavelength_cells": 4.4744645862196,
+          "reflection_ratio_by_strength": [
+            0.04041787544984456,
+            0.0013277903673359769,
+            3.728334140149225e-05
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.5795716689756802,
+          "reflected_wavelength_cells": 3.5795716689756802,
+          "reflection_ratio_by_strength": [
+            0.004793022709579001,
+            9.033184659450271e-05,
+            2.3964596181833406e-05
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 12,
+      "pulse_width_cells": 2,
+      "background_ux": 0.05,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5222744774,
+        0.01088929711,
+        0.0001938154164
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.6981633333718176,
+            0.013382444012596436,
+            0.000215093089561298
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.38582575932486907,
+            0.008896006903122321,
+            0.0001501431129814169
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.14004272214309324,
+            0.004002121532555126,
+            6.987856401863519e-05
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.8619645862196,
+          "reflected_wavelength_cells": 4.0869645862196,
+          "reflection_ratio_by_strength": [
+            0.03189259702642073,
+            0.0010397011745729113,
+            2.4256104592174534e-05
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.8895716689756807,
+          "reflected_wavelength_cells": 3.26957166897568,
+          "reflection_ratio_by_strength": [
+            0.0020067319309701854,
+            0.00015758785712836584,
+            6.835198707361026e-06
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 12,
+      "pulse_width_cells": 4,
+      "background_ux": 0.0,
+      "ranks": 1,
+      "strict_default_gate": true,
+      "peak_reflection_ratio_by_strength": [
+        0.7676485172,
+        0.01637602091,
+        0.0003034413614
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7987038971023156,
+            0.01618201581632745,
+            0.00029073548434417975
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.5791602956208172,
+            0.013318719297107175,
+            0.0002738828402347253
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.23576796327203783,
+            0.007216033012824335,
+            0.00017352887990103072
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 12,
+      "pulse_width_cells": 4,
+      "background_ux": 0.05,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.7260930843,
+        0.01447971764,
+        0.0002517030005
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.7836473556433128,
+            0.014667910885040282,
+            0.00023949871755840402
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.5326537876065586,
+            0.011650766219620494,
+            0.0002033763411048379
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.21204922714588775,
+            0.006196660875341485,
+            0.0001481662098825712
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 16,
+      "pulse_width_cells": 2,
+      "background_ux": 0.0,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5727992456,
+        0.003336904303,
+        2.204229507e-05
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7087133498752702,
+            0.003864337506329339,
+            1.569701783442181e-05
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.4182920989966755,
+            0.0026686149697721486,
+            1.0031225508968684e-05
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.16371872444401236,
+            0.0012672908751334333,
+            5.053724311495058e-06
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.4744645862196,
+          "reflected_wavelength_cells": 4.4744645862196,
+          "reflection_ratio_by_strength": [
+            0.04041787544984456,
+            0.00035538731258995574,
+            2.9098646229410685e-06
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.5795716689756802,
+          "reflected_wavelength_cells": 3.5795716689756802,
+          "reflection_ratio_by_strength": [
+            0.004793022709579001,
+            2.25670336847669e-05,
+            2.514465824350436e-06
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 16,
+      "pulse_width_cells": 2,
+      "background_ux": 0.05,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5222744774,
+        0.002833270553,
+        2.86930261e-05
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.6981633333718176,
+            0.0034742145348168954,
+            1.4282591223028484e-05
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.38582575932486907,
+            0.002319998127019631,
+            1.428551239454178e-05
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.14004272214309324,
+            0.0010428572023003727,
+            1.3130645734572102e-05
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.8619645862196,
+          "reflected_wavelength_cells": 4.0869645862196,
+          "reflection_ratio_by_strength": [
+            0.03189259702642073,
+            0.00027353644478859723,
+            1.5119390049398406e-05
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.8895716689756807,
+          "reflected_wavelength_cells": 3.26957166897568,
+          "reflection_ratio_by_strength": [
+            0.0020067319309701854,
+            9.096944073065239e-05,
+            7.966005801035789e-05
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 16,
+      "pulse_width_cells": 4,
+      "background_ux": 0.0,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.7676485172,
+        0.004329000341,
+        2.004693951e-05
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7987038971023156,
+            0.004258643654495413,
+            1.8346001503459958e-05
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.5791602956208172,
+            0.0035115658150462014,
+            1.453841047102296e-05
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.23576796327203783,
+            0.0019062192711807129,
+            3.3896910131424157e-06
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 16,
+      "pulse_width_cells": 4,
+      "background_ux": 0.05,
+      "ranks": 1,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.7260930843,
+        0.003773665723,
+        1.963903139e-05
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.7836473556433128,
+            0.0038105843510851103,
+            1.635975523809274e-05
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.5326537876065586,
+            0.0030361387644612632,
+            1.2041771180414895e-05
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.21204922714588775,
+            0.0016235597871740366,
+            4.5917949387082514e-05
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 12,
+      "pulse_width_cells": 4,
+      "background_ux": 0.0,
+      "ranks": 2,
+      "strict_default_gate": true,
+      "peak_reflection_ratio_by_strength": [
+        0.7676485172,
+        0.01637602091,
+        0.0003034413614
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7987038971023156,
+            0.01618201581632745,
+            0.00029073548434417975
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.5791602956208172,
+            0.013318719297107175,
+            0.0002738828402347253
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.23576796327203783,
+            0.007216033012824335,
+            0.00017352887990103072
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 16,
+      "pulse_width_cells": 2,
+      "background_ux": 0.05,
+      "ranks": 2,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5222744774,
+        0.002833270553,
+        2.86930261e-05
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.6981633333718176,
+            0.0034742145348168954,
+            1.4282591223028484e-05
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.38582575932486907,
+            0.002319998127019631,
+            1.428551239454178e-05
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.14004272214309324,
+            0.0010428572023003727,
+            1.3130645734572102e-05
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.8619645862196,
+          "reflected_wavelength_cells": 4.0869645862196,
+          "reflection_ratio_by_strength": [
+            0.03189259702642073,
+            0.00027353644478859723,
+            1.5119390049398406e-05
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.8895716689756807,
+          "reflected_wavelength_cells": 3.26957166897568,
+          "reflection_ratio_by_strength": [
+            0.0020067319309701854,
+            9.096944073065239e-05,
+            7.966005801035789e-05
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 12,
+      "pulse_width_cells": 4,
+      "background_ux": 0.0,
+      "ranks": 4,
+      "strict_default_gate": true,
+      "peak_reflection_ratio_by_strength": [
+        0.7676485172,
+        0.01637602091,
+        0.0003034413614
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 17.8978583448784,
+          "reflected_wavelength_cells": 17.8978583448784,
+          "reflection_ratio_by_strength": [
+            0.7987038971023156,
+            0.01618201581632745,
+            0.00029073548434417975
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 8.9489291724392,
+          "reflected_wavelength_cells": 8.9489291724392,
+          "reflection_ratio_by_strength": [
+            0.5791602956208172,
+            0.013318719297107175,
+            0.0002738828402347253
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 5.965952781626134,
+          "reflected_wavelength_cells": 5.965952781626134,
+          "reflection_ratio_by_strength": [
+            0.23576796327203783,
+            0.007216033012824335,
+            0.00017352887990103072
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    },
+    {
+      "width_cells": 16,
+      "pulse_width_cells": 2,
+      "background_ux": 0.05,
+      "ranks": 4,
+      "strict_default_gate": false,
+      "peak_reflection_ratio_by_strength": [
+        0.5222744774,
+        0.002833270553,
+        2.86930261e-05
+      ],
+      "supported_frequency_bins": [
+        {
+          "bin": 1,
+          "frequency_dt": 0.03225806451612903,
+          "incident_wavelength_cells": 19.4478583448784,
+          "reflected_wavelength_cells": 16.3478583448784,
+          "reflection_ratio_by_strength": [
+            0.6981633333718176,
+            0.0034742145348168954,
+            1.4282591223028484e-05
+          ]
+        },
+        {
+          "bin": 2,
+          "frequency_dt": 0.06451612903225806,
+          "incident_wavelength_cells": 9.7239291724392,
+          "reflected_wavelength_cells": 8.1739291724392,
+          "reflection_ratio_by_strength": [
+            0.38582575932486907,
+            0.002319998127019631,
+            1.428551239454178e-05
+          ]
+        },
+        {
+          "bin": 3,
+          "frequency_dt": 0.0967741935483871,
+          "incident_wavelength_cells": 6.482619448292801,
+          "reflected_wavelength_cells": 5.449286114959467,
+          "reflection_ratio_by_strength": [
+            0.14004272214309324,
+            0.0010428572023003727,
+            1.3130645734572102e-05
+          ]
+        },
+        {
+          "bin": 4,
+          "frequency_dt": 0.12903225806451613,
+          "incident_wavelength_cells": 4.8619645862196,
+          "reflected_wavelength_cells": 4.0869645862196,
+          "reflection_ratio_by_strength": [
+            0.03189259702642073,
+            0.00027353644478859723,
+            1.5119390049398406e-05
+          ]
+        },
+        {
+          "bin": 5,
+          "frequency_dt": 0.16129032258064516,
+          "incident_wavelength_cells": 3.8895716689756807,
+          "reflected_wavelength_cells": 3.26957166897568,
+          "reflection_ratio_by_strength": [
+            0.0020067319309701854,
+            9.096944073065239e-05,
+            7.966005801035789e-05
+          ]
+        }
+      ],
+      "route_mismatches": 0
+    }
+  ],
+  "fixture": {
+    "grid_cells": [
+      64,
+      8,
+      8
+    ],
+    "viscosity": 0.02,
+    "probe_x": 40,
+    "incident_steps": [
+      0,
+      30
+    ],
+    "reflected_steps": [
+      80,
+      110
+    ],
+    "strengths": [
+      0.0,
+      0.15,
+      0.3
+    ],
+    "units": "dimensionless"
+  }
+}

@@ -20,9 +20,10 @@ def parse_window(value: str) -> range:
 
 def read_samples(
     path: Path,
-) -> tuple[dict[int, dict[str, float]], int, tuple[float, ...], range, range]:
+) -> tuple[dict[int, dict[str, float]], int, float, tuple[float, ...], range, range]:
     samples = {}
     probe_x = None
+    background_ux = 0.0
     strengths = None
     incident_steps = None
     reflected_steps = None
@@ -30,6 +31,7 @@ def read_samples(
         if line.startswith("SPONGE_WAVE probe_x="):
             fields = dict(part.split("=", 1) for part in line.split()[1:])
             probe_x = int(fields["probe_x"])
+            background_ux = float(fields.get("background_ux", "0"))
             strengths = tuple(float(value) for value in fields["strengths"].split(","))
             incident_steps = parse_window(fields["incident_steps"])
             reflected_steps = parse_window(fields["reflected_steps"])
@@ -54,11 +56,13 @@ def read_samples(
         or len(incident_steps) < 4
         or set(incident_steps) & set(reflected_steps)
         or samples.keys() != set(incident_steps) | set(reflected_steps)
+        or not math.isfinite(background_ux)
+        or abs(background_ux) >= SOUND_SPEED
     ):
         raise ValueError("Sponge log lacks complete, equal-length wave windows")
     if len(strengths) != 3 or not all(math.isfinite(value) for value in strengths):
         raise ValueError("Sponge log has invalid wave strengths")
-    return samples, probe_x, strengths, incident_steps, reflected_steps
+    return samples, probe_x, background_ux, strengths, incident_steps, reflected_steps
 
 
 def hann_magnitude(values: list[float], frequency_bin: int) -> float:
@@ -82,9 +86,14 @@ def main() -> None:
     args = parser.parse_args()
     if not 0.0 < args.min_incident_fraction <= 1.0:
         parser.error("--min-incident-fraction must be in (0, 1]")
-    samples, probe_x, strengths, incident_steps, reflected_steps = read_samples(
-        args.log
-    )
+    (
+        samples,
+        probe_x,
+        background_ux,
+        strengths,
+        incident_steps,
+        reflected_steps,
+    ) = read_samples(args.log)
     if not 1 <= args.max_bin < len(incident_steps) // 2:
         parser.error(f"--max-bin must be in [1, {len(incident_steps) // 2 - 1}]")
     incident_series = [
@@ -128,7 +137,10 @@ def main() -> None:
             {
                 "bin": frequency_bin,
                 "frequency_dt": frequency_dt,
-                "wavelength_cells": SOUND_SPEED / frequency_dt,
+                "incident_wavelength_cells": (SOUND_SPEED + background_ux)
+                / frequency_dt,
+                "reflected_wavelength_cells": (SOUND_SPEED - background_ux)
+                / frequency_dt,
                 "amplitudes": amplitudes,
             }
         )
@@ -136,6 +148,7 @@ def main() -> None:
         "status": "diagnostic_only",
         "input_log": str(args.log),
         "probe_x": probe_x,
+        "background_ux": background_ux,
         "incident_steps": [incident_steps.start, incident_steps.stop - 1],
         "reflected_steps": [reflected_steps.start, reflected_steps.stop - 1],
         "method": "Hann-windowed DFT of plane-averaged linear acoustic characteristics",

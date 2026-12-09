@@ -16,4 +16,14 @@
 
 [V17 完整 T62 复测记录](v17_face_sponge_core_audit_20261210.json)使用已同步本地 C++ 源文件的工作站副本，包含 27 组运行，其中两面与六面配置各有 12 组整场测试；结果均通过。
 
+`T64_sponge_wave_sensitivity.py` 调用 GPU 验证目标 `lbm3d_equilibrium_sponge_response`，测量正入射声脉冲在 8／12／16 格缓冲厚度、2／4 格脉冲宽度和 `u_x=0／0.05` 背景流下的返回特征量；最大强度依次为 0／0.15／0.3。默认 12 格、4 格脉冲、零背景流在 1／2／4 rank 执行原有十倍反射降低断言；其余工况作为诊断，不以该断言筛选。每组同时检查旧宽度与等价稀疏强度场的 AA 存储逐位一致，另对 16 格、2 格脉冲、`u_x=0.05` 做 1／2／4 rank 检查。运行方法：
+
+```sh
+python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \
+  /path/to/lbm3d_equilibrium_sponge_response \
+  Tests/Core/inputs_equilibrium_sponge_response /path/to/new-run
+```
+
+脚本调用 `T63_sponge_reflection_spectrum.py`，仅对入射谱达到峰值 1% 的频点报告返回／入射比；有背景流时分别用 `c_s+u_x`、`c_s-u_x` 标注入射和返回波长。这是连续介质声速给出的名义波长，短波段仍可能有 LBM 离散色散。[本轮频率与参数扫描记录](v17_sponge_wave_sensitivity_20261210.json)包含 16 组运行。以零背景流、2 格脉冲、强度 0.15 为例，8／12／16 格厚度的峰值返回比为 0.0463／0.0126／0.00334。此有限时间窗、正入射平面波测试不涵盖斜入射、六面角部声波或球体后期载荷，仍是诊断记录。
+
 [V16 单层 GPU 历史检查记录](v16_sparse_sponge_gpu_20261209.json)保存旧矩形区与全局封顶规则的二进制哈希与逐步整场哈希。
