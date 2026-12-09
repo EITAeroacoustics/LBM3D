@@ -52,8 +52,11 @@ void PrintSpongeRunConfiguration(LoadedCasePackage const& package,
                    << package.sponge_layout.boxes.numPts()
                    << " sponge_overlap=rss_local_max_cap";
   } else if (sponge_mode == SpongeInputMode::LegacyWidths) {
-    amrex::Print() << " sponge_mode=legacy_widths inlet_sponge_strength="
-                   << legacy_strengths.inlet
+    amrex::Print() << " sponge_mode=legacy_widths inlet_sponge_width_cells="
+                   << package.boundary.inlet_sponge_width_cells
+                   << " outlet_sponge_width_cells="
+                   << package.boundary.outlet_sponge_width_cells
+                   << " inlet_sponge_strength=" << legacy_strengths.inlet
                    << " outlet_sponge_strength=" << legacy_strengths.outlet;
   } else {
     amrex::Print() << " sponge_mode=none";
