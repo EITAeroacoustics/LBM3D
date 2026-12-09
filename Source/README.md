@@ -132,7 +132,7 @@ L0 缓冲层参考 [Xu 与 Sagaut 的 Type II 吸收项，式 (24)～(26)](https
 
 直接调用核心时，`LBM3D(nu, definition, geometry, layout, {0.15, 0.30})` 分别指定旧式入口、出口最大强度；通过 `Driver` 调用时使用 `SolverParameters.sponge_strengths`。旧式宽度路径在初始化时也构造稀疏强度场，碰撞时不再逐格判定 x 位置。V17 则由 `CaseDefinition::sponge_strength` 传入案例包中的稀疏场，L0 使用该场，细层不重复应用。强度场须由互不重叠的块组成，单分量、无 ghost，系数有限且非负；初始化时统一检查一次。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，海绵参考密度和速度分别取 `CaseDefinition::boundary.outlet_density` 与 `inlet_velocity`，与 x 轴是否开放无关。
 
-验证构建显式运行 `lbm3d_equilibrium_sponge_contract` 检查剖面、半步修正和源项矩，运行 `lbm3d_equilibrium_sponge_response Tests/Core/inputs_equilibrium_sponge_response` 检查非均匀场响应与右行脉冲晚期探针，再用 T24 检查开边界的 AA／多 rank 一致性。单探针幅值只作反射趋势诊断，不作为球体物理验收。
+验证构建显式运行 `lbm3d_equilibrium_sponge_contract` 检查剖面、半步修正和源项矩，以 1／2／4 rank 运行 `lbm3d_equilibrium_sponge_response Tests/Core/inputs_equilibrium_sponge_response` 检查非均匀场响应、右行入射与左行返回的特征幅值比，并核对等价的旧宽度／预计算稀疏剖面在 1／2／10／109／110 步的 AA 存储值逐位相同；T24 检查开边界的 AA／多 rank 一致性。该测试要求两次增加吸收强度均使探针反射幅值比至少降低一个数量级，属于回归门槛；小扰动、单探针、限定时间窗的结果不等于频率相关反射率或球体物理验收。
 
 V10 保存固定嵌套、逐级 2:1 的局部加密层级。`refinement.n_levels` 包含粗层，例如 4 表示 L0～L3；`refinement.level1.coarse_lo/hi` 指定 L0 上由 L1 覆盖的闭区间，下一层的坐标则属于其直接父层。每个子区距父层有效区域至少两父格。前处理按层生成并验证四分量宏观初态，使用 `VisMF` 写 `InitialMacros`、`InitialMacros_1` 等文件，全部完成后才写 `Header` 和 `Complete`。每层可独立保存推荐块映射；求解器按本次 rank／GPU 环境选择映射并分布式读取。V10 目前只用于全周期、零体积力、无 Surfel 的静态矩形子区；不支持运行中重网格化，也不把层级网格与 AMReX 内建 AMR 时间推进混用。四层 TGV 的精度与补丁尺寸关系见[加密验收说明](../Benchmarks/Refinement/README.md)。
 

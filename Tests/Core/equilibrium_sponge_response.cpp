@@ -4,8 +4,14 @@
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
+#include <SpongeData.H>
 
 #include <AMReX.H>
+#include <AMReX_Gpu.H>
+#include <AMReX_GpuLaunch.H>
+#include <AMReX_Math.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -14,15 +20,18 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace {
+
+constexpr int sponge_width_cells = 12;
 
 lbm3d::CaseDefinition PulseCase() {
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
   definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
-  definition.boundary.inlet_sponge_width_cells = 12;
-  definition.boundary.outlet_sponge_width_cells = 12;
+  definition.boundary.inlet_sponge_width_cells = sponge_width_cells;
+  definition.boundary.outlet_sponge_width_cells = sponge_width_cells;
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
     writer.Fill([] AMREX_GPU_DEVICE(int i, int, int) noexcept {
       amrex::Real const displacement = amrex::Real(i - 52) / 3.0;
@@ -37,8 +46,8 @@ lbm3d::CaseDefinition OutgoingWaveCase() {
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
   definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
-  definition.boundary.inlet_sponge_width_cells = 12;
-  definition.boundary.outlet_sponge_width_cells = 12;
+  definition.boundary.inlet_sponge_width_cells = sponge_width_cells;
+  definition.boundary.outlet_sponge_width_cells = sponge_width_cells;
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
     writer.Fill([] AMREX_GPU_DEVICE(int i, int, int) noexcept {
       amrex::Real const displacement = amrex::Real(i - 32) / 4.0;
@@ -52,21 +61,79 @@ lbm3d::CaseDefinition OutgoingWaveCase() {
   return definition;
 }
 
-amrex::Real ProbeDensity(lbm3d::LBM3D const& solver, int x) {
+std::shared_ptr<amrex::MultiFab const>
+PrecomputedWaveSponge(TestMesh const& mesh, amrex::Real maximum_strength) {
+  amrex::Box const domain = mesh.geometry.Domain();
+  amrex::Box inlet = domain;
+  inlet.setBig(0, domain.smallEnd(0) + sponge_width_cells - 1);
+  amrex::Box outlet = domain;
+  outlet.setSmall(0, domain.bigEnd(0) - sponge_width_cells + 1);
+  lbm3d::SpongeDefinition definition;
+  definition.regions = {{inlet, 0, false, maximum_strength},
+                        {outlet, 0, true, maximum_strength}};
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      lbm3d::SpongeDefinitionValid(definition, domain),
+      "Precomputed wave sponge fixture is invalid.");
+  auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
+  amrex::Vector<int> owners;
+  owners.reserve(layout.parent_boxes.size());
+  for (int parent : layout.parent_boxes) {
+    owners.push_back(mesh.layout.mapping[parent]);
+  }
+  auto field = std::make_shared<amrex::MultiFab>(
+      layout.boxes, amrex::DistributionMapping(owners), 1, 0);
+  lbm3d::EquilibriumSponge profile;
+  profile.lo_x = domain.smallEnd(0);
+  profile.hi_x = domain.bigEnd(0);
+  profile.inlet_width = sponge_width_cells;
+  profile.outlet_width = sponge_width_cells;
+  profile.inlet_strength = maximum_strength;
+  profile.outlet_strength = maximum_strength;
+  for (amrex::MFIter mfi(*field, false); mfi.isValid(); ++mfi) {
+    auto const values = (*field)[mfi].array();
+    amrex::ParallelFor(mfi.validbox(),
+                       [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                         values(i, j, k, 0) = profile.Strength(i);
+                       });
+  }
+  amrex::Gpu::streamSynchronize();
+  return field;
+}
+
+struct WaveAmplitudes {
+  amrex::Real right;
+  amrex::Real left;
+};
+
+WaveAmplitudes ProbeWave(lbm3d::LBM3D const& solver, int x) {
   auto const& distribution = solver.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
-  amrex::Real density_change = amrex::ParReduce(
-      amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Real>{},
-      distribution, amrex::IntVect(0),
-      [=] AMREX_GPU_DEVICE(int box, int i, int j,
-                           int k) noexcept -> amrex::GpuTuple<amrex::Real> {
-        return {i == x ? physical.ReadMoments(arrays[box], i, j, k).rho - 1.0
-                       : 0.0};
+  auto const local = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
+      amrex::TypeList<amrex::Real, amrex::Real>{}, distribution,
+      amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+          -> amrex::GpuTuple<amrex::Real, amrex::Real> {
+        if (i != x) {
+          return {0.0, 0.0};
+        }
+        auto const moments = physical.ReadMoments(arrays[box], i, j, k);
+        constexpr amrex::Real sound_speed = 0.5773502691896257645;
+        amrex::Real const density_change = moments.rho - 1.0;
+        amrex::Real const scaled_momentum =
+            moments.rho * moments.ux / sound_speed;
+        return {density_change + scaled_momentum,
+                density_change - scaled_momentum};
       });
-  amrex::ParallelDescriptor::ReduceRealSum(density_change);
+  amrex::Real right = amrex::get<0>(local);
+  amrex::Real left = amrex::get<1>(local);
+  amrex::ParallelDescriptor::ReduceRealSum(right);
+  amrex::ParallelDescriptor::ReduceRealSum(left);
   auto const domain = solver.DomainGeometry().Domain();
-  return density_change / amrex::Real(domain.length(1) * domain.length(2));
+  amrex::Real const scale =
+      0.5 / amrex::Real(domain.length(1) * domain.length(2));
+  return {right * scale, left * scale};
 }
 
 amrex::Real MaximumStoredDifference(lbm3d::LBM3D const& reference,
@@ -92,6 +159,37 @@ amrex::Real MaximumStoredDifference(lbm3d::LBM3D const& reference,
       });
   amrex::ParallelDescriptor::ReduceRealMax(difference);
   return difference;
+}
+
+amrex::Long StoredMismatchCount(lbm3d::LBM3D const& first_solver,
+                                lbm3d::LBM3D const& second_solver) {
+  auto const& first = first_solver.DistributionState();
+  auto const first_arrays = first.const_arrays();
+  auto const second_arrays = second_solver.DistributionState().const_arrays();
+  amrex::Long mismatches = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
+      first, amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+        amrex::Long different = 0;
+        for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+          lbm3d::Population const first_value = first_arrays[box](i, j, k, q);
+          lbm3d::Population const second_value = second_arrays[box](i, j, k, q);
+          bool same = amrex::Math::isfinite(first_value) &&
+                      amrex::Math::isfinite(second_value);
+          auto const* first_bytes =
+              reinterpret_cast<unsigned char const*>(&first_value);
+          auto const* second_bytes =
+              reinterpret_cast<unsigned char const*>(&second_value);
+          for (unsigned byte = 0; byte < sizeof(lbm3d::Population); ++byte) {
+            same &= first_bytes[byte] == second_bytes[byte];
+          }
+          different += !same;
+        }
+        return {different};
+      });
+  amrex::ParallelDescriptor::ReduceLongSum(mismatches);
+  return mismatches;
 }
 
 } // namespace
@@ -132,31 +230,68 @@ int main(int argc, char* argv[]) {
     for (auto& wave : waves) {
       wave->InitData();
     }
-    std::array<amrex::Real, 3> late_probe_max{};
-    // The right-going pulse reaches x=40 near step 14. A signal reflected at
-    // x=63 returns near step 94 at lattice sound speed 1/sqrt(3).
+    auto precomputed_case = OutgoingWaveCase();
+    precomputed_case.boundary.inlet_sponge_width_cells = 0;
+    precomputed_case.boundary.outlet_sponge_width_cells = 0;
+    precomputed_case.sponge_strength = PrecomputedWaveSponge(mesh, 0.15);
+    lbm3d::LBM3D precomputed(0.02, std::move(precomputed_case), mesh.geometry,
+                             mesh.layout);
+    precomputed.InitData();
+    std::array<amrex::Real, 3> incident_max{};
+    std::array<amrex::Real, 3> reflected_max{};
+    amrex::Long route_mismatches = 0;
+    // For a small pulse, rho' = a+ + a- and jx/cs = a+ - a-. The right-going
+    // incident pulse reaches x=40 near step 14; the left-going reflection
+    // from x=63 returns near step 94 at cs=1/sqrt(3).
     for (int step = 1; step <= 110; ++step) {
       for (auto& wave : waves) {
         wave->AdvanceOneStep();
       }
-      if (step >= 80) {
+      precomputed.AdvanceOneStep();
+      if (step == 1 || step == 2 || step == 10 || step == 109 || step == 110) {
+        route_mismatches += StoredMismatchCount(*waves[1], precomputed);
+      }
+      if (step <= 30 || step >= 80) {
         for (int index = 0; index < 3; ++index) {
-          late_probe_max[index] = std::max(
-              late_probe_max[index], std::abs(ProbeDensity(*waves[index], 40)));
+          auto const amplitude = ProbeWave(*waves[index], 40);
+          if (step <= 30) {
+            incident_max[index] =
+                std::max(incident_max[index], std::abs(amplitude.right));
+          } else {
+            reflected_max[index] =
+                std::max(reflected_max[index], std::abs(amplitude.left));
+          }
         }
       }
     }
-    amrex::Print() << "SPONGE_WAVE probe_x=40 steps=80:110"
-                   << " strength0=" << late_probe_max[0]
-                   << " strength015=" << late_probe_max[1]
-                   << " strength03=" << late_probe_max[2] << '\n';
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::isfinite(late_probe_max[0]) && std::isfinite(late_probe_max[1]) &&
-            std::isfinite(late_probe_max[2]) &&
-            late_probe_max[0] > late_probe_max[1] &&
-            late_probe_max[1] > late_probe_max[2],
-        "The outgoing-wave probe must show decreasing late reflection "
-        "as the Type II sponge strength grows.");
+        incident_max[0] > 1.e-4 && std::isfinite(incident_max[0]),
+        "The incident right-going wave must reach the probe before comparing "
+        "reflections.");
+    std::array<amrex::Real, 3> reflection_ratio{};
+    for (int index = 0; index < 3; ++index) {
+      reflection_ratio[index] = reflected_max[index] / incident_max[index];
+    }
+    amrex::Print() << "SPONGE_WAVE probe_x=40 incident_steps=1:30"
+                   << " reflected_steps=80:110 incident0=" << incident_max[0]
+                   << " ratio0=" << reflection_ratio[0]
+                   << " ratio015=" << reflection_ratio[1]
+                   << " ratio03=" << reflection_ratio[2] << '\n';
+    amrex::Print() << "SPONGE_ROUTE_EQUIVALENCE steps=1,2,10,109,110"
+                   << " mismatched_populations=" << route_mismatches << '\n';
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        route_mismatches == 0,
+        "The precomputed sparse field and equivalent legacy x profile must "
+        "produce bitwise-identical finite AA distributions.");
+    constexpr amrex::Real minimum_reduction = 10.0;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::isfinite(reflection_ratio[0]) &&
+            std::isfinite(reflection_ratio[1]) &&
+            std::isfinite(reflection_ratio[2]) &&
+            reflection_ratio[0] > minimum_reduction * reflection_ratio[1] &&
+            reflection_ratio[1] > minimum_reduction * reflection_ratio[2],
+        "The left-going reflection ratio must fall by at least one order of "
+        "magnitude at each tested Type II sponge strength.");
   }
   amrex::Finalize();
 }
