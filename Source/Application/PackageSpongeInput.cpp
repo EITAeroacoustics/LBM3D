@@ -33,17 +33,6 @@ PackageRunInput ReadPackageRunInput(SpongeInputMode sponge_mode) {
   return input;
 }
 
-SpongeInputMode PackageSpongeInputMode(LoadedCasePackage const& package) {
-  if (!package.sponge_layout.boxes.empty()) {
-    return SpongeInputMode::Precomputed;
-  }
-  if (package.boundary.inlet_sponge_width_cells > 0 ||
-      package.boundary.outlet_sponge_width_cells > 0) {
-    return SpongeInputMode::LegacyWidths;
-  }
-  return SpongeInputMode::None;
-}
-
 void PrintSpongeRunConfiguration(LoadedCasePackage const& package,
                                  SpongeStrengths const& legacy_strengths,
                                  SpongeInputMode sponge_mode) {

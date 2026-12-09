@@ -1,5 +1,6 @@
 #include "PackageInitialState.H"
 #include "LegacySpongeField.H"
+#include "PackageSpongeMode.H"
 
 #include <CasePackage.H>
 #include <GridLayout.H>
@@ -17,11 +18,11 @@ CaseDefinition MakePackageCaseDefinition(
   CaseDefinition definition;
   definition.boundary = package.boundary;
   if (level == 0) {
-    if (!package.sponge_layout.boxes.empty()) {
+    SpongeInputMode const sponge_mode = PackageSpongeInputMode(package);
+    if (sponge_mode == SpongeInputMode::Precomputed) {
       definition.sponge_strength =
           ReadSpongeStrength(directory, package.sponge_layout, layout.mapping);
-    } else if (package.boundary.inlet_sponge_width_cells > 0 ||
-               package.boundary.outlet_sponge_width_cells > 0) {
+    } else if (sponge_mode == SpongeInputMode::LegacyWidths) {
       definition.sponge_strength =
           MakeLegacySpongeField(layout, LevelGeometry(package, 0),
                                 package.boundary, legacy_strengths);
