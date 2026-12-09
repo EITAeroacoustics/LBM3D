@@ -271,9 +271,11 @@ int main(int argc, char* argv[]) {
         open_measurements.incident > 1.e-5 &&
             sponge_measurements.incident > 1.e-5 &&
             open_measurements.reflected > 1.e-4 && std::isfinite(open_ratio) &&
-            std::isfinite(sponge_ratio) && open_ratio > 2.0 * sponge_ratio,
-        "The outlet sponge must halve the returned 45-degree acoustic mode "
-        "relative to the same open boundary without a sponge.");
+            std::isfinite(sponge_ratio) && std::isfinite(window_l2_ratio) &&
+            open_ratio > 2.0 * sponge_ratio && window_l2_ratio < 1.0,
+        "The outlet sponge must halve the returned 45-degree peak and lower "
+        "its window L2 amplitude relative to the same open boundary without "
+        "a sponge.");
   }
   amrex::Finalize();
 }
