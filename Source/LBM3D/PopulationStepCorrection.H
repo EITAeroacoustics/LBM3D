@@ -14,6 +14,9 @@ class PhysicalPopulationReader;
 // once and must finish GPU writes before returning: even-step halo packing or
 // the next odd-step read can follow immediately. Apply runs before forward
 // halo fill on even steps and after reverse halo scatter on odd steps.
+// A correction that reconstructs postcollision values through the supplied
+// reader must sample cells without a Type II sponge source: that reader does
+// not receive the sparse source coefficients.
 class PopulationStepCorrection {
 public:
   virtual ~PopulationStepCorrection() = default;

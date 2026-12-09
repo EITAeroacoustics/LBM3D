@@ -12,6 +12,8 @@
 
 `μ_x` 为源格流体质心，`b_xq` 由体积加权邻格重构。静态反射计划把源格按目标格切成子体积 `R`，保存体积 `V_R` 和一阶矩 `M_R`；每条路线贡献为 `V_R f*_xq + b_xq · (M_R − V_R μ_x)`。同一源格及方向的直达与反射体积和应等于源流体体积；同一目标格及物理方向的入射体积和应等于目标流体体积。两个闭合账本由前处理和包读取检查。
 
+`f*` 由 `PhysicalPopulationReader::ReadPostCollisionCell` 在 IBM 源格重算 BGK／Guo 碰撞值；该接口没有海绵强度场，因而不加入 Type II 吸收项。当前固定层级只在 L0 设置海绵、在最细层执行 Surfel，且案例包要求两者隔开。将来若允许同一格点同时受海绵与 IBM 作用，须先扩展碰撞后采样的数据契约及位级测试。
+
 梯度限制器对同一 `(源格,q)` 的全部路线使用同一个 `0≤θ≤1`，使各路线质量非负；一阶矩偏差的源端和为零，因此限制器不改变该源方向的总质量。若源平均 `f*_q` 已经为负，应报告数值失稳。最终目标物理分布函数由目标槽唯一写入者在 FP64 中稳定归并，再编码成 FP32 静止平衡态偏差。
 
 前处理的几何分辨率容差由 `surfel.clipping_fraction`、`area_fraction`、`grazing_fraction`、`fluid_zero_fraction` 和 `target_partition_fraction` 控制；默认值见 `SurfelTolerances.H`，有效值在日志中输出。FP64 舍入保护与这些可配置容差分开，例如不可分辨扫掠支撑以 `64ε² V_cell` 判别，扫掠重算使用 `4096ε V_support` 的尺度。求解器用固定的 `route_closure_roundoff_ulps=64` 检查源路线体积及每步质量闭合；它只容纳 FP64 求和舍入，不是几何调参项。正流体目标即使极薄也保留真实直达路线。案例包校验静态几何，目标行构建时检查体积闭合并去掉零体积行；每步的源端和隐式前驱分布函数有效性由求解器检查。具体常量和错误界以 `ReflectedTransportFragments.cpp`、`ReflectedTransportMerge.cpp`、`ReflectedTransportValidation.cpp`、`ReflectedTargetRows.cpp`、`ReflectedPopulationGpu.cpp` 与 `ReflectedTargetWriter.cpp` 为准。
