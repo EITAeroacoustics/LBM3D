@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -26,6 +27,7 @@ constexpr amrex::Real sound_speed = 0.5773502691896257645;
 constexpr amrex::Real diagonal = 0.7071067811865475244;
 constexpr amrex::Real wave_number = 0.1963495408493620774; // 2*pi*2/64
 constexpr int probe_x = 40;
+constexpr int default_sponge_width_cells = 16;
 constexpr int reflected_start_step = 50;
 constexpr int last_step = 160;
 
@@ -42,11 +44,11 @@ TestMesh PeriodicReferenceMesh() {
   return {geometry, {boxes, amrex::DistributionMapping(boxes)}};
 }
 
-std::shared_ptr<amrex::MultiFab const> OutletSponge(TestMesh const& mesh,
-                                                    amrex::Real maximum) {
+std::shared_ptr<amrex::MultiFab const>
+OutletSponge(TestMesh const& mesh, int width, amrex::Real maximum) {
   amrex::Box const domain = mesh.geometry.Domain();
   amrex::Box outlet = domain;
-  outlet.setSmall(0, domain.bigEnd(0) - 15);
+  outlet.setSmall(0, domain.bigEnd(0) - width + 1);
   lbm3d::SpongeDefinition definition;
   definition.regions.push_back({outlet, 0, true, maximum});
   auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
@@ -156,6 +158,7 @@ WaveMode ProbeMode(lbm3d::LBM3D const& solver) {
 struct WavePeaks {
   amrex::Real incident = 0.0;
   amrex::Real reflected = 0.0;
+  amrex::Real final_reflected = 0.0;
   int incident_step = 0;
   int reflected_step = 0;
 };
@@ -171,6 +174,9 @@ void Record(int step, WaveMode mode, WaveMode reference, WavePeaks& peaks) {
       reflected > peaks.reflected) {
     peaks.reflected = reflected;
     peaks.reflected_step = step;
+  }
+  if (step == last_step) {
+    peaks.final_reflected = reflected;
   }
 }
 
@@ -188,17 +194,23 @@ int main(int argc, char* argv[]) {
             mesh.geometry.isPeriodic(2),
         "Oblique wave fixture needs 64x64x8 with x open and y/z periodic.");
     amrex::Real sponge_maximum = 0.3;
-    amrex::ParmParse("test").query("sponge_maximum", sponge_maximum);
+    int sponge_width_cells = default_sponge_width_cells;
+    amrex::ParmParse test_pp("test");
+    test_pp.query("sponge_maximum", sponge_maximum);
+    test_pp.query("sponge_width_cells", sponge_width_cells);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::isfinite(sponge_maximum) && sponge_maximum > 0.0,
-        "Oblique wave sponge maximum must be finite and positive.");
+        std::isfinite(sponge_maximum) && sponge_maximum > 0.0 &&
+            sponge_width_cells > 0 && sponge_width_cells <= 16,
+        "Oblique wave fixture needs a positive sponge maximum and a width "
+        "from 1 to 16 cells, so its inner edge stays beyond the probe.");
     auto const reference_mesh = PeriodicReferenceMesh();
     lbm3d::LBM3D reference(0.02, WaveCase(false), reference_mesh.geometry,
                            reference_mesh.layout);
     lbm3d::LBM3D open(0.02, WaveCase(true), mesh.geometry, mesh.layout);
-    lbm3d::LBM3D sponge(0.02,
-                        WaveCase(true, OutletSponge(mesh, sponge_maximum)),
-                        mesh.geometry, mesh.layout);
+    lbm3d::LBM3D sponge(
+        0.02,
+        WaveCase(true, OutletSponge(mesh, sponge_width_cells, sponge_maximum)),
+        mesh.geometry, mesh.layout);
     reference.InitData();
     open.InitData();
     sponge.InitData();
@@ -226,6 +238,7 @@ int main(int argc, char* argv[]) {
     amrex::Real const sponge_ratio =
         sponge_peaks.reflected / sponge_peaks.incident;
     amrex::Print() << "OBLIQUE_SPONGE angle_deg=45 transverse_mode=2"
+                   << " sponge_width_cells=" << sponge_width_cells
                    << " sponge_maximum=" << sponge_maximum
                    << " open_incident=" << open_peaks.incident
                    << " sponge_incident=" << sponge_peaks.incident
@@ -233,6 +246,8 @@ int main(int argc, char* argv[]) {
                    << " sponge_incident_step=" << sponge_peaks.incident_step
                    << " open_reflected=" << open_peaks.reflected
                    << " sponge_reflected=" << sponge_peaks.reflected
+                   << " open_final_reflected=" << open_peaks.final_reflected
+                   << " sponge_final_reflected=" << sponge_peaks.final_reflected
                    << " open_reflected_step=" << open_peaks.reflected_step
                    << " sponge_reflected_step=" << sponge_peaks.reflected_step
                    << " open_ratio=" << open_ratio

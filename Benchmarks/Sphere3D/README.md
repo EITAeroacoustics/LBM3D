@@ -26,7 +26,15 @@ python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \
 
 脚本调用 `T63_sponge_reflection_spectrum.py`，仅对入射谱达到峰值 1% 的频点报告返回／入射比；有背景流时分别用 `c_s+u_x`、`c_s-u_x` 标注入射和返回波长。这是连续介质声速给出的名义波长，短波段仍可能有 LBM 离散色散。[本轮频率与参数扫描记录](v17_sponge_wave_sensitivity_20261210.json)包含 16 组运行。以零背景流、2 格脉冲、强度 0.15 为例，8／12／16 格厚度的峰值返回比为 0.0463／0.0126／0.00334。此有限时间窗、正入射平面波测试不涵盖斜入射、六面角部声波或球体后期载荷，仍是诊断记录。
 
-`lbm3d_oblique_sponge_response Tests/Core/inputs_oblique_sponge_response` 检查 45° 小幅声波包经过 x-high 16 格稀疏海绵层后的返回信号。测试用 y 向第 2 傅里叶模态和 x 向线性声学特征量，在 x=40 采样；从加倍长度的周期 x 域参考解中扣除波包本身的左行分量，再取 50～160 步内的返回峰值。这样同时计入海绵内缘的早期返回和出口的晚期返回。以 `mpirun -np 1/2/4` 运行；可用 `test.sponge_maximum=0.15/0.3/0.5` 扫描最大强度。[斜入射记录](v17_oblique_sponge_response_20261210.json)中，无海绵的归一化返回峰值为 0.473；三种强度分别为 0.0992／0.123／0.135，1／2／4 rank 的 0.3 结果在打印精度内一致。较强吸收不保证更小的早期返回。该工况只覆盖一个横向模态和有限时间窗，不能代表频率分辨反射率、多角度或球体物理验收。
+`lbm3d_oblique_sponge_response Tests/Core/inputs_oblique_sponge_response` 检查 45° 小幅声波包经过 x-high 稀疏海绵层后的返回信号。测试用 y 向第 2 傅里叶模态和 x 向线性声学特征量，在 x=40 采样；从加倍长度的周期 x 域参考解中扣除波包本身的左行分量，再取 50～160 步内的返回峰值。这样同时计入海绵内缘的早期返回和出口的晚期返回。以 `mpirun -np 1/2/4` 运行；可用 `test.sponge_width_cells=8/12/16` 与 `test.sponge_maximum=0.15/0.3/0.5` 扫描厚度和最大强度。[斜入射记录](v17_oblique_sponge_response_20261210.json)包含 9 组单卡参数组合和 16 格、强度 0.3 的 2／4 卡对照。无海绵的归一化返回峰值为 0.473；强度 0.3 时，8／12／16 格分别为 0.106／0.111／0.123；16 格时，强度 0.15／0.3／0.5 分别为 0.0992／0.123／0.135。1／2／4 rank 的结果在打印精度内一致。较厚或较强的缓冲并不保证更小的返回峰值；第 160 步仍有非零返回信号。该工况只覆盖一个横向模态和有限时间窗，不能代表频率分辨反射率、多角度或球体物理验收。
+
+使用 `T65_oblique_sponge_sensitivity.py` 复现完整扫描和报告：
+
+```sh
+python3 Benchmarks/Sphere3D/T65_oblique_sponge_sensitivity.py \
+  /path/to/lbm3d_oblique_sponge_response \
+  Tests/Core/inputs_oblique_sponge_response /path/to/new-run
+```
 
 `lbm3d_far_field_response Tests/Core/inputs_far_field_response` 还检查 y-high 稀疏 Type II 缓冲与 y 向开放远场组合。该直接核心测试使用 x/z 周期、y 双侧开放，正入射声波在 y=40 的 80～110 步返回峰值须比无缓冲远场至少低十倍；负强度场仍须在初始化时拒绝。用 `mpirun -np 1/2/4` 分别运行。[y 侧面响应记录](v17_y_face_sponge_response_20261210.json)中无缓冲与缓冲峰值分别为 `2.21348e-4`、`2.56757e-6`，1／2／4 rank 的打印值一致。这项测试覆盖侧面吸收项，不代表六面角部或斜入射的物理验收。
 
