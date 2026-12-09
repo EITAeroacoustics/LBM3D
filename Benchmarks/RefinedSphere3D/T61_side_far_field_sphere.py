@@ -80,6 +80,33 @@ def main() -> None:
     header = (package / "Header").read_text().splitlines()
     if header[2].split() != ["2", "3", "4", "4", "4", "4"]:
         raise ValueError("Sphere boundary record differs from requested faces")
+    if args.sparse_sponge:
+        overlapping = args.output / "overlapping_sponge_inputs"
+        overlapping.write_text(
+            inputs.read_text()
+            .replace(
+                "sponge.x_min.thickness_cells = 4",
+                "sponge.x_min.thickness_cells = 16",
+            )
+            .replace(
+                f"package.path = {package}",
+                f"package.path = {args.output / 'overlapping_package'}",
+            )
+        )
+        rejected = subprocess.run(
+            [str(preprocess), str(overlapping)],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if (
+            rejected.returncode == 0
+            or "sparse sponge must stay one cell outside"
+            not in (rejected.stdout + rejected.stderr)
+        ):
+            raise ValueError(
+                "A sponge overlapping the first refined patch was accepted"
+            )
     subprocess.run(
         [
             sys.executable,
