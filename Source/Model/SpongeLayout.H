@@ -7,7 +7,7 @@
 
 namespace lbm3d {
 
-// Sparse level-0 boxes and the containing base-box index for each one.
+// Sparse boxes and their containing distribution-box indices on one level.
 struct SpongeLayout {
   amrex::BoxArray boxes;
   std::vector<int> parent_boxes;
