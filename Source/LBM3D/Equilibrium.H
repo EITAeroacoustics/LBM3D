@@ -13,7 +13,8 @@ amrex::Real Equilibrium(amrex::Real weight, amrex::Real cx, amrex::Real cy,
   amrex::Real const cu = cx * ux + cy * uy + cz * uz;
   amrex::Real const speed_squared = ux * ux + uy * uy + uz * uz;
   return weight * rho *
-         (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * speed_squared);
+         (1.0 + 3.0 * cu + 4.5 * cu * cu + 4.5 * cu * cu * cu -
+          1.5 * speed_squared - 4.5 * speed_squared * cu);
 }
 
 } // namespace lbm3d

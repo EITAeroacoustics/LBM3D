@@ -36,7 +36,68 @@ amrex::Long LocalInvalidCells(LBM3D const& solver,
                                            covered->View());
 }
 
-void RequireValidState(amrex::Long invalid_cells, int step, int level = -1) {
+template <typename IsCovered>
+std::string FirstInvalidSlot(LBM3D const& solver, IsCovered is_covered) {
+  auto const& distribution = solver.DistributionState();
+  auto const stored = distribution.const_arrays();
+  auto const physical = solver.MakePhysicalPopulationReader();
+  auto const& domain = solver.DomainGeometry().Domain();
+  int const lo_x = domain.smallEnd(0);
+  int const lo_y = domain.smallEnd(1);
+  int const lo_z = domain.smallEnd(2);
+  amrex::Long const nx = domain.length(0);
+  amrex::Long const ny = domain.length(1);
+  amrex::Long const missing = std::numeric_limits<amrex::Long>::max();
+  amrex::Long first = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpMin>{}, amrex::TypeList<amrex::Long>{},
+      distribution, amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+        if (is_covered(box, i, j, k)) {
+          return {missing};
+        }
+        amrex::Real values[d3q19::ndir];
+        physical.ReadCell(stored[box], i, j, k, values);
+        int bad_q = d3q19::ndir;
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          if (!amrex::Math::isfinite(values[q]) || values[q] <= 0.0) {
+            bad_q = q;
+            break;
+          }
+        }
+        if (bad_q == d3q19::ndir &&
+            detail::ValidPhysicalCell(values, physical)) {
+          return {missing};
+        }
+        amrex::Long const cell =
+            (amrex::Long(k - lo_z) * ny + (j - lo_y)) * nx + (i - lo_x);
+        return {cell * (d3q19::ndir + 1) + bad_q};
+      });
+  auto const type = amrex::ParallelDescriptor::Mpi_typemap<amrex::Long>::type();
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &first, 1, type, MPI_MIN,
+                               amrex::ParallelContext::CommunicatorSub()));
+  if (first == missing) {
+    return " first_invalid=not_located";
+  }
+  int const bad_q = int(first % (d3q19::ndir + 1));
+  amrex::Long const cell = first / (d3q19::ndir + 1);
+  int const i = lo_x + int(cell % nx);
+  int const j = lo_y + int((cell / nx) % ny);
+  int const k = lo_z + int(cell / (nx * ny));
+  return " first_invalid=" + std::to_string(i) + "," + std::to_string(j) + "," +
+         std::to_string(k) + " q=" + std::to_string(bad_q);
+}
+
+std::string FirstInvalidSlot(LBM3D const& solver,
+                             CoveredCellPlan const* covered) {
+  if (covered == nullptr) {
+    return FirstInvalidSlot(solver, detail::NoCoveredCells{});
+  }
+  return FirstInvalidSlot(solver, covered->View());
+}
+
+void RequireValidState(amrex::Long invalid_cells, int step, int level,
+                       std::string const& first_invalid) {
   if (invalid_cells == 0) {
     return;
   }
@@ -44,8 +105,8 @@ void RequireValidState(amrex::Long invalid_cells, int step, int level = -1) {
       level >= 0 ? " level=" + std::to_string(level) : "";
   amrex::Abort("Final LBM state has nonfinite or nonpositive populations, "
                "or invalid density/velocity. step=" +
-               std::to_string(step) + level_detail +
-               " invalid_cells=" + std::to_string(invalid_cells) +
+               std::to_string(step) + level_detail + " invalid_cells=" +
+               std::to_string(invalid_cells) + first_invalid +
                "; inspect the last step and its boundary or correction "
                "inputs.");
 }
@@ -53,7 +114,10 @@ void RequireValidState(amrex::Long invalid_cells, int step, int level = -1) {
 void ValidateState(LBM3D const& solver, CoveredCellPlan const* covered) {
   amrex::Long invalid_cells = LocalInvalidCells(solver, covered);
   amrex::ParallelDescriptor::ReduceLongSum(invalid_cells);
-  RequireValidState(invalid_cells, solver.Step());
+  if (invalid_cells != 0) {
+    RequireValidState(invalid_cells, solver.Step(), -1,
+                      FirstInvalidSlot(solver, covered));
+  }
 }
 
 } // namespace
@@ -77,8 +141,11 @@ void ValidateCompositeState(
                                MPI_SUM,
                                amrex::ParallelContext::CommunicatorSub()));
   for (std::size_t level = 0; level < levels.size(); ++level) {
-    RequireValidState(invalid_cells[level], levels[level]->Step(),
-                      static_cast<int>(level));
+    if (invalid_cells[level] != 0) {
+      RequireValidState(invalid_cells[level], levels[level]->Step(),
+                        static_cast<int>(level),
+                        FirstInvalidSlot(*levels[level], covered_plans[level]));
+    }
   }
 }
 

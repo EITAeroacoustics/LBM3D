@@ -21,14 +21,19 @@ struct AACellGroup {
   int lo_z;
   int nx;
   int ny;
+  int strength_box = -1;
 };
 
 struct AAWorkPlan {
   amrex::Gpu::DeviceVector<AACellGroup> all_cells;
+  amrex::Gpu::DeviceVector<AACellGroup> all_sponge_cells;
   bool all_cells_built = false;
   std::array<amrex::Gpu::DeviceVector<AACellGroup>, 2> remote_groups;
+  std::array<amrex::Gpu::DeviceVector<AACellGroup>, 2> remote_sponge_groups;
   std::array<std::vector<amrex::Gpu::DeviceVector<AACellGroup>>, 2>
       after_groups;
+  std::array<std::vector<amrex::Gpu::DeviceVector<AACellGroup>>, 2>
+      after_sponge_groups;
   bool region_groups_built = false;
 };
 

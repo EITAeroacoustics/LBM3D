@@ -1,0 +1,205 @@
+{
+  "status": "long_runs_reported",
+  "source_inputs_sha256": "c6f6409428cd6b88eea85e670c8bcae2e61c7831413cabad8e70e575eca9148d",
+  "layout_sha256": "470d9006e4e0a1f65f66fd8d0c30bd8e5c4b27af07b5add446ef9af3a30a524b",
+  "plain_inputs_sha256": "d537e2ec313639cbb8bed075e50eddcb0c44524286f3a00bf93ab3e6a092c533",
+  "sparse_inputs_sha256": "221572b0338226753ab4b79680f52c124ebb5119fecc2e8e94a3a9e1af0789a2",
+  "reynolds": 300,
+  "viscosity": 0.004000000000000001,
+  "perturbation": 0.001,
+  "coarse_steps_to_tstar_100": 12000,
+  "sponge_regions": [
+    [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        23,
+        191,
+        191
+      ],
+      0,
+      0
+    ],
+    [
+      [
+        360,
+        0,
+        0
+      ],
+      [
+        383,
+        191,
+        191
+      ],
+      0,
+      1
+    ],
+    [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        383,
+        11,
+        191
+      ],
+      1,
+      0
+    ],
+    [
+      [
+        0,
+        180,
+        0
+      ],
+      [
+        383,
+        191,
+        191
+      ],
+      1,
+      1
+    ],
+    [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        383,
+        191,
+        11
+      ],
+      2,
+      0
+    ],
+    [
+      [
+        0,
+        0,
+        180
+      ],
+      [
+        383,
+        191,
+        191
+      ],
+      2,
+      1
+    ]
+  ],
+  "region_maximum_strength": 0.15,
+  "maximum_combined_strength": 0.25,
+  "common_static_file_count": 114,
+  "common_static_bytes": 1603423355,
+  "active_sponge_cells": 4672512,
+  "active_sponge_fraction": 0.330078125,
+  "raw_strength_bytes": 37380096,
+  "plain_package_header_sha256": "18d6c86dfce4554f789b6e9a572bba432a2bbec47d8063c9f71e467c06873c44",
+  "sparse_package_header_sha256": "0356617691d39d3e7fe47fc5d2bc4e7d2f8f8905974ed08ac46a39a7b1eefabe",
+  "pure_step_timing": {
+    "warmup": 10,
+    "measured": 50,
+    "trials": [
+      {
+        "kind": "plain",
+        "sequence": 1,
+        "seconds_per_coarse_step": 0.2145256121,
+        "elapsed_max_seconds": 10.7262806,
+        "log_sha256": "b0b081a3dc7f899ddd91fa25867bc37b4899cc117bcb13724495938cfb6782dd"
+      },
+      {
+        "kind": "sparse",
+        "sequence": 2,
+        "seconds_per_coarse_step": 0.2162321122,
+        "elapsed_max_seconds": 10.81160561,
+        "log_sha256": "44bf7bfb353b3f8424a8488c8ebb4a7cd1831fd61c36c8a141e7ec1a3ea6c29f"
+      },
+      {
+        "kind": "sparse",
+        "sequence": 3,
+        "seconds_per_coarse_step": 0.2155701175,
+        "elapsed_max_seconds": 10.77850588,
+        "log_sha256": "6dd0a93682fb0efabbcdd4ca051e89b748e2a679e5fc221b053d2da10845efdc"
+      },
+      {
+        "kind": "plain",
+        "sequence": 4,
+        "seconds_per_coarse_step": 0.2182338159,
+        "elapsed_max_seconds": 10.9116908,
+        "log_sha256": "e31336fb005cde1eb4f3b0b2a08392ab31e5af4d4902713a6f8b842dffce7cee"
+      }
+    ],
+    "median_seconds_per_coarse_step": {
+      "plain": 0.216379714,
+      "sparse": 0.21590111485
+    },
+    "sparse_to_plain_ratio": 0.9977881514807806,
+    "sparse_change_percent": -0.2211848519219406,
+    "solver_sha256": "7953bb4ba61348965d21a1d58fc6d58411d7756cac6c9fd28ec9bf70263ed8b4"
+  },
+  "solver_sha256": "7953bb4ba61348965d21a1d58fc6d58411d7756cac6c9fd28ec9bf70263ed8b4",
+  "diagnostic_window_tstar": [
+    80.0,
+    100.0
+  ],
+  "long_run_outcomes": {
+    "plain": {
+      "status": "failed",
+      "solver_wall_seconds": 273.11347817396745,
+      "last_load_step": 580,
+      "result_sha256": "6560b6528f60a1110bb2cadeba0f1f62a4516c1cc401238c45ae2b829a87d9b6",
+      "failure": {
+        "step": 600,
+        "tstar": 5.0,
+        "level": 0,
+        "invalid_cells": 12,
+        "first_invalid": "1,116,131 q=7"
+      }
+    },
+    "sparse": {
+      "status": "trial_complete",
+      "solver_wall_seconds": 2712.456606908934,
+      "last_load_step": 12000,
+      "result_sha256": "7b3aecb8bb815b911db9d50369ce5ce1bacdda6de3f6fe360e9dd4ba0371b647",
+      "late_window": {
+        "start_tstar": 80.0,
+        "end_tstar": 100.0,
+        "sample_count": 121,
+        "cd_mean": 0.6646641354265731,
+        "cd_std": 0.0017941326992352063,
+        "cd_half_window_difference": -0.000695285243836441,
+        "cl_y_mean": -0.0680719884962243,
+        "cl_z_mean": -5.341216998816336e-08,
+        "cl_vector_mean_magnitude": 0.06807198849624525,
+        "cl_y_std": 0.009656808327891906,
+        "cl_z_std": 5.1703476488277426e-08,
+        "cl_y_half_window_difference": 0.005005721321849288,
+        "cl_z_half_window_difference": 1.0325399974555861e-08
+      },
+      "gpu_arena_mb_range": {
+        "allocated": [
+          690,
+          711
+        ],
+        "used": [
+          677,
+          702
+        ]
+      }
+    }
+  },
+  "common_early_loads": {
+    "last_common_step": 580,
+    "sample_count": 29,
+    "max_abs_cd_difference": 0.006502912948978756,
+    "max_abs_cl_y_difference": 0.00036149973723396673
+  },
+  "scope_note": "The plain arm disables all sponge effects; it is a zero-sponge stability diagnostic, not the intended local-viscosity baseline."
+}

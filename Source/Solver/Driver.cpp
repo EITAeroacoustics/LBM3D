@@ -25,9 +25,9 @@ GridLayout RequireCompleteDomain(GridLayout layout, Box const& domain) {
 
 Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
                Geometry const& geometry, GridLayout grid_layout)
-    : m_solver(
-          parameters.nu, std::move(case_definition), geometry,
-          RequireCompleteDomain(std::move(grid_layout), geometry.Domain())),
+    : m_solver(parameters.nu, std::move(case_definition), geometry,
+               RequireCompleteDomain(std::move(grid_layout), geometry.Domain()),
+               parameters.sponge_strengths),
       m_control(std::make_unique<detail::RunControl>(parameters)) {}
 
 Driver::~Driver() = default;

@@ -22,8 +22,9 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <cstdlib>
 #include <cmath>
+#include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <iomanip>
 #include <memory>
@@ -36,15 +37,15 @@ namespace lbm3d {
 namespace {
 
 int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
-                         double position) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(position), "lbm3d.sample_plane_position must be finite.");
+                         double position, std::string const& name) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(position),
+                                   name + " must be finite.");
   auto const& domain = geometry.Domain();
   double const offset =
       (position - geometry.ProbLo(axis)) / geometry.CellSize(axis);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       offset >= 0.0 && offset < domain.length(axis),
-      "lbm3d.sample_plane_position must lie inside the physical domain.");
+      name + " must lie inside the physical domain.");
   return domain.smallEnd(axis) + static_cast<int>(offset);
 }
 
@@ -70,12 +71,32 @@ RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
   lbm_pp.query("metrics_interval", m_metrics_interval);
   lbm_pp.query("field_summary", m_field_summary);
   lbm_pp.query("timing", m_timing);
-  lbm_pp.query("sample_plane_path", m_sample_plane_path);
-  lbm_pp.query("sample_plane_axis", m_sample_plane_axis);
-  lbm_pp.query("sample_plane_index", m_sample_plane_index);
-  double sample_plane_position = 0.0;
-  m_has_sample_plane_position =
-      lbm_pp.query("sample_plane_position", sample_plane_position);
+  for (std::size_t plane = 0; plane < m_sample_planes.size(); ++plane) {
+    std::string const name = plane == 0 ? "sample_plane" : "sample_plane2";
+    auto& request = m_sample_planes[plane];
+    lbm_pp.query(name + "_path", request.path);
+    lbm_pp.query(name + "_axis", request.axis);
+    lbm_pp.query(name + "_index", request.index);
+    double position = 0.0;
+    request.has_position = lbm_pp.query(name + "_position", position);
+    if (request.path.empty()) {
+      continue;
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(request.axis >= 0 && request.axis < 3,
+                                     "lbm3d." + name +
+                                         "_axis must be 0, 1, or 2.");
+    if (request.has_position) {
+      request.index =
+          PlaneIndexAtPosition(output_geometry, request.axis, position,
+                               "lbm3d." + name + "_position");
+    } else {
+      auto const& domain = output_geometry.Domain();
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          request.index >= domain.smallEnd(request.axis) &&
+              request.index <= domain.bigEnd(request.axis),
+          "lbm3d." + name + "_index lies outside the domain.");
+    }
+  }
   lbm_pp.query("sample_points_input", m_sample_points_input);
   lbm_pp.query("sample_points_output", m_sample_points_output);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -87,21 +108,6 @@ RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_timing || m_metrics_interval == 0,
       "Pure-step lbm3d.timing requires lbm3d.metrics_interval=0.");
-  if (!m_sample_plane_path.empty()) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        m_sample_plane_axis >= 0 && m_sample_plane_axis < 3,
-        "lbm3d.sample_plane_axis must be 0, 1, or 2.");
-    if (m_has_sample_plane_position) {
-      m_sample_plane_index = PlaneIndexAtPosition(
-          output_geometry, m_sample_plane_axis, sample_plane_position);
-    } else {
-      auto const& domain = output_geometry.Domain();
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          m_sample_plane_index >= domain.smallEnd(m_sample_plane_axis) &&
-              m_sample_plane_index <= domain.bigEnd(m_sample_plane_axis),
-          "lbm3d.sample_plane_index lies outside the domain.");
-    }
-  }
 #if !LBM_ENABLE_TEST_HOOKS
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_timing && std::getenv("LBM_FIELD_FIFO") == nullptr,
@@ -206,9 +212,14 @@ void RunDiagnostics::ValidateRefinedOptions() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_field_summary && std::getenv("LBM_FIELD_FIFO") == nullptr,
       "Refined runs do not support field summaries or FIFO field streams.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_sample_plane_path.empty() || m_has_sample_plane_position,
-      "Refined sample planes require lbm3d.sample_plane_position.");
+  for (std::size_t plane = 0; plane < m_sample_planes.size(); ++plane) {
+    auto const& request = m_sample_planes[plane];
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        request.path.empty() || request.has_position,
+        std::string("Refined sample planes require lbm3d.") +
+            (plane == 0 ? "sample_plane_position."
+                        : "sample_plane2_position."));
+  }
 }
 
 std::optional<double>
@@ -234,9 +245,10 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
   if (m_field_summary) {
     PrintStateSummary(solver);
   }
-  if (!m_sample_plane_path.empty()) {
-    WriteSamplePlane(solver, m_sample_plane_axis, m_sample_plane_index,
-                     m_sample_plane_path);
+  for (auto const& request : m_sample_planes) {
+    if (!request.path.empty()) {
+      WriteSamplePlane(solver, request.axis, request.index, request.path);
+    }
   }
   if (!m_sample_points_input.empty()) {
     WriteSamplePoints({&solver}, m_sample_points_input, m_sample_points_output);
@@ -257,9 +269,11 @@ RunDiagnostics::Finish(std::vector<LBM3D const*> const& levels,
     PrintCompositeMetrics(levels);
   }
   RequireCompletedTiming(levels.front()->Step());
-  if (!m_sample_plane_path.empty()) {
-    WriteSamplePlane(levels, covered_regions, m_sample_plane_axis,
-                     m_sample_plane_index, m_sample_plane_path);
+  for (auto const& request : m_sample_planes) {
+    if (!request.path.empty()) {
+      WriteSamplePlane(levels, covered_regions, request.axis, request.index,
+                       request.path);
+    }
   }
   if (!m_sample_points_input.empty()) {
     WriteSamplePoints(levels, m_sample_points_input, m_sample_points_output);

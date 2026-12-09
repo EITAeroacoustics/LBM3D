@@ -35,6 +35,7 @@ endif ()
 
 add_library(lbm3d_caseio STATIC
     Source/CaseIO/CasePackage.cpp
+    Source/CaseIO/SpongePackage.cpp
     Source/CaseIO/SurfelPackage.cpp
     Source/CaseIO/ReflectedTransportPackage.cpp
     Source/CaseIO/ReflectedTransportValidation.cpp)
@@ -50,14 +51,18 @@ set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/Model/D3Q19.H
     Source/Model/PhysicalConditions.H
+    Source/Model/SpongeData.H
+    Source/Model/SpongeLayout.H
     Source/Case/ReflectedTransportData.H
     Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
+    Source/CaseIO/SpongePackage.H
     Source/CaseIO/SurfelPackage.H
     Source/CaseIO/ReflectedTransportPackage.H)
 if (LBM_PREPROCESS_ONLY)
     add_library(lbm3d_caseio_writer STATIC
         Source/CaseIO/CasePackageWriter.cpp
+        Source/CaseIO/SpongePackageWriter.cpp
         Source/CaseIO/SurfelBoxWriter.cpp
         Source/CaseIO/ReflectedTransportMerge.cpp
         Source/CaseIO/ReflectedTransportBoxWriter.cpp)
@@ -69,6 +74,7 @@ if (LBM_PREPROCESS_ONLY)
     target_link_libraries(lbm3d_caseio_writer PUBLIC OpenMP::OpenMP_CXX)
     list(APPEND lbm3d_caseio_headers
         Source/CaseIO/CasePackageWriter.H
+        Source/CaseIO/SpongePackageWriter.H
         Source/CaseIO/SurfelBoxWriter.H
         Source/CaseIO/ReflectedTransportMerge.H
         Source/CaseIO/ReflectedTransportBoxWriter.H
@@ -184,6 +190,7 @@ install(FILES
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/PopulationStepCorrection.H
+    Source/LBM3D/EquilibriumSponge.H
     Source/LBM3D/CaseDefinition.H
     ${lbm3d_caseio_headers}
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
@@ -197,6 +204,32 @@ target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
 target_include_directories(lbm3d_lifecycle_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
+
+add_executable(lbm3d_equilibrium_sponge_contract EXCLUDE_FROM_ALL
+    Tests/Core/equilibrium_sponge_contract.cpp)
+target_link_libraries(lbm3d_equilibrium_sponge_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_equilibrium_sponge_contract)
+
+add_executable(lbm3d_sparse_sponge_contract EXCLUDE_FROM_ALL
+    Tests/Core/sparse_sponge_contract.cpp)
+target_link_libraries(lbm3d_sparse_sponge_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_sparse_sponge_contract)
+
+add_executable(lbm3d_equilibrium_sponge_response EXCLUDE_FROM_ALL
+    Tests/Core/equilibrium_sponge_response.cpp)
+target_link_libraries(lbm3d_equilibrium_sponge_response PRIVATE
+    lbm3d_solver lbm3d_caseio)
+target_include_directories(lbm3d_equilibrium_sponge_response PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+setup_target_for_cuda_compilation(lbm3d_equilibrium_sponge_response)
+
+add_executable(lbm3d_far_field_response EXCLUDE_FROM_ALL
+    Tests/Core/far_field_response.cpp)
+target_link_libraries(lbm3d_far_field_response PRIVATE
+    lbm3d_solver lbm3d_caseio)
+target_include_directories(lbm3d_far_field_response PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+setup_target_for_cuda_compilation(lbm3d_far_field_response)
 
 add_executable(lbm3d_step_correction_contract EXCLUDE_FROM_ALL
     Tests/Core/step_correction_contract.cpp)

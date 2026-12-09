@@ -2,6 +2,7 @@
 #define LBM3D_SOLVER_PARAMETERS_H_
 
 #include <AMReX_REAL.H>
+#include <EquilibriumSponge.H>
 
 #include <optional>
 
@@ -11,6 +12,7 @@ struct SolverParameters {
   explicit SolverParameters(amrex::Real viscosity) : nu(viscosity) {}
 
   amrex::Real nu;
+  SpongeStrengths sponge_strengths;
   std::optional<int> max_step;
   std::optional<amrex::Real> stop_time;
   amrex::Real wall_time_limit_s = 0.0;

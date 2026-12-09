@@ -36,7 +36,7 @@ DONE = re.compile(
 )
 RUN = re.compile(
     r"^LBM_RUN_REFINED package=.+ version=(\S+) units=(\S+) "
-    r"ranks=(\d+) levels=(\d+) level_cells=([\d,]+) ratio=2 nu=([^\n]+)$",
+    r"ranks=(\d+) levels=(\d+) level_cells=([\d,]+) ratio=2 nu=([^ \n]+)(?: [^\n]*)?$",
     re.M,
 )
 ARENA = re.compile(

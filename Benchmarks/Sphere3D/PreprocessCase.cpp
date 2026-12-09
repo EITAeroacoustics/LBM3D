@@ -96,6 +96,8 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("wake_perturbation_amplitude", wake_perturbation_amplitude);
   bool inlet_outlet = false;
   sphere_pp.query("inlet_outlet", inlet_outlet);
+  bool side_far_field = false;
+  sphere_pp.query("side_far_field", side_far_field);
   double outlet_density = 1.0;
   sphere_pp.query("outlet_density", outlet_density);
   int sponge_width_cells = 0;
@@ -128,6 +130,15 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   if (inlet_outlet) {
     preprocess_case.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     preprocess_case.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
+    preprocess_case.boundary.inlet_velocity = {initial.ux, initial.uy,
+                                               initial.uz};
+    preprocess_case.boundary.outlet_density = outlet_density;
+  }
+  if (side_far_field) {
+    for (int axis = 1; axis < 3; ++axis) {
+      preprocess_case.boundary.lo[axis] = lbm3d::BoundaryCondition::FarField;
+      preprocess_case.boundary.hi[axis] = lbm3d::BoundaryCondition::FarField;
+    }
     preprocess_case.boundary.inlet_velocity = {initial.ux, initial.uy,
                                                initial.uz};
     preprocess_case.boundary.outlet_density = outlet_density;

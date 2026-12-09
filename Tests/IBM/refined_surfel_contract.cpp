@@ -6,10 +6,11 @@
 #include <LBM3D.H>
 #include <CompositeFluidVolumeCorrection.H>
 #include <D3Q19.H>
-#include <Equilibrium.H>
 #include <PopulationStepCorrection.H>
 #include <ReflectedTransportCorrection.H>
 #include <SurfelData.H>
+#include <Collision.H>
+#include <EquilibriumSponge.H>
 
 #include "../Core/RefinementFieldStream.H"
 
@@ -35,30 +36,28 @@ namespace {
 
 using Four = std::array<double, 4>;
 
-struct BoundaryBudget {
-  Four outgoing{};
-  Four sponge{};
-};
-
 struct StepLedger {
   Four previous_fluid{};
-  BoundaryBudget previous_boundary;
+  Four previous_outgoing{};
+  Four previous_sponge_change{};
 };
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-SpongeDamping(int i, int lo_x, int hi_x, int inlet_width,
-              int outlet_width) noexcept {
-  int width = inlet_width;
-  int distance = i - lo_x;
-  if (distance >= width) {
-    width = outlet_width;
-    distance = hi_x - i;
-  }
-  if (distance >= width) {
-    return 0.0;
-  }
-  amrex::Real const profile = amrex::Real(width - distance) / width;
-  return 0.15 * profile * profile;
+lbm3d::EquilibriumSponge MakeSponge(lbm3d::LBM3D const& coarse,
+                                    lbm3d::BoundaryConditions const& boundary,
+                                    lbm3d::SpongeStrengths strengths) {
+  lbm3d::EquilibriumSponge sponge;
+  auto const domain = coarse.DomainGeometry().Domain();
+  sponge.lo_x = domain.smallEnd(0);
+  sponge.hi_x = domain.bigEnd(0);
+  sponge.inlet_width = boundary.inlet_sponge_width_cells;
+  sponge.outlet_width = boundary.outlet_sponge_width_cells;
+  sponge.inlet_strength = strengths.inlet;
+  sponge.outlet_strength = strengths.outlet;
+  sponge.reference_density = boundary.outlet_density;
+  sponge.reference_ux = boundary.inlet_velocity[0];
+  sponge.reference_uy = boundary.inlet_velocity[1];
+  sponge.reference_uz = boundary.inlet_velocity[2];
+  return sponge;
 }
 
 Four FluidTotals(
@@ -81,96 +80,127 @@ Four FluidTotals(
           all.momentum[2] - missing_momentum[2]};
 }
 
-BoundaryBudget OutgoingAndSponge(lbm3d::LBM3D const& coarse,
-                                 lbm3d::BoundaryConditions const& boundary) {
+Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
+                          lbm3d::BoundaryConditions const& boundary,
+                          lbm3d::SpongeStrengths strengths) {
+  if (boundary.lo[0] != lbm3d::BoundaryCondition::VelocityInlet) {
+    return {};
+  }
   auto const& distribution = coarse.DistributionState();
   auto const fields = distribution.const_arrays();
   auto const reader = coarse.MakePhysicalPopulationReader();
   auto const& geometry = coarse.DomainGeometry();
   int const lo_x = geometry.Domain().smallEnd(0);
   int const hi_x = geometry.Domain().bigEnd(0);
-  bool const has_open =
-      boundary.lo[0] == lbm3d::BoundaryCondition::VelocityInlet;
-  int const inlet_width = boundary.inlet_sponge_width_cells;
-  int const outlet_width = boundary.outlet_sponge_width_cells;
   amrex::Real const tau = coarse.RelaxationTime();
-  amrex::Real const rho_reference = boundary.outlet_density;
-  amrex::GpuArray<amrex::Real, 3> const velocity_reference{
-      boundary.inlet_velocity[0], boundary.inlet_velocity[1],
-      boundary.inlet_velocity[2]};
+  auto const sponge = MakeSponge(coarse, boundary, strengths);
+  amrex::GpuArray<amrex::Real, lbm3d::d3q19::ndir> weights{};
   amrex::GpuArray<int, lbm3d::d3q19::ndir> cx{};
   amrex::GpuArray<int, lbm3d::d3q19::ndir> cy{};
   amrex::GpuArray<int, lbm3d::d3q19::ndir> cz{};
-  amrex::GpuArray<amrex::Real, lbm3d::d3q19::ndir> weights{};
   for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+    weights[q] = amrex::Real(lbm3d::d3q19::weight_numerators[q]) /
+                 lbm3d::d3q19::weight_denominator;
     cx[q] = lbm3d::d3q19::cx[q];
     cy[q] = lbm3d::d3q19::cy[q];
     cz[q] = lbm3d::d3q19::cz[q];
-    weights[q] = amrex::Real(lbm3d::d3q19::weight_numerators[q]) / 36.0;
   }
   auto const reduced = amrex::ParReduce(
       amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
-                      amrex::ReduceOpSum, amrex::ReduceOpSum,
-                      amrex::ReduceOpSum, amrex::ReduceOpSum,
                       amrex::ReduceOpSum, amrex::ReduceOpSum>{},
-      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
-                      amrex::Real, amrex::Real, amrex::Real, amrex::Real>{},
+      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real>{},
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
-                             amrex::Real, amrex::Real, amrex::Real,
+          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
                              amrex::Real> {
-        bool const face = has_open && (i == lo_x || i == hi_x);
-        amrex::Real const damping =
-            SpongeDamping(i, lo_x, hi_x, inlet_width, outlet_width);
-        if (!face && damping == 0.0) {
-          return {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        if (i != lo_x && i != hi_x) {
+          return {0.0, 0.0, 0.0, 0.0};
         }
-        amrex::Real post[lbm3d::d3q19::ndir];
-        reader.ReadPostCollisionCell<false>(fields[box], i, j, k, tau, post);
+        amrex::Real incoming[lbm3d::d3q19::ndir];
+        reader.ReadCell(fields[box], i, j, k, incoming);
+        auto moments = lbm3d::ComputeMoments(incoming, cx, cy, cz);
+        amrex::Real const strength = sponge.Strength(i);
+        if (strength != 0.0) {
+          moments = sponge.CorrectedMoments(moments, strength);
+        }
         amrex::Real outgoing[4]{};
-        amrex::Real sponge[4]{};
         int const normal = i == lo_x ? -1 : 1;
         for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
-          amrex::Real damped = post[q];
-          if (damping != 0.0) {
-            amrex::Real const equilibrium = lbm3d::Equilibrium(
-                weights[q], cx[q], cy[q], cz[q], rho_reference,
-                velocity_reference[0], velocity_reference[1],
-                velocity_reference[2]);
-            amrex::Real const change = damping * (equilibrium - damped);
-            damped += change;
-            sponge[0] += change;
-            sponge[1] += cx[q] * change;
-            sponge[2] += cy[q] * change;
-            sponge[3] += cz[q] * change;
-          }
-          if (face && cx[q] * normal > 0) {
-            outgoing[0] += damped;
-            outgoing[1] += cx[q] * damped;
-            outgoing[2] += cy[q] * damped;
-            outgoing[3] += cz[q] * damped;
+          if (cx[q] * normal > 0) {
+            amrex::Real post = lbm3d::PostCollisionPopulation<false>(
+                incoming[q], weights[q], cx[q], cy[q], cz[q], moments, tau,
+                amrex::GpuArray<amrex::Real, 3>{});
+            if (strength != 0.0) {
+              post += sponge.SourcePopulation(weights[q], cx[q], cy[q], cz[q],
+                                              moments, strength);
+            }
+            outgoing[0] += post;
+            outgoing[1] += cx[q] * post;
+            outgoing[2] += cy[q] * post;
+            outgoing[3] += cz[q] * post;
           }
         }
-        return {outgoing[0], outgoing[1], outgoing[2], outgoing[3],
-                sponge[0],   sponge[1],   sponge[2],   sponge[3]};
+        return {outgoing[0], outgoing[1], outgoing[2], outgoing[3]};
       });
-  BoundaryBudget budget;
-  budget.outgoing = {amrex::get<0>(reduced), amrex::get<1>(reduced),
-                     amrex::get<2>(reduced), amrex::get<3>(reduced)};
-  budget.sponge = {amrex::get<4>(reduced), amrex::get<5>(reduced),
-                   amrex::get<6>(reduced), amrex::get<7>(reduced)};
+  Four outgoing{amrex::get<0>(reduced), amrex::get<1>(reduced),
+                amrex::get<2>(reduced), amrex::get<3>(reduced)};
   double cell_volume = 1.0;
   for (int axis = 0; axis < 3; ++axis) {
     cell_volume *= geometry.CellSize(axis);
   }
   for (int component = 0; component < 4; ++component) {
-    budget.outgoing[component] *= cell_volume;
-    budget.sponge[component] *= cell_volume;
-    amrex::ParallelDescriptor::ReduceRealSum(budget.outgoing[component]);
-    amrex::ParallelDescriptor::ReduceRealSum(budget.sponge[component]);
+    outgoing[component] *= cell_volume;
+    amrex::ParallelDescriptor::ReduceRealSum(outgoing[component]);
   }
-  return budget;
+  return outgoing;
+}
+
+Four SpongeNetChange(lbm3d::LBM3D const& coarse,
+                     lbm3d::BoundaryConditions const& boundary,
+                     lbm3d::SpongeStrengths strengths) {
+  if (boundary.lo[0] != lbm3d::BoundaryCondition::VelocityInlet) {
+    return {};
+  }
+  auto const& distribution = coarse.DistributionState();
+  auto const fields = distribution.const_arrays();
+  auto const reader = coarse.MakePhysicalPopulationReader();
+  auto const sponge = MakeSponge(coarse, boundary, strengths);
+  // Type II changes conserved moments through both BGK(feq*) and its source.
+  amrex::Real const collision_factor = 1.0 + 0.5 / coarse.RelaxationTime();
+  auto const reduced = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
+                      amrex::ReduceOpSum, amrex::ReduceOpSum>{},
+      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real>{},
+      distribution, amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
+                             amrex::Real> {
+        amrex::Real const strength = sponge.Strength(i);
+        if (strength == 0.0) {
+          return {0.0, 0.0, 0.0, 0.0};
+        }
+        auto const raw = reader.ReadMoments(fields[box], i, j, k);
+        auto const corrected = sponge.CorrectedMoments(raw, strength);
+        amrex::Real const net_strength = strength * collision_factor;
+        return {net_strength * (sponge.reference_density - corrected.rho),
+                net_strength * (sponge.reference_density * sponge.reference_ux -
+                                corrected.rho * corrected.ux),
+                net_strength * (sponge.reference_density * sponge.reference_uy -
+                                corrected.rho * corrected.uy),
+                net_strength * (sponge.reference_density * sponge.reference_uz -
+                                corrected.rho * corrected.uz)};
+      });
+  Four source{amrex::get<0>(reduced), amrex::get<1>(reduced),
+              amrex::get<2>(reduced), amrex::get<3>(reduced)};
+  double cell_volume = 1.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    cell_volume *= coarse.DomainGeometry().CellSize(axis);
+  }
+  for (double& component : source) {
+    component *= cell_volume;
+    amrex::ParallelDescriptor::ReduceRealSum(component);
+  }
+  return source;
 }
 
 Four Incoming(lbm3d::LBM3D const& coarse,
@@ -360,12 +390,11 @@ int main(int argc, char* argv[]) {
                                  : loads[component - 1] *
                                        current_driver.Level(0).TimeStep();
               open_exchange[component] =
-                  incoming[component] -
-                  ledger->previous_boundary.outgoing[component];
+                  incoming[component] - ledger->previous_outgoing[component];
               residual[component] =
                   fluid[component] - ledger->previous_fluid[component] +
                   body_impulse[component] - open_exchange[component] -
-                  ledger->previous_boundary.sponge[component];
+                  ledger->previous_sponge_change[component];
             }
             amrex::Print() << std::setprecision(17)
                            << "REFINED_SURFEL_LEDGER step="
@@ -378,11 +407,7 @@ int main(int argc, char* argv[]) {
                            << body_impulse[2] << ',' << body_impulse[3]
                            << " open_exchange=" << open_exchange[0] << ','
                            << open_exchange[1] << ',' << open_exchange[2] << ','
-                           << open_exchange[3] << " sponge_change="
-                           << ledger->previous_boundary.sponge[0] << ','
-                           << ledger->previous_boundary.sponge[1] << ','
-                           << ledger->previous_boundary.sponge[2] << ','
-                           << ledger->previous_boundary.sponge[3] << '\n';
+                           << open_exchange[3] << '\n';
             double const tolerance = 1.0e-9 * fluid[0];
             for (double const component : residual) {
               AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -390,8 +415,12 @@ int main(int argc, char* argv[]) {
                   "V13 coarse-step mass or momentum ledger does not close.");
             }
             ledger->previous_fluid = fluid;
-            ledger->previous_boundary =
-                OutgoingAndSponge(current_driver.Level(0), package.boundary);
+            ledger->previous_outgoing =
+                OutgoingBoundaryFlux(current_driver.Level(0), package.boundary,
+                                     parameters.sponge_strengths);
+            ledger->previous_sponge_change =
+                SpongeNetChange(current_driver.Level(0), package.boundary,
+                                parameters.sponge_strengths);
           }
           reflected_correction->ResetAccumulatedLoad();
         },
@@ -422,7 +451,10 @@ int main(int argc, char* argv[]) {
           if (reflected_correction && collect_loads) {
             ledger = StepLedger{
                 FluidTotals(initialized, *volume_correction),
-                OutgoingAndSponge(initialized.Level(0), package.boundary)};
+                OutgoingBoundaryFlux(initialized.Level(0), package.boundary,
+                                     parameters.sponge_strengths),
+                SpongeNetChange(initialized.Level(0), package.boundary,
+                                parameters.sponge_strengths)};
           }
         });
 

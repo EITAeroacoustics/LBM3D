@@ -1,0 +1,44 @@
+{
+  "status": "complete",
+  "purpose": "same V15 x-sponge package, old direct per-cell strength versus V16 sparse group execution",
+  "reynolds": 300,
+  "ranks": 4,
+  "warmup_steps": 10,
+  "measured_steps": 50,
+  "package_header_sha256": "159fbf1de38017919a0b50fdcc230943141f67606284943be54b8bd49b952f95",
+  "solvers": {
+    "old_binary": "be098abe35a4b35e151ded19c36e09746a775004faabb9d56ab5988830c1e11b",
+    "v16_binary": "7953bb4ba61348965d21a1d58fc6d58411d7756cac6c9fd28ec9bf70263ed8b4"
+  },
+  "trials": [
+    {
+      "kind": "old_binary",
+      "seconds_per_coarse_step": 0.2162679535,
+      "elapsed_max_seconds": 10.81339767,
+      "log_sha256": "e754feb68223b5ec5112ca5dfe850f84c7288ce399b2d3dc81f244dd34d1e18d"
+    },
+    {
+      "kind": "v16_binary",
+      "seconds_per_coarse_step": 0.2161809595,
+      "elapsed_max_seconds": 10.80904797,
+      "log_sha256": "31d5eb317f1fa3066f5d8a0c73275db690931a8878bd113633e588ac9d500c2d"
+    },
+    {
+      "kind": "v16_binary",
+      "seconds_per_coarse_step": 0.21816157,
+      "elapsed_max_seconds": 10.9080785,
+      "log_sha256": "6728448e491db3ea67f860cc84ae81ca1c7c9b4bb6c4cbc8914de7181f20e008"
+    },
+    {
+      "kind": "old_binary",
+      "seconds_per_coarse_step": 0.2167459533,
+      "elapsed_max_seconds": 10.83729766,
+      "log_sha256": "1090d5b2763e7b742e31b13ad76b15c93c05185bb069b621747771256acba479"
+    }
+  ],
+  "median_seconds_per_coarse_step": {
+    "old_binary": 0.21650695339999998,
+    "v16_binary": 0.21717126474999998
+  },
+  "v16_change_percent": 0.3068314156047913
+}

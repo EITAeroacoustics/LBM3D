@@ -4,6 +4,7 @@
 #include <AMReX_Box.H>
 #include <AMReX_GpuContainers.H>
 
+#include <array>
 #include <PhysicalConditions.H>
 #include <D3Q19.H>
 #include <Distribution.H>
@@ -14,34 +15,26 @@ namespace lbm3d {
 
 class PhysicalPopulationReader;
 
-// On-site D3Q19 x-low characteristic inlet anchored to a far-field velocity
-// and x-high fixed-density outlet. Both faces prescribe the far-field
-// transverse velocity; the transverse domain faces are periodic.
+// On-site D3Q19 x inlet/equilibrium outlet and optional y/z far field.
+// Side faces reconstruct only incoming populations. The edge pass owns
+// incoming populations at intersecting open faces.
 class OpenBoundary {
 public:
-  struct Sponge {
-    int lo_x = 0;
-    int hi_x = 0;
-    int inlet_width = 0;
-    int outlet_width = 0;
-    amrex::Real maximum_strength = 0.0;
-    // Shared far-field state for boundary reconstruction and sponge damping.
-    amrex::Real reference_density = 1.0;
-    amrex::GpuArray<amrex::Real, 3> reference_velocity{};
-  };
-
   OpenBoundary(DistributionFab& distribution, amrex::Box const& domain,
                BoundaryConditions const& boundary);
   // old_step_even is the parity of the step index before the advance.
   void Apply(bool old_step_even, PhysicalPopulationReader new_physical);
-  Sponge const& SpongeProfile() const { return m_sponge; }
 
 private:
   DistributionFab& m_distribution;
-  std::vector<amrex::Box> m_lo_faces;
-  std::vector<amrex::Box> m_hi_faces;
+  std::vector<std::array<amrex::Box, 6>> m_face_interiors;
+  std::vector<std::vector<amrex::Box>> m_intersections;
   bool m_has_local_face = false;
-  Sponge m_sponge;
+  amrex::GpuArray<int, 3> m_domain_lo{};
+  amrex::GpuArray<int, 3> m_domain_hi{};
+  amrex::GpuArray<int, 6> m_open_faces{};
+  amrex::Real m_outlet_density;
+  amrex::GpuArray<amrex::Real, 3> m_inlet_velocity{};
   amrex::GpuArray<amrex::Real, d3q19::ndir> m_weights{};
   amrex::GpuArray<int, d3q19::ndir> m_cx{};
   amrex::GpuArray<int, d3q19::ndir> m_cy{};

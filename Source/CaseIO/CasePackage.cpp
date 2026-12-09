@@ -5,6 +5,8 @@
 #include "ReflectedTransportPackage.H"
 #include "SurfelPackage.H"
 
+#include <SpongeData.H>
+
 #include <AMReX_GpuDevice.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -38,8 +40,14 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   bool const supported_marker =
       marker == case_version_v4 || marker == case_version_v7 ||
-      marker == case_version_v8 || marker == case_version_v10 ||
-      marker == case_version_v13 || marker == case_version_v14;
+      marker == case_version_v8 || marker == case_version_v9 ||
+      marker == case_version_v10 || marker == case_version_v13 ||
+      marker == case_version_v14 || marker == case_version_v15 ||
+      marker == case_version_v17;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      marker != case_version_v16,
+      "V16 sponge packages use the old global cap; regenerate this case "
+      "with the current preprocessor to obtain V17.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       supported_marker,
       "Case package Complete is empty or has an unsupported version: " +
@@ -54,14 +62,18 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       version == marker,
       "Case package Header version is missing or differs from Complete: " +
           directory + "/Header; regenerate the package.");
-  bool const sparse_layout = IsSparseVersion(version);
+  bool const has_precomputed_sponge = version == case_version_v17;
+  bool sparse_layout = IsSparseVersion(version) && !has_precomputed_sponge;
   bool const has_open_boundary_fields =
       version == case_version_v7 || version == case_version_v8 ||
-      version == case_version_v10 || sparse_layout;
-  bool const has_sponge_fields = version == case_version_v8 ||
-                                 version == case_version_v10 || sparse_layout;
-  bool const has_refined_levels = version == case_version_v10 || sparse_layout;
+      version == case_version_v9 || version == case_version_v10 ||
+      has_precomputed_sponge || sparse_layout;
+  bool const has_sponge_fields =
+      version == case_version_v8 || version == case_version_v9 ||
+      version == case_version_v10 || sparse_layout || has_precomputed_sponge;
+  bool has_refined_levels = version == case_version_v10 || sparse_layout;
   LoadedCasePackage package;
+  SpongeDefinition sponge;
   package.version = version;
   input >> package.units;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -74,9 +86,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         static_cast<bool>(input >> lo >> hi),
         "Case package Header is missing boundary conditions.");
     int const max_boundary =
-        has_open_boundary_fields
-            ? static_cast<int>(BoundaryCondition::PressureOutlet)
-            : static_cast<int>(BoundaryCondition::NoSlipWall);
+        version == case_version_v9 || version == case_version_v15 ||
+                has_precomputed_sponge
+            ? static_cast<int>(BoundaryCondition::FarField)
+            : (has_open_boundary_fields
+                   ? static_cast<int>(BoundaryCondition::PressureOutlet)
+                   : static_cast<int>(BoundaryCondition::NoSlipWall));
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lo >= 0 && lo <= max_boundary && hi >= 0 && hi <= max_boundary,
         "Case package has an unsupported boundary type.");
@@ -91,12 +106,28 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
     if (has_sponge_fields) {
       input >> package.boundary.inlet_sponge_width_cells;
-      if (version == case_version_v14) {
+      if (version == case_version_v14 || version == case_version_v15 ||
+          has_precomputed_sponge) {
         input >> package.boundary.outlet_sponge_width_cells;
       } else {
         package.boundary.outlet_sponge_width_cells =
             package.boundary.inlet_sponge_width_cells;
       }
+    }
+  }
+  if (has_precomputed_sponge) {
+    int refined = 0;
+    int region_count = 0;
+    input >> refined >> region_count;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !input.fail() && (refined == 0 || refined == 1) && region_count > 0,
+        "V17 sponge Header requires a refinement flag and regions.");
+    has_refined_levels = refined == 1;
+    sparse_layout = package.has_surfels;
+    sponge.regions.resize(region_count);
+    for (SpongeRegion& region : sponge.regions) {
+      input >> region.cells >> region.normal_axis >> region.upper_side >>
+          region.maximum_strength;
     }
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -114,6 +145,14 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       !package.boxes.empty() && package.boxes.isDisjoint() &&
           package.boxes.numPts() == package.boxes.minimalBox().numPts(),
       "Case package base boxes must cover their complete domain.");
+  if (has_precomputed_sponge) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        SpongeDefinitionValid(sponge, package.boxes.minimalBox()) &&
+            package.boundary.inlet_sponge_width_cells == 0 &&
+            package.boundary.outlet_sponge_width_cells == 0,
+        "V17 sponge regions must be valid, with zero legacy widths.");
+    package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
+  }
   int saved_ranks = 0;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(input >> saved_ranks) && saved_ranks >= 0,
@@ -130,8 +169,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!input.fail(),
                                    "Case package Header is incomplete.");
-  if (package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
-      package.boundary.hi[0] == BoundaryCondition::PressureOutlet) {
+  bool const any_far_field =
+      package.boundary.lo[1] == BoundaryCondition::FarField ||
+      package.boundary.lo[2] == BoundaryCondition::FarField;
+  if ((package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+       package.boundary.hi[0] == BoundaryCondition::PressureOutlet) ||
+      any_far_field) {
     ValidateOpenBoundaryParameters(package.boundary);
   }
   for (int owner : package.recommended_mapping) {
@@ -155,19 +198,27 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         supported_x,
         "Refined package without Surfels requires periodic x; with Surfels, "
         "use periodic x or x inlet/outlet.");
-    bool const periodic_yz =
-        package.boundary.lo[1] == BoundaryCondition::Periodic &&
-        package.boundary.hi[1] == BoundaryCondition::Periodic &&
-        package.boundary.lo[2] == BoundaryCondition::Periodic &&
-        package.boundary.hi[2] == BoundaryCondition::Periodic;
+    bool valid_yz = true;
+    for (int d = 1; d < 3; ++d) {
+      bool const periodic =
+          package.boundary.lo[d] == BoundaryCondition::Periodic &&
+          package.boundary.hi[d] == BoundaryCondition::Periodic;
+      bool const far_field =
+          package.boundary.lo[d] == BoundaryCondition::FarField &&
+          package.boundary.hi[d] == BoundaryCondition::FarField;
+      valid_yz &= periodic ||
+                  ((version == case_version_v15 || has_precomputed_sponge) &&
+                   far_field);
+    }
     bool const zero_force = package.uniform_body_force.x == 0.0 &&
                             package.uniform_body_force.y == 0.0 &&
                             package.uniform_body_force.z == 0.0;
     bool const sponge_fits = SpongeWidthsFit(
         package.boundary, package.boxes.minimalBox().length(0), open_x);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic_yz && zero_force && sponge_fits,
-        "Refined package requires zero force, periodic y/z, and a supported "
+        valid_yz && zero_force && sponge_fits,
+        "Refined package requires zero force, paired periodic or far-field "
+        "y/z faces, and a supported "
         "sponge width.");
     int refined_count = 0;
     input >> refined_count;
@@ -215,6 +266,16 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
                         package.boundary.outlet_sponge_width_cells - 1,
             "First refined patch must stay outside both level-0 "
             "open-boundary sponge layers.");
+      }
+    }
+    if (has_precomputed_sponge) {
+      for (SpongeRegion const& region : sponge.regions) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            !(amrex::grow(region.cells, 1) &
+              package.refined_levels.front().coarse_region)
+                 .ok(),
+            "V17 sponge must stay one level-0 cell outside the first "
+            "refined patch.");
       }
     }
     if (sparse_layout) {

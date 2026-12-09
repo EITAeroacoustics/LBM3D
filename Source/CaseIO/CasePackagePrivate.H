@@ -28,9 +28,13 @@ using namespace amrex;
 inline constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
 inline constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
 inline constexpr char const* case_version_v8 = "LBM3D_CASE_V8";
+inline constexpr char const* case_version_v9 = "LBM3D_CASE_V9";
 inline constexpr char const* case_version_v10 = "LBM3D_CASE_V10";
 inline constexpr char const* case_version_v13 = "LBM3D_CASE_V13";
 inline constexpr char const* case_version_v14 = "LBM3D_CASE_V14";
+inline constexpr char const* case_version_v15 = "LBM3D_CASE_V15";
+inline constexpr char const* case_version_v16 = "LBM3D_CASE_V16";
+inline constexpr char const* case_version_v17 = "LBM3D_CASE_V17";
 inline constexpr int signature_bytes = 256;
 inline constexpr int mapping_report_bytes = 2 * signature_bytes;
 
@@ -40,7 +44,8 @@ inline std::string RefinedSurfelDirectory(std::string const& directory,
 }
 
 inline bool IsSparseVersion(std::string const& version) {
-  return version == case_version_v13 || version == case_version_v14;
+  return version == case_version_v13 || version == case_version_v14 ||
+         version == case_version_v15 || version == case_version_v17;
 }
 
 inline void ValidateRefinedChildGeometry(Box const& coarse_region,

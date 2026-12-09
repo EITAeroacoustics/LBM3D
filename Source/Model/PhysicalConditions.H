@@ -9,13 +9,14 @@
 namespace lbm3d {
 
 // Periodicity is paired across an axis. Walls use stationary half-way
-// bounce-back; the supported open pair is x-low characteristic inlet and
-// x-high fixed-density outlet.
+// bounce-back; x may use a characteristic inlet and fixed-density outlet.
+// FarField is a paired open condition for transverse faces.
 enum class BoundaryCondition : int {
   Periodic = 0,
   NoSlipWall = 1,
   VelocityInlet = 2,
-  PressureOutlet = 3
+  PressureOutlet = 3,
+  FarField = 4
 };
 
 struct BoundaryConditions {

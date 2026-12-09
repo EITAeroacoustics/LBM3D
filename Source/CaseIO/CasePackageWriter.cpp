@@ -2,6 +2,7 @@
 
 #include "CasePackagePrivate.H"
 #include "SurfelBoxWriter.H"
+#include "SpongePackageWriter.H"
 
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
@@ -65,44 +66,62 @@ static void WriteCasePackageImpl(
     std::string const& directory, Geometry const& geom,
     MultiFab const& macro_field, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
-    IntVect const& max_grid_size, bool save_mapping) {
+    IntVect const& max_grid_size, bool save_mapping,
+    SpongeDefinition const& sponge) {
+  bool const sparse_sponge = !sponge.regions.empty();
   bool const open_boundary =
       boundary.lo[0] == BoundaryCondition::VelocityInlet &&
       boundary.hi[0] == BoundaryCondition::PressureOutlet;
+  bool const side_far_field = boundary.lo[1] == BoundaryCondition::FarField ||
+                              boundary.lo[2] == BoundaryCondition::FarField;
+  bool const has_open_boundary = open_boundary || side_far_field;
   for (int d = 0; d < 3; ++d) {
     bool const periodic = boundary.lo[d] == BoundaryCondition::Periodic &&
                           boundary.hi[d] == BoundaryCondition::Periodic;
     bool const walls = boundary.lo[d] == BoundaryCondition::NoSlipWall &&
                        boundary.hi[d] == BoundaryCondition::NoSlipWall;
+    bool const far_field = d > 0 &&
+                           boundary.lo[d] == BoundaryCondition::FarField &&
+                           boundary.hi[d] == BoundaryCondition::FarField;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         periodic == geom.isPeriodic(d) &&
-            (periodic || walls || (d == 0 && open_boundary)) &&
-            (!open_boundary || d == 0 || periodic),
+            (periodic || walls || far_field || (d == 0 && open_boundary)) &&
+            (!open_boundary || d == 0 || periodic || far_field),
         "Single-level boundary must pair periodic faces or no-slip walls, "
-        "or use x-low velocity inlet and x-high pressure outlet with "
-        "periodic y/z; geometry.is_periodic must match.");
+        "or use x inlet/outlet with paired y/z far-field faces; "
+        "geometry.is_periodic must match.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(uniform_body_force.x) &&
           std::isfinite(uniform_body_force.y) &&
           std::isfinite(uniform_body_force.z) &&
-          (!open_boundary ||
+          (!has_open_boundary ||
            (uniform_body_force.x == 0.0 && uniform_body_force.y == 0.0 &&
             uniform_body_force.z == 0.0)),
       "Single-level body force must be finite; open boundaries require "
       "zero force.");
-  if (open_boundary) {
+  if (has_open_boundary) {
     ValidateOpenBoundaryParameters(boundary);
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       SpongeWidthsFit(boundary, geom.Domain().length(0), open_boundary) &&
-          boundary.inlet_sponge_width_cells ==
-              boundary.outlet_sponge_width_cells,
+          (sparse_sponge || boundary.inlet_sponge_width_cells ==
+                                boundary.outlet_sponge_width_cells),
       "Single-level packages require matching inlet and outlet sponge "
       "widths that fit the x-open domain.");
   char const* version = case_version_v4;
-  if (open_boundary) {
+  if (side_far_field) {
+    version = case_version_v9;
+  } else if (open_boundary) {
     version = HasSponge(boundary) ? case_version_v8 : case_version_v7;
+  }
+  if (sparse_sponge) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        open_boundary && !HasSponge(boundary) &&
+            SpongeDefinitionValid(sponge, geom.Domain()),
+        "Sparse sponge regions require x inlet/outlet, zero legacy sponge "
+        "widths, and valid level-0 boxes and strengths.");
+    version = case_version_v17;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
@@ -114,6 +133,8 @@ static void WriteCasePackageImpl(
           base_boxes.numPts() == geom.Domain().numPts(),
       "Single-level case boxes must cover the complete geometry domain.");
   ValidateInitialMacros(macro_field);
+  SpongeLayout const sponge_layout =
+      sparse_sponge ? BuildSpongeLayout(base_boxes, sponge) : SpongeLayout{};
   int const ranks = ParallelDescriptor::NProcs();
   std::vector<char> local_signature(signature_bytes, '\0');
   std::vector<char> signatures;
@@ -138,6 +159,10 @@ static void WriteCasePackageImpl(
   }
   ParallelDescriptor::Barrier();
   VisMF::Write(macro_field, directory + "/InitialMacros");
+  if (sparse_sponge) {
+    WriteSpongeStrength(directory, sponge_layout, macro_field.DistributionMap(),
+                        sponge);
+  }
   ParallelDescriptor::Barrier();
   if (ParallelDescriptor::IOProcessor()) {
     std::ofstream header(directory + "/Header");
@@ -152,12 +177,24 @@ static void WriteCasePackageImpl(
     header << '\n'
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
-    if (open_boundary) {
+    if (has_open_boundary) {
       header << 0 << ' ' << boundary.inlet_velocity[0] << ' '
              << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
              << ' ' << boundary.outlet_density << '\n';
-      if (version == case_version_v8) {
-        header << boundary.inlet_sponge_width_cells << '\n';
+      if (version == case_version_v8 || version == case_version_v9 ||
+          version == case_version_v17) {
+        header << boundary.inlet_sponge_width_cells;
+        if (sparse_sponge) {
+          header << ' ' << boundary.outlet_sponge_width_cells;
+        }
+        header << '\n';
+      }
+    }
+    if (sparse_sponge) {
+      header << 0 << ' ' << sponge.regions.size() << '\n';
+      for (SpongeRegion const& region : sponge.regions) {
+        header << region.cells << ' ' << region.normal_axis << ' '
+               << region.upper_side << ' ' << region.maximum_strength << '\n';
       }
     }
     for (int d = 0; d < 3; ++d) {
@@ -195,10 +232,11 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       BoundaryConditions const& boundary,
                       BodyForce const& uniform_body_force,
                       IntVect const& blocking_factor,
-                      IntVect const& max_grid_size, bool save_mapping) {
+                      IntVect const& max_grid_size, bool save_mapping,
+                      SpongeDefinition const& sponge) {
   WriteCasePackageImpl(directory, geom, macro_field, boundary,
                        uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping);
+                       save_mapping, sponge);
 }
 
 void WriteRefinedCasePackage(
@@ -210,15 +248,25 @@ void WriteRefinedCasePackage(
     IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels, bool sparse_layout,
     RefinedTransportWrite const& write_transport,
-    bool write_split_sponge_widths, unsigned surfel_write_threads) {
+    bool write_split_sponge_widths, unsigned surfel_write_threads,
+    SpongeDefinition const& sponge) {
+  bool const sparse_sponge = !sponge.regions.empty();
   bool const has_surfels = static_cast<bool>(fill_surfels);
   bool const has_transport = static_cast<bool>(write_transport);
   bool const asymmetric_sponge =
       boundary.inlet_sponge_width_cells != boundary.outlet_sponge_width_cells;
   bool const split_sponge = write_split_sponge_widths || asymmetric_sponge;
-  char const* version =
-      has_surfels ? (split_sponge ? case_version_v14 : case_version_v13)
-                  : case_version_v10;
+  bool const side_far_field = boundary.lo[1] == BoundaryCondition::FarField ||
+                              boundary.lo[2] == BoundaryCondition::FarField;
+  char const* version = case_version_v10;
+  if (has_surfels) {
+    version = side_far_field
+                  ? case_version_v15
+                  : (split_sponge ? case_version_v14 : case_version_v13);
+  }
+  if (sparse_sponge) {
+    version = case_version_v17;
+  }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       has_surfels ? (has_transport && sparse_layout)
                   : (!has_transport && !sparse_layout),
@@ -258,6 +306,20 @@ void WriteRefinedCasePackage(
       SpongeWidthsFit(boundary, coarse_geometry.Domain().length(0), open_x),
       "Refined sponge widths are measured in level-0 cells and must fit "
       "within the x-open domain.");
+  if (sparse_sponge) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        open_x && !HasSponge(boundary) &&
+            SpongeDefinitionValid(sponge, coarse_geometry.Domain()),
+        "Sparse sponge regions require x inlet/outlet, zero legacy sponge "
+        "widths, and valid level-0 boxes and strengths.");
+    for (SpongeRegion const& region : sponge.regions) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !(amrex::grow(region.cells, 1) & refined_levels.front().coarse_region)
+               .ok(),
+          "Level-0 sparse sponge must stay one cell outside the first "
+          "refined patch.");
+    }
+  }
   if (has_surfels && HasSponge(boundary)) {
     Box const& first_patch = refined_levels.front().coarse_region;
     Box const& domain = coarse_geometry.Domain();
@@ -270,11 +332,16 @@ void WriteRefinedCasePackage(
         "open-boundary sponge layers.");
   }
   for (int d = 1; d < 3; ++d) {
+    bool const periodic = boundary.lo[d] == BoundaryCondition::Periodic &&
+                          boundary.hi[d] == BoundaryCondition::Periodic &&
+                          coarse_geometry.isPeriodic(d);
+    bool const far_field = boundary.lo[d] == BoundaryCondition::FarField &&
+                           boundary.hi[d] == BoundaryCondition::FarField &&
+                           !coarse_geometry.isPeriodic(d);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        boundary.lo[d] == BoundaryCondition::Periodic &&
-            boundary.hi[d] == BoundaryCondition::Periodic &&
-            coarse_geometry.isPeriodic(d),
-        "Fixed refinement requires paired periodic y/z boundaries.");
+        periodic || (has_surfels && far_field),
+        "Fixed refinement requires paired periodic y/z faces, or paired "
+        "far-field faces with Surfels.");
   }
   Box parent_region = coarse_geometry.Domain();
   BoxArray parent_boxes = coarse_boxes;
@@ -308,6 +375,12 @@ void WriteRefinedCasePackage(
         "Case package output directory must not already exist.");
   }
   ParallelDescriptor::Barrier();
+
+  SpongeLayout const sponge_layout =
+      sparse_sponge ? BuildSpongeLayout(coarse_boxes, sponge) : SpongeLayout{};
+  if (sparse_sponge) {
+    WriteSpongeStrength(directory, sponge_layout, coarse_mapping, sponge);
+  }
 
   std::array<Real, 3> prob_lo;
   std::array<Real, 3> prob_hi;
@@ -397,10 +470,18 @@ void WriteRefinedCasePackage(
            << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
            << ' ' << boundary.outlet_density << '\n'
            << boundary.inlet_sponge_width_cells;
-    if (version == case_version_v14) {
+    if (version == case_version_v14 || version == case_version_v15 ||
+        version == case_version_v17) {
       header << ' ' << boundary.outlet_sponge_width_cells;
     }
     header << '\n';
+    if (sparse_sponge) {
+      header << 1 << ' ' << sponge.regions.size() << '\n';
+      for (SpongeRegion const& region : sponge.regions) {
+        header << region.cells << ' ' << region.normal_axis << ' '
+               << region.upper_side << ' ' << region.maximum_strength << '\n';
+      }
+    }
     for (int d = 0; d < 3; ++d) {
       header << coarse_geometry.ProbLo(d) << ' ' << coarse_geometry.ProbHi(d)
              << ' ';

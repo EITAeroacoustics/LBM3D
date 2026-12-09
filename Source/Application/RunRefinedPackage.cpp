@@ -48,7 +48,8 @@ void RunRefinedPackage(std::string const& directory,
     geometries.push_back(LevelGeometry(package, level));
     layouts.push_back(std::move(layout));
   }
-  auto const parameters = ReadSolverParameters();
+  bool const precomputed_sponge = !package.sponge_layout.boxes.empty();
+  auto const parameters = ReadSolverParameters(precomputed_sponge);
   RunDiagnostics diagnostics(geometries.back());
   diagnostics.ValidateRefinedOptions();
 
@@ -132,7 +133,18 @@ void RunRefinedPackage(std::string const& directory,
                  << " ranks=" << amrex::ParallelDescriptor::NProcs()
                  << " levels=" << level_count
                  << " level_cells=" << cell_counts.str()
-                 << " ratio=2 nu=" << parameters.nu << '\n';
+                 << " ratio=2 nu=" << parameters.nu;
+  if (precomputed_sponge) {
+    amrex::Print() << " sponge_mode=precomputed sparse_cells="
+                   << package.sponge_layout.boxes.numPts()
+                   << " sponge_overlap=local_maximum";
+  } else {
+    amrex::Print() << " inlet_sponge_strength="
+                   << parameters.sponge_strengths.inlet
+                   << " outlet_sponge_strength="
+                   << parameters.sponge_strengths.outlet;
+  }
+  amrex::Print() << '\n';
   std::function<void(FixedHierarchyDriver const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {
     observe_step = [&](FixedHierarchyDriver const& current) {

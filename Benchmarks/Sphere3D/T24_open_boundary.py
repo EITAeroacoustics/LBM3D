@@ -66,7 +66,14 @@ def check_uniform(package: Path, storage: bytearray, step: int) -> float:
         expected = (
             WEIGHTS[q]
             / 36.0
-            * (1.0 + 3.0 * projection + 4.5 * projection**2 - 1.5 * speed2)
+            * (
+                1.0
+                + 3.0 * projection
+                + 4.5 * projection**2
+                + 4.5 * projection**3
+                - 1.5 * speed2
+                - 4.5 * speed2 * projection
+            )
         )
         error = max(error, abs(value - expected))
     if error > 1e-6:
@@ -111,28 +118,35 @@ def main() -> None:
         "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
         "runs": [],
     }
-    for kind in ("uniform",):
+    for side_far_field in (False, True):
+        kind = "uniform_open_sides" if side_far_field else "uniform_periodic_sides"
         directory = args.run_root / kind
         directory.mkdir()
         package = directory / "package"
         inputs = directory / "inputs"
+        side_options = (
+            "case.boundary_y = far_field\ncase.boundary_z = far_field\n"
+            if side_far_field
+            else ""
+        )
         case_options = (
             "case.rho = 1\n"
             f"case.ux = {SPEED[0]}\n"
             f"case.uy = {SPEED[1]}\n"
             f"case.uz = {SPEED[2]}\n"
             "case.boundary_x = inlet_outlet\n"
+            f"{side_options}"
             "case.sponge_width_cells = 2\n"
         )
         inputs.write_text(
             "geometry.prob_lo = 0 0 0\n"
             "geometry.prob_hi = 24 24 24\n"
-            "geometry.is_periodic = 0 1 1\n"
+            f"geometry.is_periodic = {'0 0 0' if side_far_field else '0 1 1'}\n"
             "amr.n_cell = 24 24 24\n"
             "amr.max_level = 0\n"
             "amr.blocking_factor = 8\n"
             "amr.max_grid_size = 8\n"
-            f"case.kind = {kind}\n"
+            "case.kind = uniform\n"
             f"{case_options}"
             f"package.path = {package}\n"
             "amrex.the_arena_init_size = 0\n"
@@ -149,8 +163,9 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 check=True,
             )
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V8":
-            raise ValueError("Open-boundary sponge package did not use V8")
+        expected_version = "LBM3D_CASE_V9" if side_far_field else "LBM3D_CASE_V8"
+        if (package / "Complete").read_text().strip() != expected_version:
+            raise ValueError(f"Open-boundary package did not use {expected_version}")
         steps_to_check = (0, 1, 2, 10)
         for steps in steps_to_check:
             baseline = None
@@ -198,9 +213,109 @@ def main() -> None:
                         )
                         result["odd_outlet_error"] = check_odd_plane(outlet_plane, 23)
                         report["runs"].append({"kind": kind, **outlet_result})
-                    result["max_uniform_error"] = check_uniform(package, captured, steps)
+                    result["max_uniform_error"] = check_uniform(
+                        package, captured, steps
+                    )
                 report["runs"].append({"kind": kind, **result})
                 print(f"{kind}: {ranks} ranks, {steps} steps passed", flush=True)
+        if side_far_field:
+            result, captured = run(
+                args.solver.resolve(strict=True),
+                directory,
+                200,
+                1,
+                None,
+                package,
+                nu=0.0048,
+                cells_per_axis=24,
+            )
+            result["max_uniform_error"] = check_uniform(package, captured, 200)
+            report["runs"].append({"kind": kind, **result})
+            print(f"{kind}: low-viscosity 200-step run passed", flush=True)
+
+    long_run = args.run_root / "mixed_corner_long"
+    long_run.mkdir()
+    long_package = long_run / "package"
+    long_inputs = long_run / "inputs"
+    long_inputs.write_text(
+        "geometry.prob_lo = 0 0 0\n"
+        "geometry.prob_hi = 96 24 24\n"
+        "geometry.is_periodic = 0 0 0\n"
+        "amr.n_cell = 96 24 24\n"
+        "amr.max_level = 0\n"
+        "amr.blocking_factor = 8\n"
+        "amr.max_grid_size = 8\n"
+        "case.kind = uniform\n"
+        "case.rho = 1\n"
+        "case.ux = 0.1\n"
+        "case.uy = 0\n"
+        "case.uz = 0\n"
+        "case.boundary_x = inlet_outlet\n"
+        "case.boundary_y = far_field\n"
+        "case.boundary_z = far_field\n"
+        "case.sponge_width_cells = 24\n"
+        f"package.path = {long_package}\n"
+        "amrex.the_arena_init_size = 0\n"
+    )
+    with (long_run / "preprocess.log").open("w") as log:
+        subprocess.run(
+            [str(args.preprocess.resolve(strict=True)), str(long_inputs)],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+    baseline = None
+    long_speed = 0.1
+    expected_min_f = min(
+        WEIGHTS[q]
+        / 36.0
+        * (
+            1.0
+            + 3.0 * CX[q] * long_speed
+            + 4.5 * (CX[q] * long_speed) ** 2
+            + 4.5 * (CX[q] * long_speed) ** 3
+            - 1.5 * long_speed**2
+            - 4.5 * long_speed**2 * CX[q] * long_speed
+        )
+        for q in range(19)
+    )
+    for ranks in (1, 4):
+        result, captured = run(
+            args.solver.resolve(strict=True),
+            long_run,
+            12000,
+            ranks,
+            baseline,
+            long_package,
+            nu=0.0048,
+            expected_cells=96 * 24 * 24,
+            extra_options=("lbm3d.metrics_interval=12000",),
+        )
+        if ranks == 1:
+            baseline = captured
+        log = Path(result["log"]).read_text()
+        final_metrics = re.search(
+            r"^LBM_METRICS step=12000 .*?mean_rho=([^ ]+) "
+            r"mean_kinetic=([^ ]+) nonfinite=(\d+) min_rho=([^ ]+) "
+            r"min_f=([^ ]+)$",
+            log,
+            re.M,
+        )
+        if final_metrics is None:
+            raise ValueError("Missing final high-speed mixed-boundary metrics")
+        mean_rho, kinetic, nonfinite, min_rho, min_f = (
+            float(value) for value in final_metrics.groups()
+        )
+        if (
+            nonfinite != 0
+            or abs(mean_rho - 1.0) > 1e-5
+            or abs(kinetic - 0.005) > 1e-6
+            or abs(min_rho - 1.0) > 1e-4
+            or abs(min_f - expected_min_f) > 1e-4
+        ):
+            raise ValueError("High-speed mixed-boundary uniform flow drifted")
+        report["runs"].append({"kind": "mixed_corner_long", **result})
+        print(f"mixed_corner_long: {ranks} ranks, 12000 steps passed", flush=True)
 
     narrow = args.run_root / "single_x_cell"
     narrow.mkdir()

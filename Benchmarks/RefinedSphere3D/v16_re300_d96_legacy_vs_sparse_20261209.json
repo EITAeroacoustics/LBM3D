@@ -1,0 +1,234 @@
+{
+  "status": "long_runs_reported",
+  "source_inputs_sha256": "c6f6409428cd6b88eea85e670c8bcae2e61c7831413cabad8e70e575eca9148d",
+  "layout_sha256": "470d9006e4e0a1f65f66fd8d0c30bd8e5c4b27af07b5add446ef9af3a30a524b",
+  "legacy_inputs_sha256": "db7355a1677c8de148e152a3da2573838473e8fea30d3b22d40c96c106628b45",
+  "sparse_inputs_sha256": "a593a7528c6814e6b9dea34155e51b38a6d6832aaeacffc9f463dac9c1688be7",
+  "reynolds": 300,
+  "viscosity": 0.004000000000000001,
+  "perturbation": 0.001,
+  "coarse_steps_to_tstar_100": 12000,
+  "legacy_x_sponge_width_cells": 24,
+  "legacy_x_sponge_strength": 0.15,
+  "sponge_regions": [
+    [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        23,
+        191,
+        191
+      ],
+      0,
+      0
+    ],
+    [
+      [
+        360,
+        0,
+        0
+      ],
+      [
+        383,
+        191,
+        191
+      ],
+      0,
+      1
+    ],
+    [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        383,
+        11,
+        191
+      ],
+      1,
+      0
+    ],
+    [
+      [
+        0,
+        180,
+        0
+      ],
+      [
+        383,
+        191,
+        191
+      ],
+      1,
+      1
+    ],
+    [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        383,
+        191,
+        11
+      ],
+      2,
+      0
+    ],
+    [
+      [
+        0,
+        0,
+        180
+      ],
+      [
+        383,
+        191,
+        191
+      ],
+      2,
+      1
+    ]
+  ],
+  "region_maximum_strength": 0.15,
+  "maximum_combined_strength": 0.25,
+  "common_static_file_count": 114,
+  "common_static_bytes": 1603423355,
+  "active_sponge_cells": 4672512,
+  "active_sponge_fraction": 0.330078125,
+  "raw_strength_bytes": 37380096,
+  "legacy_package_header_sha256": "159fbf1de38017919a0b50fdcc230943141f67606284943be54b8bd49b952f95",
+  "sparse_package_header_sha256": "0356617691d39d3e7fe47fc5d2bc4e7d2f8f8905974ed08ac46a39a7b1eefabe",
+  "legacy_active_sponge_cells": 1769472,
+  "legacy_active_sponge_fraction": 0.125,
+  "pure_step_timing": {
+    "warmup": 10,
+    "measured": 50,
+    "trials": [
+      {
+        "kind": "legacy",
+        "sequence": 1,
+        "seconds_per_coarse_step": 0.2141087574,
+        "elapsed_max_seconds": 10.70543787,
+        "log_sha256": "ba7db7e361175c02576bdf961d37c7078680986848ff6021c9b330869225886d"
+      },
+      {
+        "kind": "sparse",
+        "sequence": 2,
+        "seconds_per_coarse_step": 0.219417062,
+        "elapsed_max_seconds": 10.9708531,
+        "log_sha256": "5185073deef1acb28bd43b685fdd852d9a1907862ecbddc4ae6e575a5eeb8a8e"
+      },
+      {
+        "kind": "sparse",
+        "sequence": 3,
+        "seconds_per_coarse_step": 0.2171417277,
+        "elapsed_max_seconds": 10.85708639,
+        "log_sha256": "27a79badd81a3c9898c5b5270c7e84299b4b418d4fcb79fea34ccf017dda23e8"
+      },
+      {
+        "kind": "legacy",
+        "sequence": 4,
+        "seconds_per_coarse_step": 0.2157792535,
+        "elapsed_max_seconds": 10.78896267,
+        "log_sha256": "cb79a409e7430b7655f52b13ca9cf1fb4b78607f1ebae80693df7a9803708085"
+      }
+    ],
+    "median_seconds_per_coarse_step": {
+      "legacy": 0.21494400544999998,
+      "sparse": 0.21827939485
+    },
+    "sparse_to_legacy_ratio": 1.0155174804387643,
+    "sparse_change_percent": 1.551748043876433,
+    "solver_sha256": "7953bb4ba61348965d21a1d58fc6d58411d7756cac6c9fd28ec9bf70263ed8b4"
+  },
+  "solver_sha256": "7953bb4ba61348965d21a1d58fc6d58411d7756cac6c9fd28ec9bf70263ed8b4",
+  "diagnostic_window_tstar": [
+    80.0,
+    100.0
+  ],
+  "long_run_outcomes": {
+    "legacy": {
+      "status": "trial_complete",
+      "solver_wall_seconds": 2779.3767393890303,
+      "last_load_step": 12000,
+      "result_sha256": "be4cf569dffe60206c7bd54760b13c05eb07cc89e0bc84be8cb31545a2c9f7f8",
+      "late_window": {
+        "start_tstar": 80.0,
+        "end_tstar": 100.0,
+        "sample_count": 121,
+        "cd_mean": 0.6644864630480912,
+        "cd_std": 0.0017992621084160006,
+        "cd_half_window_difference": -0.0007015288879853587,
+        "cl_y_mean": -0.06806812235098463,
+        "cl_z_mean": -9.550528293448055e-09,
+        "cl_vector_mean_magnitude": 0.06806812235098529,
+        "cl_y_std": 0.009672268473951692,
+        "cl_z_std": 6.27935308762752e-08,
+        "cl_y_half_window_difference": 0.004987313244957062,
+        "cl_z_half_window_difference": 1.4724055219695003e-08
+      },
+      "gpu_arena_mb_range": {
+        "allocated": [
+          682,
+          711
+        ],
+        "used": [
+          669,
+          698
+        ]
+      }
+    },
+    "sparse": {
+      "status": "trial_complete",
+      "solver_wall_seconds": 2712.456606908934,
+      "last_load_step": 12000,
+      "result_sha256": "7b3aecb8bb815b911db9d50369ce5ce1bacdda6de3f6fe360e9dd4ba0371b647",
+      "late_window": {
+        "start_tstar": 80.0,
+        "end_tstar": 100.0,
+        "sample_count": 121,
+        "cd_mean": 0.6646641354265731,
+        "cd_std": 0.0017941326992352063,
+        "cd_half_window_difference": -0.000695285243836441,
+        "cl_y_mean": -0.0680719884962243,
+        "cl_z_mean": -5.341216998816336e-08,
+        "cl_vector_mean_magnitude": 0.06807198849624525,
+        "cl_y_std": 0.009656808327891906,
+        "cl_z_std": 5.1703476488277426e-08,
+        "cl_y_half_window_difference": 0.005005721321849288,
+        "cl_z_half_window_difference": 1.0325399974555861e-08
+      },
+      "gpu_arena_mb_range": {
+        "allocated": [
+          690,
+          711
+        ],
+        "used": [
+          677,
+          702
+        ]
+      }
+    }
+  },
+  "common_early_loads": {
+    "last_common_step": 12000,
+    "sample_count": 600,
+    "max_abs_cd_difference": 0.005521097446243406,
+    "max_abs_cl_y_difference": 0.00036213232617635766
+  },
+  "late_window_differences": {
+    "cd_mean": 0.00017767237848187456,
+    "cd_std": -5.129409180794266e-06,
+    "cl_y_mean": -3.866145239672658e-06,
+    "cl_z_mean": -4.386164169471531e-08,
+    "cl_vector_mean_magnitude": 3.866145259961984e-06
+  },
+  "comparison_scope": "V15 x-only Type II sponge versus V16 six-region Type II sponge with one solver binary; region coverage and sparse package format both differ"
+}

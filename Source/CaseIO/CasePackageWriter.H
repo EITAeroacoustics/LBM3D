@@ -3,6 +3,7 @@
 
 #include <CaseData.H>
 #include <SurfelData.H>
+#include <SpongeData.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
@@ -23,7 +24,8 @@ void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       BoundaryConditions const& boundary,
                       BodyForce const& uniform_body_force,
                       amrex::IntVect const& blocking_factor,
-                      amrex::IntVect const& max_grid_size, bool save_mapping);
+                      amrex::IntVect const& max_grid_size, bool save_mapping,
+                      SpongeDefinition const& sponge = {});
 
 // V10 children fill coarse_region; V13/V14 children may be sparse and
 // coarse_region is their bounding box. Each four-component field is written
@@ -54,7 +56,8 @@ void WriteRefinedCasePackage(
     amrex::IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
     RefinedTransportWrite const& write_transport = {},
-    bool write_split_sponge_widths = false, unsigned surfel_write_threads = 1);
+    bool write_split_sponge_widths = false, unsigned surfel_write_threads = 1,
+    SpongeDefinition const& sponge = {});
 
 } // namespace lbm3d
 

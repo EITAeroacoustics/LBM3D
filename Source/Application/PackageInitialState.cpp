@@ -3,6 +3,7 @@
 #include <CasePackage.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
+#include <SpongePackage.H>
 
 #include <AMReX_Arena.H>
 #include <AMReX_MultiFab.H>
@@ -14,6 +15,10 @@ CaseDefinition MakePackageCaseDefinition(LoadedCasePackage const& package,
                                          int level, GridLayout const& layout) {
   CaseDefinition definition;
   definition.boundary = package.boundary;
+  if (level == 0 && !package.sponge_layout.boxes.empty()) {
+    definition.sponge_strength =
+        ReadSpongeStrength(directory, package.sponge_layout, layout.mapping);
+  }
   if (level > 0) {
     // Sponge widths are specified in L0 cells and apply only on L0.
     definition.boundary.inlet_sponge_width_cells = 0;

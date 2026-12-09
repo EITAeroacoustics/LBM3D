@@ -1,4 +1,4 @@
-"""Check V13/V14 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
+"""Check V13-V16 sparse-sphere AA storage across 1, 2 and 4 MPI ranks."""
 
 from __future__ import annotations
 
@@ -26,7 +26,13 @@ from T42_l5_surface_shell import sphere_solid_volume  # noqa: E402
 STEPS = (0, 1, 2, 10)
 RANKS = (1, 2, 4)
 POPULATION_BYTES = 4
-REFLECTED_VERSIONS = ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
+REFLECTED_VERSIONS = (
+    "LBM3D_CASE_V13",
+    "LBM3D_CASE_V14",
+    "LBM3D_CASE_V15",
+    "LBM3D_CASE_V16",
+    "LBM3D_CASE_V17",
+)
 SMALL_SPHERE_FLUID_VOLUME = 32766.389395316633
 FIELD = re.compile(
     r"^HIERARCHY_FIELD_BITS levels=(\d+) cells=([\d,]+) bytes=(\d+)$", re.M
@@ -35,8 +41,7 @@ LEDGER = re.compile(
     r"^REFINED_SURFEL_LEDGER step=(\d+) mass_residual=([^ ]+) "
     r"momentum_residual=([^,]+),([^,]+),([^ ]+) fluid_mass=([^ ]+) "
     r"body_impulse=([^,]+),([^,]+),([^ ]+) "
-    r"open_exchange=([^,]+),([^,]+),([^,]+),([^ ]+) "
-    r"sponge_change=([^,]+),([^,]+),([^,]+),([^\n]+)$",
+    r"open_exchange=([^,]+),([^,]+),([^,]+),([^\n]+)$",
     re.M,
 )
 
@@ -55,7 +60,13 @@ def reviewed_sphere_geometry(text: str) -> bool:
     return (
         input_values(text, "geometry.prob_lo", float) == (0.0, 0.0, 0.0)
         and input_values(text, "geometry.prob_hi", float) == (384.0, 192.0, 192.0)
-        and input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
+        and (
+            input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
+            or (
+                input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
+                and input_values(text, "sphere.side_far_field", int) == (1,)
+            )
+        )
         and input_values(text, "amr.n_cell", int) == (192, 96, 96)
         and input_values(text, "sphere.radius", float) == (6.0,)
         and input_values(text, "sphere.center_x", float) == (96.0,)
@@ -66,11 +77,17 @@ def reviewed_sphere_geometry(text: str) -> bool:
     )
 
 
-def reviewed_small_sphere_geometry(text: str) -> bool:
+def reviewed_small_sphere_geometry(text: str, sparse_sponge: bool = False) -> bool:
     return (
         input_values(text, "geometry.prob_lo", float) == (0.0, 0.0, 0.0)
         and input_values(text, "geometry.prob_hi", float) == (32.0, 32.0, 32.0)
-        and input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
+        and (
+            input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
+            or (
+                input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
+                and input_values(text, "sphere.side_far_field", int) == (1,)
+            )
+        )
         and input_values(text, "amr.n_cell", int) == (32, 32, 32)
         and input_values(text, "sphere.radius", float) == (0.75,)
         and all(
@@ -80,7 +97,7 @@ def reviewed_small_sphere_geometry(text: str) -> bool:
         and input_values(text, "sphere.subdivisions", int) == (2,)
         and input_values(text, "sphere.ux", float) == (0.02,)
         and input_values(text, "sphere.inlet_outlet", int) == (1,)
-        and input_sponge_widths(text) == (2, 2)
+        and input_sponge_widths(text) == ((0, 0) if sparse_sponge else (2, 2))
         and input_values(text, "refinement.n_levels", int) == (4,)
         and input_values(text, "amr.max_grid_size", int) == (32,)
         and input_values(text, "amr.blocking_factor", int) == (2,)
@@ -209,12 +226,51 @@ def main() -> None:
     )
     if (
         version not in REFLECTED_VERSIONS
+        or (
+            version in ("LBM3D_CASE_V15", "LBM3D_CASE_V16", "LBM3D_CASE_V17")
+            and input_values(input_text, "sphere.side_far_field", int) != (1,)
+        )
+        or (
+            version == "LBM3D_CASE_V16"
+            and (
+                input_sponge_widths(input_text) != (0, 0)
+                or input_values(input_text, "sponge.region_count", int) != (2,)
+                or input_values(input_text, "sponge.maximum_combined_strength", float)
+                != (0.25,)
+                or input_values(input_text, "sponge.region0.lo", int) != (0, 0, 0)
+                or input_values(input_text, "sponge.region0.hi", int) != (3, 31, 31)
+                or input_values(input_text, "sponge.region0.normal_axis", int) != (0,)
+                or input_values(input_text, "sponge.region0.upper_side", int) != (0,)
+                or input_values(input_text, "sponge.region0.maximum_strength", float)
+                != (0.15,)
+                or input_values(input_text, "sponge.region1.lo", int) != (2, 0, 0)
+                or input_values(input_text, "sponge.region1.hi", int) != (5, 31, 31)
+                or input_values(input_text, "sponge.region1.normal_axis", int) != (0,)
+                or input_values(input_text, "sponge.region1.upper_side", int) != (1,)
+                or input_values(input_text, "sponge.region1.maximum_strength", float)
+                != (0.20,)
+            )
+        )
+        or (
+            version == "LBM3D_CASE_V17"
+            and (
+                input_sponge_widths(input_text) != (0, 0)
+                or input_values(input_text, "sponge.x_min.thickness_cells", int) != (4,)
+                or input_values(input_text, "sponge.x_min.maximum_strength", float)
+                != (0.15,)
+                or input_values(input_text, "sponge.y_min.thickness_cells", int) != (4,)
+                or input_values(input_text, "sponge.y_min.maximum_strength", float)
+                != (0.20,)
+            )
+        )
         or (package / "Header").read_text().splitlines()[0] != version
         or sha256_file(layout) != sha256_file(reviewed_layout)
         or (
             case_manifest is None
             and not (
-                reviewed_small_sphere_geometry(input_text)
+                reviewed_small_sphere_geometry(
+                    input_text, version in ("LBM3D_CASE_V16", "LBM3D_CASE_V17")
+                )
                 if args.small_sphere
                 else reviewed_sphere_geometry(input_text)
             )
@@ -357,9 +413,6 @@ def main() -> None:
                         open_exchange = [
                             float(marker.group(index)) for index in range(10, 14)
                         ]
-                        sponge_change = [
-                            float(marker.group(index)) for index in range(14, 18)
-                        ]
                         if (
                             not math.isfinite(mass)
                             or mass <= 0.0
@@ -369,9 +422,7 @@ def main() -> None:
                             )
                             or any(
                                 not math.isfinite(value)
-                                for value in body_impulse
-                                + open_exchange
-                                + sponge_change
+                                for value in body_impulse + open_exchange
                             )
                         ):
                             raise ValueError(f"Momentum ledger failed: {log_path}")
@@ -381,7 +432,6 @@ def main() -> None:
                                 "residual": residual,
                                 "body_impulse": body_impulse,
                                 "open_exchange": open_exchange,
-                                "sponge_change": sponge_change,
                             }
                         )
                 elif LEDGER.search(log):

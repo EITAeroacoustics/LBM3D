@@ -58,8 +58,8 @@ public:
   }
 
   // Recompute all directions at one valid cell. Decode its AA state and
-  // evaluate BGK/Guo collision once, before optional sponge and boundary
-  // changes; the output remains FP64.
+  // evaluate BGK/Guo collision once; the finest Surfel layer has no L0
+  // Type II sponge. The output remains FP64.
   template <bool Forced>
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
   ReadPostCollisionCell(amrex::Array4<Population const> const& stored, int i,

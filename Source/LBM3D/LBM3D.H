@@ -9,6 +9,7 @@
 #include "D3Q19.H"
 #include "Distribution.H"
 #include "GridLayout.H"
+#include "EquilibriumSponge.H"
 
 namespace lbm3d {
 
@@ -26,7 +27,8 @@ class WallBoundary;
 class LBM3D {
 public:
   LBM3D(amrex::Real nu, CaseDefinition case_definition,
-        amrex::Geometry const& geometry, GridLayout grid_layout);
+        amrex::Geometry const& geometry, GridLayout grid_layout,
+        SpongeStrengths sponge_strengths = {});
   ~LBM3D();
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
@@ -81,6 +83,8 @@ private:
   int m_step = 0;
   amrex::Real m_dt;
   amrex::Real m_tau;
+  EquilibriumSponge m_equilibrium_sponge;
+  std::shared_ptr<amrex::MultiFab> m_sponge_strength;
   DistributionFab m_distribution;
   std::unique_ptr<detail::AAWorkPlan> m_aa_plan;
   amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;

@@ -222,6 +222,9 @@ def main() -> None:
                             f"lbm3d.sample_plane_path={args.output / 'center_y.vtk'}",
                             "lbm3d.sample_plane_axis=1",
                             "lbm3d.sample_plane_position=96",
+                            f"lbm3d.sample_plane2_path={args.output / 'center_z.vtk'}",
+                            "lbm3d.sample_plane2_axis=2",
+                            "lbm3d.sample_plane2_position=96",
                         )
                         if args.export_center_plane
                         else ()
@@ -457,6 +460,10 @@ def main() -> None:
             actual = args.output / "center_y_actual_grid.vtk"
             report["center_plane"] = convert_composite_plane(center, actual)
             report["center_plane_sha256"] = sha256_file(actual)
+            center_xy = args.output / "center_z.vtk"
+            actual_xy = args.output / "center_z_actual_grid.vtk"
+            report["center_xy_plane"] = convert_composite_plane(center_xy, actual_xy)
+            report["center_xy_plane_sha256"] = sha256_file(actual_xy)
         report["status"] = "complete"
         save()
     except Exception as error:

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 网格 | 建立 L0 网格块与固定 2:1 加密层级；可读取稀疏矩形布局 | 按本次 rank 和设备选择块映射，按包内几何推进 |
 | 初态 | 案例通过 `PreprocessCase::initial_condition` 填入密度和三维速度；逐层并行写出四分量 `InitialMacros` | 由宏观初态生成 D3Q19 平衡分布函数并编码 AA 存储 |
-| 物理设置 | 保存逐面边界条件、可选均匀体积力和 `dimensionless` 单位约定 | 实施边界、Guo 力项和数值推进；从运行输入读取 `physics.nu` |
+| 物理设置 | 保存逐面边界条件、可选均匀体积力、稀疏缓冲强度和 `dimensionless` 单位约定 | 实施边界、Guo 力项和数值推进；从运行输入读取 `physics.nu` |
 | 固定几何 | 在本 rank 所属块内裁剪球面三角形，写入 Surfel、流体格体积／质心及反射输运计划 | 在时间步内执行 Surfel 修正和 AA 槽写回 |
 | 运行控制 | 不保存停止条件或诊断选项 | `Driver` 控制步数和停止条件；求解器入口按需执行诊断 |
 
@@ -55,6 +55,23 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 | `package.surfel_write_threads=N` | 设置每 rank 的 Surfel 文件写线程数，默认最多 4；不改变数值记录 |
 | `refinement.n_levels=N`、`refinement.layout_file=...` | 定义固定层数及稀疏矩形布局；无布局文件时逐层设置 `refinement.levelN.coarse_lo/hi` |
 | `surfel.*_fraction` | 调整几何容差；缺省值与允许范围由程序校验并在日志中输出 |
+
+均匀场的 y/z 可设置 `case.boundary_y/z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0；球体使用 `sphere.side_far_field=1` 同时开放 y/z 四面，x 仍按 `sphere.inlet_outlet` 定义。远场参考速度取案例初始速度，参考密度取 `outlet_rho` 或 `sphere.outlet_density`。
+
+静态 Type II 缓冲区按计算域六个外边界面定义。每个面的 `thickness_cells` 为 L0 格数，缺省或为 0 时关闭；启用时 `maximum_strength` 缺省为 0.5。例如：
+
+```text
+sponge.x_min.thickness_cells = 8
+sponge.x_min.maximum_strength = 0.15
+sponge.x_max.thickness_cells = 8
+sponge.x_max.maximum_strength = 0.20
+sponge.y_min.thickness_cells = 4
+sponge.y_max.thickness_cells = 4
+sponge.z_min.thickness_cells = 4
+sponge.z_max.thickness_cells = 4
+```
+
+`x_min` 须对应速度入口、`x_max` 须对应压力出口；y/z 面须对应开放远场边界。每个面覆盖整个横截面，局部强度从缓冲内缘向域外边界按二次剖面增加。重叠格点采用 `min(sqrt(sum(beta_face^2)), max(beta_max,face))`，式中最大值只取覆盖该格点的面；对面厚度之和须小于该轴 L0 长度。所有面共用入口速度和出口密度给出的远场参考态。启用时须将旧式 `case.sponge_width_cells` 或球体 `sphere.*sponge_width_cells` 置 0；分层案例的缓冲区还须与首个细层 patch 隔至少一个 L0 格点。前处理按网格块写 V17 `SpongeStrength` 稀疏场；求解器按本次 rank 映射读取，运行时不再计算区域叠加。V16 的全局封顶语义不同，当前求解器要求重新生成 V17 包。
 
 均匀场可设置 `case.rho/ux/uy/uz`、`case.force_x/y/z` 和逐轴 `case.boundary_x/y/z`；默认密度为 1、速度与力为 0、三轴周期。球体布局与专项输入见[分层球体案例](../../Benchmarks/RefinedSphere3D/README.md)，包版本和求解器诊断见[总体说明](../README.md)。
 

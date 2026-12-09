@@ -1,4 +1,4 @@
-"""Record a V13/V14 sphere Re=100/250/300 trial from a case package."""
+"""Record a V13-V16 sphere Re=100/250/300 trial from a case package."""
 
 from __future__ import annotations
 
@@ -70,13 +70,42 @@ def case_settings(inputs: Path) -> dict:
     layout = input_path(text, "refinement.layout_file", inputs)
     version = (package / "Complete").read_text().strip()
     header = (package / "Header").read_text().splitlines()
+    if len(header) < 7:
+        raise ValueError("Sphere package Header is incomplete")
+    open_sides = version in ("LBM3D_CASE_V15", "LBM3D_CASE_V16", "LBM3D_CASE_V17")
+    sponge_regions = 0
+    if version == "LBM3D_CASE_V16":
+        sponge_header = header[6].split()
+        if len(sponge_header) != 3 or sponge_header[0] != "1":
+            raise ValueError("V16 refined sponge metadata is incomplete")
+        sponge_regions = int(sponge_header[2])
+        if sponge_regions < 1 or sponge_regions != int(
+            input_value(text, "sponge.region_count")
+        ):
+            raise ValueError("V16 sponge region count differs from input")
+    elif version == "LBM3D_CASE_V17":
+        sponge_header = header[6].split()
+        if len(sponge_header) != 2 or sponge_header[0] != "1":
+            raise ValueError("V17 refined sponge metadata is incomplete")
+        sponge_regions = int(sponge_header[1])
+        if sponge_regions < 1:
+            raise ValueError("V17 sponge requires active face layers")
+    bounds_index = 7 + sponge_regions if sponge_regions else 6
     if (
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
-        or input_vector(text, "geometry.is_periodic", int) != (0, 1, 1)
+        or input_vector(text, "geometry.is_periodic", int)
+        != ((0, 0, 0) if open_sides else (0, 1, 1))
+        or (open_sides and input_value(text, "sphere.side_far_field") != "1")
         or input_value(text, "refinement.n_levels") not in ("4", "5", "6")
-        or version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
-        or len(header) < 7
+        or version
+        not in (
+            "LBM3D_CASE_V13",
+            "LBM3D_CASE_V14",
+            "LBM3D_CASE_V15",
+            "LBM3D_CASE_V16",
+            "LBM3D_CASE_V17",
+        )
         or header[:2] != [version, "dimensionless"]
     ):
         raise ValueError(
@@ -94,9 +123,9 @@ def case_settings(inputs: Path) -> dict:
     boundary = tuple(map(int, header[2].split()))
     force = tuple(map(float, header[3].split()))
     inlet = tuple(map(float, header[4].split()))
-    bounds = tuple(map(float, header[6].split()))
+    bounds = tuple(map(float, header[bounds_index].split()))
     if (
-        boundary != (2, 3, 0, 0, 0, 0)
+        boundary != ((2, 3, 4, 4, 4, 4) if open_sides else (2, 3, 0, 0, 0, 0))
         or force != (0.0, 0.0, 0.0)
         or inlet != (1.0, speed, 0.0, 0.0, 1.0)
         or bounds != tuple(value for pair in zip(prob_lo, prob_hi) for value in pair)
@@ -447,6 +476,9 @@ def main() -> None:
                     f"lbm3d.sample_plane_path={args.output / 'center_y.vtk'}",
                     "lbm3d.sample_plane_axis=1",
                     f"lbm3d.sample_plane_position={format_real(settings['center'][1])}",
+                    f"lbm3d.sample_plane2_path={args.output / 'center_z.vtk'}",
+                    "lbm3d.sample_plane2_axis=2",
+                    f"lbm3d.sample_plane2_position={format_real(settings['center'][2])}",
                 )
             )
         if sample_points_input is not None:
@@ -522,6 +554,10 @@ def main() -> None:
             actual = args.output / "center_y_actual_grid.vtk"
             report["center_plane"] = convert_composite_plane(plane, actual)
             report["evidence"]["center_plane_sha256"] = sha256_file(actual)
+            plane_xy = args.output / "center_z.vtk"
+            actual_xy = args.output / "center_z_actual_grid.vtk"
+            report["center_xy_plane"] = convert_composite_plane(plane_xy, actual_xy)
+            report["evidence"]["center_xy_plane_sha256"] = sha256_file(actual_xy)
         if sample_points_input is not None:
             sample_points_output = args.output / "sample_points_output.csv"
             if not sample_points_output.is_file():

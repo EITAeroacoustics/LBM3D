@@ -1,10 +1,11 @@
 #include "SolverInput.H"
 
+#include <AMReX.H>
 #include <AMReX_ParmParse.H>
 
 namespace lbm3d {
 
-SolverParameters ReadSolverParameters() {
+SolverParameters ReadSolverParameters(bool precomputed_sponge) {
   amrex::Real nu;
   amrex::ParmParse("physics").get("nu", nu);
   SolverParameters parameters{nu};
@@ -18,6 +19,21 @@ SolverParameters ReadSolverParameters() {
     parameters.stop_time = stop_time;
   }
   amrex::ParmParse lbm_pp("lbm3d");
+  if (precomputed_sponge) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !lbm_pp.contains("sponge_strength") &&
+            !lbm_pp.contains("inlet_sponge_strength") &&
+            !lbm_pp.contains("outlet_sponge_strength"),
+        "V17 package already stores sponge strengths; remove runtime "
+        "lbm3d.sponge_strength inputs.");
+  } else {
+    amrex::Real shared_sponge_strength = parameters.sponge_strengths.inlet;
+    lbm_pp.query("sponge_strength", shared_sponge_strength);
+    parameters.sponge_strengths = {shared_sponge_strength,
+                                   shared_sponge_strength};
+    lbm_pp.query("inlet_sponge_strength", parameters.sponge_strengths.inlet);
+    lbm_pp.query("outlet_sponge_strength", parameters.sponge_strengths.outlet);
+  }
   lbm_pp.query("wall_time_limit_s", parameters.wall_time_limit_s);
   lbm_pp.query("progress_interval", parameters.progress_interval);
   return parameters;

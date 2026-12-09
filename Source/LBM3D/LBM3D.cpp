@@ -18,10 +18,11 @@ using namespace amrex;
 namespace lbm3d {
 
 LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
-             GridLayout grid_layout)
+             GridLayout grid_layout, SpongeStrengths sponge_strengths)
     : m_initial_condition(std::move(case_definition.initial_condition)),
       m_geometry(geometry), m_grid_layout(std::move(grid_layout)),
-      m_boundary(case_definition.boundary) {
+      m_boundary(case_definition.boundary),
+      m_sponge_strength(std::move(case_definition.sponge_strength)) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
       "CaseDefinition initial_condition callback is required.");
@@ -48,20 +49,25 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
       "Solver viscosity nu must be finite and positive.");
   bool const open_x = m_boundary.lo[0] == BoundaryCondition::VelocityInlet &&
                       m_boundary.hi[0] == BoundaryCondition::PressureOutlet;
+  bool has_far_field = false;
   for (int d = 0; d < 3; ++d) {
     bool const periodic = m_boundary.lo[d] == BoundaryCondition::Periodic &&
                           m_boundary.hi[d] == BoundaryCondition::Periodic;
     bool const walls = m_boundary.lo[d] == BoundaryCondition::NoSlipWall &&
                        m_boundary.hi[d] == BoundaryCondition::NoSlipWall;
+    bool const far_field = d > 0 &&
+                           m_boundary.lo[d] == BoundaryCondition::FarField &&
+                           m_boundary.hi[d] == BoundaryCondition::FarField;
+    has_far_field |= far_field;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         periodic == m_geometry.isPeriodic(d) &&
-            (periodic || walls || (d == 0 && open_x)) &&
-            (!open_x || d == 0 || periodic),
+            (periodic || walls || far_field || (d == 0 && open_x)) &&
+            (!open_x || d == 0 || periodic || far_field),
         "CaseDefinition boundary must pair periodic faces or no-slip walls, "
-        "or use x-low velocity inlet and x-high pressure outlet with "
-        "periodic y/z; geometry.is_periodic must match.");
+        "or use x-low inlet/x-high outlet with paired y/z far-field faces; "
+        "geometry.is_periodic must match.");
   }
-  if (open_x) {
+  if (open_x || has_far_field || m_sponge_strength) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         OpenBoundaryValuesValid(m_boundary),
         "Open-boundary inlet velocity and outlet density must be finite, with "
@@ -79,6 +85,14 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
       valid_sponge_width,
       "Open-boundary sponge widths must be nonnegative and fit the "
       "streamwise domain.");
+  if (m_sponge_strength) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_sponge_strength->nComp() == 1 && m_sponge_strength->nGrow() == 0 &&
+            m_boundary.inlet_sponge_width_cells == 0 &&
+            m_boundary.outlet_sponge_width_cells == 0,
+        "A precomputed sponge field needs one valid-cell coefficient and "
+        "cannot be combined with inlet/outlet sponge widths.");
+  }
   auto const cell_size = m_geometry.CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&
@@ -98,14 +112,32 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(sponge_strengths.inlet) && sponge_strengths.inlet >= 0.0 &&
+          std::isfinite(sponge_strengths.outlet) &&
+          sponge_strengths.outlet >= 0.0,
+      "Type II sponge strengths dt*chi must be finite and nonnegative.");
+  if (open_x) {
+    m_equilibrium_sponge.lo_x = m_geometry.Domain().smallEnd(0);
+    m_equilibrium_sponge.hi_x = m_geometry.Domain().bigEnd(0);
+    m_equilibrium_sponge.inlet_width = m_boundary.inlet_sponge_width_cells;
+    m_equilibrium_sponge.outlet_width = m_boundary.outlet_sponge_width_cells;
+    m_equilibrium_sponge.inlet_strength = sponge_strengths.inlet;
+    m_equilibrium_sponge.outlet_strength = sponge_strengths.outlet;
+  }
+  m_equilibrium_sponge.reference_density = m_boundary.outlet_density;
+  m_equilibrium_sponge.reference_ux = m_boundary.inlet_velocity[0];
+  m_equilibrium_sponge.reference_uy = m_boundary.inlet_velocity[1];
+  m_equilibrium_sponge.reference_uz = m_boundary.inlet_velocity[2];
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(case_definition.uniform_body_force.x) &&
           std::isfinite(case_definition.uniform_body_force.y) &&
           std::isfinite(case_definition.uniform_body_force.z),
       "CaseDefinition uniform_body_force must be finite.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !open_x || (case_definition.uniform_body_force.x == 0.0 &&
-                  case_definition.uniform_body_force.y == 0.0 &&
-                  case_definition.uniform_body_force.z == 0.0),
+      !(open_x || has_far_field) ||
+          (case_definition.uniform_body_force.x == 0.0 &&
+           case_definition.uniform_body_force.y == 0.0 &&
+           case_definition.uniform_body_force.z == 0.0),
       "Open boundaries currently require zero uniform body force.");
   m_force_impulse = {m_dt * case_definition.uniform_body_force.x,
                      m_dt * case_definition.uniform_body_force.y,

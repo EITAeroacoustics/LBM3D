@@ -1,4 +1,4 @@
-"""Restore effective 2:1 quad cells from a composite x-z VTK plane.
+"""Restore effective 2:1 quad cells from a composite x-y or x-z VTK plane.
 
 The solver's composite plane samples every level on the finest uniform grid.
 This helper writes one non-overlapping quad per effective LBM cell so ParaView
@@ -43,14 +43,19 @@ def _read_composite(path: Path) -> tuple:
         spacing = _triplet(_line(stream, "spacing"), "SPACING", float)
         if (
             nx <= 0
-            or ny != 1
+            or ny <= 0
             or nz <= 0
+            or (ny == 1) == (nz == 1)
             or not all(math.isfinite(value) for value in (*origin, *spacing))
             or spacing[0] <= 0.0
-            or spacing[2] != spacing[0]
         ):
-            raise ValueError("Expected a finite, uniformly spaced x-z plane")
-        point_count = nx * nz
+            raise ValueError("Expected a finite x-y or x-z plane")
+        normal_axis = 1 if ny == 1 else 2
+        row_axis = 2 if normal_axis == 1 else 1
+        if spacing[row_axis] != spacing[0]:
+            raise ValueError("Composite plane must have uniform in-plane spacing")
+        row_count = (nx, ny, nz)[row_axis]
+        point_count = nx * row_count
         if _line(stream, "point count") != f"POINT_DATA {point_count}":
             raise ValueError("Composite VTK point count differs from dimensions")
         if (
@@ -88,10 +93,12 @@ def _read_composite(path: Path) -> tuple:
             levels.append(level)
         if stream.read().strip():
             raise ValueError("Composite VTK has unexpected trailing data")
-    return nx, nz, origin, spacing, rho, velocity, levels
+    return nx, row_count, normal_axis, origin, spacing, rho, velocity, levels
 
 
-def _effective_cells(nx: int, nz: int, rho: array, velocity: array, levels: array):
+def _effective_cells(
+    nx: int, row_count: int, rho: array, velocity: array, levels: array
+):
     present_levels = sorted(set(levels))
     if present_levels != list(range(present_levels[-1] + 1)):
         raise ValueError("Refinement levels must start at zero without gaps")
@@ -101,20 +108,20 @@ def _effective_cells(nx: int, nz: int, rho: array, velocity: array, levels: arra
     covered_pixels = 0
     for level in present_levels:
         width = 1 << (finest - level)
-        if nx % width or nz % width:
+        if nx % width or row_count % width:
             raise ValueError("Composite dimensions are not 2:1 aligned")
         count = 0
-        for iz in range(0, nz, width):
+        for row in range(0, row_count, width):
             for ix in range(0, nx, width):
-                first = iz * nx + ix
+                first = row * nx + ix
                 if levels[first] != level:
                     continue
                 density = rho[first]
                 components = tuple(velocity[3 * first + axis] for axis in range(3))
-                for offset_z in range(width):
-                    row = (iz + offset_z) * nx + ix
+                for row_offset in range(width):
+                    first_in_row = (row + row_offset) * nx + ix
                     for offset_x in range(width):
-                        pixel = row + offset_x
+                        pixel = first_in_row + offset_x
                         if levels[pixel] != level:
                             raise ValueError("Refinement boundary splits a parent cell")
                         if rho[pixel] != density or any(
@@ -122,27 +129,27 @@ def _effective_cells(nx: int, nz: int, rho: array, velocity: array, levels: arra
                             for axis in range(3)
                         ):
                             raise ValueError("Coarse cell was not replicated uniformly")
-                cells.append((ix, iz, width, level, density, *components))
+                cells.append((ix, row, width, level, density, *components))
                 count += 1
         counts[level] = count
         covered_pixels += count * width * width
-    if covered_pixels != nx * nz:
+    if covered_pixels != nx * row_count:
         raise ValueError("Effective cells do not cover the plane exactly once")
     return cells, counts
 
 
 def _write_effective_mesh(
-    path: Path, origin: tuple, spacing: tuple, cells: list
+    path: Path, normal_axis: int, origin: tuple, spacing: tuple, cells: list
 ) -> int:
     point_ids = {}
     points = []
     quads = []
-    for ix, iz, width, *_ in cells:
+    for ix, row, width, *_ in cells:
         corners = (
-            (ix, iz),
-            (ix, iz + width),
-            (ix + width, iz + width),
-            (ix + width, iz),
+            (ix, row),
+            (ix, row + width),
+            (ix + width, row + width),
+            (ix + width, row),
         )
         quad = []
         for corner in corners:
@@ -152,19 +159,21 @@ def _write_effective_mesh(
             quad.append(point_ids[corner])
         quads.append(quad)
     x_corner = origin[0] - 0.5 * spacing[0]
-    z_corner = origin[2] - 0.5 * spacing[2]
+    row_axis = 2 if normal_axis == 1 else 1
+    row_corner = origin[row_axis] - 0.5 * spacing[row_axis]
+    plane_name = "x-z" if normal_axis == 1 else "x-y"
     with path.open("w") as stream:
         stream.write(
             "# vtk DataFile Version 3.0\n"
-            "LBM3D effective multilevel x-z plane\n"
+            f"LBM3D effective multilevel {plane_name} plane\n"
             "ASCII\nDATASET UNSTRUCTURED_GRID\n"
             f"POINTS {len(points)} double\n"
         )
-        for ix, iz in points:
-            stream.write(
-                f"{x_corner + ix * spacing[0]:.17g} {origin[1]:.17g} "
-                f"{z_corner + iz * spacing[2]:.17g}\n"
-            )
+        for ix, row in points:
+            coordinates = list(origin)
+            coordinates[0] = x_corner + ix * spacing[0]
+            coordinates[row_axis] = row_corner + row * spacing[row_axis]
+            stream.write(" ".join(f"{value:.17g}" for value in coordinates) + "\n")
         stream.write(f"CELLS {len(cells)} {5 * len(cells)}\n")
         for quad in quads:
             stream.write("4 " + " ".join(str(index) for index in quad) + "\n")
@@ -189,13 +198,17 @@ def _write_effective_mesh(
 
 
 def convert_composite_plane(source: Path, destination: Path) -> dict:
-    nx, nz, origin, spacing, rho, velocity, levels = _read_composite(source)
-    cells, counts = _effective_cells(nx, nz, rho, velocity, levels)
-    mesh_points = _write_effective_mesh(destination, origin, spacing, cells)
+    nx, row_count, normal_axis, origin, spacing, rho, velocity, levels = (
+        _read_composite(source)
+    )
+    cells, counts = _effective_cells(nx, row_count, rho, velocity, levels)
+    mesh_points = _write_effective_mesh(
+        destination, normal_axis, origin, spacing, cells
+    )
     return {
         "cells": len(cells),
         "cells_per_level": counts,
-        "sample_points": nx * nz,
+        "sample_points": nx * row_count,
         "mesh_points": mesh_points,
         "bytes": destination.stat().st_size,
     }

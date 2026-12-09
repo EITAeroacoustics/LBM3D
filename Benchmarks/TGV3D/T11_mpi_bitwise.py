@@ -28,8 +28,10 @@ def run(
     cells_per_axis: int = 128,
     extra_options: tuple[str, ...] = (),
     expected_boxes: int | None = None,
+    expected_cells: int | None = None,
 ) -> tuple[dict, bytearray | None]:
-    expected_bytes = cells_per_axis**3 * 19 * 4
+    cell_count = expected_cells if expected_cells is not None else cells_per_axis**3
+    expected_bytes = cell_count * 19 * 4
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
         fifo = Path(temporary) / "field.fifo"
         os.mkfifo(fifo)
@@ -121,7 +123,7 @@ def run(
                     process.terminate()
                     process.wait()
         content = log_path.read_text(errors="replace")
-        marker = f"FIELD_BITS_MPI cells={cells_per_axis**3} bytes={expected_bytes}"
+        marker = f"FIELD_BITS_MPI cells={cell_count} bytes={expected_bytes}"
         if (
             exit_code
             or marker not in content

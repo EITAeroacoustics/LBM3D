@@ -70,7 +70,8 @@ ReferenceEquilibrium(amrex::Real weight, int cx, int cy, int cz,
   amrex::Real const speed_squared =
       macro.ux * macro.ux + macro.uy * macro.uy + macro.uz * macro.uz;
   return weight * macro.rho *
-         (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * speed_squared);
+         (1.0 + 3.0 * cu + 4.5 * cu * cu + 4.5 * cu * cu * cu -
+          1.5 * speed_squared - 4.5 * speed_squared * cu);
 }
 
 AMREX_GPU_DEVICE amrex::Real ReferenceDecode(lbm3d::Population stored,

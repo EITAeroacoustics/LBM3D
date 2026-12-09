@@ -21,7 +21,8 @@ void RunSinglePackage(std::string const& directory,
                       LoadedCasePackage const& package, bool mapping_detail) {
   GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
   auto geometry = CaseGeometry(package);
-  auto parameters = ReadSolverParameters();
+  bool const precomputed_sponge = !package.sponge_layout.boxes.empty();
+  auto parameters = ReadSolverParameters(precomputed_sponge);
   RunDiagnostics diagnostics(geometry);
   auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
   diagnostics.ValidateTimingRun(parameters, 0);
@@ -52,8 +53,18 @@ void RunSinglePackage(std::string const& directory,
                  << package.uniform_body_force.y << ','
                  << package.uniform_body_force.z << " nu=" << parameters.nu
                  << " dt=" << driver.Solver().TimeStep()
-                 << " tau=" << driver.Solver().RelaxationTime()
-                 << " metrics_interval=" << diagnostics.MetricsInterval()
+                 << " tau=" << driver.Solver().RelaxationTime();
+  if (precomputed_sponge) {
+    amrex::Print() << " sponge_mode=precomputed sparse_cells="
+                   << package.sponge_layout.boxes.numPts()
+                   << " sponge_overlap=local_maximum";
+  } else {
+    amrex::Print() << " inlet_sponge_strength="
+                   << parameters.sponge_strengths.inlet
+                   << " outlet_sponge_strength="
+                   << parameters.sponge_strengths.outlet;
+  }
+  amrex::Print() << " metrics_interval=" << diagnostics.MetricsInterval()
                  << " field_summary=" << diagnostics.FieldSummary()
                  << " timing=" << diagnostics.Timing() << '\n';
   std::function<void(LBM3D const&)> observe_step;

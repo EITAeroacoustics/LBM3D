@@ -5,6 +5,7 @@
 #include <ParallelGeometry.H>
 #include <ReflectedTransportWriter.H>
 #include <SurfelPackageWriter.H>
+#include <SpongeData.H>
 #include <UniformCase.H>
 
 #if LBM_HAS_BENCHMARK_CASES
@@ -76,6 +77,66 @@ lbm3d::preprocess::SurfelTolerances ReadSurfelTolerances() {
           << tolerances.target_partition_fraction;
   amrex::Print() << message.str() << '\n';
   return tolerances;
+}
+
+lbm3d::SpongeDefinition
+ReadSpongeDefinition(amrex::Box const& domain,
+                     lbm3d::BoundaryConditions const& boundary) {
+  amrex::ParmParse sponge_pp("sponge");
+  int obsolete_count = 0;
+  amrex::Real obsolete_cap = 0.0;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !sponge_pp.query("region_count", obsolete_count) &&
+          !sponge_pp.query("maximum_combined_strength", obsolete_cap),
+      "sponge.region_count and maximum_combined_strength were removed; "
+      "use sponge.<axis>_<min|max>.thickness_cells and maximum_strength.");
+  lbm3d::SpongeDefinition definition;
+  std::array<std::array<int, 2>, 3> thicknesses{};
+  for (int axis = 0; axis < 3; ++axis) {
+    for (int side = 0; side < 2; ++side) {
+      std::string const face =
+          std::string(1, "xyz"[axis]) + (side == 0 ? "_min" : "_max");
+      amrex::ParmParse face_pp("sponge." + face);
+      int thickness = 0;
+      amrex::Real maximum_strength = 0.5;
+      face_pp.query("thickness_cells", thickness);
+      face_pp.query("maximum_strength", maximum_strength);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          thickness >= 0 && thickness < domain.length(axis),
+          "sponge." + face +
+              ".thickness_cells must be nonnegative and "
+              "smaller than the level-0 domain length.");
+      thicknesses[axis][side] = thickness;
+      if (thickness == 0) {
+        continue;
+      }
+      auto const face_boundary =
+          side == 0 ? boundary.lo[axis] : boundary.hi[axis];
+      bool const open_face =
+          axis == 0 ? face_boundary ==
+                          (side == 0 ? lbm3d::BoundaryCondition::VelocityInlet
+                                     : lbm3d::BoundaryCondition::PressureOutlet)
+                    : face_boundary == lbm3d::BoundaryCondition::FarField;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          open_face,
+          "sponge." + face + " requires an open boundary on that face.");
+      amrex::Box cells = domain;
+      if (side == 0) {
+        cells.setBig(axis, domain.smallEnd(axis) + thickness - 1);
+      } else {
+        cells.setSmall(axis, domain.bigEnd(axis) - thickness + 1);
+      }
+      definition.regions.push_back({cells, axis, side == 1, maximum_strength});
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        thicknesses[axis][0] + thicknesses[axis][1] < domain.length(axis),
+        "Opposite sponge thicknesses must leave an interior level-0 cell.");
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      definition.regions.empty() ||
+          lbm3d::SpongeDefinitionValid(definition, domain),
+      "Active sponge maximum_strength values must be finite and positive.");
+  return definition;
 }
 
 void ValidateSurfaceInsideFinestPatch(
@@ -214,6 +275,8 @@ int main(int argc, char* argv[]) {
     if (!sparse_layout) {
       grid.Build();
     }
+    auto const sponge =
+        ReadSpongeDefinition(grid.Geom(0).Domain(), preprocess_case.boundary);
     std::optional<lbm3d::preprocess::ClosedSurface> surface;
     if (preprocess_case.surface_triangles) {
       surface.emplace(preprocess_case.surface_triangles(grid.Geom(0)));
@@ -269,14 +332,14 @@ int main(int argc, char* argv[]) {
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
           fill_surfels, sparse_layout, write_transport,
           preprocess_case.write_split_sponge_widths,
-          static_cast<unsigned>(surfel_write_threads));
+          static_cast<unsigned>(surfel_write_threads), sponge);
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
       FillInitialMacros(macro_field, grid.Geom(0), preprocess_case);
       lbm3d::WriteCasePackage(
           directory, grid.Geom(0), macro_field, preprocess_case.boundary,
           preprocess_case.uniform_body_force, grid.blockingFactor(0),
-          grid.effectiveMaxGridSize(0), save_mapping);
+          grid.effectiveMaxGridSize(0), save_mapping, sponge);
     }
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   } catch (std::exception const& error) {

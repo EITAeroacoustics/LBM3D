@@ -10,12 +10,14 @@
 #include <AMReX.H>
 #include <AMReX_Arena.H>
 #include <AMReX_Gpu.H>
+#include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
 #include <AMReX_Print.H>
 
 #include <D3Q19.H>
+#include <SpongeData.H>
 
 #include <array>
 #include <stdexcept>
@@ -24,6 +26,49 @@
 using namespace amrex;
 
 namespace lbm3d {
+
+namespace {
+
+std::shared_ptr<MultiFab>
+BuildLegacySpongeStrength(DistributionFab const& distribution,
+                          Geometry const& geometry,
+                          EquilibriumSponge const& sponge) {
+  Box const domain = geometry.Domain();
+  SpongeDefinition definition;
+  if (sponge.inlet_width > 0 && sponge.inlet_strength > 0.0) {
+    Box region = domain;
+    region.setBig(0, domain.smallEnd(0) + sponge.inlet_width - 1);
+    definition.regions.push_back({region, 0, false, sponge.inlet_strength});
+  }
+  if (sponge.outlet_width > 0 && sponge.outlet_strength > 0.0) {
+    Box region = domain;
+    region.setSmall(0, domain.bigEnd(0) - sponge.outlet_width + 1);
+    definition.regions.push_back({region, 0, true, sponge.outlet_strength});
+  }
+  if (definition.regions.empty()) {
+    return {};
+  }
+  SpongeLayout const layout =
+      BuildSpongeLayout(distribution.boxArray(), definition);
+  amrex::Vector<int> owners;
+  owners.reserve(layout.parent_boxes.size());
+  for (int parent : layout.parent_boxes) {
+    owners.push_back(distribution.DistributionMap()[parent]);
+  }
+  auto field = std::make_shared<MultiFab>(layout.boxes,
+                                          DistributionMapping(owners), 1, 0);
+  for (MFIter mfi(*field, false); mfi.isValid(); ++mfi) {
+    auto const values = (*field)[mfi].array();
+    ParallelFor(mfi.validbox(),
+                [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                  values(i, j, k, 0) = sponge.Strength(i);
+                });
+  }
+  Gpu::streamSynchronize();
+  return field;
+}
+
+} // namespace
 
 void InitialStateWriter::FillFromMacroField(
     amrex::MultiFab const& macro_field) {
@@ -97,6 +142,10 @@ void LBM3D::InitData() {
             m_cz_device.begin());
 
   DefineState();
+  if (!m_sponge_strength) {
+    m_sponge_strength = BuildLegacySpongeStrength(m_distribution, m_geometry,
+                                                  m_equilibrium_sponge);
+  }
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};

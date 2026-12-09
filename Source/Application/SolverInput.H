@@ -6,7 +6,7 @@
 namespace lbm3d {
 
 // Input adapter for applications using AMReX ParmParse.
-SolverParameters ReadSolverParameters();
+SolverParameters ReadSolverParameters(bool precomputed_sponge = false);
 
 } // namespace lbm3d
 

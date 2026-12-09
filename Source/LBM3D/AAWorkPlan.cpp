@@ -3,6 +3,9 @@
 #include "HaloExchange.H"
 
 #include <AMReX_Gpu.H>
+#include <AMReX_BoxList.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_MultiFab.H>
 
 #include <limits>
 #include <vector>
@@ -14,7 +17,7 @@ namespace lbm3d {
 namespace {
 
 void AppendAACellGroups(std::vector<detail::AACellGroup>& groups,
-                        Box const& box, int local_box) {
+                        Box const& box, int local_box, int strength_box = -1) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       box.numPts() <= std::numeric_limits<int>::max(),
       "An AA grid region exceeds the supported cell-index range.");
@@ -23,7 +26,52 @@ void AppendAACellGroups(std::vector<detail::AACellGroup>& groups,
        first_cell += detail::aa_group_size) {
     groups.push_back({local_box, static_cast<int>(first_cell), cell_count,
                       box.smallEnd(0), box.smallEnd(1), box.smallEnd(2),
-                      box.length(0), box.length(1)});
+                      box.length(0), box.length(1), strength_box});
+  }
+}
+
+struct LocalSpongePatch {
+  Box cells;
+  int strength_box;
+};
+
+std::vector<std::vector<LocalSpongePatch>>
+LocalSpongePatches(DistributionFab const& distribution,
+                   MultiFab const* strength) {
+  std::vector<std::vector<LocalSpongePatch>> patches(distribution.local_size());
+  if (strength == nullptr) {
+    return patches;
+  }
+  auto const& boxes = distribution.boxArray();
+  auto const& mapping = distribution.DistributionMap();
+  for (MFIter mfi(*strength, false); mfi.isValid(); ++mfi) {
+    Box const& cells = mfi.validbox();
+    auto const parents = boxes.intersections(cells);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        parents.size() == 1 && boxes[parents.front().first].contains(cells) &&
+            mapping[parents.front().first] ==
+                strength->DistributionMap()[mfi.index()],
+        "Sparse sponge patch must belong to one local distribution box.");
+    int const local_box = distribution.localindex(parents.front().first);
+    patches[local_box].push_back({cells, strength->localindex(mfi.index())});
+  }
+  return patches;
+}
+
+void AppendSplitGroups(std::vector<detail::AACellGroup>& regular,
+                       std::vector<detail::AACellGroup>& absorbed,
+                       Box const& cells, int local_box,
+                       std::vector<LocalSpongePatch> const& patches) {
+  BoxList affected;
+  for (auto const& patch : patches) {
+    Box const overlap = cells & patch.cells;
+    if (overlap.ok()) {
+      affected.push_back(overlap);
+      AppendAACellGroups(absorbed, overlap, local_box, patch.strength_box);
+    }
+  }
+  for (Box const& normal : amrex::complementIn(cells, affected)) {
+    AppendAACellGroups(regular, normal, local_box);
   }
 }
 
@@ -39,39 +87,58 @@ void UploadAACellGroups(std::vector<detail::AACellGroup> const& host,
 
 void LBM3D::BuildAACellGroups() {
   std::vector<detail::AACellGroup> groups;
+  std::vector<detail::AACellGroup> absorbed;
   auto const& boxes = m_distribution.boxArray();
   auto const& local_indices = m_distribution.IndexArray();
+  auto const patches =
+      LocalSpongePatches(m_distribution, m_sponge_strength.get());
   for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
        ++local_box) {
-    AppendAACellGroups(groups, boxes[local_indices[local_box]], local_box);
+    AppendSplitGroups(groups, absorbed, boxes[local_indices[local_box]],
+                      local_box, patches[local_box]);
   }
   UploadAACellGroups(groups, m_aa_plan->all_cells);
+  UploadAACellGroups(absorbed, m_aa_plan->all_sponge_cells);
   m_aa_plan->all_cells_built = true;
 }
 
 void LBM3D::BuildAARegionGroups(int interior_stream_count) {
   auto const& local_indices = m_distribution.IndexArray();
+  auto const patches =
+      LocalSpongePatches(m_distribution, m_sponge_strength.get());
   for (int parity = 0; parity < 2; ++parity) {
     auto const& dependencies = m_halo_exchange->Dependencies(parity == 0);
     std::vector<detail::AACellGroup> remote;
+    std::vector<detail::AACellGroup> remote_absorbed;
     std::vector<std::vector<detail::AACellGroup>> after(interior_stream_count);
+    std::vector<std::vector<detail::AACellGroup>> after_absorbed(
+        interior_stream_count);
     for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
          ++local_box) {
       int const global_box = local_indices[local_box];
       auto const& regions = dependencies[local_box];
       for (Box const& box : regions.remote_send_producers) {
-        AppendAACellGroups(remote, box, local_box);
+        AppendSplitGroups(remote, remote_absorbed, box, local_box,
+                          patches[local_box]);
       }
       auto& stream_groups = after[global_box % interior_stream_count];
+      auto& stream_absorbed =
+          after_absorbed[global_box % interior_stream_count];
       for (Box const& box : regions.after_remote_cells) {
-        AppendAACellGroups(stream_groups, box, local_box);
+        AppendSplitGroups(stream_groups, stream_absorbed, box, local_box,
+                          patches[local_box]);
       }
     }
     UploadAACellGroups(remote, m_aa_plan->remote_groups[parity]);
+    UploadAACellGroups(remote_absorbed,
+                       m_aa_plan->remote_sponge_groups[parity]);
     auto& device_after = m_aa_plan->after_groups[parity];
+    auto& device_after_absorbed = m_aa_plan->after_sponge_groups[parity];
     device_after.resize(interior_stream_count);
+    device_after_absorbed.resize(interior_stream_count);
     for (int stream = 0; stream < interior_stream_count; ++stream) {
       UploadAACellGroups(after[stream], device_after[stream]);
+      UploadAACellGroups(after_absorbed[stream], device_after_absorbed[stream]);
     }
   }
   m_aa_plan->region_groups_built = true;

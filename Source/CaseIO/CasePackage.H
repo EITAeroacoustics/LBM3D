@@ -4,6 +4,7 @@
 #include <CaseData.H>
 #include <ReflectedTransportData.H>
 #include <SurfelData.H>
+#include <SpongeLayout.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
@@ -30,6 +31,7 @@ struct LoadedCasePackage {
   int surfel_level = -1;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
+  SpongeLayout sponge_layout;
   std::string units;
   amrex::BoxArray boxes;
   std::array<amrex::Real, 3> prob_lo;
@@ -67,7 +69,7 @@ ReadRefinedTransportBoxes(std::string const& directory,
                           LoadedCasePackage const& package,
                           amrex::DistributionMapping const& finest_mapping);
 
-// Single-level entry points for V4/V7/V8 packages.
+// Single-level entry points for supported case-package versions.
 amrex::Geometry CaseGeometry(LoadedCasePackage const& package);
 amrex::DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
                                              bool report_details = false);

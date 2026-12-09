@@ -39,13 +39,18 @@ PreprocessCase MakeUniformCase() {
       result.boundary.lo[d] = BoundaryCondition::VelocityInlet;
       result.boundary.hi[d] = BoundaryCondition::PressureOutlet;
       result.boundary.inlet_velocity = {uniform.ux, uniform.uy, uniform.uz};
-      case_pp.query("outlet_rho", result.boundary.outlet_density);
+    } else if (boundary == "far_field" && d > 0) {
+      result.boundary.lo[d] = BoundaryCondition::FarField;
+      result.boundary.hi[d] = BoundaryCondition::FarField;
+      result.boundary.inlet_velocity = {uniform.ux, uniform.uy, uniform.uz};
     } else {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           boundary == "periodic", "Uniform case boundary must be periodic, "
-                                  "no_slip_wall, or x inlet_outlet.");
+                                  "no_slip_wall, x inlet_outlet, or y/z "
+                                  "far_field.");
     }
   }
+  case_pp.query("outlet_rho", result.boundary.outlet_density);
   case_pp.query("force_x", result.uniform_body_force.x);
   case_pp.query("force_y", result.uniform_body_force.y);
   case_pp.query("force_z", result.uniform_body_force.z);
