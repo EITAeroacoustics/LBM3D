@@ -1,4 +1,4 @@
-"""Build a small V15 sphere package and check y/z open-side AA rank invariance."""
+"""Check y/z open-side AA rank invariance with small V15 or V17 sphere packages."""
 
 from __future__ import annotations
 
