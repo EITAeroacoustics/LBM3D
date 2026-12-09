@@ -142,7 +142,7 @@ V17 包头确定稀疏布局，`SpongeStrength` 文件提供实际计算系数�
 
 声波测试还输出 `SPONGE_WAVE_SAMPLE`，记录同一截面上 0～30 步的右行入射量及 80～110 步的左行返回量。`python3 Benchmarks/Sphere3D/T63_sponge_reflection_spectrum.py <测试日志> <结果.json>` 对两个 31 点时间窗做相同的 Hann 窗与离散傅里叶变换，报告各频率的返回／入射幅值比和两侧谱幅值。有均匀背景流时，报告分别以 `c_s+u_x` 和 `c_s-u_x` 换算入射、返回波长。默认只在该频点入射幅值达到脉冲入射谱峰值的 1% 时报告比值，其余频点保留原始幅值并将比值设为空；此筛选仅表示脉冲是否激励该频点，不是物理合格阈值。`T64_sponge_wave_sensitivity.py` 对正入射脉冲扫描缓冲厚度、脉冲宽度和背景流；`T65_oblique_sponge_sensitivity.py` 用加倍周期域参照扫描 45° 模态的厚度和强度，并对 0°、约 26.6°、45° 三种名义角度做 1／2／4 rank 对照，详见[测试说明](../Benchmarks/Sphere3D/README.md)。这些都是有限窗诊断；频率分辨的多角度与六面反射率、球体远场距离仍需独立测量。方法参考 [Xu 与 Sagaut 的平面声波／脉冲测试](https://arxiv.org/html/1203.6350v1)及[特征波分解的边界反射测量](https://onlinelibrary.wiley.com/doi/full/10.1002/fld.5160)，不直接套用其模型或阈值。
 
-斜入射频谱诊断可运行 `T66_oblique_sponge_spectrum.py`。该脚本利用测试程序可选的 `test.record_wave=1` 与 `test.last_step=220`，仅比较三种名义角度下海绵／无海绵的返回谱幅值；低频 45° 工况的改善较弱，详见[测试记录](../Benchmarks/Sphere3D/v17_oblique_spectrum_20261210.json)。有限窗比值不是宽频反射率验收。
+斜入射频谱诊断可运行 `T66_oblique_sponge_spectrum.py`。该脚本利用测试程序可选的 `test.record_wave=1` 与 `test.last_step=220`，比较三种名义角度和 45° 的三个探针位置下海绵／无海绵的返回谱幅值；低频 45° 工况的改善较弱，详见[测试记录](../Benchmarks/Sphere3D/v17_oblique_probe_sensitivity_20261210.json)。有限窗比值不是宽频反射率验收。
 
 V10 保存固定嵌套、逐级 2:1 的局部加密层级。`refinement.n_levels` 包含粗层，例如 4 表示 L0～L3；`refinement.level1.coarse_lo/hi` 指定 L0 上由 L1 覆盖的闭区间，下一层的坐标则属于其直接父层。每个子区距父层有效区域至少两父格。前处理按层生成并验证四分量宏观初态，使用 `VisMF` 写 `InitialMacros`、`InitialMacros_1` 等文件，全部完成后才写 `Header` 和 `Complete`。每层可独立保存推荐块映射；求解器按本次 rank／GPU 环境选择映射并分布式读取。V10 目前只用于全周期、零体积力、无 Surfel 的静态矩形子区；不支持运行中重网格化，也不把层级网格与 AMReX 内建 AMR 时间推进混用。四层 TGV 的精度与补丁尺寸关系见[加密验收说明](../Benchmarks/Refinement/README.md)。
 

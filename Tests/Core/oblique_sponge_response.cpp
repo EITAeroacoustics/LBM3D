@@ -26,7 +26,7 @@ namespace {
 constexpr amrex::Real sound_speed = 0.5773502691896257645;
 constexpr int longitudinal_mode = 2;
 constexpr amrex::Real wave_number = 0.1963495408493620774; // 2*pi*2/64
-constexpr int probe_x = 40;
+constexpr int default_probe_x = 40;
 constexpr int default_sponge_width_cells = 16;
 constexpr int reflected_start_step = 50;
 constexpr int default_last_step = 160;
@@ -127,7 +127,8 @@ struct WaveMode {
   }
 };
 
-WaveMode ProbeMode(lbm3d::LBM3D const& solver, int transverse_mode) {
+WaveMode ProbeMode(lbm3d::LBM3D const& solver, int transverse_mode,
+                   int probe_x) {
   auto const& distribution = solver.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
@@ -234,21 +235,25 @@ int main(int argc, char* argv[]) {
     amrex::Real sponge_maximum = 0.3;
     int sponge_width_cells = default_sponge_width_cells;
     int transverse_mode = 2;
+    int probe_x = default_probe_x;
     int last_step = default_last_step;
     bool record_wave = false;
     amrex::ParmParse test_pp("test");
     test_pp.query("sponge_maximum", sponge_maximum);
     test_pp.query("sponge_width_cells", sponge_width_cells);
     test_pp.query("transverse_mode", transverse_mode);
+    test_pp.query("probe_x", probe_x);
     test_pp.query("last_step", last_step);
     test_pp.query("record_wave", record_wave);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(sponge_maximum) && sponge_maximum > 0.0 &&
             sponge_width_cells > 0 && sponge_width_cells <= 16 &&
-            transverse_mode >= 0 && transverse_mode <= 2 &&
+            transverse_mode >= 0 && transverse_mode <= 2 && probe_x >= 36 &&
+            probe_x <= 44 &&
             (last_step == default_last_step || last_step == maximum_last_step),
         "Oblique wave fixture needs a positive sponge maximum, a width "
-        "from 1 to 16 cells, transverse mode 0, 1 or 2, and 160 or 220 steps.");
+        "from 1 to 16 cells, transverse mode 0, 1 or 2, probe x in 36..44, "
+        "and 160 or 220 steps.");
     auto const reference_mesh = PeriodicReferenceMesh();
     lbm3d::LBM3D reference(0.02, WaveCase(false, transverse_mode),
                            reference_mesh.geometry, reference_mesh.layout);
@@ -265,18 +270,20 @@ int main(int argc, char* argv[]) {
     WaveMeasurements open_measurements;
     WaveMeasurements sponge_measurements;
     if (record_wave) {
-      PrintWaveSample(0, ProbeMode(reference, transverse_mode),
-                      ProbeMode(open, transverse_mode),
-                      ProbeMode(sponge, transverse_mode));
+      PrintWaveSample(0, ProbeMode(reference, transverse_mode, probe_x),
+                      ProbeMode(open, transverse_mode, probe_x),
+                      ProbeMode(sponge, transverse_mode, probe_x));
     }
     for (int step = 1; step <= last_step; ++step) {
       reference.AdvanceOneStep();
       open.AdvanceOneStep();
       sponge.AdvanceOneStep();
       if (step >= 5 || record_wave) {
-        WaveMode const reference_mode = ProbeMode(reference, transverse_mode);
-        WaveMode const open_mode = ProbeMode(open, transverse_mode);
-        WaveMode const sponge_mode = ProbeMode(sponge, transverse_mode);
+        WaveMode const reference_mode =
+            ProbeMode(reference, transverse_mode, probe_x);
+        WaveMode const open_mode = ProbeMode(open, transverse_mode, probe_x);
+        WaveMode const sponge_mode =
+            ProbeMode(sponge, transverse_mode, probe_x);
         if (step == 5) {
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
               open_mode.LeftDifference(reference_mode) < 1.e-8,

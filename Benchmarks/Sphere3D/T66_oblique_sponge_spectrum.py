@@ -29,6 +29,7 @@ RETURN_START = 50
 MAX_BIN = 16
 MIN_INCIDENT_FRACTION = 0.01
 MIN_OPEN_RETURN_FRACTION = 0.05
+PROBE_CASES = ((0, 40), (1, 40), (2, 36), (2, 40), (2, 44))
 
 
 def sha256(path: Path) -> str:
@@ -86,8 +87,8 @@ def hann_magnitude(values: list[complex], frequency_dt: float) -> float:
     )
 
 
-def run_mode(binary: Path, inputs: Path, output: Path, mode: int) -> dict:
-    log = output / f"mode{mode}.log"
+def run_case(binary: Path, inputs: Path, output: Path, mode: int, probe_x: int) -> dict:
+    log = output / f"mode{mode}_probe{probe_x}.log"
     environment = os.environ.copy()
     environment["OMP_NUM_THREADS"] = "1"
     with log.open("w") as stream:
@@ -99,6 +100,7 @@ def run_mode(binary: Path, inputs: Path, output: Path, mode: int) -> dict:
                 str(binary),
                 str(inputs),
                 f"test.transverse_mode={mode}",
+                f"test.probe_x={probe_x}",
                 "test.sponge_width_cells=16",
                 "test.sponge_maximum=0.3",
                 f"test.last_step={LAST_STEP}",
@@ -158,6 +160,7 @@ def run_mode(binary: Path, inputs: Path, output: Path, mode: int) -> dict:
         )
     return {
         "transverse_mode": mode,
+        "probe_x": probe_x,
         "nominal_angle_deg": math.degrees(math.atan2(mode, 2)),
         "log_sha256": sha256(log),
         "bins": bins,
@@ -173,11 +176,15 @@ def main() -> None:
     binary = args.binary.resolve(strict=True)
     inputs = args.inputs.resolve(strict=True)
     args.output.mkdir(parents=True, exist_ok=False)
-    modes = [run_mode(binary, inputs, args.output, mode) for mode in (0, 1, 2)]
+    cases = [
+        run_case(binary, inputs, args.output, mode, probe_x)
+        for mode, probe_x in PROBE_CASES
+    ]
     report = {
         "status": "diagnostic_only",
         "method": (
-            "Complex transverse Fourier mode at x=40; Hann-windowed time DFT "
+            "Complex transverse Fourier modes at x=40 and additional 45-degree "
+            "probes at x=36 and x=44; Hann-windowed time DFT "
             "of the 0-45 step incident right-going signal and 50-220 step "
             "left-going signal after subtracting a doubled periodic reference. "
             "The reported ratio compares returned sponge and open amplitudes "
@@ -196,7 +203,7 @@ def main() -> None:
         ),
         "script_sha256": sha256(Path(__file__)),
         "input_sha256": sha256(inputs),
-        "modes": modes,
+        "cases": cases,
         "limitations": (
             "The unequal finite windows and Gaussian carrier limit spectral "
             "resolution; a returned signal can remain at step 220 for angled "
