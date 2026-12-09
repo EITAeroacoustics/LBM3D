@@ -71,6 +71,33 @@ int main(int argc, char* argv[]) {
             close(lbm3d::SpongeStrengthAt(definition, 6, 1, 3), 0.225) &&
             close(lbm3d::SpongeStrengthAt(definition, 6, 6, 3), 0.0),
         "Sparse sponge overlap must use only covering-face maxima.");
+    auto const face = [domain](int axis, bool upper, int width,
+                               amrex::Real maximum) {
+      amrex::Box cells = domain;
+      if (upper) {
+        cells.setSmall(axis, domain.bigEnd(axis) - width + 1);
+      } else {
+        cells.setBig(axis, domain.smallEnd(axis) + width - 1);
+      }
+      return lbm3d::SpongeRegion{cells, axis, upper, maximum};
+    };
+    lbm3d::SpongeDefinition six_faces;
+    six_faces.regions = {face(0, false, 4, 0.3), face(0, true, 4, 0.9),
+                         face(1, false, 4, 0.4), face(1, true, 2, 0.2),
+                         face(2, false, 2, 0.5), face(2, true, 2, 0.6)};
+    boundary.lo[1] = lbm3d::BoundaryCondition::FarField;
+    boundary.lo[2] = lbm3d::BoundaryCondition::FarField;
+    boundary.hi[2] = lbm3d::BoundaryCondition::FarField;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        lbm3d::SpongeDefinitionValid(six_faces, domain) &&
+            lbm3d::SpongeFacesMatchBoundary(six_faces, boundary) &&
+            close(lbm3d::SpongeStrengthAt(six_faces, 0, 0, 0), 0.5) &&
+            close(lbm3d::SpongeStrengthAt(six_faces, 0, 0, 7), 0.6) &&
+            close(lbm3d::SpongeStrengthAt(six_faces, 15, 7, 7), 0.9) &&
+            close(lbm3d::SpongeStrengthAt(six_faces, 2, 6, 3),
+                  std::sqrt(0.075 * 0.075 + 0.05 * 0.05)) &&
+            close(lbm3d::SpongeStrengthAt(six_faces, 8, 4, 3), 0.0),
+        "Six-face sponge must cap each overlap by its covering-face maximum.");
     amrex::BoxArray base(domain);
     base.maxSize(8);
     auto const layout = lbm3d::BuildSpongeLayout(base, definition);
