@@ -14,7 +14,8 @@ struct SpongeStrengths {
   amrex::Real outlet = 0.15;
 };
 
-// Width-based x profile for older case packages. The application converts it
+// Width-based x profile for older case packages. Call Strength only for valid
+// domain cells with nonoverlapping widths. The application converts the result
 // to a sparse coefficient field before constructing the core solver.
 struct LegacySpongeProfile {
   int lo_x = 0;
@@ -26,19 +27,19 @@ struct LegacySpongeProfile {
 
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
   Strength(int i) const noexcept {
-    int distance = i - lo_x;
-    int width = inlet_width;
-    amrex::Real maximum = inlet_strength;
-    if (distance >= width) {
-      distance = hi_x - i;
-      width = outlet_width;
-      maximum = outlet_strength;
+    int const inlet_distance = i - lo_x;
+    if (inlet_distance < inlet_width) {
+      amrex::Real const position =
+          amrex::Real(inlet_width - inlet_distance) / inlet_width;
+      return inlet_strength * position * position;
     }
-    if (width == 0 || distance >= width || maximum == 0.0) {
-      return 0.0;
+    int const outlet_distance = hi_x - i;
+    if (outlet_distance < outlet_width) {
+      amrex::Real const position =
+          amrex::Real(outlet_width - outlet_distance) / outlet_width;
+      return outlet_strength * position * position;
     }
-    amrex::Real const position = amrex::Real(width - distance) / width;
-    return maximum * position * position;
+    return 0.0;
   }
 };
 
