@@ -231,13 +231,13 @@ target_include_directories(lbm3d_far_field_response PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 setup_target_for_cuda_compilation(lbm3d_far_field_response)
 
-add_executable(lbm3d_edge_sponge_response EXCLUDE_FROM_ALL
-    Tests/Core/edge_sponge_response.cpp)
-target_link_libraries(lbm3d_edge_sponge_response PRIVATE
+add_executable(lbm3d_multiface_sponge_response EXCLUDE_FROM_ALL
+    Tests/Core/multiface_sponge_response.cpp)
+target_link_libraries(lbm3d_multiface_sponge_response PRIVATE
     lbm3d_solver lbm3d_caseio)
-target_include_directories(lbm3d_edge_sponge_response PRIVATE
+target_include_directories(lbm3d_multiface_sponge_response PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-setup_target_for_cuda_compilation(lbm3d_edge_sponge_response)
+setup_target_for_cuda_compilation(lbm3d_multiface_sponge_response)
 
 add_executable(lbm3d_step_correction_contract EXCLUDE_FROM_ALL
     Tests/Core/step_correction_contract.cpp)

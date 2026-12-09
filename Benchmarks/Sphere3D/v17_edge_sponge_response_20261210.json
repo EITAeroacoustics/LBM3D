@@ -1,5 +1,5 @@
 {
-  "test": "lbm3d_edge_sponge_response",
+  "test": "lbm3d_multiface_sponge_response",
   "input": "Tests/Core/inputs_edge_sponge_response",
   "backend": "AMReX 26.11 CUDA/MPI, system Open MPI, FP64 operations, FP32 deviation storage",
   "ranks": [1, 2, 4],
