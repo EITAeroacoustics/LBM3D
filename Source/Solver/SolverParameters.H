@@ -2,7 +2,7 @@
 #define LBM3D_SOLVER_PARAMETERS_H_
 
 #include <AMReX_REAL.H>
-#include <EquilibriumSponge.H>
+#include <LegacySpongeProfile.H>
 
 #include <optional>
 

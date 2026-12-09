@@ -9,14 +9,6 @@
 
 namespace lbm3d {
 
-// Maximum dimensionless absorption dt*chi for legacy x-boundary widths.
-// Precomputed sparse fields carry their own strengths.
-struct SpongeStrengths {
-  // TODO(verify): Calibrate against wave reflection and converged sphere loads.
-  amrex::Real inlet = 0.15;
-  amrex::Real outlet = 0.15;
-};
-
 // Xu--Sagaut Type II equilibrium source for cells with a sponge coefficient.
 // The source uses the shared far-field reference state and leaves BGK tau
 // unchanged. Coefficients are supplied separately by the sparse field.

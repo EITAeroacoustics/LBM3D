@@ -8,8 +8,9 @@
 #include "CaseDefinition.H"
 #include "D3Q19.H"
 #include "Distribution.H"
-#include "GridLayout.H"
 #include "EquilibriumSponge.H"
+#include "GridLayout.H"
+#include "LegacySpongeProfile.H"
 
 namespace lbm3d {
 

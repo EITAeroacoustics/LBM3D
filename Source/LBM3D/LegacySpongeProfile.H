@@ -6,6 +6,14 @@
 
 namespace lbm3d {
 
+// Maximum dimensionless absorption dt*chi for legacy x-boundary widths.
+// Precomputed sparse fields carry their own strengths.
+struct SpongeStrengths {
+  // TODO(verify): Calibrate against wave reflection and converged sphere loads.
+  amrex::Real inlet = 0.15;
+  amrex::Real outlet = 0.15;
+};
+
 // Width-based x profile for older case packages. Initialization converts it
 // to a sparse coefficient field; collision uses only the resulting field.
 struct LegacySpongeProfile {
