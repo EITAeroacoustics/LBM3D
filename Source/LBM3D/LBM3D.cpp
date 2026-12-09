@@ -119,11 +119,15 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(sponge_strengths.inlet) && sponge_strengths.inlet >= 0.0 &&
-          std::isfinite(sponge_strengths.outlet) &&
-          sponge_strengths.outlet >= 0.0,
-      "Type II sponge strengths dt*chi must be finite and nonnegative.");
+  if (m_boundary.inlet_sponge_width_cells > 0 ||
+      m_boundary.outlet_sponge_width_cells > 0) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::isfinite(sponge_strengths.inlet) &&
+            sponge_strengths.inlet >= 0.0 &&
+            std::isfinite(sponge_strengths.outlet) &&
+            sponge_strengths.outlet >= 0.0,
+        "Legacy sponge strengths dt*chi must be finite and nonnegative.");
+  }
   m_equilibrium_sponge.reference_density = m_boundary.outlet_density;
   m_equilibrium_sponge.reference_ux = m_boundary.inlet_velocity[0];
   m_equilibrium_sponge.reference_uy = m_boundary.inlet_velocity[1];
