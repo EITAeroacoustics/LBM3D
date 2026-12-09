@@ -1,7 +1,10 @@
 #include "SolverInput.H"
 
+#include <CasePackage.H>
+
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
+#include <AMReX_Print.H>
 
 namespace lbm3d {
 
@@ -40,6 +43,34 @@ SolverParameters ReadSolverParameters(SpongeInputMode sponge_mode) {
   lbm_pp.query("wall_time_limit_s", parameters.wall_time_limit_s);
   lbm_pp.query("progress_interval", parameters.progress_interval);
   return parameters;
+}
+
+SpongeInputMode PackageSpongeInputMode(LoadedCasePackage const& package) {
+  if (!package.sponge_layout.boxes.empty()) {
+    return SpongeInputMode::Precomputed;
+  }
+  if (package.boundary.inlet_sponge_width_cells > 0 ||
+      package.boundary.outlet_sponge_width_cells > 0) {
+    return SpongeInputMode::LegacyWidths;
+  }
+  return SpongeInputMode::None;
+}
+
+void PrintSpongeRunConfiguration(LoadedCasePackage const& package,
+                                 SolverParameters const& parameters,
+                                 SpongeInputMode sponge_mode) {
+  if (sponge_mode == SpongeInputMode::Precomputed) {
+    amrex::Print() << " sponge_mode=precomputed sparse_cells="
+                   << package.sponge_layout.boxes.numPts()
+                   << " sponge_overlap=rss_local_max_cap";
+  } else if (sponge_mode == SpongeInputMode::LegacyWidths) {
+    amrex::Print() << " sponge_mode=legacy_widths inlet_sponge_strength="
+                   << parameters.sponge_strengths.inlet
+                   << " outlet_sponge_strength="
+                   << parameters.sponge_strengths.outlet;
+  } else {
+    amrex::Print() << " sponge_mode=none";
+  }
 }
 
 } // namespace lbm3d

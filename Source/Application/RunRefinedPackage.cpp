@@ -32,13 +32,7 @@ void RunRefinedPackage(std::string const& directory,
   int const level_count = LevelCount(package);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level_count >= 2, "A refined run requires at least two levels.");
-  SpongeInputMode const sponge_mode =
-      !package.sponge_layout.boxes.empty()
-          ? SpongeInputMode::Precomputed
-          : (package.boundary.inlet_sponge_width_cells > 0 ||
-                     package.boundary.outlet_sponge_width_cells > 0
-                 ? SpongeInputMode::LegacyWidths
-                 : SpongeInputMode::None);
+  SpongeInputMode const sponge_mode = PackageSpongeInputMode(package);
   auto const parameters = ReadSolverParameters(sponge_mode);
 
   std::vector<CaseDefinition> definitions;
@@ -134,18 +128,7 @@ void RunRefinedPackage(std::string const& directory,
                  << " levels=" << level_count
                  << " level_cells=" << cell_counts.str()
                  << " ratio=2 nu=" << parameters.nu;
-  if (sponge_mode == SpongeInputMode::Precomputed) {
-    amrex::Print() << " sponge_mode=precomputed sparse_cells="
-                   << package.sponge_layout.boxes.numPts()
-                   << " sponge_overlap=rss_local_max_cap";
-  } else if (sponge_mode == SpongeInputMode::LegacyWidths) {
-    amrex::Print() << " sponge_mode=legacy_widths inlet_sponge_strength="
-                   << parameters.sponge_strengths.inlet
-                   << " outlet_sponge_strength="
-                   << parameters.sponge_strengths.outlet;
-  } else {
-    amrex::Print() << " sponge_mode=none";
-  }
+  PrintSpongeRunConfiguration(package, parameters, sponge_mode);
   amrex::Print() << '\n';
   std::function<void(FixedHierarchyDriver const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {

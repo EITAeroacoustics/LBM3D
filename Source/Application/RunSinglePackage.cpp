@@ -21,13 +21,7 @@ void RunSinglePackage(std::string const& directory,
                       LoadedCasePackage const& package, bool mapping_detail) {
   GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
   auto geometry = CaseGeometry(package);
-  SpongeInputMode const sponge_mode =
-      !package.sponge_layout.boxes.empty()
-          ? SpongeInputMode::Precomputed
-          : (package.boundary.inlet_sponge_width_cells > 0 ||
-                     package.boundary.outlet_sponge_width_cells > 0
-                 ? SpongeInputMode::LegacyWidths
-                 : SpongeInputMode::None);
+  SpongeInputMode const sponge_mode = PackageSpongeInputMode(package);
   auto parameters = ReadSolverParameters(sponge_mode);
   RunDiagnostics diagnostics(geometry);
   auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
@@ -60,18 +54,7 @@ void RunSinglePackage(std::string const& directory,
                  << package.uniform_body_force.z << " nu=" << parameters.nu
                  << " dt=" << driver.Solver().TimeStep()
                  << " tau=" << driver.Solver().RelaxationTime();
-  if (sponge_mode == SpongeInputMode::Precomputed) {
-    amrex::Print() << " sponge_mode=precomputed sparse_cells="
-                   << package.sponge_layout.boxes.numPts()
-                   << " sponge_overlap=rss_local_max_cap";
-  } else if (sponge_mode == SpongeInputMode::LegacyWidths) {
-    amrex::Print() << " sponge_mode=legacy_widths inlet_sponge_strength="
-                   << parameters.sponge_strengths.inlet
-                   << " outlet_sponge_strength="
-                   << parameters.sponge_strengths.outlet;
-  } else {
-    amrex::Print() << " sponge_mode=none";
-  }
+  PrintSpongeRunConfiguration(package, parameters, sponge_mode);
   amrex::Print() << " metrics_interval=" << diagnostics.MetricsInterval()
                  << " field_summary=" << diagnostics.FieldSummary()
                  << " timing=" << diagnostics.Timing() << '\n';
