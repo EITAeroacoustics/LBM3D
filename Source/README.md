@@ -23,16 +23,17 @@
 | `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*`、`ReflectedTransportPackage.*`、`ReflectedTransportMerge.*`、`ReflectedTransportBoxWriter.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何和推荐映射，写入头文件提供前处理所需的四分量初态与静态记录接口 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用与宏观初态转换 |
 | `Application/LegacySpongeField.*` | 将旧案例包的入口／出口宽度与运行强度转换为 L0 稀疏强度场；核心初始化时校验场，碰撞只读取系数 |
+| `Model/SpongeData.H`、`CaseIO/SpongePackage.*` | 定义贴边缓冲区、重叠强度与稀疏块布局；案例包按本次 rank 映射读取预计算强度场 |
 | `Model/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | Surfel 静态输运计划与求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H`、`PopulationStepCorrection.H` | 只读物理分布函数访问、按需宏观量计算及问题无关的单步接口修正点 |
 | `LBM3D/Forcing.H` | 半步动量修正和 Guo 力项 |
-| `LBM3D/AAWorkPlan.*` | 按 Halo 依赖生成奇偶步的 GPU 格点分组；初始化一次，推进时复用 |
-| `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；体积力非零时在 BGK 碰撞中加入 Guo 力项 |
+| `LBM3D/AAWorkPlan.*` | 初始化时记录本地缓冲块；首次使用相应推进路径时按 Halo 依赖生成奇偶步 GPU 格点分组，后续复用 |
+| `LBM3D/AdvanceAA.cpp` | AA 奇偶步碰撞与流移；按需加入 Guo 力项，仅在稀疏缓冲格点加入 Type II 吸收项 |
 | `LBM3D/HaloExchangePlan.cpp`、`HaloExchange.cpp`、`HaloExchange.H` | 前者从 AMReX 通信标签建立紧凑分量和 AA 依赖计划；后者执行每步的打包、主机暂存、MPI 收发及本地拷贝 |
 | `LBM3D/WallBoundary.*` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
 | `LBM3D/OpenBoundary.*` | x 向入口／出口的缺失分布函数重构及 y/z 远场侧面的 AA 状态重构 |
 | `Application/LegacySpongeProfile.H`、`LBM3D/EquilibriumSponge.H` | 分别定义旧宽度包的强度参数与 x 向剖面，以及碰撞时的 Type II 平衡态吸收项和参考态 |
-| `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界和均匀体积力 |
+| `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界、均匀体积力和可选稀疏缓冲强度场 |
 | `LBM3D/GridLayout.H` | 必需的案例网格块与本次运行的块到 rank 映射；核心只消费已构建的网格布局 |
 | `LBM3D/InitialStateWriter.H` | 将给定宏观状态或案例包初态转换为 D3Q19 平衡分布函数 |
 | `Refinement/CoarseFineBoundaryPlan.cpp`、`CoarseFineBoundary.cpp`、`VolumetricTransfer.H` | 前者建立固定 2:1 层间壳层与方向路由，后者执行逐方向守恒体积拆分／合并；暂存只占界面面积级内存，奇步限制回粗层采用一次批量跨 rank 拷贝 |
