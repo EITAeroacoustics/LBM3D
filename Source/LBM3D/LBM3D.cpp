@@ -6,6 +6,8 @@
 #include "PopulationStepCorrection.H"
 #include "WallBoundary.H"
 
+#include <AMReX_Arena.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 
@@ -94,6 +96,9 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
             m_boundary.outlet_sponge_width_cells == 0,
         "A precomputed sponge field needs nonempty disjoint boxes, one "
         "valid-cell coefficient and no inlet/outlet sponge widths.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_sponge_strength->arena()->isDeviceAccessible(),
+        "CaseDefinition.sponge_strength must use a device-accessible Arena.");
   }
   auto const cell_size = m_geometry.CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

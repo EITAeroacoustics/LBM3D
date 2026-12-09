@@ -1,0 +1,174 @@
+{
+  "status": "long_runs_reported",
+  "source_inputs_sha256": "c6f6409428cd6b88eea85e670c8bcae2e61c7831413cabad8e70e575eca9148d",
+  "layout_sha256": "470d9006e4e0a1f65f66fd8d0c30bd8e5c4b27af07b5add446ef9af3a30a524b",
+  "legacy_inputs_sha256": "d584eb58249514a9643ff2752d1cdee3ee0186f6511e9c2cdaae2c5afd8e119c",
+  "sparse_inputs_sha256": "9256e4167ad8392d42704d372c010103f4bd35b4413111dfda26472cd7601c66",
+  "reynolds": 300,
+  "viscosity": 0.004000000000000001,
+  "perturbation": 0.001,
+  "coarse_steps_to_tstar_100": 12000,
+  "comparison_scope": "V15 x-only Type II sponge versus V17 six-face Type II sponge with one solver binary; region coverage and sparse package format both differ",
+  "legacy_x_sponge_width_cells": 24,
+  "legacy_x_sponge_strength": 0.15,
+  "sponge_faces": [
+    [
+      "x_min",
+      24
+    ],
+    [
+      "x_max",
+      24
+    ],
+    [
+      "y_min",
+      12
+    ],
+    [
+      "y_max",
+      12
+    ],
+    [
+      "z_min",
+      12
+    ],
+    [
+      "z_max",
+      12
+    ]
+  ],
+  "region_maximum_strength": 0.15,
+  "overlap_cap": "maximum strength of covering faces",
+  "common_static_file_count": 114,
+  "common_static_bytes": 1603423355,
+  "legacy_active_sponge_cells": 1769472,
+  "legacy_active_sponge_fraction": 0.125,
+  "active_sponge_cells": 4672512,
+  "active_sponge_fraction": 0.330078125,
+  "raw_strength_bytes": 37380096,
+  "legacy_package_header_sha256": "159fbf1de38017919a0b50fdcc230943141f67606284943be54b8bd49b952f95",
+  "sparse_package_header_sha256": "cc5fd459398e02d0fc17695891b86149ec7e89c90840c29db60e3e77363e0278",
+  "solver_sha256": "58f5a72d8f3198321b9238581bf374847fff7ae8b07ad2d445ab1a766dd7d001",
+  "diagnostic_window_tstar": [
+    80.0,
+    100.0
+  ],
+  "long_run_outcomes": {
+    "legacy": {
+      "status": "trial_complete",
+      "solver_wall_seconds": 1461.6191965750186,
+      "last_load_step": 12000,
+      "result_sha256": "64e08c71fe98811a07de2caef5a791408d2528da0ed9cc062de8c67538df425c",
+      "late_window": {
+        "start_tstar": 80.0,
+        "end_tstar": 100.0,
+        "sample_count": 121,
+        "cd_mean": 0.6644864630480912,
+        "cd_std": 0.0017992621084160006,
+        "cd_half_window_difference": -0.0007015288879853587,
+        "cl_y_mean": -0.06806812235098463,
+        "cl_z_mean": -9.550528293448055e-09,
+        "cl_vector_mean_magnitude": 0.06806812235098529,
+        "cl_y_std": 0.009672268473951692,
+        "cl_z_std": 6.27935308762752e-08,
+        "cl_y_half_window_difference": 0.004987313244957062,
+        "cl_z_half_window_difference": 1.4724055219695003e-08
+      },
+      "gpu_arena_mb_range": {
+        "allocated": [
+          682,
+          711
+        ],
+        "used": [
+          669,
+          698
+        ]
+      }
+    },
+    "sparse": {
+      "status": "trial_complete",
+      "solver_wall_seconds": 1453.6421422960702,
+      "last_load_step": 12000,
+      "result_sha256": "d09bacfa689ad798875dbc95669622fe93101c07684319485a3121f724300520",
+      "late_window": {
+        "start_tstar": 80.0,
+        "end_tstar": 100.0,
+        "sample_count": 121,
+        "cd_mean": 0.6646641349185726,
+        "cd_std": 0.0017941315417492206,
+        "cd_half_window_difference": -0.0006952821645097584,
+        "cl_y_mean": -0.0680719746706683,
+        "cl_z_mean": -6.244703779708723e-08,
+        "cl_vector_mean_magnitude": 0.06807197467069695,
+        "cl_y_std": 0.009656810018950128,
+        "cl_z_std": 5.551894026662206e-08,
+        "cl_y_half_window_difference": 0.005005718580306906,
+        "cl_z_half_window_difference": 1.8536080783451955e-08
+      },
+      "gpu_arena_mb_range": {
+        "allocated": [
+          690,
+          711
+        ],
+        "used": [
+          677,
+          702
+        ]
+      }
+    }
+  },
+  "common_early_loads": {
+    "last_common_step": 12000,
+    "sample_count": 600,
+    "max_abs_cd_difference": 0.005521000237380336,
+    "max_abs_cl_y_difference": 0.00036201826824995304
+  },
+  "late_window_differences": {
+    "cd_mean": 0.00017767187048134403,
+    "cd_std": -5.1305666667800145e-06,
+    "cl_y_mean": -3.852319683680938e-06,
+    "cl_z_mean": -5.289650950363918e-08,
+    "cl_vector_mean_magnitude": 3.852319711658558e-06
+  },
+  "pure_step_timing": {
+    "warmup": 10,
+    "measured": 50,
+    "trials": [
+      {
+        "kind": "legacy",
+        "sequence": 1,
+        "seconds_per_coarse_step": 0.118192833,
+        "elapsed_max_seconds": 5.90964165,
+        "log_sha256": "b3a1134a30f9db260e208cb502e64206e7a2eaf36dcf1806e8cc625de4c056be"
+      },
+      {
+        "kind": "sparse",
+        "sequence": 2,
+        "seconds_per_coarse_step": 0.1200281381,
+        "elapsed_max_seconds": 6.001406907,
+        "log_sha256": "b1abe6ccc1c5607acc53147ceee9e969ca2528129995df87041880aee8aa1077"
+      },
+      {
+        "kind": "sparse",
+        "sequence": 3,
+        "seconds_per_coarse_step": 0.1180733197,
+        "elapsed_max_seconds": 5.903665987,
+        "log_sha256": "2d5d77aec8610f81867207970fac85a70ac144e2df5eea03d7ec01504c3ae1a6"
+      },
+      {
+        "kind": "legacy",
+        "sequence": 4,
+        "seconds_per_coarse_step": 0.1200635578,
+        "elapsed_max_seconds": 6.003177891,
+        "log_sha256": "80f5404593cbcdb23455eb617f4923e94e8fafe65c808abac36753c08e8c5a74"
+      }
+    ],
+    "median_seconds_per_coarse_step": {
+      "legacy": 0.1191281954,
+      "sparse": 0.1190507289
+    },
+    "sparse_to_legacy_ratio": 0.9993497215353604,
+    "sparse_change_percent": -0.06502784646396087,
+    "solver_sha256": "58f5a72d8f3198321b9238581bf374847fff7ae8b07ad2d445ab1a766dd7d001"
+  }
+}

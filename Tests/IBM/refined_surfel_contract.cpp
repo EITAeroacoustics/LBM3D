@@ -303,6 +303,12 @@ int main(int argc, char* argv[]) {
                                      "test.steps must be nonnegative.");
     bool collect_loads = true;
     amrex::ParmParse("test").query("collect_loads", collect_loads);
+    bool const ledger_supported =
+        package.sponge_layout.boxes.empty() &&
+        package.boundary.lo[1] == lbm3d::BoundaryCondition::Periodic &&
+        package.boundary.hi[1] == lbm3d::BoundaryCondition::Periodic &&
+        package.boundary.lo[2] == lbm3d::BoundaryCondition::Periodic &&
+        package.boundary.hi[2] == lbm3d::BoundaryCondition::Periodic;
     amrex::Real nu = 0.1;
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::SolverParameters parameters(nu);
@@ -448,7 +454,7 @@ int main(int argc, char* argv[]) {
               std::make_unique<lbm3d::ibm::CompositeFluidVolumeCorrection>(
                   std::move(fluid_boxes), std::move(distributions),
                   std::move(cell_volumes));
-          if (reflected_correction && collect_loads) {
+          if (reflected_correction && collect_loads && ledger_supported) {
             ledger = StepLedger{
                 FluidTotals(initialized, *volume_correction),
                 OutgoingBoundaryFlux(initialized.Level(0), package.boundary,

@@ -2,10 +2,13 @@
 #define LBM3D_CASE_DEFINITION_H_
 
 #include <PhysicalConditions.H>
-#include <AMReX_MultiFab.H>
 
 #include <functional>
 #include <memory>
+
+namespace amrex {
+class MultiFab;
+}
 
 namespace lbm3d {
 
@@ -20,9 +23,10 @@ struct CaseDefinition {
   BoundaryConditions boundary;
   // Uniform physical force density. Zero means an unforced case.
   BodyForce uniform_body_force;
-  // Finite nonnegative FP64 coefficients on affected level-0 cells;
-  // absent elsewhere. The reference state comes from boundary.
-  std::shared_ptr<amrex::MultiFab> sponge_strength;
+  // Static finite nonnegative FP64 coefficients on affected cells of this
+  // solver level; absent elsewhere. Use a device-accessible Arena. The
+  // reference state comes from boundary.
+  std::shared_ptr<amrex::MultiFab const> sponge_strength;
 };
 
 } // namespace lbm3d

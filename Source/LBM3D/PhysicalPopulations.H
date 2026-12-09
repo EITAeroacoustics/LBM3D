@@ -57,9 +57,9 @@ public:
     return MomentsFrom(values);
   }
 
-  // Recompute all directions at one valid cell. Decode its AA state and
-  // evaluate BGK/Guo collision once; the finest Surfel layer has no L0
-  // Type II sponge. The output remains FP64.
+  // Recompute BGK/Guo postcollision values at one valid cell in FP64.
+  // Call only where no additional collision source, such as a sponge,
+  // applies; this reader has no access to those source coefficients.
   template <bool Forced>
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
   ReadPostCollisionCell(amrex::Array4<Population const> const& stored, int i,

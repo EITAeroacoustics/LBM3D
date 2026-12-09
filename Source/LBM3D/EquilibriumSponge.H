@@ -16,7 +16,7 @@ struct SpongeStrengths {
   amrex::Real outlet = 0.15;
 };
 
-// Xu--Sagaut Type II equilibrium source for level-0 sponge cells.
+// Xu--Sagaut Type II equilibrium source for cells with a sponge coefficient.
 // The source uses the shared far-field reference state and leaves BGK tau
 // unchanged.
 struct EquilibriumSponge {

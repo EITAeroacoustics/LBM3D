@@ -84,7 +84,7 @@ private:
   amrex::Real m_dt;
   amrex::Real m_tau;
   EquilibriumSponge m_equilibrium_sponge;
-  std::shared_ptr<amrex::MultiFab> m_sponge_strength;
+  std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
   DistributionFab m_distribution;
   std::unique_ptr<detail::AAWorkPlan> m_aa_plan;
   amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;

@@ -211,6 +211,7 @@ def main() -> None:
     package = input_path(input_text, "package.path", inputs)
     layout = input_path(input_text, "refinement.layout_file", inputs)
     version = (package / "Complete").read_text().strip()
+    ledger_available = version in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
     case_manifest = (
         args.case_manifest.resolve(strict=True)
         if args.case_manifest is not None
@@ -303,6 +304,7 @@ def main() -> None:
         "level_cells": level_cells,
         "field_bytes": field_bytes,
         "collect_loads": not args.no_loads,
+        "x_boundary_ledger_available": ledger_available,
         "requested_steps": args.steps,
         "runs": [],
     }
@@ -376,7 +378,7 @@ def main() -> None:
                     raise ValueError(f"Disabled loads were printed: {log_path}")
                 loads = [] if args.no_loads else parse_loads(log, LOAD, steps)
                 ledger = []
-                if version in REFLECTED_VERSIONS and not args.no_loads:
+                if ledger_available and not args.no_loads:
                     markers = list(LEDGER.finditer(log))
                     if [int(marker.group(1)) for marker in markers] != list(
                         range(1, steps + 1)
@@ -454,7 +456,7 @@ def main() -> None:
                     "last_load": loads[-1] if loads else None,
                     "log": str(log_path),
                 }
-                if version in REFLECTED_VERSIONS and not args.no_loads:
+                if ledger_available and not args.no_loads:
                     run_report["ledger"] = ledger
                 report["runs"].append(run_report)
                 save()
