@@ -7,6 +7,8 @@
 #include <PhysicalPopulations.H>
 #include <SpongeData.H>
 
+#include <LegacySpongeField.H>
+
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
@@ -75,6 +77,16 @@ lbm3d::CaseDefinition OutgoingWaveCase(int sponge_width_cells,
           0.0, 0.0};
     });
   };
+  return definition;
+}
+
+lbm3d::CaseDefinition LegacyWaveCase(TestMesh const& mesh,
+                                     lbm3d::CaseDefinition definition,
+                                     lbm3d::SpongeStrengths const& strengths) {
+  definition.sponge_strength = lbm3d::MakeLegacySpongeField(
+      mesh.layout, mesh.geometry, definition.boundary, strengths);
+  definition.boundary.inlet_sponge_width_cells = 0;
+  definition.boundary.outlet_sponge_width_cells = 0;
   return definition;
 }
 
@@ -233,10 +245,16 @@ int main(int argc, char* argv[]) {
             std::abs(background_ux) <= 0.05,
         "Sponge response fixture needs 64 x cells, periodic y/z, a 1-16 "
         "cell sponge, positive pulse width and |background_ux|<=0.05.");
-    lbm3d::LBM3D reference(0.02, PulseCase(sponge_width_cells, background_ux),
-                           mesh.geometry, mesh.layout, {0.0, 0.0});
-    lbm3d::LBM3D damped(0.02, PulseCase(sponge_width_cells, background_ux),
-                        mesh.geometry, mesh.layout, {0.15, 0.3});
+    lbm3d::LBM3D reference(
+        0.02,
+        LegacyWaveCase(mesh, PulseCase(sponge_width_cells, background_ux),
+                       {0.0, 0.0}),
+        mesh.geometry, mesh.layout);
+    lbm3d::LBM3D damped(
+        0.02,
+        LegacyWaveCase(mesh, PulseCase(sponge_width_cells, background_ux),
+                       {0.15, 0.3}),
+        mesh.geometry, mesh.layout);
     reference.InitData();
     damped.InitData();
     for (int step = 0; step < 4; ++step) {
@@ -255,10 +273,11 @@ int main(int argc, char* argv[]) {
       amrex::Real const strength = wave_strengths[index];
       waves[index] = std::make_unique<lbm3d::LBM3D>(
           0.02,
-          OutgoingWaveCase(sponge_width_cells, pulse_width_cells,
-                           background_ux),
-          mesh.geometry, mesh.layout,
-          lbm3d::SpongeStrengths{strength, strength});
+          LegacyWaveCase(mesh,
+                         OutgoingWaveCase(sponge_width_cells, pulse_width_cells,
+                                          background_ux),
+                         {strength, strength}),
+          mesh.geometry, mesh.layout);
     }
     for (auto& wave : waves) {
       wave->InitData();

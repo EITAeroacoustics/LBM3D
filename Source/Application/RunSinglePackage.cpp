@@ -2,7 +2,7 @@
 
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
-#include "SolverInput.H"
+#include "PackageSpongeInput.H"
 
 #include <CasePackage.H>
 #include <Driver.H>
@@ -22,9 +22,11 @@ void RunSinglePackage(std::string const& directory,
   GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
   auto geometry = CaseGeometry(package);
   SpongeInputMode const sponge_mode = PackageSpongeInputMode(package);
-  auto parameters = ReadSolverParameters(sponge_mode);
+  auto const run_input = ReadPackageRunInput(sponge_mode);
+  auto const& parameters = run_input.solver;
   RunDiagnostics diagnostics(geometry);
-  auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
+  auto definition = MakePackageCaseDefinition(
+      package, directory, 0, layout, run_input.legacy_sponge_strengths);
   diagnostics.ValidateTimingRun(parameters, 0);
   Driver driver(parameters, std::move(definition), geometry, std::move(layout));
   amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
@@ -54,7 +56,8 @@ void RunSinglePackage(std::string const& directory,
                  << package.uniform_body_force.z << " nu=" << parameters.nu
                  << " dt=" << driver.Solver().TimeStep()
                  << " tau=" << driver.Solver().RelaxationTime();
-  PrintSpongeRunConfiguration(package, parameters, sponge_mode);
+  PrintSpongeRunConfiguration(package, run_input.legacy_sponge_strengths,
+                              sponge_mode);
   amrex::Print() << " metrics_interval=" << diagnostics.MetricsInterval()
                  << " field_summary=" << diagnostics.FieldSummary()
                  << " timing=" << diagnostics.Timing() << '\n';

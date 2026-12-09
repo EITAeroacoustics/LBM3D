@@ -14,8 +14,8 @@ struct SpongeStrengths {
   amrex::Real outlet = 0.15;
 };
 
-// Width-based x profile for older case packages. Initialization converts it
-// to a sparse coefficient field; collision uses only the resulting field.
+// Width-based x profile for older case packages. The application converts it
+// to a sparse coefficient field before constructing the core solver.
 struct LegacySpongeProfile {
   int lo_x = 0;
   int hi_x = 0;

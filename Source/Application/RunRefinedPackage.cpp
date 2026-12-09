@@ -2,7 +2,7 @@
 
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
-#include "SolverInput.H"
+#include "PackageSpongeInput.H"
 
 #include <CasePackage.H>
 #include <CompositeFluidVolumeCorrection.H>
@@ -33,7 +33,8 @@ void RunRefinedPackage(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level_count >= 2, "A refined run requires at least two levels.");
   SpongeInputMode const sponge_mode = PackageSpongeInputMode(package);
-  auto const parameters = ReadSolverParameters(sponge_mode);
+  auto const run_input = ReadPackageRunInput(sponge_mode);
+  auto const& parameters = run_input.solver;
 
   std::vector<CaseDefinition> definitions;
   std::vector<amrex::Geometry> geometries;
@@ -44,8 +45,8 @@ void RunRefinedPackage(std::string const& directory,
   for (int level = 0; level < level_count; ++level) {
     GridLayout layout{LevelBoxes(package, level),
                       SelectLevelMapping(package, level, mapping_detail)};
-    definitions.push_back(
-        MakePackageCaseDefinition(package, directory, level, layout));
+    definitions.push_back(MakePackageCaseDefinition(
+        package, directory, level, layout, run_input.legacy_sponge_strengths));
     geometries.push_back(LevelGeometry(package, level));
     layouts.push_back(std::move(layout));
   }
@@ -128,7 +129,8 @@ void RunRefinedPackage(std::string const& directory,
                  << " levels=" << level_count
                  << " level_cells=" << cell_counts.str()
                  << " ratio=2 nu=" << parameters.nu;
-  PrintSpongeRunConfiguration(package, parameters, sponge_mode);
+  PrintSpongeRunConfiguration(package, run_input.legacy_sponge_strengths,
+                              sponge_mode);
   amrex::Print() << '\n';
   std::function<void(FixedHierarchyDriver const&)> observe_step;
   if (diagnostics.ObservesSteps() || load_interval > 0) {

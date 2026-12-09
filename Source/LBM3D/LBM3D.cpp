@@ -12,7 +12,6 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <cmath>
-#include <cstdint>
 #include <utility>
 
 using namespace amrex;
@@ -20,11 +19,10 @@ using namespace amrex;
 namespace lbm3d {
 
 LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
-             GridLayout grid_layout, SpongeStrengths sponge_strengths)
+             GridLayout grid_layout)
     : m_initial_condition(std::move(case_definition.initial_condition)),
       m_geometry(geometry), m_grid_layout(std::move(grid_layout)),
       m_boundary(case_definition.boundary),
-      m_legacy_sponge_strengths(sponge_strengths),
       m_sponge_strength(std::move(case_definition.sponge_strength)) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
@@ -76,27 +74,18 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "Open-boundary inlet velocity and outlet density must be finite, with "
         "|u|<0.3 and rho>0.");
   }
-  bool const valid_sponge_width =
-      m_boundary.inlet_sponge_width_cells >= 0 &&
-      m_boundary.outlet_sponge_width_cells >= 0 &&
-      (open_x || (m_boundary.inlet_sponge_width_cells == 0 &&
-                  m_boundary.outlet_sponge_width_cells == 0)) &&
-      std::int64_t{m_boundary.inlet_sponge_width_cells} +
-              m_boundary.outlet_sponge_width_cells <
-          m_geometry.Domain().length(0);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      valid_sponge_width,
-      "Open-boundary sponge widths must be nonnegative and fit the "
-      "streamwise domain.");
+      m_boundary.inlet_sponge_width_cells == 0 &&
+          m_boundary.outlet_sponge_width_cells == 0,
+      "LBM3D core accepts a precomputed CaseDefinition.sponge_strength; "
+      "convert legacy sponge widths before constructing the solver.");
   if (m_sponge_strength) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->nComp() == 1 && m_sponge_strength->nGrow() == 0 &&
             !m_sponge_strength->boxArray().empty() &&
-            m_sponge_strength->boxArray().isDisjoint() &&
-            m_boundary.inlet_sponge_width_cells == 0 &&
-            m_boundary.outlet_sponge_width_cells == 0,
-        "A precomputed sponge field needs nonempty disjoint boxes, one "
-        "valid-cell coefficient and no inlet/outlet sponge widths.");
+            m_sponge_strength->boxArray().isDisjoint(),
+        "A sponge field needs nonempty disjoint boxes, one valid-cell "
+        "coefficient and no ghost cells.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->arena()->isDeviceAccessible(),
         "CaseDefinition.sponge_strength must use a device-accessible Arena.");
@@ -119,15 +108,6 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
-  if (m_boundary.inlet_sponge_width_cells > 0 ||
-      m_boundary.outlet_sponge_width_cells > 0) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::isfinite(sponge_strengths.inlet) &&
-            sponge_strengths.inlet >= 0.0 &&
-            std::isfinite(sponge_strengths.outlet) &&
-            sponge_strengths.outlet >= 0.0,
-        "Legacy sponge strengths dt*chi must be finite and nonnegative.");
-  }
   m_equilibrium_sponge.reference_density = m_boundary.outlet_density;
   m_equilibrium_sponge.reference_ux = m_boundary.inlet_velocity[0];
   m_equilibrium_sponge.reference_uy = m_boundary.inlet_velocity[1];

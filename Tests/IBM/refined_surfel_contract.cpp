@@ -2,7 +2,6 @@
 #include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>
 #include <FixedHierarchyDriver.H>
-#include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <CompositeFluidVolumeCorrection.H>
 #include <D3Q19.H>
@@ -12,11 +11,11 @@
 #include <Collision.H>
 #include <EquilibriumSponge.H>
 #include <LegacySpongeProfile.H>
+#include <PackageInitialState.H>
 
 #include "../Core/RefinementFieldStream.H"
 
 #include <AMReX.H>
-#include <AMReX_Arena.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
@@ -269,28 +268,6 @@ Four Incoming(lbm3d::LBM3D const& coarse,
   return incoming;
 }
 
-lbm3d::CaseDefinition
-MakeCaseDefinition(lbm3d::LoadedCasePackage const& package,
-                   std::string const& directory, int level,
-                   lbm3d::GridLayout const& layout) {
-  lbm3d::CaseDefinition definition;
-  definition.boundary = package.boundary;
-  if (level > 0) {
-    definition.boundary.inlet_sponge_width_cells = 0;
-    definition.boundary.outlet_sponge_width_cells = 0;
-  }
-  definition.uniform_body_force = package.uniform_body_force;
-  definition.initial_condition = [directory, level, boxes = layout.boxes,
-                                  mapping = layout.mapping](
-                                     lbm3d::InitialStateWriter& writer) {
-    amrex::MultiFab macros(boxes, mapping, 4, 0,
-                           amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
-    lbm3d::ReadLevelInitialMacros(directory, level, macros);
-    writer.FillFromMacroField(macros);
-  };
-  return definition;
-}
-
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -323,6 +300,7 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::SolverParameters parameters(nu);
     parameters.max_step = steps;
+    lbm3d::SpongeStrengths const sponge_strengths{};
 
     std::vector<lbm3d::CaseDefinition> definitions;
     std::vector<amrex::Geometry> geometries;
@@ -333,8 +311,8 @@ int main(int argc, char* argv[]) {
     for (int level = 0; level < level_count; ++level) {
       lbm3d::GridLayout layout{lbm3d::LevelBoxes(package, level),
                                lbm3d::SelectLevelMapping(package, level)};
-      definitions.push_back(
-          MakeCaseDefinition(package, directory, level, layout));
+      definitions.push_back(lbm3d::MakePackageCaseDefinition(
+          package, directory, level, layout, sponge_strengths));
       geometries.push_back(lbm3d::LevelGeometry(package, level));
       layouts.push_back(std::move(layout));
     }
@@ -431,12 +409,10 @@ int main(int argc, char* argv[]) {
                   "V13 coarse-step mass or momentum ledger does not close.");
             }
             ledger->previous_fluid = fluid;
-            ledger->previous_outgoing =
-                OutgoingBoundaryFlux(current_driver.Level(0), package.boundary,
-                                     parameters.sponge_strengths);
-            ledger->previous_sponge_change =
-                SpongeNetChange(current_driver.Level(0), package.boundary,
-                                parameters.sponge_strengths);
+            ledger->previous_outgoing = OutgoingBoundaryFlux(
+                current_driver.Level(0), package.boundary, sponge_strengths);
+            ledger->previous_sponge_change = SpongeNetChange(
+                current_driver.Level(0), package.boundary, sponge_strengths);
           }
           reflected_correction->ResetAccumulatedLoad();
         },
@@ -468,9 +444,9 @@ int main(int argc, char* argv[]) {
             ledger = StepLedger{
                 FluidTotals(initialized, *volume_correction),
                 OutgoingBoundaryFlux(initialized.Level(0), package.boundary,
-                                     parameters.sponge_strengths),
+                                     sponge_strengths),
                 SpongeNetChange(initialized.Level(0), package.boundary,
-                                parameters.sponge_strengths)};
+                                sponge_strengths)};
           }
         });
 

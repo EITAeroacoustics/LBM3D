@@ -1,4 +1,5 @@
 #include "PackageInitialState.H"
+#include "LegacySpongeField.H"
 
 #include <CasePackage.H>
 #include <GridLayout.H>
@@ -10,20 +11,25 @@
 
 namespace lbm3d {
 
-CaseDefinition MakePackageCaseDefinition(LoadedCasePackage const& package,
-                                         std::string const& directory,
-                                         int level, GridLayout const& layout) {
+CaseDefinition MakePackageCaseDefinition(
+    LoadedCasePackage const& package, std::string const& directory, int level,
+    GridLayout const& layout, SpongeStrengths const& legacy_strengths) {
   CaseDefinition definition;
   definition.boundary = package.boundary;
-  if (level == 0 && !package.sponge_layout.boxes.empty()) {
-    definition.sponge_strength =
-        ReadSpongeStrength(directory, package.sponge_layout, layout.mapping);
+  if (level == 0) {
+    if (!package.sponge_layout.boxes.empty()) {
+      definition.sponge_strength =
+          ReadSpongeStrength(directory, package.sponge_layout, layout.mapping);
+    } else if (package.boundary.inlet_sponge_width_cells > 0 ||
+               package.boundary.outlet_sponge_width_cells > 0) {
+      definition.sponge_strength =
+          MakeLegacySpongeField(layout, LevelGeometry(package, 0),
+                                package.boundary, legacy_strengths);
+    }
   }
-  if (level > 0) {
-    // Sponge widths are specified in L0 cells and apply only on L0.
-    definition.boundary.inlet_sponge_width_cells = 0;
-    definition.boundary.outlet_sponge_width_cells = 0;
-  }
+  // Widths belong to the package adapter; solver levels use coefficients.
+  definition.boundary.inlet_sponge_width_cells = 0;
+  definition.boundary.outlet_sponge_width_cells = 0;
   definition.uniform_body_force = package.uniform_body_force;
   definition.initial_condition = [directory, level, boxes = layout.boxes,
                                   mapping = layout.mapping](

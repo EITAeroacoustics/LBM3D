@@ -10,7 +10,6 @@
 #include "Distribution.H"
 #include "EquilibriumSponge.H"
 #include "GridLayout.H"
-#include "LegacySpongeProfile.H"
 
 namespace lbm3d {
 
@@ -28,8 +27,7 @@ class WallBoundary;
 class LBM3D {
 public:
   LBM3D(amrex::Real nu, CaseDefinition case_definition,
-        amrex::Geometry const& geometry, GridLayout grid_layout,
-        SpongeStrengths sponge_strengths = {});
+        amrex::Geometry const& geometry, GridLayout grid_layout);
   ~LBM3D();
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
@@ -67,7 +65,6 @@ private:
   // Build the reader for initial validation before publishing the state.
   PhysicalPopulationReader CurrentPhysicalReader() const;
   void DefineState();
-  void InitializeSponge();
   // Refill ghost values after a friend modifies completed AA storage.
   void FillCurrentHalo();
   void BuildSpongePatchPlan();
@@ -86,7 +83,6 @@ private:
   int m_step = 0;
   amrex::Real m_dt;
   amrex::Real m_tau;
-  SpongeStrengths m_legacy_sponge_strengths;
   EquilibriumSponge m_equilibrium_sponge;
   std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
   DistributionFab m_distribution;

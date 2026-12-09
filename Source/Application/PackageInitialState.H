@@ -9,11 +9,12 @@ namespace lbm3d {
 
 struct GridLayout;
 struct LoadedCasePackage;
+struct SpongeStrengths;
 
 // Adapt one case-package level to the core's initialization callback.
-CaseDefinition MakePackageCaseDefinition(LoadedCasePackage const& package,
-                                         std::string const& directory,
-                                         int level, GridLayout const& layout);
+CaseDefinition MakePackageCaseDefinition(
+    LoadedCasePackage const& package, std::string const& directory, int level,
+    GridLayout const& layout, SpongeStrengths const& legacy_strengths);
 
 } // namespace lbm3d
 

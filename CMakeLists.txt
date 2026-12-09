@@ -98,7 +98,6 @@ add_library(lbm3d_solver STATIC
     Source/Solver/RunControl.cpp
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
-    Source/LBM3D/InitializeSponge.cpp
     Source/LBM3D/AAWorkPlan.cpp
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/OpenBoundary.cpp
@@ -154,6 +153,8 @@ add_executable(lbm3d
     Source/Application/RunSinglePackage.cpp
     Source/Application/RunRefinedPackage.cpp
     Source/Application/PackageInitialState.cpp
+    Source/Application/LegacySpongeField.cpp
+    Source/Application/PackageSpongeInput.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/SolverInput.cpp
     Source/Application/SamplePlane.cpp
@@ -187,7 +188,6 @@ install(FILES
     Source/LBM3D/GridLayout.H
     Source/LBM3D/InitialStateWriter.H
     Source/LBM3D/LBM3D.H
-    Source/LBM3D/LegacySpongeProfile.H
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/PopulationStepCorrection.H
@@ -209,6 +209,8 @@ setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
 add_executable(lbm3d_equilibrium_sponge_contract EXCLUDE_FROM_ALL
     Tests/Core/equilibrium_sponge_contract.cpp)
 target_link_libraries(lbm3d_equilibrium_sponge_contract PRIVATE lbm3d_solver)
+target_include_directories(lbm3d_equilibrium_sponge_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 setup_target_for_cuda_compilation(lbm3d_equilibrium_sponge_contract)
 
 add_executable(lbm3d_sparse_sponge_contract EXCLUDE_FROM_ALL
@@ -217,11 +219,13 @@ target_link_libraries(lbm3d_sparse_sponge_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_sparse_sponge_contract)
 
 add_executable(lbm3d_equilibrium_sponge_response EXCLUDE_FROM_ALL
-    Tests/Core/equilibrium_sponge_response.cpp)
+    Tests/Core/equilibrium_sponge_response.cpp
+    Source/Application/LegacySpongeField.cpp)
 target_link_libraries(lbm3d_equilibrium_sponge_response PRIVATE
     lbm3d_solver lbm3d_caseio)
 target_include_directories(lbm3d_equilibrium_sponge_response PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 setup_target_for_cuda_compilation(lbm3d_equilibrium_sponge_response)
 
 add_executable(lbm3d_oblique_sponge_response EXCLUDE_FROM_ALL
@@ -389,8 +393,12 @@ target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
 setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
 
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
-    Tests/IBM/refined_surfel_contract.cpp)
+    Tests/IBM/refined_surfel_contract.cpp
+    Source/Application/PackageInitialState.cpp
+    Source/Application/LegacySpongeField.cpp)
 target_link_libraries(lbm3d_refined_surfel_contract PRIVATE
     lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
+target_include_directories(lbm3d_refined_surfel_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)

@@ -9,7 +9,7 @@
 | 模块 | 职责 |
 | --- | --- |
 | `Solver/Driver.*`、`FixedHierarchyDriver.*`、`RunControl.*` | 单层与固定多层运行入口分别编译并导出；共用不导出的内部运行控制，固定层级递归子步 |
-| `Application/SolverInput.*` | 求解器程序的输入适配：从运行输入读取黏度与停止条件，不编入核心库 |
+| `Application/SolverInput.*`、`PackageSpongeInput.*` | 分别读取通用运行参数、案例包旧宽度缓冲的运行强度；不编入核心库 |
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Application/PackageInitialState.*` | 把单层或分层案例包的宏观初态、边界和体积力转为核心的 `CaseDefinition`，细层不重复施加 L0 缓冲层 |
 | `Application/run.cpp`、`RunSinglePackage.*`、`RunRefinedPackage.*`、`RunDiagnostics.*`、`StateMetrics.*`、`StateSummary.*`、`SamplePlane.*`、`SamplePoints.*` | 程序入口读取案例包并分派单层或多层运行；各运行适配层选择映射、调用 Driver 并按需输出诊断 |
@@ -22,7 +22,7 @@
 | `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H` | 案例初始宏观状态及 Surfel 静态几何值类型，供前处理、案例包和 IBM 使用 |
 | `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*`、`ReflectedTransportPackage.*`、`ReflectedTransportMerge.*`、`ReflectedTransportBoxWriter.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何和推荐映射，写入头文件提供前处理所需的四分量初态与静态记录接口 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用与宏观初态转换 |
-| `LBM3D/InitializeSponge.cpp` | 旧宽度包生成稀疏强度场，校验预计算或生成的强度场；初始化后碰撞只读取系数 |
+| `Application/LegacySpongeField.*` | 将旧案例包的入口／出口宽度与运行强度转换为 L0 稀疏强度场；核心初始化时校验场，碰撞只读取系数 |
 | `Model/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | Surfel 静态输运计划与求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H`、`PopulationStepCorrection.H` | 只读物理分布函数访问、按需宏观量计算及问题无关的单步接口修正点 |
 | `LBM3D/Forcing.H` | 半步动量修正和 Guo 力项 |
@@ -31,7 +31,7 @@
 | `LBM3D/HaloExchangePlan.cpp`、`HaloExchange.cpp`、`HaloExchange.H` | 前者从 AMReX 通信标签建立紧凑分量和 AA 依赖计划；后者执行每步的打包、主机暂存、MPI 收发及本地拷贝 |
 | `LBM3D/WallBoundary.*` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
 | `LBM3D/OpenBoundary.*` | x 向入口／出口的缺失分布函数重构及 y/z 远场侧面的 AA 状态重构 |
-| `LBM3D/LegacySpongeProfile.H`、`EquilibriumSponge.H` | 分别定义旧宽度包的强度参数与 x 向剖面，以及碰撞时的 Type II 平衡态吸收项和参考态 |
+| `Application/LegacySpongeProfile.H`、`LBM3D/EquilibriumSponge.H` | 分别定义旧宽度包的强度参数与 x 向剖面，以及碰撞时的 Type II 平衡态吸收项和参考态 |
 | `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界和均匀体积力 |
 | `LBM3D/GridLayout.H` | 必需的案例网格块与本次运行的块到 rank 映射；核心只消费已构建的网格布局 |
 | `LBM3D/InitialStateWriter.H` | 将给定宏观状态或案例包初态转换为 D3Q19 平衡分布函数 |
@@ -131,7 +131,7 @@ L0 缓冲层参考 [Xu 与 Sagaut 的 Type II 吸收项，式 (24)～(26)](https
 
 缓冲格点在 BGK 碰撞外逐方向计算远场与局部平衡态之差。V17 案例包可定义六个贴计算域外边界的矩形缓冲层，仅在对应面为开放边界时启用，各面分别设置 L0 厚度和最大强度。前处理按 L0 格点计算 `β(x)=min(sqrt(sum_r β_r(x)^2), max_{r:x∈r} β_max,r)`，并只在受影响格点保存一分量 FP64 稀疏强度场 `SpongeStrength`。所有区域共用入口速度与出口密度给出的远场参考态。每个面的强度从内缘向外边界按二次剖面增加。分层包写入时要求每个海绵区与第一层加密区至少隔一个 L0 格点，因而最细层 Surfel 支撑不会进入缓冲区；`T61_side_far_field_sphere.py --sparse-sponge` 检查越界包被拒绝。求解器按稀疏块与普通格点预先拆分 AA 任务，普通格点仍执行无吸收项的碰撞内核；强度场不参与 MPI halo 交换。V17 的缓冲强度由案例包确定，运行输入不再设置 `lbm3d.*sponge_strength`。V16 使用旧的全局封顶规则，须重新前处理为 V17。稀疏强度场增加受影响格点和任务计划的常驻内存；[D96 四卡对照](../Benchmarks/RefinedSphere3D/v17_re300_d96_legacy_vs_faces_20261210.json)的纯推进计时未显示确定性性能收益，两组缓冲覆盖范围也不同。
 
-直接调用核心时，`LBM3D(nu, definition, geometry, layout, {0.15, 0.30})` 分别指定旧式入口、出口最大强度；通过 `Driver` 调用时使用 `SolverParameters.sponge_strengths`。旧式宽度路径在初始化时也构造稀疏强度场，碰撞时不再逐格判定 x 位置。V17 则由 `CaseDefinition::sponge_strength` 传入案例包中的稀疏场，L0 使用该场，细层不重复应用。强度场须由互不重叠的块组成，单分量、无 ghost，系数有限且非负；初始化时统一检查一次。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，海绵参考密度和速度分别取 `CaseDefinition::boundary.outlet_density` 与 `inlet_velocity`，与 x 轴是否开放无关。 `PhysicalPopulationReader::ReadMoments` 与质量、截面输出读取的是存储分布函数的矩（有体积力时含 Guo 半步修正）；Type II 的 `ρ*、u*` 只在海绵格点碰撞时由原始矩和局部强度临时计算，不作为常驻宏观场，也不由该读取接口返回。
+核心只接收 `CaseDefinition::sponge_strength` 稀疏强度场。应用层将旧宽度包的入口／出口宽度及运行强度转换成 L0 稀疏场，或直接读取 V17 案例包的预计算场；细层不重复应用。`Driver` 和 `SolverParameters` 不承载缓冲参数。强度场须由互不重叠的块组成，单分量、无 ghost，系数有限且非负；核心初始化时检查一次。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，海绵参考密度和速度分别取 `CaseDefinition::boundary.outlet_density` 与 `inlet_velocity`，与 x 轴是否开放无关。`PhysicalPopulationReader::ReadMoments` 与质量、截面输出读取的是存储分布函数的矩（有体积力时含 Guo 半步修正）；Type II 的 `ρ*、u*` 只在海绵格点碰撞时由原始矩和局部强度临时计算，不作为常驻宏观场，也不由该读取接口返回。
 
 验证构建显式运行 `lbm3d_equilibrium_sponge_contract` 检查剖面、半步修正和源项矩，以 1／2／4 rank 运行 `lbm3d_equilibrium_sponge_response Tests/Core/inputs_equilibrium_sponge_response` 检查非均匀场响应、右行入射与左行返回的特征幅值比，并核对等价的旧宽度／预计算稀疏剖面在 1／2／10／109／110 步的 AA 存储值逐位相同；`lbm3d_far_field_response` 检查 y 向开放远场与 y-high 稀疏缓冲组合的动态声波响应和负强度拒绝；`lbm3d_multiface_sponge_response` 用两面、三面及六面输入检查重叠区附近高斯小扰动的衰减（输入见球体测试说明）；T62 对六面重叠缓冲执行 0／1／2／10 步 × 1／2／4 卡整场一致性检查，T24 检查开边界的 AA／多 rank 一致性。正入射声波测试要求两次增加吸收强度均使探针反射幅值比至少降低一个数量级，y 侧面测试要求返回峰值比无缓冲远场至少低十倍，多面测试要求重叠区与后期内侧探针分别降低五倍和三倍；这些属于固定工况回归门槛，小扰动、单探针、限定时间窗的结果不等于频率相关反射率或球体物理验收。
 

@@ -62,9 +62,9 @@ FixedHierarchyDriver::FixedHierarchyDriver(
     // The hierarchy determines whether a level covers its geometry domain.
     // Callers only provide boxes and their rank mapping.
     layouts[level].covers_domain = level == 0;
-    m_levels.push_back(std::make_unique<LBM3D>(
-        parameters.nu, std::move(definitions[level]), geometries[level],
-        std::move(layouts[level]), parameters.sponge_strengths));
+    m_levels.push_back(
+        std::make_unique<LBM3D>(parameters.nu, std::move(definitions[level]),
+                                geometries[level], std::move(layouts[level])));
   }
   for (std::size_t level = 1; level < m_levels.size(); ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
