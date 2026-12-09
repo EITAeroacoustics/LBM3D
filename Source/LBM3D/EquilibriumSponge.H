@@ -19,17 +19,22 @@ struct EquilibriumSponge {
   amrex::Real reference_uz = 0.0;
 
   // Eq. (26) with n=m=1/2, solved for collision-time rho* and rho*u*.
+  // pre_sponge includes Guo's half-step impulse when physical forcing is on.
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Moments
-  CorrectedMoments(Moments raw, amrex::Real strength) const noexcept {
+  CorrectedMoments(Moments pre_sponge, amrex::Real strength) const noexcept {
     amrex::Real const half = 0.5 * strength;
     amrex::Real const inverse = 1.0 / (1.0 + half);
-    amrex::Real const rho = (raw.rho + half * reference_density) * inverse;
-    amrex::Real const mx =
-        (raw.rho * raw.ux + half * reference_density * reference_ux) * inverse;
-    amrex::Real const my =
-        (raw.rho * raw.uy + half * reference_density * reference_uy) * inverse;
-    amrex::Real const mz =
-        (raw.rho * raw.uz + half * reference_density * reference_uz) * inverse;
+    amrex::Real const rho =
+        (pre_sponge.rho + half * reference_density) * inverse;
+    amrex::Real const mx = (pre_sponge.rho * pre_sponge.ux +
+                            half * reference_density * reference_ux) *
+                           inverse;
+    amrex::Real const my = (pre_sponge.rho * pre_sponge.uy +
+                            half * reference_density * reference_uy) *
+                           inverse;
+    amrex::Real const mz = (pre_sponge.rho * pre_sponge.uz +
+                            half * reference_density * reference_uz) *
+                           inverse;
     return {rho, mx / rho, my / rho, mz / rho};
   }
 

@@ -43,6 +43,8 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
 
   Moments moments = ComputeMoments(incoming, cx, cy, cz);
   if constexpr (Forced) {
+    // Include Guo's half-step impulse before the Type II implicit moment
+    // correction. Xu--Sagaut Eq. (26) has no separate physical body force.
     moments = ApplyHalfForce(moments, force_impulse);
   }
   if constexpr (Sponge) {
