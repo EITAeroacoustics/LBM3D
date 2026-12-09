@@ -16,21 +16,15 @@ struct SpongeStrengths {
   amrex::Real outlet = 0.15;
 };
 
-// Xu--Sagaut Type II equilibrium source for cells with a sponge coefficient.
-// The source uses the shared far-field reference state and leaves BGK tau
-// unchanged.
-struct EquilibriumSponge {
-  // Width-based x profile for older case packages. V17 supplies a field.
+// Width-based x profile for older case packages. It is converted to a sparse
+// coefficient field during initialization and is not used during collision.
+struct LegacySpongeProfile {
   int lo_x = 0;
   int hi_x = 0;
   int inlet_width = 0;
   int outlet_width = 0;
   amrex::Real inlet_strength = 0.0;
   amrex::Real outlet_strength = 0.0;
-  amrex::Real reference_density = 1.0;
-  amrex::Real reference_ux = 0.0;
-  amrex::Real reference_uy = 0.0;
-  amrex::Real reference_uz = 0.0;
 
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
   Strength(int i) const noexcept {
@@ -48,6 +42,16 @@ struct EquilibriumSponge {
     amrex::Real const position = amrex::Real(width - distance) / width;
     return maximum * position * position;
   }
+};
+
+// Xu--Sagaut Type II equilibrium source for cells with a sponge coefficient.
+// The source uses the shared far-field reference state and leaves BGK tau
+// unchanged. Coefficients are supplied separately by the sparse field.
+struct EquilibriumSponge {
+  amrex::Real reference_density = 1.0;
+  amrex::Real reference_ux = 0.0;
+  amrex::Real reference_uy = 0.0;
+  amrex::Real reference_uz = 0.0;
 
   // Eq. (26) with n=m=1/2, solved for rho* and rho*u*.
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Moments

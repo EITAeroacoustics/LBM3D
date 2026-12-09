@@ -82,7 +82,7 @@ PrecomputedWaveSponge(TestMesh const& mesh, amrex::Real maximum_strength) {
   }
   auto field = std::make_shared<amrex::MultiFab>(
       layout.boxes, amrex::DistributionMapping(owners), 1, 0);
-  lbm3d::EquilibriumSponge profile;
+  lbm3d::LegacySpongeProfile profile;
   profile.lo_x = domain.smallEnd(0);
   profile.hi_x = domain.bigEnd(0);
   profile.inlet_width = sponge_width_cells;

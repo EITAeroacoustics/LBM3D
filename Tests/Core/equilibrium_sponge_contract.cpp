@@ -4,27 +4,28 @@
 #include <iostream>
 
 int main() {
+  lbm3d::LegacySpongeProfile profile;
+  profile.lo_x = 0;
+  profile.hi_x = 31;
+  profile.inlet_width = 4;
+  profile.outlet_width = 6;
+  profile.inlet_strength = 0.3;
+  profile.outlet_strength = 0.4;
   lbm3d::EquilibriumSponge sponge;
-  sponge.lo_x = 0;
-  sponge.hi_x = 31;
-  sponge.inlet_width = 4;
-  sponge.outlet_width = 6;
-  sponge.inlet_strength = 0.3;
-  sponge.outlet_strength = 0.4;
   sponge.reference_density = 1.0;
   sponge.reference_ux = 0.02;
   auto close = [](double actual, double expected) {
     return std::abs(actual - expected) < 1.e-13;
   };
   bool valid =
-      close(sponge.Strength(0), 0.3) && close(sponge.Strength(31), 0.4) &&
-      close(sponge.Strength(4), 0.0) && close(sponge.Strength(25), 0.0) &&
-      close(sponge.Strength(16), 0.0);
+      close(profile.Strength(0), 0.3) && close(profile.Strength(31), 0.4) &&
+      close(profile.Strength(4), 0.0) && close(profile.Strength(25), 0.0) &&
+      close(profile.Strength(16), 0.0);
   for (int i = 1; i < 4; ++i) {
-    valid = valid && sponge.Strength(i - 1) > sponge.Strength(i);
+    valid = valid && profile.Strength(i - 1) > profile.Strength(i);
   }
   for (int i = 26; i < 31; ++i) {
-    valid = valid && sponge.Strength(i) < sponge.Strength(i + 1);
+    valid = valid && profile.Strength(i) < profile.Strength(i + 1);
   }
   lbm3d::Moments const raw{1.1, 0.1, -0.02, 0.03};
   double const strength = 0.2;

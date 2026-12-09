@@ -124,12 +124,12 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
           sponge_strengths.outlet >= 0.0,
       "Type II sponge strengths dt*chi must be finite and nonnegative.");
   if (open_x) {
-    m_equilibrium_sponge.lo_x = m_geometry.Domain().smallEnd(0);
-    m_equilibrium_sponge.hi_x = m_geometry.Domain().bigEnd(0);
-    m_equilibrium_sponge.inlet_width = m_boundary.inlet_sponge_width_cells;
-    m_equilibrium_sponge.outlet_width = m_boundary.outlet_sponge_width_cells;
-    m_equilibrium_sponge.inlet_strength = sponge_strengths.inlet;
-    m_equilibrium_sponge.outlet_strength = sponge_strengths.outlet;
+    m_legacy_sponge_profile.lo_x = m_geometry.Domain().smallEnd(0);
+    m_legacy_sponge_profile.hi_x = m_geometry.Domain().bigEnd(0);
+    m_legacy_sponge_profile.inlet_width = m_boundary.inlet_sponge_width_cells;
+    m_legacy_sponge_profile.outlet_width = m_boundary.outlet_sponge_width_cells;
+    m_legacy_sponge_profile.inlet_strength = sponge_strengths.inlet;
+    m_legacy_sponge_profile.outlet_strength = sponge_strengths.outlet;
   }
   m_equilibrium_sponge.reference_density = m_boundary.outlet_density;
   m_equilibrium_sponge.reference_ux = m_boundary.inlet_velocity[0];

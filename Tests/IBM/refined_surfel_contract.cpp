@@ -42,21 +42,26 @@ struct StepLedger {
   Four previous_sponge_change{};
 };
 
-lbm3d::EquilibriumSponge MakeSponge(lbm3d::LBM3D const& coarse,
-                                    lbm3d::BoundaryConditions const& boundary,
-                                    lbm3d::SpongeStrengths strengths) {
-  lbm3d::EquilibriumSponge sponge;
+struct SpongeFixture {
+  lbm3d::LegacySpongeProfile profile;
+  lbm3d::EquilibriumSponge source;
+};
+
+SpongeFixture MakeSponge(lbm3d::LBM3D const& coarse,
+                         lbm3d::BoundaryConditions const& boundary,
+                         lbm3d::SpongeStrengths strengths) {
+  SpongeFixture sponge;
   auto const domain = coarse.DomainGeometry().Domain();
-  sponge.lo_x = domain.smallEnd(0);
-  sponge.hi_x = domain.bigEnd(0);
-  sponge.inlet_width = boundary.inlet_sponge_width_cells;
-  sponge.outlet_width = boundary.outlet_sponge_width_cells;
-  sponge.inlet_strength = strengths.inlet;
-  sponge.outlet_strength = strengths.outlet;
-  sponge.reference_density = boundary.outlet_density;
-  sponge.reference_ux = boundary.inlet_velocity[0];
-  sponge.reference_uy = boundary.inlet_velocity[1];
-  sponge.reference_uz = boundary.inlet_velocity[2];
+  sponge.profile.lo_x = domain.smallEnd(0);
+  sponge.profile.hi_x = domain.bigEnd(0);
+  sponge.profile.inlet_width = boundary.inlet_sponge_width_cells;
+  sponge.profile.outlet_width = boundary.outlet_sponge_width_cells;
+  sponge.profile.inlet_strength = strengths.inlet;
+  sponge.profile.outlet_strength = strengths.outlet;
+  sponge.source.reference_density = boundary.outlet_density;
+  sponge.source.reference_ux = boundary.inlet_velocity[0];
+  sponge.source.reference_uy = boundary.inlet_velocity[1];
+  sponge.source.reference_uz = boundary.inlet_velocity[2];
   return sponge;
 }
 
@@ -119,9 +124,9 @@ Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
         amrex::Real incoming[lbm3d::d3q19::ndir];
         reader.ReadCell(fields[box], i, j, k, incoming);
         auto moments = lbm3d::ComputeMoments(incoming, cx, cy, cz);
-        amrex::Real const strength = sponge.Strength(i);
+        amrex::Real const strength = sponge.profile.Strength(i);
         if (strength != 0.0) {
-          moments = sponge.CorrectedMoments(moments, strength);
+          moments = sponge.source.CorrectedMoments(moments, strength);
         }
         amrex::Real outgoing[4]{};
         int const normal = i == lo_x ? -1 : 1;
@@ -131,8 +136,8 @@ Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
                 incoming[q], weights[q], cx[q], cy[q], cz[q], moments, tau,
                 amrex::GpuArray<amrex::Real, 3>{});
             if (strength != 0.0) {
-              post += sponge.SourcePopulation(weights[q], cx[q], cy[q], cz[q],
-                                              moments, strength);
+              post += sponge.source.SourcePopulation(weights[q], cx[q], cy[q],
+                                                     cz[q], moments, strength);
             }
             outgoing[0] += post;
             outgoing[1] += cx[q] * post;
@@ -175,20 +180,24 @@ Four SpongeNetChange(lbm3d::LBM3D const& coarse,
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
           -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real,
                              amrex::Real> {
-        amrex::Real const strength = sponge.Strength(i);
+        amrex::Real const strength = sponge.profile.Strength(i);
         if (strength == 0.0) {
           return {0.0, 0.0, 0.0, 0.0};
         }
         auto const raw = reader.ReadMoments(fields[box], i, j, k);
-        auto const corrected = sponge.CorrectedMoments(raw, strength);
+        auto const corrected = sponge.source.CorrectedMoments(raw, strength);
         amrex::Real const net_strength = strength * collision_factor;
-        return {net_strength * (sponge.reference_density - corrected.rho),
-                net_strength * (sponge.reference_density * sponge.reference_ux -
-                                corrected.rho * corrected.ux),
-                net_strength * (sponge.reference_density * sponge.reference_uy -
-                                corrected.rho * corrected.uy),
-                net_strength * (sponge.reference_density * sponge.reference_uz -
-                                corrected.rho * corrected.uz)};
+        return {
+            net_strength * (sponge.source.reference_density - corrected.rho),
+            net_strength *
+                (sponge.source.reference_density * sponge.source.reference_ux -
+                 corrected.rho * corrected.ux),
+            net_strength *
+                (sponge.source.reference_density * sponge.source.reference_uy -
+                 corrected.rho * corrected.uy),
+            net_strength *
+                (sponge.source.reference_density * sponge.source.reference_uz -
+                 corrected.rho * corrected.uz)};
       });
   Four source{amrex::get<0>(reduced), amrex::get<1>(reduced),
               amrex::get<2>(reduced), amrex::get<3>(reduced)};

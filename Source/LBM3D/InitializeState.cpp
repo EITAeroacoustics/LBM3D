@@ -35,18 +35,18 @@ namespace {
 std::shared_ptr<MultiFab>
 BuildLegacySpongeStrength(DistributionFab const& distribution,
                           Geometry const& geometry,
-                          EquilibriumSponge const& sponge) {
+                          LegacySpongeProfile const& profile) {
   Box const domain = geometry.Domain();
   SpongeDefinition definition;
-  if (sponge.inlet_width > 0 && sponge.inlet_strength > 0.0) {
+  if (profile.inlet_width > 0 && profile.inlet_strength > 0.0) {
     Box region = domain;
-    region.setBig(0, domain.smallEnd(0) + sponge.inlet_width - 1);
-    definition.regions.push_back({region, 0, false, sponge.inlet_strength});
+    region.setBig(0, domain.smallEnd(0) + profile.inlet_width - 1);
+    definition.regions.push_back({region, 0, false, profile.inlet_strength});
   }
-  if (sponge.outlet_width > 0 && sponge.outlet_strength > 0.0) {
+  if (profile.outlet_width > 0 && profile.outlet_strength > 0.0) {
     Box region = domain;
-    region.setSmall(0, domain.bigEnd(0) - sponge.outlet_width + 1);
-    definition.regions.push_back({region, 0, true, sponge.outlet_strength});
+    region.setSmall(0, domain.bigEnd(0) - profile.outlet_width + 1);
+    definition.regions.push_back({region, 0, true, profile.outlet_strength});
   }
   if (definition.regions.empty()) {
     return {};
@@ -64,7 +64,7 @@ BuildLegacySpongeStrength(DistributionFab const& distribution,
     auto const values = (*field)[mfi].array();
     ParallelFor(mfi.validbox(),
                 [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-                  values(i, j, k, 0) = sponge.Strength(i);
+                  values(i, j, k, 0) = profile.Strength(i);
                 });
   }
   Gpu::streamSynchronize();
@@ -163,7 +163,7 @@ void LBM3D::InitData() {
   DefineState();
   if (!m_sponge_strength) {
     m_sponge_strength = BuildLegacySpongeStrength(m_distribution, m_geometry,
-                                                  m_equilibrium_sponge);
+                                                  m_legacy_sponge_profile);
   }
   if (m_sponge_strength) {
     ValidateSpongeStrength(*m_sponge_strength);
