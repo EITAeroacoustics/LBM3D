@@ -48,6 +48,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
     moments = ApplyHalfForce(moments, force_impulse);
   }
   if constexpr (Sponge) {
+    // Preserve the no-sponge arithmetic exactly for zero-valued sparse cells.
     if (strength != 0.0) {
       moments = sponge.CorrectedMoments(moments, strength);
     }

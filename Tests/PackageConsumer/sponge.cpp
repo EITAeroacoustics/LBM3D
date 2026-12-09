@@ -38,14 +38,14 @@ int main(int argc, char* argv[]) {
     amrex::DistributionMapping const mapping(boxes);
     lbm3d::SolverParameters parameters{0.06};
     parameters.max_step = 1;
+    amrex::BoxArray const sponge_boxes(
+        amrex::Box(amrex::IntVect(0), amrex::IntVect(sponge_hi_x, 15, 15)));
 
     auto sponge_case = UniformCase();
     bool rank_zero_sponge_only = false;
     amrex::ParmParse("test").query("rank_zero_sponge_only",
                                    rank_zero_sponge_only);
     if (!rank_zero_sponge_only || amrex::ParallelDescriptor::MyProc() == 0) {
-      amrex::BoxArray const sponge_boxes(
-          amrex::Box(amrex::IntVect(0), amrex::IntVect(sponge_hi_x, 15, 15)));
       auto coefficients = std::make_shared<amrex::MultiFab>(
           sponge_boxes,
           amrex::DistributionMapping(amrex::Vector<int>{mapping[0]}), 1, 0);
@@ -88,6 +88,44 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         absorbed.Solver().TotalMass() < plain.Solver().TotalMass(),
         "Installed sparse sponge must relax the denser state toward rho=1.");
+
+    // A zero coefficient is allowed in a sparse field. It must preserve both
+    // AA parities bit for bit relative to a case with no sponge field.
+    auto zero_case = UniformCase();
+    auto zero_coefficients = std::make_shared<amrex::MultiFab>(
+        sponge_boxes,
+        amrex::DistributionMapping(amrex::Vector<int>{mapping[0]}), 1, 0);
+    zero_coefficients->setVal(0.0);
+    zero_case.sponge_strength = std::move(zero_coefficients);
+    parameters.max_step = 2;
+    lbm3d::Driver plain_two_steps(parameters, UniformCase(), geometry,
+                                  lbm3d::GridLayout{boxes, mapping});
+    lbm3d::Driver zero_two_steps(parameters, std::move(zero_case), geometry,
+                                 lbm3d::GridLayout{boxes, mapping});
+    plain_two_steps.Run();
+    zero_two_steps.Run();
+    auto const& plain_two_state = plain_two_steps.Solver().DistributionState();
+    auto const plain_two_values = plain_two_state.const_arrays();
+    auto const zero_two_values =
+        zero_two_steps.Solver().DistributionState().const_arrays();
+    amrex::Long different_cells = amrex::ParReduce(
+        amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
+        plain_two_state, amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                             int k) noexcept -> amrex::GpuTuple<amrex::Long> {
+          for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+            if (plain_two_values[box](i, j, k, q) !=
+                zero_two_values[box](i, j, k, q)) {
+              return {amrex::Long(1)};
+            }
+          }
+          return {amrex::Long(0)};
+        });
+    amrex::ParallelDescriptor::ReduceLongSum(different_cells);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        different_cells == 0,
+        "Zero sparse sponge strength must match no-sponge AA storage after "
+        "both parities.");
   }
   amrex::Finalize();
 }
