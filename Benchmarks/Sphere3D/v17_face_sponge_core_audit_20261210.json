@@ -1,7 +1,7 @@
 {
   "status": "passed",
-  "preprocess_sha256": "139f1f53be6066274797e4c7b56bd57d881b343dfa7d1ef8cc15d26db3bb1f35",
-  "solver_sha256": "7bb1525b51fd4a9fb895cc7ea3ea2eb63ab066c007ca54d29af9bfb93f4398df",
+  "preprocess_sha256": "e66fedf807b5927bdd65f189dfc095f1c52d733c092c5e896b9c9bd5e6dba45b",
+  "solver_sha256": "513f779b98f858db3b7da6d38df68e38979dd32ca8f97a39035723a5491e8f03",
   "runs": [
     {
       "kind": "plain",
@@ -10,8 +10,8 @@
       "bytes": 622592,
       "sha256": "ce378dd9d82f0b6ccb0fe384ec9aaad7f90b8b364839afbf1119b74548ca72a0",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/plain/1gpu_step1.log",
-      "log_sha256": "47acfe57306c6a09510df084176e959b4b39617581e4820f08e43c188be1689e",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/plain/1gpu_step1.log",
+      "log_sha256": "75badd751a4b232c7b11adba13cd30bac6399e8754fe88f89c9538298c08df55",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -19,7 +19,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/plain/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/plain/package"
       ]
     },
     {
@@ -29,8 +29,8 @@
       "bytes": 622592,
       "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/1gpu_step0.log",
-      "log_sha256": "3939210089068421cdbff1fe52bfbeed17610ebbbfb3aa3ef14b3d046dca57b3",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/1gpu_step0.log",
+      "log_sha256": "82ed6a6b3a58e8dd11fc830d21c669b6c7f344f7b3790bd0ceaeb1aa937d8a52",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -38,7 +38,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -48,8 +48,8 @@
       "bytes": 622592,
       "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/2gpu_step0.log",
-      "log_sha256": "250d7a3a3121199eaa074c3886b2b91229248c46e027057b33a77333edb44628",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/2gpu_step0.log",
+      "log_sha256": "6c1151834b42e2835f0937fe21968385fe5b340882973df3115edc00ff1677bc",
       "command": [
         "mpirun",
         "--map-by",
@@ -66,7 +66,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -76,8 +76,8 @@
       "bytes": 622592,
       "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/4gpu_step0.log",
-      "log_sha256": "aefb9ec0a23249520e3e7dcc1b2c458b13ee560fa8b05b98d7b48da7cfa5ddfc",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/4gpu_step0.log",
+      "log_sha256": "dcac8702408536c79e2e9584857e7154e339b5c6ab5a79d28b63fdce87c0474e",
       "command": [
         "mpirun",
         "--map-by",
@@ -94,7 +94,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -104,8 +104,8 @@
       "bytes": 622592,
       "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/1gpu_step1.log",
-      "log_sha256": "b72958106da6ac9b9f639cd349ac7380ccfbb19b594678f29c36614eaf65b40b",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/1gpu_step1.log",
+      "log_sha256": "8649f94be4c9824cbf808b2b8c5448a9e245e2f09b68b85e3889269ec2665f93",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -113,7 +113,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -123,8 +123,8 @@
       "bytes": 622592,
       "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/2gpu_step1.log",
-      "log_sha256": "5724ec565fb8fe7017329eac99b6c8273e72458d5178f256dbabb1c679f04923",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/2gpu_step1.log",
+      "log_sha256": "1582bf26b5263f50358bdf1bc6ff64cd5df5ccd84ec983006ca78d037b925563",
       "command": [
         "mpirun",
         "--map-by",
@@ -141,7 +141,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -151,8 +151,8 @@
       "bytes": 622592,
       "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/4gpu_step1.log",
-      "log_sha256": "54ccc7a526ca13a608d57eb7e459cc6869137a2fe826ca17b0d4ba12ef6ca6a6",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/4gpu_step1.log",
+      "log_sha256": "c191dbd4d3cf07b892bdb08af798044e032f3b047b898432be3917129dec0fd6",
       "command": [
         "mpirun",
         "--map-by",
@@ -169,7 +169,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -179,8 +179,8 @@
       "bytes": 622592,
       "sha256": "78b6b36b3112bbc5e209c4ad560c9f580ff73cf78be5bd40f1df52e5373af96c",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/1gpu_step2.log",
-      "log_sha256": "ee0232a37e4d6593cbf61b7777402162914795e398ff732a077b0c2f8840901c",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/1gpu_step2.log",
+      "log_sha256": "0076e981324e2994a3fb1e94df5601399d41dfd1751145f428837ada246795fd",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -188,7 +188,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -198,8 +198,8 @@
       "bytes": 622592,
       "sha256": "78b6b36b3112bbc5e209c4ad560c9f580ff73cf78be5bd40f1df52e5373af96c",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/2gpu_step2.log",
-      "log_sha256": "831848fbbabacddbcf2fc2c251d09c527aabefc1187dff280de80ac91078a3ea",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/2gpu_step2.log",
+      "log_sha256": "d2714e8da06c06237bd270d0590421fcd7c4ba0787293a3788064f4426263c67",
       "command": [
         "mpirun",
         "--map-by",
@@ -216,7 +216,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -226,8 +226,8 @@
       "bytes": 622592,
       "sha256": "78b6b36b3112bbc5e209c4ad560c9f580ff73cf78be5bd40f1df52e5373af96c",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/4gpu_step2.log",
-      "log_sha256": "6f5ce3f42f39cace097bd45418302154ddb8f1b0b6bc33967feb15bc640067be",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/4gpu_step2.log",
+      "log_sha256": "c193c2af5519580e73984b852a850743b03ab24860b54324f7d3deff9dd487cd",
       "command": [
         "mpirun",
         "--map-by",
@@ -244,7 +244,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -254,8 +254,8 @@
       "bytes": 622592,
       "sha256": "efcde839d202e1b0127c6237800a137ac5ba3b4c53411557f36d57d35637da85",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/1gpu_step10.log",
-      "log_sha256": "b8ea63bb80112cbf9dbc2c4fbad9d2bfc40a089518eccbe1808023fbc832cd64",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/1gpu_step10.log",
+      "log_sha256": "13a5789e526616bdbffd80db8e458a63deb933d6e767ab84ee8787a947fa779b",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -263,7 +263,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -273,8 +273,8 @@
       "bytes": 622592,
       "sha256": "efcde839d202e1b0127c6237800a137ac5ba3b4c53411557f36d57d35637da85",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/2gpu_step10.log",
-      "log_sha256": "372b21e2fd7946b6d182ebbfe2b38444f28c71f73453079b979f23ecc093f630",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/2gpu_step10.log",
+      "log_sha256": "1761d5335941843a8f354cca042a0e0a9fbb602ca6a121e0b4f8594037db34c2",
       "command": [
         "mpirun",
         "--map-by",
@@ -291,7 +291,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -301,8 +301,8 @@
       "bytes": 622592,
       "sha256": "efcde839d202e1b0127c6237800a137ac5ba3b4c53411557f36d57d35637da85",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/4gpu_step10.log",
-      "log_sha256": "8e583f343e7331676843e0eeb5696533316c35ed09dff8ca0e7a2db21db09895",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/4gpu_step10.log",
+      "log_sha256": "3da71ec89f1680fc6db9b44896adbd99e2e390047a90a66817effe7922b79979",
       "command": [
         "mpirun",
         "--map-by",
@@ -319,7 +319,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse/package"
       ]
     },
     {
@@ -329,8 +329,8 @@
       "bytes": 622592,
       "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse_preprocess_rank1/1gpu_step1.log",
-      "log_sha256": "177a1ff50aef2016acb76819e0666aba0eacc77839030e1234f427512f722804",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse_preprocess_rank1/1gpu_step1.log",
+      "log_sha256": "ca3e238ac8845cb129b84fccbca773fd077f18d67dfc915c5b2faf64336f4f54",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -338,7 +338,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse_preprocess_rank1/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse_preprocess_rank1/package"
       ]
     },
     {
@@ -348,8 +348,8 @@
       "bytes": 622592,
       "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse_preprocess_rank4/1gpu_step1.log",
-      "log_sha256": "c2ca1171082289e58cbba597384cd4ec58eec10fd6e774bfcb887f7c29b3a3d9",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse_preprocess_rank4/1gpu_step1.log",
+      "log_sha256": "9f11d663f4f0bbd8d5867276b7a8ab5d5e0a0443badd7f885fabf39fc1dc6b46",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -357,7 +357,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/sparse_preprocess_rank4/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/sparse_preprocess_rank4/package"
       ]
     },
     {
@@ -367,8 +367,8 @@
       "bytes": 622592,
       "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/1gpu_step0.log",
-      "log_sha256": "5466c0c6735d838a720b1a8ba66bcbb78bb736da64c709a856667698bca9891b",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/1gpu_step0.log",
+      "log_sha256": "45b05ec97a089c6a796e51c4fb8e2cac499bbc377ba8ebece8acd2b37ec63c73",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -376,7 +376,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -386,8 +386,8 @@
       "bytes": 622592,
       "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/2gpu_step0.log",
-      "log_sha256": "30bc413ab1400601e10c7c4a177d3565446fce03c9b766ee4e336c26edc74ebe",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/2gpu_step0.log",
+      "log_sha256": "41b5367087c865b981157f5b641540d4f057613d9d2b5f00d2cdd5c679b46d5b",
       "command": [
         "mpirun",
         "--map-by",
@@ -404,7 +404,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -414,8 +414,8 @@
       "bytes": 622592,
       "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/4gpu_step0.log",
-      "log_sha256": "cdeab1a067c468df1e02dfbe70646606ca65ebdeec964d8d93c81e4391f3b32f",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/4gpu_step0.log",
+      "log_sha256": "068aa4931ad6bd3eebdd900867c039fe9fd9dd473129a921212fe5099dd8f697",
       "command": [
         "mpirun",
         "--map-by",
@@ -432,7 +432,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -442,8 +442,8 @@
       "bytes": 622592,
       "sha256": "79727a1d91dca061c51c77b493cb824da6b6d13d9fca4d138ba823a82f84bdb4",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/1gpu_step1.log",
-      "log_sha256": "db0b69c4fd2436707029eef576eda0f12637ac5cda10a08ca67a554b85d2641c",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/1gpu_step1.log",
+      "log_sha256": "2c7245b91c1a311abc54c278871a4082da097754dbf83d36690ac0f83115e91e",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -451,7 +451,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -461,8 +461,8 @@
       "bytes": 622592,
       "sha256": "79727a1d91dca061c51c77b493cb824da6b6d13d9fca4d138ba823a82f84bdb4",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/2gpu_step1.log",
-      "log_sha256": "046313689deca747d390e9b3804874a0642f9d94259d45f09975d95f678ae915",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/2gpu_step1.log",
+      "log_sha256": "21bd9a9453a32aba0512db12d50973d64ad4c5f36d4ff3b82dc53461a5c362ff",
       "command": [
         "mpirun",
         "--map-by",
@@ -479,7 +479,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -489,8 +489,8 @@
       "bytes": 622592,
       "sha256": "79727a1d91dca061c51c77b493cb824da6b6d13d9fca4d138ba823a82f84bdb4",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/4gpu_step1.log",
-      "log_sha256": "719e7bd4a2c8131c9dfaf39435b4727b38ae6da623401194d355bd910fd05045",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/4gpu_step1.log",
+      "log_sha256": "e36d72c49267898d3c8b9dc37621ac07b4f74d19630cb84571256a14f4b05a69",
       "command": [
         "mpirun",
         "--map-by",
@@ -507,7 +507,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -517,8 +517,8 @@
       "bytes": 622592,
       "sha256": "0d386111920f8eeae1545507b36e6742a39bb9e101176829c04a75fed945f39d",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/1gpu_step2.log",
-      "log_sha256": "e644c52fc59ced7883b0ac9eb5028f1a2422f27079f7e0ab23ea0159c74156dc",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/1gpu_step2.log",
+      "log_sha256": "5cfb122e9005919956943cbb6240832e2e5901cfb8153945ef3b76d569647570",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -526,7 +526,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -536,8 +536,8 @@
       "bytes": 622592,
       "sha256": "0d386111920f8eeae1545507b36e6742a39bb9e101176829c04a75fed945f39d",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/2gpu_step2.log",
-      "log_sha256": "89d6b04898ca29fdb1809cc7619631236590f9ccbf16431ded69fad772280d83",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/2gpu_step2.log",
+      "log_sha256": "affbcdd9c55d11114707b8819babed01835edff9b84d1fbfdcb1d2e0272088fd",
       "command": [
         "mpirun",
         "--map-by",
@@ -554,7 +554,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -564,8 +564,8 @@
       "bytes": 622592,
       "sha256": "0d386111920f8eeae1545507b36e6742a39bb9e101176829c04a75fed945f39d",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/4gpu_step2.log",
-      "log_sha256": "2f2fe04e06a2fb4501d5f1573e4378fa8c8ca1e4ce3abd6f2c409f39233a2b84",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/4gpu_step2.log",
+      "log_sha256": "d53f06bbf9ca30c7e6ab9566e5422aa4cfee3979dd6e6c02e7091485d98b44d3",
       "command": [
         "mpirun",
         "--map-by",
@@ -582,7 +582,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -592,8 +592,8 @@
       "bytes": 622592,
       "sha256": "7bc2e7a75233bb3342edd512a9b29a4000b0e19af8ecc291035943db8038d276",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/1gpu_step10.log",
-      "log_sha256": "a87d44717fed9f2c9a34edec9af181a2f1940bbc45c9140f44f549fc5dca152a",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/1gpu_step10.log",
+      "log_sha256": "1d47a49e376d05e440d05e89fdd879bae4df43d7a075c92ee338ffdda5974b80",
       "command": [
         "/home/hanbo/workspace/LBM/deps/lbm3d-sponge-v17-gpu-build-20261209/lbm3d",
         "physics.nu=0.02",
@@ -601,7 +601,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -611,8 +611,8 @@
       "bytes": 622592,
       "sha256": "7bc2e7a75233bb3342edd512a9b29a4000b0e19af8ecc291035943db8038d276",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/2gpu_step10.log",
-      "log_sha256": "d2bf35a17473d84bb6801054352e8980b7d1561838800213bfd6346755f56fbf",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/2gpu_step10.log",
+      "log_sha256": "c3f2acabca073e38e8a547b97d9d5d396d85b5e4c8e51cfb98f8342160e3845f",
       "command": [
         "mpirun",
         "--map-by",
@@ -629,7 +629,7 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     },
     {
@@ -639,8 +639,8 @@
       "bytes": 622592,
       "sha256": "7bc2e7a75233bb3342edd512a9b29a4000b0e19af8ecc291035943db8038d276",
       "first_mismatch_byte": null,
-      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/4gpu_step10.log",
-      "log_sha256": "c739ff185e968e4e71faa0c27b329880fcb86d7f7281442a874235fdb78f8b49",
+      "log": "/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/4gpu_step10.log",
+      "log_sha256": "24cef38eeeb916d3afb1a2865bda2f6c49e6955dfa511ee7382aedcfece573c8",
       "command": [
         "mpirun",
         "--map-by",
@@ -657,11 +657,12 @@
         "stop_time=1.e30",
         "lbm3d.progress_interval=11",
         "amrex.the_arena_init_size=0",
-        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_conditional_validation_20261210/six_faces/package"
+        "package.path=/home/hanbo/workspace/LBM/runs/v17_t62_exact_source_20261210/six_faces/package"
       ]
     }
   ],
   "active_cells": 5120,
   "invalid_region_count_rejected": true,
-  "six_face_active_cells": 7552
+  "six_face_active_cells": 7552,
+  "source_commit": "b3486c8b762bc5181aba294f0f7c5a3fd65db0f1"
 }
