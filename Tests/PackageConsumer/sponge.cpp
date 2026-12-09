@@ -1,0 +1,87 @@
+#include <AMReX.H>
+#include <AMReX_MultiFab.H>
+#include <AMReX_ParReduce.H>
+#include <AMReX_ParallelDescriptor.H>
+
+#include <Driver.H>
+#include <D3Q19.H>
+#include <GridLayout.H>
+#include <InitialStateWriter.H>
+
+#include <memory>
+#include <utility>
+
+namespace {
+
+lbm3d::CaseDefinition UniformCase() {
+  lbm3d::CaseDefinition definition;
+  definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
+    writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+      return lbm3d::Moments{1.01, 0.0, 0.0, 0.0};
+    });
+  };
+  return definition;
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+  amrex::Initialize(argc, argv);
+  {
+    constexpr int sponge_hi_x = 3;
+    amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(15));
+    amrex::RealBox const bounds(0.0, 0.0, 0.0, 16.0, 16.0, 16.0);
+    amrex::Array<int, 3> const periodic{1, 1, 1};
+    amrex::Geometry const geometry(domain, bounds, 0, periodic);
+    amrex::BoxArray const boxes(domain);
+    amrex::DistributionMapping const mapping(boxes);
+    lbm3d::SolverParameters parameters{0.06};
+    parameters.max_step = 1;
+
+    auto sponge_case = UniformCase();
+    amrex::BoxArray const sponge_boxes(
+        amrex::Box(amrex::IntVect(0), amrex::IntVect(sponge_hi_x, 15, 15)));
+    auto coefficients = std::make_shared<amrex::MultiFab>(
+        sponge_boxes,
+        amrex::DistributionMapping(amrex::Vector<int>{mapping[0]}), 1, 0);
+    coefficients->setVal(0.2);
+    sponge_case.sponge_strength = std::move(coefficients);
+
+    lbm3d::Driver plain(parameters, UniformCase(), geometry,
+                        lbm3d::GridLayout{boxes, mapping});
+    lbm3d::Driver absorbed(parameters, std::move(sponge_case), geometry,
+                           lbm3d::GridLayout{boxes, mapping});
+    plain.Run();
+    absorbed.Run();
+
+    auto const& plain_state = plain.Solver().DistributionState();
+    auto const& absorbed_state = absorbed.Solver().DistributionState();
+    auto const plain_values = plain_state.const_arrays();
+    auto const absorbed_values = absorbed_state.const_arrays();
+    auto const changed = amrex::ParReduce(
+        amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
+        amrex::TypeList<amrex::Long, amrex::Long>{}, plain_state,
+        amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+            -> amrex::GpuTuple<amrex::Long, amrex::Long> {
+          bool differs = false;
+          for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+            differs |= plain_values[box](i, j, k, q) !=
+                       absorbed_values[box](i, j, k, q);
+          }
+          return {i <= sponge_hi_x && differs ? amrex::Long(1) : amrex::Long(0),
+                  i > sponge_hi_x && differs ? amrex::Long(1) : amrex::Long(0)};
+        });
+    amrex::Long affected = amrex::get<0>(changed);
+    amrex::Long unaffected = amrex::get<1>(changed);
+    amrex::ParallelDescriptor::ReduceLongSum(affected);
+    amrex::ParallelDescriptor::ReduceLongSum(unaffected);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        affected > 0 && unaffected == 0,
+        "Installed sparse sponge API must change only the selected AA cells.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        absorbed.Solver().TotalMass() < plain.Solver().TotalMass(),
+        "Installed sparse sponge must relax the denser state toward rho=1.");
+  }
+  amrex::Finalize();
+}

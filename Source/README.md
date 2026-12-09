@@ -133,6 +133,8 @@ L0 缓冲层参考 [Xu 与 Sagaut 的 Type II 吸收项，式 (24)～(26)](https
 
 核心只接收 `CaseDefinition::sponge_strength` 稀疏强度场。应用层将旧宽度包的入口／出口宽度及运行强度转换成 L0 稀疏场，或直接读取 V17 案例包的预计算场；细层不重复应用。`Driver` 和 `SolverParameters` 不承载缓冲参数。强度场须由互不重叠的块组成，单分量、无 ghost，系数有限且非负；核心初始化时检查一次。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，海绵参考密度和速度分别取 `CaseDefinition::boundary.outlet_density` 与 `inlet_velocity`，与 x 轴是否开放无关。`PhysicalPopulationReader::ReadMoments` 与质量、截面输出读取的是存储分布函数的矩（有体积力时含 Guo 半步修正）；Type II 的 `ρ*、u*` 只在海绵格点碰撞时由原始矩和局部强度临时计算，不作为常驻宏观场，也不由该读取接口返回。
 
+独立案例可先构造设备可访问的单分量稀疏 `MultiFab`，再设置 `definition.sponge_strength = sparse_coefficients`；用 `Driver(parameters, std::move(definition), geometry, std::move(layout))` 启动。每个强度块须完整落在一个本地分布函数块内，块到 rank 的映射也须相同；没有缓冲时保持该指针为空。
+
 验证构建显式运行 `lbm3d_equilibrium_sponge_contract` 检查剖面、半步修正和源项矩，以 1／2／4 rank 运行 `lbm3d_equilibrium_sponge_response Tests/Core/inputs_equilibrium_sponge_response` 检查非均匀场响应、右行入射与左行返回的特征幅值比，并核对等价的旧宽度／预计算稀疏剖面在 1／2／10／109／110 步的 AA 存储值逐位相同；`lbm3d_far_field_response` 检查 y 向开放远场与 y-high 稀疏缓冲组合的动态声波响应和负强度拒绝；`lbm3d_multiface_sponge_response` 用两面、三面及六面输入检查重叠区附近高斯小扰动的衰减（输入见球体测试说明）；T62 对六面重叠缓冲执行 0／1／2／10 步 × 1／2／4 卡整场一致性检查，T24 检查开边界的 AA／多 rank 一致性。正入射声波测试要求两次增加吸收强度均使探针反射幅值比至少降低一个数量级，y 侧面测试要求返回峰值比无缓冲远场至少低十倍，多面测试要求重叠区与后期内侧探针分别降低五倍和三倍；这些属于固定工况回归门槛，小扰动、单探针、限定时间窗的结果不等于频率相关反射率或球体物理验收。
 
 声波测试还输出 `SPONGE_WAVE_SAMPLE`，记录同一截面上 0～30 步的右行入射量及 80～110 步的左行返回量。`python3 Benchmarks/Sphere3D/T63_sponge_reflection_spectrum.py <测试日志> <结果.json>` 对两个 31 点时间窗做相同的 Hann 窗与离散傅里叶变换，报告各频率的返回／入射幅值比和两侧谱幅值。有均匀背景流时，报告分别以 `c_s+u_x` 和 `c_s-u_x` 换算入射、返回波长。默认只在该频点入射幅值达到脉冲入射谱峰值的 1% 时报告比值，其余频点保留原始幅值并将比值设为空；此筛选仅表示脉冲是否激励该频点，不是物理合格阈值。`T64_sponge_wave_sensitivity.py` 对正入射脉冲扫描缓冲厚度、脉冲宽度和背景流；`T65_oblique_sponge_sensitivity.py` 用加倍周期域参照扫描单一 45° 模态的厚度和强度，详见[测试说明](../Benchmarks/Sphere3D/README.md)。这些都是有限窗诊断；频率分辨的多角度与六面反射率、球体远场距离仍需独立测量。方法参考 [Xu 与 Sagaut 的平面声波／脉冲测试](https://arxiv.org/html/1203.6350v1)及[特征波分解的边界反射测量](https://onlinelibrary.wiley.com/doi/full/10.1002/fld.5160)，不直接套用其模型或阈值。
@@ -225,10 +227,10 @@ cmake --build /path/to/consumer-build
 ctest --test-dir /path/to/consumer-build --output-on-failure
 ```
 
-`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。在本工作站，CMake 使用 `/usr/bin/c++`，AMReX 的 `MPI::MPI_CXX` 依赖提供系统 Open MPI 头文件和链接选项；不要把 `CMAKE_CXX_COMPILER` 设为 `mpicxx` 后再让 NVCC 单独编译 CUDA 源文件。安装包求解器示例直接设置 `SolverParameters` 的黏度和最大步数，初始化静止宏观场并检查两个 AA 步的全局质量；前处理示例从初始宏观场写出并重新读取 V4 案例包。两者均独立于生产程序入口。
+`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。在本工作站，CMake 使用 `/usr/bin/c++`，AMReX 的 `MPI::MPI_CXX` 依赖提供系统 Open MPI 头文件和链接选项；不要把 `CMAKE_CXX_COMPILER` 设为 `mpicxx` 后再让 NVCC 单独编译 CUDA 源文件。安装包求解器示例直接设置 `SolverParameters` 的黏度和最大步数，初始化静止宏观场并检查两个 AA 步的全局质量；稀疏缓冲示例直接给 `CaseDefinition` 传入单分量强度场，检查首个偶步只有指定格点的 AA 存储改变；前处理示例从初始宏观场写出并重新读取 V4 案例包。它们均独立于生产程序入口。
 
 构建目录默认启用混合精度。AMReX 仍须为双精度；已有构建目录会保留 CMake 缓存值，运行前应检查 `LBM_DISTRIBUTION_FP32=ON`。GPU 工作站使用系统 `/usr/bin/mpicxx` 构建的三维 CUDA AMReX，并用同一套系统 Open MPI 链接 LBM3D；该 MPI 未启用 CUDA 支持。
 
 前处理输入需要与案例边界配置相符的三轴 `geometry.is_periodic` 和三向等距网格。所有长度、时间、密度、速度、运动黏度和力密度均采用同一套无量纲标度；数值约定 `dt=dx`，格点传播速度为 1。求解器运行时必须显式给出无量纲 `physics.nu`，不存在空气物性默认值。方管案例另需 `duct.force_y`。求解器启动时另给 `max_step`、`stop_time` 或正值 `lbm3d.wall_time_limit_s` 至少一种停止条件。`max_step=0` 可只执行初始化；`stop_time` 在完成某一步且该步物理时间达到目标时停止。`lbm3d.wall_time_limit_s` 默认为 0，此时不执行壁钟规约；生产构建也可显式启用壁钟停止，启用后在第 1 步及以后每 4 步同步检查一次，最多多完成 3 步。`lbm3d.progress_interval` 仅控制问题无关的步数日志间隔，默认 100。
 
-求解器检查网格间距、松弛时间、力密度，以及初始物理分布函数和密度的有限性与正性；状态读取接口须在 `InitData()` 后使用。运行结束时，求解器程序总会检查有效区分布函数及宏观量有限，且分布函数和密度均为正；在线标量诊断仍由 `lbm3d.metrics_interval` 按需开启。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`，返回本层所有有效格点的 `∑ρΔV`；固定层级的复合质量还须排除被细层覆盖的父格，由 `ComputeCompositeMoments()` 计算。TGV 初始场使用 `tgv.U0`。当前体积力限于恒定均匀力密度；入口／出口仅支持 x-low 均匀速度、x-high 固定密度及 y/z 周期的未物理验收路径。入口校验的 `|u|<0.3` 是格子速度输入界限；项目目标 `Ma<0.3` 还需检查流场最大局部速度与 D3Q19 声速 `1/√3` 的比值。当前没有其他非周期边界、重网格、重启或求解结果全场输出。
+求解器检查网格间距、松弛时间、力密度，以及初始物理分布函数和密度的有限性与正性；状态读取接口须在 `InitData()` 后使用。运行结束时，求解器程序总会检查有效区分布函数及宏观量有限，且分布函数和密度均为正；在线标量诊断仍由 `lbm3d.metrics_interval` 按需开启。`Driver` 不计算全局质量。案例可按需在所有 MPI rank 共同调用 `LBM3D::TotalMass()`，返回本层所有有效格点的 `∑ρΔV`；固定层级的复合质量还须排除被细层覆盖的父格，由 `ComputeCompositeMoments()` 计算。TGV 初始场使用 `tgv.U0`。当前体积力限于恒定均匀力密度；x-low 均匀速度入口、x-high 固定密度出口可与 y/z 周期面或成对开放远场面组合，开边界物理精度尚未验收。入口校验的 `|u|<0.3` 是格子速度输入界限；项目目标 `Ma<0.3` 还需检查流场最大局部速度与 D3Q19 声速 `1/√3` 的比值。当前没有动态重网格、重启或求解结果全场输出。
