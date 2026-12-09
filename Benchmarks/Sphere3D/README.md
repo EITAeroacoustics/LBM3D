@@ -28,4 +28,6 @@ python3 Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py \
 
 `lbm3d_far_field_response Tests/Core/inputs_far_field_response` 还检查 y-high 稀疏 Type II 缓冲与 y 向开放远场组合。该直接核心测试使用 x/z 周期、y 双侧开放，正入射声波在 y=40 的 80～110 步返回峰值须比无缓冲远场至少低十倍；负强度场仍须在初始化时拒绝。用 `mpirun -np 1/2/4` 分别运行。[y 侧面响应记录](v17_y_face_sponge_response_20261210.json)中无缓冲与缓冲峰值分别为 `2.21348e-4`、`2.56757e-6`，1／2／4 rank 的打印值一致。这项测试覆盖侧面吸收项，不代表六面角部或斜入射的物理验收。
 
+`lbm3d_edge_sponge_response Tests/Core/inputs_edge_sponge_response` 使用 x 周期、y/z 开放的网格，在 y-high/z-high 交线附近施加两个重叠的预计算稀疏缓冲层；初始速度沿 y/z 平面内 45° 的高斯小扰动在两层重叠区探针的峰值须至少衰减五倍，后期内侧探针响应须至少降低三倍。用 `mpirun -np 1/2/4` 分别运行。[交线动态响应记录](v17_edge_sponge_response_20261210.json)保存结果。它只验证这一有限时间窗内的波幅，未给出三面角点的行为、频率反射率或球体载荷结论。
+
 [V16 单层 GPU 历史检查记录](v16_sparse_sponge_gpu_20261209.json)保存旧矩形区与全局封顶规则的二进制哈希与逐步整场哈希。
