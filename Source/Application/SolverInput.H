@@ -5,8 +5,11 @@
 
 namespace lbm3d {
 
+enum class SpongeInputMode { None, LegacyWidths, Precomputed };
+
 // Input adapter for applications using AMReX ParmParse.
-SolverParameters ReadSolverParameters(bool precomputed_sponge = false);
+SolverParameters
+ReadSolverParameters(SpongeInputMode sponge_mode = SpongeInputMode::None);
 
 } // namespace lbm3d
 

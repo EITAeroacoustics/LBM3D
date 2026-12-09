@@ -5,7 +5,7 @@
 
 namespace lbm3d {
 
-SolverParameters ReadSolverParameters(bool precomputed_sponge) {
+SolverParameters ReadSolverParameters(SpongeInputMode sponge_mode) {
   amrex::Real nu;
   amrex::ParmParse("physics").get("nu", nu);
   SolverParameters parameters{nu};
@@ -19,13 +19,16 @@ SolverParameters ReadSolverParameters(bool precomputed_sponge) {
     parameters.stop_time = stop_time;
   }
   amrex::ParmParse lbm_pp("lbm3d");
-  if (precomputed_sponge) {
+  if (sponge_mode != SpongeInputMode::LegacyWidths) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !lbm_pp.contains("sponge_strength") &&
             !lbm_pp.contains("inlet_sponge_strength") &&
             !lbm_pp.contains("outlet_sponge_strength"),
-        "V17 package already stores sponge strengths; remove runtime "
-        "lbm3d.sponge_strength inputs.");
+        sponge_mode == SpongeInputMode::Precomputed
+            ? "The case package already stores sponge strengths; remove "
+              "runtime lbm3d.sponge_strength inputs."
+            : "This case has no sponge widths; remove runtime "
+              "lbm3d.sponge_strength inputs or use a sponge case package.");
   } else {
     amrex::Real shared_sponge_strength = parameters.sponge_strengths.inlet;
     lbm_pp.query("sponge_strength", shared_sponge_strength);
