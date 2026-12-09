@@ -4,6 +4,7 @@
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
+#include <SpongeData.H>
 
 #include <AMReX.H>
 #include <AMReX_ParReduce.H>
@@ -19,6 +20,8 @@
 #include <utility>
 
 namespace {
+
+constexpr int y_sponge_width_cells = 8;
 
 lbm3d::CaseDefinition PulseCase(bool far_field) {
   lbm3d::CaseDefinition definition;
@@ -41,11 +44,12 @@ lbm3d::CaseDefinition PulseCase(bool far_field) {
 }
 
 lbm3d::CaseDefinition
-MatchedSpongeCase(std::shared_ptr<amrex::MultiFab> strength) {
+MatchedSpongeCase(std::shared_ptr<amrex::MultiFab> strength,
+                  amrex::Real reference_density = 1.05) {
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[1] = lbm3d::BoundaryCondition::FarField;
   definition.boundary.hi[1] = lbm3d::BoundaryCondition::FarField;
-  definition.boundary.outlet_density = 1.05;
+  definition.boundary.outlet_density = reference_density;
   definition.boundary.inlet_velocity = {0.02, 0.0, 0.0};
   definition.sponge_strength = std::move(strength);
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
@@ -56,7 +60,26 @@ MatchedSpongeCase(std::shared_ptr<amrex::MultiFab> strength) {
   return definition;
 }
 
-amrex::Real Probe(lbm3d::LBM3D const& solver, int y) {
+std::shared_ptr<amrex::MultiFab> YFaceStrength(TestMesh const& mesh,
+                                               amrex::Real value) {
+  amrex::Box const domain = mesh.geometry.Domain();
+  amrex::Box region = domain;
+  region.setBig(1, domain.smallEnd(1) + y_sponge_width_cells - 1);
+  lbm3d::SpongeDefinition definition;
+  definition.regions.push_back({region, 1, false, 0.2});
+  auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
+  amrex::Vector<int> owners;
+  owners.reserve(layout.parent_boxes.size());
+  for (int parent : layout.parent_boxes) {
+    owners.push_back(mesh.layout.mapping[parent]);
+  }
+  auto strength = std::make_shared<amrex::MultiFab>(
+      layout.boxes, amrex::DistributionMapping(owners), 1, 0);
+  strength->setVal(value);
+  return strength;
+}
+
+amrex::Real ProbeDensityChange(lbm3d::LBM3D const& solver, int y) {
   auto const& distribution = solver.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
@@ -86,10 +109,7 @@ int main(int argc, char* argv[]) {
     int invalid_sponge = 0;
     amrex::ParmParse("test").query("invalid_sponge", invalid_sponge);
     if (invalid_sponge != 0) {
-      auto strength = std::make_shared<amrex::MultiFab>(
-          mesh.layout.boxes, mesh.layout.mapping, 1, 0);
-      strength->setVal(-0.1);
-      lbm3d::LBM3D rejected(0.02, MatchedSpongeCase(std::move(strength)),
+      lbm3d::LBM3D rejected(0.02, MatchedSpongeCase(YFaceStrength(mesh, -0.1)),
                             mesh.geometry, mesh.layout);
       rejected.InitData();
       throw std::runtime_error("Negative sponge strength was accepted.");
@@ -104,8 +124,8 @@ int main(int argc, char* argv[]) {
       open.AdvanceOneStep();
       wall.AdvanceOneStep();
       if (step >= 80) {
-        open_late = std::max(open_late, std::abs(Probe(open, 40)));
-        wall_late = std::max(wall_late, std::abs(Probe(wall, 40)));
+        open_late = std::max(open_late, std::abs(ProbeDensityChange(open, 40)));
+        wall_late = std::max(wall_late, std::abs(ProbeDensityChange(wall, 40)));
       }
     }
     amrex::Print() << "FAR_FIELD_WAVE probe_y=40 steps=80:110"
@@ -117,21 +137,27 @@ int main(int argc, char* argv[]) {
 
     // A supplied y-face sponge must use the case reference state even when x
     // is periodic. An implicit x-open dependency would pull rho toward 1.
-    auto strength = std::make_shared<amrex::MultiFab>(
-        mesh.layout.boxes, mesh.layout.mapping, 1, 0);
-    strength->setVal(0.2);
-    lbm3d::LBM3D matched(0.02, MatchedSpongeCase(std::move(strength)),
+    lbm3d::LBM3D matched(0.02, MatchedSpongeCase(YFaceStrength(mesh, 0.2)),
+                         mesh.geometry, mesh.layout);
+    lbm3d::LBM3D shifted(0.02, MatchedSpongeCase(YFaceStrength(mesh, 0.2), 1.0),
                          mesh.geometry, mesh.layout);
     matched.InitData();
-    amrex::Real const initial_density = Probe(matched, 32);
+    shifted.InitData();
+    amrex::Real const initial_density_change = ProbeDensityChange(matched, 2);
     matched.AdvanceOneStep();
-    amrex::Real const advanced_density = Probe(matched, 32);
-    amrex::Print() << "SPONGE_REFERENCE initial_density=" << initial_density
-                   << " advanced_density=" << advanced_density << '\n';
+    shifted.AdvanceOneStep();
+    amrex::Real const advanced_density_change = ProbeDensityChange(matched, 2);
+    amrex::Real const shifted_density_change = ProbeDensityChange(shifted, 2);
+    amrex::Print() << "SPONGE_REFERENCE probe_y=2 initial_density_change="
+                   << initial_density_change
+                   << " advanced_density_change=" << advanced_density_change
+                   << " shifted_density_change=" << shifted_density_change
+                   << '\n';
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::abs(advanced_density - initial_density) < 1.e-4,
+        std::abs(advanced_density_change - initial_density_change) < 1.e-4 &&
+            advanced_density_change - shifted_density_change > 5.e-3,
         "A y-face sponge must preserve a uniform state that matches its "
-        "configured far-field reference.");
+        "configured far-field reference and respond to a changed reference.");
   }
   amrex::Finalize();
 }
