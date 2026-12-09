@@ -1,8 +1,6 @@
 #ifndef LBM3D_LEGACY_SPONGE_FIELD_H_
 #define LBM3D_LEGACY_SPONGE_FIELD_H_
 
-#include "LegacySpongeProfile.H"
-
 #include <memory>
 
 namespace amrex {
@@ -14,6 +12,7 @@ namespace lbm3d {
 
 struct BoundaryConditions;
 struct GridLayout;
+struct SpongeStrengths;
 
 // Adapt historical x-width inputs to the core's sparse coefficient field.
 std::shared_ptr<amrex::MultiFab const>

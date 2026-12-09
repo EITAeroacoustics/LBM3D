@@ -1,4 +1,5 @@
 #include "LegacySpongeField.H"
+#include "LegacySpongeProfile.H"
 
 #include <GridLayout.H>
 #include <PhysicalConditions.H>

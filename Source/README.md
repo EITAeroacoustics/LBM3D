@@ -9,7 +9,7 @@
 | 模块 | 职责 |
 | --- | --- |
 | `Solver/Driver.*`、`FixedHierarchyDriver.*`、`RunControl.*` | 单层与固定多层运行入口分别编译并导出；共用不导出的内部运行控制，固定层级递归子步 |
-| `Application/SolverInput.*`、`PackageSpongeInput.*` | 分别读取通用运行参数、案例包旧宽度缓冲的运行强度；不编入核心库 |
+| `Application/SolverInput.*`、`PackageSpongeMode.H`、`PackageSpongeInput.*` | 分别读取通用运行参数、判定案例包的缓冲数据形式、读取旧宽度缓冲的运行强度；不编入核心库 |
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Application/PackageInitialState.*` | 把单层或分层案例包的宏观初态、边界和体积力转为核心的 `CaseDefinition`，细层不重复施加 L0 缓冲层 |
 | `Application/run.cpp`、`RunSinglePackage.*`、`RunRefinedPackage.*`、`RunDiagnostics.*`、`StateMetrics.*`、`StateSummary.*`、`SamplePlane.*`、`SamplePoints.*` | 程序入口读取案例包并分派单层或多层运行；各运行适配层选择映射、调用 Driver 并按需输出诊断 |
