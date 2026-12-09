@@ -22,6 +22,18 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lbm3d::SpongeDefinitionValid(definition, domain),
         "Sparse sponge contract has an invalid fixture.");
+    lbm3d::BoundaryConditions boundary;
+    boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
+    boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
+    boundary.lo[1] = lbm3d::BoundaryCondition::FarField;
+    boundary.hi[1] = lbm3d::BoundaryCondition::FarField;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        lbm3d::SpongeFacesMatchBoundary(definition, boundary),
+        "Sponge fixture must cover only open boundary faces.");
+    boundary.lo[1] = lbm3d::BoundaryCondition::Periodic;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !lbm3d::SpongeFacesMatchBoundary(definition, boundary),
+        "A sponge region on a periodic face must be rejected.");
     auto invalid = definition;
     invalid.regions[0].cells.setSmall(1, 1);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

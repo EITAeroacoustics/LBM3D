@@ -148,9 +148,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   if (has_precomputed_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         SpongeDefinitionValid(sponge, package.boxes.minimalBox()) &&
+            SpongeFacesMatchBoundary(sponge, package.boundary) &&
             package.boundary.inlet_sponge_width_cells == 0 &&
             package.boundary.outlet_sponge_width_cells == 0,
-        "V17 sponge regions must be valid, with zero legacy widths.");
+        "V17 sponge regions need open boundary faces and zero legacy widths.");
     package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
   }
   int saved_ranks = 0;
