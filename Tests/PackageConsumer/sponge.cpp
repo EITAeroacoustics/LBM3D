@@ -2,6 +2,7 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParmParse.H>
 
 #include <Driver.H>
 #include <D3Q19.H>
@@ -39,13 +40,18 @@ int main(int argc, char* argv[]) {
     parameters.max_step = 1;
 
     auto sponge_case = UniformCase();
-    amrex::BoxArray const sponge_boxes(
-        amrex::Box(amrex::IntVect(0), amrex::IntVect(sponge_hi_x, 15, 15)));
-    auto coefficients = std::make_shared<amrex::MultiFab>(
-        sponge_boxes,
-        amrex::DistributionMapping(amrex::Vector<int>{mapping[0]}), 1, 0);
-    coefficients->setVal(0.2);
-    sponge_case.sponge_strength = std::move(coefficients);
+    bool rank_zero_sponge_only = false;
+    amrex::ParmParse("test").query("rank_zero_sponge_only",
+                                   rank_zero_sponge_only);
+    if (!rank_zero_sponge_only || amrex::ParallelDescriptor::MyProc() == 0) {
+      amrex::BoxArray const sponge_boxes(
+          amrex::Box(amrex::IntVect(0), amrex::IntVect(sponge_hi_x, 15, 15)));
+      auto coefficients = std::make_shared<amrex::MultiFab>(
+          sponge_boxes,
+          amrex::DistributionMapping(amrex::Vector<int>{mapping[0]}), 1, 0);
+      coefficients->setVal(0.2);
+      sponge_case.sponge_strength = std::move(coefficients);
+    }
 
     lbm3d::Driver plain(parameters, UniformCase(), geometry,
                         lbm3d::GridLayout{boxes, mapping});

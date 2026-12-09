@@ -61,7 +61,7 @@ private:
   // Fixed refinement owns AA interface writes and must refresh their halo.
   friend class CoarseFineBoundary;
   void AdvanceAA(PopulationStepCorrection* correction, bool old_step_even);
-  void ValidateInitialState() const;
+  void ValidateInitialFields() const;
   // Build the reader for initial validation before publishing the state.
   PhysicalPopulationReader CurrentPhysicalReader() const;
   void DefineState();

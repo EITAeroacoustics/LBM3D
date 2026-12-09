@@ -30,20 +30,15 @@ namespace lbm3d {
 
 namespace {
 
-void ValidateSpongeStrength(MultiFab const& strength) {
+Long CountInvalidSpongeStrength(MultiFab const& strength) {
   auto const values = strength.const_arrays();
-  Long invalid_cells = ParReduce(
+  return ParReduce(
       TypeList<ReduceOpSum>{}, TypeList<Long>{}, strength, IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> GpuTuple<Long> {
         Real const value = values[box](i, j, k, 0);
         return {Math::isfinite(value) && value >= 0.0 ? Long(0) : Long(1)};
       });
-  ParallelDescriptor::ReduceLongSum(invalid_cells);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      invalid_cells == 0,
-      "Sponge strength field contains nonfinite or negative coefficients; "
-      "regenerate the case package or correct CaseDefinition.sponge_strength.");
 }
 
 } // namespace
@@ -120,26 +115,35 @@ void LBM3D::InitData() {
             m_cz_device.begin());
 
   DefineState();
-  if (m_sponge_strength) {
-    ValidateSpongeStrength(*m_sponge_strength);
-  }
-  m_aa_plan = std::make_unique<detail::AAWorkPlan>();
-  BuildSpongePatchPlan();
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};
-  ValidateInitialState();
+  ValidateInitialFields();
+  m_aa_plan = std::make_unique<detail::AAWorkPlan>();
+  BuildSpongePatchPlan();
   m_initialized = true;
 }
 
-void LBM3D::ValidateInitialState() const {
-  Long invalid_cells = detail::CountInvalidPhysicalCells(
-      m_distribution, CurrentPhysicalReader(), detail::NoCoveredCells{});
-  ParallelDescriptor::ReduceLongSum(invalid_cells);
-  if (invalid_cells != 0) {
+void LBM3D::ValidateInitialFields() const {
+  Long checks[3] = {
+      m_sponge_strength ? Long(1) : Long(0),
+      m_sponge_strength ? CountInvalidSpongeStrength(*m_sponge_strength)
+                        : Long(0),
+      detail::CountInvalidPhysicalCells(m_distribution, CurrentPhysicalReader(),
+                                        detail::NoCoveredCells{})};
+  ParallelDescriptor::ReduceLongSum(checks, 3);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      checks[0] == 0 || checks[0] == ParallelDescriptor::NProcs(),
+      "CaseDefinition.sponge_strength must be present on every MPI rank or "
+      "absent on all ranks.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      checks[1] == 0,
+      "Sponge strength field contains nonfinite or negative coefficients; "
+      "regenerate the case package or correct CaseDefinition.sponge_strength.");
+  if (checks[2] != 0) {
     throw std::runtime_error(
         "LBM3D initial state has nonfinite values, nonpositive density, or "
         "nonpositive populations. invalid_cells=" +
-        std::to_string(invalid_cells) +
+        std::to_string(checks[2]) +
         "; check the initial density and velocity supplied by the case.");
   }
 }

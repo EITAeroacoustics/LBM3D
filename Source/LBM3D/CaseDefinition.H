@@ -24,8 +24,9 @@ struct CaseDefinition {
   // Uniform physical force density. Zero means an unforced case.
   BodyForce uniform_body_force;
   // Static finite nonnegative FP64 coefficients on affected cells of this
-  // solver level; absent elsewhere. Use a device-accessible Arena. The
-  // reference state comes from boundary.
+  // solver level; absent elsewhere. Supply the field on every MPI rank,
+  // including ranks with no local sponge cells. Use a device-accessible
+  // Arena. The reference state comes from boundary.
   std::shared_ptr<amrex::MultiFab const> sponge_strength;
 };
 

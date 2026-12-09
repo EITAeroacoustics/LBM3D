@@ -32,6 +32,16 @@ if (TARGET LBM3D::solver)
         COMMAND lbm3d_package_consumer ${CMAKE_CURRENT_SOURCE_DIR}/inputs)
     add_test(NAME installed_solver_sparse_sponge
         COMMAND lbm3d_package_sponge_consumer)
+    find_program(LBM3D_TEST_MPIEXEC NAMES mpirun mpiexec)
+    if (LBM3D_TEST_MPIEXEC)
+        add_test(NAME installed_solver_partial_sponge_rejected
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_MPIEXEC=${LBM3D_TEST_MPIEXEC}
+                -DTEST_BINARY=$<TARGET_FILE:lbm3d_package_sponge_consumer>
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_partial_sponge.cmake)
+        set_tests_properties(installed_solver_partial_sponge_rejected
+            PROPERTIES TIMEOUT 30)
+    endif ()
     add_test(NAME installed_hierarchy_rest_state
         COMMAND lbm3d_package_hierarchy_consumer)
 endif ()
