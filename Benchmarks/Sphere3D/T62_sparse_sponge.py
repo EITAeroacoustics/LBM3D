@@ -50,17 +50,14 @@ def cell_storage(package: Path, storage: bytearray, cell: tuple[int, ...]) -> by
     raise ValueError(f"Cell outside package: {cell}")
 
 
-def write_inputs(
-    path: Path, sparse: bool, all_faces: bool = False, periodic_x: bool = False
-) -> None:
-    regions = ""
-    if sparse:
-        if not periodic_x:
-            regions += (
-                "sponge.x_min.thickness_cells = 8\n"
-                "sponge.x_min.maximum_strength = 0.15\n"
-            )
-        regions += "sponge.y_min.thickness_cells = 8\n"
+def write_inputs(path: Path, sparse: bool, all_faces: bool = False) -> None:
+    regions = (
+        "sponge.x_min.thickness_cells = 8\n"
+        "sponge.x_min.maximum_strength = 0.15\n"
+        "sponge.y_min.thickness_cells = 8\n"
+        if sparse
+        else ""
+    )
     extra_faces = (
         "sponge.x_max.thickness_cells = 4\n"
         "sponge.y_max.thickness_cells = 4\n"
@@ -72,7 +69,7 @@ def write_inputs(
     path.write_text(
         "geometry.prob_lo = 0 0 0\n"
         "geometry.prob_hi = 32 16 16\n"
-        f"geometry.is_periodic = {1 if periodic_x else 0} 0 {0 if all_faces else 1}\n"
+        f"geometry.is_periodic = 0 0 {0 if all_faces else 1}\n"
         "amr.n_cell = 32 16 16\n"
         "amr.max_level = 0\n"
         "amr.blocking_factor = 8\n"
@@ -83,7 +80,7 @@ def write_inputs(
         "case.uy = 0\n"
         "case.uz = 0\n"
         "case.outlet_rho = 1\n"
-        f"case.boundary_x = {'periodic' if periodic_x else 'inlet_outlet'}\n"
+        "case.boundary_x = inlet_outlet\n"
         "case.boundary_y = far_field\n"
         f"{'case.boundary_z = far_field' if all_faces else ''}\n"
         "case.sponge_width_cells = 0\n"
@@ -296,83 +293,6 @@ def main() -> None:
             report["runs"].append({"kind": "six_faces", **result})
             print(f"six-face sponge: {ranks} ranks, {steps} steps passed", flush=True)
     report["six_face_active_cells"] = active
-    periodic_root = args.run_root / "periodic_x_y_sponge"
-    periodic_root.mkdir()
-    periodic_packages = {}
-    for sparse in (False, True):
-        name = "sponge" if sparse else "plain"
-        directory = periodic_root / name
-        directory.mkdir()
-        inputs = directory / "inputs"
-        package = directory / "package"
-        write_inputs(inputs, sparse, periodic_x=True)
-        with (directory / "preprocess.log").open("w") as log:
-            subprocess.run(
-                [
-                    "mpirun",
-                    "-np",
-                    "2",
-                    str(args.preprocess),
-                    str(inputs),
-                    f"package.path={package}",
-                ],
-                check=True,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                env=environment,
-            )
-        version = "LBM3D_CASE_V17" if sparse else "LBM3D_CASE_V9"
-        if (package / "Complete").read_text().strip() != version:
-            raise ValueError(f"Periodic-x y-face package must use {version}")
-        periodic_packages[name] = package
-    active = sum(
-        (hx - lx + 1) * (hy - ly + 1) * (hz - lz + 1)
-        for lx, ly, lz, hx, hy, hz in box_bounds(
-            periodic_packages["sponge"] / "SpongeStrength_H"
-        )
-    )
-    if active != 8 * 32 * 16:
-        raise ValueError(f"Periodic-x y-face sparse volume changed: {active}")
-    _, plain_field = run(
-        args.solver,
-        periodic_root / "plain",
-        1,
-        1,
-        None,
-        periodic_packages["plain"],
-        nu=0.02,
-        expected_cells=CELLS,
-    )
-    for steps in (0, 1, 2):
-        baseline = None
-        for ranks in (1, 2, 4):
-            result, captured = run(
-                args.solver,
-                periodic_root / "sponge",
-                steps,
-                ranks,
-                baseline,
-                periodic_packages["sponge"],
-                nu=0.02,
-                expected_cells=CELLS,
-            )
-            if ranks == 1:
-                baseline = captured
-                if steps == 1:
-                    if cell_storage(
-                        periodic_packages["sponge"], captured, (20, 1, 6)
-                    ) == cell_storage(
-                        periodic_packages["plain"], plain_field, (20, 1, 6)
-                    ):
-                        raise ValueError("Periodic-x y-face sponge had no effect")
-                    if cell_storage(
-                        periodic_packages["sponge"], captured, (20, 12, 6)
-                    ) != cell_storage(
-                        periodic_packages["plain"], plain_field, (20, 12, 6)
-                    ):
-                        raise ValueError("Cell outside the y-face sponge changed")
-            report["runs"].append({"kind": "periodic_x_y_sponge", **result})
-    report["periodic_x_y_active_cells"] = active
     report["status"] = "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 

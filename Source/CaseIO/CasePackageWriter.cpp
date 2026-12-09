@@ -117,10 +117,11 @@ static void WriteCasePackageImpl(
   }
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !HasSponge(boundary) && SpongeDefinitionValid(sponge, geom.Domain()) &&
+        open_boundary && !HasSponge(boundary) &&
+            SpongeDefinitionValid(sponge, geom.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
-        "Sparse sponge regions require zero legacy sponge widths, valid "
-        "level-0 boxes and strengths, and matching open boundary faces.");
+        "Sparse sponge regions require x inlet/outlet, zero legacy sponge "
+        "widths, valid level-0 boxes and strengths, and open boundary faces.");
     version = case_version_v17;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -308,11 +309,11 @@ void WriteRefinedCasePackage(
       "within the x-open domain.");
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !HasSponge(boundary) &&
+        open_x && !HasSponge(boundary) &&
             SpongeDefinitionValid(sponge, coarse_geometry.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
-        "Sparse sponge regions require zero legacy sponge widths, valid "
-        "level-0 boxes and strengths, and matching open boundary faces.");
+        "Sparse sponge regions require x inlet/outlet, zero legacy sponge "
+        "widths, valid level-0 boxes and strengths, and open boundary faces.");
     for (SpongeRegion const& region : sponge.regions) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !(amrex::grow(region.cells, 1) & refined_levels.front().coarse_region)
