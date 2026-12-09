@@ -108,6 +108,8 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
+  // Every sponge face uses this one prescribed reference state, including
+  // transverse-only sponges when x is periodic.
   m_equilibrium_sponge.reference_density = m_boundary.outlet_density;
   m_equilibrium_sponge.reference_ux = m_boundary.inlet_velocity[0];
   m_equilibrium_sponge.reference_uy = m_boundary.inlet_velocity[1];
