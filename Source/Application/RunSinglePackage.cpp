@@ -63,7 +63,7 @@ void RunSinglePackage(std::string const& directory,
   if (sponge_mode == SpongeInputMode::Precomputed) {
     amrex::Print() << " sponge_mode=precomputed sparse_cells="
                    << package.sponge_layout.boxes.numPts()
-                   << " sponge_overlap=local_maximum";
+                   << " sponge_overlap=rss_local_max_cap";
   } else if (sponge_mode == SpongeInputMode::LegacyWidths) {
     amrex::Print() << " sponge_mode=legacy_widths inlet_sponge_strength="
                    << parameters.sponge_strengths.inlet
