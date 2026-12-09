@@ -213,7 +213,7 @@ def main() -> None:
             print(f"sparse sponge: {ranks} ranks, {steps} steps passed", flush=True)
     if sparse_step1 is None:
         raise ValueError("Missing one-step sparse field reference")
-    for ranks in (1, 4):
+    for ranks in (1, 2, 4):
         directory = args.run_root / f"sparse_preprocess_rank{ranks}"
         directory.mkdir()
         inputs = directory / "inputs"
