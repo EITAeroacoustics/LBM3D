@@ -21,7 +21,8 @@
 | `Model/PhysicalConditions.H` | 前处理、案例包与求解器共用的边界条件和均匀体积力值类型；求解器核心直接引用该契约 |
 | `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H` | 案例初始宏观状态及 Surfel 静态几何值类型，供前处理、案例包和 IBM 使用 |
 | `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*`、`ReflectedTransportPackage.*`、`ReflectedTransportMerge.*`、`ReflectedTransportBoxWriter.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何和推荐映射，写入头文件提供前处理所需的四分量初态与静态记录接口 |
-| `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用 |
+| `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用与宏观初态转换 |
+| `LBM3D/InitializeSponge.cpp` | 旧宽度包生成稀疏强度场，校验预计算或生成的强度场；初始化后碰撞只读取系数 |
 | `Model/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | Surfel 静态输运计划与求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
 | `LBM3D/PhysicalPopulations.H`、`PopulationStepCorrection.H` | 只读物理分布函数访问、按需宏观量计算及问题无关的单步接口修正点 |
 | `LBM3D/Forcing.H` | 半步动量修正和 Guo 力项 |
@@ -30,7 +31,7 @@
 | `LBM3D/HaloExchangePlan.cpp`、`HaloExchange.cpp`、`HaloExchange.H` | 前者从 AMReX 通信标签建立紧凑分量和 AA 依赖计划；后者执行每步的打包、主机暂存、MPI 收发及本地拷贝 |
 | `LBM3D/WallBoundary.*` | 物理壁面链接计划、AA 奇偶步的静止无滑移回弹 |
 | `LBM3D/OpenBoundary.*` | x 向入口／出口的缺失分布函数重构及 y/z 远场侧面的 AA 状态重构 |
-| `LBM3D/EquilibriumSponge.H` | 分离旧式 x 向初始化剖面与碰撞时使用的 Type II 平衡态吸收项和参考态 |
+| `LBM3D/LegacySpongeProfile.H`、`EquilibriumSponge.H` | 分别定义旧宽度包的 x 向系数剖面，以及碰撞时的 Type II 平衡态吸收项和参考态 |
 | `LBM3D/CaseDefinition.H` | 求解器直接初始化接口，组合初始条件、边界和均匀体积力 |
 | `LBM3D/GridLayout.H` | 必需的案例网格块与本次运行的块到 rank 映射；核心只消费已构建的网格布局 |
 | `LBM3D/InitialStateWriter.H` | 将给定宏观状态或案例包初态转换为 D3Q19 平衡分布函数 |

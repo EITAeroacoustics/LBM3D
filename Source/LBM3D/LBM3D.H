@@ -66,6 +66,7 @@ private:
   // Build the reader for initial validation before publishing the state.
   PhysicalPopulationReader CurrentPhysicalReader() const;
   void DefineState();
+  void InitializeSponge();
   // Refill ghost values after a friend modifies completed AA storage.
   void FillCurrentHalo();
   void BuildSpongePatchPlan();
