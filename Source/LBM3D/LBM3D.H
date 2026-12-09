@@ -84,7 +84,7 @@ private:
   int m_step = 0;
   amrex::Real m_dt;
   amrex::Real m_tau;
-  LegacySpongeProfile m_legacy_sponge_profile;
+  SpongeStrengths m_legacy_sponge_strengths;
   EquilibriumSponge m_equilibrium_sponge;
   std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
   DistributionFab m_distribution;

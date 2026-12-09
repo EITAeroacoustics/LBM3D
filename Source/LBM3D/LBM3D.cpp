@@ -24,6 +24,7 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
     : m_initial_condition(std::move(case_definition.initial_condition)),
       m_geometry(geometry), m_grid_layout(std::move(grid_layout)),
       m_boundary(case_definition.boundary),
+      m_legacy_sponge_strengths(sponge_strengths),
       m_sponge_strength(std::move(case_definition.sponge_strength)) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
@@ -123,14 +124,6 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
           std::isfinite(sponge_strengths.outlet) &&
           sponge_strengths.outlet >= 0.0,
       "Type II sponge strengths dt*chi must be finite and nonnegative.");
-  if (open_x) {
-    m_legacy_sponge_profile.lo_x = m_geometry.Domain().smallEnd(0);
-    m_legacy_sponge_profile.hi_x = m_geometry.Domain().bigEnd(0);
-    m_legacy_sponge_profile.inlet_width = m_boundary.inlet_sponge_width_cells;
-    m_legacy_sponge_profile.outlet_width = m_boundary.outlet_sponge_width_cells;
-    m_legacy_sponge_profile.inlet_strength = sponge_strengths.inlet;
-    m_legacy_sponge_profile.outlet_strength = sponge_strengths.outlet;
-  }
   m_equilibrium_sponge.reference_density = m_boundary.outlet_density;
   m_equilibrium_sponge.reference_ux = m_boundary.inlet_velocity[0];
   m_equilibrium_sponge.reference_uy = m_boundary.inlet_velocity[1];

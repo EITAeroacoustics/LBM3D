@@ -32,11 +32,17 @@ namespace lbm3d {
 
 namespace {
 
-std::shared_ptr<MultiFab>
-BuildLegacySpongeStrength(DistributionFab const& distribution,
-                          Geometry const& geometry,
-                          LegacySpongeProfile const& profile) {
+std::shared_ptr<MultiFab> BuildLegacySpongeStrength(
+    DistributionFab const& distribution, Geometry const& geometry,
+    BoundaryConditions const& boundary, SpongeStrengths const& strengths) {
   Box const domain = geometry.Domain();
+  LegacySpongeProfile profile;
+  profile.lo_x = domain.smallEnd(0);
+  profile.hi_x = domain.bigEnd(0);
+  profile.inlet_width = boundary.inlet_sponge_width_cells;
+  profile.outlet_width = boundary.outlet_sponge_width_cells;
+  profile.inlet_strength = strengths.inlet;
+  profile.outlet_strength = strengths.outlet;
   SpongeDefinition definition;
   if (profile.inlet_width > 0 && profile.inlet_strength > 0.0) {
     Box region = domain;
@@ -162,8 +168,8 @@ void LBM3D::InitData() {
 
   DefineState();
   if (!m_sponge_strength) {
-    m_sponge_strength = BuildLegacySpongeStrength(m_distribution, m_geometry,
-                                                  m_legacy_sponge_profile);
+    m_sponge_strength = BuildLegacySpongeStrength(
+        m_distribution, m_geometry, m_boundary, m_legacy_sponge_strengths);
   }
   if (m_sponge_strength) {
     ValidateSpongeStrength(*m_sponge_strength);
