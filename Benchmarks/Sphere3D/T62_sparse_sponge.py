@@ -50,14 +50,17 @@ def cell_storage(package: Path, storage: bytearray, cell: tuple[int, ...]) -> by
     raise ValueError(f"Cell outside package: {cell}")
 
 
-def write_inputs(path: Path, sparse: bool, all_faces: bool = False) -> None:
-    regions = (
-        "sponge.x_min.thickness_cells = 8\n"
-        "sponge.x_min.maximum_strength = 0.15\n"
-        "sponge.y_min.thickness_cells = 8\n"
-        if sparse
-        else ""
-    )
+def write_inputs(
+    path: Path, sparse: bool, all_faces: bool = False, x_min_only: bool = False
+) -> None:
+    regions = ""
+    if sparse:
+        regions = (
+            "sponge.x_min.thickness_cells = 8\n"
+            f"sponge.x_min.maximum_strength = {0.5 if x_min_only else 0.15}\n"
+        )
+        if not x_min_only:
+            regions += "sponge.y_min.thickness_cells = 8\n"
     extra_faces = (
         "sponge.x_max.thickness_cells = 4\n"
         "sponge.y_max.thickness_cells = 4\n"
@@ -66,11 +69,15 @@ def write_inputs(path: Path, sparse: bool, all_faces: bool = False) -> None:
         if all_faces
         else ""
     )
+    ny = nz = 8 if x_min_only else 16
+    boundary_y = "" if x_min_only else "case.boundary_y = far_field\n"
+    boundary_z = "case.boundary_z = far_field\n" if all_faces else ""
     path.write_text(
         "geometry.prob_lo = 0 0 0\n"
-        "geometry.prob_hi = 32 16 16\n"
-        f"geometry.is_periodic = 0 0 {0 if all_faces else 1}\n"
-        "amr.n_cell = 32 16 16\n"
+        f"geometry.prob_hi = 32 {ny} {nz}\n"
+        f"geometry.is_periodic = 0 {1 if x_min_only else 0} "
+        f"{0 if all_faces else 1}\n"
+        f"amr.n_cell = 32 {ny} {nz}\n"
         "amr.max_level = 0\n"
         "amr.blocking_factor = 8\n"
         "amr.max_grid_size = 8\n"
@@ -81,8 +88,7 @@ def write_inputs(path: Path, sparse: bool, all_faces: bool = False) -> None:
         "case.uz = 0\n"
         "case.outlet_rho = 1\n"
         "case.boundary_x = inlet_outlet\n"
-        "case.boundary_y = far_field\n"
-        f"{'case.boundary_z = far_field' if all_faces else ''}\n"
+        f"{boundary_y}{boundary_z}"
         "case.sponge_width_cells = 0\n"
         f"{regions}{extra_faces}"
         "amrex.the_arena_init_size = 0\n"
@@ -293,6 +299,59 @@ def main() -> None:
             report["runs"].append({"kind": "six_faces", **result})
             print(f"six-face sponge: {ranks} ranks, {steps} steps passed", flush=True)
     report["six_face_active_cells"] = active
+
+    x_min_only = args.run_root / "x_min_only"
+    x_min_only.mkdir()
+    inputs = x_min_only / "inputs"
+    package = x_min_only / "package"
+    write_inputs(inputs, True, x_min_only=True)
+    with (x_min_only / "preprocess.log").open("w") as log:
+        subprocess.run(
+            [
+                "mpirun",
+                "-np",
+                "2",
+                str(args.preprocess),
+                str(inputs),
+                f"package.path={package}",
+            ],
+            check=True,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            env=environment,
+        )
+    header = (package / "Header").read_text().splitlines()
+    if (
+        (package / "Complete").read_text().strip() != "LBM3D_CASE_V17"
+        or header[6].split() != ["0", "1"]
+        or len(box_bounds(package / "Header")) != 4
+        or box_bounds(package / "SpongeStrength_H") != [(0, 0, 0, 7, 7, 7)]
+    ):
+        raise ValueError("x-min package must have four fluid boxes and one sponge box")
+    # Four fluid boxes on four ranks leave three ranks without local sponge
+    # cells while every rank still owns a collision box.
+    for steps in (0, 1, 2, 10):
+        baseline = None
+        for ranks in (1, 4):
+            result, captured = run(
+                args.solver,
+                x_min_only,
+                steps,
+                ranks,
+                baseline,
+                package,
+                nu=0.02,
+                expected_cells=32 * 8 * 8,
+                expected_boxes=4,
+            )
+            if ranks == 1:
+                baseline = captured
+            report["runs"].append({"kind": "x_min_only", **result})
+            print(
+                f"x-min sponge: {ranks} ranks, {steps} steps passed",
+                flush=True,
+            )
+    report["x_min_only_ranks_without_sponge"] = 3
     report["status"] = "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 

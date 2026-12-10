@@ -1,0 +1,253 @@
+{
+  "status": "passed",
+  "date": "2026-12-10",
+  "test": "Benchmarks/Sphere3D/T62_sparse_sponge.py",
+  "source_commit": "248db3e",
+  "script_sha256": "da2ed9267322ddf42b65dbf03ceaf11135929ca8a436e4cdfd8883e7df4d6f7e",
+  "preprocess_sha256": "593509cb45bba0ec59ea82cd26108c08f40e0fe994c1cef456b5c6b56fea34a6",
+  "solver_sha256": "4a2029faf4a4136741b032c38d6d476e854ae8e5c125b2daa21b4e252c5d4b50",
+  "existing_28_field_hashes_unchanged": true,
+  "x_min_only": {
+    "domain_cells": [
+      32,
+      8,
+      8
+    ],
+    "fluid_boxes": 4,
+    "sponge_boxes": 1,
+    "sponge_face": "x_min",
+    "ranks_without_local_sponge": 3,
+    "rank4_owned_fluid_boxes": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "steps": [
+      0,
+      1,
+      2,
+      10
+    ],
+    "single_and_four_rank_field_hashes_equal": true
+  },
+  "field_hashes": [
+    {
+      "kind": "plain",
+      "steps": 1,
+      "ranks": 1,
+      "sha256": "ce378dd9d82f0b6ccb0fe384ec9aaad7f90b8b364839afbf1119b74548ca72a0"
+    },
+    {
+      "kind": "sparse",
+      "steps": 0,
+      "ranks": 1,
+      "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b"
+    },
+    {
+      "kind": "sparse",
+      "steps": 0,
+      "ranks": 2,
+      "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b"
+    },
+    {
+      "kind": "sparse",
+      "steps": 0,
+      "ranks": 4,
+      "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b"
+    },
+    {
+      "kind": "sparse",
+      "steps": 1,
+      "ranks": 1,
+      "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e"
+    },
+    {
+      "kind": "sparse",
+      "steps": 1,
+      "ranks": 2,
+      "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e"
+    },
+    {
+      "kind": "sparse",
+      "steps": 1,
+      "ranks": 4,
+      "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e"
+    },
+    {
+      "kind": "sparse",
+      "steps": 2,
+      "ranks": 1,
+      "sha256": "78b6b36b3112bbc5e209c4ad560c9f580ff73cf78be5bd40f1df52e5373af96c"
+    },
+    {
+      "kind": "sparse",
+      "steps": 2,
+      "ranks": 2,
+      "sha256": "78b6b36b3112bbc5e209c4ad560c9f580ff73cf78be5bd40f1df52e5373af96c"
+    },
+    {
+      "kind": "sparse",
+      "steps": 2,
+      "ranks": 4,
+      "sha256": "78b6b36b3112bbc5e209c4ad560c9f580ff73cf78be5bd40f1df52e5373af96c"
+    },
+    {
+      "kind": "sparse",
+      "steps": 10,
+      "ranks": 1,
+      "sha256": "efcde839d202e1b0127c6237800a137ac5ba3b4c53411557f36d57d35637da85"
+    },
+    {
+      "kind": "sparse",
+      "steps": 10,
+      "ranks": 2,
+      "sha256": "efcde839d202e1b0127c6237800a137ac5ba3b4c53411557f36d57d35637da85"
+    },
+    {
+      "kind": "sparse",
+      "steps": 10,
+      "ranks": 4,
+      "sha256": "efcde839d202e1b0127c6237800a137ac5ba3b4c53411557f36d57d35637da85"
+    },
+    {
+      "kind": "preprocess_rank1",
+      "steps": 1,
+      "ranks": 1,
+      "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e"
+    },
+    {
+      "kind": "preprocess_rank2",
+      "steps": 1,
+      "ranks": 1,
+      "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e"
+    },
+    {
+      "kind": "preprocess_rank4",
+      "steps": 1,
+      "ranks": 1,
+      "sha256": "9bd87a09b54bbc5191e2924ae166b1f3a89ede145ab92455f45d9fb1c9976f5e"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 0,
+      "ranks": 1,
+      "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 0,
+      "ranks": 2,
+      "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 0,
+      "ranks": 4,
+      "sha256": "cfb13ae1daf70b504bbe6ba547dc760ea0287ca1030b80314ed1f672bf27070b"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 1,
+      "ranks": 1,
+      "sha256": "79727a1d91dca061c51c77b493cb824da6b6d13d9fca4d138ba823a82f84bdb4"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 1,
+      "ranks": 2,
+      "sha256": "79727a1d91dca061c51c77b493cb824da6b6d13d9fca4d138ba823a82f84bdb4"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 1,
+      "ranks": 4,
+      "sha256": "79727a1d91dca061c51c77b493cb824da6b6d13d9fca4d138ba823a82f84bdb4"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 2,
+      "ranks": 1,
+      "sha256": "0d386111920f8eeae1545507b36e6742a39bb9e101176829c04a75fed945f39d"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 2,
+      "ranks": 2,
+      "sha256": "0d386111920f8eeae1545507b36e6742a39bb9e101176829c04a75fed945f39d"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 2,
+      "ranks": 4,
+      "sha256": "0d386111920f8eeae1545507b36e6742a39bb9e101176829c04a75fed945f39d"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 10,
+      "ranks": 1,
+      "sha256": "7bc2e7a75233bb3342edd512a9b29a4000b0e19af8ecc291035943db8038d276"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 10,
+      "ranks": 2,
+      "sha256": "7bc2e7a75233bb3342edd512a9b29a4000b0e19af8ecc291035943db8038d276"
+    },
+    {
+      "kind": "six_faces",
+      "steps": 10,
+      "ranks": 4,
+      "sha256": "7bc2e7a75233bb3342edd512a9b29a4000b0e19af8ecc291035943db8038d276"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 0,
+      "ranks": 1,
+      "sha256": "3b047cf9bd130608a5b95b0c8b8110686213f98b6ca7a8b029f71d3acb52584c"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 0,
+      "ranks": 4,
+      "sha256": "3b047cf9bd130608a5b95b0c8b8110686213f98b6ca7a8b029f71d3acb52584c"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 1,
+      "ranks": 1,
+      "sha256": "5289062f4913442f38392e97af258e9496ae48155b721b4323996a619f6bf33d"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 1,
+      "ranks": 4,
+      "sha256": "5289062f4913442f38392e97af258e9496ae48155b721b4323996a619f6bf33d"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 2,
+      "ranks": 1,
+      "sha256": "4e7e89ad3c16e10f269e6d95456da9742b0bef62205478b4ed315c019d7fd5ee"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 2,
+      "ranks": 4,
+      "sha256": "4e7e89ad3c16e10f269e6d95456da9742b0bef62205478b4ed315c019d7fd5ee"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 10,
+      "ranks": 1,
+      "sha256": "729f0148258ccc08ff6fdb899bb952b5d1c32012fb22acd507b81b76812781e3"
+    },
+    {
+      "kind": "x_min_only",
+      "steps": 10,
+      "ranks": 4,
+      "sha256": "729f0148258ccc08ff6fdb899bb952b5d1c32012fb22acd507b81b76812781e3"
+    }
+  ],
+  "scope": "Bitwise AA storage and sparse-sponge dispatch; no physical reflection or sphere-load acceptance."
+}
