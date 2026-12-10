@@ -87,6 +87,29 @@ void UploadAACellGroups(std::vector<detail::AACellGroup> const& host,
 void LBM3D::BuildSpongePatchPlan() {
   m_aa_plan->sponge_patches =
       LocalSpongePatches(m_distribution, m_sponge_strength.get());
+  if (!m_has_body_force || !m_sponge_strength) {
+    return;
+  }
+  std::vector<int> offsets{0};
+  std::vector<SpongeForcePatch> force_patches;
+  for (auto const& local_patches : m_aa_plan->sponge_patches) {
+    for (auto const& patch : local_patches) {
+      Box const& box = patch.cells;
+      force_patches.push_back({box.smallEnd(0), box.smallEnd(1),
+                               box.smallEnd(2), box.bigEnd(0), box.bigEnd(1),
+                               box.bigEnd(2), patch.strength_box});
+    }
+    offsets.push_back(static_cast<int>(force_patches.size()));
+  }
+  auto& plan = *m_aa_plan;
+  plan.force_mask_offsets.resize(offsets.size());
+  plan.force_mask_patches.resize(force_patches.size());
+  Gpu::copy(Gpu::hostToDevice, offsets.begin(), offsets.end(),
+            plan.force_mask_offsets.begin());
+  if (!force_patches.empty()) {
+    Gpu::copy(Gpu::hostToDevice, force_patches.begin(), force_patches.end(),
+              plan.force_mask_patches.begin());
+  }
 }
 
 void LBM3D::BuildAACellGroups() {

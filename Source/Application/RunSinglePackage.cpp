@@ -2,7 +2,7 @@
 
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
-#include "PackageSpongeInput.H"
+#include "SolverInput.H"
 
 #include <CasePackage.H>
 #include <Driver.H>
@@ -21,12 +21,9 @@ void RunSinglePackage(std::string const& directory,
                       LoadedCasePackage const& package, bool mapping_detail) {
   GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
   auto geometry = CaseGeometry(package);
-  SpongeInputMode const sponge_mode = PackageSpongeInputMode(package);
-  auto const run_input = ReadPackageRunInput(sponge_mode);
-  auto const& parameters = run_input.solver;
+  auto const parameters = ReadSolverParameters();
   RunDiagnostics diagnostics(geometry);
-  auto definition = MakePackageCaseDefinition(
-      package, directory, 0, layout, run_input.legacy_sponge_strengths);
+  auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
   diagnostics.ValidateTimingRun(parameters, 0);
   Driver driver(parameters, std::move(definition), geometry, std::move(layout));
   amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
@@ -56,8 +53,13 @@ void RunSinglePackage(std::string const& directory,
                  << package.uniform_body_force.z << " nu=" << parameters.nu
                  << " dt=" << driver.Solver().TimeStep()
                  << " tau=" << driver.Solver().RelaxationTime();
-  PrintSpongeRunConfiguration(package, run_input.legacy_sponge_strengths,
-                              sponge_mode);
+  amrex::Print() << " sponge_mode="
+                 << (package.sponge_layout.boxes.empty() ? "none"
+                                                         : "precomputed");
+  if (!package.sponge_layout.boxes.empty()) {
+    amrex::Print() << " sparse_cells=" << package.sponge_layout.boxes.numPts()
+                   << " sponge_overlap=rss_local_max_cap";
+  }
   amrex::Print() << " metrics_interval=" << diagnostics.MetricsInterval()
                  << " field_summary=" << diagnostics.FieldSummary()
                  << " timing=" << diagnostics.Timing() << '\n';

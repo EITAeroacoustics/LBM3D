@@ -118,7 +118,7 @@ def prepare(args: argparse.Namespace) -> None:
     package = args.package.resolve(strict=True)
     version = (package / "Header").read_text().splitlines()[0]
     if (
-        version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
+        version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V17")
         or (package / "Complete").read_text().strip() != version
     ):
         raise ValueError("Near-wall samples require a completed V13/V14 package")

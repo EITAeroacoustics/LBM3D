@@ -22,10 +22,6 @@ PreprocessCase MakeUniformCase() {
       "Uniform initial density must be positive and all fields finite.");
 
   PreprocessCase result;
-  int shared_sponge_width = 0;
-  case_pp.query("sponge_width_cells", shared_sponge_width);
-  result.boundary.inlet_sponge_width_cells = shared_sponge_width;
-  result.boundary.outlet_sponge_width_cells = shared_sponge_width;
   result.initial_condition = [uniform](InitialMacroWriter& writer) {
     writer.Fill([uniform](int, int, int) noexcept { return uniform; });
   };

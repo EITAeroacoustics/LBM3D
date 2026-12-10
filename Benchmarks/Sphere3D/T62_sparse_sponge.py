@@ -55,12 +55,12 @@ def write_inputs(
 ) -> None:
     regions = ""
     if sparse:
-        regions = (
-            "sponge.x_min.thickness_cells = 8\n"
-            f"sponge.x_min.maximum_strength = {0.5 if x_min_only else 0.15}\n"
-        )
+        regions = "sponge.x_min.thickness_cells = 8\n"
         if not x_min_only:
-            regions += "sponge.y_min.thickness_cells = 8\n"
+            regions += (
+                "sponge.x_min.maximum_strength = 0.2\n"
+                "sponge.y_min.thickness_cells = 8\n"
+            )
     extra_faces = (
         "sponge.x_max.thickness_cells = 4\n"
         "sponge.y_max.thickness_cells = 4\n"
@@ -89,7 +89,6 @@ def write_inputs(
         "case.outlet_rho = 1\n"
         "case.boundary_x = inlet_outlet\n"
         f"{boundary_y}{boundary_z}"
-        "case.sponge_width_cells = 0\n"
         f"{regions}{extra_faces}"
         "amrex.the_arena_init_size = 0\n"
     )
@@ -140,7 +139,7 @@ def main() -> None:
             header = (package / "Header").read_text().splitlines()
             if header[6].split() != ["0", "2"] or [
                 float(line.split()[-1]) for line in header[7:9]
-            ] != [0.15, 0.5]:
+            ] != [0.2, 0.15]:
                 raise ValueError("Sparse sponge face strengths or default changed")
             active = sum(
                 (hx - lx + 1) * (hy - ly + 1) * (hz - lz + 1)

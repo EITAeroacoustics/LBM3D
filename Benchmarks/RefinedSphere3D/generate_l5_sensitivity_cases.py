@@ -78,7 +78,8 @@ def load_baseline(directory: Path) -> tuple[list[list[tuple[int, ...]]], str, di
         "sphere.center_z": "96",
         "sphere.ux": "0.1",
         "sphere.inlet_outlet": "1",
-        "sphere.sponge_width_cells": "12",
+        "sponge.x_min.thickness_cells": "12",
+        "sponge.x_max.thickness_cells": "12",
         "sphere.wake_perturbation_amplitude": "0.01",
     }
     support_source = manifest.get("support_source")
@@ -200,9 +201,9 @@ def variant(
         factor = {"kind": "transverse_period", "from_d": 16.0, "to_d": 256 / 12}
     elif name == "outlet_sponge_6":
         levels = [boxes.copy() for boxes in base]
-        changes = {"sphere.outlet_sponge_width_cells": "6"}
+        changes = {"sponge.x_max.thickness_cells": "6"}
         factor = {
-            "kind": "outlet_sponge_width",
+            "kind": "outlet_sponge_thickness",
             "from_coarse_cells": 12,
             "to_coarse_cells": 6,
         }
@@ -273,10 +274,7 @@ def write_case(
         "refinement.layout_file": str(layout),
         "package.path": str(directory / "package"),
     }.items():
-        if key == "sphere.outlet_sponge_width_cells" and key not in baseline_settings:
-            source += f"{key} = {value}\n"
-        else:
-            source = replace_setting(source, key, value)
+        source = replace_setting(source, key, value)
     actual_settings = input_settings(source)
     if {
         key: value
@@ -304,9 +302,7 @@ def write_case(
         "l5_max_box_edge": baseline_manifest.get("l5_max_box_edge", 32),
         "layout_sha256": sha256_file(layout),
         "input_sha256": sha256_file(inputs),
-        "package_version_requested": (
-            "LBM3D_CASE_V14" if name == "outlet_sponge_6" else "LBM3D_CASE_V13"
-        ),
+        "package_version_requested": "LBM3D_CASE_V17",
         "prob_lo": prob_lo,
         "prob_hi": tuple(
             map(int, changes.get("geometry.prob_hi", "384 192 192").split())
@@ -320,10 +316,9 @@ def write_case(
         "speed": 0.1,
         "wake_perturbation_amplitude": 0.01,
         "sphere_subdivisions": int(actual_settings["sphere.subdivisions"]),
-        "sponge_width_cells": 12,
-        "inlet_sponge_width_cells": 12,
-        "outlet_sponge_width_cells": int(
-            actual_settings.get("sphere.outlet_sponge_width_cells", "12")
+        "x_min_sponge_thickness_cells": 12,
+        "x_max_sponge_thickness_cells": int(
+            actual_settings["sponge.x_max.thickness_cells"]
         ),
         "periodic": (0, 1, 1),
         "coarse_width": COARSE_WIDTH,

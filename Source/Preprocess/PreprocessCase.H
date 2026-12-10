@@ -25,8 +25,6 @@ struct PreprocessCase {
       surface_triangles;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
-  // Preserve an explicit two-sided input when the two widths happen to match.
-  bool write_split_sponge_widths = false;
 };
 
 } // namespace lbm3d

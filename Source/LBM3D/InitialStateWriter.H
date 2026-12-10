@@ -11,6 +11,7 @@
 #include "Distribution.H"
 #include "Equilibrium.H"
 #include "Moments.H"
+#include "SpongeForceMask.H"
 
 namespace lbm3d {
 
@@ -19,9 +20,10 @@ namespace lbm3d {
 class InitialStateWriter {
 public:
   InitialStateWriter(DistributionFab& distribution, amrex::Geometry const& geom,
-                     amrex::GpuArray<amrex::Real, 3> force_impulse)
+                     amrex::GpuArray<amrex::Real, 3> force_impulse,
+                     SpongeForceMask force_mask)
       : m_distribution(distribution), m_geom(geom),
-        m_force_impulse(force_impulse) {}
+        m_force_impulse(force_impulse), m_force_mask(force_mask) {}
   InitialStateWriter(InitialStateWriter const&) = delete;
   InitialStateWriter& operator=(InitialStateWriter const&) = delete;
 
@@ -44,12 +46,18 @@ public:
       auto const f = m_distribution[mfi].array();
       amrex::Box const& box = mfi.validbox();
       auto const force_impulse = m_force_impulse;
+      auto const force_mask = m_force_mask;
+      int const local_box = m_distribution.localindex(mfi.index());
       amrex::ParallelFor(
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             auto const macro = macro_at_cell(i, j, k);
+            auto const impulse =
+                force_mask.Active(local_box, i, j, k)
+                    ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
+                    : force_impulse;
             StoreEquilibrium(f, i, j, k,
                              Moments{macro.rho, macro.ux, macro.uy, macro.uz},
-                             force_impulse, weights, cx, cy, cz);
+                             impulse, weights, cx, cy, cz);
           });
     }
     amrex::Gpu::streamSynchronize();
@@ -95,6 +103,7 @@ private:
   DistributionFab& m_distribution;
   amrex::Geometry const& m_geom;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse;
+  SpongeForceMask m_force_mask;
   bool m_filled = false;
 };
 

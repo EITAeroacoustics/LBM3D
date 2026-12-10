@@ -83,7 +83,6 @@ def input_text(
             "sphere.center_z = 96",
             "sphere.ux = 0.1",
             "sphere.inlet_outlet = 1",
-            "sphere.sponge_width_cells = 12",
             "sphere.wake_perturbation_amplitude = 0.01",
             f"package.path = {package}",
             "amrex.the_arena_init_size = 0",

@@ -66,7 +66,7 @@ std::string FirstInvalidSlot(LBM3D const& solver, IsCovered is_covered) {
           }
         }
         if (bad_q == d3q19::ndir &&
-            detail::ValidPhysicalCell(values, physical)) {
+            detail::ValidPhysicalCell(values, physical, box, i, j, k)) {
           return {missing};
         }
         amrex::Long const cell =
@@ -179,7 +179,7 @@ void PrintStateMetrics(LBM3D const& solver) {
           return {amrex::Real(0.0), amrex::Real(0.0),
                   std::numeric_limits<amrex::Real>::max(), min_f, bad};
         }
-        auto const moments = physical.MomentsFrom(values);
+        auto const moments = physical.MomentsFrom(values, box, i, j, k);
         amrex::Real const r = moments.rho;
         amrex::Real const ux = moments.ux;
         amrex::Real const uy = moments.uy;

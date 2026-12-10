@@ -3,12 +3,10 @@
 #include <CaseData.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
-#include <LegacySpongeProfile.H>
 #include <Moments.H>
 #include <PhysicalPopulations.H>
 #include <SpongeData.H>
 
-#include <LegacySpongeField.H>
 
 #include <AMReX.H>
 #include <AMReX_Array.H>
@@ -63,7 +61,7 @@ lbm3d::Moments ProbeCenterMoments(lbm3d::LBM3D const& solver,
         if (i != probe[0] || j != probe[1] || k != probe[2]) {
           return {0.0, 0.0, 0.0, 0.0};
         }
-        auto const moments = physical.ReadMoments(arrays[box], i, j, k);
+        auto const moments = physical.ReadMoments(arrays[box], box, i, j, k);
         return {moments.rho, moments.rho * moments.ux, moments.rho * moments.uy,
                 moments.rho * moments.uz};
       });
@@ -123,16 +121,15 @@ void CheckUniformSpongeMoments(TestMesh const& mesh,
   lbm3d::LBM3D solver(0.02, std::move(definition), periodic_geometry,
                       mesh.layout);
   solver.InitData();
-  amrex::Real const dt = periodic_geometry.CellSize(0);
-  std::array<amrex::Real, 3> const impulse{dt * force.x, dt * force.y,
-                                           dt * force.z};
+  // Guo forcing is excluded from every positive-strength cell.
+  std::array<amrex::Real, 3> const impulse{0.0, 0.0, 0.0};
   lbm3d::Moments expected{1.05, 0.02, 0.01, 0.0};
   amrex::IntVect probe_cell = domain.smallEnd();
   for (int axis = 0; axis < 3; ++axis) {
     probe_cell[axis] += domain.length(axis) / 2;
   }
-  // A periodic uniform field follows the Type II moment recurrence exactly;
-  // Guo's half-step force is included in the physical momentum.
+  // A periodic uniform field follows the Type II recurrence without Guo
+  // forcing inside positive-strength sponge cells.
   for (int step = 0; step <= 2; ++step) {
     auto const actual = ProbeCenterMoments(solver, probe_cell);
     amrex::Real const density_error = std::abs(actual.rho - expected.rho);
@@ -158,13 +155,10 @@ void CheckUniformSpongeMoments(TestMesh const& mesh,
   }
 }
 
-lbm3d::CaseDefinition PulseCase(int sponge_width_cells,
-                                amrex::Real background_ux) {
+lbm3d::CaseDefinition PulseCase(amrex::Real background_ux) {
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
   definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
-  definition.boundary.inlet_sponge_width_cells = sponge_width_cells;
-  definition.boundary.outlet_sponge_width_cells = sponge_width_cells;
   definition.boundary.inlet_velocity[0] = background_ux;
   definition.initial_condition =
       [background_ux](lbm3d::InitialStateWriter& writer) {
@@ -178,14 +172,11 @@ lbm3d::CaseDefinition PulseCase(int sponge_width_cells,
   return definition;
 }
 
-lbm3d::CaseDefinition OutgoingWaveCase(int sponge_width_cells,
-                                       amrex::Real pulse_width_cells,
+lbm3d::CaseDefinition OutgoingWaveCase(amrex::Real pulse_width_cells,
                                        amrex::Real background_ux) {
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
   definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
-  definition.boundary.inlet_sponge_width_cells = sponge_width_cells;
-  definition.boundary.outlet_sponge_width_cells = sponge_width_cells;
   definition.boundary.inlet_velocity[0] = background_ux;
   definition.initial_condition = [=](lbm3d::InitialStateWriter& writer) {
     writer.Fill([=] AMREX_GPU_DEVICE(int i, int, int) noexcept {
@@ -200,41 +191,22 @@ lbm3d::CaseDefinition OutgoingWaveCase(int sponge_width_cells,
   return definition;
 }
 
-lbm3d::CaseDefinition
-LegacyWaveCase(TestMesh const& mesh, lbm3d::CaseDefinition definition,
-               lbm3d::LegacySpongeStrengths const& strengths) {
-  definition.sponge_strength = lbm3d::MakeLegacySpongeField(
-      mesh.layout, mesh.geometry, definition.boundary, strengths);
-  if (definition.sponge_strength) {
-    definition.sponge_reference = lbm3d::SpongeReferenceState{
-        definition.boundary.outlet_density, definition.boundary.inlet_velocity};
-  }
-  definition.boundary.inlet_sponge_width_cells = 0;
-  definition.boundary.outlet_sponge_width_cells = 0;
-  return definition;
-}
-
-lbm3d::LegacySpongeProfile WaveSpongeProfile(amrex::Box const& domain,
-                                             int width,
-                                             amrex::Real maximum_strength) {
-  lbm3d::LegacySpongeProfile profile;
-  profile.lo_x = domain.smallEnd(0);
-  profile.hi_x = domain.bigEnd(0);
-  profile.inlet_width = width;
-  profile.outlet_width = width;
-  profile.inlet_strength = maximum_strength;
-  profile.outlet_strength = maximum_strength;
-  return profile;
-}
-
-void FillWaveSpongeField(amrex::MultiFab& field,
-                         lbm3d::LegacySpongeProfile const& profile) {
+void FillWaveSpongeField(amrex::MultiFab& field, amrex::Box const& domain,
+                         int width, amrex::Real maximum_strength) {
+  int const lo_x = domain.smallEnd(0);
+  int const hi_x = domain.bigEnd(0);
   for (amrex::MFIter mfi(field, false); mfi.isValid(); ++mfi) {
     auto const values = field[mfi].array();
-    amrex::ParallelFor(mfi.validbox(),
-                       [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-                         values(i, j, k, 0) = profile.Strength(i);
-                       });
+    amrex::ParallelFor(
+        mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+          int const distance = i - lo_x < width ? i - lo_x : hi_x - i;
+          if (distance < width) {
+            amrex::Real const position = amrex::Real(width - distance) / width;
+            values(i, j, k, 0) = maximum_strength * position * position;
+          } else {
+            values(i, j, k, 0) = 0.0;
+          }
+        });
   }
   amrex::Gpu::streamSynchronize();
 }
@@ -261,8 +233,7 @@ PrecomputedWaveSponge(TestMesh const& mesh, int sponge_width_cells,
   }
   auto field = std::make_shared<amrex::MultiFab>(
       layout.boxes, amrex::DistributionMapping(owners), 1, 0);
-  FillWaveSpongeField(
-      *field, WaveSpongeProfile(domain, sponge_width_cells, maximum_strength));
+  FillWaveSpongeField(*field, domain, sponge_width_cells, maximum_strength);
   return field;
 }
 
@@ -271,9 +242,8 @@ DenseWaveSponge(TestMesh const& mesh, int sponge_width_cells,
                 amrex::Real maximum_strength) {
   auto field = std::make_shared<amrex::MultiFab>(mesh.layout.boxes,
                                                  mesh.layout.mapping, 1, 0);
-  FillWaveSpongeField(*field,
-                      WaveSpongeProfile(mesh.geometry.Domain(),
-                                        sponge_width_cells, maximum_strength));
+  FillWaveSpongeField(*field, mesh.geometry.Domain(), sponge_width_cells,
+                      maximum_strength);
   return field;
 }
 
@@ -296,7 +266,7 @@ WaveAmplitudes ProbeWave(lbm3d::LBM3D const& solver, int x,
         if (i != x) {
           return {0.0, 0.0};
         }
-        auto const moments = physical.ReadMoments(arrays[box], i, j, k);
+        auto const moments = physical.ReadMoments(arrays[box], box, i, j, k);
         amrex::Real const density_change = moments.rho - 1.0;
         // rho*(u-U) is the linear acoustic momentum about the base flow U.
         amrex::Real const scaled_momentum =
@@ -394,16 +364,15 @@ int main(int argc, char* argv[]) {
         "cell sponge, positive pulse width and |background_ux|<=0.05.");
     CheckUniformSpongeMoments(mesh, {});
     CheckUniformSpongeMoments(mesh, {2.e-4, -1.e-4, 5.e-5});
-    lbm3d::LBM3D reference(
-        0.02,
-        LegacyWaveCase(mesh, PulseCase(sponge_width_cells, background_ux),
-                       {0.0, 0.0}),
-        mesh.geometry, mesh.layout);
-    lbm3d::LBM3D damped(
-        0.02,
-        LegacyWaveCase(mesh, PulseCase(sponge_width_cells, background_ux),
-                       {0.15, 0.3}),
-        mesh.geometry, mesh.layout);
+    lbm3d::LBM3D reference(0.02, PulseCase(background_ux), mesh.geometry,
+                           mesh.layout);
+    auto damped_case = PulseCase(background_ux);
+    damped_case.sponge_strength =
+        PrecomputedWaveSponge(mesh, sponge_width_cells, 0.3);
+    damped_case.sponge_reference =
+        lbm3d::SpongeReferenceState{1.0, {background_ux, 0.0, 0.0}};
+    lbm3d::LBM3D damped(0.02, std::move(damped_case), mesh.geometry,
+                        mesh.layout);
     reference.InitData();
     damped.InitData();
     for (int step = 0; step < 4; ++step) {
@@ -420,33 +389,20 @@ int main(int argc, char* argv[]) {
     std::array<std::unique_ptr<lbm3d::LBM3D>, 3> waves;
     for (int index = 0; index < 3; ++index) {
       amrex::Real const strength = wave_strengths[index];
-      waves[index] = std::make_unique<lbm3d::LBM3D>(
-          0.02,
-          LegacyWaveCase(mesh,
-                         OutgoingWaveCase(sponge_width_cells, pulse_width_cells,
-                                          background_ux),
-                         {strength, strength}),
-          mesh.geometry, mesh.layout);
+      auto wave_case = OutgoingWaveCase(pulse_width_cells, background_ux);
+      if (strength > 0.0) {
+        wave_case.sponge_strength =
+            PrecomputedWaveSponge(mesh, sponge_width_cells, strength);
+        wave_case.sponge_reference =
+            lbm3d::SpongeReferenceState{1.0, {background_ux, 0.0, 0.0}};
+      }
+      waves[index] = std::make_unique<lbm3d::LBM3D>(0.02, std::move(wave_case),
+                                                    mesh.geometry, mesh.layout);
     }
     for (auto& wave : waves) {
       wave->InitData();
     }
-    auto precomputed_case =
-        OutgoingWaveCase(sponge_width_cells, pulse_width_cells, background_ux);
-    precomputed_case.boundary.inlet_sponge_width_cells = 0;
-    precomputed_case.boundary.outlet_sponge_width_cells = 0;
-    precomputed_case.sponge_strength =
-        PrecomputedWaveSponge(mesh, sponge_width_cells, wave_strengths[1]);
-    precomputed_case.sponge_reference =
-        lbm3d::SpongeReferenceState{precomputed_case.boundary.outlet_density,
-                                    precomputed_case.boundary.inlet_velocity};
-    lbm3d::LBM3D precomputed(0.02, std::move(precomputed_case), mesh.geometry,
-                             mesh.layout);
-    precomputed.InitData();
-    auto dense_case =
-        OutgoingWaveCase(sponge_width_cells, pulse_width_cells, background_ux);
-    dense_case.boundary.inlet_sponge_width_cells = 0;
-    dense_case.boundary.outlet_sponge_width_cells = 0;
+    auto dense_case = OutgoingWaveCase(pulse_width_cells, background_ux);
     dense_case.sponge_strength =
         DenseWaveSponge(mesh, sponge_width_cells, wave_strengths[1]);
     dense_case.sponge_reference = lbm3d::SpongeReferenceState{
@@ -460,7 +416,6 @@ int main(int argc, char* argv[]) {
       samples[index][0] = ProbeWave(*waves[index], probe_x, background_ux);
       incident_max[index] = std::abs(samples[index][0].right);
     }
-    amrex::Long route_mismatches = 0;
     amrex::Long dense_mismatches = 0;
     // The two windows bracket passage at x=40 and the return from x=63 for
     // the tested background speeds. A narrow pulse excites more frequencies.
@@ -468,12 +423,10 @@ int main(int argc, char* argv[]) {
       for (auto& wave : waves) {
         wave->AdvanceOneStep();
       }
-      precomputed.AdvanceOneStep();
       dense.AdvanceOneStep();
       if (step == 1 || step == 2 || step == 10 || step == 109 ||
           step == reflected_end_step) {
-        route_mismatches += StoredMismatchCount(*waves[1], precomputed);
-        dense_mismatches += StoredMismatchCount(precomputed, dense);
+        dense_mismatches += StoredMismatchCount(*waves[1], dense);
       }
       if (step <= incident_end_step || step >= reflected_start_step) {
         for (int index = 0; index < 3; ++index) {
@@ -510,12 +463,6 @@ int main(int argc, char* argv[]) {
                    << " ratio0=" << reflection_ratio[0]
                    << " ratio015=" << reflection_ratio[1]
                    << " ratio03=" << reflection_ratio[2] << '\n';
-    amrex::Print() << "SPONGE_ROUTE_EQUIVALENCE steps=1,2,10,109,110"
-                   << " mismatched_populations=" << route_mismatches << '\n';
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        route_mismatches == 0,
-        "The precomputed sparse field and equivalent legacy x profile must "
-        "produce bitwise-identical finite AA distributions.");
     amrex::Print() << "SPONGE_DENSE_EQUIVALENCE steps=1,2,10,109,110"
                    << " mismatched_populations=" << dense_mismatches << '\n';
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

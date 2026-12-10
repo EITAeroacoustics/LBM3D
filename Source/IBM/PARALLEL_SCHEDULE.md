@@ -1,6 +1,6 @@
 # AA、固定局部加密与 Surfel 的并行步序
 
-本文描述 V13/V14/V15/V17 共用的最细层固定 Surfel 路径。网格和静态输运计划由前处理写入案例包；求解器按本次 `DistributionMapping` 重新确定格点与 AA 槽的 rank 所有者。运行中不重新分网格，也不允许 Surfel 支撑跨粗细界面。
+本文描述 V13/V15/V17 共用的最细层固定 Surfel 路径。网格和静态输运计划由前处理写入案例包；求解器按本次 `DistributionMapping` 重新确定格点与 AA 槽的 rank 所有者。运行中不重新分网格，也不允许 Surfel 支撑跨粗细界面。
 
 ## 一个 L0 步
 

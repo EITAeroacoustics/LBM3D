@@ -106,7 +106,7 @@ class ThreeGridStaticTest(unittest.TestCase):
                 self.assertEqual(case["cells_per_diameter"], int(name[1:]))
                 self.assertEqual(case["physical_sponge_width"], 24)
                 self.assertEqual(
-                    case["sponge_width_cells"],
+                    case["x_min_sponge_thickness_cells"],
                     sponge_cells(SPECS[name][1]),
                 )
                 self.assertEqual(

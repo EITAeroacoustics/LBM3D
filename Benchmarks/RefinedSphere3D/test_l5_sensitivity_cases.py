@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from T38_l4_surface_shell import read_layout  # noqa: E402
-from T34_sparse_sphere_bits import input_sponge_widths, manifest_geometry  # noqa: E402
+from T34_sparse_sphere_bits import input_sponge_thicknesses, manifest_geometry  # noqa: E402
 from generate_l5_sensitivity_cases import (  # noqa: E402
     BASE_PROB_LO,
     VARIANTS,
@@ -63,9 +63,9 @@ class L5SensitivityTest(unittest.TestCase):
         mesh, mesh_changes, mesh_factor, _ = variant("sphere_subdivisions_6", base)
         self.assertEqual(sponge, base)
         self.assertEqual(mesh, base)
-        self.assertEqual(sponge_changes, {"sphere.outlet_sponge_width_cells": "6"})
+        self.assertEqual(sponge_changes, {"sponge.x_max.thickness_cells": "6"})
         self.assertEqual(mesh_changes, {"sphere.subdivisions": "6"})
-        self.assertEqual(sponge_factor["kind"], "outlet_sponge_width")
+        self.assertEqual(sponge_factor["kind"], "outlet_sponge_thickness")
         self.assertEqual(mesh_factor["kind"], "sphere_tessellation")
 
     @unittest.skipUnless(
@@ -129,10 +129,10 @@ class L5SensitivityTest(unittest.TestCase):
                 )
                 if name == "outlet_sponge_6":
                     self.assertEqual(
-                        input_sponge_widths((case / "inputs").read_text()), (12, 6)
+                        input_sponge_thicknesses((case / "inputs").read_text()), (12, 6)
                     )
                     self.assertEqual(
-                        report["package_version_requested"], "LBM3D_CASE_V14"
+                        report["package_version_requested"], "LBM3D_CASE_V17"
                     )
                 if name == "sphere_subdivisions_6":
                     self.assertEqual(settings["sphere.subdivisions"], "6")

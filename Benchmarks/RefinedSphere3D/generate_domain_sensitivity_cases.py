@@ -84,6 +84,7 @@ def write_case(
         ("sphere.center_z", str(center[2])),
     ):
         source = replace_setting(source, name, value)
+    source += "sponge.x_min.thickness_cells = 12\nsponge.x_max.thickness_cells = 12\n"
     input_path = output / "inputs"
     input_path.write_text(source)
     report = {
@@ -99,7 +100,8 @@ def write_case(
         "sphere_subdivisions": 5,
         "speed": 0.1,
         "wake_perturbation_amplitude": 0.01,
-        "sponge_width_cells": 12,
+        "x_min_sponge_thickness_cells": 12,
+        "x_max_sponge_thickness_cells": 12,
         "periodic": [0, 1, 1],
         "coarse_width": COARSE_WIDTH,
         "level_cells": level_cells,
@@ -110,7 +112,7 @@ def write_case(
         "downstream_diameters": (prob_hi[0] - center[0]) / 12,
         "lateral_period_diameters": (prob_hi[1] - prob_lo[1]) / 12,
     }
-    report["package_version"] = "LBM3D_CASE_V13"
+    report["package_version"] = "LBM3D_CASE_V17"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 

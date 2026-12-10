@@ -127,7 +127,7 @@ amrex::Real ProbeDensity(lbm3d::LBM3D const& solver, int position,
                            int k) noexcept -> amrex::GpuTuple<amrex::Real> {
         return {(!three_dimensional || i == position) && j == position &&
                         k == position
-                    ? physical.ReadMoments(arrays[box], i, j, k).rho - 1.0
+                    ? physical.ReadMoments(arrays[box], box, i, j, k).rho - 1.0
                     : 0.0};
       });
   amrex::ParallelDescriptor::ReduceRealSum(density);

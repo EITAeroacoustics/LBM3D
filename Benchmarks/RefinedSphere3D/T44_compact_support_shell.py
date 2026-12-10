@@ -144,17 +144,19 @@ def check_reviewed_physics(values: dict[str, str], header: list[str]) -> None:
         or values.get("sphere.inlet_outlet") != "1"
         or velocity != (0.1, 0.0, 0.0)
         or float(values.get("sphere.outlet_density", "1")) != 1.0
-        or int(values["sphere.sponge_width_cells"]) != 12
+        or int(values["sponge.x_min.thickness_cells"]) != 12
+        or int(values["sponge.x_max.thickness_cells"]) != 12
         or float(values["sphere.wake_perturbation_amplitude"]) != 0.01
     ):
         raise ValueError("Support source is not the reviewed D96 Re=250 sphere case")
     if (
-        len(header) < 7
+        len(header) < 10
         or tuple(map(int, header[2].split())) != (2, 3, 0, 0, 0, 0)
         or tuple(map(float, header[3].split())) != (0.0, 0.0, 0.0)
         or tuple(map(float, header[4].split())) != (1.0, *velocity, 1.0)
-        or int(header[5]) != 12
-        or tuple(map(float, header[6].split())) != EXPECTED_DOMAIN
+        or tuple(map(int, header[5].split())) != (0, 0)
+        or tuple(map(int, header[6].split())) != (1, 2)
+        or tuple(map(float, header[9].split())) != EXPECTED_DOMAIN
     ):
         raise ValueError("Completed Header differs from reviewed sphere boundaries")
 
@@ -181,10 +183,10 @@ def source_case(
     package: Path,
 ) -> tuple[Path, Path, int, float, list[list[Box]], dict[str, list[Path]]]:
     package = package.resolve(strict=True)
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V13":
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V17":
         raise ValueError("Support source must be a completed V13 package")
     header = (package / "Header").read_text().splitlines()
-    if header[:2] != ["LBM3D_CASE_V13", "dimensionless"]:
+    if header[:2] != ["LBM3D_CASE_V17", "dimensionless"]:
         raise ValueError("Completed package Header is not V13")
     inputs = package.parent / "inputs"
     values = input_settings(inputs)

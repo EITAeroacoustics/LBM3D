@@ -77,11 +77,6 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "Open-boundary inlet velocity and outlet density must be finite, with "
         "|u|<0.3 and rho>0.");
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_boundary.inlet_sponge_width_cells == 0 &&
-          m_boundary.outlet_sponge_width_cells == 0,
-      "LBM3D core accepts a precomputed CaseDefinition.sponge_strength; "
-      "convert legacy sponge widths before constructing the solver.");
   if (m_sponge_strength) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->boxArray().ixType().cellCentered(),
@@ -101,11 +96,9 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
     auto const& reference = *case_definition.sponge_reference;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(reference.density) && reference.density > 0.0 &&
-            std::isfinite(reference.velocity[0]) &&
-            std::isfinite(reference.velocity[1]) &&
-            std::isfinite(reference.velocity[2]),
+            PrescribedVelocityValid(reference.velocity),
         "CaseDefinition.sponge_reference needs positive finite density and "
-        "finite velocity components.");
+        "finite lattice speed below 0.3.");
     m_equilibrium_sponge.reference_density = reference.density;
     m_equilibrium_sponge.reference_ux = reference.velocity[0];
     m_equilibrium_sponge.reference_uy = reference.velocity[1];
@@ -167,9 +160,23 @@ PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
 }
 
 PhysicalPopulationReader LBM3D::CurrentPhysicalReader() const {
-  return {m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
-          m_cz_device.data(),      m_opposite,         (m_step % 2) != 0,
-          m_force_impulse};
+  return {m_weights_device.data(),
+          m_cx_device.data(),
+          m_cy_device.data(),
+          m_cz_device.data(),
+          m_opposite,
+          (m_step % 2) != 0,
+          m_force_impulse,
+          CurrentSpongeForceMask()};
+}
+
+SpongeForceMask LBM3D::CurrentSpongeForceMask() const {
+  if (!m_has_body_force || !m_sponge_strength) {
+    return {};
+  }
+  return {m_sponge_strength->const_arrays(),
+          m_aa_plan->force_mask_offsets.data(),
+          m_aa_plan->force_mask_patches.data()};
 }
 
 Real LBM3D::TotalMass() const {

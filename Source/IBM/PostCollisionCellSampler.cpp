@@ -24,9 +24,9 @@ void LaunchCells(Arrays const& arrays, PhysicalPopulationReader const& physical,
                  int count) {
   amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
     auto const& cell = cells[index];
-    physical.ReadPostCollisionCell<Forced>(arrays[local_boxes[index]], cell[0],
-                                           cell[1], cell[2], tau,
-                                           values[index].populations);
+    physical.ReadPostCollisionCell<Forced>(
+        arrays[local_boxes[index]], local_boxes[index], cell[0], cell[1],
+        cell[2], tau, values[index].populations);
   });
 }
 

@@ -123,11 +123,11 @@ def load_case(name: str, entry: dict, reynolds: int) -> dict:
             "speed": manifest["speed"],
             "wake_perturbation_amplitude": manifest["wake_perturbation_amplitude"],
             "periodic": manifest["periodic"],
-            "inlet_sponge_width": (
-                manifest["coarse_width"] * manifest["inlet_sponge_width_cells"]
+            "x_min_sponge_thickness": (
+                manifest["coarse_width"] * manifest["x_min_sponge_thickness_cells"]
             ),
-            "outlet_sponge_width": (
-                manifest["coarse_width"] * manifest["outlet_sponge_width_cells"]
+            "x_max_sponge_thickness": (
+                manifest["coarse_width"] * manifest["x_max_sponge_thickness_cells"]
             ),
         },
         "solver_sha256": t35["evidence"]["solver_sha256"],

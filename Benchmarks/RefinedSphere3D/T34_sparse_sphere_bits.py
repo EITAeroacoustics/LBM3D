@@ -28,7 +28,6 @@ RANKS = (1, 2, 4)
 POPULATION_BYTES = 4
 REFLECTED_VERSIONS = (
     "LBM3D_CASE_V13",
-    "LBM3D_CASE_V14",
     "LBM3D_CASE_V15",
     "LBM3D_CASE_V17",
 )
@@ -96,7 +95,7 @@ def reviewed_small_sphere_geometry(text: str, sparse_sponge: bool = False) -> bo
         and input_values(text, "sphere.subdivisions", int) == (2,)
         and input_values(text, "sphere.ux", float) == (0.02,)
         and input_values(text, "sphere.inlet_outlet", int) == (1,)
-        and input_sponge_widths(text) == ((0, 0) if sparse_sponge else (2, 2))
+        and input_sponge_thicknesses(text) == ((4, 0) if sparse_sponge else (0, 0))
         and input_values(text, "refinement.n_levels", int) == (4,)
         and input_values(text, "amr.max_grid_size", int) == (32,)
         and input_values(text, "amr.blocking_factor", int) == (2,)
@@ -110,11 +109,10 @@ def input_values(text: str, name: str, cast: type) -> tuple:
     )
 
 
-def input_sponge_widths(text: str) -> tuple[int, int]:
-    shared = input_values(text, "sphere.sponge_width_cells", int)
-    inlet = input_values(text, "sphere.inlet_sponge_width_cells", int)
-    outlet = input_values(text, "sphere.outlet_sponge_width_cells", int)
-    return (inlet or shared or (0,))[0], (outlet or shared or (0,))[0]
+def input_sponge_thicknesses(text: str) -> tuple[int, int]:
+    inlet = input_values(text, "sponge.x_min.thickness_cells", int)
+    outlet = input_values(text, "sponge.x_max.thickness_cells", int)
+    return (inlet or (0,))[0], (outlet or (0,))[0]
 
 
 def manifest_geometry(
@@ -144,14 +142,10 @@ def manifest_geometry(
         or speed != manifest["speed"]
         or input_values(text, "sphere.subdivisions", int)
         != (manifest["sphere_subdivisions"],)
-        or input_sponge_widths(text)
+        or input_sponge_thicknesses(text)
         != (
-            manifest.get(
-                "inlet_sponge_width_cells", manifest.get("sponge_width_cells")
-            ),
-            manifest.get(
-                "outlet_sponge_width_cells", manifest.get("sponge_width_cells")
-            ),
+            manifest.get("x_min_sponge_thickness_cells", 0),
+            manifest.get("x_max_sponge_thickness_cells", 0),
         )
         or input_values(text, "geometry.is_periodic", int)
         != tuple(manifest["periodic"])
@@ -211,7 +205,7 @@ def main() -> None:
     package = input_path(input_text, "package.path", inputs)
     layout = input_path(input_text, "refinement.layout_file", inputs)
     version = (package / "Complete").read_text().strip()
-    ledger_available = version in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
+    ledger_available = version == "LBM3D_CASE_V13"
     case_manifest = (
         args.case_manifest.resolve(strict=True)
         if args.case_manifest is not None
@@ -232,9 +226,9 @@ def main() -> None:
         )
         or (
             version == "LBM3D_CASE_V17"
+            and case_manifest is None
             and (
-                input_sponge_widths(input_text) != (0, 0)
-                or input_values(input_text, "sponge.x_min.thickness_cells", int) != (4,)
+                input_values(input_text, "sponge.x_min.thickness_cells", int) != (4,)
                 or input_values(input_text, "sponge.x_min.maximum_strength", float)
                 != (0.15,)
                 or input_values(input_text, "sponge.y_min.thickness_cells", int) != (4,)

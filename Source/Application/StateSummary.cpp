@@ -67,10 +67,12 @@ FieldHash(amrex::Real value, int i, int j, int k, int comp) noexcept {
 
 template <bool Macro>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-SummaryValue(amrex::Array4<Population const> const& stored, int i, int j, int k,
-             int component, PhysicalPopulationReader physical) noexcept {
+SummaryValue(amrex::Array4<Population const> const& stored, int box, int i,
+             int j, int k, int component,
+             PhysicalPopulationReader physical) noexcept {
   if constexpr (Macro) {
-    return MomentComponent(physical.ReadMoments(stored, i, j, k), component);
+    return MomentComponent(physical.ReadMoments(stored, box, i, j, k),
+                           component);
   } else {
     return physical.Read(stored, i, j, k, component);
   }
@@ -93,7 +95,7 @@ void PrintSummary(lbm3d::DistributionFab const& field, int component,
           -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
                              unsigned long long, unsigned long long> {
         amrex::Real const value =
-            SummaryValue<Macro>(arrays[box], i, j, k, component, physical);
+            SummaryValue<Macro>(arrays[box], box, i, j, k, component, physical);
         auto const hash = FieldHash(value, i, j, k, output_comp);
         return {value, value * value,        value,
                 value, hash & 0xffffffffULL, hash >> 32};

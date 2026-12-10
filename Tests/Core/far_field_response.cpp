@@ -126,8 +126,9 @@ amrex::Real ProbeDensityChange(lbm3d::LBM3D const& solver, int y) {
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> amrex::GpuTuple<amrex::Real> {
-        return {j == y ? physical.ReadMoments(arrays[box], i, j, k).rho - 1.0
-                       : 0.0};
+        return {j == y
+                    ? physical.ReadMoments(arrays[box], box, i, j, k).rho - 1.0
+                    : 0.0};
       });
   amrex::ParallelDescriptor::ReduceRealSum(density_change);
   auto const domain = solver.DomainGeometry().Domain();

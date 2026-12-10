@@ -158,7 +158,7 @@ WaveMode ProbeMode(lbm3d::LBM3D const& solver, int transverse_mode,
         if (i != probe_x) {
           return {0.0, 0.0, 0.0, 0.0};
         }
-        auto const macro = physical.ReadMoments(arrays[box], i, j, k);
+        auto const macro = physical.ReadMoments(arrays[box], box, i, j, k);
         amrex::Real const density_change = macro.rho - 1.0;
         amrex::Real const x_momentum =
             macro.rho * macro.ux / (sound_speed * direction_x);

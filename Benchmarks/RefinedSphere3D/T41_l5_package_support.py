@@ -227,7 +227,7 @@ def audit(
     manifest = json.loads(manifest_path.read_text())
     version = (package / "Complete").read_text().strip()
     if (
-        version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V14")
+        version != "LBM3D_CASE_V17"
         or values.get("case.kind") != "sphere_static"
         or values.get("refinement.n_levels") != str(LEVEL_COUNT)
         or values.get("sphere.inlet_outlet") != "1"
@@ -274,28 +274,22 @@ def audit(
         float(values.get(f"sphere.u{axis}", "0")) for axis in "xyz"
     )
     expected_outlet_density = float(values.get("sphere.outlet_density", "1"))
-    shared_sponge_width = values.get("sphere.sponge_width_cells", "0")
-    inlet_sponge_width = int(
-        values.get("sphere.inlet_sponge_width_cells", shared_sponge_width)
-    )
-    outlet_sponge_width = int(
-        values.get("sphere.outlet_sponge_width_cells", shared_sponge_width)
-    )
-    expected_header_widths = (
-        (inlet_sponge_width, outlet_sponge_width)
-        if version == "LBM3D_CASE_V14"
-        else (inlet_sponge_width,)
-    )
+    inlet_sponge_thickness = int(values.get("sponge.x_min.thickness_cells", "0"))
+    outlet_sponge_thickness = int(values.get("sponge.x_max.thickness_cells", "0"))
+    region_count = int(header[6].split()[1])
+    geometry_line = 7 + region_count
     if (
-        len(header) < 10
+        len(header) < geometry_line + 1
         or header[:2] != [version, "dimensionless"]
         or tuple(map(int, header[2].split())) != (2, 3, 0, 0, 0, 0)
         or tuple(map(float, header[3].split())) != (0.0, 0.0, 0.0)
         or tuple(map(float, header[4].split()))
         != (1.0, *expected_velocity, expected_outlet_density)
-        or tuple(map(int, header[5].split())) != expected_header_widths
-        or (version == "LBM3D_CASE_V13" and inlet_sponge_width != outlet_sponge_width)
-        or tuple(map(float, header[6].split()))
+        or tuple(map(int, header[5].split())) != (0, 0)
+        or tuple(map(int, header[6].split())) != (1, 2)
+        or inlet_sponge_thickness <= 0
+        or outlet_sponge_thickness <= 0
+        or tuple(map(float, header[geometry_line].split()))
         != tuple(value for pair in zip(prob_lo, prob_hi) for value in pair)
         or header[-2:] != [str(FINEST_LEVEL), "1"]
     ):

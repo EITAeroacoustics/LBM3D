@@ -77,6 +77,11 @@ int main(int argc, char* argv[]) {
       sponge_case.sponge_strength = std::move(coefficients);
       sponge_case.sponge_reference =
           lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
+      bool invalid_reference_speed = false;
+      test_pp.query("invalid_reference_speed", invalid_reference_speed);
+      if (invalid_reference_speed) {
+        sponge_case.sponge_reference->velocity[0] = 0.31;
+      }
     }
 
     lbm3d::Driver plain(parameters, UniformCase(), geometry,

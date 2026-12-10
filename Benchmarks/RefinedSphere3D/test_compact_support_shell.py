@@ -30,16 +30,20 @@ class CompactSupportShellTest(unittest.TestCase):
             "geometry.is_periodic": "0 1 1",
             "sphere.inlet_outlet": "1",
             "sphere.ux": "0.1",
-            "sphere.sponge_width_cells": "12",
+            "sponge.x_min.thickness_cells": "12",
+            "sponge.x_max.thickness_cells": "12",
             "sphere.wake_perturbation_amplitude": "0.01",
         }
         header = [
-            "LBM3D_CASE_V13",
+            "LBM3D_CASE_V17",
             "dimensionless",
             "2 3 0 0 0 0",
             "0 0 0",
             "1 0.1 0 0 1",
-            "12",
+            "0 0",
+            "1 2",
+            "((0,0,0) (11,95,95) (0,0,0)) 0 0 0.15",
+            "((180,0,0) (191,95,95) (0,0,0)) 0 1 0.15",
             "0 384 0 192 0 192",
         ]
         check_reviewed_physics(values, header)
@@ -49,7 +53,7 @@ class CompactSupportShellTest(unittest.TestCase):
             ("sphere.ux", "0.2"),
             ("sphere.uy", "0.01"),
             ("sphere.outlet_density", "1.01"),
-            ("sphere.sponge_width_cells", "10"),
+            ("sponge.x_min.thickness_cells", "10"),
             ("sphere.wake_perturbation_amplitude", "0.02"),
         ):
             with self.subTest(input=key):
@@ -59,8 +63,9 @@ class CompactSupportShellTest(unittest.TestCase):
             (2, "0 3 0 0 0 0"),
             (3, "0.01 0 0"),
             (4, "1 0.2 0 0 1"),
-            (5, "10"),
-            (6, "0 380 0 192 0 192"),
+            (5, "1 0"),
+            (6, "1 1"),
+            (9, "0 380 0 192 0 192"),
         ):
             with self.subTest(header_line=line):
                 changed = header.copy()

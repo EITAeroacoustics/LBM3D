@@ -58,7 +58,6 @@ def write_inputs(
         f"sphere.center_z = {center[2]}\n"
         "sphere.ux = 0.02\n"
         "sphere.inlet_outlet = 1\n"
-        "sphere.sponge_width_cells = 2\n"
         f"package.path = {package}\n"
         "amrex.the_arena_init_size = 0\n"
     )

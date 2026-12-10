@@ -19,8 +19,9 @@ class InitialStateWriter;
 // One-shot host callback supplies the initial macro state to the writer.
 using InitialCondition = std::function<void(InitialStateWriter&)>;
 
-// Common equilibrium state for every cell in a sponge field. It is separate
-// from the boundary conditions because the sponge is a volume source.
+// Common equilibrium state for every cell in a sponge field. Density must be
+// positive and prescribed lattice speed below 0.3. It is separate from the
+// boundary conditions because the sponge is a volume source.
 struct SpongeReferenceState {
   amrex::Real density;
   std::array<amrex::Real, 3> velocity;

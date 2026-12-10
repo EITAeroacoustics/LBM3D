@@ -76,12 +76,12 @@ def run_case(
     )
     lines = log.read_text().splitlines()
     wave = fields(next(line for line in lines if line.startswith("SPONGE_WAVE ")))
-    route = fields(
-        next(line for line in lines if line.startswith("SPONGE_ROUTE_EQUIVALENCE "))
+    dense = fields(
+        next(line for line in lines if line.startswith("SPONGE_DENSE_EQUIVALENCE "))
     )
-    route_mismatches = int(route["mismatched_populations"])
-    if route_mismatches != 0:
-        raise ValueError(f"Legacy and sparse sponge routes differ in {name}")
+    dense_mismatches = int(dense["mismatched_populations"])
+    if dense_mismatches != 0:
+        raise ValueError(f"Sparse and dense sponge fields differ in {name}")
     ratios = [float(wave[key]) for key in ("ratio0", "ratio015", "ratio03")]
     if not all(math.isfinite(value) for value in ratios):
         raise ValueError(f"Nonfinite reflection measurement in {name}")
@@ -116,7 +116,7 @@ def run_case(
         "reflected_steps": wave["reflected_steps"],
         "strengths": [float(value) for value in wave["strengths"].split(",")],
         "peak_reflection_ratio_by_strength": ratios,
-        "route_mismatches": route_mismatches,
+        "dense_mismatches": dense_mismatches,
         "supported_frequency_bins": supported,
         "log_sha256": sha256(log),
     }

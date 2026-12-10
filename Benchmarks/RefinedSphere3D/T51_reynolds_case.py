@@ -24,9 +24,8 @@ MANIFEST_KEYS = (
     "sphere_diameter",
     "sphere_subdivisions",
     "speed",
-    "sponge_width_cells",
-    "inlet_sponge_width_cells",
-    "outlet_sponge_width_cells",
+    "x_min_sponge_thickness_cells",
+    "x_max_sponge_thickness_cells",
     "periodic",
     "coarse_width",
     "finest_cell_width",
@@ -52,7 +51,7 @@ def prepare(source: Path, output: Path, reynolds: int) -> dict:
         source_manifest["reynolds"] != 250
         or abs(viscosity - 0.0048) > 1.0e-15
         or source_manifest["wake_perturbation_amplitude"] != 0.01
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V13"
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V17"
     ):
         raise ValueError("Source must be a completed V13 Re=250 L5 grid case")
 

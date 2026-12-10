@@ -100,7 +100,8 @@ def check_source_inputs(package: Path) -> tuple[dict[str, str], str]:
         "sphere.center_z": "96",
         "sphere.ux": "0.1",
         "sphere.inlet_outlet": "1",
-        "sphere.sponge_width_cells": "12",
+        "sponge.x_min.thickness_cells": "12",
+        "sponge.x_max.thickness_cells": "12",
         "sphere.wake_perturbation_amplitude": "0.01",
     }
     if any(inputs.get(key) != value for key, value in expected_inputs.items()):
@@ -112,21 +113,22 @@ def check_source_inputs(package: Path) -> tuple[dict[str, str], str]:
 
 def check_support_case(package: Path) -> dict[str, str]:
     if not (package / "Complete").is_file():
-        raise ValueError("Exact support requires a complete V13 package")
+        raise ValueError("Exact support requires a complete V17 package")
     inputs, input_hash = check_source_inputs(package)
     header_path = package / "Header"
     header = header_path.read_text().splitlines()
     if (
         len(header) < 10
-        or header[:2] != ["LBM3D_CASE_V13", "dimensionless"]
+        or header[:2] != ["LBM3D_CASE_V17", "dimensionless"]
         or list(map(int, header[2].split())) != [2, 3, 0, 0, 0, 0]
         or list(map(float, header[3].split())) != [0.0, 0.0, 0.0]
         or list(map(float, header[4].split())) != [1.0, 0.1, 0.0, 0.0, 1.0]
-        or int(header[5]) != 12
-        or list(map(float, header[6].split())) != [0.0, 384.0, 0.0, 192.0, 0.0, 192.0]
+        or list(map(int, header[5].split())) != [0, 0]
+        or list(map(int, header[6].split())) != [1, 2]
+        or list(map(float, header[9].split())) != [0.0, 384.0, 0.0, 192.0, 0.0, 192.0]
         or header[-2:] != ["4", "1"]
     ):
-        raise ValueError("Support package Header is not the five-level V13 sphere case")
+        raise ValueError("Support package Header is not the five-level V17 sphere case")
     levels = read_layout(Path(inputs["refinement.layout_file"]).resolve(strict=True), 5)
     for level, boxes in enumerate(levels):
         exact_surfel_paths(package, level, len(boxes))

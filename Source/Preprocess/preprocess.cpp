@@ -98,7 +98,7 @@ ReadSpongeDefinition(amrex::Box const& domain,
           std::string(1, "xyz"[axis]) + (side == 0 ? "_min" : "_max");
       amrex::ParmParse face_pp("sponge." + face);
       int thickness = 0;
-      amrex::Real maximum_strength = 0.5;
+      amrex::Real maximum_strength = 0.15;
       face_pp.query("thickness_cells", thickness);
       face_pp.query("maximum_strength", maximum_strength);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -141,9 +141,7 @@ ReadSpongeDefinition(amrex::Box const& domain,
 
 void ValidateSurfaceInsideFinestPatch(
     std::vector<lbm3d::preprocess::SurfaceTriangle> const& triangles,
-    amrex::Geometry const& fine_geometry, amrex::Box const& fine_patch,
-    amrex::Geometry const& coarse_geometry,
-    lbm3d::BoundaryConditions const& boundary) {
+    amrex::Geometry const& fine_geometry, amrex::Box const& fine_patch) {
   std::array<double, 3> patch_lower;
   std::array<double, 3> patch_upper;
   for (int d = 0; d < 3; ++d) {
@@ -156,14 +154,6 @@ void ValidateSurfaceInsideFinestPatch(
         (fine_patch.bigEnd(d) - fine_geometry.Domain().smallEnd(d) - 1) *
             fine_geometry.CellSize(d);
   }
-  double const inlet_width = (boundary.inlet_sponge_width_cells > 0
-                                  ? boundary.inlet_sponge_width_cells + 1
-                                  : 0) *
-                             coarse_geometry.CellSize(0);
-  double const outlet_width = (boundary.outlet_sponge_width_cells > 0
-                                   ? boundary.outlet_sponge_width_cells + 1
-                                   : 0) *
-                              coarse_geometry.CellSize(0);
   for (auto const& triangle : triangles) {
     for (auto const& vertex : triangle.geometry.vertices) {
       for (int d = 0; d < 3; ++d) {
@@ -171,13 +161,6 @@ void ValidateSurfaceInsideFinestPatch(
             vertex[d] > patch_lower[d] && vertex[d] < patch_upper[d],
             "Surfel surface needs two finest-level cells before every "
             "refined-patch edge.");
-      }
-      if (inlet_width > 0.0 || outlet_width > 0.0) {
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            vertex[0] > coarse_geometry.ProbLo(0) + inlet_width &&
-                vertex[0] < coarse_geometry.ProbHi(0) - outlet_width,
-            "Surfel surface must stay outside the level-0 open-boundary "
-            "sponge layers.");
       }
     }
   }
@@ -301,8 +284,7 @@ int main(int argc, char* argv[]) {
           }
           if (!sparse_layout) {
             ValidateSurfaceInsideFinestPatch(
-                surface->Triangles(), level_geometry, boxes.minimalBox(),
-                grid.Geom(0), preprocess_case.boundary);
+                surface->Triangles(), level_geometry, boxes.minimalBox());
           }
           return lbm3d::preprocess::BuildConvexSurfelBoxData(
               boxes, mapping, level_geometry, *surface, geometry_workers,
@@ -317,9 +299,7 @@ int main(int argc, char* argv[]) {
                               amrex::DistributionMapping const& mapping) {
           lbm3d::preprocess::WriteConvexReflectedTransportBoxes(
               package_directory, level, boxes, mapping, level_geometry,
-              grid.Geom(0), preprocess_case.boundary.inlet_sponge_width_cells,
-              preprocess_case.boundary.outlet_sponge_width_cells, *surface,
-              geometry_workers, surfel_tolerances);
+              *surface, geometry_workers, surfel_tolerances);
         };
       }
       lbm3d::WriteRefinedCasePackage(
@@ -331,7 +311,6 @@ int main(int argc, char* argv[]) {
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
           fill_surfels, sparse_layout, write_transport,
-          preprocess_case.write_split_sponge_widths,
           static_cast<unsigned>(surfel_write_threads), sponge);
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);

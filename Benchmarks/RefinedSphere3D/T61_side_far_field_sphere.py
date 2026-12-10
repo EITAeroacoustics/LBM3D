@@ -58,7 +58,6 @@ def main() -> None:
         "sphere.ux = 0.02\n"
         "sphere.inlet_outlet = 1\n"
         "sphere.side_far_field = 1\n"
-        f"sphere.sponge_width_cells = {0 if args.sparse_sponge else 2}\n"
         f"{sponge_input}"
         "package.reflected_transport = 1\n"
         f"package.path = {package}\n"

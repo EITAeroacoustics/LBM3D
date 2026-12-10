@@ -4,6 +4,8 @@
 #include <AMReX_Box.H>
 #include <AMReX_GpuContainers.H>
 
+#include "SpongeForceMask.H"
+
 #include <array>
 #include <vector>
 
@@ -33,6 +35,8 @@ struct LocalSpongePatch {
 struct AAWorkPlan {
   // Validated once at initialization; both AA planning paths reuse it.
   std::vector<std::vector<LocalSpongePatch>> sponge_patches;
+  amrex::Gpu::DeviceVector<int> force_mask_offsets;
+  amrex::Gpu::DeviceVector<SpongeForcePatch> force_mask_patches;
   amrex::Gpu::DeviceVector<AACellGroup> all_cells;
   amrex::Gpu::DeviceVector<AACellGroup> all_sponge_cells;
   bool all_cells_built = false;

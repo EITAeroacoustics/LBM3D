@@ -100,14 +100,6 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("side_far_field", side_far_field);
   double outlet_density = 1.0;
   sphere_pp.query("outlet_density", outlet_density);
-  int sponge_width_cells = 0;
-  sphere_pp.query("sponge_width_cells", sponge_width_cells);
-  int inlet_sponge_width_cells = sponge_width_cells;
-  int outlet_sponge_width_cells = sponge_width_cells;
-  bool const inlet_width_given =
-      sphere_pp.query("inlet_sponge_width_cells", inlet_sponge_width_cells);
-  bool const outlet_width_given =
-      sphere_pp.query("outlet_sponge_width_cells", outlet_sponge_width_cells);
   std::array<double, 3> requested_center{};
   std::array<bool, 3> center_given{};
   center_given[0] = sphere_pp.query("center_x", requested_center[0]);
@@ -122,11 +114,6 @@ lbm3d::PreprocessCase MakePreprocessCase() {
       "perturbation amplitude must be nonnegative.");
 
   lbm3d::PreprocessCase preprocess_case;
-  preprocess_case.boundary.inlet_sponge_width_cells = inlet_sponge_width_cells;
-  preprocess_case.boundary.outlet_sponge_width_cells =
-      outlet_sponge_width_cells;
-  preprocess_case.write_split_sponge_widths =
-      inlet_width_given || outlet_width_given;
   if (inlet_outlet) {
     preprocess_case.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     preprocess_case.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
@@ -181,8 +168,7 @@ lbm3d::PreprocessCase MakePreprocessCase() {
     });
   };
   preprocess_case.surface_triangles = [radius, subdivisions, requested_center,
-                                       center_given, inlet_sponge_width_cells,
-                                       outlet_sponge_width_cells](
+                                       center_given](
                                           amrex::Geometry const& geometry) {
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
@@ -194,18 +180,6 @@ lbm3d::PreprocessCase MakePreprocessCase() {
               center[d] - radius > geometry.ProbLo(d) + geometry.CellSize(d) &&
               center[d] + radius < geometry.ProbHi(d) - geometry.CellSize(d),
           "Sphere must be at least one cell from the domain boundary.");
-    }
-    if (inlet_sponge_width_cells > 0 || outlet_sponge_width_cells > 0) {
-      double const inlet_layer =
-          (inlet_sponge_width_cells > 0 ? inlet_sponge_width_cells + 1 : 0) *
-          geometry.CellSize(0);
-      double const outlet_layer =
-          (outlet_sponge_width_cells > 0 ? outlet_sponge_width_cells + 1 : 0) *
-          geometry.CellSize(0);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          center[0] - radius > geometry.ProbLo(0) + inlet_layer &&
-              center[0] + radius < geometry.ProbHi(0) - outlet_layer,
-          "Sphere must lie outside both x-boundary sponge layers.");
     }
     return SphereMesh(center, radius, subdivisions);
   };

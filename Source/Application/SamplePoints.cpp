@@ -286,8 +286,8 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
       auto const& distribution = solver.DistributionState();
       auto const physical = solver.MakePhysicalPopulationReader();
       for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-        BoxBatch const batch =
-            batches[level][distribution.localindex(mfi.index())];
+        int const local_box = distribution.localindex(mfi.index());
+        BoxBatch const batch = batches[level][local_box];
         if (batch.count == 0) {
           continue;
         }
@@ -296,8 +296,8 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
             batch.count, [=] AMREX_GPU_DEVICE(int index) noexcept {
               int const position = batch.first + index;
               auto const& cell = cells[position];
-              auto const macro =
-                  physical.ReadMoments(field, cell.i, cell.j, cell.k);
+              auto const macro = physical.ReadMoments(field, local_box, cell.i,
+                                                      cell.j, cell.k);
               values[4 * position] = macro.rho;
               values[4 * position + 1] = macro.ux;
               values[4 * position + 2] = macro.uy;

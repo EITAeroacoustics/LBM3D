@@ -70,6 +70,15 @@ if (TARGET LBM3D::solver)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid_sponge.cmake)
         set_tests_properties(installed_solver_nodal_sponge_rejected
             PROPERTIES TIMEOUT 30)
+        add_test(NAME installed_solver_fast_sponge_reference_rejected
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_MPIEXEC=${LBM3D_TEST_MPIEXEC}
+                -DTEST_BINARY=$<TARGET_FILE:lbm3d_package_sponge_consumer>
+                -DTEST_OPTION=test.invalid_reference_speed=1
+                "-DEXPECTED_ERROR=CaseDefinition.sponge_reference needs positive finite density and finite lattice speed below 0.3"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid_sponge.cmake)
+        set_tests_properties(installed_solver_fast_sponge_reference_rejected
+            PROPERTIES TIMEOUT 30)
     endif ()
     add_test(NAME installed_hierarchy_rest_state
         COMMAND lbm3d_package_hierarchy_consumer)

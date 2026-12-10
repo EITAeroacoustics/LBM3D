@@ -279,48 +279,16 @@ void UnpackFragments(
   }
 }
 
-void CheckOutsideSponge(CellIndex const& cell,
-                        amrex::Geometry const& fine_geometry,
-                        amrex::Geometry const& coarse_geometry,
-                        int inlet_sponge_width_cells,
-                        int outlet_sponge_width_cells) {
-  if (inlet_sponge_width_cells == 0 && outlet_sponge_width_cells == 0) {
-    return;
-  }
-  double const lower =
-      coarse_geometry.ProbLo(0) +
-      (inlet_sponge_width_cells > 0 ? inlet_sponge_width_cells + 1 : 0) *
-          coarse_geometry.CellSize(0);
-  double const upper =
-      coarse_geometry.ProbHi(0) -
-      (outlet_sponge_width_cells > 0 ? outlet_sponge_width_cells + 1 : 0) *
-          coarse_geometry.CellSize(0);
-  double const cell_lower =
-      fine_geometry.ProbLo(0) + cell[0] * fine_geometry.CellSize(0);
-  double const cell_upper = cell_lower + fine_geometry.CellSize(0);
-  if (cell_lower < lower || cell_upper > upper) {
-    throw std::runtime_error(
-        "Reflected source/gradient cell " + std::to_string(cell[0]) + "," +
-        std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
-        " overlaps x-open sponge or its one-cell guard.");
-  }
-}
-
 } // namespace
 
 void WriteConvexReflectedTransportBoxes(
     std::string const& directory, int level,
     amrex::BoxArray const& finest_boxes,
     amrex::DistributionMapping const& finest_mapping,
-    amrex::Geometry const& geometry, amrex::Geometry const& coarse_geometry,
-    int inlet_sponge_width_cells, int outlet_sponge_width_cells,
-    ClosedSurface const& surface, unsigned geometry_workers,
-    SurfelTolerances const& tolerances) {
+    amrex::Geometry const& geometry, ClosedSurface const& surface,
+    unsigned geometry_workers, SurfelTolerances const& tolerances) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      level > 0 && inlet_sponge_width_cells >= 0 &&
-          outlet_sponge_width_cells >= 0,
-      "Reflected transport requires a fine level and nonnegative sponge "
-      "widths.");
+      level > 0, "Reflected transport requires a fine level.");
   auto const& triangles = surface.Triangles();
   SurfaceBounds const& surface_bounds = surface.Bounds();
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -552,8 +520,6 @@ void WriteConvexReflectedTransportBoxes(
       gradient_sources.reserve(box.sources.size());
       auto& zero_neighbors = zero_neighbors_by_box[offset];
       for (auto const& source : box.sources) {
-        CheckOutsideSponge(source.source_cell, geometry, coarse_geometry,
-                           inlet_sponge_width_cells, outlet_sponge_width_cells);
         for (auto const& target : source.targets) {
           CellIndex const predecessor{
               target.target_cell[0] - d3q19::cx[target.outgoing_direction],
@@ -600,9 +566,6 @@ void WriteConvexReflectedTransportBoxes(
         case_io::GradientStencilData gradient{
             stencil.source_cell, stencil.source_coefficient, {}};
         for (auto const& neighbor : stencil.neighbors) {
-          CheckOutsideSponge(neighbor.cell, geometry, coarse_geometry,
-                             inlet_sponge_width_cells,
-                             outlet_sponge_width_cells);
           gradient.neighbors.push_back({neighbor.cell, neighbor.coefficient});
         }
         box.gradients.push_back(std::move(gradient));

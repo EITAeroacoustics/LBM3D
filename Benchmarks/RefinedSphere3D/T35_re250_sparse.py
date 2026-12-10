@@ -92,7 +92,7 @@ def case_settings(inputs: Path) -> dict:
         or version
         not in (
             "LBM3D_CASE_V13",
-            "LBM3D_CASE_V14",
+            "LBM3D_CASE_V17",
             "LBM3D_CASE_V15",
             "LBM3D_CASE_V17",
         )

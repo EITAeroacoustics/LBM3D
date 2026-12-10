@@ -111,7 +111,10 @@ def write_case(
     level_cells = layout_counts(layout_path)
     source = input_text(package_path, layout_path, 5)
     source = replace_setting(source, "amr.n_cell", " ".join(map(str, cells)))
-    source = replace_setting(source, "sphere.sponge_width_cells", str(sponge_cells))
+    source += (
+        f"sponge.x_min.thickness_cells = {sponge_cells}\n"
+        f"sponge.x_max.thickness_cells = {sponge_cells}\n"
+    )
     input_path = output / "inputs"
     input_path.write_text(source)
     report = {
@@ -132,8 +135,9 @@ def write_case(
         "coarse_width": coarse_width,
         "finest_width": coarse_width / 8,
         "sphere_diameter_finest_cells": 12 / (coarse_width / 8),
-        "sponge_width_cells": sponge_cells,
-        "sponge_width_physical": sponge_cells * coarse_width,
+        "x_min_sponge_thickness_cells": sponge_cells,
+        "x_max_sponge_thickness_cells": sponge_cells,
+        "sponge_thickness_physical": sponge_cells * coarse_width,
         "conservative_sphere_surface_cells_with_one_cell_support": surface_cells,
         "level_cells": level_cells,
         "weighted_cell_updates_per_coarse_step": sum(
@@ -145,7 +149,7 @@ def write_case(
             "CPU preprocessing must still verify complete Surfel support."
         ),
     }
-    report["package_version"] = "LBM3D_CASE_V13"
+    report["package_version"] = "LBM3D_CASE_V17"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 

@@ -27,11 +27,9 @@ using namespace amrex;
 
 inline constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
 inline constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
-inline constexpr char const* case_version_v8 = "LBM3D_CASE_V8";
 inline constexpr char const* case_version_v9 = "LBM3D_CASE_V9";
 inline constexpr char const* case_version_v10 = "LBM3D_CASE_V10";
 inline constexpr char const* case_version_v13 = "LBM3D_CASE_V13";
-inline constexpr char const* case_version_v14 = "LBM3D_CASE_V14";
 inline constexpr char const* case_version_v15 = "LBM3D_CASE_V15";
 inline constexpr char const* case_version_v16 = "LBM3D_CASE_V16";
 inline constexpr char const* case_version_v17 = "LBM3D_CASE_V17";
@@ -44,8 +42,8 @@ inline std::string RefinedSurfelDirectory(std::string const& directory,
 }
 
 inline bool IsSparseVersion(std::string const& version) {
-  return version == case_version_v13 || version == case_version_v14 ||
-         version == case_version_v15 || version == case_version_v17;
+  return version == case_version_v13 || version == case_version_v15 ||
+         version == case_version_v17;
 }
 
 inline void ValidateRefinedChildGeometry(Box const& coarse_region,
@@ -76,21 +74,6 @@ inline void ValidateRefinedChildGeometry(Box const& coarse_region,
             parent_boxes.contains(amrex::grow(amrex::coarsen(box, 2), 2), true),
         "Sparse child box needs two valid parent cells on every side.");
   }
-}
-
-inline bool HasSponge(BoundaryConditions const& boundary) {
-  return boundary.inlet_sponge_width_cells > 0 ||
-         boundary.outlet_sponge_width_cells > 0;
-}
-
-inline bool SpongeWidthsFit(BoundaryConditions const& boundary,
-                            int domain_length, bool open_x) {
-  return boundary.inlet_sponge_width_cells >= 0 &&
-         boundary.outlet_sponge_width_cells >= 0 &&
-         (open_x || !HasSponge(boundary)) &&
-         std::int64_t{boundary.inlet_sponge_width_cells} +
-                 boundary.outlet_sponge_width_cells <
-             domain_length;
 }
 
 inline void ValidateOpenBoundaryParameters(BoundaryConditions const& boundary) {

@@ -28,21 +28,22 @@ struct BoundaryConditions {
                                       BoundaryCondition::Periodic};
   std::array<amrex::Real, 3> inlet_velocity{0.0, 0.0, 0.0};
   amrex::Real outlet_density = 1.0;
-  int inlet_sponge_width_cells = 0;
-  int outlet_sponge_width_cells = 0;
 };
 
-// The current x-open boundary accepts finite inlet speed below 0.3 lattice
-// units and a positive outlet density. This is an input bound, not a claim
-// that every accepted case satisfies the target Mach number.
-inline bool OpenBoundaryValuesValid(BoundaryConditions const& boundary) {
-  constexpr amrex::Real max_inlet_speed_squared = 0.09;
-  auto const& velocity = boundary.inlet_velocity;
+// Input bound for prescribed reference velocities in lattice units. It does
+// not guarantee that the evolved flow satisfies the target Mach number.
+inline bool
+PrescribedVelocityValid(std::array<amrex::Real, 3> const& velocity) {
+  constexpr amrex::Real max_speed_squared = 0.09;
   return std::isfinite(velocity[0]) && std::isfinite(velocity[1]) &&
          std::isfinite(velocity[2]) &&
          velocity[0] * velocity[0] + velocity[1] * velocity[1] +
                  velocity[2] * velocity[2] <
-             max_inlet_speed_squared &&
+             max_speed_squared;
+}
+
+inline bool OpenBoundaryValuesValid(BoundaryConditions const& boundary) {
+  return PrescribedVelocityValid(boundary.inlet_velocity) &&
          std::isfinite(boundary.outlet_density) &&
          boundary.outlet_density > 0.0;
 }

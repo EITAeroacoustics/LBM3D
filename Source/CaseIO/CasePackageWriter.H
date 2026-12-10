@@ -27,10 +27,9 @@ void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::IntVect const& max_grid_size, bool save_mapping,
                       SpongeDefinition const& sponge = {});
 
-// V10 children fill coarse_region; V13/V14 children may be sparse and
+// V10 children fill coarse_region; Surfel children may be sparse and
 // coarse_region is their bounding box. Each four-component field is written
-// and released before the next level is allocated. An explicit split sponge
-// writes V14 for reflected sparse packages, including equal-width baselines.
+// and released before the next level is allocated.
 struct RefinedLevelInput {
   amrex::Box coarse_region;
   amrex::BoxArray boxes;
@@ -56,8 +55,7 @@ void WriteRefinedCasePackage(
     amrex::IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
     RefinedTransportWrite const& write_transport = {},
-    bool write_split_sponge_widths = false, unsigned surfel_write_threads = 1,
-    SpongeDefinition const& sponge = {});
+    unsigned surfel_write_threads = 1, SpongeDefinition const& sponge = {});
 
 } // namespace lbm3d
 

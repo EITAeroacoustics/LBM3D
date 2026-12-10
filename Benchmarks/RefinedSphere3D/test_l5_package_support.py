@@ -63,23 +63,27 @@ def write_package(root: Path) -> tuple[Path, Path]:
                 "sphere.center_z = 16",
                 "sphere.ux = 0.1",
                 "sphere.inlet_outlet = 1",
-                "sphere.sponge_width_cells = 4",
+                "sponge.x_min.thickness_cells = 4",
+                "sponge.x_max.thickness_cells = 4",
                 "sphere.wake_perturbation_amplitude = 0.01",
                 f"package.path = {package}",
                 "",
             )
         )
     )
-    (package / "Complete").write_text("LBM3D_CASE_V13\n")
+    (package / "Complete").write_text("LBM3D_CASE_V17\n")
     (package / "Header").write_text(
         "\n".join(
             (
-                "LBM3D_CASE_V13",
+                "LBM3D_CASE_V17",
                 "dimensionless",
                 "2 3 0 0 0 0",
                 "0 0 0",
                 "1 0.1 0 0 1",
-                "4",
+                "0 0",
+                "1 2",
+                "((0,0,0) (3,31,31) (0,0,0)) 0 0 0.15",
+                "((28,0,0) (31,31,31) (0,0,0)) 0 1 0.15",
                 "0 32 0 32 0 32",
                 "2 32 2 32 2 32",
                 "synthetic boxes and mapping",
@@ -135,28 +139,29 @@ def write_package(root: Path) -> tuple[Path, Path]:
 
 
 class L5SupportTest(unittest.TestCase):
-    def test_v14_asymmetric_sponge_header_is_audited(self) -> None:
+    def test_v17_sponge_header_is_audited(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
             inputs = Path(directory) / "inputs"
             inputs.write_text(
-                inputs.read_text() + "sphere.outlet_sponge_width_cells = 2\n"
+                inputs.read_text().replace(
+                    "sponge.x_max.thickness_cells = 4",
+                    "sponge.x_max.thickness_cells = 2",
+                )
             )
             manifest_path = Path(directory) / "manifest.json"
             manifest = json.loads(manifest_path.read_text())
             manifest["input_sha256"] = sha256_file(inputs)
             manifest_path.write_text(json.dumps(manifest))
-            (package / "Complete").write_text("LBM3D_CASE_V14\n")
             header_path = package / "Header"
-            header = (
-                header_path.read_text()
-                .replace("LBM3D_CASE_V13\n", "LBM3D_CASE_V14\n", 1)
-                .replace("\n4\n", "\n4 2\n", 1)
+            header = header_path.read_text().replace(
+                "((28,0,0) (31,31,31) (0,0,0))",
+                "((30,0,0) (31,31,31) (0,0,0))",
             )
             header_path.write_text(header)
             result = audit(package, layout, 4)
-            self.assertEqual(result["package_version"], "LBM3D_CASE_V14")
-            header_path.write_text(header.replace("\n4 2\n", "\n4 3\n", 1))
+            self.assertEqual(result["package_version"], "LBM3D_CASE_V17")
+            header_path.write_text(header.replace("1 2", "1 1", 1))
             with self.assertRaisesRegex(ValueError, "Header disagrees"):
                 audit(package, layout, 4)
 

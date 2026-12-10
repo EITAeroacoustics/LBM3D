@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 
 from T35_re250_sparse import case_settings, input_vector
-from T34_sparse_sphere_bits import input_sponge_widths
+from T34_sparse_sphere_bits import input_sponge_thicknesses
 from T38_l4_surface_shell import read_layout
 from T40_re250_fixed_gates import assess as assess_fixed_gates
 from T40_re250_fixed_gates import (
@@ -179,15 +179,19 @@ def load_case(entry: dict, name: str) -> dict:
     values = input_settings(source)
     prob_lo = input_vector(source, "geometry.prob_lo", float)
     prob_hi = input_vector(source, "geometry.prob_hi", float)
-    sponge_widths = input_sponge_widths(source)
-    header_widths = tuple(
+    sponge_thicknesses = input_sponge_thicknesses(source)
+    reserved_widths = tuple(
         map(int, (package / "Header").read_text().splitlines()[5].split())
     )
-    expected_widths = (
-        sponge_widths if version == "LBM3D_CASE_V14" else sponge_widths[:1]
-    )
-    if header_widths != expected_widths:
-        raise ValueError(f"{name}: package sponge width differs from input")
+    if not (
+        (version == "LBM3D_CASE_V17" and reserved_widths == (0, 0))
+        or (
+            version == "LBM3D_CASE_V13"
+            and reserved_widths == (0,)
+            and sponge_thicknesses == (0, 0)
+        )
+    ):
+        raise ValueError(f"{name}: expected V17 sponge or V13 without sponge")
     physical = {
         "prob_lo": prob_lo,
         "prob_hi": prob_hi,
@@ -200,8 +204,8 @@ def load_case(entry: dict, name: str) -> dict:
         "coarse_width": settings["coarse_dt"],
         "reynolds": 250,
         "runtime_viscosity_required": settings["speed"] * settings["diameter"] / 250,
-        "inlet_sponge_width_cells": sponge_widths[0],
-        "outlet_sponge_width_cells": sponge_widths[1],
+        "x_min_sponge_thickness_cells": sponge_thicknesses[0],
+        "x_max_sponge_thickness_cells": sponge_thicknesses[1],
         "periodic": input_vector(source, "geometry.is_periodic", int),
     }
     for key, expected in physical.items():
@@ -376,12 +380,12 @@ def compare_grids(cases: dict[str, dict], baseline: dict) -> dict:
             or case["manifest"]["physical_sponge_width"] != 24
             or not math.isclose(
                 case["settings"]["coarse_dt"]
-                * case["manifest"]["inlet_sponge_width_cells"],
+                * case["manifest"]["x_min_sponge_thickness_cells"],
                 24,
             )
             or not math.isclose(
                 case["settings"]["coarse_dt"]
-                * case["manifest"]["outlet_sponge_width_cells"],
+                * case["manifest"]["x_max_sponge_thickness_cells"],
                 24,
             )
         ):

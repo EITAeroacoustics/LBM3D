@@ -50,7 +50,7 @@ def minimal_case(root: Path) -> tuple[dict, dict]:
     (package / "Complete").write_text("LBM3D_CASE_V13\n")
     (package / "Header").write_text(
         "LBM3D_CASE_V13\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
-        "1 0.1 0 0 1\n12\n0 384 0 192 0 192\n"
+        "1 0.1 0 0 1\n0\n0 384 0 192 0 192\n"
     )
     manifest = {
         "status": "static_candidate_only",
@@ -105,7 +105,8 @@ def fake_sensitivity_cases() -> tuple[dict, dict[str, dict]]:
         "geometry.prob_hi": "384 192 192",
         "amr.n_cell": "192 96 96",
         "sphere.subdivisions": "5",
-        "sphere.sponge_width_cells": "12",
+        "sponge.x_min.thickness_cells": "12",
+        "sponge.x_max.thickness_cells": "12",
     }
     settings = {
         "speed": 0.1,
@@ -296,8 +297,8 @@ class Re250CrossCaseTest(unittest.TestCase):
                     ),
                     "physical_sponge_width": 24,
                     "source_b_layout_sha256": "a" * 64,
-                    "inlet_sponge_width_cells": int(24 / float(width)),
-                    "outlet_sponge_width_cells": int(24 / float(width)),
+                    "x_min_sponge_thickness_cells": int(24 / float(width)),
+                    "x_max_sponge_thickness_cells": int(24 / float(width)),
                 },
                 "settings": {
                     "coarse_dt": float(width),

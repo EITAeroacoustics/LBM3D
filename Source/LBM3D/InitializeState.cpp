@@ -74,6 +74,8 @@ void InitialStateWriter::FillFromMacroField(
     int const nx = box.length(0);
     int const ny = box.length(1);
     auto const force_impulse = m_force_impulse;
+    auto const force_mask = m_force_mask;
+    int const local_box = m_distribution.localindex(mfi.index());
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
       amrex::Long const index =
           static_cast<amrex::Long>(i - lo[0]) +
@@ -82,7 +84,10 @@ void InitialStateWriter::FillFromMacroField(
       Moments const macro{values[index], values[points + index],
                           values[2 * points + index],
                           values[3 * points + index]};
-      StoreEquilibrium(f, i, j, k, macro, force_impulse, weights, cx, cy, cz);
+      auto const impulse = force_mask.Active(local_box, i, j, k)
+                               ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
+                               : force_impulse;
+      StoreEquilibrium(f, i, j, k, macro, impulse, weights, cx, cy, cz);
     });
     amrex::Gpu::streamSynchronize();
   }
@@ -117,9 +122,18 @@ void LBM3D::InitData() {
   DefineState();
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};
-  ValidateInitialFields();
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
   BuildSpongePatchPlan();
+  InitialStateWriter writer(m_distribution, m_geometry, m_force_impulse,
+                            CurrentSpongeForceMask());
+  m_initial_condition(writer);
+  m_initial_condition = {};
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
+                                   "CaseDefinition initial_condition must "
+                                   "fill the initial state with "
+                                   "InitialStateWriter::Fill or "
+                                   "FillFromMacroField.");
+  ValidateInitialFields();
   m_initialized = true;
 }
 
@@ -179,14 +193,6 @@ void LBM3D::DefineState() {
     m_open_boundary = std::make_unique<OpenBoundary>(
         m_distribution, m_geometry.Domain(), m_boundary);
   }
-  InitialStateWriter writer(m_distribution, m_geometry, m_force_impulse);
-  m_initial_condition(writer);
-  m_initial_condition = {};
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
-                                   "CaseDefinition initial_condition must "
-                                   "fill the initial state with "
-                                   "InitialStateWriter::Fill or "
-                                   "FillFromMacroField.");
 }
 
 } // namespace lbm3d

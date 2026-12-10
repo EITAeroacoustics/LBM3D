@@ -94,13 +94,14 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
       slice.setSmall(d1, std::max(slice.smallEnd(d1), lo[d1] + row_begin));
       slice.setBig(d1, std::min(slice.bigEnd(d1), lo[d1] + row_end - 1));
       auto const f = distribution[mfi].const_array();
+      int const local_box = distribution.localindex(mfi.index());
       amrex::ParallelFor(
           slice, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             int const coord[3] = {i, j, k};
             std::size_t const index =
                 (coord[d0] - lo[d0]) +
                 static_cast<std::size_t>(n0) * (coord[d1] - lo[d1] - row_begin);
-            auto const macro = physical.ReadMoments(f, i, j, k);
+            auto const macro = physical.ReadMoments(f, local_box, i, j, k);
             values[index] = macro.rho;
             values[chunk_points + index] = macro.ux;
             values[2 * chunk_points + index] = macro.uy;
@@ -270,6 +271,7 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
           slice.setSmall(d1, std::max(slice.smallEnd(d1), level_row_begin));
           slice.setBig(d1, std::min(slice.bigEnd(d1), level_row_end));
           auto const field = distribution[mfi].const_array();
+          int const local_box = distribution.localindex(mfi.index());
           amrex::BoxList visible;
           if (level < covered_regions.size()) {
             covered_regions[level].complementIn(visible, slice);
@@ -282,7 +284,7 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
                   int const cell[3] = {i, j, k};
                   Moments macro{};
                   if (output_array != PlaneArray::RefinementLevel) {
-                    macro = physical.ReadMoments(field, i, j, k);
+                    macro = physical.ReadMoments(field, local_box, i, j, k);
                   }
                   int const first0 = (cell[d0] - domain_lo[d0]) * ratio;
                   int const first1 = (cell[d1] - domain_lo[d1]) * ratio;

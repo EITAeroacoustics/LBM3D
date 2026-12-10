@@ -50,9 +50,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
 
   Moments moments = ComputeMoments(incoming, cx, cy, cz);
-  if constexpr (Forced) {
-    // Include Guo's half-step impulse before the Type II implicit moment
-    // correction. Xu--Sagaut Eq. (26) has no separate physical body force.
+  if constexpr (Forced && !Sponge) {
     moments = ApplyHalfForce(moments, force_impulse);
   }
   if constexpr (Sponge) {
@@ -62,9 +60,9 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   // odd target A[q, x+c_q] was read by this cell as incoming[opposite[q]].
   // Each cell therefore writes exactly its own read-address set.
   for (int q = 0; q < d3q19::ndir; ++q) {
-    Real post_collision =
-        PostCollisionPopulation<Forced>(incoming[q], weights[q], cx[q], cy[q],
-                                        cz[q], moments, tau, force_impulse);
+    Real post_collision = PostCollisionPopulation < Forced &&
+                          !Sponge > (incoming[q], weights[q], cx[q], cy[q],
+                                     cz[q], moments, tau, force_impulse);
     if constexpr (Sponge) {
       post_collision += sponge.SourcePopulation(weights[q], cx[q], cy[q], cz[q],
                                                 moments, strength);
@@ -223,7 +221,8 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     }
     if (m_open_boundary) {
       PhysicalPopulationReader new_physical(wi_d, cx_d, cy_d, cz_d, opposite,
-                                            old_step_even, force_impulse);
+                                            old_step_even, force_impulse,
+                                            CurrentSpongeForceMask());
       m_open_boundary->Apply(old_step_even, new_physical);
     }
   };

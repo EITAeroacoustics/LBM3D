@@ -103,25 +103,18 @@ static void WriteCasePackageImpl(
   if (has_open_boundary) {
     ValidateOpenBoundaryParameters(boundary);
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      SpongeWidthsFit(boundary, geom.Domain().length(0), open_boundary) &&
-          (sparse_sponge || boundary.inlet_sponge_width_cells ==
-                                boundary.outlet_sponge_width_cells),
-      "Single-level packages require matching inlet and outlet sponge "
-      "widths that fit the x-open domain.");
   char const* version = case_version_v4;
   if (side_far_field) {
     version = case_version_v9;
   } else if (open_boundary) {
-    version = HasSponge(boundary) ? case_version_v8 : case_version_v7;
+    version = case_version_v7;
   }
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        open_boundary && !HasSponge(boundary) &&
-            SpongeDefinitionValid(sponge, geom.Domain()) &&
+        open_boundary && SpongeDefinitionValid(sponge, geom.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
-        "Sparse sponge regions require x inlet/outlet, zero legacy sponge "
-        "widths, valid level-0 boxes and strengths, and open boundary faces.");
+        "Sponge regions require x inlet/outlet, valid level-0 boxes and "
+        "strengths, and open boundary faces.");
     version = case_version_v17;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -182,13 +175,9 @@ static void WriteCasePackageImpl(
       header << 0 << ' ' << boundary.inlet_velocity[0] << ' '
              << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
              << ' ' << boundary.outlet_density << '\n';
-      if (version == case_version_v8 || version == case_version_v9 ||
-          version == case_version_v17) {
-        header << boundary.inlet_sponge_width_cells;
-        if (sparse_sponge) {
-          header << ' ' << boundary.outlet_sponge_width_cells;
-        }
-        header << '\n';
+      if (version == case_version_v9 || version == case_version_v17) {
+        // Reserved zero fields keep the existing V9/V17 Header layout.
+        header << (sparse_sponge ? "0 0\n" : "0\n");
       }
     }
     if (sparse_sponge) {
@@ -248,22 +237,16 @@ void WriteRefinedCasePackage(
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
     IntVect const& max_grid_size, bool save_mapping,
     RefinedSurfelFill const& fill_surfels, bool sparse_layout,
-    RefinedTransportWrite const& write_transport,
-    bool write_split_sponge_widths, unsigned surfel_write_threads,
+    RefinedTransportWrite const& write_transport, unsigned surfel_write_threads,
     SpongeDefinition const& sponge) {
   bool const sparse_sponge = !sponge.regions.empty();
   bool const has_surfels = static_cast<bool>(fill_surfels);
   bool const has_transport = static_cast<bool>(write_transport);
-  bool const asymmetric_sponge =
-      boundary.inlet_sponge_width_cells != boundary.outlet_sponge_width_cells;
-  bool const split_sponge = write_split_sponge_widths || asymmetric_sponge;
   bool const side_far_field = boundary.lo[1] == BoundaryCondition::FarField ||
                               boundary.lo[2] == BoundaryCondition::FarField;
   char const* version = case_version_v10;
   if (has_surfels) {
-    version = side_far_field
-                  ? case_version_v15
-                  : (split_sponge ? case_version_v14 : case_version_v13);
+    version = side_far_field ? case_version_v15 : case_version_v13;
   }
   if (sparse_sponge) {
     version = case_version_v17;
@@ -271,12 +254,8 @@ void WriteRefinedCasePackage(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       has_surfels ? (has_transport && sparse_layout)
                   : (!has_transport && !sparse_layout),
-      "Refined Surfels require a sparse V13/V14 transport plan; "
+      "Refined Surfels require a sparse reflected transport plan; "
       "V10 uses a complete patch without Surfels.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !split_sponge || has_transport,
-      "Separate inlet and outlet sponge widths require a sparse reflected "
-      "transport case package.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !refined_levels.empty() && refined_levels.size() <= 16 && fill_macros,
       "Refined writing requires 1 to 16 refined levels and an initial-field "
@@ -298,22 +277,18 @@ void WriteRefinedCasePackage(
                           coarse_geometry.isPeriodic(0);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       has_surfels ? (open_x || periodic_x) : periodic_x,
-      "V10 requires periodic x; V13/V14 support periodic x or the x-low "
+      "V10 requires periodic x; Surfel packages support periodic x or the "
+      "x-low "
       "velocity inlet and x-high pressure outlet pair.");
   if (open_x) {
     ValidateOpenBoundaryParameters(boundary);
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      SpongeWidthsFit(boundary, coarse_geometry.Domain().length(0), open_x),
-      "Refined sponge widths are measured in level-0 cells and must fit "
-      "within the x-open domain.");
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        open_x && !HasSponge(boundary) &&
-            SpongeDefinitionValid(sponge, coarse_geometry.Domain()) &&
+        open_x && SpongeDefinitionValid(sponge, coarse_geometry.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
-        "Sparse sponge regions require x inlet/outlet, zero legacy sponge "
-        "widths, valid level-0 boxes and strengths, and open boundary faces.");
+        "Sponge regions require x inlet/outlet, valid level-0 boxes and "
+        "strengths, and open boundary faces.");
     for (SpongeRegion const& region : sponge.regions) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !(amrex::grow(region.cells, 1) & refined_levels.front().coarse_region)
@@ -321,17 +296,6 @@ void WriteRefinedCasePackage(
           "Level-0 sparse sponge must stay one cell outside the first "
           "refined patch.");
     }
-  }
-  if (has_surfels && HasSponge(boundary)) {
-    Box const& first_patch = refined_levels.front().coarse_region;
-    Box const& domain = coarse_geometry.Domain();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        first_patch.smallEnd(0) >=
-                domain.smallEnd(0) + boundary.inlet_sponge_width_cells + 1 &&
-            first_patch.bigEnd(0) <=
-                domain.bigEnd(0) - boundary.outlet_sponge_width_cells - 1,
-        "First refined patch must stay one level-0 cell outside both "
-        "open-boundary sponge layers.");
   }
   for (int d = 1; d < 3; ++d) {
     bool const periodic = boundary.lo[d] == BoundaryCondition::Periodic &&
@@ -471,10 +435,9 @@ void WriteRefinedCasePackage(
     header << has_surfels << ' ' << boundary.inlet_velocity[0] << ' '
            << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
            << ' ' << boundary.outlet_density << '\n'
-           << boundary.inlet_sponge_width_cells;
-    if (version == case_version_v14 || version == case_version_v15 ||
-        version == case_version_v17) {
-      header << ' ' << boundary.outlet_sponge_width_cells;
+           << 0;
+    if (version == case_version_v15 || version == case_version_v17) {
+      header << ' ' << 0;
     }
     header << '\n';
     if (sparse_sponge) {

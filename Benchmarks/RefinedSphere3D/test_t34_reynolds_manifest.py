@@ -34,7 +34,8 @@ sphere.radius = 6
 sphere.ux = 0.1
 sphere.subdivisions = 5
 sphere.inlet_outlet = 1
-sphere.sponge_width_cells = 12
+sponge.x_min.thickness_cells = 12
+sponge.x_max.thickness_cells = 12
 sphere.wake_perturbation_amplitude = 0
 case.kind = sphere_static
 """
@@ -51,7 +52,8 @@ case.kind = sphere_static
                 "sphere_diameter": 12,
                 "speed": 0.1,
                 "sphere_subdivisions": 5,
-                "sponge_width_cells": 12,
+                "x_min_sponge_thickness_cells": 12,
+                "x_max_sponge_thickness_cells": 12,
                 "periodic": [0, 1, 1],
                 "level_count": 6,
                 "wake_perturbation_amplitude": 0,

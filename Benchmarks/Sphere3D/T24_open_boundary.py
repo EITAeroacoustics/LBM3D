@@ -136,7 +136,8 @@ def main() -> None:
             f"case.uz = {SPEED[2]}\n"
             "case.boundary_x = inlet_outlet\n"
             f"{side_options}"
-            "case.sponge_width_cells = 2\n"
+            "sponge.x_min.thickness_cells = 2\n"
+            "sponge.x_max.thickness_cells = 2\n"
         )
         inputs.write_text(
             "geometry.prob_lo = 0 0 0\n"
@@ -163,7 +164,7 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 check=True,
             )
-        expected_version = "LBM3D_CASE_V9" if side_far_field else "LBM3D_CASE_V8"
+        expected_version = "LBM3D_CASE_V17"
         if (package / "Complete").read_text().strip() != expected_version:
             raise ValueError(f"Open-boundary package did not use {expected_version}")
         steps_to_check = (0, 1, 2, 10)
@@ -253,7 +254,8 @@ def main() -> None:
         "case.boundary_x = inlet_outlet\n"
         "case.boundary_y = far_field\n"
         "case.boundary_z = far_field\n"
-        "case.sponge_width_cells = 24\n"
+        "sponge.x_min.thickness_cells = 24\n"
+        "sponge.x_max.thickness_cells = 24\n"
         f"package.path = {long_package}\n"
         "amrex.the_arena_init_size = 0\n"
     )
@@ -335,7 +337,6 @@ def main() -> None:
         "case.uy = 0\n"
         "case.uz = 0\n"
         "case.boundary_x = inlet_outlet\n"
-        "case.sponge_width_cells = 0\n"
         f"package.path = {narrow_package}\n"
         "amrex.the_arena_init_size = 0\n"
     )

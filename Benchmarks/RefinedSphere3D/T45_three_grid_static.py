@@ -176,7 +176,7 @@ def source_case(source: Path, audit_path: Path) -> tuple[list[list[Box]], str, d
     audit = json.loads(audit_path.read_text())
     if (
         manifest.get("coverage_mode") != "solver_contract"
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V13"
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V17"
         or audit.get("status") != "l5_solver_contract_verified"
         or audit.get("coverage_mode") != "solver_contract"
         or Path(audit.get("package", "")).resolve() != package.resolve()
@@ -246,13 +246,17 @@ def generate(
         write_layout(layout, levels)
         changed = {
             "amr.n_cell": " ".join(map(str, cells)),
-            "sphere.sponge_width_cells": str(sponge_cells(root_width)),
+            "sponge.x_min.thickness_cells": str(sponge_cells(root_width)),
+            "sponge.x_max.thickness_cells": str(sponge_cells(root_width)),
             "refinement.layout_file": str(layout),
             "package.path": str(directory / "package"),
         }
         text = source_inputs
         for key, value in changed.items():
-            text = replace_setting(text, key, value)
+            if key.startswith("sponge.") and f"{key} =" not in text:
+                text += f"{key} = {value}\n"
+            else:
+                text = replace_setting(text, key, value)
         inputs.write_text(text)
         steps = int(Fraction(18000) / root_width)
         report = {
@@ -270,7 +274,7 @@ def generate(
             ),
             "layout_sha256": sha256_file(layout),
             "input_sha256": sha256_file(inputs),
-            "package_version_requested": "LBM3D_CASE_V13",
+            "package_version_requested": "LBM3D_CASE_V17",
             "prob_lo": (0, 0, 0),
             "prob_hi": DOMAIN,
             "base_cells": cells,
@@ -284,9 +288,8 @@ def generate(
             "sphere_subdivisions": 5,
             "speed": 0.1,
             "wake_perturbation_amplitude": 0.01,
-            "sponge_width_cells": sponge_cells(root_width),
-            "inlet_sponge_width_cells": sponge_cells(root_width),
-            "outlet_sponge_width_cells": sponge_cells(root_width),
+            "x_min_sponge_thickness_cells": sponge_cells(root_width),
+            "x_max_sponge_thickness_cells": sponge_cells(root_width),
             "physical_sponge_width": 24,
             "periodic": (0, 1, 1),
             "coarse_width": float(root_width),

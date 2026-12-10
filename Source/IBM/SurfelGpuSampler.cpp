@@ -20,13 +20,13 @@ namespace lbm3d::ibm {
 namespace {
 
 void LaunchMoments(amrex::Array4<Population const> const& stored,
-                   PhysicalPopulationReader const& physical,
+                   PhysicalPopulationReader const& physical, int local_box,
                    SurfelRequest const* requests, SurfelSample* values,
                    int count) {
   amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
     auto const& cell = requests[index].source_cell;
     auto const moments =
-        physical.ReadMoments(stored, cell[0], cell[1], cell[2]);
+        physical.ReadMoments(stored, local_box, cell[0], cell[1], cell[2]);
     values[index] = {moments.rho, {moments.ux, moments.uy, moments.uz}};
   });
 }
@@ -100,12 +100,14 @@ SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical) {
   m_device_samples.resize(m_samples.size());
   m_host_samples.resize(m_samples.size());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
-    BoxBatch const batch = m_batches[m_distribution.localindex(mfi.index())];
+    int const local_box = m_distribution.localindex(mfi.index());
+    BoxBatch const batch = m_batches[local_box];
     if (batch.count == 0) {
       continue;
     }
     auto const stored = m_distribution[mfi].const_array();
-    LaunchMoments(stored, physical, m_device_requests.data() + batch.offset,
+    LaunchMoments(stored, physical, local_box,
+                  m_device_requests.data() + batch.offset,
                   m_device_samples.data() + batch.offset, batch.count);
   }
   if (!m_samples.empty()) {

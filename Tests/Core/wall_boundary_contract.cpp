@@ -80,7 +80,7 @@ amrex::Real PhysicalMass(lbm3d::LBM3D const& solver) {
       amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> amrex::GpuTuple<amrex::Real> {
-        return {physical.ReadMoments(arrays[box], i, j, k).rho};
+        return {physical.ReadMoments(arrays[box], box, i, j, k).rho};
       });
   amrex::ParallelDescriptor::ReduceRealSum(mass);
   auto const cell_size = solver.DomainGeometry().CellSizeArray();

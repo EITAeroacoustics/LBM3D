@@ -37,7 +37,7 @@ std::array<amrex::Real, 5> ReduceMoments(LBM3D const& solver,
         if (is_covered(box, i, j, k)) {
           return {0.0, 0.0, 0.0, 0.0, 0.0};
         }
-        auto const moments = reader.ReadMoments(arrays[box], i, j, k);
+        auto const moments = reader.ReadMoments(arrays[box], box, i, j, k);
         amrex::Real const momentum_x = moments.rho * moments.ux;
         amrex::Real const momentum_y = moments.rho * moments.uy;
         amrex::Real const momentum_z = moments.rho * moments.uz;

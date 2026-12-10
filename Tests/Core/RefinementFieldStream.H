@@ -110,9 +110,10 @@ inline amrex::MultiFab MakeMacros(LBM3D const& solver) {
   for (amrex::MFIter mfi(macros, false); mfi.isValid(); ++mfi) {
     auto output = macros.array(mfi);
     auto const stored = distribution.const_array(mfi);
+    int const local_box = distribution.localindex(mfi.index());
     amrex::ParallelFor(
         mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-          auto const moments = reader.ReadMoments(stored, i, j, k);
+          auto const moments = reader.ReadMoments(stored, local_box, i, j, k);
           output(i, j, k, 0) = moments.rho;
           output(i, j, k, 1) = moments.ux;
           output(i, j, k, 2) = moments.uy;

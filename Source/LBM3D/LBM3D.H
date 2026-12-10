@@ -12,6 +12,7 @@
 #include "Distribution.H"
 #include "EquilibriumSponge.H"
 #include "GridLayout.H"
+#include "SpongeForceMask.H"
 
 namespace lbm3d {
 
@@ -66,6 +67,7 @@ private:
   void ValidateInitialFields() const;
   // Build the reader for initial validation before publishing the state.
   PhysicalPopulationReader CurrentPhysicalReader() const;
+  SpongeForceMask CurrentSpongeForceMask() const;
   void DefineState();
   // Refill ghost values after a friend modifies completed AA storage.
   void FillCurrentHalo();

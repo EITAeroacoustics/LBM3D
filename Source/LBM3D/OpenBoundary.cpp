@@ -139,7 +139,8 @@ void OpenBoundary::Apply(bool old_step_even,
         if (face_id == 1) {
           // Fix density and carry velocity from the adjacent fluid cell.
           // Full equilibrium reconstruction damps outlet kinetic modes.
-          Moments const inner = new_physical.ReadMoments(stored, i - 1, j, k);
+          Moments const inner =
+              new_physical.ReadMoments(stored, local_box, i - 1, j, k);
           for (int q = 0; q < d3q19::ndir; ++q) {
             Real const population =
                 Equilibrium(weights[q], cx[q], cy[q], cz[q], far_density,

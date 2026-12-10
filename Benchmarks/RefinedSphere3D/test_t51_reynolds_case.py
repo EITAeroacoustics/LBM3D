@@ -22,8 +22,8 @@ class ReynoldsCaseTest(unittest.TestCase):
             source.mkdir()
             package = source / "package"
             package.mkdir()
-            (package / "Complete").write_text("LBM3D_CASE_V13\n")
-            (package / "Header").write_text("LBM3D_CASE_V13\n")
+            (package / "Complete").write_text("LBM3D_CASE_V17\n")
+            (package / "Header").write_text("LBM3D_CASE_V17\n")
             layout = source / "refinement_layout.txt"
             layout.write_text("reviewed layout\n")
             inputs = source / "inputs"
@@ -44,7 +44,8 @@ class ReynoldsCaseTest(unittest.TestCase):
                 "sphere.ux": "0.1",
                 "sphere.subdivisions": "5",
                 "sphere.inlet_outlet": "1",
-                "sphere.sponge_width_cells": "12",
+                "sponge.x_min.thickness_cells": "12",
+                "sponge.x_max.thickness_cells": "12",
                 "sphere.wake_perturbation_amplitude": "0.01",
                 "case.kind": "sphere_static",
             }
@@ -61,7 +62,7 @@ class ReynoldsCaseTest(unittest.TestCase):
                 "coverage_mode": "solver_contract",
                 "l5_block_edge": 32,
                 "support_buffer_cells": 2,
-                "package_version_requested": "LBM3D_CASE_V13",
+                "package_version_requested": "LBM3D_CASE_V17",
                 "prob_lo": [0, 0, 0],
                 "prob_hi": [384, 192, 192],
                 "base_cells": [192, 96, 96],
@@ -70,9 +71,8 @@ class ReynoldsCaseTest(unittest.TestCase):
                 "sphere_diameter": 12,
                 "sphere_subdivisions": 5,
                 "speed": 0.1,
-                "sponge_width_cells": 12,
-                "inlet_sponge_width_cells": 12,
-                "outlet_sponge_width_cells": 12,
+                "x_min_sponge_thickness_cells": 12,
+                "x_max_sponge_thickness_cells": 12,
                 "periodic": [0, 1, 1],
                 "coarse_width": 2,
                 "finest_cell_width": 0.0625,

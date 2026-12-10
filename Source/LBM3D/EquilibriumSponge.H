@@ -19,7 +19,7 @@ struct EquilibriumSponge {
   amrex::Real reference_uz = 0.0;
 
   // Eq. (26) with n=m=1/2, solved for collision-time rho* and rho*u*.
-  // pre_sponge includes Guo's half-step impulse when physical forcing is on.
+  // Physical Guo forcing is excluded wherever sponge strength is positive.
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Moments
   CorrectedMoments(Moments pre_sponge, amrex::Real strength) const noexcept {
     amrex::Real const half = 0.5 * strength;
