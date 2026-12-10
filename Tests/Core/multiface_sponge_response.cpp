@@ -92,6 +92,10 @@ PulseCase(bool three_dimensional,
   definition.boundary.lo[2] = lbm3d::BoundaryCondition::FarField;
   definition.boundary.hi[2] = lbm3d::BoundaryCondition::FarField;
   definition.sponge_strength = std::move(strength);
+  if (definition.sponge_strength) {
+    definition.sponge_reference =
+        lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
+  }
   definition.initial_condition = [three_dimensional](
                                      lbm3d::InitialStateWriter& writer) {
     writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {

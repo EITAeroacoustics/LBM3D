@@ -31,6 +31,10 @@ lbm3d::CaseDefinition
 PulseCase(bool far_field, std::shared_ptr<amrex::MultiFab const> sponge = {}) {
   lbm3d::CaseDefinition definition;
   definition.sponge_strength = std::move(sponge);
+  if (definition.sponge_strength) {
+    definition.sponge_reference =
+        lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
+  }
   for (int side = 0; side < 2; ++side) {
     auto& condition =
         side == 0 ? definition.boundary.lo[1] : definition.boundary.hi[1];
@@ -58,6 +62,8 @@ MatchedSpongeCase(std::shared_ptr<amrex::MultiFab> strength,
   definition.boundary.outlet_density = reference_density;
   definition.boundary.inlet_velocity = {0.02, 0.0, 0.0};
   definition.sponge_strength = std::move(strength);
+  definition.sponge_reference =
+      lbm3d::SpongeReferenceState{reference_density, {0.02, 0.0, 0.0}};
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
     writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
       return lbm3d::MacroscopicState{1.05, 0.02, 0.0, 0.0};

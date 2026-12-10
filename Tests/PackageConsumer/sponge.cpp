@@ -59,6 +59,8 @@ int main(int argc, char* argv[]) {
           1, 0);
       coefficients->setVal(0.2);
       sponge_case.sponge_strength = std::move(coefficients);
+      sponge_case.sponge_reference =
+          lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
     }
 
     lbm3d::Driver plain(parameters, UniformCase(), geometry,
@@ -105,6 +107,8 @@ int main(int argc, char* argv[]) {
         amrex::DistributionMapping(amrex::Vector<int>{mapping[0]}), 1, 0);
     zero_coefficients->setVal(0.0);
     zero_case.sponge_strength = std::move(zero_coefficients);
+    zero_case.sponge_reference =
+        lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
     parameters.max_step = 2;
     lbm3d::Driver plain_two_steps(parameters, UniformCase(), geometry,
                                   lbm3d::GridLayout{boxes, mapping});

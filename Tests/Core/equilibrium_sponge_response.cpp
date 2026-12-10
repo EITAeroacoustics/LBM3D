@@ -100,9 +100,13 @@ void CheckUniformSpongeMoments(TestMesh const& mesh,
                                                     mesh.layout.mapping, 1, 0);
   strength->setVal(uniform_sponge_strength);
   lbm3d::CaseDefinition definition;
-  definition.boundary.outlet_density = uniform_reference_density;
+  // Periodic boundary metadata must not determine the volume source state.
+  definition.boundary.outlet_density = 1.1;
+  definition.boundary.inlet_velocity = {0.03, 0.01, 0.0};
   definition.uniform_body_force = force;
   definition.sponge_strength = std::move(strength);
+  definition.sponge_reference =
+      lbm3d::SpongeReferenceState{uniform_reference_density, {0.0, 0.0, 0.0}};
   definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
     writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
       return lbm3d::MacroscopicState{1.05, 0.02, 0.01, 0.0};
@@ -201,6 +205,10 @@ LegacyWaveCase(TestMesh const& mesh, lbm3d::CaseDefinition definition,
                lbm3d::LegacySpongeStrengths const& strengths) {
   definition.sponge_strength = lbm3d::MakeLegacySpongeField(
       mesh.layout, mesh.geometry, definition.boundary, strengths);
+  if (definition.sponge_strength) {
+    definition.sponge_reference = lbm3d::SpongeReferenceState{
+        definition.boundary.outlet_density, definition.boundary.inlet_velocity};
+  }
   definition.boundary.inlet_sponge_width_cells = 0;
   definition.boundary.outlet_sponge_width_cells = 0;
   return definition;
@@ -429,6 +437,9 @@ int main(int argc, char* argv[]) {
     precomputed_case.boundary.outlet_sponge_width_cells = 0;
     precomputed_case.sponge_strength =
         PrecomputedWaveSponge(mesh, sponge_width_cells, wave_strengths[1]);
+    precomputed_case.sponge_reference =
+        lbm3d::SpongeReferenceState{precomputed_case.boundary.outlet_density,
+                                    precomputed_case.boundary.inlet_velocity};
     lbm3d::LBM3D precomputed(0.02, std::move(precomputed_case), mesh.geometry,
                              mesh.layout);
     precomputed.InitData();
@@ -438,6 +449,8 @@ int main(int argc, char* argv[]) {
     dense_case.boundary.outlet_sponge_width_cells = 0;
     dense_case.sponge_strength =
         DenseWaveSponge(mesh, sponge_width_cells, wave_strengths[1]);
+    dense_case.sponge_reference = lbm3d::SpongeReferenceState{
+        dense_case.boundary.outlet_density, dense_case.boundary.inlet_velocity};
     lbm3d::LBM3D dense(0.02, std::move(dense_case), mesh.geometry, mesh.layout);
     dense.InitData();
     std::array<amrex::Real, 3> incident_max{};

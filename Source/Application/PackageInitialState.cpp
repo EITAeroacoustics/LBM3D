@@ -27,6 +27,10 @@ CaseDefinition MakePackageCaseDefinition(
           MakeLegacySpongeField(layout, LevelGeometry(package, 0),
                                 package.boundary, legacy_strengths);
     }
+    if (definition.sponge_strength) {
+      definition.sponge_reference = SpongeReferenceState{
+          package.boundary.outlet_density, package.boundary.inlet_velocity};
+    }
   }
   // Widths belong to the package adapter; solver levels use coefficients.
   definition.boundary.inlet_sponge_width_cells = 0;

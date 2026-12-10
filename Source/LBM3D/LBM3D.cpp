@@ -68,7 +68,7 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "or use x-low inlet/x-high outlet with paired y/z far-field faces; "
         "geometry.is_periodic must match.");
   }
-  if (open_x || has_far_field || m_sponge_strength) {
+  if (open_x || has_far_field) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         OpenBoundaryValuesValid(m_boundary),
         "Open-boundary inlet velocity and outlet density must be finite, with "
@@ -89,6 +89,21 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->arena()->isDeviceAccessible(),
         "CaseDefinition.sponge_strength must use a device-accessible Arena.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        case_definition.sponge_reference.has_value(),
+        "CaseDefinition.sponge_reference is required with sponge_strength.");
+    auto const& reference = *case_definition.sponge_reference;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::isfinite(reference.density) && reference.density > 0.0 &&
+            std::isfinite(reference.velocity[0]) &&
+            std::isfinite(reference.velocity[1]) &&
+            std::isfinite(reference.velocity[2]),
+        "CaseDefinition.sponge_reference needs positive finite density and "
+        "finite velocity components.");
+    m_equilibrium_sponge.reference_density = reference.density;
+    m_equilibrium_sponge.reference_ux = reference.velocity[0];
+    m_equilibrium_sponge.reference_uy = reference.velocity[1];
+    m_equilibrium_sponge.reference_uz = reference.velocity[2];
   }
   auto const cell_size = m_geometry.CellSizeArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -108,12 +123,6 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
-  // Every sponge face uses this one prescribed reference state, including
-  // transverse-only sponges when x is periodic.
-  m_equilibrium_sponge.reference_density = m_boundary.outlet_density;
-  m_equilibrium_sponge.reference_ux = m_boundary.inlet_velocity[0];
-  m_equilibrium_sponge.reference_uy = m_boundary.inlet_velocity[1];
-  m_equilibrium_sponge.reference_uz = m_boundary.inlet_velocity[2];
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(case_definition.uniform_body_force.x) &&
           std::isfinite(case_definition.uniform_body_force.y) &&

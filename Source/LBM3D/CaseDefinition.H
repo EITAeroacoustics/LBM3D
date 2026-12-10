@@ -3,8 +3,10 @@
 
 #include <PhysicalConditions.H>
 
+#include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace amrex {
 class MultiFab;
@@ -17,6 +19,13 @@ class InitialStateWriter;
 // One-shot host callback supplies the initial macro state to the writer.
 using InitialCondition = std::function<void(InitialStateWriter&)>;
 
+// Common equilibrium state for every cell in a sponge field. It is separate
+// from the boundary conditions because the sponge is a volume source.
+struct SpongeReferenceState {
+  amrex::Real density;
+  std::array<amrex::Real, 3> velocity;
+};
+
 // Case-specific inputs only; the solver owns equilibrium, forcing and AA.
 struct CaseDefinition {
   InitialCondition initial_condition;
@@ -27,9 +36,10 @@ struct CaseDefinition {
   // solver level; absent elsewhere. Supply the field on every MPI rank,
   // including ranks with no local sponge cells. Use a device-accessible
   // Arena. The solver retains this shared field; callers must not change its
-  // coefficients while the solver exists. The reference state comes from
-  // boundary.
+  // coefficients while the solver exists. A sponge_reference is required
+  // when this field is present.
   std::shared_ptr<amrex::MultiFab const> sponge_strength;
+  std::optional<SpongeReferenceState> sponge_reference;
 };
 
 } // namespace lbm3d

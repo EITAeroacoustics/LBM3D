@@ -94,6 +94,10 @@ WaveCase(bool open_x, int transverse_mode,
     definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
   }
   definition.sponge_strength = std::move(strength);
+  if (definition.sponge_strength) {
+    definition.sponge_reference =
+        lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
+  }
   definition.initial_condition =
       [transverse_mode](lbm3d::InitialStateWriter& writer) {
         amrex::Real const transverse_wave_number =
