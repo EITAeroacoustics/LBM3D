@@ -38,7 +38,7 @@
 
    x 向入口／出口或 V7/V8/V9 案例包修改另用 `T24_open_boundary.py` 检查均匀流、开放面交线、低黏度 200 步，以及高来流 12000 步 1／4 卡整场逐字节一致和宏观量稳定性；短程仍覆盖 1／2／3／4 卡。y/z 开放远场修改另用 `lbm3d_far_field_response` 检查声波反射，并用 `T61_side_far_field_sphere.py` 检查 V15 小球包和 1／2／4 卡全场逐位；这些门槛不代替球体 Re 验收。
 
-   L0 Type II 缓冲层修改另运行 `lbm3d_equilibrium_sponge_contract`、1／2／4 rank 的 `lbm3d_equilibrium_sponge_response`、`lbm3d_far_field_response`、`T65_oblique_sponge_sensitivity.py` 和 T24：检查半步宏观量、源项矩、x/y 正入射与 0°、约 26.6°、45° 三种名义角度的有限窗响应、负强度拒绝，以及等价的旧宽度／预计算稀疏剖面和稀疏／全域零填充系数场的 AA 存储逐位一致；V17 稀疏区域修改另运行 `lbm3d_sparse_sponge_contract`、`T62_sparse_sponge.py` 与 `T61_side_far_field_sphere.py --sparse-sponge`，检查重叠限幅、仅受影响格点存储、分层读写、1／2／4 rank 前处理写包，并对六面重叠缓冲做 0／1／2／10 步 × 1／2／4 卡整场一致性检查。单探针反射比只验证候选吸收趋势，不能代替频率相关反射率、球体后期载荷及出口距离敏感性验收。
+   L0 Type II 缓冲层修改另运行 `lbm3d_equilibrium_sponge_contract`、1／2／4 rank 的 `lbm3d_equilibrium_sponge_response`、`lbm3d_far_field_response`、`T65_oblique_sponge_sensitivity.py` 和 T24：检查半步宏观量、源项矩、x/y 正入射与 0°、约 26.6°、45° 三种名义角度的有限窗响应、负强度拒绝，以及等价的旧宽度／预计算稀疏剖面和稀疏／全域零填充系数场的 AA 存储逐位一致；V17 稀疏区域修改另运行 `lbm3d_sparse_sponge_contract`、`T62_sparse_sponge.py` 与 `T61_side_far_field_sphere.py --sparse-sponge`，检查重叠限幅、仅受影响格点存储、分层读写、1／2／4 rank 前处理写包，并对六面重叠缓冲做 0／1／2／10 步 × 1／2／4 卡整场一致性检查；T62 的单面案例还检查四卡中有流体块但无本地海绵块的 rank。单探针反射比只验证候选吸收趋势，不能代替频率相关反射率、球体后期载荷及出口距离敏感性验收。
 
    `T66_oblique_sponge_spectrum.py` 保留三方向和 45° 三探针频谱诊断；同时检查末点和尾窗峰值，避免把振荡波谷误判为返回信号结束。低频 45° 返回谱幅值比接近 1 的记录不得用总峰值改善掩盖；有限窗谱幅值比不作为物理验收门槛。
 

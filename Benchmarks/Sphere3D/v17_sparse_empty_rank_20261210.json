@@ -6,7 +6,6 @@
   "script_sha256": "da2ed9267322ddf42b65dbf03ceaf11135929ca8a436e4cdfd8883e7df4d6f7e",
   "preprocess_sha256": "593509cb45bba0ec59ea82cd26108c08f40e0fe994c1cef456b5c6b56fea34a6",
   "solver_sha256": "4a2029faf4a4136741b032c38d6d476e854ae8e5c125b2daa21b4e252c5d4b50",
-  "existing_28_field_hashes_unchanged": true,
   "x_min_only": {
     "domain_cells": [
       32,
