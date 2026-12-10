@@ -32,8 +32,8 @@ struct CaseDefinition {
   BoundaryConditions boundary;
   // Uniform physical force density. Zero means an unforced case.
   BodyForce uniform_body_force;
-  // Static finite nonnegative FP64 coefficients on affected cells of this
-  // solver level; absent elsewhere. Supply the field on every MPI rank,
+  // Static finite nonnegative FP64 coefficients on cell-centered boxes of
+  // this solver level; absent elsewhere. Supply the field on every MPI rank,
   // including ranks with no local sponge cells. Use a device-accessible
   // Arena. The solver retains this shared field; callers must not change its
   // coefficients while the solver exists. A sponge_reference is required

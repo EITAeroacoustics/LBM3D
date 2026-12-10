@@ -29,6 +29,9 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
       "CaseDefinition initial_condition callback is required.");
   auto const& boxes = m_grid_layout.boxes;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      boxes.ixType().cellCentered(),
+      "GridLayout boxes must be cell-centered for D3Q19 populations.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !boxes.empty() && boxes.isDisjoint() &&
           m_geometry.Domain().contains(boxes.minimalBox()) &&
           (!m_grid_layout.covers_domain ||
@@ -80,6 +83,9 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
       "LBM3D core accepts a precomputed CaseDefinition.sponge_strength; "
       "convert legacy sponge widths before constructing the solver.");
   if (m_sponge_strength) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_sponge_strength->boxArray().ixType().cellCentered(),
+        "CaseDefinition.sponge_strength must use cell-centered boxes.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->nComp() == 1 && m_sponge_strength->nGrow() == 0 &&
             !m_sponge_strength->boxArray().empty() &&

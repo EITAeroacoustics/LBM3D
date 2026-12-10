@@ -6,7 +6,7 @@
 
 namespace lbm3d {
 
-// Case grid boxes and their chosen ownership for this solver run.
+// Cell-centered case grid boxes and their chosen ownership for this run.
 struct GridLayout {
   amrex::BoxArray boxes;
   amrex::DistributionMapping mapping;

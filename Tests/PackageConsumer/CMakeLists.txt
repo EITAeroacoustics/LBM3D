@@ -52,6 +52,24 @@ if (TARGET LBM3D::solver)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid_sponge.cmake)
         set_tests_properties(installed_solver_misowned_sponge_rejected
             PROPERTIES TIMEOUT 30)
+        add_test(NAME installed_solver_nodal_grid_rejected
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_MPIEXEC=${LBM3D_TEST_MPIEXEC}
+                -DTEST_BINARY=$<TARGET_FILE:lbm3d_package_sponge_consumer>
+                -DTEST_OPTION=test.nodal_grid=1
+                "-DEXPECTED_ERROR=GridLayout boxes must be cell-centered"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid_sponge.cmake)
+        set_tests_properties(installed_solver_nodal_grid_rejected
+            PROPERTIES TIMEOUT 30)
+        add_test(NAME installed_solver_nodal_sponge_rejected
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_MPIEXEC=${LBM3D_TEST_MPIEXEC}
+                -DTEST_BINARY=$<TARGET_FILE:lbm3d_package_sponge_consumer>
+                -DTEST_OPTION=test.nodal_sponge=1
+                "-DEXPECTED_ERROR=CaseDefinition.sponge_strength must use cell-centered boxes"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_invalid_sponge.cmake)
+        set_tests_properties(installed_solver_nodal_sponge_rejected
+            PROPERTIES TIMEOUT 30)
     endif ()
     add_test(NAME installed_hierarchy_rest_state
         COMMAND lbm3d_package_hierarchy_consumer)

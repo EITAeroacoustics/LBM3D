@@ -43,19 +43,35 @@ int main(int argc, char* argv[]) {
     amrex::BoxArray const sponge_boxes(
         amrex::Box(amrex::IntVect(0), amrex::IntVect(sponge_hi_x, 15, 15)));
 
+    amrex::ParmParse test_pp("test");
+    bool nodal_grid = false;
+    test_pp.query("nodal_grid", nodal_grid);
+    if (nodal_grid) {
+      auto const nodal_boxes = amrex::convert(boxes, amrex::IntVect(1, 0, 0));
+      lbm3d::LBM3D rejected(
+          parameters.nu, UniformCase(), geometry,
+          lbm3d::GridLayout{nodal_boxes,
+                            amrex::DistributionMapping(nodal_boxes)});
+      rejected.InitData();
+    }
+
     auto sponge_case = UniformCase();
     bool rank_zero_sponge_only = false;
-    amrex::ParmParse("test").query("rank_zero_sponge_only",
-                                   rank_zero_sponge_only);
+    test_pp.query("rank_zero_sponge_only", rank_zero_sponge_only);
     bool misowned_sponge = false;
-    amrex::ParmParse("test").query("misowned_sponge", misowned_sponge);
+    test_pp.query("misowned_sponge", misowned_sponge);
+    bool nodal_sponge = false;
+    test_pp.query("nodal_sponge", nodal_sponge);
     if (!rank_zero_sponge_only || amrex::ParallelDescriptor::MyProc() == 0) {
       int const owner =
           misowned_sponge
               ? (mapping[0] + 1) % amrex::ParallelDescriptor::NProcs()
               : mapping[0];
+      amrex::BoxArray const strength_boxes =
+          nodal_sponge ? amrex::convert(sponge_boxes, amrex::IntVect(1, 0, 0))
+                       : sponge_boxes;
       auto coefficients = std::make_shared<amrex::MultiFab>(
-          sponge_boxes, amrex::DistributionMapping(amrex::Vector<int>{owner}),
+          strength_boxes, amrex::DistributionMapping(amrex::Vector<int>{owner}),
           1, 0);
       coefficients->setVal(0.2);
       sponge_case.sponge_strength = std::move(coefficients);
