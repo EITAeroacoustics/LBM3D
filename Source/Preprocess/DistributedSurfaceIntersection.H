@@ -5,10 +5,10 @@
 
 namespace lbm3d::preprocess {
 
-// Route facets to spatial bins and reject contact between facets without
-// common vertices. Collective over the STL shard communicator.
-void ValidateDistributedNonadjacentIntersections(StlShard const& shard,
-                                                 SurfaceBounds const& bounds);
+// Route facets to spatial bins and reject nonadjacent contact or overlap
+// beyond a shared vertex or edge. Collective over the STL shard communicator.
+void ValidateDistributedSurfaceIntersections(StlShard const& shard,
+                                             SurfaceBounds const& bounds);
 
 } // namespace lbm3d::preprocess
 

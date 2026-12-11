@@ -5,10 +5,9 @@
 
 namespace lbm3d::preprocess {
 
-// Return whether two triangles without shared vertices touch or overlap.
-// The input triangles are the stored STL geometry; a contact between
-// nonadjacent facets makes a closed surface unsuitable for volume cutting.
-bool NonadjacentTrianglesIntersect(Triangle const& a, Triangle const& b);
+// A closed mesh permits neighboring facets to meet only at their shared
+// vertex or edge. Detect other contact or overlap, including coplanar folds.
+bool TrianglesOverlapBeyondSharedBoundary(Triangle const& a, Triangle const& b);
 
 } // namespace lbm3d::preprocess
 

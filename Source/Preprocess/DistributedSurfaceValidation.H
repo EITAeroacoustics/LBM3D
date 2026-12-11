@@ -17,8 +17,8 @@ void ValidateDistributedConvexSurface(StlShard const& shard,
 
 // First topology gate for a nonconvex STL. Checks finite facets, paired and
 // oppositely oriented edges, one connected genus-zero shell, and positive
-// signed volume and nonadjacent facet intersections. Adjacent-facet overlap
-// remains a separate gate; this alone does not authorize cut-cell construction.
+// signed volume, nonadjacent contact, and overlap beyond shared boundaries.
+// This alone does not authorize nonconvex cut-cell construction.
 void ValidateDistributedClosedSurface(StlShard const& shard);
 
 } // namespace lbm3d::preprocess

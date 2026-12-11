@@ -422,7 +422,7 @@ void ValidateDistributedSurface(StlShard const& shard,
   }
   if (!require_convexity) {
     CheckConnected(edges, shard, comm);
-    ValidateDistributedNonadjacentIntersections(shard, bounds);
+    ValidateDistributedSurfaceIntersections(shard, bounds);
   }
 }
 

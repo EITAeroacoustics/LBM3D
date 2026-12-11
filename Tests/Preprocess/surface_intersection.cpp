@@ -2,8 +2,8 @@
 
 #include <cassert>
 
-using lbm3d::preprocess::NonadjacentTrianglesIntersect;
 using lbm3d::preprocess::Triangle;
+using lbm3d::preprocess::TrianglesOverlapBeyondSharedBoundary;
 
 int main() {
   Triangle const base{{{{0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}}}};
@@ -22,12 +22,32 @@ int main() {
   Triangle const shared_vertex{
       {{{0.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, -1.0, 0.0}}}};
 
-  assert(NonadjacentTrianglesIntersect(base, transverse));
-  assert(NonadjacentTrianglesIntersect(transverse, base));
-  assert(!NonadjacentTrianglesIntersect(base, parallel));
-  assert(NonadjacentTrianglesIntersect(base, coplanar_overlap));
-  assert(!NonadjacentTrianglesIntersect(base, coplanar_disjoint));
-  assert(NonadjacentTrianglesIntersect(base, coplanar_touch));
-  assert(!NonadjacentTrianglesIntersect(base, coplanar_miss));
-  assert(!NonadjacentTrianglesIntersect(base, shared_vertex));
+  assert(TrianglesOverlapBeyondSharedBoundary(base, transverse));
+  assert(TrianglesOverlapBeyondSharedBoundary(transverse, base));
+  assert(!TrianglesOverlapBeyondSharedBoundary(base, parallel));
+  assert(TrianglesOverlapBeyondSharedBoundary(base, coplanar_overlap));
+  assert(!TrianglesOverlapBeyondSharedBoundary(base, coplanar_disjoint));
+  assert(TrianglesOverlapBeyondSharedBoundary(base, coplanar_touch));
+  assert(!TrianglesOverlapBeyondSharedBoundary(base, coplanar_miss));
+  assert(!TrianglesOverlapBeyondSharedBoundary(base, shared_vertex));
+
+  Triangle const shared_edge_flat_valid{
+      {{{1.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, -1.0, 0.0}}}};
+  Triangle const shared_edge_fold{
+      {{{1.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.5, 0.0}}}};
+  Triangle const shared_edge_bent{
+      {{{1.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.5, 1.0}}}};
+  Triangle const shared_vertex_overlap{
+      {{{0.0, 0.0, 0.0}, {0.5, 0.1, 0.0}, {0.1, 0.5, 0.0}}}};
+  Triangle const shared_vertex_crossing{
+      {{{0.0, 0.0, 0.0}, {0.5, 0.5, 1.0}, {0.5, 0.5, -1.0}}}};
+  Triangle const shared_vertex_bent_valid{
+      {{{0.0, 0.0, 0.0}, {-1.0, 0.0, 1.0}, {0.0, -1.0, -1.0}}}};
+  assert(!TrianglesOverlapBeyondSharedBoundary(base, shared_edge_flat_valid));
+  assert(TrianglesOverlapBeyondSharedBoundary(base, shared_edge_fold));
+  assert(!TrianglesOverlapBeyondSharedBoundary(base, shared_edge_bent));
+  assert(TrianglesOverlapBeyondSharedBoundary(base, shared_vertex_overlap));
+  assert(TrianglesOverlapBeyondSharedBoundary(base, shared_vertex_crossing));
+  assert(!TrianglesOverlapBeyondSharedBoundary(base, shared_vertex_bent_valid));
+  assert(TrianglesOverlapBeyondSharedBoundary(base, base));
 }

@@ -149,8 +149,8 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
 
 } // namespace
 
-void ValidateDistributedNonadjacentIntersections(StlShard const& shard,
-                                                 SurfaceBounds const& bounds) {
+void ValidateDistributedSurfaceIntersections(StlShard const& shard,
+                                             SurfaceBounds const& bounds) {
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   auto const candidates = RouteCandidates(shard, MakeBins(shard, bounds));
   std::array<std::uint64_t, 2> best{std::numeric_limits<std::uint64_t>::max(),
@@ -175,8 +175,8 @@ void ValidateDistributedNonadjacentIntersections(StlShard const& shard,
         std::array<std::uint64_t, 2> const pair{
             std::min(a.triangle.id, b.triangle.id),
             std::max(a.triangle.id, b.triangle.id)};
-        if (pair < best && NonadjacentTrianglesIntersect(a.triangle.geometry,
-                                                         b.triangle.geometry)) {
+        if (pair < best && TrianglesOverlapBeyondSharedBoundary(
+                               a.triangle.geometry, b.triangle.geometry)) {
           best = pair;
           for (int axis = 0; axis < 3; ++axis) {
             location[axis] = 0.5 * (std::max(a.lower[axis], b.lower[axis]) +
