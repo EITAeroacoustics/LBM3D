@@ -285,10 +285,23 @@ int main() {
   auto const shifted_first = FirstHitSupportMoment(
       shifted_x, shifted_walls, {fine_width, fine_width, 0.0}, shifted_source,
       shifted_fluid);
+  auto const shifted_pieces = lbm3d::preprocess::BuildFirstHitSupportPieces(
+      shifted_x, shifted_walls, {fine_width, fine_width, 0.0}, shifted_source,
+      shifted_fluid);
+  auto const shifted_moments =
+      lbm3d::preprocess::FirstHitSupportMoments(shifted_pieces, shifted_source);
   assert(Near(shifted_first.volume,
               x_first.volume * fine_width * fine_width * fine_width));
   assert(
       Near(shifted_first.centroid[0], 90.0 + fine_width * x_first.centroid[0]));
   assert(
       Near(shifted_first.centroid[1], 90.0 + fine_width * x_first.centroid[1]));
+  double const expected_xx =
+      x_moments.central_second_moment.xx * std::pow(fine_width, 5);
+  double const expected_xy =
+      x_moments.central_second_moment.xy * std::pow(fine_width, 5);
+  assert(std::abs(shifted_moments.central_second_moment.xx - expected_xx) <
+         expected_xx * 1.0e-9);
+  assert(std::abs(shifted_moments.central_second_moment.xy - expected_xy) <
+         expected_xy * 1.0e-9);
 }
