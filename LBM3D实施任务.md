@@ -76,6 +76,8 @@ D192 二进制球面（524288 面）研究性点定位构建及两点查询，�
 
 同日续：`NonconvexVoxelCapQueries` 明确枚举局部体积积分所需的上 x 格面分类点；研究测试把各 rank 的 L 形格子查询先汇集成一次 MPI 分类，再用返回值计算固体和流体体积。1／2／4 rank 的解析体积和每格固体加流体守恒通过。测试尚未覆盖真实 AMReX 块路由、同格多片流体、共享格面和 Surfel 反射，因此仍不接入生产路径。
 
+以 [L 形 STL 生成器](Tests/Preprocess/make_l_shape_stl.py)将三个单位立方格组成的 L 形实体导出为标准二进制 STL（28 面、1484 字节）后，工作站 `ReadStlShard` 加 `ValidateDistributedClosedSurface` 的 1／2／4 rank 路径通过。此测试验证真实 STL 分片输入和非凸闭合门槛；它没有运行生产切格或求解器。
+
 前处理负责静态几何、分布式案例包与初始宏观场；求解器核心负责 D3Q19/BGK/AA、Halo、边界和层间体积输运；IBM 模块通过问题无关的步内修正接口接入，`Driver` 只负责推进与停止。运行时 MPI 只发送所需动态值，静态几何计划按本次 rank 映射装配；不为 Surfel 增加整场第二份分布函数。当前前处理采用 MPI/OpenMP CPU，求解器采用 CUDA/MPI，均使用独立 AMReX 构建。前处理的多节点共享文件系统、逐 rank 内存和不同几何规模仍待专项验收。
 
 ## 按需启动的 FP32 分布函数 I/O
