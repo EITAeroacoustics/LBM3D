@@ -215,6 +215,7 @@ target_compile_options(lbm3d_distributed_surface_validation_contract PRIVATE
 add_executable(lbm3d_distributed_point_location_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/distributed_point_location.cpp
     Source/Preprocess/DistributedPointLocation.cpp
+    Source/Preprocess/StlSurface.cpp
     Source/Preprocess/DistributedRecords.cpp)
 target_include_directories(lbm3d_distributed_point_location_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess

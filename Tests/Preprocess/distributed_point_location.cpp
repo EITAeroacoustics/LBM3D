@@ -1,17 +1,25 @@
 #include "DistributedPointLocation.H"
 #include "ExtrudedCells.H"
+#include "StlSurface.H"
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
 
 #include <mpi.h>
 
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstdint>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <vector>
+
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
 
 using lbm3d::preprocess::DistributedSolidPointLocation;
 using lbm3d::preprocess::Point3;
@@ -58,6 +66,72 @@ int main(int argc, char* argv[]) {
   {
     int const rank = amrex::ParallelDescriptor::MyProc();
     int const ranks = amrex::ParallelDescriptor::NProcs();
+    if (argc == 2) {
+      StlShard const file_shard = lbm3d::preprocess::ReadStlShard(
+          argv[1], amrex::ParallelDescriptor::Communicator());
+      Point3 local_lower{std::numeric_limits<double>::max(),
+                         std::numeric_limits<double>::max(),
+                         std::numeric_limits<double>::max()};
+      Point3 local_upper{-std::numeric_limits<double>::max(),
+                         -std::numeric_limits<double>::max(),
+                         -std::numeric_limits<double>::max()};
+      for (SurfaceTriangle const& triangle : file_shard.triangles) {
+        for (Point3 const& vertex : triangle.geometry.vertices) {
+          for (int axis = 0; axis < 3; ++axis) {
+            local_lower[axis] = std::min(local_lower[axis], vertex[axis]);
+            local_upper[axis] = std::max(local_upper[axis], vertex[axis]);
+          }
+        }
+      }
+      SurfaceBounds bounds{};
+      BL_MPI_REQUIRE(MPI_Allreduce(local_lower.data(), bounds.lower.data(), 3,
+                                   MPI_DOUBLE, MPI_MIN,
+                                   amrex::ParallelDescriptor::Communicator()));
+      BL_MPI_REQUIRE(MPI_Allreduce(local_upper.data(), bounds.upper.data(), 3,
+                                   MPI_DOUBLE, MPI_MAX,
+                                   amrex::ParallelDescriptor::Communicator()));
+      double const start = amrex::ParallelDescriptor::second();
+      DistributedSolidPointLocation const file_location(file_shard, bounds);
+      Point3 const center{0.5 * (bounds.lower[0] + bounds.upper[0]),
+                          0.5 * (bounds.lower[1] + bounds.upper[1]),
+                          0.5 * (bounds.lower[2] + bounds.upper[2])};
+      Point3 const inside{center[0],
+                          center[1] + 0.137 * (bounds.upper[1] - center[1]),
+                          center[2] + 0.071 * (bounds.upper[2] - center[2])};
+      Point3 const outside{bounds.upper[0] + 1.0, inside[1], inside[2]};
+      std::vector<Point3> const queries =
+          rank == 0 ? std::vector<Point3>{inside, outside}
+                    : std::vector<Point3>{};
+      auto const states = file_location.Locate(queries);
+      if (rank == 0) {
+        assert((states == std::vector<char>{1, 0}));
+      }
+      std::uint64_t const local_copies = file_location.LocalFacetCopies();
+      std::uint64_t maximum_copies = 0;
+      BL_MPI_REQUIRE(MPI_Allreduce(&local_copies, &maximum_copies, 1,
+                                   MPI_UINT64_T, MPI_MAX,
+                                   amrex::ParallelDescriptor::Communicator()));
+      double const local_seconds = amrex::ParallelDescriptor::second() - start;
+      double maximum_seconds = 0.0;
+      BL_MPI_REQUIRE(MPI_Allreduce(&local_seconds, &maximum_seconds, 1,
+                                   MPI_DOUBLE, MPI_MAX,
+                                   amrex::ParallelDescriptor::Communicator()));
+      amrex::Print() << "point location facets=" << file_shard.triangle_count
+                     << " max-rank-copies=" << maximum_copies
+                     << " build-and-two-query-seconds=" << maximum_seconds
+                     << '\n';
+#ifdef __linux__
+      rusage usage{};
+      assert(getrusage(RUSAGE_SELF, &usage) == 0);
+      long const local_peak_kib = usage.ru_maxrss;
+      long maximum_peak_kib = 0;
+      BL_MPI_REQUIRE(MPI_Allreduce(&local_peak_kib, &maximum_peak_kib, 1,
+                                   MPI_LONG, MPI_MAX,
+                                   amrex::ParallelDescriptor::Communicator()));
+      amrex::Print() << "point location max-rank-process-peak-kib="
+                     << maximum_peak_kib << '\n';
+#endif
+    }
     auto const all_faces = Cube();
     StlShard shard;
     shard.triangle_count = all_faces.size();

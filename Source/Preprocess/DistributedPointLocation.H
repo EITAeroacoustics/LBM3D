@@ -20,6 +20,7 @@ public:
   // A point on a facet or a projected triangle edge is ambiguous and causes a
   // collective error. Callers must provide a point strictly off the surface.
   std::vector<char> Locate(std::vector<Point3> const& local_points) const;
+  std::size_t LocalFacetCopies() const { return m_facets.size(); }
 
 private:
   struct BinnedFacet {
