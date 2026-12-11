@@ -10,6 +10,9 @@
 namespace lbm3d::preprocess {
 namespace {
 
+constexpr double cap_boundary_roundoff_ulps = 64.0;
+constexpr long double cell_volume_roundoff_ulps = 4096.0L;
+
 using Point2 = std::array<double, 2>;
 
 struct Segment2 {
@@ -37,7 +40,8 @@ double BoundaryRoundoff(VoxelBox const& voxel) {
       {std::abs(voxel.upper[0]), std::abs(voxel.upper[1]),
        std::abs(voxel.upper[2]), voxel.upper[0] - voxel.lower[0],
        voxel.upper[1] - voxel.lower[1], voxel.upper[2] - voxel.lower[2]});
-  return 64.0 * std::numeric_limits<double>::epsilon() * scale;
+  return cap_boundary_roundoff_ulps * std::numeric_limits<double>::epsilon() *
+         scale;
 }
 
 bool OnUpperFace(Point3 const& point, VoxelBox const& voxel, double roundoff) {
@@ -217,7 +221,8 @@ CapMoments UpperCap(std::vector<Segment2> const& segments,
 
 VolumeMoment Measure(std::vector<Triangle> const& local_triangles,
                      VoxelBox const& voxel,
-                     SolidPointLocation const& inside_solid, bool fluid) {
+                     SolidPointLocation const& inside_solid, bool fluid,
+                     SurfelTolerances const& tolerances) {
   for (int axis = 0; axis < 3; ++axis) {
     if (!(voxel.upper[axis] > voxel.lower[axis])) {
       throw std::invalid_argument("Nonconvex voxel must have positive width.");
@@ -230,7 +235,8 @@ VolumeMoment Measure(std::vector<Triangle> const& local_triangles,
   FluxMoments flux;
   std::vector<Segment2> segments;
   for (Triangle const& triangle : local_triangles) {
-    ClippedSurfel const clipped = ClipTriangleToVoxel(triangle, voxel);
+    ClippedSurfel const clipped =
+        ClipTriangleToVoxel(triangle, voxel, tolerances);
     if (clipped.vertices.empty()) {
       continue;
     }
@@ -247,8 +253,9 @@ VolumeMoment Measure(std::vector<Triangle> const& local_triangles,
   flux.first[2] += height * cap.first_z;
   long double const cell_volume = height * (voxel.upper[1] - voxel.lower[1]) *
                                   (voxel.upper[2] - voxel.lower[2]);
-  long double const guard =
-      4096.0L * std::numeric_limits<double>::epsilon() * cell_volume;
+  long double const guard = cell_volume_roundoff_ulps *
+                            std::numeric_limits<double>::epsilon() *
+                            cell_volume;
   if (flux.volume < -guard || flux.volume > cell_volume + guard) {
     throw std::runtime_error("Nonconvex voxel has invalid material volume.");
   }
@@ -268,11 +275,13 @@ VolumeMoment Measure(std::vector<Triangle> const& local_triangles,
 
 std::vector<Point3>
 NonconvexVoxelCapQueries(std::vector<Triangle> const& local_triangles,
-                         VoxelBox const& voxel) {
+                         VoxelBox const& voxel,
+                         SurfelTolerances const& tolerances) {
   double const roundoff = BoundaryRoundoff(voxel);
   std::vector<Segment2> segments;
   for (Triangle const& triangle : local_triangles) {
-    ClippedSurfel const clipped = ClipTriangleToVoxel(triangle, voxel);
+    ClippedSurfel const clipped =
+        ClipTriangleToVoxel(triangle, voxel, tolerances);
     if (!clipped.vertices.empty()) {
       AddFaceSegments(segments, clipped, voxel, roundoff, false);
     }
@@ -288,15 +297,17 @@ NonconvexVoxelCapQueries(std::vector<Triangle> const& local_triangles,
 VolumeMoment
 NonconvexSolidVoxelMoment(std::vector<Triangle> const& local_triangles,
                           VoxelBox const& voxel,
-                          SolidPointLocation const& inside_solid) {
-  return Measure(local_triangles, voxel, inside_solid, false);
+                          SolidPointLocation const& inside_solid,
+                          SurfelTolerances const& tolerances) {
+  return Measure(local_triangles, voxel, inside_solid, false, tolerances);
 }
 
 VolumeMoment
 NonconvexFluidVoxelMoment(std::vector<Triangle> const& local_triangles,
                           VoxelBox const& voxel,
-                          SolidPointLocation const& inside_solid) {
-  return Measure(local_triangles, voxel, inside_solid, true);
+                          SolidPointLocation const& inside_solid,
+                          SurfelTolerances const& tolerances) {
+  return Measure(local_triangles, voxel, inside_solid, true, tolerances);
 }
 
 } // namespace lbm3d::preprocess
