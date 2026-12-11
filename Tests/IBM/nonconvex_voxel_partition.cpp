@@ -107,4 +107,20 @@ int main() {
                std::string::npos;
   }
   assert(rejected);
+
+  double refined_fluid_volume = 0.0;
+  double refined_solid_volume = 0.0;
+  for (int i = 0; i < 4; ++i) {
+    VoxelBox const refined_voxel{{i * 0.25, 0.0, 0.0},
+                                 {(i + 1) * 0.25, 1.0, 1.0}};
+    NonconvexVoxelPartition const refined_partition(slab, refined_voxel);
+    auto const refined = Evaluate(refined_partition, [](Point3 const& point) {
+      return point[0] > 0.4 && point[0] < 0.6;
+    });
+    assert(Near(refined.fluid.volume + refined.solid.volume, 0.25));
+    refined_fluid_volume += refined.fluid.volume;
+    refined_solid_volume += refined.solid.volume;
+  }
+  assert(Near(refined_fluid_volume, 0.8));
+  assert(Near(refined_solid_volume, 0.2));
 }
