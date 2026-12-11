@@ -428,6 +428,25 @@ Polyhedron ClipVolumePlaneClassified(Polyhedron faces,
 
 } // namespace
 
+ConvexPolyhedron ClipConvexPolyhedron(ConvexPolyhedron const& faces,
+                                      Point3 const& inward_normal,
+                                      double offset, double tolerance) {
+  return faces.empty()
+             ? ConvexPolyhedron{}
+             : ClipVolumePlane(faces, inward_normal, offset, tolerance);
+}
+
+VolumeMoment ConvexPolyhedronMoment(ConvexPolyhedron const& faces) {
+  return PolyhedronMeasure(faces);
+}
+
+ConvexPolyhedron
+SweptSurfelSourcePolyhedron(ClippedSurfel const& surfel, Point3 const& sweep,
+                            VoxelBox const& source_voxel,
+                            SurfelTolerances const& tolerances) {
+  return SweptSurfelVoxelPolyhedron(surfel, sweep, source_voxel, tolerances);
+}
+
 VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
                                     Point3 const& sweep, VoxelBox const& voxel,
                                     SurfelTolerances const& tolerances) {

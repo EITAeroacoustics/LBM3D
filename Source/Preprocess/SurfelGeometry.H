@@ -25,6 +25,19 @@ struct VolumeMoment {
   Point3 centroid{};
 };
 
+using ConvexPolyhedron = std::vector<std::vector<Point3>>;
+
+// Research geometry primitives for first-hit support construction. Face
+// vertices are ordered outward; the kept half-space is normal·point >= offset.
+ConvexPolyhedron ClipConvexPolyhedron(ConvexPolyhedron const& faces,
+                                      Point3 const& inward_normal,
+                                      double offset, double tolerance);
+VolumeMoment ConvexPolyhedronMoment(ConvexPolyhedron const& faces);
+ConvexPolyhedron
+SweptSurfelSourcePolyhedron(ClippedSurfel const& surfel, Point3 const& sweep,
+                            VoxelBox const& source_voxel,
+                            SurfelTolerances const& tolerances = {});
+
 struct SymmetricSecondMoment {
   double xx = 0.0;
   double xy = 0.0;

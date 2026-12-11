@@ -62,6 +62,32 @@ int main() {
   assert(Near(l_result.fluid.volume, 0.25));
   assert(Near(l_result.solid.centroid[0], 11.0 / 12.0));
   assert(Near(l_result.fluid.centroid[0], 1.25));
+  std::vector<char> l_states;
+  for (Point3 const& point : l_partition.QueryPoints()) {
+    l_states.push_back(InsideExtrudedCells(point, l_cells) ? 1 : 0);
+  }
+  double piece_volume = 0.0;
+  double clipped_piece_volume = 0.0;
+  Point3 piece_first{};
+  for (auto const& piece : l_partition.FluidSubcells(l_states)) {
+    auto const moment = lbm3d::preprocess::ConvexPolyhedronMoment(piece);
+    piece_volume += moment.volume;
+    clipped_piece_volume +=
+        lbm3d::preprocess::ConvexPolyhedronMoment(
+            lbm3d::preprocess::ClipConvexPolyhedron(
+                piece, {1.0, 0.0, 0.0}, 1.25,
+                lbm3d::preprocess::SurfelTolerances{}.clipping_fraction))
+            .volume;
+    for (int axis = 0; axis < 3; ++axis) {
+      piece_first[axis] += moment.volume * moment.centroid[axis];
+    }
+  }
+  assert(Near(piece_volume, l_result.fluid.volume));
+  assert(Near(clipped_piece_volume, 0.125));
+  for (int axis = 0; axis < 3; ++axis) {
+    assert(Near(piece_first[axis],
+                l_result.fluid.volume * l_result.fluid.centroid[axis]));
+  }
   double partition_volume = 0.0;
   Point3 first_moment{};
   for (int i = -1; i < 3; ++i) {

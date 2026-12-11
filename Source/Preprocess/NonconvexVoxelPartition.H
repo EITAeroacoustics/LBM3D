@@ -28,6 +28,10 @@ public:
   // states correspond to QueryPoints (1 solid, 0 fluid). Rejects more than
   // one fluid component because one LBM cell cannot encode them separately.
   VoxelMaterialMoments Evaluate(std::vector<char> const& states) const;
+  // Return the convex fluid pieces after the same connectivity check. This
+  // research interface is used to construct first-hit support volumes.
+  std::vector<ConvexPolyhedron>
+  FluidSubcells(std::vector<char> const& states) const;
 
 private:
   struct Data;

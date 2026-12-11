@@ -478,4 +478,21 @@ NonconvexVoxelPartition::Evaluate(std::vector<char> const& states) const {
   return result;
 }
 
+std::vector<ConvexPolyhedron>
+NonconvexVoxelPartition::FluidSubcells(std::vector<char> const& states) const {
+  (void)Evaluate(states);
+  std::vector<ConvexPolyhedron> fluid;
+  for (std::size_t index = 0; index < states.size(); ++index) {
+    if (states[index] == 0) {
+      fluid.push_back(m_data->cells[index].faces);
+      for (auto& face : fluid.back()) {
+        for (Point3& point : face) {
+          point = Add(point, m_data->voxel.lower);
+        }
+      }
+    }
+  }
+  return fluid;
+}
+
 } // namespace lbm3d::preprocess

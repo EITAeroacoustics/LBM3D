@@ -176,6 +176,18 @@ target_include_directories(lbm3d_nonconvex_first_hit_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Geometry)
 target_compile_options(lbm3d_nonconvex_first_hit_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_nonconvex_first_hit_support_contract EXCLUDE_FROM_ALL
+    Tests/IBM/nonconvex_first_hit_support.cpp
+    Source/Preprocess/FirstHitSupport.cpp
+    Source/Preprocess/NonconvexVoxelPartition.cpp
+    Source/Preprocess/SurfelGeneration.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_nonconvex_first_hit_support_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Geometry)
+target_compile_options(lbm3d_nonconvex_first_hit_support_contract PRIVATE
+    -UNDEBUG)
+
 add_executable(lbm3d_stl_shard_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/stl_shard.cpp
     Source/Preprocess/StlSurface.cpp)
