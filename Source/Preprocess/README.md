@@ -48,7 +48,9 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 
 `BuildNonconvexFluidBoxData` 按拥有的网格块流式生成非全流体格记录，在固定大小的批次内构造局部凸子格、批量调用 MPI 点定位，再归并流体体积和质心；无需在 rank 保存所有待处理子格。细网格 L 形测试超过一个批次，逐格对照解析体积／一阶矩，并验证 1／2 OpenMP 工作者结果逐位一致、被子层覆盖的格子不写记录。该函数尚未接入生产案例包，真实大网格的峰值内存和耗时仍待测量。
 
-用 `python3 Tests/Preprocess/T68_nonconvex_routed_links.py <CPU构建目录>/lbm3d_nonconvex_routed_voxels_contract` 在工作站生成临时 L 形 STL，并比较 1／2／3／4 rank 的逐格逐方向源支撑位级签名；脚本结束后删除临时 STL。
+用 `python3 Tests/Preprocess/T68_nonconvex_routed_links.py <CPU构建目录>/lbm3d_nonconvex_routed_voxels_contract` 在工作站生成临时 L 形 STL，并比较 1／2／3／4 rank 的逐格逐方向源支撑及合并后 V13 输运计划的位级签名；脚本结束后删除临时 STL。
+
+`BuildNonconvexSourceFragments` 从一个流体源格、完整一步邻域面片和已分类的流体子区生成第一命中 V13 片段，再交给现有 `MergeTransportSourceFragments` 合并。L 形 16 个偏移源格均通过合并器的体积、目标路由及唯一记录检查；这还不是生产案例包写入，也未证明曲面大网格上的目标覆盖。
 
 `BuildRoutedClosedSurface` 是非凸研究路径的几何入口：只把局部网格需要的面片路由到 rank，不使用凸体的全局支撑平面。已有 `RoutedSurface` 容器可承载这两类已路由数据；生产入口仍显式调用凸体校验。非凸反射计划必须先解决凹角遮挡，不能将该研究入口直接接到写包流程。
 

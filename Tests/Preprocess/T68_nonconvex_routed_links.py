@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 
-SIGNATURE = re.compile(r"support_signature=(\d+)")
+SIGNATURE = re.compile(r"support_signature=(\d+) plan_signature=(\d+)")
 
 
 def main() -> None:
@@ -21,7 +21,7 @@ def main() -> None:
     args = parser.parse_args()
 
     generator = Path(__file__).with_name("make_l_shape_stl.py")
-    signatures: dict[int, str] = {}
+    signatures: dict[int, tuple[str, str]] = {}
     with tempfile.TemporaryDirectory(prefix="lbm3d_nonconvex_links_") as temporary:
         surface = Path(temporary) / "l_shape.stl"
         subprocess.run([sys.executable, str(generator), str(surface)], check=True)
@@ -40,7 +40,7 @@ def main() -> None:
                 raise RuntimeError(
                     f"{ranks} rank contract omitted signature:\n{result.stdout}"
                 )
-            signatures[ranks] = match.group(1)
+            signatures[ranks] = (match.group(1), match.group(2))
 
     if len(set(signatures.values())) != 1:
         raise AssertionError(

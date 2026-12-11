@@ -260,6 +260,7 @@ target_compile_options(lbm3d_distributed_point_location_contract PRIVATE
 add_executable(lbm3d_nonconvex_routed_voxels_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/nonconvex_routed_voxels.cpp
     Source/Preprocess/NonconvexFluidBoxes.cpp
+    Source/Preprocess/NonconvexTransportFragments.cpp
     Source/Preprocess/StlSurface.cpp
     Source/Preprocess/DistributedSurfaceValidation.cpp
     Source/Preprocess/DistributedSurfaceIntersection.cpp
@@ -275,9 +276,10 @@ add_executable(lbm3d_nonconvex_routed_voxels_contract EXCLUDE_FROM_ALL
 target_include_directories(lbm3d_nonconvex_routed_voxels_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_link_libraries(lbm3d_nonconvex_routed_voxels_contract PRIVATE
-    AMReX::amrex_3d OpenMP::OpenMP_CXX)
+    lbm3d_caseio_writer OpenMP::OpenMP_CXX)
 target_compile_options(lbm3d_nonconvex_routed_voxels_contract PRIVATE
     -UNDEBUG)
 

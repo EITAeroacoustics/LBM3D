@@ -2,12 +2,14 @@
 #include "DistributedSurfaceValidation.H"
 #include "FirstHitSupport.H"
 #include "NonconvexFluidBoxes.H"
+#include "NonconvexTransportFragments.H"
 #include "NonconvexVoxelPartition.H"
 #include "StlSurface.H"
 #include "SurfaceRouting.H"
 #include "SurfaceTriangleIndex.H"
 
 #include <D3Q19.H>
+#include <ReflectedTransportMerge.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>
@@ -32,8 +34,10 @@
 
 namespace {
 
+using lbm3d::preprocess::CellIndex;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::Triangle;
+using lbm3d::preprocess::VolumeMoment;
 using lbm3d::preprocess::VoxelBox;
 
 struct AnalyticMoment {
@@ -64,6 +68,17 @@ AnalyticMoment LShapeIntersection(VoxelBox const& voxel) {
 }
 
 bool Close(double a, double b) { return std::abs(a - b) < 1.0e-11; }
+
+void Mix(std::uint64_t& signature, std::uint64_t bits) {
+  signature ^= bits;
+  signature *= 1099511628211ull;
+}
+
+void MixDouble(std::uint64_t& signature, double value) {
+  std::uint64_t bits = 0;
+  std::memcpy(&bits, &value, sizeof(bits));
+  Mix(signature, bits);
+}
 
 } // namespace
 
@@ -169,8 +184,34 @@ int main(int argc, char* argv[]) {
     double local_first_hit_volume = 0.0;
     std::array<double, lbm3d::d3q19::ndir> local_direction_support{};
     std::array<double, 16 * lbm3d::d3q19::ndir> local_cell_support{};
+    std::uint64_t local_plan_signature = 0;
     int local_first_hit_sources = 0;
     int local_voxel_count = 0;
+    auto const fluid_at = [&](CellIndex const& cell) {
+      VoxelBox const voxel{
+          {geometry.ProbLo(0) + cell[0] * geometry.CellSize(0),
+           geometry.ProbLo(1) + cell[1] * geometry.CellSize(1),
+           geometry.ProbLo(2) + cell[2] * geometry.CellSize(2)},
+          {geometry.ProbLo(0) + (cell[0] + 1) * geometry.CellSize(0),
+           geometry.ProbLo(1) + (cell[1] + 1) * geometry.CellSize(1),
+           geometry.ProbLo(2) + (cell[2] + 1) * geometry.CellSize(2)}};
+      AnalyticMoment const solid = LShapeIntersection(voxel);
+      VolumeMoment fluid;
+      fluid.volume = 1.0 - solid.volume;
+      if (fluid.volume > 0.0) {
+        for (int axis = 0; axis < 3; ++axis) {
+          fluid.centroid[axis] =
+              (0.5 * (voxel.lower[axis] + voxel.upper[axis]) -
+               solid.first[axis]) /
+              fluid.volume;
+        }
+      }
+      return fluid;
+    };
+    auto const valid_cell = [&](CellIndex const& cell) {
+      return geometry.Domain().contains(
+          amrex::IntVect(cell[0], cell[1], cell[2]));
+    };
     for (PendingVoxel const& item : pending) {
       std::vector<char> const cell_states(states.begin() + item.query_offset,
                                           states.begin() + item.query_offset +
@@ -240,7 +281,54 @@ int main(int argc, char* argv[]) {
         local_cell_support[(local_y * 4 + local_x) * lbm3d::d3q19::ndir + q] =
             source_support;
       }
+      auto const fragments = BuildNonconvexSourceFragments(
+          0, item.cell, neighborhood.domain_lower, neighborhood.cell_size,
+          moments.fluid, fluid_pieces, surfels, fluid_at, valid_cell);
+      auto const merged = lbm3d::case_io::MergeTransportSourceFragments(
+          fragments, neighborhood.cell_size,
+          [&](CellIndex const& cell) { return fluid_at(cell).volume == 0.0; });
+      std::uint64_t plan_hash = 1469598103934665603ull;
+      for (int coordinate : item.cell) {
+        Mix(plan_hash, static_cast<std::uint32_t>(coordinate));
+      }
+      for (auto const& source : merged) {
+        Mix(plan_hash, source.incoming_direction);
+        MixDouble(plan_hash, source.fluid.volume);
+        MixDouble(plan_hash, source.hit.volume);
+        for (int axis = 0; axis < 3; ++axis) {
+          MixDouble(plan_hash, source.fluid.first_moment[axis]);
+          MixDouble(plan_hash, source.hit.first_moment[axis]);
+        }
+        for (double second : source.hit_second_moment) {
+          MixDouble(plan_hash, second);
+        }
+        Mix(plan_hash, source.targets.size());
+        for (auto const& target : source.targets) {
+          for (int coordinate : target.target_cell) {
+            Mix(plan_hash, static_cast<std::uint32_t>(coordinate));
+          }
+          Mix(plan_hash, target.outgoing_direction);
+          MixDouble(plan_hash, target.moment.volume);
+          for (double first : target.moment.first_moment) {
+            MixDouble(plan_hash, first);
+          }
+        }
+      }
+      local_plan_signature ^= plan_hash;
       if (Close(item.voxel.lower[0], 0.5) && Close(item.voxel.lower[1], 0.5)) {
+        assert(!merged.empty());
+        auto const q9 =
+            std::find_if(merged.begin(), merged.end(), [](auto const& source) {
+              return source.incoming_direction == 9;
+            });
+        assert(q9 != merged.end());
+        assert(Close(q9->fluid.volume, 0.25));
+        assert(Close(q9->hit.volume, 0.25));
+        double q9_target_volume = 0.0;
+        for (auto const& target : q9->targets) {
+          q9_target_volume += target.moment.volume;
+        }
+        assert(Close(q9_target_volume, q9->fluid.volume));
         double source_support = 0.0;
         double target_support = 0.0;
         for (SurfelRecord const& surfel : surfels) {
@@ -267,6 +355,7 @@ int main(int argc, char* argv[]) {
     double first_hit_volume = 0.0;
     std::array<double, lbm3d::d3q19::ndir> direction_support{};
     std::array<double, 16 * lbm3d::d3q19::ndir> cell_support{};
+    std::uint64_t plan_signature = 0;
     int voxel_count = 0;
     int first_hit_sources = 0;
     BL_MPI_REQUIRE(MPI_Allreduce(&local_solid_volume, &solid_volume, 1,
@@ -283,6 +372,8 @@ int main(int argc, char* argv[]) {
                                  MPI_DOUBLE, MPI_SUM, comm));
     BL_MPI_REQUIRE(MPI_Allreduce(&local_first_hit_sources, &first_hit_sources,
                                  1, MPI_INT, MPI_SUM, comm));
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_plan_signature, &plan_signature, 1,
+                                 MPI_UINT64_T, MPI_BXOR, comm));
     assert(voxel_count == 16);
     assert(first_hit_sources == 1);
     assert(Close(first_hit_volume, 0.25));
@@ -290,15 +381,13 @@ int main(int argc, char* argv[]) {
     // Each cell has one owner, so MPI only adds exact zeros to its values.
     std::uint64_t signature = 1469598103934665603ull;
     for (double const volume : cell_support) {
-      std::uint64_t bits = 0;
-      std::memcpy(&bits, &volume, sizeof(bits));
-      signature ^= bits;
-      signature *= 1099511628211ull;
+      MixDouble(signature, volume);
     }
     amrex::Print() << "routed nonconvex voxels=" << voxel_count
                    << " solid_volume=" << solid_volume
                    << " q9_support=" << direction_support[9]
-                   << " support_signature=" << signature << '\n';
+                   << " support_signature=" << signature
+                   << " plan_signature=" << plan_signature << '\n';
 
     // The refined grid spans more than one bounded point-location batch.
     auto fine_shard = ReadBinaryStlShard(argv[1], comm);
