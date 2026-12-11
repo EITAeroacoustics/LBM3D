@@ -63,6 +63,23 @@ std::vector<SurfaceTriangle> Torus() {
   return surface;
 }
 
+std::vector<SurfaceTriangle> FoldedCube() {
+  Point3 const a{0.0, 0.0, 0.0};
+  Point3 const b{1.0, 0.0, 0.0};
+  Point3 const c{1.0, 1.0, 0.0};
+  Point3 const d{0.0, 1.0, 0.0};
+  Point3 const e{0.0, 0.0, 1.0};
+  Point3 const f{1.0, 0.0, 1.0};
+  Point3 const g{0.5, 0.5, -0.5};
+  Point3 const h{0.0, 1.0, 1.0};
+  return {{0, Triangle{{a, c, b}}},  {1, Triangle{{a, d, c}}},
+          {2, Triangle{{e, f, g}}},  {3, Triangle{{e, g, h}}},
+          {4, Triangle{{a, b, f}}},  {5, Triangle{{a, f, e}}},
+          {6, Triangle{{d, h, g}}},  {7, Triangle{{d, g, c}}},
+          {8, Triangle{{a, e, h}}},  {9, Triangle{{a, h, d}}},
+          {10, Triangle{{b, c, g}}}, {11, Triangle{{b, g, f}}}};
+}
+
 void Check(std::vector<SurfaceTriangle> const& all, bool should_pass,
            bool vertices_are_fp32 = false, bool require_convexity = true,
            std::string_view expected_error = {}) {
@@ -187,6 +204,9 @@ int main(int argc, char* argv[]) {
     }
     sphere_and_torus.insert(sphere_and_torus.end(), torus.begin(), torus.end());
     Check(sphere_and_torus, false, false, false, "one connected surface shell");
+
+    // One top corner crosses the bottom face without changing facet topology.
+    Check(FoldedCube(), false, false, false, "intersect near");
   }
   amrex::Finalize();
 }

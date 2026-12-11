@@ -1,5 +1,6 @@
 #include "DistributedSurfaceValidation.H"
 #include "DistributedRecords.H"
+#include "DistributedSurfaceIntersection.H"
 
 #include <AMReX_ParallelDescriptor.H>
 
@@ -421,6 +422,7 @@ void ValidateDistributedSurface(StlShard const& shard,
   }
   if (!require_convexity) {
     CheckConnected(edges, shard, comm);
+    ValidateDistributedNonadjacentIntersections(shard, bounds);
   }
 }
 

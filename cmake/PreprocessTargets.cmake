@@ -17,6 +17,8 @@ add_executable(lbm3d_preprocess
     Source/Preprocess/SurfaceRouting.cpp
     Source/Preprocess/SurfacePreparation.cpp
     Source/Preprocess/DistributedSurfaceValidation.cpp
+    Source/Preprocess/DistributedSurfaceIntersection.cpp
+    Source/Preprocess/SurfaceIntersection.cpp
     Source/Preprocess/SurfelPlan.cpp
     Source/Preprocess/SurfelFluidCells.cpp
     Source/Preprocess/SurfelPackageWriter.cpp
@@ -172,10 +174,19 @@ target_include_directories(lbm3d_surface_triangle_index_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_compile_options(lbm3d_surface_triangle_index_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_surface_intersection_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/surface_intersection.cpp
+    Source/Preprocess/SurfaceIntersection.cpp)
+target_include_directories(lbm3d_surface_intersection_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_compile_options(lbm3d_surface_intersection_contract PRIVATE -UNDEBUG)
+
 add_executable(lbm3d_surface_routing_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/surface_routing.cpp
     Source/Preprocess/SurfaceRouting.cpp
     Source/Preprocess/DistributedSurfaceValidation.cpp
+    Source/Preprocess/DistributedSurfaceIntersection.cpp
+    Source/Preprocess/SurfaceIntersection.cpp
     Source/Preprocess/SurfaceTriangleIndex.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/SurfelFluidCells.cpp
@@ -189,6 +200,8 @@ add_executable(lbm3d_distributed_surface_validation_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/distributed_surface_validation.cpp
     Source/Preprocess/StlSurface.cpp
     Source/Preprocess/DistributedSurfaceValidation.cpp
+    Source/Preprocess/DistributedSurfaceIntersection.cpp
+    Source/Preprocess/SurfaceIntersection.cpp
     Source/Preprocess/DistributedRecords.cpp)
 target_include_directories(lbm3d_distributed_surface_validation_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
