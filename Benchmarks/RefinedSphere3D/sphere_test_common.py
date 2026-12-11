@@ -1,9 +1,10 @@
-"""Shared parsing helpers for V13/V14 sphere tests."""
+"""Shared parsing helpers for supported refined sphere packages."""
 
 from __future__ import annotations
 
 import math
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -59,6 +60,101 @@ REFINED_LOAD = re.compile(
 
 def format_real(value: float) -> str:
     return f"{value:.17g}"
+
+
+def _refine_sphere_faces(
+    faces: list[tuple[tuple[float, float, float], ...]], subdivisions: int
+) -> list[tuple[tuple[float, float, float], ...]]:
+    def midpoint(a: tuple[float, ...], b: tuple[float, ...]) -> tuple[float, ...]:
+        point = tuple(0.5 * (x + y) for x, y in zip(a, b))
+        inverse_length = 1.0 / math.sqrt(sum(x * x for x in point))
+        return tuple(x * inverse_length for x in point)
+
+    for _ in range(subdivisions):
+        refined = []
+        for a, b, c in faces:
+            ab, bc, ca = midpoint(a, b), midpoint(b, c), midpoint(c, a)
+            refined.extend(((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)))
+        faces = refined
+    return faces
+
+
+def sphere_max_edge_length(radius: float, subdivisions: int) -> float:
+    """Measure one octant; all eight octants have identical edge lengths."""
+    faces = _refine_sphere_faces(
+        [((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))], subdivisions
+    )
+    return radius * max(
+        math.dist(start, end)
+        for a, b, c in faces
+        for start, end in ((a, b), (b, c), (c, a))
+    )
+
+
+def write_sphere_stl(
+    path: Path,
+    center: tuple[float, float, float],
+    radius: float,
+    subdivisions: int,
+    *,
+    binary: bool = False,
+) -> float:
+    """Write the benchmark sphere mesh; return its stored maximum edge length."""
+    faces = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            for sz in (-1, 1):
+                face = [
+                    (float(sx), 0.0, 0.0),
+                    (0.0, float(sy), 0.0),
+                    (0.0, 0.0, float(sz)),
+                ]
+                if sx * sy * sz < 0:
+                    face[1], face[2] = face[2], face[1]
+                faces.append(tuple(face))
+
+    faces = _refine_sphere_faces(faces, subdivisions)
+
+    maximum_edge = 0.0
+    with path.open("wb" if binary else "w") as output:
+        if binary:
+            output.write(b"LBM3D sphere".ljust(80, b" "))
+            output.write(struct.pack("<I", len(faces)))
+        else:
+            output.write("solid sphere\n")
+        for face in faces:
+            points = [
+                tuple(center[d] + radius * vertex[d] for d in range(3))
+                for vertex in face
+            ]
+            if binary:
+                record = struct.pack(
+                    "<12fH",
+                    0.0,
+                    0.0,
+                    0.0,
+                    *(coordinate for point in points for coordinate in point),
+                    0,
+                )
+                coordinates = struct.unpack("<12fH", record)[3:12]
+                points = [coordinates[start : start + 3] for start in (0, 3, 6)]
+                output.write(record)
+            else:
+                output.write("  facet normal 0 0 0\n    outer loop\n")
+                for point in points:
+                    output.write(
+                        "      vertex " + " ".join(map(format_real, point)) + "\n"
+                    )
+                output.write("    endloop\n  endfacet\n")
+            maximum_edge = max(
+                maximum_edge,
+                math.dist(points[0], points[1]),
+                math.dist(points[1], points[2]),
+                math.dist(points[2], points[0]),
+            )
+        if not binary:
+            output.write("endsolid sphere\n")
+    return maximum_edge
 
 
 def parse_vector(text: str) -> tuple[float, float, float]:

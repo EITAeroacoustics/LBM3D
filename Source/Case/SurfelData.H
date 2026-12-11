@@ -29,10 +29,18 @@ struct SurfelDirectionData {
   std::vector<SurfelOverlapData> supports;
 };
 
+struct SurfelFacetData {
+  std::uint64_t triangle_id;
+  std::array<int, 3> surfel_cell;
+  std::array<double, 3> normal;
+  std::vector<std::array<double, 3>> vertices;
+};
+
 struct SurfelBoxData {
   int box_id;
   std::vector<SurfelFluidCellData> fluid_cells;
   std::vector<SurfelDirectionData> directions;
+  std::vector<SurfelFacetData> facets;
 };
 
 } // namespace lbm3d

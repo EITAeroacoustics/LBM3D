@@ -31,29 +31,31 @@ PreprocessCase MakeUniformCase() {
     if (boundary == "no_slip_wall") {
       result.boundary.lo[d] = BoundaryCondition::NoSlipWall;
       result.boundary.hi[d] = BoundaryCondition::NoSlipWall;
+    } else if (boundary == "symmetry") {
+      result.boundary.lo[d] = BoundaryCondition::Symmetry;
+      result.boundary.hi[d] = BoundaryCondition::Symmetry;
     } else if (boundary == "inlet_outlet" && d == 0) {
       result.boundary.lo[d] = BoundaryCondition::VelocityInlet;
-      result.boundary.hi[d] = BoundaryCondition::PressureOutlet;
-      result.boundary.inlet_velocity = {uniform.ux, uniform.uy, uniform.uz};
+      result.boundary.hi[d] = BoundaryCondition::DensityOutlet;
     } else if (boundary == "far_field" && d > 0) {
       result.boundary.lo[d] = BoundaryCondition::FarField;
       result.boundary.hi[d] = BoundaryCondition::FarField;
-      result.boundary.inlet_velocity = {uniform.ux, uniform.uy, uniform.uz};
     } else {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           boundary == "periodic", "Uniform case boundary must be periodic, "
-                                  "no_slip_wall, x inlet_outlet, or y/z "
-                                  "far_field.");
+                                  "no_slip_wall, symmetry, x inlet_outlet, "
+                                  "or y/z far_field.");
     }
   }
-  case_pp.query("outlet_rho", result.boundary.outlet_density);
+  if (HasOpenBoundary(result.boundary)) {
+    result.boundary.reference_velocity = {uniform.ux, uniform.uy, uniform.uz};
+  }
+  case_pp.query("outlet_rho", result.boundary.reference_density);
   case_pp.query("force_x", result.uniform_body_force.x);
   case_pp.query("force_y", result.uniform_body_force.y);
   case_pp.query("force_z", result.uniform_body_force.z);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(result.uniform_body_force.x) &&
-          std::isfinite(result.uniform_body_force.y) &&
-          std::isfinite(result.uniform_body_force.z),
+      BodyForceFinite(result.uniform_body_force),
       "Uniform body force components must be finite.");
   return result;
 }

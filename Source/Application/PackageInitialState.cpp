@@ -21,8 +21,9 @@ CaseDefinition MakePackageCaseDefinition(LoadedCasePackage const& package,
           ReadSpongeStrength(directory, package.sponge_layout, layout.mapping);
     }
     if (definition.sponge_strength) {
-      definition.sponge_reference = SpongeReferenceState{
-          package.boundary.outlet_density, package.boundary.inlet_velocity};
+      definition.sponge_reference =
+          SpongeReferenceState{package.boundary.reference_density,
+                               package.boundary.reference_velocity};
     }
   }
   definition.uniform_body_force = package.uniform_body_force;

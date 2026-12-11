@@ -7,7 +7,6 @@
 #include <PhysicalPopulations.H>
 #include <SpongeData.H>
 
-
 #include <AMReX.H>
 #include <AMReX_Array.H>
 #include <AMReX_Gpu.H>
@@ -99,8 +98,8 @@ void CheckUniformSpongeMoments(TestMesh const& mesh,
   strength->setVal(uniform_sponge_strength);
   lbm3d::CaseDefinition definition;
   // Periodic boundary metadata must not determine the volume source state.
-  definition.boundary.outlet_density = 1.1;
-  definition.boundary.inlet_velocity = {0.03, 0.01, 0.0};
+  definition.boundary.reference_density = 1.1;
+  definition.boundary.reference_velocity = {0.03, 0.01, 0.0};
   definition.uniform_body_force = force;
   definition.sponge_strength = std::move(strength);
   definition.sponge_reference =
@@ -158,8 +157,8 @@ void CheckUniformSpongeMoments(TestMesh const& mesh,
 lbm3d::CaseDefinition PulseCase(amrex::Real background_ux) {
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
-  definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
-  definition.boundary.inlet_velocity[0] = background_ux;
+  definition.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
+  definition.boundary.reference_velocity[0] = background_ux;
   definition.initial_condition =
       [background_ux](lbm3d::InitialStateWriter& writer) {
         writer.Fill([background_ux] AMREX_GPU_DEVICE(int i, int, int) noexcept {
@@ -176,8 +175,8 @@ lbm3d::CaseDefinition OutgoingWaveCase(amrex::Real pulse_width_cells,
                                        amrex::Real background_ux) {
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
-  definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
-  definition.boundary.inlet_velocity[0] = background_ux;
+  definition.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
+  definition.boundary.reference_velocity[0] = background_ux;
   definition.initial_condition = [=](lbm3d::InitialStateWriter& writer) {
     writer.Fill([=] AMREX_GPU_DEVICE(int i, int, int) noexcept {
       amrex::Real const displacement = amrex::Real(i - 32) / pulse_width_cells;
@@ -405,8 +404,9 @@ int main(int argc, char* argv[]) {
     auto dense_case = OutgoingWaveCase(pulse_width_cells, background_ux);
     dense_case.sponge_strength =
         DenseWaveSponge(mesh, sponge_width_cells, wave_strengths[1]);
-    dense_case.sponge_reference = lbm3d::SpongeReferenceState{
-        dense_case.boundary.outlet_density, dense_case.boundary.inlet_velocity};
+    dense_case.sponge_reference =
+        lbm3d::SpongeReferenceState{dense_case.boundary.reference_density,
+                                    dense_case.boundary.reference_velocity};
     lbm3d::LBM3D dense(0.02, std::move(dense_case), mesh.geometry, mesh.layout);
     dense.InitData();
     std::array<amrex::Real, 3> incident_max{};

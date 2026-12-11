@@ -20,6 +20,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -110,6 +111,7 @@ struct RestState {
 
 class ThrowingCorrection final : public lbm3d::PopulationStepCorrection {
 public:
+  bool RequiresSpongeFreeLevel() const override { return false; }
   void Prepare(lbm3d::DistributionFab const&,
                lbm3d::PhysicalPopulationReader const&, amrex::Real,
                bool) override {}
@@ -135,12 +137,34 @@ int main(int argc, char* argv[]) {
       case_definition.boundary.hi[0] =
           static_cast<lbm3d::BoundaryCondition>(99);
     }
+    if (mode == "undersized_open_domain") {
+      case_definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
+      case_definition.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
+    }
+    if (mode == "open_boundary_with_force") {
+      case_definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
+      case_definition.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
+      case_definition.uniform_body_force.x = 1.e-4;
+    }
     if (mode == "force_impulse_overflow") {
       case_definition.uniform_body_force.x = 1.e308;
+    }
+    if (mode == "sponge_presence_mismatch") {
+      auto strength = std::make_shared<amrex::MultiFab>(
+          mesh.layout.boxes, mesh.layout.mapping, 1, 0);
+      strength->setVal(0.1);
+      if (amrex::ParallelDescriptor::MyProc() == 0) {
+        case_definition.sponge_strength = std::move(strength);
+        case_definition.sponge_reference =
+            lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
+      }
     }
     if (mode != "missing_initial_condition") {
       case_definition.initial_condition =
           [mode](lbm3d::InitialStateWriter& writer) {
+            if (mode == "sponge_presence_mismatch") {
+              amrex::Abort("Mismatched sponge reached initial-field callback.");
+            }
             if (mode == "partial_domain") {
               amrex::Abort("Invalid grid reached initial-field callback.");
             }

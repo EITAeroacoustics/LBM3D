@@ -1,10 +1,12 @@
 # Sphere3D 开发案例
 
-`SphereCase.H` 与 `PreprocessCase.cpp` 提供球体初始宏观场和几何参数；静态 Surfel 与反射目标计划由前处理程序在 V13～V17 稀疏加密包中生成。分层球体的运行、位级检查和物理验收见 [RefinedSphere3D](../RefinedSphere3D/README.md)。
+`SphereCase.H` 与 `PreprocessCase.cpp` 提供球体初始宏观场，并声明必须提供 `surface.stl_file`；前处理入口统一读取无量纲物理坐标下的 ASCII 或二进制 STL，并在 V13～V17 稀疏加密包中生成静态 Surfel 与反射目标计划。分层球体的运行、位级检查和物理验收见 [RefinedSphere3D](../RefinedSphere3D/README.md)。
 
-`T24_open_boundary.py` 验证单层均匀流的 x-low 速度入口、x-high 固定密度出口，以及 y/z 周期或成对开放远场边界。它检查 0／1／2／10 步、1／2／3／4 rank 的整场一致性、奇步边界截面和长步数混合边界稳定性。该测试不包含 Surfel。历史单层球体 Surfel 测试与数据已随旧路线移除。
+D192 长方体加密案例由 `T56_rectangular_sphere_grid.py --outer-level` 生成球面 STL。生成脚本根据 L4 格宽 0.0625 选择八次细分，并核对每个三角面的最大边长；旧 D192 试算使用五次细分，几何不同。前处理只保留本地网格需要的面片与支撑平面；该脚本生成 ASCII STL，因此每个 rank 仍会流式扫描整份文件。超大规模案例宜提供二进制 STL 以使用 MPI-IO 分片读取。
 
-`T24_open_boundary.py` 同时覆盖 V9 的 y/z 开放远场均匀流，包含 x 与侧面交线的 AA 奇偶步、1／2／3／4 rank 短程整场一致性，以及低黏度单卡 200 步检查。另用 `96×24×24`、`u_x=0.1`、`ν=0.0048` 的混合边界均匀流运行 12000 步，检查 1／4 rank 整场逐位一致、密度、动能和最小分布函数。`sphere.side_far_field=1` 配合 `geometry.is_periodic=0 0 0` 为分层小球生成 V15 包；侧面物理反射率及升阻力敏感性仍待验收。
+`T24_open_boundary.py` 在六面缓冲厚度均显式设为 0 的条件下，验证单层均匀流的 x-low 速度入口、x-high 固定密度出口，以及 y/z 周期或成对开放远场边界。它检查 0／1／2／10 步、1／2／3／4 rank 的整场一致性、奇步边界截面、奇偶步瞬态入口速度与出口密度，以及长步数混合边界稳定性。[现行边界回归记录](v15_velocity_density_open_boundary_20261210.json)保存本次验证；[旧记录](v15_no_sponge_open_boundary_20261210.json)仅供特征入口历史复现。该测试不包含 Surfel。历史单层球体 Surfel 测试与数据已随旧路线移除。
+
+`T24_open_boundary.py` 同时覆盖 V9 的 y/z 开放远场均匀流，包含 x 与侧面交线的 AA 奇偶步、1／2／3／4 rank 短程整场一致性，以及低黏度单卡 200 步检查。另用 `96×24×24`、`u_x=0.1`、`ν=0.0048` 的混合边界均匀流运行 12000 步，检查 1／4 rank 整场逐位一致、密度、动能和最小分布函数。同一门槛还要求前处理拒绝没有独立内侧格的 1／2 格 x 域；[边界网格块回归记录](../../Tests/Core/boundary_thin_blocks_20261210.json)保存本轮结果。`sphere.side_far_field=1` 配合 `geometry.is_periodic=0 0 0` 为分层小球生成 V15 包；侧面物理反射率及升阻力敏感性仍待验收。
 
 [本轮 V9 GPU 均匀流记录](v9_side_far_field_lowvisc_gpu_20261209.json)保存 0／1／2／10 步、1／2／3／4 rank 的整场哈希，以及低黏度 200 步检查。
 
@@ -17,6 +19,8 @@
 [V17 单层 GPU 检查记录](v17_face_sponge_gpu_20261209.json)包含 16 组运行；两面与六面配置分别保存 5,120 和 7,552 个 L0 受影响格点。
 
 [V17 完整 T62 复测记录](v17_face_sponge_core_audit_20261210.json)使用已同步本地 C++ 源文件的工作站副本，包含 27 组运行，其中两面与六面配置各有 12 组整场测试；结果均通过。
+
+[海绵层 Guo 力短程对照](v17_sponge_guo_perf_20261210.json)是路线确定前的历史性能记录。当前固定为正强度海绵格点跳过 Guo 力；后续回归检查逐格互斥，不再重复两种实现的性能对照。
 
 2026-12-10 生产构建复核使用源码提交 `93f0310`、AMReX 26.11 和 V100 `sm_70`，设置 Release `-O3 -DNDEBUG`、`LBM_DISTRIBUTION_FP32=ON`、`LBM_ENABLE_TEST_HOOKS=OFF`。安装包外部案例的 5 项测试全部通过；生产程序读取 T62 生成的 V17 六面包（7,552 个受影响格点），完成一步推进。该检查覆盖发布配置的构建、链接和短程启动，不代表声学反射率或球体载荷验收。
 

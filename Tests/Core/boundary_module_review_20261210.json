@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-10",
+  "purpose": "Boundary module contract and dependency cleanup regression",
+  "machine": "GPU workstation 10.32.2.11",
+  "raw_results_directory": "/Users/hanbo/.local/share/lbm3d-handoff/boundary_review_20261210",
+  "checks": {
+    "T13_wall_boundary": {
+      "status": "passed",
+      "runs": 28,
+      "raw_result_sha256": "01e895e5d0742b04325b2f592f0d9abfaf154907cf1e03c098b98fbe590bd91b",
+      "negative_cases": {
+        "unpaired": true,
+        "geometry_mismatch": true
+      }
+    },
+    "T19_symmetry_package": {
+      "status": "passed",
+      "runs": 48,
+      "raw_result_sha256": "b7b59e2884065f61d326717330d5769b51c37d340e6bf2b4a2d65a37507c183b",
+      "invalid_pair_rejected": true,
+      "solver_sha256": "3045d1e8a1fed45cf46aff32478d86c8263f1716c409aade792352e16ad2e687"
+    },
+    "T24_open_boundary": {
+      "status": "passed",
+      "runs": 43,
+      "raw_result_sha256": "7ed8eb247d16b54df60f2ff55003cef18a3cdd7d38ba76743a13abe6220d545e",
+      "single_x_cell_rejected": true,
+      "solver_sha256": "3045d1e8a1fed45cf46aff32478d86c8263f1716c409aade792352e16ad2e687",
+      "preprocess_sha256": "fb033fafc76ec0edf8c7dea97e856b774dbd65ca190b14fb2cee67a173a7e132"
+    },
+    "T61_refined_symmetry": {
+      "status": "passed",
+      "runs": 12,
+      "raw_result_sha256": "b9444bc76f9da48598bdd65c1ec561733d9e45871880ee297f00535bf5f63274",
+      "package_version": "LBM3D_CASE_V13",
+      "contract_sha256": "2770ce925f28b92a20e347d4fc22cf088d982362f94dddece2e9c4db2c2fa5e1",
+      "steps": [
+        0,
+        1,
+        2,
+        10
+      ],
+      "ranks": [
+        1,
+        2,
+        4
+      ]
+    },
+    "T61_refined_far_field": {
+      "status": "passed",
+      "runs": 12,
+      "raw_result_sha256": "0fb319864851b22975fdd8e3ddbc89fa451f740e4591c07f086a0012acb939bb",
+      "package_version": "LBM3D_CASE_V15",
+      "contract_sha256": "2770ce925f28b92a20e347d4fc22cf088d982362f94dddece2e9c4db2c2fa5e1",
+      "steps": [
+        0,
+        1,
+        2,
+        10
+      ],
+      "ranks": [
+        1,
+        2,
+        4
+      ],
+      "periodic_x_invalid_far_field_density_rejected": true
+    },
+    "T15_case_package": {
+      "status": "passed",
+      "runs": 9,
+      "negative_cases": 10,
+      "raw_result_sha256": "1e43bc304fafa72eb221b90bf263e99862171f71743e1221a9b1eb91ca964489"
+    }
+  },
+  "scope_limit": "Structural, rank-bitwise, and small long-step boundary checks; not sphere physical validation."
+}

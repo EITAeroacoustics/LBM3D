@@ -50,7 +50,9 @@ target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/Model/D3Q19.H
-    Source/Model/PhysicalConditions.H
+    Source/Model/BodyForce.H
+    Source/Model/BoundaryConditions.H
+    Source/Model/BoundaryGridValidation.H
     Source/Model/SpongeData.H
     Source/Model/SpongeLayout.H
     Source/Case/ReflectedTransportData.H
@@ -80,6 +82,7 @@ if (LBM_PREPROCESS_ONLY)
         Source/CaseIO/ReflectedTransportBoxWriter.H
         Source/Preprocess/InitialMacroWriter.H
         Source/Preprocess/PreprocessCase.H
+        Source/Model/RefinedLevelInput.H
         Source/Preprocess/SurfelTypes.H
         Source/Preprocess/SurfelTolerances.H)
     include(cmake/PreprocessTargets.cmake)
@@ -96,12 +99,13 @@ setup_target_for_cuda_compilation(lbm3d_caseio)
 add_library(lbm3d_solver STATIC
     Source/Solver/Driver.cpp
     Source/Solver/RunControl.cpp
+    Source/Solver/PhysicalStateDiagnostics.cpp
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AAWorkPlan.cpp
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/OpenBoundary.cpp
-    Source/LBM3D/WallBoundary.cpp
+    Source/LBM3D/ReflectingBoundary.cpp
     Source/LBM3D/HaloExchange.cpp
     Source/LBM3D/HaloExchangePlan.cpp)
 add_library(LBM3D::solver ALIAS lbm3d_solver)
@@ -142,21 +146,30 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/ReflectedTargetWriter.cpp
     Source/IBM/ReflectedTransportCorrection.cpp
     Source/IBM/SurfelGpuSampler.cpp)
+add_library(LBM3D::ibm ALIAS lbm3d_ibm)
+set_target_properties(lbm3d_ibm PROPERTIES EXPORT_NAME ibm)
 target_link_libraries(lbm3d_ibm PUBLIC lbm3d_solver)
 target_include_directories(lbm3d_ibm PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case)
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 setup_target_for_cuda_compilation(lbm3d_ibm)
 
 add_executable(lbm3d
     Source/Application/run.cpp
+    Source/Application/CaseMapping.cpp
     Source/Application/RunSinglePackage.cpp
     Source/Application/RunRefinedPackage.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
+    Source/Application/RunDiagnosticsInput.cpp
     Source/Application/SolverInput.cpp
     Source/Application/SamplePlane.cpp
+    Source/Application/SamplePointPlan.cpp
     Source/Application/SamplePoints.cpp
+    Source/Application/ProbeSeries.cpp
+    Source/Application/SurfelRunAdapter.cpp
+    Source/Application/SurfelSurfaceDensity.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp)
 target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
@@ -172,12 +185,13 @@ endif ()
 setup_target_for_cuda_compilation(lbm3d)
 install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_caseio EXPORT LBM3DTargets
+install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/Driver.H
     Source/Solver/FixedHierarchyDriver.H
     Source/Solver/CompositeMetrics.H
+    Source/Solver/PhysicalStateDiagnostics.H
     Source/Solver/SolverParameters.H
     Source/LBM3D/Forcing.H
     Source/LBM3D/Collision.H
@@ -192,6 +206,8 @@ install(FILES
     Source/LBM3D/PopulationStepCorrection.H
     Source/LBM3D/EquilibriumSponge.H
     Source/LBM3D/CaseDefinition.H
+    Source/IBM/CompositeFluidVolumeCorrection.H
+    Source/IBM/ReflectedTransportCorrection.H
     ${lbm3d_caseio_headers}
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 set(LBM_PACKAGE_BACKEND CUDA)
@@ -272,6 +288,11 @@ target_include_directories(lbm3d_wall_boundary_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
+add_executable(lbm3d_symmetry_mirror_contract EXCLUDE_FROM_ALL
+    Tests/Core/symmetry_mirror_contract.cpp)
+target_link_libraries(lbm3d_symmetry_mirror_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_symmetry_mirror_contract)
+
 add_executable(lbm3d_halo_exchange_contract EXCLUDE_FROM_ALL
     Tests/Core/halo_exchange_contract.cpp)
 target_link_libraries(lbm3d_halo_exchange_contract PRIVATE lbm3d_solver)
@@ -280,10 +301,13 @@ setup_target_for_cuda_compilation(lbm3d_halo_exchange_contract)
 add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Tests/Core/final_state_contract.cpp
     Source/Application/RunDiagnostics.cpp
+    Source/Application/RunDiagnosticsInput.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp
     Source/Application/SamplePlane.cpp
-    Source/Application/SamplePoints.cpp)
+    Source/Application/SamplePointPlan.cpp
+    Source/Application/SamplePoints.cpp
+    Source/Application/ProbeSeries.cpp)
 target_link_libraries(lbm3d_final_state_contract PRIVATE
     lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_final_state_contract PRIVATE

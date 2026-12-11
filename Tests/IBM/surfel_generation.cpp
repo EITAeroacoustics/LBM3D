@@ -6,8 +6,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <limits>
-#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -15,14 +13,12 @@
 using lbm3d::preprocess::BuildDirectionalSurfels;
 using lbm3d::preprocess::BuildLocalSurfels;
 using lbm3d::preprocess::CellRegion;
-using lbm3d::preprocess::ClosedSurface;
-using lbm3d::preprocess::ComputeSurfaceBounds;
 using lbm3d::preprocess::Point3;
+using lbm3d::preprocess::SurfaceBounds;
 using lbm3d::preprocess::SurfaceMayOverlapRegion;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::SurfelRecord;
 using lbm3d::preprocess::Triangle;
-using lbm3d::preprocess::ValidateClosedSurface;
 
 namespace {
 
@@ -59,14 +55,7 @@ int main() {
     }
   }
 
-  ValidateClosedSurface(sphere);
-  ClosedSurface const validated(sphere);
-  assert(validated.Triangles().size() == sphere.size());
-  for (int d = 0; d < 3; ++d) {
-    assert(Near(validated.Bounds().lower[d], 0.2));
-    assert(Near(validated.Bounds().upper[d], 1.8));
-  }
-  auto const surface_bounds = ComputeSurfaceBounds(sphere);
+  SurfaceBounds const surface_bounds{{0.2, 0.2, 0.2}, {1.8, 1.8, 1.8}};
   for (int k = -1; k <= 3; ++k) {
     for (int j = -1; j <= 3; ++j) {
       for (int i = -1; i <= 3; ++i) {
@@ -78,41 +67,6 @@ int main() {
       }
     }
   }
-  auto rejected = [](std::vector<SurfaceTriangle> const& surface) {
-    try {
-      ValidateClosedSurface(surface);
-    } catch (std::invalid_argument const&) {
-      return true;
-    }
-    return false;
-  };
-  auto invalid = sphere;
-  invalid.pop_back();
-  assert(rejected(invalid));
-  invalid = sphere;
-  std::swap(invalid[0].geometry.vertices[1], invalid[0].geometry.vertices[2]);
-  assert(rejected(invalid));
-  invalid = sphere;
-  for (auto& face : invalid) {
-    std::swap(face.geometry.vertices[1], face.geometry.vertices[2]);
-  }
-  assert(rejected(invalid));
-  invalid = sphere;
-  invalid[0].id = invalid[1].id;
-  assert(rejected(invalid));
-  invalid = sphere;
-  for (auto face : sphere) {
-    face.id += sphere.size();
-    invalid.push_back(face);
-  }
-  assert(rejected(invalid));
-  invalid = sphere;
-  invalid[0].geometry.vertices[1] = invalid[0].geometry.vertices[0];
-  assert(rejected(invalid));
-  invalid = sphere;
-  invalid[0].geometry.vertices[0][0] = std::numeric_limits<double>::quiet_NaN();
-  assert(rejected(invalid));
-
   auto all = BuildLocalSurfels(sphere, whole);
   std::reverse(sphere.begin(), sphere.end());
   auto reordered = BuildLocalSurfels(sphere, whole);

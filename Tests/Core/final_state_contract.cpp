@@ -1,6 +1,7 @@
 #include "TestMesh.H"
 
 #include <CaseData.H>
+#include <CompositeMetrics.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
@@ -75,7 +76,9 @@ int main(int argc, char* argv[]) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(injected,
                                          "Rank 1 needs a local test box.");
       }
-      lbm3d::ValidateCompositeState({&solver, &second}, {nullptr, nullptr});
+      lbm3d::CompositeStateSampler sampler({&solver, &second},
+                                           {amrex::BoxArray{}});
+      lbm3d::ValidateCompositeState(sampler);
     } else if (mode == "partial_metrics") {
       lbm3d::PrintStateMetrics(solver);
     } else {

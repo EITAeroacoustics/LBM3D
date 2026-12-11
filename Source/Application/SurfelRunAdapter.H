@@ -1,0 +1,61 @@
+#ifndef LBM3D_SURFEL_RUN_ADAPTER_H_
+#define LBM3D_SURFEL_RUN_ADAPTER_H_
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace amrex {
+class Geometry;
+}
+
+namespace lbm3d {
+
+class LBM3D;
+class PopulationStepCorrection;
+struct GridLayout;
+struct LoadedCasePackage;
+struct SurfelBoxData;
+
+namespace ibm {
+class CompositeFluidVolumeCorrection;
+class ReflectedTransportCorrection;
+} // namespace ibm
+
+// Own the Surfel correction and its application diagnostics for one run.
+// The hierarchy driver remains unaware of Surfel output and load sampling.
+class SurfelRunAdapter {
+public:
+  SurfelRunAdapter(std::string directory, LoadedCasePackage const& package,
+                   std::vector<GridLayout> const& layouts,
+                   std::vector<amrex::Geometry> const& geometries);
+  ~SurfelRunAdapter();
+
+  bool ObservesSteps() const { return m_load_interval > 0; }
+  PopulationStepCorrection* Correction() const;
+  void ValidateTimingRun(bool timing, int timing_end_step) const;
+  void Initialize(std::vector<LBM3D const*> const& levels);
+  void AfterStep(std::vector<LBM3D const*> const& levels,
+                 std::optional<double> composite_mass);
+  void Finish(std::vector<LBM3D const*> const& levels,
+              double final_composite_mass);
+
+private:
+  void PrintFluidMass(char const* label,
+                      std::vector<LBM3D const*> const& levels,
+                      double composite_mass);
+
+  std::string m_directory;
+  LoadedCasePackage const& m_package;
+  std::string m_surface_density_path;
+  int m_load_interval = 0;
+  double m_base_volume = 0.0;
+  std::unique_ptr<ibm::ReflectedTransportCorrection> m_reflected;
+  std::vector<std::vector<SurfelBoxData>> m_fluid_boxes_by_level;
+  std::unique_ptr<ibm::CompositeFluidVolumeCorrection> m_fluid_correction;
+};
+
+} // namespace lbm3d
+
+#endif

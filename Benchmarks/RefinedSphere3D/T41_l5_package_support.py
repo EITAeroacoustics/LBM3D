@@ -1,4 +1,4 @@
-"""Audit actual L5 sphere support in a completed six-level V13/V14 package."""
+"""Audit actual L5 sphere support in a completed six-level V17 package."""
 
 from __future__ import annotations
 
@@ -235,7 +235,7 @@ def audit(
         or Path(values["package.path"]).resolve() != package
         or Path(values["refinement.layout_file"]).resolve() != layout
     ):
-        raise ValueError("L5 support audit requires a completed six-level V13/V14 sphere")
+        raise ValueError("L5 support audit requires a completed six-level V17 sphere")
     if (
         manifest["status"] not in ("static_candidate_only", "prepared_not_run")
         or manifest["support_buffer_cells"] != BUFFER_CELLS

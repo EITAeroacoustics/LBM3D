@@ -8,6 +8,7 @@ using lbm3d::preprocess::CellRegion;
 using lbm3d::preprocess::FluidCell;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::PreparedConvexSurface;
+using lbm3d::preprocess::SurfaceBounds;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::Triangle;
 
@@ -35,6 +36,20 @@ std::vector<SurfaceTriangle> BoxSurface(Point3 const& lower,
   return triangles;
 }
 
+SurfaceBounds BoundsOf(std::vector<SurfaceTriangle> const& surface) {
+  SurfaceBounds bounds{surface.front().geometry.vertices.front(),
+                       surface.front().geometry.vertices.front()};
+  for (auto const& triangle : surface) {
+    for (Point3 const& vertex : triangle.geometry.vertices) {
+      for (int axis = 0; axis < 3; ++axis) {
+        bounds.lower[axis] = std::min(bounds.lower[axis], vertex[axis]);
+        bounds.upper[axis] = std::max(bounds.upper[axis], vertex[axis]);
+      }
+    }
+  }
+  return bounds;
+}
+
 void CheckThinFluidSlabs() {
   for (double const base : {0.0, 96.0, 384.0}) {
     for (double const thickness : {1.0e-8, 1.0e-9, 1.0e-10, 1.0e-11, 2.0e-12}) {
@@ -46,7 +61,8 @@ void CheckThinFluidSlabs() {
                               {0.0, 0.0, 0.0},
                               {1.0, 1.0, 1.0}};
       auto const cells =
-          PreparedConvexSurface(surface, region.cell_size).BuildCells(region);
+          PreparedConvexSurface(surface, BoundsOf(surface), region.cell_size)
+              .BuildCells(region);
       assert(cells.size() == 1);
       auto const& fluid = cells.front();
       double const expected_volume = base + 1.0 - wall;
@@ -63,11 +79,11 @@ void CheckThinFluidSlabs() {
   double const wall = 1.0 - 5.0e-13;
   CellRegion const region{
       {0, 0, 0}, {0, 0, 0}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
-  auto const cells =
-      PreparedConvexSurface(BoxSurface({base - 1.0, base - 1.0, base - 1.0},
-                                       {wall, base + 2.0, base + 2.0}),
-                            region.cell_size)
-          .BuildCells(region);
+  auto const thin_surface = BoxSurface({base - 1.0, base - 1.0, base - 1.0},
+                                       {wall, base + 2.0, base + 2.0});
+  auto const cells = PreparedConvexSurface(thin_surface, BoundsOf(thin_surface),
+                                           region.cell_size)
+                         .BuildCells(region);
   assert(cells.size() == 1 && cells.front().volume == 0.0);
 }
 
@@ -91,12 +107,14 @@ int main() {
   }
   CellRegion const whole{
       {0, 0, 0}, {9, 9, 9}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
-  PreparedConvexSurface const prepared_surface(surface, whole.cell_size);
+  PreparedConvexSurface const prepared_surface(surface, BoundsOf(surface),
+                                               whole.cell_size);
   auto const all = prepared_surface.BuildCells(whole);
   auto reversed_surface = surface;
   std::reverse(reversed_surface.begin(), reversed_surface.end());
   auto const reordered =
-      PreparedConvexSurface(reversed_surface, whole.cell_size)
+      PreparedConvexSurface(reversed_surface, BoundsOf(reversed_surface),
+                            whole.cell_size)
           .BuildCells(whole);
   assert(reordered.size() == all.size());
   for (std::size_t index = 0; index < all.size(); ++index) {
@@ -155,7 +173,8 @@ int main() {
   CellRegion const larger_region{
       {0, 0, 0}, {19, 19, 19}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
   auto const larger_cells =
-      PreparedConvexSurface(larger_surface, larger_region.cell_size)
+      PreparedConvexSurface(larger_surface, BoundsOf(larger_surface),
+                            larger_region.cell_size)
           .BuildCells(larger_region);
   int central_solid_cells = 0;
   double larger_solid_volume = 0.0;

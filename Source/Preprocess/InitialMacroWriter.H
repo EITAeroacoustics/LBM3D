@@ -1,6 +1,8 @@
 #ifndef LBM3D_INITIAL_MACRO_WRITER_H_
 #define LBM3D_INITIAL_MACRO_WRITER_H_
 
+#include <CaseData.H>
+
 #include <AMReX_Geometry.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_MultiFab.H>

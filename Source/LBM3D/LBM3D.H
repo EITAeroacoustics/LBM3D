@@ -1,7 +1,6 @@
 #ifndef LBM3D_H_
 #define LBM3D_H_
 
-#include <AMReX.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>
 
@@ -12,20 +11,20 @@
 #include "Distribution.H"
 #include "EquilibriumSponge.H"
 #include "GridLayout.H"
-#include "SpongeForceMask.H"
 
 namespace lbm3d {
 
 namespace detail {
 struct AAWorkPlan;
+class CoarseFineStateAccess;
 } // namespace detail
 
-class CoarseFineBoundary;
 class HaloExchange;
 class OpenBoundary;
 class PhysicalPopulationReader;
 class PopulationStepCorrection;
-class WallBoundary;
+class ReflectingBoundary;
+struct SpongeForceMask;
 
 class LBM3D {
 public:
@@ -41,11 +40,7 @@ public:
   void AdvanceOneStep(PopulationStepCorrection* correction = nullptr);
 
   // Raw AA storage for reductions; its components are not always physical f_q.
-  DistributionFab const& DistributionState() const {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        m_initialized, "LBM3D must be initialized before reading its state.");
-    return m_distribution;
-  }
+  DistributionFab const& DistributionState() const;
   // The level geometry is read-only to callers.
   amrex::Geometry const& DomainGeometry() const { return m_geometry; }
   // Valid after InitData() until the next AdvanceOneStep(); reacquire each
@@ -61,16 +56,18 @@ public:
   amrex::Real RelaxationTime() const { return m_tau; }
 
 private:
-  // Fixed refinement owns AA interface writes and must refresh their halo.
-  friend class CoarseFineBoundary;
+  // Only the internal refinement adapter may access AA storage and refresh it.
+  friend class detail::CoarseFineStateAccess;
   void AdvanceAA(PopulationStepCorrection* correction, bool old_step_even);
   void ValidateInitialFields() const;
+  void ValidateSpongeStrength() const;
   // Build the reader for initial validation before publishing the state.
   PhysicalPopulationReader CurrentPhysicalReader() const;
   SpongeForceMask CurrentSpongeForceMask() const;
   void DefineState();
-  // Refill ghost values after a friend modifies completed AA storage.
-  void FillCurrentHalo();
+  // Refill reversed-slot ghosts after a completed even-indexed AA step.
+  void FillHaloAfterEvenStep();
+  void ApplyNonperiodicBoundaries(bool old_step_even);
   void BuildSpongePatchPlan();
   void BuildAACellGroups();
   void BuildAARegionGroups(int interior_stream_count);
@@ -98,7 +95,7 @@ private:
   amrex::GpuArray<int, d3q19::ndir> m_opposite{};
 
   std::unique_ptr<HaloExchange> m_halo_exchange;
-  std::unique_ptr<WallBoundary> m_wall_boundary;
+  std::unique_ptr<ReflectingBoundary> m_reflecting_boundary;
   std::unique_ptr<OpenBoundary> m_open_boundary;
 
   static constexpr int nghost = 1;

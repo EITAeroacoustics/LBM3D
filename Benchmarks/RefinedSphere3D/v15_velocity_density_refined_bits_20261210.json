@@ -1,0 +1,283 @@
+{
+  "status": "passed",
+  "package_version": "LBM3D_CASE_V15",
+  "package": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/package",
+  "package_header_sha256": "30bc84ddfcecbb1eae4b5a9c6b02d1e89c959330da41d13fdc549ea726ed8fc9",
+  "layout_sha256": "1274d1e0efd54877919a44708d24e8ba005bbe976400c162a7c6541d5c89000c",
+  "reviewed_layout": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/layout.txt",
+  "case_manifest": null,
+  "small_sphere": true,
+  "contract_sha256": "7745180b27c4c52f0cb7b233e73fb42c392b8e980384fd928b31f042eeb1308b",
+  "input_sha256": "038bdfd336c2695e2cd634659447a5e1c52e0e45ec4d05de4f4f6c31df92f224",
+  "reference_solid_volume": 1.610604683366546,
+  "reference_fluid_volume": 32766.389395316633,
+  "level_cells": [
+    32768,
+    32768,
+    32768,
+    32768
+  ],
+  "field_bytes": 9961472,
+  "collect_loads": false,
+  "x_boundary_ledger_available": false,
+  "requested_steps": [
+    0,
+    1,
+    2,
+    10
+  ],
+  "runs": [
+    {
+      "steps": 0,
+      "ranks": 1,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938840284,
+      "field_sha256": "cda9eee62f4d8fc52dbcb335e1e8ff40ccd36c156aae539a454667537fdebd94",
+      "level_sha256": [
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step0-rank1.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 2,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938840284,
+      "field_sha256": "cda9eee62f4d8fc52dbcb335e1e8ff40ccd36c156aae539a454667537fdebd94",
+      "level_sha256": [
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step0-rank2.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 4,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938840284,
+      "field_sha256": "cda9eee62f4d8fc52dbcb335e1e8ff40ccd36c156aae539a454667537fdebd94",
+      "level_sha256": [
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step0-rank4.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 1,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389382342746,
+      "field_sha256": "56e1bfead62b27bea04a93773995dad8dc3de15a5f4fbb63577208198399af4a",
+      "level_sha256": [
+        "98e3a5dfce5cb235d439656437be33eff4de1b7777102e532bc2dc6c67fafbfd",
+        "3a1f80c4a4dbba13d5d1e7a93994b6bc4cfa4f47a58c9a405ce26b3ba15fb999",
+        "de58afd1fd2fa158ac4479cb4761041fc86c3545c50b3c1620363ea4488f5b4a",
+        "755a88f878877b49c1d507908dd6e6f0a003611fd707ceba0d70f7198ad1da03"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step1-rank1.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 2,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389382342746,
+      "field_sha256": "56e1bfead62b27bea04a93773995dad8dc3de15a5f4fbb63577208198399af4a",
+      "level_sha256": [
+        "98e3a5dfce5cb235d439656437be33eff4de1b7777102e532bc2dc6c67fafbfd",
+        "3a1f80c4a4dbba13d5d1e7a93994b6bc4cfa4f47a58c9a405ce26b3ba15fb999",
+        "de58afd1fd2fa158ac4479cb4761041fc86c3545c50b3c1620363ea4488f5b4a",
+        "755a88f878877b49c1d507908dd6e6f0a003611fd707ceba0d70f7198ad1da03"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step1-rank2.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 4,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389382342746,
+      "field_sha256": "56e1bfead62b27bea04a93773995dad8dc3de15a5f4fbb63577208198399af4a",
+      "level_sha256": [
+        "98e3a5dfce5cb235d439656437be33eff4de1b7777102e532bc2dc6c67fafbfd",
+        "3a1f80c4a4dbba13d5d1e7a93994b6bc4cfa4f47a58c9a405ce26b3ba15fb999",
+        "de58afd1fd2fa158ac4479cb4761041fc86c3545c50b3c1620363ea4488f5b4a",
+        "755a88f878877b49c1d507908dd6e6f0a003611fd707ceba0d70f7198ad1da03"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step1-rank4.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 1,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38937856047,
+      "field_sha256": "71b09e9179689e1d3f95378101bdc63da78162ac21c009313bf719ea0c7c1269",
+      "level_sha256": [
+        "8ae9803d819fba78f374b8711998fb3cd4c61a22f8610144bbdf723bd0ffa5a0",
+        "6d218357203ecaed5cb8d43e47247bf1e082429a209764500990d5734160cd8c",
+        "ec9f59cdaa6293c3143beb92b1a7bf68739aae76dd3589f8707b206e0d4d3a3a",
+        "16241024a05a4807d364ffd260b1c5f30f6183a95e585d2267feffc67e8f7ff9"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step2-rank1.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 2,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38937856047,
+      "field_sha256": "71b09e9179689e1d3f95378101bdc63da78162ac21c009313bf719ea0c7c1269",
+      "level_sha256": [
+        "8ae9803d819fba78f374b8711998fb3cd4c61a22f8610144bbdf723bd0ffa5a0",
+        "6d218357203ecaed5cb8d43e47247bf1e082429a209764500990d5734160cd8c",
+        "ec9f59cdaa6293c3143beb92b1a7bf68739aae76dd3589f8707b206e0d4d3a3a",
+        "16241024a05a4807d364ffd260b1c5f30f6183a95e585d2267feffc67e8f7ff9"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step2-rank2.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 4,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38937856047,
+      "field_sha256": "71b09e9179689e1d3f95378101bdc63da78162ac21c009313bf719ea0c7c1269",
+      "level_sha256": [
+        "8ae9803d819fba78f374b8711998fb3cd4c61a22f8610144bbdf723bd0ffa5a0",
+        "6d218357203ecaed5cb8d43e47247bf1e082429a209764500990d5734160cd8c",
+        "ec9f59cdaa6293c3143beb92b1a7bf68739aae76dd3589f8707b206e0d4d3a3a",
+        "16241024a05a4807d364ffd260b1c5f30f6183a95e585d2267feffc67e8f7ff9"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step2-rank4.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 1,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389374158636,
+      "field_sha256": "6ce284c2bc49836a25b636b697236aec43c4d0ed76fc8205f3e0273eaff42daa",
+      "level_sha256": [
+        "98ce2d6f72481d134aba494b036950e62629aa88da917f05348f746038d42410",
+        "845c9f2a62435090a53c5ea5a6ba55a2a9065d994f80dc8499c67a9857f37419",
+        "6b691f270f57e0c7e0516b79133b1897cfe5816aa5a8616af8bcf60d6aa08c64",
+        "8f3dd26f3314eaea558be094729ebfce009eab5a688cfce8badfffa7f43018e3"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step10-rank1.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 2,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389374158636,
+      "field_sha256": "6ce284c2bc49836a25b636b697236aec43c4d0ed76fc8205f3e0273eaff42daa",
+      "level_sha256": [
+        "98ce2d6f72481d134aba494b036950e62629aa88da917f05348f746038d42410",
+        "845c9f2a62435090a53c5ea5a6ba55a2a9065d994f80dc8499c67a9857f37419",
+        "6b691f270f57e0c7e0516b79133b1897cfe5816aa5a8616af8bcf60d6aa08c64",
+        "8f3dd26f3314eaea558be094729ebfce009eab5a688cfce8badfffa7f43018e3"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step10-rank2.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 4,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389374158636,
+      "field_sha256": "6ce284c2bc49836a25b636b697236aec43c4d0ed76fc8205f3e0273eaff42daa",
+      "level_sha256": [
+        "98ce2d6f72481d134aba494b036950e62629aa88da917f05348f746038d42410",
+        "845c9f2a62435090a53c5ea5a6ba55a2a9065d994f80dc8499c67a9857f37419",
+        "6b691f270f57e0c7e0516b79133b1897cfe5816aa5a8616af8bcf60d6aa08c64",
+        "8f3dd26f3314eaea558be094729ebfce009eab5a688cfce8badfffa7f43018e3"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/t61_velocity_density_relinked_20261210/bitwise/step10-rank4.log"
+    }
+  ]
+}

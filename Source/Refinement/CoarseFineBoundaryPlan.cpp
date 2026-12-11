@@ -1,4 +1,5 @@
 #include "CoarseFineBoundary.H"
+#include "CoarseFineStateAccess.H"
 
 #include <Distribution.H>
 #include <LBM3D.H>
@@ -16,6 +17,8 @@
 using namespace amrex;
 
 namespace lbm3d {
+
+using Access = detail::CoarseFineStateAccess;
 
 namespace {
 
@@ -117,15 +120,15 @@ void CoarseFineBoundary::ValidateLayout(BoxArray const& parent_boxes,
 CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
                                        BoxArray const& coarse_covered)
     : m_coarse(coarse), m_fine(fine) {
-  auto const& parent_boxes = coarse.m_distribution.boxArray();
-  auto const& fine_boxes = fine.m_distribution.boxArray();
+  auto const& parent_boxes = Access::State(coarse).boxArray();
+  auto const& fine_boxes = Access::State(fine).boxArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      coarse.m_initialized && fine.m_initialized &&
-          fine.m_dt * 2.0 == coarse.m_dt && !coarse.m_has_body_force &&
-          !fine.m_has_body_force,
+      Access::IsInitialized(coarse) && Access::IsInitialized(fine) &&
+          fine.TimeStep() * 2.0 == coarse.TimeStep() &&
+          !Access::HasBodyForce(coarse) && !Access::HasBodyForce(fine),
       "CoarseFineBoundary requires initialized, unforced, aligned 2:1 AA "
       "levels with complete eight-cell fine children.");
-  ValidateGeometry(coarse.m_geometry, fine.m_geometry);
+  ValidateGeometry(coarse.DomainGeometry(), fine.DomainGeometry());
   ValidateLayout(parent_boxes, fine_boxes, coarse_covered);
   // Build a disjoint, one-parent-cell shell around every covered component.
   // It includes internal interfaces around coarse islands inside fine shells.
@@ -145,8 +148,8 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   // Keep the shell near the ranks supplying its two 19-component snapshots.
   DistributionMapping const default_mapping(shell_boxes);
   Vector<int> shell_owners = default_mapping.ProcessorMap();
-  auto const& coarse_mapping = coarse.m_distribution.DistributionMap();
-  auto const& fine_mapping = fine.m_distribution.DistributionMap();
+  auto const& coarse_mapping = Access::State(coarse).DistributionMap();
+  auto const& fine_mapping = Access::State(fine).DistributionMap();
   int const rank_count = ParallelDescriptor::NProcs();
   std::vector<Long> source_cells(rank_count);
   std::vector<int> source_ranks;
@@ -228,7 +231,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   std::vector<int> local_parent_indices;
   for (int route_box : m_restrict_parent_values.IndexArray()) {
     int const parent = restrict_parent_boxes[route_box];
-    int const local_parent = coarse.m_distribution.localindex(parent);
+    int const local_parent = Access::State(coarse).localindex(parent);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         local_parent >= 0,
         "Coarse-fine restriction route must have a local parent box owner.");
@@ -283,14 +286,14 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
       outside.complementIn(shifted, fine_boxes);
       for (Box const& segment : outside) {
         route_boxes.push_back(segment);
-        owners.push_back(fine.m_distribution.DistributionMap()[index]);
+        owners.push_back(Access::State(fine).DistributionMap()[index]);
         source_box_index.push_back(index);
       }
     }
     if (!source_box_index.empty()) {
       route.buffer = std::make_unique<DistributionFab>(
           BoxArray(route_boxes), DistributionMapping(owners), 1, 0);
-      bind_route_source(route, source_box_index, fine.m_distribution);
+      bind_route_source(route, source_box_index, Access::State(fine));
     }
 
     BoxList incoming_boxes;

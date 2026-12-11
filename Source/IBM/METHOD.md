@@ -22,6 +22,12 @@
 
 AA 偶步从本格点正向槽读取，碰撞后写本格点反向槽；奇步从上游邻居反向槽读取，再向邻居正向槽散布。IBM 只通过 `PhysicalPopulationReader` 解码物理方向。偶步 IBM 写回须在 Halo 填充之前完成；奇步须在常规反向散布与 Halo 完成后覆盖有效区目标槽。具体 rank 路由和通信顺序见[并行步序](PARALLEL_SCHEDULE.md)。
 
+## 最终 Surfel 顶点密度输出
+
+应用层可设置 `lbm3d.surfel_density_path=surface.pvtp`，在最后同步时刻输出裁剪后的 Surfel 多边形及每个顶点的流体侧密度 `ρ`，不输出逐面片载荷；现有整体力和力矩诊断保持原有口径。每个面片以 `(triangle_id, surfel_cell)` 标识。当前等温 D3Q19、`dt=dx` 的单位契约给出 `c_s²=1/3`，因此 `p=ρ/3`，相对静止参考态 `ρ₀=1` 的压力扰动为 `p′=(ρ−1)/3`；输出 `ρ` 即可恢复压力，无需独立压力列。
+
+新前处理包按网格块把面片顶点写入 `SurfelFacets/Box_*`；原有 Surfel 反射输运记录不变。运行时仅在请求输出时，从最细层受影响块及其邻块建立临时单分量密度场。先用 `PhysicalPopulationReader` 求完整流体格点的密度，排除包中标记的固体及裁剪格点，再以每个顶点坐标为目标，对附近完整流体格中心密度做加权线性重构。同一几何顶点使用相同的格点模板，不经面片中心值插值；输出的是流体侧重构值，不是固壁上独立存储的物理状态。各 rank 写 `.vtp` 分片，将密度作为顶点 `PointData`，根 rank 写 `.pvtp` 汇总文件，供 ParaView 着色。旧包缺少绘图顶点，申请此输出前须重新前处理。数值门槛见 `Tests/IBM/T67_surfel_vertex_density.py`；近壁密度的网格收敛仍需随球体物理验收分析。
+
 ## 验证状态
 
 V13 小球和 D48 包已经通过 0／1／2／10 粗步、1／2／4 rank 的整场 19 分量逐位对照。D48 的后期 Re=250 载荷及近壁检查达到单项门槛，但外层界面改变使横向升力变化超过预设敏感性门槛；D96 的长程物理结果仍需按[球体物理验收协议](../../Benchmarks/RefinedSphere3D/ACCEPTANCE.md)判定。结构、位级一致和静态几何闭合不等于球体物理验收。相关脚本见[RefinedSphere3D](../../Benchmarks/RefinedSphere3D/README.md)。

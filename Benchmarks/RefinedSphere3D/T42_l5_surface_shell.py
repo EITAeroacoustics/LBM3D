@@ -49,8 +49,8 @@ def midpoint(left: Point, right: Point) -> Point:
 
 def sphere_triangles(subdivisions: int = SUBDIVISIONS) -> list[Triangle]:
     """Match the octahedron subdivision in Sphere3D/PreprocessCase.cpp."""
-    if not 0 <= subdivisions <= 7:
-        raise ValueError("Sphere subdivisions must be 0..7")
+    if not 0 <= subdivisions <= 8:
+        raise ValueError("Sphere subdivisions must be 0..8")
     faces: list[Triangle] = []
     for sx in (-1, 1):
         for sy in (-1, 1):

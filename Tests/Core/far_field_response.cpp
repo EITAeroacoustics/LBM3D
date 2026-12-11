@@ -59,8 +59,8 @@ MatchedSpongeCase(std::shared_ptr<amrex::MultiFab> strength,
   lbm3d::CaseDefinition definition;
   definition.boundary.lo[1] = lbm3d::BoundaryCondition::FarField;
   definition.boundary.hi[1] = lbm3d::BoundaryCondition::FarField;
-  definition.boundary.outlet_density = reference_density;
-  definition.boundary.inlet_velocity = {0.02, 0.0, 0.0};
+  definition.boundary.reference_density = reference_density;
+  definition.boundary.reference_velocity = {0.02, 0.0, 0.0};
   definition.sponge_strength = std::move(strength);
   definition.sponge_reference =
       lbm3d::SpongeReferenceState{reference_density, {0.02, 0.0, 0.0}};

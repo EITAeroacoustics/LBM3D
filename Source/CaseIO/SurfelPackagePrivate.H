@@ -11,6 +11,10 @@ inline std::string BoxPath(std::string const& directory, int box_id) {
   return directory + "/Surfels/Box_" + std::to_string(box_id);
 }
 
+inline std::string FacetPath(std::string const& directory, int box_id) {
+  return directory + "/SurfelFacets/Box_" + std::to_string(box_id);
+}
+
 } // namespace lbm3d::surfel_package_detail
 
 #endif

@@ -2,13 +2,11 @@
 #include "AAWorkPlan.H"
 #include "Collision.H"
 #include "HaloExchange.H"
-#include "OpenBoundary.H"
-#include "PhysicalPopulations.H"
 #include "PopulationStepCorrection.H"
-#include "WallBoundary.H"
 
-#include <AMReX_GpuLaunch.H>
+#include <AMReX_Gpu.H>
 #include <AMReX_GpuDevice.H>
+#include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
 
 #include "Forcing.H"
@@ -215,18 +213,6 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
                                  sponge_groups, sponge_count);
         }
       };
-  auto apply_boundaries = [&] {
-    if (m_wall_boundary) {
-      m_wall_boundary->Apply(old_step_even);
-    }
-    if (m_open_boundary) {
-      PhysicalPopulationReader new_physical(wi_d, cx_d, cy_d, cz_d, opposite,
-                                            old_step_even, force_impulse,
-                                            CurrentSpongeForceMask());
-      m_open_boundary->Apply(old_step_even, new_physical);
-    }
-  };
-
   if (!correction && Gpu::numGpuStreams() >= 2 &&
       m_halo_exchange->HasRemoteExchange()) {
     int const interior_stream_count =
@@ -254,7 +240,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     }
     Gpu::Device::resetStreamIndex();
     m_halo_exchange->Finish(interior_stream_count);
-    apply_boundaries();
+    ApplyNonperiodicBoundaries(old_step_even);
     return;
   }
   bool const batched = correction != nullptr || sponge_strength != nullptr;
@@ -277,7 +263,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   if (correction && !old_step_even) {
     correction->Apply(f, false);
   }
-  apply_boundaries();
+  ApplyNonperiodicBoundaries(old_step_even);
 }
 
 } // namespace lbm3d

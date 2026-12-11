@@ -91,7 +91,7 @@ WaveCase(bool open_x, int transverse_mode,
   lbm3d::CaseDefinition definition;
   if (open_x) {
     definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
-    definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
+    definition.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
   }
   definition.sponge_strength = std::move(strength);
   if (definition.sponge_strength) {

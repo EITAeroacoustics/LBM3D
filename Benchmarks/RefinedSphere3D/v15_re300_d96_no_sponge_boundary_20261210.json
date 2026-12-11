@@ -1,0 +1,49 @@
+{
+  "status": "passed_boundary_stability",
+  "scope": "No-sponge boundary stability and validity; not sphere load or acoustic accuracy acceptance.",
+  "case": {
+    "reynolds_number": 300,
+    "diameter_l3_cells": 96,
+    "wake_perturbation_amplitude": 0.001,
+    "target_dimensionless_time": 100,
+    "coarse_steps": 12000,
+    "ranks": 4,
+    "case_package_version": "LBM3D_CASE_V15",
+    "sponge_mode": "none",
+    "level_cells": [
+      14155776,
+      1327104,
+      1327104,
+      2097152
+    ],
+    "viscosity": 0.004
+  },
+  "baseline_failure": {
+    "step": 600,
+    "level": 0,
+    "invalid_cells": 5,
+    "first_invalid_cell": [
+      1,
+      118,
+      45
+    ],
+    "direction_q": 7,
+    "log_sha256": "0797451ad60a26ff034b7f878ec38b00381ddba6e7ae72480ba6e9c2a88d6552"
+  },
+  "corrected_run": {
+    "initial_mass": 14155775.899844676,
+    "final_mass": 14155762.401980232,
+    "relative_mass_change": -9.535234620348079e-07,
+    "initial_kinetic": 70777.6425287982,
+    "final_kinetic": 70782.70602131108,
+    "state_check_interval": 200,
+    "valid_state_checks": 61,
+    "completed": true,
+    "solver_sha256": "bb830f332616f8ac6bd959bcd2a055a6179641f58f9fec7d766ba3687265e38d",
+    "input_sha256": "c4b66f5135409ec9c9fed2b8ab48c9c148207c8101d39490db491e77841334a7",
+    "log_sha256": "94b7bf97793d09d7ba9e3cb4168e873692976446465e5a888941230420875be1"
+  },
+  "remote_run_root": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210",
+  "boundary_regression": "../Sphere3D/v15_no_sponge_open_boundary_20261210.json",
+  "refined_short_regression": "v15_no_sponge_refined_bits_20261210.json"
+}

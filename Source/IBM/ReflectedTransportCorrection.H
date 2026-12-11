@@ -37,6 +37,7 @@ public:
   // is initialized and before its first AA step.
   void Initialize(DistributionFab const& distribution);
 
+  bool RequiresSpongeFreeLevel() const override { return true; }
   void Prepare(DistributionFab const& old_state,
                PhysicalPopulationReader const& physical, amrex::Real tau,
                bool old_step_even) override;

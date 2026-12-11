@@ -13,6 +13,7 @@
 | `T40_re250_fixed_gates.py` | 按冻结的 Re=250 阈值审查长程和敏感性结果 |
 | `T42_l5_surface_shell.py`、`T44_compact_support_shell.py` | 准备与审核 D96 六层候选布局 |
 | `T58_fluid_routing.py` | 检查静态流体记录跨 rank 路由 |
+| [`T67_surfel_vertex_density.py`](../../Tests/IBM/T67_surfel_vertex_density.py) | 检查新包的裁剪顶点、均匀与非均匀终态密度、共享顶点无接缝，以及 1／2／4 rank 的 `.pvtp` 输出逐值一致 |
 
 T33 示例：
 
@@ -24,7 +25,13 @@ python3 Benchmarks/RefinedSphere3D/T33_sparse_sphere.py \
   --transport-package-contract /path/to/lbm3d_reflected_transport_distributed_contract
 ```
 
+已有相同球心、半径和细分数的 STL 时，可加 `--stl-file /path/to/sphere.stl` 直接复用，避免重复生成几何文件；T33 仍核对固体体积参考值。
+
 T34 使用 T33 输出的 `inputs` 和已完成包。测试目标 `lbm3d_refined_surfel_contract` 需在验证构建中显式编译。T35 的 `trial_complete` 只表示计算完成，物理放行必须按[验收协议](ACCEPTANCE.md)逐项检查。Re=250 优先；通过后再测试 Re=100 和 Re=300。D48 基准的后期载荷与近壁单项检查已有记录，但外层界面敏感性未通过；D96 的载荷、网格、球面、边界敏感性仍待验收。短程逐位一致不能代替这些物理门槛。
+
+[分布式 STL 的 D48 T33 记录](v13_distributed_stl_t33_r2_20261211.json)完成两 rank 前处理和两粗步求解，复合固体体积与冻结参考相差约 `7×10⁻⁹`。[对应 T34 记录](v13_distributed_stl_t34_ranks_20261211.json)覆盖 0／1／2／10 粗步 × 1／2／4 rank，各步整场及逐层哈希一致；四 rank 使用 GPU `0,1,2,2`，即两 rank 共用一张卡。此 D48 布局的 `max-rank-routed=8192` 等于 STL 总面数，因此该测试证明数值一致性，不证明最大 rank 几何内存已下降；独立四卡性能及更大模型内存仍需另测。
+
+D192 的标准二进制 STL 含 524288 面，顶点为 FP32；局部凸性可能出现一个 FP32 ULP 量级的舍入反凸。分布式输入校验现按可配置的二进制顶点舍入余量判断：该文件在 1／2／4 rank 几何校验中通过，明显凹陷的二进制测试体仍被拒绝。[D48 两 rank ASCII STL 短程回归](v13_stl_validation_t33_r2_20261211.json)的最终流体体积、固体体积和流体质量与修正前记录相同。D192 尚未运行完整前处理或流动物理验收。
 
 `--export-center-plane` 在求解结束时写出 `center_y_actual_grid.vtk`（`x-z`）和 `center_z_actual_grid.vtk`（`x-y`），两者均为末步瞬时宏观场；载荷采样由 `--load-interval` 控制，当前长程对照使用每 20 粗步一次。已有试算不因新增截面重新计算。
 
@@ -32,9 +39,21 @@ T34 使用 T33 输出的 `inputs` 和已完成包。测试目标 `lbm3d_refined_
 
 保留的历史 JSON 文件是相应输入和构建下的测试证据，不自动证明后续源码版本的物理精度。已被修复版本替代的早期试算，以及未采纳或已回退的候选记录，不再放在当前测试目录；这些记录可从 Git 历史追溯。当前失败的界面敏感性证据仍保留，不能将其视为物理验收通过。
 
+旧版与候选求解器的单次短步窗对照脚本 `T55_l5_speedup.py` 已从现行测试目录移除；[原始计时及位级记录](v13_d96_l5_speedup_20261204.json)保留。复现旧对照需检出相应历史源码并重建两个二进制。
+
 ## 开放侧面开发门槛
 
-`sphere.side_far_field=1` 配合 `geometry.is_periodic=0 0 0` 生成 V15 包；x-low 入口和 x-high 出口保持现有设置。`T61_side_far_field_sphere.py` 使用小球四层包运行 0／1／2／10 粗步、1／2／4 rank 的整场逐位检查。该结构门槛不等于 Re=250／300 的物理验收；侧面距离、反射和长程升阻力仍需对照。
+`sphere.side_far_field=1` 配合 `geometry.is_periodic=0 0 0` 生成 V15 包；x-low 采用速度入口，x-high 采用固定密度出口。`T61_side_far_field_sphere.py` 使用小球四层包运行 0／1／2／10 粗步、1／2／4 rank 的整场逐位检查。[当前边界记录](v15_velocity_density_refined_bits_20261210.json)使用重新链接的求解器和契约程序。该结构门槛不等于 Re=250／300 的物理验收；侧面距离、反射和长程升阻力仍需对照。
+
+将球体输入改为 `sphere.side_symmetry=1`，保持 `sphere.inlet_outlet=1` 与 `geometry.is_periodic=0 0 0`，可生成 y/z 四面镜面对称的 V13 分层包。`sphere.side_symmetry` 与 `sphere.side_far_field` 互斥，且对称面不设置海绵层。`T61_side_far_field_sphere.py --side-symmetry` 使用相同小球四层网格检查 0／1／2／10 粗步的 1／2／4 rank 全层逐位一致。
+
+[D96/Re=300 对称侧面长程记录](v13_re300_d96_side_symmetry_t100_20261210.json)使用 0.001 初始扰动、无海绵层、x 速度入口／密度出口和 y/z 四面镜面对称，4 卡完成 12,000 粗步至 `t*=100`。除 `Header` 和 `Complete` 外，新旧 1.5 GB 案例包的静态文件逐字节相同；最终 x-z、x-y 中心截面各有 106,752 个真实分层网格单元。小球四层的 [0／1／2／10 步多卡逐位记录](v13_side_symmetry_refined_bits_20261210.json)通过。与 V15 远场侧面的 [同窗对比](v13_vs_v15_re300_d96_side_boundary_20261210.json)使用 `t*=80`～100 的 121 个载荷样本：平均 `C_D` 为 0.663995／0.664295，标准差为 0.001822／0.008491；平均 `C_{L,y}` 为 -0.068074／-0.067954。对称侧面明显增大阻力波动，后期均值接近。两次可执行程序哈希不同，且侧面物理条件不同；这是边界敏感性证据，不是球体物理验收。
+
+[V15 无缓冲 D96/Re=300 边界稳定性记录](v15_re300_d96_no_sponge_boundary_20261210.json)保存了旧入口在第 600 粗步出现非正分布函数、修正入口跑满 12000 粗步的对照。它验证此工况的长程状态有效性，不代替球体载荷和声学反射率验收。
+
+[速度入口／密度出口 D96/Re=300 记录](v15_re300_d96_velocity_density_t100_20261210.json)使用同一无缓冲 V15 包和 0.001 初始扰动，四卡完成 12000 粗步、`t*=100`，并输出 x-z、x-y 真实分层网格中心截面。该算例在新边界下重新计算，不能把它与旧入口长程记录视为仅改变网格或扰动的对照；载荷仍属待验收诊断。
+
+[V15 无缓冲四层逐位记录](v15_no_sponge_refined_bits_20261210.json)覆盖 0／1／2／10 粗步 × 1／2／4 rank，核对所有层有效区的 19 个分布函数。
 
 `T61_side_far_field_sphere.py --sparse-sponge` 生成 V17 小球包，其中 x-min 与 y-min 两个 L0 贴边缓冲区在角部重叠，同样检查 0／1／2／10 粗步与 1／2／4 rank 的全层分布函数逐位一致。V17 的强度场由前处理预计算并按块保存，具体输入见[前处理说明](../../Source/Preprocess/README.md)。这项短程检查也不代替反射率、载荷和网格敏感性验收。
 

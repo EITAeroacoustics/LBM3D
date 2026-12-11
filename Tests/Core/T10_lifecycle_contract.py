@@ -20,7 +20,9 @@ CASES = {
     "reader_before_init": "LBM3D must be initialized before reading its state.",
     "distribution_before_init": "LBM3D must be initialized before reading its state.",
     "missing_initial_condition": "CaseDefinition initial_condition callback is required.",
-    "invalid_boundary": "CaseDefinition boundary must pair periodic faces or no-slip walls",
+    "invalid_boundary": "CaseDefinition boundary must pair periodic, no-slip or symmetry faces",
+    "undersized_open_domain": "The x inlet/outlet axis needs at least three cells",
+    "open_boundary_with_force": "Open boundaries currently require zero uniform body force.",
     "invalid_tau": "LBM3D relaxation time must be finite and greater than 0.5.",
     "force_impulse_overflow": "Uniform body-force impulse must be finite",
     "run_twice": "LBM3D is already initialized; create a new solver instance.",
@@ -46,6 +48,12 @@ CASES = {
 
 OVERRIDES = {
     "invalid_boundary": ["geometry.is_periodic=0 1 1"],
+    "undersized_open_domain": [
+        "geometry.is_periodic=0 1 1",
+        "amr.n_cell=2 16 16",
+        "amr.blocking_factor=1",
+    ],
+    "open_boundary_with_force": ["geometry.is_periodic=0 1 1"],
     "negative_max_step": ["max_step=-1"],
     "invalid_stop_time": ["stop_time=nan"],
     "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
@@ -220,6 +228,36 @@ def main() -> None:
             and exit_code != 0
             and CASES["fill_missing"] in log
             and "MPI_ABORT was invoked on rank 0" in log
+        )
+        report["cases"][mode] = {
+            "passed": passed,
+            "exit_code": exit_code,
+            "timed_out": timed_out,
+            "log": str(log_path),
+        }
+        report_path.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
+        mode = "sponge_presence_mismatch"
+        command = [
+            args.mpirun,
+            *shlex.split(args.mpi_options),
+            "--oversubscribe",
+            "--bind-to",
+            "none",
+            "-np",
+            "2",
+            "python3",
+            str(RANK_WRAPPER),
+            str(binary),
+            str(INPUT),
+            f"test.mode={mode}",
+        ]
+        exit_code, timed_out, log_path, log = run_mpi_case(mode, command)
+        passed = (
+            not timed_out
+            and exit_code != 0
+            and "sponge_strength must be present on every MPI rank" in log
+            and "Mismatched sponge reached initial-field callback." not in log
         )
         report["cases"][mode] = {
             "passed": passed,

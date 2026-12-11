@@ -2,7 +2,7 @@
 #define LBM3D_SPONGE_DATA_H_
 
 #include "SpongeLayout.H"
-#include "PhysicalConditions.H"
+#include "BoundaryConditions.H"
 
 #include <AMReX_BoxList.H>
 #include <AMReX_REAL.H>
@@ -79,7 +79,7 @@ inline bool SpongeFacesMatchBoundary(SpongeDefinition const& definition,
         region.upper_side ? boundary.hi[axis] : boundary.lo[axis];
     bool const open =
         axis == 0
-            ? face == (region.upper_side ? BoundaryCondition::PressureOutlet
+            ? face == (region.upper_side ? BoundaryCondition::DensityOutlet
                                          : BoundaryCondition::VelocityInlet)
             : face == BoundaryCondition::FarField;
     if (!open) {

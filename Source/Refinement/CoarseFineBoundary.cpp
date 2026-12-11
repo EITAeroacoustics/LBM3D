@@ -1,4 +1,5 @@
 #include "CoarseFineBoundary.H"
+#include "CoarseFineStateAccess.H"
 #include "VolumetricTransfer.H"
 
 #include <Distribution.H>
@@ -12,6 +13,8 @@
 using namespace amrex;
 
 namespace lbm3d {
+
+using Access = detail::CoarseFineStateAccess;
 
 namespace {
 
@@ -35,32 +38,33 @@ static_assert(ChildIndex(std::numeric_limits<int>::min() + 1) == 1);
 // source+e_q. Both branches read the same post-collision physical population.
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real ReadCoarseOutgoing(
     Array4<Population const> const& coarse_state, int source_x, int source_y,
-    int source_z, int q, bool completed_odd, Real const* weights, int const* cx,
-    int const* cy, int const* cz,
+    int source_z, int q, bool coarse_state_after_even_step, Real const* weights,
+    int const* cx, int const* cy, int const* cz,
     GpuArray<int, d3q19::ndir> const& opposite) noexcept {
   Population const stored =
-      completed_odd ? coarse_state(source_x, source_y, source_z, opposite[q])
-                    : coarse_state(source_x + cx[q], source_y + cy[q],
-                                   source_z + cz[q], q);
+      coarse_state_after_even_step
+          ? coarse_state(source_x, source_y, source_z, opposite[q])
+          : coarse_state(source_x + cx[q], source_y + cy[q], source_z + cz[q],
+                         q);
   return DecodePopulation(stored, weights[q]);
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real
-CoarseGradient(Array4<Population const> const& coarse_state,
-               Array4<int const> const& coarse_valid_mask,
-               Array4<int const> const& coarse_donor_mask,
-               Array4<int const> const& coarse_gradient_mask,
-               Box const& mask_box, int source_x, int source_y, int source_z,
-               int q, int axis, bool completed_odd, Real outgoing,
-               Real const* weights, int const* cx, int const* cy, int const* cz,
-               GpuArray<int, d3q19::ndir> const& opposite) noexcept {
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real CoarseGradient(
+    Array4<Population const> const& coarse_state,
+    Array4<int const> const& coarse_valid_mask,
+    Array4<int const> const& coarse_donor_mask,
+    Array4<int const> const& coarse_gradient_mask, Box const& mask_box,
+    int source_x, int source_y, int source_z, int q, int axis,
+    bool coarse_state_after_even_step, Real outgoing, Real const* weights,
+    int const* cx, int const* cy, int const* cz,
+    GpuArray<int, d3q19::ndir> const& opposite) noexcept {
   IntVect minus(AMREX_D_DECL(source_x, source_y, source_z));
   IntVect plus = minus;
   --minus[axis];
   ++plus[axis];
   IntVect minus_storage = minus;
   IntVect plus_storage = plus;
-  if (!completed_odd) {
+  if (!coarse_state_after_even_step) {
     IntVect const q_shift(AMREX_D_DECL(cx[q], cy[q], cz[q]));
     minus_storage += q_shift;
     plus_storage += q_shift;
@@ -77,24 +81,24 @@ CoarseGradient(Array4<Population const> const& coarse_state,
       coarse_donor_mask(plus[0], plus[1], plus[2]) != 0 &&
       coarse_valid_mask(plus_storage[0], plus_storage[1], plus_storage[2]) != 0;
   if (has_minus && has_plus) {
-    Real const left =
-        ReadCoarseOutgoing(coarse_state, minus[0], minus[1], minus[2], q,
-                           completed_odd, weights, cx, cy, cz, opposite);
-    Real const right =
-        ReadCoarseOutgoing(coarse_state, plus[0], plus[1], plus[2], q,
-                           completed_odd, weights, cx, cy, cz, opposite);
+    Real const left = ReadCoarseOutgoing(
+        coarse_state, minus[0], minus[1], minus[2], q,
+        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
+    Real const right = ReadCoarseOutgoing(
+        coarse_state, plus[0], plus[1], plus[2], q,
+        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
     return 0.5 * (right - left);
   }
   if (has_plus) {
-    Real const right =
-        ReadCoarseOutgoing(coarse_state, plus[0], plus[1], plus[2], q,
-                           completed_odd, weights, cx, cy, cz, opposite);
+    Real const right = ReadCoarseOutgoing(
+        coarse_state, plus[0], plus[1], plus[2], q,
+        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
     return right - outgoing;
   }
   if (has_minus) {
-    Real const left =
-        ReadCoarseOutgoing(coarse_state, minus[0], minus[1], minus[2], q,
-                           completed_odd, weights, cx, cy, cz, opposite);
+    Real const left = ReadCoarseOutgoing(
+        coarse_state, minus[0], minus[1], minus[2], q,
+        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
     return outgoing - left;
   }
   return 0.0;
@@ -106,24 +110,24 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real ExplodeCoarseOutgoing(
     Array4<int const> const& coarse_donor_mask,
     Array4<int const> const& coarse_gradient_mask, Box const& mask_box,
     int source_x, int source_y, int source_z, int q, int child_x, int child_y,
-    int child_z, bool completed_odd, Real const* weights, int const* cx,
-    int const* cy, int const* cz,
+    int child_z, bool coarse_state_after_even_step, Real const* weights,
+    int const* cx, int const* cy, int const* cz,
     GpuArray<int, d3q19::ndir> const& opposite) noexcept {
-  Real const outgoing =
-      ReadCoarseOutgoing(coarse_state, source_x, source_y, source_z, q,
-                         completed_odd, weights, cx, cy, cz, opposite);
+  Real const outgoing = ReadCoarseOutgoing(
+      coarse_state, source_x, source_y, source_z, q,
+      coarse_state_after_even_step, weights, cx, cy, cz, opposite);
   Real gradient_x = CoarseGradient(
       coarse_state, coarse_valid_mask, coarse_donor_mask, coarse_gradient_mask,
-      mask_box, source_x, source_y, source_z, q, 0, completed_odd, outgoing,
-      weights, cx, cy, cz, opposite);
+      mask_box, source_x, source_y, source_z, q, 0,
+      coarse_state_after_even_step, outgoing, weights, cx, cy, cz, opposite);
   Real gradient_y = CoarseGradient(
       coarse_state, coarse_valid_mask, coarse_donor_mask, coarse_gradient_mask,
-      mask_box, source_x, source_y, source_z, q, 1, completed_odd, outgoing,
-      weights, cx, cy, cz, opposite);
+      mask_box, source_x, source_y, source_z, q, 1,
+      coarse_state_after_even_step, outgoing, weights, cx, cy, cz, opposite);
   Real gradient_z = CoarseGradient(
       coarse_state, coarse_valid_mask, coarse_donor_mask, coarse_gradient_mask,
-      mask_box, source_x, source_y, source_z, q, 2, completed_odd, outgoing,
-      weights, cx, cy, cz, opposite);
+      mask_box, source_x, source_y, source_z, q, 2,
+      coarse_state_after_even_step, outgoing, weights, cx, cy, cz, opposite);
   volumetric::LimitSlopesForPositiveChildren(outgoing, gradient_x, gradient_y,
                                              gradient_z);
   return volumetric::Explode(outgoing, gradient_x, gradient_y, gradient_z,
@@ -146,8 +150,8 @@ void CoarseFineBoundary::SaveCoarseNew() {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_coarse.Step() == m_coarse_step_before + 1,
                                    "SaveCoarseNew requires one completed "
                                    "coarse step after BeginCoarseStep.");
-  m_coarse_completed_odd = (m_coarse.Step() % 2) != 0;
-  m_coarse_shell.ParallelCopy(m_coarse.m_distribution, 0, 0, d3q19::ndir, 0, 2);
+  m_coarse_state_after_even_step = (m_coarse.Step() % 2) != 0;
+  m_coarse_shell.ParallelCopy(Access::State(m_coarse), 0, 0, d3q19::ndir, 0, 2);
   m_coarse_snapshot_saved = true;
 }
 
@@ -159,16 +163,17 @@ void CoarseFineBoundary::FillFineHalfStep() {
       "one completed fine substep.");
   // After an even AA step, source opposite[q] is the first fine
   // post-collision outgoing q. Preserve only the one-coarse-cell shell.
-  m_fine_first_step_snapshot.ParallelCopy(m_fine.m_distribution, 0, 0,
+  m_fine_first_step_snapshot.ParallelCopy(Access::State(m_fine), 0, 0,
                                           d3q19::ndir, 0, 2);
   m_half_step_saved = true;
 
-  Real const* weights = m_fine.m_weights_device.data();
-  int const* cx = m_fine.m_cx_device.data();
-  int const* cy = m_fine.m_cy_device.data();
-  int const* cz = m_fine.m_cz_device.data();
-  auto const opposite = m_fine.m_opposite;
-  bool const completed_odd = m_coarse_completed_odd;
+  auto const stencil = Access::StencilData(m_fine);
+  Real const* weights = stencil.weights;
+  int const* cx = stencil.cx;
+  int const* cy = stencil.cy;
+  int const* cz = stencil.cz;
+  auto const opposite = stencil.opposite;
+  bool const coarse_state_after_even_step = m_coarse_state_after_even_step;
   // This shell doubles as temporary incoming storage until the second fine
   // step. Copy from its valid cells into the fine patch's exterior ghost.
   DistributionFab& stage = m_fine_transfer_stage;
@@ -203,14 +208,14 @@ void CoarseFineBoundary::FillFineHalfStep() {
       Real const fine_population = ExplodeCoarseOutgoing(
           coarse_state, coarse_valid_mask, coarse_donor_mask,
           coarse_gradient_mask, coarse_mask_box, source_x, source_y, source_z,
-          q, ChildIndex(i), ChildIndex(j), ChildIndex(k), completed_odd,
-          weights, cx, cy, cz, opposite);
+          q, ChildIndex(i), ChildIndex(j), ChildIndex(k),
+          coarse_state_after_even_step, weights, cx, cy, cz, opposite);
       incoming(i, j, k, opposite[q]) =
           EncodePopulation(fine_population, weights[q]);
     }
   });
   Gpu::streamSynchronize();
-  m_fine.m_distribution.ParallelCopy(stage, 0, 0, d3q19::ndir, 0, 1);
+  Access::State(m_fine).ParallelCopy(stage, 0, 0, d3q19::ndir, 0, 1);
 }
 
 void CoarseFineBoundary::FillFineFullStep() {
@@ -221,7 +226,7 @@ void CoarseFineBoundary::FillFineFullStep() {
   // Only the box owning the valid source has the outgoing q in its outside
   // ghost. A generic ParallelCopy with source ghosts could choose an
   // unwritten duplicate from a neighboring FAB at a box corner.
-  auto const fine_states = m_fine.m_distribution.const_arrays();
+  auto const fine_states = Access::State(m_fine).const_arrays();
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto const& route = m_fine_outgoing_routes[q];
     if (!route.buffer) {
@@ -252,12 +257,13 @@ void CoarseFineBoundary::FillFineFullStep() {
   }
   m_full_step_saved = true;
 
-  Real const* weights = m_fine.m_weights_device.data();
-  int const* cx = m_fine.m_cx_device.data();
-  int const* cy = m_fine.m_cy_device.data();
-  int const* cz = m_fine.m_cz_device.data();
-  auto const opposite = m_fine.m_opposite;
-  bool const completed_odd = m_coarse_completed_odd;
+  auto const stencil = Access::StencilData(m_fine);
+  Real const* weights = stencil.weights;
+  int const* cx = stencil.cx;
+  int const* cy = stencil.cy;
+  int const* cz = stencil.cz;
+  auto const opposite = stencil.opposite;
+  bool const coarse_state_after_even_step = m_coarse_state_after_even_step;
   auto const coarse_states = m_coarse_shell.const_arrays();
   auto const coarse_valid_masks = m_coarse_valid_mask.const_arrays();
   auto const coarse_donor_masks = m_coarse_donor_mask.const_arrays();
@@ -302,7 +308,7 @@ void CoarseFineBoundary::FillFineFullStep() {
           coarse_gradient_mask, coarse_mask_box, CoarseIndex(source_x),
           CoarseIndex(source_y), CoarseIndex(source_z), direction,
           ChildIndex(source_x), ChildIndex(source_y), ChildIndex(source_z),
-          completed_odd, weights, cx, cy, cz, opposite);
+          coarse_state_after_even_step, weights, cx, cy, cz, opposite);
       destination(i, j, k, 0) =
           EncodePopulation(fine_population, weights[direction]);
     });
@@ -317,7 +323,7 @@ void CoarseFineBoundary::FillFineFullStep() {
       continue;
     }
     DistributionFab& incoming = *route.buffer;
-    m_fine.m_distribution.ParallelCopy(incoming, 0, q, 1, 0, 0);
+    Access::State(m_fine).ParallelCopy(incoming, 0, q, 1, 0, 0);
   }
 }
 
@@ -327,12 +333,13 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
           m_fine.Step() == 2 * m_coarse.Step(),
       "RestrictFineToCoarse requires both fine transfers at the matching "
       "coarse and fine time.");
-  bool const completed_odd = m_coarse_completed_odd;
-  Real const* weights = m_fine.m_weights_device.data();
-  int const* cx = m_fine.m_cx_device.data();
-  int const* cy = m_fine.m_cy_device.data();
-  int const* cz = m_fine.m_cz_device.data();
-  auto const opposite = m_fine.m_opposite;
+  bool const coarse_state_after_even_step = m_coarse_state_after_even_step;
+  auto const stencil = Access::StencilData(m_fine);
+  Real const* weights = stencil.weights;
+  int const* cx = stencil.cx;
+  int const* cy = stencil.cy;
+  int const* cz = stencil.cz;
+  auto const opposite = stencil.opposite;
   auto const coarse_states = m_coarse_shell.const_arrays();
   auto const coarse_valid_masks = m_coarse_valid_mask.const_arrays();
   auto const coarse_donor_masks = m_coarse_donor_mask.const_arrays();
@@ -391,7 +398,7 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
           coarse_gradient_mask, coarse_mask_box, source_x, source_y, source_z,
           direction, ChildIndex(initial_source[0]),
           ChildIndex(initial_source[1]), ChildIndex(initial_source[2]),
-          completed_odd, weights, cx, cy, cz, opposite);
+          coarse_state_after_even_step, weights, cx, cy, cz, opposite);
     }
     return EncodePopulation(volumetric::Coalesce(children), weights[direction]);
   };
@@ -407,8 +414,8 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
     }
   });
   Gpu::streamSynchronize();
-  if (!completed_odd) {
-    m_coarse.m_distribution.ParallelCopy(m_restrict_shell_values, 0, 0,
+  if (!coarse_state_after_even_step) {
+    Access::State(m_coarse).ParallelCopy(m_restrict_shell_values, 0, 0,
                                          d3q19::ndir, 0, 0);
   } else {
     // Gather the narrow shell once onto the actual parent owners, including
@@ -418,7 +425,7 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
                                           d3q19::ndir, 0, 1);
     auto const received = m_restrict_parent_values.const_arrays();
     auto const shell_masks = m_restrict_shell_mask.const_arrays();
-    auto const coarse_fields = m_coarse.m_distribution.arrays();
+    auto const coarse_fields = Access::State(m_coarse).arrays();
     int const* parent_local_index = m_restrict_parent_local_index.data();
     ParallelFor(
         m_restrict_parent_values,
@@ -437,7 +444,7 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
           }
         });
     Gpu::streamSynchronize();
-    m_coarse.FillCurrentHalo();
+    Access::RefreshHaloAfterEvenStep(m_coarse);
   }
 }
 

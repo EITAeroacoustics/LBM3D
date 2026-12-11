@@ -132,9 +132,9 @@ int main(int argc, char* argv[]) {
     amrex::Real nu = 0.06;
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::GridLayout coarse_layout{package.boxes,
-                                    lbm3d::SelectCaseMapping(package)};
-    lbm3d::GridLayout fine_layout{fine_level.boxes,
-                                  lbm3d::SelectLevelMapping(package, 1), false};
+                                    amrex::DistributionMapping(package.boxes)};
+    lbm3d::GridLayout fine_layout{
+        fine_level.boxes, amrex::DistributionMapping(fine_level.boxes), false};
     auto coarse_macros = std::make_shared<amrex::MultiFab>(
         coarse_layout.boxes, coarse_layout.mapping, 4, 0,
         amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));

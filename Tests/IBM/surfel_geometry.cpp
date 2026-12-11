@@ -7,21 +7,30 @@
 #include <utility>
 #include <vector>
 
+using lbm3d::preprocess::ClippedSurfel;
 using lbm3d::preprocess::ClipTriangleToVoxel;
 using lbm3d::preprocess::ConvexFluidVoxelMoment;
 using lbm3d::preprocess::ConvexSolidVoxelMoment;
-using lbm3d::preprocess::ConvexSolidVoxelVolume;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::ReflectedSurfelVoxelMoment;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::SweptSurfelVoxelMoment;
 using lbm3d::preprocess::SweptSurfelVoxelMoments;
-using lbm3d::preprocess::SweptSurfelVoxelOverlap;
 using lbm3d::preprocess::Triangle;
 using lbm3d::preprocess::VoxelBox;
 namespace stencil = lbm3d::d3q19;
 
 namespace {
+
+double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
+                               VoxelBox const& voxel) {
+  return SweptSurfelVoxelMoment(surfel, sweep, voxel).volume;
+}
+
+double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
+                              VoxelBox const& voxel) {
+  return ConvexSolidVoxelMoment(surface, voxel).volume;
+}
 
 bool Near(double actual, double expected) {
   return std::abs(actual - expected) < 1.0e-12;

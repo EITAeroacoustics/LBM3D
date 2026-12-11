@@ -2,6 +2,8 @@
 #include "SurfelPackagePrivate.H"
 
 #include <AMReX.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <cmath>
@@ -14,6 +16,7 @@ namespace lbm3d {
 namespace {
 
 using surfel_package_detail::BoxPath;
+using surfel_package_detail::FacetPath;
 using surfel_package_detail::surfel_version;
 
 struct BoxCounts {
@@ -125,6 +128,57 @@ SurfelBoxData ReadBox(std::string const& path, int expected_box) {
   return box;
 }
 
+SurfelBoxData ReadFacetBox(std::string const& path, int expected_box) {
+  std::ifstream input(path);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      input.good(), "Could not read Surfel facet geometry: " + path +
+                        "; regenerate the case package with the current "
+                        "preprocessor before requesting surface density.");
+  std::string version;
+  int box_id = -1;
+  std::size_t facet_count = 0;
+  input >> version >> box_id >> facet_count;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      static_cast<bool>(input) && version == "LBM3D_SURFEL_FACETS_V1" &&
+          box_id == expected_box,
+      "Invalid Surfel facet geometry header: " + path);
+  SurfelBoxData box{expected_box, {}, {}, {}};
+  box.facets.reserve(facet_count);
+  for (std::size_t index = 0; index < facet_count; ++index) {
+    SurfelFacetData facet;
+    std::size_t vertex_count = 0;
+    input >> facet.triangle_id;
+    for (int& coordinate : facet.surfel_cell) {
+      input >> coordinate;
+    }
+    for (double& coordinate : facet.normal) {
+      input >> coordinate;
+    }
+    input >> vertex_count;
+    bool valid = static_cast<bool>(input) && vertex_count >= 3;
+    for (double coordinate : facet.normal) {
+      valid = valid && std::isfinite(coordinate);
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(valid, "Invalid Surfel facet record " +
+                                                std::to_string(index) + ": " +
+                                                path);
+    facet.vertices.resize(vertex_count);
+    for (auto& vertex : facet.vertices) {
+      for (double& coordinate : vertex) {
+        input >> coordinate;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            static_cast<bool>(input) && std::isfinite(coordinate),
+            "Invalid Surfel facet vertex in " + path);
+      }
+    }
+    box.facets.push_back(std::move(facet));
+  }
+  std::string extra;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !(input >> extra), "Surfel facet file has extra records: " + path);
+  return box;
+}
+
 } // namespace
 
 std::vector<SurfelBoxData>
@@ -135,6 +189,19 @@ ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
   for (int box_id = 0; box_id < boxes.size(); ++box_id) {
     if (mapping[box_id] == rank) {
       local_boxes.push_back(ReadBox(BoxPath(directory, box_id), box_id));
+    }
+  }
+  return local_boxes;
+}
+
+std::vector<SurfelBoxData>
+ReadSurfelFacetBoxes(std::string const& directory, amrex::BoxArray const& boxes,
+                     amrex::DistributionMapping const& mapping) {
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  std::vector<SurfelBoxData> local_boxes;
+  for (int box_id = 0; box_id < boxes.size(); ++box_id) {
+    if (mapping[box_id] == rank) {
+      local_boxes.push_back(ReadFacetBox(FacetPath(directory, box_id), box_id));
     }
   }
   return local_boxes;

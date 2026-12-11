@@ -3,6 +3,7 @@
 #include "SurfelFluidCells.H"
 #include "SurfelGeneration.H"
 #include "SurfelPlan.H"
+#include "SurfaceTriangleIndex.H"
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
@@ -32,17 +33,30 @@ struct LocalBox {
   CellRegion region;
 };
 
-std::vector<LocalBox> LocalBoxes(amrex::BoxArray const& grid_boxes,
-                                 amrex::DistributionMapping const& mapping,
-                                 amrex::Geometry const& geometry) {
+struct LocalSurfaceBoxes {
   std::vector<LocalBox> boxes;
+  std::vector<SurfelBoxData> data;
+  std::vector<std::size_t> active_positions;
+};
+
+LocalSurfaceBoxes
+SelectLocalSurfaceBoxes(amrex::BoxArray const& grid_boxes,
+                        amrex::DistributionMapping const& mapping,
+                        amrex::Geometry const& geometry,
+                        SurfaceBounds const& bounds) {
+  LocalSurfaceBoxes selected;
   int const rank = amrex::ParallelDescriptor::MyProc();
   for (int box_id = 0; box_id < grid_boxes.size(); ++box_id) {
     if (mapping[box_id] == rank) {
-      boxes.push_back({box_id, MakeRegion(grid_boxes[box_id], geometry)});
+      CellRegion const region = MakeRegion(grid_boxes[box_id], geometry);
+      if (SurfaceMayOverlapRegion(bounds, region)) {
+        selected.active_positions.push_back(selected.boxes.size());
+      }
+      selected.boxes.push_back({box_id, region});
+      selected.data.push_back({box_id, {}, {}});
     }
   }
-  return boxes;
+  return selected;
 }
 
 } // namespace
@@ -50,27 +64,26 @@ std::vector<LocalBox> LocalBoxes(amrex::BoxArray const& grid_boxes,
 std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    ClosedSurface const& surface, unsigned geometry_workers,
+    RoutedConvexSurface const& surface, unsigned geometry_workers,
     SurfelTolerances const& tolerances) {
   auto const& triangles = surface.Triangles();
-  auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
-  if (boxes.empty()) {
-    return {};
-  }
-  SurfaceBounds const& bounds = surface.Bounds();
-  std::vector<SurfelBoxData> local_boxes(boxes.size());
-  std::vector<std::size_t> active_positions;
-  for (std::size_t position = 0; position < boxes.size(); ++position) {
-    local_boxes[position] = {boxes[position].id, {}, {}};
-    if (SurfaceMayOverlapRegion(bounds, boxes[position].region)) {
-      active_positions.push_back(position);
-    }
-  }
+  auto selected =
+      SelectLocalSurfaceBoxes(grid_boxes, mapping, geometry, surface.Bounds());
+  auto const& boxes = selected.boxes;
+  auto& local_boxes = selected.data;
+  auto const& active_positions = selected.active_positions;
   if (active_positions.empty()) {
-    return local_boxes;
+    return std::move(selected.data);
   }
+  std::vector<int> active_box_ids;
+  active_box_ids.reserve(active_positions.size());
+  for (std::size_t position : active_positions) {
+    active_box_ids.push_back(boxes[position].id);
+  }
+  SurfaceTriangleIndex const triangle_index(triangles, grid_boxes, geometry,
+                                            active_box_ids);
   PreparedConvexSurface const fluid_surface(
-      triangles,
+      triangles, surface.Bounds(),
       {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)},
       tolerances);
   ParallelGeometry(
@@ -78,7 +91,8 @@ std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
       [&](std::size_t active_position) {
         std::size_t const position = active_positions[active_position];
         CellRegion const& region = boxes[position].region;
-        auto surfels = BuildLocalSurfels(triangles, region, tolerances);
+        auto surfels = BuildLocalSurfels(
+            triangle_index.ForBox(boxes[position].id), region, tolerances);
         auto plan = BuildDirectionalSurfels(surfels, region.domain_lower,
                                             region.cell_size, tolerances);
         auto fluid_cells = fluid_surface.BuildCells(region);
@@ -87,6 +101,12 @@ std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
         for (FluidCell const& fluid : fluid_cells) {
           box_data.fluid_cells.push_back(
               {fluid.cell, fluid.volume, fluid.centroid});
+        }
+        box_data.facets.reserve(surfels.size());
+        for (SurfelRecord& surfel : surfels) {
+          box_data.facets.push_back({surfel.triangle_id, surfel.cell,
+                                     surfel.geometry.normal,
+                                     std::move(surfel.geometry.vertices)});
         }
         box_data.directions.reserve(plan.size());
         for (DirectionalSurfel const& directional : plan) {
@@ -106,33 +126,26 @@ std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
         }
         local_boxes[position] = std::move(box_data);
       });
-  return local_boxes;
+  return std::move(selected.data);
 }
 
 std::vector<SurfelBoxData> BuildConvexFluidBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    ClosedSurface const& surface, amrex::BoxArray const& covered_by_child,
+    RoutedConvexSurface const& surface, amrex::BoxArray const& covered_by_child,
     unsigned geometry_workers, SurfelTolerances const& tolerances) {
   auto const& triangles = surface.Triangles();
-  auto const boxes = LocalBoxes(grid_boxes, mapping, geometry);
-  if (boxes.empty()) {
-    return {};
-  }
-  SurfaceBounds const& bounds = surface.Bounds();
-  std::vector<SurfelBoxData> local_boxes(boxes.size());
-  std::vector<std::size_t> active_positions;
-  for (std::size_t position = 0; position < boxes.size(); ++position) {
-    local_boxes[position] = {boxes[position].id, {}, {}};
-    if (SurfaceMayOverlapRegion(bounds, boxes[position].region)) {
-      active_positions.push_back(position);
-    }
-  }
-  if (active_positions.empty()) {
-    return local_boxes;
+  auto selected =
+      SelectLocalSurfaceBoxes(grid_boxes, mapping, geometry, surface.Bounds());
+  auto const& boxes = selected.boxes;
+  auto& local_boxes = selected.data;
+  auto const& active_positions = selected.active_positions;
+  if (active_positions.empty() ||
+      SurfaceCoveredByChild(surface.Bounds(), geometry, covered_by_child)) {
+    return std::move(selected.data);
   }
   PreparedConvexSurface const fluid_surface(
-      triangles,
+      triangles, surface.Bounds(),
       {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)},
       tolerances);
   constexpr std::size_t batch_size = 8;
@@ -160,7 +173,7 @@ std::vector<SurfelBoxData> BuildConvexFluidBoxData(
       }
     }
   }
-  return local_boxes;
+  return std::move(selected.data);
 }
 
 } // namespace lbm3d::preprocess

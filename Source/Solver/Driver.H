@@ -21,11 +21,13 @@ public:
          amrex::Geometry const& geometry, GridLayout grid_layout);
   ~Driver();
 
-  // Run collectively once on all MPI ranks. after_step runs on every rank;
-  // callbacks must enter MPI collectives in the same order on every rank.
+  // Run collectively once on all MPI ranks. after_init runs after InitData;
+  // after_step runs after each completed step. Callbacks run on every rank
+  // and must enter MPI collectives in the same order.
   // The optional correction must remain alive until Run returns.
   void Run(std::function<void(LBM3D const&)> const& after_step = {},
-           PopulationStepCorrection* correction = nullptr);
+           PopulationStepCorrection* correction = nullptr,
+           std::function<void(LBM3D const&)> const& after_init = {});
   LBM3D const& Solver() const { return m_solver; }
 
 private:

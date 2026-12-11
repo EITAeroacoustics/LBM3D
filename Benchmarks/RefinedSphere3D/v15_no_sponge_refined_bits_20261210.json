@@ -1,0 +1,283 @@
+{
+  "status": "passed",
+  "package_version": "LBM3D_CASE_V15",
+  "package": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/package",
+  "package_header_sha256": "30bc84ddfcecbb1eae4b5a9c6b02d1e89c959330da41d13fdc549ea726ed8fc9",
+  "layout_sha256": "1274d1e0efd54877919a44708d24e8ba005bbe976400c162a7c6541d5c89000c",
+  "reviewed_layout": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/layout.txt",
+  "case_manifest": null,
+  "small_sphere": true,
+  "contract_sha256": "e1aef97d8f68bddbbf292a354d4a9a11c605650a08d9b5868307f61e6d783fb5",
+  "input_sha256": "5ab0caf3147516232ea8cc77742e3e9dacb950eb5daa7ff3c993df4aee0d9163",
+  "reference_solid_volume": 1.610604683366546,
+  "reference_fluid_volume": 32766.389395316633,
+  "level_cells": [
+    32768,
+    32768,
+    32768,
+    32768
+  ],
+  "field_bytes": 9961472,
+  "collect_loads": false,
+  "x_boundary_ledger_available": false,
+  "requested_steps": [
+    0,
+    1,
+    2,
+    10
+  ],
+  "runs": [
+    {
+      "steps": 0,
+      "ranks": 1,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938840284,
+      "field_sha256": "cda9eee62f4d8fc52dbcb335e1e8ff40ccd36c156aae539a454667537fdebd94",
+      "level_sha256": [
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step0-rank1.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 2,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938840284,
+      "field_sha256": "cda9eee62f4d8fc52dbcb335e1e8ff40ccd36c156aae539a454667537fdebd94",
+      "level_sha256": [
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step0-rank2.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 4,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938840284,
+      "field_sha256": "cda9eee62f4d8fc52dbcb335e1e8ff40ccd36c156aae539a454667537fdebd94",
+      "level_sha256": [
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e",
+        "8ab8464ae303b380372ae24d443effe1fc7e53fba6d8e20473943a71d720314e"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step0-rank4.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 1,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938225107,
+      "field_sha256": "bcecfba70feb2586c9fd0b945c580ef07855693ee9d67988743f049edde338dc",
+      "level_sha256": [
+        "b8a0a26f2834b0b81e64015185b8530baff46efb67968676d1827e356a7a7de9",
+        "3a1f80c4a4dbba13d5d1e7a93994b6bc4cfa4f47a58c9a405ce26b3ba15fb999",
+        "de58afd1fd2fa158ac4479cb4761041fc86c3545c50b3c1620363ea4488f5b4a",
+        "755a88f878877b49c1d507908dd6e6f0a003611fd707ceba0d70f7198ad1da03"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step1-rank1.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 2,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938225107,
+      "field_sha256": "bcecfba70feb2586c9fd0b945c580ef07855693ee9d67988743f049edde338dc",
+      "level_sha256": [
+        "b8a0a26f2834b0b81e64015185b8530baff46efb67968676d1827e356a7a7de9",
+        "3a1f80c4a4dbba13d5d1e7a93994b6bc4cfa4f47a58c9a405ce26b3ba15fb999",
+        "de58afd1fd2fa158ac4479cb4761041fc86c3545c50b3c1620363ea4488f5b4a",
+        "755a88f878877b49c1d507908dd6e6f0a003611fd707ceba0d70f7198ad1da03"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step1-rank2.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 4,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38938225107,
+      "field_sha256": "bcecfba70feb2586c9fd0b945c580ef07855693ee9d67988743f049edde338dc",
+      "level_sha256": [
+        "b8a0a26f2834b0b81e64015185b8530baff46efb67968676d1827e356a7a7de9",
+        "3a1f80c4a4dbba13d5d1e7a93994b6bc4cfa4f47a58c9a405ce26b3ba15fb999",
+        "de58afd1fd2fa158ac4479cb4761041fc86c3545c50b3c1620363ea4488f5b4a",
+        "755a88f878877b49c1d507908dd6e6f0a003611fd707ceba0d70f7198ad1da03"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step1-rank4.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 1,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389378498094,
+      "field_sha256": "c1eb9cfbdd4f8b2a730394235c504d9b882b572969c10c364ac37bd788122567",
+      "level_sha256": [
+        "bc3767bac16aa20d1d3f8996fea6455c4b328252c30d29a2c6c5c131b3277c18",
+        "6d218357203ecaed5cb8d43e47247bf1e082429a209764500990d5734160cd8c",
+        "ec9f59cdaa6293c3143beb92b1a7bf68739aae76dd3589f8707b206e0d4d3a3a",
+        "16241024a05a4807d364ffd260b1c5f30f6183a95e585d2267feffc67e8f7ff9"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step2-rank1.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 2,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389378498094,
+      "field_sha256": "c1eb9cfbdd4f8b2a730394235c504d9b882b572969c10c364ac37bd788122567",
+      "level_sha256": [
+        "bc3767bac16aa20d1d3f8996fea6455c4b328252c30d29a2c6c5c131b3277c18",
+        "6d218357203ecaed5cb8d43e47247bf1e082429a209764500990d5734160cd8c",
+        "ec9f59cdaa6293c3143beb92b1a7bf68739aae76dd3589f8707b206e0d4d3a3a",
+        "16241024a05a4807d364ffd260b1c5f30f6183a95e585d2267feffc67e8f7ff9"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step2-rank2.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 4,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.389378498094,
+      "field_sha256": "c1eb9cfbdd4f8b2a730394235c504d9b882b572969c10c364ac37bd788122567",
+      "level_sha256": [
+        "bc3767bac16aa20d1d3f8996fea6455c4b328252c30d29a2c6c5c131b3277c18",
+        "6d218357203ecaed5cb8d43e47247bf1e082429a209764500990d5734160cd8c",
+        "ec9f59cdaa6293c3143beb92b1a7bf68739aae76dd3589f8707b206e0d4d3a3a",
+        "16241024a05a4807d364ffd260b1c5f30f6183a95e585d2267feffc67e8f7ff9"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step2-rank4.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 1,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38937413643,
+      "field_sha256": "4ff6bcf2601828ff9cca9f93eb45b179483941ffe1ebd4b32d232ecfa7394c7e",
+      "level_sha256": [
+        "099f7921f4c1dc8d230e9b26e717ab095990a59bde015789f980d67f04901118",
+        "845c9f2a62435090a53c5ea5a6ba55a2a9065d994f80dc8499c67a9857f37419",
+        "6b691f270f57e0c7e0516b79133b1897cfe5816aa5a8616af8bcf60d6aa08c64",
+        "8f3dd26f3314eaea558be094729ebfce009eab5a688cfce8badfffa7f43018e3"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step10-rank1.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 2,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38937413643,
+      "field_sha256": "4ff6bcf2601828ff9cca9f93eb45b179483941ffe1ebd4b32d232ecfa7394c7e",
+      "level_sha256": [
+        "099f7921f4c1dc8d230e9b26e717ab095990a59bde015789f980d67f04901118",
+        "845c9f2a62435090a53c5ea5a6ba55a2a9065d994f80dc8499c67a9857f37419",
+        "6b691f270f57e0c7e0516b79133b1897cfe5816aa5a8616af8bcf60d6aa08c64",
+        "8f3dd26f3314eaea558be094729ebfce009eab5a688cfce8badfffa7f43018e3"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step10-rank2.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 4,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80
+      ],
+      "fluid_volume": 32766.389395316633,
+      "fluid_mass": 32766.38937413643,
+      "field_sha256": "4ff6bcf2601828ff9cca9f93eb45b179483941ffe1ebd4b32d232ecfa7394c7e",
+      "level_sha256": [
+        "099f7921f4c1dc8d230e9b26e717ab095990a59bde015789f980d67f04901118",
+        "845c9f2a62435090a53c5ea5a6ba55a2a9065d994f80dc8499c67a9857f37419",
+        "6b691f270f57e0c7e0516b79133b1897cfe5816aa5a8616af8bcf60d6aa08c64",
+        "8f3dd26f3314eaea558be094729ebfce009eab5a688cfce8badfffa7f43018e3"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/runs/v15_re300_d96_no_sponge_boundary_20261210/t61_final/bitwise/step10-rank4.log"
+    }
+  ]
+}

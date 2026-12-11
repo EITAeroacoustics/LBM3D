@@ -28,15 +28,24 @@ struct Macro {
 };
 
 amrex::Long CheckWallLinks(lbm3d::LBM3D const& solver,
-                           lbm3d::BoundaryConditions const& boundary) {
+                           lbm3d::BoundaryConditions const& boundary,
+                           bool old_step_even) {
   auto const& f = solver.DistributionState();
   auto const& domain = solver.DomainGeometry().Domain();
   amrex::GpuArray<int, 3> lo{}, hi{}, wall_lo{}, wall_hi{};
   for (int d = 0; d < 3; ++d) {
     lo[d] = domain.smallEnd(d);
     hi[d] = domain.bigEnd(d);
-    wall_lo[d] = boundary.lo[d] == lbm3d::BoundaryCondition::NoSlipWall;
-    wall_hi[d] = boundary.hi[d] == lbm3d::BoundaryCondition::NoSlipWall;
+    auto const lower = boundary.lo[d];
+    auto const upper = boundary.hi[d];
+    wall_lo[d] = (lower == lbm3d::BoundaryCondition::NoSlipWall ||
+                  lower == lbm3d::BoundaryCondition::Symmetry)
+                     ? static_cast<int>(lower)
+                     : 0;
+    wall_hi[d] = (upper == lbm3d::BoundaryCondition::NoSlipWall ||
+                  upper == lbm3d::BoundaryCondition::Symmetry)
+                     ? static_cast<int>(upper)
+                     : 0;
   }
   amrex::GpuArray<int, lbm3d::d3q19::ndir> cx{}, cy{}, cz{}, opposite{};
   for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
@@ -56,13 +65,55 @@ amrex::Long CheckWallLinks(lbm3d::LBM3D const& solver,
           int const ni = i + cx[q];
           int const nj = j + cy[q];
           int const nk = k + cz[q];
-          bool const crosses =
-              (wall_lo[0] && ni < lo[0]) || (wall_hi[0] && ni > hi[0]) ||
-              (wall_lo[1] && nj < lo[1]) || (wall_hi[1] && nj > hi[1]) ||
-              (wall_lo[2] && nk < lo[2]) || (wall_hi[2] && nk > hi[2]);
-          if (crosses &&
-              arrays[box](ni, nj, nk, q) != arrays[box](i, j, k, opposite[q])) {
+          int const neighbor[3] = {ni, nj, nk};
+          int crossed_axis = -1;
+          int crossed_count = 0;
+          bool bounce_back = false;
+          for (int d = 0; d < 3; ++d) {
+            int const mode = neighbor[d] < lo[d]   ? wall_lo[d]
+                             : neighbor[d] > hi[d] ? wall_hi[d]
+                                                   : 0;
+            if (mode != 0) {
+              ++crossed_count;
+              crossed_axis = d;
+              bounce_back |= mode == static_cast<int>(
+                                         lbm3d::BoundaryCondition::NoSlipWall);
+            }
+          }
+          if (crossed_axis < 0) {
+            continue;
+          }
+          bounce_back |= crossed_count == 2;
+          if (!bounce_back &&
+              (std::abs(cx[q]) + std::abs(cy[q]) + std::abs(cz[q]) > 1)) {
+            // A specular diagonal arrives at a shifted tangential cell,
+            // possibly in another FAB. The independent periodic-mirror
+            // contract checks those links across 1/2/4 MPI ranks.
+            continue;
+          }
+          int reflected = opposite[q];
+          if (!bounce_back) {
+            int const reflected_x = crossed_axis == 0 ? -cx[q] : cx[q];
+            int const reflected_y = crossed_axis == 1 ? -cy[q] : cy[q];
+            int const reflected_z = crossed_axis == 2 ? -cz[q] : cz[q];
+            reflected = -1;
+            for (int p = 0; p < lbm3d::d3q19::ndir; ++p) {
+              if (cx[p] == reflected_x && cy[p] == reflected_y &&
+                  cz[p] == reflected_z) {
+                reflected = p;
+                break;
+              }
+            }
+          }
+          if (reflected < 0) {
             ++count;
+          } else if (old_step_even) {
+            count += arrays[box](i - cx[reflected], j - cy[reflected],
+                                 k - cz[reflected], opposite[reflected]) !=
+                     arrays[box](i, j, k, opposite[q]);
+          } else {
+            count +=
+                arrays[box](i, j, k, reflected) != arrays[box](ni, nj, nk, q);
           }
         }
         return {count};
@@ -87,6 +138,25 @@ amrex::Real PhysicalMass(lbm3d::LBM3D const& solver) {
   return mass * cell_size[0] * cell_size[1] * cell_size[2];
 }
 
+amrex::Real UniformSlipError(lbm3d::LBM3D const& solver) {
+  auto const& f = solver.DistributionState();
+  auto const arrays = f.const_arrays();
+  auto const physical = solver.MakePhysicalPopulationReader();
+  amrex::Real error = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpMax>{}, amrex::TypeList<amrex::Real>{}, f,
+      amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                           int k) noexcept -> amrex::GpuTuple<amrex::Real> {
+        auto const moments = physical.ReadMoments(arrays[box], box, i, j, k);
+        return {amrex::max(
+            amrex::max(std::abs(moments.rho - 1.0),
+                       std::abs(moments.ux - 0.02)),
+            amrex::max(std::abs(moments.uy - 0.01), std::abs(moments.uz)))};
+      });
+  amrex::ParallelDescriptor::ReduceRealMax(error);
+  return error;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -106,18 +176,40 @@ int main(int argc, char* argv[]) {
     } else if (scenario == "box") {
       case_definition.boundary.lo.fill(lbm3d::BoundaryCondition::NoSlipWall);
       case_definition.boundary.hi.fill(lbm3d::BoundaryCondition::NoSlipWall);
+    } else if (scenario == "symmetry_slab" || scenario == "symmetry_uniform") {
+      case_definition.boundary.lo[2] = lbm3d::BoundaryCondition::Symmetry;
+      case_definition.boundary.hi[2] = lbm3d::BoundaryCondition::Symmetry;
+    } else if (scenario == "symmetry_box") {
+      case_definition.boundary.lo.fill(lbm3d::BoundaryCondition::Symmetry);
+      case_definition.boundary.hi.fill(lbm3d::BoundaryCondition::Symmetry);
+    } else if (scenario == "mixed_wall") {
+      case_definition.boundary.lo[0] = lbm3d::BoundaryCondition::NoSlipWall;
+      case_definition.boundary.hi[0] = lbm3d::BoundaryCondition::NoSlipWall;
+      case_definition.boundary.lo[2] = lbm3d::BoundaryCondition::Symmetry;
+      case_definition.boundary.hi[2] = lbm3d::BoundaryCondition::Symmetry;
     } else if (scenario == "unpaired") {
       case_definition.boundary.hi[2] = lbm3d::BoundaryCondition::NoSlipWall;
     } else {
       amrex::Abort("Unknown test.boundary.");
     }
     auto const boundary = case_definition.boundary;
-    case_definition.initial_condition = [](lbm3d::InitialStateWriter& writer) {
-      writer.Fill([] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        return Macro{1.0 + 0.0001 * (i + 2 * j + 3 * k), 0.01 + 0.0001 * i,
-                     -0.005 + 0.0001 * j, 0.02 + 0.0001 * k};
-      });
-    };
+    if (scenario == "symmetry_uniform") {
+      case_definition.initial_condition =
+          [](lbm3d::InitialStateWriter& writer) {
+            writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+              return Macro{1.0, 0.02, 0.01, 0.0};
+            });
+          };
+    } else {
+      case_definition.initial_condition =
+          [](lbm3d::InitialStateWriter& writer) {
+            writer.Fill([] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+              return Macro{1.0 + 0.0001 * (i + 2 * j + 3 * k),
+                           0.01 + 0.0001 * i, -0.005 + 0.0001 * j,
+                           0.02 + 0.0001 * k};
+            });
+          };
+    }
 
     auto mesh = ReadTestMesh();
     lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
@@ -126,7 +218,8 @@ int main(int argc, char* argv[]) {
     amrex::Real const initial_mass = solver.TotalMass();
     for (int step = 1; step <= 11; ++step) {
       solver.AdvanceOneStep();
-      amrex::Long const mismatches = CheckWallLinks(solver, boundary);
+      amrex::Long const mismatches =
+          CheckWallLinks(solver, boundary, (step - 1) % 2 == 0);
       amrex::Real const mass = solver.TotalMass();
       amrex::Real const physical_mass = PhysicalMass(solver);
       amrex::Print() << "WALL_CHECK scenario=" << scenario << " step=" << step
@@ -144,6 +237,11 @@ int main(int argc, char* argv[]) {
           std::isfinite(physical_mass) &&
               std::abs(physical_mass - mass) / initial_mass < 1.e-8,
           "Physical populations must agree with AA storage mass.");
+      if (scenario == "symmetry_uniform") {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            UniformSlipError(solver) < 1.e-6,
+            "Uniform tangential flow must survive a symmetry plane.");
+      }
       if ((step == 1 || step == 2 || step == 10 || step == 11) &&
           std::getenv("LBM_FIELD_FIFO") != nullptr) {
         lbm3d::StreamStateToFifo(solver);

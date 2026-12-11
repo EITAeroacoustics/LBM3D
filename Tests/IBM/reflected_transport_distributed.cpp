@@ -1,4 +1,5 @@
 #include <CasePackage.H>
+#include <ReflectedTransportPackage.H>
 
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
@@ -117,13 +118,12 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("package").get("path", directory);
     auto const package = lbm3d::ReadCasePackage(directory);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        (package.version == "LBM3D_CASE_V13" ||
-         package.version == "LBM3D_CASE_V14"),
-        "Reflected transport contract needs a complete reflected package.");
+        package.version == "LBM3D_CASE_V13",
+        "V13 reflected transport contract needs a complete V13 package.");
     int const level = lbm3d::LevelCount(package) - 1;
     auto const& boxes = lbm3d::LevelBoxes(package, level);
     auto const first =
-        Inspect(directory, package, lbm3d::SelectLevelMapping(package, level));
+        Inspect(directory, package, amrex::DistributionMapping(boxes));
     amrex::Vector<int> shifted(boxes.size());
     int const ranks = amrex::ParallelDescriptor::NProcs();
     for (int box_id = 0; box_id < boxes.size(); ++box_id) {

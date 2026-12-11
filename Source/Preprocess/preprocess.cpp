@@ -4,6 +4,7 @@
 #include <InitialMacroWriter.H>
 #include <ParallelGeometry.H>
 #include <ReflectedTransportWriter.H>
+#include <SurfacePreparation.H>
 #include <SurfelPackageWriter.H>
 #include <SpongeData.H>
 #include <UniformCase.H>
@@ -15,6 +16,7 @@
 #endif
 
 #include <AMReX.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -31,6 +33,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -60,6 +63,8 @@ lbm3d::preprocess::SurfelTolerances ReadSurfelTolerances() {
   surfel_pp.query("fluid_zero_fraction", tolerances.fluid_zero_fraction);
   surfel_pp.query("target_partition_fraction",
                   tolerances.target_partition_fraction);
+  surfel_pp.query("binary_convexity_roundoff_factor",
+                  tolerances.binary_convexity_roundoff_factor);
   CheckSurfelTolerance("clipping_fraction", tolerances.clipping_fraction, 0.5);
   CheckSurfelTolerance("area_fraction", tolerances.area_fraction, 1.0);
   CheckSurfelTolerance("grazing_fraction", tolerances.grazing_fraction, 1.0);
@@ -67,6 +72,12 @@ lbm3d::preprocess::SurfelTolerances ReadSurfelTolerances() {
                        0.5);
   CheckSurfelTolerance("target_partition_fraction",
                        tolerances.target_partition_fraction, 1.0);
+  if (!(std::isfinite(tolerances.binary_convexity_roundoff_factor) &&
+        tolerances.binary_convexity_roundoff_factor >= 0.0 &&
+        tolerances.binary_convexity_roundoff_factor <= 4.0)) {
+    amrex::Abort("surfel.binary_convexity_roundoff_factor must be finite "
+                 "and in [0, 4].");
+  }
   std::ostringstream message;
   message << std::setprecision(17) << "SURFEL_TOLERANCES clipping_fraction="
           << tolerances.clipping_fraction
@@ -74,7 +85,9 @@ lbm3d::preprocess::SurfelTolerances ReadSurfelTolerances() {
           << " grazing_fraction=" << tolerances.grazing_fraction
           << " fluid_zero_fraction=" << tolerances.fluid_zero_fraction
           << " target_partition_fraction="
-          << tolerances.target_partition_fraction;
+          << tolerances.target_partition_fraction
+          << " binary_convexity_roundoff_factor="
+          << tolerances.binary_convexity_roundoff_factor;
   amrex::Print() << message.str() << '\n';
   return tolerances;
 }
@@ -82,14 +95,6 @@ lbm3d::preprocess::SurfelTolerances ReadSurfelTolerances() {
 lbm3d::SpongeDefinition
 ReadSpongeDefinition(amrex::Box const& domain,
                      lbm3d::BoundaryConditions const& boundary) {
-  amrex::ParmParse sponge_pp("sponge");
-  int obsolete_count = 0;
-  amrex::Real obsolete_cap = 0.0;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !sponge_pp.query("region_count", obsolete_count) &&
-          !sponge_pp.query("maximum_combined_strength", obsolete_cap),
-      "sponge.region_count and maximum_combined_strength were removed; "
-      "use sponge.<axis>_<min|max>.thickness_cells and maximum_strength.");
   lbm3d::SpongeDefinition definition;
   std::array<std::array<int, 2>, 3> thicknesses{};
   for (int axis = 0; axis < 3; ++axis) {
@@ -115,7 +120,7 @@ ReadSpongeDefinition(amrex::Box const& domain,
       bool const open_face =
           axis == 0 ? face_boundary ==
                           (side == 0 ? lbm3d::BoundaryCondition::VelocityInlet
-                                     : lbm3d::BoundaryCondition::PressureOutlet)
+                                     : lbm3d::BoundaryCondition::DensityOutlet)
                     : face_boundary == lbm3d::BoundaryCondition::FarField;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           open_face,
@@ -137,33 +142,6 @@ ReadSpongeDefinition(amrex::Box const& domain,
           lbm3d::SpongeDefinitionValid(definition, domain),
       "Active sponge maximum_strength values must be finite and positive.");
   return definition;
-}
-
-void ValidateSurfaceInsideFinestPatch(
-    std::vector<lbm3d::preprocess::SurfaceTriangle> const& triangles,
-    amrex::Geometry const& fine_geometry, amrex::Box const& fine_patch) {
-  std::array<double, 3> patch_lower;
-  std::array<double, 3> patch_upper;
-  for (int d = 0; d < 3; ++d) {
-    patch_lower[d] =
-        fine_geometry.ProbLo(d) +
-        (fine_patch.smallEnd(d) - fine_geometry.Domain().smallEnd(d) + 2) *
-            fine_geometry.CellSize(d);
-    patch_upper[d] =
-        fine_geometry.ProbLo(d) +
-        (fine_patch.bigEnd(d) - fine_geometry.Domain().smallEnd(d) - 1) *
-            fine_geometry.CellSize(d);
-  }
-  for (auto const& triangle : triangles) {
-    for (auto const& vertex : triangle.geometry.vertices) {
-      for (int d = 0; d < 3; ++d) {
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            vertex[d] > patch_lower[d] && vertex[d] < patch_upper[d],
-            "Surfel surface needs two finest-level cells before every "
-            "refined-patch edge.");
-      }
-    }
-  }
 }
 
 } // namespace
@@ -188,8 +166,6 @@ int main(int argc, char* argv[]) {
     unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
     amrex::ParmParse package_pp("package");
     package_pp.get("path", directory);
-    bool save_mapping = false;
-    package_pp.query("save_mapping", save_mapping);
     int vismf_noutfiles = amrex::VisMF::GetNOutFiles();
     package_pp.query("vismf_noutfiles", vismf_noutfiles);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -225,7 +201,13 @@ int main(int argc, char* argv[]) {
       amrex::Abort("case.kind supports uniform.");
 #endif
     }
-    auto const surfel_tolerances = preprocess_case.surface_triangles
+    std::string stl_file;
+    bool const has_stl_surface =
+        amrex::ParmParse("surface").query("stl_file", stl_file);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!preprocess_case.requires_stl_surface ||
+                                         has_stl_surface,
+                                     "This case requires surface.stl_file.");
+    auto const surfel_tolerances = has_stl_surface
                                        ? ReadSurfelTolerances()
                                        : lbm3d::preprocess::SurfelTolerances{};
     lbm3d::preprocess::InitialGrid grid;
@@ -252,18 +234,14 @@ int main(int argc, char* argv[]) {
         !sparse_layout || n_levels > 1,
         "refinement.layout_file requires multiple levels.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !preprocess_case.surface_triangles || (sparse_layout && n_levels > 1),
-        "Sphere Surfels require a sparse refined layout and V13 reflected "
+        !has_stl_surface || (sparse_layout && n_levels > 1),
+        "STL Surfels require a sparse refined layout and V13 reflected "
         "transport.");
     if (!sparse_layout) {
       grid.Build();
     }
     auto const sponge =
         ReadSpongeDefinition(grid.Geom(0).Domain(), preprocess_case.boundary);
-    std::optional<lbm3d::preprocess::ClosedSurface> surface;
-    if (preprocess_case.surface_triangles) {
-      surface.emplace(preprocess_case.surface_triangles(grid.Geom(0)));
-    }
     if (n_levels > 1) {
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -271,6 +249,12 @@ int main(int argc, char* argv[]) {
           "Fixed refinement currently requires zero body force.");
       auto refined_levels = lbm3d::preprocess::ConfigureRefinedGrid(
           grid, n_levels, sparse_layout, layout_file);
+      std::optional<lbm3d::preprocess::RoutedConvexSurface> surface;
+      if (has_stl_surface) {
+        surface.emplace(lbm3d::preprocess::PrepareRoutedSurface(
+            stl_file, preprocess_case.expected_stl_triangle_count, grid,
+            refined_levels, surfel_tolerances));
+      }
       lbm3d::RefinedSurfelFill fill_surfels;
       if (surface) {
         fill_surfels = [&](int, amrex::BoxArray const& boxes,
@@ -281,10 +265,6 @@ int main(int argc, char* argv[]) {
             return lbm3d::preprocess::BuildConvexFluidBoxData(
                 boxes, mapping, level_geometry, *surface, *covered_by_child,
                 geometry_workers, surfel_tolerances);
-          }
-          if (!sparse_layout) {
-            ValidateSurfaceInsideFinestPatch(
-                surface->Triangles(), level_geometry, boxes.minimalBox());
           }
           return lbm3d::preprocess::BuildConvexSurfelBoxData(
               boxes, mapping, level_geometry, *surface, geometry_workers,
@@ -309,8 +289,8 @@ int main(int argc, char* argv[]) {
             FillInitialMacros(macros, level_geometry, preprocess_case);
           },
           preprocess_case.boundary, preprocess_case.uniform_body_force,
-          grid.blockingFactor(0), grid.effectiveMaxGridSize(0), save_mapping,
-          fill_surfels, sparse_layout, write_transport,
+          grid.blockingFactor(0), grid.effectiveMaxGridSize(0), fill_surfels,
+          sparse_layout, write_transport,
           static_cast<unsigned>(surfel_write_threads), sponge);
     } else {
       amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
@@ -318,7 +298,7 @@ int main(int argc, char* argv[]) {
       lbm3d::WriteCasePackage(
           directory, grid.Geom(0), macro_field, preprocess_case.boundary,
           preprocess_case.uniform_body_force, grid.blockingFactor(0),
-          grid.effectiveMaxGridSize(0), save_mapping, sponge);
+          grid.effectiveMaxGridSize(0), sponge);
     }
     amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
   } catch (std::exception const& error) {

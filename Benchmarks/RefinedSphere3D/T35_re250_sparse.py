@@ -73,6 +73,8 @@ def case_settings(inputs: Path) -> dict:
     if len(header) < 7:
         raise ValueError("Sphere package Header is incomplete")
     open_sides = version in ("LBM3D_CASE_V15", "LBM3D_CASE_V17")
+    side_symmetry = "sphere.side_symmetry = 1" in text
+    expected_periodic = (0, 0, 0) if open_sides or side_symmetry else (0, 1, 1)
     sponge_regions = 0
     if version == "LBM3D_CASE_V17":
         sponge_header = header[6].split()
@@ -85,9 +87,9 @@ def case_settings(inputs: Path) -> dict:
     if (
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
-        or input_vector(text, "geometry.is_periodic", int)
-        != ((0, 0, 0) if open_sides else (0, 1, 1))
+        or input_vector(text, "geometry.is_periodic", int) != expected_periodic
         or (open_sides and input_value(text, "sphere.side_far_field") != "1")
+        or (side_symmetry and version != "LBM3D_CASE_V13")
         or input_value(text, "refinement.n_levels") not in ("4", "5", "6")
         or version
         not in (
@@ -115,7 +117,12 @@ def case_settings(inputs: Path) -> dict:
     inlet = tuple(map(float, header[4].split()))
     bounds = tuple(map(float, header[bounds_index].split()))
     if (
-        boundary != ((2, 3, 4, 4, 4, 4) if open_sides else (2, 3, 0, 0, 0, 0))
+        boundary
+        != (
+            (2, 3, 4, 4, 4, 4)
+            if open_sides
+            else ((2, 3, 5, 5, 5, 5) if side_symmetry else (2, 3, 0, 0, 0, 0))
+        )
         or force != (0.0, 0.0, 0.0)
         or inlet != (1.0, speed, 0.0, 0.0, 1.0)
         or bounds != tuple(value for pair in zip(prob_lo, prob_hi) for value in pair)
@@ -137,6 +144,9 @@ def case_settings(inputs: Path) -> dict:
         raise ValueError("Invalid sphere geometry, flow or coarse lattice spacing")
     return {
         "version": version,
+        "side_boundary": "far_field"
+        if open_sides
+        else ("symmetry" if side_symmetry else "periodic"),
         "package": package,
         "layout": layout,
         "level_cells": layout_counts(layout),
@@ -400,6 +410,7 @@ def main() -> None:
         ),
         "case": {
             "package_version": settings["version"],
+            "side_boundary": settings["side_boundary"],
             "reynolds": args.reynolds,
             "speed": settings["speed"],
             "diameter": settings["diameter"],

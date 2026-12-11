@@ -29,6 +29,10 @@ CY = (0, 0, 0, 1, -1, 0, 0, 1, -1, -1, 1, 0, 0, 0, 0, 1, -1, 1, -1)
 CZ = (0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 1, -1, -1, 1, 1, -1, -1, 1)
 OPPOSITE = (0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17)
 WEIGHTS = (12, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+SPONGE_OFF = "".join(
+    f"sponge.{face}.thickness_cells = 0\n"
+    for face in ("x_min", "x_max", "y_min", "y_max", "z_min", "z_max")
+)
 
 
 def physical_field(package: Path, storage: bytearray, step: int) -> dict:
@@ -105,6 +109,35 @@ def check_odd_plane(path: Path, side: int) -> float:
     return error
 
 
+def check_transient_inlet(path: Path) -> float:
+    with path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    if len(rows) != 24**2 or any(int(row["i"]) != 0 for row in rows):
+        raise ValueError(f"Incomplete transient inlet plane: {path}")
+    error = max(
+        max(
+            abs(float(row["ux"]) - SPEED[0]),
+            abs(float(row["uy"])),
+            abs(float(row["uz"])),
+        )
+        for row in rows
+    )
+    if not math.isfinite(error) or error > 1e-6:
+        raise ValueError(f"Transient inlet violated prescribed velocity: {error}")
+    return error
+
+
+def check_transient_outlet(path: Path) -> float:
+    with path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    if len(rows) != 24**2 or any(int(row["i"]) != 23 for row in rows):
+        raise ValueError(f"Incomplete transient outlet plane: {path}")
+    error = max(abs(float(row["rho"]) - 1.0) for row in rows)
+    if not math.isfinite(error) or error > 1e-6:
+        raise ValueError(f"Transient outlet violated prescribed density: {error}")
+    return error
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
@@ -136,8 +169,7 @@ def main() -> None:
             f"case.uz = {SPEED[2]}\n"
             "case.boundary_x = inlet_outlet\n"
             f"{side_options}"
-            "sponge.x_min.thickness_cells = 2\n"
-            "sponge.x_max.thickness_cells = 2\n"
+            f"{SPONGE_OFF}"
         )
         inputs.write_text(
             "geometry.prob_lo = 0 0 0\n"
@@ -164,9 +196,11 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 check=True,
             )
-        expected_version = "LBM3D_CASE_V17"
+        expected_version = "LBM3D_CASE_V9" if side_far_field else "LBM3D_CASE_V7"
         if (package / "Complete").read_text().strip() != expected_version:
             raise ValueError(f"Open-boundary package did not use {expected_version}")
+        if any(path.name.startswith("SpongeStrength") for path in package.iterdir()):
+            raise ValueError("Zero-thickness faces wrote a sponge strength field")
         steps_to_check = (0, 1, 2, 10)
         for steps in steps_to_check:
             baseline = None
@@ -234,6 +268,84 @@ def main() -> None:
             report["runs"].append({"kind": kind, **result})
             print(f"{kind}: low-viscosity 200-step run passed", flush=True)
 
+    transient = args.run_root / "transient_inlet"
+    transient.mkdir()
+    transient_package = transient / "package"
+    transient_inputs = transient / "inputs"
+    transient_inputs.write_text(
+        "geometry.prob_lo = 0 0 0\n"
+        "geometry.prob_hi = 24 24 24\n"
+        "geometry.is_periodic = 0 1 1\n"
+        "amr.n_cell = 24 24 24\n"
+        "amr.max_level = 0\n"
+        "amr.blocking_factor = 8\n"
+        "amr.max_grid_size = 8\n"
+        "case.kind = uniform\n"
+        "case.rho = 1.01\n"
+        f"case.ux = {SPEED[0]}\n"
+        "case.uy = 0\n"
+        "case.uz = 0\n"
+        "case.outlet_rho = 1\n"
+        "case.boundary_x = inlet_outlet\n"
+        f"{SPONGE_OFF}"
+        f"package.path = {transient_package}\n"
+        "amrex.the_arena_init_size = 0\n"
+    )
+    with (transient / "preprocess.log").open("w") as log:
+        subprocess.run(
+            [str(args.preprocess.resolve(strict=True)), str(transient_inputs)],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+    for steps in (1, 2):
+        baseline = None
+        for ranks in (1, 4):
+            extra_options = ()
+            if ranks == 1:
+                plane = transient / f"inlet_step{steps}.csv"
+                extra_options = (
+                    f"lbm3d.sample_plane_path={plane}",
+                    "lbm3d.sample_plane_axis=0",
+                    "lbm3d.sample_plane_index=0",
+                )
+            result, captured = run(
+                args.solver.resolve(strict=True),
+                transient,
+                steps,
+                ranks,
+                baseline,
+                transient_package,
+                nu=0.1,
+                cells_per_axis=24,
+                extra_options=extra_options,
+            )
+            if ranks == 1:
+                baseline = captured
+                result["inlet_velocity_error"] = check_transient_inlet(plane)
+                outlet_run = transient / f"outlet_step{steps}"
+                outlet_run.mkdir()
+                outlet_plane = outlet_run / "plane.csv"
+                outlet_result, _ = run(
+                    args.solver.resolve(strict=True),
+                    outlet_run,
+                    steps,
+                    1,
+                    baseline,
+                    transient_package,
+                    nu=0.1,
+                    cells_per_axis=24,
+                    extra_options=(
+                        f"lbm3d.sample_plane_path={outlet_plane}",
+                        "lbm3d.sample_plane_axis=0",
+                        "lbm3d.sample_plane_index=23",
+                    ),
+                )
+                result["outlet_density_error"] = check_transient_outlet(outlet_plane)
+                report["runs"].append({"kind": "transient_outlet", **outlet_result})
+            report["runs"].append({"kind": "transient_inlet", **result})
+            print(f"transient_inlet: {ranks} ranks, {steps} steps passed", flush=True)
+
     long_run = args.run_root / "mixed_corner_long"
     long_run.mkdir()
     long_package = long_run / "package"
@@ -254,8 +366,7 @@ def main() -> None:
         "case.boundary_x = inlet_outlet\n"
         "case.boundary_y = far_field\n"
         "case.boundary_z = far_field\n"
-        "sponge.x_min.thickness_cells = 24\n"
-        "sponge.x_max.thickness_cells = 24\n"
+        f"{SPONGE_OFF}"
         f"package.path = {long_package}\n"
         "amrex.the_arena_init_size = 0\n"
     )
@@ -319,55 +430,44 @@ def main() -> None:
         report["runs"].append({"kind": "mixed_corner_long", **result})
         print(f"mixed_corner_long: {ranks} ranks, 12000 steps passed", flush=True)
 
-    narrow = args.run_root / "single_x_cell"
-    narrow.mkdir()
-    narrow_package = narrow / "package"
-    narrow_input = narrow / "inputs"
-    narrow_input.write_text(
-        "geometry.prob_lo = 0 0 0\n"
-        "geometry.prob_hi = 1 8 8\n"
-        "geometry.is_periodic = 0 1 1\n"
-        "amr.n_cell = 1 8 8\n"
-        "amr.max_level = 0\n"
-        "amr.blocking_factor = 1\n"
-        "amr.max_grid_size = 8\n"
-        "case.kind = uniform\n"
-        "case.rho = 1\n"
-        "case.ux = 0.05\n"
-        "case.uy = 0\n"
-        "case.uz = 0\n"
-        "case.boundary_x = inlet_outlet\n"
-        f"package.path = {narrow_package}\n"
-        "amrex.the_arena_init_size = 0\n"
-    )
-    with (narrow / "preprocess.log").open("w") as log:
-        subprocess.run(
-            [str(args.preprocess.resolve(strict=True)), str(narrow_input)],
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            check=True,
+    for x_cells in (1, 2):
+        narrow = args.run_root / f"{x_cells}_x_cells"
+        narrow.mkdir()
+        narrow_package = narrow / "package"
+        narrow_input = narrow / "inputs"
+        narrow_input.write_text(
+            "geometry.prob_lo = 0 0 0\n"
+            f"geometry.prob_hi = {x_cells} 8 8\n"
+            "geometry.is_periodic = 0 1 1\n"
+            f"amr.n_cell = {x_cells} 8 8\n"
+            "amr.max_level = 0\n"
+            "amr.blocking_factor = 1\n"
+            "amr.max_grid_size = 8\n"
+            "case.kind = uniform\n"
+            "case.rho = 1\n"
+            "case.ux = 0.05\n"
+            "case.uy = 0\n"
+            "case.uz = 0\n"
+            "case.boundary_x = inlet_outlet\n"
+            f"package.path = {narrow_package}\n"
+            "amrex.the_arena_init_size = 0\n"
         )
-    env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = "0"
-    rejected = subprocess.run(
-        [
-            str(args.solver.resolve(strict=True)),
-            str(narrow_input),
-            "physics.nu=0.1",
-            "max_step=0",
-        ],
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    (narrow / "solver.log").write_text(rejected.stdout)
-    expected = "x-open inlet and outlet require distinct boundary cells along x."
-    if rejected.returncode == 0 or expected not in rejected.stdout:
-        raise ValueError("Single-cell x-open domain was not rejected by the solver")
-    report["single_x_cell_rejected"] = True
+        with (narrow / "preprocess.log").open("w") as log:
+            rejected = subprocess.run(
+                [str(args.preprocess.resolve(strict=True)), str(narrow_input)],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        expected = "x inlet/outlet axis needs at least three cells"
+        if (
+            rejected.returncode == 0
+            or expected not in (narrow / "preprocess.log").read_text()
+        ):
+            raise ValueError(
+                f"{x_cells}-cell x-open domain was not rejected by preprocessing"
+            )
+    report["undersized_x_cells_rejected_by_preprocess"] = [1, 2]
     report["status"] = "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 

@@ -4,17 +4,40 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_REAL.H>
 
+#include "PhysicalStateDiagnostics.H"
+
 #include <array>
+#include <memory>
 #include <vector>
 
 namespace lbm3d {
 
 class LBM3D;
+class FixedHierarchyDriver;
 
 struct CompositeMoments {
   amrex::Real mass = 0.0;
   std::array<amrex::Real, 3> momentum{};
   amrex::Real kinetic_energy = 0.0;
+};
+
+// Cache child coverage for repeated, collective diagnostics. The solvers and
+// their layouts must outlive this object; completed AA steps may advance them.
+class CompositeStateSampler {
+public:
+  // Use the hierarchy's own level order and child footprints.
+  explicit CompositeStateSampler(FixedHierarchyDriver const& hierarchy);
+  // For independently constructed levels, the caller supplies footprints.
+  CompositeStateSampler(std::vector<LBM3D const*> levels,
+                        std::vector<amrex::BoxArray> const& covered_regions);
+  ~CompositeStateSampler();
+
+  CompositeMoments Moments() const;
+  PhysicalStateCheck CheckState() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> m_impl;
 };
 
 // Cell-volume integrals over cells outside each child footprint. Immersed

@@ -1,0 +1,181 @@
+{
+  "date": "2026-12-06",
+  "scope": "V13 D48 and D96 sparse sphere case-package and short-run distributed contract; excludes Re=250 long-run physical validation",
+  "cpp_source_commit": "5a2f00eb0f44cac8cfe68d9fe8d8c6494a640a9f",
+  "runtime_viscosity": 0.0048,
+  "runtime_viscosity_fp64_hex": "3f73a92a30553261",
+  "code_review": {
+    "scope": [
+      "sparse layout and rank mapping",
+      "per-level initial macros and Complete marker",
+      "convex fluid-cell and Surfel records",
+      "reflected transport routing",
+      "distributed case read",
+      "T34 input consistency"
+    ],
+    "finding": "T34 recalculated D96 viscosity from U*D/Re and passed the adjacent FP64 value; after formula validation it now passes the manifest value."
+  },
+  "local_checks": {
+    "python_unit_tests": "87 passed, 2 skipped",
+    "changed_python_style": "passed",
+    "git_diff_check": "passed"
+  },
+  "small_static_rank_check": {
+    "script": "T58_fluid_routing.py",
+    "status": "passed",
+    "rank_counts": [
+      1,
+      2,
+      4
+    ]
+  },
+  "D48": {
+    "layout": "sphere_shell_r5_8_layout.txt",
+    "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+    "levels": 4,
+    "level_cells": [
+      1769472,
+      81920,
+      159296,
+      132224
+    ],
+    "preprocess_ranks": 4,
+    "preprocess_seconds": 8.070877064950764,
+    "package_contract_ranks": [
+      1,
+      2,
+      4
+    ],
+    "transport_contract_ranks": [
+      1,
+      2,
+      4
+    ],
+    "transport_contract": {
+      "boxes": 576,
+      "sources": 140472,
+      "targets": 602215,
+      "gradients": 21040,
+      "hash": "552f54aef5102c3d"
+    },
+    "bitwise": {
+      "status": "passed",
+      "steps": [
+        0,
+        1,
+        2,
+        10
+      ],
+      "ranks": [
+        1,
+        2,
+        4
+      ],
+      "whole_field_sha256_by_step": {
+        "0": "3eb5dbd956fd94fbf6e727f0923a2280470ebff83b3db2d3ebc9949176d9b0eb",
+        "1": "f737583bce1b3afb8d3477ad62c6eb941d6c99e42c9d934ae5a6fc1d8218bd6d",
+        "2": "a75ddec07c190ec297967939018785bd2a84e35a8404deb5b9a4057fcd7de346",
+        "10": "89cfec453a43c709592f7db9db11d8f6e6fc1e2548b9e04599d71911e0414416"
+      },
+      "valid_population_bytes": 162861312,
+      "fluid_volume": 14154872.55294142,
+      "reference_solid_volume": 903.4470585808158,
+      "contract_binary_sha256": "a71c59eb8e7444606ab557897b25f21e23bcc866ab00e1a5186ac17ae55711c9",
+      "max_absolute_ledger_residual_over_mass": 4.2167073808537693e-10
+    },
+    "test_script_note": "Run before the manifest-only viscosity fix; D48 does not use the manifest path.",
+    "input_sha256": "744134be581e8b3b643ac90ae5fd31d4ca839290a59b298d277f38ece465f60d",
+    "package_header_sha256": "828fb33d58cbc7e20afa8df0a7c6142dbc97ded7b657f2d87b5088cd5b835030"
+  },
+  "D96": {
+    "layout": "sphere_surface_l4_thin_layout.txt",
+    "layout_sha256": "1788baafebd427e4a68e03700e98b6915ff157aabee3cfa9f3068f325c35ae1d",
+    "levels": 5,
+    "preprocess_ranks": 4,
+    "preprocess_threads_per_rank": 7,
+    "preprocess_wall_seconds": 25.214059605030343,
+    "preprocess_maxrss_kib_by_rank": {
+      "0": 423432,
+      "1": 416740,
+      "2": 498672,
+      "3": 473448
+    },
+    "package_bytes": 1077302581,
+    "package_header_sha256": "ac73cfc2d2d0a12ce2e56347ad8190126299772db1857cb8feaf7656c7aa31be",
+    "package_contract_ranks": [
+      1,
+      2,
+      4
+    ],
+    "level_macro_hashes": [
+      "2169bb28c39ed828",
+      "dcbc0e201635f588",
+      "ab58857c12605b68",
+      "a181dda168c76758",
+      "fff1a910c20f3030"
+    ],
+    "level_fluid_cells": [
+      0,
+      56,
+      2472,
+      15040,
+      177224
+    ],
+    "transport_contract_ranks": [
+      1,
+      2,
+      4
+    ],
+    "transport_contract_marker": "V13_TRANSPORT_CONTRACT boxes=637 sources=558240 targets=2393764 gradients=82600 hash=42009e3c70d95e6f",
+    "bitwise": {
+      "status": "passed",
+      "steps": [
+        0,
+        1,
+        2,
+        10
+      ],
+      "ranks": [
+        1,
+        2,
+        4
+      ],
+      "whole_field_sha256_by_step": {
+        "0": "0aac4b9e3bb9351abad3f576177176c0bcf30ddf196bb602654bd7330dbdb44d",
+        "1": "2b2679f39e0c110d5cd1823fcb765a9d243ec83e5c2834808444ccd8a573a849",
+        "2": "869a03e2dd73433f5af0e2af142d13f13744f5edf25c38216ea66de5b7f091ca",
+        "10": "99a9f1b2160474827947039d1c496cd9ff9dc087e13680163e9a1026c7a856c7"
+      },
+      "valid_population_bytes": 199336448,
+      "fluid_volume": 14154872.55294142,
+      "reference_solid_volume": 903.4470585808158,
+      "contract_binary_sha256": "a71c59eb8e7444606ab557897b25f21e23bcc866ab00e1a5186ac17ae55711c9",
+      "max_absolute_ledger_residual_over_mass": 4.215163825618178e-10
+    },
+    "input_sha256": "0833de5471e61ab1d4e725aa76e932858e65349e8984427117f9f2ed2dd7b47c"
+  },
+  "d96_t34_script_sha256": "df7c3b135d2e19fe8b830be3da108773cf95988ae5f8e5e6145592688a3dd750",
+  "case_setup": {
+    "domain": [
+      384,
+      192,
+      192
+    ],
+    "base_cells": [
+      192,
+      96,
+      96
+    ],
+    "sphere_center": [
+      96,
+      96,
+      96
+    ],
+    "sphere_radius": 6.0,
+    "sphere_subdivisions": 5,
+    "wake_perturbation_amplitude": 0.01,
+    "reynolds": 250,
+    "runtime_viscosity": 0.0048
+  },
+  "cpu_preprocess_binary_sha256": "3da2d9c19936967da456ea679cc0903076bfa155889bbaaed4648119c591c6ef"
+}

@@ -85,7 +85,7 @@ PulseCase(bool three_dimensional,
   lbm3d::CaseDefinition definition;
   if (three_dimensional) {
     definition.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
-    definition.boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
+    definition.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
   }
   definition.boundary.lo[1] = lbm3d::BoundaryCondition::FarField;
   definition.boundary.hi[1] = lbm3d::BoundaryCondition::FarField;

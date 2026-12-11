@@ -6,9 +6,11 @@
 #include <PopulationStepCorrection.H>
 
 #include <AMReX.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 
+#include <memory>
 #include <utility>
 
 namespace {
@@ -18,6 +20,7 @@ public:
   explicit NoOpCorrection(bool first_step_even)
       : m_expected_even(first_step_even) {}
 
+  bool RequiresSpongeFreeLevel() const override { return false; }
   void Prepare(lbm3d::DistributionFab const& old_state,
                lbm3d::PhysicalPopulationReader const&, amrex::Real,
                bool old_step_even) override {
@@ -102,6 +105,28 @@ int main(int argc, char* argv[]) {
       }
       AMREX_ALWAYS_ASSERT(no_op.Applied() == 4);
     }
+    auto sponge = std::make_shared<amrex::MultiFab>(mesh.layout.boxes,
+                                                    mesh.layout.mapping, 1, 0);
+    sponge->setVal(0.2);
+    auto sponge_case = [&] {
+      auto definition = InitialCase();
+      definition.sponge_strength = sponge;
+      definition.sponge_reference =
+          lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
+      return definition;
+    };
+    lbm3d::LBM3D baseline(0.06, sponge_case(), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D corrected(0.06, sponge_case(), mesh.geometry, mesh.layout);
+    baseline.InitData();
+    corrected.InitData();
+    NoOpCorrection no_op(true);
+    for (int step = 0; step < 2; ++step) {
+      baseline.AdvanceOneStep();
+      corrected.AdvanceOneStep(&no_op);
+      AMREX_ALWAYS_ASSERT(CountDifferent(baseline.DistributionState(),
+                                         corrected.DistributionState()) == 0);
+    }
+    AMREX_ALWAYS_ASSERT(no_op.Applied() == 2);
   }
   amrex::Finalize();
 }

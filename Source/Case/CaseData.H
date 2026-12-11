@@ -3,8 +3,6 @@
 
 #include <AMReX_REAL.H>
 
-#include <PhysicalConditions.H>
-
 namespace lbm3d {
 
 struct MacroscopicState {

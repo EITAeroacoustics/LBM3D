@@ -1,4 +1,4 @@
-"""Prepare and analyze V13/V14 cut-cell velocities near the sphere's front wall.
+"""Prepare and analyze V13/V17 cut-cell velocities near the sphere's front wall.
 
 This is a diagnostic, not a physical acceptance test. It uses the solver's
 existing final-state sample_points interface and needs no solver changes.
@@ -121,7 +121,7 @@ def prepare(args: argparse.Namespace) -> None:
         version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V17")
         or (package / "Complete").read_text().strip() != version
     ):
-        raise ValueError("Near-wall samples require a completed V13/V14 package")
+        raise ValueError("Near-wall samples require a completed V13/V17 package")
     if (
         args.cell_width <= 0.0
         or args.speed <= 0.0

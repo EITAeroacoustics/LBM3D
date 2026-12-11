@@ -33,8 +33,12 @@ Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
 Driver::~Driver() = default;
 
 void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
-                 PopulationStepCorrection* correction) {
+                 PopulationStepCorrection* correction,
+                 std::function<void(LBM3D const&)> const& after_init) {
   m_solver.InitData();
+  if (after_init) {
+    after_init(m_solver);
+  }
   m_control->Start();
 
   while (m_control->ShouldAdvance(m_solver)) {

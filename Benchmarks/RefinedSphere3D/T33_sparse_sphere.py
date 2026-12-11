@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from sphere_test_common import RANK_WRAPPER, format_real, sha256_file
+from sphere_test_common import RANK_WRAPPER, format_real, sha256_file, write_sphere_stl
 from effective_plane_vtk import convert_composite_plane
 
 
@@ -63,7 +63,11 @@ def input_text(
     layout: Path,
     subdivisions: int,
     level_count: int = 4,
+    stl_file: Path | None = None,
 ) -> str:
+    if stl_file is None:
+        stl_file = package.parent / "sphere.stl"
+        write_sphere_stl(stl_file, (96.0, 96.0, 96.0), 6.0, subdivisions)
     source = "\n".join(
         (
             "geometry.prob_lo = 0 0 0",
@@ -76,6 +80,7 @@ def input_text(
             f"refinement.n_levels = {level_count}",
             f"refinement.layout_file = {layout}",
             "case.kind = sphere_static",
+            f"surface.stl_file = {stl_file}",
             "sphere.radius = 6",
             f"sphere.subdivisions = {subdivisions}",
             "sphere.center_x = 96",
@@ -104,6 +109,7 @@ def main() -> None:
     parser.add_argument("--ranks", type=int, default=4)
     parser.add_argument("--gpu-devices")
     parser.add_argument("--subdivisions", type=int, default=5)
+    parser.add_argument("--stl-file", type=Path)
     parser.add_argument("--metrics-interval", type=int, default=10)
     parser.add_argument("--load-interval", type=int, default=2)
     parser.add_argument("--export-center-plane", action="store_true")
@@ -129,6 +135,7 @@ def main() -> None:
         parser.error("--gpu-devices must list one device per rank")
     preprocess = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
+    stl_file = args.stl_file.resolve(strict=True) if args.stl_file else None
     package_contract = (
         args.package_contract.resolve(strict=True) if args.package_contract else None
     )
@@ -154,7 +161,9 @@ def main() -> None:
     input_path = args.output / "inputs"
     local_layout = args.output / "refinement_layout.txt"
     shutil.copyfile(layout, local_layout)
-    input_path.write_text(input_text(package, local_layout, args.subdivisions))
+    input_path.write_text(
+        input_text(package, local_layout, args.subdivisions, stl_file=stl_file)
+    )
     package_version = "LBM3D_CASE_V13"
 
     env = os.environ.copy()
@@ -180,6 +189,8 @@ def main() -> None:
         "preprocess_sha256": sha256_file(preprocess),
         "solver_sha256": sha256_file(solver),
     }
+    if stl_file is not None:
+        report["stl_file_sha256"] = sha256_file(stl_file)
     if package_contract is not None:
         report["package_contract_sha256"] = sha256_file(package_contract)
     if transport_contract is not None:

@@ -52,7 +52,7 @@ def main() -> None:
                 check=True,
             )
         if "|CPU|" in (baseline_package / "Header").read_text():
-            raise ValueError("Default CPU package unexpectedly saved a rank mapping")
+            raise ValueError("Case package must not save preprocessing hardware")
         baseline_header = baseline_package / "Header"
         valid_header = baseline_header.read_text()
         incomplete_boxes = valid_header.splitlines()
@@ -93,7 +93,6 @@ def main() -> None:
             str(args.preprocess.resolve(strict=True)),
             str(HERE / "inputs_dns_re1600_128"),
             "case.kind=tgv",
-            "package.save_mapping=1",
             f"package.path={package}",
             "amrex.the_arena_init_size=0",
         ]
@@ -116,8 +115,10 @@ def main() -> None:
             or header_lines[2].split() != ["0"] * 6
         ):
             raise ValueError("Case package Header must not contain viscosity")
-        if not any("|CPU|0.0|0" in line for line in header_lines):
-            raise ValueError("CPU preprocessing did not write a CPU rank signature")
+        if any("|CPU|" in line for line in header_lines):
+            raise ValueError("Case package saved preprocessing rank metadata")
+        if header_lines[-1] != "0":
+            raise ValueError("Case package reserved rank mapping slot must be zero")
         for steps in (0, 2):
             direct, baseline = run(
                 args.solver,
@@ -129,12 +130,9 @@ def main() -> None:
             )
             report["runs"].append({"mode": "reference_package", **direct})
             assert baseline is not None
-            if (
-                "CASE PACKAGE mapping=remapped reason=no_recommendation"
-                not in Path(direct["log"]).read_text()
-            ):
-                raise ValueError("Unsigned case package must use a new mapping")
-            for ranks in (1, 2, 4):
+            if "CASE PACKAGE mapping=automatic" not in Path(direct["log"]).read_text():
+                raise ValueError("Solver did not assign package boxes automatically")
+            for ranks in (1, 2, 3, 4):
                 result, _ = run(
                     args.solver,
                     package_logs,
@@ -142,12 +140,32 @@ def main() -> None:
                     ranks,
                     baseline,
                     package,
+                    expected_boxes=box_count if steps == 0 else None,
                 )
                 report["runs"].append({"mode": "package", **result})
                 log = Path(result["log"]).read_text()
-                reason = "hardware_mismatch" if ranks == 2 else "rank_count_mismatch"
-                if f"CASE PACKAGE mapping=remapped reason={reason}" not in log:
+                if "CASE PACKAGE mapping=automatic" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
+        header_path = package / "Header"
+        valid_header = header_path.read_text()
+        header_path.write_text(valid_header.rsplit("\n0\n", 1)[0] + "\n2\n")
+        saved_rank_log = args.run_root / "saved_rank_mapping.log"
+        with saved_rank_log.open("w") as log:
+            saved_rank_result = subprocess.run(
+                [str(args.solver), f"package.path={package}", "max_step=0"],
+                env=solver_env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=False,
+            )
+        header_path.write_text(valid_header)
+        if (
+            saved_rank_result.returncode == 0
+            or "Case package contains a saved rank mapping"
+            not in saved_rank_log.read_text()
+        ):
+            raise ValueError("Solver accepted a saved preprocessing rank mapping")
+        report["negative_cases"]["saved_rank_mapping"] = "passed"
         changed_viscosity, _ = run(
             args.solver,
             viscosity_logs,
@@ -260,12 +278,12 @@ def main() -> None:
             (
                 "invalid_inlet_velocity",
                 ("case.boundary_x=inlet_outlet", "case.ux=0.4"),
-                "Open-boundary inlet velocity and outlet density must be finite",
+                "Open-boundary reference velocity and density must be finite",
             ),
             (
                 "invalid_outlet_density",
                 ("case.boundary_x=inlet_outlet", "case.outlet_rho=-1"),
-                "Open-boundary inlet velocity and outlet density must be finite",
+                "Open-boundary reference velocity and density must be finite",
             ),
             (
                 "open_boundary_force",

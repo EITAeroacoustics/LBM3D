@@ -4,9 +4,13 @@
 #include "OpenBoundary.H"
 #include "PhysicalPopulations.H"
 #include "PopulationStepCorrection.H"
-#include "WallBoundary.H"
+#include "ReflectingBoundary.H"
+#include "SpongeForceMask.H"
 
+#include <BoundaryGridValidation.H>
+#include <AMReX.H>
 #include <AMReX_Arena.H>
+#include <AMReX_Gpu.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -51,32 +55,38 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(nu) && nu > Real(0.0),
       "Solver viscosity nu must be finite and positive.");
-  bool const open_x = m_boundary.lo[0] == BoundaryCondition::VelocityInlet &&
-                      m_boundary.hi[0] == BoundaryCondition::PressureOutlet;
-  bool has_far_field = false;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryConfigurationValid(m_boundary),
+      "CaseDefinition boundary must pair periodic, no-slip or symmetry faces "
+      "on each axis, or y/z far-field faces; x may pair a velocity inlet "
+      "with a density outlet, whose side faces cannot be no-slip.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryDomainValid(m_boundary, m_geometry.Domain()),
+      "The x inlet/outlet axis needs at least three cells; each y/z "
+      "far-field axis needs at least two distinct boundary cells.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryLayoutValid(m_boundary, m_geometry.Domain(), boxes),
+      "An x inlet/outlet face needs at least two cells along x in every "
+      "touching grid box; increase blocking_factor or max_grid_size.");
   for (int d = 0; d < 3; ++d) {
-    bool const periodic = m_boundary.lo[d] == BoundaryCondition::Periodic &&
-                          m_boundary.hi[d] == BoundaryCondition::Periodic;
-    bool const walls = m_boundary.lo[d] == BoundaryCondition::NoSlipWall &&
-                       m_boundary.hi[d] == BoundaryCondition::NoSlipWall;
-    bool const far_field = d > 0 &&
-                           m_boundary.lo[d] == BoundaryCondition::FarField &&
-                           m_boundary.hi[d] == BoundaryCondition::FarField;
-    has_far_field |= far_field;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic == m_geometry.isPeriodic(d) &&
-            (periodic || walls || far_field || (d == 0 && open_x)) &&
-            (!open_x || d == 0 || periodic || far_field),
-        "CaseDefinition boundary must pair periodic faces or no-slip walls, "
-        "or use x-low inlet/x-high outlet with paired y/z far-field faces; "
-        "geometry.is_periodic must match.");
+        (m_boundary.lo[d] == BoundaryCondition::Periodic) ==
+            m_geometry.isPeriodic(d),
+        "CaseDefinition periodic boundary must match geometry.is_periodic.");
   }
-  if (open_x || has_far_field) {
+  bool const has_open_boundary = HasOpenBoundary(m_boundary);
+  if (has_open_boundary) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         OpenBoundaryValuesValid(m_boundary),
-        "Open-boundary inlet velocity and outlet density must be finite, with "
+        "Open-boundary reference velocity and density must be finite, with "
         "|u|<0.3 and rho>0.");
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BodyForceFinite(case_definition.uniform_body_force),
+      "CaseDefinition uniform_body_force must be finite.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !has_open_boundary || BodyForceZero(case_definition.uniform_body_force),
+      "Open boundaries currently require zero uniform body force.");
   if (m_sponge_strength) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->boxArray().ixType().cellCentered(),
@@ -122,17 +132,6 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(m_tau) && m_tau > Real(0.5),
       "LBM3D relaxation time must be finite and greater than 0.5.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(case_definition.uniform_body_force.x) &&
-          std::isfinite(case_definition.uniform_body_force.y) &&
-          std::isfinite(case_definition.uniform_body_force.z),
-      "CaseDefinition uniform_body_force must be finite.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !(open_x || has_far_field) ||
-          (case_definition.uniform_body_force.x == 0.0 &&
-           case_definition.uniform_body_force.y == 0.0 &&
-           case_definition.uniform_body_force.z == 0.0),
-      "Open boundaries currently require zero uniform body force.");
   m_force_impulse = {m_dt * case_definition.uniform_body_force.x,
                      m_dt * case_definition.uniform_body_force.y,
                      m_dt * case_definition.uniform_body_force.z};
@@ -141,16 +140,43 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
           std::isfinite(m_force_impulse[2]),
       "Uniform body-force impulse must be finite; reduce the force density "
       "or cell spacing.");
-  m_has_body_force = case_definition.uniform_body_force.x != 0.0 ||
-                     case_definition.uniform_body_force.y != 0.0 ||
-                     case_definition.uniform_body_force.z != 0.0;
+  m_has_body_force = !BodyForceZero(case_definition.uniform_body_force);
 }
 
 LBM3D::~LBM3D() = default;
 
-void LBM3D::FillCurrentHalo() {
+DistributionFab const& LBM3D::DistributionState() const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_initialized, "LBM3D must be initialized before reading its state.");
+  return m_distribution;
+}
+
+void LBM3D::FillHaloAfterEvenStep() {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_initialized && (m_step % 2) == 1,
+      "Forward AA halo refresh requires the state after an even-indexed "
+      "step (odd completed-step count).");
   m_halo_exchange->BeginFill();
   m_halo_exchange->Finish();
+}
+
+void LBM3D::ApplyNonperiodicBoundaries(bool old_step_even) {
+  if (!m_reflecting_boundary && !m_open_boundary) {
+    return;
+  }
+  if (m_reflecting_boundary) {
+    m_reflecting_boundary->Apply(old_step_even);
+  }
+  if (m_open_boundary) {
+    PhysicalPopulationReader post_step_reader(
+        m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
+        m_cz_device.data(), m_opposite, old_step_even, m_force_impulse,
+        CurrentSpongeForceMask());
+    m_open_boundary->Apply(old_step_even, post_step_reader);
+  }
+  // Both modules enqueue on the current stream. Complete their writes
+  // before the next AA step can switch collision streams.
+  Gpu::streamSynchronize();
 }
 
 PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
@@ -203,6 +229,11 @@ Real LBM3D::TotalMass() const {
 void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before advancing.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !m_sponge_strength || correction == nullptr ||
+          !correction->RequiresSpongeFreeLevel(),
+      "This population step correction requires a sponge-free level: its "
+      "postcollision sampling does not include the Type II source term.");
   bool const old_step_even = (m_step % 2) == 0;
   auto const physical = CurrentPhysicalReader();
   // A failed correction or exchange can leave AA storage between time levels.

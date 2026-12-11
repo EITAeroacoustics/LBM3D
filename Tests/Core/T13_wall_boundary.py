@@ -23,7 +23,7 @@ CHECK = re.compile(
 )
 FIELD = re.compile(r"^WALL_FIELD_STREAM scenario=(\w+) step=(\d+)$", re.M)
 FIELD_BYTES = re.compile(r"^FIELD_BITS_MPI cells=(\d+) bytes=(\d+)$", re.M)
-BOUNDARY_ERROR = "CaseDefinition boundary must pair periodic faces or no-slip walls"
+BOUNDARY_ERROR = "CaseDefinition boundary must pair periodic, no-slip or symmetry faces"
 STREAM_STEPS = (1, 2, 10, 11)
 CELLS = 16**3
 POPULATIONS = 19
@@ -160,8 +160,17 @@ def main() -> None:
     report = {"status": "running", "runs": {}, "negative_cases": {}}
     report_path = args.run_root / "result.json"
 
-    for scenario in ("slab", "channel", "box"):
-        input_path = HERE / f"inputs_wall_{scenario}_16"
+    scenarios = {
+        "slab": "inputs_wall_slab_16",
+        "channel": "inputs_wall_channel_16",
+        "box": "inputs_wall_box_16",
+        "symmetry_slab": "inputs_wall_slab_16",
+        "symmetry_uniform": "inputs_wall_slab_16",
+        "symmetry_box": "inputs_wall_box_16",
+        "mixed_wall": "inputs_wall_channel_16",
+    }
+    for scenario, input_name in scenarios.items():
+        input_path = HERE / input_name
         reference_fields = None
         for ranks in (1, 2, 3, 4):
             directory = args.run_root / f"{scenario}_r{ranks}"
@@ -254,7 +263,7 @@ def main() -> None:
             "geometry_mismatch",
             "inputs_wall_box_16",
             "slab",
-            BOUNDARY_ERROR,
+            "CaseDefinition periodic boundary must match geometry.is_periodic.",
         ),
     ):
         directory = args.run_root / name

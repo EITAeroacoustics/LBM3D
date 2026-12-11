@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-10",
+  "scope": "Boundary module naming, include dependency, and face dispatch cleanup",
+  "raw_results_directory": "/Users/hanbo/.local/share/lbm3d-handoff/boundary_module_independence_20261210",
+  "checks": {
+    "T13_reflection": {
+      "status": "passed",
+      "runs": 28,
+      "baseline_bitwise_equal": true,
+      "raw_result_sha256": "5a72cf765e396847c9b32adb9ebfacca38d330194e0e74fc33f823fb99287bfd"
+    },
+    "T19_boundary_combinations": {
+      "status": "passed",
+      "runs": 48,
+      "baseline_bitwise_equal": true,
+      "raw_result_sha256": "a74c3c66ce4010d441a5e9bf603e135c0d875f71fd4f95573888287e48311e09"
+    },
+    "T24_open_boundary": {
+      "status": "passed",
+      "runs": 43,
+      "baseline_bitwise_equal": true,
+      "raw_result_sha256": "c8a7ae64621132901732300c6d6f003d9713741fcbe98af430f5056c8dc18ab6"
+    },
+    "T61_refined_far_field": {
+      "status": "passed",
+      "runs": 12,
+      "baseline_bitwise_equal": true,
+      "raw_result_sha256": "0f18cf50093fecbb128db1de7b3352bf8528a5615a17f629182ee753fbdee9cf"
+    },
+    "T61_refined_symmetry": {
+      "status": "passed",
+      "runs": 12,
+      "baseline_bitwise_equal": true,
+      "raw_result_sha256": "8baf17b3011a60f65ec9a33cf8d57c2a458ac75180e04d52083665facc43cac2"
+    }
+  },
+  "total_runs": 143,
+  "builds": [
+    "CUDA/MPI lbm3d",
+    "CUDA/MPI lbm3d_wall_boundary_contract",
+    "CUDA/MPI lbm3d_refined_surfel_contract",
+    "MPI/OpenMP lbm3d_preprocess"
+  ],
+  "limits": "No performance or physical-accuracy acceptance is inferred from these structural and bitwise checks."
+}

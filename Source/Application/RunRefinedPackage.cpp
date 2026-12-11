@@ -1,25 +1,21 @@
 #include "RunRefinedPackage.H"
 
+#include "CaseMapping.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
+#include "SurfelRunAdapter.H"
 
 #include <CasePackage.H>
-#include <CompositeFluidVolumeCorrection.H>
 #include <FixedHierarchyDriver.H>
 #include <LBM3D.H>
-#include <PhysicalPopulations.H>
-#include <ReflectedTransportCorrection.H>
-#include <SurfelData.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
 #include <functional>
 #include <iomanip>
-#include <memory>
 #include <optional>
 #include <sstream>
 #include <utility>
@@ -48,73 +44,23 @@ void RunRefinedPackage(std::string const& directory,
     geometries.push_back(LevelGeometry(package, level));
     layouts.push_back(std::move(layout));
   }
+  // Diagnostics and the Surfel adapter retain solver-state references. Declare
+  // Driver storage first so both are destroyed before its referenced levels.
+  std::optional<FixedHierarchyDriver> driver_storage;
   RunDiagnostics diagnostics(geometries.back());
   diagnostics.ValidateRefinedOptions();
-
-  std::unique_ptr<ibm::ReflectedTransportCorrection> reflected_correction;
-  std::vector<std::vector<SurfelBoxData>> fluid_boxes_by_level;
-  int load_interval = 0;
-  if (package.has_surfels) {
-    amrex::ParmParse("ibm").query("load_interval", load_interval);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(load_interval >= 0,
-                                     "ibm.load_interval must be nonnegative.");
-    int const finest_level = level_count - 1;
-    // Refined Surfel packages contain fluid-volume records on all levels.
-    fluid_boxes_by_level.reserve(level_count);
-    for (int level = 0; level < finest_level; ++level) {
-      fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
-          directory, package, level, layouts[level].mapping));
-    }
-    auto local_surfels =
-        ReadRefinedSurfelBoxes(directory, package, layouts.back().mapping);
-    auto local_transport =
-        ReadRefinedTransportBoxes(directory, package, layouts.back().mapping);
-    reflected_correction = std::make_unique<ibm::ReflectedTransportCorrection>(
-        std::move(local_transport), local_surfels, layouts.back().boxes,
-        layouts.back().mapping, geometries.back(), load_interval == 1);
-    std::vector<SurfelBoxData> finest_fluid_boxes;
-    finest_fluid_boxes.reserve(local_surfels.size());
-    for (auto& box : local_surfels) {
-      finest_fluid_boxes.push_back(
-          {box.box_id, std::move(box.fluid_cells), {}});
-    }
-    fluid_boxes_by_level.push_back(std::move(finest_fluid_boxes));
-    auto const center = reflected_correction->MomentCenter();
-    amrex::Print() << std::setprecision(17)
-                   << "LBM_IBM_MOMENT_CENTER x=" << center[0]
-                   << " y=" << center[1] << " z=" << center[2] << '\n';
-  }
-
-  double base_volume = geometries.front().Domain().numPts();
-  for (int axis = 0; axis < 3; ++axis) {
-    base_volume *= geometries.front().CellSize(axis);
-  }
-  diagnostics.ValidateTimingRun(parameters, load_interval);
-  FixedHierarchyDriver driver(parameters, std::move(definitions),
-                              std::move(geometries), std::move(layouts));
-  std::unique_ptr<ibm::CompositeFluidVolumeCorrection> fluid_correction;
+  SurfelRunAdapter surfel_run(directory, package, layouts, geometries);
+  diagnostics.ValidateTimingRun(parameters);
+  surfel_run.ValidateTimingRun(diagnostics.Timing(),
+                               RunDiagnostics::timing_end_step);
+  FixedHierarchyDriver& driver =
+      driver_storage.emplace(parameters, std::move(definitions),
+                             std::move(geometries), std::move(layouts));
   std::vector<LBM3D const*> level_solvers;
   level_solvers.reserve(level_count);
   for (int level = 0; level < level_count; ++level) {
     level_solvers.push_back(&driver.Level(level));
   }
-  auto print_ibm_mass = [&](FixedHierarchyDriver const& current,
-                            char const* label, double composite_mass) {
-    std::vector<PhysicalPopulationReader> readers;
-    readers.reserve(level_count);
-    for (int level = 0; level < level_count; ++level) {
-      readers.push_back(current.Level(level).MakePhysicalPopulationReader());
-    }
-    double const missing_mass = fluid_correction->MissingFluidMass(readers);
-    double const missing_volume = fluid_correction->MissingFluidVolume();
-    double const fluid_mass = composite_mass - missing_mass;
-    double const fluid_volume = base_volume - missing_volume;
-    amrex::Print() << std::setprecision(17) << label
-                   << " step=" << current.Level(0).Step()
-                   << " fluid_volume=" << fluid_volume
-                   << " fluid_mass=" << fluid_mass << '\n';
-  };
-
   std::ostringstream cell_counts;
   for (int level = 0; level < level_count; ++level) {
     cell_counts << (level == 0 ? "" : ",")
@@ -136,66 +82,22 @@ void RunRefinedPackage(std::string const& directory,
   }
   amrex::Print() << '\n';
   std::function<void(FixedHierarchyDriver const&)> observe_step;
-  if (diagnostics.ObservesSteps() || load_interval > 0) {
+  if (diagnostics.ObservesSteps() || surfel_run.ObservesSteps()) {
     observe_step = [&](FixedHierarchyDriver const& current) {
       std::optional<double> composite_mass;
       if (diagnostics.ObservesSteps()) {
-        composite_mass =
-            diagnostics.AfterStep(level_solvers, current.CoveredRegions());
+        composite_mass = diagnostics.AfterStep(current);
       }
-      if (reflected_correction) {
-        int const step = current.Level(0).Step();
-        if (composite_mass) {
-          print_ibm_mass(current, "LBM_IBM_FLUID_MASS", *composite_mass);
-        }
-        if (load_interval > 0) {
-          if (step % load_interval == 0) {
-            auto const local_force =
-                reflected_correction->AccumulatedLocalBodyImpulse();
-            auto const local_torque =
-                reflected_correction->AccumulatedLocalBodyTorqueImpulse();
-            ReduceAndPrintIbmLoad(step, current.Level(0).TimeStep(),
-                                  local_force, local_torque);
-          }
-          // Each sample is one coarse step, including its fine substeps.
-          // Discard unsampled steps before enabling the next sampled step.
-          reflected_correction->ResetAccumulatedLoad();
-          reflected_correction->SetCollectLoads(step % load_interval ==
-                                                load_interval - 1);
-        }
-      }
+      surfel_run.AfterStep(level_solvers, composite_mass);
     };
   }
-  driver.Run(observe_step, reflected_correction.get(),
-             [&](FixedHierarchyDriver const& initialized) {
-               if (reflected_correction) {
-                 reflected_correction->Initialize(
-                     initialized.Level(level_count - 1).DistributionState());
-               }
-               if (fluid_boxes_by_level.empty()) {
-                 return;
-               }
-               std::vector<DistributionFab const*> distributions;
-               std::vector<amrex::Real> cell_volumes;
-               distributions.reserve(level_count);
-               cell_volumes.reserve(level_count);
-               for (int level = 0; level < level_count; ++level) {
-                 auto const& solver = initialized.Level(level);
-                 distributions.push_back(&solver.DistributionState());
-                 auto const cell_size = solver.DomainGeometry().CellSizeArray();
-                 cell_volumes.push_back(cell_size[0] * cell_size[1] *
-                                        cell_size[2]);
-               }
-               fluid_correction =
-                   std::make_unique<ibm::CompositeFluidVolumeCorrection>(
-                       std::move(fluid_boxes_by_level),
-                       std::move(distributions), std::move(cell_volumes));
+  driver.Run(observe_step, surfel_run.Correction(),
+             [&](FixedHierarchyDriver const&) {
+               diagnostics.ConfigureProbeSeries(level_solvers);
+               surfel_run.Initialize(level_solvers);
              });
-  double const final_composite_mass =
-      diagnostics.Finish(level_solvers, driver.CoveredRegions());
-  if (reflected_correction) {
-    print_ibm_mass(driver, "LBM_IBM_MASS", final_composite_mass);
-  }
+  double const final_composite_mass = diagnostics.Finish(driver);
+  surfel_run.Finish(level_solvers, final_composite_mass);
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   std::ostringstream step_counts;
   for (int level = 0; level < level_count; ++level) {

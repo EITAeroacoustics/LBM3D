@@ -1,8 +1,7 @@
 #ifndef LBM3D_PREPROCESS_SURFEL_PACKAGE_WRITER_H_
 #define LBM3D_PREPROCESS_SURFEL_PACKAGE_WRITER_H_
 
-#include "SurfelGeneration.H"
-#include "SurfelTolerances.H"
+#include "SurfaceRouting.H"
 
 #include <SurfelData.H>
 
@@ -19,13 +18,13 @@ namespace lbm3d::preprocess {
 std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    ClosedSurface const& surface, unsigned geometry_workers,
+    RoutedConvexSurface const& surface, unsigned geometry_workers,
     SurfelTolerances const& tolerances = {});
 
 std::vector<SurfelBoxData> BuildConvexFluidBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    ClosedSurface const& surface, amrex::BoxArray const& covered_by_child,
+    RoutedConvexSurface const& surface, amrex::BoxArray const& covered_by_child,
     unsigned geometry_workers, SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess

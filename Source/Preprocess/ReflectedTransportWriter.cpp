@@ -8,11 +8,12 @@
 #include "SurfelFluidCells.H"
 #include "SurfelGeneration.H"
 #include "SurfelPlan.H"
+#include "SurfaceTriangleIndex.H"
 
-#include <CasePackage.H>
 #include <D3Q19.H>
 #include <ReflectedTransportMerge.H>
 #include <ReflectedTransportBoxWriter.H>
+#include <SurfelPackage.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>
@@ -55,6 +56,28 @@ int FindBox(amrex::BoxArray const& boxes, CellIndex const& cell) {
   auto const intersections = boxes.intersections(amrex::Box(index, index));
   return intersections.size() == 1 ? intersections.front().first : -1;
 }
+
+class BoxLookup {
+public:
+  BoxLookup(amrex::BoxArray const& boxes, std::mutex& query_mutex)
+      : m_boxes(boxes), m_query_mutex(query_mutex) {}
+
+  int Find(CellIndex const& cell) {
+    auto [entry, inserted] = m_cache.try_emplace(cell, -1);
+    if (inserted) {
+      std::lock_guard<std::mutex> lock(m_query_mutex);
+      entry->second = FindBox(m_boxes, cell);
+    }
+    return entry->second;
+  }
+
+  bool Contains(CellIndex const& cell) { return Find(cell) >= 0; }
+
+private:
+  amrex::BoxArray const& m_boxes;
+  std::mutex& m_query_mutex;
+  std::unordered_map<CellIndex, int, CellHash> m_cache;
+};
 
 CellRegion MakeRegion(amrex::Box const& box, amrex::Geometry const& geometry) {
   CellRegion region;
@@ -285,7 +308,7 @@ void WriteConvexReflectedTransportBoxes(
     std::string const& directory, int level,
     amrex::BoxArray const& finest_boxes,
     amrex::DistributionMapping const& finest_mapping,
-    amrex::Geometry const& geometry, ClosedSurface const& surface,
+    amrex::Geometry const& geometry, RoutedConvexSurface const& surface,
     unsigned geometry_workers, SurfelTolerances const& tolerances) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level > 0, "Reflected transport requires a fine level.");
@@ -318,6 +341,8 @@ void WriteConvexReflectedTransportBoxes(
       }
     }
   }
+  SurfaceTriangleIndex const triangle_index(triangles, finest_boxes, geometry,
+                                            producer_boxes);
   std::unordered_map<int, std::size_t> owned_position;
   owned_position.reserve(owned_boxes.size());
   for (std::size_t position = 0; position < owned_boxes.size(); ++position) {
@@ -365,7 +390,9 @@ void WriteConvexReflectedTransportBoxes(
             CellRegion const region = MakeRegion(
                 finest_boxes[producer_boxes[first + offset]], geometry);
             BoxGeometry& prepared = box_geometry[offset];
-            prepared.surfels = BuildLocalSurfels(triangles, region, tolerances);
+            prepared.surfels = BuildLocalSurfels(
+                triangle_index.ForBox(producer_boxes[first + offset]), region,
+                tolerances);
             prepared.directions = BuildDirectionalSurfels(
                 prepared.surfels, domain_lower, cell_size, tolerances);
             prepared.jobs = BuildReflectedMomentJobs(
@@ -381,17 +408,9 @@ void WriteConvexReflectedTransportBoxes(
         int const box_id = producer_boxes[position];
         BoxFragments& packed = packed_boxes[offset];
         packed.outgoing.resize(ranks);
-        std::unordered_map<CellIndex, int, CellHash> box_cache;
-        auto box_of = [&](CellIndex const& cell) {
-          auto [entry, inserted] = box_cache.try_emplace(cell, -1);
-          if (inserted) {
-            std::lock_guard<std::mutex> lock(box_lookup_mutex);
-            entry->second = FindBox(finest_boxes, cell);
-          }
-          return entry->second;
-        };
+        BoxLookup box_lookup(finest_boxes, box_lookup_mutex);
         auto valid_cell = [&](CellIndex const& cell) {
-          return box_of(cell) >= 0;
+          return box_lookup.Contains(cell);
         };
         auto fragments = BuildReflectedTransportFragmentsFromMoments(
             box_id, box_geometry[offset].surfels,
@@ -405,7 +424,7 @@ void WriteConvexReflectedTransportBoxes(
         std::vector<DirectionalSurfel>().swap(box_geometry[offset].directions);
         std::vector<ReflectedMomentResult>().swap(box_geometry[offset].results);
         for (auto& fragment : fragments) {
-          int const source_box = box_of(fragment.source_cell);
+          int const source_box = box_lookup.Find(fragment.source_cell);
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
               source_box >= 0,
               "Reflected transport source leaves finest-level valid boxes.");
@@ -490,17 +509,9 @@ void WriteConvexReflectedTransportBoxes(
     ParallelGeometry(batch_count, geometry_workers, [&](std::size_t offset) {
       std::size_t const position = first + offset;
       int const box_id = owned_boxes[position];
-      std::unordered_map<CellIndex, int, CellHash> box_cache;
-      auto box_of = [&](CellIndex const& cell) {
-        auto [entry, inserted] = box_cache.try_emplace(cell, -1);
-        if (inserted) {
-          std::lock_guard<std::mutex> lock(assembly_box_lookup_mutex);
-          entry->second = FindBox(finest_boxes, cell);
-        }
-        return entry->second;
-      };
+      BoxLookup box_lookup(finest_boxes, assembly_box_lookup_mutex);
       auto valid_cell = [&](CellIndex const& cell) {
-        return box_of(cell) >= 0;
+        return box_lookup.Contains(cell);
       };
       amrex::Box const& grid_box = finest_boxes[box_id];
       case_io::ReflectedTransportBoxData box;

@@ -1,23 +1,18 @@
 #include "CasePackage.H"
-
 #include "CasePackagePrivate.H"
 #include "MemoryInputBuffer.H"
 #include "ReflectedTransportPackage.H"
 #include "SurfelPackage.H"
 
+#include <BoundaryGridValidation.H>
+#include <FixedLevelGeometry.H>
 #include <SpongeData.H>
 
-#include <AMReX_GpuDevice.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_Print.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_VisMF.H>
 
-#include <algorithm>
-#include <array>
-#include <cstdlib>
-#include <iomanip>
 #include <istream>
-#include <sstream>
 #include <vector>
 
 using namespace amrex;
@@ -44,10 +39,6 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       marker == case_version_v13 || marker == case_version_v15 ||
       marker == case_version_v17;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      marker != case_version_v16,
-      "V16 sponge packages use the old global cap; regenerate this case "
-      "with the current preprocessor to obtain V17.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       supported_marker,
       "Case package Complete is empty or has an unsupported version: " +
           directory + "/Complete; regenerate the package.");
@@ -66,9 +57,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   bool const has_open_boundary_fields =
       version == case_version_v7 || version == case_version_v9 ||
       version == case_version_v10 || has_precomputed_sponge || sparse_layout;
-  bool const has_sponge_fields = version == case_version_v9 ||
-                                 version == case_version_v10 || sparse_layout ||
-                                 has_precomputed_sponge;
+  bool const has_reserved_sponge_widths =
+      version == case_version_v9 || version == case_version_v10 ||
+      sparse_layout || has_precomputed_sponge;
   bool has_refined_levels = version == case_version_v10 || sparse_layout;
   LoadedCasePackage package;
   SpongeDefinition sponge;
@@ -77,21 +68,29 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.units == "dimensionless",
       "Case package requires dimensionless units.");
+  auto const boundary_code_valid = [&](int code) {
+    switch (static_cast<BoundaryCondition>(code)) {
+    case BoundaryCondition::Periodic:
+    case BoundaryCondition::NoSlipWall:
+    case BoundaryCondition::Symmetry:
+      return true;
+    case BoundaryCondition::VelocityInlet:
+    case BoundaryCondition::DensityOutlet:
+      return has_open_boundary_fields;
+    case BoundaryCondition::FarField:
+      return version == case_version_v9 || version == case_version_v15 ||
+             has_precomputed_sponge;
+    }
+    return false;
+  };
   for (int d = 0; d < 3; ++d) {
     int lo = 0;
     int hi = 0;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         static_cast<bool>(input >> lo >> hi),
         "Case package Header is missing boundary conditions.");
-    int const max_boundary =
-        version == case_version_v9 || version == case_version_v15 ||
-                has_precomputed_sponge
-            ? static_cast<int>(BoundaryCondition::FarField)
-            : (has_open_boundary_fields
-                   ? static_cast<int>(BoundaryCondition::PressureOutlet)
-                   : static_cast<int>(BoundaryCondition::NoSlipWall));
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        lo >= 0 && lo <= max_boundary && hi >= 0 && hi <= max_boundary,
+        boundary_code_valid(lo) && boundary_code_valid(hi),
         "Case package has an unsupported boundary type.");
     package.boundary.lo[d] = static_cast<BoundaryCondition>(lo);
     package.boundary.hi[d] = static_cast<BoundaryCondition>(hi);
@@ -99,22 +98,42 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
   if (has_open_boundary_fields) {
-    input >> package.has_surfels >> package.boundary.inlet_velocity[0] >>
-        package.boundary.inlet_velocity[1] >>
-        package.boundary.inlet_velocity[2] >> package.boundary.outlet_density;
-    if (has_sponge_fields) {
-      int inlet_width = 0;
-      int outlet_width = 0;
-      input >> inlet_width;
+    input >> package.has_surfels >> package.boundary.reference_velocity[0] >>
+        package.boundary.reference_velocity[1] >>
+        package.boundary.reference_velocity[2] >>
+        package.boundary.reference_density;
+    if (has_reserved_sponge_widths) {
+      int reserved_inlet_width = 0;
+      int reserved_outlet_width = 0;
+      input >> reserved_inlet_width;
       if (version == case_version_v15 || has_precomputed_sponge) {
-        input >> outlet_width;
+        input >> reserved_outlet_width;
       }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !input.fail() && inlet_width == 0 && outlet_width == 0,
+          !input.fail() && reserved_inlet_width == 0 &&
+              reserved_outlet_width == 0,
           "Legacy sponge widths are unsupported; regenerate a V17 sponge "
           "case package.");
     }
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!input.fail(),
+                                   "Case package Header is incomplete.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryConfigurationValid(package.boundary),
+      "Case package has an unsupported boundary face pairing or an "
+      "x inlet/outlet with no-slip side faces; regenerate the package.");
+  bool const has_open_boundary = HasOpenBoundary(package.boundary);
+  if (has_open_boundary) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        OpenBoundaryValuesValid(package.boundary),
+        "Case package open-boundary reference velocity and density must "
+        "be finite, with |u|<0.3 and rho>0.");
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BodyForceFinite(package.uniform_body_force) &&
+          (!has_open_boundary || BodyForceZero(package.uniform_body_force)),
+      "Case package body force must be finite; open boundaries require "
+      "zero force. Regenerate the package.");
   if (has_precomputed_sponge) {
     int refined = 0;
     int region_count = 0;
@@ -146,6 +165,15 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       !package.boxes.empty() && package.boxes.isDisjoint() &&
           package.boxes.numPts() == package.boxes.minimalBox().numPts(),
       "Case package base boxes must cover their complete domain.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryDomainValid(package.boundary, package.boxes.minimalBox()),
+      "Case package x inlet/outlet needs three cells; y/z far-field "
+      "needs two distinct boundary cells. Regenerate the package.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryLayoutValid(package.boundary, package.boxes.minimalBox(),
+                          package.boxes),
+      "Case package x inlet/outlet has a one-cell-thick boundary box; "
+      "regenerate with larger blocking_factor or max_grid_size.");
   if (has_precomputed_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         SpongeDefinitionValid(sponge, package.boxes.minimalBox()) &&
@@ -153,35 +181,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         "V17 sponge regions need valid open boundary faces.");
     package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
   }
-  int saved_ranks = 0;
+  int reserved_rank_count = -1;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      static_cast<bool>(input >> saved_ranks) && saved_ranks >= 0,
-      "Case package Header has an invalid saved rank count.");
-  if (saved_ranks > 0) {
-    package.recommended_mapping.resize(package.boxes.size());
-    for (int& owner : package.recommended_mapping) {
-      input >> owner;
-    }
-    package.recommended_rank_signatures.resize(saved_ranks);
-    for (auto& signature : package.recommended_rank_signatures) {
-      input >> std::quoted(signature);
-    }
-  }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!input.fail(),
-                                   "Case package Header is incomplete.");
-  bool const any_far_field =
-      package.boundary.lo[1] == BoundaryCondition::FarField ||
-      package.boundary.lo[2] == BoundaryCondition::FarField;
-  if ((package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
-       package.boundary.hi[0] == BoundaryCondition::PressureOutlet) ||
-      any_far_field) {
-    ValidateOpenBoundaryParameters(package.boundary);
-  }
-  for (int owner : package.recommended_mapping) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        owner >= 0 && owner < saved_ranks,
-        "Case package mapping contains an invalid rank.");
-  }
+      static_cast<bool>(input >> reserved_rank_count) &&
+          reserved_rank_count == 0,
+      "Case package contains a saved rank mapping; regenerate it without "
+      "rank ownership.");
   if (has_refined_levels) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         package.has_surfels == sparse_layout,
@@ -191,7 +196,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         package.boundary.hi[0] == BoundaryCondition::Periodic;
     bool const open_x =
         package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
-        package.boundary.hi[0] == BoundaryCondition::PressureOutlet;
+        package.boundary.hi[0] == BoundaryCondition::DensityOutlet;
     bool const supported_x =
         package.has_surfels ? periodic_x || open_x : periodic_x;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -206,17 +211,18 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       bool const far_field =
           package.boundary.lo[d] == BoundaryCondition::FarField &&
           package.boundary.hi[d] == BoundaryCondition::FarField;
+      bool const symmetry =
+          package.boundary.lo[d] == BoundaryCondition::Symmetry &&
+          package.boundary.hi[d] == BoundaryCondition::Symmetry;
       valid_yz &= periodic ||
                   ((version == case_version_v15 || has_precomputed_sponge) &&
-                   far_field);
+                   far_field) ||
+                  (package.has_surfels && symmetry);
     }
-    bool const zero_force = package.uniform_body_force.x == 0.0 &&
-                            package.uniform_body_force.y == 0.0 &&
-                            package.uniform_body_force.z == 0.0;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        valid_yz && zero_force,
-        "Refined package requires zero force and paired periodic or "
-        "far-field y/z faces.");
+        valid_yz && BodyForceZero(package.uniform_body_force),
+        "Refined package requires zero force and paired periodic, far-field "
+        "or symmetry y/z faces.");
     int refined_count = 0;
     input >> refined_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -229,15 +235,6 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       input >> child.ratio;
       input >> child.coarse_region;
       child.boxes.readFrom(input);
-      if (saved_ranks > 0) {
-        child.recommended_mapping.resize(child.boxes.size());
-        for (int& owner : child.recommended_mapping) {
-          input >> owner;
-          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-              owner >= 0 && owner < saved_ranks,
-              "Refined case mapping contains an invalid rank.");
-        }
-      }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && child.ratio == 2,
           "Case package has an incomplete or unsupported refined level.");
@@ -295,116 +292,17 @@ BoxArray const& LevelBoxes(LoadedCasePackage const& package, int level) {
 Geometry LevelGeometry(LoadedCasePackage const& package, int level) {
   LevelBoxes(package, level);
   Box domain = package.boxes.minimalBox();
-  for (int child = 0; child < level; ++child) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        case_io::detail::CanRefineByTwo(domain),
-        "Case level geometry exceeds AMReX index or point-count range.");
-    domain.refine(2);
-  }
   Array<int, 3> periodic{};
   for (int d = 0; d < 3; ++d) {
     periodic[d] = package.boundary.lo[d] == BoundaryCondition::Periodic;
   }
   RealBox bounds(package.prob_lo, package.prob_hi);
-  return {domain, bounds, 0, periodic};
+  Geometry const base_geometry(domain, bounds, 0, periodic);
+  return grid::MakeFixedLevelGeometry(base_geometry, level);
 }
 
 Geometry CaseGeometry(LoadedCasePackage const& package) {
   return LevelGeometry(package, 0);
-}
-
-DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
-                                       int level, bool report_details) {
-  auto const& boxes = LevelBoxes(package, level);
-  auto const& recommended =
-      level == 0 ? package.recommended_mapping
-                 : package.refined_levels[level - 1].recommended_mapping;
-  bool const has_recommendation = !recommended.empty();
-  bool const rank_count_matches = package.recommended_rank_signatures.size() ==
-                                  ParallelDescriptor::NProcs();
-  bool use_mapping = has_recommendation && rank_count_matches;
-  if (use_mapping) {
-    int const rank = ParallelDescriptor::MyProc();
-    use_mapping =
-        package.recommended_rank_signatures[rank] == CurrentRankSignature();
-    ParallelDescriptor::ReduceBoolAnd(use_mapping);
-  }
-  char const* reason = use_mapping           ? "matched"
-                       : !has_recommendation ? "no_recommendation"
-                       : !rank_count_matches ? "rank_count_mismatch"
-                                             : "hardware_mismatch";
-  Print() << "CASE PACKAGE "
-          << (level == 0 ? "mapping="
-                         : "level" + std::to_string(level) + "_mapping=")
-          << (use_mapping ? "recommended" : "remapped") << " reason=" << reason
-          << '\n';
-  DistributionMapping mapping = use_mapping ? DistributionMapping(recommended)
-                                            : DistributionMapping(boxes);
-  if (report_details) {
-    char const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
-#ifdef AMREX_USE_GPU
-    int const device_id = Gpu::Device::deviceId();
-#else
-    int const device_id = -1;
-#endif
-    std::ostringstream metadata;
-    metadata << "device_id=" << device_id
-             << " visible_devices=" << (visible == nullptr ? "unset" : visible);
-    std::string const local_metadata = metadata.str();
-    std::string const local_signature = CurrentRankSignature();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        local_metadata.size() + local_signature.size() + 2 <=
-            mapping_report_bytes,
-        "Rank mapping report exceeds its metadata field size.");
-    // Pack two strings so only the I/O rank needs to print mapping rows.
-    std::array<char, mapping_report_bytes> local_bytes{};
-    std::copy(local_metadata.begin(), local_metadata.end(),
-              local_bytes.begin());
-    std::copy(local_signature.begin(), local_signature.end(),
-              local_bytes.begin() + local_metadata.size() + 1);
-    int const ranks = ParallelDescriptor::NProcs();
-    std::vector<char> gathered;
-    if (ParallelDescriptor::IOProcessor()) {
-      gathered.resize(static_cast<std::size_t>(ranks) * mapping_report_bytes);
-    }
-    ParallelDescriptor::Gather(local_bytes.data(), mapping_report_bytes,
-                               gathered.data(), mapping_report_bytes,
-                               ParallelDescriptor::IOProcessorNumber());
-    if (ParallelDescriptor::IOProcessor()) {
-      std::vector<int> box_counts(ranks);
-      std::vector<Long> cell_counts(ranks);
-      std::vector<std::string> box_ids(ranks);
-      auto const& owners = mapping.ProcessorMap();
-      for (int box = 0; box < boxes.size(); ++box) {
-        int const rank = owners[box];
-        if (box_counts[rank]++ != 0) {
-          box_ids[rank] += ',';
-        }
-        box_ids[rank] += std::to_string(box);
-        cell_counts[rank] += boxes[box].numPts();
-      }
-      std::string const level_label =
-          level == 0 ? "" : "level=" + std::to_string(level) + " ";
-      for (int rank = 0; rank < ranks; ++rank) {
-        char const* metadata =
-            gathered.data() +
-            static_cast<std::size_t>(rank) * mapping_report_bytes;
-        std::string const rank_metadata(metadata);
-        std::string const rank_signature(metadata + rank_metadata.size() + 1);
-        Print() << "CASE_MAPPING " << level_label << "rank=" << rank << ' '
-                << rank_metadata << " boxes=" << box_counts[rank]
-                << " cells=" << cell_counts[rank]
-                << " box_ids=" << box_ids[rank]
-                << " hardware=" << rank_signature << '\n';
-      }
-    }
-  }
-  return mapping;
-}
-
-DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
-                                      bool report_details) {
-  return SelectLevelMapping(package, 0, report_details);
 }
 
 void ReadLevelInitialMacros(std::string const& directory, int level,
@@ -437,6 +335,19 @@ ReadRefinedSurfelBoxes(std::string const& directory,
   ValidateLevelFluidBoxes(boxes, nullptr, local_surfels, true);
   ValidateFinestSurfelSupport(boxes, local_surfels);
   return local_surfels;
+}
+
+std::vector<SurfelBoxData>
+ReadRefinedSurfelFacetBoxes(std::string const& directory,
+                            LoadedCasePackage const& package,
+                            DistributionMapping const& finest_mapping) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      IsSparseVersion(package.version) && package.has_surfels &&
+          package.surfel_level == LevelCount(package) - 1,
+      "Surfel facet geometry requires a finest-level Surfel package.");
+  return ReadSurfelFacetBoxes(
+      RefinedSurfelDirectory(directory, package.surfel_level),
+      LevelBoxes(package, package.surfel_level), finest_mapping);
 }
 
 std::vector<SurfelBoxData>

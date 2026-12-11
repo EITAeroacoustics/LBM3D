@@ -17,6 +17,11 @@ struct SurfaceTriangle {
   Triangle geometry;
 };
 
+struct SurfaceBounds {
+  Point3 lower;
+  Point3 upper;
+};
+
 } // namespace lbm3d::preprocess
 
 #endif

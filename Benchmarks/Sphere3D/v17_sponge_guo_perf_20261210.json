@@ -1,0 +1,126 @@
+{
+  "status": "complete",
+  "source_revision": "72672081cd49ce81cb5b5d8552f4011b6d131b5d",
+  "purpose": "Isolate the step-time cost of applying Guo forcing inside positive-strength sponge cells.",
+  "scope": "Temporary direct-core periodic proxy; not a D96 open-boundary physical run.",
+  "configuration": {
+    "backend": "AMReX 26.11 CUDA + system Open MPI; FP64 arithmetic, FP32 rest-deviation storage",
+    "mpi_ranks": 4,
+    "gpu_devices": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "domain_cells": [
+      256,
+      128,
+      128
+    ],
+    "total_cells": 4194304,
+    "grid_max_size": 64,
+    "sponge_thickness_cells": {
+      "x_min": 16,
+      "x_max": 16,
+      "y_min": 8,
+      "y_max": 8,
+      "z_min": 8,
+      "z_max": 8
+    },
+    "sponge_cells": 1384448,
+    "sponge_fraction": 0.330078125,
+    "sponge_strength": 0.15,
+    "sponge_reference": {
+      "density": 1.0,
+      "velocity": [
+        0.02,
+        0.0,
+        0.0
+      ]
+    },
+    "initial_state": {
+      "density": 1.0,
+      "velocity": [
+        0.02,
+        0.0,
+        0.0
+      ]
+    },
+    "uniform_body_force": [
+      1e-05,
+      0.0,
+      0.0
+    ],
+    "viscosity": 0.02,
+    "periodic_axes": [
+      true,
+      true,
+      true
+    ],
+    "amrex.the_arena_init_size": 0,
+    "warmup_steps": 10,
+    "timed_steps": 500,
+    "timing": "Maximum rank wall seconds for AdvanceOneStep only; excludes initialization and I/O.",
+    "trials_per_mode": 10,
+    "execution_order": "include 1-5, exclude 1-5, include 6-10, exclude 6-10; earlier 50-step smoke also ran exclude before include."
+  },
+  "variants": {
+    "exclude": {
+      "meaning": "Current production code: positive sponge strength skips the Guo half-force and source term.",
+      "advanceaa_sha256": "ed888a768ad9b20371e2d2711805cc20f7eff36c24426f2e5fe90da7d835b5e1"
+    },
+    "include": {
+      "meaning": "Temporary comparison kernel: Forced applies in sponge cells as well; no other kernel or launch changes.",
+      "advanceaa_sha256": "9d0f2b5e8be9573e72d2bc411728eafa82ad7d2ce8660be6dfe20a7578dd53fb",
+      "patch": "In AdvanceCell, replace if constexpr (Forced && !Sponge) and PostCollisionPopulation<Forced && !Sponge> with Forced."
+    }
+  },
+  "results": {
+    "exclude": {
+      "seconds_per_step": [
+        0.000893929316,
+        0.00087831738,
+        0.000891942258,
+        0.000862077656,
+        0.000878176924,
+        0.00087125008,
+        0.000888297754,
+        0.00087264814,
+        0.000873800802,
+        0.000895559772
+      ],
+      "median_seconds_per_step": 0.000878247152,
+      "mean_seconds_per_step": 0.0008806000082,
+      "min_seconds_per_step": 0.000862077656,
+      "max_seconds_per_step": 0.000895559772
+    },
+    "include": {
+      "seconds_per_step": [
+        0.000892422316,
+        0.000909455468,
+        0.000894279462,
+        0.000905855336,
+        0.000883217126,
+        0.000915479864,
+        0.000910906438,
+        0.00090349673,
+        0.000879465492,
+        0.000901323512
+      ],
+      "median_seconds_per_step": 0.0009024101209999999,
+      "mean_seconds_per_step": 0.0008995901744,
+      "min_seconds_per_step": 0.000879465492,
+      "max_seconds_per_step": 0.000915479864
+    },
+    "include_over_exclude_median_percent": 2.7512721157107567,
+    "include_over_exclude_mean_percent": 2.1565030687221043
+  },
+  "evidence": {
+    "benchmark_source_sha256": "03e8a0e5e8c20bcbd084a72fb9250813b51f3972749c38dfe8073ceabc8db66a",
+    "original_core_contract_log_sha256": "07d30acb001771fb130f65408a3877cc1adefc1d1081902e9c6440fe578886f5",
+    "original_core_contract": "SPONGE_FORCE_EXCLUSION passed ranks=4",
+    "logs_dir": "runs/sponge_force_perf_20261210",
+    "original_sources_restored": true
+  },
+  "interpretation": "On this short periodic four-GPU proxy, skipping Guo in sponge cells reduced whole-step time by roughly 2-3%. This is not a D96 full-case speedup estimate; both distributions overlap and hardware conditions can vary."
+}

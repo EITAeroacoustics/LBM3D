@@ -63,6 +63,11 @@ int main(int argc, char* argv[]) {
           "Installed hierarchy must preserve composite rest-state mass.");
     };
     driver.Run(check, nullptr, check);
+    lbm3d::CompositeStateSampler sampler(driver);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        sampler.CheckState().Valid() &&
+            std::abs(sampler.Moments().mass - expected_mass) < 1.e-9,
+        "Installed hierarchy diagnostics must preserve a valid rest state.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         driver.Level(0).Step() == 2 && driver.Level(1).Step() == 4,
         "Installed hierarchy must complete both coarse AA parities.");

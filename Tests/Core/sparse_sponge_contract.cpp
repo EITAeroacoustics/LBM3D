@@ -25,7 +25,7 @@ int main(int argc, char* argv[]) {
         "Sparse sponge contract has an invalid fixture.");
     lbm3d::BoundaryConditions boundary;
     boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
-    boundary.hi[0] = lbm3d::BoundaryCondition::PressureOutlet;
+    boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
     boundary.lo[1] = lbm3d::BoundaryCondition::FarField;
     boundary.hi[1] = lbm3d::BoundaryCondition::FarField;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

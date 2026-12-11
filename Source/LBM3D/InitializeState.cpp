@@ -5,7 +5,7 @@
 #include "OpenBoundary.H"
 #include "PhysicalPopulationValidation.H"
 #include "PhysicalPopulations.H"
-#include "WallBoundary.H"
+#include "ReflectingBoundary.H"
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>
@@ -99,6 +99,7 @@ void LBM3D::InitData() {
         "LBM3D is already initialized; create a new solver instance.");
   }
   m_init_started = true;
+  ValidateSpongeStrength();
   // Upload the fixed D3Q19 stencil once for this level.
   std::array<Real, d3q19::ndir> weights{};
   for (int q = 0; q < d3q19::ndir; ++q) {
@@ -137,14 +138,12 @@ void LBM3D::InitData() {
   m_initialized = true;
 }
 
-void LBM3D::ValidateInitialFields() const {
-  Long checks[3] = {
-      m_sponge_strength ? Long(1) : Long(0),
-      m_sponge_strength ? CountInvalidSpongeStrength(*m_sponge_strength)
-                        : Long(0),
-      detail::CountInvalidPhysicalCells(m_distribution, CurrentPhysicalReader(),
-                                        detail::NoCoveredCells{})};
-  ParallelDescriptor::ReduceLongSum(checks, 3);
+void LBM3D::ValidateSpongeStrength() const {
+  Long checks[2] = {m_sponge_strength ? Long(1) : Long(0),
+                    m_sponge_strength
+                        ? CountInvalidSpongeStrength(*m_sponge_strength)
+                        : Long(0)};
+  ParallelDescriptor::ReduceLongSum(checks, 2);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       checks[0] == 0 || checks[0] == ParallelDescriptor::NProcs(),
       "CaseDefinition.sponge_strength must be present on every MPI rank or "
@@ -153,11 +152,17 @@ void LBM3D::ValidateInitialFields() const {
       checks[1] == 0,
       "Sponge strength field contains nonfinite or negative coefficients; "
       "regenerate the case package or correct CaseDefinition.sponge_strength.");
-  if (checks[2] != 0) {
+}
+
+void LBM3D::ValidateInitialFields() const {
+  Long invalid_cells = detail::CountInvalidPhysicalCells(
+      m_distribution, CurrentPhysicalReader(), detail::NoCoveredCells{});
+  ParallelDescriptor::ReduceLongSum(invalid_cells);
+  if (invalid_cells != 0) {
     throw std::runtime_error(
         "LBM3D initial state has nonfinite values, nonpositive density, or "
         "nonpositive populations. invalid_cells=" +
-        std::to_string(checks[2]) +
+        std::to_string(invalid_cells) +
         "; check the initial density and velocity supplied by the case.");
   }
 }
@@ -172,24 +177,21 @@ void LBM3D::DefineState() {
                  << " f_representation=" << population_representation
                  << " macro_ncomp=0 macro_ngrow=0\n";
   IntVect period(0);
-  bool has_wall = false;
-  bool has_open = false;
+  bool has_reflecting_face = false;
   for (int d = 0; d < 3; ++d) {
     if (m_boundary.lo[d] == BoundaryCondition::Periodic) {
       period[d] = m_geometry.Domain().length(d);
-    } else if (m_boundary.lo[d] == BoundaryCondition::NoSlipWall) {
-      has_wall = true;
-    } else {
-      has_open = true;
     }
+    has_reflecting_face |= IsReflectingBoundary(m_boundary.lo[d]) ||
+                           IsReflectingBoundary(m_boundary.hi[d]);
   }
   m_halo_exchange =
       std::make_unique<HaloExchange>(m_distribution, Periodicity(period));
-  if (has_wall) {
-    m_wall_boundary = std::make_unique<WallBoundary>(
+  if (has_reflecting_face) {
+    m_reflecting_boundary = std::make_unique<ReflectingBoundary>(
         m_distribution, m_geometry.Domain(), m_boundary);
   }
-  if (has_open) {
+  if (HasOpenBoundary(m_boundary)) {
     m_open_boundary = std::make_unique<OpenBoundary>(
         m_distribution, m_geometry.Domain(), m_boundary);
   }

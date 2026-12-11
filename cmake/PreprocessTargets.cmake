@@ -10,8 +10,13 @@ add_executable(lbm3d_preprocess
     Source/Preprocess/preprocess.cpp
     Source/Preprocess/PreprocessGrid.cpp
     Source/Preprocess/UniformCase.cpp
+    Source/Preprocess/StlSurface.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/SurfelGeneration.cpp
+    Source/Preprocess/SurfaceTriangleIndex.cpp
+    Source/Preprocess/SurfaceRouting.cpp
+    Source/Preprocess/SurfacePreparation.cpp
+    Source/Preprocess/DistributedSurfaceValidation.cpp
     Source/Preprocess/SurfelPlan.cpp
     Source/Preprocess/SurfelFluidCells.cpp
     Source/Preprocess/SurfelPackageWriter.cpp
@@ -150,6 +155,48 @@ target_include_directories(lbm3d_surfel_closed_volume_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_compile_options(lbm3d_surfel_closed_volume_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_stl_shard_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/stl_shard.cpp
+    Source/Preprocess/StlSurface.cpp)
+target_include_directories(lbm3d_stl_shard_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_link_libraries(lbm3d_stl_shard_contract PRIVATE AMReX::amrex_3d)
+target_compile_options(lbm3d_stl_shard_contract PRIVATE -UNDEBUG)
+
+add_executable(lbm3d_surface_triangle_index_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/surface_triangle_index.cpp
+    Source/Preprocess/SurfaceTriangleIndex.cpp
+    Source/Preprocess/SurfelGeneration.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_surface_triangle_index_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_compile_options(lbm3d_surface_triangle_index_contract PRIVATE -UNDEBUG)
+
+add_executable(lbm3d_surface_routing_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/surface_routing.cpp
+    Source/Preprocess/SurfaceRouting.cpp
+    Source/Preprocess/DistributedSurfaceValidation.cpp
+    Source/Preprocess/SurfaceTriangleIndex.cpp
+    Source/Preprocess/SurfelGeometry.cpp
+    Source/Preprocess/SurfelFluidCells.cpp
+    Source/Preprocess/DistributedRecords.cpp)
+target_include_directories(lbm3d_surface_routing_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_link_libraries(lbm3d_surface_routing_contract PRIVATE AMReX::amrex_3d)
+target_compile_options(lbm3d_surface_routing_contract PRIVATE -UNDEBUG)
+
+add_executable(lbm3d_distributed_surface_validation_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/distributed_surface_validation.cpp
+    Source/Preprocess/StlSurface.cpp
+    Source/Preprocess/DistributedSurfaceValidation.cpp
+    Source/Preprocess/DistributedRecords.cpp)
+target_include_directories(lbm3d_distributed_surface_validation_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_link_libraries(lbm3d_distributed_surface_validation_contract PRIVATE
+    AMReX::amrex_3d)
+target_compile_options(lbm3d_distributed_surface_validation_contract PRIVATE
+    -UNDEBUG)
+
 foreach (contract IN ITEMS
     lbm3d_surfel_geometry_contract
     lbm3d_surfel_generation_contract
@@ -158,6 +205,7 @@ foreach (contract IN ITEMS
     lbm3d_reflected_population_transport_contract
     lbm3d_reflected_transport_package_contract
     lbm3d_surfel_fluid_cells_contract
+    lbm3d_surface_triangle_index_contract
     lbm3d_surfel_closed_volume_contract)
     target_link_libraries(${contract} PRIVATE AMReX::amrex_3d OpenMP::OpenMP_CXX)
 endforeach ()

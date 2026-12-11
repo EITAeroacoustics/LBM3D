@@ -133,8 +133,8 @@ int main(int argc, char* argv[]) {
     layouts.reserve(level_count);
     covered_regions.reserve(level_count - 1);
     for (int level = 0; level < level_count; ++level) {
-      lbm3d::GridLayout layout{lbm3d::LevelBoxes(package, level),
-                               lbm3d::SelectLevelMapping(package, level)};
+      auto const& boxes = lbm3d::LevelBoxes(package, level);
+      lbm3d::GridLayout layout{boxes, amrex::DistributionMapping(boxes)};
       auto field = std::make_shared<amrex::MultiFab>(
           layout.boxes, layout.mapping, 4, 0,
           amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));

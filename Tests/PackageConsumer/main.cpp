@@ -3,6 +3,7 @@
 #include <Driver.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
+#include <PhysicalStateDiagnostics.H>
 
 #include <cmath>
 #include <utility>
@@ -36,6 +37,15 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         driver.Solver().Step() == 2,
         "Installed solver must complete both AA parities.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        lbm3d::CheckPhysicalState(driver.Solver()).Valid(),
+        "Installed solver physical-state check must accept a rest state.");
+    auto const metrics = lbm3d::ReducePhysicalStateMetrics(driver.Solver());
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        metrics.Valid() && metrics.valid_cells == domain.numPts() &&
+            std::abs(metrics.mean_rho - 1.0) < 1.e-12 &&
+            std::abs(metrics.mean_kinetic) < 1.e-12,
+        "Installed solver metrics must describe the physical rest state.");
   }
   amrex::Finalize();
 }

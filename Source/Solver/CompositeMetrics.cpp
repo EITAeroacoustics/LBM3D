@@ -1,7 +1,9 @@
 #include "CompositeMetrics.H"
 #include "CompositeMetricsPlan.H"
 #include "CoveredCellPlan.H"
+#include "PhysicalStateDiagnosticsPlan.H"
 
+#include <FixedHierarchyDriver.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 
@@ -13,10 +15,21 @@
 #include <mpi.h>
 
 #include <memory>
+#include <utility>
 
 namespace lbm3d {
 
 namespace {
+
+std::vector<LBM3D const*>
+HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
+  std::vector<LBM3D const*> levels;
+  levels.reserve(hierarchy.LevelCount());
+  for (int level = 0; level < hierarchy.LevelCount(); ++level) {
+    levels.push_back(&hierarchy.Level(level));
+  }
+  return levels;
+}
 
 template <typename IsCovered>
 std::array<amrex::Real, 5> ReduceMoments(LBM3D const& solver,
@@ -87,23 +100,57 @@ CompositeMoments detail::ComputeCompositeMoments(
   return {totals[0], {totals[1], totals[2], totals[3]}, totals[4]};
 }
 
+struct CompositeStateSampler::Impl {
+  explicit Impl(std::vector<LBM3D const*> input_levels,
+                std::vector<amrex::BoxArray> const& covered_regions)
+      : levels(std::move(input_levels)) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        levels.size() >= 2 && levels.size() == covered_regions.size() + 1,
+        "Composite metrics require one covered region per parent level.");
+    owned_plans.reserve(covered_regions.size());
+    plans.reserve(levels.size());
+    for (std::size_t level = 0; level < covered_regions.size(); ++level) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          levels[level] != nullptr, "Composite diagnostics have a null level.");
+      owned_plans.push_back(std::make_unique<CoveredCellPlan>(
+          levels[level]->DistributionState(), covered_regions[level]));
+      plans.push_back(owned_plans.back().get());
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        levels.back() != nullptr, "Composite diagnostics have a null level.");
+    plans.push_back(nullptr);
+  }
+
+  std::vector<LBM3D const*> levels;
+  std::vector<std::unique_ptr<CoveredCellPlan>> owned_plans;
+  std::vector<CoveredCellPlan const*> plans;
+};
+
+CompositeStateSampler::CompositeStateSampler(
+    FixedHierarchyDriver const& hierarchy)
+    : CompositeStateSampler(HierarchyLevels(hierarchy),
+                            hierarchy.CoveredRegions()) {}
+
+CompositeStateSampler::CompositeStateSampler(
+    std::vector<LBM3D const*> levels,
+    std::vector<amrex::BoxArray> const& covered_regions)
+    : m_impl(std::make_unique<Impl>(std::move(levels), covered_regions)) {}
+
+CompositeStateSampler::~CompositeStateSampler() = default;
+
+CompositeMoments CompositeStateSampler::Moments() const {
+  return detail::ComputeCompositeMoments(m_impl->levels, m_impl->plans);
+}
+
+PhysicalStateCheck CompositeStateSampler::CheckState() const {
+  return detail::CheckPhysicalStates(m_impl->levels, m_impl->plans);
+}
+
 CompositeMoments
 ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
                         std::vector<amrex::BoxArray> const& covered_regions) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      levels.size() >= 2 && levels.size() == covered_regions.size() + 1,
-      "Composite metrics require one covered region per parent level.");
-  std::vector<std::unique_ptr<CoveredCellPlan>> owned_plans;
-  std::vector<CoveredCellPlan const*> plans;
-  owned_plans.reserve(covered_regions.size());
-  plans.reserve(levels.size());
-  for (std::size_t level = 0; level < covered_regions.size(); ++level) {
-    owned_plans.push_back(std::make_unique<CoveredCellPlan>(
-        levels[level]->DistributionState(), covered_regions[level]));
-    plans.push_back(owned_plans.back().get());
-  }
-  plans.push_back(nullptr);
-  return detail::ComputeCompositeMoments(levels, plans);
+  CompositeStateSampler sampler(levels, covered_regions);
+  return sampler.Moments();
 }
 
 } // namespace lbm3d

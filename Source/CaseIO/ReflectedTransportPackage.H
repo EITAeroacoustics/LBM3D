@@ -4,6 +4,22 @@
 #include <ReflectedTransportData.H>
 
 #include <string>
+#include <vector>
+
+namespace amrex {
+class DistributionMapping;
+}
+
+namespace lbm3d {
+
+struct LoadedCasePackage;
+
+std::vector<case_io::ReflectedTransportBoxData>
+ReadRefinedTransportBoxes(std::string const& directory,
+                          LoadedCasePackage const& package,
+                          amrex::DistributionMapping const& finest_mapping);
+
+} // namespace lbm3d
 
 namespace lbm3d::case_io {
 

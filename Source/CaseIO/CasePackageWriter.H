@@ -1,7 +1,9 @@
 #ifndef LBM3D_CASE_PACKAGE_WRITER_H_
 #define LBM3D_CASE_PACKAGE_WRITER_H_
 
-#include <CaseData.H>
+#include <BodyForce.H>
+#include <BoundaryConditions.H>
+#include <RefinedLevelInput.H>
 #include <SurfelData.H>
 #include <SpongeData.H>
 
@@ -17,24 +19,15 @@
 namespace lbm3d {
 
 // Write four FP64 macro components (rho, ux, uy, uz) in VisMF after validating
-// the complete field. Grid boxes are fixed; MPI ownership may change at read
-// time.
+// the complete field. Grid boxes are fixed; MPI ownership is chosen at read
+// time for the solver's current resources.
 void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::MultiFab const& macro_field,
                       BoundaryConditions const& boundary,
                       BodyForce const& uniform_body_force,
                       amrex::IntVect const& blocking_factor,
-                      amrex::IntVect const& max_grid_size, bool save_mapping,
+                      amrex::IntVect const& max_grid_size,
                       SpongeDefinition const& sponge = {});
-
-// V10 children fill coarse_region; Surfel children may be sparse and
-// coarse_region is their bounding box. Each four-component field is written
-// and released before the next level is allocated.
-struct RefinedLevelInput {
-  amrex::Box coarse_region;
-  amrex::BoxArray boxes;
-  amrex::DistributionMapping mapping;
-};
 
 using InitialMacroFill =
     std::function<void(int, amrex::MultiFab&, amrex::Geometry const&)>;
@@ -52,7 +45,7 @@ void WriteRefinedCasePackage(
     std::vector<RefinedLevelInput> const& refined_levels,
     InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, amrex::IntVect const& blocking_factor,
-    amrex::IntVect const& max_grid_size, bool save_mapping,
+    amrex::IntVect const& max_grid_size,
     RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
     RefinedTransportWrite const& write_transport = {},
     unsigned surfel_write_threads = 1, SpongeDefinition const& sponge = {});

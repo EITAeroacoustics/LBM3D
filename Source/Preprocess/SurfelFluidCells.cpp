@@ -22,7 +22,6 @@ struct Plane {
   Point3 normal;
   double offset;
   double tolerance;
-  double length;
 };
 
 std::vector<Plane>
@@ -43,58 +42,9 @@ SurfacePlanes(std::vector<SurfaceTriangle const*> const& surface,
       throw std::invalid_argument(
           "Convex surface contains a degenerate triangle.");
     }
-    planes.push_back({normal, Dot(normal, a), tolerance * length, length});
+    planes.push_back({normal, Dot(normal, a), tolerance * length});
   }
   return planes;
-}
-
-double InteriorRadiusSquared(Point3 const& center, Point3 const& surface_lower,
-                             Point3 const& surface_upper,
-                             std::vector<Plane> const& planes) {
-  double clearance = std::numeric_limits<double>::max();
-  double coordinate_scale = 1.0;
-  for (int d = 0; d < 3; ++d) {
-    coordinate_scale =
-        std::max({coordinate_scale, std::abs(center[d]),
-                  std::abs(surface_lower[d]), std::abs(surface_upper[d])});
-  }
-  for (Plane const& plane : planes) {
-    double const distance =
-        (plane.offset - Dot(plane.normal, center) - plane.tolerance) /
-        plane.length;
-    clearance = std::min(clearance, distance);
-  }
-  // Stay well away from every face so rounding cannot change a cut cell.
-  double const guard = surface_radius_guard_ulps *
-                       std::numeric_limits<double>::epsilon() *
-                       coordinate_scale;
-  double const radius = interior_radius_retention * (clearance - guard);
-  return std::isfinite(radius) && radius > 0.0 ? radius * radius : 0.0;
-}
-
-bool ClearlyInside(VoxelBox const& voxel, Point3 const& center,
-                   double radius_squared) {
-  if (radius_squared <= 0.0) {
-    return false;
-  }
-  double farthest_squared = 0.0;
-  for (int d = 0; d < 3; ++d) {
-    double const distance = std::max(std::abs(voxel.lower[d] - center[d]),
-                                     std::abs(voxel.upper[d] - center[d]));
-    farthest_squared += distance * distance;
-  }
-  return farthest_squared < radius_squared;
-}
-
-bool ClearlyOutside(VoxelBox const& voxel, Point3 const& center,
-                    double radius_squared) {
-  double nearest_squared = 0.0;
-  for (int d = 0; d < 3; ++d) {
-    double const distance =
-        std::max({voxel.lower[d] - center[d], center[d] - voxel.upper[d], 0.0});
-    nearest_squared += distance * distance;
-  }
-  return nearest_squared > radius_squared;
 }
 
 enum class VoxelLocation { Outside, Inside, Intersected };
@@ -123,90 +73,34 @@ VoxelLocation LocateVoxel(VoxelBox const& voxel,
 struct PreparedConvexSurface::Data {
   Point3 surface_lower{};
   Point3 surface_upper{};
-  Point3 center{};
   Point3 cell_size{};
-  double outer_radius_squared = 0.0;
-  double interior_radius_squared = 0.0;
   double cell_volume = 0.0;
   SurfelTolerances tolerances;
   std::vector<Plane> planes;
-  std::vector<Triangle> triangles;
+  std::vector<SurfaceTriangle const*> ordered_triangles;
 };
 
 PreparedConvexSurface::PreparedConvexSurface(
-    std::vector<SurfaceTriangle> const& surface, Point3 const& cell_size,
+    std::vector<SurfaceTriangle> const& local_planes,
+    SurfaceBounds const& global_bounds, Point3 const& cell_size,
     SurfelTolerances const& tolerances) {
-  if (surface.empty()) {
-    return;
-  }
   auto prepared = std::make_unique<Data>();
+  prepared->surface_lower = global_bounds.lower;
+  prepared->surface_upper = global_bounds.upper;
   prepared->cell_size = cell_size;
   prepared->tolerances = tolerances;
-  std::vector<SurfaceTriangle const*> ordered_surface;
-  ordered_surface.reserve(surface.size());
-  for (SurfaceTriangle const& triangle : surface) {
-    ordered_surface.push_back(&triangle);
+  prepared->cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
+  prepared->ordered_triangles.reserve(local_planes.size());
+  for (SurfaceTriangle const& triangle : local_planes) {
+    prepared->ordered_triangles.push_back(&triangle);
   }
-  std::sort(ordered_surface.begin(), ordered_surface.end(),
+  std::sort(prepared->ordered_triangles.begin(),
+            prepared->ordered_triangles.end(),
             [](SurfaceTriangle const* a, SurfaceTriangle const* b) {
               return a->id < b->id;
             });
-  Point3 surface_lower = ordered_surface.front()->geometry.vertices.front();
-  Point3 surface_upper = surface_lower;
-  for (SurfaceTriangle const* face : ordered_surface) {
-    for (Point3 const& vertex : face->geometry.vertices) {
-      for (int d = 0; d < 3; ++d) {
-        surface_lower[d] = std::min(surface_lower[d], vertex[d]);
-        surface_upper[d] = std::max(surface_upper[d], vertex[d]);
-      }
-    }
-  }
-  prepared->surface_lower = surface_lower;
-  prepared->surface_upper = surface_upper;
-  Point3 const anchor = ordered_surface.front()->geometry.vertices.front();
-  // The vertex mean is a convex combination and lies inside a convex solid.
-  Point3 center_offset{};
-  double vertex_count = 0.0;
-  for (SurfaceTriangle const* face : ordered_surface) {
-    for (Point3 const& vertex : face->geometry.vertices) {
-      vertex_count += 1.0;
-      for (int d = 0; d < 3; ++d) {
-        double const offset = vertex[d] - anchor[d];
-        center_offset[d] += (offset - center_offset[d]) / vertex_count;
-      }
-    }
-  }
-  Point3 center = anchor;
-  for (int d = 0; d < 3; ++d) {
-    center[d] += center_offset[d];
-  }
-  prepared->center = center;
-  double outer_radius_squared = 0.0;
-  double coordinate_scale = 1.0;
-  for (SurfaceTriangle const* face : ordered_surface) {
-    for (Point3 const& vertex : face->geometry.vertices) {
-      double distance_squared = 0.0;
-      for (int d = 0; d < 3; ++d) {
-        double const distance = vertex[d] - center[d];
-        distance_squared += distance * distance;
-        coordinate_scale = std::max(coordinate_scale, std::abs(vertex[d]));
-      }
-      outer_radius_squared = std::max(outer_radius_squared, distance_squared);
-    }
-  }
-  double const outer_radius = std::sqrt(outer_radius_squared) +
-                              surface_radius_guard_ulps *
-                                  std::numeric_limits<double>::epsilon() *
-                                  coordinate_scale;
-  prepared->outer_radius_squared = outer_radius * outer_radius;
-  prepared->planes = SurfacePlanes(ordered_surface, cell_size, tolerances);
-  prepared->interior_radius_squared = InteriorRadiusSquared(
-      center, surface_lower, surface_upper, prepared->planes);
-  prepared->triangles.reserve(ordered_surface.size());
-  for (SurfaceTriangle const* face : ordered_surface) {
-    prepared->triangles.push_back(face->geometry);
-  }
-  prepared->cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
+  prepared->planes =
+      SurfacePlanes(prepared->ordered_triangles, cell_size, tolerances);
   m_data = std::move(prepared);
 }
 
@@ -214,9 +108,6 @@ PreparedConvexSurface::~PreparedConvexSurface() = default;
 
 std::vector<FluidCell>
 PreparedConvexSurface::BuildCells(CellRegion const& region) const {
-  if (!m_data) {
-    return {};
-  }
   Data const& prepared = *m_data;
   if (region.cell_size != prepared.cell_size) {
     throw std::invalid_argument(
@@ -248,14 +139,7 @@ PreparedConvexSurface::BuildCells(CellRegion const& region) const {
               region.domain_lower[d] + index[d] * region.cell_size[d];
           voxel.upper[d] = voxel.lower[d] + region.cell_size[d];
         }
-        VoxelLocation const location =
-            ClearlyInside(voxel, prepared.center,
-                          prepared.interior_radius_squared)
-                ? VoxelLocation::Inside
-            : ClearlyOutside(voxel, prepared.center,
-                             prepared.outer_radius_squared)
-                ? VoxelLocation::Outside
-                : LocateVoxel(voxel, prepared.planes);
+        VoxelLocation const location = LocateVoxel(voxel, prepared.planes);
         if (location == VoxelLocation::Outside) {
           continue;
         }
@@ -264,7 +148,7 @@ PreparedConvexSurface::BuildCells(CellRegion const& region) const {
           continue;
         }
         VolumeMoment const fluid =
-            ConvexFluidVoxelMoment(prepared.triangles, voxel);
+            ConvexFluidVoxelMoment(prepared.ordered_triangles, voxel);
         if (fluid.volume >
             prepared.cell_volume *
                 (1.0 + fluid_volume_guard_ulps *

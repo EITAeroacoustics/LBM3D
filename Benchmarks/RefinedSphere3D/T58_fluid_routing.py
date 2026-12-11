@@ -9,6 +9,8 @@ import tempfile
 from itertools import product
 from pathlib import Path
 
+from sphere_test_common import write_sphere_stl
+
 
 def write_layout(path: Path) -> None:
     regions = ((0, 16), (16, 32), (48, 64), (112, 128))
@@ -34,12 +36,32 @@ def write_inputs(
     path: Path,
     layout: Path,
     package: Path,
+    stl_file: Path,
     *,
     radius: float = 0.75,
     center: tuple[float, float, float] = (16, 16, 16),
     max_grid_size: int = 16,
     blocking_factor: int = 8,
+    uniform: bool = False,
 ) -> None:
+    case_lines = [
+        f"case.kind = {'uniform' if uniform else 'sphere_static'}",
+        f"surface.stl_file = {stl_file}",
+    ]
+    if uniform:
+        case_lines.extend(["case.boundary_x = inlet_outlet", "case.ux = 0.02"])
+    else:
+        case_lines.extend(
+            [
+                f"sphere.radius = {radius}",
+                "sphere.subdivisions = 2",
+                f"sphere.center_x = {center[0]}",
+                f"sphere.center_y = {center[1]}",
+                f"sphere.center_z = {center[2]}",
+                "sphere.ux = 0.02",
+                "sphere.inlet_outlet = 1",
+            ]
+        )
     path.write_text(
         "geometry.prob_lo = 0 0 0\n"
         "geometry.prob_hi = 32 32 32\n"
@@ -50,16 +72,10 @@ def write_inputs(
         f"amr.max_grid_size = {max_grid_size}\n"
         "refinement.n_levels = 4\n"
         f"refinement.layout_file = {layout}\n"
-        "case.kind = sphere_static\n"
-        f"sphere.radius = {radius}\n"
-        "sphere.subdivisions = 2\n"
-        f"sphere.center_x = {center[0]}\n"
-        f"sphere.center_y = {center[1]}\n"
-        f"sphere.center_z = {center[2]}\n"
-        "sphere.ux = 0.02\n"
-        "sphere.inlet_outlet = 1\n"
-        f"package.path = {package}\n"
-        "amrex.the_arena_init_size = 0\n"
+        + "\n".join(case_lines)
+        + "\n"
+        + f"package.path = {package}\n"
+        + "amrex.the_arena_init_size = 0\n"
     )
 
 
@@ -81,6 +97,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument("--uniform-only", action="store_true")
     args = parser.parse_args()
     preprocess = args.preprocess.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="lbm3d-fluid-routing-") as temp:
@@ -91,6 +108,10 @@ def main() -> None:
         ):
             layout = root / f"{label}-layout.txt"
             layout_writer(layout)
+            stl_file = root / f"{label}.stl"
+            write_sphere_stl(
+                stl_file, (16, 16, 16), 0.75, 2, binary=label == "multi-box"
+            )
             reference = None
             for ranks in rank_counts:
                 package = root / f"{label}-package-{ranks}"
@@ -99,8 +120,10 @@ def main() -> None:
                     inputs,
                     layout,
                     package,
+                    stl_file,
                     max_grid_size=max_grid_size,
                     blocking_factor=blocking_factor,
+                    uniform=args.uniform_only,
                 )
                 command = [
                     args.mpirun,
@@ -140,10 +163,45 @@ def main() -> None:
                     r"PREPROCESS reflected transport rank-max seconds: fluid=([^ ]+)",
                     result.stdout,
                 )
+                routed = re.findall(
+                    r"STL facets total=(\d+) max-rank-routed=(\d+)",
+                    result.stdout,
+                )
+                if len(routed) != 1:
+                    raise RuntimeError(f"Missing STL routing count for {label}")
                 print(
                     f"layout={label} ranks={ranks} static_files={len(records)} "
-                    f"fluid_seconds={times[-1] if times else 'unreported'}"
+                    f"fluid_seconds={times[-1] if times else 'unreported'} "
+                    f"facets={routed[0][0]} max_routed={routed[0][1]}"
                 )
+            if args.uniform_only:
+                continue
+            uniform_package = root / f"{label}-uniform-package"
+            uniform_inputs = root / f"{label}-uniform-inputs"
+            write_inputs(
+                uniform_inputs,
+                layout,
+                uniform_package,
+                stl_file,
+                max_grid_size=max_grid_size,
+                blocking_factor=blocking_factor,
+                uniform=True,
+            )
+            result = subprocess.run(
+                [args.mpirun, "-np", "1", str(preprocess), str(uniform_inputs)],
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+            )
+            if result.returncode:
+                raise RuntimeError(
+                    f"Uniform STL preprocessing failed for {label}:\n"
+                    f"{result.stdout}\n{result.stderr}"
+                )
+            if static_records(uniform_package) != reference:
+                raise RuntimeError(f"Uniform STL static records differ for {label}")
+            print(f"layout={label} uniform-stl static_files={len(reference)}")
 
 
 if __name__ == "__main__":

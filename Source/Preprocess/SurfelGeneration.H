@@ -22,32 +22,7 @@ struct SurfelRecord {
   ClippedSurfel geometry;
 };
 
-struct SurfaceBounds {
-  Point3 lower;
-  Point3 upper;
-};
-
-// Require a finite, nondegenerate, consistently outward-oriented closed mesh.
-void ValidateClosedSurface(std::vector<SurfaceTriangle> const& triangles);
-
-// The physical surface is built and validated once per preprocessing rank.
-// Refinement levels reuse it while generating their own cell-scale records.
-class ClosedSurface {
-public:
-  explicit ClosedSurface(std::vector<SurfaceTriangle> triangles);
-
-  std::vector<SurfaceTriangle> const& Triangles() const { return m_triangles; }
-  SurfaceBounds const& Bounds() const { return m_bounds; }
-
-private:
-  std::vector<SurfaceTriangle> m_triangles;
-  SurfaceBounds m_bounds;
-};
-
-// Cheap conservative cull for blocks before clipping any triangles. The
-// surface must already have passed ValidateClosedSurface.
-SurfaceBounds
-ComputeSurfaceBounds(std::vector<SurfaceTriangle> const& triangles);
+// Cheap conservative cull for blocks before clipping any triangles.
 bool SurfaceMayOverlapRegion(SurfaceBounds const& bounds,
                              CellRegion const& region);
 
@@ -55,6 +30,10 @@ bool SurfaceMayOverlapRegion(SurfaceBounds const& bounds,
 // (triangle_id, cell) identifies a surfel regardless of MPI rank mapping.
 std::vector<SurfelRecord>
 BuildLocalSurfels(std::vector<SurfaceTriangle> const& triangles,
+                  CellRegion const& region,
+                  SurfelTolerances const& tolerances = {});
+std::vector<SurfelRecord>
+BuildLocalSurfels(std::vector<SurfaceTriangle const*> const& triangles,
                   CellRegion const& region,
                   SurfelTolerances const& tolerances = {});
 

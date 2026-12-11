@@ -74,7 +74,7 @@ private:
   amrex::iMultiFab m_restrict_shell_mask;
   amrex::Gpu::DeviceVector<int> m_restrict_parent_local_index;
   int m_coarse_step_before = -1;
-  bool m_coarse_completed_odd = false;
+  bool m_coarse_state_after_even_step = false;
   bool m_coarse_snapshot_saved = false;
   bool m_half_step_saved = false;
   bool m_full_step_saved = false;

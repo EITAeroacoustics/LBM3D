@@ -224,7 +224,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
                 or content[
                     start + len("LBM_TIMING_START step=10\n") : match.start()
                 ].strip()
-                or "CASE PACKAGE mapping=remapped" not in content
+                or "CASE PACKAGE mapping=automatic" not in content
                 or "CASE PACKAGE completed step=60" not in content
                 or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
             ):

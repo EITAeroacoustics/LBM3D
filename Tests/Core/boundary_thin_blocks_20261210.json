@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-10",
+  "change": "Allow one-cell-thick y/z far-field FABs and validate the three-cell open-domain minimum at preprocessing, package reading, and direct core construction.",
+  "reproducer": {
+    "domain_cells": [
+      4,
+      4,
+      4
+    ],
+    "max_grid_size": 1,
+    "blocking_factor": 1,
+    "boundary": [
+      "periodic",
+      "far_field",
+      "symmetry"
+    ],
+    "before": "OpenBoundary FAB thickness assertion on a y far-field face with one-cell-thick FABs",
+    "after": "0/1/2/10 steps across 1/2/4 ranks passed"
+  },
+  "T19": {
+    "status": "passed",
+    "runs": 60,
+    "new_thin_box_runs": 12,
+    "prior_48_field_hashes_equal": true,
+    "max_uniform_error": 2.209563088051425e-10,
+    "raw_result_sha256": "dd7486253d1627b13cf7e8470a7a5044b5a2f0a5e4bc4c3bb53ecf559e8b8606"
+  },
+  "T24": {
+    "status": "passed",
+    "runs": 43,
+    "prior_43_field_hashes_equal": true,
+    "includes_12000_step_1_and_4_rank": true,
+    "raw_result_sha256": "8b39adc7f40b5d9f95662b71387164290a19f4954ced8c4a1a93d2a39965c3b2",
+    "undersized_x_cells_rejected_by_preprocess": [
+      1,
+      2
+    ]
+  },
+  "raw_results_directory": "/Users/hanbo/.local/share/lbm3d-handoff/boundary_thin_blocks_20261210",
+  "limits": "These structural and bitwise checks do not establish physical accuracy or performance.",
+  "T10": {
+    "status": "passed",
+    "cases": 30,
+    "undersized_open_domain_rejected": true,
+    "raw_result_sha256": "428417657a001ae412ac2f928a2a9f1d45b3eb99dc6c3c8885d8f6d13b658d94"
+  },
+  "T15": {
+    "status": "passed",
+    "runs": 9,
+    "negative_cases": 10,
+    "field_hashes_equal_to_prior": true,
+    "raw_result_sha256": "99f6a819f210e9f61ddc5f9f7c8f739610f6767dbcdefe9ea81af0a3d4d1c586"
+  },
+  "T61_far_field": {
+    "status": "passed",
+    "runs": 12,
+    "field_hashes_equal_to_prior": true,
+    "raw_result_sha256": "98cae2fb5b92159e91986abf9c40053ee4132bc8b69c9529d69a35f4c7b0fece"
+  },
+  "legacy_invalid_package_read": {
+    "status": "rejected",
+    "reason": "open boundary axis has only two cells",
+    "log_sha256": "95ea8d111a2e4a6d47741d266d3db0d14d76bcf2814d26772a686986ff2f3f5b"
+  }
+}

@@ -1,4 +1,4 @@
-"""Check y/z open-side AA rank invariance with small V15 or V17 sphere packages."""
+"""Check y/z far-field or symmetry AA rank invariance in refined sphere packages."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from sphere_test_common import write_sphere_stl
 
 
 HERE = Path(__file__).resolve().parent
@@ -21,8 +23,11 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--gpu-devices", default="0,1,2,3")
     parser.add_argument("--sparse-sponge", action="store_true")
+    parser.add_argument("--side-symmetry", action="store_true")
     parser.add_argument("--solver", type=Path)
     args = parser.parse_args()
+    if args.side_symmetry and args.sparse_sponge:
+        parser.error("--side-symmetry cannot be combined with --sparse-sponge")
     preprocess = args.preprocess.resolve(strict=True)
     contract = args.contract.resolve(strict=True)
     solver = args.solver.resolve(strict=True) if args.solver else None
@@ -31,6 +36,8 @@ def main() -> None:
     shutil.copyfile(LAYOUT, layout)
     package = args.output / "package"
     inputs = args.output / "inputs"
+    stl_file = args.output / "sphere.stl"
+    write_sphere_stl(stl_file, (16.0, 16.0, 16.0), 0.75, 2)
     sponge_input = (
         "sponge.x_min.thickness_cells = 4\n"
         "sponge.x_min.maximum_strength = 0.15\n"
@@ -38,6 +45,11 @@ def main() -> None:
         "sponge.y_min.maximum_strength = 0.20\n"
         if args.sparse_sponge
         else ""
+    )
+    side_input = (
+        "sphere.side_symmetry = 1\n"
+        if args.side_symmetry
+        else "sphere.side_far_field = 1\n"
     )
     inputs.write_text(
         "geometry.prob_lo = 0 0 0\n"
@@ -50,6 +62,7 @@ def main() -> None:
         "refinement.n_levels = 4\n"
         f"refinement.layout_file = {layout}\n"
         "case.kind = sphere_static\n"
+        f"surface.stl_file = {stl_file}\n"
         "sphere.radius = 0.75\n"
         "sphere.subdivisions = 2\n"
         "sphere.center_x = 16\n"
@@ -57,9 +70,8 @@ def main() -> None:
         "sphere.center_z = 16\n"
         "sphere.ux = 0.02\n"
         "sphere.inlet_outlet = 1\n"
-        "sphere.side_far_field = 1\n"
+        f"{side_input}"
         f"{sponge_input}"
-        "package.reflected_transport = 1\n"
         f"package.path = {package}\n"
         "amrex.the_arena_init_size = 0\n"
     )
@@ -75,12 +87,41 @@ def main() -> None:
             stderr=subprocess.STDOUT,
             check=True,
         )
-    version = "LBM3D_CASE_V17" if args.sparse_sponge else "LBM3D_CASE_V15"
+    version = (
+        "LBM3D_CASE_V13"
+        if args.side_symmetry
+        else ("LBM3D_CASE_V17" if args.sparse_sponge else "LBM3D_CASE_V15")
+    )
     if (package / "Complete").read_text().strip() != version:
         raise ValueError(f"Open-side sphere package must use {version}")
     header = (package / "Header").read_text().splitlines()
-    if header[2].split() != ["2", "3", "4", "4", "4", "4"]:
+    side_code = "5" if args.side_symmetry else "4"
+    if header[2].split() != ["2", "3", side_code, side_code, side_code, side_code]:
         raise ValueError("Sphere boundary record differs from requested faces")
+    if not args.side_symmetry and not args.sparse_sponge:
+        invalid_inputs = args.output / "invalid_far_field_inputs"
+        invalid_inputs.write_text(
+            inputs.read_text()
+            .replace("geometry.is_periodic = 0 0 0", "geometry.is_periodic = 1 0 0")
+            .replace("sphere.inlet_outlet = 1", "sphere.inlet_outlet = 0")
+            .replace(
+                f"package.path = {package}",
+                f"sphere.outlet_density = -1\npackage.path = {args.output / 'invalid_far_field_package'}",
+            )
+        )
+        rejected = subprocess.run(
+            [str(preprocess), str(invalid_inputs)],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if (
+            rejected.returncode == 0
+            or "Open-boundary reference velocity and density"
+            not in (rejected.stdout + rejected.stderr)
+        ):
+            raise ValueError("Periodic-x refined far-field accepted invalid density")
+        print("Periodic-x refined far-field rejected invalid density", flush=True)
     if args.sparse_sponge:
         overlapping = args.output / "overlapping_sponge_inputs"
         overlapping.write_text(
@@ -133,10 +174,11 @@ def main() -> None:
             after = "((0,0,0) (15,31,31) (0,0,0)) 0 0"
             expected = "V17 sponge must stay one level-0 cell outside"
         else:
-            before, after = "\n2 2\n", "\n16 2\n"
-            expected = "First refined patch must stay outside both level-0"
+            before = "((8,8,8) (23,23,23) (0,0,0))"
+            after = "((1,8,8) (23,23,23) (0,0,0))"
+            expected = "stay two cells inside its parent patch"
         if header.count(before) != 1:
-            raise ValueError("Unexpected sponge fixture in case Header")
+            raise ValueError("Unexpected refinement fixture in case Header")
         (invalid / "Header").write_text(header.replace(before, after, 1))
         rejected = subprocess.run(
             [
@@ -155,8 +197,8 @@ def main() -> None:
         if rejected.returncode == 0 or expected not in (
             rejected.stdout + rejected.stderr
         ):
-            raise ValueError("Case reader did not reject sponge-patch overlap")
-        print("Case reader rejected sponge-patch overlap", flush=True)
+            raise ValueError("Case reader did not reject invalid first patch")
+        print("Case reader rejected invalid first patch", flush=True)
     subprocess.run(
         [
             sys.executable,

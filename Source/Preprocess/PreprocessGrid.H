@@ -1,14 +1,12 @@
 #ifndef LBM3D_PREPROCESS_GRID_H_
 #define LBM3D_PREPROCESS_GRID_H_
 
+#include <RefinedLevelInput.H>
+
 #include <AMReX_AmrMesh.H>
 
 #include <string>
 #include <vector>
-
-namespace lbm3d {
-struct RefinedLevelInput;
-} // namespace lbm3d
 
 namespace lbm3d::preprocess {
 

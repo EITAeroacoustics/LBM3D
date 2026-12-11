@@ -1,17 +1,21 @@
 #include "RunSinglePackage.H"
 
+#include "CaseMapping.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
+#include "SurfelSurfaceDensity.H"
 
 #include <CasePackage.H>
 #include <Driver.H>
 
+#include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
 #include <functional>
 #include <iomanip>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -22,10 +26,16 @@ void RunSinglePackage(std::string const& directory,
   GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
   auto geometry = CaseGeometry(package);
   auto const parameters = ReadSolverParameters();
+  // Probe diagnostics retain solver-state references during a run.
+  std::optional<Driver> driver_storage;
   RunDiagnostics diagnostics(geometry);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      ReadSurfelSurfaceDensityPath().empty(),
+      "lbm3d.surfel_density_path requires a refined Surfel case package.");
   auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
-  diagnostics.ValidateTimingRun(parameters, 0);
-  Driver driver(parameters, std::move(definition), geometry, std::move(layout));
+  diagnostics.ValidateTimingRun(parameters);
+  Driver& driver = driver_storage.emplace(parameters, std::move(definition),
+                                          geometry, std::move(layout));
   amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
                  << " version=" << package.version << " units=" << package.units
                  << " ranks=" << amrex::ParallelDescriptor::NProcs()
@@ -67,7 +77,9 @@ void RunSinglePackage(std::string const& directory,
   if (diagnostics.ObservesSteps()) {
     observe_step = [&](LBM3D const& solver) { diagnostics.AfterStep(solver); };
   }
-  driver.Run(observe_step);
+  driver.Run(observe_step, nullptr, [&](LBM3D const& initialized) {
+    diagnostics.ConfigureProbeSeries({&initialized});
+  });
   auto const& solver = driver.Solver();
   diagnostics.Finish(solver);
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';

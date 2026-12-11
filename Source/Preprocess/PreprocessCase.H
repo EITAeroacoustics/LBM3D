@@ -1,16 +1,12 @@
 #ifndef LBM3D_PREPROCESS_CASE_H_
 #define LBM3D_PREPROCESS_CASE_H_
 
-#include <CaseData.H>
+#include <BodyForce.H>
+#include <BoundaryConditions.H>
 
-#include "SurfelTypes.H"
-
+#include <cstdint>
 #include <functional>
-#include <vector>
-
-namespace amrex {
-class Geometry;
-}
+#include <optional>
 
 namespace lbm3d {
 
@@ -18,11 +14,8 @@ class InitialMacroWriter;
 
 struct PreprocessCase {
   std::function<void(InitialMacroWriter&)> initial_condition;
-  // Each rank constructs one physical surface using the level-0 geometry.
-  // The same surface is used by every refinement level on that rank.
-  std::function<std::vector<preprocess::SurfaceTriangle>(
-      amrex::Geometry const&)>
-      surface_triangles;
+  bool requires_stl_surface = false;
+  std::optional<std::uint64_t> expected_stl_triangle_count;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;
 };

@@ -75,6 +75,9 @@ def write_case(
     write_layout(layout_path, levels)
     level_cells = layout_counts(layout_path)
     source = input_text(package_path, layout_path, 5)
+    from sphere_test_common import write_sphere_stl
+
+    write_sphere_stl(output / "sphere.stl", tuple(map(float, center)), 6.0, 5)
     for name, value in (
         ("geometry.prob_lo", " ".join(map(str, prob_lo))),
         ("geometry.prob_hi", " ".join(map(str, prob_hi))),

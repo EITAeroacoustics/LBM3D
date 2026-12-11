@@ -1,9 +1,10 @@
 #include "CasePackageWriter.H"
-
 #include "CasePackagePrivate.H"
 #include "SurfelBoxWriter.H"
 #include "SpongePackageWriter.H"
 
+#include <BoundaryGridValidation.H>
+#include <FixedLevelGeometry.H>
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -12,12 +13,10 @@
 
 #include <mpi.h>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <string>
 #include <vector>
 
 using namespace amrex;
@@ -62,56 +61,54 @@ void ValidateInitialMacros(MultiFab const& macro_field) {
 
 } // namespace
 
-static void WriteCasePackageImpl(
-    std::string const& directory, Geometry const& geom,
-    MultiFab const& macro_field, BoundaryConditions const& boundary,
-    BodyForce const& uniform_body_force, IntVect const& blocking_factor,
-    IntVect const& max_grid_size, bool save_mapping,
-    SpongeDefinition const& sponge) {
+void WriteCasePackage(std::string const& directory, Geometry const& geom,
+                      MultiFab const& macro_field,
+                      BoundaryConditions const& boundary,
+                      BodyForce const& uniform_body_force,
+                      IntVect const& blocking_factor,
+                      IntVect const& max_grid_size,
+                      SpongeDefinition const& sponge) {
   bool const sparse_sponge = !sponge.regions.empty();
-  bool const open_boundary =
-      boundary.lo[0] == BoundaryCondition::VelocityInlet &&
-      boundary.hi[0] == BoundaryCondition::PressureOutlet;
-  bool const side_far_field = boundary.lo[1] == BoundaryCondition::FarField ||
-                              boundary.lo[2] == BoundaryCondition::FarField;
-  bool const has_open_boundary = open_boundary || side_far_field;
+  bool const open_x = boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+                      boundary.hi[0] == BoundaryCondition::DensityOutlet;
+  bool const has_side_far_field =
+      boundary.lo[1] == BoundaryCondition::FarField ||
+      boundary.lo[2] == BoundaryCondition::FarField;
+  bool const has_open_boundary = HasOpenBoundary(boundary);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryConfigurationValid(boundary),
+      "Single-level boundary axes must pair periodic, no-slip, symmetry or "
+      "y/z far-field faces; x may pair a velocity inlet with a density "
+      "outlet, whose side faces cannot be no-slip.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryDomainValid(boundary, geom.Domain()),
+      "The x inlet/outlet axis needs at least three cells; each y/z "
+      "far-field axis needs at least two distinct boundary cells.");
   for (int d = 0; d < 3; ++d) {
-    bool const periodic = boundary.lo[d] == BoundaryCondition::Periodic &&
-                          boundary.hi[d] == BoundaryCondition::Periodic;
-    bool const walls = boundary.lo[d] == BoundaryCondition::NoSlipWall &&
-                       boundary.hi[d] == BoundaryCondition::NoSlipWall;
-    bool const far_field = d > 0 &&
-                           boundary.lo[d] == BoundaryCondition::FarField &&
-                           boundary.hi[d] == BoundaryCondition::FarField;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic == geom.isPeriodic(d) &&
-            (periodic || walls || far_field || (d == 0 && open_boundary)) &&
-            (!open_boundary || d == 0 || periodic || far_field),
-        "Single-level boundary must pair periodic faces or no-slip walls, "
-        "or use x inlet/outlet with paired y/z far-field faces; "
-        "geometry.is_periodic must match.");
+        (boundary.lo[d] == BoundaryCondition::Periodic) == geom.isPeriodic(d),
+        "Single-level periodic boundary must match geometry.is_periodic.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(uniform_body_force.x) &&
-          std::isfinite(uniform_body_force.y) &&
-          std::isfinite(uniform_body_force.z) &&
-          (!has_open_boundary ||
-           (uniform_body_force.x == 0.0 && uniform_body_force.y == 0.0 &&
-            uniform_body_force.z == 0.0)),
+      BodyForceFinite(uniform_body_force) &&
+          (!has_open_boundary || BodyForceZero(uniform_body_force)),
       "Single-level body force must be finite; open boundaries require "
       "zero force.");
   if (has_open_boundary) {
-    ValidateOpenBoundaryParameters(boundary);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        OpenBoundaryValuesValid(boundary),
+        "Open-boundary reference velocity and density must be finite, "
+        "with |u|<0.3 and rho>0.");
   }
   char const* version = case_version_v4;
-  if (side_far_field) {
+  if (has_side_far_field) {
     version = case_version_v9;
-  } else if (open_boundary) {
+  } else if (open_x) {
     version = case_version_v7;
   }
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        open_boundary && SpongeDefinitionValid(sponge, geom.Domain()) &&
+        open_x && SpongeDefinitionValid(sponge, geom.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
         "Sponge regions require x inlet/outlet, valid level-0 boxes and "
         "strengths, and open boundary faces.");
@@ -126,26 +123,13 @@ static void WriteCasePackageImpl(
           base_boxes.minimalBox() == geom.Domain() &&
           base_boxes.numPts() == geom.Domain().numPts(),
       "Single-level case boxes must cover the complete geometry domain.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryLayoutValid(boundary, geom.Domain(), base_boxes),
+      "An x inlet/outlet face needs at least two cells along x in every "
+      "touching grid box; increase blocking_factor or max_grid_size.");
   ValidateInitialMacros(macro_field);
   SpongeLayout const sponge_layout =
       sparse_sponge ? BuildSpongeLayout(base_boxes, sponge) : SpongeLayout{};
-  int const ranks = ParallelDescriptor::NProcs();
-  std::vector<char> local_signature(signature_bytes, '\0');
-  std::vector<char> signatures;
-  if (save_mapping) {
-    std::string const signature = CurrentRankSignature();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        signature.size() < signature_bytes,
-        "Rank hardware signature exceeds package field size.");
-    std::copy(signature.begin(), signature.end(), local_signature.begin());
-    if (ParallelDescriptor::IOProcessor()) {
-      signatures.resize(static_cast<std::size_t>(ranks) * signature_bytes);
-    }
-    ParallelDescriptor::Gather(local_signature.data(), signature_bytes,
-                               signatures.data(), signature_bytes,
-                               ParallelDescriptor::IOProcessorNumber());
-  }
-
   if (ParallelDescriptor::IOProcessor()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::filesystem::create_directories(directory),
@@ -172,9 +156,10 @@ static void WriteCasePackageImpl(
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
     if (has_open_boundary) {
-      header << 0 << ' ' << boundary.inlet_velocity[0] << ' '
-             << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
-             << ' ' << boundary.outlet_density << '\n';
+      header << 0 << ' ' << boundary.reference_velocity[0] << ' '
+             << boundary.reference_velocity[1] << ' '
+             << boundary.reference_velocity[2] << ' '
+             << boundary.reference_density << '\n';
       if (version == case_version_v9 || version == case_version_v17) {
         // Reserved zero fields keep the existing V9/V17 Header layout.
         header << (sparse_sponge ? "0 0\n" : "0\n");
@@ -196,19 +181,8 @@ static void WriteCasePackageImpl(
     }
     header << '\n';
     macro_field.boxArray().writeOn(header);
-    header << '\n' << (save_mapping ? ranks : 0) << '\n';
-    if (save_mapping) {
-      for (int owner : macro_field.DistributionMap().ProcessorMap()) {
-        header << owner << ' ';
-      }
-      header << '\n';
-      for (int r = 0; r < ranks; ++r) {
-        header << std::quoted(std::string(signatures.data() +
-                                          static_cast<std::size_t>(r) *
-                                              signature_bytes))
-               << '\n';
-      }
-    }
+    // Reserved V4–V17 mapping slot: packages no longer bind boxes to ranks.
+    header << '\n' << 0 << '\n';
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
@@ -217,36 +191,24 @@ static void WriteCasePackageImpl(
   ParallelDescriptor::Barrier();
 }
 
-void WriteCasePackage(std::string const& directory, Geometry const& geom,
-                      MultiFab const& macro_field,
-                      BoundaryConditions const& boundary,
-                      BodyForce const& uniform_body_force,
-                      IntVect const& blocking_factor,
-                      IntVect const& max_grid_size, bool save_mapping,
-                      SpongeDefinition const& sponge) {
-  WriteCasePackageImpl(directory, geom, macro_field, boundary,
-                       uniform_body_force, blocking_factor, max_grid_size,
-                       save_mapping, sponge);
-}
-
 void WriteRefinedCasePackage(
     std::string const& directory, Geometry const& coarse_geometry,
     BoxArray const& coarse_boxes, DistributionMapping const& coarse_mapping,
     std::vector<RefinedLevelInput> const& refined_levels,
     InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
     BodyForce const& uniform_body_force, IntVect const& blocking_factor,
-    IntVect const& max_grid_size, bool save_mapping,
-    RefinedSurfelFill const& fill_surfels, bool sparse_layout,
-    RefinedTransportWrite const& write_transport, unsigned surfel_write_threads,
-    SpongeDefinition const& sponge) {
+    IntVect const& max_grid_size, RefinedSurfelFill const& fill_surfels,
+    bool sparse_layout, RefinedTransportWrite const& write_transport,
+    unsigned surfel_write_threads, SpongeDefinition const& sponge) {
   bool const sparse_sponge = !sponge.regions.empty();
   bool const has_surfels = static_cast<bool>(fill_surfels);
   bool const has_transport = static_cast<bool>(write_transport);
-  bool const side_far_field = boundary.lo[1] == BoundaryCondition::FarField ||
-                              boundary.lo[2] == BoundaryCondition::FarField;
+  bool const has_side_far_field =
+      boundary.lo[1] == BoundaryCondition::FarField ||
+      boundary.lo[2] == BoundaryCondition::FarField;
   char const* version = case_version_v10;
   if (has_surfels) {
-    version = side_far_field ? case_version_v15 : case_version_v13;
+    version = has_side_far_field ? case_version_v15 : case_version_v13;
   }
   if (sparse_sponge) {
     version = case_version_v17;
@@ -266,11 +228,18 @@ void WriteRefinedCasePackage(
           coarse_boxes.numPts() == coarse_geometry.Domain().numPts(),
       "Refined base boxes must cover the complete coarse domain.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      uniform_body_force.x == 0.0 && uniform_body_force.y == 0.0 &&
-          uniform_body_force.z == 0.0,
+      BoundaryLayoutValid(boundary, coarse_geometry.Domain(), coarse_boxes),
+      "An x inlet/outlet face needs at least two cells along x in every "
+      "touching base grid box; increase blocking_factor or max_grid_size.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BoundaryDomainValid(boundary, coarse_geometry.Domain()),
+      "The x inlet/outlet axis needs at least three cells; each y/z "
+      "far-field axis needs at least two distinct boundary cells.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      BodyForceZero(uniform_body_force),
       "Fixed refinement requires zero body force.");
   bool const open_x = boundary.lo[0] == BoundaryCondition::VelocityInlet &&
-                      boundary.hi[0] == BoundaryCondition::PressureOutlet &&
+                      boundary.hi[0] == BoundaryCondition::DensityOutlet &&
                       !coarse_geometry.isPeriodic(0);
   bool const periodic_x = boundary.lo[0] == BoundaryCondition::Periodic &&
                           boundary.hi[0] == BoundaryCondition::Periodic &&
@@ -279,9 +248,12 @@ void WriteRefinedCasePackage(
       has_surfels ? (open_x || periodic_x) : periodic_x,
       "V10 requires periodic x; Surfel packages support periodic x or the "
       "x-low "
-      "velocity inlet and x-high pressure outlet pair.");
-  if (open_x) {
-    ValidateOpenBoundaryParameters(boundary);
+      "velocity inlet and x-high density outlet pair.");
+  if (HasOpenBoundary(boundary)) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        OpenBoundaryValuesValid(boundary),
+        "Open-boundary reference velocity and density must be finite, "
+        "with |u|<0.3 and rho>0.");
   }
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -304,10 +276,13 @@ void WriteRefinedCasePackage(
     bool const far_field = boundary.lo[d] == BoundaryCondition::FarField &&
                            boundary.hi[d] == BoundaryCondition::FarField &&
                            !coarse_geometry.isPeriodic(d);
+    bool const symmetry = boundary.lo[d] == BoundaryCondition::Symmetry &&
+                          boundary.hi[d] == BoundaryCondition::Symmetry &&
+                          !coarse_geometry.isPeriodic(d);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic || (has_surfels && far_field),
+        periodic || (has_surfels && (far_field || symmetry)),
         "Fixed refinement requires paired periodic y/z faces, or paired "
-        "far-field faces with Surfels.");
+        "far-field or symmetry faces with Surfels.");
   }
   Box parent_region = coarse_geometry.Domain();
   BoxArray parent_boxes = coarse_boxes;
@@ -316,23 +291,6 @@ void WriteRefinedCasePackage(
                                  parent_region, parent_boxes, sparse_layout);
     parent_region = child.boxes.minimalBox();
     parent_boxes = child.boxes;
-  }
-
-  int const ranks = ParallelDescriptor::NProcs();
-  std::vector<char> local_signature(signature_bytes, '\0');
-  std::vector<char> signatures;
-  if (save_mapping) {
-    std::string const signature = CurrentRankSignature();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        signature.size() < signature_bytes,
-        "Rank hardware signature exceeds package field size.");
-    std::copy(signature.begin(), signature.end(), local_signature.begin());
-    if (ParallelDescriptor::IOProcessor()) {
-      signatures.resize(static_cast<std::size_t>(ranks) * signature_bytes);
-    }
-    ParallelDescriptor::Gather(local_signature.data(), signature_bytes,
-                               signatures.data(), signature_bytes,
-                               ParallelDescriptor::IOProcessorNumber());
   }
 
   if (ParallelDescriptor::IOProcessor()) {
@@ -348,15 +306,6 @@ void WriteRefinedCasePackage(
     WriteSpongeStrength(directory, sponge_layout, coarse_mapping, sponge);
   }
 
-  std::array<Real, 3> prob_lo;
-  std::array<Real, 3> prob_hi;
-  Array<int, 3> periodic{};
-  for (int d = 0; d < 3; ++d) {
-    prob_lo[d] = coarse_geometry.ProbLo(d);
-    prob_hi[d] = coarse_geometry.ProbHi(d);
-    periodic[d] = coarse_geometry.isPeriodic(d);
-  }
-  Box level_domain = coarse_geometry.Domain();
   double phase_seconds[4]{};
   for (int level = 0; level <= static_cast<int>(refined_levels.size());
        ++level) {
@@ -364,8 +313,8 @@ void WriteRefinedCasePackage(
         level == 0 ? coarse_boxes : refined_levels[level - 1].boxes;
     auto const& mapping =
         level == 0 ? coarse_mapping : refined_levels[level - 1].mapping;
-    Geometry const level_geometry(level_domain, RealBox(prob_lo, prob_hi), 0,
-                                  periodic);
+    Geometry const level_geometry =
+        grid::MakeFixedLevelGeometry(coarse_geometry, level);
     double const macros_start = amrex::second();
     {
       MultiFab macros(boxes, mapping, 4, 0);
@@ -409,13 +358,6 @@ void WriteRefinedCasePackage(
       write_transport(level, directory, level_geometry, boxes, mapping);
       phase_seconds[3] += amrex::second() - transport_start;
     }
-    if (level < static_cast<int>(refined_levels.size())) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          case_io::detail::CanRefineByTwo(level_domain),
-          "Refined level geometry would exceed AMReX index or point-count "
-          "range.");
-      level_domain.refine(2);
-    }
   }
 
   ParallelDescriptor::Barrier();
@@ -432,9 +374,10 @@ void WriteRefinedCasePackage(
     header << '\n'
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
-    header << has_surfels << ' ' << boundary.inlet_velocity[0] << ' '
-           << boundary.inlet_velocity[1] << ' ' << boundary.inlet_velocity[2]
-           << ' ' << boundary.outlet_density << '\n'
+    header << has_surfels << ' ' << boundary.reference_velocity[0] << ' '
+           << boundary.reference_velocity[1] << ' '
+           << boundary.reference_velocity[2] << ' '
+           << boundary.reference_density << '\n'
            << 0;
     if (version == case_version_v15 || version == case_version_v17) {
       header << ' ' << 0;
@@ -457,30 +400,13 @@ void WriteRefinedCasePackage(
     }
     header << '\n';
     coarse_boxes.writeOn(header);
-    header << '\n' << (save_mapping ? ranks : 0) << '\n';
-    if (save_mapping) {
-      for (int owner : coarse_mapping.ProcessorMap()) {
-        header << owner << ' ';
-      }
-      header << '\n';
-      for (int rank = 0; rank < ranks; ++rank) {
-        header << std::quoted(std::string(signatures.data() +
-                                          static_cast<std::size_t>(rank) *
-                                              signature_bytes))
-               << '\n';
-      }
-    }
+    // Reserved V10–V17 mapping slot: packages no longer bind boxes to ranks.
+    header << '\n' << 0 << '\n';
     header << refined_levels.size() << '\n';
     for (auto const& child : refined_levels) {
       header << 2 << '\n' << child.coarse_region << '\n';
       child.boxes.writeOn(header);
       header << '\n';
-      if (save_mapping) {
-        for (int owner : child.mapping.ProcessorMap()) {
-          header << owner << ' ';
-        }
-        header << '\n';
-      }
     }
     if (has_surfels) {
       header << refined_levels.size() << '\n';

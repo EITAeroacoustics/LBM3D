@@ -1,9 +1,11 @@
 #include <CasePackage.H>
+#include <SurfelPackage.H>
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>
 #include <AMReX_BoxIterator.H>
 #include <AMReX_MFIter.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -108,7 +110,7 @@ int main(int argc, char* argv[]) {
     amrex::Real composite_solid_volume = 0.0;
     for (int level = 0; level < lbm3d::LevelCount(package); ++level) {
       auto const& boxes = lbm3d::LevelBoxes(package, level);
-      auto const mapping = lbm3d::SelectLevelMapping(package, level);
+      auto const mapping = amrex::DistributionMapping(boxes);
       amrex::MultiFab field(boxes, mapping, 4, 0,
                             amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
       lbm3d::ReadLevelInitialMacros(directory, level, field);

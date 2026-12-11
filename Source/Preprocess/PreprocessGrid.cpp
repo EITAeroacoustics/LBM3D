@@ -1,7 +1,6 @@
 #include "PreprocessGrid.H"
 #include "MemoryInputBuffer.H"
 
-#include <CasePackageWriter.H>
 #include <RefinementBoxLimits.H>
 
 #include <AMReX.H>
@@ -71,7 +70,7 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
     levels.push_back(std::move(boxes));
     if (level + 1 < n_levels) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          case_io::detail::CanRefineByTwo(domain),
+          grid::CanRefineByTwo(domain),
           "Sparse level domain exceeds AMReX index or point-count range.");
       domain.refine(2);
     }
@@ -119,8 +118,7 @@ ConfigureRefinedGrid(InitialGrid& grid, int n_levels, bool sparse_layout,
                                amrex::IntVect(AMREX_D_DECL(
                                    coarse_hi[0], coarse_hi[1], coarse_hi[2])));
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          coarse_region.ok() &&
-              case_io::detail::CanRefineByTwo(coarse_region) &&
+          grid::CanRefineByTwo(coarse_region) &&
               amrex::grow(parent_region, -2).contains(coarse_region),
           "Each refined region must fit integer index and point-count "
           "ranges and stay two parent cells inside its parent coverage.");
@@ -136,7 +134,7 @@ ConfigureRefinedGrid(InitialGrid& grid, int n_levels, bool sparse_layout,
           {coarse_region, std::move(fine_boxes), std::move(fine_mapping)});
       parent_region = amrex::refine(coarse_region, 2);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          case_io::detail::CanRefineByTwo(level_domain),
+          grid::CanRefineByTwo(level_domain),
           "Refined level geometry exceeds AMReX index or point-count "
           "range.");
       level_domain.refine(2);

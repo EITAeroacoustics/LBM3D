@@ -8,6 +8,8 @@ import math
 from itertools import product
 from pathlib import Path
 
+from sphere_test_common import sphere_max_edge_length, write_sphere_stl
+
 
 DOMAIN = ((0, 384), (0, 192), (0, 192))
 THREE_REFINEMENT_REGIONS = (
@@ -87,7 +89,17 @@ def write_inputs(
     base_width: int,
     n_levels: int,
     wake_perturbation: float,
-) -> None:
+    surface_subdivisions: int,
+    binary_stl: bool,
+) -> float:
+    stl_file = output.with_suffix(".stl")
+    maximum_surface_edge = write_sphere_stl(
+        stl_file,
+        SPHERE_CENTER,
+        SPHERE_RADIUS,
+        surface_subdivisions,
+        binary=binary_stl,
+    )
     lines = (
         "geometry.prob_lo = 0 0 0",
         "geometry.prob_hi = 384 192 192",
@@ -99,8 +111,9 @@ def write_inputs(
         f"refinement.n_levels = {n_levels}",
         f"refinement.layout_file = {layout}",
         "case.kind = sphere_static",
+        f"surface.stl_file = {stl_file}",
         "sphere.radius = 6",
-        "sphere.subdivisions = 5",
+        f"sphere.subdivisions = {surface_subdivisions}",
         "sphere.center_x = 96",
         "sphere.center_y = 96",
         "sphere.center_z = 96",
@@ -113,6 +126,7 @@ def write_inputs(
         "amrex.the_arena_init_size = 0",
     )
     output.write_text("\n".join(lines) + "\n")
+    return maximum_surface_edge
 
 
 def write_center_plane(output: Path, regions: tuple, base_width: int) -> list[int]:
@@ -194,6 +208,14 @@ def main() -> None:
     )
     base_width = 1
     n_levels = len(regions)
+    finest_cell_width = base_width / 2 ** (n_levels - 1)
+    surface_subdivisions = 5
+    if args.outer_level:
+        while (
+            sphere_max_edge_length(SPHERE_RADIUS, surface_subdivisions)
+            > finest_cell_width
+        ):
+            surface_subdivisions += 1
     boxes = [
         level_boxes(level, regions, block_edges, base_width)
         for level in range(n_levels)
@@ -220,14 +242,18 @@ def main() -> None:
     )
     layout = output / "refinement_layout.txt"
     write_layout(layout, boxes)
-    write_inputs(
+    maximum_surface_edge = write_inputs(
         output / "inputs",
         layout,
         output / "package",
         base_width,
         n_levels,
         args.wake_perturbation,
+        surface_subdivisions,
+        args.outer_level,
     )
+    if args.outer_level and maximum_surface_edge > finest_cell_width:
+        raise ValueError("Generated D192 STL has an edge longer than one L4 cell")
     plane_counts = write_center_plane(
         output / "center_y_actual_grid.vtk", regions, base_width
     )
@@ -252,6 +278,9 @@ def main() -> None:
         "physical_domain": DOMAIN,
         "sphere_center": SPHERE_CENTER,
         "sphere_radius": SPHERE_RADIUS,
+        "sphere_subdivisions": surface_subdivisions,
+        "sphere_stl_max_edge_length": maximum_surface_edge,
+        "sphere_stl_max_edge_in_finest_cells": maximum_surface_edge / finest_cell_width,
         "wake_perturbation_amplitude": args.wake_perturbation,
         "refinement_regions": regions,
         "level_cell_widths": [base_width / 2**level for level in range(n_levels)],

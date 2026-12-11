@@ -49,9 +49,6 @@ ClippedSurfel ClipTriangleToVoxel(Triangle const& triangle,
 
 // Volume shared by a fluid-side swept Surfel prism and a target voxel. The
 // sweep is -c_q*dt for particles approaching the surface along c_q.
-double SweptSurfelVoxelOverlap(ClippedSurfel const& surfel, Point3 const& sweep,
-                               VoxelBox const& voxel,
-                               SurfelTolerances const& tolerances = {});
 VolumeMoment SweptSurfelVoxelMoment(ClippedSurfel const& surfel,
                                     Point3 const& sweep, VoxelBox const& voxel,
                                     SurfelTolerances const& tolerances = {});
@@ -74,11 +71,8 @@ ReflectedSurfelVoxelMoment(ClippedSurfel const& surfel, Point3 const& sweep,
                            VoxelBox const& target_voxel,
                            SurfelTolerances const& tolerances = {});
 
-// Intersection volume for a closed, consistently outward-oriented convex
+// Intersection moment for a closed, consistently outward-oriented convex
 // triangle mesh. General nonconvex solids require a separate method.
-double ConvexSolidVoxelVolume(std::vector<Triangle> const& surface,
-                              VoxelBox const& voxel,
-                              SurfelTolerances const& tolerances = {});
 VolumeMoment ConvexSolidVoxelMoment(std::vector<Triangle> const& surface,
                                     VoxelBox const& voxel,
                                     SurfelTolerances const& tolerances = {});
@@ -88,13 +82,9 @@ VolumeMoment ConvexFluidVoxelMoment(std::vector<Triangle> const& surface,
                                     VoxelBox const& voxel);
 VolumeMoment ConvexFluidVoxelMoment(std::vector<SurfaceTriangle> const& surface,
                                     VoxelBox const& voxel);
-
-// A closed, consistently outward-oriented mesh may be nonconvex. Its
-// intersection moment is the signed sum of tetrahedra from origin to each
-// triangle. Choose origin near the object to limit cancellation.
-VolumeMoment ClosedSolidVoxelMoment(std::vector<Triangle> const& surface,
-                                    VoxelBox const& voxel, Point3 const& origin,
-                                    SurfelTolerances const& tolerances = {});
+VolumeMoment ConvexFluidVoxelMoment(
+    std::vector<SurfaceTriangle const*> const& ordered_surface,
+    VoxelBox const& voxel);
 
 } // namespace lbm3d::preprocess
 

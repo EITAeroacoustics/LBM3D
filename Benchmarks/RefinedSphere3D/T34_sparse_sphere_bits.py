@@ -62,7 +62,10 @@ def reviewed_sphere_geometry(text: str) -> bool:
             input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
             or (
                 input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
-                and input_values(text, "sphere.side_far_field", int) == (1,)
+                and (
+                    input_values(text, "sphere.side_far_field", int) == (1,)
+                    or input_values(text, "sphere.side_symmetry", int) == (1,)
+                )
             )
         )
         and input_values(text, "amr.n_cell", int) == (192, 96, 96)
@@ -83,7 +86,10 @@ def reviewed_small_sphere_geometry(text: str, sparse_sponge: bool = False) -> bo
             input_values(text, "geometry.is_periodic", int) == (0, 1, 1)
             or (
                 input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
-                and input_values(text, "sphere.side_far_field", int) == (1,)
+                and (
+                    input_values(text, "sphere.side_far_field", int) == (1,)
+                    or input_values(text, "sphere.side_symmetry", int) == (1,)
+                )
             )
         )
         and input_values(text, "amr.n_cell", int) == (32, 32, 32)
@@ -205,7 +211,10 @@ def main() -> None:
     package = input_path(input_text, "package.path", inputs)
     layout = input_path(input_text, "refinement.layout_file", inputs)
     version = (package / "Complete").read_text().strip()
-    ledger_available = version == "LBM3D_CASE_V13"
+    header_lines = (package / "Header").read_text().splitlines()
+    boundary_codes = tuple(int(value) for value in header_lines[2].split())
+    periodic_side_faces = boundary_codes[2:] == (0, 0, 0, 0)
+    ledger_available = version == "LBM3D_CASE_V13" and periodic_side_faces
     case_manifest = (
         args.case_manifest.resolve(strict=True)
         if args.case_manifest is not None
@@ -236,14 +245,12 @@ def main() -> None:
                 != (0.20,)
             )
         )
-        or (package / "Header").read_text().splitlines()[0] != version
+        or header_lines[0] != version
         or sha256_file(layout) != sha256_file(reviewed_layout)
         or (
             case_manifest is None
             and not (
-                reviewed_small_sphere_geometry(
-                    input_text, version == "LBM3D_CASE_V17"
-                )
+                reviewed_small_sphere_geometry(input_text, version == "LBM3D_CASE_V17")
                 if args.small_sphere
                 else reviewed_sphere_geometry(input_text)
             )
@@ -293,6 +300,7 @@ def main() -> None:
         "small_sphere": args.small_sphere,
         "contract_sha256": sha256_file(contract),
         "input_sha256": sha256_file(inputs),
+        "gpu_devices": devices,
         "reference_solid_volume": domain_volume - reference_fluid_volume,
         "reference_fluid_volume": reference_fluid_volume,
         "level_cells": level_cells,

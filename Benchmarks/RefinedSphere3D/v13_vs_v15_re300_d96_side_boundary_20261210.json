@@ -1,0 +1,123 @@
+{
+  "status": "comparison_complete",
+  "role": "boundary sensitivity trial, not physical acceptance",
+  "case": {
+    "reynolds": 300,
+    "diameter_l0_cells": 12,
+    "wake_perturbation_amplitude": 0.001,
+    "coarse_steps": 12000,
+    "completed_tstar": 100.0,
+    "ranks": 4,
+    "sponge": "off",
+    "load_interval_coarse_steps": 20
+  },
+  "comparison_window": {
+    "start_tstar": 80.0,
+    "end_tstar": 100.0,
+    "sample_count": 121,
+    "sample_steps_identical": true
+  },
+  "static_package": {
+    "all_files_identical_except": [
+      "Header",
+      "Complete"
+    ],
+    "verified_by": "diff -rq on the two 1.5 GB packages",
+    "layout_sha256": "470d9006e4e0a1f65f66fd8d0c30bd8e5c4b27af07b5add446ef9af3a30a524b"
+  },
+  "far_field": {
+    "record": "v15_re300_d96_velocity_density_t100_20261210.json",
+    "package_version": "LBM3D_CASE_V15",
+    "solver_sha256": "034e4554b8ccb99b972ab3672e666e355c55d237ceba700f9fad37abd52b8fcd",
+    "solver_wall_seconds": 1463.3098120730137,
+    "final_fluid_mass": 14154863.997110518,
+    "window": {
+      "cd": {
+        "mean": 0.6639952939507828,
+        "std": 0.001822353111156048,
+        "min": 0.6607314022581277,
+        "max": 0.6672060974983659
+      },
+      "cl_y": {
+        "mean": -0.06807431991674183,
+        "std": 0.009660017827554884,
+        "min": -0.08177997001621251,
+        "max": -0.05353045304787863
+      },
+      "cl_z": {
+        "mean": 5.167701288768107e-08,
+        "std": 6.065850713564216e-08,
+        "min": -1.0206405941264716e-07,
+        "max": 2.0444415758617598e-07
+      }
+    },
+    "final_sample": {
+      "cd": 0.6631062064288745,
+      "cl_y": -0.05637880788989678,
+      "cl_z": 6.009639379958298e-08
+    },
+    "loads_sha256": "63d7040e58b282ee8bddd3f7a28b5bf2b7ed768a8ffa3c05e476b4d2180b3889"
+  },
+  "symmetry": {
+    "record": "v13_re300_d96_side_symmetry_t100_20261210.json",
+    "package_version": "LBM3D_CASE_V13",
+    "solver_sha256": "1adab789e1a2153af503a7feaefcf95221766d9cd1e62e0f1ee35470bc7656b8",
+    "solver_wall_seconds": 1476.048689878895,
+    "final_fluid_mass": 14154986.347838566,
+    "window": {
+      "cd": {
+        "mean": 0.6642954573855375,
+        "std": 0.008491404930098166,
+        "min": 0.6409958156707314,
+        "max": 0.6882844026451035
+      },
+      "cl_y": {
+        "mean": -0.06795394106589113,
+        "std": 0.00963732743748355,
+        "min": -0.08218751556919468,
+        "max": -0.05307721107463053
+      },
+      "cl_z": {
+        "mean": 2.2077246095125597e-10,
+        "std": 9.332772224361363e-08,
+        "min": -2.8075354588751865e-07,
+        "max": 2.0347904064976697e-07
+      }
+    },
+    "final_sample": {
+      "cd": 0.6571176733487011,
+      "cl_y": -0.057576711580314105,
+      "cl_z": 2.1498287918919886e-08
+    },
+    "loads_sha256": "410161f73ad86c7a2988a1349e4786b973fb4060c3217237b8b04bee7d8510fa"
+  },
+  "symmetry_minus_far_field_window_mean": {
+    "cd": 0.00030016343475469665,
+    "cl_y": 0.00012037885085069977,
+    "cl_z": -5.145624042672982e-08
+  },
+  "comparison_limits": [
+    "Runs used different solver binary hashes; changed code primarily adds symmetry and package support.",
+    "V13 symmetry and V15 far-field change the physical side-boundary model.",
+    "Neither result establishes sphere Re=300 physical accuracy."
+  ],
+  "plot_sha256": "211c57d9a541e552387545c15c8166516449bb23e49e3e3f11c26d23c53fd0e9",
+  "final_center_plane_difference": {
+    "center_xz.vtk": {
+      "cells": 106752,
+      "cell_geometry_identical": true,
+      "rho_rms": 9.453983294491352e-05,
+      "rho_max_abs": 0.00035598728572949767,
+      "velocity_vector_rms": 0.00034258429215317806,
+      "velocity_vector_max": 0.0034368290748932116
+    },
+    "center_xy.vtk": {
+      "cells": 106752,
+      "cell_geometry_identical": true,
+      "rho_rms": 9.420554536701413e-05,
+      "rho_max_abs": 0.0004206410403639893,
+      "velocity_vector_rms": 0.0005050435888332812,
+      "velocity_vector_max": 0.007110660366281348
+    }
+  }
+}

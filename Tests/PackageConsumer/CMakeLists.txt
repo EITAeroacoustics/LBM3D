@@ -18,6 +18,9 @@ if (TARGET LBM3D::solver)
     add_executable(lbm3d_package_hierarchy_consumer hierarchy.cpp)
     target_link_libraries(lbm3d_package_hierarchy_consumer PRIVATE LBM3D::hierarchy)
     setup_target_for_cuda_compilation(lbm3d_package_hierarchy_consumer)
+    add_executable(lbm3d_package_ibm_consumer ibm.cpp)
+    target_link_libraries(lbm3d_package_ibm_consumer PRIVATE LBM3D::ibm)
+    setup_target_for_cuda_compilation(lbm3d_package_ibm_consumer)
 endif ()
 
 if (NOT TARGET LBM3D::solver)
@@ -82,6 +85,7 @@ if (TARGET LBM3D::solver)
     endif ()
     add_test(NAME installed_hierarchy_rest_state
         COMMAND lbm3d_package_hierarchy_consumer)
+    add_test(NAME installed_ibm_link COMMAND lbm3d_package_ibm_consumer)
 endif ()
 if (NOT TARGET LBM3D::solver)
     add_test(NAME installed_caseio_preprocess

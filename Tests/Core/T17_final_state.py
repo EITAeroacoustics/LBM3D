@@ -85,7 +85,7 @@ def main() -> None:
         ),
         "same_points": (
             probes,
-            "Sample point input and output refer to the same file:",
+            f"Diagnostic output {probes} overlaps input {probes}",
         ),
     }
     point_modes = ("valid", "valid_points_r2", "valid_points_r3", "valid_points_r4")

@@ -41,7 +41,8 @@ int main(int argc, char* argv[]) {
         "steps at test.timing_refinement_factor fine steps per coarse step.");
     amrex::Real nu = 0.06;
     amrex::ParmParse("physics").query("nu", nu);
-    lbm3d::GridLayout layout{package.boxes, lbm3d::SelectCaseMapping(package)};
+    lbm3d::GridLayout layout{package.boxes,
+                             amrex::DistributionMapping(package.boxes)};
     auto initial_macros = std::make_shared<amrex::MultiFab>(
         layout.boxes, layout.mapping, 4, 0,
         amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));

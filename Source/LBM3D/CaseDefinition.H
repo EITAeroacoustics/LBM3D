@@ -1,7 +1,10 @@
 #ifndef LBM3D_CASE_DEFINITION_H_
 #define LBM3D_CASE_DEFINITION_H_
 
-#include <PhysicalConditions.H>
+#include <BodyForce.H>
+#include <BoundaryConditions.H>
+
+#include <AMReX_REAL.H>
 
 #include <array>
 #include <functional>

@@ -1,0 +1,77 @@
+{
+  "status": "complete",
+  "purpose": "Sparse shell structural pilot, not Re=250 physical acceptance",
+  "geometry": {
+    "domain": [
+      384,
+      192,
+      192
+    ],
+    "base_cells": [
+      192,
+      96,
+      96
+    ],
+    "cell_widths": [
+      2.0,
+      1.0,
+      0.5,
+      0.25
+    ],
+    "sphere_radius": 6.0
+  },
+  "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+  "expected_level_cells": [
+    1769472,
+    81920,
+    159296,
+    132224
+  ],
+  "ranks": 2,
+  "steps": 2,
+  "subdivisions": 5,
+  "preprocess_sha256": "4c7c8be66d6110acee15ae19a5022bda53d6f5ff5ebc7bf0554548b441e1498d",
+  "solver_sha256": "1287a2d0dd301b3e696a439e350791e07cf0c858c4b59398b8daa1b9533b4655",
+  "reference_solid_volume": 903.4470585808224,
+  "preprocess_seconds": 331.0688618910499,
+  "preprocess_command": [
+    "mpirun",
+    "-np",
+    "2",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-architecture-pre-build-20261211/lbm3d_preprocess",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-distributed-stl-t33-r2-20261211/inputs"
+  ],
+  "package_header_sha256": "b6e1d0d3ca8822a4ad03eb4c41d065c3134d207063c9db9744e26cb5448e16bc",
+  "solver_seconds": 49.95143450982869,
+  "solver_command": [
+    "mpirun",
+    "-np",
+    "2",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-architecture-source-20261211/Benchmarks/TGV3D/rank_gpu.py",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-architecture-build-20261211/lbm3d",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-distributed-stl-t33-r2-20261211/inputs",
+    "physics.nu=0.0048000000000000004",
+    "max_step=2",
+    "lbm3d.progress_interval=1",
+    "lbm3d.metrics_interval=10",
+    "ibm.load_interval=2",
+    "amrex.the_arena_init_size=0"
+  ],
+  "level_cells": [
+    1769472,
+    81920,
+    159296,
+    132224
+  ],
+  "level_steps": [
+    2,
+    4,
+    8,
+    16
+  ],
+  "final_fluid_volume": 14154872.55294142,
+  "final_fluid_mass": 14154872.53367465,
+  "final_solid_volume": 903.4470585808158,
+  "solver_log_sha256": "f141f0761f8fff97e9be97987e9e23681c952f0f25007428d26a6e205255ad4a"
+}

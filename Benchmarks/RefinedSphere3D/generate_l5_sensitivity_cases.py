@@ -268,6 +268,11 @@ def write_case(
     inputs = directory / "inputs"
     write_layout(layout, levels)
     source = baseline_source
+    from sphere_test_common import write_sphere_stl
+
+    subdivisions = int(changes.get("sphere.subdivisions", "5"))
+    stl_file = directory / "sphere.stl"
+    write_sphere_stl(stl_file, SPHERE_CENTER, SPHERE_RADIUS, subdivisions)
     baseline_settings = input_settings(baseline_source)
     for key, value in {
         **changes,
@@ -275,16 +280,20 @@ def write_case(
         "package.path": str(directory / "package"),
     }.items():
         source = replace_setting(source, key, value)
+    if "surface.stl_file" in baseline_settings:
+        source = replace_setting(source, "surface.stl_file", str(stl_file))
+    else:
+        source += f"surface.stl_file = {stl_file}\n"
     actual_settings = input_settings(source)
     if {
         key: value
         for key, value in actual_settings.items()
-        if key not in ("refinement.layout_file", "package.path")
+        if key not in ("refinement.layout_file", "package.path", "surface.stl_file")
     } != {
         **{
             key: value
             for key, value in baseline_settings.items()
-            if key not in ("refinement.layout_file", "package.path")
+            if key not in ("refinement.layout_file", "package.path", "surface.stl_file")
         },
         **changes,
     }:

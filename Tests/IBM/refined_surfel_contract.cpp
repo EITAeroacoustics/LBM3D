@@ -1,4 +1,6 @@
 #include <CasePackage.H>
+#include <ReflectedTransportPackage.H>
+#include <SurfelPackage.H>
 #include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>
 #include <FixedHierarchyDriver.H>
@@ -220,8 +222,8 @@ int main(int argc, char* argv[]) {
     geometries.reserve(level_count);
     layouts.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
-      lbm3d::GridLayout layout{lbm3d::LevelBoxes(package, level),
-                               lbm3d::SelectLevelMapping(package, level)};
+      auto const& boxes = lbm3d::LevelBoxes(package, level);
+      lbm3d::GridLayout layout{boxes, amrex::DistributionMapping(boxes)};
       definitions.push_back(
           lbm3d::MakePackageCaseDefinition(package, directory, level, layout));
       geometries.push_back(lbm3d::LevelGeometry(package, level));
@@ -258,7 +260,7 @@ int main(int argc, char* argv[]) {
       for (int level = 0; level < level_count; ++level) {
         fluid_boxes.push_back(lbm3d::ReadRefinedFluidBoxes(
             directory, package, level,
-            lbm3d::SelectLevelMapping(package, level)));
+            amrex::DistributionMapping(lbm3d::LevelBoxes(package, level))));
       }
     }
     driver.Run(
