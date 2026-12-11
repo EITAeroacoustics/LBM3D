@@ -220,6 +220,33 @@ int main() {
     assert(Near(first_moment[1] / total_volume, 5.0 / 6.0));
     assert(Near(first_moment[2] / total_volume, 0.5));
   }
+  // Offset cell boundaries split the reentrant corner across neighboring
+  // voxels; their local moments must still reconstruct the whole solid.
+  double offset_total_volume = 0.0;
+  Point3 offset_first_moment{};
+  for (int i = -1; i < 3; ++i) {
+    for (int j = -1; j < 3; ++j) {
+      VoxelBox const voxel{{i + 0.5, j + 0.5, 0.0}, {i + 1.5, j + 1.5, 1.0}};
+      auto const moment = NonconvexSolidVoxelMoment(surface, voxel, l_inside);
+      auto const fluid = NonconvexFluidVoxelMoment(surface, voxel, l_inside);
+      assert(Near(moment.volume + fluid.volume, 1.0));
+      for (int axis = 0; axis < 3; ++axis) {
+        double const whole_first_moment =
+            moment.volume * moment.centroid[axis] +
+            fluid.volume * fluid.centroid[axis];
+        assert(Near(whole_first_moment,
+                    0.5 * (voxel.lower[axis] + voxel.upper[axis])));
+      }
+      offset_total_volume += moment.volume;
+      for (int axis = 0; axis < 3; ++axis) {
+        offset_first_moment[axis] += moment.volume * moment.centroid[axis];
+      }
+    }
+  }
+  assert(Near(offset_total_volume, 3.0));
+  assert(Near(offset_first_moment[0] / offset_total_volume, 5.0 / 6.0));
+  assert(Near(offset_first_moment[1] / offset_total_volume, 5.0 / 6.0));
+  assert(Near(offset_first_moment[2] / offset_total_volume, 0.5));
   std::vector<Triangle> const no_local_triangles;
   VoxelBox const fully_solid{{0.1, 0.1, 0.1}, {0.9, 0.9, 0.9}};
   VoxelBox const fully_fluid{{1.1, 1.1, 0.1}, {1.9, 1.9, 0.9}};
