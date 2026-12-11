@@ -1,6 +1,7 @@
 #include "DistributedPointLocation.H"
 #include "DistributedSurfaceValidation.H"
 #include "FirstHitSupport.H"
+#include "NonconvexFluidBoxes.H"
 #include "NonconvexVoxelPartition.H"
 #include "StlSurface.H"
 #include "SurfaceRouting.H"
@@ -48,14 +49,16 @@ AnalyticMoment LShapeIntersection(VoxelBox const& voxel) {
     double const x_hi = std::min(voxel.upper[0], double(cell[0] + 1));
     double const y_lo = std::max(voxel.lower[1], double(cell[1]));
     double const y_hi = std::min(voxel.upper[1], double(cell[1] + 1));
-    if (x_lo >= x_hi || y_lo >= y_hi) {
+    double const z_lo = std::max(voxel.lower[2], 0.0);
+    double const z_hi = std::min(voxel.upper[2], 1.0);
+    if (x_lo >= x_hi || y_lo >= y_hi || z_lo >= z_hi) {
       continue;
     }
-    double const volume = (x_hi - x_lo) * (y_hi - y_lo);
+    double const volume = (x_hi - x_lo) * (y_hi - y_lo) * (z_hi - z_lo);
     result.volume += volume;
     result.first[0] += volume * (x_lo + x_hi) / 2.0;
     result.first[1] += volume * (y_lo + y_hi) / 2.0;
-    result.first[2] += volume / 2.0;
+    result.first[2] += volume * (z_lo + z_hi) / 2.0;
   }
   return result;
 }
@@ -98,6 +101,35 @@ int main(int argc, char* argv[]) {
         std::move(shard), {{&boxes, &mapping, &geometry}});
     assert((surface.Bounds().lower == Point3{0.0, 0.0, 0.0}));
     assert((surface.Bounds().upper == Point3{2.0, 2.0, 1.0}));
+    auto const fluid_boxes = BuildNonconvexFluidBoxData(
+        boxes, mapping, geometry, surface, location, nullptr, 1);
+    double local_box_solid_volume = 0.0;
+    for (auto const& box_data : fluid_boxes) {
+      for (auto const& cell : box_data.fluid_cells) {
+        VoxelBox const voxel{
+            {geometry.ProbLo(0) + cell.cell[0] * geometry.CellSize(0),
+             geometry.ProbLo(1) + cell.cell[1] * geometry.CellSize(1),
+             geometry.ProbLo(2) + cell.cell[2] * geometry.CellSize(2)},
+            {geometry.ProbLo(0) + (cell.cell[0] + 1) * geometry.CellSize(0),
+             geometry.ProbLo(1) + (cell.cell[1] + 1) * geometry.CellSize(1),
+             geometry.ProbLo(2) + (cell.cell[2] + 1) * geometry.CellSize(2)}};
+        AnalyticMoment const expected = LShapeIntersection(voxel);
+        assert(Close(cell.volume, 1.0 - expected.volume));
+        if (cell.volume > 0.0) {
+          for (int axis = 0; axis < 3; ++axis) {
+            double const full_first =
+                0.5 * (voxel.lower[axis] + voxel.upper[axis]);
+            assert(Close(cell.volume * cell.centroid[axis],
+                         full_first - expected.first[axis]));
+          }
+        }
+        local_box_solid_volume += 1.0 - cell.volume;
+      }
+    }
+    double box_solid_volume = 0.0;
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_box_solid_volume, &box_solid_volume, 1,
+                                 MPI_DOUBLE, MPI_SUM, comm));
+    assert(Close(box_solid_volume, 3.0));
     SurfaceTriangleIndex const index(surface.Triangles(), boxes, geometry,
                                      owned_boxes);
 
@@ -267,6 +299,90 @@ int main(int argc, char* argv[]) {
                    << " solid_volume=" << solid_volume
                    << " q9_support=" << direction_support[9]
                    << " support_signature=" << signature << '\n';
+
+    // The refined grid spans more than one bounded point-location batch.
+    auto fine_shard = ReadBinaryStlShard(argv[1], comm);
+    amrex::Box const fine_domain(amrex::IntVect(0, 0, 0),
+                                 amrex::IntVect(31, 31, 23));
+    amrex::RealBox const fine_physical({-1.0, -1.0, -1.0}, {3.0, 3.0, 2.0});
+    amrex::Geometry const fine_geometry(fine_domain, fine_physical, 0,
+                                        periodic);
+    amrex::BoxArray fine_boxes(fine_domain);
+    fine_boxes.maxSize(8);
+    amrex::DistributionMapping const fine_mapping(fine_boxes);
+    DistributedSolidPointLocation const fine_location(fine_shard, bounds);
+    auto const fine_surface = BuildRoutedClosedSurface(
+        std::move(fine_shard), {{&fine_boxes, &fine_mapping, &fine_geometry}});
+    auto const fine_fluid_boxes =
+        BuildNonconvexFluidBoxData(fine_boxes, fine_mapping, fine_geometry,
+                                   fine_surface, fine_location, nullptr, 1);
+    auto const fine_parallel_boxes =
+        BuildNonconvexFluidBoxData(fine_boxes, fine_mapping, fine_geometry,
+                                   fine_surface, fine_location, nullptr, 2);
+    assert(fine_parallel_boxes.size() == fine_fluid_boxes.size());
+    for (std::size_t box = 0; box < fine_fluid_boxes.size(); ++box) {
+      auto const& serial = fine_fluid_boxes[box];
+      auto const& parallel = fine_parallel_boxes[box];
+      assert(serial.box_id == parallel.box_id);
+      assert(serial.fluid_cells.size() == parallel.fluid_cells.size());
+      for (std::size_t cell = 0; cell < serial.fluid_cells.size(); ++cell) {
+        assert(serial.fluid_cells[cell].cell ==
+               parallel.fluid_cells[cell].cell);
+        assert(serial.fluid_cells[cell].volume ==
+               parallel.fluid_cells[cell].volume);
+        assert(serial.fluid_cells[cell].centroid ==
+               parallel.fluid_cells[cell].centroid);
+      }
+    }
+    double local_fine_solid_volume = 0.0;
+    for (auto const& box_data : fine_fluid_boxes) {
+      for (auto const& cell : box_data.fluid_cells) {
+        VoxelBox fine_voxel;
+        for (int axis = 0; axis < 3; ++axis) {
+          fine_voxel.lower[axis] =
+              fine_geometry.ProbLo(axis) +
+              cell.cell[axis] * fine_geometry.CellSize(axis);
+          fine_voxel.upper[axis] =
+              fine_voxel.lower[axis] + fine_geometry.CellSize(axis);
+        }
+        AnalyticMoment const expected = LShapeIntersection(fine_voxel);
+        double const cell_volume = 0.125 * 0.125 * 0.125;
+        assert(Close(cell.volume, cell_volume - expected.volume));
+        if (cell.volume > 0.0) {
+          for (int axis = 0; axis < 3; ++axis) {
+            double const full_first =
+                cell_volume *
+                (fine_voxel.lower[axis] + fine_voxel.upper[axis]) / 2.0;
+            assert(Close(cell.volume * cell.centroid[axis],
+                         full_first - expected.first[axis]));
+          }
+        }
+        local_fine_solid_volume += cell_volume - cell.volume;
+      }
+    }
+    double fine_solid_volume = 0.0;
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_fine_solid_volume, &fine_solid_volume,
+                                 1, MPI_DOUBLE, MPI_SUM, comm));
+    assert(Close(fine_solid_volume, 3.0));
+
+    amrex::BoxArray covered_by_child(
+        amrex::Box(amrex::IntVect(8, 8, 8), amrex::IntVect(15, 15, 15)));
+    auto const uncovered_fluid_boxes = BuildNonconvexFluidBoxData(
+        fine_boxes, fine_mapping, fine_geometry, fine_surface, fine_location,
+        &covered_by_child, 1);
+    double local_uncovered_solid_volume = 0.0;
+    for (auto const& box_data : uncovered_fluid_boxes) {
+      for (auto const& cell : box_data.fluid_cells) {
+        assert(!covered_by_child.contains(
+            amrex::IntVect(cell.cell[0], cell.cell[1], cell.cell[2])));
+        local_uncovered_solid_volume += 0.125 * 0.125 * 0.125 - cell.volume;
+      }
+    }
+    double uncovered_solid_volume = 0.0;
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_uncovered_solid_volume,
+                                 &uncovered_solid_volume, 1, MPI_DOUBLE,
+                                 MPI_SUM, comm));
+    assert(Close(uncovered_solid_volume, 2.0));
   }
   amrex::Finalize();
 }
