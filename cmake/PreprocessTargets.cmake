@@ -237,6 +237,25 @@ target_link_libraries(lbm3d_distributed_point_location_contract PRIVATE
 target_compile_options(lbm3d_distributed_point_location_contract PRIVATE
     -UNDEBUG)
 
+add_executable(lbm3d_nonconvex_routed_voxels_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/nonconvex_routed_voxels.cpp
+    Source/Preprocess/StlSurface.cpp
+    Source/Preprocess/DistributedSurfaceValidation.cpp
+    Source/Preprocess/DistributedSurfaceIntersection.cpp
+    Source/Preprocess/SurfaceIntersection.cpp
+    Source/Preprocess/SurfaceRouting.cpp
+    Source/Preprocess/SurfaceTriangleIndex.cpp
+    Source/Preprocess/DistributedPointLocation.cpp
+    Source/Preprocess/NonconvexVoxelPartition.cpp
+    Source/Preprocess/SurfelGeometry.cpp
+    Source/Preprocess/DistributedRecords.cpp)
+target_include_directories(lbm3d_nonconvex_routed_voxels_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_link_libraries(lbm3d_nonconvex_routed_voxels_contract PRIVATE
+    AMReX::amrex_3d)
+target_compile_options(lbm3d_nonconvex_routed_voxels_contract PRIVATE
+    -UNDEBUG)
+
 foreach (contract IN ITEMS
     lbm3d_surfel_geometry_contract
     lbm3d_surfel_generation_contract
