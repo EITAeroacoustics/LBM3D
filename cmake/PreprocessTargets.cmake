@@ -267,6 +267,8 @@ add_executable(lbm3d_nonconvex_routed_voxels_contract EXCLUDE_FROM_ALL
     Source/Preprocess/SurfaceTriangleIndex.cpp
     Source/Preprocess/DistributedPointLocation.cpp
     Source/Preprocess/NonconvexVoxelPartition.cpp
+    Source/Preprocess/FirstHitSupport.cpp
+    Source/Preprocess/SurfelGeneration.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/DistributedRecords.cpp)
 target_include_directories(lbm3d_nonconvex_routed_voxels_contract PRIVATE

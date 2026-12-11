@@ -1,5 +1,6 @@
 #include "DistributedPointLocation.H"
 #include "DistributedSurfaceValidation.H"
+#include "FirstHitSupport.H"
 #include "NonconvexVoxelPartition.H"
 #include "StlSurface.H"
 #include "SurfaceRouting.H"
@@ -97,6 +98,7 @@ int main(int argc, char* argv[]) {
                                      owned_boxes);
 
     struct PendingVoxel {
+      std::array<int, 3> cell;
       VoxelBox voxel;
       std::unique_ptr<NonconvexVoxelPartition> partition;
       std::size_t query_offset;
@@ -119,12 +121,17 @@ int main(int argc, char* argv[]) {
       auto partition =
           std::make_unique<NonconvexVoxelPartition>(candidates, voxel);
       auto points = partition->QueryPoints();
-      pending.push_back(
-          {voxel, std::move(partition), queries.size(), points.size()});
+      pending.push_back({{box.smallEnd(0), box.smallEnd(1), box.smallEnd(2)},
+                         voxel,
+                         std::move(partition),
+                         queries.size(),
+                         points.size()});
       queries.insert(queries.end(), points.begin(), points.end());
     }
     auto const states = location.Locate(queries);
     double local_solid_volume = 0.0;
+    double local_first_hit_volume = 0.0;
+    int local_first_hit_sources = 0;
     int local_voxel_count = 0;
     for (PendingVoxel const& item : pending) {
       std::vector<char> const cell_states(states.begin() + item.query_offset,
@@ -143,15 +150,56 @@ int main(int argc, char* argv[]) {
                      full_first - expected.first[axis]));
       }
       local_solid_volume += moments.solid.volume;
+      if (Close(item.voxel.lower[0], 0.5) && Close(item.voxel.lower[1], 0.5)) {
+        auto const fluid_pieces = item.partition->FluidSubcells(cell_states);
+        CellRegion const neighborhood{
+            {item.cell[0] - 1, item.cell[1] - 1, item.cell[2] - 1},
+            {item.cell[0] + 1, item.cell[1] + 1, item.cell[2] + 1},
+            {geometry.ProbLo(0), geometry.ProbLo(1), geometry.ProbLo(2)},
+            {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)}};
+        auto const surfels =
+            BuildLocalSurfels(surface.Triangles(), neighborhood);
+        std::vector<SurfelRecord const*> nearby;
+        for (SurfelRecord const& surfel : surfels) {
+          nearby.push_back(&surfel);
+        }
+        double source_support = 0.0;
+        double target_support = 0.0;
+        for (SurfelRecord const& surfel : surfels) {
+          if (surfel.geometry.normal != Point3{0.0, 1.0, 0.0}) {
+            continue;
+          }
+          auto const pieces = BuildFirstHitSupportPieces(
+              surfel, nearby, {1.0, -1.0, 0.0}, item.voxel, fluid_pieces);
+          source_support += FirstHitSupportMoments(pieces, item.voxel).volume;
+          for (auto const& route : BuildFirstHitTargetRoutes(
+                   pieces, surfel, item.cell, {1, -1, 0},
+                   neighborhood.domain_lower, neighborhood.cell_size)) {
+            target_support += route.moments.volume;
+          }
+        }
+        assert(Close(source_support, 0.25));
+        assert(Close(target_support, source_support));
+        local_first_hit_volume = source_support;
+        ++local_first_hit_sources;
+      }
       ++local_voxel_count;
     }
     double solid_volume = 0.0;
+    double first_hit_volume = 0.0;
     int voxel_count = 0;
+    int first_hit_sources = 0;
     BL_MPI_REQUIRE(MPI_Allreduce(&local_solid_volume, &solid_volume, 1,
                                  MPI_DOUBLE, MPI_SUM, comm));
     BL_MPI_REQUIRE(MPI_Allreduce(&local_voxel_count, &voxel_count, 1, MPI_INT,
                                  MPI_SUM, comm));
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_first_hit_volume, &first_hit_volume, 1,
+                                 MPI_DOUBLE, MPI_SUM, comm));
+    BL_MPI_REQUIRE(MPI_Allreduce(&local_first_hit_sources, &first_hit_sources,
+                                 1, MPI_INT, MPI_SUM, comm));
     assert(voxel_count == 16);
+    assert(first_hit_sources == 1);
+    assert(Close(first_hit_volume, 0.25));
     assert(Close(solid_volume, 3.0));
     amrex::Print() << "routed nonconvex voxels=" << voxel_count
                    << " solid_volume=" << solid_volume << '\n';
