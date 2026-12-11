@@ -132,8 +132,7 @@ void AppendQuad(std::vector<Triangle>& surface, Cell const& cell, int axis,
   surface.push_back({{corners[0], corners[2], corners[3]}});
 }
 
-std::vector<Triangle> LShape() {
-  std::set<Cell> const occupied{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+std::vector<Triangle> ExtrudedCells(std::set<Cell> const& occupied) {
   std::vector<Triangle> surface;
   for (Cell const& cell : occupied) {
     for (int axis = 0; axis < 3; ++axis) {
@@ -147,6 +146,20 @@ std::vector<Triangle> LShape() {
     }
   }
   return surface;
+}
+
+std::vector<Triangle> LShape() {
+  return ExtrudedCells({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}});
+}
+
+std::vector<Triangle> UShape() {
+  return ExtrudedCells({{0, 0, 0},
+                        {1, 0, 0},
+                        {2, 0, 0},
+                        {0, 1, 0},
+                        {2, 1, 0},
+                        {0, 2, 0},
+                        {2, 2, 0}});
 }
 
 bool Near(double actual, double expected) {
@@ -188,6 +201,35 @@ int main() {
     assert(Near(total_volume, 3.0));
     assert(Near(first_moment[0] / total_volume, 5.0 / 6.0));
     assert(Near(first_moment[1] / total_volume, 5.0 / 6.0));
+    assert(Near(first_moment[2] / total_volume, 0.5));
+  }
+  auto const u_surface = UShape();
+  for (Point3 const origin : {Point3{1.5, 1.5, 0.5}, Point3{5.0, 5.0, 5.0}}) {
+    VoxelBox const crossing{{0.5, 1.25, 0.0}, {2.5, 1.75, 1.0}};
+    auto const cut = ClosedSolidVoxelMoment(u_surface, crossing, origin);
+    assert(Near(cut.volume, 0.5));
+    assert(Near(cut.centroid[0], 1.5));
+    assert(Near(cut.centroid[1], 1.5));
+    assert(Near(cut.centroid[2], 0.5));
+
+    double total_volume = 0.0;
+    Point3 first_moment{};
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) {
+        VoxelBox const voxel{{double(i), double(j), 0.0},
+                             {double(i + 1), double(j + 1), 1.0}};
+        auto const moment = ClosedSolidVoxelMoment(u_surface, voxel, origin);
+        bool const occupied = i == 0 || i == 2 || j == 0;
+        assert(Near(moment.volume, occupied ? 1.0 : 0.0));
+        total_volume += moment.volume;
+        for (int d = 0; d < 3; ++d) {
+          first_moment[d] += moment.volume * moment.centroid[d];
+        }
+      }
+    }
+    assert(Near(total_volume, 7.0));
+    assert(Near(first_moment[0] / total_volume, 1.5));
+    assert(Near(first_moment[1] / total_volume, 19.0 / 14.0));
     assert(Near(first_moment[2] / total_volume, 0.5));
   }
 }

@@ -15,6 +15,12 @@ GlobalSurfaceBounds(std::vector<SurfaceTriangle> const& local_shard);
 void ValidateDistributedConvexSurface(StlShard const& shard,
                                       SurfelTolerances const& tolerances = {});
 
+// First topology gate for a nonconvex STL. Checks finite facets, paired and
+// oppositely oriented edges, one connected genus-zero shell, and positive
+// signed volume. Self-intersection remains a separate gate; this function
+// alone does not authorize nonconvex cut-cell construction.
+void ValidateDistributedClosedSurface(StlShard const& shard);
+
 } // namespace lbm3d::preprocess
 
 #endif
