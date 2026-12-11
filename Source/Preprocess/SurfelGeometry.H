@@ -53,6 +53,11 @@ struct SweptVolumeMoments {
   SymmetricSecondMoment central_second_moment{};
 };
 
+// Research primitive. The first moment uses position - reference; the second
+// moment is centered on the polyhedron centroid.
+SweptVolumeMoments ConvexPolyhedronMoments(ConvexPolyhedron const& faces,
+                                           Point3 const& reference);
+
 // Preserve the input triangle's orientation. Grid-face facets belong to the
 // voxel on the face's upper side. A zero-area intersection has an empty
 // vertex list; callers check the original surface's validity separately.

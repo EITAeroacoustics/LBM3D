@@ -132,6 +132,43 @@ int main() {
   assert(Near(second_wall_first[0] / first_hit_second_wall, 1.5));
   assert(Near(second_wall_first[1] / first_hit_second_wall, 2.0));
   assert(Near(second_wall_first[2] / first_hit_second_wall, 0.5));
+  VoxelBox const reflected_wide_target{{-5.0, 1.0, -1.0}, {-1.0, 5.0, 3.0}};
+  double reflected_second_wall = 0.0;
+  double second_wall_xx = 0.0;
+  double second_wall_yy = 0.0;
+  double second_wall_zz = 0.0;
+  for (SurfelRecord const* facet : second_wall) {
+    auto const pieces = lbm3d::preprocess::BuildFirstHitSupportPieces(
+        *facet, u_nearby, {4.0, 0.0, 0.0}, wide_source, wide_fluid);
+    auto const source_moments =
+        lbm3d::preprocess::FirstHitSupportMoments(pieces, wide_source);
+    auto const centroid_x =
+        wide_source.lower[0] +
+        source_moments.first_moment[0] / source_moments.volume;
+    auto const centroid_y =
+        wide_source.lower[1] +
+        source_moments.first_moment[1] / source_moments.volume;
+    auto const centroid_z =
+        wide_source.lower[2] +
+        source_moments.first_moment[2] / source_moments.volume;
+    second_wall_xx +=
+        source_moments.central_second_moment.xx +
+        source_moments.volume * (centroid_x - 1.5) * (centroid_x - 1.5);
+    second_wall_yy +=
+        source_moments.central_second_moment.yy +
+        source_moments.volume * (centroid_y - 2.0) * (centroid_y - 2.0);
+    second_wall_zz +=
+        source_moments.central_second_moment.zz +
+        source_moments.volume * (centroid_z - 0.5) * (centroid_z - 0.5);
+    reflected_second_wall +=
+        lbm3d::preprocess::FirstHitReflectedTargetMoment(
+            pieces, *facet, {4.0, 0.0, 0.0}, wide_source, reflected_wide_target)
+            .volume;
+  }
+  assert(Near(reflected_second_wall, first_hit_second_wall));
+  assert(Near(second_wall_xx, 1.0 / 6.0));
+  assert(Near(second_wall_yy, 2.0 / 3.0));
+  assert(Near(second_wall_zz, 1.0 / 6.0));
   std::reverse(u_nearby.begin(), u_nearby.end());
   double reordered_second_wall = 0.0;
   for (SurfelRecord const* facet : second_wall) {
@@ -169,6 +206,62 @@ int main() {
   assert(Near(x_first.centroid[1], 1.0 / 3.0));
   assert(Near(y_first.centroid[0], 1.0 / 3.0));
   assert(Near(y_first.centroid[1], 2.0 / 3.0));
+
+  auto const x_pieces = lbm3d::preprocess::BuildFirstHitSupportPieces(
+      x_wall, crossing_walls, {1.0, 1.0, 0.0}, unit_source, unit_fluid);
+  auto const x_moments =
+      lbm3d::preprocess::FirstHitSupportMoments(x_pieces, unit_source);
+  assert(Near(x_moments.central_second_moment.xx, 1.0 / 36.0));
+  assert(Near(x_moments.central_second_moment.xy, 1.0 / 72.0));
+  assert(Near(x_moments.central_second_moment.yy, 1.0 / 36.0));
+  assert(Near(x_moments.central_second_moment.zz, 1.0 / 24.0));
+  VoxelBox const target_y_min{{0.0, -1.0, 0.0}, {1.0, 0.0, 1.0}};
+  VoxelBox const target_y_max{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
+  auto const target_min = lbm3d::preprocess::FirstHitReflectedTargetMoment(
+      x_pieces, x_wall, {1.0, 1.0, 0.0}, unit_source, target_y_min);
+  auto const target_max = lbm3d::preprocess::FirstHitReflectedTargetMoment(
+      x_pieces, x_wall, {1.0, 1.0, 0.0}, unit_source, target_y_max);
+  auto const target_min_moments =
+      lbm3d::preprocess::FirstHitReflectedTargetMoments(
+          x_pieces, x_wall, {1.0, 1.0, 0.0}, unit_source, target_y_min);
+  auto const target_max_moments =
+      lbm3d::preprocess::FirstHitReflectedTargetMoments(
+          x_pieces, x_wall, {1.0, 1.0, 0.0}, unit_source, target_y_max);
+  assert(Near(target_min.volume + target_max.volume, x_first.volume));
+  for (int axis = 0; axis < 3; ++axis) {
+    double const first = target_min.volume * target_min.centroid[axis] +
+                         target_max.volume * target_max.centroid[axis];
+    assert(Near(first, x_first.volume * x_first.centroid[axis]));
+  }
+  auto const merged_second =
+      [&](int first_axis, int second_axis,
+          double lbm3d::preprocess::SymmetricSecondMoment::* entry) {
+        double value = 0.0;
+        for (auto const& moment : {target_min_moments, target_max_moments}) {
+          double const first_delta =
+              moment.first_moment[first_axis] / moment.volume -
+              x_moments.first_moment[first_axis] / x_moments.volume;
+          double const second_delta =
+              moment.first_moment[second_axis] / moment.volume -
+              x_moments.first_moment[second_axis] / x_moments.volume;
+          value += moment.central_second_moment.*entry +
+                   moment.volume * first_delta * second_delta;
+        }
+        return value;
+      };
+  using lbm3d::preprocess::SymmetricSecondMoment;
+  assert(Near(merged_second(0, 0, &SymmetricSecondMoment::xx),
+              x_moments.central_second_moment.xx));
+  assert(Near(merged_second(0, 1, &SymmetricSecondMoment::xy),
+              x_moments.central_second_moment.xy));
+  assert(Near(merged_second(0, 2, &SymmetricSecondMoment::xz),
+              x_moments.central_second_moment.xz));
+  assert(Near(merged_second(1, 1, &SymmetricSecondMoment::yy),
+              x_moments.central_second_moment.yy));
+  assert(Near(merged_second(1, 2, &SymmetricSecondMoment::yz),
+              x_moments.central_second_moment.yz));
+  assert(Near(merged_second(2, 2, &SymmetricSecondMoment::zz),
+              x_moments.central_second_moment.zz));
 
   SurfelRecord shifted_x = x_wall;
   SurfelRecord shifted_y = y_wall;

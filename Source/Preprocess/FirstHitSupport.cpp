@@ -118,12 +118,12 @@ Halfspace EarlierHit(SurfelRecord const& candidate,
 
 } // namespace
 
-VolumeMoment
-FirstHitSupportMoment(SurfelRecord const& candidate,
-                      std::vector<SurfelRecord const*> const& nearby_surfels,
-                      Point3 const& displacement, VoxelBox const& source_voxel,
-                      std::vector<ConvexPolyhedron> const& fluid_regions,
-                      SurfelTolerances const& tolerances) {
+std::vector<ConvexPolyhedron> BuildFirstHitSupportPieces(
+    SurfelRecord const& candidate,
+    std::vector<SurfelRecord const*> const& nearby_surfels,
+    Point3 const& displacement, VoxelBox const& source_voxel,
+    std::vector<ConvexPolyhedron> const& fluid_regions,
+    SurfelTolerances const& tolerances) {
   Point3 const sweep{-displacement[0], -displacement[1], -displacement[2]};
   auto const support = SweptSurfelSourcePolyhedron(candidate.geometry, sweep,
                                                    source_voxel, tolerances);
@@ -193,23 +193,154 @@ FirstHitSupportMoment(SurfelRecord const& candidate,
       break;
     }
   }
+  return remaining;
+}
+
+namespace {
+
+SweptVolumeMoments SumFullMoments(std::vector<ConvexPolyhedron> const& pieces,
+                                  Point3 const& reference) {
   long double volume = 0.0L;
   std::array<long double, 3> first{};
-  for (auto const& piece : remaining) {
-    VolumeMoment const moment = ConvexPolyhedronMoment(piece);
+  std::vector<SweptVolumeMoments> individual;
+  individual.reserve(pieces.size());
+  for (auto const& piece : pieces) {
+    SweptVolumeMoments const moment = ConvexPolyhedronMoments(piece, reference);
+    individual.push_back(moment);
     volume += moment.volume;
     for (int axis = 0; axis < 3; ++axis) {
-      first[axis] += moment.volume * moment.centroid[axis];
+      first[axis] += moment.first_moment[axis];
     }
   }
-  VolumeMoment result;
+  SweptVolumeMoments result;
   result.volume = static_cast<double>(volume);
   if (volume > 0.0L) {
     for (int axis = 0; axis < 3; ++axis) {
-      result.centroid[axis] = static_cast<double>(first[axis] / volume);
+      result.first_moment[axis] = static_cast<double>(first[axis]);
+    }
+    for (SweptVolumeMoments const& moment : individual) {
+      if (moment.volume == 0.0) {
+        continue;
+      }
+      std::array<long double, 3> delta{};
+      for (int axis = 0; axis < 3; ++axis) {
+        delta[axis] =
+            moment.first_moment[axis] / moment.volume - first[axis] / volume;
+      }
+      auto& second = result.central_second_moment;
+      auto const& piece_second = moment.central_second_moment;
+      second.xx += piece_second.xx + moment.volume * delta[0] * delta[0];
+      second.xy += piece_second.xy + moment.volume * delta[0] * delta[1];
+      second.xz += piece_second.xz + moment.volume * delta[0] * delta[2];
+      second.yy += piece_second.yy + moment.volume * delta[1] * delta[1];
+      second.yz += piece_second.yz + moment.volume * delta[1] * delta[2];
+      second.zz += piece_second.zz + moment.volume * delta[2] * delta[2];
     }
   }
   return result;
+}
+
+VolumeMoment AsVolumeMoment(SweptVolumeMoments const& moments,
+                            Point3 const& reference) {
+  VolumeMoment result;
+  result.volume = moments.volume;
+  if (moments.volume > 0.0) {
+    for (int axis = 0; axis < 3; ++axis) {
+      result.centroid[axis] =
+          reference[axis] + moments.first_moment[axis] / moments.volume;
+    }
+  }
+  return result;
+}
+
+} // namespace
+
+VolumeMoment
+FirstHitSupportMoment(SurfelRecord const& candidate,
+                      std::vector<SurfelRecord const*> const& nearby_surfels,
+                      Point3 const& displacement, VoxelBox const& source_voxel,
+                      std::vector<ConvexPolyhedron> const& fluid_regions,
+                      SurfelTolerances const& tolerances) {
+  return AsVolumeMoment(
+      FirstHitSupportMoments(
+          BuildFirstHitSupportPieces(candidate, nearby_surfels, displacement,
+                                     source_voxel, fluid_regions, tolerances),
+          source_voxel),
+      source_voxel.lower);
+}
+
+SweptVolumeMoments
+FirstHitSupportMoments(std::vector<ConvexPolyhedron> const& source_pieces,
+                       VoxelBox const& source_voxel) {
+  return SumFullMoments(source_pieces, source_voxel.lower);
+}
+
+SweptVolumeMoments FirstHitReflectedTargetMoments(
+    std::vector<ConvexPolyhedron> const& source_pieces,
+    SurfelRecord const& candidate, Point3 const& displacement,
+    VoxelBox const& source_voxel, VoxelBox const& target_voxel,
+    SurfelTolerances const& tolerances) {
+  if (source_pieces.empty()) {
+    return {};
+  }
+  Point3 const sweep{-displacement[0], -displacement[1], -displacement[2]};
+  Point3 const& normal = candidate.geometry.normal;
+  double const projected_sweep = Dot(normal, sweep);
+  Point3 const wall_local =
+      Subtract(candidate.geometry.vertices.front(), source_voxel.lower);
+  double const wall_projection = Dot(normal, wall_local);
+  double width = 0.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    width =
+        std::max(width, source_voxel.upper[axis] - source_voxel.lower[axis]);
+    width =
+        std::max(width, target_voxel.upper[axis] - target_voxel.lower[axis]);
+  }
+  double const tolerance = reflection_plane_guard_ulps *
+                           std::numeric_limits<double>::epsilon() * width;
+  std::vector<ConvexPolyhedron> target_pieces;
+  for (auto const& source_piece : source_pieces) {
+    ConvexPolyhedron piece = source_piece;
+    for (auto& face : piece) {
+      for (Point3& vertex : face) {
+        vertex = Subtract(vertex, source_voxel.lower);
+      }
+    }
+    for (int axis = 0; axis < 3 && !piece.empty(); ++axis) {
+      Point3 row{};
+      for (int component = 0; component < 3; ++component) {
+        row[component] =
+            (axis == component ? 1.0 : 0.0) -
+            2.0 * sweep[axis] * normal[component] / projected_sweep;
+      }
+      double const offset =
+          sweep[axis] + 2.0 * sweep[axis] * wall_projection / projected_sweep;
+      piece = ClipConvexPolyhedron(piece, row,
+                                   target_voxel.lower[axis] -
+                                       source_voxel.lower[axis] - offset,
+                                   tolerance);
+      Point3 opposite{-row[0], -row[1], -row[2]};
+      piece = ClipConvexPolyhedron(piece, opposite,
+                                   source_voxel.lower[axis] -
+                                       target_voxel.upper[axis] + offset,
+                                   tolerance);
+    }
+    if (!piece.empty()) {
+      target_pieces.push_back(std::move(piece));
+    }
+  }
+  return SumFullMoments(target_pieces, {});
+}
+
+VolumeMoment FirstHitReflectedTargetMoment(
+    std::vector<ConvexPolyhedron> const& source_pieces,
+    SurfelRecord const& candidate, Point3 const& displacement,
+    VoxelBox const& source_voxel, VoxelBox const& target_voxel,
+    SurfelTolerances const& tolerances) {
+  return AsVolumeMoment(
+      FirstHitReflectedTargetMoments(source_pieces, candidate, displacement,
+                                     source_voxel, target_voxel, tolerances),
+      source_voxel.lower);
 }
 
 } // namespace lbm3d::preprocess

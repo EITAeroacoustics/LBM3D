@@ -440,6 +440,11 @@ VolumeMoment ConvexPolyhedronMoment(ConvexPolyhedron const& faces) {
   return PolyhedronMeasure(faces);
 }
 
+SweptVolumeMoments ConvexPolyhedronMoments(ConvexPolyhedron const& faces,
+                                           Point3 const& reference) {
+  return PolyhedronMoments(faces, reference);
+}
+
 ConvexPolyhedron
 SweptSurfelSourcePolyhedron(ClippedSurfel const& surfel, Point3 const& sweep,
                             VoxelBox const& source_voxel,
