@@ -46,6 +46,8 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 
 `lbm3d_nonconvex_routed_voxels_contract` 把真实二进制 L 形 STL 的分片读取、闭合校验、AMReX 块路由、局部切格与批量 MPI 点定位串起，在 1／2／3／4 rank 检查 16 格的解析体积和一阶矩。它仍是独立测试目标；生产 `lbm3d_preprocess` 仍只接受凸体。
 
+`BuildRoutedClosedSurface` 是非凸研究路径的几何入口：只把局部网格需要的面片路由到 rank，不使用凸体的全局支撑平面。已有 `RoutedSurface` 容器可承载这两类已路由数据；生产入口仍显式调用凸体校验。非凸反射计划必须先解决凹角遮挡，不能将该研究入口直接接到写包流程。
+
 分布式校验将边与顶点按坐标哈希分配给负责 rank，检查闭合、面朝向、局部凸性、连通性和正体积，不在根 rank 汇集整份网格。`RouteSurfaceTriangles` 按三角面包围盒分发 Surfel 所需面片；`RouteInfluentialPlanes` 按支撑平面与网格块的关系分发切格体积所需约束。被子层完整覆盖的父层块不接收面片或支撑平面。两类记录合并去重并按面片 ID 排序。rank 常驻几何量随本地网格需要的面片和支撑平面增长；若一个 rank 拥有覆盖整个物体的大块，或其多个块分布在物体的不同方向，仍可能需要完整几何。前处理日志报告原始总面数和最大 rank 路由后面数；该值在 D48 两 rank 回归中等于总面数 8192，说明此布局未降低最大 rank 的几何常驻量。
 
 Surfel 与反射输运生成按实际网格块索引候选三角面，避免每块扫描本 rank 的所有面片；`SurfaceTriangleIndex` 只为请求的本地块保存候选表，不按全局块数建立空表。切格体积只保留可影响本地块的支撑平面，按面片 ID 顺序裁剪。分布式输入和几何计算的数值检查见 `lbm3d_stl_shard_contract`、`lbm3d_distributed_surface_validation_contract`、`lbm3d_surface_routing_contract` 和 `T58_fluid_routing.py`。

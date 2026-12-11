@@ -16,7 +16,7 @@ class InitialGrid;
 
 // Read a distributed STL shard and route the convex surface to the blocks
 // that need its triangles and supporting planes. Requires a refined level.
-RoutedConvexSurface
+RoutedSurface
 PrepareRoutedSurface(std::string const& stl_file,
                      std::optional<std::uint64_t> expected_triangle_count,
                      InitialGrid const& grid,

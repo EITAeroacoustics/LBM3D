@@ -64,7 +64,7 @@ SelectLocalSurfaceBoxes(amrex::BoxArray const& grid_boxes,
 std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    RoutedConvexSurface const& surface, unsigned geometry_workers,
+    RoutedSurface const& surface, unsigned geometry_workers,
     SurfelTolerances const& tolerances) {
   auto const& triangles = surface.Triangles();
   auto selected =
@@ -132,7 +132,7 @@ std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
 std::vector<SurfelBoxData> BuildConvexFluidBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    RoutedConvexSurface const& surface, amrex::BoxArray const& covered_by_child,
+    RoutedSurface const& surface, amrex::BoxArray const& covered_by_child,
     unsigned geometry_workers, SurfelTolerances const& tolerances) {
   auto const& triangles = surface.Triangles();
   auto selected =

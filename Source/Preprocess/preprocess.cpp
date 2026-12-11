@@ -249,7 +249,7 @@ int main(int argc, char* argv[]) {
           "Fixed refinement currently requires zero body force.");
       auto refined_levels = lbm3d::preprocess::ConfigureRefinedGrid(
           grid, n_levels, sparse_layout, layout_file);
-      std::optional<lbm3d::preprocess::RoutedConvexSurface> surface;
+      std::optional<lbm3d::preprocess::RoutedSurface> surface;
       if (has_stl_surface) {
         surface.emplace(lbm3d::preprocess::PrepareRoutedSurface(
             stl_file, preprocess_case.expected_stl_triangle_count, grid,

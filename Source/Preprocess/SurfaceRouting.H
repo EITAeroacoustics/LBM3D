@@ -44,10 +44,9 @@ RouteInfluentialPlanes(std::vector<SurfaceTriangle> const& local_shard,
                        SurfaceBounds const& surface_bounds,
                        SurfelTolerances const& tolerances = {});
 
-class RoutedConvexSurface {
+class RoutedSurface {
 public:
-  RoutedConvexSurface(std::vector<SurfaceTriangle> triangles,
-                      SurfaceBounds bounds);
+  RoutedSurface(std::vector<SurfaceTriangle> triangles, SurfaceBounds bounds);
 
   std::vector<SurfaceTriangle> const& Triangles() const { return m_triangles; }
   SurfaceBounds const& Bounds() const { return m_bounds; }
@@ -57,10 +56,16 @@ private:
   SurfaceBounds m_bounds;
 };
 
-RoutedConvexSurface
+RoutedSurface
 BuildRoutedConvexSurface(StlShard shard,
                          std::vector<SurfaceRoutingLevel> const& levels,
                          SurfelTolerances const& tolerances = {});
+
+// Validate a closed single-body STL and route only nearby facets. The
+// nonconvex cut-cell and reflection paths are not yet production-ready.
+RoutedSurface
+BuildRoutedClosedSurface(StlShard shard,
+                         std::vector<SurfaceRoutingLevel> const& levels);
 
 } // namespace lbm3d::preprocess
 

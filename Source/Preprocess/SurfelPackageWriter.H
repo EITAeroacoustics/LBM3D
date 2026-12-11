@@ -18,13 +18,13 @@ namespace lbm3d::preprocess {
 std::vector<SurfelBoxData> BuildConvexSurfelBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    RoutedConvexSurface const& surface, unsigned geometry_workers,
+    RoutedSurface const& surface, unsigned geometry_workers,
     SurfelTolerances const& tolerances = {});
 
 std::vector<SurfelBoxData> BuildConvexFluidBoxData(
     amrex::BoxArray const& grid_boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    RoutedConvexSurface const& surface, amrex::BoxArray const& covered_by_child,
+    RoutedSurface const& surface, amrex::BoxArray const& covered_by_child,
     unsigned geometry_workers, SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess

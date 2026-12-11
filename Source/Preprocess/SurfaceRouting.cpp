@@ -305,16 +305,15 @@ RouteSurfaceTriangles(std::vector<SurfaceTriangle> const& local_shard,
   return ReceiveTriangles(std::move(outgoing));
 }
 
-RoutedConvexSurface::RoutedConvexSurface(std::vector<SurfaceTriangle> triangles,
-                                         SurfaceBounds bounds)
+RoutedSurface::RoutedSurface(std::vector<SurfaceTriangle> triangles,
+                             SurfaceBounds bounds)
     : m_triangles(std::move(triangles)), m_bounds(bounds) {}
 
-RoutedConvexSurface
-BuildRoutedConvexSurface(StlShard shard,
-                         std::vector<SurfaceRoutingLevel> const& levels,
-                         SurfelTolerances const& tolerances) {
-  ValidateDistributedConvexSurface(shard, tolerances);
-  SurfaceBounds const bounds = GlobalSurfaceBounds(shard.triangles);
+namespace {
+
+std::vector<SurfaceRoutingLevel>
+ActiveSurfaceLevels(SurfaceBounds const& bounds,
+                    std::vector<SurfaceRoutingLevel> const& levels) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !levels.empty(), "Routed STL surface requires at least one grid level.");
   auto const& coarse_geometry = *levels.front().geometry;
@@ -335,6 +334,18 @@ BuildRoutedConvexSurface(StlShard shard,
       active_levels.push_back(level);
     }
   }
+  return active_levels;
+}
+
+} // namespace
+
+RoutedSurface
+BuildRoutedConvexSurface(StlShard shard,
+                         std::vector<SurfaceRoutingLevel> const& levels,
+                         SurfelTolerances const& tolerances) {
+  ValidateDistributedConvexSurface(shard, tolerances);
+  SurfaceBounds const bounds = GlobalSurfaceBounds(shard.triangles);
+  auto const active_levels = ActiveSurfaceLevels(bounds, levels);
   auto triangles = RouteSurfaceTriangles(shard.triangles, active_levels);
   auto planes = RouteInfluentialPlanes(shard.triangles, active_levels, bounds,
                                        tolerances);
@@ -354,7 +365,17 @@ BuildRoutedConvexSurface(StlShard shard,
                     return a.id == b.id;
                   }),
       triangles.end());
-  return RoutedConvexSurface(std::move(triangles), bounds);
+  return RoutedSurface(std::move(triangles), bounds);
+}
+
+RoutedSurface
+BuildRoutedClosedSurface(StlShard shard,
+                         std::vector<SurfaceRoutingLevel> const& levels) {
+  ValidateDistributedClosedSurface(shard);
+  SurfaceBounds const bounds = GlobalSurfaceBounds(shard.triangles);
+  auto const active_levels = ActiveSurfaceLevels(bounds, levels);
+  return RoutedSurface(RouteSurfaceTriangles(shard.triangles, active_levels),
+                       bounds);
 }
 
 bool SurfaceCoveredByChild(SurfaceBounds const& surface_bounds,

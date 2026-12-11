@@ -18,7 +18,7 @@
 
 namespace lbm3d::preprocess {
 
-RoutedConvexSurface
+RoutedSurface
 PrepareRoutedSurface(std::string const& stl_file,
                      std::optional<std::uint64_t> expected_triangle_count,
                      InitialGrid const& grid,

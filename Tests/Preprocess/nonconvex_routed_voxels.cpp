@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -67,15 +68,12 @@ int main(int argc, char* argv[]) {
   {
     using namespace lbm3d::preprocess;
     MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-    auto const shard = ReadBinaryStlShard(argv[1], comm);
+    auto shard = ReadBinaryStlShard(argv[1], comm);
     assert(shard.triangle_count == 28);
-    ValidateDistributedClosedSurface(shard);
     SurfaceBounds const bounds = GlobalSurfaceBounds(shard.triangles);
-    assert((bounds.lower == Point3{0.0, 0.0, 0.0}));
-    assert((bounds.upper == Point3{2.0, 2.0, 1.0}));
-
-    amrex::Box const domain(amrex::IntVect(0, 0, 0), amrex::IntVect(3, 3, 0));
-    amrex::RealBox const physical({-0.5, -0.5, 0.0}, {3.5, 3.5, 1.0});
+    DistributedSolidPointLocation const location(shard, bounds);
+    amrex::Box const domain(amrex::IntVect(0, 0, 0), amrex::IntVect(5, 5, 4));
+    amrex::RealBox const physical({-1.5, -1.5, -2.0}, {4.5, 4.5, 3.0});
     amrex::Array<int, 3> const periodic{0, 0, 0};
     amrex::Geometry const geometry(domain, physical, 0, periodic);
     amrex::BoxArray boxes(domain);
@@ -84,14 +82,19 @@ int main(int argc, char* argv[]) {
     int const rank = amrex::ParallelDescriptor::MyProc();
     std::vector<int> owned_boxes;
     for (int box_id = 0; box_id < boxes.size(); ++box_id) {
-      if (mapping[box_id] == rank) {
+      amrex::Box const& box = boxes[box_id];
+      if (mapping[box_id] == rank && box.smallEnd(0) >= 1 &&
+          box.smallEnd(0) <= 4 && box.smallEnd(1) >= 1 &&
+          box.smallEnd(1) <= 4 && box.smallEnd(2) == 2) {
         owned_boxes.push_back(box_id);
       }
     }
-    auto const routed =
-        RouteSurfaceTriangles(shard.triangles, {{&boxes, &mapping, &geometry}});
-    SurfaceTriangleIndex const index(routed, boxes, geometry, owned_boxes);
-    DistributedSolidPointLocation const location(shard, bounds);
+    auto const surface = BuildRoutedClosedSurface(
+        std::move(shard), {{&boxes, &mapping, &geometry}});
+    assert((surface.Bounds().lower == Point3{0.0, 0.0, 0.0}));
+    assert((surface.Bounds().upper == Point3{2.0, 2.0, 1.0}));
+    SurfaceTriangleIndex const index(surface.Triangles(), boxes, geometry,
+                                     owned_boxes);
 
     struct PendingVoxel {
       VoxelBox voxel;

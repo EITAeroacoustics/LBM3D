@@ -22,7 +22,7 @@ void WriteConvexReflectedTransportBoxes(
     std::string const& directory, int level,
     amrex::BoxArray const& finest_boxes,
     amrex::DistributionMapping const& finest_mapping,
-    amrex::Geometry const& geometry, RoutedConvexSurface const& surface,
+    amrex::Geometry const& geometry, RoutedSurface const& surface,
     unsigned geometry_workers, SurfelTolerances const& tolerances = {});
 
 } // namespace lbm3d::preprocess
