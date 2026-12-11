@@ -6,6 +6,8 @@
 #include "SurfaceRouting.H"
 #include "SurfaceTriangleIndex.H"
 
+#include <D3Q19.H>
+
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
@@ -131,6 +133,7 @@ int main(int argc, char* argv[]) {
     auto const states = location.Locate(queries);
     double local_solid_volume = 0.0;
     double local_first_hit_volume = 0.0;
+    std::array<double, lbm3d::d3q19::ndir> local_direction_support{};
     int local_first_hit_sources = 0;
     int local_voxel_count = 0;
     for (PendingVoxel const& item : pending) {
@@ -150,19 +153,55 @@ int main(int argc, char* argv[]) {
                      full_first - expected.first[axis]));
       }
       local_solid_volume += moments.solid.volume;
-      if (Close(item.voxel.lower[0], 0.5) && Close(item.voxel.lower[1], 0.5)) {
-        auto const fluid_pieces = item.partition->FluidSubcells(cell_states);
-        CellRegion const neighborhood{
-            {item.cell[0] - 1, item.cell[1] - 1, item.cell[2] - 1},
-            {item.cell[0] + 1, item.cell[1] + 1, item.cell[2] + 1},
-            {geometry.ProbLo(0), geometry.ProbLo(1), geometry.ProbLo(2)},
-            {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)}};
-        auto const surfels =
-            BuildLocalSurfels(surface.Triangles(), neighborhood);
-        std::vector<SurfelRecord const*> nearby;
+      auto const fluid_pieces = item.partition->FluidSubcells(cell_states);
+      CellRegion const neighborhood{
+          {item.cell[0] - 1, item.cell[1] - 1, item.cell[2] - 1},
+          {item.cell[0] + 1, item.cell[1] + 1, item.cell[2] + 1},
+          {geometry.ProbLo(0), geometry.ProbLo(1), geometry.ProbLo(2)},
+          {geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)}};
+      auto const surfels = BuildLocalSurfels(surface.Triangles(), neighborhood);
+      std::vector<SurfelRecord const*> nearby;
+      for (SurfelRecord const& surfel : surfels) {
+        nearby.push_back(&surfel);
+      }
+      for (int q = 1; q < lbm3d::d3q19::ndir; ++q) {
+        std::array<int, 3> const direction{
+            lbm3d::d3q19::cx[q], lbm3d::d3q19::cy[q], lbm3d::d3q19::cz[q]};
+        Point3 const displacement{direction[0] * neighborhood.cell_size[0],
+                                  direction[1] * neighborhood.cell_size[1],
+                                  direction[2] * neighborhood.cell_size[2]};
+        double source_support = 0.0;
         for (SurfelRecord const& surfel : surfels) {
-          nearby.push_back(&surfel);
+          double approach = 0.0;
+          for (int axis = 0; axis < 3; ++axis) {
+            approach += surfel.geometry.normal[axis] * displacement[axis];
+          }
+          if (approach >= 0.0) {
+            continue;
+          }
+          auto const pieces = BuildFirstHitSupportPieces(
+              surfel, nearby, displacement, item.voxel, fluid_pieces);
+          auto const support = FirstHitSupportMoments(pieces, item.voxel);
+          source_support += support.volume;
+          double routed_volume = 0.0;
+          Point3 routed_first{};
+          for (auto const& route : BuildFirstHitTargetRoutes(
+                   pieces, surfel, item.cell, direction,
+                   neighborhood.domain_lower, neighborhood.cell_size)) {
+            routed_volume += route.moments.volume;
+            for (int axis = 0; axis < 3; ++axis) {
+              routed_first[axis] += route.moments.first_moment[axis];
+            }
+          }
+          assert(Close(routed_volume, support.volume));
+          for (int axis = 0; axis < 3; ++axis) {
+            assert(Close(routed_first[axis], support.first_moment[axis]));
+          }
         }
+        assert(source_support <= moments.fluid.volume + 1.0e-11);
+        local_direction_support[q] += source_support;
+      }
+      if (Close(item.voxel.lower[0], 0.5) && Close(item.voxel.lower[1], 0.5)) {
         double source_support = 0.0;
         double target_support = 0.0;
         for (SurfelRecord const& surfel : surfels) {
@@ -187,6 +226,7 @@ int main(int argc, char* argv[]) {
     }
     double solid_volume = 0.0;
     double first_hit_volume = 0.0;
+    std::array<double, lbm3d::d3q19::ndir> direction_support{};
     int voxel_count = 0;
     int first_hit_sources = 0;
     BL_MPI_REQUIRE(MPI_Allreduce(&local_solid_volume, &solid_volume, 1,
@@ -195,6 +235,9 @@ int main(int argc, char* argv[]) {
                                  MPI_SUM, comm));
     BL_MPI_REQUIRE(MPI_Allreduce(&local_first_hit_volume, &first_hit_volume, 1,
                                  MPI_DOUBLE, MPI_SUM, comm));
+    BL_MPI_REQUIRE(MPI_Allreduce(local_direction_support.data(),
+                                 direction_support.data(), lbm3d::d3q19::ndir,
+                                 MPI_DOUBLE, MPI_SUM, comm));
     BL_MPI_REQUIRE(MPI_Allreduce(&local_first_hit_sources, &first_hit_sources,
                                  1, MPI_INT, MPI_SUM, comm));
     assert(voxel_count == 16);
@@ -202,7 +245,8 @@ int main(int argc, char* argv[]) {
     assert(Close(first_hit_volume, 0.25));
     assert(Close(solid_volume, 3.0));
     amrex::Print() << "routed nonconvex voxels=" << voxel_count
-                   << " solid_volume=" << solid_volume << '\n';
+                   << " solid_volume=" << solid_volume
+                   << " q9_support=" << direction_support[9] << '\n';
   }
   amrex::Finalize();
 }

@@ -431,9 +431,11 @@ Polyhedron ClipVolumePlaneClassified(Polyhedron faces,
 ConvexPolyhedron ClipConvexPolyhedron(ConvexPolyhedron const& faces,
                                       Point3 const& inward_normal,
                                       double offset, double tolerance) {
-  return faces.empty()
-             ? ConvexPolyhedron{}
-             : ClipVolumePlane(faces, inward_normal, offset, tolerance);
+  // A coincident plane must preserve the existing face. Clipping it again can
+  // append a duplicate cap and inflate first-hit support moments.
+  return faces.empty() ? ConvexPolyhedron{}
+                       : ClipVolumePlaneClassified(faces, inward_normal, offset,
+                                                   tolerance);
 }
 
 VolumeMoment ConvexPolyhedronMoment(ConvexPolyhedron const& faces) {

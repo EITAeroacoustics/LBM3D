@@ -272,7 +272,8 @@ add_executable(lbm3d_nonconvex_routed_voxels_contract EXCLUDE_FROM_ALL
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/DistributedRecords.cpp)
 target_include_directories(lbm3d_nonconvex_routed_voxels_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
 target_link_libraries(lbm3d_nonconvex_routed_voxels_contract PRIVATE
     AMReX::amrex_3d)
 target_compile_options(lbm3d_nonconvex_routed_voxels_contract PRIVATE
