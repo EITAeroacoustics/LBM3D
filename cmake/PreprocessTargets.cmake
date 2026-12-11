@@ -159,6 +159,15 @@ target_include_directories(lbm3d_surfel_closed_volume_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Geometry)
 target_compile_options(lbm3d_surfel_closed_volume_contract PRIVATE -UNDEBUG)
 
+add_executable(lbm3d_nonconvex_voxel_partition_contract EXCLUDE_FROM_ALL
+    Tests/IBM/nonconvex_voxel_partition.cpp
+    Source/Preprocess/NonconvexVoxelPartition.cpp
+    Source/Preprocess/SurfelGeometry.cpp)
+target_include_directories(lbm3d_nonconvex_voxel_partition_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Geometry)
+target_compile_options(lbm3d_nonconvex_voxel_partition_contract PRIVATE -UNDEBUG)
+
 add_executable(lbm3d_stl_shard_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/stl_shard.cpp
     Source/Preprocess/StlSurface.cpp)
@@ -216,6 +225,7 @@ add_executable(lbm3d_distributed_point_location_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/distributed_point_location.cpp
     Source/Preprocess/DistributedPointLocation.cpp
     Source/Preprocess/NonconvexVoxelMoment.cpp
+    Source/Preprocess/NonconvexVoxelPartition.cpp
     Source/Preprocess/SurfelGeometry.cpp
     Source/Preprocess/StlSurface.cpp
     Source/Preprocess/DistributedRecords.cpp)
@@ -236,6 +246,7 @@ foreach (contract IN ITEMS
     lbm3d_reflected_transport_package_contract
     lbm3d_surfel_fluid_cells_contract
     lbm3d_surface_triangle_index_contract
-    lbm3d_surfel_closed_volume_contract)
+    lbm3d_surfel_closed_volume_contract
+    lbm3d_nonconvex_voxel_partition_contract)
     target_link_libraries(${contract} PRIVATE AMReX::amrex_3d OpenMP::OpenMP_CXX)
 endforeach ()

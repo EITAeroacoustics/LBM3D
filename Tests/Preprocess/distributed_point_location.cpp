@@ -1,6 +1,7 @@
 #include "DistributedPointLocation.H"
 #include "ExtrudedCells.H"
 #include "NonconvexVoxelMoment.H"
+#include "NonconvexVoxelPartition.H"
 #include "StlSurface.H"
 
 #include <AMReX.H>
@@ -28,6 +29,7 @@ using lbm3d::preprocess::DistributedSolidPointLocation;
 using lbm3d::preprocess::NonconvexFluidVoxelMoment;
 using lbm3d::preprocess::NonconvexSolidVoxelMoment;
 using lbm3d::preprocess::NonconvexVoxelCapQueries;
+using lbm3d::preprocess::NonconvexVoxelPartition;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::StlShard;
 using lbm3d::preprocess::SurfaceBounds;
@@ -212,6 +214,11 @@ int main(int argc, char* argv[]) {
     assert(std::abs(solid.volume - expected_volume[rank % voxels.size()]) <
            1.0e-10);
     assert(std::abs(solid.volume + fluid.volume - 1.0) < 1.0e-10);
+    NonconvexVoxelPartition const partition(l_triangles, voxel);
+    auto const partition_states = l_location.Locate(partition.QueryPoints());
+    auto const partition_moments = partition.Evaluate(partition_states);
+    assert(std::abs(partition_moments.solid.volume - solid.volume) < 1.0e-10);
+    assert(std::abs(partition_moments.fluid.volume - fluid.volume) < 1.0e-10);
 
     std::vector<Point3> ambiguous;
     if (rank == ranks - 1) {
