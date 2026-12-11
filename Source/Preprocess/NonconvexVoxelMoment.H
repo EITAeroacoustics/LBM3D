@@ -15,6 +15,12 @@ namespace lbm3d::preprocess {
 // this can be used by the production preprocessor.
 using SolidPointLocation = std::function<bool(Point3 const&)>;
 
+// Collect the point-location queries needed by either moment calculation.
+// Call collectively on a batch of voxels before invoking the moment routine.
+std::vector<Point3>
+NonconvexVoxelCapQueries(std::vector<Triangle> const& local_triangles,
+                         VoxelBox const& voxel);
+
 VolumeMoment
 NonconvexSolidVoxelMoment(std::vector<Triangle> const& local_triangles,
                           VoxelBox const& voxel,

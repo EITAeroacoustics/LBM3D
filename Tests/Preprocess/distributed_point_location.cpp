@@ -1,5 +1,6 @@
 #include "DistributedPointLocation.H"
 #include "ExtrudedCells.H"
+#include "NonconvexVoxelMoment.H"
 #include "StlSurface.H"
 
 #include <AMReX.H>
@@ -11,8 +12,10 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <vector>
@@ -22,11 +25,15 @@
 #endif
 
 using lbm3d::preprocess::DistributedSolidPointLocation;
+using lbm3d::preprocess::NonconvexFluidVoxelMoment;
+using lbm3d::preprocess::NonconvexSolidVoxelMoment;
+using lbm3d::preprocess::NonconvexVoxelCapQueries;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::StlShard;
 using lbm3d::preprocess::SurfaceBounds;
 using lbm3d::preprocess::SurfaceTriangle;
 using lbm3d::preprocess::Triangle;
+using lbm3d::preprocess::VoxelBox;
 using lbm3d::tests::Cell;
 using lbm3d::tests::ExtrudedCells;
 using lbm3d::tests::InsideExtrudedCells;
@@ -182,6 +189,29 @@ int main(int argc, char* argv[]) {
     for (std::size_t index = 0; index < l_points.size(); ++index) {
       assert(l_states[index] == InsideExtrudedCells(l_points[index], occupied));
     }
+    std::array<VoxelBox, 4> const voxels{
+        VoxelBox{{0.5, 0.5, 0.0}, {1.5, 1.5, 1.0}},
+        VoxelBox{{1.5, 0.5, 0.0}, {2.5, 1.5, 1.0}},
+        VoxelBox{{0.5, 1.5, 0.0}, {1.5, 2.5, 1.0}},
+        VoxelBox{{1.5, 1.5, 0.0}, {2.5, 2.5, 1.0}}};
+    VoxelBox const& voxel = voxels[rank % voxels.size()];
+    auto const cap_queries = NonconvexVoxelCapQueries(l_triangles, voxel);
+    auto const cap_states = l_location.Locate(cap_queries);
+    std::map<Point3, char> lookup;
+    for (std::size_t index = 0; index < cap_queries.size(); ++index) {
+      lookup[cap_queries[index]] = cap_states[index];
+    }
+    auto const inside = [&](Point3 const& point) {
+      auto const found = lookup.find(point);
+      assert(found != lookup.end());
+      return found->second != 0;
+    };
+    auto const solid = NonconvexSolidVoxelMoment(l_triangles, voxel, inside);
+    auto const fluid = NonconvexFluidVoxelMoment(l_triangles, voxel, inside);
+    std::array<double, 4> const expected_volume{0.75, 0.25, 0.25, 0.0};
+    assert(std::abs(solid.volume - expected_volume[rank % voxels.size()]) <
+           1.0e-10);
+    assert(std::abs(solid.volume + fluid.volume - 1.0) < 1.0e-10);
 
     std::vector<Point3> ambiguous;
     if (rank == ranks - 1) {

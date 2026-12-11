@@ -146,14 +146,10 @@ void AddFaceSegments(std::vector<Segment2>& segments,
   }
 }
 
-CapMoments UpperCap(std::vector<Segment2> const& segments,
-                    VoxelBox const& voxel,
-                    SolidPointLocation const& inside_solid, bool fluid,
-                    double roundoff) {
-  CapMoments cap;
-  for (Segment2 const& segment : segments) {
-    AddCapEdge(cap, segment.first, segment.last);
-  }
+template <typename Visit>
+void VisitCapBoundaryArcs(std::vector<Segment2> const& segments,
+                          VoxelBox const& voxel, double roundoff,
+                          Visit&& visit) {
   double const width_y = voxel.upper[1] - voxel.lower[1];
   double const width_z = voxel.upper[2] - voxel.lower[2];
   std::array<Point2, 4> const corners{
@@ -192,15 +188,30 @@ CapMoments UpperCap(std::vector<Segment2> const& segments,
           point[axis] = std::nextafter(point[axis], voxel.lower[axis]);
         }
       }
-      if (inside_solid(point) != fluid) {
-        Point2 const begin{first[0] + fractions[part] * direction[0],
-                           first[1] + fractions[part] * direction[1]};
-        Point2 const end{first[0] + fractions[part + 1] * direction[0],
-                         first[1] + fractions[part + 1] * direction[1]};
-        AddCapEdge(cap, begin, end);
-      }
+      Point2 const begin{first[0] + fractions[part] * direction[0],
+                         first[1] + fractions[part] * direction[1]};
+      Point2 const end{first[0] + fractions[part + 1] * direction[0],
+                       first[1] + fractions[part + 1] * direction[1]};
+      visit(point, begin, end);
     }
   }
+}
+
+CapMoments UpperCap(std::vector<Segment2> const& segments,
+                    VoxelBox const& voxel,
+                    SolidPointLocation const& inside_solid, bool fluid,
+                    double roundoff) {
+  CapMoments cap;
+  for (Segment2 const& segment : segments) {
+    AddCapEdge(cap, segment.first, segment.last);
+  }
+  VisitCapBoundaryArcs(
+      segments, voxel, roundoff,
+      [&](Point3 const& point, Point2 const& begin, Point2 const& end) {
+        if (inside_solid(point) != fluid) {
+          AddCapEdge(cap, begin, end);
+        }
+      });
   return cap;
 }
 
@@ -254,6 +265,25 @@ VolumeMoment Measure(std::vector<Triangle> const& local_triangles,
 }
 
 } // namespace
+
+std::vector<Point3>
+NonconvexVoxelCapQueries(std::vector<Triangle> const& local_triangles,
+                         VoxelBox const& voxel) {
+  double const roundoff = BoundaryRoundoff(voxel);
+  std::vector<Segment2> segments;
+  for (Triangle const& triangle : local_triangles) {
+    ClippedSurfel const clipped = ClipTriangleToVoxel(triangle, voxel);
+    if (!clipped.vertices.empty()) {
+      AddFaceSegments(segments, clipped, voxel, roundoff, false);
+    }
+  }
+  std::vector<Point3> queries;
+  VisitCapBoundaryArcs(segments, voxel, roundoff,
+                       [&](Point3 const& point, Point2 const&, Point2 const&) {
+                         queries.push_back(point);
+                       });
+  return queries;
+}
 
 VolumeMoment
 NonconvexSolidVoxelMoment(std::vector<Triangle> const& local_triangles,
