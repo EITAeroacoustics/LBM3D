@@ -1,0 +1,30 @@
+#ifndef LBM3D_PREPROCESS_NONCONVEX_VOXEL_MOMENT_H_
+#define LBM3D_PREPROCESS_NONCONVEX_VOXEL_MOMENT_H_
+
+#include "SurfelGeometry.H"
+
+#include <functional>
+#include <vector>
+
+namespace lbm3d::preprocess {
+
+// Research contract for a local cell cut by an outward-oriented closed
+// surface. The triangles may be restricted to those intersecting the voxel.
+// inside_solid must classify points one ULP inside the voxel at its upper-x
+// face; a distributed point-location implementation is still required before
+// this can be used by the production preprocessor.
+using SolidPointLocation = std::function<bool(Point3 const&)>;
+
+VolumeMoment
+NonconvexSolidVoxelMoment(std::vector<Triangle> const& local_triangles,
+                          VoxelBox const& voxel,
+                          SolidPointLocation const& inside_solid);
+
+VolumeMoment
+NonconvexFluidVoxelMoment(std::vector<Triangle> const& local_triangles,
+                          VoxelBox const& voxel,
+                          SolidPointLocation const& inside_solid);
+
+} // namespace lbm3d::preprocess
+
+#endif
