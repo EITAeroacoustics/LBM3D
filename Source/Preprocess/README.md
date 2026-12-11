@@ -46,6 +46,8 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 
 `lbm3d_nonconvex_routed_voxels_contract` 把真实二进制 L 形 STL 的分片读取、闭合校验、AMReX 块路由、局部切格与批量 MPI 点定位串起，在 1／2／3／4 rank 检查 16 格的解析体积和一阶矩；偏移凹角源格还检查第一命中体积 0.25。现对这 16 格的 18 个 D3Q19 方向逐面检查源支撑不超过流体体积，且九格反射目标的体积和一阶矩逐面闭合。它仍是独立测试目标；生产 `lbm3d_preprocess` 仍只接受凸体。
 
+用 `python3 Tests/Preprocess/T68_nonconvex_routed_links.py <CPU构建目录>/lbm3d_nonconvex_routed_voxels_contract` 在工作站生成临时 L 形 STL，并比较 1／2／3／4 rank 的逐格逐方向源支撑位级签名；脚本结束后删除临时 STL。
+
 `BuildRoutedClosedSurface` 是非凸研究路径的几何入口：只把局部网格需要的面片路由到 rank，不使用凸体的全局支撑平面。已有 `RoutedSurface` 容器可承载这两类已路由数据；生产入口仍显式调用凸体校验。非凸反射计划必须先解决凹角遮挡，不能将该研究入口直接接到写包流程。
 
 `FirstSurfaceHit` 是首交界的点式研究判据：对穿越局部面片的线段按命中时间选第一个面，并区分进入／离开固体。它只接受横穿三角面的非退化交点；生产反射计划仍需对整个源格的首交界支撑做体积和一阶矩积分。

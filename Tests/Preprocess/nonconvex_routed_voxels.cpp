@@ -22,6 +22,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -134,6 +136,7 @@ int main(int argc, char* argv[]) {
     double local_solid_volume = 0.0;
     double local_first_hit_volume = 0.0;
     std::array<double, lbm3d::d3q19::ndir> local_direction_support{};
+    std::array<double, 16 * lbm3d::d3q19::ndir> local_cell_support{};
     int local_first_hit_sources = 0;
     int local_voxel_count = 0;
     for (PendingVoxel const& item : pending) {
@@ -200,6 +203,10 @@ int main(int argc, char* argv[]) {
         }
         assert(source_support <= moments.fluid.volume + 1.0e-11);
         local_direction_support[q] += source_support;
+        int const local_x = item.cell[0] - 1;
+        int const local_y = item.cell[1] - 1;
+        local_cell_support[(local_y * 4 + local_x) * lbm3d::d3q19::ndir + q] =
+            source_support;
       }
       if (Close(item.voxel.lower[0], 0.5) && Close(item.voxel.lower[1], 0.5)) {
         double source_support = 0.0;
@@ -227,6 +234,7 @@ int main(int argc, char* argv[]) {
     double solid_volume = 0.0;
     double first_hit_volume = 0.0;
     std::array<double, lbm3d::d3q19::ndir> direction_support{};
+    std::array<double, 16 * lbm3d::d3q19::ndir> cell_support{};
     int voxel_count = 0;
     int first_hit_sources = 0;
     BL_MPI_REQUIRE(MPI_Allreduce(&local_solid_volume, &solid_volume, 1,
@@ -238,15 +246,27 @@ int main(int argc, char* argv[]) {
     BL_MPI_REQUIRE(MPI_Allreduce(local_direction_support.data(),
                                  direction_support.data(), lbm3d::d3q19::ndir,
                                  MPI_DOUBLE, MPI_SUM, comm));
+    BL_MPI_REQUIRE(MPI_Allreduce(local_cell_support.data(), cell_support.data(),
+                                 static_cast<int>(cell_support.size()),
+                                 MPI_DOUBLE, MPI_SUM, comm));
     BL_MPI_REQUIRE(MPI_Allreduce(&local_first_hit_sources, &first_hit_sources,
                                  1, MPI_INT, MPI_SUM, comm));
     assert(voxel_count == 16);
     assert(first_hit_sources == 1);
     assert(Close(first_hit_volume, 0.25));
     assert(Close(solid_volume, 3.0));
+    // Each cell has one owner, so MPI only adds exact zeros to its values.
+    std::uint64_t signature = 1469598103934665603ull;
+    for (double const volume : cell_support) {
+      std::uint64_t bits = 0;
+      std::memcpy(&bits, &volume, sizeof(bits));
+      signature ^= bits;
+      signature *= 1099511628211ull;
+    }
     amrex::Print() << "routed nonconvex voxels=" << voxel_count
                    << " solid_volume=" << solid_volume
-                   << " q9_support=" << direction_support[9] << '\n';
+                   << " q9_support=" << direction_support[9]
+                   << " support_signature=" << signature << '\n';
   }
   amrex::Finalize();
 }
