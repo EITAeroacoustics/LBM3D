@@ -155,7 +155,8 @@ add_executable(lbm3d_surfel_closed_volume_contract EXCLUDE_FROM_ALL
     Source/Preprocess/NonconvexVoxelMoment.cpp
     Source/Preprocess/SurfelGeometry.cpp)
 target_include_directories(lbm3d_surfel_closed_volume_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Geometry)
 target_compile_options(lbm3d_surfel_closed_volume_contract PRIVATE -UNDEBUG)
 
 add_executable(lbm3d_stl_shard_contract EXCLUDE_FROM_ALL
@@ -209,6 +210,18 @@ target_include_directories(lbm3d_distributed_surface_validation_contract PRIVATE
 target_link_libraries(lbm3d_distributed_surface_validation_contract PRIVATE
     AMReX::amrex_3d)
 target_compile_options(lbm3d_distributed_surface_validation_contract PRIVATE
+    -UNDEBUG)
+
+add_executable(lbm3d_distributed_point_location_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/distributed_point_location.cpp
+    Source/Preprocess/DistributedPointLocation.cpp
+    Source/Preprocess/DistributedRecords.cpp)
+target_include_directories(lbm3d_distributed_point_location_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Geometry)
+target_link_libraries(lbm3d_distributed_point_location_contract PRIVATE
+    AMReX::amrex_3d)
+target_compile_options(lbm3d_distributed_point_location_contract PRIVATE
     -UNDEBUG)
 
 foreach (contract IN ITEMS

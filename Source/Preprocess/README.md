@@ -40,6 +40,8 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 
 `NonconvexVoxelMoment` 是局部切格体积的研究性实现：对与格子相交的面片裁剪，并用上 x 格面轮廓积分补齐闭合边界，直接计算固体／流体体积和质心。它要求调用者提供一致的固体内外判定；目前只有解析 L／U 形测试提供该判定，尚无分布式生产实现，因此不参与案例包生成。
 
+`DistributedSolidPointLocation` 提供研究性的批量 MPI 点内外判定：三角面按 y/z 投影分箱，各查询只发给对应分箱的负责 rank，用沿 x 射线的交点奇偶数判定。落在面片或投影边上的点明确拒绝，避免静默归类；单个格子的查询仍需汇集为批次，才能接入前处理的并行几何流水线。
+
 分布式校验将边与顶点按坐标哈希分配给负责 rank，检查闭合、面朝向、局部凸性、连通性和正体积，不在根 rank 汇集整份网格。`RouteSurfaceTriangles` 按三角面包围盒分发 Surfel 所需面片；`RouteInfluentialPlanes` 按支撑平面与网格块的关系分发切格体积所需约束。被子层完整覆盖的父层块不接收面片或支撑平面。两类记录合并去重并按面片 ID 排序。rank 常驻几何量随本地网格需要的面片和支撑平面增长；若一个 rank 拥有覆盖整个物体的大块，或其多个块分布在物体的不同方向，仍可能需要完整几何。前处理日志报告原始总面数和最大 rank 路由后面数；该值在 D48 两 rank 回归中等于总面数 8192，说明此布局未降低最大 rank 的几何常驻量。
 
 Surfel 与反射输运生成按实际网格块索引候选三角面，避免每块扫描本 rank 的所有面片；`SurfaceTriangleIndex` 只为请求的本地块保存候选表，不按全局块数建立空表。切格体积只保留可影响本地块的支撑平面，按面片 ID 顺序裁剪。分布式输入和几何计算的数值检查见 `lbm3d_stl_shard_contract`、`lbm3d_distributed_surface_validation_contract`、`lbm3d_surface_routing_contract` 和 `T58_fluid_routing.py`。
