@@ -343,4 +343,48 @@ VolumeMoment FirstHitReflectedTargetMoment(
       source_voxel.lower);
 }
 
+std::vector<FirstHitTargetRoute> BuildFirstHitTargetRoutes(
+    std::vector<ConvexPolyhedron> const& source_pieces,
+    SurfelRecord const& candidate, std::array<int, 3> const& source_cell,
+    std::array<int, 3> const& direction, Point3 const& domain_lower,
+    Point3 const& cell_size, SurfelTolerances const& tolerances) {
+  VoxelBox source_voxel;
+  Point3 displacement{};
+  for (int axis = 0; axis < 3; ++axis) {
+    source_voxel.lower[axis] =
+        domain_lower[axis] + source_cell[axis] * cell_size[axis];
+    source_voxel.upper[axis] = source_voxel.lower[axis] + cell_size[axis];
+    displacement[axis] = direction[axis] * cell_size[axis];
+  }
+  double const cell_volume = cell_size[0] * cell_size[1] * cell_size[2];
+  double const volume_guard =
+      geometric_zero_epsilon_squared * std::numeric_limits<double>::epsilon() *
+      std::numeric_limits<double>::epsilon() * cell_volume;
+  std::vector<FirstHitTargetRoute> routes;
+  for (int dz = direction[2] == 0 ? 0 : -1; dz <= (direction[2] == 0 ? 0 : 1);
+       ++dz) {
+    for (int dy = direction[1] == 0 ? 0 : -1; dy <= (direction[1] == 0 ? 0 : 1);
+         ++dy) {
+      for (int dx = direction[0] == 0 ? 0 : -1;
+           dx <= (direction[0] == 0 ? 0 : 1); ++dx) {
+        std::array<int, 3> const target_cell{
+            source_cell[0] + dx, source_cell[1] + dy, source_cell[2] + dz};
+        VoxelBox target_voxel;
+        for (int axis = 0; axis < 3; ++axis) {
+          target_voxel.lower[axis] =
+              domain_lower[axis] + target_cell[axis] * cell_size[axis];
+          target_voxel.upper[axis] = target_voxel.lower[axis] + cell_size[axis];
+        }
+        SweptVolumeMoments const moments = FirstHitReflectedTargetMoments(
+            source_pieces, candidate, displacement, source_voxel, target_voxel,
+            tolerances);
+        if (moments.volume > volume_guard) {
+          routes.push_back({target_cell, moments});
+        }
+      }
+    }
+  }
+  return routes;
+}
+
 } // namespace lbm3d::preprocess

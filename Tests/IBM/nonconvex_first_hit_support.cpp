@@ -74,8 +74,27 @@ int main() {
     solid_support += FirstHitSupportMoment(*facet, nearby, displacement,
                                            solid_source, solid_pieces)
                          .volume;
+    auto const first_pieces = lbm3d::preprocess::BuildFirstHitSupportPieces(
+        *facet, nearby, displacement, fluid_source, fluid_pieces);
     auto const fluid_moment = FirstHitSupportMoment(
         *facet, nearby, displacement, fluid_source, fluid_pieces);
+    auto const source_moments =
+        lbm3d::preprocess::FirstHitSupportMoments(first_pieces, fluid_source);
+    auto const routes = lbm3d::preprocess::BuildFirstHitTargetRoutes(
+        first_pieces, *facet, {1, 1, 0}, {1, -1, 0}, {0.0, 0.0, 0.0},
+        {1.0, 1.0, 1.0});
+    double target_volume = 0.0;
+    Point3 target_first{};
+    for (auto const& route : routes) {
+      target_volume += route.moments.volume;
+      for (int axis = 0; axis < 3; ++axis) {
+        target_first[axis] += route.moments.first_moment[axis];
+      }
+    }
+    assert(Near(target_volume, source_moments.volume));
+    for (int axis = 0; axis < 3; ++axis) {
+      assert(Near(target_first[axis], source_moments.first_moment[axis]));
+    }
     fluid_support += fluid_moment.volume;
     for (int axis = 0; axis < 3; ++axis) {
       fluid_first[axis] += fluid_moment.volume * fluid_moment.centroid[axis];
@@ -262,6 +281,22 @@ int main() {
               x_moments.central_second_moment.yz));
   assert(Near(merged_second(2, 2, &SymmetricSecondMoment::zz),
               x_moments.central_second_moment.zz));
+
+  auto const routes = lbm3d::preprocess::BuildFirstHitTargetRoutes(
+      x_pieces, x_wall, {0, 0, 0}, {1, 1, 0}, {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0});
+  assert(routes.size() == 2);
+  double routed_volume = 0.0;
+  Point3 routed_first{};
+  for (auto const& route : routes) {
+    routed_volume += route.moments.volume;
+    for (int axis = 0; axis < 3; ++axis) {
+      routed_first[axis] += route.moments.first_moment[axis];
+    }
+  }
+  assert(Near(routed_volume, x_moments.volume));
+  for (int axis = 0; axis < 3; ++axis) {
+    assert(Near(routed_first[axis], x_moments.first_moment[axis]));
+  }
 
   SurfelRecord shifted_x = x_wall;
   SurfelRecord shifted_y = y_wall;
