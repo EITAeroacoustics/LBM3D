@@ -1,0 +1,15 @@
+# 案例包目录、无量纲运动黏度和最大步数
+package.directory = package-v1
+fluid.kinematic_viscosity = 0.06
+run.max_steps = 100
+
+# 进度和统计间隔按基础网格步数计
+log.progress_interval_steps = 20
+log.metrics_interval_steps = 10
+
+# 可选探针组。从第 10 步起每 10 步采样一次，终步不补采。
+probe.groups = centerline
+probe.centerline.points_file = points.csv
+probe.centerline.output_file = centerline.csv
+probe.centerline.fields = density velocity_x velocity_y velocity_z
+probe.centerline.interval_steps = 10

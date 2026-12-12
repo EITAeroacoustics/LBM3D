@@ -49,11 +49,12 @@ RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
 
 RunDiagnostics::~RunDiagnostics() = default;
 
-void RunDiagnostics::ConfigureProbeSeries(std::vector<LBM3D const*> levels) {
+void RunDiagnostics::ConfigureProbeSeries(std::vector<LBM3D const*> levels,
+                                          bool protect_probe_files) {
   for (auto const& group : m_probe_groups) {
     m_probe_series.push_back(std::make_unique<ProbeSeries>(
         levels, group.input, group.output, group.interval_steps, group.fields,
-        group.legacy_output));
+        protect_probe_files));
   }
 }
 

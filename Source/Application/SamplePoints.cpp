@@ -22,11 +22,17 @@ namespace lbm3d {
 using namespace sample_point_detail;
 
 void ValidateSamplePointsInput(std::string const& input_path,
-                               amrex::Geometry const& geometry) {
+                               amrex::Geometry const& geometry,
+                               bool probe_series) {
   if (amrex::ParallelDescriptor::IOProcessor()) {
     PointCsvReader reader(input_path);
     PointLocation point;
+    std::size_t count = 0;
     while (reader.Next(point)) {
+      ++count;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !probe_series || count <= sample_points_per_batch,
+          "Probe group exceeds 65536 points: " + input_path);
       for (int axis = 0; axis < 3; ++axis) {
         amrex::Real const offset =
             (point.requested[axis] - geometry.ProbLo(axis)) /
@@ -38,7 +44,8 @@ void ValidateSamplePointsInput(std::string const& input_path,
       }
     }
   }
-  amrex::ParallelDescriptor::Barrier();
+  if (!probe_series)
+    amrex::ParallelDescriptor::Barrier();
 }
 
 namespace {

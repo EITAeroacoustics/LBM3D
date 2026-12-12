@@ -213,7 +213,7 @@ lbm3d.probe.velocity.interval_steps = 1
 
 所有组在完整 L0 粗步结束、层间同步后采样；`interval_steps=N` 表示每 N 个粗步一次，细层独占组也不在子步中途输出。每组点表为 `x,y,z` CSV，最多 65,536 点；启动时绑定到最细有效层，运行中不重新定位。输出列为 `coarse_step,time,point,x,y,z,level,level_step,i,j,k` 加按配置顺序选择的字段；`level_step=coarse_step × 2^level`。每组按约 8 MiB 值缓冲批量汇聚到根 rank，写入独立的 `<output>.partial`，成功结束后发布。启动时检查探针、点采样及两张截面的输出路径，避免覆盖任一输入或其他输出。当前取包含坐标的格点瞬时宏观量，不作空间插值；Surfel 探针应放在流体区，采样器不读取固体占据记录。纯推进计时 `lbm3d.timing=1` 不与探针输出同时开启。
 
-原单组入口 `lbm3d.probe_series_input/output` 仍可使用，`lbm3d.probe_series_interval_steps=N` 也统一改为每 N 个 L0 粗步一次；不能与 `lbm3d.probe_groups` 同时设置。旧 CSV 的 `reference_step` 列名保留，其值现在是粗步计数；仅含细层点时，采样时刻相对旧版本发生有意变化。
+单组也使用 `lbm3d.probe_groups`，旧 `lbm3d.probe_series_*` 参数会报错。读取 CSV 时将 `reference_step` 改为 `coarse_step`，仅含细层点时也按 L0 粗步采样。
 
 需要两张末态截面时，第二张使用 `lbm3d.sample_plane2_path`、`lbm3d.sample_plane2_axis`，并指定单层的 `lbm3d.sample_plane2_index` 或分层的 `lbm3d.sample_plane2_position`；两张均从同一末态分布函数读取瞬时宏观量。小球案例的 `--export-center-plane` 同时输出球心 `x-z` 与 `x-y` 截面，后者可观察沿 `y` 方向的非轴对称流场。示例：`lbm3d.sample_plane2_path=center_z.vtk lbm3d.sample_plane2_axis=2 lbm3d.sample_plane2_position=96`。
 

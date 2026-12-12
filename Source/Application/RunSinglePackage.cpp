@@ -21,8 +21,10 @@
 
 namespace lbm3d {
 
-void RunSinglePackage(std::string const& directory,
-                      LoadedCasePackage const& package, bool mapping_detail) {
+input::RunResult RunSinglePackage(std::string const& directory,
+                                  LoadedCasePackage const& package,
+                                  bool mapping_detail,
+                                  bool protect_probe_files) {
   GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
   auto geometry = CaseGeometry(package);
   auto const parameters = ReadSolverParameters();
@@ -78,13 +80,15 @@ void RunSinglePackage(std::string const& directory,
     observe_step = [&](LBM3D const& solver) { diagnostics.AfterStep(solver); };
   }
   driver.Run(observe_step, nullptr, [&](LBM3D const& initialized) {
-    diagnostics.ConfigureProbeSeries({&initialized});
+    diagnostics.ConfigureProbeSeries({&initialized}, protect_probe_files);
   });
   auto const& solver = driver.Solver();
   diagnostics.Finish(solver);
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   amrex::Print() << "CASE PACKAGE completed step=" << driver.Solver().Step()
                  << " time=" << driver.Solver().Time() << '\n';
+  return {solver.Step(), solver.Time(),
+          StopReason(parameters, solver.Step(), solver.Time())};
 }
 
 } // namespace lbm3d

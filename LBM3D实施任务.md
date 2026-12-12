@@ -24,10 +24,10 @@ P1、T-01～T-03 和 P2 TGV 子阶段已验收，历史证据在 Git 提交 `758
 
 ### OUTPUT-PROBE-GROUPS 实现与验收契约
 
-1. **固定输入与时间契约。** 在应用层解析 `lbm3d.probe_groups` 和每组的 `input/output/fields/interval_steps`，保持声明顺序；组名用作参数前缀，不把组配置写入案例包。沿用 `x,y,z` 点表和当前“包含点的格子”采样语义。所有组的间隔一律为 `N × dt0`，其中 `dt0` 是 L0 粗时间步；无论组内探针落在哪一层，都只在完整粗步结束后采样。现有单组 `lbm3d.probe_series_interval_steps` 同步改为粗步单位；这会有意改变仅含细层探针的采样时刻，不能沿用旧结果作为新时间契约的判据。两套入口不同时启用。先写解析与时刻换算的测试，再改采样器。
+1. **固定输入与时间契约。** 在应用层解析 `lbm3d.probe_groups` 和每组的 `input/output/fields/interval_steps`，保持声明顺序；组名用作参数前缀，不把组配置写入案例包。沿用 `x,y,z` 点表和当前“包含点的格子”采样语义。所有组的间隔一律为 `N × dt0`，其中 `dt0` 是 L0 粗时间步；无论组内探针落在哪一层，都只在完整粗步结束后采样。单组也使用 `lbm3d.probe_groups`，旧 `lbm3d.probe_series_*` 参数会报错。读取 CSV 时将 `reference_step` 改为 `coarse_step`，仅含细层点时也按 L0 粗步采样。先写解析与时刻换算的测试，再改采样器。
 2. **抽出组计划与共享调度。** 在 `Application` 的 `ProbeSeries`/`RunDiagnostics` 周边引入组定义和统一管理器，复用现有点定位、按块归属和 `PhysicalPopulationReader`；不要复制一套按组实现，也不让 `Driver`、`LBM3D` 或前处理解析诊断选项。单层在 `Driver` 完成一步后的回调采样，分层在 `FixedHierarchyDriver` 完成两个子步及 `RestrictFineToCoarse()` 后的 L0 回调采样；探针不再需要逐层回调。每组只在 `coarse_step % interval_steps == 0` 时取值，此时各层 `level_step=coarse_step × 2^level`。所有 rank 依据相同组顺序和粗步进入 MPI 汇聚，不因本 rank 没有本组探针而跳过集体调用。
 3. **实现字段投影。** 保持格点瞬时宏观量由核心只读接口重构；每组只缓存、传输和写出 `fields` 所列字段，列顺序与配置一致。字段名仅允许 `rho ux uy uz`，重复或未知字段在推进前报错。本阶段不增加压力计算或常驻宏观场。
-4. **分组汇聚与文件发布。** 每组独立使用有界 GPU/主机样本缓存和 CSV，复用现有 `.partial` 成功后发布规则；新分组 CSV 写 `coarse_step,time,point,x,y,z,level,level_step,i,j,k`，后接选中字段。旧单组 CSV 保留 `reference_step` 列名，但该值改为粗步计数。各组输出路径与所有组的点表及其他采样输出不得重合。按固定组顺序汇聚，同一事件的数据按点表顺序输出；批量汇聚须保持 MPI 计数在 `int` 范围内，不因组数增加而产生整场宏观数组或每步全局 `Allreduce`。
+4. **分组汇聚与文件发布。** 每组独立使用有界 GPU/主机样本缓存和 CSV，复用现有 `.partial` 成功后发布规则；新分组 CSV 写 `coarse_step,time,point,x,y,z,level,level_step,i,j,k`，后接选中字段。各组输出路径与所有组的点表及其他采样输出不得重合。按固定组顺序汇聚，同一事件的数据按点表顺序输出；批量汇聚须保持 MPI 计数在 `int` 范围内，不因组数增加而产生整场宏观数组或每步全局 `Allreduce`。
 5. **回归与交付。** 扩展 `T22_probe_series.py`：单组含 L0 点的既有时刻保持；单组仅含 L1 点时，`interval_steps=1` 或 `2` 分别每 1 个或 2 个 L0 粗步采样；两组在同一点表上分别输出密度和速度分量；不同点表、不同间隔；L0+L1 混合组与仅 L1 组在相同粗步末态采样；0/1/2/3/4 粗步覆盖 AA 奇偶相位，1/2/4 rank 的每组 CSV 逐字节一致。另检查 `time=coarse_step × dt0`、`level_step=coarse_step × 2^level`、列顺序、非整除停止时不补造样本、空点表、重复组名/字段、非法间隔及路径冲突。GPU 工作站构建验证版和关闭测试钩子的生产版，记录命令、输入和输出哈希；仅应用层诊断改变时无需重跑球体长程物理验收。通过后更新 `Source/README.md` 的实际用法，并把本任务状态改为已实现。
 
 ## 第二阶段后续能力

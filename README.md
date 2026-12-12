@@ -2,6 +2,21 @@
 
 LBM3D 是面向三维低马赫流动研究的 CUDA/MPI 求解器。AMReX 管理网格、分布和 GPU 并行；当前数值核心采用 D3Q19、三阶速度平衡态、BGK 碰撞和原地 Alternating Access（AA）流移。求解器支持单层网格与固定 2:1 局部加密，使用无量纲输入，目标马赫数 Ma<0.3。
 
+## 从配置文件运行
+
+已部署的用户请从[使用手册](Examples/README.md)和[均匀流模板](Examples/UniformFlow/)开始。两个程序均支持 `--check-config 文件` 预检与 `--config 文件` 正式运行。[参数说明](Examples/InputNames.md)列出必填项、单位、默认值和边界约束。安装时模板与手册位于 `share/lbm3d/`。
+
+部署人员可将两套独立构建的运行组件安装到同一发布目录。以下示例使用已编译的 CPU 和 CUDA 生产构建，测试钩子关闭。
+
+```sh
+cmake --install build-preprocess-cpu --component Runtime --prefix "$PWD/runtime"
+cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
+```
+
+发布目录仅含两个程序、模板和用户手册。需在目标机配置匹配的 CUDA、MPI、OpenMP 和动态库环境。完整开发库仍分别安装到独立目录。
+
+开发者可查阅[参数映射](Examples/InputMapping.md)。下文基准脚本和专用案例仍使用 AMReX 原生输入。旧单组探针已统一到分组接口，详见[迁移说明](Examples/README.md#从旧版单组探针迁移)和[验证记录](Tests/Reviews/user_config_20261212.md)。
+
 ## 已验证完成的目标
 
 下表的 TGV 精度、方管解析剖面及四层 TGV 物理结果来自二阶平衡态构建，保留为对应版本的验收记录；当前三阶平衡态尚须重新验证这些物理判据。短程位级一致性、容量和扩展记录也只对各自记录中的版本与配置成立。

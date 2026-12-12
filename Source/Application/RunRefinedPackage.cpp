@@ -23,8 +23,10 @@
 
 namespace lbm3d {
 
-void RunRefinedPackage(std::string const& directory,
-                       LoadedCasePackage const& package, bool mapping_detail) {
+input::RunResult RunRefinedPackage(std::string const& directory,
+                                   LoadedCasePackage const& package,
+                                   bool mapping_detail,
+                                   bool protect_probe_files) {
   int const level_count = LevelCount(package);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level_count >= 2, "A refined run requires at least two levels.");
@@ -91,11 +93,11 @@ void RunRefinedPackage(std::string const& directory,
       surfel_run.AfterStep(level_solvers, composite_mass);
     };
   }
-  driver.Run(observe_step, surfel_run.Correction(),
-             [&](FixedHierarchyDriver const&) {
-               diagnostics.ConfigureProbeSeries(level_solvers);
-               surfel_run.Initialize(level_solvers);
-             });
+  driver.Run(
+      observe_step, surfel_run.Correction(), [&](FixedHierarchyDriver const&) {
+        diagnostics.ConfigureProbeSeries(level_solvers, protect_probe_files);
+        surfel_run.Initialize(level_solvers);
+      });
   double const final_composite_mass = diagnostics.Finish(driver);
   surfel_run.Finish(level_solvers, final_composite_mass);
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
@@ -107,6 +109,9 @@ void RunRefinedPackage(std::string const& directory,
                  << " time=" << driver.Level(0).Time()
                  << " fine_step=" << driver.Level(level_count - 1).Step()
                  << " level_steps=" << step_counts.str() << '\n';
+  auto const& solver = driver.Level(0);
+  return {solver.Step(), solver.Time(),
+          StopReason(parameters, solver.Step(), solver.Time())};
 }
 
 } // namespace lbm3d

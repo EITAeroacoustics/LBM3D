@@ -30,8 +30,10 @@ public:
   explicit RunDiagnostics(amrex::Geometry const& output_geometry);
   ~RunDiagnostics();
 
+  void ValidateProbeInputs(amrex::Geometry const& geometry) const;
   void ValidateTimingRun(SolverParameters const& parameters) const;
-  void ConfigureProbeSeries(std::vector<LBM3D const*> levels);
+  void ConfigureProbeSeries(std::vector<LBM3D const*> levels,
+                            bool protect_probe_files);
 
   bool ObservesSteps() const {
     return m_metrics_interval > 0 || m_timing || ProbeSeriesRequested();
@@ -63,7 +65,6 @@ private:
     std::string output;
     std::vector<std::string> fields;
     int interval_steps = 1;
-    bool legacy_output = false;
   };
 
   void EnsureCompositeSampler(FixedHierarchyDriver const& hierarchy);

@@ -14,7 +14,8 @@ class LBM3D;
 
 // Root rank streams and validates the CSV before a long run starts.
 void ValidateSamplePointsInput(std::string const& input_path,
-                               amrex::Geometry const& geometry);
+                               amrex::Geometry const& geometry,
+                               bool probe_series = false);
 
 // Input CSV: x,y,z header and one physical coordinate per row. Sample the
 // finest valid level at each point. The output records the containing cell's

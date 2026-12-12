@@ -28,7 +28,7 @@ add_executable(lbm3d_preprocess
     Source/Preprocess/DistributedRecords.cpp)
 target_include_directories(lbm3d_preprocess PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_caseio_writer)
+target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_input lbm3d_caseio_writer)
 target_compile_definitions(lbm3d_preprocess PRIVATE
     LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
 if (LBM_BUILD_BENCHMARK_CASES)
@@ -57,7 +57,7 @@ if (LBM_BUILD_BENCHMARK_CASES)
 endif ()
 target_link_libraries(lbm3d_preprocess PRIVATE OpenMP::OpenMP_CXX)
 install(TARGETS lbm3d_preprocess
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 
 add_executable(lbm3d_reflected_transport_fragments_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_transport_fragments.cpp

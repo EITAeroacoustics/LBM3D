@@ -1,0 +1,32 @@
+#ifndef LBM3D_INPUT_SESSION_H_
+#define LBM3D_INPUT_SESSION_H_
+
+#include "UserInput.H"
+#include <cstdio>
+#include <memory>
+
+namespace lbm3d::input {
+
+struct RunResult {
+  int step;
+  double time;
+  std::string reason;
+};
+
+class InputSession {
+public:
+  InputSession(int& argc, char**& argv, Stage stage);
+  bool CheckOnly() const { return m_check; }
+  bool Enabled() const { return m_enabled; }
+  void Report(std::string const& message) const;
+  void Finish(RunResult const& result) const;
+
+private:
+  bool m_check = false;
+  bool m_enabled = false;
+  std::unique_ptr<std::FILE, decltype(&std::fclose)> m_record{nullptr,
+                                                              &std::fclose};
+};
+
+} // namespace lbm3d::input
+#endif

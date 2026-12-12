@@ -2,6 +2,8 @@
 #include "PreprocessGrid.H"
 
 #include <InitialMacroWriter.H>
+#include <InputSession.H>
+#include <BoundaryGridValidation.H>
 #include <ParallelGeometry.H>
 #include <ReflectedTransportWriter.H>
 #include <SurfacePreparation.H>
@@ -160,7 +162,8 @@ int main(int argc, char* argv[]) {
     std::fprintf(stderr, "MPI_Abort returned code %d.\n", abort_status);
     return 1;
   }
-  amrex::Initialize(argc, argv);
+  lbm3d::input::InputSession session(argc, argv,
+                                     lbm3d::input::Stage::Preprocess);
   std::string directory;
   try {
     unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
@@ -242,7 +245,18 @@ int main(int argc, char* argv[]) {
     }
     auto const sponge =
         ReadSpongeDefinition(grid.Geom(0).Domain(), preprocess_case.boundary);
-    if (n_levels > 1) {
+    if (session.Enabled()) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lbm3d::BoundaryLayoutValid(preprocess_case.boundary,
+                                     grid.Geom(0).Domain(), grid.Boxes()),
+          "x boundary blocks need at least two cells. Increase "
+          "grid.max_block_size_cells or adjust grid.blocking_factors.");
+      session.Report("# grid blocks=" + std::to_string(grid.Boxes().size()) +
+                     " workers_per_rank=" + std::to_string(geometry_workers));
+    }
+    if (session.CheckOnly()) {
+      session.Report("# CONFIG_OK preprocess");
+    } else if (n_levels > 1) {
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
@@ -300,7 +314,10 @@ int main(int argc, char* argv[]) {
           preprocess_case.uniform_body_force, grid.blockingFactor(0),
           grid.effectiveMaxGridSize(0), sponge);
     }
-    amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
+    if (!session.CheckOnly()) {
+      amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
+      session.Report("# completed package=" + directory);
+    }
   } catch (std::exception const& error) {
     amrex::Abort("LBM3D preprocess rank " +
                  std::to_string(amrex::ParallelDescriptor::MyProc()) +

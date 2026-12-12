@@ -33,6 +33,20 @@ else ()
     include(AMReXTargetHelpers)
 endif ()
 
+add_library(lbm3d_input STATIC
+    Source/Input/UserInput.cpp
+    Source/Input/InputSession.cpp)
+target_include_directories(lbm3d_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source/Input)
+target_compile_definitions(lbm3d_input PRIVATE LBM_VERSION="${PROJECT_VERSION}")
+target_link_libraries(lbm3d_input PRIVATE AMReX::amrex_3d)
+if (NOT LBM_PREPROCESS_ONLY)
+    setup_target_for_cuda_compilation(lbm3d_input)
+endif ()
+install(DIRECTORY Examples/UniformFlow
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
+install(FILES Examples/README.md Examples/InputNames.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
+
 add_library(lbm3d_caseio STATIC
     Source/CaseIO/CasePackage.cpp
     Source/CaseIO/SpongePackage.cpp
@@ -172,7 +186,7 @@ add_executable(lbm3d
     Source/Application/SurfelSurfaceDensity.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp)
-target_link_libraries(lbm3d PRIVATE lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
+target_link_libraries(lbm3d PRIVATE lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
 target_include_directories(lbm3d PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_definitions(lbm3d PRIVATE
@@ -183,7 +197,7 @@ if (LBM_ENABLE_TEST_HOOKS)
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
 setup_target_for_cuda_compilation(lbm3d)
-install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 
 install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})

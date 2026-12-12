@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -36,9 +37,9 @@ struct ProbeSeries::Impl {
 
   Impl(std::vector<LBM3D const*> solvers, std::string const& input_path,
        std::string const& output_path, int sample_interval_steps,
-       std::vector<std::string> selected_fields, bool use_legacy_header)
+       std::vector<std::string> selected_fields, bool protect_files)
       : levels(std::move(solvers)), fields(std::move(selected_fields)),
-        interval_steps(sample_interval_steps), legacy_header(use_legacy_header),
+        interval_steps(sample_interval_steps), exclusive(protect_files),
         final_output_path(output_path) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
                                      "Probe series requires a solver level.");
@@ -54,9 +55,7 @@ struct ProbeSeries::Impl {
     }
     std::vector<PointLocation> requested;
     if (rank == root) {
-      PointCsvReader reader(input_path, legacy_header
-                                            ? "lbm3d.probe_series_input"
-                                            : "lbm3d.probe group input");
+      PointCsvReader reader(input_path, "lbm3d.probe group input");
       PointLocation point;
       while (reader.Next(point)) {
         requested.push_back(point);
@@ -135,12 +134,21 @@ struct ProbeSeries::Impl {
                     gathered_positions.data(), rank_point_counts.data(),
                     rank_point_offsets.data(), MPI_INT, root, communicator));
     if (rank == root) {
-      output.open(ProbeSeries::PartialOutputPath(final_output_path));
+      auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
+      if (exclusive) {
+        // Claim the temporary name even if two jobs passed preflight together.
+        auto* claim = std::fopen(partial.c_str(), "wx");
+        bool const reserved = claim != nullptr && std::fclose(claim) == 0;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            reserved, "Cannot reserve new probe output: " + partial);
+        output.open(partial, std::ios::app);
+      } else {
+        output.open(partial);
+      }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           output.good(), "Cannot open probe series output: " +
                              ProbeSeries::PartialOutputPath(final_output_path));
-      output << (legacy_header ? "reference_step" : "coarse_step")
-             << ",time,point,x,y,z,level,level_step,i,j,k";
+      output << "coarse_step,time,point,x,y,z,level,level_step,i,j,k";
       for (auto const& field : fields) {
         output << ',' << field;
       }
@@ -252,11 +260,22 @@ struct ProbeSeries::Impl {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
                                        "Failed to close probe series output.");
       std::error_code error;
-      std::filesystem::rename(ProbeSeries::PartialOutputPath(final_output_path),
-                              final_output_path, error);
+      auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
+      if (exclusive) {
+        // Same-directory link publishes complete bytes without replacing a
+        // result created after preflight. Keep the partial on failure.
+        std::filesystem::create_hard_link(partial, final_output_path, error);
+      } else {
+        std::filesystem::rename(partial, final_output_path, error);
+      }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !error, "Cannot publish probe series output " + final_output_path +
                       ": " + error.message());
+      if (exclusive) {
+        std::filesystem::remove(partial, error);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Cannot remove " + partial +
+                                                     ": " + error.message());
+      }
     }
   }
 
@@ -274,7 +293,7 @@ struct ProbeSeries::Impl {
   amrex::GpuArray<int, 4> field_indices{};
   int interval_steps = 1;
   int field_count = 0;
-  bool legacy_header = false;
+  bool exclusive;
   std::vector<SampleEvent> sample_events;
   std::ofstream output;
   std::string final_output_path;
@@ -290,10 +309,10 @@ std::string ProbeSeries::PartialOutputPath(std::string const& output_path) {
 ProbeSeries::ProbeSeries(std::vector<LBM3D const*> levels,
                          std::string const& input_path,
                          std::string const& output_path, int interval_steps,
-                         std::vector<std::string> fields, bool legacy_output)
+                         std::vector<std::string> fields, bool protect_files)
     : m_impl(std::make_unique<Impl>(std::move(levels), input_path, output_path,
                                     interval_steps, std::move(fields),
-                                    legacy_output)) {}
+                                    protect_files)) {}
 
 ProbeSeries::~ProbeSeries() = default;
 

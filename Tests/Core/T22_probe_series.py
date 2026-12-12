@@ -13,16 +13,33 @@ HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
 
 
-def run(command: list[str], log: Path, env: dict[str, str]) -> None:
+def run(
+    command: list[str], log: Path, env: dict[str, str], cwd: Path | None = None
+) -> None:
     with log.open("w") as stream:
         subprocess.run(
-            command, env=env, stdout=stream, stderr=subprocess.STDOUT, check=True
+            command,
+            env=env,
+            cwd=cwd,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            check=True,
         )
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
     with path.open(newline="") as stream:
         return list(csv.DictReader(stream))
+
+
+def probe_options(points: Path, output: Path, interval: int) -> list[str]:
+    return [
+        "lbm3d.probe_groups=sample",
+        f"lbm3d.probe.sample.input={points}",
+        f"lbm3d.probe.sample.output={output}",
+        "lbm3d.probe.sample.fields=rho ux uy uz",
+        f"lbm3d.probe.sample.interval_steps={interval}",
+    ]
 
 
 def main() -> None:
@@ -70,8 +87,7 @@ def main() -> None:
             "physics.nu=0.06",
             "max_step=4",
             "amrex.the_arena_init_size=0",
-            f"lbm3d.probe_series_input={probes}",
-            f"lbm3d.probe_series_output={series}",
+            *probe_options(probes, series, 1),
             f"lbm3d.sample_points_input={probes}",
             f"lbm3d.sample_points_output={final}",
         ]
@@ -115,9 +131,7 @@ def main() -> None:
             f"package.path={package}",
             "physics.nu=0.06",
             "max_step=4",
-            f"lbm3d.probe_series_input={probes}",
-            f"lbm3d.probe_series_output={every_two}",
-            "lbm3d.probe_series_interval_steps=2",
+            *probe_options(probes, every_two, 2),
             "amrex.the_arena_init_size=0",
         ],
         args.run_root / "interval2.log",
@@ -164,8 +178,7 @@ def main() -> None:
             "physics.nu=0.06",
             "max_step=2",
             "amrex.the_arena_init_size=0",
-            f"lbm3d.probe_series_input={refined_probes}",
-            f"lbm3d.probe_series_output={series}",
+            *probe_options(refined_probes, series, 1),
             f"lbm3d.sample_points_input={refined_probes}",
             f"lbm3d.sample_points_output={final}",
         ]
@@ -189,7 +202,7 @@ def main() -> None:
             (int(row["level"]), int(row["level_step"]), float(row["time"]))
             for row in rows
         ] == expected
-        assert [int(row["reference_step"]) for row in rows] == [1, 1, 2, 2]
+        assert [int(row["coarse_step"]) for row in rows] == [1, 1, 2, 2]
         assert [int(row["point"]) for row in rows] == [0, 1, 0, 1]
         final_rows = read_csv(final)
         for point, last in enumerate(rows[-2:]):
@@ -202,16 +215,14 @@ def main() -> None:
         else:
             assert content == refined_baseline
 
-    every_two_reference_steps = args.run_root / "refined_interval2.csv"
+    every_two_coarse_steps = args.run_root / "refined_interval2.csv"
     run(
         [
             str(solver),
             f"package.path={refined_package}",
             "physics.nu=0.06",
             "max_step=2",
-            f"lbm3d.probe_series_input={refined_probes}",
-            f"lbm3d.probe_series_output={every_two_reference_steps}",
-            "lbm3d.probe_series_interval_steps=2",
+            *probe_options(refined_probes, every_two_coarse_steps, 2),
             "amrex.the_arena_init_size=0",
         ],
         args.run_root / "refined_interval2.log",
@@ -219,7 +230,7 @@ def main() -> None:
     )
     assert [
         (int(row["level"]), int(row["level_step"]), float(row["time"]))
-        for row in read_csv(every_two_reference_steps)
+        for row in read_csv(every_two_coarse_steps)
     ] == [(0, 2, 2.0), (1, 4, 2.0)]
 
     fine_only_probes = args.run_root / "fine_only_probes.csv"
@@ -232,23 +243,21 @@ def main() -> None:
                 f"package.path={refined_package}",
                 "physics.nu=0.06",
                 "max_step=2",
-                f"lbm3d.probe_series_input={fine_only_probes}",
-                f"lbm3d.probe_series_output={series}",
-                f"lbm3d.probe_series_interval_steps={interval}",
+                *probe_options(fine_only_probes, series, interval),
                 "amrex.the_arena_init_size=0",
             ],
             args.run_root / f"fine_only_interval{interval}.log",
             {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
         )
         rows = read_csv(series)
-        assert [int(row["reference_step"]) for row in rows] == expected_steps
+        assert [int(row["coarse_step"]) for row in rows] == expected_steps
         assert [int(row["level_step"]) for row in rows] == [
             2 * step for step in expected_steps
         ]
         assert [float(row["time"]) for row in rows] == expected_steps
 
-    legacy_rows = {
-        (int(row["reference_step"]), int(row["point"])): row
+    all_fields_rows = {
+        (int(row["coarse_step"]), int(row["point"])): row
         for row in read_csv(args.run_root / "refined_series_r1.csv")
     }
     group_baselines = {}
@@ -303,7 +312,7 @@ def main() -> None:
             step = int(row["coarse_step"])
             point = int(row["point"])
             if step <= 2:
-                assert row["rho"] == legacy_rows[step, point]["rho"]
+                assert row["rho"] == all_fields_rows[step, point]["rho"]
             assert float(row["time"]) == step
             assert int(row["level_step"]) == step * (1 << int(row["level"]))
         for row in velocity:
@@ -311,20 +320,56 @@ def main() -> None:
             point = int(row["point"])
             assert step in (2, 4)
             if step <= 2:
-                assert row["uz"] == legacy_rows[step, point]["uz"]
-                assert row["ux"] == legacy_rows[step, point]["ux"]
+                assert row["uz"] == all_fields_rows[step, point]["uz"]
+                assert row["ux"] == all_fields_rows[step, point]["ux"]
         for row in fine:
             step = int(row["coarse_step"])
             assert step in (1, 2, 3, 4)
             assert int(row["level_step"]) == 2 * step
             if step <= 2:
-                assert row["uy"] == legacy_rows[step, 1]["uy"]
+                assert row["uy"] == all_fields_rows[step, 1]["uy"]
         for name, output in outputs.items():
             content = output.read_bytes()
             if name in group_baselines:
                 assert content == group_baselines[name]
             else:
                 group_baselines[name] = content
+    config = args.run_root / "refined.inputs"
+    config.write_text(f"""package.directory = {refined_package.name}
+fluid.kinematic_viscosity = 0.06
+run.max_steps = 4
+probe.groups = density velocity fine
+probe.density.points_file = {refined_probes.name}
+probe.density.output_file = density.csv
+probe.density.fields = density
+probe.density.interval_steps = 1
+probe.velocity.points_file = {refined_probes.name}
+probe.velocity.output_file = velocity.csv
+probe.velocity.fields = velocity_z velocity_x
+probe.velocity.interval_steps = 2
+probe.fine.points_file = {fine_only_probes.name}
+probe.fine.output_file = fine.csv
+probe.fine.fields = velocity_y
+probe.fine.interval_steps = 1
+""")
+    run(
+        [
+            args.mpirun,
+            "-np",
+            "4",
+            "python3",
+            str(RANK_WRAPPER),
+            str(solver),
+            "--config",
+            str(config.resolve()),
+        ],
+        args.run_root / "refined_config.log",
+        {**preprocess_env, "LBM_GPU_MAP": "0,1,2,3"},
+        cwd=args.run_root,
+    )
+    for name, expected in group_baselines.items():
+        assert (args.run_root / f"{name}.csv").read_bytes() == expected
+
     for steps, expected_steps in ((0, []), (3, [2])):
         series = args.run_root / f"group_stop_{steps}.csv"
         run(
@@ -352,45 +397,24 @@ def main() -> None:
             f"package.path={refined_package}",
             "physics.nu=0.06",
             "max_step=65",
-            f"lbm3d.probe_series_input={refined_probes}",
-            f"lbm3d.probe_series_output={buffered_series}",
+            *probe_options(refined_probes, buffered_series, 1),
             "amrex.the_arena_init_size=0",
         ],
         args.run_root / "refined_buffered.log",
         {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
     )
     assert [
-        (int(row["reference_step"]), int(row["point"]))
+        (int(row["coarse_step"]), int(row["point"]))
         for row in read_csv(buffered_series)
     ] == [(step, point) for step in range(1, 66) for point in range(2)]
 
-    rejected = subprocess.run(
-        [
-            str(solver),
-            f"package.path={refined_package}",
-            "physics.nu=0.06",
-            "max_step=2",
-            f"lbm3d.probe_series_input={refined_probes}",
-            f"lbm3d.probe_series_output={args.run_root / 'rejected.csv'}",
-            "lbm3d.probe_series_interval_steps=0",
-            "amrex.the_arena_init_size=0",
-        ],
-        env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        check=False,
-    )
-    assert rejected.returncode != 0
-    assert "lbm3d.probe_series_interval_steps must be at least 1" in rejected.stdout
     overlapping = subprocess.run(
         [
             str(solver),
             f"package.path={package}",
             "physics.nu=0.06",
             "max_step=1",
-            f"lbm3d.probe_series_input={probes}",
-            f"lbm3d.probe_series_output={args.run_root / 'overlap.csv'}",
+            *probe_options(probes, args.run_root / "overlap.csv", 1),
             f"lbm3d.sample_points_input={probes}",
             f"lbm3d.sample_points_output={args.run_root / 'overlap.csv'}",
             "amrex.the_arena_init_size=0",
@@ -452,8 +476,7 @@ def main() -> None:
             f"package.path={package}",
             "physics.nu=0.06",
             "max_step=1",
-            f"lbm3d.probe_series_input={empty_probes}",
-            f"lbm3d.probe_series_output={args.run_root / 'empty.csv'}",
+            *probe_options(empty_probes, args.run_root / "empty.csv", 1),
             "amrex.the_arena_init_size=0",
         ],
         env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
@@ -502,13 +525,9 @@ def main() -> None:
             "Diagnostic output",
         ),
         (
-            "mixed_entry",
-            [
-                "lbm3d.probe_groups=a",
-                f"lbm3d.probe_series_input={probes}",
-                f"lbm3d.probe_series_output={args.run_root / 'legacy_mixed.csv'}",
-            ],
-            "cannot be combined with probe_series_input",
+            "retired_entry",
+            [f"lbm3d.probe_series_input={probes}"],
+            "Retired probe_series options",
         ),
     ):
         result = subprocess.run(

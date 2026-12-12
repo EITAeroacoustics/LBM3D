@@ -13,14 +13,16 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 SOURCE_HEADER = re.compile(r"Source/[A-Za-z0-9_./-]+\.(?:H|hpp|cuh)\b")
 ALLOWED_IMPORTS = {
     "Model": set(),
+    "Input": set(),
     "Case": {"Model"},
     "CaseIO": {"Case", "Model"},
-    "Preprocess": {"CaseIO", "Case", "Model"},
+    "Preprocess": {"Input", "CaseIO", "Case", "Model"},
     "LBM3D": {"Model"},
     "Refinement": {"LBM3D"},
     "Solver": {"LBM3D", "Refinement"},
     "IBM": {"LBM3D", "Case", "Model"},
     "Application": {
+        "Input",
         "Solver",
         "LBM3D",
         "IBM",

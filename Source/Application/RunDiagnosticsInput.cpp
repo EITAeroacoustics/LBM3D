@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -36,15 +37,15 @@ int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
   return domain.smallEnd(axis) + static_cast<int>(offset);
 }
 
-bool PathsAlias(std::string const& first, std::string const& second) {
+std::filesystem::path DiagnosticPath(std::string const& path) {
+  // A relative path with no existing prefix can stay relative after
+  // weakly_canonical. Resolve it against the working directory first.
+  auto const absolute = std::filesystem::absolute(path);
   std::error_code error;
-  auto const first_path = std::filesystem::weakly_canonical(first, error);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Cannot resolve output path " +
-                                               first + ": " + error.message());
-  auto const second_path = std::filesystem::weakly_canonical(second, error);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Cannot resolve output path " +
-                                               second + ": " + error.message());
-  return first_path == second_path;
+  auto const resolved = std::filesystem::weakly_canonical(absolute, error);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Cannot resolve diagnostic path " +
+                                               path + ": " + error.message());
+  return resolved;
 }
 
 } // namespace
@@ -82,12 +83,12 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
   }
   lbm_pp.query("sample_points_input", m_sample_points_input);
   lbm_pp.query("sample_points_output", m_sample_points_output);
-  std::string legacy_input;
-  std::string legacy_output;
-  int legacy_interval = 1;
-  lbm_pp.query("probe_series_input", legacy_input);
-  lbm_pp.query("probe_series_output", legacy_output);
-  lbm_pp.query("probe_series_interval_steps", legacy_interval);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !lbm_pp.contains("probe_series_input") &&
+          !lbm_pp.contains("probe_series_output") &&
+          !lbm_pp.contains("probe_series_interval_steps"),
+      "Retired probe_series options. Use lbm3d.probe_groups and "
+      "lbm3d.probe.<name>.{input,output,fields,interval_steps}.");
   amrex::Vector<std::string> group_names;
   lbm_pp.queryarr("probe_groups", group_names);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -96,22 +97,6 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
       m_sample_points_input.empty() == m_sample_points_output.empty(),
       "lbm3d.sample_points_input and sample_points_output must be set "
       "together.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      legacy_input.empty() == legacy_output.empty(),
-      "lbm3d.probe_series_input and probe_series_output must be set together.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      legacy_interval >= 1,
-      "lbm3d.probe_series_interval_steps must be at least 1.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      group_names.empty() || legacy_input.empty(),
-      "lbm3d.probe_groups cannot be combined with probe_series_input.");
-  if (!legacy_input.empty()) {
-    m_probe_groups.push_back({legacy_input,
-                              legacy_output,
-                              {"rho", "ux", "uy", "uz"},
-                              legacy_interval,
-                              true});
-  }
   for (auto const& name : group_names) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !name.empty() && std::all_of(name.begin(), name.end(),
@@ -166,27 +151,35 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
       output_paths.push_back(group.output);
       output_paths.push_back(ProbeSeries::PartialOutputPath(group.output));
     }
-    for (std::size_t index = 0; index < output_paths.size(); ++index) {
-      auto const& output = output_paths[index];
-      if (output.empty()) {
+    std::map<std::filesystem::path, std::string> inputs, outputs;
+    for (auto const& input : input_paths) {
+      if (!input.empty())
+        inputs.emplace(DiagnosticPath(input), input);
+    }
+    for (auto const& output : output_paths) {
+      if (output.empty())
         continue;
+      auto const path = DiagnosticPath(output);
+      if (auto input = inputs.find(path); input != inputs.end()) {
+        amrex::Abort("Diagnostic output " + output + " overlaps input " +
+                     input->second);
       }
-      for (auto const& input : input_paths) {
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            input.empty() || !PathsAlias(output, input),
-            "Diagnostic output " + output + " overlaps input " + input);
-      }
-      for (std::size_t prior = 0; prior < index; ++prior) {
-        auto const& earlier = output_paths[prior];
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            earlier.empty() || !PathsAlias(output, earlier),
-            "Diagnostic outputs overlap: " + earlier + " and " + output);
+      auto const [previous, inserted] = outputs.emplace(path, output);
+      if (!inserted) {
+        amrex::Abort("Diagnostic outputs overlap: " + previous->second +
+                     " and " + output);
       }
     }
   }
   if (!m_sample_points_input.empty()) {
     ValidateSamplePointsInput(m_sample_points_input, output_geometry);
   }
+}
+
+void RunDiagnostics::ValidateProbeInputs(
+    amrex::Geometry const& geometry) const {
+  for (auto const& group : m_probe_groups)
+    ValidateSamplePointsInput(group.input, geometry, true);
 }
 
 void RunDiagnostics::ValidateTimingRun(
