@@ -1,4 +1,5 @@
 #include "SurfelRunAdapter.H"
+#include "ScientificOutput.H"
 
 #include "SurfelSurfaceDensity.H"
 
@@ -8,7 +9,7 @@
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 #include <ReflectedTransportCorrection.H>
-#include <ReflectedTransportPackage.H>
+#include <EbPackage.H>
 #include <SurfelPackage.H>
 #include <SurfelData.H>
 
@@ -60,23 +61,16 @@ SurfelRunAdapter::SurfelRunAdapter(
                                    "ibm.load_interval must be nonnegative.");
   int const finest_level = static_cast<int>(layouts.size()) - 1;
   m_fluid_boxes_by_level.reserve(layouts.size());
-  for (int level = 0; level < finest_level; ++level) {
+  for (int level = 0; level <= finest_level; ++level) {
     m_fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
         m_directory, package, level, layouts[level].mapping));
   }
-  auto local_surfels =
-      ReadRefinedSurfelBoxes(m_directory, package, layouts.back().mapping);
   auto local_transport =
-      ReadRefinedTransportBoxes(m_directory, package, layouts.back().mapping);
+      ReadEbBlocks(m_directory, package, layouts.back().mapping);
   m_reflected = std::make_unique<ibm::ReflectedTransportCorrection>(
-      std::move(local_transport), local_surfels, layouts.back().boxes,
-      layouts.back().mapping, geometries.back(), m_load_interval == 1);
-  std::vector<SurfelBoxData> finest_fluid_boxes;
-  finest_fluid_boxes.reserve(local_surfels.size());
-  for (auto& box : local_surfels) {
-    finest_fluid_boxes.push_back({box.box_id, std::move(box.fluid_cells), {}});
-  }
-  m_fluid_boxes_by_level.push_back(std::move(finest_fluid_boxes));
+      std::move(local_transport), m_fluid_boxes_by_level.back(),
+      layouts.back().boxes, layouts.back().mapping, geometries.back(),
+      m_load_interval == 1);
   auto const center = m_reflected->MomentCenter();
   amrex::Print() << std::setprecision(17)
                  << "LBM_IBM_MOMENT_CENTER x=" << center[0]
@@ -106,6 +100,9 @@ void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {
     return;
   }
   m_reflected->Initialize(levels.back()->DistributionState());
+  if (m_load_interval > 0)
+    m_reflected->SetCollectLoads(levels.front()->Step() % m_load_interval ==
+                                 m_load_interval - 1);
   std::vector<DistributionFab const*> distributions;
   std::vector<amrex::Real> cell_volumes;
   distributions.reserve(levels.size());
@@ -156,9 +153,19 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
   }
 }
 
+void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step) {
+  if (IsScientificOutput(m_surface_density_path)) {
+    WriteSurfelSurfaceDensity(finest, m_package, m_directory,
+                              m_surface_density_path, first_step);
+    m_surface_series = true;
+  }
+}
+
 void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
                               double final_composite_mass) {
-  if (!m_surface_density_path.empty()) {
+  if (m_surface_series)
+    PublishSeries(m_surface_density_path);
+  else if (!m_surface_density_path.empty()) {
     WriteSurfelSurfaceDensity(*levels.back(), m_package, m_directory,
                               m_surface_density_path);
   }

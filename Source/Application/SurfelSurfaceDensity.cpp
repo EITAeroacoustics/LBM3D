@@ -1,3 +1,5 @@
+#include "ScientificOutput.H"
+#include <AMReX_BLProfiler.H>
 #include "SurfelSurfaceDensity.H"
 
 #include <CasePackage.H>
@@ -21,6 +23,7 @@
 
 #include <mpi.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -38,8 +41,9 @@ std::string ReadSurfelSurfaceDensityPath() {
   std::string path;
   amrex::ParmParse("lbm3d").query("surfel_density_path", path);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      path.empty() || std::filesystem::path(path).extension() == ".pvtp",
-      "lbm3d.surfel_density_path must end in .pvtp.");
+      path.empty() || IsScientificOutput(path) ||
+          std::filesystem::path(path).extension() == ".pvtp",
+      "lbm3d.surfel_density_path must end in .pvtp, .xdmf or .h5.");
   return path;
 }
 
@@ -51,7 +55,8 @@ constexpr double affine_pivot_roundoff_ulps = 64.0;
 
 struct VertexRequest {
   std::array<double, 3> position;
-  std::array<int, 3> sample_cell;
+  std::array<int, 3> first;
+  std::array<int, 3> last;
 };
 
 std::string PieceName(std::string const& path, int rank) {
@@ -95,17 +100,16 @@ amrex::MultiFab MakeDensityShell(LBM3D const& solver,
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   amrex::BoxList selected_boxes;
-  amrex::Vector<int> selected_owners;
   for (int box_id = 0; box_id < boxes.size(); ++box_id) {
     if (needed[box_id]) {
       selected_to_original.push_back(box_id);
       selected_boxes.push_back(boxes[box_id]);
-      selected_owners.push_back(mapping[box_id]);
     }
   }
-  amrex::MultiFab rho(amrex::BoxArray(std::move(selected_boxes)),
-                      amrex::DistributionMapping(std::move(selected_owners)), 1,
-                      density_ghost_cells);
+  amrex::BoxArray const patches(std::move(selected_boxes));
+  amrex::MultiFab rho(
+      patches, amrex::MakeSimilarDM(patches, boxes, mapping, amrex::IntVect(0)),
+      1, density_ghost_cells);
   rho.setVal(std::numeric_limits<double>::quiet_NaN());
   auto const physical = solver.MakePhysicalPopulationReader();
   auto const original_arrays = distribution.const_arrays();
@@ -164,12 +168,9 @@ ReconstructVertex(VertexRequest const& request,
   // the same value to a shared geometric vertex.
   double system[4][5]{};
   int sample_count = 0;
-  for (int dk = -stencil_radius_cells; dk <= stencil_radius_cells; ++dk) {
-    for (int dj = -stencil_radius_cells; dj <= stencil_radius_cells; ++dj) {
-      for (int di = -stencil_radius_cells; di <= stencil_radius_cells; ++di) {
-        int const i = request.sample_cell[0] + di;
-        int const j = request.sample_cell[1] + dj;
-        int const k = request.sample_cell[2] + dk;
+  for (int k = request.first[2]; k <= request.last[2]; ++k) {
+    for (int j = request.first[1]; j <= request.last[1]; ++j) {
+      for (int i = request.first[0]; i <= request.last[0]; ++i) {
         double const delta[3] = {
             origin[0] + (i - domain_first[0] + 0.5) * cell_size[0] -
                 request.position[0],
@@ -256,21 +257,34 @@ std::vector<double> SampleVertices(LBM3D const& solver,
           "package.");
     }
     for (auto const& vertex : facet.vertices) {
-      std::array<int, 3> sample_cell{};
+      VertexRequest request{vertex, {}, {}};
       for (int axis = 0; axis < 3; ++axis) {
         double const offset =
             (vertex[axis] - geometry.ProbLo(axis)) / cell_size[axis];
         double const facet_offset =
             double(facet.surfel_cell[axis]) - geometry.Domain().smallEnd(axis);
+        // At a grid face the two outermost centers are equidistant.
+        // Include both, so reflection about a grid plane preserves the fit.
+        constexpr double grid_roundoff_ulps = 16.;
+        double const scale =
+            std::max({1., std::abs(offset),
+                      std::abs(geometry.ProbLo(axis)) / cell_size[axis]});
+        double const tolerance =
+            grid_roundoff_ulps * std::numeric_limits<double>::epsilon() * scale;
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            std::isfinite(offset) && offset >= facet_offset - 1.0 &&
-                offset < facet_offset + 2.0,
-            "Surfel facet vertex lies outside its recorded cell and density "
-            "sampling halo; regenerate the case package.");
-        sample_cell[axis] = geometry.Domain().smallEnd(axis) +
-                            static_cast<int>(std::floor(offset));
+            std::isfinite(offset) && tolerance < 0.5 &&
+                offset >= facet_offset - tolerance &&
+                offset <= facet_offset + 1. + tolerance,
+            "EB2 facet vertex lies outside its recorded cell.");
+        int const base = geometry.Domain().smallEnd(axis);
+        request.first[axis] = base +
+                              static_cast<int>(std::ceil(offset - tolerance)) -
+                              1 - stencil_radius_cells;
+        request.last[axis] = base +
+                             static_cast<int>(std::floor(offset + tolerance)) +
+                             stencil_radius_cells;
       }
-      requests.push_back({vertex, sample_cell});
+      requests.push_back(request);
     }
   }
   if (requests.empty()) {
@@ -397,7 +411,8 @@ void WriteParallelHeader(std::string const& path, int ranks) {
 void WriteSurfelSurfaceDensity(LBM3D const& finest,
                                LoadedCasePackage const& package,
                                std::string const& package_directory,
-                               std::string const& output_path) {
+                               std::string const& output_path, int first_step) {
+  BL_PROFILE("LBM.WriteSurfelSurfaceDensity");
   auto const& boxes = finest.DistributionState().boxArray();
   auto const& mapping = finest.DistributionState().DistributionMap();
   auto local_facets =
@@ -417,6 +432,10 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
     samples.push_back(
         SampleVertices(finest, density, original_to_selected[box.box_id], box));
   }
+  if (IsScientificOutput(output_path))
+    return WriteSurfaceXdmf(output_path, finest,
+                            finest.Step() >> package.surfel_level, local_facets,
+                            samples, first_step);
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::filesystem::path const piece_path =
       std::filesystem::path(output_path).parent_path() /

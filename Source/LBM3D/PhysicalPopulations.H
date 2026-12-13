@@ -74,17 +74,15 @@ public:
                         amrex::Real* values) const noexcept {
     amrex::Real incoming[d3q19::ndir];
     ReadCell(stored, i, j, k, incoming);
-    Moments moments = ComputeMoments(incoming, m_cx, m_cy, m_cz);
     auto const impulse = m_force_mask.Active(local_box, i, j, k)
                              ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
                              : m_force_impulse;
-    if constexpr (Forced) {
-      moments = ApplyHalfForce(moments, impulse);
-    }
+    CellCollision<Forced> const collision(incoming, m_cx, m_cy, m_cz,
+                                          MolecularRelaxation{tau}, impulse,
+                                          EquilibriumSponge{}, 0.0);
     for (int q = 0; q < d3q19::ndir; ++q) {
-      values[q] = PostCollisionPopulation<Forced>(incoming[q], m_weights[q],
-                                                  m_cx[q], m_cy[q], m_cz[q],
-                                                  moments, tau, impulse);
+      values[q] = collision.PopulationAfterCollision(incoming[q], m_weights[q],
+                                                     m_cx[q], m_cy[q], m_cz[q]);
     }
   }
 

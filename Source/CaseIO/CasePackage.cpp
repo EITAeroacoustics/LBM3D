@@ -1,7 +1,7 @@
+#include "BlockArchive.H"
 #include "CasePackage.H"
 #include "CasePackagePrivate.H"
 #include "MemoryInputBuffer.H"
-#include "ReflectedTransportPackage.H"
 #include "SurfelPackage.H"
 
 #include <BoundaryGridValidation.H>
@@ -10,7 +10,6 @@
 
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_MultiFab.H>
-#include <AMReX_VisMF.H>
 
 #include <istream>
 #include <vector>
@@ -36,8 +35,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   bool const supported_marker =
       marker == case_version_v4 || marker == case_version_v7 ||
       marker == case_version_v9 || marker == case_version_v10 ||
-      marker == case_version_v13 || marker == case_version_v15 ||
-      marker == case_version_v17;
+      marker == case_version_v17 || marker == case_version_v20;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       supported_marker,
       "Case package Complete is empty or has an unsupported version: " +
@@ -52,7 +50,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       version == marker,
       "Case package Header version is missing or differs from Complete: " +
           directory + "/Header; regenerate the package.");
-  bool const has_precomputed_sponge = version == case_version_v17;
+  bool const eb = version == case_version_v20;
+  bool has_precomputed_sponge = version == case_version_v17;
   bool sparse_layout = IsSparseVersion(version) && !has_precomputed_sponge;
   bool const has_open_boundary_fields =
       version == case_version_v7 || version == case_version_v9 ||
@@ -78,8 +77,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     case BoundaryCondition::DensityOutlet:
       return has_open_boundary_fields;
     case BoundaryCondition::FarField:
-      return version == case_version_v9 || version == case_version_v15 ||
-             has_precomputed_sponge;
+      return version == case_version_v9 || eb || has_precomputed_sponge;
     }
     return false;
   };
@@ -106,7 +104,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       int reserved_inlet_width = 0;
       int reserved_outlet_width = 0;
       input >> reserved_inlet_width;
-      if (version == case_version_v15 || has_precomputed_sponge) {
+      if (eb || has_precomputed_sponge) {
         input >> reserved_outlet_width;
       }
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -134,6 +132,22 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
           (!has_open_boundary || BodyForceZero(package.uniform_body_force)),
       "Case package body force must be finite; open boundaries require "
       "zero force. Regenerate the package.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      package.has_surfels == eb,
+      "Fixed surfaces require a V20 EB2 package. Regenerate the package.");
+  if (eb) {
+    std::string origin, scheme;
+    double threshold = 0.;
+    bool cover = true;
+    input >> origin >> scheme >> package.eb_subdivisions >> threshold >>
+        cover >> has_precomputed_sponge;
+    int const n = package.eb_subdivisions;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !input.fail() && origin == "AMReX_EB2" &&
+            scheme == "D3Q19_SUBSTEP_V1" && package.has_surfels &&
+            (n == 2 || n == 4 || n == 8) && threshold == 1.e-12 && !cover,
+        "Invalid V20 EB2 reconstruction or transport metadata.");
+  }
   if (has_precomputed_sponge) {
     int refined = 0;
     int region_count = 0;
@@ -178,7 +192,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         SpongeDefinitionValid(sponge, package.boxes.minimalBox()) &&
             SpongeFacesMatchBoundary(sponge, package.boundary),
-        "V17 sponge regions need valid open boundary faces.");
+        "V17 sponge regions need valid open or compatible mirror faces.");
     package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
   }
   int reserved_rank_count = -1;
@@ -214,9 +228,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       bool const symmetry =
           package.boundary.lo[d] == BoundaryCondition::Symmetry &&
           package.boundary.hi[d] == BoundaryCondition::Symmetry;
-      valid_yz &= periodic ||
-                  ((version == case_version_v15 || has_precomputed_sponge) &&
-                   far_field) ||
+      valid_yz &= periodic || ((eb || has_precomputed_sponge) && far_field) ||
                   (package.has_surfels && symmetry);
     }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -309,8 +321,9 @@ void ReadLevelInitialMacros(std::string const& directory, int level,
                             MultiFab& macro_field) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(level >= 0,
                                    "Case level index must be nonnegative.");
-  VisMF::Read(macro_field, directory + "/InitialMacros" +
-                               (level == 0 ? "" : "_" + std::to_string(level)));
+  case_io::ReadField(directory + "/InitialMacros" +
+                         (level == 0 ? "" : "_" + std::to_string(level)),
+                     macro_field);
 }
 
 std::vector<SurfelFluidCellData>
@@ -320,29 +333,12 @@ ReadRefinedSurfelFluidCells(std::string const& directory, int level,
 }
 
 std::vector<SurfelBoxData>
-ReadRefinedSurfelBoxes(std::string const& directory,
-                       LoadedCasePackage const& package,
-                       DistributionMapping const& finest_mapping) {
-  bool const sparse_layout = IsSparseVersion(package.version);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      sparse_layout && package.has_surfels &&
-          package.surfel_level == LevelCount(package) - 1,
-      "Refined Surfel read requires a finest-level Surfel case package.");
-  auto const& boxes = LevelBoxes(package, package.surfel_level);
-  auto local_surfels =
-      ReadSurfelBoxes(RefinedSurfelDirectory(directory, package.surfel_level),
-                      boxes, finest_mapping);
-  ValidateLevelFluidBoxes(boxes, nullptr, local_surfels, true);
-  ValidateFinestSurfelSupport(boxes, local_surfels);
-  return local_surfels;
-}
-
-std::vector<SurfelBoxData>
 ReadRefinedSurfelFacetBoxes(std::string const& directory,
                             LoadedCasePackage const& package,
                             DistributionMapping const& finest_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      IsSparseVersion(package.version) && package.has_surfels &&
+      package.eb_subdivisions > 0 && IsSparseVersion(package.version) &&
+          package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Surfel facet geometry requires a finest-level Surfel package.");
   return ReadSurfelFacetBoxes(
@@ -367,41 +363,7 @@ ReadRefinedFluidBoxes(std::string const& directory,
     covered_by_child = amrex::coarsen(LevelBoxes(package, level + 1), 2);
     covered = &covered_by_child;
   }
-  ValidateLevelFluidBoxes(boxes, covered, local_boxes,
-                          level + 1 == LevelCount(package));
-  if (level + 1 == LevelCount(package)) {
-    ValidateFinestSurfelSupport(boxes, local_boxes);
-  }
-  return local_boxes;
-}
-
-std::vector<case_io::ReflectedTransportBoxData>
-ReadRefinedTransportBoxes(std::string const& directory,
-                          LoadedCasePackage const& package,
-                          DistributionMapping const& finest_mapping) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      IsSparseVersion(package.version) && package.has_surfels &&
-          package.surfel_level == LevelCount(package) - 1,
-      "Reflected transport read requires a finest-level case package.");
-  int const level = package.surfel_level;
-  auto const& boxes = LevelBoxes(package, level);
-  auto const geometry = LevelGeometry(package, level);
-  int const rank = ParallelDescriptor::MyProc();
-  std::vector<case_io::ReflectedTransportBoxData> local_boxes;
-  for (int box_id = 0; box_id < boxes.size(); ++box_id) {
-    if (finest_mapping[box_id] != rank) {
-      continue;
-    }
-    auto box = case_io::ReadReflectedTransportBox(directory, level, box_id);
-    for (int d = 0; d < 3; ++d) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          box.box_lower[d] == boxes[box_id].smallEnd(d) &&
-              box.box_upper[d] == boxes[box_id].bigEnd(d) &&
-              box.cell_size[d] == geometry.CellSize(d),
-          "Reflected transport box geometry differs from case Header.");
-    }
-    local_boxes.push_back(std::move(box));
-  }
+  ValidateLevelFluidBoxes(boxes, covered, local_boxes);
   return local_boxes;
 }
 

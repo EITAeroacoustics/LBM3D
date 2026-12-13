@@ -1,0 +1,110 @@
+{
+  "status": "diagnostic_only",
+  "finest_level": 3,
+  "package_header_sha256": "f333e122df40cec9cfb3eb668193e98d179e814c13a3027840f1c34c48eb8fbf",
+  "input_sha256": "6ea561d46ef1bed4c102d945fb353097ecdcb6f06d1e0b80f172f1880f093609",
+  "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+  "t35_result_sha256": "2f13dd1ded8a90254fb9b799385ec494be819b6b3f43602f7197a30bbd2b9871",
+  "region": "front attached hemisphere; -0.9 <= radial_nx <= -0.2",
+  "normal_x_max": -0.2,
+  "sample_count": 7872,
+  "cut_cell_count": 3936,
+  "alpha_lt_001": {
+    "cut_cell_count": 392,
+    "minimum_density": 0.9911342807372423,
+    "minimum_tangent_speed_over_u": 0.024146771059706796
+  },
+  "alpha_ge_001": {
+    "cut_cell_count": 3544,
+    "fluid_volume": 31.640760550045446,
+    "negative_fluid_volume": 0.0,
+    "negative_fluid_volume_fraction": 0.0
+  },
+  "fluid_fraction_groups": {
+    "(0,0.0001]": {
+      "count": 48,
+      "negative_count": 0,
+      "fluid_volume": 3.295414802075796e-05,
+      "negative_fluid_volume": 0.0,
+      "minimum_tangent_speed_over_u": 0.024608233160124622,
+      "paired_count": 48,
+      "paired_inversion_count": 0,
+      "reference_outside_finest_count": 0,
+      "negative_fraction": 0.0,
+      "negative_fluid_volume_fraction": 0.0,
+      "volume_weighted_mean_tangent_speed_over_u": 0.028773025822145835,
+      "paired_inversion_fraction": 0.0
+    },
+    "(0.0001,0.001]": {
+      "count": 104,
+      "negative_count": 0,
+      "fluid_volume": 0.0007091551801087484,
+      "negative_fluid_volume": 0.0,
+      "minimum_tangent_speed_over_u": 0.024146771059706796,
+      "paired_count": 104,
+      "paired_inversion_count": 0,
+      "reference_outside_finest_count": 0,
+      "negative_fraction": 0.0,
+      "negative_fluid_volume_fraction": 0.0,
+      "volume_weighted_mean_tangent_speed_over_u": 0.029132454488418988,
+      "paired_inversion_fraction": 0.0
+    },
+    "(0.001,0.01]": {
+      "count": 240,
+      "negative_count": 0,
+      "fluid_volume": 0.014908640485183665,
+      "negative_fluid_volume": 0.0,
+      "minimum_tangent_speed_over_u": 0.025196473907365388,
+      "paired_count": 240,
+      "paired_inversion_count": 0,
+      "reference_outside_finest_count": 0,
+      "negative_fraction": 0.0,
+      "negative_fluid_volume_fraction": 0.0,
+      "volume_weighted_mean_tangent_speed_over_u": 0.03245808007281812,
+      "paired_inversion_fraction": 0.0
+    },
+    "(0.01,0.1]": {
+      "count": 616,
+      "negative_count": 0,
+      "fluid_volume": 0.443664347169542,
+      "negative_fluid_volume": 0.0,
+      "minimum_tangent_speed_over_u": 0.027828642022348915,
+      "paired_count": 616,
+      "paired_inversion_count": 0,
+      "reference_outside_finest_count": 0,
+      "negative_fraction": 0.0,
+      "negative_fluid_volume_fraction": 0.0,
+      "volume_weighted_mean_tangent_speed_over_u": 0.04436501752391467,
+      "paired_inversion_fraction": 0.0
+    },
+    "(0.1,0.5]": {
+      "count": 888,
+      "negative_count": 0,
+      "fluid_volume": 4.091654552895039,
+      "negative_fluid_volume": 0.0,
+      "minimum_tangent_speed_over_u": 0.0421416115518469,
+      "paired_count": 888,
+      "paired_inversion_count": 0,
+      "reference_outside_finest_count": 0,
+      "negative_fraction": 0.0,
+      "negative_fluid_volume_fraction": 0.0,
+      "volume_weighted_mean_tangent_speed_over_u": 0.0783642198759994,
+      "paired_inversion_fraction": 0.0
+    },
+    "(0.5,1]": {
+      "count": 2040,
+      "negative_count": 0,
+      "fluid_volume": 27.105441649980996,
+      "negative_fluid_volume": 0.0,
+      "minimum_tangent_speed_over_u": 0.07494096766593472,
+      "paired_count": 2040,
+      "paired_inversion_count": 0,
+      "reference_outside_finest_count": 0,
+      "negative_fraction": 0.0,
+      "negative_fluid_volume_fraction": 0.0,
+      "volume_weighted_mean_tangent_speed_over_u": 0.20294653567118467,
+      "paired_inversion_fraction": 0.0
+    }
+  },
+  "interpretation": "Negative attached-side tangential velocity and a positive outward reference flag possible cut-cell inversion. This script does not establish wall accuracy or Re=250 acceptance."
+}

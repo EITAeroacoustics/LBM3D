@@ -134,6 +134,15 @@ void LBM3D::InitData() {
                                    "fill the initial state with "
                                    "InitialStateWriter::Fill or "
                                    "FillFromMacroField.");
+  m_step = writer.CompletedSteps();
+  if (m_step % 2) {
+    // A completed even-indexed step leaves reversed slots. Fill the
+    // inter-box links first, then reconstruct missing exterior links.
+    m_initialized = true;
+    FillHaloAfterEvenStep();
+    m_initialized = false;
+    writer.m_after_halo();
+  }
   ValidateInitialFields();
   m_initialized = true;
 }

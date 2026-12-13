@@ -24,6 +24,13 @@ ACTIVE_CELLS = 8 * 16 * 16 + 8 * 32 * 16 - 8 * 8 * 16
 
 
 def box_bounds(path: Path) -> list[tuple[int, ...]]:
+    if path.name == "SpongeStrength_H":
+        import h5py
+
+        with h5py.File(path.parent / "SpongeStrength/Blocks.h5") as archive:
+            return [
+                tuple(map(int, row)) for row in archive["Boxes"][:].reshape((-1, 6))
+            ]
     text = path.read_text()
     lines = text.splitlines()
     if path.name == "Header" and lines[0] == "LBM3D_CASE_V17":
@@ -99,10 +106,15 @@ def main() -> None:
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
+    parser.add_argument(
+        "--short", action="store_true", help="Only check steps 0, 1 and 2"
+    )
     args = parser.parse_args()
+    windows = (0, 1, 2) if args.short else (0, 1, 2, 10)
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",
+        "steps": windows,
         "preprocess_sha256": hashlib.sha256(args.preprocess.read_bytes()).hexdigest(),
         "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
         "runs": [],
@@ -187,7 +199,7 @@ def main() -> None:
     )
     report["runs"].append({"kind": "plain", **plain_result})
     sparse_step1 = None
-    for steps in (0, 1, 2, 10):
+    for steps in windows:
         baseline = None
         for ranks in (1, 2, 4):
             result, captured = run(
@@ -280,7 +292,7 @@ def main() -> None:
     )
     if header[6].split() != ["0", "6"] or active != 7552:
         raise ValueError(f"Six-face sponge metadata or sparse volume changed: {active}")
-    for steps in (0, 1, 2, 10):
+    for steps in windows:
         baseline = None
         for ranks in (1, 2, 4):
             result, captured = run(
@@ -329,7 +341,7 @@ def main() -> None:
         raise ValueError("x-min package must have four fluid boxes and one sponge box")
     # Four fluid boxes on four ranks leave three ranks without local sponge
     # cells while every rank still owns a collision box.
-    for steps in (0, 1, 2, 10):
+    for steps in windows:
         baseline = None
         for ranks in (1, 4):
             result, captured = run(

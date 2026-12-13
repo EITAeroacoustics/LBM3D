@@ -329,6 +329,40 @@ void CheckOrderAndBadInputs() {
   }
 }
 
+// Two paths share an outgoing slot but have different departure centroids.
+// Limiting their sum would lose the negative integral of the first path.
+void CheckMergedPaths() {
+  CellIndex const cell{};
+  auto const gradient = TetrahedronGradient(cell);
+  for (bool odd : {false, true}) {
+    TransportSource source{};
+    source.source_cell = cell;
+    source.incoming_direction = incoming_direction;
+    source.fluid = {1., {0.5, 0.5, 0.5}};
+    int const outgoing =
+        odd ? lbm3d::d3q19::opposite[incoming_direction] : incoming_direction;
+    source.targets = {{cell, outgoing, {0.5, {0.125, 0.25, 0.25}}},
+                      {cell, outgoing, {0.5, {0.375, 0.25, 0.25}}}};
+    if (odd) {
+      source.hit = source.fluid;
+      source.hit_second_moment = {0.3125, 0.25, 0.25, 0.25, 0.25, 0.25};
+    }
+    auto const cells = SampleCells({source});
+    auto const samples = StepValues(cells, 1);
+    lbm3d::ibm::ReflectedPopulationGpu gpu({source}, {gradient}, cells);
+    auto const& result = gpu.Compute(samples);
+    AMREX_ALWAYS_ASSERT(result.route_masses.size() == 1 &&
+                        gpu.Routes().size() == 1);
+    auto const& mass = result.source_masses.at(0);
+    CheckNear(mass.limiter, 0.04, 1.);
+    CheckNear(result.route_masses[0], 0.01, 1.);
+    CheckNear(mass.reflected_mass, odd ? 0.01 : 0., 1.);
+    CheckNear(mass.reflected_first_mass_moment[0], odd ? 0.0075 : 0., 1.);
+    for (int axis = 1; axis < 3; ++axis)
+      CheckNear(mass.reflected_first_mass_moment[axis], odd ? 0.005 : 0., 1.);
+  }
+}
+
 void CheckBodyLoad() {
   amrex::Box const domain(amrex::IntVect(10, 20, 30),
                           amrex::IntVect(137, 35, 45));
@@ -405,7 +439,10 @@ void CheckSolverSteps() {
                                                gather.Cells());
   for (int step = 0; step < 3; ++step) {
     auto const physical = solver.MakePhysicalPopulationReader();
-    auto const& values = gather.Gather(physical, solver.RelaxationTime());
+    auto const& device = gather.Gather(physical, solver.RelaxationTime());
+    std::vector<lbm3d::ibm::PostCollisionCellValues> values(device.size());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
+                     values.begin());
     CheckValues(transport, gather.Cells(), sources, gradients, values, false);
     if (step < 2) {
       solver.AdvanceOneStep();
@@ -418,6 +455,7 @@ void CheckSolverSteps() {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   CheckOrderAndBadInputs();
+  CheckMergedPaths();
   CheckBodyLoad();
   CheckSolverSteps();
   amrex::Finalize();

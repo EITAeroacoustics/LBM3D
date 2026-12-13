@@ -1,5 +1,6 @@
 #include <CasePackage.H>
 #include <SurfelPackage.H>
+#include <EbPackage.H>
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>
@@ -134,11 +135,17 @@ int main(int argc, char* argv[]) {
         amrex::Real const cell_volume =
             geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
         for (auto const& box : local_boxes) {
-          local_directions += box.directions.size();
           local_fluid_cells += box.fluid_cells.size();
           for (auto const& fluid : box.fluid_cells) {
             local_solid_volume += cell_volume - fluid.volume;
           }
+        }
+        if (package.eb_subdivisions > 0 && level == package.surfel_level) {
+          for (auto const& block :
+               lbm3d::ReadEbBlocks(directory, package, mapping))
+            for (auto const& source : block.sources)
+              for (auto const& direction : source.directions)
+                local_directions += !direction.routes.empty();
         }
         amrex::ParallelDescriptor::ReduceLongSum(local_box_count);
         amrex::ParallelDescriptor::ReduceLongSum(local_directions);

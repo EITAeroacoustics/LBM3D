@@ -1,3 +1,4 @@
+#include <AMReX_BLProfiler.H>
 #include "ReflectedTargetWriter.H"
 
 #include "PostCollisionCellSampler.H"
@@ -9,6 +10,8 @@
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
+#include <AMReX_GpuAtomic.H>
+#include <AMReX_Math.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -37,6 +40,9 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   for (std::size_t index = 0; index < sample_cells.size(); ++index) {
     cell_indices.emplace(sample_cells[index], static_cast<int>(index));
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      rows.Rows().size() <= std::size_t(std::numeric_limits<int>::max()),
+      "Too many reflected slots for GPU writer indices.");
   std::map<std::pair<int, int>, int> implicit_indices;
   std::map<int, std::vector<SlotJob>> by_box;
   for (auto const& row : rows.Rows()) {
@@ -81,7 +87,13 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   m_jobs.resize(ordered.size());
   m_route_masses.resize(route_count);
   m_sample_count = sample_cells.size();
-  m_host_implicit_values.resize(m_implicit_requests.size());
+  if (!m_implicit_requests.empty()) {
+    m_device_requests.resize(m_implicit_requests.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_implicit_requests.begin(),
+                     m_implicit_requests.end(), m_device_requests.begin());
+    m_first_failure.resize(1);
+    m_host_failure.resize(1);
+  }
   m_implicit_values.resize(m_implicit_requests.size());
   if (!ordered.empty()) {
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
@@ -89,40 +101,48 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   }
 }
 
-void ReflectedTargetWriter::Prepare(
-    std::vector<double> const& route_masses,
-    std::vector<PostCollisionCellValues> const& cell_values) {
+void ReflectedTargetWriter::PrepareImplicit(
+    amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      route_masses.size() == m_route_masses.size() &&
-          cell_values.size() == m_sample_count,
+      cell_values.size() == m_sample_count,
       "Reflected target input must match its static row plan.");
-  for (std::size_t index = 0; index < m_implicit_requests.size(); ++index) {
-    auto const& request = m_implicit_requests[index];
-    double const population =
-        cell_values[request.sample_index].populations[request.direction];
-    if (!std::isfinite(population) || population < 0.0) {
-      throw std::runtime_error(
-          "Invalid postcollision implicit predecessor population at cell=(" +
-          std::to_string(request.cell[0]) + "," +
-          std::to_string(request.cell[1]) + "," +
-          std::to_string(request.cell[2]) +
-          ") q=" + std::to_string(request.direction) +
-          "; check the previous AA step and its boundary or Surfel inputs.");
-    }
-    m_host_implicit_values[index] = population;
+  int const count = static_cast<int>(m_device_requests.size());
+  if (count) {
+    auto const* requests = m_device_requests.data();
+    auto const* samples = cell_values.data();
+    auto* implicit = m_implicit_values.data();
+    auto* first_failure = m_first_failure.data();
+    m_host_failure[0] = count;
+    amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_host_failure.begin(),
+                          m_host_failure.end(), m_first_failure.begin());
+    amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int i) noexcept {
+      auto const& request = requests[i];
+      double const population =
+          samples[request.sample_index].populations[request.direction];
+      if (!amrex::Math::isfinite(population) || population < 0.0) {
+        amrex::Gpu::Atomic::Min(first_failure, i);
+      }
+      implicit[i] = population;
+    });
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_first_failure.begin(),
+                          m_first_failure.end(), m_host_failure.begin());
   }
-  if (!route_masses.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, route_masses.begin(),
-                     route_masses.end(), m_route_masses.begin());
-  }
-  if (!m_host_implicit_values.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_host_implicit_values.begin(),
-                     m_host_implicit_values.end(), m_implicit_values.begin());
-  }
+  // Finish route reordering even on ranks without implicit predecessors.
   amrex::Gpu::streamSynchronizeAll();
+  if (count && m_host_failure[0] != count) {
+    auto const& request = m_implicit_requests[m_host_failure[0]];
+    throw std::runtime_error(
+        "Invalid postcollision implicit predecessor population at cell=(" +
+        std::to_string(request.cell[0]) + "," +
+        std::to_string(request.cell[1]) + "," +
+        std::to_string(request.cell[2]) +
+        ") q=" + std::to_string(request.direction) +
+        "; check the previous AA step and its boundary or Surfel inputs.");
+  }
 }
 
 void ReflectedTargetWriter::Apply(DistributionFab& state) const {
+  BL_PROFILE("LBM.ReflectedTargetWriter::Apply");
   auto const* jobs = m_jobs.data();
   auto const* route_masses = m_route_masses.data();
   auto const* implicit_values = m_implicit_values.data();

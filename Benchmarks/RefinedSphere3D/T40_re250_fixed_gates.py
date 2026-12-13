@@ -7,9 +7,12 @@ declares the full P2-IBM physical acceptance complete.
 from __future__ import annotations
 
 import argparse
+import csv
+import gzip
 import hashlib
 import json
 import math
+import statistics
 from pathlib import Path
 
 
@@ -80,7 +83,91 @@ def matches_protocol_final_window(summary: dict) -> bool:
     )
 
 
-def assess(t35: dict, near_wall: dict, t35_sha256: str) -> dict:
+def load_fluctuations(trial: dict, path: Path) -> dict:
+    """Check the unfiltered series, independently of the five scalar gates."""
+    summary = trial["summary"]
+    if (
+        not matches_protocol_final_window(summary)
+        or trial["runtime"]["load_interval"] != 1
+    ):
+        raise ValueError(
+            "Load screening needs every coarse step through a protocol window"
+        )
+    steps = summary["completed_coarse_steps"]
+    if not isinstance(steps, int) or steps <= 0:
+        raise ValueError("Invalid step count")
+    end = int(summary["window"]["end_tstar"])
+    # Use [a,b) for adjacent equal-duration blocks. T35 includes the final
+    # endpoint in its original whole-window statistics and mean checks.
+    first = end - 100
+    blocks = [[] for _ in range(4)]
+    digest = hashlib.sha256()
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rb") as stream:
+
+        def lines():
+            for line in stream:
+                digest.update(line)
+                yield line.decode("ascii")
+
+        count = 0
+        for count, row in enumerate(csv.DictReader(lines()), 1):
+            tstar = finite_number(float(row["tstar"]), "tstar")
+            if int(row["coarse_step"]) != count or not math.isclose(
+                tstar, count * end / steps, rel_tol=1e-12
+            ):
+                raise ValueError("Loads are missing or out of time order")
+            load = tuple(
+                finite_number(float(row[k]), k) for k in ("cd", "cl_y", "cl_z")
+            )
+            # Assign by exact step ratio to avoid moving a boundary sample
+            # across a bin due to floating point error in the CSV timestamp.
+            index = (count * end - first * steps) // (25 * steps)
+            if 0 <= index < 4:
+                blocks[index].append(load)
+    if count != steps or min(map(len, blocks)) < 2:
+        raise ValueError("Incomplete load history")
+    if digest.hexdigest() != trial["evidence"]["loads_csv_sha256"]:
+        raise ValueError("Load history does not match T35 SHA-256")
+    result = []
+    for i, rows in enumerate(blocks):
+        cd, cy, cz = zip(*rows)
+        mean = statistics.mean(cd)
+        if mean <= 0:
+            raise ValueError("Nonpositive block-mean drag")
+        cd_std = statistics.pstdev(cd)
+        cy_std, cz_std = statistics.pstdev(cy), statistics.pstdev(cz)
+        result.append(
+            dict(
+                start_tstar=first + i * 25,
+                end_tstar=first + (i + 1) * 25,
+                samples=len(rows),
+                cd_std=cd_std,
+                cd_relative_std=cd_std / mean,
+                cl_y_std=cy_std,
+                cl_z_std=cz_std,
+                cl_vector_std=math.hypot(cy_std, cz_std),
+            )
+        )
+    # This regression alert uses the existing mean-drift scales to flag
+    # large fluctuations even when opposite signs cancel in both means.
+    alert = any(
+        block["cd_relative_std"] > CD_STEADY_RELATIVE_LIMIT
+        or block["cl_vector_std"] > CL_STEADY_VECTOR_LIMIT
+        for block in result[-2:]
+    )
+    return dict(
+        blocks=result,
+        loads_csv_sha256=digest.hexdigest(),
+        cd_relative_std_alert=CD_STEADY_RELATIVE_LIMIT,
+        cl_vector_std_alert=CL_STEADY_VECTOR_LIMIT,
+        large_fluctuations=alert,
+    )
+
+
+def assess(
+    t35: dict, near_wall: dict, t35_sha256: str, loads: Path | None = None
+) -> dict:
     matched_hashes = check_link(t35, near_wall, t35_sha256)
     if finite_number(t35["case"]["reynolds"], "Re") != 250.0:
         raise ValueError("T40 requires a Re=250 case")
@@ -166,7 +253,7 @@ def assess(t35: dict, near_wall: dict, t35_sha256: str) -> dict:
         status = "automatic_subset_incomplete"
     else:
         status = "automatic_subset_passed"
-    return {
+    report = {
         "status": status,
         "scope": "Fixed Re=250 T35/T36 automatic subset; not full P2-IBM acceptance",
         "full_p2_ibm_acceptance": "not_assessed",
@@ -190,6 +277,13 @@ def assess(t35: dict, near_wall: dict, t35_sha256: str) -> dict:
             "independent 0/1/2/10-step rank-bitwise and conservation records",
         ],
     }
+    if loads is not None:
+        screen = load_fluctuations(t35, loads)
+        report["load_fluctuations"] = screen
+        if screen["large_fluctuations"]:
+            report["scalar_status"] = report["status"]
+            report["status"] = "load_fluctuation_alert"
+    return report
 
 
 def main() -> None:
@@ -197,13 +291,21 @@ def main() -> None:
     parser.add_argument("t35_result", type=Path)
     parser.add_argument("near_wall_summary", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--check-loads",
+        type=Path,
+        metavar="CSV",
+        help="Screen stepwise loads.csv or loads.csv.gz for large oscillations",
+    )
     args = parser.parse_args()
     t35_path = args.t35_result.resolve(strict=True)
     near_wall_path = args.near_wall_summary.resolve(strict=True)
+    trial = json.loads(t35_path.read_text())
     report = assess(
-        json.loads(t35_path.read_text()),
+        trial,
         json.loads(near_wall_path.read_text()),
         sha256_file(t35_path),
+        args.check_loads,
     )
     report["evidence"]["near_wall_summary_sha256"] = sha256_file(near_wall_path)
     output = args.output.resolve()

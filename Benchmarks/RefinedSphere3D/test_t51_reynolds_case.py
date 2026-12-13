@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from T34_sparse_sphere_bits import input_values, sha256_file  # noqa: E402
 from T51_reynolds_case import MANIFEST_KEYS, prepare  # noqa: E402
+from sphere_test_common import write_sphere_stl  # noqa: E402
 
 
 class ReynoldsCaseTest(unittest.TestCase):
@@ -22,10 +23,12 @@ class ReynoldsCaseTest(unittest.TestCase):
             source.mkdir()
             package = source / "package"
             package.mkdir()
-            (package / "Complete").write_text("LBM3D_CASE_V17\n")
-            (package / "Header").write_text("LBM3D_CASE_V17\n")
+            (package / "Complete").write_text("LBM3D_CASE_V20\n")
+            (package / "Header").write_text("LBM3D_CASE_V20\n")
             layout = source / "refinement_layout.txt"
             layout.write_text("reviewed layout\n")
+            stl_file = source / "sphere.stl"
+            write_sphere_stl(stl_file, (96.0, 96.0, 96.0), 6.0, 5)
             inputs = source / "inputs"
             settings = {
                 "geometry.prob_lo": "0 0 0",
@@ -37,6 +40,7 @@ class ReynoldsCaseTest(unittest.TestCase):
                 "refinement.n_levels": "6",
                 "refinement.layout_file": str(layout),
                 "package.path": str(package),
+                "surface.stl_file": str(stl_file),
                 "sphere.center_x": "96",
                 "sphere.center_y": "96",
                 "sphere.center_z": "96",
@@ -62,7 +66,7 @@ class ReynoldsCaseTest(unittest.TestCase):
                 "coverage_mode": "solver_contract",
                 "l5_block_edge": 32,
                 "support_buffer_cells": 2,
-                "package_version_requested": "LBM3D_CASE_V17",
+                "package_version_requested": "LBM3D_CASE_V20",
                 "prob_lo": [0, 0, 0],
                 "prob_hi": [384, 192, 192],
                 "base_cells": [192, 96, 96],
@@ -70,6 +74,7 @@ class ReynoldsCaseTest(unittest.TestCase):
                 "sphere_radius": 6,
                 "sphere_diameter": 12,
                 "sphere_subdivisions": 5,
+                "stl_file_sha256": sha256_file(stl_file),
                 "speed": 0.1,
                 "x_min_sponge_thickness_cells": 12,
                 "x_max_sponge_thickness_cells": 12,
@@ -88,6 +93,13 @@ class ReynoldsCaseTest(unittest.TestCase):
                     case = root / f"Re{reynolds}"
                     report = prepare(source, case, reynolds)
                     text = (case / "inputs").read_text()
+                    self.assertEqual(
+                        input_values(text, "surface.stl_file", str),
+                        (str(case / "sphere.stl"),),
+                    )
+                    self.assertEqual(
+                        sha256_file(case / "sphere.stl"), sha256_file(stl_file)
+                    )
                     actual_package = Path(
                         input_values(text, "package.path", str)[0]
                     ).resolve()
@@ -103,6 +115,11 @@ class ReynoldsCaseTest(unittest.TestCase):
                     self.assertAlmostEqual(
                         report["runtime_viscosity_required"], 1.2 / reynolds
                     )
+
+            manifest["stl_file_sha256"] = "0" * 64
+            (source / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "binary-STL"):
+                prepare(source, root / "mismatched_mesh", 300)
 
 
 if __name__ == "__main__":

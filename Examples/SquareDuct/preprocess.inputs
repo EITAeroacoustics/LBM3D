@@ -1,0 +1,13 @@
+case.type = square_duct
+package.directory = package
+
+domain.lower_corner = 0 0 0
+domain.upper_corner = 16 4 16
+grid.cell_counts = 32 8 32
+grid.max_block_size_cells = 16
+grid.blocking_factors = 8 8 8
+
+force.density_y = 0.00006
+boundary.x = no_slip_wall
+boundary.y = periodic
+boundary.z = no_slip_wall

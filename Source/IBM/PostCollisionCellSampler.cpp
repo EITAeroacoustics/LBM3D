@@ -20,13 +20,13 @@ namespace {
 template <bool Forced, typename Arrays>
 void LaunchCells(Arrays const& arrays, PhysicalPopulationReader const& physical,
                  amrex::Real tau, std::array<int, 3> const* cells,
-                 int const* local_boxes, PostCollisionCellValues* values,
-                 int count) {
+                 int const* local_boxes, int const* positions,
+                 PostCollisionCellValues* values, int count) {
   amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
     auto const& cell = cells[index];
     physical.ReadPostCollisionCell<Forced>(
         arrays[local_boxes[index]], local_boxes[index], cell[0], cell[1],
-        cell[2], tau, values[index].populations);
+        cell[2], tau, values[positions[index]].populations);
   });
 }
 
@@ -67,20 +67,23 @@ PostCollisionCellSampler::PostCollisionCellSampler(
   std::vector<int> ordered_local_boxes;
   ordered.reserve(m_cells.size());
   ordered_local_boxes.reserve(m_cells.size());
-  m_sorted_positions.reserve(m_cells.size());
+  std::vector<int> positions;
+  positions.reserve(m_cells.size());
   for (auto const& [box, cell_indices] : by_box) {
     int const local_box = distribution.localindex(box);
     for (std::size_t index : cell_indices) {
       ordered.push_back(m_cells[index]);
       ordered_local_boxes.push_back(local_box);
-      m_sorted_positions.push_back(index);
+      positions.push_back(static_cast<int>(index));
     }
   }
   m_device_cells.resize(ordered.size());
   m_device_local_boxes.resize(ordered.size());
   m_device_values.resize(ordered.size());
-  m_host_values.resize(ordered.size());
+  m_sorted_positions.resize(ordered.size());
   if (!ordered.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, positions.begin(),
+                     positions.end(), m_sorted_positions.begin());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
                      m_device_cells.begin());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered_local_boxes.begin(),
@@ -88,32 +91,24 @@ PostCollisionCellSampler::PostCollisionCellSampler(
   }
 }
 
-void PostCollisionCellSampler::Sample(
-    PhysicalPopulationReader const& physical, amrex::Real tau,
-    std::vector<PostCollisionCellValues>& values) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      values.size() == m_cells.size(),
-      "Postcollision output must match the unique sorted cell request list.");
-  if (!values.empty()) {
+amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
+PostCollisionCellSampler::Sample(PhysicalPopulationReader const& physical,
+                                 amrex::Real tau) {
+  if (!m_device_values.empty()) {
     auto const arrays = m_distribution.const_arrays();
     auto const* cells = m_device_cells.data();
     auto const* local_boxes = m_device_local_boxes.data();
     auto* device_values = m_device_values.data();
-    int const count = static_cast<int>(values.size());
+    int const count = static_cast<int>(m_device_values.size());
     if (physical.HasBodyForce()) {
       LaunchCells<true>(arrays, physical, tau, cells, local_boxes,
-                        device_values, count);
+                        m_sorted_positions.data(), device_values, count);
     } else {
       LaunchCells<false>(arrays, physical, tau, cells, local_boxes,
-                         device_values, count);
-    }
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_values.begin(),
-                     m_device_values.end(), m_host_values.begin());
-    amrex::Gpu::streamSynchronizeAll();
-    for (std::size_t index = 0; index < m_sorted_positions.size(); ++index) {
-      values[m_sorted_positions[index]] = m_host_values[index];
+                         m_sorted_positions.data(), device_values, count);
     }
   }
+  return m_device_values;
 }
 
 } // namespace lbm3d::ibm

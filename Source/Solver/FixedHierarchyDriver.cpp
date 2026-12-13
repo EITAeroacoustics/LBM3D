@@ -1,4 +1,5 @@
 #include "FixedHierarchyDriver.H"
+#include <MpiProfile.H>
 #include "RunControl.H"
 
 #include <CoarseFineBoundary.H>
@@ -85,13 +86,16 @@ void FixedHierarchyDriver::Run(
   }
   m_interfaces.reserve(m_covered_regions.size());
   for (std::size_t level = 0; level < m_covered_regions.size(); ++level) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_levels[level + 1]->Step() == 2LL * m_levels[level]->Step(),
+        "Restart level clocks are not synchronized.");
     m_interfaces.push_back(std::make_unique<CoarseFineBoundary>(
         *m_levels[level], *m_levels[level + 1], m_covered_regions[level]));
   }
   if (after_init) {
     after_init(*this);
   }
-  m_control->Start();
+  m_control->Start(m_levels.front()->Step());
 
   while (m_control->ShouldAdvance(*m_levels.front())) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -109,6 +113,7 @@ void FixedHierarchyDriver::Run(
 
 void FixedHierarchyDriver::AdvanceLevel(
     int level, PopulationStepCorrection* finest_correction) {
+  profile::LevelScope const scope(level);
   if (level + 1 == LevelCount()) {
     m_levels[level]->AdvanceOneStep(finest_correction);
     return;

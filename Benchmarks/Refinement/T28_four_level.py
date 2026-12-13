@@ -100,10 +100,7 @@ def hierarchy_input_text(
     )
     refinement = "refinement.n_levels = 4\n"
     for level, (lower, upper) in enumerate(regions, start=1):
-        refinement += (
-            f"refinement.level{level}.coarse_lo = {lower} {lower} {lower}\n"
-            f"refinement.level{level}.coarse_hi = {upper} {upper} {upper}\n"
-        )
+        refinement += f"refinement.level{level}.parent_boxes = {lower} {lower} {lower} {upper} {upper} {upper}\n"
     velocity = "case.ux = 0.0125\ncase.uy = -0.025\ncase.uz = 0.05\n" if moving else ""
     return (
         f"case.kind = {kind}\n"

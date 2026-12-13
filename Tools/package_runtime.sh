@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Assemble a Linux release candidate from three builds of the same source tree.
+set -euo pipefail
+if [[ $# != 4 && $# != 5 ]]; then
+    echo "Usage: $0 CPU_BUILD CUDA_BUILD HOOKS_BUILD NEW_OUTPUT_DIR [T16_RESULTS_DIR]" >&2
+    exit 2
+fi
+cpu=$(realpath "$1")
+gpu=$(realpath "$2")
+hooks=$(realpath "$3")
+mkdir "$4"
+output=$(realpath "$4")
+root=$output/lbm3d
+require_flag() {
+    if ! grep -qx "$2:BOOL=$3" "$1/CMakeCache.txt"; then
+        echo "Expected $2=$3 in $1" >&2
+        exit 1
+    fi
+}
+require_flag "$cpu" LBM_PREPROCESS_ONLY ON
+require_flag "$cpu" LBM_BUILD_BENCHMARK_CASES ON
+require_flag "$gpu" LBM_ENABLE_TEST_HOOKS OFF
+require_flag "$hooks" LBM_ENABLE_TEST_HOOKS ON
+for build in "$gpu" "$hooks"; do
+    require_flag "$build" LBM_PREPROCESS_ONLY OFF
+    require_flag "$build" LBM_DISTRIBUTION_FP32 ON
+done
+for build in "$cpu" "$gpu"; do
+    cmake --install "$build" --component Runtime --prefix "$root"
+done
+cmake --install "$hooks" --component Verification --prefix "$root"
+for name in UniformFlow TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
+    for file in preprocess.inputs run.inputs; do
+        test -s "$root/share/lbm3d/$name/$file"
+    done
+done
+if [[ $# == 5 ]]; then
+    for grid in 128 256 512; do
+        for mode in strong weak; do
+            for ranks in 1 2 4; do
+                pair="scale$grid/$mode/inputs-${ranks}gpu"
+                target="$root/verification/share/lbm3d/replay/$pair"
+                mkdir -p "$target"
+                cp "$5/$pair/preprocess.inputs" "$5/$pair/run.inputs" "$target"
+            done
+        done
+    done
+fi
+cd "$root"
+{
+    uname -sm
+    for build in "$cpu" "$gpu" "$hooks"; do
+        grep -E '^(CMAKE_CUDA_ARCHITECTURES|CMAKE_BUILD_TYPE|LBM_[A-Z0-9_]+):' "$build/CMakeCache.txt"
+    done
+    for program in bin/lbm3d_preprocess bin/lbm3d bin/lbm3d_layout verification/bin/lbm3d; do
+        test -x "$program"
+        echo "$program"
+        ldd "$program" | sed -E 's/ \(0x[[:xdigit:]]+\)//g'
+    done
+} >runtime.txt
+if grep -F 'not found' runtime.txt; then exit 1; fi
+cat >README.md <<'README'
+# LBM3D Linux x86_64
+
+解压后进入本目录，运行 `sha256sum -c SHA256SUMS`，检查 runtime.txt 中的设备架构和动态库。
+设置 `export LBM_ROOT="$PWD"`，再运行 `export PATH="$LBM_ROOT/bin:$PATH"`。
+请先读 [使用手册](share/lbm3d/README.md)，复制整套模板到可写目录后操作。
+普通案例使用 lbm3d_preprocess 和 lbm3d。lbm3d_layout 仅供离线球体研究脚本调用。只有 [T16](verification/share/lbm3d/SquareDuctScaling/README.md) 使用 verification/bin/lbm3d。
+如附带 verification/share/lbm3d/replay，每个 scale*/模式/inputs-*gpu 子目录含与卡数对应的两份输入。
+README
+find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS
+sha256sum --quiet -c SHA256SUMS
+cd "$output"
+tar czf lbm3d-linux-x86_64.tar.gz lbm3d
+sha256sum lbm3d-linux-x86_64.tar.gz >lbm3d-linux-x86_64.tar.gz.sha256

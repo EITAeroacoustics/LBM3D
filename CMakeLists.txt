@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(LBM3D VERSION 0.1.0 LANGUAGES CXX)
+project(LBM3D VERSION 0.1.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -20,8 +20,8 @@ if (NOT AMReX_PRECISION STREQUAL "DOUBLE")
     message(FATAL_ERROR "LBM3D requires AMReX with DOUBLE precision")
 endif ()
 if (LBM_PREPROCESS_ONLY)
-    if (NOT AMReX_OMP OR AMReX_CUDA)
-        message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build")
+    if (NOT AMReX_OMP OR AMReX_CUDA OR NOT AMReX_EB)
+        message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build with EB")
     endif ()
     find_package(Threads REQUIRED)
     find_package(OpenMP REQUIRED)
@@ -44,15 +44,15 @@ if (NOT LBM_PREPROCESS_ONLY)
 endif ()
 install(DIRECTORY Examples/UniformFlow
     DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
-install(FILES Examples/README.md Examples/InputNames.md
+install(FILES Examples/README.md Examples/InputNames.md Examples/InputMapping.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
 
 add_library(lbm3d_caseio STATIC
     Source/CaseIO/CasePackage.cpp
+    Source/CaseIO/EbPackage.cpp
+    Source/CaseIO/BlockArchive.cpp
     Source/CaseIO/SpongePackage.cpp
-    Source/CaseIO/SurfelPackage.cpp
-    Source/CaseIO/ReflectedTransportPackage.cpp
-    Source/CaseIO/ReflectedTransportValidation.cpp)
+    Source/CaseIO/SurfelPackage.cpp)
 add_library(LBM3D::caseio ALIAS lbm3d_caseio)
 set_target_properties(lbm3d_caseio PROPERTIES EXPORT_NAME caseio)
 target_include_directories(lbm3d_caseio PUBLIC
@@ -61,6 +61,12 @@ target_include_directories(lbm3d_caseio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
+if (NOT AMReX_HDF5)
+    message(FATAL_ERROR "Both production targets require AMReX with parallel HDF5")
+else ()
+    target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5StateFile.cpp Source/CaseIO/Hdf5Archive.cpp)
+    message(STATUS "LBM3D parallel HDF5 checkpoint support enabled via AMReX")
+endif ()
 set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/Model/D3Q19.H
@@ -70,18 +76,18 @@ set(lbm3d_caseio_headers
     Source/Model/SpongeData.H
     Source/Model/SpongeLayout.H
     Source/Case/ReflectedTransportData.H
+    Source/Case/EbTransportData.H
     Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
+    Source/CaseIO/EbPackage.H
     Source/CaseIO/SpongePackage.H
-    Source/CaseIO/SurfelPackage.H
-    Source/CaseIO/ReflectedTransportPackage.H)
+    Source/CaseIO/SurfelPackage.H)
 if (LBM_PREPROCESS_ONLY)
     add_library(lbm3d_caseio_writer STATIC
         Source/CaseIO/CasePackageWriter.cpp
+        Source/CaseIO/EbPackageWriter.cpp
         Source/CaseIO/SpongePackageWriter.cpp
-        Source/CaseIO/SurfelBoxWriter.cpp
-        Source/CaseIO/ReflectedTransportMerge.cpp
-        Source/CaseIO/ReflectedTransportBoxWriter.cpp)
+        Source/CaseIO/SurfelBoxWriter.cpp)
     add_library(LBM3D::caseio_writer ALIAS lbm3d_caseio_writer)
     set_target_properties(lbm3d_caseio_writer PROPERTIES EXPORT_NAME caseio_writer)
     target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio Threads::Threads)
@@ -90,15 +96,13 @@ if (LBM_PREPROCESS_ONLY)
     target_link_libraries(lbm3d_caseio_writer PUBLIC OpenMP::OpenMP_CXX)
     list(APPEND lbm3d_caseio_headers
         Source/CaseIO/CasePackageWriter.H
+        Source/CaseIO/EbPackageWriter.H
         Source/CaseIO/SpongePackageWriter.H
         Source/CaseIO/SurfelBoxWriter.H
-        Source/CaseIO/ReflectedTransportMerge.H
-        Source/CaseIO/ReflectedTransportBoxWriter.H
         Source/Preprocess/InitialMacroWriter.H
         Source/Preprocess/PreprocessCase.H
         Source/Model/RefinedLevelInput.H
-        Source/Preprocess/SurfelTypes.H
-        Source/Preprocess/SurfelTolerances.H)
+        Source/Preprocess/SurfelTypes.H)
     include(cmake/PreprocessTargets.cmake)
     install(TARGETS lbm3d_caseio lbm3d_caseio_writer EXPORT LBM3DTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -136,11 +140,15 @@ target_include_directories(lbm3d_solver
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
+if (LBM_ENABLE_TEST_HOOKS)
+    target_sources(lbm3d_solver PRIVATE Tests/Core/MpiProfile.cpp)
+endif ()
 setup_target_for_cuda_compilation(lbm3d_solver)
 
 add_library(lbm3d_hierarchy STATIC
     Source/Solver/FixedHierarchyDriver.cpp
     Source/Solver/CompositeMetrics.cpp
+    Source/Refinement/FineInterfaceExchange.cpp
     Source/Refinement/CoarseFineBoundaryPlan.cpp
     Source/Refinement/CoarseFineBoundary.cpp)
 add_library(LBM3D::hierarchy ALIAS lbm3d_hierarchy)
@@ -172,6 +180,7 @@ setup_target_for_cuda_compilation(lbm3d_ibm)
 add_executable(lbm3d
     Source/Application/run.cpp
     Source/Application/CaseMapping.cpp
+    Source/Application/Checkpoint.cpp
     Source/Application/RunSinglePackage.cpp
     Source/Application/RunRefinedPackage.cpp
     Source/Application/PackageInitialState.cpp
@@ -179,6 +188,9 @@ add_executable(lbm3d
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/SolverInput.cpp
     Source/Application/SamplePlane.cpp
+    Source/Application/NativePlane.cpp
+    Source/Application/ScientificOutput.cpp
+    Source/Application/VolumeOutput.cpp
     Source/Application/SamplePointPlan.cpp
     Source/Application/SamplePoints.cpp
     Source/Application/ProbeSeries.cpp
@@ -192,12 +204,20 @@ target_include_directories(lbm3d PRIVATE
 target_compile_definitions(lbm3d PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)
+    foreach(target lbm3d_solver lbm3d_hierarchy lbm3d_ibm)
+        target_compile_definitions(${target} PRIVATE LBM_ENABLE_TEST_HOOKS=1)
+    endforeach()
     target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp)
     target_include_directories(lbm3d PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
 setup_target_for_cuda_compilation(lbm3d)
-install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
+if (LBM_ENABLE_TEST_HOOKS)
+    install(TARGETS lbm3d RUNTIME DESTINATION verification/bin COMPONENT Verification)
+    install(DIRECTORY Examples/SquareDuctScaling DESTINATION verification/share/lbm3d COMPONENT Verification)
+else()
+    install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
+endif()
 
 install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
@@ -319,6 +339,9 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp
     Source/Application/SamplePlane.cpp
+    Source/Application/NativePlane.cpp
+    Source/Application/ScientificOutput.cpp
+    Source/Application/VolumeOutput.cpp
     Source/Application/SamplePointPlan.cpp
     Source/Application/SamplePoints.cpp
     Source/Application/ProbeSeries.cpp)

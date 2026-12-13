@@ -1,0 +1,345 @@
+"""Cross-rank exact AA restart and native plane regression on the production programs."""
+
+from __future__ import annotations
+
+import argparse
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
+from block_archive import archives, digest  # noqa: E402
+from effective_plane_vtk import _read_composite, _effective_cells  # noqa: E402
+from sphere_test_common import RANK_WRAPPER, write_sphere_stl  # noqa: E402
+from T58_fluid_routing import write_inputs, write_layout  # noqa: E402
+
+
+def plane(path):
+    result = {}
+    for item in ET.parse(path).findall("./PUnstructuredGrid/Piece"):
+        piece = ET.parse(path.parent / item.attrib["Source"]).find(
+            "./UnstructuredGrid/Piece"
+        )
+        points = list(map(float, piece.find("./Points/DataArray").text.split()))
+        values = {
+            field.attrib["Name"]: list(map(float, field.text.split()))
+            for field in piece.findall("./CellData/DataArray")
+        }
+        n = int(piece.attrib["NumberOfCells"])
+        if len(points) != 12 * n or len(values["velocity"]) != 3 * n:
+            raise AssertionError("Truncated native plane")
+        for i in range(n):
+            key = tuple(points[12 * i : 12 * i + 3])
+            row = (
+                values["cell_width"][i],
+                values["refinement_level"][i],
+                values["rho"][i],
+                *values["velocity"][3 * i : 3 * i + 3],
+            )
+            if key in result or not all(map(math.isfinite, row)):
+                raise AssertionError(f"Duplicate or invalid plane cell {key}")
+            result[key] = row
+    return result
+
+
+def check_plane(native, legacy):
+    nx, ny, axis, origin, spacing, rho, velocity, levels = _read_composite(legacy)
+    cells, _ = _effective_cells(nx, ny, rho, velocity, levels)
+    expected = {}
+    for x, y, width, level, *macro in cells:
+        point = list(origin)
+        point[0] += (x - 0.5) * spacing[0]
+        point[3 - axis] += (y - 0.5) * spacing[3 - axis]
+        expected[tuple(point)] = (width * spacing[0], level, *macro)
+    if plane(native) != expected:
+        raise AssertionError("Native cells differ from composite output")
+
+
+def make_hdf5_v1(source, target):
+    """Recreate the single-level external Index layout independently."""
+    import h5py
+
+    lines = (source / "Header").read_bytes().splitlines(keepends=True)
+    assert lines[0].split() == [b"LBM3D_RESTART_HDF5_2", b"1", b"1", b"mpio"]
+    header = b"LBM3D_RESTART_HDF5_1 1 1\n" + b"".join(lines[2:])
+    level = target / "AA_0"
+    level.mkdir(parents=True)
+    with (
+        h5py.File(source / "AA_0/State.h5") as src,
+        h5py.File(level / "State.h5", "w") as dst,
+    ):
+        src.copy("AA", dst)
+        index = src["Index"][:].tobytes()
+    (level / "Index").write_bytes(index)
+    (target / "Header").write_bytes(header)
+    checksum = digest(b"AA_0/Index" + index)
+    for byte in header:
+        checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
+    (target / "Complete").write_text(f"LBM3D_RESTART_HDF5_1 {checksum}\n")
+
+
+def check(root, writer, solver, refined, subfiling):
+    def run(n, *args, cpu=False, reject=""):
+        command = ["mpirun", "--bind-to", "none", "-np", str(n)]
+        command += [str(writer)] if cpu else ["python3", str(RANK_WRAPPER), str(solver)]
+        result = subprocess.run(
+            [*command, *args],
+            cwd=root,
+            env=dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="2"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=240,
+        )
+        if bool(result.returncode) != bool(reject) or reject not in result.stdout:
+            raise RuntimeError(f"{command} {args}\n{result.stdout}")
+        return result.stdout
+
+    if refined:
+        write_layout(root / "layout")
+        # Place one child two parent cells from the outlet. Its restriction
+        # updates an extrapolation donor after the boundary was computed.
+        layout = root / "layout"
+        layout.write_text(
+            layout.read_text()
+            .replace("4 32\n0", "4 33\n0", 1)
+            .replace("\n2 48 48 48", "\n1 48 16 16 60 32 32\n2 48 48 48", 1)
+        )
+        write_sphere_stl(root / "wall.stl", (16, 16, 16), 0.75, 2)
+        write_inputs(
+            root / "inputs",
+            root / "layout",
+            root / "package",
+            root / "wall.stl",
+            radius=3,
+            blocking_factor=2,
+        )
+        with (root / "inputs").open("a") as stream:
+            stream.write("\nsphere.wake_perturbation_amplitude=0.01\n")
+    else:
+        (root / "inputs").write_text(
+            (ROOT / "Tests/Core/inputs_contract_16").read_text()
+            + "\ncase.kind=tgv\ntgv.U0=0.02\namr.max_grid_size=8\npackage.path=package\n"
+        )
+    run(2, "inputs", cpu=True)
+    base = ["package.path=package", "physics.nu=0.02", "amrex.the_arena_init_size=0"]
+    if refined:
+        base += ["ibm.load_interval=2"]
+
+    def solve(n, prefix, end, *extra, reject="", driver="mpio"):
+        # h5py inspects and corrupts the single-file fixtures directly.
+        options = [f"checkpoint.hdf5_driver={driver}"] if driver else []
+        return run(
+            n,
+            *base,
+            f"max_step={end}",
+            f"checkpoint.prefix={prefix}",
+            *options,
+            *extra,
+            reject=reject,
+        )
+
+    def compare(left, right):
+        def records(folder):
+            return {b.relative_to(folder): b.read_bytes() for b in archives(folder)}
+
+        a, b = records(root / left), records(root / right)
+        if not a or a != b:
+            raise AssertionError(f"AA storage mismatch {left} {right}")
+
+    extra = []
+    if refined:
+        extra = [
+            "lbm3d.sample_plane_path=actual.pvtu",
+            "lbm3d.sample_plane_position=16",
+            "lbm3d.sample_plane_axis=2",
+            "lbm3d.sample_plane2_path=legacy.vtk",
+            "lbm3d.sample_plane2_position=16",
+            "lbm3d.sample_plane2_axis=2",
+        ]
+
+    def loads(log):
+        result = {}
+        for line in log.splitlines():
+            if line.startswith("LBM_IBM_LOAD "):
+                _, step, force, torque = line.split()
+                values = force.split("=")[1] + "," + torque.split("=")[1]
+                key = int(step.split("=")[1])
+                assert key not in result
+                result[key] = list(map(float, values.split(",")))
+        return result
+
+    reference = loads(solve(2, "base", 4, "checkpoint.interval=1", *extra))
+    assert (root / "base_1/AA_0/State.h5").exists()
+    assert not (root / "base_1/AA_0/Index").exists()
+    assert (root / "base_1/Header").read_text().startswith("LBM3D_RESTART_HDF5_2 ")
+    if subfiling:
+        log = solve(
+            2,
+            "striped",
+            2,
+            "checkpoint.interval=1",
+            driver=None,
+        )
+        assert "LBM_HDF5 write driver=subfiling" in log
+        assert (
+            (root / "striped_1/Header")
+            .read_text()
+            .splitlines()[0]
+            .endswith(" subfiling")
+        )
+        for step, ranks in [(1, 4), (2, 1)]:
+            target = f"from_striped{step}"
+            result = solve(
+                ranks,
+                target,
+                4,
+                f"restart.path=striped_{step}",
+                "lbm3d.mapping=weighted_sfc",
+            )
+            assert "LBM_HDF5 read driver=subfiling" in result
+            compare("base_4", target + "_4")
+        directory = root / "striped_1/AA_0"
+        shard = next(
+            f
+            for f in directory.iterdir()
+            if ".subfile_" in f.name and not f.name.endswith(".config")
+        )
+        shard.unlink()
+        solve(2, "bad", 4, "restart.path=striped_1", reject="HDF5")
+        print(
+            f"refined={refined} subfiling 2->4/1 exact, missing shard rejected",
+            flush=True,
+        )
+    if not refined:
+        for removed in ("mpi_io", "hdf5"):
+            solve(
+                1,
+                "removed",
+                1,
+                f"checkpoint.format={removed}",
+                reject="Remove checkpoint.format",
+            )
+        retired = root / "retired"
+        retired.mkdir()
+        for name in ("Header", "Complete"):
+            (retired / name).write_text("LBM3D_RESTART_2 1 1\n")
+        solve(
+            1, "removed", 2, "restart.path=retired", reject="MPI-IO checkpoint retired"
+        )
+        assert not (root / "removed_1").exists() and not (root / "removed_2").exists()
+        make_hdf5_v1(root / "base_1", root / "v1")
+        solve(4, "upgrade", 2, "restart.path=v1")
+        compare("base_2", "upgrade_2")
+        print("Retired format rejected, HDF5 V1 -> V2 exact", flush=True)
+    if refined:
+        assert sorted(reference) == [2, 4]
+        check_plane(root / "actual.pvtu", root / "legacy.vtk")
+    for step, ranks, mode in [
+        (1, 4, "weighted_sfc"),
+        (2, 1, "weighted_knapsack"),
+        (3, 2, "automatic"),
+    ]:
+        name = f"resume{step}"
+        resumed = solve(
+            ranks,
+            name,
+            4,
+            f"restart.path=base_{step}",
+            f"lbm3d.mapping={mode}",
+            "checkpoint.interval=1",
+        )
+        samples = loads(resumed)
+        assert sorted(samples) == [i for i in sorted(reference) if i > step]
+        for i, values in samples.items():
+            assert len(values) == len(reference[i]) == 6
+            for value, expected in zip(values, reference[i]):
+                assert math.isclose(value, expected, rel_tol=1e-10, abs_tol=1e-12), (
+                    i,
+                    value,
+                    expected,
+                )
+        for end in range(step + 1, 5):
+            compare(f"base_{end}", f"{name}_{end}")
+        print(f"refined={refined} step={step} 2->{ranks} {mode} exact", flush=True)
+    solve(4, "copy", 1, "restart.path=base_1")
+    compare("base_1", "copy_1")
+    solve(2, "base", 4, reject="existing directories are protected")
+    solve(
+        2,
+        "bad",
+        4,
+        "restart.path=base_2",
+        "physics.nu=0.03",
+        reject="Incompatible or incomplete checkpoint",
+    )
+    odd = root / "base_1/AA_0"
+    other = root / "base_3/AA_0"
+    odd.rename(root / "saved")
+    other.rename(odd)
+    solve(
+        2,
+        "bad",
+        4,
+        "restart.path=base_1",
+        reject="Incompatible or incomplete checkpoint",
+    )
+    odd.rename(other)
+    (root / "saved").rename(odd)
+    block = next(archives(root / "base_1"))
+    data_file = block.file
+    import h5py
+
+    with h5py.File(data_file) as archive:
+        position = archive["AA"].id.get_offset() + block.offset
+    with data_file.open("r+b") as stream:
+        stream.seek(position)
+        byte = stream.read(1)
+        stream.seek(position)
+        stream.write(bytes([byte[0] ^ 1]))
+    solve(2, "bad", 4, "restart.path=base_1", reject="Invalid archive checksum")
+    with data_file.open("r+b") as stream:
+        stream.truncate(0)
+    solve(
+        2,
+        "bad",
+        4,
+        "restart.path=base_1",
+        reject="Invalid or unavailable parallel HDF5 checkpoint",
+    )
+    (root / "base_3/Complete").write_text("incomplete")
+    solve(
+        2,
+        "bad",
+        4,
+        "restart.path=base_3",
+        reject="Incompatible or incomplete checkpoint",
+    )
+    if (root / "bad_4/Complete").exists():
+        raise AssertionError("Incomplete restart published")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("writer", type=Path)
+    parser.add_argument("solver", type=Path)
+    parser.add_argument(
+        "--subfiling",
+        action="store_true",
+        help="Include HDF5 Subfiling remapping and missing-shard checks",
+    )
+    args = parser.parse_args()
+    for refined in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            check(
+                Path(tmp),
+                args.writer.resolve(),
+                args.solver.resolve(),
+                refined,
+                args.subfiling,
+            )

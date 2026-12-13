@@ -1,3 +1,5 @@
+#include "BlockArchive.H"
+#include <AMReX_BLProfiler.H>
 #include "CasePackageWriter.H"
 #include "CasePackagePrivate.H"
 #include "SurfelBoxWriter.H"
@@ -9,7 +11,6 @@
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
-#include <AMReX_VisMF.H>
 
 #include <mpi.h>
 
@@ -68,6 +69,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
                       IntVect const& blocking_factor,
                       IntVect const& max_grid_size,
                       SpongeDefinition const& sponge) {
+  BL_PROFILE("LBM.WriteCasePackage");
   bool const sparse_sponge = !sponge.regions.empty();
   bool const open_x = boundary.lo[0] == BoundaryCondition::VelocityInlet &&
                       boundary.hi[0] == BoundaryCondition::DensityOutlet;
@@ -111,7 +113,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
         open_x && SpongeDefinitionValid(sponge, geom.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
         "Sponge regions require x inlet/outlet, valid level-0 boxes and "
-        "strengths, and open boundary faces.");
+        "strengths, and open or compatible mirror faces.");
     version = case_version_v17;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -136,7 +138,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
         "Case package output directory must not already exist.");
   }
   ParallelDescriptor::Barrier();
-  VisMF::Write(macro_field, directory + "/InitialMacros");
+  case_io::WriteField(directory + "/InitialMacros", macro_field);
   if (sparse_sponge) {
     WriteSpongeStrength(directory, sponge_layout, macro_field.DistributionMap(),
                         sponge);
@@ -191,37 +193,13 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   ParallelDescriptor::Barrier();
 }
 
-void WriteRefinedCasePackage(
-    std::string const& directory, Geometry const& coarse_geometry,
-    BoxArray const& coarse_boxes, DistributionMapping const& coarse_mapping,
-    std::vector<RefinedLevelInput> const& refined_levels,
-    InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
-    BodyForce const& uniform_body_force, IntVect const& blocking_factor,
-    IntVect const& max_grid_size, RefinedSurfelFill const& fill_surfels,
-    bool sparse_layout, RefinedTransportWrite const& write_transport,
-    unsigned surfel_write_threads, SpongeDefinition const& sponge) {
-  bool const sparse_sponge = !sponge.regions.empty();
-  bool const has_surfels = static_cast<bool>(fill_surfels);
-  bool const has_transport = static_cast<bool>(write_transport);
-  bool const has_side_far_field =
-      boundary.lo[1] == BoundaryCondition::FarField ||
-      boundary.lo[2] == BoundaryCondition::FarField;
-  char const* version = case_version_v10;
-  if (has_surfels) {
-    version = has_side_far_field ? case_version_v15 : case_version_v13;
-  }
-  if (sparse_sponge) {
-    version = case_version_v17;
-  }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      has_surfels ? (has_transport && sparse_layout)
-                  : (!has_transport && !sparse_layout),
-      "Refined Surfels require a sparse reflected transport plan; "
-      "V10 uses a complete patch without Surfels.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !refined_levels.empty() && refined_levels.size() <= 16 && fill_macros,
-      "Refined writing requires 1 to 16 refined levels and an initial-field "
-      "callback.");
+void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
+                         amrex::BoxArray const& coarse_boxes,
+                         std::vector<RefinedLevelInput> const& refined_levels,
+                         BoundaryConditions const& boundary,
+                         BodyForce const& uniform_body_force,
+                         bool sparse_layout, SpongeDefinition const& sponge) {
+  AMREX_ALWAYS_ASSERT(!refined_levels.empty() && refined_levels.size() <= 16);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       coarse_boxes.isDisjoint() &&
           coarse_boxes.minimalBox() == coarse_geometry.Domain() &&
@@ -245,7 +223,7 @@ void WriteRefinedCasePackage(
                           boundary.hi[0] == BoundaryCondition::Periodic &&
                           coarse_geometry.isPeriodic(0);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      has_surfels ? (open_x || periodic_x) : periodic_x,
+      sparse_layout ? (open_x || periodic_x) : periodic_x,
       "V10 requires periodic x; Surfel packages support periodic x or the "
       "x-low "
       "velocity inlet and x-high density outlet pair.");
@@ -255,12 +233,12 @@ void WriteRefinedCasePackage(
         "Open-boundary reference velocity and density must be finite, "
         "with |u|<0.3 and rho>0.");
   }
-  if (sparse_sponge) {
+  if (!sponge.regions.empty()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         open_x && SpongeDefinitionValid(sponge, coarse_geometry.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
         "Sponge regions require x inlet/outlet, valid level-0 boxes and "
-        "strengths, and open boundary faces.");
+        "strengths, and open or compatible mirror faces.");
     for (SpongeRegion const& region : sponge.regions) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !(amrex::grow(region.cells, 1) & refined_levels.front().coarse_region)
@@ -280,7 +258,7 @@ void WriteRefinedCasePackage(
                           boundary.hi[d] == BoundaryCondition::Symmetry &&
                           !coarse_geometry.isPeriodic(d);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        periodic || (has_surfels && (far_field || symmetry)),
+        periodic || (sparse_layout && (far_field || symmetry)),
         "Fixed refinement requires paired periodic y/z faces, or paired "
         "far-field or symmetry faces with Surfels.");
   }
@@ -292,6 +270,42 @@ void WriteRefinedCasePackage(
     parent_region = child.boxes.minimalBox();
     parent_boxes = child.boxes;
   }
+}
+
+void WriteRefinedCasePackage(
+    std::string const& directory, Geometry const& coarse_geometry,
+    BoxArray const& coarse_boxes, DistributionMapping const& coarse_mapping,
+    std::vector<RefinedLevelInput> const& refined_levels,
+    InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
+    BodyForce const& uniform_body_force, IntVect const& blocking_factor,
+    IntVect const& max_grid_size, RefinedSurfelFill const& fill_surfels,
+    bool sparse_layout, RefinedTransportWrite const& write_transport,
+    unsigned surfel_write_threads, SpongeDefinition const& sponge,
+    int eb_subdivisions) {
+  BL_PROFILE("LBM.WriteRefinedCasePackage");
+  bool const sparse_sponge = !sponge.regions.empty();
+  bool const has_surfels = static_cast<bool>(fill_surfels);
+  bool const has_transport = static_cast<bool>(write_transport);
+  char const* version = sparse_sponge ? case_version_v17 : case_version_v10;
+  if (has_surfels || eb_subdivisions) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(has_surfels && (eb_subdivisions == 2 ||
+                                                     eb_subdivisions == 4 ||
+                                                     eb_subdivisions == 8),
+                                     "Invalid EB2 package settings.");
+    version = case_version_v20;
+  }
+
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      has_surfels ? (has_transport && sparse_layout)
+                  : (!has_transport && !sparse_layout),
+      "Refined Surfels require a sparse reflected transport plan; "
+      "V10 uses a complete patch without Surfels.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !refined_levels.empty() && refined_levels.size() <= 16 && fill_macros,
+      "Refined writing requires 1 to 16 refined levels and an initial-field "
+      "callback.");
+  ValidateRefinedGrid(coarse_geometry, coarse_boxes, refined_levels, boundary,
+                      uniform_body_force, sparse_layout, sponge);
 
   if (ParallelDescriptor::IOProcessor()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -320,8 +334,9 @@ void WriteRefinedCasePackage(
       MultiFab macros(boxes, mapping, 4, 0);
       fill_macros(level, macros, level_geometry);
       ValidateInitialMacros(macros);
-      VisMF::Write(macros, directory + "/InitialMacros" +
-                               (level == 0 ? "" : "_" + std::to_string(level)));
+      case_io::WriteField(directory + "/InitialMacros" +
+                              (level == 0 ? "" : "_" + std::to_string(level)),
+                          macros);
     }
     phase_seconds[0] += amrex::second() - macros_start;
     if (has_surfels) {
@@ -334,11 +349,7 @@ void WriteRefinedCasePackage(
       }
       auto local_surfels =
           fill_surfels(level, boxes, mapping, level_geometry, covered);
-      ValidateLevelFluidBoxes(boxes, covered, local_surfels,
-                              level == static_cast<int>(refined_levels.size()));
-      if (level == static_cast<int>(refined_levels.size())) {
-        ValidateFinestSurfelSupport(boxes, local_surfels);
-      }
+      ValidateLevelFluidBoxes(boxes, covered, local_surfels);
       phase_seconds[1] += amrex::second() - surfels_start;
       double const surfel_write_start = amrex::second();
       std::string const level_directory =
@@ -379,10 +390,14 @@ void WriteRefinedCasePackage(
            << boundary.reference_velocity[2] << ' '
            << boundary.reference_density << '\n'
            << 0;
-    if (version == case_version_v15 || version == case_version_v17) {
+    if (version == case_version_v17 || version == case_version_v20) {
       header << ' ' << 0;
     }
     header << '\n';
+    if (eb_subdivisions) {
+      header << "AMReX_EB2 D3Q19_SUBSTEP_V1 " << eb_subdivisions << " 1e-12 0 "
+             << sparse_sponge << '\n';
+    }
     if (sparse_sponge) {
       header << 1 << ' ' << sponge.regions.size() << '\n';
       for (SpongeRegion const& region : sponge.regions) {

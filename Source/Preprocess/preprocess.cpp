@@ -5,9 +5,11 @@
 #include <InputSession.H>
 #include <BoundaryGridValidation.H>
 #include <ParallelGeometry.H>
-#include <ReflectedTransportWriter.H>
-#include <SurfacePreparation.H>
-#include <SurfelPackageWriter.H>
+#include "EbGeometry.H"
+#include "EbAudit.H"
+#include "SolidCoarsening.H"
+#include <filesystem>
+#include <EbPackageWriter.H>
 #include <SpongeData.H>
 #include <UniformCase.H>
 
@@ -22,7 +24,6 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
-#include <AMReX_VisMF.H>
 
 #include <mpi.h>
 
@@ -49,51 +50,6 @@ void FillInitialMacros(amrex::MultiFab& macros, amrex::Geometry const& geometry,
       "Case must fill every initial macro field exactly once.");
 }
 
-void CheckSurfelTolerance(char const* name, double value, double upper_bound) {
-  if (!(std::isfinite(value) && value > 0.0 && value < upper_bound)) {
-    amrex::Abort(std::string("surfel.") + name + " must be finite and in (0, " +
-                 std::to_string(upper_bound) + ").");
-  }
-}
-
-lbm3d::preprocess::SurfelTolerances ReadSurfelTolerances() {
-  lbm3d::preprocess::SurfelTolerances tolerances;
-  amrex::ParmParse surfel_pp("surfel");
-  surfel_pp.query("clipping_fraction", tolerances.clipping_fraction);
-  surfel_pp.query("area_fraction", tolerances.area_fraction);
-  surfel_pp.query("grazing_fraction", tolerances.grazing_fraction);
-  surfel_pp.query("fluid_zero_fraction", tolerances.fluid_zero_fraction);
-  surfel_pp.query("target_partition_fraction",
-                  tolerances.target_partition_fraction);
-  surfel_pp.query("binary_convexity_roundoff_factor",
-                  tolerances.binary_convexity_roundoff_factor);
-  CheckSurfelTolerance("clipping_fraction", tolerances.clipping_fraction, 0.5);
-  CheckSurfelTolerance("area_fraction", tolerances.area_fraction, 1.0);
-  CheckSurfelTolerance("grazing_fraction", tolerances.grazing_fraction, 1.0);
-  CheckSurfelTolerance("fluid_zero_fraction", tolerances.fluid_zero_fraction,
-                       0.5);
-  CheckSurfelTolerance("target_partition_fraction",
-                       tolerances.target_partition_fraction, 1.0);
-  if (!(std::isfinite(tolerances.binary_convexity_roundoff_factor) &&
-        tolerances.binary_convexity_roundoff_factor >= 0.0 &&
-        tolerances.binary_convexity_roundoff_factor <= 4.0)) {
-    amrex::Abort("surfel.binary_convexity_roundoff_factor must be finite "
-                 "and in [0, 4].");
-  }
-  std::ostringstream message;
-  message << std::setprecision(17) << "SURFEL_TOLERANCES clipping_fraction="
-          << tolerances.clipping_fraction
-          << " area_fraction=" << tolerances.area_fraction
-          << " grazing_fraction=" << tolerances.grazing_fraction
-          << " fluid_zero_fraction=" << tolerances.fluid_zero_fraction
-          << " target_partition_fraction="
-          << tolerances.target_partition_fraction
-          << " binary_convexity_roundoff_factor="
-          << tolerances.binary_convexity_roundoff_factor;
-  amrex::Print() << message.str() << '\n';
-  return tolerances;
-}
-
 lbm3d::SpongeDefinition
 ReadSpongeDefinition(amrex::Box const& domain,
                      lbm3d::BoundaryConditions const& boundary) {
@@ -117,16 +73,11 @@ ReadSpongeDefinition(amrex::Box const& domain,
       if (thickness == 0) {
         continue;
       }
-      auto const face_boundary =
-          side == 0 ? boundary.lo[axis] : boundary.hi[axis];
-      bool const open_face =
-          axis == 0 ? face_boundary ==
-                          (side == 0 ? lbm3d::BoundaryCondition::VelocityInlet
-                                     : lbm3d::BoundaryCondition::DensityOutlet)
-                    : face_boundary == lbm3d::BoundaryCondition::FarField;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          open_face,
-          "sponge." + face + " requires an open boundary on that face.");
+          lbm3d::SpongeFaceAllowed(boundary, axis, side != 0),
+          "sponge." + face +
+              " requires an open boundary or a transverse mirror with x "
+              "inlet/outlet and zero normal reference velocity.");
       amrex::Box cells = domain;
       if (side == 0) {
         cells.setBig(axis, domain.smallEnd(axis) + thickness - 1);
@@ -169,13 +120,10 @@ int main(int argc, char* argv[]) {
     unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
     amrex::ParmParse package_pp("package");
     package_pp.get("path", directory);
-    int vismf_noutfiles = amrex::VisMF::GetNOutFiles();
-    package_pp.query("vismf_noutfiles", vismf_noutfiles);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        vismf_noutfiles > 0, "package.vismf_noutfiles must be positive.");
-    amrex::VisMF::SetNOutFiles(vismf_noutfiles);
-    amrex::Print() << "CASE PACKAGE vismf_noutfiles="
-                   << amrex::VisMF::GetNOutFiles() << '\n';
+        !package_pp.contains("nfiles") &&
+            !package_pp.contains("vismf_noutfiles"),
+        "Remove package.nfiles and package.vismf_noutfiles for parallel HDF5.");
     int surfel_write_threads = static_cast<int>(std::min(4u, geometry_workers));
     package_pp.query("surfel_write_threads", surfel_write_threads);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -201,7 +149,8 @@ int main(int argc, char* argv[]) {
       amrex::Abort(
           "case.kind supports uniform, tgv, square_duct or sphere_static.");
 #else
-      amrex::Abort("case.kind supports uniform.");
+      amrex::Abort("Only uniform is installed. This case requires "
+                   "LBM_BUILD_BENCHMARK_CASES=ON.");
 #endif
     }
     std::string stl_file;
@@ -210,12 +159,54 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!preprocess_case.requires_stl_surface ||
                                          has_stl_surface,
                                      "This case requires surface.stl_file.");
-    auto const surfel_tolerances = has_stl_surface
-                                       ? ReadSurfelTolerances()
-                                       : lbm3d::preprocess::SurfelTolerances{};
-    lbm3d::preprocess::InitialGrid grid;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(grid.IsSingleLevel(),
-                                     "Case packages support amr.max_level=0.");
+    int eb_subdivisions = 4;
+    if (has_stl_surface) {
+      amrex::ParmParse("surface").query("eb_subdivisions", eb_subdivisions);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          eb_subdivisions == 2 || eb_subdivisions == 4 || eb_subdivisions == 8,
+          "surface.eb_subdivisions must be 2, 4 or 8.");
+      for (auto name :
+           {"clipping_fraction", "area_fraction", "grazing_fraction",
+            "fluid_zero_fraction", "target_partition_fraction",
+            "binary_convexity_roundoff_factor"}) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            !amrex::ParmParse("surfel").contains(name),
+            "Remove obsolete surfel." + std::string(name) + " for EB2.");
+      }
+      amrex::ParmParse eb("eb2");
+      double threshold = 1.e-12;
+      bool cover = false;
+      eb.query("small_volfrac", threshold);
+      eb.query("cover_multiple_cuts", cover);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          threshold == 1.e-12 && !cover,
+          "EB2 requires small_volfrac=1e-12 and cover_multiple_cuts=false.");
+    }
+
+    amrex::ParmParse refinement_pp("refinement");
+    int n_levels = 1;
+    bool const explicit_levels = refinement_pp.query("n_levels", n_levels);
+    std::string layout_file;
+    bool const has_layout = refinement_pp.query("layout_file", layout_file);
+    std::string mode = has_layout ? "layout" : "regions";
+    refinement_pp.query("mode", mode);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        has_layout ? mode == "layout" && !layout_file.empty() && has_stl_surface
+                   : mode == "regions",
+        "Expected regions or a nonempty layout_file with a fixed STL.");
+    // Package coverage is a geometry contract, independent of the input source.
+    bool const sparse_layout = has_stl_surface;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        n_levels >= 1 && n_levels <= 17,
+        "refinement.n_levels must be between 1 and 17.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !has_stl_surface || (has_layout && !explicit_levels) || n_levels > 1,
+        "STL Surfels require a sparse refined layout and V20 EB2 reflected "
+        "transport.");
+    auto grid = lbm3d::preprocess::InitialGrid::Build(
+        has_layout && !explicit_levels ? 0 : n_levels, !has_stl_surface,
+        layout_file);
+    n_levels = grid.finestLevel() + 1;
     for (int d = 0; d < 3; ++d) {
       bool const periodic =
           preprocess_case.boundary.lo[d] == lbm3d::BoundaryCondition::Periodic;
@@ -225,79 +216,120 @@ int main(int argc, char* argv[]) {
               periodic == grid.Geom(0).isPeriodic(d),
           "Case boundary must match geometry.is_periodic.");
     }
-    amrex::ParmParse refinement_pp("refinement");
-    int n_levels = 1;
-    refinement_pp.query("n_levels", n_levels);
-    std::string layout_file;
-    bool const sparse_layout = refinement_pp.query("layout_file", layout_file);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        n_levels >= 1 && n_levels <= 17,
-        "refinement.n_levels must be between 1 and 17.");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !sparse_layout || n_levels > 1,
-        "refinement.layout_file requires multiple levels.");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !has_stl_surface || (sparse_layout && n_levels > 1),
-        "STL Surfels require a sparse refined layout and V13 reflected "
-        "transport.");
-    if (!sparse_layout) {
-      grid.Build();
-    }
     auto const sponge =
         ReadSpongeDefinition(grid.Geom(0).Domain(), preprocess_case.boundary);
+    bool coarsen = false;
+    refinement_pp.query("coarsen_solid_interior", coarsen);
+    std::string layout_output;
+    refinement_pp.query("layout_output", layout_output);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !coarsen || (!has_layout && has_stl_surface),
+        "Solid coarsening requires fixed STL regions.");
+    if (!layout_output.empty() && amrex::ParallelDescriptor::IOProcessor()) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !has_layout && has_stl_surface &&
+              std::filesystem::weakly_canonical(
+                  std::filesystem::absolute(layout_output)) !=
+                  std::filesystem::weakly_canonical(
+                      std::filesystem::absolute(directory)) &&
+              std::filesystem::is_directory(
+                  std::filesystem::absolute(layout_output).parent_path()) &&
+              !std::filesystem::exists(layout_output) &&
+              !std::filesystem::is_symlink(layout_output),
+          "refinement.layout_output must be a new file distinct from "
+          "package.directory.");
+    }
     if (session.Enabled()) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           lbm3d::BoundaryLayoutValid(preprocess_case.boundary,
-                                     grid.Geom(0).Domain(), grid.Boxes()),
+                                     grid.Geom(0).Domain(), grid.boxArray(0)),
           "x boundary blocks need at least two cells. Increase "
           "grid.max_block_size_cells or adjust grid.blocking_factors.");
-      session.Report("# grid blocks=" + std::to_string(grid.Boxes().size()) +
-                     " workers_per_rank=" + std::to_string(geometry_workers));
+      session.Report(
+          "# grid blocks=" + std::to_string(grid.boxArray(0).size()) +
+          " workers_per_rank=" + std::to_string(geometry_workers));
+    }
+    std::optional<lbm3d::preprocess::EbSurface> surface;
+    auto validate = [&] {
+      lbm3d::ValidateRefinedGrid(grid.Geom(0), grid.boxArray(0),
+                                 grid.FineLevels(), preprocess_case.boundary,
+                                 preprocess_case.uniform_body_force,
+                                 sparse_layout, sponge);
+    };
+    if (n_levels > 1)
+      validate();
+    if (has_stl_surface) {
+      auto prepare = [&](std::vector<int>* guards) {
+        return lbm3d::preprocess::PrepareEbSurface(
+            stl_file, preprocess_case.expected_stl_triangle_count, grid,
+            eb_subdivisions, guards);
+      };
+      std::vector<int> guards;
+      if (coarsen)
+        guards.resize(grid.boxArray(grid.finestLevel()).size());
+      surface.emplace(prepare(coarsen ? &guards : nullptr));
+      bool changed = false;
+      if (coarsen) {
+        for (int level = n_levels - 1; level > 0; --level) {
+          lbm3d::preprocess::MarkSolidGuards(*surface, grid, level, guards);
+          changed |= grid.RetainBlocks(level, guards);
+        }
+      }
+      if (changed) {
+        validate();
+        surface.reset();
+        surface.emplace(prepare(nullptr));
+      }
+      if (session.CheckOnly())
+        lbm3d::preprocess::CheckFinestTransport(*surface, grid);
+    }
+    if (session.Enabled() && n_levels > 1) {
+      for (int level = 0; level < n_levels; ++level) {
+        auto const& boxes = grid.boxArray(level);
+        std::ostringstream line;
+        line << "# refinement level=" << level
+             << " dx=" << grid.Geom(level).CellSize(0)
+             << " blocks=" << boxes.size() << " cells=" << boxes.numPts();
+        session.Report(line.str());
+      }
     }
     if (session.CheckOnly()) {
-      session.Report("# CONFIG_OK preprocess");
+      session.Report("# CONFIG_OK preprocess levels=" +
+                     std::to_string(n_levels));
     } else if (n_levels > 1) {
       auto const& force = preprocess_case.uniform_body_force;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
           "Fixed refinement currently requires zero body force.");
-      auto refined_levels = lbm3d::preprocess::ConfigureRefinedGrid(
-          grid, n_levels, sparse_layout, layout_file);
-      std::optional<lbm3d::preprocess::RoutedConvexSurface> surface;
-      if (has_stl_surface) {
-        surface.emplace(lbm3d::preprocess::PrepareRoutedSurface(
-            stl_file, preprocess_case.expected_stl_triangle_count, grid,
-            refined_levels, surfel_tolerances));
-      }
+      auto const refined_levels = grid.FineLevels();
+      lbm3d::preprocess::WriteLayout(layout_output, grid);
+      std::vector<lbm3d::case_io::EbBlock> plans;
       lbm3d::RefinedSurfelFill fill_surfels;
-      if (surface) {
-        fill_surfels = [&](int, amrex::BoxArray const& boxes,
+      lbm3d::RefinedTransportWrite write_transport;
+      if (has_stl_surface) {
+        fill_surfels = [&](int level, amrex::BoxArray const& boxes,
                            amrex::DistributionMapping const& mapping,
                            amrex::Geometry const& level_geometry,
                            amrex::BoxArray const* covered_by_child) {
-          if (covered_by_child != nullptr) {
-            return lbm3d::preprocess::BuildConvexFluidBoxData(
-                boxes, mapping, level_geometry, *surface, *covered_by_child,
-                geometry_workers, surfel_tolerances);
-          }
-          return lbm3d::preprocess::BuildConvexSurfelBoxData(
-              boxes, mapping, level_geometry, *surface, geometry_workers,
-              surfel_tolerances);
+          auto fluid = lbm3d::preprocess::BuildEbGeometry(
+              *surface, n_levels - 1 - level, boxes, mapping, level_geometry,
+              covered_by_child, plans);
+          if (!covered_by_child)
+            lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
+                                                fluid, plans);
+          return fluid;
         };
-      }
-      lbm3d::RefinedTransportWrite write_transport;
-      if (surface) {
         write_transport = [&](int level, std::string const& package_directory,
                               amrex::Geometry const& level_geometry,
                               amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping) {
-          lbm3d::preprocess::WriteConvexReflectedTransportBoxes(
-              package_directory, level, boxes, mapping, level_geometry,
-              *surface, geometry_workers, surfel_tolerances);
+          lbm3d::WriteEbBlocks(package_directory, level, eb_subdivisions,
+                               level_geometry, boxes, mapping, plans);
         };
       }
       lbm3d::WriteRefinedCasePackage(
-          directory, grid.Geom(0), grid.Boxes(), grid.Mapping(), refined_levels,
+          directory, grid.Geom(0), grid.boxArray(0), grid.DistributionMap(0),
+          refined_levels,
           [&](int, amrex::MultiFab& macros,
               amrex::Geometry const& level_geometry) {
             FillInitialMacros(macros, level_geometry, preprocess_case);
@@ -305,9 +337,11 @@ int main(int argc, char* argv[]) {
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), fill_surfels,
           sparse_layout, write_transport,
-          static_cast<unsigned>(surfel_write_threads), sponge);
+          static_cast<unsigned>(surfel_write_threads), sponge,
+          surface ? eb_subdivisions : 0);
     } else {
-      amrex::MultiFab macro_field(grid.Boxes(), grid.Mapping(), 4, 0);
+      amrex::MultiFab macro_field(grid.boxArray(0), grid.DistributionMap(0), 4,
+                                  0);
       FillInitialMacros(macro_field, grid.Geom(0), preprocess_case);
       lbm3d::WriteCasePackage(
           directory, grid.Geom(0), macro_field, preprocess_case.boundary,

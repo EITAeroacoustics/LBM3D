@@ -6,6 +6,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -128,6 +129,7 @@ public:
   }
 
   void Preprocess();
+  void Refinement(bool surface);
   void Solve();
 
   Configuration Finish() {
@@ -159,23 +161,170 @@ private:
   Settings m_parameters;
 };
 
+void Reader::Refinement(bool surface) {
+  auto const& mode = Read("refinement.mode");
+  bool const layout = mode.words[0] == "layout";
+  if (!layout && mode.words[0] != "regions")
+    mode.Fail("expected regions or layout");
+  bool const automatic = surface && !layout;
+  auto const& option = Read("refinement.coarsen_solid_interior", "", 1,
+                            {automatic ? "true" : "false"});
+  if (option.words[0] != "false" && option.words[0] != "true")
+    option.Fail("expected true or false");
+  if (option.words[0] == "true") {
+    if (!automatic)
+      option.Fail("requires fixed STL and refinement.mode = regions");
+    m_parameters["refinement.coarsen_solid_interior"] = {"1"};
+  }
+  if (layout) {
+    if (!surface)
+      mode.Fail("layout requires fixed STL");
+    Read("refinement.layout_file", "refinement.layout_file");
+    m_parameters["refinement.mode"] = {"layout"};
+    return;
+  }
+  if (surface && Has("refinement.layout_output"))
+    Read("refinement.layout_output", "refinement.layout_output");
+
+  std::set<std::string> names;
+  for (auto const& [key, entry] : m_entries) {
+    if (!key.starts_with("refinement."))
+      continue;
+    auto const end = key.find('.', 11);
+    if (end == std::string::npos)
+      continue;
+    auto const field = key.substr(end + 1);
+    if (field != "level" && field != "lower_corner" && field != "upper_corner")
+      continue;
+    auto const name = key.substr(11, end - 11);
+    if (name.empty() || name.front() < 'a' || name.front() > 'z' ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") !=
+            std::string::npos)
+      entry.Fail("use a region name matching [a-z][a-z0-9_]*");
+    names.insert(name);
+  }
+  if (names.empty())
+    mode.Fail("define at least one refinement region");
+  auto const& lower = m_entries.at("domain.lower_corner");
+  auto const& upper = m_entries.at("domain.upper_corner");
+  auto const& cells = m_entries.at("grid.cell_counts");
+  std::map<int, Values> boxes;
+  for (auto const& name : names) {
+    auto const prefix = "refinement." + name + ".";
+    auto const& number = Read(prefix + "level");
+    int const level = number.Integer(1);
+    if (level > 16)
+      number.Fail("expected level 1..16");
+    auto const& lo = Read(prefix + "lower_corner", "", 3);
+    auto const& hi = Read(prefix + "upper_corner", "", 3);
+    auto& bounds = boxes[level];
+    if (!surface && !bounds.empty())
+      number.Fail("without STL only one region per level is supported");
+    Values box(6);
+    for (int d = 0; d < 3; ++d) {
+      double const a = lower.NumberAt<double>(d), b = upper.NumberAt<double>(d);
+      double const left = lo.NumberAt<double>(d),
+                   right = hi.NumberAt<double>(d);
+      if (!(a <= left && left < right && right <= b))
+        hi.Fail("invalid region bounds on " + std::string(1, "xyz"[d]));
+      auto const count = static_cast<long long>(cells.Integer(1, d))
+                         << (level - 1);
+      if (count > std::numeric_limits<int>::max() / 2)
+        number.Fail("level exceeds grid index range");
+      auto index = [&](double x) {
+        double const t = ((x - a) / (b - a)) * count;
+        double const nearest = std::round(t);
+        return std::abs(t - nearest) <=
+                       16 * std::numeric_limits<double>::epsilon() *
+                           std::max(1., std::abs(t))
+                   ? nearest
+                   : t;
+      };
+      int const first = static_cast<int>(std::floor(index(left)));
+      int const end = static_cast<int>(std::ceil(index(right)));
+      if (end <= first)
+        hi.Fail("region is below coordinate resolution");
+      if (first < 2 || end > count - 2)
+        number.Fail("need two parent cells inside domain on " +
+                    std::string(1, "xyz"[d]));
+      box[d] = std::to_string(first);
+      box[d + 3] = std::to_string(end - 1);
+    }
+    bounds.insert(bounds.end(), box.begin(), box.end());
+  }
+  int const finest = boxes.rbegin()->first;
+  m_parameters["refinement.mode"] = {"regions"};
+  m_parameters["refinement.n_levels"] = {std::to_string(finest + 1)};
+  for (int level = 1; level <= finest; ++level) {
+    if (!boxes.contains(level))
+      mode.Fail("missing region for level " + std::to_string(level));
+    auto const prefix = "refinement.level" + std::to_string(level) + ".";
+    m_parameters[prefix + "parent_boxes"] = boxes.at(level);
+  }
+}
+
 void Reader::Preprocess() {
   auto const& type = Read("case.type", "case.kind");
-  if (type.words[0] != "uniform")
-    type.Fail("expected uniform");
+  auto const& kind = type.words.front();
+  Entry const* velocity = nullptr;
+  bool const sphere = kind == "sphere_static";
+  bool const surface = sphere || kind == "fixed_stl";
+  bool const refined =
+      surface || Has("refinement.n_levels") || Has("refinement.mode");
+  if (surface) {
+    Read("surface.stl_file", "surface.stl_file");
+    auto const& sub =
+        Read("surface.eb_subdivisions", "surface.eb_subdivisions", 1, {"4"});
+    int n = sub.Integer(2);
+    if (n != 2 && n != 4 && n != 8)
+      sub.Fail("expected 2, 4 or 8");
+    if (!sphere)
+      m_parameters["case.kind"] = {"uniform"};
+  }
+  if (refined) {
+    if (kind == "square_duct")
+      type.Fail("fixed refinement does not support body force");
+  }
+  if (sphere) {
+    velocity = &Read("initial.velocity", "", 3);
+    auto const& perturbation =
+        Read("initial.wake_perturbation_amplitude",
+             "sphere.wake_perturbation_amplitude", 1, {"0"});
+    double amplitude = perturbation.NumberAt<double>();
+    if (amplitude < 0)
+      perturbation.Fail("expected nonnegative amplitude");
+    if (amplitude > 0) {
+      Read("sphere.radius", "sphere.radius").Positive();
+      auto const& center = Read("sphere.center", "", 3);
+      for (int d = 0; d < 3; ++d) {
+        center.NumberAt<double>(d);
+        m_parameters[std::string("sphere.center_") + "xyz"[d]] = {
+            center.words[d]};
+      }
+    }
+  } else if (kind == "uniform" || kind == "fixed_stl") {
+    Read("initial.density", "case.rho").Positive();
+    velocity = &Read("initial.velocity", "", 3);
+  } else if (kind == "tgv") {
+    Read("initial.velocity_amplitude", "tgv.U0").NumberAt<double>();
+  } else if (kind == "square_duct") {
+    Read("force.density_y", "duct.force_y").Positive();
+  } else {
+    type.Fail("expected uniform, tgv, square_duct, fixed_stl or sphere_static");
+  }
   auto const& lower = Read("domain.lower_corner", "geometry.prob_lo", 3);
   auto const& upper = Read("domain.upper_corner", "geometry.prob_hi", 3);
   auto const& cells = Read("grid.cell_counts", "amr.n_cell", 3);
-  auto const& block =
-      Read("grid.max_block_size_cells", "amr.max_grid_size", 1, {"32"});
-  int const maximum = block.Integer(1);
+  auto const& block = Read("grid.max_block_size_cells", "", 0, {"32"});
+  if (block.words.size() != 1 && block.words.size() != 3)
+    block.Fail("expected one size or three axis sizes");
+  m_parameters["amr.max_grid_size"] = {block.words.front()};
   auto const& factors = Read("grid.blocking_factors", "", 3, {"8", "8", "8"});
-  Read("initial.density", "case.rho").Positive();
-  auto const& velocity = Read("initial.velocity", "", 3);
   double speed_squared = 0;
   double spacing = 0;
   bool open = false;
   bool inlet = false;
+  bool const by_face = !Has("boundary.x");
   Values periodic;
   for (int axis = 0; axis < 3; ++axis) {
     std::string const suffix(1, "xyz"[axis]);
@@ -188,17 +337,48 @@ void Reader::Preprocess() {
       cells.Fail("equal cell spacing required on x, y and z");
     if (!axis)
       spacing = width;
+    int const maximum = block.Integer(1, block.words.size() == 1 ? 0 : axis);
+    if (block.words.size() == 3)
+      m_parameters["amr.max_grid_size_" + suffix] = {block.words[axis]};
     int const factor = factors.Integer(1, axis);
     if ((factor & (factor - 1)) || maximum % factor || count % factor)
       factors.Fail("use a power of two dividing grid.cell_counts and "
                    "grid.max_block_size_cells on " +
                    suffix);
     m_parameters["amr.blocking_factor_" + suffix] = {factors.words[axis]};
-    double const speed = velocity.NumberAt<double>(axis);
+    auto const key = "boundary." + suffix;
+    if (by_face ? Has(key) : Has(key + "_min.type") || Has(key + "_max.type"))
+      Read(by_face ? key
+                   : key + (Has(key + "_min.type") ? "_min.type" : "_max.type"))
+          .Fail("do not mix axis and face boundary keys");
+    auto const& boundary = Read(by_face ? key + "_min.type" : key);
+    auto const normalize = [](std::string const& name) {
+      return name == "slip_wall" ? std::string("symmetry") : name;
+    };
+    std::string value = normalize(boundary.words[0]);
+    if (by_face) {
+      auto const& high = Read(key + "_max.type");
+      auto const upper_type = normalize(high.words[0]);
+      if (axis == 0 && value == "velocity_inlet" &&
+          upper_type == "density_outlet")
+        value = "velocity_inlet_density_outlet";
+      else if (value != upper_type || value == "velocity_inlet_density_outlet")
+        high.Fail("unsupported boundary pair on " + suffix);
+    }
+    if (refined && !surface && value != "periodic")
+      boundary.Fail("nested refinement requires periodic boundaries");
+    if (!velocity) {
+      std::string expected =
+          kind == "square_duct" && axis != 1 ? "no_slip_wall" : "periodic";
+      if (value != expected)
+        boundary.Fail(kind + " requires " + expected + " on " + suffix);
+      periodic.push_back(value == "periodic" ? "1" : "0");
+      continue;
+    }
+    double const speed = velocity->NumberAt<double>(axis);
     speed_squared += speed * speed;
-    m_parameters["case.u" + suffix] = {velocity.words[axis]};
-    auto const& boundary = Read("boundary." + suffix);
-    std::string value = boundary.words[0];
+    m_parameters[(sphere ? "sphere.u" : "case.u") + suffix] = {
+        velocity->words[axis]};
     if (axis == 0 && value == "velocity_inlet_density_outlet") {
       value = "inlet_outlet";
       inlet = true;
@@ -216,20 +396,90 @@ void Reader::Preprocess() {
     if (inlet && value == "no_slip_wall")
       boundary.Fail("use periodic, symmetry or far_field with x inlet/outlet");
     periodic.push_back(value == "periodic" ? "1" : "0");
-    m_parameters["case.boundary_" + suffix] = {value};
+    if (surface) {
+      if (axis == 0 ? (value != "periodic" && !inlet) : value == "no_slip_wall")
+        boundary.Fail("STL requires periodic or open x and periodic, symmetry "
+                      "or far_field sides");
+      if (sphere) {
+        if (axis == 0)
+          m_parameters["sphere.inlet_outlet"] = {inlet ? "1" : "0"};
+        else
+          m_parameters["sphere.boundary_" + suffix] = {value};
+      }
+      for (auto side : {"_min", "_max"}) {
+        auto prefix = "sponge." + suffix + side + ".";
+        auto key = prefix + "thickness_cells";
+        auto strength = prefix + "maximum_strength";
+        if (!Has(key) && !Has(strength))
+          continue;
+        auto const& thickness = Read(key, key);
+        int size = thickness.Integer(0);
+        if (size >= count ||
+            (size &&
+             (!inlet || (axis && value != "far_field" && value != "symmetry"))))
+          thickness.Fail("use an open or mirror face with x inlet/outlet and "
+                         "thickness below the axis size");
+        if (size && value == "symmetry" && speed != 0)
+          thickness.Fail(
+              "mirror sponge requires zero normal reference velocity");
+        if (Has(strength))
+          Read(strength, strength).Positive();
+      }
+    }
+    if (!sphere)
+      m_parameters["case.boundary_" + suffix] = {value};
   }
   if (open) {
     if (speed_squared >= 0.09)
-      velocity.Fail("open boundaries require |velocity| < 0.3");
-    Read("boundary.reference_density", "case.outlet_rho").Positive();
+      velocity->Fail("open boundaries require |velocity| < 0.3");
+    Read("boundary.reference_density",
+         sphere ? "sphere.outlet_density" : "case.outlet_rho")
+        .Positive();
   }
   m_parameters["amr.max_level"] = {"0"};
+  if (refined)
+    Refinement(surface);
   m_parameters["geometry.is_periodic"] = periodic;
   m_summary << "# derived periodic = " << Join(periodic)
             << "  spacing = " << std::setprecision(17) << spacing << '\n';
 }
 
 void Reader::Solve() {
+  if (Has("run.benchmark")) {
+    auto const& benchmark = Read("run.benchmark");
+    if (benchmark.words[0] != "t16")
+      benchmark.Fail("expected t16");
+    Read("fluid.kinematic_viscosity", "physics.nu").Positive();
+    if (Read("run.max_steps", "max_step", 1, {"60"}).Integer(1) != 60)
+      benchmark.Fail("t16 requires exactly 60 steps");
+    m_parameters["lbm3d.timing"] = {"1"};
+    m_parameters["lbm3d.progress_interval"] = {"60"};
+    m_parameters["package.mapping_detail"] = {"1"};
+    m_parameters["amrex.the_arena_init_size"] = {"0"};
+    m_summary << "# T16 warmup=10 measured=50 mapping_detail=1 "
+                 "arena_init_size=0 result_output=off\n";
+    return;
+  }
+  if (Has("loads.interval_steps"))
+    Read("loads.interval_steps", "ibm.load_interval").Integer(0);
+  if (Has("restart.path"))
+    Read("restart.path", "restart.path");
+  if (Has("checkpoint.prefix"))
+    Read("checkpoint.prefix", "checkpoint.prefix");
+  if (Has("checkpoint.hdf5_driver")) {
+    auto const& driver =
+        Read("checkpoint.hdf5_driver", "checkpoint.hdf5_driver");
+    if (!Has("checkpoint.prefix") ||
+        (driver.words[0] != "auto" && driver.words[0] != "mpio" &&
+         driver.words[0] != "subfiling"))
+      driver.Fail("set checkpoint.prefix and select auto, mpio or subfiling");
+  }
+  if (Has("checkpoint.interval"))
+    Read("checkpoint.interval", "checkpoint.interval").Integer(1);
+  if (Has("run.mapping"))
+    Read("run.mapping", "lbm3d.mapping");
+  if (Has("run.mapping_weights"))
+    Read("run.mapping_weights", "lbm3d.mapping_weights", 4);
   Read("fluid.kinematic_viscosity", "physics.nu").Positive();
   if (Has("run.max_steps"))
     Read("run.max_steps", "max_step").Integer(0);
@@ -244,6 +494,42 @@ void Reader::Solve() {
       .Integer(1);
   Read("log.metrics_interval_steps", "lbm3d.metrics_interval", 1, {"0"})
       .Integer(0);
+  for (std::string key : {"plane", "plane2"}) {
+    auto base = key + ".";
+    if (!Has(base + "output_file") && !Has(base + "axis") &&
+        !Has(base + "cell_index") && !Has(base + "position"))
+      continue;
+    auto target = "lbm3d.sample_" + key + "_";
+    auto const& file = Read(base + "output_file", target + "path");
+    auto const& path = file.words.front();
+    bool csv = path.ends_with(".csv");
+    if (!csv && !path.ends_with(".xdmf") && !path.ends_with(".h5"))
+      file.Fail("expected a .csv, .xdmf or .h5 file");
+    auto const& axis = Read(base + "axis");
+    auto direction = std::string("xyz").find(axis.words.front());
+    if (axis.words.front().size() != 1 || direction == std::string::npos)
+      axis.Fail("expected x, y or z");
+    m_parameters[target + "axis"] = {std::to_string(direction)};
+    if (Has(base + "position")) {
+      if (csv || Has(base + "cell_index"))
+        file.Fail("position requires XDMF output without cell_index");
+      Read(base + "position", target + "position").NumberAt<double>();
+    } else
+      Read(base + "cell_index", target + "index").Integer(0);
+  }
+  if (Has("series.interval_steps"))
+    Read("series.interval_steps", "lbm3d.series_interval_steps").Integer(1);
+  if (Has("volume.output_file")) {
+    auto const& file = Read("volume.output_file", "lbm3d.volume_path");
+    if (!file.words[0].ends_with(".xdmf") && !file.words[0].ends_with(".h5"))
+      file.Fail("expected a .xdmf or .h5 file");
+  }
+  if (Has("surface.density_file")) {
+    auto const& file =
+        Read("surface.density_file", "lbm3d.surfel_density_path");
+    if (!file.words[0].ends_with(".xdmf") && !file.words[0].ends_with(".h5"))
+      file.Fail("expected a .xdmf or .h5 file");
+  }
   if (Has("probe.groups")) {
     auto const& groups = Read("probe.groups", "lbm3d.probe_groups", 0);
     std::set<std::string> names;

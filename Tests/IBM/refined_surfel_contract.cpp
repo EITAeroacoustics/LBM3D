@@ -1,5 +1,5 @@
 #include <CasePackage.H>
-#include <ReflectedTransportPackage.H>
+#include <EbPackage.H>
 #include <SurfelPackage.H>
 #include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>
@@ -232,16 +232,20 @@ int main(int argc, char* argv[]) {
 
     std::unique_ptr<lbm3d::ibm::ReflectedTransportCorrection>
         reflected_correction;
+    std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
     if (package.has_surfels) {
       int const finest = level_count - 1;
-      auto local_surfels = lbm3d::ReadRefinedSurfelBoxes(
-          directory, package, layouts[finest].mapping);
-      auto local_transport = lbm3d::ReadRefinedTransportBoxes(
-          directory, package, layouts[finest].mapping);
+      for (int level = 0; level < level_count; ++level) {
+        fluid_boxes.push_back(lbm3d::ReadRefinedFluidBoxes(
+            directory, package, level, layouts[level].mapping));
+      }
+      auto local_transport =
+          lbm3d::ReadEbBlocks(directory, package, layouts[finest].mapping);
       reflected_correction =
           std::make_unique<lbm3d::ibm::ReflectedTransportCorrection>(
-              std::move(local_transport), local_surfels, layouts[finest].boxes,
-              layouts[finest].mapping, geometries[finest], collect_loads);
+              std::move(local_transport), fluid_boxes.back(),
+              layouts[finest].boxes, layouts[finest].mapping,
+              geometries[finest], collect_loads);
     }
 
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
@@ -255,14 +259,6 @@ int main(int argc, char* argv[]) {
     std::unique_ptr<lbm3d::ibm::CompositeFluidVolumeCorrection>
         volume_correction;
     std::optional<StepLedger> ledger;
-    std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
-    if (reflected_correction) {
-      for (int level = 0; level < level_count; ++level) {
-        fluid_boxes.push_back(lbm3d::ReadRefinedFluidBoxes(
-            directory, package, level,
-            amrex::DistributionMapping(lbm3d::LevelBoxes(package, level))));
-      }
-    }
     driver.Run(
         [&](lbm3d::FixedHierarchyDriver const& current_driver) {
           if (!reflected_correction || !collect_loads) {
@@ -318,7 +314,7 @@ int main(int argc, char* argv[]) {
             for (double const component : residual) {
               AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
                   std::isfinite(component) && std::abs(component) <= tolerance,
-                  "V13 coarse-step mass or momentum ledger does not close.");
+                  "EB2 coarse-step mass or momentum ledger does not close.");
             }
             ledger->previous_fluid = fluid;
             ledger->previous_outgoing =
@@ -368,8 +364,13 @@ int main(int argc, char* argv[]) {
           "Refined subcycles must reach the same physical time.");
       level_steps << (level == 0 ? "" : ",") << solver.Step();
     }
-    auto const moments =
-        lbm3d::ComputeCompositeMoments(solvers, driver.CoveredRegions());
+    lbm3d::CompositeStateSampler const sampler(driver);
+    auto const state = sampler.CheckState();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        state.Valid(), "Invalid final physical state at level " +
+                           std::to_string(state.level) + ", direction " +
+                           std::to_string(state.first_direction) + ".");
+    auto const moments = sampler.Moments();
     auto const& coarse = driver.Level(0);
     double cell_volume = 1.0;
     for (int axis = 0; axis < 3; ++axis) {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import itertools
 import math
 import os
@@ -15,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GPU_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
+from block_archive import blocks  # noqa: E402
 from sphere_test_common import write_sphere_stl  # noqa: E402
 
 
@@ -32,6 +34,9 @@ def read_surface(path: Path, ranks: int) -> tuple[list[tuple[float, ...]], int]:
     assert len(pieces) == ranks
     values = []
     polygons = 0
+    edges = Counter()
+    signed_volumes = []
+    origin = None
     for piece in pieces:
         root = ET.parse(path.parent / piece.attrib["Source"]).getroot()
         poly = root.find("./PolyData/Piece")
@@ -76,7 +81,34 @@ def read_surface(path: Path, ranks: int) -> tuple[list[tuple[float, ...]], int]:
             )
             for index, rho in enumerate(densities)
         )
+        for start, end in zip((0, *offsets[:-1]), offsets):
+            loop = [tuple(coordinates[3 * i : 3 * i + 3]) for i in range(start, end)]
+            assert len(set(loop)) == len(loop)
+            assert all(math.isfinite(x) for point in loop for x in point)
+            edges.update(zip(loop, loop[1:] + loop[:1]))
+            # A closed surface with every face reversed still pairs all edges.
+            # Check winding independently of the EB2 normal in the package.
+            if origin is None:
+                origin = loop[0]
+            vectors = [tuple(x - y for x, y in zip(point, origin)) for point in loop]
+            a = vectors[0]
+            for b, c in zip(vectors[1:], vectors[2:]):
+                signed_volumes.append(
+                    sum(
+                        a[i]
+                        * (
+                            b[(i + 1) % 3] * c[(i + 2) % 3]
+                            - b[(i + 2) % 3] * c[(i + 1) % 3]
+                        )
+                        for i in range(3)
+                    )
+                    / 6
+                )
         polygons += len(offsets)
+    assert edges and all(
+        count == 1 and edges[b, a] == 1 for (a, b), count in edges.items()
+    ), "EB2 mesh has a crack, duplicate edge or inconsistent winding"
+    assert math.fsum(signed_volumes) > 0, "Surface normals point into the solid"
     shared_vertices = {}
     for x, y, z, rho in values:
         coordinate = (x, y, z)
@@ -85,6 +117,7 @@ def read_surface(path: Path, ranks: int) -> tuple[list[tuple[float, ...]], int]:
                 "Shared Surfel vertex has a density seam"
             )
         shared_vertices[coordinate] = rho
+    assert len(shared_vertices) - len(edges) // 2 + polygons == 2
     return sorted(values), polygons
 
 
@@ -134,8 +167,14 @@ def main() -> None:
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
     run([str(preprocess), str(inputs)], args.output / "preprocess.log", env)
-    facet_files = list(package.glob("Level3/SurfelFacets/Box_*"))
-    assert facet_files, "Preprocessor omitted the clipped Surfel polygons"
+    facet_files = blocks(package / "Level3/SurfelFacets")
+    assert len(facet_files) == 8, "Missing finest-level EB2 facets"
+    facet_count = 0
+    for path in facet_files:
+        with path.open() as stream:
+            version, box, count = stream.readline().split()
+            assert version == "LBM3D_EB2_FACETS_V1" and path.name == f"Box_{box}"
+            facet_count += int(count)
     for ranks in (2, 4):
         parallel_package = args.output / f"package_pre{ranks}"
         parallel_inputs = args.output / f"inputs_pre{ranks}"
@@ -150,8 +189,9 @@ def main() -> None:
             args.output / f"preprocess_rank{ranks}.log",
             env,
         )
-        for reference in facet_files:
-            other = parallel_package / reference.relative_to(package)
+        parallel_facets = blocks(parallel_package / "Level3/SurfelFacets")
+        assert len(parallel_facets) == len(facet_files)
+        for reference, other in zip(facet_files, parallel_facets):
             assert other.read_bytes() == reference.read_bytes(), (
                 "Surfel polygon geometry changed with preprocess rank count"
             )
@@ -177,7 +217,7 @@ def main() -> None:
             ]
             run(command, run_dir / "solver.log", env)
             values, polygons = read_surface(surface, ranks)
-            assert polygons > 0 and len(values) >= 3 * polygons
+            assert polygons == facet_count > 0 and len(values) >= 3 * polygons
             if ranks == 4:
                 populated_ranks = sum(
                     int(

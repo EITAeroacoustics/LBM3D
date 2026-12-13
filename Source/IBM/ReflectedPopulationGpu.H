@@ -68,10 +68,15 @@ public:
   // route keys nor offsets are needed by the per-step GPU calculation.
   void ReleaseRouteMetadata();
 
-  // Source masses stay on GPU for load reduction and validity checks. Request
-  // their host copy only for a diagnostic or reference comparison.
-  // The result is owned by this sampler and remains valid until Compute is
-  // called again. Reusing it avoids allocating route output on every step.
+  // Production consumes these device values before the next calculation.
+  amrex::Gpu::DeviceVector<double> const& ComputeDevice(
+      amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values);
+
+  // Host reference checks only. Source masses stay on GPU for load reduction
+  // and validity checks. Request their host copy only for a diagnostic or
+  // reference comparison. The result is owned by this sampler and remains valid
+  // until Compute is called again. Reusing it avoids allocating route output on
+  // every step.
   ReflectedPopulationGpuResult const&
   Compute(std::vector<PostCollisionCellValues> const& values,
           bool include_source_masses = true);
@@ -108,12 +113,17 @@ public:
     double volume;
     double first_moment[3];
     int reflected;
+    int output_index;
   };
 
   struct BodyLoadPartial {
     double impulse[3];
     double torque_impulse[3];
   };
+
+  // CUDA requires the enclosing function of the device lambda to be public.
+  void Evaluate(amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
+                bool include_source_masses);
 
 private:
   std::vector<ReflectedSourceKey> m_source_keys;
@@ -124,7 +134,6 @@ private:
   amrex::Gpu::DeviceVector<SourceJob> m_jobs;
   amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;
   amrex::Gpu::DeviceVector<RouteJob> m_routes;
-  amrex::Gpu::DeviceVector<PostCollisionCellValues> m_values;
   amrex::Gpu::DeviceVector<double> m_route_masses;
   amrex::Gpu::DeviceVector<ReflectedSourceMass> m_source_masses;
   amrex::Gpu::DeviceVector<int> m_status;

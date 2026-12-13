@@ -2,6 +2,23 @@
 
 已安装 `lbm3d_preprocess` 和 `lbm3d` 后，复制模板、编辑文本、提交作业即可。以下示例使用 CPU 前处理和 CUDA 求解，运行机器需要相应的 MPI、OpenMP 和 GPU 运行环境。
 
+## 选择模板
+
+| 目录 | 计算 | 终态检查 |
+| --- | --- | --- |
+| UniformFlow | 均匀来流，100 步 | `centerline.csv` 的三点时间序列 |
+| TGV3D | 64³ 全周期 Taylor–Green 涡，11 步 | 第 10、11 步 `LBM_METRICS` |
+| SquareDuct | 32×8×32 方管，沿 y 方向施加均匀力，400 步 | `sample_plane.xdmf` 的 1,024 个格心 |
+| FixedSTL | 固定二进制球体 STL，四层显式布局 | 载荷、中心截面和表面密度 |
+| NonconvexSTL | L 形非凸体，与 FixedSTL 共用 EB2 | 同上 |
+| RefinedTGV | 全周期两层嵌套 | 中心截面 |
+| RefinedSphere3D | 四层球体，x 入口出口，y 自由滑移和对称，z 远场，六面缓冲 | 载荷、中心截面和表面密度 |
+| SquareDuctScaling | 验证版 T16，128³ 单卡示例 | 仅日志中的 50 步计时 |
+
+UniformFlow 随基础组件安装。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
+
+局部加密可从 [RefinedTGV](RefinedTGV/preprocess.inputs) 的单区域或 [RefinedSphere3D](RefinedSphere3D/preprocess.inputs) 的多区域模板开始。在前处理配置中指定物理角点和层号。固定 STL 区域模式默认自动粗化固体内部，精确布局模式保留指定的块。详见[区域输入、粗化开关和布局复用](InputNames.md#用物理坐标指定加密区域)。
+
 ## 第一次运行
 
 将 [UniformFlow](UniformFlow/) 整个目录复制到可写的共享工作区，从副本中启动两个程序。以下命令假定两个程序已加入 PATH，安装目录为 `/opt/lbm3d`。使用作业系统时按站点要求申请资源并替换启动命令。
@@ -32,7 +49,7 @@ mpiexec -n 1 lbm3d --config run.inputs
 1. 前处理成功后，`package-v1/` 中有 `Header` 和 `Complete`。两阶段的 `package.directory` 必须指向同一目录。
 2. 求解启动时核对网格 `128 × 64 × 64`、格宽 1、x 方向入口和出口、y/z 周期边界以及运动黏度 0.06。
 3. 完成 100 步后，`centerline.csv` 包含 1 行表头和 30 行数据。3 个探针在第 10、20、…、100 步各采样一次。均匀流的密度应接近 1，x 速度接近 0.02，y、z 速度接近 0。
-4. 每次正式运行在启动目录生成 `lbm3d-preprocess-*.inputs` 或 `lbm3d-solve-*.inputs`。其中记录程序版本、MPI 进程数、工作目录和生效参数。成功时末尾有 `# completed`，求解记录还包含完成步数、模拟时间和停止原因。保留这些文件、点表、案例包和作业日志以便复现。
+4. 每次生产运行在启动目录生成 `lbm3d-preprocess-*.inputs` 或 `lbm3d-solve-*.inputs`。其中记录程序版本、MPI 进程数、工作目录和生效参数。成功时末尾有 `# completed`，求解记录还包含完成步数、模拟时间和停止原因。保留这些文件、点表、案例包和作业日志以便复现。
 
 ## 再算一组黏度
 
@@ -55,10 +72,6 @@ probe.centerline.output_file = centerline-nu003.csv
 | 结果只有表头 | 确认推进步数至少达到一次采样间隔 |
 | 多卡启动失败 | 每个求解进程绑定一块 GPU，所有进程须访问同一案例包。前处理与求解可使用不同进程数 |
 
-详见[参数说明](InputNames.md)。`--config` 支持均匀流前处理以及已有案例包的通用运行控制和分组探针。TGV、方管、STL、局部加密、海绵层及载荷等专用设置仍由对应的 AMReX 案例输入提供。两种输入方式分开使用。
+详见[参数说明](InputNames.md)。分层截面填写物理位置，表面密度只用于分层 EB2 包。可直接在 ParaView 打开 center.xdmf 或 surface.xdmf，保持配套 HDF5 文件与之同目录。
 
-## 从旧版单组探针迁移
-
-旧版 `lbm3d.probe_series_*` 参数已停用。使用配置文件时，按 [run.inputs](UniformFlow/run.inputs) 设置 `probe.groups = centerline`，将原输入点表、输出路径和采样间隔分别填入该组的 `points_file`、`output_file`、`interval_steps`。保留模板中的四个字段即可输出密度和三个速度分量。沿用 AMReX 原生输入的脚本请改用 `lbm3d.probe_groups` 和 `lbm3d.probe.<组名>.{input,output,interval_steps,fields}`。
-
-读取新 CSV 时，将时间步列名从 `reference_step` 改为 `coarse_step`。采样间隔以基础网格的完整步数为单位，即使全部探针都在细网格上也一样。对照历史数据时请按 `time` 对齐。
+T16 复制安装根目录下的 verification/share/lbm3d/SquareDuctScaling，前处理仍用 bin/lbm3d_preprocess，求解改用 verification/bin/lbm3d。生产版拒绝计时请求。

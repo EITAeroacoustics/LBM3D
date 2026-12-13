@@ -1,0 +1,388 @@
+#include "EbSurface.H"
+#include "DistributedRecords.H"
+#include "DistributedSurfaceValidation.H"
+
+#include <AMReX_BoxIterator.H>
+#include <AMReX_ParallelDescriptor.H>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+namespace lbm3d::preprocess {
+namespace {
+using namespace amrex;
+using Key = EbSurface::Key;
+struct Crossing {
+  Key line;
+  double coordinate;
+  int change;
+};
+struct LineSpan {
+  Key line;
+  EbSpan span;
+};
+using Buffers = std::vector<std::vector<char>>;
+
+template <class Record, class Consume>
+void Exchange(Buffers outgoing, Consume consume) {
+  auto data = ExchangeByteChunks(std::move(outgoing));
+  std::size_t offset = 0;
+  while (offset < data.bytes.size()) {
+    consume(ReadRecord<Record>(data.bytes, offset, data.bytes.size()));
+  }
+}
+
+Key Line(IntVect const& node, int axis) {
+  return {axis, node[(axis + 1) % 3], node[(axis + 2) % 3]};
+}
+
+[[noreturn]] void Unresolved(Key const& key, double position,
+                             char const* reason) {
+  std::ostringstream out;
+  out << "EB2 " << reason << " on axis " << key[0] << " at " << position
+      << " transverse nodes (" << key[1] << "," << key[2]
+      << "); refine the geometry grid.";
+  throw std::invalid_argument(out.str());
+}
+
+// Sample grid lines, never a triangle-cell volume. Evaluate a shared edge
+// from its canonical endpoint, reversing the sign for the other orientation.
+// The half-open projection assigns a diagonal to just one incident facet.
+void Sample(Triangle const& triangle, int axis, Buffers& send) {
+  int const u = (axis + 1) % 3, v = (axis + 2) % 3;
+  auto const& points = triangle.vertices;
+  auto edge = [&](Point3 const& a, Point3 const& b, double x, double y) {
+    bool const reverse = b < a;
+    auto const& first = reverse ? b : a;
+    auto const& last = reverse ? a : b;
+    double const area = (last[u] - first[u]) * (y - first[v]) -
+                        (last[v] - first[v]) * (x - first[u]);
+    return reverse ? -area : area;
+  };
+  double const area = edge(points[0], points[1], points[2][u], points[2][v]);
+  if (area == 0.)
+    return;
+  int const sign = area > 0 ? 1 : -1;
+  auto range = [&](int d) {
+    return std::pair{
+        int(std::ceil(std::min({points[0][d], points[1][d], points[2][d]}))),
+        int(std::floor(std::max({points[0][d], points[1][d], points[2][d]})))};
+  };
+  auto const [umin, umax] = range(u);
+  auto const [vmin, vmax] = range(v);
+  for (int i = umin; i <= umax; ++i) {
+    for (int j = vmin; j <= vmax; ++j) {
+      bool inside = true, owned = true;
+      double weight = 0., moment = 0.;
+      for (int k = 0; k < 3; ++k) {
+        auto const& a = points[(k + 1) % 3];
+        auto const& b = points[(k + 2) % 3];
+        double const value = sign * edge(a, b, i, j);
+        if (value < 0.) {
+          inside = false;
+          break;
+        }
+        if (value == 0.) {
+          double const dy = sign * (b[v] - a[v]), dx = sign * (b[u] - a[u]);
+          if (dy < 0 || (dy == 0 && dx < 0))
+            owned = false;
+        }
+        weight += value;
+        moment += value * (points[k][axis] - points[0][axis]);
+      }
+      if (!inside || weight <= 0)
+        continue;
+      double position = points[0][axis] + moment / weight;
+      double const nearest = std::round(position);
+      if (std::abs(position - nearest) <=
+          32 * std::numeric_limits<double>::epsilon() *
+              std::max(1., std::abs(position))) {
+        position = nearest;
+      } else if (!owned) {
+        continue;
+      }
+      std::size_t const owner =
+          (std::uint64_t(i) * 73856093u ^ std::uint64_t(j) * 19349663u ^
+           std::uint64_t(axis) * 83492791u) %
+          send.size();
+      AppendRecord(send[owner],
+                   Crossing{{axis, i, j}, position, owned ? -sign : 0});
+    }
+  }
+}
+
+void Route(Key const& key, EbSpan span, BoxArray const& grids,
+           DistributionMapping const& mapping, int ratio, int guard,
+           std::set<int>& recipients) {
+  int const axis = key[0];
+  if (!guard &&
+      (axis != 0 || key[1] % ratio != ratio / 2 || key[2] % ratio != ratio / 2))
+    return;
+  IntVect lo, hi;
+  for (int d = 1; d <= 2; ++d) {
+    lo[(axis + d) % 3] = hi[(axis + d) % 3] = key[d] / ratio;
+  }
+  lo[axis] = int(std::floor(span.lower / ratio));
+  hi[axis] = int(std::floor(span.upper / ratio));
+  for (auto const& overlap :
+       grids.intersections(grow(Box(lo, hi), guard + 1))) {
+    recipients.insert(mapping[overlap.first]);
+  }
+}
+} // namespace
+
+EbSurface PrepareEbSurface(std::string const& path,
+                           std::optional<std::uint64_t> expected,
+                           AmrMesh const& mesh, int subdivisions,
+                           std::vector<int>* guards) {
+  int const finest = mesh.finestLevel();
+  if (finest < 1 || finest > 16 ||
+      (subdivisions != 2 && subdivisions != 4 && subdivisions != 8)) {
+    throw std::invalid_argument(
+        "EB2 requires refinement and surface.eb_subdivisions = 2, 4 or 8.");
+  }
+  auto const& base = mesh.Geom(0);
+  auto const& fine_boxes = mesh.boxArray(finest);
+  auto const& fine_mapping = mesh.DistributionMap(finest);
+  auto protect = [&](IntVect const& cell) {
+    if (guards)
+      for (auto const& hit : fine_boxes.intersections(grow(Box(cell, cell), 2)))
+        (*guards)[hit.first] = 1;
+  };
+  int const scale = subdivisions * (1 << finest);
+  auto shard = ReadBinaryStlShard(path, ParallelDescriptor::Communicator());
+  if (expected && *expected != shard.triangle_count) {
+    throw std::invalid_argument("STL triangle count differs from expected " +
+                                std::to_string(*expected));
+  }
+  ValidateDistributedClosedSurface(shard);
+  auto const bounds = GlobalSurfaceBounds(shard.triangles);
+  EbSurface result;
+  result.subdivisions = subdivisions;
+  IntVect lo, hi;
+  for (int d = 0; d < 3; ++d) {
+    if (std::abs(base.CellSize(d) - base.CellSize(0)) >
+        64 * std::numeric_limits<double>::epsilon() * base.CellSize(0))
+      throw std::invalid_argument("EB2 transport requires cubic cells.");
+    if (base.Domain().smallEnd(d) != 0 ||
+        base.Domain().length(d) >
+            (std::numeric_limits<int>::max() - 64) / scale ||
+        bounds.lower[d] <= base.ProbLo(d) + base.CellSize(d) ||
+        bounds.upper[d] >= base.ProbHi(d) - base.CellSize(d)) {
+      throw std::invalid_argument("EB2 requires addressable lattice "
+                                  "coordinates and one L0 cell of clearance.");
+    }
+    lo[d] = int(std::floor((bounds.lower[d] - base.ProbLo(d)) * scale /
+                           base.CellSize(d)));
+    hi[d] = int(std::floor((bounds.upper[d] - base.ProbLo(d)) * scale /
+                           base.CellSize(d)));
+  }
+  result.bounds = Box(lo, hi);
+  int const ranks = ParallelDescriptor::NProcs();
+  Buffers samples(ranks);
+  for (auto& face : shard.triangles) {
+    for (auto& point : face.geometry.vertices) {
+      for (int d = 0; d < 3; ++d)
+        point[d] = (point[d] - base.ProbLo(d)) * scale / base.CellSize(d);
+    }
+    for (int axis = 0; axis < 3; ++axis)
+      Sample(face.geometry, axis, samples);
+  }
+  std::map<Key, std::vector<Crossing>> lines;
+  Exchange<Crossing>(std::move(samples),
+                     [&](auto item) { lines[item.line].push_back(item); });
+  Buffers spans(ranks);
+  for (auto& [line, hits] : lines) {
+    std::sort(hits.begin(), hits.end(), [](auto const& a, auto const& b) {
+      return a.coordinate < b.coordinate;
+    });
+    auto emit = [&](EbSpan span) {
+      for (double coordinate : {span.lower, span.upper}) {
+        IntVect node;
+        node[line[0]] = int(std::floor(coordinate));
+        node[(line[0] + 1) % 3] = line[1];
+        node[(line[0] + 2) % 3] = line[2];
+        auto const cell = amrex::coarsen(node, subdivisions);
+        protect(cell);
+        if (!fine_boxes.contains(grow(Box(cell, cell), 2), true))
+          Unresolved(line, coordinate, "edge crossing outside finest guard");
+      }
+      std::set<int> recipients;
+      for (int level = 0; level <= finest; ++level) {
+        Route(line, span, mesh.boxArray(level), mesh.DistributionMap(level),
+              scale >> level, level == finest ? 6 : 0, recipients);
+      }
+      for (int rank : recipients)
+        AppendRecord(spans[rank], LineSpan{line, span});
+    };
+    int winding = 0;
+    double start = 0., last = -1.;
+    for (std::size_t index = 0; index < hits.size();) {
+      double const point = hits[index].coordinate;
+      int delta = 0;
+      do {
+        delta += hits[index++].change;
+      } while (index < hits.size() &&
+               std::abs(hits[index].coordinate - point) <=
+                   64 * std::numeric_limits<double>::epsilon() *
+                       std::max(1., std::abs(point)));
+      if (delta == 0) {
+        if (!winding && point == std::floor(point))
+          emit({point, point});
+        continue;
+      }
+      winding += delta;
+      if (winding == 1) {
+        if (last >= 0 && std::floor(last) + 1 >= point)
+          Unresolved(line, point, "unresolved fluid gap");
+        start = point;
+      } else if (winding == 0) {
+        // Isolated grazing chords can miss all nodes. Test their transverse
+        // neighborhood after routing, together with the input face samples.
+        emit({start, point});
+        last = point;
+      } else {
+        Unresolved(line, point, "inconsistent oriented crossings");
+      }
+    }
+    if (winding != 0)
+      Unresolved(line, start, "unpaired edge crossing");
+  }
+  Exchange<LineSpan>(std::move(spans), [&](auto item) {
+    result.lines[item.line].push_back(item.span);
+  });
+  for (auto& [key, intervals] : result.lines) {
+    std::sort(intervals.begin(), intervals.end(),
+              [](auto a, auto b) { return a.lower < b.lower; });
+  }
+  // Check inputs independently of EB2. A surface passing between two node
+  // planes must not disappear merely because no axial ray hit its interior.
+  Buffers probes(ranks);
+  for (auto const& [key, intervals] : result.lines) {
+    for (auto const& span : intervals) {
+      if (span.lower == span.upper || std::ceil(span.lower) <= span.upper)
+        continue;
+      IntVect node;
+      node[key[0]] = int(std::floor(span.lower));
+      node[(key[0] + 1) % 3] = key[1];
+      node[(key[0] + 2) % 3] = key[2];
+      auto const cell = amrex::coarsen(node, subdivisions);
+      auto const owners = fine_boxes.intersections(Box(cell, cell));
+      if (owners.size() != 1)
+        Unresolved(key, span.lower, "grazing chord outside finest coverage");
+      auto const id = owners.front().first;
+      if (fine_mapping[id] == ParallelDescriptor::MyProc())
+        AppendRecord(probes[fine_mapping[id]],
+                     std::array<int, 3>{node[0], node[1], node[2]});
+    }
+  }
+  for (auto const& face : shard.triangles) {
+    auto const& points = face.geometry.vertices;
+    Point3 center{};
+    for (int d = 0; d < 3; ++d)
+      center[d] = (points[0][d] + points[1][d] + points[2][d]) / 3.;
+    for (auto const& point : {points[0], points[1], points[2], center}) {
+      IntVect node;
+      for (int d = 0; d < 3; ++d)
+        node[d] = int(std::floor(point[d]));
+      auto const cell = amrex::coarsen(node, subdivisions);
+      protect(cell);
+      auto const owners = fine_boxes.intersections(Box(cell, cell));
+      if (owners.size() != 1 ||
+          !fine_boxes.contains(grow(Box(cell, cell), 2), true)) {
+        Unresolved(Line(node, 0), node[0], "surface outside finest guard");
+      }
+      AppendRecord(probes[fine_mapping[owners.front().first]],
+                   std::array<int, 3>{node[0], node[1], node[2]});
+    }
+  }
+  Exchange<std::array<int, 3>>(std::move(probes), [&](auto const& coords) {
+    IntVect node(coords);
+    bool fluid = false, solid = false;
+    Box const neighborhood(node - IntVect(1), node + IntVect(2));
+    for (BoxIterator it(neighborhood); it.ok() && !(fluid && solid); ++it) {
+      int sign = result.Sign(it());
+      fluid |= sign < 0;
+      solid |= sign > 0;
+    }
+    if (!fluid || !solid)
+      Unresolved(Line(node, 0), node[0], "unresolved wall or gap");
+  });
+  return result;
+}
+
+int EbSurface::Sign(IntVect const& node) const {
+  if (!bounds.contains(node))
+    return -1;
+  for (int axis = 0; axis < 3; ++axis) {
+    auto const found = lines.find(Line(node, axis));
+    if (found == lines.end())
+      continue;
+    for (auto const& span : found->second) {
+      if (span.lower == node[axis] || span.upper == node[axis])
+        return 0;
+      if (axis == 0 && span.lower < node[axis] && node[axis] < span.upper)
+        return 1;
+    }
+  }
+  return -1;
+}
+
+double EbSurface::Intercept(IntVect const& node, int axis) const {
+  auto const key = Line(node, axis);
+  auto const found = lines.find(key);
+  if (found != lines.end()) {
+    for (auto const& span : found->second) {
+      for (double position : {span.lower, span.upper}) {
+        if (position >= node[axis] && position <= node[axis] + 1)
+          return position;
+      }
+    }
+  }
+  Unresolved(key, node[axis], "missing edge intercept");
+}
+
+int EbShop::getBoxType(Box const& box, Geometry const&, RunOn,
+                       Box const&) const {
+  bool fluid = false, solid = false;
+  for (BoxIterator it(box); it.ok(); ++it) {
+    int const sign = surface->Sign(it());
+    fluid |= sign < 0;
+    solid |= sign >= 0;
+    if (fluid && solid)
+      return mixedcells;
+  }
+  return fluid ? allregular : allcovered;
+}
+
+void EbShop::fillFab(BaseFab<double>& phi, Geometry const&, RunOn,
+                     Box const&) const {
+  for (BoxIterator it(phi.box()); it.ok(); ++it)
+    phi(it(), 0) = surface->Sign(it());
+}
+
+void EbShop::getIntercept(Array<Array4<double>, 3> const& intercept,
+                          Array<Array4<EB2::Type_t const>, 3> const& types,
+                          Array4<double const> const& phi, Geometry const&,
+                          RunOn, Box const&) const {
+  for (int axis = 0; axis < 3; ++axis) {
+    auto const& data = intercept[axis];
+    for (BoxIterator it(Box{data}); it.ok(); ++it) {
+      auto const& node = it();
+      auto const high = node + IntVect::TheDimensionVector(axis);
+      if (types[axis](node) != EB2::Type::irregular)
+        data(node) = EB2::no_intercept;
+      else if (phi(node) == 0.)
+        data(node) = node[axis];
+      else if (phi(high) == 0.)
+        data(node) = high[axis];
+      else
+        data(node) = surface->Intercept(node, axis);
+    }
+  }
+}
+} // namespace lbm3d::preprocess

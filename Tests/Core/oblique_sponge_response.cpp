@@ -60,13 +60,8 @@ OutletSponge(TestMesh const& mesh, int width, amrex::Real maximum) {
   lbm3d::SpongeDefinition definition;
   definition.regions.push_back({outlet, 0, true, maximum});
   auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
-  amrex::Vector<int> owners;
-  owners.reserve(layout.parent_boxes.size());
-  for (int parent : layout.parent_boxes) {
-    owners.push_back(mesh.layout.mapping[parent]);
-  }
   auto field = std::make_shared<amrex::MultiFab>(
-      layout.boxes, amrex::DistributionMapping(owners), 1, 0);
+      layout.boxes, layout.Mapping(mesh.layout.mapping), 1, 0);
   for (amrex::MFIter mfi(*field, false); mfi.isValid(); ++mfi) {
     amrex::Box const box = mfi.validbox();
     std::vector<amrex::Real> host(box.numPts());

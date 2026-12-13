@@ -2,7 +2,7 @@
 #define LBM3D_IBM_REFLECTED_TRANSPORT_CORRECTION_H_
 
 #include <PopulationStepCorrection.H>
-#include <ReflectedTransportData.H>
+#include <EbTransportData.H>
 
 #include <array>
 #include <memory>
@@ -20,14 +20,14 @@ struct SurfelBoxData;
 
 namespace lbm3d::ibm {
 
-// Fixed convex-Surfel reflected transport on the finest level. All
+// Fixed EB2 reflected transport on the finest level. All
 // geometry and rank routing is planned once; each fine step only samples the
 // old physical state, transports masses, and replaces affected AA slots.
-// Surfel records are read during construction and are not retained.
+// EB2 records are read during construction and are not retained.
 class ReflectedTransportCorrection final : public PopulationStepCorrection {
 public:
   ReflectedTransportCorrection(
-      std::vector<case_io::ReflectedTransportBoxData> local_transport_boxes,
+      std::vector<case_io::EbBlock> local_transport_boxes,
       std::vector<SurfelBoxData> const& local_surfel_boxes,
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
       amrex::Geometry const& geometry, bool collect_loads);

@@ -1,11 +1,20 @@
 #ifndef LBM3D_PREPROCESS_POPULATION_GRADIENT_PLAN_H_
 #define LBM3D_PREPROCESS_POPULATION_GRADIENT_PLAN_H_
 
-#include "ReflectedTargetPlan.H"
+#include "SurfelTypes.H"
+#include <functional>
 
 #include <vector>
 
 namespace lbm3d::preprocess {
+
+using CellIndex = std::array<int, 3>;
+struct VolumeMoment {
+  double volume = 0.;
+  Point3 centroid{};
+};
+using FluidCellMoment = std::function<VolumeMoment(CellIndex const&)>;
+using ValidGridCell = std::function<bool(CellIndex const&)>;
 
 struct PopulationGradientNeighbor {
   CellIndex cell;

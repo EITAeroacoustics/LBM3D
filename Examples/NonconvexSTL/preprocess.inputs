@@ -1,0 +1,16 @@
+case.type = fixed_stl
+package.directory = package
+domain.lower_corner = 0 0 0
+domain.upper_corner = 32 32 32
+grid.cell_counts = 32 32 32
+grid.max_block_size_cells = 16
+grid.blocking_factors = 8 8 8
+boundary.x = periodic
+boundary.y = periodic
+boundary.z = periodic
+initial.velocity = 0.02 0 0
+surface.stl_file = body.stl
+surface.eb_subdivisions = 4
+initial.density = 1
+refinement.mode = layout
+refinement.layout_file = layout.txt

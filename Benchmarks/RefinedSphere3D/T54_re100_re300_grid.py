@@ -9,7 +9,7 @@ from pathlib import Path
 
 from T34_sparse_sphere_bits import manifest_geometry
 from T35_re250_sparse import case_settings
-from T38_l4_surface_shell import read_layout
+from sphere_layout_reference import read_layout
 from T40_re250_fixed_gates import finite_number, sha256_file
 from T45_three_grid_static import SPECS, physical_box_sets, physical_hashes
 from T53_re100_re300_fixed_gates import assess as assess_fixed_gates

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from T34_sparse_sphere_bits import input_path, manifest_geometry, sha256_file
 from generate_domain_sensitivity_cases import replace_setting
+from sphere_test_common import binary_stl_solid_volume
 
 
 MANIFEST_KEYS = (
@@ -23,6 +24,7 @@ MANIFEST_KEYS = (
     "sphere_radius",
     "sphere_diameter",
     "sphere_subdivisions",
+    "stl_file_sha256",
     "speed",
     "x_min_sponge_thickness_cells",
     "x_max_sponge_thickness_cells",
@@ -46,21 +48,27 @@ def prepare(source: Path, output: Path, reynolds: int) -> dict:
     source_manifest = json.loads(source_manifest_path.read_text())
     source_text = inputs.read_text()
     package = input_path(source_text, "package.path", inputs)
+    source_stl = input_path(source_text, "surface.stl_file", inputs)
+    binary_stl_solid_volume(source_stl)
     _, viscosity = manifest_geometry(source_manifest_path, source_text, inputs, layout)
     if (
         source_manifest["reynolds"] != 250
         or abs(viscosity - 0.0048) > 1.0e-15
         or source_manifest["wake_perturbation_amplitude"] != 0.01
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V17"
+        or source_manifest["stl_file_sha256"] != sha256_file(source_stl)
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V20"
     ):
-        raise ValueError("Source must be a completed V13 Re=250 L5 grid case")
+        raise ValueError("Source must be a completed binary-STL V20 Re=250 L5 case")
 
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     new_layout = output / "refinement_layout.txt"
+    new_stl = output / "sphere.stl"
     shutil.copyfile(layout, new_layout)
+    shutil.copyfile(source_stl, new_stl)
     new_package = output / "package" if reynolds == 100 else package
     new_text = replace_setting(source_text, "refinement.layout_file", str(new_layout))
+    new_text = replace_setting(new_text, "surface.stl_file", str(new_stl))
     new_text = replace_setting(new_text, "package.path", str(new_package))
     if reynolds == 100:
         new_text = replace_setting(new_text, "sphere.wake_perturbation_amplitude", "0")
@@ -76,6 +84,7 @@ def prepare(source: Path, output: Path, reynolds: int) -> dict:
         ),
         wake_perturbation_amplitude=0.0 if reynolds == 100 else 0.01,
         layout_sha256=sha256_file(new_layout),
+        stl_file_sha256=sha256_file(new_stl),
         input_sha256=sha256_file(new_inputs),
         source_case=str(source),
         source_manifest_sha256=sha256_file(source_manifest_path),

@@ -19,10 +19,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("run_root", type=Path)
+    parser.add_argument(
+        "--short", action="store_true", help="Only compare steps 0, 1 and 2"
+    )
     args = parser.parse_args()
+    steps = STEPS[:3] if args.short else STEPS
     binary = args.binary.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
-    report = {"status": "running", "runs": []}
+    report = {"status": "running", "steps": steps, "runs": []}
     for all_axes, half_height, z_slab_mapping, open_x, open_y in (
         (0, 8, 0, 0, 0),
         (1, 8, 0, 0, 0),
@@ -51,6 +55,7 @@ def main() -> None:
                 str(RANK_WRAPPER),
                 str(binary),
                 "test.grid_size=4",
+                f"test.short={int(args.short)}",
                 f"test.all_axes={all_axes}",
                 f"test.half_height={half_height}",
                 f"test.z_slab_mapping={z_slab_mapping}",
@@ -76,7 +81,7 @@ def main() -> None:
                 for step, count in CHECK.findall(completed.stdout)
             ]
             passed = completed.returncode == 0 and observed == [
-                (step, 0) for step in STEPS
+                (step, 0) for step in steps
             ]
             report["runs"].append(
                 {"case": name, "passed": passed, "observed": observed}

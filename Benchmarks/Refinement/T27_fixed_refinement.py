@@ -73,8 +73,7 @@ def input_text(
     hi = 3 * cells // 4 - 1
     refinement = (
         "refinement.n_levels = 2\n"
-        f"refinement.level1.coarse_lo = {lo} {lo} {lo}\n"
-        f"refinement.level1.coarse_hi = {hi} {hi} {hi}\n"
+        f"refinement.level1.parent_boxes = {lo} {lo} {lo} {hi} {hi} {hi}\n"
         if refined
         else "refinement.n_levels = 1\n"
     )

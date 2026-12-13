@@ -156,6 +156,7 @@ def main() -> None:
     parser.add_argument("--population-bytes", type=int, choices=(4, 8), default=4)
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
+    args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {"status": "running", "runs": {}, "negative_cases": {}}
     report_path = args.run_root / "result.json"

@@ -216,6 +216,44 @@ def main() -> None:
             )
             == 2
         )
+        control = work / "resume.inputs"
+        for option, message in [
+            (
+                "checkpoint.prefix = denied\ncheckpoint.format = mpi_io",
+                "unknown or inactive",
+            ),
+            (
+                "checkpoint.prefix = denied\ncheckpoint.format = hdf5",
+                "unknown or inactive",
+            ),
+            ("checkpoint.hdf5_driver = mpio", "set checkpoint.prefix"),
+            (
+                "checkpoint.prefix = denied\ncheckpoint.hdf5_driver = other",
+                "select auto, mpio or subfiling",
+            ),
+            ("checkpoint.interval = 1", "requires a prefix"),
+            ("run.mapping = invalid", "Invalid lbm3d.mapping"),
+            ("run.mapping_weights = 1 1 1 1", "requires a weighted mapping"),
+        ]:
+            control.write_text(minimal + "run.max_steps = 2\n" + option + "\n")
+            launch(solver, control.name, error=message)
+        control.write_text(
+            minimal + "run.max_steps = 1\ncheckpoint.prefix = state\n"
+            "checkpoint.interval = 1\ncheckpoint.hdf5_driver = auto\n"
+        )
+        launch(solver, control.name, 2)
+        assert not (work / "state_1").exists()
+        launch(solver, control.name, 2, check=False)
+        assert (work / "state_1/Complete").exists()
+        assert (work / "state_1/AA_0/State.h5").is_file()
+        control.write_text(
+            minimal + "run.max_steps = 3\nrestart.path = state_1\n"
+            "run.mapping = weighted_sfc\nrun.mapping_weights = 1 1 1 1\n"
+        )
+        launch(solver, control.name)
+        resumed = launch(solver, control.name, check=False)
+        assert "LBM_RESTART path=state_1 step=1" in resumed
+        assert "completed step=3" in resumed
         side = pre.replace("velocity_inlet_density_outlet", "periodic").replace(
             "boundary.y = periodic", "boundary.y = far_field"
         )

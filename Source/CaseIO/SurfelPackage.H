@@ -20,10 +20,6 @@ std::vector<SurfelFluidCellData>
 ReadRefinedSurfelFluidCells(std::string const& directory, int level,
                             int box_id);
 std::vector<SurfelBoxData>
-ReadRefinedSurfelBoxes(std::string const& directory,
-                       LoadedCasePackage const& package,
-                       amrex::DistributionMapping const& finest_mapping);
-std::vector<SurfelBoxData>
 ReadRefinedSurfelFacetBoxes(std::string const& directory,
                             LoadedCasePackage const& package,
                             amrex::DistributionMapping const& finest_mapping);
@@ -42,7 +38,7 @@ ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
 std::vector<SurfelBoxData>
 ReadSurfelFacetBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                      amrex::DistributionMapping const& mapping);
-// Read the fluid prefix of one box without allocating its direction records.
+// Read the V20 fluid records of one box for density reconstruction.
 std::vector<SurfelFluidCellData>
 ReadSurfelFluidCells(std::string const& directory, int box_id);
 

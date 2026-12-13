@@ -1,4 +1,6 @@
+#include <AMReX_BLProfiler.H>
 #include "LBM3D.H"
+#include <MpiProfile.H>
 #include "AAWorkPlan.H"
 #include "Collision.H"
 #include "HaloExchange.H"
@@ -9,9 +11,7 @@
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
 
-#include "Forcing.H"
 #include <D3Q19.H>
-#include <Moments.H>
 
 using namespace amrex;
 
@@ -47,24 +47,15 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
     }
   }
 
-  Moments moments = ComputeMoments(incoming, cx, cy, cz);
-  if constexpr (Forced && !Sponge) {
-    moments = ApplyHalfForce(moments, force_impulse);
-  }
-  if constexpr (Sponge) {
-    moments = sponge.CorrectedMoments(moments, strength);
-  }
+  CellCollision<Forced, Sponge> const collision(
+      incoming, cx, cy, cz, MolecularRelaxation{tau}, force_impulse, sponge,
+      strength);
   // All 19 reads finish before any write. Even reversal permutes local slots;
   // odd target A[q, x+c_q] was read by this cell as incoming[opposite[q]].
   // Each cell therefore writes exactly its own read-address set.
   for (int q = 0; q < d3q19::ndir; ++q) {
-    Real post_collision = PostCollisionPopulation < Forced &&
-                          !Sponge > (incoming[q], weights[q], cx[q], cy[q],
-                                     cz[q], moments, tau, force_impulse);
-    if constexpr (Sponge) {
-      post_collision += sponge.SourcePopulation(weights[q], cx[q], cy[q], cz[q],
-                                                moments, strength);
-    }
+    Real const post_collision = collision.PopulationAfterCollision(
+        incoming[q], weights[q], cx[q], cy[q], cz[q]);
     Population const outgoing = EncodePopulation(post_collision, weights[q]);
     if constexpr (Even) {
       state(i, j, k, opposite[q]) = outgoing;
@@ -177,7 +168,18 @@ void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
 // populations, then scatter collision results to their neighboring locations.
 void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
                       bool old_step_even) {
+  BL_PROFILE("LBM.LBM3D::AdvanceAA");
   DistributionFab& f = m_distribution;
+  if (auto* stats = profile::current) {
+    if (stats->steps++ == 0) {
+      stats->boxes = f.IndexArray().size();
+      for (int index : f.IndexArray())
+        stats->cells += f.boxArray()[index].numPts();
+      for (auto const& patches : m_aa_plan->sponge_patches)
+        for (auto const& patch : patches)
+          stats->sponge_patch_cells += patch.cells.numPts();
+    }
+  }
   Real const tau = m_tau;
   auto const* wi_d = m_weights_device.data();
   auto const* cx_d = m_cx_device.data();
@@ -226,8 +228,11 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     };
     int const parity = old_step_even ? 0 : 1;
     Gpu::Device::resetStreamIndex();
-    collide_region(m_aa_plan->remote_groups[parity],
-                   m_aa_plan->remote_sponge_groups[parity]);
+    {
+      profile::StreamTimer const timer(&profile::Metrics::remote_collision_ms);
+      collide_region(m_aa_plan->remote_groups[parity],
+                     m_aa_plan->remote_sponge_groups[parity]);
+    }
     if (old_step_even) {
       m_halo_exchange->BeginFill();
     } else {
@@ -235,6 +240,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     }
     for (int stream = 0; stream < interior_stream_count; ++stream) {
       Gpu::Device::setStreamIndex(1 + stream);
+      profile::StreamTimer const timer(&profile::Metrics::interior_stream_ms);
       collide_region(m_aa_plan->after_groups[parity][stream],
                      m_aa_plan->after_sponge_groups[parity][stream]);
     }
@@ -247,9 +253,14 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   if (batched && !m_aa_plan->all_cells_built) {
     BuildAACellGroups();
   }
-  launch_collision(
-      batched, m_aa_plan->all_cells.data(), m_aa_plan->all_cells.size(),
-      m_aa_plan->all_sponge_cells.data(), m_aa_plan->all_sponge_cells.size());
+  {
+    profile::HostTimer const timer(&profile::Metrics::fallback_launch_s);
+    profile::StreamTimer const batched_timer(&profile::Metrics::batched_ms,
+                                             batched);
+    launch_collision(
+        batched, m_aa_plan->all_cells.data(), m_aa_plan->all_cells.size(),
+        m_aa_plan->all_sponge_cells.data(), m_aa_plan->all_sponge_cells.size());
+  }
 
   if (correction && old_step_even) {
     correction->Apply(f, true);

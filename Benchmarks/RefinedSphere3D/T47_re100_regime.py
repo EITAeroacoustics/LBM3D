@@ -12,6 +12,7 @@ import csv
 import hashlib
 import json
 import math
+from block_archive import blocks  # noqa: E402
 from pathlib import Path
 
 from T35_re250_sparse import case_settings, input_vector, sha256_file
@@ -46,7 +47,7 @@ SAMPLE_COLUMNS = (
 def surfel_paths(package: Path, level_count: int) -> list[Path]:
     paths = []
     for level in range(level_count):
-        level_paths = sorted((package / f"Level{level}" / "Surfels").glob("Box_*"))
+        level_paths = blocks(package / f"Level{level}" / "Surfels")
         if not level_paths:
             raise ValueError(f"Package has no Surfel volume boxes at level {level}")
         paths.extend(level_paths)
@@ -205,7 +206,7 @@ def fluid_fractions(
         width = coarse_width / (1 << level)
         with path.open() as stream:
             header = stream.readline().split()
-            if len(header) != 4 or header[:2] != ["LBM3D_SURFELS_V2", str(box_id)]:
+            if len(header) != 4 or header[:2] != ["LBM3D_EB2_FLUID_V20", str(box_id)]:
                 raise ValueError(f"Invalid Surfel volume box: {path}")
             for _ in range(int(header[2])):
                 fields = stream.readline().split()

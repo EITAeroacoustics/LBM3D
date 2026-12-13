@@ -1,4 +1,4 @@
-"""Verify V13 static geometry is identical with 1, 2 and 4 MPI ranks."""
+"""Verify V20 static geometry is identical with 1, 2 and 4 MPI ranks."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 from itertools import product
+from block_archive import archives  # noqa: E402
 from pathlib import Path
 
 from sphere_test_common import write_sphere_stl
@@ -80,16 +81,13 @@ def write_inputs(
 
 
 def static_records(package: Path) -> dict[Path, bytes]:
-    if not (package / "Complete").is_file():
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20":
         raise RuntimeError(f"Incomplete case package: {package}")
     records = {
-        file.relative_to(package): file.read_bytes()
-        for file in package.rglob("*")
-        if file.is_file()
-        and ("Surfels" in file.parts or "ReflectedTransport" in file.parts)
+        file.relative_to(package): file.read_bytes() for file in archives(package)
     }
-    if not any("ReflectedTransport" in path.parts for path in records):
-        raise RuntimeError("V13 package contains no reflected transport")
+    if not any("EB2" in path.parts for path in records):
+        raise RuntimeError("V20 package contains no reflected transport")
     return records
 
 
@@ -109,9 +107,7 @@ def main() -> None:
             layout = root / f"{label}-layout.txt"
             layout_writer(layout)
             stl_file = root / f"{label}.stl"
-            write_sphere_stl(
-                stl_file, (16, 16, 16), 0.75, 2, binary=label == "multi-box"
-            )
+            write_sphere_stl(stl_file, (16, 16, 16), 0.75, 2)
             reference = None
             for ranks in rank_counts:
                 package = root / f"{label}-package-{ranks}"
@@ -159,20 +155,20 @@ def main() -> None:
                         f"{label} static records differ with {ranks} ranks: "
                         f"{differences[:5]}"
                     )
-                times = re.findall(
-                    r"PREPROCESS reflected transport rank-max seconds: fluid=([^ ]+)",
-                    result.stdout,
-                )
-                routed = re.findall(
-                    r"STL facets total=(\d+) max-rank-routed=(\d+)",
-                    result.stdout,
-                )
-                if len(routed) != 1:
-                    raise RuntimeError(f"Missing STL routing count for {label}")
+                geometry = re.search(r"surfel_geometry=([^ ]+)", result.stdout)
+                rows = re.findall(r"EB2 rank=(\d+) target_rows=(\d+)", result.stdout)
+                if not geometry or sorted(int(rank) for rank, _ in rows) != list(
+                    range(ranks)
+                ):
+                    raise RuntimeError(f"Missing EB2 audit or timing for {label}")
+                counts = [int(count) for _, count in rows]
+                if not sum(counts) or (
+                    label == "single-base-box" and counts.count(0) != ranks - 1
+                ):
+                    raise RuntimeError(f"Invalid EB2 target row ownership for {label}")
                 print(
                     f"layout={label} ranks={ranks} static_files={len(records)} "
-                    f"fluid_seconds={times[-1] if times else 'unreported'} "
-                    f"facets={routed[0][0]} max_routed={routed[0][1]}"
+                    f"geometry_seconds={geometry[1]} target_rows={sum(counts)} max_rows={max(counts)}"
                 )
             if args.uniform_only:
                 continue

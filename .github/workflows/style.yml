@@ -16,5 +16,20 @@ jobs:
       - run: python -m pip install -r Tools/style-requirements.txt
       - run: python Tools/check_style.py --base "${{ github.event.pull_request.base.sha }}"
       - run: python Tools/check_module_boundaries.py
+      - run: python -B -m unittest discover -s Tests/Reviews -p 'test_*.py'
       - run: python -m unittest discover -s Benchmarks/TGV3D -p 'T*_unit.py'
+      - name: Build the shared AMReX layout utility for offline studies
+        run: |
+          prefix="$RUNNER_TEMP/amrex"
+          curl -fsSL --retry 3 https://codeload.github.com/AMReX-Codes/amrex/tar.gz/refs/tags/26.11 -o "$RUNNER_TEMP/amrex.tar.gz"
+          echo "2e6650b88e669252668cb367d689925ab58cac73b594f76d033fd2ef512537c7  $RUNNER_TEMP/amrex.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/amrex.tar.gz" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/amrex-26.11" -B "$RUNNER_TEMP/build" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE=-O1 \
+            -DAMReX_MPI=OFF -DAMReX_OMP=OFF -DAMReX_AMRLEVEL=OFF \
+            -DAMReX_PARTICLES=OFF -DAMReX_LINEAR_SOLVERS=OFF -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build "$RUNNER_TEMP/build" --target install -j 3
+          c++ -std=c++20 -O1 -ISource/Model -I"$prefix/include" Tools/amrex_layout.cpp \
+            "$prefix/lib/libamrex_3d.a" -pthread -o "$RUNNER_TEMP/lbm3d_layout"
+          echo "LBM3D_LAYOUT=$RUNNER_TEMP/lbm3d_layout" >> "$GITHUB_ENV"
       - run: python -m unittest discover -s Benchmarks/RefinedSphere3D -p 'test_*.py'

@@ -1,6 +1,7 @@
 #include "RunSinglePackage.H"
 
 #include "CaseMapping.H"
+#include "Checkpoint.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
@@ -36,6 +37,8 @@ input::RunResult RunSinglePackage(std::string const& directory,
       "lbm3d.surfel_density_path requires a refined Surfel case package.");
   auto definition = MakePackageCaseDefinition(package, directory, 0, layout);
   diagnostics.ValidateTimingRun(parameters);
+  Checkpoint checkpoint(directory, package, parameters, diagnostics.Timing());
+  checkpoint.Configure(definition, 0);
   Driver& driver = driver_storage.emplace(parameters, std::move(definition),
                                           geometry, std::move(layout));
   amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
@@ -76,14 +79,28 @@ input::RunResult RunSinglePackage(std::string const& directory,
                  << " field_summary=" << diagnostics.FieldSummary()
                  << " timing=" << diagnostics.Timing() << '\n';
   std::function<void(LBM3D const&)> observe_step;
-  if (diagnostics.ObservesSteps()) {
-    observe_step = [&](LBM3D const& solver) { diagnostics.AfterStep(solver); };
+  if (diagnostics.ObservesSteps() || checkpoint.Periodic() ||
+      diagnostics.SeriesEnabled()) {
+    observe_step = [&](LBM3D const& solver) {
+      if (diagnostics.ObservesSteps())
+        diagnostics.AfterStep(solver);
+      if (diagnostics.FrameDue(solver.Step()))
+        diagnostics.WriteFrame({&solver}, {}, {});
+      if (checkpoint.Periodic())
+        checkpoint.Save({&solver});
+    };
   }
   driver.Run(observe_step, nullptr, [&](LBM3D const& initialized) {
     diagnostics.ConfigureProbeSeries({&initialized}, protect_probe_files);
+    if (diagnostics.SeriesEnabled())
+      diagnostics.WriteFrame({&initialized}, {}, {});
   });
   auto const& solver = driver.Solver();
+  checkpoint.Save({&solver}, true);
   diagnostics.Finish(solver);
+  if (diagnostics.FrameDue(solver.Step(), true))
+    diagnostics.WriteFrame({&solver}, {}, {});
+  diagnostics.PublishFrames();
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   amrex::Print() << "CASE PACKAGE completed step=" << driver.Solver().Step()
                  << " time=" << driver.Solver().Time() << '\n';

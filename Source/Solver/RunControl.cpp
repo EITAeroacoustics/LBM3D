@@ -43,7 +43,10 @@ RunControl::RunControl(SolverParameters const& parameters)
           << " progress_interval=" << m_progress_interval << '\n';
 }
 
-void RunControl::Start() { m_wall_start = amrex::second(); }
+void RunControl::Start(int initial_step) {
+  m_initial_step = initial_step;
+  m_wall_start = amrex::second();
+}
 
 bool RunControl::ShouldAdvance(LBM3D const& solver) const {
   return solver.Step() < m_max_step && solver.Time() < m_stop_time;
@@ -55,16 +58,17 @@ bool RunControl::FinishStep(LBM3D const& solver) const {
   bool const reached_stop_time = solver.Time() >= m_stop_time;
   Real elapsed = 0.0;
   bool reached_wall_limit = false;
-  bool const check_wall_time = step == 1 || step % wall_check_interval == 0;
+  bool const check_wall_time =
+      step - m_initial_step == 1 || step % wall_check_interval == 0;
   if (!reached_max_step && !reached_stop_time && m_wall_time_limit_s > 0.0 &&
       check_wall_time) {
     elapsed = amrex::second() - m_wall_start;
     ParallelDescriptor::ReduceRealMax(elapsed);
     reached_wall_limit = elapsed >= m_wall_time_limit_s;
   }
-  bool const report_progress = step == 1 || step % m_progress_interval == 0 ||
-                               reached_max_step || reached_stop_time ||
-                               reached_wall_limit;
+  bool const report_progress =
+      step - m_initial_step == 1 || step % m_progress_interval == 0 ||
+      reached_max_step || reached_stop_time || reached_wall_limit;
   if (report_progress) {
     Print() << "LBM STEP " << step << " ends."
             << " TIME = " << solver.Time() << " DT = " << solver.TimeStep()

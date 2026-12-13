@@ -1,5 +1,4 @@
 #include "PopulationGradientPlan.H"
-#include "SurfelTolerances.H"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +12,7 @@
 namespace lbm3d::preprocess {
 namespace {
 
+constexpr double gradient_pivot_guard_ulps = 128.;
 using Matrix3 = std::array<Point3, 3>;
 
 Point3 SolveCholesky(Matrix3 const& lower, Point3 const& rhs) {

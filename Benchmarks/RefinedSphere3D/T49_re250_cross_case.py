@@ -9,14 +9,13 @@ from pathlib import Path
 
 from T35_re250_sparse import case_settings, input_vector
 from T34_sparse_sphere_bits import input_sponge_thicknesses
-from T38_l4_surface_shell import read_layout
+from sphere_layout_reference import level_counts, read_layout
 from T40_re250_fixed_gates import assess as assess_fixed_gates
 from T40_re250_fixed_gates import (
     finite_number,
     matches_protocol_final_window,
     sha256_file,
 )
-from T41_l5_package_support import level_counts
 from T45_three_grid_static import SPECS, physical_box_sets, physical_hashes
 from generate_l5_sensitivity_cases import (
     VARIANTS,
@@ -65,9 +64,16 @@ def auxiliary_gates(entry: dict, case: dict) -> dict:
         t40_path = Path(entry["t40"]).resolve(strict=True)
         wall = json.loads(t36_path.read_text())
         actual = json.loads(t40_path.read_text())
-        recalculated = assess_fixed_gates(case["t35"], wall, case["t35_sha256"])
+        loads = None
+        if "load_fluctuations" in actual:
+            loads = Path(entry["t35"]).resolve().with_name("loads.csv")
+            if not loads.exists():
+                loads = loads.with_suffix(".csv.gz")
+        recalculated = assess_fixed_gates(case["t35"], wall, case["t35_sha256"], loads)
         if (
             actual["status"] != recalculated["status"]
+            or actual.get("scalar_status") != recalculated.get("scalar_status")
+            or actual.get("load_fluctuations") != recalculated.get("load_fluctuations")
             or actual["checks"] != recalculated["checks"]
             or actual["evidence"]["t35_result_sha256"] != case["t35_sha256"]
             or actual["evidence"]["near_wall_summary_sha256"] != sha256_file(t36_path)
@@ -77,7 +83,9 @@ def auxiliary_gates(entry: dict, case: dict) -> dict:
         result["t40_protocol_current"] = actual["evidence"][
             "protocol_sha256"
         ] == sha256_file(PROTOCOL)
-        result["t40_steady_passed"] = all(
+        result["t40_steady_passed"] = actual[
+            "status"
+        ] != "load_fluctuation_alert" and all(
             actual["checks"][name]["passed"] is True
             for name in (
                 "cd_half_window_relative_difference",
@@ -166,7 +174,7 @@ def load_case(entry: dict, name: str) -> dict:
     ):
         raise ValueError(f"{name}: case files differ from their static manifest")
     version = (package / "Complete").read_text().strip()
-    if version != manifest.get("package_version_requested", "LBM3D_CASE_V13"):
+    if version != manifest.get("package_version_requested", "LBM3D_CASE_V20"):
         raise ValueError(f"{name}: package version differs from its case")
     levels = read_layout(layout, expected_levels=6)
     if (
@@ -183,15 +191,9 @@ def load_case(entry: dict, name: str) -> dict:
     reserved_widths = tuple(
         map(int, (package / "Header").read_text().splitlines()[5].split())
     )
-    if not (
-        (version == "LBM3D_CASE_V17" and reserved_widths == (0, 0))
-        or (
-            version == "LBM3D_CASE_V13"
-            and reserved_widths == (0,)
-            and sponge_thicknesses == (0, 0)
-        )
-    ):
-        raise ValueError(f"{name}: expected V17 sponge or V13 without sponge")
+    has_sponge = (package / "Header").read_text().splitlines()[6].split()[-1] == "1"
+    if reserved_widths != (0, 0) or has_sponge != any(sponge_thicknesses):
+        raise ValueError(f"{name}: V20 sponge metadata disagrees with inputs")
     physical = {
         "prob_lo": prob_lo,
         "prob_hi": prob_hi,

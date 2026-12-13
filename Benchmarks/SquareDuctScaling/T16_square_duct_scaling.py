@@ -42,29 +42,31 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def make_input(
-    path: Path, grid: int, y_cells: int, max_grid_size: int, max_grid_size_xz: int
+def make_inputs(
+    folder: Path, grid: int, y_cells: int, max_grid_size: int, max_grid_size_xz: int
 ) -> None:
     scale = 16 / grid
-    xz_grid_size = (
-        f"amr.max_grid_size_x = {max_grid_size_xz}\n"
-        f"amr.max_grid_size_z = {max_grid_size_xz}\n"
-        if max_grid_size_xz != max_grid_size
-        else ""
+    folder.mkdir(parents=True)
+    (folder / "preprocess.inputs").write_text(
+        f"""case.type = square_duct
+package.directory = package
+domain.lower_corner = 0 0 0
+domain.upper_corner = 16 {16 * y_cells / grid:g} 16
+grid.cell_counts = {grid} {y_cells} {grid}
+grid.max_block_size_cells = {max_grid_size_xz} {max_grid_size} {max_grid_size_xz}
+grid.blocking_factors = 8 8 8
+force.density_y = {0.00006 * scale * scale:.17g}
+boundary.x = no_slip_wall
+boundary.y = periodic
+boundary.z = no_slip_wall
+"""
     )
-    path.write_text(
-        "max_step = 60\n"
-        "geometry.prob_lo = 0 0 0\n"
-        f"geometry.prob_hi = 16 {16 * y_cells / grid:g} 16\n"
-        "geometry.is_periodic = 0 1 0\n"
-        f"amr.n_cell = {grid} {y_cells} {grid}\n"
-        "amr.max_level = 0\n"
-        "amr.blocking_factor = 8\n"
-        f"amr.max_grid_size = {max_grid_size}\n"
-        f"{xz_grid_size}"
-        f"physics.nu = {0.06 * scale:.17g}\n"
-        f"duct.force_y = {0.00006 * scale * scale:.17g}\n"
-        "amrex.the_arena_init_size = 0\n"
+    (folder / "run.inputs").write_text(
+        f"""package.directory = package
+fluid.kinematic_viscosity = {0.06 * scale:.17g}
+run.benchmark = t16
+run.max_steps = 60
+"""
     )
 
 
@@ -136,15 +138,60 @@ def check_y_slabs(
     return [slab_owners[slab] for slab in range(ranks)]
 
 
-def run_command(command: list[str], log: Path, env: dict[str, str]) -> str:
+def run_command(command: list[str], log: Path, env: dict[str, str], work: Path) -> str:
     with log.open("w") as output:
         result = subprocess.run(
-            command, cwd=log.parent, env=env, stdout=output, stderr=subprocess.STDOUT
+            command, cwd=work, env=env, stdout=output, stderr=subprocess.STDOUT
         )
     content = log.read_text(errors="replace")
+    with (
+        log.parent / "../commands.jsonl"
+        if log.name == "run.log"
+        else log.parent / "commands.jsonl"
+    ).open("a") as record:
+        print(
+            json.dumps(
+                dict(
+                    command=command,
+                    exit_code=result.returncode,
+                    gpu_map=env.get("LBM_GPU_MAP"),
+                    log=log.name,
+                    work=str(work),
+                )
+            ),
+            file=record,
+        )
     if result.returncode:
         raise RuntimeError(f"command failed ({result.returncode}): {log}")
     return content
+
+
+def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
+    match = TIMING.search(content)
+    start = content.find("LBM_TIMING_START step=10\n")
+    if (
+        match is None
+        or content.count("LBM_SINGLE_LEVEL_TIMING ") != 1
+        or start < 0
+        or content.count("LBM_TIMING_START step=10\n") != 1
+        or start >= match.start()
+        or content[start + len("LBM_TIMING_START step=10\n") : match.start()].strip()
+        or "CASE PACKAGE mapping=automatic" not in content
+        or "CASE PACKAGE completed step=60" not in content
+        or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
+    ):
+        raise RuntimeError(f"incomplete pure-step timing or remapped case: {log}")
+    if any(path != log for path in log.parent.iterdir()):
+        raise RuntimeError(f"unexpected solver output in {log.parent}")
+    elapsed, seconds = map(float, match.groups())
+    if not (
+        math.isfinite(seconds)
+        and seconds > 0
+        and math.isfinite(elapsed)
+        and math.isclose(elapsed, 50 * seconds, rel_tol=1.0e-8)
+    ):
+        raise RuntimeError(f"invalid step time: {log}")
+    return elapsed, seconds
 
 
 def grid_options(args: argparse.Namespace, mode: str) -> tuple[int, int]:
@@ -171,8 +218,10 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
     for ranks in GPU_MAPS:
         y_cells = strong_y_cells if mode == "strong" else ranks * grid
         input_path = mode_dir / f"inputs-{ranks}gpu"
-        make_input(input_path, grid, y_cells, args.max_grid_size, max_grid_size_xz)
-        package = packages_root / f"{mode}-{ranks}gpu"
+        make_inputs(input_path, grid, y_cells, args.max_grid_size, max_grid_size_xz)
+        work = packages_root / f"{mode}-{ranks}gpu"
+        work.mkdir()
+        package = work / "package"
         env = os.environ.copy()
         env.pop("CUDA_VISIBLE_DEVICES", None)
         env.pop("LBM_GPU_MAP", None)
@@ -180,16 +229,18 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
         command = [
             *launch_prefix(ranks, args.mpirun, args.mpi_options),
             str(args.preprocess),
-            str(input_path),
-            "case.kind=square_duct",
-            f"package.path={package}",
+            "--config",
+            str(input_path / "preprocess.inputs"),
         ]
         log = mode_dir / f"preprocess-{ranks}ranks.log"
-        content = run_command(command, log, env)
-        if f"CASE PACKAGE written={package}" not in content:
+        content = run_command(command, log, env, work)
+        if "CASE PACKAGE written=package" not in content:
             raise RuntimeError(f"incomplete distributed preprocessing: {log}")
         packages[ranks] = package
-        inputs[str(ranks)] = sha256(input_path)
+        inputs[str(ranks)] = {
+            name: sha256(input_path / name)
+            for name in ("preprocess.inputs", "run.inputs")
+        }
 
     runs = []
     for repeat, order in enumerate(RUN_ORDER[: args.repeats], start=1):
@@ -198,39 +249,23 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
             run_dir.mkdir()
             package = packages[ranks]
             env = os.environ.copy()
+            env.pop("LBM_FIELD_FIFO", None)
             env["LBM_GPU_MAP"] = GPU_MAPS[ranks]
             if ranks == 1:
                 env["CUDA_VISIBLE_DEVICES"] = "0"
             command = [
                 *launch_prefix(ranks, args.mpirun, args.mpi_options, True),
                 str(args.solver),
-                f"package.path={package}",
-                f"physics.nu={0.06 * 16 / grid:.17g}",
-                "max_step=60",
-                "amrex.the_arena_init_size=0",
-                "lbm3d.progress_interval=60",
-                "lbm3d.timing=1",
-                "package.mapping_detail=1",
+                "--config",
+                str(mode_dir / f"inputs-{ranks}gpu" / "run.inputs"),
             ]
             log = run_dir / "run.log"
-            content = run_command(command, log, env)
-            match = TIMING.search(content)
-            start = content.find("LBM_TIMING_START step=10\n")
-            if (
-                match is None
-                or start < 0
-                or content.count("LBM_TIMING_START step=10\n") != 1
-                or start >= match.start()
-                or content[
-                    start + len("LBM_TIMING_START step=10\n") : match.start()
-                ].strip()
-                or "CASE PACKAGE mapping=automatic" not in content
-                or "CASE PACKAGE completed step=60" not in content
-                or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
-            ):
-                raise RuntimeError(
-                    f"incomplete pure-step timing or remapped case: {log}"
-                )
+            work = package.parent
+            before = set(work.iterdir())
+            content = run_command(command, log, env, work)
+            if set(work.iterdir()) != before:
+                raise RuntimeError(f"unexpected timing output: {work}")
+            elapsed, seconds = pure_step_timing(log, content)
             boxes = grid_boxes(package / "Header")
             owners = solver_mapping(content, ranks, len(boxes))
             y_cells = strong_y_cells if mode == "strong" else ranks * grid
@@ -240,22 +275,12 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
             slab_owners[str(ranks)] = actual_slabs
             if ranks > 1 and not re.search(r"rank0_send_values=[1-9]\d*/", content):
                 raise RuntimeError(f"inter-rank halo was not exercised: {log}")
-            full_fields = [
-                path.name
-                for path in run_dir.iterdir()
-                if path.name.startswith(("plt", "chk"))
-            ]
-            if full_fields:
-                raise RuntimeError(f"unexpected full-field output: {run_dir}")
-            seconds = float(match[2])
-            if not math.isfinite(seconds) or seconds <= 0:
-                raise RuntimeError(f"invalid step time: {log}")
             runs.append(
                 {
                     "gpus": ranks,
                     "repeat": repeat,
                     "sec_per_step": seconds,
-                    "elapsed_max_s": float(match[1]),
+                    "elapsed_max_s": elapsed,
                     "log": str(log),
                     "log_sha256": sha256(log),
                 }
@@ -319,6 +344,7 @@ def main() -> None:
         parser.error("--strong-y-factor must be positive")
     args.solver = args.solver.resolve(strict=True)
     args.preprocess = args.preprocess.resolve(strict=True)
+    args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",

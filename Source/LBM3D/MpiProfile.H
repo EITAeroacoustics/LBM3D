@@ -1,0 +1,93 @@
+#ifndef LBM3D_MPI_PROFILE_H_
+#define LBM3D_MPI_PROFILE_H_
+
+#include <AMReX_Gpu.H>
+#if LBM_ENABLE_TEST_HOOKS
+#include <AMReX_BoxArray.H>
+#endif
+#include <AMReX.H>
+
+// Test builds only. One host thread advances one level at a time per rank.
+namespace lbm3d::profile {
+
+struct Metrics {
+  double steps{}, boxes{}, cells{}, sponge_patch_cells{};
+  double level_s{}, halo_calls{}, reverse_calls{}, send_messages{},
+      recv_messages{};
+  double send_bytes{}, recv_bytes{}, max_send_peers{}, max_recv_peers{};
+  double post_recv_s{}, post_send_s{}, wait_recv_s{}, wait_send_s{}, sync_s{};
+  double pack_ms{}, unpack_ms{}, local_ms{}, d2h_ms{}, h2d_ms{};
+  double remote_collision_ms{}, interior_stream_ms{}, fallback_launch_s{},
+      batched_ms{};
+  double half_snapshot_s{}, half_interpolate_s{}, half_return_s{}, full_out_s{},
+      full_in_s{};
+  double interface_send_bytes{}, interface_recv_bytes{},
+      interface_local_bytes{}, interface_messages{}, interface_recv_messages{};
+  double parent_send_bytes{}, parent_recv_bytes{}, parent_local_bytes{},
+      parent_messages{}, parent_recv_messages{}, shell_updates{};
+  double half_s{}, full_s{}, restrict_s{}, snapshot_s{};
+  double gather_s{}, reflect_s{}, route_s{}, writer_s{}, apply_s{};
+  double sample_mpi_s{}, route_mpi_s{}, samples{}, sources{}, routes{};
+  double sample_send_bytes{}, sample_recv_bytes{}, route_send_bytes{},
+      route_recv_bytes{};
+  double sample_d2h_bytes{}, sample_h2d_bytes{}, route_d2h_bytes{},
+      route_h2d_bytes{};
+};
+
+#if LBM_ENABLE_TEST_HOOKS
+extern Metrics* current;
+void ReportInterface(double dx, amrex::BoxArray const& boxes,
+                     amrex::Long local_boxes, double layout_s, double plan_s);
+void Begin(int levels);
+void Finish(double elapsed);
+void EndHalo();
+
+class LevelScope {
+public:
+  explicit LevelScope(int level);
+  ~LevelScope() { current = m_parent; }
+
+private:
+  Metrics* m_parent;
+};
+
+class HostTimer {
+public:
+  explicit HostTimer(double Metrics::* field)
+      : m_total(current ? &(current->*field) : nullptr),
+        m_start(m_total ? amrex::second() : 0) {}
+  ~HostTimer() {
+    if (m_total)
+      *m_total += amrex::second() - m_start;
+  }
+
+private:
+  double* m_total;
+  double m_start;
+};
+
+class StreamTimer {
+public:
+  explicit StreamTimer(double Metrics::* field, bool active = true);
+  ~StreamTimer();
+
+private:
+  cudaEvent_t m_stop{};
+  cudaStream_t m_stream{};
+};
+
+#else
+inline constexpr Metrics* current = nullptr;
+inline void EndHalo() {}
+struct LevelScope {
+  explicit LevelScope(int) {}
+};
+struct HostTimer {
+  explicit HostTimer(double Metrics::*) {}
+};
+struct StreamTimer {
+  explicit StreamTimer(double Metrics::*, bool = true) {}
+};
+#endif
+} // namespace lbm3d::profile
+#endif

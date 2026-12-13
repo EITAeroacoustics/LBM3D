@@ -111,9 +111,16 @@ int main(int argc, char* argv[]) {
       }
     }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        layout.boxes.isDisjoint() && layout.boxes.numPts() == affected &&
-            layout.boxes.size() == layout.parent_boxes.size(),
+        layout.boxes.isDisjoint() && layout.boxes.numPts() == affected,
         "Sparse sponge boxes must cover each affected cell exactly once.");
+    amrex::DistributionMapping const owners(base);
+    auto const mapping = layout.Mapping(owners);
+    for (int i = 0; i < layout.boxes.size(); ++i) {
+      auto const hits = base.intersections(layout.boxes[i]);
+      AMREX_ALWAYS_ASSERT(hits.size() == 1 &&
+                          hits.front().second == layout.boxes[i] &&
+                          mapping[i] == owners[hits.front().first]);
+    }
   }
   amrex::Finalize();
   return 0;

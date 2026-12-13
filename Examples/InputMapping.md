@@ -5,13 +5,32 @@
 | 新版用户键 | 当前程序键 | 处理规则 |
 | --- | --- | --- |
 | `package.directory` | `package.path` | 两个阶段共用 |
-| `case.type` | `case.kind` | 沿用案例类型值 |
+| `run.mapping`、`run.mapping_weights` | `lbm3d.mapping`、`lbm3d.mapping_weights` | 按本次运行选择分区和成本 |
+| `checkpoint.prefix`、`checkpoint.interval`、`checkpoint.hdf5_driver` | 同名 | 终态和指定整粗步保存 |
+| `restart.path` | 同名 | 原案例包和已完成的独立断点共同启动 |
+| `case.type` | `case.kind` | uniform、tgv、square_duct、sphere_static 同名，fixed_stl 采用 uniform 初态和 STL |
+| `surface.stl_file`、`surface.eb_subdivisions`、`sponge.*` | 同名 | 按分层模式及面名限定 |
+| `refinement.mode = regions`、区域的 `level`、`lower_corner`、`upper_corner` | `refinement.n_levels`、`refinement.levelN.parent_boxes` | 根据最高层号计层。按物理范围向外取整，统一转换为父层索引闭区间。固定 STL 同层可有多组 |
+| `refinement.mode = layout`、`refinement.layout_file` | 同名 | 从文件头读取层数，保持分块 |
+| `refinement.coarsen_solid_interior`、`refinement.layout_output` | 同名 | 仅 STL 区域模式可开启粗化或导出 |
+| sphere_static 的 `initial.velocity`、`boundary.reference_density` | `sphere.ux/uy/uz`、`sphere.outlet_density` | 边界对应 sphere.inlet_outlet、side_symmetry、side_far_field |
+| `initial.wake_perturbation_amplitude`、`sphere.center`、`sphere.radius` | `sphere.wake_perturbation_amplitude`、`sphere.center_x/y/z`、`sphere.radius` | 仅球体扰动 |
+| `loads.interval_steps` | `ibm.load_interval` | 仅固定 STL |
+| `run.benchmark = t16` | `lbm3d.timing=1`、`lbm3d.progress_interval=60`、`package.mapping_detail=1`、`amrex.the_arena_init_size=0` | 验证组件，固定 60 步 |
+| `initial.velocity_amplitude` | `tgv.U0` | 仅 TGV，全周期 |
+| `force.density_y` | `duct.force_y` | 仅方管，正的 y 向体积力密度 |
+| `plane.output_file`、`plane.axis`、`plane.cell_index` | `lbm3d.sample_plane_path`、`lbm3d.sample_plane_axis`、`lbm3d.sample_plane_index` | 单层 CSV 或 XDMF，x/y/z 映射为 0/1/2 |
+| `plane.position` | `lbm3d.sample_plane_position` | XDMF 物理位置，替代索引。第二截面将 plane 换为 plane2 |
+| `series.interval_steps` | `lbm3d.series_interval_steps` | 可选正整数，全部 XDMF 项按完整粗步同步采样，保留起点与终点 |
+| `volume.output_file` | `lbm3d.volume_path` | 单层或分层三维终态，XDMF + Parallel HDF5，默认关闭 |
+| `surface.density_file` | `lbm3d.surfel_density_path` | 分层 EB2 表面顶点密度，XDMF |
 | `domain.lower_corner`、`domain.upper_corner` | `geometry.prob_lo`、`geometry.prob_hi` | 三个物理坐标 |
 | `grid.cell_counts` | `amr.n_cell` | 三个正整数 |
-| `grid.max_block_size_cells` | `amr.max_grid_size` | 每个网格块沿单轴的最大格数 |
+| `grid.max_block_size_cells` | `amr.max_grid_size` | 单值或三轴值，三轴时分别设置 amr.max_grid_size_x/y/z |
 | `grid.blocking_factors` | `amr.blocking_factor_x/y/z` | 拆成三项 |
-| `boundary.x/y/z` | `case.boundary_x/y/z` | x 的 `velocity_inlet_density_outlet` 对应 `inlet_outlet`，其余已有取值沿用 |
-| `boundary.reference_density` | `case.outlet_rho` | x 高端出口固定密度与 y/z 远场参考密度共用。仅有侧向远场时也适用 |
+| `boundary.x/y/z` | `case.boundary_x/y/z` | 均匀流及 fixed_stl 映射三个面型参数。TGV 和方管验证固定边界并推导周期性。均匀流 x 的 `velocity_inlet_density_outlet` 对应 `inlet_outlet`，其余已有取值沿用 |
+| `boundary.{轴}_{min,max}.type` | 逐面对照后转为轴向参数 | `slip_wall` 归为 `symmetry`。球体分别写入 `sphere.inlet_outlet`、`sphere.boundary_y` 和 `sphere.boundary_z` |
+| `boundary.reference_density` | `case.outlet_rho` 或 `sphere.outlet_density` | x 高端出口固定密度与 y/z 远场参考密度共用。仅有侧向远场时也适用 |
 | `initial.density` | `case.rho` | 初始密度 |
 | `initial.velocity` | `case.ux`、`case.uy`、`case.uz` | 拆成三个分量，共用开放面参考速度 |
 | `fluid.kinematic_viscosity` | `physics.nu` | 无量纲运动黏度 ν，必须为正 |
@@ -39,6 +58,6 @@
 | 示例域上界 x = 128 处放探针 | 拒绝该点并报告点位文件和行号 |
 | 省略分块参数 | 记录实际生效的分块值。复现示例时显式指定 32 和 8 8 8，不将其推广至其他案例 |
 
-[集成测试](../Tests/Core/user_config.py)使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V7/V9 包、分组探针、终止记录和多卡一致性。
+源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V7/V9 包、分组探针、终止记录和多卡一致性。
 
-不带 `--config` 或 `--check-config` 时仍由 AMReX 解析开发案例和回归脚本。用户输入仅开放均匀流前处理和通用求解选项。项目键的校验与映射集中在 [UserInput.cpp](../Source/Input/UserInput.cpp)，MPI 初始化、AMReX 参数注入与生效记录由 [InputSession.cpp](../Source/Input/InputSession.cpp) 管理。
+不带 `--config` 或 `--check-config` 时仍由 AMReX 解析开发案例和回归脚本。初态与固定边界由已有案例提供，配置输入只负责校验与映射。项目键的校验与映射集中在源码仓库的 `Source/Input/UserInput.cpp`，MPI 初始化、AMReX 参数注入与生效记录由 `Source/Input/InputSession.cpp` 管理。

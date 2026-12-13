@@ -32,12 +32,12 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def make_input(n: int, path: Path) -> tuple[int, float]:
+def make_input(n: int, path: Path, steady_run: bool = False) -> tuple[int, float]:
     dx = DOMAIN_WIDTH / n
     scale = BASE_RESOLUTION / n
     nu = BASE_NU * scale
     force_y = BASE_FORCE_Y * scale * scale
-    physical_time = BASE_TIME / scale
+    physical_time = BASE_TIME * (3 if steady_run else 1) / scale
     steps = round(physical_time / dx)
     path.write_text(
         f"max_step = {steps}\n"
@@ -55,24 +55,67 @@ def make_input(n: int, path: Path) -> tuple[int, float]:
     return steps, physical_time
 
 
-def reference_profile(n: int, nu: float, force_y: float, time: float) -> list[float]:
+def reference_profile(
+    n: int, nu: float, force_y: float, time: float, steady: list[float]
+) -> list[float]:
+    """Subtract the decaying start-up modes to avoid truncating the steady tail."""
     odd_modes = range(1, 128, 2)
     sines = {
         mode: [math.sin(mode * math.pi * (index + 0.5) / n) for index in range(n)]
         for mode in odd_modes
     }
-    profile = [0.0] * (n * n)
+    profile = steady.copy()
     for mode_x in odd_modes:
         for mode_z in odd_modes:
             wave2 = (mode_x * mode_x + mode_z * mode_z) / DOMAIN_WIDTH**2
-            coefficient = 16 * force_y / (nu * math.pi**4 * mode_x * mode_z * wave2)
-            if math.isfinite(time):
-                coefficient *= 1 - math.exp(-nu * math.pi**2 * wave2 * time)
+            decay = math.exp(-nu * math.pi**2 * wave2 * time)
+            if decay == 0:
+                break
+            coefficient = (
+                16 * force_y * decay / (nu * math.pi**4 * mode_x * mode_z * wave2)
+            )
             for k, sine_z in enumerate(sines[mode_z]):
                 weighted = coefficient * sine_z
                 for i, sine_x in enumerate(sines[mode_x]):
-                    profile[k * n + i] += weighted * sine_x
+                    profile[k * n + i] -= weighted * sine_x
     return profile
+
+
+def steady_speed(n: int, nu: float, force_y: float) -> list[float]:
+    """Strack & Cook (2007), Eq. 19. Evaluate the cosh ratio without overflow."""
+    half_width = DOMAIN_WIDTH / 2
+    coords = [(2 * i + 1 - n) / n for i in range(n)]
+    values = [0.0] * (n * n)
+    for mode in range(1, 1024, 2):
+        angle = mode * math.pi / 2
+        amplitude = (
+            16
+            * half_width**2
+            * force_y
+            * (-1) ** (mode // 2)
+            / (nu * (mode * math.pi) ** 3)
+        )
+        cosines = [amplitude * math.cos(angle * x) for x in coords]
+        for k, z in enumerate(coords):
+            ratio = (math.exp(angle * (z - 1)) + math.exp(-angle * (z + 1))) / (
+                1 + math.exp(-2 * angle)
+            )
+            for i, coefficient in enumerate(cosines):
+                values[k * n + i] += coefficient * (1 - ratio)
+    return values
+
+
+def read_plane(path: Path, n: int, y: int) -> dict:
+    with path.open(newline="") as stream:
+        points = {}
+        for row in csv.DictReader(stream):
+            i, j, k = (int(row[key]) for key in ("i", "j", "k"))
+            if j != y or not 0 <= i < n or not 0 <= k < n or (i, k) in points:
+                raise RuntimeError(f"invalid or duplicate duct sample: {path}")
+            points[i, k] = tuple(float(row[key]) for key in ("rho", "ux", "uy", "uz"))
+    if len(points) != n * n:
+        raise RuntimeError(f"incomplete duct sample plane: {path}")
+    return points
 
 
 def profile_metrics(
@@ -81,17 +124,15 @@ def profile_metrics(
     scale = BASE_RESOLUTION / n
     nu = BASE_NU * scale
     force_y = BASE_FORCE_Y * scale * scale
-    transient = reference_profile(n, nu, force_y, physical_time)
-    steady = reference_profile(n, nu, force_y, math.inf)
-    with path.open(newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    if len(rows) != n * n:
-        raise RuntimeError(f"incomplete duct sample plane: {path}")
-    delta_sq = steady_delta_sq = transverse_sq = rho_sum = uy_sum = 0.0
-    for row in rows:
-        i, k = int(row["i"]), int(row["k"])
+    steady = steady_speed(n, nu, force_y)
+    transient = reference_profile(n, nu, force_y, physical_time, steady)
+    points = read_plane(path, n, 0)
+    if points != read_plane(path.with_name("last_plane.csv"), n, 7):
+        raise RuntimeError(f"periodic duct end sections disagree: {path}")
+    delta_sq = steady_delta_sq = transverse_sq = rho_sum = uy_sum = speed_delta_sq = 0.0
+    for (i, k), (rho, ux, uy, uz) in points.items():
         index = k * n + i
-        rho, ux, uy, uz = (float(row[name]) for name in ("rho", "ux", "uy", "uz"))
+        speed_delta_sq += (math.hypot(ux, uy, uz) - steady[index]) ** 2
         delta_sq += (uy - transient[index]) ** 2
         steady_delta_sq += (uy - steady[index]) ** 2
         transverse_sq += ux * ux + uz * uz
@@ -104,18 +145,27 @@ def profile_metrics(
         "step": steps,
         "time": physical_time,
         "relative_l2": math.sqrt(delta_sq / sum(v * v for v in transient)),
+        "speed_relative_l2": math.sqrt(speed_delta_sq / sum(v * v for v in steady)),
         "steady_relative_l2": math.sqrt(steady_delta_sq / sum(v * v for v in steady)),
         "transverse_rms": math.sqrt(transverse_sq / (n * n)),
         "mean_rho": rho_sum / (n * n),
         "mean_uy": uy_sum / (n * n),
+        "analytic_mean_uy": math.fsum(transient) / (n * n),
+        "steady_mean_uy": math.fsum(steady) / (n * n),
     }
 
 
 def run(
-    binary: Path, preprocess: Path, mpirun: str, n: int, ranks: int, directory: Path
+    binary: Path,
+    preprocess: Path,
+    mpirun: str,
+    n: int,
+    ranks: int,
+    directory: Path,
+    steady_run: bool,
 ) -> dict:
     directory.mkdir()
-    steps, physical_time = make_input(n, directory / "inputs")
+    steps, physical_time = make_input(n, directory / "inputs", steady_run)
     package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-duct-")
     package = Path(package_temp.name) / "case"
     prepare_env = os.environ.copy()
@@ -149,6 +199,11 @@ def run(
         f"max_step={steps}",
         "amrex.the_arena_init_size=0",
         f"lbm3d.sample_plane_path={directory / 'sample_plane.csv'}",
+        "lbm3d.sample_plane_axis=1",
+        "lbm3d.sample_plane_index=0",
+        f"lbm3d.sample_plane2_path={directory / 'last_plane.csv'}",
+        "lbm3d.sample_plane2_axis=1",
+        "lbm3d.sample_plane2_index=7",
     ]
     completed = subprocess.run(
         command,
@@ -169,6 +224,7 @@ def run(
         raise RuntimeError(f"MPI halo was not exercised: {directory / 'run.log'}")
     metrics = profile_metrics(directory / "sample_plane.csv", n, steps, physical_time)
     (directory / "sample_plane.csv").unlink()
+    (directory / "last_plane.csv").unlink()
     package_temp.cleanup()
     if not all(math.isfinite(value) for value in metrics.values()):
         raise RuntimeError(f"nonfinite duct metric: {directory / 'run.log'}")
@@ -182,6 +238,7 @@ def run(
         or metrics["transverse_rms"] > 1e-5
         or metrics["relative_l2"] > 0.02
         or metrics["steady_relative_l2"] > 0.02
+        or metrics["speed_relative_l2"] > 0.02
     ):
         raise RuntimeError(f"duct metrics failed: {directory / 'run.log'}")
     return {
@@ -199,7 +256,13 @@ def main() -> None:
     parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument(
+        "--strack-cook",
+        action="store_true",
+        help="triple the run time to suppress the start-up transient",
+    )
     args = parser.parse_args()
+    args.run_root = args.run_root.resolve()
     binary = args.binary.resolve(strict=True)
     preprocess = args.preprocess.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
@@ -208,6 +271,8 @@ def main() -> None:
         "binary_sha256": sha256(binary),
         "preprocess_sha256": sha256(preprocess),
         "mpirun": args.mpirun,
+        "strack_cook": args.strack_cook,
+        "periodic_planes": [0, 7],
         "runs": {},
         "convergence": {},
     }
@@ -216,7 +281,13 @@ def main() -> None:
         for n, ranks in ((16, 1), (32, 1), (64, 1), (32, 2), (32, 4)):
             name = f"n{n}_r{ranks}"
             report["runs"][name] = run(
-                binary, preprocess, args.mpirun, n, ranks, args.run_root / name
+                binary,
+                preprocess,
+                args.mpirun,
+                n,
+                ranks,
+                args.run_root / name,
+                args.strack_cook,
             )
             report_path.write_text(json.dumps(report, indent=2) + "\n")
             print(
@@ -224,7 +295,7 @@ def main() -> None:
                 flush=True,
             )
 
-        for metric in ("relative_l2", "steady_relative_l2"):
+        for metric in ("relative_l2", "steady_relative_l2", "speed_relative_l2"):
             errors = [
                 report["runs"][f"n{n}_r1"]["metrics"][metric] for n in (16, 32, 64)
             ]
@@ -240,17 +311,37 @@ def main() -> None:
             for metric in (
                 "relative_l2",
                 "steady_relative_l2",
+                "speed_relative_l2",
                 "transverse_rms",
                 "mean_rho",
                 "mean_uy",
             ):
                 if abs(current[metric] - baseline[metric]) > 1e-8:
                     raise RuntimeError(f"duct {metric} differs on {ranks} ranks")
+        if args.strack_cook:
+            first, last = report["convergence"]["speed_relative_l2"]["errors"][::2]
+            report["speed_order"] = math.log(first / last, 4)
         report["status"] = "passed"
     except RuntimeError as error:
         report["status"] = "failed"
         report["reason"] = str(error)
     report_path.write_text(json.dumps(report, indent=2) + "\n")
+    if report["status"] == "passed":
+        print(
+            "Grid | Steps | Mean uy | Analytic mean uy | Steady mean uy | Transient uy L2 | Steady uy L2 | Steady speed L2 | Transverse RMS"
+        )
+        for n in (16, 32, 64):
+            metrics = report["runs"][f"n{n}_r1"]["metrics"]
+            print(
+                f"{n:4} | {metrics['step']:5} | {metrics['mean_uy']:.9g} | {metrics['analytic_mean_uy']:.9g} | {metrics['steady_mean_uy']:.9g} | {metrics['relative_l2']:.6%} | {metrics['steady_relative_l2']:.6%} | {metrics['speed_relative_l2']:.6%} | {metrics['transverse_rms']:.3e}"
+            )
+        for metric, values in report["convergence"].items():
+            print(metric, "orders", *(f"{order:.5f}" for order in values["orders"]))
+        if args.strack_cook:
+            print(
+                f"Steady speed order {report['speed_order']:.5f} (two periodic sections checked). Strack & Cook Fig. 2 reports 1.9989 over all nodes."
+            )
+        print("N=32 metrics agree on 1/2/4 GPUs. Periodic end sections match.")
     print(f"{report['status']}: {report_path}")
     if report["status"] != "passed":
         raise SystemExit(1)

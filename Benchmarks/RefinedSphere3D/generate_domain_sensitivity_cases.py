@@ -1,4 +1,4 @@
-"""Prepare isolated V13 sphere cases for domain sensitivity."""
+"""Prepare isolated V20 sphere cases for domain sensitivity."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from T33_sparse_sphere import input_text, layout_counts
-from generate_wake_layouts import Box, check_layout, read_layout, write_layout
+from sphere_layout_reference import Box, check_layout, read_layout, tiles, write_layout
 
 
 HERE = Path(__file__).resolve().parent
@@ -21,12 +21,7 @@ GRID_EDGE = 32
 
 
 def base_boxes(cells: tuple[int, int, int]) -> list[Box]:
-    return [
-        (x, y, z, x + GRID_EDGE, y + GRID_EDGE, z + GRID_EDGE)
-        for z in range(0, cells[2], GRID_EDGE)
-        for y in range(0, cells[1], GRID_EDGE)
-        for x in range(0, cells[0], GRID_EDGE)
-    ]
+    return tiles((0, 0, 0, *cells), GRID_EDGE)
 
 
 def replace_setting(source: str, name: str, value: str) -> str:
@@ -50,7 +45,7 @@ def transformed_layout(
         levels.append(
             [tuple(box[axis] + offset[axis % 3] for axis in range(6)) for box in boxes]
         )
-    check_layout(levels, levels)
+    check_layout(levels)
     return levels
 
 
@@ -115,7 +110,7 @@ def write_case(
         "downstream_diameters": (prob_hi[0] - center[0]) / 12,
         "lateral_period_diameters": (prob_hi[1] - prob_lo[1]) / 12,
     }
-    report["package_version"] = "LBM3D_CASE_V17"
+    report["package_version"] = "LBM3D_CASE_V20"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -133,7 +128,7 @@ def main() -> None:
         or sorted(reference[0]) != sorted(base_boxes(BASE_CELLS))
     ):
         parser.error("Expected a four-level sphere layout on the base domain")
-    check_layout(reference, reference)
+    check_layout(reference)
     source_hash = hashlib.sha256(reference_path.read_bytes()).hexdigest()
     output_root = args.output.resolve()
     output_root.mkdir(parents=True, exist_ok=False)

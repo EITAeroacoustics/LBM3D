@@ -220,7 +220,10 @@ int main(int argc, char* argv[]) {
           ranks_without_face >= 2,
           "The slab mirror test must include ranks without a symmetry face.");
     }
-    for (int step = 0; step <= 10; ++step) {
+    bool short_run = false;
+    amrex::ParmParse("test").query("short", short_run);
+    int const last_step = short_run ? 2 : 10;
+    for (int step = 0; step <= last_step; ++step) {
       if (step > 0) {
         half_solver.AdvanceOneStep();
         periodic_solver.AdvanceOneStep();

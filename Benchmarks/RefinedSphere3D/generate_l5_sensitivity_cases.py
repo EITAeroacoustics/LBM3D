@@ -7,17 +7,21 @@ import hashlib
 import json
 from pathlib import Path
 
-from T38_l4_surface_shell import read_layout
 from T41_l5_package_support import (
     COVERAGE_MODES,
     check_layout,
-    covered_blocks,
-    level_counts,
     sampled_ray_thickness,
 )
-from T42_l5_surface_shell import write_layout
 from generate_domain_sensitivity_cases import base_boxes, replace_setting
-from generate_wake_layouts import L3_FRONT, L3_WAKE, subtract_all, tiles
+from sphere_layout_reference import (
+    covered_blocks,
+    level_counts,
+    read_layout,
+    L3_FRONT,
+    L3_WAKE,
+    extend_region,
+    write_layout,
+)
 
 
 BASE_CELLS = (192, 96, 96)
@@ -126,8 +130,7 @@ def extend_l3(
     base: list[list[tuple[int, ...]]], tube: tuple[int, ...]
 ) -> list[list[tuple[int, ...]]]:
     levels = [boxes.copy() for boxes in base]
-    for tile in tiles(tube):
-        levels[3].extend(subtract_all(tile, base[3]))
+    levels[3].extend(extend_region(tube, base[3]))
     if level_counts(levels)[3] == level_counts(base)[3]:
         raise ValueError("Selected L3 interface does not move")
     return levels
@@ -311,7 +314,7 @@ def write_case(
         "l5_max_box_edge": baseline_manifest.get("l5_max_box_edge", 32),
         "layout_sha256": sha256_file(layout),
         "input_sha256": sha256_file(inputs),
-        "package_version_requested": "LBM3D_CASE_V17",
+        "package_version_requested": "LBM3D_CASE_V20",
         "prob_lo": prob_lo,
         "prob_hi": tuple(
             map(int, changes.get("geometry.prob_hi", "384 192 192").split())

@@ -1,0 +1,201 @@
+#include "MpiProfile.H"
+
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
+#include <AMReX_ParmParse.H>
+#include <AMReX_BaseFab.H>
+#include <mpi.h>
+#include <sys/resource.h>
+
+#include <iomanip>
+#include <vector>
+
+namespace lbm3d::profile {
+
+Metrics* current = nullptr;
+
+void ReportInterface(double dx, amrex::BoxArray const& boxes,
+                     amrex::Long local_boxes, double layout_s, double plan_s) {
+  bool enabled = false;
+  amrex::ParmParse("lbm3d").query("mpi_profile", enabled);
+  if (enabled)
+    amrex::AllPrint() << "LBM_INTERFACE_PLAN rank="
+                      << amrex::ParallelDescriptor::MyProc()
+                      << " parent_dx=" << dx << " boxes=" << boxes.size()
+                      << " cells=" << boxes.numPts()
+                      << " local_boxes=" << local_boxes
+                      << " layout_s=" << layout_s << " plan_s=" << plan_s
+                      << '\n';
+}
+
+namespace {
+struct Interval {
+  cudaEvent_t start{}, stop{};
+  double* total{};
+};
+std::vector<Metrics> rows;
+std::vector<Interval> intervals;
+std::size_t used = 0;
+
+struct Column {
+  char const* name;
+  double Metrics::* field;
+};
+constexpr Column columns[] = {
+    {"steps", &Metrics::steps},
+    {"boxes", &Metrics::boxes},
+    {"cells", &Metrics::cells},
+    {"sponge_patch_cells", &Metrics::sponge_patch_cells},
+    {"level_s", &Metrics::level_s},
+    {"halo_calls", &Metrics::halo_calls},
+    {"reverse_calls", &Metrics::reverse_calls},
+    {"send_messages", &Metrics::send_messages},
+    {"recv_messages", &Metrics::recv_messages},
+    {"send_bytes", &Metrics::send_bytes},
+    {"recv_bytes", &Metrics::recv_bytes},
+    {"max_send_peers", &Metrics::max_send_peers},
+    {"max_recv_peers", &Metrics::max_recv_peers},
+    {"post_recv_s", &Metrics::post_recv_s},
+    {"post_send_s", &Metrics::post_send_s},
+    {"wait_recv_s", &Metrics::wait_recv_s},
+    {"wait_send_s", &Metrics::wait_send_s},
+    {"sync_s", &Metrics::sync_s},
+    {"pack_ms", &Metrics::pack_ms},
+    {"unpack_ms", &Metrics::unpack_ms},
+    {"local_ms", &Metrics::local_ms},
+    {"d2h_ms", &Metrics::d2h_ms},
+    {"h2d_ms", &Metrics::h2d_ms},
+    {"remote_collision_ms", &Metrics::remote_collision_ms},
+    {"interior_stream_ms", &Metrics::interior_stream_ms},
+    {"fallback_launch_s", &Metrics::fallback_launch_s},
+    {"batched_ms", &Metrics::batched_ms},
+    {"half_snapshot_s", &Metrics::half_snapshot_s},
+    {"half_interpolate_s", &Metrics::half_interpolate_s},
+    {"half_return_s", &Metrics::half_return_s},
+    {"full_out_s", &Metrics::full_out_s},
+    {"full_in_s", &Metrics::full_in_s},
+    {"interface_send_bytes", &Metrics::interface_send_bytes},
+    {"interface_recv_bytes", &Metrics::interface_recv_bytes},
+    {"interface_local_bytes", &Metrics::interface_local_bytes},
+    {"interface_messages", &Metrics::interface_messages},
+    {"half_s", &Metrics::half_s},
+    {"full_s", &Metrics::full_s},
+    {"parent_send_bytes", &Metrics::parent_send_bytes},
+    {"parent_recv_bytes", &Metrics::parent_recv_bytes},
+    {"parent_local_bytes", &Metrics::parent_local_bytes},
+    {"parent_messages", &Metrics::parent_messages},
+    {"parent_recv_messages", &Metrics::parent_recv_messages},
+    {"shell_updates", &Metrics::shell_updates},
+    {"restrict_s", &Metrics::restrict_s},
+    {"snapshot_s", &Metrics::snapshot_s},
+    {"interface_recv_messages", &Metrics::interface_recv_messages},
+    {"gather_s", &Metrics::gather_s},
+    {"reflect_s", &Metrics::reflect_s},
+    {"route_s", &Metrics::route_s},
+    {"writer_s", &Metrics::writer_s},
+    {"apply_s", &Metrics::apply_s},
+    {"sample_mpi_s", &Metrics::sample_mpi_s},
+    {"route_mpi_s", &Metrics::route_mpi_s},
+    {"samples", &Metrics::samples},
+    {"sources", &Metrics::sources},
+    {"routes", &Metrics::routes},
+    {"sample_send_bytes", &Metrics::sample_send_bytes},
+    {"sample_recv_bytes", &Metrics::sample_recv_bytes},
+    {"route_send_bytes", &Metrics::route_send_bytes},
+    {"route_recv_bytes", &Metrics::route_recv_bytes},
+    {"sample_d2h_bytes", &Metrics::sample_d2h_bytes},
+    {"sample_h2d_bytes", &Metrics::sample_h2d_bytes},
+    {"route_d2h_bytes", &Metrics::route_d2h_bytes},
+    {"route_h2d_bytes", &Metrics::route_h2d_bytes},
+};
+} // namespace
+
+LevelScope::LevelScope(int level) : m_parent(current) {
+  if (current)
+    current = &rows.at(level);
+}
+
+void Begin(int levels) {
+  rows.assign(levels, {});
+  current = &rows.front();
+  // Events never span a completed Halo. No allocation inside timed steps.
+  intervals.resize(amrex::Gpu::numGpuStreams() + 8);
+  for (auto& interval : intervals) {
+    AMREX_GPU_SAFE_CALL(cudaEventCreate(&interval.start));
+    AMREX_GPU_SAFE_CALL(cudaEventCreate(&interval.stop));
+  }
+}
+
+StreamTimer::StreamTimer(double Metrics::* field, bool active) {
+  if (!current || !active)
+    return;
+  auto& interval = intervals.at(used++);
+  interval.total = &(current->*field);
+  m_stop = interval.stop;
+  m_stream = amrex::Gpu::gpuStream();
+  AMREX_GPU_SAFE_CALL(cudaEventRecord(interval.start, m_stream));
+}
+
+StreamTimer::~StreamTimer() {
+  if (m_stop)
+    AMREX_GPU_SAFE_CALL(cudaEventRecord(m_stop, m_stream));
+}
+
+void EndHalo() {
+  // Called only after the existing final streamSynchronizeAll.
+  for (std::size_t index = 0; index < used; ++index) {
+    auto const& interval = intervals[index];
+    float ms = 0;
+    AMREX_GPU_SAFE_CALL(
+        cudaEventElapsedTime(&ms, interval.start, interval.stop));
+    *interval.total += ms;
+  }
+  used = 0;
+}
+
+void Finish(double elapsed) {
+  if (!current)
+    return;
+  current = nullptr;
+  AMREX_ALWAYS_ASSERT(used == 0);
+  for (auto& interval : intervals) {
+    AMREX_GPU_SAFE_CALL(cudaEventDestroy(interval.start));
+    AMREX_GPU_SAFE_CALL(cudaEventDestroy(interval.stop));
+  }
+  intervals.clear();
+  namespace pd = amrex::ParallelDescriptor;
+  rusage usage{};
+  getrusage(RUSAGE_SELF, &usage);
+  std::size_t free_bytes = 0, total_bytes = 0;
+  AMREX_GPU_SAFE_CALL(cudaMemGetInfo(&free_bytes, &total_bytes));
+  // One compact row per rank at a time on the I/O rank, outside timing.
+  constexpr int width = 4 + int(std::size(columns));
+  std::vector<double> received(
+      pd::IOProcessor() ? std::size_t(width) * pd::NProcs() : 0);
+  for (std::size_t level = 0; level < rows.size(); ++level) {
+    double local[width]{elapsed, double(usage.ru_maxrss),
+                        double(total_bytes - free_bytes),
+                        double(amrex::TotalBytesAllocatedInFabsHWM())};
+    for (std::size_t i = 0; i < std::size(columns); ++i)
+      local[4 + i] = rows[level].*columns[i].field;
+    BL_MPI_REQUIRE(MPI_Gather(local, width, MPI_DOUBLE, received.data(), width,
+                              MPI_DOUBLE, pd::IOProcessorNumber(),
+                              pd::Communicator()));
+    if (!pd::IOProcessor())
+      continue;
+    for (int rank = 0; rank < pd::NProcs(); ++rank) {
+      auto const* row = received.data() + std::size_t(rank) * width;
+      amrex::Print output;
+      output << std::setprecision(16) << "LBM_MPI_PROFILE level=" << level
+             << " rank=" << rank << " window_s=" << row[0]
+             << " peak_rss_kib=" << row[1]
+             << " device_used_end_bytes=" << row[2]
+             << " peak_fab_bytes=" << row[3];
+      for (std::size_t i = 0; i < std::size(columns); ++i)
+        output << " " << columns[i].name << "=" << row[4 + i];
+      output << '\n';
+    }
+  }
+  rows.clear();
+}
+} // namespace lbm3d::profile

@@ -87,7 +87,8 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   source_a.source_cell = local_cell;
   source_a.incoming_direction = 1;
   source_a.targets = {{local_target, 2, {0.5, {0.25, 0.25, 0.25}}},
-                      {target, 1, {0.5, {0.25, 0.25, 0.25}}}};
+                      {target, 1, {0.25, {0.125, 0.125, 0.125}}},
+                      {target, 1, {0.25, {0.125, 0.125, 0.125}}}};
   lbm3d::case_io::TransportSourceData source_b;
   source_b.source_cell = {local_cell[0] + 1, local_cell[1], local_cell[2]};
   source_b.incoming_direction = 3;
@@ -134,6 +135,17 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
                       routes.TargetRoutes().empty());
   AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
+  amrex::Gpu::DeviceVector<double> source(masses.size()),
+      target_values(expected.size());
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, masses.begin(), masses.end(),
+                   source.begin());
+  routes.RouteDevice(source, target_values);
+  std::vector<double> actual(expected.size());
+  amrex::Gpu::streamSynchronize();
+  if (!actual.empty())
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, target_values.begin(),
+                     target_values.end(), actual.begin());
+  AMREX_ALWAYS_ASSERT(actual == expected);
 }
 
 void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
@@ -220,7 +232,14 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
       population = 0.1;
     }
   }
-  writer.Prepare({}, values);
+  amrex::Gpu::DeviceVector<lbm3d::ibm::PostCollisionCellValues> device(
+      values.size());
+  auto prepare = [&]() {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, values.begin(), values.end(),
+                     device.begin());
+    writer.PrepareImplicit(device);
+  };
+  prepare();
   auto const& row = *std::find_if(
       rows.Rows().begin(), rows.Rows().end(),
       [](auto const& candidate) { return candidate.has_implicit_predecessor; });
@@ -232,11 +251,12 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
       std::to_string(row.implicit_predecessor_cell[1]) + "," +
       std::to_string(row.implicit_predecessor_cell[2]) +
       ") q=" + std::to_string(row.outgoing_direction);
-  for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN()}) {
+  for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::infinity()}) {
     values[position].populations[row.outgoing_direction] = invalid;
     bool rejected = false;
     try {
-      writer.Prepare({}, values);
+      prepare();
     } catch (std::runtime_error const& error) {
       rejected = std::string(error.what()).find(address) != std::string::npos;
     }

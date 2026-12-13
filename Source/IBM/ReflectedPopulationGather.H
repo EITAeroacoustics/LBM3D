@@ -13,8 +13,8 @@ namespace lbm3d::ibm {
 // A reflected source also needs postcollision values at the neighbors in its
 // gradient stencil. Resolve those cells against the solver's current mapping,
 // not the preprocessing rank layout. Request each remote cell once and send
-// only its requested directions over MPI; the local GPU-to-host sampler still
-// stages all 19 directions per cell. Returned cells follow Cells(); only
+// only requested directions through pinned host buffers. Device results follow
+// Cells() and are valid until the next Gather on the same stream. Only
 // requested directions are defined in remote cell values.
 class ReflectedPopulationGather {
 public:
@@ -29,28 +29,29 @@ public:
 
   std::vector<CellIndex> const& Cells() const noexcept { return m_cells; }
 
-  std::vector<PostCollisionCellValues> const&
+  amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
   Gather(PhysicalPopulationReader const& physical, amrex::Real tau);
+
+  // Public device records for CUDA extended lambdas.
+  struct DirectionSlot {
+    int cell;
+    int direction;
+  };
+  struct LocalCopy {
+    int source;
+    int target;
+  };
 
 private:
   std::vector<CellIndex> m_cells;
-  std::vector<int> m_cell_direction_masks;
-  std::vector<std::size_t> m_local_positions;
-  std::vector<std::size_t> m_local_sample_indices;
-  std::vector<std::size_t> m_remote_positions;
-  std::vector<int> m_incoming_direction_masks;
-  std::vector<int> m_send_value_offsets;
-  std::vector<int> m_receive_value_offsets;
-  std::vector<int> m_send_counts;
-  std::vector<int> m_send_displacements;
-  std::vector<int> m_receive_counts;
-  std::vector<int> m_receive_displacements;
-  std::vector<std::size_t> m_incoming_sample_indices;
   std::unique_ptr<PostCollisionCellSampler> m_sampler;
-  std::vector<PostCollisionCellValues> m_local_values;
-  std::vector<PostCollisionCellValues> m_values;
-  std::vector<double> m_send_values;
-  std::vector<double> m_receive_values;
+  amrex::Gpu::DeviceVector<LocalCopy> m_local;
+  amrex::Gpu::DeviceVector<DirectionSlot> m_pack, m_unpack;
+  amrex::Gpu::DeviceVector<PostCollisionCellValues> m_values;
+  amrex::Gpu::DeviceVector<double> m_device_send, m_device_receive;
+  amrex::Gpu::PinnedVector<double> m_send_values, m_receive_values;
+  std::vector<int> m_send_counts, m_send_displacements;
+  std::vector<int> m_receive_counts, m_receive_displacements;
 };
 
 } // namespace lbm3d::ibm

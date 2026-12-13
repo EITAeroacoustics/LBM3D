@@ -2,6 +2,14 @@
 
 `lbm3d_preprocess` 用三维 MPI/OpenMP、双精度的 CPU AMReX 构建。它把案例定义转换成可由求解器分布式读取的**初值案例包**；前处理和求解器使用各自匹配的 AMReX 构建及独立的构建目录。
 
+## 固定边界的几何来源
+
+固定边界统一由 CPU AMReX EB2 重建。前处理构建和导出安装包都要求三维 MPI/OpenMP、DOUBLE、EB。STL 只提供输入和校验依据。生产前处理生成 **V20**，独立 CPU 读取程序可以按新的 MPI 分区回读。CUDA 求解器按本次 MPI 分区读 V20，执行最细层 AA 反射和载荷归约。固定边界旧包须重新生成。请求表面密度输出时，早期缺少面片的 V20 也须重新生成。
+
+`surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
+
+构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `lbm3d_preprocess` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v18-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
+
 ## 功能与职责边界
 
 | 环节 | 前处理负责 | 求解器负责 |
@@ -9,18 +17,19 @@
 | 网格 | 建立 L0 网格块与固定 2:1 加密层级；可读取稀疏矩形布局，不保存前处理 rank 归属 | 按本次 MPI rank 数由 AMReX 分配块，按包内几何推进 |
 | 初态 | 案例通过 `PreprocessCase::initial_condition` 填入密度和三维速度；逐层并行写出四分量 `InitialMacros` | 由宏观初态生成 D3Q19 平衡分布函数并编码 AA 存储 |
 | 物理设置 | 保存逐面边界条件、可选均匀体积力、稀疏缓冲强度和 `dimensionless` 单位约定 | 实施边界、Guo 力项和数值推进；从运行输入读取 `physics.nu` |
-| 固定几何 | 读取 STL 三角面，在本 rank 所属块内裁剪，写入 Surfel、流体格体积／质心及反射输运计划 | 在时间步内执行 Surfel 修正和 AA 槽写回 |
+| 固定几何 | 从 EB2 子格汇总体积、质心、边界和开口，推导 D3Q19 反射计划 | 最细层按 V20 做 AA 写回 |
 | 运行控制 | 不保存停止条件或诊断选项 | `Driver` 控制步数和停止条件；求解器入口按需执行诊断 |
 
-`preprocess.cpp` 选择案例、读取 `surface.stl_file` 参数并组织写包；`PreprocessGrid.*` 构造网格；`InitialMacroWriter.H` 约束初态填写。`SurfacePreparation.*` 将 STL 分片、逐层几何和块归属组装为可供后续生成使用的局部曲面；`StlSurface.*` 分片读取曲面，`DistributedSurfaceValidation.*` 校验几何并计算全局包围盒，`SurfaceRouting.*` 依照网格块归属路由三角面。`SurfelGeometry.*`、`SurfelGeneration.*`、`SurfelFluidCells.*` 和 `SurfelPlan.*` 生成静态几何；`ReflectedTransportWriter.*` 生成 V13/V15/V17 的反射输运记录；`CaseIO/` 负责包格式与并行 I/O。STL 文件选择独立于 `case.kind`；案例通过 `PreprocessCase` 声明是否要求 STL，以及可选的面数预期。宏观初态路径不使用 D3Q19；只有 Surfel 静态输运计划及其包校验使用 `Model/D3Q19.H` 中的方向定义。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
+`preprocess.cpp` 选择案例、读取 `surface.stl_file` 参数并组织写包；`PreprocessGrid.*` 构造网格；`InitialMacroWriter.H` 约束初态填写。`StlSurface.*` 分片读取曲面，`DistributedSurfaceValidation.*` 完成拓扑和自交检查。`EbSurface.*` 按格线分配交点并向需要的块路由，`EbGeometry.*` 在本地有界区域调用 AMReX EB2。`EbTransport.*` 生成反射计划，`EbAudit.*` 检查共享面、梯度、源端和目标端。`CaseIO/` 负责包格式与并行 I/O。STL 文件选择独立于 `case.kind`；案例通过 `PreprocessCase` 声明是否要求 STL，以及可选的面数预期。宏观初态路径不使用 D3Q19；只有 Surfel 静态输运计划及其包校验使用 `Model/D3Q19.H` 中的方向定义。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
 
 内置 `case.kind=uniform` 始终可用。默认构建还包含开发案例 `tgv`、`square_duct` 和 `sphere_static`；设置 `LBM_BUILD_BENCHMARK_CASES=OFF` 时只编入均匀场。新案例应提供 `PreprocessCase`，按当前应用入口接入，不修改 LBM3D 数值核心。
 
-闭合凸体几何可配合 `uniform` 或 `sphere_static` 初态案例使用；`sphere_static` 要求提供 STL。需同时配置稀疏分层布局，例如在现有输入中加入：
+闭合单体几何可配合 `uniform` 或 `sphere_static` 初态案例使用；`sphere_static` 要求提供 STL。需同时配置稀疏分层布局，例如在现有输入中加入：
 
 ```text
 case.kind = sphere_static
 surface.stl_file = /shared/cases/body.stl
+surface.eb_subdivisions = 4
 ```
 
 STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与 `sphere.center_x/y/z` 只用于可选的尾流初态扰动；`sphere.subdivisions` 是球体回归脚本的可选面数核对参数，不负责生成几何。
@@ -28,23 +37,17 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 ## 数据流与并行方式
 
 1. 无稀疏布局时，AMReX 根据输入构建 L0 网格块；指定 `refinement.layout_file` 时，文件中的 L0 块为准，前处理检查其无重叠且完整覆盖基础域，再为并行写入临时分配本次 rank。`refinement.n_levels` 和逐层矩形区域定义固定加密。
-2. MPI rank 只生成并写入自己拥有的网格块；初始宏观场由 rank 内 OpenMP 线程填充，通过 AMReX `VisMF` 按层并行写出并释放暂存场。
-3. 有 STL 曲面时，前处理先按曲面包围盒跳过不相交块的几何计算，再生成静态 Surfel、流体格记录和 V13/V15/V17 反射目标计划；空块仍写入空记录。MPI 只路由需要跨 rank 归属的静态记录。
-4. 各层数据和 `Header` 写完后才发布 `Complete`。求解器可使用不同的 rank 数重新映射并分布式读取，初值从第 0 步开始。
+2. MPI rank 只生成并写入自己拥有的网格块；初始宏观场由 rank 内 OpenMP 线程填充，通过 Parallel HDF5 按层并行写出并释放暂存场。
+3. 有 STL 时只对有效格写逐层流体记录。最细层各块另写 `EB2/Data_*` 并用 `EB2/Index` 定位，保存边界、开口、多次反射路线和梯度。另将子格边截点组成的可视化多边形写入 `SurfelFacets/Data_*`，不参与反射权重计算。空块也写版本和块身份。无整场几何广播。
+4. 所有分片关闭、状态归约和 `Header` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。V20 禁止混入旧流体或反射记录。
 
 求解器按本次 MPI 作业中的 rank 数调用 AMReX `DistributionMapping`；MPI 启动配置决定每个节点启用多少 rank/GPU。当前映射按同等 rank 容量工作，不按异构 GPU 的显存或算力设置权重。
 
-`sphere_static` 必须提供 `surface.stl_file`，可读 ASCII 和二进制 STL。多 rank 时，二进制 STL 以 MPI-IO 按固定 50 字节面片记录分片读取；ASCII STL 每个 rank 流式扫描文件，但只保留分配给自己的面片，因而不复制整份几何到内存，读盘量仍随 rank 数增加。超大模型建议使用二进制 STL。面片 ID 始终取 STL 中的记录序号，与前处理 rank 数无关。坐标直接使用案例的无量纲物理坐标，不自动缩放或平移；标准二进制 STL 的顶点精度为 FP32，ASCII 顶点按文本数值解析。顶点顺序决定外法向，文件中的 facet normal 不参与计算。输入须为闭合、外向、单连通的凸体三角网，且离各域面至少一个 L0 格宽。二进制 STL 的相邻面凸性检查默认允许一个 `FP32 epsilon × 局部坐标量级` 的顶点舍入余量；可用 `surfel.binary_convexity_roundoff_factor` 调整，设为 0 则执行严格检查。ASCII STL 不使用该余量，明显非凸的二进制网格仍会被拒绝。非凸体、多部件和开放曲面会在前处理阶段拒绝；一般非凸几何的体积分割尚未实现。精确 Restart 和球体 Re=250／100／300 物理验收尚未完成。案例包中的四分量宏观场是初值，不是求解结果，也不足以精确恢复运行中的分布函数状态。
-
-`Tests/IBM/surfel_closed_volume.cpp` 中的非凸体积积分仅是研究性契约，不属于前处理生产接口。
-
-分布式校验将边与顶点按坐标哈希分配给负责 rank，检查闭合、面朝向、局部凸性、连通性和正体积，不在根 rank 汇集整份网格。`RouteSurfaceTriangles` 按三角面包围盒分发 Surfel 所需面片；`RouteInfluentialPlanes` 按支撑平面与网格块的关系分发切格体积所需约束。被子层完整覆盖的父层块不接收面片或支撑平面。两类记录合并去重并按面片 ID 排序。rank 常驻几何量随本地网格需要的面片和支撑平面增长；若一个 rank 拥有覆盖整个物体的大块，或其多个块分布在物体的不同方向，仍可能需要完整几何。前处理日志报告原始总面数和最大 rank 路由后面数；该值在 D48 两 rank 回归中等于总面数 8192，说明此布局未降低最大 rank 的几何常驻量。
-
-Surfel 与反射输运生成按实际网格块索引候选三角面，避免每块扫描本 rank 的所有面片；`SurfaceTriangleIndex` 只为请求的本地块保存候选表，不按全局块数建立空表。切格体积只保留可影响本地块的支撑平面，按面片 ID 顺序裁剪。分布式输入和几何计算的数值检查见 `lbm3d_stl_shard_contract`、`lbm3d_distributed_surface_validation_contract`、`lbm3d_surface_routing_contract` 和 `T58_fluid_routing.py`。
+`sphere_static` 必须提供 `surface.stl_file`，且输入必须是标准二进制 STL；ASCII STL 会被拒绝。STL 文件须位于所有 rank 看到相同内容的共享文件系统；各节点本地同名但内容不同的文件不受支持。MPI-IO 按固定 50 字节面片记录分片读取，面片 ID 取文件中的记录序号，与前处理 rank 数无关。顶点为 FP32，读入后以 FP64 进行几何运算；坐标直接使用案例的无量纲物理坐标，不自动缩放或平移。顶点顺序决定外法向，文件中的 facet normal 不参与计算。支持闭合、外向、无自交、连通、属数为零的单个固体，允许非凸外形。几何与各域面的距离须大于一格 L0 格宽，边界及输运支撑需留在最细层有效覆盖区。节点间薄壁、窄缝或同一输运格内的断开流体可能导致拒绝。遇到分辨率问题须检查 STL 和局部格宽并加密。输入探针不能证明任意复杂曲面在给定分辨率下均已解析。精确 Restart 和球体 Re=250／100／300 物理验收尚未完成。案例包中的四分量宏观场是初值，不是求解结果，也不足以精确恢复运行中的分布函数状态。
 
 ## 构建与运行
 
-先安装三维、MPI、OpenMP、DOUBLE 的 CPU AMReX，再在项目根目录运行：
+为 EB2 迁移准备三维、MPI、OpenMP、DOUBLE 的 CPU AMReX。配置 AMReX 本身时使用与求解器相同 MPI 的并行 HDF5，传入 `-DAMReX_EB=ON -DAMReX_HDF5=ON`，确认安装的 `AMReXConfig.cmake` 中 `AMReX_EB` 为 `ON`。随后在项目根目录构建前处理程序。
 
 ```sh
 cmake -S . -B build-preprocess-cpu -DCMAKE_BUILD_TYPE=Release \
@@ -67,15 +70,13 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 
 | 选项 | 作用 |
 | --- | --- |
-| `package.vismf_noutfiles=N` | 限制各层 `VisMF` 并发数据文件数；不写入包头 |
-| `package.surfel_write_threads=N` | 设置每 rank 的 Surfel 文件写线程数，默认最多 4；不改变数值记录 |
-| `refinement.n_levels=N`、`refinement.layout_file=...` | 定义固定层数及稀疏矩形布局；无布局文件时逐层设置 `refinement.levelN.coarse_lo/hi` |
-| `surfel.*_fraction` | 调整几何容差；缺省值与允许范围由程序校验并在日志中输出 |
-| `surfel.binary_convexity_roundoff_factor` | 二进制 STL 顶点 FP32 舍入的凸性余量系数，默认 1，允许 0–4；ASCII STL 不使用 |
+| `package.surfel_write_threads=N` | 设置每 rank 的 Surfel 记录大小统计线程数，默认最多 4；不改变数值记录 |
+| `refinement.n_levels=N`、`refinement.levelN.parent_boxes` | 区域模式逐层提供父层索引闭区间。固定 STL 可改用 `refinement.layout_file` 读取精确分块 |
+| `surface.eb_subdivisions` | 每轴 EB2 细分数，可选 2、4、8，默认 4 |
 
 均匀场的 y/z 可设置 `case.boundary_y/z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0；球体使用 `sphere.side_far_field=1` 同时开放 y/z 四面，x 仍按 `sphere.inlet_outlet` 定义。远场参考速度取案例初始速度，参考密度取 `outlet_rho` 或 `sphere.outlet_density`。
 
-均匀场可设置 `case.boundary_x/y/z=symmetry`，对应 `geometry.is_periodic` 设为 0。该理想滑移／对称面按镜面反射处理，可与周期面、无滑移面及 x 速度入口／密度出口组合。开放面与对称面的交线优先保留固体反射，其余缺失方向由开放边界补齐；球体分层案例设置 `sphere.side_symmetry=1` 与 `geometry.is_periodic=0 0 0`，生成 V13 包；该选项与 `sphere.side_far_field=1` 互斥。
+均匀场可设置 `case.boundary_x/y/z=symmetry`，对应 `geometry.is_periodic` 设为 0。该理想滑移／对称面按镜面反射处理，可与周期面、无滑移面及 x 速度入口／密度出口组合。开放面与对称面的交线优先保留固体反射，其余缺失方向由开放边界补齐；球体分层案例设置 `sphere.side_symmetry=1` 与 `geometry.is_periodic=0 0 0`，生成 V20 包；该选项与 `sphere.side_far_field=1` 互斥。
 
 静态 Type II 缓冲区按计算域六个外边界面定义。要启用某一面的缓冲层，必须在前处理输入中显式填写该面的 `thickness_cells`（L0 格数）；未填写或设为 0 即关闭。六面缓冲须逐面填写六个厚度，程序不会自动采用 24／12 格厚度。启用面的 `maximum_strength` 可以分别填写，未填写时为 0.15。以下是 x-max 尾流出口 24 格、其余五面各 12 格的显式配置示例：
 
@@ -90,9 +91,11 @@ sponge.z_min.thickness_cells = 12
 sponge.z_max.thickness_cells = 12
 ```
 
-`x_min` 须对应速度入口、`x_max` 须对应固定密度出口；y/z 面须对应开放远场边界。每个面覆盖整个横截面，局部强度从缓冲内缘向域外边界按二次剖面增加。重叠格点采用 `min(sqrt(sum(beta_face^2)), max(beta_max,face))`，式中最大值只取覆盖该格点的面；对面厚度之和须小于该轴 L0 长度。所有面共用入口速度和出口密度给出的远场参考态。分层案例的缓冲区须与首个细层 patch 隔至少一个 L0 格点。前处理按网格块写 V17 `SpongeStrength` 稀疏场；求解器按本次 rank 映射读取，运行时不再计算区域叠加。旧式宽度输入和旧包已停用，须重新生成 V17 包。
+`x_min` 须对应速度入口、`x_max` 须对应固定密度出口；y/z 面可为开放远场或法向参考速度为零的镜面。球体可成对指定 `sphere.boundary_y=symmetry` 和 `sphere.boundary_z=far_field`，不与旧式侧面开关混填。每个面覆盖整个横截面，局部强度从缓冲内缘向域外边界按二次剖面增加。重叠格点采用 `min(sqrt(sum(beta_face^2)), max(beta_max,face))`，式中最大值只取覆盖该格点的面；对面厚度之和须小于该轴 L0 长度。所有面共用入口速度和出口密度给出的远场参考态。分层案例的缓冲区须与首个细层 patch 隔至少一个 L0 格点。前处理按网格块写 `SpongeStrength` 稀疏场，无 STL 使用 V17，有 STL 使用 V20；求解器按本次 rank 映射读取，运行时不再计算区域叠加。旧式宽度输入和旧包已停用，须按上述格式重新生成。
 
 均匀场可设置 `case.rho/ux/uy/uz`、`case.force_x/y/z` 和逐轴 `case.boundary_x/y/z`；默认密度为 1、速度与力为 0、三轴周期。球体布局与专项输入见[分层球体案例](../../Benchmarks/RefinedSphere3D/README.md)，包版本和求解器诊断见[总体说明](../README.md)。
+
+单工作站 D192 的完整写包、重映射回读、PMPI 和两卡读包检查使用 [T72](../../Tests/Preprocess/T72_eb_scale.py)。见[运行命令与测量边界](../../Tests/IBM/eb_delivery_20261212.md)。
 
 多节点测量使用[T60_preprocess_multinode.py](../../Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py)。当前脚本使用 Open MPI 的 rank 环境变量和 GNU `/usr/bin/time`。它先检查各节点能访问可执行程序、输入、布局和共享输出目录，再记录各 rank 的用时及峰值内存；其输出目录须预先不存在。示例：
 
@@ -104,6 +107,16 @@ python3 Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py \
   --mpirun-args='--map-by ppr:4:node:PE=7 --bind-to core'
 ```
 
-前处理相关验证包括案例包分布式读写 `T15_case_package.py`、V13/V15/V17 球体包 `T33_sparse_sphere.py`，以及源码树外的[安装包消费者](../../Tests/PackageConsumer/CMakeLists.txt)；各测试按其说明选择前处理和求解器构建。
+前处理相关验证包括案例包分布式读写 `T15_case_package.py`、V20 生产包 `T70_eb_package.py`，以及源码树外的[安装包消费者](../../Tests/PackageConsumer/CMakeLists.txt)；各测试按其说明选择前处理和求解器构建。
 
 CPU 前处理路线的历史构建核对见[后端分离记录](../../Tests/preprocess_cpu_only_20261206.json)，小型分布式案例的地址与未定义行为检查见[Sanitizer 记录](../../Tests/preprocess_sanitizer_20261206.json)。D48／D96 的单线程 MPI rank 对照见[扩展记录](../../Benchmarks/RefinedSphere3D/v13_preprocess_d48_d96_omp1_rank_scaling_20261206.json)，峰值主机内存见[内存记录](../../Benchmarks/RefinedSphere3D/v13_preprocess_memory_lifetime_20261206.json)。这些记录对应当时的源码和构建，不替代当前改动的回归测试。
+
+## 固定物理区域和并行写包
+
+用户入口 `--config` 使用[命名物理区域或精确布局](../../Examples/InputNames.md#用物理坐标指定加密区域)。固定 STL 的区域布局默认启用[固体内部整块粗化](../../Examples/RefinementDesign.md#固体内部整块粗化)。原生开发输入须显式开启粗化，布局导出保存最终分块。
+
+开发输入统一使用 `refinement.mode=regions` 和 `refinement.levelN.parent_boxes`。每组六个整数为父层的 x、y、z 下界和 x、y、z 上界，均含端点。L0 间距为 1 且原点为零时，L1 的物理区域 [8,24)³ 对应 `refinement.level1.parent_boxes = 8 8 8 23 23 23`。旧开发脚本须迁移 `coarse_lo/hi` 及 `levelN.regions`。普通用户继续提供命名物理区域。
+
+前处理的所有层由同一套 AMReX `AmrMesh` 持有几何、分块及映射。EB2 路由、保护判据和布局导出直接读取当前层级。标签覆盖与两父格保护均使用 AMReX 整组 BoxArray 包含查询。粗化从最细层向上进行，非最细层由 MFIter 遍历本进程拥有的块，通过已保留子层的粗投影执行两格扩展相交查询，再合并各进程的保护标记。仅在校验和写包时生成临时的 `RefinedLevelInput` 视图。V10 要求完整矩形，按父格分块后细化，边缘块可比常规块窄。固定 STL 对区域并集打标聚类，允许多块及孔洞。精确布局直接导入 BoxArray，沿用记录顺序。保护判据只读布局，逐层合并标记后由网格模块筛选完整块并重建变化层的映射。原有分布及输运计划不得用于变化后的布局。
+
+移除旧输入 `package.nfiles` 和 `package.vismf_noutfiles`。初态、缓冲场、EB2、逐层流体几何和表面面片各自生成 `Blocks.h5` 与校验文件 `Identity`。`EbWork` 仍提供分区计数。详见[读写与续算](../README.md#并行-hdf5-断点)。

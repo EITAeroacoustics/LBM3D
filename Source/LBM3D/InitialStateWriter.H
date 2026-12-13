@@ -1,6 +1,7 @@
 #ifndef LBM3D_INITIAL_STATE_WRITER_H_
 #define LBM3D_INITIAL_STATE_WRITER_H_
 
+#include <functional>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_GpuContainers.H>
@@ -29,7 +30,25 @@ public:
 
   amrex::Geometry const& Geom() const { return m_geom; }
   bool IsFilled() const { return m_filled; }
+  int CompletedSteps() const { return m_completed_steps; }
+  // A checkpoint supplies all valid AA slots, with no macro conversion.
+  template <class Restore> void RestoreRaw(int steps, Restore const& restore) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !m_filled && steps >= 0,
+        "Invalid restart step or duplicate initialization");
+    m_after_halo = restore(m_distribution);
+    AMREX_ALWAYS_ASSERT(steps % 2 == 0 || m_after_halo);
+    m_completed_steps = steps;
+    m_filled = true;
+  }
 
+  // Boundary values that predate coarse-fine restriction must be applied
+  // after the normal halo exchange. Only the owning solver calls this hook.
+private:
+  friend class LBM3D;
+  std::function<void()> m_after_halo;
+
+public:
   // macro_at_cell(i,j,k) is GPU callable and returns rho, ux, uy, uz.
   // Fill completes its GPU work before returning, so captured data may expire.
   template <typename MacroAtCell> void Fill(MacroAtCell macro_at_cell) {
@@ -104,6 +123,7 @@ private:
   amrex::Geometry const& m_geom;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse;
   SpongeForceMask m_force_mask;
+  int m_completed_steps = 0;
   bool m_filled = false;
 };
 

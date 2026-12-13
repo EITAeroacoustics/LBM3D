@@ -225,13 +225,8 @@ PrecomputedWaveSponge(TestMesh const& mesh, int sponge_width_cells,
       lbm3d::SpongeDefinitionValid(definition, domain),
       "Precomputed wave sponge fixture is invalid.");
   auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
-  amrex::Vector<int> owners;
-  owners.reserve(layout.parent_boxes.size());
-  for (int parent : layout.parent_boxes) {
-    owners.push_back(mesh.layout.mapping[parent]);
-  }
   auto field = std::make_shared<amrex::MultiFab>(
-      layout.boxes, amrex::DistributionMapping(owners), 1, 0);
+      layout.boxes, layout.Mapping(mesh.layout.mapping), 1, 0);
   FillWaveSpongeField(*field, domain, sponge_width_cells, maximum_strength);
   return field;
 }

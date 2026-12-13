@@ -1,4 +1,4 @@
-"""Audit actual L5 sphere support in a completed six-level V17 package."""
+"""Audit actual L5 sphere support in a completed six-level V20 package."""
 
 from __future__ import annotations
 
@@ -8,13 +8,19 @@ import json
 import math
 from pathlib import Path
 
+from sphere_test_common import eb_bounds_index
+from sphere_layout_reference import (
+    check_layout as check_hierarchy,
+    covered_blocks,
+    level_counts,
+    volume,
+    read_layout,
+)
+
 from T38_l4_surface_shell import (
     effective_lower_level_cuts,
     exact_box_paths,
     exact_surfel_paths,
-    occupied,
-    parent_guard,
-    read_layout,
     support_cells,
 )
 
@@ -48,63 +54,19 @@ def vector(values: dict[str, str], key: str, cast: type) -> tuple:
     return result
 
 
-def volume(box: tuple[int, ...]) -> int:
-    return math.prod(box[axis + 3] - box[axis] for axis in range(3))
-
-
-def level_counts(levels: list[list[tuple[int, ...]]]) -> list[int]:
-    return [sum(map(volume, boxes)) for boxes in levels]
-
-
-def overlaps(left: tuple[int, ...], right: tuple[int, ...]) -> bool:
-    return all(
-        left[axis] < right[axis + 3] and right[axis] < left[axis + 3]
-        for axis in range(3)
-    )
-
-
 def check_layout(
     levels: list[list[tuple[int, ...]]], base_cells: tuple[int, int, int], edge: int
 ) -> None:
     if len(levels) != LEVEL_COUNT or any(not boxes for boxes in levels):
         raise ValueError("L5 audit requires all six nonempty levels")
+    check_hierarchy(levels, edge)
     for level, boxes in enumerate(levels):
         bounds = tuple(count << level for count in base_cells)
-        active: list[tuple[int, ...]] = []
-        for box in sorted(boxes):
-            if any(
-                box[axis] < 0
-                or box[axis] >= box[axis + 3]
-                or box[axis + 3] > bounds[axis]
-                for axis in range(3)
-            ):
-                raise ValueError(f"L{level} box is empty or outside the domain")
-            if level and any(coordinate % 2 for coordinate in box):
-                raise ValueError(f"L{level} box is not parent aligned")
-            if level == FINEST_LEVEL and any(coordinate % edge for coordinate in box):
-                raise ValueError("L5 box is not aligned to its audit block edge")
-            active = [other for other in active if other[3] > box[0]]
-            if any(overlaps(box, other) for other in active):
-                raise ValueError(f"L{level} boxes overlap")
-            active.append(box)
-    if level_counts(levels)[0] != math.prod(base_cells):
+        for box in boxes:
+            if any(box[axis + 3] > bounds[axis] for axis in range(3)):
+                raise ValueError(f"L{level} box is outside the domain")
+    if sum(map(volume, levels[0])) != math.prod(base_cells):
         raise ValueError("L0 boxes do not fill the coarse domain")
-    for level in range(1, LEVEL_COUNT):
-        missing = parent_guard(levels[level]) - occupied(levels[level - 1])
-        if missing:
-            raise ValueError(f"L{level} lacks two parent cells around its boxes")
-
-
-def covered_blocks(
-    boxes: list[tuple[int, ...]], edge: int
-) -> set[tuple[int, int, int]]:
-    return {
-        (i, j, k)
-        for x0, y0, z0, x1, y1, z1 in boxes
-        for k in range(z0 // edge, z1 // edge)
-        for j in range(y0 // edge, y1 // edge)
-        for i in range(x0 // edge, x1 // edge)
-    }
 
 
 def required_blocks(
@@ -123,27 +85,6 @@ def required_blocks(
             for i in range(lower[0], upper[0] + 1)
         )
     return required
-
-
-def surfel_contract_centers(paths: list[Path]) -> set[tuple[int, int, int]]:
-    """Read only cells for which CasePackage requires a finest grow(cell, 2)."""
-    centers = set()
-    for path in paths:
-        with path.open() as stream:
-            header = stream.readline().split()
-            if header[0] != "LBM3D_SURFELS_V2" or int(header[1]) != int(
-                path.name.removeprefix("Box_")
-            ):
-                raise ValueError(f"Invalid Surfel record in {path}")
-            fluid_count, direction_count = map(int, header[-2:])
-            for _ in range(fluid_count):
-                stream.readline()
-            for _ in range(direction_count):
-                direction = stream.readline().split()
-                centers.add(tuple(map(int, direction[1:4])))
-                for _ in range(int(direction[-1])):
-                    centers.add(tuple(map(int, stream.readline().split()[:3])))
-    return centers
 
 
 def contract_required_blocks(
@@ -227,7 +168,7 @@ def audit(
     manifest = json.loads(manifest_path.read_text())
     version = (package / "Complete").read_text().strip()
     if (
-        version != "LBM3D_CASE_V17"
+        version != "LBM3D_CASE_V20"
         or values.get("case.kind") != "sphere_static"
         or values.get("refinement.n_levels") != str(LEVEL_COUNT)
         or values.get("sphere.inlet_outlet") != "1"
@@ -235,7 +176,7 @@ def audit(
         or Path(values["package.path"]).resolve() != package
         or Path(values["refinement.layout_file"]).resolve() != layout
     ):
-        raise ValueError("L5 support audit requires a completed six-level V17 sphere")
+        raise ValueError("L5 support audit requires a completed six-level V20 sphere")
     if (
         manifest["status"] not in ("static_candidate_only", "prepared_not_run")
         or manifest["support_buffer_cells"] != BUFFER_CELLS
@@ -276,8 +217,7 @@ def audit(
     expected_outlet_density = float(values.get("sphere.outlet_density", "1"))
     inlet_sponge_thickness = int(values.get("sponge.x_min.thickness_cells", "0"))
     outlet_sponge_thickness = int(values.get("sponge.x_max.thickness_cells", "0"))
-    region_count = int(header[6].split()[1])
-    geometry_line = 7 + region_count
+    geometry_line = eb_bounds_index(header)
     if (
         len(header) < geometry_line + 1
         or header[:2] != [version, "dimensionless"]
@@ -286,7 +226,8 @@ def audit(
         or tuple(map(float, header[4].split()))
         != (1.0, *expected_velocity, expected_outlet_density)
         or tuple(map(int, header[5].split())) != (0, 0)
-        or tuple(map(int, header[6].split())) != (1, 2)
+        or geometry_line != 10
+        or tuple(map(int, header[7].split())) != (1, 2)
         or inlet_sponge_thickness <= 0
         or outlet_sponge_thickness <= 0
         or tuple(map(float, header[geometry_line].split()))
@@ -303,13 +244,10 @@ def audit(
     ):
         raise ValueError("Completed package layout differs from its manifest counts")
     check_layout(levels, base_cells, edge)
-    finest_surfel_paths = []
     for level, boxes in enumerate(levels):
-        paths = exact_surfel_paths(package, level, len(boxes))
-        if level == FINEST_LEVEL:
-            finest_surfel_paths = paths
+        exact_surfel_paths(package, level, len(boxes))
     exact_box_paths(
-        package / "ReflectedTransport" / f"Level_{FINEST_LEVEL}",
+        package / "EB2",
         len(levels[-1]),
         "L5 transport",
     )
@@ -322,10 +260,7 @@ def audit(
     ):
         raise ValueError("L5 has no complete positive cut and transport records")
     blocks = covered_blocks(levels[-1], edge)
-    contract_centers = surfel_contract_centers(finest_surfel_paths)
-    if not contract_centers <= guard_centers:
-        raise ValueError("Surfel contract centers differ from support records")
-    contract_blocks = contract_required_blocks(valid, contract_centers, edge)
+    contract_blocks = contract_required_blocks(valid, guard_centers, edge)
     conservative_blocks = required_blocks(valid, guard_centers, edge)
     required = (
         conservative_blocks
@@ -378,7 +313,7 @@ def audit(
         "level_boxes": [len(boxes) for boxes in levels],
         "effective_lower_level_cut_cells": lower_cuts,
         "support_records": records,
-        "surfel_contract_centers": len(contract_centers),
+        "surfel_contract_centers": len(guard_centers),
         "solver_contract_required_blocks": len(contract_blocks),
         "all_support_buffer_required_blocks": len(conservative_blocks),
         "extra_conservative_blocks": len(conservative_blocks - contract_blocks),

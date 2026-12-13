@@ -1,4 +1,4 @@
-"""Prepare and analyze V13/V17 cut-cell velocities near the sphere's front wall.
+"""Prepare and analyze V20 EB2 cut-cell velocities near the sphere's front wall.
 
 This is a diagnostic, not a physical acceptance test. It uses the solver's
 existing final-state sample_points interface and needs no solver changes.
@@ -11,6 +11,7 @@ import csv
 import hashlib
 import json
 import math
+from block_archive import blocks  # noqa: E402
 from pathlib import Path
 
 
@@ -53,7 +54,11 @@ def case_inputs_and_layout(package: Path) -> tuple[Path, Path]:
 
     if entry_path("package.path") != package:
         raise ValueError("Case inputs refer to a different package")
-    return inputs, entry_path("refinement.layout_file")
+    return inputs, entry_path(
+        "refinement.layout_output"
+        if any(line.startswith("refinement.layout_output") for line in lines)
+        else "refinement.layout_file"
+    )
 
 
 def read_fluid_cells(
@@ -66,7 +71,7 @@ def read_fluid_cells(
         directories,
         key=lambda directory: int(directory.parent.name.removeprefix("Level")),
     )
-    paths = sorted(surfels.glob("Box_*"), key=lambda path: int(path.name[4:]))
+    paths = blocks(surfels)
     if not paths:
         raise ValueError(f"No finest-level Surfel boxes in {surfels}")
     finest_level = int(surfels.parent.name.removeprefix("Level"))
@@ -76,7 +81,9 @@ def read_fluid_cells(
             header = stream.readline().split()
             if (
                 len(header) != 4
-                or header[0] != "LBM3D_SURFELS_V2"
+                or header[0] != "LBM3D_EB2_FLUID_V20"
+                or header[3] != "0"
+                or int(header[2]) < 0
                 or int(header[1]) != int(path.name[4:])
             ):
                 raise ValueError(f"Invalid Surfel box header: {path}")
@@ -89,6 +96,8 @@ def read_fluid_cells(
                 if cell in cells or not all(map(math.isfinite, values)):
                     raise ValueError(f"Duplicate or nonfinite fluid cell: {cell}")
                 cells[cell] = values
+            if stream.read().strip():
+                raise ValueError(f"Extra V20 fluid records: {path}")
     return finest_level, cells
 
 
@@ -118,10 +127,10 @@ def prepare(args: argparse.Namespace) -> None:
     package = args.package.resolve(strict=True)
     version = (package / "Header").read_text().splitlines()[0]
     if (
-        version not in ("LBM3D_CASE_V13", "LBM3D_CASE_V17")
+        version != "LBM3D_CASE_V20"
         or (package / "Complete").read_text().strip() != version
     ):
-        raise ValueError("Near-wall samples require a completed V13/V17 package")
+        raise ValueError("Near-wall samples require a completed V20 EB2 package")
     if (
         args.cell_width <= 0.0
         or args.speed <= 0.0
@@ -254,6 +263,7 @@ def analyze(args: argparse.Namespace) -> None:
             sampled[point] = {
                 "level": int(row["level"]),
                 "cell": tuple(int(row[name]) for name in ("i", "j", "k")),
+                "rho": values[0],
                 "velocity": values[1:],
             }
     if set(sampled) != set(range(metadata["sample_count"])):
@@ -283,6 +293,8 @@ def analyze(args: argparse.Namespace) -> None:
     attached_fluid_volume = 0.0
     attached_negative_fluid_volume = 0.0
     attached_cut_cells = 0
+    small_density = None
+    small_tangent = None
     for record in selected_records:
         fraction = record["fluid_fraction"]
         lower, upper = next(
@@ -308,6 +320,14 @@ def analyze(args: argparse.Namespace) -> None:
             attached_fluid_volume += fluid_volume
             if normalized < 0.0:
                 attached_negative_fluid_volume += fluid_volume
+        else:
+            # The plotting bin includes 0.01, the small-cell gate excludes it.
+            small_density = (
+                cut["rho"] if small_density is None else min(small_density, cut["rho"])
+            )
+            small_tangent = (
+                normalized if small_tangent is None else min(small_tangent, normalized)
+            )
         old_minimum = group["minimum_tangent_speed_over_u"]
         group["minimum_tangent_speed_over_u"] = (
             normalized if old_minimum is None else min(old_minimum, normalized)
@@ -353,6 +373,11 @@ def analyze(args: argparse.Namespace) -> None:
         "normal_x_max": args.normal_x_max,
         "sample_count": metadata["sample_count"],
         "cut_cell_count": len(selected_records),
+        "alpha_lt_001": {
+            "cut_cell_count": len(selected_records) - attached_cut_cells,
+            "minimum_density": small_density,
+            "minimum_tangent_speed_over_u": small_tangent,
+        },
         "alpha_ge_001": {
             "cut_cell_count": attached_cut_cells,
             "fluid_volume": attached_fluid_volume,

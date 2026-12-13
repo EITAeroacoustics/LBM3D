@@ -1,0 +1,13 @@
+case.type = tgv
+package.directory = package
+
+domain.lower_corner = 0 0 0
+domain.upper_corner = 64 64 64
+grid.cell_counts = 64 64 64
+grid.max_block_size_cells = 32
+grid.blocking_factors = 8 8 8
+
+initial.velocity_amplitude = 0.02
+boundary.x = periodic
+boundary.y = periodic
+boundary.z = periodic

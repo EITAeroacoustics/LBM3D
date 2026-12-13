@@ -73,15 +73,10 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
       face.setBig(axis, domain.smallEnd(axis));
     }
     BoxList face_boxes;
-    Vector<int> owners;
     auto plan = std::make_unique<SpecularFace>();
-    for (int box_index = 0; box_index < boxes.size(); ++box_index) {
-      Box const cells = boxes[box_index] & face;
-      if (cells.ok()) {
-        face_boxes.push_back(cells);
-        owners.push_back(distribution.DistributionMap()[box_index]);
-        plan->parent_boxes.push_back(box_index);
-      }
+    for (auto const& [parent, cells] : boxes.intersections(face)) {
+      face_boxes.push_back(cells);
+      plan->parent_boxes.push_back(parent);
     }
     if (plan->parent_boxes.empty()) {
       continue;
@@ -90,14 +85,18 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     // edges and normal ghosts are unnecessary.
     IntVect surface_ghost(1);
     surface_ghost[axis] = 0;
-    plan->outgoing.define(BoxArray(std::move(face_boxes)),
-                          DistributionMapping(std::move(owners)),
-                          tangential_directions_per_face, surface_ghost);
+    // Each face patch lies in exactly one valid box. Exclude ghosts.
+    BoxArray const patches(std::move(face_boxes));
+    auto const mapping = amrex::MakeSimilarDM(
+        patches, boxes, distribution.DistributionMap(), IntVect(0));
+    plan->outgoing.define(patches, mapping, tangential_directions_per_face,
+                          surface_ghost);
     for (int surface_box = 0; surface_box < plan->parent_boxes.size();
          ++surface_box) {
       int const parent_box = plan->parent_boxes[surface_box];
-      if (distribution.DistributionMap()[parent_box] ==
-          ParallelDescriptor::MyProc()) {
+      AMREX_ALWAYS_ASSERT(mapping[surface_box] ==
+                          distribution.DistributionMap()[parent_box]);
+      if (mapping[surface_box] == ParallelDescriptor::MyProc()) {
         local_specular_boxes[distribution.localindex(parent_box)][face_id] =
             plan->outgoing.localindex(surface_box);
       }

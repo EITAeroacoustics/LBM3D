@@ -1,4 +1,5 @@
 #include "ReflectedPopulationGather.H"
+#include <MpiProfile.H>
 
 #include "MpiOffsets.H"
 #include "SurfelGrid.H"
@@ -6,6 +7,7 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_GpuLaunch.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -23,12 +25,21 @@ namespace {
 
 constexpr int components = d3q19::ndir;
 
-int DirectionCount(int mask) {
-  int count = 0;
-  for (int q = 0; q < components; ++q) {
-    count += (mask & (1 << q)) != 0;
-  }
-  return count;
+using DirectionSlot = ReflectedPopulationGather::DirectionSlot;
+
+void AppendDirections(std::vector<DirectionSlot>& slots, int cell, int mask) {
+  for (int q = 0; q < components; ++q)
+    if (mask & (1 << q))
+      slots.push_back({cell, q});
+}
+
+template <class T>
+void UploadPlan(std::vector<T> const& plan,
+                amrex::Gpu::DeviceVector<T>& device) {
+  device.resize(plan.size());
+  if (!plan.empty())
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, plan.begin(), plan.end(),
+                     device.begin());
 }
 
 } // namespace
@@ -39,6 +50,8 @@ using detail::MpiDisplacements;
 ReflectedPopulationGather::ReflectedPopulationGather(
     DistributionFab const& distribution,
     std::vector<DirectionRequest> requested_values) {
+  std::vector<int> cell_direction_masks;
+  std::vector<std::size_t> local_positions, remote_positions;
   std::sort(requested_values.begin(), requested_values.end(),
             [](DirectionRequest const& left, DirectionRequest const& right) {
               return std::tie(left.cell, left.direction) <
@@ -50,9 +63,9 @@ ReflectedPopulationGather::ReflectedPopulationGather(
         "Reflected population request has an invalid D3Q19 direction.");
     if (m_cells.empty() || m_cells.back() != request.cell) {
       m_cells.push_back(request.cell);
-      m_cell_direction_masks.push_back(0);
+      cell_direction_masks.push_back(0);
     }
-    m_cell_direction_masks.back() |= 1 << request.direction;
+    cell_direction_masks.back() |= 1 << request.direction;
   }
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
@@ -68,7 +81,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   for (std::size_t index = 0; index < m_cells.size(); ++index) {
     int const owner = detail::OwnerOfCell(m_cells[index], boxes, mapping);
     if (owner == my_rank) {
-      m_local_positions.push_back(index);
+      local_positions.push_back(index);
     } else {
       by_rank[owner].push_back(index);
     }
@@ -77,17 +90,17 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   for (int rank = 0; rank < ranks; ++rank) {
     outgoing_offsets[rank + 1] =
         outgoing_offsets[rank] + static_cast<int>(by_rank[rank].size());
-    m_remote_positions.insert(m_remote_positions.end(), by_rank[rank].begin(),
-                              by_rank[rank].end());
+    remote_positions.insert(remote_positions.end(), by_rank[rank].begin(),
+                            by_rank[rank].end());
   }
-  std::vector<int> send_cells(4 * m_remote_positions.size());
-  for (std::size_t index = 0; index < m_remote_positions.size(); ++index) {
-    std::size_t const position = m_remote_positions[index];
+  std::vector<int> send_cells(4 * remote_positions.size());
+  for (std::size_t index = 0; index < remote_positions.size(); ++index) {
+    std::size_t const position = remote_positions[index];
     CellIndex const& cell = m_cells[position];
     for (int axis = 0; axis < 3; ++axis) {
       send_cells[4 * index + axis] = cell[axis];
     }
-    send_cells[4 * index + 3] = m_cell_direction_masks[position];
+    send_cells[4 * index + 3] = cell_direction_masks[position];
   }
   auto const outgoing_counts = MpiCounts(outgoing_offsets, 1);
   std::vector<int> incoming_counts(ranks);
@@ -113,95 +126,108 @@ ReflectedPopulationGather::ReflectedPopulationGather(
                                receive_displacements.data(), MPI_INT, comm));
 
   std::vector<CellIndex> sampled_cells;
-  sampled_cells.reserve(m_local_positions.size() + incoming_offsets.back());
-  for (std::size_t position : m_local_positions) {
+  sampled_cells.reserve(local_positions.size() + incoming_offsets.back());
+  for (std::size_t position : local_positions) {
     sampled_cells.push_back(m_cells[position]);
   }
-  std::vector<CellIndex> incoming_cells(incoming_offsets.back());
-  for (std::size_t index = 0; index < incoming_cells.size(); ++index) {
-    CellIndex const cell{receive_cells[4 * index], receive_cells[4 * index + 1],
-                         receive_cells[4 * index + 2]};
-    incoming_cells[index] = cell;
-    m_incoming_direction_masks.push_back(receive_cells[4 * index + 3]);
+  std::vector<CellIndex> incoming_cells;
+  incoming_cells.reserve(incoming_offsets.back());
+  for (int i = 0; i < incoming_offsets.back(); ++i) {
+    CellIndex const cell{receive_cells[4 * i], receive_cells[4 * i + 1],
+                         receive_cells[4 * i + 2]};
+    incoming_cells.push_back(cell);
     sampled_cells.push_back(cell);
   }
   m_sampler = std::make_unique<PostCollisionCellSampler>(
       distribution, std::move(sampled_cells));
-  std::map<CellIndex, std::size_t> sample_indices;
-  for (std::size_t index = 0; index < m_sampler->Cells().size(); ++index) {
-    sample_indices.emplace(m_sampler->Cells()[index], index);
-  }
-  for (std::size_t position : m_local_positions) {
-    m_local_sample_indices.push_back(sample_indices.at(m_cells[position]));
-  }
-  for (CellIndex const& cell : incoming_cells) {
-    m_incoming_sample_indices.push_back(sample_indices.at(cell));
-  }
-  m_local_values.resize(m_sampler->Cells().size());
-  m_values.resize(m_cells.size());
-  m_send_value_offsets.push_back(0);
-  for (int mask : m_incoming_direction_masks) {
-    m_send_value_offsets.push_back(m_send_value_offsets.back() +
-                                   DirectionCount(mask));
-  }
-  m_receive_value_offsets.push_back(0);
-  for (std::size_t position : m_remote_positions) {
-    m_receive_value_offsets.push_back(
-        m_receive_value_offsets.back() +
-        DirectionCount(m_cell_direction_masks[position]));
-  }
-  m_send_values.resize(m_send_value_offsets.back());
-  m_receive_values.resize(m_receive_value_offsets.back());
-  m_send_counts.resize(ranks);
-  m_send_displacements.resize(ranks);
-  m_receive_counts.resize(ranks);
-  m_receive_displacements.resize(ranks);
+  std::map<CellIndex, int> indices;
+  for (std::size_t i = 0; i < m_sampler->Cells().size(); ++i)
+    indices.emplace(m_sampler->Cells()[i], static_cast<int>(i));
+  std::vector<LocalCopy> local;
+  for (auto position : local_positions)
+    local.push_back(
+        {indices.at(m_cells[position]), static_cast<int>(position)});
+
+  // Expand the masks once in rank, request, then ascending direction order.
+  // Both cell totals were bounded by INT_MAX / ndir before expansion.
+  std::vector<DirectionSlot> pack, unpack;
+  std::vector<int> send_offsets(ranks + 1), receive_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
-    m_send_displacements[rank] = m_send_value_offsets[incoming_offsets[rank]];
-    m_send_counts[rank] = m_send_value_offsets[incoming_offsets[rank + 1]] -
-                          m_send_displacements[rank];
-    m_receive_displacements[rank] =
-        m_receive_value_offsets[outgoing_offsets[rank]];
-    m_receive_counts[rank] =
-        m_receive_value_offsets[outgoing_offsets[rank + 1]] -
-        m_receive_displacements[rank];
+    for (int i = incoming_offsets[rank]; i < incoming_offsets[rank + 1]; ++i)
+      AppendDirections(pack, indices.at(incoming_cells[i]),
+                       receive_cells[4 * i + 3]);
+    for (int i = outgoing_offsets[rank]; i < outgoing_offsets[rank + 1]; ++i) {
+      auto const position = remote_positions[i];
+      AppendDirections(unpack, static_cast<int>(position),
+                       cell_direction_masks[position]);
+    }
+    send_offsets[rank + 1] = static_cast<int>(pack.size());
+    receive_offsets[rank + 1] = static_cast<int>(unpack.size());
   }
+  m_send_counts = MpiCounts(send_offsets, 1);
+  m_send_displacements = MpiDisplacements(send_offsets, 1);
+  m_receive_counts = MpiCounts(receive_offsets, 1);
+  m_receive_displacements = MpiDisplacements(receive_offsets, 1);
+  UploadPlan(local, m_local);
+  UploadPlan(pack, m_pack);
+  UploadPlan(unpack, m_unpack);
+  m_values.resize(m_cells.size());
+  m_device_send.resize(pack.size());
+  m_device_receive.resize(unpack.size());
+  m_send_values.resize(pack.size());
+  m_receive_values.resize(unpack.size());
 }
 
-std::vector<PostCollisionCellValues> const&
+amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
 ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
                                   amrex::Real tau) {
-  m_sampler->Sample(physical, tau, m_local_values);
-  for (std::size_t index = 0; index < m_local_positions.size(); ++index) {
-    m_values[m_local_positions[index]] =
-        m_local_values[m_local_sample_indices[index]];
+  auto const& sampled = m_sampler->Sample(physical, tau);
+  auto const* source = sampled.data();
+  auto* values = m_values.data();
+  if (!m_local.empty()) {
+    auto const* local = m_local.data();
+    amrex::ParallelFor(static_cast<int>(m_local.size()),
+                       [=] AMREX_GPU_DEVICE(int i) noexcept {
+                         values[local[i].target] = source[local[i].source];
+                       });
   }
-  for (std::size_t index = 0; index < m_incoming_sample_indices.size();
-       ++index) {
-    auto const& populations =
-        m_local_values[m_incoming_sample_indices[index]].populations;
-    int offset = m_send_value_offsets[index];
-    int const mask = m_incoming_direction_masks[index];
-    for (int q = 0; q < components; ++q) {
-      if (mask & (1 << q)) {
-        m_send_values[offset++] = populations[q];
-      }
-    }
+  if (!m_pack.empty()) {
+    auto const* slots = m_pack.data();
+    auto* packed = m_device_send.data();
+    amrex::ParallelFor(
+        static_cast<int>(m_pack.size()), [=] AMREX_GPU_DEVICE(int i) noexcept {
+          packed[i] = source[slots[i].cell].populations[slots[i].direction];
+        });
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_device_send.begin(),
+                          m_device_send.end(), m_send_values.begin());
+    amrex::Gpu::streamSynchronize();
   }
-  BL_MPI_REQUIRE(MPI_Alltoallv(m_send_values.data(), m_send_counts.data(),
-                               m_send_displacements.data(), MPI_DOUBLE,
-                               m_receive_values.data(), m_receive_counts.data(),
-                               m_receive_displacements.data(), MPI_DOUBLE,
-                               amrex::ParallelDescriptor::Communicator()));
-  for (std::size_t index = 0; index < m_remote_positions.size(); ++index) {
-    auto& populations = m_values[m_remote_positions[index]].populations;
-    int offset = m_receive_value_offsets[index];
-    int const mask = m_cell_direction_masks[m_remote_positions[index]];
-    for (int q = 0; q < components; ++q) {
-      if (mask & (1 << q)) {
-        populations[q] = m_receive_values[offset++];
-      }
-    }
+  if (auto* stats = profile::current) {
+    stats->samples += sampled.size();
+    stats->sample_send_bytes += m_send_values.size() * sizeof(double);
+    stats->sample_recv_bytes += m_receive_values.size() * sizeof(double);
+    stats->sample_d2h_bytes += m_device_send.size() * sizeof(double);
+    stats->sample_h2d_bytes += m_device_receive.size() * sizeof(double);
+  }
+  // All ranks participate, including those with no local IBM sources.
+  {
+    profile::HostTimer const timer(&profile::Metrics::sample_mpi_s);
+    BL_MPI_REQUIRE(MPI_Alltoallv(
+        m_send_values.data(), m_send_counts.data(), m_send_displacements.data(),
+        MPI_DOUBLE, m_receive_values.data(), m_receive_counts.data(),
+        m_receive_displacements.data(), MPI_DOUBLE,
+        amrex::ParallelDescriptor::Communicator()));
+  }
+  if (!m_unpack.empty()) {
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_receive_values.begin(),
+                     m_receive_values.end(), m_device_receive.begin());
+    auto const* slots = m_unpack.data();
+    auto const* received = m_device_receive.data();
+    amrex::ParallelFor(static_cast<int>(m_unpack.size()),
+                       [=] AMREX_GPU_DEVICE(int i) noexcept {
+                         values[slots[i].cell].populations[slots[i].direction] =
+                             received[i];
+                       });
   }
   return m_values;
 }

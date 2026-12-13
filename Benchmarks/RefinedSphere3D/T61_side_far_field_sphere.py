@@ -24,13 +24,19 @@ def main() -> None:
     parser.add_argument("--gpu-devices", default="0,1,2,3")
     parser.add_argument("--sparse-sponge", action="store_true")
     parser.add_argument("--side-symmetry", action="store_true")
+    parser.add_argument(
+        "--mixed-sponge",
+        action="store_true",
+        help="y mirrors, z far fields and six two-cell L0 sponges",
+    )
     parser.add_argument("--solver", type=Path)
     args = parser.parse_args()
-    if args.side_symmetry and args.sparse_sponge:
-        parser.error("--side-symmetry cannot be combined with --sparse-sponge")
+    if sum((args.side_symmetry, args.sparse_sponge, args.mixed_sponge)) > 1:
+        parser.error("choose only one side boundary fixture")
     preprocess = args.preprocess.resolve(strict=True)
     contract = args.contract.resolve(strict=True)
     solver = args.solver.resolve(strict=True) if args.solver else None
+    args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     layout = args.output / "layout.txt"
     shutil.copyfile(LAYOUT, layout)
@@ -51,6 +57,13 @@ def main() -> None:
         if args.side_symmetry
         else "sphere.side_far_field = 1\n"
     )
+    if args.mixed_sponge:
+        side_input = "sphere.boundary_y = symmetry\nsphere.boundary_z = far_field\n"
+        sponge_input = "".join(
+            f"sponge.{axis}_{side}.thickness_cells = 2\n"
+            for axis in "xyz"
+            for side in ("min", "max")
+        )
     inputs.write_text(
         "geometry.prob_lo = 0 0 0\n"
         "geometry.prob_hi = 32 32 32\n"
@@ -87,18 +100,15 @@ def main() -> None:
             stderr=subprocess.STDOUT,
             check=True,
         )
-    version = (
-        "LBM3D_CASE_V13"
-        if args.side_symmetry
-        else ("LBM3D_CASE_V17" if args.sparse_sponge else "LBM3D_CASE_V15")
-    )
+    version = "LBM3D_CASE_V20"
     if (package / "Complete").read_text().strip() != version:
         raise ValueError(f"Open-side sphere package must use {version}")
     header = (package / "Header").read_text().splitlines()
     side_code = "5" if args.side_symmetry else "4"
-    if header[2].split() != ["2", "3", side_code, side_code, side_code, side_code]:
+    y_code = "5" if args.mixed_sponge else side_code
+    if header[2].split() != ["2", "3", y_code, y_code, side_code, side_code]:
         raise ValueError("Sphere boundary record differs from requested faces")
-    if not args.side_symmetry and not args.sparse_sponge:
+    if not (args.side_symmetry or args.sparse_sponge or args.mixed_sponge):
         invalid_inputs = args.output / "invalid_far_field_inputs"
         invalid_inputs.write_text(
             inputs.read_text()
@@ -169,8 +179,9 @@ def main() -> None:
         invalid.mkdir()
         (invalid / "Complete").write_bytes((package / "Complete").read_bytes())
         header = (package / "Header").read_text()
-        if args.sparse_sponge:
-            before = "((0,0,0) (3,31,31) (0,0,0)) 0 0"
+        if args.sparse_sponge or args.mixed_sponge:
+            end = 1 if args.mixed_sponge else 3
+            before = f"((0,0,0) ({end},31,31) (0,0,0)) 0 0"
             after = "((0,0,0) (15,31,31) (0,0,0)) 0 0"
             expected = "V17 sponge must stay one level-0 cell outside"
         else:

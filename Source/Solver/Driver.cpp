@@ -39,7 +39,7 @@ void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
   if (after_init) {
     after_init(m_solver);
   }
-  m_control->Start();
+  m_control->Start(m_solver.Step());
 
   while (m_control->ShouldAdvance(m_solver)) {
     m_solver.AdvanceOneStep(correction);

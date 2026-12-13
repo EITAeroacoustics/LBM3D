@@ -1,6 +1,7 @@
 #include "RunRefinedPackage.H"
 
 #include "CaseMapping.H"
+#include "Checkpoint.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
@@ -51,6 +52,9 @@ input::RunResult RunRefinedPackage(std::string const& directory,
   std::optional<FixedHierarchyDriver> driver_storage;
   RunDiagnostics diagnostics(geometries.back());
   diagnostics.ValidateRefinedOptions();
+  Checkpoint checkpoint(directory, package, parameters, diagnostics.Timing());
+  for (int i = 0; i < level_count; ++i)
+    checkpoint.Configure(definitions[i], i);
   SurfelRunAdapter surfel_run(directory, package, layouts, geometries);
   diagnostics.ValidateTimingRun(parameters);
   surfel_run.ValidateTimingRun(diagnostics.Timing(),
@@ -83,23 +87,41 @@ input::RunResult RunRefinedPackage(std::string const& directory,
                    << " sponge_overlap=rss_local_max_cap";
   }
   amrex::Print() << '\n';
+  auto sample = [&](FixedHierarchyDriver const& current, bool final = false) {
+    if (diagnostics.FrameDue(current.Level(0).Step(), final)) {
+      int first =
+          diagnostics.WriteFrame(level_solvers, current.CoveredRegions(),
+                                 package.has_surfels ? directory : "");
+      surfel_run.WriteFrame(*level_solvers.back(), first);
+    }
+  };
   std::function<void(FixedHierarchyDriver const&)> observe_step;
-  if (diagnostics.ObservesSteps() || surfel_run.ObservesSteps()) {
+  if (diagnostics.SeriesEnabled() || diagnostics.ObservesSteps() ||
+      surfel_run.ObservesSteps() || checkpoint.Periodic()) {
     observe_step = [&](FixedHierarchyDriver const& current) {
       std::optional<double> composite_mass;
       if (diagnostics.ObservesSteps()) {
         composite_mass = diagnostics.AfterStep(current);
       }
       surfel_run.AfterStep(level_solvers, composite_mass);
+      sample(current);
+      if (checkpoint.Periodic())
+        checkpoint.Save(level_solvers);
     };
   }
-  driver.Run(
-      observe_step, surfel_run.Correction(), [&](FixedHierarchyDriver const&) {
-        diagnostics.ConfigureProbeSeries(level_solvers, protect_probe_files);
-        surfel_run.Initialize(level_solvers);
-      });
-  double const final_composite_mass = diagnostics.Finish(driver);
+  driver.Run(observe_step, surfel_run.Correction(),
+             [&](FixedHierarchyDriver const& current) {
+               diagnostics.ConfigureProbeSeries(level_solvers,
+                                                protect_probe_files);
+               surfel_run.Initialize(level_solvers);
+               sample(current);
+             });
+  checkpoint.Save(level_solvers, true);
+  double const final_composite_mass =
+      diagnostics.Finish(driver, package.has_surfels ? directory : "");
+  sample(driver, true);
   surfel_run.Finish(level_solvers, final_composite_mass);
+  diagnostics.PublishFrames();
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   std::ostringstream step_counts;
   for (int level = 0; level < level_count; ++level) {

@@ -13,24 +13,8 @@ struct SurfelFluidCellData {
   std::array<double, 3> centroid;
 };
 
-struct SurfelOverlapData {
-  std::array<int, 3> source_cell;
-  double volume;
-  std::array<double, 3> centroid;
-};
-
-struct SurfelDirectionData {
-  std::uint64_t triangle_id;
-  std::array<int, 3> surfel_cell;
-  int incoming_direction;
-  std::array<double, 3> centroid;
-  std::array<double, 3> normal;
-  double area;
-  std::vector<SurfelOverlapData> supports;
-};
-
 struct SurfelFacetData {
-  std::uint64_t triangle_id;
+  std::uint64_t subcell_id;
   std::array<int, 3> surfel_cell;
   std::array<double, 3> normal;
   std::vector<std::array<double, 3>> vertices;
@@ -39,7 +23,6 @@ struct SurfelFacetData {
 struct SurfelBoxData {
   int box_id;
   std::vector<SurfelFluidCellData> fluid_cells;
-  std::vector<SurfelDirectionData> directions;
   std::vector<SurfelFacetData> facets;
 };
 

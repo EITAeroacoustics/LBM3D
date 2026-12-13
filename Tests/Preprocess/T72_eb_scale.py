@@ -1,0 +1,337 @@
+"""Profile V20 D192 generation and remapped CPU audits on a Linux MPI host."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "Benchmarks" / "RefinedSphere3D"))
+from block_archive import archives, blocks  # noqa: E402
+import T56_rectangular_sphere_grid as grid  # noqa: E402
+
+RANKS = (1, 2, 4)
+
+
+def run(root: Path, build: Path) -> None:
+    root.mkdir(parents=True)
+    subprocess.run(
+        [
+            "mpicxx",
+            "-O2",
+            "-fPIC",
+            "-shared",
+            str(HERE / "eb_rank_profile.cpp"),
+            "-o",
+            str(root / "profile.so"),
+        ],
+        check=True,
+    )
+    grid.copy_layout(root / "layout", 5)
+    grid.write_inputs(root / "inputs", root / "layout", root / "package", 1, 5, 0.01, 8)
+    for ranks in RANKS:
+        directory = root / f"np{ranks}"
+        directory.mkdir()
+        inputs = directory / "inputs"
+        inputs.write_text(
+            (root / "inputs")
+            .read_text()
+            .replace(str(root / "package"), str(directory / "package"))
+        )
+        launch(
+            root, directory / "run.log", ranks, build / "lbm3d_preprocess", str(inputs)
+        )
+        audit(root, build, ranks)
+
+
+def launch(root: Path, path: Path, ranks: int, program: Path, option: str) -> None:
+    with path.open("x") as log:
+        subprocess.run(
+            [
+                "/usr/bin/time",
+                "-f",
+                "wall=%e",
+                "mpirun",
+                "--bind-to",
+                "none",
+                "-np",
+                str(ranks),
+                "env",
+                f"LD_PRELOAD={root / 'profile.so'}",
+                str(program),
+                option,
+            ],
+            env=dict(os.environ, OMP_NUM_THREADS="4"),
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+
+
+def audit(root: Path, build: Path, ranks: int) -> None:
+    directory = root / f"np{ranks}"
+    launch(
+        root,
+        directory / "read.log",
+        {1: 4, 2: 1, 4: 2}[ranks],
+        build / "lbm3d_eb_package_contract",
+        f"package.path={directory / 'package'}",
+    )
+
+
+def solve(root: Path, solver: Path) -> None:
+    # Read the four-writer package on two GPUs. Timestamps describe when the
+    # launcher sees progress messages, not pure kernel or MPI execution times.
+    command = [
+        "mpirun",
+        "--bind-to",
+        "none",
+        "-np",
+        "2",
+        sys.executable,
+        str(HERE.parents[1] / "Benchmarks/TGV3D/rank_gpu.py"),
+        "/usr/bin/env",
+        f"LD_PRELOAD={root / 'profile.so'}",
+        str(solver),
+        str(root / "np4/inputs"),
+        "package.mapping_detail=1",
+        "physics.nu=0.0048",
+        "max_step=2",
+        "ibm.load_interval=1",
+        "lbm3d.metrics_interval=1",
+        "amrex.the_arena_init_size=0",
+    ]
+    start = time.monotonic()
+    milestones = {}
+    with (
+        (root / "solve.log").open("x") as log,
+        subprocess.Popen(
+            command,
+            env=dict(
+                os.environ,
+                OMP_NUM_THREADS="1",
+                LBM_GPU_MAP=os.getenv("LBM_GPU_MAP", "0,1"),
+            ),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as process,
+    ):
+        for line in process.stdout:
+            print(line, end="", file=log, flush=True)
+            for prefix in (
+                "CASE_MAPPING level=4",
+                "LBM_IBM_MOMENT_CENTER",
+                "LBM STEP 1 ends",
+                "LBM STEP 2 ends",
+            ):
+                if line.startswith(prefix):
+                    milestones[prefix] = time.monotonic() - start
+        if process.wait():
+            raise subprocess.CalledProcessError(process.returncode, command)
+        print(f"wall={time.monotonic() - start:.3f}", file=log)
+    (root / "progress.json").write_text(json.dumps(milestones, indent=2))
+
+
+def profile(log: Path, count: int, *, solver: bool = False) -> dict:
+    text = log.read_text()
+    rows = [{} for _ in range(count)]
+    for prefix in ("EB_PROFILE",) if solver else ("EB_PROFILE", "EB2"):
+        records = re.findall(rf"^{prefix} rank=(\d+) (.*)$", text, re.M)
+        if sorted(int(i) for i, _ in records) != list(range(count)):
+            raise ValueError(f"Incomplete {prefix} in {log}")
+        for i, tokens in records:
+            for pair in tokens.split():
+                name, value = pair.split("=")
+                rows[int(i)][name] = float(value) if name.endswith("_s") else int(value)
+    if sum(row["isend"] - row["irecv"] for row in rows) != 0:
+        raise ValueError("Unbalanced nonblocking MPI byte counts")
+    if any(row["rss_kib"] <= 0 or row["rchar"] < 0 or row["wchar"] < 0 for row in rows):
+        raise ValueError("Missing Linux process counters")
+    (wall,) = re.findall(r"^wall=([\d.]+)$", text, re.M)
+    return {"wall_s": float(wall), "ranks": rows}
+
+
+def rank_work(root: Path, mapping: list[dict]) -> list[dict]:
+    """Intersect actual mapped half-open boxes with finer coverage and L0 sponge."""
+    package = root / "np4/package"
+    header = (package / "Header").read_text().splitlines()
+    layout = (root / "layout").read_text().splitlines()
+    levels = [[] for _ in mapping]
+    for line in layout[2:]:
+        level, *box = map(int, line.split())
+        levels[level].append(box)
+
+    def box_bounds(line: str) -> list[int]:
+        limits = list(map(int, re.findall(r"-?\d+", line)))
+        return limits[:3] + [x + 1 for x in limits[3:6]]
+
+    def overlap(a: list[int], b: list[int]) -> int:
+        return math.prod(
+            max(0, min(a[d + 3], b[d + 3]) - max(a[d], b[d])) for d in range(3)
+        )
+
+    # T56 D192 has two non-overlapping x sponges.
+    if header[7].split() != ["1", "2"]:
+        raise ValueError("Expected both x sponge regions")
+    sponge = [box_bounds(line) for line in header[8:10]]
+    if overlap(*sponge):
+        raise ValueError("D192 x sponges overlap")
+    work = [dict(sponge_cells=0, facets=0, weighted_updates=0) for _ in range(2)]
+    box_groups = [
+        i for i, line in enumerate(header) if re.fullmatch(r"\(\d+ 0", line.strip())
+    ]
+    if len(box_groups) != len(levels):
+        raise ValueError("Unexpected Header layout")
+    facets = blocks(package / f"Level{len(levels) - 1}/SurfelFacets")
+    if len(facets) != len(levels[-1]):
+        raise ValueError("EB2 facet block count differs from the finest layout")
+    for level, boxes in enumerate(levels):
+        start = box_groups[level] + 1
+        if [box_bounds(line) for line in header[start : start + len(boxes)]] != boxes:
+            raise ValueError("Solver box IDs disagree with D192 layout")
+        children = (
+            [[v // 2 for v in box] for box in levels[level + 1]]
+            if level + 1 < len(levels)
+            else []
+        )
+        for rank, row in mapping[level].items():
+            local = [boxes[i] for i in row["boxes"]]
+            if sum(overlap(box, box) for box in local) != row["cells"]:
+                raise ValueError("Solver cell count differs from package")
+            row["uncovered_cells"] = row["cells"] - sum(
+                overlap(box, child) for box in local for child in children
+            )
+            totals = work[int(rank)]
+            totals["weighted_updates"] += row["cells"] * (1 << level)
+            if level == 0:
+                totals["sponge_cells"] = sum(
+                    overlap(box, region) for box in local for region in sponge
+                )
+            if level + 1 == len(levels):
+                for i in row["boxes"]:
+                    with facets[i].open() as stream:
+                        marker, box_id, count = stream.readline().split()
+                        if marker != "LBM3D_EB2_FACETS_V1" or int(box_id) != i:
+                            raise ValueError("Incorrect EB2 facet block")
+                        totals["facets"] += int(count)
+    return work
+
+
+def solver_report(root: Path) -> dict:
+    log = root / "solve.log"
+    report = profile(log, 2, solver=True)
+    text = log.read_text()
+    if "level_steps=2,4,8,16,32" not in text or "version=LBM3D_CASE_V20" not in text:
+        raise ValueError("D192 solve did not complete the expected hierarchy")
+    mapping = [{} for _ in range(5)]
+    for line in text.splitlines():
+        if line.startswith("CASE_MAPPING "):
+            values = dict(re.findall(r"(\w+)=([0-9,]+)", line))
+            level = int(values.get("level", 0))
+            rank = values["rank"]
+            box_ids = list(map(int, values["box_ids"].split(",")))
+            if rank in mapping[level] or len(box_ids) != int(values["boxes"]):
+                raise ValueError("Duplicate or incomplete solver mapping")
+            mapping[level][rank] = {"boxes": box_ids, "cells": int(values["cells"])}
+    for level in mapping:
+        ids = level["0"]["boxes"] + level["1"]["boxes"]
+        if sorted(ids) != list(range(len(ids))):
+            raise ValueError("Non-partitioning solver map")
+    loads = []
+    for step, force, torque in re.findall(
+        r"^LBM_IBM_LOAD step=(\d+) force=(\S+) torque=(\S+)", text, re.M
+    ):
+        values = [float(x) for x in (force + "," + torque).split(",")]
+        if (
+            int(step) != len(loads) + 1
+            or len(values) != 6
+            or not all(map(math.isfinite, values))
+        ):
+            raise ValueError("Invalid D192 force or torque")
+        loads.append(values)
+    if len(loads) != 2:
+        raise ValueError("Missing D192 load samples")
+    work = rank_work(root, mapping)
+    if f"sparse_cells={sum(row['sponge_cells'] for row in work)} " not in text:
+        raise ValueError("Sponge coverage disagrees with solver")
+    return dict(
+        report,
+        rank_work=work,
+        mapping=mapping,
+        force_torque=loads,
+        progress_s=json.loads((root / "progress.json").read_text()),
+    )
+
+
+def summarize(root: Path) -> dict:
+    report = {}
+    reference = None
+    with (root / "inputs.stl").open("rb") as stl:
+        stl.seek(80)
+        (triangles,) = struct.unpack("<I", stl.read(4))
+    for ranks in RANKS:
+        directory = root / f"np{ranks}"
+        package = directory / "package"
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20":
+            raise ValueError("Incomplete V20 package")
+        writer = profile(directory / "run.log", ranks)
+        reader = profile(directory / "read.log", {1: 4, 2: 1, 4: 2}[ranks])
+        for i, row in enumerate(writer["ranks"]):
+            row["stl_triangles"] = triangles * (i + 1) // ranks - triangles * i // ranks
+        totals = {}
+        for key in ("cuts", "sources", "paths", "target_rows", "blocks"):
+            totals[key] = sum(row[key] for row in writer["ranks"])
+            if totals[key] != sum(row[key] for row in reader["ranks"]):
+                raise ValueError(f"Changed {key} after remapping")
+        # Test-only streaming digest. No field or mesh is collected by MPI.
+        digest = hashlib.sha256()
+        files = sorted(p for p in package.rglob("*") if p.is_file())
+        for path in archives(package):
+            if path.name.startswith("Box_"):
+                digest.update(str(path.relative_to(package)).encode() + b"\0")
+                with path.open("rb") as stream:
+                    while chunk := stream.read(1 << 20):
+                        digest.update(chunk)
+        signature = digest.hexdigest()
+        if reference is not None and reference != (signature, totals):
+            raise ValueError("V20 geometry changed with the writer partition")
+        reference = signature, totals
+        report[str(ranks)] = {
+            "write": writer,
+            "read_audit": reader,
+            "totals": totals,
+            "files": len(files),
+            "bytes": sum(path.stat().st_size for path in files),
+            "header_bytes": (package / "Header").stat().st_size,
+            "static_sha256": signature,
+        }
+    return report
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--summarize-only", action="store_true")
+    parser.add_argument(
+        "--solver", type=Path, help="Also run two coarse steps on two GPUs"
+    )
+    args = parser.parse_args()
+    if not args.summarize_only:
+        run(args.root.resolve(), args.build.resolve(strict=True))
+    if args.solver and not args.summarize_only:
+        solve(args.root.resolve(), args.solver.resolve(strict=True))
+    report = summarize(args.root)
+    if args.solver:
+        report["gpu_4_to_2"] = solver_report(args.root)
+    print(json.dumps(report, indent=2))

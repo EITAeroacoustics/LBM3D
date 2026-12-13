@@ -10,33 +10,26 @@
 
 namespace lbm3d::preprocess {
 
-class InitialGrid : public amrex::AmrMesh {
+class InitialGrid final : public amrex::AmrMesh {
 public:
-  bool IsSingleLevel() const { return max_level == 0; }
-  void Build() { MakeNewGrids(0.0); }
-  void UseBaseLayout(amrex::BoxArray const& boxes) {
-    m_boxes = boxes;
-    m_mapping = amrex::DistributionMapping(m_boxes);
-  }
-  amrex::BoxArray const& Boxes() const { return m_boxes; }
-  amrex::DistributionMapping const& Mapping() const { return m_mapping; }
+  using amrex::AmrMesh::AmrMesh;
+  static InitialGrid Build(int levels, bool require_rectangle,
+                           std::string const& layout_file);
+  bool RetainBlocks(int level, std::vector<int> const& keep);
+  std::vector<RefinedLevelInput> FineLevels() const;
 
 private:
-  void
-  MakeNewLevelFromScratch(int, amrex::Real, amrex::BoxArray const& boxes,
-                          amrex::DistributionMapping const& mapping) override {
-    m_boxes = boxes;
-    m_mapping = mapping;
-  }
+  void ErrorEst(int level, amrex::TagBoxArray& tags, amrex::Real, int) override;
+  void GenerateTagged(std::vector<amrex::BoxArray> regions);
+  void Install(int level, amrex::BoxArray const& boxes);
 
-  amrex::BoxArray m_boxes;
-  amrex::DistributionMapping m_mapping;
+  // Input tags exist only while MakeNewGrids runs.
+  std::vector<amrex::BoxArray> m_regions;
 };
 
-std::vector<RefinedLevelInput>
-ConfigureRefinedGrid(InitialGrid& grid, int n_levels, bool sparse_layout,
-                     std::string const& layout_file);
-
+std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
+                                         bool require_rectangle);
+void WriteLayout(std::string const& path, amrex::AmrMesh const& mesh);
 } // namespace lbm3d::preprocess
 
 #endif

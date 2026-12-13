@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from T41_l5_package_support import (  # noqa: E402
     contract_required_blocks,
     covered_blocks,
     required_blocks,
-    surfel_contract_centers,
+    support_cells,
 )
 
 
@@ -34,6 +35,33 @@ LEVELS = [
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_eb_block(
+    package: Path, target_x: int = 512, source_x: int = 512, reflections: int = 1
+) -> None:
+    # Minimal binary V20 block with a +x source, one path and one neighbor.
+    data = bytearray()
+
+    def emit(fmt, *values):
+        data.extend(struct.pack("=" + fmt, *values))
+
+    emit("Q3i", 0x4542325F56323001, 5, 4, 0)
+    for _ in range(3):
+        emit("2i2d", 496, 527, 0, 0.03125)
+    emit("Q3id192x", 1, 512, 512, 512, 1)
+    volume = 0.0000152587890625
+    emit("Q3id24x", 1, source_x, 512, 512, volume)
+    emit("Qd72x", 1, volume if reflections % 2 else 0)
+    emit("5i", target_x, 512, 512, 2 if reflections % 2 else 1, reflections)
+    emit("d24xd24xd24x", volume, volume, volume if reflections else 0)
+    emit("136xQ3i24xQ3i24x", 1, source_x, 512, 512, 1, 510, 512, 512)
+    checksum = 14695981039346656037
+    for byte in data:
+        checksum = ((checksum ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    emit("Q", checksum)
+    (package / "EB2").mkdir(exist_ok=True)
+    (package / "EB2" / "Box_0").write_bytes(data)
 
 
 def write_package(root: Path) -> tuple[Path, Path]:
@@ -71,16 +99,17 @@ def write_package(root: Path) -> tuple[Path, Path]:
             )
         )
     )
-    (package / "Complete").write_text("LBM3D_CASE_V17\n")
+    (package / "Complete").write_text("LBM3D_CASE_V20\n")
     (package / "Header").write_text(
         "\n".join(
             (
-                "LBM3D_CASE_V17",
+                "LBM3D_CASE_V20",
                 "dimensionless",
                 "2 3 0 0 0 0",
                 "0 0 0",
                 "1 0.1 0 0 1",
                 "0 0",
+                "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 1",
                 "1 2",
                 "((0,0,0) (3,31,31) (0,0,0)) 0 0 0.15",
                 "((28,0,0) (31,31,31) (0,0,0)) 0 1 0.15",
@@ -96,33 +125,13 @@ def write_package(root: Path) -> tuple[Path, Path]:
     for level in range(6):
         directory = package / f"Level{level}" / "Surfels"
         directory.mkdir(parents=True)
-        record = "LBM3D_SURFELS_V2 0 0 0\n"
+        record = "LBM3D_EB2_FLUID_V20 0 0 0\n"
         if level == 5:
-            record = "\n".join(
-                (
-                    "LBM3D_SURFELS_V2 0 1 1",
-                    "512 512 512 0.0000152587890625 16 16 16",
-                    "0 512 512 512 1 16 16 16 1 0 0 1 1",
-                    "512 512 512 0.0000152587890625 16 16 16",
-                    "",
-                )
+            record = (
+                "LBM3D_EB2_FLUID_V20 0 1 0\n512 512 512 0.0000152587890625 16 16 16\n"
             )
         (directory / "Box_0").write_text(record)
-    transport = package / "ReflectedTransport" / "Level_5"
-    transport.mkdir(parents=True)
-    (transport / "Box_0").write_text(
-        "\n".join(
-            (
-                "LBM3D_REFLECTED_TRANSPORT_V1 dimensionless 5 0 "
-                "496 496 496 528 528 528 0.03125 0.03125 0.03125 1 1",
-                "S 512 512 512 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1",
-                "T 512 512 512 2 0 0 0 0",
-                "G 512 512 512 0 0 0 1",
-                "N 511 512 512 0 0 0",
-                "",
-            )
-        )
-    )
+    write_eb_block(package)
     manifest = {
         "status": "static_candidate_only",
         "layout_sha256": sha256_file(layout),
@@ -139,7 +148,7 @@ def write_package(root: Path) -> tuple[Path, Path]:
 
 
 class L5SupportTest(unittest.TestCase):
-    def test_v17_sponge_header_is_audited(self) -> None:
+    def test_v18_sponge_header_is_audited(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
             inputs = Path(directory) / "inputs"
@@ -160,7 +169,7 @@ class L5SupportTest(unittest.TestCase):
             )
             header_path.write_text(header)
             result = audit(package, layout, 4)
-            self.assertEqual(result["package_version"], "LBM3D_CASE_V17")
+            self.assertEqual(result["package_version"], "LBM3D_CASE_V20")
             header_path.write_text(header.replace("1 2", "1 1", 1))
             with self.assertRaisesRegex(ValueError, "Header disagrees"):
                 audit(package, layout, 4)
@@ -183,7 +192,7 @@ class L5SupportTest(unittest.TestCase):
     def test_missing_zero_record_box_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
-            (package / "ReflectedTransport" / "Level_5" / "Box_0").unlink()
+            (package / "EB2" / "Box_0").unlink()
             with self.assertRaisesRegex(ValueError, "Incomplete L5 transport"):
                 audit(package, layout, 4)
 
@@ -200,7 +209,7 @@ class L5SupportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
             (package / "Level4" / "Surfels" / "Box_0").write_text(
-                "LBM3D_SURFELS_V2 0 1 0\n256 256 256 0.0001 16 16 16\n"
+                "LBM3D_EB2_FLUID_V20 0 1 0\n256 256 256 0.0001 16 16 16\n"
             )
             with self.assertRaisesRegex(ValueError, "coarser effective cell"):
                 audit(package, layout, 4)
@@ -208,10 +217,7 @@ class L5SupportTest(unittest.TestCase):
     def test_target_without_two_cell_buffer_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
-            record = package / "ReflectedTransport" / "Level_5" / "Box_0"
-            record.write_text(
-                record.read_text().replace("T 512 512 512 2", "T 526 512 512 2")
-            )
+            write_eb_block(package, target_x=526)
             with self.assertRaisesRegex(ValueError, "two-cell buffer"):
                 audit(package, layout, 4)
 
@@ -220,10 +226,7 @@ class L5SupportTest(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
-            record = package / "ReflectedTransport" / "Level_5" / "Box_0"
-            record.write_text(
-                record.read_text().replace("T 512 512 512 2", "T 526 512 512 2")
-            )
+            write_eb_block(package, target_x=526)
             manifest_path = Path(directory) / "manifest.json"
             manifest = json.loads(manifest_path.read_text())
             manifest["coverage_mode"] = "solver_contract"
@@ -237,15 +240,12 @@ class L5SupportTest(unittest.TestCase):
     def test_solver_contract_still_requires_surfel_source_grow2(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
-            surfel = package / "Level5" / "Surfels" / "Box_0"
-            lines = surfel.read_text().splitlines()
-            lines[-1] = lines[-1].replace("512 512 512", "526 512 512", 1)
-            surfel.write_text("\n".join(lines) + "\n")
+            write_eb_block(package, source_x=526)
             manifest_path = Path(directory) / "manifest.json"
             manifest = json.loads(manifest_path.read_text())
             manifest["coverage_mode"] = "solver_contract"
             manifest_path.write_text(json.dumps(manifest))
-            centers = surfel_contract_centers([surfel])
+            _, centers, _, _ = support_cells(package, 5, 0.03125)
             self.assertIn((526, 512, 512), centers)
             self.assertTrue(
                 contract_required_blocks(set(), centers, 4)
@@ -253,6 +253,20 @@ class L5SupportTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "solver-contract"):
                 audit(package, layout, 4, "solver_contract")
+
+    def test_eb_checksum_and_truncation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package, layout = write_package(Path(directory))
+            path = package / "EB2" / "Box_0"
+            original = path.read_bytes()
+            for broken in [
+                original[:-10],
+                original + b"x",
+                original[:-1] + bytes([original[-1] ^ 1]),
+            ]:
+                path.write_bytes(broken)
+                with self.assertRaises(ValueError):
+                    audit(package, layout, 4)
 
     def test_parent_guard_and_overlap_are_checked(self) -> None:
         check_layout(LEVELS, (32, 32, 32), 4)

@@ -38,6 +38,7 @@ public:
   void Initialize(std::vector<LBM3D const*> const& levels);
   void AfterStep(std::vector<LBM3D const*> const& levels,
                  std::optional<double> composite_mass);
+  void WriteFrame(LBM3D const& finest, int first_step);
   void Finish(std::vector<LBM3D const*> const& levels,
               double final_composite_mass);
 
@@ -49,6 +50,7 @@ private:
   std::string m_directory;
   LoadedCasePackage const& m_package;
   std::string m_surface_density_path;
+  bool m_surface_series = false;
   int m_load_interval = 0;
   double m_base_volume = 0.0;
   std::unique_ptr<ibm::ReflectedTransportCorrection> m_reflected;

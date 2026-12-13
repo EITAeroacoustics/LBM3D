@@ -90,6 +90,7 @@ def main() -> None:
     ):
         parser.error("--second-gpu must be a distinct nonnegative GPU index")
     binary = args.binary.resolve(strict=True)
+    args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",

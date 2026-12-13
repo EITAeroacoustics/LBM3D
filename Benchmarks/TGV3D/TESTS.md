@@ -1,4 +1,4 @@
-# TGV 与方管测试
+# TGV、周期方管与固定分层小球测试
 
 默认构建只有 `lbm3d_preprocess` 和 `lbm3d` 两个生产程序。当前 Benchmark 脚本使用这两个程序；前处理生成的四分量初始场案例包保存在临时目录，结束后删除。求解器的常规运行不输出全场流场或 checkpoint。二阶平衡态构建的 TGV 混合精度 DNS 精度已验收，不作为日常回归门槛；当前三阶平衡态构建须重验物理判据。
 
@@ -9,15 +9,25 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
   build-preprocess-cpu/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
 ```
 
-默认运行 `smoke,package`，因此须先以 `-DLBM_ENABLE_TEST_HOOKS=ON` 构建验证版。`--checks` 可选择 `smoke,package,duct`。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
+默认运行 `smoke,package`，因此须先以 `-DLBM_ENABLE_TEST_HOOKS=ON` 构建验证版。`--checks` 可选择 `smoke,package,duct,sphere` 的子集。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
+
+覆盖三类边界时，使用同一验证构建的求解器与分层测试目标。TGV 全周期，方管为 y 向周期体积力驱动，入口和出口由分层小球覆盖。T16 独立运行，避免并发测试干扰性能统计。
+
+```sh
+python3 Benchmarks/TGV3D/T00_case_suite.py \
+  build-preprocess-cpu/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-matrix \
+  --checks smoke,package,duct,sphere \
+  --sphere-contract build/lbm3d/lbm3d_refined_surfel_contract
+```
 
 | 脚本 | 用途 | 判据 |
 | --- | --- | --- |
 | `T08_gpu_smoke.py` | 64³、0／10／11 步的 1／2／4 卡短程回归 | 密度与分布函数为正、质量与动能合理、23 项摘要跨卡一致 |
-| `T15_case_package.py` | 1／2 rank 前处理，1／2／3／4 卡按本次 MPI 作业自动分配块并读取 | 第 0／2 步的 19 分量有效区字节完全一致；包内不保存 rank 映射，非法单位、缺少黏度与不完整包被拒绝 |
+| `T15_case_package.py` | 1／2 rank 前处理，1／2／3／4 卡按本次 MPI 作业自动分配块并读取 | 第 0／2 步的 19 分量有效区字节完全一致；包内不保存 rank 映射，非法单位、缺少黏度、不完整包及 Header 或 Complete 尾随记录被拒绝 |
 | `T11_mpi_bitwise.py` | 128³、10／11 步 1／2／3／4 卡；3 卡采用非整除块分配 | 每个有效格点 19 个 FP32 存储值逐字节一致，并核对实际块归属 |
 | `lbm3d_aa_double_buffer_contract` | 8³ 非均匀全周期初态，单卡推进 1000 步 | 独立生成初态并计算 BGK 双缓冲参考；第 0／1／2／10／100／1000 步的 19 个存储分量逐位一致 |
 | `Tests/Core/T18_halo_exchange.py` | 16³、1／2／3／4 rank 直接 Halo 合同 | 正向面／棱 ghost 值与源格一致，rank 0 本地及收发值数恰为跨块所需，AA 反向写回数量及存储值一致；D3Q19 不使用三轴角点 |
+| `T61_side_far_field_sphere.py --mixed-sponge` | V20 小球混合侧面与六面缓冲 | 0／1／2／10 粗步，1／2／4 卡四层 19 分量逐位一致 |
 | `T14_square_duct.py` | 方管解析剖面与 MPI 壁面组合 | 16／32／64 网格误差小于 2%，相邻收敛阶至少 1.5，1／2／4 卡一致 |
 | `T02_capacity_gate.py`、`T03_single_gpu_limit.py` | 单卡容量 | 10 步试算与独立的至少 100 步长算；标量健康检查与峰值显存 |
 

@@ -10,19 +10,11 @@
 
 using lbm3d::preprocess::BuildPopulationGradientPlan;
 using lbm3d::preprocess::CellIndex;
-using lbm3d::preprocess::ConvexFluidVoxelMoment;
 using lbm3d::preprocess::Point3;
 using lbm3d::preprocess::PopulationGradientStencil;
-using lbm3d::preprocess::Triangle;
 using lbm3d::preprocess::VolumeMoment;
-using lbm3d::preprocess::VoxelBox;
 
 namespace {
-
-VoxelBox UnitCell(CellIndex const& cell) {
-  return {{double(cell[0]), double(cell[1]), double(cell[2])},
-          {double(cell[0] + 1), double(cell[1] + 1), double(cell[2] + 1)}};
-}
 
 Point3 Apply(PopulationGradientStencil const& stencil,
              lbm3d::preprocess::FluidCellMoment const& fluid,
@@ -103,29 +95,12 @@ void CheckPlanarCut() {
   assert(plan.front().neighbors.size() == 17);
 }
 
-std::vector<Triangle> Octahedron(Point3 const& center, double radius) {
-  std::vector<Triangle> surface;
-  for (int sx : {-1, 1}) {
-    for (int sy : {-1, 1}) {
-      for (int sz : {-1, 1}) {
-        Triangle triangle{
-            {Point3{center[0] + sx * radius, center[1], center[2]},
-             Point3{center[0], center[1] + sy * radius, center[2]},
-             Point3{center[0], center[1], center[2] + sz * radius}}};
-        if (sx * sy * sz < 0) {
-          std::swap(triangle.vertices[1], triangle.vertices[2]);
-        }
-        surface.push_back(triangle);
-      }
-    }
-  }
-  return surface;
-}
-
 void CheckThreeDimensionalCut() {
-  auto const surface = Octahedron({0.2, 0.3, 0.4}, 1.3);
-  auto fluid = [&](CellIndex const& cell) {
-    return ConvexFluidVoxelMoment(surface, UnitCell(cell));
+  // Prescribed asymmetric volume and centroid data, independent of any mesh.
+  auto fluid = [](CellIndex const& cell) -> VolumeMoment {
+    double const shift = 0.04 * (cell[0] + cell[1] + cell[2]);
+    return {0.5 + shift,
+            {cell[0] + 0.45, cell[1] + 0.5 + shift, cell[2] + 0.6}};
   };
   auto valid = [](CellIndex const& cell) {
     return cell[0] >= -2 && cell[0] <= 2 && cell[1] >= -2 && cell[1] <= 2 &&

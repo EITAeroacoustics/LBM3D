@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from T33_sparse_sphere import input_text  # noqa: E402
 from T40_re250_fixed_gates import assess, sha256_file  # noqa: E402
-from T42_l5_surface_shell import write_layout  # noqa: E402
+from sphere_layout_reference import write_layout  # noqa: E402
 from T49_re250_cross_case import (  # noqa: E402
     compare_grids,
     compare_sensitivities,
@@ -47,10 +47,10 @@ def minimal_case(root: Path) -> tuple[dict, dict]:
     levels = [[(0, 0, 0, 32, 32, 32)] for _ in range(6)]
     write_layout(layout, levels)
     inputs.write_text(input_text(package, layout, 5, 6))
-    (package / "Complete").write_text("LBM3D_CASE_V13\n")
+    (package / "Complete").write_text("LBM3D_CASE_V20\n")
     (package / "Header").write_text(
-        "LBM3D_CASE_V13\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
-        "1 0.1 0 0 1\n0\n0 384 0 192 0 192\n"
+        "LBM3D_CASE_V20\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
+        "1 0.1 0 0 1\n0 0\nAMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 0\n0 384 0 192 0 192\n"
     )
     manifest = {
         "status": "static_candidate_only",
@@ -220,6 +220,33 @@ class Re250CrossCaseTest(unittest.TestCase):
             self.assertFalse(
                 load_case(entry, "baseline")["gates"]["t40_protocol_current"]
             )
+
+            # Equal half-window means cannot override a large alternating load.
+            loads = run / "loads.csv"
+            loads.write_text(
+                "coarse_step,tstar,cd,cl_y,cl_z\n"
+                + "".join(
+                    f"{step},{step / 6},{0.701 + (-1) ** step * 0.01},0.059,0\n"
+                    for step in range(1, 901)
+                )
+            )
+            t35["runtime"] = {"load_interval": 1}
+            t35["summary"]["completed_coarse_steps"] = 900
+            t35["evidence"]["loads_csv_sha256"] = sha256_file(loads)
+            Path(entry["t35"]).write_text(json.dumps(t35))
+            wall["t35_result_sha256"] = sha256_file(Path(entry["t35"]))
+            wall["alpha_ge_001"]["negative_fluid_volume"] = 0
+            t36.write_text(json.dumps(wall))
+            fixed = assess(t35, wall, wall["t35_result_sha256"], loads)
+            fixed["evidence"]["near_wall_summary_sha256"] = sha256_file(t36)
+            t40.write_text(json.dumps(fixed))
+            gates = load_case(entry, "baseline")["gates"]
+            self.assertEqual(gates["t40"], "load_fluctuation_alert")
+            self.assertFalse(gates["t40_steady_passed"])
+            fixed["load_fluctuations"]["large_fluctuations"] = False
+            t40.write_text(json.dumps(fixed))
+            with self.assertRaisesRegex(ValueError, "T40 differs"):
+                load_case(entry, "baseline")
 
     def test_coarse_and_sensitivity_cases_require_steady_window(self) -> None:
         gates = {

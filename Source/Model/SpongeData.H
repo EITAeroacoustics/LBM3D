@@ -68,23 +68,26 @@ inline bool SpongeDefinitionValid(SpongeDefinition const& definition,
   return true;
 }
 
+inline bool SpongeFaceAllowed(BoundaryConditions const& boundary, int axis,
+                              bool upper_side) {
+  if (axis < 0 || axis >= 3)
+    return false;
+  auto const face = upper_side ? boundary.hi[axis] : boundary.lo[axis];
+  if (axis == 0)
+    return face == (upper_side ? BoundaryCondition::DensityOutlet
+                               : BoundaryCondition::VelocityInlet);
+  return face == BoundaryCondition::FarField ||
+         (face == BoundaryCondition::Symmetry &&
+          boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+          boundary.hi[0] == BoundaryCondition::DensityOutlet &&
+          boundary.reference_velocity[axis] == 0.0);
+}
+
 inline bool SpongeFacesMatchBoundary(SpongeDefinition const& definition,
                                      BoundaryConditions const& boundary) {
   for (SpongeRegion const& region : definition.regions) {
-    int const axis = region.normal_axis;
-    if (axis < 0 || axis >= 3) {
+    if (!SpongeFaceAllowed(boundary, region.normal_axis, region.upper_side))
       return false;
-    }
-    BoundaryCondition const face =
-        region.upper_side ? boundary.hi[axis] : boundary.lo[axis];
-    bool const open =
-        axis == 0
-            ? face == (region.upper_side ? BoundaryCondition::DensityOutlet
-                                         : BoundaryCondition::VelocityInlet)
-            : face == BoundaryCondition::FarField;
-    if (!open) {
-      return false;
-    }
   }
   return true;
 }
@@ -114,7 +117,6 @@ inline amrex::Real SpongeStrengthAt(SpongeDefinition const& definition, int i,
 inline SpongeLayout BuildSpongeLayout(amrex::BoxArray const& base_boxes,
                                       SpongeDefinition const& definition) {
   amrex::BoxList patches;
-  std::vector<int> parents;
   for (int base = 0; base < base_boxes.size(); ++base) {
     amrex::BoxList candidates;
     for (SpongeRegion const& region : definition.regions) {
@@ -125,10 +127,9 @@ inline SpongeLayout BuildSpongeLayout(amrex::BoxArray const& base_boxes,
     }
     for (amrex::Box const& patch : amrex::removeOverlap(candidates)) {
       patches.push_back(patch);
-      parents.push_back(base);
     }
   }
-  return {amrex::BoxArray(std::move(patches)), std::move(parents)};
+  return {amrex::BoxArray(std::move(patches)), base_boxes};
 }
 
 } // namespace lbm3d

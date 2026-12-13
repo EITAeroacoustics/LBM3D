@@ -1,0 +1,216 @@
+"""Calibrate cost proxies with T74, then time independent D96 mapping windows."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+
+from T74_mpi_profile import summarize
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
+from generate_d96_box_wake import REGIONS  # noqa: E402
+from sphere_test_common import RANK_WRAPPER  # noqa: E402
+
+
+def calibrate(levels, work):
+    # Equivalent collision cells per operation. These empirical proxies include
+    # launch and synchronization overheads and are specific to this fixture.
+    def metric(level, key):
+        return levels[level]["metrics"][key]["mean"]
+
+    def collision(level):
+        return (
+            sum(
+                metric(level, k)
+                for k in ("batched_ms", "interior_stream_ms", "remote_collision_ms")
+            )
+            * 1.0e-3
+            / metric(level, "steps")
+        )
+
+    unit = statistics.median(collision(i) / metric(i, "cells") for i in (1, 2, 3))
+    if unit <= 0:
+        raise ValueError("Missing device collision timings")
+    sponge = max(0.0, collision(0) / unit - metric(0, "cells")) / metric(
+        0, "sponge_patch_cells"
+    )
+    interface_time = 0.0
+    face_updates = 0
+    for parent, regions in enumerate(REGIONS):
+        surface = 0
+        for j, region in enumerate(regions):
+            x, y, z = (region[d + 3] - region[d] for d in range(3))
+            surface += 2 * (x * y + x * z + y * z)
+            if j:
+                surface -= 2 * y * z
+        # Coarse exterior and fine interior faces, with two child updates.
+        face_updates += surface * (2**parent / 2) ** 2 * 9 * metric(parent, "steps")
+        interface_time += sum(
+            metric(parent, k) for k in ("half_s", "full_s", "restrict_s", "snapshot_s")
+        ) * len(levels[parent]["rows"])
+    interface = interface_time / face_updates / unit
+    # EbWork counts source cells and arrivals. GPU counters count directional
+    # records and routed messages, so use the same units as CaseMapping here.
+    per_rank = metric(4, "steps") / len(levels[4]["rows"])
+    sources = sum(row[1] for row in work) * per_rank
+    arrivals = sum(row[2] for row in work) * per_rank
+    source = (metric(4, "gather_s") + metric(4, "reflect_s")) / sources / unit
+    target = (metric(4, "route_s") + metric(4, "writer_s")) / arrivals / unit
+    weights = [interface, sponge, source, target]
+    if not all(math.isfinite(x) and x >= 0 for x in weights):
+        raise ValueError(weights)
+    return weights
+
+
+def rank_totals(levels):
+    """Count actual subcycled work and outgoing payload once per rank."""
+    result = []
+    for rank in range(len(levels[0]["rows"])):
+        rows = [level["rows"][rank] for level in levels]
+        if any(row["rank"] != rank for row in rows):
+            raise ValueError("T74 rank order changed")
+        result.append(
+            {
+                "rank": rank,
+                "cell_updates": sum(row["cells"] * row["steps"] for row in rows),
+                "sponge_updates": sum(
+                    row["sponge_patch_cells"] * row["steps"] for row in rows
+                ),
+                **{
+                    key: sum(row[key] for row in rows)
+                    for key in (
+                        "shell_updates",
+                        "sources",
+                        "routes",
+                        "send_bytes",
+                        "interface_send_bytes",
+                        "parent_send_bytes",
+                        "sample_send_bytes",
+                        "route_send_bytes",
+                        "wait_recv_s",
+                    )
+                },
+                "peak_fab_bytes": max(row["peak_fab_bytes"] for row in rows),
+                "peak_rss_kib": max(row["peak_rss_kib"] for row in rows),
+                "device_used_end_bytes": max(
+                    row["device_used_end_bytes"] for row in rows
+                ),
+            }
+        )
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("solver", type=Path)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    args.output.mkdir()
+    solver = args.solver.resolve(strict=True)
+    package = args.package.resolve(strict=True)
+    report = {
+        "binary": hashlib.sha256(solver.read_bytes()).hexdigest(),
+        "header": hashlib.sha256((package / "Header").read_bytes()).hexdigest(),
+        "profiles": {},
+        "rank_totals": {},
+        "seconds": {},
+    }
+    modes = ["automatic", "weighted_sfc", "weighted_knapsack"]
+
+    def launch(name, mode, profile):
+        path = args.output / f"{name}.log"
+        cmd = [
+            "mpirun",
+            "--bind-to",
+            "none",
+            "-np",
+            "4",
+            "python3",
+            str(RANK_WRAPPER),
+            str(solver),
+            f"package.path={package}",
+            "package.mapping_detail=1",
+            "physics.nu=0.0048",
+            "amrex.the_arena_init_size=0",
+            "max_step=60",
+            "lbm3d.progress_interval=60",
+            "lbm3d.timing=1",
+            "ibm.load_interval=0",
+            f"lbm3d.mpi_profile={int(profile)}",
+            f"lbm3d.mapping={mode}",
+        ]
+        if mode != modes[0]:
+            cmd.append("lbm3d.mapping_weights=" + " ".join(map(str, report["weights"])))
+        with path.open("x") as log:
+            subprocess.run(
+                cmd,
+                env=dict(os.environ, LBM_GPU_MAP="0,1,2,3"),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=1200,
+            )
+        text = path.read_text()
+        if f"mapping={mode}" not in text or "step=60 " not in text:
+            raise ValueError(path)
+        if profile:
+            levels = summarize(text, 4, 5)
+            if mode == modes[0]:
+                work = [
+                    tuple(map(int, line.split()))
+                    for line in (package / "EbWork").read_text().splitlines()
+                ]
+                report["weights"] = calibrate(levels, work)
+            report["rank_totals"][mode] = rank_totals(levels)
+            report["profiles"][mode] = [
+                {
+                    "level": v["level"],
+                    "empty": v["ranks_without_boxes"],
+                    "metrics": {
+                        k: v["metrics"][k]
+                        for k in (
+                            "cells",
+                            "sources",
+                            "sponge_patch_cells",
+                            "send_bytes",
+                            "interface_send_bytes",
+                            "parent_send_bytes",
+                            "shell_updates",
+                            "sample_send_bytes",
+                            "snapshot_s",
+                            "restrict_s",
+                            "route_send_bytes",
+                            "wait_recv_s",
+                            "peak_rss_kib",
+                            "peak_fab_bytes",
+                            "level_s",
+                        )
+                    },
+                }
+                for v in levels
+            ]
+        else:
+            seconds = float(re.search(r"sec_per_step=([0-9.eE+-]+)", text)[1])
+            report["seconds"].setdefault(mode, []).append(seconds)
+        print(name, report["weights"], report["seconds"], flush=True)
+        (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
+
+    for mode in modes:
+        launch("profile-" + mode, mode, True)
+    for repeat in range(3):
+        for mode in modes[repeat:] + modes[:repeat]:
+            launch(f"{mode}-{repeat}", mode, False)
+
+
+if __name__ == "__main__":
+    main()

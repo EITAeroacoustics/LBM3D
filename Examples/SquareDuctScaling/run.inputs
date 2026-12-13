@@ -1,0 +1,4 @@
+package.directory = package
+fluid.kinematic_viscosity = 0.0074999999999999997
+run.benchmark = t16
+run.max_steps = 60

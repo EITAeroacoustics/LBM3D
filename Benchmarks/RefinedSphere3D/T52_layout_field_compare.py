@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Refinement"))
 from T27_fixed_refinement import RANK_WRAPPER, run_stream, sha256_file  # noqa: E402
 from T34_sparse_sphere_bits import input_path  # noqa: E402
-from T38_l4_surface_shell import read_layout  # noqa: E402
+from sphere_layout_reference import read_layout  # noqa: E402
 
 NCOMP = 19
 VALUE_BYTES = 4
@@ -32,15 +32,15 @@ def package_box_order(
     levels = []
     for level, layout_boxes in enumerate(layout):
         suffix = "" if level == 0 else f"_{level}"
-        lines = (package / f"InitialMacros{suffix}_H").read_text().splitlines()
-        count = int(re.findall(r"-?\d+", lines[4])[0])
+        import h5py
+
+        with h5py.File(package / f"InitialMacros{suffix}" / "Blocks.h5") as archive:
+            rows = archive["Boxes"][:].reshape((-1, 6))
         boxes = []
-        for line in lines[5 : 5 + count]:
-            values = tuple(map(int, re.findall(r"-?\d+", line)))
-            if len(values) < 6:
-                raise ValueError(f"L{level} package has an invalid BoxArray entry")
+        for row in rows:
+            values = tuple(map(int, row))
             boxes.append((*values[:3], *(value + 1 for value in values[3:6])))
-        if len(boxes) != count or sorted(boxes) != sorted(layout_boxes):
+        if sorted(boxes) != sorted(layout_boxes):
             raise ValueError(f"L{level} package BoxArray differs from reviewed layout")
         levels.append(boxes)
     return levels
@@ -149,7 +149,7 @@ def run_case(
         "input_sha256": sha256_file(inputs),
         "layout_sha256": sha256_file(layout_path),
         "package_header_sha256": sha256_file(package / "Header"),
-        "box_order_source": "package InitialMacros*_H",
+        "box_order_source": "package InitialMacros*/Blocks.h5 Boxes",
         "raw_stream_sha256": hashlib.sha256(field).hexdigest(),
         **canonical_hashes(field, levels),
     }

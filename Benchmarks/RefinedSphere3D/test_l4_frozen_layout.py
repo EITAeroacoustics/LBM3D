@@ -16,11 +16,82 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from sphere_layout_reference import (  # noqa: E402
+    check_layout,
+    covered_blocks,
+    read_layout,
+    write_layout,
+)
+import T56_rectangular_sphere_grid as rectangular  # noqa: E402
 import T39_l4_package_support as audit  # noqa: E402
 from T38_l4_surface_shell import exact_box_paths, exact_surfel_paths  # noqa: E402
 
 
 class FrozenL4LayoutTest(unittest.TestCase):
+    def test_split_parent_guard_and_partial_blocks(self) -> None:
+        # A guard can span touching boxes. Removing an interior slab must
+        # fail even though the parent's bounding box is unchanged.
+        parents = [(0, 0, 0, 4, 8, 8), (4, 0, 0, 5, 8, 8), (5, 0, 0, 8, 8, 8)]
+        child = [(4, 4, 4, 12, 12, 12)]
+        check_layout([parents, child])
+        with self.assertRaisesRegex(ValueError, "audit block edge"):
+            check_layout([parents, [(4, 4, 4, 10, 12, 12)]], 4)
+        with self.assertRaisesRegex(ValueError, "two parent cells"):
+            check_layout([parents[::2], child])
+        with self.assertRaisesRegex(ValueError, "parent aligned"):
+            check_layout([parents, [(5, 4, 4, 12, 12, 12)]])
+        self.assertEqual(
+            covered_blocks([(-1, 0, 0, 5, 4, 3)], 4), {(-1, 0, 0), (0, 0, 0), (1, 0, 0)}
+        )
+
+    def test_rectangular_layout_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for counts in ((54, 12, 12, 8), (54, 45, 54, 54, 64)):
+                with self.subTest(counts=counts):
+                    path = Path(folder) / "layout"
+                    levels = rectangular.copy_layout(path, len(counts))
+                    self.assertEqual(tuple(map(len, levels)), counts)
+                    self.assertEqual(
+                        hashlib.sha256(path.read_bytes()).hexdigest(),
+                        rectangular.LAYOUT_HASHES[len(counts)],
+                    )
+                    with self.assertRaisesRegex(ValueError, "Changed T56"):
+                        with patch.dict(
+                            rectangular.LAYOUT_HASHES, {len(counts): "bad"}
+                        ):
+                            rectangular.copy_layout(path, len(counts))
+
+    def test_invalid_layout_records_are_rejected_before_overwrite(self) -> None:
+        box = (0, 0, 0, 8, 8, 8)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "layout.txt"
+            for levels in (
+                [[box]],
+                [[box]] * 18,
+                [[box], []],
+                [[box], [(-1, 0, 0, 2, 2, 2)]],
+                [[box], [(0, 0, 0, 2, 2, 2**31)]],
+                [[box], [(0, 0, 0, 2, 0, 2)]],
+            ):
+                with self.subTest(levels=levels):
+                    records = [
+                        f"{level} {' '.join(map(str, record))}"
+                        for level, boxes in enumerate(levels)
+                        for record in boxes
+                    ]
+                    text = (
+                        f"LBM3D_REFINEMENT_LAYOUT_V1\n{len(levels)} {len(records)}\n"
+                        + "\n".join(records)
+                        + "\n"
+                    )
+                    path.write_text(text)
+                    with self.assertRaises(ValueError):
+                        read_layout(path, len(levels))
+                    path.write_text("original")
+                    with self.assertRaises(ValueError):
+                        write_layout(path, levels)
+                    self.assertEqual(path.read_text(), "original")
+
     def test_missing_zero_record_box_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory)
@@ -60,6 +131,11 @@ class FrozenL4LayoutTest(unittest.TestCase):
             self.assertEqual(
                 manifest["layout_sha256"], hashlib.sha256(frozen).hexdigest()
             )
+            settings, digest = audit.check_source_inputs(output.resolve() / "package")
+            self.assertEqual(manifest["input_sha256"], digest)
+            self.assertEqual(manifest["x_sponge_cells"], [12, 12])
+            for face in ("x_min", "x_max"):
+                self.assertEqual(settings[f"sponge.{face}.thickness_cells"], "12")
             self.assertEqual(manifest["l4_block_edge"], 4)
             self.assertEqual(manifest["support_buffer_cells"], 2)
             self.assertEqual(
@@ -170,14 +246,23 @@ class FrozenL4LayoutTest(unittest.TestCase):
                     ),
                     patch.object(
                         audit,
-                        "check_surfel_snapshot",
-                        return_value=snapshot_provenance,
+                        "check_support_case",
+                        side_effect=[
+                            {"support_layout_sha256": digest},
+                            snapshot_provenance,
+                        ]
+                        * 2,
                     ),
                 ):
                     audit.main()
                     self.assertEqual(
                         json.loads(output.read_text())["source_snapshot"],
                         str(snapshot.resolve()),
+                    )
+                    report = json.loads(output.read_text())
+                    self.assertEqual(report["support_layout_sha256"], digest)
+                    self.assertEqual(
+                        report["source_snapshot_evidence"], snapshot_provenance
                     )
                     manifest["support_layout_sha256"] = "c" * 64
                     (root / "manifest.json").write_text(json.dumps(manifest))

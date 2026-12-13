@@ -16,4 +16,4 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
   build-preprocess-cpu/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
 ```
 
-`--checks smoke,package,duct` 可显式选择测试。TGV3D 仍承担单卡容量测试；强弱扩展统一由 [SquareDuctScaling](../SquareDuctScaling/README.md) 测试。测试目录只保留日志、标量及紧凑摘要；临时初始场在结束后删除。输入与历史验收结果见 [TESTS.md](TESTS.md)。
+`--checks smoke,package,duct,sphere` 可显式选择测试。选择 sphere 时需提供 `--sphere-contract` 指向 `lbm3d_refined_surfel_contract`。详见[三案例回归](TESTS.md#常规门槛)。TGV3D 仍承担单卡容量测试；强弱扩展统一由 [SquareDuctScaling](../SquareDuctScaling/README.md) 测试。测试目录只保留日志、标量及紧凑摘要；临时初始场在结束后删除。输入与历史验收结果见 [TESTS.md](TESTS.md)。

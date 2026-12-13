@@ -85,7 +85,7 @@ def installed_header_sets(root: Path) -> tuple[list[set[Path]], list[str]]:
         line.split("#", 1)[0]
         for line in (root / "CMakeLists.txt").read_text(encoding="utf-8").splitlines()
     )
-    caseio_match = re.search(r"set\(lbm3d_caseio_headers\s+(.*?)\)", cmake, re.DOTALL)
+    caseio_match = re.search(r"set\s*\(\s*lbm3d_caseio_headers\s+([^()]*)\)", cmake)
     if caseio_match is None:
         return [], ["CMakeLists.txt has no lbm3d_caseio_headers list"]
     caseio_headers = {
@@ -93,23 +93,39 @@ def installed_header_sets(root: Path) -> tuple[list[set[Path]], list[str]]:
     }
     if not caseio_headers:
         return [], ["CMakeLists.txt has an empty lbm3d_caseio_headers list"]
-    install_bodies = re.findall(
-        r"install\(FILES\s+(.*?)\s+DESTINATION\s+"
-        r"\$\{CMAKE_INSTALL_INCLUDEDIR\}/lbm3d\)",
-        cmake,
-        re.DOTALL,
+    # The CPU branch appends writer headers and returns before the CUDA install.
+    # Keep each install(FILES ...) match within one command.
+    remainder = cmake[caseio_match.end() :]
+    cpu_branch = re.search(
+        r"if\s*\(\s*LBM_PREPROCESS_ONLY\s*\)(.*?)return\s*\(\s*\)",
+        remainder,
+        flags=re.DOTALL,
     )
-    if len(install_bodies) != 2:
-        return [], [
-            "Expected CPU and CUDA public-header install blocks in CMakeLists.txt"
-        ]
+    if cpu_branch is None:
+        return [], ["Cannot identify CPU-only installation branch in CMakeLists.txt"]
+    cpu = cpu_branch.group(1)
+    cuda = remainder[cpu_branch.end() :]
+    files = re.compile(
+        r"install\s*\(\s*FILES\s+([^()]*?)\s+DESTINATION\s+"
+        r"\$\{CMAKE_INSTALL_INCLUDEDIR\}/lbm3d\s*\)"
+    )
+    append = re.compile(r"list\s*\(\s*APPEND\s+lbm3d_caseio_headers\s+([^()]*)\)")
     installed_sets = []
     findings = []
-    for backend, body in zip(("CPU", "CUDA"), install_bodies):
+    for backend, branch in (("CPU", cpu), ("CUDA", cuda)):
+        installs = list(files.finditer(branch))
+        if len(installs) != 1:
+            return [], [
+                f"Expected one {backend} public-header install in CMakeLists.txt"
+            ]
+        body = installs[0].group(1)
+        expected = caseio_headers.copy()
+        for extra in append.findall(branch, 0, installs[0].start()):
+            expected.update(root / name for name in SOURCE_HEADER.findall(extra))
         installed = {root / name for name in SOURCE_HEADER.findall(body)}
         if "${lbm3d_caseio_headers}" in body:
-            installed.update(caseio_headers)
-        if not caseio_headers.issubset(installed):
+            installed.update(expected)
+        if not expected.issubset(installed):
             findings.append(f"{backend} install omits lbm3d_caseio_headers")
         installed_sets.append(installed)
     return installed_sets, findings

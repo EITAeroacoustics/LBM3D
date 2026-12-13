@@ -1,0 +1,99 @@
+"""Exercise MPI window accounting without AMReX or a GPU."""
+
+import unittest
+
+from Tests.Core.T74_mpi_profile import compare_staging, summarize
+
+
+def record(level, rank, cells):
+    steps = 50 * 2**level
+    return (
+        f"LBM_MPI_PROFILE level={level} rank={rank} steps={steps} cells={cells}"
+        f" reverse_calls={steps // 2} halo_calls={steps} boxes={int(cells > 0)}"
+        " sources=0 window_s=1 level_s=0.25 samples=0 routes=0"
+        " sample_d2h_bytes=0 sample_h2d_bytes=0 route_d2h_bytes=0 route_h2d_bytes=0"
+        " send_messages=0 recv_messages=0 send_bytes=0 recv_bytes=0"
+        " parent_messages=0 parent_recv_messages=0 parent_send_bytes=0 parent_recv_bytes=0"
+        " interface_send_bytes=0 interface_recv_bytes=0"
+        " interface_messages=0 interface_recv_messages=0"
+        " sample_send_bytes=0 sample_recv_bytes=0 route_send_bytes=0 route_recv_bytes=0"
+    )
+
+
+class MpiProfileTest(unittest.TestCase):
+    def test_empty_rank_and_subcycling(self):
+        log = "\n".join(
+            record(level, rank, 20 * rank) for level in range(2) for rank in range(2)
+        )
+        fine = summarize(log, 2, 2)[1]
+        self.assertEqual(fine["ranks_without_boxes"], 1)
+        self.assertEqual(fine["metrics"]["cells"]["max_over_mean"], 2)
+        self.assertIsNone(fine["metrics"]["routes"]["max_over_mean"])
+
+    def test_send_only_and_receive_only(self):
+        sender = (
+            record(0, 0, 10)
+            .replace("routes=0", "routes=100")
+            .replace("route_send_bytes=0", "route_send_bytes=8")
+            .replace("route_d2h_bytes=0", "route_d2h_bytes=8")
+        )
+        receiver = (
+            record(0, 1, 10)
+            .replace("route_recv_bytes=0", "route_recv_bytes=8")
+            .replace("route_h2d_bytes=0", "route_h2d_bytes=8")
+        )
+        log = sender + "\n" + receiver
+        self.assertEqual(
+            summarize(log, 2, 1)[0]["metrics"]["route_send_bytes"]["max"], 8
+        )
+        with self.assertRaisesRegex(ValueError, "inconsistent IBM staging"):
+            summarize(log.replace("route_d2h_bytes=8", "route_d2h_bytes=800"), 2, 1)
+        with self.assertRaisesRegex(ValueError, "unbalanced route_send_bytes"):
+            summarize(sender + "\n" + record(0, 1, 10), 2, 1)
+
+    def test_gpu_permutation(self):
+        def placement(order):
+            return "\n".join(
+                f"CASE_MAPPING rank={rank} device_id=0 visible_devices={gpu} "
+                f"boxes=1 cells=10 box_ids={rank} hardware=host|model\n"
+                + record(0, rank, 10)
+                + f" d2h_ms={gpu + 1} h2d_ms=1"
+                for rank, gpu in enumerate(order)
+            )
+
+        first = placement([0, 1])
+        second = placement([1, 0])
+        original, swapped = compare_staging(first, second, 2)["1"]
+        self.assertEqual((original["rank"], swapped["rank"]), (1, 0))
+        self.assertEqual(original["d2h_ms"], swapped["d2h_ms"])
+        for invalid in (
+            first,
+            placement([1, 1]),
+            placement([2, 0]),
+            second.replace("box_ids=1", "box_ids=0"),
+            second.replace("box_ids=0", "box_ids=2"),
+            second.replace("cells=10", "cells=20"),
+            second.replace("send_bytes=0 recv_bytes=0", "send_bytes=4 recv_bytes=4"),
+            second.replace("host|", "other|", 1),
+            second.replace("visible_devices=0", "visible_devices=0,1"),
+        ):
+            with self.subTest(log=invalid), self.assertRaises(ValueError):
+                compare_staging(first, invalid, 2)
+
+    def test_invalid_window(self):
+        row = record(0, 0, 100)
+        for invalid in (
+            "",
+            row + "\n" + row,
+            row.replace("sample_d2h_bytes=0", "sample_d2h_bytes=152"),
+            row.replace("sample_h2d_bytes=0", "sample_h2d_bytes=152"),
+            row.replace("parent_send_bytes=0", "parent_send_bytes=4"),
+            row.replace("parent_recv_messages=0", "parent_recv_messages=1"),
+            row.replace("interface_send_bytes=0", "interface_send_bytes=4"),
+            row.replace("interface_recv_messages=0", "interface_recv_messages=1"),
+            row.replace("steps=50", "steps=49"),
+            row.replace("send_bytes=0", "send_bytes=4", 1),
+            row.replace("level_s=0.25", "level_s=nan"),
+        ):
+            with self.subTest(log=invalid), self.assertRaises(ValueError):
+                summarize(invalid, 1, 1)

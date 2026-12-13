@@ -1,6 +1,7 @@
 #ifndef LBM3D_COARSE_FINE_BOUNDARY_H_
 #define LBM3D_COARSE_FINE_BOUNDARY_H_
 
+#include "FineInterfaceExchange.H"
 #include <Distribution.H>
 
 #include <AMReX_BoxArray.H>
@@ -9,7 +10,6 @@
 #include <AMReX_iMultiFab.H>
 
 #include <memory>
-#include <vector>
 
 namespace lbm3d {
 
@@ -51,10 +51,7 @@ public:
   void RestrictFineToCoarse();
 
 private:
-  struct DirectionalRoute {
-    std::unique_ptr<DistributionFab> buffer;
-    amrex::Gpu::DeviceVector<int> source_local_index;
-  };
+  void InterpolateIncoming(bool full_step);
 
   LBM3D& m_coarse;
   LBM3D& m_fine;
@@ -67,12 +64,8 @@ private:
   amrex::iMultiFab m_coarse_donor_mask;
   amrex::iMultiFab m_coarse_gradient_mask;
   amrex::iMultiFab m_fine_valid_mask;
-  std::vector<DirectionalRoute> m_fine_outgoing_routes;
-  std::vector<DirectionalRoute> m_fine_incoming_routes;
+  std::unique_ptr<detail::FineInterfaceExchange> m_exchange;
   DistributionFab m_restrict_shell_values;
-  DistributionFab m_restrict_parent_values;
-  amrex::iMultiFab m_restrict_shell_mask;
-  amrex::Gpu::DeviceVector<int> m_restrict_parent_local_index;
   int m_coarse_step_before = -1;
   bool m_coarse_state_after_even_step = false;
   bool m_coarse_snapshot_saved = false;

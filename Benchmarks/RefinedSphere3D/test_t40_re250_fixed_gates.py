@@ -2,13 +2,14 @@
 
 import argparse
 import copy
+import gzip
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from Benchmarks.RefinedSphere3D.T36_near_wall import analyze, sha256_file
-from Benchmarks.RefinedSphere3D.T40_re250_fixed_gates import assess
+from Benchmarks.RefinedSphere3D.T40_re250_fixed_gates import assess, load_fluctuations
 
 
 def trial_and_wall() -> tuple[dict, dict]:
@@ -59,6 +60,42 @@ class Re250FixedGateTest(unittest.TestCase):
         self.assertEqual(report["status"], "automatic_subset_passed")
         self.assertEqual(report["full_p2_ibm_acceptance"], "not_assessed")
         self.assertEqual(report["checks"]["cl_reference_relative_error"]["value"], 0.0)
+
+    def test_unfiltered_fluctuations_and_csv_identity(self) -> None:
+        trial, wall = trial_and_wall()
+        trial["runtime"] = {"load_interval": 1}
+        trial["summary"]["completed_coarse_steps"] = 300
+        self.assertEqual(
+            assess(trial, wall, "d" * 64)["status"], "automatic_subset_passed"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "loads.csv"
+            archive = path.with_suffix(".csv.gz")
+            for drag, transverse in ((0.0, 0.0), (0.01, 0.0), (0.0, 0.003)):
+                rows = ["coarse_step,tstar,cd,cl_y,cl_z"]
+                for step in range(1, 301):
+                    sign = (-1) ** step if step >= 250 else 0
+                    rows.append(
+                        f"{step},{step / 2},{0.701 + sign * drag},0.059,{sign * transverse}"
+                    )
+                path.write_text("\n".join(rows) + "\n")
+                trial["evidence"]["loads_csv_sha256"] = sha256_file(path)
+                archive.write_bytes(gzip.compress(path.read_bytes()))
+                screen = load_fluctuations(trial, path)
+                self.assertEqual(load_fluctuations(trial, archive), screen)
+                self.assertEqual(screen["large_fluctuations"], bool(drag or transverse))
+                self.assertEqual(
+                    [block["samples"] for block in screen["blocks"]], [50] * 4
+                )
+            path.write_text(path.read_text().replace("0.059", "0.058"))
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                load_fluctuations(trial, path)
+            path.write_text("\n".join(rows[:201] + rows[202:]))
+            with self.assertRaisesRegex(ValueError, "time order"):
+                load_fluctuations(trial, path)
+            trial["runtime"]["load_interval"] = 10
+            with self.assertRaisesRegex(ValueError, "every coarse step"):
+                load_fluctuations(trial, archive)
 
     def test_rejects_mismatched_run(self) -> None:
         trial, wall = trial_and_wall()
@@ -195,7 +232,12 @@ class Re250FixedGateTest(unittest.TestCase):
                     normal_x_max=-0.2,
                 )
             )
-            attached = json.loads(output.read_text())["alpha_ge_001"]
+            report = json.loads(output.read_text())
+            small = report["alpha_lt_001"]
+            self.assertEqual(small["cut_cell_count"], 1)
+            self.assertEqual(small["minimum_density"], 1.0)
+            self.assertEqual(small["minimum_tangent_speed_over_u"], 1.0)
+            attached = report["alpha_ge_001"]
             self.assertEqual(attached["cut_cell_count"], 1)
             self.assertEqual(attached["negative_fluid_volume_fraction"], 1.0)
 

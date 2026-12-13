@@ -1,3 +1,4 @@
+#include "ScientificOutput.H"
 #include "RunDiagnostics.H"
 
 #include "ProbeSeries.H"
@@ -52,9 +53,16 @@ std::filesystem::path DiagnosticPath(std::string const& path) {
 
 void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
   amrex::ParmParse lbm_pp("lbm3d");
+  lbm_pp.query("volume_path", m_volume_path);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_volume_path.empty() ||
+                                       IsScientificOutput(m_volume_path),
+                                   "lbm3d.volume_path requires .xdmf or .h5");
   lbm_pp.query("metrics_interval", m_metrics_interval);
   lbm_pp.query("field_summary", m_field_summary);
   lbm_pp.query("timing", m_timing);
+  lbm_pp.query("mpi_profile", m_mpi_profile);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !m_mpi_profile || m_timing, "lbm3d.mpi_profile requires lbm3d.timing=1.");
   for (std::size_t plane = 0; plane < m_sample_planes.size(); ++plane) {
     std::string const name = plane == 0 ? "sample_plane" : "sample_plane2";
     auto& request = m_sample_planes[plane];
@@ -83,12 +91,12 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
   }
   lbm_pp.query("sample_points_input", m_sample_points_input);
   lbm_pp.query("sample_points_output", m_sample_points_output);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !lbm_pp.contains("probe_series_input") &&
-          !lbm_pp.contains("probe_series_output") &&
-          !lbm_pp.contains("probe_series_interval_steps"),
-      "Retired probe_series options. Use lbm3d.probe_groups and "
-      "lbm3d.probe.<name>.{input,output,fields,interval_steps}.");
+  std::string legacy_input;
+  std::string legacy_output;
+  int legacy_interval = 1;
+  lbm_pp.query("probe_series_input", legacy_input);
+  lbm_pp.query("probe_series_output", legacy_output);
+  lbm_pp.query("probe_series_interval_steps", legacy_interval);
   amrex::Vector<std::string> group_names;
   lbm_pp.queryarr("probe_groups", group_names);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -97,6 +105,22 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
       m_sample_points_input.empty() == m_sample_points_output.empty(),
       "lbm3d.sample_points_input and sample_points_output must be set "
       "together.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      legacy_input.empty() == legacy_output.empty(),
+      "lbm3d.probe_series_input and probe_series_output must be set together.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      legacy_interval >= 1,
+      "lbm3d.probe_series_interval_steps must be at least 1.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      group_names.empty() || legacy_input.empty(),
+      "lbm3d.probe_groups cannot be combined with probe_series_input.");
+  if (!legacy_input.empty()) {
+    m_probe_groups.push_back({legacy_input,
+                              legacy_output,
+                              {"rho", "ux", "uy", "uz"},
+                              legacy_interval,
+                              true});
+  }
   for (auto const& name : group_names) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !name.empty() && std::all_of(name.begin(), name.end(),
@@ -140,11 +164,41 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
       !m_timing && std::getenv("LBM_FIELD_FIFO") == nullptr,
       "Benchmark timing and LBM_FIELD_FIFO require LBM_ENABLE_TEST_HOOKS.");
 #endif
+  std::string surface;
+  lbm_pp.query("surfel_density_path", surface);
+  if (lbm_pp.query("series_interval_steps", m_series_interval)) {
+    bool has_fields = IsScientificOutput(surface) || !m_volume_path.empty();
+    for (auto const& plane : m_sample_planes)
+      has_fields |= IsScientificOutput(plane.path);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_series_interval > 0 && has_fields && !m_timing,
+        "lbm3d.series_interval_steps requires a positive interval, an XDMF "
+        "field and timing disabled.");
+  }
   if (amrex::ParallelDescriptor::IOProcessor()) {
     std::vector<std::string> input_paths{m_sample_points_input};
     std::vector<std::string> output_paths{m_sample_points_output};
+    if (!m_volume_path.empty())
+      AddScientificPaths(m_volume_path, output_paths);
+    if (IsScientificOutput(surface))
+      AddScientificPaths(surface, output_paths);
+    else if (!surface.empty())
+      output_paths.push_back(surface);
     for (auto const& plane : m_sample_planes) {
+      if (IsScientificOutput(plane.path)) {
+        AddScientificPaths(plane.path, output_paths);
+        continue;
+      }
       output_paths.push_back(plane.path);
+      std::filesystem::path file(plane.path);
+      if (file.extension() == ".pvtu") {
+        output_paths.push_back(plane.path + ".tmp");
+        for (int rank = 0; rank < amrex::ParallelDescriptor::NProcs(); ++rank)
+          output_paths.push_back(
+              (file.parent_path() /
+               (file.stem().string() + "_" + std::to_string(rank) + ".vtu"))
+                  .string());
+      }
     }
     for (auto const& group : m_probe_groups) {
       input_paths.push_back(group.input);

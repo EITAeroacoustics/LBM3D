@@ -5,7 +5,7 @@
 
 #include <AMReX.H>
 #include <AMReX_BoxList.H>
-#include <AMReX_ParmParse.H>
+#include <AMReX_Print.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -20,7 +20,7 @@ namespace {
 std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
                                               int n_levels,
                                               amrex::Box const& base_domain) {
-  std::vector<amrex::Vector<amrex::Box>> listed(n_levels);
+  std::vector<amrex::Vector<amrex::Box>> listed;
   {
     amrex::Vector<char> buffer;
     amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
@@ -31,20 +31,24 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
     int level_count = 0;
     int box_count = 0;
     input >> magic >> level_count >> box_count;
+    if (n_levels == 0)
+      n_levels = level_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         magic == "LBM3D_REFINEMENT_LAYOUT_V1" && level_count == n_levels &&
-            box_count > 0,
+            n_levels >= 2 && n_levels <= 17 && box_count > 0,
         ("Sparse layout " + path +
          " must declare the configured level count and boxes.")
             .c_str());
+    listed.resize(n_levels);
     for (int index = 0; index < box_count; ++index) {
       int level = -1;
       int lo[3]{};
       int hi[3]{};
       input >> level >> lo[0] >> lo[1] >> lo[2] >> hi[0] >> hi[1] >> hi[2];
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !input.fail() && level >= 0 && level < n_levels && lo[0] < hi[0] &&
-              lo[1] < hi[1] && lo[2] < hi[2],
+          !input.fail() && level >= 0 && level < n_levels && lo[0] >= 0 &&
+              lo[1] >= 0 && lo[2] >= 0 && lo[0] < hi[0] && lo[1] < hi[1] &&
+              lo[2] < hi[2],
           ("Sparse layout " + path + " record " + std::to_string(index + 1) +
            " has an invalid half-open box.")
               .c_str());
@@ -83,64 +87,101 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
 
 } // namespace
 
-std::vector<RefinedLevelInput>
-ConfigureRefinedGrid(InitialGrid& grid, int n_levels, bool sparse_layout,
-                     std::string const& layout_file) {
-  std::vector<RefinedLevelInput> refined_levels;
-  refined_levels.reserve(n_levels - 1);
-  if (sparse_layout) {
-    auto layouts =
-        ReadSparseLayout(layout_file, n_levels, grid.Geom(0).Domain());
-    grid.UseBaseLayout(layouts.front());
-    for (int level = 1; level < n_levels; ++level) {
-      amrex::BoxArray fine_boxes = std::move(layouts[level]);
-      amrex::Box const coarse_region =
-          amrex::coarsen(fine_boxes, 2).minimalBox();
-      amrex::DistributionMapping fine_mapping(fine_boxes);
-      refined_levels.push_back(
-          {coarse_region, std::move(fine_boxes), std::move(fine_mapping)});
+InitialGrid InitialGrid::Build(int levels, bool require_rectangle,
+                               std::string const& layout_file) {
+  InitialGrid base;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(base.maxLevel() == 0,
+                                   "Case packages support amr.max_level=0.");
+  if (levels == 1 && layout_file.empty()) {
+    base.MakeNewGrids(0.);
+    return base;
+  }
+  // Check all index ranges before AmrMesh constructs the refined geometries.
+  auto const domain = base.Geom(0).Domain();
+  auto inputs = layout_file.empty()
+                    ? ReadRegions(domain, levels, require_rectangle)
+                    : ReadSparseLayout(layout_file, levels, domain);
+  if (!layout_file.empty())
+    levels = static_cast<int>(inputs.size());
+  amrex::AmrInfo info;
+  info.max_level = levels - 1;
+  info.ref_ratio.assign(levels, amrex::IntVect(2));
+  info.n_error_buf.assign(levels, amrex::IntVect(0));
+  info.n_proper = 2;
+  info.grid_eff = 1.;
+  info.refine_grid_layout = false;
+  info.refine_grid_layout_dims = amrex::IntVect(0);
+  info.max_grid_size.assign(levels, base.effectiveMaxGridSize(0));
+  info.blocking_factor.assign(levels, base.blockingFactor(0));
+  InitialGrid mesh(base.Geom(0), info);
+  if (!layout_file.empty()) {
+    for (int level = 0; level < levels; ++level)
+      mesh.Install(level, inputs[level]);
+  } else if (require_rectangle) {
+    // V10 must not expand a thin or unaligned rectangle during clustering.
+    base.MakeNewGrids(0.);
+    mesh.SetBoxArray(0, base.boxArray(0));
+    mesh.SetDistributionMap(0, base.DistributionMap(0));
+    auto limit = base.effectiveMaxGridSize(0);
+    for (int d = 0; d < 3; ++d)
+      limit[d] = std::max(1, limit[d] / 2);
+    for (int level = 1; level < levels; ++level) {
+      auto& boxes = inputs[level - 1];
+      boxes.maxSize(limit);
+      boxes.refine(2);
+      mesh.Install(level, boxes);
     }
   } else {
-    amrex::Box parent_region = grid.Geom(0).Domain();
-    amrex::Box level_domain = parent_region;
-    for (int level = 1; level < n_levels; ++level) {
-      amrex::ParmParse level_pp("refinement.level" + std::to_string(level));
-      amrex::Vector<int> coarse_lo;
-      amrex::Vector<int> coarse_hi;
-      bool const has_lo = level_pp.queryarr("coarse_lo", coarse_lo);
-      bool const has_hi = level_pp.queryarr("coarse_hi", coarse_hi);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          has_lo && has_hi && coarse_lo.size() == 3 && coarse_hi.size() == 3,
-          "Each refinement.levelN requires three coarse_lo and "
-          "coarse_hi indices in its parent level.");
-      amrex::Box coarse_region(amrex::IntVect(AMREX_D_DECL(
-                                   coarse_lo[0], coarse_lo[1], coarse_lo[2])),
-                               amrex::IntVect(AMREX_D_DECL(
-                                   coarse_hi[0], coarse_hi[1], coarse_hi[2])));
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          grid::CanRefineByTwo(coarse_region) &&
-              amrex::grow(parent_region, -2).contains(coarse_region),
-          "Each refined region must fit integer index and point-count "
-          "ranges and stay two parent cells inside its parent coverage.");
-      amrex::IntVect coarse_max = grid.effectiveMaxGridSize(0);
-      for (int d = 0; d < 3; ++d) {
-        coarse_max[d] = std::max(1, coarse_max[d] / 2);
-      }
-      amrex::BoxArray fine_boxes(coarse_region);
-      fine_boxes.maxSize(coarse_max);
-      fine_boxes.refine(2);
-      amrex::DistributionMapping fine_mapping(fine_boxes);
-      refined_levels.push_back(
-          {coarse_region, std::move(fine_boxes), std::move(fine_mapping)});
-      parent_region = amrex::refine(coarse_region, 2);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          grid::CanRefineByTwo(level_domain),
-          "Refined level geometry exceeds AMReX index or point-count "
-          "range.");
-      level_domain.refine(2);
-    }
+    mesh.GenerateTagged(std::move(inputs));
+    return mesh;
   }
-  return refined_levels;
+  mesh.SetFinestLevel(levels - 1);
+  return mesh;
+}
+
+void InitialGrid::Install(int level, amrex::BoxArray const& boxes) {
+  amrex::DistributionMapping const mapping(boxes);
+  SetBoxArray(level, boxes);
+  SetDistributionMap(level, mapping);
+}
+
+// Only package validation and writing need the projected bounds.
+std::vector<RefinedLevelInput> InitialGrid::FineLevels() const {
+  std::vector<RefinedLevelInput> result;
+  result.reserve(finestLevel());
+  for (int level = 1; level <= finestLevel(); ++level) {
+    auto const& boxes = boxArray(level);
+    result.push_back(
+        {amrex::coarsen(boxes, 2).minimalBox(), boxes, DistributionMap(level)});
+  }
+  return result;
+}
+
+bool InitialGrid::RetainBlocks(int index, std::vector<int> const& keep) {
+  AMREX_ALWAYS_ASSERT(index > 0 && index <= finestLevel());
+  auto const& boxes = boxArray(index);
+  AMREX_ALWAYS_ASSERT(keep.size() == static_cast<std::size_t>(boxes.size()));
+  auto const removed = std::count(keep.begin(), keep.end(), 0);
+  auto const count = boxes.size() - removed;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      count > 0, "Solid coarsening cannot remove an entire level.");
+  amrex::Long cells = 0;
+  if (removed) {
+    amrex::BoxList selected;
+    selected.reserve(count);
+    for (int i = 0; i < boxes.size(); ++i)
+      if (keep[i])
+        selected.push_back(boxes[i]);
+    amrex::BoxArray const retained(std::move(selected));
+    cells = boxes.numPts() - retained.numPts();
+    Install(index, retained);
+  }
+  amrex::Print() << "SOLID_COARSEN level=" << index
+                 << " original_blocks=" << count + removed
+                 << " retained_blocks=" << count
+                 << " removed_blocks=" << removed << " removed_cells=" << cells
+                 << "\n";
+  return removed != 0;
 }
 
 } // namespace lbm3d::preprocess

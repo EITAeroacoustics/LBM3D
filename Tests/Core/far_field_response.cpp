@@ -77,13 +77,8 @@ AllocateSpongeField(TestMesh const& mesh, lbm3d::SpongeRegion const& region) {
   lbm3d::SpongeDefinition definition;
   definition.regions.push_back(region);
   auto const layout = lbm3d::BuildSpongeLayout(mesh.layout.boxes, definition);
-  amrex::Vector<int> owners;
-  owners.reserve(layout.parent_boxes.size());
-  for (int parent : layout.parent_boxes) {
-    owners.push_back(mesh.layout.mapping[parent]);
-  }
   return std::make_shared<amrex::MultiFab>(
-      layout.boxes, amrex::DistributionMapping(owners), 1, 0);
+      layout.boxes, layout.Mapping(mesh.layout.mapping), 1, 0);
 }
 
 std::shared_ptr<amrex::MultiFab> YFaceStrength(TestMesh const& mesh,

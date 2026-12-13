@@ -1,0 +1,6 @@
+package.directory = package
+fluid.kinematic_viscosity = 0.06
+run.max_steps = 11
+run.stop_simulation_time = 64
+log.progress_interval_steps = 1
+log.metrics_interval_steps = 1

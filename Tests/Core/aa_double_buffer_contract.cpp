@@ -3,6 +3,7 @@
 #include <Distribution.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>
@@ -158,6 +159,33 @@ void AdvanceReference(lbm3d::DistributionFab const& current,
   amrex::Gpu::streamSynchronize();
 }
 
+// Sample the same FP64 postcollision values used by IBM before AA overwrites
+// its inputs. Stream them to canonical targets and compare after encoding.
+template <bool Forced>
+void SampleNext(lbm3d::LBM3D const& solver, lbm3d::DistributionFab& next,
+                Stencil const& stencil) {
+  auto const reader = solver.MakePhysicalPopulationReader();
+  auto const tau = solver.RelaxationTime();
+  auto const stored = solver.DistributionState().const_arrays();
+  for (amrex::MFIter mfi(next, false); mfi.isValid(); ++mfi) {
+    auto const output = next[mfi].array();
+    int const box = mfi.LocalIndex();
+    amrex::ParallelFor(mfi.validbox(),
+                       [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                         amrex::Real values[directions];
+                         reader.ReadPostCollisionCell<Forced>(
+                             stored[box], box, i, j, k, tau, values);
+                         for (int q = 0; q < directions; ++q) {
+                           output((i + stencil.cx[q] + side) % side,
+                                  (j + stencil.cy[q] + side) % side,
+                                  (k + stencil.cz[q] + side) % side, q) =
+                               ReferenceEncode(values[q], stencil.weights[q]);
+                         }
+                       });
+  }
+  amrex::Gpu::streamSynchronize();
+}
+
 amrex::Long CountMismatches(lbm3d::LBM3D const& solver,
                             lbm3d::DistributionFab const& reference,
                             Stencil const& stencil) {
@@ -243,6 +271,29 @@ int main(int argc, char* argv[]) {
           step == final_step) {
         CheckReference(solver, *current, stencil);
       }
+    }
+
+    for (bool forced : {false, true}) {
+      auto definition = MakeCase();
+      if (forced) {
+        definition.uniform_body_force = {2.e-5, -1.e-5, 0.5e-5};
+      }
+      lbm3d::LBM3D sampled(0.06, std::move(definition), geometry,
+                           lbm3d::GridLayout{boxes, mapping, true});
+      sampled.InitData();
+      for (int step = 0; step < 2; ++step) {
+        if (forced) {
+          SampleNext<true>(sampled, first, stencil);
+        } else {
+          SampleNext<false>(sampled, first, stencil);
+        }
+        sampled.AdvanceOneStep();
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            CountMismatches(sampled, first, stencil) == 0,
+            "Postcollision samples differ from AA after streaming.");
+      }
+      amrex::Print() << "AA_SAMPLING forced=" << forced
+                     << " steps=1,2 mismatches=0\n";
     }
   }
   amrex::Finalize();

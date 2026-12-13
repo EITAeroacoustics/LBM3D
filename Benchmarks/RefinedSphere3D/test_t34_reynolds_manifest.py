@@ -10,10 +10,49 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from T34_sparse_sphere_bits import manifest_geometry, sha256_file  # noqa: E402
+from T34_sparse_sphere_bits import manifest_geometry, sha256_file, reviewed_box_wake  # noqa: E402
+
+
+from generate_d96_box_wake import generate  # noqa: E402
+from T33_sparse_sphere import layout_counts  # noqa: E402
 
 
 class SphereManifestReynoldsTest(unittest.TestCase):
+    def test_amrex_d96_regions_do_not_generate_python_grids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "case"
+            generate(case, tagged=True)
+            text = (case / "preprocess.inputs").read_text()
+            self.assertNotIn("refinement.layout_file", text)
+            self.assertFalse((case / "refinement_layout.txt").exists())
+            self.assertIn("refinement.mode = regions", text)
+            self.assertNotIn("parent_boxes", text)
+            self.assertIn("refinement.wake1.lower_corner = 120 80 80", text)
+            self.assertIn("refinement.body4.upper_corner = 104 104 104", text)
+            self.assertTrue((case / "sphere.stl").is_file())
+
+    def test_six_face_box_wake(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp) / "case"
+            generate(case)
+            text = (case / "inputs").read_text()
+            layout = case / "refinement_layout.txt"
+            self.assertEqual(
+                layout_counts(layout), [1769472, 233472, 575488, 1277952, 2097152]
+            )
+            boundaries = (2, 3, 4, 4, 4, 4)
+            faces = {}
+            for axis in "xyz":
+                for side in ("min", "max"):
+                    face = f"{axis}_{side}"
+                    self.assertIn(f"sponge.{face}.thickness_cells = 12\n", text)
+                    self.assertIn(f"sponge.{face}.maximum_strength = 0.15\n", text)
+                    faces[face] = {"thickness_cells": 12, "maximum_strength": 0.15}
+            self.assertTrue(reviewed_box_wake(text, boundaries, faces, layout))
+            self.assertFalse(reviewed_box_wake(text, (2, 3, 0, 0, 0, 0), faces, layout))
+            faces.pop("y_max")
+            self.assertFalse(reviewed_box_wake(text, boundaries, faces, layout))
+
     def test_runtime_viscosity_follows_manifest_reynolds(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

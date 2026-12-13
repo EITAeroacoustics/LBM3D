@@ -1,4 +1,4 @@
-"""Check compact shell support before running the expensive V13 preprocess."""
+"""Check compact shell support before running the expensive V20 preprocess."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from T44_compact_support_shell import (  # noqa: E402
     source_case,
     support_blocks,
 )
-from test_l5_package_support import write_package  # noqa: E402
+from test_l5_package_support import write_eb_block, write_package  # noqa: E402
 
 
 class CompactSupportShellTest(unittest.TestCase):
@@ -35,12 +35,13 @@ class CompactSupportShellTest(unittest.TestCase):
             "sphere.wake_perturbation_amplitude": "0.01",
         }
         header = [
-            "LBM3D_CASE_V17",
+            "LBM3D_CASE_V20",
             "dimensionless",
             "2 3 0 0 0 0",
             "0 0 0",
             "1 0.1 0 0 1",
             "0 0",
+            "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 1",
             "1 2",
             "((0,0,0) (11,95,95) (0,0,0)) 0 0 0.15",
             "((180,0,0) (191,95,95) (0,0,0)) 0 1 0.15",
@@ -64,8 +65,8 @@ class CompactSupportShellTest(unittest.TestCase):
             (3, "0.01 0 0"),
             (4, "1 0.2 0 0 1"),
             (5, "1 0"),
-            (6, "1 1"),
-            (9, "0 380 0 192 0 192"),
+            (7, "1 1"),
+            (10, "0 380 0 192 0 192"),
         ):
             with self.subTest(header_line=line):
                 changed = header.copy()
@@ -79,7 +80,7 @@ class CompactSupportShellTest(unittest.TestCase):
             surfel = package / "Level5" / "Surfels" / "Box_0"
             second_surfel = surfel.with_name("Box_1")
             second_surfel.write_text("another Surfel box\n")
-            transport = package / "ReflectedTransport" / "Level_5" / "Box_0"
+            transport = package / "EB2" / "Box_0"
             paths = {"L5_surfels": [second_surfel, surfel], "L5_transport": [transport]}
             original = record_fingerprints(package, paths)
             self.assertEqual(original["L5_surfels"]["file_count"], 2)
@@ -91,20 +92,15 @@ class CompactSupportShellTest(unittest.TestCase):
             )
             (package / "InitialMacros").write_text("unrelated initial field")
             self.assertEqual(record_fingerprints(package, paths), original)
-            transport.write_text(transport.read_text() + "changed\n")
+            transport.write_bytes(transport.read_bytes() + b"changed")
             changed = record_fingerprints(package, paths)
             self.assertEqual(changed["L5_surfels"], original["L5_surfels"])
             self.assertNotEqual(changed["L5_transport"], original["L5_transport"])
 
-    def test_actual_v13_records_include_direct_and_even_aa_slots(self) -> None:
+    def test_actual_v18_records_include_direct_and_even_aa_slots(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, _ = write_package(Path(directory))
-            transport = package / "ReflectedTransport" / "Level_5" / "Box_0"
-            transport.write_text(
-                transport.read_text()
-                .replace("T 512 512 512 2", "T 512 512 512 1")
-                .replace("N 511 512 512", "N 510 512 512")
-            )
+            write_eb_block(package, reflections=2)
             valid, guards, cuts, records = support_cells(
                 package, finest_level=5, fine_width=0.03125
             )

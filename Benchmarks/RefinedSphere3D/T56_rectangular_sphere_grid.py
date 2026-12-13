@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
-from itertools import product
 from pathlib import Path
 
+from sphere_layout_reference import Box, read_layout
 from sphere_test_common import sphere_max_edge_length, write_sphere_stl
 
 
@@ -23,46 +24,22 @@ FOUR_REFINEMENT_REGIONS = (
     ((48, 168), (48, 144), (48, 144)),
     *THREE_REFINEMENT_REGIONS[1:],
 )
-THREE_REFINEMENT_BLOCK_EDGES = (
-    (64, 64, 64),
-    (48, 48, 48),
-    (48, 48, 48),
-    (64, 64, 64),
-)
-FOUR_REFINEMENT_BLOCK_EDGES = (
-    (64, 64, 64),
-    (48, 64, 64),
-    (48, 64, 64),
-    (48, 64, 64),
-    (64, 64, 64),
-)
+LAYOUT_HASHES = {
+    4: "470d9006e4e0a1f65f66fd8d0c30bd8e5c4b27af07b5add446ef9af3a30a524b",
+    5: "105640068a988215027a186b149eb845913c7ab0f4515ee065f743b13e2375e3",
+}
 SPHERE_CENTER = (96.0, 96.0, 96.0)
 SPHERE_RADIUS = 6.0
 
 
-def level_boxes(
-    level: int,
-    regions: tuple,
-    block_edges: tuple,
-    base_width: int,
-) -> list[tuple[int, ...]]:
-    region = regions[level]
-    edges = block_edges[level]
-    scale = 2**level
-    assert all(
-        lo * scale % base_width == 0 and hi * scale % base_width == 0
-        for lo, hi in region
-    )
-    index_ranges = [
-        range(lo * scale // base_width, hi * scale // base_width, edges[axis])
-        for axis, (lo, hi) in enumerate(region)
-    ]
-    boxes = []
-    for lo in product(*index_ranges):
-        hi = tuple(lo[axis] + edges[axis] for axis in range(3))
-        assert all(hi[d] <= region[d][1] * scale // base_width for d in range(3))
-        boxes.append((*lo, *hi))
-    return boxes
+def copy_layout(output: Path, levels: int) -> list[list[Box]]:
+    """Keep the exact historical block order used by T56 and T72."""
+    source = Path(__file__).with_name(f"sphere_rectangular_l{levels - 1}_layout.txt")
+    data = source.read_bytes()
+    if hashlib.sha256(data).hexdigest() != LAYOUT_HASHES[levels]:
+        raise ValueError(f"Changed T56 reference layout: {source}")
+    output.write_bytes(data)
+    return read_layout(output, expected_levels=levels)
 
 
 def cell_count(region: tuple[tuple[int, int], ...], level: int, base_width: int) -> int:
@@ -70,16 +47,6 @@ def cell_count(region: tuple[tuple[int, int], ...], level: int, base_width: int)
     for lo, hi in region:
         result *= (hi - lo) * 2**level // base_width
     return result
-
-
-def write_layout(output: Path, boxes: list[list[tuple[int, ...]]]) -> None:
-    lines = ["LBM3D_REFINEMENT_LAYOUT_V1", f"{len(boxes)} {sum(map(len, boxes))}"]
-    lines.extend(
-        f"{level} {' '.join(map(str, box))}"
-        for level, level_boxes_ in enumerate(boxes)
-        for box in level_boxes_
-    )
-    output.write_text("\n".join(lines) + "\n")
 
 
 def write_inputs(
@@ -90,7 +57,6 @@ def write_inputs(
     n_levels: int,
     wake_perturbation: float,
     surface_subdivisions: int,
-    binary_stl: bool,
 ) -> float:
     stl_file = output.with_suffix(".stl")
     maximum_surface_edge = write_sphere_stl(
@@ -98,7 +64,6 @@ def write_inputs(
         SPHERE_CENTER,
         SPHERE_RADIUS,
         surface_subdivisions,
-        binary=binary_stl,
     )
     lines = (
         "geometry.prob_lo = 0 0 0",
@@ -201,11 +166,6 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
 
     regions = FOUR_REFINEMENT_REGIONS if args.outer_level else THREE_REFINEMENT_REGIONS
-    block_edges = (
-        FOUR_REFINEMENT_BLOCK_EDGES
-        if args.outer_level
-        else THREE_REFINEMENT_BLOCK_EDGES
-    )
     base_width = 1
     n_levels = len(regions)
     finest_cell_width = base_width / 2 ** (n_levels - 1)
@@ -216,10 +176,8 @@ def main() -> None:
             > finest_cell_width
         ):
             surface_subdivisions += 1
-    boxes = [
-        level_boxes(level, regions, block_edges, base_width)
-        for level in range(n_levels)
-    ]
+    layout = output / "refinement_layout.txt"
+    boxes = copy_layout(layout, n_levels)
     raw = [
         cell_count(region, level, base_width) for level, region in enumerate(regions)
     ]
@@ -240,8 +198,6 @@ def main() -> None:
         )
         for level in range(1, n_levels)
     )
-    layout = output / "refinement_layout.txt"
-    write_layout(layout, boxes)
     maximum_surface_edge = write_inputs(
         output / "inputs",
         layout,
@@ -250,7 +206,6 @@ def main() -> None:
         n_levels,
         args.wake_perturbation,
         surface_subdivisions,
-        args.outer_level,
     )
     if args.outer_level and maximum_surface_edge > finest_cell_width:
         raise ValueError("Generated D192 STL has an edge longer than one L4 cell")

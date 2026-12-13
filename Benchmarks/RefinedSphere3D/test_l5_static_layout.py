@@ -10,7 +10,6 @@ from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from T33_sparse_sphere import REFERENCE_GEOMETRY  # noqa: E402
 from T42_l5_surface_shell import (  # noqa: E402
     CENTER,
     RADIUS,
@@ -18,6 +17,11 @@ from T42_l5_surface_shell import (  # noqa: E402
     sphere_solid_volume,
     sphere_triangles,
     triangle_intersects_cell,
+)
+
+
+REFERENCE_GEOMETRY = (
+    Path(__file__).resolve().parent / "re250_d48_sub5_geometry_20261203.json"
 )
 
 

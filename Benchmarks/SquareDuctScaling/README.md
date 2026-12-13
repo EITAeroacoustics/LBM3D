@@ -1,6 +1,18 @@
 # SquareDuctScaling：方管并行扩展案例
 
-本案例仅测试强、弱并行扩展效率，不设物理精度判据。它复用 [SquareDuct](../SquareDuct/README.md) 的初始条件、边界和均匀体积力定义，前处理仍使用 `case.kind=square_duct`；求解器和前处理程序不增加新分支。
+本案例仅测试强、弱并行扩展效率，不设物理精度判据。它复用 [SquareDuct](../SquareDuct/README.md) 的初始条件、边界和均匀体积力定义，前处理使用 `case.type = square_duct`，求解使用 `run.benchmark = t16`。
+
+## 免编译运行
+
+打包者在已有 CPU、生产 CUDA 的 Runtime 安装根目录下追加 `cmake --install build-hooks --component Verification --prefix "$LBM_ROOT"`。验证程序位于 verification/bin，生产程序保持关闭测试钩子。用户复制[单卡模板](../../Examples/SquareDuctScaling/)即可运行。每档矩阵在 strong 和 weak 下分别保留 inputs-1gpu、inputs-2gpu、inputs-4gpu。复制一对输入到空目录，在该目录按模板命令先生成 package，再用对应数量的 MPI 进程运行验证程序，每进程绑定一块 GPU。完整脚本记录命令与退出码，求解器只接收 `--config run.inputs`，不追加原生参数。
+
+## 工作站 MPI 配置
+
+[2026-12-13 同构建对照](mpi_20261213/README.md)覆盖三档强弱扩展、单步时间、实际分区和 GPU 换位检查。在该四卡 V100 工作站上，256／512 档建议给 T16 加 `--mpi-options="--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct"`。128 档保留标准回归设置，追求四卡单步速度时可在上述 UCX 配置下加 `--max-grid-size 128`。其他机器先复测。用 `compare_scaling.py --compare-mpi old/result.json new/result.json` 单独对比启动参数，要求前处理和求解器二进制分别相同。普通版本比较仍要求 MPI 选项一致。
+
+## 计时与文件输出
+
+强弱扩展只使用第 11～60 步的纯推进计时。案例包生成、初态读取和 10 步预热在计时前完成。计时边界同步 GPU，按最慢 rank 的 50 步耗时除以 50，保留 Halo 通信与必要等待。终态检查和日志汇总在计时后完成。求解期间关闭断点、科学场、探针和 FIFO 全场输出。每轮目录仅允许 `run.log`，计时窗口内出现其他日志或每步时间与总耗时不符时拒绝该轮结果。I/O 吞吐另测，不参与扩展效率计算。
 
 ## 测试方法与结果
 
@@ -52,3 +64,9 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 该方管初始条件与驱动力沿 y 均匀，计时反映当前周期轴向分区、壁面处理与紧凑 Halo 的成本；不能替代含流向结构的三维流动物理验证。
 
 2026-12-07 对 Halo 打包后的同步做了 128³ 每卡弱扩展 A/B 试验。取消同步虽然通过 T18 与 T11 的通信和整场逐位检查，但 2／4 卡中位单步从 1.092／1.252 ms 增至 1.352／1.554 ms；随后重跑原版恢复到 1.144／1.250 ms。该改动已撤回，原始重复计时和二进制哈希见 [Halo 同步对照](halo_pack_stage_ab_20261207.json)。此结果只覆盖 128 档弱扩展。
+
+### 新旧版本单步对照
+
+两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、预处理程序、输入哈希、分块、实际 slab 归属、GPU 映射与 MPI 选项，从原始计时重新计算中位数。硬件、编译选项和机器负载还需单独核实。
+
+每种模式和卡数都给出新旧毫秒／步，`saved_percent = 100 × (旧耗时 − 新耗时) / 旧耗时`，负数表示变慢。2／4 卡同时报告相对于各自单卡的效率。单次样本范围重叠标记只提示波动，不能替代统计显著性检验。见 [MPI 专项记录](../../Tests/Core/mpi_profile_20261212.md)。

@@ -1,0 +1,246 @@
+{
+  "status": "passed",
+  "solver_sha256": "dd3ab3fd7500d2d47bddbab0bde71f2180e472014a086e62df5e52cc37e80ae7",
+  "preprocess_sha256": "0bb6268588bce2f86281b3b9369f1f01f2c29e17bec480761d2cac7952759758",
+  "warmup_steps": 10,
+  "timed_steps": 50,
+  "repeats": 3,
+  "mpi_options": "--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct",
+  "gpu_maps": {
+    "1": "0",
+    "2": "0,2",
+    "4": "0,1,2,3"
+  },
+  "modes": {
+    "strong": {
+      "grid_size": 512,
+      "strong_y_factor": 2,
+      "cells_per_gpu_at_four_ranks": 67108864,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 512,
+      "input_sha256": {
+        "1": "b8bc9563e14f8c4405f867445d5c43c2211936e81d3ce1c06acd7844d2cf36ce",
+        "2": "b8bc9563e14f8c4405f867445d5c43c2211936e81d3ce1c06acd7844d2cf36ce",
+        "4": "b8bc9563e14f8c4405f867445d5c43c2211936e81d3ce1c06acd7844d2cf36ce"
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "sec_per_step": 0.1134159612,
+          "elapsed_max_s": 5.670798058,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/1gpu-r1/run.log",
+          "log_sha256": "cace51bebf111991aa65f3e7ec7a217347d663f0d59ab5738d26c29fb6ef8a8d"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "sec_per_step": 0.0606378479,
+          "elapsed_max_s": 3.031892395,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/2gpu-r1/run.log",
+          "log_sha256": "ea5e620c428de6281d093e0836cd4629a095f3ee1782fcbac761dd8f941cf687"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "sec_per_step": 0.03054517158,
+          "elapsed_max_s": 1.527258579,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/4gpu-r1/run.log",
+          "log_sha256": "0e21e51eee04e8b2caf87a62a668d543e0542be2765a0499ed9b5073c671c9b2"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "sec_per_step": 0.03054077332,
+          "elapsed_max_s": 1.527038666,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/4gpu-r2/run.log",
+          "log_sha256": "d81562a4bf2e675911e6ec461fef47ff590beced4f9e35690412aad5aa58e2fe"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "sec_per_step": 0.0606267821,
+          "elapsed_max_s": 3.031339105,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/2gpu-r2/run.log",
+          "log_sha256": "65f4f96a8f92f2f1f93e0c384e1906639b4efefca7f643f7a5974dfa3e2d5ad1"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "sec_per_step": 0.1134099367,
+          "elapsed_max_s": 5.670496835,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/1gpu-r2/run.log",
+          "log_sha256": "0389e919cec25577b898fe2344c615cffd2b0ed0dde31ef15560b650114297fa"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "sec_per_step": 0.1134007866,
+          "elapsed_max_s": 5.670039332,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/1gpu-r3/run.log",
+          "log_sha256": "6d5adef3bcb6b6fb92c509bc07c9ff3444658361a84b3f664e0240d746599b2e"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "sec_per_step": 0.060634332,
+          "elapsed_max_s": 3.0317166,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/2gpu-r3/run.log",
+          "log_sha256": "233f5af214072ee589d77fa0eda76fcc182bc78cbe0ac3f5950a802580bd2bbb"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "sec_per_step": 0.0305401292,
+          "elapsed_max_s": 1.52700646,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/strong/4gpu-r3/run.log",
+          "log_sha256": "6dc384fc866ea7bf8298d9ef513b6579bbea481129ab446bc9df2911c5af8ce3"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.1134099367,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.060634332,
+          "efficiency": 0.935195729541475
+        },
+        "4": {
+          "median_sec_per_step": 0.03054077332,
+          "efficiency": 0.9283486006699454
+        }
+      }
+    },
+    "weak": {
+      "grid_size": 512,
+      "strong_y_factor": null,
+      "cells_per_gpu_at_four_ranks": 134217728,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 64,
+      "input_sha256": {
+        "1": "fc4bc433cf9f1de4196e9ea1994c58527a985e0f582dc5245b53ac571b459c36",
+        "2": "565f4aad895a17a92836b58ab68b5cdd85f7ea7d72efa9d28f166de4c95fa862",
+        "4": "e011d7a873fcd5015e6c11451eb69632e342fe7de7a42f465f6442c5b5284931"
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "sec_per_step": 0.06387031784,
+          "elapsed_max_s": 3.193515892,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/1gpu-r1/run.log",
+          "log_sha256": "8a3b075b9f3a7773f563d9ac7bc7a24c44f09858d9271a532f1b5403eafadbfd"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "sec_per_step": 0.0675963683,
+          "elapsed_max_s": 3.379818415,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/2gpu-r1/run.log",
+          "log_sha256": "f08fafa87e7dd20d01c7eff4be1486e268a35079d0e6786d8b920e8e0c6e0eb7"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "sec_per_step": 0.06782039992,
+          "elapsed_max_s": 3.391019996,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/4gpu-r1/run.log",
+          "log_sha256": "e12655ec801b8331eb152aa833d4ba990da420979d653bd837c7602c377c35be"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "sec_per_step": 0.0679484261,
+          "elapsed_max_s": 3.397421305,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/4gpu-r2/run.log",
+          "log_sha256": "278c8cc17d7485eb39de7e08b8bc604b754cef9183ce0e50364c293492fa9348"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "sec_per_step": 0.06746355274,
+          "elapsed_max_s": 3.373177637,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/2gpu-r2/run.log",
+          "log_sha256": "85cf5a31c82ba8127a25fdfef4546d5a4ad39a0bca2836e2798729a7bca28822"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "sec_per_step": 0.06388950672,
+          "elapsed_max_s": 3.194475336,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/1gpu-r2/run.log",
+          "log_sha256": "e36227281197eb8609bbd4ed041ab2a0019c01c8a635e031e3592f2836d3182e"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "sec_per_step": 0.06394389294,
+          "elapsed_max_s": 3.197194647,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/1gpu-r3/run.log",
+          "log_sha256": "6ee267c38c5a913fd5dae93dad06df1db0517de2db6134fc035ea9c773f46f41"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "sec_per_step": 0.06770369424,
+          "elapsed_max_s": 3.385184712,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/2gpu-r3/run.log",
+          "log_sha256": "34ef713ad3784f5f1913a657d5c61c3507dff20cfb5fb38775c75dbf35fdb738"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "sec_per_step": 0.0679065441,
+          "elapsed_max_s": 3.395327205,
+          "log": "/dev/shm/lbmopt.kAIgbO/ucx512/weak/4gpu-r3/run.log",
+          "log_sha256": "3a6a3d09a1e1faab905542f64b4df5c92808e406103a434f8f9fcb21418dbe99"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.06388950672,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.0675963683,
+          "efficiency": 0.945161823434825
+        },
+        "4": {
+          "median_sec_per_step": 0.0679065441,
+          "efficiency": 0.940844620599681
+        }
+      }
+    }
+  }
+}

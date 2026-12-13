@@ -1,4 +1,4 @@
-"""Verify distributed VisMF packages against a one-rank reference package."""
+"""Verify distributed HDF5 packages against a one-rank reference package."""
 
 from __future__ import annotations
 
@@ -146,13 +146,49 @@ def main() -> None:
                 log = Path(result["log"]).read_text()
                 if "CASE PACKAGE mapping=automatic" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
+        # Corrupt a single bound, index word or FP64 value independently.
+        import h5py
+
+        field = package / "InitialMacros" / "Blocks.h5"
+        assert not (package / "InitialMacros_H").exists()
+        for key in ("Boxes", "Index", "Values"):
+            with h5py.File(field, "r+") as archive:
+                original = archive[key][0]
+                archive[key][0] = original + 1
+            result = subprocess.run(
+                [
+                    str(args.solver),
+                    f"package.path={package}",
+                    "max_step=0",
+                    "physics.nu=0.06",
+                    "amrex.the_arena_init_size=0",
+                ],
+                env=solver_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=90,
+            )
+            with h5py.File(field, "r+") as archive:
+                archive[key][0] = original
+            message = (
+                "Invalid archive checksum" if key == "Values" else "invalid HDF5 Index"
+            )
+            if result.returncode == 0 or message not in result.stdout:
+                raise AssertionError((key, result.stdout))
+            report["negative_cases"]["corrupt_" + key] = "passed"
         header_path = package / "Header"
         valid_header = header_path.read_text()
         header_path.write_text(valid_header.rsplit("\n0\n", 1)[0] + "\n2\n")
         saved_rank_log = args.run_root / "saved_rank_mapping.log"
         with saved_rank_log.open("w") as log:
             saved_rank_result = subprocess.run(
-                [str(args.solver), f"package.path={package}", "max_step=0"],
+                [
+                    str(args.solver),
+                    f"package.path={package}",
+                    "physics.nu=0.06",
+                    "max_step=0",
+                ],
                 env=solver_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -180,7 +216,11 @@ def main() -> None:
         report["runs"].append({"mode": "changed_viscosity", **changed_viscosity})
         with (args.run_root / "missing_dimensionless_viscosity.log").open("w") as log:
             missing_viscosity = subprocess.run(
-                [str(args.solver), f"package.path={package}", "max_step=0"],
+                [
+                    str(args.solver),
+                    f"package.path={package}",
+                    "max_step=0",
+                ],
                 env=solver_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -319,10 +359,46 @@ def main() -> None:
             ):
                 raise ValueError(f"Preprocessing accepted {name}: {log_path}")
             report["negative_cases"][name] = "passed"
+        for record in ("Header", "Complete"):
+            path = package / record
+            original = path.read_bytes()
+            name = f"extra_{record.lower()}"
+            try:
+                path.write_bytes(original + b"EXTRA\n")
+                result = subprocess.run(
+                    [
+                        str(args.solver.resolve()),
+                        f"package.path={package}",
+                        "physics.nu=0.06",
+                        "max_step=0",
+                        "amrex.the_arena_init_size=0",
+                    ],
+                    cwd=temporary,
+                    env=solver_env,
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    timeout=60,
+                    check=False,
+                )
+                (args.run_root / f"{name}.log").write_text(result.stdout)
+                if (
+                    not result.returncode
+                    or f"Case package {record} has extra records" not in result.stdout
+                ):
+                    raise ValueError(f"Extra {record} record was not rejected")
+                report["negative_cases"][name] = "passed"
+            finally:
+                path.write_bytes(original)
         (package / "Complete").unlink()
         with (args.run_root / "incomplete_package.log").open("w") as log:
             incomplete_result = subprocess.run(
-                [str(args.solver), f"package.path={package}", "max_step=0"],
+                [
+                    str(args.solver),
+                    f"package.path={package}",
+                    "physics.nu=0.06",
+                    "max_step=0",
+                ],
                 env=solver_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,

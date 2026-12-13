@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 namespace sphere3d {
 
@@ -58,19 +59,29 @@ lbm3d::PreprocessCase MakePreprocessCase() {
     preprocess_case.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     preprocess_case.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
   }
-  if (side_far_field) {
-    for (int axis = 1; axis < 3; ++axis) {
-      preprocess_case.boundary.lo[axis] = lbm3d::BoundaryCondition::FarField;
-      preprocess_case.boundary.hi[axis] = lbm3d::BoundaryCondition::FarField;
-    }
+  bool const explicit_sides =
+      sphere_pp.contains("boundary_y") || sphere_pp.contains("boundary_z");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !explicit_sides || (!sphere_pp.contains("side_far_field") &&
+                          !sphere_pp.contains("side_symmetry")),
+      "Use sphere.boundary_y and boundary_z without legacy side flags.");
+  for (int axis = 1; axis < 3; ++axis) {
+    std::string type = side_far_field  ? "far_field"
+                       : side_symmetry ? "symmetry"
+                                       : "periodic";
+    if (explicit_sides)
+      sphere_pp.get(axis == 1 ? "boundary_y" : "boundary_z", type);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        type == "periodic" || type == "symmetry" || type == "far_field",
+        "Sphere sides require periodic, symmetry or far_field.");
+    auto const condition =
+        type == "periodic"   ? lbm3d::BoundaryCondition::Periodic
+        : type == "symmetry" ? lbm3d::BoundaryCondition::Symmetry
+                             : lbm3d::BoundaryCondition::FarField;
+    preprocess_case.boundary.lo[axis] = condition;
+    preprocess_case.boundary.hi[axis] = condition;
   }
-  if (side_symmetry) {
-    for (int axis = 1; axis < 3; ++axis) {
-      preprocess_case.boundary.lo[axis] = lbm3d::BoundaryCondition::Symmetry;
-      preprocess_case.boundary.hi[axis] = lbm3d::BoundaryCondition::Symmetry;
-    }
-  }
-  if (inlet_outlet || side_far_field) {
+  if (lbm3d::HasOpenBoundary(preprocess_case.boundary)) {
     preprocess_case.boundary.reference_velocity = {initial.ux, initial.uy,
                                                    initial.uz};
     preprocess_case.boundary.reference_density = outlet_density;

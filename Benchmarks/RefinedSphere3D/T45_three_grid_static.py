@@ -17,14 +17,19 @@ import re
 from T38_l4_surface_shell import (
     FROZEN_LAYOUT,
     FROZEN_LAYOUT_SHA256,
-    merge_blocks,
-    read_layout,
 )
-from T41_l5_package_support import check_layout, level_counts
-from T42_l5_surface_shell import write_layout
+from T41_l5_package_support import check_layout
 from generate_domain_sensitivity_cases import replace_setting
 from generate_l5_sensitivity_cases import load_baseline
-from generate_wake_layouts import Box
+from sphere_layout_reference import (
+    Box,
+    cover_region,
+    read_layout,
+    level_counts,
+    parent_guards,
+    write_layout,
+)
+from sphere_test_common import write_sphere_stl
 
 
 DOMAIN = (384, 192, 192)
@@ -82,52 +87,27 @@ def base_boxes_from_header(path: Path, cells: tuple[int, int, int]) -> list[Box]
     return boxes
 
 
-def blocks_for_boxes(boxes: list[Box], edge: int) -> set[tuple[int, int, int]]:
-    blocks = set()
-    for box in boxes:
-        spans = [
-            range(box[d] // edge, (box[d + 3] + edge - 1) // edge) for d in range(3)
-        ]
-        blocks.update((i, j, k) for k in spans[2] for j in spans[1] for i in spans[0])
-    return blocks
-
-
 def common_refined_boxes(source: list[list[Box]]) -> list[list[Box]]:
     """Keep one physical patch per level and satisfy the coarsest parent guard."""
     if len(source) != 6:
         raise ValueError("Expected a six-level B source layout")
     frozen = read_layout(FROZEN_LAYOUT, expected_levels=5)
-    blocks = [blocks_for_boxes(source[level], COMMON_EDGE) for level in range(1, 5)]
+    common = [[]] + [boxes.copy() for boxes in source[1:5]]
     # The completed L4 thin shell has h=0.125, matching the D96 L5 spacing.
-    blocks.append(
-        blocks_for_boxes(
-            [tuple(2 * value for value in box) for box in frozen[4]], COMMON_EDGE
-        )
-    )
-    for child_level in range(5, 0, -1):
-        child = merge_blocks(blocks[child_level - 1], COMMON_EDGE, 8)
-        required = set()
-        for box in child:
-            # Two D96 parent cells correspond to four D192 parent indices.
-            spans = [
-                range(
-                    (box[d] // 2 - 4) // COMMON_EDGE,
-                    (box[d + 3] // 2 + 4 + COMMON_EDGE - 1) // COMMON_EDGE,
-                )
-                for d in range(3)
-            ]
-            required.update(
-                (i, j, k) for k in spans[2] for j in spans[1] for i in spans[0]
-            )
-        if child_level > 1:
-            blocks[child_level - 2].update(required)
+    common.append([tuple(2 * value for value in box) for box in frozen[4]])
+    for level in range(5, 0, -1):
+        common[level] = cover_region(common[level], COMMON_EDGE)
+        # Two D96 parent cells correspond to four D192 parent indices.
+        required = parent_guards(common[level], 4)
+        if level > 1:
+            common[level - 1].extend(required)
         elif any(
-            block[d] < 0 or (block[d] + 1) * COMMON_EDGE > (192, 96, 96)[d]
-            for block in required
+            box[d] < 0 or box[d + 3] > (192, 96, 96)[d]
+            for box in required
             for d in range(3)
         ):
             raise ValueError("Common L1 patch lacks room for the D96 parent guard")
-    return [[]] + [merge_blocks(level, COMMON_EDGE, 8) for level in blocks]
+    return common
 
 
 def scale_refined_boxes(common: list[list[Box]], factor: Fraction) -> list[list[Box]]:
@@ -176,7 +156,7 @@ def source_case(source: Path, audit_path: Path) -> tuple[list[list[Box]], str, d
     audit = json.loads(audit_path.read_text())
     if (
         manifest.get("coverage_mode") != "solver_contract"
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V17"
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V20"
         or audit.get("status") != "l5_solver_contract_verified"
         or audit.get("coverage_mode") != "solver_contract"
         or Path(audit.get("package", "")).resolve() != package.resolve()
@@ -243,7 +223,9 @@ def generate(
         directory.mkdir()
         layout = directory / "refinement_layout.txt"
         inputs = directory / "inputs"
+        stl_file = directory / "sphere.stl"
         write_layout(layout, levels)
+        write_sphere_stl(stl_file, CENTER, RADIUS, 5)
         changed = {
             "amr.n_cell": " ".join(map(str, cells)),
             "sponge.x_min.thickness_cells": str(sponge_cells(root_width)),
@@ -257,6 +239,10 @@ def generate(
                 text += f"{key} = {value}\n"
             else:
                 text = replace_setting(text, key, value)
+        if "surface.stl_file =" in text:
+            text = replace_setting(text, "surface.stl_file", str(stl_file))
+        else:
+            text += f"surface.stl_file = {stl_file}\n"
         inputs.write_text(text)
         steps = int(Fraction(18000) / root_width)
         report = {
@@ -274,7 +260,8 @@ def generate(
             ),
             "layout_sha256": sha256_file(layout),
             "input_sha256": sha256_file(inputs),
-            "package_version_requested": "LBM3D_CASE_V17",
+            "stl_file_sha256": sha256_file(stl_file),
+            "package_version_requested": "LBM3D_CASE_V20",
             "prob_lo": (0, 0, 0),
             "prob_hi": DOMAIN,
             "base_cells": cells,

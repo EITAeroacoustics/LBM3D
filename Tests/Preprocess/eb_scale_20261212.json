@@ -1,0 +1,692 @@
+{
+  "1": {
+    "write": {
+      "wall_s": 688.7,
+      "ranks": [
+        {
+          "elapsed_s": 687.330139,
+          "rss_kib": 4392900,
+          "isend": 0,
+          "irecv": 0,
+          "wait_s": 0.0,
+          "file_read_collective_s": 0.0097,
+          "rchar": 30583501,
+          "wchar": 4419514910,
+          "target_rows": 4452048,
+          "blocks": 64,
+          "cuts": 173480,
+          "sources": 326944,
+          "paths": 9686928,
+          "stl_triangles": 524288
+        }
+      ]
+    },
+    "read_audit": {
+      "wall_s": 10.36,
+      "ranks": [
+        {
+          "elapsed_s": 9.04891,
+          "rss_kib": 859368,
+          "isend": 835128,
+          "irecv": 871800,
+          "wait_s": 0.000476,
+          "file_read_collective_s": 0.0,
+          "rchar": 450192623,
+          "wchar": 6024,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732
+        },
+        {
+          "elapsed_s": 9.054901,
+          "rss_kib": 859092,
+          "isend": 853464,
+          "irecv": 853464,
+          "wait_s": 0.000407,
+          "file_read_collective_s": 0.0,
+          "rchar": 450181781,
+          "wchar": 5717,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732
+        },
+        {
+          "elapsed_s": 9.051387,
+          "rss_kib": 862300,
+          "isend": 853464,
+          "irecv": 853464,
+          "wait_s": 0.000467,
+          "file_read_collective_s": 0.0,
+          "rchar": 450181592,
+          "wchar": 5709,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732
+        },
+        {
+          "elapsed_s": 9.041978,
+          "rss_kib": 862620,
+          "isend": 871800,
+          "irecv": 835128,
+          "wait_s": 0.000535,
+          "file_read_collective_s": 0.0,
+          "rchar": 450181920,
+          "wchar": 5717,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732
+        }
+      ]
+    },
+    "totals": {
+      "cuts": 173480,
+      "sources": 326944,
+      "paths": 9686928,
+      "target_rows": 4452048,
+      "blocks": 64
+    },
+    "files": 413,
+    "bytes": 4419480594,
+    "header_bytes": 10939,
+    "static_sha256": "f11e0f815c4cb642386a44fc7512bfb5545b202a03c57d832bd5ea521d13a38a"
+  },
+  "2": {
+    "write": {
+      "wall_s": 354.97,
+      "ranks": [
+        {
+          "elapsed_s": 353.951779,
+          "rss_kib": 2402932,
+          "isend": 96069624,
+          "irecv": 96268464,
+          "wait_s": 0.041634,
+          "file_read_collective_s": 0.003817,
+          "rchar": 17476400,
+          "wchar": 2212453877,
+          "target_rows": 2226024,
+          "blocks": 32,
+          "cuts": 86740,
+          "sources": 163472,
+          "paths": 4843464,
+          "stl_triangles": 262144
+        },
+        {
+          "elapsed_s": 354.200842,
+          "rss_kib": 2346796,
+          "isend": 96268464,
+          "irecv": 96069624,
+          "wait_s": 0.052773,
+          "file_read_collective_s": 0.003613,
+          "rchar": 17468324,
+          "wchar": 2207070911,
+          "target_rows": 2226024,
+          "blocks": 32,
+          "cuts": 86740,
+          "sources": 163472,
+          "paths": 4843464,
+          "stl_triangles": 262144
+        }
+      ]
+    },
+    "read_audit": {
+      "wall_s": 36.34,
+      "ranks": [
+        {
+          "elapsed_s": 34.648987,
+          "rss_kib": 3235996,
+          "isend": 0,
+          "irecv": 0,
+          "wait_s": 0.0,
+          "file_read_collective_s": 0.0,
+          "rchar": 1787686475,
+          "wchar": 1557,
+          "target_rows": 4452048,
+          "blocks": 64,
+          "cuts": 173480,
+          "sources": 326944,
+          "paths": 9686928
+        }
+      ]
+    },
+    "totals": {
+      "cuts": 173480,
+      "sources": 326944,
+      "paths": 9686928,
+      "target_rows": 4452048,
+      "blocks": 64
+    },
+    "files": 419,
+    "bytes": 4419480470,
+    "header_bytes": 10939,
+    "static_sha256": "f11e0f815c4cb642386a44fc7512bfb5545b202a03c57d832bd5ea521d13a38a"
+  },
+  "4": {
+    "write": {
+      "wall_s": 173.17,
+      "ranks": [
+        {
+          "elapsed_s": 171.834095,
+          "rss_kib": 1402716,
+          "isend": 76522148,
+          "irecv": 76906156,
+          "wait_s": 0.048338,
+          "file_read_collective_s": 0.025887,
+          "rchar": 30583956,
+          "wchar": 1120049872,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732,
+          "stl_triangles": 131072
+        },
+        {
+          "elapsed_s": 171.830705,
+          "rss_kib": 1388616,
+          "isend": 76188372,
+          "irecv": 76233476,
+          "wait_s": 0.036613,
+          "file_read_collective_s": 0.02363,
+          "rchar": 4361144,
+          "wchar": 1115741190,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732,
+          "stl_triangles": 131072
+        },
+        {
+          "elapsed_s": 172.337781,
+          "rss_kib": 1414300,
+          "isend": 76256028,
+          "irecv": 75988796,
+          "wait_s": 0.044243,
+          "file_read_collective_s": 0.02395,
+          "rchar": 4361144,
+          "wchar": 1092409550,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732,
+          "stl_triangles": 131072
+        },
+        {
+          "elapsed_s": 171.935843,
+          "rss_kib": 1369644,
+          "isend": 76024124,
+          "irecv": 75862244,
+          "wait_s": 0.036999,
+          "file_read_collective_s": 0.02453,
+          "rchar": 4361201,
+          "wchar": 1091335675,
+          "target_rows": 1113012,
+          "blocks": 16,
+          "cuts": 43370,
+          "sources": 81736,
+          "paths": 2421732,
+          "stl_triangles": 131072
+        }
+      ]
+    },
+    "read_audit": {
+      "wall_s": 18.02,
+      "ranks": [
+        {
+          "elapsed_s": 17.322516,
+          "rss_kib": 1655484,
+          "isend": 835280,
+          "irecv": 871952,
+          "wait_s": 0.000357,
+          "file_read_collective_s": 0.0,
+          "rchar": 896023817,
+          "wchar": 5929,
+          "target_rows": 2226024,
+          "blocks": 32,
+          "cuts": 86740,
+          "sources": 163472,
+          "paths": 4843464
+        },
+        {
+          "elapsed_s": 17.279383,
+          "rss_kib": 1658680,
+          "isend": 871952,
+          "irecv": 835280,
+          "wait_s": 0.000422,
+          "file_read_collective_s": 0.0,
+          "rchar": 896013052,
+          "wchar": 5606,
+          "target_rows": 2226024,
+          "blocks": 32,
+          "cuts": 86740,
+          "sources": 163472,
+          "paths": 4843464
+        }
+      ]
+    },
+    "totals": {
+      "cuts": 173480,
+      "sources": 326944,
+      "paths": 9686928,
+      "target_rows": 4452048,
+      "blocks": 64
+    },
+    "files": 431,
+    "bytes": 4419480271,
+    "header_bytes": 10939,
+    "static_sha256": "f11e0f815c4cb642386a44fc7512bfb5545b202a03c57d832bd5ea521d13a38a"
+  },
+  "gpu_4_to_2": {
+    "wall_s": 334.284,
+    "ranks": [
+      {
+        "elapsed_s": 332.551236,
+        "rss_kib": 23105772,
+        "isend": 375903168,
+        "irecv": 321770040,
+        "wait_s": 0.069691,
+        "file_read_collective_s": 0.0,
+        "rchar": 1888845141,
+        "wchar": 13036
+      },
+      {
+        "elapsed_s": 332.540252,
+        "rss_kib": 23104300,
+        "isend": 321770040,
+        "irecv": 375903168,
+        "wait_s": 0.16451,
+        "file_read_collective_s": 0.0,
+        "rchar": 1886658878,
+        "wchar": 5641
+      }
+    ],
+    "rank_work": [
+      {
+        "sponge_cells": 786432,
+        "facets": 1389484,
+        "weighted_updates": 214040576
+      },
+      {
+        "sponge_cells": 983040,
+        "facets": 1389484,
+        "weighted_updates": 213647360
+      }
+    ],
+    "mapping": [
+      {
+        "0": {
+          "boxes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            9,
+            10,
+            11,
+            12,
+            13,
+            15,
+            16,
+            18,
+            19,
+            21,
+            22,
+            24,
+            25,
+            27,
+            28,
+            30,
+            31,
+            33,
+            34
+          ],
+          "cells": 7077888,
+          "uncovered_cells": 6119424
+        },
+        "1": {
+          "boxes": [
+            8,
+            14,
+            17,
+            20,
+            23,
+            26,
+            29,
+            32,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53
+          ],
+          "cells": 7077888,
+          "uncovered_cells": 6930432
+        }
+      },
+      {
+        "0": {
+          "boxes": [
+            5,
+            8,
+            13,
+            14,
+            16,
+            17,
+            22,
+            23,
+            25,
+            26,
+            31,
+            32,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44
+          ],
+          "cells": 4521984,
+          "uncovered_cells": 3600384
+        },
+        "1": {
+          "boxes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            6,
+            7,
+            9,
+            10,
+            11,
+            12,
+            15,
+            18,
+            19,
+            20,
+            21,
+            24,
+            27,
+            28,
+            29,
+            30,
+            33
+          ],
+          "cells": 4325376,
+          "uncovered_cells": 3919872
+        }
+      },
+      {
+        "0": {
+          "boxes": [
+            0,
+            1,
+            3,
+            4,
+            6,
+            7,
+            9,
+            10,
+            12,
+            13,
+            15,
+            16,
+            18,
+            19,
+            21,
+            22,
+            24,
+            27,
+            28,
+            30,
+            31,
+            33,
+            36,
+            37,
+            39,
+            40,
+            42
+          ],
+          "cells": 5308416,
+          "uncovered_cells": 4300800
+        },
+        "1": {
+          "boxes": [
+            2,
+            5,
+            8,
+            11,
+            14,
+            17,
+            20,
+            23,
+            25,
+            26,
+            29,
+            32,
+            34,
+            35,
+            38,
+            41,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53
+          ],
+          "cells": 5308416,
+          "uncovered_cells": 4988928
+        }
+      },
+      {
+        "0": {
+          "boxes": [
+            0,
+            1,
+            3,
+            4,
+            6,
+            7,
+            9,
+            10,
+            12,
+            13,
+            15,
+            18,
+            19,
+            21,
+            22,
+            27,
+            28,
+            30,
+            31,
+            36,
+            37,
+            39,
+            40,
+            45,
+            46,
+            48,
+            49
+          ],
+          "cells": 5308416,
+          "uncovered_cells": 4030464
+        },
+        "1": {
+          "boxes": [
+            2,
+            5,
+            8,
+            11,
+            14,
+            16,
+            17,
+            20,
+            23,
+            24,
+            25,
+            26,
+            29,
+            32,
+            33,
+            34,
+            35,
+            38,
+            41,
+            42,
+            43,
+            44,
+            47,
+            50,
+            51,
+            52,
+            53
+          ],
+          "cells": 5308416,
+          "uncovered_cells": 4489216
+        }
+      },
+      {
+        "0": {
+          "boxes": [
+            0,
+            1,
+            4,
+            5,
+            8,
+            9,
+            12,
+            13,
+            16,
+            17,
+            20,
+            21,
+            24,
+            25,
+            28,
+            29,
+            32,
+            33,
+            36,
+            37,
+            40,
+            41,
+            44,
+            45,
+            48,
+            49,
+            52,
+            53,
+            56,
+            57,
+            60,
+            61
+          ],
+          "cells": 8388608,
+          "uncovered_cells": 8388608
+        },
+        "1": {
+          "boxes": [
+            2,
+            3,
+            6,
+            7,
+            10,
+            11,
+            14,
+            15,
+            18,
+            19,
+            22,
+            23,
+            26,
+            27,
+            30,
+            31,
+            34,
+            35,
+            38,
+            39,
+            42,
+            43,
+            46,
+            47,
+            50,
+            51,
+            54,
+            55,
+            58,
+            59,
+            62,
+            63
+          ],
+          "cells": 8388608,
+          "uncovered_cells": 8388608
+        }
+      }
+    ],
+    "force_torque": [
+      [
+        11.25936623677216,
+        0.3252371673186948,
+        -1.4210854715202004e-14,
+        -1.4981904605804175e-12,
+        5.199751740292413e-11,
+        0.16376025448898288
+      ],
+      [
+        8.956857734981181,
+        0.25789772854191473,
+        -9.166001291305292e-13,
+        1.0304257447302234e-13,
+        3.595568287551032e-11,
+        0.06261917234130414
+      ]
+    ],
+    "progress_s": {
+      "CASE_MAPPING level=4": 2.109868680126965,
+      "LBM_IBM_MOMENT_CENTER": 316.390771123115,
+      "LBM STEP 1 ends": 330.75617796112783,
+      "LBM STEP 2 ends": 333.16029039910063
+    }
+  }
+}

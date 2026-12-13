@@ -8,18 +8,16 @@ import json
 import math
 from pathlib import Path
 
+from sphere_layout_reference import read_layout
 from T38_l4_surface_shell import (
-    DEFAULT_LAYOUT,
     FROZEN_LAYOUT,
     FROZEN_LAYOUT_SHA256,
     buffered_blocks,
     check_source_inputs,
     check_support_case,
-    check_surfel_snapshot,
     effective_lower_level_cuts,
     occupied,
     radial_extents,
-    read_layout,
     sampled_ray_thickness,
     support_cells,
     validate,
@@ -69,7 +67,7 @@ def main() -> None:
             raise ValueError("Completed package differs from the checked-in L4 layout")
         snapshot_provenance = {}
     else:
-        snapshot_provenance = check_surfel_snapshot(source_snapshot, DEFAULT_LAYOUT)
+        snapshot_provenance = check_support_case(source_snapshot)
         if manifest["support_source"] != str(source_snapshot) or any(
             manifest[key] != value for key, value in snapshot_provenance.items()
         ):
@@ -87,7 +85,7 @@ def main() -> None:
     snapshot_report = {}
     if source_snapshot is not None:
         _, snapshot_guards, snapshot_cuts, snapshot_records = support_cells(
-            source_snapshot, include_transport=False
+            source_snapshot
         )
         extra_cuts = len(cut_cells - snapshot_cuts)
         missing_cuts = len(snapshot_cuts - cut_cells)
@@ -112,7 +110,7 @@ def main() -> None:
             },
         }
     if any(records[key] <= 0 for key in ("sources", "targets", "gradients")):
-        raise ValueError("Completed V13 package has no transport or gradients")
+        raise ValueError("Completed V20 package has no transport or gradients")
 
     l4_cells = occupied(levels[4])
     thickness = sampled_ray_thickness(l4_cells)
@@ -139,7 +137,7 @@ def main() -> None:
             (package.parent / "manifest.json").read_bytes()
         ).hexdigest(),
         **provenance,
-        **snapshot_provenance,
+        "source_snapshot_evidence": snapshot_provenance,
         "support_records": records,
         "effective_lower_level_cut_cells": lower_cuts,
         **snapshot_report,

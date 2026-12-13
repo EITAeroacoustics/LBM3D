@@ -1,0 +1,55 @@
+case.type = sphere_static
+package.directory = package
+domain.lower_corner = 0 0 0
+domain.upper_corner = 32 32 32
+grid.cell_counts = 32 32 32
+grid.max_block_size_cells = 16
+grid.blocking_factors = 2 2 2
+initial.velocity = 0.02 0 0
+surface.stl_file = body.stl
+surface.eb_subdivisions = 4
+
+refinement.mode = regions
+refinement.coarsen_solid_interior = true
+
+# L1 覆盖物体周围的大范围流场
+refinement.outer.level = 1
+refinement.outer.lower_corner = 8 8 8
+refinement.outer.upper_corner = 24 24 24
+
+# L2 覆盖近场和下游尾流
+refinement.near_body.level = 2
+refinement.near_body.lower_corner = 12 12 12
+refinement.near_body.upper_corner = 20 20 20
+
+refinement.wake.level = 2
+refinement.wake.lower_corner = 20 14 14
+refinement.wake.upper_corner = 22 18 18
+
+# L3 覆盖完整固体表面及其输运支撑
+refinement.surface.level = 3
+refinement.surface.lower_corner = 14 14 14
+refinement.surface.upper_corner = 18 18 18
+
+boundary.x_min.type = velocity_inlet
+boundary.x_max.type = density_outlet
+boundary.y_min.type = slip_wall
+boundary.y_max.type = symmetry
+boundary.z_min.type = far_field
+boundary.z_max.type = far_field
+boundary.reference_density = 1
+initial.wake_perturbation_amplitude = 0.001
+sphere.center = 16 16 16
+sphere.radius = 0.75
+sponge.x_min.thickness_cells = 2
+sponge.x_min.maximum_strength = 0.15
+sponge.x_max.thickness_cells = 2
+sponge.x_max.maximum_strength = 0.15
+sponge.y_min.thickness_cells = 2
+sponge.y_min.maximum_strength = 0.15
+sponge.y_max.thickness_cells = 2
+sponge.y_max.maximum_strength = 0.15
+sponge.z_min.thickness_cells = 2
+sponge.z_min.maximum_strength = 0.15
+sponge.z_max.thickness_cells = 2
+sponge.z_max.maximum_strength = 0.15

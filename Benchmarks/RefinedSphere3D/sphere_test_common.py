@@ -96,8 +96,6 @@ def write_sphere_stl(
     center: tuple[float, float, float],
     radius: float,
     subdivisions: int,
-    *,
-    binary: bool = False,
 ) -> float:
     """Write the benchmark sphere mesh; return its stored maximum edge length."""
     faces = []
@@ -116,45 +114,78 @@ def write_sphere_stl(
     faces = _refine_sphere_faces(faces, subdivisions)
 
     maximum_edge = 0.0
-    with path.open("wb" if binary else "w") as output:
-        if binary:
-            output.write(b"LBM3D sphere".ljust(80, b" "))
-            output.write(struct.pack("<I", len(faces)))
-        else:
-            output.write("solid sphere\n")
+    with path.open("wb") as output:
+        output.write(b"LBM3D sphere".ljust(80, b" "))
+        output.write(struct.pack("<I", len(faces)))
         for face in faces:
             points = [
                 tuple(center[d] + radius * vertex[d] for d in range(3))
                 for vertex in face
             ]
-            if binary:
-                record = struct.pack(
-                    "<12fH",
-                    0.0,
-                    0.0,
-                    0.0,
-                    *(coordinate for point in points for coordinate in point),
-                    0,
-                )
-                coordinates = struct.unpack("<12fH", record)[3:12]
-                points = [coordinates[start : start + 3] for start in (0, 3, 6)]
-                output.write(record)
-            else:
-                output.write("  facet normal 0 0 0\n    outer loop\n")
-                for point in points:
-                    output.write(
-                        "      vertex " + " ".join(map(format_real, point)) + "\n"
-                    )
-                output.write("    endloop\n  endfacet\n")
+            record = struct.pack(
+                "<12fH",
+                0.0,
+                0.0,
+                0.0,
+                *(coordinate for point in points for coordinate in point),
+                0,
+            )
+            coordinates = struct.unpack("<12fH", record)[3:12]
+            points = [coordinates[start : start + 3] for start in (0, 3, 6)]
+            output.write(record)
             maximum_edge = max(
                 maximum_edge,
                 math.dist(points[0], points[1]),
                 math.dist(points[1], points[2]),
                 math.dist(points[2], points[0]),
             )
-        if not binary:
-            output.write("endsolid sphere\n")
     return maximum_edge
+
+
+def binary_stl_solid_volume(path: Path) -> float:
+    """Integrate the oriented volume of the coordinates stored in a binary STL."""
+    records_per_chunk = 81920  # Four MiB of 50-byte facet records.
+
+    def signed_volume(record: tuple[float, ...], origin: tuple[float, ...]) -> float:
+        vertices = [
+            tuple(record[3 + 3 * vertex + axis] - origin[axis] for axis in range(3))
+            for vertex in range(3)
+        ]
+        a, b, c = vertices
+        return (
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+            + a[1] * (b[2] * c[0] - b[0] * c[2])
+            + a[2] * (b[0] * c[1] - b[1] * c[0])
+        ) / 6.0
+
+    with path.open("rb") as stream:
+        header = stream.read(84)
+        if len(header) != 84:
+            raise ValueError(f"Truncated binary STL: {path}")
+        face_count = struct.unpack_from("<I", header, 80)[0]
+        if face_count == 0 or path.stat().st_size != 84 + 50 * face_count:
+            raise ValueError(f"Invalid binary STL facet records: {path}")
+        first_record = stream.read(50)
+        origin = struct.unpack_from("<3f", first_record, 12)
+        stream.seek(84)
+
+        def terms():
+            remaining = face_count
+            while remaining:
+                count = min(remaining, records_per_chunk)
+                records = stream.read(50 * count)
+                if len(records) != 50 * count:
+                    raise ValueError(f"Truncated binary STL: {path}")
+                yield from (
+                    signed_volume(record, origin)
+                    for record in struct.iter_unpack("<12fH", records)
+                )
+                remaining -= count
+
+        volume = math.fsum(terms())
+    if not math.isfinite(volume) or volume <= 0.0:
+        raise ValueError(f"Binary STL must enclose a positive oriented volume: {path}")
+    return volume
 
 
 def parse_vector(text: str) -> tuple[float, float, float]:
@@ -189,3 +220,125 @@ def same_loads(
         for row, baseline in zip(actual, reference)
         for value, expected in zip(row, baseline)
     )
+
+
+def eb_bounds_index(header: list[str]) -> int:
+    """Locate domain bounds after the V20 geometry and optional sponge records."""
+    if len(header) < 8 or header[:2] != ["LBM3D_CASE_V20", "dimensionless"]:
+        raise ValueError("Expected a complete dimensionless V20 Header")
+    metadata = header[6].split()
+    if (
+        len(metadata) != 6
+        or metadata[:2] != ["AMReX_EB2", "D3Q19_SUBSTEP_V1"]
+        or metadata[2] not in ("2", "4", "8")
+        or float(metadata[3]) != 1.0e-12
+        or metadata[4] != "0"
+        or metadata[5] not in ("0", "1")
+    ):
+        raise ValueError("Invalid V20 EB2 substep metadata")
+    if metadata[5] == "0":
+        return 7
+    sponge = header[7].split()
+    if len(sponge) != 2 or sponge[0] != "1" or not 1 <= int(sponge[1]) <= 6:
+        raise ValueError("Invalid V20 sphere sponge metadata")
+    bounds = 8 + int(sponge[1])
+    if bounds >= len(header):
+        raise ValueError("Truncated V20 sponge records")
+    return bounds
+
+
+def eb_sponge_faces(header: list[str], text: str) -> dict[str, dict]:
+    """Match the actual V20 L0 sponge boxes to the declared case inputs."""
+    bounds = eb_bounds_index(header)
+
+    def setting(name, cast, default=None):
+        values = re.findall(rf"^{re.escape(name)}[ \t]*=[ \t]*([^#\n]+)", text, re.M)
+        if not values and default is not None:
+            return default
+        if len(values) != 1:
+            raise ValueError(f"Expected one {name} setting")
+        return cast(values[0].strip())
+
+    cells = setting("amr.n_cell", lambda value: tuple(map(int, value.split())))
+    if len(cells) != 3 or min(cells) <= 0:
+        raise ValueError("Invalid L0 dimensions for V20 sponge")
+    requested = {}
+    for axis in "xyz":
+        for side in ("min", "max"):
+            face = f"{axis}_{side}"
+            thickness = setting(f"sponge.{face}.thickness_cells", int, 0)
+            if thickness:
+                strength = setting(f"sponge.{face}.maximum_strength", float, 0.15)
+                requested[face] = {
+                    "thickness_cells": thickness,
+                    "maximum_strength": strength,
+                }
+    actual = {}
+    for line in header[8:bounds]:
+        box, axis, side, strength = line.rsplit(maxsplit=3)
+        limits = tuple(map(int, re.findall(r"-?\d+", box)))
+        if axis not in ("0", "1", "2") or side not in ("0", "1") or len(limits) != 9:
+            raise ValueError("Invalid V20 sponge face")
+        d = int(axis)
+        face = "xyz"[d] + ("_min" if side == "0" else "_max")
+        width = limits[d + 3] - limits[d] + 1
+        lo = [0, 0, 0]
+        hi = [n - 1 for n in cells]
+        if side == "0":
+            hi[d] = width - 1
+        else:
+            lo[d] = cells[d] - width
+        if face in actual or not 0 < width < cells[d] or limits != (*lo, *hi, 0, 0, 0):
+            raise ValueError(f"Invalid V20 sponge box for {face}")
+        actual[face] = {"thickness_cells": width, "maximum_strength": float(strength)}
+    if actual != requested:
+        raise ValueError("V20 sponge settings differ from the package. Regenerate it.")
+    return actual
+
+
+def eb_solid_volume(package: Path, layout: Path, base_volume: float) -> float:
+    """Independently integrate the effective V20 fluid records for a small regression."""
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20":
+        raise ValueError("Regenerate the fixed surface as a V20 EB2 package")
+    lines = layout.read_text().splitlines()
+    levels, count = map(int, lines[1].split())
+    blocks = [0] * levels
+    for line in lines[2:]:
+        if line.strip():
+            blocks[int(line.split()[0])] += 1
+    if sum(blocks) != count or not all(blocks):
+        raise ValueError("Incomplete V20 layout")
+
+    from block_archive import blocks as archive_blocks
+
+    def missing():
+        for level, box_count in enumerate(blocks):
+            volume = base_volume / (8**level)
+            records_by_box = archive_blocks(package / f"Level{level}" / "Surfels")
+            if len(records_by_box) != box_count:
+                raise ValueError("Wrong block count")
+            for index, path in enumerate(records_by_box):
+                with path.open() as stream:
+                    version, box, records, directions = stream.readline().split()
+                    if (
+                        version != "LBM3D_EB2_FLUID_V20"
+                        or int(box) != index
+                        or int(directions) != 0
+                    ):
+                        raise ValueError(f"Invalid V20 fluid block {path}")
+                    for _ in range(int(records)):
+                        value = float(next(stream).split()[3])
+                        if (
+                            not 0.0
+                            <= value
+                            <= volume * (1 + 64 * sys.float_info.epsilon)
+                        ):
+                            raise ValueError(f"Invalid V20 fluid volume in {path}")
+                        yield volume - value
+                    if stream.read().strip():
+                        raise ValueError(f"Extra V20 data in {path}")
+
+    total = math.fsum(missing())
+    if total <= 0.0:
+        raise ValueError("No EB2 solid volume")
+    return total

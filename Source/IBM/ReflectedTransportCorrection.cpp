@@ -1,4 +1,6 @@
+#include <AMReX_BLProfiler.H>
 #include "ReflectedTransportCorrection.H"
+#include <MpiProfile.H>
 
 #include "ReflectedPopulationGather.H"
 #include "ReflectedPopulationGpu.H"
@@ -17,12 +19,13 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <array>
-#include <cstdint>
+#include <cmath>
+#include <limits>
 #include <initializer_list>
 #include <iterator>
 #include <map>
 #include <memory>
-#include <set>
+
 #include <utility>
 #include <vector>
 
@@ -32,26 +35,71 @@ namespace {
 using CellIndex = case_io::CellIndex;
 
 std::array<double, 3>
-ComputeSurfelSurfaceCenter(std::vector<SurfelBoxData> const& local_boxes) {
-  std::set<std::pair<std::uint64_t, std::array<int, 3>>> seen;
+ComputeEbSurfaceCenter(std::vector<case_io::EbBlock> const& local_boxes,
+                       amrex::Geometry const& geometry) {
   double area_and_moments[4]{};
   for (auto const& box : local_boxes) {
-    for (auto const& direction : box.directions) {
-      if (!seen.emplace(direction.triangle_id, direction.surfel_cell).second) {
-        continue;
-      }
-      area_and_moments[0] += direction.area;
+    for (auto const& boundary : box.boundaries) {
+      area_and_moments[0] += boundary.area;
       for (int axis = 0; axis < 3; ++axis) {
-        area_and_moments[axis + 1] += direction.area * direction.centroid[axis];
+        double const lower =
+            geometry.ProbLo(axis) +
+            (boundary.cell[axis] - geometry.Domain().smallEnd(axis)) *
+                geometry.CellSize(axis);
+        area_and_moments[axis + 1] +=
+            boundary.area * (lower + boundary.centroid[axis]);
       }
     }
   }
   amrex::ParallelDescriptor::ReduceRealSum(area_and_moments, 4);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(area_and_moments[0] > 0.0,
-                                   "Surfel surface has no positive area.");
+                                   "EB2 surface has no positive area.");
   return {area_and_moments[1] / area_and_moments[0],
           area_and_moments[2] / area_and_moments[0],
           area_and_moments[3] / area_and_moments[0]};
+}
+
+// The linear reconstruction is defined in the departure cell. Arrival
+// moments describe the target partition and must never enter this integral.
+// Keep paths separate until the GPU has evaluated the positivity limiter.
+void AppendEbSources(case_io::EbTransportCell const& cell,
+                     amrex::Geometry const& geometry,
+                     std::vector<case_io::TransportSourceData>& sources) {
+  for (int q = 1; q < d3q19::ndir; ++q) {
+    auto const& direction = cell.directions[q];
+    if (direction.routes.empty())
+      continue;
+    auto& source = sources.emplace_back();
+    source.source_cell = cell.source;
+    source.incoming_direction = q;
+    source.fluid = cell.fluid;
+    source.hit = direction.impulse_support;
+    source.hit_second_moment = direction.impulse_second;
+    source.targets.reserve(direction.routes.size());
+    case_io::Point3 total{}, odd{};
+    for (auto const& route : direction.routes) {
+      bool const reverses = route.reflections % 2 != 0;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          route.outgoing_direction == (reverses ? d3q19::opposite[q] : q),
+          "EB2 route direction disagrees with its reflection count.");
+      source.targets.push_back(
+          {route.target, route.outgoing_direction, route.departure});
+      for (int d = 0; d < 3; ++d) {
+        total[d] += route.departure.first_moment[d];
+        if (reverses)
+          odd[d] += route.departure.first_moment[d];
+      }
+    }
+    for (int d = 0; d < 3; ++d) {
+      double const tolerance = 64 * std::numeric_limits<double>::epsilon() *
+                               (direction.routes.size() + 1) *
+                               cell.fluid.volume * geometry.CellSize(d);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          std::abs(total[d] - cell.fluid.first_moment[d]) <= tolerance &&
+              std::abs(odd[d] - source.hit.first_moment[d]) <= tolerance,
+          "EB2 departure or odd reflection moment does not close.");
+    }
+  }
 }
 
 void CheckRouteOrder(ReflectedPopulationGpu const& gpu,
@@ -76,20 +124,20 @@ void CheckRouteOrder(ReflectedPopulationGpu const& gpu,
 } // namespace
 
 struct ReflectedTransportCorrection::Impl {
-  Impl(std::vector<case_io::ReflectedTransportBoxData> transport_boxes,
+  Impl(std::vector<case_io::EbBlock> transport_boxes,
        std::vector<SurfelBoxData> const& surfel_boxes,
        amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
        amrex::Geometry const& geometry, bool record_loads)
       : geometry(geometry), collect_loads(record_loads),
-        moment_center(ComputeSurfelSurfaceCenter(surfel_boxes)) {
+        moment_center(ComputeEbSurfaceCenter(transport_boxes, geometry)) {
     for (auto& box : transport_boxes) {
-      sources.insert(sources.end(),
-                     std::make_move_iterator(box.sources.begin()),
-                     std::make_move_iterator(box.sources.end()));
+      for (auto const& cell : box.sources)
+        AppendEbSources(cell, geometry, sources);
       gradients.insert(gradients.end(),
                        std::make_move_iterator(box.gradients.begin()),
                        std::make_move_iterator(box.gradients.end()));
     }
+    std::vector<case_io::EbBlock>().swap(transport_boxes);
     even_routes = std::make_unique<ReflectedTargetRoutes>(
         sources, boxes, mapping, geometry, true);
     odd_routes = std::make_unique<ReflectedTargetRoutes>(
@@ -172,7 +220,7 @@ struct ReflectedTransportCorrection::Impl {
 };
 
 ReflectedTransportCorrection::ReflectedTransportCorrection(
-    std::vector<case_io::ReflectedTransportBoxData> local_transport_boxes,
+    std::vector<case_io::EbBlock> local_transport_boxes,
     std::vector<SurfelBoxData> const& local_surfel_boxes,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     amrex::Geometry const& geometry, bool collect_loads)
@@ -184,6 +232,7 @@ ReflectedTransportCorrection::~ReflectedTransportCorrection() = default;
 
 void ReflectedTransportCorrection::Initialize(
     DistributionFab const& distribution) {
+  BL_PROFILE("LBM.ReflectedTransportCorrection::Initialize");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_impl->gather, "Reflected transport was already initialized.");
   m_impl->Initialize(distribution);
@@ -192,32 +241,53 @@ void ReflectedTransportCorrection::Initialize(
 void ReflectedTransportCorrection::Prepare(
     DistributionFab const& old_state, PhysicalPopulationReader const& physical,
     amrex::Real tau, bool old_step_even) {
+  BL_PROFILE("LBM.ReflectedTransportCorrection::Prepare");
   auto& state = *m_impl;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !state.prepared, "Reflected transport correction was prepared twice.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       state.gather, "Initialize reflected transport before its first step.");
-  auto const& samples = state.gather->Gather(physical, tau);
-  auto const& result = state.gpu->Compute(samples, false);
+  auto const& samples = [&]() -> auto const& {
+    profile::HostTimer const timer(&profile::Metrics::gather_s);
+    return state.gather->Gather(physical, tau);
+  }();
+  if (auto* stats = profile::current) {
+    stats->sources += state.gpu->Sources().size();
+  }
+  auto const& masses = [&]() -> auto const& {
+    profile::HostTimer const timer(&profile::Metrics::reflect_s);
+    return state.gpu->ComputeDevice(samples);
+  }();
   if (state.collect_loads) {
     state.AccumulateLoad();
   }
   state.prepared_even = old_step_even;
   auto& routes = state.prepared_even ? *state.even_routes : *state.odd_routes;
   auto& writer = state.prepared_even ? *state.even_writer : *state.odd_writer;
-  auto const& target_masses =
-      routes.Route(result.route_masses.data(), result.route_masses.size());
-  writer.Prepare(target_masses, samples);
+  {
+    profile::HostTimer const timer(&profile::Metrics::route_s);
+    routes.RouteDevice(masses, writer.RouteMassBuffer());
+  }
+  {
+    profile::HostTimer const timer(&profile::Metrics::writer_s);
+    writer.PrepareImplicit(samples);
+  }
+
   state.prepared = true;
 }
 
 void ReflectedTransportCorrection::Apply(DistributionFab& next_state,
                                          bool old_step_even) {
+  BL_PROFILE("LBM.ReflectedTransportCorrection::Apply");
   auto& state = *m_impl;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       state.prepared && state.prepared_even == old_step_even,
       "Reflected transport correction AA parity differs.");
-  (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
+  {
+    profile::HostTimer const timer(&profile::Metrics::apply_s);
+    (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
+  }
+
   state.prepared = false;
 }
 

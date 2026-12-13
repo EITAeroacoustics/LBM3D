@@ -1,0 +1,169 @@
+{
+  "status": "passed",
+  "binary_sha256": "d69e0a08483ab2d5feca6b91091c25ee72be7a6b7b14cdf12c299315be27e468",
+  "preprocess_sha256": "7af4a887e6f5aeba1fb0b478ac02f7c001c80cca88cea003d5f4084ff1bae6b4",
+  "mpirun": "mpirun",
+  "strack_cook": true,
+  "periodic_planes": [
+    0,
+    7
+  ],
+  "runs": {
+    "n16_r1": {
+      "metrics": {
+        "nx": 16,
+        "ny": 8,
+        "nz": 16,
+        "step": 6000,
+        "time": 6000.0,
+        "relative_l2": 0.005596548828177894,
+        "speed_relative_l2": 0.005596548486122405,
+        "steady_relative_l2": 0.005596548828613516,
+        "transverse_rms": 2.175141722764804e-07,
+        "mean_rho": 1.0000000020687527,
+        "mean_uy": 0.0089850197996293,
+        "analytic_mean_uy": 0.009038564036768486,
+        "steady_mean_uy": 0.009038564036776015
+      },
+      "input_sha256": "efe5d7facfa9147b3200bfc54676ba9e03a7c6615f92d7378bb227b1df7c33ed",
+      "gpu_map": "0",
+      "peak_arena_used_mb": [
+        30,
+        30
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/hf24/bc/verified-strack/n16_r1/run.log"
+    },
+    "n32_r1": {
+      "metrics": {
+        "nx": 32,
+        "ny": 8,
+        "nz": 32,
+        "step": 24000,
+        "time": 12000.0,
+        "relative_l2": 0.0014027004462523844,
+        "speed_relative_l2": 0.0014027004113511441,
+        "steady_relative_l2": 0.0014027004466878267,
+        "transverse_rms": 3.399606871540893e-08,
+        "mean_rho": 0.9999999997749656,
+        "mean_uy": 0.004496971687074496,
+        "analytic_mean_uy": 0.004503671652163496,
+        "steady_mean_uy": 0.004503671652167251
+      },
+      "input_sha256": "01b1546530a8cca69c319a4f528f16f0d38410dc1c92d3a47c49cd0eb65783a8",
+      "gpu_map": "0",
+      "peak_arena_used_mb": [
+        31,
+        31
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/hf24/bc/verified-strack/n32_r1/run.log"
+    },
+    "n64_r1": {
+      "metrics": {
+        "nx": 64,
+        "ny": 8,
+        "nz": 64,
+        "step": 96000,
+        "time": 24000.0,
+        "relative_l2": 0.00035254917706667265,
+        "speed_relative_l2": 0.00035254917465088416,
+        "steady_relative_l2": 0.000352549177508302,
+        "transverse_rms": 4.515743145836321e-09,
+        "mean_rho": 0.9999999995755751,
+        "mean_uy": 0.0022490384698658473,
+        "analytic_mean_uy": 0.002249883227003535,
+        "steady_mean_uy": 0.0022498832270054113
+      },
+      "input_sha256": "91bb17b7e3ff44452f856fbbc8bc4c8becf2ccd1346d0d94e0eef0192bfbfe85",
+      "gpu_map": "0",
+      "peak_arena_used_mb": [
+        34,
+        34
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/hf24/bc/verified-strack/n64_r1/run.log"
+    },
+    "n32_r2": {
+      "metrics": {
+        "nx": 32,
+        "ny": 8,
+        "nz": 32,
+        "step": 24000,
+        "time": 12000.0,
+        "relative_l2": 0.0014027004462523844,
+        "speed_relative_l2": 0.0014027004113511441,
+        "steady_relative_l2": 0.0014027004466878267,
+        "transverse_rms": 3.399606871540893e-08,
+        "mean_rho": 0.9999999997749656,
+        "mean_uy": 0.004496971687074496,
+        "analytic_mean_uy": 0.004503671652163496,
+        "steady_mean_uy": 0.004503671652167251
+      },
+      "input_sha256": "01b1546530a8cca69c319a4f528f16f0d38410dc1c92d3a47c49cd0eb65783a8",
+      "gpu_map": "0,1",
+      "peak_arena_used_mb": [
+        30,
+        30
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/hf24/bc/verified-strack/n32_r2/run.log"
+    },
+    "n32_r4": {
+      "metrics": {
+        "nx": 32,
+        "ny": 8,
+        "nz": 32,
+        "step": 24000,
+        "time": 12000.0,
+        "relative_l2": 0.0014027004462523844,
+        "speed_relative_l2": 0.0014027004113511441,
+        "steady_relative_l2": 0.0014027004466878267,
+        "transverse_rms": 3.399606871540893e-08,
+        "mean_rho": 0.9999999997749656,
+        "mean_uy": 0.004496971687074496,
+        "analytic_mean_uy": 0.004503671652163496,
+        "steady_mean_uy": 0.004503671652167251
+      },
+      "input_sha256": "01b1546530a8cca69c319a4f528f16f0d38410dc1c92d3a47c49cd0eb65783a8",
+      "gpu_map": "0,1,2,3",
+      "peak_arena_used_mb": [
+        30,
+        30
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/hf24/bc/verified-strack/n32_r4/run.log"
+    }
+  },
+  "convergence": {
+    "relative_l2": {
+      "errors": [
+        0.005596548828177894,
+        0.0014027004462523844,
+        0.00035254917706667265
+      ],
+      "orders": [
+        1.9963305009480994,
+        1.9923105289375196
+      ]
+    },
+    "steady_relative_l2": {
+      "errors": [
+        0.005596548828613516,
+        0.0014027004466878267,
+        0.000352549177508302
+      ],
+      "orders": [
+        1.9963305006125371,
+        1.99231052757815
+      ]
+    },
+    "speed_relative_l2": {
+      "errors": [
+        0.005596548486122405,
+        0.0014027004113511441,
+        0.00035254917465088416
+      ],
+      "orders": [
+        1.9963304486683777,
+        1.9923105029269985
+      ]
+    }
+  },
+  "speed_order": 1.9943204757976882
+}

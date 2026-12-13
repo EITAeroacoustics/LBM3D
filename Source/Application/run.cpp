@@ -1,7 +1,12 @@
 #include "RunRefinedPackage.H"
 #include "RunSinglePackage.H"
+#include "CaseMapping.H"
+#include "Checkpoint.H"
+#include "SolverInput.H"
+#include <SolverParameters.H>
 
 #include "RunDiagnostics.H"
+#include "SurfelSurfaceDensity.H"
 #include <CasePackage.H>
 #include <InputSession.H>
 
@@ -9,6 +14,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
+#include <cstdlib>
 #include <exception>
 #include <iomanip>
 #include <sstream>
@@ -65,9 +71,31 @@ int main(int argc, char* argv[]) {
                 << "," << velocity[2] << ")";
       }
       session.Report(summary.str());
+      amrex::ParmParse ibm("ibm");
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !ibm.contains("load_interval") || package.has_surfels,
+          "loads.interval_steps requires a fixed STL package.");
+      if (mapping_detail) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            package.refined_levels.empty() && !std::getenv("LBM_FIELD_FIFO"),
+            "T16 requires one level and no LBM_FIELD_FIFO.");
+      }
       if (session.CheckOnly()) {
-        lbm3d::RunDiagnostics diagnostics(geometry);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            lbm3d::ReadSurfelSurfaceDensityPath().empty() ||
+                (package.has_surfels && lbm3d::LevelCount(package) > 1),
+            "Surface density requires a refined Surfel case package.");
+        lbm3d::RunDiagnostics diagnostics(
+            lbm3d::LevelGeometry(package, lbm3d::LevelCount(package) - 1));
         diagnostics.ValidateProbeInputs(geometry);
+        if (lbm3d::LevelCount(package) > 1)
+          diagnostics.ValidateRefinedOptions();
+        auto parameters = lbm3d::ReadSolverParameters();
+        diagnostics.ValidateTimingRun(parameters);
+        lbm3d::Checkpoint checkpoint(directory, package, parameters,
+                                     diagnostics.Timing());
+        for (int level = 0; level < lbm3d::LevelCount(package); ++level)
+          lbm3d::SelectLevelMapping(package, level, false);
         session.Report("# CONFIG_OK solve");
       }
     }

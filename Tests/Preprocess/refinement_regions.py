@@ -1,0 +1,280 @@
+"""Exercise region input, whole-block pruning and exact replay on installed binaries."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+import h5py
+import numpy as np
+
+from make_l_shape_stl import triangles
+
+ROOT = Path(__file__).resolve().parents[2]
+
+BASE = """case.type = fixed_stl
+package.directory = package
+domain.lower_corner = 0 0 0
+domain.upper_corner = 16 16 16
+grid.cell_counts = 16 16 16
+grid.max_block_size_cells = 8
+grid.blocking_factors = 2 2 2
+boundary.x = periodic
+boundary.y = periodic
+boundary.z = periodic
+initial.velocity = 0.02 0 0
+initial.density = 1
+surface.stl_file = body.stl
+surface.eb_subdivisions = 2
+"""
+REGIONS = """refinement.mode = regions
+refinement.layout_output = actual.txt
+refinement.outer.level = 1
+refinement.outer.lower_corner = 4 4 4
+refinement.outer.upper_corner = 12 12 12
+refinement.middle.level = 2
+refinement.middle.lower_corner = 5 5 5
+refinement.middle.upper_corner = 11 11 11
+refinement.inner.level = 3
+refinement.inner.lower_corner = 6 6 6
+refinement.inner.upper_corner = 10 10 10
+"""
+REPLAY = """refinement.mode = layout
+refinement.layout_file = actual.txt
+"""
+RUN = """package.directory = package
+fluid.kinematic_viscosity = 0.02
+run.max_steps = 2
+checkpoint.prefix = state
+checkpoint.hdf5_driver = mpio
+"""
+
+
+def cube(path, lower=6.46, length=3.08):
+    faces = triangles({(0, 0, 0)})
+    with path.open("wb") as stream:
+        stream.write(bytes(80) + struct.pack("<I", len(faces)))
+        for face in faces:
+            vertices = [lower + x * length for point in face for x in point]
+            stream.write(struct.pack("<12fH", 0, 0, 0, *vertices, 0))
+
+
+def active_cells(box):
+    # The two-step checkpoint is even on all levels. Exclude only covered
+    # parents and cells analytically inside [6.46,9.54]^3. Retain cut cells.
+    level, x, y, z, x_end, y_end, z_end = box
+    k, j, i = np.ogrid[z:z_end, y:y_end, x:x_end]
+    if level == 3:
+        lower, upper = 52, 76
+    else:
+        lower, upper = [(4, 12), (10, 22), (24, 40)][level]
+    return (
+        (i < lower)
+        | (i >= upper)
+        | (j < lower)
+        | (j >= upper)
+        | (k < lower)
+        | (k >= upper)
+    )
+
+
+def hashes(path, boxes, key):
+    result = {}
+    with h5py.File(path) as archive:
+        values = archive[key]
+        index = archive["Index"][:].reshape(-1, 6)
+        assert len(index) == len(boxes)
+        for number, (box, row) in enumerate(zip(boxes, index)):
+            offset, size = (int(x) // values.dtype.itemsize for x in row[2:4])
+            data = values[offset : offset + size].tobytes()
+            assert len(data) == int(row[3])
+            if key == "Records":
+                # V20 renumbers retained blocks and recomputes the record checksum.
+                assert struct.unpack_from("=i", data, 16)[0] == number
+                data = data[:16] + data[20:-8]
+                result[box] = hashlib.sha256(data).digest()
+            else:
+                mask = active_cells(box)
+                field = np.frombuffer(data, dtype=values.dtype).reshape(
+                    (19, *mask.shape)
+                )
+                result[box] = (
+                    hashlib.sha256(data).digest(),
+                    hashlib.sha256(field[:, mask].tobytes()).digest(),
+                )
+    return result
+
+
+def exercise(root, writer, solver):
+    def launch(work, ranks, binary, *args, failure=None):
+        cmd = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
+        if binary == solver:
+            cmd += ["python3", str(ROOT / "Benchmarks/TGV3D/rank_gpu.py")]
+        run = subprocess.run(
+            [*cmd, str(binary), *args],
+            env=dict(os.environ, OMP_NUM_THREADS="2", LBM_GPU_MAP="0,1,2,3"),
+            cwd=work,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=180,
+        )
+        if failure:
+            assert run.returncode and failure in run.stdout, run.stdout
+        elif run.returncode:
+            raise RuntimeError(run.stdout)
+        return run.stdout
+
+    for text, reason in [
+        (REGIONS.replace("level = 2", "level = 3"), "missing region for level 2"),
+        (REGIONS.replace("6 6 6", "11 6 6"), "invalid region bounds"),
+        (REGIONS.replace("6 6 6", "5 6 6"), "needs two parent cells"),
+        (REGIONS.replace("inner.level", "inner.missing"), "missing required key"),
+        (REGIONS.replace("6 6 6", "nan 6 6"), "finite number"),
+        (REGIONS + "refinement.n_levels = 4\n", "unknown or inactive"),
+        (REPLAY + "refinement.coarsen_solid_interior = true\n", "requires fixed STL"),
+        (
+            REGIONS + "refinement.coarsen_solid_interior = yes\n",
+            "expected true or false",
+        ),
+    ]:
+        (root / "bad.inputs").write_text(BASE + text)
+        launch(root, 2, writer, "--check-config", "bad.inputs", failure=reason)
+
+    # V10 requires exact parent coverage even for a one-cell-wide patch
+    # with non-aligned bounds and different maximum block sizes per axis.
+    thin = root / "thin"
+    thin.mkdir()
+    template = ROOT / "Examples/RefinedTGV/preprocess.inputs"
+    source = (
+        template.read_text()
+        .replace("size_cells = 16", "size_cells = 16 8 16")
+        .replace("factors = 8 8 8", "factors = 8 4 8")
+        .replace("lower_corner = 8 8 8", "lower_corner = 3 4 7")
+        .replace("upper_corner = 24 24 24", "upper_corner = 4 15 20")
+    )
+    (thin / "preprocess.inputs").write_text(source)
+    check = launch(thin, 1, writer, "--check-config", "preprocess.inputs")
+    assert not (thin / "package").exists()
+    actual = launch(thin, 2, writer, "--config", "preprocess.inputs")
+    for log in (check, actual):
+        assert "level=1 dx=0.5 blocks=6 cells=1144" in log, log
+    header = (thin / "package/Header").read_text()
+    assert header.startswith("LBM3D_CASE_V10\n")
+    assert "((3,4,7) (3,14,19) (0,0,0))" in header
+    print("V10 exact thin patch PASS", flush=True)
+
+    # Exercise a concave STL and overlapping regions with no removable block.
+    concave = ROOT / "Examples/NonconvexSTL"
+    (root / "body.stl").write_bytes((concave / "body.stl").read_bytes())
+    text = (concave / "preprocess.inputs").read_text().split("refinement.mode")[0]
+    (root / "concave.inputs").write_text(
+        text
+        + """refinement.mode = regions
+refinement.outer.level = 1
+refinement.outer.lower_corner = 8 8 8
+refinement.outer.upper_corner = 24 24 24
+refinement.middle.level = 2
+refinement.middle.lower_corner = 12 12 12
+refinement.middle.upper_corner = 20 20 20
+refinement.inner.level = 3
+refinement.inner.lower_corner = 14 14 14
+refinement.inner.upper_corner = 18 18 18
+refinement.extra.level = 3
+refinement.extra.lower_corner = 14.4 14.4 14.4
+refinement.extra.upper_corner = 17.8 17.8 17.8
+"""
+    )
+    log = launch(root, 2, writer, "--check-config", "concave.inputs")
+    assert "REGIONS level=3 requested_cells=32768" in log
+    assert log.count("removed_blocks=0 removed_cells=0") == 3
+    assert "CONFIG_OK" in log and not (root / "package").exists()
+
+    # A larger solid and smaller blocks expose a second removable level.
+    deep = root / "deep"
+    deep.mkdir()
+    cube(deep / "body.stl", 5.54, 4.92)
+    text = BASE.replace("size_cells = 8", "size_cells = 4") + REGIONS
+    for old, new in [(4, 3), (12, 13), (5, 4), (11, 12), (6, 5), (10, 11)]:
+        text = text.replace(
+            f"corner = {old} {old} {old}", f"corner = {new} {new} {new}"
+        )
+    (deep / "preprocess.inputs").write_text(text)
+    log = launch(deep, 4, writer, "--config", "preprocess.inputs")
+    assert "removed_blocks=512 removed_cells=32768" in log, log
+    assert "removed_blocks=8 removed_cells=512" in log, log
+    assert (deep / "package/Complete").exists()
+    print("two-level pruning PASS", flush=True)
+
+    layout = None
+    for name, write, read in [
+        ("full", 2, 1),
+        ("default", 1, 4),
+        ("on", 4, 2),
+        ("replay", 2, 1),
+    ]:
+        work = root / name
+        work.mkdir()
+        cube(work / "body.stl")
+        config = BASE + REGIONS
+        if name == "full":
+            config += "refinement.coarsen_solid_interior = false\n"
+        elif name == "on":
+            config += "refinement.coarsen_solid_interior = true\n"
+        elif name == "replay":
+            config = BASE + REPLAY
+            (work / "actual.txt").write_text(layout)
+        (work / "preprocess.inputs").write_text(config)
+        (work / "run.inputs").write_text(RUN)
+        log = launch(work, write, writer, "--check-config", "preprocess.inputs")
+        assert "CONFIG_OK" in log and not (work / "package").exists()
+        assert (work / "actual.txt").exists() == (name == "replay")
+        if name in ("default", "on"):
+            assert "removed_blocks=8 removed_cells=4096" in log, log
+        launch(work, write, writer, "--config", "preprocess.inputs")
+        actual = (work / "actual.txt").read_text()
+        if name == "default":
+            layout = actual
+        if name != "full":
+            assert actual == layout
+        boxes = [tuple(map(int, line.split())) for line in actual.splitlines()[2:]]
+        assert len(set(boxes)) == len(boxes)
+        assert len(boxes) == (107 if name == "full" else 99)
+        launch(work, read, solver, "--config", "run.inputs")
+        assert (work / "state_2/Complete").exists()
+        state = {}
+        for level in range(4):
+            selected = [box for box in boxes if box[0] == level]
+            state.update(hashes(work / f"state_2/AA_{level}/State.h5", selected, "AA"))
+        transport = hashes(work / "package/EB2/Blocks.h5", selected, "Records")
+        if name == "full":
+            original, baseline = state, transport
+            original_boxes = boxes
+        else:
+            # Coarsening must preserve the order and extent of every retained
+            # BoxArray entry, including all unchanged parent levels.
+            assert boxes == [box for box in original_boxes if box in state]
+            removed = original.keys() - state.keys()
+            assert len(removed) == 8
+            assert all(
+                b[0] == 3 and min(b[1:4]) >= 56 and max(b[4:]) <= 72 for b in removed
+            )
+            assert all(baseline[b] == v for b, v in transport.items())
+            if name == "default":
+                reference = state
+            assert reference == state
+            changed = [b for b, v in state.items() if v[1] != original[b][1]]
+            assert not changed, changed
+        print(name, write, read, len(boxes), "PASS", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("writer", type=Path)
+    parser.add_argument("solver", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as directory:
+        exercise(Path(directory), args.writer.resolve(), args.solver.resolve())

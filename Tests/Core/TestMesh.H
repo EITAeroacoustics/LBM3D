@@ -20,17 +20,8 @@ public:
 
   lbm3d::GridLayout Build() {
     MakeNewGrids(0.0);
-    return m_layout;
+    return {boxArray(0), DistributionMap(0)};
   }
-
-private:
-  void
-  MakeNewLevelFromScratch(int, amrex::Real, amrex::BoxArray const& boxes,
-                          amrex::DistributionMapping const& mapping) override {
-    m_layout = {boxes, mapping};
-  }
-
-  lbm3d::GridLayout m_layout;
 };
 
 inline TestMesh ReadTestMesh() {

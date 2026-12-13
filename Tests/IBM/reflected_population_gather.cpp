@@ -82,12 +82,39 @@ void CheckGather(TestMesh const& mesh, bool forced) {
   }
   lbm3d::ibm::PostCollisionCellSampler local_sampler(state, owned_cells);
 
+  // Only rank 0 requests a remote direction. Rank 1 only serves it;
+  // remaining ranks have neither imports nor exports.
+  std::vector<DirectionRequest> sparse;
+  if (rank == 0 && ranks > 1)
+    sparse.push_back(
+        {{gathered_cells[3], gathered_cells[4], gathered_cells[5]}, 18});
+  lbm3d::ibm::ReflectedPopulationGather one_way(state, sparse);
+
   for (int step = 0; step < 3; ++step) {
     auto const physical = solver.MakePhysicalPopulationReader();
-    auto const& actual = gather.Gather(physical, solver.RelaxationTime());
+    auto const& device = gather.Gather(physical, solver.RelaxationTime());
+    std::vector<lbm3d::ibm::PostCollisionCellValues> actual(device.size());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
+                     actual.begin());
     std::vector<lbm3d::ibm::PostCollisionCellValues> local_values(
         local_sampler.Cells().size());
-    local_sampler.Sample(physical, solver.RelaxationTime(), local_values);
+    auto const& sampled =
+        local_sampler.Sample(physical, solver.RelaxationTime());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, sampled.begin(), sampled.end(),
+                     local_values.begin());
+    auto const& remote = one_way.Gather(physical, solver.RelaxationTime());
+    AMREX_ALWAYS_ASSERT(remote.size() == sparse.size());
+    if (!remote.empty()) {
+      lbm3d::ibm::PostCollisionCellValues result{};
+      amrex::Gpu::copy(amrex::Gpu::deviceToHost, remote.begin(), remote.end(),
+                       &result);
+      auto const pos =
+          std::lower_bound(cells.begin(), cells.end(), sparse.front().cell) -
+          cells.begin();
+      AMREX_ALWAYS_ASSERT(std::memcmp(&result.populations[18],
+                                      &actual[pos].populations[18],
+                                      sizeof(double)) == 0);
+    }
     for (std::size_t index = 0; index < cells.size(); ++index) {
       int const owner = lbm3d::ibm::detail::OwnerOfCell(
           cells[index], state.boxArray(), state.DistributionMap());

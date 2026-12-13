@@ -13,6 +13,7 @@ import statistics
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from sphere_test_common import (
@@ -24,12 +25,13 @@ from sphere_test_common import (
     METRICS,
     RANK_WRAPPER,
     RUN,
+    eb_bounds_index,
+    eb_sponge_faces,
     format_real,
     parse_vector,
     sha256_file,
 )
 from T33_sparse_sphere import layout_counts
-from effective_plane_vtk import convert_composite_plane
 
 
 DEFAULT_REYNOLDS = 250
@@ -67,37 +69,29 @@ def input_vector(text: str, name: str, cast: type) -> tuple:
 def case_settings(inputs: Path) -> dict:
     text = inputs.read_text()
     package = input_path(text, "package.path", inputs)
-    layout = input_path(text, "refinement.layout_file", inputs)
+    layout = input_path(
+        text,
+        "refinement.layout_output"
+        if "refinement.layout_output" in text
+        else "refinement.layout_file",
+        inputs,
+    )
     version = (package / "Complete").read_text().strip()
     header = (package / "Header").read_text().splitlines()
     if len(header) < 7:
         raise ValueError("Sphere package Header is incomplete")
-    open_sides = version in ("LBM3D_CASE_V15", "LBM3D_CASE_V17")
-    side_symmetry = "sphere.side_symmetry = 1" in text
+    boundary = tuple(map(int, header[2].split()))
+    open_sides = boundary[2:] == (4, 4, 4, 4)
+    side_symmetry = boundary[2:] == (5, 5, 5, 5)
     expected_periodic = (0, 0, 0) if open_sides or side_symmetry else (0, 1, 1)
-    sponge_regions = 0
-    if version == "LBM3D_CASE_V17":
-        sponge_header = header[6].split()
-        if len(sponge_header) != 2 or sponge_header[0] != "1":
-            raise ValueError("V17 refined sponge metadata is incomplete")
-        sponge_regions = int(sponge_header[1])
-        if sponge_regions < 1:
-            raise ValueError("V17 sponge requires active face layers")
-    bounds_index = 7 + sponge_regions if sponge_regions else 6
+    bounds_index = eb_bounds_index(header)
     if (
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
         or input_vector(text, "geometry.is_periodic", int) != expected_periodic
         or (open_sides and input_value(text, "sphere.side_far_field") != "1")
-        or (side_symmetry and version != "LBM3D_CASE_V13")
+        or (side_symmetry and input_value(text, "sphere.side_symmetry") != "1")
         or input_value(text, "refinement.n_levels") not in ("4", "5", "6")
-        or version
-        not in (
-            "LBM3D_CASE_V13",
-            "LBM3D_CASE_V17",
-            "LBM3D_CASE_V15",
-            "LBM3D_CASE_V17",
-        )
         or header[:2] != [version, "dimensionless"]
     ):
         raise ValueError(
@@ -112,7 +106,6 @@ def case_settings(inputs: Path) -> dict:
     prob_lo = input_vector(text, "geometry.prob_lo", float)
     prob_hi = input_vector(text, "geometry.prob_hi", float)
     widths = tuple((hi - lo) / count for hi, lo, count in zip(prob_hi, prob_lo, cells))
-    boundary = tuple(map(int, header[2].split()))
     force = tuple(map(float, header[3].split()))
     inlet = tuple(map(float, header[4].split()))
     bounds = tuple(map(float, header[bounds_index].split()))
@@ -157,6 +150,7 @@ def case_settings(inputs: Path) -> dict:
         "perturbation": perturbation,
         "domain_cells": cells,
         "coarse_dt": widths[0],
+        "sponge_faces": eb_sponge_faces(header, text),
     }
 
 
@@ -178,6 +172,28 @@ def parse_run(
     final_mass = final_mass[-1] if final_mass else None
     if run is None or run_package is None or done is None or final_mass is None:
         raise ValueError("Solver log lacks the complete sparse-sphere state")
+    faces = settings["sponge_faces"]
+    expected_sponge = " sponge_mode=none"
+    if faces:
+        # Volume of the union of the L0 face strips, counting edges once.
+        cells = settings["domain_cells"]
+        interior = math.prod(
+            max(
+                0,
+                count
+                - sum(
+                    faces.get(f"{axis}_{side}", {}).get("thickness_cells", 0)
+                    for side in ("min", "max")
+                ),
+            )
+            for axis, count in zip("xyz", cells)
+        )
+        expected_sponge = (
+            f" sponge_mode=precomputed sparse_cells={math.prod(cells) - interior}"
+            " sponge_overlap=rss_local_max_cap"
+        )
+    if not run.group(0).endswith(expected_sponge):
+        raise ValueError("Solver L0 sponge coverage differs from the V20 package")
     completed = int(done.group(1))
     actual_time = float(done.group(2))
     level_steps = [int(value) for value in done.group(4).split(",")]
@@ -334,6 +350,27 @@ def parse_run(
     )
 
 
+def check_series_index(index: Path, last_step: int, interval: int, dt: float) -> None:
+    # Check only direct children of the temporal collection. Volume
+    # regions also carry a time and must not count as separate frames.
+    depth = frames = 0
+    for event, element in ET.iterparse(index, events=("start", "end")):
+        if event == "start":
+            depth += 1
+            if depth == 5 and element.tag == "Time":
+                expected = min(frames * interval, last_step) * dt
+                if not math.isclose(
+                    float(element.attrib["Value"]), expected, rel_tol=1e-13
+                ):
+                    raise ValueError(f"Unexpected output time in {index}")
+                frames += 1
+        else:
+            element.clear()
+            depth -= 1
+    if frames != 1 + (last_step + interval - 1) // interval:
+        raise ValueError(f"Incomplete series in {index}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solver", type=Path)
@@ -350,11 +387,43 @@ def main() -> None:
     parser.add_argument("--window-start-tstar", type=float, default=0.0)
     parser.add_argument("--window-end-tstar", type=float)
     parser.add_argument("--export-center-plane", action="store_true")
+    parser.add_argument("--export-surfel-density", action="store_true")
+    parser.add_argument(
+        "--export-volume",
+        action="store_true",
+        help="Write the final Cell Data volume with --export-format xdmf",
+    )
+    parser.add_argument(
+        "--export-format",
+        choices=("vtk", "xdmf"),
+        default="xdmf",
+        help="Format for the requested final planes and surface",
+    )
+    parser.add_argument(
+        "--export-interval",
+        type=int,
+        help="Write XDMF fields every N coarse steps, including initial and final states",
+    )
     parser.add_argument("--sample-points-input", type=Path)
     parser.add_argument("--measure-step-time", action="store_true")
     parser.add_argument("--timeout", type=float, default=21600.0)
     parser.add_argument("--mpirun", default="mpirun")
     args = parser.parse_args()
+    xdmf = args.export_format == "xdmf"
+    if args.export_interval is not None and (
+        args.export_interval < 1
+        or not xdmf
+        or not (
+            args.export_volume or args.export_center_plane or args.export_surfel_density
+        )
+    ):
+        parser.error(
+            "--export-interval requires a positive integer and an XDMF field export"
+        )
+    if args.export_volume and not xdmf:
+        parser.error("--export-volume requires --export-format xdmf")
+    plane_ext = "xdmf" if xdmf else "pvtu"
+    surface_ext = "xdmf" if xdmf else "pvtp"
     if (
         args.steps < 1
         or args.load_interval < 1
@@ -383,6 +452,8 @@ def main() -> None:
         else None
     )
     settings = case_settings(inputs)
+    if settings["version"] != "LBM3D_CASE_V20":
+        parser.error("Regenerate the sphere package with EB2 before running T35")
     final_tstar = (
         args.steps * settings["coarse_dt"] * settings["speed"] / settings["diameter"]
     )
@@ -418,6 +489,7 @@ def main() -> None:
             "sphere_subdivisions": settings["subdivisions"],
             "wake_perturbation_amplitude": settings["perturbation"],
             "viscosity": viscosity,
+            "sponge_faces": settings["sponge_faces"],
             "domain_cells": settings["domain_cells"],
             "level_cells": settings["level_cells"],
         },
@@ -471,16 +543,25 @@ def main() -> None:
             f"ibm.load_interval={args.load_interval}",
             "amrex.the_arena_init_size=0",
         ]
+        if args.export_interval is not None:
+            solver_options.append(f"lbm3d.series_interval_steps={args.export_interval}")
+            report["export_interval_steps"] = args.export_interval
         if args.export_center_plane:
             solver_options.extend(
                 (
-                    f"lbm3d.sample_plane_path={args.output / 'center_y.vtk'}",
+                    f"lbm3d.sample_plane_path={args.output / f'center_y.{plane_ext}'}",
                     "lbm3d.sample_plane_axis=1",
                     f"lbm3d.sample_plane_position={format_real(settings['center'][1])}",
-                    f"lbm3d.sample_plane2_path={args.output / 'center_z.vtk'}",
+                    f"lbm3d.sample_plane2_path={args.output / f'center_z.{plane_ext}'}",
                     "lbm3d.sample_plane2_axis=2",
                     f"lbm3d.sample_plane2_position={format_real(settings['center'][2])}",
                 )
+            )
+        if args.export_volume:
+            solver_options.append(f"lbm3d.volume_path={args.output / 'volume.xdmf'}")
+        if args.export_surfel_density:
+            solver_options.append(
+                f"lbm3d.surfel_density_path={args.output / f'surface.{surface_ext}'}"
             )
         if sample_points_input is not None:
             solver_options.extend(
@@ -550,15 +631,87 @@ def main() -> None:
                     )
                 )
         report["evidence"]["loads_csv_sha256"] = sha256_file(args.output / "loads.csv")
+        if args.export_interval is not None:
+            names = ["center_y", "center_z"] if args.export_center_plane else []
+            if args.export_surfel_density:
+                names.append("surface")
+            if args.export_volume:
+                names.append("volume")
+            for name in names:
+                check_series_index(
+                    args.output / f"{name}.xdmf",
+                    args.steps,
+                    args.export_interval,
+                    settings["coarse_dt"],
+                )
         if args.export_center_plane:
-            plane = args.output / "center_y.vtk"
-            actual = args.output / "center_y_actual_grid.vtk"
-            report["center_plane"] = convert_composite_plane(plane, actual)
-            report["evidence"]["center_plane_sha256"] = sha256_file(actual)
-            plane_xy = args.output / "center_z.vtk"
-            actual_xy = args.output / "center_z_actual_grid.vtk"
-            report["center_xy_plane"] = convert_composite_plane(plane_xy, actual_xy)
-            report["evidence"]["center_xy_plane_sha256"] = sha256_file(actual_xy)
+            for key, name in (
+                ("center_plane", "center_y"),
+                ("center_xy_plane", "center_z"),
+            ):
+                index = args.output / f"{name}.{plane_ext}"
+                pieces = (
+                    [index.with_suffix(".h5")]
+                    if xdmf
+                    else [
+                        index.parent / piece.attrib["Source"]
+                        for piece in ET.parse(index)
+                        .getroot()
+                        .findall("./PUnstructuredGrid/Piece")
+                    ]
+                )
+                if not pieces:
+                    raise ValueError(f"No active pieces in {index}")
+                report[key] = {
+                    "file": index.name,
+                    "pieces": [
+                        {"file": piece.name, "data_bytes": piece.stat().st_size}
+                        if args.export_interval is not None
+                        else {"file": piece.name, "sha256": sha256_file(piece)}
+                        for piece in pieces
+                    ],
+                }
+                report["evidence"][f"{key}_sha256"] = sha256_file(index)
+        if args.export_volume:
+            # Avoid a serial pass over the entire volume after collective I/O.
+            index = args.output / "volume.xdmf"
+            data = index.with_suffix(".h5")
+            if not data.stat().st_size or (
+                args.export_interval is None
+                and not ET.parse(index).findall(".//Grid[@GridType='Uniform']")
+            ):
+                raise ValueError("Volume output is incomplete")
+            report["volume"] = {
+                "file": index.name,
+                "xdmf_sha256": sha256_file(index),
+                "data": data.name,
+                "data_bytes": data.stat().st_size,
+            }
+        if args.export_surfel_density:
+            surface = args.output / f"surface.{surface_ext}"
+            pieces = (
+                [surface.with_suffix(".h5")]
+                if xdmf
+                else [
+                    args.output / piece.attrib["Source"]
+                    for piece in ET.parse(surface)
+                    .getroot()
+                    .findall("./PPolyData/Piece")
+                ]
+            )
+            if len(pieces) != (1 if xdmf else args.ranks) or not all(
+                piece.is_file() for piece in pieces
+            ):
+                raise ValueError("Surfel density output is incomplete")
+            report["surface_density"] = {
+                f"{surface_ext}_sha256": sha256_file(surface),
+                "pieces": [
+                    {"file": piece.name, "data_bytes": piece.stat().st_size}
+                    if args.export_interval is not None
+                    else {"file": piece.name, "sha256": sha256_file(piece)}
+                    for piece in pieces
+                ],
+            }
         if sample_points_input is not None:
             sample_points_output = args.output / "sample_points_output.csv"
             if not sample_points_output.is_file():

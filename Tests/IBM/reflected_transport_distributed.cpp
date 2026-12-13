@@ -1,5 +1,5 @@
 #include <CasePackage.H>
-#include <ReflectedTransportPackage.H>
+#include <EbPackage.H>
 
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
@@ -40,28 +40,40 @@ void MixPoint(std::uint64_t& hash, std::array<double, 3> const& values) {
   }
 }
 
-std::uint64_t Digest(lbm3d::case_io::ReflectedTransportBoxData const& box) {
+std::uint64_t Digest(lbm3d::case_io::EbBlock const& box) {
   std::uint64_t hash = 14695981039346656037ULL;
-  Mix(hash, static_cast<std::uint64_t>(box.level));
   Mix(hash, static_cast<std::uint64_t>(box.box_id));
-  MixCell(hash, box.box_lower);
-  MixCell(hash, box.box_upper);
-  MixPoint(hash, box.cell_size);
+  auto moment = [&](auto const& value) {
+    Mix(hash, value.volume);
+    MixPoint(hash, value.first_moment);
+  };
+  for (auto const& face : box.boundaries) {
+    MixCell(hash, face.cell);
+    Mix(hash, face.area);
+    MixPoint(hash, face.centroid);
+    MixPoint(hash, face.normal);
+    for (double a : face.aperture)
+      Mix(hash, a);
+    for (auto const& centroid : face.face_centroid)
+      for (double x : centroid)
+        Mix(hash, x);
+  }
   for (auto const& source : box.sources) {
-    MixCell(hash, source.source_cell);
-    Mix(hash, static_cast<std::uint64_t>(source.incoming_direction));
-    Mix(hash, source.fluid.volume);
-    MixPoint(hash, source.fluid.first_moment);
-    Mix(hash, source.hit.volume);
-    MixPoint(hash, source.hit.first_moment);
-    for (double const moment : source.hit_second_moment) {
-      Mix(hash, moment);
-    }
-    for (auto const& target : source.targets) {
-      MixCell(hash, target.target_cell);
-      Mix(hash, static_cast<std::uint64_t>(target.outgoing_direction));
-      Mix(hash, target.moment.volume);
-      MixPoint(hash, target.moment.first_moment);
+    MixCell(hash, source.source);
+    moment(source.fluid);
+    for (auto const& direction : source.directions) {
+      Mix(hash, static_cast<std::uint64_t>(direction.routes.size()));
+      moment(direction.impulse_support);
+      for (double value : direction.impulse_second)
+        Mix(hash, value);
+      for (auto const& route : direction.routes) {
+        MixCell(hash, route.target);
+        Mix(hash, static_cast<std::uint64_t>(route.reflections));
+        Mix(hash, static_cast<std::uint64_t>(route.outgoing_direction));
+        moment(route.departure);
+        moment(route.arrival);
+        moment(route.first_contact);
+      }
     }
   }
   for (auto const& gradient : box.gradients) {
@@ -87,15 +99,15 @@ struct Summary {
 Summary Inspect(std::string const& directory,
                 lbm3d::LoadedCasePackage const& package,
                 amrex::DistributionMapping const& mapping) {
-  auto const boxes =
-      lbm3d::ReadRefinedTransportBoxes(directory, package, mapping);
+  auto const boxes = lbm3d::ReadEbBlocks(directory, package, mapping);
   Summary local;
   for (auto const& box : boxes) {
     ++local.counts[0];
     local.counts[1] += box.sources.size();
     local.counts[3] += box.gradients.size();
     for (auto const& source : box.sources) {
-      local.counts[2] += source.targets.size();
+      for (auto const& direction : source.directions)
+        local.counts[2] += direction.routes.size();
     }
     local.hash ^= Digest(box);
   }
@@ -118,8 +130,8 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("package").get("path", directory);
     auto const package = lbm3d::ReadCasePackage(directory);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        package.version == "LBM3D_CASE_V13",
-        "V13 reflected transport contract needs a complete V13 package.");
+        package.version == "LBM3D_CASE_V20",
+        "V20 reflected transport contract needs a complete V20 package.");
     int const level = lbm3d::LevelCount(package) - 1;
     auto const& boxes = lbm3d::LevelBoxes(package, level);
     auto const first =
@@ -134,8 +146,8 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         first == second && first.counts[0] == boxes.size() &&
             first.counts[1] > 0 && first.counts[2] > 0,
-        "V13 transport changes when MPI box ownership changes.");
-    amrex::Print() << "V13_TRANSPORT_CONTRACT boxes=" << first.counts[0]
+        "V20 transport changes when MPI box ownership changes.");
+    amrex::Print() << "V20_TRANSPORT_CONTRACT boxes=" << first.counts[0]
                    << " sources=" << first.counts[1]
                    << " targets=" << first.counts[2]
                    << " gradients=" << first.counts[3] << " hash=" << std::hex

@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from T38_l4_surface_shell import read_layout  # noqa: E402
+from sphere_layout_reference import read_layout  # noqa: E402
 from T34_sparse_sphere_bits import input_sponge_thicknesses, manifest_geometry  # noqa: E402
 from generate_l5_sensitivity_cases import (  # noqa: E402
     BASE_PROB_LO,
@@ -132,7 +132,7 @@ class L5SensitivityTest(unittest.TestCase):
                         input_sponge_thicknesses((case / "inputs").read_text()), (12, 6)
                     )
                     self.assertEqual(
-                        report["package_version_requested"], "LBM3D_CASE_V17"
+                        report["package_version_requested"], "LBM3D_CASE_V20"
                     )
                 if name == "sphere_subdivisions_6":
                     self.assertEqual(settings["sphere.subdivisions"], "6")

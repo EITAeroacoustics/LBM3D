@@ -136,9 +136,7 @@ std::vector<double> SourceRouteVolumes(
     for (auto const& target : source.targets) {
       RouteKey const key{source.source_cell, source.incoming_direction,
                          target.target_cell, target.outgoing_direction};
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          by_key.emplace(key, target.moment.volume).second,
-          "Duplicate reflected source route in target row plan.");
+      by_key[key] += target.moment.volume;
     }
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

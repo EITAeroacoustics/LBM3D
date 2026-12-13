@@ -28,10 +28,10 @@ class Re100RegimeTest(unittest.TestCase):
             root = Path(directory)
             package = root / "package"
             package.mkdir()
-            (package / "Complete").write_text("LBM3D_CASE_V13\n")
+            (package / "Complete").write_text("LBM3D_CASE_V20\n")
             (package / "Header").write_text(
-                "LBM3D_CASE_V13\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
-                "1 0.1 0 0 1\n2\n0 32 0 32 0 32\n"
+                "LBM3D_CASE_V20\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
+                "1 0.1 0 0 1\n0 0\nAMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 0\n0 32 0 32 0 32\n"
             )
             layout = root / "layout.txt"
             layout.write_text(
@@ -42,7 +42,7 @@ class Re100RegimeTest(unittest.TestCase):
             for level in range(4):
                 surfels = package / f"Level{level}" / "Surfels"
                 surfels.mkdir(parents=True)
-                (surfels / "Box_0").write_text("LBM3D_SURFELS_V2 0 0 0\n")
+                (surfels / "Box_0").write_text("LBM3D_EB2_FLUID_V20 0 0 0\n")
             inputs = root / "inputs"
             inputs.write_text(
                 "case.kind = sphere_static\n"
@@ -112,9 +112,9 @@ class Re100RegimeTest(unittest.TestCase):
             surfels.mkdir(parents=True)
             # The near-surface positive value is a cut cell. The full-fluid
             # recovery is bracketed by x=3.5 and x=4.5 instead.
-            (surfels / "Box_0").write_text("LBM3D_SURFELS_V2 0 0 0\n")
+            (surfels / "Box_0").write_text("LBM3D_EB2_FLUID_V20 0 0 0\n")
             cut_box = surfels / "Box_1"
-            cut_box.write_text("LBM3D_SURFELS_V2 1 1 0\n2 0 0 0.2 0 0 0\n")
+            cut_box.write_text("LBM3D_EB2_FLUID_V20 1 1 0\n2 0 0 0.2 0 0 0\n")
             rows = [
                 {"level": 0, "cell": (1, 0, 0), "cell_x": 1.5, "ux": -0.3},
                 {"level": 0, "cell": (2, 0, 0), "cell_x": 2.5, "ux": 0.1},

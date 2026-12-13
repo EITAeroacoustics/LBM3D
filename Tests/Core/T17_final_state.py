@@ -26,6 +26,8 @@ def main() -> None:
     parser.add_argument("--mpirun", default="mpirun")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
+    # The MPI subprocess runs inside this directory. Keep probe paths absolute.
+    args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = str(args.gpu)

@@ -20,18 +20,32 @@ void CheckOutputPaths(std::string const& path, Settings const& parameters) {
   auto const directory =
       fs::weakly_canonical(fs::absolute(parameters.at("package.path").front()));
   for (auto const& [name, values] : parameters) {
-    if (!name.starts_with("lbm3d.probe.") || !name.ends_with(".output"))
+    bool const field_output = name == "lbm3d.sample_plane_path" ||
+                              name == "lbm3d.sample_plane2_path" ||
+                              name == "lbm3d.surfel_density_path" ||
+                              name == "lbm3d.volume_path";
+    if (!field_output &&
+        !(name.starts_with("lbm3d.probe.") && name.ends_with(".output")))
       continue;
-    for (auto const& output : {values.front(), values.front() + ".partial"}) {
+    Values outputs{values.front()};
+    if (field_output && !values.front().ends_with(".csv")) {
+      auto file = fs::path(values.front());
+      outputs = {file.replace_extension(".xdmf").string(),
+                 file.replace_extension(".h5").string()};
+    }
+    if (!field_output)
+      outputs.push_back(values.front() + ".partial");
+    for (auto const& output : outputs) {
       auto const file = fs::weakly_canonical(fs::absolute(output));
       auto const relative = file.lexically_relative(directory);
       if ((!relative.empty() && *relative.begin() != "..") ||
           !fs::is_directory(file.parent_path()) || fs::exists(file) ||
           fs::is_symlink(output))
-        throw std::runtime_error(path +
-                                 " choose a new probe output outside the "
-                                 "package in an existing directory: " +
-                                 output);
+        throw std::runtime_error(
+            path +
+            (field_output ? " choose a new plane output, surface or volume"
+                          : " choose a new probe output") +
+            " outside the package in an existing directory: " + output);
     }
   }
 }
@@ -66,7 +80,8 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
           Parse(path, std::string(contents.data(), contents.size() - 1), stage);
       amrex::ParmParse pp;
       // Validation does not need the CUDA arena reserved for a full solve.
-      if (m_check && stage == Stage::Solve)
+      if (m_check && stage == Stage::Solve &&
+          !config.parameters.count("amrex.the_arena_init_size"))
         pp.add("amrex.the_arena_init_size", 0);
       for (auto const& [name, values] : config.parameters)
         pp.addarr(name, values);
@@ -91,7 +106,9 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
            << " ranks=" << amrex::ParallelDescriptor::NProcs()
            << " input=" << path << " cwd=" << fs::current_path() << '\n'
            << config.summary;
-    if (!m_check) {
+    // T16 retains its replay inputs and captures stdout. Keep the timed
+    // run directory free of files other than the launcher log.
+    if (!m_check && !config.parameters.count("lbm3d.timing")) {
       auto const stamp =
           std::chrono::system_clock::now().time_since_epoch().count();
       auto const filename =

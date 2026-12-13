@@ -77,6 +77,7 @@ def main() -> None:
     parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
     args = parser.parse_args()
+    args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
     env = os.environ.copy()
     env.pop("CUDA_VISIBLE_DEVICES", None)

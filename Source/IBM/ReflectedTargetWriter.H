@@ -24,8 +24,9 @@ public:
                         DistributionFab const& distribution,
                         std::size_t route_count);
 
-  void Prepare(std::vector<double> const& route_masses,
-               std::vector<PostCollisionCellValues> const& cell_values);
+  amrex::Gpu::DeviceVector<double>& RouteMassBuffer() { return m_route_masses; }
+  void PrepareImplicit(
+      amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values);
   void Apply(DistributionFab& state) const;
 
   // CUDA extended lambdas require their device record type to be accessible.
@@ -41,16 +42,18 @@ public:
     double rest_weight = 0.0;
   };
 
-private:
   struct ImplicitRequest {
     int sample_index;
     int direction;
     case_io::CellIndex cell;
   };
 
+private:
   std::vector<ImplicitRequest> m_implicit_requests;
+  amrex::Gpu::DeviceVector<ImplicitRequest> m_device_requests;
+  amrex::Gpu::DeviceVector<int> m_first_failure;
   std::size_t m_sample_count = 0;
-  amrex::Gpu::PinnedVector<double> m_host_implicit_values;
+  amrex::Gpu::PinnedVector<int> m_host_failure;
   amrex::Gpu::DeviceVector<SlotJob> m_jobs;
   amrex::Gpu::DeviceVector<double> m_route_masses;
   amrex::Gpu::DeviceVector<double> m_implicit_values;

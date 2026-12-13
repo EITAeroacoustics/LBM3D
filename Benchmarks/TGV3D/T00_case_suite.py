@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
-CHECKS = ("smoke", "package", "duct")
+CHECKS = ("smoke", "package", "duct", "sphere")
 
 
 def main() -> None:
@@ -21,12 +21,19 @@ def main() -> None:
     parser.add_argument(
         "--checks",
         default="smoke,package",
-        help="comma-separated subset of smoke,package,duct",
+        help="comma-separated subset of smoke,package,duct,sphere",
+    )
+    parser.add_argument(
+        "--sphere-contract",
+        type=Path,
+        help="lbm3d_refined_surfel_contract for the mixed sphere check",
     )
     args = parser.parse_args()
     chosen = args.checks.split(",")
     if len(chosen) != len(set(chosen)) or any(check not in CHECKS for check in chosen):
         parser.error("--checks must name each supported check at most once")
+    if "sphere" in chosen and not args.sphere_contract:
+        parser.error("sphere needs --sphere-contract")
     preprocess = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
@@ -49,6 +56,17 @@ def main() -> None:
                 str(preprocess),
                 str(solver),
                 str(args.run_root / "package"),
+            ]
+        elif check == "sphere":
+            command = [
+                sys.executable,
+                str(HERE.parent / "RefinedSphere3D/T61_side_far_field_sphere.py"),
+                str(preprocess),
+                str(args.sphere_contract.resolve(strict=True)),
+                str(args.run_root / "sphere"),
+                "--mixed-sponge",
+                "--solver",
+                str(solver),
             ]
         else:
             command = [

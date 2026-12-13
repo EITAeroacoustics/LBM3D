@@ -1,4 +1,5 @@
 #include "LBM3D.H"
+#include <MpiProfile.H>
 #include "AAWorkPlan.H"
 #include "HaloExchange.H"
 #include "OpenBoundary.H"
@@ -234,6 +235,7 @@ void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
           !correction->RequiresSpongeFreeLevel(),
       "This population step correction requires a sponge-free level: its "
       "postcollision sampling does not include the Type II source term.");
+  profile::HostTimer const step_timer(&profile::Metrics::level_s);
   bool const old_step_even = (m_step % 2) == 0;
   auto const physical = CurrentPhysicalReader();
   // A failed correction or exchange can leave AA storage between time levels.

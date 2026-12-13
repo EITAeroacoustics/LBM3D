@@ -1,3 +1,4 @@
+#include <AMReX_BLProfiler.H>
 #include "OpenBoundary.H"
 #include "Equilibrium.H"
 #include "PhysicalPopulations.H"
@@ -104,6 +105,7 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
 
 void OpenBoundary::Apply(bool old_step_even,
                          PhysicalPopulationReader post_step_reader) {
+  BL_PROFILE("LBM.OpenBoundary::Apply");
   if (m_local_plans.empty()) {
     return;
   }

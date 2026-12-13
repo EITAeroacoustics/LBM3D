@@ -1,4 +1,6 @@
+#include <AMReX_BLProfiler.H>
 #include "ReflectedTargetRoutes.H"
+#include <MpiProfile.H>
 
 #include "MpiOffsets.H"
 #include "SurfelGrid.H"
@@ -9,6 +11,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>
@@ -104,6 +107,16 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
                 return std::tie(left->target_cell, left->outgoing_direction) <
                        std::tie(right->target_cell, right->outgoing_direction);
               });
+    // Send one mass per (source, q, destination, outgoing q). The GPU
+    // sums paths with that key after limiting each individual path.
+    sorted_targets.erase(
+        std::unique(sorted_targets.begin(), sorted_targets.end(),
+                    [](auto const* left, auto const* right) {
+                      return left->target_cell == right->target_cell &&
+                             left->outgoing_direction ==
+                                 right->outgoing_direction;
+                    }),
+        sorted_targets.end());
     for (auto const* target : sorted_targets) {
       int const index = static_cast<int>(m_source_routes.size());
       auto route = MakeRoute(source->source_cell, source->incoming_direction,
@@ -188,12 +201,32 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   m_target_routes = std::move(sorted);
   m_send_masses.resize(m_send_indices.size());
   m_receive_masses.resize(m_receive_offsets.back());
-  m_target_masses.resize(m_target_routes.size());
+  // Invert the host scatter once. Nonnegative entries address local GPU
+  // output, negative entries encode -(received index + 1). No reordering
+  // of the FP64 sum within a target slot is permitted.
+  for (int& index : sorted_indices) {
+    if (std::size_t(index) < m_local_indices.size()) {
+      index = m_local_indices[index];
+    } else {
+      index = -1 - (index - static_cast<int>(m_local_indices.size()));
+    }
+  }
+  m_device_target_sources.resize(sorted_indices.size());
+  m_device_send_indices.resize(m_send_indices.size());
+  m_device_send.resize(m_send_masses.size());
+  m_device_receive.resize(m_receive_masses.size());
+  if (!sorted_indices.empty())
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, sorted_indices.begin(),
+                     sorted_indices.end(), m_device_target_sources.begin());
+  if (!m_send_indices.empty())
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_send_indices.begin(),
+                     m_send_indices.end(), m_device_send_indices.begin());
   m_send_counts = MpiCounts(m_send_offsets, 1);
   m_receive_counts = MpiCounts(m_receive_offsets, 1);
 }
 
 void ReflectedTargetRoutes::ReleaseRouteRecords() {
+  std::vector<double>().swap(m_target_masses);
   std::vector<ReflectedTargetRoute>().swap(m_source_routes);
   std::vector<ReflectedTargetRoute>().swap(m_target_routes);
 }
@@ -207,11 +240,8 @@ ReflectedTargetRoutes::Route(double const* source_masses,
   for (std::size_t index = 0; index < m_send_indices.size(); ++index) {
     m_send_masses[index] = source_masses[m_send_indices[index]];
   }
-  BL_MPI_REQUIRE(MPI_Alltoallv(m_send_masses.data(), m_send_counts.data(),
-                               m_send_offsets.data(), MPI_DOUBLE,
-                               m_receive_masses.data(), m_receive_counts.data(),
-                               m_receive_offsets.data(), MPI_DOUBLE,
-                               amrex::ParallelDescriptor::Communicator()));
+  ExchangeMasses();
+  m_target_masses.resize(m_unsorted_to_sorted.size());
   std::size_t position = 0;
   for (int index : m_local_indices) {
     m_target_masses[m_unsorted_to_sorted[position++]] = source_masses[index];
@@ -220,6 +250,62 @@ ReflectedTargetRoutes::Route(double const* source_masses,
     m_target_masses[m_unsorted_to_sorted[position++]] = mass;
   }
   return m_target_masses;
+}
+
+void ReflectedTargetRoutes::ExchangeMasses() {
+  BL_PROFILE("LBM.ReflectedTargetRoutes::ExchangeMasses");
+  profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
+  BL_MPI_REQUIRE(MPI_Alltoallv(m_send_masses.data(), m_send_counts.data(),
+                               m_send_offsets.data(), MPI_DOUBLE,
+                               m_receive_masses.data(), m_receive_counts.data(),
+                               m_receive_offsets.data(), MPI_DOUBLE,
+                               amrex::ParallelDescriptor::Communicator()));
+}
+
+void ReflectedTargetRoutes::RouteDevice(
+    amrex::Gpu::DeviceVector<double> const& source,
+    amrex::Gpu::DeviceVector<double>& target) {
+  BL_PROFILE("LBM.ReflectedTargetRoutes::RouteDevice");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      source.size() == m_local_indices.size() + m_send_indices.size() &&
+          target.size() == m_device_target_sources.size(),
+      "Device mass buffers must match the AA routing plan.");
+  if (auto* stats = profile::current) {
+    stats->routes += source.size();
+    stats->route_send_bytes += m_send_masses.size() * sizeof(double);
+    stats->route_recv_bytes += m_receive_masses.size() * sizeof(double);
+    stats->route_d2h_bytes += m_send_masses.size() * sizeof(double);
+    stats->route_h2d_bytes += m_receive_masses.size() * sizeof(double);
+  }
+  auto const* masses = source.data();
+  if (!m_device_send.empty()) {
+    auto const* indices = m_device_send_indices.data();
+    auto* packed = m_device_send.data();
+    amrex::ParallelFor(static_cast<int>(m_device_send.size()),
+                       [=] AMREX_GPU_DEVICE(int index) noexcept {
+                         packed[index] = masses[indices[index]];
+                       });
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_device_send.begin(),
+                          m_device_send.end(), m_send_masses.begin());
+    amrex::Gpu::streamSynchronize();
+  }
+  // Empty and receive-only ranks must also enter the collective.
+  ExchangeMasses();
+  if (!m_device_receive.empty()) {
+    amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_receive_masses.begin(),
+                          m_receive_masses.end(), m_device_receive.begin());
+  }
+  if (!target.empty()) {
+    auto const* sources = m_device_target_sources.data();
+    auto const* received = m_device_receive.data();
+    auto* output = target.data();
+    amrex::ParallelFor(static_cast<int>(target.size()),
+                       [=] AMREX_GPU_DEVICE(int index) noexcept {
+                         int const slot = sources[index];
+                         output[index] =
+                             slot >= 0 ? masses[slot] : received[-1 - slot];
+                       });
+  }
 }
 
 } // namespace lbm3d::ibm

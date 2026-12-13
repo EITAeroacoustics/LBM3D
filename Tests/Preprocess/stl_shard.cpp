@@ -1,9 +1,9 @@
 #include <StlSurface.H>
+#include "TestCheck.H"
 
 #include <mpi.h>
 
 #include <array>
-#include <cassert>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -64,7 +64,7 @@ void WriteAscii(std::string const& path) {
 
 int main(int argc, char** argv) {
   MPI_Init(&argc, &argv);
-  assert(argc == 2);
+  LBM_TEST_CHECK(argc == 2);
   int rank = 0;
   int ranks = 0;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -77,40 +77,18 @@ int main(int argc, char** argv) {
   MPI_Barrier(MPI_COMM_WORLD);
   auto const shard =
       lbm3d::preprocess::ReadBinaryStlShard(path, MPI_COMM_WORLD);
-  assert(shard.triangle_count == 11);
-  auto const detected_binary =
-      lbm3d::preprocess::ReadStlShard(path, MPI_COMM_WORLD);
-  auto const ascii =
-      lbm3d::preprocess::ReadStlShard(path + ".ascii", MPI_COMM_WORLD);
-  assert(shard.vertices_are_fp32 && detected_binary.vertices_are_fp32);
-  assert(!ascii.vertices_are_fp32);
-  assert(detected_binary.triangles.size() == shard.triangles.size());
-  assert(ascii.triangle_count == 11);
+  LBM_TEST_CHECK(shard.triangle_count == 11);
   std::uint64_t const first = 11ULL * rank / ranks;
   std::uint64_t const last = 11ULL * (rank + 1) / ranks;
-  assert(shard.triangles.size() == last - first);
-  std::uint64_t ascii_count = 0;
-  for (std::uint64_t id = 0; id < 11; ++id) {
-    if (id % ranks == static_cast<std::uint64_t>(rank)) {
-      auto const& triangle = ascii.triangles[ascii_count++];
-      assert(triangle.id == id);
-      for (int vertex = 0; vertex < 3; ++vertex) {
-        assert(triangle.geometry.vertices[vertex][0] ==
-               static_cast<double>(id));
-        assert(triangle.geometry.vertices[vertex][1] == vertex);
-      }
-    }
-  }
-  assert(ascii.triangles.size() == ascii_count);
+  LBM_TEST_CHECK(shard.triangles.size() == last - first);
   for (std::uint64_t index = first; index < last; ++index) {
     auto const& triangle = shard.triangles[index - first];
-    assert(detected_binary.triangles[index - first].id == triangle.id);
-    assert(triangle.id == index);
+    LBM_TEST_CHECK(triangle.id == index);
     for (int vertex = 0; vertex < 3; ++vertex) {
-      assert(triangle.geometry.vertices[vertex][0] ==
-             static_cast<double>(index));
-      assert(triangle.geometry.vertices[vertex][1] == vertex);
-      assert(triangle.geometry.vertices[vertex][2] == 0.0);
+      LBM_TEST_CHECK(triangle.geometry.vertices[vertex][0] ==
+                     static_cast<double>(index));
+      LBM_TEST_CHECK(triangle.geometry.vertices[vertex][1] == vertex);
+      LBM_TEST_CHECK(triangle.geometry.vertices[vertex][2] == 0.0);
     }
   }
   int rejected_ascii = 0;
@@ -123,7 +101,7 @@ int main(int argc, char** argv) {
   int rejected_on_all_ranks = 0;
   MPI_Allreduce(&rejected_ascii, &rejected_on_all_ranks, 1, MPI_INT, MPI_MIN,
                 MPI_COMM_WORLD);
-  assert(rejected_on_all_ranks == 1);
+  LBM_TEST_CHECK(rejected_on_all_ranks == 1);
   if (rank == 0) {
     std::ofstream truncated(path + ".truncated", std::ios::binary);
     truncated.put('x');
@@ -139,19 +117,19 @@ int main(int argc, char** argv) {
   int truncated_rejected_on_all_ranks = 0;
   MPI_Allreduce(&rejected_truncated, &truncated_rejected_on_all_ranks, 1,
                 MPI_INT, MPI_MIN, MPI_COMM_WORLD);
-  assert(truncated_rejected_on_all_ranks == 1);
+  LBM_TEST_CHECK(truncated_rejected_on_all_ranks == 1);
   int rejected_missing = 0;
   try {
     auto const unavailable = ranks > 1 && rank == 0 ? path : path + ".missing";
     static_cast<void>(
-        lbm3d::preprocess::ReadStlShard(unavailable, MPI_COMM_WORLD));
+        lbm3d::preprocess::ReadBinaryStlShard(unavailable, MPI_COMM_WORLD));
   } catch (std::runtime_error const&) {
     rejected_missing = 1;
   }
   int missing_rejected_on_all_ranks = 0;
   MPI_Allreduce(&rejected_missing, &missing_rejected_on_all_ranks, 1, MPI_INT,
                 MPI_MIN, MPI_COMM_WORLD);
-  assert(missing_rejected_on_all_ranks == 1);
+  LBM_TEST_CHECK(missing_rejected_on_all_ranks == 1);
   MPI_Barrier(MPI_COMM_WORLD);
   if (rank == 0) {
     std::filesystem::remove(path);

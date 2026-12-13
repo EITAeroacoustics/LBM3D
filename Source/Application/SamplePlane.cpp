@@ -1,3 +1,4 @@
+#include "ScientificOutput.H"
 #include "SamplePlane.H"
 
 #include <LBM3D.H>
@@ -48,6 +49,8 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
       "Sample plane axis or cell index lies outside the domain.");
   int const d0 = axis == 0 ? 1 : 0;
   int const d1 = axis == 2 ? 1 : 2;
+  if (path.ends_with(".pvtu") || IsScientificOutput(path))
+    return WriteNativePlane({&solver}, {}, axis, cell_index, path);
   int const n0 = domain.length(d0);
   int const n1 = domain.length(d1);
   int const rows_per_chunk = RowsPerChunk(n0);
@@ -153,6 +156,8 @@ void WriteSamplePlane(std::vector<LBM3D const*> const& levels,
       axis >= 0 && axis < 3 && cell_index >= fine_domain.smallEnd(axis) &&
           cell_index <= fine_domain.bigEnd(axis),
       "Composite sample plane index lies outside the finest domain.");
+  if (path.ends_with(".pvtu") || IsScientificOutput(path))
+    return WriteNativePlane(levels, covered_regions, axis, cell_index, path);
   int const d0 = axis == 0 ? 1 : 0;
   int const d1 = axis == 2 ? 1 : 2;
   int const n0 = fine_domain.length(d0);

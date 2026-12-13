@@ -3,6 +3,7 @@
 
 #include <AMReX.H>
 #include <AMReX_Box.H>
+#include <AMReX_BoxArray.H>
 
 #include <cstdint>
 #include <limits>
@@ -33,6 +34,13 @@ inline bool CanRefineByTwo(amrex::Box const& box) {
     volume *= extent;
   }
   return true;
+}
+
+// Both arguments use parent indices. Test the actual disjoint union,
+// including holes, without expanding the bounding rectangle.
+inline bool HasParentGuard(amrex::BoxArray const& parents,
+                           amrex::BoxArray projected) {
+  return !projected.empty() && parents.contains(projected.grow(2), true);
 }
 
 } // namespace lbm3d::grid

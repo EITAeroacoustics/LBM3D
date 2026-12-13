@@ -5,15 +5,8 @@
 
 namespace lbm3d::surfel_package_detail {
 
-inline constexpr char const* surfel_version = "LBM3D_SURFELS_V2";
-
-inline std::string BoxPath(std::string const& directory, int box_id) {
-  return directory + "/Surfels/Box_" + std::to_string(box_id);
-}
-
-inline std::string FacetPath(std::string const& directory, int box_id) {
-  return directory + "/SurfelFacets/Box_" + std::to_string(box_id);
-}
+inline constexpr char const* eb_fluid_version = "LBM3D_EB2_FLUID_V20";
+inline constexpr char const* facet_version = "LBM3D_EB2_FACETS_V1";
 
 } // namespace lbm3d::surfel_package_detail
 

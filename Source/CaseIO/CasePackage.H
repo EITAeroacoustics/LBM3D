@@ -27,6 +27,7 @@ struct RefinedLevelPackage {
 struct LoadedCasePackage {
   std::string version;
   bool has_surfels = false;
+  int eb_subdivisions = 0;
   int surfel_level = -1;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;

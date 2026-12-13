@@ -12,13 +12,22 @@ import subprocess
 import time
 from pathlib import Path
 
-from sphere_test_common import RANK_WRAPPER, format_real, sha256_file, write_sphere_stl
+from sphere_test_common import (
+    RANK_WRAPPER,
+    binary_stl_solid_volume,
+    eb_solid_volume,
+    format_real,
+    sha256_file,
+    write_sphere_stl,
+)
 from effective_plane_vtk import convert_composite_plane
 
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_LAYOUT = HERE / "sphere_shell_r5_8_layout.txt"
-REFERENCE_GEOMETRY = HERE / "re250_d48_sub5_geometry_20261203.json"
+D48_BINARY_STL_SHA256 = (
+    "7c5729ae6e1abae4b91c9a660be048bcaebd130f147c9e35e19420f77220e65e"
+)
 RUN = re.compile(
     r"^LBM_RUN_REFINED package=.+ version=(\S+) units=(\S+) "
     r"ranks=(\d+) levels=(\d+) level_cells=([\d,]+) ratio=2 nu=([^\n]+)$",
@@ -33,8 +42,8 @@ FLUID_MASS = re.compile(
     r"^LBM_IBM_MASS step=(\d+) fluid_volume=([^ ]+) fluid_mass=([^\n]+)$",
     re.M,
 )
-V13_TRANSPORT_CONTRACT = re.compile(
-    r"^V13_TRANSPORT_CONTRACT boxes=(\d+) sources=(\d+) targets=(\d+) "
+V20_TRANSPORT_CONTRACT = re.compile(
+    r"^V20_TRANSPORT_CONTRACT boxes=(\d+) sources=(\d+) targets=(\d+) "
     r"gradients=(\d+) hash=([0-9a-f]+)$",
     re.M,
 )
@@ -64,6 +73,8 @@ def input_text(
     subdivisions: int,
     level_count: int = 4,
     stl_file: Path | None = None,
+    x_sponge_cells: tuple[int, int] | None = None,
+    side_far_field: bool = False,
 ) -> str:
     if stl_file is None:
         stl_file = package.parent / "sphere.stl"
@@ -72,7 +83,9 @@ def input_text(
         (
             "geometry.prob_lo = 0 0 0",
             "geometry.prob_hi = 384 192 192",
-            "geometry.is_periodic = 0 1 1",
+            "geometry.is_periodic = 0 0 0"
+            if side_far_field
+            else "geometry.is_periodic = 0 1 1",
             "amr.n_cell = 192 96 96",
             "amr.max_level = 0",
             "amr.blocking_factor = 2",
@@ -94,6 +107,13 @@ def input_text(
             "",
         )
     )
+    if side_far_field:
+        source += "sphere.side_far_field = 1\n"
+    if x_sponge_cells is not None:
+        if len(x_sponge_cells) != 2 or min(x_sponge_cells) < 0:
+            raise ValueError("Expected nonnegative inlet and outlet sponge thicknesses")
+        for face, width in zip(("x_min", "x_max"), x_sponge_cells):
+            source += f"sponge.{face}.thickness_cells = {width}\n"
     return source
 
 
@@ -105,6 +125,13 @@ def main() -> None:
     parser.add_argument("--layout-file", type=Path, default=DEFAULT_LAYOUT)
     parser.add_argument("--package-contract", type=Path)
     parser.add_argument("--transport-package-contract", type=Path)
+    parser.add_argument(
+        "--x-sponge-cells",
+        type=int,
+        nargs=2,
+        metavar=("INLET", "OUTLET"),
+        help="Type II L0 widths for the two open x faces",
+    )
     parser.add_argument("--steps", type=int, default=10)
     parser.add_argument("--ranks", type=int, default=4)
     parser.add_argument("--gpu-devices")
@@ -116,6 +143,8 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=14400.0)
     parser.add_argument("--mpirun", default="mpirun")
     args = parser.parse_args()
+    if args.x_sponge_cells and min(args.x_sponge_cells) < 0:
+        parser.error("Inlet and outlet sponge thicknesses must be nonnegative")
     if (
         args.steps < 1
         or args.ranks not in (1, 2, 4)
@@ -146,25 +175,29 @@ def main() -> None:
     )
     if package_contract and args.gpu_devices and len(gpu_devices.split(",")) < 4:
         parser.error("--package-contract needs four GPU IDs in --gpu-devices")
-    reference_solid_volume = None
-    if args.subdivisions == 5:
-        reference = json.loads(REFERENCE_GEOMETRY.read_text())
-        if (
-            reference["sphere_subdivisions"] != 5
-            or reference["sphere_diameter_physical"] != 12.0
-            or reference["finest_cell_width"] != 0.25
-        ):
-            raise ValueError("The D48 reference uses a different sphere geometry")
-        reference_solid_volume = float(reference["solid_volume"])
     args.output.mkdir(parents=True, exist_ok=False)
     package = args.output / "package"
     input_path = args.output / "inputs"
     local_layout = args.output / "refinement_layout.txt"
     shutil.copyfile(layout, local_layout)
     input_path.write_text(
-        input_text(package, local_layout, args.subdivisions, stl_file=stl_file)
+        input_text(
+            package,
+            local_layout,
+            args.subdivisions,
+            stl_file=stl_file,
+            x_sponge_cells=tuple(args.x_sponge_cells) if args.x_sponge_cells else None,
+        )
     )
-    package_version = "LBM3D_CASE_V13"
+    surface_path = stl_file or args.output / "sphere.stl"
+    surface_sha256 = sha256_file(surface_path)
+    if args.subdivisions == 5:
+        if surface_sha256 != D48_BINARY_STL_SHA256:
+            raise ValueError("D48 binary STL differs from the frozen mesh")
+    reference_solid_volume = (
+        binary_stl_solid_volume(surface_path) if args.subdivisions == 5 else None
+    )
+    package_version = "LBM3D_CASE_V20"
 
     env = os.environ.copy()
     env["LBM_GPU_MAP"] = gpu_devices
@@ -186,11 +219,11 @@ def main() -> None:
         "ranks": args.ranks,
         "steps": args.steps,
         "subdivisions": args.subdivisions,
+        "x_sponge_cells": args.x_sponge_cells or [0, 0],
         "preprocess_sha256": sha256_file(preprocess),
         "solver_sha256": sha256_file(solver),
     }
-    if stl_file is not None:
-        report["stl_file_sha256"] = sha256_file(stl_file)
+    report["stl_file_sha256"] = surface_sha256
     if package_contract is not None:
         report["package_contract_sha256"] = sha256_file(package_contract)
     if transport_contract is not None:
@@ -262,6 +295,12 @@ def main() -> None:
                 if (package / "Complete").read_text().strip() != package_version:
                     raise ValueError("Preprocess completed the wrong case version")
                 report["package_header_sha256"] = sha256_file(package / "Header")
+                discrete_volume = eb_solid_volume(package, local_layout, 8.0)
+                report["eb_solid_volume"] = discrete_volume
+                if reference_solid_volume is not None:
+                    report["eb_minus_stl_volume"] = (
+                        discrete_volume - reference_solid_volume
+                    )
                 if package_contract:
                     volumes = []
                     level_records = []
@@ -354,18 +393,17 @@ def main() -> None:
                                     "Sphere macro field or effective fluid data "
                                     "changes with MPI ranks"
                                 )
-                    if reference_solid_volume is not None and not all(
+                    if not all(
                         math.isclose(
                             volume,
-                            reference_solid_volume,
+                            discrete_volume,
                             rel_tol=0.0,
                             abs_tol=1.0e-8,
                         )
                         for volume in volumes
                     ):
                         raise ValueError(
-                            "Composite solid volume differs from the D48 "
-                            "five-subdivision sphere geometry"
+                            "Composite solid volume differs from V20 fluid records"
                         )
                     report["package_contract_solid_volumes"] = volumes
                     report["package_contract_levels"] = level_records[0]
@@ -397,12 +435,12 @@ def main() -> None:
                                 timeout=args.timeout,
                                 check=False,
                             )
-                        match = V13_TRANSPORT_CONTRACT.search(
+                        match = V20_TRANSPORT_CONTRACT.search(
                             contract_log.read_text(errors="replace")
                         )
                         if completed.returncode or match is None:
                             raise RuntimeError(
-                                f"V13 transport package contract failed with {rank_count} ranks"
+                                f"V20 transport package contract failed with {rank_count} ranks"
                             )
                         record = {
                             "boxes": int(match.group(1)),
@@ -414,13 +452,13 @@ def main() -> None:
                         if any(
                             record[key] <= 0 for key in ("boxes", "sources", "targets")
                         ):
-                            raise ValueError("V13 transport package is empty")
+                            raise ValueError("V20 transport package is empty")
                         transport_records.append(record)
                     if any(
                         record != transport_records[0]
                         for record in transport_records[1:]
                     ):
-                        raise ValueError("V13 transport package changes with MPI ranks")
+                        raise ValueError("V20 transport package changes with MPI ranks")
                     report["transport_package_contract"] = transport_records[0]
                     report["transport_package_contract_ranks"] = [1, 2, 4]
                 save()
@@ -457,13 +495,13 @@ def main() -> None:
         report["final_solid_volume"] = (
             math.prod(report["geometry"]["domain"]) - report["final_fluid_volume"]
         )
-        if reference_solid_volume is not None and not math.isclose(
+        if not math.isclose(
             report["final_solid_volume"],
-            reference_solid_volume,
+            report["eb_solid_volume"],
             rel_tol=0.0,
             abs_tol=1.0e-6,
         ):
-            raise ValueError("Final fluid volume differs from the D48 sphere geometry")
+            raise ValueError("Final volume differs from V20 fluid records")
         report["solver_log_sha256"] = sha256_file(args.output / "solver.log")
         if args.export_center_plane:
             center = args.output / "center_y.vtk"

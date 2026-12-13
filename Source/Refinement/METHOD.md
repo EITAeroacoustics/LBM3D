@@ -1,8 +1,8 @@
 # Fixed local refinement: numerical contract
 
 V10 and sparse Surfel case packages store fixed nested 2:1 regions and a separate
-four-component `InitialMacros_<level>` VisMF for each fine level. Each level is read with its current `DistributionMapping`; the
-package's saved mapping is used only when rank hardware signatures match.
+four-component `InitialMacros_<level>/Blocks.h5` field for each fine level. Each level is read with its current `DistributionMapping`.
+The package stores geometry and boxes independently of rank ownership.
 Each child region stays at least two parent-level cells inside its parent's
 valid region. V10 contains no Surfel; sparse Surfel packages place static Surfels and reflected
 transport records only on the finest level. There is no runtime regridding.
@@ -10,7 +10,11 @@ transport records only on the finest level. There is no runtime regridding.
 Sparse Surfel packages permit a fixed set of aligned boxes on each fine level. The
 coarsened child footprint, rather than its bounding box, defines which parent
 cells are covered. `CoarseFineBoundary` constructs a one-parent-cell shell on
-both the exterior and any interior coarse islands. Local device masks mark
+both the exterior and any interior coarse islands. AMReX `GetBndryCells`
+forms the union. `BoxArray::maxSize` bounds each slab by the maximum child
+block dimensions in parent cells. `MakeSimilarDM` assigns the shell near
+the parent snapshot donors. Refining the shell preserves its block order
+and mapping. Local device masks mark
 valid parent storage, uncovered parent donors, and valid fine cells separately;
 the distinction matters because an even AA outgoing slot may lie in a parent
 cell covered by the child while its donor remains uncovered. All fine boxes
@@ -80,8 +84,8 @@ The preprocessor writes per-box Surfel, fluid-cell and reflected-transport
 records under the finest level before publishing `Complete`. Distributed
 reads use the current mapping. Surfel support and AA target slots must remain
 inside the finest valid region; cross-level Surfel routing is not implemented.
-For x-open cases, older packages store sponge widths in L0 cells; V17 stores a
-sparse L0 strength field for open faces. Neither path applies sponge on fine
+For x-open cases, V17 and V20 store sparse L0 strengths on open faces and
+transverse mirrors with zero normal reference speed. No sponge acts on fine
 levels. The first refined patch stays at least one undamped L0 cell from each
 sponge region.
 
@@ -125,13 +129,43 @@ The virtual one-coarse-cell outer band does not collide at the fine time
 step; only the active fine patch collides. Coarse donor snapshots, fine
 outgoing staging, and incoming routes now use only this outer interface shell.
 Their storage grows with patch surface area; the active 19-component fine
-distribution still grows with patch volume. Directional one-component route
-buffers are allocated once per interface and reused each step. Independent
-direction buffers are produced before one GPU synchronization, then copied in
-their original direction order; AA storage values are unchanged.
+distribution still grows with patch volume. The first-step shell stores 19 components
+without ghosts. Both incoming phases and second-step outgoing values reuse
+one other shell array. Neither array grows with the fine patch volume.
 
-The shell owner is chosen from the ranks that supply its coarse and fine
-19-component snapshots. For each shell box, the plan counts source valid
+### Fine interface exchange
+
+For each non-rest direction q, let A be a valid fine source, B = A + e_q
+a virtual cell outside fine coverage, and C = B + e_q. The plans enumerate
+intersections of shifted fine boxes with the disjoint shell. Each rank
+examines its own fine boxes and fine boxes within two cells of a local shell
+box. Global box order, direction order and x-fast traversal agree at both
+endpoints. Each link moves one encoded population in each of four phases.
+
+| Phase | Read | Write |
+| --- | --- | --- |
+| First outgoing | A, opposite(q) in A's FAB | C, q on the shell owning C, or B, q on the shell owning B if C is fine |
+| Half incoming | Interpolated at B in direction opposite(q) | B, q in A's FAB ghost |
+| Full incoming | Interpolated from C towards A, or the saved population crossing a gap from C | A, opposite(q) in A's valid FAB |
+| Second outgoing | B, q in A's FAB ghost | B, q on the shell owning B |
+
+When C is exterior, the predecessor of the snapshot slot is exterior.
+For a reentry slot its predecessor is fine. These cases are disjoint,
+even on concave boundaries. Full incoming uses the reverse link's saved
+population for reentry. Writing the valid full incoming slots before reading
+second outgoing ghosts lets the two phases share a buffer. Neither phase
+touches the other's fine slots. Restriction reads the first or second
+outgoing value at the target subvolume in its physical direction.
+
+Each phase groups directions by the actual peer. The sender and receiver
+use matching segments bounded by the MPI integer count limit. Only remote
+populations pass through pinned host memory. Local links copy on the GPU.
+All ranks advance the MPI tag sequence, including those with no links.
+The phase waits for its requests and current CUDA stream before reusing
+buffers. See the [M4 regression and timings](../../Benchmarks/Refinement/m4_20261213.md).
+
+The shell owner still uses a geometric estimate of coarse and fine locality.
+For each shell box, the plan counts source valid
 cells inside the two-cell snapshot reach and selects the rank with the most
 cells. A tie keeps the initial AMReX owner when it is among the maxima;
 otherwise the lowest-rank maximum wins. This uses the actual level
@@ -141,22 +175,24 @@ existing `BoxArray` objects instead of rebuilding them for each box.
 The owner choice is local to each shell box; it does not limit shell work or
 memory per rank, so performance must be checked for each new layout.
 
-On a coarse step that completes in even AA storage, all 19 restricted
-directions target the same unshifted shell layout. One GPU kernel evaluates
-each direction in its original order for every shell cell, then copies the
-19-component shell to the coarse level once. Odd AA restriction copies the
-same 19-component shell once to the parent owners, including one ghost cell
-for direction shifts. Each parent owner then writes its shifted reverse AA
-slots on GPU and refreshes the coarse-level halo.
+All eight initial sources of a restriction at T for direction q have the
+same coarse index T-e_q. Compute the limited slopes only on the first
+coarse read, then reuse them for that direction. Keep the FP64 child order
+even when some subvolumes read a first or second fine outgoing population.
+An unshifted AA destination uses one AMReX ParallelCopy of the 19-component
+shell. For shifted AA storage, intersect the shell with parent boxes translated
+by e_q. Send each result to the owner of T-e_q and write its opposite slot
+directly. Refresh the parent halo after all writes.
 
-The coarse shell has two ghost cells. During the half step, each coarse donor
-lies in its shell box, so the current one-neighbor gradient and AA slot shift
-reach at most two cells beyond that box. During the full step, the donor can
-be one coarse cell from the routing shell box, in the direction opposite `q`;
-the AA shift cancels that offset before the one-neighbor gradient is read.
-During Coalesce, donor `s=target-q` is at most one cell from the shell target,
-and its gradient reaches at most two. A three-point one-sided stencil can
-reach a third ghost cell and requires a larger snapshot or a new route.
+For a shell box B, snapshot storage component s only inside the bounding
+box of B and B+e_s grown by one. For physical direction q, interpolation
+and restriction use coarse indices offset by either zero or -e_q per axis.
+When s=q the read shifts by e_q. When s=opposite[q] it stays at the donor.
+Both cases lie in the same component-specific box including mixed diagonal
+offsets. One extra cell accounts for axial slope reads. The shell retains
+two allocated ghost cells, but positions outside these bounds are never
+read. The AMReX box intersections use only valid parent cells. Coarse and
+fine phases share one set of device and pinned host buffers.
 
 The [refinement validation record](../../Benchmarks/Refinement/README.md)
 covers the directional volume ledger, face/edge/corner perturbations at all

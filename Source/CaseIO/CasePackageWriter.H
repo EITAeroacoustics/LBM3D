@@ -18,9 +18,9 @@
 
 namespace lbm3d {
 
-// Write four FP64 macro components (rho, ux, uy, uz) in VisMF after validating
-// the complete field. Grid boxes are fixed; MPI ownership is chosen at read
-// time for the solver's current resources.
+// Write four FP64 macro components (rho, ux, uy, uz) in parallel HDF5 after
+// validating the complete field. Grid boxes are fixed; MPI ownership is chosen
+// at read time for the solver's current resources.
 void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::MultiFab const& macro_field,
                       BoundaryConditions const& boundary,
@@ -38,6 +38,13 @@ using RefinedTransportWrite = std::function<void(
     int, std::string const&, amrex::Geometry const&, amrex::BoxArray const&,
     amrex::DistributionMapping const&)>;
 
+void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
+                         amrex::BoxArray const& coarse_boxes,
+                         std::vector<RefinedLevelInput> const& refined_levels,
+                         BoundaryConditions const& boundary,
+                         BodyForce const& uniform_body_force,
+                         bool sparse_layout, SpongeDefinition const& sponge);
+
 void WriteRefinedCasePackage(
     std::string const& directory, amrex::Geometry const& coarse_geometry,
     amrex::BoxArray const& coarse_boxes,
@@ -48,7 +55,8 @@ void WriteRefinedCasePackage(
     amrex::IntVect const& max_grid_size,
     RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
     RefinedTransportWrite const& write_transport = {},
-    unsigned surfel_write_threads = 1, SpongeDefinition const& sponge = {});
+    unsigned surfel_write_threads = 1, SpongeDefinition const& sponge = {},
+    int eb_subdivisions = 0);
 
 } // namespace lbm3d
 

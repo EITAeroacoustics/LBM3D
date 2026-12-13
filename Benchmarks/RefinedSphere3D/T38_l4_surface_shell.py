@@ -6,10 +6,23 @@ import argparse
 import hashlib
 import json
 import math
+import struct
 from pathlib import Path
 
+from block_archive import blocks  # noqa: E402
+from sphere_test_common import eb_bounds_index, eb_sponge_faces
+
 from T33_sparse_sphere import input_text
-from generate_wake_layouts import Box, intersection
+from sphere_layout_reference import (
+    Box,
+    check_layout,
+    covered_blocks,
+    fill_parent_guard,
+    level_counts,
+    merge_blocks,
+    read_layout,
+    write_layout,
+)
 
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +34,8 @@ FROZEN_LAYOUT_SHA256 = (
 CENTER = (96.0, 96.0, 96.0)
 RADIUS = 6.0
 FINE_WIDTH = 0.125
+# Fixed D96 support case, with a physical width of 2D at each x boundary.
+X_SPONGE_CELLS = (12, 12)
 GUARD_CELLS = 2
 ANALYTIC_BLOCK_EDGE = 4
 # Match Source/Model/D3Q19.H for direct targets and predecessors.
@@ -47,33 +62,8 @@ D3Q19_DIRECTIONS = (
 )
 
 
-def read_layout(path: Path, expected_levels: int = 4) -> list[list[Box]]:
-    lines = path.read_text().splitlines()
-    if lines[0] != "LBM3D_REFINEMENT_LAYOUT_V1":
-        raise ValueError("Unknown refinement layout format")
-    levels, count = map(int, lines[1].split())
-    if levels != expected_levels or len(lines) != count + 2:
-        raise ValueError(f"Expected a complete {expected_levels}-level layout")
-    boxes: list[list[Box]] = [[] for _ in range(levels)]
-    for line in lines[2:]:
-        level, *limits = map(int, line.split())
-        if not 0 <= level < levels or len(limits) != 6:
-            raise ValueError("Invalid refinement box")
-        box = tuple(limits)
-        if any(box[axis] >= box[axis + 3] for axis in range(3)):
-            raise ValueError("Empty refinement box")
-        boxes[level].append(box)
-    return boxes
-
-
 def occupied(boxes: list[Box]) -> set[tuple[int, int, int]]:
-    return {
-        (i, j, k)
-        for x0, y0, z0, x1, y1, z1 in boxes
-        for k in range(z0, z1)
-        for j in range(y0, y1)
-        for i in range(x0, x1)
-    }
+    return covered_blocks(boxes, 1)
 
 
 def check_source_inputs(package: Path) -> tuple[dict[str, str], str]:
@@ -100,8 +90,8 @@ def check_source_inputs(package: Path) -> tuple[dict[str, str], str]:
         "sphere.center_z": "96",
         "sphere.ux": "0.1",
         "sphere.inlet_outlet": "1",
-        "sponge.x_min.thickness_cells": "12",
-        "sponge.x_max.thickness_cells": "12",
+        "sponge.x_min.thickness_cells": str(X_SPONGE_CELLS[0]),
+        "sponge.x_max.thickness_cells": str(X_SPONGE_CELLS[1]),
         "sphere.wake_perturbation_amplitude": "0.01",
     }
     if any(inputs.get(key) != value for key, value in expected_inputs.items()):
@@ -112,75 +102,45 @@ def check_source_inputs(package: Path) -> tuple[dict[str, str], str]:
 
 
 def check_support_case(package: Path) -> dict[str, str]:
-    if not (package / "Complete").is_file():
-        raise ValueError("Exact support requires a complete V17 package")
+    if (
+        not (package / "Complete").is_file()
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V20"
+    ):
+        raise ValueError("Exact support requires a complete V20 package")
     inputs, input_hash = check_source_inputs(package)
     header_path = package / "Header"
     header = header_path.read_text().splitlines()
     if (
-        len(header) < 10
-        or header[:2] != ["LBM3D_CASE_V17", "dimensionless"]
+        len(header) < 11
+        or eb_bounds_index(header) != 10
+        or eb_sponge_faces(header, (package.parent / "inputs").read_text())
+        != {
+            face: {"thickness_cells": width, "maximum_strength": 0.15}
+            for face, width in zip(("x_min", "x_max"), X_SPONGE_CELLS)
+        }
+        or header[:2] != ["LBM3D_CASE_V20", "dimensionless"]
         or list(map(int, header[2].split())) != [2, 3, 0, 0, 0, 0]
         or list(map(float, header[3].split())) != [0.0, 0.0, 0.0]
         or list(map(float, header[4].split())) != [1.0, 0.1, 0.0, 0.0, 1.0]
         or list(map(int, header[5].split())) != [0, 0]
-        or list(map(int, header[6].split())) != [1, 2]
-        or list(map(float, header[9].split())) != [0.0, 384.0, 0.0, 192.0, 0.0, 192.0]
+        or list(map(int, header[7].split())) != [1, 2]
+        or list(map(float, header[eb_bounds_index(header)].split()))
+        != [0.0, 384.0, 0.0, 192.0, 0.0, 192.0]
         or header[-2:] != ["4", "1"]
     ):
-        raise ValueError("Support package Header is not the five-level V17 sphere case")
+        raise ValueError("Support package Header is not the five-level V20 sphere case")
     levels = read_layout(Path(inputs["refinement.layout_file"]).resolve(strict=True), 5)
     for level, boxes in enumerate(levels):
         exact_surfel_paths(package, level, len(boxes))
-    exact_box_paths(
-        package / "ReflectedTransport" / "Level_4", len(levels[4]), "L4 transport"
-    )
+    exact_box_paths(package / "EB2", len(levels[4]), "L4 transport")
     return {
         "support_header_sha256": hashlib.sha256(header_path.read_bytes()).hexdigest(),
         "support_inputs_sha256": input_hash,
     }
 
 
-def check_surfel_snapshot(package: Path, base_layout: Path) -> dict[str, str | int]:
-    if (package / "Complete").exists() or (package / "Header").exists():
-        raise ValueError("Surfel snapshot mode requires an incomplete package")
-    inputs, input_hash = check_source_inputs(package)
-    source_layout = Path(inputs["refinement.layout_file"]).resolve(strict=True)
-    source_layout_hash = hashlib.sha256(source_layout.read_bytes()).hexdigest()
-    manifest_path = package.parent / "manifest.json"
-    manifest = json.loads(manifest_path.read_text())
-    failure_log = package.parent / "preprocess.log"
-    if "Direct transport source=" not in failure_log.read_text():
-        raise ValueError("Surfel snapshot lacks the recorded transport failure")
-    # The input paths were rewritten for the remote package; its generated
-    # manifest still carries the pre-transfer input hash.
-    if (
-        source_layout_hash != manifest["layout_sha256"]
-        or hashlib.sha256(base_layout.read_bytes()).hexdigest()
-        != manifest["base_layout_sha256"]
-    ):
-        raise ValueError("Surfel snapshot layout differs from its manifest")
-    levels = read_layout(source_layout, expected_levels=5)
-    if [len(boxes) for boxes in levels] != manifest["level_boxes"]:
-        raise ValueError("Surfel snapshot box counts differ from its layout")
-    for level, boxes in enumerate(levels):
-        exact_surfel_paths(package, level, len(boxes))
-    return {
-        "support_source_status": "incomplete_package_after_surfel_barrier",
-        "support_inputs_sha256": input_hash,
-        "support_layout_sha256": source_layout_hash,
-        "support_manifest_sha256": hashlib.sha256(
-            manifest_path.read_bytes()
-        ).hexdigest(),
-        "support_failure_log_sha256": hashlib.sha256(
-            failure_log.read_bytes()
-        ).hexdigest(),
-        "support_surfel_boxes": len(levels[4]),
-    }
-
-
 def exact_box_paths(directory: Path, box_count: int, label: str) -> list[Path]:
-    paths = sorted(directory.glob("Box_*"))
+    paths = blocks(directory)
     if {path.name for path in paths} != {
         f"Box_{box_id}" for box_id in range(box_count)
     }:
@@ -221,119 +181,151 @@ def source_blocks(source_band: float, block_edge: int) -> set[tuple[int, int, in
     return blocks
 
 
+def add_eb_support(
+    path: Path,
+    level: int,
+    width: float,
+    subdivisions: int,
+    valid: set,
+    guards: set,
+    cuts: set,
+    records: dict,
+) -> None:
+    """Offline support audit of one V20 block. See CaseIO/EbBlockCodec.H."""
+    data = memoryview(path.read_bytes())
+    position = 0
+
+    def read(fmt: str) -> tuple:
+        nonlocal position
+        try:
+            values = struct.unpack_from("=" + fmt, data, position)
+        except struct.error as exc:
+            raise ValueError(f"Truncated EB2 block {path}") from exc
+        position += struct.calcsize("=" + fmt)
+        return values
+
+    if read("Q3i") != (
+        0x4542325F56323001,
+        level,
+        subdivisions,
+        int(path.name.removeprefix("Box_")),
+    ):
+        raise ValueError(f"Wrong V20 EB2 block identity in {path}")
+    bounds = [read("2i2d") for _ in range(3)]
+    if any(lo > hi or dx != width for lo, hi, _, dx in bounds):
+        raise ValueError(f"Invalid EB2 block geometry in {path}")
+
+    def check_local(cell: tuple) -> None:
+        if any(not axis[0] <= x <= axis[1] for x, axis in zip(cell, bounds)):
+            raise ValueError(f"Nonlocal EB2 cell in {path}")
+
+    for _ in range(read("Q")[0]):
+        cell = read("3i200x")
+        check_local(cell)
+        if cell in cuts:
+            raise ValueError(f"Duplicate EB2 boundary in {path}")
+        cuts.add(cell)
+    sources = set()
+    for _ in range(read("Q")[0]):
+        cell = read("3i32x")
+        check_local(cell)
+        if cell in sources:
+            raise ValueError(f"Duplicate EB2 source in {path}")
+        sources.add(cell)
+        guards.add(cell)
+        valid.add(cell)
+        active = False
+        for direction in D3Q19_DIRECTIONS[1:]:
+            (count,) = read("Q")
+            if not count:
+                continue
+            if count > 27 * (subdivisions + 1):
+                raise ValueError(f"Invalid EB2 route count in {path}")
+            active = True
+            records["sources"] += 1
+            valid.add(tuple(x + e for x, e in zip(cell, direction)))
+            read("80x")  # impulse support and six second moments
+            for _ in range(count):
+                route = read("5i96x")
+                target, outgoing, reflections = route[:3], route[3], route[4]
+                if not (1 <= outgoing < 19 and 0 <= reflections <= subdivisions):
+                    raise ValueError(f"Invalid EB2 direction in {path}")
+                velocity = D3Q19_DIRECTIONS[outgoing]
+                if velocity != tuple((-1) ** reflections * e for e in direction):
+                    raise ValueError(f"Invalid EB2 reflection parity in {path}")
+                valid.add(target)
+                valid.add(tuple(x - e for x, e in zip(target, velocity)))
+                records["targets"] += 1
+        if not active:
+            raise ValueError(f"Empty EB2 source in {path}")
+    for _ in range(read("Q")[0]):
+        gradient = read("3i24xQ")
+        if gradient[:3] not in sources or gradient[3] > 124:
+            raise ValueError(f"Invalid EB2 gradient in {path}")
+        sources.remove(gradient[:3])
+        records["gradients"] += 1
+        records["neighbors"] += gradient[3]
+        for _ in range(gradient[3]):
+            valid.add(read("3i24x"))
+    if sources or position + 8 != len(data):
+        raise ValueError(f"Incomplete EB2 gradients or trailing data in {path}")
+    digest = 14695981039346656037
+    for byte in data[:position]:
+        digest = ((digest ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    if read("Q") != (digest,):
+        raise ValueError(f"Wrong EB2 checksum in {path}")
+
+
 def support_cells(
-    package: Path,
-    include_transport: bool = True,
-    finest_level: int = 4,
-    fine_width: float = FINE_WIDTH,
-) -> tuple[
-    set[tuple[int, int, int]],
-    set[tuple[int, int, int]],
-    set[tuple[int, int, int]],
-    dict[str, int],
-]:
-    """Read actual V13 transport, gradient, and cut-Surfel supports."""
-    transport = (
-        sorted((package / "ReflectedTransport" / f"Level_{finest_level}").glob("Box_*"))
-        if include_transport
-        else []
-    )
-    surfels = sorted((package / f"Level{finest_level}" / "Surfels").glob("Box_*"))
-    if (include_transport and not transport) or not surfels:
-        raise ValueError(f"The package lacks the required L{finest_level} records")
-    valid_cells: set[tuple[int, int, int]] = set()
-    guard_centers: set[tuple[int, int, int]] = set()
-    cut_fluid_cells: set[tuple[int, int, int]] = set()
-    records = {
-        "sources": 0,
-        "targets": 0,
-        "gradients": 0,
-        "neighbors": 0,
-        "cut_fluid_cells": 0,
-        "surfels": 0,
-    }
-    for path in transport:
+    package: Path, finest_level: int = 4, fine_width: float = FINE_WIDTH
+) -> tuple[set, set, set, dict[str, int]]:
+    """Return required AA slots, grow-by-two centers, cut cells and counts."""
+    header = (package / "Header").read_text().splitlines()
+    eb_bounds_index(header)
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20" or header[
+        -2:
+    ] != [str(finest_level), "1"]:
+        raise ValueError("Expected a complete V20 support package")
+    subdivisions = int(header[6].split()[2])
+    fluid = blocks(package / f"Level{finest_level}" / "Surfels")
+    if not fluid:
+        raise ValueError("Missing finest fluid records")
+    paths = exact_box_paths(package / "EB2", len(fluid), f"L{finest_level} transport")
+    valid, guards, cuts = set(), set(), set()
+    records = dict.fromkeys(("sources", "targets", "gradients", "neighbors"), 0)
+    for path in paths:
+        add_eb_support(
+            path, finest_level, fine_width, subdivisions, valid, guards, cuts, records
+        )
+    fluid_cuts = set()
+    for path in fluid:
         with path.open() as stream:
-            header = stream.readline().split()
+            fields = stream.readline().split()
             if (
-                header[:3]
-                != ["LBM3D_REFLECTED_TRANSPORT_V1", "dimensionless", str(finest_level)]
-                or list(map(float, header[10:13])) != [fine_width] * 3
-                or int(header[3]) != int(path.name.removeprefix("Box_"))
+                len(fields) != 4
+                or fields[:2] != ["LBM3D_EB2_FLUID_V20", path.name.removeprefix("Box_")]
+                or fields[3] != "0"
             ):
-                raise ValueError(
-                    f"Unexpected L{finest_level} transport header in {path}"
-                )
-            expected_sources, expected_gradients = map(int, header[-2:])
-            sources = 0
-            gradients = 0
-            targets = 0
-            neighbors = 0
-            expected_targets = 0
-            expected_neighbors = 0
-            for line in stream:
-                values = line.split()
-                tag = values[0]
-                cell = tuple(map(int, values[1:4]))
-                if tag == "S":
-                    records["sources"] += 1
-                    sources += 1
-                    expected_targets += int(values[-1])
-                    direction = D3Q19_DIRECTIONS[int(values[4])]
-                    valid_cells.add(cell)
-                    guard_centers.add(cell)
-                    valid_cells.add(tuple(cell[d] + direction[d] for d in range(3)))
-                elif tag == "T":
-                    records["targets"] += 1
-                    targets += 1
-                    direction = D3Q19_DIRECTIONS[int(values[4])]
-                    valid_cells.add(cell)
-                    valid_cells.add(tuple(cell[d] - direction[d] for d in range(3)))
-                elif tag == "G":
-                    records["gradients"] += 1
-                    gradients += 1
-                    expected_neighbors += int(values[-1])
-                    valid_cells.add(cell)
-                elif tag == "N":
-                    records["neighbors"] += 1
-                    neighbors += 1
-                    valid_cells.add(cell)
-                else:
-                    raise ValueError(f"Unexpected transport record {tag} in {path}")
-        if (
-            sources != expected_sources
-            or gradients != expected_gradients
-            or targets != expected_targets
-            or neighbors != expected_neighbors
-        ):
-            raise ValueError(f"Incomplete transport records in {path}")
-    full_cell_volume = fine_width**3
-    for path in surfels:
-        with path.open() as stream:
-            header = stream.readline().split()
-            if header[0] != "LBM3D_SURFELS_V2" or int(header[1]) != int(
-                path.name.removeprefix("Box_")
-            ):
-                raise ValueError(f"Unexpected Surfel header in {path}")
-            fluid_count, direction_count = map(int, header[-2:])
-            for _ in range(fluid_count):
-                values = stream.readline().split()
-                volume = float(values[3])
-                if 0.0 < volume < full_cell_volume:
-                    records["cut_fluid_cells"] += 1
-                    cell = tuple(map(int, values[:3]))
-                    valid_cells.add(cell)
-                    guard_centers.add(cell)
-                    cut_fluid_cells.add(cell)
-            for _ in range(direction_count):
-                values = stream.readline().split()
-                guard_centers.add(tuple(map(int, values[1:4])))
-                records["surfels"] += 1
-                for _ in range(int(values[-1])):
-                    guard_centers.add(tuple(map(int, stream.readline().split()[:3])))
-    records["distinct_valid_cells"] = len(valid_cells)
-    records["distinct_guard_centers"] = len(guard_centers)
-    return valid_cells, guard_centers, cut_fluid_cells, records
+                raise ValueError(f"Invalid V20 fluid header in {path}")
+            for _ in range(int(fields[2])):
+                row = stream.readline().split()
+                if len(row) != 7 or not 0 <= float(row[3]) <= fine_width**3:
+                    raise ValueError(f"Invalid V20 fluid cell in {path}")
+                if float(row[3]) > 0:
+                    fluid_cuts.add(tuple(map(int, row[:3])))
+            if stream.read().strip():
+                raise ValueError(f"Extra V20 fluid records in {path}")
+    if cuts != fluid_cuts:
+        raise ValueError("EB2 boundary and fluid records disagree")
+    valid.update(cuts)
+    guards.update(cuts)
+    records.update(
+        cut_fluid_cells=len(cuts),
+        surfels=len(cuts),
+        distinct_valid_cells=len(valid),
+        distinct_guard_centers=len(guards),
+    )
+    return valid, guards, cuts, records
 
 
 def effective_lower_level_cuts(
@@ -348,7 +340,7 @@ def effective_lower_level_cuts(
         for path in paths:
             with path.open() as stream:
                 header = stream.readline().split()
-                if header[0] != "LBM3D_SURFELS_V2" or int(header[1]) != int(
+                if header[0] != "LBM3D_EB2_FLUID_V20" or int(header[1]) != int(
                     path.name.removeprefix("Box_")
                 ):
                     raise ValueError(f"Unexpected Surfel header in {path}")
@@ -442,60 +434,6 @@ def sampled_ray_thickness(
     }
 
 
-def merge_blocks(
-    blocks: set[tuple[int, int, int]], edge: int, max_blocks: int
-) -> list[Box]:
-    remaining = blocks.copy()
-    merged = []
-    for x, y, z in sorted(blocks, key=lambda value: (value[2], value[1], value[0])):
-        if (x, y, z) not in remaining:
-            continue
-        x1 = x + 1
-        while x1 < x + max_blocks and (x1, y, z) in remaining:
-            x1 += 1
-        y1 = y + 1
-        while y1 < y + max_blocks and all(
-            (i, y1, z) in remaining for i in range(x, x1)
-        ):
-            y1 += 1
-        z1 = z + 1
-        while z1 < z + max_blocks and all(
-            (i, j, z1) in remaining for i in range(x, x1) for j in range(y, y1)
-        ):
-            z1 += 1
-        for k in range(z, z1):
-            for j in range(y, y1):
-                for i in range(x, x1):
-                    remaining.remove((i, j, k))
-        merged.append((edge * x, edge * y, edge * z, edge * x1, edge * y1, edge * z1))
-    return merged
-
-
-def parent_guard(boxes: list[Box]) -> set[tuple[int, int, int]]:
-    return {
-        (i, j, k)
-        for x0, y0, z0, x1, y1, z1 in boxes
-        for k in range(z0 // 2 - 2, z1 // 2 + 2)
-        for j in range(y0 // 2 - 2, y1 // 2 + 2)
-        for i in range(x0 // 2 - 2, x1 // 2 + 2)
-    }
-
-
-def fill_parent_guard(levels: list[list[Box]], child_level: int) -> int:
-    parent_level = child_level - 1
-    existing = occupied(levels[parent_level])
-    missing = parent_guard(levels[child_level]) - existing
-    if not missing:
-        return 0
-    blocks = {tuple(value // 2 for value in cell) for cell in missing}
-    added = merge_blocks(blocks, 2, 8)
-    for box in added:
-        if any(intersection(box, old) for old in levels[parent_level]):
-            raise ValueError("Parent extension overlaps an existing box")
-    levels[parent_level].extend(added)
-    return sum((b[3] - b[0]) * (b[4] - b[1]) * (b[5] - b[2]) for b in added)
-
-
 def validate(
     levels: list[list[Box]],
     required_blocks: set[tuple[int, int, int]],
@@ -504,23 +442,8 @@ def validate(
 ) -> None:
     if len(levels) != 5:
         raise ValueError("Expected L0 through L4")
-    for level, boxes in enumerate(levels):
-        if not boxes:
-            raise ValueError(f"L{level} has no boxes")
-        for index, box in enumerate(boxes):
-            if level and any(edge % 2 for edge in box):
-                raise ValueError(f"L{level} box is not parent aligned")
-            if any(intersection(box, other) for other in boxes[index + 1 :]):
-                raise ValueError(f"L{level} boxes overlap")
-        if level and parent_guard(boxes) - occupied(levels[level - 1]):
-            raise ValueError(f"L{level} lacks the two-parent-cell guard")
-    l4_blocks = {
-        (i, j, k)
-        for box in levels[4]
-        for k in range(box[2] // block_edge, box[5] // block_edge)
-        for j in range(box[1] // block_edge, box[4] // block_edge)
-        for i in range(box[0] // block_edge, box[3] // block_edge)
-    }
+    check_layout(levels, block_edge)
+    l4_blocks = covered_blocks(levels[4], block_edge)
     if not required_blocks <= l4_blocks:
         raise ValueError("L4 does not cover the guarded sphere support")
     if cut_fluid_cells:
@@ -537,17 +460,10 @@ def validate(
                             raise ValueError("L4 lacks a cut-fluid grow2 guard")
 
 
-def write_layout(path: Path, levels: list[list[Box]]) -> None:
-    lines = ["LBM3D_REFINEMENT_LAYOUT_V1", f"5 {sum(map(len, levels))}"]
-    for level, boxes in enumerate(levels):
-        lines.extend(f"{level} {' '.join(map(str, box))}" for box in boxes)
-    path.write_text("\n".join(lines) + "\n")
-
-
 def center_plane_vtk(path: Path, levels: list[list[Box]]) -> dict[int, int]:
     # Show only the L3/L4 neighbourhood; the solver writes the final flow VTK.
     sample_y = CENTER[1] + 0.5 * FINE_WIDTH
-    child_footprint = {(i // 2, j // 2, k // 2) for i, j, k in occupied(levels[4])}
+    child_footprint = covered_blocks(levels[4], 2)
     cells = []
     for level in (3, 4):
         width = 2 if level == 3 else 1
@@ -595,13 +511,11 @@ def main() -> None:
     parser.add_argument("--support-band", type=float, default=0.375)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--support-package", type=Path)
-    source.add_argument("--surfel-snapshot", type=Path)
     source.add_argument("--frozen-layout", action="store_true")
     parser.add_argument("--block-edge", type=int, choices=(2, 4))
     args = parser.parse_args()
     if (
         args.support_package is None
-        and args.surfel_snapshot is None
         and not args.frozen_layout
         and not 0.125 <= args.support_band <= 0.5
     ):
@@ -614,13 +528,10 @@ def main() -> None:
         parser.error("The frozen layout uses the default base, band and block edge 4")
     base = args.base_layout.resolve(strict=True)
     levels = read_layout(base)
-    original_counts = [
-        sum(math.prod(box[axis + 3] - box[axis] for axis in range(3)) for box in boxes)
-        for boxes in levels
-    ]
+    original_counts = level_counts(levels)
     support_report = {}
     cut_fluid_cells = None
-    from_records = args.support_package is not None or args.surfel_snapshot is not None
+    from_records = args.support_package is not None
     block_edge = args.block_edge or (
         4 if args.frozen_layout else 2 if from_records else ANALYTIC_BLOCK_EDGE
     )
@@ -644,16 +555,14 @@ def main() -> None:
             "support_guard_cells": GUARD_CELLS,
         }
     else:
-        package = (args.support_package or args.surfel_snapshot).resolve(strict=True)
-        provenance = (
-            check_support_case(package)
-            if args.support_package is not None
-            else check_surfel_snapshot(package, base)
-        )
-        valid_cells, guard_centers, cut_fluid_cells, records = support_cells(
-            package, include_transport=args.support_package is not None
-        )
-        lower_cuts = effective_lower_level_cuts(package, levels)
+        package = args.support_package.resolve(strict=True)
+        provenance = check_support_case(package)
+        valid_cells, guard_centers, cut_fluid_cells, records = support_cells(package)
+        # The source package already contains parent guard extensions. The
+        # target base still has only L0–L3 and may have different box counts.
+        source_inputs, _ = check_source_inputs(package)
+        source_levels = read_layout(Path(source_inputs["refinement.layout_file"]), 5)
+        lower_cuts = effective_lower_level_cuts(package, source_levels)
         if not cut_fluid_cells:
             raise ValueError("L4 has no positive cut-fluid cells")
         required, blocks = buffered_blocks(
@@ -674,13 +583,7 @@ def main() -> None:
         }
     max_box_edge = 32 if from_records or args.frozen_layout else 16
     if args.frozen_layout:
-        counts = [
-            sum(
-                math.prod(box[axis + 3] - box[axis] for axis in range(3))
-                for box in boxes
-            )
-            for boxes in levels
-        ]
+        counts = level_counts(levels)
         added = {
             f"L{level}": counts[level] - original_counts[level] for level in range(4)
         }
@@ -690,10 +593,7 @@ def main() -> None:
         for child_level in (4, 3, 2, 1):
             added[f"L{child_level - 1}"] = fill_parent_guard(levels, child_level)
     validate(levels, blocks, block_edge, cut_fluid_cells)
-    counts = [
-        sum(math.prod(box[axis + 3] - box[axis] for axis in range(3)) for box in boxes)
-        for boxes in levels
-    ]
+    counts = level_counts(levels)
     l4_cells = occupied(levels[4])
     thickness = sampled_ray_thickness(l4_cells)
     if args.frozen_layout and (
@@ -714,7 +614,7 @@ def main() -> None:
     plane_counts = center_plane_vtk(plane, levels)
     inputs.write_text(
         input_text(
-            output / "package", layout, 5, level_count=5
+            output / "package", layout, 5, level_count=5, x_sponge_cells=X_SPONGE_CELLS
         )
     )
     report = {
@@ -727,6 +627,7 @@ def main() -> None:
         "sphere_center": CENTER,
         "sphere_radius": RADIUS,
         "l4_cell_width": FINE_WIDTH,
+        "x_sponge_cells": X_SPONGE_CELLS,
         "l4_diameter_cells": 2 * RADIUS / FINE_WIDTH,
         **support_report,
         "l4_block_edge": block_edge,

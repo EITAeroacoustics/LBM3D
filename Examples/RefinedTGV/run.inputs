@@ -1,0 +1,6 @@
+package.directory = package
+fluid.kinematic_viscosity = 0.02
+run.max_steps = 2
+plane.output_file = center.xdmf
+plane.axis = z
+plane.position = 16

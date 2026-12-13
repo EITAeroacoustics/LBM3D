@@ -1,4 +1,4 @@
-"""Derive a compact sphere shell from a completed V13 support package.
+"""Derive a compact sphere shell from a completed V20 support package.
 
 The new layout and VTK are static candidates. A new package and numerical
 checks are required before the layout can be used for a physical run.
@@ -9,38 +9,40 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import math
 from pathlib import Path
+
+from sphere_test_common import eb_bounds_index
 
 from T38_l4_surface_shell import (
     exact_box_paths,
     exact_surfel_paths,
-    fill_parent_guard,
-    merge_blocks,
     occupied,
-    read_layout,
     sampled_ray_thickness,
     support_cells,
     validate as validate_l4,
-    write_layout as write_layout_l4,
 )
 from T38_l4_surface_shell import center_plane_vtk as center_plane_l4
 from T41_l5_package_support import (
     COVERAGE_MODES,
     check_layout as check_l5_layout,
     contract_required_blocks,
-    covered_blocks,
     required_blocks,
-    surfel_contract_centers,
 )
 from T42_l5_surface_shell import (
     center_plane_vtk as center_plane_l5,
     interior_fraction,
     ray_thickness,
     validate as validate_l5,
-    write_layout as write_layout_l5,
 )
-from generate_wake_layouts import Box
+from sphere_layout_reference import (
+    Box,
+    covered_blocks,
+    fill_parent_guard,
+    level_counts,
+    merge_blocks,
+    read_layout,
+    write_layout,
+)
 
 
 BLOCK_EDGE = 4
@@ -114,26 +116,13 @@ def support_blocks(
     return blocks
 
 
-def level_counts(levels: list[list[Box]]) -> list[int]:
-    return [
-        sum(math.prod(box[d + 3] - box[d] for d in range(3)) for box in boxes)
-        for boxes in levels
-    ]
-
-
 def retile_level(boxes: list[Box], max_box_edge: int) -> list[Box]:
     """Merge neighboring boxes without changing the level's covered cells."""
     coordinates = (value for box in boxes for value in box)
     if any(value % 2 for value in coordinates):
         raise ValueError("Parent level boxes must be aligned to two cells")
     edge = 4 if all(value % 4 == 0 for box in boxes for value in box) else 2
-    blocks = {
-        (i, j, k)
-        for x0, y0, z0, x1, y1, z1 in boxes
-        for k in range(z0 // edge, z1 // edge)
-        for j in range(y0 // edge, y1 // edge)
-        for i in range(x0 // edge, x1 // edge)
-    }
+    blocks = covered_blocks(boxes, edge)
     return merge_blocks(blocks, edge, max_box_edge // edge)
 
 
@@ -150,13 +139,14 @@ def check_reviewed_physics(values: dict[str, str], header: list[str]) -> None:
     ):
         raise ValueError("Support source is not the reviewed D96 Re=250 sphere case")
     if (
-        len(header) < 10
+        len(header) < 11
+        or eb_bounds_index(header) != 10
         or tuple(map(int, header[2].split())) != (2, 3, 0, 0, 0, 0)
         or tuple(map(float, header[3].split())) != (0.0, 0.0, 0.0)
         or tuple(map(float, header[4].split())) != (1.0, *velocity, 1.0)
         or tuple(map(int, header[5].split())) != (0, 0)
-        or tuple(map(int, header[6].split())) != (1, 2)
-        or tuple(map(float, header[9].split())) != EXPECTED_DOMAIN
+        or tuple(map(int, header[7].split())) != (1, 2)
+        or tuple(map(float, header[eb_bounds_index(header)].split())) != EXPECTED_DOMAIN
     ):
         raise ValueError("Completed Header differs from reviewed sphere boundaries")
 
@@ -183,11 +173,11 @@ def source_case(
     package: Path,
 ) -> tuple[Path, Path, int, float, list[list[Box]], dict[str, list[Path]]]:
     package = package.resolve(strict=True)
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V17":
-        raise ValueError("Support source must be a completed V13 package")
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20":
+        raise ValueError("Support source must be a completed V20 package")
     header = (package / "Header").read_text().splitlines()
-    if header[:2] != ["LBM3D_CASE_V17", "dimensionless"]:
-        raise ValueError("Completed package Header is not V13")
+    if header[:2] != ["LBM3D_CASE_V20", "dimensionless"]:
+        raise ValueError("Completed package Header is not V20")
     inputs = package.parent / "inputs"
     values = input_settings(inputs)
     layout = Path(values["refinement.layout_file"]).resolve(strict=True)
@@ -208,7 +198,7 @@ def source_case(
         raise ValueError("Support source is not the reviewed D96 sphere geometry")
     check_reviewed_physics(values, header)
     if header[-2:] != [str(finest), "1"]:
-        raise ValueError("Completed Header does not match the finest V13 level")
+        raise ValueError("Completed Header does not match the finest V20 level")
     levels = read_layout(layout, finest + 1)
     record_paths = {}
     for level, boxes in enumerate(levels):
@@ -216,7 +206,7 @@ def source_case(
             package, level, len(boxes)
         )
     record_paths[f"L{finest}_transport"] = exact_box_paths(
-        package / "ReflectedTransport" / f"Level_{finest}",
+        package / "EB2",
         len(levels[-1]),
         f"L{finest} transport",
     )
@@ -244,10 +234,7 @@ def generate(
     if not cut_cells or not records["sources"] or not records["targets"]:
         raise ValueError("Completed package lacks actual cut and transport support")
     record_snapshot = record_fingerprints(package, record_paths)
-    contract_centers = surfel_contract_centers(record_paths[f"L{finest}_surfels"])
-    if not contract_centers <= guard_centers:
-        raise ValueError("Surfel contract centers differ from transport support")
-    contract_blocks = contract_required_blocks(valid, contract_centers, BLOCK_EDGE)
+    contract_blocks = contract_required_blocks(valid, guard_centers, BLOCK_EDGE)
     conservative_blocks = support_blocks(valid, guard_centers)
     blocks = (
         conservative_blocks
@@ -269,7 +256,7 @@ def generate(
     required = (
         required_blocks(valid, guard_centers, BLOCK_EDGE)
         if coverage_mode == "all_support_buffer"
-        else contract_required_blocks(valid, contract_centers, BLOCK_EDGE)
+        else contract_required_blocks(valid, guard_centers, BLOCK_EDGE)
     )
     missing_support = required - covered_blocks(levels[-1], BLOCK_EDGE)
     if missing_support:
@@ -291,11 +278,10 @@ def generate(
     layout = output / "refinement_layout.txt"
     destination_inputs = output / "inputs"
     plane = output / "surface_shell_center_y.vtk"
+    write_layout(layout, levels)
     if finest == 5:
-        write_layout_l5(layout, levels)
         plane_counts = center_plane_l5(plane, levels)
     else:
-        write_layout_l4(layout, levels)
         plane_counts = center_plane_l4(plane, levels)
     destination_inputs.write_text(
         rewritten_inputs(inputs.read_text(), output / "package", layout, max_box_edge)
@@ -321,7 +307,7 @@ def generate(
             if coverage_mode == "all_support_buffer"
             else "two fine cells around Surfel cells and support sources only"
         ),
-        "surfel_contract_centers": len(contract_centers),
+        "surfel_contract_centers": len(guard_centers),
         "solver_contract_required_blocks": len(contract_blocks),
         "all_support_buffer_required_blocks": len(conservative_blocks),
         "extra_conservative_blocks": len(conservative_blocks - contract_blocks),

@@ -1,0 +1,218 @@
+#include "DistributedSurfaceIntersection.H"
+#include "DistributedRecords.H"
+#include "SurfaceIntersection.H"
+
+#include <AMReX_ParallelDescriptor.H>
+
+#include <mpi.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <tuple>
+#include <vector>
+
+namespace lbm3d::preprocess {
+namespace {
+
+constexpr double target_facets_per_bin = 64.0;
+constexpr int maximum_bins_per_axis = 512;
+constexpr double maximum_facet_span_in_bins = 8.0;
+
+struct SpatialBins {
+  SurfaceBounds bounds;
+  std::array<int, 3> counts;
+  Point3 widths;
+
+  std::uint64_t Id(int i, int j, int k) const {
+    return (static_cast<std::uint64_t>(k) * counts[1] + j) * counts[0] + i;
+  }
+
+  int Index(double coordinate, int axis) const {
+    double const offset = (coordinate - bounds.lower[axis]) / widths[axis];
+    return static_cast<int>(std::clamp(offset, 0.0, double(counts[axis] - 1)));
+  }
+};
+
+struct RoutedFacet {
+  std::uint64_t bin_id;
+  SurfaceTriangle triangle;
+};
+
+struct Candidate {
+  std::uint64_t bin_id;
+  SurfaceTriangle triangle;
+  Point3 lower;
+  Point3 upper;
+};
+
+Candidate MakeCandidate(RoutedFacet const& routed) {
+  Candidate result{};
+  result.bin_id = routed.bin_id;
+  result.triangle = routed.triangle;
+  result.lower = routed.triangle.geometry.vertices[0];
+  result.upper = result.lower;
+  for (Point3 const& vertex : routed.triangle.geometry.vertices) {
+    for (int axis = 0; axis < 3; ++axis) {
+      result.lower[axis] = std::min(result.lower[axis], vertex[axis]);
+      result.upper[axis] = std::max(result.upper[axis], vertex[axis]);
+    }
+  }
+  return result;
+}
+
+SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds) {
+  double extent[3]{};
+  double volume = 1.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    extent[axis] = bounds.upper[axis] - bounds.lower[axis];
+    volume *= extent[axis];
+  }
+  double const desired_bins =
+      std::max(1.0, double(shard.triangle_count) / target_facets_per_bin);
+  double local_maximum_span = 0.0;
+  for (SurfaceTriangle const& triangle : shard.triangles) {
+    Candidate const candidate = MakeCandidate({0, triangle});
+    for (int axis = 0; axis < 3; ++axis) {
+      local_maximum_span = std::max(
+          local_maximum_span, candidate.upper[axis] - candidate.lower[axis]);
+    }
+  }
+  double maximum_span = 0.0;
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_maximum_span, &maximum_span, 1,
+                               MPI_DOUBLE, MPI_MAX,
+                               amrex::ParallelDescriptor::Communicator()));
+  double const nominal_width =
+      std::max(std::cbrt(volume / desired_bins),
+               maximum_span / maximum_facet_span_in_bins);
+  if (!(nominal_width > 0.0) || !std::isfinite(nominal_width)) {
+    throw std::invalid_argument("STL bounds cannot define spatial bins.");
+  }
+  SpatialBins bins{bounds, {}, {}};
+  for (int axis = 0; axis < 3; ++axis) {
+    bins.counts[axis] =
+        static_cast<int>(std::clamp(std::ceil(extent[axis] / nominal_width),
+                                    1.0, double(maximum_bins_per_axis)));
+    bins.widths[axis] = extent[axis] / bins.counts[axis];
+  }
+  return bins;
+}
+
+std::vector<Candidate> RouteCandidates(StlShard const& shard,
+                                       SpatialBins const& bins) {
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  std::vector<std::vector<char>> outgoing(ranks);
+  for (SurfaceTriangle const& triangle : shard.triangles) {
+    Candidate const candidate = MakeCandidate({0, triangle});
+    std::array<int, 3> first{};
+    std::array<int, 3> last{};
+    for (int axis = 0; axis < 3; ++axis) {
+      first[axis] = bins.Index(candidate.lower[axis], axis);
+      last[axis] = bins.Index(candidate.upper[axis], axis);
+    }
+    for (int k = first[2]; k <= last[2]; ++k) {
+      for (int j = first[1]; j <= last[1]; ++j) {
+        for (int i = first[0]; i <= last[0]; ++i) {
+          std::uint64_t const bin_id = bins.Id(i, j, k);
+          RoutedFacet const record{bin_id, triangle};
+          AppendRecord(outgoing[bin_id % ranks], record);
+        }
+      }
+    }
+  }
+  auto received = ExchangeByteChunks(std::move(outgoing));
+  std::vector<Candidate> candidates;
+  candidates.reserve(received.bytes.size() / sizeof(RoutedFacet));
+  for (int sender = 0; sender < ranks; ++sender) {
+    std::size_t cursor = received.offsets[sender];
+    std::size_t const end = received.offsets[sender + 1];
+    if ((end - cursor) % sizeof(RoutedFacet) != 0) {
+      throw std::runtime_error("Incomplete STL intersection candidate.");
+    }
+    while (cursor < end) {
+      candidates.push_back(
+          MakeCandidate(ReadRecord<RoutedFacet>(received.bytes, cursor, end)));
+    }
+  }
+  std::sort(candidates.begin(), candidates.end(),
+            [](Candidate const& a, Candidate const& b) {
+              return std::tie(a.bin_id, a.lower[0], a.triangle.id) <
+                     std::tie(b.bin_id, b.lower[0], b.triangle.id);
+            });
+  return candidates;
+}
+
+} // namespace
+
+void ValidateDistributedSurfaceIntersections(StlShard const& shard,
+                                             SurfaceBounds const& bounds) {
+  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
+  auto const candidates = RouteCandidates(shard, MakeBins(shard, bounds));
+  std::array<std::uint64_t, 2> best{std::numeric_limits<std::uint64_t>::max(),
+                                    std::numeric_limits<std::uint64_t>::max()};
+  Point3 location{};
+  for (std::size_t first = 0; first < candidates.size();) {
+    std::size_t last = first + 1;
+    while (last < candidates.size() &&
+           candidates[last].bin_id == candidates[first].bin_id) {
+      ++last;
+    }
+    for (std::size_t i = first; i < last; ++i) {
+      Candidate const& a = candidates[i];
+      for (std::size_t j = i + 1;
+           j < last && candidates[j].lower[0] <= a.upper[0]; ++j) {
+        Candidate const& b = candidates[j];
+        if (a.triangle.id == b.triangle.id || a.upper[1] < b.lower[1] ||
+            b.upper[1] < a.lower[1] || a.upper[2] < b.lower[2] ||
+            b.upper[2] < a.lower[2]) {
+          continue;
+        }
+        std::array<std::uint64_t, 2> const pair{
+            std::min(a.triangle.id, b.triangle.id),
+            std::max(a.triangle.id, b.triangle.id)};
+        if (pair < best && TrianglesOverlapBeyondSharedBoundary(
+                               a.triangle.geometry, b.triangle.geometry)) {
+          best = pair;
+          for (int axis = 0; axis < 3; ++axis) {
+            location[axis] = 0.5 * (std::max(a.lower[axis], b.lower[axis]) +
+                                    std::min(a.upper[axis], b.upper[axis]));
+          }
+        }
+      }
+    }
+    first = last;
+  }
+  std::uint64_t global_first = 0;
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(&best[0], &global_first, 1, MPI_UINT64_T, MPI_MIN, comm));
+  if (global_first == std::numeric_limits<std::uint64_t>::max()) {
+    return;
+  }
+  std::uint64_t const local_second =
+      best[0] == global_first ? best[1]
+                              : std::numeric_limits<std::uint64_t>::max();
+  std::uint64_t global_second = 0;
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_second, &global_second, 1, MPI_UINT64_T,
+                               MPI_MIN, comm));
+  int const rank = amrex::ParallelDescriptor::MyProc();
+  int const local_owner =
+      best == std::array<std::uint64_t, 2>{global_first, global_second}
+          ? rank
+          : std::numeric_limits<int>::max();
+  int owner = 0;
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(&local_owner, &owner, 1, MPI_INT, MPI_MIN, comm));
+  BL_MPI_REQUIRE(MPI_Bcast(location.data(), 3, MPI_DOUBLE, owner, comm));
+  std::ostringstream message;
+  message << std::setprecision(17) << "STL facets " << global_first << " and "
+          << global_second << " intersect near (" << location[0] << ", "
+          << location[1] << ", " << location[2] << ").";
+  throw std::invalid_argument(message.str());
+}
+
+} // namespace lbm3d::preprocess

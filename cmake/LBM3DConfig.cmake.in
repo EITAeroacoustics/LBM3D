@@ -1,6 +1,9 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+if ("@AMReX_HDF5@" AND NOT CMAKE_C_COMPILER_LOADED)
+    enable_language(C)
+endif ()
 find_dependency(AMReX @AMReX_VERSION@ EXACT CONFIG REQUIRED)
 
 if (NOT TARGET AMReX::amrex_3d OR NOT AMReX_MPI
@@ -10,11 +13,16 @@ if (NOT TARGET AMReX::amrex_3d OR NOT AMReX_MPI
         "LBM3D requires the matching 3D MPI DOUBLE AMReX build")
     return()
 endif ()
+if ("@AMReX_HDF5@" AND NOT AMReX_HDF5)
+    set(LBM3D_FOUND FALSE)
+    set(LBM3D_NOT_FOUND_MESSAGE "This LBM3D installation requires AMReX with parallel HDF5")
+    return()
+endif ()
 if ("@LBM_PACKAGE_BACKEND@" STREQUAL "OPENMP")
-    if (NOT AMReX_OMP OR AMReX_CUDA)
+    if (NOT AMReX_OMP OR AMReX_CUDA OR NOT AMReX_EB)
         set(LBM3D_FOUND FALSE)
         set(LBM3D_NOT_FOUND_MESSAGE
-            "LBM3D preprocessing requires the matching CPU/OpenMP AMReX build")
+            "LBM3D preprocessing requires the matching CPU/OpenMP AMReX build with EB")
         return()
     endif ()
     find_dependency(Threads REQUIRED)

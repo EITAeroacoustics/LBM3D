@@ -16,22 +16,25 @@ from T27_fixed_refinement import RANK_WRAPPER, run_stream, sha256_file  # noqa: 
 from sphere_test_common import (  # noqa: E402
     REFINED_CHECK as CHECK,
     REFINED_LOAD as LOAD,
+    binary_stl_solid_volume,
+    eb_sponge_faces,
+    eb_solid_volume,
     parse_loads,
     same_loads,
 )
-from T33_sparse_sphere import DEFAULT_LAYOUT, REFERENCE_GEOMETRY, layout_counts  # noqa: E402
-from T42_l5_surface_shell import sphere_solid_volume  # noqa: E402
+from T33_sparse_sphere import (  # noqa: E402
+    D48_BINARY_STL_SHA256,
+    DEFAULT_LAYOUT,
+    layout_counts,
+)
 
 
 STEPS = (0, 1, 2, 10)
 RANKS = (1, 2, 4)
 POPULATION_BYTES = 4
-REFLECTED_VERSIONS = (
-    "LBM3D_CASE_V13",
-    "LBM3D_CASE_V15",
-    "LBM3D_CASE_V17",
+SMALL_SPHERE_BINARY_STL_SHA256 = (
+    "1dfe9ba6c39b06d9943e5f82952c85231d8afd25e190e8c52fada59d5f7e152f"
 )
-SMALL_SPHERE_FLUID_VOLUME = 32766.389395316633
 FIELD = re.compile(
     r"^HIERARCHY_FIELD_BITS levels=(\d+) cells=([\d,]+) bytes=(\d+)$", re.M
 )
@@ -52,6 +55,33 @@ def input_path(text: str, name: str, inputs: Path) -> Path:
     if not path.is_absolute() and not path.exists():
         path = inputs.parent / path
     return path.resolve(strict=True)
+
+
+D96_BOX_LAYOUT_SHA256 = (
+    "aabd6360946860cf78a2d86d9e7c61602fdf332cd20313bfcf4da8abce3ec33b"
+)
+
+
+def reviewed_box_wake(text: str, boundaries: tuple, faces: dict, layout: Path) -> bool:
+    return (
+        boundaries == (2, 3, 4, 4, 4, 4)
+        and input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
+        and input_values(text, "sphere.side_far_field", int) == (1,)
+        and input_values(text, "refinement.n_levels", int) == (5,)
+        and input_values(text, "sphere.ux", float) == (0.1,)
+        and input_values(text, "sphere.wake_perturbation_amplitude", float) == (0.01,)
+        and faces
+        == {
+            f"{axis}_{side}": {"thickness_cells": 12, "maximum_strength": 0.15}
+            for axis in "xyz"
+            for side in ("min", "max")
+        }
+        and sha256_file(layout)
+        in (
+            D96_BOX_LAYOUT_SHA256,
+            "ffbe05305cfd55a9f49b314d728429135afc058f5207f8888241ed61401dfb98",
+        )
+    )
 
 
 def reviewed_sphere_geometry(text: str) -> bool:
@@ -78,7 +108,10 @@ def reviewed_sphere_geometry(text: str) -> bool:
     )
 
 
-def reviewed_small_sphere_geometry(text: str, sparse_sponge: bool = False) -> bool:
+def reviewed_small_sphere_geometry(
+    text: str, sparse_sponge: bool = False, mixed: bool = False
+) -> bool:
+    widths = (2, 2) if mixed else (4, 0) if sparse_sponge else (0, 0)
     return (
         input_values(text, "geometry.prob_lo", float) == (0.0, 0.0, 0.0)
         and input_values(text, "geometry.prob_hi", float) == (32.0, 32.0, 32.0)
@@ -87,7 +120,8 @@ def reviewed_small_sphere_geometry(text: str, sparse_sponge: bool = False) -> bo
             or (
                 input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
                 and (
-                    input_values(text, "sphere.side_far_field", int) == (1,)
+                    mixed
+                    or input_values(text, "sphere.side_far_field", int) == (1,)
                     or input_values(text, "sphere.side_symmetry", int) == (1,)
                 )
             )
@@ -101,7 +135,7 @@ def reviewed_small_sphere_geometry(text: str, sparse_sponge: bool = False) -> bo
         and input_values(text, "sphere.subdivisions", int) == (2,)
         and input_values(text, "sphere.ux", float) == (0.02,)
         and input_values(text, "sphere.inlet_outlet", int) == (1,)
-        and input_sponge_thicknesses(text) == ((4, 0) if sparse_sponge else (0, 0))
+        and input_sponge_thicknesses(text) == widths
         and input_values(text, "refinement.n_levels", int) == (4,)
         and input_values(text, "amr.max_grid_size", int) == (32,)
         and input_values(text, "amr.blocking_factor", int) == (2,)
@@ -209,12 +243,35 @@ def main() -> None:
     inputs = args.inputs.resolve(strict=True)
     input_text = inputs.read_text()
     package = input_path(input_text, "package.path", inputs)
-    layout = input_path(input_text, "refinement.layout_file", inputs)
+    layout = input_path(
+        input_text,
+        "refinement.layout_output"
+        if "refinement.layout_output" in input_text
+        else "refinement.layout_file",
+        inputs,
+    )
     version = (package / "Complete").read_text().strip()
     header_lines = (package / "Header").read_text().splitlines()
+    sponge_faces = eb_sponge_faces(header_lines, input_text)
+    sparse_sponge = bool(sponge_faces)
     boundary_codes = tuple(int(value) for value in header_lines[2].split())
+    mixed = boundary_codes == (2, 3, 5, 5, 4, 4)
+    if mixed and args.small_sphere:
+        if (
+            input_values(input_text, "sphere.boundary_y", str) != ("symmetry",)
+            or input_values(input_text, "sphere.boundary_z", str) != ("far_field",)
+            or sponge_faces
+            != {
+                f"{axis}_{side}": {"thickness_cells": 2, "maximum_strength": 0.15}
+                for axis in "xyz"
+                for side in ("min", "max")
+            }
+        ):
+            raise ValueError(
+                "Mixed small sphere requires y mirrors, z far fields and six two-cell sponges"
+            )
     periodic_side_faces = boundary_codes[2:] == (0, 0, 0, 0)
-    ledger_available = version == "LBM3D_CASE_V13" and periodic_side_faces
+    ledger_available = periodic_side_faces and not sparse_sponge
     case_manifest = (
         args.case_manifest.resolve(strict=True)
         if args.case_manifest is not None
@@ -228,13 +285,18 @@ def main() -> None:
         else DEFAULT_LAYOUT
     )
     if (
-        version not in REFLECTED_VERSIONS
-        or (
-            version in ("LBM3D_CASE_V15", "LBM3D_CASE_V17")
+        (
+            boundary_codes[2:] == (4, 4, 4, 4)
             and input_values(input_text, "sphere.side_far_field", int) != (1,)
         )
         or (
-            version == "LBM3D_CASE_V17"
+            boundary_codes[2:] == (5, 5, 5, 5)
+            and input_values(input_text, "sphere.side_symmetry", int) != (1,)
+        )
+        or (
+            sparse_sponge
+            and args.small_sphere
+            and not mixed
             and case_manifest is None
             and (
                 input_values(input_text, "sponge.x_min.thickness_cells", int) != (4,)
@@ -245,12 +307,19 @@ def main() -> None:
                 != (0.20,)
             )
         )
+        or (
+            sparse_sponge
+            and not args.small_sphere
+            and case_manifest is None
+            and (not periodic_side_faces or set(sponge_faces) - {"x_min", "x_max"})
+            and not reviewed_box_wake(input_text, boundary_codes, sponge_faces, layout)
+        )
         or header_lines[0] != version
         or sha256_file(layout) != sha256_file(reviewed_layout)
         or (
             case_manifest is None
             and not (
-                reviewed_small_sphere_geometry(input_text, version == "LBM3D_CASE_V17")
+                reviewed_small_sphere_geometry(input_text, sparse_sponge, mixed)
                 if args.small_sphere
                 else reviewed_sphere_geometry(input_text)
             )
@@ -278,15 +347,16 @@ def main() -> None:
     level_count = len(level_cells)
     level_bytes = [cells * 19 * POPULATION_BYTES for cells in level_cells]
     field_bytes = sum(level_bytes)
-    subdivisions = input_values(input_text, "sphere.subdivisions", int)[0]
-    if args.small_sphere:
-        reference_fluid_volume = SMALL_SPHERE_FLUID_VOLUME
-    elif case_manifest is not None:
-        reference_fluid_volume = domain_volume - sphere_solid_volume(subdivisions)
-    else:
-        reference_fluid_volume = (
-            domain_volume - json.loads(REFERENCE_GEOMETRY.read_text())["solid_volume"]
-        )
+    surface_file = input_path(input_text, "surface.stl_file", inputs)
+    surface_sha256 = sha256_file(surface_file)
+    if args.small_sphere and surface_sha256 != SMALL_SPHERE_BINARY_STL_SHA256:
+        raise ValueError("T34 small-sphere binary STL differs from the frozen mesh")
+    if case_manifest is None and not args.small_sphere:
+        if surface_sha256 != D48_BINARY_STL_SHA256:
+            raise ValueError("T34 D48 binary STL differs from the frozen mesh")
+    base_cells = math.prod(input_values(input_text, "amr.n_cell", int))
+    solid_volume = eb_solid_volume(package, layout, domain_volume / base_cells)
+    reference_fluid_volume = domain_volume - solid_volume
 
     args.output.mkdir(parents=True, exist_ok=False)
     report = {
@@ -300,13 +370,16 @@ def main() -> None:
         "small_sphere": args.small_sphere,
         "contract_sha256": sha256_file(contract),
         "input_sha256": sha256_file(inputs),
+        "stl_file_sha256": surface_sha256,
         "gpu_devices": devices,
-        "reference_solid_volume": domain_volume - reference_fluid_volume,
+        "stl_solid_volume": binary_stl_solid_volume(surface_file),
+        "reference_solid_volume": solid_volume,
         "reference_fluid_volume": reference_fluid_volume,
         "level_cells": level_cells,
         "field_bytes": field_bytes,
         "collect_loads": not args.no_loads,
         "x_boundary_ledger_available": ledger_available,
+        "sponge_faces": sponge_faces,
         "requested_steps": args.steps,
         "runs": [],
     }

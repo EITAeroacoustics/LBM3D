@@ -1,4 +1,4 @@
-"""Prepare fixed-domain D32/D64 V13 sphere grids."""
+"""Prepare fixed-domain D32/D64 V20 sphere grids."""
 
 from __future__ import annotations
 
@@ -10,34 +10,17 @@ from pathlib import Path
 
 from T33_sparse_sphere import input_text, layout_counts
 from generate_domain_sensitivity_cases import BASE_CELLS, base_boxes, replace_setting
-from generate_wake_layouts import (
+from sphere_layout_reference import (
     Box,
     check_layout,
+    fill_parent_guard,
     read_layout,
-    subtract_all,
     write_layout,
 )
 
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_LAYOUT = HERE / "sphere_shell_wake_l1_l2_layout.txt"
-
-
-def aligned_cover(box: Box) -> Box:
-    return tuple((box[axis] // 2) * 2 for axis in range(3)) + tuple(
-        ((box[axis + 3] + 1) // 2) * 2 for axis in range(3)
-    )
-
-
-def close_parent_margins(levels: list[list[Box]]) -> None:
-    for level in range(3, 0, -1):
-        parent = levels[level - 1]
-        for child in levels[level]:
-            needed = tuple(child[axis] // 2 - 2 for axis in range(3)) + tuple(
-                child[axis + 3] // 2 + 2 for axis in range(3)
-            )
-            for missing in subtract_all(needed, parent):
-                parent.extend(subtract_all(aligned_cover(missing), parent))
 
 
 def scaled_layout(
@@ -58,8 +41,9 @@ def scaled_layout(
                 if all(box[axis] < box[axis + 3] for axis in range(3))
             ]
         )
-    close_parent_margins(levels)
-    check_layout(levels, levels)
+    for child in range(len(levels) - 1, 0, -1):
+        fill_parent_guard(levels, child)
+    check_layout(levels)
     return levels
 
 
@@ -149,7 +133,7 @@ def write_case(
             "CPU preprocessing must still verify complete Surfel support."
         ),
     }
-    report["package_version"] = "LBM3D_CASE_V17"
+    report["package_version"] = "LBM3D_CASE_V20"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -167,7 +151,7 @@ def main() -> None:
         or sorted(reference[0]) != sorted(base_boxes(BASE_CELLS))
     ):
         parser.error("Expected a four-level sphere layout on the base domain")
-    check_layout(reference, reference)
+    check_layout(reference)
     source_hash = hashlib.sha256(reference_path.read_bytes()).hexdigest()
     output_root = args.output.resolve()
     output_root.mkdir(parents=True, exist_ok=False)
