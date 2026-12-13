@@ -21,9 +21,15 @@ int main(int argc, char* argv[]) {
     std::array<amrex::Real, 3> fine_momentum{};
     for (int q = 0; q < directions; ++q) {
       coarse[q] = 0.02 + 0.001 * q;
-      amrex::Real const gradient_x = 0.003 * (q % 3 - 1);
-      amrex::Real const gradient_y = 0.002 * (q % 5 - 2);
-      amrex::Real const gradient_z = 0.001 * (q % 7 - 3);
+      amrex::Real gradient_x = 0.003 * (q % 3 - 1);
+      amrex::Real gradient_y = 0.002 * (q % 5 - 2);
+      amrex::Real gradient_z = 0.001 * (q % 7 - 3);
+      int const cx = lbm3d::d3q19::cx[q], cy = lbm3d::d3q19::cy[q],
+                cz = lbm3d::d3q19::cz[q];
+      lbm3d::volumetric::ProjectGradient(cx, cy, cz, gradient_x, gradient_y,
+                                         gradient_z);
+      AMREX_ALWAYS_ASSERT(std::abs(cx * gradient_x + cy * gradient_y +
+                                   cz * gradient_z) < 1.e-15);
       amrex::Real children[8];
       for (int child = 0; child < 8; ++child) {
         int const x = child & 1;
@@ -50,48 +56,25 @@ int main(int argc, char* argv[]) {
                           1.e-14);
     }
 
-    amrex::Real strong_x = 0.08;
-    amrex::Real strong_y = -0.04;
-    amrex::Real strong_z = 0.02;
-    AMREX_ALWAYS_ASSERT(lbm3d::volumetric::LimitSlopesForPositiveChildren(
-        0.01, strong_x, strong_y, strong_z));
-    AMREX_ALWAYS_ASSERT(std::abs(strong_x / 0.08 - strong_y / -0.04) < 1.e-15 &&
-                        std::abs(strong_y / -0.04 - strong_z / 0.02) < 1.e-15);
-    amrex::Real limited_children[8];
-    for (int child = 0; child < 8; ++child) {
-      limited_children[child] = lbm3d::volumetric::Explode(
-          0.01, strong_x, strong_y, strong_z, child & 1, (child >> 1) & 1,
-          (child >> 2) & 1);
-      AMREX_ALWAYS_ASSERT(limited_children[child] >= 0.01 * 1.e-6 * 0.9);
-    }
-    AMREX_ALWAYS_ASSERT(std::abs(lbm3d::volumetric::Coalesce(limited_children) -
-                                 0.01) < 1.e-16);
-    amrex::Real smooth_x = 0.003;
-    amrex::Real smooth_y = -0.002;
-    amrex::Real smooth_z = 0.001;
-    AMREX_ALWAYS_ASSERT(!lbm3d::volumetric::LimitSlopesForPositiveChildren(
-        0.03, smooth_x, smooth_y, smooth_z));
-    AMREX_ALWAYS_ASSERT(smooth_x == 0.003 && smooth_y == -0.002 &&
-                        smooth_z == 0.001);
-    amrex::Gpu::DeviceVector<amrex::Real> device_slopes(4);
-    amrex::Real* limited = device_slopes.data();
+    amrex::Real dx = 0, dy = 0.04, dz = 0.02;
+    lbm3d::volumetric::ProjectGradient(1, 1, 0, dx, dy, dz);
+    AMREX_ALWAYS_ASSERT(dx == -0.02 && dy == 0.02 && dz == 0.02);
+    amrex::Gpu::DeviceVector<amrex::Real> device_slopes(3);
+    auto* projected = device_slopes.data();
     amrex::ParallelFor(1, [=] AMREX_GPU_DEVICE(int) noexcept {
-      amrex::Real x = 0.08;
-      amrex::Real y = -0.04;
-      amrex::Real z = 0.02;
-      bool const triggered =
-          lbm3d::volumetric::LimitSlopesForPositiveChildren(0.01, x, y, z);
-      limited[0] = x;
-      limited[1] = y;
-      limited[2] = z;
-      limited[3] = triggered ? 1.0 : 0.0;
+      amrex::Real x = 0, y = 0.04, z = 0.02;
+      lbm3d::volumetric::ProjectGradient(1, 1, 0, x, y, z);
+      projected[0] = x;
+      projected[1] = y;
+      projected[2] = z;
     });
-    std::array<amrex::Real, 4> host_slopes{};
+    std::array<amrex::Real, 3> host_slopes{};
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_slopes.begin(),
                      device_slopes.end(), host_slopes.begin());
-    AMREX_ALWAYS_ASSERT(host_slopes[0] == strong_x &&
-                        host_slopes[1] == strong_y &&
-                        host_slopes[2] == strong_z && host_slopes[3] == 1.0);
+    AMREX_ALWAYS_ASSERT(host_slopes[0] == dx && host_slopes[1] == dy &&
+                        host_slopes[2] == dz);
+    lbm3d::volumetric::ProjectGradient(0, 0, 0, dx, dy, dz);
+    AMREX_ALWAYS_ASSERT(dx == 0 && dy == 0 && dz == 0);
 
     // Two fine advections must equal one coarse advection for every D3Q19
     // direction, including diagonals. The test wraps a periodic 4^3 domain,

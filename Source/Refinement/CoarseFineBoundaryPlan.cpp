@@ -5,6 +5,7 @@
 #include <LBM3D.H>
 
 #include <AMReX_BaseFab.H>
+#include <AMReX_BoxIterator.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Gpu.H>
@@ -24,20 +25,51 @@ namespace {
 // Build a device mask once from the case's BoxArrays. Each mask FAB is local
 // to an interface segment, so separated refined regions do not allocate a
 // dense mask over their bounding box.
-void FillCoverageMask(iMultiFab& mask, BoxArray const& included,
-                      BoxArray const* excluded = nullptr) {
+void FillCoverageMask(iMultiFab& mask, BoxArray const& included) {
   for (MFIter mfi(mask, false); mfi.isValid(); ++mfi) {
     auto& fab = mask[mfi];
     Box const box = fab.box();
     BaseFab<int> host(box, 1, The_Cpu_Arena());
     host.setVal<RunOn::Host>(0);
-    auto paint = [&](BoxArray const& regions, int value) {
-      for (auto const& hit : regions.intersections(box))
-        host.setVal<RunOn::Host>(value, hit.second);
-    };
-    paint(included, 1);
-    if (excluded != nullptr) {
-      paint(*excluded, 0);
+    for (auto const& hit : included.intersections(box))
+      host.setVal<RunOn::Host>(1, hit.second);
+    Gpu::copy(Gpu::hostToDevice, host.dataPtr(), host.dataPtr() + box.numPts(),
+              fab.dataPtr());
+  }
+}
+
+// Use the union of all shell segments, including those owned by other ranks.
+// A bit identifies an axis with two centered interface neighbors.
+void FillGradientMask(iMultiFab& mask, BoxArray const& shell,
+                      BoxArray const& covered) {
+  for (MFIter mfi(mask, false); mfi.isValid(); ++mfi) {
+    auto& fab = mask[mfi];
+    Box const box = fab.box();
+    BaseFab<int> region(amrex::grow(box, 1), 1, The_Cpu_Arena());
+    region.setVal<RunOn::Host>(0);
+    constexpr int interface_cell = 1, covered_cell = 2;
+    for (auto const& hit : shell.intersections(region.box()))
+      region.setVal<RunOn::Host>(interface_cell, hit.second);
+    for (auto const& hit : covered.intersections(region.box()))
+      region.setVal<RunOn::Host>(covered_cell, hit.second);
+    BaseFab<int> host(box, 1, The_Cpu_Arena());
+    host.setVal<RunOn::Host>(0);
+    for (BoxIterator it(box); it.ok(); ++it) {
+      if (region(it()) != interface_cell)
+        continue;
+      int axes = 0, covered_faces = 0;
+      for (int axis = 0; axis < 3; ++axis) {
+        auto minus = it(), plus = it();
+        --minus[axis];
+        ++plus[axis];
+        if (region(minus) == interface_cell && region(plus) == interface_cell)
+          axes |= 1 << axis;
+        covered_faces +=
+            (region(minus) == covered_cell) + (region(plus) == covered_cell);
+      }
+      // Uniform split at reentrant corners and one-cell gaps.
+      if (covered_faces < 2)
+        host(it()) = axes;
     }
     Gpu::copy(Gpu::hostToDevice, host.dataPtr(), host.dataPtr() + box.numPts(),
               fab.dataPtr());
@@ -118,17 +150,8 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   double const mapped = amrex::second();
 #endif
   m_coarse_shell.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
-  m_coarse_valid_mask.define(shell_boxes, shell_mapping, 1, 2);
-  FillCoverageMask(m_coarse_valid_mask, parent_boxes);
-  m_coarse_donor_mask.define(shell_boxes, shell_mapping, 1, 2);
-  FillCoverageMask(m_coarse_donor_mask, parent_boxes, &coarse_covered);
-  // The gradient stencil may extend one cell beyond any shell segment. Use
-  // the union here so changing how the same interface is tiled cannot alter
-  // which donor neighbors contribute to a reconstructed population.
-  auto gradient_regions = shell_boxes;
-  gradient_regions.grow(1);
-  m_coarse_gradient_mask.define(shell_boxes, shell_mapping, 1, 2);
-  FillCoverageMask(m_coarse_gradient_mask, gradient_regions);
+  m_coarse_gradient_mask.define(shell_boxes, shell_mapping, 1, 1);
+  FillGradientMask(m_coarse_gradient_mask, shell_boxes, coarse_covered);
   m_restrict_shell_values.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
   m_fine_first_step_snapshot.define(fine_shell, shell_mapping, d3q19::ndir, 0);
   m_fine_transfer_stage.define(fine_shell, shell_mapping, d3q19::ndir, 0);

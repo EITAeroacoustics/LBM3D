@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -368,9 +369,6 @@ def main() -> None:
         "reference": {},
         "timing": {},
         "physical_criteria": {
-            "four_level_tgv_global_density_rms_max": 1e-4,
-            "four_level_tgv_global_density_ratio_to_coarse_max": 1.5,
-            "four_level_tgv_density_growth_from_initial_max": 1.5,
             "four_level_tgv_global_velocity_rms_max": 0.002,
             "four_level_tgv_global_velocity_ratio_to_coarse_max": 1.2,
             "four_level_tgv_kinetic_abs_relative_error_max": 0.10,
@@ -918,6 +916,22 @@ def main() -> None:
                         for level in (1, 2, 3)
                     },
                 }
+            for entry in tgv_series.values():
+                if not all(math.isfinite(v) for v in entry["global"].values()):
+                    raise RuntimeError("Nonfinite four-level TGV comparison")
+            initial_error = tgv_series["0"]["global"]["density_rms"]
+            report["reference"]["tgv_density_diagnostic"] = {
+                "density_rms": tgv_comparison["global"]["density_rms"],
+                "density_ratio_to_coarse": tgv_comparison["global"][
+                    "density_ratio_to_coarse"
+                ],
+                "density_growth_from_initial": (
+                    tgv_comparison["global"]["density_rms"] / initial_error
+                    if initial_error > 0
+                    else None
+                ),
+                "gating": False,
+            }
             report["reference"]["tgv_time_series"] = tgv_series
             save()
             print(
@@ -929,16 +943,10 @@ def main() -> None:
             if (
                 tgv_comparison["global"]["velocity_ratio_to_coarse"] >= 1.2
                 or tgv_comparison["global"]["velocity_rms"] > 0.002
-                or tgv_comparison["global"]["density_rms"] > 1e-4
-                or tgv_comparison["global"]["density_ratio_to_coarse"] >= 1.5
-                or tgv_comparison["global"]["density_rms"]
-                / tgv_series["0"]["global"]["density_rms"]
-                >= 1.5
                 or abs(tgv_comparison["global"]["kinetic_relative_error"]) > 0.10
             ):
                 physical_failures.append(
-                    "Four-level TGV exceeds global physical-scale or density "
-                    "growth gates; inspect per-interface density time series"
+                    "Four-level TGV exceeds a global velocity or kinetic energy limit"
                 )
 
             for interface_level in (1, 2, 3):

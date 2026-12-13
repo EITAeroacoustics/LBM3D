@@ -14,18 +14,17 @@ both the exterior and any interior coarse islands. AMReX `GetBndryCells`
 forms the union. `BoxArray::maxSize` bounds each slab by the maximum child
 block dimensions in parent cells. `MakeSimilarDM` assigns the shell near
 the parent snapshot donors. Refining the shell preserves its block order
-and mapping. Local device masks mark
-valid parent storage, uncovered parent donors, and valid fine cells separately;
-the distinction matters because an even AA outgoing slot may lie in a parent
-cell covered by the child while its donor remains uncovered. All fine boxes
+and mapping. Device masks mark valid fine cells and eligible
+gradient axes. AA storage may lie in a covered parent cell even when its
+physical donor is uncovered. All fine boxes
 must consist of complete 2×2×2 children, and every covered parent cell must
 have two valid parent cells of margin. Sparse shell numerics and performance
 must pass the same 1/2/4-rank AA and conservation gates before a sphere run is considered accepted.
 
-The donor gradient may use neighbors within one parent cell of the complete
-interface shell. Its eligibility mask is built from the shell union, not the
-individual shell box, so repartitioning the same coverage cannot change the
-linear reconstruction near a box seam.
+The gradient mask uses the global union of AMReX shell boxes, including
+remote segments. One mask ghost cell covers donors for both substeps.
+The outgoing snapshot retains two ghost cells for axial differences and AA
+storage shifts. Repartitioning does not change the stencil.
 
 At a concave fine boundary, a directional population can leave the valid fine
 region for one virtual fine cell and reenter on the second fine hop. The
@@ -70,8 +69,7 @@ The previous interpolation/restriction prototype had a composite relative
 mass drift of `+1.75e-7` after 100 coarse TGV steps. Uniform volumetric
 transfer reduced that diagnostic to about `+2.50e-11` on 1/2/4 ranks, but
 its 64³ TGV density and velocity errors against a full-fine 128³ reference
-exceeded even the single-level coarse errors. The accepted interface uses
-a conservative linear donor reconstruction. Its full-fine TGV accuracy gate
+exceeded even the single-level coarse errors. Production now uses the Chen reconstruction below. Its full-fine TGV accuracy gate
 applies to fixed, all-periodic, unforced refinement without Surfels. Sparse
 Surfel packages have passed separate short-run structural and numerical gates
 with a finest-level Surfel and x-open boundaries, with either periodic or
@@ -91,9 +89,9 @@ sponge region.
 
 ## Selected interface route
 
-The target is a cell-centred, conservative volumetric interface, following the
-publicly documented Explode/Coalesce principle rather than accepting the
-interpolation prototype above. A physical D3Q19 population is a density per
+Production uses the volumetric construction of
+[Chen et al. (2006), Eqs. (4)–(7)](https://doi.org/10.1016/j.physa.2005.09.036).
+A physical D3Q19 population is a density per
 voxel; its conserved amount is voxel volume times that population. At 2:1,
 one coarse voxel contains eight fine voxel volumes and one coarse step contains
 two fine steps. Transfer each directional population by volume, so summing over
@@ -103,12 +101,20 @@ FP32 deviation encoding. Collision remains the existing BGK operator.
 `VolumetricTransfer.H` supplies conservative uniform or linear Explode and
 eight-child Coalesce for physical FP64 populations. The GPU contract checks
 per-direction conservation, two fine advections against one coarse advection,
-and device execution. The coupled implementation now uses linear Explode,
-with centered coarse donor gradients where both neighbors are outside the
-fine-covered region and one-sided gradients next to that region. No gradient
-reads a covered coarse cell as its donor. A common slope factor per donor and
-direction keeps all eight reconstructed child populations positive when the
-donor is positive, without changing their mean. It captures the coarse
+and device execution. For each outgoing physical population, compute
+a centered difference C along each axis only when both neighbors belong to
+the interface shell. Missing components are zero. Project before splitting
+
+    G = C - e_q (e_q · C) / (e_q · e_q)
+    f_child = f_parent + (±G_x ±G_y ±G_z)/4
+
+The rest direction splits uniformly. Our discrete 3D corner rule also splits
+uniformly when at least two face neighbors are covered, including opposite
+faces in a one-cell gap. The eight offsets sum to zero. There is no slope
+limiter or general positivity guarantee for steep gradients. Monitor the
+minimum physical population independently.
+
+The reconstruction captures the coarse
 post-collision outgoing `f_q` from the completed AA storage parity; the first
 and second fine substeps receive the
 appropriate one-hop and two-hop coarse donors. The first fine step's outgoing
@@ -176,7 +182,7 @@ The owner choice is local to each shell box; it does not limit shell work or
 memory per rank, so performance must be checked for each new layout.
 
 All eight initial sources of a restriction at T for direction q have the
-same coarse index T-e_q. Compute the limited slopes only on the first
+same coarse index T-e_q. Compute the projected gradients only on the first
 coarse read, then reuse them for that direction. Keep the FP64 child order
 even when some subvolumes read a first or second fine outgoing population.
 An unshifted AA destination uses one AMReX ParallelCopy of the 19-component

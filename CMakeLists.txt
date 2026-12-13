@@ -379,6 +379,20 @@ target_include_directories(lbm3d_full_fine_reference_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 setup_target_for_cuda_compilation(lbm3d_full_fine_reference_contract)
 
+add_executable(lbm3d_interface_stress EXCLUDE_FROM_ALL
+    Tests/Core/interface_stress.cpp)
+target_link_libraries(lbm3d_interface_stress PRIVATE lbm3d_hierarchy)
+target_include_directories(lbm3d_interface_stress PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
+setup_target_for_cuda_compilation(lbm3d_interface_stress)
+
+add_executable(lbm3d_interface_diagnostics EXCLUDE_FROM_ALL
+    Tests/Core/interface_diagnostics.cpp)
+target_link_libraries(lbm3d_interface_diagnostics PRIVATE lbm3d_hierarchy)
+target_include_directories(lbm3d_interface_diagnostics PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
+setup_target_for_cuda_compilation(lbm3d_interface_diagnostics)
+
 add_executable(lbm3d_refinement_hierarchy_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_hierarchy_contract.cpp)
 target_link_libraries(lbm3d_refinement_hierarchy_contract PRIVATE

@@ -6,37 +6,20 @@
 
 namespace lbm3d::volumetric {
 
-inline constexpr amrex::Real minimum_child_fraction = 1.e-6;
-
-// A coarse voxel contains eight fine voxels. These routines act on physical
-// populations, before FP32 deviation encoding and independently of AA parity.
-// The caller owns the two fine substeps and routes each directional population
-// through the coarse/fine interface exactly once.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
-LimitSlopesForPositiveChildren(amrex::Real mean, amrex::Real& gradient_x,
-                               amrex::Real& gradient_y,
-                               amrex::Real& gradient_z) noexcept {
-  if (mean <= 0.0) {
-    // A nonpositive mean cannot produce eight positive children while
-    // preserving their average.
-    gradient_x = gradient_y = gradient_z = 0.0;
-    return true;
+// Chen et al. (2006), Eqs. (4)-(7). Project the interface difference
+// perpendicular to the physical lattice direction before splitting f_q.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
+ProjectGradient(int cx, int cy, int cz, amrex::Real& dx, amrex::Real& dy,
+                amrex::Real& dz) noexcept {
+  int const norm_squared = cx * cx + cy * cy + cz * cz;
+  if (norm_squared == 0) {
+    dx = dy = dz = 0;
+    return;
   }
-  amrex::Real const abs_x = gradient_x < 0.0 ? -gradient_x : gradient_x;
-  amrex::Real const abs_y = gradient_y < 0.0 ? -gradient_y : gradient_y;
-  amrex::Real const abs_z = gradient_z < 0.0 ? -gradient_z : gradient_z;
-  amrex::Real const excursion = 0.25 * (abs_x + abs_y + abs_z);
-  amrex::Real const allowed_excursion = mean * (1.0 - minimum_child_fraction);
-  if (excursion <= allowed_excursion) {
-    return false;
-  }
-  // One common factor preserves the eight-child mean of each physical f_q.
-  // The most depleted child retains the minimum fraction of its donor.
-  amrex::Real const scale = allowed_excursion / excursion;
-  gradient_x *= scale;
-  gradient_y *= scale;
-  gradient_z *= scale;
-  return true;
+  amrex::Real const along = (dx * cx + dy * cy + dz * cz) / norm_squared;
+  dx -= along * cx;
+  dy -= along * cy;
+  dz -= along * cz;
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real

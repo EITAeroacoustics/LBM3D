@@ -51,61 +51,6 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real ReadCoarseOutgoing(
   return DecodePopulation(stored, weights[q]);
 }
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Real CoarseGradient(
-    Array4<Population const> const& coarse_state,
-    Array4<int const> const& coarse_valid_mask,
-    Array4<int const> const& coarse_donor_mask,
-    Array4<int const> const& coarse_gradient_mask, Box const& mask_box,
-    int source_x, int source_y, int source_z, int q, int axis,
-    bool coarse_state_after_even_step, Real outgoing, Real const* weights,
-    int const* cx, int const* cy, int const* cz,
-    GpuArray<int, d3q19::ndir> const& opposite) noexcept {
-  IntVect minus(AMREX_D_DECL(source_x, source_y, source_z));
-  IntVect plus = minus;
-  --minus[axis];
-  ++plus[axis];
-  IntVect minus_storage = minus;
-  IntVect plus_storage = plus;
-  if (!coarse_state_after_even_step) {
-    IntVect const q_shift(AMREX_D_DECL(cx[q], cy[q], cz[q]));
-    minus_storage += q_shift;
-    plus_storage += q_shift;
-  }
-  bool const has_minus =
-      mask_box.contains(minus) && mask_box.contains(minus_storage) &&
-      coarse_gradient_mask(minus[0], minus[1], minus[2]) != 0 &&
-      coarse_donor_mask(minus[0], minus[1], minus[2]) != 0 &&
-      coarse_valid_mask(minus_storage[0], minus_storage[1], minus_storage[2]) !=
-          0;
-  bool const has_plus =
-      mask_box.contains(plus) && mask_box.contains(plus_storage) &&
-      coarse_gradient_mask(plus[0], plus[1], plus[2]) != 0 &&
-      coarse_donor_mask(plus[0], plus[1], plus[2]) != 0 &&
-      coarse_valid_mask(plus_storage[0], plus_storage[1], plus_storage[2]) != 0;
-  if (has_minus && has_plus) {
-    Real const left = ReadCoarseOutgoing(
-        coarse_state, minus[0], minus[1], minus[2], q,
-        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
-    Real const right = ReadCoarseOutgoing(
-        coarse_state, plus[0], plus[1], plus[2], q,
-        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
-    return 0.5 * (right - left);
-  }
-  if (has_plus) {
-    Real const right = ReadCoarseOutgoing(
-        coarse_state, plus[0], plus[1], plus[2], q,
-        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
-    return right - outgoing;
-  }
-  if (has_minus) {
-    Real const left = ReadCoarseOutgoing(
-        coarse_state, minus[0], minus[1], minus[2], q,
-        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
-    return outgoing - left;
-  }
-  return 0.0;
-}
-
 struct Reconstruction {
   Real mean, dx, dy, dz;
 
@@ -115,33 +60,37 @@ struct Reconstruction {
   }
 };
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE Reconstruction
-Reconstruct(Array4<Population const> const& coarse_state,
-            Array4<int const> const& coarse_valid_mask,
-            Array4<int const> const& coarse_donor_mask,
-            Array4<int const> const& coarse_gradient_mask, Box const& mask_box,
-            int source_x, int source_y, int source_z, int q,
-            bool coarse_state_after_even_step, Real const* weights,
-            int const* cx, int const* cy, int const* cz,
-            GpuArray<int, d3q19::ndir> const& opposite) noexcept {
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE Reconstruction Reconstruct(
+    Array4<Population const> const& coarse_state,
+    Array4<int const> const& coarse_gradient_mask, int source_x, int source_y,
+    int source_z, int q, bool coarse_state_after_even_step, Real const* weights,
+    int const* cx, int const* cy, int const* cz,
+    GpuArray<int, d3q19::ndir> const& opposite) noexcept {
   Real const outgoing = ReadCoarseOutgoing(
       coarse_state, source_x, source_y, source_z, q,
       coarse_state_after_even_step, weights, cx, cy, cz, opposite);
-  Real gradient_x = CoarseGradient(
-      coarse_state, coarse_valid_mask, coarse_donor_mask, coarse_gradient_mask,
-      mask_box, source_x, source_y, source_z, q, 0,
-      coarse_state_after_even_step, outgoing, weights, cx, cy, cz, opposite);
-  Real gradient_y = CoarseGradient(
-      coarse_state, coarse_valid_mask, coarse_donor_mask, coarse_gradient_mask,
-      mask_box, source_x, source_y, source_z, q, 1,
-      coarse_state_after_even_step, outgoing, weights, cx, cy, cz, opposite);
-  Real gradient_z = CoarseGradient(
-      coarse_state, coarse_valid_mask, coarse_donor_mask, coarse_gradient_mask,
-      mask_box, source_x, source_y, source_z, q, 2,
-      coarse_state_after_even_step, outgoing, weights, cx, cy, cz, opposite);
-  volumetric::LimitSlopesForPositiveChildren(outgoing, gradient_x, gradient_y,
-                                             gradient_z);
-  return {outgoing, gradient_x, gradient_y, gradient_z};
+  int const axes = coarse_gradient_mask(source_x, source_y, source_z);
+  if (!axes || q == 0)
+    return {outgoing, 0, 0, 0};
+  Real gradient[3]{};
+  for (int axis = 0; axis < 3; ++axis) {
+    if (!(axes & (1 << axis)))
+      continue;
+    IntVect minus(source_x, source_y, source_z);
+    IntVect plus = minus;
+    --minus[axis];
+    ++plus[axis];
+    Real const left = ReadCoarseOutgoing(
+        coarse_state, minus[0], minus[1], minus[2], q,
+        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
+    Real const right = ReadCoarseOutgoing(
+        coarse_state, plus[0], plus[1], plus[2], q,
+        coarse_state_after_even_step, weights, cx, cy, cz, opposite);
+    gradient[axis] = 0.5 * (right - left);
+  }
+  volumetric::ProjectGradient(cx[q], cy[q], cz[q], gradient[0], gradient[1],
+                              gradient[2]);
+  return {outgoing, gradient[0], gradient[1], gradient[2]};
 }
 
 } // namespace
@@ -170,12 +119,13 @@ void CoarseFineBoundary::SaveCoarseNew() {
 }
 
 namespace {
-void LaunchIncoming(
-    bool full_step, Access::Stencil const& stencil, DistributionFab& stage,
-    DistributionFab const& first_snapshot, DistributionFab const& coarse_shell,
-    iMultiFab const& coarse_valid, iMultiFab const& coarse_donor,
-    iMultiFab const& coarse_gradient, iMultiFab const& fine_valid,
-    bool coarse_state_after_even_step) {
+void LaunchIncoming(bool full_step, Access::Stencil const& stencil,
+                    DistributionFab& stage,
+                    DistributionFab const& first_snapshot,
+                    DistributionFab const& coarse_shell,
+                    iMultiFab const& coarse_gradient,
+                    iMultiFab const& fine_valid,
+                    bool coarse_state_after_even_step) {
   auto const first_states = first_snapshot.const_arrays();
   Real const* weights = stencil.weights;
   int const* cx = stencil.cx;
@@ -185,19 +135,14 @@ void LaunchIncoming(
 
   auto const incoming_arrays = stage.arrays();
   auto const coarse_states = coarse_shell.const_arrays();
-  auto const coarse_valid_masks = coarse_valid.const_arrays();
-  auto const coarse_donor_masks = coarse_donor.const_arrays();
   auto const coarse_gradient_masks = coarse_gradient.const_arrays();
   auto const fine_valid_masks = fine_valid.const_arrays();
   ParallelFor(stage, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
                                           int k) noexcept {
     auto const incoming = incoming_arrays[local_box];
     auto const coarse_state = coarse_states[local_box];
-    auto const coarse_valid_mask = coarse_valid_masks[local_box];
-    auto const coarse_donor_mask = coarse_donor_masks[local_box];
     auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
     auto const fine_valid_mask = fine_valid_masks[local_box];
-    Box const coarse_mask_box(coarse_donor_mask);
     Box const fine_mask_box(fine_valid_mask);
     for (int q = 1; q < d3q19::ndir; ++q) {
       IntVect const target(AMREX_D_DECL(i + cx[q], j + cy[q], k + cz[q]));
@@ -216,8 +161,7 @@ void LaunchIncoming(
       int const source_y = CoarseIndex(y);
       int const source_z = CoarseIndex(z);
       Real const fine_population =
-          Reconstruct(coarse_state, coarse_valid_mask, coarse_donor_mask,
-                      coarse_gradient_mask, coarse_mask_box, source_x, source_y,
+          Reconstruct(coarse_state, coarse_gradient_mask, source_x, source_y,
                       source_z, q, coarse_state_after_even_step, weights, cx,
                       cy, cz, opposite)
               .Child(ChildIndex(x), ChildIndex(y), ChildIndex(z));
@@ -232,7 +176,6 @@ void LaunchIncoming(
 void CoarseFineBoundary::InterpolateIncoming(bool full_step) {
   LaunchIncoming(full_step, Access::StencilData(m_fine), m_fine_transfer_stage,
                  m_fine_first_step_snapshot, m_coarse_shell,
-                 m_coarse_valid_mask, m_coarse_donor_mask,
                  m_coarse_gradient_mask, m_fine_valid_mask,
                  m_coarse_state_after_even_step);
 }
@@ -303,8 +246,6 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
   int const* cz = stencil.cz;
   auto const opposite = stencil.opposite;
   auto const coarse_states = m_coarse_shell.const_arrays();
-  auto const coarse_valid_masks = m_coarse_valid_mask.const_arrays();
-  auto const coarse_donor_masks = m_coarse_donor_mask.const_arrays();
   auto const coarse_gradient_masks = m_coarse_gradient_mask.const_arrays();
   auto const first_states = m_fine_first_step_snapshot.const_arrays();
   auto const second_states = m_fine_transfer_stage.const_arrays();
@@ -313,13 +254,10 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
       [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k,
                            int direction) noexcept -> Population {
     auto const coarse_state = coarse_states[local_box];
-    auto const coarse_valid_mask = coarse_valid_masks[local_box];
-    auto const coarse_donor_mask = coarse_donor_masks[local_box];
     auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
     auto const first = first_states[local_box];
     auto const second = second_states[local_box];
     auto const fine_valid_mask = fine_valid_masks[local_box];
-    Box const coarse_mask_box(coarse_donor_mask);
     Box const fine_mask_box(fine_valid_mask);
     // All eight initial sources lie in the same parent T-e_q. Reconstruct
     // once, lazily: covered donors have no coarse children to read.
@@ -352,8 +290,7 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
       }
       if (!ready) {
         donor = Reconstruct(
-            coarse_state, coarse_valid_mask, coarse_donor_mask,
-            coarse_gradient_mask, coarse_mask_box, i - cx[direction],
+            coarse_state, coarse_gradient_mask, i - cx[direction],
             j - cy[direction], k - cz[direction], direction,
             coarse_state_after_even_step, weights, cx, cy, cz, opposite);
         ready = true;

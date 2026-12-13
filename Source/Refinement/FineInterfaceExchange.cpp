@@ -220,7 +220,7 @@ FineInterfaceExchange::FineInterfaceExchange(
             AMREX_D_DECL(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]));
         // In storage component q, all donors lie between B and B+e_q
         // for either AA parity. A diagonal can also use the mixed offsets.
-        // Enlarge by one axial neighbor for the three limited slopes.
+        // Enlarge by one axial neighbor for centered shell differences.
         Box donors = region;
         donors.shift(shift);
         donors.minBox(region);
