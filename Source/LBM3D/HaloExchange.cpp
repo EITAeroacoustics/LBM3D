@@ -151,10 +151,9 @@ void HaloExchange::Begin(bool reverse) {
       outgoing_segments, outgoing_tags,
       reverse ? m_plan.recv_groups : m_plan.send_groups, outgoing_buffer.data(),
       reverse ? HaloOperation::ReversePack : HaloOperation::ForwardPack, false);
-  // Pack and stage on stream zero. The caller can queue interior collision
-  // on other streams before Finish waits for this transfer and posts sends.
+  // Same-stream ordering keeps the copy after packing. Finish waits for
+  // the host buffer before posting MPI sends.
   if (!outgoing_segments.empty()) {
-    Gpu::streamSynchronize();
     Gpu::copyAsync(Gpu::deviceToHost, outgoing_buffer.begin(),
                    outgoing_buffer.end(), outgoing_host_buffer.begin());
   }

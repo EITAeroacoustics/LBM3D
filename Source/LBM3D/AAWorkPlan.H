@@ -32,20 +32,27 @@ struct LocalSpongePatch {
   int strength_box;
 };
 
+struct AABoxRegion {
+  int global_box;
+  amrex::Box cells;
+};
+
+// One collision launch list per dependency phase and stream.
+struct AAWorkBatch {
+  std::vector<AABoxRegion> regular_boxes;
+  amrex::Gpu::DeviceVector<AACellGroup> regular;
+  amrex::Gpu::DeviceVector<AACellGroup> absorbed;
+};
+
 struct AAWorkPlan {
   // Validated once at initialization; both AA planning paths reuse it.
   std::vector<std::vector<LocalSpongePatch>> sponge_patches;
   amrex::Gpu::DeviceVector<int> force_mask_offsets;
   amrex::Gpu::DeviceVector<SpongeForcePatch> force_mask_patches;
-  amrex::Gpu::DeviceVector<AACellGroup> all_cells;
-  amrex::Gpu::DeviceVector<AACellGroup> all_sponge_cells;
+  AAWorkBatch all_cells;
   bool all_cells_built = false;
-  std::array<amrex::Gpu::DeviceVector<AACellGroup>, 2> remote_groups;
-  std::array<amrex::Gpu::DeviceVector<AACellGroup>, 2> remote_sponge_groups;
-  std::array<std::vector<amrex::Gpu::DeviceVector<AACellGroup>>, 2>
-      after_groups;
-  std::array<std::vector<amrex::Gpu::DeviceVector<AACellGroup>>, 2>
-      after_sponge_groups;
+  std::array<AAWorkBatch, 2> remote;
+  std::array<std::vector<AAWorkBatch>, 2> interior;
   bool region_groups_built = false;
 };
 
