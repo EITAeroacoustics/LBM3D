@@ -98,9 +98,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       for (auto const& box : visible) {
         amrex::Gpu::DeviceVector<Moments> device(box.numPts());
         auto values = device.data();
-        auto const dx = geom.CellSizeArray();
-        auto masks = mask ? mask->Slice(level, mfi.index(), mfi.validbox(), box,
-                                        dx[0] * dx[1] * dx[2])
+        auto masks = mask ? mask->Slice(level, mfi.index(), mfi.validbox(), box)
                           : std::vector<CellMask>{};
         amrex::Gpu::DeviceVector<CellMask> device_masks(masks.size());
         if (!masks.empty())

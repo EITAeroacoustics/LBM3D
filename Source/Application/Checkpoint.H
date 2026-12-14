@@ -8,13 +8,15 @@ struct CaseDefinition;
 struct LoadedCasePackage;
 struct SolverParameters;
 class LBM3D;
+class RunDiagnostics;
 class Checkpoint {
 public:
   Checkpoint(std::string const& directory, LoadedCasePackage const& package,
              SolverParameters const& parameters, bool timing);
   void Configure(CaseDefinition& definition, int level) const;
   bool Periodic() const { return m_interval > 0; }
-  void Save(std::vector<LBM3D const*> const& levels, bool final = false);
+  void Save(std::vector<LBM3D const*> const& levels,
+            RunDiagnostics& diagnostics, bool final = false);
 
 private:
   std::string m_prefix, m_restart, m_metadata;

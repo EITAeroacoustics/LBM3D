@@ -6,6 +6,11 @@ import math
 from pathlib import Path
 from statistics import median
 
+if __package__:
+    from .T16_square_duct_scaling import performance_eligible
+else:
+    from T16_square_duct_scaling import performance_eligible
+
 
 def step_times(mode, ranks):
     runs = [run for run in mode["runs"] if run["gpus"] == ranks]
@@ -17,7 +22,7 @@ def step_times(mode, ranks):
     return times
 
 
-def compare(before, after, *, compare_mpi=False):
+def compare(before, after, *, compare_mpi=False, inspect_only=False):
     for report in (before, after):
         if (
             report["status"] != "passed"
@@ -26,6 +31,24 @@ def compare(before, after, *, compare_mpi=False):
             or report["repeats"] != 3
         ):
             raise ValueError("expected passed T16 reports with three 10+50 windows")
+        if not inspect_only and (
+            report.get("performance_eligible") is not True
+            or not performance_eligible(report)
+        ):
+            raise ValueError(
+                "T16 performance comparison requires confirmed exclusive resources "
+                "and isolation evidence. Use --inspect-only for diagnostic replay."
+            )
+        # Older release reports predate both fields. Only allow those in
+        # diagnostic replay, and never accept an incomplete or active model.
+        if not inspect_only or "turbulence_model" in report or "wall_model" in report:
+            if (report.get("turbulence_model"), report.get("wall_model")) != (
+                "laminar",
+                "resolved",
+            ):
+                raise ValueError("T16 requires laminar flow and resolved walls")
+        if report.get("smagorinsky_cs") is not None:
+            raise ValueError("T16 requires laminar flow and resolved walls")
     if compare_mpi:
         if not before.get("solver_sha256") or before["solver_sha256"] != after.get(
             "solver_sha256"
@@ -71,6 +94,8 @@ def compare(before, after, *, compare_mpi=False):
                 row["after_efficiency"] = median(step_times(new, 1)) / (
                     factor * current
                 )
+            if inspect_only:
+                row["performance_eligible"] = False
             result.append(row)
     return result
 
@@ -84,9 +109,14 @@ def main():
         action="store_true",
         help="vary MPI launch options with identical solver and preprocessor binaries",
     )
+    parser.add_argument(
+        "--inspect-only",
+        action="store_true",
+        help="replay timings without certifying performance, including archived reports",
+    )
     args = parser.parse_args()
     reports = [json.loads(path.read_text()) for path in (args.before, args.after)]
-    rows = compare(*reports, compare_mpi=args.compare_mpi)
+    rows = compare(*reports, compare_mpi=args.compare_mpi, inspect_only=args.inspect_only)
     if args.compare_mpi:
         print(
             json.dumps(

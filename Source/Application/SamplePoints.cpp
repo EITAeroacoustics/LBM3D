@@ -22,17 +22,11 @@ namespace lbm3d {
 using namespace sample_point_detail;
 
 void ValidateSamplePointsInput(std::string const& input_path,
-                               amrex::Geometry const& geometry,
-                               bool probe_series) {
+                               amrex::Geometry const& geometry) {
   if (amrex::ParallelDescriptor::IOProcessor()) {
     PointCsvReader reader(input_path);
     PointLocation point;
-    std::size_t count = 0;
     while (reader.Next(point)) {
-      ++count;
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !probe_series || count <= sample_points_per_batch,
-          "Probe group exceeds 65536 points: " + input_path);
       for (int axis = 0; axis < 3; ++axis) {
         amrex::Real const offset =
             (point.requested[axis] - geometry.ProbLo(axis)) /
@@ -44,48 +38,25 @@ void ValidateSamplePointsInput(std::string const& input_path,
       }
     }
   }
-  if (!probe_series)
-    amrex::ParallelDescriptor::Barrier();
+  amrex::ParallelDescriptor::Barrier();
 }
 
 namespace {
 
 void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
                            std::vector<PointLocation> root_points,
-                           std::ofstream& output, std::size_t point_offset) {
-  auto distributed = DistributePoints(std::move(root_points), levels);
+                           std::ofstream& output, std::size_t point_offset,
+                           OutputMask& mask) {
+  auto distributed =
+      DistributePoints(std::move(root_points), PointLevels(levels), mask,
+                       "Sample", point_offset);
   auto const& points = distributed.all;
-  auto const& owned_points = distributed.local;
 
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::vector<DeviceCell> local_cells;
   std::vector<int> local_positions;
-  std::vector<std::vector<BoxBatch>> batches(levels.size());
-  for (int level = 0; level < levels.size(); ++level) {
-    auto const& distribution = levels[level]->DistributionState();
-    std::vector<std::vector<int>> by_box(distribution.local_size());
-    for (int index = 0; index < owned_points.size(); ++index) {
-      if (owned_points[index].level == level) {
-        int const local_box = distribution.localindex(owned_points[index].box);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            local_box >= 0, "Sample point owner must hold its grid block.");
-        by_box[local_box].push_back(index);
-      }
-    }
-    batches[level].resize(by_box.size());
-    for (int box = 0; box < by_box.size(); ++box) {
-      auto& batch = batches[level][box];
-      batch.first = static_cast<int>(local_cells.size());
-      batch.count = static_cast<int>(by_box[box].size());
-      for (int index : by_box[box]) {
-        auto const& point = owned_points[index];
-        auto const& cell = point.cell;
-        local_cells.push_back({cell[0], cell[1], cell[2]});
-        local_positions.push_back(point.position);
-      }
-    }
-  }
-
+  auto const batches = BuildPointBatches(levels, std::move(distributed.local),
+                                         local_cells, local_positions);
   amrex::Gpu::DeviceVector<DeviceCell> device_cells(local_cells.size());
   amrex::Gpu::DeviceVector<amrex::Real> device_values(4 * local_cells.size());
   std::vector<amrex::Real> local_values(4 * local_cells.size());
@@ -99,10 +70,9 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
                           static_cast<int>(local_cells.size()), 4,
                           {0, 1, 2, 3});
     }
-    amrex::Gpu::streamSynchronizeAll();
+    amrex::Gpu::streamSynchronize();
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
                      device_values.end(), local_values.begin());
-    amrex::Gpu::streamSynchronizeAll();
   }
 
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -186,7 +156,7 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
 
 void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
                        std::string const& input_path,
-                       std::string const& output_path) {
+                       std::string const& output_path, OutputMask& mask) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
                                    "Sample points require a solver level.");
   int const rank = amrex::ParallelDescriptor::MyProc();
@@ -214,7 +184,8 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     if (batch_count == 0) {
       break;
     }
-    WriteSamplePointBatch(levels, std::move(requested), output, point_offset);
+    WriteSamplePointBatch(levels, std::move(requested), output, point_offset,
+                          mask);
     point_offset += batch_count;
   }
   if (rank == root) {

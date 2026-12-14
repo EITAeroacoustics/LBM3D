@@ -8,6 +8,7 @@ import unittest
 
 from Benchmarks.SquareDuctScaling.T16_square_duct_scaling import (
     make_inputs,
+    performance_eligible,
     pure_step_timing,
 )
 
@@ -20,7 +21,56 @@ class ScalingComparisonTest(unittest.TestCase):
         self.old = json.loads(
             (folder / "cell_collision_20261212_n128.json").read_text()
         )
+        # Synthetic qualification for the comparison unit tests only.
+        self.archived = copy.deepcopy(self.old)
+        self.old.update(
+            turbulence_model="laminar",
+            wall_model="resolved",
+            resource_isolation="exclusive",
+            isolation_evidence="test allocation",
+            performance_eligible=True,
+        )
         self.new = copy.deepcopy(self.old)
+
+    def test_isolation_is_independent_of_completed_windows(self):
+        self.assertTrue(performance_eligible(self.old))
+        for changes in (
+            {"status": "failed"},
+            {"repeats": 1},
+            {"resource_isolation": "unconfirmed"},
+            {"resource_isolation": "shared"},
+            {"isolation_evidence": " "},
+            {"isolation_evidence": None},
+        ):
+            candidate = dict(self.new, **changes)
+            self.assertFalse(performance_eligible(candidate))
+            with self.assertRaises(ValueError):
+                compare(self.old, candidate)
+        for candidate in (
+            self.archived,
+            dict(self.new, performance_eligible=False),
+            dict(self.new, performance_eligible="true"),
+        ):
+            with self.assertRaisesRegex(ValueError, "exclusive resources"):
+                compare(candidate, self.old)
+            rows = compare(candidate, self.old, inspect_only=True)
+            self.assertEqual(len(rows), 6)
+            self.assertTrue(all(row["performance_eligible"] is False for row in rows))
+        with self.assertRaisesRegex(ValueError, "10\\+50"):
+            compare(
+                self.archived, dict(self.archived, timed_steps=49), inspect_only=True
+            )
+
+    def test_inspection_preserves_model_checks(self):
+        for mismatch in (
+            {"turbulence_model": "smagorinsky"},
+            {"wall_model": "spalding"},
+            {"smagorinsky_cs": 0.1},
+            {"wall_model": None},
+        ):
+            for inspect in (False, True):
+                with self.assertRaisesRegex(ValueError, "laminar"):
+                    compare(self.old, dict(self.new, **mismatch), inspect_only=inspect)
 
     def test_replay_inputs(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -222,7 +222,7 @@ lbm3d.probe.velocity.fields = ux uy uz
 lbm3d.probe.velocity.interval_steps = 1
 ```
 
-所有组在完整 L0 粗步结束、层间同步后采样；`interval_steps=N` 表示每 N 个粗步一次，细层独占组也不在子步中途输出。每组点表为 `x,y,z` CSV，最多 65,536 点；启动时绑定到最细有效层，运行中不重新定位。输出列为 `coarse_step,time,point,x,y,z,level,level_step,i,j,k` 加按配置顺序选择的字段；`level_step=coarse_step × 2^level`。每组按约 8 MiB 值缓冲批量汇聚到根 rank，写入独立的 `<output>.partial`，成功结束后发布。启动时检查探针、点采样及两张截面的输出路径，避免覆盖任一输入或其他输出。当前取包含坐标的格点瞬时宏观量，不作空间插值；Surfel 探针应放在流体区，采样器不读取固体占据记录。纯推进计时 `lbm3d.timing=1` 不与探针输出同时开启。
+所有组在完整 L0 粗步结束、层间同步后采样；`interval_steps=N` 表示每 N 个粗步一次，细层独占组也不在子步中途输出。每组点表为 `x,y,z` CSV，最多 65,536 点；启动时绑定到最细有效层，运行中不重新定位。输出列为 `coarse_step,time,point,x,y,z,level,level_step,i,j,k` 加按配置顺序选择的字段；`level_step=coarse_step × 2^level`。每组按约 8 MiB 值缓冲批量汇聚到根 rank，写入独立的 `<output>.partial`，成功结束后发布。启动时检查探针、点采样及两张截面的输出路径，避免覆盖任一输入或其他输出。取包含坐标的格子瞬时宏观量，不作空间插值。EB2 全固体格拒绝采样，报告组名、从 0 起的点号、请求坐标和层级。切格返回该格的流体宏观量，点在切格内的确切流固归属不作二次几何判定。每个 rank 只为自己有探针的块建立采样任务。同一粗步到期的组在原地 AA 再次写入前共用一次读完等待，无本地探针的 rank 仍参与到期的数据汇集。纯推进计时 `lbm3d.timing=1` 不与探针输出同时开启。
 
 原单组入口 `lbm3d.probe_series_input/output` 仍可使用，`lbm3d.probe_series_interval_steps=N` 也统一改为每 N 个 L0 粗步一次；不能与 `lbm3d.probe_groups` 同时设置。旧 CSV 的 `reference_step` 列名保留，其值现在是粗步计数；仅含细层点时，采样时刻相对旧版本发生有意变化。
 
@@ -327,7 +327,7 @@ mpirun -np 4 lbm3d package.path=case physics.nu=0.0048 max_step=150 \
   restart.path=state_100 lbm3d.mapping=weighted_sfc
 ```
 
-多 GPU 须按机器设置每进程可见的 GPU。多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层仍按负载排序，默认 `automatic` 不变。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层默认通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史由用户分段保留。
+多 GPU 须按机器设置每进程可见的 GPU。多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层仍按负载排序，默认 `automatic` 不变。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层默认通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史由用户分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
 
 `Header` 绑定案例包头、静态几何及缓冲数据标识、黏度、格式、步号和各层时间尺度。`Complete` 最后发布并绑定头与各层索引。需保留原案例包，支持更换 rank 数和块归属，禁止改变分块和时间步。写入失败应从前一次完整目录恢复，文件系统故障下不保证断电持久性。
 
@@ -396,6 +396,8 @@ python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
 - 截面及体场的 Cell Data 包括 FP64 `rho`、`velocity`、`cell_width`、`fluid_fraction`，Int32 `refinement_level` 和 UInt8 `cell_kind`、`fluid_valid`。类别依次为 0 覆盖、1 全固体、2 切格、3 完整流体。只有 2、3 有效。体场先按 `fluid_valid = 1` 过滤。切格保留完整几何格，积分使用实际流体体积。覆盖格体积分数为 NaN。
 
 参见[设计与实际布局](ScientificOutputDesign.md)及[验收记录](../Tests/Reviews/hf12_20261213.md)。
+
+固定网格的输出计划跟随当前运行的实际块归属。启动时复用按层分布式读取的 EB2 记录，对请求的诊断只保存本地非规则格在块内的偏移和流体体积分数。体场首次输出时生成区域、批次及集体写轮数，后续帧复用。请求曲面输出时首次读取本地面片并建立密度重构所需的块列表，各帧重新采样流体状态。重新分区续算时重建这些计划。
 
 ### HF14 科学场时间序列
 

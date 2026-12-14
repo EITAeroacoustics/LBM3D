@@ -36,7 +36,8 @@ struct ProbeSeries::Impl {
     double time;
   };
 
-  Impl(std::vector<LBM3D const*> solvers, std::string const& input_path,
+  Impl(std::vector<LBM3D const*> solvers,
+       sample_point_detail::DistributedPoints distributed,
        std::string const& output_path, int sample_interval_steps,
        std::vector<std::string> selected_fields, bool use_legacy_header,
        bool protect_files)
@@ -55,55 +56,18 @@ struct ProbeSeries::Impl {
                                  : fields[component] == "uy" ? 2
                                                              : 3;
     }
-    std::vector<PointLocation> requested;
-    if (rank == root) {
-      PointCsvReader reader(input_path, legacy_header
-                                            ? "lbm3d.probe_series_input"
-                                            : "lbm3d.probe group input");
-      PointLocation point;
-      while (reader.Next(point)) {
-        requested.push_back(point);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            requested.size() <= sample_points_per_batch,
-            "Probe series supports at most 65536 fixed points.");
-      }
-    }
-    point_count = static_cast<int>(requested.size());
+    point_count = static_cast<int>(distributed.all.size());
     BL_MPI_REQUIRE(MPI_Bcast(&point_count, 1, MPI_INT, root, communicator));
-    auto distributed = DistributePoints(std::move(requested), levels);
     all_points = std::move(distributed.all);
-    auto const& owned = distributed.local;
     buffer_steps = std::max(
         1, std::min(maximum_probe_buffer_steps,
                     static_cast<int>(
                         probe_buffer_target_bytes /
                         (field_count * sizeof(amrex::Real) * point_count))));
 
-    batches.resize(levels.size());
     std::vector<DeviceCell> local_cells;
-    for (int level = 0; level < levels.size(); ++level) {
-      auto const& distribution = levels[level]->DistributionState();
-      std::vector<std::vector<int>> by_box(distribution.local_size());
-      for (int index = 0; index < owned.size(); ++index) {
-        if (owned[index].level == level) {
-          int const local_box = distribution.localindex(owned[index].box);
-          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-              local_box >= 0, "Probe owner must hold its grid block.");
-          by_box[local_box].push_back(index);
-        }
-      }
-      batches[level].resize(by_box.size());
-      for (int box = 0; box < by_box.size(); ++box) {
-        auto& batch = batches[level][box];
-        batch.first = static_cast<int>(local_cells.size());
-        batch.count = static_cast<int>(by_box[box].size());
-        for (int index : by_box[box]) {
-          auto const& probe = owned[index];
-          local_cells.push_back({probe.cell[0], probe.cell[1], probe.cell[2]});
-          local_positions.push_back(probe.position);
-        }
-      }
-    }
+    batches = BuildPointBatches(levels, std::move(distributed.local),
+                                local_cells, local_positions);
     local_point_count = static_cast<int>(local_cells.size());
     device_cells.resize(local_cells.size());
     device_values.resize(field_count * local_cells.size() * buffer_steps);
@@ -161,24 +125,6 @@ struct ProbeSeries::Impl {
     }
   }
 
-  void RecordCoarseStep(int coarse_step) {
-    if (coarse_step % interval_steps != 0) {
-      return;
-    }
-    sample_events.push_back({coarse_step, coarse_step * levels[0]->TimeStep()});
-    int const slot = static_cast<int>(sample_events.size()) - 1;
-    amrex::Gpu::streamSynchronizeAll();
-    for (int level = 0; level < levels.size(); ++level) {
-      LaunchPointSampling(*levels[level], batches[level], device_cells.data(),
-                          device_values.data(), slot, local_point_count,
-                          field_count, field_indices);
-    }
-    amrex::Gpu::streamSynchronizeAll();
-    if (sample_events.size() == buffer_steps) {
-      Flush();
-    }
-  }
-
   void Flush() {
     int const slots = static_cast<int>(sample_events.size());
     if (slots == 0) {
@@ -189,7 +135,6 @@ struct ProbeSeries::Impl {
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
                        device_values.begin() + value_count,
                        host_values.begin());
-      amrex::Gpu::streamSynchronizeAll();
     }
     int const rank = amrex::ParallelDescriptor::MyProc();
     int const root = amrex::ParallelDescriptor::IOProcessorNumber();
@@ -255,6 +200,7 @@ struct ProbeSeries::Impl {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
                                        "Failed to write probe series output.");
     }
+    last_written_step = sample_events.back().coarse_step;
     sample_events.clear();
   }
 
@@ -304,6 +250,7 @@ struct ProbeSeries::Impl {
   std::ofstream output;
   std::string final_output_path;
   int buffer_steps = 1;
+  int last_written_step = 0;
   int point_count = 0;
   int local_point_count = 0;
 };
@@ -313,19 +260,67 @@ std::string ProbeSeries::PartialOutputPath(std::string const& output_path) {
 }
 
 ProbeSeries::ProbeSeries(std::vector<LBM3D const*> levels,
-                         std::string const& input_path,
+                         sample_point_detail::DistributedPoints distributed,
                          std::string const& output_path, int interval_steps,
                          std::vector<std::string> fields, bool legacy_output,
                          bool protect_files)
-    : m_impl(std::make_unique<Impl>(std::move(levels), input_path, output_path,
-                                    interval_steps, std::move(fields),
-                                    legacy_output, protect_files)) {}
+    : m_impl(std::make_unique<Impl>(
+          std::move(levels), std::move(distributed), output_path,
+          interval_steps, std::move(fields), legacy_output, protect_files)) {}
 
 ProbeSeries::~ProbeSeries() = default;
 
-void ProbeSeries::RecordCoarseStep(int coarse_step) {
+void ProbeSeries::RecordCoarseStep(
+    std::vector<std::unique_ptr<ProbeSeries>> const& groups, int coarse_step) {
+  if (groups.empty())
+    return;
   BL_PROFILE("LBM.ProbeSeries::RecordCoarseStep");
-  m_impl->RecordCoarseStep(coarse_step);
+  bool launched = false;
+  for (auto const& group : groups) {
+    auto& p = *group->m_impl;
+    if (coarse_step % p.interval_steps)
+      continue;
+    int const slot = static_cast<int>(p.sample_events.size());
+    p.sample_events.push_back(
+        {coarse_step, coarse_step * p.levels[0]->TimeStep()});
+    if (!p.local_point_count)
+      continue;
+    // Wait for all AA producers once. All batches then read on this stream.
+    if (!launched)
+      amrex::Gpu::streamSynchronizeAll();
+    launched = true;
+    for (int level = 0; level < p.levels.size(); ++level)
+      LaunchPointSampling(*p.levels[level], p.batches[level],
+                          p.device_cells.data(), p.device_values.data(), slot,
+                          p.local_point_count, p.field_count, p.field_indices);
+  }
+  // Complete reads before the next in-place step. Empty owners still enter
+  // the same gather sequence when a group's bounded buffer fills.
+  if (launched)
+    amrex::Gpu::streamSynchronize();
+  for (auto const& group : groups) {
+    auto& p = *group->m_impl;
+    if (p.sample_events.size() == p.buffer_steps)
+      p.Flush();
+  }
+}
+
+void ProbeSeries::FlushCheckpoint(std::ostream& index,
+                                  std::string const& group) {
+  m_impl->Flush();
+  if (!amrex::ParallelDescriptor::IOProcessor())
+    return;
+  auto& output = m_impl->output;
+  output.flush();
+  auto const end = output.tellp();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      output.good() && end >= 0, "Cannot flush probe data before checkpoint: " +
+                                     m_impl->final_output_path);
+  index << group << ' ' << m_impl->interval_steps << ' '
+        << m_impl->last_written_step << ' ' << end << ' '
+        << std::quoted(
+               std::filesystem::absolute(m_impl->final_output_path).string())
+        << '\n';
 }
 
 void ProbeSeries::Finish() { m_impl->Finish(); }

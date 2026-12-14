@@ -25,6 +25,9 @@ class RunControl;
 // two steps per parent step and may cover only part of its parent.
 class FixedHierarchyDriver {
 public:
+  // A coarse step must fit the finest level's 2:1 subcycle counter.
+  static int CheckedStepLimit(int levels, SolverParameters const& parameters);
+
   // Child coverage is derived from each finer level's boxes at ratio 2:1.
   // The driver sets GridLayout::covers_domain for every level.
   FixedHierarchyDriver(SolverParameters parameters,

@@ -1,0 +1,171 @@
+"""Check FixedSTL probes against EB2 volume output and interrupted restart segments."""
+
+import argparse
+import csv
+import io
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import h5py
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+BASE = """package.directory = package
+fluid.kinematic_viscosity = 0.02
+run.max_steps = 5
+"""
+GROUPS = """probe.groups = fast slow
+probe.fast.points_file = points.csv
+probe.fast.output_file = {name}-fast.csv
+probe.fast.fields = density velocity_x
+probe.fast.interval_steps = 1
+probe.slow.points_file = points.csv
+probe.slow.output_file = {name}-slow.csv
+probe.slow.fields = velocity_z
+probe.slow.interval_steps = 3
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("preprocess", type=Path)
+    parser.add_argument("solver", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "case"
+        shutil.copytree(ROOT / "Examples/FixedSTL", work)
+        subprocess.run(
+            [args.preprocess.resolve(), "--config", "preprocess.inputs"],
+            cwd=work,
+            env=dict(os.environ, OMP_NUM_THREADS="1"),
+            check=True,
+            timeout=120,
+        )
+
+        def run(text, ranks=1, check=False, error=None):
+            (work / "test.inputs").write_text(text)
+            result = subprocess.run(
+                [
+                    "mpirun",
+                    "-np",
+                    str(ranks),
+                    sys.executable,
+                    ROOT / "Benchmarks/TGV3D/rank_gpu.py",
+                    args.solver.resolve(),
+                    "--check-config" if check else "--config",
+                    "test.inputs",
+                ],
+                cwd=work,
+                env=dict(os.environ, LBM_GPU_MAP=",".join(map(str, range(ranks)))),
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=90,
+            )
+            if error:
+                assert (
+                    result.returncode
+                    and error in result.stdout
+                    and "CONFIG_OK" not in result.stdout
+                ), result.stdout
+            else:
+                assert result.returncode == 0, result.stdout
+                if check:
+                    assert "CONFIG_OK" in result.stdout
+
+        points = work / "points.csv"
+        points.write_text("x,y,z\n16.0625,16.0625,16.0625\n")
+        (work / "occupied_5").mkdir()
+        (work / "valid.csv").write_text("x,y,z\n17.5625,16.0625,16.0625\n")
+        for text, error in [
+            (
+                BASE + "checkpoint.prefix = occupied\n",
+                "existing directories are protected",
+            ),
+            (
+                BASE
+                + GROUPS.format(name="bad").replace(
+                    "fast.points_file = points.csv", "fast.points_file = valid.csv"
+                ),
+                "Probe group slow point 0",
+            ),
+            (
+                BASE + GROUPS.format(name="bad"),
+                "Probe group fast point 0 at (16.0625, 16.0625, 16.0625) lies in a fully solid cell",
+            ),
+            (BASE.replace("0.02", "1e-30"), "relaxation time"),
+            (
+                BASE.replace("steps = 5", "steps = 268435456"),
+                "overflow the finest-level",
+            ),
+            (
+                BASE + "checkpoint.prefix = missing/ck\n",
+                "existing directory outside the package",
+            ),
+            (
+                BASE + "checkpoint.prefix = package/ck\n",
+                "existing directory outside the package",
+            ),
+        ]:
+            for check in (True, False):
+                run(text, 2, check, error)
+        assert not list(work.glob("bad*.csv*"))
+        # Derive a cut-cell center from the independently written field.
+        run(BASE + "volume.output_file = cells.xdmf\n")
+        with h5py.File(work / "cells.h5") as volume:
+            level = next(g for g in volume.values() if g.attrs["level"] == 3)
+            assert level["fluid_valid"][16, 16, 16] == 0
+            index = tuple(np.argwhere(level["cell_kind"][:] == 2)[0])
+            xyz = [
+                level.attrs[f"origin_{a}"] + (i + 0.5) * level.attrs[f"spacing_{a}"]
+                for a, i in enumerate(reversed(index))
+            ]
+            expected = (level["rho"][index], level["velocity"][index][0])
+        points.write_text(
+            "x,y,z\n"
+            + ",".join(map(str, xyz))
+            + "\n17.5625,16.0625,16.0625\n0.5,1.5,2.5\n"
+        )
+        run(BASE + GROUPS.format(name="continuous"))
+        with (work / "continuous-fast.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == 15 and rows[-3]["point"] == "0"
+        assert (float(rows[-3]["rho"]), float(rows[-3]["ux"])) == expected
+        # Inject a later write failure. A completed earlier checkpoint must
+        # delimit recoverable data even when the run never reaches Finish.
+        (work / "state_4").mkdir()
+        run(
+            BASE
+            + GROUPS.format(name="first")
+            + "checkpoint.prefix = state\ncheckpoint.interval = 2\n",
+            2,
+            error="Cannot create checkpoint",
+        )
+        checkpoint = work / "state_2"
+        assert (checkpoint / "Complete").is_file()
+        index = (checkpoint / "ProbeSegments").read_text().splitlines()
+        assert index[0].startswith("LBM3D_PROBES_V1 ")
+        run(BASE + GROUPS.format(name="next") + "restart.path = state_2\n", 4)
+        records = [shlex.split(line) for line in index[1:]]
+        assert [r[:3] for r in records] == [["fast", "1", "2"], ["slow", "3", "0"]]
+        for group, _, _, end, path in records:
+            assert Path(path) == work / f"first-{group}.csv"
+            data = Path(path + ".partial").read_bytes()[: int(end)]
+            assert len(data) == int(end) and data.endswith(b"\n")
+            first = list(csv.reader(io.StringIO(data.decode())))
+            with (work / f"next-{group}.csv").open() as stream:
+                second = list(csv.reader(stream))
+            with (work / f"continuous-{group}.csv").open() as stream:
+                assert second[0] == first[0] and first + second[1:] == list(
+                    csv.reader(stream)
+                )
+    print("PASS FixedSTL mask, preflight and 2-to-4 rank probe restart")
+
+
+if __name__ == "__main__":
+    main()

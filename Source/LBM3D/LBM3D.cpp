@@ -23,6 +23,27 @@ using namespace amrex;
 
 namespace lbm3d {
 
+Real LBM3D::CheckedRelaxationTime(Real nu, Geometry const& geometry) {
+  auto const cell_size = geometry.CellSizeArray();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&
+          std::isfinite(cell_size[1]) && cell_size[1] > Real(0.0) &&
+          std::isfinite(cell_size[2]) && cell_size[2] > Real(0.0),
+      "LBM3D requires positive finite cell spacing in x, y and z.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::abs(cell_size[1] / cell_size[0] - 1.0) < 1.e-12 &&
+          std::abs(cell_size[2] / cell_size[0] - 1.0) < 1.e-12,
+      "LBM3D requires equal cell spacing in x, y and z.");
+  // With c = dx/dt = 1 and cs^2 = 1/3, the physical viscosity is
+  //   nu = cs^2 (tau - 1/2) dt = (tau - 1/2) dt / 3.
+  // With dt = dx, tau - 1/2 = 3 nu / dx.
+  Real const tau = 3.0 * nu / cell_size[0] + 0.5;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(tau) && tau > Real(0.5),
+      "LBM3D relaxation time must be finite and greater than 0.5.");
+  return tau;
+}
+
 LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
              GridLayout grid_layout)
     : m_initial_condition(std::move(case_definition.initial_condition)),
@@ -115,24 +136,8 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
     m_equilibrium_sponge.reference_uy = reference.velocity[1];
     m_equilibrium_sponge.reference_uz = reference.velocity[2];
   }
-  auto const cell_size = m_geometry.CellSizeArray();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(cell_size[0]) && cell_size[0] > Real(0.0) &&
-          std::isfinite(cell_size[1]) && cell_size[1] > Real(0.0) &&
-          std::isfinite(cell_size[2]) && cell_size[2] > Real(0.0),
-      "LBM3D requires positive finite cell spacing in x, y and z.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::abs(cell_size[1] / cell_size[0] - 1.0) < 1.e-12 &&
-          std::abs(cell_size[2] / cell_size[0] - 1.0) < 1.e-12,
-      "LBM3D requires equal cell spacing in x, y and z.");
-  // With c = dx/dt = 1 and cs^2 = 1/3, the physical viscosity is
-  //   nu = cs^2 (tau - 1/2) dt = (tau - 1/2) dt / 3.
-  // With dt = dx, tau - 1/2 = 3 nu / dx.
-  m_dt = cell_size[0];
-  m_tau = 3.0 * nu / m_dt + 0.5;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(m_tau) && m_tau > Real(0.5),
-      "LBM3D relaxation time must be finite and greater than 0.5.");
+  m_dt = m_geometry.CellSize(0);
+  m_tau = CheckedRelaxationTime(nu, m_geometry);
   m_force_impulse = {m_dt * case_definition.uniform_body_force.x,
                      m_dt * case_definition.uniform_body_force.y,
                      m_dt * case_definition.uniform_body_force.z};

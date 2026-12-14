@@ -2,12 +2,16 @@
 #define LBM3D_PROBE_SERIES_H_
 
 #include <memory>
+#include <iosfwd>
 #include <string>
 #include <vector>
 
 namespace lbm3d {
 
 class LBM3D;
+namespace sample_point_detail {
+struct DistributedPoints;
+}
 
 // Fixed-cell samples at completed coarse steps. The grid/rank plan is built
 // once; only selected fields in bounded batches are gathered and written.
@@ -15,12 +19,18 @@ class ProbeSeries {
 public:
   static std::string PartialOutputPath(std::string const& output_path);
 
-  ProbeSeries(std::vector<LBM3D const*> levels, std::string const& input_path,
+  ProbeSeries(std::vector<LBM3D const*> levels,
+              sample_point_detail::DistributedPoints points,
               std::string const& output_path, int interval_steps,
               std::vector<std::string> fields, bool legacy_output,
               bool protect_files);
   ~ProbeSeries();
-  void RecordCoarseStep(int coarse_step);
+  static void
+  RecordCoarseStep(std::vector<std::unique_ptr<ProbeSeries>> const& groups,
+                   int coarse_step);
+  // Collectively drain samples. Only the I/O rank writes the committed CSV
+  // prefix length, so a restart can discard any later, uncommitted rows.
+  void FlushCheckpoint(std::ostream& index, std::string const& group);
   void Finish();
 
 private:

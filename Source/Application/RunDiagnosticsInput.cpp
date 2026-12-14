@@ -119,7 +119,8 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
                               legacy_output,
                               {"rho", "ux", "uy", "uz"},
                               legacy_interval,
-                              true});
+                              true,
+                              "legacy"});
   }
   for (auto const& name : group_names) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -131,6 +132,7 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
         "Probe group names must contain only letters, digits, or underscores.");
     amrex::ParmParse group_pp("lbm3d.probe." + name);
     ProbeGroupRequest group;
+    group.name = name;
     group_pp.query("input", group.input);
     group_pp.query("output", group.output);
     amrex::Vector<std::string> fields;
@@ -166,6 +168,10 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
 #endif
   std::string surface;
   lbm_pp.query("surfel_density_path", surface);
+  m_needs_mask = HasProbes() || !m_sample_points_input.empty() ||
+                 !surface.empty() || !m_volume_path.empty();
+  for (auto const& plane : m_sample_planes)
+    m_needs_mask |= IsScientificOutput(plane.path);
   if (lbm_pp.query("series_interval_steps", m_series_interval)) {
     bool has_fields = IsScientificOutput(surface) || !m_volume_path.empty();
     for (auto const& plane : m_sample_planes)
@@ -230,12 +236,6 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
   }
 }
 
-void RunDiagnostics::ValidateProbeInputs(
-    amrex::Geometry const& geometry) const {
-  for (auto const& group : m_probe_groups)
-    ValidateSamplePointsInput(group.input, geometry, true);
-}
-
 void RunDiagnostics::ValidateTimingRun(
     SolverParameters const& parameters) const {
   if (!m_timing) {
@@ -249,7 +249,7 @@ void RunDiagnostics::ValidateTimingRun(
       "Pure-step timing requires lbm3d.progress_interval>=" +
           std::to_string(timing_end_step) + ".");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !ProbeSeriesRequested(),
+      !HasProbes(),
       "Pure-step timing requires probe series output to be disabled.");
 }
 

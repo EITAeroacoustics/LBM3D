@@ -27,11 +27,11 @@ namespace lbm3d {
 input::RunResult RunRefinedPackage(std::string const& directory,
                                    LoadedCasePackage const& package,
                                    bool mapping_detail,
+                                   SolverParameters const& parameters,
                                    bool protect_probe_files) {
   int const level_count = LevelCount(package);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       level_count >= 2, "A refined run requires at least two levels.");
-  auto const parameters = ReadSolverParameters();
 
   std::vector<CaseDefinition> definitions;
   std::vector<amrex::Geometry> geometries;
@@ -55,7 +55,8 @@ input::RunResult RunRefinedPackage(std::string const& directory,
   Checkpoint checkpoint(directory, package, parameters, diagnostics.Timing());
   for (int i = 0; i < level_count; ++i)
     checkpoint.Configure(definitions[i], i);
-  SurfelRunAdapter surfel_run(directory, package, layouts, geometries);
+  SurfelRunAdapter surfel_run(directory, package, layouts, geometries,
+                              diagnostics.RequestedMask());
   diagnostics.ValidateTimingRun(parameters);
   surfel_run.ValidateTimingRun(diagnostics.Timing(),
                                RunDiagnostics::timing_end_step);
@@ -90,8 +91,7 @@ input::RunResult RunRefinedPackage(std::string const& directory,
   auto sample = [&](FixedHierarchyDriver const& current, bool final = false) {
     if (diagnostics.FrameDue(current.Level(0).Step(), final)) {
       int first =
-          diagnostics.WriteFrame(level_solvers, current.CoveredRegions(),
-                                 package.has_surfels ? directory : "");
+          diagnostics.WriteFrame(level_solvers, current.CoveredRegions());
       surfel_run.WriteFrame(*level_solvers.back(), first);
     }
   };
@@ -106,7 +106,7 @@ input::RunResult RunRefinedPackage(std::string const& directory,
       surfel_run.AfterStep(level_solvers, composite_mass);
       sample(current);
       if (checkpoint.Periodic())
-        checkpoint.Save(level_solvers);
+        checkpoint.Save(level_solvers, diagnostics);
     };
   }
   driver.Run(observe_step, surfel_run.Correction(),
@@ -116,9 +116,8 @@ input::RunResult RunRefinedPackage(std::string const& directory,
                surfel_run.Initialize(level_solvers);
                sample(current);
              });
-  checkpoint.Save(level_solvers, true);
-  double const final_composite_mass =
-      diagnostics.Finish(driver, package.has_surfels ? directory : "");
+  checkpoint.Save(level_solvers, diagnostics, true);
+  double const final_composite_mass = diagnostics.Finish(driver);
   sample(driver, true);
   surfel_run.Finish(level_solvers, final_composite_mass);
   diagnostics.PublishFrames();

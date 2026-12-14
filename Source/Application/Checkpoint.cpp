@@ -1,6 +1,8 @@
 #include "Checkpoint.H"
+#include "RunDiagnostics.H"
 #include <BlockArchive.H>
 #include <CasePackage.H>
+#include <FixedHierarchyDriver.H>
 #include <CaseDefinition.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
@@ -220,6 +222,53 @@ std::string Marker(std::string const& header, std::uint64_t index_digest) {
              case_io::Digest(header.data(), header.size(), index_digest)) +
          "\n";
 }
+
+// Probe at most two names on the I/O rank. Save still claims each directory
+// exclusively, including later intervals and unplanned wall-clock stops.
+void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
+                         LoadedCasePackage const& package,
+                         SolverParameters const& parameters) {
+  if (prefix.empty() || !mpi::IOProcessor())
+    return;
+  auto check = [&](int step) {
+    auto const path = prefix + "_" + std::to_string(step);
+    if (fs::exists(fs::symlink_status(path)))
+      throw std::runtime_error("Cannot create checkpoint (existing directories "
+                               "are protected): " +
+                               path + ". Choose a new checkpoint.prefix.");
+  };
+
+  int const limit =
+      FixedHierarchyDriver::CheckedStepLimit(LevelCount(package), parameters);
+  int end = parameters.max_step.value_or(limit);
+  bool known_end = parameters.max_step.has_value();
+  if (parameters.stop_time) {
+    auto const dt = LevelGeometry(package, 0).CellSize(0);
+    if (end * dt >= *parameters.stop_time) {
+      // Match the driver's step * dt comparison even at roundoff boundaries.
+      int lo = start;
+      while (lo < end) {
+        int const mid = lo + (end - lo) / 2;
+        if (mid * dt < *parameters.stop_time)
+          lo = mid + 1;
+        else
+          end = mid;
+      }
+      known_end = true;
+    }
+  }
+  int first = -1;
+  if (interval > 0) {
+    int const offset = interval - start % interval;
+    if (offset <= end - start) {
+      first = start + offset;
+      check(first);
+    }
+  }
+  if (known_end && first != end &&
+      (parameters.wall_time_limit_s == 0.0 || end == start))
+    check(end);
+}
 } // namespace
 Checkpoint::Checkpoint(std::string const& directory,
                        LoadedCasePackage const& package,
@@ -235,6 +284,17 @@ Checkpoint::Checkpoint(std::string const& directory,
     throw std::runtime_error(
         "checkpoint.hdf5_driver requires checkpoint.prefix");
   if (!m_prefix.empty()) {
+    if (mpi::IOProcessor()) {
+      auto const parent =
+          fs::weakly_canonical(fs::absolute(m_prefix).parent_path());
+      auto const relative = parent.lexically_relative(
+          fs::weakly_canonical(fs::absolute(directory)));
+      if (!fs::is_directory(parent) ||
+          (!relative.empty() && *relative.begin() != ".."))
+        throw std::runtime_error("Choose checkpoint.prefix in an existing "
+                                 "directory outside the package: " +
+                                 m_prefix);
+    }
     m_writer =
         driver == "auto" ? case_io::AutoCheckpointDriver() : Driver(driver);
     case_io::ValidateDriver(m_writer);
@@ -259,8 +319,10 @@ Checkpoint::Checkpoint(std::string const& directory,
     out << "dt " << i << " " << LevelGeometry(package, i).CellSize(0) << "\n";
   out << Text(directory + "/Header");
   m_metadata = out.str();
-  if (m_restart.empty())
+  if (m_restart.empty()) {
+    CheckPlannedOutputs(m_prefix, m_interval, 0, package, parameters);
     return;
+  }
   auto marker = Text(m_restart + "/Complete");
   auto header = Text(m_restart + "/Header");
 
@@ -301,6 +363,7 @@ Checkpoint::Checkpoint(std::string const& directory,
       !parameters.stop_time || m_step * LevelGeometry(package, 0).CellSize(0) <=
                                    *parameters.stop_time,
       "stop_time precedes restart time.");
+  CheckPlannedOutputs(m_prefix, m_interval, m_step, package, parameters);
   amrex::Print() << "LBM_RESTART path=" << m_restart << " step=" << m_step
                  << " driver=" << DriverName(m_reader) << '\n';
 }
@@ -317,7 +380,8 @@ void Checkpoint::Configure(CaseDefinition& definition, int level) const {
         });
       };
 }
-void Checkpoint::Save(std::vector<LBM3D const*> const& levels, bool final) {
+void Checkpoint::Save(std::vector<LBM3D const*> const& levels,
+                      RunDiagnostics& diagnostics, bool final) {
   if (m_prefix.empty())
     return;
   int step = levels.front()->Step();
@@ -339,6 +403,9 @@ void Checkpoint::Save(std::vector<LBM3D const*> const& levels, bool final) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !failed,
       "Cannot create checkpoint (existing directories are protected): " + path);
+  // Commit the diagnostic prefix before publishing the restart marker.
+  // No extra communication when no groups are enabled.
+  auto const probes = diagnostics.FlushProbesForCheckpoint();
   std::uint64_t bytes = 0;
   amrex::Long extra_bytes = 0;
   std::vector<std::uint64_t> identities(levels.size());
@@ -381,8 +448,9 @@ void Checkpoint::Save(std::vector<LBM3D const*> const& levels, bool final) {
         fs::rename(path + "/" + name + ".tmp", path + "/" + name, error);
       return out.good() && !error;
     };
-    failed =
-        !publish("Header", header) || !publish("Complete", Marker(header, 0));
+    failed = (!probes.empty() && !publish("ProbeSegments", probes)) ||
+             !publish("Header", header) ||
+             !publish("Complete", Marker(header, 0));
   }
   mpi::ReduceIntMax(failed);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed,

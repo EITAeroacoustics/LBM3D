@@ -19,11 +19,7 @@ namespace mpi = amrex::ParallelDescriptor;
 using amrex::Box;
 using amrex::IntVect;
 
-struct Tile {
-  int block;
-  Box box;
-};
-using Batch = std::vector<Tile>;
+using Batch = VolumeRegion::Batch;
 struct Sample {
   Moments value;
   CellMask mask;
@@ -54,11 +50,10 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region) {
 }
 
 std::vector<Sample> SampleBatch(LBM3D const& solver, int level,
-                                Batch const& batch, OutputMask& mask,
+                                Batch const& batch, OutputMask const& mask,
                                 amrex::BoxArray const* covered) {
   auto const& state = solver.DistributionState();
   auto const reader = solver.MakePhysicalPopulationReader();
-  auto const dx = solver.DomainGeometry().CellSizeArray();
   struct Row {
     IntVect start;
     int length;
@@ -69,8 +64,7 @@ std::vector<Sample> SampleBatch(LBM3D const& solver, int level,
   for (auto const& tile : batch) {
     auto const& box = tile.box;
     auto const& valid = state.boxArray()[tile.block];
-    auto flags =
-        mask.Slice(level, tile.block, valid, box, dx[0] * dx[1] * dx[2]);
+    auto flags = mask.Slice(level, tile.block, valid, box);
     if (covered) {
       for (auto const& hit : covered->intersections(box)) {
         if (flags.empty())
@@ -164,8 +158,9 @@ class VolumeFile : public ScientificFile {
 
 public:
   using ScientificFile::ScientificFile;
-  void Region(LBM3D const& solver, int level, Box const& region, int id,
-              OutputMask& mask, amrex::BoxArray const* covered) {
+  void Region(LBM3D const& solver, VolumeRegion const& plan, int id,
+              OutputMask const& mask, amrex::BoxArray const* covered) {
+    auto const& [level, region, batches, rounds] = plan;
     auto const& geom = solver.DomainGeometry();
     auto dx = geom.CellSizeArray();
     auto n = region.length();
@@ -229,9 +224,6 @@ public:
     }
     Check(H5Pclose(create) >= 0);
     m_grid << "</Grid>\n";
-    auto batches = Batches(solver, region);
-    int rounds = int(batches.size());
-    mpi::ReduceIntMax(rounds);
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
@@ -277,21 +269,31 @@ public:
 void WriteVolumeXdmf(std::string const& path,
                      std::vector<LBM3D const*> const& levels,
                      std::vector<amrex::BoxArray> const& covered,
-                     OutputMask& mask, int first_step) {
+                     OutputMask const& mask, std::vector<VolumeRegion>& plan,
+                     int first_step) {
 #ifdef AMREX_USE_HDF5
   BL_PROFILE("LBM.WriteVolumeXdmf");
   VolumeFile file(path, levels.front()->Time(), levels.front()->Step(),
                   "Volume", first_step);
-  int count = 0;
-  for (int lev = 0; lev < int(levels.size()); ++lev) {
-    auto const& solver = *levels[lev];
-    amrex::BoxList regions(solver.DistributionState().boxArray());
-    while (regions.simplify() > 0) {
+  if (plan.empty()) {
+    for (int lev = 0; lev < int(levels.size()); ++lev) {
+      auto const& solver = *levels[lev];
+      amrex::BoxList regions(solver.DistributionState().boxArray());
+      while (regions.simplify() > 0) {
+      }
+      for (auto const& region : regions.data()) {
+        auto batches = Batches(solver, region);
+        int rounds = static_cast<int>(batches.size());
+        mpi::ReduceIntMax(rounds);
+        plan.push_back({lev, region, std::move(batches), rounds});
+      }
     }
-    for (auto const& region : regions.data())
-      file.Region(solver, lev, region, count++, mask,
-                  lev < int(covered.size()) ? &covered[lev] : nullptr);
-    mask.ReleaseLevel(lev);
+  }
+  int count = 0;
+  for (auto const& region : plan) {
+    int const lev = region.level;
+    file.Region(*levels[lev], region, count++, mask,
+                lev < int(covered.size()) ? &covered[lev] : nullptr);
   }
   file.Finish();
   amrex::Print() << "LBM_VOLUME path=" << path << " regions=" << count << '\n';

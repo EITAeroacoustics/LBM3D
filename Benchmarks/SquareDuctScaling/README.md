@@ -65,8 +65,16 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 
 2026-12-07 对 Halo 打包后的同步做了 128³ 每卡弱扩展 A/B 试验。取消同步虽然通过 T18 与 T11 的通信和整场逐位检查，但 2／4 卡中位单步从 1.092／1.252 ms 增至 1.352／1.554 ms；随后重跑原版恢复到 1.144／1.250 ms。该改动已撤回，原始重复计时和二进制哈希见 [Halo 同步对照](halo_pack_stage_ab_20261207.json)。此结果只覆盖 128 档弱扩展。
 
+### 性能数据有效性
+
+`status` 记录执行结果，`performance_eligible` 单独记录能否进入版本性能对照。默认 `--resource-isolation unconfirmed`。其他作业共享资源时指定 `--resource-isolation shared`。这两种情况均保留原始计时及分区检查，不能进入正式对照。
+
+确认所有计时窗口、所有使用的节点和设备均独占时，可传入 `--resource-isolation exclusive --isolation-evidence "调度器独占分配记录或全程监测记录的位置"`。由运行者提供可追溯的依据，脚本不会根据本机型号、设备 UUID 或调度作业号自动推断独占。还须成功完成三轮重复才具备对照资格。
+
+默认比较会拒绝缺少上述信息或不合格的报告。用 `compare_scaling.py old/result.json new/result.json --inspect-only` 复查历史数据时，所有结果行都标记为不可用于性能验收。此开关不跳过计时窗、输入、模型或映射检查。
+
 ### 新旧版本单步对照
 
-两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、预处理程序、输入哈希、分块、实际 slab 归属、GPU 映射与 MPI 选项，从原始计时重新计算中位数。硬件、编译选项和机器负载还需单独核实。
+两份 T16 报告均满足上面的独占和重复要求后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、预处理程序、输入哈希、分块、实际 slab 归属、GPU 映射与 MPI 选项，从原始计时重新计算中位数。硬件、编译选项和机器负载还需单独核实。
 
 每种模式和卡数都给出新旧毫秒／步，`saved_percent = 100 × (旧耗时 − 新耗时) / 旧耗时`，负数表示变慢。2／4 卡同时报告相对于各自单卡的效率。单次样本范围重叠标记只提示波动，不能替代统计显著性检验。见 [MPI 专项记录](../../Tests/Core/mpi_profile_20261212.md)。

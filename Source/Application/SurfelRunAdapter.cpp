@@ -1,4 +1,5 @@
 #include "SurfelRunAdapter.H"
+#include "OutputMask.H"
 #include "ScientificOutput.H"
 
 #include "SurfelSurfaceDensity.H"
@@ -47,9 +48,9 @@ void ReduceAndPrintIbmLoad(int step, double time_step,
 SurfelRunAdapter::SurfelRunAdapter(
     std::string directory, LoadedCasePackage const& package,
     std::vector<GridLayout> const& layouts,
-    std::vector<amrex::Geometry> const& geometries)
+    std::vector<amrex::Geometry> const& geometries, OutputMask* mask)
     : m_directory(std::move(directory)), m_package(package),
-      m_surface_density_path(ReadSurfelSurfaceDensityPath()) {
+      m_surface_density_path(ReadSurfelSurfaceDensityPath()), m_mask(mask) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_surface_density_path.empty() || package.has_surfels,
       "lbm3d.surfel_density_path requires a Surfel case package.");
@@ -64,6 +65,9 @@ SurfelRunAdapter::SurfelRunAdapter(
   for (int level = 0; level <= finest_level; ++level) {
     m_fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
         m_directory, package, level, layouts[level].mapping));
+    if (mask)
+      mask->AddLevel(level, geometries[level], layouts[level].boxes,
+                     m_fluid_boxes_by_level.back());
   }
   auto local_transport =
       ReadEbBlocks(m_directory, package, layouts.back().mapping);
@@ -155,8 +159,8 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
 
 void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step) {
   if (IsScientificOutput(m_surface_density_path)) {
-    WriteSurfelSurfaceDensity(finest, m_package, m_directory,
-                              m_surface_density_path, first_step);
+    WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
+                              m_surface, m_surface_density_path, first_step);
     m_surface_series = true;
   }
 }
@@ -166,8 +170,8 @@ void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
   if (m_surface_series)
     PublishSeries(m_surface_density_path);
   else if (!m_surface_density_path.empty()) {
-    WriteSurfelSurfaceDensity(*levels.back(), m_package, m_directory,
-                              m_surface_density_path);
+    WriteSurfelSurfaceDensity(*levels.back(), m_package, m_directory, *m_mask,
+                              m_surface, m_surface_density_path);
   }
   if (m_reflected) {
     PrintFluidMass("LBM_IBM_MASS", levels, final_composite_mass);

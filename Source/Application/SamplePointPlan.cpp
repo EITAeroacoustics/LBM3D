@@ -1,11 +1,13 @@
 #include "SamplePointPlan.H"
+#include "OutputMask.H"
 
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_GpuLaunch.H>
-#include <AMReX_MFIter.H>
+#include <algorithm>
+#include <tuple>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>
@@ -13,6 +15,8 @@
 #include <array>
 #include <cmath>
 #include <sstream>
+#include <iomanip>
+#include <limits>
 #include <type_traits>
 #include <utility>
 
@@ -75,14 +79,23 @@ std::vector<PointLocation> ReadPointBatch(PointCsvReader& reader) {
   return points;
 }
 
+std::vector<PointLevel> PointLevels(std::vector<LBM3D const*> const& levels) {
+  std::vector<PointLevel> grid;
+  for (auto const* solver : levels) {
+    auto const& state = solver->DistributionState();
+    grid.push_back(
+        {solver->DomainGeometry(), state.boxArray(), state.DistributionMap()});
+  }
+  return grid;
+}
+
 namespace {
 
 void LocatePoints(std::vector<PointLocation>& points,
-                  std::vector<LBM3D const*> const& levels) {
+                  std::vector<PointLevel> const& levels) {
   for (auto& point : points) {
     for (int level = static_cast<int>(levels.size()) - 1; level >= 0; --level) {
-      auto const& solver = *levels[level];
-      auto const& geometry = solver.DomainGeometry();
+      auto const& geometry = levels[level].geometry;
       auto const& domain = geometry.Domain();
       std::array<int, 3> cell{};
       bool inside = true;
@@ -101,8 +114,7 @@ void LocatePoints(std::vector<PointLocation>& points,
       }
       amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
       auto const intersections =
-          solver.DistributionState().boxArray().intersections(
-              amrex::Box(index, index));
+          levels[level].boxes.intersections(amrex::Box(index, index));
       if (!intersections.empty()) {
         AMREX_ALWAYS_ASSERT(intersections.size() == 1);
         point.cell = cell;
@@ -120,7 +132,9 @@ void LocatePoints(std::vector<PointLocation>& points,
 } // namespace
 
 DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
-                                   std::vector<LBM3D const*> const& levels) {
+                                   std::vector<PointLevel> const& levels,
+                                   OutputMask& mask, std::string const& label,
+                                   std::size_t point_offset) {
   static_assert(std::is_trivially_copyable_v<OwnedPoint>);
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -134,8 +148,7 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
     points.all = std::move(root_points);
     LocatePoints(points.all, levels);
     for (auto const& point : points.all) {
-      int const owner =
-          levels[point.level]->DistributionState().DistributionMap()[point.box];
+      int const owner = levels[point.level].mapping[point.box];
       ++counts[owner];
     }
     for (int owner = 1; owner < ranks; ++owner) {
@@ -145,8 +158,7 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
     outgoing.resize(points.all.size());
     for (int position = 0; position < points.all.size(); ++position) {
       auto const& point = points.all[position];
-      int const owner =
-          levels[point.level]->DistributionState().DistributionMap()[point.box];
+      int const owner = levels[point.level].mapping[point.box];
       outgoing[next[owner]++] = {point.cell, point.level, point.box, position};
     }
     for (int owner = 0; owner < ranks; ++owner) {
@@ -162,7 +174,82 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
       MPI_Scatterv(outgoing.data(), byte_counts.data(), byte_offsets.data(),
                    MPI_BYTE, points.local.data(),
                    local_count * sizeof(OwnedPoint), MPI_BYTE, root, comm));
+  if (mask.Enabled()) {
+    // Only the owning rank looks up geometry. Reduce a single index once
+    // so the root can report the original coordinates without another CSV read.
+    int first_solid = std::numeric_limits<int>::max();
+    for (auto const& point : points.local) {
+      auto const& level = levels[point.level];
+      if (mask.Solid(point.level, point.box,
+                     level.boxes[point.box].index(amrex::IntVect(point.cell))))
+        first_solid = std::min(first_solid, point.position);
+    }
+    amrex::ParallelDescriptor::ReduceIntMin(first_solid, root);
+    if (rank == root && first_solid != std::numeric_limits<int>::max()) {
+      auto const& p = points.all[first_solid];
+      std::ostringstream message;
+      message << std::setprecision(17) << label << " point "
+              << point_offset + first_solid << " at (" << p.requested[0] << ", "
+              << p.requested[1] << ", " << p.requested[2]
+              << ") lies in a fully solid cell on level " << p.level
+              << ". Move it into the fluid.";
+      amrex::Abort(message.str());
+    }
+  }
   return points;
+}
+
+DistributedPoints ReadProbeGroup(std::string const& path,
+                                 std::string const& name,
+                                 std::vector<PointLevel> const& levels,
+                                 OutputMask& mask) {
+  std::vector<PointLocation> points;
+  if (amrex::ParallelDescriptor::IOProcessor()) {
+    PointCsvReader reader(path, "probe group " + name);
+    PointLocation point;
+    while (reader.Next(point)) {
+      points.push_back(point);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(points.size() <= sample_points_per_batch,
+                                       "Probe group exceeds 65536 points: " +
+                                           path);
+      auto const& geometry = levels.front().geometry;
+      for (int axis = 0; axis < 3; ++axis)
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            point.requested[axis] >= geometry.ProbLo(axis) &&
+                point.requested[axis] < geometry.ProbHi(axis),
+            "Sample point lies outside the physical domain at line " +
+                std::to_string(reader.LineNumber()) + ": " + path);
+    }
+  }
+  return DistributePoints(std::move(points), levels, mask,
+                          "Probe group " + name);
+}
+
+std::vector<std::vector<BoxBatch>>
+BuildPointBatches(std::vector<LBM3D const*> const& levels,
+                  std::vector<OwnedPoint> owned, std::vector<DeviceCell>& cells,
+                  std::vector<int>& positions) {
+  std::sort(owned.begin(), owned.end(), [](auto const& a, auto const& b) {
+    return std::tie(a.level, a.box, a.position) <
+           std::tie(b.level, b.box, b.position);
+  });
+  std::vector<std::vector<BoxBatch>> batches(levels.size());
+  cells.reserve(owned.size());
+  positions.reserve(owned.size());
+  for (auto const& point : owned) {
+    auto& level = batches[point.level];
+    if (level.empty() || level.back().box != point.box) {
+      int local =
+          levels[point.level]->DistributionState().localindex(point.box);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          local >= 0, "Sample point owner must hold its grid block.");
+      level.push_back({point.box, local, static_cast<int>(cells.size()), 0});
+    }
+    ++level.back().count;
+    cells.push_back({point.cell[0], point.cell[1], point.cell[2]});
+    positions.push_back(point.position);
+  }
+  return batches;
 }
 
 void LaunchPointSampling(LBM3D const& solver,
@@ -170,15 +257,13 @@ void LaunchPointSampling(LBM3D const& solver,
                          DeviceCell const* cells, amrex::Real* values, int slot,
                          int local_point_count, int field_count,
                          amrex::GpuArray<int, 4> fields) {
+  if (batches.empty())
+    return;
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
-  for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-    int const local_box = distribution.localindex(mfi.index());
-    BoxBatch const batch = batches[local_box];
-    if (batch.count == 0) {
-      continue;
-    }
-    auto const field = distribution[mfi].const_array();
+  for (auto const batch : batches) {
+    int const local_box = batch.local_box;
+    auto const field = distribution[batch.box].const_array();
     amrex::ParallelFor(batch.count, [=] AMREX_GPU_DEVICE(int index) noexcept {
       int const position = batch.first + index;
       auto const& cell = cells[position];

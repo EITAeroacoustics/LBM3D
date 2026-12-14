@@ -3,11 +3,15 @@
 #include "CaseMapping.H"
 #include "Checkpoint.H"
 #include "SolverInput.H"
+#include "SamplePointPlan.H"
+#include <LBM3D.H>
+#include <FixedHierarchyDriver.H>
 #include <SolverParameters.H>
 
 #include "RunDiagnostics.H"
 #include "SurfelSurfaceDensity.H"
 #include <CasePackage.H>
+#include <SurfelPackage.H>
 #include <InputSession.H>
 
 #include <AMReX.H>
@@ -40,6 +44,17 @@ char const* BoundaryName(lbm3d::BoundaryCondition boundary) {
   }
   throw std::runtime_error("unknown package boundary");
 }
+// Keep package-dependent input checks identical in preflight and execution.
+// The numerical limits are owned by the core and the hierarchy driver.
+void ValidateRun(lbm3d::LoadedCasePackage const& package,
+                 lbm3d::SolverParameters const& parameters) {
+  int const levels = lbm3d::LevelCount(package);
+  lbm3d::FixedHierarchyDriver::CheckedStepLimit(levels, parameters);
+  for (int level = 0; level < levels; ++level)
+    lbm3d::LBM3D::CheckedRelaxationTime(parameters.nu,
+                                        lbm3d::LevelGeometry(package, level));
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -51,6 +66,8 @@ int main(int argc, char* argv[]) {
     bool mapping_detail = false;
     package_pp.query("mapping_detail", mapping_detail);
     auto package = lbm3d::ReadCasePackage(directory);
+    auto const parameters = lbm3d::ReadSolverParameters();
+    ValidateRun(package, parameters);
     if (session.Enabled()) {
       auto const geometry = lbm3d::LevelGeometry(package, 0);
       std::ostringstream summary;
@@ -87,15 +104,26 @@ int main(int argc, char* argv[]) {
             "Surface density requires a refined Surfel case package.");
         lbm3d::RunDiagnostics diagnostics(
             lbm3d::LevelGeometry(package, lbm3d::LevelCount(package) - 1));
-        diagnostics.ValidateProbeInputs(geometry);
         if (lbm3d::LevelCount(package) > 1)
           diagnostics.ValidateRefinedOptions();
-        auto parameters = lbm3d::ReadSolverParameters();
         diagnostics.ValidateTimingRun(parameters);
         lbm3d::Checkpoint checkpoint(directory, package, parameters,
                                      diagnostics.Timing());
-        for (int level = 0; level < lbm3d::LevelCount(package); ++level)
-          lbm3d::SelectLevelMapping(package, level, false);
+        std::vector<lbm3d::sample_point_detail::PointLevel> grid;
+        for (int level = 0; level < lbm3d::LevelCount(package); ++level) {
+          auto const mapping = lbm3d::SelectLevelMapping(package, level, false);
+          if (diagnostics.HasProbes()) {
+            grid.push_back({lbm3d::LevelGeometry(package, level),
+                            lbm3d::LevelBoxes(package, level), mapping});
+            if (package.has_surfels) {
+              diagnostics.RequestedMask()->AddLevel(
+                  level, grid.back().geometry, grid.back().boxes,
+                  lbm3d::ReadRefinedFluidBoxes(directory, package, level,
+                                               mapping));
+            }
+          }
+        }
+        diagnostics.ValidateProbeInputs(grid);
         session.Report("# CONFIG_OK solve");
       }
     }
@@ -103,9 +131,9 @@ int main(int argc, char* argv[]) {
       auto const result =
           package.refined_levels.empty()
               ? lbm3d::RunSinglePackage(directory, package, mapping_detail,
-                                        session.Enabled())
+                                        parameters, session.Enabled())
               : lbm3d::RunRefinedPackage(directory, package, mapping_detail,
-                                         session.Enabled());
+                                         parameters, session.Enabled());
       session.Finish(result);
     }
   } catch (std::exception const& error) {

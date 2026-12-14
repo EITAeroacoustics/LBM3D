@@ -25,10 +25,10 @@ namespace lbm3d {
 input::RunResult RunSinglePackage(std::string const& directory,
                                   LoadedCasePackage const& package,
                                   bool mapping_detail,
+                                  SolverParameters const& parameters,
                                   bool protect_probe_files) {
   GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
   auto geometry = CaseGeometry(package);
-  auto const parameters = ReadSolverParameters();
   // Probe diagnostics retain solver-state references during a run.
   std::optional<Driver> driver_storage;
   RunDiagnostics diagnostics(geometry);
@@ -85,21 +85,21 @@ input::RunResult RunSinglePackage(std::string const& directory,
       if (diagnostics.ObservesSteps())
         diagnostics.AfterStep(solver);
       if (diagnostics.FrameDue(solver.Step()))
-        diagnostics.WriteFrame({&solver}, {}, {});
+        diagnostics.WriteFrame({&solver}, {});
       if (checkpoint.Periodic())
-        checkpoint.Save({&solver});
+        checkpoint.Save({&solver}, diagnostics);
     };
   }
   driver.Run(observe_step, nullptr, [&](LBM3D const& initialized) {
     diagnostics.ConfigureProbeSeries({&initialized}, protect_probe_files);
     if (diagnostics.SeriesEnabled())
-      diagnostics.WriteFrame({&initialized}, {}, {});
+      diagnostics.WriteFrame({&initialized}, {});
   });
   auto const& solver = driver.Solver();
-  checkpoint.Save({&solver}, true);
+  checkpoint.Save({&solver}, diagnostics, true);
   diagnostics.Finish(solver);
   if (diagnostics.FrameDue(solver.Step(), true))
-    diagnostics.WriteFrame({&solver}, {}, {});
+    diagnostics.WriteFrame({&solver}, {});
   diagnostics.PublishFrames();
   amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real) << '\n';
   amrex::Print() << "CASE PACKAGE completed step=" << driver.Solver().Step()

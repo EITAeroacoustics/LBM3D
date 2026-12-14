@@ -28,6 +28,10 @@ struct SpongeForceMask;
 
 class LBM3D {
 public:
+  // Validate lattice time scaling without allocating a distribution field.
+  static amrex::Real CheckedRelaxationTime(amrex::Real nu,
+                                           amrex::Geometry const& geometry);
+
   LBM3D(amrex::Real nu, CaseDefinition case_definition,
         amrex::Geometry const& geometry, GridLayout grid_layout);
   ~LBM3D();

@@ -316,6 +316,18 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
     }
 
 
+def performance_eligible(report: dict) -> bool:
+    """A clean launch alone cannot establish exclusive resources."""
+    evidence = report.get("isolation_evidence")
+    return (
+        report.get("status") == "passed"
+        and report.get("repeats") == 3
+        and report.get("resource_isolation") == "exclusive"
+        and isinstance(evidence, str)
+        and bool(evidence.strip())
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solver", type=Path)
@@ -329,7 +341,20 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
+    parser.add_argument(
+        "--resource-isolation",
+        choices=("unconfirmed", "shared", "exclusive"),
+        default="unconfirmed",
+        help="operator declaration covering all nodes and all measurement windows",
+    )
+    parser.add_argument(
+        "--isolation-evidence",
+        default="",
+        help="record of exclusive allocation or monitoring for the whole run",
+    )
     args = parser.parse_args()
+    if args.resource_isolation == "exclusive" and not args.isolation_evidence.strip():
+        parser.error("exclusive resources require --isolation-evidence")
     if args.max_grid_size <= 0 or args.max_grid_size % 8:
         parser.error("--max-grid-size must be a positive multiple of 8")
     if args.max_grid_size_xz is not None and (
@@ -348,6 +373,11 @@ def main() -> None:
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",
+        "performance_eligible": False,
+        "turbulence_model": "laminar",
+        "wall_model": "resolved",
+        "resource_isolation": args.resource_isolation,
+        "isolation_evidence": args.isolation_evidence.strip(),
         "solver_sha256": sha256(args.solver),
         "preprocess_sha256": sha256(args.preprocess),
         "warmup_steps": 10,
@@ -365,11 +395,14 @@ def main() -> None:
                 report["modes"][mode] = run_mode(args, mode, Path(temp))
                 report_path.write_text(json.dumps(report, indent=2) + "\n")
         report["status"] = "passed"
+        report["performance_eligible"] = performance_eligible(report)
     except (RuntimeError, ValueError) as error:
         report["status"] = "failed"
         report["reason"] = str(error)
     report_path.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"{report['status']}: {report_path}")
+    print(
+        f"{report['status']} performance_eligible={report['performance_eligible']}: {report_path}"
+    )
     if report["status"] != "passed":
         raise SystemExit(1)
 

@@ -1,4 +1,5 @@
 #include "ScientificOutput.H"
+#include "OutputMask.H"
 #include <AMReX_BLProfiler.H>
 #include "SurfelSurfaceDensity.H"
 
@@ -91,8 +92,7 @@ std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
   return needed;
 }
 
-amrex::MultiFab MakeDensityShell(LBM3D const& solver,
-                                 std::string const& package_directory,
+amrex::MultiFab MakeDensityShell(LBM3D const& solver, OutputMask const& mask,
                                  int finest_level,
                                  std::vector<int> const& needed,
                                  std::vector<int>& selected_to_original) {
@@ -125,19 +125,13 @@ amrex::MultiFab MakeDensityShell(LBM3D const& solver,
         });
     // The package records every solid or cut cell in the surface bounds.
     // Only complete fluid cells participate in point reconstruction.
-    auto const fluid_records = ReadRefinedSurfelFluidCells(
-        package_directory, finest_level, original_box);
+    auto const& fluid_records = mask.Entries(finest_level, original_box);
     if (!fluid_records.empty()) {
       std::vector<std::array<int, 3>> excluded_cells;
       excluded_cells.reserve(fluid_records.size());
       for (auto const& record : fluid_records) {
-        amrex::IntVect const cell(
-            AMREX_D_DECL(record.cell[0], record.cell[1], record.cell[2]));
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            mfi.validbox().contains(cell),
-            "Surfel fluid-cell record lies outside its grid box; regenerate "
-            "the case package.");
-        excluded_cells.push_back(record.cell);
+        auto const cell = mfi.validbox().atOffset(record.offset);
+        excluded_cells.push_back({cell[0], cell[1], cell[2]});
       }
       amrex::Gpu::DeviceVector<std::array<int, 3>> device_cells(
           excluded_cells.size());
@@ -411,17 +405,22 @@ void WriteParallelHeader(std::string const& path, int ranks) {
 void WriteSurfelSurfaceDensity(LBM3D const& finest,
                                LoadedCasePackage const& package,
                                std::string const& package_directory,
+                               OutputMask const& mask,
+                               std::unique_ptr<SurfaceSamplingPlan>& plan,
                                std::string const& output_path, int first_step) {
   BL_PROFILE("LBM.WriteSurfelSurfaceDensity");
   auto const& boxes = finest.DistributionState().boxArray();
   auto const& mapping = finest.DistributionState().DistributionMap();
-  auto local_facets =
-      ReadRefinedSurfelFacetBoxes(package_directory, package, mapping);
-  std::vector<int> const needed = NeededBoxes(boxes, local_facets);
+  if (!plan) {
+    plan = std::make_unique<SurfaceSamplingPlan>();
+    plan->facets =
+        ReadRefinedSurfelFacetBoxes(package_directory, package, mapping);
+    plan->needed = NeededBoxes(boxes, plan->facets);
+  }
+  auto const& local_facets = plan->facets;
   std::vector<int> selected_to_original;
-  amrex::MultiFab density =
-      MakeDensityShell(finest, package_directory, package.surfel_level, needed,
-                       selected_to_original);
+  amrex::MultiFab density = MakeDensityShell(
+      finest, mask, package.surfel_level, plan->needed, selected_to_original);
   std::vector<int> original_to_selected(boxes.size(), -1);
   for (int selected = 0; selected < selected_to_original.size(); ++selected) {
     original_to_selected[selected_to_original[selected]] = selected;

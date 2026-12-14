@@ -1,6 +1,7 @@
 #ifndef LBM3D_RUN_DIAGNOSTICS_H_
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
+#include "OutputMask.H"
 #include <array>
 #include <memory>
 #include <optional>
@@ -15,9 +16,13 @@ class BoxArray;
 namespace lbm3d {
 
 class LBM3D;
+struct VolumeRegion;
 class CompositeStateSampler;
 class FixedHierarchyDriver;
 class ProbeSeries;
+namespace sample_point_detail {
+struct PointLevel;
+}
 struct SolverParameters;
 
 // Application diagnostics; numerical stepping and stop rules stay in Driver.
@@ -31,22 +36,26 @@ public:
   explicit RunDiagnostics(amrex::Geometry const& output_geometry);
   ~RunDiagnostics();
 
-  void ValidateProbeInputs(amrex::Geometry const& geometry) const;
+  void ValidateProbeInputs(
+      std::vector<sample_point_detail::PointLevel> const& levels);
   void ValidateTimingRun(SolverParameters const& parameters) const;
   void ConfigureProbeSeries(std::vector<LBM3D const*> levels,
                             bool protect_probe_files);
 
+  // Called once per level with the rank-local records already read for IBM.
+  OutputMask* RequestedMask() { return m_needs_mask ? &m_mask : nullptr; }
+  bool HasProbes() const { return !m_probe_groups.empty(); }
   bool SeriesEnabled() const { return m_series_interval > 0; }
   bool FrameDue(int step, bool final = false) const {
     return SeriesEnabled() && step != m_last_frame &&
            (m_last_frame < 0 || final || step % m_series_interval == 0);
   }
   int WriteFrame(std::vector<LBM3D const*> const& levels,
-                 std::vector<amrex::BoxArray> const& covered,
-                 std::string const& eb_directory);
+                 std::vector<amrex::BoxArray> const& covered);
   void PublishFrames() const;
+  std::string FlushProbesForCheckpoint();
   bool ObservesSteps() const {
-    return m_metrics_interval > 0 || m_timing || ProbeSeriesRequested();
+    return m_metrics_interval > 0 || m_timing || HasProbes();
   }
   int MetricsInterval() const { return m_metrics_interval; }
   bool FieldSummary() const { return m_field_summary; }
@@ -58,12 +67,10 @@ public:
   // Return the composite mass only when this step emits metrics.
   std::optional<double> AfterStep(FixedHierarchyDriver const& hierarchy);
   // Return the final composite mass, reusing this step's metrics if available.
-  double Finish(FixedHierarchyDriver const& hierarchy,
-                std::string const& eb_directory);
+  double Finish(FixedHierarchyDriver const& hierarchy);
 
 private:
   void LoadInput(amrex::Geometry const& output_geometry);
-  bool ProbeSeriesRequested() const { return !m_probe_groups.empty(); }
 
   struct SamplePlaneRequest {
     std::string path;
@@ -77,12 +84,16 @@ private:
     std::vector<std::string> fields;
     int interval_steps = 1;
     bool legacy_output = false;
+    std::string name;
   };
 
   void EnsureCompositeSampler(FixedHierarchyDriver const& hierarchy);
   void RecordTiming(int step, int levels);
   void RequireCompletedTiming(int step) const;
   double PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy);
+  bool m_needs_mask = false;
+  OutputMask m_mask;
+  std::vector<VolumeRegion> m_volume_plan;
   int m_series_interval = 0, m_first_frame = -1, m_last_frame = -1;
   int m_metrics_interval = 0;
   bool m_field_summary = false;
