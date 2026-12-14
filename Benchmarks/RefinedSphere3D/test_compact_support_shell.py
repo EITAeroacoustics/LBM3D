@@ -1,4 +1,4 @@
-"""Check compact shell support before running the expensive V20 preprocess."""
+"""Check compact shell support before running the expensive V23 preprocess."""
 
 from __future__ import annotations
 
@@ -35,14 +35,14 @@ class CompactSupportShellTest(unittest.TestCase):
             "sphere.wake_perturbation_amplitude": "0.01",
         }
         header = [
-            "LBM3D_CASE_V20",
+            "LBM3D_CASE_V23",
             "dimensionless",
             "2 3 0 0 0 0",
             "0 0 0",
-            "1 0.1 0 0 1",
-            "0 0",
-            "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 1",
-            "1 2",
+            "0 1 1",
+            "1 0.1 0 0",
+            "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0",
+            "2",
             "((0,0,0) (11,95,95) (0,0,0)) 0 0 0.15",
             "((180,0,0) (191,95,95) (0,0,0)) 0 1 0.15",
             "0 384 0 192 0 192",
@@ -63,9 +63,8 @@ class CompactSupportShellTest(unittest.TestCase):
         for line, altered in (
             (2, "0 3 0 0 0 0"),
             (3, "0.01 0 0"),
-            (4, "1 0.2 0 0 1"),
-            (5, "1 0"),
-            (7, "1 1"),
+            (5, "1 0.2 0 0"),
+            (7, "1"),
             (10, "0 380 0 192 0 192"),
         ):
             with self.subTest(header_line=line):

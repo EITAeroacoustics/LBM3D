@@ -56,9 +56,9 @@ def prepare(source: Path, output: Path, reynolds: int) -> dict:
         or abs(viscosity - 0.0048) > 1.0e-15
         or source_manifest["wake_perturbation_amplitude"] != 0.01
         or source_manifest["stl_file_sha256"] != sha256_file(source_stl)
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V20"
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V23"
     ):
-        raise ValueError("Source must be a completed binary-STL V20 Re=250 L5 case")
+        raise ValueError("Source must be a completed binary-STL V23 Re=250 L5 case")
 
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)

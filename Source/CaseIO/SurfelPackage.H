@@ -38,7 +38,7 @@ ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
 std::vector<SurfelBoxData>
 ReadSurfelFacetBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                      amrex::DistributionMapping const& mapping);
-// Read the V20 fluid records of one box for density reconstruction.
+// Read the V23 fluid records of one box for density reconstruction.
 std::vector<SurfelFluidCellData>
 ReadSurfelFluidCells(std::string const& directory, int box_id);
 

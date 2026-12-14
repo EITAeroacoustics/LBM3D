@@ -1,6 +1,5 @@
 #include "BlockArchive.H"
 #include "StateFile.H"
-#include <AMReX_NFiles.H>
 #include <array>
 #include <climits>
 #include <fstream>
@@ -32,23 +31,6 @@ std::uint64_t Digest(char const* data, std::size_t size, std::uint64_t seed) {
     seed = (seed ^ static_cast<unsigned char>(data[i])) * 1099511628211ULL;
   return seed;
 }
-std::string ReadLegacyBlock(std::string const& path, int id,
-                            std::uint64_t expected_bytes) {
-  auto e = ReadEntry(path, id, expected_bytes);
-  std::ifstream file(amrex::NFilesIter::FileName(int(e[1]), path + "/Data_"),
-                     std::ios::binary | std::ios::ate);
-  auto end = file.tellg();
-  if (end < 0 || e[2] > std::uint64_t(end) || e[3] > std::uint64_t(end) - e[2])
-    throw std::runtime_error("Missing or truncated archive " + path);
-  std::string data(e[3], '\0');
-  file.seekg(e[2]);
-  file.read(data.data(), data.size());
-  if (!file || Digest(data.data(), data.size()) != e[4])
-    throw std::runtime_error("Invalid archive checksum " + path + " box " +
-                             std::to_string(id));
-  return data;
-}
-
 void ReadStateArchive(
     StateStorage storage, StateDriver driver, std::uint64_t identity,
     std::string const& path, amrex::FabArrayBase const& layout,

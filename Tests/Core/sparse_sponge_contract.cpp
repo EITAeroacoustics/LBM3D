@@ -39,12 +39,12 @@ int main(int argc, char* argv[]) {
     invalid.regions[0].cells.setSmall(1, 1);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !lbm3d::SpongeDefinitionValid(invalid, domain),
-        "V17 sponge regions must span each boundary face.");
+        "V23 sponge regions must span each boundary face.");
     invalid = definition;
     invalid.regions.push_back(invalid.regions[0]);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !lbm3d::SpongeDefinitionValid(invalid, domain),
-        "V17 must not contain duplicate definitions of a face.");
+        "V23 must not contain duplicate definitions of a face.");
     int const large_end = std::numeric_limits<int>::max() - 1;
     amrex::Box const large_domain(
         amrex::IntVect(AMREX_D_DECL(0, 0, 0)),

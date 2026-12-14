@@ -50,7 +50,7 @@ mpiexec -n 1 lbm3d --config run.inputs
 
 ## 核对结果
 
-1. 前处理成功后，`package-v1/` 中有 `Header` 和 `Complete`。两阶段的 `package.directory` 必须指向同一目录。
+1. 前处理成功后，`package-v1/` 中应有 `Header`、`Manifest` 和 `Complete`。目录名中的 `v1` 只是示例名称，格式版本以包内标识为准。两阶段的 `package.directory` 必须指向同一目录。
 2. 求解启动时核对网格 `128 × 64 × 64`、格宽 1、x 方向入口和出口、y/z 周期边界以及运动黏度 0.06。
 3. 完成 100 步后，`centerline.csv` 包含 1 行表头和 30 行数据。3 个探针在第 10、20、…、100 步各采样一次。均匀流的密度应接近 1，x 速度接近 0.02，y、z 速度接近 0。
 4. 每次生产运行在启动目录生成 `lbm3d-preprocess-*.inputs` 或 `lbm3d-solve-*.inputs`。其中记录程序版本、MPI 进程数、工作目录和生效参数。成功时末尾有 `# completed`，求解记录还包含完成步数、模拟时间和停止原因。保留这些文件、点表、案例包和作业日志以便复现。
@@ -91,11 +91,15 @@ mpiexec -n 1 lbm3d --config restart.inputs
 
 详见[参数说明](InputNames.md)。分层截面填写物理位置，表面密度只用于分层 EB2 包。可直接在 ParaView 打开 center.xdmf 或 surface.xdmf，保持配套 HDF5 文件与之同目录。
 
+## 升级旧算例包
+
+**所有旧算例包都要重新生成。** 新程序只读写 V23，包括均匀流、方管、TGV、固定 STL、球体和分层算例。保留原程序、原包和已有断点。复制配置和附带文件，将两个配置文件中的 `package.directory` 改为同一个新目录，按[第一次运行](#第一次运行)重新预检、写包和求解。新算例从初态开始，移除 `restart.path`，为输出设置新路径。旧计算续算请使用原程序和原包。不要手改版本号或拼接文件。固定 STL 可参考[非轴向入口示例](InputNames.md#共用参考状态与固定几何)。
+
+**EB2 包**指含固定实体几何的 V23 算例包。以[小球绕流](RefinedSphere3D/preprocess.inputs)为例，填写 `surface.stl_file` 后，前处理程序调用 AMReX 的嵌入边界模块 EB2，计算球面切过的格子、流体体积、壁面位置和法向。LBM3D 根据这些信息生成反射输运数据，一并写入算例包。用户无需另备 EB2 文件。没有实体的均匀流和 TGV 也使用 V23，包内没有这些几何记录。
+
 ## 从按轴边界迁移
 
 单层均匀流如需独立面值，请参考 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。把 `boundary.x/y/z` 分成六个 `.type`，移除公共 `boundary.reference_density`，为每个入口单独填写速度、每个出口单独填写密度，为远场填写两者。可以仅将 `x_min` 设为远场并保留 `x_max` 密度出口。
-
-含 EB2 的固定几何包升级到 V22 清单，额外校验 `EbWork`。旧 EB2 包请重新前处理。非 EB2 的 V21 包仍可使用。无清单的旧包均须重新生成。复制和归档时保留整个包，含 `Manifest`、`Header`、`Complete` 及所有子目录。逐面状态和固定 EB2 的 Header 布局仍分别为 V19 和 V20。固定 STL 的[非轴向入口示例](InputNames.md#共用参考状态与固定几何)支持独立给定初始场和来流。
 
 ## 从旧版单组探针迁移
 

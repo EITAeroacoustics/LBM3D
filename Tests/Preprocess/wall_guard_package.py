@@ -32,7 +32,7 @@ def run(root, build, ranks, name, *args):
 
 
 def sample_rows(data):
-    # V20 block prefix contains three integer indices and three axis records.
+    # V23 block prefix contains three integer indices and three axis records.
     magic, _, subdivisions, _ = struct.unpack_from("=Q3i", data)
     if magic != 0x4542325F56323005:
         raise AssertionError("Missing sampling records")

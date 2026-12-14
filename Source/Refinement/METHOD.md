@@ -1,11 +1,11 @@
 # Fixed local refinement: numerical contract
 
-V10 and sparse Surfel case packages store fixed nested 2:1 regions and a separate
+Refined V23 case packages store fixed nested 2:1 regions and a separate
 four-component `InitialMacros_<level>/Blocks.h5` field for each fine level. Each level is read with its current `DistributionMapping`.
 The package stores geometry and boxes independently of rank ownership.
 Each child region stays at least two parent-level cells inside its parent's
-valid region. V10 contains no Surfel; sparse Surfel packages place static Surfels and reflected
-transport records only on the finest level. There is no runtime regridding.
+valid region. Only the EB2 variant stores static Surfels and reflected
+transport records, all on the finest level. There is no runtime regridding.
 
 Sparse Surfel packages permit a fixed set of aligned boxes on each fine level. The
 coarsened child footprint, rather than its bounding box, defines which parent
@@ -82,7 +82,7 @@ The preprocessor writes per-box Surfel, fluid-cell and reflected-transport
 records under the finest level before publishing `Complete`. Distributed
 reads use the current mapping. Surfel support and AA target slots must remain
 inside the finest valid region; cross-level Surfel routing is not implemented.
-For x-open cases, V17 and V20 store sparse L0 strengths on open faces and
+For x-open cases, V23 can store sparse L0 strengths on open faces and
 transverse mirrors with zero normal reference speed. No sponge acts on fine
 levels. The first refined patch stays at least one undamped L0 cell from each
 sponge region.

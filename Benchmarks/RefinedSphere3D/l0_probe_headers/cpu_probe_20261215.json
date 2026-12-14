@@ -1,0 +1,19 @@
+{
+  "purpose": "T45 L0 grid probes from the V23 CPU preprocessor. Trailing spaces removed. BoxArray records identical to the previous fixtures.",
+  "preprocess_binary_sha256": "c6b6b7b4b03547bc7fd4d87a61512ae397db2d630d9875eb9929eace87e5c760",
+  "build": "AMReX 26.11, MPI/OpenMP FP64, one CPU rank, max_grid_size=32, blocking_factor=2",
+  "headers": {
+    "D144": {
+      "boxes": 45,
+      "cpu_sha256": "0877ebe5673eae598618b44bcd3cbf581ef22b34aed4a70931abd3a8639889bb"
+    },
+    "D192": {
+      "boxes": 54,
+      "cpu_sha256": "b9c32e6d06a91f02d75aae44eb21cdd9949593d18306b8cc63108627f6be3994"
+    },
+    "D96": {
+      "boxes": 12,
+      "cpu_sha256": "67e046fb0c07a311f20b1317b65837b89e5a2f60f977a3a787a6bde7fb21a650"
+    }
+  }
+}

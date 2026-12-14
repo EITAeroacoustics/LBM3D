@@ -1,4 +1,4 @@
-"""Read V20 indexed records in analysis scripts without loading entire shards."""
+"""Read V23 indexed records in analysis scripts without loading entire shards."""
 
 from __future__ import annotations
 
@@ -16,41 +16,14 @@ def digest(data):
     return value
 
 
-class Block:
-    def __init__(self, directory: Path, index: int):
-        self.parent = directory
-        self.name = f"Box_{index}"
-        with (directory / "Index").open("rb") as stream:
-            stream.seek(index * ENTRY.size)
-            raw = stream.read(ENTRY.size)
-        if len(raw) != ENTRY.size:
-            raise ValueError(f"Truncated index in {directory}")
-        key, file, self.offset, self.length, self.digest, checksum = ENTRY.unpack(raw)
-        if checksum != digest(raw[:40]) or key != index + 1 or not self.length:
-            raise ValueError(f"Invalid block index in {directory}")
-        self.file = directory / f"Data_{file:05d}"
-        if self.offset + self.length > self.file.stat().st_size:
-            raise ValueError(f"Truncated block in {self.file}")
-
+class HdfBlock:
     def relative_to(self, path):
         return (self.parent / self.name).relative_to(path)
-
-    def read_bytes(self):
-        with self.file.open("rb") as stream:
-            stream.seek(self.offset)
-            data = stream.read(self.length)
-        if len(data) != self.length:
-            raise ValueError(f"Short read in {self.file}")
-        if digest(data) != self.digest:
-            raise ValueError(f"Checksum mismatch in {self.file}")
-        return data
 
     def open(self, mode="r"):
         data = self.read_bytes()
         return io.BytesIO(data) if mode == "rb" else io.StringIO(data.decode())
 
-
-class HdfBlock(Block):
     def __init__(self, file, key, index, row, size):
         self.file = file
         self.parent = file.parent
@@ -99,21 +72,19 @@ def blocks(directory: Path):
                 for i, row in enumerate(rows)
             ]
 
-    index = directory / "Index"
-    if not index.exists():
-        # Isolated unit fixtures represent decoded blocks as individual files.
-        return sorted(directory.glob("Box_*"))
-    size = index.stat().st_size
-    if size % ENTRY.size:
-        raise ValueError(f"Truncated index in {directory}")
-    return [Block(directory, i) for i in range(size // ENTRY.size)]
+    if any((directory / name).exists() for name in ("Index", "Blocks.h5")) or any(
+        directory.glob("Data_*")
+    ):
+        raise ValueError(f"Unsupported or incomplete archive in {directory}")
+    # Isolated unit fixtures represent decoded blocks as individual files.
+    return sorted(directory.glob("Box_*"))
 
 
 def archives(package: Path):
     for directory in sorted(
         {
             item.parent
-            for name in ("Index", "Blocks.h5", "State.h5")
+            for name in ("Index", "Blocks.h5", "State.h5", "Data_*")
             for item in package.rglob(name)
         }
     ):

@@ -110,7 +110,7 @@ def main() -> None:
             },
         }
     if any(records[key] <= 0 for key in ("sources", "targets", "gradients")):
-        raise ValueError("Completed V20 package has no transport or gradients")
+        raise ValueError("Completed V23 package has no transport or gradients")
 
     l4_cells = occupied(levels[4])
     thickness = sampled_ray_thickness(l4_cells)

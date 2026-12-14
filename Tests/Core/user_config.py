@@ -196,11 +196,11 @@ def main() -> None:
             shared.replace("package-v1", "shared-package")
         )
         launch(preprocess, "shared.inputs", 2, check=False)
-        assert (work / "shared-package/Header").read_text().startswith("LBM3D_CASE_V7")
+        assert (work / "shared-package/Header").read_text().startswith("LBM3D_CASE_V23")
         launch(preprocess, "preprocess.inputs", 2, check=False)
         package = work / "package-v1"
         assert (package / "Complete").is_file()
-        assert (package / "Header").read_text().startswith("LBM3D_CASE_V19")
+        assert (package / "Header").read_text().startswith("LBM3D_CASE_V23")
         launch(preprocess, "preprocess.inputs", error="must be a new directory")
         launch(solver, "run.inputs", 2)
         assert not (work / "centerline.csv").exists()
@@ -392,7 +392,7 @@ def main() -> None:
         (work / "side.inputs").write_text(side.replace("package-v1", "side-package"))
         result = launch(preprocess, "side.inputs", check=False)
         assert "periodic = 1 0 1" in result
-        assert (work / "side-package/Header").read_text().startswith("LBM3D_CASE_V9")
+        assert (work / "side-package/Header").read_text().startswith("LBM3D_CASE_V23")
         # Exercise the installed continuation with a different MPI partition.
         control.write_text(run + "\ncheckpoint.prefix = state\n")
         launch(solver, control.name, 2, check=False)
@@ -421,26 +421,26 @@ boundary.z_max.type = periodic
         )
         launch(preprocess, "faces.inputs", check=False)
         header = (work / "face-package/Header").read_text().splitlines()
-        assert header[0] == "LBM3D_CASE_V19"
+        assert header[0] == "LBM3D_CASE_V23"
         assert header[2].split() == list("004600")
-        assert list(map(float, header[6].split())) == [1.01, 0.01, 0, 0]
+        assert list(map(float, header[7].split())) == [1.01, 0.01, 0, 0]
         bad.write_text(
             minimal.replace("package-v1", "face-package") + "run.max_steps = 0\n"
         )
         summary = launch(solver, bad.name)
         assert "boundary.y_max slip_wall" in summary
-        # Both tags match, but V18 belongs to EB2, never to face states.
+        # Matching legacy tags must not activate an old reader.
         for filename in ("Complete", "Header"):
             path = work / "face-package" / filename
             path.write_text(
-                path.read_text().replace("LBM3D_CASE_V19", "LBM3D_CASE_V18")
+                path.read_text().replace("LBM3D_CASE_V23", "LBM3D_CASE_V19")
             )
-        launch(solver, bad.name, error="unsupported version")
-        (work / "face-package/Complete").write_text("LBM3D_CASE_V19\n")
+        launch(solver, bad.name, error="Complete requires LBM3D_CASE_V23")
+        (work / "face-package/Complete").write_text("LBM3D_CASE_V23\n")
         launch(solver, bad.name, error="differs from Complete")
         for line, invalid, expected in [
             (2, "0 1 4 6 0 0", "unsupported boundary face pairing"),
-            (6, "-1 0 0 0", "rho>0"),
+            (7, "-1 0 0 0", "rho>0"),
         ]:
             damaged = header.copy()
             damaged[line] = invalid

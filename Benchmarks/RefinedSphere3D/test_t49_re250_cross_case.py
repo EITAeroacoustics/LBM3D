@@ -47,10 +47,10 @@ def minimal_case(root: Path) -> tuple[dict, dict]:
     levels = [[(0, 0, 0, 32, 32, 32)] for _ in range(6)]
     write_layout(layout, levels)
     inputs.write_text(input_text(package, layout, 5, 6))
-    (package / "Complete").write_text("LBM3D_CASE_V20\n")
+    (package / "Complete").write_text("LBM3D_CASE_V23\n")
     (package / "Header").write_text(
-        "LBM3D_CASE_V20\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
-        "1 0.1 0 0 1\n0 0\nAMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 0\n0 384 0 192 0 192\n"
+        "LBM3D_CASE_V23\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
+        "0 1 1\n1 0.1 0 0\nAMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0\n0\n0 384 0 192 0 192\n"
     )
     manifest = {
         "status": "static_candidate_only",

@@ -1,7 +1,7 @@
 """Generate a static six-level D96 sphere shell candidate and center plane.
 
 This generator does not claim package or physics validation. T41 audits the
-actual V20 Surfel and reflected-transport records after preprocessing.
+actual V23 Surfel and reflected-transport records after preprocessing.
 """
 
 from __future__ import annotations
@@ -371,7 +371,7 @@ def main() -> None:
     level_cells = level_counts(levels)
     manifest = {
         "status": "static_candidate_only",
-        "validation_needed": "complete_V20_package_support_audit_and_GPU_tests",
+        "validation_needed": "complete_V23_package_support_audit_and_GPU_tests",
         "base_layout": str(FROZEN_LAYOUT),
         "base_layout_sha256": FROZEN_LAYOUT_SHA256,
         "layout_sha256": hashlib.sha256(layout.read_bytes()).hexdigest(),

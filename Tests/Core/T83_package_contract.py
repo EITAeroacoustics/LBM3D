@@ -1,4 +1,4 @@
-"""Check V21/V22 package integrity, reachable end times and oblique inlet data."""
+"""Check V23 package integrity, reachable end times and oblique inlet data."""
 
 import argparse
 import csv
@@ -20,7 +20,7 @@ def main():
     solver = args.solver.resolve(strict=True)
     wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 
-    with tempfile.TemporaryDirectory(prefix="lbm3d-v21-") as folder:
+    with tempfile.TemporaryDirectory(prefix="lbm3d-v23-") as folder:
         work = Path(folder)
 
         def launch(binary, text, ranks=1, check=False, error=None):
@@ -60,7 +60,39 @@ def main():
         zero = base + "run.max_steps = 0\n"
         launch(solver, zero)
         package = work / "package"
-        assert (package / "Manifest").read_text().startswith("LBM3D_CASE_V21 ")
+        version = "LBM3D_CASE_V23"
+        marker = package / "Complete"
+        header = package / "Header"
+        manifest_file = package / "Manifest"
+        original_header = header.read_text()
+        original_manifest = manifest_file.read_text()
+        assert marker.read_text() == version + "\n"
+        assert original_header.splitlines()[0] == version
+        assert original_manifest.startswith(version + " levels=1 eb2=0 sponge=0\n")
+        # Even matching old markers must fail before interpreting the layout.
+        for old_version in (4, 7, 9, 10, 17, 19, 20, 21, 22):
+            tag = f"LBM3D_CASE_V{old_version}"
+            marker.write_text(tag + "\n")
+            header.write_text(original_header.replace(version, tag))
+            launch(solver, zero, check=True, error="Complete requires " + version)
+        marker.write_text(version + "\n")
+        launch(solver, zero, error="differs from Complete")
+        for flags in ("0 0 1", "1 1 0", "2 0 0"):
+            damaged = original_header.splitlines()
+            damaged[4] = flags
+            header.write_text("\n".join(damaged) + "\n")
+            launch(solver, zero, check=True, error="Invalid V23 Header flags")
+        header.write_text(original_header)
+        manifest_file.write_text(original_manifest.replace(version, "LBM3D_CASE_V21"))
+        for check in (True, False):
+            launch(solver, zero, check=check, error="Manifest")
+        manifest_file.write_text(original_manifest)
+        archive = package / "InitialMacros/Blocks.h5"
+        saved = archive.rename(work / "saved.h5")
+        archive.touch()
+        launch(solver, zero, ranks=2, check=True, error="empty file")
+        saved.replace(archive)
+        print("Old packages, invalid flags and empty archive rejected", flush=True)
         (package / "InitialMacros").rename(work / "original")
         (work / "other/InitialMacros").rename(package / "InitialMacros")
         for check in (True, False):
@@ -94,7 +126,7 @@ def main():
         launch(writer, pre, ranks=2)
         manifest = (package / "Manifest").read_text()
         for expected in (
-            "LBM3D_CASE_V22",
+            version,
             "EbWork ",
             "coarse_fine=chen2006_v1",
             "InitialMacros_3/Identity",
@@ -116,13 +148,9 @@ def main():
         work_file.unlink()
         launch(solver, zero, ranks=2, check=True, error="EbWork")
         work_file.write_text(original)
-        old = manifest.replace("LBM3D_CASE_V22", "LBM3D_CASE_V21")
-        (package / "Manifest").write_text(
-            "".join(
-                line for line in old.splitlines(True) if not line.startswith("EbWork ")
-            )
-        )
-        launch(solver, zero, check=True, error="V22")
+        for tag in ("LBM3D_CASE_V21", "LBM3D_CASE_V22"):
+            manifest_file.write_text(manifest.replace(version, tag))
+            launch(solver, zero, check=True, error="V23 required")
         (package / "Manifest").write_text(manifest)
         launch(solver, weighted, ranks=4, check=True)
         print("EB work table and manifest migration passed", flush=True)

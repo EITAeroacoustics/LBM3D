@@ -411,7 +411,7 @@ def audit(package, fixture=None):
 
         magic, _, n, _ = read("Q3i")
         if magic != 0x4542325F56323005:
-            raise ValueError("Expected a V20 wall sampling block")
+            raise ValueError("Expected a V23 wall sampling block")
         dx = np.array([read("2i2d")[-1] for _ in range(3)])
         for _ in range(count()):
             facet = read("3i")

@@ -1,4 +1,4 @@
-"""Verify V20 static geometry is identical with 1, 2 and 4 MPI ranks."""
+"""Verify V23 static geometry is identical with 1, 2 and 4 MPI ranks."""
 
 from __future__ import annotations
 
@@ -81,13 +81,13 @@ def write_inputs(
 
 
 def static_records(package: Path) -> dict[Path, bytes]:
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20":
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
         raise RuntimeError(f"Incomplete case package: {package}")
     records = {
         file.relative_to(package): file.read_bytes() for file in archives(package)
     }
     if not any("EB2" in path.parts for path in records):
-        raise RuntimeError("V20 package contains no reflected transport")
+        raise RuntimeError("V23 package contains no reflected transport")
     return records
 
 

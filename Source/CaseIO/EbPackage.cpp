@@ -46,9 +46,11 @@ ReadEbBlocks(std::string const& directory, LoadedCasePackage const& package,
   BL_PROFILE("LBM.ReadEbBlocks");
   namespace mpi = amrex::ParallelDescriptor;
   int const level = package.surfel_level;
-  if (package.version != case_io::detail::case_version_v20 || level < 1 ||
+  if (!package.has_surfels ||
+      package.version != case_io::detail::case_version_v23 || level < 1 ||
       level != LevelCount(package) - 1)
-    throw std::invalid_argument("EB2 block read requires a V20 finest level.");
+    throw std::invalid_argument(
+        "EB2 block read requires a V23 EB2 finest level.");
   auto const& boxes = LevelBoxes(package, level);
   auto const geometry = LevelGeometry(package, level);
   if (mapping.size() != boxes.size())
@@ -66,7 +68,7 @@ ReadEbBlocks(std::string const& directory, LoadedCasePackage const& package,
                          });
   } catch (std::exception const& error) {
     throw std::runtime_error(
-        std::string("V20 EB2 read failed. Regenerate the package. ") +
+        std::string("V23 EB2 read failed. Regenerate the package. ") +
         error.what());
   }
   std::sort(plans.begin(), plans.end(),

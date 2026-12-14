@@ -2,7 +2,7 @@
 
 LBM3D 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解器，目标是在多 GPU 和多节点集群上进行可复现的大规模计算。CPU 前处理和 CUDA/MPI 求解器通过配置文件和并行案例包协作。核心采用 D3Q19、三阶速度平衡态、BGK 和原地 AA，使用无量纲输入，目标 Ma < 0.3。见[项目目标与版本边界](项目目标.md#技术路线与版本边界)和[定版审查](Tools/stabilization_workflow.md#定版审查)。
 
-固定浸入边界统一采用 [AMReX EB2 重建几何](LBM3D实施任务.md#p2-ibm-eb2)。CPU 前处理已从二进制 STL 生成 V20 几何及 D3Q19 反射计划，支持分布式回读和审计。CUDA 求解器按当前分区加载 V20，在最细层执行 AA 反射修正并统计力和力矩。旧固定边界包须重新前处理。见[几何回读](Tests/Preprocess/eb_package_20261212.md)和[GPU 短程验证](Tests/IBM/eb_gpu_20261212.md)。使用含 EB2 顶点的新包可输出并行表面密度。见[可视化、D192 与物理验证记录](Tests/IBM/eb_delivery_20261212.md)。
+固定浸入边界统一采用 [AMReX EB2 重建几何](LBM3D实施任务.md#p2-ibm-eb2)。CPU 前处理已从二进制 STL 生成 V23 几何及 D3Q19 反射计划，支持分布式回读和审计。CUDA 求解器按当前分区加载 V23，在最细层执行 AA 反射修正并统计力和力矩。旧固定边界包须重新前处理。见[几何回读](Tests/Preprocess/eb_package_20261212.md)和[GPU 短程验证](Tests/IBM/eb_gpu_20261212.md)。使用含 EB2 顶点的新包可输出并行表面密度。见[可视化、D192 与物理验证记录](Tests/IBM/eb_delivery_20261212.md)。
 
 [Re=250 球体稳定性试验](Benchmarks/RefinedSphere3D/eb2_re250_stability_20261212/README.md)记录了无缓冲时的载荷振荡、双端缓冲设置和 D48／D96 网格复核。
 
@@ -10,7 +10,7 @@ LBM3D 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解
 
 已部署的用户请从[使用手册](Examples/README.md)和[均匀流模板](Examples/UniformFlow/)开始。两个程序均支持 `--check-config 文件` 预检与 `--config 文件` 正式运行。[参数说明](Examples/InputNames.md)列出必填项、单位、默认值和边界约束。启用 `LBM_BUILD_BENCHMARK_CASES` 的 CPU 安装还包含 [TGV3D](Examples/TGV3D/)、[SquareDuct](Examples/SquareDuct/)、[固定 STL](Examples/FixedSTL/)、[非凸体](Examples/NonconvexSTL/)、[局部分层 TGV](Examples/RefinedTGV/) 和[分层球体](Examples/RefinedSphere3D/)。[T16](Examples/SquareDuctScaling/) 使用单独的验证组件。安装时生产模板与手册位于 `share/lbm3d/`。打包者可在 Linux 上从同一源码的三个构建目录执行 `bash Tools/package_runtime.sh build-cpu build-gpu build-hooks 新目录 [T16结果根目录]`，生成含校验清单的压缩包。可选的结果根目录应含 scale128、scale256、scale512 三档。
 
-新版单层均匀流使用[逐面边界](Examples/InputNames.md#六面边界)，支持周期、对称、静止无滑移壁面、完全滑移壁面、速度入口、密度出口和远场。如需独立面值，可按[迁移说明](Examples/README.md#从按轴边界迁移)改写后重新前处理。请配套更新前处理与求解程序以读写 V19。
+新版单层均匀流使用[逐面边界](Examples/InputNames.md#六面边界)，支持周期、对称、静止无滑移壁面、完全滑移壁面、速度入口、密度出口和远场。如需独立面值，可按[迁移说明](Examples/README.md#从按轴边界迁移)改写后重新前处理。请配套更新前处理与求解程序以读写 V23。
 
 部署人员可将两套独立构建的运行组件安装到同一发布目录。以下示例使用已编译的 CPU 和 CUDA 生产构建，测试钩子关闭。
 
@@ -32,8 +32,8 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 | TGV 数值精度 | 二阶平衡态构建以 FP64 运算、FP32 静止平衡态偏差存储，在 Re=1600 全周期 TGV 的 128³／256³／512³ 计算中通过项目设定的公开谱方法 DNS 标量误差判据；该结论只适用于记录中的版本与工况。[DNS 验收记录](Benchmarks/TGV3D/dns_re1600_mixed_20261130.json) |
 | 壁面与均匀体积力 | 三阶平衡态生产构建通过 Strack–Cook 方管 16／32／64 横向网格的解析剖面检查，32 档有 1／2／4 卡一致性记录。[T14 记录](Benchmarks/SquareDuct/validation_20261213.json) |
 | AA 多卡正确性 | 128³ TGV 在第 10／11 步的有效区 19 个存储分量于 1／2／4 卡间逐字节一致；核心运行控制、长程稳定性和 CUDA 内存检查也已通过各自的专项门槛。[核心交付核查](Tests/core_validation_20261201.json) |
-| 固定四层局部加密 | V10 案例包保存 0～3 级、逐级 2:1 的嵌套区域与初始宏观场。二阶平衡态构建的全周期、零体积力 TGV 四层 64³ 补丁对全细 512³ 参考，在相同物理时刻的全域密度 RMS 为 `8.0e-6～9.7e-6`，约占初态密度扰动的 5%～6%；复合守恒与有效分布函数正性通过，0／1／2／10 粗步的 1／2／4 卡整场存储逐字节一致。16³ 补丁的 TGV 密度精度未通过，不能将此结论外推至任意分辨率。[加密验收说明](Benchmarks/Refinement/README.md) |
-| 分层 Surfel 联合数值路径 | V20 在稀疏层级的最细层使用 EB2 反射输运。T34 和 T61 检查 0／1／2／10 粗步 × 1／2／4 rank 的有效区 19 分量逐字节一致与末态正性，T71 检查非凸多次反射和载荷。这是短程数据流门槛，尚不构成 Re=250／100／300 球体物理验收。[联合契约](Benchmarks/RefinedSphere3D/README.md) |
+| 固定四层局部加密 | V23 案例包保存 0～3 级、逐级 2:1 的嵌套区域与初始宏观场。二阶平衡态构建的全周期、零体积力 TGV 四层 64³ 补丁对全细 512³ 参考，在相同物理时刻的全域密度 RMS 为 `8.0e-6～9.7e-6`，约占初态密度扰动的 5%～6%；复合守恒与有效分布函数正性通过，0／1／2／10 粗步的 1／2／4 卡整场存储逐字节一致。16³ 补丁的 TGV 密度精度未通过，不能将此结论外推至任意分辨率。[加密验收说明](Benchmarks/Refinement/README.md) |
+| 分层 Surfel 联合数值路径 | V23 在稀疏层级的最细层使用 EB2 反射输运。T34 和 T61 检查 0／1／2／10 粗步 × 1／2／4 rank 的有效区 19 分量逐字节一致与末态正性，T71 检查非凸多次反射和载荷。这是短程数据流门槛，尚不构成 Re=250／100／300 球体物理验收。[联合契约](Benchmarks/RefinedSphere3D/README.md) |
 | 单卡容量 | 2026-11-30 在 V100 32 GB、`amrex.the_arena_init_size=0` 下，`max_grid_size=64` 通过 720³，`max_grid_size=128` 通过 744³；各包含 10 步试算和 100 步持续运行。容量数值对应记录中的版本、设备与配置。[容量记录](Benchmarks/TGV3D/capacity_limits_20261130.json) |
 | 多卡扩展 | 方管强弱扩展检验覆盖 `N=128／256／512` 三档。2026-12-07 的 `N=512` 统一检验在指定工作站上得到 2／4 卡强扩展效率 93.71%／93.00%，弱扩展效率 94.85%／94.12%；只计入 10 步预热后的 50 步推进。512 档强扩展总域为 `512×1024×512`，以保证单卡基线可运行。[测试方法与各档结果](Benchmarks/SquareDuctScaling/README.md)、[512 档原始记录](Benchmarks/SquareDuctScaling/scaling_20261207_n512_both.json) |
 | 核心与案例包复用 | CUDA 安装包提供单层 `LBM3D::solver`、固定层级 `LBM3D::hierarchy` 和 `LBM3D::caseio`；CPU 前处理安装包提供读写目标。源码树外案例已分别构建运行。[核心交付核查](Tests/core_validation_20261201.json)、[CaseIO 复用回归](Tests/review_fixes_validation_20261203.json) |
@@ -43,7 +43,7 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 - CPU 的 MPI/OpenMP 构建生成 `lbm3d_preprocess`，CUDA/MPI 构建生成 `lbm3d`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；案例包不保存前处理 rank 归属，求解器由 AMReX 按本次 MPI 进程数分配网格块并分布式读取。当前内置均匀场、全周期 TGV 和方管开发案例；`sphere_static` 从闭合单体 STL 读取几何，生成最细层 EB2 反射计划，支持可选的初始均匀速度及局域尾流扰动。球体物理验收未完成。
 - 数值核心以一份 19 分量分布函数场和一层 ghost 推进。默认将 `g_q=f_q-w_q` 存为 FP32，宏观量、平衡态及碰撞运算使用 FP64；不常驻整场密度和速度。编译选项 `LBM_DISTRIBUTION_FP32=OFF` 只用于历史复现或专项调查。
 - 支持周期面、静止无滑移壁面、理想滑移／对称面及其组合，并可施加恒定均匀体积力；单层和固定分层球体案例的对称面可与速度入口／密度出口组合。非海绵格点的体积力使用 Guo 力项与半步速度修正；海绵强度为正的格点按确定路线跳过 Guo 力。`HaloExchange` 只交换界面所需方向的存储值，MPI 数据经主机缓冲区暂存。
-- 固定局部加密按层分布式读取四分量初态，递归执行每级两个子步，以守恒体积拆分／合并耦合粗细界面。V10 用于全周期、零体积力、无 Surfel 的静态嵌套区域；V20 在稀疏矩形块层级的最细层放置固定 EB2 边界，支持 y/z 镜面对称面或开放远场，可在开放面设置 L0 稀疏缓冲层。相邻层固定 2:1，每个子区距父区边缘至少两父格；Surfel 支撑格须留在最细层内部，开边界缓冲只作用于 L0 且与首个细层 patch 隔开。补丁没有统一的物理最小厚度，须按界面位置和载荷收敛选择。
+- 固定局部加密按层分布式读取四分量初态，递归执行每级两个子步，以守恒体积拆分／合并耦合粗细界面。无固定边界的分层包用于全周期、零体积力、无 Surfel 的静态嵌套区域；V23 在稀疏矩形块层级的最细层放置固定 EB2 边界，支持 y/z 镜面对称面或开放远场，可在开放面设置 L0 稀疏缓冲层。相邻层固定 2:1，每个子区距父区边缘至少两父格；Surfel 支撑格须留在最细层内部，开边界缓冲只作用于 L0 且与首个细层 patch 隔开。补丁没有统一的物理最小厚度，须按界面位置和载荷收敛选择。
 - `Driver` 管理初始化、逐步推进与停止条件。求解器程序按需输出标量指标、紧凑字段摘要或宏观场截面；固定步窗计时和逐字节状态流仅在验证构建中启用。
 
 可从宏观初场或[精确断点](Source/README.md#并行-hdf5-断点)启动。Parallel HDF5 提供案例包、断点及[截面、表面和体场时间序列](Source/README.md#hf14-科学场时间序列)。可选 Smagorinsky 和试验性[平壁与曲面 WMLES](Source/TurbulencePlan.md)。球体、开放边界与壁面模型的物理验收尚未完成。多节点能力、VLES 和运动边界见[后续任务](LBM3D实施任务.md)。

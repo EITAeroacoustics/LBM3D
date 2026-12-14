@@ -1,4 +1,4 @@
-"""Check V20 multiple returns, AA slot ownership and the periodic body impulse ledger."""
+"""Check V23 multiple returns, AA slot ownership and the periodic body impulse ledger."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from make_l_shape_stl import triangles
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
+from block_archive import digest as metadata_digest  # noqa: E402
 from sphere_test_common import (  # noqa: E402
     RANK_WRAPPER,
     REFINED_CHECK,
@@ -326,7 +327,7 @@ amrex.the_arena_init_size = 0
                     reference = digest, loads
                 elif reference[0] != digest or not same_loads(loads, reference[1]):
                     raise AssertionError(
-                        "V20 AA state or loads changed after remapping"
+                        "V23 AA state or loads changed after remapping"
                     )
                 print(
                     f"speed={speed} steps={steps} ranks={ranks} sha256={digest} Fx={loads[-1][0]:.12g}",
@@ -411,15 +412,43 @@ amrex.the_arena_init_size = 0
                         f"{mode}: sampled loads differ from full coarse-step impulses"
                     )
 
-            # Only weighted mappings consume EbWork. Corrupt the temporary
-            # package after all geometry and load comparisons have finished.
+            # Every mapping checks the seal. Reseal synthetic records only
+            # when testing the weighted reader beyond that first check.
             path = package / "EbWork"
             valid = path.read_text()
+            manifest = package / "Manifest"
+            original = manifest.read_text()
+
+            def write_work(text):
+                path.write_text(text)
+                checksum = metadata_digest(b"EbWork" + path.read_bytes())
+                sealed, count = re.subn(
+                    r"(?m)^EbWork \d+$", f"EbWork {checksum}", original
+                )
+                if count != 1:
+                    raise AssertionError("Expected one EbWork manifest entry")
+                manifest.write_text(sealed)
+
+            def require_failure(mapping, *expected):
+                try:
+                    mapped_run(mapping)
+                except RuntimeError as error:
+                    if any(token not in str(error) for token in expected):
+                        raise
+                else:
+                    raise AssertionError(
+                        f"{mapping} accepted invalid EbWork: {expected}"
+                    )
+
+            path.write_text(valid + "\n")
+            for mapping in ("automatic", "weighted_knapsack"):
+                require_failure(mapping, "Missing or inconsistent Manifest")
+
             # Give one block more work than all other finest boxes combined.
             # Knapsack must isolate it, irrespective of rank numbering.
             count = len(valid.splitlines())
             heavy = count - 1
-            path.write_text("".join(f"{i} {int(i == heavy)} 0\n" for i in range(count)))
+            write_work("".join(f"{i} {int(i == heavy)} 0\n" for i in range(count)))
             log = mapped_run(
                 "weighted_knapsack", f"lbm3d.mapping_weights=0 0 {count * 16**3} 0"
             )
@@ -436,25 +465,15 @@ amrex.the_arena_init_size = 0
                 ("0 -1 0\n", "Invalid EB2 work counts for box 0"),
                 (valid + "0 0 0\n", "Unexpected records in"),
             ):
-                path.write_text(text)
-                try:
-                    mapped_run("weighted_sfc")
-                except RuntimeError as error:
-                    if expected_error not in str(error) or "EbWork" not in str(error):
-                        raise
-                else:
-                    raise AssertionError(f"Missing failure: {expected_error}")
+                write_work(text)
+                require_failure("weighted_sfc", expected_error, "EbWork")
             path.unlink()
-            try:
-                mapped_run("weighted_knapsack")
-            except RuntimeError as error:
-                if "Cannot open" not in str(error) or "EbWork" not in str(error):
-                    raise
-            else:
-                raise AssertionError("Weighted mapping accepted a missing EbWork")
+            for mapping in ("automatic", "weighted_knapsack"):
+                require_failure(mapping, "Cannot read package metadata", "EbWork")
+            write_work(valid)
             if "CASE PACKAGE completed step=10" not in mapped_run("automatic"):
-                raise AssertionError("Automatic mapping should not require EbWork")
-            print("V20 mapping and EbWork validation passed", flush=True)
+                raise AssertionError("Automatic mapping failed after restoring EbWork")
+            print("V23 mapping and EbWork validation passed", flush=True)
 
 
 def main() -> None:

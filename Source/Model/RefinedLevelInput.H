@@ -6,9 +6,9 @@
 
 namespace lbm3d {
 
-// A child level's temporary preprocessing layout. V10 fills coarse_region;
-// sparse Surfel levels use their bounding box. The mapping assigns write work
-// and is not stored for the solver run.
+// A child level's temporary preprocessing layout. Dense levels fill
+// coarse_region; sparse Surfel levels use their bounding box. The mapping
+// assigns write work and is not stored for the solver run.
 struct RefinedLevelInput {
   amrex::Box coarse_region;
   amrex::BoxArray boxes;

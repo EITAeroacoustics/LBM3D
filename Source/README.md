@@ -1,8 +1,8 @@
 # LBM3D 求解器
 
-固定浸入边界的几何来源已确定为 CPU 前处理的 [AMReX EB2](../LBM3D实施任务.md#p2-ibm-eb2)。前处理写出 V20，`ReadRefinedFluidBoxes` 读取各层流体记录，`ReadEbBlocks` 读取最细层边界、梯度和输运计划。固定边界只接受 V20，旧包须重新前处理。[GPU 反射和载荷](../Tests/IBM/eb_gpu_20261212.md)已接入，含 EB2 面片的 V20 支持 `lbm3d.surfel_density_path`。求解器继续从案例包获取几何，不在 GPU 端二次重建。
+固定浸入边界的几何来源已确定为 CPU 前处理的 [AMReX EB2](../LBM3D实施任务.md#p2-ibm-eb2)。前处理写出 V23，`ReadRefinedFluidBoxes` 读取各层流体记录，`ReadEbBlocks` 读取最细层边界、梯度和输运计划。固定边界只接受 V23，旧包须重新前处理。[GPU 反射和载荷](../Tests/IBM/eb_gpu_20261212.md)已接入，含 EB2 面片的 V23 支持 `lbm3d.surfel_density_path`。求解器继续从案例包获取几何，不在 GPU 端二次重建。
 
-求解器构建要求三维 CUDA、MPI、并行 HDF5 和双精度 AMReX；既有 TGV 物理验收基于二阶平衡态构建，三阶平衡态下须重新验证。周期体积力方管已通过[三阶平衡态 T14 解析剖面检查](../Benchmarks/SquareDuct/README.md)。问题无关的数值核心采用 D3Q19、三阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V10 路径用于全周期无 Surfel 场；V20 在稀疏层级的最细层支持固定 EB2 边界的反射输运，可配 y/z 开放远场、镜面对称或周期面，L0 可在开放面设置稀疏缓冲；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
+求解器构建要求三维 CUDA、MPI、并行 HDF5 和双精度 AMReX；既有 TGV 物理验收基于二阶平衡态构建，三阶平衡态下须重新验证。周期体积力方管已通过[三阶平衡态 T14 解析剖面检查](../Benchmarks/SquareDuct/README.md)。问题无关的数值核心采用 D3Q19、三阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V23 路径用于全周期无 Surfel 场；V23 在稀疏层级的最细层支持固定 EB2 边界的反射输运，可配 y/z 开放远场、镜面对称或周期面，L0 可在开放面设置稀疏缓冲；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 三阶平衡态采用 [Ribeiro 等《Blade-resolved and actuator line simulations of rotor wakes》式 (7)](https://doi.org/10.1016/j.compfluid.2024.106477) 在 D3Q19 的格子声速平方 `1/3` 下的展开：在原二阶式上增加 `+4.5(c·u)^3−4.5|u|²(c·u)`。初始化与碰撞共用 `Equilibrium()`，入口／出口按同一平衡态的对向差重建未知分量；不另设二阶运行分支。
 
@@ -46,9 +46,9 @@
 | `Benchmarks/SquareDuct/` | 方管初始场定义、输入与解析剖面测试脚本 |
 | `Benchmarks/SquareDuctScaling/` | 复用方管定义，只测试 y 向强弱并行扩展效率 |
 | `Benchmarks/Refinement/` | 两层与四层的界面、全细参考、1／2／4 卡位级及容量／纯推进验收 |
-| `Benchmarks/RefinedSphere3D/` | V20 固定最细层 EB2 边界、x 向开边界及可选 y/z 开放远场的多卡数值门槛、Re=250 载荷与近壁诊断 |
+| `Benchmarks/RefinedSphere3D/` | V23 固定最细层 EB2 边界、x 向开边界及可选 y/z 开放远场的多卡数值门槛、Re=250 载荷与近壁诊断 |
 | `IBM/ReflectedTransportCorrection.*`、`ReflectedPopulationGpu.*` 等 | 固定无滑移 Surfel 的反射目标输运、跨 rank 路由、AA 槽写回及体积加权质量诊断；仅挂接于固定层级的最细层，数值模型尚未物理验收；`ibm.load_interval` 按需输出流体对物体力和力矩 |
-| `Benchmarks/Sphere3D/` | 球面三角剖分和 V17 单层均匀流入口／出口回归 |
+| `Benchmarks/Sphere3D/` | 球面三角剖分和 V23 单层均匀流入口／出口回归 |
 
 源码依赖按“依赖方 → 被依赖方”表示：`Preprocess → CaseIO／Case／Model`，`CaseIO → Case／Model`，`LBM3D → Model`，`Refinement → LBM3D`，`Solver → LBM3D／Refinement`，`IBM → LBM3D／Case／Model`，`Application → Solver／LBM3D／CaseIO／IBM／Case`。构建目标中，`lbm3d_solver` 包含单层 Driver 与 LBM3D 核心；`lbm3d_hierarchy` 包含固定层级 Driver、复合诊断和层间接口，并依赖 `lbm3d_solver`。`lbm3d_ibm` 依赖单层核心，生产程序显式链接层级目标与案例包读取目标。
 
@@ -60,7 +60,7 @@ CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy`、`LBM3D::ibm` 和 `LB
 
 案例包读取方包含 `CasePackage.H` 并链接 `LBM3D::caseio`；前处理写入方包含 `CasePackageWriter.H` 并链接仅在 CPU 前处理构建中提供的 `LBM3D::caseio_writer`。前处理头文件路径与 OpenMP 编译要求由写入目标提供，不挂在只读的 `caseio` 目标上。例如前处理调用 `WriteCasePackage(directory, geometry, macro_field, boundary, body_force, blocking_factor, max_grid_size)`，求解器调用 `ReadCasePackage(directory)` 和 `ReadLevelInitialMacros(directory, level, macro_field)`。`CaseIO` 保存网格块与物理初态；`Application/CaseMapping.*` 按本次 MPI 作业分配块。
 
-V20 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层静态记录。求解器通过 `EbPackage.H` 的 `ReadEbBlocks` 读取本地块，将记录移交 `ReflectedTransportCorrection` 构建奇偶步计划。
+V23 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层静态记录。求解器通过 `EbPackage.H` 的 `ReadEbBlocks` 读取本地块，将记录移交 `ReflectedTransportCorrection` 构建奇偶步计划。
 
 公共头文件按接口所需包含：`Driver.H` 提供运行控制入口，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供 Driver 实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在 Driver 中强制运行；应用层决定调用时机、判据和输出。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
 
@@ -70,7 +70,7 @@ V20 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层�
 
 固定分层的 Driver、复合指标和截面接口统一接收 `BoxArray` 表示每层子区域在父层坐标中的实际覆盖范围；单个矩形区域也用只含一个 `Box` 的 `BoxArray` 表示。
 
-`ReadCasePackage()` 校验包版本并解析层级。V20 固定边界包包含逐层流体体积和质心记录；V10 无 Surfel。调用方可根据 `has_surfels` 读取这些记录，无需在业务代码中判断版本字符串。例如：
+`ReadCasePackage()` 校验包版本并解析层级。V23 固定边界包包含逐层流体体积和质心记录；普通密集分层不带 Surfel。调用方可根据 `has_surfels` 读取这些记录，无需在业务代码中判断版本字符串。例如：
 
 ```cpp
 #include <AMReX_DistributionMapping.H>
@@ -146,11 +146,11 @@ cmake --build build/lbm3d --parallel 4
 
 上述 CUDA/MPI 构建只生成求解器。运行 T15／T11／T09 或 SquareDuctScaling 前，在单独的验证构建目录设置 `-DLBM_ENABLE_TEST_HOOKS=ON`；脚本使用 CPU 前处理和 GPU 求解器两个独立构建的可执行程序，不执行编译。
 
-## 案例包清单与单层逐面边界（V19 包头）
+## V23 算例包与单层逐面边界
 
-非 EB2 的 V21 和含 EB2 的 V22 `Manifest` 声明布局、层数、EB2、海绵及分层 Chen 2006 标识，并绑定 Header 和所有 HDF5 档案的 Identity。V22 还绑定 `EbWork`，防止误换代价表后重新分区。已有非 EB2 的 V21 包无需升级。前处理最后发布 Complete。求解入口在分区前核对元数据和档案存在性，实际读取时各 rank 校验自己负责的数据块。摘要用于识别误换文件。旧 EB2 包请用新版前处理重新生成。保留旧程序和旧包用于原断点续算。
+单层、分层和 EB2 包共用 `LBM3D_CASE_V23`。只接受同版本的 `Complete`、`Header` 和 `Manifest`。所有旧包均须重新前处理。清单绑定包头、层数、EB2、海绵、分层算法标识、各归档的 Identity 和 EB2 的 EbWork。前处理关闭所有归档并写入清单后发布 Complete。求解在分区前检查元数据和归档文件是否非空，实际读取时按所有权校验各块。
 
-[用户输入](../Examples/InputNames.md#六面边界)通过 `--config` 为单层均匀场生成 V19。面序为 x、y、z 各轴的低端、高端。`Header` 沿用六个类型编码和体积力行，随后每面一行 `rho ux uy uz`，再接原有单层几何、分块、网格块和零映射保留位。无关分量按密度 1、速度 0 占位，求解时仅按类型使用有意义的分量。初始场仍由 `InitialMacros` 独立给出。V19 不携带 Surfel、固定加密或海绵层。各 MPI rank 只增加常数大小的边界元数据。
+包头依次写入版本、`dimensionless`、六个边界类型、体积力和三个布尔标志（逐面状态、分层、EB2）。随后是一个共享状态或六个逐面状态，每行 `rho ux uy uz`，面序为 x、y、z 各轴的低端和高端。有 EB2 时写重建参数。其后为海绵区域数（0～6）和相应记录，再写物理域、分块参数、AMReX BoxArray、必须为零的映射占位和可选分层数据。逐面状态仅用于无海绵的单层均匀流，EB2 要求分层。初始场独立保存在 InitialMacros。详见[六面边界](../Examples/InputNames.md#六面边界)。
 
 - `SlipWall` 编码 6，与 `Symmetry` 共用镜面输运和面缓存。两者与静止半格回弹可以位于同一轴的不同端。
 - 速度入口和密度出口限制在同一轴，可与对面远场配对。普通面及仅与镜面相交的外推格读取本 FAB 内侧一格的物理分布。与无滑移面相交时保留回弹链接，只外推其他缺失入域方向。
@@ -159,19 +159,19 @@ cmake --build build/lbm3d --parallel 4
 
 ## 原生开发案例与并行案例包
 
-`case.kind=sphere_static` 从必填的 `surface.stl_file` 读取闭合单体三角面，基于 EB2 生成 V20 静态边界与最细层反射目标计划。可选的 `sphere.radius`、球心与 `sphere.subdivisions` 仅服务球体回归及尾流初态；输入还可指定初始速度及 x 向入口／出口设置；要求 `refinement.layout_file` 提供多层稀疏矩形块。包可用不同 rank 数重新映射。T33 检查分布式写读和几何，T34 检查 0／1／2／10 粗步的整场逐位一致。
+`case.kind=sphere_static` 从必填的 `surface.stl_file` 读取闭合单体三角面，基于 EB2 生成 V23 静态边界与最细层反射目标计划。可选的 `sphere.radius`、球心与 `sphere.subdivisions` 仅服务球体回归及尾流初态；输入还可指定初始速度及 x 向入口／出口设置；要求 `refinement.layout_file` 提供多层稀疏矩形块。包可用不同 rank 数重新映射。T33 检查分布式写读和几何，T34 检查 0／1／2／10 粗步的整场逐位一致。
 
 均匀场前处理可用 `case.boundary_x=inlet_outlet`、`case.ux/uy/uz` 及 `case.outlet_rho` 设置 x-low 速度入口和 x-high 固定密度出口。核心直接 API 对应 `BoundaryCondition::VelocityInlet` 与 `BoundaryCondition::DensityOutlet`；案例包仍以整数 2／3 编码。两个 x 面均从相邻内部格点读取宏观量和非平衡部分，按 [Guo–Zheng–Shi 非平衡态外推](https://cpb.iphy.ac.cn/en/article/doi/10.1088/1009-1963/11/4/310)重建 19 个分布函数：入口指定三分量速度，密度取内部格点；出口指定密度，速度取内部格点。与 y/z 开放侧面相交的格点只补齐缺失方向，不额外强制局部宏观量。`T24_open_boundary.py` 检查 AA 奇偶步、多卡逐位一致、瞬态边界宏观量和长步数混合边界稳定性；球体的同类边界通过 V13/V15 分层包使用，物理精度仍需单独验收。
 
 AA 奇偶相位下，物理 `(格点,q)` 到存储槽的映射均一一对应。x 面重建只读取相邻内侧格的物理分布函数，写入边界格的物理分布函数；两者的槽位集合不相交，即使某些边界槽位落在内侧 FAB，也无需为边界重建另存整场分布函数。
 
-缓冲区由前处理的 `sponge.<axis>_<min|max>.thickness_cells` 与各面 `maximum_strength` 定义。每个启用面必须显式填写厚度；未填写或设为 0 的面关闭，六面缓冲须写齐六个厚度。厚度没有程序默认值，最大强度缺省为 0.15；旧宽度输入及 V8/V14 包不再运行，须重新生成 V17 包。普通周期和静止壁面案例不使用缓冲层。
+缓冲区由前处理的 `sponge.<axis>_<min|max>.thickness_cells` 与各面 `maximum_strength` 定义。每个启用面必须显式填写厚度；未填写或设为 0 的面关闭，六面缓冲须写齐六个厚度。厚度没有程序默认值，最大强度缺省为 0.15；旧宽度输入及 V8/V14 包不再运行，须重新生成 V23 包。普通周期和静止壁面案例不使用缓冲层。
 
-设置 `case.boundary_y=far_field` 和／或 `case.boundary_z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0，可启用成对开放侧面；单层包写 V9。球体案例使用 `sphere.side_far_field=1` 开放 y/z 四面、`geometry.is_periodic=0 0 0`，写 V20 稀疏包。侧面仅将流移后缺失的入域方向设为给定远场 `ρ₀,u∞` 的平衡态，保留其余方向；相交的开放面由单独的交线步骤按同一规则补齐。该方法属于[平衡态边界重建](https://www.sciencedirect.com/science/article/pii/S0045793014002461)，不是特征无反射条件。V9 的侧面没有预计算缓冲层，V17 和 V20 可按各侧面厚度设置。`lbm3d_far_field_response` 在 x 周期的网格上用真正的 y 面稀疏强度块，检查匹配远场参考态保持不变、改变参考密度后受影响截面产生响应，并检查负强度被拒绝。波反射、侧面距离和球体载荷对结果的影响仍需物理验收。直接使用核心 API 时，应成对设置 `definition.boundary.lo[1]` 与 `hi[1]` 为 `BoundaryCondition::FarField`（z 面对应索引 2），设置 `reference_velocity`／`reference_density` 作为远场参考，并将相应 `Geometry` 轴设为非周期。
+设置 `case.boundary_y=far_field` 和／或 `case.boundary_z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0，可启用成对开放侧面；单层包写 V23。球体案例使用 `sphere.side_far_field=1` 开放 y/z 四面、`geometry.is_periodic=0 0 0`，写 V23 稀疏包。侧面仅将流移后缺失的入域方向设为给定远场 `ρ₀,u∞` 的平衡态，保留其余方向；相交的开放面由单独的交线步骤按同一规则补齐。该方法属于[平衡态边界重建](https://www.sciencedirect.com/science/article/pii/S0045793014002461)，不是特征无反射条件。侧面缓冲按各面厚度配置。`lbm3d_far_field_response` 在 x 周期的网格上用真正的 y 面稀疏强度块，检查匹配远场参考态保持不变、改变参考密度后受影响截面产生响应，并检查负强度被拒绝。波反射、侧面距离和球体载荷对结果的影响仍需物理验收。直接使用核心 API 时，应成对设置 `definition.boundary.lo[1]` 与 `hi[1]` 为 `BoundaryCondition::FarField`（z 面对应索引 2），设置 `reference_velocity`／`reference_density` 作为远场参考，并将相应 `Geometry` 轴设为非周期。
 
 x 速度入口／密度出口采用同一 FAB 中的相邻内侧格外推，因此 x 域至少需要三格，且接触 x 开放面的 FAB 沿 x 至少需要两格；前处理写包、读包和核心构造均检查这一布局。y/z 远场只填入域方向，允许法向仅一格的 FAB；整轴至少两格，使两侧面位于不同格点，不要求中间另留内格。两格厚远场轴及其与 x 入口／出口的组合由混合边界案例包回归覆盖。[单格厚网格回归](../Tests/Core/boundary_thin_blocks_20261210.json)覆盖 1／2／4 rank 的 AA 奇偶步。
 
-均匀场案例可将任一轴设为 `case.boundary_x/y/z=symmetry`，并将对应 `geometry.is_periodic` 设为 0。两侧均使用[镜面反射](https://discovery.ucl.ac.uk/1460218/1/schiller_thesis_lb.pdf#page=90)：穿壁方向只反转法向速度分量，切向分量不变，代表理想滑移／对称面，不表示有限滑移长度。对称面的四个斜向出射分量沿壁面输运，跨网格块时使用仅占界面面积的四分量面缓存；同一出射方向穿过两个反射面时执行双法向反射，与回弹等价。可与周期面和无滑移面组合。单层案例可将 x 速度入口／密度出口及 y/z 开放远场与其他轴的对称面组合。x 开放面与对称面相交且没有其他开放面时，整格按 x 面非平衡态外推；若同时处于 y/z 开放面，则按开放面交线规则只填缺失方向。其余开放／反射交线由反射源格是否存在决定方向归属；三面角点不强制逐格满足入口宏观量。固定分层 Surfel 案例可设置 `sphere.side_symmetry=1` 和 `geometry.is_periodic=0 0 0`，生成 V20 包；`sphere.side_far_field=1` 与它互斥。分层路径用 `T61_side_far_field_sphere.py --side-symmetry` 检查 0／1／2／10 粗步的 1／2／4 卡全层逐位一致，见[记录](../Tests/IBM/eb_gpu_20261212.md)。`T13_wall_boundary.py` 检查链接、质量、均匀切向流及 1／2／3／4 rank 整场逐位一致，见[记录](../Tests/Core/symmetry_open_wall_links_20261210.json)；`T19_mixed_boundary_package.py` 检查 V4/V7/V9 前处理包、均匀流、远场／无滑移交线静止场不变量与 1／2／4 rank 整场逐字节一致，见[记录](../Tests/Core/mixed_boundary_package_20261210.json)。
+均匀场案例可将任一轴设为 `case.boundary_x/y/z=symmetry`，并将对应 `geometry.is_periodic` 设为 0。两侧均使用[镜面反射](https://discovery.ucl.ac.uk/1460218/1/schiller_thesis_lb.pdf#page=90)：穿壁方向只反转法向速度分量，切向分量不变，代表理想滑移／对称面，不表示有限滑移长度。对称面的四个斜向出射分量沿壁面输运，跨网格块时使用仅占界面面积的四分量面缓存；同一出射方向穿过两个反射面时执行双法向反射，与回弹等价。可与周期面和无滑移面组合。单层案例可将 x 速度入口／密度出口及 y/z 开放远场与其他轴的对称面组合。x 开放面与对称面相交且没有其他开放面时，整格按 x 面非平衡态外推；若同时处于 y/z 开放面，则按开放面交线规则只填缺失方向。其余开放／反射交线由反射源格是否存在决定方向归属；三面角点不强制逐格满足入口宏观量。固定分层 Surfel 案例可设置 `sphere.side_symmetry=1` 和 `geometry.is_periodic=0 0 0`，生成 V23 包；`sphere.side_far_field=1` 与它互斥。分层路径用 `T61_side_far_field_sphere.py --side-symmetry` 检查 0／1／2／10 粗步的 1／2／4 卡全层逐位一致，见[记录](../Tests/IBM/eb_gpu_20261212.md)。`T13_wall_boundary.py` 检查链接、质量、均匀切向流及 1／2／3／4 rank 整场逐位一致，见[记录](../Tests/Core/symmetry_open_wall_links_20261210.json)；`T19_mixed_boundary_package.py` 检查 V23 前处理包、均匀流、远场／无滑移交线静止场不变量与 1／2／4 rank 整场逐字节一致，见[记录](../Tests/Core/mixed_boundary_package_20261210.json)。
 
 边界类型与轴向配对规则由 `BoundaryConditions.H` 统一定义，前处理写包、读包和核心构造均执行同一检查；案例包版本及分层适用范围仍由案例包层检查。`HaloExchange` 只处理网格块间与周期数据；每步 Halo 完成后，`ReflectingBoundary` 先处理无滑移／对称链接，`OpenBoundary` 再处理入口、出口、远场及交线的剩余链接。反射格点、分布函数块和镜面面缓存索引按触边块合并为本地计划。`OpenBoundary` 初始化时只为接触开放面的本地网格块建立面与交线计划，逐步调用不对内部块检查边界面或提交内核。无滑移回弹按源格处理；对称反射按目标格读取面缓存，同一出射方向穿过两个反射面时按双法向反射处理。两个边界模块不互相调用；它们共用 `BoundaryConditions` 和内部纯几何函数 `FindSpecularSource`，由后者统一判定交线处反射源格是否存在。`LBM3D::ApplyNonperiodicBoundaries` 在 Halo 完成后统一调用两种边界模块，并在边界写入提交后同步；镜面缓存通信由 `ReflectingBoundary` 在内部完成。边界参数在写包、读包及核心构造入口校验，不留到 GPU 边界内核中处理。[边界模块回归记录](../Tests/Core/boundary_module_review_20261210.json)包含 T13、T15、T19、T24 和两种 T61 配置的结果及原始记录位置。[模块命名与依赖回归](../Tests/Core/boundary_module_independence_20261210.json)记录此前模块拆分阶段的 143 组整场逐位对照；本轮对称面斜向输运修正使用 T21 周期镜像参照单独验收。
 
@@ -185,11 +185,11 @@ L0 缓冲层参考 [Xu 与 Sagaut 的 Type II 吸收项，式 (24)～(26)](https
 
 `β` 沿缓冲层从内缘向外缘按二次剖面增大，剖面是本项目选择，并非照搬论文式 (34)。各面的最大强度缺省为 `0.15`，`0` 厚度关闭该面。Type II 在缓冲层改变质量和动量，属于数值吸收源；球体载荷与出口距离敏感性仍须验收。
 
-缓冲格点在 BGK 碰撞外逐方向计算远场与局部平衡态之差。V17 和 V20 案例包可定义六个贴计算域外边界的矩形缓冲层，仅在对应面为开放边界时启用，各面分别设置 L0 厚度和最大强度。同一轴两端的厚度之和须小于该轴 L0 格数；不同轴的缓冲层可在棱和角重叠。前处理按 L0 格点计算 `β(x)=min(sqrt(sum_r β_r(x)^2), max_{r:x∈r} β_max,r)`，并只在受影响格点保存一分量 FP64 稀疏强度场 `SpongeStrength`。所有区域共用入口速度与出口密度给出的远场参考态。每个面的强度从内缘向外边界按二次剖面增加。分层包写入时要求每个海绵区与第一层加密区至少隔一个 L0 格点，因而最细层 Surfel 支撑不会进入缓冲区；`T61_side_far_field_sphere.py --sparse-sponge` 检查越界包被拒绝。求解器按稀疏块与普通格点预先拆分 AA 任务，普通格点仍执行无吸收项的碰撞内核；强度场不参与 MPI halo 交换。V17 的缓冲强度由案例包确定，运行输入不再设置 `lbm3d.*sponge_strength`。V16 使用旧的全局封顶规则，须重新前处理为 V17。稀疏强度场增加受影响格点和任务计划的常驻内存；[D96 四卡对照](../Benchmarks/RefinedSphere3D/v17_re300_d96_legacy_vs_faces_20261210.json)记录了近似相同的单步时间，但六面方案覆盖格点约为旧 x 向方案的 2.64 倍；这支持更大覆盖范围下的同等运行成本，不构成严格的等规模加速结论。
+缓冲格点在 BGK 碰撞外逐方向计算远场与局部平衡态之差。V23 案例包可定义六个贴计算域外边界的矩形缓冲层，仅在对应面为开放边界时启用，各面分别设置 L0 厚度和最大强度。同一轴两端的厚度之和须小于该轴 L0 格数；不同轴的缓冲层可在棱和角重叠。前处理按 L0 格点计算 `β(x)=min(sqrt(sum_r β_r(x)^2), max_{r:x∈r} β_max,r)`，并只在受影响格点保存一分量 FP64 稀疏强度场 `SpongeStrength`。所有区域共用入口速度与出口密度给出的远场参考态。每个面的强度从内缘向外边界按二次剖面增加。分层包写入时要求每个海绵区与第一层加密区至少隔一个 L0 格点，因而最细层 Surfel 支撑不会进入缓冲区；`T61_side_far_field_sphere.py --sparse-sponge` 检查越界包被拒绝。求解器按稀疏块与普通格点预先拆分 AA 任务，普通格点仍执行无吸收项的碰撞内核；强度场不参与 MPI halo 交换。V23 的缓冲强度由案例包确定，运行输入不再设置 `lbm3d.*sponge_strength`。V16 使用旧的全局封顶规则，须重新前处理为 V23。稀疏强度场增加受影响格点和任务计划的常驻内存；[D96 四卡对照](../Benchmarks/RefinedSphere3D/v17_re300_d96_legacy_vs_faces_20261210.json)记录了近似相同的单步时间，但六面方案覆盖格点约为旧 x 向方案的 2.64 倍；这支持更大覆盖范围下的同等运行成本，不构成严格的等规模加速结论。
 
-核心接收 `CaseDefinition::sponge_strength` 稀疏强度场及其 `sponge_reference` 远场参考态。应用层直接读取 V17 或 V20 案例包的预计算 L0 稀疏场，并显式把包内出口密度、入口速度作为共同参考态传给核心；细层不重复应用。`Driver` 和 `SolverParameters` 不承载缓冲参数。强度场须由互不重叠的格心块组成，单分量、无 ghost，系数有限且非负；分布函数网格块也须为格心类型，核心在构造和初始化时检查。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，参考态由案例单独指定，不从边界条件推断。当前 V17 案例包写入仍要求 x 速度入口／压力出口；x 周期、仅 y/z 开放面缓冲可通过直接核心 API 提供，尚不能由前处理包保存。`PhysicalPopulationReader::ReadMoments` 与质量、截面输出读取的是存储分布函数的矩（仅非海绵格点在有力时含 Guo 半步修正）；Type II 的 `ρ*、u*` 只在海绵格点碰撞时由原始矩和局部强度临时计算，不作为常驻宏观场，也不由该读取接口返回。
+核心接收 `CaseDefinition::sponge_strength` 稀疏强度场及其 `sponge_reference` 远场参考态。应用层直接读取 V23 案例包的预计算 L0 稀疏场，并显式把包内出口密度、入口速度作为共同参考态传给核心；细层不重复应用。`Driver` 和 `SolverParameters` 不承载缓冲参数。强度场须由互不重叠的格心块组成，单分量、无 ghost，系数有限且非负；分布函数网格块也须为格心类型，核心在构造和初始化时检查。读取包头时只用各面的定义校验并重建稀疏布局；运行对象不再保留面定义。直接使用核心 API 时，参考态由案例单独指定，不从边界条件推断。当前 V23 案例包写入仍要求 x 速度入口／压力出口；x 周期、仅 y/z 开放面缓冲可通过直接核心 API 提供，尚不能由前处理包保存。`PhysicalPopulationReader::ReadMoments` 与质量、截面输出读取的是存储分布函数的矩（仅非海绵格点在有力时含 Guo 半步修正）；Type II 的 `ρ*、u*` 只在海绵格点碰撞时由原始矩和局部强度临时计算，不作为常驻宏观场，也不由该读取接口返回。
 
-V17 和 V20 的包头确定稀疏布局，`SpongeStrength` 文件提供实际计算系数。读取时不逐点从包头重算剖面，因此两个文件须作为同一完整案例包管理，不应混用不同案例的系数文件。
+V23 的包头确定稀疏布局，`SpongeStrength` 文件提供实际计算系数。读取时不逐点从包头重算剖面，因此两个文件须作为同一完整案例包管理，不应混用不同案例的系数文件。
 
 独立案例可先构造设备可访问的单分量稀疏 `MultiFab`，设置 `definition.sponge_strength = sparse_coefficients` 和 `definition.sponge_reference = SpongeReferenceState{rho_inf, {ux_inf, uy_inf, uz_inf}}`，再用 `Driver(parameters, std::move(definition), geometry, std::move(layout))` 启动。每个强度块须完整落在一个本地分布函数块内，块到 rank 的映射也须相同；所有 MPI rank 均须提供该场及相同的参考态，即使本 rank 没有缓冲格点；求解器持有该场的共享指针，运行期间不得修改系数；没有缓冲时所有 rank 均保持该指针为空。核心在初始化时用一次集体规约检查场是否一致提供、系数是否合法，以及初态是否有效。
 
@@ -201,17 +201,17 @@ V17 和 V20 的包头确定稀疏布局，`SpongeStrength` 文件提供实际计
 
 斜入射频谱诊断可运行 `T66_oblique_sponge_spectrum.py`。该脚本默认观测 220 步，可用 `--last-step 440` 或 `880` 延长时间窗；频谱工况使用更长的周期参照域，避免参照波绕回探针。[参照域复核](../Benchmarks/Sphere3D/v17_oblique_reference_window_20261210.json)发现旧 128 格参照域污染 220 步记录。[880 步诊断](../Benchmarks/Sphere3D/v17_oblique_long_window_20261210.json)另记录最后 50 步峰值比例，显示斜入射返回波仍在振荡；单个末点幅值不足以判断衰减完成。有限窗比值不是宽频反射率验收。
 
-V10 保存固定嵌套、逐级 2:1 的局部加密层级。`refinement.n_levels` 包含粗层，例如 4 表示 L0～L3；`refinement.level1.parent_boxes` 指定 L0 上由 L1 覆盖的闭区间，下一层的坐标则属于其直接父层。每个子区距父层有效区域至少两父格。前处理按层生成并验证四分量宏观初态，使用并行 HDF5 写 `InitialMacros`、`InitialMacros_1` 等目录，全部完成后才写 `Header` 和 `Complete`。每层只保存网格块；求解器按本次 MPI rank 数建立映射并分布式读取。V10 目前只用于全周期、零体积力、无 Surfel 的静态矩形子区；不支持运行中重网格化，也不把层级网格与 AMReX 内建 AMR 时间推进混用。四层 TGV 的精度与补丁尺寸关系见[加密验收说明](../Benchmarks/Refinement/README.md)。
+V23 保存固定嵌套、逐级 2:1 的局部加密层级。`refinement.n_levels` 包含粗层，例如 4 表示 L0～L3；`refinement.level1.parent_boxes` 指定 L0 上由 L1 覆盖的闭区间，下一层的坐标则属于其直接父层。每个子区距父层有效区域至少两父格。前处理按层生成并验证四分量宏观初态，使用并行 HDF5 写 `InitialMacros`、`InitialMacros_1` 等目录，全部完成后才写 `Header` 和 `Complete`。每层只保存网格块；求解器按本次 MPI rank 数建立映射并分布式读取。无固定边界的分层模式目前只用于全周期、零体积力、无 Surfel 的静态矩形子区；不支持运行中重网格化，也不把层级网格与 AMReX 内建 AMR 时间推进混用。四层 TGV 的精度与补丁尺寸关系见[加密验收说明](../Benchmarks/Refinement/README.md)。
 
-V20 沿用逐层初态和网格块，每层保存流体格体积和质心，最细层按块保存 EB2 边界和反射目标计划；本次映射可与前处理映射不同。固定边界支撑和 AA 写回目标须留在最细有效区内，体积力为零。短程结构与位级检查见[联合契约](../Benchmarks/RefinedSphere3D/README.md)，不等于球体物理验收。
+V23 沿用逐层初态和网格块，每层保存流体格体积和质心，最细层按块保存 EB2 边界和反射目标计划；本次映射可与前处理映射不同。固定边界支撑和 AA 写回目标须留在最细有效区内，体积力为零。短程结构与位级检查见[联合契约](../Benchmarks/RefinedSphere3D/README.md)，不等于球体物理验收。
 
-V20 在最细层按源格和 D3Q19 方向保存多次反射路线。GPU 从碰撞后分布函数和邻居梯度重构出发支撑上的输运量，并按 AA 相位归并到唯一写入槽。顶点密度仅供显示。详见[反射方法](IBM/METHOD.md)和[EB10–13 验证](../Tests/IBM/eb_delivery_20261212.md)。
+V23 在最细层按源格和 D3Q19 方向保存多次反射路线。GPU 从碰撞后分布函数和邻居梯度重构出发支撑上的输运量，并按 AA 相位归并到唯一写入槽。顶点密度仅供显示。详见[反射方法](IBM/METHOD.md)和[EB10–13 验证](../Tests/IBM/eb_delivery_20261212.md)。
 
 固定 2:1 界面统一采用 [Chen 2006 体积重构](Refinement/METHOD.md)，无需配置开关，原有案例输入和包格式不变。仅用界面壳双侧邻格计算中心差分，再去掉沿离散速度的分量。静止方向、无可用梯度处和至少两面邻接细区的粗格均匀拆分。未使用正性限幅，陡梯度工况需核对最小分布函数。旧版本的续算会改变后续界面传递，比较两个版本时应从同一初态重新推进。参见[切换验证](../Benchmarks/Refinement/chen_2006.md)。
 
 每层常驻一份 AA 分布函数和一层 ghost；`FixedHierarchyDriver` 从各细层网格块粗化得到父层覆盖区域，不要求调用方重复提供；每个 L0 步推进第 ℓ 层 `2^ℓ` 步，完成后对未被下层覆盖的单元做体积加权复合诊断。复合动量和动能与单层诊断一样使用半步力修正后的物理速度；`lbm3d_composite_force_contract` 检查有力双层初态的复合口径。`FineInterfaceExchange` 根据实际所有权把跨界方向按相邻 rank 合并，半步与整步均只传递所需的编码分布函数。首子步快照直接送到限制合并或缺口重入所需的界面块。粗层快照按存储方向裁剪供体范围；有位移的限制合并复用同一套收发缓冲，无位移写回调用 AMReX ParallelCopy。见 [M4 实测](../Benchmarks/Refinement/m4_20261213.md)和[后续分区对照](../Benchmarks/Refinement/m45_20261213.md)。`CoarseFineBoundary` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。分层生产入口支持复合标量诊断、终态复合宏观截面和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时须满足上述纯单步计时配置。紧凑整场摘要仍只用于单层入口；验证构建的分层 FIFO 按需输出各层有效区 19 分量，供测试脚本在内存中比较，不保存整场文件。补丁自身不设通用格数下限：父层两格边距是算法条件；Surfel 路线另需满足最细层支撑留边。实际补丁厚度及关注区域到界面的距离须按局部特征尺度、界面误差和载荷收敛选择。四层 16³ 补丁未通过 TGV 密度精度门槛，历史二阶构建的 64³ 无力全周期 TGV 已与全细 512³ 参考对照；该精度结果不能外推到当前三阶构建、开边界或 Surfel 球体。
 
-`lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 HDF5 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V4 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力；所有数据和包头写完后，以同目录重命名发布 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）、`no_slip_wall` 或 `symmetry`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
+`lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 HDF5 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V23 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力；所有数据和包头写完后，以同目录重命名发布 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）、`no_slip_wall` 或 `symmetry`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给 `Driver`。例如：
 
 ```sh
 mpiexec -n 2 build-preprocess-cpu/lbm3d_preprocess \
@@ -225,13 +225,13 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 用 `surface.eb_subdivisions=2/4/8` 选择每轴几何分辨率，默认 4。更改后须重新生成包。EB2 小格处理和输运守恒检查各自固定，旧切割容差不再使用。
 
 固定 STL 可在前处理设置 `surface.eb_wall_guard=1`，默认关闭。此选项将 EB2 正性计划随块写入 Parallel HDF5。求解器从包自动启用反射出发值约束和 AA 编码读回检查。它不启动曲面 Spalding 剪切。旧读取器不支持带计划的块，详见[范围和验证](../Benchmarks/ChannelWMLES/WALL_GUARD.md)。
-固定 STL 同时设置 `surface.eb_wall_sampling=1` 和 `surface.eb_wall_guard=1` 后重新前处理，可在最细层每个子步计算[曲面 Spalding 目标](../Benchmarks/ChannelWMLES/WALL_OPERATOR.md)。采样默认关闭。默认 `wall.model=resolved` 时目标冲量仅用于诊断。实验性的 [EB2 曲面反馈](../Benchmarks/ChannelWMLES/WALL_FEEDBACK.md) 需在求解时显式选择 `wall.model=eb_spalding`、`turbulence.model=smagorinsky` 及正的 `turbulence.cs`。实际载荷包含限幅后的反作用，输出的目标冲量仍是限幅前的诊断量。带采样的旧开发包须重新生成，当前使用 V20 块尾码 05。
+固定 STL 同时设置 `surface.eb_wall_sampling=1` 和 `surface.eb_wall_guard=1` 后重新前处理，可在最细层每个子步计算[曲面 Spalding 目标](../Benchmarks/ChannelWMLES/WALL_OPERATOR.md)。采样默认关闭。默认 `wall.model=resolved` 时目标冲量仅用于诊断。实验性的 [EB2 曲面反馈](../Benchmarks/ChannelWMLES/WALL_FEEDBACK.md) 需在求解时显式选择 `wall.model=eb_spalding`、`turbulence.model=smagorinsky` 及正的 `turbulence.cs`。实际载荷包含限幅后的反作用，输出的目标冲量仍是限幅前的诊断量。带采样的旧开发包须重新生成，当前使用 V23 块尾码 05。
 
-[曲面反馈 v2](../Benchmarks/ChannelWMLES/WALL_REVIEW.md)用旧态采样密度扣除静压产生的伪切向冲量。旧版 `eb_spalding=v1` 断点不能续算。V20 尾码 05 的布局未变，要更新等距支撑权重须重新前处理。启用载荷输出时，`LBM_IBM_WALL_LIMIT` 报告本粗步最后一个细子步的限幅组数和修正冲量损失。实际力和力矩见 `LBM_IBM_LOAD`。
+[曲面反馈 v2](../Benchmarks/ChannelWMLES/WALL_REVIEW.md)用旧态采样密度扣除静压产生的伪切向冲量。旧版 `eb_spalding=v1` 断点不能续算。V23 尾码 05 的布局未变，要更新等距支撑权重须重新前处理。启用载荷输出时，`LBM_IBM_WALL_LIMIT` 报告本粗步最后一个细子步的限幅组数和修正冲量损失。实际力和力矩见 `LBM_IBM_LOAD`。
 
-[曲面组通信](IBM/PARALLEL_SCHEDULE.md#可选的曲面-wmles-反馈)复用 V20 预计算约束。读包后按本次分区一次建表，少量参与方直接交换限幅系数，超过四方的组由根所有者归并回传。每个子步按共享关系传输限幅数据，省略恰为 1 的组系数和中心系数。无需为本次通信调整重新制包或指定 MPI 拓扑。[验证与计时](../Benchmarks/ChannelWMLES/WALL_MPI.md)。
+[曲面组通信](IBM/PARALLEL_SCHEDULE.md#可选的曲面-wmles-反馈)复用 V23 预计算约束。读包后按本次分区一次建表，少量参与方直接交换限幅系数，超过四方的组由根所有者归并回传。每个子步按共享关系传输限幅数据，省略恰为 1 的组系数和中心系数。无需为本次通信调整重新制包或指定 MPI 拓扑。[验证与计时](../Benchmarks/ChannelWMLES/WALL_MPI.md)。
 
-[曲面入射矩和响应通信](../Benchmarks/ChannelWMLES/WALL_MOMENTS.md)在读包后按实际分区一次合并重复请求。对同一接收 rank，每个出发格方向最多发送四个 FP64 重构量，每个响应成员最多发送三个 FP64 解分量。少量请求直接发送积分或投影值。面片求和及组求解保留原顺序，V20 包、断点和运行参数不变。
+[曲面入射矩和响应通信](../Benchmarks/ChannelWMLES/WALL_MOMENTS.md)在读包后按实际分区一次合并重复请求。对同一接收 rank，每个出发格方向最多发送四个 FP64 重构量，每个响应成员最多发送三个 FP64 解分量。少量请求直接发送积分或投影值。面片求和及组求解保留原顺序，V23 包、断点和运行参数不变。
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `lbm3d`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）；截面位置会在推进前按案例几何校验。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，按 65,536 点一批输出终态稀疏宏观量并保持输入顺序，分层时取最细有效层；输入与输出必须指向不同文件。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～60 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。通用诊断的调度与输出集中在应用层 `RunDiagnostics`，只读状态归约由 Solver 提供；Surfel 修正器及其专项输出由 `SurfelRunAdapter` 管理，`Driver` 与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 
@@ -261,7 +261,7 @@ lbm3d.probe.velocity.interval_steps = 1
 
 各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。前处理不保存块到 rank 的归属；现行各版本包头的原映射字段固定写零，求解器按本次 MPI rank 数建立映射。设置 `package.mapping_detail=1` 时，I/O rank 从已生成的映射直接输出 `CASE_MAPPING`，逐层列出各 rank 的块数、格点数和升序块 ID。关闭时不建立日志索引，开启时每块暂存一个整数并逐行输出，不收集硬件信息。含旧式 rank 映射的案例包在读取时会要求重新前处理；同一个案例包可在不同 rank 数下运行。`lbm3d` 不链接 TGV 或方管案例代码，运行机器上的所有 rank 都需要访问同一案例包目录。
 
-案例包是初态输入，时间步从 0 开始；它不承担 Restart。V4 增加固定的无量纲标记，旧 V3 包须用当前前处理程序重新生成。运行时须通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件；前处理不会把步数写入案例包。黏度由求解器运行输入确定，不保存在案例包中；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
+案例包是初态输入，时间步从 0 开始；它不承担 Restart。所有旧包须用当前前处理程序重新生成。运行时须通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件；前处理不会把步数写入案例包。黏度由求解器运行输入确定，不保存在案例包中；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
 
 启动时默认读取案例包初态。指定 `restart.path` 可从[精确断点](#并行读写与续算)恢复。
 
@@ -329,7 +329,7 @@ cmake --build /path/to/consumer-build
 ctest --test-dir /path/to/consumer-build --output-on-failure
 ```
 
-`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。在本工作站，CMake 使用 `/usr/bin/c++`，AMReX 的 `MPI::MPI_CXX` 依赖提供系统 Open MPI 头文件和链接选项；不要把 `CMAKE_CXX_COMPILER` 设为 `mpicxx` 后再让 NVCC 单独编译 CUDA 源文件。安装包求解器示例直接设置 `SolverParameters` 的黏度和最大步数，初始化静止宏观场并检查两个 AA 步的全局质量；稀疏缓冲示例直接给 `CaseDefinition` 传入单分量强度场，检查首个偶步只有指定格点的 AA 存储改变；前处理示例从初始宏观场写出并重新读取 V4 案例包。它们均独立于生产程序入口。
+`70` 是当前 V100 工作站的架构值，其他 GPU 须改用对应架构。在本工作站，CMake 使用 `/usr/bin/c++`，AMReX 的 `MPI::MPI_CXX` 依赖提供系统 Open MPI 头文件和链接选项；不要把 `CMAKE_CXX_COMPILER` 设为 `mpicxx` 后再让 NVCC 单独编译 CUDA 源文件。安装包求解器示例直接设置 `SolverParameters` 的黏度和最大步数，初始化静止宏观场并检查两个 AA 步的全局质量；稀疏缓冲示例直接给 `CaseDefinition` 传入单分量强度场，检查首个偶步只有指定格点的 AA 存储改变；前处理示例从初始宏观场写出并重新读取 V23 案例包。它们均独立于生产程序入口。
 
 构建目录默认启用混合精度。AMReX 仍须为双精度；已有构建目录会保留 CMake 缓存值，运行前应检查 `LBM_DISTRIBUTION_FP32=ON`。GPU 工作站使用系统 `/usr/bin/mpicxx` 构建的三维 CUDA AMReX，并用同一套系统 Open MPI 链接 LBM3D；该 MPI 未启用 CUDA 支持。
 
@@ -343,7 +343,7 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 前处理启动时读取 `PreprocessConfig`，网格生成后再按实际域检查缓冲区域。求解端的 `SolverConfig` 将模型、映射、断点、诊断和载荷请求集中为只读输入。`RunPlan` 保存本次布局与采样计划，`RunSession` 管理诊断、断点、Surfel 修正以及正式执行才构造的 Driver。`SolverParameters::PlanStop` 使用与时间推进相同的 `step * dt` 比较，统一计算最早确定性终步。两种 Driver 的 `Run()` 返回 `max_steps`、`simulation_time` 或 `wall_time`。
 
-共用参考状态先按原有组合限制校验，再展开到六面。分层速度入口与密度出口的奇数步跨块链接在限制后刷新 Halo 时受保护，避免用邻块未外推的存储值覆盖边界值。用 [T83](../Tests/Core/T83_package_contract.py) 检查斜向入口、不可达终止时间和 V21/V22 包的误混装。
+共用参考状态先按原有组合限制校验，再展开到六面。分层速度入口与密度出口的奇数步跨块链接在限制后刷新 Halo 时受保护，避免用邻块未外推的存储值覆盖边界值。用 [T83](../Tests/Core/T83_package_contract.py) 检查斜向入口、不可达终止时间、旧包拒绝和 V23 数据误混装。
 
 [RunPlan](Application/RunPlan.cpp) 供预检和直接求解共用。先验证数值限制和模型组合，解析诊断输出和可达断点步号，再按本次 MPI 进程数选择分区，按需读取本地 EB2 掩码，完成探针定位。正式运行沿用规划所得的布局和点位归属。只有执行阶段构造单层或分层 Driver。应用层在初始化、粗步完成和终态回调中统一调度输出，诊断对象在其引用的求解器之前析构。预检不写求解结果，不能代替实际读入和写入时的校验。
 
@@ -351,11 +351,11 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 ## 并行读写与续算
 
-固定边界的几何协议保持 V20，存储布局单独标为 `LBM3D_HDF5_1`。每个初态、缓冲、EB2、流体或面片归档包含 `Blocks.h5` 与 `Identity`。后者记录布局、数据集名、块数、总字节数与索引摘要。仅所有归档成功关闭、摘要及包头写完后发布 `Complete`。复制时保留完整案例目录。旧版程序无法读取新布局。
+固定边界包采用 V23，存储布局单独标为 `LBM3D_HDF5_1`。每个初态、缓冲、EB2、流体或面片归档包含 `Blocks.h5` 与 `Identity`。后者记录布局、数据集名、块数、总字节数与索引摘要。仅所有归档成功关闭、摘要及包头写完后发布 `Complete`。复制时保留完整案例目录。旧版程序无法读取新布局。
 
 - `Values` 按 FAB 的分量顺序保存 FP64 有效区，`Boxes` 按全局块号存放三维闭区间下界与上界。`Records` 按字节保存现有变长几何和输运记录，保留原编码和字节序限制。
 - `Index` 每行六个 uint64，依次为全局块号加一、零、字节偏移、长度、FNV-1a 数据摘要及行摘要。各 rank 仅读写所持有的行。传输按最多 1024 块和 32 MiB 分批，超大单块分批传输，编解码另需单块暂存。空 rank 参与集体调用。
-- 新算例包要求 Parallel HDF5 和完整清单（非 EB2 为 V21，含 EB2 为 V22）。缺少算法标识的分层断点只能使用原程序和原包继续计算。
+- 新算例统一要求 V23 和 Parallel HDF5。旧算例与已有断点请留存原程序和原包续算。
 
 使用[免编译配置](../Examples/InputNames.md)或以下开发接口。假定 `case` 为已生成的包，`state_100` 尚不存在。
 

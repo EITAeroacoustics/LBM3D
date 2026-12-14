@@ -15,7 +15,7 @@ from T35_re250_sparse import parse_run  # noqa: E402
 
 def solver_log(viscosity: float) -> str:
     return (
-        "LBM_RUN_REFINED package=x version=LBM3D_CASE_V20 units=dimensionless "
+        "LBM_RUN_REFINED package=x version=LBM3D_CASE_V23 units=dimensionless "
         f"ranks=1 levels=4 level_cells=8,64,512,4096 ratio=2 nu={viscosity} sponge_mode=none\n"
         "LBM_COMPOSITE_METRICS step=1 levels=4 mass=1 momentum=0,0,0 kinetic=0\n"
         "LBM_COMPOSITE_METRICS step=2 levels=4 mass=1 momentum=0,0,0 kinetic=0\n"
@@ -32,20 +32,20 @@ def solver_log(viscosity: float) -> str:
 class T35ReynoldsTest(unittest.TestCase):
     def test_eb_bounds_after_optional_sponge(self) -> None:
         header = [
-            "LBM3D_CASE_V20",
+            "LBM3D_CASE_V23",
             "dimensionless",
             "2 3 4 4 4 4",
             "0 0 0",
-            "1 0.1 0 0 1",
-            "0 0",
+            "0 1 1",
+            "1 0.1 0 0",
         ]
         bounds = "0 384 0 192 0 192"
-        geometry = "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 "
-        self.assertEqual(eb_bounds_index([*header, geometry + "0", bounds]), 7)
+        geometry = "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0"
+        self.assertEqual(eb_bounds_index([*header, geometry, "0", bounds]), 8)
         sponge = [
             *header,
-            geometry + "1",
-            "1 2",
+            geometry,
+            "2",
             "((0,0,0) (3,95,95) (0,0,0)) 0 0 0.15",
             "((0,0,0) (191,3,95) (0,0,0)) 1 0 0.20",
             bounds,
@@ -54,7 +54,7 @@ class T35ReynoldsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Truncated"):
             eb_bounds_index(sponge[:-1])
         with self.assertRaisesRegex(ValueError, "metadata"):
-            eb_bounds_index([*header, geometry + "2", bounds])
+            eb_bounds_index([*header, geometry, "7", bounds])
 
     def test_x_sponge_must_match_declared_faces(self) -> None:
         def source(widths=None):
@@ -67,23 +67,23 @@ class T35ReynoldsTest(unittest.TestCase):
             )
 
         prefix = [
-            "LBM3D_CASE_V20",
+            "LBM3D_CASE_V23",
             "dimensionless",
             "2 3 0 0 0 0",
             "0 0 0",
-            "1 0.1 0 0 1",
-            "0 0",
+            "0 1 1",
+            "1 0.1 0 0",
         ]
-        geometry = "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 "
+        geometry = "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0"
         bounds = "0 384 0 192 0 192"
-        plain = [*prefix, geometry + "0", bounds]
+        plain = [*prefix, geometry, "0", bounds]
         self.assertNotIn("sponge.", source())
         self.assertEqual(eb_sponge_faces(plain, source()), {})
         self.assertEqual(eb_sponge_faces(plain, source((0, 0))), {})
         header = [
             *prefix,
-            geometry + "1",
-            "1 2",
+            geometry,
+            "2",
             "((0,0,0) (11,95,95) (0,0,0)) 0 0 0.14999999999999999",
             "((180,0,0) (191,95,95) (0,0,0)) 0 1 0.15",
             bounds,
@@ -112,7 +112,7 @@ class T35ReynoldsTest(unittest.TestCase):
 
     def test_requested_reynolds_controls_viscosity_check(self) -> None:
         settings = {
-            "version": "LBM3D_CASE_V20",
+            "version": "LBM3D_CASE_V23",
             "package": Path("x").resolve(),
             "speed": 0.1,
             "diameter": 12.0,

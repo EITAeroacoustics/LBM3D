@@ -33,8 +33,8 @@ def box_bounds(path: Path) -> list[tuple[int, ...]]:
             ]
     text = path.read_text()
     lines = text.splitlines()
-    if path.name == "Header" and lines[0] == "LBM3D_CASE_V17":
-        count = int(lines[6].split()[1])
+    if path.name == "Header" and lines[0] == "LBM3D_CASE_V23":
+        count = int(lines[6])
         text = "\n".join(lines[7 + count :])
     return [tuple(map(int, match)) for match in BOX.findall(text)]
 
@@ -144,12 +144,12 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 env=environment,
             )
-        expected_version = "LBM3D_CASE_V17" if sparse else "LBM3D_CASE_V9"
+        expected_version = "LBM3D_CASE_V23"
         if (package / "Complete").read_text().strip() != expected_version:
             raise ValueError(f"Wrong {name} package version")
         if sparse:
             header = (package / "Header").read_text().splitlines()
-            if header[6].split() != ["0", "2"] or [
+            if header[6] != "2" or [
                 float(line.split()[-1]) for line in header[7:9]
             ] != [0.2, 0.15]:
                 raise ValueError("Sparse sponge face strengths or default changed")
@@ -164,9 +164,9 @@ def main() -> None:
 
     invalid_package = args.run_root / "invalid_region_count"
     invalid_package.mkdir()
-    (invalid_package / "Complete").write_text("LBM3D_CASE_V17\n")
+    (invalid_package / "Complete").write_text("LBM3D_CASE_V23\n")
     invalid_header = (packages["sparse"] / "Header").read_text().splitlines()
-    invalid_header[6] = "0 7"
+    invalid_header[6] = "7"
     (invalid_package / "Header").write_text("\n".join(invalid_header) + "\n")
     rejected = subprocess.run(
         [
@@ -181,10 +181,10 @@ def main() -> None:
         timeout=30,
         env=environment,
     )
-    if rejected.returncode == 0 or "one to six regions" not in (
+    if rejected.returncode == 0 or "zero to six regions" not in (
         rejected.stdout + rejected.stderr
     ):
-        raise ValueError("Invalid V17 sponge region count was not rejected early")
+        raise ValueError("Invalid V23 sponge region count was not rejected early")
     report["invalid_region_count_rejected"] = True
 
     plain_result, plain_field = run(
@@ -251,8 +251,8 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 env=environment,
             )
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V17":
-            raise ValueError(f"{ranks}-rank preprocessing did not write V17")
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
+            raise ValueError(f"{ranks}-rank preprocessing did not write V23")
         result, _ = run(
             args.solver,
             directory,
@@ -290,7 +290,7 @@ def main() -> None:
         (hx - lx + 1) * (hy - ly + 1) * (hz - lz + 1)
         for lx, ly, lz, hx, hy, hz in box_bounds(package / "SpongeStrength_H")
     )
-    if header[6].split() != ["0", "6"] or active != 7552:
+    if header[6] != "6" or active != 7552:
         raise ValueError(f"Six-face sponge metadata or sparse volume changed: {active}")
     for steps in windows:
         baseline = None
@@ -333,8 +333,8 @@ def main() -> None:
         )
     header = (package / "Header").read_text().splitlines()
     if (
-        (package / "Complete").read_text().strip() != "LBM3D_CASE_V17"
-        or header[6].split() != ["0", "1"]
+        (package / "Complete").read_text().strip() != "LBM3D_CASE_V23"
+        or header[6] != "1"
         or len(box_bounds(package / "Header")) != 4
         or box_bounds(package / "SpongeStrength_H") != [(0, 0, 0, 7, 7, 7)]
     ):

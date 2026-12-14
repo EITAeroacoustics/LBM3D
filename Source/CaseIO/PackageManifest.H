@@ -2,6 +2,7 @@
 #define LBM3D_PACKAGE_MANIFEST_H_
 
 #include "BlockArchive.H"
+#include "CasePackagePrivate.H"
 #include <NumericalModel.H>
 #include <array>
 #include <filesystem>
@@ -13,14 +14,11 @@ namespace lbm3d::case_io::detail {
 
 // Only the I/O rank visits these small metadata files. The archive readers
 // still verify the distributed indexes and each owned block on actual read.
-inline std::string PackageManifest(std::string const& directory,
-                                   std::string const& layout, int levels,
+inline std::string PackageManifest(std::string const& directory, int levels,
                                    bool eb, bool sponge) {
   std::ostringstream out;
-  // Only EB2 packages have the extra immutable work table. Keep other
-  // manifests byte-compatible with V21.
-  out << (eb ? "LBM3D_CASE_V22" : "LBM3D_CASE_V21") << " layout=" << layout
-      << " levels=" << levels << " eb2=" << eb << " sponge=" << sponge;
+  out << case_version_v23 << " levels=" << levels << " eb2=" << eb
+      << " sponge=" << sponge;
   if (levels > 1)
     out << " " << NumericalModel::refinement;
   out << '\n';
@@ -41,9 +39,12 @@ inline std::string PackageManifest(std::string const& directory,
   bind("Header");
   auto archive = [&](std::string const& name) {
     bind(name + "/Identity");
+    auto const path = directory + "/" + name + "/Blocks.h5";
+    std::error_code error;
+    bool const readable = std::filesystem::is_regular_file(path, error) &&
+                          std::filesystem::file_size(path, error) > 0 && !error;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::filesystem::is_regular_file(directory + "/" + name + "/Blocks.h5"),
-        "Missing HDF5 case archive " + name);
+        readable, "Missing HDF5 case archive or empty file: " + path);
   };
   for (int level = 0; level < levels; ++level) {
     archive(level ? "InitialMacros_" + std::to_string(level) : "InitialMacros");

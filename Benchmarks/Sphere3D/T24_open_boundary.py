@@ -196,7 +196,7 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 check=True,
             )
-        expected_version = "LBM3D_CASE_V9" if side_far_field else "LBM3D_CASE_V7"
+        expected_version = "LBM3D_CASE_V23"
         if (package / "Complete").read_text().strip() != expected_version:
             raise ValueError(f"Open-boundary package did not use {expected_version}")
         if any(path.name.startswith("SpongeStrength") for path in package.iterdir()):

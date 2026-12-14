@@ -42,8 +42,8 @@ FLUID_MASS = re.compile(
     r"^LBM_IBM_MASS step=(\d+) fluid_volume=([^ ]+) fluid_mass=([^\n]+)$",
     re.M,
 )
-V20_TRANSPORT_CONTRACT = re.compile(
-    r"^V20_TRANSPORT_CONTRACT boxes=(\d+) sources=(\d+) targets=(\d+) "
+V23_TRANSPORT_CONTRACT = re.compile(
+    r"^V23_TRANSPORT_CONTRACT boxes=(\d+) sources=(\d+) targets=(\d+) "
     r"gradients=(\d+) hash=([0-9a-f]+)$",
     re.M,
 )
@@ -197,7 +197,7 @@ def main() -> None:
     reference_solid_volume = (
         binary_stl_solid_volume(surface_path) if args.subdivisions == 5 else None
     )
-    package_version = "LBM3D_CASE_V20"
+    package_version = "LBM3D_CASE_V23"
 
     env = os.environ.copy()
     env["LBM_GPU_MAP"] = gpu_devices
@@ -403,7 +403,7 @@ def main() -> None:
                         for volume in volumes
                     ):
                         raise ValueError(
-                            "Composite solid volume differs from V20 fluid records"
+                            "Composite solid volume differs from V23 fluid records"
                         )
                     report["package_contract_solid_volumes"] = volumes
                     report["package_contract_levels"] = level_records[0]
@@ -435,12 +435,12 @@ def main() -> None:
                                 timeout=args.timeout,
                                 check=False,
                             )
-                        match = V20_TRANSPORT_CONTRACT.search(
+                        match = V23_TRANSPORT_CONTRACT.search(
                             contract_log.read_text(errors="replace")
                         )
                         if completed.returncode or match is None:
                             raise RuntimeError(
-                                f"V20 transport package contract failed with {rank_count} ranks"
+                                f"V23 transport package contract failed with {rank_count} ranks"
                             )
                         record = {
                             "boxes": int(match.group(1)),
@@ -452,13 +452,13 @@ def main() -> None:
                         if any(
                             record[key] <= 0 for key in ("boxes", "sources", "targets")
                         ):
-                            raise ValueError("V20 transport package is empty")
+                            raise ValueError("V23 transport package is empty")
                         transport_records.append(record)
                     if any(
                         record != transport_records[0]
                         for record in transport_records[1:]
                     ):
-                        raise ValueError("V20 transport package changes with MPI ranks")
+                        raise ValueError("V23 transport package changes with MPI ranks")
                     report["transport_package_contract"] = transport_records[0]
                     report["transport_package_contract_ranks"] = [1, 2, 4]
                 save()
@@ -501,7 +501,7 @@ def main() -> None:
             rel_tol=0.0,
             abs_tol=1.0e-6,
         ):
-            raise ValueError("Final volume differs from V20 fluid records")
+            raise ValueError("Final volume differs from V23 fluid records")
         report["solver_log_sha256"] = sha256_file(args.output / "solver.log")
         if args.export_center_plane:
             center = args.output / "center_y.vtk"

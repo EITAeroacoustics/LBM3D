@@ -13,7 +13,6 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
-#include <AMReX_VisMF.H>
 #include <AMReX_Gpu.H>
 
 namespace lbm3d::case_io {
@@ -579,10 +578,6 @@ void WriteField(std::string const& path, amrex::MultiFab const& field) {
 }
 
 void ReadField(std::string const& path, amrex::MultiFab& field) {
-  if (!std::filesystem::exists(path) && std::filesystem::exists(path + "_H")) {
-    amrex::VisMF::Read(field, path);
-    return;
-  }
   TransferArchive(
       path, Payload::Field, H5T_NATIVE_DOUBLE, StateDriver::Mpio,
       field.DistributionMap(), field.IndexArray(), FieldBytes(field), {},
@@ -639,21 +634,6 @@ void ReadArchive(std::string const& path,
                  amrex::DistributionMapping const& mapping,
                  Decode const& decode) {
   auto ids = Owned(mapping);
-  if (std::filesystem::exists(path + "/Index") &&
-      !std::filesystem::exists(path + "/Identity")) {
-    int failed = 0;
-    try {
-      for (int id : ids)
-        decode(id, ReadLegacyBlock(path, id, 0));
-    } catch (std::exception const& error) {
-      amrex::AllPrint() << error.what() << '\n';
-      failed = 1;
-    }
-    mpi::ReduceIntMax(failed);
-    if (failed)
-      throw std::runtime_error("Failed to read legacy records " + path);
-    return;
-  }
   TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, StateDriver::Mpio,
                   mapping, ids, {}, {}, decode, 0);
 }
@@ -661,9 +641,6 @@ void ReadArchive(std::string const& path,
 // A surface or slice may request just one local box, with no matching call on
 // other ranks. Use a read-only serial handle for that immutable archive.
 std::string ReadBlock(std::string const& path, int id, Word expected_bytes) {
-  if (std::filesystem::exists(path + "/Index") &&
-      !std::filesystem::exists(path + "/Identity"))
-    return ReadLegacyBlock(path, id, expected_bytes);
   auto name = path + "/Blocks.h5";
   auto file = H5Fopen(name.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
   Require(file >= 0 && id >= 0, name);

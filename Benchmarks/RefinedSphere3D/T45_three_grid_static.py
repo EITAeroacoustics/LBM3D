@@ -55,21 +55,23 @@ def base_boxes_from_header(path: Path, cells: tuple[int, int, int]) -> list[Box]
     """Use the exact L0 boxes written by AMReX, including its uneven tails."""
     lines = path.read_text().splitlines()
     if (
-        len(lines) < 10
-        or lines[:2] != ["LBM3D_CASE_V7", "dimensionless"]
-        or tuple(map(float, lines[5].split())) != (0, 384, 0, 192, 0, 192)
-        or tuple(map(int, lines[6].split())) != (2, 32, 2, 32, 2, 32)
+        len(lines) < 12
+        or lines[:2] != ["LBM3D_CASE_V23", "dimensionless"]
+        or lines[4] != "0 0 0"
+        or lines[6] != "0"
+        or tuple(map(float, lines[7].split())) != (0, 384, 0, 192, 0, 192)
+        or tuple(map(int, lines[8].split())) != (2, 32, 2, 32, 2, 32)
     ):
         raise ValueError(f"Expected a dimensionless uniform L0 probe: {path}")
-    count = re.fullmatch(r"\((\d+) 0", lines[7])
+    count = re.fullmatch(r"\((\d+) 0", lines[9])
     if (
         count is None
-        or len(lines) < 9 + int(count[1])
-        or lines[8 + int(count[1])] != ")"
+        or len(lines) < 11 + int(count[1])
+        or lines[10 + int(count[1])] != ")"
     ):
         raise ValueError(f"Invalid AMReX BoxArray header: {path}")
     boxes = []
-    for line in lines[8 : 8 + int(count[1])]:
+    for line in lines[10 : 10 + int(count[1])]:
         match = BOX.fullmatch(line)
         if match is None:
             raise ValueError(f"Invalid AMReX L0 box in {path}")
@@ -156,7 +158,7 @@ def source_case(source: Path, audit_path: Path) -> tuple[list[list[Box]], str, d
     audit = json.loads(audit_path.read_text())
     if (
         manifest.get("coverage_mode") != "solver_contract"
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V20"
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V23"
         or audit.get("status") != "l5_solver_contract_verified"
         or audit.get("coverage_mode") != "solver_contract"
         or Path(audit.get("package", "")).resolve() != package.resolve()
@@ -261,7 +263,7 @@ def generate(
             "layout_sha256": sha256_file(layout),
             "input_sha256": sha256_file(inputs),
             "stl_file_sha256": sha256_file(stl_file),
-            "package_version_requested": "LBM3D_CASE_V20",
+            "package_version_requested": "LBM3D_CASE_V23",
             "prob_lo": (0, 0, 0),
             "prob_hi": DOMAIN,
             "base_cells": cells,

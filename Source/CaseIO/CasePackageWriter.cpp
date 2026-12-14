@@ -29,9 +29,35 @@ using namespace case_io::detail;
 
 namespace {
 
-void WriteCompleteMarker(std::string const& directory, char const* version,
-                         int levels, bool eb, bool sponge) {
-  auto const data = PackageManifest(directory, version, levels, eb, sponge);
+// One wire format for all supported combinations. The three flags precede
+// the variable-length state, EB2 and sponge records.
+void WriteHeaderPrefix(std::ostream& header, BoundaryConditions const& boundary,
+                       BodyForce const& force, bool refined,
+                       int eb_subdivisions, SpongeDefinition const& sponge) {
+  bool const eb = eb_subdivisions != 0;
+  header << std::setprecision(17) << case_version_v23 << "\ndimensionless\n";
+  for (int d = 0; d < 3; ++d)
+    header << static_cast<int>(boundary.lo[d]) << ' '
+           << static_cast<int>(boundary.hi[d]) << ' ';
+  header << '\n'
+         << force.x << ' ' << force.y << ' ' << force.z << '\n'
+         << boundary.per_face << ' ' << refined << ' ' << eb << '\n';
+  for (int face = 0; face < (boundary.per_face ? 6 : 1); ++face) {
+    auto const state = boundary.State(face);
+    header << state.density << ' ' << state.velocity[0] << ' '
+           << state.velocity[1] << ' ' << state.velocity[2] << '\n';
+  }
+  if (eb)
+    header << "AMReX_EB2 D3Q19_SUBSTEP_V1 " << eb_subdivisions << " 1e-12 0\n";
+  header << sponge.regions.size() << '\n';
+  for (auto const& region : sponge.regions)
+    header << region.cells << ' ' << region.normal_axis << ' '
+           << region.upper_side << ' ' << region.maximum_strength << '\n';
+}
+
+void WriteCompleteMarker(std::string const& directory, int levels, bool eb,
+                         bool sponge) {
+  auto const data = PackageManifest(directory, levels, eb, sponge);
   std::ofstream manifest(directory + "/Manifest", std::ios::binary);
   manifest << data;
   manifest.close();
@@ -41,7 +67,7 @@ void WriteCompleteMarker(std::string const& directory, char const* version,
   std::ofstream complete(temporary);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                    "Could not write case package Complete.");
-  complete << version << '\n';
+  complete << case_version_v23 << '\n';
   complete.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                    "Could not finish case package Complete.");
@@ -81,9 +107,6 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   bool const sparse_sponge = !sponge.regions.empty();
   bool const open_x = boundary.lo[0] == BoundaryCondition::VelocityInlet &&
                       boundary.hi[0] == BoundaryCondition::DensityOutlet;
-  bool const has_side_far_field =
-      boundary.lo[1] == BoundaryCondition::FarField ||
-      boundary.lo[2] == BoundaryCondition::FarField;
   bool const has_open_boundary = HasOpenBoundary(boundary);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       BoundaryConfigurationValid(boundary),
@@ -110,14 +133,6 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
         "Open-boundary reference velocity and density must be finite, "
         "with |u|<0.3 and rho>0.");
   }
-  char const* version = case_version_v4;
-  if (boundary.per_face) {
-    version = case_version_v19;
-  } else if (has_side_far_field) {
-    version = case_version_v9;
-  } else if (open_x) {
-    version = case_version_v7;
-  }
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !boundary.per_face && open_x &&
@@ -125,7 +140,6 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
             SpongeFacesMatchBoundary(sponge, boundary),
         "Sponge regions require x inlet/outlet, valid level-0 boxes and "
         "strengths, and open or compatible mirror faces.");
-    version = case_version_v17;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.nComp() == 4 && macro_field.nGrow() == 0,
@@ -159,36 +173,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     std::ofstream header(directory + "/Header");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
                                      "Could not write case package Header.");
-    header << std::setprecision(17) << version << '\n';
-    header << "dimensionless\n";
-    for (int d = 0; d < 3; ++d) {
-      header << static_cast<int>(boundary.lo[d]) << ' '
-             << static_cast<int>(boundary.hi[d]) << ' ';
-    }
-    header << '\n'
-           << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
-           << uniform_body_force.z << '\n';
-    if (boundary.per_face) {
-      for (auto const& state : boundary.states)
-        header << state.density << ' ' << state.velocity[0] << ' '
-               << state.velocity[1] << ' ' << state.velocity[2] << '\n';
-    } else if (has_open_boundary) {
-      header << 0 << ' ' << boundary.reference_velocity[0] << ' '
-             << boundary.reference_velocity[1] << ' '
-             << boundary.reference_velocity[2] << ' '
-             << boundary.reference_density << '\n';
-      if (version == case_version_v9 || version == case_version_v17) {
-        // Reserved zero fields keep the existing V9/V17 Header layout.
-        header << (sparse_sponge ? "0 0\n" : "0\n");
-      }
-    }
-    if (sparse_sponge) {
-      header << 0 << ' ' << sponge.regions.size() << '\n';
-      for (SpongeRegion const& region : sponge.regions) {
-        header << region.cells << ' ' << region.normal_axis << ' '
-               << region.upper_side << ' ' << region.maximum_strength << '\n';
-      }
-    }
+    WriteHeaderPrefix(header, boundary, uniform_body_force, false, 0, sponge);
     for (int d = 0; d < 3; ++d) {
       header << geom.ProbLo(d) << ' ' << geom.ProbHi(d) << ' ';
     }
@@ -203,7 +188,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, version, 1, false, sparse_sponge);
+    WriteCompleteMarker(directory, 1, false, sparse_sponge);
   }
   ParallelDescriptor::Barrier();
 }
@@ -216,8 +201,7 @@ void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
                          bool sparse_layout, SpongeDefinition const& sponge) {
   AMREX_ALWAYS_ASSERT(!refined_levels.empty() && refined_levels.size() <= 16);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !boundary.per_face,
-      "Per-face states require a single-level V19 package.");
+      !boundary.per_face, "Per-face states require a single-level package.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       coarse_boxes.isDisjoint() &&
           coarse_boxes.minimalBox() == coarse_geometry.Domain() &&
@@ -242,7 +226,8 @@ void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
                           coarse_geometry.isPeriodic(0);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       sparse_layout ? (open_x || periodic_x) : periodic_x,
-      "V10 requires periodic x; Surfel packages support periodic x or the "
+      "Dense refinement requires periodic x; Surfel packages support periodic "
+      "x or the "
       "x-low "
       "velocity inlet and x-high density outlet pair.");
   if (HasOpenBoundary(boundary)) {
@@ -304,20 +289,18 @@ void WriteRefinedCasePackage(
   bool const sparse_sponge = !sponge.regions.empty();
   bool const has_surfels = static_cast<bool>(fill_surfels);
   bool const has_transport = static_cast<bool>(write_transport);
-  char const* version = sparse_sponge ? case_version_v17 : case_version_v10;
   if (has_surfels || eb_subdivisions) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(has_surfels && (eb_subdivisions == 2 ||
                                                      eb_subdivisions == 4 ||
                                                      eb_subdivisions == 8),
                                      "Invalid EB2 package settings.");
-    version = case_version_v20;
   }
 
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       has_surfels ? (has_transport && sparse_layout)
                   : (!has_transport && !sparse_layout),
       "Refined Surfels require a sparse reflected transport plan; "
-      "V10 uses a complete patch without Surfels.");
+      "Dense refinement uses a complete patch without Surfels.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !refined_levels.empty() && refined_levels.size() <= 16 && fill_macros,
       "Refined writing requires 1 to 16 refined levels and an initial-field "
@@ -394,35 +377,8 @@ void WriteRefinedCasePackage(
     std::ofstream header(directory + "/Header");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
                                      "Could not write case package Header.");
-    header << std::setprecision(17) << version << '\n';
-    header << "dimensionless\n";
-    for (int d = 0; d < 3; ++d) {
-      header << static_cast<int>(boundary.lo[d]) << ' '
-             << static_cast<int>(boundary.hi[d]) << ' ';
-    }
-    header << '\n'
-           << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
-           << uniform_body_force.z << '\n';
-    header << has_surfels << ' ' << boundary.reference_velocity[0] << ' '
-           << boundary.reference_velocity[1] << ' '
-           << boundary.reference_velocity[2] << ' '
-           << boundary.reference_density << '\n'
-           << 0;
-    if (version == case_version_v17 || version == case_version_v20) {
-      header << ' ' << 0;
-    }
-    header << '\n';
-    if (eb_subdivisions) {
-      header << "AMReX_EB2 D3Q19_SUBSTEP_V1 " << eb_subdivisions << " 1e-12 0 "
-             << sparse_sponge << '\n';
-    }
-    if (sparse_sponge) {
-      header << 1 << ' ' << sponge.regions.size() << '\n';
-      for (SpongeRegion const& region : sponge.regions) {
-        header << region.cells << ' ' << region.normal_axis << ' '
-               << region.upper_side << ' ' << region.maximum_strength << '\n';
-      }
-    }
+    WriteHeaderPrefix(header, boundary, uniform_body_force, true,
+                      eb_subdivisions, sponge);
     for (int d = 0; d < 3; ++d) {
       header << coarse_geometry.ProbLo(d) << ' ' << coarse_geometry.ProbHi(d)
              << ' ';
@@ -433,7 +389,7 @@ void WriteRefinedCasePackage(
     }
     header << '\n';
     coarse_boxes.writeOn(header);
-    // Reserved V10–V17 mapping slot: packages no longer bind boxes to ranks.
+    // Reserved mapping slot: packages no longer bind boxes to ranks.
     header << '\n' << 0 << '\n';
     header << refined_levels.size() << '\n';
     for (auto const& child : refined_levels) {
@@ -450,8 +406,7 @@ void WriteRefinedCasePackage(
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, version,
-                        1 + static_cast<int>(refined_levels.size()),
+    WriteCompleteMarker(directory, 1 + static_cast<int>(refined_levels.size()),
                         has_surfels, sparse_sponge);
   }
   ParallelDescriptor::Barrier();

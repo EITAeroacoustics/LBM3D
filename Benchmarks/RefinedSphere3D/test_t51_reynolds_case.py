@@ -23,8 +23,8 @@ class ReynoldsCaseTest(unittest.TestCase):
             source.mkdir()
             package = source / "package"
             package.mkdir()
-            (package / "Complete").write_text("LBM3D_CASE_V20\n")
-            (package / "Header").write_text("LBM3D_CASE_V20\n")
+            (package / "Complete").write_text("LBM3D_CASE_V23\n")
+            (package / "Header").write_text("LBM3D_CASE_V23\n")
             layout = source / "refinement_layout.txt"
             layout.write_text("reviewed layout\n")
             stl_file = source / "sphere.stl"
@@ -66,7 +66,7 @@ class ReynoldsCaseTest(unittest.TestCase):
                 "coverage_mode": "solver_contract",
                 "l5_block_edge": 32,
                 "support_buffer_cells": 2,
-                "package_version_requested": "LBM3D_CASE_V20",
+                "package_version_requested": "LBM3D_CASE_V23",
                 "prob_lo": [0, 0, 0],
                 "prob_hi": [384, 192, 192],
                 "base_cells": [192, 96, 96],

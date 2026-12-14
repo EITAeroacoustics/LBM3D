@@ -231,7 +231,7 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
       "refinement.n_levels must be between 1 and 17.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !has_stl_surface || (has_layout && !explicit_levels) || n_levels > 1,
-      "STL Surfels require a sparse refined layout and V20 EB2 reflected "
+      "STL Surfels require a sparse refined layout and V23 EB2 reflected "
       "transport.");
   bool coarsen = false;
   refinement_pp.query("coarsen_solid_interior", coarsen);

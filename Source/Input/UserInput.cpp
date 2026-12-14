@@ -266,7 +266,7 @@ void Reader::Refinement(bool surface) {
   }
 }
 
-// Only a single-level uniform case can carry independent face states (V19).
+// Only a single-level uniform case can carry independent face states.
 bool Reader::ReadFacePair(std::string const& suffix, Entry const& cells,
                           int count, Values& periodic,
                           std::ostringstream& faces, bool& has_extrapolation) {

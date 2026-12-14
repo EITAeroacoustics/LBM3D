@@ -102,7 +102,7 @@ def main() -> None:
             stderr=subprocess.STDOUT,
             check=True,
         )
-    version = "LBM3D_CASE_V20"
+    version = "LBM3D_CASE_V23"
     if (package / "Complete").read_text().strip() != version:
         raise ValueError(f"Open-side sphere package must use {version}")
     header = (package / "Header").read_text().splitlines()
@@ -129,7 +129,7 @@ def main() -> None:
         )
         if (
             rejected.returncode == 0
-            or "Open-boundary reference velocity and density"
+            or "Open boundaries require finite |velocity| < 0.3 and positive density"
             not in (rejected.stdout + rejected.stderr)
         ):
             raise ValueError("Periodic-x refined far-field accepted invalid density")
@@ -185,7 +185,7 @@ def main() -> None:
             end = 1 if args.mixed_sponge else 3
             before = f"((0,0,0) ({end},31,31) (0,0,0)) 0 0"
             after = "((0,0,0) (15,31,31) (0,0,0)) 0 0"
-            expected = "V17 sponge must stay one level-0 cell outside"
+            expected = "V23 sponge must stay one level-0 cell outside"
         else:
             before = "((8,8,8) (23,23,23) (0,0,0))"
             after = "((1,8,8) (23,23,23) (0,0,0))"

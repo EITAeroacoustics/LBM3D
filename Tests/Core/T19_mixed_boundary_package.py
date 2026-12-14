@@ -94,7 +94,6 @@ def main() -> None:
         boundary_x,
         boundary_y,
         boundary_z,
-        version,
         face_codes,
         grid_cells,
         grid_size,
@@ -105,7 +104,6 @@ def main() -> None:
             "periodic",
             "periodic",
             "symmetry",
-            "V4",
             ["0", "0", "0", "0", "5", "5"],
             16,
             8,
@@ -116,7 +114,6 @@ def main() -> None:
             "inlet_outlet",
             "periodic",
             "symmetry",
-            "V7",
             ["2", "3", "0", "0", "5", "5"],
             16,
             8,
@@ -127,7 +124,6 @@ def main() -> None:
             "periodic",
             "far_field",
             "symmetry",
-            "V9",
             ["0", "0", "4", "4", "5", "5"],
             16,
             8,
@@ -138,7 +134,6 @@ def main() -> None:
             "inlet_outlet",
             "far_field",
             "symmetry",
-            "V9",
             ["2", "3", "4", "4", "5", "5"],
             16,
             8,
@@ -149,7 +144,6 @@ def main() -> None:
             "periodic",
             "far_field",
             "symmetry",
-            "V9",
             ["0", "0", "4", "4", "5", "5"],
             4,
             1,
@@ -160,7 +154,6 @@ def main() -> None:
             "periodic",
             "far_field",
             "symmetry",
-            "V9",
             ["0", "0", "4", "4", "5", "5"],
             2,
             1,
@@ -171,7 +164,6 @@ def main() -> None:
             "inlet_outlet",
             "far_field",
             "periodic",
-            "V9",
             ["2", "3", "4", "4", "0", "0"],
             (8, 2, 8),
             2,
@@ -182,7 +174,6 @@ def main() -> None:
             "periodic",
             "far_field",
             "no_slip_wall",
-            "V9",
             ["0", "0", "4", "4", "1", "1"],
             16,
             8,
@@ -193,7 +184,6 @@ def main() -> None:
             "periodic",
             "far_field",
             "no_slip_wall",
-            "V9",
             ["0", "0", "4", "4", "1", "1"],
             16,
             8,
@@ -236,10 +226,11 @@ def main() -> None:
             )
         header = (package / "Header").read_text().splitlines()
         if (
-            package / "Complete"
-        ).read_text().strip() != f"LBM3D_CASE_{version}" or header[
-            2
-        ].split() != face_codes:
+            (package / "Complete").read_text().strip() != "LBM3D_CASE_V23"
+            or header[0] != "LBM3D_CASE_V23"
+            or header[2].split() != face_codes
+            or header[4] != "0 0 0"
+        ):
             raise ValueError(f"{name} boundary was not stored in the case package")
         report[name] = {
             "input_sha256": hashlib.sha256(inputs.read_bytes()).hexdigest(),
@@ -278,70 +269,46 @@ def main() -> None:
             invalid.mkdir()
             shutil.copy2(package / "Complete", invalid / "Complete")
             lines = (package / "Header").read_text().splitlines()
-            lines[2] = "2 3 0 0 5 0"
-            (invalid / "Header").write_text("\n".join(lines[:5]) + "\n")
-            rejected = subprocess.run(
-                [
-                    str(args.solver.resolve(strict=True)),
-                    "physics.nu=0.1",
-                    "max_step=0",
-                    f"package.path={invalid}",
-                    "amrex.the_arena_init_size=0",
-                ],
-                cwd=scenario,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            if rejected.returncode == 0 or "unsupported boundary face pairing" not in (
-                rejected.stdout + rejected.stderr
+            pairing = "unsupported boundary face pairing"
+            for key, line, value, expected in (
+                ("invalid_pair", 2, "2 3 0 0 5 0", pairing),
+                ("invalid_slip_pair", 2, "6 3 0 0 5 5", pairing),
+                (
+                    "invalid_boundary_code",
+                    2,
+                    "7 3 0 0 5 5",
+                    "unsupported boundary type",
+                ),
+                (
+                    "open_boundary_force",
+                    3,
+                    "0.01 0 0",
+                    "open boundaries require zero force",
+                ),
             ):
-                raise ValueError("Solver accepted an unpaired symmetry boundary")
-            report["invalid_pair_rejected"] = True
-            lines[2] = "6 3 0 0 5 5"
-            (invalid / "Header").write_text("\n".join(lines) + "\n")
-            rejected = subprocess.run(
-                [
-                    str(args.solver.resolve(strict=True)),
-                    "physics.nu=0.1",
-                    "max_step=0",
-                    f"package.path={invalid}",
-                    "amrex.the_arena_init_size=0",
-                ],
-                cwd=scenario,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            if rejected.returncode == 0 or "unsupported boundary type" not in (
-                rejected.stdout + rejected.stderr
-            ):
-                raise ValueError("Solver accepted an unknown boundary code")
-            report["invalid_boundary_code_rejected"] = True
-            lines[2] = " ".join(face_codes)
-            lines[3] = "0.01 0 0"
-            (invalid / "Header").write_text("\n".join(lines[:5]) + "\n")
-            rejected = subprocess.run(
-                [
-                    str(args.solver.resolve(strict=True)),
-                    "physics.nu=0.1",
-                    "max_step=0",
-                    f"package.path={invalid}",
-                    "amrex.the_arena_init_size=0",
-                ],
-                cwd=scenario,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            if rejected.returncode == 0 or "open boundaries require zero force" not in (
-                rejected.stdout + rejected.stderr
-            ):
-                raise ValueError("Solver accepted open boundaries with body force")
-            report["open_boundary_force_rejected"] = True
+                damaged = lines.copy()
+                damaged[line] = value
+                (invalid / "Header").write_text("\n".join(damaged) + "\n")
+                rejected = subprocess.run(
+                    [
+                        str(args.solver.resolve(strict=True)),
+                        "physics.nu=0.1",
+                        "max_step=0",
+                        f"package.path={invalid}",
+                        "amrex.the_arena_init_size=0",
+                    ],
+                    cwd=scenario,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                output = rejected.stdout + rejected.stderr
+                if rejected.returncode == 0 or expected not in output:
+                    raise ValueError(
+                        f"{key}: expected rejection for {expected}\n{output}"
+                    )
+                report[f"{key}_rejected"] = True
         if name == "far_field_two_cell_axis":
             single_cell_inputs = scenario / "single_cell_far_field_inputs"
             single_cell_package = scenario / "single_cell_far_field_package"

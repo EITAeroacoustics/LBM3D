@@ -40,7 +40,7 @@ def sha256_file(path: Path) -> str:
 def write_eb_block(
     package: Path, target_x: int = 512, source_x: int = 512, reflections: int = 1
 ) -> None:
-    # Minimal binary V20 block with a +x source, one path and one neighbor.
+    # Minimal binary V23 block with a +x source, one path and one neighbor.
     data = bytearray()
 
     def emit(fmt, *values):
@@ -99,18 +99,18 @@ def write_package(root: Path) -> tuple[Path, Path]:
             )
         )
     )
-    (package / "Complete").write_text("LBM3D_CASE_V20\n")
+    (package / "Complete").write_text("LBM3D_CASE_V23\n")
     (package / "Header").write_text(
         "\n".join(
             (
-                "LBM3D_CASE_V20",
+                "LBM3D_CASE_V23",
                 "dimensionless",
                 "2 3 0 0 0 0",
                 "0 0 0",
-                "1 0.1 0 0 1",
-                "0 0",
-                "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0 1",
-                "1 2",
+                "0 1 1",
+                "1 0.1 0 0",
+                "AMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0",
+                "2",
                 "((0,0,0) (3,31,31) (0,0,0)) 0 0 0.15",
                 "((28,0,0) (31,31,31) (0,0,0)) 0 1 0.15",
                 "0 32 0 32 0 32",
@@ -125,10 +125,10 @@ def write_package(root: Path) -> tuple[Path, Path]:
     for level in range(6):
         directory = package / f"Level{level}" / "Surfels"
         directory.mkdir(parents=True)
-        record = "LBM3D_EB2_FLUID_V20 0 0 0\n"
+        record = "LBM3D_EB2_FLUID_V23 0 0 0\n"
         if level == 5:
             record = (
-                "LBM3D_EB2_FLUID_V20 0 1 0\n512 512 512 0.0000152587890625 16 16 16\n"
+                "LBM3D_EB2_FLUID_V23 0 1 0\n512 512 512 0.0000152587890625 16 16 16\n"
             )
         (directory / "Box_0").write_text(record)
     write_eb_block(package)
@@ -148,7 +148,7 @@ def write_package(root: Path) -> tuple[Path, Path]:
 
 
 class L5SupportTest(unittest.TestCase):
-    def test_v18_sponge_header_is_audited(self) -> None:
+    def test_v23_sponge_header_is_audited(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
             inputs = Path(directory) / "inputs"
@@ -169,8 +169,8 @@ class L5SupportTest(unittest.TestCase):
             )
             header_path.write_text(header)
             result = audit(package, layout, 4)
-            self.assertEqual(result["package_version"], "LBM3D_CASE_V20")
-            header_path.write_text(header.replace("1 2", "1 1", 1))
+            self.assertEqual(result["package_version"], "LBM3D_CASE_V23")
+            header_path.write_text(header.replace("\n2 3 0 0 0 0\n", "\n1 1 0 0 0 0\n", 1))
             with self.assertRaisesRegex(ValueError, "Header disagrees"):
                 audit(package, layout, 4)
 
@@ -209,7 +209,7 @@ class L5SupportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             package, layout = write_package(Path(directory))
             (package / "Level4" / "Surfels" / "Box_0").write_text(
-                "LBM3D_EB2_FLUID_V20 0 1 0\n256 256 256 0.0001 16 16 16\n"
+                "LBM3D_EB2_FLUID_V23 0 1 0\n256 256 256 0.0001 16 16 16\n"
             )
             with self.assertRaisesRegex(ValueError, "coarser effective cell"):
                 audit(package, layout, 4)

@@ -107,7 +107,7 @@ def case_settings(inputs: Path) -> dict:
     prob_hi = input_vector(text, "geometry.prob_hi", float)
     widths = tuple((hi - lo) / count for hi, lo, count in zip(prob_hi, prob_lo, cells))
     force = tuple(map(float, header[3].split()))
-    inlet = tuple(map(float, header[4].split()))
+    inlet = tuple(map(float, header[5].split()))
     bounds = tuple(map(float, header[bounds_index].split()))
     if (
         boundary
@@ -117,7 +117,7 @@ def case_settings(inputs: Path) -> dict:
             else ((2, 3, 5, 5, 5, 5) if side_symmetry else (2, 3, 0, 0, 0, 0))
         )
         or force != (0.0, 0.0, 0.0)
-        or inlet != (1.0, speed, 0.0, 0.0, 1.0)
+        or inlet != (1.0, speed, 0.0, 0.0)
         or bounds != tuple(value for pair in zip(prob_lo, prob_hi) for value in pair)
     ):
         raise ValueError("Sphere inputs differ from the completed package Header")
@@ -193,7 +193,7 @@ def parse_run(
             " sponge_overlap=rss_local_max_cap"
         )
     if not run.group(0).endswith(expected_sponge):
-        raise ValueError("Solver L0 sponge coverage differs from the V20 package")
+        raise ValueError("Solver L0 sponge coverage differs from the V23 package")
     completed = int(done.group(1))
     actual_time = float(done.group(2))
     level_steps = [int(value) for value in done.group(4).split(",")]
@@ -452,7 +452,7 @@ def main() -> None:
         else None
     )
     settings = case_settings(inputs)
-    if settings["version"] != "LBM3D_CASE_V20":
+    if settings["version"] != "LBM3D_CASE_V23":
         parser.error("Regenerate the sphere package with EB2 before running T35")
     final_tstar = (
         args.steps * settings["coarse_dt"] * settings["speed"] / settings["diameter"]

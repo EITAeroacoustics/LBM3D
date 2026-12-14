@@ -359,8 +359,9 @@ private:
       if (weights[i] == 0.)
         continue;
       if (sample.count == int(sample.support.size())) {
-        // A wider tie cannot be encoded in V20. Retain a complete feasible
-        // tetrahedron at the same point rather than truncate its weights.
+        // A wider tie cannot be encoded in the EB2 sample record. Retain a
+        // complete feasible tetrahedron at the same point rather than truncate
+        // its weights.
         sample.count = 0;
         total = 0.;
         for (auto const& entry : compact)

@@ -122,7 +122,7 @@ public:
     }
     DiscoverPeers(exports, imports);
     auto const received = RouteRecords(exports, imports, addresses);
-    // Build the same packet boundaries at both endpoints, using only V20
+    // Build the same packet boundaries at both endpoints, using only EB2
     // data. Different directions of incidence may share one departure trace.
     std::vector<Expansion> expand;
     auto plan = [&](Exchange const& records, std::vector<Address> const& data,

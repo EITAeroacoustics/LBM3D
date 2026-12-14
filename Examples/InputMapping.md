@@ -30,7 +30,7 @@
 | `grid.cell_counts` | `amr.n_cell` | 三个正整数 |
 | `grid.max_block_size_cells` | `amr.max_grid_size` | 单值或三轴值，三轴时分别设置 amr.max_grid_size_x/y/z |
 | `grid.blocking_factors` | `amr.blocking_factor_x/y/z` | 拆成三项 |
-| `boundary.<面>.type` | `case.<面>.type` | 单层 uniform 逐面状态，六面必填，周期成对，写 V19 |
+| `boundary.<面>.type` | `case.<面>.type` | 单层 uniform 逐面状态，六面必填，周期成对，写 V23 |
 | `boundary.<面>.velocity` | `case.<面>.velocity` | velocity_inlet、far_field，三分量 |
 | `boundary.<面>.density` | `case.<面>.density` | density_outlet、far_field，正数 |
 | `boundary.x/y/z`（可选的按轴写法） | `case.boundary_x/y/z` | 均匀流及 fixed_stl 映射三个面型参数。TGV 和方管验证固定边界并推导周期性。均匀流 x 的 `velocity_inlet_density_outlet` 对应 `inlet_outlet`，其余已有取值沿用 |
@@ -38,7 +38,7 @@
 | `boundary.x_min.velocity`（公共参考模式） | `case.inlet_velocity` | 入口、侧向远场和海绵共用，保留独立的初始场。三个分量按 x、y、z 排列，ux > 0 |
 | `boundary.reference_density` | `case.outlet_rho` 或 `sphere.outlet_density` | x 高端出口固定密度与 y/z 远场参考密度共用。仅有侧向远场时也适用 |
 | `initial.density` | `case.rho` | 初始密度 |
-| `initial.velocity` | `case.ux`、`case.uy`、`case.uz` | 拆成三个分量。V19 单独读取面值，共用参考模式默认使用初速，可按下一行覆盖 |
+| `initial.velocity` | `case.ux`、`case.uy`、`case.uz` | 拆成三个分量。逐面模式单独读取面值，共用参考模式默认使用初速，可按下一行覆盖 |
 | `turbulence.model` | 同名 | laminar（缺省）或 smagorinsky |
 | `turbulence.cs` | 同名 | 仅 smagorinsky 必填，有限非负，零值使用分子松弛 |
 | `wall.model` | 同名 | resolved（缺省）、单层平壁通道 spalding 或分层固定 STL 曲面 eb_spalding。两种壁面函数要求正的 Smagorinsky 系数 |
@@ -70,6 +70,6 @@
 | 示例域上界 x = 128 处放探针 | 拒绝该点并报告点位文件和行号 |
 | 省略分块参数 | 记录实际生效的分块值。复现示例时显式指定 32 和 8 8 8，不将其推广至其他案例 |
 
-源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V7/V9/V19 包、分组探针、终止记录和多卡一致性。
+源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V23 包、分组探针、终止记录和多卡一致性。
 
 不带 `--config` 或 `--check-config` 时仍由 AMReX 解析开发案例和回归脚本。初态与固定边界由已有案例提供，配置输入只负责校验与映射。项目键的校验与映射集中在源码仓库的 `Source/Input/UserInput.cpp`，MPI 初始化、AMReX 参数注入与生效记录由 `Source/Input/InputSession.cpp` 管理。

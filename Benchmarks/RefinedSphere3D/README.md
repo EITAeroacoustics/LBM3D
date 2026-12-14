@@ -1,6 +1,6 @@
 # RefinedSphere3D：固定分层球体案例
 
-固定边界使用 V20 案例包，包含稀疏矩形块 2:1 层级、逐层初始宏观场与流体体积／质心、最细层 EB2 边界及 D3Q19 反射计划。y/z 侧面和稀疏缓冲由包内设置决定。下文 V13／V15／V17 结果为历史记录，旧球体包须重新生成。见[当前 GPU 验证](../../Tests/IBM/eb_gpu_20261212.md)。前处理只生成静态数据；求解器以本次 `DistributionMapping` 分布式读取并执行 AA 推进。[EB10–13 实测记录](../../Tests/IBM/eb_delivery_20261212.md)列出当前 D192 与 Re=250 的验证范围。
+固定边界使用 V23 案例包，包含稀疏矩形块 2:1 层级、逐层初始宏观场与流体体积／质心、最细层 EB2 边界及 D3Q19 反射计划。y/z 侧面和稀疏缓冲由包内设置决定。下文 V13／V15／V17 结果为历史记录，旧球体包须重新生成。见[当前 GPU 验证](../../Tests/IBM/eb_gpu_20261212.md)。前处理只生成静态数据；求解器以本次 `DistributionMapping` 分布式读取并执行 AA 推进。[EB10–13 实测记录](../../Tests/IBM/eb_delivery_20261212.md)列出当前 D192 与 Re=250 的验证范围。
 
 **Re=250 稳定性复核（2026-12-12）**　[原 D48 无缓冲试算](eb2_re250_d48_20261212/loads.png)在五项自动检查通过时仍出现载荷振荡放大。长程诊断改用 x 入口、出口各 12 格 L0 Type II 缓冲，保留 y/z 周期和初始扰动，每个粗步记录载荷。D48 和 D96 在 t*=100–200 的四个连续窗口内，阻力和横向升力标准差均逐段下降。见 [D48 与 D96 的结果和复现命令](eb2_re250_stability_20261212/README.md)。三档网格、球面、界面和外边界敏感性尚待验收，Re=100／300 物理验收暂停。
 
@@ -14,7 +14,7 @@
 
 | 脚本 | 检查内容 |
 | --- | --- |
-| `T33_sparse_sphere.py` | 生成 V20 包、分布式读写、静态几何与短程运行；可选末态球心 `x-z`／`x-y` 截面 VTK |
+| `T33_sparse_sphere.py` | 生成 V23 包、分布式读写、静态几何与短程运行；可选末态球心 `x-z`／`x-y` 截面 VTK |
 | `T34_sparse_sphere_bits.py` | 0／1／2／10 粗步 × 1／2／4 rank 的全部有效区 19 分量逐位一致；y/z 周期且无缓冲时核对质量和动量账本，其他边界组合可比较载荷 |
 | `T35_re250_sparse.py` | 读取完成包做指定 Re、步数和载荷窗口的物理试算；可输出真实粗细网格的末态球心 `x-z`／`x-y` 截面 |
 | `T36_near_wall.py` | 从完成包准备切割格采样点，再分析近壁速度符号与体积加权统计 |
@@ -60,7 +60,7 @@ D192 使用含 524288 个三角面的标准二进制 STL，顶点采用 FP32。�
 
 `sphere.side_far_field=1` 配合 `geometry.is_periodic=0 0 0` 生成 V20 包；x-low 采用速度入口，x-high 采用固定密度出口。`T61_side_far_field_sphere.py` 使用小球四层包运行 0／1／2／10 粗步、1／2／4 rank 的整场逐位检查。[历史边界记录](v15_velocity_density_refined_bits_20261210.json)使用重新链接的求解器和契约程序。该结构门槛不等于 Re=250／300 的物理验收；侧面距离、反射和长程升阻力仍需对照。
 
-将球体输入改为 `sphere.side_symmetry=1`，保持 `sphere.inlet_outlet=1` 与 `geometry.is_periodic=0 0 0`，可生成 y/z 四面镜面对称的 V20 分层包。`sphere.side_symmetry` 与 `sphere.side_far_field` 互斥，且对称面不设置海绵层。`T61_side_far_field_sphere.py --side-symmetry` 使用相同小球四层网格检查 0／1／2／10 粗步的 1／2／4 rank 全层逐位一致。
+将球体输入改为 `sphere.side_symmetry=1`，保持 `sphere.inlet_outlet=1` 与 `geometry.is_periodic=0 0 0`，可生成 y/z 四面镜面对称的 V23 分层包。`sphere.side_symmetry` 与 `sphere.side_far_field` 互斥，且对称面不设置海绵层。`T61_side_far_field_sphere.py --side-symmetry` 使用相同小球四层网格检查 0／1／2／10 粗步的 1／2／4 rank 全层逐位一致。
 
 [D96/Re=300 对称侧面长程记录](v13_re300_d96_side_symmetry_t100_20261210.json)使用 0.001 初始扰动、无海绵层、x 速度入口／密度出口和 y/z 四面镜面对称，4 卡完成 12,000 粗步至 `t*=100`。除 `Header` 和 `Complete` 外，新旧 1.5 GB 案例包的静态文件逐字节相同；最终 x-z、x-y 中心截面各有 106,752 个真实分层网格单元。小球四层的 [0／1／2／10 步多卡逐位记录](v13_side_symmetry_refined_bits_20261210.json)通过。与 V15 远场侧面的 [同窗对比](v13_vs_v15_re300_d96_side_boundary_20261210.json)使用 `t*=80`～100 的 121 个载荷样本：平均 `C_D` 为 0.663995／0.664295，标准差为 0.001822／0.008491；平均 `C_{L,y}` 为 -0.068074／-0.067954。对称侧面明显增大阻力波动，后期均值接近。两次可执行程序哈希不同，且侧面物理条件不同；这是边界敏感性证据，不是球体物理验收。
 
@@ -70,9 +70,9 @@ D192 使用含 524288 个三角面的标准二进制 STL，顶点采用 FP32。�
 
 [V15 无缓冲四层逐位记录](v15_no_sponge_refined_bits_20261210.json)覆盖 0／1／2／10 粗步 × 1／2／4 rank，核对所有层有效区的 19 个分布函数。
 
-`T61_side_far_field_sphere.py --sparse-sponge` 生成 V20 小球包，其中 x-min 与 y-min 两个 L0 贴边缓冲区在角部重叠，同样检查 0／1／2／10 粗步与 1／2／4 rank 的全层分布函数逐位一致。V20 的强度场由前处理预计算并按块保存，具体输入见[前处理说明](../../Source/Preprocess/README.md)。这项短程检查也不代替反射率、载荷和网格敏感性验收。
+`T61_side_far_field_sphere.py --sparse-sponge` 生成 V23 小球包，其中 x-min 与 y-min 两个 L0 贴边缓冲区在角部重叠，同样检查 0／1／2／10 粗步与 1／2／4 rank 的全层分布函数逐位一致。V23 的强度场由前处理预计算并按块保存，具体输入见[前处理说明](../../Source/Preprocess/README.md)。这项短程检查也不代替反射率、载荷和网格敏感性验收。
 
-给 T61 传入 `--solver /path/to/lbm3d` 时，还会用生产程序检查有效包可启动，并分别对 V20 无缓冲或稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
+给 T61 传入 `--solver /path/to/lbm3d` 时，还会用生产程序检查有效包可启动，并分别对 V23 无缓冲或稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
 
 [V17 四层 GPU 检查记录](v17_small_face_sponge_gpu_20261209.json)包含 12 组全层逐位检查。
 

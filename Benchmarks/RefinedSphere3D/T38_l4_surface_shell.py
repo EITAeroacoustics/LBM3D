@@ -104,9 +104,9 @@ def check_source_inputs(package: Path) -> tuple[dict[str, str], str]:
 def check_support_case(package: Path) -> dict[str, str]:
     if (
         not (package / "Complete").is_file()
-        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V20"
+        or (package / "Complete").read_text().strip() != "LBM3D_CASE_V23"
     ):
-        raise ValueError("Exact support requires a complete V20 package")
+        raise ValueError("Exact support requires a complete V23 package")
     inputs, input_hash = check_source_inputs(package)
     header_path = package / "Header"
     header = header_path.read_text().splitlines()
@@ -118,17 +118,16 @@ def check_support_case(package: Path) -> dict[str, str]:
             face: {"thickness_cells": width, "maximum_strength": 0.15}
             for face, width in zip(("x_min", "x_max"), X_SPONGE_CELLS)
         }
-        or header[:2] != ["LBM3D_CASE_V20", "dimensionless"]
+        or header[:2] != ["LBM3D_CASE_V23", "dimensionless"]
         or list(map(int, header[2].split())) != [2, 3, 0, 0, 0, 0]
         or list(map(float, header[3].split())) != [0.0, 0.0, 0.0]
-        or list(map(float, header[4].split())) != [1.0, 0.1, 0.0, 0.0, 1.0]
-        or list(map(int, header[5].split())) != [0, 0]
-        or list(map(int, header[7].split())) != [1, 2]
+        or list(map(float, header[5].split())) != [1.0, 0.1, 0.0, 0.0]
+        or header[7] != "2"
         or list(map(float, header[eb_bounds_index(header)].split()))
         != [0.0, 384.0, 0.0, 192.0, 0.0, 192.0]
         or header[-2:] != ["4", "1"]
     ):
-        raise ValueError("Support package Header is not the five-level V20 sphere case")
+        raise ValueError("Support package Header is not the five-level V23 sphere case")
     levels = read_layout(Path(inputs["refinement.layout_file"]).resolve(strict=True), 5)
     for level, boxes in enumerate(levels):
         exact_surfel_paths(package, level, len(boxes))
@@ -191,7 +190,7 @@ def add_eb_support(
     cuts: set,
     records: dict,
 ) -> None:
-    """Offline support audit of one V20 block. See CaseIO/EbBlockCodec.H."""
+    """Offline support audit of one V23 block. See CaseIO/EbBlockCodec.H."""
     data = memoryview(path.read_bytes())
     position = 0
 
@@ -210,7 +209,7 @@ def add_eb_support(
         subdivisions,
         int(path.name.removeprefix("Box_")),
     ):
-        raise ValueError(f"Wrong V20 EB2 block identity in {path}")
+        raise ValueError(f"Wrong V23 EB2 block identity in {path}")
     bounds = [read("2i2d") for _ in range(3)]
     if any(lo > hi or dx != width for lo, hi, _, dx in bounds):
         raise ValueError(f"Invalid EB2 block geometry in {path}")
@@ -282,10 +281,10 @@ def support_cells(
     """Return required AA slots, grow-by-two centers, cut cells and counts."""
     header = (package / "Header").read_text().splitlines()
     eb_bounds_index(header)
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20" or header[
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23" or header[
         -2:
     ] != [str(finest_level), "1"]:
-        raise ValueError("Expected a complete V20 support package")
+        raise ValueError("Expected a complete V23 support package")
     subdivisions = int(header[6].split()[2])
     fluid = blocks(package / f"Level{finest_level}" / "Surfels")
     if not fluid:
@@ -303,18 +302,18 @@ def support_cells(
             fields = stream.readline().split()
             if (
                 len(fields) != 4
-                or fields[:2] != ["LBM3D_EB2_FLUID_V20", path.name.removeprefix("Box_")]
+                or fields[:2] != ["LBM3D_EB2_FLUID_V23", path.name.removeprefix("Box_")]
                 or fields[3] != "0"
             ):
-                raise ValueError(f"Invalid V20 fluid header in {path}")
+                raise ValueError(f"Invalid V23 fluid header in {path}")
             for _ in range(int(fields[2])):
                 row = stream.readline().split()
                 if len(row) != 7 or not 0 <= float(row[3]) <= fine_width**3:
-                    raise ValueError(f"Invalid V20 fluid cell in {path}")
+                    raise ValueError(f"Invalid V23 fluid cell in {path}")
                 if float(row[3]) > 0:
                     fluid_cuts.add(tuple(map(int, row[:3])))
             if stream.read().strip():
-                raise ValueError(f"Extra V20 fluid records in {path}")
+                raise ValueError(f"Extra V23 fluid records in {path}")
     if cuts != fluid_cuts:
         raise ValueError("EB2 boundary and fluid records disagree")
     valid.update(cuts)
@@ -340,7 +339,7 @@ def effective_lower_level_cuts(
         for path in paths:
             with path.open() as stream:
                 header = stream.readline().split()
-                if header[0] != "LBM3D_EB2_FLUID_V20" or int(header[1]) != int(
+                if header[0] != "LBM3D_EB2_FLUID_V23" or int(header[1]) != int(
                     path.name.removeprefix("Box_")
                 ):
                     raise ValueError(f"Unexpected Surfel header in {path}")

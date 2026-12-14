@@ -23,7 +23,7 @@ def read_volumes(package):
         for block in blocks(directory):
             with block.open() as stream:
                 header = next(stream).split()
-                assert header[0] == "LBM3D_EB2_FLUID_V20"
+                assert header[0] == "LBM3D_EB2_FLUID_V23"
                 for _ in range(int(header[2])):
                     i, j, k, value, *_ = next(stream).split()
                     volumes[level, int(i), int(j), int(k)] = float(value)

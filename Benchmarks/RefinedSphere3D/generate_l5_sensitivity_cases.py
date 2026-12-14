@@ -314,7 +314,7 @@ def write_case(
         "l5_max_box_edge": baseline_manifest.get("l5_max_box_edge", 32),
         "layout_sha256": sha256_file(layout),
         "input_sha256": sha256_file(inputs),
-        "package_version_requested": "LBM3D_CASE_V20",
+        "package_version_requested": "LBM3D_CASE_V23",
         "prob_lo": prob_lo,
         "prob_hi": tuple(
             map(int, changes.get("geometry.prob_hi", "384 192 192").split())

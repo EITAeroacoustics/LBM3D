@@ -18,7 +18,7 @@ template <class Stream> class EbBlockCodec {
 
   static void Check(bool valid, char const* reason) {
     if (!valid)
-      throw std::runtime_error(std::string("V20 EB2 block: ") + reason);
+      throw std::runtime_error(std::string("V23 EB2 block: ") + reason);
   }
 
   template <class T> void Scalar(T& value) {

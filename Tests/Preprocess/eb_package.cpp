@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     mpi::ReduceRealSum(area);
     mpi::ReduceRealSum(volume);
     AMREX_ALWAYS_ASSERT(sources > 0 && volume > 0.);
-    amrex::Print() << "V20 n=" << package.eb_subdivisions
+    amrex::Print() << "V23 n=" << package.eb_subdivisions
                    << " sources=" << sources << " boundaries=" << boundaries
                    << " multiple=" << multiple << " area=" << area
                    << " max_repeat=" << max_repeat_fraction

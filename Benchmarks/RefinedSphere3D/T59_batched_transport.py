@@ -1,4 +1,4 @@
-"""Verify V20 geometry and ranks without local surface work."""
+"""Verify V23 geometry and ranks without local surface work."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def main() -> None:
             if reference is None:
                 reference = records
             elif records != reference:
-                raise RuntimeError(f"V20 static records differ with {ranks} ranks")
+                raise RuntimeError(f"V23 static records differ with {ranks} ranks")
             print(f"ranks={ranks} finest_boxes=64 static_files={len(records)}")
 
         stl_file = root / "isolated.stl"

@@ -33,15 +33,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !(input >> extra), "Case package Complete has extra records.");
   }
-  bool const supported_marker =
-      marker == case_version_v4 || marker == case_version_v7 ||
-      marker == case_version_v9 || marker == case_version_v10 ||
-      marker == case_version_v17 || marker == case_version_v19 ||
-      marker == case_version_v20;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      supported_marker,
-      "Case package Complete is empty or has an unsupported version: " +
-          directory + "/Complete; regenerate the package.");
+      marker == case_version_v23,
+      std::string("Case package Complete requires ") + case_version_v23 + ": " +
+          directory + "/Complete. Regenerate the package with this release.");
   Vector<char> buffer;
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
   case_io::MemoryInputBuffer header_buffer(buffer.data(), buffer.size() - 1);
@@ -52,20 +47,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       version == marker,
       "Case package Header version is missing or differs from Complete: " +
           directory + "/Header; regenerate the package.");
-  bool const eb = version == case_version_v20;
-  bool has_precomputed_sponge = version == case_version_v17;
-  bool sparse_layout = IsSparseVersion(version) && !has_precomputed_sponge;
-  bool const has_open_boundary_fields =
-      version == case_version_v7 || version == case_version_v9 ||
-      version == case_version_v10 || has_precomputed_sponge || sparse_layout;
-  bool const has_reserved_sponge_widths =
-      version == case_version_v9 || version == case_version_v10 ||
-      sparse_layout || has_precomputed_sponge;
-  bool has_refined_levels = version == case_version_v10 || sparse_layout;
   LoadedCasePackage package;
   SpongeDefinition sponge;
   package.version = version;
-  package.boundary.per_face = version == case_version_v19;
   input >> package.units;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.units == "dimensionless",
@@ -75,15 +59,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     case BoundaryCondition::Periodic:
     case BoundaryCondition::NoSlipWall:
     case BoundaryCondition::Symmetry:
-      return true;
     case BoundaryCondition::SlipWall:
-      return package.boundary.per_face;
     case BoundaryCondition::VelocityInlet:
     case BoundaryCondition::DensityOutlet:
-      return package.boundary.per_face || has_open_boundary_fields;
     case BoundaryCondition::FarField:
-      return package.boundary.per_face || version == case_version_v9 || eb ||
-             has_precomputed_sponge;
+      return true;
     }
     return false;
   };
@@ -101,28 +81,22 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
+  bool has_refined_levels = false;
+  input >> package.boundary.per_face >> has_refined_levels >>
+      package.has_surfels;
+  bool const eb = package.has_surfels;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !input.fail() && (!eb || has_refined_levels) &&
+          !(has_refined_levels && package.boundary.per_face),
+      "Invalid V23 Header flags (per_face, refined, EB2).");
   if (package.boundary.per_face) {
     for (auto& state : package.boundary.states)
       input >> state.density >> state.velocity[0] >> state.velocity[1] >>
           state.velocity[2];
-  } else if (has_open_boundary_fields) {
-    input >> package.has_surfels >> package.boundary.reference_velocity[0] >>
-        package.boundary.reference_velocity[1] >>
-        package.boundary.reference_velocity[2] >>
-        package.boundary.reference_density;
-    if (has_reserved_sponge_widths) {
-      int reserved_inlet_width = 0;
-      int reserved_outlet_width = 0;
-      input >> reserved_inlet_width;
-      if (eb || has_precomputed_sponge) {
-        input >> reserved_outlet_width;
-      }
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !input.fail() && reserved_inlet_width == 0 &&
-              reserved_outlet_width == 0,
-          "Legacy sponge widths are unsupported; regenerate a V17 sponge "
-          "case package.");
-    }
+  } else {
+    auto& velocity = package.boundary.reference_velocity;
+    input >> package.boundary.reference_density >> velocity[0] >> velocity[1] >>
+        velocity[2];
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!input.fail(),
                                    "Case package Header is incomplete.");
@@ -142,42 +116,36 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
           (!has_open_boundary || BodyForceZero(package.uniform_body_force)),
       "Case package body force must be finite; open boundaries require "
       "zero force. Regenerate the package.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.has_surfels == eb,
-      "Fixed surfaces require a V20 EB2 package. Regenerate the package.");
   if (eb) {
     std::string origin, scheme;
     double threshold = 0.;
     bool cover = true;
-    input >> origin >> scheme >> package.eb_subdivisions >> threshold >>
-        cover >> has_precomputed_sponge;
+    input >> origin >> scheme >> package.eb_subdivisions >> threshold >> cover;
     int const n = package.eb_subdivisions;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !input.fail() && origin == "AMReX_EB2" &&
             scheme == "D3Q19_SUBSTEP_V1" && package.has_surfels &&
             (n == 2 || n == 4 || n == 8) && threshold == 1.e-12 && !cover,
-        "Invalid V20 EB2 reconstruction or transport metadata.");
+        "Invalid V23 EB2 reconstruction or transport metadata.");
   }
+  int region_count = -1;
+  input >> region_count;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !input.fail() && region_count >= 0 && region_count <= 6,
+      "V23 sponge Header requires zero to six regions.");
+  bool const has_precomputed_sponge = region_count > 0;
   if (has_precomputed_sponge) {
-    int refined = 0;
-    int region_count = 0;
-    input >> refined >> region_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !input.fail() && (refined == 0 || refined == 1) && region_count > 0 &&
-            region_count <= 6,
-        "V17 sponge Header requires a refinement flag and one to six regions.");
-    has_refined_levels = refined == 1;
-    sparse_layout = package.has_surfels;
+        !package.boundary.per_face &&
+            package.boundary.lo[0] == BoundaryCondition::VelocityInlet &&
+            package.boundary.hi[0] == BoundaryCondition::DensityOutlet,
+        "A sponge requires a shared x inlet/outlet pair.");
     sponge.regions.resize(region_count);
     for (SpongeRegion& region : sponge.regions) {
       input >> region.cells >> region.normal_axis >> region.upper_side >>
           region.maximum_strength;
     }
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      has_refined_levels || !package.has_surfels,
-      "Single-level Surfel packages are unsupported; regenerate with a "
-      "refined transport plan.");
   for (int d = 0; d < 3; ++d) {
     input >> package.prob_lo[d] >> package.prob_hi[d];
   }
@@ -202,7 +170,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         SpongeDefinitionValid(sponge, package.boxes.minimalBox()) &&
             SpongeFacesMatchBoundary(sponge, package.boundary),
-        "V17 sponge regions need valid open or compatible mirror faces.");
+        "V23 sponge regions need valid open or compatible mirror faces.");
     package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
   }
   int reserved_rank_count = -1;
@@ -212,9 +180,6 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       "Case package contains a saved rank mapping; regenerate it without "
       "rank ownership.");
   if (has_refined_levels) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        package.has_surfels == sparse_layout,
-        "Refined packages must pair Surfels with a sparse transport layout.");
     bool const periodic_x =
         package.boundary.lo[0] == BoundaryCondition::Periodic &&
         package.boundary.hi[0] == BoundaryCondition::Periodic;
@@ -261,14 +226,14 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
           !input.fail() && child.ratio == 2,
           "Case package has an incomplete or unsupported refined level.");
       ValidateRefinedChildGeometry(child.coarse_region, child.boxes,
-                                   parent_region, parent_boxes, sparse_layout);
+                                   parent_region, parent_boxes, eb);
       parent_region = child.boxes.minimalBox();
       parent_boxes = child.boxes;
     }
     // Fine boxes nest inside the first patch, and Surfel support is checked
     // against the finest valid boxes when its records are read. Separating
     // this L0 patch therefore separates every Surfel support cell.
-    if (sparse_layout) {
+    if (eb) {
       input >> package.surfel_level;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !input.fail() && package.surfel_level == refined_count,
@@ -280,11 +245,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
             !(amrex::grow(region.cells, 1) &
               package.refined_levels.front().coarse_region)
                  .ok(),
-            "V17 sponge must stay one level-0 cell outside the first "
+            "V23 sponge must stay one level-0 cell outside the first "
             "refined patch.");
       }
     }
-    if (sparse_layout) {
+    if (eb) {
       int reflected_transport = 0;
       input >> reflected_transport;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -301,9 +266,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   // Do not silently fall back to an unsealed format if Manifest is lost.
   int verified = 0;
   if (ParallelDescriptor::IOProcessor()) {
-    auto const expected = PackageManifest(
-        directory, version, LevelCount(package), package.has_surfels,
-        !package.sponge_layout.boxes.empty());
+    auto const expected =
+        PackageManifest(directory, LevelCount(package), package.has_surfels,
+                        !package.sponge_layout.boxes.empty());
     std::ifstream manifest(directory + "/Manifest", std::ios::binary);
     std::string data(expected.size(), '\0');
     manifest.read(data.data(), data.size());
@@ -313,7 +278,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
                             ParallelDescriptor::IOProcessorNumber());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       verified, "Missing or inconsistent Manifest (Header, algorithm, archive "
-                "Identity or EB2 EbWork). EB2 requires V22, other layouts V21. "
+                "Identity or EB2 EbWork). V23 required. "
                 "Regenerate the case package.");
   return package;
 }
@@ -365,7 +330,7 @@ ReadRefinedSurfelFacetBoxes(std::string const& directory,
                             LoadedCasePackage const& package,
                             DistributionMapping const& finest_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.eb_subdivisions > 0 && IsSparseVersion(package.version) &&
+      package.eb_subdivisions > 0 && package.version == case_version_v23 &&
           package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Surfel facet geometry requires a finest-level Surfel package.");
@@ -379,8 +344,8 @@ ReadRefinedFluidBoxes(std::string const& directory,
                       LoadedCasePackage const& package, int level,
                       DistributionMapping const& mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      IsSparseVersion(package.version) && package.has_surfels && level >= 0 &&
-          level < LevelCount(package),
+      package.version == case_version_v23 && package.has_surfels &&
+          level >= 0 && level < LevelCount(package),
       "Multilevel fluid-volume records require a sparse Surfel package.");
   auto const& boxes = LevelBoxes(package, level);
   auto local_boxes =

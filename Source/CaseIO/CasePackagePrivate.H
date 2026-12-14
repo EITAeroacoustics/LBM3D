@@ -16,21 +16,11 @@
 
 namespace lbm3d::case_io::detail {
 
-inline constexpr char const* case_version_v4 = "LBM3D_CASE_V4";
-inline constexpr char const* case_version_v7 = "LBM3D_CASE_V7";
-inline constexpr char const* case_version_v9 = "LBM3D_CASE_V9";
-inline constexpr char const* case_version_v10 = "LBM3D_CASE_V10";
-inline constexpr char const* case_version_v17 = "LBM3D_CASE_V17";
-inline constexpr char const* case_version_v19 = "LBM3D_CASE_V19";
-inline constexpr char const* case_version_v20 = "LBM3D_CASE_V20";
+inline constexpr char const* case_version_v23 = "LBM3D_CASE_V23";
 
 inline std::string RefinedSurfelDirectory(std::string const& directory,
                                           int level) {
   return directory + "/Level" + std::to_string(level);
-}
-
-inline bool IsSparseVersion(std::string const& version) {
-  return version == case_version_v17 || version == case_version_v20;
 }
 
 inline void ValidateRefinedChildGeometry(amrex::Box const& coarse_region,

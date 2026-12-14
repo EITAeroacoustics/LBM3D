@@ -1,4 +1,4 @@
-"""Profile V20 D192 generation and remapped CPU audits on a Linux MPI host."""
+"""Profile V23 D192 generation and remapped CPU audits on a Linux MPI host."""
 
 from __future__ import annotations
 
@@ -181,7 +181,7 @@ def rank_work(root: Path, mapping: list[dict]) -> list[dict]:
         )
 
     # T56 D192 has two non-overlapping x sponges.
-    if header[7].split() != ["1", "2"]:
+    if header[7] != "2":
         raise ValueError("Expected both x sponge regions")
     sponge = [box_bounds(line) for line in header[8:10]]
     if overlap(*sponge):
@@ -192,7 +192,7 @@ def rank_work(root: Path, mapping: list[dict]) -> list[dict]:
     ]
     if len(box_groups) != len(levels):
         raise ValueError("Unexpected Header layout")
-    # V20 stores the block index inside the HDF5 archive. Read it once for
+    # V23 stores the block index inside the HDF5 archive. Read it once for
     # all ranks, retaining the solver's global box order.
     facets = blocks(package / f"Level{len(levels) - 1}/SurfelFacets")
     if len(facets) != len(levels[-1]):
@@ -233,7 +233,7 @@ def solver_report(root: Path) -> dict:
     log = root / "solve.log"
     report = profile(log, 2, solver=True)
     text = log.read_text()
-    if "level_steps=2,4,8,16,32" not in text or "version=LBM3D_CASE_V20" not in text:
+    if "level_steps=2,4,8,16,32" not in text or "version=LBM3D_CASE_V23" not in text:
         raise ValueError("D192 solve did not complete the expected hierarchy")
     mapping = [{} for _ in range(5)]
     for line in text.splitlines():
@@ -284,8 +284,8 @@ def summarize(root: Path) -> dict:
     for ranks in RANKS:
         directory = root / f"np{ranks}"
         package = directory / "package"
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20":
-            raise ValueError("Incomplete V20 package")
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
+            raise ValueError("Incomplete V23 package")
         writer = profile(directory / "run.log", ranks)
         reader = profile(directory / "read.log", {1: 4, 2: 1, 4: 2}[ranks])
         for i, row in enumerate(writer["ranks"]):
@@ -306,7 +306,7 @@ def summarize(root: Path) -> dict:
                         digest.update(chunk)
         signature = digest.hexdigest()
         if reference is not None and reference != (signature, totals):
-            raise ValueError("V20 geometry changed with the writer partition")
+            raise ValueError("V23 geometry changed with the writer partition")
         reference = signature, totals
         report[str(ranks)] = {
             "write": writer,

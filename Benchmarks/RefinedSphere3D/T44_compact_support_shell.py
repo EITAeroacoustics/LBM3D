@@ -1,4 +1,4 @@
-"""Derive a compact sphere shell from a completed V20 support package.
+"""Derive a compact sphere shell from a completed V23 support package.
 
 The new layout and VTK are static candidates. A new package and numerical
 checks are required before the layout can be used for a physical run.
@@ -143,9 +143,8 @@ def check_reviewed_physics(values: dict[str, str], header: list[str]) -> None:
         or eb_bounds_index(header) != 10
         or tuple(map(int, header[2].split())) != (2, 3, 0, 0, 0, 0)
         or tuple(map(float, header[3].split())) != (0.0, 0.0, 0.0)
-        or tuple(map(float, header[4].split())) != (1.0, *velocity, 1.0)
-        or tuple(map(int, header[5].split())) != (0, 0)
-        or tuple(map(int, header[7].split())) != (1, 2)
+        or tuple(map(float, header[5].split())) != (1.0, *velocity)
+        or header[7] != "2"
         or tuple(map(float, header[eb_bounds_index(header)].split())) != EXPECTED_DOMAIN
     ):
         raise ValueError("Completed Header differs from reviewed sphere boundaries")
@@ -173,11 +172,11 @@ def source_case(
     package: Path,
 ) -> tuple[Path, Path, int, float, list[list[Box]], dict[str, list[Path]]]:
     package = package.resolve(strict=True)
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V20":
-        raise ValueError("Support source must be a completed V20 package")
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
+        raise ValueError("Support source must be a completed V23 package")
     header = (package / "Header").read_text().splitlines()
-    if header[:2] != ["LBM3D_CASE_V20", "dimensionless"]:
-        raise ValueError("Completed package Header is not V20")
+    if header[:2] != ["LBM3D_CASE_V23", "dimensionless"]:
+        raise ValueError("Completed package Header is not V23")
     inputs = package.parent / "inputs"
     values = input_settings(inputs)
     layout = Path(values["refinement.layout_file"]).resolve(strict=True)
@@ -198,7 +197,7 @@ def source_case(
         raise ValueError("Support source is not the reviewed D96 sphere geometry")
     check_reviewed_physics(values, header)
     if header[-2:] != [str(finest), "1"]:
-        raise ValueError("Completed Header does not match the finest V20 level")
+        raise ValueError("Completed Header does not match the finest V23 level")
     levels = read_layout(layout, finest + 1)
     record_paths = {}
     for level, boxes in enumerate(levels):

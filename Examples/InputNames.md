@@ -53,9 +53,9 @@ boundary.z_max.type = periodic
 
 #### 单层均匀流的独立面值
 
-`case.type = uniform` 且不加密时，推荐使用上例的逐面配置。初始流场与面值各自独立，不填写 `boundary.reference_density`。六面独立状态采用 V19 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
+`case.type = uniform` 且不加密时，推荐使用上例的逐面配置。初始流场与面值各自独立，不填写 `boundary.reference_density`。六面独立状态采用 V23 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
 
-**算例包升级**　固定 STL、球体等含 EB2 的包要求 V22 `Manifest`，其中新增 `EbWork` 分区代价表摘要。即使使用默认分区，也请用配套前处理程序在新目录重新生成旧 EB2 包。其余包继续使用 V21，已有非 EB2 的 V21 包可直接使用。无清单包均须重新前处理。保留旧程序、原包和已有断点。V19、V20 等编号仍标识 `Header` 与 `Complete` 的布局。复制时保留整个目录，禁止拼装或手工补写清单。
+**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。所有算例统一为 V23，旧包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。请完整复制整个目录。更改运行步数、黏度或求解进程数可以复用同一个 V23 包。
 
 `boundary.<面>.type` 必须写齐六项。面名为 `x_min`、`x_max`、`y_min`、`y_max`、`z_min`、`z_max`。每个面的参数紧跟其类型，只填写下表要求的字段。即使两面数值相同，也要分别填写。
 
@@ -131,7 +131,7 @@ boundary.reference_density = 1
 
 - `surface.stl_file` 指向与域同坐标系的标准二进制 STL。要求单个闭合、外向、无自交、属数为零的固体。凸体和非凸体共用 EB2。可选 `surface.eb_subdivisions` 取 2、4 或 8，默认 4。预检会重建最细层几何并核验输运支撑和闭合，可能耗时较长。更换 STL 或修改加密设置后须写新包。
 - `surface.eb_wall_guard = 1` 为固定 STL 写入额外的 EB2 正性约束，默认 0。启用后须生成新包并用配套求解器运行。当前生产路径限制反射出发值并检查 AA 编码读回，不会开启曲面壁面函数。
-- `surface.eb_wall_sampling = 1` 为固定 STL 预计算 EB2 可见采样和有符号响应表。默认 0，启用时同时指定 `surface.eb_wall_guard = 1` 并重新生成案例包。求解器按包在最细层碰撞前计算 Spalding 目标，默认沿用 resolved。带采样的旧开发包须重新生成，当前使用 V20 块尾码 05。
+- `surface.eb_wall_sampling = 1` 为固定 STL 预计算 EB2 可见采样和有符号响应表。默认 0，启用时同时指定 `surface.eb_wall_guard = 1` 并重新生成案例包。求解器按包在最细层碰撞前计算 Spalding 目标，默认沿用 resolved。带采样的旧开发包须重新生成，当前使用 V23 块尾码 05。
 - 单层不填加密项。固定 STL 必须分层，选择下文的区域模式或精确布局。全周期 uniform 和 tgv 支持区域模式，每层一个长方体。带体积力的方管不支持分层。
 - sphere_static 可选 `initial.wake_perturbation_amplitude`，默认 0。正值时还须填写 `sphere.center` 的三个坐标和正数 `sphere.radius`，仅用于定位扰动，几何始终读取 STL。
 - STL 案例启用缓冲需要 x 入口出口。各面厚度独立设置，允许开放面和法向参考速度为零的 y/z 镜面，周期面和无滑移面禁止启用。以 x 低端为例，`sponge.x_min.thickness_cells` 为 L0 格数，未指定时关闭。启用后可填 `sponge.x_min.maximum_strength`，默认 0.15。其余面使用 x_max、y_min、y_max、z_min、z_max。第一细层与缓冲区至少隔一粗格。

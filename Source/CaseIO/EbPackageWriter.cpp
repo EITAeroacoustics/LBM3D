@@ -56,7 +56,7 @@ void WriteEbBlocks(std::string const& directory, int level, int subdivisions,
       return std::move(stream).str();
     });
   } catch (std::exception const& error) {
-    throw std::runtime_error(std::string("V20 EB2 write failed. ") +
+    throw std::runtime_error(std::string("V23 EB2 write failed. ") +
                              error.what());
   }
 }

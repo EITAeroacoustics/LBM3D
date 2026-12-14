@@ -13,7 +13,7 @@
 | laminar | resolved | A5，缺省 | 两项缺省时保持现有计算与输入。禁止多余系数 |
 | smagorinsky | resolved | A5 | 显式给出有限、非负的 turbulence.cs。首轮 0.10，零值走原分子路径 |
 | smagorinsky | spalding | A7 | 正 Cs，静止双平壁。wall.sample_layer 从 1 起，不超过半通道 |
-| smagorinsky | eb_spalding | A7.3，实验 | 正 Cs，固定分层 STL 的 V20 采样包，禁用 wall.sample_layer |
+| smagorinsky | eb_spalding | A7.3，实验 | 正 Cs，固定分层 STL 的 V23 采样包，禁用 wall.sample_layer |
 | vles | resolved 或 spalding | A6 | 先验证独立体内闭合，再复用已验收的壁面接口。禁止误用 turbulence.cs |
 | laminar | spalding | 暂不支持 | 阻止误将壁面建模结果归为直接解析 |
 
@@ -89,7 +89,7 @@ U=0 直接返回零。拒绝非正 y、ν、ρ 和非有限输入。正根在 (0
 
 [曲面反馈 v2 审查](../Benchmarks/ChannelWMLES/WALL_REVIEW.md)已补齐非单位密度静水、镜像支撑、无效采样拒绝及非零限幅统计。GPU 采用预分段的方向沉积，响应组只在根面片处计数。后续区分采样时刻的修正损失、每个子步的触发频率和实际剪切误差，再开展网格、采样距离和长程载荷研究。
 
-[曲面组通信](../Benchmarks/ChannelWMLES/WALL_MPI.md)用 V20 根和接触索引构造当前分区的静态计划。反射与力偶限幅共用同一计划，按实际参与数选择直连或归并回传。对共享组和中心的限幅系数采用精确单位元省略，不改变正性判据和 AA 写入者。
+[曲面组通信](../Benchmarks/ChannelWMLES/WALL_MPI.md)用 V23 根和接触索引构造当前分区的静态计划。反射与力偶限幅共用同一计划，按实际参与数选择直连或归并回传。对共享组和中心的限幅系数采用精确单位元省略，不改变正性判据和 AA 写入者。
 
 [入射矩和响应通信](../Benchmarks/ChannelWMLES/WALL_MOMENTS.md)复用前处理的沉积矩和响应列，分区确定后一次生成共享重构与成员投影计划。已按实际四卡映射独立核对逐 rank 发送量，跨节点收益和大规模初始化代价待验证。
 

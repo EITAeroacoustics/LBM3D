@@ -170,7 +170,7 @@ public:
       m_send.counts[peer] = Count(pack.size() - begin);
       reply.counts[peer] = Count(projections.size() - first);
     }
-    // Transfer the V20 projection coefficients just once, only to ranks
+    // Transfer the EB2 projection coefficients just once, only to ranks
     // that project locally. Both endpoints derived these counts from masks.
     reply.Prepare(false);
     coefficients.Prepare(false);

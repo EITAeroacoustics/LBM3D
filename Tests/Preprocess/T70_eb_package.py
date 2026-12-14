@@ -1,4 +1,4 @@
-"""Exercise production EB2 input, V20 publication and remapped CPU readback."""
+"""Exercise production EB2 input, V23 publication and remapped CPU readback."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ def check_geometry(
                         )
     measured = math.fsum(solid)
     if not math.isclose(measured, float(fields["volume"]), rel_tol=1e-9):
-        raise AssertionError("V20 reader and integrated solid volume disagree")
+        raise AssertionError("V23 reader and integrated solid volume disagree")
     errors = (
         abs(measured / volume - 1),
         abs(float(fields["area"]) / area - 1),
@@ -186,12 +186,12 @@ case.kind = uniform
             *extra,
         )
         elapsed = time.monotonic() - start
-        if (case / "Complete").read_text().strip() != "LBM3D_CASE_V20":
+        if (case / "Complete").read_text().strip() != "LBM3D_CASE_V23":
             raise AssertionError("Incorrect version")
         rows = run(read_ranks, reader, f"package.path={case}")
         if ("guard rows=" in rows) != wall_guard:
             raise AssertionError("guard flag changed after remapping")
-        (row,) = [line for line in rows.splitlines() if line.startswith("V20 ")]
+        (row,) = [line for line in rows.splitlines() if line.startswith("V23 ")]
         fields = dict(item.split("=") for item in row.split()[1:])
         if (
             int(fields["n"]) != n
@@ -246,10 +246,10 @@ case.kind = uniform
     output = run(4, reader, "package.path=single_case")
     if (
         output.count("target_rows=0") != 3
-        or "V20 n=2 sources=1711 boundaries=764" not in output
+        or "V23 n=2 sources=1711 boundaries=764" not in output
     ):
         raise AssertionError(output)
-    print("V20 empty owners passed", flush=True)
+    print("V23 empty owners passed", flush=True)
 
     bad = blocks(case / "EB2")[1].file
     content = bad.read_bytes()
@@ -311,7 +311,7 @@ exec "$@"
     )
     if (root / "failed/Complete").exists():
         raise AssertionError("Failed shard was published")
-    print("V20 rejection checks passed")
+    print("V23 rejection checks passed")
 
 
 def main() -> None:

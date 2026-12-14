@@ -32,7 +32,7 @@ struct BoundaryConditions {
   std::array<BoundaryCondition, 3> hi{BoundaryCondition::Periodic,
                                       BoundaryCondition::Periodic,
                                       BoundaryCondition::Periodic};
-  // V4–V17 and native development cases use one reference state.
+  // Shared boundaries use one reference state until validation is complete.
   std::array<amrex::Real, 3> reference_velocity{0.0, 0.0, 0.0};
   amrex::Real reference_density = 1.0;
   bool per_face = false;

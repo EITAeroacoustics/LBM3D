@@ -118,7 +118,8 @@ InitialGrid InitialGrid::Build(int levels, bool require_rectangle,
     for (int level = 0; level < levels; ++level)
       mesh.Install(level, inputs[level]);
   } else if (require_rectangle) {
-    // V10 must not expand a thin or unaligned rectangle during clustering.
+    // Dense refinement must not expand a thin or unaligned rectangle during
+    // clustering.
     base.MakeNewGrids(0.);
     mesh.SetBoxArray(0, base.boxArray(0));
     mesh.SetDistributionMap(0, base.DistributionMap(0));
