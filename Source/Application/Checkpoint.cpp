@@ -1,19 +1,19 @@
+#include <OddBoundaryLinks.H>
 #include "Checkpoint.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
 #include <BlockArchive.H>
 #include <CasePackage.H>
-#include <FixedHierarchyDriver.H>
 #include <CaseDefinition.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <PhysicalStateDiagnostics.H>
 #include <SolverParameters.H>
-#include <AMReX_ParmParse.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_Print.H>
 #include <AMReX_BLProfiler.H>
 #include <filesystem>
+#include <charconv>
 #include <iomanip>
 #include <fstream>
 #include <sstream>
@@ -109,28 +109,12 @@ struct BoundaryLinks {
   BoundaryLinks(int index, amrex::Box const& box, amrex::Geometry const& geom,
                 int step)
       : id(index) {
-    if (step % 2 == 0 || geom.isAllPeriodic())
-      return;
-    auto inner = geom.Domain();
-    for (int d = 0; d < 3; ++d)
-      if (!geom.isPeriodic(d))
-        inner.grow(d, -1);
-    amrex::BoxList faces;
-    if (inner.ok())
-      faces = amrex::boxDiff(box, inner);
-    else
-      faces.push_back(box);
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      int slot = d3q19::opposite[q];
-      amrex::IntVect delta(d3q19::cx[slot], d3q19::cy[slot], d3q19::cz[slot]);
-      for (auto const& face : faces) {
-        auto outside = amrex::boxDiff(amrex::shift(face, delta), box);
-        for (auto const& region : outside) {
-          segments.push_back({region, slot, count});
-          count += region.numPts();
-        }
-      }
-    }
+    if (step % 2 != 0)
+      detail::VisitOddBoundaryLinks(box, geom,
+                                    [&](amrex::Box const& region, int slot) {
+                                      segments.push_back({region, slot, count});
+                                      count += region.numPts();
+                                    });
   }
   void Apply(DistributionFab& state) const {
     amrex::Gpu::DeviceVector<Population> incoming(count);
@@ -228,7 +212,8 @@ std::string Marker(std::string const& header, std::uint64_t index_digest) {
 // exclusively, including later intervals and unplanned wall-clock stops.
 void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
                          LoadedCasePackage const& package,
-                         SolverParameters const& parameters) {
+                         SolverParameters const& parameters,
+                         RunDiagnostics const& diagnostics) {
   if (prefix.empty() || !mpi::IOProcessor())
     return;
   auto check = [&](int step) {
@@ -239,24 +224,36 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
                                path + ". Choose a new checkpoint.prefix.");
   };
 
-  int const limit =
-      FixedHierarchyDriver::CheckedStepLimit(LevelCount(package), parameters);
-  int end = parameters.max_step.value_or(limit);
-  bool known_end = parameters.max_step.has_value();
-  if (parameters.stop_time) {
-    auto const dt = LevelGeometry(package, 0).CellSize(0);
-    if (end * dt >= *parameters.stop_time) {
-      // Match the driver's step * dt comparison even at roundoff boundaries.
-      int lo = start;
-      while (lo < end) {
-        int const mid = lo + (end - lo) / 2;
-        if (mid * dt < *parameters.stop_time)
-          lo = mid + 1;
-        else
-          end = mid;
-      }
-      known_end = true;
-    }
+  auto const plan = parameters.PlanStop(
+      LevelCount(package), LevelGeometry(package, 0).CellSize(0), start);
+  int const end = plan.end;
+  bool const known_end = plan.KnownEnd();
+  // Compare only the finite set of diagnostic paths, not every step or
+  // directory entry. Canonicalize the parent, never the unsuffixed prefix.
+  auto const stem = fs::absolute(prefix);
+  auto const parent = fs::weakly_canonical(stem.parent_path());
+  auto const name = stem.filename().string() + "_";
+  for (auto const& output : diagnostics.OutputPaths()) {
+    if (output.empty())
+      continue;
+    auto const file = fs::weakly_canonical(fs::absolute(output));
+    auto const leaf = file.filename().string();
+    if (file.parent_path() != parent || !leaf.starts_with(name))
+      continue;
+    int step = 0;
+    auto const parsed = std::from_chars(leaf.data() + name.size(),
+                                        leaf.data() + leaf.size(), step);
+    if (parsed.ec != std::errc{} || parsed.ptr != leaf.data() + leaf.size() ||
+        step < start || step > end || leaf != name + std::to_string(step))
+      continue;
+    if ((known_end && step == end) ||
+        (interval > 0 && step > start && step % interval == 0) ||
+        (parameters.wall_time_limit_s > 0 &&
+         SolverParameters::WallTimeCheckDue(start, step)))
+      throw std::runtime_error("checkpoint.prefix conflicts with " +
+                               diagnostics.OutputKey(output) + " " + output +
+                               " at step " + std::to_string(step) +
+                               ". Choose distinct output paths.");
   }
   int first = -1;
   if (interval > 0) {
@@ -273,17 +270,13 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
 } // namespace
 Checkpoint::Checkpoint(std::string const& directory,
                        LoadedCasePackage const& package,
-                       SolverParameters const& parameters, bool timing) {
-  amrex::ParmParse("restart").query("path", m_restart);
-  amrex::ParmParse pp("checkpoint");
-  pp.query("prefix", m_prefix);
-  if (pp.contains("format"))
-    throw std::runtime_error(
-        "Remove checkpoint.format. Checkpoints always use HDF5.");
-  std::string driver = "auto";
-  if (pp.query("hdf5_driver", driver) && m_prefix.empty())
-    throw std::runtime_error(
-        "checkpoint.hdf5_driver requires checkpoint.prefix");
+                       SolverInput const& input_options,
+                       CheckpointConfig const& config,
+                       RunDiagnostics const& diagnostics)
+    : m_prefix(config.prefix), m_restart(config.restart),
+      m_interval(config.interval) {
+  auto const& parameters = input_options.parameters;
+  auto const& driver = config.driver;
   if (!m_prefix.empty()) {
     if (mpi::IOProcessor()) {
       auto const parent =
@@ -302,37 +295,37 @@ Checkpoint::Checkpoint(std::string const& directory,
     amrex::Print() << "LBM_CHECKPOINT_DRIVER requested=" << driver
                    << " driver=" << DriverName(m_writer) << '\n';
   }
-  bool interval = pp.query("interval", m_interval);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !interval || (m_interval > 0 && !m_prefix.empty()),
-      "checkpoint.interval requires a prefix and a positive value.");
   if (m_restart.empty() && m_prefix.empty())
     return;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !timing, "Disable pure-step timing for checkpoint or restart.");
+      !diagnostics.Timing(),
+      "Disable pure-step timing for checkpoint or restart.");
   int levels = LevelCount(package);
   std::ostringstream out;
-  out << std::setprecision(17) << "D3Q19 BGK EQ3 AA dimensionless "
+  out << std::setprecision(17) << LBM3D::Model::kinetic << ' '
       << population_representation << " " << sizeof(Population)
       << " rho0=1 weights=v1 nu=" << parameters.nu;
   if (parameters.smagorinsky_cs) {
     out << " smagorinsky=v1 cs=" << *parameters.smagorinsky_cs << " wall=";
     if (parameters.spalding_layer)
-      out << "spalding=v1 kappa=0.4 B=5.5 sample=old_center layer="
-          << parameters.spalding_layer;
-    else if (EbSpaldingEnabled())
-      out << "eb_spalding=v2 kappa=0.4 B=5.5 sample=eb2_old "
-             "pressure=sample_rho";
+      out << LBM3D::Model::planar_wall << parameters.spalding_layer;
+    else if (input_options.wall == WallModel::EbSpalding)
+      out << LBM3D::Model::eb_wall;
     else
       out << "resolved";
   }
+  // A raw AA array does not identify the method used at a refinement seam.
+  // Preserve single-level V1/V2 headers byte for byte.
+  if (levels > 1)
+    out << " " << LBM3D::Model::refinement;
   out << " static=" << StaticIdentity(directory, package) << "\n";
   for (int i = 0; i < levels; ++i)
     out << "dt " << i << " " << LevelGeometry(package, i).CellSize(0) << "\n";
   out << Text(directory + "/Header");
   m_metadata = out.str();
   if (m_restart.empty()) {
-    CheckPlannedOutputs(m_prefix, m_interval, 0, package, parameters);
+    CheckPlannedOutputs(m_prefix, m_interval, 0, package, parameters,
+                        diagnostics);
     return;
   }
   auto marker = Text(m_restart + "/Complete");
@@ -351,16 +344,26 @@ Checkpoint::Checkpoint(std::string const& directory,
         "Incompatible or incomplete checkpoint: unknown HDF5 version.");
   if (indexed) {
     int stored_levels = 0;
-    input >> stored_levels >> driver;
+    std::string stored_driver;
+    input >> stored_levels >> stored_driver;
     if (!input || stored_levels != levels)
       throw std::runtime_error("Invalid HDF5 level count");
-    m_reader = Driver(driver);
+    m_reader = Driver(stored_driver);
     case_io::ValidateDriver(m_reader);
     m_identities.resize(levels);
     for (auto& digest : m_identities)
       input >> digest;
   }
   auto index_digest = indexed ? 0 : IndexIdentity(m_restart, levels);
+  if (levels > 1 && header.find(std::string(" ") + LBM3D::Model::refinement +
+                                " ") == std::string::npos)
+    throw std::runtime_error(
+        std::string(
+            "Incompatible or incomplete checkpoint: missing or different ") +
+        LBM3D::Model::refinement +
+        ". For unmarked refined checkpoints use the original solver, or start "
+        "from the case package.");
+
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       input && m_step >= 0 &&
           m_step <= (std::numeric_limits<int>::max() >> (levels - 1)) &&
@@ -376,10 +379,22 @@ Checkpoint::Checkpoint(std::string const& directory,
       !parameters.stop_time || m_step * LevelGeometry(package, 0).CellSize(0) <=
                                    *parameters.stop_time,
       "stop_time precedes restart time.");
-  CheckPlannedOutputs(m_prefix, m_interval, m_step, package, parameters);
+  CheckPlannedOutputs(m_prefix, m_interval, m_step, package, parameters,
+                      diagnostics);
   amrex::Print() << "LBM_RESTART path=" << m_restart << " step=" << m_step
                  << " driver=" << DriverName(m_reader) << '\n';
 }
+std::string Checkpoint::Summary() const {
+  std::ostringstream out;
+  if (Restarting())
+    out << " restart=" << m_restart << " restart_step=" << m_step
+        << " read_driver=" << DriverName(m_reader);
+  if (!m_prefix.empty())
+    out << " checkpoint=" << m_prefix
+        << " write_driver=" << DriverName(m_writer);
+  return out.str();
+}
+
 void Checkpoint::Configure(CaseDefinition& definition, int level) const {
   if (m_restart.empty())
     return;
@@ -393,13 +408,13 @@ void Checkpoint::Configure(CaseDefinition& definition, int level) const {
         });
       };
 }
-void Checkpoint::Save(std::vector<LBM3D const*> const& levels,
+bool Checkpoint::Save(std::vector<LBM3D const*> const& levels,
                       RunDiagnostics& diagnostics, bool final) {
   if (m_prefix.empty())
-    return;
+    return false;
   int step = levels.front()->Step();
   if (step == m_last || (!final && (!m_interval || step % m_interval)))
-    return;
+    return false;
   BL_PROFILE("LBM.CheckpointWrite");
   double start = amrex::second();
   for (auto const* level : levels)
@@ -473,5 +488,6 @@ void Checkpoint::Save(std::vector<LBM3D const*> const& levels,
                  << " format=hdf5 driver=" << DriverName(m_writer)
                  << " bytes=" << bytes << " seconds=" << amrex::second() - start
                  << '\n';
+  return true;
 }
 } // namespace lbm3d

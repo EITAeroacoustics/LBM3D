@@ -8,6 +8,7 @@
 
 #include "CaseDefinition.H"
 #include "D3Q19.H"
+#include <NumericalModel.H>
 #include "Distribution.H"
 #include "EquilibriumSponge.H"
 #include "GridLayout.H"
@@ -40,6 +41,7 @@ inline bool ChannelWallValid(BoundaryConditions const& boundary, int ny,
 
 class LBM3D {
 public:
+  using Model = NumericalModel;
   // Each AA block owns its ghost layer, including faces shared on a rank.
   static constexpr int nghost = 1;
 

@@ -39,7 +39,7 @@ int main(int argc, char* argv[]) {
     }
     lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry,
                         std::move(layout));
-    lbm3d::RunDiagnostics diagnostics(mesh.geometry);
+    lbm3d::RunDiagnostics diagnostics{lbm3d::DiagnosticsConfig(mesh.geometry)};
     solver.InitData();
     if (mode == "valid_composite" || mode == "invalid_composite") {
       lbm3d::CaseDefinition second_definition;

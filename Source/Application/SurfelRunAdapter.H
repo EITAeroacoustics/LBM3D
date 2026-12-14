@@ -17,6 +17,13 @@ class OutputMask;
 struct SurfaceSamplingPlan;
 class PopulationStepCorrection;
 struct GridLayout;
+struct SurfaceOptions {
+  bool feedback;
+  bool check_only;
+  bool check_points;
+  int load_interval;
+  std::string density_path;
+};
 struct LoadedCasePackage;
 struct SurfelBoxData;
 
@@ -32,12 +39,11 @@ public:
   SurfelRunAdapter(std::string directory, LoadedCasePackage const& package,
                    std::vector<GridLayout> const& layouts,
                    std::vector<amrex::Geometry> const& geometries,
-                   OutputMask* mask);
+                   OutputMask* mask, SurfaceOptions const& options);
   ~SurfelRunAdapter();
 
   bool ObservesSteps() const { return m_load_interval > 0; }
   PopulationStepCorrection* Correction() const;
-  void ValidateTimingRun(bool timing, int timing_end_step) const;
   void Initialize(std::vector<LBM3D const*> const& levels);
   void AfterStep(std::vector<LBM3D const*> const& levels,
                  std::optional<double> composite_mass);

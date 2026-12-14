@@ -13,7 +13,8 @@ class RunControl {
 public:
   explicit RunControl(SolverParameters const& parameters);
 
-  void Start(int initial_step);
+  void Start(int initial_step, int levels, amrex::Real dt);
+  char const* EndReason() const { return m_plan.reason; }
   bool ShouldAdvance(LBM3D const& solver) const;
   // Report progress and return true when the wall clock limit is reached.
   bool FinishStep(LBM3D const& solver) const;
@@ -21,7 +22,8 @@ public:
 private:
   // A wall limit is approximate; polling every four completed steps avoids
   // a collective on every step and can overshoot by at most three steps.
-  static constexpr int wall_check_interval = 4;
+  SolverParameters m_parameters;
+  StopPlan m_plan{};
   int m_initial_step = 0;
   int m_max_step;
   amrex::Real m_stop_time;

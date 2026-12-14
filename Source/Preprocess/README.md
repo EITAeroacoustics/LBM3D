@@ -8,7 +8,7 @@
 
 ## 固定边界的几何来源
 
-固定边界统一由 CPU AMReX EB2 重建。前处理构建和导出安装包都要求三维 MPI/OpenMP、DOUBLE、EB。STL 只提供输入和校验依据。生产前处理生成 **V20**，独立 CPU 读取程序可以按新的 MPI 分区回读。CUDA 求解器按本次 MPI 分区读 V20，执行最细层 AA 反射和载荷归约。固定边界旧包须重新生成。请求表面密度输出时，早期缺少面片的 V20 也须重新生成。
+固定边界统一由 CPU AMReX EB2 重建。前处理构建和导出安装包都要求三维 MPI/OpenMP、DOUBLE、EB。STL 只提供输入和校验依据。生产前处理写入 V21 清单，固定边界 Header 采用 **V20** 布局，独立 CPU 读取程序可以按新的 MPI 分区回读。CUDA 求解器按本次 MPI 分区读 V20，执行最细层 AA 反射和载荷归约。固定边界旧包须重新生成。请求表面密度输出时，早期缺少面片的 V20 也须重新生成。
 
 `surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
 
@@ -43,7 +43,7 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 1. 无稀疏布局时，AMReX 根据输入构建 L0 网格块；指定 `refinement.layout_file` 时，文件中的 L0 块为准，前处理检查其无重叠且完整覆盖基础域，再为并行写入临时分配本次 rank。`refinement.n_levels` 和逐层矩形区域定义固定加密。
 2. MPI rank 只生成并写入自己拥有的网格块；初始宏观场由 rank 内 OpenMP 线程填充，通过 Parallel HDF5 按层并行写出并释放暂存场。
 3. 有 STL 时只对有效格写逐层流体记录。最细层各块另写 `EB2/Data_*` 并用 `EB2/Index` 定位，保存边界、开口、多次反射路线和梯度。另将子格边截点组成的可视化多边形写入 `SurfelFacets/Data_*`，不参与反射权重计算。空块也写版本和块身份。无整场几何广播。
-4. 所有分片关闭、状态归约和 `Header` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。V20 禁止混入旧流体或反射记录。
+4. 所有分片关闭、状态归约、`Header` 与绑定各档案身份的 V21 `Manifest` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。V20 禁止混入旧流体或反射记录。
 
 求解器按本次 MPI 作业中的 rank 数调用 AMReX `DistributionMapping`；MPI 启动配置决定每个节点启用多少 rank/GPU。当前映射按同等 rank 容量工作，不按异构 GPU 的显存或算力设置权重。
 
@@ -78,7 +78,7 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 | `refinement.n_levels=N`、`refinement.levelN.parent_boxes` | 区域模式逐层提供父层索引闭区间。固定 STL 可改用 `refinement.layout_file` 读取精确分块 |
 | `surface.eb_subdivisions` | 每轴 EB2 细分数，可选 2、4、8，默认 4 |
 
-均匀场的 y/z 可设置 `case.boundary_y/z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0；球体使用 `sphere.side_far_field=1` 同时开放 y/z 四面，x 仍按 `sphere.inlet_outlet` 定义。远场参考速度取案例初始速度，参考密度取 `outlet_rho` 或 `sphere.outlet_density`。
+均匀场的 y/z 可设置 `case.boundary_y/z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0；球体使用 `sphere.side_far_field=1` 同时开放 y/z 四面，x 仍按 `sphere.inlet_outlet` 定义。共用参考模式下入口和远场默认使用初始速度。设置 `boundary.x_min.velocity`（内部 `case.inlet_velocity`）可覆盖来流及缓冲目标速度，保持初态独立，参考密度取 `outlet_rho` 或 `sphere.outlet_density`。
 
 均匀场可设置 `case.boundary_x/y/z=symmetry`，对应 `geometry.is_periodic` 设为 0。该理想滑移／对称面按镜面反射处理，可与周期面、无滑移面及 x 速度入口／密度出口组合。开放面与对称面的交线优先保留固体反射，其余缺失方向由开放边界补齐；球体分层案例设置 `sphere.side_symmetry=1` 与 `geometry.is_periodic=0 0 0`，生成 V20 包；该选项与 `sphere.side_far_field=1` 互斥。
 

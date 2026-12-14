@@ -14,7 +14,7 @@
 | `Application/SolverInput.*` | 读取求解器运行参数；不编入核心库 |
 | `Solver/SolverParameters.H` | 核心与 Driver 接收的运行参数值类型；独立案例可直接构造 |
 | `Application/PackageInitialState.*` | 把单层或分层案例包的宏观初态、边界和体积力转为核心的 `CaseDefinition`，细层不重复施加 L0 缓冲层 |
-| `Application/run.cpp`、`RunSinglePackage.*`、`RunRefinedPackage.*`、`CaseMapping.*`、`RunDiagnostics.*`、`RunDiagnosticsInput.cpp`、`SurfelRunAdapter.*`、`StateMetrics.*`、`StateSummary.*`、`SamplePlane.*`、`SamplePoints.*`、`ProbeSeries.*`、`SamplePointPlan.*` | 程序入口读取案例包并分派运行；应用层选择本次映射、连接 Driver；`RunDiagnosticsInput.cpp` 解析并校验诊断输入，`RunDiagnostics.cpp` 执行计时、采样和输出；Surfel 运行适配器处理专属诊断，固定点与逐步探针共用点位路由和 GPU 采样 |
+| `Application/run.cpp`、`RunPlan.*`、`CaseMapping.*`、`RunDiagnostics.*`、`RunDiagnosticsInput.cpp`、`SurfelRunAdapter.*`、`StateMetrics.*`、`StateSummary.*`、`SamplePlane.*`、`SamplePoints.*`、`ProbeSeries.*`、`SamplePointPlan.*` | 程序入口读取案例包并分派运行；应用层选择本次映射、连接 Driver；`RunDiagnosticsInput.cpp` 解析并校验诊断输入，`RunDiagnostics.cpp` 执行计时、采样和输出；Surfel 运行适配器处理专属诊断，固定点与逐步探针共用点位路由和 GPU 采样 |
 | `Solver/CompositeMetrics.*`、`PhysicalStateDiagnostics.*` | 供独立案例与应用层按需调用的单层物理状态指标与有效性检查、分层复合质量/动量/动能；分层采样器可直接从固定层级获取并缓存覆盖计划 |
 | `Tests/Core/StateStream.*` | 仅在验证构建中向 FIFO 输出有效区分布函数存储字节，供逐位测试使用 |
 | [`Preprocess/`](Preprocess/README.md) | 选择案例、构造固定网格、生成四分量初态及静态几何并写出案例包；功能边界和使用方法见专用说明 |
@@ -144,7 +144,7 @@ cmake --build build/lbm3d --parallel 4
 
 ## 单层逐面边界与 V19 案例包
 
-新包的 `InitialMacros/Blocks.h5` 由 Parallel HDF5 写入。统一版也能读逐面分支以 VisMF 写入的 `InitialMacros_H` 和配套分片。旧程序只能读原来的存储格式。换版时保留前处理输入，新建案例包目录并重新前处理。V18 试制包不能通过修改 `Header` 或 `Complete` 升级。
+V21 的 `Manifest` 声明布局、层数、EB2、海绵及分层 Chen 2006 标识，并绑定 Header 和所有 HDF5 档案的 Identity。前处理最后发布 Complete。求解入口在分区前核对元数据和档案存在性，实际读取时各 rank 校验自己负责的数据块。摘要用于识别误换文件。旧包请使用配套程序重新生成，保留旧程序用于原断点续算。
 
 [用户输入](../Examples/InputNames.md#六面边界)通过 `--config` 为单层均匀场生成 V19。面序为 x、y、z 各轴的低端、高端。`Header` 沿用六个类型编码和体积力行，随后每面一行 `rho ux uy uz`，再接原有单层几何、分块、网格块和零映射保留位。无关分量按密度 1、速度 0 占位，求解时仅按类型使用有意义的分量。初始场仍由 `InitialMacros` 独立给出。V19 不携带 Surfel、固定加密或海绵层。各 MPI rank 只增加常数大小的边界元数据。
 
@@ -335,13 +335,23 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 速度入口和密度出口的非平衡态外推使用紧邻内部格点的 `f_q-f_q^{eq}`，仅在对应边界面重建分布函数。FP32 存储会带来量化误差；边界宏观量按同一容差检查。开放边界的反射率和球体载荷仍需专项物理验收。`sponge.<face>.thickness_cells=0` 或省略该项会关闭相应缓冲层，六面全关闭时案例包没有缓冲强度场。
 
+## 运行计划与输出
+
+前处理启动时读取 `PreprocessConfig`，网格生成后再按实际域检查缓冲区域。求解端的 `SolverConfig` 将模型、映射、断点、诊断和载荷请求集中为只读输入。`RunPlan` 保存本次布局与采样计划，`RunSession` 管理诊断、断点、Surfel 修正以及正式执行才构造的 Driver。`SolverParameters::PlanStop` 使用与时间推进相同的 `step * dt` 比较，统一计算最早确定性终步。两种 Driver 的 `Run()` 返回 `max_steps`、`simulation_time` 或 `wall_time`。
+
+共用参考状态先按原有组合限制校验，再展开到六面。分层速度入口与密度出口的奇数步跨块链接在限制后刷新 Halo 时受保护，避免用邻块未外推的存储值覆盖边界值。用 [T83](../Tests/Core/T83_package_contract.py) 检查斜向入口、不可达终止时间和 V21 包的误混装。
+
+[RunPlan](Application/RunPlan.cpp) 供预检和直接求解共用。先验证数值限制和模型组合，解析诊断输出和可达断点步号，再按本次 MPI 进程数选择分区，按需读取本地 EB2 掩码，完成探针定位。正式运行沿用规划所得的布局和点位归属。只有执行阶段构造单层或分层 Driver。应用层在初始化、粗步完成和终态回调中统一调度输出，诊断对象在其引用的求解器之前析构。预检不写求解结果，不能代替实际读入和写入时的校验。
+
+普通配置输出每进程最大 AA 存储与单层主机宏观初态暂存。可用 [资源统计](../Examples/InputNames.md#资源统计前处理和求解均可选) 排查各阶段资源使用。T76 的 `result.json` 增加 `summary`，五类发送载荷只计发送端，按独立计时窗口给出粗步中位数。T77 的 `summary.json` 分驱动列出保存、恢复的中位和最慢时间、有效载荷吞吐、文件数与进程峰值 RSS。读取对应第 1 步的有效字节数。各层读取时间之和不代表端到端恢复耗时。
+
 ## 并行读写与续算
 
 固定边界的几何协议保持 V20，存储布局单独标为 `LBM3D_HDF5_1`。每个初态、缓冲、EB2、流体或面片归档包含 `Blocks.h5` 与 `Identity`。后者记录布局、数据集名、块数、总字节数与索引摘要。仅所有归档成功关闭、摘要及包头写完后发布 `Complete`。复制时保留完整案例目录。旧版程序无法读取新布局。
 
 - `Values` 按 FAB 的分量顺序保存 FP64 有效区，`Boxes` 按全局块号存放三维闭区间下界与上界。`Records` 按字节保存现有变长几何和输运记录，保留原编码和字节序限制。
 - `Index` 每行六个 uint64，依次为全局块号加一、零、字节偏移、长度、FNV-1a 数据摘要及行摘要。各 rank 仅读写所持有的行。传输按最多 1024 块和 32 MiB 分批，超大单块分批传输，编解码另需单块暂存。空 rank 参与集体调用。
-- 读入旧包时仍可读取 VisMF 和 NFilesIter 归档。新包不再写出旧分片。旧断点须配原案例包使用，重建案例包可能改变静态标识。
+- 新算例包要求 Parallel HDF5 和完整 V21 清单。缺少算法标识的分层断点只能使用原程序和原包继续计算。
 
 使用[免编译配置](../Examples/InputNames.md)或以下开发接口。假定 `case` 为已生成的包，`state_100` 尚不存在。
 
@@ -354,9 +364,9 @@ mpirun -np 4 lbm3d package.path=case physics.nu=0.0048 max_step=150 \
 
 多 GPU 须按机器设置每进程可见的 GPU。应用层在启动时统一读取分区模式、四项权重和详细日志开关，配置检查与正式运行使用相同的分区逻辑。默认的 `automatic` 由 AMReX 直接分区，不读取 `EbWork`。
 
-求解器当前按 MPI rank 分区，`DistributionMapping.node_size` 省略或设为 `0`，显式传入非零值会在读包前报错。普通 MPI 分区可跨节点运行。[按节点分组的两级分区](../LBM3D实施任务.md#多节点两级分区)留到集群验证阶段评估。
+求解器当前按 MPI rank 分区，`DistributionMapping.node_size` 省略或设为 `0`，显式传入非零值会在分区前报错。普通 MPI 分区可跨节点运行。[按节点分组的两级分区](../LBM3D实施任务.md#多节点两级分区)留到集群验证阶段评估。
 
-**按 rank 限制 AA 存储**。在求解配置中设置 `run.population_budget_mib = 16384`，表示每个 rank 至多使用 16 GiB 存放 AA 分布函数。示例值需要按设备和工作量调整。常规求解与 `--check-config` 走同一检查，预检使用与正式作业相同的 rank 数、绑定和分区配置。未指定时不增加内存统计或通信。开发接口为 `lbm3d.population_budget_mib`。
+**按 rank 限制 AA 存储**。在求解配置中设置 `run.population_budget_mib = 16384`，表示每个 rank 至多使用 16 GiB 存放 AA 分布函数。示例值需要按设备和工作量调整。常规求解与 `--check-config` 走同一检查，预检使用与正式作业相同的 rank 数、绑定和分区配置。未指定上限时，普通用户配置仍会由 I/O 进程根据已有映射统计存储量，不为估算增加通信。开发接口为 `lbm3d.population_budget_mib`。
 
 设块的有效边长分别为 nx、ny、nz。默认 FP32 偏差存储时，每块按 `(nx+2)(ny+2)(nz+2) × 19 × 4` 字节累计。每层都计算完整有效区及每个块独立的 ghost，覆盖粗格仍占存储。开启预算时，I/O rank 逐层按实际归属累加，每层广播一个整数报告是否超限。最后输出 `CASE_MAPPING_MEMORY max_population_bytes=… budget_bytes=…`。超限时在分布函数分配前报告 rank 和层号，不自动换分区。可增加 rank 数、调整分块或修改分区方式后重做预检。
 
@@ -393,7 +403,9 @@ mpirun -np 1 "$hf23_solver" package.path=case physics.nu="$original_nu" \
   restart.path=old_100 max_step=100 checkpoint.prefix=converted
 ```
 
-确认 `converted_100/Complete` 已发布，逐块核对原始 AA 数据，再用当前求解器从新目录续算并与参考状态核对。转存完成后仍需保留对应案例包。
+确认 `converted_100/Complete` 已发布，逐块核对原始 AA 数据，符合下述兼容条件时，再用当前求解器从新目录续算并与参考状态核对。转存完成后仍需保留对应案例包。
+
+数值语义与容器版本分别校验。分层断点的模型行记录 `coarse_fine=chen2006_v1`，缺失或不匹配时拒绝精确续算。历史分层断点应由原构建继续推进，或从原案例包重新开始。不得仅改写头文件宣称兼容。单层 V1/V2 的原有兼容条件不变。MPI 进程数和分区方案不属于数值兼容性标识。
 
 新增断点写为 `LBM3D_RESTART_HDF5_2`。每层 `AA_<层号>/State.h5` 内含两个一维数据集。`/AA` 按原始精度保留每个块的有效区与奇步入射槽。`/Index` 每块占连续六个 uint64，依次为全局块号加一、保留零、逻辑字节偏移、字节数、数据摘要、前五项摘要。偏移相对 `/AA` 起点。每层索引行摘要做按位异或归约，结果随驱动、步号、层时钟和案例标识写入目录 `Header`，由 `Complete` 绑定。所有文件刷新和关闭成功后才发布。V1 的外部 Index 仅保留读取，重存即迁移。
 

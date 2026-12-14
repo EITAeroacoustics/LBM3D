@@ -40,6 +40,14 @@ struct BoundaryConditions {
   BoundaryCondition Face(int id) const {
     return id % 2 ? hi[id / 2] : lo[id / 2];
   }
+  // Expand the shared reference only after its more restrictive layout
+  // checks. All numerical boundary operators then see six explicit states.
+  void ResolveFaces() {
+    if (!per_face) {
+      states.fill(FaceState{reference_velocity, reference_density});
+      per_face = true;
+    }
+  }
   FaceState State(int id) const {
     return per_face ? states[id]
                     : FaceState{reference_velocity, reference_density};

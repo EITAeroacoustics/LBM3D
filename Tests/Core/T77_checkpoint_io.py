@@ -3,10 +3,12 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
 import shlex
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -133,6 +135,49 @@ def run(args, work, mode, trial, read):
     return metrics
 
 
+def io_summary(records):
+    """Compare effective AA payloads without counting reader rewrites as writes."""
+    summary = {}
+    for driver in sorted({record["driver"] for record in records}):
+        trials = [record for record in records if record["driver"] == driver]
+        saves = [
+            (size, elapsed)
+            for trial in trials
+            for size, elapsed in zip(
+                trial["write"]["bytes"], trial["write"]["write_s"], strict=True
+            )
+        ]
+        # Every read resumes the first checkpoint, never the second one.
+        restores = [
+            (trial["write"]["bytes"][0], trial["read"]["read_s"]) for trial in trials
+        ]
+        row = {
+            "trials": len(trials),
+            "max_files_step1": max(r["write"]["files"] for r in trials),
+            "max_rank_rss_kib": max(
+                max(r[phase]["peak_rss_kib"].values())
+                for r in trials
+                for phase in ("write", "read")
+            ),
+        }
+        for operation, samples in (("write", saves), ("read", restores)):
+            if not samples or not all(
+                size > 0 and math.isfinite(elapsed) and elapsed > 0
+                for size, elapsed in samples
+            ):
+                raise ValueError("Invalid AA payload or checkpoint timing")
+            row[operation] = {
+                "samples": len(samples),
+                "median_seconds": statistics.median(t for _, t in samples),
+                "max_seconds": max(t for _, t in samples),
+                "median_MB_per_second": statistics.median(
+                    b / t / 1e6 for b, t in samples
+                ),
+            }
+        summary[driver] = row
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solver", type=Path)
@@ -181,6 +226,7 @@ def main():
     if args.subfiling:
         modes.append("subfiling")
     expected = None
+    records = []
     for trial in range(args.repeats):
         for mode in modes:
             with tempfile.TemporaryDirectory(dir=args.output) as tmp:
@@ -206,10 +252,14 @@ def main():
                     blocks=expected[0],
                     sha256=expected[1],
                 )
+                records.append(record)
                 with (args.output / "results.jsonl").open("a") as output:
                     print(json.dumps(record), file=output)
                 print(json.dumps(record), flush=True)
         modes = modes[1:] + modes[:1]
+    (args.output / "summary.json").write_text(
+        json.dumps(io_summary(records), indent=2, allow_nan=False) + "\n"
+    )
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@
 
 本案例仅测试强、弱并行扩展效率，不设物理精度判据。它复用 [SquareDuct](../SquareDuct/README.md) 的初始条件、边界和均匀体积力定义，前处理使用 `case.type = square_duct`，求解使用 `run.benchmark = t16`。
 
+**验收范围**　T16 保留 128、256、512 三档测试。128 档双卡、四卡的强弱扩展效率仅供参考，不参与验收或定版判定。并行效率验收采用 256、512 档。三档均保留原始计时、分区核查和运行失败检查。
+
 ## 免编译运行
 
 打包者在已有 CPU、生产 CUDA 的 Runtime 安装根目录下追加 `cmake --install build-hooks --component Verification --prefix "$LBM_ROOT"`。验证程序位于 verification/bin，生产程序保持关闭测试钩子。用户复制[单卡模板](../../Examples/SquareDuctScaling/)即可运行。每档矩阵在 strong 和 weak 下分别保留 inputs-1gpu、inputs-2gpu、inputs-4gpu。复制一对输入到空目录，在该目录按模板命令先生成 package，再用对应数量的 MPI 进程运行验证程序，每进程绑定一块 GPU。完整脚本记录命令与退出码，求解器只接收 `--config run.inputs`，不追加原生参数。
@@ -83,7 +85,7 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 
 ### 性能数据有效性
 
-`status` 记录执行结果，`performance_eligible` 单独记录能否进入版本性能对照。默认 `--resource-isolation unconfirmed`。其他作业共享资源时指定 `--resource-isolation shared`。这两种情况均保留原始计时及分区检查，不能进入正式对照。
+`status` 记录执行结果，`performance_eligible` 单独记录能否进入版本性能对照。即使 `performance_eligible=true`，128 档扩展效率也仅供参考。默认 `--resource-isolation unconfirmed`。其他作业共享资源时指定 `--resource-isolation shared`。这两种情况均保留原始计时及分区检查，不能进入正式对照。
 
 确认所有计时窗口、所有使用的节点和设备均独占时，可传入 `--resource-isolation exclusive --isolation-evidence "调度器独占分配记录或全程监测记录的位置"`。由运行者提供可追溯的依据，脚本不会根据本机型号、设备 UUID 或调度作业号自动推断独占。还须成功完成三轮重复才具备对照资格。
 
@@ -93,8 +95,8 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 
 对照输出的 `before_excess_ms` 和 `after_excess_ms` 为实测多卡时间减去该版本的理想单步时间。强扩展理想值取单卡时间除以卡数，弱扩展取单卡时间。差值包括分区、同步、调度和缓存等影响，可能为负，不能直接解释为 MPI 耗时。结合绝对耗时和并行效率一起判断，避免把单卡基准变慢误判为多卡提速。
 
-两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、物理模型、预处理程序、输入哈希、分块、实际 slab 归属、启动器、MPI 选项和 GPU 映射，从原始计时重新计算中位数。新报告的实际主机和设备 UUID 必须对应。只变更公共 MPI 选项时使用 `--compare-mpi`，要求两次使用相同的求解器和前处理程序。
+两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、物理模型、预处理程序、输入哈希、分块、实际 slab 归属、启动器、MPI 选项和 GPU 映射，从原始计时重新计算中位数。正式对照要求两份报告均明确记录 `laminar`、`resolved`、启动器和 `rank_options`。每种模式下的 1／2／4 卡都要列出每个 rank 的实际主机和设备 UUID。同一组内 UUID 必须唯一，两次运行的 rank 与设备对应关系须一致。只变更公共 MPI 选项时使用 `--compare-mpi`，要求两次使用相同的求解器和前处理程序。
 
-旧报告缺少设备或显式模型元数据时，只能按存档字段复查。`--compare-model` 仅供历史模型试验。请结合原始日志确认历史模型设置。编译选项和外部机器负载仍需单独核实。
+旧报告缺少设备或显式模型元数据时，只能按存档字段复查。历史模型试验用 `--compare-model --inspect-only` 回放，结果只供诊断。请结合原始日志确认历史模型设置。编译选项和外部机器负载仍需单独核实。
 
 每种模式和卡数都给出新旧毫秒／步，`saved_percent = 100 × (旧耗时 − 新耗时) / 旧耗时`，负数表示变慢。2／4 卡同时报告相对于各自单卡的效率。单次样本范围重叠标记只提示波动，不能替代统计显著性检验。见 [MPI 专项记录](../../Tests/Core/mpi_profile_20261212.md)。

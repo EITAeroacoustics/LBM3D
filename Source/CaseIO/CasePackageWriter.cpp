@@ -2,6 +2,7 @@
 #include <AMReX_BLProfiler.H>
 #include "CasePackageWriter.H"
 #include "CasePackagePrivate.H"
+#include "PackageManifest.H"
 #include "SurfelBoxWriter.H"
 #include "SpongePackageWriter.H"
 
@@ -28,7 +29,14 @@ using namespace case_io::detail;
 
 namespace {
 
-void WriteCompleteMarker(std::string const& directory, char const* version) {
+void WriteCompleteMarker(std::string const& directory, char const* version,
+                         int levels, bool eb, bool sponge) {
+  auto const data = PackageManifest(directory, version, levels, eb, sponge);
+  std::ofstream manifest(directory + "/Manifest", std::ios::binary);
+  manifest << data;
+  manifest.close();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(manifest.good(),
+                                   "Could not publish case Manifest.");
   std::string const temporary = directory + "/Complete.tmp";
   std::ofstream complete(temporary);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
@@ -195,7 +203,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, version);
+    WriteCompleteMarker(directory, version, 1, false, sparse_sponge);
   }
   ParallelDescriptor::Barrier();
 }
@@ -442,7 +450,9 @@ void WriteRefinedCasePackage(
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, version);
+    WriteCompleteMarker(directory, version,
+                        1 + static_cast<int>(refined_levels.size()),
+                        has_surfels, sparse_sponge);
   }
   ParallelDescriptor::Barrier();
   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 4, MPI_DOUBLE,

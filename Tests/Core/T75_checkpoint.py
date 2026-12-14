@@ -286,6 +286,34 @@ def check(root, writer, solver, refined, subfiling):
         for end in range(step + 1, 5):
             compare(f"base_{end}", f"{name}_{end}")
         print(f"refined={refined} step={step} 2->{ranks} {mode} exact", flush=True)
+    # Recompute a valid marker after changing only the numerical contract.
+    # A generic checksum failure would not demonstrate version enforcement.
+    checkpoint = root / "base_1"
+    header = (checkpoint / "Header").read_bytes()
+    contract = b" coarse_fine=chen2006_v1"
+    assert (contract in header) == refined
+    if refined:
+        marker = (checkpoint / "Complete").read_bytes()
+        try:
+            for substitute in (b"", b" coarse_fine=unknown"):
+                modified = header.replace(contract, substitute)
+                checksum = 0
+                for byte in modified:
+                    checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
+                (checkpoint / "Header").write_bytes(modified)
+                (checkpoint / "Complete").write_text(
+                    f"LBM3D_RESTART_HDF5_2 {checksum}\n"
+                )
+                solve(
+                    2,
+                    "incompatible",
+                    2,
+                    "restart.path=base_1",
+                    reject="coarse_fine=chen2006_v1",
+                )
+        finally:
+            (checkpoint / "Header").write_bytes(header)
+            (checkpoint / "Complete").write_bytes(marker)
     solve(4, "copy", 1, "restart.path=base_1")
     compare("base_1", "copy_1")
     solve(2, "base", 4, reject="existing directories are protected")

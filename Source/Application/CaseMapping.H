@@ -15,6 +15,8 @@ struct MappingOptions {
   amrex::Vector<double> weights{1., 1., 1., 1.};
   int population_budget_mib = 0;
   bool report_details = false;
+  bool estimate_storage = false;
+  bool report_resources = false;
 };
 
 // Parse once for all levels, including configuration-only runs.
@@ -29,9 +31,14 @@ public:
                                          LoadedCasePackage const& package,
                                          int level);
 
+  std::string StorageSummary(bool restarting) const;
+
 private:
   MappingOptions m_options;
   amrex::Vector<amrex::Long> m_rank_bytes;
+  amrex::Long m_peak_macro_bytes = 0;
+  int m_peak_macro_rank = 0;
+  int m_peak_macro_level = 0;
 };
 
 } // namespace lbm3d

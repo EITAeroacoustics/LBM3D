@@ -121,6 +121,7 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
         "Open-boundary reference velocity and density must be finite, with "
         "|u|<0.3 and rho>0.");
   }
+  m_boundary.ResolveFaces();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       BodyForceFinite(case_definition.uniform_body_force),
       "CaseDefinition uniform_body_force must be finite.");

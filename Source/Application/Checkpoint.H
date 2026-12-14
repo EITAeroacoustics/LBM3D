@@ -6,16 +6,23 @@
 namespace lbm3d {
 struct CaseDefinition;
 struct LoadedCasePackage;
-struct SolverParameters;
+struct SolverInput;
 class LBM3D;
 class RunDiagnostics;
+struct CheckpointConfig {
+  std::string prefix, restart, driver = "auto";
+  int interval = 0;
+};
 class Checkpoint {
 public:
   Checkpoint(std::string const& directory, LoadedCasePackage const& package,
-             SolverParameters const& parameters, bool timing);
+             SolverInput const& input, CheckpointConfig const& config,
+             RunDiagnostics const& diagnostics);
+  bool Restarting() const { return !m_restart.empty(); }
+  std::string Summary() const;
   void Configure(CaseDefinition& definition, int level) const;
   bool Periodic() const { return m_interval > 0; }
-  void Save(std::vector<LBM3D const*> const& levels,
+  bool Save(std::vector<LBM3D const*> const& levels,
             RunDiagnostics& diagnostics, bool final = false);
 
 private:

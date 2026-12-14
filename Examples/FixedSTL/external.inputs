@@ -24,10 +24,12 @@ refinement.surface.level = 3
 refinement.surface.lower_corner = 14 14 14
 refinement.surface.upper_corner = 18 18 18
 
-# 初始速度也是入口和远场参考速度。出口与远场共用参考密度。
+# 入口和远场共用来流，出口与远场共用参考密度。
 initial.density = 1
 initial.velocity = 0.02 0 0
 boundary.x_min.type = velocity_inlet
+# 斜向来流可改为 0.02 0.004 -0.002，不必改初始场。
+boundary.x_min.velocity = 0.02 0 0
 boundary.x_max.type = density_outlet
 boundary.y_min.type = far_field
 boundary.y_max.type = far_field

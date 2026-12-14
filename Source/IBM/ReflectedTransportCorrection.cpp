@@ -134,16 +134,17 @@ struct ReflectedTransportCorrection::Impl {
        int feedback_subdivisions)
       : geometry(geometry), collect_loads(record_loads),
         moment_center(ComputeEbSurfaceCenter(transport_boxes, geometry)) {
-    wall_guard = !transport_boxes.empty() && transport_boxes.front().wall_guard;
-    // Empty ranks still participate in the setup exchange.
-    int modes[2] = {};
+    // A package has one transport schema, independent of partitioning.
+    // Empty ranks contribute no mode and still enter the collective.
+    int modes[3] = {};
     for (auto const& box : transport_boxes)
-      modes[box.wall_sampling ? 1 : 0] = 1;
-    amrex::ParallelDescriptor::ReduceIntMax(modes, 2);
+      modes[box.wall_sampling ? 2 : box.wall_guard ? 1 : 0] = 1;
+    amrex::ParallelDescriptor::ReduceIntMax(modes, 3);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !(modes[0] && modes[1]),
-        "Mixed wall sampling schemas across EB2 blocks");
-    sampling = modes[1] != 0;
+        modes[0] + modes[1] + modes[2] == 1,
+        "Mixed wall sampling schemas across EB2 blocks or missing EB2 records");
+    sampling = modes[2] != 0;
+    wall_guard = sampling || modes[1];
     if (feedback_subdivisions) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           sampling && feedback_subdivisions > 0,

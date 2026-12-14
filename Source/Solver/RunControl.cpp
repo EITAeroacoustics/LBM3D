@@ -13,10 +13,50 @@ using namespace amrex;
 
 namespace lbm3d {
 
+StopPlan SolverParameters::PlanStop(int levels, Real dt, int start) const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(levels >= 1 && levels <= 31 &&
+                                       std::isfinite(dt) && dt > 0,
+                                   "Invalid fixed hierarchy clock.");
+  int const limit = std::numeric_limits<int>::max() >> (levels - 1);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !max_step || *max_step <= limit,
+      "max_step would overflow the finest-level int step count.");
+  int end = max_step.value_or(limit);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(start >= 0 && start <= end,
+                                   "max_step precedes restart step.");
+  // Match Time() even when division would round across a step boundary.
+  char const* reason = max_step ? "max_steps" : nullptr;
+  if (stop_time) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(*stop_time) &&
+                                         *stop_time > 0,
+                                     "stop_time must be finite and positive.");
+    if (end * dt >= *stop_time) {
+      int lo = start;
+      int hi = end;
+      while (lo < hi) {
+        int const mid = lo + (hi - lo) / 2;
+        if (mid * dt < *stop_time)
+          lo = mid + 1;
+        else
+          hi = mid;
+      }
+      if (!max_step || lo < end)
+        reason = "simulation_time";
+      end = lo;
+    } else
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          max_step.has_value(),
+          "run.stop_simulation_time would overflow the finest-level int step "
+          "count. Reduce the target or set a reachable run.max_steps.");
+  }
+  return {limit, end, reason};
+}
+
 namespace detail {
 
 RunControl::RunControl(SolverParameters const& parameters)
-    : m_max_step(parameters.max_step.value_or(std::numeric_limits<int>::max())),
+    : m_parameters(parameters),
+      m_max_step(parameters.max_step.value_or(std::numeric_limits<int>::max())),
       m_stop_time(
           parameters.stop_time.value_or(std::numeric_limits<Real>::max())),
       m_wall_time_limit_s(parameters.wall_time_limit_s),
@@ -39,36 +79,38 @@ RunControl::RunControl(SolverParameters const& parameters)
   Print() << "LBM_RUN_CONTROL max_step=" << m_max_step
           << " stop_time=" << m_stop_time
           << " wall_time_limit_s=" << m_wall_time_limit_s
-          << " wall_check_interval=" << wall_check_interval
+          << " wall_check_interval=" << SolverParameters::wall_check_interval
           << " progress_interval=" << m_progress_interval << '\n';
 }
 
-void RunControl::Start(int initial_step) {
+void RunControl::Start(int initial_step, int levels, Real dt) {
+  m_plan = m_parameters.PlanStop(levels, dt, initial_step);
   m_initial_step = initial_step;
   m_wall_start = amrex::second();
 }
 
 bool RunControl::ShouldAdvance(LBM3D const& solver) const {
-  return solver.Step() < m_max_step && solver.Time() < m_stop_time;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_plan.KnownEnd() || solver.Step() < m_plan.limit,
+      "Reached the finest-level int step-count limit before wall time.");
+  return solver.Step() < m_plan.end;
 }
 
 bool RunControl::FinishStep(LBM3D const& solver) const {
   int const step = solver.Step();
-  bool const reached_max_step = step >= m_max_step;
-  bool const reached_stop_time = solver.Time() >= m_stop_time;
+  bool const reached_end = m_plan.KnownEnd() && step >= m_plan.end;
   Real elapsed = 0.0;
   bool reached_wall_limit = false;
   bool const check_wall_time =
-      step - m_initial_step == 1 || step % wall_check_interval == 0;
-  if (!reached_max_step && !reached_stop_time && m_wall_time_limit_s > 0.0 &&
-      check_wall_time) {
+      SolverParameters::WallTimeCheckDue(m_initial_step, step);
+  if (!reached_end && m_wall_time_limit_s > 0.0 && check_wall_time) {
     elapsed = amrex::second() - m_wall_start;
     ParallelDescriptor::ReduceRealMax(elapsed);
     reached_wall_limit = elapsed >= m_wall_time_limit_s;
   }
-  bool const report_progress =
-      step - m_initial_step == 1 || step % m_progress_interval == 0 ||
-      reached_max_step || reached_stop_time || reached_wall_limit;
+  bool const report_progress = step - m_initial_step == 1 ||
+                               step % m_progress_interval == 0 || reached_end ||
+                               reached_wall_limit;
   if (report_progress) {
     Print() << "LBM STEP " << step << " ends."
             << " TIME = " << solver.Time() << " DT = " << solver.TimeStep()

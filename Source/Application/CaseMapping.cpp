@@ -14,6 +14,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -248,14 +249,18 @@ CaseMapper::SelectLevel(std::string const& directory,
   } else {
     mapping = WeightedMapping(directory, package, level, options);
   }
-  if (options.population_budget_mib) {
+  if (options.population_budget_mib || options.estimate_storage) {
     // Use the actual processor map. No cost or memory table is replicated.
     namespace mpi = amrex::ParallelDescriptor;
     constexpr amrex::Long bytes_per_cell = sizeof(Population) * d3q19::ndir;
-    amrex::Long const limit = amrex::Long(options.population_budget_mib) << 20;
+    amrex::Long const limit = options.population_budget_mib
+                                  ? amrex::Long(options.population_budget_mib)
+                                        << 20
+                                  : std::numeric_limits<amrex::Long>::max();
     int exceeded = -1;
     if (mpi::IOProcessor()) {
       m_rank_bytes.resize(mpi::NProcs(), 0);
+      amrex::Vector<amrex::Long> valid(mpi::NProcs(), 0);
       for (int b = 0; b < boxes.size(); ++b) {
         auto& used = m_rank_bytes[mapping[b]];
         auto const cells = amrex::grow(boxes[b], LBM3D::nghost).numPts();
@@ -264,9 +269,30 @@ CaseMapper::SelectLevel(std::string const& directory,
           break;
         }
         used += cells * bytes_per_cell;
+        valid[mapping[b]] += boxes[b].numPts();
+      }
+      // Each initial macro field is released before the next level is read.
+      for (int rank = 0; exceeded < 0 && rank < mpi::NProcs(); ++rank) {
+        auto bytes =
+            valid[rank] * 4 * static_cast<amrex::Long>(sizeof(amrex::Real));
+        if (bytes > m_peak_macro_bytes) {
+          m_peak_macro_bytes = bytes;
+          m_peak_macro_rank = rank;
+          m_peak_macro_level = level;
+        }
+        if (options.report_resources)
+          amrex::Print() << "LBM_LAYOUT level=" << level << " rank=" << rank
+                         << " valid_cells=" << valid[rank]
+                         << " substeps=" << (amrex::Long{1} << level)
+                         << " cumulative_aa_bytes=" << m_rank_bytes[rank]
+                         << '\n';
       }
     }
-    mpi::Bcast(&exceeded, 1, mpi::IOProcessorNumber());
+    if (options.population_budget_mib)
+      mpi::Bcast(&exceeded, 1, mpi::IOProcessorNumber());
+    else if (exceeded >= 0)
+      throw std::overflow_error(
+          "AA storage estimate overflows the byte counter.");
     if (exceeded >= 0)
       throw std::runtime_error(
           "AA population budget exceeded on rank " + std::to_string(exceeded) +
@@ -274,7 +300,8 @@ CaseMapper::SelectLevel(std::string const& directory,
           std::to_string(options.population_budget_mib) +
           " MiB including ghosts). Use more ranks, change the partition or "
           "increase run.population_budget_mib if memory permits.");
-    if (mpi::IOProcessor() && level + 1 == LevelCount(package))
+    if (options.population_budget_mib && mpi::IOProcessor() &&
+        level + 1 == LevelCount(package))
       amrex::Print() << "CASE_MAPPING_MEMORY max_population_bytes="
                      << *std::max_element(m_rank_bytes.begin(),
                                           m_rank_bytes.end())
@@ -284,6 +311,23 @@ CaseMapper::SelectLevel(std::string const& directory,
     ReportMapping(package, level, mapping);
   }
   return mapping;
+}
+
+std::string CaseMapper::StorageSummary(bool restarting) const {
+  if (m_rank_bytes.empty())
+    return {};
+  auto const peak = std::max_element(m_rank_bytes.begin(), m_rank_bytes.end());
+  std::ostringstream out;
+  out << "# storage max_population_bytes=" << *peak
+      << " population_rank=" << std::distance(m_rank_bytes.begin(), peak)
+      << " includes_ghost=1 initial_macro_host_bytes="
+      << (restarting ? 0 : m_peak_macro_bytes);
+  if (!restarting)
+    out << " macro_rank=" << m_peak_macro_rank
+        << " macro_level=" << m_peak_macro_level;
+  out << " excludes=halo,interface,geometry,models,diagnostics,io,arena_"
+         "reserve";
+  return out.str();
 }
 
 } // namespace lbm3d

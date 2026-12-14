@@ -33,14 +33,14 @@ Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
 
 Driver::~Driver() = default;
 
-void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
-                 PopulationStepCorrection* correction,
-                 std::function<void(LBM3D const&)> const& after_init) {
+char const* Driver::Run(std::function<void(LBM3D const&)> const& after_step,
+                        PopulationStepCorrection* correction,
+                        std::function<void(LBM3D const&)> const& after_init) {
   m_solver.InitData();
   if (after_init) {
     after_init(m_solver);
   }
-  m_control->Start(m_solver.Step());
+  m_control->Start(m_solver.Step(), 1, m_solver.TimeStep());
 
   while (m_control->ShouldAdvance(m_solver)) {
     m_solver.AdvanceOneStep(correction);
@@ -49,9 +49,10 @@ void Driver::Run(std::function<void(LBM3D const&)> const& after_step,
     }
 
     if (m_control->FinishStep(m_solver)) {
-      break;
+      return "wall_time";
     }
   }
+  return m_control->EndReason();
 }
 
 } // namespace lbm3d

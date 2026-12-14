@@ -6,6 +6,7 @@
 #include <LBM3D.H>
 
 #include <AMReX.H>
+#include <AMReX_MultiFab.H>
 
 #include <cstdint>
 #include <limits>
@@ -14,20 +15,6 @@
 using namespace amrex;
 
 namespace lbm3d {
-
-int FixedHierarchyDriver::CheckedStepLimit(int levels,
-                                           SolverParameters const& parameters) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      levels >= 1 && levels <= 31,
-      "Too many refined levels for int step counts.");
-  std::int64_t const fine_steps_per_coarse = std::int64_t{1} << (levels - 1);
-  int const limit =
-      static_cast<int>(std::numeric_limits<int>::max() / fine_steps_per_coarse);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !parameters.max_step || *parameters.max_step <= limit,
-      "max_step would overflow the finest-level int step count.");
-  return limit;
-}
 
 FixedHierarchyDriver::FixedHierarchyDriver(
     SolverParameters parameters, std::vector<CaseDefinition> definitions,
@@ -50,14 +37,15 @@ FixedHierarchyDriver::FixedHierarchyDriver(
       "FixedHierarchyDriver requires level 0 grid boxes covering the "
       "complete geometry domain; only refined levels may be partial.");
   for (auto const& definition : definitions) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        &definition == &definitions.front() || !definition.sponge_strength,
+        "Fixed refinement permits a sponge only on level 0.");
     auto const& force = definition.uniform_body_force;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
         "FixedHierarchyDriver requires zero uniform body force on every "
         "level; fixed coarse-fine transfer does not support forcing.");
   }
-  m_max_safe_coarse_step =
-      CheckedStepLimit(static_cast<int>(definitions.size()), parameters);
   m_covered_regions.reserve(layouts.size() - 1);
   for (std::size_t level = 1; level < layouts.size(); ++level) {
     CoarseFineBoundary::ValidateGeometry(geometries[level - 1],
@@ -67,6 +55,15 @@ FixedHierarchyDriver::FixedHierarchyDriver(
     CoarseFineBoundary::ValidateLayout(layouts[level - 1].boxes,
                                        layouts[level].boxes, covered);
     m_covered_regions.push_back(std::move(covered));
+  }
+  if (auto const& sponge = definitions.front().sponge_strength) {
+    // The sparse production layout usually has no intersection. Dense direct
+    // callers may store zeros inside the patch and its one-cell guard.
+    auto const guard = amrex::grow(m_covered_regions.front().minimalBox(), 1);
+    if (sponge->boxArray().intersects(guard))
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sponge->max(guard, 0) <= 0,
+                                       "Active level-0 sponge must stay one "
+                                       "cell outside the first refined patch.");
   }
   m_levels.reserve(definitions.size());
   for (std::size_t level = 0; level < definitions.size(); ++level) {
@@ -87,7 +84,7 @@ FixedHierarchyDriver::FixedHierarchyDriver(
 
 FixedHierarchyDriver::~FixedHierarchyDriver() = default;
 
-void FixedHierarchyDriver::Run(
+char const* FixedHierarchyDriver::Run(
     std::function<void(FixedHierarchyDriver const&)> const& after_step,
     PopulationStepCorrection* finest_correction,
     std::function<void(FixedHierarchyDriver const&)> const& after_init) {
@@ -105,20 +102,19 @@ void FixedHierarchyDriver::Run(
   if (after_init) {
     after_init(*this);
   }
-  m_control->Start(m_levels.front()->Step());
+  m_control->Start(m_levels.front()->Step(), LevelCount(),
+                   m_levels.front()->TimeStep());
 
   while (m_control->ShouldAdvance(*m_levels.front())) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        m_levels.front()->Step() < m_max_safe_coarse_step,
-        "Refined run reached the finest-level int step-count limit.");
     AdvanceLevel(0, finest_correction);
     if (after_step) {
       after_step(*this);
     }
     if (m_control->FinishStep(*m_levels.front())) {
-      break;
+      return "wall_time";
     }
   }
+  return m_control->EndReason();
 }
 
 void FixedHierarchyDriver::AdvanceLevel(

@@ -48,36 +48,32 @@ HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
 
 } // namespace
 
-RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
-  LoadInput(output_geometry);
+RunDiagnostics::RunDiagnostics(DiagnosticsConfig config)
+    : m_config(std::move(config)) {
 #if LBM_ENABLE_TEST_HOOKS
-  if (m_timing)
+  if (m_config.timing)
     profile::ReportDevice();
 #endif
 }
 
 RunDiagnostics::~RunDiagnostics() = default;
 
-void RunDiagnostics::ValidateProbeInputs(
+void RunDiagnostics::PlanProbeInputs(
     std::vector<sample_point_detail::PointLevel> const& levels) {
-  for (auto const& group : m_probe_groups)
-    sample_point_detail::ReadProbeGroup(group.input, group.name, levels,
-                                        m_mask);
+  for (auto const& group : m_config.probe_groups)
+    m_probe_plans.push_back(sample_point_detail::ReadProbeGroup(
+        group.input, group.name, levels, m_mask));
 }
 
 void RunDiagnostics::ConfigureProbeSeries(std::vector<LBM3D const*> levels,
                                           bool protect_probe_files) {
-  if (m_probe_groups.empty())
+  if (m_config.probe_groups.empty())
     return;
-  auto const grid = sample_point_detail::PointLevels(levels);
-  // Reject any invalid group before reserving the first .partial file.
-  std::vector<sample_point_detail::DistributedPoints> plans;
-  plans.reserve(m_probe_groups.size());
-  for (auto const& group : m_probe_groups)
-    plans.push_back(sample_point_detail::ReadProbeGroup(group.input, group.name,
-                                                        grid, m_mask));
+  AMREX_ALWAYS_ASSERT(m_probe_plans.size() == m_config.probe_groups.size());
+  // Every point was checked before allocating the solver or claiming files.
+  auto plans = std::move(m_probe_plans);
   for (std::size_t i = 0; i < plans.size(); ++i) {
-    auto const& group = m_probe_groups[i];
+    auto const& group = m_config.probe_groups[i];
     m_probe_series.push_back(std::make_unique<ProbeSeries>(
         levels, std::move(plans[i]), group.output, group.interval_steps,
         group.fields, group.legacy_output, protect_probe_files));
@@ -94,21 +90,21 @@ void RunDiagnostics::EnsureCompositeSampler(
 
 void RunDiagnostics::RecordTiming(int step, int levels) {
 #if LBM_ENABLE_TEST_HOOKS
-  if (m_timing && step == timing_warmup_steps) {
+  if (m_config.timing && step == timing_warmup_steps) {
     amrex::Gpu::streamSynchronizeAll();
-    if (m_mpi_profile)
+    if (m_config.mpi_profile)
       profile::Begin(levels);
     amrex::ParallelDescriptor::Barrier();
     amrex::Print() << "LBM_TIMING_START step=" << timing_warmup_steps
                    << std::endl;
     amrex::ParallelDescriptor::Barrier();
     m_measured_start = amrex::second();
-  } else if (m_timing && step == timing_end_step) {
+  } else if (m_config.timing && step == timing_end_step) {
     amrex::Gpu::streamSynchronizeAll();
     double elapsed = amrex::second() - m_measured_start;
     double const local_elapsed = elapsed;
     amrex::ParallelDescriptor::ReduceRealMax(elapsed);
-    if (m_mpi_profile)
+    if (m_config.mpi_profile)
       profile::Finish(local_elapsed);
     amrex::Print() << (levels > 1 ? "LBM_REFINED_TIMING"
                                   : "LBM_SINGLE_LEVEL_TIMING")
@@ -126,7 +122,7 @@ void RunDiagnostics::RecordTiming(int step, int levels) {
 
 void RunDiagnostics::RequireCompletedTiming(int step) const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_timing || m_timing_completed,
+      !m_config.timing || m_timing_completed,
       "lbm3d.timing requires " + std::to_string(timing_warmup_steps) +
           " warmup and " + std::to_string(timing_measured_steps) +
           " measured steps; run ended at step " + std::to_string(step) +
@@ -136,8 +132,8 @@ void RunDiagnostics::RequireCompletedTiming(int step) const {
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
   RecordTiming(solver.Step(), 1);
   ProbeSeries::RecordCoarseStep(m_probe_series, solver.Step());
-  if (m_metrics_interval > 0 &&
-      (solver.Step() == 1 || solver.Step() % m_metrics_interval == 0)) {
+  if (m_config.metrics_interval > 0 &&
+      (solver.Step() == 1 || solver.Step() % m_config.metrics_interval == 0)) {
     PrintStateMetrics(solver);
     m_last_metrics_step = solver.Step();
   }
@@ -148,7 +144,8 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
   int const step = hierarchy.Level(0).Step();
   RecordTiming(step, hierarchy.LevelCount());
   ProbeSeries::RecordCoarseStep(m_probe_series, step);
-  if (m_metrics_interval > 0 && (step == 1 || step % m_metrics_interval == 0)) {
+  if (m_config.metrics_interval > 0 &&
+      (step == 1 || step % m_config.metrics_interval == 0)) {
     EnsureCompositeSampler(hierarchy);
     ValidateCompositeState(*m_composite_sampler);
     return PrintCompositeMetrics(hierarchy);
@@ -163,12 +160,12 @@ int RunDiagnostics::WriteFrame(std::vector<LBM3D const*> const& levels,
   if (m_first_frame < 0)
     m_first_frame = step;
   auto& mask = m_mask;
-  for (auto const& request : m_sample_planes)
+  for (auto const& request : m_config.sample_planes)
     if (IsScientificOutput(request.path))
       WriteNativePlane(levels, covered, request.axis, request.index,
                        request.path, &mask, m_first_frame);
-  if (!m_volume_path.empty())
-    WriteVolumeXdmf(m_volume_path, levels, covered, mask, m_volume_plan,
+  if (!m_config.volume_path.empty())
+    WriteVolumeXdmf(m_config.volume_path, levels, covered, mask, m_volume_plan,
                     m_first_frame);
   m_last_frame = step;
   amrex::Print() << "LBM_SERIES coarse_step=" << step
@@ -182,7 +179,7 @@ std::string RunDiagnostics::FlushProbesForCheckpoint() {
   std::ostringstream index;
   index << "LBM3D_PROBES_V1 group interval_steps last_step bytes output_file\n";
   for (std::size_t i = 0; i < m_probe_series.size(); ++i)
-    m_probe_series[i]->FlushCheckpoint(index, m_probe_groups[i].name);
+    m_probe_series[i]->FlushCheckpoint(index, m_config.probe_groups[i].name);
   return index.str();
 }
 
@@ -190,36 +187,36 @@ void RunDiagnostics::PublishFrames() const {
   if (!SeriesEnabled())
     return;
   AMREX_ALWAYS_ASSERT(m_last_frame >= 0);
-  for (auto const& request : m_sample_planes)
+  for (auto const& request : m_config.sample_planes)
     if (IsScientificOutput(request.path))
       PublishSeries(request.path);
-  if (!m_volume_path.empty())
-    PublishSeries(m_volume_path);
+  if (!m_config.volume_path.empty())
+    PublishSeries(m_config.volume_path);
 }
 
 void RunDiagnostics::Finish(LBM3D const& solver) {
-  if (m_metrics_interval == 0) {
+  if (m_config.metrics_interval == 0) {
     ValidateFinalState(solver);
   } else if (solver.Step() != m_last_metrics_step) {
     PrintStateMetrics(solver);
   }
   RequireCompletedTiming(solver.Step());
-  if (m_field_summary) {
+  if (m_config.field_summary) {
     PrintStateSummary(solver);
   }
-  for (auto const& request : m_sample_planes) {
+  for (auto const& request : m_config.sample_planes) {
     if (!request.path.empty() &&
         !(SeriesEnabled() && IsScientificOutput(request.path))) {
       WriteSamplePlane(solver, request.axis, request.index, request.path);
     }
   }
-  if (!SeriesEnabled() && !m_volume_path.empty()) {
+  if (!SeriesEnabled() && !m_config.volume_path.empty()) {
     auto& mask = m_mask;
-    WriteVolumeXdmf(m_volume_path, {&solver}, {}, mask, m_volume_plan);
+    WriteVolumeXdmf(m_config.volume_path, {&solver}, {}, mask, m_volume_plan);
   }
-  if (!m_sample_points_input.empty()) {
-    WriteSamplePoints({&solver}, m_sample_points_input, m_sample_points_output,
-                      m_mask);
+  if (!m_config.sample_points_input.empty()) {
+    WriteSamplePoints({&solver}, m_config.sample_points_input,
+                      m_config.sample_points_output, m_mask);
   }
 #if LBM_ENABLE_TEST_HOOKS
   if (std::getenv("LBM_FIELD_FIFO") != nullptr) {
@@ -242,7 +239,7 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
   RequireCompletedTiming(step);
   auto const levels = HierarchyLevels(hierarchy);
   auto& mask = m_mask;
-  for (auto const& request : m_sample_planes) {
+  for (auto const& request : m_config.sample_planes) {
     if (IsScientificOutput(request.path)) {
       if (SeriesEnabled())
         continue;
@@ -253,12 +250,12 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
                        request.index, request.path);
     }
   }
-  if (!SeriesEnabled() && !m_volume_path.empty())
-    WriteVolumeXdmf(m_volume_path, levels, hierarchy.CoveredRegions(), mask,
-                    m_volume_plan);
-  if (!m_sample_points_input.empty()) {
-    WriteSamplePoints(levels, m_sample_points_input, m_sample_points_output,
-                      m_mask);
+  if (!SeriesEnabled() && !m_config.volume_path.empty())
+    WriteVolumeXdmf(m_config.volume_path, levels, hierarchy.CoveredRegions(),
+                    mask, m_volume_plan);
+  if (!m_config.sample_points_input.empty()) {
+    WriteSamplePoints(levels, m_config.sample_points_input,
+                      m_config.sample_points_output, m_mask);
   }
   for (auto& group : m_probe_series) {
     group->Finish();

@@ -3,6 +3,7 @@
 
 #include <InitialMacroWriter.H>
 #include <InputSession.H>
+#include <ResourceLog.H>
 #include <BoundaryGridValidation.H>
 #include <ParallelGeometry.H>
 #include "EbGeometry.H"
@@ -97,6 +98,148 @@ ReadSpongeDefinition(amrex::Box const& domain,
   return definition;
 }
 
+// Inputs resolved before constructing any mesh. Geometry-dependent sponge
+// regions are checked after AMReX returns the actual base domain.
+struct PreprocessConfig {
+  lbm3d::PreprocessCase definition;
+  unsigned workers;
+  int write_threads;
+  std::string stl;
+  bool has_stl;
+  int subdivisions, guard, sampling, levels;
+  std::string layout;
+  bool has_layout, coarsen;
+  std::string layout_output;
+};
+
+PreprocessConfig ReadPreprocessConfig(std::string& directory) {
+  unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
+  amrex::ParmParse package_pp("package");
+  package_pp.get("path", directory);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !package_pp.contains("nfiles") && !package_pp.contains("vismf_noutfiles"),
+      "Remove package.nfiles and package.vismf_noutfiles for parallel HDF5.");
+  int surfel_write_threads = static_cast<int>(std::min(4u, geometry_workers));
+  package_pp.query("surfel_write_threads", surfel_write_threads);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      surfel_write_threads >= 1 &&
+          surfel_write_threads <= static_cast<int>(geometry_workers),
+      "package.surfel_write_threads must be 1..available host threads "
+      "per rank.");
+  std::string kind;
+  amrex::ParmParse("case").get("kind", kind);
+  lbm3d::PreprocessCase preprocess_case;
+  if (kind == "uniform") {
+    preprocess_case = lbm3d::MakeUniformCase();
+#if LBM_HAS_BENCHMARK_CASES
+  } else if (kind == "tgv") {
+    preprocess_case = tgv3d::MakePreprocessCase();
+  } else if (kind == "square_duct") {
+    preprocess_case = square_duct::MakePreprocessCase();
+  } else if (kind == "sphere_static") {
+    preprocess_case = sphere3d::MakePreprocessCase();
+#endif
+  } else {
+#if LBM_HAS_BENCHMARK_CASES
+    amrex::Abort(
+        "case.kind supports uniform, tgv, square_duct or sphere_static.");
+#else
+    amrex::Abort("Only uniform is installed. This case requires "
+                 "LBM_BUILD_BENCHMARK_CASES=ON.");
+#endif
+  }
+  amrex::Vector<amrex::Real> inlet_velocity;
+  if (amrex::ParmParse("case").queryarr("inlet_velocity", inlet_velocity)) {
+    auto& boundary = preprocess_case.boundary;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !boundary.per_face &&
+            boundary.lo[0] == lbm3d::BoundaryCondition::VelocityInlet &&
+            inlet_velocity.size() == 3 && inlet_velocity[0] > 0,
+        "boundary.x_min.velocity requires an x_min inlet and inward ux > 0.");
+    std::copy(inlet_velocity.begin(), inlet_velocity.end(),
+              boundary.reference_velocity.begin());
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        lbm3d::OpenBoundaryValuesValid(boundary),
+        "boundary.x_min.velocity requires a finite speed below 0.3.");
+  }
+  std::string stl_file;
+  bool const has_stl_surface =
+      amrex::ParmParse("surface").query("stl_file", stl_file);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!preprocess_case.requires_stl_surface ||
+                                       has_stl_surface,
+                                   "This case requires surface.stl_file.");
+  int eb_subdivisions = 4;
+  int wall_guard = 0;
+  int wall_sampling = 0;
+  amrex::ParmParse("surface").query("eb_wall_sampling", wall_sampling);
+  amrex::ParmParse("surface").query("eb_wall_guard", wall_guard);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      wall_guard == 0 || (wall_guard == 1 && has_stl_surface),
+      "surface.eb_wall_guard requires 0 or 1 and a fixed surface.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      wall_sampling == 0 || (wall_sampling == 1 && wall_guard == 1),
+      "surface.eb_wall_sampling must be 0 or 1 and requires "
+      "surface.eb_wall_guard=1 when enabled.");
+  if (has_stl_surface) {
+    amrex::ParmParse("surface").query("eb_subdivisions", eb_subdivisions);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        eb_subdivisions == 2 || eb_subdivisions == 4 || eb_subdivisions == 8,
+        "surface.eb_subdivisions must be 2, 4 or 8.");
+    for (auto name : {"clipping_fraction", "area_fraction", "grazing_fraction",
+                      "fluid_zero_fraction", "target_partition_fraction",
+                      "binary_convexity_roundoff_factor"}) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          !amrex::ParmParse("surfel").contains(name),
+          "Remove obsolete surfel." + std::string(name) + " for EB2.");
+    }
+    amrex::ParmParse eb("eb2");
+    double threshold = 1.e-12;
+    bool cover = false;
+    eb.query("small_volfrac", threshold);
+    eb.query("cover_multiple_cuts", cover);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        threshold == 1.e-12 && !cover,
+        "EB2 requires small_volfrac=1e-12 and cover_multiple_cuts=false.");
+  }
+
+  amrex::ParmParse refinement_pp("refinement");
+  int n_levels = 1;
+  bool const explicit_levels = refinement_pp.query("n_levels", n_levels);
+  std::string layout_file;
+  bool const has_layout = refinement_pp.query("layout_file", layout_file);
+  std::string mode = has_layout ? "layout" : "regions";
+  refinement_pp.query("mode", mode);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      has_layout ? mode == "layout" && !layout_file.empty() && has_stl_surface
+                 : mode == "regions",
+      "Expected regions or a nonempty layout_file with a fixed STL.");
+  // Package coverage is a geometry contract, independent of the input source.
+
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      n_levels >= 1 && n_levels <= 17,
+      "refinement.n_levels must be between 1 and 17.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !has_stl_surface || (has_layout && !explicit_levels) || n_levels > 1,
+      "STL Surfels require a sparse refined layout and V20 EB2 reflected "
+      "transport.");
+  bool coarsen = false;
+  refinement_pp.query("coarsen_solid_interior", coarsen);
+  std::string layout_output;
+  refinement_pp.query("layout_output", layout_output);
+  return {std::move(preprocess_case),
+          geometry_workers,
+          surfel_write_threads,
+          stl_file,
+          has_stl_surface,
+          eb_subdivisions,
+          wall_guard,
+          wall_sampling,
+          has_layout && !explicit_levels ? 0 : n_levels,
+          layout_file,
+          has_layout,
+          coarsen,
+          layout_output};
+}
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -117,107 +260,14 @@ int main(int argc, char* argv[]) {
                                      lbm3d::input::Stage::Preprocess);
   std::string directory;
   try {
-    unsigned const geometry_workers = lbm3d::preprocess::GeometryWorkerCount();
-    amrex::ParmParse package_pp("package");
-    package_pp.get("path", directory);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !package_pp.contains("nfiles") &&
-            !package_pp.contains("vismf_noutfiles"),
-        "Remove package.nfiles and package.vismf_noutfiles for parallel HDF5.");
-    int surfel_write_threads = static_cast<int>(std::min(4u, geometry_workers));
-    package_pp.query("surfel_write_threads", surfel_write_threads);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        surfel_write_threads >= 1 &&
-            surfel_write_threads <= static_cast<int>(geometry_workers),
-        "package.surfel_write_threads must be 1..available host threads "
-        "per rank.");
-    std::string kind;
-    amrex::ParmParse("case").get("kind", kind);
-    lbm3d::PreprocessCase preprocess_case;
-    if (kind == "uniform") {
-      preprocess_case = lbm3d::MakeUniformCase();
-#if LBM_HAS_BENCHMARK_CASES
-    } else if (kind == "tgv") {
-      preprocess_case = tgv3d::MakePreprocessCase();
-    } else if (kind == "square_duct") {
-      preprocess_case = square_duct::MakePreprocessCase();
-    } else if (kind == "sphere_static") {
-      preprocess_case = sphere3d::MakePreprocessCase();
-#endif
-    } else {
-#if LBM_HAS_BENCHMARK_CASES
-      amrex::Abort(
-          "case.kind supports uniform, tgv, square_duct or sphere_static.");
-#else
-      amrex::Abort("Only uniform is installed. This case requires "
-                   "LBM_BUILD_BENCHMARK_CASES=ON.");
-#endif
-    }
-    std::string stl_file;
-    bool const has_stl_surface =
-        amrex::ParmParse("surface").query("stl_file", stl_file);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!preprocess_case.requires_stl_surface ||
-                                         has_stl_surface,
-                                     "This case requires surface.stl_file.");
-    int eb_subdivisions = 4;
-    int wall_guard = 0;
-    int wall_sampling = 0;
-    amrex::ParmParse("surface").query("eb_wall_sampling", wall_sampling);
-    amrex::ParmParse("surface").query("eb_wall_guard", wall_guard);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        wall_guard == 0 || (wall_guard == 1 && has_stl_surface),
-        "surface.eb_wall_guard requires 0 or 1 and a fixed surface.");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        wall_sampling == 0 || (wall_sampling == 1 && wall_guard == 1),
-        "surface.eb_wall_sampling must be 0 or 1 and requires "
-        "surface.eb_wall_guard=1 when enabled.");
-    if (has_stl_surface) {
-      amrex::ParmParse("surface").query("eb_subdivisions", eb_subdivisions);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          eb_subdivisions == 2 || eb_subdivisions == 4 || eb_subdivisions == 8,
-          "surface.eb_subdivisions must be 2, 4 or 8.");
-      for (auto name :
-           {"clipping_fraction", "area_fraction", "grazing_fraction",
-            "fluid_zero_fraction", "target_partition_fraction",
-            "binary_convexity_roundoff_factor"}) {
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            !amrex::ParmParse("surfel").contains(name),
-            "Remove obsolete surfel." + std::string(name) + " for EB2.");
-      }
-      amrex::ParmParse eb("eb2");
-      double threshold = 1.e-12;
-      bool cover = false;
-      eb.query("small_volfrac", threshold);
-      eb.query("cover_multiple_cuts", cover);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          threshold == 1.e-12 && !cover,
-          "EB2 requires small_volfrac=1e-12 and cover_multiple_cuts=false.");
-    }
-
-    amrex::ParmParse refinement_pp("refinement");
-    int n_levels = 1;
-    bool const explicit_levels = refinement_pp.query("n_levels", n_levels);
-    std::string layout_file;
-    bool const has_layout = refinement_pp.query("layout_file", layout_file);
-    std::string mode = has_layout ? "layout" : "regions";
-    refinement_pp.query("mode", mode);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        has_layout ? mode == "layout" && !layout_file.empty() && has_stl_surface
-                   : mode == "regions",
-        "Expected regions or a nonempty layout_file with a fixed STL.");
-    // Package coverage is a geometry contract, independent of the input source.
-    bool const sparse_layout = has_stl_surface;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        n_levels >= 1 && n_levels <= 17,
-        "refinement.n_levels must be between 1 and 17.");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !has_stl_surface || (has_layout && !explicit_levels) || n_levels > 1,
-        "STL Surfels require a sparse refined layout and V20 EB2 reflected "
-        "transport.");
+    lbm3d::input::ResourceLog resources;
+    auto const preprocess_start = resources.Start();
+    auto const config = ReadPreprocessConfig(directory);
+    auto const& preprocess_case = config.definition;
+    bool const sparse_layout = config.has_stl;
     auto grid = lbm3d::preprocess::InitialGrid::Build(
-        has_layout && !explicit_levels ? 0 : n_levels, !has_stl_surface,
-        layout_file);
-    n_levels = grid.finestLevel() + 1;
+        config.levels, !config.has_stl, config.layout);
+    int const n_levels = grid.finestLevel() + 1;
     for (int d = 0; d < 3; ++d) {
       bool const periodic =
           preprocess_case.boundary.lo[d] == lbm3d::BoundaryCondition::Periodic;
@@ -229,24 +279,22 @@ int main(int argc, char* argv[]) {
     }
     auto const sponge =
         ReadSpongeDefinition(grid.Geom(0).Domain(), preprocess_case.boundary);
-    bool coarsen = false;
-    refinement_pp.query("coarsen_solid_interior", coarsen);
-    std::string layout_output;
-    refinement_pp.query("layout_output", layout_output);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !coarsen || (!has_layout && has_stl_surface),
+        !config.coarsen || (!config.has_layout && config.has_stl),
         "Solid coarsening requires fixed STL regions.");
-    if (!layout_output.empty() && amrex::ParallelDescriptor::IOProcessor()) {
+    if (!config.layout_output.empty() &&
+        amrex::ParallelDescriptor::IOProcessor()) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !has_layout && has_stl_surface &&
+          !config.has_layout && config.has_stl &&
               std::filesystem::weakly_canonical(
-                  std::filesystem::absolute(layout_output)) !=
+                  std::filesystem::absolute(config.layout_output)) !=
                   std::filesystem::weakly_canonical(
                       std::filesystem::absolute(directory)) &&
               std::filesystem::is_directory(
-                  std::filesystem::absolute(layout_output).parent_path()) &&
-              !std::filesystem::exists(layout_output) &&
-              !std::filesystem::is_symlink(layout_output),
+                  std::filesystem::absolute(config.layout_output)
+                      .parent_path()) &&
+              !std::filesystem::exists(config.layout_output) &&
+              !std::filesystem::is_symlink(config.layout_output),
           "refinement.layout_output must be a new file distinct from "
           "package.directory.");
     }
@@ -258,7 +306,7 @@ int main(int argc, char* argv[]) {
           "grid.max_block_size_cells or adjust grid.blocking_factors.");
       session.Report(
           "# grid blocks=" + std::to_string(grid.boxArray(0).size()) +
-          " workers_per_rank=" + std::to_string(geometry_workers));
+          " workers_per_rank=" + std::to_string(config.workers));
     }
     std::optional<lbm3d::preprocess::EbSurface> surface;
     auto validate = [&] {
@@ -269,33 +317,42 @@ int main(int argc, char* argv[]) {
     };
     if (n_levels > 1)
       validate();
-    if (has_stl_surface) {
+    if (config.has_stl) {
       auto prepare = [&](std::vector<int>* guards) {
         auto result = lbm3d::preprocess::PrepareEbSurface(
-            stl_file, preprocess_case.expected_stl_triangle_count, grid,
-            eb_subdivisions, guards);
-        result.wall_sampling = wall_sampling != 0;
+            config.stl, preprocess_case.expected_stl_triangle_count, grid,
+            config.subdivisions, guards);
+        result.wall_sampling = config.sampling != 0;
         return result;
       };
       std::vector<int> guards;
-      if (coarsen)
+      if (config.coarsen)
         guards.resize(grid.boxArray(grid.finestLevel()).size());
-      surface.emplace(prepare(coarsen ? &guards : nullptr));
+      auto phase_start = resources.Start();
+      surface.emplace(prepare(config.coarsen ? &guards : nullptr));
+      resources.Report("eb_prepare", phase_start);
       bool changed = false;
-      if (coarsen) {
+      if (config.coarsen) {
+        phase_start = resources.Start();
         for (int level = n_levels - 1; level > 0; --level) {
           lbm3d::preprocess::MarkSolidGuards(*surface, grid, level, guards);
           changed |= grid.RetainBlocks(level, guards);
         }
+        resources.Report("solid_coarsen", phase_start);
       }
       if (changed) {
+        phase_start = resources.Start();
         validate();
         surface.reset();
         surface.emplace(prepare(nullptr));
+        resources.Report("eb_rebuild", phase_start);
       }
-      if (session.CheckOnly())
+      if (session.CheckOnly()) {
+        phase_start = resources.Start();
         lbm3d::preprocess::CheckFinestTransport(*surface, grid,
-                                                wall_guard != 0);
+                                                config.guard != 0);
+        resources.Report("transport_check", phase_start);
+      }
     }
     if (session.Enabled() && n_levels > 1) {
       for (int level = 0; level < n_levels; ++level) {
@@ -307,6 +364,7 @@ int main(int argc, char* argv[]) {
         session.Report(line.str());
       }
     }
+    auto const write_start = resources.Start();
     if (session.CheckOnly()) {
       session.Report("# CONFIG_OK preprocess levels=" +
                      std::to_string(n_levels));
@@ -316,29 +374,36 @@ int main(int argc, char* argv[]) {
           force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
           "Fixed refinement currently requires zero body force.");
       auto const refined_levels = grid.FineLevels();
-      lbm3d::preprocess::WriteLayout(layout_output, grid);
+      lbm3d::preprocess::WriteLayout(config.layout_output, grid);
       std::vector<lbm3d::case_io::EbBlock> plans;
       lbm3d::RefinedSurfelFill fill_surfels;
       lbm3d::RefinedTransportWrite write_transport;
-      if (has_stl_surface) {
+      if (config.has_stl) {
         fill_surfels = [&](int level, amrex::BoxArray const& boxes,
                            amrex::DistributionMapping const& mapping,
                            amrex::Geometry const& level_geometry,
                            amrex::BoxArray const* covered_by_child) {
+          auto stage_start = resources.Start();
           auto fluid = lbm3d::preprocess::BuildEbGeometry(
               *surface, n_levels - 1 - level, boxes, mapping, level_geometry,
-              covered_by_child, plans, wall_guard != 0);
-          if (!covered_by_child)
+              covered_by_child, plans, config.guard != 0);
+          resources.Report("eb_geometry", stage_start, -1, level);
+          if (!covered_by_child) {
+            stage_start = resources.Start();
             lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
                                                 fluid, plans);
+            resources.Report("transport_audit", stage_start, -1, level);
+          }
           return fluid;
         };
         write_transport = [&](int level, std::string const& package_directory,
                               amrex::Geometry const& level_geometry,
                               amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping) {
-          lbm3d::WriteEbBlocks(package_directory, level, eb_subdivisions,
+          auto const start = resources.Start();
+          lbm3d::WriteEbBlocks(package_directory, level, config.subdivisions,
                                level_geometry, boxes, mapping, plans);
+          resources.Report("transport_write", start, -1, level);
         };
       }
       lbm3d::WriteRefinedCasePackage(
@@ -351,8 +416,8 @@ int main(int argc, char* argv[]) {
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), fill_surfels,
           sparse_layout, write_transport,
-          static_cast<unsigned>(surfel_write_threads), sponge,
-          surface ? eb_subdivisions : 0);
+          static_cast<unsigned>(config.write_threads), sponge,
+          surface ? config.subdivisions : 0);
     } else {
       amrex::MultiFab macro_field(grid.boxArray(0), grid.DistributionMap(0), 4,
                                   0);
@@ -363,9 +428,11 @@ int main(int argc, char* argv[]) {
           grid.effectiveMaxGridSize(0), sponge);
     }
     if (!session.CheckOnly()) {
+      resources.Report("package_build_write", write_start);
       amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
       session.Report("# completed package=" + directory);
     }
+    resources.Report("preprocess", preprocess_start);
   } catch (std::exception const& error) {
     amrex::Abort("LBM3D preprocess rank " +
                  std::to_string(amrex::ParallelDescriptor::MyProc()) +

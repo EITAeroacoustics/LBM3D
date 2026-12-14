@@ -25,9 +25,6 @@ class RunControl;
 // two steps per parent step and may cover only part of its parent.
 class FixedHierarchyDriver {
 public:
-  // A coarse step must fit the finest level's 2:1 subcycle counter.
-  static int CheckedStepLimit(int levels, SolverParameters const& parameters);
-
   // Child coverage is derived from each finer level's boxes at ratio 2:1.
   // The driver sets GridLayout::covers_domain for every level.
   FixedHierarchyDriver(SolverParameters parameters,
@@ -41,7 +38,7 @@ public:
   // child steps and restriction. Both callbacks run on every rank and must
   // enter MPI collectives in the same order. The optional finest_correction
   // must remain alive until Run returns.
-  void
+  char const*
   Run(std::function<void(FixedHierarchyDriver const&)> const& after_step = {},
       PopulationStepCorrection* finest_correction = nullptr,
       std::function<void(FixedHierarchyDriver const&)> const& after_init = {});
@@ -58,7 +55,6 @@ private:
   std::vector<std::unique_ptr<CoarseFineBoundary>> m_interfaces;
   std::vector<amrex::BoxArray> m_covered_regions;
   std::unique_ptr<detail::RunControl> m_control;
-  int m_max_safe_coarse_step = 0;
 };
 
 } // namespace lbm3d

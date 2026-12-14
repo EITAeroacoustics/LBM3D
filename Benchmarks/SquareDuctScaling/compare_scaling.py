@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 from statistics import median
 
@@ -22,9 +23,36 @@ def step_times(mode, ranks):
     return times
 
 
+def check_device_placement(mode, name):
+    # Equal tables alone cannot show that every rank used a distinct GPU.
+    placement = mode.get("device_placement")
+    for ranks in (1, 2, 4):
+        devices = placement.get(str(ranks)) if isinstance(placement, dict) else None
+        if not isinstance(devices, list) or len(devices) != ranks:
+            raise ValueError(f"{name} requires device_placement for {ranks} GPUs")
+        seen = set()
+        for rank, device in enumerate(devices):
+            host = device.get("host") if isinstance(device, dict) else None
+            uuid = device.get("uuid") if isinstance(device, dict) else None
+            if (
+                not isinstance(host, str)
+                or not host.strip()
+                or not isinstance(uuid, str)
+                or not re.fullmatch(r"[0-9a-f]{32}", uuid)
+                or uuid in seen
+            ):
+                raise ValueError(
+                    f"{name} invalid device_placement for {ranks} GPUs at rank {rank}: "
+                    "expected host and unique GPU UUID"
+                )
+            seen.add(uuid)
+
+
 def compare(
     before, after, *, compare_mpi=False, compare_model=False, inspect_only=False
 ):
+    if compare_model and not inspect_only:
+        raise ValueError("--compare-model requires --inspect-only for legacy reports")
     for report in (before, after):
         if (
             report["status"] != "passed"
@@ -44,13 +72,21 @@ def compare(
     # Only archived reports predate the explicit model pair. Never infer a
     # missing half of the pair or compare modern runs as legacy model trials.
     for report in (before, after):
-        if "turbulence_model" in report or "wall_model" in report or "mpirun" in report:
+        if not inspect_only or any(
+            key in report for key in ("turbulence_model", "wall_model", "mpirun")
+        ):
             if compare_model:
                 raise ValueError("--compare-model is only for legacy T16 reports")
             if report.get("turbulence_model") != "laminar":
                 raise ValueError("T16 requires turbulence_model=laminar")
             if report.get("wall_model") != "resolved":
                 raise ValueError("T16 requires wall_model=resolved")
+        if not inspect_only:
+            launcher = report.get("mpirun")
+            if not isinstance(launcher, str) or not launcher.strip():
+                raise ValueError("T16 requires mpirun")
+            if not isinstance(report.get("rank_options"), dict):
+                raise ValueError("T16 requires rank_options")
     models = [report.get("smagorinsky_cs") for report in (before, after)]
     if compare_model:
         if compare_mpi or models[0] == models[1]:
@@ -83,6 +119,9 @@ def compare(
     result = []
     for name, old in before["modes"].items():
         new = after["modes"][name]
+        for mode in (old, new):
+            if not inspect_only or "device_placement" in mode:
+                check_device_placement(mode, name)
         if old.get("device_placement") != new.get("device_placement"):
             raise ValueError(f"{name} has different device_placement")
         if compare_model:
@@ -148,7 +187,7 @@ def main():
     parser.add_argument(
         "--compare-model",
         action="store_true",
-        help="vary only turbulence for the same binaries and grid",
+        help="inspect legacy model trials with --inspect-only",
     )
     parser.add_argument(
         "--inspect-only",

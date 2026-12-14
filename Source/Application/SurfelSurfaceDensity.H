@@ -17,9 +17,6 @@ struct SurfaceSamplingPlan {
 };
 struct LoadedCasePackage;
 
-// Read and validate the optional final Surfel surface output path.
-std::string ReadSurfelSurfaceDensityPath();
-
 // Final-state diagnostic. Reconstruct rho directly at each EB2 facet
 // vertex from nearby fluid-side cell densities and write VTK or XDMF.
 void WriteSurfelSurfaceDensity(LBM3D const& finest,

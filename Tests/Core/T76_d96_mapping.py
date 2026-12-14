@@ -109,6 +109,43 @@ def rank_totals(levels):
     return result
 
 
+def mapping_summary(rows, seconds):
+    """Keep profile counters separate from independent slowest-rank timing."""
+    if not rows or not seconds or any(not math.isfinite(s) or s <= 0 for s in seconds):
+        raise ValueError("A mapping needs rank counters and positive step times")
+    updates = [row["cell_updates"] for row in rows]
+    if not sum(updates):
+        raise ValueError("No cell updates")
+    # Parent and fine interface traffic have disjoint counters. Count sends
+    # once, excluding receives, rank-local copies and device staging.
+    payload = [
+        sum(
+            row[key]
+            for key in (
+                "send_bytes",
+                "interface_send_bytes",
+                "parent_send_bytes",
+                "sample_send_bytes",
+                "route_send_bytes",
+            )
+        )
+        for row in rows
+    ]
+    waiting = max(rows, key=lambda row: row["wait_recv_s"])
+    return {
+        "cell_updates_max_over_mean": max(updates) / statistics.mean(updates),
+        "idle_ranks": [row["rank"] for row in rows if not row["cell_updates"]],
+        "send_bytes_total": sum(payload),
+        "max_rank_send_bytes": max(payload),
+        "max_halo_recv_wait_s": waiting["wait_recv_s"],
+        "max_halo_recv_wait_rank": waiting["rank"],
+        "peak_rank_rss_kib": max(row["peak_rss_kib"] for row in rows),
+        "peak_rank_fab_bytes": max(row["peak_fab_bytes"] for row in rows),
+        "median_coarse_step_s": statistics.median(seconds),
+        "windows": len(seconds),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solver", type=Path)
@@ -124,6 +161,7 @@ def main():
         "profiles": {},
         "rank_totals": {},
         "seconds": {},
+        "summary": {},
     }
     modes = ["automatic", "weighted_sfc", "weighted_knapsack"]
 
@@ -202,6 +240,9 @@ def main():
         else:
             seconds = float(re.search(r"sec_per_step=([0-9.eE+-]+)", text)[1])
             report["seconds"].setdefault(mode, []).append(seconds)
+            report["summary"][mode] = mapping_summary(
+                report["rank_totals"][mode], report["seconds"][mode]
+            )
         print(name, report["weights"], report["seconds"], flush=True)
         (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 

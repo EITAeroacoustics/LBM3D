@@ -1,6 +1,5 @@
 #include "SurfelRunAdapter.H"
 #include "OutputMask.H"
-#include "SolverInput.H"
 #include "ScientificOutput.H"
 
 #include "SurfelSurfaceDensity.H"
@@ -18,7 +17,6 @@
 #include <AMReX.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
 #include <array>
@@ -49,33 +47,40 @@ void ReduceAndPrintIbmLoad(int step, double time_step,
 SurfelRunAdapter::SurfelRunAdapter(
     std::string directory, LoadedCasePackage const& package,
     std::vector<GridLayout> const& layouts,
-    std::vector<amrex::Geometry> const& geometries, OutputMask* mask)
+    std::vector<amrex::Geometry> const& geometries, OutputMask* mask,
+    SurfaceOptions const& options)
     : m_directory(std::move(directory)), m_package(package),
-      m_surface_density_path(ReadSurfelSurfaceDensityPath()), m_mask(mask) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_surface_density_path.empty() || package.has_surfels,
-      "lbm3d.surfel_density_path requires a Surfel case package.");
-  if (!package.has_surfels) {
+      m_surface_density_path(options.density_path), m_mask(mask),
+      m_load_interval(options.load_interval) {
+  if (options.check_only && !options.check_points && !options.feedback)
     return;
-  }
-  amrex::ParmParse("ibm").query("load_interval", m_load_interval);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_load_interval >= 0,
-                                   "ibm.load_interval must be nonnegative.");
   int const finest_level = static_cast<int>(layouts.size()) - 1;
   m_fluid_boxes_by_level.reserve(layouts.size());
   for (int level = 0; level <= finest_level; ++level) {
+    if (options.check_only && !options.check_points)
+      break;
     m_fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
         m_directory, package, level, layouts[level].mapping));
     if (mask)
       mask->AddLevel(level, geometries[level], layouts[level].boxes,
                      m_fluid_boxes_by_level.back());
   }
+  if (options.check_only && !options.feedback)
+    return;
   auto local_transport =
       ReadEbBlocks(m_directory, package, layouts.back().mapping);
+  if (options.feedback)
+    for (auto const& block : local_transport)
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          block.wall_sampling && block.wall_guard,
+          "wall.model=eb_spalding requires surface.eb_wall_sampling=1 "
+          "and surface.eb_wall_guard=1.");
+  if (options.check_only)
+    return;
   m_reflected = std::make_unique<ibm::ReflectedTransportCorrection>(
       std::move(local_transport), m_fluid_boxes_by_level.back(),
       layouts.back().boxes, layouts.back().mapping, geometries.back(),
-      m_load_interval == 1, EbSpaldingEnabled() ? package.eb_subdivisions : 0);
+      m_load_interval == 1, options.feedback ? package.eb_subdivisions : 0);
   auto const center = m_reflected->MomentCenter();
   amrex::Print() << std::setprecision(17)
                  << "LBM_IBM_MOMENT_CENTER x=" << center[0]
@@ -90,14 +95,6 @@ SurfelRunAdapter::~SurfelRunAdapter() = default;
 
 PopulationStepCorrection* SurfelRunAdapter::Correction() const {
   return m_reflected.get();
-}
-
-void SurfelRunAdapter::ValidateTimingRun(bool timing,
-                                         int timing_end_step) const {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !timing || m_load_interval == 0 || m_load_interval > timing_end_step,
-      "Pure-step timing requires ibm.load_interval=0 or greater than " +
-          std::to_string(timing_end_step) + ".");
 }
 
 void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {

@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Core"))
-from T76_d96_mapping import rank_totals  # noqa: E402
+from T76_d96_mapping import mapping_summary, rank_totals  # noqa: E402
 
 
 def level_row(rank, steps, cells):
@@ -49,6 +49,28 @@ class RankTotalsTest(unittest.TestCase):
         self.assertEqual(rows[0]["send_bytes"], 3200)
         self.assertEqual(rows[0]["peak_fab_bytes"], 200)
         self.assertEqual(rows[1]["cell_updates"], 50)
+
+    def test_payload_and_timing_use_different_windows(self):
+        row = level_row(0, 50, 8)
+        row.update(
+            send_bytes=1,
+            parent_send_bytes=2,
+            interface_send_bytes=4,
+            sample_send_bytes=8,
+            route_send_bytes=16,
+        )
+        other = level_row(1, 50, 0)
+        other.update(wait_recv_s=3)
+        rows = rank_totals([{"rows": [row, other]}])
+        result = mapping_summary(rows, [0.1, 2, 0.2])
+        self.assertEqual(result["send_bytes_total"], 31)
+        self.assertEqual(result["idle_ranks"], [1])
+        self.assertEqual(result["cell_updates_max_over_mean"], 2)
+        self.assertEqual(result["max_halo_recv_wait_rank"], 1)
+        self.assertEqual(result["median_coarse_step_s"], 0.2)
+        for invalid in ([], [float("nan")], [0]):
+            with self.assertRaises(ValueError):
+                mapping_summary(rows, invalid)
 
     def test_mixed_rank_rows(self):
         with self.assertRaisesRegex(ValueError, "rank order"):

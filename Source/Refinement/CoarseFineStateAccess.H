@@ -31,6 +31,12 @@ public:
             solver.m_cy_device.data(), solver.m_cz_device.data(),
             solver.m_opposite};
   }
+  static bool HasExtrapolation(LBM3D const& solver) {
+    for (int face = 0; face < 6; ++face)
+      if (IsExtrapolated(solver.m_boundary.Face(face)))
+        return true;
+    return false;
+  }
   static void RefreshHaloAfterEvenStep(LBM3D& solver) {
     solver.FillHaloAfterEvenStep();
   }

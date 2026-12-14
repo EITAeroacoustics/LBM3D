@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
@@ -15,6 +16,33 @@ namespace lbm3d::input {
 namespace {
 
 namespace fs = std::filesystem;
+
+// Installed packages already carry a SHA256SUMS manifest. Record its
+// declaration for traceability. Verifying the bundle remains a deployment step.
+std::string ProgramRecord() {
+  std::error_code error;
+  auto binary = fs::read_symlink("/proc/self/exe", error);
+  if (error)
+    return {};
+  std::string result = "# program=" + binary.string();
+  auto root = binary.parent_path().parent_path();
+  if (root.filename() == "verification")
+    root = root.parent_path();
+  auto const file = root / "SHA256SUMS";
+  if (binary.parent_path().filename() == "bin" &&
+      fs::is_regular_file(file, error)) {
+    auto const entry = "  ./" + binary.lexically_relative(root).string();
+    std::ifstream manifest(file);
+    for (std::string line; std::getline(manifest, line);) {
+      if (line.size() == 64 + entry.size() && line.ends_with(entry) &&
+          line.find_first_not_of("0123456789abcdef") == 64) {
+        result += " manifest_sha256=" + line.substr(0, 64);
+        break;
+      }
+    }
+  }
+  return result + "\n";
+}
 
 void CheckOutputPaths(std::string const& path, Settings const& parameters) {
   auto const directory =
@@ -105,6 +133,7 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
     header << "# LBM3D " << LBM_VERSION << " stage=" << label
            << " ranks=" << amrex::ParallelDescriptor::NProcs()
            << " input=" << path << " cwd=" << fs::current_path() << '\n'
+           << (config.parameters.count("lbm3d.timing") ? "" : ProgramRecord())
            << config.summary;
     // T16 retains its replay inputs and captures stdout. Keep the timed
     // run directory free of files other than the launcher log.

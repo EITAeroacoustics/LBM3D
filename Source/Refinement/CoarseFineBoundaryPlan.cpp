@@ -3,6 +3,7 @@
 
 #include <Distribution.H>
 #include <LBM3D.H>
+#include <OddBoundaryLinks.H>
 
 #include <AMReX_BaseFab.H>
 #include <AMReX_BoxIterator.H>
@@ -133,6 +134,32 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
 #if LBM_ENABLE_TEST_HOOKS
   double const start = amrex::second();
 #endif
+  if (Access::HasExtrapolation(coarse)) {
+    auto const& geom = coarse.DomainGeometry();
+    Box sources = geom.Domain();
+    for (int d = 0; d < 3; ++d)
+      if (geom.isPeriodic(d))
+        sources.grow(d, 1);
+    auto& state = Access::State(coarse);
+    std::vector<detail::BoundarySlot> slots;
+    for (MFIter mfi(state, false); mfi.isValid(); ++mfi) {
+      int const local = state.localindex(mfi.index());
+      detail::VisitOddBoundaryLinks(
+          mfi.validbox(), geom, [&](Box const& region, int slot) {
+            Box const reachable = region & sources;
+            for (BoxIterator cell(reachable); cell.ok(); ++cell) {
+              auto const& x = cell();
+              slots.push_back({local, x[0], x[1], x[2], slot});
+            }
+          });
+    }
+    if (!slots.empty()) {
+      m_boundary_slots.resize(slots.size());
+      m_boundary_values.resize(slots.size());
+      Gpu::copy(Gpu::hostToDevice, slots.begin(), slots.end(),
+                m_boundary_slots.begin());
+    }
+  }
   // Include internal holes as well as the outer interface. AMReX simplifies
   // the union, so bound the resulting slabs by the parent-scale patch size.
   BoxArray shell_boxes(amrex::GetBndryCells(coarse_covered, 1));

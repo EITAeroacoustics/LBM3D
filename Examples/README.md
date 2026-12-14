@@ -66,6 +66,8 @@ probe.centerline.output_file = centerline-nu003.csv
 
 在原工作目录运行 `mpiexec -n 1 lbm3d --config run-nu003.inputs`。省略 `restart.path` 时从案例包的第 0 步开始。若改入口速度，请同时更换两份配置中的包目录，重新前处理。
 
+配置预检会显示每个进程所需 AA 存储量中的最大值。如需逐层查看分区与内存，可在前处理或求解输入中设置 `log.resource_usage = 1`，见[资源统计](InputNames.md#资源统计前处理和求解均可选)。普通运行的生效配置记录会列出程序路径。通过 Linux 安装包启动时，若能找到对应的 `SHA256SUMS` 条目，`manifest_sha256` 记录清单声明的程序摘要。解包后仍须在安装包根目录执行 `sha256sum -c SHA256SUMS`。
+
 ## 从第 100 步续算
 
 使用新的 UniformFlow 副本。首次运行前在 `run.inputs` 中增加 `checkpoint.prefix = state`，按上面的首次运行步骤完成 100 步。保留案例包和整个 `state_100` 目录，在同一工作目录执行以下命令。
@@ -93,7 +95,7 @@ mpiexec -n 1 lbm3d --config restart.inputs
 
 单层均匀流如需独立面值，请参考 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。把 `boundary.x/y/z` 分成六个 `.type`，移除公共 `boundary.reference_density`，为每个入口单独填写速度、每个出口单独填写密度，为远场填写两者。可以仅将 `x_min` 设为远场并保留 `x_max` 密度出口。
 
-逐面状态使用 V19，固定 EB2 几何使用 V20。使用配套版本的前处理器与求解器。试制 V18 请重新生成案例包，禁止手动改写 Header 或 Complete。已有按轴输入和共用参考状态的适用范围见参数表。
+本版统一要求 V21 算例包清单。使用配套的前处理器重新生成旧包，再执行求解预检。复制和归档时保留整个包，含 `Manifest`、`Header`、`Complete` 及所有子目录。逐面状态和固定 EB2 的 Header 布局仍分别为 V19 和 V20。固定 STL 的[非轴向入口示例](InputNames.md#共用参考状态与固定几何)支持独立给定初始场和来流。
 
 ## 从旧版单组探针迁移
 

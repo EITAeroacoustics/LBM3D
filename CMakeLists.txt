@@ -70,6 +70,7 @@ else ()
 endif ()
 set(lbm3d_caseio_headers
     Source/Case/CaseData.H
+    Source/Model/NumericalModel.H
     Source/Model/D3Q19.H
     Source/Model/BodyForce.H
     Source/Model/BoundaryConditions.H
@@ -185,8 +186,7 @@ add_executable(lbm3d
     Source/Application/run.cpp
     Source/Application/CaseMapping.cpp
     Source/Application/Checkpoint.cpp
-    Source/Application/RunSinglePackage.cpp
-    Source/Application/RunRefinedPackage.cpp
+    Source/Application/RunPlan.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/RunDiagnosticsInput.cpp

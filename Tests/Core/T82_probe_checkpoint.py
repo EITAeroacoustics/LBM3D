@@ -115,6 +115,38 @@ def main():
             for check in (True, False):
                 run(text, 2, check, error)
         assert not list(work.glob("bad*.csv*"))
+        # A future checkpoint directory must not claim a diagnostic filename.
+        (work / "results").mkdir()
+        (work / "alias").symlink_to("results", target_is_directory=True)
+
+        def jobs(output, options="", base=BASE):
+            return (
+                base
+                + GROUPS.format(name="reserved")
+                .replace("points.csv", "valid.csv")
+                .replace("reserved-fast.csv", output)
+                + "checkpoint.prefix = results/save\n"
+                + options
+            )
+
+        for target, options, base in [
+            ("alias/save_5", "", BASE),
+            ("results/save_4", "checkpoint.interval = 2\n", BASE),
+            ("results/save_0", "", BASE.replace("steps = 5", "steps = 0")),
+            ("results/save_1", "run.wall_time_limit_seconds = 1\n", BASE),
+            ("results/save_4", "run.wall_time_limit_seconds = 1\n", BASE),
+        ]:
+            for check in (True, False):
+                run(
+                    jobs(target, options, base),
+                    2,
+                    check,
+                    "checkpoint.prefix conflicts with probe.fast.output_file",
+                )
+            assert not list((work / "results").iterdir())
+            assert not list(work.glob("reserved*"))
+        for target in ("results/save_05", "results/save_2", "results/save_7", "save_5"):
+            run(jobs(target), check=True)
         # Derive a cut-cell center from the independently written field.
         run(BASE + "volume.output_file = cells.xdmf\n")
         with h5py.File(work / "cells.h5") as volume:
@@ -148,6 +180,20 @@ def main():
         )
         checkpoint = work / "state_2"
         assert (checkpoint / "Complete").is_file()
+        for check in (True, False):
+            run(
+                jobs(
+                    "results/save_3",
+                    "restart.path = state_2\nrun.wall_time_limit_seconds = 1\n",
+                ),
+                2,
+                check,
+                "checkpoint.prefix conflicts with probe.fast.output_file",
+            )
+        run(
+            jobs("results/save_2", "restart.path = state_2\ncheckpoint.interval = 2\n"),
+            check=True,
+        )
         index = (checkpoint / "ProbeSegments").read_text().splitlines()
         assert index[0].startswith("LBM3D_PROBES_V1 ")
         run(BASE + GROUPS.format(name="next") + "restart.path = state_2\n", 4)

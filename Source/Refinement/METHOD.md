@@ -204,6 +204,14 @@ shell. For shifted AA storage, intersect the shell with parent boxes translated
 by e_q. Send each result to the owner of T-e_q and write its opposite slot
 directly. Refresh the parent halo after all writes.
 
+For an odd completed parent step, an inlet or outlet can own an extrapolated
+population in the ghost of the receiving FAB. The valid source slot across a
+tangential block boundary still contains the streamed value. Preserve the
+off-box physical boundary links that this second forward exchange can reach,
+then restore them after it finishes. Reconstructing the boundary again would
+use a potentially restricted donor. Checkpoints use the same off-box link
+traversal. This local operation sends no additional messages.
+
 For a shell box B, snapshot storage component s only inside the bounding
 box of B and B+e_s grown by one. For physical direction q, interpolation
 and restriction use coarse indices offset by either zero or -e_q per axis.

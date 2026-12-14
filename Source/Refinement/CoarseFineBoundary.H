@@ -16,6 +16,9 @@ namespace lbm3d {
 class LBM3D;
 
 namespace detail {
+struct BoundarySlot {
+  int local_box, i, j, k, component;
+};
 struct RestrictionCell {
   int local_box, i, j, k;
 };
@@ -72,6 +75,9 @@ private:
   DistributionFab m_restrict_shell_values;
   // One address per local shell cell, shared by all 19 directions.
   amrex::Gpu::DeviceVector<detail::RestrictionCell> m_restriction_cells;
+  // Only off-FAB physical links that a second forward Halo could overwrite.
+  amrex::Gpu::DeviceVector<detail::BoundarySlot> m_boundary_slots;
+  amrex::Gpu::DeviceVector<Population> m_boundary_values;
   int m_coarse_step_before = -1;
   bool m_coarse_state_after_even_step = false;
   bool m_coarse_snapshot_saved = false;

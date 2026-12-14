@@ -1,6 +1,7 @@
 #include "BlockArchive.H"
 #include "CasePackage.H"
 #include "CasePackagePrivate.H"
+#include "PackageManifest.H"
 #include "MemoryInputBuffer.H"
 #include "SurfelPackage.H"
 
@@ -296,6 +297,23 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
                                    "Case package Header has extra records.");
 
+  // Complete closes the layout. V21 additionally binds the whole package.
+  // Do not silently fall back to an unsealed format if Manifest is lost.
+  int verified = 0;
+  if (ParallelDescriptor::IOProcessor()) {
+    auto const expected = PackageManifest(
+        directory, version, LevelCount(package), package.has_surfels,
+        !package.sponge_layout.boxes.empty());
+    std::ifstream manifest(directory + "/Manifest", std::ios::binary);
+    std::string data(expected.size(), '\0');
+    manifest.read(data.data(), data.size());
+    verified = manifest && data == expected && manifest.peek() == EOF;
+  }
+  ParallelDescriptor::Bcast(&verified, 1,
+                            ParallelDescriptor::IOProcessorNumber());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      verified, "Missing or inconsistent V21 Manifest (Header, algorithm or "
+                "archive Identity). Regenerate the case package.");
   return package;
 }
 

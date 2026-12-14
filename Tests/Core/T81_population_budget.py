@@ -19,7 +19,29 @@ def main():
     writer = args.preprocess.resolve(strict=True)
     wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 
-    def check(folder, ranks, mode, expected, rejected_level):
+    def run(folder, ranks, flag):
+        return subprocess.run(
+            [
+                "mpirun",
+                "--bind-to",
+                "none",
+                "-np",
+                str(ranks),
+                "python3",
+                str(wrapper),
+                str(solver),
+                flag,
+                "budget.inputs",
+            ],
+            cwd=folder,
+            env=dict(os.environ, LBM_GPU_MAP="0,1,2,3"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=120,
+        )
+
+    def check(folder, ranks, mode, expected, rejected_level, macro_bytes):
         # Both grids have equal-size blocks, evenly divisible by ranks.
         limit = (expected + 2**20 - 1) // 2**20
         for allowed in (False, True):
@@ -27,31 +49,24 @@ def main():
             (folder / "budget.inputs").write_text(
                 "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
                 f"run.max_steps = 1\nrun.mapping = {mode}\n"
-                f"run.population_budget_mib = {budget}\n"
+                f"run.population_budget_mib = {budget}\nlog.resource_usage = 1\n"
             )
             for flag in ("--check-config", "--config"):
-                result = subprocess.run(
-                    [
-                        "mpirun",
-                        "--bind-to",
-                        "none",
-                        "-np",
-                        str(ranks),
-                        "python3",
-                        str(wrapper),
-                        str(solver),
-                        flag,
-                        "budget.inputs",
-                    ],
-                    cwd=folder,
-                    env=dict(os.environ, LBM_GPU_MAP="0,1,2,3"),
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    timeout=120,
-                )
+                result = run(folder, ranks, flag)
                 log = result.stdout
                 if allowed:
+                    assert f"initial_macro_host_bytes={macro_bytes} " in log, log
+                    for rank in range(ranks):
+                        assert (
+                            f"LBM_LAYOUT level={rejected_level} rank={rank} " in log
+                        ), log
+                        for stage in ("initialize", "run", "finalize_outputs"):
+                            line = f"LBM_RESOURCE phase={stage} rank={rank} "
+                            assert (line in log) == (flag == "--config"), log
+                    if flag == "--config":
+                        assert "peak_rss_kib=" in log and "device_used_bytes=" in log, (
+                            log
+                        )
                     marker = (
                         "CONFIG_OK solve"
                         if flag == "--check-config"
@@ -73,6 +88,47 @@ def main():
                     raise AssertionError(log)
         print(folder.name, ranks, mode, expected, "bytes passed", flush=True)
 
+    def check_sponge_layout(folder):
+        # Allocating L0 sponge FABs before assigning finer levels can alter
+        # AMReX's memory-based rank ordering. Compare the two entry points
+        # without prescribing any particular rank or box ordering.
+        path = folder / "preprocess.inputs"
+        path.write_text(
+            "".join(
+                line
+                for line in path.read_text().splitlines(keepends=True)
+                if not line.startswith("sponge.") or line.startswith("sponge.x_min.")
+            )
+        )
+        subprocess.run(
+            [str(writer), "--config", path.name], cwd=folder, check=True, timeout=120
+        )
+        (folder / "budget.inputs").write_text(
+            "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
+            "run.max_steps = 1\nlog.resource_usage = 1\n"
+        )
+        ranks = 2
+        levels = 4
+        for flag in ("--check-config", "--config"):
+            result = run(folder, ranks, flag)
+            log = result.stdout
+            assert result.returncode == 0, log
+            layouts = sorted(
+                line for line in log.splitlines() if line.startswith("LBM_LAYOUT ")
+            )
+            storage = [
+                line for line in log.splitlines() if line.startswith("# storage ")
+            ]
+            assert len(layouts) == levels * ranks and len(storage) == 1, log
+            if flag == "--check-config":
+                assert "CONFIG_OK solve" in log and "LBM_RUN_REFINED" not in log, log
+                planned = (layouts, storage)
+            else:
+                assert "sponge_mode=precomputed" in log, log
+                assert "CASE PACKAGE completed step=1 " in log, log
+                assert planned == (layouts, storage), (planned, layouts, storage)
+        print("PASS asymmetric L0 sponge and four-level preflight layout", flush=True)
+
     with tempfile.TemporaryDirectory() as tmp:
         # UniformFlow uses 16 blocks of 32³. Both RefinedTGV levels use 8
         # blocks of 16³. Count the separate ghost layer of every FAB.
@@ -92,7 +148,12 @@ def main():
                 timeout=120,
             )
             expected = (16 // ranks) * (width + 2) ** 3 * 19 * 4
-            check(folder, ranks, mode, expected, levels - 1)
+            macro_bytes = (16 // levels // ranks) * width**3 * 4 * 8
+            check(folder, ranks, mode, expected, levels - 1, macro_bytes)
+
+        sphere = Path(tmp) / "RefinedSphere3D"
+        shutil.copytree(ROOT / "Examples/RefinedSphere3D", sphere)
+        check_sponge_layout(sphere)
 
 
 if __name__ == "__main__":

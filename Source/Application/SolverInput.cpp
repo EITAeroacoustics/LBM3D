@@ -8,13 +8,7 @@
 
 namespace lbm3d {
 
-bool EbSpaldingEnabled() {
-  std::string model;
-  amrex::ParmParse("wall").query("model", model);
-  return model == "eb_spalding";
-}
-
-SolverParameters ReadSolverParameters() {
+SolverInput ReadSolverInput() {
   amrex::Real nu;
   amrex::ParmParse("physics").get("nu", nu);
   SolverParameters parameters{nu};
@@ -73,7 +67,9 @@ SolverParameters ReadSolverParameters() {
   amrex::ParmParse lbm_pp("lbm3d");
   lbm_pp.query("wall_time_limit_s", parameters.wall_time_limit_s);
   lbm_pp.query("progress_interval", parameters.progress_interval);
-  return parameters;
+  return {parameters, wall == "eb_spalding" ? WallModel::EbSpalding
+                      : wall == "spalding"  ? WallModel::Spalding
+                                            : WallModel::Resolved};
 }
 
 } // namespace lbm3d

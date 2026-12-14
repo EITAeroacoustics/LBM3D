@@ -51,21 +51,29 @@ std::filesystem::path DiagnosticPath(std::string const& path) {
 
 } // namespace
 
-void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
+std::string RunDiagnostics::OutputKey(std::string const& path) const {
+  for (auto const& group : m_config.probe_groups)
+    if (group.output == path)
+      return group.legacy_output ? "lbm3d.probe_series_output"
+                                 : "probe." + group.name + ".output_file";
+  return "diagnostic output";
+}
+
+DiagnosticsConfig::DiagnosticsConfig(amrex::Geometry const& output_geometry) {
   amrex::ParmParse lbm_pp("lbm3d");
-  lbm_pp.query("volume_path", m_volume_path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_volume_path.empty() ||
-                                       IsScientificOutput(m_volume_path),
+  lbm_pp.query("volume_path", volume_path);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(volume_path.empty() ||
+                                       IsScientificOutput(volume_path),
                                    "lbm3d.volume_path requires .xdmf or .h5");
-  lbm_pp.query("metrics_interval", m_metrics_interval);
-  lbm_pp.query("field_summary", m_field_summary);
-  lbm_pp.query("timing", m_timing);
-  lbm_pp.query("mpi_profile", m_mpi_profile);
+  lbm_pp.query("metrics_interval", metrics_interval);
+  lbm_pp.query("field_summary", field_summary);
+  lbm_pp.query("timing", timing);
+  lbm_pp.query("mpi_profile", mpi_profile);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_mpi_profile || m_timing, "lbm3d.mpi_profile requires lbm3d.timing=1.");
-  for (std::size_t plane = 0; plane < m_sample_planes.size(); ++plane) {
+      !mpi_profile || timing, "lbm3d.mpi_profile requires lbm3d.timing=1.");
+  for (std::size_t plane = 0; plane < sample_planes.size(); ++plane) {
     std::string const name = plane == 0 ? "sample_plane" : "sample_plane2";
-    auto& request = m_sample_planes[plane];
+    auto& request = sample_planes[plane];
     lbm_pp.query(name + "_path", request.path);
     lbm_pp.query(name + "_axis", request.axis);
     lbm_pp.query(name + "_index", request.index);
@@ -89,8 +97,8 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
           "lbm3d." + name + "_index lies outside the domain.");
     }
   }
-  lbm_pp.query("sample_points_input", m_sample_points_input);
-  lbm_pp.query("sample_points_output", m_sample_points_output);
+  lbm_pp.query("sample_points_input", sample_points_input);
+  lbm_pp.query("sample_points_output", sample_points_output);
   std::string legacy_input;
   std::string legacy_output;
   int legacy_interval = 1;
@@ -100,9 +108,9 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
   amrex::Vector<std::string> group_names;
   lbm_pp.queryarr("probe_groups", group_names);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_metrics_interval >= 0, "lbm3d.metrics_interval must be nonnegative.");
+      metrics_interval >= 0, "lbm3d.metrics_interval must be nonnegative.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_sample_points_input.empty() == m_sample_points_output.empty(),
+      sample_points_input.empty() == sample_points_output.empty(),
       "lbm3d.sample_points_input and sample_points_output must be set "
       "together.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -115,12 +123,12 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
       group_names.empty() || legacy_input.empty(),
       "lbm3d.probe_groups cannot be combined with probe_series_input.");
   if (!legacy_input.empty()) {
-    m_probe_groups.push_back({legacy_input,
-                              legacy_output,
-                              {"rho", "ux", "uy", "uz"},
-                              legacy_interval,
-                              true,
-                              "legacy"});
+    probe_groups.push_back({legacy_input,
+                            legacy_output,
+                            {"rho", "ux", "uy", "uz"},
+                            legacy_interval,
+                            true,
+                            "legacy"});
   }
   for (auto const& name : group_names) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -151,7 +159,7 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
           "Probe group " + name +
               " has an unknown or duplicate field: " + field);
     }
-    m_probe_groups.push_back(std::move(group));
+    probe_groups.push_back(std::move(group));
   }
   for (std::size_t i = 0; i < group_names.size(); ++i) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -159,38 +167,43 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
         "Duplicate probe group name: " + group_names[i]);
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_timing || m_metrics_interval == 0,
+      !timing || metrics_interval == 0,
       "Pure-step lbm3d.timing requires lbm3d.metrics_interval=0.");
 #if !LBM_ENABLE_TEST_HOOKS
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_timing && std::getenv("LBM_FIELD_FIFO") == nullptr,
+      !timing && std::getenv("LBM_FIELD_FIFO") == nullptr,
       "Benchmark timing and LBM_FIELD_FIFO require LBM_ENABLE_TEST_HOOKS.");
 #endif
-  std::string surface;
-  lbm_pp.query("surfel_density_path", surface);
-  m_needs_mask = HasProbes() || !m_sample_points_input.empty() ||
-                 !surface.empty() || !m_volume_path.empty();
-  for (auto const& plane : m_sample_planes)
-    m_needs_mask |= IsScientificOutput(plane.path);
-  if (lbm_pp.query("series_interval_steps", m_series_interval)) {
-    bool has_fields = IsScientificOutput(surface) || !m_volume_path.empty();
-    for (auto const& plane : m_sample_planes)
+  lbm_pp.query("surfel_density_path", surface_path);
+  auto const& surface = surface_path;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      surface.empty() || IsScientificOutput(surface) ||
+          std::filesystem::path(surface).extension() == ".pvtp",
+      "lbm3d.surfel_density_path must end in .pvtp, .xdmf or .h5.");
+  needs_mask = !probe_groups.empty() || !sample_points_input.empty() ||
+               !surface.empty() || !volume_path.empty();
+  for (auto const& plane : sample_planes)
+    needs_mask |= IsScientificOutput(plane.path);
+  if (lbm_pp.query("series_interval_steps", series_interval)) {
+    bool has_fields = IsScientificOutput(surface) || !volume_path.empty();
+    for (auto const& plane : sample_planes)
       has_fields |= IsScientificOutput(plane.path);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        m_series_interval > 0 && has_fields && !m_timing,
+        series_interval > 0 && has_fields && !timing,
         "lbm3d.series_interval_steps requires a positive interval, an XDMF "
         "field and timing disabled.");
   }
   if (amrex::ParallelDescriptor::IOProcessor()) {
-    std::vector<std::string> input_paths{m_sample_points_input};
-    std::vector<std::string> output_paths{m_sample_points_output};
-    if (!m_volume_path.empty())
-      AddScientificPaths(m_volume_path, output_paths);
+    std::vector<std::string> input_paths{sample_points_input};
+
+    output_paths.push_back(sample_points_output);
+    if (!volume_path.empty())
+      AddScientificPaths(volume_path, output_paths);
     if (IsScientificOutput(surface))
       AddScientificPaths(surface, output_paths);
     else if (!surface.empty())
       output_paths.push_back(surface);
-    for (auto const& plane : m_sample_planes) {
+    for (auto const& plane : sample_planes) {
       if (IsScientificOutput(plane.path)) {
         AddScientificPaths(plane.path, output_paths);
         continue;
@@ -206,7 +219,7 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
                   .string());
       }
     }
-    for (auto const& group : m_probe_groups) {
+    for (auto const& group : probe_groups) {
       input_paths.push_back(group.input);
       output_paths.push_back(group.output);
       output_paths.push_back(ProbeSeries::PartialOutputPath(group.output));
@@ -231,14 +244,14 @@ void RunDiagnostics::LoadInput(amrex::Geometry const& output_geometry) {
       }
     }
   }
-  if (!m_sample_points_input.empty()) {
-    ValidateSamplePointsInput(m_sample_points_input, output_geometry);
+  if (!sample_points_input.empty()) {
+    ValidateSamplePointsInput(sample_points_input, output_geometry);
   }
 }
 
 void RunDiagnostics::ValidateTimingRun(
     SolverParameters const& parameters) const {
-  if (!m_timing) {
+  if (!m_config.timing) {
     return;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -255,10 +268,10 @@ void RunDiagnostics::ValidateTimingRun(
 
 void RunDiagnostics::ValidateRefinedOptions() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_field_summary && std::getenv("LBM_FIELD_FIFO") == nullptr,
+      !m_config.field_summary && std::getenv("LBM_FIELD_FIFO") == nullptr,
       "Refined runs do not support field summaries or FIFO field streams.");
-  for (std::size_t plane = 0; plane < m_sample_planes.size(); ++plane) {
-    auto const& request = m_sample_planes[plane];
+  for (std::size_t plane = 0; plane < m_config.sample_planes.size(); ++plane) {
+    auto const& request = m_config.sample_planes[plane];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         request.path.empty() || request.has_position,
         std::string("Refined sample planes require lbm3d.") +

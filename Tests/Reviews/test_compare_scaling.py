@@ -166,7 +166,16 @@ class ScalingComparisonTest(unittest.TestCase):
             resource_isolation="exclusive",
             isolation_evidence="test allocation",
             performance_eligible=True,
+            turbulence_model="laminar",
+            wall_model="resolved",
+            mpirun="mpirun",
+            rank_options={},
         )
+        for mode in self.old["modes"].values():
+            mode["device_placement"] = {
+                str(n): [{"host": "node0", "uuid": f"{i + 1:032x}"} for i in range(n)]
+                for n in (1, 2, 4)
+            }
         self.new = copy.deepcopy(self.old)
 
     def test_isolation_is_independent_of_completed_windows(self):
@@ -190,7 +199,7 @@ class ScalingComparisonTest(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "exclusive resources"):
                 compare(candidate, self.old)
-            rows = compare(candidate, self.old, inspect_only=True)
+            rows = compare(candidate, candidate, inspect_only=True)
             self.assertEqual(len(rows), 6)
             self.assertTrue(all(row["performance_eligible"] is False for row in rows))
         with self.assertRaisesRegex(ValueError, "10\\+50"):
@@ -308,34 +317,40 @@ class ScalingComparisonTest(unittest.TestCase):
                 self.assertAlmostEqual(row["after_excess_ms"], expected)
 
     def test_model_only(self):
-        for report in (self.old, self.new):
+        old = copy.deepcopy(self.archived)
+        new = copy.deepcopy(self.archived)
+        for report in (old, new):
             for mode in report["modes"].values():
                 mode["common_run_sha256"] = dict.fromkeys(("1", "2", "4"), "run")
                 mode["input_sha256"] = {
                     key: {"preprocess.inputs": "pre", "run.inputs": "model"}
                     for key in ("1", "2", "4")
                 }
-        self.new["smagorinsky_cs"] = 0.1
+        new["smagorinsky_cs"] = 0.1
         with self.assertRaisesRegex(ValueError, "different turbulence"):
-            compare(self.old, self.new)
-        rows = compare(self.old, self.new, compare_model=True)
+            compare(old, new, inspect_only=True)
+        with self.assertRaisesRegex(ValueError, "inspect-only"):
+            compare(self.old, self.new, compare_model=True)
+        rows = compare(old, new, compare_model=True, inspect_only=True)
         self.assertEqual(rows[0]["after_cs"], 0.1)
+        self.assertTrue(all(row["performance_eligible"] is False for row in rows))
         for key in ("solver_sha256", "preprocess_sha256", "mpi_options"):
             with self.assertRaises(ValueError):
                 compare(
-                    self.old, dict(self.new, **{key: "changed"}), compare_model=True
+                    old,
+                    dict(new, **{key: "changed"}),
+                    compare_model=True,
+                    inspect_only=True,
                 )
-        mode = self.new["modes"]["weak"]
+        mode = new["modes"]["weak"]
         mode["input_sha256"]["1"]["preprocess.inputs"] = "changed"
         with self.assertRaisesRegex(ValueError, "preprocessor inputs"):
-            compare(self.old, self.new, compare_model=True)
+            compare(old, new, compare_model=True, inspect_only=True)
         mode["common_run_sha256"]["4"] = "changed"
         with self.assertRaisesRegex(ValueError, "common run"):
-            compare(self.old, self.new, compare_model=True)
+            compare(old, new, compare_model=True, inspect_only=True)
 
     def test_modern_model_pair_is_mandatory(self):
-        for report in (self.old, self.new):
-            report.update(turbulence_model="laminar", wall_model="resolved")
         self.assertEqual(len(compare(self.old, self.new)), 6)
         for key, value in (
             ("wall_model", "spalding"),
@@ -351,18 +366,80 @@ class ScalingComparisonTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, key):
                 compare(self.old, changed)
         with self.assertRaisesRegex(ValueError, "legacy"):
-            compare(self.old, dict(self.new, smagorinsky_cs=0.1), compare_model=True)
+            compare(
+                self.old,
+                dict(self.new, smagorinsky_cs=0.1),
+                compare_model=True,
+                inspect_only=True,
+            )
+
+    def test_archived_models_require_diagnostic_replay(self):
+        legacy = dict(
+            self.archived,
+            resource_isolation="exclusive",
+            isolation_evidence="synthetic",
+            performance_eligible=True,
+        )
+        with self.assertRaisesRegex(ValueError, "turbulence_model"):
+            compare(legacy, legacy)
+        rows = compare(legacy, legacy, inspect_only=True)
+        self.assertTrue(all(row["performance_eligible"] is False for row in rows))
+        for key, bad in (
+            ("wall_model", "spalding"),
+            ("turbulence_model", "smagorinsky"),
+        ):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                compare(self.old, dict(self.new, **{key: bad}), inspect_only=True)
 
     def test_launcher_and_actual_binding_must_match(self):
-        self.new["rank_options"] = {"4": "--bind-to core"}
-        with self.assertRaisesRegex(ValueError, "rank_options"):
+        for field, value in (
+            ("rank_options", {"4": "--bind-to core"}),
+            ("mpirun", "srun"),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                compare(self.old, dict(self.new, **{field: value}))
+        for field in ("mpirun", "rank_options"):
+            missing = dict(self.old)
+            del missing[field]
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                compare(missing, missing)
+        self.new["modes"]["weak"]["device_placement"]["4"].reverse()
+        with self.assertRaisesRegex(ValueError, "different device_placement"):
             compare(self.old, self.new)
-        del self.new["rank_options"]
-        self.new["modes"]["weak"]["device_placement"] = {
-            "1": [{"host": "a", "uuid": "b" * 32}]
-        }
+
+    def test_identical_invalid_device_tables_are_rejected(self):
+        mode = self.new["modes"]["weak"]
+        devices = mode.pop("device_placement")
         with self.assertRaisesRegex(ValueError, "device_placement"):
-            compare(self.old, self.new)
+            compare(self.new, self.new)
+        first, second = devices["2"]
+        for bad in (
+            None,
+            {},
+            {"2": [first, second]},
+            dict(devices, **{"2": [first]}),
+            dict(devices, **{"2": [first, first]}),
+        ):
+            mode["device_placement"] = bad
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "device_placement"),
+            ):
+                compare(self.new, self.new)
+        mode["device_placement"] = devices
+        for bad in (
+            None,
+            {},
+            dict(first, host=" "),
+            dict(first, uuid=0),
+            dict(first, uuid="x" * 32),
+        ):
+            devices["2"][0] = bad
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(ValueError, "device_placement"),
+            ):
+                compare(self.new, self.new)
 
     def test_mpi_only(self):
         with self.assertRaisesRegex(ValueError, "different mpi_options"):

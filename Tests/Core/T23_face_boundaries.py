@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from T19_mixed_boundary_package import BOX, CX, WEIGHTS, check_uniform, run
+from T19_mixed_boundary_package import BOX, CX, CY, CZ, WEIGHTS, check_uniform, run
 
 FACES = ("x_min", "x_max", "y_min", "y_max", "z_min", "z_max")
 FAR = "far_field"
@@ -88,10 +88,12 @@ def check_inlet(package, storage, prescribed):
                 + weight / 36
                 for q, weight in enumerate(WEIGHTS)
             ]
-            ux = sum(
-                value * direction for value, direction in zip(populations, CX)
-            ) / sum(populations)
-            assert abs(ux - prescribed) < 1.0e-6, ux
+            for axis, expected in zip((CX, CY, CZ), prescribed, strict=True):
+                speed = sum(
+                    value * direction
+                    for value, direction in zip(populations, axis, strict=True)
+                ) / sum(populations)
+                assert abs(speed - expected) < 1.0e-6, (speed, expected)
             return
         offset += 4 * 19 * count
     raise AssertionError("Missing inlet point")
@@ -107,7 +109,11 @@ def main():
     flow = (0.02, 0.0, 0.0)
     reverse = (0.0, -0.01, 0.0)
     vertical = (0.0, 0.0, 0.01)
+    oblique = (0.02, -0.007, 0.004)
+    channel = (INLET, OUTLET, PERIODIC, PERIODIC, PERIODIC, PERIODIC)
     for name, types, initial, velocity in (
+        ("oblique", channel, REST, oblique),
+        ("oblique_uniform", channel, oblique, oblique),
         ("six_far", (FAR,) * 6, flow, flow),
         ("independent", (FAR,) * 6, REST, REST),
         ("slip", (FAR, OUTLET, SLIP, "symmetry", PERIODIC, PERIODIC), flow, flow),
@@ -166,7 +172,7 @@ def main():
                         elif initial == velocity:
                             check_uniform(package, captured, steps, velocity)
                         elif steps % 2 == 0:
-                            check_inlet(package, captured, velocity[0])
+                            check_inlet(package, captured, velocity)
             print(f"FACE_PASS {name}", flush=True)
 
 

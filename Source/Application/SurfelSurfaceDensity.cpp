@@ -19,7 +19,6 @@
 #include <AMReX_Math.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
 #include <mpi.h>
@@ -37,16 +36,6 @@
 #include <vector>
 
 namespace lbm3d {
-
-std::string ReadSurfelSurfaceDensityPath() {
-  std::string path;
-  amrex::ParmParse("lbm3d").query("surfel_density_path", path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      path.empty() || IsScientificOutput(path) ||
-          std::filesystem::path(path).extension() == ".pvtp",
-      "lbm3d.surfel_density_path must end in .pvtp, .xdmf or .h5.");
-  return path;
-}
 
 namespace {
 

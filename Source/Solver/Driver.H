@@ -25,9 +25,9 @@ public:
   // after_step runs after each completed step. Callbacks run on every rank
   // and must enter MPI collectives in the same order.
   // The optional correction must remain alive until Run returns.
-  void Run(std::function<void(LBM3D const&)> const& after_step = {},
-           PopulationStepCorrection* correction = nullptr,
-           std::function<void(LBM3D const&)> const& after_init = {});
+  char const* Run(std::function<void(LBM3D const&)> const& after_step = {},
+                  PopulationStepCorrection* correction = nullptr,
+                  std::function<void(LBM3D const&)> const& after_init = {});
   LBM3D const& Solver() const { return m_solver; }
 
 private:

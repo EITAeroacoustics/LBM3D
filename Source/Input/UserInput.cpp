@@ -409,6 +409,12 @@ void Reader::Preprocess() {
   bool const by_face = !Has("boundary.x");
   bool const per_face = by_face && kind == "uniform" && !refined &&
                         !Has("boundary.reference_density");
+  // Common-state layouts use the prescribed inflow for the inlet, ambient
+  // far field and sponge. The initial macro field remains independent.
+  auto const* inflow =
+      !per_face && by_face && velocity && Has("boundary.x_min.velocity")
+          ? &Read("boundary.x_min.velocity", "case.inlet_velocity", 3)
+          : velocity;
   bool has_extrapolation = false;
   Values periodic;
   std::ostringstream faces;
@@ -476,7 +482,8 @@ void Reader::Preprocess() {
       periodic.push_back(value == "periodic" ? "1" : "0");
       continue;
     }
-    double const speed = velocity->NumberAt<double>(axis);
+    velocity->NumberAt<double>(axis);
+    double const speed = inflow->NumberAt<double>(axis);
     speed_squared += speed * speed;
     m_parameters[(sphere ? "sphere.u" : "case.u") + suffix] = {
         velocity->words[axis]};
@@ -536,9 +543,11 @@ void Reader::Preprocess() {
       force.Fail("open boundaries require zero force; remove force.density_x "
                  "or set it to 0 with an inlet, outlet or far_field");
   }
+  if (inflow != velocity && (!inlet || inflow->NumberAt<double>(0) <= 0))
+    inflow->Fail("requires an x_min velocity_inlet and inward ux > 0");
   if (open && !per_face) {
     if (speed_squared >= 0.09)
-      velocity->Fail("open boundaries require |velocity| < 0.3");
+      inflow->Fail("open boundaries require |velocity| < 0.3");
     Read("boundary.reference_density",
          sphere ? "sphere.outlet_density" : "case.outlet_rho")
         .Positive();
@@ -703,6 +712,12 @@ Configuration Parse(std::string const& path, std::string const& text,
                     Stage stage) {
   Reader reader(path, text);
   reader.Read("package.directory", "package.path");
+  if (reader.Has("log.resource_usage")) {
+    auto const& option =
+        reader.Read("log.resource_usage", "lbm3d.resource_usage");
+    if (option.Integer(0) > 1 || reader.Has("run.benchmark"))
+      option.Fail("expected 0 or 1 outside benchmark mode");
+  }
   if (stage == Stage::Preprocess)
     reader.Preprocess();
   else
