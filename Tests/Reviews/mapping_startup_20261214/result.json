@@ -1,0 +1,648 @@
+{
+  "sources": {
+    "Source/Application/CaseMapping.H": "6fd477475166c53644070290b24523bccc4b75ff355e3d1255cf10e27762d596",
+    "Source/Application/CaseMapping.cpp": "0430d3b0b80f6c73622333dacaf01a304d6315ec5ff16e425bc7cca3a275402f",
+    "Source/Application/RunSinglePackage.H": "562756c1f143d7b28b6733a45a18178e3fe649e75b2baa2943cac5973972fb7d",
+    "Source/Application/RunSinglePackage.cpp": "971d76bcab75c81634538633c888decf565e98e4fe8ef7d672556f1b2c05ef30",
+    "Source/Application/RunRefinedPackage.H": "bf9f9fda0db751893dfdac587e50844f52d0b23ea70777e71926ab6e0afc68c1",
+    "Source/Application/RunRefinedPackage.cpp": "5ef0978884dc950698a193805977355ce958f9e9b1a3b2991be8642d48978bb9",
+    "Source/Application/run.cpp": "8ea2d3ca024241bfd9124be02906b595ce327cfc64b01d1b205d8b33e3a65fde",
+    "Source/CaseIO/EbPackage.H": "0aa27748a6a81b18932167e029782779917457b7434dca49845bc2ea2c88e78e",
+    "Source/CaseIO/EbPackage.cpp": "4300505fe5395aea77123eb9ee72ab4ceddff1e0526e35852d8692dacf3e454f",
+    "Source/README.md": "80381858ffad1dfe67e24e9f37d7fbd1c1048762428c8b9e4614e7c71b27fee2",
+    "Tests/Core/user_config.py": "145828d91c628518d2517f0b86df68a75066f0726a16da120e3d3480d3ec7e80",
+    "Tests/Preprocess/T71_eb_gpu.py": "b80f866590142a42ffb62598c45b9b7f73e5c542c1803055ebae404228e1452b"
+  },
+  "builds": {
+    "cpu": {
+      "cache": [
+        "AMReX_DIR:UNINITIALIZED=$DEPS/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/unified/amcpu/lib/cmake/AMReX",
+        "CMAKE_BUILD_TYPE:STRING=Release",
+        "HDF5_IS_PARALLEL:BOOL=TRUE",
+        "LBM_DISTRIBUTION_FP32:BOOL=ON",
+        "LBM_ENABLE_TEST_HOOKS:BOOL=OFF"
+      ],
+      "sha256": "555b32b92d70ee92f3594e87ff1908fa30d802861119fec4319ea1e8c13201c4"
+    },
+    "test": {
+      "cache": [
+        "AMReX_DIR:UNINITIALIZED=$DEPS/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX",
+        "CMAKE_BUILD_TYPE:STRING=Release",
+        "CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=70",
+        "HDF5_IS_PARALLEL:BOOL=TRUE",
+        "LBM_DISTRIBUTION_FP32:BOOL=ON",
+        "LBM_ENABLE_TEST_HOOKS:BOOL=ON"
+      ],
+      "sha256": "4b97fa28ecf96200f39b1e3fc4930378bdf689e9b24f9f6783b47413acd00a68"
+    },
+    "release": {
+      "cache": [
+        "AMReX_DIR:UNINITIALIZED=$DEPS/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX",
+        "CMAKE_BUILD_TYPE:STRING=Release",
+        "CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=70",
+        "HDF5_IS_PARALLEL:BOOL=TRUE",
+        "LBM_DISTRIBUTION_FP32:BOOL=ON",
+        "LBM_ENABLE_TEST_HOOKS:BOOL=OFF"
+      ],
+      "sha256": "e166584a317978e560a0078c0180114a07a9a75404503eeaa5f69909b7f3d8cb"
+    }
+  },
+  "before_log_buffering": {
+    "test/lbm3d": "4cac42110e6247bdf8552c197837cd2e8a126901095d2593fc135e0522807fcf",
+    "release/lbm3d": "0e1a3fb8425cba31902799529400ebbe1bb33cee6d2c6c8dc4a595d827862f5b"
+  },
+  "t71": [
+    "speed=0.0 steps=2 ranks=1 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=-4.27175655959e-17",
+    "speed=0.0 steps=2 ranks=2 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=4.98732999343e-17",
+    "speed=0.0 steps=2 ranks=4 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=5.96311194867e-18",
+    "speed=0.02 steps=1 ranks=1 sha256=2706c6b9371e6f09de6731beb80a5a96c8171eb99679cecebce8158085bd83bb Fx=0.0193247896377",
+    "speed=0.02 steps=1 ranks=2 sha256=2706c6b9371e6f09de6731beb80a5a96c8171eb99679cecebce8158085bd83bb Fx=0.0193247896377",
+    "speed=0.02 steps=1 ranks=4 sha256=2706c6b9371e6f09de6731beb80a5a96c8171eb99679cecebce8158085bd83bb Fx=0.0193247896377",
+    "speed=0.02 steps=2 ranks=1 sha256=f84073a4830fae19a9396a959168c62eed7d52a04cfb00e45f9206b17cd68ace Fx=0.0112513375658",
+    "speed=0.02 steps=2 ranks=2 sha256=f84073a4830fae19a9396a959168c62eed7d52a04cfb00e45f9206b17cd68ace Fx=0.0112513375658",
+    "speed=0.02 steps=2 ranks=4 sha256=f84073a4830fae19a9396a959168c62eed7d52a04cfb00e45f9206b17cd68ace Fx=0.0112513375658",
+    "speed=0.02 steps=10 ranks=1 sha256=ac75545bf814f10eb7f2cd912878a3548e6f211867558d7d7aba6a47f6fbeacf Fx=0.00597810941351",
+    "speed=0.02 steps=10 ranks=2 sha256=ac75545bf814f10eb7f2cd912878a3548e6f211867558d7d7aba6a47f6fbeacf Fx=0.00597810941351",
+    "speed=0.02 steps=10 ranks=4 sha256=ac75545bf814f10eb7f2cd912878a3548e6f211867558d7d7aba6a47f6fbeacf Fx=0.00597810941351",
+    "V20 mapping and EbWork validation passed"
+  ],
+  "t70": [
+    "V20 empty owners passed",
+    "V20 rejection checks passed"
+  ],
+  "user_config": "USER_CONFIG_PASS",
+  "t15": {
+    "runs": 11,
+    "negative_cases": {
+      "missing_base_box": "passed",
+      "corrupt_Boxes": "passed",
+      "corrupt_Index": "passed",
+      "corrupt_Values": "passed",
+      "saved_rank_mapping": "passed",
+      "missing_dimensionless_viscosity": "passed",
+      "invalid_units": "passed",
+      "invalid_initial_field": "passed",
+      "invalid_package_path": "passed",
+      "invalid_inlet_velocity": "passed",
+      "invalid_outlet_density": "passed",
+      "open_boundary_force": "passed",
+      "boundary_geometry_mismatch": "passed",
+      "extra_header": "passed",
+      "extra_complete": "passed",
+      "incomplete_package": "passed"
+    },
+    "report": "400ba7fbdcefcbf42168a02bbf1f3055e1783a16e936e99167261699ad48d602"
+  },
+  "t11": {
+    "grid_size": 64,
+    "fields": {
+      "(10, 1)": [
+        "e2cca0e5463856f0412f4cdb0f8de99144800932b4d1589393bde907e06e3812",
+        159383552,
+        [
+          8
+        ]
+      ],
+      "(10, 2)": [
+        "e2cca0e5463856f0412f4cdb0f8de99144800932b4d1589393bde907e06e3812",
+        159383552,
+        [
+          4,
+          4
+        ]
+      ],
+      "(10, 3)": [
+        "e2cca0e5463856f0412f4cdb0f8de99144800932b4d1589393bde907e06e3812",
+        159383552,
+        [
+          3,
+          3,
+          2
+        ]
+      ],
+      "(10, 4)": [
+        "e2cca0e5463856f0412f4cdb0f8de99144800932b4d1589393bde907e06e3812",
+        159383552,
+        [
+          2,
+          2,
+          2,
+          2
+        ]
+      ],
+      "(11, 1)": [
+        "52d02a73ef6ed874aee45c6a01dfdf33b118b0ac4bb2be55250cdb3c70290318",
+        159383552,
+        [
+          8
+        ]
+      ],
+      "(11, 2)": [
+        "52d02a73ef6ed874aee45c6a01dfdf33b118b0ac4bb2be55250cdb3c70290318",
+        159383552,
+        [
+          4,
+          4
+        ]
+      ],
+      "(11, 3)": [
+        "52d02a73ef6ed874aee45c6a01dfdf33b118b0ac4bb2be55250cdb3c70290318",
+        159383552,
+        [
+          3,
+          3,
+          2
+        ]
+      ],
+      "(11, 4)": [
+        "52d02a73ef6ed874aee45c6a01dfdf33b118b0ac4bb2be55250cdb3c70290318",
+        159383552,
+        [
+          2,
+          2,
+          2,
+          2
+        ]
+      ]
+    },
+    "previous_match": true
+  },
+  "mapping": {
+    "old": "2bc7230d9456353f0984f2c9fb2fa453b1b0bc906c45c9ba6149a2adffeb77df",
+    "new": "4b97fa28ecf96200f39b1e3fc4930378bdf689e9b24f9f6783b47413acd00a68",
+    "cases": [
+      {
+        "layout": "standard",
+        "mode": "automatic",
+        "rank_count": 4,
+        "rows": [
+          "CASE_MAPPING rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING rank=3 boxes=2 cells=8192 box_ids=3,7",
+          "CASE_MAPPING level=1 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=1 rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING level=1 rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING level=1 rank=3 boxes=2 cells=8192 box_ids=3,7",
+          "CASE_MAPPING level=2 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=2 rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING level=2 rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING level=2 rank=3 boxes=2 cells=8192 box_ids=3,7",
+          "CASE_MAPPING level=3 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=3 rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING level=3 rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING level=3 rank=3 boxes=2 cells=8192 box_ids=3,7"
+        ],
+        "matched_previous": true,
+        "work_file_bytes": 80,
+        "work_boxes": 8
+      },
+      {
+        "layout": "standard",
+        "mode": "weighted_sfc",
+        "rank_count": 4,
+        "rows": [
+          "CASE_MAPPING rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING rank=3 boxes=2 cells=8192 box_ids=3,7",
+          "CASE_MAPPING level=1 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=1 rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING level=1 rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING level=1 rank=3 boxes=2 cells=8192 box_ids=3,7",
+          "CASE_MAPPING level=2 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=2 rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING level=2 rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING level=2 rank=3 boxes=2 cells=8192 box_ids=3,7",
+          "CASE_MAPPING level=3 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=3 rank=1 boxes=2 cells=8192 box_ids=2,6",
+          "CASE_MAPPING level=3 rank=2 boxes=2 cells=8192 box_ids=1,5",
+          "CASE_MAPPING level=3 rank=3 boxes=2 cells=8192 box_ids=3,7"
+        ],
+        "matched_previous": true,
+        "work_file_bytes": 80,
+        "work_boxes": 8
+      },
+      {
+        "layout": "standard",
+        "mode": "weighted_knapsack",
+        "rank_count": 4,
+        "rows": [
+          "CASE_MAPPING rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING rank=1 boxes=2 cells=8192 box_ids=3,6",
+          "CASE_MAPPING rank=2 boxes=2 cells=8192 box_ids=2,5",
+          "CASE_MAPPING rank=3 boxes=2 cells=8192 box_ids=1,7",
+          "CASE_MAPPING level=1 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=1 rank=1 boxes=2 cells=8192 box_ids=3,6",
+          "CASE_MAPPING level=1 rank=2 boxes=2 cells=8192 box_ids=2,5",
+          "CASE_MAPPING level=1 rank=3 boxes=2 cells=8192 box_ids=1,7",
+          "CASE_MAPPING level=2 rank=0 boxes=2 cells=8192 box_ids=0,4",
+          "CASE_MAPPING level=2 rank=1 boxes=2 cells=8192 box_ids=3,6",
+          "CASE_MAPPING level=2 rank=2 boxes=2 cells=8192 box_ids=2,5",
+          "CASE_MAPPING level=2 rank=3 boxes=2 cells=8192 box_ids=1,7",
+          "CASE_MAPPING level=3 rank=0 boxes=2 cells=8192 box_ids=0,5",
+          "CASE_MAPPING level=3 rank=1 boxes=2 cells=8192 box_ids=1,7",
+          "CASE_MAPPING level=3 rank=2 boxes=2 cells=8192 box_ids=2,4",
+          "CASE_MAPPING level=3 rank=3 boxes=2 cells=8192 box_ids=3,6"
+        ],
+        "matched_previous": true,
+        "work_file_bytes": 80,
+        "work_boxes": 8
+      },
+      {
+        "layout": "empty",
+        "mode": "automatic",
+        "rank_count": 4,
+        "rows": [
+          "CASE_MAPPING rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=1 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=2 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=3 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=3 boxes=0 cells=0 box_ids="
+        ],
+        "matched_previous": true,
+        "work_file_bytes": 12,
+        "work_boxes": 1
+      },
+      {
+        "layout": "empty",
+        "mode": "weighted_sfc",
+        "rank_count": 4,
+        "rows": [
+          "CASE_MAPPING rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=1 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=2 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=3 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=3 boxes=0 cells=0 box_ids="
+        ],
+        "matched_previous": true,
+        "work_file_bytes": 12,
+        "work_boxes": 1
+      },
+      {
+        "layout": "empty",
+        "mode": "weighted_knapsack",
+        "rank_count": 4,
+        "rows": [
+          "CASE_MAPPING rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=1 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=1 rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=2 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=2 rank=3 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=0 boxes=1 cells=32768 box_ids=0",
+          "CASE_MAPPING level=3 rank=1 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=2 boxes=0 cells=0 box_ids=",
+          "CASE_MAPPING level=3 rank=3 boxes=0 cells=0 box_ids="
+        ],
+        "matched_previous": true,
+        "work_file_bytes": 12,
+        "work_boxes": 1
+      }
+    ]
+  },
+  "t74": {
+    "0": [
+      {
+        "box_ids": [
+          0,
+          1
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 0,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      },
+      {
+        "box_ids": [
+          6,
+          7
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 3,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      }
+    ],
+    "1": [
+      {
+        "box_ids": [
+          2,
+          3
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 1,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      },
+      {
+        "box_ids": [
+          4,
+          5
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 2,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      }
+    ],
+    "2": [
+      {
+        "box_ids": [
+          4,
+          5
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 2,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      },
+      {
+        "box_ids": [
+          2,
+          3
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 1,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      }
+    ],
+    "3": [
+      {
+        "box_ids": [
+          6,
+          7
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 3,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      },
+      {
+        "box_ids": [
+          0,
+          1
+        ],
+        "boxes": 2.0,
+        "cells": 524288.0,
+        "rank": 0,
+        "recv_bytes": 24396800.0,
+        "recv_messages": 150.0,
+        "send_bytes": 24396800.0,
+        "send_messages": 150.0
+      }
+    ]
+  },
+  "production": [
+    "CASE_MAPPING rank=0 boxes=2 cells=524288 box_ids=0,1",
+    "CASE_MAPPING rank=1 boxes=2 cells=524288 box_ids=2,3",
+    "CASE_MAPPING rank=2 boxes=2 cells=524288 box_ids=4,5",
+    "CASE_MAPPING rank=3 boxes=2 cells=524288 box_ids=6,7"
+  ],
+  "synthetic": {
+    "detailed": {
+      "old": [
+        {
+          "seconds": [
+            0.61088367,
+            0.60058754,
+            0.63313529,
+            0.63307246
+          ],
+          "rss_bytes": [
+            85508096,
+            88899584,
+            88326144,
+            86753280
+          ]
+        },
+        {
+          "seconds": [
+            0.63711662,
+            0.62656446,
+            0.61531104,
+            0.62021713
+          ],
+          "rss_bytes": [
+            89604096,
+            84312064,
+            86867968,
+            83836928
+          ]
+        },
+        {
+          "seconds": [
+            0.63636912,
+            0.60715837,
+            0.62159642,
+            0.60309696
+          ],
+          "rss_bytes": [
+            90636288,
+            87769088,
+            86245376,
+            84836352
+          ]
+        }
+      ],
+      "new": [
+        {
+          "seconds": [
+            0.54817004,
+            0.52051938,
+            0.52776067,
+            0.52821296
+          ],
+          "rss_bytes": [
+            88571904,
+            61587456,
+            60719104,
+            59883520
+          ]
+        },
+        {
+          "seconds": [
+            0.50286379,
+            0.49965354,
+            0.48180042,
+            0.49918258
+          ],
+          "rss_bytes": [
+            87982080,
+            63094784,
+            60850176,
+            63143936
+          ]
+        },
+        {
+          "seconds": [
+            0.49043017,
+            0.481567,
+            0.47383283,
+            0.46563617
+          ],
+          "rss_bytes": [
+            83902464,
+            59424768,
+            61063168,
+            58851328
+          ]
+        }
+      ],
+      "mapping_sha256": "8da313bce7f7fd04273a2d542520799122c1866a36ea3c773b37f228242270e4",
+      "work_bytes": 2882041,
+      "work_sha256": "36607c7aa3304627d55b5d7947b97efa3db5fb658718a9853391f6bfe7cd966f"
+    },
+    "quiet": {
+      "old": [
+        {
+          "seconds": [
+            0.61489138,
+            0.61554271,
+            0.65476433,
+            0.6215155
+          ],
+          "rss_bytes": [
+            89980928,
+            86933504,
+            87064576,
+            87556096
+          ]
+        },
+        {
+          "seconds": [
+            0.74252192,
+            0.74545733,
+            0.75007796,
+            0.7502445
+          ],
+          "rss_bytes": [
+            89538560,
+            87146496,
+            87113728,
+            84066304
+          ]
+        },
+        {
+          "seconds": [
+            0.75037912,
+            0.75447329,
+            0.68845779,
+            0.70842492
+          ],
+          "rss_bytes": [
+            86917120,
+            86081536,
+            87130112,
+            86753280
+          ]
+        }
+      ],
+      "new": [
+        {
+          "seconds": [
+            0.43786412,
+            0.4375255,
+            0.45856258,
+            0.45621871
+          ],
+          "rss_bytes": [
+            86720512,
+            61571072,
+            64389120,
+            63160320
+          ]
+        },
+        {
+          "seconds": [
+            0.51603963,
+            0.50915658,
+            0.52070571,
+            0.51921604
+          ],
+          "rss_bytes": [
+            82460672,
+            61308928,
+            60506112,
+            60112896
+          ]
+        },
+        {
+          "seconds": [
+            0.50591996,
+            0.50260871,
+            0.50575792,
+            0.50738821
+          ],
+          "rss_bytes": [
+            86409216,
+            59490304,
+            60555264,
+            59654144
+          ]
+        }
+      ]
+    },
+    "before": {
+      "Source/Application/CaseMapping.H": "661e546970bce5eea8096ec0bf5f6b9592396e6759595a2e5fffc132c85ef104",
+      "Source/Application/CaseMapping.cpp": "04613e52816e724147afc7f5312c2c481e55ca088d0e8a93f04ede470b48ae9b",
+      "Source/Application/RunSinglePackage.H": "af6a30d49ec3f722ea62c4f06fcf1c8788c20605dd3312ab600d50d70c0a13d7",
+      "Source/Application/RunSinglePackage.cpp": "80eb0df04b74d4eb22e22115c46fe887cd590e7ac3d0c552a7d9e413afdc115e",
+      "Source/Application/RunRefinedPackage.H": "97f67552fe013f4b49911fceee36519ad0aa77173be04630f218a8c554b1768d",
+      "Source/Application/RunRefinedPackage.cpp": "72dcc8926456301e7cf3ce39a0cea6b6d0d4253bba9fb30f45bbef3b145b5145",
+      "Source/Application/run.cpp": "0c380e50f367c23a240f9f90fd1b46b87809d64963d41b5354a7ae4cf99507ed",
+      "Source/CaseIO/EbPackage.H": "444561387981133bae4c82017b8ec46b6b6c9b6dece68591d676b1e0148c867f",
+      "Source/CaseIO/EbPackage.cpp": "d2f032d260e0af902e70517b981a739c876f836e4df8248cd2b09d19418e7c2a"
+    }
+  }
+}

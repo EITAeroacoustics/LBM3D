@@ -84,7 +84,10 @@ def main() -> None:
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
     parser.add_argument("--rank-wrapper", type=Path, default=HERE / "rank_gpu.py")
+    parser.add_argument("--smagorinsky-cs", type=float)
     args = parser.parse_args()
+    if args.smagorinsky_cs is not None and not (0 <= args.smagorinsky_cs < math.inf):
+        parser.error("expected finite nonnegative --smagorinsky-cs")
     binary = args.binary.resolve(strict=True)
     preprocess = args.preprocess.resolve(strict=True)
     inputs = HERE / "inputs_smoke_64"
@@ -105,6 +108,7 @@ def main() -> None:
     report_path = args.run_root / "result.json"
     report = {
         "status": "running",
+        "smagorinsky_cs": args.smagorinsky_cs,
         "gate": "mixed precision AA parity and 1/2/4-rank consistency",
         "binary_sha256": compact.sha256(binary),
         "preprocess_sha256": compact.sha256(preprocess),
@@ -136,6 +140,13 @@ def main() -> None:
                 "lbm3d.field_summary=1",
                 "amrex.the_arena_init_size=0",
             ]
+            if args.smagorinsky_cs is not None:
+                options.extend(
+                    [
+                        "turbulence.model=smagorinsky",
+                        f"turbulence.cs={args.smagorinsky_cs}",
+                    ]
+                )
             result = compact.run(
                 binary,
                 directory,

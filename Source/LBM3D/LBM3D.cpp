@@ -6,6 +6,7 @@
 #include "PhysicalPopulations.H"
 #include "PopulationStepCorrection.H"
 #include "ReflectingBoundary.H"
+#include "ChannelWall.H"
 #include "SpongeForceMask.H"
 
 #include <BoundaryGridValidation.H>
@@ -45,14 +46,31 @@ Real LBM3D::CheckedRelaxationTime(Real nu, Geometry const& geometry) {
 }
 
 LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
-             GridLayout grid_layout)
+             GridLayout grid_layout, Real smagorinsky_cs, int spalding_layer)
     : m_initial_condition(std::move(case_definition.initial_condition)),
       m_geometry(geometry), m_grid_layout(std::move(grid_layout)),
-      m_boundary(case_definition.boundary),
+      m_boundary(case_definition.boundary), m_smagorinsky_cs(smagorinsky_cs),
       m_sponge_strength(std::move(case_definition.sponge_strength)) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      smagorinsky_cs >= 0 &&
+          std::isfinite(18.0 * smagorinsky_cs * smagorinsky_cs),
+      "Smagorinsky Cs must be finite, nonnegative and have a representable "
+      "coefficient.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      smagorinsky_cs == 0.0 || !m_sponge_strength,
+      "Smagorinsky LES with a Type II sponge is not supported.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
       "CaseDefinition initial_condition callback is required.");
+  if (spalding_layer != 0) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        smagorinsky_cs > 0 && m_grid_layout.covers_domain &&
+            ChannelWallValid(m_boundary, m_geometry.Domain().length(1),
+                             spalding_layer),
+        "wall.model=spalding requires positive Cs, x/z periodicity, y walls "
+        "and at least twice the sampling layer in y.");
+    m_channel_wall = std::make_unique<ChannelWall>(spalding_layer, nu);
+  }
   auto const& boxes = m_grid_layout.boxes;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       boxes.ixType().cellCentered(),
@@ -167,6 +185,10 @@ void LBM3D::FillHaloAfterEvenStep() {
 }
 
 void LBM3D::ApplyNonperiodicBoundaries(bool old_step_even) {
+  if (m_channel_wall) {
+    m_channel_wall->Apply(m_distribution, old_step_even);
+    return;
+  }
   if (!m_reflecting_boundary && !m_open_boundary) {
     return;
   }
@@ -177,7 +199,7 @@ void LBM3D::ApplyNonperiodicBoundaries(bool old_step_even) {
     PhysicalPopulationReader post_step_reader(
         m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
         m_cz_device.data(), m_opposite, old_step_even, m_force_impulse,
-        CurrentSpongeForceMask());
+        CurrentSpongeForceMask(), m_smagorinsky_cs);
     m_open_boundary->Apply(old_step_even, post_step_reader);
   }
   // Both modules enqueue on the current stream. Complete their writes
@@ -199,7 +221,8 @@ PhysicalPopulationReader LBM3D::CurrentPhysicalReader() const {
           m_opposite,
           (m_step % 2) != 0,
           m_force_impulse,
-          CurrentSpongeForceMask()};
+          CurrentSpongeForceMask(),
+          m_smagorinsky_cs};
 }
 
 SpongeForceMask LBM3D::CurrentSpongeForceMask() const {
@@ -247,6 +270,12 @@ void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   // Publish the state again only after the entire step completes.
   m_initialized = false;
   // AdvanceAA includes Guo forcing in the collision when body force is set.
+  if (m_channel_wall) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !correction,
+        "Spalding planar walls cannot be combined with IBM corrections.");
+    m_channel_wall->Sample(m_distribution, physical);
+  }
   if (correction) {
     correction->Prepare(m_distribution, physical, m_tau, old_step_even);
   }

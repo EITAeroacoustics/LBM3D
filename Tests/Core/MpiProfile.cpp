@@ -7,12 +7,26 @@
 #include <mpi.h>
 #include <sys/resource.h>
 
+#include <cstdlib>
 #include <iomanip>
+#include <sstream>
+#include <string>
 #include <vector>
 
 namespace lbm3d::profile {
 
 Metrics* current = nullptr;
+
+void ReportReflectingWork(amrex::Long cells, amrex::Long groups,
+                          int group_size) {
+  bool timing = false;
+  amrex::ParmParse("lbm3d").query("timing", timing);
+  if (timing)
+    amrex::AllPrint() << "LBM_REFLECTING_PLAN rank="
+                      << amrex::ParallelDescriptor::MyProc()
+                      << " cells=" << cells << " groups=" << groups
+                      << " group_size=" << group_size << '\n';
+}
 
 void ReportInterface(double dx, amrex::BoxArray const& boxes,
                      amrex::Long local_boxes, double layout_s, double plan_s) {
@@ -113,6 +127,30 @@ constexpr Column columns[] = {
 LevelScope::LevelScope(int level) : m_parent(current) {
   if (current)
     current = &rows.at(level);
+}
+
+void ReportDevice() {
+  char host[MPI_MAX_PROCESSOR_NAME];
+  int length = 0;
+  BL_MPI_REQUIRE(MPI_Get_processor_name(host, &length));
+  auto const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
+  using Device = amrex::Gpu::Device;
+  // Process-local ordinals can all be zero after scheduler binding.
+  cudaDeviceProp properties{};
+  AMREX_GPU_SAFE_CALL(cudaGetDeviceProperties(&properties, Device::deviceId()));
+  std::ostringstream uuid;
+  uuid << std::hex << std::setfill('0');
+  for (unsigned char byte : properties.uuid.bytes)
+    uuid << std::setw(2) << static_cast<unsigned>(byte);
+  amrex::AllPrint() << "LBM_PROFILE_DEVICE rank="
+                    << amrex::ParallelDescriptor::MyProc()
+                    << " device_id=" << Device::deviceId()
+                    << " visible_devices=" << (visible ? visible : "unset")
+                    << " hardware=" << std::string(host, length) << '|'
+                    << Device::deviceName() << '|' << Device::devicePropMajor()
+                    << '.' << Device::devicePropMinor() << '|'
+                    << Device::totalGlobalMem() << " uuid=" << uuid.str()
+                    << '\n';
 }
 
 void Begin(int levels) {

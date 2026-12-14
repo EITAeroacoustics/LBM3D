@@ -15,6 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from block_archive import blocks  # noqa: E402
+from T74_mpi_profile import node_placement  # noqa: E402
 
 
 def signature(folder):
@@ -60,6 +61,11 @@ def run(args, work, mode, trial, read):
         "amrex.the_arena_init_size=0",
         "max_step=2",
     ]
+    if args.smagorinsky_cs is not None:
+        command += [
+            "turbulence.model=smagorinsky",
+            f"turbulence.cs={args.smagorinsky_cs}",
+        ]
     if read:
         command += [
             "restart.path=state_1",
@@ -101,15 +107,19 @@ def run(args, work, mode, trial, read):
     )
     if len(writes) != (1 if read else 2):
         raise RuntimeError(f"Missing checkpoint in {log}")
-    samples = re.findall(r"LBM_TEST_RSS rank=(\d+) host=(\S+) kib=(\d+)", text)
-    if sorted(int(rank) for rank, _, _ in samples) != list(range(ranks)):
-        raise RuntimeError(f"Missing rank RSS in {log}")
+    samples = re.findall(
+        r"LBM_TEST_RSS rank=(\d+) host=(\S+) kib=(\d+) gpu=(\S+)", text
+    )
+    nodes = node_placement(
+        ((rank, host, gpu) for rank, host, _, gpu in samples), ranks, args.min_nodes
+    )
     metrics = dict(
         wall_s=elapsed,
         ranks=ranks,
         log=log.name,
-        hosts=sorted({host for _, host, _ in samples}),
-        peak_rss_kib={rank: int(value) for rank, _, value in samples},
+        hosts=sorted(nodes),
+        gpu_to_rank=nodes,
+        peak_rss_kib={rank: int(value) for rank, _, value, _ in samples},
     )
     if read:
         samples = re.findall(r"^LBM_RESTART_LEVEL .* seconds=(\S+)", text, re.M)
@@ -132,17 +142,26 @@ def main():
         type=Path,
         help="New shared directory for logs and temporary checkpoints",
     )
+    parser.add_argument("--smagorinsky-cs", type=float)
     parser.add_argument("--nu", type=float, required=True)
     parser.add_argument("--ranks", type=int, default=4)
     parser.add_argument("--read-ranks", type=int, default=2)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--mpi-options", default="--bind-to none")
+    parser.add_argument(
+        "--min-nodes",
+        type=int,
+        default=1,
+        help="minimum distinct MPI hosts for both write and read",
+    )
     parser.add_argument("--gpu-map", default="0,1,2,3")
     parser.add_argument("--subfiling", action="store_true")
     args = parser.parse_args()
     if min(args.ranks, args.read_ranks, args.repeats, args.timeout) < 1:
         parser.error("Counts must be positive")
+    if not 1 <= args.min_nodes <= min(args.ranks, args.read_ranks):
+        parser.error("--min-nodes must fit both writer and reader rank counts")
     args.solver = args.solver.resolve(strict=True)
     args.package = args.package.resolve(strict=True)
     args.output = args.output.resolve()
@@ -180,6 +199,7 @@ def main():
                     )
                 record = dict(
                     trial=trial,
+                    smagorinsky_cs=args.smagorinsky_cs,
                     driver=mode,
                     write=write,
                     read=read,

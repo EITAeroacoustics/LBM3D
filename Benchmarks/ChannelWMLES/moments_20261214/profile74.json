@@ -1,0 +1,2914 @@
+[
+  {
+    "level": 0,
+    "metrics": {
+      "apply_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "batched_ms": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "boxes": {
+        "max": 14.0,
+        "max_over_mean": 1.037037037037037,
+        "mean": 13.5,
+        "min": 13.0
+      },
+      "cells": {
+        "max": 458752.0,
+        "max_over_mean": 1.037037037037037,
+        "mean": 442368.0,
+        "min": 425984.0
+      },
+      "d2h_ms": {
+        "max": 8.338112019002438,
+        "max_over_mean": 1.2308789697239149,
+        "mean": 6.774112015962601,
+        "min": 3.713760010898113
+      },
+      "device_used_end_bytes": {
+        "max": 794296320.0,
+        "max_over_mean": 1.0208894878706198,
+        "mean": 778043392.0,
+        "min": 762839040.0
+      },
+      "fallback_launch_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "full_in_s": {
+        "max": 0.006739021999994321,
+        "max_over_mean": 1.111720813320751,
+        "mean": 0.006061793499992696,
+        "min": 0.005515689999988638
+      },
+      "full_out_s": {
+        "max": 0.006070022999992375,
+        "max_over_mean": 1.884799298743345,
+        "mean": 0.003220514249999695,
+        "min": 0.002056795000001443
+      },
+      "full_s": {
+        "max": 0.01166201000000555,
+        "max_over_mean": 1.2551184887026412,
+        "mean": 0.009291560999997728,
+        "min": 0.007703518999996106
+      },
+      "gather_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "h2d_ms": {
+        "max": 7.327936008572578,
+        "max_over_mean": 1.1835118339992887,
+        "mean": 6.191687989979982,
+        "min": 3.836351998150349
+      },
+      "half_interpolate_s": {
+        "max": 0.001724735999985683,
+        "max_over_mean": 3.9162164694112427,
+        "mean": 0.0004404087499905175,
+        "min": 1.00849999924435e-05
+      },
+      "half_return_s": {
+        "max": 0.009615437999997312,
+        "max_over_mean": 1.219156894097473,
+        "mean": 0.00788695699999753,
+        "min": 0.003542574999965353
+      },
+      "half_s": {
+        "max": 0.01185912399999367,
+        "max_over_mean": 1.0375730231729632,
+        "mean": 0.01142967649999971,
+        "min": 0.01057922499999009
+      },
+      "half_snapshot_s": {
+        "max": 0.005297627000004468,
+        "max_over_mean": 1.7152669997178385,
+        "mean": 0.0030885145000025815,
+        "min": 0.002158665999999698
+      },
+      "halo_calls": {
+        "max": 75.0,
+        "max_over_mean": 1.0,
+        "mean": 75.0,
+        "min": 75.0
+      },
+      "interface_local_bytes": {
+        "max": 12019200.0,
+        "max_over_mean": 4.0,
+        "mean": 3004800.0,
+        "min": 0.0
+      },
+      "interface_messages": {
+        "max": 300.0,
+        "max_over_mean": 2.0,
+        "mean": 150.0,
+        "min": 100.0
+      },
+      "interface_recv_bytes": {
+        "max": 18028800.0,
+        "max_over_mean": 2.0,
+        "mean": 9014400.0,
+        "min": 6009600.0
+      },
+      "interface_recv_messages": {
+        "max": 300.0,
+        "max_over_mean": 2.0,
+        "mean": 150.0,
+        "min": 100.0
+      },
+      "interface_send_bytes": {
+        "max": 18028800.0,
+        "max_over_mean": 2.0,
+        "mean": 9014400.0,
+        "min": 6009600.0
+      },
+      "interior_stream_ms": {
+        "max": 12.45692805945873,
+        "max_over_mean": 1.0894903910160438,
+        "mean": 11.433719987049697,
+        "min": 10.14886403083801
+      },
+      "level_s": {
+        "max": 0.04191001900001368,
+        "max_over_mean": 1.067837050535304,
+        "mean": 0.0392475790000022,
+        "min": 0.03611649199999079
+      },
+      "local_ms": {
+        "max": 5.316448017954826,
+        "max_over_mean": 1.0650874702498863,
+        "mean": 4.9915600046515465,
+        "min": 4.522496003657579
+      },
+      "max_recv_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "max_send_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "pack_ms": {
+        "max": 6.037472034804523,
+        "max_over_mean": 1.0833059485001084,
+        "mean": 5.57319198991172,
+        "min": 5.378975957632065
+      },
+      "parent_local_bytes": {
+        "max": 117685600.0,
+        "max_over_mean": 4.0,
+        "mean": 29421400.0,
+        "min": 0.0
+      },
+      "parent_messages": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "parent_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "parent_recv_messages": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "parent_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "peak_fab_bytes": {
+        "max": 77830056.0,
+        "max_over_mean": 1.0883052754088547,
+        "mean": 71514912.0,
+        "min": 65645616.0
+      },
+      "peak_rss_kib": {
+        "max": 1229376.0,
+        "max_over_mean": 1.0422053067546293,
+        "mean": 1179591.0,
+        "min": 1148452.0
+      },
+      "post_recv_s": {
+        "max": 5.963200000991264e-05,
+        "max_over_mean": 1.0674304127073455,
+        "mean": 5.586500000376304e-05,
+        "min": 5.237099999177985e-05
+      },
+      "post_send_s": {
+        "max": 0.0002349800000089886,
+        "max_over_mean": 1.27346456556387,
+        "mean": 0.0001845202500039278,
+        "min": 0.0001156830000077491
+      },
+      "recv_bytes": {
+        "max": 69945600.0,
+        "max_over_mean": 1.3118473172488296,
+        "mean": 53318400.0,
+        "min": 28992000.0
+      },
+      "recv_messages": {
+        "max": 225.0,
+        "max_over_mean": 1.0,
+        "mean": 225.0,
+        "min": 225.0
+      },
+      "reflect_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "remote_collision_ms": {
+        "max": 4.403135970234871,
+        "max_over_mean": 1.287436540885144,
+        "mean": 3.420080004259944,
+        "min": 2.663360014557838
+      },
+      "restrict_s": {
+        "max": 0.01250074500000409,
+        "max_over_mean": 1.1350673480455074,
+        "mean": 0.011013218749996945,
+        "min": 0.008839566999984783
+      },
+      "reverse_calls": {
+        "max": 25.0,
+        "max_over_mean": 1.0,
+        "mean": 25.0,
+        "min": 25.0
+      },
+      "route_d2h_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_h2d_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_mpi_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "routes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_d2h_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_h2d_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_mpi_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "samples": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "send_bytes": {
+        "max": 69945600.0,
+        "max_over_mean": 1.3118473172488296,
+        "mean": 53318400.0,
+        "min": 28992000.0
+      },
+      "send_messages": {
+        "max": 225.0,
+        "max_over_mean": 1.0,
+        "mean": 225.0,
+        "min": 225.0
+      },
+      "shell_updates": {
+        "max": 168400.0,
+        "max_over_mean": 4.0,
+        "mean": 42100.0,
+        "min": 0.0
+      },
+      "snapshot_s": {
+        "max": 0.001345025999995642,
+        "max_over_mean": 3.426942252040641,
+        "mean": 0.00039248574999906094,
+        "min": 7.208899999966434e-05
+      },
+      "sources": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sponge_patch_cells": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "steps": {
+        "max": 50.0,
+        "max_over_mean": 1.0,
+        "mean": 50.0,
+        "min": 50.0
+      },
+      "sync_s": {
+        "max": 0.02381674799999089,
+        "max_over_mean": 1.18116822403624,
+        "mean": 0.020163722249998624,
+        "min": 0.01351747399997194
+      },
+      "unpack_ms": {
+        "max": 1.510656003840268,
+        "max_over_mean": 1.1002080023879708,
+        "mean": 1.37306400295347,
+        "min": 1.193984000012279
+      },
+      "wait_recv_s": {
+        "max": 0.01819316900001056,
+        "max_over_mean": 1.1262844541072576,
+        "mean": 0.01615326300000408,
+        "min": 0.0131930719999751
+      },
+      "wait_send_s": {
+        "max": 0.004005411999997932,
+        "max_over_mean": 2.75476941323453,
+        "mean": 0.001453991750000938,
+        "min": 7.802000000722842e-05
+      },
+      "window_s": {
+        "max": 1.204057221999999,
+        "max_over_mean": 1.0000786731312667,
+        "mean": 1.2039625024999996,
+        "min": 1.203920062999998
+      },
+      "writer_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      }
+    },
+    "nodes": {
+      "a-Default-string": {
+        "boxes": 54.0,
+        "cell_updates": 88473600.0,
+        "gpu_to_rank": {
+          "0": 0,
+          "1": 1,
+          "2": 2,
+          "3": 3
+        },
+        "max_level_s": 0.04191001900001368
+      }
+    },
+    "ranks_without_boxes": 0,
+    "ranks_without_sources": 4,
+    "rows": [
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 14.0,
+        "cells": 458752.0,
+        "d2h_ms": 7.669952005147934,
+        "device_used_end_bytes": 762839040.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.006739021999994321,
+        "full_out_s": 0.002056795000001443,
+        "full_s": 0.00880403199998625,
+        "gather_s": 0.0,
+        "h2d_ms": 7.203231997787952,
+        "half_interpolate_s": 1.08480000022837e-05,
+        "half_return_s": 0.009615437999997312,
+        "half_s": 0.01179828900002278,
+        "half_snapshot_s": 0.002158665999999698,
+        "halo_calls": 75.0,
+        "interface_local_bytes": 0.0,
+        "interface_messages": 100.0,
+        "interface_recv_bytes": 6009600.0,
+        "interface_recv_messages": 100.0,
+        "interface_send_bytes": 6009600.0,
+        "interior_stream_ms": 12.45692805945873,
+        "level": 0.0,
+        "level_s": 0.04007556599999873,
+        "local_ms": 4.881087999790907,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 5.413887992501259,
+        "parent_local_bytes": 0.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 73071188.0,
+        "peak_rss_kib": 1158760.0,
+        "post_recv_s": 5.963200000991264e-05,
+        "post_send_s": 0.0001156830000077491,
+        "rank": 0.0,
+        "recv_bytes": 69945600.0,
+        "recv_messages": 225.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 4.403135970234871,
+        "restrict_s": 0.01250074500000409,
+        "reverse_calls": 25.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 69945600.0,
+        "send_messages": 225.0,
+        "shell_updates": 0.0,
+        "snapshot_s": 7.408400000130655e-05,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 50.0,
+        "sync_s": 0.02381674799999089,
+        "unpack_ms": 1.502176000736654,
+        "wait_recv_s": 0.01765991700001024,
+        "wait_send_s": 7.802000000722842e-05,
+        "window_s": 1.203920062999998,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 14.0,
+        "cells": 458752.0,
+        "d2h_ms": 3.713760010898113,
+        "device_used_end_bytes": 794296320.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.005515689999988638,
+        "full_out_s": 0.002179985999998024,
+        "full_s": 0.007703518999996106,
+        "gather_s": 0.0,
+        "h2d_ms": 3.836351998150349,
+        "half_interpolate_s": 1.596599998165971e-05,
+        "half_return_s": 0.009075536000015205,
+        "half_s": 0.0114820679999923,
+        "half_snapshot_s": 0.002375622000002409,
+        "halo_calls": 75.0,
+        "interface_local_bytes": 0.0,
+        "interface_messages": 100.0,
+        "interface_recv_bytes": 6009600.0,
+        "interface_recv_messages": 100.0,
+        "interface_send_bytes": 6009600.0,
+        "interior_stream_ms": 11.60191994160414,
+        "level": 0.0,
+        "level_s": 0.04191001900001368,
+        "local_ms": 4.522496003657579,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 6.037472034804523,
+        "parent_local_bytes": 0.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 69512788.0,
+        "peak_rss_kib": 1229376.0,
+        "post_recv_s": 5.801799999716195e-05,
+        "post_send_s": 0.0002349800000089886,
+        "rank": 1.0,
+        "recv_bytes": 28992000.0,
+        "recv_messages": 225.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 3.084192011505365,
+        "restrict_s": 0.008839566999984783,
+        "reverse_calls": 25.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 28992000.0,
+        "send_messages": 225.0,
+        "shell_updates": 0.0,
+        "snapshot_s": 7.874399999963089e-05,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 50.0,
+        "sync_s": 0.01351747399997194,
+        "unpack_ms": 1.510656003840268,
+        "wait_recv_s": 0.01819316900001056,
+        "wait_send_s": 0.004005411999997932,
+        "window_s": 1.203929444,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 13.0,
+        "cells": 425984.0,
+        "d2h_ms": 7.374624028801918,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.0055819309999805,
+        "full_out_s": 0.006070022999992375,
+        "full_s": 0.01166201000000555,
+        "gather_s": 0.0,
+        "h2d_ms": 6.39923195540905,
+        "half_interpolate_s": 0.001724735999985683,
+        "half_return_s": 0.003542574999965353,
+        "half_s": 0.01057922499999009,
+        "half_snapshot_s": 0.005297627000004468,
+        "halo_calls": 75.0,
+        "interface_local_bytes": 12019200.0,
+        "interface_messages": 300.0,
+        "interface_recv_bytes": 18028800.0,
+        "interface_recv_messages": 300.0,
+        "interface_send_bytes": 18028800.0,
+        "interior_stream_ms": 10.14886403083801,
+        "level": 0.0,
+        "level_s": 0.03611649199999079,
+        "local_ms": 5.246207997202873,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 5.378975957632065,
+        "parent_local_bytes": 117685600.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 77830056.0,
+        "peak_rss_kib": 1148452.0,
+        "post_recv_s": 5.343900001619772e-05,
+        "post_send_s": 0.0002052679999842155,
+        "rank": 2.0,
+        "recv_bytes": 51840000.0,
+        "recv_messages": 225.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 2.663360014557838,
+        "restrict_s": 0.01236099099998711,
+        "reverse_calls": 25.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 51840000.0,
+        "send_messages": 225.0,
+        "shell_updates": 168400.0,
+        "snapshot_s": 0.001345025999995642,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 50.0,
+        "sync_s": 0.02086464800001053,
+        "unpack_ms": 1.193984000012279,
+        "wait_recv_s": 0.0131930719999751,
+        "wait_send_s": 0.0002694930000082252,
+        "window_s": 1.204057221999999,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 13.0,
+        "cells": 425984.0,
+        "d2h_ms": 8.338112019002438,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.006410531000007325,
+        "full_out_s": 0.002575253000006938,
+        "full_s": 0.008996683000003003,
+        "gather_s": 0.0,
+        "h2d_ms": 7.327936008572578,
+        "half_interpolate_s": 1.00849999924435e-05,
+        "half_return_s": 0.009314279000012249,
+        "half_s": 0.01185912399999367,
+        "half_snapshot_s": 0.002522143000003751,
+        "halo_calls": 75.0,
+        "interface_local_bytes": 0.0,
+        "interface_messages": 100.0,
+        "interface_recv_bytes": 6009600.0,
+        "interface_recv_messages": 100.0,
+        "interface_send_bytes": 6009600.0,
+        "interior_stream_ms": 11.52716791629791,
+        "level": 0.0,
+        "level_s": 0.0388882390000056,
+        "local_ms": 5.316448017954826,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 5.462431974709034,
+        "parent_local_bytes": 0.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 65645616.0,
+        "peak_rss_kib": 1181776.0,
+        "post_recv_s": 5.237099999177985e-05,
+        "post_send_s": 0.000182150000014758,
+        "rank": 3.0,
+        "recv_bytes": 62496000.0,
+        "recv_messages": 225.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 3.529632020741701,
+        "restrict_s": 0.0103515720000118,
+        "reverse_calls": 25.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 62496000.0,
+        "send_messages": 225.0,
+        "shell_updates": 0.0,
+        "snapshot_s": 7.208899999966434e-05,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 50.0,
+        "sync_s": 0.02245601900002114,
+        "unpack_ms": 1.285440007224679,
+        "wait_recv_s": 0.01556689400002043,
+        "wait_send_s": 0.001463041999990367,
+        "window_s": 1.203943281000001,
+        "writer_s": 0.0
+      }
+    ]
+  },
+  {
+    "level": 1,
+    "metrics": {
+      "apply_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "batched_ms": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "boxes": {
+        "max": 26.0,
+        "max_over_mean": 1.0,
+        "mean": 26.0,
+        "min": 26.0
+      },
+      "cells": {
+        "max": 20480.0,
+        "max_over_mean": 1.0,
+        "mean": 20480.0,
+        "min": 20480.0
+      },
+      "d2h_ms": {
+        "max": 2.128320008516312,
+        "max_over_mean": 1.1768192665035715,
+        "mean": 1.8085359996184707,
+        "min": 1.54796800063923
+      },
+      "device_used_end_bytes": {
+        "max": 794296320.0,
+        "max_over_mean": 1.0208894878706198,
+        "mean": 778043392.0,
+        "min": 762839040.0
+      },
+      "fallback_launch_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "full_in_s": {
+        "max": 0.008197225000028396,
+        "max_over_mean": 1.0992335078310425,
+        "mean": 0.00745721899999463,
+        "min": 0.006842092999978178
+      },
+      "full_out_s": {
+        "max": 0.004307599999989975,
+        "max_over_mean": 1.0528880972736563,
+        "mean": 0.004091222999997868,
+        "min": 0.003891795999983572
+      },
+      "full_s": {
+        "max": 0.01210544400001012,
+        "max_over_mean": 1.0464989184530884,
+        "mean": 0.011567564749999093,
+        "min": 0.01116714500001237
+      },
+      "gather_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "h2d_ms": {
+        "max": 1.911295995116234,
+        "max_over_mean": 1.005894436602902,
+        "mean": 1.9000959997065365,
+        "min": 1.884192002005875
+      },
+      "half_interpolate_s": {
+        "max": 0.002349246999990839,
+        "max_over_mean": 1.055465175779427,
+        "mean": 0.002225792999997367,
+        "min": 0.002116326999992424
+      },
+      "half_return_s": {
+        "max": 0.004847038999990616,
+        "max_over_mean": 1.0717257226718788,
+        "mean": 0.004522648750005409,
+        "min": 0.004158106000012651
+      },
+      "half_s": {
+        "max": 0.01206638400002547,
+        "max_over_mean": 1.0494710574597146,
+        "mean": 0.011497586250003522,
+        "min": 0.0109133650000075
+      },
+      "half_snapshot_s": {
+        "max": 0.005080434999999994,
+        "max_over_mean": 1.0759688065664659,
+        "mean": 0.0047217307499947125,
+        "min": 0.004377519999970048
+      },
+      "halo_calls": {
+        "max": 150.0,
+        "max_over_mean": 1.0,
+        "mean": 150.0,
+        "min": 150.0
+      },
+      "interface_local_bytes": {
+        "max": 39360000.0,
+        "max_over_mean": 1.0601506189598888,
+        "mean": 37126800.0,
+        "min": 34836000.0
+      },
+      "interface_messages": {
+        "max": 1200.0,
+        "max_over_mean": 1.0909090909090908,
+        "mean": 1100.0,
+        "min": 1000.0
+      },
+      "interface_recv_bytes": {
+        "max": 2866400.0,
+        "max_over_mean": 1.1115247401892352,
+        "mean": 2578800.0,
+        "min": 2296000.0
+      },
+      "interface_recv_messages": {
+        "max": 1200.0,
+        "max_over_mean": 1.0909090909090908,
+        "mean": 1100.0,
+        "min": 1000.0
+      },
+      "interface_send_bytes": {
+        "max": 2869600.0,
+        "max_over_mean": 1.112765627423608,
+        "mean": 2578800.0,
+        "min": 2307200.0
+      },
+      "interior_stream_ms": {
+        "max": 2.907232006080449,
+        "max_over_mean": 1.0313809958988644,
+        "mean": 2.8187760077416897,
+        "min": 2.739456008188426
+      },
+      "level_s": {
+        "max": 0.01548927300001779,
+        "max_over_mean": 1.0548455718569942,
+        "mean": 0.014683924749999022,
+        "min": 0.01317832900000937
+      },
+      "local_ms": {
+        "max": 2.008607998490334,
+        "max_over_mean": 1.0128075332593884,
+        "mean": 1.983207996119745,
+        "min": 1.964320001658052
+      },
+      "max_recv_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "max_send_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "pack_ms": {
+        "max": 1.306048009544611,
+        "max_over_mean": 1.0462177350362607,
+        "mean": 1.2483520072419196,
+        "min": 1.187072003725916
+      },
+      "parent_local_bytes": {
+        "max": 82112400.0,
+        "max_over_mean": 1.0601961002037439,
+        "mean": 77450200.0,
+        "min": 73838000.0
+      },
+      "parent_messages": {
+        "max": 450.0,
+        "max_over_mean": 1.0,
+        "mean": 450.0,
+        "min": 450.0
+      },
+      "parent_recv_bytes": {
+        "max": 12982000.0,
+        "max_over_mean": 1.408973496277323,
+        "mean": 9213800.0,
+        "min": 5410800.0
+      },
+      "parent_recv_messages": {
+        "max": 450.0,
+        "max_over_mean": 1.0,
+        "mean": 450.0,
+        "min": 450.0
+      },
+      "parent_send_bytes": {
+        "max": 13320000.0,
+        "max_over_mean": 1.4456576005556883,
+        "mean": 9213800.0,
+        "min": 4850000.0
+      },
+      "peak_fab_bytes": {
+        "max": 77830056.0,
+        "max_over_mean": 1.0883052754088547,
+        "mean": 71514912.0,
+        "min": 65645616.0
+      },
+      "peak_rss_kib": {
+        "max": 1229376.0,
+        "max_over_mean": 1.0422053067546293,
+        "mean": 1179591.0,
+        "min": 1148452.0
+      },
+      "post_recv_s": {
+        "max": 0.0001327859999982195,
+        "max_over_mean": 1.174512687234085,
+        "mean": 0.00011305625000179732,
+        "min": 9.813300001226821e-05
+      },
+      "post_send_s": {
+        "max": 0.0004485040000048457,
+        "max_over_mean": 1.3082192479982742,
+        "mean": 0.0003428355000059114,
+        "min": 0.0002875300000226844
+      },
+      "recv_bytes": {
+        "max": 6000000.0,
+        "max_over_mean": 1.0,
+        "mean": 6000000.0,
+        "min": 6000000.0
+      },
+      "recv_messages": {
+        "max": 450.0,
+        "max_over_mean": 1.0,
+        "mean": 450.0,
+        "min": 450.0
+      },
+      "reflect_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "remote_collision_ms": {
+        "max": 1.877439997158945,
+        "max_over_mean": 1.0755023942853257,
+        "mean": 1.7456399977672845,
+        "min": 1.637056001462042
+      },
+      "restrict_s": {
+        "max": 0.0141942350000015,
+        "max_over_mean": 1.0495315570650898,
+        "mean": 0.013524352749996638,
+        "min": 0.01292047199998336
+      },
+      "reverse_calls": {
+        "max": 50.0,
+        "max_over_mean": 1.0,
+        "mean": 50.0,
+        "min": 50.0
+      },
+      "route_d2h_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_h2d_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_mpi_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "routes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_d2h_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_h2d_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_mpi_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "samples": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "send_bytes": {
+        "max": 6000000.0,
+        "max_over_mean": 1.0,
+        "mean": 6000000.0,
+        "min": 6000000.0
+      },
+      "send_messages": {
+        "max": 450.0,
+        "max_over_mean": 1.0,
+        "mean": 450.0,
+        "min": 450.0
+      },
+      "shell_updates": {
+        "max": 149600.0,
+        "max_over_mean": 1.1,
+        "mean": 136000.0,
+        "min": 123000.0
+      },
+      "snapshot_s": {
+        "max": 0.01112540199997625,
+        "max_over_mean": 1.0742722068770099,
+        "mean": 0.010356222499992466,
+        "min": 0.01000628299999207
+      },
+      "sources": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sponge_patch_cells": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "steps": {
+        "max": 100.0,
+        "max_over_mean": 1.0,
+        "mean": 100.0,
+        "min": 100.0
+      },
+      "sync_s": {
+        "max": 0.005291181999975691,
+        "max_over_mean": 1.2008477589136302,
+        "mean": 0.004406205499989824,
+        "min": 0.003504463999995266
+      },
+      "unpack_ms": {
+        "max": 1.458175995852798,
+        "max_over_mean": 1.037711785181463,
+        "mean": 1.405183998751454,
+        "min": 1.332960003055632
+      },
+      "wait_recv_s": {
+        "max": 0.006059462999989051,
+        "max_over_mean": 1.1588936691100256,
+        "mean": 0.00522866174999681,
+        "min": 0.004280757999985951
+      },
+      "wait_send_s": {
+        "max": 0.0001812740000026736,
+        "max_over_mean": 1.1837355052733345,
+        "mean": 0.0001531372499981032,
+        "min": 9.895199998766202e-05
+      },
+      "window_s": {
+        "max": 1.204057221999999,
+        "max_over_mean": 1.0000786731312667,
+        "mean": 1.2039625024999996,
+        "min": 1.203920062999998
+      },
+      "writer_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      }
+    },
+    "nodes": {
+      "a-Default-string": {
+        "boxes": 104.0,
+        "cell_updates": 8192000.0,
+        "gpu_to_rank": {
+          "0": 0,
+          "1": 1,
+          "2": 2,
+          "3": 3
+        },
+        "max_level_s": 0.01548927300001779
+      }
+    },
+    "ranks_without_boxes": 0,
+    "ranks_without_sources": 4,
+    "rows": [
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 26.0,
+        "cells": 20480.0,
+        "d2h_ms": 1.54796800063923,
+        "device_used_end_bytes": 762839040.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.007134483999983843,
+        "full_out_s": 0.004119069000008579,
+        "full_s": 0.01127561199998439,
+        "gather_s": 0.0,
+        "h2d_ms": 1.911295995116234,
+        "half_interpolate_s": 0.002349246999990839,
+        "half_return_s": 0.004158106000012651,
+        "half_s": 0.0109133650000075,
+        "half_snapshot_s": 0.004377519999970048,
+        "halo_calls": 150.0,
+        "interface_local_bytes": 39360000.0,
+        "interface_messages": 1000.0,
+        "interface_recv_bytes": 2388800.0,
+        "interface_recv_messages": 1000.0,
+        "interface_send_bytes": 2380800.0,
+        "interior_stream_ms": 2.784608002752066,
+        "level": 1.0,
+        "level_s": 0.01317832900000937,
+        "local_ms": 1.964320001658052,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 1.187072003725916,
+        "parent_local_bytes": 82112400.0,
+        "parent_messages": 450.0,
+        "parent_recv_bytes": 12982000.0,
+        "parent_recv_messages": 450.0,
+        "parent_send_bytes": 4850000.0,
+        "peak_fab_bytes": 73071188.0,
+        "peak_rss_kib": 1158760.0,
+        "post_recv_s": 0.0001173710000195172,
+        "post_send_s": 0.0003043299999987426,
+        "rank": 0.0,
+        "recv_bytes": 6000000.0,
+        "recv_messages": 450.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 1.637056001462042,
+        "restrict_s": 0.01292047199998336,
+        "reverse_calls": 50.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 6000000.0,
+        "send_messages": 450.0,
+        "shell_updates": 149600.0,
+        "snapshot_s": 0.01024108499998988,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 100.0,
+        "sync_s": 0.003504463999995266,
+        "unpack_ms": 1.458175995852798,
+        "wait_recv_s": 0.004280757999985951,
+        "wait_send_s": 0.0001812740000026736,
+        "window_s": 1.203920062999998,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 26.0,
+        "cells": 20480.0,
+        "d2h_ms": 1.612287995405495,
+        "device_used_end_bytes": 794296320.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.007655073999988105,
+        "full_out_s": 0.004046427000009345,
+        "full_s": 0.01172205799998949,
+        "gather_s": 0.0,
+        "h2d_ms": 1.910463999956846,
+        "half_interpolate_s": 0.002217746000003018,
+        "half_return_s": 0.004706536999997013,
+        "half_s": 0.01168465299999255,
+        "half_snapshot_s": 0.004726178999998609,
+        "halo_calls": 150.0,
+        "interface_local_bytes": 36163200.0,
+        "interface_messages": 1200.0,
+        "interface_recv_bytes": 2296000.0,
+        "interface_recv_messages": 1200.0,
+        "interface_send_bytes": 2307200.0,
+        "interior_stream_ms": 2.739456008188426,
+        "level": 1.0,
+        "level_s": 0.01544920599998534,
+        "local_ms": 2.008607998490334,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 1.261344008613378,
+        "parent_local_bytes": 74582400.0,
+        "parent_messages": 450.0,
+        "parent_recv_bytes": 6595200.0,
+        "parent_recv_messages": 450.0,
+        "parent_send_bytes": 11194400.0,
+        "peak_fab_bytes": 69512788.0,
+        "peak_rss_kib": 1229376.0,
+        "post_recv_s": 0.0001327859999982195,
+        "post_send_s": 0.0004485040000048457,
+        "rank": 1.0,
+        "recv_bytes": 6000000.0,
+        "recv_messages": 450.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 1.877439997158945,
+        "restrict_s": 0.0141942350000015,
+        "reverse_calls": 50.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 6000000.0,
+        "send_messages": 450.0,
+        "shell_updates": 127200.0,
+        "snapshot_s": 0.01005212000001166,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 100.0,
+        "sync_s": 0.004084955000017487,
+        "unpack_ms": 1.332960003055632,
+        "wait_recv_s": 0.005636840999990511,
+        "wait_send_s": 9.895199998766202e-05,
+        "window_s": 1.203929444,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 26.0,
+        "cells": 20480.0,
+        "d2h_ms": 2.128320008516312,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.006842092999978178,
+        "full_out_s": 0.004307599999989975,
+        "full_s": 0.01116714500001237,
+        "gather_s": 0.0,
+        "h2d_ms": 1.894432001747191,
+        "half_interpolate_s": 0.002219852000003186,
+        "half_return_s": 0.004378913000021356,
+        "half_s": 0.01132594299998857,
+        "half_snapshot_s": 0.004702789000010199,
+        "halo_calls": 150.0,
+        "interface_local_bytes": 38148000.0,
+        "interface_messages": 1200.0,
+        "interface_recv_bytes": 2866400.0,
+        "interface_recv_messages": 1200.0,
+        "interface_send_bytes": 2869600.0,
+        "interior_stream_ms": 2.907232006080449,
+        "level": 1.0,
+        "level_s": 0.01461889099998359,
+        "local_ms": 1.965343995951116,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 1.238944007083774,
+        "parent_local_bytes": 79268000.0,
+        "parent_messages": 450.0,
+        "parent_recv_bytes": 11867200.0,
+        "parent_recv_messages": 450.0,
+        "parent_send_bytes": 7490800.0,
+        "peak_fab_bytes": 77830056.0,
+        "peak_rss_kib": 1148452.0,
+        "post_recv_s": 9.813300001226821e-05,
+        "post_send_s": 0.0003309779999973728,
+        "rank": 2.0,
+        "recv_bytes": 6000000.0,
+        "recv_messages": 450.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 1.796896003186703,
+        "restrict_s": 0.01311763800001131,
+        "reverse_calls": 50.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 6000000.0,
+        "send_messages": 450.0,
+        "shell_updates": 144200.0,
+        "snapshot_s": 0.01112540199997625,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 100.0,
+        "sync_s": 0.005291181999975691,
+        "unpack_ms": 1.448287999257445,
+        "wait_recv_s": 0.004937585000021727,
+        "wait_send_s": 0.0001625489999881324,
+        "window_s": 1.204057221999999,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 26.0,
+        "cells": 20480.0,
+        "d2h_ms": 1.945567993912846,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.008197225000028396,
+        "full_out_s": 0.003891795999983572,
+        "full_s": 0.01210544400001012,
+        "gather_s": 0.0,
+        "h2d_ms": 1.884192002005875,
+        "half_interpolate_s": 0.002116326999992424,
+        "half_return_s": 0.004847038999990616,
+        "half_s": 0.01206638400002547,
+        "half_snapshot_s": 0.005080434999999994,
+        "halo_calls": 150.0,
+        "interface_local_bytes": 34836000.0,
+        "interface_messages": 1000.0,
+        "interface_recv_bytes": 2764000.0,
+        "interface_recv_messages": 1000.0,
+        "interface_send_bytes": 2757600.0,
+        "interior_stream_ms": 2.843808013945818,
+        "level": 1.0,
+        "level_s": 0.01548927300001779,
+        "local_ms": 1.994559988379478,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 1.306048009544611,
+        "parent_local_bytes": 73838000.0,
+        "parent_messages": 450.0,
+        "parent_recv_bytes": 5410800.0,
+        "parent_recv_messages": 450.0,
+        "parent_send_bytes": 13320000.0,
+        "peak_fab_bytes": 65645616.0,
+        "peak_rss_kib": 1181776.0,
+        "post_recv_s": 0.0001039349999771844,
+        "post_send_s": 0.0002875300000226844,
+        "rank": 3.0,
+        "recv_bytes": 6000000.0,
+        "recv_messages": 450.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 1.671167989261448,
+        "restrict_s": 0.01386506599999038,
+        "reverse_calls": 50.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 6000000.0,
+        "send_messages": 450.0,
+        "shell_updates": 123000.0,
+        "snapshot_s": 0.01000628299999207,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 100.0,
+        "sync_s": 0.00474422099997085,
+        "unpack_ms": 1.381311996839941,
+        "wait_recv_s": 0.006059462999989051,
+        "wait_send_s": 0.0001697740000139447,
+        "window_s": 1.203943281000001,
+        "writer_s": 0.0
+      }
+    ]
+  },
+  {
+    "level": 2,
+    "metrics": {
+      "apply_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "batched_ms": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "boxes": {
+        "max": 50.0,
+        "max_over_mean": 1.0,
+        "mean": 50.0,
+        "min": 50.0
+      },
+      "cells": {
+        "max": 39824.0,
+        "max_over_mean": 1.0,
+        "mean": 39824.0,
+        "min": 39824.0
+      },
+      "d2h_ms": {
+        "max": 4.861407995223999,
+        "max_over_mean": 1.1137960737836574,
+        "mean": 4.364719996461645,
+        "min": 3.868991990573704
+      },
+      "device_used_end_bytes": {
+        "max": 794296320.0,
+        "max_over_mean": 1.0208894878706198,
+        "mean": 778043392.0,
+        "min": 762839040.0
+      },
+      "fallback_launch_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "full_in_s": {
+        "max": 0.0408213090000018,
+        "max_over_mean": 1.13190507455792,
+        "mean": 0.03606425124999557,
+        "min": 0.02925734599999075
+      },
+      "full_out_s": {
+        "max": 0.02321196099997991,
+        "max_over_mean": 1.0403586159633824,
+        "mean": 0.02231149975000246,
+        "min": 0.02102730700001487
+      },
+      "full_s": {
+        "max": 0.06409128000001019,
+        "max_over_mean": 1.097092295312704,
+        "mean": 0.0584192235000085,
+        "min": 0.0503212190000113
+      },
+      "gather_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "h2d_ms": {
+        "max": 5.157216011546552,
+        "max_over_mean": 1.047138551952629,
+        "mean": 4.9250560032669455,
+        "min": 4.583647994324565
+      },
+      "half_interpolate_s": {
+        "max": 0.01201411900002114,
+        "max_over_mean": 1.062529657828632,
+        "mean": 0.01130709050001766,
+        "min": 0.0104252080000542
+      },
+      "half_return_s": {
+        "max": 0.02395265999999907,
+        "max_over_mean": 1.084805363769702,
+        "mean": 0.02208014524998614,
+        "min": 0.01992276599996501
+      },
+      "half_s": {
+        "max": 0.06354765900000103,
+        "max_over_mean": 1.1047520499990433,
+        "mean": 0.057522100999999104,
+        "min": 0.05029264800000632
+      },
+      "half_snapshot_s": {
+        "max": 0.02782551799998956,
+        "max_over_mean": 1.1557114049003119,
+        "mean": 0.024076527999989498,
+        "min": 0.01881066399998588
+      },
+      "halo_calls": {
+        "max": 300.0,
+        "max_over_mean": 1.0,
+        "mean": 300.0,
+        "min": 300.0
+      },
+      "interface_local_bytes": {
+        "max": 49064000.0,
+        "max_over_mean": 3.1592232009478183,
+        "mean": 15530400.0,
+        "min": 513600.0
+      },
+      "interface_messages": {
+        "max": 2400.0,
+        "max_over_mean": 1.0909090909090908,
+        "mean": 2200.0,
+        "min": 2000.0
+      },
+      "interface_recv_bytes": {
+        "max": 111025600.0,
+        "max_over_mean": 1.407254180228962,
+        "mean": 78895200.0,
+        "min": 41316800.0
+      },
+      "interface_recv_messages": {
+        "max": 2400.0,
+        "max_over_mean": 1.0909090909090908,
+        "mean": 2200.0,
+        "min": 2000.0
+      },
+      "interface_send_bytes": {
+        "max": 110958400.0,
+        "max_over_mean": 1.4064024173840741,
+        "mean": 78895200.0,
+        "min": 41403200.0
+      },
+      "interior_stream_ms": {
+        "max": 7.823616011999547,
+        "max_over_mean": 1.0319247575956854,
+        "mean": 7.58157603489235,
+        "min": 7.421472067944705
+      },
+      "level_s": {
+        "max": 0.02940080600001238,
+        "max_over_mean": 1.0434882109253414,
+        "mean": 0.028175503750004438,
+        "min": 0.02698809400002844
+      },
+      "local_ms": {
+        "max": 5.374560002237558,
+        "max_over_mean": 1.0279235580521526,
+        "mean": 5.228560003452003,
+        "min": 4.971616001799703
+      },
+      "max_recv_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "max_send_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "pack_ms": {
+        "max": 2.692800008691847,
+        "max_over_mean": 1.032062618989945,
+        "mean": 2.6091440181480716,
+        "min": 2.538336015772074
+      },
+      "parent_local_bytes": {
+        "max": 442806000.0,
+        "max_over_mean": 1.072166895479672,
+        "mean": 413001000.0,
+        "min": 385960800.0
+      },
+      "parent_messages": {
+        "max": 900.0,
+        "max_over_mean": 1.0588235294117647,
+        "mean": 850.0,
+        "min": 800.0
+      },
+      "parent_recv_bytes": {
+        "max": 86714800.0,
+        "max_over_mean": 1.7912654049386694,
+        "mean": 48409800.0,
+        "min": 15044000.0
+      },
+      "parent_recv_messages": {
+        "max": 900.0,
+        "max_over_mean": 1.0588235294117647,
+        "mean": 850.0,
+        "min": 800.0
+      },
+      "parent_send_bytes": {
+        "max": 77606400.0,
+        "max_over_mean": 1.603113419183719,
+        "mean": 48409800.0,
+        "min": 16371200.0
+      },
+      "peak_fab_bytes": {
+        "max": 77830056.0,
+        "max_over_mean": 1.0883052754088547,
+        "mean": 71514912.0,
+        "min": 65645616.0
+      },
+      "peak_rss_kib": {
+        "max": 1229376.0,
+        "max_over_mean": 1.0422053067546293,
+        "mean": 1179591.0,
+        "min": 1148452.0
+      },
+      "post_recv_s": {
+        "max": 0.0002484289999920009,
+        "max_over_mean": 1.1091756380676692,
+        "mean": 0.00022397624998760082,
+        "min": 0.0001841520000063213
+      },
+      "post_send_s": {
+        "max": 0.0007575420000129895,
+        "max_over_mean": 1.172156218488213,
+        "mean": 0.000646280750009609,
+        "min": 0.0005635980000242569
+      },
+      "recv_bytes": {
+        "max": 19171200.0,
+        "max_over_mean": 1.0,
+        "mean": 19171200.0,
+        "min": 19171200.0
+      },
+      "recv_messages": {
+        "max": 900.0,
+        "max_over_mean": 1.0,
+        "mean": 900.0,
+        "min": 900.0
+      },
+      "reflect_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "remote_collision_ms": {
+        "max": 3.22128001973033,
+        "max_over_mean": 1.0433038784544737,
+        "mean": 3.0875760037451982,
+        "min": 2.974879993125796
+      },
+      "restrict_s": {
+        "max": 0.04391973900000323,
+        "max_over_mean": 1.0534207099677042,
+        "mean": 0.041692496250002264,
+        "min": 0.04040546500003828
+      },
+      "reverse_calls": {
+        "max": 100.0,
+        "max_over_mean": 1.0,
+        "mean": 100.0,
+        "min": 100.0
+      },
+      "route_d2h_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_h2d_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_mpi_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "route_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "routes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_d2h_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_h2d_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_mpi_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sample_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "samples": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "send_bytes": {
+        "max": 19171200.0,
+        "max_over_mean": 1.0,
+        "mean": 19171200.0,
+        "min": 19171200.0
+      },
+      "send_messages": {
+        "max": 900.0,
+        "max_over_mean": 1.0,
+        "mean": 900.0,
+        "min": 900.0
+      },
+      "shell_updates": {
+        "max": 429800.0,
+        "max_over_mean": 1.2537922987164527,
+        "mean": 342800.0,
+        "min": 262000.0
+      },
+      "snapshot_s": {
+        "max": 0.04129319800003373,
+        "max_over_mean": 1.1592208020319863,
+        "mean": 0.03562151224999699,
+        "min": 0.03167465999993624
+      },
+      "sources": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sponge_patch_cells": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "steps": {
+        "max": 200.0,
+        "max_over_mean": 1.0,
+        "mean": 200.0,
+        "min": 200.0
+      },
+      "sync_s": {
+        "max": 0.01191803299993666,
+        "max_over_mean": 1.093355719630133,
+        "mean": 0.010900416749974442,
+        "min": 0.009638647999995698
+      },
+      "unpack_ms": {
+        "max": 3.150047997012734,
+        "max_over_mean": 1.016356966770304,
+        "mean": 3.099351999349892,
+        "min": 3.05056000361219
+      },
+      "wait_recv_s": {
+        "max": 0.009819627000013043,
+        "max_over_mean": 1.1114591061023915,
+        "mean": 0.008834897250019402,
+        "min": 0.008356594999998634
+      },
+      "wait_send_s": {
+        "max": 0.0004299569999943742,
+        "max_over_mean": 1.34826926061548,
+        "mean": 0.00031889549999686295,
+        "min": 0.0001917500000061523
+      },
+      "window_s": {
+        "max": 1.204057221999999,
+        "max_over_mean": 1.0000786731312667,
+        "mean": 1.2039625024999996,
+        "min": 1.203920062999998
+      },
+      "writer_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      }
+    },
+    "nodes": {
+      "a-Default-string": {
+        "boxes": 200.0,
+        "cell_updates": 31859200.0,
+        "gpu_to_rank": {
+          "0": 0,
+          "1": 1,
+          "2": 2,
+          "3": 3
+        },
+        "max_level_s": 0.02940080600001238
+      }
+    },
+    "ranks_without_boxes": 0,
+    "ranks_without_sources": 4,
+    "rows": [
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 50.0,
+        "cells": 39824.0,
+        "d2h_ms": 3.868991990573704,
+        "device_used_end_bytes": 762839040.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.0408213090000018,
+        "full_out_s": 0.02321196099997991,
+        "full_s": 0.06409128000001019,
+        "gather_s": 0.0,
+        "h2d_ms": 4.583647994324565,
+        "half_interpolate_s": 0.01201411900002114,
+        "half_return_s": 0.02395265999999907,
+        "half_s": 0.06354765900000103,
+        "half_snapshot_s": 0.02752941800000031,
+        "halo_calls": 300.0,
+        "interface_local_bytes": 513600.0,
+        "interface_messages": 2400.0,
+        "interface_recv_bytes": 111025600.0,
+        "interface_recv_messages": 2400.0,
+        "interface_send_bytes": 110958400.0,
+        "interior_stream_ms": 7.421472067944705,
+        "level": 2.0,
+        "level_s": 0.02698809400002844,
+        "local_ms": 5.212063990533352,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 2.538336015772074,
+        "parent_local_bytes": 442806000.0,
+        "parent_messages": 900.0,
+        "parent_recv_bytes": 86714800.0,
+        "parent_recv_messages": 800.0,
+        "parent_send_bytes": 16371200.0,
+        "peak_fab_bytes": 73071188.0,
+        "peak_rss_kib": 1158760.0,
+        "post_recv_s": 0.0002235609999772237,
+        "post_send_s": 0.0005635980000242569,
+        "rank": 0.0,
+        "recv_bytes": 19171200.0,
+        "recv_messages": 900.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 3.097503998316824,
+        "restrict_s": 0.04144080399998984,
+        "reverse_calls": 100.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 19171200.0,
+        "send_messages": 900.0,
+        "shell_updates": 429800.0,
+        "snapshot_s": 0.04129319800003373,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 200.0,
+        "sync_s": 0.009638647999995698,
+        "unpack_ms": 3.150047997012734,
+        "wait_recv_s": 0.008586587000028345,
+        "wait_send_s": 0.0003660279999806448,
+        "window_s": 1.203920062999998,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 50.0,
+        "cells": 39824.0,
+        "d2h_ms": 3.915808004327118,
+        "device_used_end_bytes": 794296320.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.02925734599999075,
+        "full_out_s": 0.02102730700001487,
+        "full_s": 0.0503212190000113,
+        "gather_s": 0.0,
+        "h2d_ms": 4.961088009178638,
+        "half_interpolate_s": 0.0114968749999953,
+        "half_return_s": 0.01992276599996501,
+        "half_s": 0.05029264800000632,
+        "half_snapshot_s": 0.01881066399998588,
+        "halo_calls": 300.0,
+        "interface_local_bytes": 49064000.0,
+        "interface_messages": 2400.0,
+        "interface_recv_bytes": 41316800.0,
+        "interface_recv_messages": 2400.0,
+        "interface_send_bytes": 41403200.0,
+        "interior_stream_ms": 7.505312042310834,
+        "level": 2.0,
+        "level_s": 0.02940080600001238,
+        "local_ms": 4.971616001799703,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 2.692800008691847,
+        "parent_local_bytes": 403839600.0,
+        "parent_messages": 900.0,
+        "parent_recv_bytes": 39660400.0,
+        "parent_recv_messages": 800.0,
+        "parent_send_bytes": 57458400.0,
+        "peak_fab_bytes": 69512788.0,
+        "peak_rss_kib": 1229376.0,
+        "post_recv_s": 0.0002484289999920009,
+        "post_send_s": 0.0007575420000129895,
+        "rank": 1.0,
+        "recv_bytes": 19171200.0,
+        "recv_messages": 900.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 3.22128001973033,
+        "restrict_s": 0.04391973900000323,
+        "reverse_calls": 100.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 19171200.0,
+        "send_messages": 900.0,
+        "shell_updates": 324200.0,
+        "snapshot_s": 0.03324491200001489,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 200.0,
+        "sync_s": 0.01015033799995635,
+        "unpack_ms": 3.05056000361219,
+        "wait_recv_s": 0.009819627000013043,
+        "wait_send_s": 0.0001917500000061523,
+        "window_s": 1.203929444,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 50.0,
+        "cells": 39824.0,
+        "d2h_ms": 4.812671995721757,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.03949442600001873,
+        "full_out_s": 0.02283264599999768,
+        "full_s": 0.0623660270000066,
+        "gather_s": 0.0,
+        "h2d_ms": 5.157216011546552,
+        "half_interpolate_s": 0.01129216,
+        "half_return_s": 0.02071250400001645,
+        "half_s": 0.05987800400000154,
+        "half_snapshot_s": 0.02782551799998956,
+        "halo_calls": 300.0,
+        "interface_local_bytes": 4049600.0,
+        "interface_messages": 2000.0,
+        "interface_recv_bytes": 89496000.0,
+        "interface_recv_messages": 2000.0,
+        "interface_send_bytes": 89502400.0,
+        "interior_stream_ms": 7.575904017314315,
+        "level": 2.0,
+        "level_s": 0.0279681909999745,
+        "local_ms": 5.374560002237558,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 2.629376025404781,
+        "parent_local_bytes": 419397600.0,
+        "parent_messages": 800.0,
+        "parent_recv_bytes": 52220000.0,
+        "parent_recv_messages": 900.0,
+        "parent_send_bytes": 42203200.0,
+        "peak_fab_bytes": 77830056.0,
+        "peak_rss_kib": 1148452.0,
+        "post_recv_s": 0.0002397629999748574,
+        "post_send_s": 0.0006175370000178759,
+        "rank": 2.0,
+        "recv_bytes": 19171200.0,
+        "recv_messages": 900.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 2.974879993125796,
+        "restrict_s": 0.04100397699997771,
+        "reverse_calls": 100.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 19171200.0,
+        "send_messages": 900.0,
+        "shell_updates": 355200.0,
+        "snapshot_s": 0.0362732790000031,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 200.0,
+        "sync_s": 0.01191803299993666,
+        "unpack_ms": 3.085088003892452,
+        "wait_recv_s": 0.008356594999998634,
+        "wait_send_s": 0.0002878470000062805,
+        "window_s": 1.204057221999999,
+        "writer_s": 0.0
+      },
+      {
+        "apply_s": 0.0,
+        "batched_ms": 0.0,
+        "boxes": 50.0,
+        "cells": 39824.0,
+        "d2h_ms": 4.861407995223999,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.0,
+        "full_in_s": 0.034683923999971,
+        "full_out_s": 0.02217408500001739,
+        "full_s": 0.05689836800000592,
+        "gather_s": 0.0,
+        "h2d_ms": 4.998271998018026,
+        "half_interpolate_s": 0.0104252080000542,
+        "half_return_s": 0.02373265099996402,
+        "half_s": 0.05637009299998752,
+        "half_snapshot_s": 0.02214051199998224,
+        "halo_calls": 300.0,
+        "interface_local_bytes": 8494400.0,
+        "interface_messages": 2000.0,
+        "interface_recv_bytes": 73742400.0,
+        "interface_recv_messages": 2000.0,
+        "interface_send_bytes": 73716800.0,
+        "interior_stream_ms": 7.823616011999547,
+        "level": 2.0,
+        "level_s": 0.02834492400000244,
+        "local_ms": 5.356000019237399,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 2.576064022723585,
+        "parent_local_bytes": 385960800.0,
+        "parent_messages": 800.0,
+        "parent_recv_bytes": 15044000.0,
+        "parent_recv_messages": 900.0,
+        "parent_send_bytes": 77606400.0,
+        "peak_fab_bytes": 65645616.0,
+        "peak_rss_kib": 1181776.0,
+        "post_recv_s": 0.0001841520000063213,
+        "post_send_s": 0.0006464459999833139,
+        "rank": 3.0,
+        "recv_bytes": 19171200.0,
+        "recv_messages": 900.0,
+        "reflect_s": 0.0,
+        "remote_collision_ms": 3.056640003807843,
+        "restrict_s": 0.04040546500003828,
+        "reverse_calls": 100.0,
+        "route_d2h_bytes": 0.0,
+        "route_h2d_bytes": 0.0,
+        "route_mpi_s": 0.0,
+        "route_recv_bytes": 0.0,
+        "route_s": 0.0,
+        "route_send_bytes": 0.0,
+        "routes": 0.0,
+        "sample_d2h_bytes": 0.0,
+        "sample_h2d_bytes": 0.0,
+        "sample_mpi_s": 0.0,
+        "sample_recv_bytes": 0.0,
+        "sample_send_bytes": 0.0,
+        "samples": 0.0,
+        "send_bytes": 19171200.0,
+        "send_messages": 900.0,
+        "shell_updates": 262000.0,
+        "snapshot_s": 0.03167465999993624,
+        "sources": 0.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 200.0,
+        "sync_s": 0.01189464800000906,
+        "unpack_ms": 3.111711992882192,
+        "wait_recv_s": 0.008576780000037587,
+        "wait_send_s": 0.0004299569999943742,
+        "window_s": 1.203943281000001,
+        "writer_s": 0.0
+      }
+    ]
+  },
+  {
+    "level": 3,
+    "metrics": {
+      "apply_s": {
+        "max": 0.02967188399999543,
+        "max_over_mean": 1.0436871226786364,
+        "mean": 0.028429865000003218,
+        "min": 0.0273393010000369
+      },
+      "batched_ms": {
+        "max": 13.88086405396461,
+        "max_over_mean": 1.0653304733710767,
+        "mean": 13.029632025863975,
+        "min": 11.86633611097932
+      },
+      "boxes": {
+        "max": 180.0,
+        "max_over_mean": 1.25,
+        "mean": 144.0,
+        "min": 91.0
+      },
+      "cells": {
+        "max": 33728.0,
+        "max_over_mean": 1.020329138431752,
+        "mean": 33056.0,
+        "min": 32720.0
+      },
+      "d2h_ms": {
+        "max": 10.49897602386773,
+        "max_over_mean": 1.2336503089900634,
+        "mean": 8.51049600308761,
+        "min": 6.465375998057425
+      },
+      "device_used_end_bytes": {
+        "max": 794296320.0,
+        "max_over_mean": 1.0208894878706198,
+        "mean": 778043392.0,
+        "min": 762839040.0
+      },
+      "fallback_launch_s": {
+        "max": 0.003099872000017712,
+        "max_over_mean": 1.0484485238343628,
+        "mean": 0.002956627750002383,
+        "min": 0.002860016999974846
+      },
+      "full_in_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "full_out_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "full_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "gather_s": {
+        "max": 0.07530879100001897,
+        "max_over_mean": 1.0326589745548966,
+        "mean": 0.07292706775000823,
+        "min": 0.06941545800001947
+      },
+      "h2d_ms": {
+        "max": 9.185888001695275,
+        "max_over_mean": 1.1544608537981573,
+        "mean": 7.956863995408639,
+        "min": 6.78006399050355
+      },
+      "half_interpolate_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "half_return_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "half_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "half_snapshot_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "halo_calls": {
+        "max": 400.0,
+        "max_over_mean": 1.0,
+        "mean": 400.0,
+        "min": 400.0
+      },
+      "interface_local_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "interface_messages": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "interface_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "interface_recv_messages": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "interface_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "interior_stream_ms": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "level_s": {
+        "max": 0.8631479840000154,
+        "max_over_mean": 1.016563558023583,
+        "mean": 0.8490841297499978,
+        "min": 0.8343498239999718
+      },
+      "local_ms": {
+        "max": 12.57068803347647,
+        "max_over_mean": 1.0803294905757401,
+        "mean": 11.635976008372383,
+        "min": 10.08524798322469
+      },
+      "max_recv_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "max_send_peers": {
+        "max": 3.0,
+        "max_over_mean": 1.0,
+        "mean": 3.0,
+        "min": 3.0
+      },
+      "pack_ms": {
+        "max": 4.177088014781475,
+        "max_over_mean": 1.10466631663432,
+        "mean": 3.7813120142091066,
+        "min": 3.501472013071179
+      },
+      "parent_local_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "parent_messages": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "parent_recv_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "parent_recv_messages": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "parent_send_bytes": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "peak_fab_bytes": {
+        "max": 77830056.0,
+        "max_over_mean": 1.0883052754088547,
+        "mean": 71514912.0,
+        "min": 65645616.0
+      },
+      "peak_rss_kib": {
+        "max": 1229376.0,
+        "max_over_mean": 1.0422053067546293,
+        "mean": 1179591.0,
+        "min": 1148452.0
+      },
+      "post_recv_s": {
+        "max": 0.0003722510000443435,
+        "max_over_mean": 1.1715741776976956,
+        "mean": 0.00031773575001103893,
+        "min": 0.0002831560000160493
+      },
+      "post_send_s": {
+        "max": 0.001111545000007652,
+        "max_over_mean": 1.1408544052867398,
+        "mean": 0.0009743092500293925,
+        "min": 0.0007630180000148812
+      },
+      "recv_bytes": {
+        "max": 53817600.0,
+        "max_over_mean": 1.3153963474248171,
+        "mean": 40913600.0,
+        "min": 30326400.0
+      },
+      "recv_messages": {
+        "max": 1200.0,
+        "max_over_mean": 1.0,
+        "mean": 1200.0,
+        "min": 1200.0
+      },
+      "reflect_s": {
+        "max": 0.06958895499999329,
+        "max_over_mean": 1.0658088861789639,
+        "mean": 0.0652921512500022,
+        "min": 0.06077677800001879
+      },
+      "remote_collision_ms": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "restrict_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "reverse_calls": {
+        "max": 200.0,
+        "max_over_mean": 1.0,
+        "mean": 200.0,
+        "min": 200.0
+      },
+      "route_d2h_bytes": {
+        "max": 20419200.0,
+        "max_over_mean": 1.2760723927607238,
+        "mean": 16001600.0,
+        "min": 11955200.0
+      },
+      "route_h2d_bytes": {
+        "max": 20966400.0,
+        "max_over_mean": 1.3102689731026897,
+        "mean": 16001600.0,
+        "min": 10908800.0
+      },
+      "route_mpi_s": {
+        "max": 0.02318476199991082,
+        "max_over_mean": 1.4834693524766813,
+        "mean": 0.015628743499960684,
+        "min": 0.01005057999997661
+      },
+      "route_recv_bytes": {
+        "max": 20966400.0,
+        "max_over_mean": 1.3102689731026897,
+        "mean": 16001600.0,
+        "min": 10908800.0
+      },
+      "route_s": {
+        "max": 0.03280156800003908,
+        "max_over_mean": 1.2711735663263668,
+        "mean": 0.02580416150001774,
+        "min": 0.02104984900000062
+      },
+      "route_send_bytes": {
+        "max": 20419200.0,
+        "max_over_mean": 1.2760723927607238,
+        "mean": 16001600.0,
+        "min": 11955200.0
+      },
+      "routes": {
+        "max": 64258800.0,
+        "max_over_mean": 1.060796354992076,
+        "mean": 60576000.0,
+        "min": 57911600.0
+      },
+      "sample_d2h_bytes": {
+        "max": 54972800.0,
+        "max_over_mean": 1.2822062994476788,
+        "mean": 42873600.0,
+        "min": 32572800.0
+      },
+      "sample_h2d_bytes": {
+        "max": 56400000.0,
+        "max_over_mean": 1.3154948499776087,
+        "mean": 42873600.0,
+        "min": 31289600.0
+      },
+      "sample_mpi_s": {
+        "max": 0.01958098600000824,
+        "max_over_mean": 1.2018790229738272,
+        "mean": 0.016291977499997227,
+        "min": 0.01391421100000301
+      },
+      "sample_recv_bytes": {
+        "max": 56400000.0,
+        "max_over_mean": 1.3154948499776087,
+        "mean": 42873600.0,
+        "min": 31289600.0
+      },
+      "sample_send_bytes": {
+        "max": 54972800.0,
+        "max_over_mean": 1.2822062994476788,
+        "mean": 42873600.0,
+        "min": 32572800.0
+      },
+      "samples": {
+        "max": 4592400.0,
+        "max_over_mean": 1.0304254173397953,
+        "mean": 4456800.0,
+        "min": 4360800.0
+      },
+      "send_bytes": {
+        "max": 53817600.0,
+        "max_over_mean": 1.3153963474248171,
+        "mean": 40913600.0,
+        "min": 30326400.0
+      },
+      "send_messages": {
+        "max": 1200.0,
+        "max_over_mean": 1.0,
+        "mean": 1200.0,
+        "min": 1200.0
+      },
+      "shell_updates": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "snapshot_s": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "sources": {
+        "max": 14941200.0,
+        "max_over_mean": 1.0643699777739783,
+        "mean": 14037600.0,
+        "min": 13416800.0
+      },
+      "sponge_patch_cells": {
+        "max": 0.0,
+        "max_over_mean": null,
+        "mean": 0.0,
+        "min": 0.0
+      },
+      "steps": {
+        "max": 400.0,
+        "max_over_mean": 1.0,
+        "mean": 400.0,
+        "min": 400.0
+      },
+      "sync_s": {
+        "max": 0.04084508400000431,
+        "max_over_mean": 1.1392681854943085,
+        "mean": 0.03585203600000675,
+        "min": 0.02964691099998618
+      },
+      "unpack_ms": {
+        "max": 7.077375989407301,
+        "max_over_mean": 1.1492022738982817,
+        "mean": 6.158511995803565,
+        "min": 5.443263994529843
+      },
+      "wait_recv_s": {
+        "max": 0.02347848800002694,
+        "max_over_mean": 1.156871164614429,
+        "mean": 0.020294816500030954,
+        "min": 0.0173310510000384
+      },
+      "wait_send_s": {
+        "max": 0.004614159000031037,
+        "max_over_mean": 2.8874930303131245,
+        "mean": 0.0015979809999855377,
+        "min": 0.000283257999935671
+      },
+      "window_s": {
+        "max": 1.204057221999999,
+        "max_over_mean": 1.0000786731312667,
+        "mean": 1.2039625024999996,
+        "min": 1.203920062999998
+      },
+      "writer_s": {
+        "max": 0.5484258549999481,
+        "max_over_mean": 1.0016149174178839,
+        "mean": 0.5475416204999863,
+        "min": 0.5464015149999781
+      }
+    },
+    "nodes": {
+      "a-Default-string": {
+        "boxes": 576.0,
+        "cell_updates": 52889600.0,
+        "gpu_to_rank": {
+          "0": 0,
+          "1": 1,
+          "2": 2,
+          "3": 3
+        },
+        "max_level_s": 0.8631479840000154
+      }
+    },
+    "ranks_without_boxes": 0,
+    "ranks_without_sources": 0,
+    "rows": [
+      {
+        "apply_s": 0.0273393010000369,
+        "batched_ms": 13.87155200354755,
+        "boxes": 180.0,
+        "cells": 33728.0,
+        "d2h_ms": 6.465375998057425,
+        "device_used_end_bytes": 762839040.0,
+        "fallback_launch_s": 0.002950604000020007,
+        "full_in_s": 0.0,
+        "full_out_s": 0.0,
+        "full_s": 0.0,
+        "gather_s": 0.06941545800001947,
+        "h2d_ms": 6.78006399050355,
+        "half_interpolate_s": 0.0,
+        "half_return_s": 0.0,
+        "half_s": 0.0,
+        "half_snapshot_s": 0.0,
+        "halo_calls": 400.0,
+        "interface_local_bytes": 0.0,
+        "interface_messages": 0.0,
+        "interface_recv_bytes": 0.0,
+        "interface_recv_messages": 0.0,
+        "interface_send_bytes": 0.0,
+        "interior_stream_ms": 0.0,
+        "level": 3.0,
+        "level_s": 0.8343498239999718,
+        "local_ms": 11.45718400552869,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 3.534368013497442,
+        "parent_local_bytes": 0.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 73071188.0,
+        "peak_rss_kib": 1158760.0,
+        "post_recv_s": 0.0003204169999975193,
+        "post_send_s": 0.0009670980000784368,
+        "rank": 0.0,
+        "recv_bytes": 30326400.0,
+        "recv_messages": 1200.0,
+        "reflect_s": 0.06351848100001334,
+        "remote_collision_ms": 0.0,
+        "restrict_s": 0.0,
+        "reverse_calls": 200.0,
+        "route_d2h_bytes": 11955200.0,
+        "route_h2d_bytes": 11600000.0,
+        "route_mpi_s": 0.01871459999997427,
+        "route_recv_bytes": 11600000.0,
+        "route_s": 0.02787298200000876,
+        "route_send_bytes": 11955200.0,
+        "routes": 57911600.0,
+        "sample_d2h_bytes": 32572800.0,
+        "sample_h2d_bytes": 31289600.0,
+        "sample_mpi_s": 0.01758963000001401,
+        "sample_recv_bytes": 31289600.0,
+        "sample_send_bytes": 32572800.0,
+        "samples": 4360800.0,
+        "send_bytes": 30326400.0,
+        "send_messages": 1200.0,
+        "shell_updates": 0.0,
+        "snapshot_s": 0.0,
+        "sources": 13416800.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 400.0,
+        "sync_s": 0.0339146460000066,
+        "unpack_ms": 7.077375989407301,
+        "wait_recv_s": 0.01878287799999612,
+        "wait_send_s": 0.0007842199999963384,
+        "window_s": 1.203920062999998,
+        "writer_s": 0.5464015149999781
+      },
+      {
+        "apply_s": 0.02967188399999543,
+        "batched_ms": 13.88086405396461,
+        "boxes": 163.0,
+        "cells": 33056.0,
+        "d2h_ms": 8.98959999717772,
+        "device_used_end_bytes": 794296320.0,
+        "fallback_launch_s": 0.003099872000017712,
+        "full_in_s": 0.0,
+        "full_out_s": 0.0,
+        "full_s": 0.0,
+        "gather_s": 0.07488587099999933,
+        "h2d_ms": 8.744383998215199,
+        "half_interpolate_s": 0.0,
+        "half_return_s": 0.0,
+        "half_s": 0.0,
+        "half_snapshot_s": 0.0,
+        "halo_calls": 400.0,
+        "interface_local_bytes": 0.0,
+        "interface_messages": 0.0,
+        "interface_recv_bytes": 0.0,
+        "interface_recv_messages": 0.0,
+        "interface_send_bytes": 0.0,
+        "interior_stream_ms": 0.0,
+        "level": 3.0,
+        "level_s": 0.8631479840000154,
+        "local_ms": 12.43078401125968,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 4.177088014781475,
+        "parent_local_bytes": 0.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 69512788.0,
+        "peak_rss_kib": 1229376.0,
+        "post_recv_s": 0.0003722510000443435,
+        "post_send_s": 0.001111545000007652,
+        "rank": 1.0,
+        "recv_bytes": 48851200.0,
+        "recv_messages": 1200.0,
+        "reflect_s": 0.06958895499999329,
+        "remote_collision_ms": 0.0,
+        "restrict_s": 0.0,
+        "reverse_calls": 200.0,
+        "route_d2h_bytes": 18390400.0,
+        "route_h2d_bytes": 20966400.0,
+        "route_mpi_s": 0.01005057999997661,
+        "route_recv_bytes": 20966400.0,
+        "route_s": 0.0214922470000225,
+        "route_send_bytes": 18390400.0,
+        "routes": 64258800.0,
+        "sample_d2h_bytes": 51062400.0,
+        "sample_h2d_bytes": 52278400.0,
+        "sample_mpi_s": 0.01408308299996364,
+        "sample_recv_bytes": 52278400.0,
+        "sample_send_bytes": 51062400.0,
+        "samples": 4443600.0,
+        "send_bytes": 48851200.0,
+        "send_messages": 1200.0,
+        "shell_updates": 0.0,
+        "snapshot_s": 0.0,
+        "sources": 14941200.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 400.0,
+        "sync_s": 0.03900150300002991,
+        "unpack_ms": 6.47753600217402,
+        "wait_recv_s": 0.02347848800002694,
+        "wait_send_s": 0.0007102869999791039,
+        "window_s": 1.203929444,
+        "writer_s": 0.5484258549999481
+      },
+      {
+        "apply_s": 0.02849650899994671,
+        "batched_ms": 11.86633611097932,
+        "boxes": 91.0,
+        "cells": 32720.0,
+        "d2h_ms": 8.088031993247569,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.002860016999974846,
+        "full_in_s": 0.0,
+        "full_out_s": 0.0,
+        "full_s": 0.0,
+        "gather_s": 0.07209815099999517,
+        "h2d_ms": 7.117119991220534,
+        "half_interpolate_s": 0.0,
+        "half_return_s": 0.0,
+        "half_s": 0.0,
+        "half_snapshot_s": 0.0,
+        "halo_calls": 400.0,
+        "interface_local_bytes": 0.0,
+        "interface_messages": 0.0,
+        "interface_recv_bytes": 0.0,
+        "interface_recv_messages": 0.0,
+        "interface_send_bytes": 0.0,
+        "interior_stream_ms": 0.0,
+        "level": 3.0,
+        "level_s": 0.8427236050000033,
+        "local_ms": 10.08524798322469,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 3.501472013071179,
+        "parent_local_bytes": 0.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 77830056.0,
+        "peak_rss_kib": 1148452.0,
+        "post_recv_s": 0.0002831560000160493,
+        "post_send_s": 0.0010555760000166,
+        "rank": 2.0,
+        "recv_bytes": 30659200.0,
+        "recv_messages": 1200.0,
+        "reflect_s": 0.06077677800001879,
+        "remote_collision_ms": 0.0,
+        "restrict_s": 0.0,
+        "reverse_calls": 200.0,
+        "route_d2h_bytes": 13241600.0,
+        "route_h2d_bytes": 10908800.0,
+        "route_mpi_s": 0.02318476199991082,
+        "route_recv_bytes": 10908800.0,
+        "route_s": 0.03280156800003908,
+        "route_send_bytes": 13241600.0,
+        "routes": 58845600.0,
+        "sample_d2h_bytes": 32886400.0,
+        "sample_h2d_bytes": 31526400.0,
+        "sample_mpi_s": 0.01958098600000824,
+        "sample_recv_bytes": 31526400.0,
+        "sample_send_bytes": 32886400.0,
+        "samples": 4592400.0,
+        "send_bytes": 30659200.0,
+        "send_messages": 1200.0,
+        "shell_updates": 0.0,
+        "snapshot_s": 0.0,
+        "sources": 13589200.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 400.0,
+        "sync_s": 0.02964691099998618,
+        "unpack_ms": 5.443263994529843,
+        "wait_recv_s": 0.0173310510000384,
+        "wait_send_s": 0.004614159000031037,
+        "window_s": 1.204057221999999,
+        "writer_s": 0.547556622000041
+      },
+      {
+        "apply_s": 0.02821176600003383,
+        "batched_ms": 12.49977593496442,
+        "boxes": 142.0,
+        "cells": 32720.0,
+        "d2h_ms": 10.49897602386773,
+        "device_used_end_bytes": 777519104.0,
+        "fallback_launch_s": 0.002916017999996967,
+        "full_in_s": 0.0,
+        "full_out_s": 0.0,
+        "full_s": 0.0,
+        "gather_s": 0.07530879100001897,
+        "h2d_ms": 9.185888001695275,
+        "half_interpolate_s": 0.0,
+        "half_return_s": 0.0,
+        "half_s": 0.0,
+        "half_snapshot_s": 0.0,
+        "halo_calls": 400.0,
+        "interface_local_bytes": 0.0,
+        "interface_messages": 0.0,
+        "interface_recv_bytes": 0.0,
+        "interface_recv_messages": 0.0,
+        "interface_send_bytes": 0.0,
+        "interior_stream_ms": 0.0,
+        "level": 3.0,
+        "level_s": 0.8561151060000007,
+        "local_ms": 12.57068803347647,
+        "max_recv_peers": 3.0,
+        "max_send_peers": 3.0,
+        "pack_ms": 3.91232001548633,
+        "parent_local_bytes": 0.0,
+        "parent_messages": 0.0,
+        "parent_recv_bytes": 0.0,
+        "parent_recv_messages": 0.0,
+        "parent_send_bytes": 0.0,
+        "peak_fab_bytes": 65645616.0,
+        "peak_rss_kib": 1181776.0,
+        "post_recv_s": 0.0002951189999862436,
+        "post_send_s": 0.0007630180000148812,
+        "rank": 3.0,
+        "recv_bytes": 53817600.0,
+        "recv_messages": 1200.0,
+        "reflect_s": 0.0672843909999834,
+        "remote_collision_ms": 0.0,
+        "restrict_s": 0.0,
+        "reverse_calls": 200.0,
+        "route_d2h_bytes": 20419200.0,
+        "route_h2d_bytes": 20531200.0,
+        "route_mpi_s": 0.01056503199998104,
+        "route_recv_bytes": 20531200.0,
+        "route_s": 0.02104984900000062,
+        "route_send_bytes": 20419200.0,
+        "routes": 61288000.0,
+        "sample_d2h_bytes": 54972800.0,
+        "sample_h2d_bytes": 56400000.0,
+        "sample_mpi_s": 0.01391421100000301,
+        "sample_recv_bytes": 56400000.0,
+        "sample_send_bytes": 54972800.0,
+        "samples": 4430400.0,
+        "send_bytes": 53817600.0,
+        "send_messages": 1200.0,
+        "shell_updates": 0.0,
+        "snapshot_s": 0.0,
+        "sources": 14203200.0,
+        "sponge_patch_cells": 0.0,
+        "steps": 400.0,
+        "sync_s": 0.04084508400000431,
+        "unpack_ms": 5.635871997103095,
+        "wait_recv_s": 0.02158684900006236,
+        "wait_send_s": 0.000283257999935671,
+        "window_s": 1.203943281000001,
+        "writer_s": 0.5477824899999781
+      }
+    ]
+  }
+]

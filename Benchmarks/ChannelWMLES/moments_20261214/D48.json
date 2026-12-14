@@ -1,0 +1,68 @@
+{
+  "header_sha256": "51cd240993f43b47cfbf31e05b0468b03271e4971ffc885b017d04479fcc06c4",
+  "binaries": {
+    "old": "4d7fdb3812e8a9db7caa16bdc2974569e6367adadf463d6e81e39a67e73160b5",
+    "new": "9c4dee53996f76911b8e322cc193e72332577f7df70ca81a97bd0f19e3b63b7f"
+  },
+  "nu": 0.0048,
+  "cs": 0.16,
+  "ranks": {
+    "4": {
+      "ms": {
+        "old": 23.556798,
+        "new": 22.92046254
+      },
+      "change_percent": -2.701281642776754,
+      "samples": [
+        {
+          "build": "old",
+          "start": "2026-12-14T11:29:02.601+00:00",
+          "end": "2026-12-14T11:29:20.811+00:00",
+          "layout": "8c582dceb6cb1d4cab4b5edfa0506d37e9dfb941c16bd77659a0dd460018ba98",
+          "ms": 23.63491478,
+          "arena_max_mb": 393
+        },
+        {
+          "build": "new",
+          "start": "2026-12-14T11:29:20.811+00:00",
+          "end": "2026-12-14T11:29:38.480+00:00",
+          "layout": "8c582dceb6cb1d4cab4b5edfa0506d37e9dfb941c16bd77659a0dd460018ba98",
+          "ms": 22.92046254,
+          "arena_max_mb": 390
+        },
+        {
+          "build": "new",
+          "start": "2026-12-14T11:29:38.480+00:00",
+          "end": "2026-12-14T11:29:56.949+00:00",
+          "layout": "8c582dceb6cb1d4cab4b5edfa0506d37e9dfb941c16bd77659a0dd460018ba98",
+          "ms": 23.01368686,
+          "arena_max_mb": 390
+        },
+        {
+          "build": "old",
+          "start": "2026-12-14T11:29:56.949+00:00",
+          "end": "2026-12-14T11:30:14.766+00:00",
+          "layout": "8c582dceb6cb1d4cab4b5edfa0506d37e9dfb941c16bd77659a0dd460018ba98",
+          "ms": 23.528657080000002,
+          "arena_max_mb": 393
+        },
+        {
+          "build": "old",
+          "start": "2026-12-14T11:30:14.766+00:00",
+          "end": "2026-12-14T11:30:32.619+00:00",
+          "layout": "8c582dceb6cb1d4cab4b5edfa0506d37e9dfb941c16bd77659a0dd460018ba98",
+          "ms": 23.556798,
+          "arena_max_mb": 393
+        },
+        {
+          "build": "new",
+          "start": "2026-12-14T11:30:32.619+00:00",
+          "end": "2026-12-14T11:30:50.452+00:00",
+          "layout": "8c582dceb6cb1d4cab4b5edfa0506d37e9dfb941c16bd77659a0dd460018ba98",
+          "ms": 22.72390522,
+          "arena_max_mb": 390
+        }
+      ]
+    }
+  }
+}

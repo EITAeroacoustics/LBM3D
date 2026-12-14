@@ -1,0 +1,49 @@
+{
+  "case": "D48",
+  "header_sha256": "51cd240993f43b47cfbf31e05b0468b03271e4971ffc885b017d04479fcc06c4",
+  "cells": [
+    1769472,
+    81920,
+    159296,
+    132224
+  ],
+  "fine_steps": 8,
+  "binaries": {
+    "old": "cb59f1317a944b13b1f3504aafaa90a662299a85228ffff5b8c05bad3fc10748",
+    "new": "32b9f934969820454332fdda2b91c41559bd44f429bfcd265007eb0fa7dba209"
+  },
+  "runs": [
+    {
+      "build": "old",
+      "ranks": 4,
+      "digests": {
+        "field_sha256": "bbef84323bc2406a1fa736f8d92cf5b713ca25a802e5d9e1534d9c7c9afe0970",
+        "live_sha256": "a44f33c359aaec5430bfc07a9c166e243a113c7b805f24ffeb1c9a2a931e8c73"
+      }
+    },
+    {
+      "build": "new",
+      "ranks": 4,
+      "digests": {
+        "field_sha256": "bbef84323bc2406a1fa736f8d92cf5b713ca25a802e5d9e1534d9c7c9afe0970",
+        "live_sha256": "a44f33c359aaec5430bfc07a9c166e243a113c7b805f24ffeb1c9a2a931e8c73"
+      }
+    },
+    {
+      "build": "new",
+      "ranks": 2,
+      "digests": {
+        "field_sha256": "bbef84323bc2406a1fa736f8d92cf5b713ca25a802e5d9e1534d9c7c9afe0970",
+        "live_sha256": "a44f33c359aaec5430bfc07a9c166e243a113c7b805f24ffeb1c9a2a931e8c73"
+      }
+    },
+    {
+      "build": "new",
+      "ranks": 1,
+      "digests": {
+        "field_sha256": "bbef84323bc2406a1fa736f8d92cf5b713ca25a802e5d9e1534d9c7c9afe0970",
+        "live_sha256": "a44f33c359aaec5430bfc07a9c166e243a113c7b805f24ffeb1c9a2a931e8c73"
+      }
+    }
+  ]
+}

@@ -14,6 +14,7 @@
 #include <PackageInitialState.H>
 
 #include "../Core/RefinementFieldStream.H"
+#include "WallSampleAudit.H"
 
 #include <AMReX.H>
 #include <AMReX_ParReduce.H>
@@ -61,25 +62,18 @@ Four FluidTotals(
           all.momentum[2] - missing_momentum[2]};
 }
 
-Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
-                          lbm3d::BoundaryConditions const& boundary) {
-  if (boundary.lo[0] != lbm3d::BoundaryCondition::VelocityInlet) {
-    return {};
-  }
+template <typename Relaxation>
+Four ComputeOutgoingFlux(lbm3d::LBM3D const& coarse, Relaxation relaxation) {
   auto const& distribution = coarse.DistributionState();
   auto const fields = distribution.const_arrays();
   auto const reader = coarse.MakePhysicalPopulationReader();
   auto const& geometry = coarse.DomainGeometry();
   int const lo_x = geometry.Domain().smallEnd(0);
   int const hi_x = geometry.Domain().bigEnd(0);
-  amrex::Real const tau = coarse.RelaxationTime();
-  amrex::GpuArray<amrex::Real, lbm3d::d3q19::ndir> weights{};
   amrex::GpuArray<int, lbm3d::d3q19::ndir> cx{};
   amrex::GpuArray<int, lbm3d::d3q19::ndir> cy{};
   amrex::GpuArray<int, lbm3d::d3q19::ndir> cz{};
   for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
-    weights[q] = amrex::Real(lbm3d::d3q19::weight_numerators[q]) /
-                 lbm3d::d3q19::weight_denominator;
     cx[q] = lbm3d::d3q19::cx[q];
     cy[q] = lbm3d::d3q19::cy[q];
     cz[q] = lbm3d::d3q19::cz[q];
@@ -95,16 +89,14 @@ Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
         if (i != lo_x && i != hi_x) {
           return {0.0, 0.0, 0.0, 0.0};
         }
-        amrex::Real incoming[lbm3d::d3q19::ndir];
-        reader.ReadCell(fields[box], i, j, k, incoming);
-        auto moments = lbm3d::ComputeMoments(incoming, cx, cy, cz);
+        amrex::Real post_collision[lbm3d::d3q19::ndir];
+        reader.ReadPostCollisionCell<false>(fields[box], box, i, j, k,
+                                            relaxation, post_collision);
         amrex::Real outgoing[4]{};
         int const normal = i == lo_x ? -1 : 1;
         for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
           if (cx[q] * normal > 0) {
-            amrex::Real post = lbm3d::PostCollisionPopulation<false>(
-                incoming[q], weights[q], cx[q], cy[q], cz[q], moments, tau,
-                amrex::GpuArray<amrex::Real, 3>{});
+            amrex::Real const post = post_collision[q];
             outgoing[0] += post;
             outgoing[1] += cx[q] * post;
             outgoing[2] += cy[q] * post;
@@ -113,8 +105,8 @@ Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
         }
         return {outgoing[0], outgoing[1], outgoing[2], outgoing[3]};
       });
-  Four outgoing{amrex::get<0>(reduced), amrex::get<1>(reduced),
-                amrex::get<2>(reduced), amrex::get<3>(reduced)};
+  Four outgoing = {amrex::get<0>(reduced), amrex::get<1>(reduced),
+                   amrex::get<2>(reduced), amrex::get<3>(reduced)};
   double cell_volume = 1.0;
   for (int axis = 0; axis < 3; ++axis) {
     cell_volume *= geometry.CellSize(axis);
@@ -124,6 +116,18 @@ Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
     amrex::ParallelDescriptor::ReduceRealSum(outgoing[component]);
   }
   return outgoing;
+}
+
+Four OutgoingBoundaryFlux(lbm3d::LBM3D const& coarse,
+                          lbm3d::BoundaryConditions const& boundary) {
+  Four flux{};
+  if (boundary.lo[0] == lbm3d::BoundaryCondition::VelocityInlet) {
+    coarse.MakePhysicalPopulationReader().WithRelaxation(
+        coarse.RelaxationTime(), [&](auto relaxation) {
+          flux = ComputeOutgoingFlux(coarse, relaxation);
+        });
+  }
+  return flux;
 }
 
 Four Incoming(lbm3d::LBM3D const& coarse,
@@ -202,6 +206,8 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("test").query("steps", steps);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(steps >= 0,
                                      "test.steps must be nonnegative.");
+    bool feedback = false;
+    amrex::ParmParse("test").query("wall_feedback", feedback);
     bool collect_loads = true;
     amrex::ParmParse("test").query("collect_loads", collect_loads);
     bool const ledger_supported =
@@ -214,6 +220,9 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::SolverParameters parameters(nu);
     parameters.max_step = steps;
+    amrex::Real cs;
+    if (amrex::ParmParse("test").query("smagorinsky_cs", cs))
+      parameters.smagorinsky_cs = cs;
 
     std::vector<lbm3d::CaseDefinition> definitions;
     std::vector<amrex::Geometry> geometries;
@@ -233,6 +242,7 @@ int main(int argc, char* argv[]) {
     std::unique_ptr<lbm3d::ibm::ReflectedTransportCorrection>
         reflected_correction;
     std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
+    std::unique_ptr<lbm3d::tests::WallSampleAudit> wall_audit;
     if (package.has_surfels) {
       int const finest = level_count - 1;
       for (int level = 0; level < level_count; ++level) {
@@ -241,11 +251,51 @@ int main(int argc, char* argv[]) {
       }
       auto local_transport =
           lbm3d::ReadEbBlocks(directory, package, layouts[finest].mapping);
+      std::vector<lbm3d::case_io::WallStencil> stencils;
+      if (amrex::ParallelDescriptor::NProcs() == 1)
+        for (auto const& block : local_transport)
+          stencils.insert(stencils.end(), block.stencils.begin(),
+                          block.stencils.end());
+#if LBM_ENABLE_TEST_HOOKS
+      // Inject after package validation so this exercises runtime failure
+      // propagation, not the static stencil validator.
+      bool invalid_sample = false;
+      amrex::ParmParse("test").query("invalid_wall_sample", invalid_sample);
+      if (invalid_sample) {
+        AMREX_ALWAYS_ASSERT(feedback &&
+                            amrex::ParallelDescriptor::NProcs() == 1);
+        for (auto& block : local_transport)
+          if (!block.stencils.empty()) {
+            block.stencils.front().distance = 0.;
+            break;
+          }
+      }
+      std::unique_ptr<lbm3d::tests::WallLiveAudit> live;
+      int sampling =
+          !local_transport.empty() && local_transport.front().wall_sampling;
+      amrex::ParallelDescriptor::ReduceIntMax(sampling);
+      if (sampling) {
+        double volume = 1.;
+        for (int d = 0; d < 3; ++d)
+          volume *= geometries[finest].CellSize(d);
+        live = std::make_unique<lbm3d::tests::WallLiveAudit>(
+            local_transport, package.eb_subdivisions, layouts[finest].boxes,
+            layouts[finest].mapping, volume);
+      }
+#endif
       reflected_correction =
           std::make_unique<lbm3d::ibm::ReflectedTransportCorrection>(
               std::move(local_transport), fluid_boxes.back(),
               layouts[finest].boxes, layouts[finest].mapping,
-              geometries[finest], collect_loads);
+              geometries[finest], collect_loads,
+              feedback ? package.eb_subdivisions : 0);
+      if (reflected_correction->HasWallSampling())
+        wall_audit = std::make_unique<lbm3d::tests::WallSampleAudit>(
+            *reflected_correction, std::move(stencils));
+#if LBM_ENABLE_TEST_HOOKS
+      if (wall_audit)
+        wall_audit->SetLive(std::move(live));
+#endif
     }
 
     lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
@@ -322,7 +372,9 @@ int main(int argc, char* argv[]) {
           }
           reflected_correction->ResetAccumulatedLoad();
         },
-        reflected_correction.get(),
+        wall_audit
+            ? static_cast<lbm3d::PopulationStepCorrection*>(wall_audit.get())
+            : reflected_correction.get(),
         [&](lbm3d::FixedHierarchyDriver const& initialized) {
           if (reflected_correction) {
             reflected_correction->Initialize(

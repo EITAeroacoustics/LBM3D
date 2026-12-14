@@ -1,0 +1,17 @@
+# 可选续算示例。首段须在 run.inputs 中增加 checkpoint.prefix = state 并完成 100 步。
+package.directory = package-v1
+fluid.kinematic_viscosity = 0.06
+restart.path = state_100
+# 目标为绝对步号，本段再推进 50 步。
+run.max_steps = 150
+
+log.progress_interval_steps = 20
+log.metrics_interval_steps = 10
+probe.groups = centerline
+probe.centerline.points_file = points.csv
+probe.centerline.output_file = centerline-resumed.csv
+probe.centerline.fields = density velocity_x velocity_y velocity_z
+probe.centerline.interval_steps = 10
+
+# 使用新的输出前缀，终态写入 continuation_150。
+checkpoint.prefix = continuation

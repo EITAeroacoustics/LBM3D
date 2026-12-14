@@ -1,0 +1,332 @@
+{
+  "status": "trial_complete",
+  "role": "Re=300 physical diagnostic trial; no automatic physical acceptance",
+  "case": {
+    "package_version": "LBM3D_CASE_V17",
+    "side_boundary": "far_field",
+    "reynolds": 300,
+    "speed": 0.1,
+    "diameter": 12.0,
+    "center": [
+      96.0,
+      96.0,
+      96.0
+    ],
+    "sphere_subdivisions": 5,
+    "wake_perturbation_amplitude": 0.001,
+    "viscosity": 0.004000000000000001,
+    "domain_cells": [
+      384,
+      192,
+      192
+    ],
+    "level_cells": [
+      14155776,
+      1327104,
+      1327104,
+      2097152
+    ]
+  },
+  "runtime": {
+    "ranks": 4,
+    "gpu_devices": "0,1,2,3",
+    "requested_coarse_steps": 30000,
+    "metrics_interval": 1200,
+    "load_interval": 20,
+    "solver_wall_seconds": 3569.7270198711194
+  },
+  "evidence": {
+    "solver_sha256": "d427bab956e4b6f9a9c4efaa2240bedf94c2d33a3e7166522d159d8a4404c88c",
+    "input_sha256": "c078af14fbcd47f963da80d7190c361a9daa04d54611538e3bf471e405663194",
+    "package_header_sha256": "cc5fd459398e02d0fc17695891b86149ec7e89c90840c29db60e3e77363e0278",
+    "layout_sha256": "470d9006e4e0a1f65f66fd8d0c30bd8e5c4b27af07b5add446ef9af3a30a524b",
+    "rerun_command": "python3 /tmp/lbm3d-binary-stl-source-20261212/Benchmarks/RefinedSphere3D/T35_re250_sparse.py /tmp/lbm3d-binary-stl-gpu-build-20261212/lbm3d /home/hanbo/workspace/LBM/runs/re300_d96_v17_binary_stl_20261212/inputs /home/hanbo/workspace/LBM/runs/re300_d96_v17_binary_stl_20261212/long-t250 --steps 30000 --reynolds 300 --ranks 4 --gpu-devices 0,1,2,3 --load-interval 20 --metrics-interval 1200 --window-start-tstar 130 --window-end-tstar 250 --export-center-plane --export-surfel-density --timeout 7200",
+    "solver_command": [
+      "mpirun",
+      "-np",
+      "4",
+      "python3",
+      "/tmp/lbm3d-binary-stl-source-20261212/Benchmarks/TGV3D/rank_gpu.py",
+      "/tmp/lbm3d-binary-stl-gpu-build-20261212/lbm3d",
+      "/home/hanbo/workspace/LBM/runs/re300_d96_v17_binary_stl_20261212/inputs",
+      "package.path=/home/hanbo/workspace/LBM/runs/re300_d96_v17_binary_stl_20261212/package",
+      "physics.nu=0.004000000000000001",
+      "max_step=30000",
+      "lbm3d.wall_time_limit_s=0",
+      "lbm3d.progress_interval=3000",
+      "lbm3d.metrics_interval=1200",
+      "ibm.load_interval=20",
+      "amrex.the_arena_init_size=0",
+      "lbm3d.sample_plane_path=/home/hanbo/workspace/LBM/runs/re300_d96_v17_binary_stl_20261212/long-t250/center_y.vtk",
+      "lbm3d.sample_plane_axis=1",
+      "lbm3d.sample_plane_position=96",
+      "lbm3d.sample_plane2_path=/home/hanbo/workspace/LBM/runs/re300_d96_v17_binary_stl_20261212/long-t250/center_z.vtk",
+      "lbm3d.sample_plane2_axis=2",
+      "lbm3d.sample_plane2_position=96",
+      "lbm3d.surfel_density_path=/home/hanbo/workspace/LBM/runs/re300_d96_v17_binary_stl_20261212/long-t250/surface.pvtp"
+    ],
+    "solver_log_sha256": "c076e4a06e4b606842f25d86207afe2fa80c168670d615c106b6821eeb4cc141",
+    "loads_csv_sha256": "29877acafa669a6a27058b5be28a554540c1094afc512676595780e79f82219f",
+    "center_plane_sha256": "990476f5c8fdee7795338edc6055cebbfa025b1d0a269274aee432f0b9f07087",
+    "center_xy_plane_sha256": "0f2112b57ea06db38d4318e65a5e370c99223109a0dd97742eff0080c62f1045"
+  },
+  "summary": {
+    "completed_coarse_steps": 30000,
+    "completed_tstar": 250.0,
+    "coarse_dt": 1.0,
+    "level_steps": [
+      30000,
+      60000,
+      120000,
+      240000
+    ],
+    "level_cells": [
+      14155776,
+      1327104,
+      1327104,
+      2097152
+    ],
+    "final_fluid_volume": 14154872.552906672,
+    "final_fluid_mass": 14154800.499516843,
+    "first_sample_to_final_fluid_mass_relative_change": -5.088856081378433e-06,
+    "fluid_mass_samples": [
+      {
+        "step": 1,
+        "tstar": 0.008333333333333333,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154872.531626007
+      },
+      {
+        "step": 1200,
+        "tstar": 10.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154840.193852741
+      },
+      {
+        "step": 2400,
+        "tstar": 20.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154829.746890236
+      },
+      {
+        "step": 3600,
+        "tstar": 30.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154815.650391378
+      },
+      {
+        "step": 4800,
+        "tstar": 40.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154807.262966113
+      },
+      {
+        "step": 6000,
+        "tstar": 50.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154803.483771384
+      },
+      {
+        "step": 7200,
+        "tstar": 60.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154806.173576796
+      },
+      {
+        "step": 8400,
+        "tstar": 70.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154801.838697402
+      },
+      {
+        "step": 9600,
+        "tstar": 80.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154798.760897752
+      },
+      {
+        "step": 10800,
+        "tstar": 90.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154804.410406793
+      },
+      {
+        "step": 12000,
+        "tstar": 100.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154800.483426886
+      },
+      {
+        "step": 13200,
+        "tstar": 110.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154805.048115417
+      },
+      {
+        "step": 14400,
+        "tstar": 120.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154804.580071066
+      },
+      {
+        "step": 15600,
+        "tstar": 130.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154800.966192983
+      },
+      {
+        "step": 16800,
+        "tstar": 140.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154803.917200811
+      },
+      {
+        "step": 18000,
+        "tstar": 150.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154804.627743788
+      },
+      {
+        "step": 19200,
+        "tstar": 160.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154800.786623783
+      },
+      {
+        "step": 20400,
+        "tstar": 170.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154804.661939135
+      },
+      {
+        "step": 21600,
+        "tstar": 180.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154804.547141204
+      },
+      {
+        "step": 22800,
+        "tstar": 190.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154800.685577102
+      },
+      {
+        "step": 24000,
+        "tstar": 200.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154805.117934346
+      },
+      {
+        "step": 25200,
+        "tstar": 210.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154804.497986255
+      },
+      {
+        "step": 26400,
+        "tstar": 220.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154800.591450337
+      },
+      {
+        "step": 27600,
+        "tstar": 230.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154805.555543885
+      },
+      {
+        "step": 28800,
+        "tstar": 240.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154804.446025653
+      },
+      {
+        "step": 30000,
+        "tstar": 250.0,
+        "fluid_volume": 14154872.552906672,
+        "fluid_mass": 14154800.499516843
+      }
+    ],
+    "final_composite_lattice_metrics": {
+      "step": 30000,
+      "tstar": 250.0,
+      "lattice_mass": 14155701.173126362,
+      "lattice_momentum": [
+        1415403.2047448428,
+        -6.211586123379064,
+        1.1452054394567313e-05
+      ],
+      "lattice_kinetic": 70793.33775481356
+    },
+    "gpu_arena_mb_range": {
+      "allocated": [
+        690,
+        711
+      ],
+      "used": [
+        682,
+        707
+      ]
+    },
+    "window": {
+      "start_tstar": 130.0,
+      "end_tstar": 250.0,
+      "sample_count": 721,
+      "cd_mean": 0.6649031296154517,
+      "cd_std": 0.0017916419576698222,
+      "cd_half_window_difference": 2.5045362506137536e-07,
+      "cl_y_mean": -0.06817977558013963,
+      "cl_z_mean": -3.3020668426091336e-08,
+      "cl_vector_mean_magnitude": 0.06817977558014762,
+      "cl_y_std": 0.009514165837337612,
+      "cl_z_std": 5.20095846127745e-08,
+      "cl_y_half_window_difference": 2.3697269147290867e-05,
+      "cl_z_half_window_difference": 3.913984939976853e-09
+    }
+  },
+  "center_plane": {
+    "cells": 106752,
+    "cells_per_level": {
+      "0": 70272,
+      "1": 10368,
+      "2": 9728,
+      "3": 16384
+    },
+    "sample_points": 4718592,
+    "mesh_points": 107697,
+    "bytes": 14546819
+  },
+  "center_xy_plane": {
+    "cells": 106752,
+    "cells_per_level": {
+      "0": 70272,
+      "1": 10368,
+      "2": 9728,
+      "3": 16384
+    },
+    "sample_points": 4718592,
+    "mesh_points": 107697,
+    "bytes": 14503101
+  },
+  "surface_density": {
+    "pvtp_sha256": "8d8298c3bc89a2ca5da745be1125aa6aaf13ae0a76096fe70755deaee99647e8",
+    "pieces": [
+      {
+        "file": "surface_rank0.vtp",
+        "sha256": "c50a0736594c99ea3d5d2608312652c2c53053073bf2db876b18cf0cf4b3d9db"
+      },
+      {
+        "file": "surface_rank1.vtp",
+        "sha256": "25a9a72a19fcc9bca77fc819da7fa0426cc37cb90412829958daf4c6e35a948f"
+      },
+      {
+        "file": "surface_rank2.vtp",
+        "sha256": "3d4079506cdcc8ae70d7795cde38912cc510b16da62cb7c7712d0eb6a3dd4973"
+      },
+      {
+        "file": "surface_rank3.vtp",
+        "sha256": "e9bc770ddf25637308242f9e26eb9948037dfbb58a56bf53a38cd1e56b0045ae"
+      }
+    ]
+  }
+}

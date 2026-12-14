@@ -1,0 +1,503 @@
+{
+  "binary_sha256": "b29d51a6c27ded71f1a876a766a332b60321df03a9eeb1d5e1591b13da4b3acd",
+  "cases": [
+    {
+      "shape": "plane",
+      "shift": 0.083,
+      "n": 1,
+      "nearest": {
+        "active": 64,
+        "empty": 0,
+        "linear_bad": 0,
+        "cubic_bad": 0,
+        "linear_mean": 0.0,
+        "linear_max": 0.0,
+        "cubic_max": 0.0,
+        "worst_cell": [
+          6,
+          2,
+          2
+        ],
+        "lost_trace_fraction": 0.0,
+        "deficient": 0,
+        "pooled_linear": 0.0,
+        "pooled_cubic": 0.0
+      },
+      "split": {
+        "active": 64,
+        "empty": 0,
+        "linear_bad": 0,
+        "cubic_bad": 0,
+        "linear_mean": 0.0,
+        "linear_max": 0.0,
+        "cubic_max": 0.0,
+        "worst_cell": [
+          6,
+          2,
+          2
+        ],
+        "lost_trace_fraction": 0.0,
+        "deficient": 0,
+        "pooled_linear": 0.0,
+        "pooled_cubic": 0.0
+      },
+      "target": {
+        "active": 48,
+        "raw": 0.0,
+        "centered": 0.0
+      }
+    },
+    {
+      "shape": "plane",
+      "shift": 0.083,
+      "n": 2,
+      "nearest": {
+        "active": 256,
+        "empty": 0,
+        "linear_bad": 0,
+        "cubic_bad": 0,
+        "linear_mean": 0.0,
+        "linear_max": 0.0,
+        "cubic_max": 0.0,
+        "worst_cell": [
+          12,
+          4,
+          4
+        ],
+        "lost_trace_fraction": 0.0,
+        "deficient": 0,
+        "pooled_linear": 0.0,
+        "pooled_cubic": 0.0
+      },
+      "split": {
+        "active": 256,
+        "empty": 0,
+        "linear_bad": 0,
+        "cubic_bad": 0,
+        "linear_mean": 0.0,
+        "linear_max": 0.0,
+        "cubic_max": 0.0,
+        "worst_cell": [
+          12,
+          4,
+          4
+        ],
+        "lost_trace_fraction": 0.0,
+        "deficient": 0,
+        "pooled_linear": 0.0,
+        "pooled_cubic": 0.0
+      },
+      "target": {
+        "active": 48,
+        "raw": 1.1060596882828122e-16,
+        "centered": 1.1060596882828122e-16
+      }
+    },
+    {
+      "shape": "plane",
+      "shift": 0.083,
+      "n": 4,
+      "nearest": {
+        "active": 1024,
+        "empty": 0,
+        "linear_bad": 0,
+        "cubic_bad": 0,
+        "linear_mean": 0.0,
+        "linear_max": 0.0,
+        "cubic_max": 0.0,
+        "worst_cell": [
+          25,
+          8,
+          8
+        ],
+        "lost_trace_fraction": 0.0,
+        "deficient": 0,
+        "pooled_linear": 0.0,
+        "pooled_cubic": 0.0
+      },
+      "split": {
+        "active": 1024,
+        "empty": 0,
+        "linear_bad": 0,
+        "cubic_bad": 0,
+        "linear_mean": 0.0,
+        "linear_max": 0.0,
+        "cubic_max": 0.0,
+        "worst_cell": [
+          25,
+          8,
+          8
+        ],
+        "lost_trace_fraction": 0.0,
+        "deficient": 0,
+        "pooled_linear": 0.0,
+        "pooled_cubic": 0.0
+      },
+      "target": {
+        "active": 48,
+        "raw": 0.0,
+        "centered": 9.25185853854297e-18
+      }
+    },
+    {
+      "shape": "oblique",
+      "shift": 0.083,
+      "n": 1,
+      "nearest": {
+        "active": 112,
+        "empty": 0,
+        "linear_bad": 112,
+        "cubic_bad": 112,
+        "linear_mean": 0.04013805424653087,
+        "linear_max": 0.06905522283734404,
+        "cubic_max": 0.07458048380405465,
+        "worst_cell": [
+          3,
+          8,
+          2
+        ],
+        "lost_trace_fraction": 0.002141383018053339,
+        "deficient": 0,
+        "pooled_linear": 2.416688344895612e-16,
+        "pooled_cubic": 1.1492897604719095e-16
+      },
+      "split": {
+        "active": 112,
+        "empty": 0,
+        "linear_bad": 112,
+        "cubic_bad": 112,
+        "linear_mean": 0.03890685988327297,
+        "linear_max": 0.05414335472861476,
+        "cubic_max": 0.07013484102545371,
+        "worst_cell": [
+          4,
+          8,
+          5
+        ],
+        "lost_trace_fraction": 0.0020050532817473534,
+        "deficient": 0,
+        "pooled_linear": 7.076311083754595e-17,
+        "pooled_cubic": 1.023731838945493e-16
+      },
+      "target": {
+        "active": 52,
+        "raw": 1.0977414620489783e-15,
+        "centered": 0.013307355688035623
+      }
+    },
+    {
+      "shape": "oblique",
+      "shift": 0.083,
+      "n": 2,
+      "nearest": {
+        "active": 448,
+        "empty": 0,
+        "linear_bad": 448,
+        "cubic_bad": 448,
+        "linear_mean": 0.04015773881371143,
+        "linear_max": 0.06927524047417989,
+        "cubic_max": 0.07445951313902699,
+        "worst_cell": [
+          8,
+          19,
+          7
+        ],
+        "lost_trace_fraction": 0.002144599478440751,
+        "deficient": 0,
+        "pooled_linear": 5.829083894048173e-16,
+        "pooled_cubic": 7.20398446935824e-16
+      },
+      "split": {
+        "active": 448,
+        "empty": 0,
+        "linear_bad": 448,
+        "cubic_bad": 448,
+        "linear_mean": 0.038908087255129696,
+        "linear_max": 0.05413456254409584,
+        "cubic_max": 0.06989959124176028,
+        "worst_cell": [
+          8,
+          17,
+          4
+        ],
+        "lost_trace_fraction": 0.0020048255153266863,
+        "deficient": 0,
+        "pooled_linear": 2.0407899217551515e-16,
+        "pooled_cubic": 4.651302295266342e-16
+      },
+      "target": {
+        "active": 52,
+        "raw": 2.496065576451657e-16,
+        "centered": 0.010217381680470058
+      }
+    },
+    {
+      "shape": "oblique",
+      "shift": 0.083,
+      "n": 4,
+      "nearest": {
+        "active": 1792,
+        "empty": 0,
+        "linear_bad": 1792,
+        "cubic_bad": 1792,
+        "linear_mean": 0.04011819253447189,
+        "linear_max": 0.06883417224018436,
+        "cubic_max": 0.07470083604570806,
+        "worst_cell": [
+          13,
+          38,
+          8
+        ],
+        "lost_trace_fraction": 0.0021381568219767323,
+        "deficient": 0,
+        "pooled_linear": 9.43306833726711e-16,
+        "pooled_cubic": 1.83380320019956e-15
+      },
+      "split": {
+        "active": 1792,
+        "empty": 0,
+        "linear_bad": 1792,
+        "cubic_bad": 1792,
+        "linear_mean": 0.03890560003696721,
+        "linear_max": 0.05415217171808448,
+        "cubic_max": 0.07036947968588131,
+        "worst_cell": [
+          16,
+          33,
+          9
+        ],
+        "lost_trace_fraction": 0.002005286957433424,
+        "deficient": 0,
+        "pooled_linear": 1.193812447098184e-16,
+        "pooled_cubic": 1.0644438151913957e-15
+      },
+      "target": {
+        "active": 52,
+        "raw": 3.5293167604166296e-16,
+        "centered": 0.009769103259138458
+      }
+    },
+    {
+      "shape": "sphere",
+      "shift": 0,
+      "n": 1,
+      "nearest": {
+        "active": 196,
+        "empty": 0,
+        "linear_bad": 196,
+        "cubic_bad": 196,
+        "linear_mean": 0.05328943772441097,
+        "linear_max": 0.1222084163701444,
+        "cubic_max": 0.19982853717721283,
+        "worst_cell": [
+          3,
+          6,
+          5
+        ],
+        "lost_trace_fraction": 0.004754650932102288,
+        "deficient": 0
+      },
+      "split": {
+        "active": 196,
+        "empty": 0,
+        "linear_bad": 196,
+        "cubic_bad": 196,
+        "linear_mean": 0.049414394872567886,
+        "linear_max": 0.1194040237656145,
+        "cubic_max": 0.16171628354643536,
+        "worst_cell": [
+          5,
+          3,
+          4
+        ],
+        "lost_trace_fraction": 0.004196474510226315,
+        "deficient": 0
+      }
+    },
+    {
+      "shape": "sphere",
+      "shift": 0,
+      "n": 2,
+      "nearest": {
+        "active": 764,
+        "empty": 0,
+        "linear_bad": 764,
+        "cubic_bad": 764,
+        "linear_mean": 0.04837063792949602,
+        "linear_max": 0.13949388271707253,
+        "cubic_max": 0.19302809418760433,
+        "worst_cell": [
+          16,
+          11,
+          7
+        ],
+        "lost_trace_fraction": 0.0038067843153915242,
+        "deficient": 0
+      },
+      "split": {
+        "active": 764,
+        "empty": 0,
+        "linear_bad": 764,
+        "cubic_bad": 764,
+        "linear_mean": 0.044479598095239874,
+        "linear_max": 0.1099428968108829,
+        "cubic_max": 0.14669751725909588,
+        "worst_cell": [
+          8,
+          17,
+          12
+        ],
+        "lost_trace_fraction": 0.003224790612594407,
+        "deficient": 0
+      }
+    },
+    {
+      "shape": "sphere",
+      "shift": 0,
+      "n": 4,
+      "nearest": {
+        "active": 3038,
+        "empty": 0,
+        "linear_bad": 3038,
+        "cubic_bad": 3038,
+        "linear_mean": 0.04605970079678052,
+        "linear_max": 0.14810266254935187,
+        "cubic_max": 0.16458185974334008,
+        "worst_cell": [
+          36,
+          23,
+          23
+        ],
+        "lost_trace_fraction": 0.00344013660201102,
+        "deficient": 0
+      },
+      "split": {
+        "active": 3038,
+        "empty": 0,
+        "linear_bad": 3038,
+        "cubic_bad": 3038,
+        "linear_mean": 0.042762978820108134,
+        "linear_max": 0.14130927047501085,
+        "cubic_max": 0.1323841884160078,
+        "worst_cell": [
+          32,
+          34,
+          23
+        ],
+        "lost_trace_fraction": 0.0029852667259032397,
+        "deficient": 0
+      }
+    },
+    {
+      "shape": "sphere",
+      "shift": 0.17,
+      "n": 1,
+      "nearest": {
+        "active": 192,
+        "empty": 0,
+        "linear_bad": 192,
+        "cubic_bad": 192,
+        "linear_mean": 0.05323152948058859,
+        "linear_max": 0.14071316062932376,
+        "cubic_max": 0.21779308933752076,
+        "worst_cell": [
+          3,
+          3,
+          5
+        ],
+        "lost_trace_fraction": 0.004716223436963191,
+        "deficient": 0
+      },
+      "split": {
+        "active": 192,
+        "empty": 0,
+        "linear_bad": 192,
+        "cubic_bad": 192,
+        "linear_mean": 0.048385698691992704,
+        "linear_max": 0.12534222930652714,
+        "cubic_max": 0.17508985307071034,
+        "worst_cell": [
+          3,
+          3,
+          6
+        ],
+        "lost_trace_fraction": 0.0038874883401386786,
+        "deficient": 0
+      }
+    },
+    {
+      "shape": "sphere",
+      "shift": 0.17,
+      "n": 2,
+      "nearest": {
+        "active": 754,
+        "empty": 0,
+        "linear_bad": 754,
+        "cubic_bad": 754,
+        "linear_mean": 0.04864550177804575,
+        "linear_max": 0.1258621747955998,
+        "cubic_max": 0.20050646040786715,
+        "worst_cell": [
+          7,
+          13,
+          15
+        ],
+        "lost_trace_fraction": 0.003764707987848754,
+        "deficient": 0
+      },
+      "split": {
+        "active": 754,
+        "empty": 0,
+        "linear_bad": 754,
+        "cubic_bad": 754,
+        "linear_mean": 0.044112549381643607,
+        "linear_max": 0.11219081795979795,
+        "cubic_max": 0.15185448802966656,
+        "worst_cell": [
+          16,
+          7,
+          11
+        ],
+        "lost_trace_fraction": 0.003177779917131188,
+        "deficient": 0
+      }
+    },
+    {
+      "shape": "sphere",
+      "shift": 0.17,
+      "n": 4,
+      "nearest": {
+        "active": 3022,
+        "empty": 0,
+        "linear_bad": 3022,
+        "cubic_bad": 3022,
+        "linear_mean": 0.045270652055198986,
+        "linear_max": 0.16420369531706594,
+        "cubic_max": 0.18730576335105134,
+        "worst_cell": [
+          16,
+          15,
+          23
+        ],
+        "lost_trace_fraction": 0.003335020406287072,
+        "deficient": 0
+      },
+      "split": {
+        "active": 3022,
+        "empty": 0,
+        "linear_bad": 3022,
+        "cubic_bad": 3022,
+        "linear_mean": 0.04226170514571623,
+        "linear_max": 0.14140305496634498,
+        "cubic_max": 0.13399118548257086,
+        "worst_cell": [
+          16,
+          15,
+          23
+        ],
+        "lost_trace_fraction": 0.002907863028619848,
+        "deficient": 0
+      }
+    }
+  ]
+}

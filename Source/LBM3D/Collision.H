@@ -8,6 +8,7 @@
 #include "Equilibrium.H"
 #include "EquilibriumSponge.H"
 #include "Moments.H"
+#include "Smagorinsky.H"
 
 namespace lbm3d {
 
@@ -31,11 +32,24 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real PostCollisionPopulation(
 struct MolecularRelaxation {
   amrex::Real tau;
 
+  template <bool Forced>
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-  EffectiveTau(amrex::Real const*, Moments const&) const noexcept {
+  EffectiveTau(amrex::Real const*, Moments const&, int const*, int const*,
+               int const*,
+               amrex::GpuArray<amrex::Real, 3> const&) const noexcept {
     return tau;
   }
 };
+
+// Dispatch on the host, outside GPU cell loops, for both AA and IBM.
+template <typename Launch>
+void DispatchRelaxation(amrex::Real tau, amrex::Real cs, Launch&& launch) {
+  if (cs == 0.0) {
+    launch(MolecularRelaxation{tau});
+  } else {
+    launch(SmagorinskyRelaxation{tau, cs * cs});
+  }
+}
 
 // Prepare once per cell, then evaluate directions directly into the caller's
 // storage. Both AA and postcollision sampling use this same ordering.
@@ -55,7 +69,9 @@ public:
     } else if constexpr (Forced) {
       m_moments = ApplyHalfForce(m_moments, m_force_impulse);
     }
-    m_tau = relaxation.EffectiveTau(incoming, m_moments);
+    constexpr bool apply_force = Forced && !Sponge;
+    m_tau = relaxation.template EffectiveTau<apply_force>(
+        incoming, m_moments, cx, cy, cz, force_impulse);
   }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real

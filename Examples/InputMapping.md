@@ -6,18 +6,20 @@
 | --- | --- | --- |
 | `package.directory` | `package.path` | 两个阶段共用 |
 | `run.mapping`、`run.mapping_weights` | `lbm3d.mapping`、`lbm3d.mapping_weights` | 按本次运行选择分区和成本 |
+| `run.population_budget_mib` | `lbm3d.population_budget_mib` | 限制各 rank 所有层的 AA 数组有效区和 ghost 总字节数 |
 | `checkpoint.prefix`、`checkpoint.interval`、`checkpoint.hdf5_driver` | 同名 | 终态和指定整粗步保存 |
 | `restart.path` | 同名 | 原案例包和已完成的独立断点共同启动 |
 | `case.type` | `case.kind` | uniform、tgv、square_duct、sphere_static 同名，fixed_stl 采用 uniform 初态和 STL |
-| `surface.stl_file`、`surface.eb_subdivisions`、`sponge.*` | 同名 | 按分层模式及面名限定 |
+| `surface.stl_file`、`surface.eb_subdivisions`、`surface.eb_wall_guard`、`surface.eb_wall_sampling`、`sponge.*` | 同名 | 按分层模式及面名限定 |
 | `refinement.mode = regions`、区域的 `level`、`lower_corner`、`upper_corner` | `refinement.n_levels`、`refinement.levelN.parent_boxes` | 根据最高层号计层。按物理范围向外取整，统一转换为父层索引闭区间。固定 STL 同层可有多组 |
 | `refinement.mode = layout`、`refinement.layout_file` | 同名 | 从文件头读取层数，保持分块 |
 | `refinement.coarsen_solid_interior`、`refinement.layout_output` | 同名 | 仅 STL 区域模式可开启粗化或导出 |
-| sphere_static 的 `initial.velocity`、`boundary.reference_density` | `sphere.ux/uy/uz`、`sphere.outlet_density` | 边界对应 sphere.inlet_outlet、side_symmetry、side_far_field |
+| sphere_static 的 `initial.velocity`、`boundary.reference_density` | `sphere.ux/uy/uz`、`sphere.outlet_density` | 边界对应 sphere.inlet_outlet、sphere.boundary_y、sphere.boundary_z |
 | `initial.wake_perturbation_amplitude`、`sphere.center`、`sphere.radius` | `sphere.wake_perturbation_amplitude`、`sphere.center_x/y/z`、`sphere.radius` | 仅球体扰动 |
 | `loads.interval_steps` | `ibm.load_interval` | 仅固定 STL |
-| `run.benchmark = t16` | `lbm3d.timing=1`、`lbm3d.progress_interval=60`、`package.mapping_detail=1`、`amrex.the_arena_init_size=0` | 验证组件，固定 60 步 |
+| `run.benchmark = t16` | `lbm3d.timing=1`、`lbm3d.progress_interval=60`、`package.mapping_detail=1`、`amrex.the_arena_init_size=0` | 验证组件，固定 60 步，仅允许 laminar 和 resolved |
 | `initial.velocity_amplitude` | `tgv.U0` | 仅 TGV，全周期 |
+| `force.density_x` | `case.force_x` | 单层 uniform，有限的 x 向体积力密度，缺省 0 |
 | `force.density_y` | `duct.force_y` | 仅方管，正的 y 向体积力密度 |
 | `plane.output_file`、`plane.axis`、`plane.cell_index` | `lbm3d.sample_plane_path`、`lbm3d.sample_plane_axis`、`lbm3d.sample_plane_index` | 单层 CSV 或 XDMF，x/y/z 映射为 0/1/2 |
 | `plane.position` | `lbm3d.sample_plane_position` | XDMF 物理位置，替代索引。第二截面将 plane 换为 plane2 |
@@ -28,11 +30,18 @@
 | `grid.cell_counts` | `amr.n_cell` | 三个正整数 |
 | `grid.max_block_size_cells` | `amr.max_grid_size` | 单值或三轴值，三轴时分别设置 amr.max_grid_size_x/y/z |
 | `grid.blocking_factors` | `amr.blocking_factor_x/y/z` | 拆成三项 |
-| `boundary.x/y/z` | `case.boundary_x/y/z` | 均匀流及 fixed_stl 映射三个面型参数。TGV 和方管验证固定边界并推导周期性。均匀流 x 的 `velocity_inlet_density_outlet` 对应 `inlet_outlet`，其余已有取值沿用 |
-| `boundary.{轴}_{min,max}.type` | 逐面对照后转为轴向参数 | `slip_wall` 归为 `symmetry`。球体分别写入 `sphere.inlet_outlet`、`sphere.boundary_y` 和 `sphere.boundary_z` |
+| `boundary.<面>.type` | `case.<面>.type` | 单层 uniform 逐面状态，六面必填，周期成对，写 V19 |
+| `boundary.<面>.velocity` | `case.<面>.velocity` | velocity_inlet、far_field，三分量 |
+| `boundary.<面>.density` | `case.<面>.density` | density_outlet、far_field，正数 |
+| `boundary.x/y/z`（可选的按轴写法） | `case.boundary_x/y/z` | 均匀流及 fixed_stl 映射三个面型参数。TGV 和方管验证固定边界并推导周期性。均匀流 x 的 `velocity_inlet_density_outlet` 对应 `inlet_outlet`，其余已有取值沿用 |
+| `boundary.{轴}_{min,max}.type` | 固定几何和共用参考状态下，逐面校验后转为轴向参数 | 六面须写齐，按轴和逐面写法互斥。 `slip_wall` 归为 `symmetry`。球体分别写入 `sphere.inlet_outlet`、`sphere.boundary_y` 和 `sphere.boundary_z` |
 | `boundary.reference_density` | `case.outlet_rho` 或 `sphere.outlet_density` | x 高端出口固定密度与 y/z 远场参考密度共用。仅有侧向远场时也适用 |
 | `initial.density` | `case.rho` | 初始密度 |
-| `initial.velocity` | `case.ux`、`case.uy`、`case.uz` | 拆成三个分量，共用开放面参考速度 |
+| `initial.velocity` | `case.ux`、`case.uy`、`case.uz` | 拆成三个分量。V19 单独读取面值，其他开放面工况共用初始速度 |
+| `turbulence.model` | 同名 | laminar（缺省）或 smagorinsky |
+| `turbulence.cs` | 同名 | 仅 smagorinsky 必填，有限非负，零值使用分子松弛 |
+| `wall.model` | 同名 | resolved（缺省）、单层平壁通道 spalding 或分层固定 STL 曲面 eb_spalding。两种壁面函数要求正的 Smagorinsky 系数 |
+| `wall.sample_layer` | 同名 | 仅 spalding，缺省 1，从两壁各自向内的采样格层号 |
 | `fluid.kinematic_viscosity` | `physics.nu` | 无量纲运动黏度 ν，必须为正 |
 | `run.max_steps` | `max_step` | 最大步数，0 表示只初始化 |
 | `run.stop_simulation_time` | `stop_time` | 可选，无量纲模拟终止时间 |
@@ -48,6 +57,8 @@
 
 ## 回归场景
 
+下表列出常用检查。
+
 | 输入 | 预期结果 |
 | --- | --- |
 | x 周期、y 远场、z 周期 | 由边界推导周期标记 1 0 1。参考密度写入远场，保留独立的初始密度 |
@@ -58,6 +69,6 @@
 | 示例域上界 x = 128 处放探针 | 拒绝该点并报告点位文件和行号 |
 | 省略分块参数 | 记录实际生效的分块值。复现示例时显式指定 32 和 8 8 8，不将其推广至其他案例 |
 
-源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V7/V9 包、分组探针、终止记录和多卡一致性。
+源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V7/V9/V19 包、分组探针、终止记录和多卡一致性。
 
 不带 `--config` 或 `--check-config` 时仍由 AMReX 解析开发案例和回归脚本。初态与固定边界由已有案例提供，配置输入只负责校验与映射。项目键的校验与映射集中在源码仓库的 `Source/Input/UserInput.cpp`，MPI 初始化、AMReX 参数注入与生效记录由 `Source/Input/InputSession.cpp` 管理。

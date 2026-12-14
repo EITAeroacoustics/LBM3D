@@ -12,7 +12,7 @@ using namespace amrex;
 
 namespace lbm3d::detail {
 namespace {
-constexpr int tile_size = 64;
+constexpr int tile_size = FineInterfaceExchange::tile_size;
 using Tile = FineInterfaceExchange::Tile;
 using Groups = std::map<int, std::vector<Tile>>;
 
@@ -83,11 +83,7 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
         int const lane = static_cast<int>(thread % tile_size);
         if (lane >= tile.count)
           return;
-        Long const cell = tile.first + lane;
-        IntVect const b(
-            AMREX_D_DECL(tile.lo[0] + int(cell % tile.nx),
-                         tile.lo[1] + int((cell / tile.nx) % tile.ny),
-                         tile.lo[2] + int(cell / (Long(tile.nx) * tile.ny))));
+        IntVect const b = tile.Cell(lane);
         int const q = tile.q;
         auto const a = b - shifts[q];
         Long const index = tile.offset + lane;

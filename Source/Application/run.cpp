@@ -11,6 +11,7 @@
 #include "RunDiagnostics.H"
 #include "SurfelSurfaceDensity.H"
 #include <CasePackage.H>
+#include <EbPackage.H>
 #include <SurfelPackage.H>
 #include <InputSession.H>
 
@@ -33,6 +34,8 @@ char const* BoundaryName(lbm3d::BoundaryCondition boundary) {
     return "periodic";
   case BoundaryCondition::NoSlipWall:
     return "no_slip_wall";
+  case BoundaryCondition::SlipWall:
+    return "slip_wall";
   case BoundaryCondition::Symmetry:
     return "symmetry";
   case BoundaryCondition::VelocityInlet:
@@ -53,6 +56,19 @@ void ValidateRun(lbm3d::LoadedCasePackage const& package,
   for (int level = 0; level < levels; ++level)
     lbm3d::LBM3D::CheckedRelaxationTime(parameters.nu,
                                         lbm3d::LevelGeometry(package, level));
+  auto const geometry = lbm3d::LevelGeometry(package, 0);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      parameters.smagorinsky_cs.value_or(0.0) == 0.0 ||
+          package.sponge_layout.boxes.empty(),
+      "Smagorinsky LES with a Type II sponge is not supported.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !parameters.spalding_layer ||
+          (!package.has_surfels && lbm3d::LevelCount(package) == 1 &&
+           lbm3d::ChannelWallValid(package.boundary,
+                                   geometry.Domain().length(1),
+                                   parameters.spalding_layer)),
+      "wall.model=spalding requires one planar channel with periodic x/z "
+      "and paired y walls, ny >= 2*wall.sample_layer.");
 }
 
 } // namespace
@@ -63,11 +79,14 @@ int main(int argc, char* argv[]) {
   try {
     amrex::ParmParse package_pp("package");
     package_pp.get("path", directory);
-    bool mapping_detail = false;
-    package_pp.query("mapping_detail", mapping_detail);
+    auto mapping_options = lbm3d::ReadMappingOptions();
     auto package = lbm3d::ReadCasePackage(directory);
     auto const parameters = lbm3d::ReadSolverParameters();
     ValidateRun(package, parameters);
+    bool const feedback = lbm3d::EbSpaldingEnabled();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !feedback || (package.has_surfels && lbm3d::LevelCount(package) > 1),
+        "wall.model=eb_spalding requires a refined fixed STL package.");
     if (session.Enabled()) {
       auto const geometry = lbm3d::LevelGeometry(package, 0);
       std::ostringstream summary;
@@ -81,7 +100,21 @@ int main(int argc, char* argv[]) {
         summary << " " << "xyz"[axis] << "="
                 << BoundaryName(package.boundary.lo[axis]) << "/"
                 << BoundaryName(package.boundary.hi[axis]);
-      if (lbm3d::HasOpenBoundary(package.boundary)) {
+      if (package.boundary.per_face) {
+        for (int face = 0; face < 6; ++face) {
+          auto const type = package.boundary.Face(face);
+          auto const& state = package.boundary.states[face];
+          summary << "\n# boundary." << "xyz"[face / 2]
+                  << (face % 2 ? "_max" : "_min") << " " << BoundaryName(type);
+          if (type == lbm3d::BoundaryCondition::DensityOutlet ||
+              type == lbm3d::BoundaryCondition::FarField)
+            summary << " density=" << state.density;
+          if (type == lbm3d::BoundaryCondition::VelocityInlet ||
+              type == lbm3d::BoundaryCondition::FarField)
+            summary << " velocity=(" << state.velocity[0] << ","
+                    << state.velocity[1] << "," << state.velocity[2] << ")";
+        }
+      } else if (lbm3d::HasOpenBoundary(package.boundary)) {
         auto const& velocity = package.boundary.reference_velocity;
         summary << " reference_density=" << package.boundary.reference_density
                 << " reference_velocity=(" << velocity[0] << "," << velocity[1]
@@ -92,7 +125,7 @@ int main(int argc, char* argv[]) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !ibm.contains("load_interval") || package.has_surfels,
           "loads.interval_steps requires a fixed STL package.");
-      if (mapping_detail) {
+      if (mapping_options.report_details) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             package.refined_levels.empty() && !std::getenv("LBM_FIELD_FIFO"),
             "T16 requires one level and no LBM_FIELD_FIFO.");
@@ -109,9 +142,11 @@ int main(int argc, char* argv[]) {
         diagnostics.ValidateTimingRun(parameters);
         lbm3d::Checkpoint checkpoint(directory, package, parameters,
                                      diagnostics.Timing());
+        mapping_options.report_details = false;
+        lbm3d::CaseMapper mapper(mapping_options);
         std::vector<lbm3d::sample_point_detail::PointLevel> grid;
         for (int level = 0; level < lbm3d::LevelCount(package); ++level) {
-          auto const mapping = lbm3d::SelectLevelMapping(package, level, false);
+          auto const mapping = mapper.SelectLevel(directory, package, level);
           if (diagnostics.HasProbes()) {
             grid.push_back({lbm3d::LevelGeometry(package, level),
                             lbm3d::LevelBoxes(package, level), mapping});
@@ -122,6 +157,13 @@ int main(int argc, char* argv[]) {
                                                mapping));
             }
           }
+          if (feedback && level == package.surfel_level)
+            for (auto const& block :
+                 lbm3d::ReadEbBlocks(directory, package, mapping))
+              AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+                  block.wall_sampling && block.wall_guard,
+                  "wall.model=eb_spalding requires surface.eb_wall_sampling=1 "
+                  "and surface.eb_wall_guard=1.");
         }
         diagnostics.ValidateProbeInputs(grid);
         session.Report("# CONFIG_OK solve");
@@ -130,9 +172,9 @@ int main(int argc, char* argv[]) {
     if (!session.CheckOnly()) {
       auto const result =
           package.refined_levels.empty()
-              ? lbm3d::RunSinglePackage(directory, package, mapping_detail,
+              ? lbm3d::RunSinglePackage(directory, package, mapping_options,
                                         parameters, session.Enabled())
-              : lbm3d::RunRefinedPackage(directory, package, mapping_detail,
+              : lbm3d::RunRefinedPackage(directory, package, mapping_options,
                                          parameters, session.Enabled());
       session.Finish(result);
     }

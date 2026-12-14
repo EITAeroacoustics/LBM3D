@@ -1,0 +1,251 @@
+{
+  "NonconvexSTL": {
+    "binary_sha256": "806f8613b522e03a57d2b98bd3087d274c5c55a38796ed0eae987e207c78fb66",
+    "runs": {
+      "1": {
+        "max_bytes": 5446040,
+        "total_bytes": 5446040,
+        "us": 402.19526,
+        "devices": "0"
+      },
+      "2": {
+        "max_bytes": 2885956,
+        "total_bytes": 5514360,
+        "us": 633.70972,
+        "devices": "0,2"
+      },
+      "4": {
+        "max_bytes": 1488592,
+        "total_bytes": 5564028,
+        "us": 847.1085,
+        "devices": "0,1,2,3"
+      }
+    },
+    "reference": {
+      "uniform_example_before_limiting": {
+        "target": [
+          -0.33378810667556436,
+          -0.0007659431133058541,
+          -0.0011465115561755754
+        ],
+        "stress_sum": 5.491720825864139,
+        "mass_error": 3.6591823321385775e-19,
+        "normal_error": 7.809643773684649e-19,
+        "tangent_error": 1.4910243763911613e-18,
+        "couple_force_error": 7.516300924109303e-19,
+        "max_change": 0.023519087575836036
+      },
+      "first_write": {
+        "receivers": 1238,
+        "theta_min": 1.0,
+        "beta_min": 1.0,
+        "limited_groups": 0,
+        "min_unlimited_prefix": 0.013934103458173093,
+        "min_readback": 0.02570124648304449,
+        "mass_residual": 8.619444592615023e-17,
+        "impulse_residual": 6.000964464295277e-15,
+        "moment_residual": 5.590683009394126e-16
+      },
+      "signed_bytes": 2139272,
+      "centers": 626,
+      "angular_error": 0.0,
+      "force_error": 3.95516952522712e-16,
+      "torque_error": 4.361094818605693e-15,
+      "returns": {
+        "pairs": 419,
+        "affected": 167,
+        "largest": 4,
+        "condition": 2.849024011055453,
+        "inverse_error": 4.440892098500626e-16
+      },
+      "facets": 3586,
+      "ranks": {
+        "4": 986,
+        "3": 2600
+      },
+      "max_columns": 12,
+      "worst_residual": 9.319481066176642e-15,
+      "unresolved": 0,
+      "examples": []
+    },
+    "uniform": {
+      "1": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02570124648304449,
+        "digest": "1976684915689156747"
+      },
+      "2": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02570124648304449,
+        "digest": "1976684915689156747"
+      },
+      "4": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02570124648304449,
+        "digest": "1976684915689156747"
+      }
+    },
+    "checks": [
+      {
+        "trial": 0,
+        "checked": 55332,
+        "corrected": 7083495639004794500,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 2854739025640024384,
+        "digest": 2854739025640024384
+      },
+      {
+        "trial": 1,
+        "checked": 55332,
+        "corrected": 2848159243573680950,
+        "limited": 30207,
+        "tightened": 0,
+        "spin": 5125674121263137167,
+        "digest": 5125674121263137167
+      },
+      {
+        "trial": 2,
+        "checked": 55332,
+        "corrected": 13138525102472975209,
+        "limited": 36776,
+        "tightened": 55332,
+        "spin": 13270971506135422400,
+        "digest": 7063714871505146111
+      },
+      {
+        "trial": 0,
+        "checked": 55332,
+        "corrected": 7083495639004794500,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 2854739025640024384,
+        "digest": 2854739025640024384
+      }
+    ]
+  },
+  "FixedSTL": {
+    "binary_sha256": "806f8613b522e03a57d2b98bd3087d274c5c55a38796ed0eae987e207c78fb66",
+    "runs": {
+      "1": {
+        "max_bytes": 20178336,
+        "total_bytes": 20178336,
+        "us": 1346.41004,
+        "devices": "0"
+      },
+      "2": {
+        "max_bytes": 10147540,
+        "total_bytes": 20294496,
+        "us": 1742.07852,
+        "devices": "0,2"
+      },
+      "4": {
+        "max_bytes": 5142132,
+        "total_bytes": 20412832,
+        "us": 1060.4396,
+        "devices": "0,1,2,3"
+      }
+    },
+    "reference": {
+      "uniform_example_before_limiting": {
+        "target": [
+          -0.5458002659386413,
+          4.1990640599587796e-14,
+          4.191620428799617e-14
+        ],
+        "stress_sum": 15.774619981335718,
+        "mass_error": 1.1655173354219173e-18,
+        "normal_error": 1.111307226797642e-18,
+        "tangent_error": 2.453504002395623e-18,
+        "couple_force_error": 4.794657295417117e-18,
+        "max_change": 0.021272886933631524
+      },
+      "first_write": {
+        "receivers": 2512,
+        "theta_min": 1.0,
+        "beta_min": 1.0,
+        "limited_groups": 0,
+        "min_unlimited_prefix": 0.019451317700064648,
+        "min_readback": 0.02565178114713894,
+        "mass_residual": 2.3289762334594824e-16,
+        "impulse_residual": 1.8725151384221398e-14,
+        "moment_residual": 1.5875580314476322e-15
+      },
+      "signed_bytes": 7379584,
+      "centers": 1448,
+      "angular_error": 0.0,
+      "force_error": 6.522560269672795e-16,
+      "torque_error": 6.661338147750939e-15,
+      "returns": {
+        "pairs": 0,
+        "affected": 0,
+        "largest": 0,
+        "condition": 1,
+        "inverse_error": 0
+      },
+      "facets": 10544,
+      "ranks": {
+        "4": 10544
+      },
+      "max_columns": 13,
+      "worst_residual": 9.305056725139593e-15,
+      "unresolved": 0,
+      "examples": []
+    },
+    "uniform": {
+      "1": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02565178114713894,
+        "digest": "3232234765663746440"
+      },
+      "2": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02565178114713894,
+        "digest": "3232234765663746440"
+      },
+      "4": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02565178114713894,
+        "digest": "3232234765663746440"
+      }
+    },
+    "checks": [
+      {
+        "trial": 0,
+        "checked": 230008,
+        "corrected": 16006292641087956216,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 3353427376959981242,
+        "digest": 3353427376959981242
+      },
+      {
+        "trial": 1,
+        "checked": 230008,
+        "corrected": 6714144810975755839,
+        "limited": 128539,
+        "tightened": 0,
+        "spin": 18276716038218097919,
+        "digest": 18276716038218097919
+      },
+      {
+        "trial": 2,
+        "checked": 230008,
+        "corrected": 16020002239029718573,
+        "limited": 162285,
+        "tightened": 230008,
+        "spin": 12146574719354019881,
+        "digest": 7089241996611514645
+      },
+      {
+        "trial": 0,
+        "checked": 230008,
+        "corrected": 16006292641087956216,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 3353427376959981242,
+        "digest": 3353427376959981242
+      }
+    ]
+  }
+}

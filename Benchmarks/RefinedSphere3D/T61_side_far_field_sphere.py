@@ -36,6 +36,8 @@ def main() -> None:
     preprocess = args.preprocess.resolve(strict=True)
     contract = args.contract.resolve(strict=True)
     solver = args.solver.resolve(strict=True) if args.solver else None
+    # The reader runs inside the output directory. Package paths must also
+    # resolve there when the caller supplied a relative output path.
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     layout = args.output / "layout.txt"

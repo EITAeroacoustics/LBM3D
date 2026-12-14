@@ -7,16 +7,23 @@ domain.lower_corner = 0 0 0
 domain.upper_corner = 128 64 64
 grid.cell_counts = 128 64 64
 
-# 初始速度同时用作入口速度
+# 初始状态与边界参数独立
 initial.density = 1.0
 initial.velocity = 0.02 0 0
 
 # x 低端进流，高端出流
-boundary.x = velocity_inlet_density_outlet
-boundary.y = periodic
-boundary.z = periodic
-# 出口固定密度，侧向远场也使用此值
-boundary.reference_density = 1.0
+boundary.x_min.type = velocity_inlet
+boundary.x_min.velocity = 0.02 0 0
+
+boundary.x_max.type = density_outlet
+boundary.x_max.density = 1.0
+
+# 同一轴的两个周期面必须成对设置
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
 
 # 高级分块设置，通常保持默认值
 grid.max_block_size_cells = 32

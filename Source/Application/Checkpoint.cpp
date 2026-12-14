@@ -1,5 +1,6 @@
 #include "Checkpoint.H"
 #include "RunDiagnostics.H"
+#include "SolverInput.H"
 #include <BlockArchive.H>
 #include <CasePackage.H>
 #include <FixedHierarchyDriver.H>
@@ -313,8 +314,19 @@ Checkpoint::Checkpoint(std::string const& directory,
   std::ostringstream out;
   out << std::setprecision(17) << "D3Q19 BGK EQ3 AA dimensionless "
       << population_representation << " " << sizeof(Population)
-      << " rho0=1 weights=v1 nu=" << parameters.nu
-      << " static=" << StaticIdentity(directory, package) << "\n";
+      << " rho0=1 weights=v1 nu=" << parameters.nu;
+  if (parameters.smagorinsky_cs) {
+    out << " smagorinsky=v1 cs=" << *parameters.smagorinsky_cs << " wall=";
+    if (parameters.spalding_layer)
+      out << "spalding=v1 kappa=0.4 B=5.5 sample=old_center layer="
+          << parameters.spalding_layer;
+    else if (EbSpaldingEnabled())
+      out << "eb_spalding=v2 kappa=0.4 B=5.5 sample=eb2_old "
+             "pressure=sample_rho";
+    else
+      out << "resolved";
+  }
+  out << " static=" << StaticIdentity(directory, package) << "\n";
   for (int i = 0; i < levels; ++i)
     out << "dt " << i << " " << LevelGeometry(package, i).CellSize(0) << "\n";
   out << Text(directory + "/Header");
@@ -354,7 +366,8 @@ Checkpoint::Checkpoint(std::string const& directory,
           m_step <= (std::numeric_limits<int>::max() >> (levels - 1)) &&
           marker == Marker(header, index_digest) &&
           header == Header(m_metadata, m_step, levels, m_reader, m_identities),
-      "Incompatible or incomplete checkpoint: verify precision, nu, grid, "
+      "Incompatible or incomplete checkpoint: verify precision, nu, "
+      "turbulence, grid, "
       "boundary, package and level clocks.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!parameters.max_step ||
                                        m_step <= *parameters.max_step,

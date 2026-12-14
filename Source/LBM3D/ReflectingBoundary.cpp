@@ -1,4 +1,5 @@
 #include "ReflectingBoundary.H"
+#include "MpiProfile.H"
 #include "SpecularSource.H"
 
 #include <AMReX_BoxList.H>
@@ -44,8 +45,7 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
   }
 
   auto const& boxes = distribution.boxArray();
-  std::vector<std::array<int, 6>> local_specular_boxes(
-      distribution.local_size());
+  std::vector<GpuArray<int, 6>> local_specular_boxes(distribution.local_size());
   for (auto& local_faces : local_specular_boxes) {
     local_faces.fill(-1);
   }
@@ -55,7 +55,7 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
   for (int face_id = 0; face_id < 6; ++face_id) {
     int const axis = face_id / 2;
     bool const high = face_id % 2 != 0;
-    if (m_face_conditions[face_id] != BoundaryCondition::Symmetry) {
+    if (!IsSpecular(m_face_conditions[face_id])) {
       continue;
     }
     auto const& outgoing_directions = d3q19::outgoing_face_directions[face_id];
@@ -103,9 +103,9 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     }
     m_specular_faces[face_id] = std::move(plan);
   }
+  std::vector<detail::ReflectingGroup> groups;
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-    LocalPlan plan{};
-    plan.local_box = distribution.localindex(mfi.index());
+    int const local_box = mfi.LocalIndex();
     BoxList faces;
     for (int axis = 0; axis < 3; ++axis) {
       if (IsReflectingBoundary(m_face_conditions[2 * axis])) {
@@ -128,13 +128,22 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     // Corner cells may belong to several faces. Visit each cell once so a
     // diagonal population crossing two reflecting faces is reflected once.
     for (Box const& cells : removeOverlap(faces)) {
-      plan.cells.push_back(cells);
-    }
-    if (!plan.cells.empty()) {
-      plan.specular_boxes = local_specular_boxes[plan.local_box];
-      m_local_plans.push_back(std::move(plan));
+      for (Long first = 0; first < cells.numPts(); first += group_size) {
+        groups.push_back({BoxIndexer(cells), first, local_box,
+                          local_specular_boxes[local_box]});
+      }
     }
   }
+  m_groups.resize(groups.size());
+  Gpu::copy(Gpu::hostToDevice, groups.begin(), groups.end(), m_groups.begin());
+#if LBM_ENABLE_TEST_HOOKS
+  // Each disjoint patch contributes its full size once, including its tail.
+  Long boundary_cells = 0;
+  for (auto const& group : groups)
+    if (group.first == 0)
+      boundary_cells += group.cells.numPts();
+  profile::ReportReflectingWork(boundary_cells, groups.size(), group_size);
+#endif
 }
 
 void ReflectingBoundary::Apply(bool old_step_even) {
@@ -188,19 +197,26 @@ void ReflectingBoundary::Apply(bool old_step_even) {
     periodic_axes[axis] = m_periodicity.isPeriodic(axis);
   }
 
+  // Ranks with no local reflecting cells still participate in the
+  // specular exchange above. Only the final, independent writes are batched.
+  if (m_groups.empty())
+    return;
   auto const states = m_distribution.arrays();
-  for (LocalPlan const& plan : m_local_plans) {
-    auto const state = states[plan.local_box];
-    GpuArray<Array4<Population const>, 6> surface{};
-    for (int face_id = 0; face_id < 6; ++face_id) {
-      int const surface_box = plan.specular_boxes[face_id];
-      if (surface_box >= 0) {
-        surface[face_id] =
-            m_specular_faces[face_id]->outgoing.const_arrays()[surface_box];
-      }
-    }
-    for (Box const& cells : plan.cells) {
-      ParallelFor(cells, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+  GpuArray<MultiArray4<Population const>, 6> surfaces{};
+  for (int face = 0; face < 6; ++face) {
+    if (m_specular_faces[face])
+      surfaces[face] = m_specular_faces[face]->outgoing.const_arrays();
+  }
+  auto const* groups = m_groups.data();
+  ParallelFor<group_size>(
+      Long(m_groups.size()) * group_size,
+      [=] AMREX_GPU_DEVICE(Long index) noexcept {
+        auto const& group = groups[index / group_size];
+        Long const cell = group.first + index % group_size;
+        if (cell >= Long(group.cells.numPts()))
+          return;
+        auto const [i, j, k] = group.cells(cell);
+        auto const& state = states[group.local_box];
         // Bounce-back belongs to its source cell. This includes links that
         // cross two symmetry planes, for which both normal components reverse.
         for (int q = 1; q < d3q19::ndir; ++q) {
@@ -244,7 +260,7 @@ void ReflectingBoundary::Apply(bool old_step_even) {
           bool const high = face_id % 2 != 0;
           BoundaryCondition const condition = face_conditions[face_id];
           int const coordinate = axis == 0 ? i : axis == 1 ? j : k;
-          if (condition != BoundaryCondition::Symmetry ||
+          if (!IsSpecular(condition) ||
               coordinate != (high ? domain_hi[axis] : domain_lo[axis])) {
             continue;
           }
@@ -261,7 +277,9 @@ void ReflectingBoundary::Apply(bool old_step_even) {
               continue;
             }
             int const reflected = specular_directions[axis * d3q19::ndir + q];
-            Population const outgoing = surface[face_id](
+            auto const& surface =
+                surfaces[face_id][group.specular_boxes[face_id]];
+            Population const outgoing = surface(
                 source.index[0], source.index[1], source.index[2], component);
             if (old_step_even) {
               state(i - cx[reflected], j - cy[reflected], k - cz[reflected],
@@ -283,8 +301,6 @@ void ReflectingBoundary::Apply(bool old_step_even) {
           }
         }
       });
-    }
-  }
 }
 
 } // namespace lbm3d

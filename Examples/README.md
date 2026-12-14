@@ -7,15 +7,19 @@
 | 目录 | 计算 | 终态检查 |
 | --- | --- | --- |
 | UniformFlow | 均匀来流，100 步 | `centerline.csv` 的三点时间序列 |
+| [WallComparison](WallComparison/) | 静止无滑移壁与完全滑移壁，10 步 | `slip.csv` 的两处近壁速度 |
+| [ChannelWMLES](ChannelWMLES/) | 单层平行板通道，Smagorinsky + Spalding，100 步 | 配置与短程运行检查，均匀启动不用于湍流统计 |
 | TGV3D | 64³ 全周期 Taylor–Green 涡，11 步 | 第 10、11 步 `LBM_METRICS` |
 | SquareDuct | 32×8×32 方管，沿 y 方向施加均匀力，400 步 | `sample_plane.xdmf` 的 1,024 个格心 |
-| FixedSTL | 固定二进制球体 STL，四层显式布局 | 载荷、中心截面和表面密度 |
+| FixedSTL | 固定 STL，选[外流区域加密](FixedSTL/external.inputs)或全周期显式布局 | 载荷、中心截面和表面密度 |
 | NonconvexSTL | L 形非凸体，与 FixedSTL 共用 EB2 | 同上 |
 | RefinedTGV | 全周期两层嵌套 | 中心截面 |
 | RefinedSphere3D | 四层球体，x 入口出口，y 自由滑移和对称，z 远场，六面缓冲 | 载荷、中心截面和表面密度 |
 | SquareDuctScaling | 验证版 T16，128³ 单卡示例 | 仅日志中的 50 步计时 |
 
-UniformFlow 随基础组件安装。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
+基础运行组件包含 UniformFlow、WallComparison 和 ChannelWMLES。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
+
+第一次使用先复制 UniformFlow。普通固定物体外流按 [FixedSTL 说明](FixedSTL/README.md)选用 `external.inputs`，无需指定球心、半径或扰动。普通模板逐面声明边界，预检摘要中核对六面的有效类型，周期面必须成对。见[边界配对表](InputNames.md#六面边界)。
 
 局部加密可从 [RefinedTGV](RefinedTGV/preprocess.inputs) 的单区域或 [RefinedSphere3D](RefinedSphere3D/preprocess.inputs) 的多区域模板开始。在前处理配置中指定物理角点和层号。固定 STL 区域模式默认自动粗化固体内部，精确布局模式保留指定的块。详见[区域输入、粗化开关和布局复用](InputNames.md#用物理坐标指定加密区域)。
 
@@ -60,7 +64,18 @@ fluid.kinematic_viscosity = 0.03
 probe.centerline.output_file = centerline-nu003.csv
 ```
 
-在原工作目录运行 `mpiexec -n 1 lbm3d --config run-nu003.inputs`。每次求解都从案例包的第 0 步开始。若改入口速度，请同时更换两份配置中的包目录，重新前处理。
+在原工作目录运行 `mpiexec -n 1 lbm3d --config run-nu003.inputs`。省略 `restart.path` 时从案例包的第 0 步开始。若改入口速度，请同时更换两份配置中的包目录，重新前处理。
+
+## 从第 100 步续算
+
+使用新的 UniformFlow 副本。首次运行前在 `run.inputs` 中增加 `checkpoint.prefix = state`，按上面的首次运行步骤完成 100 步。保留案例包和整个 `state_100` 目录，在同一工作目录执行以下命令。
+
+```sh
+mpiexec -n 1 lbm3d --check-config restart.inputs
+mpiexec -n 1 lbm3d --config restart.inputs
+```
+
+[续算配置](UniformFlow/restart.inputs)的目标步号是 150，本段再算 50 步。`centerline-resumed.csv` 应有 15 行采样数据，终态断点为 `continuation_150`。周期保存、分片搬迁和中断后的探针拼接见[断点与分区](InputNames.md#断点与分区追加到-runinputs)。
 
 ## 常见问题
 
@@ -74,4 +89,16 @@ probe.centerline.output_file = centerline-nu003.csv
 
 详见[参数说明](InputNames.md)。分层截面填写物理位置，表面密度只用于分层 EB2 包。可直接在 ParaView 打开 center.xdmf 或 surface.xdmf，保持配套 HDF5 文件与之同目录。
 
-T16 复制安装根目录下的 verification/share/lbm3d/SquareDuctScaling，前处理仍用 bin/lbm3d_preprocess，求解改用 verification/bin/lbm3d。生产版拒绝计时请求。
+## 从按轴边界迁移
+
+单层均匀流如需独立面值，请参考 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。把 `boundary.x/y/z` 分成六个 `.type`，移除公共 `boundary.reference_density`，为每个入口单独填写速度、每个出口单独填写密度，为远场填写两者。可以仅将 `x_min` 设为远场并保留 `x_max` 密度出口。
+
+逐面状态使用 V19，固定 EB2 几何使用 V20。使用配套版本的前处理器与求解器。试制 V18 请重新生成案例包，禁止手动改写 Header 或 Complete。已有按轴输入和共用参考状态的适用范围见参数表。
+
+## 从旧版单组探针迁移
+
+旧版 `lbm3d.probe_series_*` 已停用。参照 [run.inputs](UniformFlow/run.inputs) 填入 `probe.groups` 和各组的点表、输出路径、字段与采样间隔。
+
+## 性能验证
+
+T16 为独立的性能验证组件。为保持历史重放输入的校验和，其模板沿用按轴写法。复制安装根目录下的 verification/share/lbm3d/SquareDuctScaling，前处理仍用 bin/lbm3d_preprocess，求解改用 verification/bin/lbm3d。生产版拒绝计时请求。

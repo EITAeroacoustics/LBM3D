@@ -1,4 +1,6 @@
 #include "EbTransport.H"
+#include "EbWallGuardBuilder.H"
+#include <optional>
 
 #include <AMReX_BoxIterator.H>
 #include <AMReX_LUSolver.H>
@@ -277,7 +279,9 @@ std::array<double, 8> EbTransportView::Weights(IntVect const& cell) const {
   return m_cut_weights.at(m_halo.index(cell));
 }
 
-EbTransportCell EbTransportView::Build(IntVect const& source) const {
+EbTransportCell EbTransportView::Build(IntVect const& source,
+                                       case_io::WallSpin* spin,
+                                       bool response) const {
   if (!m_valid.contains(source)) {
     InvalidCell(source, "source outside owned box");
   }
@@ -316,6 +320,9 @@ EbTransportCell EbTransportView::Build(IntVect const& source) const {
   }
   std::array<DirectionSum, d3q19::ndir> sums;
   MomentSum fluid;
+  std::optional<EbWallGuardBuilder> builder;
+  if (spin)
+    builder.emplace(response);
   for (amrex::BoxIterator it(fine_box); it.ok(); ++it) {
     IntVect const fine = it();
     auto const initial = Weights(fine);
@@ -347,10 +354,20 @@ EbTransportCell EbTransportView::Build(IntVect const& source) const {
           continue;
         }
         auto const start = Position(fine - lower, corner);
+        std::array<int, max_subdivisions> contact_offsets{};
         auto trace = [&](auto const& self, int remaining, int offset, int hits,
                          int first_step, double begin, double end) -> void {
           auto const here = fine + velocity * offset;
           if (remaining == 0) {
+#ifdef LBM_TRACE_WALL_EVENTS
+            if (hits > 0) {
+              TraceWallPath(q, fine, here, start, end - begin, hits,
+                            contact_offsets);
+            }
+#endif
+            if (builder && hits)
+              builder->Record(q, fine, lower, start, end - begin, hits,
+                              contact_offsets, m_flags);
             Record(direction, q, hits, here, steps, corner, first_step, start,
                    end - begin);
             return;
@@ -372,6 +389,7 @@ EbTransportCell EbTransportView::Build(IntVect const& source) const {
             self(self, remaining - 1, next, hits, first_step, begin, pass);
           }
           if (pass < end) {
+            contact_offsets[hits] = offset;
             self(self, remaining - 1, offset, hits + 1,
                  hits == 0 ? steps - remaining + 1 : first_step, pass, end);
           }
@@ -388,6 +406,8 @@ EbTransportCell EbTransportView::Build(IntVect const& source) const {
   };
   result.fluid = fluid.total;
   scale(result.fluid);
+  if (builder)
+    builder->Finish(result, m_width, *spin);
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto& direction = result.directions[q];
     direction.impulse_support = sums[q].impulse.total;

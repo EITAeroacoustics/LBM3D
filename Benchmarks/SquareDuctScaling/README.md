@@ -6,11 +6,23 @@
 
 打包者在已有 CPU、生产 CUDA 的 Runtime 安装根目录下追加 `cmake --install build-hooks --component Verification --prefix "$LBM_ROOT"`。验证程序位于 verification/bin，生产程序保持关闭测试钩子。用户复制[单卡模板](../../Examples/SquareDuctScaling/)即可运行。每档矩阵在 strong 和 weak 下分别保留 inputs-1gpu、inputs-2gpu、inputs-4gpu。复制一对输入到空目录，在该目录按模板命令先生成 package，再用对应数量的 MPI 进程运行验证程序，每进程绑定一块 GPU。完整脚本记录命令与退出码，求解器只接收 `--config run.inputs`，不追加原生参数。
 
-## 工作站 MPI 配置
+## 启动与资源分配
 
-[2026-12-13 同构建对照](mpi_20261213/README.md)覆盖三档强弱扩展、单步时间、实际分区和 GPU 换位检查。在该四卡 V100 工作站上，256／512 档建议给 T16 加 `--mpi-options="--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct"`。128 档保留标准回归设置，追求四卡单步速度时可在上述 UCX 配置下加 `--max-grid-size 128`。其他机器先复测。用 `compare_scaling.py --compare-mpi old/result.json new/result.json` 单独对比启动参数，要求前处理和求解器二进制分别相同。普通版本比较仍要求 MPI 选项一致。
+默认对 1／2／4 进程分别调用 `mpirun -n P`，继承作业环境和 `CUDA_VISIBLE_DEVICES`。MPI 和调度器负责进程放置，AMReX 在可见设备中选卡。每个求解进程须独占一张 GPU。CPU 前处理每个进程使用一个 OpenMP 线程。集群运行时只启动一份 T16 脚本，工作目录和程序路径须对所有节点可见。
+
+`--launch-config FILE` 读取独立的 JSON 配置。可指定启动器 `mpirun`、公共选项 `mpi_options` 和按进程数追加的 `rank_options`。启动器须支持 `-n P`。命令行的 `--mpirun` 和 `--mpi-options` 优先，前处理与求解共用这些参数。按任务分配 GPU 的集群应由调度器设置设备可见性。
+
+仅在复现单节点工作站的旧绑卡方案时使用 `--launch-config Benchmarks/SquareDuctScaling/workstation.json`。该[示例](workstation.json)依赖 Open MPI 本地 rank，显式指定 NUMA 布局和 `gpu_maps`。若父进程或 MPI 子进程已设置设备掩码，脚本拒绝覆盖。其他环境可省略该文件。[历史 MPI 对照](mpi_20261213/README.md)中的 UCX 参数只用于复现原有环境。
+
+验证程序在计时前报告 MPI 主机名和实际 CUDA 设备 UUID。每种模式的 `device_placement` 按进程数保存，列表下标为 rank。设备重复、缺失或同档重复运行中映射变化都会使本轮失败。报告中的 `gpu_maps` 只表示显式请求，默认是空对象。设备 UUID 能识别本作业内的重复选卡，无法排除其他作业同时使用设备。
 
 ## 计时与文件输出
+
+强、弱扩展统一关闭湍流模型和壁面函数。使用求解器默认的 `turbulence.model = laminar` 与 `wall.model = resolved`，保留 x/z 静止无滑移壁面反弹和 y 周期条件。直接使用 `run.benchmark = t16` 时输入解析也执行这一限制。脚本逐次核对求解器输出的实际配置，缺少记录或模式不符即拒绝计时。
+
+每个 rank 在初始化时按去重后的反射边界计划输出格点数和计算组数。脚本根据案例包中每块的 x/z 截面减去其内区面积，再乘以块的 y 长度，按求解器实际块归属独立核对。每种模式的 `reflecting_work` 记录逐 rank 结果和格点数、组数各自的最大值／均值。每组最多处理 `group_size` 个格点，`active_fraction` 为格点数除以总槽位数，无任务时为 `null`。它反映尾组填充情况，不能用于推算 GPU 实际占用率或耗时。统计不参与分区决策。[四卡不均匀分区检查](../../Tests/Reviews/t16_portability_20261214.md)给出非连续分区的独立复核方法。
+
+每个 T16 样本的 `rank0_halo_values` 记录 rank 0 的本地拷贝、发送和接收分布值数量。脚本先检查各 rank 的连续 y 向分区，再核对两个端面的紧凑通信量。截面边长为 N 时，每端有 N² 个轴向值和 4N(N−1) 个斜向值。碰到 x/z 壁面的斜向链接在本地反弹。单卡远端计数为零，多卡每步发送和接收各 2[N² + 4N(N−1)] 个值。双卡时两端邻居相同，仍须传输两个端面。此检查仅适用于上述周期方管，不增加求解器归约。逐 rank 数据另用 T74 核对。
 
 强弱扩展只使用第 11～60 步的纯推进计时。案例包生成、初态读取和 10 步预热在计时前完成。计时边界同步 GPU，按最慢 rank 的 50 步耗时除以 50，保留 Halo 通信与必要等待。终态检查和日志汇总在计时后完成。求解期间关闭断点、科学场、探针和 FIFO 全场输出。每轮目录仅允许 `run.log`，计时窗口内出现其他日志或每步时间与总耗时不符时拒绝该轮结果。I/O 吞吐另测，不参与扩展效率计算。
 
@@ -24,7 +36,11 @@ python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
   --preprocess build-preprocess-cpu/lbm3d_preprocess --grid 128
 ```
 
-512 档强、弱扩展统一检验：
+### 网格规模与容量
+
+[grids.json](grids.json) 记录基准网格。先读 `defaults`，再应用 `grids` 下对应截面边长的覆盖项。`max_grid_size` 为通用分块上限，`strong_max_grid_size_xz` 或 `weak_max_grid_size_xz` 可单独指定横截面分块上限。可用 `--grid-config FILE` 选择另一份网格配置。命令行 `--strong-y-factor`、`--max-grid-size` 和 `--max-grid-size-xz` 优先。
+
+512 档强、弱扩展可一起运行。
 
 ```sh
 python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
@@ -32,7 +48,7 @@ python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
   --preprocess build-preprocess-cpu/lbm3d_preprocess --mode both --grid 512
 ```
 
-并行效率检验覆盖 `N=128`、`N=256`、`N=512` 三档，每档均可运行 `--mode both --grid N`。32 GB 卡上的 `N=512`、`N × 4N × N` 强扩展单卡基线仅有效区分布函数就约需 40.8 GB；脚本在 512 档强扩展时默认采用总域 `512 × 1024 × 512`（`--strong-y-factor 2 --max-grid-size-xz 512`），弱扩展仍采用每卡 `512³` 和 `max_grid_size=64`。完整截面块使 AMReX 只沿 y 分配，脚本仍核查实际映射。两档强扩展的总域轴向长度不同，效率只在同一档内用其单卡基线计算；512 强、弱扩展的块形状也不同，不能直接比较其绝对单步时间。案例包位于测试目录下的临时子目录，结束后删除；日志与 `result.json` 保留。若 AMReX 自动映射没有形成 y 向 slab，脚本拒绝该次计时结果，不改变求解器的分区策略。[N=32 功能检查](../../Tests/preprocess_cpu_mapping_20261206.json)覆盖 CPU 包写入和 1／2／4 卡实际映射，不能代替正式扩展效率测试。
+并行效率检验覆盖 `N=128`、`N=256`、`N=512` 三档，每档均可运行 `--mode both --grid N`。32 GB 卡上的 `N=512`、`N × 4N × N` 强扩展单卡基线仅有效区分布函数就约需 40.8 GB；仓库基准配置在 512 档强扩展时采用总域 `512 × 1024 × 512`（`--strong-y-factor 2 --max-grid-size-xz 512`），弱扩展仍采用每卡 `512³` 和 `max_grid_size=64`。完整截面块使 AMReX 只沿 y 分配，脚本仍核查实际映射。两档强扩展的总域轴向长度不同，效率只在同一档内用其单卡基线计算；512 强、弱扩展的块形状也不同，不能直接比较其绝对单步时间。案例包位于测试目录下的临时子目录。同一模式的三轮运行复用案例包，每种模式完成后立即清理，再启动下一种模式。输入、日志与 `result.json` 保留。若 AMReX 自动映射没有形成 y 向 slab，脚本拒绝该次计时结果，不改变求解器的分区策略。[N=32 功能检查](../../Tests/preprocess_cpu_mapping_20261206.json)覆盖 CPU 包写入和 1／2／4 卡实际映射，不能代替正式扩展效率测试。
 
 2026-12-06 在四张 V100 32 GB 卡上，使用当前重映射检查和三次交错重复得到以下中位结果。时间单位为毫秒／步；强扩展效率为 `t1/(P·tP)`，弱扩展效率为 `t1/tP`。原始单次计时、二进制与输入哈希、块映射和日志哈希分别见 [N=128](scaling_20261206_n128.json)、[N=256](scaling_20261206_n256.json)、[N=512 弱扩展](scaling_20261206_n512.json)和 [N=512 强扩展](scaling_20261206_n512_strong.json)。N=512 弱扩展在 MPI 返回码检查修改后重建；N=512 强扩展又在末态正性检查修改后重建。各档构建哈希不同，计算内核和计时设置未变。
 
@@ -75,6 +91,10 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 
 ### 新旧版本单步对照
 
-两份 T16 报告均满足上面的独占和重复要求后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、预处理程序、输入哈希、分块、实际 slab 归属、GPU 映射与 MPI 选项，从原始计时重新计算中位数。硬件、编译选项和机器负载还需单独核实。
+对照输出的 `before_excess_ms` 和 `after_excess_ms` 为实测多卡时间减去该版本的理想单步时间。强扩展理想值取单卡时间除以卡数，弱扩展取单卡时间。差值包括分区、同步、调度和缓存等影响，可能为负，不能直接解释为 MPI 耗时。结合绝对耗时和并行效率一起判断，避免把单卡基准变慢误判为多卡提速。
+
+两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、物理模型、预处理程序、输入哈希、分块、实际 slab 归属、启动器、MPI 选项和 GPU 映射，从原始计时重新计算中位数。新报告的实际主机和设备 UUID 必须对应。只变更公共 MPI 选项时使用 `--compare-mpi`，要求两次使用相同的求解器和前处理程序。
+
+旧报告缺少设备或显式模型元数据时，只能按存档字段复查。`--compare-model` 仅供历史模型试验。请结合原始日志确认历史模型设置。编译选项和外部机器负载仍需单独核实。
 
 每种模式和卡数都给出新旧毫秒／步，`saved_percent = 100 × (旧耗时 − 新耗时) / 旧耗时`，负数表示变慢。2／4 卡同时报告相对于各自单卡的效率。单次样本范围重叠标记只提示波动，不能替代统计显著性检验。见 [MPI 专项记录](../../Tests/Core/mpi_profile_20261212.md)。

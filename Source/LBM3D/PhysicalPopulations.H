@@ -22,6 +22,11 @@ namespace lbm3d {
 // finish any asynchronous reads before advancing and request a new reader.
 class PhysicalPopulationReader {
 public:
+  template <typename Launch>
+  void WithRelaxation(amrex::Real tau, Launch&& launch) const {
+    DispatchRelaxation(tau, m_smagorinsky_cs, launch);
+  }
+
   bool HasBodyForce() const noexcept {
     return m_force_impulse[0] != 0.0 || m_force_impulse[1] != 0.0 ||
            m_force_impulse[2] != 0.0;
@@ -30,10 +35,8 @@ public:
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
   Read(amrex::Array4<Population const> const& stored, int i, int j, int k,
        int q) const noexcept {
-    Population const value =
-        m_flipped ? stored(i - m_cx[q], j - m_cy[q], k - m_cz[q], m_opposite[q])
-                  : stored(i, j, k, q);
-    return DecodePopulation(value, m_weights[q]);
+    return ReadLink(stored, i, j, k, q, m_cx[q], m_cy[q], m_cz[q],
+                    m_opposite[q], m_weights[q]);
   }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
@@ -49,11 +52,8 @@ public:
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
   MomentsFrom(amrex::Real const* values, int local_box, int i, int j,
               int k) const noexcept {
-    Moments moments = ComputeMoments(values, m_cx, m_cy, m_cz);
-    if (!m_force_mask.Active(local_box, i, j, k)) {
-      moments = ApplyHalfForce(moments, m_force_impulse);
-    }
-    return moments;
+    return CorrectVelocity(ComputeMoments(values, m_cx, m_cy, m_cz), local_box,
+                           i, j, k);
   }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
@@ -64,40 +64,86 @@ public:
     return MomentsFrom(values, local_box, i, j, k);
   }
 
+  // Dense face sampling uses all 19 links. Fold the stencil into the
+  // kernel to avoid carrying direction tables across the wall-law solve.
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
+  ReadFixedMoments(amrex::Array4<Population const> const& stored, int local_box,
+                   int i, int j, int k) const noexcept {
+    constexpr auto cx = d3q19::cx;
+    constexpr auto cy = d3q19::cy;
+    constexpr auto cz = d3q19::cz;
+    constexpr auto opposite = d3q19::opposite;
+    constexpr auto weights = d3q19::weight_numerators;
+    amrex::Real values[d3q19::ndir];
+    for (int q = 0; q < d3q19::ndir; ++q) {
+      amrex::Real const weight =
+          amrex::Real(weights[q]) / d3q19::weight_denominator;
+      values[q] = ReadLink(stored, i, j, k, q, cx[q], cy[q], cz[q], opposite[q],
+                           weight);
+    }
+    return CorrectVelocity(
+        ComputeMoments(values, cx.data(), cy.data(), cz.data()), local_box, i,
+        j, k);
+  }
+
   // Recompute BGK/Guo postcollision values at one valid cell in FP64.
   // Call only where no additional collision source, such as a sponge,
   // applies; this reader has no access to those source coefficients.
-  template <bool Forced>
+  template <bool Forced, typename Relaxation>
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
   ReadPostCollisionCell(amrex::Array4<Population const> const& stored,
-                        int local_box, int i, int j, int k, amrex::Real tau,
+                        int local_box, int i, int j, int k,
+                        Relaxation const& relaxation,
                         amrex::Real* values) const noexcept {
     amrex::Real incoming[d3q19::ndir];
     ReadCell(stored, i, j, k, incoming);
     auto const impulse = m_force_mask.Active(local_box, i, j, k)
                              ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
                              : m_force_impulse;
-    CellCollision<Forced> const collision(incoming, m_cx, m_cy, m_cz,
-                                          MolecularRelaxation{tau}, impulse,
+    // As in AdvanceCell, fold fixed D3Q19 products at compile time.
+    // Keep parity-dependent gathering in ReadCell.
+    constexpr auto cx = d3q19::cx;
+    constexpr auto cy = d3q19::cy;
+    constexpr auto cz = d3q19::cz;
+    CellCollision<Forced> const collision(incoming, cx.data(), cy.data(),
+                                          cz.data(), relaxation, impulse,
                                           EquilibriumSponge{}, 0.0);
     for (int q = 0; q < d3q19::ndir; ++q) {
       values[q] = collision.PopulationAfterCollision(incoming[q], m_weights[q],
-                                                     m_cx[q], m_cy[q], m_cz[q]);
+                                                     cx[q], cy[q], cz[q]);
     }
   }
 
 private:
   friend class LBM3D;
 
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+  ReadLink(amrex::Array4<Population const> const& stored, int i, int j, int k,
+           int q, int cx, int cy, int cz, int opposite,
+           amrex::Real weight) const noexcept {
+    Population const value = m_flipped
+                                 ? stored(i - cx, j - cy, k - cz, opposite)
+                                 : stored(i, j, k, q);
+    return DecodePopulation(value, weight);
+  }
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments CorrectVelocity(
+      Moments moments, int local_box, int i, int j, int k) const noexcept {
+    if (!m_force_mask.Active(local_box, i, j, k))
+      moments = ApplyHalfForce(moments, m_force_impulse);
+    return moments;
+  }
+
   PhysicalPopulationReader(amrex::Real const* weights, int const* cx,
                            int const* cy, int const* cz,
                            amrex::GpuArray<int, d3q19::ndir> opposite,
                            bool flipped,
                            amrex::GpuArray<amrex::Real, 3> force_impulse,
-                           SpongeForceMask force_mask) noexcept
+                           SpongeForceMask force_mask,
+                           amrex::Real smagorinsky_cs) noexcept
       : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
         m_flipped(flipped), m_force_impulse(force_impulse),
-        m_force_mask(force_mask) {}
+        m_force_mask(force_mask), m_smagorinsky_cs(smagorinsky_cs) {}
 
   amrex::Real const* m_weights;
   int const* m_cx;
@@ -107,6 +153,7 @@ private:
   bool m_flipped;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse;
   SpongeForceMask m_force_mask;
+  amrex::Real m_smagorinsky_cs;
 };
 
 } // namespace lbm3d

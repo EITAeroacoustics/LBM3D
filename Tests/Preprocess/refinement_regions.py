@@ -134,7 +134,7 @@ def exercise(root, writer, solver):
         (REGIONS.replace("6 6 6", "5 6 6"), "needs two parent cells"),
         (REGIONS.replace("inner.level", "inner.missing"), "missing required key"),
         (REGIONS.replace("6 6 6", "nan 6 6"), "finite number"),
-        (REGIONS + "refinement.n_levels = 4\n", "unknown or inactive"),
+        (REGIONS + "refinement.n_levels = 4\n", "remove refinement.n_levels"),
         (REPLAY + "refinement.coarsen_solid_interior = true\n", "requires fixed STL"),
         (
             REGIONS + "refinement.coarsen_solid_interior = yes\n",

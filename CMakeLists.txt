@@ -42,7 +42,8 @@ target_link_libraries(lbm3d_input PRIVATE AMReX::amrex_3d)
 if (NOT LBM_PREPROCESS_ONLY)
     setup_target_for_cuda_compilation(lbm3d_input)
 endif ()
-install(DIRECTORY Examples/UniformFlow
+install(DIRECTORY Examples/UniformFlow Examples/ChannelWMLES
+    Examples/WallComparison
     DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
 install(FILES Examples/README.md Examples/InputNames.md Examples/InputMapping.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
@@ -77,6 +78,7 @@ set(lbm3d_caseio_headers
     Source/Model/SpongeLayout.H
     Source/Case/ReflectedTransportData.H
     Source/Case/EbTransportData.H
+    Source/Case/EbWallGuard.H
     Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/EbPackage.H
@@ -123,6 +125,7 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/AAWorkPlan.cpp
     Source/LBM3D/AdvanceAA.cpp
     Source/LBM3D/OpenBoundary.cpp
+    Source/LBM3D/ChannelWall.cpp
     Source/LBM3D/ReflectingBoundary.cpp
     Source/LBM3D/HaloExchange.cpp
     Source/LBM3D/HaloExchangePlan.cpp)
@@ -159,6 +162,7 @@ target_include_directories(lbm3d_hierarchy PRIVATE
 setup_target_for_cuda_compilation(lbm3d_hierarchy)
 
 add_library(lbm3d_ibm STATIC
+    Source/IBM/CurvedWallSampler.cpp
     Source/IBM/CompositeFluidVolumeCorrection.cpp
     Source/IBM/PostCollisionCellSampler.cpp
     Source/IBM/ReflectedPopulationGather.cpp
@@ -229,6 +233,8 @@ install(FILES
     Source/Solver/SolverParameters.H
     Source/LBM3D/Forcing.H
     Source/LBM3D/Collision.H
+    Source/LBM3D/Smagorinsky.H
+    Source/LBM3D/Spalding.H
     Source/LBM3D/Distribution.H
     Source/LBM3D/Equilibrium.H
     Source/LBM3D/GridLayout.H
@@ -311,6 +317,21 @@ add_executable(lbm3d_aa_double_buffer_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_aa_double_buffer_contract PRIVATE
     lbm3d_caseio lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_aa_double_buffer_contract)
+
+add_executable(lbm3d_smagorinsky_contract EXCLUDE_FROM_ALL
+    Tests/Core/smagorinsky_contract.cpp)
+target_link_libraries(lbm3d_smagorinsky_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_smagorinsky_contract)
+
+add_executable(lbm3d_channel_wmles EXCLUDE_FROM_ALL
+    Benchmarks/ChannelWMLES/channel.cpp)
+target_link_libraries(lbm3d_channel_wmles PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_channel_wmles)
+
+add_executable(lbm3d_spalding_contract EXCLUDE_FROM_ALL
+    Tests/Core/spalding_contract.cpp)
+target_link_libraries(lbm3d_spalding_contract PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_spalding_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp
@@ -463,6 +484,13 @@ target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
     -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
 
+add_executable(lbm3d_wall_return_guard_contract EXCLUDE_FROM_ALL
+    Tests/IBM/wall_return_guard.cpp)
+target_link_libraries(lbm3d_wall_return_guard_contract PRIVATE lbm3d_ibm lbm3d_caseio)
+target_compile_definitions(lbm3d_wall_return_guard_contract PRIVATE
+    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
+setup_target_for_cuda_compilation(lbm3d_wall_return_guard_contract)
+
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_surfel_contract.cpp
     Source/Application/PackageInitialState.cpp)
@@ -470,5 +498,7 @@ target_link_libraries(lbm3d_refined_surfel_contract PRIVATE
     lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_refined_surfel_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
+target_compile_definitions(lbm3d_refined_surfel_contract PRIVATE
+    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)

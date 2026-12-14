@@ -36,6 +36,9 @@ struct Metrics {
 
 #if LBM_ENABLE_TEST_HOOKS
 extern Metrics* current;
+void ReportDevice();
+void ReportReflectingWork(amrex::Long cells, amrex::Long groups,
+                          int group_size);
 void ReportInterface(double dx, amrex::BoxArray const& boxes,
                      amrex::Long local_boxes, double layout_s, double plan_s);
 void Begin(int levels);

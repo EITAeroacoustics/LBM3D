@@ -145,7 +145,7 @@ def run(
         if expected_boxes is not None:
             # MPI may append another rank's mapping to an existing log line.
             mapping_rows = re.findall(
-                r"CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=(\d+)",
+                r"CASE_MAPPING rank=(\d+) boxes=(\d+) cells=(\d+)",
                 content,
             )
             owned_boxes = {int(rank): int(boxes) for rank, boxes, _ in mapping_rows}
@@ -166,7 +166,14 @@ def main() -> None:
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument("--max-grid-size", type=int, default=32)
+    parser.add_argument("--smagorinsky-cs", type=float)
     args = parser.parse_args()
+    extra_options = ()
+    if args.smagorinsky_cs is not None:
+        extra_options = (
+            "turbulence.model=smagorinsky",
+            f"turbulence.cs={args.smagorinsky_cs}",
+        )
     if args.max_grid_size not in (16, 32, 64):
         parser.error("--max-grid-size must be 16, 32, or 64")
     binary = args.binary.resolve(strict=True)
@@ -193,6 +200,7 @@ def main() -> None:
         )
     report = {
         "status": "running",
+        "smagorinsky_cs": args.smagorinsky_cs,
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "preprocess_sha256": hashlib.sha256(preprocess.read_bytes()).hexdigest(),
         "input_sha256": hashlib.sha256(
@@ -215,6 +223,7 @@ def main() -> None:
                 ranks,
                 baseline,
                 package,
+                extra_options=extra_options,
                 expected_boxes=report["expected_boxes"],
             )
             report["runs"].append(result)

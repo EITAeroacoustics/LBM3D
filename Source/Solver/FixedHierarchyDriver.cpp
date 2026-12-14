@@ -39,6 +39,9 @@ FixedHierarchyDriver::FixedHierarchyDriver(
       "A refined run requires matching level definitions, geometry and "
       "layout for at least two levels.");
   auto const& base_boxes = layouts.front().boxes;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      parameters.spalding_layer == 0,
+      "wall.model=spalding requires a single-level planar channel.");
   auto const& base_domain = geometries.front().Domain();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !base_boxes.empty() && base_boxes.isDisjoint() &&
@@ -70,9 +73,9 @@ FixedHierarchyDriver::FixedHierarchyDriver(
     // The hierarchy determines whether a level covers its geometry domain.
     // Callers only provide boxes and their rank mapping.
     layouts[level].covers_domain = level == 0;
-    m_levels.push_back(
-        std::make_unique<LBM3D>(parameters.nu, std::move(definitions[level]),
-                                geometries[level], std::move(layouts[level])));
+    m_levels.push_back(std::make_unique<LBM3D>(
+        parameters.nu, std::move(definitions[level]), geometries[level],
+        std::move(layouts[level]), parameters.smagorinsky_cs.value_or(0.0)));
   }
   for (std::size_t level = 1; level < m_levels.size(); ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

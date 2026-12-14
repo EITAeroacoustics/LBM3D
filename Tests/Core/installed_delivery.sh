@@ -5,7 +5,7 @@ if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short ]]; then
     echo "Usage: $0 BUNDLE [--short]" >&2
     exit 2
 fi
-cases=(UniformFlow TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D)
+cases=(UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D)
 reuse_steps=(2 3)
 if [[ ${2:-} == --short ]]; then
     reuse_steps=(1 2)
@@ -87,6 +87,10 @@ for name in "${cases[@]}"; do
             grep -q 'sponge_mode=precomputed sparse_cells=10816 ' "$name-run.log" ;;
     esac
     case $name in
+        ChannelWMLES)
+            grep -q 'x=periodic/periodic y=no_slip_wall/no_slip_wall z=periodic/periodic' "$name-run.log"
+            grep -q '^SPALDING ' "$name-run.log" ;;
+        WallComparison) test -s "$path/slip.csv" ;;
         UniformFlow) test -s "$path/centerline.csv" ;;
         SquareDuct) test -s "$path/sample_plane.h5" ;;
         SquareDuctScaling)

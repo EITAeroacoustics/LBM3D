@@ -17,16 +17,16 @@
 namespace lbm3d::ibm {
 namespace {
 
-template <bool Forced, typename Arrays>
+template <bool Forced, typename Arrays, typename Relaxation>
 void LaunchCells(Arrays const& arrays, PhysicalPopulationReader const& physical,
-                 amrex::Real tau, std::array<int, 3> const* cells,
+                 Relaxation relaxation, std::array<int, 3> const* cells,
                  int const* local_boxes, int const* positions,
                  PostCollisionCellValues* values, int count) {
   amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
     auto const& cell = cells[index];
     physical.ReadPostCollisionCell<Forced>(
         arrays[local_boxes[index]], local_boxes[index], cell[0], cell[1],
-        cell[2], tau, values[positions[index]].populations);
+        cell[2], relaxation, values[positions[index]].populations);
   });
 }
 
@@ -100,13 +100,15 @@ PostCollisionCellSampler::Sample(PhysicalPopulationReader const& physical,
     auto const* local_boxes = m_device_local_boxes.data();
     auto* device_values = m_device_values.data();
     int const count = static_cast<int>(m_device_values.size());
-    if (physical.HasBodyForce()) {
-      LaunchCells<true>(arrays, physical, tau, cells, local_boxes,
-                        m_sorted_positions.data(), device_values, count);
-    } else {
-      LaunchCells<false>(arrays, physical, tau, cells, local_boxes,
-                         m_sorted_positions.data(), device_values, count);
-    }
+    physical.WithRelaxation(tau, [&](auto relaxation) {
+      if (physical.HasBodyForce()) {
+        LaunchCells<true>(arrays, physical, relaxation, cells, local_boxes,
+                          m_sorted_positions.data(), device_values, count);
+      } else {
+        LaunchCells<false>(arrays, physical, relaxation, cells, local_boxes,
+                           m_sorted_positions.data(), device_values, count);
+      }
+    });
   }
   return m_device_values;
 }

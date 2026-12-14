@@ -1,0 +1,124 @@
+{
+  "NonconvexSTL": {
+    "binary_sha256": "69d14a2ecdf9bdcd70952897004e9e17a6041c52e93f4c895866deacb50c7661",
+    "runs": {
+      "1": {
+        "max_bytes": 3107312,
+        "total_bytes": 3107312,
+        "us": 54.02804,
+        "devices": "0"
+      },
+      "2": {
+        "max_bytes": 1637492,
+        "total_bytes": 3160688,
+        "us": 221.647,
+        "devices": "0,2"
+      },
+      "4": {
+        "max_bytes": 848800,
+        "total_bytes": 3197920,
+        "us": 220.0626,
+        "devices": "0,1,2,3"
+      }
+    },
+    "checks": [
+      {
+        "trial": 0,
+        "checked": 55332,
+        "corrected": 0,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 2854739025640024384,
+        "digest": 2854739025640024384
+      },
+      {
+        "trial": 1,
+        "checked": 55332,
+        "corrected": 0,
+        "limited": 30207,
+        "tightened": 0,
+        "spin": 5125674121263137167,
+        "digest": 5125674121263137167
+      },
+      {
+        "trial": 2,
+        "checked": 55332,
+        "corrected": 0,
+        "limited": 36776,
+        "tightened": 55332,
+        "spin": 6871326168797387084,
+        "digest": 7063714871505146111
+      },
+      {
+        "trial": 0,
+        "checked": 55332,
+        "corrected": 0,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 2854739025640024384,
+        "digest": 2854739025640024384
+      }
+    ]
+  },
+  "FixedSTL": {
+    "binary_sha256": "69d14a2ecdf9bdcd70952897004e9e17a6041c52e93f4c895866deacb50c7661",
+    "runs": {
+      "1": {
+        "max_bytes": 12264352,
+        "total_bytes": 12264352,
+        "us": 114.22734,
+        "devices": "0"
+      },
+      "2": {
+        "max_bytes": 6177616,
+        "total_bytes": 12354848,
+        "us": 280.94762,
+        "devices": "0,2"
+      },
+      "4": {
+        "max_bytes": 3137592,
+        "total_bytes": 12446368,
+        "us": 1950.09058,
+        "devices": "0,1,2,3"
+      }
+    },
+    "checks": [
+      {
+        "trial": 0,
+        "checked": 230008,
+        "corrected": 0,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 3353427376959981242,
+        "digest": 3353427376959981242
+      },
+      {
+        "trial": 1,
+        "checked": 230008,
+        "corrected": 0,
+        "limited": 128539,
+        "tightened": 0,
+        "spin": 18276716038218097919,
+        "digest": 18276716038218097919
+      },
+      {
+        "trial": 2,
+        "checked": 230008,
+        "corrected": 0,
+        "limited": 162285,
+        "tightened": 230008,
+        "spin": 3372260345780813718,
+        "digest": 7089241996611514645
+      },
+      {
+        "trial": 0,
+        "checked": 230008,
+        "corrected": 0,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 3353427376959981242,
+        "digest": 3353427376959981242
+      }
+    ]
+  }
+}

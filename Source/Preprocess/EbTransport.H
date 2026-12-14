@@ -16,6 +16,13 @@ using case_io::EbDirection;
 using case_io::EbRoute;
 using case_io::EbTransportCell;
 
+#ifdef LBM_TRACE_WALL_EVENTS
+// Test target only. Coordinates and volumes are in fine lattice units.
+void TraceWallPath(int q, amrex::IntVect const& fine, amrex::IntVect const& end,
+                   case_io::Point3 const& start, double volume, int hits,
+                   std::array<int, 8> const& offsets);
+#endif
+
 // The EB2 grid has subdivisions cells along each transport cell axis.
 // Requires volume support with one transport cell of valid geometry ghosts.
 // The caller owns the factory. Its grid indices and physical spacing define
@@ -26,7 +33,14 @@ public:
                   amrex::MFIter const& tile, int subdivisions,
                   double length_unit = 1.);
 
-  EbTransportCell Build(amrex::IntVect const& source) const;
+  EbTransportCell Build(amrex::IntVect const& source,
+                        case_io::WallSpin* spin = nullptr,
+                        bool response = false) const;
+#ifdef LBM_TRACE_WALL_EVENTS
+  std::array<double, 8> TraceWeights(amrex::IntVect const& cell) const {
+    return Weights(cell);
+  }
+#endif
 
 private:
   std::array<double, 8> Weights(amrex::IntVect const& cell) const;

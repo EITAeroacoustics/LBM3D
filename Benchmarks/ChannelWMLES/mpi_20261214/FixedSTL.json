@@ -1,0 +1,195 @@
+{
+  "nu": 0.02,
+  "cs": 0.16,
+  "header_sha256": "963612e34ee502e47d532b3595390ea7c4169a449f7022f43c78b0753f9948eb",
+  "binaries": {
+    "old": "c091c8d7c44535923b1ec5111dc609c3cc5600c2f94c6f08427d36ac9919cafc",
+    "direct": "0c144b040803c1ad050512ea94d959f0bb5be7ca270880935ee49755eccbf98b",
+    "sparse": "b8ab812fc8be9d1d09878096920da2caebd3204cf0f37e61392d2b74de8b85fe"
+  },
+  "ranks": {
+    "1": {
+      "samples": {
+        "old": [
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.07297986,
+            "arena_max_mb": 126
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.04376722,
+            "arena_max_mb": 126
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.2978775,
+            "arena_max_mb": 126
+          }
+        ],
+        "direct": [
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.15828334,
+            "arena_max_mb": 126
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.05299958,
+            "arena_max_mb": 126
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.04630156,
+            "arena_max_mb": 126
+          }
+        ],
+        "sparse": [
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.08652422,
+            "arena_max_mb": 126
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.067210380000001,
+            "arena_max_mb": 126
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 6.04756082,
+            "arena_max_mb": 126
+          }
+        ]
+      },
+      "ms": {
+        "old": 6.07297986,
+        "direct": 6.05299958,
+        "sparse": 6.067210380000001
+      },
+      "reduction_percent": 0.09500245568079269
+    },
+    "2": {
+      "samples": {
+        "old": [
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 10.007962820000001,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 10.182516060000001,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 10.29824154,
+            "arena_max_mb": 79
+          }
+        ],
+        "direct": [
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 9.60440146,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 9.69716872,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 9.582303719999999,
+            "arena_max_mb": 79
+          }
+        ],
+        "sparse": [
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 9.341150260000001,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 9.282163919999999,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 9.08850652,
+            "arena_max_mb": 79
+          }
+        ]
+      },
+      "ms": {
+        "old": 10.182516060000001,
+        "direct": 9.60440146,
+        "sparse": 9.282163919999999
+      },
+      "reduction_percent": 8.8421381777816
+    },
+    "4": {
+      "samples": {
+        "old": [
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.74701804,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.82377514,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.70472818,
+            "arena_max_mb": 56
+          }
+        ],
+        "direct": [
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.87363154,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.28366632,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.7236217,
+            "arena_max_mb": 56
+          }
+        ],
+        "sparse": [
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.36437674,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 10.1511277,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.99506026,
+            "arena_max_mb": 56
+          }
+        ]
+      },
+      "ms": {
+        "old": 10.74701804,
+        "direct": 10.7236217,
+        "sparse": 10.1511277
+      },
+      "reduction_percent": 5.544704007959411
+    }
+  }
+}

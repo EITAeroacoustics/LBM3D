@@ -355,6 +355,19 @@ void CheckMergedPaths() {
                         gpu.Routes().size() == 1);
     auto const& mass = result.source_masses.at(0);
     CheckNear(mass.limiter, 0.04, 1.);
+    using Gpu = lbm3d::ibm::ReflectedPopulationGpu;
+    Gpu::BoundsMap bounds;
+    bounds[{cell, incoming_direction}] = {{-.5, 0, 0}, {.5, 0, 0}, 1.e-8};
+    Gpu guarded({source}, {gradient}, cells, bounds);
+    auto const& limited = guarded.Compute(samples);
+    auto const alpha = limited.source_masses.at(0).limiter;
+    CheckNear(
+        alpha,
+        2 * (0.01 * (1. - 1024. * std::numeric_limits<double>::epsilon()) -
+             1.e-8),
+        1.);
+    AMREX_ALWAYS_ASSERT(0.01 - 0.5 * alpha >= 1.e-8);
+    CheckNear(limited.route_masses[0], 0.01, 1.);
     CheckNear(result.route_masses[0], 0.01, 1.);
     CheckNear(mass.reflected_mass, odd ? 0.01 : 0., 1.);
     CheckNear(mass.reflected_first_mass_moment[0], odd ? 0.0075 : 0., 1.);

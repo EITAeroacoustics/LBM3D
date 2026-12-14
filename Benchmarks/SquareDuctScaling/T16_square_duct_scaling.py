@@ -12,12 +12,13 @@ import shlex
 import statistics
 import subprocess
 import tempfile
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
-GPU_MAPS = {1: "0", 2: "0,2", 4: "0,1,2,3"}
+RANKS = (1, 2, 4)
 RUN_ORDER = ((1, 2, 4), (4, 2, 1), (1, 2, 4))
 TIMING = re.compile(
     r"LBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=([0-9.eE+-]+) "
@@ -29,8 +30,12 @@ BOX = re.compile(
 )
 # MPI stdout may place another rank's mapping after text on the same line.
 CASE_MAPPING = re.compile(
-    r"CASE_MAPPING rank=(\d+) .*? boxes=(\d+) cells=\d+ "
-    r"box_ids=([0-9,]*) hardware=",
+    r"CASE_MAPPING rank=(\d+) boxes=(\d+) cells=\d+ "
+    r"box_ids=([0-9,]*)(?=\s|$)",
+)
+HALO = re.compile(
+    r"LBM_HALO_EXCHANGE active=1 pattern=aa rank0_local_values=(\d+)/\d+ "
+    r"rank0_send_values=(\d+)/\d+ rank0_recv_values=(\d+)/\d+"
 )
 
 
@@ -70,25 +75,102 @@ run.max_steps = 60
     )
 
 
-def launch_prefix(
-    ranks: int, mpirun: str, mpi_options: str, gpu_wrapper: bool = False
-) -> list[str]:
-    if ranks == 1:
-        return []
-    placement = "ppr:1:numa" if ranks == 2 else "ppr:2:numa"
-    command = [
-        mpirun,
-        *shlex.split(mpi_options),
-        "--map-by",
-        placement,
-        "--bind-to",
-        "numa",
-        "-np",
-        str(ranks),
+@dataclass
+class Launch:
+    """Use the MPI launcher's placement unless a local profile is requested."""
+
+    mpirun: str = "mpirun"
+    mpi_options: str = ""
+    rank_options: dict[str, str] = field(default_factory=dict)
+    gpu_maps: dict[str, str] = field(default_factory=dict)
+
+    def command(self, ranks: int, *, solver: bool) -> tuple[list[str], dict[str, str]]:
+        env = os.environ.copy()
+        env.pop("LBM_FIELD_FIFO", None)
+        env.pop("LBM_GPU_MAP", None)
+        command = [
+            self.mpirun,
+            *shlex.split(self.mpi_options),
+            *shlex.split(self.rank_options.get(str(ranks), "")),
+            "-n",
+            str(ranks),
+        ]
+        if not solver:
+            env["OMP_NUM_THREADS"] = "1"
+        elif self.gpu_maps:
+            devices = self.gpu_maps.get(str(ranks), "").split(",")
+            if len(devices) != ranks or "" in devices or len(set(devices)) != ranks:
+                raise ValueError(f"expected {ranks} distinct devices in gpu_maps")
+            if "CUDA_VISIBLE_DEVICES" in env:
+                raise ValueError("remove gpu_maps to respect CUDA_VISIBLE_DEVICES")
+            env["LBM_GPU_MAP"] = ",".join(devices)
+            command.extend(("python3", str(RANK_WRAPPER), "--require-unbound"))
+        return command, env
+
+
+def device_placement(content: str, ranks: int) -> list[dict]:
+    """Check physical device identities even when every local ordinal is zero."""
+    devices = re.findall(
+        r"LBM_PROFILE_DEVICE rank=(\d+) device_id=\d+ visible_devices=\S* "
+        r"hardware=([^|\s]+)\|[^\n]+? uuid=([0-9a-f]{32})\b",
+        content,
+    )
+    if sorted(int(rank) for rank, _, _ in devices) != list(range(ranks)):
+        raise ValueError(
+            "expected one GPU identity per rank from the verification build"
+        )
+    if len({uuid for _, _, uuid in devices}) != ranks:
+        raise ValueError("multiple ranks selected the same GPU, check launcher binding")
+    return [
+        {"host": host, "uuid": uuid}
+        for _, host, uuid in sorted(devices, key=lambda item: int(item[0]))
     ]
-    if gpu_wrapper:
-        command.extend(("python3", str(RANK_WRAPPER)))
-    return command
+
+
+def reflecting_work(content: str, ranks: int) -> dict:
+    """Summarize a single level's disjoint reflecting patches, including idle ranks."""
+    rows = re.findall(
+        r"LBM_REFLECTING_PLAN rank=(\d+) cells=(\d+) groups=(\d+) group_size=(\d+)",
+        content,
+    )
+    if sorted(int(row[0]) for row in rows) != list(range(ranks)):
+        raise ValueError("expected one reflecting plan per rank")
+    per_rank = []
+    for rank, cells, groups, size in sorted(tuple(map(int, row)) for row in rows):
+        slots = groups * size
+        if not size or not groups <= cells <= slots:
+            raise ValueError(f"invalid reflecting plan for rank {rank}")
+        per_rank.append(
+            {
+                "cells": cells,
+                "groups": groups,
+                "group_size": size,
+                "active_fraction": cells / slots if slots else None,
+            }
+        )
+    result = {"per_rank": per_rank}
+    for key in ("cells", "groups"):
+        counts = [row[key] for row in per_rank]
+        mean = statistics.mean(counts)
+        result[f"{key}_max_over_mean"] = max(counts) / mean if mean else None
+    return result
+
+
+def check_duct_work(
+    work: dict, boxes: list[re.Match[str]], owners: list[int], grid: int
+) -> None:
+    """Count wall cells from actual box ownership, including non-slab layouts."""
+    expected = [0] * len(work["per_rank"])
+    for box, rank in zip(boxes, owners):
+        x0, y0, z0, x1, y1, z1 = map(int, box.groups())
+        nx, nz = x1 - x0 + 1, z1 - z0 + 1
+        inner_x = nx - (x0 == 0) - (x1 == grid - 1)
+        inner_z = nz - (z0 == 0) - (z1 == grid - 1)
+        # The area difference counts x/z corners once, like removeOverlap.
+        expected[rank] += (nx * nz - inner_x * inner_z) * (y1 - y0 + 1)
+    counts = [row["cells"] for row in work["per_rank"]]
+    if counts != expected:
+        raise ValueError(f"reflecting cells per rank {counts}, expected {expected}")
 
 
 def grid_boxes(header: Path) -> list[re.Match[str]]:
@@ -138,6 +220,24 @@ def check_y_slabs(
     return [slab_owners[slab] for slab in range(ranks)]
 
 
+def check_slab_halo(content: str, grid: int, ranks: int) -> dict[str, int]:
+    """Check rank zero's per-step payload for the verified periodic y slabs."""
+    rows = HALO.findall(content)
+    if len(rows) != 1:
+        raise ValueError("expected one AA Halo report for the single-level duct")
+    local, send, recv = map(int, rows[0])
+    # Each end has one axial population and four diagonals. A diagonal
+    # leaving the x/z wall bounces locally instead of crossing the slab.
+    per_end = grid**2 + 4 * grid * (grid - 1)
+    expected = 0 if ranks == 1 else 2 * per_end
+    if send != expected or recv != expected:
+        raise ValueError(
+            f"rank 0 Halo sent {send} and received {recv} values, "
+            f"expected {expected} each for {ranks} y slabs"
+        )
+    return {"local": local, "send": send, "recv": recv}
+
+
 def run_command(command: list[str], log: Path, env: dict[str, str], work: Path) -> str:
     with log.open("w") as output:
         result = subprocess.run(
@@ -167,6 +267,13 @@ def run_command(command: list[str], log: Path, env: dict[str, str], work: Path) 
 
 
 def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
+    # Check the effective configuration, including defaults printed by --config.
+    if (
+        re.findall(r"^turbulence\.model = (\S+)", content, re.M) != ["laminar"]
+        or re.findall(r"^wall\.model = (\S+)", content, re.M) != ["resolved"]
+        or "TURBULENCE model=" in content
+    ):
+        raise RuntimeError(f"T16 requires laminar flow without wall functions: {log}")
     match = TIMING.search(content)
     start = content.find("LBM_TIMING_START step=10\n")
     if (
@@ -194,40 +301,53 @@ def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
     return elapsed, seconds
 
 
-def grid_options(args: argparse.Namespace, mode: str) -> tuple[int, int]:
-    strong_y_factor = args.strong_y_factor
-    if strong_y_factor is None:
-        strong_y_factor = 2 if args.grid == 512 else 4
-    max_grid_size_xz = args.max_grid_size_xz
-    if max_grid_size_xz is None:
-        max_grid_size_xz = (
-            args.grid if args.grid == 512 and mode == "strong" else args.max_grid_size
-        )
-    return strong_y_factor, max_grid_size_xz
+def grid_options(args: argparse.Namespace, mode: str) -> tuple[int, int, int]:
+    config = json.loads(args.grid_config.read_text())
+    preset = {**config["defaults"], **config["grids"].get(str(args.grid), {})}
+    factor = args.strong_y_factor
+    if factor is None:
+        factor = preset["strong_y_factor"]
+    block = args.max_grid_size
+    if block is None:
+        block = preset["max_grid_size"]
+    cross = args.max_grid_size_xz
+    if cross is None:
+        cross = preset.get(f"{mode}_max_grid_size_xz", block)
+    if not isinstance(factor, int) or factor <= 0:
+        raise ValueError("strong_y_factor must be a positive integer")
+    for size in (block, cross):
+        if not isinstance(size, int) or size <= 0 or size % 8:
+            raise ValueError("block sizes must be positive multiples of 8")
+        if args.grid <= 0 or args.grid % size:
+            raise ValueError("--grid must be a positive multiple of each block size")
+    if mode == "strong" and (args.grid * factor) % (block * max(RANKS)):
+        raise ValueError("strong y slabs must contain a whole number of blocks")
+    return factor, block, cross
 
 
-def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
+def run_mode(
+    args: argparse.Namespace, mode: str, packages_root: Path, launch: Launch
+) -> dict:
     grid = args.grid
-    strong_y_factor, max_grid_size_xz = grid_options(args, mode)
+    strong_y_factor, max_grid_size, max_grid_size_xz = grid_options(args, mode)
     strong_y_cells = strong_y_factor * grid
     mode_dir = args.run_root / mode
     mode_dir.mkdir()
     packages = {}
     inputs = {}
     slab_owners = {}
-    for ranks in GPU_MAPS:
+    placements = {}
+    workloads = {}
+    for ranks in RANKS:
         y_cells = strong_y_cells if mode == "strong" else ranks * grid
         input_path = mode_dir / f"inputs-{ranks}gpu"
-        make_inputs(input_path, grid, y_cells, args.max_grid_size, max_grid_size_xz)
+        make_inputs(input_path, grid, y_cells, max_grid_size, max_grid_size_xz)
         work = packages_root / f"{mode}-{ranks}gpu"
         work.mkdir()
         package = work / "package"
-        env = os.environ.copy()
-        env.pop("CUDA_VISIBLE_DEVICES", None)
-        env.pop("LBM_GPU_MAP", None)
-        env["OMP_NUM_THREADS"] = "1"
+        prefix, env = launch.command(ranks, solver=False)
         command = [
-            *launch_prefix(ranks, args.mpirun, args.mpi_options),
+            *prefix,
             str(args.preprocess),
             "--config",
             str(input_path / "preprocess.inputs"),
@@ -248,13 +368,9 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
             run_dir = mode_dir / f"{ranks}gpu-r{repeat}"
             run_dir.mkdir()
             package = packages[ranks]
-            env = os.environ.copy()
-            env.pop("LBM_FIELD_FIFO", None)
-            env["LBM_GPU_MAP"] = GPU_MAPS[ranks]
-            if ranks == 1:
-                env["CUDA_VISIBLE_DEVICES"] = "0"
+            prefix, env = launch.command(ranks, solver=True)
             command = [
-                *launch_prefix(ranks, args.mpirun, args.mpi_options, True),
+                *prefix,
                 str(args.solver),
                 "--config",
                 str(mode_dir / f"inputs-{ranks}gpu" / "run.inputs"),
@@ -269,16 +385,22 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
             boxes = grid_boxes(package / "Header")
             owners = solver_mapping(content, ranks, len(boxes))
             y_cells = strong_y_cells if mode == "strong" else ranks * grid
-            actual_slabs = check_y_slabs(boxes, owners, ranks, y_cells)
-            if str(ranks) in slab_owners and slab_owners[str(ranks)] != actual_slabs:
-                raise RuntimeError(f"solver y-slab mapping changed: {log}")
-            slab_owners[str(ranks)] = actual_slabs
-            if ranks > 1 and not re.search(r"rank0_send_values=[1-9]\d*/", content):
-                raise RuntimeError(f"inter-rank halo was not exercised: {log}")
+            slabs = check_y_slabs(boxes, owners, ranks, y_cells)
+            devices = device_placement(content, ranks)
+            workload = reflecting_work(content, ranks)
+            check_duct_work(workload, boxes, owners, grid)
+            for label, table, measured in (
+                ("y-slab mapping", slab_owners, slabs),
+                ("GPU placement", placements, devices),
+                ("reflecting workload", workloads, workload),
+            ):
+                if table.setdefault(str(ranks), measured) != measured:
+                    raise RuntimeError(f"{label} changed between repeats: {log}")
             runs.append(
                 {
                     "gpus": ranks,
                     "repeat": repeat,
+                    "rank0_halo_values": check_slab_halo(content, grid, ranks),
                     "sec_per_step": seconds,
                     "elapsed_max_s": elapsed,
                     "log": str(log),
@@ -292,7 +414,7 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
 
     single = statistics.median(row["sec_per_step"] for row in runs if row["gpus"] == 1)
     summary = {}
-    for ranks in (1, 2, 4):
+    for ranks in RANKS:
         times = [row["sec_per_step"] for row in runs if row["gpus"] == ranks]
         median = statistics.median(times)
         summary[str(ranks)] = {
@@ -307,10 +429,12 @@ def run_mode(args: argparse.Namespace, mode: str, packages_root: Path) -> dict:
         "cells_per_gpu_at_four_ranks": (
             grid * strong_y_cells * grid // 4 if mode == "strong" else grid**3
         ),
-        "max_grid_size": args.max_grid_size,
+        "max_grid_size": max_grid_size,
         "max_grid_size_xz": max_grid_size_xz,
         "input_sha256": inputs,
         "y_slab_owners": slab_owners,
+        "device_placement": placements,
+        "reflecting_work": workloads,
         "runs": runs,
         "summary": summary,
     }
@@ -336,11 +460,15 @@ def main() -> None:
     parser.add_argument("--mode", choices=("strong", "weak", "both"), default="both")
     parser.add_argument("--grid", type=int, default=128)
     parser.add_argument("--strong-y-factor", type=int)
-    parser.add_argument("--max-grid-size", type=int, default=64)
+    parser.add_argument("--grid-config", type=Path, default=HERE / "grids.json")
+    parser.add_argument("--max-grid-size", type=int)
     parser.add_argument("--max-grid-size-xz", type=int)
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=3)
-    parser.add_argument("--mpirun", default="mpirun")
-    parser.add_argument("--mpi-options", default="")
+    parser.add_argument(
+        "--launch-config", type=Path, help="optional MPI placement JSON"
+    )
+    parser.add_argument("--mpirun")
+    parser.add_argument("--mpi-options")
     parser.add_argument(
         "--resource-isolation",
         choices=("unconfirmed", "shared", "exclusive"),
@@ -355,18 +483,18 @@ def main() -> None:
     args = parser.parse_args()
     if args.resource_isolation == "exclusive" and not args.isolation_evidence.strip():
         parser.error("exclusive resources require --isolation-evidence")
-    if args.max_grid_size <= 0 or args.max_grid_size % 8:
-        parser.error("--max-grid-size must be a positive multiple of 8")
-    if args.max_grid_size_xz is not None and (
-        args.max_grid_size_xz <= 0 or args.max_grid_size_xz % 8
-    ):
-        parser.error("--max-grid-size-xz must be a positive multiple of 8")
-    if args.grid <= 0 or args.grid % args.max_grid_size:
-        parser.error("--grid must be a positive multiple of --max-grid-size")
-    if args.max_grid_size_xz is not None and args.grid % args.max_grid_size_xz:
-        parser.error("--grid must be a multiple of --max-grid-size-xz")
-    if args.strong_y_factor is not None and args.strong_y_factor <= 0:
-        parser.error("--strong-y-factor must be positive")
+    try:
+        options = (
+            json.loads(args.launch_config.read_text()) if args.launch_config else {}
+        )
+        for key in ("mpirun", "mpi_options"):
+            if getattr(args, key) is not None:
+                options[key] = getattr(args, key)
+        launch = Launch(**options)
+        for ranks in RANKS:
+            launch.command(ranks, solver=True)
+    except (OSError, TypeError, ValueError) as error:
+        parser.error(str(error))
     args.solver = args.solver.resolve(strict=True)
     args.preprocess = args.preprocess.resolve(strict=True)
     args.run_root = args.run_root.resolve()
@@ -374,29 +502,31 @@ def main() -> None:
     report = {
         "status": "running",
         "performance_eligible": False,
-        "turbulence_model": "laminar",
-        "wall_model": "resolved",
         "resource_isolation": args.resource_isolation,
         "isolation_evidence": args.isolation_evidence.strip(),
+        "turbulence_model": "laminar",
+        "wall_model": "resolved",
         "solver_sha256": sha256(args.solver),
         "preprocess_sha256": sha256(args.preprocess),
         "warmup_steps": 10,
         "timed_steps": 50,
         "repeats": args.repeats,
-        "mpi_options": args.mpi_options,
-        "gpu_maps": GPU_MAPS,
+        **asdict(launch),
         "modes": {},
     }
     report_path = args.run_root / "result.json"
     modes = ("strong", "weak") if args.mode == "both" else (args.mode,)
     try:
-        with tempfile.TemporaryDirectory(dir=args.run_root, prefix="packages-") as temp:
-            for mode in modes:
-                report["modes"][mode] = run_mode(args, mode, Path(temp))
-                report_path.write_text(json.dumps(report, indent=2) + "\n")
+        for mode in modes:
+            # Reuse packages across repeats, then release them before the next mode.
+            with tempfile.TemporaryDirectory(
+                dir=args.run_root, prefix="packages-"
+            ) as temp:
+                report["modes"][mode] = run_mode(args, mode, Path(temp), launch)
+            report_path.write_text(json.dumps(report, indent=2) + "\n")
         report["status"] = "passed"
         report["performance_eligible"] = performance_eligible(report)
-    except (RuntimeError, ValueError) as error:
+    except (RuntimeError, ValueError, OSError, KeyError, TypeError) as error:
         report["status"] = "failed"
         report["reason"] = str(error)
     report_path.write_text(json.dumps(report, indent=2) + "\n")

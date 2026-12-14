@@ -160,6 +160,17 @@ int main(int argc, char* argv[]) {
                                          has_stl_surface,
                                      "This case requires surface.stl_file.");
     int eb_subdivisions = 4;
+    int wall_guard = 0;
+    int wall_sampling = 0;
+    amrex::ParmParse("surface").query("eb_wall_sampling", wall_sampling);
+    amrex::ParmParse("surface").query("eb_wall_guard", wall_guard);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        wall_guard == 0 || (wall_guard == 1 && has_stl_surface),
+        "surface.eb_wall_guard requires 0 or 1 and a fixed surface.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        wall_sampling == 0 || (wall_sampling == 1 && wall_guard == 1),
+        "surface.eb_wall_sampling must be 0 or 1 and requires "
+        "surface.eb_wall_guard=1 when enabled.");
     if (has_stl_surface) {
       amrex::ParmParse("surface").query("eb_subdivisions", eb_subdivisions);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -243,7 +254,7 @@ int main(int argc, char* argv[]) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           lbm3d::BoundaryLayoutValid(preprocess_case.boundary,
                                      grid.Geom(0).Domain(), grid.boxArray(0)),
-          "x boundary blocks need at least two cells. Increase "
+          "Inlet/outlet boundary blocks need at least two cells. Increase "
           "grid.max_block_size_cells or adjust grid.blocking_factors.");
       session.Report(
           "# grid blocks=" + std::to_string(grid.boxArray(0).size()) +
@@ -260,9 +271,11 @@ int main(int argc, char* argv[]) {
       validate();
     if (has_stl_surface) {
       auto prepare = [&](std::vector<int>* guards) {
-        return lbm3d::preprocess::PrepareEbSurface(
+        auto result = lbm3d::preprocess::PrepareEbSurface(
             stl_file, preprocess_case.expected_stl_triangle_count, grid,
             eb_subdivisions, guards);
+        result.wall_sampling = wall_sampling != 0;
+        return result;
       };
       std::vector<int> guards;
       if (coarsen)
@@ -281,7 +294,8 @@ int main(int argc, char* argv[]) {
         surface.emplace(prepare(nullptr));
       }
       if (session.CheckOnly())
-        lbm3d::preprocess::CheckFinestTransport(*surface, grid);
+        lbm3d::preprocess::CheckFinestTransport(*surface, grid,
+                                                wall_guard != 0);
     }
     if (session.Enabled() && n_levels > 1) {
       for (int level = 0; level < n_levels; ++level) {
@@ -313,7 +327,7 @@ int main(int argc, char* argv[]) {
                            amrex::BoxArray const* covered_by_child) {
           auto fluid = lbm3d::preprocess::BuildEbGeometry(
               *surface, n_levels - 1 - level, boxes, mapping, level_geometry,
-              covered_by_child, plans);
+              covered_by_child, plans, wall_guard != 0);
           if (!covered_by_child)
             lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
                                                 fluid, plans);

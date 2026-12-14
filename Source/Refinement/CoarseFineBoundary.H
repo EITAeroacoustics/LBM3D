@@ -15,6 +15,12 @@ namespace lbm3d {
 
 class LBM3D;
 
+namespace detail {
+struct RestrictionCell {
+  int local_box, i, j, k;
+};
+} // namespace detail
+
 // Fixed 2:1 volumetric transfer around a fine level. Coarse
 // populations are split into eight fine volumes and two fine substeps. The
 // coarse interface shell is reconstructed from those fine volumes, including
@@ -64,6 +70,8 @@ private:
   amrex::iMultiFab m_fine_valid_mask;
   std::unique_ptr<detail::FineInterfaceExchange> m_exchange;
   DistributionFab m_restrict_shell_values;
+  // One address per local shell cell, shared by all 19 directions.
+  amrex::Gpu::DeviceVector<detail::RestrictionCell> m_restriction_cells;
   int m_coarse_step_before = -1;
   bool m_coarse_state_after_even_step = false;
   bool m_coarse_snapshot_saved = false;

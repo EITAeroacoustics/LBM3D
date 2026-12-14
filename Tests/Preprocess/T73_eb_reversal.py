@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from make_l_shape_stl import triangles
+from wall_guard_package import sample_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
@@ -20,6 +21,39 @@ sys.path.insert(0, str(ROOT / "Tests" / "IBM"))
 from sphere_test_common import IBM_LOAD, RANK_WRAPPER  # noqa: E402
 from T58_fluid_routing import write_layout  # noqa: E402
 from T67_surfel_vertex_density import read_surface  # noqa: E402
+from block_archive import blocks  # noqa: E402
+
+
+def check_support(package: Path) -> dict:
+    # The finest transport grid has 32 * 2**3 cells in each direction.
+    def mirror(cell, subdivisions):
+        x, y, z = cell
+        return x, y, 256 * subdivisions - 1 - z
+
+    def exchange(cell, _):
+        x, y, z = cell
+        return y, x, z
+
+    rows = {}
+    for block in blocks(package / "EB2"):
+        for n, facet, distance, shift, support in sample_rows(block.read_bytes()):
+            if facet in rows:
+                raise AssertionError(f"Duplicate sampling facet {facet}")
+            rows[facet] = n, distance, shift, support
+    if not rows:
+        raise AssertionError("Missing EB2 sampling plan")
+    error = 0.0
+    for facet, (n, distance, shift, support) in rows.items():
+        for transform in (mirror, exchange):
+            other = rows[transform(facet, n)]
+            if other[:3] != (n, distance, shift):
+                raise AssertionError(f"Asymmetric sampling location at {facet}")
+            for cell, weight in support.items():
+                delta = abs(weight - other[3].get(transform(cell, 1), 0.0))
+                if not delta <= 1.0e-12:
+                    raise AssertionError((transform.__name__, facet, cell, delta))
+                error = max(error, delta)
+    return {"sample_facets": len(rows), "max_abs_weight_difference": error}
 
 
 def run(args: argparse.Namespace, root: Path) -> dict:
@@ -75,7 +109,18 @@ surface.stl_file = corner.stl
 package.path = {directory / "package"}
 amrex.the_arena_init_size = 0
 """)
-        launch(str(args.preprocess.resolve()), str(inputs))
+        options = (
+            ["surface.eb_wall_guard=1"] if args.wall_guard or args.wall_feedback else []
+        )
+        model = []
+        if args.wall_feedback:
+            options.append("surface.eb_wall_sampling=1")
+            model = [
+                "wall.model=eb_spalding",
+                "turbulence.model=smagorinsky",
+                "turbulence.cs=0.16",
+            ]
+        launch(str(args.preprocess.resolve()), str(inputs), *options)
         surface = directory / "surface.pvtp"
         log = launch(
             sys.executable,
@@ -83,6 +128,7 @@ amrex.the_arena_init_size = 0
             str(args.solver.resolve()),
             str(inputs),
             "physics.nu=0.02",
+            *model,
             "ibm.load_interval=1",
             "max_step=20",
             f"lbm3d.surfel_density_path={surface}",
@@ -99,6 +145,7 @@ amrex.the_arena_init_size = 0
     # Uniform rest at non-unit density gives p=rho/3 exactly in the
     # continuum. This also exercises the nonzero stored deviations.
     static, count, density = simulate(0)
+    support = check_support(root / "0/package") if args.wall_feedback else {}
     pressure_error = max(abs(rho / 3 - 0.375) for rho in density.values())
     static_load = max(abs(v) for row in static for v in row)
     if pressure_error > 1e-8 or static_load > 1e-10:
@@ -134,6 +181,7 @@ amrex.the_arena_init_size = 0
     if max(residual_xy, residual_z) > 1.0e-9:
         raise AssertionError((residual_xy, residual_z))
     return {
+        **support,
         "steps": len(forward),
         "polygons": polygons,
         "max_abs_static_pressure_error": pressure_error,
@@ -150,6 +198,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
+    parser.add_argument("--wall-guard", action="store_true")
+    parser.add_argument("--wall-feedback", action="store_true")
     with tempfile.TemporaryDirectory(prefix="eb-reversal-") as directory:
         print(json.dumps(run(parser.parse_args(), Path(directory))))
 

@@ -163,7 +163,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     std::vector<SurfelBoxData> const& local_surfel_boxes,
     ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    bool old_step_even) {
+    bool old_step_even, std::vector<case_io::CellIndex> const& receivers) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   double const cell_volume =
@@ -204,6 +204,11 @@ ReflectedTargetRows::ReflectedTargetRows(
       }
     }
   }
+  // A force couple may touch an ordinary fluid neighbor. Include its
+  // direct predecessors and rest population in the physical mass ledger.
+  for (auto const& cell : receivers)
+    for (int q = 0; q < d3q19::ndir; ++q)
+      candidate_rows.insert({cell, q});
   auto const& explicit_routes = target_routes.TargetRoutes();
   for (auto const& route : explicit_routes) {
     candidate_rows.insert({route.target_cell, route.outgoing_direction});

@@ -15,6 +15,17 @@
 
 namespace lbm3d {
 
+namespace detail {
+// One group covers consecutive cells of a disjoint boundary patch.
+struct ReflectingGroup {
+  amrex::BoxIndexer cells;
+  amrex::Long first;
+  int local_box;
+  amrex::GpuArray<int, 6> specular_boxes;
+};
+
+} // namespace detail
+
 // Stationary bounce-back and specular symmetry own reflecting-face links.
 // A symmetry face exchanges only the four outgoing tangential diagonals.
 class ReflectingBoundary {
@@ -36,14 +47,10 @@ private:
     std::vector<int> parent_boxes;
   };
 
-  struct LocalPlan {
-    int local_box;
-    std::vector<amrex::Box> cells;
-    std::array<int, 6> specular_boxes;
-  };
+  static constexpr int group_size = 128;
 
   DistributionFab& m_distribution;
-  std::vector<LocalPlan> m_local_plans;
+  amrex::Gpu::DeviceVector<detail::ReflectingGroup> m_groups;
   std::array<std::unique_ptr<SpecularFace>, 6> m_specular_faces;
   amrex::Periodicity m_periodicity;
   amrex::GpuArray<int, 3> m_domain_lo{};

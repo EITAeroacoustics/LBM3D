@@ -119,7 +119,8 @@ void CoarseFineBoundary::SaveCoarseNew() {
 }
 
 namespace {
-void LaunchIncoming(bool full_step, Access::Stencil const& stencil,
+void LaunchIncoming(detail::FineInterfaceExchange::IncomingTiles tiles,
+                    bool full_step, Access::Stencil const& stencil,
                     DistributionFab& stage,
                     DistributionFab const& first_snapshot,
                     DistributionFab const& coarse_shell,
@@ -137,46 +138,53 @@ void LaunchIncoming(bool full_step, Access::Stencil const& stencil,
   auto const coarse_states = coarse_shell.const_arrays();
   auto const coarse_gradient_masks = coarse_gradient.const_arrays();
   auto const fine_valid_masks = fine_valid.const_arrays();
-  ParallelFor(stage, [=] AMREX_GPU_DEVICE(int local_box, int i, int j,
-                                          int k) noexcept {
+  constexpr int tile_size = detail::FineInterfaceExchange::tile_size;
+  if (tiles.count == 0)
+    return;
+  ParallelFor<tile_size>(tiles.count * tile_size, [=] AMREX_GPU_DEVICE(
+                                                      Long thread) noexcept {
+    Long const index = thread / tile_size;
+    auto const& tile = index < tiles.local_count
+                           ? tiles.local[index]
+                           : tiles.remote[index - tiles.local_count];
+    int const lane = int(thread % tile_size);
+    if (lane >= tile.count)
+      return;
+    int const local_box = tile.shell_box;
+    auto const cell = tile.Cell(lane);
+    int const i = cell[0], j = cell[1], k = cell[2];
+    // The exchange enumerates A -> B. Interpolate the reverse link B -> A.
+    int const q = opposite[tile.q];
     auto const incoming = incoming_arrays[local_box];
     auto const coarse_state = coarse_states[local_box];
     auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
     auto const fine_valid_mask = fine_valid_masks[local_box];
-    Box const fine_mask_box(fine_valid_mask);
-    for (int q = 1; q < d3q19::ndir; ++q) {
-      IntVect const target(AMREX_D_DECL(i + cx[q], j + cy[q], k + cz[q]));
-      if (!fine_mask_box.contains(target) ||
-          fine_valid_mask(target[0], target[1], target[2]) == 0)
-        continue;
-      // At half time the donor is B. At full time it is B-e_q.
-      int const x = full_step ? i - cx[q] : i;
-      int const y = full_step ? j - cy[q] : j;
-      int const z = full_step ? k - cz[q] : k;
-      if (full_step && fine_valid_mask(x, y, z) != 0) {
-        incoming(i, j, k, opposite[q]) = first_states[local_box](i, j, k, q);
-        continue;
-      }
-      int const source_x = CoarseIndex(x);
-      int const source_y = CoarseIndex(y);
-      int const source_z = CoarseIndex(z);
-      Real const fine_population =
-          Reconstruct(coarse_state, coarse_gradient_mask, source_x, source_y,
-                      source_z, q, coarse_state_after_even_step, weights, cx,
-                      cy, cz, opposite)
-              .Child(ChildIndex(x), ChildIndex(y), ChildIndex(z));
-      incoming(i, j, k, opposite[q]) =
-          EncodePopulation(fine_population, weights[q]);
+    // At half time the donor is B. At full time it is B-e_q.
+    int const x = full_step ? i - cx[q] : i;
+    int const y = full_step ? j - cy[q] : j;
+    int const z = full_step ? k - cz[q] : k;
+    if (full_step && fine_valid_mask(x, y, z) != 0) {
+      incoming(i, j, k, tile.q) = first_states[local_box](i, j, k, q);
+      return;
     }
+    int const source_x = CoarseIndex(x);
+    int const source_y = CoarseIndex(y);
+    int const source_z = CoarseIndex(z);
+    Real const fine_population =
+        Reconstruct(coarse_state, coarse_gradient_mask, source_x, source_y,
+                    source_z, q, coarse_state_after_even_step, weights, cx, cy,
+                    cz, opposite)
+            .Child(ChildIndex(x), ChildIndex(y), ChildIndex(z));
+    incoming(i, j, k, tile.q) = EncodePopulation(fine_population, weights[q]);
   });
   Gpu::streamSynchronize();
 }
 
 } // namespace
 void CoarseFineBoundary::InterpolateIncoming(bool full_step) {
-  LaunchIncoming(full_step, Access::StencilData(m_fine), m_fine_transfer_stage,
-                 m_fine_first_step_snapshot, m_coarse_shell,
-                 m_coarse_gradient_mask, m_fine_valid_mask,
+  LaunchIncoming(m_exchange->Incoming(), full_step, Access::StencilData(m_fine),
+                 m_fine_transfer_stage, m_fine_first_step_snapshot,
+                 m_coarse_shell, m_coarse_gradient_mask, m_fine_valid_mask,
                  m_coarse_state_after_even_step);
 }
 
@@ -258,11 +266,21 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
     auto const first = first_states[local_box];
     auto const second = second_states[local_box];
     auto const fine_valid_mask = fine_valid_masks[local_box];
-    Box const fine_mask_box(fine_valid_mask);
-    // All eight initial sources lie in the same parent T-e_q. Reconstruct
-    // once, lazily: covered donors have no coarse children to read.
+    // Entire parents are covered or uncovered. All eight initial sources
+    // have the same coverage. The fine mask has two valid ghost layers.
+    int const donor_x = i - cx[direction];
+    int const donor_y = j - cy[direction];
+    int const donor_z = k - cz[direction];
+    bool const covered =
+        fine_valid_mask(2 * donor_x, 2 * donor_y, 2 * donor_z) != 0;
+    // T is uncovered. At least one child's half source stays in T for
+    // every direction. An uncovered donor is therefore always needed.
     Reconstruction donor{};
-    bool ready = false;
+    if (!covered) {
+      donor = Reconstruct(coarse_state, coarse_gradient_mask, donor_x, donor_y,
+                          donor_z, direction, coarse_state_after_even_step,
+                          weights, cx, cy, cz, opposite);
+    }
     Real children[8];
     for (int child = 0; child < 8; ++child) {
       int const fine_x = 2 * i + (child & 1);
@@ -271,29 +289,16 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
       IntVect const half_source(AMREX_D_DECL(fine_x - cx[direction],
                                              fine_y - cy[direction],
                                              fine_z - cz[direction]));
-      if (fine_mask_box.contains(half_source) &&
-          fine_valid_mask(half_source[0], half_source[1], half_source[2]) !=
-              0) {
+      if (fine_valid_mask(half_source[0], half_source[1], half_source[2]) !=
+          0) {
         children[child] = DecodePopulation(
             second(fine_x, fine_y, fine_z, direction), weights[direction]);
         continue;
       }
-      IntVect const initial_source(AMREX_D_DECL(fine_x - 2 * cx[direction],
-                                                fine_y - 2 * cy[direction],
-                                                fine_z - 2 * cz[direction]));
-      if (fine_mask_box.contains(initial_source) &&
-          fine_valid_mask(initial_source[0], initial_source[1],
-                          initial_source[2]) != 0) {
+      if (covered) {
         children[child] = DecodePopulation(
             first(fine_x, fine_y, fine_z, direction), weights[direction]);
         continue;
-      }
-      if (!ready) {
-        donor = Reconstruct(
-            coarse_state, coarse_gradient_mask, i - cx[direction],
-            j - cy[direction], k - cz[direction], direction,
-            coarse_state_after_even_step, weights, cx, cy, cz, opposite);
-        ready = true;
       }
       children[child] =
           donor.Child(child & 1, (child >> 1) & 1, (child >> 2) & 1);
@@ -303,14 +308,25 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
   // Coalesce every physical direction once on its unshifted shell cell.
   // The eight-child reduction order for each q is unchanged by AA parity.
   auto const outputs = m_restrict_shell_values.arrays();
-  ParallelFor(
-      m_restrict_shell_values,
-      [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k) noexcept {
-        auto const output = outputs[local_box];
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          output(i, j, k, q) = coalesce_population(local_box, i, j, k, q);
-        }
-      });
+  // Keep consecutive cells of a direction together for contiguous FAB
+  // access. Each thread still reduces its eight children in physical order.
+  constexpr int lanes = 32;
+  Long const count = static_cast<Long>(m_restriction_cells.size());
+  auto const* cells = m_restriction_cells.data();
+  Long const groups = (count + lanes - 1) / lanes;
+  if (count != 0) {
+    ParallelFor<128>(groups * d3q19::ndir * lanes, [=] AMREX_GPU_DEVICE(
+                                                       Long thread) noexcept {
+      Long const group = thread / lanes;
+      Long const index = (group / d3q19::ndir) * lanes + thread % lanes;
+      if (index >= count)
+        return;
+      int const q = int(group % d3q19::ndir);
+      auto const cell = cells[index];
+      outputs[cell.local_box](cell.i, cell.j, cell.k, q) =
+          coalesce_population(cell.local_box, cell.i, cell.j, cell.k, q);
+    });
+  }
   Gpu::streamSynchronize();
   if (!coarse_state_after_even_step) {
     Access::State(m_coarse).ParallelCopy(m_restrict_shell_values, 0, 0,

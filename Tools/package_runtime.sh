@@ -29,11 +29,13 @@ for build in "$cpu" "$gpu"; do
     cmake --install "$build" --component Runtime --prefix "$root"
 done
 cmake --install "$hooks" --component Verification --prefix "$root"
-for name in UniformFlow TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
+for name in UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
     for file in preprocess.inputs run.inputs; do
         test -s "$root/share/lbm3d/$name/$file"
     done
 done
+test -s "$root/share/lbm3d/UniformFlow/restart.inputs"
+test -s "$root/share/lbm3d/FixedSTL/external.inputs"
 if [[ $# == 5 ]]; then
     for grid in 128 256 512; do
         for mode in strong weak; do

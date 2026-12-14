@@ -1,0 +1,106 @@
+{
+  "status": "insufficient_cycles",
+  "full_p2_ibm_acceptance": "not_assessed",
+  "window": {
+    "start_tstar": 80.0,
+    "end_tstar": 100.0,
+    "sample_count": 121,
+    "mean_sample_spacing_tstar": 0.16666666666666666,
+    "maximum_sample_spacing_tstar": 0.1666666666666714,
+    "samples_per_reference_period_at_max_gap": 43.79562043795496,
+    "minimum_samples_per_measured_cycle_at_max_gap": 43.99558934998126,
+    "minimum_samples_per_reference_period": 20
+  },
+  "mean_lift_and_oscillation": {
+    "mean_lift_vector": [
+      -0.068071992711224,
+      -4.220446191683818e-08
+    ],
+    "mean_lift_magnitude": 0.06807199271123707,
+    "absolute_mean_to_oscillation_axis_alignment": 0.9999999999998918,
+    "cl_y_std": 0.009656826279377877,
+    "cl_z_std": 5.669658939778316e-08,
+    "oscillation_axis": [
+      0.9999999999999882,
+      1.5430950854099436e-07
+    ],
+    "major_variance": 9.325429379008538e-05,
+    "minor_variance": 3.2122809729036306e-15,
+    "minor_to_major_variance_ratio": 3.4446467206480033e-11
+  },
+  "strouhal_method": "reciprocal mean interval between upward zero crossings of the signed, demeaned transverse-force principal component",
+  "amplitude_method": "mean half peak-to-peak over complete PCA lift cycles; drag sampled over the same cycles",
+  "upward_crossing_times_tstar": [
+    82.31350543498687,
+    89.9119908046264,
+    97.24458902962348
+  ],
+  "complete_cycle_count": 2,
+  "cycles": [
+    {
+      "start_tstar": 82.31350543498687,
+      "end_tstar": 89.9119908046264,
+      "period_tstar": 7.598485369639533,
+      "cl_half_peak_to_peak": 0.013622626302026732,
+      "cd_half_peak_to_peak": 0.0025088185239564575,
+      "cd_mean": 0.6646921513061459,
+      "sample_count": 46
+    },
+    {
+      "start_tstar": 89.9119908046264,
+      "end_tstar": 97.24458902962348,
+      "period_tstar": 7.332598224997085,
+      "cl_half_peak_to_peak": 0.012767318410543162,
+      "cd_half_peak_to_peak": 0.0025353106943658554,
+      "cd_mean": 0.6648757360823658,
+      "sample_count": 44
+    }
+  ],
+  "period_coefficient_of_variation": 0.017807625478565906,
+  "first_to_last_half_cl_amplitude_relative_change": 0.0648207414452199,
+  "measured": {
+    "cd_mean": 0.6646643492460761,
+    "cl_mean_magnitude": 0.06807199271123707,
+    "strouhal": 0.1339487510952265,
+    "cd_oscillation_amplitude": 0.0025220646091611565,
+    "cl_oscillation_amplitude": 0.013194972356284947
+  },
+  "reference": {
+    "cd_mean": 0.656,
+    "cl_mean_magnitude": 0.069,
+    "strouhal": 0.137,
+    "cd_oscillation_amplitude": 0.0035,
+    "cl_oscillation_amplitude": 0.016
+  },
+  "lift_amplitude_reference_comparison": {
+    "status": "comparable",
+    "minimum_absolute_axis_alignment": 0.999,
+    "basis": "temporary diagnostic comparability convention; not a physical acceptance threshold"
+  },
+  "reference_source": {
+    "force_coefficients_and_amplitudes": {
+      "url": "https://user.engineering.uiowa.edu/~me_260/2024_Spring/Chapter%203/flow-past-a-sphere-up-to-a-reynolds-number-of-300.pdf#page=24",
+      "printed_page": 42
+    },
+    "strouhal": {
+      "url": "https://user.engineering.uiowa.edu/~me_260/2024_Spring/Chapter%203/flow-past-a-sphere-up-to-a-reynolds-number-of-300.pdf#page=25",
+      "printed_page": 43
+    }
+  },
+  "relative_reference_difference": {
+    "cd_mean": 0.013207849460481804,
+    "cl_mean_magnitude": 0.013449380996564328,
+    "strouhal": 0.022271889815865052,
+    "cd_oscillation_amplitude": 0.27941011166824103,
+    "cl_oscillation_amplitude": 0.17531422773219082
+  },
+  "not_assessed": [
+    "physics tolerances, single-plane symmetry and amplitude stationarity",
+    "lift amplitude comparison if the mean and oscillation axes differ",
+    "grid, tessellation, interface and boundary sensitivity"
+  ],
+  "evidence": {
+    "t35_result_sha256": "1b7578c91334dd3408818faf4f100dd845a41a519e778930b875e4c6d8841494",
+    "loads_csv_sha256": "ce7beaaab48e651e370a7f7316ccbd2bde5a3dcfce012c9d93c96bea7a240012"
+  }
+}

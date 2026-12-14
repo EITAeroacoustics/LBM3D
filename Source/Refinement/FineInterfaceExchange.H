@@ -4,6 +4,7 @@
 #include <Distribution.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_IntVect.H>
 
 #include <vector>
 
@@ -32,12 +33,38 @@ public:
                 DistributionFab& shell);
 
   // A tile covers a contiguous part of a rectangular B region in x-fast order.
+  static constexpr int tile_size = 64;
   struct Tile {
     amrex::Long offset, first;
     int lo[3], nx, ny, count;
     int level_box, shell_box, q;
     bool reentry;
+
+    AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::IntVect
+    Cell(int lane) const noexcept {
+      amrex::Long const cell = first + lane;
+      amrex::Long const row = cell / nx;
+      return amrex::IntVect(AMREX_D_DECL(lo[0] + int(cell % nx),
+                                         lo[1] + int(row % ny),
+                                         lo[2] + int(row / ny)));
+    }
   };
+
+  // Each B on this rank has exactly one entry per crossing direction,
+  // whether A belongs to the same rank or a peer. The plan owns both spans.
+  struct IncomingTiles {
+    Tile const* local;
+    Tile const* remote;
+    amrex::Long local_count, count;
+  };
+
+  IncomingTiles Incoming() const noexcept {
+    auto const& local = m_crossing.local.tiles;
+    auto const& remote = m_crossing.to_shell.tiles;
+    auto const count = static_cast<amrex::Long>(local.size());
+    return {local.data(), remote.data(), count,
+            count + static_cast<amrex::Long>(remote.size())};
+  }
 
 private:
   struct Peer {

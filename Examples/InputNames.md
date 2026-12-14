@@ -18,21 +18,28 @@ domain.lower_corner = 0 0 0
 domain.upper_corner = 128 64 64
 grid.cell_counts = 128 64 64
 
-# 初始速度同时用作入口速度
+# 初始状态与边界参数独立
 initial.density = 1.0
 initial.velocity = 0.02 0 0
 
 # x 低端进流，高端出流
-boundary.x = velocity_inlet_density_outlet
-boundary.y = periodic
-boundary.z = periodic
-# 出口固定密度，侧向远场也使用此值
-boundary.reference_density = 1.0
+boundary.x_min.type = velocity_inlet
+boundary.x_min.velocity = 0.02 0 0
+
+boundary.x_max.type = density_outlet
+boundary.x_max.density = 1.0
+
+# 同一轴的两个周期面必须成对设置
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
 ```
 
-**填写规则**　上例各项显式填写，只有启用开放面时才填写 `boundary.reference_density`。物理量均为无量纲值。坐标与速度各填三个有限数，格数填三个正整数。每轴上界须大于下界。各轴长度除以对应格数应得到相同格宽，本例为 1。
+**填写规则**　坐标与速度依次填写 x、y、z 三个有限数值。各轴上界须大于下界，三个方向的格宽相等。物理量均为无量纲值。
 
-**选择初始场**　所有案例都要填写域、网格、包目录和三轴边界。以下专用键互斥，均须显式给出。使用不属于当前案例的键时预检会报错。
+**选择初始场**　所有案例都要填写域、网格、包目录和六面边界。以下专用键互斥，均须显式给出。使用不属于当前案例的键时预检会报错。
 
 | `case.type` | 专用键 | 边界 |
 | --- | --- | --- |
@@ -42,25 +49,73 @@ boundary.reference_density = 1.0
 | `tgv` | `initial.velocity_amplitude` 为有限的无量纲速度振幅 | 三轴均为 `periodic` |
 | `square_duct` | `force.density_y` 为有限正的无量纲 y 向体积力密度，初态为静止、密度 1 | y 为 `periodic`，x 和 z 为 `no_slip_wall` |
 
-**边界配对**　每个轴填写一项，同时确定该轴两端。程序据此推导周期性。
+### 六面边界
 
-| 取值 | 适用轴 | 两端条件 |
+#### 单层均匀流的独立面值
+
+`case.type = uniform` 且不加密时，推荐使用上例的逐面配置。初始流场与面值各自独立，不填写 `boundary.reference_density`。生成 V19 案例包。只要有开放面，`force.density_x` 就必须为零或省略。
+
+**旧包迁移**　统一版可以读取逐面开发版的 VisMF 格式 V19 包。新写入的 V19 包使用 Parallel HDF5，旧版程序无法读取。需要在不同版本间切换时，保留原始配置，为各版本指定不同的 `package.directory`，用对应的前处理程序重新生成。试制 V18 逐面包也须重新生成。
+
+`boundary.<面>.type` 必须写齐六项。面名为 `x_min`、`x_max`、`y_min`、`y_max`、`z_min`、`z_max`。每个面的参数紧跟其类型，只填写下表要求的字段。即使两面数值相同，也要分别填写。
+
+| 类型 | 物理条件 | 同一面必填的其他参数 |
 | --- | --- | --- |
-| `periodic` | x、y、z | 周期连接 |
-| `symmetry`、`slip_wall` | x、y、z | 镜面对称和理想自由滑移采用同一镜面反射 |
-| `no_slip_wall` | x、y、z | 静止无滑移壁面 |
-| `velocity_inlet_density_outlet` | x | 低端指定速度，高端指定密度 |
-| `far_field` | y、z | 两端开放远场 |
+| `periodic` | 与同轴另一面周期连接 | 无 |
+| `symmetry` | 流场镜面对称 | 无 |
+| `no_slip_wall` | 静止无滑移壁面，采用半格回弹 | 无 |
+| `slip_wall` | 不可穿透、切向自由滑移的固定平面 | 无 |
+| `velocity_inlet` | 给定入口速度 | `velocity` |
+| `density_outlet` | 固定出口密度 | `density` |
+| `far_field` | 对来自域外的缺失方向按给定状态重构 | `density` 和 `velocity` |
 
-也可按[小球模板](RefinedSphere3D/preprocess.inputs)填写 `boundary.x_min.type` 至 `boundary.z_max.type` 六项。按轴和逐面写法二选一。逐面写法中 x 入口和出口分别用 `velocity_inlet` 和 `density_outlet`。其他同轴两面须为相同的数值类型，例如 y 低面可填 `slip_wall`，高面填 `symmetry`。配置摘要保留原名，案例包和求解日志均记为 `symmetry`。不提供有限滑移长度。
+`slip_wall` 和 `symmetry` 共用镜面反射算法。前者代表完全滑移壁面，后者代表对称截面。当前不支持有限滑移长度、移动壁面或可变形自由表面。
 
-- x 采用入口和出口时，x 至少 3 格，y、z 各自可选周期、对称或远场。每个远场轴至少 2 格。开放面不能与非零体积力组合。
+- 周期面必须成对。程序推导周期方向，无需填写 `geometry.is_periodic`。
+- 入口、出口允许沿任一轴设置，但所有入口和出口须在同一轴上。可配成入口与出口、入口与远场、出口与远场，顺序可反转。其余轴可用成对周期，或分别选择壁面、对称、远场。允许六面全远场。
+- 入口或出口所在轴至少 3 格，触及该面的网格块沿法向至少 2 格。远场所在轴至少 2 格。密度须有限且为正，入口和远场速度模须小于 0.3。请自行核对方向，例如沿负 y 流入时入口在 `y_max`，速度可填 `0 -0.02 0`。速度模检查不保证演化过程满足 Ma < 0.3。
+- 远场可能产生反射。不同远场相交时，共同缺失的斜向分布取两面重构值的算术平均。新组合需按工况检查质量变化、边界距离和物理结果。
+
+例如，保留上例的 x、y 两对面，将 z 方向改为下方无滑移、上方自由滑移，替换原有两行即可。
+
+```ini
+boundary.z_min.type = no_slip_wall
+boundary.z_max.type = slip_wall
+```
+
+若要将速度入口改为远场，保留 x 高端密度出口，用以下三行替换 x 低端的两行。
+
+```ini
+boundary.x_min.type = far_field
+boundary.x_min.density = 1.0
+boundary.x_min.velocity = 0.02 0 0
+```
+
+#### 共用参考状态与固定几何
+
+固定 STL 和球体继续使用六个面类型和公共参考状态。下表也适用于单层均匀流中显式给出 `boundary.reference_density` 的开放面组合。此时只填写面类型，入口及远场用 `initial.velocity`，出口及远场用公共密度。禁用逐面 `.velocity`、`.density` 键。单层均匀流可用 `force.density_x` 的条件仍是全部面均为周期或反射。
+
+| 同轴低端 | 同轴高端 | 适用范围 |
+| --- | --- | --- |
+| `periodic` | `periodic` | 任一轴，须成对 |
+| `velocity_inlet` | `density_outlet` | 仅 x，入口取 `initial.velocity`，出口取 `boundary.reference_density` |
+| `far_field` | `far_field` | 仅 y、z，共用状态下不能替代 x 入口 |
+| `symmetry` 或 `slip_wall` | `symmetry` 或 `slip_wall` | 镜面反射，可在同一轴混用这两个名称，不支持有限滑移长度 |
+| `no_slip_wall` | `no_slip_wall` | 静止壁面。固定 STL 的域外边界及 x 入口出口工况的侧面不可选 |
+
+[小球模板](RefinedSphere3D/preprocess.inputs)演示了三种配对。预检保留原输入名，`# effective boundaries` 显示实际类型。理想自由滑移在包和求解日志中记为 `symmetry`。同轴一端无滑移、另一端远场的组合暂不支持。
+
+已有配置仍可统一使用 `boundary.x`、`boundary.y`、`boundary.z` 三项，x 入口出口组合填 `velocity_inlet_density_outlet`，其余按同轴类型填写。同一文件不能混用两种写法。
+
+- x 采用入口和出口时，x 至少 3 格，y、z 各自可选周期、对称或远场。每个远场轴至少 2 格。开放面不能与非零体积力组合。仅单层 uniform 接受可选的 x 向体积力密度 `force.density_x`，默认 0。
 - 初始密度和边界参考密度均须为有限正数。x 出口固定密度与侧向远场共用 `boundary.reference_density`。即使只有侧向远场，也需填写此项。
-- 入口和远场共用 `initial.velocity`。启用开放面时，速度矢量的模须小于 0.3。此输入检查不能保证演化过程满足 Ma < 0.3。
+- 入口和远场共用 `initial.velocity`。启用开放面时，速度矢量的模须小于 0.3。按本程序的无量纲约定，参考 Ma = √3 × 速度模。例如速度模 0.20 可通过输入检查，参考 Ma 约为 0.346，已超过项目目标 0.3。运行中仍需关注局部速度。
 
 ### 固定几何和局部分层
 
 - `surface.stl_file` 指向与域同坐标系的标准二进制 STL。要求单个闭合、外向、无自交、属数为零的固体。凸体和非凸体共用 EB2。可选 `surface.eb_subdivisions` 取 2、4 或 8，默认 4。预检会重建最细层几何并核验输运支撑和闭合，可能耗时较长。更换 STL 或修改加密设置后须写新包。
+- `surface.eb_wall_guard = 1` 为固定 STL 写入额外的 EB2 正性约束，默认 0。启用后须生成新包并用配套求解器运行。当前生产路径限制反射出发值并检查 AA 编码读回，不会开启曲面壁面函数。
+- `surface.eb_wall_sampling = 1` 为固定 STL 预计算 EB2 可见采样和有符号响应表。默认 0，启用时同时指定 `surface.eb_wall_guard = 1` 并重新生成案例包。求解器按包在最细层碰撞前计算 Spalding 目标，默认沿用 resolved。带采样的旧开发包须重新生成，当前使用 V20 块尾码 05。
 - 单层不填加密项。固定 STL 必须分层，选择下文的区域模式或精确布局。全周期 uniform 和 tgv 支持区域模式，每层一个长方体。带体积力的方管不支持分层。
 - sphere_static 可选 `initial.wake_perturbation_amplitude`，默认 0。正值时还须填写 `sphere.center` 的三个坐标和正数 `sphere.radius`，仅用于定位扰动，几何始终读取 STL。
 - STL 案例启用缓冲需要 x 入口出口。各面厚度独立设置，允许开放面和法向参考速度为零的 y/z 镜面，周期面和无滑移面禁止启用。以 x 低端为例，`sponge.x_min.thickness_cells` 为 L0 格数，未指定时关闭。启用后可填 `sponge.x_min.maximum_strength`，默认 0.15。其余面使用 x_max、y_min、y_max、z_min、z_max。第一细层与缓冲区至少隔一粗格。
@@ -99,11 +154,7 @@ refinement.layout_file = actual.txt
 
 ## 2　设置求解　`run.inputs`
 
-固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
-
-T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory`、`fluid.kinematic_viscosity`，可选 `run.max_steps = 60`。禁止其他求解项。预热 10 步后计时 50 步，不写求解配置副本或任何场、探针与断点。请保留原始输入和标准输出。
-
-仅修改本文件或探针点表时复用原包。未指定 `restart.path` 时从包内初态第 0 步开始。
+先从最小求解配置开始。运动黏度使用无量纲值，步号为绝对粗步号。
 
 ```ini
 package.directory = package-v1
@@ -111,7 +162,54 @@ fluid.kinematic_viscosity = 0.06
 run.max_steps = 100
 ```
 
-前两项必填。案例包目录须指向已完成的前处理结果。运动黏度 ν 必须为有限正数。按雷诺数设置时，使用同一无量纲体系下的参考速度 U 和参考长度 L 计算 ν = UL/Re。
+未指定 `restart.path` 时，从包内初态第 0 步开始。改变黏度后可复用原包重新开始，精确续算须保持黏度和模型一致。按雷诺数设置时，使用同一无量纲体系下的参考速度 U 和参考长度 L 计算 ν = UL/Re。
+
+### 模型和载荷
+
+| 壁面模型 | 前处理条件 | 求解条件 |
+| --- | --- | --- |
+| `resolved`（默认） | 按工况选择 | 默认 laminar，可选 smagorinsky |
+| `spalding`（试验） | 单层平壁通道，x/z 周期，y 两侧无滑移 | smagorinsky，正系数，可设 `wall.sample_layer` |
+| `eb_spalding`（试验） | 分层固定 STL，开启 `surface.eb_wall_guard` 与 `surface.eb_wall_sampling`，重新写包 | smagorinsky，正系数，不填 `wall.sample_layer` |
+
+模型支持取决于实际安装版本。请使用随程序提供的模板。正 Smagorinsky 系数不能与 Type II 海绵同时启用。
+
+固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
+
+缺省采用 `turbulence.model = laminar` 和 `wall.model = resolved`，只使用分子黏度。能否视为 DNS 取决于空间和时间分辨率。启用局部 Smagorinsky LES 时，在求解输入中增加以下设置。
+
+```text
+turbulence.model = smagorinsky
+turbulence.cs = 0.10
+wall.model = resolved
+```
+
+`turbulence.cs` 只在选择 smagorinsky 时必填。系数须有限、非负，且 18 倍系数平方可表示。0.10 为试验值。零值沿用分子碰撞路径，但断点仍记录模型及系数。续算必须保持原设置。
+
+[平壁 WMLES 试验模板](ChannelWMLES/)使用单层 uniform，x/z 周期，y 两侧为静止 no_slip_wall。可在前处理文件指定有限的 `force.density_x`，缺省为零。改变体积力需要重新写包。求解文件保留上面的正 Smagorinsky 系数，将壁面部分替换为
+
+```text
+wall.model = spalding
+wall.sample_layer = 1
+```
+
+`wall.sample_layer` 从每面壁向内数，第一层中心距壁半格，第 L 层距壁 (L−0.5)h。仅 spalding 接受此参数，缺省 1，必须是正整数且不得超过 y 向格数的一半。两面使用同一层号。旧态采样包含半步体积力修正，壁面常数 κ=0.4、B=5.5。层号、模型和系数必须与断点一致。该选项处于物理验证阶段，暂不支持固定 STL、曲面、粗细层、侧壁交线或海绵。
+
+固定分层 STL 使用实验性曲面反馈时，先按上文打开正性约束和可见采样并重新前处理。求解输入使用以下组合，省略 `wall.sample_layer`。采样距离逐片取自案例包。断点续算要求壁面模型和系数一致。
+
+当前曲面反馈为 v2。请重新生成采样包并从初态启动，旧版曲面反馈断点无法续算。指定 `loads.interval_steps = 1` 可逐粗步输出载荷，并记录每个粗步最后一个细子步的限幅统计。下例系数用于短程验证。
+
+```text
+turbulence.model = smagorinsky
+turbulence.cs = 0.16
+wall.model = eb_spalding
+```
+
+### 验证组件专用计时
+
+T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory`、`fluid.kinematic_viscosity`，可选 `run.max_steps = 60`。仅允许默认的 `turbulence.model = laminar` 和 `wall.model = resolved`，禁止其他求解项。预热 10 步后计时 50 步，不写求解配置副本或任何场、探针与断点。请保留原始输入和标准输出。
+
+### 停止条件
 
 **停止条件至少启用一项。** 多项并用时，首次检测到任一条件满足即结束。分层计算的步数和采样间隔均按基础网格计。
 
@@ -173,12 +271,13 @@ series.interval_steps = 100
 
 | 参数 | 用法 |
 | --- | --- |
-| `checkpoint.prefix` | 输出目录前缀，例如 `state`。启用后在终态写 `state_步号`，父目录须已存在，同名目录受保护。 |
+| `checkpoint.prefix` | 输出目录前缀，例如 `state`。启用后在终态写 `state_步号`，父目录须已存在并位于案例包外，同名目录受保护。 |
 | `checkpoint.interval` | 可选正整数，额外按基础网格步数间隔保存。 |
 | `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。默认 `auto`，优先分片，不支持时使用 MPIO。可指定 `mpio` 或 `subfiling` 强制选择。续算读取由断点头自动选择驱动。 |
 | `restart.path` | 已完成的断点目录。保留原案例包与黏度，可更改进程数。停止步和时间均为绝对值。 |
 | `run.mapping` | 默认 `automatic`，可选 `weighted_sfc` 或 `weighted_knapsack`。多层 `weighted_sfc` 保留 AMReX 空间填充曲线分段的顺序，避免各层独立按负载重排 rank。 |
 | `run.mapping_weights` | 仅加权模式允许，依次为界面格、缓冲格、反射源和到达路线的额外成本，四个非负有限数，默认均为 1。 |
+| `run.population_budget_mib` | 可选正整数，每个 rank 的 AA 分布函数存储上限，单位 MiB。按分区结果累计所有层和每块的 ghost。超限时预检和求解均拒绝运行。省略时不检查。需另留 Halo、几何、诊断和运行库空间。 |
 
 保存间隔需配合前缀使用。例如从 [UniformFlow](UniformFlow/) 的 `run.inputs` 开始，增加以下两行，保持最大步为 100。
 
@@ -187,7 +286,7 @@ checkpoint.prefix = state
 checkpoint.interval = 50
 ```
 
-另存续算配置，将最大步改成 150，移除上面两行，增加 `restart.path = state_100`。把探针输出改成新的文件名。先用 `lbm3d --check-config` 加文件名核对元数据，再用 `lbm3d --config` 加文件名运行。分片内容在实际读入时校验。需要继续保存时可指定新前缀。请保留完整的断点目录，复制或迁移时一并带上所有分片。
+首段完成后使用 [restart.inputs](UniformFlow/restart.inputs)，从第 100 步续算至第 150 步。该文件已更换探针输出名和断点前缀。先用 `lbm3d --check-config` 加文件名核对元数据，再用 `lbm3d --config` 加文件名运行。分片内容在实际读入时校验。需要继续保存时可指定新前缀。请保留完整的断点目录，复制或迁移时一并带上所有分片。
 
 #### 并行 HDF5
 

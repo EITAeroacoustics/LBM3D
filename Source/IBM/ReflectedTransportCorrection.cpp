@@ -3,12 +3,15 @@
 #include <MpiProfile.H>
 
 #include "ReflectedPopulationGather.H"
+#include "CurvedWallSampler.H"
+#include "WallFeedback.H"
 #include "ReflectedPopulationGpu.H"
 #include "ReflectedTargetRoutes.H"
 #include "ReflectedTargetRows.H"
 #include "ReflectedTargetWriter.H"
 
 #include <D3Q19.H>
+#include <PopulationReserve.H>
 #include <PhysicalPopulations.H>
 #include <SurfelData.H>
 
@@ -127,12 +130,48 @@ struct ReflectedTransportCorrection::Impl {
   Impl(std::vector<case_io::EbBlock> transport_boxes,
        std::vector<SurfelBoxData> const& surfel_boxes,
        amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-       amrex::Geometry const& geometry, bool record_loads)
+       amrex::Geometry const& geometry, bool record_loads,
+       int feedback_subdivisions)
       : geometry(geometry), collect_loads(record_loads),
         moment_center(ComputeEbSurfaceCenter(transport_boxes, geometry)) {
+    wall_guard = !transport_boxes.empty() && transport_boxes.front().wall_guard;
+    // Empty ranks still participate in the setup exchange.
+    int modes[2] = {};
+    for (auto const& box : transport_boxes)
+      modes[box.wall_sampling ? 1 : 0] = 1;
+    amrex::ParallelDescriptor::ReduceIntMax(modes, 2);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !(modes[0] && modes[1]),
+        "Mixed wall sampling schemas across EB2 blocks");
+    sampling = modes[1] != 0;
+    if (feedback_subdivisions) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          sampling && feedback_subdivisions > 0,
+          "wall.model=eb_spalding requires a new EB2 package with "
+          "surface.eb_wall_guard=1 and surface.eb_wall_sampling=1.");
+      wall_guard = true;
+      feedback = std::make_unique<WallFeedback>(
+          transport_boxes, feedback_subdivisions, boxes, mapping, geometry,
+          surfel_boxes, moment_center);
+    }
     for (auto& box : transport_boxes) {
-      for (auto const& cell : box.sources)
+      stencils.insert(stencils.end(),
+                      std::make_move_iterator(box.stencils.begin()),
+                      std::make_move_iterator(box.stencils.end()));
+      AMREX_ALWAYS_ASSERT(box.wall_guard == wall_guard);
+      for (auto const& cell : box.sources) {
         AppendEbSources(cell, geometry, sources);
+        for (auto const& row : cell.guards) {
+          auto& bounds = departure_bounds[{cell.source, row.q}];
+          for (int d = 0; d < 3; ++d) {
+            bounds.low[d] = row.low[d];
+            bounds.high[d] = row.high[d];
+          }
+          bounds.floor =
+              PopulationReserve(double(d3q19::weight_numerators[row.q]) /
+                                d3q19::weight_denominator);
+        }
+      }
       gradients.insert(gradients.end(),
                        std::make_move_iterator(box.gradients.begin()),
                        std::make_move_iterator(box.gradients.end()));
@@ -142,10 +181,14 @@ struct ReflectedTransportCorrection::Impl {
         sources, boxes, mapping, geometry, true);
     odd_routes = std::make_unique<ReflectedTargetRoutes>(
         sources, boxes, mapping, geometry, false);
+    std::vector<CellIndex> const empty;
+    auto const& receivers = feedback ? feedback->Receivers() : empty;
     even_rows = std::make_unique<ReflectedTargetRows>(
-        sources, surfel_boxes, *even_routes, boxes, mapping, geometry, true);
+        sources, surfel_boxes, *even_routes, boxes, mapping, geometry, true,
+        receivers);
     odd_rows = std::make_unique<ReflectedTargetRows>(
-        sources, surfel_boxes, *odd_routes, boxes, mapping, geometry, false);
+        sources, surfel_boxes, *odd_routes, boxes, mapping, geometry, false,
+        receivers);
     std::map<CellIndex, int> source_masks;
     for (auto const& source : sources) {
       source_masks[source.source_cell] |= 1 << source.incoming_direction;
@@ -162,6 +205,8 @@ struct ReflectedTransportCorrection::Impl {
       }
     }
     for (auto const* rows : {even_rows.get(), odd_rows.get()}) {
+      if (feedback && rows == even_rows.get())
+        continue;
       for (auto const& row : rows->Rows()) {
         if (row.has_implicit_predecessor) {
           needed_values.push_back(
@@ -172,22 +217,38 @@ struct ReflectedTransportCorrection::Impl {
   }
 
   void Initialize(DistributionFab const& distribution) {
+    if (sampling) {
+      sampler = std::make_unique<CurvedWallSampler>(stencils, distribution);
+      std::vector<case_io::WallStencil>().swap(stencils);
+    }
     gather = std::make_unique<ReflectedPopulationGather>(
         distribution, std::move(needed_values));
     gpu = std::make_unique<ReflectedPopulationGpu>(
-        std::move(sources), std::move(gradients), gather->Cells());
+        std::move(sources), std::move(gradients), gather->Cells(),
+        departure_bounds);
+    departure_bounds.clear();
     CheckRouteOrder(*gpu, *even_routes);
     CheckRouteOrder(*gpu, *odd_routes);
     gpu->ReleaseRouteMetadata();
+    std::vector<ReflectedTargetWriter::Key> even_keys, odd_keys;
     even_writer = std::make_unique<ReflectedTargetWriter>(
         *even_rows, gather->Cells(), distribution,
-        even_routes->TargetRoutes().size());
+        even_routes->TargetRoutes().size(), wall_guard,
+        feedback ? &even_keys : nullptr, !feedback);
     even_rows.reset();
     odd_writer = std::make_unique<ReflectedTargetWriter>(
         *odd_rows, gather->Cells(), distribution,
-        odd_routes->TargetRoutes().size());
+        odd_routes->TargetRoutes().size(), wall_guard,
+        feedback ? &odd_keys : nullptr);
+    if (feedback)
+      feedback->Bind(odd_keys, even_keys, distribution, *gpu);
     odd_rows.reset();
-    even_routes->ReleaseRouteRecords();
+    // Feedback routes from the physical owner on both parities. The even
+    // route plan is needed only to construct and verify its AA addresses.
+    if (feedback)
+      even_routes.reset();
+    else
+      even_routes->ReleaseRouteRecords();
     odd_routes->ReleaseRouteRecords();
   }
 
@@ -201,6 +262,12 @@ struct ReflectedTransportCorrection::Impl {
 
   amrex::Geometry geometry;
   bool collect_loads;
+  bool wall_guard = false;
+  bool sampling = false;
+  std::unique_ptr<WallFeedback> feedback;
+  std::vector<case_io::WallStencil> stencils;
+  std::unique_ptr<CurvedWallSampler> sampler;
+  ReflectedPopulationGpu::BoundsMap departure_bounds;
   std::array<double, 3> moment_center{};
   std::vector<case_io::TransportSourceData> sources;
   std::vector<case_io::GradientStencilData> gradients;
@@ -223,10 +290,11 @@ ReflectedTransportCorrection::ReflectedTransportCorrection(
     std::vector<case_io::EbBlock> local_transport_boxes,
     std::vector<SurfelBoxData> const& local_surfel_boxes,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-    amrex::Geometry const& geometry, bool collect_loads)
-    : m_impl(std::make_unique<Impl>(std::move(local_transport_boxes),
-                                    local_surfel_boxes, boxes, mapping,
-                                    geometry, collect_loads)) {}
+    amrex::Geometry const& geometry, bool collect_loads,
+    int feedback_subdivisions)
+    : m_impl(std::make_unique<Impl>(
+          std::move(local_transport_boxes), local_surfel_boxes, boxes, mapping,
+          geometry, collect_loads, feedback_subdivisions)) {}
 
 ReflectedTransportCorrection::~ReflectedTransportCorrection() = default;
 
@@ -247,6 +315,8 @@ void ReflectedTransportCorrection::Prepare(
       !state.prepared, "Reflected transport correction was prepared twice.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       state.gather, "Initialize reflected transport before its first step.");
+  if (state.sampler)
+    state.sampler->Prepare(old_state, physical, tau);
   auto const& samples = [&]() -> auto const& {
     profile::HostTimer const timer(&profile::Metrics::gather_s);
     return state.gather->Gather(physical, tau);
@@ -258,12 +328,17 @@ void ReflectedTransportCorrection::Prepare(
     profile::HostTimer const timer(&profile::Metrics::reflect_s);
     return state.gpu->ComputeDevice(samples);
   }();
+  // Validate the old-state sample before any target is read or any load
+  // accumulated. A failed solve leaves its target slot undefined.
+  if (state.sampler)
+    state.sampler->Check();
   if (state.collect_loads) {
     state.AccumulateLoad();
   }
   state.prepared_even = old_step_even;
-  auto& routes = state.prepared_even ? *state.even_routes : *state.odd_routes;
-  auto& writer = state.prepared_even ? *state.even_writer : *state.odd_writer;
+  bool const use_even = state.prepared_even && !state.feedback;
+  auto& routes = use_even ? *state.even_routes : *state.odd_routes;
+  auto& writer = use_even ? *state.even_writer : *state.odd_writer;
   {
     profile::HostTimer const timer(&profile::Metrics::route_s);
     routes.RouteDevice(masses, writer.RouteMassBuffer());
@@ -271,6 +346,11 @@ void ReflectedTransportCorrection::Prepare(
   {
     profile::HostTimer const timer(&profile::Metrics::writer_s);
     writer.PrepareImplicit(samples);
+    if (state.feedback)
+      state.feedback->Prepare({*state.gpu, state.sampler->Targets()}, writer,
+                              old_step_even, state.collect_loads,
+                              state.accumulated_body_impulse,
+                              state.accumulated_body_torque_impulse);
   }
 
   state.prepared = true;
@@ -285,7 +365,10 @@ void ReflectedTransportCorrection::Apply(DistributionFab& next_state,
       "Reflected transport correction AA parity differs.");
   {
     profile::HostTimer const timer(&profile::Metrics::apply_s);
-    (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
+    (old_step_even ? state.even_writer : state.odd_writer)
+        ->Apply(next_state, state.feedback
+                                ? &state.feedback->Masses(old_step_even)
+                                : nullptr);
   }
 
   state.prepared = false;
@@ -305,6 +388,24 @@ ReflectedTransportCorrection::AccumulatedLocalBodyTorqueImpulse() const {
   return m_impl->accumulated_body_torque_impulse;
 }
 
+#if LBM_ENABLE_TEST_HOOKS
+WallStepView WallStepView::Enable(ReflectedTransportCorrection& correction) {
+  auto& state = *correction.m_impl;
+  AMREX_ALWAYS_ASSERT(state.gpu && state.sampler && !state.prepared);
+  state.gpu->EnableWallTrace();
+  return {*state.gpu, state.sampler->Targets(), state.feedback.get()};
+}
+#endif
+bool ReflectedTransportCorrection::HasWallSampling() const {
+  return m_impl->sampling;
+}
+std::array<double, 4> ReflectedTransportCorrection::LocalWallTarget() const {
+  return m_impl->sampler->LocalSummary();
+}
+std::array<double, 4> ReflectedTransportCorrection::LocalWallLimits() const {
+  return m_impl->feedback ? m_impl->feedback->LocalLimitSummary()
+                          : std::array<double, 4>{};
+}
 void ReflectedTransportCorrection::SetCollectLoads(bool collect_loads) {
   m_impl->collect_loads = collect_loads;
 }

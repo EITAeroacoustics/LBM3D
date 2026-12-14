@@ -54,6 +54,7 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
     }
   }
 
+  plan.forward_targets_disjoint = ForwardTargetsDisjoint(plan);
   CheckReverseTargets(plan, f);
 
   PrepareTags(f, plan.local, plan.local_tags, plan.local_groups,
@@ -68,6 +69,29 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
           << " rank0_send_values=" << send_count << '/' << generic_send_count
           << " rank0_recv_values=" << recv_count << '/' << generic_recv_count
           << '\n';
+}
+
+bool HaloExchange::ForwardTargetsDisjoint(Plan const& plan) {
+  // AMReX's thread-safety flags apply within each list. Check the two
+  // lists against each other using only the ghost slots actually written.
+  if (plan.local.empty() || plan.recv.empty()) {
+    return true;
+  }
+  std::unordered_map<int, std::array<std::vector<Box>, d3q19::ndir>> incoming;
+  for (auto const& segment : plan.recv) {
+    incoming[segment.tag.dstIndex][segment.q].push_back(segment.box);
+  }
+  for (auto const& segment : plan.local) {
+    auto const it = incoming.find(segment.tag.dstIndex);
+    if (it != incoming.end()) {
+      for (auto const& target : it->second[segment.q]) {
+        if (target.intersects(segment.box)) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
 }
 
 void HaloExchange::CheckReverseTargets(Plan const& plan,
@@ -121,6 +145,9 @@ void HaloExchange::AddTag(std::vector<Segment>& segments,
     if (!bx.ok()) {
       continue;
     }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !bx.intersects(dst_valid),
+        "AA forward targets and reverse sources must be ghost cells.");
     Segment segment;
     segment.tag = tag;
     segment.box = bx;

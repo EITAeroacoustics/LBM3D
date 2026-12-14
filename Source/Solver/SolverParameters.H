@@ -11,6 +11,9 @@ struct SolverParameters {
   explicit SolverParameters(amrex::Real viscosity) : nu(viscosity) {}
 
   amrex::Real nu;
+  std::optional<amrex::Real> smagorinsky_cs;
+  // Zero selects resolved boundaries. Spalding counts inward from each wall.
+  int spalding_layer = 0;
   std::optional<int> max_step;
   std::optional<amrex::Real> stop_time;
   amrex::Real wall_time_limit_s = 0.0;

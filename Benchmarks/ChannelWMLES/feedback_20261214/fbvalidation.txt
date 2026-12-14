@@ -1,0 +1,128 @@
+Mon Dec 14 15:17:38 CST 2026
+prod/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX
+prod/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+prod/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+gpu/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX
+gpu/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+gpu/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=ON
+cpu/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/unified/amcpu/lib/cmake/AMReX
+cpu/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+cpu/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+bdd051ba02d7172e3842b3c427e3e7771e2c8c88291ae7c2599accecfe17c5c9  cpu/lbm3d_preprocess
+2eef51685790c9ef13762012e8d23b4a8a9eeac6447175cd03245f7e57ce0403  prod/lbm3d
+1e94ac1eb3865286ce4c7d697eaf2f9319af8daf2ec8f7749a49ed52abc0b519  gpu/lbm3d
+770949f6a6e08b2855dcf68eff28853dcdfcadff65c3c936df45d98f8e80d557  gpu/lbm3d_refined_surfel_contract
+passed: fbsmoke/result.json
+catch_invalid_initial_state: passed
+passed: /tmp/curved.nHSK/fbwall/result.json
+T71 --wall-guard --smagorinsky-cs 0.16
+speed=0.0 steps=2 ranks=1 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=-4.27175655959e-17
+speed=0.0 steps=2 ranks=2 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=4.98732999343e-17
+speed=0.0 steps=2 ranks=4 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=5.96311194867e-18
+speed=0.02 steps=1 ranks=1 sha256=0bcad590399752613f1d8391a8da7bf974fe697dda3ca7078f3f8432ddf6566b Fx=0.019333086498
+speed=0.02 steps=1 ranks=2 sha256=0bcad590399752613f1d8391a8da7bf974fe697dda3ca7078f3f8432ddf6566b Fx=0.019333086498
+speed=0.02 steps=1 ranks=4 sha256=0bcad590399752613f1d8391a8da7bf974fe697dda3ca7078f3f8432ddf6566b Fx=0.019333086498
+speed=0.02 steps=2 ranks=1 sha256=3ee6e922f12c90d3007ba96a1caebb9999e8060e2e29aaaaf713463cbb9eb3b6 Fx=0.0112576190607
+speed=0.02 steps=2 ranks=2 sha256=3ee6e922f12c90d3007ba96a1caebb9999e8060e2e29aaaaf713463cbb9eb3b6 Fx=0.0112576190607
+speed=0.02 steps=2 ranks=4 sha256=3ee6e922f12c90d3007ba96a1caebb9999e8060e2e29aaaaf713463cbb9eb3b6 Fx=0.0112576190607
+speed=0.02 steps=10 ranks=1 sha256=9e1f98d48e95fd53ff10c3f2791db63673fa700760487835498f10bd46196cfc Fx=0.00598033885316
+speed=0.02 steps=10 ranks=2 sha256=9e1f98d48e95fd53ff10c3f2791db63673fa700760487835498f10bd46196cfc Fx=0.00598033885316
+speed=0.02 steps=10 ranks=4 sha256=9e1f98d48e95fd53ff10c3f2791db63673fa700760487835498f10bd46196cfc Fx=0.00598033885316
+V20 mapping and EbWork validation passed
+T71 --wall-feedback --smagorinsky-cs 0.16
+feedback steps=16 max_error=2.6156e-16 min_factor=1.0
+live ranks=1 steps=16 first=1.299156297203122e-16 last=1.51549085619246e-16 max=1.515600916459268e-16 max_error=2.311e-33 theta=1.0 digest=6762311024368949214
+speed=0.0 steps=2 ranks=1 sha256=98493787bf28fd7547ce0920d077c602952010ccc063bf5ba3aa37ff4286b40c Fx=-4.32528904186e-17
+live ranks=2 steps=16 first=1.299156297203122e-16 last=1.51549085619246e-16 max=1.515600916459268e-16 max_error=0 theta=1.0 digest=6762311024368949214
+speed=0.0 steps=2 ranks=2 sha256=98493787bf28fd7547ce0920d077c602952010ccc063bf5ba3aa37ff4286b40c Fx=4.93379751117e-17
+live ranks=4 steps=16 first=1.299156297203122e-16 last=1.51549085619246e-16 max=1.515600916459268e-16 max_error=0 theta=1.0 digest=6762311024368949214
+speed=0.0 steps=2 ranks=4 sha256=98493787bf28fd7547ce0920d077c602952010ccc063bf5ba3aa37ff4286b40c Fx=5.09575021068e-18
+feedback steps=8 max_error=2.0613e-13 min_factor=0.3525195869348069
+live ranks=1 steps=8 first=0.1280414763547588 last=0.06875833873502026 max=0.1280414763547588 max_error=1.952e-18 theta=0.3525195869348069 digest=1370653526433835609
+speed=0.1 steps=1 ranks=1 sha256=49de22745984c8c3e79c84d925e665e05389d75a6b48c127ea687c3a93034507 Fx=0.0762830288104
+live ranks=2 steps=8 first=0.1280414763547588 last=0.06875833873502026 max=0.1280414763547588 max_error=0 theta=0.3525195869348069 digest=1370653526433835609
+speed=0.1 steps=1 ranks=2 sha256=49de22745984c8c3e79c84d925e665e05389d75a6b48c127ea687c3a93034507 Fx=0.0762830288104
+live ranks=4 steps=8 first=0.1280414763547588 last=0.06875833873502026 max=0.1280414763547588 max_error=0 theta=0.3525195869348069 digest=1370653526433835609
+speed=0.1 steps=1 ranks=4 sha256=49de22745984c8c3e79c84d925e665e05389d75a6b48c127ea687c3a93034507 Fx=0.0762830288104
+feedback steps=8 max_error=4.0482e-14 min_factor=1.0
+live ranks=1 steps=8 first=0.02351908757583597 last=0.0138738125312321 max=0.02351908757583597 max_error=6.776e-19 theta=1.0 digest=182965276590522039
+speed=0.02 steps=1 ranks=1 sha256=f536003cf78a0ce3f6950fd723f327b01038ab3c9cec6bf04cc336f3681bccfb Fx=0.0152000753657
+live ranks=2 steps=8 first=0.02351908757583597 last=0.0138738125312321 max=0.02351908757583597 max_error=0 theta=1.0 digest=182965276590522039
+speed=0.02 steps=1 ranks=2 sha256=f536003cf78a0ce3f6950fd723f327b01038ab3c9cec6bf04cc336f3681bccfb Fx=0.0152000753657
+live ranks=4 steps=8 first=0.02351908757583597 last=0.0138738125312321 max=0.02351908757583597 max_error=0 theta=1.0 digest=182965276590522039
+speed=0.02 steps=1 ranks=4 sha256=f536003cf78a0ce3f6950fd723f327b01038ab3c9cec6bf04cc336f3681bccfb Fx=0.0152000753657
+feedback steps=16 max_error=4.0482e-14 min_factor=1.0
+live ranks=1 steps=16 first=0.02351908757583597 last=0.01106202589075393 max=0.02351908757583597 max_error=6.776e-19 theta=1.0 digest=17261120280661194535
+speed=0.02 steps=2 ranks=1 sha256=751ec1a98a4f1ae27e51795961f2f8bb16bd0ba20515eff42f12e9987bebbd7d Fx=0.010027838898
+live ranks=2 steps=16 first=0.02351908757583597 last=0.01106202589075393 max=0.02351908757583597 max_error=0 theta=1.0 digest=17261120280661194535
+speed=0.02 steps=2 ranks=2 sha256=751ec1a98a4f1ae27e51795961f2f8bb16bd0ba20515eff42f12e9987bebbd7d Fx=0.010027838898
+live ranks=4 steps=16 first=0.02351908757583597 last=0.01106202589075393 max=0.02351908757583597 max_error=0 theta=1.0 digest=17261120280661194535
+speed=0.02 steps=2 ranks=4 sha256=751ec1a98a4f1ae27e51795961f2f8bb16bd0ba20515eff42f12e9987bebbd7d Fx=0.010027838898
+feedback steps=80 max_error=4.0482e-14 min_factor=1.0
+live ranks=1 steps=80 first=0.02351908757583597 last=0.007463016098386901 max=0.02351908757583597 max_error=6.776e-19 theta=1.0 digest=9682884667488879334
+speed=0.02 steps=10 ranks=1 sha256=23cc7ea69f17f9d19f8615ee5d00ffd86e9e03d7af3577259f1c1b94ae506406 Fx=0.00565578683838
+live ranks=2 steps=80 first=0.02351908757583597 last=0.007463016098386901 max=0.02351908757583597 max_error=0 theta=1.0 digest=9682884667488879334
+speed=0.02 steps=10 ranks=2 sha256=23cc7ea69f17f9d19f8615ee5d00ffd86e9e03d7af3577259f1c1b94ae506406 Fx=0.00565578683838
+live ranks=4 steps=80 first=0.02351908757583597 last=0.007463016098386901 max=0.02351908757583597 max_error=0 theta=1.0 digest=9682884667488879334
+speed=0.02 steps=10 ranks=4 sha256=23cc7ea69f17f9d19f8615ee5d00ffd86e9e03d7af3577259f1c1b94ae506406 Fx=0.00565578683838
+V20 mapping and EbWork validation passed
+Production
+fbr-FixedSTL.1:LBM_IBM_WALL_SAMPLING facets=10544 sources=2032 links=84352 remote=0 max_recv=0 max_send=0 max_facets=10544 max_sources=2032 device_bytes=2290692 max_device_bytes=2290692
+fbr-FixedSTL.2:LBM_IBM_WALL_SAMPLING facets=10544 sources=2032 links=84352 remote=200 max_recv=100 max_send=100 max_facets=5272 max_sources=1016 device_bytes=2304296 max_device_bytes=1152148
+fbr-FixedSTL.4:LBM_IBM_WALL_SAMPLING facets=10544 sources=2032 links=84352 remote=416 max_recv=104 max_send=104 max_facets=2636 max_sources=508 device_bytes=2318992 max_device_bytes=579748
+fbr-NonconvexSTL.1:LBM_IBM_WALL_SAMPLING facets=3586 sources=823 links=28042 remote=0 max_recv=0 max_send=0 max_facets=3586 max_sources=823 device_bytes=775060 max_device_bytes=775060
+fbr-NonconvexSTL.2:LBM_IBM_WALL_SAMPLING facets=3586 sources=823 links=28042 remote=160 max_recv=81 max_send=81 max_facets=1857 max_sources=435 device_bytes=785944 max_device_bytes=407072
+fbr-NonconvexSTL.4:LBM_IBM_WALL_SAMPLING facets=3586 sources=823 links=28042 remote=311 max_recv=82 max_send=79 max_facets=983 max_sources=233 device_bytes=796220 max_device_bytes=220992
+FixedSTL 2 4.55105720362052e-16
+FixedSTL 4 4.541011392866084e-16
+NonconvexSTL 2 1.631487100365453e-16
+NonconvexSTL 4 1.5867298794325357e-16
+# CONFIG_OK solve
+amrex::Abort::0::invalid.inputs:9  wall.sample_layer = 1 — unknown or inactive key for this stage !!!
+0::Assertion `wall != "eb_spalding" || cs > 0.' failed, file "/tmp/curved.nHSK/src/Source/Application/SolverInput.cpp", line 41, Msg: wall.model=eb_spalding requires positive turbulence.cs. !!!
+0::Assertion `block.wall_sampling && block.wall_guard' failed, file "/tmp/curved.nHSK/src/Source/Application/run.cpp", line 121, Msg: wall.model=eb_spalding requires surface.eb_wall_sampling=1 and surface.eb_wall_guard=1. !!!
+LBM_RESTART path=/tmp/curved.nHSK/fbrestart/direct_1 step=1 driver=mpio
+0::Assertion `input && m_step >= 0 && m_step <= (std::numeric_limits<int>::max() >> (levels - 1)) && marker == Marker(header, index_digest) && header == Header(m_metadata, m_step, levels, m_reader, m_identities)' failed, file "/tmp/curved.nHSK/src/Source/Application/Checkpoint.cpp", line 301, Msg: Incompatible or incomplete checkpoint: verify precision, nu, turbulence, grid, boundary, package and level clocks. !!!
+level 0 8 blocks 2490368 bytes identical
+level 1 8 blocks 2490368 bytes identical
+level 2 8 blocks 2490368 bytes identical
+level 3 8 blocks 2490368 bytes identical
+CurvedWallSampler::LocalSummary REG:56 STACK:0 SHARED:368 LOCAL:0
+CurvedWallSampler::Prepare REG:72 STACK:0 SHARED:0 LOCAL:0
+CurvedWallSampler::Prepare REG:18 STACK:0 SHARED:0 LOCAL:0
+CurvedWallSampler::Prepare REG:56 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::ReduceBodyLoad REG:68 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::ReduceBodyLoad REG:48 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<true, false> REG:62 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<true, true> REG:58 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<false, false> REG:60 STACK:0 SHARED:0 LOCAL:0
+ReflectedTargetWriter::Store<false> REG:45 STACK:0 SHARED:0 LOCAL:0
+ReflectedTargetWriter::Store<true> REG:32 STACK:0 SHARED:0 LOCAL:0
+ReflectedTargetWriter::Assemble REG:44 STACK:0 SHARED:0 LOCAL:0
+ReflectedTargetWriter::PrepareImplicit REG:16 STACK:0 SHARED:0 LOCAL:0
+WallFeedback::Prepare REG:10 STACK:0 SHARED:0 LOCAL:0
+WallFeedback::Prepare REG:10 STACK:0 SHARED:0 LOCAL:0
+WallFeedback::Reaction REG:107 STACK:0 SHARED:368 LOCAL:0
+WallGather::Fetch<1> REG:10 STACK:0 SHARED:0 LOCAL:0
+WallGather::Fetch<1> REG:10 STACK:0 SHARED:0 LOCAL:0
+WallResponsePlan::Apply REG:22 STACK:0 SHARED:0 LOCAL:0
+WallResponsePlan::Apply REG:18 STACK:0 SHARED:0 LOCAL:0
+WallGather::Fetch<3> REG:14 STACK:0 SHARED:0 LOCAL:0
+WallGather::Fetch<3> REG:16 STACK:0 SHARED:0 LOCAL:0
+WallIncidentPlan::Residual REG:36 STACK:0 SHARED:0 LOCAL:0
+WallIncidentPlan::Residual REG:26 STACK:0 SHARED:0 LOCAL:0
+WallIncidentPlan::Available REG:22 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:12 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:18 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:8 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:84 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:40 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:54 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:20 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:14 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:32 STACK:0 SHARED:0 LOCAL:0
+WallReturnGuard::Evaluate REG:54 STACK:0 SHARED:0 LOCAL:0
+WallReturnGuard::Evaluate REG:8 STACK:0 SHARED:0 LOCAL:0
+WallReturnGuard::ExchangeMinimum REG:14 STACK:0 SHARED:0 LOCAL:0
+WallReturnGuard::ExchangeMinimum REG:10 STACK:0 SHARED:0 LOCAL:0
+EB2 input, model separation and 32-block 1-to-4 rank restart passed

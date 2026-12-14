@@ -59,11 +59,86 @@ def main() -> None:
         bad = work / "invalid.inputs"
         bad.write_bytes(pre.encode() + b"\x00case.type = invalid\n")
         launch(preprocess, bad.name, 2, error="unexpected NUL byte")
+        y_pair = "boundary.y_min.type = periodic\nboundary.y_max.type = periodic"
+        shared = pre.replace("boundary.x_min.velocity = 0.02 0 0\n\n", "").replace(
+            "boundary.x_max.density = 1.0", "boundary.reference_density = 1.0"
+        )
+        x_pair = (
+            "boundary.x_min.type = velocity_inlet\nboundary.x_max.type = density_outlet"
+        )
+        z_pair = "boundary.z_min.type = periodic\nboundary.z_max.type = periodic"
+        assert all(pair in shared for pair in (x_pair, y_pair, z_pair))
+        axes = (
+            shared.replace(x_pair, "boundary.x = velocity_inlet_density_outlet")
+            .replace(y_pair, "boundary.y = periodic")
+            .replace(z_pair, "boundary.z = periodic")
+        )
+        bad.write_text(axes)
+        axis_summary = launch(preprocess, bad.name, 2)
+        side = shared.replace(
+            x_pair, "boundary.x_min.type = periodic\nboundary.x_max.type = periodic"
+        ).replace(y_pair, y_pair.replace("periodic", "far_field"))
+        for text, expected in [
+            (pre + "\nforce.density_x = 0.00001", "open boundaries require zero force"),
+            (side + "\nforce.density_x = -0.001", "open boundaries require zero force"),
+            (axes + "\nforce.density_x = 0.01", "open boundaries require zero force"),
+            (pre + "\nrefinement.n_levels = 1", "remove refinement.n_levels"),
+            (
+                shared.replace("y_max.type = periodic", "y_max.type = symmetry"),
+                "unsupported boundary pair",
+            ),
+            (shared.replace("0.02 0 0", "0.24 0.20 0"), "|velocity|"),
+            (
+                shared.replace(y_pair, y_pair.replace("periodic", "no_slip_wall")),
+                "with x inlet",
+            ),
+            (
+                shared.replace("velocity_inlet", "far_field"),
+                "unsupported boundary pair",
+            ),
+            (pre + "\nboundary.y = periodic", "do not mix"),
+            (pre + "\nboundary.reference_density = 1", "unknown or inactive"),
+            (
+                shared.replace("boundary.reference_density = 1.0", ""),
+                "missing required key",
+            ),
+        ]:
+            bad.write_text(text)
+            for check in (True, False):
+                launch(preprocess, bad.name, 2, check=check, error=expected)
+            assert not (work / "package-v1").exists()
+        bad.write_text(pre + "\nforce.density_x = 0")
+        launch(preprocess, bad.name)
         for source, old, new, expected in [
-            (pre, "0.02 0 0", "0.24 0.20 0", "|velocity|"),
-            (pre, "boundary.y = periodic", "boundary.y = no_slip_wall", "with x inlet"),
+            (
+                pre,
+                "x_min.velocity = 0.02 0 0",
+                "x_min.velocity = 0.24 0.20 0",
+                "|velocity|",
+            ),
+            (
+                pre,
+                "boundary.y_min.type = periodic",
+                "boundary.y_min.type = slip_wall",
+                "both faces must be periodic",
+            ),
+            (
+                pre,
+                "boundary.y_min.type = periodic",
+                "boundary.y_min.type = periodic\nboundary.y_min.density = 1",
+                "unknown or inactive",
+            ),
+            (pre, "boundary.z_max.type = periodic", "", "missing required key"),
+            (pre, "density_outlet", "invalid", "unknown boundary type"),
+            (pre, "x_max.density = 1.0", "x_max.density = -1", "positive"),
+            (
+                pre,
+                "boundary.y_min.type = periodic\nboundary.y_max.type = periodic",
+                "boundary.y_min.type = velocity_inlet\nboundary.y_min.velocity = 0 0.01 0\nboundary.y_max.type = density_outlet\nboundary.y_max.density = 1",
+                "one axis",
+            ),
             (pre, "128 64 64", "128 64 63", "equal cell spacing"),
-            (pre, "boundary.reference_density = 1.0", "", "missing required key"),
+            (pre, "boundary.x_max.density = 1.0", "", "missing required key"),
             (run, "kinematic_viscosity", "kinematic_viscocity", "did you mean"),
             (run, "0.06", "nan", "finite number"),
             (
@@ -97,9 +172,7 @@ def main() -> None:
             ("128 1 64", "far_field", "at least 2 cells"),
         ]:
             thin = pre.replace("128 64 64", extent).replace("8 8 8", "1 1 1")
-            bad.write_text(
-                thin.replace("boundary.y = periodic", f"boundary.y = {sides}")
-            )
+            bad.write_text(thin.replace(y_pair, y_pair.replace("periodic", sides)))
             launch(preprocess, bad.name, error=message)
         defaults = "\n".join(
             line
@@ -112,12 +185,22 @@ def main() -> None:
         report = launch(preprocess, "defaults.inputs", 2)
         assert "# default\ngrid.max_block_size_cells = 32" in report
         assert "# default\ngrid.blocking_factors = 8 8 8" in report
-        launch(preprocess, "preprocess.inputs", 2)
+        face_summary = launch(preprocess, "preprocess.inputs", 2)
+        for result in (axis_summary, face_summary):
+            assert (
+                "# effective boundaries x_min=velocity_inlet x_max=density_outlet "
+                "y_min=periodic y_max=periodic z_min=periodic z_max=periodic"
+            ) in result
         assert not (work / "package-v1").exists()
+        (work / "shared.inputs").write_text(
+            shared.replace("package-v1", "shared-package")
+        )
+        launch(preprocess, "shared.inputs", 2, check=False)
+        assert (work / "shared-package/Header").read_text().startswith("LBM3D_CASE_V7")
         launch(preprocess, "preprocess.inputs", 2, check=False)
         package = work / "package-v1"
         assert (package / "Complete").is_file()
-        assert (package / "Header").read_text().startswith("LBM3D_CASE_V7")
+        assert (package / "Header").read_text().startswith("LBM3D_CASE_V19")
         launch(preprocess, "preprocess.inputs", error="must be a new directory")
         launch(solver, "run.inputs", 2)
         assert not (work / "centerline.csv").exists()
@@ -238,6 +321,18 @@ def main() -> None:
             control.write_text(minimal + "run.max_steps = 2\n" + option + "\n")
             launch(solver, control.name, error=message)
         control.write_text(
+            minimal + "run.max_steps = 1\nrun.mapping = weighted_knapsack\n"
+            "run.mapping_weights = 1 2 -1 4\n"
+        )
+        for check in (True, False):
+            launch(
+                solver,
+                control.name,
+                2,
+                check=check,
+                error="four finite nonnegative costs",
+            )
+        control.write_text(
             minimal + "run.max_steps = 1\ncheckpoint.prefix = state\n"
             "checkpoint.interval = 1\ncheckpoint.hdf5_driver = auto\n"
         )
@@ -254,13 +349,119 @@ def main() -> None:
         resumed = launch(solver, control.name, check=False)
         assert "LBM_RESTART path=state_1 step=1" in resumed
         assert "completed step=3" in resumed
-        side = pre.replace("velocity_inlet_density_outlet", "periodic").replace(
-            "boundary.y = periodic", "boundary.y = far_field"
+        # L0 dt = 1. Check only scheduled names after the restart step.
+        for stop, occupied in [
+            ("run.max_steps = 5", 2),
+            ("run.max_steps = 5", 5),
+            ("run.stop_simulation_time = 2.25", 3),
+            ("run.max_steps = 5\nrun.stop_simulation_time = 1.0", 1),
+            ("run.max_steps = 0", 0),
+            ("restart.path = state_1\nrun.max_steps = 4", 2),
+        ]:
+            path = work / f"busy_{occupied}"
+            path.mkdir()
+            control.write_text(
+                minimal + stop + "\ncheckpoint.prefix = busy\ncheckpoint.interval = 2\n"
+            )
+            for check in (True, False):
+                launch(
+                    solver,
+                    control.name,
+                    2,
+                    check=check,
+                    error=f"protected): {path.name}",
+                )
+            path.rmdir()
+        assert not list(work.glob("busy_*"))
+        # The restored checkpoint already exists. Do not check it as a new output.
+        control.write_text(
+            minimal + "restart.path = state_1\nrun.max_steps = 2\n"
+            "checkpoint.prefix = state\ncheckpoint.interval = 1\n"
         )
+        launch(solver, control.name, 2)
+        launch(solver, control.name, 2, check=False)
+        assert (work / "state_2/Complete").is_file()
+        # A later interval beyond the time cap must not block this run.
+        control.write_text(
+            minimal + "run.max_steps = 4\nrun.stop_simulation_time = 0.5\n"
+            "checkpoint.prefix = later\ncheckpoint.interval = 2\n"
+        )
+        (work / "later_2").mkdir()
+        launch(solver, control.name, 2)
+
         (work / "side.inputs").write_text(side.replace("package-v1", "side-package"))
         result = launch(preprocess, "side.inputs", check=False)
         assert "periodic = 1 0 1" in result
         assert (work / "side-package/Header").read_text().startswith("LBM3D_CASE_V9")
+        # Exercise the installed continuation with a different MPI partition.
+        control.write_text(run + "\ncheckpoint.prefix = state\n")
+        launch(solver, control.name, 2, check=False)
+        launch(solver, "restart.inputs")
+        result = launch(solver, "restart.inputs", check=False)
+        assert "completed step=150" in result
+        assert (work / "continuation_150/Complete").is_file()
+        with (work / "centerline-resumed.csv").open() as stream:
+            steps = [int(row["coarse_step"]) for row in csv.DictReader(stream)]
+        assert steps == [step for step in range(110, 151, 10) for _ in range(3)]
+
+        independent = (
+            pre[: pre.index("boundary.x_min.type")]
+            + """boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = far_field
+boundary.y_min.density = 1.01
+boundary.y_min.velocity = 0.01 0 0
+boundary.y_max.type = slip_wall
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
+"""
+        )
+        (work / "faces.inputs").write_text(
+            independent.replace("package-v1", "face-package")
+        )
+        launch(preprocess, "faces.inputs", check=False)
+        header = (work / "face-package/Header").read_text().splitlines()
+        assert header[0] == "LBM3D_CASE_V19"
+        assert header[2].split() == list("004600")
+        assert list(map(float, header[6].split())) == [1.01, 0.01, 0, 0]
+        bad.write_text(
+            minimal.replace("package-v1", "face-package") + "run.max_steps = 0\n"
+        )
+        summary = launch(solver, bad.name)
+        assert "boundary.y_max slip_wall" in summary
+        # Both tags match, but V18 belongs to EB2, never to face states.
+        for filename in ("Complete", "Header"):
+            path = work / "face-package" / filename
+            path.write_text(
+                path.read_text().replace("LBM3D_CASE_V19", "LBM3D_CASE_V18")
+            )
+        launch(solver, bad.name, error="unsupported version")
+        (work / "face-package/Complete").write_text("LBM3D_CASE_V19\n")
+        launch(solver, bad.name, error="differs from Complete")
+        for line, invalid, expected in [
+            (2, "0 1 4 6 0 0", "unsupported boundary face pairing"),
+            (6, "-1 0 0 0", "rho>0"),
+        ]:
+            damaged = header.copy()
+            damaged[line] = invalid
+            (work / "face-package/Header").write_text("\n".join(damaged) + "\n")
+            launch(solver, bad.name, error=expected)
+        # Run the second shipped template in an independent working directory.
+        work = Path(directory) / "walls"
+        shutil.copytree(args.template.parent / "WallComparison", work)
+        launch(preprocess, "preprocess.inputs", 2)
+        launch(preprocess, "preprocess.inputs", 2, check=False)
+        launch(solver, "run.inputs")
+        launch(solver, "run.inputs", 4, check=False)
+        with (work / "slip.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == 20
+        for lower, upper in zip(rows[::2], rows[1::2]):
+            assert lower["point"] == "0" and upper["point"] == "1"
+            assert 0 < float(lower["ux"]) < 0.019
+            assert abs(float(upper["ux"]) - 0.02) < 1.0e-6
+            assert max(abs(float(row["uz"])) for row in (lower, upper)) < 1.0e-6
+        assert abs(float(rows[-2]["ux"]) - 0.00530) < 1.0e-5
     print("USER_CONFIG_PASS")
 
 

@@ -50,6 +50,10 @@ HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
 
 RunDiagnostics::RunDiagnostics(amrex::Geometry const& output_geometry) {
   LoadInput(output_geometry);
+#if LBM_ENABLE_TEST_HOOKS
+  if (m_timing)
+    profile::ReportDevice();
+#endif
 }
 
 RunDiagnostics::~RunDiagnostics() = default;

@@ -26,7 +26,7 @@ namespace lbm3d {
 
 input::RunResult RunRefinedPackage(std::string const& directory,
                                    LoadedCasePackage const& package,
-                                   bool mapping_detail,
+                                   MappingOptions const& mapping_options,
                                    SolverParameters const& parameters,
                                    bool protect_probe_files) {
   int const level_count = LevelCount(package);
@@ -39,9 +39,10 @@ input::RunResult RunRefinedPackage(std::string const& directory,
   definitions.reserve(level_count);
   geometries.reserve(level_count);
   layouts.reserve(level_count);
+  CaseMapper mapper(mapping_options);
   for (int level = 0; level < level_count; ++level) {
     GridLayout layout{LevelBoxes(package, level),
-                      SelectLevelMapping(package, level, mapping_detail)};
+                      mapper.SelectLevel(directory, package, level)};
     definitions.push_back(
         MakePackageCaseDefinition(package, directory, level, layout));
     geometries.push_back(LevelGeometry(package, level));

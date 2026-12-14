@@ -1,5 +1,6 @@
 #include "DistributedRecords.H"
 #include "EbTransport.H"
+#include "EbWallResponse.H"
 #include "TestCheck.H"
 
 #include <AMReX_BoxIterator.H>
@@ -156,6 +157,43 @@ std::uint64_t HashRoute(Transfer const& path) {
   append(path.route.reflections);
   append(path.route.departure.volume);
   return value;
+}
+
+void CheckWallResponse() {
+  using namespace lbm3d::preprocess::wall_response;
+  CellIndex const root{4, 5, 6};
+  // Incident +x directions have dependent mass and normal constraints.
+  // A unit y or z residual is shared by the opposite diagonal pair.
+  std::map<int, double> const volumes{
+      {1, 1.}, {7, 1.}, {9, 1.}, {11, 1.}, {13, 1.}};
+  auto const row = Project(root, {1., 0., 0.}, volumes);
+  LBM_TEST_CHECK(row.columns.size() == 5);
+  for (auto const& col : row.columns) {
+    LBM_TEST_CHECK(std::abs(col.projection[0]) < 1.e-13);
+    LBM_TEST_CHECK(std::abs(col.projection[1] + 0.5 * cy[col.q]) < 1.e-13);
+    LBM_TEST_CHECK(std::abs(col.projection[2] + 0.5 * cz[col.q]) < 1.e-13);
+  }
+  auto rejects = [&](auto run) {
+    try {
+      run();
+    } catch (std::runtime_error const& error) {
+      return std::string(error.what()).find("(4,5,6)") != std::string::npos;
+    }
+    return false;
+  };
+  LBM_TEST_CHECK(rejects([&] { Project(root, {0., 1., 0.}, volumes); }));
+  LBM_TEST_CHECK(rejects([&] { Invert(root, {1., 2., 2., 4.}, 2); }));
+  LBM_TEST_CHECK(rejects([&] { Invert(root, {1., 0., 0., 1.e-10}, 2); }));
+  auto const inverse = Invert(root, {0., 2., 1., 0.}, 2);
+  LBM_TEST_CHECK(inverse[1] == 1. && inverse[2] == 0.5);
+  // A return to the same facet still has a nonidentity response.
+  Group group;
+  group.normals[root] = {1., 0., 0.};
+  group.volumes[root] = volumes;
+  group.pairs[{{root, 7}, {root, 9}}] = 0.25;
+  auto const coupled = group.Build(root);
+  LBM_TEST_CHECK(coupled.inverse.size() == 9);
+  LBM_TEST_CHECK(std::abs(coupled.inverse[4] - 4. / 3.) < 1.e-13);
 }
 
 void CheckRejection() {
@@ -421,6 +459,7 @@ int main(int argc, char** argv) {
     params.query("block", block);
     params.query("wall", wall);
     CheckRejection();
+    CheckWallResponse();
     Run(shape, subdivisions, block, wall);
     amrex::EB2::IndexSpace::pop();
   } catch (std::exception const& error) {

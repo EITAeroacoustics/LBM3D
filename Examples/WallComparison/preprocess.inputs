@@ -1,0 +1,14 @@
+case.type = uniform
+package.directory = channel
+domain.lower_corner = 0 0 0
+domain.upper_corner = 16 16 16
+grid.cell_counts = 16 16 16
+grid.max_block_size_cells = 8
+initial.density = 1
+initial.velocity = 0.02 0 0
+boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = no_slip_wall
+boundary.z_max.type = slip_wall

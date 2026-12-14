@@ -97,11 +97,12 @@ void HaloExchange::CopySegments(
   }
 
   if (serial) {
+    // Overlapping tags must execute in order. Launch them on the same
+    // stream and wait once at the end of Finish, after both copy paths.
     for (std::size_t t = 0; t < segments.size(); ++t) {
       lbm3d::detail::LaunchHaloSegment(
           segments[t].box.numPts(), segments[t].offset, device_tags.data() + t,
           buffer, operation);
-      Gpu::streamSynchronize();
     }
   } else {
     lbm3d::detail::LaunchGroupedHaloExchange(
@@ -164,22 +165,20 @@ void HaloExchange::Begin(bool reverse) {
                  false);
   }
 
-  // Pack and stage on stream zero. The caller can queue interior collision
-  // on other streams before Finish waits for this transfer and posts sends.
+  // Same-stream ordering keeps the copy after packing. Finish waits for
+  // the host buffer before posting MPI sends.
   if (!outgoing_segments.empty()) {
-    {
-      profile::HostTimer const timer(&profile::Metrics::sync_s);
-      Gpu::streamSynchronize();
-    }
-    {
-      profile::StreamTimer const timer(&profile::Metrics::d2h_ms);
-      Gpu::copyAsync(Gpu::deviceToHost, outgoing_buffer.begin(),
-                     outgoing_buffer.end(), outgoing_host_buffer.begin());
-    }
+    profile::StreamTimer const timer(&profile::Metrics::d2h_ms);
+    Gpu::copyAsync(Gpu::deviceToHost, outgoing_buffer.begin(),
+                   outgoing_buffer.end(), outgoing_host_buffer.begin());
   }
 }
 
-void HaloExchange::Finish(int interior_stream_count) {
+void HaloExchange::Finish() {
+  Finish(detail::AAStreamLayout::Plan(Gpu::numGpuStreams(), false));
+}
+
+void HaloExchange::Finish(detail::AAStreamLayout streams) {
   BL_PROFILE("LBM.HaloExchange::Finish");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_active,
                                    "HaloExchange::Begin must precede Finish.");
@@ -225,9 +224,10 @@ void HaloExchange::Finish(int interior_stream_count) {
     }
   }
 
-  int const receive_stream = Gpu::numGpuStreams() > interior_stream_count + 1
-                                 ? interior_stream_count + 1
-                                 : 0;
+  // Reverse targets are unique by CheckReverseTargets. If forward writes
+  // overlap, stream zero preserves local-before-unpack ordering.
+  bool const independent = reverse || m_plan.forward_targets_disjoint;
+  int const receive_stream = independent ? streams.receive : 0;
   Gpu::Device::setStreamIndex(receive_stream);
   if (!incoming_segments.empty()) {
     {
@@ -238,10 +238,10 @@ void HaloExchange::Finish(int interior_stream_count) {
   }
   Gpu::Device::resetStreamIndex();
 
-  // AA local copies can read cells that the interior collision writes.
-  // Wait for the streams used by interior collision before local copies.
-  for (int stream = 1; stream <= interior_stream_count; ++stream) {
-    Gpu::Device::setStreamIndex(stream);
+  // Both operations need completed collisions. Odd scatter also needs all
+  // old valid slots to have been read before either operation writes them.
+  for (int stream = 0; stream < streams.interior_count; ++stream) {
+    Gpu::Device::setStreamIndex(streams.Interior(stream));
     {
       profile::HostTimer const timer(&profile::Metrics::sync_s);
       Gpu::streamSynchronize();
@@ -257,13 +257,8 @@ void HaloExchange::Finish(int interior_stream_count) {
                  reverse ? false : m_plan.serial_local);
   }
 
-  {
-    profile::HostTimer const timer(&profile::Metrics::sync_s);
-    Gpu::streamSynchronizeAll();
-  }
-  // Forward FillBoundary tags do not establish that local and remote ghost
-  // targets are disjoint. Reverse targets are checked in CheckReverseTargets,
-  // but both phases use the same ordered completion path.
+  // Unpack follows H2D on its own stream. Local copies read valid slots
+  // and write ghosts (vice versa on reverse), so only write overlap matters.
   Gpu::Device::setStreamIndex(receive_stream);
   {
     profile::StreamTimer const timer(&profile::Metrics::unpack_ms,

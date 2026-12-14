@@ -12,6 +12,7 @@
 #include <AMReX_MFIter.H>
 
 #include <D3Q19.H>
+#include <array>
 
 using namespace amrex;
 
@@ -19,21 +20,32 @@ namespace lbm3d {
 
 namespace {
 
-template <bool Even, bool Forced, bool Sponge>
+template <bool Even, bool Forced, bool Sponge, typename Relaxation>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
-            Real tau, Real const* weights, int const* cx, int const* cy,
-            int const* cz, amrex::GpuArray<int, d3q19::ndir> const& opposite,
+            Relaxation relaxation,
             amrex::GpuArray<Real, 3> const& force_impulse,
             EquilibriumSponge const& sponge, Real strength) noexcept {
   if constexpr (Sponge) {
     if (strength == 0.0) {
       // Match the regular collision arithmetic on zero-valued patches.
-      AdvanceCell<Even, Forced, false>(state, i, j, k, tau, weights, cx, cy, cz,
-                                       opposite, force_impulse, sponge, 0.0);
+      AdvanceCell<Even, Forced, false>(state, i, j, k, relaxation,
+                                       force_impulse, sponge, 0.0);
       return;
     }
   }
+  // Local constexpr copies expose the fixed stencil to the device compiler.
+  // The unrolled loops then need no runtime direction products or table loads.
+  constexpr auto cx = d3q19::cx;
+  constexpr auto cy = d3q19::cy;
+  constexpr auto cz = d3q19::cz;
+  constexpr auto opposite = d3q19::opposite;
+  constexpr auto weights = [] {
+    std::array<Real, d3q19::ndir> result{};
+    for (int q = 0; q < d3q19::ndir; ++q)
+      result[q] = Real(d3q19::weight_numerators[q]) / d3q19::weight_denominator;
+    return result;
+  }();
   Real incoming[d3q19::ndir];
   for (int q = 0; q < d3q19::ndir; ++q) {
     if constexpr (Even) {
@@ -48,8 +60,8 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
 
   CellCollision<Forced, Sponge> const collision(
-      incoming, cx, cy, cz, MolecularRelaxation{tau}, force_impulse, sponge,
-      strength);
+      incoming, cx.data(), cy.data(), cz.data(), relaxation, force_impulse,
+      sponge, strength);
   // All 19 reads finish before any write. Even reversal permutes local slots;
   // odd target A[q, x+c_q] was read by this cell as incoming[opposite[q]].
   // Each cell therefore writes exactly its own read-address set.
@@ -68,28 +80,23 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   }
 }
 
-template <bool Even, bool Forced>
-void LaunchAAImpl(DistributionFab& distribution, Real tau, Real const* weights,
-                  int const* cx, int const* cy, int const* cz,
-                  amrex::GpuArray<int, d3q19::ndir> const& opposite,
-                  amrex::GpuArray<Real, 3> const& force_impulse,
-                  EquilibriumSponge const& sponge) {
-  for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
-    Box const& bx = mfi.validbox();
-    auto const state = distribution[mfi].array();
-    ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      AdvanceCell<Even, Forced, false>(state, i, j, k, tau, weights, cx, cy, cz,
-                                       opposite, force_impulse, sponge, 0.0);
-    });
-  }
+template <bool Even, bool Forced, typename Relaxation>
+void LaunchRegularBox(amrex::Array4<Population> const& state, Box const& bx,
+                      Relaxation relaxation,
+                      amrex::GpuArray<Real, 3> const& force_impulse,
+                      EquilibriumSponge const& sponge) {
+  // Use the same thread block size as the batched collision kernel.
+  ParallelFor<detail::aa_group_size>(
+      bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+        AdvanceCell<Even, Forced, false>(state, i, j, k, relaxation,
+                                         force_impulse, sponge, 0.0);
+      });
 }
 
-template <bool Even, bool Forced, bool Sponge>
+template <bool Even, bool Forced, bool Sponge, typename Relaxation>
 void LaunchAABatchedImpl(DistributionFab& distribution,
                          detail::AACellGroup const* groups,
-                         amrex::Long group_count, Real tau, Real const* weights,
-                         int const* cx, int const* cy, int const* cz,
-                         amrex::GpuArray<int, d3q19::ndir> const& opposite,
+                         amrex::Long group_count, Relaxation relaxation,
                          amrex::GpuArray<Real, 3> const& force_impulse,
                          EquilibriumSponge const& sponge,
                          MultiFab const* sponge_strength) {
@@ -113,9 +120,9 @@ void LaunchAABatchedImpl(DistributionFab& distribution,
           int const j = group.lo_y + plane % group.ny;
           int const k = group.lo_z + plane / group.ny;
           Real const strength = strengths[group.strength_box](i, j, k, 0);
-          AdvanceCell<Even, Forced, true>(states[group.local_box], i, j, k, tau,
-                                          weights, cx, cy, cz, opposite,
-                                          force_impulse, sponge, strength);
+          AdvanceCell<Even, Forced, true>(states[group.local_box], i, j, k,
+                                          relaxation, force_impulse, sponge,
+                                          strength);
         });
   } else {
     ParallelFor<detail::aa_group_size>(
@@ -132,33 +139,35 @@ void LaunchAABatchedImpl(DistributionFab& distribution,
           int const j = group.lo_y + plane % group.ny;
           int const k = group.lo_z + plane / group.ny;
           AdvanceCell<Even, Forced, false>(states[group.local_box], i, j, k,
-                                           tau, weights, cx, cy, cz, opposite,
-                                           force_impulse, sponge, 0.0);
+                                           relaxation, force_impulse, sponge,
+                                           0.0);
         });
   }
 }
 
-template <bool Even, bool Forced>
-void LaunchAA(DistributionFab& distribution, Real tau, Real const* weights,
-              int const* cx, int const* cy, int const* cz,
-              amrex::GpuArray<int, d3q19::ndir> const& opposite,
+template <bool Even, bool Forced, typename Relaxation>
+void LaunchAA(DistributionFab& distribution, Relaxation relaxation,
               amrex::GpuArray<Real, 3> const& force_impulse,
               EquilibriumSponge const& sponge, MultiFab const* sponge_strength,
-              bool batched, detail::AACellGroup const* regular_groups,
-              amrex::Long regular_count,
-              detail::AACellGroup const* sponge_groups,
-              amrex::Long sponge_count) {
-  if (batched) {
-    LaunchAABatchedImpl<Even, Forced, false>(
-        distribution, regular_groups, regular_count, tau, weights, cx, cy, cz,
-        opposite, force_impulse, sponge, nullptr);
-    LaunchAABatchedImpl<Even, Forced, true>(
-        distribution, sponge_groups, sponge_count, tau, weights, cx, cy, cz,
-        opposite, force_impulse, sponge, sponge_strength);
-  } else {
-    LaunchAAImpl<Even, Forced>(distribution, tau, weights, cx, cy, cz, opposite,
-                               force_impulse, sponge);
+              detail::AAWorkBatch const* batch) {
+  if (!batch) {
+    for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+      LaunchRegularBox<Even, Forced>(distribution[mfi].array(), mfi.validbox(),
+                                     relaxation, force_impulse, sponge);
+    }
+    return;
   }
+  for (auto const& region : batch->regular_boxes) {
+    LaunchRegularBox<Even, Forced>(distribution.array(region.global_box),
+                                   region.cells, relaxation, force_impulse,
+                                   sponge);
+  }
+  LaunchAABatchedImpl<Even, Forced, false>(distribution, batch->regular.data(),
+                                           batch->regular.size(), relaxation,
+                                           force_impulse, sponge, nullptr);
+  LaunchAABatchedImpl<Even, Forced, true>(
+      distribution, batch->absorbed.data(), batch->absorbed.size(), relaxation,
+      force_impulse, sponge, sponge_strength);
 }
 
 } // namespace
@@ -181,71 +190,51 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     }
   }
   Real const tau = m_tau;
-  auto const* wi_d = m_weights_device.data();
-  auto const* cx_d = m_cx_device.data();
-  auto const* cy_d = m_cy_device.data();
-  auto const* cz_d = m_cz_device.data();
-  auto const opposite = m_opposite;
   auto const force_impulse = m_force_impulse;
   auto const sponge = m_equilibrium_sponge;
   auto const* sponge_strength = m_sponge_strength.get();
-  auto launch_collision =
-      [&](bool batched, detail::AACellGroup const* regular_groups,
-          amrex::Long regular_count, detail::AACellGroup const* sponge_groups,
-          amrex::Long sponge_count) {
-        if (old_step_even && m_has_body_force) {
-          LaunchAA<true, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                               force_impulse, sponge, sponge_strength, batched,
-                               regular_groups, regular_count, sponge_groups,
-                               sponge_count);
-        } else if (old_step_even) {
-          LaunchAA<true, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                                force_impulse, sponge, sponge_strength, batched,
-                                regular_groups, regular_count, sponge_groups,
-                                sponge_count);
-        } else if (m_has_body_force) {
-          LaunchAA<false, true>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                                force_impulse, sponge, sponge_strength, batched,
-                                regular_groups, regular_count, sponge_groups,
-                                sponge_count);
-        } else {
-          LaunchAA<false, false>(f, tau, wi_d, cx_d, cy_d, cz_d, opposite,
-                                 force_impulse, sponge, sponge_strength,
-                                 batched, regular_groups, regular_count,
-                                 sponge_groups, sponge_count);
-        }
-      };
-  if (!correction && Gpu::numGpuStreams() >= 2 &&
-      m_halo_exchange->HasRemoteExchange()) {
-    int const interior_stream_count =
-        Gpu::numGpuStreams() > 2 ? Gpu::numGpuStreams() - 2 : 1;
+  auto launch_collision = [&](detail::AAWorkBatch const* batch) {
+    DispatchRelaxation(tau, m_smagorinsky_cs, [&](auto relaxation) {
+      if (old_step_even && m_has_body_force) {
+        LaunchAA<true, true>(f, relaxation, force_impulse, sponge,
+                             sponge_strength, batch);
+      } else if (old_step_even) {
+        LaunchAA<true, false>(f, relaxation, force_impulse, sponge,
+                              sponge_strength, batch);
+      } else if (m_has_body_force) {
+        LaunchAA<false, true>(f, relaxation, force_impulse, sponge,
+                              sponge_strength, batch);
+      } else {
+        LaunchAA<false, false>(f, relaxation, force_impulse, sponge,
+                               sponge_strength, batch);
+      }
+    });
+  };
+  auto const streams = detail::AAStreamLayout::Plan(
+      Gpu::numGpuStreams(),
+      !correction && m_halo_exchange->HasRemoteExchange());
+  if (streams.interior_count > 0) {
     if (!m_aa_plan->region_groups_built) {
-      BuildAARegionGroups(interior_stream_count);
+      BuildAARegionGroups(streams.interior_count);
     }
-    auto collide_region = [&](auto const& regular, auto const& absorbed) {
-      launch_collision(true, regular.data(), regular.size(), absorbed.data(),
-                       absorbed.size());
-    };
     int const parity = old_step_even ? 0 : 1;
     Gpu::Device::resetStreamIndex();
     {
       profile::StreamTimer const timer(&profile::Metrics::remote_collision_ms);
-      collide_region(m_aa_plan->remote_groups[parity],
-                     m_aa_plan->remote_sponge_groups[parity]);
+      launch_collision(&m_aa_plan->remote[parity]);
     }
     if (old_step_even) {
       m_halo_exchange->BeginFill();
     } else {
       m_halo_exchange->BeginScatterAA();
     }
-    for (int stream = 0; stream < interior_stream_count; ++stream) {
-      Gpu::Device::setStreamIndex(1 + stream);
+    for (int stream = 0; stream < streams.interior_count; ++stream) {
+      Gpu::Device::setStreamIndex(streams.Interior(stream));
       profile::StreamTimer const timer(&profile::Metrics::interior_stream_ms);
-      collide_region(m_aa_plan->after_groups[parity][stream],
-                     m_aa_plan->after_sponge_groups[parity][stream]);
+      launch_collision(&m_aa_plan->interior[parity][stream]);
     }
     Gpu::Device::resetStreamIndex();
-    m_halo_exchange->Finish(interior_stream_count);
+    m_halo_exchange->Finish(streams);
     ApplyNonperiodicBoundaries(old_step_even);
     return;
   }
@@ -257,9 +246,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     profile::HostTimer const timer(&profile::Metrics::fallback_launch_s);
     profile::StreamTimer const batched_timer(&profile::Metrics::batched_ms,
                                              batched);
-    launch_collision(
-        batched, m_aa_plan->all_cells.data(), m_aa_plan->all_cells.size(),
-        m_aa_plan->all_sponge_cells.data(), m_aa_plan->all_sponge_cells.size());
+    launch_collision(batched ? &m_aa_plan->all_cells : nullptr);
   }
 
   if (correction && old_step_even) {
@@ -270,7 +257,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   } else {
     m_halo_exchange->BeginScatterAA();
   }
-  m_halo_exchange->Finish();
+  m_halo_exchange->Finish(streams);
   if (correction && !old_step_even) {
     correction->Apply(f, false);
   }

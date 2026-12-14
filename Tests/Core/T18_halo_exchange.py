@@ -61,10 +61,20 @@ def main() -> None:
         "runs": {},
     }
     report_path = args.run_root / "result.json"
-    for ranks, gpu_map in GPU_MAPS.items():
-        run_dir = args.run_root / f"{ranks}rank"
+    cases = [(ranks, "regular", None) for ranks in GPU_MAPS]
+    cases.extend((4, "irregular", streams) for streams in (1, 2, 5))
+    cases.append((3, "wide", None))
+    # Keep one rank empty. With two ranks the other has only local exchanges.
+    cases.extend((ranks, "idle", None) for ranks in (2, 4))
+    for ranks, layout, streams in cases:
+        gpu_map = GPU_MAPS[ranks]
+        key = str(ranks) if layout == "regular" else f"{ranks}-{layout}"
+        command = [str(binary), "amrex.the_arena_init_size=0", f"test.layout={layout}"]
+        if streams is not None:
+            command.append(f"amrex.max_gpu_streams={streams}")
+            key += f"-s{streams}"
+        run_dir = args.run_root / (f"{ranks}rank" if layout == "regular" else key)
         run_dir.mkdir()
-        command = [str(binary), "amrex.the_arena_init_size=0"]
         if ranks > 1:
             command = [
                 args.mpirun,
@@ -100,8 +110,10 @@ def main() -> None:
         forward = FORWARD.search(log)
         reverse = REVERSE.search(log)
         dependencies = DEPENDENCIES.search(log)
+        active = ranks - 1 if layout == "idle" else ranks
         passed = (
             result.returncode == 0
+            and f"HALO_LAYOUT layout={layout} active={active} " in log
             and volume is not None
             and required is not None
             and forward is not None
@@ -115,14 +127,21 @@ def main() -> None:
             and int(forward[1]) == int(reverse[1]) == ranks
             and int(forward[2]) > 0
             and int(forward[3]) > 0
-            and (ranks == 1 or int(forward[4]) > 0 and int(forward[5]) > 0)
+            and (
+                int(forward[4]) == int(forward[5]) == 0
+                if active == 1
+                else int(forward[4]) > 0 and int(forward[5]) > 0
+            )
             and int(forward[6]) == int(reverse[4]) == 0
             and int(reverse[2]) == int(reverse[3])
             and int(dependencies[1]) == ranks
             and int(dependencies[2]) == 0
             and FINALIZED.search(log) is not None
         )
-        report["runs"][str(ranks)] = {
+        report["runs"][key] = {
+            "ranks": ranks,
+            "layout": layout,
+            "streams": streams,
             "passed": passed,
             "exit_code": result.returncode,
             "volume": volume.groups() if volume else None,
@@ -134,12 +153,12 @@ def main() -> None:
             "log_sha256": sha256(log_path),
         }
         report_path.write_text(json.dumps(report, indent=2) + "\n")
-        print(f"{ranks} rank: {'passed' if passed else 'failed'}", flush=True)
+        print(f"{key} rank: {'passed' if passed else 'failed'}", flush=True)
         if not passed:
             break
     report["status"] = (
         "passed"
-        if len(report["runs"]) == 4
+        if len(report["runs"]) == len(cases)
         and all(run["passed"] for run in report["runs"].values())
         else "failed"
     )

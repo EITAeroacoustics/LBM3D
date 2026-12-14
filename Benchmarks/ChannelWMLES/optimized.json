@@ -1,0 +1,567 @@
+{
+  "binary_sha256": {
+    "old/lbm3d": "7fad5dd5b2c4ea560c3b2c0524e52a201c9bc1a3b1b560fbb7204ef734ac3da8",
+    "new/lbm3d": "9bc2e38adcfec6006ea787be01c2c7c8c0db2a9ed0391c14f7b664256abab903",
+    "opt/lbm3d": "520fb44099fe24fa21041e0cf8628041cf19a6100d6871d6960d40650f33a344",
+    "ft/lbm3d": "c03863e6a01e5d8e386ccbf8aa0fd7897ccbe75cef7b002b19cd93240612abb9",
+    "fp/lbm3d": "37c8088c8cbee47612c2cd56da1f9ddd22cb0021d4994cdca62b3c0ecc53fb17",
+    "fp/lbm3d_channel_wmles": "c02264e2777ff1a7b346fef993ee8ad382f93feda35c992e78802bdc6ab2024f",
+    "cpu/lbm3d_preprocess": "32c161e88e436e59c3631d128cb5629f1472ffbbd405b4cbca4db17f2e7dd2a3"
+  },
+  "warmup_steps": 10,
+  "timed_steps": 50,
+  "repeats": 3,
+  "gpu_maps": {
+    "1": [
+      0
+    ],
+    "2": [
+      0,
+      2
+    ],
+    "4": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "channel_ms_per_step": {
+    "1": {
+      "old": [
+        0.83547032,
+        0.95285294,
+        0.9436483
+      ],
+      "new": [
+        0.67678184,
+        0.75776686,
+        0.75574252
+      ],
+      "opt": [
+        0.5222451,
+        0.5234599,
+        0.5181551400000001
+      ],
+      "ft": [
+        0.5061761800000001,
+        0.50391036,
+        0.50004068
+      ]
+    },
+    "2": {
+      "old": [
+        0.78134666,
+        0.79603734,
+        0.7480311199999999
+      ],
+      "new": [
+        0.84641052,
+        0.67779362,
+        0.63037558
+      ],
+      "opt": [
+        0.56184332,
+        0.52415872,
+        0.54750496
+      ],
+      "ft": [
+        0.55508174,
+        0.53841212,
+        0.5380896199999999
+      ]
+    },
+    "4": {
+      "old": [
+        0.55655468,
+        0.59079824,
+        0.5455840200000001
+      ],
+      "new": [
+        0.49792490000000006,
+        0.48792630000000003,
+        0.48926646
+      ],
+      "opt": [
+        0.42094808,
+        0.420043,
+        0.44842328
+      ],
+      "ft": [
+        0.41155702,
+        0.44636502,
+        0.43412752
+      ]
+    }
+  },
+  "aa_sha256": {
+    "1": "de93449e507a1b6abf667c222a4b21bef3385fe1b5b7593c4cae3134a46e5f34",
+    "2": "a77f48dfb27e4286b5f013c62d03045c4bf113a9a7192c7532525ddf35646e22",
+    "3": "b042bc4682b82fca13f76e754daa72baf41a26bc15231afc02b6ea61c7b9330e",
+    "4": "c8507f756747f0aba09d5c019b2122829b9b97ad3966a97e132ce40954ffa850"
+  },
+  "square_duct": {
+    "128": {
+      "strong": {
+        "strong_y_factor": 4,
+        "max_grid_size": 64,
+        "max_grid_size_xz": 64,
+        "summary": {
+          "1": {
+            "median_sec_per_step": 0.00302694806,
+            "efficiency": 1.0
+          },
+          "2": {
+            "median_sec_per_step": 0.00180850982,
+            "efficiency": 0.8368624893615452
+          },
+          "4": {
+            "median_sec_per_step": 0.0008799159,
+            "efficiency": 0.8600106157872588
+          }
+        },
+        "runs": [
+          {
+            "gpus": 1,
+            "repeat": 1,
+            "sec_per_step": 0.00326477226
+          },
+          {
+            "gpus": 2,
+            "repeat": 1,
+            "sec_per_step": 0.00195640114
+          },
+          {
+            "gpus": 4,
+            "repeat": 1,
+            "sec_per_step": 0.00093046228
+          },
+          {
+            "gpus": 4,
+            "repeat": 2,
+            "sec_per_step": 0.0008799159
+          },
+          {
+            "gpus": 2,
+            "repeat": 2,
+            "sec_per_step": 0.00180850982
+          },
+          {
+            "gpus": 1,
+            "repeat": 2,
+            "sec_per_step": 0.00302694806
+          },
+          {
+            "gpus": 1,
+            "repeat": 3,
+            "sec_per_step": 0.00302572864
+          },
+          {
+            "gpus": 2,
+            "repeat": 3,
+            "sec_per_step": 0.00156345494
+          },
+          {
+            "gpus": 4,
+            "repeat": 3,
+            "sec_per_step": 0.00086224454
+          }
+        ]
+      },
+      "weak": {
+        "strong_y_factor": null,
+        "max_grid_size": 64,
+        "max_grid_size_xz": 64,
+        "summary": {
+          "1": {
+            "median_sec_per_step": 0.00079241316,
+            "efficiency": 1.0
+          },
+          "2": {
+            "median_sec_per_step": 0.00094780156,
+            "efficiency": 0.8360538676471475
+          },
+          "4": {
+            "median_sec_per_step": 0.00084727572,
+            "efficiency": 0.9352482802174479
+          }
+        },
+        "runs": [
+          {
+            "gpus": 1,
+            "repeat": 1,
+            "sec_per_step": 0.00079042726
+          },
+          {
+            "gpus": 2,
+            "repeat": 1,
+            "sec_per_step": 0.00081989994
+          },
+          {
+            "gpus": 4,
+            "repeat": 1,
+            "sec_per_step": 0.00084727572
+          },
+          {
+            "gpus": 4,
+            "repeat": 2,
+            "sec_per_step": 0.00085836672
+          },
+          {
+            "gpus": 2,
+            "repeat": 2,
+            "sec_per_step": 0.00094780156
+          },
+          {
+            "gpus": 1,
+            "repeat": 2,
+            "sec_per_step": 0.00079241316
+          },
+          {
+            "gpus": 1,
+            "repeat": 3,
+            "sec_per_step": 0.00079481152
+          },
+          {
+            "gpus": 2,
+            "repeat": 3,
+            "sec_per_step": 0.00095458636
+          },
+          {
+            "gpus": 4,
+            "repeat": 3,
+            "sec_per_step": 0.00084450038
+          }
+        ]
+      }
+    },
+    "256": {
+      "strong": {
+        "strong_y_factor": 4,
+        "max_grid_size": 64,
+        "max_grid_size_xz": 64,
+        "summary": {
+          "1": {
+            "median_sec_per_step": 0.02240805536,
+            "efficiency": 1.0
+          },
+          "2": {
+            "median_sec_per_step": 0.0149240914,
+            "efficiency": 0.750734324771021
+          },
+          "4": {
+            "median_sec_per_step": 0.00629170948,
+            "efficiency": 0.890380246864164
+          }
+        },
+        "runs": [
+          {
+            "gpus": 1,
+            "repeat": 1,
+            "sec_per_step": 0.02240805536
+          },
+          {
+            "gpus": 2,
+            "repeat": 1,
+            "sec_per_step": 0.0149240914
+          },
+          {
+            "gpus": 4,
+            "repeat": 1,
+            "sec_per_step": 0.00646528412
+          },
+          {
+            "gpus": 4,
+            "repeat": 2,
+            "sec_per_step": 0.00573894036
+          },
+          {
+            "gpus": 2,
+            "repeat": 2,
+            "sec_per_step": 0.01634120764
+          },
+          {
+            "gpus": 1,
+            "repeat": 2,
+            "sec_per_step": 0.02239298994
+          },
+          {
+            "gpus": 1,
+            "repeat": 3,
+            "sec_per_step": 0.02485043476
+          },
+          {
+            "gpus": 2,
+            "repeat": 3,
+            "sec_per_step": 0.01226650484
+          },
+          {
+            "gpus": 4,
+            "repeat": 3,
+            "sec_per_step": 0.00629170948
+          }
+        ]
+      },
+      "weak": {
+        "strong_y_factor": null,
+        "max_grid_size": 64,
+        "max_grid_size_xz": 64,
+        "summary": {
+          "1": {
+            "median_sec_per_step": 0.00562871898,
+            "efficiency": 1.0
+          },
+          "2": {
+            "median_sec_per_step": 0.00574307336,
+            "efficiency": 0.9800882954418677
+          },
+          "4": {
+            "median_sec_per_step": 0.00577051292,
+            "efficiency": 0.9754278446360363
+          }
+        },
+        "runs": [
+          {
+            "gpus": 1,
+            "repeat": 1,
+            "sec_per_step": 0.00562871898
+          },
+          {
+            "gpus": 2,
+            "repeat": 1,
+            "sec_per_step": 0.00573714808
+          },
+          {
+            "gpus": 4,
+            "repeat": 1,
+            "sec_per_step": 0.00577051292
+          },
+          {
+            "gpus": 4,
+            "repeat": 2,
+            "sec_per_step": 0.00574173682
+          },
+          {
+            "gpus": 2,
+            "repeat": 2,
+            "sec_per_step": 0.00664832876
+          },
+          {
+            "gpus": 1,
+            "repeat": 2,
+            "sec_per_step": 0.00561634716
+          },
+          {
+            "gpus": 1,
+            "repeat": 3,
+            "sec_per_step": 0.00563435068
+          },
+          {
+            "gpus": 2,
+            "repeat": 3,
+            "sec_per_step": 0.00574307336
+          },
+          {
+            "gpus": 4,
+            "repeat": 3,
+            "sec_per_step": 0.00639353948
+          }
+        ]
+      }
+    },
+    "512": {
+      "strong": {
+        "strong_y_factor": 2,
+        "max_grid_size": 64,
+        "max_grid_size_xz": 512,
+        "summary": {
+          "1": {
+            "median_sec_per_step": 0.07290798236,
+            "efficiency": 1.0
+          },
+          "2": {
+            "median_sec_per_step": 0.037432649,
+            "efficiency": 0.9738555019175907
+          },
+          "4": {
+            "median_sec_per_step": 0.01845780744,
+            "efficiency": 0.9874951642685464
+          }
+        },
+        "runs": [
+          {
+            "gpus": 1,
+            "repeat": 1,
+            "sec_per_step": 0.07289234384
+          },
+          {
+            "gpus": 2,
+            "repeat": 1,
+            "sec_per_step": 0.037375499
+          },
+          {
+            "gpus": 4,
+            "repeat": 1,
+            "sec_per_step": 0.01845780744
+          },
+          {
+            "gpus": 4,
+            "repeat": 2,
+            "sec_per_step": 0.01845590306
+          },
+          {
+            "gpus": 2,
+            "repeat": 2,
+            "sec_per_step": 0.03754829344
+          },
+          {
+            "gpus": 1,
+            "repeat": 2,
+            "sec_per_step": 0.07303097914
+          },
+          {
+            "gpus": 1,
+            "repeat": 3,
+            "sec_per_step": 0.07290798236
+          },
+          {
+            "gpus": 2,
+            "repeat": 3,
+            "sec_per_step": 0.037432649
+          },
+          {
+            "gpus": 4,
+            "repeat": 3,
+            "sec_per_step": 0.0184621394
+          }
+        ]
+      },
+      "weak": {
+        "strong_y_factor": null,
+        "max_grid_size": 64,
+        "max_grid_size_xz": 64,
+        "summary": {
+          "1": {
+            "median_sec_per_step": 0.0431519297,
+            "efficiency": 1.0
+          },
+          "2": {
+            "median_sec_per_step": 0.04637777686,
+            "efficiency": 0.9304441183168866
+          },
+          "4": {
+            "median_sec_per_step": 0.04593271484,
+            "efficiency": 0.9394595954171996
+          }
+        },
+        "runs": [
+          {
+            "gpus": 1,
+            "repeat": 1,
+            "sec_per_step": 0.0431519297
+          },
+          {
+            "gpus": 2,
+            "repeat": 1,
+            "sec_per_step": 0.04637777686
+          },
+          {
+            "gpus": 4,
+            "repeat": 1,
+            "sec_per_step": 0.04598699754
+          },
+          {
+            "gpus": 4,
+            "repeat": 2,
+            "sec_per_step": 0.04516007282
+          },
+          {
+            "gpus": 2,
+            "repeat": 2,
+            "sec_per_step": 0.04607852606
+          },
+          {
+            "gpus": 1,
+            "repeat": 2,
+            "sec_per_step": 0.04315623772
+          },
+          {
+            "gpus": 1,
+            "repeat": 3,
+            "sec_per_step": 0.0431384939
+          },
+          {
+            "gpus": 2,
+            "repeat": 3,
+            "sec_per_step": 0.04648831254
+          },
+          {
+            "gpus": 4,
+            "repeat": 3,
+            "sec_per_step": 0.04593271484
+          }
+        ]
+      }
+    }
+  },
+  "profile_4gpu": [
+    {
+      "rank": 0.0,
+      "boxes": 2.0,
+      "cells": 393216.0,
+      "send_bytes": 12211200.0,
+      "recv_bytes": 12211200.0,
+      "level_s": 0.02241128400000103,
+      "wait_recv_s": 0.004427407999999744,
+      "wait_send_s": 0.0005723089999989384,
+      "peak_rss_kib": 783016.0,
+      "peak_fab_bytes": 45885120.0
+    },
+    {
+      "rank": 1.0,
+      "boxes": 1.0,
+      "cells": 262144.0,
+      "send_bytes": 16230400.0,
+      "recv_bytes": 16230400.0,
+      "level_s": 0.0224179499999968,
+      "wait_recv_s": 0.005246935000001951,
+      "wait_send_s": 7.360199999961736e-05,
+      "peak_rss_kib": 763228.0,
+      "peak_fab_bytes": 30369376.0
+    },
+    {
+      "rank": 2.0,
+      "boxes": 1.0,
+      "cells": 262144.0,
+      "send_bytes": 16230400.0,
+      "recv_bytes": 16230400.0,
+      "level_s": 0.02236848900000044,
+      "wait_recv_s": 0.00759365099999898,
+      "wait_send_s": 0.0001530130000007013,
+      "peak_rss_kib": 763224.0,
+      "peak_fab_bytes": 30369376.0
+    },
+    {
+      "rank": 3.0,
+      "boxes": 2.0,
+      "cells": 262144.0,
+      "send_bytes": 20300800.0,
+      "recv_bytes": 20300800.0,
+      "level_s": 0.02245041700000017,
+      "wait_recv_s": 0.006787006999999345,
+      "wait_send_s": 2.688300000008859e-05,
+      "peak_rss_kib": 757928.0,
+      "peak_fab_bytes": 31031488.0
+    }
+  ],
+  "channel_cells": [
+    192,
+    64,
+    96
+  ],
+  "sample_layer": 5,
+  "smagorinsky_cs": 0.1,
+  "square_duct_shared_gpu_detected": [
+    256
+  ]
+}

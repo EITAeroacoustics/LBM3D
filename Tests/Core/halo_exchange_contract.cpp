@@ -8,11 +8,34 @@
 #include <AMReX_GpuContainers.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParReduce.H>
+#include <AMReX_ParmParse.H>
+
+#include <string>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 #include <AMReX_Vector.H>
 
 namespace {
+
+using lbm3d::detail::AAStreamLayout;
+
+constexpr bool ValidStreamLayouts() {
+  for (int available = 1; available <= 16; ++available) {
+    for (bool split : {false, true}) {
+      auto const plan = AAStreamLayout::Plan(available, split);
+      if ((plan.interior_count > 0) != (split && available > 1) ||
+          plan.receive < 0 || plan.receive >= available ||
+          (plan.receive > 0) != (available > plan.interior_count + 1))
+        return false;
+      for (int i = 0; i < plan.interior_count; ++i)
+        if (plan.Interior(i) <= 0 || plan.Interior(i) >= available ||
+            plan.Interior(i) == plan.receive)
+          return false;
+    }
+  }
+  return true;
+}
+static_assert(ValidStreamLayouts());
 
 constexpr int domain_cells = 16;
 constexpr int box_cells = 8;
@@ -55,10 +78,26 @@ int main(int argc, char* argv[]) {
   {
     amrex::BoxArray boxes(
         amrex::Box(amrex::IntVect(0), amrex::IntVect(domain_cells - 1)));
-    boxes.maxSize(box_cells);
+    std::string layout = "regular";
+    amrex::ParmParse("test").query("layout", layout);
+    int const ranks = amrex::ParallelDescriptor::NProcs();
+    int const active = layout == "idle" ? ranks - 1 : ranks;
+    AMREX_ALWAYS_ASSERT(active > 0 &&
+                        (layout == "regular" || layout == "irregular" ||
+                         layout == "wide" || layout == "idle"));
+    if (layout == "irregular") {
+      boxes.maxSize(amrex::IntVect(7, 6, 8));
+      AMREX_ALWAYS_ASSERT(boxes.size() % ranks != 0);
+    } else if (layout == "wide") {
+      // The x-normal diagonals span 15 x 16 entries. A group can start
+      // in the middle of a strided row, including on the periodic seam.
+      boxes.maxSize(amrex::IntVect(6, domain_cells, domain_cells));
+    } else {
+      boxes.maxSize(box_cells);
+    }
     amrex::Vector<int> owners(boxes.size());
     for (int box = 0; box < boxes.size(); ++box) {
-      owners[box] = box % amrex::ParallelDescriptor::NProcs();
+      owners[box] = box % active;
     }
     amrex::DistributionMapping mapping(owners);
     lbm3d::DistributionFab populations(boxes, mapping, lbm3d::d3q19::ndir, 1);
@@ -123,6 +162,11 @@ int main(int argc, char* argv[]) {
 
     lbm3d::HaloExchange halo(populations,
                              amrex::Periodicity(amrex::IntVect(domain_cells)));
+    bool const idle = amrex::ParallelDescriptor::MyProc() >= active;
+    AMREX_ALWAYS_ASSERT(populations.IndexArray().empty() == idle);
+    AMREX_ALWAYS_ASSERT(halo.HasRemoteExchange() == (!idle && active > 1));
+    amrex::Print() << "HALO_LAYOUT layout=" << layout << " active=" << active
+                   << " boxes=" << boxes.size() << '\n';
     amrex::Long dependency_mismatches = 0;
     // D3Q19 has opposite direction pairs, so a cell touches a remote FAB
     // exactly when either AA parity must collide it before sending.
@@ -199,7 +243,7 @@ int main(int argc, char* argv[]) {
         mismatches == 0, "D3Q19 Halo reads must match source cells.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(face_links > 0 && edge_links > 0,
                                      "Halo test must cover faces and edges.");
-    if (amrex::ParallelDescriptor::NProcs() > 1) {
+    if (active > 1) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           remote_face_links > 0 && remote_edge_links > 0,
           "Halo test must cover remote faces and edges.");

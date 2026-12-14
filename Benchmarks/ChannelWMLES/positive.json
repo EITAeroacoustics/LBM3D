@@ -1,0 +1,350 @@
+[
+  {
+    "shape": "plane",
+    "shift": 0.083,
+    "trace_sha256": "aef9b3c9e32c59c376d8bf627914d71f7d11560683b80f31c8d5231ce5ec419f",
+    "subdivisions": 2,
+    "link_center": false,
+    "nearest_4": {
+      "facets": 256,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.08300000000000152,
+      "max_relative_residual": 3.4905089315574793e-16,
+      "witness": [
+        12,
+        4,
+        4
+      ]
+    },
+    "nearest_7": {
+      "facets": 256,
+      "empty": 0,
+      "incompatible": 256,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.08243212509025477,
+      "max_relative_residual": 0.08271557521102824,
+      "witness": [
+        12,
+        7,
+        9
+      ]
+    },
+    "split_4": {
+      "facets": 256,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.08300000000000152,
+      "max_relative_residual": 3.4905089315574793e-16,
+      "witness": [
+        12,
+        4,
+        4
+      ]
+    },
+    "split_cube_1": {
+      "groups": 64,
+      "singleton": 0,
+      "incompatible": 64,
+      "nonpositive": 0,
+      "failed_facets": 256,
+      "max_relative_residual": 0.08300000000000127,
+      "strictly_positive": 0,
+      "min_retained_fraction": null,
+      "max_positive_relative_residual": 0.0,
+      "nonnegative_excluded": 0
+    },
+    "split_cube_2": {
+      "groups": 16,
+      "singleton": 0,
+      "incompatible": 16,
+      "nonpositive": 0,
+      "failed_facets": 256,
+      "max_relative_residual": 0.08300000000000074,
+      "strictly_positive": 0,
+      "min_retained_fraction": null,
+      "max_positive_relative_residual": 0.0,
+      "nonnegative_excluded": 0
+    },
+    "split_7": {
+      "facets": 256,
+      "empty": 0,
+      "incompatible": 256,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.08243212509025477,
+      "max_relative_residual": 0.08271557521102824,
+      "witness": [
+        12,
+        7,
+        9
+      ]
+    }
+  },
+  {
+    "shape": "oblique",
+    "shift": 0.083,
+    "trace_sha256": "fab3b081e9daedb84ba1bd82decab4ebde068498077cb71f7b4c40d3e702f3ad",
+    "subdivisions": 2,
+    "link_center": false,
+    "nearest_4": {
+      "facets": 448,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.07812013505688109,
+      "max_relative_residual": 1.3759783626054125e-15,
+      "witness": [
+        8,
+        17,
+        4
+      ]
+    },
+    "nearest_7": {
+      "facets": 448,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 64,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 4.50197536821617e-16,
+      "max_relative_residual": 5.7293206733104434e-15,
+      "witness": [
+        16,
+        4,
+        15
+      ]
+    },
+    "split_4": {
+      "facets": 448,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.2532658254938437,
+      "max_relative_residual": 8.801260488102531e-16,
+      "witness": [
+        8,
+        17,
+        4
+      ]
+    },
+    "split_cube_1": {
+      "groups": 112,
+      "singleton": 16,
+      "incompatible": 0,
+      "nonpositive": 96,
+      "failed_facets": 336,
+      "max_relative_residual": 3.572904911806581e-15,
+      "strictly_positive": 96,
+      "min_retained_fraction": 0.0638141811566309,
+      "max_positive_relative_residual": 1.2686055309070575e-12,
+      "nonnegative_excluded": 16
+    },
+    "split_cube_2": {
+      "groups": 28,
+      "singleton": 0,
+      "incompatible": 0,
+      "nonpositive": 20,
+      "failed_facets": 232,
+      "max_relative_residual": 3.1172599974695493e-15,
+      "strictly_positive": 28,
+      "min_retained_fraction": 0.0638141811566309,
+      "max_positive_relative_residual": 9.885680047223741e-11,
+      "nonnegative_excluded": 0
+    },
+    "split_7": {
+      "facets": 448,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 448,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 3.752360974920526e-15,
+      "max_relative_residual": 1.2160410108460864e-14,
+      "witness": [
+        8,
+        15,
+        4
+      ]
+    }
+  },
+  {
+    "shape": "sphere",
+    "shift": 0.0,
+    "trace_sha256": "205743fa8d28fbbffb11b18c5d9b2948e325918d96fa96f7d2439115d986b285",
+    "subdivisions": 2,
+    "link_center": false,
+    "nearest_4": {
+      "facets": 764,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.1982710566334629,
+      "max_relative_residual": 8.363008879021883e-15,
+      "witness": [
+        9,
+        11,
+        17
+      ]
+    },
+    "nearest_7": {
+      "facets": 764,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 377,
+      "nonnegative_excluded": 22,
+      "max_effective_arm": 9.409837289337253e-15,
+      "max_relative_residual": 1.1702788604610108e-14,
+      "witness": [
+        12,
+        14,
+        17
+      ]
+    },
+    "split_4": {
+      "facets": 764,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.3603938872700969,
+      "max_relative_residual": 1.0125858729161587e-14,
+      "witness": [
+        15,
+        12,
+        16
+      ]
+    },
+    "split_cube_1": {
+      "groups": 196,
+      "singleton": 30,
+      "incompatible": 0,
+      "nonpositive": 188,
+      "failed_facets": 724,
+      "max_relative_residual": 1.0013586871412512e-14,
+      "strictly_positive": 178,
+      "min_retained_fraction": 0.008722903240479604,
+      "max_positive_relative_residual": 2.0212640083298604e-10,
+      "nonnegative_excluded": 18
+    },
+    "split_cube_2": {
+      "groups": 56,
+      "singleton": 3,
+      "incompatible": 0,
+      "nonpositive": 52,
+      "failed_facets": 660,
+      "max_relative_residual": 1.0089547768859696e-14,
+      "strictly_positive": 56,
+      "min_retained_fraction": 0.605137426088243,
+      "max_positive_relative_residual": 1.1140109098825859e-11,
+      "nonnegative_excluded": 0
+    },
+    "split_7": {
+      "facets": 764,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 702,
+      "nonnegative_excluded": 128,
+      "max_effective_arm": 9.023026981217135e-15,
+      "max_relative_residual": 2.7866556461245533e-14,
+      "witness": [
+        16,
+        12,
+        15
+      ]
+    }
+  },
+  {
+    "shape": "sphere",
+    "shift": 0.17,
+    "trace_sha256": "14ef2c22fbc3edfa571938b3f08a58f65b7b281e40c57302cddf21b5a185b267",
+    "subdivisions": 2,
+    "link_center": false,
+    "nearest_4": {
+      "facets": 754,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.20209845802479984,
+      "max_relative_residual": 1.0716219585924e-14,
+      "witness": [
+        10,
+        7,
+        16
+      ]
+    },
+    "nearest_7": {
+      "facets": 754,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 374,
+      "nonnegative_excluded": 18,
+      "max_effective_arm": 5.129122078887889e-15,
+      "max_relative_residual": 1.6640400438612213e-14,
+      "witness": [
+        12,
+        17,
+        8
+      ]
+    },
+    "split_4": {
+      "facets": 754,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 0,
+      "nonnegative_excluded": 0,
+      "max_effective_arm": 0.34385857899142,
+      "max_relative_residual": 1.0348041644718422e-14,
+      "witness": [
+        10,
+        8,
+        7
+      ]
+    },
+    "split_cube_1": {
+      "groups": 192,
+      "singleton": 29,
+      "incompatible": 0,
+      "nonpositive": 177,
+      "failed_facets": 683,
+      "max_relative_residual": 1.2278746955652033e-14,
+      "strictly_positive": 173,
+      "min_retained_fraction": 0.00015287447092149944,
+      "max_positive_relative_residual": 4.900507816058359e-11,
+      "nonnegative_excluded": 19
+    },
+    "split_cube_2": {
+      "groups": 56,
+      "singleton": 4,
+      "incompatible": 0,
+      "nonpositive": 53,
+      "failed_facets": 674,
+      "max_relative_residual": 1.0360399913272298e-14,
+      "strictly_positive": 56,
+      "min_retained_fraction": 0.5266475538497697,
+      "max_positive_relative_residual": 4.535843408916731e-12,
+      "nonnegative_excluded": 0
+    },
+    "split_7": {
+      "facets": 754,
+      "empty": 0,
+      "incompatible": 0,
+      "nonpositive": 693,
+      "nonnegative_excluded": 93,
+      "max_effective_arm": 8.528657221887758e-15,
+      "max_relative_residual": 2.6807443516198288e-14,
+      "witness": [
+        12,
+        15,
+        6
+      ]
+    }
+  }
+]

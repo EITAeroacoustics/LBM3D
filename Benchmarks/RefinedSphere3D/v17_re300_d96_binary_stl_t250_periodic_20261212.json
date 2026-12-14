@@ -1,0 +1,236 @@
+{
+  "status": "diagnostic_complete",
+  "full_p2_ibm_acceptance": "not_assessed",
+  "window": {
+    "start_tstar": 130.0,
+    "end_tstar": 250.0,
+    "sample_count": 721,
+    "mean_sample_spacing_tstar": 0.16666666666666666,
+    "maximum_sample_spacing_tstar": 0.16666666666668561,
+    "samples_per_reference_period_at_max_gap": 43.79562043795122,
+    "minimum_samples_per_measured_cycle_at_max_gap": 44.868396458689816,
+    "minimum_samples_per_reference_period": 20
+  },
+  "mean_lift_and_oscillation": {
+    "mean_lift_vector": [
+      -0.06817977558013963,
+      -3.3020668426091336e-08
+    ],
+    "mean_lift_magnitude": 0.06817977558014762,
+    "absolute_mean_to_oscillation_axis_alignment": 0.9999999999999731,
+    "cl_y_std": 0.009514165837337612,
+    "cl_z_std": 5.20095846127745e-08,
+    "oscillation_axis": [
+      0.9999999999999682,
+      2.5233273427126707e-07
+    ],
+    "major_variance": 9.051935158036787e-05,
+    "minor_variance": 2.699243281147068e-15,
+    "minor_to_major_variance_ratio": 2.981951631359773e-11
+  },
+  "strouhal_method": "reciprocal mean interval between upward zero crossings of the signed, demeaned transverse-force principal component",
+  "amplitude_method": "mean half peak-to-peak over complete PCA lift cycles; drag sampled over the same cycles",
+  "upward_crossing_times_tstar": [
+    134.73371582205448,
+    142.21178189850363,
+    149.70397971945812,
+    157.1900874219269,
+    164.67485621754165,
+    172.16295526082672,
+    179.64910977223573,
+    187.13524356358855,
+    194.62219465049475,
+    202.108608956312,
+    209.59511377018777,
+    217.08181427657257,
+    224.5683688081164,
+    232.0549669529569,
+    239.54161769196634,
+    247.028217493096
+  ],
+  "complete_cycle_count": 15,
+  "cycles": [
+    {
+      "start_tstar": 134.73371582205448,
+      "end_tstar": 142.21178189850363,
+      "period_tstar": 7.478066076449153,
+      "cl_half_peak_to_peak": 0.013448886237365716,
+      "cd_half_peak_to_peak": 0.0025262906143772024,
+      "cd_mean": 0.6649050461744326,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 142.21178189850363,
+      "end_tstar": 149.70397971945812,
+      "period_tstar": 7.4921978209544875,
+      "cl_half_peak_to_peak": 0.013508446954770426,
+      "cd_half_peak_to_peak": 0.002526361235469954,
+      "cd_mean": 0.664905436148559,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 149.70397971945812,
+      "end_tstar": 157.1900874219269,
+      "period_tstar": 7.486107702468786,
+      "cl_half_peak_to_peak": 0.013474287228010546,
+      "cd_half_peak_to_peak": 0.0025255681433785093,
+      "cd_mean": 0.6649014279051969,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 157.1900874219269,
+      "end_tstar": 164.67485621754165,
+      "period_tstar": 7.484768795614741,
+      "cl_half_peak_to_peak": 0.013472049611786746,
+      "cd_half_peak_to_peak": 0.0025261835698650037,
+      "cd_mean": 0.6649042213620407,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 164.67485621754165,
+      "end_tstar": 172.16295526082672,
+      "period_tstar": 7.488099043285075,
+      "cl_half_peak_to_peak": 0.013481012164274815,
+      "cd_half_peak_to_peak": 0.0025257743146958056,
+      "cd_mean": 0.664922259195738,
+      "sample_count": 44
+    },
+    {
+      "start_tstar": 172.16295526082672,
+      "end_tstar": 179.64910977223573,
+      "period_tstar": 7.486154511409012,
+      "cl_half_peak_to_peak": 0.01347309653759855,
+      "cd_half_peak_to_peak": 0.0025247856954854764,
+      "cd_mean": 0.6649035240079065,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 179.64910977223573,
+      "end_tstar": 187.13524356358855,
+      "period_tstar": 7.486133791352813,
+      "cl_half_peak_to_peak": 0.01347875334707751,
+      "cd_half_peak_to_peak": 0.0025239772062468635,
+      "cd_mean": 0.6649042370504114,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 187.13524356358855,
+      "end_tstar": 194.62219465049475,
+      "period_tstar": 7.486951086906203,
+      "cl_half_peak_to_peak": 0.013483965208807819,
+      "cd_half_peak_to_peak": 0.002524219030146768,
+      "cd_mean": 0.6649040054209888,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 194.62219465049475,
+      "end_tstar": 202.108608956312,
+      "period_tstar": 7.486414305817249,
+      "cl_half_peak_to_peak": 0.013482147439286638,
+      "cd_half_peak_to_peak": 0.002525167776353976,
+      "cd_mean": 0.6649037905552535,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 202.108608956312,
+      "end_tstar": 209.59511377018777,
+      "period_tstar": 7.486504813875769,
+      "cl_half_peak_to_peak": 0.01348174683544115,
+      "cd_half_peak_to_peak": 0.0025259752652398992,
+      "cd_mean": 0.6649039276194456,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 209.59511377018777,
+      "end_tstar": 217.08181427657257,
+      "period_tstar": 7.486700506384807,
+      "cl_half_peak_to_peak": 0.013479538349038773,
+      "cd_half_peak_to_peak": 0.002526269169459139,
+      "cd_mean": 0.6649038192065311,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 217.08181427657257,
+      "end_tstar": 224.5683688081164,
+      "period_tstar": 7.486554531543817,
+      "cl_half_peak_to_peak": 0.013475911348420251,
+      "cd_half_peak_to_peak": 0.0025263880845563524,
+      "cd_mean": 0.6649037173349484,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 224.5683688081164,
+      "end_tstar": 232.0549669529569,
+      "period_tstar": 7.486598144840514,
+      "cl_half_peak_to_peak": 0.013479750905813437,
+      "cd_half_peak_to_peak": 0.0025262696953989305,
+      "cd_mean": 0.6649037451078749,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 232.0549669529569,
+      "end_tstar": 239.54161769196634,
+      "period_tstar": 7.486650739009434,
+      "cl_half_peak_to_peak": 0.013481526796530034,
+      "cd_half_peak_to_peak": 0.002525560898457957,
+      "cd_mean": 0.6649036582494996,
+      "sample_count": 45
+    },
+    {
+      "start_tstar": 239.54161769196634,
+      "end_tstar": 247.028217493096,
+      "period_tstar": 7.486599801129671,
+      "cl_half_peak_to_peak": 0.013481338815548118,
+      "cd_half_peak_to_peak": 0.0025260290440926036,
+      "cd_mean": 0.6649036067815682,
+      "sample_count": 45
+    }
+  ],
+  "period_coefficient_of_variation": 0.0003605014596839802,
+  "first_to_last_half_cl_amplitude_relative_change": 0.0003036815567036473,
+  "measured": {
+    "cd_mean": 0.6649031296154517,
+    "cl_mean_magnitude": 0.06817977558014762,
+    "strouhal": 0.13357733261011653,
+    "cd_oscillation_amplitude": 0.0025256546495482962,
+    "cl_oscillation_amplitude": 0.013478830518651369
+  },
+  "reference": {
+    "cd_mean": 0.656,
+    "cl_mean_magnitude": 0.069,
+    "strouhal": 0.137,
+    "cd_oscillation_amplitude": 0.0035,
+    "cl_oscillation_amplitude": 0.016
+  },
+  "lift_amplitude_reference_comparison": {
+    "status": "comparable",
+    "minimum_absolute_axis_alignment": 0.999,
+    "basis": "temporary diagnostic comparability convention; not a physical acceptance threshold"
+  },
+  "reference_source": {
+    "force_coefficients_and_amplitudes": {
+      "url": "https://user.engineering.uiowa.edu/~me_260/2024_Spring/Chapter%203/flow-past-a-sphere-up-to-a-reynolds-number-of-300.pdf#page=24",
+      "printed_page": 42
+    },
+    "strouhal": {
+      "url": "https://user.engineering.uiowa.edu/~me_260/2024_Spring/Chapter%203/flow-past-a-sphere-up-to-a-reynolds-number-of-300.pdf#page=25",
+      "printed_page": 43
+    }
+  },
+  "relative_reference_difference": {
+    "cd_mean": 0.013571843925993443,
+    "cl_mean_magnitude": 0.011887310432643235,
+    "strouhal": 0.0249829736487845,
+    "cd_oscillation_amplitude": 0.27838438584334396,
+    "cl_oscillation_amplitude": 0.15757309258428945
+  },
+  "not_assessed": [
+    "physics tolerances, single-plane symmetry and amplitude stationarity",
+    "lift amplitude comparison if the mean and oscillation axes differ",
+    "grid, tessellation, interface and boundary sensitivity"
+  ],
+  "evidence": {
+    "t35_result_sha256": "336a0dcd30ea779bdffbf801d4f0e4dd618eb00b0a5527dc758402fac1191d28",
+    "loads_csv_sha256": "29877acafa669a6a27058b5be28a554540c1094afc512676595780e79f82219f"
+  }
+}

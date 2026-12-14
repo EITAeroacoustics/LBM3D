@@ -1,0 +1,1 @@
+{"steps": 20, "polygons": 3714, "max_abs_static_pressure_error": 6.20887952162974e-10, "max_abs_static_load": 5.551115123125783e-17, "max_abs_mirrored_pressure_difference": 7.586524001605236e-15, "max_abs_xy": 2.4265799872941196e-17, "max_abs_z": 1.6653345369377348e-16, "first_force_z": 0.024337334187030935, "final_force_z": 0.005962798062782992}

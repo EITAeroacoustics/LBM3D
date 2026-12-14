@@ -192,6 +192,8 @@ def rank_work(root: Path, mapping: list[dict]) -> list[dict]:
     ]
     if len(box_groups) != len(levels):
         raise ValueError("Unexpected Header layout")
+    # V20 stores the block index inside the HDF5 archive. Read it once for
+    # all ranks, retaining the solver's global box order.
     facets = blocks(package / f"Level{len(levels) - 1}/SurfelFacets")
     if len(facets) != len(levels[-1]):
         raise ValueError("EB2 facet block count differs from the finest layout")

@@ -1,0 +1,125 @@
+{
+  "status": "complete",
+  "purpose": "Sparse shell structural pilot, not Re=250 physical acceptance",
+  "geometry": {
+    "domain": [
+      384,
+      192,
+      192
+    ],
+    "base_cells": [
+      192,
+      96,
+      96
+    ],
+    "cell_widths": [
+      2.0,
+      1.0,
+      0.5,
+      0.25
+    ],
+    "sphere_radius": 6.0
+  },
+  "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+  "expected_level_cells": [
+    1769472,
+    81920,
+    159296,
+    132224
+  ],
+  "ranks": 4,
+  "steps": 10,
+  "subdivisions": 5,
+  "x_sponge_cells": [
+    12,
+    12
+  ],
+  "preprocess_sha256": "f037eef08363d6667f5efc6142934b3aaae3b8a04d8d7cafe28c99e7647ff243",
+  "solver_sha256": "c9cd3f3c9d9c1f284a28ae7d183ada2cb4998605486ea2d85bfad5da27e08ec0",
+  "stl_file_sha256": "7c5729ae6e1abae4b91c9a660be048bcaebd130f147c9e35e19420f77220e65e",
+  "package_contract_sha256": "539771c7ea4ebeeb6b7e62256f3a3037442d5f36a1d50e4916792f9fdd3bcbc8",
+  "transport_package_contract_sha256": "fe5ebd3b9a6b60d7928e4955f75f097299556c4e74dee3b97e53d287b56074cd",
+  "reference_solid_volume": 903.4470933289838,
+  "preprocess_seconds": 17.214207841083407,
+  "preprocess_command": [
+    "mpirun",
+    "-np",
+    "4",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/b/lbm3d_preprocess",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/checkX/inputs"
+  ],
+  "package_header_sha256": "b5c6b9481e5cfdc56293eb26616309a13f7ee211b396804512bd82a78667ebe2",
+  "eb_solid_volume": 903.4015137499894,
+  "eb_minus_stl_volume": -0.045579578994420444,
+  "package_contract_solid_volumes": [
+    903.401513749992,
+    903.4015137499873,
+    903.4015137499907
+  ],
+  "package_contract_levels": [
+    {
+      "macro_hash": "2169bb28c39ed828",
+      "fluid_cells": 0,
+      "solid_volume": 0.0
+    },
+    {
+      "macro_hash": "7ae42e87d804a820",
+      "fluid_cells": 56,
+      "solid_volume": 56.0
+    },
+    {
+      "macro_hash": "4758e8885529f420",
+      "fluid_cells": 2568,
+      "solid_volume": 321.0
+    },
+    {
+      "macro_hash": "4d7a744ae5a7c5d0",
+      "fluid_cells": 39128,
+      "solid_volume": 526.401513749992
+    }
+  ],
+  "transport_package_contract": {
+    "boxes": 576,
+    "sources": 21040,
+    "targets": 605760,
+    "gradients": 21040,
+    "hash": "dc072e87528f740b"
+  },
+  "transport_package_contract_ranks": [
+    1,
+    2,
+    4
+  ],
+  "solver_seconds": 11.088998676976189,
+  "solver_command": [
+    "mpirun",
+    "-np",
+    "4",
+    "python3",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/Benchmarks/TGV3D/rank_gpu.py",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/gpu/lbm3d",
+    "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/checkX/inputs",
+    "physics.nu=0.0048000000000000004",
+    "max_step=10",
+    "lbm3d.progress_interval=2",
+    "lbm3d.metrics_interval=10",
+    "ibm.load_interval=2",
+    "amrex.the_arena_init_size=0"
+  ],
+  "level_cells": [
+    1769472,
+    81920,
+    159296,
+    132224
+  ],
+  "level_steps": [
+    10,
+    20,
+    40,
+    80
+  ],
+  "final_fluid_volume": 14154872.59848625,
+  "final_fluid_mass": 14154872.579277558,
+  "final_solid_volume": 903.4015137497336,
+  "solver_log_sha256": "d1a6fc0ecb1f2cb6400c0284db42f19afc9824c1579df780603a802fed0108ad"
+}

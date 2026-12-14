@@ -14,11 +14,15 @@
 namespace lbm3d {
 
 class PhysicalPopulationReader;
+namespace detail {
+struct OpenFaceState {
+  amrex::Real density;
+  amrex::GpuArray<amrex::Real, 3> velocity;
+};
+} // namespace detail
 
-// On-site D3Q19 velocity inlet, density outlet, and optional y/z far field.
-// The x faces use non-equilibrium extrapolation from the adjacent fluid cell.
-// An x-open/symmetry edge without another open face uses the x-face
-// extrapolation. Other intersections fill missing open links after reflection;
+// Inlets and outlets extrapolate from the adjacent cell along one axis.
+// At far-field intersections fill only missing links after reflection;
 // a reflected link stays with ReflectingBoundary when its source exists.
 class OpenBoundary {
 public:
@@ -40,8 +44,7 @@ private:
   amrex::GpuArray<int, 3> m_domain_lo{};
   amrex::GpuArray<int, 3> m_domain_hi{};
   amrex::GpuArray<BoundaryCondition, 6> m_face_conditions{};
-  amrex::Real m_reference_density;
-  amrex::GpuArray<amrex::Real, 3> m_reference_velocity{};
+  amrex::GpuArray<detail::OpenFaceState, 6> m_reference{};
   amrex::GpuArray<amrex::Real, d3q19::ndir> m_weights{};
   amrex::GpuArray<int, d3q19::ndir> m_cx{};
   amrex::GpuArray<int, d3q19::ndir> m_cy{};

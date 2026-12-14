@@ -9,16 +9,20 @@
 
 namespace lbm3d {
 
-// Periodicity is paired across an axis. Reflecting faces use stationary
-// half-way bounce-back or specular symmetry; x may use a velocity inlet and a
-// fixed-density outlet. FarField is a paired open transverse condition.
+// Face order is x_min, x_max, y_min, y_max, z_min, z_max.
 enum class BoundaryCondition : int {
   Periodic = 0,
   NoSlipWall = 1,
   VelocityInlet = 2,
   DensityOutlet = 3,
   FarField = 4,
-  Symmetry = 5
+  Symmetry = 5,
+  SlipWall = 6
+};
+
+struct FaceState {
+  std::array<amrex::Real, 3> velocity{};
+  amrex::Real density = 1.0;
 };
 
 struct BoundaryConditions {
@@ -28,16 +32,33 @@ struct BoundaryConditions {
   std::array<BoundaryCondition, 3> hi{BoundaryCondition::Periodic,
                                       BoundaryCondition::Periodic,
                                       BoundaryCondition::Periodic};
-  // One prescribed state serves the x inlet/outlet and any y/z far-field
-  // faces; separate face reference states are not represented by this model.
+  // V4–V17 and native development cases use one reference state.
   std::array<amrex::Real, 3> reference_velocity{0.0, 0.0, 0.0};
   amrex::Real reference_density = 1.0;
+  bool per_face = false;
+  std::array<FaceState, 6> states{};
+  BoundaryCondition Face(int id) const {
+    return id % 2 ? hi[id / 2] : lo[id / 2];
+  }
+  FaceState State(int id) const {
+    return per_face ? states[id]
+                    : FaceState{reference_velocity, reference_density};
+  }
 };
+
+AMREX_GPU_HOST_DEVICE inline bool IsSpecular(BoundaryCondition condition) {
+  return condition == BoundaryCondition::Symmetry ||
+         condition == BoundaryCondition::SlipWall;
+}
+
+AMREX_GPU_HOST_DEVICE inline bool IsExtrapolated(BoundaryCondition condition) {
+  return condition == BoundaryCondition::VelocityInlet ||
+         condition == BoundaryCondition::DensityOutlet;
+}
 
 AMREX_GPU_HOST_DEVICE inline bool
 IsReflectingBoundary(BoundaryCondition condition) {
-  return condition == BoundaryCondition::NoSlipWall ||
-         condition == BoundaryCondition::Symmetry;
+  return condition == BoundaryCondition::NoSlipWall || IsSpecular(condition);
 }
 
 AMREX_GPU_HOST_DEVICE inline bool IsOpenBoundary(BoundaryCondition condition) {
@@ -60,6 +81,21 @@ inline bool HasOpenBoundary(BoundaryConditions const& boundary) {
 // by direct construction and case-package I/O. Geometry periodicity is checked
 // by the caller because this value type does not own a Geometry.
 inline bool BoundaryConfigurationValid(BoundaryConditions const& boundary) {
+  if (boundary.per_face) {
+    int extrapolated_axes = 0;
+    for (int axis = 0; axis < 3; ++axis) {
+      auto const lower = boundary.lo[axis], upper = boundary.hi[axis];
+      if ((lower == BoundaryCondition::Periodic) !=
+          (upper == BoundaryCondition::Periodic))
+        return false;
+      if (IsExtrapolated(lower) || IsExtrapolated(upper)) {
+        if (++extrapolated_axes > 1 || !IsOpenBoundary(lower) ||
+            !IsOpenBoundary(upper) || lower == upper)
+          return false;
+      }
+    }
+    return true;
+  }
   auto const paired_reflecting_or_periodic = [](BoundaryCondition lower,
                                                 BoundaryCondition upper) {
     return lower == upper && (lower == BoundaryCondition::Periodic ||
@@ -100,6 +136,13 @@ PrescribedVelocityValid(std::array<amrex::Real, 3> const& velocity) {
 }
 
 inline bool OpenBoundaryValuesValid(BoundaryConditions const& boundary) {
+  if (boundary.per_face) {
+    for (auto const& state : boundary.states)
+      if (!PrescribedVelocityValid(state.velocity) ||
+          !std::isfinite(state.density) || state.density <= 0)
+        return false;
+    return true;
+  }
   return PrescribedVelocityValid(boundary.reference_velocity) &&
          std::isfinite(boundary.reference_density) &&
          boundary.reference_density > 0.0;

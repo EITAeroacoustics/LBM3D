@@ -1,0 +1,28 @@
+geometry sphere n=2 volume_rel,area_rel,centroid_max=(0.008915526029660725, 0.005369396757992084, 0.0001236632618840771)
+sphere 1->4 1.325s V20 n=2 sources=1711 boundaries=764 multiple=0 area=125.6001639 max_repeat=0 volume=132.2443324
+geometry sphere n=2 volume_rel,area_rel,centroid_max=(0.008915526029660725, 0.005369396757992084, 0.0001236632618840771)
+sphere 2->1 1.006s V20 n=2 sources=1711 boundaries=764 multiple=0 area=125.6001639 max_repeat=0 volume=132.2443324
+geometry sphere n=2 volume_rel,area_rel,centroid_max=(0.008915526029660725, 0.005369396757992084, 0.0001236632618840771)
+sphere 4->2 0.872s V20 n=2 sources=1711 boundaries=764 multiple=0 area=125.6001639 max_repeat=0 volume=132.2443324
+geometry sphere n=4 volume_rel,area_rel,centroid_max=(0.006609619705278291, 0.003982654646615624, 2.011371313045932e-05)
+sphere 2->4 2.326s V20 n=4 sources=1711 boundaries=764 multiple=0 area=125.7752792 max_repeat=0 volume=132.5520187
+geometry sphere n=8 volume_rel,area_rel,centroid_max=(0.00606071940401387, 0.0035265521741394412, 2.9711856667724457e-06)
+sphere 4->2 6.593s V20 n=8 sources=1711 boundaries=764 multiple=8 area=125.832875 max_repeat=1.067154549e-16 volume=132.6252606
+geometry corner n=4 volume_rel,area_rel,centroid_max=(0.0031403114328619752, 0.01979867571428573, 0.0027349206035936907)
+corner 1->2 1.915s V20 n=4 sources=626 boundaries=226 multiple=30 area=54.89127416 max_repeat=0.3225241666 volume=23.92463253
+geometry corner n=4 volume_rel,area_rel,centroid_max=(0.0031403114328619752, 0.01979867571428573, 0.0027349206035936907)
+corner 4->1 0.880s V20 n=4 sources=626 boundaries=226 multiple=30 area=54.89127416 max_repeat=0.3225241666 volume=23.92463253
+geometry corner n=8 volume_rel,area_rel,centroid_max=(0.0007802561536730535, 0.011201791250000093, 0.0005677022769036307)
+corner 2->4 4.068s V20 n=8 sources=626 boundaries=226 multiple=60 area=55.37269969 max_repeat=0.2693425298 volume=23.98127385
+geometry u n=4 volume_rel,area_rel,centroid_max=(0.0036239878905894862, 0.027613455840455825, 0.0022437484738145573)
+u 3->4 1.032s V20 n=4 sources=614 boundaries=226 multiple=90 area=54.60922832 max_repeat=0.4032258809 volume=20.00723032
+geometry u n=8 volume_rel,area_rel,centroid_max=(0.0009606742214568476, 0.015454489316239273, 0.0005707359875779405)
+u 2->4 3.968s V20 n=8 sources=614 boundaries=226 multiple=170 area=55.29207588 max_repeat=0.3645831832 volume=20.06070966
+geometry aligned n=4 volume_rel,area_rel,centroid_max=(0.0006510416666667407, 0.002336100178571443, 0.0002439817826932792)
+aligned 2->4 1.003s V20 n=4 sources=306 boundaries=222 multiple=16 area=55.86917839 max_repeat=0.1935483871 volume=24.015625
+geometry aligned n=8 volume_rel,area_rel,centroid_max=(0.00016276041666674068, 0.0012378044642857855, 5.7634933550023605e-05)
+aligned 2->4 3.476s V20 n=8 sources=306 boundaries=222 multiple=32 area=55.93068295 max_repeat=0.1732283465 volume=24.00390625
+geometry corner n=4 volume_rel,area_rel,centroid_max=(0.0031403114328619752, 0.01979867571428573, 0.0027349206035936907)
+open 2->4 1.134s V20 n=4 sources=626 boundaries=226 multiple=30 area=54.89127416 max_repeat=0.3225241666 volume=23.92463253
+V20 empty owners passed
+V20 rejection checks passed

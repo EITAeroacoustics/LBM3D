@@ -9,6 +9,7 @@ namespace lbm3d::preprocess {
 // mask.
 void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
                      int level, std::vector<int>& guards);
-void CheckFinestTransport(EbSurface const& surface, amrex::AmrMesh const& mesh);
+void CheckFinestTransport(EbSurface const& surface, amrex::AmrMesh const& mesh,
+                          bool wall_guard = false);
 } // namespace lbm3d::preprocess
 #endif

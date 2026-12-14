@@ -1,0 +1,8 @@
+package.directory = channel
+fluid.kinematic_viscosity = 0.1
+run.max_steps = 10
+probe.groups = walls
+probe.walls.points_file = probes.csv
+probe.walls.output_file = slip.csv
+probe.walls.fields = density velocity_x velocity_z
+probe.walls.interval_steps = 1

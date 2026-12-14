@@ -6,6 +6,7 @@
 #include "PhysicalPopulationValidation.H"
 #include "PhysicalPopulations.H"
 #include "ReflectingBoundary.H"
+#include "ChannelWall.H"
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>
@@ -196,7 +197,9 @@ void LBM3D::DefineState() {
   }
   m_halo_exchange =
       std::make_unique<HaloExchange>(m_distribution, Periodicity(period));
-  if (has_reflecting_face) {
+  if (m_channel_wall) {
+    m_channel_wall->Define(m_distribution, m_geometry.Domain(), m_dt);
+  } else if (has_reflecting_face) {
     m_reflecting_boundary = std::make_unique<ReflectingBoundary>(
         m_distribution, m_geometry.Domain(), m_boundary);
   }

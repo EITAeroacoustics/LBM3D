@@ -19,14 +19,14 @@ void Protect(BoxArray const& boxes, Box const& support,
 }
 
 void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
-                   std::vector<int>* keep) {
+                   std::vector<int>* keep, bool wall_guard = false) {
   int const finest = mesh.finestLevel();
   auto const& boxes = mesh.boxArray(finest);
   auto const& mapping = mesh.DistributionMap(finest);
   auto const& geometry = mesh.Geom(finest);
   std::vector<case_io::EbBlock> plans;
-  auto const fluid =
-      BuildEbGeometry(surface, 0, boxes, mapping, geometry, nullptr, plans);
+  auto const fluid = BuildEbGeometry(surface, 0, boxes, mapping, geometry,
+                                     nullptr, plans, wall_guard);
   if (!keep) {
     AuditEbTransport(boxes, mapping, geometry, fluid, plans);
     return;
@@ -68,9 +68,9 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
 }
 } // namespace
 
-void CheckFinestTransport(EbSurface const& surface,
-                          amrex::AmrMesh const& mesh) {
-  InspectFinest(surface, mesh, nullptr);
+void CheckFinestTransport(EbSurface const& surface, amrex::AmrMesh const& mesh,
+                          bool wall_guard) {
+  InspectFinest(surface, mesh, nullptr, wall_guard);
 }
 
 void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,

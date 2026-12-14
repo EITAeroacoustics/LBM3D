@@ -1,0 +1,36 @@
+# 固定物体外流。与本目录的 run.inputs 配套，在新的案例副本中运行。
+case.type = fixed_stl
+package.directory = package
+
+# STL 与计算域采用同一套无量纲坐标。替换几何后需检查加密范围。
+domain.lower_corner = 0 0 0
+domain.upper_corner = 32 32 32
+grid.cell_counts = 32 32 32
+grid.max_block_size_cells = 16
+grid.blocking_factors = 2 2 2
+
+surface.stl_file = body.stl
+surface.eb_subdivisions = 4
+
+# 各层向内嵌套。最细层须容纳全部表面及输运支撑。
+refinement.mode = regions
+refinement.outer.level = 1
+refinement.outer.lower_corner = 8 8 8
+refinement.outer.upper_corner = 24 24 24
+refinement.near_body.level = 2
+refinement.near_body.lower_corner = 12 12 12
+refinement.near_body.upper_corner = 20 20 20
+refinement.surface.level = 3
+refinement.surface.lower_corner = 14 14 14
+refinement.surface.upper_corner = 18 18 18
+
+# 初始速度也是入口和远场参考速度。出口与远场共用参考密度。
+initial.density = 1
+initial.velocity = 0.02 0 0
+boundary.x_min.type = velocity_inlet
+boundary.x_max.type = density_outlet
+boundary.y_min.type = far_field
+boundary.y_max.type = far_field
+boundary.z_min.type = far_field
+boundary.z_max.type = far_field
+boundary.reference_density = 1

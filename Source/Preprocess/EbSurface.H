@@ -24,6 +24,7 @@ struct EbSurface {
   std::map<Key, std::vector<EbSpan>> lines;
   amrex::Box bounds;
   int subdivisions;
+  bool wall_sampling = false;
   int Sign(amrex::IntVect const& node) const;
   double Intercept(amrex::IntVect const& node, int axis) const;
 };

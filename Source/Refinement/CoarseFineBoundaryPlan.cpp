@@ -153,6 +153,22 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   m_coarse_gradient_mask.define(shell_boxes, shell_mapping, 1, 1);
   FillGradientMask(m_coarse_gradient_mask, shell_boxes, coarse_covered);
   m_restrict_shell_values.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
+  {
+    Vector<detail::RestrictionCell> cells;
+    for (int local_box = 0; local_box < m_restrict_shell_values.local_size();
+         ++local_box) {
+      auto const& box =
+          shell_boxes[m_restrict_shell_values.IndexArray()[local_box]];
+      for (BoxIterator cell(box); cell.ok(); ++cell) {
+        auto const& index = cell();
+        cells.push_back({local_box, index[0], index[1], index[2]});
+      }
+    }
+    m_restriction_cells.resize(cells.size());
+    if (!cells.empty())
+      Gpu::copy(Gpu::hostToDevice, cells.begin(), cells.end(),
+                m_restriction_cells.begin());
+  }
   m_fine_first_step_snapshot.define(fine_shell, shell_mapping, d3q19::ndir, 0);
   m_fine_transfer_stage.define(fine_shell, shell_mapping, d3q19::ndir, 0);
   m_fine_valid_mask.define(fine_shell, shell_mapping, 1, 2);

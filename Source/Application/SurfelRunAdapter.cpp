@@ -1,5 +1,6 @@
 #include "SurfelRunAdapter.H"
 #include "OutputMask.H"
+#include "SolverInput.H"
 #include "ScientificOutput.H"
 
 #include "SurfelSurfaceDensity.H"
@@ -74,7 +75,7 @@ SurfelRunAdapter::SurfelRunAdapter(
   m_reflected = std::make_unique<ibm::ReflectedTransportCorrection>(
       std::move(local_transport), m_fluid_boxes_by_level.back(),
       layouts.back().boxes, layouts.back().mapping, geometries.back(),
-      m_load_interval == 1);
+      m_load_interval == 1, EbSpaldingEnabled() ? package.eb_subdivisions : 0);
   auto const center = m_reflected->MomentCenter();
   amrex::Print() << std::setprecision(17)
                  << "LBM_IBM_MOMENT_CENTER x=" << center[0]
@@ -148,6 +149,27 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
   }
   if (m_load_interval > 0) {
     if (step % m_load_interval == 0) {
+      if (m_reflected->HasWallSampling()) {
+        auto const target = m_reflected->LocalWallTarget();
+        auto const limits = m_reflected->LocalWallLimits();
+        double report[]{target[0], target[1], target[2], target[3],
+                        limits[0], limits[1], limits[2], limits[3]};
+        amrex::ParallelDescriptor::ReduceRealSum(report, 8);
+        amrex::Print() << std::setprecision(17)
+                       << "LBM_IBM_WALL_TARGET step=" << step
+                       << " fine_step=" << levels.back()->Step()
+                       << " lattice_impulse=" << report[0] << "," << report[1]
+                       << "," << report[2] << " stress_sum=" << report[3]
+                       << "\n";
+        if (report[4] > 0.)
+          amrex::Print() << std::setprecision(17)
+                         << "LBM_IBM_WALL_LIMIT step=" << step
+                         << " fine_step=" << levels.back()->Step()
+                         << " groups=" << static_cast<amrex::Long>(report[4])
+                         << " limited=" << static_cast<amrex::Long>(report[5])
+                         << " requested_l1=" << report[6]
+                         << " withheld_l1=" << report[7] << "\n";
+      }
       ReduceAndPrintIbmLoad(step, levels.front()->TimeStep(),
                             m_reflected->AccumulatedLocalBodyImpulse(),
                             m_reflected->AccumulatedLocalBodyTorqueImpulse());

@@ -155,6 +155,12 @@ endpoints. Each link moves one encoded population in each of four phases.
 | Full incoming | Interpolated from C towards A, or the saved population crossing a gap from C | A, opposite(q) in A's valid FAB |
 | Second outgoing | B, q in A's FAB ghost | B, q on the shell owning B |
 
+Incoming interpolation traverses the same crossing tiles as the exchange.
+The owner of B visits local A links and incoming remote A links together.
+For each (B,q), A = B-e_q is unique. Reconstruct opposite(q) from B at
+half time and from C at full time unless C is fine. Ranks with no such
+tiles skip interpolation and still participate in the exchange.
+
 When C is exterior, the predecessor of the snapshot slot is exterior.
 For a reentry slot its predecessor is fine. These cases are disjoint,
 even on concave boundaries. Full incoming uses the reverse link's saved
@@ -182,8 +188,16 @@ The owner choice is local to each shell box; it does not limit shell work or
 memory per rank, so performance must be checked for each new layout.
 
 All eight initial sources of a restriction at T for direction q have the
-same coarse index T-e_q. Compute the projected gradients only on the first
-coarse read, then reuse them for that direction. Keep the FP64 child order
+same coarse index T-e_q. The layout check requires complete 2:1 coverage,
+so a single mask read at 2(T-e_q) covers all eight initial sources.
+The two-cell mask margin includes this offset. Half-time coverage still
+depends on the individual child and takes precedence. A static device list
+stores a local FAB index and three coordinates per local coarse shell cell.
+Each warp handles one direction for up to 32 consecutive entries in
+FAB traversal order. For each axis choose child offset 1 if the velocity
+component is positive and 0 otherwise. Its half-time source remains in
+the uncovered target T. Thus an uncovered initial donor is always needed.
+Reconstruct it once before visiting the children. Keep the FP64 child order
 even when some subvolumes read a first or second fine outgoing population.
 An unshifted AA destination uses one AMReX ParallelCopy of the 19-component
 shell. For shifted AA storage, intersect the shell with parent boxes translated

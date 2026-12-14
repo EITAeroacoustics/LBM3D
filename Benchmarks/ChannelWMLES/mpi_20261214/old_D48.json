@@ -1,0 +1,135 @@
+{
+  "fine_steps": 80,
+  "rounds": 7,
+  "messages_per_step": 80.0,
+  "bytes_per_step": 984736.0,
+  "stages": {
+    "return": {
+      "messages": 880,
+      "empty": 0,
+      "bytes": 16766720,
+      "largest_bytes": 37408,
+      "median_rank_max_wait_us": 58.0385
+    },
+    "return_reply": {
+      "messages": 880,
+      "empty": 0,
+      "bytes": 16766720,
+      "largest_bytes": 37408,
+      "median_rank_max_wait_us": 41.626999999999995
+    },
+    "bound": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 2342400,
+      "largest_bytes": 4576,
+      "median_rank_max_wait_us": 28.295
+    },
+    "capacity": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 2342400,
+      "largest_bytes": 4576,
+      "median_rank_max_wait_us": 19.9225
+    },
+    "spin": {
+      "messages": 880,
+      "empty": 0,
+      "bytes": 16766720,
+      "largest_bytes": 37408,
+      "median_rank_max_wait_us": 38.91
+    },
+    "spin_reply": {
+      "messages": 880,
+      "empty": 0,
+      "bytes": 16766720,
+      "largest_bytes": 37408,
+      "median_rank_max_wait_us": 41.8885
+    },
+    "torque": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 7027200,
+      "largest_bytes": 13728,
+      "median_rank_max_wait_us": 56.0325
+    }
+  },
+  "by_rank": [
+    {
+      "send_messages_per_step": 19.0,
+      "send_bytes_per_step": 184408.0,
+      "recv_messages_per_step": 19.0,
+      "wait_us_per_step": 257.9017
+    },
+    {
+      "send_messages_per_step": 21.0,
+      "send_bytes_per_step": 300424.0,
+      "recv_messages_per_step": 21.0,
+      "wait_us_per_step": 276.6281
+    },
+    {
+      "send_messages_per_step": 19.0,
+      "send_bytes_per_step": 175728.0,
+      "recv_messages_per_step": 19.0,
+      "wait_us_per_step": 299.1421
+    },
+    {
+      "send_messages_per_step": 21.0,
+      "send_bytes_per_step": 324176.0,
+      "recv_messages_per_step": 21.0,
+      "wait_us_per_step": 257.3669625
+    }
+  ],
+  "wall": {
+    "even_aa": {
+      "sends_per_step": 6.0,
+      "bytes_per_step": 105772.0,
+      "bytes_per_step_by_rank": [
+        19000.0,
+        30816.0,
+        21112.0,
+        34844.0
+      ]
+    },
+    "guard": {
+      "sends_per_step": 80.0,
+      "bytes_per_step": 984736.0,
+      "bytes_per_step_by_rank": [
+        184408.0,
+        300424.0,
+        175728.0,
+        324176.0
+      ]
+    },
+    "incident": {
+      "sends_per_step": 11.0,
+      "bytes_per_step": 779704.0,
+      "bytes_per_step_by_rank": [
+        150824.0,
+        175288.0,
+        206560.0,
+        247032.0
+      ]
+    },
+    "response": {
+      "sends_per_step": 11.0,
+      "bytes_per_step": 601984.0,
+      "bytes_per_step_by_rank": [
+        105080.0,
+        233584.0,
+        68760.0,
+        194560.0
+      ]
+    },
+    "sample": {
+      "sends_per_step": 11.0,
+      "bytes_per_step": 111200.0,
+      "bytes_per_step_by_rank": [
+        21984.0,
+        24096.0,
+        33312.0,
+        31808.0
+      ]
+    }
+  }
+}

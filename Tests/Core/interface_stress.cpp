@@ -42,7 +42,9 @@ GridLayout Layout(Box const& patch, bool full) {
 
 // Each cell contributes once. Record physical incoming, equilibrium and
 // recomputed BGK outgoing before the next collision, never raw AA slots.
-void Trace(LBM3D const& solver, char mode, int first, Real nu, Real speed) {
+template <typename Relaxation>
+void TraceWithRelaxation(LBM3D const& solver, char mode, int first, Real nu,
+                         Real speed, Relaxation relaxation) {
   if (solver.Time() < 19)
     return;
   constexpr int stride = 3 * directions + 1;
@@ -53,7 +55,6 @@ void Trace(LBM3D const& solver, char mode, int first, Real nu, Real speed) {
   Real* data = device.data();
   auto const reader = solver.MakePhysicalPopulationReader();
   auto const& state = solver.DistributionState();
-  Real const tau = solver.RelaxationTime();
   int const mid = solver.DomainGeometry().Domain().length(0) / 2;
   Box const line(IntVect(first, mid, mid), IntVect(first + 1, mid, mid));
   GpuArray<int, directions> cx{}, cy{}, cz{};
@@ -77,7 +78,7 @@ void Trace(LBM3D const& solver, char mode, int first, Real nu, Real speed) {
       for (int q = 0; q < directions; ++q)
         row[directions + q] = Equilibrium(weights[q], cx[q], cy[q], cz[q],
                                           m.rho, m.ux, m.uy, m.uz);
-      reader.ReadPostCollisionCell<false>(stored, local, i, j, k, tau,
+      reader.ReadPostCollisionCell<false>(stored, local, i, j, k, relaxation,
                                           row + 2 * directions);
       row[3 * directions] = 1;
     });
@@ -92,11 +93,18 @@ void Trace(LBM3D const& solver, char mode, int first, Real nu, Real speed) {
     AMREX_ALWAYS_ASSERT(row[stride - 1] == 1);
     std::cout << std::setprecision(17) << "CF_STRESS " << nu << " " << speed
               << " " << mode << " " << solver.Step() << " " << first + offset
-              << " " << tau;
+              << " " << solver.RelaxationTime();
     for (int j = 0; j < stride - 1; ++j)
       std::cout << " " << row[j];
     std::cout << '\n';
   }
+}
+
+void Trace(LBM3D const& solver, char mode, int first, Real nu, Real speed) {
+  solver.MakePhysicalPopulationReader().WithRelaxation(
+      solver.RelaxationTime(), [&](auto relaxation) {
+        TraceWithRelaxation(solver, mode, first, nu, speed, relaxation);
+      });
 }
 
 void Study(Real nu, Real speed) {

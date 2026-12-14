@@ -1,0 +1,104 @@
+{
+  "status": "automatic_subset_passed",
+  "scope": "Fixed Re=250 T35/T36 automatic subset; not full P2-IBM acceptance",
+  "full_p2_ibm_acceptance": "not_assessed",
+  "evidence": {
+    "t35_result_sha256": "f322b36dd9dd24c5039c890027bd7da710189bc25dbf7ec3bc411840866363ba",
+    "matched_hashes": [
+      "t35_result_sha256",
+      "package_header_sha256",
+      "input_sha256",
+      "layout_sha256"
+    ],
+    "protocol_sha256": "682c0cba52ec5ceaa5d010ced4111a2543986e01f82b92c810e39b74a6bb0c61",
+    "near_wall_summary_sha256": "a022d375a86f0f56d1d02f51825585d5e4bcaca110ad56dd294ac9f98ead8425"
+  },
+  "window": {
+    "start_tstar": 150.0,
+    "end_tstar": 200.0,
+    "matches_fixed_window": true
+  },
+  "checks": {
+    "cd_half_window_relative_difference": {
+      "value": 4.2604650475325375e-07,
+      "limit": 0.005,
+      "passed": true
+    },
+    "cl_half_window_vector_difference": {
+      "value": 6.397182579511278e-08,
+      "limit": 0.002,
+      "passed": true
+    },
+    "cd_reference_relative_error": {
+      "value": 0.03567391851532575,
+      "limit": 0.05,
+      "passed": true
+    },
+    "cl_reference_relative_error": {
+      "value": 0.012868848968537457,
+      "limit": 0.1,
+      "passed": true
+    },
+    "attached_negative_fluid_volume_fraction": {
+      "value": 0.0,
+      "limit": 0.01,
+      "passed": true
+    }
+  },
+  "not_assessed": [
+    "persistent load oscillation and steadiness beyond half-window means",
+    "contiguous attached-side reverse-flow patches across resolutions",
+    "alpha<0.01 positivity and minimum-speed interpretation",
+    "three-grid and sphere-tessellation sensitivity",
+    "coarse-fine interface and external-boundary sensitivity",
+    "independent 0/1/2/10-step rank-bitwise and conservation records"
+  ],
+  "load_fluctuations": {
+    "blocks": [
+      {
+        "start_tstar": 100,
+        "end_tstar": 125,
+        "samples": 1500,
+        "cd_std": 0.0003463669121142376,
+        "cd_relative_std": 0.00047708405278993867,
+        "cl_y_std": 0.0002461940693132504,
+        "cl_z_std": 1.343367153376389e-07,
+        "cl_vector_std": 0.0002461941059639134
+      },
+      {
+        "start_tstar": 125,
+        "end_tstar": 150,
+        "samples": 1500,
+        "cd_std": 0.00019267769571900512,
+        "cd_relative_std": 0.0002653933234270255,
+        "cl_y_std": 0.00014718381763698034,
+        "cl_z_std": 1.3782913834079082e-07,
+        "cl_vector_std": 0.00014718388217147712
+      },
+      {
+        "start_tstar": 150,
+        "end_tstar": 175,
+        "samples": 1500,
+        "cd_std": 0.00015574535448279638,
+        "cd_relative_std": 0.00021452313578381246,
+        "cl_y_std": 0.00010064606829595933,
+        "cl_z_std": 1.2919011827080979e-07,
+        "cl_vector_std": 0.00010064615121067258
+      },
+      {
+        "start_tstar": 175,
+        "end_tstar": 200,
+        "samples": 1500,
+        "cd_std": 0.00011188135989887909,
+        "cd_relative_std": 0.00015410494564867657,
+        "cl_y_std": 7.233703423482779e-05,
+        "cl_z_std": 1.3146430591106836e-07,
+        "cl_vector_std": 7.233715369541697e-05
+      }
+    ],
+    "loads_csv_sha256": "1720315777c3cfba9a4d2460b4c972f24dff2df193423f50476e3da063cb170a",
+    "cd_relative_std_alert": 0.005,
+    "cl_vector_std_alert": 0.002,
+    "large_fluctuations": false
+  }
+}

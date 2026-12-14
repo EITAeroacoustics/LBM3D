@@ -16,6 +16,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
+#include <cmath>
 #include <utility>
 
 namespace {
@@ -161,11 +162,10 @@ void AdvanceReference(lbm3d::DistributionFab const& current,
 
 // Sample the same FP64 postcollision values used by IBM before AA overwrites
 // its inputs. Stream them to canonical targets and compare after encoding.
-template <bool Forced>
+template <bool Forced, typename Relaxation>
 void SampleNext(lbm3d::LBM3D const& solver, lbm3d::DistributionFab& next,
-                Stencil const& stencil) {
+                Stencil const& stencil, Relaxation relaxation) {
   auto const reader = solver.MakePhysicalPopulationReader();
-  auto const tau = solver.RelaxationTime();
   auto const stored = solver.DistributionState().const_arrays();
   for (amrex::MFIter mfi(next, false); mfi.isValid(); ++mfi) {
     auto const output = next[mfi].array();
@@ -174,7 +174,7 @@ void SampleNext(lbm3d::LBM3D const& solver, lbm3d::DistributionFab& next,
                        [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
                          amrex::Real values[directions];
                          reader.ReadPostCollisionCell<Forced>(
-                             stored[box], box, i, j, k, tau, values);
+                             stored[box], box, i, j, k, relaxation, values);
                          for (int q = 0; q < directions; ++q) {
                            output((i + stencil.cx[q] + side) % side,
                                   (j + stencil.cy[q] + side) % side,
@@ -236,6 +236,37 @@ lbm3d::CaseDefinition MakeCase() {
   return definition;
 }
 
+// Periodic unit cells with dt=1. The prescribed initial shear has zero
+// mean. The volume-mean physical momentum must gain exactly one impulse
+// per step, including at the transition between AA phases.
+void CheckForcedMomentum(lbm3d::LBM3D const& solver) {
+  using amrex::Real;
+  using Sum = amrex::ReduceOpSum;
+  auto const& distribution = solver.DistributionState();
+  auto const arrays = distribution.const_arrays();
+  auto const reader = solver.MakePhysicalPopulationReader();
+  auto const totals = amrex::ParReduce(
+      amrex::TypeList<Sum, Sum, Sum, Sum>{},
+      amrex::TypeList<Real, Real, Real, Real>{}, distribution,
+      amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+          -> amrex::GpuTuple<Real, Real, Real, Real> {
+        auto const moment = reader.ReadMoments(arrays[box], box, i, j, k);
+        return {moment.rho, moment.rho * moment.ux, moment.rho * moment.uy,
+                moment.rho * moment.uz};
+      });
+  constexpr Real cells = side * side * side;
+  constexpr Real tolerance = 5.e-9;
+  int const step = solver.Step();
+  AMREX_ALWAYS_ASSERT(std::abs(amrex::get<0>(totals) / cells - 1) < tolerance);
+  AMREX_ALWAYS_ASSERT(std::abs(amrex::get<1>(totals) / cells - step * 2.e-5) <
+                      tolerance);
+  AMREX_ALWAYS_ASSERT(std::abs(amrex::get<2>(totals) / cells + step * 1.e-5) <
+                      tolerance);
+  AMREX_ALWAYS_ASSERT(std::abs(amrex::get<3>(totals) / cells - step * 0.5e-5) <
+                      tolerance);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -273,27 +304,51 @@ int main(int argc, char* argv[]) {
       }
     }
 
-    for (bool forced : {false, true}) {
-      auto definition = MakeCase();
-      if (forced) {
-        definition.uniform_body_force = {2.e-5, -1.e-5, 0.5e-5};
+    for (amrex::Real amplitude : {0.0, 0.01}) {
+      lbm3d::CaseDefinition definition;
+      definition.uniform_body_force = {2.e-5, -1.e-5, 0.5e-5};
+      definition.initial_condition = [=](lbm3d::InitialStateWriter& writer) {
+        writer.Fill([=] AMREX_GPU_DEVICE(int, int j, int) noexcept {
+          return lbm3d::MacroscopicState{
+              1.0, j < side / 2 ? amplitude : -amplitude, 0, 0};
+        });
+      };
+      lbm3d::LBM3D forced_solver(0.06, std::move(definition), geometry,
+                                 lbm3d::GridLayout{boxes, mapping, true}, 0.1);
+      forced_solver.InitData();
+      CheckForcedMomentum(forced_solver);
+      for (int step = 1; step <= 32; ++step) {
+        forced_solver.AdvanceOneStep();
+        CheckForcedMomentum(forced_solver);
       }
-      lbm3d::LBM3D sampled(0.06, std::move(definition), geometry,
-                           lbm3d::GridLayout{boxes, mapping, true});
-      sampled.InitData();
-      for (int step = 0; step < 2; ++step) {
+      amrex::Print() << "AA_MOMENTUM shear_amplitude=" << amplitude
+                     << " steps=32 passed\n";
+    }
+    for (double cs : {0.0, 0.1}) {
+      for (bool forced : {false, true}) {
+        auto definition = MakeCase();
         if (forced) {
-          SampleNext<true>(sampled, first, stencil);
-        } else {
-          SampleNext<false>(sampled, first, stencil);
+          definition.uniform_body_force = {2.e-5, -1.e-5, 0.5e-5};
         }
-        sampled.AdvanceOneStep();
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            CountMismatches(sampled, first, stencil) == 0,
-            "Postcollision samples differ from AA after streaming.");
+        lbm3d::LBM3D sampled(0.06, std::move(definition), geometry,
+                             lbm3d::GridLayout{boxes, mapping, true}, cs);
+        sampled.InitData();
+        for (int step = 0; step < 2; ++step) {
+          sampled.MakePhysicalPopulationReader().WithRelaxation(
+              sampled.RelaxationTime(), [&](auto relaxation) {
+                if (forced)
+                  SampleNext<true>(sampled, first, stencil, relaxation);
+                else
+                  SampleNext<false>(sampled, first, stencil, relaxation);
+              });
+          sampled.AdvanceOneStep();
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              CountMismatches(sampled, first, stencil) == 0,
+              "Postcollision samples differ from AA after streaming.");
+        }
+        amrex::Print() << "AA_SAMPLING forced=" << forced << " cs=" << cs
+                       << " steps=1,2 mismatches=0\n";
       }
-      amrex::Print() << "AA_SAMPLING forced=" << forced
-                     << " steps=1,2 mismatches=0\n";
     }
   }
   amrex::Finalize();

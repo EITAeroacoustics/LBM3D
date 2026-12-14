@@ -24,16 +24,32 @@ class OpenBoundary;
 class PhysicalPopulationReader;
 class PopulationStepCorrection;
 class ReflectingBoundary;
+class ChannelWall;
 struct SpongeForceMask;
+
+inline bool ChannelWallValid(BoundaryConditions const& boundary, int ny,
+                             int layer) {
+  return layer >= 1 && layer <= ny / 2 &&
+         boundary.lo[1] == BoundaryCondition::NoSlipWall &&
+         boundary.hi[1] == BoundaryCondition::NoSlipWall &&
+         boundary.lo[0] == BoundaryCondition::Periodic &&
+         boundary.hi[0] == BoundaryCondition::Periodic &&
+         boundary.lo[2] == BoundaryCondition::Periodic &&
+         boundary.hi[2] == BoundaryCondition::Periodic;
+}
 
 class LBM3D {
 public:
+  // Each AA block owns its ghost layer, including faces shared on a rank.
+  static constexpr int nghost = 1;
+
   // Validate lattice time scaling without allocating a distribution field.
   static amrex::Real CheckedRelaxationTime(amrex::Real nu,
                                            amrex::Geometry const& geometry);
 
   LBM3D(amrex::Real nu, CaseDefinition case_definition,
-        amrex::Geometry const& geometry, GridLayout grid_layout);
+        amrex::Geometry const& geometry, GridLayout grid_layout,
+        amrex::Real smagorinsky_cs = 0.0, int spalding_layer = 0);
   ~LBM3D();
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
@@ -57,6 +73,7 @@ public:
   int Step() const { return m_step; }
   amrex::Real Time() const { return static_cast<amrex::Real>(m_step) * m_dt; }
   amrex::Real TimeStep() const { return m_dt; }
+  // Molecular relaxation time, before local turbulent viscosity.
   amrex::Real RelaxationTime() const { return m_tau; }
 
 private:
@@ -88,6 +105,7 @@ private:
   int m_step = 0;
   amrex::Real m_dt;
   amrex::Real m_tau;
+  amrex::Real m_smagorinsky_cs;
   EquilibriumSponge m_equilibrium_sponge;
   std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
   DistributionFab m_distribution;
@@ -99,10 +117,9 @@ private:
   amrex::GpuArray<int, d3q19::ndir> m_opposite{};
 
   std::unique_ptr<HaloExchange> m_halo_exchange;
+  std::unique_ptr<ChannelWall> m_channel_wall;
   std::unique_ptr<ReflectingBoundary> m_reflecting_boundary;
   std::unique_ptr<OpenBoundary> m_open_boundary;
-
-  static constexpr int nghost = 1;
 };
 
 } // namespace lbm3d

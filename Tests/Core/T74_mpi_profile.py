@@ -82,21 +82,60 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
     return result
 
 
+def node_placement(records, ranks, minimum_nodes):
+    """Group by MPI hostname, even when global rank numbers are interleaved."""
+    hosts = {}
+    seen = set()
+    for rank, host, gpu in records:
+        rank = int(rank)
+        if rank in seen or not 0 <= rank < ranks:
+            raise ValueError("invalid or duplicate rank placement")
+        devices = hosts.setdefault(host, {})
+        if not gpu or gpu == "unset" or "," in gpu or gpu in devices:
+            raise ValueError(f"expected one distinct visible GPU per rank on {host}")
+        devices[gpu] = rank
+        seen.add(rank)
+    if len(seen) != ranks:
+        raise ValueError("need one explicit visible GPU per profiled rank")
+    if minimum_nodes < 1 or len(hosts) < minimum_nodes:
+        raise ValueError(
+            f"expected at least {minimum_nodes} nodes, observed {len(hosts)}"
+        )
+    return hosts
+
+
+def profile_nodes(log, ranks, minimum_nodes):
+    matches = re.findall(
+        r"LBM_PROFILE_DEVICE rank=(\d+) device_id=0 visible_devices=([^,\s]+) "
+        r"hardware=([^|\s]+)\|",
+        log,
+    )
+    return node_placement(
+        ((r, host, gpu) for r, gpu, host in matches), ranks, minimum_nodes
+    )
+
+
 def staging_by_device(log: str, ranks: int) -> dict:
     """Join single-node, single-level Halo timings to the actual visible GPU."""
     rows = summarize(log, ranks, 1)[0]["rows"]
+    nodes = profile_nodes(log, ranks, 1)
+    if len(nodes) != 1:
+        raise ValueError("GPU permutation comparison requires one host")
+    host, devices_on_host = next(iter(nodes.items()))
+    placement = {rank: (gpu, host) for gpu, rank in devices_on_host.items()}
+
     devices = {}
     owners = set()
     all_ids = []
     for match in re.finditer(
-        r"CASE_MAPPING rank=(\d+) device_id=0 visible_devices=(\d+) "
-        r"boxes=(\d+) cells=(\d+) box_ids=([\d,]*) hardware=([^|\s]+)\|",
+        r"CASE_MAPPING rank=(\d+) boxes=(\d+) cells=(\d+) box_ids=([\d,]*)(?=\s|$)",
         log,
     ):
-        rank, gpu, boxes, cells, ids, host = match.groups()
+        rank, boxes, cells, ids = match.groups()
         rank = int(rank)
-        if rank >= ranks or rank in owners or gpu in devices:
-            raise ValueError("expected one rank per visible GPU")
+        if rank not in placement or rank in owners:
+            raise ValueError("invalid or duplicate mapping rank")
+        gpu, host = placement[rank]
         owners.add(rank)
         row = rows[rank]
         box_ids = sorted(map(int, ids.split(","))) if ids else []
@@ -173,8 +212,15 @@ def main():
         type=Path,
         help="second single-level log with permuted GPU placement",
     )
+    parser.add_argument(
+        "--min-nodes",
+        type=int,
+        help="require reported rank/GPU placement and group by MPI host",
+    )
     args = parser.parse_args()
     if args.compare_placement:
+        if args.min_nodes is not None:
+            parser.error("--compare-placement cannot be combined with --min-nodes")
         if args.levels != 1:
             parser.error("--compare-placement requires a single level")
         result = compare_staging(
@@ -182,13 +228,21 @@ def main():
         )
         print(json.dumps(result, indent=2, sort_keys=True))
         return
-    print(
-        json.dumps(
-            summarize(args.log.read_text(), args.ranks, args.levels),
-            indent=2,
-            sort_keys=True,
-        )
-    )
+    log = args.log.read_text()
+    levels = summarize(log, args.ranks, args.levels)
+    if args.min_nodes is not None:
+        hosts = profile_nodes(log, args.ranks, args.min_nodes)
+        for level in levels:
+            level["nodes"] = {}
+            for host, devices in hosts.items():
+                rows = [level["rows"][rank] for rank in devices.values()]
+                level["nodes"][host] = {
+                    "gpu_to_rank": devices,
+                    "cell_updates": sum(row["cells"] * row["steps"] for row in rows),
+                    "boxes": sum(row["boxes"] for row in rows),
+                    "max_level_s": max(row["level_s"] for row in rows),
+                }
+    print(json.dumps(levels, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping,
                 amrex::Geometry const& geometry, amrex::BoxArray const* covered,
-                std::vector<case_io::EbBlock>& plans);
+                std::vector<case_io::EbBlock>& plans, bool wall_guard = false);
 
 } // namespace lbm3d::preprocess
 #endif

@@ -1,0 +1,17 @@
+# 平行板通道的均匀启动示例，用于检查壁面耦合
+case.type = uniform
+package.directory = channel
+domain.lower_corner = 0 0 0
+domain.upper_corner = 6 2 3
+grid.cell_counts = 192 64 96
+grid.max_block_size_cells = 64
+grid.blocking_factors = 8 8 8
+initial.density = 1
+initial.velocity = 0.07 0 0
+force.density_x = 0.000016
+boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = no_slip_wall
+boundary.y_max.type = no_slip_wall
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic

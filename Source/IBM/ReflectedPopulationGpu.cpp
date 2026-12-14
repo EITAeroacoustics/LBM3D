@@ -47,7 +47,7 @@ int CheckedCount(std::size_t size) {
 ReflectedPopulationGpu::ReflectedPopulationGpu(
     std::vector<case_io::TransportSourceData> sources,
     std::vector<case_io::GradientStencilData> gradients,
-    std::vector<CellIndex> const& cells)
+    std::vector<CellIndex> const& cells, BoundsMap const& bounds)
     : m_cell_count(cells.size()) {
   static_assert(std::is_trivially_copyable_v<SourceJob>);
   static_assert(std::is_trivially_copyable_v<NeighborJob>);
@@ -89,6 +89,16 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
                      std::tie(right.source_cell, right.incoming_direction);
             });
 
+  std::vector<DepartureBounds> ordered_bounds;
+  if (!bounds.empty()) {
+    if (bounds.size() != sources.size())
+      throw std::invalid_argument("Incomplete EB2 departure bounds.");
+    ordered_bounds.reserve(sources.size());
+    for (auto const& source : sources)
+      ordered_bounds.push_back(
+          bounds.at({source.source_cell, source.incoming_direction}));
+    CopyToDevice(ordered_bounds, m_bounds);
+  }
   std::vector<SourceJob> jobs;
   std::vector<NeighborJob> neighbors;
   std::vector<RouteJob> routes;
@@ -238,6 +248,19 @@ amrex::Gpu::DeviceVector<double> const& ReflectedPopulationGpu::ComputeDevice(
 void ReflectedPopulationGpu::Evaluate(
     amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
     bool include_source_masses) {
+  if (m_bounds.empty())
+    EvaluateSources<false>(values, include_source_masses);
+  else if (!m_wall_trace.empty())
+    EvaluateSources<true, true>(values, include_source_masses);
+  else
+    EvaluateSources<true>(values, include_source_masses);
+}
+template <bool guarded, bool capture>
+void ReflectedPopulationGpu::EvaluateSources(
+    amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
+    bool include_source_masses) {
+  auto* trace = m_wall_trace.data();
+  auto const* bounds = m_bounds.data();
   if (values.size() != m_cell_count) {
     throw std::invalid_argument(
         "Reflected population values do not match the sample cell list.");
@@ -265,7 +288,7 @@ void ReflectedPopulationGpu::Evaluate(
     SourceJob const& job = jobs[source_index];
     int const q = job.incoming_direction;
     double const mean = samples[job.cell_index].populations[q];
-    if (!(mean >= 0.0)) {
+    if (!(mean >= 0.0) || !amrex::Math::isfinite(mean)) {
       status[source_index] = 1;
       amrex::Gpu::Atomic::Min(first_failure, source_index);
       return;
@@ -279,7 +302,7 @@ void ReflectedPopulationGpu::Evaluate(
     for (int index = 0; index < job.neighbor_count; ++index) {
       NeighborJob const& neighbor = neighbors[job.first_neighbor + index];
       double const value = samples[neighbor.cell_index].populations[q];
-      if (!(value >= 0.0)) {
+      if (!(value >= 0.0) || !amrex::Math::isfinite(value)) {
         status[source_index] = 1;
         amrex::Gpu::Atomic::Min(first_failure, source_index);
         return;
@@ -289,6 +312,23 @@ void ReflectedPopulationGpu::Evaluate(
       }
     }
     double limiter = 1.0;
+    double available = mean;
+    if (guarded) {
+      auto const& box = bounds[source_index];
+      available = mean * (1. - 1024. * std::numeric_limits<double>::epsilon()) -
+                  box.floor;
+      if (!(available > 0.)) {
+        status[source_index] = 6;
+        amrex::Gpu::Atomic::Min(first_failure, source_index);
+        return;
+      }
+      double delta = 0.;
+      for (int axis = 0; axis < 3; ++axis)
+        delta +=
+            slope[axis] * (slope[axis] < 0 ? box.high[axis] : box.low[axis]);
+      if (delta < -available)
+        limiter = available / (-delta);
+    }
     for (int index = 0; index < job.route_count; ++index) {
       RouteJob const& route = routes[job.first_route + index];
       double correction = 0.0;
@@ -297,12 +337,18 @@ void ReflectedPopulationGpu::Evaluate(
                                      route.volume * centroid[axis]);
       }
       if (correction < 0.0) {
-        double const bound = route.volume * mean / -correction;
+        double const bound = route.volume * available / -correction;
         limiter = bound < limiter ? bound : limiter;
       }
     }
     if (limiter < 1.0 && limiter > 0.0) {
       limiter = ::nextafter(limiter, 0.0);
+    }
+    // Capture the exact limited reconstruction only for curved wall response.
+    if (capture) {
+      trace[4L * source_index] = mean;
+      for (int axis = 0; axis < 3; ++axis)
+        trace[4L * source_index + 1 + axis] = limiter * slope[axis];
     }
     double reflected_mass = 0.0;
     double target_mass = 0.;
@@ -397,7 +443,8 @@ void ReflectedPopulationGpu::Evaluate(
     amrex::Gpu::streamSynchronizeAll();
     int const reason_code = m_host_failure_reason[0];
     char const* reason =
-        reason_code <= 2   ? "Invalid postcollision population or route mass"
+        reason_code == 6 ? "Insufficient positive mean for EB2 storage reserve"
+        : reason_code <= 2 ? "Invalid postcollision population or route mass"
         : reason_code == 3 ? "Invalid reflected source hit mass"
         : reason_code == 4 ? "Invalid reflected source hit moment"
                            : "Reflected source population mass does not close";

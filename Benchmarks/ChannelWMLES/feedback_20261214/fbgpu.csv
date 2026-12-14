@@ -1,0 +1,27 @@
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+28.6,22566498,80,282081.2,282073.0,278330,285338,1459.9,WallSpinGuard::Correct #1
+24.8,19552079,80,244401.0,244794.0,238779,249210,2098.3,WallSpinGuard::Limit #1
+4.8,3777718,80,47221.5,47263.0,45215,48959,897.4,ReflectedPopulationGpu::EvaluateSources #1
+2.7,2099622,80,26245.3,26255.5,25439,27103,381.1,WallSpinGuard::Correct #4
+2.6,2084434,80,26055.4,26064.0,24991,27039,432.9,WallIncidentPlan::Residual #2
+1.5,1173287,80,14666.1,14639.5,14176,15488,283.3,WallSpinGuard::Limit #2
+1.4,1101833,80,13772.9,13775.5,12479,14847,425.2,CurvedWallSampler::Prepare #3
+1.0,749646,80,9370.6,9376.0,7584,10368,386.4,CurvedWallSampler::Prepare #1
+0.9,735670,80,9195.9,9152.0,8992,9472,97.9,ReflectedPopulationGather::Gather #1
+0.7,547026,80,6837.8,6816.0,6336,7455,221.8,WallIncidentPlan::Residual #1
+0.5,428498,80,5356.2,5344.0,5055,5791,151.2,ReflectedTargetWriter::Store #1
+0.5,418678,80,5233.5,5184.0,4832,5760,204.2,ReflectedTargetWriter::Assemble #1
+0.5,417529,80,5219.1,5216.0,4704,5504,138.4,WallReturnGuard::Evaluate #2
+0.4,319191,80,3989.9,3968.0,3712,4481,130.4,WallResponsePlan::Apply #1
+0.4,301076,80,3763.5,3648.0,3168,11551,911.2,WallResponsePlan::Apply #2
+0.4,286812,120,2390.1,2368.0,2080,2912,184.8,WallGather::Fetch #2
+0.3,248600,80,3107.5,3104.0,2719,3744,285.1,ReflectedTargetWriter::PrepareImplicit #1
+0.3,246100,80,3076.3,3023.5,2816,3584,180.3,WallIncidentPlan::Available #1
+0.3,225310,80,2816.4,2624.0,2464,11167,978.1,WallGather::Fetch #2
+0.2,188824,80,2360.3,2304.0,2207,2656,127.4,WallFeedback::Prepare #1
+0.2,172474,80,2155.9,2080.0,1920,2656,157.4,ReflectedTargetRoutes::RouteDevice #2
+0.2,172448,80,2155.6,2016.5,1824,6784,539.4,WallFeedback::Prepare #2
+0.2,137694,80,1721.2,1696.0,1536,2016,81.7,WallSpinGuard::Limit #4
+0.2,131193,80,1639.9,1632.0,1471,1920,40.9,WallSpinGuard::Limit #5
+0.2,126015,80,1575.2,1376.0,1248,7072,923.0,WallSpinGuard::Limit #3
+0.1,111099,80,1388.7,1376.0,1249,1568,34.3,WallReturnGuard::Evaluate #1

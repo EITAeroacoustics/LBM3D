@@ -1,14 +1,19 @@
 # FixedSTL
 
-四层全周期球体。body.stl 是半径 0.75、中心 (16,16,16) 的三角面网格。layout.txt 固定每层块，未启用扰动。
+本目录包含同一固定物体的两个工况，任选一个。两者共用 `body.stl` 与 `run.inputs`，均不需要球体参数。示例几何为半径 0.75、中心 (16,16,16) 的球面。
+
+- [external.inputs](external.inputs) 适用于外流。x 低端速度入口、高端密度出口，y/z 成对远场，三层命名区域叠加基础层。替换 STL 后检查坐标、加密支撑和截面位置。
+- [preprocess.inputs](preprocess.inputs) 用于复现四层全周期网格，由 `layout.txt` 固定各层分块。
+
+两个工况分别使用新目录。下面以外流为例。复现全周期工况时将前处理文件名换为 `preprocess.inputs`。
 
 复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 LBM_ROOT 指定。
 
 ```sh
 p="$LBM_ROOT/bin/lbm3d_preprocess"
 s="$LBM_ROOT/bin/lbm3d"
-"$p" --check-config preprocess.inputs
-"$p" --config preprocess.inputs
+"$p" --check-config external.inputs
+"$p" --config external.inputs
 "$s" --check-config run.inputs
 "$s" --config run.inputs
 ```

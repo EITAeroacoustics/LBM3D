@@ -5,9 +5,12 @@ domain.upper_corner = 32 32 32
 grid.cell_counts = 32 32 32
 grid.max_block_size_cells = 16
 grid.blocking_factors = 8 8 8
-boundary.x = periodic
-boundary.y = periodic
-boundary.z = periodic
+boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
 initial.velocity_amplitude = 0.02
 
 refinement.mode = regions

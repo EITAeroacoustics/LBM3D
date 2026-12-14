@@ -1,0 +1,405 @@
+{
+  "status": "passed",
+  "package_version": "LBM3D_CASE_V18",
+  "package": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/package",
+  "package_header_sha256": "d078839ef51aa85517a19b8cb88925059618edbdd7b6beda5ab4aa5d314c3fa1",
+  "layout_sha256": "aabd6360946860cf78a2d86d9e7c61602fdf332cd20313bfcf4da8abce3ec33b",
+  "reviewed_layout": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/refinement_layout.txt",
+  "case_manifest": null,
+  "small_sphere": false,
+  "contract_sha256": "3a4bbfe95bf337c6fd466fa848e748db201dce1b92507325f050318e6b107fed",
+  "input_sha256": "acb9f1a880a3be1cd825f0408da5d14c14e7f20793c38e39c9ff1a87288916e8",
+  "stl_file_sha256": "7c5729ae6e1abae4b91c9a660be048bcaebd130f147c9e35e19420f77220e65e",
+  "gpu_devices": [
+    "0",
+    "1",
+    "2",
+    "3"
+  ],
+  "stl_solid_volume": 903.4470933289838,
+  "reference_solid_volume": 903.435471846369,
+  "reference_fluid_volume": 14154872.564528154,
+  "level_cells": [
+    1769472,
+    233472,
+    575488,
+    1277952,
+    2097152
+  ],
+  "field_bytes": 452468736,
+  "collect_loads": true,
+  "x_boundary_ledger_available": false,
+  "sponge_faces": {
+    "x_min": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    },
+    "x_max": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    },
+    "y_min": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    },
+    "y_max": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    },
+    "z_min": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    },
+    "z_max": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    }
+  },
+  "requested_steps": [
+    0,
+    1,
+    2,
+    10
+  ],
+  "runs": [
+    {
+      "steps": 0,
+      "ranks": 1,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.549607653,
+      "field_sha256": "0ed46389a3b7855155a9797125ba57644ecde3b8d13360685612f78336f60e42",
+      "level_sha256": [
+        "07ab536d9c9892b7755467d25a2209d2abd381890d179f7e1f9cfc4658da4c37",
+        "ffaafb42654a67092a014f8b6e256b4587099085cd68e38e0d85143cb1964796",
+        "27b328b768edf56dd95e69f2c916a30ce8ef7d6fdfb13c62874da9f275fc9b4d",
+        "0cb29bd3b6adb694b78ed6e101b7fa497a8b6a1b913d20a788feb26939b3324e",
+        "e0967a6d85068d2b762accdd523e691d761b57d038265a4a73ddca6b95aa8e1d"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step0-rank1.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 2,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.549607657,
+      "field_sha256": "0ed46389a3b7855155a9797125ba57644ecde3b8d13360685612f78336f60e42",
+      "level_sha256": [
+        "07ab536d9c9892b7755467d25a2209d2abd381890d179f7e1f9cfc4658da4c37",
+        "ffaafb42654a67092a014f8b6e256b4587099085cd68e38e0d85143cb1964796",
+        "27b328b768edf56dd95e69f2c916a30ce8ef7d6fdfb13c62874da9f275fc9b4d",
+        "0cb29bd3b6adb694b78ed6e101b7fa497a8b6a1b913d20a788feb26939b3324e",
+        "e0967a6d85068d2b762accdd523e691d761b57d038265a4a73ddca6b95aa8e1d"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step0-rank2.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 4,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.549607659,
+      "field_sha256": "0ed46389a3b7855155a9797125ba57644ecde3b8d13360685612f78336f60e42",
+      "level_sha256": [
+        "07ab536d9c9892b7755467d25a2209d2abd381890d179f7e1f9cfc4658da4c37",
+        "ffaafb42654a67092a014f8b6e256b4587099085cd68e38e0d85143cb1964796",
+        "27b328b768edf56dd95e69f2c916a30ce8ef7d6fdfb13c62874da9f275fc9b4d",
+        "0cb29bd3b6adb694b78ed6e101b7fa497a8b6a1b913d20a788feb26939b3324e",
+        "e0967a6d85068d2b762accdd523e691d761b57d038265a4a73ddca6b95aa8e1d"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step0-rank4.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 1,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.543710073,
+      "field_sha256": "2611973dc336a7a430dcc6937ec8ae5e55617d008d807c575196f0adbc9c3926",
+      "level_sha256": [
+        "3be5230af5f1d0d678783e8d39520fc01930494d617966c10bf4a25cdf65a5d0",
+        "b1e112ecea3413a95c3012f8f1fbfbdbfa85b0d977b5affe2459e6a1beeb5bf3",
+        "54dcb910201dd0deef0f067bf3a47afbbdc32c8636fc482055a234093bb1c6a7",
+        "5f38fe557d0ab6b178112ee0bc243643080f34058027aa9784e0510c8216ed5a",
+        "1e1ee2b0ff92c7db4ffca800ccfa715019a311f1dcad7085df1f7e51e48e21d1"
+      ],
+      "last_load": [
+        10.369602178679083,
+        0.2990092619416631,
+        7.225847490613304e-17,
+        -1.4957025304202702e-12,
+        5.187115999712673e-11,
+        0.12637194411274585
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step1-rank1.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 2,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.543710073,
+      "field_sha256": "2611973dc336a7a430dcc6937ec8ae5e55617d008d807c575196f0adbc9c3926",
+      "level_sha256": [
+        "3be5230af5f1d0d678783e8d39520fc01930494d617966c10bf4a25cdf65a5d0",
+        "b1e112ecea3413a95c3012f8f1fbfbdbfa85b0d977b5affe2459e6a1beeb5bf3",
+        "54dcb910201dd0deef0f067bf3a47afbbdc32c8636fc482055a234093bb1c6a7",
+        "5f38fe557d0ab6b178112ee0bc243643080f34058027aa9784e0510c8216ed5a",
+        "1e1ee2b0ff92c7db4ffca800ccfa715019a311f1dcad7085df1f7e51e48e21d1"
+      ],
+      "last_load": [
+        10.369602178679127,
+        0.29900926194166355,
+        7.105427357601002e-15,
+        1.702110674628443e-13,
+        -5.893951993130031e-12,
+        0.126371944173285
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step1-rank2.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 4,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.543710073,
+      "field_sha256": "2611973dc336a7a430dcc6937ec8ae5e55617d008d807c575196f0adbc9c3926",
+      "level_sha256": [
+        "3be5230af5f1d0d678783e8d39520fc01930494d617966c10bf4a25cdf65a5d0",
+        "b1e112ecea3413a95c3012f8f1fbfbdbfa85b0d977b5affe2459e6a1beeb5bf3",
+        "54dcb910201dd0deef0f067bf3a47afbbdc32c8636fc482055a234093bb1c6a7",
+        "5f38fe557d0ab6b178112ee0bc243643080f34058027aa9784e0510c8216ed5a",
+        "1e1ee2b0ff92c7db4ffca800ccfa715019a311f1dcad7085df1f7e51e48e21d1"
+      ],
+      "last_load": [
+        10.369602178679106,
+        0.2990092619416558,
+        3.907985046680551e-14,
+        1.2317924458216112e-13,
+        -4.271250020337902e-12,
+        0.12637194416929987
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step1-rank4.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 1,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.54576967,
+      "field_sha256": "1fa62f23946ed4c43d185e413c88c26a1f185dd60f659f7438f5c29b3774488a",
+      "level_sha256": [
+        "7c29d732b6599bac0687c70c1c3b2f8ba05f91dc83fc72e70766752e1790da1e",
+        "0837e367f952620ab25a2e5bff4cf6309f5b42a7898eb678ff512a8cf2ad93d7",
+        "918de7c211f070b00a96bb6986257ae4570432bcae8294d8c1a2623ca63393f5",
+        "319ea80fc20cb1a3d61930f32b34fce71a0bc6bc05900ba9cd3c66b25ab65f33",
+        "1625498462e2519e8dd5fa185b37085e849fe8cd682a7f1110e1422e98fee8ad"
+      ],
+      "last_load": [
+        7.678688997386575,
+        0.21732479591720383,
+        3.54362569290282e-14,
+        -1.3406543009666623e-12,
+        3.85445218291044e-11,
+        0.04327079669653142
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step2-rank1.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 2,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.54576967,
+      "field_sha256": "1fa62f23946ed4c43d185e413c88c26a1f185dd60f659f7438f5c29b3774488a",
+      "level_sha256": [
+        "7c29d732b6599bac0687c70c1c3b2f8ba05f91dc83fc72e70766752e1790da1e",
+        "0837e367f952620ab25a2e5bff4cf6309f5b42a7898eb678ff512a8cf2ad93d7",
+        "918de7c211f070b00a96bb6986257ae4570432bcae8294d8c1a2623ca63393f5",
+        "319ea80fc20cb1a3d61930f32b34fce71a0bc6bc05900ba9cd3c66b25ab65f33",
+        "1625498462e2519e8dd5fa185b37085e849fe8cd682a7f1110e1422e98fee8ad"
+      ],
+      "last_load": [
+        7.678688997386563,
+        0.21732479591720402,
+        2.842170943040401e-14,
+        -1.30069566228741e-13,
+        -4.231726080661247e-12,
+        0.043270796741387174
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step2-rank2.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 4,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545769673,
+      "field_sha256": "1fa62f23946ed4c43d185e413c88c26a1f185dd60f659f7438f5c29b3774488a",
+      "level_sha256": [
+        "7c29d732b6599bac0687c70c1c3b2f8ba05f91dc83fc72e70766752e1790da1e",
+        "0837e367f952620ab25a2e5bff4cf6309f5b42a7898eb678ff512a8cf2ad93d7",
+        "918de7c211f070b00a96bb6986257ae4570432bcae8294d8c1a2623ca63393f5",
+        "319ea80fc20cb1a3d61930f32b34fce71a0bc6bc05900ba9cd3c66b25ab65f33",
+        "1625498462e2519e8dd5fa185b37085e849fe8cd682a7f1110e1422e98fee8ad"
+      ],
+      "last_load": [
+        7.678688997386588,
+        0.21732479591719311,
+        4.263256414560601e-14,
+        -1.6393136847980827e-13,
+        -3.0306868126217523e-12,
+        0.04327079673843226
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step2-rank4.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 1,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80,
+        160
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545673115,
+      "field_sha256": "1c36d7d7c6c6551cc504b6721d1d4bed686081181cd7ae046947f89d755fe7b7",
+      "level_sha256": [
+        "e5b98d32eefc8a610103f6010259a76db608524d6e653c052e3a54fe5142b826",
+        "458859b431ce5c7cac7fc152ae5cf95cdd0e1d4730bb80941cf38f6d5ec7d2ee",
+        "6703428be995860714dc4dd9a55c66cf484a136cb9ea2128a6b7953b6574d1e7",
+        "7c49ce4767b64eb9dcf7ea7e41693d1c833f2671ed0988f87f724b45cf43af18",
+        "dfa9a64bad979c8972da1bebdfe87031e7d6261e178c63f7648a37882a8d94b4"
+      ],
+      "last_load": [
+        0.6484100361346573,
+        -0.01008173177531993,
+        4.689472920295012e-09,
+        4.188907226170918e-10,
+        -4.977810504456115e-10,
+        0.016353710788883827
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step10-rank1.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 2,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80,
+        160
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.54567312,
+      "field_sha256": "1c36d7d7c6c6551cc504b6721d1d4bed686081181cd7ae046947f89d755fe7b7",
+      "level_sha256": [
+        "e5b98d32eefc8a610103f6010259a76db608524d6e653c052e3a54fe5142b826",
+        "458859b431ce5c7cac7fc152ae5cf95cdd0e1d4730bb80941cf38f6d5ec7d2ee",
+        "6703428be995860714dc4dd9a55c66cf484a136cb9ea2128a6b7953b6574d1e7",
+        "7c49ce4767b64eb9dcf7ea7e41693d1c833f2671ed0988f87f724b45cf43af18",
+        "dfa9a64bad979c8972da1bebdfe87031e7d6261e178c63f7648a37882a8d94b4"
+      ],
+      "last_load": [
+        0.6484100361346667,
+        -0.01008173177531966,
+        4.689503896315728e-09,
+        4.188345191502574e-10,
+        -5.013933712660901e-10,
+        0.016353710792856226
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step10-rank2.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 4,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80,
+        160
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.54567312,
+      "field_sha256": "1c36d7d7c6c6551cc504b6721d1d4bed686081181cd7ae046947f89d755fe7b7",
+      "level_sha256": [
+        "e5b98d32eefc8a610103f6010259a76db608524d6e653c052e3a54fe5142b826",
+        "458859b431ce5c7cac7fc152ae5cf95cdd0e1d4730bb80941cf38f6d5ec7d2ee",
+        "6703428be995860714dc4dd9a55c66cf484a136cb9ea2128a6b7953b6574d1e7",
+        "7c49ce4767b64eb9dcf7ea7e41693d1c833f2671ed0988f87f724b45cf43af18",
+        "dfa9a64bad979c8972da1bebdfe87031e7d6261e178c63f7648a37882a8d94b4"
+      ],
+      "last_load": [
+        0.6484100361346614,
+        -0.010081731775358094,
+        4.689457711037903e-09,
+        4.188361341778135e-10,
+        -5.012916748370344e-10,
+        0.016353710792593512
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb15/box/bits/step10-rank4.log"
+    }
+  ]
+}

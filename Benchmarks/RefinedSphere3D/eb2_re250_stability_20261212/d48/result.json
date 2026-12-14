@@ -1,0 +1,1334 @@
+{
+  "status": "trial_complete",
+  "role": "Re=250 physical diagnostic trial; no automatic physical acceptance",
+  "case": {
+    "package_version": "LBM3D_CASE_V18",
+    "side_boundary": "periodic",
+    "reynolds": 250,
+    "speed": 0.1,
+    "diameter": 12.0,
+    "center": [
+      96.0,
+      96.0,
+      96.0
+    ],
+    "sphere_subdivisions": 5,
+    "wake_perturbation_amplitude": 0.01,
+    "viscosity": 0.0048000000000000004,
+    "domain_cells": [
+      192,
+      96,
+      96
+    ],
+    "level_cells": [
+      1769472,
+      81920,
+      159296,
+      132224
+    ]
+  },
+  "runtime": {
+    "ranks": 1,
+    "gpu_devices": "0",
+    "requested_coarse_steps": 12000,
+    "metrics_interval": 60,
+    "load_interval": 1,
+    "solver_wall_seconds": 2276.802402685862
+  },
+  "evidence": {
+    "solver_sha256": "c9cd3f3c9d9c1f284a28ae7d183ada2cb4998605486ea2d85bfad5da27e08ec0",
+    "input_sha256": "355e50c0bd19898ce090577f1870cc30e9a5556bd0f9ea92e93e4c5a21b65241",
+    "package_header_sha256": "b5c6b9481e5cfdc56293eb26616309a13f7ee211b396804512bd82a78667ebe2",
+    "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+    "rerun_command": "python3 /home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/Benchmarks/RefinedSphere3D/T35_re250_sparse.py gpu/lbm3d /home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/inputs /home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/trial --steps 12000 --ranks 1 --gpu-devices 0 --load-interval 1 --metrics-interval 60 --window-start-tstar 150 --window-end-tstar 200 --sample-points-input /home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/points.csv",
+    "sample_points_input_path": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/points.csv",
+    "sample_points_input_sha256": "3d7a12b3ec579fc1127e1469be6630de651e5c44021e6784d6aeb1b70fd7d731",
+    "solver_command": [
+      "mpirun",
+      "-np",
+      "1",
+      "python3",
+      "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/Benchmarks/TGV3D/rank_gpu.py",
+      "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/gpu/lbm3d",
+      "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/inputs",
+      "package.path=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/package",
+      "physics.nu=0.0048000000000000004",
+      "max_step=12000",
+      "lbm3d.wall_time_limit_s=0",
+      "lbm3d.progress_interval=1200",
+      "lbm3d.metrics_interval=60",
+      "ibm.load_interval=1",
+      "amrex.the_arena_init_size=0",
+      "lbm3d.sample_points_input=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/points.csv",
+      "lbm3d.sample_points_output=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/trial/sample_points_output.csv"
+    ],
+    "solver_log_sha256": "a0a919f6513043442bfb029e1326eb75c2b2ec5c6dbecd3f026f4f3c99095d21",
+    "loads_csv_sha256": "567d2d55e8f1eece29ba4a6447d420f8b023a7ba683347c9af2a693a5c0d69af",
+    "sample_points_output_path": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/x12/trial/sample_points_output.csv",
+    "sample_points_output_sha256": "d9251cdb3351ae26678c29398e7b346acad0e03ab5af4c42fecc21d8894ac48e"
+  },
+  "summary": {
+    "completed_coarse_steps": 12000,
+    "completed_tstar": 200.0,
+    "coarse_dt": 2.0,
+    "level_steps": [
+      12000,
+      24000,
+      48000,
+      96000
+    ],
+    "level_cells": [
+      1769472,
+      81920,
+      159296,
+      132224
+    ],
+    "final_fluid_volume": 14154872.59848625,
+    "final_fluid_mass": 14154624.358683644,
+    "first_sample_to_final_fluid_mass_relative_change": -1.7535939901093327e-05,
+    "fluid_mass_samples": [
+      {
+        "step": 1,
+        "tstar": 0.016666666666666666,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154872.577678474
+      },
+      {
+        "step": 60,
+        "tstar": 1.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154872.586308498
+      },
+      {
+        "step": 120,
+        "tstar": 2.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154690.05032706
+      },
+      {
+        "step": 180,
+        "tstar": 3.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154636.105843285
+      },
+      {
+        "step": 240,
+        "tstar": 4.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154727.975053292
+      },
+      {
+        "step": 300,
+        "tstar": 5.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154722.213855425
+      },
+      {
+        "step": 360,
+        "tstar": 6.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154716.486848976
+      },
+      {
+        "step": 420,
+        "tstar": 7.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154707.390287098
+      },
+      {
+        "step": 480,
+        "tstar": 8.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154701.680642342
+      },
+      {
+        "step": 540,
+        "tstar": 9.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154696.065382712
+      },
+      {
+        "step": 600,
+        "tstar": 10.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154690.903534431
+      },
+      {
+        "step": 660,
+        "tstar": 11.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154685.040032245
+      },
+      {
+        "step": 720,
+        "tstar": 12.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154680.54146074
+      },
+      {
+        "step": 780,
+        "tstar": 13.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154676.295042807
+      },
+      {
+        "step": 840,
+        "tstar": 14.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154672.330957152
+      },
+      {
+        "step": 900,
+        "tstar": 15.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154668.711110504
+      },
+      {
+        "step": 960,
+        "tstar": 16.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154665.286850285
+      },
+      {
+        "step": 1020,
+        "tstar": 17.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154662.024469316
+      },
+      {
+        "step": 1080,
+        "tstar": 18.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154659.076650053
+      },
+      {
+        "step": 1140,
+        "tstar": 19.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154656.059247516
+      },
+      {
+        "step": 1200,
+        "tstar": 20.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154653.623945644
+      },
+      {
+        "step": 1260,
+        "tstar": 21.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154650.857178885
+      },
+      {
+        "step": 1320,
+        "tstar": 22.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154648.546953894
+      },
+      {
+        "step": 1380,
+        "tstar": 23.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154646.201994019
+      },
+      {
+        "step": 1440,
+        "tstar": 24.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154644.061598
+      },
+      {
+        "step": 1500,
+        "tstar": 25.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154641.983830675
+      },
+      {
+        "step": 1560,
+        "tstar": 26.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154640.029062407
+      },
+      {
+        "step": 1620,
+        "tstar": 27.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154638.21721725
+      },
+      {
+        "step": 1680,
+        "tstar": 28.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154636.57642103
+      },
+      {
+        "step": 1740,
+        "tstar": 29.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154635.101630855
+      },
+      {
+        "step": 1800,
+        "tstar": 30.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154633.784129394
+      },
+      {
+        "step": 1860,
+        "tstar": 31.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154632.51269783
+      },
+      {
+        "step": 1920,
+        "tstar": 32.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154631.30487801
+      },
+      {
+        "step": 1980,
+        "tstar": 33.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154630.362525731
+      },
+      {
+        "step": 2040,
+        "tstar": 34.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154629.490889091
+      },
+      {
+        "step": 2100,
+        "tstar": 35.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154628.723608697
+      },
+      {
+        "step": 2160,
+        "tstar": 36.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154628.029080082
+      },
+      {
+        "step": 2220,
+        "tstar": 37.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154627.47104155
+      },
+      {
+        "step": 2280,
+        "tstar": 38.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154626.961747238
+      },
+      {
+        "step": 2340,
+        "tstar": 39.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154626.511129692
+      },
+      {
+        "step": 2400,
+        "tstar": 40.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154626.164256724
+      },
+      {
+        "step": 2460,
+        "tstar": 41.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154625.84119214
+      },
+      {
+        "step": 2520,
+        "tstar": 42.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154625.613614757
+      },
+      {
+        "step": 2580,
+        "tstar": 43.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154625.383479213
+      },
+      {
+        "step": 2640,
+        "tstar": 44.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154625.184994407
+      },
+      {
+        "step": 2700,
+        "tstar": 45.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154625.037818149
+      },
+      {
+        "step": 2760,
+        "tstar": 46.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.911817094
+      },
+      {
+        "step": 2820,
+        "tstar": 47.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.800597107
+      },
+      {
+        "step": 2880,
+        "tstar": 48.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.715075111
+      },
+      {
+        "step": 2940,
+        "tstar": 49.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.632467316
+      },
+      {
+        "step": 3000,
+        "tstar": 50.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.563930465
+      },
+      {
+        "step": 3060,
+        "tstar": 51.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.513101242
+      },
+      {
+        "step": 3120,
+        "tstar": 52.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.467069317
+      },
+      {
+        "step": 3180,
+        "tstar": 53.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.46051383
+      },
+      {
+        "step": 3240,
+        "tstar": 54.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.433072357
+      },
+      {
+        "step": 3300,
+        "tstar": 55.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.386263676
+      },
+      {
+        "step": 3360,
+        "tstar": 56.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.346007155
+      },
+      {
+        "step": 3420,
+        "tstar": 57.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.353584465
+      },
+      {
+        "step": 3480,
+        "tstar": 58.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.34141109
+      },
+      {
+        "step": 3540,
+        "tstar": 59.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.364589415
+      },
+      {
+        "step": 3600,
+        "tstar": 60.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.340672346
+      },
+      {
+        "step": 3660,
+        "tstar": 61.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.347836634
+      },
+      {
+        "step": 3720,
+        "tstar": 62.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.328700475
+      },
+      {
+        "step": 3780,
+        "tstar": 63.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.327723503
+      },
+      {
+        "step": 3840,
+        "tstar": 64.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.348450895
+      },
+      {
+        "step": 3900,
+        "tstar": 65.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.345026962
+      },
+      {
+        "step": 3960,
+        "tstar": 66.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.32795532
+      },
+      {
+        "step": 4020,
+        "tstar": 67.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36232191
+      },
+      {
+        "step": 4080,
+        "tstar": 68.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.338189693
+      },
+      {
+        "step": 4140,
+        "tstar": 69.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.34731293
+      },
+      {
+        "step": 4200,
+        "tstar": 70.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.322602088
+      },
+      {
+        "step": 4260,
+        "tstar": 71.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.339820674
+      },
+      {
+        "step": 4320,
+        "tstar": 72.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.347941034
+      },
+      {
+        "step": 4380,
+        "tstar": 73.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.375096021
+      },
+      {
+        "step": 4440,
+        "tstar": 74.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.369711405
+      },
+      {
+        "step": 4500,
+        "tstar": 75.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.395720165
+      },
+      {
+        "step": 4560,
+        "tstar": 76.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.330752589
+      },
+      {
+        "step": 4620,
+        "tstar": 77.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.351215633
+      },
+      {
+        "step": 4680,
+        "tstar": 78.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.341285538
+      },
+      {
+        "step": 4740,
+        "tstar": 79.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.360814812
+      },
+      {
+        "step": 4800,
+        "tstar": 80.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358246567
+      },
+      {
+        "step": 4860,
+        "tstar": 81.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36580887
+      },
+      {
+        "step": 4920,
+        "tstar": 82.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358777948
+      },
+      {
+        "step": 4980,
+        "tstar": 83.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.352965007
+      },
+      {
+        "step": 5040,
+        "tstar": 84.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35735874
+      },
+      {
+        "step": 5100,
+        "tstar": 85.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.356207825
+      },
+      {
+        "step": 5160,
+        "tstar": 86.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.341953153
+      },
+      {
+        "step": 5220,
+        "tstar": 87.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.360589404
+      },
+      {
+        "step": 5280,
+        "tstar": 88.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.372112343
+      },
+      {
+        "step": 5340,
+        "tstar": 89.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.379737508
+      },
+      {
+        "step": 5400,
+        "tstar": 90.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.380301293
+      },
+      {
+        "step": 5460,
+        "tstar": 91.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.348745741
+      },
+      {
+        "step": 5520,
+        "tstar": 92.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.370638616
+      },
+      {
+        "step": 5580,
+        "tstar": 93.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.333797043
+      },
+      {
+        "step": 5640,
+        "tstar": 94.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.370489582
+      },
+      {
+        "step": 5700,
+        "tstar": 95.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35065724
+      },
+      {
+        "step": 5760,
+        "tstar": 96.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.373864321
+      },
+      {
+        "step": 5820,
+        "tstar": 97.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.352008956
+      },
+      {
+        "step": 5880,
+        "tstar": 98.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.386129098
+      },
+      {
+        "step": 5940,
+        "tstar": 99.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35105754
+      },
+      {
+        "step": 6000,
+        "tstar": 100.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.377917068
+      },
+      {
+        "step": 6060,
+        "tstar": 101.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.328667566
+      },
+      {
+        "step": 6120,
+        "tstar": 102.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.38053027
+      },
+      {
+        "step": 6180,
+        "tstar": 103.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36550855
+      },
+      {
+        "step": 6240,
+        "tstar": 104.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.380045256
+      },
+      {
+        "step": 6300,
+        "tstar": 105.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.365844857
+      },
+      {
+        "step": 6360,
+        "tstar": 106.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.359780466
+      },
+      {
+        "step": 6420,
+        "tstar": 107.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.345573239
+      },
+      {
+        "step": 6480,
+        "tstar": 108.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.349935647
+      },
+      {
+        "step": 6540,
+        "tstar": 109.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.345218379
+      },
+      {
+        "step": 6600,
+        "tstar": 110.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.3620994
+      },
+      {
+        "step": 6660,
+        "tstar": 111.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.355369976
+      },
+      {
+        "step": 6720,
+        "tstar": 112.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.3705862
+      },
+      {
+        "step": 6780,
+        "tstar": 113.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36499138
+      },
+      {
+        "step": 6840,
+        "tstar": 114.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.353356417
+      },
+      {
+        "step": 6900,
+        "tstar": 115.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.352569371
+      },
+      {
+        "step": 6960,
+        "tstar": 116.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.347810335
+      },
+      {
+        "step": 7020,
+        "tstar": 117.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36927178
+      },
+      {
+        "step": 7080,
+        "tstar": 118.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.359913923
+      },
+      {
+        "step": 7140,
+        "tstar": 119.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36906731
+      },
+      {
+        "step": 7200,
+        "tstar": 120.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.357641643
+      },
+      {
+        "step": 7260,
+        "tstar": 121.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35254327
+      },
+      {
+        "step": 7320,
+        "tstar": 122.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.361822376
+      },
+      {
+        "step": 7380,
+        "tstar": 123.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.351685623
+      },
+      {
+        "step": 7440,
+        "tstar": 124.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.360634718
+      },
+      {
+        "step": 7500,
+        "tstar": 125.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.348877117
+      },
+      {
+        "step": 7560,
+        "tstar": 126.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.355253594
+      },
+      {
+        "step": 7620,
+        "tstar": 127.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358274577
+      },
+      {
+        "step": 7680,
+        "tstar": 128.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358312868
+      },
+      {
+        "step": 7740,
+        "tstar": 129.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.365330832
+      },
+      {
+        "step": 7800,
+        "tstar": 130.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358405367
+      },
+      {
+        "step": 7860,
+        "tstar": 131.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358229557
+      },
+      {
+        "step": 7920,
+        "tstar": 132.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.360062933
+      },
+      {
+        "step": 7980,
+        "tstar": 133.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.357562723
+      },
+      {
+        "step": 8040,
+        "tstar": 134.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.363214498
+      },
+      {
+        "step": 8100,
+        "tstar": 135.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35661322
+      },
+      {
+        "step": 8160,
+        "tstar": 136.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.356966997
+      },
+      {
+        "step": 8220,
+        "tstar": 137.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35590624
+      },
+      {
+        "step": 8280,
+        "tstar": 138.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.354827942
+      },
+      {
+        "step": 8340,
+        "tstar": 139.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.363304226
+      },
+      {
+        "step": 8400,
+        "tstar": 140.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.344274981
+      },
+      {
+        "step": 8460,
+        "tstar": 141.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.357117068
+      },
+      {
+        "step": 8520,
+        "tstar": 142.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.347565943
+      },
+      {
+        "step": 8580,
+        "tstar": 143.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.364979269
+      },
+      {
+        "step": 8640,
+        "tstar": 144.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358222013
+      },
+      {
+        "step": 8700,
+        "tstar": 145.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.364240197
+      },
+      {
+        "step": 8760,
+        "tstar": 146.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.350318274
+      },
+      {
+        "step": 8820,
+        "tstar": 147.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.360982742
+      },
+      {
+        "step": 8880,
+        "tstar": 148.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35072163
+      },
+      {
+        "step": 8940,
+        "tstar": 149.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.364702636
+      },
+      {
+        "step": 9000,
+        "tstar": 150.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.343591705
+      },
+      {
+        "step": 9060,
+        "tstar": 151.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35497624
+      },
+      {
+        "step": 9120,
+        "tstar": 152.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.350937739
+      },
+      {
+        "step": 9180,
+        "tstar": 153.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358904554
+      },
+      {
+        "step": 9240,
+        "tstar": 154.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.351851389
+      },
+      {
+        "step": 9300,
+        "tstar": 155.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.350505412
+      },
+      {
+        "step": 9360,
+        "tstar": 156.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.344592463
+      },
+      {
+        "step": 9420,
+        "tstar": 157.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.348523347
+      },
+      {
+        "step": 9480,
+        "tstar": 158.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.349967092
+      },
+      {
+        "step": 9540,
+        "tstar": 159.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.361435499
+      },
+      {
+        "step": 9600,
+        "tstar": 160.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.357055504
+      },
+      {
+        "step": 9660,
+        "tstar": 161.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.357961481
+      },
+      {
+        "step": 9720,
+        "tstar": 162.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35613156
+      },
+      {
+        "step": 9780,
+        "tstar": 163.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.356472993
+      },
+      {
+        "step": 9840,
+        "tstar": 164.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.348977875
+      },
+      {
+        "step": 9900,
+        "tstar": 165.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.346401477
+      },
+      {
+        "step": 9960,
+        "tstar": 166.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.349772964
+      },
+      {
+        "step": 10020,
+        "tstar": 167.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.354401002
+      },
+      {
+        "step": 10080,
+        "tstar": 168.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.355569372
+      },
+      {
+        "step": 10140,
+        "tstar": 169.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.357443161
+      },
+      {
+        "step": 10200,
+        "tstar": 170.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.352872526
+      },
+      {
+        "step": 10260,
+        "tstar": 171.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.348603379
+      },
+      {
+        "step": 10320,
+        "tstar": 172.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.349186324
+      },
+      {
+        "step": 10380,
+        "tstar": 173.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35659623
+      },
+      {
+        "step": 10440,
+        "tstar": 174.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.361680701
+      },
+      {
+        "step": 10500,
+        "tstar": 175.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.359307593
+      },
+      {
+        "step": 10560,
+        "tstar": 176.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36139642
+      },
+      {
+        "step": 10620,
+        "tstar": 177.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35931364
+      },
+      {
+        "step": 10680,
+        "tstar": 178.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.355106078
+      },
+      {
+        "step": 10740,
+        "tstar": 179.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.350474982
+      },
+      {
+        "step": 10800,
+        "tstar": 180.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.352537641
+      },
+      {
+        "step": 10860,
+        "tstar": 181.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.349815357
+      },
+      {
+        "step": 10920,
+        "tstar": 182.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35583729
+      },
+      {
+        "step": 10980,
+        "tstar": 183.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.3569676
+      },
+      {
+        "step": 11040,
+        "tstar": 184.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.363565179
+      },
+      {
+        "step": 11100,
+        "tstar": 185.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.353771867
+      },
+      {
+        "step": 11160,
+        "tstar": 186.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35523068
+      },
+      {
+        "step": 11220,
+        "tstar": 187.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.354415743
+      },
+      {
+        "step": 11280,
+        "tstar": 188.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35985057
+      },
+      {
+        "step": 11340,
+        "tstar": 189.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35767596
+      },
+      {
+        "step": 11400,
+        "tstar": 190.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.361918163
+      },
+      {
+        "step": 11460,
+        "tstar": 191.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358914912
+      },
+      {
+        "step": 11520,
+        "tstar": 192.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.359004911
+      },
+      {
+        "step": 11580,
+        "tstar": 193.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.356649926
+      },
+      {
+        "step": 11640,
+        "tstar": 194.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35665294
+      },
+      {
+        "step": 11700,
+        "tstar": 195.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.35255105
+      },
+      {
+        "step": 11760,
+        "tstar": 196.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.351488963
+      },
+      {
+        "step": 11820,
+        "tstar": 197.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.355310446
+      },
+      {
+        "step": 11880,
+        "tstar": 198.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.360698719
+      },
+      {
+        "step": 11940,
+        "tstar": 199.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.36007643
+      },
+      {
+        "step": 12000,
+        "tstar": 200.0,
+        "fluid_volume": 14154872.59848625,
+        "fluid_mass": 14154624.358683644
+      }
+    ],
+    "final_composite_lattice_metrics": {
+      "step": 12000,
+      "tstar": 200.0,
+      "lattice_mass": 14155524.783578845,
+      "lattice_momentum": [
+        1415449.4020161119,
+        106.41550333056152,
+        -0.00017842903647546926
+      ],
+      "lattice_kinetic": 70796.54888926784
+    },
+    "gpu_arena_mb_range": {
+      "allocated": [
+        652,
+        652
+      ],
+      "used": [
+        649,
+        649
+      ]
+    },
+    "window": {
+      "start_tstar": 150.0,
+      "end_tstar": 200.0,
+      "sample_count": 3001,
+      "cd_mean": 0.7277914956247936,
+      "cd_std": 0.00013994028686840042,
+      "cd_half_window_difference": 3.1994782045963177e-07,
+      "cl_y_mean": -0.06187924310777095,
+      "cl_z_mean": -5.125503094878948e-09,
+      "cl_vector_mean_magnitude": 0.06187924310777117,
+      "cl_y_std": 9.079904144837636e-05,
+      "cl_z_std": 1.328998262248827e-07,
+      "cl_y_half_window_difference": -7.007170772788118e-08,
+      "cl_z_half_window_difference": -1.3766445737160338e-09
+    }
+  }
+}

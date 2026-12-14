@@ -22,7 +22,9 @@ def step_times(mode, ranks):
     return times
 
 
-def compare(before, after, *, compare_mpi=False, inspect_only=False):
+def compare(
+    before, after, *, compare_mpi=False, compare_model=False, inspect_only=False
+):
     for report in (before, after):
         if (
             report["status"] != "passed"
@@ -39,16 +41,28 @@ def compare(before, after, *, compare_mpi=False, inspect_only=False):
                 "T16 performance comparison requires confirmed exclusive resources "
                 "and isolation evidence. Use --inspect-only for diagnostic replay."
             )
-        # Older release reports predate both fields. Only allow those in
-        # diagnostic replay, and never accept an incomplete or active model.
-        if not inspect_only or "turbulence_model" in report or "wall_model" in report:
-            if (report.get("turbulence_model"), report.get("wall_model")) != (
-                "laminar",
-                "resolved",
-            ):
-                raise ValueError("T16 requires laminar flow and resolved walls")
-        if report.get("smagorinsky_cs") is not None:
-            raise ValueError("T16 requires laminar flow and resolved walls")
+    # Only archived reports predate the explicit model pair. Never infer a
+    # missing half of the pair or compare modern runs as legacy model trials.
+    for report in (before, after):
+        if "turbulence_model" in report or "wall_model" in report or "mpirun" in report:
+            if compare_model:
+                raise ValueError("--compare-model is only for legacy T16 reports")
+            if report.get("turbulence_model") != "laminar":
+                raise ValueError("T16 requires turbulence_model=laminar")
+            if report.get("wall_model") != "resolved":
+                raise ValueError("T16 requires wall_model=resolved")
+    models = [report.get("smagorinsky_cs") for report in (before, after)]
+    if compare_model:
+        if compare_mpi or models[0] == models[1]:
+            raise ValueError("vary only the turbulence model")
+        if not before.get("solver_sha256") or before["solver_sha256"] != after.get(
+            "solver_sha256"
+        ):
+            raise ValueError("model comparison requires identical solver_sha256")
+    elif models[0] != models[1]:
+        raise ValueError("different turbulence models")
+    elif models[0] is not None:
+        raise ValueError("T16 requires turbulence_model=laminar")
     if compare_mpi:
         if not before.get("solver_sha256") or before["solver_sha256"] != after.get(
             "solver_sha256"
@@ -61,17 +75,34 @@ def compare(before, after, *, compare_mpi=False, inspect_only=False):
     for key in ("gpu_maps", "preprocess_sha256"):
         if before[key] != after[key]:
             raise ValueError(f"different {key}")
+    for key in ("mpirun", "rank_options"):
+        if before.get(key) != after.get(key):
+            raise ValueError(f"different {key}")
     if not before["modes"] or before["modes"].keys() != after["modes"].keys():
         raise ValueError("different or missing scaling modes")
     result = []
     for name, old in before["modes"].items():
         new = after["modes"][name]
+        if old.get("device_placement") != new.get("device_placement"):
+            raise ValueError(f"{name} has different device_placement")
+        if compare_model:
+            if not old.get("common_run_sha256") or old["common_run_sha256"] != new.get(
+                "common_run_sha256"
+            ):
+                raise ValueError("different common run inputs")
+            for rank in ("1", "2", "4"):
+                if (
+                    old["input_sha256"][rank]["preprocess.inputs"]
+                    != new["input_sha256"][rank]["preprocess.inputs"]
+                ):
+                    raise ValueError("different preprocessor inputs")
+        elif old["input_sha256"] != new["input_sha256"]:
+            raise ValueError("different input_sha256")
         for key in (
             "grid_size",
             "strong_y_factor",
             "max_grid_size",
             "max_grid_size_xz",
-            "input_sha256",
             "y_slab_owners",
         ):
             if old[key] != new[key]:
@@ -88,12 +119,17 @@ def compare(before, after, *, compare_mpi=False, inspect_only=False):
                 "saved_percent": 100 * (1 - current / base),
                 "ranges_overlap": max(min(a), min(b)) <= min(max(a), max(b)),
             }
+            if compare_model:
+                row["before_cs"], row["after_cs"] = models
             if ranks > 1:
                 factor = ranks if name == "strong" else 1
-                row["before_efficiency"] = median(step_times(old, 1)) / (factor * base)
-                row["after_efficiency"] = median(step_times(new, 1)) / (
-                    factor * current
-                )
+                for label, mode, measured in (
+                    ("before", old, base),
+                    ("after", new, current),
+                ):
+                    ideal = median(step_times(mode, 1)) / factor
+                    row[f"{label}_efficiency"] = ideal / measured
+                    row[f"{label}_excess_ms"] = (measured - ideal) * 1000
             if inspect_only:
                 row["performance_eligible"] = False
             result.append(row)
@@ -110,13 +146,23 @@ def main():
         help="vary MPI launch options with identical solver and preprocessor binaries",
     )
     parser.add_argument(
+        "--compare-model",
+        action="store_true",
+        help="vary only turbulence for the same binaries and grid",
+    )
+    parser.add_argument(
         "--inspect-only",
         action="store_true",
         help="replay timings without certifying performance, including archived reports",
     )
     args = parser.parse_args()
     reports = [json.loads(path.read_text()) for path in (args.before, args.after)]
-    rows = compare(*reports, compare_mpi=args.compare_mpi, inspect_only=args.inspect_only)
+    rows = compare(
+        *reports,
+        compare_mpi=args.compare_mpi,
+        compare_model=args.compare_model,
+        inspect_only=args.inspect_only,
+    )
     if args.compare_mpi:
         print(
             json.dumps(

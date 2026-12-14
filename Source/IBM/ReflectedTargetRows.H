@@ -47,7 +47,8 @@ public:
       std::vector<SurfelBoxData> const& local_surfel_boxes,
       ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
       amrex::DistributionMapping const& mapping,
-      amrex::Geometry const& geometry, bool old_step_even);
+      amrex::Geometry const& geometry, bool old_step_even,
+      std::vector<case_io::CellIndex> const& receivers = {});
 
   std::vector<ReflectedTargetRow> const& Rows() const noexcept {
     return m_rows;

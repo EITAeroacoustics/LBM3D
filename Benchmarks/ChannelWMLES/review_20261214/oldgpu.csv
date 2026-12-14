@@ -1,0 +1,27 @@
+Time (%),Total Time (ns),Instances,Avg (ns),Med (ns),Min (ns),Max (ns),StdDev (ns),Name
+28.9,25767279,80,322091.0,321881.0,318585,331961,2244.2,WallSpinGuard::Correct #1
+24.3,21726221,80,271577.8,271290.5,265370,279066,2453.1,WallSpinGuard::Limit #1
+4.7,4203681,80,52546.0,52543.0,50655,54783,945.2,ReflectedPopulationGpu::EvaluateSources #1
+2.7,2399593,80,29994.9,30015.0,29215,30815,341.7,WallSpinGuard::Correct #4
+2.6,2313166,80,28914.6,28895.0,27967,30015,418.0,WallIncidentPlan::Residual #2
+1.5,1300769,80,16259.6,16224.0,15743,16864,251.6,WallSpinGuard::Limit #2
+1.4,1242433,80,15530.4,15551.5,14528,16863,376.9,CurvedWallSampler::Prepare #3
+1.0,860460,80,10755.8,10687.5,10591,11071,134.3,ReflectedPopulationGather::Gather #1
+0.9,842160,80,10527.0,10528.0,8704,11360,374.4,CurvedWallSampler::Prepare #1
+0.6,567156,80,7089.5,7040.0,6751,8096,220.1,WallIncidentPlan::Residual #1
+0.5,472378,80,5904.7,5888.0,5600,6272,143.7,ReflectedTargetWriter::Store #1
+0.5,466937,80,5836.7,5840.0,5568,6400,143.5,WallReturnGuard::Evaluate #2
+0.5,449431,80,5617.9,5583.5,5248,6144,206.2,ReflectedTargetWriter::Assemble #1
+0.4,364726,80,4559.1,4512.0,4320,4832,122.5,WallResponsePlan::Apply #1
+0.4,334008,120,2783.4,2720.0,2464,3296,199.7,WallGather::Fetch #2
+0.4,319094,80,3988.7,3968.5,3647,4895,196.8,WallResponsePlan::Apply #2
+0.3,271194,80,3389.9,3359.5,3136,3936,157.4,WallIncidentPlan::Available #1
+0.3,267419,80,3342.7,3264.0,2880,3968,244.7,ReflectedTargetWriter::PrepareImplicit #1
+0.3,256220,80,3202.8,3072.0,2880,5760,483.3,WallGather::Fetch #2
+0.2,214113,80,2676.4,2592.0,2432,3232,154.8,WallFeedback::Prepare #1
+0.2,200666,80,2508.3,2400.0,2335,3072,207.8,ReflectedTargetRoutes::RouteDevice #2
+0.2,192765,80,2409.6,2304.0,2144,5631,387.3,WallFeedback::Prepare #2
+0.2,159133,80,1989.2,1952.0,1919,2304,91.4,WallSpinGuard::Limit #4
+0.2,154174,80,1927.2,1920.0,1728,2208,63.5,WallSpinGuard::Limit #5
+0.2,142047,80,1775.6,1632.0,1440,7807,849.5,WallSpinGuard::Limit #3
+0.1,130302,80,1628.8,1600.0,1440,1952,80.6,WallReturnGuard::Evaluate #1

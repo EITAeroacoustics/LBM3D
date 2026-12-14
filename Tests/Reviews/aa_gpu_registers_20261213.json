@@ -1,0 +1,947 @@
+{
+  "sha256": {
+    "old.sha": "896c8be690880ba6c9fbe0c5c0c853ca58c75345d23fc808bb4b6ae0472a2b4d",
+    "ibm.sha": "af8dfebfdde1e11a8241e9e50697ba73715c91b03b6aee6cbd5f615a77708cf7",
+    "old/Source/LBM3D/AdvanceAA.cpp": "958857be1f25cb9c95ffdf679c43a5b4aa27b465fa905bf533f142a9b9862513",
+    "old/Source/LBM3D/PhysicalPopulations.H": "a3b82e530f4661e1e154e44636cbf9ba61b1d62e38266068bc313af0138947c1",
+    "ibm/Source/LBM3D/AdvanceAA.cpp": "34a59c0a5310d74f5175a0aa12d4139e6d8ea89533ecfb0becdefd85cc705b1a",
+    "ibm/Source/LBM3D/PhysicalPopulations.H": "a8f6626dc977169cee50e7e45ceeae0ee321cfd4c75527e96ab9252394220cc3",
+    "ibmprod/lbm3d": "a943a0b55fe53b7ee6b3dd87873c95b0a63a8173921638e17b115139fceed6ae",
+    "ibmtest/lbm3d": "909c649548770b5b7aadd55c4dba49c5d0bd790dd0f2ae4f5bc2a993870b9661",
+    "base/lbm3d": "8e1ccc092481f550222ded216700278aababab9e829132508acfafbf83c55d4a"
+  },
+  "resources": {
+    "base": [
+      {
+        "path": "IBM",
+        "model": "SmagorinskyRelaxation",
+        "forced": false,
+        "REG": 250,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "SmagorinskyRelaxation",
+        "forced": true,
+        "REG": 250,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "MolecularRelaxation",
+        "forced": false,
+        "REG": 140,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "MolecularRelaxation",
+        "forced": true,
+        "REG": 150,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 252,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": true,
+        "REG": 250,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 246,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 254,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": true,
+        "REG": 250,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 250,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 248,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": true,
+        "REG": 250,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 242,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 250,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": true,
+        "REG": 248,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 246,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 182,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": true,
+        "REG": 194,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 193,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 182,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": true,
+        "REG": 194,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 193,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 162,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": true,
+        "REG": 170,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 167,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 162,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": true,
+        "REG": 170,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 167,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      }
+    ],
+    "ibmtest": [
+      {
+        "path": "IBM",
+        "model": "SmagorinskyRelaxation",
+        "forced": false,
+        "REG": 90,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "SmagorinskyRelaxation",
+        "forced": true,
+        "REG": 110,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "MolecularRelaxation",
+        "forced": false,
+        "REG": 86,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "MolecularRelaxation",
+        "forced": true,
+        "REG": 108,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 126,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 98,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 136,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 109,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 126,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 94,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 136,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 108,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 122,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 93,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 134,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 107,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 122,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 90,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 134,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 108,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      }
+    ],
+    "ibmprod": [
+      {
+        "path": "IBM",
+        "model": "SmagorinskyRelaxation",
+        "forced": false,
+        "REG": 90,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "SmagorinskyRelaxation",
+        "forced": true,
+        "REG": 110,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "MolecularRelaxation",
+        "forced": false,
+        "REG": 86,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "IBM",
+        "model": "MolecularRelaxation",
+        "forced": true,
+        "REG": 108,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 126,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 98,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 136,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 109,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 126,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 94,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 136,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "SmagorinskyRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 108,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 122,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": false,
+        "sponge": false,
+        "REG": 93,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 134,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": true,
+        "REG": 116,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "odd",
+        "forced": true,
+        "sponge": false,
+        "REG": 107,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 122,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": false,
+        "sponge": false,
+        "REG": 90,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "regular",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 134,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": true,
+        "REG": 112,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      },
+      {
+        "path": "batch",
+        "model": "MolecularRelaxation",
+        "phase": "even",
+        "forced": true,
+        "sponge": false,
+        "REG": 108,
+        "STACK": 0,
+        "SHARED": 0,
+        "LOCAL": 0
+      }
+    ]
+  },
+  "trial_seconds": {
+    "128": {
+      "256": [
+        0.00400410956,
+        0.00383457948,
+        0.00393911894
+      ],
+      "128": [
+        0.00301869694,
+        0.00301946912,
+        0.00317187074
+      ]
+    },
+    "256": {
+      "256": [
+        0.02888089428,
+        0.02883774608,
+        0.02886150508
+      ],
+      "128": [
+        0.02238737556,
+        0.02238863168,
+        0.02236771176
+      ]
+    }
+  }
+}

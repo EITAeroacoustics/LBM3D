@@ -1,0 +1,109 @@
+{
+  "status": "static_layout_only",
+  "base_layout": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/Benchmarks/RefinedSphere3D/sphere_shell_r5_8_layout.txt",
+  "base_layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+  "layout_sha256": "87ac89095d0e617fec0d085f39a711b82b514e8eebbd146c073db7f32b8ea03e",
+  "input_sha256": "2ebda25e4a9b7f16f1e246aefd6c8021902c59d87be3e4d439d4d11eb550eda7",
+  "center_plane_sha256": "40517beaa1cb27d06a4788e2673d301ce862c0c44401959fd085e2185906a657",
+  "sphere_center": [
+    96.0,
+    96.0,
+    96.0
+  ],
+  "sphere_radius": 6.0,
+  "l4_cell_width": 0.125,
+  "x_sponge_cells": [
+    12,
+    12
+  ],
+  "l4_diameter_cells": 96.0,
+  "support_source": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/source96/package",
+  "support_header_sha256": "cfce0e038c9fee2814510dcfda21ff80a3c2b7fb64929daeb97cce694b60e303",
+  "support_inputs_sha256": "637cbd00626770e1d9d1a2ce12c2d4ad1308e2206d50bdb38ba834a2afcd06f7",
+  "support_records": {
+    "sources": 558144,
+    "targets": 2408592,
+    "gradients": 82600,
+    "neighbors": 1889928,
+    "cut_fluid_cells": 43256,
+    "surfels": 43256,
+    "distinct_valid_cells": 165768,
+    "distinct_guard_centers": 82600
+  },
+  "effective_lower_level_cut_cells": {
+    "L0": 0,
+    "L1": 0,
+    "L2": 0,
+    "L3": 0
+  },
+  "all_surface_cuts_on_L4": true,
+  "support_buffer_cells": 2,
+  "support_buffer_stencil": "Chebyshev_3d_on_surfel_sources_and_cut_cells",
+  "support_buffer_meaning": "two L4 cells beyond required IBM/AA support",
+  "valid_support_radial_extents": {
+    "radius_min": 5.723785351495984,
+    "radius_max": 6.471994959052425,
+    "inner_cells": 2.20971718803213,
+    "outer_cells": 3.775959672419397
+  },
+  "guard_center_radial_extents": {
+    "radius_min": 5.890604277151878,
+    "radius_max": 6.265917231339718,
+    "inner_cells": 0.8751657827849755,
+    "outer_cells": 2.127337850717744
+  },
+  "required_radial_extents": {
+    "radius_min": 5.46115544093006,
+    "radius_max": 6.685747433907446,
+    "inner_cells": 4.310756472559518,
+    "outer_cells": 5.485979471259569
+  },
+  "l4_block_edge": 4,
+  "l4_max_box_edge": 32,
+  "cut_fluid_grow2_verified": true,
+  "l4_radial_extents": {
+    "radius_min": 4.8488884035415785,
+    "radius_max": 7.293779455810273,
+    "inner_cells": 9.208892771667372,
+    "outer_cells": 10.350235646482183
+  },
+  "l4_sampled_ray_thickness": {
+    "ray_count": 2054,
+    "radial_sample_step_cells": 0.25,
+    "missing_surface_rays": 0,
+    "sampled_min_inner_cells": 3.0,
+    "sampled_min_outer_cells": 3.75
+  },
+  "original_level_cells": [
+    1769472,
+    81920,
+    159296,
+    132224
+  ],
+  "level_cells": [
+    1769472,
+    81920,
+    159296,
+    132992,
+    389632
+  ],
+  "level_boxes": [
+    54,
+    104,
+    200,
+    672,
+    637
+  ],
+  "added_parent_cells": {
+    "L3": 768,
+    "L2": 0,
+    "L1": 0,
+    "L0": 0
+  },
+  "l3_center_cell_covered": false,
+  "center_plane_cells": {
+    "3": 1552,
+    "4": 3392
+  },
+  "weighted_cell_updates_per_coarse_step": 9868544
+}

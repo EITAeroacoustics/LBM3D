@@ -96,21 +96,24 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
           (!has_open_boundary || BodyForceZero(uniform_body_force)),
       "Single-level body force must be finite; open boundaries require "
       "zero force.");
-  if (has_open_boundary) {
+  if (has_open_boundary || boundary.per_face) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         OpenBoundaryValuesValid(boundary),
         "Open-boundary reference velocity and density must be finite, "
         "with |u|<0.3 and rho>0.");
   }
   char const* version = case_version_v4;
-  if (has_side_far_field) {
+  if (boundary.per_face) {
+    version = case_version_v19;
+  } else if (has_side_far_field) {
     version = case_version_v9;
   } else if (open_x) {
     version = case_version_v7;
   }
   if (sparse_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        open_x && SpongeDefinitionValid(sponge, geom.Domain()) &&
+        !boundary.per_face && open_x &&
+            SpongeDefinitionValid(sponge, geom.Domain()) &&
             SpongeFacesMatchBoundary(sponge, boundary),
         "Sponge regions require x inlet/outlet, valid level-0 boxes and "
         "strengths, and open or compatible mirror faces.");
@@ -157,7 +160,11 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     header << '\n'
            << uniform_body_force.x << ' ' << uniform_body_force.y << ' '
            << uniform_body_force.z << '\n';
-    if (has_open_boundary) {
+    if (boundary.per_face) {
+      for (auto const& state : boundary.states)
+        header << state.density << ' ' << state.velocity[0] << ' '
+               << state.velocity[1] << ' ' << state.velocity[2] << '\n';
+    } else if (has_open_boundary) {
       header << 0 << ' ' << boundary.reference_velocity[0] << ' '
              << boundary.reference_velocity[1] << ' '
              << boundary.reference_velocity[2] << ' '
@@ -183,7 +190,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     }
     header << '\n';
     macro_field.boxArray().writeOn(header);
-    // Reserved V4–V17 mapping slot: packages no longer bind boxes to ranks.
+    // Reserved mapping slot: packages no longer bind boxes to ranks.
     header << '\n' << 0 << '\n';
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -200,6 +207,9 @@ void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
                          BodyForce const& uniform_body_force,
                          bool sparse_layout, SpongeDefinition const& sponge) {
   AMREX_ALWAYS_ASSERT(!refined_levels.empty() && refined_levels.size() <= 16);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !boundary.per_face,
+      "Per-face states require a single-level V19 package.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       coarse_boxes.isDisjoint() &&
           coarse_boxes.minimalBox() == coarse_geometry.Domain() &&

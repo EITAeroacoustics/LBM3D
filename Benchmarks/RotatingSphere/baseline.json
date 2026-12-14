@@ -1,0 +1,316 @@
+{
+  "base": "8489f3d + working tree",
+  "sha256": {
+    "Source/Preprocess/EbTransport.H": "584d6a35152f8f601a57496a0fa89e448b516aeb5e77308e5598445bb2810db4",
+    "Source/Preprocess/EbTransport.cpp": "4f45453542eddfa9a195a6211b408e0a7ac2daf11859e5e209e823df2951cf95",
+    "cmake/PreprocessTargets.cmake": "ffd63da40821d7e77c111a799899f54884e52cc5701df981a9c6bc267cb10380",
+    "Source/Case/EbTransportData.H": "aa8427e31c72af113a606e114420a393e4151e64e451e38b43c2cd1b77d2106d",
+    "Source/IBM/ReflectedPopulationGpu.cpp": "48ec07e7b2da12dfee402d5781e127d5fc0a3ca357ec4125b2320193db6e2630",
+    "Tests/IBM/refined_surfel_contract.cpp": "e731bc0acb80aebef492e159959560ed8d21c1f2adb662380d44bd58ed0bbc1a",
+    "Tests/Preprocess/wall_events.cpp": "0f527fb6e830495cbc395cd678a473d0f16e918bd64f0c3ced307ec70e46fc76",
+    "Tests/Preprocess/WallBalance.H": "9c46b20bc512ba68a73251f64b6e44cfabb46873eb0b271536bb7643022ab935",
+    "Tests/Preprocess/WallFacetAudit.H": "dc3e460bcf7b7f89b7abee4928232c27b7f54e22baea22760054313c503c6209",
+    "Tests/Preprocess/wall_events.py": "cef8ad4a1be3243104f6312a80528aa3ff4af239b9f2c1af83feb535109d56da",
+    "Tests/IBM/test_moving_wall.py": "efbb8a5eb5c068e82db610507f3c5bc026f53beec607bcbf6969bb93a8164429",
+    "Benchmarks/RotatingSphere/conditions.py": "2fc0b01941df17d169af889e6ceac4c1be6528ecb8124c0050151447ff8c99ac",
+    "Benchmarks/RotatingSphere/test_conditions.py": "1007426e177735b453d10af7a1b6b85e0e3dfa64cf181d1053ca659d651ba57f",
+    "Source/LBM3D/Collision.H": "5bfcf10c515c119e6c5499ac784afa4b9cf33aee4978e4dc6ee1a99d0013a8cd",
+    "CMakeLists.txt": "e429c997f5bbdca553cbd8d016be2338010b482c2f119647f1043470aee7e6f0"
+  },
+  "build": {
+    "AMReX_version": "26.11",
+    "cpu": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/unified/amcpu/lib/cmake/AMReX",
+    "cuda": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX",
+    "CMAKE_BUILD_TYPE": "Release",
+    "LBM_DISTRIBUTION_FP32": true,
+    "LBM_ENABLE_TEST_HOOKS": {
+      "cpu": false,
+      "test": true,
+      "prod": false
+    },
+    "cuda_arch": 70
+  },
+  "T69": {
+    "log_sha256": "66f4a41891c8188c6092126d340305b722a8e34cf439b2a9f5c909b21403a367",
+    "status": "passed",
+    "summary": [
+      "Sphere relative projected area errors [0.04904727201440984, 0.012310486894149708, 0.0025890659062203225, 0.0007740163016568546]",
+      "Corner relative repeated-reflection volume errors [0.28852984981818175, 0.02130113454545457, 0.01009072763636365]"
+    ]
+  },
+  "T70": {
+    "log_sha256": "661d34f9f2cbc53f0b44fd8d5a98a7d8263069e6026761debcc9219cddf0a7ad",
+    "status": "passed",
+    "summary": [
+      "V20 empty owners passed",
+      "V20 rejection checks passed"
+    ]
+  },
+  "T71": {
+    "log_sha256": "c3953ae16cdcf10a77f5292100bfb06712aab3e83bb01a354d4b6415e40063c7",
+    "status": "passed",
+    "summary": [
+      "speed=0.0 steps=2 ranks=1 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=-4.27175655959e-17",
+      "speed=0.0 steps=2 ranks=2 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=4.98732999343e-17",
+      "speed=0.0 steps=2 ranks=4 sha256=eaf54cd1c3a7a049cdc530ea55ce077d8b78ca321948c1fb6aa9c843750b10a2 Fx=5.96311194867e-18",
+      "speed=0.02 steps=1 ranks=1 sha256=2706c6b9371e6f09de6731beb80a5a96c8171eb99679cecebce8158085bd83bb Fx=0.0193247896377",
+      "speed=0.02 steps=1 ranks=2 sha256=2706c6b9371e6f09de6731beb80a5a96c8171eb99679cecebce8158085bd83bb Fx=0.0193247896377",
+      "speed=0.02 steps=1 ranks=4 sha256=2706c6b9371e6f09de6731beb80a5a96c8171eb99679cecebce8158085bd83bb Fx=0.0193247896377",
+      "speed=0.02 steps=2 ranks=1 sha256=f84073a4830fae19a9396a959168c62eed7d52a04cfb00e45f9206b17cd68ace Fx=0.0112513375658",
+      "speed=0.02 steps=2 ranks=2 sha256=f84073a4830fae19a9396a959168c62eed7d52a04cfb00e45f9206b17cd68ace Fx=0.0112513375658",
+      "speed=0.02 steps=2 ranks=4 sha256=f84073a4830fae19a9396a959168c62eed7d52a04cfb00e45f9206b17cd68ace Fx=0.0112513375658",
+      "speed=0.02 steps=10 ranks=1 sha256=ac75545bf814f10eb7f2cd912878a3548e6f211867558d7d7aba6a47f6fbeacf Fx=0.00597810941351",
+      "speed=0.02 steps=10 ranks=2 sha256=ac75545bf814f10eb7f2cd912878a3548e6f211867558d7d7aba6a47f6fbeacf Fx=0.00597810941351",
+      "speed=0.02 steps=10 ranks=4 sha256=ac75545bf814f10eb7f2cd912878a3548e6f211867558d7d7aba6a47f6fbeacf Fx=0.00597810941351"
+    ]
+  },
+  "T33": {
+    "status": "complete",
+    "purpose": "Sparse shell structural pilot, not Re=250 physical acceptance",
+    "geometry": {
+      "domain": [
+        384,
+        192,
+        192
+      ],
+      "base_cells": [
+        192,
+        96,
+        96
+      ],
+      "cell_widths": [
+        2.0,
+        1.0,
+        0.5,
+        0.25
+      ],
+      "sphere_radius": 6.0
+    },
+    "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+    "expected_level_cells": [
+      1769472,
+      81920,
+      159296,
+      132224
+    ],
+    "ranks": 4,
+    "steps": 10,
+    "subdivisions": 5,
+    "x_sponge_cells": [
+      0,
+      0
+    ],
+    "preprocess_sha256": "7523d4f650d654e7cfd81dec93c1e5edd4b9bd6f95624836895390927665ff10",
+    "solver_sha256": "61e10cb4f80bb7f29486bd77fafc9913692c8c8a6aa53ae1381e07afd65fdf0b",
+    "stl_file_sha256": "7c5729ae6e1abae4b91c9a660be048bcaebd130f147c9e35e19420f77220e65e",
+    "reference_solid_volume": 903.4470933289838,
+    "preprocess_seconds": 19.023072804997355,
+    "package_header_sha256": "51cd240993f43b47cfbf31e05b0468b03271e4971ffc885b017d04479fcc06c4",
+    "eb_solid_volume": 903.4015137499894,
+    "eb_minus_stl_volume": -0.045579578994420444,
+    "solver_seconds": 8.390723900000012,
+    "level_cells": [
+      1769472,
+      81920,
+      159296,
+      132224
+    ],
+    "level_steps": [
+      10,
+      20,
+      40,
+      80
+    ],
+    "final_fluid_volume": 14154872.59848625,
+    "final_fluid_mass": 14154872.57917456,
+    "final_solid_volume": 903.4015137497336,
+    "solver_log_sha256": "256e85dd676c3b5d36f8230c6ae5fba4253d0161068b95c2917f7fff9ad9e9c0"
+  },
+  "T34": {
+    "status": "passed",
+    "smagorinsky_cs": null,
+    "package_version": "LBM3D_CASE_V20",
+    "package_header_sha256": "51cd240993f43b47cfbf31e05b0468b03271e4971ffc885b017d04479fcc06c4",
+    "layout_sha256": "6ef3c998faa8f98bb272a003593c85917c0e181d1544a136ad285cb579a9578b",
+    "case_manifest": null,
+    "small_sphere": false,
+    "contract_sha256": "7fa818feebc0f13b716e167048cb8b6fb8a0cc883370c4bbe20b16ac26f36433",
+    "input_sha256": "e6ff46920c9aa9febac3b3d0b49a916ea49d250fc4003b0e246ad430e9085925",
+    "stl_file_sha256": "7c5729ae6e1abae4b91c9a660be048bcaebd130f147c9e35e19420f77220e65e",
+    "gpu_devices": [
+      "0",
+      "1",
+      "2",
+      "3"
+    ],
+    "stl_solid_volume": 903.4470933289838,
+    "reference_solid_volume": 903.4015137499894,
+    "reference_fluid_volume": 14154872.59848625,
+    "level_cells": [
+      1769472,
+      81920,
+      159296,
+      132224
+    ],
+    "field_bytes": 162861312,
+    "collect_loads": true,
+    "x_boundary_ledger_available": true,
+    "sponge_faces": {},
+    "requested_steps": [
+      0,
+      1,
+      2,
+      10
+    ],
+    "runs": [
+      {
+        "steps": 0,
+        "ranks": 1,
+        "fluid_mass": 14154872.583566062,
+        "field_sha256": "b2cdc1843876abc14ad6919b81c87d3fb81021eab21c0d4d4976d53599944837",
+        "last_load": null
+      },
+      {
+        "steps": 0,
+        "ranks": 2,
+        "fluid_mass": 14154872.583566062,
+        "field_sha256": "b2cdc1843876abc14ad6919b81c87d3fb81021eab21c0d4d4976d53599944837",
+        "last_load": null
+      },
+      {
+        "steps": 0,
+        "ranks": 4,
+        "fluid_mass": 14154872.583566064,
+        "field_sha256": "b2cdc1843876abc14ad6919b81c87d3fb81021eab21c0d4d4976d53599944837",
+        "last_load": null
+      },
+      {
+        "steps": 1,
+        "ranks": 1,
+        "fluid_mass": 14154872.577678474,
+        "field_sha256": "df81e41142c423c64102766ece189f3011ee404de86fc718d35a934b4c8dd5d4",
+        "last_load": [
+          11.076908339796494,
+          0.3189888051943965,
+          2.961227183601034e-18,
+          5.711421122828707e-13,
+          -1.9833740064808397e-11,
+          0.16461466478661607
+        ]
+      },
+      {
+        "steps": 1,
+        "ranks": 2,
+        "fluid_mass": 14154872.577678476,
+        "field_sha256": "df81e41142c423c64102766ece189f3011ee404de86fc718d35a934b4c8dd5d4",
+        "last_load": [
+          11.076908339796516,
+          0.3189888051943992,
+          -1.4210854715202004e-14,
+          3.3544000910268323e-13,
+          -1.1647571795947442e-11,
+          0.1646146647777338
+        ]
+      },
+      {
+        "steps": 1,
+        "ranks": 4,
+        "fluid_mass": 14154872.577678474,
+        "field_sha256": "df81e41142c423c64102766ece189f3011ee404de86fc718d35a934b4c8dd5d4",
+        "last_load": [
+          11.076908339796525,
+          0.31898880519438677,
+          -8.881784197001252e-15,
+          -2.2613855232833657e-14,
+          7.855938122247608e-13,
+          0.16461466476643505
+        ]
+      },
+      {
+        "steps": 2,
+        "ranks": 1,
+        "fluid_mass": 14154872.579219483,
+        "field_sha256": "1eadd55fcfdb51243cc78d0c174d2c7425bc40dfa9d91c95ac5af2fd5d7ace2d",
+        "last_load": [
+          7.863213685828485,
+          0.22257766391412226,
+          1.4258361743894887e-13,
+          -2.296570119947501e-13,
+          -1.4108095578281923e-11,
+          0.04230482171688901
+        ]
+      },
+      {
+        "steps": 2,
+        "ranks": 2,
+        "fluid_mass": 14154872.579219485,
+        "field_sha256": "1eadd55fcfdb51243cc78d0c174d2c7425bc40dfa9d91c95ac5af2fd5d7ace2d",
+        "last_load": [
+          7.86321368582845,
+          0.22257766391412304,
+          1.2789769243681803e-13,
+          -3.9409447927241104e-13,
+          -8.297584841443495e-12,
+          0.04230482171058314
+        ]
+      },
+      {
+        "steps": 2,
+        "ranks": 4,
+        "fluid_mass": 14154872.579219485,
+        "field_sha256": "1eadd55fcfdb51243cc78d0c174d2c7425bc40dfa9d91c95ac5af2fd5d7ace2d",
+        "last_load": [
+          7.8632136858284385,
+          0.22257766391411593,
+          1.3322676295501878e-13,
+          -6.440507849259092e-13,
+          5.304645611658998e-13,
+          0.042304821702561224
+        ]
+      },
+      {
+        "steps": 10,
+        "ranks": 1,
+        "fluid_mass": 14154872.579174558,
+        "field_sha256": "b742f59e0cb23c9e38a45fc1e79562c08d90b4f7bf636063fc886e2bb029475b",
+        "last_load": [
+          0.6365883540691407,
+          -0.010910299468191602,
+          -7.448054526642059e-09,
+          -1.1645277121554993e-09,
+          -2.745089870746873e-09,
+          0.016009803776143743
+        ]
+      },
+      {
+        "steps": 10,
+        "ranks": 2,
+        "fluid_mass": 14154872.579174558,
+        "field_sha256": "b742f59e0cb23c9e38a45fc1e79562c08d90b4f7bf636063fc886e2bb029475b",
+        "last_load": [
+          0.6365883540691746,
+          -0.010910299468196882,
+          -7.448136329912813e-09,
+          -1.1645196222251353e-09,
+          -2.744619420624872e-09,
+          0.01600980377563921
+        ]
+      },
+      {
+        "steps": 10,
+        "ranks": 4,
+        "fluid_mass": 14154872.57917456,
+        "field_sha256": "b742f59e0cb23c9e38a45fc1e79562c08d90b4f7bf636063fc886e2bb029475b",
+        "last_load": [
+          0.6365883540691804,
+          -0.010910299468182671,
+          -7.448067051996077e-09,
+          -1.1645074037003322e-09,
+          -2.743904159441257e-09,
+          0.016009803774943987
+        ]
+      }
+    ]
+  },
+  "wall_events_binary_sha256": "fafd1cb8eec45413931402743f20e08f919a5a3fbbc666f043e858861b8987a6"
+}

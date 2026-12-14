@@ -1,0 +1,389 @@
+{
+  "status": "passed",
+  "package_version": "LBM3D_CASE_V18",
+  "package": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/d96/package",
+  "package_header_sha256": "0ee7480f5f7abafd9e917bb6befb02d1b6092a5a48678b51772a915cf9542329",
+  "layout_sha256": "87ac89095d0e617fec0d085f39a711b82b514e8eebbd146c073db7f32b8ea03e",
+  "reviewed_layout": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/d96/refinement_layout.txt",
+  "case_manifest": null,
+  "small_sphere": false,
+  "contract_sha256": "3a4bbfe95bf337c6fd466fa848e748db201dce1b92507325f050318e6b107fed",
+  "input_sha256": "2ebda25e4a9b7f16f1e246aefd6c8021902c59d87be3e4d439d4d11eb550eda7",
+  "stl_file_sha256": "7c5729ae6e1abae4b91c9a660be048bcaebd130f147c9e35e19420f77220e65e",
+  "gpu_devices": [
+    "0",
+    "1",
+    "2",
+    "3"
+  ],
+  "stl_solid_volume": 903.4470933289838,
+  "reference_solid_volume": 903.435471846369,
+  "reference_fluid_volume": 14154872.564528154,
+  "level_cells": [
+    1769472,
+    81920,
+    159296,
+    132992,
+    389632
+  ],
+  "field_bytes": 192531712,
+  "collect_loads": true,
+  "x_boundary_ledger_available": false,
+  "sponge_faces": {
+    "x_min": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    },
+    "x_max": {
+      "thickness_cells": 12,
+      "maximum_strength": 0.15
+    }
+  },
+  "requested_steps": [
+    0,
+    1,
+    2,
+    10
+  ],
+  "runs": [
+    {
+      "steps": 0,
+      "ranks": 1,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.54960796,
+      "field_sha256": "2c169a0147f4eb33d37f983c360237a93249cfaa404e1d51283a440284f9161d",
+      "level_sha256": [
+        "07ab536d9c9892b7755467d25a2209d2abd381890d179f7e1f9cfc4658da4c37",
+        "5ea7218c4e2b2593a0762b64cb542670fae8b59058450e5c9cebc697f947cc90",
+        "1d75166adcb0cc39a798ecb7812ed8dc2c3e5a49ba7ef19550850f6a1115b742",
+        "f130014db32a969b14b35da6ee3ee013cfa0cc5d21eba67ec074a39415d9e308",
+        "e269beedac6260cfd869dcc059ac44d89f7725bab80996b776623671ef5f8950"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step0-rank1.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 2,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.549607962,
+      "field_sha256": "2c169a0147f4eb33d37f983c360237a93249cfaa404e1d51283a440284f9161d",
+      "level_sha256": [
+        "07ab536d9c9892b7755467d25a2209d2abd381890d179f7e1f9cfc4658da4c37",
+        "5ea7218c4e2b2593a0762b64cb542670fae8b59058450e5c9cebc697f947cc90",
+        "1d75166adcb0cc39a798ecb7812ed8dc2c3e5a49ba7ef19550850f6a1115b742",
+        "f130014db32a969b14b35da6ee3ee013cfa0cc5d21eba67ec074a39415d9e308",
+        "e269beedac6260cfd869dcc059ac44d89f7725bab80996b776623671ef5f8950"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step0-rank2.log"
+    },
+    {
+      "steps": 0,
+      "ranks": 4,
+      "level_steps": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.549607962,
+      "field_sha256": "2c169a0147f4eb33d37f983c360237a93249cfaa404e1d51283a440284f9161d",
+      "level_sha256": [
+        "07ab536d9c9892b7755467d25a2209d2abd381890d179f7e1f9cfc4658da4c37",
+        "5ea7218c4e2b2593a0762b64cb542670fae8b59058450e5c9cebc697f947cc90",
+        "1d75166adcb0cc39a798ecb7812ed8dc2c3e5a49ba7ef19550850f6a1115b742",
+        "f130014db32a969b14b35da6ee3ee013cfa0cc5d21eba67ec074a39415d9e308",
+        "e269beedac6260cfd869dcc059ac44d89f7725bab80996b776623671ef5f8950"
+      ],
+      "last_load": null,
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step0-rank4.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 1,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.543720482,
+      "field_sha256": "efd047f56972bd6e9ff8e8f4f11af2ece98c25f5681f98d881f7bb753cb1c2a4",
+      "level_sha256": [
+        "d15b7d6a92353cd822bd96a911942e1161ca3e40aaa38c3032090fc28616774e",
+        "1bfa7a185b1a9364e21019685a1298b574350d87a7feeb520de928ccde3dc697",
+        "9443d620c75663414db34d93c799cafb7dbf1b3c7a0511342168f1853f5fd6fd",
+        "febf1d3793bad9f14fed455defed9082ef03ffdf5c4f507dec10a7358a177b4b",
+        "66a10e6923e3f2ab834f95f637393c6fa2f304997d3b7cee73a821442483006e"
+      ],
+      "last_load": [
+        10.37703791980038,
+        0.29918610308862076,
+        -5.277518769541875e-13,
+        -5.545197488376051e-13,
+        4.5193317366658763e-11,
+        0.126361393342554
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step1-rank1.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 2,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.543720488,
+      "field_sha256": "efd047f56972bd6e9ff8e8f4f11af2ece98c25f5681f98d881f7bb753cb1c2a4",
+      "level_sha256": [
+        "d15b7d6a92353cd822bd96a911942e1161ca3e40aaa38c3032090fc28616774e",
+        "1bfa7a185b1a9364e21019685a1298b574350d87a7feeb520de928ccde3dc697",
+        "9443d620c75663414db34d93c799cafb7dbf1b3c7a0511342168f1853f5fd6fd",
+        "febf1d3793bad9f14fed455defed9082ef03ffdf5c4f507dec10a7358a177b4b",
+        "66a10e6923e3f2ab834f95f637393c6fa2f304997d3b7cee73a821442483006e"
+      ],
+      "last_load": [
+        10.377037919800353,
+        0.29918610308861915,
+        -5.115907697472721e-13,
+        1.0100115188649283e-12,
+        -9.07629527091558e-12,
+        0.12636139340335695
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step1-rank2.log"
+    },
+    {
+      "steps": 1,
+      "ranks": 4,
+      "level_steps": [
+        1,
+        2,
+        4,
+        8,
+        16
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.543720486,
+      "field_sha256": "efd047f56972bd6e9ff8e8f4f11af2ece98c25f5681f98d881f7bb753cb1c2a4",
+      "level_sha256": [
+        "d15b7d6a92353cd822bd96a911942e1161ca3e40aaa38c3032090fc28616774e",
+        "1bfa7a185b1a9364e21019685a1298b574350d87a7feeb520de928ccde3dc697",
+        "9443d620c75663414db34d93c799cafb7dbf1b3c7a0511342168f1853f5fd6fd",
+        "febf1d3793bad9f14fed455defed9082ef03ffdf5c4f507dec10a7358a177b4b",
+        "66a10e6923e3f2ab834f95f637393c6fa2f304997d3b7cee73a821442483006e"
+      ],
+      "last_load": [
+        10.377037919800376,
+        0.29918610308862714,
+        -5.275779813018744e-13,
+        9.592049377005196e-13,
+        -7.299272297700554e-12,
+        0.12636139340158714
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step1-rank4.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 1,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545364566,
+      "field_sha256": "88001c832a280c13b1fa79cf7e73133c66c96b64950f9d4ed5c9f68f10991635",
+      "level_sha256": [
+        "09c9d72428bd98c481bff3bf694f3f99e2dc5bd41bd98ede2556c8ea5024b630",
+        "47475ba2069e6e2a4d8f98a94a5cd86e60bdfbbf0ca3de2e55441f1c4398d497",
+        "025ab63c2aeede23d296b809837a6d1f03cab7408403313f895ec02b89d54ad0",
+        "6d63697d1d60461b7365e8776648f4326e4d62526b74f0d6cefee6d655148c4a",
+        "b928ce59b7780f12e0996d13c953c7d34f518d7f412688496eae962750b8dd85"
+      ],
+      "last_load": [
+        7.683553597283806,
+        0.21743941863170801,
+        -1.049883545058368e-10,
+        1.9331884921587947e-10,
+        1.9234068201671008e-10,
+        0.04326334191408871
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step2-rank1.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 2,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545364568,
+      "field_sha256": "88001c832a280c13b1fa79cf7e73133c66c96b64950f9d4ed5c9f68f10991635",
+      "level_sha256": [
+        "09c9d72428bd98c481bff3bf694f3f99e2dc5bd41bd98ede2556c8ea5024b630",
+        "47475ba2069e6e2a4d8f98a94a5cd86e60bdfbbf0ca3de2e55441f1c4398d497",
+        "025ab63c2aeede23d296b809837a6d1f03cab7408403313f895ec02b89d54ad0",
+        "6d63697d1d60461b7365e8776648f4326e4d62526b74f0d6cefee6d655148c4a",
+        "b928ce59b7780f12e0996d13c953c7d34f518d7f412688496eae962750b8dd85"
+      ],
+      "last_load": [
+        7.68355359728381,
+        0.21743941863170146,
+        -1.050040054906276e-10,
+        1.9445588889110965e-10,
+        1.5215761983711218e-10,
+        0.043263341959135226
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step2-rank2.log"
+    },
+    {
+      "steps": 2,
+      "ranks": 4,
+      "level_steps": [
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545364572,
+      "field_sha256": "88001c832a280c13b1fa79cf7e73133c66c96b64950f9d4ed5c9f68f10991635",
+      "level_sha256": [
+        "09c9d72428bd98c481bff3bf694f3f99e2dc5bd41bd98ede2556c8ea5024b630",
+        "47475ba2069e6e2a4d8f98a94a5cd86e60bdfbbf0ca3de2e55441f1c4398d497",
+        "025ab63c2aeede23d296b809837a6d1f03cab7408403313f895ec02b89d54ad0",
+        "6d63697d1d60461b7365e8776648f4326e4d62526b74f0d6cefee6d655148c4a",
+        "b928ce59b7780f12e0996d13c953c7d34f518d7f412688496eae962750b8dd85"
+      ],
+      "last_load": [
+        7.6835535972837725,
+        0.21743941863168903,
+        -1.049862419222336e-10,
+        1.944188421365567e-10,
+        1.534693483407068e-10,
+        0.04326334195782072
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step2-rank4.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 1,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80,
+        160
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545318982,
+      "field_sha256": "8d77246326084802b5ebaad5a8bd1db8229917b1f6ac0b6a24343ac1d8bb416d",
+      "level_sha256": [
+        "612ebc06f77d00ae579d88ce5c0044200abfbc8d8bd08af52358c74d90a18ea6",
+        "e712437acfe6fdf403801a0f7fe05ee375a1f5ce3c661635bba8cc08a25e13a0",
+        "93519a874112ee66428f603cf2c5c50fa0a50fd5aa88580e41b459c2f12b6f4d",
+        "dc784b18504889f15ea3c726eeed1dca5326c47d0641419e099f94077d7036c2",
+        "ca5496a5b2cb273b1fef28fc306a2a6f0d889ee1928342d7a0636974916b397e"
+      ],
+      "last_load": [
+        0.6561731203070404,
+        -0.010166824750284513,
+        4.691836512544891e-09,
+        5.461300746952618e-10,
+        -7.336020626816795e-10,
+        0.01634679800695797
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step10-rank1.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 2,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80,
+        160
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545318983,
+      "field_sha256": "8d77246326084802b5ebaad5a8bd1db8229917b1f6ac0b6a24343ac1d8bb416d",
+      "level_sha256": [
+        "612ebc06f77d00ae579d88ce5c0044200abfbc8d8bd08af52358c74d90a18ea6",
+        "e712437acfe6fdf403801a0f7fe05ee375a1f5ce3c661635bba8cc08a25e13a0",
+        "93519a874112ee66428f603cf2c5c50fa0a50fd5aa88580e41b459c2f12b6f4d",
+        "dc784b18504889f15ea3c726eeed1dca5326c47d0641419e099f94077d7036c2",
+        "ca5496a5b2cb273b1fef28fc306a2a6f0d889ee1928342d7a0636974916b397e"
+      ],
+      "last_load": [
+        0.6561731203069563,
+        -0.010166824750287518,
+        4.691870003625809e-09,
+        5.46076933671813e-10,
+        -7.370335453060761e-10,
+        0.01634679801098457
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step10-rank2.log"
+    },
+    {
+      "steps": 10,
+      "ranks": 4,
+      "level_steps": [
+        10,
+        20,
+        40,
+        80,
+        160
+      ],
+      "fluid_volume": 14154872.564528154,
+      "fluid_mass": 14154872.545318985,
+      "field_sha256": "8d77246326084802b5ebaad5a8bd1db8229917b1f6ac0b6a24343ac1d8bb416d",
+      "level_sha256": [
+        "612ebc06f77d00ae579d88ce5c0044200abfbc8d8bd08af52358c74d90a18ea6",
+        "e712437acfe6fdf403801a0f7fe05ee375a1f5ce3c661635bba8cc08a25e13a0",
+        "93519a874112ee66428f603cf2c5c50fa0a50fd5aa88580e41b459c2f12b6f4d",
+        "dc784b18504889f15ea3c726eeed1dca5326c47d0641419e099f94077d7036c2",
+        "ca5496a5b2cb273b1fef28fc306a2a6f0d889ee1928342d7a0636974916b397e"
+      ],
+      "last_load": [
+        0.6561731203069616,
+        -0.01016682475027153,
+        4.691852240057415e-09,
+        5.460785851285621e-10,
+        -7.369218013586476e-10,
+        0.016346798010858393
+      ],
+      "log": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/bits96/step10-rank4.log"
+    }
+  ]
+}

@@ -35,7 +35,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   bool const supported_marker =
       marker == case_version_v4 || marker == case_version_v7 ||
       marker == case_version_v9 || marker == case_version_v10 ||
-      marker == case_version_v17 || marker == case_version_v20;
+      marker == case_version_v17 || marker == case_version_v19 ||
+      marker == case_version_v20;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       supported_marker,
       "Case package Complete is empty or has an unsupported version: " +
@@ -63,6 +64,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   LoadedCasePackage package;
   SpongeDefinition sponge;
   package.version = version;
+  package.boundary.per_face = version == case_version_v19;
   input >> package.units;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.units == "dimensionless",
@@ -73,11 +75,14 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     case BoundaryCondition::NoSlipWall:
     case BoundaryCondition::Symmetry:
       return true;
+    case BoundaryCondition::SlipWall:
+      return package.boundary.per_face;
     case BoundaryCondition::VelocityInlet:
     case BoundaryCondition::DensityOutlet:
-      return has_open_boundary_fields;
+      return package.boundary.per_face || has_open_boundary_fields;
     case BoundaryCondition::FarField:
-      return version == case_version_v9 || eb || has_precomputed_sponge;
+      return package.boundary.per_face || version == case_version_v9 || eb ||
+             has_precomputed_sponge;
     }
     return false;
   };
@@ -95,7 +100,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   input >> package.uniform_body_force.x >> package.uniform_body_force.y >>
       package.uniform_body_force.z;
-  if (has_open_boundary_fields) {
+  if (package.boundary.per_face) {
+    for (auto& state : package.boundary.states)
+      input >> state.density >> state.velocity[0] >> state.velocity[1] >>
+          state.velocity[2];
+  } else if (has_open_boundary_fields) {
     input >> package.has_surfels >> package.boundary.reference_velocity[0] >>
         package.boundary.reference_velocity[1] >>
         package.boundary.reference_velocity[2] >>
@@ -118,10 +127,10 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
                                    "Case package Header is incomplete.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       BoundaryConfigurationValid(package.boundary),
-      "Case package has an unsupported boundary face pairing or an "
-      "x inlet/outlet with no-slip side faces; regenerate the package.");
+      "Case package has an unsupported boundary face pairing for " + version +
+          ". Check periodic pairs and the inlet/outlet axis.");
   bool const has_open_boundary = HasOpenBoundary(package.boundary);
-  if (has_open_boundary) {
+  if (has_open_boundary || package.boundary.per_face) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         OpenBoundaryValuesValid(package.boundary),
         "Case package open-boundary reference velocity and density must "
@@ -181,12 +190,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       "Case package base boxes must cover their complete domain.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       BoundaryDomainValid(package.boundary, package.boxes.minimalBox()),
-      "Case package x inlet/outlet needs three cells; y/z far-field "
+      "Case package inlet/outlet axis needs three cells; far-field axis "
       "needs two distinct boundary cells. Regenerate the package.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       BoundaryLayoutValid(package.boundary, package.boxes.minimalBox(),
                           package.boxes),
-      "Case package x inlet/outlet has a one-cell-thick boundary box; "
+      "Case package inlet/outlet has a one-cell-thick boundary box; "
       "regenerate with larger blocking_factor or max_grid_size.");
   if (has_precomputed_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

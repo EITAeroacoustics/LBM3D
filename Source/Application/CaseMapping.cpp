@@ -1,111 +1,71 @@
-#include <AMReX_BLProfiler.H>
 #include "CaseMapping.H"
-
 #include <CasePackage.H>
+#include <EbPackage.H>
+#include <LBM3D.H>
 
 #include <AMReX.H>
-#include <AMReX_GpuDevice.H>
+#include <AMReX_BLProfiler.H>
+#include <AMReX_BoxList.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <mpi.h>
-#include <AMReX_ParmParse.H>
-#include <AMReX_BoxList.H>
-#include <cmath>
-
 #include <algorithm>
-#include <array>
-#include <cstdlib>
-#include <sstream>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lbm3d {
 namespace {
 
-constexpr int mapping_report_bytes = 512;
-
-std::string CurrentRankSignature() {
-  char host[MPI_MAX_PROCESSOR_NAME];
-  int length = 0;
-  BL_MPI_REQUIRE(MPI_Get_processor_name(host, &length));
-  std::ostringstream text;
-  text << std::string(host, length) << '|' << amrex::Gpu::Device::deviceName()
-       << '|' << amrex::Gpu::Device::devicePropMajor() << '.'
-       << amrex::Gpu::Device::devicePropMinor() << '|'
-       << amrex::Gpu::Device::totalGlobalMem() << '|';
-  char const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
-  text << (visible == nullptr ? "unset" : visible) << '|'
-       << amrex::Gpu::Device::deviceId();
-  return text.str();
-}
-
 void ReportMapping(LoadedCasePackage const& package, int level,
                    amrex::DistributionMapping const& mapping) {
-  char const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
-  int const device_id = amrex::Gpu::Device::deviceId();
-  std::ostringstream metadata;
-  metadata << "device_id=" << device_id
-           << " visible_devices=" << (visible == nullptr ? "unset" : visible);
-  std::string const local_metadata = metadata.str();
-  std::string const local_signature = CurrentRankSignature();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      local_metadata.size() + local_signature.size() + 2 <=
-          mapping_report_bytes,
-      "Rank mapping report exceeds its metadata field size.");
-  std::array<char, mapping_report_bytes> local_bytes{};
-  std::copy(local_metadata.begin(), local_metadata.end(), local_bytes.begin());
-  std::copy(local_signature.begin(), local_signature.end(),
-            local_bytes.begin() + local_metadata.size() + 1);
-  int const ranks = amrex::ParallelDescriptor::NProcs();
-  std::vector<char> gathered;
-  if (amrex::ParallelDescriptor::IOProcessor()) {
-    gathered.resize(static_cast<std::size_t>(ranks) * mapping_report_bytes);
-  }
-  amrex::ParallelDescriptor::Gather(
-      local_bytes.data(), mapping_report_bytes, gathered.data(),
-      mapping_report_bytes, amrex::ParallelDescriptor::IOProcessorNumber());
-  if (!amrex::ParallelDescriptor::IOProcessor()) {
+  // The processor map is already available on the I/O rank.
+  if (!amrex::ParallelDescriptor::IOProcessor())
     return;
-  }
+  int const ranks = amrex::ParallelDescriptor::NProcs();
   auto const& boxes = LevelBoxes(package, level);
-  std::vector<int> box_counts(ranks);
-  std::vector<amrex::Long> cell_counts(ranks);
-  std::vector<std::string> box_ids(ranks);
+  struct RankSummary {
+    amrex::Long cells = 0;
+    int count = 0;
+    int first = -1;
+  };
+  // Prepend in reverse ID order. Store one integer per box, then stream
+  // each rank's IDs in ascending order without building text for all ranks.
+  std::vector<RankSummary> summary(ranks);
+  std::vector<int> next(boxes.size());
   auto const& owners = mapping.ProcessorMap();
-  for (int box = 0; box < boxes.size(); ++box) {
-    int const rank = owners[box];
-    if (box_counts[rank]++ != 0) {
-      box_ids[rank] += ',';
-    }
-    box_ids[rank] += std::to_string(box);
-    cell_counts[rank] += boxes[box].numPts();
+  for (int box = static_cast<int>(boxes.size()) - 1; box >= 0; --box) {
+    auto& row = summary[owners[box]];
+    next[box] = row.first;
+    row.first = box;
+    ++row.count;
+    row.cells += boxes[box].numPts();
   }
-  std::string const level_label =
-      level == 0 ? "" : "level=" + std::to_string(level) + " ";
   for (int rank = 0; rank < ranks; ++rank) {
-    char const* row =
-        gathered.data() + static_cast<std::size_t>(rank) * mapping_report_bytes;
-    std::string const rank_metadata(row);
-    std::string const rank_signature(row + rank_metadata.size() + 1);
-    amrex::Print() << "CASE_MAPPING " << level_label << "rank=" << rank << ' '
-                   << rank_metadata << " boxes=" << box_counts[rank]
-                   << " cells=" << cell_counts[rank]
-                   << " box_ids=" << box_ids[rank]
-                   << " hardware=" << rank_signature << '\n';
+    auto const& row = summary[rank];
+    amrex::Print out;
+    out << "CASE_MAPPING ";
+    if (level > 0)
+      out << "level=" << level << ' ';
+    out << "rank=" << rank << " boxes=" << row.count << " cells=" << row.cells
+        << " box_ids=";
+    for (int box = row.first; box != -1; box = next[box]) {
+      if (box != row.first)
+        out << ',';
+      out << box;
+    }
+    out << '\n';
   }
 }
 
-amrex::Vector<double> Costs(LoadedCasePackage const& package, int level) {
+amrex::Vector<double> Costs(std::string const& directory,
+                            LoadedCasePackage const& package, int level,
+                            amrex::Vector<double> const& weights) {
   auto const& boxes = LevelBoxes(package, level);
-  amrex::Vector<double> weights{1., 1., 1., 1.};
-  amrex::ParmParse("lbm3d").queryarr("mapping_weights", weights);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      weights.size() == 4 &&
-          std::all_of(weights.begin(), weights.end(),
-                      [](double x) { return std::isfinite(x) && x >= 0; }),
-      "mapping_weights requires four finite nonnegative costs for interface, "
-      "sponge, sources, arrivals.");
   amrex::Vector<double> cost(boxes.size());
   amrex::BoxArray covered;
   if (level + 1 < LevelCount(package))
@@ -137,67 +97,193 @@ amrex::Vector<double> Costs(LoadedCasePackage const& package, int level) {
       cost[sponge.ParentIndex(i)] += weights[1] * sponge.boxes[i].numPts();
   }
   if (package.has_surfels && level == package.surfel_level) {
-    std::string path;
-    amrex::ParmParse("package").get("path", path);
-    amrex::Vector<char> buffer;
-    amrex::ParallelDescriptor::ReadAndBcastFile(path + "/EbWork", buffer);
-    std::istringstream input(std::string(buffer.data(), buffer.size() - 1));
-    for (int b = 0; b < boxes.size(); ++b) {
-      int id;
-      amrex::Long sources, arrivals;
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE((input >> id >> sources >> arrivals) &&
-                                           id == b && sources >= 0 &&
-                                           arrivals >= 0,
-                                       "Invalid EB2 work counts.");
-      cost[b] += weights[2] * sources + weights[3] * arrivals;
+    ReadEbWork(directory, package, [&](int box, EbBlockWork work) {
+      cost[box] += weights[2] * work.sources + weights[3] * work.arrivals;
+    });
+  }
+  for (double value : cost) {
+    if (!std::isfinite(value) || value <= 0)
+      throw std::runtime_error("Invalid block cost. Check mapping_weights.");
+  }
+  return cost;
+}
+
+using amrex::DistributionMapping;
+
+// Partition without collective rank sorting. Only the I/O rank holds the
+// per-box costs and AMReX partitioner's temporary storage.
+amrex::Vector<int> AssignBoxes(std::string const& directory,
+                               LoadedCasePackage const& package, int level,
+                               MappingOptions const& options,
+                               DistributionMapping const& rank_order) {
+  auto const& boxes = LevelBoxes(package, level);
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  auto const costs = DistributionMapping::ConvertCostRealToLong(
+      Costs(directory, package, level, options.weights));
+  DistributionMapping buckets;
+  bool const sfc = options.mode == "weighted_sfc";
+  if (sfc) {
+    buckets.SFCProcessorMap(boxes, costs, ranks, false);
+  } else {
+    buckets.KnapSackProcessorMap(costs, ranks, nullptr, true,
+                                 std::numeric_limits<int>::max(), false);
+  }
+
+  auto owners = buckets.ProcessorMap();
+  // Multilevel SFC keeps the same rank order across refinement interfaces.
+  if (sfc && LevelCount(package) > 1)
+    return owners;
+
+  // AMReX uses input order for small knapsacks, including SFC's fallback.
+  bool const knapsack =
+      !sfc ||
+      boxes.size() < amrex::Long(ranks) * DistributionMapping::SFC_Threshold();
+  if (knapsack && boxes.size() <= ranks) {
+    for (int& owner : owners)
+      owner = rank_order[owner];
+    return owners;
+  }
+
+  // One bucket per rank. Use the same integer costs and stable weight order
+  // as AMReX, then place the heaviest bucket on the least occupied rank.
+  amrex::Vector<amrex::Long> totals(ranks, 0);
+  for (int box = 0; box < boxes.size(); ++box)
+    totals[owners[box]] += costs[box];
+  DistributionMapping weight_order;
+  weight_order.RoundRobinProcessorMap(totals, ranks, false);
+  for (int& owner : owners)
+    owner = rank_order[weight_order[owner]];
+  return owners;
+}
+
+DistributionMapping WeightedMapping(std::string const& directory,
+                                    LoadedCasePackage const& package, int level,
+                                    MappingOptions const& options) {
+  namespace mpi = amrex::ParallelDescriptor;
+  auto const& boxes = LevelBoxes(package, level);
+  if (boxes.size() >= std::numeric_limits<int>::max())
+    throw std::runtime_error(
+        "Too many boxes for weighted mapping. Increase the block size.");
+
+  DistributionMapping rank_order;
+  if (options.mode == "weighted_knapsack" || LevelCount(package) == 1) {
+    // This AMReX call collectively orders ranks by existing FAB memory.
+    rank_order.RoundRobinProcessorMap(mpi::NProcs(), mpi::NProcs());
+  }
+
+  amrex::Vector<int> owners;
+  int const root = mpi::IOProcessorNumber();
+  std::string error;
+  if (mpi::IOProcessor()) {
+    try {
+      owners = AssignBoxes(directory, package, level, options, rank_order);
+    } catch (std::exception const& e) {
+      error = e.what();
     }
   }
-  for (double value : cost)
-    AMREX_ALWAYS_ASSERT(std::isfinite(value) && value > 0);
-  return cost;
+  int length = static_cast<int>(error.size());
+  mpi::Bcast(&length, 1, root);
+  if (length != 0) {
+    error.resize(length);
+    mpi::Bcast(error.data(), length, root);
+    throw std::runtime_error(error);
+  }
+  if (!mpi::IOProcessor())
+    owners.resize(boxes.size());
+  mpi::Bcast(owners.data(), owners.size(), root);
+  return DistributionMapping(std::move(owners));
 }
 } // namespace
 
-amrex::DistributionMapping SelectLevelMapping(LoadedCasePackage const& package,
-                                              int level, bool report_details) {
+MappingOptions ReadMappingOptions() {
+  // The weighted partitioner assigns one bucket per MPI rank.
+  int node_size = 0;
+  amrex::ParmParse("DistributionMapping").query("node_size", node_size);
+  if (node_size != 0)
+    throw std::invalid_argument(
+        "Node grouping is unsupported. Remove DistributionMapping.node_size "
+        "or set DistributionMapping.node_size=0.");
+
+  MappingOptions options;
+  amrex::ParmParse("package").query("mapping_detail", options.report_details);
+  amrex::ParmParse pp("lbm3d");
+  if (pp.query("population_budget_mib", options.population_budget_mib) &&
+      options.population_budget_mib <= 0)
+    throw std::invalid_argument("run.population_budget_mib must be positive.");
+  pp.query("mapping", options.mode);
+  if (options.mode == "automatic") {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !pp.contains("mapping_weights"),
+        "mapping_weights requires a weighted mapping.");
+  } else {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(options.mode == "weighted_sfc" ||
+                                         options.mode == "weighted_knapsack",
+                                     "Invalid lbm3d.mapping. Select automatic, "
+                                     "weighted_sfc or weighted_knapsack.");
+    pp.queryarr("mapping_weights", options.weights);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        options.weights.size() == 4 &&
+            std::all_of(options.weights.begin(), options.weights.end(),
+                        [](double x) { return std::isfinite(x) && x >= 0; }),
+        "mapping_weights requires four finite nonnegative costs for interface, "
+        "sponge, sources, arrivals.");
+  }
+  return options;
+}
+
+amrex::DistributionMapping
+CaseMapper::SelectLevel(std::string const& directory,
+                        LoadedCasePackage const& package, int level) {
+  auto const& options = m_options;
   BL_PROFILE("LBM.SelectLevelMapping");
   auto const& boxes = LevelBoxes(package, level);
-  std::string mode = "automatic";
-  amrex::ParmParse("lbm3d").query("mapping", mode);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(mode == "automatic" ||
-                                       mode == "weighted_sfc" ||
-                                       mode == "weighted_knapsack",
-                                   "Invalid lbm3d.mapping.");
+  auto const& mode = options.mode;
   amrex::Print() << "CASE PACKAGE "
                  << (level == 0 ? "mapping="
                                 : "level" + std::to_string(level) + "_mapping=")
                  << mode << "\n";
   amrex::DistributionMapping mapping;
   if (mode == "automatic") {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !amrex::ParmParse("lbm3d").contains("mapping_weights"),
-        "mapping_weights requires a weighted mapping.");
     mapping = amrex::DistributionMapping(boxes);
   } else {
-    auto cost = Costs(package, level);
-    if (mode == "weighted_sfc") {
-      // Keep weighted SFC cuts, but avoid independently permuting rank
-      // assignments on adjacent levels. Their interfaces exchange every step.
-      bool const sort_by_load = LevelCount(package) == 1;
-      mapping = amrex::DistributionMapping::makeSFC(cost, boxes, sort_by_load);
-    } else {
-      mapping = amrex::DistributionMapping::makeKnapSack(cost);
-    }
+    mapping = WeightedMapping(directory, package, level, options);
   }
-  if (report_details) {
+  if (options.population_budget_mib) {
+    // Use the actual processor map. No cost or memory table is replicated.
+    namespace mpi = amrex::ParallelDescriptor;
+    constexpr amrex::Long bytes_per_cell = sizeof(Population) * d3q19::ndir;
+    amrex::Long const limit = amrex::Long(options.population_budget_mib) << 20;
+    int exceeded = -1;
+    if (mpi::IOProcessor()) {
+      m_rank_bytes.resize(mpi::NProcs(), 0);
+      for (int b = 0; b < boxes.size(); ++b) {
+        auto& used = m_rank_bytes[mapping[b]];
+        auto const cells = amrex::grow(boxes[b], LBM3D::nghost).numPts();
+        if (cells > (limit - used) / bytes_per_cell) {
+          exceeded = mapping[b];
+          break;
+        }
+        used += cells * bytes_per_cell;
+      }
+    }
+    mpi::Bcast(&exceeded, 1, mpi::IOProcessorNumber());
+    if (exceeded >= 0)
+      throw std::runtime_error(
+          "AA population budget exceeded on rank " + std::to_string(exceeded) +
+          " through level " + std::to_string(level) + " (limit " +
+          std::to_string(options.population_budget_mib) +
+          " MiB including ghosts). Use more ranks, change the partition or "
+          "increase run.population_budget_mib if memory permits.");
+    if (mpi::IOProcessor() && level + 1 == LevelCount(package))
+      amrex::Print() << "CASE_MAPPING_MEMORY max_population_bytes="
+                     << *std::max_element(m_rank_bytes.begin(),
+                                          m_rank_bytes.end())
+                     << " budget_bytes=" << limit << '\n';
+  }
+  if (options.report_details) {
     ReportMapping(package, level, mapping);
   }
   return mapping;
-}
-
-amrex::DistributionMapping SelectCaseMapping(LoadedCasePackage const& package,
-                                             bool report_details) {
-  return SelectLevelMapping(package, 0, report_details);
 }
 
 } // namespace lbm3d

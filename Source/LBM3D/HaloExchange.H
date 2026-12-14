@@ -13,6 +13,23 @@
 
 namespace lbm3d::detail {
 
+// Stream zero produces outgoing populations and performs local copies.
+// Split collisions use consecutive streams, reserving one for H2D/unpack
+// when available. Unsplit calls can use stream one for incoming data.
+struct AAStreamLayout {
+  int interior_count;
+  int receive;
+
+  static constexpr int Interior(int index) { return index + 1; }
+
+  static constexpr AAStreamLayout Plan(int available, bool split_collision) {
+    int const count = split_collision && available > 1
+                          ? (available == 2 ? 1 : available - 2)
+                          : 0;
+    return {count, available > count + 1 ? count + 1 : 0};
+  }
+};
+
 inline constexpr int halo_group_size = 128;
 
 enum class HaloOperation {
@@ -73,7 +90,8 @@ public:
   // Begin/Finish also handle local-only exchange when there are no MPI peers.
   void BeginFill();
   void BeginScatterAA();
-  void Finish(int interior_stream_count = 0);
+  void Finish();
+  void Finish(detail::AAStreamLayout streams);
   bool HasRemoteExchange() const;
   AADependencyPlan const& Dependencies(bool even) const {
     return even ? m_even_dependencies : m_odd_dependencies;
@@ -99,6 +117,7 @@ private:
   struct Plan {
     bool serial_local = false;
     bool serial_recv = false;
+    bool forward_targets_disjoint = true;
     amrex::Long send_count = 0;
     amrex::Long recv_count = 0;
     std::vector<Segment> local;
@@ -116,6 +135,7 @@ private:
 
   static void BuildPlan(Plan& plan, DistributionFab& f,
                         amrex::Periodicity const& periodicity);
+  static bool ForwardTargetsDisjoint(Plan const& plan);
   static void CheckReverseTargets(Plan const& plan, DistributionFab const& f);
 
   static void PrepareTags(

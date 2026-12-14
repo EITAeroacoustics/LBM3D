@@ -2,7 +2,7 @@
 
 import unittest
 
-from Tests.Core.T74_mpi_profile import compare_staging, summarize
+from Tests.Core.T74_mpi_profile import compare_staging, profile_nodes, summarize
 
 
 def record(level, rank, cells):
@@ -54,8 +54,9 @@ class MpiProfileTest(unittest.TestCase):
     def test_gpu_permutation(self):
         def placement(order):
             return "\n".join(
-                f"CASE_MAPPING rank={rank} device_id=0 visible_devices={gpu} "
-                f"boxes=1 cells=10 box_ids={rank} hardware=host|model\n"
+                f"CASE_MAPPING rank={rank} boxes=1 cells=10 box_ids={rank}\n"
+                f"LBM_PROFILE_DEVICE rank={rank} device_id=0 visible_devices={gpu} "
+                "hardware=host|model\n"
                 + record(0, rank, 10)
                 + f" d2h_ms={gpu + 1} h2d_ms=1"
                 for rank, gpu in enumerate(order)
@@ -76,9 +77,31 @@ class MpiProfileTest(unittest.TestCase):
             second.replace("send_bytes=0 recv_bytes=0", "send_bytes=4 recv_bytes=4"),
             second.replace("host|", "other|", 1),
             second.replace("visible_devices=0", "visible_devices=0,1"),
+            second.replace("visible_devices=0", "visible_devices=unset"),
+            second.replace("LBM_PROFILE_DEVICE rank=1", "LBM_PROFILE_DEVICE rank=0"),
+            second.replace("CASE_MAPPING rank=0", "CASE_MAPPING rank=1"),
+            second.replace("LBM_PROFILE_DEVICE rank=0", "missing"),
         ):
             with self.subTest(log=invalid), self.assertRaises(ValueError):
                 compare_staging(first, invalid, 2)
+
+    def test_interleaved_nodes(self):
+        log = "\n".join(
+            f"LBM_PROFILE_DEVICE rank={rank} device_id=0 visible_devices={rank // 2} "
+            f"hardware=node{rank % 2}|model"
+            for rank in (3, 1, 2, 0)
+        )
+        self.assertEqual(
+            profile_nodes(log, 4, 2),
+            {
+                "node0": {"0": 0, "1": 2},
+                "node1": {"0": 1, "1": 3},
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "observed 2"):
+            profile_nodes(log, 4, 3)
+        with self.assertRaisesRegex(ValueError, "distinct visible GPU"):
+            profile_nodes(log.replace("visible_devices=1", "visible_devices=0"), 4, 2)
 
     def test_invalid_window(self):
         row = record(0, 0, 100)

@@ -1,0 +1,121 @@
+{
+  "fine_steps": 80,
+  "rounds": 5,
+  "messages_per_step": 60.0,
+  "bytes_per_step": 1005120.0,
+  "stages": {
+    "return": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 34348800,
+      "largest_bytes": 65840,
+      "median_rank_max_wait_us": 70.6325
+    },
+    "bound": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 2342400,
+      "largest_bytes": 4576,
+      "median_rank_max_wait_us": 43.5995
+    },
+    "capacity": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 2342400,
+      "largest_bytes": 4576,
+      "median_rank_max_wait_us": 19.127000000000002
+    },
+    "spin": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 34348800,
+      "largest_bytes": 65840,
+      "median_rank_max_wait_us": 42.763
+    },
+    "torque": {
+      "messages": 960,
+      "empty": 0,
+      "bytes": 7027200,
+      "largest_bytes": 13728,
+      "median_rank_max_wait_us": 72.61099999999999
+    }
+  },
+  "by_rank": [
+    {
+      "send_messages_per_step": 15.0,
+      "send_bytes_per_step": 187848.0,
+      "recv_messages_per_step": 15.0,
+      "wait_us_per_step": 244.68165
+    },
+    {
+      "send_messages_per_step": 15.0,
+      "send_bytes_per_step": 304968.0,
+      "recv_messages_per_step": 15.0,
+      "wait_us_per_step": 118.28245
+    },
+    {
+      "send_messages_per_step": 15.0,
+      "send_bytes_per_step": 181952.0,
+      "recv_messages_per_step": 15.0,
+      "wait_us_per_step": 189.6542375
+    },
+    {
+      "send_messages_per_step": 15.0,
+      "send_bytes_per_step": 330352.0,
+      "recv_messages_per_step": 15.0,
+      "wait_us_per_step": 119.389
+    }
+  ],
+  "wall": {
+    "even_aa": {
+      "sends_per_step": 6.0,
+      "bytes_per_step": 105772.0,
+      "bytes_per_step_by_rank": [
+        19000.0,
+        30816.0,
+        21112.0,
+        34844.0
+      ]
+    },
+    "guard": {
+      "sends_per_step": 60.0,
+      "bytes_per_step": 1005120.0,
+      "bytes_per_step_by_rank": [
+        187848.0,
+        304968.0,
+        181952.0,
+        330352.0
+      ]
+    },
+    "incident": {
+      "sends_per_step": 11.0,
+      "bytes_per_step": 779704.0,
+      "bytes_per_step_by_rank": [
+        150824.0,
+        175288.0,
+        206560.0,
+        247032.0
+      ]
+    },
+    "response": {
+      "sends_per_step": 11.0,
+      "bytes_per_step": 601984.0,
+      "bytes_per_step_by_rank": [
+        105080.0,
+        233584.0,
+        68760.0,
+        194560.0
+      ]
+    },
+    "sample": {
+      "sends_per_step": 11.0,
+      "bytes_per_step": 111200.0,
+      "bytes_per_step_by_rank": [
+        21984.0,
+        24096.0,
+        33312.0,
+        31808.0
+      ]
+    }
+  }
+}

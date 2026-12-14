@@ -1,0 +1,44 @@
+ranks=1 EB2 shape=plane subdivisions=2 reflected=3100 multiple=0 multi_volume=0 hit_volume=500 projected=100 net_x=33.33333333 fingerprint=389941705684671344
+ranks=2 EB2 shape=plane subdivisions=2 reflected=3100 multiple=0 multi_volume=0 hit_volume=500 projected=100 net_x=33.33333333 fingerprint=389941705684671344
+ranks=4 EB2 shape=plane subdivisions=2 reflected=3100 multiple=0 multi_volume=0 hit_volume=500 projected=100 net_x=33.33333333 fingerprint=389941705684671344
+ranks=1 EB2 shape=oblique subdivisions=2 reflected=7325 multiple=0 multi_volume=0 hit_volume=675 projected=100 net_x=33.33333333 fingerprint=2662283332989700313
+ranks=2 EB2 shape=oblique subdivisions=2 reflected=7325 multiple=0 multi_volume=0 hit_volume=675 projected=100 net_x=33.33333333 fingerprint=2662283332989700313
+ranks=4 EB2 shape=oblique subdivisions=2 reflected=7325 multiple=0 multi_volume=0 hit_volume=675 projected=100 net_x=33.33333333 fingerprint=2662283332989700313
+EB_METRIC volume=0.0121160424328 area=0.00602543038373 centroid=0.000269794037522 normal=3.64921351199e-05
+ranks=1 EB2 shape=sphere subdivisions=2 reflected=9226 multiple=0 multi_volume=0 hit_volume=715.7338854 projected=31.18091388 net_x=5.490135527e-15 fingerprint=14402992726221032786
+EB_METRIC volume=0.0121160424328 area=0.00602543038373 centroid=0.000269794037527 normal=3.64921351199e-05
+ranks=2 EB2 shape=sphere subdivisions=2 reflected=9226 multiple=0 multi_volume=0 hit_volume=715.7338854 projected=31.18091388 net_x=5.745404152e-15 fingerprint=14402992726221032786
+EB_METRIC volume=0.0121160424328 area=0.00602543038373 centroid=0.000269794037526 normal=3.64921351199e-05
+ranks=4 EB2 shape=sphere subdivisions=2 reflected=9226 multiple=0 multi_volume=0 hit_volume=715.7338854 projected=31.18091388 net_x=2.664535259e-15 fingerprint=14402992726221032786
+ranks=1 EB2 shape=corner subdivisions=2 reflected=5822 multiple=48 multi_volume=1.956542913 hit_volume=755.7952032 projected=30.125 net_x=-8.265090001e-15 fingerprint=3440809085290250236
+ranks=2 EB2 shape=corner subdivisions=2 reflected=5822 multiple=48 multi_volume=1.956542913 hit_volume=755.7952032 projected=30.125 net_x=-6.605826997e-15 fingerprint=3440809085290250236
+ranks=4 EB2 shape=corner subdivisions=2 reflected=5822 multiple=48 multi_volume=1.956542913 hit_volume=755.7952032 projected=30.125 net_x=3.552713679e-15 fingerprint=3440809085290250236
+ranks=1 EB2 shape=stl subdivisions=2 reflected=9221 multiple=0 multi_volume=0 hit_volume=712.7374958 projected=31.0665322 net_x=-1.116192913e-15 fingerprint=13239769620441176938
+ranks=2 EB2 shape=stl subdivisions=2 reflected=9221 multiple=0 multi_volume=0 hit_volume=712.7374958 projected=31.0665322 net_x=-1.387778781e-16 fingerprint=13239769620441176938
+ranks=4 EB2 shape=stl subdivisions=2 reflected=9221 multiple=0 multi_volume=0 hit_volume=712.7374958 projected=31.0665322 net_x=-3.996802889e-15 fingerprint=13239769620441176938
+EB_METRIC volume=0.0600459403939 area=0.0301701205064 centroid=0.00374946678779 normal=0.000183719386408
+ranks=2 EB2 shape=sphere subdivisions=1 reflected=2033 multiple=0 multi_volume=0 hit_volume=540.2136041 projected=23.77580822 net_x=-1.625435897e-15 fingerprint=1692633470747002780
+EB_METRIC volume=0.0150336305694 area=0.00745484094671 centroid=0.000114966758847 normal=4.47887914945e-05
+ranks=2 EB2 shape=sphere subdivisions=2 reflected=7250 multiple=0 multi_volume=0 hit_volume=568.707646 projected=24.82993039 net_x=-6.864300794e-15 fingerprint=8454974720753030076
+EB_METRIC volume=0.00377941862992 area=0.00187434032802 centroid=2.63511210816e-05 normal=1.07911272272e-05
+ranks=2 EB2 shape=sphere subdivisions=4 reflected=7644 multiple=0 multi_volume=0 hit_volume=575.5635671 projected=25.07436844 net_x=-1.286123985e-14 fingerprint=9826121378712469704
+EB_METRIC volume=0.0189074725098 area=0.00475096004064 centroid=0.00232794194119 normal=7.70888031941e-17
+ranks=2 EB2 shape=cylinder subdivisions=1 reflected=3010 multiple=0 multi_volume=0 hit_volume=979.9682495 projected=55.84081581 net_x=3.219646771e-15 fingerprint=4903309082231684452
+EB_METRIC volume=0.00509156974993 area=0.00127462237687 centroid=0.000244352593949 normal=8.28847889402e-17
+ranks=2 EB2 shape=cylinder subdivisions=2 reflected=10800 multiple=0 multi_volume=0 hit_volume=994.5588428 projected=56.35583243 net_x=4.413136523e-14 fingerprint=16244508244430750872
+EB_METRIC volume=0.00124645830622 area=0.000311715550284 centroid=0.000102511722512 normal=7.16104304791e-17
+ranks=2 EB2 shape=cylinder subdivisions=4 reflected=11210 multiple=0 multi_volume=0 hit_volume=998.074121 projected=56.5375841 net_x=8.049116929e-15 fingerprint=15684607366140728594
+ranks=2 EB2 shape=plane subdivisions=2 reflected=1300 multiple=0 multi_volume=0 hit_volume=500 projected=100 net_x=33.33333333 fingerprint=12339119172453588964
+ranks=2 EB2 shape=plane subdivisions=2 reflected=3100 multiple=0 multi_volume=0 hit_volume=500 projected=100 net_x=33.33333333 fingerprint=14461437664679450372
+EB_METRIC volume=0.0121160424328 area=0.00602543038373 centroid=0.000269794037523 normal=3.64921351199e-05
+ranks=4 EB2 shape=sphere subdivisions=2 reflected=9226 multiple=0 multi_volume=0 hit_volume=715.7338854 projected=31.18091388 net_x=2.738690453e-16 fingerprint=14402992726221032786
+EB_METRIC volume=0.0485358483547 area=0.024310325193 centroid=0.00623488600043 normal=0.00017176549237
+ranks=4 EB2 shape=sphere subdivisions=1 reflected=2691 multiple=0 multi_volume=0 hit_volume=685.964123 projected=30.02115009 net_x=3.108624469e-15 fingerprint=7052702093428584547
+EB_METRIC volume=0.00302189343452 area=0.00149861951608 centroid=2.63403472252e-05 normal=8.79457225734e-06
+ranks=4 EB2 shape=sphere subdivisions=4 reflected=9524 multiple=0 multi_volume=0 hit_volume=722.7927408 projected=31.48781477 net_x=1.199040867e-14 fingerprint=10325517407415020654
+EB_METRIC volume=0.00075347100295 area=0.000373355123742 centroid=2.2144871048e-06 normal=2.17691318046e-06
+ranks=4 EB2 shape=sphere subdivisions=8 reflected=9840 multiple=0 multi_volume=0 hit_volume=724.5828249 projected=31.54511507 net_x=9.769962617e-15 fingerprint=12569053419226288542
+Sphere relative projected area errors [0.04904727201440984, 0.012310486894149708, 0.0025890659062203225, 0.0007740163016568546]
+ranks=4 EB2 shape=corner subdivisions=4 reflected=5944 multiple=60 multi_volume=2.69142188 hit_volume=786.1821084 projected=30.21875 net_x=6.439293543e-15 fingerprint=9286352964838033244
+ranks=4 EB2 shape=corner subdivisions=8 reflected=6214 multiple=192 multi_volume=2.722250499 hit_volume=798.6856913 projected=30.2421875 net_x=1.998401444e-15 fingerprint=2528128806940414558
+Corner relative repeated-reflection volume errors [0.28852984981818175, 0.02130113454545457, 0.01009072763636365]

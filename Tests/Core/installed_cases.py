@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check(work, writer, solver, name, native, kind):
+def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"):
     env = dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="2")
     env.pop("DISPLAY", None)
 
@@ -51,14 +52,31 @@ def check(work, writer, solver, name, native, kind):
         launch(binary, 2, "--check-config", path)
         assert before == set(work.iterdir())
 
-    pre = (work / "preprocess.inputs").read_text()
+    pre = (work / pre_file).read_text()
     run = (work / "run.inputs").read_text()
+    if native is None:
+        preflight(writer, pre_file)
+        launch(writer, 2, "--config", pre_file)
+        preflight(solver, "run.inputs")
+        log = launch(solver, 2, "--config", "run.inputs")
+        if name == "ChannelWMLES":
+            assert "completed step=100" in log and "SPALDING" in log
+        else:
+            assert "completed step=2" in log and "LBM_IBM_LOAD " in log
+            assert all(
+                (work / f"{stem}.{ext}").is_file()
+                for stem in ("center", "surface")
+                for ext in ("h5", "xdmf")
+            )
+        print(name, pre_file, "installed run passed", flush=True)
+        return
+    y_pair = "boundary.y_min.type = periodic\nboundary.y_max.type = periodic"
     duct = kind == "square_duct"
     bad = work / "bad.inputs"
     refined = "refinement.mode" in pre
     if refined:
         bad.write_text(
-            pre.replace("boundary.y = periodic", "boundary.y = no_slip_wall").replace(
+            pre.replace(y_pair, y_pair.replace("periodic", "no_slip_wall")).replace(
                 "boundary.z_max.type = far_field", "boundary.z_max.type = periodic"
             )
         )
@@ -73,7 +91,7 @@ def check(work, writer, solver, name, native, kind):
     else:
         for text, message in [
             (
-                pre.replace("boundary.y = periodic", "boundary.y = symmetry"),
+                pre.replace(y_pair, y_pair.replace("periodic", "symmetry")),
                 "requires periodic",
             ),
             (pre + "\ninitial.density = 1\n", "unknown or inactive"),
@@ -330,6 +348,30 @@ def main():
         help="Run the four two-step hierarchy cases only",
     )
     args = parser.parse_args()
+    templates = args.templates.resolve()
+    for page in templates.rglob("*.md"):
+        for link in re.findall(r"\]\(([^)#]+)", page.read_text()):
+            if "://" not in link:
+                target = (page.parent / link).resolve()
+                assert templates in target.parents and target.exists(), (page, link)
+    for name, pre_file in [
+        ("FixedSTL", "external.inputs"),
+        ("ChannelWMLES", "preprocess.inputs"),
+    ]:
+        if args.refined_only and name == "ChannelWMLES":
+            continue
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory) / name
+            shutil.copytree(templates / name, work)
+            check(
+                work,
+                args.writer.resolve(),
+                args.solver.resolve(),
+                name,
+                None,
+                None,
+                pre_file,
+            )
     for name in ("FixedSTL", "NonconvexSTL", "RefinedTGV", "RefinedSphere3D"):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory) / name

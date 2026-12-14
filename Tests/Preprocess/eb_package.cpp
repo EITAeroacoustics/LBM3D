@@ -1,3 +1,4 @@
+#include "EbGuardAudit.H"
 #include "EbAudit.H"
 #include <EbPackage.H>
 #include <SurfelPackage.H>
@@ -19,6 +20,7 @@ int main(int argc, char** argv) {
     auto const geometry = LevelGeometry(package, level);
     amrex::DistributionMapping mapping(boxes);
     auto const blocks = ReadEbBlocks(directory, package, mapping);
+    tests::AuditWallGuards(blocks, boxes, mapping, package.eb_subdivisions);
     auto const fluid =
         ReadRefinedFluidBoxes(directory, package, level, mapping);
     preprocess::AuditEbTransport(boxes, mapping, geometry, fluid, blocks);

@@ -152,6 +152,25 @@ def check(root, writer, solver, refined, subfiling):
         if not a or a != b:
             raise AssertionError(f"AA storage mismatch {left} {right}")
 
+    # Verify the actual local model is used and persisted across an odd-step restart.
+    les = ("turbulence.model=smagorinsky", "turbulence.cs=0.1")
+    solve(2, "les", 3, *les, "checkpoint.interval=1")
+    solve(4, "les_resume", 3, *les, "restart.path=les_1")
+    compare("les_3", "les_resume_3")
+    for changed in ((), (les[0], "turbulence.cs=0.12")):
+        solve(
+            1,
+            "invalid_model",
+            3,
+            *changed,
+            "restart.path=les_1",
+            reject="Incompatible or incomplete checkpoint",
+        )
+    print(
+        f"refined={refined} Smagorinsky restart exact, model mismatch rejected",
+        flush=True,
+    )
+
     extra = []
     if refined:
         extra = [

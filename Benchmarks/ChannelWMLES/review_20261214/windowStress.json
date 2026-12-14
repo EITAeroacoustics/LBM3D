@@ -1,0 +1,58 @@
+{
+  "coarse_steps": 200,
+  "last_fine_substep_only": true,
+  "groups": 3504,
+  "limited_samples": 3,
+  "peak_limited_groups": 2,
+  "limited_group_fraction": 5.707762557077626e-06,
+  "withheld_fraction": 6.750933396874551e-07,
+  "max_abs_load_difference": 8.079474589361979e-16,
+  "first_load": [
+    0.07641236902471422,
+    0.004278661940813743,
+    -0.00016473948560890005,
+    -1.928759520542789e-05,
+    0.00010061429615374772,
+    -0.0022858719778232847
+  ],
+  "final_load": [
+    0.025277332728212313,
+    0.0009418771851360495,
+    -2.8900076624032475e-05,
+    -4.46783692142285e-06,
+    2.1360962066754416e-05,
+    -0.0007313843654767925
+  ],
+  "partitions": {
+    "1": {
+      "sampling": {
+        "facets": 3586,
+        "sources": 825,
+        "links": 28094,
+        "remote": 0,
+        "max_recv": 0,
+        "max_send": 0,
+        "max_facets": 3586,
+        "max_sources": 825,
+        "device_bytes": 804676,
+        "max_device_bytes": 804676
+      },
+      "arena_max_mb": 79
+    },
+    "4": {
+      "sampling": {
+        "facets": 3586,
+        "sources": 825,
+        "links": 28094,
+        "remote": 320,
+        "max_recv": 86,
+        "max_send": 84,
+        "max_facets": 983,
+        "max_sources": 233,
+        "device_bytes": 826448,
+        "max_device_bytes": 228856
+      },
+      "arena_max_mb": 44
+    }
+  }
+}

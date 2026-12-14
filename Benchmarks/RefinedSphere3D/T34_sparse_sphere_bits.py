@@ -230,7 +230,10 @@ def main() -> None:
     parser.add_argument("--steps", nargs="+", type=int, choices=STEPS, default=STEPS)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--timeout", type=float, default=1200.0)
+    parser.add_argument("--smagorinsky-cs", type=float)
     args = parser.parse_args()
+    if args.smagorinsky_cs is not None and not (0 <= args.smagorinsky_cs < math.inf):
+        parser.error("expected finite nonnegative --smagorinsky-cs")
     devices = args.gpu_devices.split(",")
     if len(devices) != 4 or any(not device for device in devices) or args.timeout <= 0:
         parser.error("Specify four GPU IDs and a positive timeout")
@@ -361,6 +364,7 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",
+        "smagorinsky_cs": args.smagorinsky_cs,
         "package_version": version,
         "package": str(package),
         "package_header_sha256": sha256_file(package / "Header"),
@@ -409,6 +413,8 @@ def main() -> None:
                     f"test.steps={steps}",
                     f"test.collect_loads={int(not args.no_loads)}",
                 ]
+                if args.smagorinsky_cs is not None:
+                    command.append(f"test.smagorinsky_cs={args.smagorinsky_cs}")
                 exit_code, log, field = run_stream(
                     command,
                     ",".join(devices[:ranks]),

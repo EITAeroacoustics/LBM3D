@@ -123,8 +123,8 @@ void LBM3D::BuildAACellGroups() {
     AppendSplitGroups(groups, absorbed, boxes[local_indices[local_box]],
                       local_box, patches[local_box]);
   }
-  UploadAACellGroups(groups, m_aa_plan->all_cells);
-  UploadAACellGroups(absorbed, m_aa_plan->all_sponge_cells);
+  UploadAACellGroups(groups, m_aa_plan->all_cells.regular);
+  UploadAACellGroups(absorbed, m_aa_plan->all_cells.absorbed);
   m_aa_plan->all_cells_built = true;
 }
 
@@ -133,6 +133,8 @@ void LBM3D::BuildAARegionGroups(int interior_stream_count) {
   auto const& patches = m_aa_plan->sponge_patches;
   for (int parity = 0; parity < 2; ++parity) {
     auto const& dependencies = m_halo_exchange->Dependencies(parity == 0);
+    auto& interior = m_aa_plan->interior[parity];
+    interior.resize(interior_stream_count);
     std::vector<detail::AACellGroup> remote;
     std::vector<detail::AACellGroup> remote_absorbed;
     std::vector<std::vector<detail::AACellGroup>> after(interior_stream_count);
@@ -146,24 +148,25 @@ void LBM3D::BuildAARegionGroups(int interior_stream_count) {
         AppendSplitGroups(remote, remote_absorbed, box, local_box,
                           patches[local_box]);
       }
-      auto& stream_groups = after[global_box % interior_stream_count];
-      auto& stream_absorbed =
-          after_absorbed[global_box % interior_stream_count];
+      int const stream = global_box % interior_stream_count;
       for (Box const& box : regions.after_remote_cells) {
-        AppendSplitGroups(stream_groups, stream_absorbed, box, local_box,
-                          patches[local_box]);
+        // Large regular regions amortize one kernel launch. Keep thin
+        // fragments and boxes with sponge patches in the grouped kernels.
+        constexpr int min_box_groups = 512;
+        if (patches[local_box].empty() &&
+            box.numPts() >= min_box_groups * detail::aa_group_size) {
+          interior[stream].regular_boxes.push_back({global_box, box});
+        } else {
+          AppendSplitGroups(after[stream], after_absorbed[stream], box,
+                            local_box, patches[local_box]);
+        }
       }
     }
-    UploadAACellGroups(remote, m_aa_plan->remote_groups[parity]);
-    UploadAACellGroups(remote_absorbed,
-                       m_aa_plan->remote_sponge_groups[parity]);
-    auto& device_after = m_aa_plan->after_groups[parity];
-    auto& device_after_absorbed = m_aa_plan->after_sponge_groups[parity];
-    device_after.resize(interior_stream_count);
-    device_after_absorbed.resize(interior_stream_count);
+    UploadAACellGroups(remote, m_aa_plan->remote[parity].regular);
+    UploadAACellGroups(remote_absorbed, m_aa_plan->remote[parity].absorbed);
     for (int stream = 0; stream < interior_stream_count; ++stream) {
-      UploadAACellGroups(after[stream], device_after[stream]);
-      UploadAACellGroups(after_absorbed[stream], device_after_absorbed[stream]);
+      UploadAACellGroups(after[stream], interior[stream].regular);
+      UploadAACellGroups(after_absorbed[stream], interior[stream].absorbed);
     }
   }
   m_aa_plan->region_groups_built = true;

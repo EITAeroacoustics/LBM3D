@@ -19,15 +19,22 @@ struct PostCollisionCellValues;
 // predecessor contributes its volume-weighted postcollision population.
 class ReflectedTargetWriter {
 public:
+  using Key = std::array<int, 4>;
+  using Masses = amrex::Gpu::DeviceVector<double>;
   ReflectedTargetWriter(ReflectedTargetRows const& rows,
                         std::vector<case_io::CellIndex> const& sample_cells,
                         DistributionFab const& distribution,
-                        std::size_t route_count);
+                        std::size_t route_count, bool wall_guard = false,
+                        std::vector<Key>* keys = nullptr, bool assemble = true);
 
   amrex::Gpu::DeviceVector<double>& RouteMassBuffer() { return m_route_masses; }
   void PrepareImplicit(
       amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values);
-  void Apply(DistributionFab& state) const;
+  // Assemble in physical direction order before the unique AA write.
+  void Assemble(Masses& mass) const;
+  void Apply(DistributionFab& state, Masses const* prepared = nullptr);
+  template <bool prepared>
+  void Store(DistributionFab& state, double const* masses);
 
   // CUDA extended lambdas require their device record type to be accessible.
   struct SlotJob {
@@ -49,6 +56,7 @@ public:
   };
 
 private:
+  bool m_wall_guard;
   std::vector<ImplicitRequest> m_implicit_requests;
   amrex::Gpu::DeviceVector<ImplicitRequest> m_device_requests;
   amrex::Gpu::DeviceVector<int> m_first_failure;

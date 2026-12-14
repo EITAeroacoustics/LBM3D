@@ -7,6 +7,7 @@ namespace lbm3d {
 
 // Input adapter for applications using AMReX ParmParse.
 SolverParameters ReadSolverParameters();
+bool EbSpaldingEnabled();
 
 // Report the threshold reached by the last completed coarse step.
 inline char const* StopReason(SolverParameters const& parameters, int step,

@@ -7,11 +7,12 @@
 namespace lbm3d {
 
 struct LoadedCasePackage;
+struct MappingOptions;
 struct SolverParameters;
 
 input::RunResult RunRefinedPackage(std::string const& directory,
                                    LoadedCasePackage const& package,
-                                   bool mapping_detail,
+                                   MappingOptions const& mapping_options,
                                    SolverParameters const& parameters,
                                    bool protect_probe_files);
 

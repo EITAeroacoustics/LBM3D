@@ -18,14 +18,19 @@ namespace lbm3d {
 
 OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
                            BoundaryConditions const& boundary)
-    : m_distribution(distribution),
-      m_reference_density(boundary.reference_density) {
+    : m_distribution(distribution) {
   for (int axis = 0; axis < 3; ++axis) {
     m_domain_lo[axis] = domain.smallEnd(axis);
     m_domain_hi[axis] = domain.bigEnd(axis);
-    m_reference_velocity[axis] = boundary.reference_velocity[axis];
+
     m_face_conditions[2 * axis] = boundary.lo[axis];
     m_face_conditions[2 * axis + 1] = boundary.hi[axis];
+  }
+  for (int face = 0; face < 6; ++face) {
+    auto const state = boundary.State(face);
+    m_reference[face] = {
+        state.density,
+        {state.velocity[0], state.velocity[1], state.velocity[2]}};
   }
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
     LocalPlan plan{};
@@ -109,8 +114,7 @@ void OpenBoundary::Apply(bool old_step_even,
   if (m_local_plans.empty()) {
     return;
   }
-  auto const reference_velocity = m_reference_velocity;
-  Real const reference_density = m_reference_density;
+  auto const references = m_reference;
   auto const weights = m_weights;
   auto const cx = m_cx;
   auto const cy = m_cy;
@@ -134,23 +138,50 @@ void OpenBoundary::Apply(bool old_step_even,
         state(storage_i, storage_j, storage_k, storage_direction) =
             EncodePopulation(population, weights[q]);
       };
-  // Both a regular x face cell and its intersection with a symmetry face
-  // obey the same velocity/density non-equilibrium extrapolation.
-  auto const reconstruct_x_boundary_cell =
+  // The interior neighbour is in this FAB and cannot be another extrapolated
+  // face. After reflection it is also valid along walls and specular planes.
+  auto const extrapolate =
       [=] AMREX_GPU_DEVICE(Array4<Population> const& state,
                            Array4<Population const> const& stored,
-                           int local_box, int i, int j, int k,
-                           bool inlet) noexcept {
-        int const inner_i = i + (inlet ? 1 : -1);
+                           int local_box, int i, int j, int k, int face,
+                           bool wall_edge) noexcept {
+        int const axis = face / 2;
+        int const offset = face % 2 ? -1 : 1;
+        bool const inlet =
+            face_conditions[face] == BoundaryCondition::VelocityInlet;
+        auto const reference_velocity = references[face].velocity;
+        Real const reference_density = references[face].density;
+        GpuArray<int, 3> inner_cell{i, j, k};
+        inner_cell[axis] += offset;
         Real inner_populations[d3q19::ndir];
-        post_step_reader.ReadCell(stored, inner_i, j, k, inner_populations);
+        post_step_reader.ReadCell(stored, inner_cell[0], inner_cell[1],
+                                  inner_cell[2], inner_populations);
         Moments const inner = post_step_reader.MomentsFrom(
-            inner_populations, local_box, inner_i, j, k);
+            inner_populations, local_box, inner_cell[0], inner_cell[1],
+            inner_cell[2]);
         Real const rho = inlet ? inner.rho : reference_density;
         Real const ux = inlet ? reference_velocity[0] : inner.ux;
         Real const uy = inlet ? reference_velocity[1] : inner.uy;
         Real const uz = inlet ? reference_velocity[2] : inner.uz;
         for (int q = 0; q < d3q19::ndir; ++q) {
+          if (wall_edge) {
+            // Preserve bounced links, including diagonals crossing both faces.
+            GpuArray<int, 3> const direction{cx[q], cy[q], cz[q]};
+            if (direction[axis] * offset <= 0)
+              continue;
+            GpuArray<int, 3> const cell{i, j, k};
+            bool bounced = false;
+            for (int d = 0; d < 3; ++d) {
+              int const source = cell[d] - direction[d];
+              bounced |=
+                  (source < domain_lo[d] &&
+                   face_conditions[2 * d] == BoundaryCondition::NoSlipWall) ||
+                  (source > domain_hi[d] &&
+                   face_conditions[2 * d + 1] == BoundaryCondition::NoSlipWall);
+            }
+            if (bounced)
+              continue;
+          }
           Real const population =
               Equilibrium(weights[q], cx[q], cy[q], cz[q], rho, ux, uy, uz) +
               inner_populations[q] -
@@ -173,20 +204,18 @@ void OpenBoundary::Apply(bool old_step_even,
       }
       int const axis = face_id / 2;
       int const inward_offset = face_id % 2 == 0 ? 1 : -1;
-      if (axis == 0) {
-        // Guo-Zheng-Shi non-equilibrium extrapolation: prescribe velocity at
-        // x-min or density at x-max, and carry the other moments and kinetic
-        // departure from the adjacent fluid cell.
-        // The post-step AA mapping assigns one slot to each (cell, direction).
-        // Writes for this face cannot overwrite reads of the inner cell.
+      if (IsExtrapolated(face_conditions[face_id])) {
         ParallelFor(face, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-          reconstruct_x_boundary_cell(state, stored, local_box, i, j, k,
-                                      face_id == 0);
+          extrapolate(state, stored, local_box, i, j, k, face_id, false);
         });
       } else {
+        auto const reference_velocity = references[face_id].velocity;
+        Real const reference_density = references[face_id].density;
         ParallelFor(face, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
           for (int q = 0; q < d3q19::ndir; ++q) {
-            int const normal_direction = axis == 1 ? cy[q] : cz[q];
+            int const normal_direction = axis == 0   ? cx[q]
+                                         : axis == 1 ? cy[q]
+                                                     : cz[q];
             if (normal_direction * inward_offset <= 0) {
               continue;
             }
@@ -201,45 +230,75 @@ void OpenBoundary::Apply(bool old_step_even,
     }
     for (Box const& edge : plan.intersections) {
       ParallelFor(edge, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        bool const open_x_min =
-            IsOpenBoundary(face_conditions[0]) && i == domain_lo[0];
-        bool const open_x_max =
-            IsOpenBoundary(face_conditions[1]) && i == domain_hi[0];
-        bool const open_y_min =
-            IsOpenBoundary(face_conditions[2]) && j == domain_lo[1];
-        bool const open_y_max =
-            IsOpenBoundary(face_conditions[3]) && j == domain_hi[1];
-        bool const open_z_min =
-            IsOpenBoundary(face_conditions[4]) && k == domain_lo[2];
-        bool const open_z_max =
-            IsOpenBoundary(face_conditions[5]) && k == domain_hi[2];
-        bool const on_symmetry_face =
-            (face_conditions[2] == BoundaryCondition::Symmetry &&
-             j == domain_lo[1]) ||
-            (face_conditions[3] == BoundaryCondition::Symmetry &&
-             j == domain_hi[1]) ||
-            (face_conditions[4] == BoundaryCondition::Symmetry &&
-             k == domain_lo[2]) ||
-            (face_conditions[5] == BoundaryCondition::Symmetry &&
-             k == domain_hi[2]);
-        // A second open face keeps its incoming-link rule at triple corners.
-        if ((open_x_min || open_x_max) && on_symmetry_face &&
-            !(open_y_min || open_y_max || open_z_min || open_z_max)) {
-          reconstruct_x_boundary_cell(state, stored, local_box, i, j, k,
-                                      i == domain_lo[0]);
+        GpuArray<int, 3> const cell{i, j, k};
+        int extrapolated = -1;
+        int far_face = -1;
+        bool wall = false;
+        for (int face = 0; face < 6; ++face) {
+          int const d = face / 2;
+          if (cell[d] != (face % 2 ? domain_hi[d] : domain_lo[d]))
+            continue;
+          auto const type = face_conditions[face];
+          if (IsExtrapolated(type))
+            extrapolated = face;
+          if (type == BoundaryCondition::FarField)
+            far_face = face;
+          wall |= type == BoundaryCondition::NoSlipWall;
+        }
+        if (extrapolated >= 0 && far_face < 0) {
+          extrapolate(state, stored, local_box, i, j, k, extrapolated, wall);
           return;
         }
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          bool const missing =
-              (open_x_min && cx[q] > 0) || (open_x_max && cx[q] < 0) ||
-              (open_y_min && cy[q] > 0) || (open_y_max && cy[q] < 0) ||
-              (open_z_min && cz[q] > 0) || (open_z_max && cz[q] < 0);
-          if (!missing) {
-            continue;
+        auto ambient = references[far_face];
+        if (extrapolated >= 0) {
+          // Complete the unspecified moment from the touching far field.
+          // At a triple corner use both transverse states symmetrically.
+
+          for (int other = 0; other < far_face; ++other) {
+            int const d = other / 2;
+            if (face_conditions[other] != BoundaryCondition::FarField ||
+                cell[d] != (other % 2 ? domain_hi[d] : domain_lo[d]))
+              continue;
+            ambient.density =
+                (ambient.density + references[other].density) * 0.5;
+            for (int component = 0; component < 3; ++component)
+              ambient.velocity[component] =
+                  (ambient.velocity[component] +
+                   references[other].velocity[component]) *
+                  0.5;
           }
-          bool reflection_owned = false;
-          GpuArray<int, 3> const cell{i, j, k};
+        }
+        // At least one far field touches this edge. Each missing direction
+        // receives the state of the face it crosses. For a shared diagonal,
+        // average the two incoming populations, independent of face order.
+        for (int q = 1; q < d3q19::ndir; ++q) {
           GpuArray<int, 3> const velocity{cx[q], cy[q], cz[q]};
+          Real sum = 0;
+          int count = 0;
+          for (int axis = 0; axis < 3; ++axis) {
+            int const source = cell[axis] - velocity[axis];
+            if (source >= domain_lo[axis] && source <= domain_hi[axis])
+              continue;
+            int const face = 2 * axis + (source > domain_hi[axis]);
+            auto const type = face_conditions[face];
+            if (!IsOpenBoundary(type))
+              continue;
+            auto reference = references[face];
+            if (IsExtrapolated(type)) {
+              if (type == BoundaryCondition::VelocityInlet)
+                reference.density = ambient.density;
+              else
+                reference.velocity = ambient.velocity;
+            }
+            auto const u = reference.velocity;
+            sum += Equilibrium(weights[q], cx[q], cy[q], cz[q],
+                               reference.density, u[0], u[1], u[2]);
+            ++count;
+          }
+          if (count == 0)
+            continue;
+          bool reflection_owned = false;
+
           for (int face_id = 0; face_id < 6; ++face_id) {
             if (!IsReflectingBoundary(face_conditions[face_id])) {
               continue;
@@ -251,7 +310,7 @@ void OpenBoundary::Apply(bool old_step_even,
               continue;
             }
             reflection_owned |=
-                face_conditions[face_id] != BoundaryCondition::Symmetry ||
+                !IsSpecular(face_conditions[face_id]) ||
                 detail::FindSpecularSource(cell, velocity, axis, domain_lo,
                                            domain_hi, periodic_axes)
                     .exists;
@@ -262,11 +321,7 @@ void OpenBoundary::Apply(bool old_step_even,
           if (reflection_owned) {
             continue;
           }
-          Real const population =
-              Equilibrium(weights[q], cx[q], cy[q], cz[q], reference_density,
-                          reference_velocity[0], reference_velocity[1],
-                          reference_velocity[2]);
-          store_population(state, i, j, k, q, population);
+          store_population(state, i, j, k, q, sum / count);
         }
       });
     }

@@ -1,0 +1,55 @@
+{
+  "status": "l4_support_verified",
+  "verification_scope": "L4 support, guards, lower cuts and radial thickness; snapshot comparisons apply only when a source snapshot is supplied. This does not validate Surfel values or flow.",
+  "package": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/d96/package",
+  "layout": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/d96/refinement_layout.txt",
+  "source_snapshot": "/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/eb14/source96/package",
+  "layout_sha256": "87ac89095d0e617fec0d085f39a711b82b514e8eebbd146c073db7f32b8ea03e",
+  "manifest_sha256": "24eff2429c5f452c9809a0960128f77a571a2f28a4a67bdb68769754a3987b23",
+  "support_header_sha256": "0ee7480f5f7abafd9e917bb6befb02d1b6092a5a48678b51772a915cf9542329",
+  "support_inputs_sha256": "2ebda25e4a9b7f16f1e246aefd6c8021902c59d87be3e4d439d4d11eb550eda7",
+  "source_snapshot_evidence": {
+    "support_header_sha256": "cfce0e038c9fee2814510dcfda21ff80a3c2b7fb64929daeb97cce694b60e303",
+    "support_inputs_sha256": "637cbd00626770e1d9d1a2ce12c2d4ad1308e2206d50bdb38ba834a2afcd06f7"
+  },
+  "support_records": {
+    "sources": 558144,
+    "targets": 2408592,
+    "gradients": 82600,
+    "neighbors": 1889928,
+    "cut_fluid_cells": 43256,
+    "surfels": 43256,
+    "distinct_valid_cells": 165768,
+    "distinct_guard_centers": 82600
+  },
+  "effective_lower_level_cut_cells": {
+    "L0": 0,
+    "L1": 0,
+    "L2": 0,
+    "L3": 0
+  },
+  "source_cut_cells": 43256,
+  "source_guard_centers": 82600,
+  "source_support_difference_cells": {
+    "extra_cuts": 0,
+    "missing_cuts": 0,
+    "extra_guard_centers": 0,
+    "missing_guard_centers": 0
+  },
+  "l4_cells": 389632,
+  "l4_boxes": 637,
+  "l4_radial_extents": {
+    "radius_min": 4.8488884035415785,
+    "radius_max": 7.293779455810273,
+    "inner_cells": 9.208892771667372,
+    "outer_cells": 10.350235646482183
+  },
+  "l4_sampled_ray_thickness": {
+    "ray_count": 2054,
+    "radial_sample_step_cells": 0.25,
+    "missing_surface_rays": 0,
+    "sampled_min_inner_cells": 3.0,
+    "sampled_min_outer_cells": 3.75
+  },
+  "weighted_cell_updates_per_coarse_step": 9868544
+}

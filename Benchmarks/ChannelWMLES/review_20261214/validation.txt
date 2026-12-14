@@ -1,0 +1,255 @@
+2026-12-14  EB2 / WMLES
+name, memory.total [MiB], driver_version
+Tesla V100-SXM2-32GB, 32768 MiB, 535.309.01
+Tesla V100-SXM2-32GB, 32768 MiB, 535.309.01
+Tesla V100-SXM2-32GB, 32768 MiB, 535.309.01
+Tesla V100-SXM2-32GB, 32768 MiB, 535.309.01
+mpirun (Open MPI) 4.1.2
+host/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/unified/amcpu/lib/cmake/AMReX
+host/CMakeCache.txt:CMAKE_BUILD_TYPE:STRING=Release
+host/CMakeCache.txt:HDF5_ROOT:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/hdf5
+host/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+host/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+cpu/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/unified/amcpu/lib/cmake/AMReX
+cpu/CMakeCache.txt:CMAKE_BUILD_TYPE:STRING=Release
+cpu/CMakeCache.txt:HDF5_ROOT:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/hdf5
+cpu/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+cpu/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+gpu/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX
+gpu/CMakeCache.txt:CMAKE_BUILD_TYPE:STRING=Release
+gpu/CMakeCache.txt:HDF5_ROOT:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/hdf5
+gpu/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+gpu/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=ON
+test/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX
+test/CMakeCache.txt:CMAKE_BUILD_TYPE:STRING=Release
+test/CMakeCache.txt:HDF5_ROOT:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/hdf5
+test/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+test/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=ON
+release/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX
+release/CMakeCache.txt:CMAKE_BUILD_TYPE:STRING=Release
+release/CMakeCache.txt:HDF5_ROOT:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/hdf5
+release/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+release/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+f9d9b6b11be3f995715ed647596485abb400415101ead3d99b1a0b8d372cf9ed  host/lbm3d_preprocess
+871c838d72e04f5cbece4bb0319cc75ce7d6c2427a6295521320c0287b877fe0  cpu/lbm3d_preprocess
+b40c7360c910adf2d74151262a5801e95aa510d2f805298b5ab1ee13767fe3ac  old/lbm3d
+470e848974e565c4663e045f12e9177fb022f5587319e4233ff6aa15d1997cd2  test/lbm3d
+8474c3e6b5b4d6e9f200c20b4036eb23d8591c32fc7a188106c5fef8f0a021d5  release/lbm3d
+a41aca65b6b7de10085d102e2c2883a0374ab929eb93e831c19689705134ca4d  test/lbm3d_refined_surfel_contract
+T71  --wall-feedback --smagorinsky-cs 0.16
+Invalid wall sample rejected during Prepare
+feedback steps=16 max_error=5.7074e-17 min_factor=1.0
+speed=0.0 steps=2 ranks=1 sha256=d1a96761c13215ff656fcd7ff980fe56f9f50f5356adb0aaecdd9240453f6b88 Fx=-4.30428262477e-17
+speed=0.0 steps=2 ranks=2 sha256=d1a96761c13215ff656fcd7ff980fe56f9f50f5356adb0aaecdd9240453f6b88 Fx=4.95480392826e-17
+speed=0.0 steps=2 ranks=4 sha256=d1a96761c13215ff656fcd7ff980fe56f9f50f5356adb0aaecdd9240453f6b88 Fx=5.74627151417e-18
+feedback steps=8 max_error=1.9912e-13 min_factor=0.3525195890866913
+speed=0.1 steps=1 ranks=1 sha256=ece025ee2d1d787c93659e189557b702376cfcbfcd7c2466e228bdfd6a2b1bc1 Fx=0.0764123690247
+speed=0.1 steps=1 ranks=2 sha256=ece025ee2d1d787c93659e189557b702376cfcbfcd7c2466e228bdfd6a2b1bc1 Fx=0.0764123690247
+speed=0.1 steps=1 ranks=4 sha256=ece025ee2d1d787c93659e189557b702376cfcbfcd7c2466e228bdfd6a2b1bc1 Fx=0.0764123690247
+limits ranks=1 values=(3504, 2, 0.00392507100341871, 1.2928126245830113e-07)
+limits ranks=2 values=(3504, 2, 0.003925071003418711, 1.2928126245830113e-07)
+limits ranks=4 values=(3504, 2, 0.00392507100341871, 1.2928126245830113e-07)
+feedback steps=8 max_error=3.2357e-14 min_factor=1.0
+speed=0.02 steps=1 ranks=1 sha256=03bb20161095627eb081a489219cdc18cc9dc99cc450f80d703f20bea1c76607 Fx=0.0152287481276
+speed=0.02 steps=1 ranks=2 sha256=03bb20161095627eb081a489219cdc18cc9dc99cc450f80d703f20bea1c76607 Fx=0.0152287481276
+speed=0.02 steps=1 ranks=4 sha256=03bb20161095627eb081a489219cdc18cc9dc99cc450f80d703f20bea1c76607 Fx=0.0152287481276
+feedback steps=16 max_error=3.2357e-14 min_factor=1.0
+speed=0.02 steps=2 ranks=1 sha256=ae54fba83e6e314c1236213f9fa3fd915c500f57594f8cfdbc088a0cc56cc958 Fx=0.0100496608844
+speed=0.02 steps=2 ranks=2 sha256=ae54fba83e6e314c1236213f9fa3fd915c500f57594f8cfdbc088a0cc56cc958 Fx=0.0100496608844
+speed=0.02 steps=2 ranks=4 sha256=ae54fba83e6e314c1236213f9fa3fd915c500f57594f8cfdbc088a0cc56cc958 Fx=0.0100496608844
+feedback steps=80 max_error=3.2357e-14 min_factor=1.0
+speed=0.02 steps=10 ranks=1 sha256=c2fed15ceb7d75432ed9659b72fdf06ab0d0d7129651e80f4e8123f58a969d85 Fx=0.0056599617917
+speed=0.02 steps=10 ranks=2 sha256=c2fed15ceb7d75432ed9659b72fdf06ab0d0d7129651e80f4e8123f58a969d85 Fx=0.0056599617917
+speed=0.02 steps=10 ranks=4 sha256=c2fed15ceb7d75432ed9659b72fdf06ab0d0d7129651e80f4e8123f58a969d85 Fx=0.0056599617917
+V20 mapping and EbWork validation passed
+T73  --wall-feedback, before v2
+AssertionError: (0.001423702158624307, 8.023648066863252e-05)
+T73  --wall-feedback, before stencil fix
+AssertionError: (2.819968551852776e-09, 1.5640021321197987e-08)
+T73  --wall-feedback, final
+{"sample_facets": 3714, "max_abs_weight_difference": 1.0547118733938987e-14, "steps": 20, "polygons": 3714, "max_abs_static_pressure_error": 6.20887952162974e-10, "max_abs_static_load": 3.409692335063202e-14, "max_abs_mirrored_pressure_difference": 7.993605777301127e-15, "max_abs_xy": 2.4720656565616755e-17, "max_abs_z": 1.1102230246251565e-16, "first_force_z": 0.020199619454638218, "final_force_z": 0.005667535686720182}
+T08 T10 T13
+1 ranks, 0 steps: passed
+1 ranks, 10 steps: passed
+1 ranks, 11 steps: passed
+2 ranks, 10 steps: passed
+2 ranks, 11 steps: passed
+4 ranks, 10 steps: passed
+4 ranks, 11 steps: passed
+passed: fbsmoke/result.json
+advance_before_init: passed
+failed_step_retry: passed
+reader_before_init: passed
+distribution_before_init: passed
+missing_initial_condition: passed
+invalid_boundary: passed
+undersized_open_domain: passed
+open_boundary_with_force: passed
+invalid_tau: passed
+force_impulse_overflow: passed
+run_twice: passed
+fill_missing: passed
+fill_twice: passed
+device_macro_field: passed
+partial_domain: passed
+empty_core_layout: passed
+short_mapping: passed
+invalid_mapping_owner: passed
+zero_density: passed
+nonfinite_velocity: passed
+negative_population: passed
+negative_max_step: passed
+invalid_stop_time: passed
+negative_wall_limit: passed
+missing_stop_limit: passed
+zero_wall_only: passed
+stop_after_threshold: passed
+fractional_time: passed
+wall_limit_only: passed
+wall_limit_at_max_step: passed
+catch_invalid_initial_state: passed
+slab, 1 ranks: passed
+slab, 2 ranks: passed
+slab, 3 ranks: passed
+slab, 4 ranks: passed
+channel, 1 ranks: passed
+channel, 2 ranks: passed
+channel, 3 ranks: passed
+channel, 4 ranks: passed
+box, 1 ranks: passed
+box, 2 ranks: passed
+box, 3 ranks: passed
+box, 4 ranks: passed
+symmetry_slab, 1 ranks: passed
+symmetry_slab, 2 ranks: passed
+symmetry_slab, 3 ranks: passed
+symmetry_slab, 4 ranks: passed
+symmetry_uniform, 1 ranks: passed
+symmetry_uniform, 2 ranks: passed
+symmetry_uniform, 3 ranks: passed
+symmetry_uniform, 4 ranks: passed
+symmetry_box, 1 ranks: passed
+symmetry_box, 2 ranks: passed
+symmetry_box, 3 ranks: passed
+symmetry_box, 4 ranks: passed
+mixed_wall, 1 ranks: passed
+mixed_wall, 2 ranks: passed
+mixed_wall, 3 ranks: passed
+mixed_wall, 4 ranks: passed
+unpaired: passed
+geometry_mismatch: passed
+passed: /tmp/wmrev.n2aCUE/fbwall/result.json
+T34
+0 coarse steps, 1 ranks passed
+0 coarse steps, 2 ranks passed
+0 coarse steps, 4 ranks passed
+1 coarse steps, 1 ranks passed
+1 coarse steps, 2 ranks passed
+1 coarse steps, 4 ranks passed
+2 coarse steps, 1 ranks passed
+2 coarse steps, 2 ranks passed
+2 coarse steps, 4 ranks passed
+10 coarse steps, 1 ranks passed
+10 coarse steps, 2 ranks passed
+10 coarse steps, 4 ranks passed
+Input / restart
+Channel WMLES contracts passed
+A5 model input checks passed
+EB2 input, model separation and 32-block 1-to-4 rank restart passed
+D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=0.02 smagorinsky=v1 cs=0.16 wall=eb_spalding=v1 kappa=0.4 B=5.5 sample=eb2_old static=5463280079222836089
+Incompatible or incomplete checkpoint: verify precision, nu, turbulence, grid, boundary, package and level clocks. !!!
+D48
+geometry.prob_lo = 0 0 0
+geometry.prob_hi = 384 192 192
+geometry.is_periodic = 0 1 1
+amr.n_cell = 192 96 96
+amr.max_level = 0
+amr.blocking_factor = 2
+amr.max_grid_size = 32
+refinement.n_levels = 4
+refinement.layout_file = /tmp/wmrev.n2aCUE/revised/Benchmarks/RefinedSphere3D/sphere_shell_r5_8_layout.txt
+case.kind = sphere_static
+surface.stl_file = /tmp/wmrev.n2aCUE/D48/sphere.stl
+sphere.radius = 6
+sphere.subdivisions = 5
+sphere.center_x = 96
+sphere.center_y = 96
+sphere.center_z = 96
+sphere.ux = 0.1
+sphere.inlet_outlet = 1
+sphere.wake_perturbation_amplitude = 0.01
+package.path = /tmp/wmrev.n2aCUE/cases/D48/package
+amrex.the_arena_init_size = 0
+
+surface.eb_wall_guard=1
+surface.eb_wall_sampling=1
+EB2 rank=0 target_rows=65782 blocks=180 cuts=2570 sources=5024 paths=144779
+EB2 rank=1 target_rows=74633 blocks=163 cuts=2902 sources=5513 paths=160647
+EB2 rank=2 target_rows=65550 blocks=91 cuts=2538 sources=5174 paths=147114
+EB2 rank=3 target_rows=69795 blocks=142 cuts=2726 sources=5329 paths=153220
+PREPROCESS package rank-max seconds: initial_macros=0.33323066 surfel_geometry=51.6483875 surfel_write=1.164178026 transport=4.848641251
+CASE_MAPPING level=3 rank=0 boxes=180 cells=33728
+CASE_MAPPING level=3 rank=1 boxes=163 cells=33056
+CASE_MAPPING level=3 rank=2 boxes=91 cells=32720
+CASE_MAPPING level=3 rank=3 boxes=142 cells=32720
+LBM_RUN_REFINED package=/tmp/wmrev.n2aCUE/cases/D48/package version=LBM3D_CASE_V20 units=dimensionless ranks=4 levels=4 level_cells=1769472,81920,159296,132224 ratio=2 nu=0.0047999999999999996 sponge_mode=none
+LBM_IBM_WALL_SAMPLING facets=173480 sources=23392 links=1387648 remote=3475 max_recv=1345 max_send=1041 max_facets=46878 max_sources=6040 device_bytes=38827740 max_device_bytes=10473384
+CASE PACKAGE completed step=10 time=20 fine_step=80 level_steps=10,20,40,80
+[The         Arena] max space (MB) used      spread across MPI: [370 ... 393]
+[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]
+[The  Pinned Arena] max space (MB) used      spread across MPI: [4 ... 5]
+cuobjdump -res-usage
+old
+ReflectedPopulationGpu::EvaluateSources<true, false> REG:62 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<true, true> REG:58 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<false, false> REG:60 STACK:0 SHARED:0 LOCAL:0
+WallFeedback::Reaction REG:107 STACK:0 SHARED:368 LOCAL:0
+WallIncidentPlan::Residual REG:36 STACK:0 SHARED:0 LOCAL:0
+WallIncidentPlan::Residual REG:26 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:12 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:18 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:8 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:84 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:40 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:54 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:20 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:14 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:32 STACK:0 SHARED:0 LOCAL:0
+test
+ReflectedPopulationGpu::EvaluateSources<true, false> REG:62 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<true, true> REG:58 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<false, false> REG:60 STACK:0 SHARED:0 LOCAL:0
+WallFeedback::LocalLimitSummary REG:42 STACK:0 SHARED:368 LOCAL:0
+WallFeedback::Reaction REG:56 STACK:0 SHARED:368 LOCAL:0
+WallIncidentPlan::Residual REG:44 STACK:0 SHARED:0 LOCAL:0
+WallIncidentPlan::Residual REG:26 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:12 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:22 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:8 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:42 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:14 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:28 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:54 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:20 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:14 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:22 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:36 STACK:0 SHARED:0 LOCAL:0
+release
+ReflectedPopulationGpu::EvaluateSources<true, false> REG:62 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<true, true> REG:58 STACK:0 SHARED:0 LOCAL:0
+ReflectedPopulationGpu::EvaluateSources<false, false> REG:60 STACK:0 SHARED:0 LOCAL:0
+WallFeedback::LocalLimitSummary REG:42 STACK:0 SHARED:368 LOCAL:0
+WallFeedback::Reaction REG:56 STACK:0 SHARED:368 LOCAL:0
+WallIncidentPlan::Residual REG:44 STACK:0 SHARED:0 LOCAL:0
+WallIncidentPlan::Residual REG:26 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:12 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:22 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:8 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:42 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:14 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Limit REG:28 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:54 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:20 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:14 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:22 STACK:0 SHARED:0 LOCAL:0
+WallSpinGuard::Correct REG:36 STACK:0 SHARED:0 LOCAL:0

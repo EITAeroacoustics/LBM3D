@@ -1,0 +1,195 @@
+{
+  "nu": 0.02,
+  "cs": 0.16,
+  "header_sha256": "963612e34ee502e47d532b3595390ea7c4169a449f7022f43c78b0753f9948eb",
+  "binaries": {
+    "old": "c091c8d7c44535923b1ec5111dc609c3cc5600c2f94c6f08427d36ac9919cafc",
+    "direct": "0c144b040803c1ad050512ea94d959f0bb5be7ca270880935ee49755eccbf98b",
+    "sparse": "b8ab812fc8be9d1d09878096920da2caebd3204cf0f37e61392d2b74de8b85fe"
+  },
+  "ranks": {
+    "1": {
+      "samples": {
+        "old": [
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.00877652,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.1841497400000005,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.05243802,
+            "arena_max_mb": 79
+          }
+        ],
+        "direct": [
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.021448619999999,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.0039080600000005,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.18079476,
+            "arena_max_mb": 79
+          }
+        ],
+        "sparse": [
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.1753699399999995,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.14464332,
+            "arena_max_mb": 79
+          },
+          {
+            "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+            "ms": 5.17076506,
+            "arena_max_mb": 79
+          }
+        ]
+      },
+      "ms": {
+        "old": 5.05243802,
+        "direct": 5.021448619999999,
+        "sparse": 5.17076506
+      },
+      "reduction_percent": -2.341979051135379
+    },
+    "2": {
+      "samples": {
+        "old": [
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.87673252,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.9522809,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.82221492,
+            "arena_max_mb": 56
+          }
+        ],
+        "direct": [
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.61902274,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.53816118,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.696195040000001,
+            "arena_max_mb": 56
+          }
+        ],
+        "sparse": [
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.1771811,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.21554006,
+            "arena_max_mb": 56
+          },
+          {
+            "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+            "ms": 8.35919242,
+            "arena_max_mb": 56
+          }
+        ]
+      },
+      "ms": {
+        "old": 8.87673252,
+        "direct": 8.61902274,
+        "sparse": 8.21554006
+      },
+      "reduction_percent": 7.448601819535272
+    },
+    "4": {
+      "samples": {
+        "old": [
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.71617616,
+            "arena_max_mb": 44
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.27948802,
+            "arena_max_mb": 44
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.667922840000001,
+            "arena_max_mb": 44
+          }
+        ],
+        "direct": [
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.1544828,
+            "arena_max_mb": 44
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.387461640000001,
+            "arena_max_mb": 44
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 8.9244657,
+            "arena_max_mb": 44
+          }
+        ],
+        "sparse": [
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.128063860000001,
+            "arena_max_mb": 44
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 9.03221338,
+            "arena_max_mb": 44
+          },
+          {
+            "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+            "ms": 8.91536378,
+            "arena_max_mb": 44
+          }
+        ]
+      },
+      "ms": {
+        "old": 9.667922840000001,
+        "direct": 9.1544828,
+        "sparse": 9.03221338
+      },
+      "reduction_percent": 6.575450285658269
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "defaults": {"strong_y_factor": 4, "max_grid_size": 64},
+  "grids": {
+    "512": {"strong_y_factor": 2, "strong_max_grid_size_xz": 512}
+  }
+}

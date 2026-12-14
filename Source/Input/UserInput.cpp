@@ -130,6 +130,9 @@ public:
 
   void Preprocess();
   void Refinement(bool surface);
+  bool ReadFacePair(std::string const& suffix, Entry const& cells, int count,
+                    Values& periodic, std::ostringstream& faces,
+                    bool& has_extrapolation);
   void Solve();
 
   Configuration Finish() {
@@ -263,18 +266,97 @@ void Reader::Refinement(bool surface) {
   }
 }
 
+// Only a single-level uniform case can carry independent face states (V19).
+bool Reader::ReadFacePair(std::string const& suffix, Entry const& cells,
+                          int count, Values& periodic,
+                          std::ostringstream& faces, bool& has_extrapolation) {
+  bool has_open = false;
+  auto const prefix = "boundary." + suffix;
+  auto const& lower_face =
+      Read(prefix + "_min.type", "case." + suffix + "_min.type");
+  auto const& upper_face =
+      Read(prefix + "_max.type", "case." + suffix + "_max.type");
+  auto const& low = lower_face.words.front();
+  auto const& high = upper_face.words.front();
+  if ((low == "periodic") != (high == "periodic"))
+    lower_face.Fail("both faces must be periodic on " + suffix);
+  periodic.push_back(low == "periodic" ? "1" : "0");
+  bool extrapolate = false;
+  for (int side = 0; side < 2; ++side) {
+    auto const& face = side ? upper_face : lower_face;
+    auto const& type = face.words.front();
+    auto const name = suffix + (side ? "_max." : "_min.");
+    auto const key = "boundary." + name;
+    auto const target = "case." + name;
+    faces << " " << name.substr(0, name.size() - 1) << "=" << type;
+    if (type == "periodic" || type == "symmetry" || type == "no_slip_wall" ||
+        type == "slip_wall")
+      continue;
+    has_open = true;
+    if (type != "far_field" && type != "velocity_inlet" &&
+        type != "density_outlet")
+      face.Fail("unknown boundary type");
+    if (type != "far_field") {
+      extrapolate = true;
+      if (count < 3)
+        cells.Fail(suffix + " inlet/outlet needs at least 3 cells");
+    } else if (count < 2)
+      cells.Fail("far field needs at least 2 cells on " + suffix);
+    if (type != "velocity_inlet")
+      Read(key + "density", target + "density").Positive();
+    if (type != "density_outlet") {
+      auto const& prescribed = Read(key + "velocity", target + "velocity", 3);
+      double speed_squared = 0;
+      for (int d = 0; d < 3; ++d) {
+        double const speed = prescribed.NumberAt<double>(d);
+        speed_squared += speed * speed;
+      }
+      if (speed_squared >= 0.09)
+        prescribed.Fail("open boundaries require |velocity| < 0.3");
+    }
+  }
+  if (extrapolate) {
+    if (has_extrapolation)
+      lower_face.Fail("velocity inlet and density outlet must lie on one axis");
+    auto const open = [](std::string const& type) {
+      return type == "velocity_inlet" || type == "density_outlet" ||
+             type == "far_field";
+    };
+    if (!open(low) || !open(high) || low == high)
+      lower_face.Fail(
+          "pair inlet or outlet with the other type or far_field on " + suffix);
+    has_extrapolation = true;
+  }
+  return has_open;
+}
+
 void Reader::Preprocess() {
   auto const& type = Read("case.type", "case.kind");
   auto const& kind = type.words.front();
   Entry const* velocity = nullptr;
   bool const sphere = kind == "sphere_static";
   bool const surface = sphere || kind == "fixed_stl";
-  bool const refined =
-      surface || Has("refinement.n_levels") || Has("refinement.mode");
+  if (Has("refinement.n_levels"))
+    Read("refinement.n_levels")
+        .Fail("remove refinement.n_levels; the level count is derived from "
+              "the named regions or layout file");
+  bool const refined = surface || Has("refinement.mode");
   if (surface) {
     Read("surface.stl_file", "surface.stl_file");
     auto const& sub =
         Read("surface.eb_subdivisions", "surface.eb_subdivisions", 1, {"4"});
+    if (Has("surface.eb_wall_sampling")) {
+      auto const& sampling =
+          Read("surface.eb_wall_sampling", "surface.eb_wall_sampling");
+      if (sampling.Integer(0) > 1)
+        sampling.Fail("expected 0 or 1");
+    }
+    if (Has("surface.eb_wall_guard")) {
+      auto const& guard =
+          Read("surface.eb_wall_guard", "surface.eb_wall_guard");
+      if (guard.Integer(0) > 1)
+        guard.Fail("expected 0 or 1");
+    }
     int n = sub.Integer(2);
     if (n != 2 && n != 4 && n != 8)
       sub.Fail("expected 2, 4 or 8");
@@ -325,7 +407,11 @@ void Reader::Preprocess() {
   bool open = false;
   bool inlet = false;
   bool const by_face = !Has("boundary.x");
+  bool const per_face = by_face && kind == "uniform" && !refined &&
+                        !Has("boundary.reference_density");
+  bool has_extrapolation = false;
   Values periodic;
+  std::ostringstream faces;
   for (int axis = 0; axis < 3; ++axis) {
     std::string const suffix(1, "xyz"[axis]);
     int const count = cells.Integer(1, axis);
@@ -351,6 +437,14 @@ void Reader::Preprocess() {
       Read(by_face ? key
                    : key + (Has(key + "_min.type") ? "_min.type" : "_max.type"))
           .Fail("do not mix axis and face boundary keys");
+    if (per_face) {
+      velocity->NumberAt<double>(axis);
+      m_parameters["case.u" + suffix] = {velocity->words[axis]};
+      if (ReadFacePair(suffix, cells, count, periodic, faces,
+                       has_extrapolation))
+        open = true;
+      continue;
+    }
     auto const& boundary = Read(by_face ? key + "_min.type" : key);
     auto const normalize = [](std::string const& name) {
       return name == "slip_wall" ? std::string("symmetry") : name;
@@ -363,8 +457,15 @@ void Reader::Preprocess() {
           upper_type == "density_outlet")
         value = "velocity_inlet_density_outlet";
       else if (value != upper_type || value == "velocity_inlet_density_outlet")
-        high.Fail("unsupported boundary pair on " + suffix);
+        high.Fail("unsupported boundary pair on " + suffix + ": " + key +
+                  "_min.type = " + boundary.words[0] +
+                  ". Pair periodic faces, use matching wall or far-field "
+                  "types, or use velocity_inlet/density_outlet on x");
     }
+    bool const inlet_pair = value == "velocity_inlet_density_outlet";
+    faces << " " << suffix << "_min=" << (inlet_pair ? "velocity_inlet" : value)
+          << " " << suffix
+          << "_max=" << (inlet_pair ? "density_outlet" : value);
     if (refined && !surface && value != "periodic")
       boundary.Fail("nested refinement requires periodic boundaries");
     if (!velocity) {
@@ -429,7 +530,13 @@ void Reader::Preprocess() {
     if (!sphere)
       m_parameters["case.boundary_" + suffix] = {value};
   }
-  if (open) {
+  if (kind == "uniform" && !refined && Has("force.density_x")) {
+    auto const& force = Read("force.density_x", "case.force_x");
+    if (force.NumberAt<double>() != 0 && open)
+      force.Fail("open boundaries require zero force; remove force.density_x "
+                 "or set it to 0 with an inlet, outlet or far_field");
+  }
+  if (open && !per_face) {
     if (speed_squared >= 0.09)
       velocity->Fail("open boundaries require |velocity| < 0.3");
     Read("boundary.reference_density",
@@ -440,15 +547,38 @@ void Reader::Preprocess() {
   if (refined)
     Refinement(surface);
   m_parameters["geometry.is_periodic"] = periodic;
+  m_summary << "# effective boundaries" << faces.str() << '\n';
   m_summary << "# derived periodic = " << Join(periodic)
             << "  spacing = " << std::setprecision(17) << spacing << '\n';
 }
 
 void Reader::Solve() {
+  auto const& model =
+      Read("turbulence.model", "turbulence.model", 1, {"laminar"});
+  if (model.words[0] == "smagorinsky") {
+    auto const& coefficient = Read("turbulence.cs", "turbulence.cs");
+    if (coefficient.NumberAt<double>() < 0.0)
+      coefficient.Fail("expected a nonnegative Smagorinsky coefficient");
+  } else if (model.words[0] != "laminar") {
+    model.Fail("expected laminar or smagorinsky");
+  }
+  auto const& wall = Read("wall.model", "wall.model", 1, {"resolved"});
+  if (wall.words[0] == "spalding") {
+    if (model.words[0] != "smagorinsky")
+      wall.Fail("wall.model=spalding requires smagorinsky");
+    Read("wall.sample_layer", "wall.sample_layer", 1, {"1"}).Integer(1);
+  } else if (wall.words[0] == "eb_spalding") {
+    if (model.words[0] != "smagorinsky")
+      wall.Fail("wall.model=eb_spalding requires smagorinsky");
+  } else if (wall.words[0] != "resolved")
+    wall.Fail("expected resolved, spalding or eb_spalding");
   if (Has("run.benchmark")) {
     auto const& benchmark = Read("run.benchmark");
     if (benchmark.words[0] != "t16")
       benchmark.Fail("expected t16");
+    if (model.words[0] != "laminar" || wall.words[0] != "resolved")
+      benchmark.Fail("t16 requires turbulence.model=laminar and "
+                     "wall.model=resolved");
     Read("fluid.kinematic_viscosity", "physics.nu").Positive();
     if (Read("run.max_steps", "max_step", 1, {"60"}).Integer(1) != 60)
       benchmark.Fail("t16 requires exactly 60 steps");
@@ -476,6 +606,8 @@ void Reader::Solve() {
   }
   if (Has("checkpoint.interval"))
     Read("checkpoint.interval", "checkpoint.interval").Integer(1);
+  if (Has("run.population_budget_mib"))
+    Read("run.population_budget_mib", "lbm3d.population_budget_mib").Integer(1);
   if (Has("run.mapping"))
     Read("run.mapping", "lbm3d.mapping");
   if (Has("run.mapping_weights"))

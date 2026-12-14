@@ -1,0 +1,8 @@
+{
+  "mpirun": "mpirun",
+  "rank_options": {
+    "2": "--map-by ppr:1:numa --bind-to numa",
+    "4": "--map-by ppr:2:numa --bind-to numa"
+  },
+  "gpu_maps": {"1": "0", "2": "0,2", "4": "0,1,2,3"}
+}

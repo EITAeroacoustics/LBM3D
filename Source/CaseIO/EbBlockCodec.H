@@ -65,7 +65,21 @@ public:
   void Transfer(Block& block, int level, int subdivisions,
                 amrex::Geometry const& geometry, amrex::BoxArray const& boxes) {
     auto const& box = boxes[block.box_id];
-    Match(std::uint64_t{0x4542325f56323001ULL});
+    constexpr std::uint64_t standard = 0x4542325f56323001ULL,
+                            guarded = 0x4542325f56323002ULL,
+                            sampled = 0x4542325f56323005ULL;
+    std::uint64_t magic = block.wall_sampling ? sampled
+                          : block.wall_guard  ? guarded
+                                              : standard;
+    Scalar(magic);
+    Check(magic == standard || magic == guarded || magic == sampled,
+          "unsupported EB block schema");
+    if constexpr (reading) {
+      block.wall_guard = magic != standard;
+      block.wall_sampling = magic == sampled;
+    }
+    Check(!block.wall_sampling || block.wall_guard,
+          "sampling requires guarded transport");
     Match(level);
     Match(subdivisions);
     Match(int(block.box_id));
@@ -74,6 +88,46 @@ public:
       Match(box.bigEnd(d));
       Match(geometry.ProbLo(d));
       Match(geometry.CellSize(d));
+    }
+    if (block.wall_sampling) {
+      auto const fine = amrex::refine(box, subdivisions);
+      Count(block.stencils, fine.numPts());
+      std::set<CellIndex> seen;
+      for (auto& row : block.stencils) {
+        Values(row.facet);
+        Values(row.normal);
+        Scalar(row.area);
+        Scalar(row.distance);
+        Scalar(row.tangent_shift);
+        Check(row.tangent_shift >= 0 && row.tangent_shift <= 0.5,
+              "invalid tangential offset");
+        double norm = 0;
+        for (double v : row.normal)
+          norm += v * v;
+        Check(fine.contains(amrex::IntVect(row.facet)) &&
+                  seen.insert(row.facet).second && row.area > 0 &&
+                  row.distance >= 1 && row.distance <= 2.5 &&
+                  std::abs(norm - 1) < 1.e-10,
+              "invalid wall sampling facet");
+        Count(row.support, 8);
+        double total = 0;
+        auto const near =
+            amrex::grow(amrex::coarsen(amrex::Box(amrex::IntVect(row.facet),
+                                                  amrex::IntVect(row.facet)),
+                                       subdivisions),
+                        4);
+        for (auto& entry : row.support) {
+          Values(entry.cell);
+          Scalar(entry.weight);
+          Check(entry.weight >= 0 &&
+                    near.contains(amrex::IntVect(entry.cell)) &&
+                    boxes.contains(amrex::IntVect(entry.cell)),
+                "invalid wall sample source");
+          total += entry.weight;
+        }
+        Check(std::abs(total - 1) < 1.e-11,
+              "wall sample weights do not sum to one");
+      }
     }
     Count(block.boundaries, box.numPts());
     std::set<CellIndex> cells;
@@ -137,6 +191,169 @@ public:
               "inconsistent impulse");
       }
       Check(active, "empty source");
+      if (!block.wall_guard) {
+        Check(source.guards.empty(), "unexpected wall guard");
+        continue;
+      }
+      Count(source.guards, 18);
+      std::size_t next = 0;
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        auto const& routes = source.directions[q].routes;
+        if (std::none_of(routes.begin(), routes.end(), [](auto const& route) {
+              return route.reflections > 0;
+            }))
+          continue;
+        Check(next < source.guards.size(), "missing wall guard");
+        auto& row = source.guards[next++];
+        Scalar(row.q);
+        Check(row.q == q, "invalid wall guard direction");
+        Values(row.low);
+        Values(row.high);
+        for (int d = 0; d < 3; ++d) {
+          double const width = geometry.CellSize(d) * (1. + 1.e-12);
+          Check(-width <= row.low[d] && row.low[d] <= 0 && row.high[d] >= 0 &&
+                    row.high[d] <= width,
+                "invalid departure bound");
+        }
+        // At most n+1 intervals per corner along a line of n substeps.
+        Count(row.contacts, 16ULL * subdivisions * subdivisions * subdivisions *
+                                (2 * subdivisions + 1) * subdivisions);
+        int depth = 0;
+        constexpr int radix = EbWallGuard::radix;
+        for (auto& code : row.contacts) {
+          Scalar(code);
+          Check(code > -radix * radix && code < radix * radix &&
+                    code % radix != 0,
+                "invalid wall contact");
+          int const packed = std::abs(code);
+          for (int id : {packed % radix, packed / radix}) {
+            if (!id)
+              continue;
+            auto const offset = WallFacetOffset(id);
+            for (int axis : offset)
+              Check(axis >= -subdivisions && axis < 2 * subdivisions,
+                    "wall contact outside halo");
+          }
+          Check(++depth <= subdivisions, "wall chain too long");
+          if (code < 0)
+            depth = 0;
+        }
+        Check(!row.contacts.empty() && depth == 0, "incomplete wall chain");
+      }
+      Check(next == source.guards.size(), "extra wall guards");
+    }
+    if (block.wall_guard) {
+      Count(block.spin, block.sources.size());
+      std::set<CellIndex> centers;
+      for (auto const& source : block.sources)
+        if (!source.guards.empty())
+          centers.insert(source.source);
+      for (auto& item : block.spin) {
+        Values(item.center);
+        Check(centers.erase(item.center) == 1, "invalid spin center");
+        Count(item.deposits,
+              36ULL * 27 * subdivisions * subdivisions * subdivisions);
+        for (auto& dep : item.deposits) {
+          Scalar(dep.q);
+          Scalar(dep.code);
+          Scalar(dep.volume);
+          Scalar(dep.angular_norm);
+          if (block.wall_sampling)
+            Values(dep.offset);
+          Check(dep.q > 0 && dep.q < 19 && dep.code != 0 &&
+                    dep.code > -EbWallGuard::radix &&
+                    dep.code < EbWallGuard::radix && dep.volume > 0 &&
+                    dep.angular_norm >= 0,
+                "invalid wall deposit");
+        }
+        Count(item.links, 19);
+        bool self = false;
+        for (auto& link : item.links) {
+          Values(link.receiver);
+          Scalar(link.volume);
+          Scalar(link.norm);
+          if (block.wall_sampling)
+            for (auto& axis : link.transfer)
+              Values(axis);
+          Check(link.volume > 0 && link.norm >= 0 &&
+                    boxes.contains(amrex::IntVect(link.receiver)),
+                "invalid spin link");
+          self |= link.receiver == item.center;
+        }
+        Check(self && !item.deposits.empty(), "missing spin support");
+        if (block.wall_sampling) {
+          std::set<std::pair<int, int>> keys;
+          for (auto const& d : item.deposits)
+            keys.emplace(d.q, d.code);
+          Count(item.returns, keys.size() * keys.size());
+          for (auto& pair : item.returns) {
+            Scalar(pair.q);
+            Scalar(pair.earlier);
+            Scalar(pair.later);
+            Scalar(pair.volume);
+            Check(pair.volume > 0 && keys.count({pair.q, pair.earlier}) &&
+                      keys.count({pair.q, pair.later}),
+                  "invalid return coupling");
+          }
+        }
+      }
+      Check(centers.empty(), "incomplete spin plan");
+      Count(block.wall_groups, amrex::grow(box, 1).numPts() * subdivisions *
+                                   subdivisions * subdivisions);
+      CellIndex previous{};
+      bool first = true;
+      for (auto& member : block.wall_groups) {
+        Values(member.facet);
+        Values(member.root);
+        Check((first || previous < member.facet) &&
+                  member.root < member.facet &&
+                  amrex::grow(box, 1).contains(amrex::coarsen(
+                      amrex::IntVect(member.facet), subdivisions)) &&
+                  boxes.contains(amrex::coarsen(amrex::IntVect(member.root),
+                                                subdivisions)),
+              "invalid wall group");
+        previous = member.facet;
+        first = false;
+      }
+    }
+    if (block.wall_sampling) {
+      Count(block.responses, block.stencils.size());
+      std::set<CellIndex> roots, members;
+      for (auto const& stencil : block.stencils)
+        roots.insert(stencil.facet);
+      for (auto& group : block.responses) {
+        Count(group.members, WallResponse::max_members);
+        Check(!group.members.empty(), "empty wall response");
+        CellIndex previous{};
+        bool first = true;
+        for (auto& row : group.members) {
+          Values(row.facet);
+          Check((first ? roots.erase(row.facet) == 1 : previous < row.facet) &&
+                    members.insert(row.facet).second &&
+                    boxes.contains(amrex::coarsen(amrex::IntVect(row.facet),
+                                                  subdivisions)),
+                "invalid response group member");
+          first = false;
+          previous = row.facet;
+          Count(row.columns, 18);
+          int last = 0;
+          for (auto& column : row.columns) {
+            Scalar(column.q);
+            Check(column.q > last && column.q <= 18,
+                  "invalid response direction");
+            last = column.q;
+            Values(column.projection);
+          }
+          Check(row.columns.size() >= 3,
+                "insufficient wall response directions");
+        }
+        auto const size = 3 * group.members.size();
+        Count(group.inverse, size * size);
+        Check(group.inverse.size() == size * size ||
+                  (group.members.size() == 1 && group.inverse.empty()),
+              "invalid wall response inverse");
+        Values(group.inverse);
+      }
     }
     Count(block.gradients, block.sources.size());
     for (auto& gradient : block.gradients) {

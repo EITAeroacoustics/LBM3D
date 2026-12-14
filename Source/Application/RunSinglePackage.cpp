@@ -24,10 +24,11 @@ namespace lbm3d {
 
 input::RunResult RunSinglePackage(std::string const& directory,
                                   LoadedCasePackage const& package,
-                                  bool mapping_detail,
+                                  MappingOptions const& mapping_options,
                                   SolverParameters const& parameters,
                                   bool protect_probe_files) {
-  GridLayout layout{package.boxes, SelectCaseMapping(package, mapping_detail)};
+  CaseMapper mapper(mapping_options);
+  GridLayout layout{package.boxes, mapper.SelectLevel(directory, package, 0)};
   auto geometry = CaseGeometry(package);
   // Probe diagnostics retain solver-state references during a run.
   std::optional<Driver> driver_storage;

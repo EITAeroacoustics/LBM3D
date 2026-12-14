@@ -30,7 +30,8 @@ public:
       std::vector<case_io::EbBlock> local_transport_boxes,
       std::vector<SurfelBoxData> const& local_surfel_boxes,
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-      amrex::Geometry const& geometry, bool collect_loads);
+      amrex::Geometry const& geometry, bool collect_loads,
+      int feedback_subdivisions = 0);
   ~ReflectedTransportCorrection() override;
 
   // Build distribution-dependent routes collectively after the finest level
@@ -46,10 +47,15 @@ public:
   std::array<double, 3> MomentCenter() const;
   std::array<double, 3> AccumulatedLocalBodyImpulse() const;
   std::array<double, 3> AccumulatedLocalBodyTorqueImpulse() const;
+  bool HasWallSampling() const;
+  std::array<double, 4> LocalWallTarget() const;
+  // Owned groups, limited groups, requested and withheld impulse norms.
+  std::array<double, 4> LocalWallLimits() const;
   void SetCollectLoads(bool collect_loads);
   void ResetAccumulatedLoad();
 
 private:
+  friend struct WallStepView;
   struct Impl;
   std::unique_ptr<Impl> m_impl;
 };

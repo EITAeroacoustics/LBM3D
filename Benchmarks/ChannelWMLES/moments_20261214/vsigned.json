@@ -1,0 +1,311 @@
+{
+  "NonconvexSTL": {
+    "binary_sha256": "8f53e64316137e53c589ca2815c47cfd3e74d81fb0edc74e1bc093eb37a635c3",
+    "runs": {
+      "1": {
+        "max_bytes": 5429856,
+        "total_bytes": 5429856,
+        "us": 142.197,
+        "devices": "0"
+      },
+      "2": {
+        "max_bytes": 2888980,
+        "total_bytes": 5517408,
+        "us": 259.06694,
+        "devices": "0,2"
+      },
+      "4": {
+        "max_bytes": 1493868,
+        "total_bytes": 5585600,
+        "us": 284.31666,
+        "devices": "0,1,2,3"
+      }
+    },
+    "reference": {
+      "uniform_example_before_limiting": {
+        "target": [
+          -0.33378810667556436,
+          -0.0007659431133058541,
+          -0.0011465115561755754
+        ],
+        "stress_sum": 5.491720825864139,
+        "mass_error": 7.898582233146351e-19,
+        "normal_error": 8.334804200982315e-19,
+        "tangent_error": 1.8216053537823767e-18,
+        "couple_force_error": 6.663235643694035e-19,
+        "max_change": 0.023519087661607794
+      },
+      "first_write": {
+        "receivers": 1238,
+        "theta_min": 1.0,
+        "beta_min": 1.0,
+        "limited_groups": 0,
+        "min_unlimited_prefix": 0.0139341035218161,
+        "min_readback": 0.02570124648304449,
+        "mass_residual": 1.0686194933671073e-17,
+        "impulse_residual": 2.4647359748932912e-14,
+        "moment_residual": 1.054740761279858e-15
+      },
+      "operator_bytes": 765560,
+      "directions": 21842,
+      "stored_groups": 3504,
+      "dense_groups": 85,
+      "projection_error": 2.9558577807620168e-12,
+      "raw_pinv_error": 1.8189894035458565e-12,
+      "signed_bytes": 2139272,
+      "centers": 626,
+      "angular_error": 0.0,
+      "force_error": 3.95516952522712e-16,
+      "torque_error": 4.361094818605693e-15,
+      "returns": {
+        "packaged_inverse_error": 2.1266585788952867e-15,
+        "pairs": 419,
+        "affected": 167,
+        "largest": 4,
+        "condition": 2.8490240110554517,
+        "inverse_error": 4.440892098500626e-16
+      },
+      "facets": 3586,
+      "ranks": {
+        "4": 986,
+        "3": 2600
+      },
+      "max_columns": 12,
+      "worst_residual": 9.319481066176642e-15,
+      "unresolved": 0,
+      "examples": []
+    },
+    "operator": {
+      "1": {
+        "direction_error": 1.5072650488939983e-16,
+        "max_bytes": 1129320,
+        "total_bytes": 1129320,
+        "remote_scalars": 0,
+        "us": 14.57001999999985
+      },
+      "2": {
+        "direction_error": 1.5072650488939983e-16,
+        "max_bytes": 634424,
+        "total_bytes": 1230952,
+        "remote_scalars": 1164,
+        "us": 44.93453999999897
+      },
+      "4": {
+        "direction_error": 1.5072650488939983e-16,
+        "max_bytes": 334480,
+        "total_bytes": 1295360,
+        "remote_scalars": 1925,
+        "us": 41.881880000000926
+      }
+    },
+    "uniform": {
+      "1": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02570124648304449,
+        "digest": "2899907202909036041"
+      },
+      "2": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02570124648304449,
+        "digest": "2899907202909036041"
+      },
+      "4": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02570124648304449,
+        "digest": "2899907202909036041"
+      }
+    },
+    "checks": [
+      {
+        "trial": 0,
+        "checked": 55332,
+        "corrected": 7083495639004794500,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 2854739025640024384,
+        "digest": 2854739025640024384
+      },
+      {
+        "trial": 1,
+        "checked": 55332,
+        "corrected": 3359596782263228222,
+        "limited": 30207,
+        "tightened": 0,
+        "spin": 5125674121263137167,
+        "digest": 5125674121263137167
+      },
+      {
+        "trial": 2,
+        "checked": 55332,
+        "corrected": 10684461849958905205,
+        "limited": 36776,
+        "tightened": 55332,
+        "spin": 6871326168797387084,
+        "digest": 7063714871505146111
+      },
+      {
+        "trial": 0,
+        "checked": 55332,
+        "corrected": 7083495639004794500,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 2854739025640024384,
+        "digest": 2854739025640024384
+      }
+    ]
+  },
+  "FixedSTL": {
+    "binary_sha256": "8f53e64316137e53c589ca2815c47cfd3e74d81fb0edc74e1bc093eb37a635c3",
+    "runs": {
+      "1": {
+        "max_bytes": 20048928,
+        "total_bytes": 20048928,
+        "us": 243.74556,
+        "devices": "0"
+      },
+      "2": {
+        "max_bytes": 10098032,
+        "total_bytes": 20195488,
+        "us": 420.14798,
+        "devices": "0,2"
+      },
+      "4": {
+        "max_bytes": 5127032,
+        "total_bytes": 20353248,
+        "us": 330.09112,
+        "devices": "0,1,2,3"
+      }
+    },
+    "reference": {
+      "uniform_example_before_limiting": {
+        "target": [
+          -0.5458002659386413,
+          4.1990640599587796e-14,
+          4.191620428799617e-14
+        ],
+        "stress_sum": 15.774619981335718,
+        "mass_error": 1.1794933790516132e-18,
+        "normal_error": 1.0977546996415732e-18,
+        "tangent_error": 3.364160768339595e-18,
+        "couple_force_error": 5.589426490582499e-18,
+        "max_change": 0.021272886885423628
+      },
+      "first_write": {
+        "receivers": 2512,
+        "theta_min": 1.0,
+        "beta_min": 1.0,
+        "limited_groups": 0,
+        "min_unlimited_prefix": 0.019451317725830357,
+        "min_readback": 0.02565178114713894,
+        "mass_residual": 1.2610808688487476e-16,
+        "impulse_residual": 3.955999721442147e-14,
+        "moment_residual": 1.2353415302398614e-15
+      },
+      "operator_bytes": 3001568,
+      "directions": 93640,
+      "stored_groups": 10544,
+      "dense_groups": 0,
+      "projection_error": 7.105427357601002e-13,
+      "raw_pinv_error": 1.8707302373854873e-10,
+      "signed_bytes": 7379584,
+      "centers": 1448,
+      "angular_error": 0.0,
+      "force_error": 6.522560269672795e-16,
+      "torque_error": 6.661338147750939e-15,
+      "returns": {
+        "packaged_inverse_error": 0.0,
+        "pairs": 0,
+        "affected": 0,
+        "largest": 0,
+        "condition": 1,
+        "inverse_error": 0
+      },
+      "facets": 10544,
+      "ranks": {
+        "4": 10544
+      },
+      "max_columns": 13,
+      "worst_residual": 9.305056725139593e-15,
+      "unresolved": 0,
+      "examples": []
+    },
+    "operator": {
+      "1": {
+        "direction_error": 9.367506770274758e-17,
+        "max_bytes": 4420416,
+        "total_bytes": 4420416,
+        "remote_scalars": 0,
+        "us": 13.176259999996276
+      },
+      "2": {
+        "direction_error": 9.367506770274758e-17,
+        "max_bytes": 2342216,
+        "total_bytes": 4684352,
+        "remote_scalars": 3272,
+        "us": 63.54251999999949
+      },
+      "4": {
+        "direction_error": 9.367506770274758e-17,
+        "max_bytes": 1244808,
+        "total_bytes": 4948672,
+        "remote_scalars": 6552,
+        "us": 72.54322000000535
+      }
+    },
+    "uniform": {
+      "1": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02565178114713894,
+        "digest": "2308549061602071405"
+      },
+      "2": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02565178114713894,
+        "digest": "2308549061602071405"
+      },
+      "4": {
+        "max_error": 1.3877787807814457e-17,
+        "minimum": 0.02565178114713894,
+        "digest": "2308549061602071405"
+      }
+    },
+    "checks": [
+      {
+        "trial": 0,
+        "checked": 230008,
+        "corrected": 16006292641087956216,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 3353427376959981242,
+        "digest": 3353427376959981242
+      },
+      {
+        "trial": 1,
+        "checked": 230008,
+        "corrected": 6452604219024247795,
+        "limited": 128539,
+        "tightened": 0,
+        "spin": 18276716038218097919,
+        "digest": 18276716038218097919
+      },
+      {
+        "trial": 2,
+        "checked": 230008,
+        "corrected": 12604519056825449754,
+        "limited": 162285,
+        "tightened": 230008,
+        "spin": 3372260345780813718,
+        "digest": 7089241996611514645
+      },
+      {
+        "trial": 0,
+        "checked": 230008,
+        "corrected": 16006292641087956216,
+        "limited": 0,
+        "tightened": 0,
+        "spin": 3353427376959981242,
+        "digest": 3353427376959981242
+      }
+    ]
+  }
+}

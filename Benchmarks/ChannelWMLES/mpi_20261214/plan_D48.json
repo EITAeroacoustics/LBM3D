@@ -1,0 +1,57 @@
+{
+  "participant_counts": {
+    "1": 147919,
+    "2": 24924,
+    "3": 637
+  },
+  "ranks": {
+    "0": {
+      "boxes": 180,
+      "cells": 33728,
+      "facets": 41454,
+      "groups": 46313,
+      "shared": 9681,
+      "source_groups": 46313,
+      "owner_only": 0,
+      "old_send": 9847,
+      "planned_send": 10062,
+      "planned_recv": 10062
+    },
+    "1": {
+      "boxes": 163,
+      "cells": 33056,
+      "facets": 46878,
+      "groups": 53866,
+      "shared": 15744,
+      "source_groups": 53866,
+      "owner_only": 0,
+      "old_send": 16016,
+      "planned_send": 16300,
+      "planned_recv": 16300
+    },
+    "2": {
+      "boxes": 91,
+      "cells": 32720,
+      "facets": 41237,
+      "groups": 47139,
+      "shared": 9210,
+      "source_groups": 47139,
+      "owner_only": 0,
+      "old_send": 9232,
+      "planned_send": 9621,
+      "planned_recv": 9621
+    },
+    "3": {
+      "boxes": 142,
+      "cells": 32720,
+      "facets": 43911,
+      "groups": 52360,
+      "shared": 17124,
+      "source_groups": 52360,
+      "owner_only": 0,
+      "old_send": 17301,
+      "planned_send": 17687,
+      "planned_recv": 17687
+    }
+  }
+}

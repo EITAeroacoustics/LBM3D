@@ -1,0 +1,275 @@
+{
+  "status": "passed",
+  "smagorinsky_cs": null,
+  "solver_sha256": "3bbd9786f1eb20ca907fcb37456c8f7f5ad2b88ba2a70e955a219e64cc32af7b",
+  "preprocess_sha256": "ae7a991ebba7350b9afd3bf0bf17a9d8ba22e132c3fbc89b59b259cd9fa7c33b",
+  "warmup_steps": 10,
+  "timed_steps": 50,
+  "repeats": 3,
+  "mpi_options": "",
+  "gpu_maps": {
+    "1": "0",
+    "2": "0,2",
+    "4": "0,1,2,3"
+  },
+  "modes": {
+    "strong": {
+      "grid_size": 128,
+      "strong_y_factor": 4,
+      "cells_per_gpu_at_four_ranks": 2097152,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 64,
+      "input_sha256": {
+        "1": {
+          "preprocess.inputs": "95d804e3c7a422b3f2af48575253329736929851c4d0c2f83615ac2f57bd8104",
+          "run.inputs": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+        },
+        "2": {
+          "preprocess.inputs": "95d804e3c7a422b3f2af48575253329736929851c4d0c2f83615ac2f57bd8104",
+          "run.inputs": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+        },
+        "4": {
+          "preprocess.inputs": "95d804e3c7a422b3f2af48575253329736929851c4d0c2f83615ac2f57bd8104",
+          "run.inputs": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+        }
+      },
+      "common_run_sha256": {
+        "1": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c",
+        "2": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c",
+        "4": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "sec_per_step": 0.00311918398,
+          "elapsed_max_s": 0.155959199,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/1gpu-r1/run.log",
+          "log_sha256": "083975b0e1c436eb8f4433ec8ce3fdf3c01a3ecbee9b6c13862477cc042afec9"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "sec_per_step": 0.00175625096,
+          "elapsed_max_s": 0.087812548,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/2gpu-r1/run.log",
+          "log_sha256": "16d060f7cb5da677eda37d7b69ab2775253f929b95e2ad3ba2f1089905788c0a"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "sec_per_step": 0.00084027316,
+          "elapsed_max_s": 0.042013658,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/4gpu-r1/run.log",
+          "log_sha256": "bec9585d8ac41e2a5a70bc4064428398572a68d4baf51136c05be7a68fec244a"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "sec_per_step": 0.00083743738,
+          "elapsed_max_s": 0.041871869,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/4gpu-r2/run.log",
+          "log_sha256": "91b063b04f5cc6ffde9c5dbdb93cc16cc071acd376c4cf21a8c0fcb8673dd81c"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "sec_per_step": 0.0014515964,
+          "elapsed_max_s": 0.07257982,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/2gpu-r2/run.log",
+          "log_sha256": "2eb626e4cd20bbe496622dd826f8ce7a8b36e518c99ee7033bf5479576bb4e8a"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "sec_per_step": 0.00282508974,
+          "elapsed_max_s": 0.141254487,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/1gpu-r2/run.log",
+          "log_sha256": "905babf3a7cae1654c6aa5c76e4bd998671b900072434247cfef45396730f15d"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "sec_per_step": 0.00282332798,
+          "elapsed_max_s": 0.141166399,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/1gpu-r3/run.log",
+          "log_sha256": "8535a4ed9c9d1fcfd3532ceec75bfc5319758ee01ac3434af7a64109564a4364"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "sec_per_step": 0.0017371891,
+          "elapsed_max_s": 0.086859455,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/2gpu-r3/run.log",
+          "log_sha256": "f7f4ab61621d9b6e61d24ea0b5ab6011a1d7957a1854e4b08c6d047100355e0b"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "sec_per_step": 0.00084082666,
+          "elapsed_max_s": 0.042041333,
+          "log": "/dev/shm/guard.rtb7D0/test/strong/4gpu-r3/run.log",
+          "log_sha256": "38a960ae3cdf25fcc49dd8b6b5ac6d4ff6cb8644b015d429cdf2188f677731fe"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.00282508974,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.0017371891,
+          "efficiency": 0.8131209607520563
+        },
+        "4": {
+          "median_sec_per_step": 0.00084027316,
+          "efficiency": 0.8405271864211394
+        }
+      }
+    },
+    "weak": {
+      "grid_size": 128,
+      "strong_y_factor": null,
+      "cells_per_gpu_at_four_ranks": 2097152,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 64,
+      "input_sha256": {
+        "1": {
+          "preprocess.inputs": "bc072d5ac4122012472b28eefcec43f028fe06d66e8f2bf5c1817adfc316ebc8",
+          "run.inputs": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+        },
+        "2": {
+          "preprocess.inputs": "3c3c5ced804daeded229397150797aaa908dd03e77f1b435f2d19c5c89540cea",
+          "run.inputs": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+        },
+        "4": {
+          "preprocess.inputs": "95d804e3c7a422b3f2af48575253329736929851c4d0c2f83615ac2f57bd8104",
+          "run.inputs": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+        }
+      },
+      "common_run_sha256": {
+        "1": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c",
+        "2": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c",
+        "4": "3c2bc5327b9205387701d846930d891a8b7925c71006d25f7ad97e1dcbab6e5c"
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "sec_per_step": 0.0007369473,
+          "elapsed_max_s": 0.036847365,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/1gpu-r1/run.log",
+          "log_sha256": "cd34687d85c735f35e106b6238a34791ab82e0ef60dd90148f3de9b4fc945317"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "sec_per_step": 0.0007504879,
+          "elapsed_max_s": 0.037524395,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/2gpu-r1/run.log",
+          "log_sha256": "41b697b84c86052942c4aec1e61b8ba52329b22a9a7a9e131882f8057cb1b6e7"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "sec_per_step": 0.0008499892,
+          "elapsed_max_s": 0.04249946,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/4gpu-r1/run.log",
+          "log_sha256": "149bbfc3ba9a4c1f651321270cafbbd8e52bf2a3f15597764d4a3d1ffca56305"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "sec_per_step": 0.00083825444,
+          "elapsed_max_s": 0.041912722,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/4gpu-r2/run.log",
+          "log_sha256": "ecf9a1a21fd1b3ed5e2479012602ca5dffc1e180246d218cf617bf2d827119d4"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "sec_per_step": 0.00075148512,
+          "elapsed_max_s": 0.037574256,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/2gpu-r2/run.log",
+          "log_sha256": "47c2f7538e72c3ac0acd5a42234dfd298455b2f89a281a55ed5e93046b055b1d"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "sec_per_step": 0.00073542498,
+          "elapsed_max_s": 0.036771249,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/1gpu-r2/run.log",
+          "log_sha256": "73e7996d096b960b3c24359662fb7e63435e67c39b72b5950d97590d8853bf1b"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "sec_per_step": 0.00073573044,
+          "elapsed_max_s": 0.036786522,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/1gpu-r3/run.log",
+          "log_sha256": "bb0790853121f0b0349bee66f58db8f0581d2835e1aa2fd0722b0d711a552081"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "sec_per_step": 0.00074988178,
+          "elapsed_max_s": 0.037494089,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/2gpu-r3/run.log",
+          "log_sha256": "d3f4bc475ac8fabdea9dc9435f5ebd46324395f3e2de019f9ec7f2402431b3bb"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "sec_per_step": 0.00083722136,
+          "elapsed_max_s": 0.041861068,
+          "log": "/dev/shm/guard.rtb7D0/test/weak/4gpu-r3/run.log",
+          "log_sha256": "d271065e73605c8d714e75cf8f968f2960a7ee30322c91d2c7687c7ea24544af"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.00073573044,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.0007504879,
+          "efficiency": 0.9803361786379234
+        },
+        "4": {
+          "median_sec_per_step": 0.00083825444,
+          "efficiency": 0.8776934602338641
+        }
+      }
+    }
+  }
+}

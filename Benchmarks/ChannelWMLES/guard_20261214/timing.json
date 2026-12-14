@@ -1,0 +1,122 @@
+{
+  "sha256": "8901654763a4a557a3372711ebdb2e28d177232ab3be469c9f2fb786b86c02f6",
+  "ranks": {
+    "1": {
+      "plain_ms": 2.7085027800000003,
+      "guarded_ms": 2.8161219600000003,
+      "percent": 3.9733826671575434,
+      "off": [
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 2.7090193599999997,
+          "arena_max_mb": 63
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 2.7085027800000003,
+          "arena_max_mb": 63
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 2.6872789999999998,
+          "arena_max_mb": 63
+        }
+      ],
+      "on": [
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 2.8275383400000003,
+          "arena_max_mb": 63
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 2.8161219600000003,
+          "arena_max_mb": 63
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 2.80337168,
+          "arena_max_mb": 63
+        }
+      ]
+    },
+    "2": {
+      "plain_ms": 4.43245314,
+      "guarded_ms": 4.5116946,
+      "percent": 1.7877562942492986,
+      "off": [
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 4.1533704,
+          "arena_max_mb": 48
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 4.43245314,
+          "arena_max_mb": 48
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 4.56360262,
+          "arena_max_mb": 48
+        }
+      ],
+      "on": [
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 4.5051070200000005,
+          "arena_max_mb": 48
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 4.5383545000000005,
+          "arena_max_mb": 48
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 4.5116946,
+          "arena_max_mb": 48
+        }
+      ]
+    },
+    "4": {
+      "plain_ms": 4.69220316,
+      "guarded_ms": 4.65718938,
+      "percent": -0.7462119351200447,
+      "off": [
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 4.70759392,
+          "arena_max_mb": 40
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 4.63716418,
+          "arena_max_mb": 40
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 4.69220316,
+          "arena_max_mb": 40
+        }
+      ],
+      "on": [
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 4.51806984,
+          "arena_max_mb": 40
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 4.65718938,
+          "arena_max_mb": 40
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 4.67991174,
+          "arena_max_mb": 40
+        }
+      ]
+    }
+  }
+}

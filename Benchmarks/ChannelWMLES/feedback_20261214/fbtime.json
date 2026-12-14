@@ -1,0 +1,124 @@
+{
+  "sha256": "1e94ac1eb3865286ce4c7d697eaf2f9319af8daf2ec8f7749a49ed52abc0b519",
+  "ranks": {
+    "1": {
+      "plain_ms": 3.179103,
+      "guarded_ms": 8.60191668,
+      "percent": 170.57684762022495,
+      "off": [
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 3.62496676,
+          "arena_max_mb": 64
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 3.1540891,
+          "arena_max_mb": 64
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 3.179103,
+          "arena_max_mb": 64
+        }
+      ],
+      "on": [
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 8.73983482,
+          "arena_max_mb": 79
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 8.60191668,
+          "arena_max_mb": 79
+        },
+        {
+          "layout": "0323c75073586e03268e6984a450060beb47f176e02ac36dc7f740f5dc298211",
+          "ms": 8.568731399999999,
+          "arena_max_mb": 79
+        }
+      ]
+    },
+    "2": {
+      "plain_ms": 5.08987326,
+      "guarded_ms": 12.9567135,
+      "percent": 154.55866655508825,
+      "off": [
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 5.38938038,
+          "arena_max_mb": 48
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 5.08987326,
+          "arena_max_mb": 48
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 4.9331591,
+          "arena_max_mb": 48
+        }
+      ],
+      "on": [
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 13.20740472,
+          "arena_max_mb": 56
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 12.9567135,
+          "arena_max_mb": 56
+        },
+        {
+          "layout": "030023e542cbb528ab52a5e5aef80f7e4bc01ea43fc9bb3ae35737f29bbb60cf",
+          "ms": 12.93982198,
+          "arena_max_mb": 56
+        }
+      ]
+    },
+    "4": {
+      "plain_ms": 5.62562188,
+      "guarded_ms": 12.66295624,
+      "percent": 125.09433641494584,
+      "off": [
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 5.62562188,
+          "arena_max_mb": 40
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 5.78898392,
+          "arena_max_mb": 40
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 5.515881599999999,
+          "arena_max_mb": 40
+        }
+      ],
+      "on": [
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 12.85446558,
+          "arena_max_mb": 44
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 12.54734072,
+          "arena_max_mb": 44
+        },
+        {
+          "layout": "cb0a34c646b496eb87a06932d5246dd9839f9420c8e82929a2d00227d112e67b",
+          "ms": 12.66295624,
+          "arena_max_mb": 44
+        }
+      ]
+    }
+  },
+  "smagorinsky_cs": 0.16,
+  "comparison": "resolved vs eb_spalding on same sampled package"
+}

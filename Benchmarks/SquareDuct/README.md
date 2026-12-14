@@ -5,9 +5,12 @@
 T14 解析验证和 T16 强弱扩展共用以下边界设置。两端周期连接，四壁位于最外层格心外半格，流道宽度为 `N dx`。无入口、出口、指定压差或缓冲。密度初值为 1，初始静止，驱动只来自均匀的正 y 向体积力。对照解析解时取 x-z 截面的 y 向速度。
 
 ```ini
-boundary.x = no_slip_wall
-boundary.y = periodic
-boundary.z = no_slip_wall
+boundary.x_min.type = no_slip_wall
+boundary.x_max.type = no_slip_wall
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = no_slip_wall
+boundary.z_max.type = no_slip_wall
 ```
 
 [32 格演示输入](../../Examples/SquareDuct/preprocess.inputs)及下方 400 步命令用于检查运行和截面输出。严格复现 T14 时用脚本生成每档输入。32 档为 32 × 8 × 32，格宽 0.5，运动黏度 0.03，体积力密度 0.000015，推进 8000 步。T16 使用相同边界，按测试规模调整流向长度和分块，计时不含场输出。
