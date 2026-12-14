@@ -48,8 +48,10 @@ HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
 
 } // namespace
 
-RunDiagnostics::RunDiagnostics(DiagnosticsConfig config)
-    : m_config(std::move(config)) {
+RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
+                               DiagnosticInputs& inputs)
+    : m_config(config), m_mask(inputs.mask),
+      m_probe_plans(std::move(inputs.probes)) {
 #if LBM_ENABLE_TEST_HOOKS
   if (m_config.timing)
     profile::ReportDevice();
@@ -58,11 +60,12 @@ RunDiagnostics::RunDiagnostics(DiagnosticsConfig config)
 
 RunDiagnostics::~RunDiagnostics() = default;
 
-void RunDiagnostics::PlanProbeInputs(
+void DiagnosticInputs::Prepare(
+    DiagnosticsConfig const& config,
     std::vector<sample_point_detail::PointLevel> const& levels) {
-  for (auto const& group : m_config.probe_groups)
-    m_probe_plans.push_back(sample_point_detail::ReadProbeGroup(
-        group.input, group.name, levels, m_mask));
+  for (auto const& group : config.probe_groups)
+    probes.push_back(sample_point_detail::ReadProbeGroup(
+        group.input, group.name, levels, mask));
 }
 
 void RunDiagnostics::ConfigureProbeSeries(std::vector<LBM3D const*> levels,
@@ -90,16 +93,16 @@ void RunDiagnostics::EnsureCompositeSampler(
 
 void RunDiagnostics::RecordTiming(int step, int levels) {
 #if LBM_ENABLE_TEST_HOOKS
-  if (m_config.timing && step == timing_warmup_steps) {
+  if (m_config.timing && step == DiagnosticsConfig::timing_warmup_steps) {
     amrex::Gpu::streamSynchronizeAll();
     if (m_config.mpi_profile)
       profile::Begin(levels);
     amrex::ParallelDescriptor::Barrier();
-    amrex::Print() << "LBM_TIMING_START step=" << timing_warmup_steps
-                   << std::endl;
+    amrex::Print() << "LBM_TIMING_START step="
+                   << DiagnosticsConfig::timing_warmup_steps << std::endl;
     amrex::ParallelDescriptor::Barrier();
     m_measured_start = amrex::second();
-  } else if (m_config.timing && step == timing_end_step) {
+  } else if (m_config.timing && step == DiagnosticsConfig::timing_end_step) {
     amrex::Gpu::streamSynchronizeAll();
     double elapsed = amrex::second() - m_measured_start;
     double const local_elapsed = elapsed;
@@ -108,9 +111,9 @@ void RunDiagnostics::RecordTiming(int step, int levels) {
       profile::Finish(local_elapsed);
     amrex::Print() << (levels > 1 ? "LBM_REFINED_TIMING"
                                   : "LBM_SINGLE_LEVEL_TIMING")
-                   << " steps=" << timing_measured_steps
-                   << " elapsed_max_s=" << elapsed
-                   << " sec_per_step=" << elapsed / timing_measured_steps
+                   << " steps=" << DiagnosticsConfig::timing_measured_steps
+                   << " elapsed_max_s=" << elapsed << " sec_per_step="
+                   << elapsed / DiagnosticsConfig::timing_measured_steps
                    << '\n';
     m_timing_completed = true;
   }
@@ -123,8 +126,10 @@ void RunDiagnostics::RecordTiming(int step, int levels) {
 void RunDiagnostics::RequireCompletedTiming(int step) const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_config.timing || m_timing_completed,
-      "lbm3d.timing requires " + std::to_string(timing_warmup_steps) +
-          " warmup and " + std::to_string(timing_measured_steps) +
+      "lbm3d.timing requires " +
+          std::to_string(DiagnosticsConfig::timing_warmup_steps) +
+          " warmup and " +
+          std::to_string(DiagnosticsConfig::timing_measured_steps) +
           " measured steps; run ended at step " + std::to_string(step) +
           ". Increase max_step or stop_time.");
 }

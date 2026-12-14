@@ -51,8 +51,8 @@ std::filesystem::path DiagnosticPath(std::string const& path) {
 
 } // namespace
 
-std::string RunDiagnostics::OutputKey(std::string const& path) const {
-  for (auto const& group : m_config.probe_groups)
+std::string DiagnosticsConfig::OutputKey(std::string const& path) const {
+  for (auto const& group : probe_groups)
     if (group.output == path)
       return group.legacy_output ? "lbm3d.probe_series_output"
                                  : "probe." + group.name + ".output_file";
@@ -249,9 +249,9 @@ DiagnosticsConfig::DiagnosticsConfig(amrex::Geometry const& output_geometry) {
   }
 }
 
-void RunDiagnostics::ValidateTimingRun(
+void DiagnosticsConfig::ValidateTimingRun(
     SolverParameters const& parameters) const {
-  if (!m_config.timing) {
+  if (!timing) {
     return;
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -266,12 +266,12 @@ void RunDiagnostics::ValidateTimingRun(
       "Pure-step timing requires probe series output to be disabled.");
 }
 
-void RunDiagnostics::ValidateRefinedOptions() const {
+void DiagnosticsConfig::ValidateRefinedOptions() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_config.field_summary && std::getenv("LBM_FIELD_FIFO") == nullptr,
+      !field_summary && std::getenv("LBM_FIELD_FIFO") == nullptr,
       "Refined runs do not support field summaries or FIFO field streams.");
-  for (std::size_t plane = 0; plane < m_config.sample_planes.size(); ++plane) {
-    auto const& request = m_config.sample_planes[plane];
+  for (std::size_t plane = 0; plane < sample_planes.size(); ++plane) {
+    auto const& request = sample_planes[plane];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         request.path.empty() || request.has_position,
         std::string("Refined sample planes require lbm3d.") +

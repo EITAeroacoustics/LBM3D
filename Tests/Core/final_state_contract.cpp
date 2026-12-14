@@ -39,7 +39,34 @@ int main(int argc, char* argv[]) {
     }
     lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry,
                         std::move(layout));
-    lbm3d::RunDiagnostics diagnostics{lbm3d::DiagnosticsConfig(mesh.geometry)};
+    lbm3d::DiagnosticsConfig const config(mesh.geometry);
+    lbm3d::DiagnosticInputs inputs;
+    lbm3d::RunDiagnostics diagnostics(config, inputs);
+    if (mode == "valid") {
+      // Two plans in one process must preserve their own observer settings
+      // and resolve identical output names against their own probe groups.
+      auto first = config;
+      first.metrics_interval = 3;
+      first.probe_groups = {
+          {"first.csv", "samples.csv", {"rho"}, 1, false, "first"}};
+      auto second = first;
+      second.metrics_interval = 7;
+      second.probe_groups.front().name = "second";
+      lbm3d::DiagnosticInputs first_inputs;
+      lbm3d::RunDiagnostics first_observer(first, first_inputs);
+      {
+        lbm3d::DiagnosticInputs second_inputs;
+        lbm3d::RunDiagnostics second_observer(second, second_inputs);
+        AMREX_ALWAYS_ASSERT(first_observer.MetricsInterval() == 3 &&
+                            second_observer.MetricsInterval() == 7);
+        AMREX_ALWAYS_ASSERT(
+            first.OutputKey("samples.csv") == "probe.first.output_file" &&
+            second.OutputKey("samples.csv") == "probe.second.output_file");
+      }
+      AMREX_ALWAYS_ASSERT(first_observer.MetricsInterval() == 3 &&
+                          diagnostics.MetricsInterval() ==
+                              config.metrics_interval);
+    }
     solver.InitData();
     if (mode == "valid_composite" || mode == "invalid_composite") {
       lbm3d::CaseDefinition second_definition;

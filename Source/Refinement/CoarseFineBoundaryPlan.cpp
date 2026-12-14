@@ -211,4 +211,13 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
 #endif
 }
 
+std::size_t CoarseFineBoundary::FieldBytes() const {
+  return LocalFabBytes(m_coarse_shell) +
+         LocalFabBytes(m_fine_first_step_snapshot) +
+         LocalFabBytes(m_fine_transfer_stage) +
+         LocalFabBytes(m_restrict_shell_values) +
+         LocalFabBytes(m_coarse_gradient_mask) +
+         LocalFabBytes(m_fine_valid_mask);
+}
+
 } // namespace lbm3d

@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iomanip>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -120,36 +121,50 @@ void ReportRefined(std::string const& directory,
 
 // Parse each group once, before choosing the layout or allocating AA fields.
 struct SolverConfig {
-  SolverInput physics = ReadSolverInput();
-  MappingOptions mapping = ReadMappingOptions();
+  SolverInput physics;
+  MappingOptions mapping;
   input::ResourceLog resources;
   DiagnosticsConfig diagnostics;
   CheckpointConfig checkpoint;
   std::optional<int> load_interval;
-
-  explicit SolverConfig(LoadedCasePackage const& package)
-      : diagnostics(LevelGeometry(package, LevelCount(package) - 1)) {
-    int interval;
-    if (amrex::ParmParse("ibm").query("load_interval", interval))
-      load_interval = interval;
-    amrex::ParmParse("restart").query("path", checkpoint.restart);
-    amrex::ParmParse pp("checkpoint");
-    pp.query("prefix", checkpoint.prefix);
-    if (pp.contains("format"))
-      throw std::runtime_error(
-          "Remove checkpoint.format. Checkpoints always use HDF5.");
-    if (pp.query("hdf5_driver", checkpoint.driver) && checkpoint.prefix.empty())
-      throw std::runtime_error(
-          "checkpoint.hdf5_driver requires checkpoint.prefix");
-    if (pp.query("interval", checkpoint.interval))
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          checkpoint.interval > 0 && !checkpoint.prefix.empty(),
-          "checkpoint.interval requires a prefix and a positive value.");
-  }
+  bool user_mode;
+  bool check_only;
 };
+
+SolverConfig ReadSolverConfig(LoadedCasePackage const& package,
+                              input::InputSession const& session) {
+  SolverConfig config{
+      ReadSolverInput(),
+      ReadMappingOptions(),
+      {},
+      DiagnosticsConfig(LevelGeometry(package, LevelCount(package) - 1)),
+      {},
+      {},
+      session.Enabled(),
+      session.CheckOnly()};
+  auto& checkpoint = config.checkpoint;
+  int interval;
+  if (amrex::ParmParse("ibm").query("load_interval", interval))
+    config.load_interval = interval;
+  amrex::ParmParse("restart").query("path", checkpoint.restart);
+  amrex::ParmParse pp("checkpoint");
+  pp.query("prefix", checkpoint.prefix);
+  if (pp.contains("format"))
+    throw std::runtime_error(
+        "Remove checkpoint.format. Checkpoints always use HDF5.");
+  if (pp.query("hdf5_driver", checkpoint.driver) && checkpoint.prefix.empty())
+    throw std::runtime_error(
+        "checkpoint.hdf5_driver requires checkpoint.prefix");
+  if (pp.query("interval", checkpoint.interval))
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        checkpoint.interval > 0 && !checkpoint.prefix.empty(),
+        "checkpoint.interval requires a prefix and a positive value.");
+  return config;
+}
 
 // The plan is independent of the lifetime of device fields and callbacks.
 struct RunPlan {
+  CheckpointPlan checkpoint;
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
   std::vector<sample_point_detail::PointLevel> grid;
@@ -157,8 +172,10 @@ struct RunPlan {
   std::string summary;
 
   RunPlan(std::string const& directory, LoadedCasePackage const& package,
-          SolverConfig const& config, input::InputSession const& session,
-          RunDiagnostics const& diagnostics, Checkpoint const& checkpoint) {
+          SolverConfig const& config)
+      : checkpoint(directory, package, config.physics, config.checkpoint,
+                   config.diagnostics) {
+    auto const& diagnostics = config.diagnostics;
     auto const& input = config.physics;
     auto const& resources = config.resources;
     int const count = LevelCount(package);
@@ -170,35 +187,35 @@ struct RunPlan {
         !feedback || (package.has_surfels && count > 1),
         "wall.model=eb_spalding requires a refined fixed STL package.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        diagnostics.SurfacePath().empty() || (package.has_surfels && count > 1),
+        diagnostics.surface_path.empty() || (package.has_surfels && count > 1),
         "Surface density requires a refined Surfel case package.");
     int const load_interval = config.load_interval.value_or(0);
     if (config.load_interval) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          (package.has_surfels || (!session.Enabled() && load_interval == 0)) &&
+          (package.has_surfels || (!config.user_mode && load_interval == 0)) &&
               load_interval >= 0,
           "loads.interval_steps requires a fixed STL package and a nonnegative "
           "interval.");
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !diagnostics.Timing() || !load_interval ||
-              load_interval > RunDiagnostics::timing_end_step,
+          !diagnostics.timing || !load_interval ||
+              load_interval > DiagnosticsConfig::timing_end_step,
           "Pure-step timing requires ibm.load_interval=0 or greater than " +
-              std::to_string(RunDiagnostics::timing_end_step) + ".");
+              std::to_string(DiagnosticsConfig::timing_end_step) + ".");
     }
 
     auto mapping = config.mapping;
-    if (session.Enabled() && mapping.report_details) {
+    if (config.user_mode && mapping.report_details) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           count == 1 && !std::getenv("LBM_FIELD_FIFO"),
           "T16 requires one level and no LBM_FIELD_FIFO.");
-      if (session.CheckOnly())
+      if (config.check_only)
         mapping.report_details = false;
     }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !resources.Enabled() || !diagnostics.Timing(),
+        !resources.Enabled() || !diagnostics.timing,
         "Disable log.resource_usage for pure-step timing.");
     mapping.estimate_storage =
-        (session.Enabled() && !diagnostics.Timing()) || resources.Enabled();
+        (config.user_mode && !diagnostics.timing) || resources.Enabled();
     mapping.report_resources = resources.Enabled();
     CaseMapper mapper(mapping);
     for (int level = 0; level < count; ++level) {
@@ -209,9 +226,9 @@ struct RunPlan {
         grid.push_back(
             {geometries.back(), layouts.back().boxes, layouts.back().mapping});
     }
-    options = {feedback, session.CheckOnly(), diagnostics.HasProbes(),
-               load_interval, diagnostics.SurfacePath()};
-    if (session.Enabled() && !diagnostics.Timing()) {
+    options = {feedback, config.check_only, diagnostics.HasProbes(),
+               load_interval, diagnostics.surface_path};
+    if (config.user_mode && !diagnostics.timing) {
       summary =
           mapper.StorageSummary(checkpoint.Restarting()) + "\n" +
           ("# plan mapping=" + mapping.mode +
@@ -227,23 +244,39 @@ struct RunSession {
   std::optional<FixedHierarchyDriver> hierarchy;
   input::ResourceLog resources;
   RunDiagnostics diagnostics;
-  Checkpoint checkpoint;
-  std::optional<SurfelRunAdapter> surface;
+  CheckpointPlan const& checkpoint;
+  CheckpointWriter writer;
+  std::unique_ptr<SurfelRunAdapter> surface;
   std::vector<LBM3D const*> levels;
 
-  RunSession(std::string const& directory, LoadedCasePackage const& package,
-             SolverConfig const& config)
-      : resources(config.resources), diagnostics(config.diagnostics),
-        checkpoint(directory, package, config.physics, config.checkpoint,
-                   diagnostics) {}
+  RunSession(SolverConfig const& config, CheckpointPlan const& restart,
+             DiagnosticInputs& inputs,
+             std::unique_ptr<SurfelRunAdapter> adapter)
+      : resources(config.resources), diagnostics(config.diagnostics, inputs),
+        checkpoint(restart), writer(restart), surface(std::move(adapter)) {}
 
-  // The same mapped probe and wall checks run in both modes.
-  void Prepare(std::string const& directory, LoadedCasePackage const& package,
-               RunPlan const& plan) {
-    if (package.has_surfels)
-      surface.emplace(directory, package, plan.layouts, plan.geometries,
-                      diagnostics.RequestedMask(), plan.options);
-    diagnostics.PlanProbeInputs(plan.grid);
+  // Read only rank-local descriptors. These payloads are part of the arena
+  // totals and must not be added to allocator reservations.
+  void ReportStorage() const {
+    if (!resources.Enabled())
+      return;
+    for (int level = 0; level < levels.size(); ++level) {
+      auto const local = levels[level]->StorageBytes();
+      FixedHierarchyDriver::InterfaceStorage seam{};
+      if (level + 1 < levels.size())
+        seam = hierarchy->InterfaceBytes(level);
+      amrex::AllPrint()
+          << "LBM_STORAGE rank=" << amrex::ParallelDescriptor::MyProc()
+          << " level=" << level << " aa_bytes=" << local.populations
+          << " halo_device_bytes=" << local.halo_per_space
+          << " halo_pinned_bytes=" << local.halo_per_space
+          << " sponge_bytes=" << local.sponge
+          << " interface_field_bytes=" << seam.fields
+          << " interface_device_buffer_bytes=" << seam.exchange_per_space
+          << " interface_pinned_buffer_bytes=" << seam.exchange_per_space
+          << " odd_links=" << seam.odd_links
+          << " odd_link_bytes=" << seam.odd_bytes << '\n';
+    }
   }
 
   void Sample(bool final = false) {
@@ -277,11 +310,11 @@ struct RunSession {
 
   void Save(bool final) {
     auto const start = resources.Start();
-    if (checkpoint.Save(levels, diagnostics, final))
+    if (writer.Save(levels, diagnostics, final))
       resources.Report("checkpoint", start, levels.front()->Step());
   }
 
-  input::RunResult Execute(RunPlan&& plan, std::string const& directory,
+  input::RunResult Execute(RunPlan& plan, std::string const& directory,
                            LoadedCasePackage const& package,
                            SolverParameters const& parameters,
                            bool protect_files) {
@@ -298,8 +331,13 @@ struct RunSession {
     }
     auto initialize = [&](auto const&) {
       diagnostics.ConfigureProbeSeries(levels, protect_files);
-      if (surface)
+      ReportStorage();
+      if (surface) {
+        auto const start = resources.Start();
+        resources.Report("before_ibm", start);
         surface->Initialize(levels);
+        resources.Report("ibm_plan", start);
+      }
       resources.Report(checkpoint.Restarting() ? "restore" : "initialize",
                        init_start, levels.front()->Step());
       Sample();
@@ -366,18 +404,30 @@ struct RunSession {
 
 void RunPackage(std::string const& directory, LoadedCasePackage const& package,
                 input::InputSession const& session) {
-  SolverConfig const config(package);
+  auto const config = ReadSolverConfig(package, session);
   ValidateRun(package, config.physics.parameters);
-  RunSession run(directory, package, config);
-  RunPlan plan(directory, package, config, session, run.diagnostics,
-               run.checkpoint);
-  run.Prepare(directory, package, plan);
+  RunPlan plan(directory, package, config);
+  // Prepare the same geometry and probe ownership before allocating AA fields.
+  // The mask outlives both the observer and the optional Surfel adapter.
+  DiagnosticInputs inputs;
+  std::unique_ptr<SurfelRunAdapter> surface;
+  if (package.has_surfels) {
+    auto const start = config.resources.Start();
+    surface = std::make_unique<SurfelRunAdapter>(
+        directory, package, plan.layouts, plan.geometries,
+        config.diagnostics.needs_mask ? &inputs.mask : nullptr, plan.options);
+    if (!config.check_only)
+      config.resources.Report("surface_read", start);
+  }
+  inputs.Prepare(config.diagnostics, plan.grid);
   if (!plan.summary.empty())
     session.Report(plan.summary);
-  if (session.CheckOnly())
+  if (config.check_only) {
     session.Report("# CONFIG_OK solve");
-  else
-    session.Finish(run.Execute(std::move(plan), directory, package,
-                               config.physics.parameters, session.Enabled()));
+    return;
+  }
+  RunSession run(config, plan.checkpoint, inputs, std::move(surface));
+  session.Finish(run.Execute(plan, directory, package,
+                             config.physics.parameters, config.user_mode));
 }
 } // namespace lbm3d

@@ -143,7 +143,24 @@ PrescribedVelocityValid(std::array<amrex::Real, 3> const& velocity) {
              max_speed_squared;
 }
 
+// Only the zero vector describes a quiescent inlet. A moving inlet must
+// point into the domain. Tangential signs are independent of the face.
+inline int InvalidInletFace(BoundaryConditions const& boundary) {
+  for (int face = 0; face < 6; ++face) {
+    if (boundary.Face(face) != BoundaryCondition::VelocityInlet)
+      continue;
+    auto const velocity = boundary.State(face).velocity;
+    auto const normal = velocity[face / 2];
+    if (velocity != std::array<amrex::Real, 3>{} &&
+        !(face % 2 ? normal < 0 : normal > 0))
+      return face;
+  }
+  return -1;
+}
+
 inline bool OpenBoundaryValuesValid(BoundaryConditions const& boundary) {
+  if (InvalidInletFace(boundary) >= 0)
+    return false;
   if (boundary.per_face) {
     for (auto const& state : boundary.states)
       if (!PrescribedVelocityValid(state.velocity) ||

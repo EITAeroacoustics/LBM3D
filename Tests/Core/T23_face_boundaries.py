@@ -99,6 +99,52 @@ def check_inlet(package, storage, prescribed):
     raise AssertionError("Missing inlet point")
 
 
+def check_inlet_directions(writer):
+    """Equivalent shared and independent states must agree on direction."""
+    with tempfile.TemporaryDirectory(prefix="lbm3d-inward-") as folder:
+        work = Path(folder)
+
+        def check(text, valid):
+            (work / "pre.inputs").write_text(text)
+            result = subprocess.run(
+                [str(writer), "--check-config", "pre.inputs"],
+                cwd=work,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=60,
+            )
+            assert (result.returncode == 0) == valid, result.stdout
+            assert ("CONFIG_OK" if valid else "inward") in result.stdout, result.stdout
+            assert not (work / "package").exists()
+
+        for face in range(6):
+            types = [PERIODIC] * 6
+            types[face], types[face ^ 1] = INLET, OUTLET
+            for normal in (0.02, -0.02, 0.0, None):
+                velocity = [0.004, -0.003, 0.005]
+                velocity[face // 2] = normal
+                if normal is None:
+                    velocity = list(REST)
+                valid = normal is None or (normal < 0 if face % 2 else normal > 0)
+                independent = configuration(types, velocity, velocity, [1] * 6)
+                check(independent, valid)
+                if face == 0:
+                    shared = independent.replace(
+                        "boundary.x_max.density", "boundary.reference_density"
+                    )
+                    check(shared, valid)
+                    check(
+                        "".join(
+                            line
+                            for line in shared.splitlines(True)
+                            if not line.startswith("boundary.x_min.velocity")
+                        ),
+                        valid,
+                    )
+    print("FACE_PASS six signed inlet directions, inherited values and rest")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
@@ -106,6 +152,7 @@ def main():
     args = parser.parse_args()
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ.pop("DISPLAY", None)
+    check_inlet_directions(args.preprocess.resolve())
     flow = (0.02, 0.0, 0.0)
     reverse = (0.0, -0.01, 0.0)
     vertical = (0.0, 0.0, 0.01)

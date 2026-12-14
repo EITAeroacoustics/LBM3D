@@ -59,6 +59,16 @@ public:
   // physical direction has one AA storage owner.
   void RestrictFineToCoarse();
 
+  std::size_t FieldBytes() const;
+  std::size_t ExchangeBytesPerMemorySpace() const {
+    return m_exchange->BufferBytesPerMemorySpace();
+  }
+  std::size_t OddLinkCount() const { return m_boundary_slots.size(); }
+  std::size_t OddLinkBytes() const {
+    return m_boundary_slots.size() * sizeof(detail::BoundarySlot) +
+           m_boundary_values.size() * sizeof(Population);
+  }
+
 private:
   void InterpolateIncoming(bool full_step);
 

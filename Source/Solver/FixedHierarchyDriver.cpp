@@ -84,6 +84,13 @@ FixedHierarchyDriver::FixedHierarchyDriver(
 
 FixedHierarchyDriver::~FixedHierarchyDriver() = default;
 
+FixedHierarchyDriver::InterfaceStorage
+FixedHierarchyDriver::InterfaceBytes(int parent) const {
+  auto const& interface = *m_interfaces.at(parent);
+  return {interface.FieldBytes(), interface.ExchangeBytesPerMemorySpace(),
+          interface.OddLinkCount(), interface.OddLinkBytes()};
+}
+
 char const* FixedHierarchyDriver::Run(
     std::function<void(FixedHierarchyDriver const&)> const& after_step,
     PopulationStepCorrection* finest_correction,

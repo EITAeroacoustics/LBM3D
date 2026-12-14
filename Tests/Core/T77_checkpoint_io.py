@@ -115,7 +115,18 @@ def run(args, work, mode, trial, read):
     nodes = node_placement(
         ((rank, host, gpu) for rank, host, _, gpu in samples), ranks, args.min_nodes
     )
+    buffers = re.findall(
+        rf"^LBM_HDF5 {phase} driver={mode} .*max_batch_bytes=(\d+) max_block_bytes=(\d+)",
+        text,
+        re.M,
+    )
+    if not buffers or any(
+        not 0 < int(batch) <= 32 * 2**20 or int(block) <= 0 for batch, block in buffers
+    ):
+        raise RuntimeError(f"Invalid batch or block accounting in {log}")
     metrics = dict(
+        max_batch_bytes=max(int(batch) for batch, _ in buffers),
+        max_block_bytes=max(int(block) for _, block in buffers),
         wall_s=elapsed,
         ranks=ranks,
         log=log.name,

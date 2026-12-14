@@ -197,6 +197,27 @@ def check(root, writer, solver, refined, subfiling):
     assert (root / "base_1/AA_0/State.h5").exists()
     assert not (root / "base_1/AA_0/Index").exists()
     assert (root / "base_1/Header").read_text().startswith("LBM3D_RESTART_HDF5_2 ")
+
+    def preflight(path, reject=""):
+        (root / "restore.inputs").write_text(
+            "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
+            f"restart.path = {path}\nrun.max_steps = 4\ncheckpoint.prefix = not_written\n"
+        )
+        log = run(2, "--check-config", "restore.inputs", reject=reject)
+        assert ("CONFIG_OK solve" in log) == (not reject), log
+        assert not list(root.glob("not_written_*"))
+
+    preflight("base_1")
+    level = "AA_2" if refined else "AA_0"
+    state = root / "base_1" / level / "State.h5"
+    held = state.rename(state.with_suffix(".held"))
+    try:
+        preflight("base_1", f"{level}/State.h5")
+        state.touch()
+        preflight("base_1", f"{level}/State.h5")
+    finally:
+        held.replace(state)
+    preflight("base_1")
     if subfiling:
         log = solve(
             2,
@@ -229,7 +250,9 @@ def check(root, writer, solver, refined, subfiling):
             for f in directory.iterdir()
             if ".subfile_" in f.name and not f.name.endswith(".config")
         )
+        preflight("striped_1")
         shard.unlink()
+        preflight("striped_1", "HDF5")
         solve(2, "bad", 4, "restart.path=striped_1", reject="HDF5")
         print(
             f"refined={refined} subfiling 2->4/1 exact, missing shard rejected",
@@ -357,7 +380,7 @@ def check(root, writer, solver, refined, subfiling):
         "bad",
         4,
         "restart.path=base_1",
-        reject="Invalid or unavailable parallel HDF5 checkpoint",
+        reject=f"Missing or empty HDF5 checkpoint {data_file.relative_to(root)}",
     )
     (root / "base_3/Complete").write_text("incomplete")
     solve(

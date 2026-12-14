@@ -32,6 +32,11 @@ public:
   void Transfer(FineTransfer phase, DistributionFab& level,
                 DistributionFab& shell);
 
+  // The pinned buffers have the same lengths as their device counterparts.
+  std::size_t BufferBytesPerMemorySpace() const {
+    return (m_send.size() + m_receive.size()) * sizeof(Population);
+  }
+
   // A tile covers a contiguous part of a rectangular B region in x-fast order.
   static constexpr int tile_size = 64;
   struct Tile {

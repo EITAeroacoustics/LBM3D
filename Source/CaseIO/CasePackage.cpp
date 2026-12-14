@@ -297,7 +297,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(input >> extra),
                                    "Case package Header has extra records.");
 
-  // Complete closes the layout. V21 additionally binds the whole package.
+  // Complete closes the layout. The manifest binds the package before mapping.
   // Do not silently fall back to an unsealed format if Manifest is lost.
   int verified = 0;
   if (ParallelDescriptor::IOProcessor()) {
@@ -312,8 +312,9 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   ParallelDescriptor::Bcast(&verified, 1,
                             ParallelDescriptor::IOProcessorNumber());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      verified, "Missing or inconsistent V21 Manifest (Header, algorithm or "
-                "archive Identity). Regenerate the case package.");
+      verified, "Missing or inconsistent Manifest (Header, algorithm, archive "
+                "Identity or EB2 EbWork). EB2 requires V22, other layouts V21. "
+                "Regenerate the case package.");
   return package;
 }
 

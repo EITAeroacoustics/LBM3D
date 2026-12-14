@@ -93,6 +93,10 @@ public:
   void Finish();
   void Finish(detail::AAStreamLayout streams);
   bool HasRemoteExchange() const;
+  // Host staging mirrors both device buffers one for one.
+  std::size_t BufferBytesPerMemorySpace() const {
+    return (m_send_buffer.size() + m_recv_buffer.size()) * sizeof(Population);
+  }
   AADependencyPlan const& Dependencies(bool even) const {
     return even ? m_even_dependencies : m_odd_dependencies;
   }

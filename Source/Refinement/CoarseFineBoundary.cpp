@@ -333,6 +333,9 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
   // could instead sample a donor already changed by restriction.
   auto const preserve_links = [&](bool restore) {
     auto state = Access::State(m_coarse).arrays();
+    profile::StreamTimer const timing(restore
+                                          ? &profile::Metrics::odd_restore_ms
+                                          : &profile::Metrics::odd_save_ms);
     auto const* slots = m_boundary_slots.data();
     auto* values = m_boundary_values.data();
     ParallelFor(static_cast<Long>(m_boundary_slots.size()),
@@ -346,9 +349,18 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
                     values[n] = slot;
                 });
   };
-  if (coarse_state_after_even_step && !m_boundary_slots.empty())
+  bool const preserve =
+      coarse_state_after_even_step && !m_boundary_slots.empty();
+  if (preserve) {
+    if (auto* stats = profile::current) {
+      stats->odd_link_updates += OddLinkCount();
+      stats->odd_link_bytes = OddLinkBytes();
+    }
     preserve_links(false);
+  }
   Gpu::streamSynchronize();
+  if (preserve && profile::current)
+    profile::CollectStreamTimers();
   if (!coarse_state_after_even_step) {
     Access::State(m_coarse).ParallelCopy(m_restrict_shell_values, 0, 0,
                                          d3q19::ndir, 0, 0);
@@ -356,9 +368,14 @@ void CoarseFineBoundary::RestrictFineToCoarse() {
     m_exchange->Transfer(detail::FineTransfer::ShiftedRestriction,
                          Access::State(m_coarse), m_restrict_shell_values);
     Access::RefreshHaloAfterEvenStep(m_coarse);
-    if (!m_boundary_slots.empty()) {
+    if (preserve) {
       preserve_links(true);
-      Gpu::streamSynchronize();
+      {
+        profile::HostTimer const wait(&profile::Metrics::odd_restore_wait_s);
+        Gpu::streamSynchronize();
+      }
+      if (profile::current)
+        profile::CollectStreamTimers();
     }
   }
 }

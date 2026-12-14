@@ -28,12 +28,20 @@ inline constexpr char const* population_representation = "physical";
 static_assert(sizeof(Population) == (LBM_DISTRIBUTION_FP32 ? 4 : 8),
               "distribution storage precision does not match build option");
 
+// Local payload, including ghosts. Reading the FAB descriptors requires
+// neither a collective nor a device transfer. Excludes allocator padding.
+template <class Field> std::size_t LocalFabBytes(Field const& field) {
+  std::size_t bytes = 0;
+  for (int id : field.IndexArray())
+    bytes += field[id].nBytes();
+  return bytes;
+}
+
 // The FP32 variant stores g_q = f_q - f_eq,q(rho=1, u=0) = f_q - w_q.
 // Rest-equilibrium weights are equal for opposite D3Q19 directions, so AA
 // reversal and compact halo exchange can operate directly on stored g_q.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real DecodePopulation(Population stored,
-                             amrex::Real rest_weight) noexcept {
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+DecodePopulation(Population stored, amrex::Real rest_weight) noexcept {
 #if LBM_DISTRIBUTION_FP32
   return static_cast<amrex::Real>(stored) + rest_weight;
 #else
@@ -42,9 +50,8 @@ amrex::Real DecodePopulation(Population stored,
 #endif
 }
 
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-Population EncodePopulation(amrex::Real physical,
-                            amrex::Real rest_weight) noexcept {
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Population
+EncodePopulation(amrex::Real physical, amrex::Real rest_weight) noexcept {
 #if LBM_DISTRIBUTION_FP32
   return static_cast<Population>(physical - rest_weight);
 #else

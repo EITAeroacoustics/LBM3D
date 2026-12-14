@@ -109,10 +109,10 @@ def rank_totals(levels):
     return result
 
 
-def mapping_summary(rows, seconds):
+def load_summary(rows):
     """Keep profile counters separate from independent slowest-rank timing."""
-    if not rows or not seconds or any(not math.isfinite(s) or s <= 0 for s in seconds):
-        raise ValueError("A mapping needs rank counters and positive step times")
+    if not rows:
+        raise ValueError("A mapping needs rank counters")
     updates = [row["cell_updates"] for row in rows]
     if not sum(updates):
         raise ValueError("No cell updates")
@@ -137,10 +137,22 @@ def mapping_summary(rows, seconds):
         "idle_ranks": [row["rank"] for row in rows if not row["cell_updates"]],
         "send_bytes_total": sum(payload),
         "max_rank_send_bytes": max(payload),
+        "send_bytes_max_over_mean": max(payload) / statistics.mean(payload)
+        if any(payload)
+        else None,
+        "max_send_rank": payload.index(max(payload)) if any(payload) else None,
         "max_halo_recv_wait_s": waiting["wait_recv_s"],
         "max_halo_recv_wait_rank": waiting["rank"],
         "peak_rank_rss_kib": max(row["peak_rss_kib"] for row in rows),
         "peak_rank_fab_bytes": max(row["peak_fab_bytes"] for row in rows),
+    }
+
+
+def mapping_summary(rows, seconds):
+    if not seconds or any(not math.isfinite(s) or s <= 0 for s in seconds):
+        raise ValueError("A mapping needs positive step times")
+    return {
+        **load_summary(rows),
         "median_coarse_step_s": statistics.median(seconds),
         "windows": len(seconds),
     }
@@ -151,13 +163,31 @@ def main():
     parser.add_argument("solver", type=Path)
     parser.add_argument("package", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--profile-only",
+        type=int,
+        metavar="LEVELS",
+        help="Profile a supplied layout with unit weights, without D96 calibration or timing verdict",
+    )
+    parser.add_argument("--nu", type=float, default=0.0048)
     args = parser.parse_args()
+    if args.profile_only is not None and not 1 <= args.profile_only <= 31:
+        parser.error("Expected 1 to 31 levels")
+    if (
+        not math.isfinite(args.nu)
+        or args.nu <= 0
+        or (not args.profile_only and args.nu != 0.0048)
+    ):
+        parser.error("Use positive nu in --profile-only mode. D96 uses 0.0048.")
     args.output.mkdir()
     solver = args.solver.resolve(strict=True)
     package = args.package.resolve(strict=True)
     report = {
         "binary": hashlib.sha256(solver.read_bytes()).hexdigest(),
         "header": hashlib.sha256((package / "Header").read_bytes()).hexdigest(),
+        "profile_only": bool(args.profile_only),
+        "nu": args.nu,
+        "manifest": hashlib.sha256((package / "Manifest").read_bytes()).hexdigest(),
         "profiles": {},
         "rank_totals": {},
         "seconds": {},
@@ -178,7 +208,7 @@ def main():
             str(solver),
             f"package.path={package}",
             "package.mapping_detail=1",
-            "physics.nu=0.0048",
+            f"physics.nu={args.nu}",
             "amrex.the_arena_init_size=0",
             "max_step=60",
             "lbm3d.progress_interval=60",
@@ -202,14 +232,17 @@ def main():
         if f"mapping={mode}" not in text or "step=60 " not in text:
             raise ValueError(path)
         if profile:
-            levels = summarize(text, 4, 5)
-            if mode == modes[0]:
+            levels = summarize(text, 4, args.profile_only or 5)
+            if args.profile_only:
+                report["weights"] = [1.0] * 4
+            elif mode == modes[0]:
                 work = [
                     tuple(map(int, line.split()))
                     for line in (package / "EbWork").read_text().splitlines()
                 ]
                 report["weights"] = calibrate(levels, work)
             report["rank_totals"][mode] = rank_totals(levels)
+            report["summary"][mode] = load_summary(report["rank_totals"][mode])
             report["profiles"][mode] = [
                 {
                     "level": v["level"],
@@ -225,6 +258,15 @@ def main():
                             "parent_send_bytes",
                             "shell_updates",
                             "sample_send_bytes",
+                            "odd_link_updates",
+                            "odd_link_bytes",
+                            "odd_save_ms",
+                            "odd_restore_ms",
+                            "odd_restore_wait_s",
+                            "sample_calls",
+                            "sample_send_peers",
+                            "route_calls",
+                            "route_send_peers",
                             "snapshot_s",
                             "restrict_s",
                             "route_send_bytes",
@@ -248,6 +290,8 @@ def main():
 
     for mode in modes:
         launch("profile-" + mode, mode, True)
+    if args.profile_only:
+        return
     for repeat in range(3):
         for mode in modes[repeat:] + modes[:repeat]:
             launch(f"{mode}-{repeat}", mode, False)

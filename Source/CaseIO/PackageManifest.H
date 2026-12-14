@@ -17,8 +17,10 @@ inline std::string PackageManifest(std::string const& directory,
                                    std::string const& layout, int levels,
                                    bool eb, bool sponge) {
   std::ostringstream out;
-  out << "LBM3D_CASE_V21 layout=" << layout << " levels=" << levels
-      << " eb2=" << eb << " sponge=" << sponge;
+  // Only EB2 packages have the extra immutable work table. Keep other
+  // manifests byte-compatible with V21.
+  out << (eb ? "LBM3D_CASE_V22" : "LBM3D_CASE_V21") << " layout=" << layout
+      << " levels=" << levels << " eb2=" << eb << " sponge=" << sponge;
   if (levels > 1)
     out << " " << NumericalModel::refinement;
   out << '\n';
@@ -52,8 +54,10 @@ inline std::string PackageManifest(std::string const& directory,
         archive(base + "SurfelFacets");
     }
   }
-  if (eb)
+  if (eb) {
     archive("EB2");
+    bind("EbWork");
+  }
   if (sponge)
     archive("SpongeStrength");
   return out.str();

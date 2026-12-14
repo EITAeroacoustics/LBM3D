@@ -24,6 +24,15 @@ class ProbeSeries;
 struct SolverParameters;
 
 struct DiagnosticsConfig {
+  static constexpr int timing_warmup_steps = 10;
+  static constexpr int timing_measured_steps = 50;
+  static constexpr int timing_end_step =
+      timing_warmup_steps + timing_measured_steps;
+
+  void ValidateTimingRun(SolverParameters const& parameters) const;
+  void ValidateRefinedOptions() const;
+  bool HasProbes() const { return !probe_groups.empty(); }
+  std::string OutputKey(std::string const& path) const;
   explicit DiagnosticsConfig(amrex::Geometry const& output_geometry);
   struct SamplePlaneRequest {
     std::string path;
@@ -54,34 +63,24 @@ struct DiagnosticsConfig {
   std::vector<ProbeGroupRequest> probe_groups;
 };
 
+// Prepared once with the same rank-local mask for preflight and execution.
+// Surface sampling borrows the mask. Keep this object at a stable address.
+struct DiagnosticInputs {
+  OutputMask mask;
+  std::vector<sample_point_detail::DistributedPoints> probes;
+  void Prepare(DiagnosticsConfig const& config,
+               std::vector<sample_point_detail::PointLevel> const& levels);
+};
+
 // Application diagnostics; numerical stepping and stop rules stay in Driver.
 class RunDiagnostics {
 public:
-  static constexpr int timing_warmup_steps = 10;
-  static constexpr int timing_measured_steps = 50;
-  static constexpr int timing_end_step =
-      timing_warmup_steps + timing_measured_steps;
-
-  explicit RunDiagnostics(DiagnosticsConfig config);
+  RunDiagnostics(DiagnosticsConfig const& config, DiagnosticInputs& inputs);
   ~RunDiagnostics();
 
-  std::string const& SurfacePath() const { return m_config.surface_path; }
-  // I/O rank only. Includes temporary names used for atomic publication.
-  std::vector<std::string> const& OutputPaths() const {
-    return m_config.output_paths;
-  }
-  std::string OutputKey(std::string const& path) const;
-  void
-  PlanProbeInputs(std::vector<sample_point_detail::PointLevel> const& levels);
-  void ValidateTimingRun(SolverParameters const& parameters) const;
   void ConfigureProbeSeries(std::vector<LBM3D const*> levels,
                             bool protect_probe_files);
 
-  // Called once per level with the rank-local records already read for IBM.
-  OutputMask* RequestedMask() {
-    return m_config.needs_mask ? &m_mask : nullptr;
-  }
-  bool HasProbes() const { return !m_config.probe_groups.empty(); }
   bool SeriesEnabled() const { return m_config.series_interval > 0; }
   bool FrameDue(int step, bool final = false) const {
     return SeriesEnabled() && step != m_last_frame &&
@@ -92,7 +91,8 @@ public:
   void PublishFrames() const;
   std::string FlushProbesForCheckpoint();
   bool ObservesSteps() const {
-    return m_config.metrics_interval > 0 || m_config.timing || HasProbes();
+    return m_config.metrics_interval > 0 || m_config.timing ||
+           m_config.HasProbes();
   }
   int MetricsInterval() const { return m_config.metrics_interval; }
   bool FieldSummary() const { return m_config.field_summary; }
@@ -100,19 +100,18 @@ public:
 
   void AfterStep(LBM3D const& solver);
   void Finish(LBM3D const& solver);
-  void ValidateRefinedOptions() const;
   // Return the composite mass only when this step emits metrics.
   std::optional<double> AfterStep(FixedHierarchyDriver const& hierarchy);
   // Return the final composite mass, reusing this step's metrics if available.
   double Finish(FixedHierarchyDriver const& hierarchy);
 
 private:
-  DiagnosticsConfig const m_config;
+  DiagnosticsConfig const& m_config;
   void EnsureCompositeSampler(FixedHierarchyDriver const& hierarchy);
   void RecordTiming(int step, int levels);
   void RequireCompletedTiming(int step) const;
   double PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy);
-  OutputMask m_mask;
+  OutputMask& m_mask;
   std::vector<VolumeRegion> m_volume_plan;
   int m_first_frame = -1, m_last_frame = -1;
   std::vector<sample_point_detail::DistributedPoints> m_probe_plans;

@@ -25,6 +25,9 @@ struct Metrics {
       interface_local_bytes{}, interface_messages{}, interface_recv_messages{};
   double parent_send_bytes{}, parent_recv_bytes{}, parent_local_bytes{},
       parent_messages{}, parent_recv_messages{}, shell_updates{};
+  double odd_link_updates{}, odd_link_bytes{}, odd_save_ms{}, odd_restore_ms{},
+      odd_restore_wait_s{};
+  double sample_calls{}, sample_send_peers{}, route_calls{}, route_send_peers{};
   double half_s{}, full_s{}, restrict_s{}, snapshot_s{};
   double gather_s{}, reflect_s{}, route_s{}, writer_s{}, apply_s{};
   double sample_mpi_s{}, route_mpi_s{}, samples{}, sources{}, routes{};
@@ -43,7 +46,7 @@ void ReportInterface(double dx, amrex::BoxArray const& boxes,
                      amrex::Long local_boxes, double layout_s, double plan_s);
 void Begin(int levels);
 void Finish(double elapsed);
-void EndHalo();
+void CollectStreamTimers();
 
 class LevelScope {
 public:
@@ -81,7 +84,7 @@ private:
 
 #else
 inline constexpr Metrics* current = nullptr;
-inline void EndHalo() {}
+inline void CollectStreamTimers() {}
 struct LevelScope {
   explicit LevelScope(int) {}
 };

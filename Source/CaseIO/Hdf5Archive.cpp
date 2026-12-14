@@ -458,14 +458,20 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   int modes = 0;
   BL_MPI_REQUIRE(MPI_Allreduce(&io.actual, &modes, 1, MPI_INT, MPI_BOR,
                                mpi::Communicator()));
-  Word stats[] = {io.peak, Word(io.calls), Word(rows.size()), local};
-  Word maxima[4] = {};
-  BL_MPI_REQUIRE(MPI_Reduce(stats, maxima, 4, MPI_UINT64_T, MPI_MAX,
+  // A single packed FAB may span multiple transfer batches. Report its
+  // separate payload bound without introducing an additional reduction.
+  Word max_block = 0;
+  for (auto const& row : rows)
+    max_block = std::max(max_block, row[3]);
+  Word stats[] = {io.peak, Word(io.calls), Word(rows.size()), local, max_block};
+  Word maxima[5] = {};
+  BL_MPI_REQUIRE(MPI_Reduce(stats, maxima, 5, MPI_UINT64_T, MPI_MAX,
                             mpi::IOProcessorNumber(), mpi::Communicator()));
   amrex::Print() << "LBM_HDF5 " << (write ? "write" : "read")
                  << " driver=" << (collective ? "mpio" : "subfiling")
                  << " actual_mode_mask=" << modes
                  << " max_batch_bytes=" << maxima[0]
+                 << " max_block_bytes=" << maxima[4]
                  << " max_calls=" << maxima[1]
                  << " max_local_boxes=" << maxima[2]
                  << " max_local_bytes=" << maxima[3] << " bytes=" << total
@@ -499,6 +505,44 @@ BlockBytes FieldBytes(amrex::MultiFab const& field) {
   };
 }
 } // namespace
+
+void CheckStateArchive(StateStorage storage, StateDriver driver,
+                       std::string const& path, Word boxes,
+                       Word minimum_values) {
+  auto const name = path + "/State.h5";
+  // Only the I/O rank stats the stub. Open through the reader's actual
+  // driver on every rank so Subfiling can resolve its configuration/shards.
+  int available = 0;
+  if (mpi::IOProcessor()) {
+    std::error_code error;
+    available = std::filesystem::is_regular_file(name, error) &&
+                std::filesystem::file_size(name, error) > 0 && !error;
+  }
+  mpi::Bcast(&available, 1, mpi::IOProcessorNumber());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(available,
+                                   "Missing or empty HDF5 checkpoint " + name);
+  bool const external = driver == StateDriver::Hdf5V1;
+  auto file = Open(name, false, external ? StateDriver::Mpio : driver);
+  if (!external) {
+    auto index =
+        Dataset(file, "Index", H5T_NATIVE_UINT64, boxes * 6, false, name);
+    Require(H5Dclose(index) >= 0, name);
+  }
+  // Odd-step off-box links add a variable tail to the valid populations.
+  auto aa = H5Dopen2(file, "AA", H5P_DEFAULT);
+  Require(aa >= 0, name);
+  auto space = H5Dget_space(aa);
+  auto stored = H5Dget_type(aa);
+  auto type =
+      storage == StateStorage::Hdf5Float ? H5T_NATIVE_FLOAT : H5T_NATIVE_DOUBLE;
+  hsize_t length = 0;
+  Require(space >= 0 && stored >= 0 && H5Tequal(type, stored) > 0 &&
+              H5Sget_simple_extent_ndims(space) == 1 &&
+              H5Sget_simple_extent_dims(space, &length, nullptr) == 1 &&
+              length >= minimum_values && H5Tclose(stored) >= 0 &&
+              H5Sclose(space) >= 0 && H5Dclose(aa) >= 0 && H5Fclose(file) >= 0,
+          name);
+}
 
 Word WriteStateArchive(StateStorage storage, StateDriver driver,
                        std::string const& path,

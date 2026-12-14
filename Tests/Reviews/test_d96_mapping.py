@@ -64,6 +64,8 @@ class RankTotalsTest(unittest.TestCase):
         rows = rank_totals([{"rows": [row, other]}])
         result = mapping_summary(rows, [0.1, 2, 0.2])
         self.assertEqual(result["send_bytes_total"], 31)
+        self.assertEqual(result["send_bytes_max_over_mean"], 2)
+        self.assertEqual(result["max_send_rank"], 0)
         self.assertEqual(result["idle_ranks"], [1])
         self.assertEqual(result["cell_updates_max_over_mean"], 2)
         self.assertEqual(result["max_halo_recv_wait_rank"], 1)

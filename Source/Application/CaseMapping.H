@@ -36,6 +36,8 @@ public:
 private:
   MappingOptions m_options;
   amrex::Vector<amrex::Long> m_rank_bytes;
+  // Only present on the I/O rank with resource logging enabled.
+  amrex::Vector<long double> m_rank_updates;
   amrex::Long m_peak_macro_bytes = 0;
   int m_peak_macro_rank = 0;
   int m_peak_macro_level = 0;

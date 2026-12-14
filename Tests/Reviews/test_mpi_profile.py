@@ -51,6 +51,23 @@ class MpiProfileTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unbalanced route_send_bytes"):
             summarize(sender + "\n" + record(0, 1, 10), 2, 1)
 
+    def test_reflection_peers_and_odd_links(self):
+        extra = (
+            " sample_calls=50 route_calls=50 sample_send_peers=0 route_send_peers=0"
+            " odd_link_bytes=0 odd_link_updates=0 odd_save_ms=0 odd_restore_ms=0"
+            " odd_restore_wait_s=0"
+        )
+        log = "\n".join(record(0, rank, 10) + extra for rank in range(2))
+        self.assertEqual(summarize(log, 2, 1)[0]["metrics"]["sample_calls"]["min"], 50)
+        for before, after, error in (
+            ("route_calls=50", "route_calls=49", "collective calls"),
+            ("sample_send_peers=0", "sample_send_peers=2", "peer count"),
+            ("odd_link_updates=0", "odd_link_updates=25", "boundary link"),
+            ("odd_link_bytes=0", "", "partial communication"),
+        ):
+            with self.assertRaisesRegex(ValueError, error):
+                summarize(log.replace(before, after, 1), 2, 1)
+
     def test_gpu_permutation(self):
         def placement(order):
             return "\n".join(

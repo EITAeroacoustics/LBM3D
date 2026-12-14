@@ -7,6 +7,8 @@
 
 斜向来流可在 `external.inputs` 中设 `boundary.x_min.velocity = 0.02 0.004 -0.002`。入口和四个侧向远场共用该全局速度。设 `initial.velocity = 0 0 0` 可从静止场起算。更改后请在新目录重新前处理。
 
+两个工况均生成 V22 清单，`Header` 保留 V20 布局。请保留 `EbWork` 和全部档案。旧版固定 STL 包需重新前处理。若要检查各层负载与内存，在 `run.inputs` 加入 `log.resource_usage = 1`，参见[资源统计](../InputNames.md#资源统计前处理和求解均可选)。
+
 两个工况分别使用新目录。下面以外流为例。复现全周期工况时将前处理文件名换为 `preprocess.inputs`。
 
 复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 LBM_ROOT 指定。

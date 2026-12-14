@@ -203,6 +203,10 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
     amrex::Gpu::streamSynchronize();
   }
   if (auto* stats = profile::current) {
+    // Fixed routes: count nonempty peers once per profiling window.
+    if (stats->sample_calls++ == 0)
+      for (auto count : m_send_counts)
+        stats->sample_send_peers += count > 0;
     stats->samples += sampled.size();
     stats->sample_send_bytes += m_send_values.size() * sizeof(double);
     stats->sample_recv_bytes += m_receive_values.size() * sizeof(double);

@@ -306,13 +306,8 @@ bool Reader::ReadFacePair(std::string const& suffix, Entry const& cells,
       Read(key + "density", target + "density").Positive();
     if (type != "density_outlet") {
       auto const& prescribed = Read(key + "velocity", target + "velocity", 3);
-      double speed_squared = 0;
-      for (int d = 0; d < 3; ++d) {
-        double const speed = prescribed.NumberAt<double>(d);
-        speed_squared += speed * speed;
-      }
-      if (speed_squared >= 0.09)
-        prescribed.Fail("open boundaries require |velocity| < 0.3");
+      for (int d = 0; d < 3; ++d)
+        prescribed.NumberAt<double>(d);
     }
   }
   if (extrapolate) {
@@ -402,7 +397,6 @@ void Reader::Preprocess() {
     block.Fail("expected one size or three axis sizes");
   m_parameters["amr.max_grid_size"] = {block.words.front()};
   auto const& factors = Read("grid.blocking_factors", "", 3, {"8", "8", "8"});
-  double speed_squared = 0;
   double spacing = 0;
   bool open = false;
   bool inlet = false;
@@ -483,8 +477,8 @@ void Reader::Preprocess() {
       continue;
     }
     velocity->NumberAt<double>(axis);
-    double const speed = inflow->NumberAt<double>(axis);
-    speed_squared += speed * speed;
+    if (inflow != velocity)
+      inflow->NumberAt<double>(axis);
     m_parameters[(sphere ? "sphere.u" : "case.u") + suffix] = {
         velocity->words[axis]};
     if (axis == 0 && value == "velocity_inlet_density_outlet") {
@@ -527,9 +521,6 @@ void Reader::Preprocess() {
              (!inlet || (axis && value != "far_field" && value != "symmetry"))))
           thickness.Fail("use an open or mirror face with x inlet/outlet and "
                          "thickness below the axis size");
-        if (size && value == "symmetry" && speed != 0)
-          thickness.Fail(
-              "mirror sponge requires zero normal reference velocity");
         if (Has(strength))
           Read(strength, strength).Positive();
       }
@@ -543,11 +534,9 @@ void Reader::Preprocess() {
       force.Fail("open boundaries require zero force; remove force.density_x "
                  "or set it to 0 with an inlet, outlet or far_field");
   }
-  if (inflow != velocity && (!inlet || inflow->NumberAt<double>(0) <= 0))
-    inflow->Fail("requires an x_min velocity_inlet and inward ux > 0");
+  if (inflow != velocity && !inlet)
+    inflow->Fail("requires an x_min velocity_inlet");
   if (open && !per_face) {
-    if (speed_squared >= 0.09)
-      inflow->Fail("open boundaries require |velocity| < 0.3");
     Read("boundary.reference_density",
          sphere ? "sphere.outlet_density" : "case.outlet_rho")
         .Positive();

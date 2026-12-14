@@ -100,6 +100,15 @@ constexpr Column columns[] = {
     {"parent_messages", &Metrics::parent_messages},
     {"parent_recv_messages", &Metrics::parent_recv_messages},
     {"shell_updates", &Metrics::shell_updates},
+    {"odd_link_updates", &Metrics::odd_link_updates},
+    {"odd_link_bytes", &Metrics::odd_link_bytes},
+    {"odd_save_ms", &Metrics::odd_save_ms},
+    {"odd_restore_ms", &Metrics::odd_restore_ms},
+    {"odd_restore_wait_s", &Metrics::odd_restore_wait_s},
+    {"sample_calls", &Metrics::sample_calls},
+    {"sample_send_peers", &Metrics::sample_send_peers},
+    {"route_calls", &Metrics::route_calls},
+    {"route_send_peers", &Metrics::route_send_peers},
     {"restrict_s", &Metrics::restrict_s},
     {"snapshot_s", &Metrics::snapshot_s},
     {"interface_recv_messages", &Metrics::interface_recv_messages},
@@ -179,8 +188,8 @@ StreamTimer::~StreamTimer() {
     AMREX_GPU_SAFE_CALL(cudaEventRecord(m_stop, m_stream));
 }
 
-void EndHalo() {
-  // Called only after the existing final streamSynchronizeAll.
+void CollectStreamTimers() {
+  // Consume events only after an existing fence on all recorded streams.
   for (std::size_t index = 0; index < used; ++index) {
     auto const& interval = intervals[index];
     float ms = 0;

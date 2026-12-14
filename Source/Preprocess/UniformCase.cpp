@@ -63,8 +63,7 @@ PreprocessCase MakeUniformCase() {
           state.velocity[d] = velocity[d];
       }
     }
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(BoundaryConfigurationValid(boundary) &&
-                                         OpenBoundaryValuesValid(boundary),
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(BoundaryConfigurationValid(boundary),
                                      "Invalid face boundary configuration.");
   } else {
     for (int d = 0; d < 3; ++d) {

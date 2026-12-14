@@ -36,6 +36,7 @@
 #include <iomanip>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -77,7 +78,7 @@ ReadSpongeDefinition(amrex::Box const& domain,
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           lbm3d::SpongeFaceAllowed(boundary, axis, side != 0),
           "sponge." + face +
-              " requires an open boundary or a transverse mirror with x "
+              " requires an open boundary or a transverse mirror sponge with x "
               "inlet/outlet and zero normal reference velocity.");
       amrex::Box cells = domain;
       if (side == 0) {
@@ -154,14 +155,24 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !boundary.per_face &&
             boundary.lo[0] == lbm3d::BoundaryCondition::VelocityInlet &&
-            inlet_velocity.size() == 3 && inlet_velocity[0] > 0,
-        "boundary.x_min.velocity requires an x_min inlet and inward ux > 0.");
+            inlet_velocity.size() == 3,
+        "boundary.x_min.velocity requires an x_min inlet and three "
+        "components.");
     std::copy(inlet_velocity.begin(), inlet_velocity.end(),
               boundary.reference_velocity.begin());
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        lbm3d::OpenBoundaryValuesValid(boundary),
-        "boundary.x_min.velocity requires a finite speed below 0.3.");
   }
+  auto const& boundary = preprocess_case.boundary;
+  if (int const face = lbm3d::InvalidInletFace(boundary); face >= 0) {
+    auto const name =
+        std::string(1, "xyz"[face / 2]) + (face % 2 ? "_max" : "_min");
+    throw std::invalid_argument("boundary." + name +
+                                ".velocity must point inward or be exactly 0 0 "
+                                "0. Check initial.velocity when inherited.");
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !lbm3d::HasOpenBoundary(boundary) ||
+          lbm3d::OpenBoundaryValuesValid(boundary),
+      "Open boundaries require finite |velocity| < 0.3 and positive density.");
   std::string stl_file;
   bool const has_stl_surface =
       amrex::ParmParse("surface").query("stl_file", stl_file);

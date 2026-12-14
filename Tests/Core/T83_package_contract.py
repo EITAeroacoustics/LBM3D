@@ -1,4 +1,4 @@
-"""Check V21 package integrity, reachable end times and oblique inlet data."""
+"""Check V21/V22 package integrity, reachable end times and oblique inlet data."""
 
 import argparse
 import csv
@@ -60,6 +60,7 @@ def main():
         zero = base + "run.max_steps = 0\n"
         launch(solver, zero)
         package = work / "package"
+        assert (package / "Manifest").read_text().startswith("LBM3D_CASE_V21 ")
         (package / "InitialMacros").rename(work / "original")
         (work / "other/InitialMacros").rename(package / "InitialMacros")
         for check in (True, False):
@@ -93,7 +94,8 @@ def main():
         launch(writer, pre, ranks=2)
         manifest = (package / "Manifest").read_text()
         for expected in (
-            "LBM3D_CASE_V21",
+            "LBM3D_CASE_V22",
+            "EbWork ",
             "coarse_fine=chen2006_v1",
             "InitialMacros_3/Identity",
             "SpongeStrength/Identity",
@@ -101,6 +103,29 @@ def main():
             "Level3/Surfels/Identity",
         ):
             assert expected in manifest, manifest
+        work_file = package / "EbWork"
+        original = work_file.read_text()
+        records = original.splitlines()
+        first = records[0].split()
+        first[-1] = str(int(first[-1]) + 1)
+        records[0] = " ".join(first)
+        weighted = zero + "run.mapping = weighted_sfc\n"
+        work_file.write_text("\n".join(records) + "\n")
+        for check in (True, False):
+            launch(solver, weighted, ranks=2, check=check, error="Manifest")
+        work_file.unlink()
+        launch(solver, zero, ranks=2, check=True, error="EbWork")
+        work_file.write_text(original)
+        old = manifest.replace("LBM3D_CASE_V22", "LBM3D_CASE_V21")
+        (package / "Manifest").write_text(
+            "".join(
+                line for line in old.splitlines(True) if not line.startswith("EbWork ")
+            )
+        )
+        launch(solver, zero, check=True, error="V22")
+        (package / "Manifest").write_text(manifest)
+        launch(solver, weighted, ranks=4, check=True)
+        print("EB work table and manifest migration passed", flush=True)
         for key in ("max_steps", "stop_simulation_time"):
             launch(solver, base + f"run.{key} = 268435455\n", check=True)
             launch(

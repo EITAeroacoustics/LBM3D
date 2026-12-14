@@ -127,6 +127,10 @@ IBM 稀疏采样器使用读取器的 `ReadPostCollisionCell()` 重算整格点 
 
 纯单步计时要求 `lbm3d.metrics_interval=0`、`lbm3d.wall_time_limit_s=0` 和 `lbm3d.progress_interval>=60`；若案例包含 Surfel，`ibm.load_interval` 还必须为 0 或大于 60，避免第 11～60 步的测量窗包含诊断归约、壁钟同步或步数日志。
 
+### 预检与运行的职责
+
+`ReadSolverConfig` 将用户参数转换为求解配置。`RunPlan` 确定映射、停止条件和断点计划，`CheckpointPlan` 校验续算元数据和输出路径。预检和实际运行共用这些检查，按需准备几何掩码与探针归属（`DiagnosticInputs`）。预检到此结束，不创建推进对象。只有正式运行才建立 `RunSession`，由诊断和断点写入对象维护采样进度及已保存步号。完整 AA 载荷的校验仍在各进程读入所属数据块时进行。
+
 ## 存储精度
 
 默认使用 `fMultiFab`，以 FP32 存储 `g_q=f_q-w_q`；`w_q` 为全局静止平衡态（ρ₀=1、u=0）的 D3Q19 权重。初始化、碰撞、层间传输、边界和 IBM 生成物理 `f_q` 后，只在写回存储槽时编码为 FP32 偏差；Halo 直接搬运已编码的 `g_q`。读取时还原为 FP64，宏观量、平衡态、碰撞和诊断归约始终使用 FP64。二阶平衡态构建的混合精度已通过 Re=1600 TGV 与公开 DNS 的常规标量精度检查，详见 [TGV 测试说明](../Benchmarks/TGV3D/TESTS.md)；当前三阶平衡态尚未重做该物理验收。`-DLBM_DISTRIBUTION_FP32=OFF` 保留供历史复现或专项调查。
@@ -142,9 +146,9 @@ cmake --build build/lbm3d --parallel 4
 
 上述 CUDA/MPI 构建只生成求解器。运行 T15／T11／T09 或 SquareDuctScaling 前，在单独的验证构建目录设置 `-DLBM_ENABLE_TEST_HOOKS=ON`；脚本使用 CPU 前处理和 GPU 求解器两个独立构建的可执行程序，不执行编译。
 
-## 单层逐面边界与 V19 案例包
+## 案例包清单与单层逐面边界（V19 包头）
 
-V21 的 `Manifest` 声明布局、层数、EB2、海绵及分层 Chen 2006 标识，并绑定 Header 和所有 HDF5 档案的 Identity。前处理最后发布 Complete。求解入口在分区前核对元数据和档案存在性，实际读取时各 rank 校验自己负责的数据块。摘要用于识别误换文件。旧包请使用配套程序重新生成，保留旧程序用于原断点续算。
+非 EB2 的 V21 和含 EB2 的 V22 `Manifest` 声明布局、层数、EB2、海绵及分层 Chen 2006 标识，并绑定 Header 和所有 HDF5 档案的 Identity。V22 还绑定 `EbWork`，防止误换代价表后重新分区。已有非 EB2 的 V21 包无需升级。前处理最后发布 Complete。求解入口在分区前核对元数据和档案存在性，实际读取时各 rank 校验自己负责的数据块。摘要用于识别误换文件。旧 EB2 包请用新版前处理重新生成。保留旧程序和旧包用于原断点续算。
 
 [用户输入](../Examples/InputNames.md#六面边界)通过 `--config` 为单层均匀场生成 V19。面序为 x、y、z 各轴的低端、高端。`Header` 沿用六个类型编码和体积力行，随后每面一行 `rho ux uy uz`，再接原有单层几何、分块、网格块和零映射保留位。无关分量按密度 1、速度 0 占位，求解时仅按类型使用有意义的分量。初始场仍由 `InitialMacros` 独立给出。V19 不携带 Surfel、固定加密或海绵层。各 MPI rank 只增加常数大小的边界元数据。
 
@@ -339,7 +343,7 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 前处理启动时读取 `PreprocessConfig`，网格生成后再按实际域检查缓冲区域。求解端的 `SolverConfig` 将模型、映射、断点、诊断和载荷请求集中为只读输入。`RunPlan` 保存本次布局与采样计划，`RunSession` 管理诊断、断点、Surfel 修正以及正式执行才构造的 Driver。`SolverParameters::PlanStop` 使用与时间推进相同的 `step * dt` 比较，统一计算最早确定性终步。两种 Driver 的 `Run()` 返回 `max_steps`、`simulation_time` 或 `wall_time`。
 
-共用参考状态先按原有组合限制校验，再展开到六面。分层速度入口与密度出口的奇数步跨块链接在限制后刷新 Halo 时受保护，避免用邻块未外推的存储值覆盖边界值。用 [T83](../Tests/Core/T83_package_contract.py) 检查斜向入口、不可达终止时间和 V21 包的误混装。
+共用参考状态先按原有组合限制校验，再展开到六面。分层速度入口与密度出口的奇数步跨块链接在限制后刷新 Halo 时受保护，避免用邻块未外推的存储值覆盖边界值。用 [T83](../Tests/Core/T83_package_contract.py) 检查斜向入口、不可达终止时间和 V21/V22 包的误混装。
 
 [RunPlan](Application/RunPlan.cpp) 供预检和直接求解共用。先验证数值限制和模型组合，解析诊断输出和可达断点步号，再按本次 MPI 进程数选择分区，按需读取本地 EB2 掩码，完成探针定位。正式运行沿用规划所得的布局和点位归属。只有执行阶段构造单层或分层 Driver。应用层在初始化、粗步完成和终态回调中统一调度输出，诊断对象在其引用的求解器之前析构。预检不写求解结果，不能代替实际读入和写入时的校验。
 
@@ -351,7 +355,7 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 - `Values` 按 FAB 的分量顺序保存 FP64 有效区，`Boxes` 按全局块号存放三维闭区间下界与上界。`Records` 按字节保存现有变长几何和输运记录，保留原编码和字节序限制。
 - `Index` 每行六个 uint64，依次为全局块号加一、零、字节偏移、长度、FNV-1a 数据摘要及行摘要。各 rank 仅读写所持有的行。传输按最多 1024 块和 32 MiB 分批，超大单块分批传输，编解码另需单块暂存。空 rank 参与集体调用。
-- 新算例包要求 Parallel HDF5 和完整 V21 清单。缺少算法标识的分层断点只能使用原程序和原包继续计算。
+- 新算例包要求 Parallel HDF5 和完整清单（非 EB2 为 V21，含 EB2 为 V22）。缺少算法标识的分层断点只能使用原程序和原包继续计算。
 
 使用[免编译配置](../Examples/InputNames.md)或以下开发接口。假定 `case` 为已生成的包，`state_100` 尚不存在。
 
@@ -455,6 +459,16 @@ python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
 开发接口设置 `lbm3d.sample_plane_path=center_y.pvtu lbm3d.sample_plane_axis=1 lbm3d.sample_plane_position=96`。第二截面使用 `sample_plane2_*`。输出仅含未被细层覆盖的单元，保留各层实际格宽，分片与入口文件须一起移动。CPU 测试目标 `lbm3d_plane_reference` 用 MultiFabUtil 的切片和细层遮罩作独立计数。GPU 路径直接采样物理宏观量。
 
 使用启用 TinyProfiler 的独立 AMReX 安装可查看 `LBM.*` 区间。测试构建的 `lbm3d.mpi_profile=1` 与 `lbm3d.timing=1` 配合，按层输出 10 步预热后 50 步的逐 rank 统计。正式计时关闭剖析。分区默认保持自动，额外权重仅供实测调优，见 [T76](../Tests/Core/T76_d96_mapping.py)。
+
+### 自选分层案例的通信诊断
+
+使用验证构建和现有案例包，可对实际映射比较各进程的更新量、通信字节和等待时间。例如对四层案例运行以下命令，输出目录须为新目录，黏度按算例设置。
+
+```sh
+python3 Tests/Core/T76_d96_mapping.py /path/to/verification/bin/lbm3d /path/to/package profile --profile-only 4 --nu 0.02
+```
+
+此模式使用单位权重，对比自动、加权 SFC 和加权背包分区，调用 T74 校验收发平衡。与默认 D96 流程分开，不校准权重或判定扩展效率。`sample_send_peers` 和 `route_send_peers` 表示向多少其他进程发送 IBM 数据，调用次数另计。`odd_link_bytes` 是本地奇数步边界链接存储，`odd_link_updates` 是窗口内累计更新次数。保存、恢复和等待耗时分别记录，不计为 MPI 传输量。生产配置的资源日志见[用户手册](../Examples/InputNames.md#资源统计前处理和求解均可选)。
 
 ### 终态 Parallel HDF5 与 XDMF 3.0
 

@@ -42,6 +42,11 @@ public:
   Run(std::function<void(FixedHierarchyDriver const&)> const& after_step = {},
       PopulationStepCorrection* finest_correction = nullptr,
       std::function<void(FixedHierarchyDriver const&)> const& after_init = {});
+  // Local payload after interface initialization, indexed by parent level.
+  struct InterfaceStorage {
+    std::size_t fields, exchange_per_space, odd_links, odd_bytes;
+  };
+  InterfaceStorage InterfaceBytes(int parent) const;
   int LevelCount() const { return static_cast<int>(m_levels.size()); }
   LBM3D const& Level(int level) const { return *m_levels.at(level); }
   std::vector<amrex::BoxArray> const& CoveredRegions() const {

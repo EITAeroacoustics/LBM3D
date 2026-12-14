@@ -6,3 +6,6 @@ plane.axis = z
 plane.position = 16
 surface.density_file = surface.xdmf
 loads.interval_steps = 1
+
+# 如需查看各 MPI 进程的网格负载与存储明细，取消下一行的注释
+# log.resource_usage = 1

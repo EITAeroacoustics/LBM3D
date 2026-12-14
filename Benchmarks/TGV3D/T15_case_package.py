@@ -36,6 +36,8 @@ def main() -> None:
         preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
         preprocess_env.pop("LBM_GPU_MAP", None)
         preprocess_env["OMP_NUM_THREADS"] = "1"
+        # Header and option rejection should not preallocate most of GPU 0.
+        negative_solver = [str(args.solver.resolve()), "amrex.the_arena_init_size=0"]
         solver_env = os.environ.copy()
         solver_env["CUDA_VISIBLE_DEVICES"] = "0"
         with (args.run_root / "preprocess-reference.log").open("w") as log:
@@ -68,7 +70,7 @@ def main() -> None:
         missing_box_log = args.run_root / "missing_base_box.log"
         with missing_box_log.open("w") as log:
             missing_box = subprocess.run(
-                [str(args.solver), f"package.path={baseline_package}", "max_step=0"],
+                [*negative_solver, f"package.path={baseline_package}", "max_step=0"],
                 env=solver_env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -157,11 +159,10 @@ def main() -> None:
                 archive[key][0] = original + 1
             result = subprocess.run(
                 [
-                    str(args.solver),
+                    *negative_solver,
                     f"package.path={package}",
                     "max_step=0",
                     "physics.nu=0.06",
-                    "amrex.the_arena_init_size=0",
                 ],
                 env=solver_env,
                 stdout=subprocess.PIPE,
@@ -184,7 +185,7 @@ def main() -> None:
         with saved_rank_log.open("w") as log:
             saved_rank_result = subprocess.run(
                 [
-                    str(args.solver),
+                    *negative_solver,
                     f"package.path={package}",
                     "physics.nu=0.06",
                     "max_step=0",
@@ -217,7 +218,7 @@ def main() -> None:
         with (args.run_root / "missing_dimensionless_viscosity.log").open("w") as log:
             missing_viscosity = subprocess.run(
                 [
-                    str(args.solver),
+                    *negative_solver,
                     f"package.path={package}",
                     "max_step=0",
                 ],
@@ -241,7 +242,7 @@ def main() -> None:
         with (args.run_root / "invalid_units.log").open("w") as log:
             invalid_units = subprocess.run(
                 [
-                    str(args.solver),
+                    *negative_solver,
                     f"package.path={package}",
                     "physics.nu=0.000025",
                     "max_step=0",
@@ -318,12 +319,17 @@ def main() -> None:
             (
                 "invalid_inlet_velocity",
                 ("case.boundary_x=inlet_outlet", "case.ux=0.4"),
-                "Open-boundary reference velocity and density must be finite",
+                "Open boundaries require finite |velocity| < 0.3 and positive density.",
+            ),
+            (
+                "reversed_inherited_inlet",
+                ("case.boundary_x=inlet_outlet", "case.ux=-0.02"),
+                "boundary.x_min.velocity must point inward",
             ),
             (
                 "invalid_outlet_density",
                 ("case.boundary_x=inlet_outlet", "case.outlet_rho=-1"),
-                "Open-boundary reference velocity and density must be finite",
+                "Open boundaries require finite |velocity| < 0.3 and positive density.",
             ),
             (
                 "open_boundary_force",
@@ -352,12 +358,12 @@ def main() -> None:
                     stderr=subprocess.STDOUT,
                     check=False,
                 )
-            if (
-                rejected.returncode == 0
-                or rejected_package.exists()
-                or message not in log_path.read_text()
-            ):
+            if rejected.returncode == 0 or rejected_package.exists():
                 raise ValueError(f"Preprocessing accepted {name}: {log_path}")
+            if message not in log_path.read_text():
+                raise ValueError(
+                    f"Unexpected rejection of {name}, expected {message!r} in {log_path}"
+                )
             report["negative_cases"][name] = "passed"
         for record in ("Header", "Complete"):
             path = package / record
@@ -367,11 +373,10 @@ def main() -> None:
                 path.write_bytes(original + b"EXTRA\n")
                 result = subprocess.run(
                     [
-                        str(args.solver.resolve()),
+                        *negative_solver,
                         f"package.path={package}",
                         "physics.nu=0.06",
                         "max_step=0",
-                        "amrex.the_arena_init_size=0",
                     ],
                     cwd=temporary,
                     env=solver_env,
@@ -394,7 +399,7 @@ def main() -> None:
         with (args.run_root / "incomplete_package.log").open("w") as log:
             incomplete_result = subprocess.run(
                 [
-                    str(args.solver),
+                    *negative_solver,
                     f"package.path={package}",
                     "physics.nu=0.06",
                     "max_step=0",

@@ -213,7 +213,7 @@ std::string Marker(std::string const& header, std::uint64_t index_digest) {
 void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
                          LoadedCasePackage const& package,
                          SolverParameters const& parameters,
-                         RunDiagnostics const& diagnostics) {
+                         DiagnosticsConfig const& diagnostics) {
   if (prefix.empty() || !mpi::IOProcessor())
     return;
   auto check = [&](int step) {
@@ -233,7 +233,7 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
   auto const stem = fs::absolute(prefix);
   auto const parent = fs::weakly_canonical(stem.parent_path());
   auto const name = stem.filename().string() + "_";
-  for (auto const& output : diagnostics.OutputPaths()) {
+  for (auto const& output : diagnostics.output_paths) {
     if (output.empty())
       continue;
     auto const file = fs::weakly_canonical(fs::absolute(output));
@@ -268,11 +268,11 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
     check(end);
 }
 } // namespace
-Checkpoint::Checkpoint(std::string const& directory,
-                       LoadedCasePackage const& package,
-                       SolverInput const& input_options,
-                       CheckpointConfig const& config,
-                       RunDiagnostics const& diagnostics)
+CheckpointPlan::CheckpointPlan(std::string const& directory,
+                               LoadedCasePackage const& package,
+                               SolverInput const& input_options,
+                               CheckpointConfig const& config,
+                               DiagnosticsConfig const& diagnostics)
     : m_prefix(config.prefix), m_restart(config.restart),
       m_interval(config.interval) {
   auto const& parameters = input_options.parameters;
@@ -298,7 +298,7 @@ Checkpoint::Checkpoint(std::string const& directory,
   if (m_restart.empty() && m_prefix.empty())
     return;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !diagnostics.Timing(),
+      !diagnostics.timing,
       "Disable pure-step timing for checkpoint or restart.");
   int levels = LevelCount(package);
   std::ostringstream out;
@@ -379,12 +379,18 @@ Checkpoint::Checkpoint(std::string const& directory,
       !parameters.stop_time || m_step * LevelGeometry(package, 0).CellSize(0) <=
                                    *parameters.stop_time,
       "stop_time precedes restart time.");
+  for (int level = 0; level < levels; ++level) {
+    auto const& boxes = LevelBoxes(package, level);
+    case_io::CheckStateArchive(Storage(), m_reader, LevelPath(m_restart, level),
+                               boxes.size(),
+                               std::uint64_t(boxes.numPts()) * d3q19::ndir);
+  }
   CheckPlannedOutputs(m_prefix, m_interval, m_step, package, parameters,
                       diagnostics);
   amrex::Print() << "LBM_RESTART path=" << m_restart << " step=" << m_step
                  << " driver=" << DriverName(m_reader) << '\n';
 }
-std::string Checkpoint::Summary() const {
+std::string CheckpointPlan::Summary() const {
   std::ostringstream out;
   if (Restarting())
     out << " restart=" << m_restart << " restart_step=" << m_step
@@ -395,7 +401,7 @@ std::string Checkpoint::Summary() const {
   return out.str();
 }
 
-void Checkpoint::Configure(CaseDefinition& definition, int level) const {
+void CheckpointPlan::Configure(CaseDefinition& definition, int level) const {
   if (m_restart.empty())
     return;
   definition.initial_condition =
@@ -408,12 +414,13 @@ void Checkpoint::Configure(CaseDefinition& definition, int level) const {
         });
       };
 }
-bool Checkpoint::Save(std::vector<LBM3D const*> const& levels,
-                      RunDiagnostics& diagnostics, bool final) {
-  if (m_prefix.empty())
+bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
+                            RunDiagnostics& diagnostics, bool final) {
+  if (m_plan.m_prefix.empty())
     return false;
   int step = levels.front()->Step();
-  if (step == m_last || (!final && (!m_interval || step % m_interval)))
+  if (step == m_last ||
+      (!final && (!m_plan.m_interval || step % m_plan.m_interval)))
     return false;
   BL_PROFILE("LBM.CheckpointWrite");
   double start = amrex::second();
@@ -421,7 +428,7 @@ bool Checkpoint::Save(std::vector<LBM3D const*> const& levels,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         CheckPhysicalState(*level).Valid(),
         "Refusing to checkpoint invalid AA populations.");
-  auto path = m_prefix + "_" + std::to_string(step);
+  auto path = m_plan.m_prefix + "_" + std::to_string(step);
   int failed = 0;
   if (mpi::IOProcessor()) {
     std::error_code error;
@@ -442,7 +449,7 @@ bool Checkpoint::Save(std::vector<LBM3D const*> const& levels,
     auto const& state = levels[i]->DistributionState();
     bytes += state.boxArray().numPts() * d3q19::ndir * sizeof(Population);
     identities[i] = case_io::WriteStateArchive(
-        Storage(), m_writer, LevelPath(path, i), state,
+        Storage(), m_plan.m_writer, LevelPath(path, i), state,
         Sizes(state, levels[i]->DomainGeometry(), levels[i]->Step()),
         [&](int id) {
           auto box = state.boxArray()[id];
@@ -466,7 +473,8 @@ bool Checkpoint::Save(std::vector<LBM3D const*> const& levels,
   mpi::ReduceLongSum(extra_bytes);
   bytes += extra_bytes;
   if (mpi::IOProcessor()) {
-    auto header = Header(m_metadata, step, levels.size(), m_writer, identities);
+    auto header = Header(m_plan.m_metadata, step, levels.size(),
+                         m_plan.m_writer, identities);
     auto publish = [&](std::string const& name, std::string const& value) {
       std::ofstream out(path + "/" + name + ".tmp");
       out << value;
@@ -485,7 +493,7 @@ bool Checkpoint::Save(std::vector<LBM3D const*> const& levels,
                                    "Failed to publish checkpoint " + path);
   m_last = step;
   amrex::Print() << "LBM_CHECKPOINT path=" << path << " step=" << step
-                 << " format=hdf5 driver=" << DriverName(m_writer)
+                 << " format=hdf5 driver=" << DriverName(m_plan.m_writer)
                  << " bytes=" << bytes << " seconds=" << amrex::second() - start
                  << '\n';
   return true;

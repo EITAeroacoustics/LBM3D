@@ -284,7 +284,7 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
     Gpu::streamSynchronizeAll();
   }
   if (auto* stats = profile::current) {
-    profile::EndHalo();
+    profile::CollectStreamTimers();
     ++stats->halo_calls;
     stats->reverse_calls += reverse;
     stats->send_messages += m_sends.size();

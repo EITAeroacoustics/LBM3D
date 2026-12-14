@@ -63,6 +63,10 @@ public:
 
   // Raw AA storage for reductions; its components are not always physical f_q.
   DistributionFab const& DistributionState() const;
+  struct LocalStorage {
+    std::size_t populations, halo_per_space, sponge;
+  };
+  LocalStorage StorageBytes() const;
   // The level geometry is read-only to callers.
   amrex::Geometry const& DomainGeometry() const { return m_geometry; }
   // Valid after InitData() until the next AdvanceOneStep(); reacquire each

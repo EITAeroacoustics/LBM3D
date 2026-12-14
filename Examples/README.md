@@ -40,7 +40,7 @@ mpiexec -n 1 lbm3d --check-config run.inputs
 mpiexec -n 1 lbm3d --config run.inputs
 ```
 
-两次检查都应看到 `CONFIG_OK` 和零退出码。前处理检查会构造网格，不写案例包。求解检查需要可用的 GPU 和已完成的案例包，会读取包头、检查探针点表和输出路径，不加载整场初态、不推进、不写探针。预检不能保证显存足够或数值稳定。
+两次检查都应看到 `CONFIG_OK` 和零退出码。前处理检查会构造网格，不写案例包。求解检查需要可用的 GPU 和已完成的案例包，会读取包头、检查探针点表和输出路径，续算时还会逐层打开断点检查元数据。预检不加载整场初态、不推进、不写探针。预检不能保证显存足够或数值稳定。
 
 | 文件 | 何时编辑 | 修改后执行 |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ mpiexec -n 1 lbm3d --config restart.inputs
 
 单层均匀流如需独立面值，请参考 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。把 `boundary.x/y/z` 分成六个 `.type`，移除公共 `boundary.reference_density`，为每个入口单独填写速度、每个出口单独填写密度，为远场填写两者。可以仅将 `x_min` 设为远场并保留 `x_max` 密度出口。
 
-本版统一要求 V21 算例包清单。使用配套的前处理器重新生成旧包，再执行求解预检。复制和归档时保留整个包，含 `Manifest`、`Header`、`Complete` 及所有子目录。逐面状态和固定 EB2 的 Header 布局仍分别为 V19 和 V20。固定 STL 的[非轴向入口示例](InputNames.md#共用参考状态与固定几何)支持独立给定初始场和来流。
+含 EB2 的固定几何包升级到 V22 清单，额外校验 `EbWork`。旧 EB2 包请重新前处理。非 EB2 的 V21 包仍可使用。无清单的旧包均须重新生成。复制和归档时保留整个包，含 `Manifest`、`Header`、`Complete` 及所有子目录。逐面状态和固定 EB2 的 Header 布局仍分别为 V19 和 V20。固定 STL 的[非轴向入口示例](InputNames.md#共用参考状态与固定几何)支持独立给定初始场和来流。
 
 ## 从旧版单组探针迁移
 

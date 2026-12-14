@@ -271,6 +271,10 @@ void ReflectedTargetRoutes::RouteDevice(
           target.size() == m_device_target_sources.size(),
       "Device mass buffers must match the AA routing plan.");
   if (auto* stats = profile::current) {
+    // Fixed routes: count nonempty peers once per profiling window.
+    if (stats->route_calls++ == 0)
+      for (auto count : m_send_counts)
+        stats->route_send_peers += count > 0;
     stats->routes += source.size();
     stats->route_send_bytes += m_send_masses.size() * sizeof(double);
     stats->route_recv_bytes += m_receive_masses.size() * sizeof(double);

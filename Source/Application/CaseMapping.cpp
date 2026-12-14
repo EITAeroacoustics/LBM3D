@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
+#include <iomanip>
 #include <stdexcept>
 #include <sstream>
 #include <string>
@@ -271,6 +273,8 @@ CaseMapper::SelectLevel(std::string const& directory,
         used += cells * bytes_per_cell;
         valid[mapping[b]] += boxes[b].numPts();
       }
+      if (options.report_resources)
+        m_rank_updates.resize(mpi::NProcs(), 0);
       // Each initial macro field is released before the next level is read.
       for (int rank = 0; exceeded < 0 && rank < mpi::NProcs(); ++rank) {
         auto bytes =
@@ -280,12 +284,37 @@ CaseMapper::SelectLevel(std::string const& directory,
           m_peak_macro_rank = rank;
           m_peak_macro_level = level;
         }
-        if (options.report_resources)
+        if (options.report_resources) {
+          // The fixed hierarchy advances covered parent cells too.
+          m_rank_updates[rank] +=
+              std::ldexp(static_cast<long double>(valid[rank]), level);
           amrex::Print() << "LBM_LAYOUT level=" << level << " rank=" << rank
                          << " valid_cells=" << valid[rank]
                          << " substeps=" << (amrex::Long{1} << level)
                          << " cumulative_aa_bytes=" << m_rank_bytes[rank]
-                         << '\n';
+                         << " cumulative_cell_updates=" << std::setprecision(20)
+                         << m_rank_updates[rank] << '\n';
+        }
+      }
+      if (options.report_resources && exceeded < 0 &&
+          level + 1 == LevelCount(package)) {
+        auto const peak =
+            std::max_element(m_rank_updates.begin(), m_rank_updates.end());
+        auto const total =
+            std::accumulate(m_rank_updates.begin(), m_rank_updates.end(), 0.0L);
+        amrex::Print() << "LBM_LOAD peak_rank="
+                       << std::distance(m_rank_updates.begin(), peak)
+                       << " idle_ranks="
+                       << std::count(m_rank_updates.begin(),
+                                     m_rank_updates.end(), 0.0L)
+                       << " cell_updates_max_over_mean="
+                       << *peak * mpi::NProcs() / total << " aa_max_over_mean="
+                       << static_cast<long double>(*std::max_element(
+                              m_rank_bytes.begin(), m_rank_bytes.end())) *
+                              mpi::NProcs() /
+                              std::accumulate(m_rank_bytes.begin(),
+                                              m_rank_bytes.end(), 0.0L)
+                       << '\n';
       }
     }
     if (options.population_budget_mib)

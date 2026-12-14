@@ -170,6 +170,13 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
 
 LBM3D::~LBM3D() = default;
 
+LBM3D::LocalStorage LBM3D::StorageBytes() const {
+  AMREX_ALWAYS_ASSERT(m_initialized && m_halo_exchange);
+  return {LocalFabBytes(m_distribution),
+          m_halo_exchange->BufferBytesPerMemorySpace(),
+          m_sponge_strength ? LocalFabBytes(*m_sponge_strength) : 0};
+}
+
 DistributionFab const& LBM3D::DistributionState() const {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before reading its state.");

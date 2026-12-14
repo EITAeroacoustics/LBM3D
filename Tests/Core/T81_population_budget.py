@@ -10,6 +10,53 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def check_accounting(log, ranks, levels, executing, sponge=False):
+    def records(marker):
+        return [
+            dict(item.split("=", 1) for item in line.split()[1:])
+            for line in log.splitlines()
+            if line.startswith(marker + " ")
+        ]
+
+    layouts = records("LBM_LAYOUT")
+    payloads = [row for row in records("LBM_STORAGE") if "rank" in row]
+    loads = records("LBM_LOAD")
+    assert len(loads) == 1 and len(layouts) == levels * ranks, log
+    updates = [0] * ranks
+    peak = [0] * ranks
+    for row in sorted(layouts, key=lambda item: int(item["level"])):
+        rank, level = int(row["rank"]), int(row["level"])
+        updates[rank] += int(row["valid_cells"]) * 2**level
+        assert int(row["cumulative_cell_updates"]) == updates[rank], row
+        peak[rank] = int(row["cumulative_aa_bytes"])
+    for key, values in (("cell_updates", updates), ("aa", peak)):
+        ratio = float(loads[0][key + "_max_over_mean"])
+        assert abs(ratio - max(values) * ranks / sum(values)) < 1e-6, log
+    assert int(loads[0]["idle_ranks"]) == updates.count(0), log
+    assert len(payloads) == (levels * ranks if executing else 0), log
+    if not executing:
+        return
+    for rank in range(ranks):
+        rows = [row for row in payloads if int(row["rank"]) == rank]
+        assert sorted(int(row["level"]) for row in rows) == list(range(levels)), log
+        assert sum(int(row["aa_bytes"]) for row in rows) == peak[rank], rows
+        for row in rows:
+            assert row["halo_device_bytes"] == row["halo_pinned_bytes"]
+            assert (
+                row["interface_device_buffer_bytes"]
+                == row["interface_pinned_buffer_bytes"]
+            )
+            if int(row["level"]) == levels - 1:
+                assert (
+                    int(row["interface_field_bytes"]) == int(row["odd_link_bytes"]) == 0
+                )
+            if int(row["level"]) > 0:
+                assert int(row["sponge_bytes"]) == 0
+    assert any(int(row["interface_field_bytes"]) for row in payloads) == (levels > 1)
+    assert any(int(row["sponge_bytes"]) for row in payloads) == sponge
+    assert any(int(row["odd_links"]) for row in payloads) == sponge
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
@@ -55,6 +102,7 @@ def main():
                 result = run(folder, ranks, flag)
                 log = result.stdout
                 if allowed:
+                    check_accounting(log, ranks, rejected_level + 1, flag == "--config")
                     assert f"initial_macro_host_bytes={macro_bytes} " in log, log
                     for rank in range(ranks):
                         assert (
@@ -119,6 +167,7 @@ def main():
             storage = [
                 line for line in log.splitlines() if line.startswith("# storage ")
             ]
+            check_accounting(log, ranks, levels, flag == "--config", sponge=True)
             assert len(layouts) == levels * ranks and len(storage) == 1, log
             if flag == "--check-config":
                 assert "CONFIG_OK solve" in log and "LBM_RUN_REFINED" not in log, log
