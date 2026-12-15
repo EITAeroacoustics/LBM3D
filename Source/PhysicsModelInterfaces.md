@@ -75,6 +75,8 @@ PhysicsPlan MakePhysicsPlan(ModelOptions const& selected);
 
 ### 3.3 输入及续算兼容
 
+下表仅适用于现有固定域。拟议的具名装配先对整套配置校验模型选择，再逐区核对实际支撑。无固体区域不能套用单个固定 STL 包的曲面校验。单层转子另按[分项验证要求](LESAndSlidingInterface.md#分开验证静态多体与旋转域的-eb2-接入)评审。
+
 | 用户选择 | 执行选择 | 必须保留的行为 |
 |---|---|---|
 | 缺省或 `laminar + resolved` | 分子松弛，无壁面反馈 | 模型标识为空。保留案例包已要求的 EB2 采样和保护 |
