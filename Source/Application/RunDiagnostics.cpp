@@ -46,12 +46,61 @@ HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
   return levels;
 }
 
+// One observer handles all probe groups so their gathers remain batched.
+// The checkpoint writer still owns publication of the V1 index.
+class ProbeObserver final : public StepObserver {
+public:
+  ProbeObserver(DiagnosticsConfig const& config, DiagnosticInputs& inputs,
+                bool protect_files, std::string& segments)
+      : m_groups(config.probe_groups), m_plans(std::move(inputs.probes)),
+        m_protect_files(protect_files), m_segments(segments) {}
+
+  void Initialize(Levels const& levels) override {
+    AMREX_ALWAYS_ASSERT(m_groups.size() == m_plans.size());
+    for (std::size_t i = 0; i < m_groups.size(); ++i) {
+      auto const& group = m_groups[i];
+      m_series.push_back(std::make_unique<ProbeSeries>(
+          levels, std::move(m_plans[i]), group.output, group.interval_steps,
+          group.fields, group.legacy_output, m_protect_files));
+    }
+    m_plans.clear();
+  }
+
+  void AfterStep(Levels const& levels) override {
+    ProbeSeries::RecordCoarseStep(m_series, levels.front()->Step());
+  }
+
+  void BeforeCheckpoint(Levels const&) override {
+    std::ostringstream index;
+    index
+        << "LBM3D_PROBES_V1 group interval_steps last_step bytes output_file\n";
+    for (std::size_t i = 0; i < m_series.size(); ++i)
+      m_series[i]->FlushCheckpoint(index, m_groups[i].name);
+    m_segments = index.str();
+  }
+
+  void Finish(Levels const&) override {
+    for (auto& group : m_series)
+      group->Finish();
+  }
+
+private:
+  std::vector<DiagnosticsConfig::ProbeGroupRequest> const& m_groups;
+  std::vector<sample_point_detail::DistributedPoints> m_plans;
+  bool m_protect_files;
+  std::string& m_segments;
+  std::vector<std::unique_ptr<ProbeSeries>> m_series;
+};
+
 } // namespace
 
 RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
-                               DiagnosticInputs& inputs)
+                               DiagnosticInputs& inputs, bool protect_files)
     : m_config(config), m_mask(inputs.mask),
-      m_probe_plans(std::move(inputs.probes)) {
+      m_observers(std::move(inputs.observers)) {
+  if (config.HasProbes())
+    m_observers.push_back(std::make_unique<ProbeObserver>(
+        config, inputs, protect_files, m_probe_segments));
 #if LBM_ENABLE_TEST_HOOKS
   if (m_config.timing)
     profile::ReportDevice();
@@ -68,19 +117,24 @@ void DiagnosticInputs::Prepare(
         group.input, group.name, levels, mask));
 }
 
-void RunDiagnostics::ConfigureProbeSeries(std::vector<LBM3D const*> levels,
-                                          bool protect_probe_files) {
-  if (m_config.probe_groups.empty())
+void RunDiagnostics::InitializeObservers(StepObserver::Levels const& levels) {
+  if (m_observers.empty())
     return;
-  AMREX_ALWAYS_ASSERT(m_probe_plans.size() == m_config.probe_groups.size());
-  // Every point was checked before allocating the solver or claiming files.
-  auto plans = std::move(m_probe_plans);
-  for (std::size_t i = 0; i < plans.size(); ++i) {
-    auto const& group = m_config.probe_groups[i];
-    m_probe_series.push_back(std::make_unique<ProbeSeries>(
-        levels, std::move(plans[i]), group.output, group.interval_steps,
-        group.fields, group.legacy_output, protect_probe_files));
-  }
+  AMREX_ALWAYS_ASSERT(!levels.empty() && m_levels.empty());
+  m_levels = levels;
+  for (auto& observer : m_observers)
+    observer->Initialize(m_levels);
+}
+
+void RunDiagnostics::ObserveStep() {
+  for (auto& observer : m_observers)
+    observer->AfterStep(m_levels);
+}
+
+void RunDiagnostics::FinishObservers() {
+  for (auto& observer : m_observers)
+    observer->Finish(m_levels);
+  m_observers.clear();
 }
 
 void RunDiagnostics::EnsureCompositeSampler(
@@ -136,7 +190,7 @@ void RunDiagnostics::RequireCompletedTiming(int step) const {
 
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
   RecordTiming(solver.Step(), 1);
-  ProbeSeries::RecordCoarseStep(m_probe_series, solver.Step());
+  ObserveStep();
   if (m_config.metrics_interval > 0 &&
       (solver.Step() == 1 || solver.Step() % m_config.metrics_interval == 0)) {
     PrintStateMetrics(solver);
@@ -148,7 +202,7 @@ std::optional<double>
 RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
   int const step = hierarchy.Level(0).Step();
   RecordTiming(step, hierarchy.LevelCount());
-  ProbeSeries::RecordCoarseStep(m_probe_series, step);
+  ObserveStep();
   if (m_config.metrics_interval > 0 &&
       (step == 1 || step % m_config.metrics_interval == 0)) {
     EnsureCompositeSampler(hierarchy);
@@ -178,14 +232,10 @@ int RunDiagnostics::WriteFrame(std::vector<LBM3D const*> const& levels,
   return m_first_frame;
 }
 
-std::string RunDiagnostics::FlushProbesForCheckpoint() {
-  if (m_probe_series.empty())
-    return {};
-  std::ostringstream index;
-  index << "LBM3D_PROBES_V1 group interval_steps last_step bytes output_file\n";
-  for (std::size_t i = 0; i < m_probe_series.size(); ++i)
-    m_probe_series[i]->FlushCheckpoint(index, m_config.probe_groups[i].name);
-  return index.str();
+std::string RunDiagnostics::PrepareCheckpoint() {
+  for (auto& observer : m_observers)
+    observer->BeforeCheckpoint(m_levels);
+  return std::move(m_probe_segments);
 }
 
 void RunDiagnostics::PublishFrames() const {
@@ -228,10 +278,7 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
     StreamStateToFifo(solver);
   }
 #endif
-  for (auto& group : m_probe_series) {
-    group->Finish();
-  }
-  m_probe_series.clear();
+  FinishObservers();
 }
 
 double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
@@ -262,10 +309,7 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
     WriteSamplePoints(levels, m_config.sample_points_input,
                       m_config.sample_points_output, m_mask);
   }
-  for (auto& group : m_probe_series) {
-    group->Finish();
-  }
-  m_probe_series.clear();
+  FinishObservers();
   return m_last_composite_mass;
 }
 

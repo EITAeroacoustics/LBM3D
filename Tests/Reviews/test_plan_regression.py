@@ -50,7 +50,7 @@ class SelectionTest(unittest.TestCase):
         writer = "Source/Application/StagedTextFile.H"
         narrow = regression.plan([probe])
         self.assertEqual(set(narrow["jobs"]), {"17", "22", "82", "user"})
-        self.assertEqual(set(narrow["additional"]), {"probe-fault"})
+        self.assertEqual(set(narrow["additional"]), {"probe-fault", "T84"})
         self.assertEqual(narrow["arguments"]["17"], ["--only", "probes"])
         self.assertEqual(narrow["arguments"]["82"], ["--only", "restart"])
         self.assertEqual(
@@ -64,7 +64,7 @@ class SelectionTest(unittest.TestCase):
         )
         self.assertEqual(combined["jobs"]["22"], [probe, writer])
         self.assertEqual(len(combined["jobs"]["78write"]), 2)
-        self.assertEqual(set(combined["additional"]), {"probe-fault", "pv"})
+        self.assertEqual(set(combined["additional"]), {"probe-fault", "pv", "T84"})
         self.assertIn("fields", combined["arguments"]["user"])
         self.assertIn("plane", combined["arguments"]["17"])
 
@@ -115,6 +115,21 @@ class SelectionTest(unittest.TestCase):
         single = regression.plan(["Source/Solver/Driver.cpp"], core_only=True)
         self.assertEqual(single["arguments"]["75"], ["--only", "single", "--core-only"])
         self.assertIn("channel", regression.plan([], full=True)["jobs"])
+
+    def test_observer_and_external_consumer(self):
+        for path in (
+            "Source/Application/StepObserver.H",
+            "Source/Application/RunPlan.cpp",
+            "Source/Application/RunDiagnostics.cpp",
+            "Tests/Core/T84_step_observer.py",
+            "Tests/PackageConsumer/VelocityObserver.cpp",
+        ):
+            with self.subTest(path=path):
+                selected = regression.plan([path], core_only=True)
+                self.assertIn("T84", selected["additional"])
+                self.assertNotIn("T16", selected["additional"])
+        public = regression.plan(["Source/Application/StepObserver.H"])
+        self.assertTrue({"consumer", "10", "22"} <= public["jobs"].keys())
 
     def test_template_consumers(self):
         for file in (regression.ROOT / "Examples").rglob("*"):

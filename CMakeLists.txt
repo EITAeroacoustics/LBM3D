@@ -211,8 +211,11 @@ if (LBM_ENABLE_TEST_HOOKS)
     foreach(target lbm3d_solver lbm3d_hierarchy lbm3d_ibm)
         target_compile_definitions(${target} PRIVATE LBM_ENABLE_TEST_HOOKS=1)
     endforeach()
-    target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp)
+    target_compile_definitions(lbm3d_input PRIVATE LBM_ENABLE_TEST_HOOKS=1)
+    target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp
+        Tests/PackageConsumer/VelocityObserver.cpp)
     target_include_directories(lbm3d PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Tests/PackageConsumer
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
 setup_target_for_cuda_compilation(lbm3d)
@@ -246,6 +249,7 @@ install(FILES
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/SpongeForceMask.H
     Source/LBM3D/PopulationStepCorrection.H
+    Source/Application/StepObserver.H
     Source/LBM3D/EquilibriumSponge.H
     Source/LBM3D/CaseDefinition.H
     Source/IBM/CompositeFluidVolumeCorrection.H

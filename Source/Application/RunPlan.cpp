@@ -5,6 +5,9 @@
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
 #include "SurfelRunAdapter.H"
+#if LBM_ENABLE_TEST_HOOKS
+#include <VelocityObserver.H>
+#endif
 
 #include <CasePackage.H>
 #include <Driver.H>
@@ -252,7 +255,8 @@ struct RunSession {
   RunSession(SolverConfig const& config, CheckpointPlan const& restart,
              DiagnosticInputs& inputs,
              std::unique_ptr<SurfelRunAdapter> adapter)
-      : resources(config.resources), diagnostics(config.diagnostics, inputs),
+      : resources(config.resources),
+        diagnostics(config.diagnostics, inputs, config.user_mode),
         checkpoint(restart), writer(restart), surface(std::move(adapter)) {}
 
   // Read only rank-local descriptors. These payloads are part of the arena
@@ -316,8 +320,7 @@ struct RunSession {
 
   input::RunResult Execute(RunPlan& plan, std::string const& directory,
                            LoadedCasePackage const& package,
-                           SolverParameters const& parameters,
-                           bool protect_files) {
+                           SolverParameters const& parameters) {
     auto& geometries = plan.geometries;
     auto& layouts = plan.layouts;
     auto const init_start = resources.Start();
@@ -330,7 +333,7 @@ struct RunSession {
       checkpoint.Configure(definitions.back(), i);
     }
     auto initialize = [&](auto const&) {
-      diagnostics.ConfigureProbeSeries(levels, protect_files);
+      diagnostics.InitializeObservers(levels);
       ReportStorage();
       if (surface) {
         auto const start = resources.Start();
@@ -420,6 +423,25 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
       config.resources.Report("surface_read", start);
   }
   inputs.Prepare(config.diagnostics, plan.grid);
+#if LBM_ENABLE_TEST_HOOKS
+  // The external consumer shares the real preflight and execution path.
+  // It reads one valid fluid cell, outside EB2 and pure-step timing runs.
+  amrex::ParmParse test_input("test");
+  if (test_input.contains("observer_cell")) {
+    amrex::Vector<int> coord;
+    test_input.getarr("observer_cell", coord);
+    if (coord.size() != 4 || coord[0] < 0 || coord[0] >= LevelCount(package) ||
+        package.has_surfels || config.diagnostics.timing)
+      throw std::runtime_error("test.observer_cell requires level i j k on a "
+                               "non-EB2 case without timing.");
+    amrex::IntVect const cell(coord[1], coord[2], coord[3]);
+    if (!LevelBoxes(package, coord[0]).contains(cell))
+      throw std::runtime_error(
+          "test.observer_cell is outside the requested level.");
+    inputs.observers.push_back(
+        std::make_unique<test::VelocityObserver>(coord[0], cell));
+  }
+#endif
   if (!plan.summary.empty())
     session.Report(plan.summary);
   if (config.check_only) {
@@ -427,7 +449,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
     return;
   }
   RunSession run(config, plan.checkpoint, inputs, std::move(surface));
-  session.Finish(run.Execute(plan, directory, package,
-                             config.physics.parameters, config.user_mode));
+  session.Finish(
+      run.Execute(plan, directory, package, config.physics.parameters));
 }
 } // namespace lbm3d

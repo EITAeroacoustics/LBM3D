@@ -1,7 +1,8 @@
-"""Check Source module dependencies and installed public-header closure."""
+"""Check Source imports, production target links and installed header closure."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import re
 from pathlib import Path
 
@@ -30,6 +31,100 @@ ALLOWED_IMPORTS = {
         "Case",
     },
 }
+
+# The two drivers share a Source directory but belong to separate libraries.
+# Check project-local edges explicitly, including PRIVATE links of static libs.
+ALLOWED_LINKS = {
+    "lbm3d_input": set(),
+    "lbm3d_caseio": set(),
+    "lbm3d_caseio_writer": {"lbm3d_caseio"},
+    "lbm3d_solver": set(),
+    "lbm3d_hierarchy": {"lbm3d_solver"},
+    "lbm3d_ibm": {"lbm3d_solver"},
+    "lbm3d": {
+        "lbm3d_input",
+        "lbm3d_caseio",
+        "lbm3d_solver",
+        "lbm3d_hierarchy",
+        "lbm3d_ibm",
+    },
+    "lbm3d_preprocess": {
+        "lbm3d_input",
+        "lbm3d_caseio",
+        "lbm3d_caseio_writer",
+        "lbm3d_tgv3d_case",
+        "lbm3d_square_duct_case",
+        "lbm3d_sphere3d_case",
+    },
+}
+
+# Inspect literal declarations in both backend branches without running CMake.
+# Keep quotes and bracket arguments intact so their contents cannot start a
+# command. Project target names can also occur inside a generator expression.
+CMAKE_TOKEN = re.compile(
+    r'#?\[(?P<equals>=*)\[.*?\](?P=equals)\]|#[^\n]*|"(?:[^"\\]|\\.)*"|[()]|[^\s#"()]+',
+    re.DOTALL,
+)
+LINK_NAME = re.compile(r"(?:^|[\s:;,])([\w.+-]+(?:::[\w.+-]+)*)(?=$|[\s>;,])")
+
+
+def cmake_target_commands(path: Path) -> Iterator[tuple[str, list[str]]]:
+    depth = 0
+    command = ""
+    args = []
+    for match in CMAKE_TOKEN.finditer(path.read_text(encoding="utf-8")):
+        token = match.group()
+        if token.startswith("#"):
+            continue
+        if token == "(":
+            depth += 1
+        elif token == ")":
+            depth -= 1
+            if depth == 0:
+                if command in {
+                    "add_library",
+                    "add_executable",
+                    "target_link_libraries",
+                }:
+                    yield command, args
+                args = []
+        elif depth == 0:
+            command = token.lower()
+        else:
+            args.append(token.strip('"'))
+
+
+def check_target_links(root: Path) -> list[str]:
+    paths = [root / "CMakeLists.txt", *sorted((root / "cmake").rglob("*.cmake"))]
+    aliases = {}
+    targets = set(ALLOWED_LINKS)
+    links = []
+    for path in paths:
+        for command, args in cmake_target_commands(path):
+            if not args:
+                continue
+            owner, *items = args
+            if command == "target_link_libraries":
+                if owner in ALLOWED_LINKS:
+                    links.append((path, owner, items))
+            elif len(items) == 2 and items[0] == "ALIAS":
+                aliases[owner] = items[1]
+            elif "IMPORTED" not in items:
+                targets.add(owner)
+
+    findings = []
+    for path, owner, items in links:
+        for name in LINK_NAME.findall(" ".join(items)):
+            target = aliases.get(name, name)
+            if target.startswith("LBM3D::"):
+                target = "lbm3d_" + target.removeprefix("LBM3D::")
+            if target not in targets and not target.startswith("lbm3d_"):
+                continue
+            if target not in ALLOWED_LINKS[owner]:
+                findings.append(
+                    f"{path.relative_to(root)}: {owner} links forbidden target {target}"
+                )
+    return findings
 
 
 def source_headers(root: Path) -> tuple[dict[str, Path], list[str]]:
@@ -153,6 +248,7 @@ def check_installed_headers(root: Path, headers: dict[str, Path]) -> list[str]:
 def check_repository(root: Path) -> list[str]:
     headers, findings = source_headers(root)
     findings.extend(check_imports(root, headers))
+    findings.extend(check_target_links(root))
     findings.extend(check_installed_headers(root, headers))
     return findings
 
@@ -163,7 +259,9 @@ def main() -> int:
         for finding in findings:
             print(f"module boundary: {finding}")
         return 1
-    print("Source module imports and installed header closure: passed")
+    print(
+        "Source module imports, production links and installed header closure: passed"
+    )
     return 0
 
 

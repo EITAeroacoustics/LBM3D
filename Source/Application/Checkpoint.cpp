@@ -440,7 +440,7 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
       "Cannot create checkpoint (existing directories are protected): " + path);
   // Commit the diagnostic prefix before publishing the restart marker.
   // No extra communication when no groups are enabled.
-  auto const probes = diagnostics.FlushProbesForCheckpoint();
+  auto const probes = diagnostics.PrepareCheckpoint();
   std::uint64_t bytes = 0;
   amrex::Long extra_bytes = 0;
   std::vector<std::uint64_t> identities(levels.size());

@@ -46,6 +46,7 @@ EXTRA = {
     "T16": "强弱扩展，128 效率仅参考，256 和 512 用于验收",
     "T76": "D96 实际分区、负载和通信",
     "T77": "跨分区断点 I/O、驱动与故障传播",
+    "T84": "只读观察者的独立采样、预检、关闭与跨分区恢复",
     "pv": "用 ParaView 实读本次所选的科学场或表面输出",
     "install": "从解包目录复跑受影响的模板和验证入口",
     "trace": "退出链取证及完整场后非零退出负例，不纳入计时",
@@ -72,7 +73,7 @@ NEEDS = {
 
 # A suffix narrows a job to the script's repeatable --only targets. A bare
 # job requests all targets and takes precedence over any narrower request.
-PROBE = "17@probes 22 82@restart user@probes,probe-fault,continuation probe-fault"
+PROBE = "17@probes 22 82@restart user@probes,probe-fault,continuation probe-fault T84"
 FIELDS = "78 79 80"
 RESTART = "75 82@paths,restart fault T77"
 TEMPLATES = {
@@ -97,20 +98,21 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 SOURCE = {
     "Application": {
         "ProbeSeries": PROBE,
+        "StepObserver": f"consumer 10 {PROBE}",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         "StagedTextFile": f"{PROBE} 14 17@plane user@fields {FIELDS}",
         "SamplePlane": "14 17@plane user@fields 78",
         "ScientificFile ScientificOutput NativePlane OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80",
-        "Checkpoint": RESTART + " user@restart wallrestart",
+        "Checkpoint": RESTART + " user@restart wallrestart T84",
         "CaseMapping": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"{REFLECTION} 67 78 82@restart wallrestart",
-        "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed",
-        "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75",
+        "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
+        "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
         "StateMetrics StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel wallrestart installed",
-        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed",
+        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84",
     },
     "Solver": {
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control",
@@ -121,7 +123,7 @@ SOURCE = {
         "SolverParameters": CORE + " 10 smaginput",
     },
     "Input": {
-        "InputSession UserInput": "user regions 23 81 82 83 smaginput installed",
+        "InputSession UserInput": "user regions 23 81 82 83 smaginput installed T84",
         "ResourceLog": "81 74 T76",
     },
     "LBM3D": {
@@ -205,6 +207,9 @@ SCRIPTS = {
     "Tests/Core/ArchiveDigest.H": "72 install",
     "Tests/Core/checkpoint_rss.cpp": "T77",
     "Tests/Core/installed_cases.py": "installed",
+    "Tests/PackageConsumer/VelocityObserver.H": "consumer T84",
+    "Tests/PackageConsumer/VelocityObserver.cpp": "consumer T84",
+    "Tests/PackageConsumer/observer.cpp": "consumer",
     "Tests/Core/T19_mixed_boundary_package.py": "19 23",
     "Tests/Core/installed_delivery.sh": "installed install",
     "Tests/Core/verify_state_contract.py": "install",
@@ -360,7 +365,15 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             reasons[job].append(reason)
 
     if full:
-        for job in JOBS + ["T16", "T76", "T77", "install", "build", "probe-fault"]:
+        for job in JOBS + [
+            "T16",
+            "T76",
+            "T77",
+            "T84",
+            "install",
+            "build",
+            "probe-fault",
+        ]:
             add(job, "完整清单")
     for path in sorted(set(paths)):
         selected = affected(path)

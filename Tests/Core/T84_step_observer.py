@@ -1,0 +1,202 @@
+"""Compare the installed read-only observer with production point probes."""
+
+import argparse
+import csv
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+RANK_WRAPPER = Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D/rank_gpu.py"
+TGV = """case.type = tgv
+package.directory = package
+domain.lower_corner = 0 0 0
+domain.upper_corner = 16 16 16
+grid.cell_counts = 16 16 16
+grid.max_block_size_cells = 8
+grid.blocking_factors = 8 8 8
+boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
+initial.velocity_amplitude = 0.02
+"""
+PATCH = """refinement.mode = regions
+refinement.center.level = 1
+refinement.center.lower_corner = 4 4 4
+refinement.center.upper_corner = 12 12 12
+"""
+BASE = """package.directory = package
+fluid.kinematic_viscosity = 0.06
+turbulence.model = laminar
+wall.model = resolved
+run.max_steps = 10
+"""
+PROBES = """probe.groups = point
+probe.point.points_file = point.csv
+probe.point.fields = velocity_x velocity_y velocity_z
+probe.point.interval_steps = 1
+probe.point.output_file = """
+SAVE = """checkpoint.prefix = state
+checkpoint.interval = 5
+checkpoint.hdf5_driver = mpio
+"""
+SAMPLE = re.compile(
+    r"OBSERVER_VELOCITY step=(\d+) level=(\d+) level_step=(\d+) ux=(\S+) uy=(\S+) uz=(\S+)"
+)
+
+
+def observations(log, level, start=0, checkpoints=(), stop=10):
+    events = [line for line in log.splitlines() if line.startswith("OBSERVER_")]
+    values = []
+    for step in range(start, stop + 1):
+        match = SAMPLE.fullmatch(events.pop(0))
+        assert match and tuple(map(int, match.groups()[:3])) == (
+            step,
+            level,
+            step << level,
+        ), log
+        velocity = tuple(map(float, match.groups()[3:]))
+        assert all(map(math.isfinite, velocity)), velocity
+        values.append(velocity)
+        if step in checkpoints:
+            assert events.pop(0) == f"OBSERVER_CHECKPOINT step={step}", log
+    assert events == [f"OBSERVER_FINISH step={stop}"], events
+    return values
+
+
+def check(args, work, level, cell):
+    env = dict(os.environ, OMP_NUM_THREADS="1", LBM_GPU_MAP="0,1,2,3")
+    env.pop("DISPLAY", None)
+    env.pop("CUDA_VISIBLE_DEVICES", None)
+
+    def launch(label, binary, inputs, ranks=1, *, preflight=False, reject=None):
+        (work / "case.inputs").write_text(inputs)
+        before = set(work.iterdir())
+        cmd = [binary, "--check-config" if preflight else "--config", "case.inputs"]
+        if binary != args.preprocess:
+            cmd = [
+                "mpirun",
+                "--bind-to",
+                "none",
+                "-np",
+                str(ranks),
+                sys.executable,
+                RANK_WRAPPER,
+                *cmd,
+            ]
+        result = subprocess.run(
+            cmd,
+            cwd=work,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=120,
+        )
+        log = result.stdout
+        (args.output / f"L{level}-{label}.log").write_text(log)
+        if reject:
+            assert result.returncode and "test.observer_cell" in log, log
+            assert reject in log, log
+            assert "CONFIG_OK" not in log
+        else:
+            assert result.returncode == 0, log
+            if preflight:
+                assert "CONFIG_OK solve" in log, log
+        if preflight and not reject:
+            assert before == set(work.iterdir()), label
+        if preflight or reject:
+            assert "OBSERVER_" not in log, log
+        return log
+
+    launch("package", args.preprocess, TGV + (PATCH if level else ""))
+    xyz = [(index + 0.5) / (1 << level) for index in cell]
+    (work / "point.csv").write_text("x,y,z\n" + ",".join(map(str, xyz)) + "\n")
+    option = f"test.observer_cell = {level} " + " ".join(map(str, cell)) + "\n"
+    paired = BASE + option + SAVE + PROBES + "paired.csv\n"
+    launch("preflight", args.verification, paired, preflight=True)
+    if level:
+        # Inside the fine-level domain but outside every valid fine box.
+        invalid = BASE + "test.observer_cell = 1 0 0 0\n"
+        reason = "outside the requested level"
+        launch("bad-cell", args.verification, invalid, preflight=True, reject=reason)
+        launch("reject-cell", args.verification, invalid, reject=reason)
+    else:
+        launch(
+            "guard",
+            args.production,
+            BASE + option,
+            preflight=True,
+            reject="unknown or inactive key",
+        )
+        disabled = launch("disabled", args.verification, BASE)
+        assert "OBSERVER_" not in disabled
+
+    launch("reference", args.production, BASE + PROBES + "reference.csv\n")
+    reference = work / "reference.csv"
+    rows = list(csv.DictReader(reference.read_text().splitlines()))
+    assert len(rows) == 10
+    expected = []
+    for step, row in enumerate(rows, 1):
+        assert tuple(int(row[k]) for k in ("coarse_step", "level", "level_step")) == (
+            step,
+            level,
+            step << level,
+        )
+        assert tuple(int(row[k]) for k in "ijk") == cell
+        expected.append(tuple(float(row[k]) for k in ("ux", "uy", "uz")))
+    assert expected[0] != expected[-1]
+
+    # Series start after step 1. Check the initial sample against the TGV seed.
+    x, y, z = (v * math.tau / 16 for v in xyz)
+    initial = (
+        0.02 * math.sin(x) * math.cos(y) * math.cos(z),
+        -0.02 * math.cos(x) * math.sin(y) * math.cos(z),
+        0.0,
+    )
+    zero = BASE.replace("run.max_steps = 10", "run.max_steps = 0")
+    zero_log = launch("zero", args.verification, zero + option)
+    for ranks in (1, 2, 4):
+        inputs = paired if ranks == 2 else BASE + option
+        log = launch(f"r{ranks}", args.verification, inputs, ranks)
+        values = observations(log, level, checkpoints=(5, 10) if ranks == 2 else ())
+        if ranks == 1:
+            assert math.dist(initial, values[0]) < 1e-8
+            assert observations(zero_log, level, stop=0) == values[:1]
+            expected.insert(0, values[0])
+        assert values == expected, (level, ranks, values, expected)
+
+    assert (work / "paired.csv").read_bytes() == reference.read_bytes()
+    for step in (5, 10):
+        assert (work / f"state_{step}/Complete").is_file()
+        assert (work / f"state_{step}/ProbeSegments").is_file()
+    restart = BASE + option + "restart.path = state_5\n"
+    log = launch("restart", args.verification, restart, 4)
+    assert observations(log, level, start=5) == expected[5:]
+    print(f"T84 PASS level={level} steps=0..10 ranks=1,2,4 restart=2->4", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    if not __debug__:
+        parser.error("T84 requires enabled Python assertions")
+    for name in ("preprocess", "production", "verification", "output"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    args.preprocess = args.preprocess.resolve(strict=True)
+    args.production = args.production.resolve(strict=True)
+    args.verification = args.verification.resolve(strict=True)
+    args.output.mkdir(parents=True)
+    for level, cell in enumerate(((12, 10, 13), (20, 18, 21))):
+        with tempfile.TemporaryDirectory() as folder:
+            check(args, Path(folder), level, cell)
+
+
+if __name__ == "__main__":
+    main()

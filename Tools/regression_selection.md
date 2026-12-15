@@ -48,6 +48,7 @@ python3 -B Tools/plan_regression.py --full
 | [T75](../Tests/Core/T75_checkpoint.py) | `single`、`refined` | 单层或分层的跨分区续算、模型身份及损坏注入。驱动变更须覆盖两类和适用的 `--subfiling` |
 | [T82](../Tests/Core/T82_probe_checkpoint.py) | `control`、`paths`、`probes`、`restart` | 控制、输出路径冲突、切格及固体探针、分段恢复。恢复自动包含连续采样对照 |
 | [T83](../Tests/Core/T83_package_contract.py) | `single`、`manifest`、`control`、`input`、`inlet` | 单层旧包拒绝、分层清单、时钟、入口预检和斜入口跨卡探针。各分层目标共用一个包 |
+| [T84](../Tests/Core/T84_step_observer.py) | 附项，整项执行 | [只读观察接口](../Source/CoreExtensions.md)的单层、两层、零步、预检、禁用、逐步采样和续算。使用同一候选的前处理、生产版和验证版 |
 | [安装模板](../Tests/Core/installed_cases.py) | 对应模板目录名，具体见 `--help` | 仅运行指定模板。选 `FixedSTL` 同时检查外部输入和内置对照 |
 
 例如仅复核斜入口设置和分层奇偶步行为时，在原有程序参数后追加筛选条件。
@@ -64,7 +65,7 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 
 | 变化 | 优先验证 | 何时扩大 |
 | --- | --- | --- |
-| 探针写出 `ProbeSeries.cpp` | T17、T22、T82、用户配置和写入故障 | 共用临时文件发布逻辑还涉及截面、XDMF 与科学场，补 T14、T78～T80 和 ParaView 实读 |
+| 探针写出 `ProbeSeries.cpp` | T17、T22、T82、T84、用户配置和写入故障 | 共用临时文件发布逻辑还涉及截面、XDMF 与科学场，补 T14、T78～T80 和 ParaView 实读 |
 | 运行控制 | T08、T10、T17、探针及续算 | 影响分层时钟时补各层子步、极薄补丁与稀疏交界 |
 | Halo 交换 | T08、T11、T18、T21、T31、T74、T81 和分区、扩展专项 | 碰撞或奇偶槽映射变化须补 AA 双缓冲参考 |
 | 入口、出口和镜面交线 | T19、T21、T24、小球 T61 及相关响应 | 改动缓冲再加 T62、T65 和力项、稀疏存储检查 |

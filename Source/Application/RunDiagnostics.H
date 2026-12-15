@@ -3,6 +3,7 @@
 
 #include "OutputMask.H"
 #include "SamplePointPlan.H"
+#include "StepObserver.H"
 #include <array>
 #include <memory>
 #include <optional>
@@ -20,7 +21,6 @@ class LBM3D;
 struct VolumeRegion;
 class CompositeStateSampler;
 class FixedHierarchyDriver;
-class ProbeSeries;
 struct SolverParameters;
 
 struct DiagnosticsConfig {
@@ -68,6 +68,7 @@ struct DiagnosticsConfig {
 struct DiagnosticInputs {
   OutputMask mask;
   std::vector<sample_point_detail::DistributedPoints> probes;
+  std::vector<std::unique_ptr<StepObserver>> observers;
   void Prepare(DiagnosticsConfig const& config,
                std::vector<sample_point_detail::PointLevel> const& levels);
 };
@@ -75,11 +76,11 @@ struct DiagnosticInputs {
 // Application diagnostics; numerical stepping and stop rules stay in Driver.
 class RunDiagnostics {
 public:
-  RunDiagnostics(DiagnosticsConfig const& config, DiagnosticInputs& inputs);
+  RunDiagnostics(DiagnosticsConfig const& config, DiagnosticInputs& inputs,
+                 bool protect_files = false);
   ~RunDiagnostics();
 
-  void ConfigureProbeSeries(std::vector<LBM3D const*> levels,
-                            bool protect_probe_files);
+  void InitializeObservers(StepObserver::Levels const& levels);
 
   bool SeriesEnabled() const { return m_config.series_interval > 0; }
   bool FrameDue(int step, bool final = false) const {
@@ -89,10 +90,10 @@ public:
   int WriteFrame(std::vector<LBM3D const*> const& levels,
                  std::vector<amrex::BoxArray> const& covered);
   void PublishFrames() const;
-  std::string FlushProbesForCheckpoint();
+  std::string PrepareCheckpoint();
   bool ObservesSteps() const {
     return m_config.metrics_interval > 0 || m_config.timing ||
-           m_config.HasProbes();
+           !m_observers.empty();
   }
   int MetricsInterval() const { return m_config.metrics_interval; }
   bool FieldSummary() const { return m_config.field_summary; }
@@ -114,8 +115,11 @@ private:
   OutputMask& m_mask;
   std::vector<VolumeRegion> m_volume_plan;
   int m_first_frame = -1, m_last_frame = -1;
-  std::vector<sample_point_detail::DistributedPoints> m_probe_plans;
-  std::vector<std::unique_ptr<ProbeSeries>> m_probe_series;
+  void ObserveStep();
+  void FinishObservers();
+  StepObserver::Levels m_levels;
+  std::string m_probe_segments;
+  std::vector<std::unique_ptr<StepObserver>> m_observers;
   int m_last_metrics_step = -1;
   double m_last_composite_mass = 0.0;
   std::unique_ptr<CompositeStateSampler> m_composite_sampler;

@@ -551,6 +551,13 @@ void Reader::Preprocess() {
 }
 
 void Reader::Solve() {
+#if LBM_ENABLE_TEST_HOOKS
+  if (Has("test.observer_cell")) {
+    auto const& cell = Read("test.observer_cell", "test.observer_cell", 4);
+    for (int i = 0; i < 4; ++i)
+      cell.Integer(0, i);
+  }
+#endif
   auto const& model =
       Read("turbulence.model", "turbulence.model", 1, {"laminar"});
   if (model.words[0] == "smagorinsky") {

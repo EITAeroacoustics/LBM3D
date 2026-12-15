@@ -12,6 +12,9 @@ if (TARGET LBM3D::solver)
     add_executable(lbm3d_package_consumer main.cpp)
     target_link_libraries(lbm3d_package_consumer PRIVATE LBM3D::solver)
     setup_target_for_cuda_compilation(lbm3d_package_consumer)
+    add_executable(lbm3d_package_observer observer.cpp VelocityObserver.cpp)
+    target_link_libraries(lbm3d_package_observer PRIVATE LBM3D::solver)
+    setup_target_for_cuda_compilation(lbm3d_package_observer)
     add_executable(lbm3d_package_sponge_consumer sponge.cpp)
     target_link_libraries(lbm3d_package_sponge_consumer PRIVATE LBM3D::solver)
     setup_target_for_cuda_compilation(lbm3d_package_sponge_consumer)
@@ -33,6 +36,8 @@ add_test(NAME installed_caseio_link COMMAND lbm3d_package_caseio_link)
 if (TARGET LBM3D::solver)
     add_test(NAME installed_solver_rest_state
         COMMAND lbm3d_package_consumer ${CMAKE_CURRENT_SOURCE_DIR}/inputs)
+    add_test(NAME installed_velocity_observer
+        COMMAND lbm3d_package_observer ${CMAKE_CURRENT_SOURCE_DIR}/inputs)
     add_test(NAME installed_solver_sparse_sponge
         COMMAND lbm3d_package_sponge_consumer)
     find_program(LBM3D_TEST_MPIEXEC NAMES mpirun mpiexec)

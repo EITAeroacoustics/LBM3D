@@ -1,4 +1,4 @@
-"""Check module imports and both installation manifests in isolated source trees."""
+"""Check module imports, target links and installation in isolated source trees."""
 
 import tempfile
 import unittest
@@ -53,6 +53,54 @@ class ModuleBoundariesTest(unittest.TestCase):
                 "from forbidden module Solver"
             ],
         )
+
+    def test_core_must_not_link_hierarchy_even_without_header_imports(self):
+        self.cmake.write_text(
+            CMAKE + "target_link_libraries(lbm3d_solver PRIVATE lbm3d_hierarchy)\n"
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            ["CMakeLists.txt: lbm3d_solver links forbidden target lbm3d_hierarchy"],
+        )
+
+    def test_alias_and_conditional_links_in_backend_file(self):
+        self.cmake.write_text(CMAKE + "add_library(Flow ALIAS lbm3d_solver)\n")
+        backend = self.root / "cmake" / "PreprocessTargets.cmake"
+        backend.parent.mkdir()
+        backend.write_text(
+            """\
+target_link_libraries(lbm3d_preprocess PRIVATE
+    lbm3d_caseio_writer # Keep the CPU and CUDA builds separate.
+    "$<BUILD_INTERFACE:Flow>")
+target_link_libraries(lbm3d_caseio INTERFACE LBM3D::ibm)
+"""
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            [
+                "cmake/PreprocessTargets.cmake: lbm3d_preprocess links forbidden target lbm3d_solver",
+                "cmake/PreprocessTargets.cmake: lbm3d_caseio links forbidden target lbm3d_ibm",
+            ],
+        )
+
+    def test_public_layers_and_external_consumers(self):
+        self.cmake.write_text(
+            CMAKE
+            + """\
+add_library(LBM3D::solver ALIAS lbm3d_solver)
+target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d) # lbm3d_ibm
+target_link_libraries(lbm3d_solver PRIVATE /opt/lbm3d_deps/libsupport.a)
+target_link_libraries(lbm3d_hierarchy PUBLIC LBM3D::solver)
+target_link_libraries(lbm3d_ibm PUBLIC lbm3d_solver)
+target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio Threads::Threads)
+target_link_libraries(probe PRIVATE lbm3d_solver lbm3d_caseio)
+message("target_link_libraries(lbm3d_solver PRIVATE lbm3d_caseio)")
+#[=[
+target_link_libraries(lbm3d_solver PRIVATE lbm3d_ibm)
+]=]
+"""
+        )
+        self.assertEqual(check_repository(self.root), [])
 
     def test_cuda_public_header_needs_installed_dependency(self):
         self.write("LBM3D/Private.H")
