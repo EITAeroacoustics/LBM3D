@@ -33,6 +33,10 @@ python3 -B Tools/plan_regression.py --full
 
 ## 按测试目标执行
 
+初始化和单步入口改动选 T10，双卡用 `--second-gpu 1` 覆盖奇偶相位冲突及空 rank 的同相位步号冲突。步数上限用恢复回调构造最后一个合法步，无需长程推进。
+
+T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
+
 任一 CPU 或 CUDA 公开头文件变更会自动选择 `consumer`，同时保留功能回归。安装清单由[模块检查](check_module_boundaries.py)和选测工具共享。新增公开头若没有功能映射，仍会列入 `unmapped`。只改私有实现不因同名头已安装而追加 `consumer`。
 
 核心分支的 `aa` 任务按 `arguments.aa` 执行 `lbm3d_aa_double_buffer_contract test.core_only=1`。单 rank 保留 1,000 步规范双缓冲对照、两类初值的受力动量及有力和无力的奇偶采样。该开关仅供测试程序使用。缺省模式仍包含 Smagorinsky 附加测试。

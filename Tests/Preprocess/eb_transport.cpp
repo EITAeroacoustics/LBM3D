@@ -1,4 +1,5 @@
 #include "DistributedRecords.H"
+#include "EbTestRuntime.H"
 #include "EbTransport.H"
 #include "EbWallResponse.H"
 #include "TestCheck.H"
@@ -436,8 +437,8 @@ void Run(std::string const& shape, int subdivisions, int block, double wall) {
     LBM_TEST_CHECK(multi_volume > 0.);
   }
   LBM_TEST_CHECK(reflected > 0);
-  MPI_Allreduce(MPI_IN_PLACE, &digest, 1, MPI_UINT64_T, MPI_SUM,
-                ParallelDescriptor::Communicator());
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &digest, 1, MPI_UINT64_T, MPI_SUM,
+                               ParallelDescriptor::Communicator()));
   Print() << "EB2 shape=" << shape << " subdivisions=" << subdivisions
           << " reflected=" << reflected << " multiple=" << multiple
           << " multi_volume=" << multi_volume << " hit_volume=" << hit_volume
@@ -448,8 +449,7 @@ void Run(std::string const& shape, int subdivisions, int block, double wall) {
 } // namespace
 
 int main(int argc, char** argv) {
-  amrex::Initialize(argc, argv);
-  try {
+  return lbm3d::tests::RunEbTest(argc, argv, [] {
     int subdivisions = 2, block = 5;
     double wall = 6.25;
     std::string shape = "plane";
@@ -462,8 +462,5 @@ int main(int argc, char** argv) {
     CheckWallResponse();
     Run(shape, subdivisions, block, wall);
     amrex::EB2::IndexSpace::pop();
-  } catch (std::exception const& error) {
-    amrex::Abort(error.what());
-  }
-  amrex::Finalize();
+  });
 }

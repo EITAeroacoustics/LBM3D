@@ -261,6 +261,12 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn("aa", halo["jobs"])
         self.assertIn("aa", regression.plan(["Source/LBM3D/Collision.H"])["jobs"])
 
+    def test_initial_and_restored_clocks_select_lifecycle(self):
+        for source in ("LBM3D.cpp", "InitializeState.cpp", "InitialStateWriter.H"):
+            with self.subTest(source=source):
+                plan = regression.plan([f"Source/LBM3D/{source}"], core_only=True)
+                self.assertIn("10", plan["jobs"])
+
     def test_coarse_fine_prerequisites_and_thin_domain(self):
         result = regression.plan(
             [

@@ -278,6 +278,29 @@ def main():
             )
             (work / path).unlink()
         resume = BASE + "restart.path = state_2\n"
+        # A per-level directory may be on another filesystem. Both the
+        # logical path in the checkpoint and the physical directory are input.
+        level = checkpoint / "AA_0"
+        moved = work / "moved-level"
+        level.rename(moved)
+        level.symlink_to(moved, target_is_directory=True)
+        run(
+            "",
+            direct=[
+                *direct,
+                "lbm3d.sample_points_input=valid.csv",
+                "lbm3d.sample_points_output=saved/AA_0/State.h5",
+            ],
+            error="outside the restart directory",
+        )
+        for text in (
+            "volume.output_file = moved-level/new.h5\n",
+            "checkpoint.prefix = saved/AA_0/next\n",
+        ):
+            run(resume + text, 2, True, "outside the restart directory")
+        level.unlink()
+        moved.rename(level)
+        assert checkpoint_snapshot(checkpoint) == original
         for text, ranks, cwd in [
             (resume + GROUPS.format(name="saved/AA_0/new"), 2, work),
             (

@@ -16,6 +16,7 @@ INPUT = HERE / "inputs_contract_16"
 RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
 CASES = {
     "advance_before_init": "LBM3D must be initialized before advancing.",
+    "step_limit": "Cannot advance beyond the maximum AA step count.",
     "failed_step_retry": "LBM3D must be initialized before advancing.",
     "reader_before_init": "LBM3D must be initialized before reading its state.",
     "distribution_before_init": "LBM3D must be initialized before reading its state.",
@@ -155,6 +156,8 @@ def main() -> None:
             message_found = "INITIAL_STATE_EXCEPTION_CAUGHT" in log
         if mode == "failed_step_retry":
             message_found = message_found and "CORRECTION_FAILURE_CAUGHT" in log
+        if mode == "step_limit":
+            message_found = message_found and "LAST_AA_STEP_REACHED" in log
         if mode == "wall_limit_at_max_step":
             message_found = (
                 "LBM STEP 1 ends." in log and "LBM wall time limit reached" not in log
@@ -238,8 +241,7 @@ def main() -> None:
         }
         report_path.write_text(json.dumps(report, indent=2) + "\n")
         print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
-        mode = "sponge_presence_mismatch"
-        command = [
+        two_ranks = [
             args.mpirun,
             *shlex.split(args.mpi_options),
             "--oversubscribe",
@@ -251,38 +253,36 @@ def main() -> None:
             str(RANK_WRAPPER),
             str(binary),
             str(INPUT),
-            f"test.mode={mode}",
         ]
-        exit_code, timed_out, log_path, log = run_mpi_case(mode, command)
-        passed = (
-            not timed_out
-            and exit_code != 0
-            and "sponge_strength must be present on every MPI rank" in log
-            and "Mismatched sponge reached initial-field callback." not in log
-        )
-        report["cases"][mode] = {
-            "passed": passed,
-            "exit_code": exit_code,
-            "timed_out": timed_out,
-            "log": str(log_path),
-        }
-        report_path.write_text(json.dumps(report, indent=2) + "\n")
-        print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
+        clock_error = "Initial AA step must match on every MPI rank."
+        for mode, expected in (
+            (
+                "sponge_presence_mismatch",
+                "sponge_strength must be present on every MPI rank",
+            ),
+            ("restart_parity_mismatch", clock_error),
+            ("empty_rank_step_mismatch", clock_error),
+        ):
+            command = [*two_ranks, f"test.mode={mode}"]
+            if mode == "restart_parity_mismatch":
+                command.append("amr.max_grid_size=8")
+            exit_code, timed_out, log_path, log = run_mpi_case(mode, command)
+            passed = (
+                not timed_out
+                and exit_code != 0
+                and expected in log
+                and "Mismatched sponge reached initial-field callback." not in log
+            )
+            report["cases"][mode] = {
+                "passed": passed,
+                "exit_code": exit_code,
+                "timed_out": timed_out,
+                "log": str(log_path),
+            }
+            report_path.write_text(json.dumps(report, indent=2) + "\n")
+            print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
         mode = "collective_invalid_initial_state_catch"
-        command = [
-            args.mpirun,
-            *shlex.split(args.mpi_options),
-            "--oversubscribe",
-            "--bind-to",
-            "none",
-            "-np",
-            "2",
-            "python3",
-            str(RANK_WRAPPER),
-            str(binary),
-            str(INPUT),
-            "test.mode=catch_invalid_initial_state",
-        ]
+        command = [*two_ranks, "test.mode=catch_invalid_initial_state"]
         exit_code, timed_out, log_path, log = run_mpi_case(mode, command)
         passed = (
             not timed_out

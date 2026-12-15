@@ -41,15 +41,24 @@ def main() -> None:
             command,
             cwd=temporary,
             text=True,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             env=dict(os.environ, OMP_NUM_THREADS="2"),
+            timeout=180,
         )
-        rows = [
-            line for line in result.stdout.splitlines() if line.startswith("EB2 shape=")
-        ]
-        if result.returncode or len(rows) != 1:
-            raise RuntimeError(f"{command}\n{result.stdout}\n{result.stderr}")
-        for line in result.stdout.splitlines():
+        lines = result.stdout.splitlines()
+        rows = [line for line in lines if line.startswith("EB2 shape=")]
+        if (
+            result.returncode
+            or len(rows) != 1
+            or lines.count("EB_TEST_MPI_FINALIZED") != 1
+            or "exiting improperly" in result.stdout
+        ):
+            raise RuntimeError(
+                f"launcher returncode={result.returncode} command={command}\n"
+                f"{result.stdout}"
+            )
+        for line in lines:
             if line.startswith("EB_METRIC "):
                 print(line, flush=True)
         print(f"ranks={ranks} {rows[0]}", flush=True)

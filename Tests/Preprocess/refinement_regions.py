@@ -154,10 +154,12 @@ def exercise(root, writer, solver):
     final = root / "actual.txt"
     partial = root / "actual.txt.partial"
 
-    def reject_layout(mode="--check-config", package="package"):
+    def reject_layout(
+        mode="--check-config", package="package", error="refinement.layout_output:"
+    ):
         config = BASE.replace("= package", f"= {package}") + REGIONS
         (root / "bad.inputs").write_text(config)
-        launch(root, 2, writer, mode, "bad.inputs", failure="refinement.layout_output:")
+        launch(root, 2, writer, mode, "bad.inputs", failure=error)
         assert not (root / package).exists()
 
     partial.write_bytes(b"unfinished layout")
@@ -172,6 +174,19 @@ def exercise(root, writer, solver):
     final.unlink()
     reject_layout(package=partial.name)
     assert not final.exists() and not partial.exists()
+
+    # A layout file cannot be a directory needed later by the package writer.
+    (root / "parent-link").symlink_to(".", target_is_directory=True)
+    for mode in ("--check-config", "--config"):
+        for package in (
+            "actual.txt/package",
+            "parent-link/actual.txt/nested/package",
+            "actual.txt.partial/package",
+        ):
+            reject_layout(mode, package)
+        reject_layout(mode, "body.stl/package", "package.directory:")
+        assert not final.exists() and not partial.exists()
+    (root / "parent-link").unlink()
 
     # V23 requires exact parent coverage even for a one-cell-wide patch
     # with non-aligned bounds and different maximum block sizes per axis.

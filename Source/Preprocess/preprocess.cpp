@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <iomanip>
 #include <optional>
 #include <sstream>
@@ -42,6 +43,38 @@
 #include <vector>
 
 namespace {
+
+// Check before either output is published. create_directories needs every
+// missing ancestor, including one reached through a directory alias.
+void CheckPackageDestination(std::string const& directory,
+                             std::string const& layout) {
+  namespace fs = std::filesystem;
+  lbm3d::input::FilePlan files;
+  if (!layout.empty()) {
+    files.Output("refinement.layout_output", layout, "layout file");
+    files.Output("refinement.layout_output", layout + ".partial",
+                 "temporary layout file");
+  }
+  auto const outputs = files.Resolve(directory);
+  for (auto parent = fs::absolute(directory).parent_path();;
+       parent = parent.parent_path()) {
+    if (fs::exists(fs::symlink_status(parent))) {
+      if (!fs::is_directory(parent))
+        throw std::runtime_error("package.directory: expected a directory at " +
+                                 parent.string());
+      break;
+    }
+    if (!outputs.empty()) {
+      auto const resolved = fs::weakly_canonical(parent);
+      for (auto const& output : outputs)
+        if (output.resolved == resolved)
+          throw std::runtime_error(output.key + ": " + output.path +
+                                   " is needed as a directory by "
+                                   "package.directory " +
+                                   directory);
+    }
+  }
+}
 
 void FillInitialMacros(amrex::MultiFab& macros, amrex::Geometry const& geometry,
                        lbm3d::PreprocessCase const& preprocess_case) {
@@ -293,17 +326,13 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !config.coarsen || (!config.has_layout && config.has_stl),
         "Solid coarsening requires fixed STL regions.");
-    if (!config.layout_output.empty() &&
+    if ((session.Enabled() || !config.layout_output.empty()) &&
         amrex::ParallelDescriptor::IOProcessor()) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !config.has_layout && config.has_stl,
+          config.layout_output.empty() ||
+              (!config.has_layout && config.has_stl),
           "refinement.layout_output requires fixed STL regions.");
-      lbm3d::input::FilePlan files;
-      files.Output("refinement.layout_output", config.layout_output,
-                   "layout file");
-      files.Output("refinement.layout_output",
-                   config.layout_output + ".partial", "temporary layout file");
-      files.Resolve(directory);
+      CheckPackageDestination(directory, config.layout_output);
     }
     if (session.Enabled()) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

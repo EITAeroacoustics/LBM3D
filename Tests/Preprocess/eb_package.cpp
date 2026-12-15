@@ -1,4 +1,5 @@
 #include "EbGuardAudit.H"
+#include "EbTestRuntime.H"
 #include "EbAudit.H"
 #include <EbPackage.H>
 #include <SurfelPackage.H>
@@ -8,8 +9,7 @@
 #include <AMReX_ParallelDescriptor.H>
 
 int main(int argc, char** argv) {
-  amrex::Initialize(argc, argv);
-  try {
+  return lbm3d::tests::RunEbTest(argc, argv, [] {
     using namespace lbm3d;
     namespace mpi = amrex::ParallelDescriptor;
     std::string directory;
@@ -67,8 +67,5 @@ int main(int argc, char** argv) {
                    << " multiple=" << multiple << " area=" << area
                    << " max_repeat=" << max_repeat_fraction
                    << " volume=" << volume << "\n";
-  } catch (std::exception const& error) {
-    amrex::Abort(error.what());
-  }
-  amrex::Finalize();
+  });
 }

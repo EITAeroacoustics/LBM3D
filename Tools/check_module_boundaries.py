@@ -59,17 +59,29 @@ SPLIT_COMPONENTS = {
     "Source/CaseIO/SpongePackageWriter": "lbm3d_caseio_writer",
     "Source/CaseIO/SurfelBoxWriter": "lbm3d_caseio_writer",
 }
+# These case libraries ship in the CPU executable. Other benchmark sources
+# remain independent tests or research programs.
+CASE_SOURCES = {
+    "Benchmarks/TGV3D/PreprocessCase.cpp": "lbm3d_tgv3d_case",
+    "Benchmarks/SquareDuct/PreprocessCase.cpp": "lbm3d_square_duct_case",
+    "Benchmarks/Sphere3D/PreprocessCase.cpp": "lbm3d_sphere3d_case",
+}
 TEST_HOOK_SOURCES = {
     "Tests/Core/MpiProfile.cpp": "lbm3d_solver",
     "Tests/Core/StateStream.cpp": "lbm3d",
     "Tests/PackageConsumer/VelocityObserver.cpp": "lbm3d",
+}
+EXTERNAL_SOURCES = {
+    **CASE_SOURCES,
+    **TEST_HOOK_SOURCES,
+    "Tools/amrex_layout.cpp": "lbm3d_layout",
 }
 
 
 def source_target(path: Path) -> str | None:
     """Return the owning target for a repository-relative path."""
     if path.parts[0] != "Source":
-        return TEST_HOOK_SOURCES.get(path.as_posix())
+        return EXTERNAL_SOURCES.get(path.as_posix())
     if len(path.parts) < 3:
         return None
     return SPLIT_COMPONENTS.get(
@@ -85,6 +97,9 @@ ALLOWED_LINKS = {
     "lbm3d_solver": set(),
     "lbm3d_hierarchy": {"lbm3d_solver"},
     "lbm3d_ibm": {"lbm3d_solver"},
+    # The installed AMReX layout tool has no LBM3D library dependencies.
+    "lbm3d_layout": set(),
+    **{target: {"lbm3d_caseio"} for target in CASE_SOURCES.values()},
     "lbm3d": {
         "lbm3d_input",
         "lbm3d_caseio",
@@ -96,9 +111,7 @@ ALLOWED_LINKS = {
         "lbm3d_input",
         "lbm3d_caseio",
         "lbm3d_caseio_writer",
-        "lbm3d_tgv3d_case",
-        "lbm3d_square_duct_case",
-        "lbm3d_sphere3d_case",
+        *CASE_SOURCES.values(),
     },
 }
 

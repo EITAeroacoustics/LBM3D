@@ -18,6 +18,16 @@
 
 [模块检查](../Tools/check_module_boundaries.py)按目录检查源码依赖，分别核对 CPU 与 CUDA 的安装头闭包，并检查根 CMake 文件和 `cmake/*.cmake` 中生产目标的直接链接。包括私有依赖、显式别名和生成器表达式内的字面目标名。变量拼接、函数动态生成的边需要复核展开结果。用[反向链接负例](../Tests/Reviews/test_module_boundaries.py)验证规则，用[独立消费者](../Tests/PackageConsumer/CMakeLists.txt)实际编译和链接两个安装前缀，并检查错配 AMReX 后端会被拒绝。
 
+### 如何验证新接口
+
+在独立的 CPU 和 CUDA 安装前缀上分别构建 [PackageConsumer](../Tests/PackageConsumer/CMakeLists.txt)。默认构建从导出目标读取公开目录，每个头文件使用单独的编译单元。即使消费工程启用 Unity 构建，也不能借用前一个头的包含顺序。编译通过后仍须运行链接、初始化和异常分支测试。
+
+### 自定义初始化与恢复
+
+自定义初始化回调在每个 rank 上都要执行，包括没有本地块的 rank。调用 `InitialStateWriter::RestoreRaw` 时，同一层的所有 rank 必须提交相同的非负绝对步号。奇数步还需提供 Halo 完成后的边界恢复回调。核心在第一次按奇偶相位分支前，用一次双整数归约核对整层步号，不在时间推进循环中重复归约。
+
+直接调用 `AdvanceOneStep` 时，最后允许到达的步号为 `std::numeric_limits<int>::max()`。达到上限后仍可读状态，不能再次推进。固定分层的停止条件还须给细层子步留出余量。
+
 ## 状态在哪些时刻可读
 
 | 阶段 | 唯一负责写入的一方 | 观察约束 |
@@ -119,3 +129,4 @@ python3 -B Tests/Core/T84_step_observer.py "$pre" "$prod" "$verification" "$resu
 - `Source/CaseIO` 默认归读取库。写入器归 CPU 端 `lbm3d_caseio_writer`。共享目录中的上层组件在 `SPLIT_COMPONENTS` 登记一次，私有头也遵守边界。
 - 静态检查覆盖 `add_library`、`add_executable`、`target_sources`、`target_link_libraries` 中的项目字面路径、显式别名和对象库依赖。验证钩子的实现只允许登记在指定目标。变量拼接、动态生成路径、条件分支的实际启用状态仍需对照构建产物。
 - 两个后端中任一安装清单包含的公开头发生变化时，[按需选测](../Tools/regression_selection.md)同时选择 `consumer`。新头文件还需要独立登记自身功能测试。私有实现变化继续按相关功能选择。
+- 三个编入前处理程序的开发案例各自拥有 `PreprocessCase.cpp`。独立工具 `lbm3d_layout` 只依赖外部库。新增此类生产构建入口时，同步核对 `EXTERNAL_SOURCES` 与 `ALLOWED_LINKS`。

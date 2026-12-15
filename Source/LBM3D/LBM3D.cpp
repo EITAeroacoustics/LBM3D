@@ -18,6 +18,7 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <cmath>
+#include <limits>
 #include <utility>
 
 using namespace amrex;
@@ -266,6 +267,10 @@ Real LBM3D::TotalMass() const {
 void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before advancing.");
+  // Direct library callers can advance a restored state without a Driver.
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_step < std::numeric_limits<int>::max(),
+      "Cannot advance beyond the maximum AA step count.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_sponge_strength || correction == nullptr ||
           !correction->RequiresSpongeFreeLevel(),

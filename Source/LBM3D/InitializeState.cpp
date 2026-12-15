@@ -136,6 +136,15 @@ void LBM3D::InitData() {
                                    "InitialStateWriter::Fill or "
                                    "FillFromMacroField.");
   m_step = writer.CompletedSteps();
+  if (ParallelDescriptor::NProcs() > 1) {
+    // RestoreRaw supplies a nonnegative clock per rank. Agree on it before
+    // odd steps post halo messages, including on ranks with no local boxes.
+    int extrema[2] = {m_step, -m_step};
+    ParallelDescriptor::ReduceIntMax(extrema, 2);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        extrema[0] == -extrema[1],
+        "Initial AA step must match on every MPI rank.");
+  }
   if (m_step % 2) {
     // A completed even-indexed step leaves reversed slots. Fill the
     // inter-box links first, then reconstruct missing exterior links.

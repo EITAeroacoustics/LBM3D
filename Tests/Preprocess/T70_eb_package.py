@@ -119,6 +119,9 @@ case.kind = uniform
         for corner in product((4, 16), repeat=3):
             print(1, *corner, *(x + 12 for x in corner), file=layout)
 
+    writer = "lbm3d_preprocess"
+    reader = "lbm3d_eb_package_contract"
+
     def run(ranks: int, name: str, *args: str, failure: str = "") -> str:
         result = subprocess.run(
             [
@@ -137,12 +140,22 @@ case.kind = uniform
             stderr=subprocess.STDOUT,
             timeout=180,
         )
-        if bool(result.returncode) != bool(failure) or failure not in result.stdout:
-            raise RuntimeError(f"{result.args}\n{result.stdout}")
+        if (
+            bool(result.returncode) != bool(failure)
+            or failure not in result.stdout
+            or "exiting improperly" in result.stdout
+            or (
+                name == reader
+                and not failure
+                and result.stdout.splitlines().count("EB_TEST_MPI_FINALIZED") != 1
+            )
+        ):
+            raise RuntimeError(
+                f"launcher returncode={result.returncode} command={result.args}\n"
+                f"{result.stdout}"
+            )
         return result.stdout
 
-    writer = "lbm3d_preprocess"
-    reader = "lbm3d_eb_package_contract"
     fingerprints = {}
     errors = {}
     for shape, n, write_ranks, read_ranks in [

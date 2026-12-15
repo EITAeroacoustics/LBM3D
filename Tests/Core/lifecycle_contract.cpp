@@ -109,6 +109,19 @@ struct RestState {
   amrex::Real uz;
 };
 
+// A periodic rest state has the same encoding in both AA phases. The
+// ordinary halo exchange supplies every off-box link on an odd restart.
+void RestorePeriodicRest(lbm3d::InitialStateWriter& writer, int step) {
+  writer.RestoreRaw(step, [](lbm3d::DistributionFab& state) {
+    for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+      auto const weight = amrex::Real(lbm3d::d3q19::weight_numerators[q]) /
+                          lbm3d::d3q19::weight_denominator;
+      state.setVal(lbm3d::EncodePopulation(weight, weight), q, 1, 0);
+    }
+    return [] {};
+  });
+}
+
 class ThrowingCorrection final : public lbm3d::PopulationStepCorrection {
 public:
   bool RequiresSpongeFreeLevel() const override { return false; }
@@ -131,6 +144,11 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("test").get("mode", mode);
     auto mesh = ReadTestMesh();
     lbm3d::CaseDefinition case_definition;
+    if (mode == "empty_rank_step_mismatch") {
+      // Even an empty rank must agree on the absolute step, not just parity.
+      mesh.layout.boxes = amrex::BoxArray(mesh.geometry.Domain());
+      mesh.layout.mapping = amrex::DistributionMapping(amrex::Vector<int>{0});
+    }
     if (mode == "invalid_boundary") {
       case_definition.boundary.lo[0] =
           static_cast<lbm3d::BoundaryCondition>(99);
@@ -162,6 +180,18 @@ int main(int argc, char* argv[]) {
     if (mode != "missing_initial_condition") {
       case_definition.initial_condition =
           [mode](lbm3d::InitialStateWriter& writer) {
+            if (mode == "restart_parity_mismatch" ||
+                mode == "empty_rank_step_mismatch") {
+              int const other_step = mode == "restart_parity_mismatch" ? 1 : 2;
+              RestorePeriodicRest(
+                  writer,
+                  amrex::ParallelDescriptor::MyProc() == 0 ? 0 : other_step);
+              return;
+            }
+            if (mode == "step_limit") {
+              RestorePeriodicRest(writer, std::numeric_limits<int>::max() - 1);
+              return;
+            }
             if (mode == "sponge_presence_mismatch") {
               amrex::Abort("Mismatched sponge reached initial-field callback.");
             }
@@ -200,7 +230,16 @@ int main(int argc, char* argv[]) {
           };
     }
 
-    if (mode == "failed_step_retry") {
+    if (mode == "step_limit") {
+      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
+                          std::move(case_definition), mesh.geometry,
+                          std::move(mesh.layout));
+      solver.InitData();
+      solver.AdvanceOneStep();
+      AMREX_ALWAYS_ASSERT(solver.Step() == std::numeric_limits<int>::max());
+      amrex::Print() << "LAST_AA_STEP_REACHED" << std::endl;
+      solver.AdvanceOneStep();
+    } else if (mode == "failed_step_retry") {
       lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
                           std::move(case_definition), mesh.geometry,
                           std::move(mesh.layout));

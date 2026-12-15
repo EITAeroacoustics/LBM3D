@@ -370,9 +370,23 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
                                    *parameters.stop_time,
       "stop_time precedes restart time.");
   for (int level = 0; level < levels; ++level) {
+    auto const archive = LevelPath(m_restart, level);
+    // A level moved to a different filesystem may be linked back into the
+    // restart. Its physical directory is then outside the canonical root.
+    // Check only the declared levels, never enumerate HDF5 subfiles.
+    if (mpi::IOProcessor() &&
+        (!diagnostics.outputs.empty() || !m_prefix.empty()) &&
+        fs::is_symlink(archive)) {
+      input::ProtectedInputs const relocated({}, archive);
+      for (auto const& output : diagnostics.outputs)
+        relocated.Check(output.resolved, output.key + ": choose an output");
+      if (!m_prefix.empty())
+        relocated.Check(
+            fs::weakly_canonical(fs::absolute(m_prefix).parent_path()),
+            "Choose checkpoint.prefix");
+    }
     auto const& boxes = LevelBoxes(package, level);
-    case_io::CheckStateArchive(Storage(), m_reader, LevelPath(m_restart, level),
-                               boxes.size(),
+    case_io::CheckStateArchive(Storage(), m_reader, archive, boxes.size(),
                                std::uint64_t(boxes.numPts()) * d3q19::ndir);
   }
   CheckPlannedOutputs(m_prefix, m_interval, m_step, package, parameters,

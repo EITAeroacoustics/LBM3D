@@ -168,6 +168,50 @@ target_sources(lbm3d_solver PRIVATE Tests/Core/NewHook.cpp)
             ],
         )
 
+    def test_preprocess_case_libraries_and_standalone_layout_tool(self):
+        backend = self.root / "cmake" / "PreprocessTargets.cmake"
+        backend.parent.mkdir()
+        allowed = """\
+add_library(lbm3d_tgv3d_case STATIC Benchmarks/TGV3D/PreprocessCase.cpp)
+add_library(lbm3d_square_duct_case STATIC Benchmarks/SquareDuct/PreprocessCase.cpp)
+add_library(lbm3d_sphere3d_case STATIC Benchmarks/Sphere3D/PreprocessCase.cpp)
+target_link_libraries(lbm3d_tgv3d_case PUBLIC lbm3d_caseio)
+target_link_libraries(lbm3d_square_duct_case PUBLIC lbm3d_caseio)
+target_link_libraries(lbm3d_sphere3d_case PUBLIC lbm3d_caseio)
+target_link_libraries(lbm3d_preprocess PRIVATE
+    lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
+add_executable(lbm3d_layout Tools/amrex_layout.cpp)
+target_link_libraries(lbm3d_layout PRIVATE AMReX::amrex_3d)
+add_dependencies(lbm3d_preprocess lbm3d_layout)
+"""
+        backend.write_text(allowed)
+        self.assertEqual(check_repository(self.root), [])
+        backend.write_text(
+            allowed
+            + """\
+target_sources(lbm3d_tgv3d_case PRIVATE Source/Application/ModelOptions.cpp)
+target_sources(lbm3d_square_duct_case PRIVATE Benchmarks/Sphere3D/PreprocessCase.cpp)
+target_link_libraries(lbm3d_sphere3d_case PRIVATE lbm3d_input)
+target_sources(lbm3d_layout PRIVATE Source/Preprocess/TaggedGrid.cpp)
+target_link_libraries(lbm3d_layout PRIVATE LBM3D::caseio)
+target_sources(lbm3d_solver PRIVATE Tools/amrex_layout.cpp)
+"""
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            [
+                f"cmake/PreprocessTargets.cmake: {message}"
+                for message in (
+                    "lbm3d_tgv3d_case compiles Source/Application/ModelOptions.cpp (expected lbm3d)",
+                    "lbm3d_square_duct_case compiles Benchmarks/Sphere3D/PreprocessCase.cpp (expected lbm3d_sphere3d_case)",
+                    "lbm3d_layout compiles Source/Preprocess/TaggedGrid.cpp (expected lbm3d_preprocess)",
+                    "lbm3d_solver compiles Tools/amrex_layout.cpp (expected lbm3d_layout)",
+                    "lbm3d_sphere3d_case links forbidden target lbm3d_input",
+                    "lbm3d_layout links forbidden target lbm3d_caseio",
+                )
+            ],
+        )
+
     def test_alias_and_conditional_links_in_backend_file(self):
         self.cmake.write_text(CMAKE + "add_library(Flow ALIAS lbm3d_solver)\n")
         backend = self.root / "cmake" / "PreprocessTargets.cmake"
