@@ -11,8 +11,10 @@ import re
 import subprocess
 
 if __package__:
+    from . import wmles_regression
     from .check_module_boundaries import HEADER_SUFFIXES, installed_header_sets
 else:
+    import wmles_regression
     from check_module_boundaries import HEADER_SUFFIXES, installed_header_sets
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +50,7 @@ FAMILIES = {
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
 EXTRA = {
+    "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
     "T16": "强弱扩展，128 效率仅参考，256 和 512 用于验收",
     "T76": "D96 实际分区、负载和通信",
     "T77": "跨分区断点 I/O、驱动与故障传播",
@@ -268,6 +271,7 @@ SCRIPTS = {
     "Tests/Preprocess/refinement_regions.py": "regions",
     "Tests/Preprocess/eb_rank_profile.cpp": "72",
     "Tests/Preprocess/EbTestRuntime.H": "69 70 70guard 72",
+    "Tests/Preprocess/EbGuardAudit.H": "70guard",
     "Tests/Preprocess/eb_package.cpp": "70 70guard 72",
     "Tests/Preprocess/eb_transport.cpp": "69",
     "Tests/Preprocess/wall_feedback_restart.py": "wallrestart",
@@ -276,6 +280,7 @@ SCRIPTS = {
     "Tests/Preprocess/wall_sampling.py": "wallsampling",
     "Tests/IBM/reflected_target_routes.cpp": ROUTES,
     "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge",
+    "Tests/IBM/WallSampleAudit.H": "wall71",
     "Tests/IBM/reflected_transport_distributed.cpp": "33",
     "Tools/package_runtime.sh": "installed install verify verify-state",
     "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
@@ -337,10 +342,16 @@ def example_jobs(template: str, name: str) -> str | None:
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
     file = PurePosixPath(path)
-    if path in LOCAL or file.suffix in {".md", ".rst"}:
+    if (
+        path in LOCAL
+        or path in wmles_regression.REPORTS
+        or file.suffix in {".md", ".rst"}
+    ):
         return ""
     if path in SCRIPTS:
         return SCRIPTS[path]
+    if path in wmles_regression.SCRIPTS:
+        return "wmles"
     if (
         path.startswith("Source/")
         and len(file.parts) == 3
@@ -417,6 +428,8 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             if any(ROOT / header in files for files in backends):
                 add("consumer", header)
     for path in changes:
+        if path in wmles_regression.EXTRA:
+            add("wmles", path)
         selected = affected(path)
         if selected is None:
             unknown.append(path)
@@ -436,7 +449,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
     excluded = []
     if core_only:
         # Keep module-specific tests visible without scheduling them on the core branch.
-        for job in FAMILIES["湍流与壁面模型"].split() + ["70guard"]:
+        for job in FAMILIES["湍流与壁面模型"].split() + ["70guard", "wmles"]:
             if job in reasons:
                 excluded.append(job)
                 del reasons[job]

@@ -13,6 +13,28 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_wmles_paths_keep_shared_coverage(self):
+        rules = regression.wmles_regression
+        paths = [*rules.SCRIPTS, *rules.EXTRA, *rules.REPORTS]
+        core = regression.plan(paths, core_only=True)
+        self.assertFalse(core["unmapped"])
+        self.assertIn("wmles", core["excluded"])
+        self.assertNotIn("wmles", core["additional"])
+        self.assertTrue({"69", "70", "71", "34", "75"} <= core["jobs"].keys())
+        selected = regression.plan(paths)
+        self.assertEqual(set(selected["local_only"]), rules.REPORTS)
+        self.assertEqual(
+            set(selected["additional"]["wmles"]),
+            rules.SCRIPTS.keys() | rules.EXTRA.keys(),
+        )
+        expanded = rules.supplement(paths, selected)
+        self.assertNotIn("wmles", expanded["additional"])
+        self.assertTrue(
+            {"69", "wall-energy", "wall-receiver"} <= expanded["jobs"].keys()
+        )
+        unknown = "Benchmarks/ChannelWMLES/receiver_20261215/new.csv"
+        self.assertEqual(regression.plan([unknown])["unmapped"], [unknown])
+
     def test_inventory_and_rules(self):
         full = regression.plan([], full=True)
         self.assertEqual(len(regression.JOBS), 88)

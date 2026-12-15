@@ -33,6 +33,17 @@ public:
   void SetLive(std::unique_ptr<WallLiveAudit> live) {
     m_live = std::move(live);
   }
+  bool Passed() const { return !m_live->study || m_live->study->passed; }
+  void Enable(DistributionFab const& state, amrex::Geometry const& geometry,
+              double dt, std::vector<SurfelBoxData> const& fluid) {
+    m_live->Enable(m_impl, state, geometry, dt, fluid);
+  }
+  void Finish(int completed, DistributionFab const& state,
+              PhysicalPopulationReader const& reader) {
+    AMREX_ALWAYS_ASSERT(completed == m_step);
+    m_live->Readback(completed, state, reader);
+    m_live->Finish();
+  }
 #endif
   bool RequiresSpongeFreeLevel() const override { return true; }
   void Prepare(DistributionFab const& old,
@@ -40,8 +51,8 @@ public:
                bool even) override {
     AMREX_ALWAYS_ASSERT(even == (m_step % 2 == 0));
 #if LBM_ENABLE_TEST_HOOKS
-    if (m_step == 0)
-      m_live->Enable(m_impl);
+    m_live->Readback(m_step, old, physical);
+    m_live->Begin(m_impl);
 #endif
     try {
       m_impl.Prepare(old, physical, tau, even);
@@ -49,7 +60,7 @@ public:
       amrex::Abort(std::string("Wall preparation failed: ") + error.what());
     }
 #if LBM_ENABLE_TEST_HOOKS
-    m_live->Check(m_step);
+    m_live->Check(m_step, m_impl);
 #endif
     auto values = m_impl.LocalWallTarget();
     namespace mpi = amrex::ParallelDescriptor;
@@ -57,14 +68,26 @@ public:
     if (mpi::NProcs() == 1) {
       if (!m_reference) {
         std::vector<ibm::SurfelRequest> requests;
-        for (auto const& row : m_rows)
-          for (auto const& e : row.support)
-            if (m_index.emplace(e.cell, requests.size()).second)
-              requests.push_back({e.cell});
+        auto include = [&](auto const& rows) {
+          for (auto const& row : rows)
+            for (auto const& e : row.support)
+              if (m_index.emplace(e.cell, requests.size()).second)
+                requests.push_back({e.cell});
+        };
+        include(m_rows);
+#if LBM_ENABLE_TEST_HOOKS
+        if (m_live->study)
+          include(m_live->study->Reference());
+#endif
         m_reference = std::make_unique<ibm::SurfelGpuSampler>(old, requests);
       }
       auto const& samples = m_reference->SampleMoments(physical);
       std::array<double, 4> expected{};
+#if LBM_ENABLE_TEST_HOOKS
+      auto const targets = m_live->Targets();
+      AMREX_ALWAYS_ASSERT(targets.size() == m_rows.size());
+      std::size_t facet = 0;
+#endif
       for (auto const& row : m_rows) {
         case_io::Point3 u{};
         double rho = 0;
@@ -83,10 +106,32 @@ public:
             SpaldingLaw::Solve(speed, row.distance, (tau - .5) / 3, rho);
         AMREX_ALWAYS_ASSERT(wall.converged);
         expected[3] += wall.stress_magnitude;
-        if (speed > 0)
-          for (int d = 0; d < 3; ++d)
-            expected[d] -= row.area * wall.stress_magnitude * (u[d] / speed);
+#if LBM_ENABLE_TEST_HOOKS
+        auto const& target = targets[facet++];
+        if (m_live->study)
+          m_live->study->Observe(facet - 1, row, u, rho, target.stress,
+                                 (tau - .5) / 3,
+                                 [&](auto const& cell) -> auto const& {
+                                   return samples.at(m_index.at(cell));
+                                 });
+        AMREX_ALWAYS_ASSERT(std::abs(target.rho - rho) < 1.e-11 &&
+                            std::abs(target.stress - wall.stress_magnitude) <
+                                1.e-11);
+#endif
+        for (int d = 0; d < 3; ++d) {
+          double const stress =
+              speed > 0 ? -wall.stress_magnitude * (u[d] / speed) : 0.;
+          expected[d] += row.area * stress;
+#if LBM_ENABLE_TEST_HOOKS
+          AMREX_ALWAYS_ASSERT(std::abs(target.impulse[d] / row.area - stress) <
+                              1.e-11);
+#endif
+        }
       }
+#if LBM_ENABLE_TEST_HOOKS
+      if (m_live->study)
+        m_live->study->Print(m_step);
+#endif
       for (int d = 0; d < 4; ++d)
         AMREX_ALWAYS_ASSERT(std::abs(expected[d] - values[d]) <=
                             1.e-11 * (1 + std::abs(expected[d])));

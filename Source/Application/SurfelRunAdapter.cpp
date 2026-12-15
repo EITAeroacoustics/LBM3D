@@ -20,7 +20,9 @@
 #include <AMReX_Print.H>
 
 #include <array>
+#include <cmath>
 #include <iomanip>
+#include <limits>
 #include <utility>
 
 namespace lbm3d {
@@ -52,6 +54,9 @@ SurfelRunAdapter::SurfelRunAdapter(
     : m_directory(std::move(directory)), m_package(package),
       m_surface_density_path(options.density_path), m_mask(mask),
       m_load_interval(options.load_interval) {
+#if LBM_ENABLE_TEST_HOOKS
+  m_window = options.limit_window;
+#endif
   if (options.check_only && !options.check_points && !options.feedback)
     return;
   int const finest_level = static_cast<int>(layouts.size()) - 1;
@@ -102,6 +107,16 @@ void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {
     return;
   }
   m_reflected->Initialize(levels.back()->DistributionState());
+#if LBM_ENABLE_TEST_HOOKS
+  if (m_window) {
+    m_first_coarse = levels.front()->Step();
+    m_first_fine = levels.back()->Step();
+    m_reflected->BeginWallWindow(m_first_fine);
+    amrex::Print() << "LBM_IBM_WINDOW_START coarse=" << m_first_coarse
+                   << " fine=" << m_first_fine << " width=" << m_window
+                   << " loads=" << m_load_interval << '\n';
+  }
+#endif
   if (m_load_interval > 0)
     m_reflected->SetCollectLoads(levels.front()->Step() % m_load_interval ==
                                  m_load_interval - 1);
@@ -135,12 +150,75 @@ void SurfelRunAdapter::PrintFluidMass(char const* label,
                  << " fluid_mass=" << composite_mass - missing_mass << '\n';
 }
 
+#if LBM_ENABLE_TEST_HOOKS
+// Publish absolute (start,end] intervals. The first fine step consumes the
+// state at start. Restart can bisect a window, but never changes its phase.
+void SurfelRunAdapter::FlushWindow(int coarse, int fine) {
+  if (coarse == m_first_coarse)
+    return;
+  namespace mpi = amrex::ParallelDescriptor;
+  using amrex::Long;
+  auto const totals = m_reflected->TakeWallWindow();
+  Long counts[4], times[4];
+  double sums[4], minimum[2];
+  for (int i = 0; i < 2; ++i) {
+    auto const& phase = totals[i];
+    counts[2 * i] = phase.groups;
+    counts[2 * i + 1] = phase.limited;
+    sums[2 * i] = phase.requested;
+    sums[2 * i + 1] = phase.withheld;
+    minimum[i] = phase.minimum;
+    times[i] = phase.first_limited ? phase.first_limited
+                                   : std::numeric_limits<Long>::max();
+    // Every rank, even one with zero root groups, must have observed
+    // exactly the old-step parities implied by the hierarchy clock.
+    Long const expected =
+        (Long(fine) + 1 - i) / 2 - (Long(m_first_fine) + 1 - i) / 2;
+    AMREX_ALWAYS_ASSERT(phase.steps == expected && expected > 0);
+  }
+  // Check both endpoints across ranks without summing the shared clock.
+  times[2] = m_first_fine;
+  times[3] = fine;
+  Long last[2]{m_first_fine, fine};
+  mpi::ReduceLongMin(times, 4);
+  mpi::ReduceLongMax(last, 2);
+  AMREX_ALWAYS_ASSERT(times[2] == last[0] && times[3] == last[1]);
+  mpi::ReduceLongSum(counts, 4);
+  mpi::ReduceRealSum(sums, 4);
+  mpi::ReduceRealMin(minimum, 2);
+  for (int i = 0; i < 2; ++i) {
+    auto const groups = counts[2 * i], limited = counts[2 * i + 1];
+    double const requested = sums[2 * i], withheld = sums[2 * i + 1];
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        groups > 0 && limited >= 0 && limited <= groups && minimum[i] > 0. &&
+            minimum[i] <= 1. && std::isfinite(requested) && withheld >= 0. &&
+            withheld <= requested,
+        "Invalid EB2 wall window: check final factors and available mass.");
+    amrex::Print() << std::setprecision(17)
+                   << "LBM_IBM_WINDOW begin=" << m_first_coarse
+                   << " end=" << coarse << " fine_begin=" << m_first_fine
+                   << " fine_end=" << fine << " parity=" << i
+                   << " steps=" << totals[i].steps << " groups=" << groups
+                   << " limited=" << limited
+                   << " first=" << (limited ? times[i] : 0)
+                   << " minimum=" << minimum[i] << " requested_l1=" << requested
+                   << " withheld_l1=" << withheld << '\n';
+  }
+  m_first_coarse = coarse;
+  m_first_fine = fine;
+}
+#endif
+
 void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
                                  std::optional<double> composite_mass) {
   if (!m_reflected) {
     return;
   }
   int const step = levels.front()->Step();
+#if LBM_ENABLE_TEST_HOOKS
+  if (m_window && step % m_window == 0)
+    FlushWindow(step, levels.back()->Step());
+#endif
   if (composite_mass) {
     PrintFluidMass("LBM_IBM_FLUID_MASS", levels, *composite_mass);
   }
@@ -186,6 +264,10 @@ void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step) {
 
 void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
                               double final_composite_mass) {
+#if LBM_ENABLE_TEST_HOOKS
+  if (m_window)
+    FlushWindow(levels.front()->Step(), levels.back()->Step());
+#endif
   if (m_surface_series)
     PublishSeries(m_surface_density_path);
   else if (!m_surface_density_path.empty()) {

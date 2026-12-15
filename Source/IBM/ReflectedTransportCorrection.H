@@ -20,6 +20,14 @@ struct SurfelBoxData;
 
 namespace lbm3d::ibm {
 
+#if LBM_ENABLE_TEST_HOOKS
+// Times count successful AA steps, not the number of contributing ranks.
+struct WallLimitTotals {
+  amrex::Long steps = 0, groups = 0, limited = 0, first_limited = 0;
+  double requested = 0., withheld = 0., minimum = 1.;
+};
+#endif
+
 // Fixed EB2 reflected transport on the finest level. All
 // geometry and rank routing is planned once; each fine step only samples the
 // old physical state, transports masses, and replaces affected AA slots.
@@ -51,6 +59,10 @@ public:
   std::array<double, 4> LocalWallTarget() const;
   // Owned groups, limited groups, requested and withheld impulse norms.
   std::array<double, 4> LocalWallLimits() const;
+#if LBM_ENABLE_TEST_HOOKS
+  void BeginWallWindow(int fine_step);
+  std::array<WallLimitTotals, 2> TakeWallWindow();
+#endif
   void SetCollectLoads(bool collect_loads);
   void ResetAccumulatedLoad();
 

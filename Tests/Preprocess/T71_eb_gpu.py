@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -29,6 +30,26 @@ from sphere_test_common import (  # noqa: E402
 )
 from T58_fluid_routing import write_layout  # noqa: E402
 from T27_fixed_refinement import run_stream  # noqa: E402
+
+TARGETS = ("rest", "limiter", "transport", "mapping")
+
+
+def cases_for(feedback, only=None):
+    # A mapping comparison needs the 10-step impulse reference. Reuse that
+    # trajectory when transport and mapping are selected together.
+    if only and "limiter" in only and not feedback:
+        raise ValueError("--only limiter requires --wall-feedback")
+    targets = set(only or TARGETS)
+    cases = []
+    if "rest" in targets:
+        cases.append((0.0, (2,)))
+    if feedback and "limiter" in targets:
+        cases.append((0.10, (1,)))
+    if "transport" in targets:
+        cases.append((0.02, (1, 2, 10)))
+    elif "mapping" in targets:
+        cases.append((0.02, (10,)))
+    return cases
 
 
 def axial_initial_density(speed: float) -> float:
@@ -85,6 +106,7 @@ def exercise(
     wall_guard=False,
     wall_sampling=False,
     feedback=False,
+    only=None,
 ) -> None:
     model = []
     if smagorinsky_cs is not None:
@@ -124,11 +146,7 @@ def exercise(
             raise RuntimeError(result.stdout)
         return result.stdout
 
-    cases = [(0.0, (2,)), (0.02, (1, 2, 10))]
-    if feedback:
-        # Force a nontrivial limiter in both AA parities at startup.
-        cases.insert(1, (0.10, (1,)))
-    for speed, steps_to_check in cases:
+    for speed, steps_to_check in cases_for(feedback, only):
         package = root / f"case_{speed}"
         inputs = root / "inputs"
         inputs.write_text(f"""geometry.prob_lo = 0 0 0
@@ -323,6 +341,7 @@ amrex.the_arena_init_size = 0
                         flush=True,
                     )
                 digest = hashlib.sha256(field).hexdigest()
+                del field
                 if reference is None:
                     reference = digest, loads
                 elif reference[0] != digest or not same_loads(loads, reference[1]):
@@ -370,7 +389,7 @@ amrex.the_arena_init_size = 0
                         raise AssertionError((values, limit_reference))
                     limit_reference = values
                     print(f"limits ranks={ranks} values={values}", flush=True)
-            if steps != 10:
+            if steps != 10 or (only and "mapping" not in only):
                 continue
 
             def mapped_run(mode: str, *mapping_args: str) -> str:
@@ -474,6 +493,8 @@ amrex.the_arena_init_size = 0
             if "CASE PACKAGE completed step=10" not in mapped_run("automatic"):
                 raise AssertionError("Automatic mapping failed after restoring EbWork")
             print("V23 mapping and EbWork validation passed", flush=True)
+        # This speed is complete. Never retain two HDF5 packages at once.
+        shutil.rmtree(package)
 
 
 def main() -> None:
@@ -484,7 +505,15 @@ def main() -> None:
     parser.add_argument("--wall-guard", action="store_true")
     parser.add_argument("--wall-sampling", action="store_true")
     parser.add_argument("--wall-feedback", action="store_true")
+    parser.add_argument(
+        "--only",
+        action="append",
+        choices=TARGETS,
+        help="repeatable, mapping includes its 10-step reference",
+    )
     args = parser.parse_args()
+    if args.only and "limiter" in args.only and not args.wall_feedback:
+        parser.error("--only limiter requires --wall-feedback")
     if args.wall_feedback and not (args.smagorinsky_cs and args.smagorinsky_cs > 0):
         parser.error("--wall-feedback requires positive --smagorinsky-cs")
     with tempfile.TemporaryDirectory(prefix="lbm3d-eb-gpu-") as location:
@@ -496,6 +525,7 @@ def main() -> None:
             args.wall_guard or args.wall_sampling or args.wall_feedback,
             args.wall_sampling or args.wall_feedback,
             args.wall_feedback,
+            args.only,
         )
 
 

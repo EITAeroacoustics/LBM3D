@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 
 namespace lbm3d::tests {
 // Hash the global facet and ordered stencil, never rank-local indices.
@@ -31,7 +32,8 @@ inline unsigned long long SampleHash(WallSample const& sample) {
 }
 
 inline void AuditSampling(amrex::EBFArrayBoxFactory const& factory, int steps,
-                          amrex::Box domain, std::string const& shape) {
+                          amrex::Box domain, std::string const& shape,
+                          int sample_index) {
   using namespace amrex;
   BoxArray patches(domain);
   if (shape == "gap") {
@@ -78,9 +80,14 @@ inline void AuditSampling(amrex::EBFArrayBoxFactory const& factory, int steps,
         LBM_TEST_CHECK((sample.count > 0) == inside);
       }
       if (!sample.count) {
-        if (!counts[1])
-          std::cerr << "No visible fluid stencil at EB2 facet " << it()
-                    << ". Refine the gap or extend the finest patch.\n";
+        if (!counts[1]) {
+          // A rejection from another geometry must not satisfy this case.
+          std::ostringstream message;
+          message << "No visible fluid stencil case=" << sample_index
+                  << " at EB2 facet " << it()
+                  << ". Refine the gap or extend the finest patch.\n";
+          std::cerr << message.str();
+        }
         ++counts[1];
         continue;
       }
@@ -162,7 +169,7 @@ inline void AuditSampling(amrex::EBFArrayBoxFactory const& factory, int steps,
               << " blocked=" << counts[7] << " error=" << error
               << " stress_error=" << stress_error << " cut_links=" << counts[8]
               << " extended=" << counts[9] << " fingerprint=" << fingerprint
-              << '\n';
+              << " case=" << sample_index << '\n';
 }
 } // namespace lbm3d::tests
 #endif

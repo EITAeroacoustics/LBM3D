@@ -8,6 +8,10 @@
 #include <SurfelData.H>
 #include <AMReX_Reduce.H>
 #include <algorithm>
+#if LBM_ENABLE_TEST_HOOKS
+#include <limits>
+#include <optional>
+#endif
 namespace lbm3d::ibm {
 
 // Every lane reads the same direction in the reaction loop. Keep the
@@ -40,6 +44,19 @@ public:
 
 private:
   Device<GroupSpan> m_groups;
+#if LBM_ENABLE_TEST_HOOKS
+  // Reuse AMReX's per-block partials across all fine steps of one parity.
+  // Reading value() inside the loop would synchronize on every substep.
+  struct Phase {
+    amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum,
+                     amrex::ReduceOpMin, amrex::ReduceOpMin>
+        ops;
+    amrex::ReduceData<amrex::Long, double, double, double, int> data{ops};
+    amrex::Long steps = 0;
+  };
+  std::optional<Phase> m_phase[2];
+  int m_completed = -1;
+#endif
 
 public:
   WallFeedback(std::vector<case_io::EbBlock> const& blocks, int n,
@@ -175,10 +192,73 @@ public:
     torque[2] += amrex::get<5>(v);
   }
 #if LBM_ENABLE_TEST_HOOKS
+  void BeginWindow(int fine_step) {
+    AMREX_ALWAYS_ASSERT(m_completed < 0 && fine_step >= 0);
+    m_completed = fine_step;
+  }
+  void RecordAppliedStep(bool old_step_even) {
+    if (m_completed < 0)
+      return;
+    AMREX_ALWAYS_ASSERT(old_step_even == (m_completed % 2 == 0));
+    auto& slot = m_phase[m_completed % 2];
+    int const old_step = m_completed++;
+    if (!slot)
+      slot.emplace();
+    ++slot->steps;
+    if (m_groups.empty())
+      return;
+    auto const* spans = m_groups.data();
+    auto const* rhs = m_response.OrderedResidual().data();
+    auto const* factors = m_guard.FinalFactors().data();
+    // Each group span resides on its response root, including when the
+    // corresponding columns or torque centers are replicated remotely.
+    slot->ops.eval(
+        Count(m_groups.size()), slot->data,
+        [=] AMREX_GPU_DEVICE(int i) noexcept
+            -> amrex::GpuTuple<amrex::Long, double, double, double, int> {
+          auto const span = spans[i];
+          double const factor = factors[span.factor];
+          double const requested = Requested(span, rhs);
+          bool const limited = factor < 1.;
+          return {limited ? 1L : 0L, requested, (1. - factor) * requested,
+                  factor > 0. && factor <= 1. ? factor : -1.,
+                  limited ? old_step : std::numeric_limits<int>::max()};
+        });
+  }
+  std::array<WallLimitTotals, 2> TakeWindow() {
+    std::array<WallLimitTotals, 2> result{};
+    for (int i = 0; i < 2; ++i) {
+      auto& slot = m_phase[i];
+      if (!slot)
+        continue;
+      auto& total = result[i];
+      total.steps = slot->steps;
+      total.groups = total.steps * amrex::Long(m_groups.size());
+      if (!m_groups.empty()) {
+        auto const sums = slot->data.value();
+        total.limited = amrex::get<0>(sums);
+        total.requested = amrex::get<1>(sums);
+        total.withheld = amrex::get<2>(sums);
+        total.minimum = amrex::get<3>(sums);
+        if (total.limited)
+          total.first_limited = amrex::Long(amrex::get<4>(sums)) + 1;
+      }
+      slot.reset();
+    }
+    return result;
+  }
   auto const& Guard() const { return m_guard; }
   auto const& BaseMass() const { return m_base; }
   auto const& Arms() const { return m_arm; }
 #endif
+  AMREX_GPU_DEVICE static double Requested(GroupSpan span,
+                                           double const* rhs) noexcept {
+    double requested = 0.;
+    for (int j = span.first; j < span.end; j += 3)
+      requested += ::sqrt(rhs[j] * rhs[j] + rhs[j + 1] * rhs[j + 1] +
+                          rhs[j + 2] * rhs[j + 2]);
+    return requested;
+  }
   // Sample only when a load report is requested. Since the coupled
   // response is linear and each group uses one factor, the unfulfilled
   // correction is (1-factor) times the original tangential RHS.
@@ -196,10 +276,7 @@ public:
                  int i) noexcept -> amrex::GpuTuple<double, double, double> {
                auto const span = spans[i];
                double const factor = factors[span.factor];
-               double requested = 0.;
-               for (int j = span.first; j < span.end; j += 3)
-                 requested += ::sqrt(rhs[j] * rhs[j] + rhs[j + 1] * rhs[j + 1] +
-                                     rhs[j + 2] * rhs[j + 2]);
+               double const requested = Requested(span, rhs);
                return {factor < 1. ? 1. : 0., requested,
                        (1. - factor) * requested};
              });

@@ -8,7 +8,41 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-import T07_dns_re1600 as dns
+if __package__:
+    from . import T07_dns_re1600 as dns
+else:
+    import T07_dns_re1600 as dns
+
+
+def peak_by_offset(rows, interval, divisor):
+    """Replay shifted nominal cadences without changing the T07 assessment."""
+    stride = interval // divisor
+    end = int(rows[-1]["step"])
+    expected = sorted({1, end, *range(stride, end, stride)})
+    if [row["step"] for row in rows] != expected:
+        raise ValueError("missing or off-cadence TGV metric")
+    offsets = []
+    for offset in range(0, interval, stride):
+        # Keep the mandatory first and last samples exactly once. Use T07's
+        # central secant even next to a shorter first or last interval.
+        points = [
+            (row["time"] * dns.U0, row["mean_kinetic"] / dns.U0**2)
+            for row in rows
+            if row["step"] in (1, end) or row["step"] % interval == offset
+        ]
+        peak, time = max(
+            ((a[1] - c[1]) / (c[0] - a[0]), b[0])
+            for a, b, c in zip(points, points[1:], points[2:])
+        )
+        offsets.append(
+            dict(
+                step_offset=offset,
+                samples=len(points),
+                dissipation_peak=peak,
+                dissipation_peak_time=time,
+            )
+        )
+    return offsets
 
 
 def run(args):
@@ -20,6 +54,7 @@ def run(args):
         "preprocess": dns.sha256(args.preprocess),
         "reference": dns.DNS_SHA256,
         "cs": args.cs,
+        "cadence_divisor": args.cadence_divisor,
         "historical_limits": dns.LIMITS,
         "runs": {},
     }
@@ -27,6 +62,7 @@ def run(args):
     if dns.sha256(source) != dns.INPUT_SHA256[128]:
         raise ValueError("T07 source input changed")
     for grid in args.grids:
+        interval = grid * 25 // 128
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
             package = Path(tmp) / "package"
             inputs = folder / f"inputs_{grid}"
@@ -54,7 +90,7 @@ def run(args):
                     "physics.nu=0.000025",
                     "max_step=100000",
                     "stop_time=250",
-                    f"lbm3d.metrics_interval={grid * 25 // 128}",
+                    f"lbm3d.metrics_interval={interval // args.cadence_divisor}",
                     "amrex.the_arena_init_size=0",
                     f"turbulence.model={model}",
                 ]
@@ -74,6 +110,11 @@ def run(args):
                     ):
                         raise ValueError("missing model confirmation")
                     row = dns.assess(path, grid, reference)
+                    if args.cadence_divisor > 1:
+                        row["nominal_interval"] = interval
+                        row["peak_by_offset"] = peak_by_offset(
+                            dns.parse_log(path, grid), interval, args.cadence_divisor
+                        )
                 except ValueError as error:
                     row = {"error": str(error), "log_sha256": dns.sha256(path)}
                 row["input_sha256"] = dns.sha256(inputs)
@@ -93,9 +134,19 @@ if __name__ == "__main__":
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--cs", type=float, default=0.1)
     parser.add_argument(
+        "--cadence-divisor",
+        type=int,
+        default=1,
+        help="subdivide the nominal diagnostic interval without moving its samples",
+    )
+    parser.add_argument(
         "--grids", nargs="+", type=int, choices=(64, 128, 256), default=[64, 128, 256]
     )
     args = parser.parse_args()
     if not (math.isfinite(args.cs) and args.cs > 0):
         parser.error("expected positive finite Cs")
+    if args.cadence_divisor < 1 or any(
+        (grid * 25 // 128) % args.cadence_divisor for grid in args.grids
+    ):
+        parser.error("cadence divisor must divide every selected diagnostic interval")
     run(args)

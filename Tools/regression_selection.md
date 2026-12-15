@@ -31,6 +31,16 @@ python3 -B Tools/plan_regression.py --full
 - 遇到未登记文件列入 `unmapped` 并以状态码 2 退出。先核对调用关系、编译选项、默认参数、读写端及失败路径，再补充规则。新增源码同步更新[映射](plan_regression.py)与[单元测试](../Tests/Reviews/test_plan_regression.py)。工具看不到同一文件内的语义差异，须按实际影响补充或说明排除理由。
 - 计划没有执行结果。先跑相关单元测试、风格和模块检查。只改文字或格式时，无需运行 GPU 案例。改了公共头、构建或安装接口时，按影响另验安装消费者和交付包。影响推进开销时加 T16。各案例保留原有的 rank、步数、负例及判据，详见[提交前审查](../AGENTS.md#提交前代码审查)。
 
+### WMLES 补充选测
+
+通用计划将模型专项的触发文件列在 `additional.wmles` 中。核心专项使用 `--core-only`，此时 `wmles` 进入 `excluded`，共享源码触发的核心测试仍保留。需要模型专项时，向两个脚本传入相同的文件列表。下例生成[曲面测试](../Benchmarks/ChannelWMLES/TESTS.md#补充选测规则)清单。
+
+```sh
+set -- Source/Preprocess/EbTransport.cpp Tests/Preprocess/wall_receiver.py
+python3 Tools/plan_regression.py --paths "$@" --json > plan.json
+python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
+```
+
 ## 按测试目标执行
 
 安装后的模板和验证程序分开选测。`install` 运行 `Tests/Core/installed_delivery.sh`，检查模板在解包环境中的运行和复用。`verify` 从解包目录执行 `python3 verification/bin/lbm3d_verify.py 新目录`，按 `arguments.verify` 追加 `--case tgv`、`--case duct` 或 `--case sphere`。涉及多个验证案例或验证入口自身变化时，缺省 `standard` 同时检查 TGV、方管和小球。小球的六次恢复预检读取元数据，不能取代 T75 和 T82 的实际续算。

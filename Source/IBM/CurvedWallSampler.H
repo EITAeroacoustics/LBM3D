@@ -41,6 +41,12 @@ public:
                PhysicalPopulationReader const& physical, double tau);
   void Check() const;
   auto const& Targets() const { return m_targets; }
+#if LBM_ENABLE_TEST_HOOKS
+  // Reuse old-state macros after the normal exchange for the work audit.
+  auto const& SampleRows() const { return m_rows; }
+  auto const& SampleLinks() const { return m_links; }
+  auto const& SampleValues() const { return m_values; }
+#endif
   std::array<double, 4> LocalSummary() const;
 
 private:

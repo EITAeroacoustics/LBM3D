@@ -23,6 +23,9 @@ struct SurfaceOptions {
   bool check_points;
   int load_interval;
   std::string density_path;
+#if LBM_ENABLE_TEST_HOOKS
+  int limit_window = 0;
+#endif
 };
 struct LoadedCasePackage;
 struct SurfelBoxData;
@@ -42,7 +45,13 @@ public:
                    OutputMask* mask, SurfaceOptions const& options);
   ~SurfelRunAdapter();
 
-  bool ObservesSteps() const { return m_load_interval > 0; }
+  bool ObservesSteps() const {
+#if LBM_ENABLE_TEST_HOOKS
+    if (m_window > 0)
+      return true;
+#endif
+    return m_load_interval > 0;
+  }
   PopulationStepCorrection* Correction() const;
   void Initialize(std::vector<LBM3D const*> const& levels);
   void AfterStep(std::vector<LBM3D const*> const& levels,
@@ -52,6 +61,10 @@ public:
               double final_composite_mass);
 
 private:
+#if LBM_ENABLE_TEST_HOOKS
+  int m_window = 0, m_first_coarse = 0, m_first_fine = 0;
+  void FlushWindow(int coarse, int fine);
+#endif
   void PrintFluidMass(char const* label,
                       std::vector<LBM3D const*> const& levels,
                       double composite_mass);

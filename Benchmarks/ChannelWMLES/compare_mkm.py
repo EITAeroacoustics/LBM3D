@@ -8,7 +8,10 @@ from math import sqrt
 from pathlib import Path
 from statistics import fmean
 
-from statistics_window import DRIVE
+if __package__:
+    from .statistics_window import DRIVE
+else:
+    from statistics_window import DRIVE
 
 CHECKSUMS = {
     "means": "1dfe3ffc6de411c8c137add2e7276d7f8f96f5506266fe1d484d456a66bd5972",
@@ -33,9 +36,26 @@ def reference(folder):
     return [(m[0], m[2], -s[5], sqrt(s[3])) for m, s in zip(means, stresses)]
 
 
+def first_cell_average(table, half):
+    # Sensitivity to the observation operator only. The primary comparison
+    # remains the value interpolated at the lattice point.
+    end = 1 / half
+    hi = bisect_left(table, (end,))
+    left, right = table[hi - 1], table[hi]
+    last = left[1] + (right[1] - left[1]) * (end - left[0]) / (right[0] - left[0])
+    points = [row[:2] for row in table[:hi]] + [(end, last)]
+    return (
+        sum((v + u) * (b - a) / 2 for (a, u), (b, v) in zip(points, points[1:])) / end
+    )
+
+
 def compare(run, table):
     profile = run["profile"]
     half = run["half"]
+    if len(profile) != 2 * half or [row["j"] for row in profile] != list(
+        range(2 * half)
+    ):
+        raise ValueError("expected an ordered two-wall profile")
     folded = []
     errors = []
     for j in range(half):
@@ -61,6 +81,42 @@ def compare(run, table):
         run["nominal_y_plus"] * sqrt(abs(s) / DRIVE) for s in run["tail"]["stress"]
     ]
     summary["folded_y_u_minus_uv_vrms"] = folded
+    if "integral" in run["tail"]:
+        summary["sample_y_plus_integrated"] = [
+            run["nominal_y_plus"] * sqrt(abs(s) / DRIVE)
+            for s in run["tail"]["integral"]["stress"]
+        ]
+        # Keep individual wall velocities. Fold the upper Reynolds stress
+        # with opposite sign before comparison in lower-wall coordinates.
+        probes = {}
+        for name, j in (
+            ("first", 0),
+            ("second", 1),
+            ("sample", run["layer"] - 1),
+            ("center", half - 1),
+        ):
+            y, u, uv, _ = folded[j]
+            du, duv, _ = errors[j]
+            probes[name] = dict(
+                y_plus=y,
+                u_plus=u,
+                mkm_u_plus=u - du,
+                lower_u_plus=profile[j]["u_plus"],
+                upper_u_plus=profile[-1 - j]["u_plus"],
+                resolved_minus_uv=uv,
+                mkm_minus_uv=uv - duv,
+            )
+        summary["probes"] = probes
+        summary["mkm_first_cell_average"] = first_cell_average(table, half)
+        summary["outer_u_rms"] = sqrt(
+            fmean(e[0] ** 2 for j, e in enumerate(errors) if (j + 0.5) / half >= 0.2)
+        )
+        squared = [e[0] ** 2 for e in errors]
+        total = sum(squared)
+        summary["first_u_squared_error_share"] = squared[0] / total if total else None
+        summary["first_two_u_squared_error_share"] = (
+            sum(squared[:2]) / total if total else None
+        )
     return summary
 
 

@@ -158,13 +158,13 @@ void TraceWallPath(int q, amrex::IntVect const& fine, amrex::IntVect const& end,
   }
 }
 
-void RunAudit() {
+void RunAudit(int sample_index) {
   using namespace amrex;
   ParmParse params("test");
   std::string shape = "sphere";
   double shift = 0;
   int steps = 2;
-  params.query("shape", shape);
+  params.query("shape", shape, sample_index);
   bool moments = false;
   params.query("moments", moments);
   bool shear = false;
@@ -194,8 +194,8 @@ void RunAudit() {
                    !audit.inspect_facets);
     audit.replay = audit.flux = true;
   }
-  params.query("shift", shift);
-  params.query("subdivisions", steps);
+  params.query("shift", shift, sample_index);
+  params.query("subdivisions", steps, sample_index);
   LBM_TEST_CHECK(steps == 1 || steps == 2 || steps == 4 || steps == 8);
   bool guard = false;
   params.query("positivity", guard);
@@ -251,7 +251,7 @@ void RunAudit() {
   auto factory = makeEBFabFactory(fine, boxes, mapping, {halo, halo, halo},
                                   EBSupport::full);
   if (sampling) {
-    tests::AuditSampling(*factory, steps, fine.Domain(), shape);
+    tests::AuditSampling(*factory, steps, fine.Domain(), shape, sample_index);
     return;
   }
   if (audit.flux)
@@ -345,7 +345,22 @@ void RunAudit() {
 
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
-  lbm3d::preprocess::RunAudit();
-  amrex::EB2::IndexSpace::pop();
+  {
+    amrex::ParmParse params("test");
+    bool sampling = false;
+    params.query("sampling", sampling);
+    int const count =
+        sampling && params.contains("shape") ? params.countval("shape") : 1;
+    if (count > 1) {
+      LBM_TEST_CHECK(params.countval("shift") == count &&
+                     params.countval("subdivisions") == count);
+    }
+    // Sampling has no path replay. Destroy the factory and pop its EB2
+    // geometry before allocating the next case on the same communicator.
+    for (int i = 0; i < count; ++i) {
+      lbm3d::preprocess::RunAudit(i);
+      amrex::EB2::IndexSpace::pop();
+    }
+  }
   amrex::Finalize();
 }

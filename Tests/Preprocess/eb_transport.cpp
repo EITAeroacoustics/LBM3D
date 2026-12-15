@@ -1,6 +1,7 @@
 #include "DistributedRecords.H"
 #include "EbTestRuntime.H"
 #include "EbTransport.H"
+#include "EbWallGuardBuilder.H"
 #include "EbWallResponse.H"
 #include "TestCheck.H"
 
@@ -158,6 +159,79 @@ std::uint64_t HashRoute(Transfer const& path) {
   append(path.route.reflections);
   append(path.route.departure.volume);
   return value;
+}
+
+// Two cut cells in a single transport cell. Check the moments received
+// by each side independently, including reversal and a two-hit prefix.
+void CheckSmallContacts() {
+  using namespace lbm3d::case_io;
+  Box const box(IntVect(0), IntVect(3));
+  BaseFab<EBCellFlag> flags(box, 1);
+  FArrayBox area(box, 1);
+  IntVect const here(1, 1, 1), left(0, 1, 1), right(2, 1, 1), upper(1, 2, 1);
+  auto run = [&](double first, double other, int hits, bool response,
+                 bool diagonal, bool reverse) {
+    for (BoxIterator it(box); it.ok(); ++it)
+      flags(it(), 0).setRegular();
+    auto const a = diagonal ? upper : here;
+    flags(a, 0).setSingleValued();
+    area(a, 0) = first;
+    if (other > 0.) {
+      flags(right, 0).setSingleValued();
+      area(right, 0) = other;
+    }
+    if (hits == 2) {
+      flags(left, 0).setSingleValued();
+      area(left, 0) = 1.;
+    }
+    EbWallGuardBuilder builder(response, area.const_array(), 4);
+    builder.Record(diagonal ? 7 : (reverse ? 2 : 1), reverse ? right : here,
+                   IntVect(0), {.25, .5, .75}, .125, hits, {},
+                   flags.const_array());
+    EbTransportCell cell{};
+    cell.fluid.volume = 1.;
+    WallSpin spin{};
+    builder.Finish(cell, width, spin);
+    LBM_TEST_CHECK(cell.guards.size() == 1);
+    auto const& codes = cell.guards.front().contacts;
+    LBM_TEST_CHECK(codes.size() == (other > 0 || hits == 2 ? 2 : 1));
+    if (hits == 2) {
+      LBM_TEST_CHECK(codes.front() > 0 && codes.back() < 0 &&
+                     spin.returns.size() == 4);
+      for (auto const& pair : spin.returns)
+        LBM_TEST_CHECK(pair.volume == .03125);
+    } else {
+      LBM_TEST_CHECK(spin.returns.empty());
+      for (int code : codes)
+        LBM_TEST_CHECK(code < 0 && -code < EbWallGuard::radix);
+    }
+    double total = 0., assigned = 0.;
+    for (auto const& dep : spin.deposits) {
+      LBM_TEST_CHECK(dep.volume > 0.);
+      for (int d = 0; d < 3; ++d)
+        LBM_TEST_CHECK(dep.offset[d] == dep.volume * (d + 1) * .25);
+      total += dep.volume;
+      if (hits == 2)
+        LBM_TEST_CHECK(dep.volume == .0625);
+      if (dep.code > 0 && IntVect(WallFacetOffset(dep.code)) == a)
+        assigned = dep.volume;
+    }
+    LBM_TEST_CHECK(total == .125 * hits);
+    return assigned;
+  };
+  // EB2 area is measured in subcell units, h^2 comprises 16 such units.
+  double const tiny = 0x1p-26, cap = (ndir - 1) * 0x1p-22;
+  double const expected = .125 * tiny / (tiny + cap);
+  LBM_TEST_CHECK(run(tiny, 1., 1, true, false, false) == expected);
+  LBM_TEST_CHECK(run(tiny, 1., 1, true, false, true) == expected);
+  LBM_TEST_CHECK(run(tiny, 1., 1, true, true, false) == expected);
+  LBM_TEST_CHECK(run(tiny, 0., 1, true, false, false) == .125);
+  LBM_TEST_CHECK(run(cap, 1., 1, true, false, false) == .0625);
+  LBM_TEST_CHECK(run(tiny, .25, 1, true, false, false) == expected);
+  LBM_TEST_CHECK(run(tiny, 3. * tiny, 1, true, false, false) == .03125);
+  LBM_TEST_CHECK(run(tiny, 1., 1, false, false, false) == .0625);
+  LBM_TEST_CHECK(run(tiny, 1., 2, true, false, false) == .0625);
+  LBM_TEST_CHECK(run(0x1p-80, 1., 1, true, false, false) > 0.);
 }
 
 void CheckWallResponse() {
@@ -459,6 +533,7 @@ int main(int argc, char** argv) {
     params.query("block", block);
     params.query("wall", wall);
     CheckRejection();
+    CheckSmallContacts();
     CheckWallResponse();
     Run(shape, subdivisions, block, wall);
     amrex::EB2::IndexSpace::pop();
