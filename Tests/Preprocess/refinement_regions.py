@@ -1,6 +1,7 @@
 """Exercise region input, whole-block pruning and exact replay on installed binaries."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -109,11 +110,11 @@ def hashes(path, boxes, key):
 
 
 def exercise(root, writer, solver):
-    def launch(work, ranks, binary, *args, failure=None):
+    def execute(work, ranks, binary, *args):
         cmd = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
         if binary == solver:
             cmd += ["python3", str(ROOT / "Benchmarks/TGV3D/rank_gpu.py")]
-        run = subprocess.run(
+        return subprocess.run(
             [*cmd, str(binary), *args],
             env=dict(os.environ, OMP_NUM_THREADS="2", LBM_GPU_MAP="0,1,2,3"),
             cwd=work,
@@ -122,6 +123,9 @@ def exercise(root, writer, solver):
             text=True,
             timeout=180,
         )
+
+    def launch(work, ranks, binary, *args, failure=None):
+        run = execute(work, ranks, binary, *args)
         if failure:
             assert run.returncode and failure in run.stdout, run.stdout
         elif run.returncode:
@@ -143,6 +147,31 @@ def exercise(root, writer, solver):
     ]:
         (root / "bad.inputs").write_text(BASE + text)
         launch(root, 2, writer, "--check-config", "bad.inputs", failure=reason)
+
+    # A failed or interrupted job can leave a private partial file. Neither
+    # entry point may truncate it or follow dangling links at publication.
+    cube(root / "body.stl")
+    final = root / "actual.txt"
+    partial = root / "actual.txt.partial"
+
+    def reject_layout(mode="--check-config", package="package"):
+        config = BASE.replace("= package", f"= {package}") + REGIONS
+        (root / "bad.inputs").write_text(config)
+        launch(root, 2, writer, mode, "bad.inputs", failure="refinement.layout_output:")
+        assert not (root / package).exists()
+
+    partial.write_bytes(b"unfinished layout")
+    for mode in ("--check-config", "--config"):
+        reject_layout(mode)
+        assert partial.read_bytes() == b"unfinished layout"
+        assert not final.exists()
+    partial.unlink()
+    final.symlink_to("missing")
+    reject_layout()
+    assert final.is_symlink() and not (root / "missing").exists()
+    final.unlink()
+    reject_layout(package=partial.name)
+    assert not final.exists() and not partial.exists()
 
     # V23 requires exact parent coverage even for a one-cell-wide patch
     # with non-aligned bounds and different maximum block sizes per axis.
@@ -232,9 +261,11 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
         log = launch(work, write, writer, "--check-config", "preprocess.inputs")
         assert "CONFIG_OK" in log and not (work / "package").exists()
         assert (work / "actual.txt").exists() == (name == "replay")
+        assert not (work / "actual.txt.partial").exists()
         if name in ("default", "on"):
             assert "removed_blocks=8 removed_cells=4096" in log, log
         launch(work, write, writer, "--config", "preprocess.inputs")
+        assert not (work / "actual.txt.partial").exists()
         actual = (work / "actual.txt").read_text()
         if name == "default":
             layout = actual
@@ -269,6 +300,32 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
             changed = [b for b, v in state.items() if v[1] != original[b][1]]
             assert not changed, changed
         print(name, write, read, len(boxes), "PASS", flush=True)
+
+    # Distinct packages contend for one layout. The loser may fail during
+    # preflight, exclusive creation, or publication. Only the winner can
+    # write a package, and its exact BoxArray order must survive the race.
+    def contend(name):
+        work = root / name
+        config = (work / "preprocess.inputs").read_text()
+        config = config.replace("= package", "= contender").replace(
+            "= actual.txt", "= ../actual.txt"
+        )
+        (work / "contender.inputs").write_text(config)
+        run = execute(work, 2, writer, "--config", "contender.inputs")
+        if run.returncode:
+            assert "refinement.layout_output:" in run.stdout, run.stdout
+            assert not (work / "contender").exists()
+            return False
+        assert (work / "contender/Complete").exists()
+        return True
+
+    names = ("full", "default")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(contend, names))
+    assert sum(results) == 1, results
+    winner = root / names[results.index(True)]
+    assert final.read_bytes() == (winner / "actual.txt").read_bytes()
+    print("layout publication PASS", flush=True)
 
 
 if __name__ == "__main__":

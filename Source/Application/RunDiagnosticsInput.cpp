@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <exception>
 #include <utility>
@@ -213,7 +214,31 @@ DiagnosticsConfig::DiagnosticsConfig(
   }
   if (amrex::ParallelDescriptor::IOProcessor()) {
     try {
-      outputs = user_outputs ? *user_outputs : InternalFiles(*this).Resolve();
+      if (user_outputs) {
+        outputs = *user_outputs;
+      } else {
+        // Direct callers retain per-format overwrite rules outside both inputs.
+        outputs = InternalFiles(*this).Resolve();
+        if (!outputs.empty()) {
+          namespace fs = std::filesystem;
+          std::string package, restart;
+          amrex::ParmParse("package").query("path", package);
+          amrex::ParmParse("restart").query("path", restart);
+          input::ProtectedInputs const roots(package, restart);
+          for (auto const& output : outputs) {
+            roots.Check(output.resolved, output.key + ": choose an output");
+            // A hard link can name an input inode outside its tree. A
+            // dangling symlink may also redirect the first write into it.
+            auto const status = fs::symlink_status(output.path);
+            if (fs::exists(status) && (!fs::is_regular_file(status) ||
+                                       fs::hard_link_count(output.path) != 1))
+              throw std::runtime_error(output.key +
+                                       ": expected a new file or a regular "
+                                       "file with one link: " +
+                                       output.path);
+          }
+        }
+      }
     } catch (std::exception const& error) {
       amrex::Abort(error.what());
     }

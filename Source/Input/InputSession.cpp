@@ -92,8 +92,15 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage,
     return;
   try {
     if (stage == Stage::Solve) {
-      m_outputs =
-          config.files.Resolve(config.parameters.at("package.path").front());
+      auto const restart = config.parameters.find("restart.path");
+      ProtectedInputs const roots(
+          config.parameters.at("package.path").front(),
+          restart == config.parameters.end() ? "" : restart->second.front());
+      // A real run writes its effective configuration here. Check the same
+      // destination in preflight, even when no diagnostic has been selected.
+      if (!config.parameters.count("lbm3d.timing"))
+        roots.Check(fs::current_path(), "Choose a working directory");
+      m_outputs = config.files.Resolve(roots);
     } else {
       auto const& directory = config.parameters.at("package.path").front();
       if (fs::exists(directory) || fs::is_symlink(directory))
@@ -127,7 +134,11 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage,
     }
     Report(header.str());
   } catch (std::exception const& error) {
-    amrex::Abort(error.what());
+    // A file error may mean the working directory itself is a protected
+    // input. Abort the whole job without writing a backtrace into that tree.
+    std::fprintf(stderr, "LBM3D input error: %s\n", error.what());
+    std::fflush(stderr);
+    amrex::ParallelDescriptor::Abort(EXIT_FAILURE, false);
   }
 }
 

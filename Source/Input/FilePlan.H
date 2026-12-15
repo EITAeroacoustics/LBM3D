@@ -15,6 +15,20 @@ struct OutputFile {
   std::filesystem::path resolved;
 };
 
+// Resolve input trees once on the I/O rank. Callers pass canonical targets
+// (or their canonical parent for a generated name such as a checkpoint).
+class ProtectedInputs {
+public:
+  ProtectedInputs(std::string const& package = {},
+                  std::string const& restart = {});
+  bool HasPackage() const { return !m_package.empty(); }
+  void Check(std::filesystem::path const& target,
+             std::string const& description) const;
+
+private:
+  std::filesystem::path m_package, m_restart;
+};
+
 class FilePlan {
 public:
   void Input(std::string const& path);
@@ -23,7 +37,7 @@ public:
 
   // A user run protects every target and the whole package. Internal callers
   // explicitly mark the formats that also require a new file.
-  std::vector<OutputFile> Resolve(std::string const& package = {}) const;
+  std::vector<OutputFile> Resolve(ProtectedInputs const& inputs = {}) const;
 
 private:
   struct Request {

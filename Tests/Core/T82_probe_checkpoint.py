@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -26,6 +27,24 @@ probe.slow.output_file = {name}-slow.csv
 probe.slow.fields = velocity_z
 probe.slow.interval_steps = 3
 """
+
+
+def checkpoint_snapshot(directory):
+    """Compare a small test checkpoint including subfiles and empty directories."""
+    contents = {}
+    for path in directory.rglob("*"):
+        name = path.relative_to(directory)
+        if path.is_symlink():
+            contents[name] = path.readlink()
+        elif path.is_dir():
+            contents[name] = None
+        else:
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                while block := stream.read(1 << 20):
+                    digest.update(block)
+            contents[name] = digest.digest()
+    return contents
 
 
 def main():
@@ -57,8 +76,11 @@ def main():
             timeout=120,
         )
 
-        def run(text, ranks=1, check=False, error=None):
-            (work / "test.inputs").write_text(text)
+        def run(text, ranks=1, check=False, error=None, cwd=work, direct=None):
+            inputs = work / "test.inputs"
+            if direct is None:
+                inputs.write_text(text)
+                direct = ["--check-config" if check else "--config", inputs.resolve()]
             result = subprocess.run(
                 [
                     "mpirun",
@@ -67,10 +89,9 @@ def main():
                     sys.executable,
                     ROOT / "Benchmarks/TGV3D/rank_gpu.py",
                     args.solver.resolve(),
-                    "--check-config" if check else "--config",
-                    "test.inputs",
+                    *direct,
                 ],
-                cwd=work,
+                cwd=cwd,
                 env=dict(os.environ, LBM_GPU_MAP=",".join(map(str, range(ranks)))),
                 text=True,
                 stdout=subprocess.PIPE,
@@ -220,6 +241,61 @@ def main():
         )
         checkpoint = work / "state_2"
         assert (checkpoint / "Complete").is_file()
+        # A completed restart is input, including its per-level directories.
+        # Exercise aliases in both directions and protect the run record too.
+        original = checkpoint_snapshot(checkpoint)
+        (work / "saved").symlink_to(checkpoint.name, target_is_directory=True)
+        assert (work / "saved/AA_0/State.h5").is_file()
+        (work / "source-package").symlink_to("package", target_is_directory=True)
+        direct = [
+            "package.path=source-package",
+            "physics.nu=0.02",
+            "max_step=5",
+            "amrex.the_arena_init_size=0",
+            "restart.path=state_2",
+        ]
+        for directory, reason in (
+            ("package", "package"),
+            ("saved", "restart directory"),
+        ):
+            run(
+                "",
+                direct=[*direct, f"lbm3d.volume_path={directory}/new.xdmf"],
+                error=f"outside the {reason}",
+            )
+            assert not list((work / directory).glob("new*"))
+        (work / "hard.csv").hardlink_to(checkpoint / "Header")
+        (work / "dangling.csv").symlink_to("saved/new.csv")
+        for path in ("hard.csv", "dangling.csv"):
+            run(
+                "",
+                direct=[
+                    *direct,
+                    "lbm3d.sample_points_input=valid.csv",
+                    f"lbm3d.sample_points_output={path}",
+                ],
+                error="file with one link",
+            )
+            (work / path).unlink()
+        resume = BASE + "restart.path = state_2\n"
+        for text, ranks, cwd in [
+            (resume + GROUPS.format(name="saved/AA_0/new"), 2, work),
+            (
+                BASE + "restart.path = saved\nvolume.output_file = state_2/new.h5\n",
+                1,
+                work,
+            ),
+            (resume + "checkpoint.prefix = saved/new\n", 1, work),
+            (
+                BASE.replace("= package", "= ../package") + "restart.path = .\n",
+                1,
+                checkpoint,
+            ),
+        ]:
+            for check in (True, False):
+                run(text, ranks, check, "outside the restart directory", cwd=cwd)
+        after = checkpoint_snapshot(checkpoint)
+        assert after == original
         for check in (True, False):
             run(
                 jobs(

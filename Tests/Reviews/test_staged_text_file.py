@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 
-INCLUDE = Path(__file__).resolve().parents[2] / "Source" / "Application"
+INCLUDE = Path(__file__).resolve().parents[2] / "Source" / "Input"
 
 
 @unittest.skipUnless(shutil.which("c++"), "requires a C++17 compiler")

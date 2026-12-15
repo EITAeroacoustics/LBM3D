@@ -76,6 +76,7 @@ NEEDS = {
 PROBE = "17@probes 22 82@restart user@probes,probe-fault,continuation probe-fault T84"
 FIELDS = "78 79 80"
 DIAGNOSTIC_FILES = f"{PROBE} 17@plane user@input,fields 82@paths 67 {FIELDS}"
+STAGED_TEXT = f"{PROBE} 14 17@plane user@fields {FIELDS} regions"
 RESTART = "75 82@paths,restart fault T77"
 TEMPLATES = {
     "ChannelWMLES",
@@ -102,7 +103,8 @@ SOURCE = {
         "StepObserver": f"consumer 10 {PROBE}",
         "DiagnosticOptions": DIAGNOSTIC_FILES,
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
-        "StagedTextFile": f"{PROBE} 14 17@plane user@fields {FIELDS}",
+        # Diffs against the pre-move baseline include the deleted header.
+        "StagedTextFile": STAGED_TEXT,
         "SamplePlane": "14 17@plane user@fields 78",
         "ScientificFile ScientificOutput NativePlane OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80",
@@ -125,7 +127,8 @@ SOURCE = {
         "SolverParameters": CORE + " 10 smaginput",
     },
     "Input": {
-        "FilePlan": DIAGNOSTIC_FILES,
+        "FilePlan": DIAGNOSTIC_FILES + " regions",
+        "StagedTextFile": STAGED_TEXT,
         "InputSession UserInput": "user regions 23 81 82 83 smaginput installed T84",
         "ResourceLog": "81 74 T76",
     },

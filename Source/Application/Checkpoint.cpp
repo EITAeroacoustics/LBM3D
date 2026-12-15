@@ -5,6 +5,7 @@
 #include <BlockArchive.H>
 #include <CasePackage.H>
 #include <CaseDefinition.H>
+#include <FilePlan.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <PhysicalStateDiagnostics.H>
@@ -279,10 +280,9 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
     if (mpi::IOProcessor()) {
       auto const raw = fs::absolute(m_prefix).parent_path();
       auto const parent = fs::weakly_canonical(raw);
-      auto const relative = parent.lexically_relative(
-          fs::weakly_canonical(fs::absolute(directory)));
-      if (!fs::is_directory(raw) ||
-          (!relative.empty() && *relative.begin() != ".."))
+      input::ProtectedInputs(directory, m_restart)
+          .Check(parent, "Choose checkpoint.prefix in an existing directory");
+      if (!fs::is_directory(raw))
         throw std::runtime_error("Choose checkpoint.prefix in an existing "
                                  "directory outside the package: " +
                                  m_prefix);

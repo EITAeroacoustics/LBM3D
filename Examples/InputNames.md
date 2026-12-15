@@ -157,7 +157,9 @@ refinement.center.upper_corner = 24 24 24
 
 无 STL 的矩形补丁会保留向外取整后的覆盖范围，边缘块可能小于常规对齐尺寸。固定 STL 的区域允许 AMReX 根据分块扩大覆盖。粗化可能增加内部粗细层界面，建议比较实际推进时间和显存，再决定是否开启。做开关对照时请使用不同的包目录和布局输出文件。
 
-固定 STL 区域模式可加 `refinement.layout_output = actual.txt`，指向已有目录下的新文件。正式前处理会导出最终分块。复用时保持几何、基础网格和算域一致，更换包目录，将全部 `refinement.*` 项替换为以下两行。
+固定 STL 区域模式可加 `refinement.layout_output = actual.txt`，把最终分块导出到已有目录。请留出 `actual.txt` 和 `actual.txt.partial` 两个新文件名，均须与包目录错开。前处理独占写入暂存文件，完整写入后才发布正式文件。遇到同名文件或中断遗留的暂存文件，请使用新名称。布局文件只记录分块，案例包仍以 `Complete` 为完成标志。
+
+复用时保持几何、基础网格和算域一致，更换包目录，将全部 `refinement.*` 项替换为以下两行。
 
 ```ini
 refinement.mode = layout
@@ -251,6 +253,8 @@ T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory
 | `checkpoint.prefix = out/state` | 按保存步号生成目录，例如第 100 步的 `out/state_100` |
 
 多组探针可以共用点表，每组须使用独立的输出名。相对路径从启动程序的工作目录计算。目录软链接指向同一位置也会判为冲突。路径中经过的目录都须存在，例如 `missing/../out.csv` 会因 `missing` 不存在而被拒绝。预检不会预留文件，多个作业请使用各自的目录。
+
+**请在输入目录之外启动求解。** 程序会在工作目录写入本次生效的配置。请把工作目录、输出文件、暂存文件和新断点放在 `package.directory` 和 `restart.path` 及其子目录之外。比如从 `state_100` 续算时，在上级目录启动，指定 `restart.path = state_100`、`checkpoint.prefix = next`。不要把新前缀写成 `state_100/next`。
 
 ### 单层终态截面　追加到 run.inputs
 

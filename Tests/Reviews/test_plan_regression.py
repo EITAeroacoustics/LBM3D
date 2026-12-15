@@ -47,7 +47,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_probe_and_shared_file_publication(self):
         probe = "Source/Application/ProbeSeries.cpp"
-        writer = "Source/Application/StagedTextFile.H"
+        writer = "Source/Input/StagedTextFile.H"
         narrow = regression.plan([probe])
         self.assertEqual(set(narrow["jobs"]), {"17", "22", "82", "user"})
         self.assertEqual(set(narrow["additional"]), {"probe-fault", "T84"})
@@ -60,7 +60,7 @@ class SelectionTest(unittest.TestCase):
         combined = regression.plan([probe, writer, writer])
         self.assertEqual(
             set(combined["jobs"]) - set(narrow["jobs"]),
-            {"14", "78write", "78", "79", "80"},
+            {"14", "78write", "78", "79", "80", "regions"},
         )
         self.assertEqual(combined["jobs"]["22"], [probe, writer])
         self.assertEqual(len(combined["jobs"]["78write"]), 2)
@@ -74,10 +74,10 @@ class SelectionTest(unittest.TestCase):
                 path = f"Source/{stem}{suffix}"
                 with self.subTest(path=path):
                     selected = regression.plan([path], core_only=True)
-                    self.assertEqual(
-                        set(selected["jobs"]),
-                        {"user", "17", "22", "67", "78write", "78", "79", "80", "82"},
-                    )
+                    jobs = {"user", "17", "22", "67", "78write", "78", "79", "80", "82"}
+                    if stem == "Input/FilePlan":
+                        jobs.add("regions")
+                    self.assertEqual(set(selected["jobs"]), jobs)
                     self.assertEqual(
                         set(selected["additional"]), {"probe-fault", "pv", "T84"}
                     )

@@ -69,6 +69,7 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 | --- | --- | --- |
 | 探针写出 `ProbeSeries.cpp` | T17、T22、T82、T84、用户配置和写入故障 | 共用临时文件发布逻辑还涉及截面、XDMF 与科学场，补 T14、T78～T80 和 ParaView 实读 |
 | 诊断声明 `DiagnosticOptions` 或文件检查 `FilePlan` | 用户配置输入、探针、故障、科学场与续算，T17 截面和探针，T22、T82 路径和恢复、T84、探针写入故障 | 字段与暂存文件命名共用声明，核对 T67、T78～T80、写包和 ParaView 实读。涉及断点规划或应用入口时合并对应任务 |
+| 布局文件保护 | `FilePlan`、`StagedTextFile` 改动均补 `regions`，核对暂存名冲突、同名竞争及重放 | 修改加密布局本身时再按 AMReX 分层和几何路径扩展。续算目录保护由 T82 的 `restart` 目标覆盖 |
 | 运行控制 | T08、T10、T17、探针及续算 | 影响分层时钟时补各层子步、极薄补丁与稀疏交界 |
 | Halo 交换 | T08、T11、T18、T21、T31、T74、T81 和分区、扩展专项 | 碰撞或奇偶槽映射变化须补 AA 双缓冲参考 |
 | 入口、出口和镜面交线 | T19、T21、T24、小球 T61 及相关响应 | 改动缓冲再加 T62、T65 和力项、稀疏存储检查 |

@@ -1,11 +1,11 @@
 #include "PreprocessGrid.H"
 #include <RefinementBoxLimits.H>
+#include <StagedTextFile.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_TagBox.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 #include <utility>
-#include <fstream>
-#include <filesystem>
 
 namespace lbm3d::preprocess {
 void InitialGrid::ErrorEst(int level, amrex::TagBoxArray& tags, amrex::Real,
@@ -78,14 +78,17 @@ std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
   return regions;
 }
 void WriteLayout(std::string const& path, amrex::AmrMesh const& mesh) {
-  if (amrex::ParallelDescriptor::IOProcessor() && !path.empty()) {
+  if (path.empty())
+    return;
+  auto publish = [&] {
+    StagedTextFile file;
+    if (!file.Create(path + ".partial"))
+      return false;
+    auto& out = file.Stream();
     int const levels = mesh.finestLevel() + 1;
     amrex::Long count = 0;
     for (int lev = 0; lev < levels; ++lev)
       count += mesh.boxArray(lev).size();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!std::filesystem::exists(path),
-                                     "Tagged layout output already exists.");
-    std::ofstream out(path);
     out << "LBM3D_REFINEMENT_LAYOUT_V1\n" << levels << " " << count << "\n";
     for (int lev = 0; lev < levels; ++lev) {
       auto const& boxes = mesh.boxArray(lev);
@@ -99,9 +102,14 @@ void WriteLayout(std::string const& path, amrex::AmrMesh const& mesh) {
         out << "\n";
       }
     }
-    out.close();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(out.good(),
-                                     "Cannot finish tagged layout output.");
-  }
+    return file.Finish(path);
+  };
+  // No rank may start a package if another job claimed the layout name.
+  namespace mpi = amrex::ParallelDescriptor;
+  int published = mpi::IOProcessor() && publish();
+  mpi::Bcast(&published, 1, mpi::IOProcessorNumber());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      published, "Cannot create or publish refinement.layout_output: " + path +
+                     ". Check the destination and its .partial file.");
 }
 } // namespace lbm3d::preprocess

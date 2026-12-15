@@ -1,6 +1,7 @@
 #include "CasePackageWriter.H"
 #include "PreprocessGrid.H"
 
+#include <FilePlan.H>
 #include <InitialMacroWriter.H>
 #include <InputSession.H>
 #include <ResourceLog.H>
@@ -9,7 +10,6 @@
 #include "EbGeometry.H"
 #include "EbAudit.H"
 #include "SolidCoarsening.H"
-#include <filesystem>
 #include <EbPackageWriter.H>
 #include <SpongeData.H>
 #include <UniformCase.H>
@@ -296,18 +296,14 @@ int main(int argc, char* argv[]) {
     if (!config.layout_output.empty() &&
         amrex::ParallelDescriptor::IOProcessor()) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !config.has_layout && config.has_stl &&
-              std::filesystem::weakly_canonical(
-                  std::filesystem::absolute(config.layout_output)) !=
-                  std::filesystem::weakly_canonical(
-                      std::filesystem::absolute(directory)) &&
-              std::filesystem::is_directory(
-                  std::filesystem::absolute(config.layout_output)
-                      .parent_path()) &&
-              !std::filesystem::exists(config.layout_output) &&
-              !std::filesystem::is_symlink(config.layout_output),
-          "refinement.layout_output must be a new file distinct from "
-          "package.directory.");
+          !config.has_layout && config.has_stl,
+          "refinement.layout_output requires fixed STL regions.");
+      lbm3d::input::FilePlan files;
+      files.Output("refinement.layout_output", config.layout_output,
+                   "layout file");
+      files.Output("refinement.layout_output",
+                   config.layout_output + ".partial", "temporary layout file");
+      files.Resolve(directory);
     }
     if (session.Enabled()) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
