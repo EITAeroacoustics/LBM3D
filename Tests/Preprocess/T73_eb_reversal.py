@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -146,14 +147,26 @@ amrex.the_arena_init_size = 0
     # continuum. This also exercises the nonzero stored deviations.
     static, count, density = simulate(0)
     support = check_support(root / "0/package") if args.wall_feedback else {}
+    shutil.rmtree(root / "0")
     pressure_error = max(abs(rho / 3 - 0.375) for rho in density.values())
     static_load = max(abs(v) for row in static for v in row)
     if pressure_error > 1e-8 or static_load > 1e-10:
         raise AssertionError((pressure_error, static_load))
+    if args.only == "static":
+        return {
+            **support,
+            "only": "static",
+            "steps": len(static),
+            "polygons": count,
+            "max_abs_static_pressure_error": pressure_error,
+            "max_abs_static_load": static_load,
+        }
     forward, polygons, plus_density = simulate(1)
+    shutil.rmtree(root / "1")
     reverse, mirrored, minus_density = simulate(-1)
     if (
         count != polygons
+        or mirrored != polygons
         or plus_density.keys() != density.keys()
         or minus_density.keys() != density.keys()
     ):
@@ -200,6 +213,9 @@ def main() -> None:
     parser.add_argument("solver", type=Path)
     parser.add_argument("--wall-guard", action="store_true")
     parser.add_argument("--wall-feedback", action="store_true")
+    parser.add_argument(
+        "--only", choices=("static",), help="hydrostatics and support only"
+    )
     with tempfile.TemporaryDirectory(prefix="eb-reversal-") as directory:
         print(json.dumps(run(parser.parse_args(), Path(directory))))
 

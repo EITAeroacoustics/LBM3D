@@ -11,7 +11,7 @@ import subprocess
 import threading
 import tempfile
 
-from wall_guard_package import ROOT, run
+from wall_guard_package import ROOT, SHAPES, check, prepare_inputs, run
 
 
 def serve(folder, rank, fixture):
@@ -35,20 +35,8 @@ def serve(folder, rank, fixture):
             send([fixture[name][cell] for cell in cells])
 
 
-def compare(cpu, gpu, shape, folder, sampling=False, uniform=False):
-    case = ROOT / "Examples" / shape
-    for file in ("body.stl", "layout.txt"):
-        (folder / file).write_bytes((case / file).read_bytes())
-    (folder / "pre.inputs").write_text(
-        (case / "preprocess.inputs").read_text()
-        + f"\nsurface.eb_wall_guard = 1\nsurface.eb_wall_sampling={int(sampling)}\n"
-    )
-    run(folder, cpu, 2, "lbm3d_preprocess", "--config", "pre.inputs")
-    binary = gpu / "lbm3d_wall_return_guard_contract"
-    answer = {
-        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-        "runs": {},
-    }
+def compare(binary, binary_digest, folder, sampling=False, uniform=False):
+    answer = {"binary_sha256": binary_digest, "runs": {}}
     previous = None
     fixture = {}
     digest = None
@@ -144,22 +132,51 @@ def compare(cpu, gpu, shape, folder, sampling=False, uniform=False):
     return answer
 
 
+def exercise(cpu, binary, binary_digest, shape, folder, sampling, uniform, suite):
+    if suite:
+        # Neither GPU check writes the shared package. Keep their MPI jobs
+        # separate so the unmodified and forced responses are both exercised.
+        return {
+            "package": check(folder, cpu, shape, sampling=True),
+            "group": compare(binary, binary_digest, folder, sampling=True),
+            "uniform": compare(
+                binary, binary_digest, folder, sampling=True, uniform=True
+            ),
+        }
+    prepare_inputs(folder, shape, sampling)
+    run(folder, cpu, 2, "lbm3d_preprocess", "--config", "pre.inputs")
+    return compare(binary, binary_digest, folder, sampling, uniform)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cpu", type=Path)
     parser.add_argument("gpu", type=Path)
     parser.add_argument("--wall-sampling", action="store_true")
     parser.add_argument("--uniform-response", action="store_true")
+    parser.add_argument(
+        "--sampled-suite",
+        action="store_true",
+        help="run sampled package, group and uniform checks with one shared two-rank package",
+    )
+    parser.add_argument("--only", action="append", choices=SHAPES)
     args = parser.parse_args()
+    binary = args.gpu.resolve() / "lbm3d_wall_return_guard_contract"
+    digest = hashlib.sha256()
+    with binary.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
     result = {}
-    for geometry in ("NonconvexSTL", "FixedSTL"):
+    for geometry in dict.fromkeys(args.only or SHAPES):
         with tempfile.TemporaryDirectory(prefix="guard-gpu-") as temp:
-            result[geometry] = compare(
+            result[geometry] = exercise(
                 args.cpu.resolve(),
-                args.gpu.resolve(),
+                binary,
+                digest.hexdigest(),
                 geometry,
                 Path(temp),
                 args.wall_sampling or args.uniform_response,
                 args.uniform_response,
+                args.sampled_suite,
             )
     print(json.dumps(result, indent=2))

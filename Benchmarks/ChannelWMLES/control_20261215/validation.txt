@@ -1,0 +1,88 @@
+2026-12-15 (Asia/Shanghai) V23 codex/lbm3d-unified 6342db992cd7e1dd282567f8807ab988777e5b21 + working tree
+Release, D3Q19, third-order equilibrium, AA, FP64 arithmetic, FP32 rest deviations
+a-Default-string, AMReX 26.11, Open MPI 4.1.2, CUDA 12.2.140, Parallel HDF5 1.14.6
+Tesla V100-SXM2-32GB, shared development host, performance_eligible=false
+0 GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a
+1 GPU-942e80eb-4323-68e6-a785-5411616f449c
+2 GPU-f6dcde85-cf4e-59ff-5179-bc9622219051
+3 GPU-af303b02-b13b-19be-c2d8-810bda2e4b00
+Build, test and replay manifests (SHA-256)
+08281847a1b2d647ae1c71160d0c89cd74084deae6ada05c3fd52812979f2828  audit.sha256
+6fd6eb2969af5c930f41f479d734ede2a1d74f78448b5768e76cfa0f7a22de79  paired.sha256
+2d232c8470b90d2c228ca950e76a4cef00bc17c4da60c72b7abc4b1f93acbac1  decay.sha256
+320efe9f4eff84f54dc6c4e1cf641adb0d1ed2ed355edd813ef885fe224a4cc5  analysis.sha256
+ae311a94d16cb18b0c4ef66b625f9999aa01ba4d9a19b0d779e8969bbd087883  replay.sha256
+Candidate code for channel, analysis and test selection
+dd914614c05aa9fdddac5e8d2eae66b79cee69d6a1373ab99daf7ac03ecd8158  Benchmarks/ChannelWMLES/channel.cpp
+d8bbc4abe33c6d014b0c169a928f5e37482017786f20d1f5b6c60939cfaafc1f  Benchmarks/ChannelWMLES/compare_mkm.py
+a1549d0fbc2057e24cb56152968c265ced35f84644850f102b59e1cc813ad4e9  Benchmarks/ChannelWMLES/statistics_window.py
+66cb52f927ae4e4e6b1811b44fb9aef7dc023f3ffdb34865f65b1167380ee351  Benchmarks/TGV3D/T07_dns_re1600.py
+223877061f51fcbf11cda131f922d03c628c3b73c8f23ade92192b6bfd168813  Benchmarks/TGV3D/smagorinsky_decay.py
+3fecf15dc8e15a986552fe7309b27031332071d075b194a638307bee22cacecd  Tests/Core/channel_wmles.py
+349dc349b12d180168265e3c4e5b4c2c086f024b18fe48c74c68da774dda94cf  Tests/Reviews/test_wmles_targets.py
+a3c9a6ec8092344c0db718464acb2272c82f4f83a72e1cb4fdc175a4ba6e694e  Tools/wmles_regression.py
+CPU MPI + OpenMP
+AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/unified/amcpu/lib/cmake/AMReX
+CMAKE_BUILD_TYPE:STRING=Release
+LBM_BUILD_BENCHMARK_CASES:BOOL=ON
+LBM_DISTRIBUTION_FP32:BOOL=ON
+LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+LBM_PREPROCESS_ONLY:BOOL=ON
+GPU CUDA + MPI
+AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX
+CMAKE_BUILD_TYPE:STRING=Release
+CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=70
+LBM_DISTRIBUTION_FP32:BOOL=ON
+LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+LBM_PREPROCESS_ONLY:BOOL=OFF
+42dd30dd9eb43af01cf3893865e0239e42f4ad28c860c5bf25109f8104f760c3  cpu/lbm3d_preprocess
+10cf466bc6be782b58bb4353db9dd55c9b97ac68016dad689044bfec9c61d515  gpu/lbm3d
+d96f7ebc188b167f3126f60d291d5123bc6889b95571aff76d6b069aed9d1698  gpu/lbm3d_channel_wmles
+Reference data
+1dfe3ffc6de411c8c137add2e7276d7f8f96f5506266fe1d484d456a66bd5972  refs/chan590.means
+b721acac981f8e095e54213ceb623a59a84e3085e1027917c09722a9084bb112  refs/chan590.reystress
+60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a  refs/tgv.gdiag
+Channel contract with --only impulse --only budget
+1 CHANNEL_OK layer=1 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.221891982e-09
+1 CHANNEL_OK layer=2 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.001126293e-09
+1 CHANNEL_OK layer=3 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.742217562e-09
+1 CHANNEL_OK layer=4 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.211446943e-09
+2 CHANNEL_OK layer=1 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.221891982e-09
+2 CHANNEL_OK layer=2 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.001126293e-09
+2 CHANNEL_OK layer=3 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.742217562e-09
+2 CHANNEL_OK layer=4 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.211446943e-09
+4 CHANNEL_OK layer=1 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.221891982e-09
+4 CHANNEL_OK layer=2 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.001126293e-09
+4 CHANNEL_OK layer=3 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.742217562e-09
+4 CHANNEL_OK layer=4 contract=1 wide=0 box_mode=0 asymmetric=0 integrate=0 worst=1.211446943e-09
+Channel budget H=36 ranks=1 worst=3.52078e-10
+Channel budget H=36 ranks=4 worst=3.48481e-10
+Channel budget H=8 ranks=4 worst=2.11042e-10
+Channel WMLES selected targets passed ['budget', 'impulse']
+Elapsed wall time and host maximum resident set reported by GNU time, per process invocation
+Independent one-rank channel runs. H32/H48/H64 have 1179648/3981312/9437184 valid cells.
+Each TGV grid uses one preprocessing invocation and two one-rank solver runs sharing a temporary package.
+TGV64 includes the failed molecular case, the launcher returned 1.
+contract elapsed_s=13.62 rss_kib=609036
+short5 elapsed_s=3.03 rss_kib=608616
+short3 elapsed_s=3.00 rss_kib=608504
+h32l5 elapsed_s=237.46 rss_kib=608956
+h32l3 elapsed_s=238.57 rss_kib=609552
+h32l4 elapsed_s=245.34 rss_kib=609064
+h48l7 elapsed_s=1069.61 rss_kib=609732
+h64l9 elapsed_s=1070.67 rss_kib=609400
+h64l10 elapsed_s=1049.89 rss_kib=609512
+h64l5 elapsed_s=1032.70 rss_kib=609468
+tgv128 elapsed_s=12.42 rss_kib=841916
+dense128 elapsed_s=14.52 rss_kib=841912
+tgv64 elapsed_s=5.48 rss_kib=760052
+tgv256 elapsed_s=113.88 rss_kib=1301684
+Original and integrated H32/L5 common samples
+peak_Ma n= 5 max_abs= 0.0
+bulk n= 5 max_abs= 0.0
+variance_y n= 5 max_abs= 0.0
+momentum n= 5 max_abs= 0.0
+stress n= 5 max_abs= 0.0
+rho n= 5 max_abs= 0.0
+TGV64 molecular solver
+amrex::Abort::0::LBM state has a nonfinite or nonpositive density or population. step=2100 nonfinite=0 min_rho=0.987011823570356 min_f=-0.0052681958509816079; inspect collision, boundary and correction inputs. !!!

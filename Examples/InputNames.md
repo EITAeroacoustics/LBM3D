@@ -215,6 +215,8 @@ wall.sample_layer = 1
 
 当前曲面反馈为 v2。请重新生成采样包并从初态启动，旧版曲面反馈断点无法续算。指定 `loads.interval_steps = 1` 可逐粗步输出载荷，并记录每个粗步最后一个细子步的限幅统计。下例系数用于短程验证。
 
+[极小面片接触权重](../Benchmarks/ChannelWMLES/SMALL_FACETS.md)由 CPU 前处理写入 V23。已有 V23 包仍使用其原始权重。要应用修正，请重新写包并从初态运行。保留原包用于原断点续算，不能将不同 EB2 身份的包和断点混用。
+
 ```text
 turbulence.model = smagorinsky
 turbulence.cs = 0.16

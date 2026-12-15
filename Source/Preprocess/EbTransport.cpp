@@ -239,6 +239,8 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
   if (factory.getCentroid().ok(tile)) {
     m_centroid = factory.getCentroid().const_array(tile);
   }
+  if (factory.getBndryArea().ok(tile))
+    m_boundary_area = factory.getBndryArea().const_array(tile);
   m_halo = amrex::grow(m_valid, subdivisions);
   // Fit only once per local cut cell. Build() then reads immutable data.
   for (amrex::BoxIterator it(m_halo); it.ok(); ++it) {
@@ -322,7 +324,7 @@ EbTransportCell EbTransportView::Build(IntVect const& source,
   MomentSum fluid;
   std::optional<EbWallGuardBuilder> builder;
   if (spin)
-    builder.emplace(response);
+    builder.emplace(response, m_boundary_area, steps);
   for (amrex::BoxIterator it(fine_box); it.ok(); ++it) {
     IntVect const fine = it();
     auto const initial = Weights(fine);

@@ -15,12 +15,33 @@ from block_archive import archives  # noqa: E402
 from sphere_test_common import RANK_WRAPPER  # noqa: E402
 
 
-def check(work, cpu, gpu):
+def compare_records(direct, resumed, resolved):
+    # Read each block with its archive checksum, then compare exact bytes.
+    # Only retain block descriptors, never the three complete AA states.
+    def index(folder):
+        return {record.relative_to(folder): record for record in archives(folder)}
+
+    original, restart, baseline = map(index, (direct, resumed, resolved))
+    if len(original) != 32 or original.keys() != restart.keys():
+        raise AssertionError("AA restart layout mismatch across four levels")
+    if baseline.keys() != original.keys():
+        raise AssertionError("Resolved layout mismatch")
+    changed = False
+    for name, record in original.items():
+        expected = record.read_bytes()
+        if expected != restart[name].read_bytes():
+            raise AssertionError(f"AA restart mismatch in {name}")
+        changed |= expected != baseline[name].read_bytes()
+    if not changed:
+        raise AssertionError("Missing EB2 wall feedback")
+
+
+def check(work, cpu, gpu, only=None):
     example = ROOT / "Examples/NonconvexSTL"
     for name in ("body.stl", "layout.txt"):
         shutil.copy(example / name, work)
     prep = (example / "preprocess.inputs").read_text()
-    for sampling in (False, True):
+    for sampling in (True,) if only == "restart" else (False, True):
         text = prep.replace("= package", "= sampled" if sampling else "= ordinary")
         if sampling:
             text += "\nsurface.eb_wall_guard = 1\nsurface.eb_wall_sampling = 1\n"
@@ -51,7 +72,7 @@ wall.model = eb_spalding
                 "solve.inputs",
             ],
             cwd=work,
-            env=dict(os.environ, LBM_GPU_MAP="0,1,2,3"),
+            env=dict(os.environ, LBM_GPU_MAP="0,1,2,3", AMREX_THE_ARENA_INIT_SIZE="0"),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -60,17 +81,17 @@ wall.model = eb_spalding
         if bool(result.returncode) != bool(reject) or reject not in result.stdout:
             raise RuntimeError(f"Expected {reject!r}\n{result.stdout}")
 
-    invoke(1, base, validate=True)
-    for config, reason in (
-        (base.replace("sampled", "ordinary"), "surface.eb_wall_sampling"),
-        (base + "wall.sample_layer = 1\n", "wall.sample_layer"),
-        (base.replace("0.16", "0"), "positive turbulence.cs"),
-    ):
-        invoke(1, config, validate=True, reject=reason)
-
-    def records(name):
-        folder = work / f"{name}_4"
-        return {b.relative_to(folder): b.read_bytes() for b in archives(folder)}
+    if only != "restart":
+        invoke(1, base, validate=True)
+        for config, reason in (
+            (base.replace("sampled", "ordinary"), "surface.eb_wall_sampling"),
+            (base + "wall.sample_layer = 1\n", "wall.sample_layer"),
+            (base.replace("0.16", "0"), "positive turbulence.cs"),
+        ):
+            invoke(1, config, validate=True, reject=reason)
+        print("EB2 wall input checks passed")
+    if only == "input":
+        return
 
     output = "checkpoint.hdf5_driver = mpio\ncheckpoint.prefix = "
     invoke(
@@ -90,19 +111,15 @@ wall.model = eb_spalding
         reject="Incompatible or incomplete checkpoint",
     )
     invoke(1, resolved + output + "baseline\n")
-    direct = records("direct")
-    if len(direct) != 32 or direct != records("resume"):
-        raise AssertionError("AA restart mismatch across four levels")
-    baseline = records("baseline")
-    if baseline.keys() != direct.keys() or baseline == direct:
-        raise AssertionError("Missing EB2 wall feedback")
-    print("EB2 input, model separation and 32-block 1-to-4 rank restart passed")
+    compare_records(work / "direct_4", work / "resume_4", work / "baseline_4")
+    print("EB2 model separation and 32-block 1-to-4 rank restart passed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cpu", type=Path)
     parser.add_argument("gpu", type=Path)
+    parser.add_argument("--only", choices=("input", "restart"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="eb-restart-") as tmp:
-        check(Path(tmp), args.cpu.resolve(), args.gpu.resolve())
+        check(Path(tmp), args.cpu.resolve(), args.gpu.resolve(), args.only)

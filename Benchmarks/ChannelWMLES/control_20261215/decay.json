@@ -1,0 +1,326 @@
+{
+  "solver": "10cf466bc6be782b58bb4353db9dd55c9b97ac68016dad689044bfec9c61d515",
+  "preprocess": "42dd30dd9eb43af01cf3893865e0239e42f4ad28c860c5bf25109f8104f760c3",
+  "cs": 0.1,
+  "reference": "60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a",
+  "historical_limits": {
+    "energy_relative_rms": 0.05,
+    "dissipation_peak_normalized_rms": 0.1,
+    "dissipation_peak_relative_error": 0.1,
+    "dissipation_peak_time_error": 0.5,
+    "mass_drift": 1e-08
+  },
+  "experiments": {
+    "tgv64": {
+      "interval": 12,
+      "runs": {
+        "laminar_64": {
+          "error": "solver exit 6",
+          "log_sha256": "b6f480052aba1b5608cad9582a369598cbbbefce76fb08e52b6fd727d2e49166",
+          "input_sha256": "3467a698049b00c6b45bf277e5db9d0a1423236797ad8790f29b824f14270b77",
+          "invalid_state": {
+            "step": 2100,
+            "nonfinite": 0,
+            "min_rho": 0.987011823570356,
+            "min_f": -0.005268195850981608
+          }
+        },
+        "smagorinsky_64": {
+          "grid": 64,
+          "steps": 2547,
+          "samples": 214,
+          "time_end": 10.002045610866505,
+          "energy_end": 0.06448984264157616,
+          "dns_energy_end": 0.07445611969419197,
+          "energy_relative_rms": 0.06922617558841643,
+          "energy_relative_max": 0.1338543707830807,
+          "dissipation_peak_normalized_rms": 0.1510261518466989,
+          "dissipation_peak": 0.012502685808477059,
+          "dns_dissipation_peak": 0.012857528187,
+          "dissipation_peak_relative_error": 0.02759802454733996,
+          "dissipation_peak_time": 8.19955682586936,
+          "dns_dissipation_peak_time": 8.97,
+          "dissipation_peak_time_error": 0.7704431741306408,
+          "mass_drift": 1.3043011115598802e-10,
+          "minimum_population": 0.020351929383145437,
+          "nonfinite": 0,
+          "log_sha256": "c3918952cefa875a50c18424ba17b3ad6e3b37d92d0d717b025b4767cd576328",
+          "checks": {
+            "energy_relative_rms": false,
+            "dissipation_peak_normalized_rms": false,
+            "dissipation_peak_relative_error": true,
+            "dissipation_peak_time_error": false,
+            "mass_drift": true
+          },
+          "passed": false,
+          "input_sha256": "3467a698049b00c6b45bf277e5db9d0a1423236797ad8790f29b824f14270b77"
+        }
+      }
+    },
+    "tgv128": {
+      "interval": 25,
+      "runs": {
+        "laminar_128": {
+          "grid": 128,
+          "steps": 5093,
+          "samples": 205,
+          "time_end": 10.00008211545801,
+          "energy_end": 0.07380463472124521,
+          "dns_energy_end": 0.07447824294088698,
+          "energy_relative_rms": 0.00491565522412245,
+          "energy_relative_max": 0.011290319801622864,
+          "dissipation_peak_normalized_rms": 0.020334102317391068,
+          "dissipation_peak": 0.012371319646844469,
+          "dns_dissipation_peak": 0.012857528187,
+          "dissipation_peak_relative_error": 0.037815086467951724,
+          "dissipation_peak_time": 8.786641953008953,
+          "dns_dissipation_peak_time": 8.97,
+          "dissipation_peak_time_error": 0.18335804699104763,
+          "mass_drift": 4.8032022803568e-11,
+          "minimum_population": 0.016006952876018152,
+          "nonfinite": 0,
+          "log_sha256": "fb495683a3c45c5b4dc548b77a1ab518a281b32ca748cb49625ab6e18e8ad506",
+          "checks": {
+            "energy_relative_rms": true,
+            "dissipation_peak_normalized_rms": true,
+            "dissipation_peak_relative_error": true,
+            "dissipation_peak_time_error": true,
+            "mass_drift": true
+          },
+          "passed": true,
+          "input_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd"
+        },
+        "smagorinsky_128": {
+          "grid": 128,
+          "steps": 5093,
+          "samples": 205,
+          "time_end": 10.00008211545801,
+          "energy_end": 0.07241995386434179,
+          "dns_energy_end": 0.07447824294088698,
+          "energy_relative_rms": 0.018663546380914574,
+          "energy_relative_max": 0.03836580983906934,
+          "dissipation_peak_normalized_rms": 0.050417905610694015,
+          "dissipation_peak": 0.012029542794844587,
+          "dns_dissipation_peak": 0.012857528187,
+          "dissipation_peak_relative_error": 0.06439693385176273,
+          "dissipation_peak_time": 8.443030256522569,
+          "dns_dissipation_peak_time": 8.97,
+          "dissipation_peak_time_error": 0.5269697434774319,
+          "mass_drift": 1.0086331769798562e-10,
+          "minimum_population": 0.021331634631173477,
+          "nonfinite": 0,
+          "log_sha256": "dbc53e1f27ed242182820aa499873c6dccacb9ecd7583d09cfd8696f0be3ebdd",
+          "checks": {
+            "energy_relative_rms": true,
+            "dissipation_peak_normalized_rms": true,
+            "dissipation_peak_relative_error": true,
+            "dissipation_peak_time_error": false,
+            "mass_drift": true
+          },
+          "passed": false,
+          "input_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd"
+        }
+      }
+    },
+    "dense128": {
+      "interval": 5,
+      "runs": {
+        "laminar_128": {
+          "grid": 128,
+          "steps": 5093,
+          "samples": 1020,
+          "time_end": 10.00008211545801,
+          "energy_end": 0.07380463472124521,
+          "dns_energy_end": 0.07447824294088698,
+          "energy_relative_rms": 0.004901066757099257,
+          "energy_relative_max": 0.011290577299208137,
+          "dissipation_peak_normalized_rms": 0.04741465466341784,
+          "dissipation_peak": 0.012387247456538577,
+          "dns_dissipation_peak": 0.012857528187,
+          "dissipation_peak_relative_error": 0.03657629395181228,
+          "dissipation_peak_time": 8.79645943005142,
+          "dns_dissipation_peak_time": 8.97,
+          "dissipation_peak_time_error": 0.17354056994857991,
+          "mass_drift": 4.9350079578402983e-11,
+          "minimum_population": 0.016006952876018152,
+          "nonfinite": 0,
+          "log_sha256": "0a5b850250dbacaffb8074cde571fe5792272cafd331642db8352ebab75c7d9a",
+          "checks": {
+            "energy_relative_rms": true,
+            "dissipation_peak_normalized_rms": true,
+            "dissipation_peak_relative_error": true,
+            "dissipation_peak_time_error": true,
+            "mass_drift": true
+          },
+          "passed": true,
+          "input_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
+          "nominal_interval": 25,
+          "peak_by_offset": [
+            {
+              "step_offset": 0,
+              "samples": 205,
+              "dissipation_peak": 0.012371319646844469,
+              "dissipation_peak_time": 8.786641953008953
+            },
+            {
+              "step_offset": 5,
+              "samples": 206,
+              "dissipation_peak": 0.012373415185923256,
+              "dissipation_peak_time": 8.79645943005142
+            },
+            {
+              "step_offset": 10,
+              "samples": 206,
+              "dissipation_peak": 0.012372951993895303,
+              "dissipation_peak_time": 8.806276907093888
+            },
+            {
+              "step_offset": 15,
+              "samples": 206,
+              "dissipation_peak": 0.0123698103018961,
+              "dissipation_peak_time": 8.816094384136356
+            },
+            {
+              "step_offset": 20,
+              "samples": 205,
+              "dissipation_peak": 0.012366986363798646,
+              "dissipation_peak_time": 8.776824475966485
+            }
+          ],
+          "matched_energy_samples": 205,
+          "max_common_energy_difference": 0.0
+        },
+        "smagorinsky_128": {
+          "grid": 128,
+          "steps": 5093,
+          "samples": 1020,
+          "time_end": 10.00008211545801,
+          "energy_end": 0.07241995386434179,
+          "dns_energy_end": 0.07447824294088698,
+          "energy_relative_rms": 0.018648504476564978,
+          "energy_relative_max": 0.03836699263335572,
+          "dissipation_peak_normalized_rms": 0.06587886518126658,
+          "dissipation_peak": 0.012031094572016472,
+          "dns_dissipation_peak": 0.012857528187,
+          "dissipation_peak_relative_error": 0.0642762436888235,
+          "dissipation_peak_time": 8.443030256522569,
+          "dns_dissipation_peak_time": 8.97,
+          "dissipation_peak_time_error": 0.5269697434774319,
+          "mass_drift": 1.0086331769798562e-10,
+          "minimum_population": 0.02131991952450739,
+          "nonfinite": 0,
+          "log_sha256": "18679bf36f14006dcca141480906e55275b05dc4248486163a42424643eb3346",
+          "checks": {
+            "energy_relative_rms": true,
+            "dissipation_peak_normalized_rms": true,
+            "dissipation_peak_relative_error": true,
+            "dissipation_peak_time_error": false,
+            "mass_drift": true
+          },
+          "passed": false,
+          "input_sha256": "bd1eb80a6a7b8648876262f6eba941a0b3c0ae99f80f950bf7302d0bac3c6fdd",
+          "nominal_interval": 25,
+          "peak_by_offset": [
+            {
+              "step_offset": 0,
+              "samples": 205,
+              "dissipation_peak": 0.012029542794844587,
+              "dissipation_peak_time": 8.443030256522569
+            },
+            {
+              "step_offset": 5,
+              "samples": 206,
+              "dissipation_peak": 0.01203017341601395,
+              "dissipation_peak_time": 8.452847733565036
+            },
+            {
+              "step_offset": 10,
+              "samples": 206,
+              "dissipation_peak": 0.01203041114353604,
+              "dissipation_peak_time": 8.462665210607506
+            },
+            {
+              "step_offset": 15,
+              "samples": 206,
+              "dissipation_peak": 0.0120303237617573,
+              "dissipation_peak_time": 8.472482687649974
+            },
+            {
+              "step_offset": 20,
+              "samples": 205,
+              "dissipation_peak": 0.012029973420041503,
+              "dissipation_peak_time": 8.482300164692441
+            }
+          ],
+          "matched_energy_samples": 205,
+          "max_common_energy_difference": 0.0
+        }
+      }
+    },
+    "tgv256": {
+      "interval": 50,
+      "runs": {
+        "laminar_256": {
+          "grid": 256,
+          "steps": 10186,
+          "samples": 205,
+          "time_end": 10.00008211545801,
+          "energy_end": 0.07373539684290835,
+          "dns_energy_end": 0.07447824294088698,
+          "energy_relative_rms": 0.0024621234754485465,
+          "energy_relative_max": 0.009974001381426572,
+          "dissipation_peak_normalized_rms": 0.012206436320779139,
+          "dissipation_peak": 0.013157926631831855,
+          "dns_dissipation_peak": 0.012857528187,
+          "dissipation_peak_relative_error": 0.023363623276796006,
+          "dissipation_peak_time": 8.933904108645974,
+          "dns_dissipation_peak_time": 8.97,
+          "dissipation_peak_time_error": 0.03609589135402658,
+          "mass_drift": 2.071898208555467e-11,
+          "minimum_population": 0.02130705097483264,
+          "nonfinite": 0,
+          "log_sha256": "cebc7b34ba07cdc2424341427dd7ecde59e0fda530e13b578522522d29140f4e",
+          "checks": {
+            "energy_relative_rms": true,
+            "dissipation_peak_normalized_rms": true,
+            "dissipation_peak_relative_error": true,
+            "dissipation_peak_time_error": true,
+            "mass_drift": true
+          },
+          "passed": true,
+          "input_sha256": "5f73fa418ffee664a287491641e7b9d3804bfff494c7db6e26f2bfe4d81bf3a7"
+        },
+        "smagorinsky_256": {
+          "grid": 256,
+          "steps": 10186,
+          "samples": 205,
+          "time_end": 10.00008211545801,
+          "energy_end": 0.07340200428739196,
+          "dns_energy_end": 0.07447824294088698,
+          "energy_relative_rms": 0.005577510276084578,
+          "energy_relative_max": 0.014450376526057693,
+          "dissipation_peak_normalized_rms": 0.011379773718172486,
+          "dissipation_peak": 0.012925073476275176,
+          "dns_dissipation_peak": 0.012857528187,
+          "dissipation_peak_relative_error": 0.005253365055304268,
+          "dissipation_peak_time": 8.884816723433634,
+          "dns_dissipation_peak_time": 8.97,
+          "dissipation_peak_time_error": 0.08518327656636693,
+          "mass_drift": 2.3637092283479433e-11,
+          "minimum_population": 0.021460976710336074,
+          "nonfinite": 0,
+          "log_sha256": "013ce4edfc4dcaabf239f5f7451148f8477b07cc75bb56fcb40e844798016635",
+          "checks": {
+            "energy_relative_rms": true,
+            "dissipation_peak_normalized_rms": true,
+            "dissipation_peak_relative_error": true,
+            "dissipation_peak_time_error": true,
+            "mass_drift": true
+          },
+          "passed": true,
+          "input_sha256": "5f73fa418ffee664a287491641e7b9d3804bfff494c7db6e26f2bfe4d81bf3a7"
+        }
+      }
+    }
+  }
+}

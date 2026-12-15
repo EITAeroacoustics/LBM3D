@@ -5,11 +5,12 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
 import subprocess
 
 
-def run(binary, shape, shift, steps, ranks):
+def run(binary, cases, ranks):
     result = subprocess.run(
         [
             "mpirun",
@@ -19,9 +20,9 @@ def run(binary, shape, shift, steps, ranks):
             str(ranks),
             str(binary),
             "test.sampling=1",
-            f"test.shape={shape}",
-            f"test.shift={shift}",
-            f"test.subdivisions={steps}",
+            "test.shape=" + " ".join(shape for shape, _, _ in cases),
+            "test.shift=" + " ".join(str(shift) for _, shift, _ in cases),
+            "test.subdivisions=" + " ".join(str(steps) for _, _, steps in cases),
         ],
         env=dict(os.environ, OMP_NUM_THREADS="2"),
         text=True,
@@ -29,13 +30,26 @@ def run(binary, shape, shift, steps, ranks):
         timeout=180,
     )
     if result.returncode:
-        raise RuntimeError(
-            (shape, steps, ranks, result.stdout[-900:], result.stderr[-900:])
-        )
-    (line,) = [
+        raise RuntimeError((cases, ranks, result.stdout[-900:], result.stderr[-900:]))
+    lines = [
         line for line in result.stdout.splitlines() if line.startswith("sampling ")
     ]
+    rejected = {
+        int(i)
+        for i in re.findall(r"No visible fluid stencil case=(\d+) ", result.stderr)
+    }
+    if len(lines) != len(cases) or not rejected.issubset(range(len(cases))):
+        raise AssertionError(f"Missing or unexpected sampling case on {ranks} ranks")
+    return [
+        validate(line, i, shape, steps, i in rejected)
+        for i, ((shape, _, steps), line) in enumerate(zip(cases, lines))
+    ]
+
+
+def validate(line, index, shape, steps, rejected):
     row = {k: json.loads(v) for k, v in (item.split("=") for item in line.split()[1:])}
+    if row.pop("case") != index:
+        raise AssertionError(f"Unexpected sampling case {line}")
     accepted = row["facets"] - row["rejected"]
     if not (
         row["facets"] > 0
@@ -48,8 +62,8 @@ def run(binary, shape, shift, steps, ranks):
         )
     ):
         raise AssertionError(line)
-    if (row["rejected"] > 0) != ("No visible fluid stencil" in result.stderr):
-        raise AssertionError((shape, line, result.stderr[-500:]))
+    if (row["rejected"] > 0) != rejected:
+        raise AssertionError((shape, line, rejected))
     if shape == "gap":
         valid = accepted == 0 and row["facets"] == (12 * steps) ** 2
     elif shape == "slit":
@@ -75,8 +89,7 @@ def run(binary, shape, shift, steps, ranks):
     return row
 
 
-def check(binary, shape, shift, steps):
-    rows = [run(binary, shape, shift, steps, n) for n in (1, 2, 4)]
+def check(shape, shift, steps, rows):
     sources = [r.pop("local_unique") for r in rows]
     if not rows[0] == rows[1] == rows[2]:
         raise AssertionError((shape, steps, rows))
@@ -89,22 +102,26 @@ def check(binary, shape, shift, steps):
     )
 
 
+SHAPES = ("sphere", "corner", "plane", "oblique", "slit", "gap")
+
+
+def sampling_cases(only):
+    for shape in dict.fromkeys(only or SHAPES):
+        for shift in (0, 0.17) if shape == "sphere" else (0,):
+            for steps in (4,) if shape in ("slit", "gap") else (1, 2, 4):
+                yield shape, shift, steps
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    binary = parser.parse_args().binary.resolve(strict=True)
+    parser.add_argument("--only", action="append", choices=SHAPES)
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
+    selected = list(sampling_cases(args.only))
+    by_rank = [run(binary, selected, n) for n in (1, 2, 4)]
     cases = [
-        check(binary, shape, shift, n)
-        for shape, shift in (
-            ("sphere", 0),
-            ("sphere", 0.17),
-            ("corner", 0),
-            ("plane", 0),
-            ("oblique", 0),
-            ("slit", 0),
-            ("gap", 0),
-        )
-        for n in ((4,) if shape in ("slit", "gap") else (1, 2, 4))
+        check(*case, [rows[i] for rows in by_rank]) for i, case in enumerate(selected)
     ]
     print(
         json.dumps(

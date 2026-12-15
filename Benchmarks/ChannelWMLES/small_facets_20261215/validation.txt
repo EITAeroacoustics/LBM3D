@@ -1,0 +1,146 @@
+⑤.2  2026-12-15  codex/lbm3d-unified  6342db9 + working tree
+SHA-256 of the sorted source and test input manifest, including untracked files.
+The first candidate uses direct area weighting. Only the builder and T69 changed before the final CPU build.
+test1 0178d9b2be6088760e62ef71823df7872be01b9ee62a8be44b4d5d1aedf87e72 1009 files
+candidate ae9dcc14cee604b074997596335f14dbc90af0ee9d372e54fa63ee9ad35e56f9 1009 files
+tested efadabc828ab09c573428b08eb5bcc33ef181f38f837cb4f283ad7b6a657c380 1009 files
+Changed between the two builds ['Source/Preprocess/EbWallGuardBuilder.H', 'Tests/Preprocess/eb_transport.cpp']
+Post-build test selection and analysis edits ['Tests/Preprocess/wall_sensitivity.py', 'Tests/Reviews/test_wall_windows.py', 'Tools/wmles_regression.py']
+a0ccac647c23c6397e6c324e2e651bac1cf96c55943fbf1002cd901b372559e5 Source/Preprocess/EbTransport.H
+ae55b5b13cc673cb37302430ba56bf8c64ef08ff8e3046c2b69fe386d16a2929 Source/Preprocess/EbTransport.cpp
+edb9e6508ea5402fdfa8bebf37ab44e65e0bf92dcca1737880f4e7f9c9d2541e Source/Preprocess/EbWallGuardBuilder.H
+66a5e25445af900ccb4576c87b937b1ddbad8aebeac818e308011179cd0fe038 Tests/Preprocess/eb_transport.cpp
+ff5b1f59dd363cff52daa091f435e4b8d3e5af319d9d9c133043641ae55e461e Tests/Preprocess/wall_sensitivity.py
+695809e642210ce4fc5b264b249fb18f8ac868e62b305dec50fc5114bdf896de Tests/Reviews/test_wall_windows.py
+22e2f97a5e788b1b8ffdd21617627c1422cc68927f76434e33b611901cef4523 Tools/wmles_regression.py
+
+Separate Release builds, AMReX 26.11, Parallel HDF5, host MPI staging, CUDA 12.2, 4 V100-SXM2 32 GB, shared workstation.
+cpu AMReX_DIR:UNINITIALIZED=$HF/unified/amcpu/lib/cmake/AMReX CMAKE_BUILD_TYPE:STRING=Release LBM_BUILD_BENCHMARK_CASES:BOOL=ON LBM_DISTRIBUTION_FP32:BOOL=ON LBM_ENABLE_TEST_HOOKS:BOOL=OFF LBM_PREPROCESS_ONLY:BOOL=ON
+cpucheck AMReX_DIR:UNINITIALIZED=$HF/unified/amcpu/lib/cmake/AMReX CMAKE_BUILD_TYPE:STRING=Release LBM_BUILD_BENCHMARK_CASES:BOOL=ON LBM_DISTRIBUTION_FP32:BOOL=ON LBM_ENABLE_TEST_HOOKS:BOOL=ON LBM_PREPROCESS_ONLY:BOOL=ON
+test AMReX_DIR:UNINITIALIZED=$HF/deps/amrex/lib/cmake/AMReX CMAKE_BUILD_TYPE:STRING=Release CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=70 LBM_DISTRIBUTION_FP32:BOOL=ON LBM_ENABLE_TEST_HOOKS:BOOL=ON LBM_PREPROCESS_ONLY:BOOL=OFF
+gpu AMReX_DIR:UNINITIALIZED=$HF/deps/amrex/lib/cmake/AMReX CMAKE_BUILD_TYPE:STRING=Release CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=70 LBM_DISTRIBUTION_FP32:BOOL=ON LBM_ENABLE_TEST_HOOKS:BOOL=OFF LBM_PREPROCESS_ONLY:BOOL=OFF
+8e9c1d063daef32406a77475ce8afbc899015e99279e3cec53e3d15938c306b6  cpu/lbm3d_preprocess
+e4ec07bb36f72495a8597fe8c71301d02ce6f5531f867a62e73e7a6c4da0c3cc  cpucheck/lbm3d_preprocess
+76f1aa2bbb8d28de4fde4103fa7e1ad16f2e6ac1cee1451780dfe500b3804f01  cpucheck/lbm3d_eb_transport_contract
+cf14761c8f1c6760dedf749dcdf44a9fe8ff15acef89b964561ce5c4fe66d5c8  cpucheck/lbm3d_eb_package_contract
+9c2f89881016e2855f643b7433cd26a6f23138902ffc80ea5be7b38ef5692a5b  test/lbm3d
+61d05e5b56541891d49ae0b259489bedf167c8ab1d259e755cf7ac331f9543e9  test/lbm3d_refined_surfel_contract
+eb58631740a030331e623546525dd01ede71d4b9afd04795bc26067ae702bdc7  gpu/lbm3d
+Discarded trial 0b549c2a15d67c185dc2da3232568a69cfae64704519f69f849cc7b5bf2296a5  cpucheck/lbm3d_preprocess
+
+Validation calls. elapsed_s covers the whole call, rss_kib is process high water, jobs may overlap.
+The default and 2.5h audits used the inputs and flags from wall_sensitivity.py --only d48.
+Each 4-writer case was reused for a single-reader contact-scale check and a 1-GPU trajectory.
+The 2.5h observer used the default package as its reference. Both logs were parsed with the final analyze().
+The two direct-area trials were also replayed through that parser and rejected on fine step 0.
+No production run uses the test sampling override. No field dumps or archived checkpoints.
+old.pre elapsed_s=65.95 rss_kib=1075644 Original D48 default replay for CPU diagnostics, Manifest verified against the failed case
+scale-old elapsed_s=12.46 rss_kib=614080 Old default CPU package check
+base.pre elapsed_s=64.78 rss_kib=987088 Discarded split, default writer
+base elapsed_s=103.91 rss_kib=3092432 Discarded split, default audit
+far.pre elapsed_s=66.84 rss_kib=999112 Discarded split, 2.5h writer
+far elapsed_s=105.59 rss_kib=3330616 Discarded split, 2.5h audit
+stable.pre elapsed_s=65.02 rss_kib=971920 Final default writer
+scale-stable elapsed_s=12.01 rss_kib=614528 CPU contact scale
+stable elapsed_s=107.52 rss_kib=3088528 Default audit
+distant.pre elapsed_s=64.64 rss_kib=962064 Final 2.5h writer
+scale-distant elapsed_s=12.30 rss_kib=614416 CPU contact scale
+distant elapsed_s=116.00 rss_kib=3331320 2.5h audit
+prod.pre elapsed_s=120.70 rss_kib=1359660 Final default writer with 2 ranks, hooks off
+screen-confirm elapsed_s=6.88 rss_kib=203508 CPU first-step approximation using weighted least squares, 144 facets
+audit elapsed_s=3.01 rss_kib=109676 V23 default old vs new coefficient audit plus ordinary T33 reuse check
+verified elapsed_s=85.88 rss_kib=2376548 Production package and state comparison plus negative restart test
+corner elapsed_s=12.70 rss_kib=732100 NonconvexSTL default and fallback, wall_sensitivity.py --only corner --first fallback
+final69 elapsed_s=29.22 rss_kib=748860 T69 transport including synthetic contact splits
+final70 elapsed_s=126.58 rss_kib=588300 T70 --wall-guard
+final71 elapsed_s=155.57 rss_kib=771764 T71 --wall-feedback --smagorinsky-cs 0.16
+t73 elapsed_s=20.52 rss_kib=750560 T73 --wall-feedback, 20 steps
+finalsampled elapsed_s=124.59 rss_kib=726576 wall_guard_gpu.py --sampled-suite, NonconvexSTL and FixedSTL
+restart elapsed_s=33.87 rss_kib=766344 wall_feedback_restart.py, production inputs and 1 to 4 ranks
+t75 elapsed_s=217.91 rss_kib=776592 T75 MPIO, production, single and four levels
+t15 elapsed_s=64.50 rss_kib=847736 T15 distributed package
+t33 elapsed_s=62.46 rss_kib=945792 T33 ordinary, distributed contract readers and 4 GPU run
+final33 elapsed_s=26.70 rss_kib=305880 T33 re-created with final writer, same Manifest and all EB2 datasets
+t34 elapsed_s=209.87 rss_kib=1412708 T34 0/1/2/10 coarse steps x 1/2/4 GPUs, byte comparison
+t83 elapsed_s=114.47 rss_kib=773920 T83 ordinary package integrity and oblique inlet probes
+
+T33/T34 and T83 ran during the first weighting trial without response plans.
+T33/T34 reused ordinary packages. Both T33 writers produced identical EB2 Index and Records.
+T83 was not repeated after the split update. Its ordinary inputs do not call SingleShares.
+T69/T70/T71 and the sampled suite above used the final CPU build.
+T75 used MPIO. Subfiling, formal scaling, multi-node I/O and long-time physics were not run.
+The model and solver checks do not measure production throughput.
+
+stable.pre EB2 rank=1 target_rows=74633 blocks=163 cuts=2902 sources=5513 paths=160647
+stable.pre EB2 rank=2 target_rows=65550 blocks=91 cuts=2538 sources=5174 paths=147114
+stable.pre EB2 rank=3 target_rows=69795 blocks=142 cuts=2726 sources=5329 paths=153220
+stable.pre EB2 rank=0 target_rows=65782 blocks=180 cuts=2570 sources=5024 paths=144779
+prod.pre EB2 rank=1 target_rows=140183 blocks=255 cuts=5440 sources=10687 paths=307761
+prod.pre EB2 rank=0 target_rows=135577 blocks=321 cuts=5296 sources=10353 paths=297999
+same-p4 CASE_MAPPING level=3 rank=0 boxes=180 cells=33728
+same-p4 CASE_MAPPING level=3 rank=1 boxes=163 cells=33056
+same-p4 CASE_MAPPING level=3 rank=2 boxes=91 cells=32720
+same-p4 CASE_MAPPING level=3 rank=3 boxes=142 cells=32720
+same-p4 LBM_IBM_WALL_SAMPLING facets=173480 sources=23392 links=1387648 remote=3475 max_recv=1345 max_send=1041 max_facets=46878 max_sources=6040 device_bytes=38827740 max_device_bytes=10473384
+same-p4 LBM_IBM_WALL_LIMIT step=1 fine_step=8 groups=173480 limited=0 requested_l1=4.665522761920772 withheld_l1=0
+same-p4 LBM_IBM_LOAD step=1 force=8.3738760303533759,0.24417747414732816,3.5527136788005009e-15 torque=-4.8572257327350599e-17,-7.3274719625260332e-15,0.023366113539215971
+same-p4 CASE PACKAGE completed step=1 time=2 fine_step=8 level_steps=1,2,4,8
+same-p4 [The         Arena] max space (MB) used      spread across MPI: [366 ... 391]
+
+Production 1 GPU reading a 4-writer case vs 4 GPUs reading a 2-writer case.
+Compare Header, EbWork, boxes, ordered index keys, lengths and payload bytes per block.
+Physical offsets, dependent index checksums and Manifest identities may depend on writer layout.
+Digest is SHA-256 of concatenated binary SHA-256 block hashes in directory and box order.
+The old and new default 4-writer Manifests differed only at EB2/Identity.
+The negative restart used the step-1 checkpoint from the new default package with the original default package.
+Blocks.h5 3020 552608705 2721f3b95b4ad96c01510c7bd985cd474ffbc8c67983d79ad4a63951016ff361
+1 p1 55.567 0
+4 p4 20.015 0
+State.h5 934 163266528 c987599cb59f93abdaad6f1f4ee519ea9dd1c0e23b6a576b5c32ed1d8a5f7427
+1 mismatch 3.123 6
+D48 all blocks 1 vs 4 identical, mismatched EB2 contact package rejected
+Expected rejection at Checkpoint.cpp from incompatible checkpoint header.
+
+t15
+passed: runs/t15/result.json
+
+t34
+0 coarse steps, 1 ranks passed
+0 coarse steps, 2 ranks passed
+0 coarse steps, 4 ranks passed
+1 coarse steps, 1 ranks passed
+1 coarse steps, 2 ranks passed
+1 coarse steps, 4 ranks passed
+2 coarse steps, 1 ranks passed
+2 coarse steps, 2 ranks passed
+2 coarse steps, 4 ranks passed
+10 coarse steps, 1 ranks passed
+10 coarse steps, 2 ranks passed
+10 coarse steps, 4 ranks passed
+
+t73
+{"sample_facets": 3714, "max_abs_weight_difference": 1.0547118733938987e-14, "steps": 20, "polygons": 3714, "max_abs_static_pressure_error": 6.20887952162974e-10, "max_abs_static_load": 3.409692335063202e-14, "max_abs_mirrored_pressure_difference": 7.549516567451064e-15, "max_abs_xy": 2.3924445595197713e-17, "max_abs_z": 1.1102230246251565e-16, "first_force_z": 0.020199619454638218, "final_force_z": 0.005667525673993923}
+
+restart
+EB2 wall input checks passed
+EB2 model separation and 32-block 1-to-4 rank restart passed
+
+t75
+refined=False Smagorinsky restart exact, model mismatch rejected
+Retired format rejected, HDF5 V1 -> V2 exact
+refined=False step=1 2->4 weighted_sfc exact
+refined=False step=2 2->1 weighted_knapsack exact
+refined=False step=3 2->2 automatic exact
+refined=True Smagorinsky restart exact, model mismatch rejected
+refined=True step=1 2->4 weighted_sfc exact
+refined=True step=2 2->1 weighted_knapsack exact
+refined=True step=3 2->2 automatic exact
+
+t83
+Old packages, invalid flags and empty archive rejected
+Missing Manifest and mixed initial archives rejected
+EB work table and manifest migration passed
+Four-level clock limits and combined stop passed
+Four-level oblique inlet from rest passed odd/even probes on 1/2/4 ranks
+
+Local checks, 74 review tests and 18 IBM shear tests passed. Module imports, installed headers and style checked.

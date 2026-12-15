@@ -51,6 +51,7 @@ target_include_directories(lbm3d_preprocess PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_link_libraries(lbm3d_preprocess PRIVATE lbm3d_input lbm3d_caseio_writer)
 target_compile_definitions(lbm3d_preprocess PRIVATE
+    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>
     LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
 if (LBM_BUILD_BENCHMARK_CASES)
     # One AMReX adapter shared by the offline research scripts.

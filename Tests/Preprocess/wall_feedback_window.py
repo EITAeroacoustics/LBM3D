@@ -1,4 +1,4 @@
-"""Compare EB2 production logs sampled at every coarse step across partitions."""
+"""Check last-substep production logs or reassemble all-fine validation windows."""
 
 from __future__ import annotations
 
@@ -97,9 +97,195 @@ def compare(paths, steps):
     )
 
 
+WINDOW = re.compile(
+    r"LBM_IBM_WINDOW begin=(\d+) end=(\d+) fine_begin=(\d+) fine_end=(\d+) "
+    r"parity=([01]) steps=(\d+) groups=(\d+) limited=(\d+) first=(\d+) "
+    r"minimum=(\S+) requested_l1=(\S+) withheld_l1=(\S+)"
+)
+
+
+def check_row(row):
+    groups, limited = row["groups"], row["limited"]
+    minimum = row["minimum"]
+    requested, withheld = row["requested"], row["withheld"]
+    if not (
+        0 <= limited <= groups
+        and groups > 0
+        and 0 < minimum <= 1
+        and bool(limited) == (minimum < 1)
+        and bool(limited) == bool(row["first"])
+        and 0 <= withheld <= requested < math.inf
+        and (limited or withheld == 0)
+    ):
+        raise ValueError(f"Invalid final wall correction: {row}")
+
+
+def combine(rows):
+    # Ratios of sums. A window with no requests has no defined loss fraction.
+    rows = list(rows)
+    total = {k: sum(r[k] for r in rows) for k in ("steps", "groups", "limited")}
+    for k in ("requested", "withheld"):
+        total[k] = math.fsum(r[k] for r in rows)
+    total["minimum"] = min(r["minimum"] for r in rows)
+    total["first"] = min((r["first"] for r in rows if r["first"]), default=0)
+    check_row(total)
+    total["limited_fraction"] = total["limited"] / total["groups"]
+    total["withheld_fraction"] = (
+        total["withheld"] / total["requested"] if total["requested"] else None
+    )
+    return total
+
+
+def compare_totals(actual, reference):
+    for key in ("steps", "groups", "limited", "first"):
+        if actual[key] != reference[key]:
+            raise AssertionError((key, actual, reference))
+    for key in ("requested", "withheld", "minimum"):
+        if not math.isclose(actual[key], reference[key], rel_tol=1e-11, abs_tol=1e-14):
+            raise AssertionError((key, actual, reference))
+
+
+def read_windows(paths, steps):
+    """Reassemble one uninterrupted clock from consecutive completed segments."""
+    previous, identity, roots = 0, None, None
+    windows, loads, partitions = {}, {}, []
+    for path in paths:
+        text = path.read_text()
+        (run,) = RUN.findall(text)
+        (finish,) = DONE.findall(text)
+        (case,) = re.findall(r"^WINDOW_CASE sha256=([a-f0-9]{64})$", text, re.M)
+        (start,) = re.findall(
+            r"^LBM_IBM_WINDOW_START coarse=(\d+) fine=(\d+) width=(\d+) loads=(\d+)$",
+            text,
+            re.M,
+        )
+        begin, fine, width, interval = map(int, start)
+        stride = 1 << (int(run[3]) - 1)
+        end = int(finish[0])
+        current = (case, run[:2], run[3:], width)
+        if identity is not None and current != identity:
+            raise ValueError(f"Window identity mismatch at {path}")
+        identity = current
+        if (
+            not width
+            or stride < 2
+            or begin != previous
+            or end <= begin
+            or begin * stride != fine
+            or int(finish[2]) != end * stride
+            or list(map(int, finish[3].split(",")))
+            != [end << level for level in range(int(run[3]))]
+        ):
+            raise ValueError(f"Window clock mismatch at {path}")
+        partitions.append(int(run[2]))
+        load_rows = IBM_LOAD.findall(text)
+        expected = (
+            list(range((begin // interval + 1) * interval, end + 1, interval))
+            if interval
+            else []
+        )
+        if [int(t) for t, _, _ in load_rows] != expected:
+            raise ValueError(f"Missing or unexpected body loads at {path}")
+        for t, force, torque in load_rows:
+            values = tuple(map(float, (force + "," + torque).split(",")))
+            if len(values) != 6 or not all(map(math.isfinite, values)):
+                raise ValueError(f"Invalid load at {path}")
+            loads[int(t)] = values
+        lines = [
+            line for line in text.splitlines() if line.startswith("LBM_IBM_WINDOW ")
+        ]
+        index = 0
+        while previous < end:
+            aligned = previous // width * width
+            stop = min(end, aligned + width)
+            parts = windows.setdefault(aligned, [[], []])
+            for parity in (0, 1):
+                match = WINDOW.fullmatch(lines[index]) if index < len(lines) else None
+                if not match:
+                    raise ValueError(f"Missing or malformed window at {path}")
+                index += 1
+                a, b, lo, hi, p, count, groups, limited, first = map(
+                    int, match.groups()[:9]
+                )
+                if (
+                    (a, b, lo, hi, p)
+                    != (previous, stop, previous * stride, stop * stride, parity)
+                    or count != (hi - lo) // 2
+                    or groups % count
+                    or (first and (not lo < first <= hi or (first - 1) % 2 != parity))
+                ):
+                    raise ValueError(f"Invalid coverage at {path}: {match.group(0)}")
+                if roots is not None and groups != roots * count:
+                    raise ValueError("Root group count changed within a fixed layout")
+                roots = groups // count
+                minimum, requested, withheld = map(float, match.groups()[9:])
+                row = dict(
+                    steps=count,
+                    groups=groups,
+                    limited=limited,
+                    first=first,
+                    minimum=minimum,
+                    requested=requested,
+                    withheld=withheld,
+                )
+                check_row(row)
+                parts[p].append(row)
+            previous = stop
+        if index != len(lines):
+            raise ValueError(f"Duplicate or trailing window at {path}")
+    if previous != steps or not windows:
+        raise ValueError("Incomplete trajectory")
+    records = [
+        dict(
+            begin=a,
+            end=min(a + width, steps),
+            parity=[combine(phase) for phase in parts],
+        )
+        for a, parts in windows.items()
+    ]
+    totals = combine(r for item in records for r in item["parity"])
+    return dict(
+        case=case,
+        partitions=partitions,
+        coarse_steps=steps,
+        last_fine_substep_only=False,
+        roots=roots,
+        windows=records,
+        totals=totals,
+    ), loads
+
+
+def compare_windows(actual, reference):
+    result, loads = actual
+    baseline, forces = reference
+    if result["case"] != baseline["case"] or len(result["windows"]) != len(
+        baseline["windows"]
+    ):
+        raise AssertionError("Cannot compare different cases or window lengths")
+    compare_totals(result["totals"], baseline["totals"])
+    for a, b in zip(result["windows"], baseline["windows"]):
+        if (a["begin"], a["end"]) != (b["begin"], b["end"]):
+            raise AssertionError((a, b))
+        for x, y in zip(a["parity"], b["parity"]):
+            compare_totals(x, y)
+    for step, force in loads.items():
+        if step not in forces or not same_loads([force], [forces[step]]):
+            raise AssertionError(f"Body load mismatch at step {step}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--steps", required=True, type=int)
+    parser.add_argument(
+        "--all-fine",
+        action="store_true",
+        help="one trajectory, segments in chronological order",
+    )
     parser.add_argument("logs", type=Path, nargs="+")
     args = parser.parse_args()
-    print(json.dumps(compare(args.logs, args.steps), indent=2))
+    result = (
+        read_windows(args.logs, args.steps)[0]
+        if args.all_fine
+        else compare(args.logs, args.steps)
+    )
+    print(json.dumps(result, indent=2, allow_nan=False))

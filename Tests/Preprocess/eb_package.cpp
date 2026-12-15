@@ -1,4 +1,5 @@
 #include "EbGuardAudit.H"
+#include "WallReceiverPlan.H"
 #include "EbAudit.H"
 #include <EbPackage.H>
 #include <SurfelPackage.H>
@@ -20,6 +21,15 @@ int main(int argc, char** argv) {
     auto const geometry = LevelGeometry(package, level);
     amrex::DistributionMapping mapping(boxes);
     auto const blocks = ReadEbBlocks(directory, package, mapping);
+    bool receiver_plan = false;
+    amrex::ParmParse("test").query("wall_receiver_plan", receiver_plan);
+    if (receiver_plan)
+      tests::WriteReceiverPlan(blocks, package.eb_subdivisions);
+    bool contact_scale = false;
+    amrex::ParmParse("test").query("wall_contact_scale", contact_scale);
+    if (contact_scale)
+      tests::AuditContactScale(blocks, package.eb_subdivisions,
+                               geometry.CellSize(0));
     tests::AuditWallGuards(blocks, boxes, mapping, package.eb_subdivisions);
     auto const fluid =
         ReadRefinedFluidBoxes(directory, package, level, mapping);

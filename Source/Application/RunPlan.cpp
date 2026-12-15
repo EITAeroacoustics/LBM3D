@@ -228,6 +228,21 @@ struct RunPlan {
     }
     options = {feedback, config.check_only, diagnostics.HasProbes(),
                load_interval, diagnostics.surface_path};
+    // Test-only native parameter. Never enable window kernels in a pure
+    // advance measurement, including a run with body loads switched off.
+    amrex::ParmParse ibm_params("ibm");
+    if (ibm_params.contains("limit_window")) {
+#if LBM_ENABLE_TEST_HOOKS
+      ibm_params.get("limit_window", options.limit_window);
+      if (options.limit_window <= 0 || !feedback || diagnostics.timing)
+        throw std::runtime_error(
+            "ibm.limit_window requires a positive coarse interval, "
+            "eb_spalding and timing disabled.");
+#else
+      throw std::runtime_error(
+          "ibm.limit_window requires LBM_ENABLE_TEST_HOOKS.");
+#endif
+    }
     if (config.user_mode && !diagnostics.timing) {
       summary =
           mapper.StorageSummary(checkpoint.Restarting()) + "\n" +

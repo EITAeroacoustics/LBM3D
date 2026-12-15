@@ -1,6 +1,10 @@
 #ifndef LBM3D_EB_WALL_GUARD_BUILDER_H_
 #define LBM3D_EB_WALL_GUARD_BUILDER_H_
 #include "EbTransport.H"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <set>
 #include <map>
 
@@ -16,10 +20,44 @@ class EbWallGuardBuilder {
   };
   std::array<Accumulator, d3q19::ndir> m_rows;
   bool m_response;
+  amrex::Array4<double const> m_area;
+  double m_area_cap;
   std::map<std::array<int, 3>, double> m_returns;
 
+  // A single hit has independent positivity constraints on BOTH sides.
+  // Only its quadrature volumes are free to change. Ordered return chains
+  // must retain the same half shares as the prefix and response operators.
+  std::array<double, 2> SingleShares(int a, int b, amrex::IntVect const& lower,
+                                     double volume) const {
+    auto area = [&](int code) {
+      auto const node = lower + amrex::IntVect(case_io::WallFacetOffset(code));
+      if (!m_area || !m_area.contains(node) || !(m_area(node) > 0.) ||
+          !std::isfinite(m_area(node)))
+        throw std::runtime_error("Missing positive EB2 wall contact area");
+      return std::min(m_area(node), m_area_cap);
+    };
+    double const first = area(a), second = area(b);
+    if (first == second)
+      return {.5 * volume, .5 * volume};
+    // Resolve the smaller share directly; subtraction would erase it for
+    // highly disparate areas. Assign the remainder to the larger facet.
+    double const small = volume * (std::min(first, second) / (first + second));
+    if (!(small > 0.))
+      throw std::runtime_error("EB2 contact share underflow; refine the wall");
+    return first <= second ? std::array{small, volume - small}
+                           : std::array{volume - small, small};
+  }
+
 public:
-  explicit EbWallGuardBuilder(bool response) : m_response(response) {}
+  // With a = A/h^2, Q moving directions give a nominal roundoff scale
+  // Q*eps/a in traction. Use Q*sqrt(eps) as a half-precision-loss scale,
+  // not an error bound. Saturating both weights above it retains the old
+  // equal split and keeps a sliver's fraction independent of the resolved
+  // neighbour's area across directions. EB2 measures area in subcell units.
+  EbWallGuardBuilder(bool response, amrex::Array4<double const> area, int n)
+      : m_response(response), m_area(area),
+        m_area_cap(n * n * (d3q19::ndir - 1) *
+                   std::sqrt(std::numeric_limits<double>::epsilon())) {}
   void Record(int q, amrex::IntVect const& fine, amrex::IntVect const& lower,
               case_io::Point3 const& start, double volume, int hits,
               std::array<int, 8> const& offsets,
@@ -68,11 +106,14 @@ public:
             "). Refine the wall.");
       // Reverse all paths ending in this cell. A reflection encountered in
       // reverse has the same incident q as the corresponding forward hit.
-      for (int code : {a, b}) {
-        if (!code)
-          continue;
+      auto const shares =
+          b && hits == 1 && m_response
+              ? SingleShares(a, b, lower, volume)
+              : std::array{b ? .5 * volume : volume, .5 * volume};
+      for (int side = 0; side < (b ? 2 : 1); ++side) {
+        int const code = side ? b : a;
         auto& deposit = row.deposits[k % 2 ? -code : code];
-        double const share = b ? 0.5 * volume : volume;
+        double const share = shares[side];
         deposit.volume += share;
         for (int d = 0; d < 3; ++d)
           deposit.first_moment[d] += share * start[d];

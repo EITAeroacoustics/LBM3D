@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -14,6 +15,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
 from block_archive import blocks  # noqa: E402
+
+SHAPES = ("NonconvexSTL", "FixedSTL")
 
 
 def run(root, build, ranks, name, *args):
@@ -67,7 +70,7 @@ def sample_stats(data, stats):
         )
 
 
-def check(root, build, shape, sampling=False):
+def prepare_inputs(root, shape, sampling):
     case = ROOT / "Examples" / shape
     config = (case / "preprocess.inputs").read_text()
     for name in ("body.stl", "layout.txt"):
@@ -75,9 +78,15 @@ def check(root, build, shape, sampling=False):
     if sampling:
         config += "\nsurface.eb_wall_sampling = 1\n"
     (root / "pre.inputs").write_text(config + "\nsurface.eb_wall_guard = 1\n")
+
+
+def check(root, build, shape, sampling=False):
+    prepare_inputs(root, shape, sampling)
     report = {}
     reference = None
-    for writer, reader in ((1, 4), (2, 2), (4, 1)):
+    # Keep only the two-rank package for the optional GPU checks in this
+    # private directory. All three writer/reader pairs remain independent.
+    for writer, reader in ((1, 4), (4, 1), (2, 2)):
         package = root / "package"
         run(root, build, writer, "lbm3d_preprocess", "--config", "pre.inputs")
         if not (package / "Complete").is_file():
@@ -115,8 +124,8 @@ def check(root, build, shape, sampling=False):
             groups = read("groups")
             if (groups["multi"] > 0) != (shape == "NonconvexSTL"):
                 raise AssertionError(groups)
-        # The temporary case directory belongs only to this test.
-        package.rename(root / f"writer{writer}")
+        if writer != 2:
+            shutil.rmtree(package)
     result = dict(sha256=reference, readers=report, groups=groups)
     if sampling:
         if samples["facets"] != groups["facets"] or (
@@ -131,10 +140,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cpu", type=Path)
     parser.add_argument("--wall-sampling", action="store_true")
+    parser.add_argument("--only", action="append", choices=SHAPES)
     args = parser.parse_args()
     build = args.cpu.resolve(strict=True)
     result = {}
-    for shape in ("NonconvexSTL", "FixedSTL"):
+    for shape in dict.fromkeys(args.only or SHAPES):
         with tempfile.TemporaryDirectory(prefix="wall-guard-") as folder:
             result[shape] = check(Path(folder), build, shape, args.wall_sampling)
     print(json.dumps(result, indent=2))

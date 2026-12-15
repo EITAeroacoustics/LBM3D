@@ -6,10 +6,16 @@
 #include <AMReX_MultiCutFab.H>
 #include <AMReX_MultiFab.H>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <vector>
+#if LBM_ENABLE_TEST_HOOKS
+#include <cstdlib>
+#include <stdexcept>
+#include <string_view>
+#endif
 
 namespace lbm3d::preprocess {
 
@@ -381,6 +387,30 @@ private:
     return true;
   }
 
+#if LBM_ENABLE_TEST_HOOKS
+  // Only the CPU verification build can promote an existing candidate.
+  // Retain both original fallback orders and the support search radius.
+  static std::array<double, 7> Prioritize(std::array<double, 7> order,
+                                          bool fallback) {
+    auto const* value = std::getenv("LBM_TEST_WALL_FIRST");
+    if (!value)
+      return order;
+    std::string_view const name(value);
+    if (name == "fallback" && !fallback)
+      return order;
+    double const y = name == "1" || name == "fallback" ? 1.
+                     : name == "2"                     ? 2.
+                     : name == "2.5"                   ? 2.5
+                                                       : 0.;
+    auto const it = std::find(order.begin(), order.end(), y);
+    if (it == order.end())
+      throw std::invalid_argument(
+          "LBM_TEST_WALL_FIRST expects 1, 2, 2.5 or fallback");
+    std::rotate(order.begin(), it, it + 1);
+    return order;
+  }
+#endif
+
 public:
   static constexpr int reach = 4;
   WallSampling(amrex::EBFArrayBoxFactory const& factory,
@@ -402,7 +432,20 @@ public:
 
   WallSample Build(Cell const& facet, Point const& center,
                    Point const& fluid_normal, bool allow_shift = false) const {
-    for (double y : {1.5, 1.75, 2., 1.25, 1., 2.25, 2.5}) {
+    static constexpr std::array<double, 7> direct{1.5, 1.75, 2., 1.25,
+                                                  1.,  2.25, 2.5};
+    static constexpr std::array<double, 7> simplex{1.5, 1.75, 2., 2.25,
+                                                   2.5, 1.25, 1.};
+#if LBM_ENABLE_TEST_HOOKS
+    static auto const order = Prioritize(direct, false);
+    static auto const simplex_order = Prioritize(simplex, true);
+    static auto const shift_order = Prioritize(direct, true);
+#else
+    constexpr auto const& order = direct;
+    constexpr auto const& simplex_order = simplex;
+    constexpr auto const& shift_order = direct;
+#endif
+    for (double y : order) {
       Point point{}, fraction{};
       Cell base;
       for (int d = 0; d < 3; ++d) {
@@ -436,7 +479,7 @@ public:
         return sample;
     }
     for (bool extend : {false, true})
-      for (double y : {1.5, 1.75, 2., 2.25, 2.5, 1.25, 1.}) {
+      for (double y : simplex_order) {
         Point point{};
         for (int d = 0; d < 3; ++d)
           point[d] = center[d] + y * fluid_normal[d];
@@ -450,7 +493,7 @@ public:
     // hull of all visible fluid centroids. Search the same normal-distance
     // plane, never extrapolate and never cross a closed aperture.
     for (double shift : {0.125, 0.25, 0.375, 0.5})
-      for (double y : {1.5, 1.75, 2., 1.25, 1., 2.25, 2.5})
+      for (double y : shift_order)
         for (int axis = 0; axis < 3; ++axis) {
           double const length = std::sqrt(
               std::max(0., 1. - fluid_normal[axis] * fluid_normal[axis]));

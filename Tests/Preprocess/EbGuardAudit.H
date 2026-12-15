@@ -3,10 +3,56 @@
 #include <EbPackage.H>
 #include <AMReX_Print.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <cmath>
+#include <iomanip>
 #include <map>
 #include <set>
 
 namespace lbm3d::tests {
+// Serial test on a private V23 package. The same contact impulse error
+// becomes a larger stress error when divided by a very small A*dt.
+// Count decades of summed contact volume / (A*dt), without reading a
+// solution or assigning an acceptance threshold to this geometric proxy.
+inline void AuditContactScale(std::vector<case_io::EbBlock> const& blocks,
+                              int n, double dx) {
+  AMREX_ALWAYS_ASSERT(amrex::ParallelDescriptor::NProcs() == 1 && dx > 0.);
+  using Cell = case_io::CellIndex;
+  std::map<Cell, double> volumes;
+  for (auto const& block : blocks)
+    for (auto const& spin : block.spin)
+      for (auto const& dep : spin.deposits) {
+        auto const cell =
+            case_io::WallFacetCell(spin.center, n, std::abs(dep.code));
+        volumes[cell] += dep.volume;
+      }
+  auto const facets = volumes.size();
+  AMREX_ALWAYS_ASSERT(facets > 0);
+  struct Bin {
+    int count = 0;
+    double area = 0., peak = 0.;
+  };
+  std::map<int, Bin> bins;
+  for (auto const& block : blocks)
+    for (auto const& row : block.stencils) {
+      auto const it = volumes.find(row.facet);
+      AMREX_ALWAYS_ASSERT(it != volumes.end());
+      double const a = row.area * dx * dx;
+      double const ratio = it->second / (a * dx);
+      AMREX_ALWAYS_ASSERT(std::isfinite(ratio) && ratio > 0.);
+      auto& bin = bins[int(std::floor(std::log10(ratio)))];
+      ++bin.count;
+      bin.area += a;
+      bin.peak = std::max(bin.peak, ratio);
+      volumes.erase(it);
+    }
+  AMREX_ALWAYS_ASSERT(volumes.empty());
+  for (auto const& [power, bin] : bins)
+    amrex::Print() << std::setprecision(17)
+                   << "WALL_CONTACT_SCALE decade=" << power
+                   << " facets=" << bin.count << " area=" << bin.area
+                   << " peak=" << bin.peak << "\n";
+}
+
 // On one rank count exact connected facets. On multiple ranks only report
 // owner-local counts and remote dependencies, never gather the graph.
 inline void AuditWallGuards(std::vector<case_io::EbBlock> const& blocks,

@@ -24,7 +24,7 @@ void TraceWallPath(int q, amrex::IntVect const& fine, amrex::IntVect const& end,
 #endif
 
 // The EB2 grid has subdivisions cells along each transport cell axis.
-// Requires volume support with one transport cell of valid geometry ghosts.
+// Requires full EB2 support with one transport cell of valid geometry ghosts.
 // The caller owns the factory. Its grid indices and physical spacing define
 // the fine-to-transport mapping. No STL or triangulation is involved.
 class EbTransportView {
@@ -47,6 +47,7 @@ private:
   amrex::Array4<amrex::EBCellFlag const> m_flags;
   amrex::Array4<double const> m_fraction;
   amrex::Array4<double const> m_centroid;
+  amrex::Array4<double const> m_boundary_area;
   amrex::Box m_valid;
   amrex::Box m_halo;
   std::unordered_map<amrex::Long, std::array<double, 8>> m_cut_weights;

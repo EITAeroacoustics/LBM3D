@@ -40,17 +40,25 @@ using CellIndex = case_io::CellIndex;
 std::array<double, 3>
 ComputeEbSurfaceCenter(std::vector<case_io::EbBlock> const& local_boxes,
                        amrex::Geometry const& geometry) {
-  double area_and_moments[4]{};
+  // Form the fixed torque origin once. Many positive area moments far
+  // from the origin can lose several cell-scaled ulps in a plain sum.
+  // Compensate locally in FP64 without changing the traversal or MPI count.
+  double area_and_moments[4]{}, correction[4]{};
+  auto accumulate = [&](int i, double term) {
+    double const increment = term - correction[i];
+    double const next = area_and_moments[i] + increment;
+    correction[i] = (next - area_and_moments[i]) - increment;
+    area_and_moments[i] = next;
+  };
   for (auto const& box : local_boxes) {
     for (auto const& boundary : box.boundaries) {
-      area_and_moments[0] += boundary.area;
+      accumulate(0, boundary.area);
       for (int axis = 0; axis < 3; ++axis) {
         double const lower =
             geometry.ProbLo(axis) +
             (boundary.cell[axis] - geometry.Domain().smallEnd(axis)) *
                 geometry.CellSize(axis);
-        area_and_moments[axis + 1] +=
-            boundary.area * (lower + boundary.centroid[axis]);
+        accumulate(axis + 1, boundary.area * (lower + boundary.centroid[axis]));
       }
     }
   }
@@ -372,6 +380,10 @@ void ReflectedTransportCorrection::Apply(DistributionFab& next_state,
                                 : nullptr);
   }
 
+#if LBM_ENABLE_TEST_HOOKS
+  if (state.feedback)
+    state.feedback->RecordAppliedStep(old_step_even);
+#endif
   state.prepared = false;
 }
 
@@ -390,11 +402,20 @@ ReflectedTransportCorrection::AccumulatedLocalBodyTorqueImpulse() const {
 }
 
 #if LBM_ENABLE_TEST_HOOKS
+void ReflectedTransportCorrection::BeginWallWindow(int fine_step) {
+  AMREX_ALWAYS_ASSERT(m_impl->feedback && !m_impl->prepared);
+  m_impl->feedback->BeginWindow(fine_step);
+}
+std::array<WallLimitTotals, 2> ReflectedTransportCorrection::TakeWallWindow() {
+  AMREX_ALWAYS_ASSERT(m_impl->feedback && !m_impl->prepared);
+  return m_impl->feedback->TakeWindow();
+}
 WallStepView WallStepView::Enable(ReflectedTransportCorrection& correction) {
   auto& state = *correction.m_impl;
   AMREX_ALWAYS_ASSERT(state.gpu && state.sampler && !state.prepared);
   state.gpu->EnableWallTrace();
-  return {*state.gpu, state.sampler->Targets(), state.feedback.get()};
+  return {*state.gpu, state.sampler->Targets(), state.feedback.get(),
+          state.sampler.get()};
 }
 #endif
 bool ReflectedTransportCorrection::HasWallSampling() const {

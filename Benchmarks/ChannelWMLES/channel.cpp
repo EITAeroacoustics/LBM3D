@@ -11,6 +11,7 @@
 #include <AMReX_Print.H>
 #include <cmath>
 #include <iomanip>
+#include <optional>
 
 namespace {
 using namespace amrex;
@@ -18,12 +19,87 @@ constexpr Real friction = 0.004;
 constexpr Real nu = friction / 587.19;
 constexpr Real drive = friction * friction;
 
+// Optional pilot audit. Two FP64 sums per sampled x,z point, owned by
+// its old-state FAB. Integrate every request in [begin,end) on device.
+// Reuse the profile reduction at end, including when a rank has no slice.
+class WallIntegral {
+  MultiFab m_sum;
+  Gpu::DeviceVector<int> m_boxes;
+  Real m_distance;
+  int m_begin = 0;
+
+public:
+  WallIntegral(lbm3d::LBM3D const& solver, int layer)
+      : m_distance((layer - .5) * solver.TimeStep()) {
+    auto const& field = solver.DistributionState();
+    auto const& domain = solver.DomainGeometry().Domain();
+    BoxList samples;
+    Vector<int> owners, sources;
+    for (int j : {layer - 1, domain.length(1) - layer}) {
+      Box plane = domain;
+      plane.setRange(1, j);
+      for (auto const& [index, part] : field.boxArray().intersections(plane)) {
+        samples.push_back(part);
+        owners.push_back(field.DistributionMap()[index]);
+        sources.push_back(index);
+      }
+    }
+    m_sum.define(BoxArray(std::move(samples)), DistributionMapping(owners), 2,
+                 0);
+    Vector<int> local;
+    for (int index : m_sum.IndexArray()) {
+      int const source = field.localindex(sources[index]);
+      AMREX_ALWAYS_ASSERT(source >= 0);
+      local.push_back(source);
+    }
+    m_boxes.resize(local.size());
+    if (!local.empty())
+      Gpu::copy(Gpu::hostToDevice, local.begin(), local.end(), m_boxes.begin());
+  }
+
+  void Accumulate(lbm3d::LBM3D const& solver) {
+    auto const input = solver.DistributionState().const_arrays();
+    auto const reader = solver.MakePhysicalPopulationReader();
+    auto const output = m_sum.arrays();
+    auto const* boxes = m_boxes.data();
+    Real const distance = m_distance;
+    bool const reset = solver.Step() == m_begin;
+    ParallelFor(m_sum, [=] AMREX_GPU_DEVICE(int face, int i, int j,
+                                            int k) noexcept {
+      int const local = boxes[face];
+      auto const m = reader.ReadMoments(input[local], local, i, j, k);
+      Real const speed = std::sqrt(m.ux * m.ux + m.uz * m.uz);
+      auto const wall = lbm3d::SpaldingLaw::Solve(speed, distance, nu, m.rho);
+      AMREX_ALWAYS_ASSERT(wall.converged);
+      Real const scale = speed > 0 ? wall.stress_magnitude / speed : 0.;
+      auto const& sum = output[face];
+      for (int d = 0; d < 2; ++d)
+        sum(i, j, k, d) =
+            (reset ? 0. : sum(i, j, k, d)) + scale * (d == 0 ? m.ux : m.uz);
+    });
+    Gpu::streamSynchronize();
+  }
+  int Begin() const { return m_begin; }
+  void Collect(Real* sums, int ny, int end) {
+    AMREX_ALWAYS_ASSERT(end > m_begin);
+    auto const input = m_sum.const_arrays();
+    ParallelFor(
+        m_sum, [=] AMREX_GPU_DEVICE(int face, int i, int j, int k) noexcept {
+          int const offset = j < ny / 2 ? 0 : 2;
+          for (int d = 0; d < 2; ++d)
+            Gpu::Atomic::Add(sums + offset + d, input[face](i, j, k, d));
+        });
+    m_begin = end;
+  }
+};
+
 // Only reduce wall-normal bins. The two sampled layers carry the signed
 // wall stress requested for the following step, before any AA update.
 struct Budget {
   Real mass = 0, px = 0, pz = 0, tx = 0, tz = 0;
 };
-Budget Profile(lbm3d::LBM3D const& solver, int layer, bool print_bins) {
+Budget Profile(lbm3d::LBM3D const& solver, int layer, bool print_bins,
+               WallIntegral* integral = nullptr, Real min_f = 0.) {
   auto const& field = solver.DistributionState();
   auto const input = field.const_arrays();
   auto const reader = solver.MakePhysicalPopulationReader();
@@ -32,7 +108,9 @@ Budget Profile(lbm3d::LBM3D const& solver, int layer, bool print_bins) {
   Real const area = Real(domain.length(0)) * domain.length(2);
   Real const y = (layer - 0.5) * solver.TimeStep();
   constexpr int columns = 9;
-  Vector<Real> sums(columns * ny + 1, 0.);
+  int const start = integral ? integral->Begin() : 0;
+  Vector<Real> sums(columns * ny + (integral ? 4 : 0) + 1, 0.);
+  int const peak_index = int(sums.size()) - 1;
   Gpu::DeviceVector<Real> device(sums.size());
   Gpu::copy(Gpu::hostToDevice, sums.begin(), sums.end(), device.begin());
   auto* data = device.data();
@@ -46,13 +124,15 @@ Budget Profile(lbm3d::LBM3D const& solver, int layer, bool print_bins) {
       auto const wall = lbm3d::SpaldingLaw::Solve(speed, y, nu, m.rho);
       factor = wall.stress_magnitude / speed;
     }
-    Gpu::Atomic::Max(data + columns * ny, speed * speed + m.uy * m.uy);
+    Gpu::Atomic::Max(data + peak_index, speed * speed + m.uy * m.uy);
     Real const values[columns] = {m.rho,       m.rho * m.ux,  m.rho * m.uz,
                                   m.ux,        m.uy,          m.ux * m.uy,
                                   m.uy * m.uy, factor * m.ux, factor * m.uz};
     for (int component = 0; component < columns; ++component)
       Gpu::Atomic::Add(row + component, values[component]);
   });
+  if (integral)
+    integral->Collect(data + columns * ny, ny, solver.Step());
   Gpu::copy(Gpu::deviceToHost, device.begin(), device.end(), sums.begin());
   Real peak = sums.back();
   sums.pop_back();
@@ -80,27 +160,37 @@ Budget Profile(lbm3d::LBM3D const& solver, int layer, bool print_bins) {
   Print() << std::setprecision(14) << "CHANNEL step=" << solver.Step()
           << " peak_Ma=" << std::sqrt(3 * peak) << " bulk=" << bulk
           << " variance_y=" << variance << " momentum=" << budget.px / ny
-          << " stress=" << budget.tx / 2 << " rho=" << budget.mass / ny << "\n";
+          << " momentum_z=" << budget.pz / ny << " stress=" << budget.tx / 2
+          << " rho=" << budget.mass / ny << "\n";
+  if (integral) {
+    auto const* wall = sums.data() + columns * ny;
+    Print() << std::setprecision(17) << "CHANNEL_WALL begin=" << start
+            << " end=" << solver.Step() << " low_x=" << wall[0]
+            << " low_z=" << wall[1] << " high_x=" << wall[2]
+            << " high_z=" << wall[3] << " min_f=" << min_f << "\n";
+  }
   return budget;
 }
 
-void Run() {
-  int half = 32, layer = 1, steps = 1000, interval = 100;
+void Run(int layer) {
+  int half = 32, steps = 1000, interval = 100;
   bool contract = false, box_mode = false, wide = false;
-  bool asymmetric = false;
+  bool asymmetric = false, integrate = false;
   ParmParse pp("channel");
   pp.query("half", half);
-  pp.query("layer", layer);
   pp.query("steps", steps);
   pp.query("interval", interval);
   pp.query("contract", contract);
   pp.query("box_mode", box_mode);
   pp.query("wide", wide);
   pp.query("asymmetric", asymmetric);
+  pp.query("integrate_stress", integrate);
+  AMREX_ALWAYS_ASSERT(!integrate || !contract);
   AMREX_ALWAYS_ASSERT(!contract || (!wide && !box_mode && !asymmetric));
   int const length = wide ? 12 : 6;
   int const span = wide ? 6 : 3;
-  AMREX_ALWAYS_ASSERT(half >= 4 && half <= 256 && steps > 0 && interval > 0);
+  AMREX_ALWAYS_ASSERT(half >= 4 && half <= 256 && layer >= 1 && layer <= half &&
+                      steps > 0 && interval > 0);
   Box domain(IntVect(0),
              IntVect(length * half - 1, 2 * half - 1, span * half - 1));
   RealBox bounds({0., 0., 0.}, {Real(length), 2., Real(span)});
@@ -150,15 +240,21 @@ void Run() {
   lbm3d::LBM3D solver(nu, std::move(problem), geometry, {boxes, mapping}, 0.1,
                       layer);
   solver.InitData();
+  std::optional<WallIntegral> integral;
+  if (integrate)
+    integral.emplace(solver, layer);
   auto before = Profile(solver, layer, false);
   Real worst = 0;
   for (int step = 1; step <= steps; ++step) {
+    if (integral)
+      integral->Accumulate(solver);
     solver.AdvanceOneStep();
     if (!contract && step % interval && step != steps)
       continue;
     auto const metrics = lbm3d::ReducePhysicalStateMetrics(solver);
     AMREX_ALWAYS_ASSERT(metrics.Valid());
-    auto const after = Profile(solver, layer, !contract);
+    auto const after = Profile(solver, layer, !contract,
+                               integral ? &*integral : nullptr, metrics.min_f);
     if (contract) {
       Real const error =
           std::max({std::abs(after.mass - before.mass),
@@ -171,11 +267,23 @@ void Run() {
   }
   Print() << "CHANNEL_OK layer=" << layer << " contract=" << contract
           << " wide=" << wide << " box_mode=" << box_mode
-          << " asymmetric=" << asymmetric << " worst=" << worst << "\n";
+          << " asymmetric=" << asymmetric << " integrate=" << integrate
+          << " worst=" << worst << "\n";
 }
 } // namespace
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
-  Run();
+  {
+    // Share MPI and CUDA startup only. Each layer gets a new solver, initial
+    // state and momentum budget. A statistics log must describe one layer.
+    amrex::ParmParse pp("channel");
+    amrex::Vector<int> layers{1};
+    pp.queryarr("layer", layers);
+    bool contract = false;
+    pp.query("contract", contract);
+    AMREX_ALWAYS_ASSERT(!layers.empty() && (contract || layers.size() == 1));
+    for (int layer : layers)
+      Run(layer);
+  }
   amrex::Finalize();
 }

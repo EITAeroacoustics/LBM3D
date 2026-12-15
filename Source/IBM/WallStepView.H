@@ -11,6 +11,9 @@ struct WallStepView {
   ReflectedPopulationGpu const& transport;
   amrex::Gpu::DeviceVector<CurvedWallSampler::Target> const& targets;
   WallFeedback const* feedback = nullptr;
+#if LBM_ENABLE_TEST_HOOKS
+  CurvedWallSampler const* sampler = nullptr;
+#endif
   static WallStepView Enable(ReflectedTransportCorrection& correction);
 };
 } // namespace lbm3d::ibm
