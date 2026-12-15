@@ -1,4 +1,5 @@
 #include "UniformCase.H"
+#include <PreprocessCase.H>
 #include "InitialMacroWriter.H"
 
 #include <AMReX_ParmParse.H>

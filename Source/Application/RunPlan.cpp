@@ -6,7 +6,7 @@
 #include "SolverInput.H"
 #include "SurfelRunAdapter.H"
 #if LBM_ENABLE_TEST_HOOKS
-#include <VelocityObserver.H>
+#include <TestObservers.H>
 #endif
 
 #include <CasePackage.H>
@@ -118,7 +118,6 @@ struct RunConfig {
   input::ResourceLog resources;
   DiagnosticsConfig diagnostics;
   CheckpointConfig checkpoint;
-  std::optional<int> load_interval;
   bool user_mode;
   bool check_only;
 };
@@ -132,13 +131,9 @@ RunConfig ReadRunConfig(LoadedCasePackage const& package,
       DiagnosticsConfig(LevelGeometry(package, LevelCount(package) - 1),
                         session.Enabled() ? &session.Outputs() : nullptr),
       {},
-      {},
       session.Enabled(),
       session.CheckOnly()};
   auto& checkpoint = config.checkpoint;
-  int interval;
-  if (amrex::ParmParse("ibm").query("load_interval", interval))
-    config.load_interval = interval;
   amrex::ParmParse("restart").query("path", checkpoint.restart);
   amrex::ParmParse pp("checkpoint");
   pp.query("prefix", checkpoint.prefix);
@@ -161,7 +156,7 @@ struct RunPlan {
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
   std::vector<sample_point_detail::PointLevel> grid;
-  SurfaceOptions options{};
+  SurfaceOptions surface_options{};
   std::string summary;
 
   RunPlan(std::string const& directory, LoadedCasePackage const& package,
@@ -175,24 +170,8 @@ struct RunPlan {
     if (count > 1)
       diagnostics.ValidateRefinedOptions();
     diagnostics.ValidateTimingRun(input.parameters);
-    bool const feedback = input.wall == WallModel::EbSpalding;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        diagnostics.surface_path.empty() || (package.has_surfels && count > 1),
-        "Surface density requires a refined Surfel case package.");
-    int const load_interval = config.load_interval.value_or(0);
-    if (config.load_interval) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          (package.has_surfels || (!config.user_mode && load_interval == 0)) &&
-              load_interval >= 0,
-          "loads.interval_steps requires a fixed STL package and a nonnegative "
-          "interval.");
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !diagnostics.timing || !load_interval ||
-              load_interval > DiagnosticsConfig::timing_end_step,
-          "Pure-step timing requires ibm.load_interval=0 or greater than " +
-              std::to_string(DiagnosticsConfig::timing_end_step) + ".");
-    }
-
+    surface_options = ReadSurfaceOptions(package, input.wall, diagnostics,
+                                         config.user_mode, config.check_only);
     auto partition = config.partition;
     if (config.user_mode && partition.report_details) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -215,23 +194,6 @@ struct RunPlan {
       if (diagnostics.HasProbes())
         grid.push_back(
             {geometries.back(), layouts.back().boxes, layouts.back().mapping});
-    }
-    options = {feedback, config.check_only, diagnostics.HasProbes(),
-               load_interval, diagnostics.surface_path};
-    // Test-only native parameter. Never enable window kernels in a pure
-    // advance measurement, including a run with body loads switched off.
-    amrex::ParmParse ibm_params("ibm");
-    if (ibm_params.contains("limit_window")) {
-#if LBM_ENABLE_TEST_HOOKS
-      ibm_params.get("limit_window", options.limit_window);
-      if (options.limit_window <= 0 || !feedback || diagnostics.timing)
-        throw std::runtime_error(
-            "ibm.limit_window requires a positive coarse interval, "
-            "eb_spalding and timing disabled.");
-#else
-      throw std::runtime_error(
-          "ibm.limit_window requires LBM_ENABLE_TEST_HOOKS.");
-#endif
     }
     if (config.user_mode && !diagnostics.timing) {
       summary =
@@ -415,34 +377,14 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
   // Prepare the same geometry and probe ownership before allocating AA fields.
   // The mask outlives both the observer and the optional Surfel adapter.
   PreparedDiagnostics prepared;
-  std::unique_ptr<SurfelRunAdapter> surface;
-  if (package.has_surfels) {
-    auto const start = config.resources.Start();
-    surface = std::make_unique<SurfelRunAdapter>(
-        directory, package, plan.layouts, plan.geometries,
-        config.diagnostics.needs_mask ? &prepared.mask : nullptr, plan.options);
-    if (!config.check_only)
-      config.resources.Report("surface_read", start);
-  }
+  auto surface =
+      PrepareSurface(directory, package, plan.layouts, plan.geometries,
+                     config.diagnostics.needs_mask ? &prepared.mask : nullptr,
+                     plan.surface_options, config.resources);
   prepared.Prepare(config.diagnostics, plan.grid);
 #if LBM_ENABLE_TEST_HOOKS
-  // The external consumer shares the real preflight and execution path.
-  // It reads one valid fluid cell, outside EB2 and pure-step timing runs.
-  amrex::ParmParse test_input("test");
-  if (test_input.contains("observer_cell")) {
-    amrex::Vector<int> coord;
-    test_input.getarr("observer_cell", coord);
-    if (coord.size() != 4 || coord[0] < 0 || coord[0] >= LevelCount(package) ||
-        package.has_surfels || config.diagnostics.timing)
-      throw std::runtime_error("test.observer_cell requires level i j k on a "
-                               "non-EB2 case without timing.");
-    amrex::IntVect const cell(coord[1], coord[2], coord[3]);
-    if (!LevelBoxes(package, coord[0]).contains(cell))
-      throw std::runtime_error(
-          "test.observer_cell is outside the requested level.");
-    prepared.observers.push_back(
-        std::make_unique<test::VelocityObserver>(coord[0], cell));
-  }
+  test::RegisterObservers(prepared.observers, package,
+                          config.diagnostics.timing);
 #endif
   if (!plan.summary.empty())
     session.Report(plan.summary);

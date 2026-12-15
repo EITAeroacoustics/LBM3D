@@ -51,7 +51,24 @@
 | 增加模块专属配置 | 在应用层通过 `ReadOptions` 和 `OptionReader` 注册 | 通用解析、已有键的归属及默认值 |
 | 增加运行期物理修正 | 参考 `SurfelRunAdapter` 封装模块生命周期，通过 `PopulationStepCorrection` 的 `Prepare` 和 `Apply` 接入 | 驱动器的步序、AA 写入归属及 Halo 完成时刻 |
 
-当前内置案例的参数映射和工厂选择仍位于 `UserInput.cpp` 和 `preprocess.cpp`。扩展案例时优先把专属参数、默认值和初态构造放在案例模块，应用层负责装配。新增模型涉及碰撞时，先检查 CUDA 内核的编译期选择、寄存器开销和关闭模型时的路径，再决定是否抽取共用接口。
+### 添加前处理案例
+
+以方管为例，开发者按下面的顺序接入一次，用户拿到程序后通过 `case.type` 选择。已有的初态、边界和分层规则可以表达工况时，直接提供新配置即可。
+
+1. 在案例目录定义专用输入。参照 [SquareDuctInput.H](../Benchmarks/SquareDuct/SquareDuctInput.H) 读取体积力，声明允许的轴向边界，说明不支持加密的原因。专用键、默认值和内部参数映射只在这一处定义。
+2. 实现返回 `PreprocessCase` 的工厂。参照[方管初态](../Benchmarks/SquareDuct/PreprocessCase.cpp)填充宏观量，声明边界和体积力。工厂声明与实现分开，确保输入解析可脱离 AMReX 测试。
+3. 在[注册表](Preprocess/CaseRegistry.cpp)中将用户名称、工厂和参数读取函数配在同一项。需要固定表面的案例声明 `surface`。依赖可选案例库的头文件和注册项都放在 `LBM_HAS_BENCHMARK_CASES` 条件内。
+4. 在 [CPU 构建清单](../cmake/PreprocessTargets.cmake)登记目标和安装模板，同步更新模块归属、[选测规则](../Tools/plan_regression.py)与[独立解析测试](../Tests/Reviews/test_user_input.py)。用安装后的程序核对预检、实际写包和求解。
+
+共用的域、分块、逐面边界和加密由 [PreprocessInput.cpp](Preprocess/PreprocessInput.cpp) 处理。解析器在构造网格前运行。案例不能在此创建网格、读取分布函数或启动 MPI 通信。沿用现有选项的案例无需修改通用解析器、前处理主程序或求解驱动。
+
+### 装配应用模块
+
+以固定表面为例，[SurfelRunAdapter](Application/SurfelRunAdapter.cpp) 分两步准备资源。分区前，`ReadSurfaceOptions` 核对案例包、载荷、表面输出和计时约束。分区后，`PrepareSurface` 根据实际所有权读取数据，无表面时直接返回。预检和正式运行共用这两步。
+
+[RunPlan](Application/RunPlan.cpp) 先创建 `PreparedDiagnostics`，再将掩码借给表面适配器，随后按掩码准备探针。掩码地址在运行期间保持稳定。适配器和观察者先于驱动销毁。测试专用观察者由[测试入口](../Tests/PackageConsumer/TestObservers.H)登记，生产构建不编入该入口。
+
+新增模型涉及碰撞时，先检查 CUDA 内核的编译期选择、寄存器开销和关闭模型时的路径，再决定是否抽取共用接口。
 
 例如新增步末速度采样，可参照[独立观察者](../Tests/PackageConsumer/VelocityObserver.cpp)及 [T84](../Tests/Core/T84_step_observer.py)。采样模块自己管理缓存与输出。关闭采样时，已有推进和续算路径保持原有行为。
 

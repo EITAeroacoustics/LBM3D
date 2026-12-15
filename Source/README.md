@@ -10,6 +10,8 @@
 
 ## 模块与数据流
 
+新增案例参见[前处理案例接入](CoreExtensions.md#添加前处理案例)。`CaseRegistry` 绑定案例输入与初态工厂。`PreprocessInput` 负责共用的物理域、网格、边界和加密输入。应用模块按[装配顺序](CoreExtensions.md#装配应用模块)准备自己的资源。
+
 开发只读诊断时先看[核心接口与步末观察](CoreExtensions.md)。其中列出各后端的公开头文件、链接方向、AA 读写时刻、配置与文件声明及源码树外示例。普通用户继续通过配置文件启用已有探针。
 
 | 模块 | 职责 |
@@ -270,7 +272,7 @@ lbm3d.probe.velocity.interval_steps = 1
 
 启动时默认读取案例包初态。指定 `restart.path` 可从[精确断点](#并行读写与续算)恢复。
 
-`-DLBM_BUILD_BENCHMARK_CASES=OFF` 可在 CPU 前处理构建中只保留均匀场入口，不编入 TGV、方管和球体开发案例。CPU 安装包导出 `LBM3D::caseio` 和前处理公共头文件；CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy` 和求解器读取案例包所需的 `LBM3D::caseio`。外部案例须分别使用与其 AMReX 后端相匹配的安装前缀。单层求解器案例的 CMake 配置例如：
+`-DLBM_BUILD_BENCHMARK_CASES=OFF` 在 CPU 前处理中保留 `uniform` 与 `fixed_stl` 两种配置入口，省去 TGV、方管和球体开发案例。CPU 安装包导出 `LBM3D::caseio` 和前处理公共头文件；CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy` 和求解器读取案例包所需的 `LBM3D::caseio`。外部案例须分别使用与其 AMReX 后端相匹配的安装前缀。单层求解器案例的 CMake 配置例如：
 
 ```cmake
 find_package(LBM3D 0.1 CONFIG REQUIRED)

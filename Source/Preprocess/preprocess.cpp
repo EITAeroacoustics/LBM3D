@@ -1,5 +1,6 @@
 #include "CasePackageWriter.H"
 #include "PreprocessGrid.H"
+#include "PreprocessCase.H"
 
 #include <FilePlan.H>
 #include <InitialMacroWriter.H>
@@ -12,13 +13,7 @@
 #include "SolidCoarsening.H"
 #include <EbPackageWriter.H>
 #include <SpongeData.H>
-#include <UniformCase.H>
-
-#if LBM_HAS_BENCHMARK_CASES
-#include <SphereCase.H>
-#include <SquareDuctCase.H>
-#include <TGVCase.H>
-#endif
+#include "CaseRegistry.H"
 
 #include <AMReX.H>
 #include <AMReX_Geometry.H>
@@ -162,26 +157,7 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
       "per rank.");
   std::string kind;
   amrex::ParmParse("case").get("kind", kind);
-  lbm3d::PreprocessCase preprocess_case;
-  if (kind == "uniform") {
-    preprocess_case = lbm3d::MakeUniformCase();
-#if LBM_HAS_BENCHMARK_CASES
-  } else if (kind == "tgv") {
-    preprocess_case = tgv3d::MakePreprocessCase();
-  } else if (kind == "square_duct") {
-    preprocess_case = square_duct::MakePreprocessCase();
-  } else if (kind == "sphere_static") {
-    preprocess_case = sphere3d::MakePreprocessCase();
-#endif
-  } else {
-#if LBM_HAS_BENCHMARK_CASES
-    amrex::Abort(
-        "case.kind supports uniform, tgv, square_duct or sphere_static.");
-#else
-    amrex::Abort("Only uniform is installed. This case requires "
-                 "LBM_BUILD_BENCHMARK_CASES=ON.");
-#endif
-  }
+  auto preprocess_case = lbm3d::preprocess::FindNativeCase(kind).make();
   amrex::Vector<amrex::Real> inlet_velocity;
   if (amrex::ParmParse("case").queryarr("inlet_velocity", inlet_velocity)) {
     auto& boundary = preprocess_case.boundary;
@@ -301,7 +277,8 @@ int main(int argc, char* argv[]) {
     return 1;
   }
   lbm3d::input::InputSession session(argc, argv,
-                                     lbm3d::input::Stage::Preprocess);
+                                     lbm3d::input::Stage::Preprocess,
+                                     lbm3d::preprocess::ReadPreprocessOptions);
   std::string directory;
   try {
     lbm3d::input::ResourceLog resources;

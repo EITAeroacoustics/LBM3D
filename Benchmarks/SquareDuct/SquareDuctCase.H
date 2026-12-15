@@ -1,7 +1,9 @@
 #ifndef LBM3D_SQUARE_DUCT_CASE_H_
 #define LBM3D_SQUARE_DUCT_CASE_H_
 
-#include <PreprocessCase.H>
+namespace lbm3d {
+struct PreprocessCase;
+}
 
 namespace square_duct {
 

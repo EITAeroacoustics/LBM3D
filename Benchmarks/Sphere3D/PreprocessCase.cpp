@@ -1,4 +1,5 @@
 #include "SphereCase.H"
+#include <PreprocessCase.H>
 
 #include <InitialMacroWriter.H>
 

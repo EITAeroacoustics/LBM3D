@@ -30,6 +30,8 @@
 
 ## 已完成与当前门槛
 
+2026-12-15 以 `04a28cc` 为基线，完成架构改进 P3 的[案例注册与应用装配](Source/CoreExtensions.md#添加前处理案例)。用户配置和原生参数共用案例注册表，固定表面的启动准备交给适配器。保持现有求解驱动和 V23 包格式。见[专项回归](Tests/Reviews/case_registration_20261215.md)。
+
 2026-12-15 以集成提交 `f2a71dd` 为基线，统一[架构职责与命名](Source/CoreExtensions.md#架构职责与命名)。单层驱动改用 `SingleLevelDriver`，固定分层保留 `FixedHierarchyDriver`。层间连接和通信分别由 `CoarseFineInterface` 与 `CoarseFineExchange` 表达。配置键、V23 案例包及断点标识沿用原约定。见[命名专项回归](Tests/Reviews/architecture_naming_20261215.md)。
 
 2026-12-15 以 P8 的 `e71b2ab` 为基础，合入 WMLES 工作树和滑移界面研究。案例包仍为 V23，核心回归使用静态几何、层流和解析壁面。模型专项结论与本次回归分开记录。见[集成记录](Tests/Reviews/merge_wmles_sliding_20261215.md)。

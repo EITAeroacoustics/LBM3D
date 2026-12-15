@@ -13,6 +13,30 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_case_registry_and_local_case_readers(self):
+        shared = regression.plan(["Source/Preprocess/CaseRegistry.cpp"])
+        self.assertFalse(shared["unmapped"])
+        self.assertIn("build", shared["additional"])
+        self.assertTrue(
+            {"user", "23", "regions", "installed", "83"} <= shared["jobs"].keys()
+        )
+        for folder, prefix, templates in (
+            ("TGV3D", "TGV", {"TGV3D", "RefinedTGV"}),
+            ("Sphere3D", "Sphere", {"RefinedSphere3D"}),
+            ("SquareDuct", "SquareDuct", {"SquareDuct"}),
+        ):
+            for suffix in ("Input", "Case"):
+                path = f"Benchmarks/{folder}/{prefix}{suffix}.H"
+                with self.subTest(path=path):
+                    plan = regression.plan([path], core_only=True)
+                    self.assertFalse(plan["unmapped"])
+                    self.assertEqual(
+                        set(plan["arguments"]["installed"][1::2]), templates
+                    )
+                    self.assertNotIn("user", plan["jobs"])
+        hooks = regression.plan(["Tests/PackageConsumer/TestObservers.H"])
+        self.assertIn("T84", hooks["additional"])
+
     def test_driver_and_interface_migration(self):
         for old, current in regression.REPLACED_SOURCES.items():
             with self.subTest(path=old):

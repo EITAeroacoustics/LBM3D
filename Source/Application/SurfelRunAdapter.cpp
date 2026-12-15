@@ -1,5 +1,10 @@
 #include "SurfelRunAdapter.H"
 #include "OutputMask.H"
+#include "ModelOptions.H"
+#include "RunDiagnostics.H"
+#include <ResourceLog.H>
+#include <AMReX_ParmParse.H>
+#include <stdexcept>
 #include "ScientificOutput.H"
 
 #include "SurfelSurfaceDensity.H"
@@ -45,6 +50,65 @@ void ReduceAndPrintIbmLoad(int step, double time_step,
 }
 
 } // namespace
+
+SurfaceOptions ReadSurfaceOptions(LoadedCasePackage const& package,
+                                  WallModel wall,
+                                  DiagnosticsConfig const& diagnostics,
+                                  bool user_mode, bool check_only) {
+  amrex::ParmParse ibm_params("ibm");
+  bool const feedback = wall == WallModel::EbSpalding;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      diagnostics.surface_path.empty() ||
+          (package.has_surfels && LevelCount(package) > 1),
+      "Surface density requires a refined Surfel case package.");
+  int load_interval = 0;
+  if (ibm_params.query("load_interval", load_interval)) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        (package.has_surfels || (!user_mode && load_interval == 0)) &&
+            load_interval >= 0,
+        "loads.interval_steps requires a fixed STL package and a nonnegative "
+        "interval.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !diagnostics.timing || !load_interval ||
+            load_interval > DiagnosticsConfig::timing_end_step,
+        "Pure-step timing requires ibm.load_interval=0 or greater than " +
+            std::to_string(DiagnosticsConfig::timing_end_step) + ".");
+  }
+
+  SurfaceOptions options{feedback, check_only, diagnostics.HasProbes(),
+                         load_interval, diagnostics.surface_path};
+  // Test-only native parameter. Never enable window kernels in a pure
+  // advance measurement, including a run with body loads switched off.
+  if (ibm_params.contains("limit_window")) {
+#if LBM_ENABLE_TEST_HOOKS
+    ibm_params.get("limit_window", options.limit_window);
+    if (options.limit_window <= 0 || !feedback || diagnostics.timing)
+      throw std::runtime_error(
+          "ibm.limit_window requires a positive coarse interval, "
+          "eb_spalding and timing disabled.");
+#else
+    throw std::runtime_error(
+        "ibm.limit_window requires LBM_ENABLE_TEST_HOOKS.");
+#endif
+  }
+  return options;
+}
+
+std::unique_ptr<SurfelRunAdapter>
+PrepareSurface(std::string const& directory, LoadedCasePackage const& package,
+               std::vector<GridLayout> const& layouts,
+               std::vector<amrex::Geometry> const& geometries, OutputMask* mask,
+               SurfaceOptions const& options,
+               input::ResourceLog const& resources) {
+  if (!package.has_surfels)
+    return {};
+  auto const start = resources.Start();
+  auto surface = std::make_unique<SurfelRunAdapter>(directory, package, layouts,
+                                                    geometries, mask, options);
+  if (!options.check_only)
+    resources.Report("surface_read", start);
+  return surface;
+}
 
 SurfelRunAdapter::SurfelRunAdapter(
     std::string directory, LoadedCasePackage const& package,

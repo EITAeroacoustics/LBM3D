@@ -72,4 +72,6 @@
 
 源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V23 包、分组探针、终止记录和多卡一致性。
 
-不带 `--config` 或 `--check-config` 时仍由 AMReX 解析开发案例和回归脚本。初态与固定边界由已有案例提供，配置输入只负责校验与映射。项目键的校验与映射集中在源码仓库的 `Source/Input/UserInput.cpp`，MPI 初始化、AMReX 参数注入与生效记录由 `Source/Input/InputSession.cpp` 管理。
+使用 `--config` 或 `--check-config` 时，前处理按 `case.type` 选择案例。生效配置保留用户填写的名称。例如 `fixed_stl` 与 `uniform` 共用均匀初态，重放 `fixed_stl` 时仍要求 STL 和加密设置。
+
+不带这两个选项时，AMReX 解析开发案例和回归脚本。两种入口通过同一份注册表选择初态工厂。源码中的 `Source/Input/UserInput.cpp` 处理通用输入，`Source/Preprocess/PreprocessInput.cpp` 处理共享前处理设置，`Source/Preprocess/CaseRegistry.cpp` 连接案例专用输入与工厂。`Source/Input/InputSession.cpp` 管理 MPI 初始化、AMReX 参数注入与生效记录。

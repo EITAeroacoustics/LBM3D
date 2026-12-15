@@ -1,4 +1,5 @@
 #include "TGVCase.H"
+#include <PreprocessCase.H>
 #include <InitialMacroWriter.H>
 #include <TaylorGreenVortex.H>
 

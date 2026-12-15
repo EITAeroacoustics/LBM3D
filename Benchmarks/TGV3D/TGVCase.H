@@ -1,7 +1,9 @@
 #ifndef LBM3D_TGV3D_CASE_H_
 #define LBM3D_TGV3D_CASE_H_
 
-#include <PreprocessCase.H>
+namespace lbm3d {
+struct PreprocessCase;
+}
 
 namespace tgv3d {
 

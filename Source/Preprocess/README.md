@@ -24,9 +24,11 @@
 | 固定几何 | 从 EB2 子格汇总体积、质心、边界和开口，推导 D3Q19 反射计划 | 最细层按 V23 做 AA 写回 |
 | 运行控制 | 不保存停止条件或诊断选项 | 求解驱动器控制步数和停止条件；求解器入口按需执行诊断 |
 
-`preprocess.cpp` 选择案例、读取 `surface.stl_file` 参数并组织写包；`PreprocessGrid.*` 构造网格；`InitialMacroWriter.H` 约束初态填写。`StlSurface.*` 分片读取曲面，`DistributedSurfaceValidation.*` 完成拓扑和自交检查。`EbSurface.*` 按格线分配交点并向需要的块路由，`EbGeometry.*` 在本地有界区域调用 AMReX EB2。`EbTransport.*` 生成反射计划，`EbAudit.*` 检查共享面、梯度、源端和目标端。`CaseIO/` 负责包格式与并行 I/O。STL 文件选择独立于 `case.kind`；案例通过 `PreprocessCase` 声明是否要求 STL，以及可选的面数预期。宏观初态路径不使用 D3Q19；只有 Surfel 静态输运计划及其包校验使用 `Model/D3Q19.H` 中的方向定义。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
+`preprocess.cpp` 调用注册的工厂、读取 `surface.stl_file` 参数并组织写包。`PreprocessGrid.*` 通过 AMReX 构造网格。`InitialMacroWriter.H` 约束初态填写。`StlSurface.*` 分片读取曲面，`DistributedSurfaceValidation.*` 完成拓扑和自交检查。`EbSurface.*` 按格线分配交点并向需要的块路由，`EbGeometry.*` 在本地有界区域调用 AMReX EB2。`EbTransport.*` 生成反射计划，`EbAudit.*` 检查共享面、梯度、源端和目标端。`CaseIO/` 负责包格式与并行 I/O。STL 文件选择独立于 `case.kind`；案例通过 `PreprocessCase` 声明是否要求 STL，以及可选的面数预期。宏观初态路径不使用 D3Q19；只有 Surfel 静态输运计划及其包校验使用 `Model/D3Q19.H` 中的方向定义。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
 
-内置 `case.kind=uniform` 始终可用。默认构建还包含开发案例 `tgv`、`square_duct` 和 `sphere_static`；设置 `LBM_BUILD_BENCHMARK_CASES=OFF` 时只编入均匀场。新案例应提供 `PreprocessCase`，按当前应用入口接入，不修改 LBM3D 数值核心。
+[注册表](CaseRegistry.cpp)同时用于用户配置与原生 AMReX 输入。`case.type=uniform` 和 `case.type=fixed_stl` 都使用原生 `case.kind=uniform`。后者在用户配置中要求 STL 和分层设置。默认构建还包含 `tgv`、`square_duct` 和 `sphere_static`。精简构建关闭 `LBM_BUILD_BENCHMARK_CASES`，只编入均匀初态工厂，仍能处理已有的固定 STL 输入。
+
+新增案例按[接入步骤](../CoreExtensions.md#添加前处理案例)提供专用输入和初态工厂。解析层可返回规定三个轴向边界的 `RequiredFaces`，或通过 `VelocityInput` 提供初速度、参数映射和可选的体积力读取函数。共有的周期配对、入口、海绵和加密规则留在 [PreprocessInput.cpp](PreprocessInput.cpp)。
 
 闭合单体几何可配合 `uniform` 或 `sphere_static` 初态案例使用；`sphere_static` 要求提供 STL。需同时配置稀疏分层布局，例如在现有输入中加入：
 

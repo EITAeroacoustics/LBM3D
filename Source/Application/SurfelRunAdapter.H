@@ -12,6 +12,11 @@ class Geometry;
 
 namespace lbm3d {
 
+namespace input {
+class ResourceLog;
+}
+struct DiagnosticsConfig;
+enum class WallModel;
 class LBM3D;
 class OutputMask;
 struct SurfaceSamplingPlan;
@@ -29,6 +34,21 @@ struct SurfaceOptions {
 };
 struct LoadedCasePackage;
 struct SurfelBoxData;
+
+class SurfelRunAdapter;
+
+// Validate package and timing constraints before partitioning. Build the
+// rank-local correction only after the plan has selected the real ownership.
+SurfaceOptions ReadSurfaceOptions(LoadedCasePackage const& package,
+                                  WallModel wall,
+                                  DiagnosticsConfig const& diagnostics,
+                                  bool user_mode, bool check_only);
+std::unique_ptr<SurfelRunAdapter>
+PrepareSurface(std::string const& directory, LoadedCasePackage const& package,
+               std::vector<GridLayout> const& layouts,
+               std::vector<amrex::Geometry> const& geometries, OutputMask* mask,
+               SurfaceOptions const& options,
+               input::ResourceLog const& resources);
 
 namespace ibm {
 class CompositeFluidVolumeCorrection;

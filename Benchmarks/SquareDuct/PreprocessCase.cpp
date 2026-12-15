@@ -1,4 +1,5 @@
 #include "SquareDuctCase.H"
+#include <PreprocessCase.H>
 #include <InitialMacroWriter.H>
 
 #include <AMReX_ParmParse.H>

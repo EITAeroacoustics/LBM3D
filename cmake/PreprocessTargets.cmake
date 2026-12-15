@@ -33,6 +33,8 @@ target_link_libraries(lbm3d_distributed_records_contract PRIVATE
     AMReX::amrex_3d)
 add_executable(lbm3d_preprocess
     Source/Preprocess/preprocess.cpp
+    Source/Preprocess/CaseRegistry.cpp
+    Source/Preprocess/PreprocessInput.cpp
     Source/Preprocess/EbSurface.cpp
     Source/Preprocess/EbGeometry.cpp
     Source/Preprocess/EbAudit.cpp

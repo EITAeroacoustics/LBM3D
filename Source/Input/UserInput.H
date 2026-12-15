@@ -67,6 +67,12 @@ public:
                     int count = 1, Values defaults = {});
   void Set(std::string const& target, Values values);
   FilePlan& Files() { return m_files; }
+  // Enumerate named groups without consuming their entries. Read() remains
+  // responsible for key ownership and inclusion in the replay record.
+  std::map<std::string, Entry> const& Entries() const { return m_entries; }
+  void Report(std::string const& comment) {
+    m_summary << "# " << comment << '\n';
+  }
 
 protected:
   OptionReader(std::string const& path, std::string const& text);
@@ -84,6 +90,7 @@ private:
 
 using ReadOptions = void (*)(OptionReader&);
 
+// Preprocess requires its stage reader. Solve may supply extra options.
 // Parse one stage only. No filesystem, MPI or accelerator state is needed.
 Configuration Parse(std::string const& path, std::string const& text,
                     Stage stage, ReadOptions extra = nullptr);
