@@ -14,11 +14,26 @@ from T77_checkpoint_io import signature
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import blocks  # noqa: E402
+from block_archive import checked_records  # noqa: E402
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    result = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            result.update(chunk)
+    return result.hexdigest()
+
+
+def dataset_digest(values):
+    """Read complete rows in the same logical C order as the full dataset."""
+    result = hashlib.sha256()
+    rows = len(values)
+    if rows:
+        batch = max(1, (1 << 20) // max(1, values.nbytes // rows))
+        for first in range(0, rows, batch):
+            result.update(values[first : first + batch])
+    return result.hexdigest()
 
 
 def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"):
@@ -155,10 +170,7 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
             key = path.relative_to(folder)
             if path.suffix == ".h5":
                 with h5py.File(path) as archive:
-                    result[key] = {
-                        k: hashlib.sha256(v[:].tobytes()).hexdigest()
-                        for k, v in archive.items()
-                    }
+                    result[key] = {k: dataset_digest(v) for k, v in archive.items()}
             else:
                 result[key] = digest(path)
         return result
@@ -177,16 +189,19 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
         k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k)
     ]
     if refined:
+        # The native reference bypasses the user configuration's on-demand arena.
         launch(
             solver,
             1,
             "package.path=reference",
+            "amrex.the_arena_init_size=0",
             "physics.nu=0.02",
             "max_step=2",
             "checkpoint.prefix=gold",
             "checkpoint.hdf5_driver=mpio",
         )
         baseline = signature(work / "gold_2")
+        shutil.rmtree(work / "gold_2")
         for ranks in (1, 2, 4):
             config = work / "compare.inputs"
             config.write_text(
@@ -198,6 +213,7 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
             assert "completed step=2" in log
             if kind != "tgv":
                 assert "LBM_IBM_LOAD " in log
+            shutil.rmtree(work / f"state{ranks}_2")
             print(name, ranks, baseline, "exact", flush=True)
         return
     preflight(solver, "run.inputs")
@@ -215,8 +231,8 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
         folder = work / f"{prefix}_{step}"
         assert (folder / "Complete").exists()
         result = [
-            hashlib.sha256(block.read_bytes()).hexdigest()
-            for block in blocks(folder / "AA_0")
+            hashlib.sha256(record).hexdigest()
+            for _, record in checked_records(folder / "AA_0")
         ]
         assert result
         shutil.rmtree(folder)
@@ -342,13 +358,30 @@ def main():
     parser.add_argument("writer", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("templates", type=Path)
-    parser.add_argument(
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
         "--refined-only",
         action="store_true",
         help="Run the four two-step hierarchy cases only",
     )
+    scope.add_argument(
+        "--only",
+        action="append",
+        choices=(
+            "FixedSTL",
+            "ChannelWMLES",
+            "NonconvexSTL",
+            "RefinedTGV",
+            "RefinedSphere3D",
+            "TGV3D",
+            "SquareDuct",
+        ),
+        help="Check only these installed templates, including their negative cases",
+    )
     args = parser.parse_args()
     templates = args.templates.resolve()
+    if args.only:
+        print("Selected installed templates", *sorted(set(args.only)), flush=True)
     for page in templates.rglob("*.md"):
         for link in re.findall(r"\]\(([^)#]+)", page.read_text()):
             if "://" not in link:
@@ -358,7 +391,9 @@ def main():
         ("FixedSTL", "external.inputs"),
         ("ChannelWMLES", "preprocess.inputs"),
     ]:
-        if args.refined_only and name == "ChannelWMLES":
+        if (args.refined_only and name == "ChannelWMLES") or (
+            args.only and name not in args.only
+        ):
             continue
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory) / name
@@ -373,6 +408,8 @@ def main():
                 pre_file,
             )
     for name in ("FixedSTL", "NonconvexSTL", "RefinedTGV", "RefinedSphere3D"):
+        if args.only and name not in args.only:
+            continue
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory) / name
             shutil.copytree(args.templates / name, work)
@@ -388,6 +425,8 @@ def main():
         ("TGV3D", "tgv", "inputs_smoke_64"),
         ("SquareDuct", "square_duct", "inputs_duct_32"),
     ]:
+        if args.only and name not in args.only:
+            continue
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory) / name
             shutil.copytree(args.templates / name, work)

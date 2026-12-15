@@ -149,10 +149,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
+    parser.add_argument(
+        "--only", action="append", choices=("input", "inlet", "far-field", "reflection")
+    )
     args = parser.parse_args()
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ.pop("DISPLAY", None)
-    check_inlet_directions(args.preprocess.resolve())
+    if not args.only or "input" in args.only:
+        check_inlet_directions(args.preprocess.resolve())
     flow = (0.02, 0.0, 0.0)
     reverse = (0.0, -0.01, 0.0)
     vertical = (0.0, 0.0, 0.01)
@@ -169,6 +173,15 @@ def main():
         ("duct", (INLET, OUTLET, WALL, WALL, WALL, WALL), REST, flow),
         ("mixed", (INLET, OUTLET, "symmetry", "symmetry", WALL, SLIP), REST, flow),
     ):
+        targets = set()
+        if INLET in types or OUTLET in types:
+            targets.add("inlet")
+        if FAR in types:
+            targets.add("far-field")
+        if set(types).intersection((WALL, SLIP, "symmetry")):
+            targets.add("reflection")
+        if args.only and targets.isdisjoint(args.only):
+            continue
         densities = (
             [1 + 0.001 * (i + 1) for i in range(6)]
             if name == "independent"
@@ -221,6 +234,8 @@ def main():
                         elif steps % 2 == 0:
                             check_inlet(package, captured, velocity)
             print(f"FACE_PASS {name}", flush=True)
+    if args.only:
+        print("FACE_SELECTED_PASS", *sorted(set(args.only)))
 
 
 if __name__ == "__main__":

@@ -9,46 +9,17 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+TARGETS = ("single", "manifest", "control", "input", "inlet")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("preprocess", type=Path)
-    parser.add_argument("solver", type=Path)
-    args = parser.parse_args()
-    writer = args.preprocess.resolve(strict=True)
-    solver = args.solver.resolve(strict=True)
-    wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
+def check_targets(work, launch, writer, solver, selected):
+    base = "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
+    zero = base + "run.max_steps = 0\n"
+    package = work / "package"
+    version = "LBM3D_CASE_V23"
+    manifest_file = package / "Manifest"
 
-    with tempfile.TemporaryDirectory(prefix="lbm3d-v23-") as folder:
-        work = Path(folder)
-
-        def launch(binary, text, ranks=1, check=False, error=None):
-            (work / "case.inputs").write_text(text)
-            command = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
-            if binary == solver:
-                command.extend(["python3", str(wrapper)])
-            result = subprocess.run(
-                [
-                    *command,
-                    str(binary),
-                    "--check-config" if check else "--config",
-                    "case.inputs",
-                ],
-                cwd=work,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                env=dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="1"),
-                timeout=120,
-            )
-            if error:
-                assert result.returncode and error in result.stdout, result.stdout
-            else:
-                assert result.returncode == 0, result.stdout
-            return result.stdout
-
-        base = "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
+    if "single" in selected:
         flow = (ROOT / "Examples/UniformFlow/preprocess.inputs").read_text()
         launch(writer, flow.replace("package-v1", "package"))
         launch(
@@ -57,13 +28,9 @@ def main():
                 "initial.velocity = 0.02", "initial.velocity = 0.04"
             ),
         )
-        zero = base + "run.max_steps = 0\n"
         launch(solver, zero)
-        package = work / "package"
-        version = "LBM3D_CASE_V23"
         marker = package / "Complete"
         header = package / "Header"
-        manifest_file = package / "Manifest"
         original_header = header.read_text()
         original_manifest = manifest_file.read_text()
         assert marker.read_text() == version + "\n"
@@ -99,18 +66,23 @@ def main():
             launch(solver, zero, ranks=2, check=check, error="Manifest")
         (package / "InitialMacros").rename(work / "other/InitialMacros")
         (work / "original").rename(package / "InitialMacros")
-        (package / "Manifest").unlink()
+        manifest_file.unlink()
         launch(solver, zero, check=True, error="Manifest")
-        package.rename(work / "single")
         print("Missing Manifest and mixed initial archives rejected", flush=True)
+        if selected == {"single"}:
+            return
+        # Release both disposable single-level archives before writing the EB2 case.
+        shutil.rmtree(package)
+        shutil.rmtree(work / "other")
 
-        sphere = ROOT / "Examples/RefinedSphere3D"
-        shutil.copyfile(sphere / "body.stl", work / "body.stl")
-        pre = (
-            (sphere / "preprocess.inputs")
-            .read_text()
-            .replace("initial.velocity = 0.02 0 0", "initial.velocity = 0 0 0")
-        )
+    sphere = ROOT / "Examples/RefinedSphere3D"
+    shutil.copyfile(sphere / "body.stl", work / "body.stl")
+    pre = (
+        (sphere / "preprocess.inputs")
+        .read_text()
+        .replace("initial.velocity = 0.02 0 0", "initial.velocity = 0 0 0")
+    )
+    if "input" in selected:
         for velocity, error in [
             ("-0.02 0 0", "inward"),
             ("0.02 0 0.3", "|velocity|"),
@@ -122,9 +94,14 @@ def main():
                 check=True,
                 error=error,
             )
+        print("Invalid oblique inlet configurations rejected", flush=True)
+
+    # The negative input checks above never need a package or a solver run.
+    if selected & {"manifest", "control", "inlet"}:
         pre += "\nboundary.x_min.velocity = 0.02 0 -0.005\n"
         launch(writer, pre, ranks=2)
-        manifest = (package / "Manifest").read_text()
+    if "manifest" in selected:
+        manifest = manifest_file.read_text()
         for expected in (
             version,
             "EbWork ",
@@ -151,9 +128,10 @@ def main():
         for tag in ("LBM3D_CASE_V21", "LBM3D_CASE_V22"):
             manifest_file.write_text(manifest.replace(version, tag))
             launch(solver, zero, check=True, error="V23 required")
-        (package / "Manifest").write_text(manifest)
+        manifest_file.write_text(manifest)
         launch(solver, weighted, ranks=4, check=True)
         print("EB work table and manifest migration passed", flush=True)
+    if "control" in selected:
         for key in ("max_steps", "stop_simulation_time"):
             launch(solver, base + f"run.{key} = 268435455\n", check=True)
             launch(
@@ -166,6 +144,7 @@ def main():
         )
         print("Four-level clock limits and combined stop passed", flush=True)
 
+    if "inlet" in selected:
         (work / "points.csv").write_text(
             "x,y,z\n0.5,16.5,16.5\n0.5,18.5,18.5\n0.5,15.5,18.5\n0.5,18.5,16.5\n"
         )
@@ -201,6 +180,58 @@ probe.inlet.interval_steps = 1
         print(
             "Four-level oblique inlet from rest passed odd/even probes on 1/2/4 ranks"
         )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("preprocess", type=Path)
+    parser.add_argument("solver", type=Path)
+    parser.add_argument(
+        "--only",
+        choices=TARGETS,
+        action="append",
+        help=(
+            "Run one target. Repeat to share a refined fixture between targets. "
+            "Omit to run all checks."
+        ),
+    )
+    args = parser.parse_args()
+    writer = args.preprocess.resolve(strict=True)
+    solver = args.solver.resolve(strict=True)
+    wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
+
+    with tempfile.TemporaryDirectory(prefix="lbm3d-v23-") as folder:
+        work = Path(folder)
+
+        def launch(binary, text, ranks=1, check=False, error=None):
+            (work / "case.inputs").write_text(text)
+            command = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
+            if binary == solver:
+                command.extend(["python3", str(wrapper)])
+            result = subprocess.run(
+                [
+                    *command,
+                    str(binary),
+                    "--check-config" if check else "--config",
+                    "case.inputs",
+                ],
+                cwd=work,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="1"),
+                timeout=120,
+            )
+            if error:
+                assert result.returncode and error in result.stdout, result.stdout
+            else:
+                assert result.returncode == 0, result.stdout
+            return result.stdout
+
+        selected = set(args.only or TARGETS)
+        check_targets(work, launch, writer, solver, selected)
+        if args.only:
+            print("T83_SELECTED_PASS targets=" + ",".join(sorted(selected)))
 
 
 if __name__ == "__main__":

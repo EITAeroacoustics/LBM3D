@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux/Open MPI workstation. Run from a fresh directory with an unpacked bundle.
 set -euo pipefail
-if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short && $2 != --verification ]]; then
-    echo "Usage: $0 BUNDLE [--short|--verification]" >&2
+if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short && $2 != --verification && $2 != --core-only ]]; then
+    echo "Usage: $0 BUNDLE [--short|--verification|--core-only]" >&2
     exit 2
 fi
 cases=(UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D)
@@ -95,6 +95,9 @@ check_continuation() {
     echo 'UniformFlow restart.inputs PASS 100 -> 150'
 }
 for name in "${cases[@]}"; do
+    if [[ ${2:-} == --core-only && $name == ChannelWMLES ]]; then
+        continue
+    fi
     path="$PWD/work/$name"
     prefix=$bundle
     solver=lbm3d

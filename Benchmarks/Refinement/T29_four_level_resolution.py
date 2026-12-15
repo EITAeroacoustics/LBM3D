@@ -29,6 +29,7 @@ from T28_four_level import (
     FULL_FINE_TIMING,
     REGIONS,
     TIMING,
+    comparison_zones,
     gpu_map,
     hierarchy_input_text,
     macro_stream_bytes,
@@ -58,19 +59,8 @@ def compare_density(
     """Compare composite and coarse density on the same 256-cubed cells."""
     width = FULL_FINE_CELLS
     finest_per_coarse = 8
-    interface_band = 8  # Two dimensionless length units at finest dx=0.25.
-    level_at_axis = [0] * width
-    finest_regions = []
-    for level, (lower, upper) in enumerate(REGIONS_32, start=1):
-        factor = finest_per_coarse >> (level - 1)
-        finest_regions.append((lower * factor, (upper + 1) * factor - 1))
-    for coordinate in range(width):
-        for level, (lower, upper) in enumerate(finest_regions, start=1):
-            if lower <= coordinate <= upper:
-                level_at_axis[coordinate] = level
-            else:
-                break
-
+    interface_band = width // 32  # Two physical units in the 64-unit domain.
+    axis, table = comparison_zones(width, REGIONS_32, interface_band)
     counts = [0, 0, 0, 0]
     refined_squared = [0.0, 0.0, 0.0, 0.0]
     coarse_squared = [0.0, 0.0, 0.0, 0.0]
@@ -78,15 +68,14 @@ def compare_density(
     coarse_density = baseline[0]
     reference_density = reference[0]
     for z in range(width):
-        z_level = level_at_axis[z]
         z_coarse = (z // finest_per_coarse) * COARSE_CELLS * COARSE_CELLS
         z_reference = z * width * width
         for y in range(width):
-            zy_level = min(z_level, level_at_axis[y])
+            row = table[axis[z]][axis[y]]
             zy_coarse = z_coarse + (y // finest_per_coarse) * COARSE_CELLS
             zy_reference = z_reference + y * width
             for x in range(width):
-                active_level = min(zy_level, level_at_axis[x])
+                active_level, interfaces, _ = row[axis[x]]
                 factor = finest_per_coarse >> active_level
                 level_width = COARSE_CELLS << active_level
                 level_index = (
@@ -102,31 +91,7 @@ def compare_density(
                 counts[0] += 1
                 refined_squared[0] += refined_error2
                 coarse_squared[0] += coarse_error2
-                for interface, (lower, upper) in enumerate(finest_regions, start=1):
-                    if not (
-                        lower - interface_band <= x <= upper + interface_band
-                        and lower - interface_band <= y <= upper + interface_band
-                        and lower - interface_band <= z <= upper + interface_band
-                    ):
-                        continue
-                    inside = (
-                        lower <= x <= upper
-                        and lower <= y <= upper
-                        and lower <= z <= upper
-                    )
-                    if (
-                        inside
-                        and min(
-                            x - lower,
-                            upper - x,
-                            y - lower,
-                            upper - y,
-                            z - lower,
-                            upper - z,
-                        )
-                        >= interface_band
-                    ):
-                        continue
+                for interface in interfaces:
                     counts[interface] += 1
                     refined_squared[interface] += refined_error2
                     coarse_squared[interface] += coarse_error2
@@ -164,12 +129,13 @@ def main() -> None:
     previous = json.loads(coarse16_report.read_text())
     previous_series = previous["reference"]["tgv_time_series"]
     old_binaries = previous["evidence"]["binary_sha256"]
-    for label, binary in (
-        ("preprocess", preprocess),
-        ("hierarchy_contract", hierarchy_contract),
-        ("full_fine_contract", full_fine_contract),
-    ):
-        if old_binaries[label] != sha256_file(binary):
+    binaries = {
+        "preprocess": sha256_file(preprocess),
+        "hierarchy_contract": sha256_file(hierarchy_contract),
+        "full_fine_contract": sha256_file(full_fine_contract),
+    }
+    for label, digest in binaries.items():
+        if old_binaries[label] != digest:
             raise ValueError(f"T29 and T28 use different {label} binaries")
     args.run_root.mkdir(parents=True, exist_ok=False)
     result_path = args.run_root / "result.json"
@@ -201,11 +167,7 @@ def main() -> None:
             "source_snapshot_sha256": source_snapshot_sha256(
                 Path(__file__).resolve().parents[2]
             ),
-            "binary_sha256": {
-                "preprocess": sha256_file(preprocess),
-                "hierarchy_contract": sha256_file(hierarchy_contract),
-                "full_fine_contract": sha256_file(full_fine_contract),
-            },
+            "binary_sha256": binaries,
             "coarse16_report": str(coarse16_report),
             "coarse16_source_snapshot_sha256": previous["evidence"][
                 "source_snapshot_sha256"
@@ -324,7 +286,12 @@ def main() -> None:
                     "tgv", FULL_FINE_CELLS, temporary_path / "fullfine256-package"
                 )
             )
-            for inputs in (hierarchy_inputs, coarse_inputs, full_inputs):
+            cases = (
+                (hierarchy_inputs, full_inputs)
+                if args.timing_only
+                else (hierarchy_inputs, coarse_inputs, full_inputs)
+            )
+            for inputs in cases:
                 preprocess_case(inputs)
                 print(f"preprocessed {inputs.stem}", flush=True)
 
@@ -405,7 +372,9 @@ def main() -> None:
                     hierarchy_bytes,
                     f"hierarchy32-step{new_steps}",
                 )
-                levels = parse_macros(hierarchy_raw, (32, 64, 128, 256))
+                levels = parse_macros(
+                    hierarchy_raw, (32, 64, 128, 256), density_only=True
+                )
                 del hierarchy_raw
                 coarse_raw = stream(
                     full_fine_contract,
@@ -414,7 +383,7 @@ def main() -> None:
                     macro_stream_bytes(COARSE_CELLS, COARSE_CELLS),
                     f"coarse32-step{new_steps}",
                 )
-                (coarse,) = parse_macros(coarse_raw, (COARSE_CELLS,))
+                (coarse,) = parse_macros(coarse_raw, (COARSE_CELLS,), density_only=True)
                 del coarse_raw
                 full_steps = 8 * new_steps
                 full_raw = stream(
@@ -424,7 +393,7 @@ def main() -> None:
                     macro_stream_bytes(FULL_FINE_CELLS, 32),
                     f"fullfine256-step{full_steps}",
                 )
-                (full,) = parse_macros(full_raw, (FULL_FINE_CELLS,))
+                (full,) = parse_macros(full_raw, (FULL_FINE_CELLS,), density_only=True)
                 del full_raw
                 new_metrics = compare_density(levels, coarse, full)
                 del levels, coarse, full

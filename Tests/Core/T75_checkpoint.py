@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import math
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import archives, digest  # noqa: E402
+from block_archive import archives, checked_records, digest  # noqa: E402
 from effective_plane_vtk import _read_composite, _effective_cells  # noqa: E402
 from sphere_test_common import RANK_WRAPPER, write_sphere_stl  # noqa: E402
 from T58_fluid_routing import write_inputs, write_layout  # noqa: E402
@@ -83,7 +84,19 @@ def make_hdf5_v1(source, target):
     (target / "Complete").write_text(f"LBM3D_RESTART_HDF5_1 {checksum}\n")
 
 
-def check(root, writer, solver, refined, subfiling):
+def compare_checkpoints(left: Path, right: Path):
+    """Keep a single pair of checked AA blocks instead of two complete states."""
+    with closing(checked_records(left)) as a, closing(checked_records(right)) as b:
+        count = 0
+        for name, data in a:
+            if next(b, None) != (name, data):
+                raise AssertionError(f"AA storage mismatch {left} {right} at {name}")
+            count += 1
+        if not count or next(b, None) is not None:
+            raise AssertionError(f"AA block count mismatch {left} {right}")
+
+
+def check(root, writer, solver, refined, subfiling, core_only=False):
     def run(n, *args, cpu=False, reject=""):
         command = ["mpirun", "--bind-to", "none", "-np", str(n)]
         command += [str(writer)] if cpu else ["python3", str(RANK_WRAPPER), str(solver)]
@@ -128,6 +141,8 @@ def check(root, writer, solver, refined, subfiling):
         )
     run(2, "inputs", cpu=True)
     base = ["package.path=package", "physics.nu=0.02", "amrex.the_arena_init_size=0"]
+    if core_only:
+        base += ["turbulence.model=laminar", "wall.model=resolved"]
     if refined:
         base += ["ibm.load_interval=2"]
 
@@ -145,31 +160,27 @@ def check(root, writer, solver, refined, subfiling):
         )
 
     def compare(left, right):
-        def records(folder):
-            return {b.relative_to(folder): b.read_bytes() for b in archives(folder)}
+        compare_checkpoints(root / left, root / right)
 
-        a, b = records(root / left), records(root / right)
-        if not a or a != b:
-            raise AssertionError(f"AA storage mismatch {left} {right}")
-
-    # Verify the actual local model is used and persisted across an odd-step restart.
-    les = ("turbulence.model=smagorinsky", "turbulence.cs=0.1")
-    solve(2, "les", 3, *les, "checkpoint.interval=1")
-    solve(4, "les_resume", 3, *les, "restart.path=les_1")
-    compare("les_3", "les_resume_3")
-    for changed in ((), (les[0], "turbulence.cs=0.12")):
-        solve(
-            1,
-            "invalid_model",
-            3,
-            *changed,
-            "restart.path=les_1",
-            reject="Incompatible or incomplete checkpoint",
+    if not core_only:
+        # The model suite also verifies model identity across an odd-step restart.
+        les = ("turbulence.model=smagorinsky", "turbulence.cs=0.1")
+        solve(2, "les", 3, *les, "checkpoint.interval=1")
+        solve(4, "les_resume", 3, *les, "restart.path=les_1")
+        compare("les_3", "les_resume_3")
+        for changed in ((), (les[0], "turbulence.cs=0.12")):
+            solve(
+                1,
+                "invalid_model",
+                3,
+                *changed,
+                "restart.path=les_1",
+                reject="Incompatible or incomplete checkpoint",
+            )
+        print(
+            f"refined={refined} Smagorinsky restart exact, model mismatch rejected",
+            flush=True,
         )
-    print(
-        f"refined={refined} Smagorinsky restart exact, model mismatch rejected",
-        flush=True,
-    )
 
     extra = []
     if refined:
@@ -394,10 +405,14 @@ def check(root, writer, solver, refined, subfiling):
         raise AssertionError("Incomplete restart published")
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("writer", type=Path)
     parser.add_argument("solver", type=Path)
+    parser.add_argument("--only", action="append", choices=("single", "refined"))
+    parser.add_argument(
+        "--core-only", action="store_true", help="Only laminar, resolved-wall restarts"
+    )
     parser.add_argument(
         "--subfiling",
         action="store_true",
@@ -405,6 +420,9 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     for refined in (False, True):
+        target = "refined" if refined else "single"
+        if args.only and target not in args.only:
+            continue
         with tempfile.TemporaryDirectory() as tmp:
             check(
                 Path(tmp),
@@ -412,4 +430,13 @@ if __name__ == "__main__":
                 args.solver.resolve(),
                 refined,
                 args.subfiling,
+                core_only=args.core_only,
             )
+    if args.core_only:
+        print("CHECKPOINT_CORE_PASS laminar resolved")
+    if args.only:
+        print("CHECKPOINT_SELECTED_PASS", *sorted(set(args.only)))
+
+
+if __name__ == "__main__":
+    main()

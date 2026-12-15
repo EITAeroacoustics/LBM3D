@@ -44,22 +44,18 @@ class FrozenL4LayoutTest(unittest.TestCase):
             covered_blocks([(-1, 0, 0, 5, 4, 3)], 4), {(-1, 0, 0), (0, 0, 0), (1, 0, 0)}
         )
 
-    def test_rectangular_layout_replay(self) -> None:
+    def test_d96_rectangular_layout_replay(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            for counts in ((54, 12, 12, 8), (54, 45, 54, 54, 64)):
-                with self.subTest(counts=counts):
-                    path = Path(folder) / "layout"
-                    levels = rectangular.copy_layout(path, len(counts))
-                    self.assertEqual(tuple(map(len, levels)), counts)
-                    self.assertEqual(
-                        hashlib.sha256(path.read_bytes()).hexdigest(),
-                        rectangular.LAYOUT_HASHES[len(counts)],
-                    )
-                    with self.assertRaisesRegex(ValueError, "Changed T56"):
-                        with patch.dict(
-                            rectangular.LAYOUT_HASHES, {len(counts): "bad"}
-                        ):
-                            rectangular.copy_layout(path, len(counts))
+            path = Path(folder) / "layout"
+            levels = rectangular.copy_layout(path, 4)
+            self.assertEqual(tuple(map(len, levels)), (54, 12, 12, 8))
+            self.assertEqual(
+                hashlib.sha256(path.read_bytes()).hexdigest(),
+                rectangular.LAYOUT_HASHES[4],
+            )
+            with self.assertRaisesRegex(ValueError, "Changed T56"):
+                with patch.dict(rectangular.LAYOUT_HASHES, {4: "bad"}):
+                    rectangular.copy_layout(path, 4)
 
     def test_invalid_layout_records_are_rejected_before_overwrite(self) -> None:
         box = (0, 0, 0, 8, 8, 8)

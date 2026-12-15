@@ -1,4 +1,4 @@
-"""Profile V23 D192 generation and remapped CPU audits on a Linux MPI host."""
+"""Profile the T76 five-level D96 fixture and remapped V23 reads on demand."""
 
 from __future__ import annotations
 
@@ -18,10 +18,57 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "Benchmarks" / "RefinedSphere3D"))
-from block_archive import archives, blocks, digest as python_digest  # noqa: E402
-import T56_rectangular_sphere_grid as grid  # noqa: E402
+from block_archive import blocks, checked_records, digest as python_digest  # noqa: E402
+from generate_d96_box_wake import (  # noqa: E402
+    L0_CELLS,
+    SPONGE_WIDTH,
+    d96_package_layout,
+    generate,
+    sponge_settings,
+)
+from sphere_layout_reference import Box  # noqa: E402
+from sphere_test_common import (  # noqa: E402
+    IBM_LOAD,
+    parse_loads,
+    sha256_file,
+)
+from T33_sparse_sphere import D48_BINARY_STL_SHA256, DONE, RUN  # noqa: E402
+from T34_sparse_sphere_bits import (  # noqa: E402
+    D96_BOX_LAYOUT_SHA256,
+    input_values,
+    reviewed_sphere_geometry,
+)
 
-RANKS = (1, 2, 4)
+READ_RANKS = {1: 4, 2: 1, 4: 2}
+# The physical domain spans (384, 192, 192). L0 dx=2, L4 dx=1/8,
+# so the same diameter-12 STL used at D48 now spans 96 finest cells.
+INTERIOR = (SPONGE_WIDTH,) * 3 + tuple(n - SPONGE_WIDTH for n in L0_CELLS)
+
+
+def d96_inputs(root: Path) -> str:
+    layout = root / "refinement_layout.txt"
+    surface = root / "sphere.stl"
+    if (
+        not layout.is_file()
+        or not surface.is_file()
+        or sha256_file(layout) != D96_BOX_LAYOUT_SHA256
+        or sha256_file(surface) != D48_BINARY_STL_SHA256
+    ):
+        raise ValueError(f"Expected the T76 D96 layout and binary sphere STL: {root}")
+    text = (root / "inputs").read_text()
+    if (
+        not reviewed_sphere_geometry(text)
+        or input_values(text, "refinement.n_levels", int) != (5,)
+        or input_values(text, "sphere.side_far_field", int) != (1,)
+        or not text.endswith(sponge_settings())
+    ):
+        raise ValueError(f"Expected the five-level D96 inputs: {root}")
+    return text
+
+
+def package_layout(root: Path, package: Path) -> list[list[Box]]:
+    d96_inputs(root)
+    return d96_package_layout(package)
 
 
 def archive_checksum(build: Path):
@@ -44,18 +91,16 @@ def archive_checksum(build: Path):
 
 
 def run(root: Path, build: Path) -> None:
-    root.mkdir(parents=True)
+    root = root.resolve()
+    generate(root)
+    text = d96_inputs(root)
     shutil.copyfile(build / "liblbm3d_eb_profile.so", root / "profile.so")
-    grid.copy_layout(root / "layout", 5)
-    grid.write_inputs(root / "inputs", root / "layout", root / "package", 1, 5, 0.01, 8)
-    for ranks in RANKS:
+    for ranks in READ_RANKS:
         directory = root / f"np{ranks}"
         directory.mkdir()
         inputs = directory / "inputs"
         inputs.write_text(
-            (root / "inputs")
-            .read_text()
-            .replace(str(root / "package"), str(directory / "package"))
+            text.replace(str(root / "package"), str(directory / "package"))
         )
         launch(
             root, directory / "run.log", ranks, build / "lbm3d_preprocess", str(inputs)
@@ -89,10 +134,11 @@ def launch(root: Path, path: Path, ranks: int, program: Path, option: str) -> No
 
 def audit(root: Path, build: Path, ranks: int) -> None:
     directory = root / f"np{ranks}"
+    package_layout(root, directory / "package")
     launch(
         root,
         directory / "read.log",
-        {1: 4, 2: 1, 4: 2}[ranks],
+        READ_RANKS[ranks],
         build / "lbm3d_eb_package_contract",
         f"package.path={directory / 'package'}",
     )
@@ -101,6 +147,8 @@ def audit(root: Path, build: Path, ranks: int) -> None:
 def solve(root: Path, solver: Path) -> None:
     # Read the four-writer package on two GPUs. Timestamps describe when the
     # launcher sees progress messages, not pure kernel or MPI execution times.
+    package = (root / "np4/package").resolve()
+    package_layout(root, package)
     command = [
         "mpirun",
         "--bind-to",
@@ -112,7 +160,7 @@ def solve(root: Path, solver: Path) -> None:
         "/usr/bin/env",
         f"LD_PRELOAD={root / 'profile.so'}",
         str(solver),
-        str(root / "np4/inputs"),
+        f"package.path={package}",
         "package.mapping_detail=1",
         "physics.nu=0.0048",
         "max_step=2",
@@ -171,52 +219,36 @@ def profile(log: Path, count: int, *, solver: bool = False) -> dict:
     return {"wall_s": float(wall), "ranks": rows}
 
 
+def overlap(a: Box, b: Box) -> int:
+    return math.prod(
+        max(0, min(a[d + 3], b[d + 3]) - max(a[d], b[d])) for d in range(3)
+    )
+
+
 def rank_work(root: Path, mapping: list[dict], checksum=python_digest) -> list[dict]:
     """Intersect actual mapped half-open boxes with finer coverage and L0 sponge."""
     package = root / "np4/package"
-    header = (package / "Header").read_text().splitlines()
-    layout = (root / "layout").read_text().splitlines()
-    levels = [[] for _ in mapping]
-    for line in layout[2:]:
-        level, *box = map(int, line.split())
-        levels[level].append(box)
-
-    def box_bounds(line: str) -> list[int]:
-        limits = list(map(int, re.findall(r"-?\d+", line)))
-        return limits[:3] + [x + 1 for x in limits[3:6]]
-
-    def overlap(a: list[int], b: list[int]) -> int:
-        return math.prod(
-            max(0, min(a[d + 3], b[d + 3]) - max(a[d], b[d])) for d in range(3)
-        )
-
-    # T56 D192 has two non-overlapping x sponges.
-    if header[7] != "2":
-        raise ValueError("Expected both x sponge regions")
-    sponge = [box_bounds(line) for line in header[8:10]]
-    if overlap(*sponge):
-        raise ValueError("D192 x sponges overlap")
+    levels = package_layout(root, package)
+    if len(mapping) != len(levels):
+        raise ValueError("Missing D96 mapping level")
     work = [dict(sponge_cells=0, facets=0, weighted_updates=0) for _ in range(2)]
-    box_groups = [
-        i for i, line in enumerate(header) if re.fullmatch(r"\(\d+ 0", line.strip())
-    ]
-    if len(box_groups) != len(levels):
-        raise ValueError("Unexpected Header layout")
     # V23 stores the block index inside the HDF5 archive. Read it once for
     # all ranks, retaining the solver's global box order.
     facets = blocks(package / f"Level{len(levels) - 1}/SurfelFacets")
     if len(facets) != len(levels[-1]):
         raise ValueError("EB2 facet block count differs from the finest layout")
     for level, boxes in enumerate(levels):
-        start = box_groups[level] + 1
-        if [box_bounds(line) for line in header[start : start + len(boxes)]] != boxes:
-            raise ValueError("Solver box IDs disagree with D192 layout")
+        owners = mapping[level]
+        if set(owners) != {"0", "1"} or sorted(
+            owners["0"]["boxes"] + owners["1"]["boxes"]
+        ) != list(range(len(boxes))):
+            raise ValueError("Non-partitioning D96 solver map")
         children = (
-            [[v // 2 for v in box] for box in levels[level + 1]]
+            [tuple(v // 2 for v in box) for box in levels[level + 1]]
             if level + 1 < len(levels)
             else []
         )
-        for rank, row in mapping[level].items():
+        for rank, row in owners.items():
             local = [boxes[i] for i in row["boxes"]]
             if sum(overlap(box, box) for box in local) != row["cells"]:
                 raise ValueError("Solver cell count differs from package")
@@ -226,8 +258,9 @@ def rank_work(root: Path, mapping: list[dict], checksum=python_digest) -> list[d
             totals = work[int(rank)]
             totals["weighted_updates"] += row["cells"] * (1 << level)
             if level == 0:
-                totals["sponge_cells"] = sum(
-                    overlap(box, region) for box in local for region in sponge
+                # The face slabs overlap. Count edge and corner cells only once.
+                totals["sponge_cells"] = row["cells"] - sum(
+                    overlap(box, INTERIOR) for box in local
                 )
             if level + 1 == len(levels):
                 for i in row["boxes"]:
@@ -243,8 +276,13 @@ def solver_report(root: Path, checksum=python_digest) -> dict:
     log = root / "solve.log"
     report = profile(log, 2, solver=True)
     text = log.read_text()
-    if "level_steps=2,4,8,16,32" not in text or "version=LBM3D_CASE_V23" not in text:
-        raise ValueError("D192 solve did not complete the expected hierarchy")
+    runs = RUN.findall(text)
+    if (
+        len(runs) != 1
+        or runs[0][:4] != ("LBM3D_CASE_V23", "dimensionless", "2", "5")
+        or DONE.findall(text) != [("2", "4", "32", "2,4,8,16,32")]
+    ):
+        raise ValueError("D96 solve did not complete two coarse steps at time 4")
     mapping = [{} for _ in range(5)]
     for line in text.splitlines():
         if line.startswith("CASE_MAPPING "):
@@ -252,29 +290,20 @@ def solver_report(root: Path, checksum=python_digest) -> dict:
             level = int(values.get("level", 0))
             rank = values["rank"]
             box_ids = list(map(int, values["box_ids"].split(",")))
-            if rank in mapping[level] or len(box_ids) != int(values["boxes"]):
+            if (
+                level >= len(mapping)
+                or rank in mapping[level]
+                or len(box_ids) != int(values["boxes"])
+            ):
                 raise ValueError("Duplicate or incomplete solver mapping")
             mapping[level][rank] = {"boxes": box_ids, "cells": int(values["cells"])}
-    for level in mapping:
-        ids = level["0"]["boxes"] + level["1"]["boxes"]
-        if sorted(ids) != list(range(len(ids))):
-            raise ValueError("Non-partitioning solver map")
-    loads = []
-    for step, force, torque in re.findall(
-        r"^LBM_IBM_LOAD step=(\d+) force=(\S+) torque=(\S+)", text, re.M
-    ):
-        values = [float(x) for x in (force + "," + torque).split(",")]
-        if (
-            int(step) != len(loads) + 1
-            or len(values) != 6
-            or not all(map(math.isfinite, values))
-        ):
-            raise ValueError("Invalid D192 force or torque")
-        loads.append(values)
-    if len(loads) != 2:
-        raise ValueError("Missing D192 load samples")
+    loads = parse_loads(text, IBM_LOAD, 2)
     work = rank_work(root, mapping, checksum)
-    if f"sparse_cells={sum(row['sponge_cells'] for row in work)} " not in text:
+    if runs[0][4] != ",".join(
+        str(sum(row["cells"] for row in owners.values())) for owners in mapping
+    ):
+        raise ValueError("D96 level sizes disagree with solver")
+    if f"sparse_cells={sum(row['sponge_cells'] for row in work)} " not in runs[0][5]:
         raise ValueError("Sponge coverage disagrees with solver")
     return dict(
         report,
@@ -288,16 +317,15 @@ def solver_report(root: Path, checksum=python_digest) -> dict:
 def summarize(root: Path, checksum=python_digest) -> dict:
     report = {}
     reference = None
-    with (root / "inputs.stl").open("rb") as stl:
-        stl.seek(80)
-        (triangles,) = struct.unpack("<I", stl.read(4))
-    for ranks in RANKS:
+    for ranks, readers in READ_RANKS.items():
         directory = root / f"np{ranks}"
         package = directory / "package"
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
-            raise ValueError("Incomplete V23 package")
+        levels = package_layout(root, package)
+        with (root / "sphere.stl").open("rb") as stl:
+            stl.seek(80)
+            (triangles,) = struct.unpack("<I", stl.read(4))
         writer = profile(directory / "run.log", ranks)
-        reader = profile(directory / "read.log", {1: 4, 2: 1, 4: 2}[ranks])
+        reader = profile(directory / "read.log", readers)
         for i, row in enumerate(writer["ranks"]):
             row["stl_triangles"] = triangles * (i + 1) // ranks - triangles * i // ranks
         totals = {}
@@ -305,18 +333,24 @@ def summarize(root: Path, checksum=python_digest) -> dict:
             totals[key] = sum(row[key] for row in writer["ranks"])
             if totals[key] != sum(row[key] for row in reader["ranks"]):
                 raise ValueError(f"Changed {key} after remapping")
+        if totals["blocks"] != len(levels[-1]):
+            raise ValueError("Expected one EB2 block per finest D96 box")
         # Test-only streaming digest. No field or mesh is collected by MPI.
         digest = hashlib.sha256()
         files = sorted(p for p in package.rglob("*") if p.is_file())
-        for path in archives(package):
-            if path.name.startswith("Box_"):
-                digest.update(str(path.relative_to(package)).encode() + b"\0")
-                digest.update(path.read_bytes(checksum=checksum))
+        records = 0
+        for path, data in checked_records(package, checksum=checksum):
+            digest.update(str(path).encode() + b"\0")
+            digest.update(data)
+            records += 1
+        if not records:
+            raise ValueError("Missing D96 archive records")
         signature = digest.hexdigest()
         if reference is not None and reference != (signature, totals):
             raise ValueError("V23 geometry changed with the writer partition")
         reference = signature, totals
         report[str(ranks)] = {
+            "case": "D96",
             "write": writer,
             "read_audit": reader,
             "totals": totals,

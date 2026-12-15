@@ -4,13 +4,14 @@ import hashlib
 import os
 from pathlib import Path
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from T27_fixed_refinement import run_stream
+from T27_fixed_refinement import parse_macros, run_stream
 
 
 class StreamTest(unittest.TestCase):
@@ -20,7 +21,7 @@ class StreamTest(unittest.TestCase):
         self.log = Path(directory.name) / "launcher.log"
         self.observation = {}
 
-    def run_writer(self, body, timeout=5):
+    def run_writer(self, body, timeout=5, *, size=4, level_bytes=None):
         script = (
             "import os, signal, time\n"
             "print(os.environ['LBM_GPU_MAP'], flush=True)\n"
@@ -29,11 +30,12 @@ class StreamTest(unittest.TestCase):
         return run_stream(
             [sys.executable, "-B", "-c", script],
             "0,1",
-            4,
+            size,
             self.log,
             timeout,
             "FIELD_FIFO",
             observation=self.observation,
+            level_bytes=level_bytes,
         )
 
     def check_result(self, field, status, timed_out=False):
@@ -68,6 +70,46 @@ class StreamTest(unittest.TestCase):
         result = self.run_writer("out.write(b'abcd')\nraise SystemExit(17)")
         self.assertEqual(result, (17, "0,1\n", b"abcd"))
         self.check_result(b"abcd", 17)
+
+    def test_level_digests_without_materializing_field(self):
+        # A write can cross multiple levels. A level can span several reads.
+        parts = [b"ab", b"", b"x" * (1024 * 1024 + 1), b"yz", b""]
+        field = b"".join(parts)
+        with patch("T27_fixed_refinement.io") as streams:
+            result = self.run_writer(
+                "out.write(b'ab' + b'x' * (1024 * 1024 + 1) + b'yz')",
+                size=len(field),
+                level_bytes=list(map(len, parts)),
+            )
+            streams.BytesIO.assert_not_called()
+        self.assertEqual(result, (0, "0,1\n", b""))
+        self.check_result(field, 0)
+        self.assertEqual(
+            self.observation["level_sha256"],
+            [hashlib.sha256(part).hexdigest() for part in parts],
+        )
+
+    def test_level_digests_keep_exit_status_and_invalid_lengths(self):
+        result = self.run_writer(
+            "out.write(b'abcd')\nraise SystemExit(19)", level_bytes=[1, 3]
+        )
+        self.assertEqual(result, (19, "0,1\n", b""))
+        self.check_result(b"abcd", 19)
+        for data, error in (
+            (b"ab", "before stream completed"),
+            (b"abcde", "Excess stream data"),
+        ):
+            with self.subTest(data=data), self.assertRaisesRegex(RuntimeError, error):
+                self.run_writer(f"out.write({data!r})", level_bytes=[1, 3])
+            self.check_result(data, 0)
+            self.assertNotIn("level_sha256", self.observation)
+
+    def test_reject_invalid_levels_before_launch(self):
+        with patch("subprocess.Popen") as launch:
+            for levels in ([], [1, 2], [-1, 5], [2.5, 1.5]):
+                with self.subTest(levels=levels), self.assertRaises(ValueError):
+                    self.run_writer("", level_bytes=levels)
+            launch.assert_not_called()
 
     def test_truncated(self):
         with self.assertRaisesRegex(RuntimeError, "before stream completed"):
@@ -117,6 +159,37 @@ class StreamTest(unittest.TestCase):
         with self.assertRaises(OSError):
             os.fstat(opened[0])
         self.check_result(b"", None)
+
+
+class MacroStreamTest(unittest.TestCase):
+    @staticmethod
+    def box(x, rho):
+        return struct.pack("<6i4d", x, 0, 0, x, 0, 0, rho, 2.0, 3.0, 4.0)
+
+    def test_density_only_keeps_box_and_level_offsets(self):
+        raw = (
+            struct.pack("<i", 1)
+            + self.box(0, 1.1)
+            + struct.pack("<i", 2)
+            + self.box(1, 1.2)
+            + self.box(0, 1.3)
+        )
+        full = parse_macros(raw, (1, 2))
+        self.assertEqual([component[0] for component in full[0]], [1.1, 2, 3, 4])
+        self.assertEqual(list(full[1][0]), [1.3, 1.2] + [0] * 6)
+        density = parse_macros(raw, (1, 2), density_only=True)
+        self.assertEqual(density, [[fields[0]] for fields in full])
+
+    def test_check_skipped_velocity_bytes_and_bounds(self):
+        raw = struct.pack("<i", 1) + self.box(0, 1.0)
+        for malformed in (
+            raw[:-1],
+            raw + b"x",
+            struct.pack("<i", 1) + self.box(1, 1.0),
+        ):
+            for density in (True, False):
+                with self.subTest(density=density), self.assertRaises(ValueError):
+                    parse_macros(malformed, (1,), density_only=density)
 
 
 if __name__ == "__main__":

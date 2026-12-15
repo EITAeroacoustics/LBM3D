@@ -462,6 +462,8 @@ python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
 
 使用启用 TinyProfiler 的独立 AMReX 安装可查看 `LBM.*` 区间。测试构建的 `lbm3d.mpi_profile=1` 与 `lbm3d.timing=1` 配合，按层输出 10 步预热后 50 步的逐 rank 统计。正式计时关闭剖析。分区默认保持自动，额外权重仅供实测调优，见 [T76](../Tests/Core/T76_d96_mapping.py)。
 
+[回归选测](../Tools/regression_selection.md)中球体上限为 D96。默认 T76 计时使用五层六面缓冲案例，启动前核对案例包。可复用同一候选 [T72](../Tests/Preprocess/T72_eb_scale.py) 的 `np4/package`。复用静态数据时仍分别取证前处理、跨分区读取与推进计时。
+
 ### 自选分层案例的通信诊断
 
 使用验证构建和现有案例包，可对实际映射比较各进程的更新量、通信字节和等待时间。例如对四层案例运行以下命令，输出目录须为新目录，黏度按算例设置。

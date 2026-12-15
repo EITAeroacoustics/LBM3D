@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
-
+import re
 from shutil import copyfile
 
 from sphere_layout_reference import Box
 from T33_sparse_sphere import input_text
-from sphere_test_common import write_sphere_stl
+from T34_sparse_sphere_bits import D96_BOX_LAYOUT_SHA256
+from sphere_test_common import eb_bounds_index, eb_sponge_faces, write_sphere_stl
 
 # Physical half-open bounds. Each downstream extension adjoins the sphere box.
 REGIONS: tuple[tuple[Box, ...], ...] = (
@@ -19,6 +21,69 @@ REGIONS: tuple[tuple[Box, ...], ...] = (
     ((88, 88, 88, 104, 104, 104),),
 )
 FACES = ("x_min", "x_max", "y_min", "y_max", "z_min", "z_max")
+L0_CELLS = (192, 96, 96)
+SPONGE_WIDTH = 12
+
+
+def sponge_settings() -> str:
+    return "".join(
+        f"sponge.{face}.thickness_cells = {SPONGE_WIDTH}\n"
+        f"sponge.{face}.maximum_strength = 0.15\n"
+        for face in FACES
+    )
+
+
+def d96_package_layout(package: Path) -> list[list[Box]]:
+    """Verify the T76 fixture from the published V23 package alone."""
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
+        raise ValueError("Incomplete V23 package")
+    header = (package / "Header").read_text().splitlines()
+    bounds = eb_bounds_index(header)
+    expected = "amr.n_cell = " + " ".join(map(str, L0_CELLS)) + "\n"
+    eb_sponge_faces(header, expected + sponge_settings())
+    if (
+        tuple(map(int, header[2].split())) != (2, 3, 4, 4, 4, 4)
+        or tuple(map(float, header[5].split())) != (1, 0.1, 0, 0)
+        or header[6].split()[2] != "4"
+        or tuple(map(float, header[bounds].split())) != (0, 384, 0, 192, 0, 192)
+    ):
+        raise ValueError("Unexpected D96 physical domain, boundary or EB2 settings")
+
+    # AMReX stores inclusive cell indices. Recreate the reviewed half-open
+    # layout signature in box-ID order without requiring the source layout.
+    levels = []
+    groups = [
+        i for i, line in enumerate(header) if re.fullmatch(r"\(\d+ 0", line.strip())
+    ]
+    if len(groups) != 5:
+        raise ValueError("Expected five D96 BoxArrays")
+    for level, start in enumerate(groups):
+        count = int(header[start].strip()[1:].split()[0])
+        end = start + 1 + count
+        if (
+            end >= len(header)
+            or header[end].strip() != ")"
+            or (level == 0 and header[end + 1 : end + 3] != ["0", "4"])
+            or (level > 0 and header[start - 2] != "2")
+            or (level == 4 and header[end + 1 :] != ["4", "1"])
+        ):
+            raise ValueError("Unexpected D96 hierarchy or BoxArray size")
+        boxes = []
+        for line in header[start + 1 : end]:
+            limits = tuple(map(int, re.findall(r"-?\d+", line)))
+            if limits[6:] != (0, 0, 0):
+                raise ValueError("Invalid AMReX cell box")
+            boxes.append((*limits[:3], *(v + 1 for v in limits[3:6])))
+        levels.append(boxes)
+    lines = ["LBM3D_REFINEMENT_LAYOUT_V1", f"5 {sum(map(len, levels))}"]
+    for level, boxes in enumerate(levels):
+        lines.extend(f"{level} {' '.join(map(str, box))}" for box in boxes)
+    if (
+        hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()
+        != D96_BOX_LAYOUT_SHA256
+    ):
+        raise ValueError("Package box IDs disagree with the D96 layout")
+    return levels
 
 
 def region_input(output: Path) -> str:
@@ -72,9 +137,9 @@ def generate(output: Path, tagged: bool = False) -> None:
             level_count=1 + len(REGIONS),
             side_far_field=True,
         )
-    for face in FACES:
-        text += f"sponge.{face}.thickness_cells = 12\nsponge.{face}.maximum_strength = 0.15\n"
-    (output / ("preprocess.inputs" if tagged else "inputs")).write_text(text)
+    (output / ("preprocess.inputs" if tagged else "inputs")).write_text(
+        text + sponge_settings()
+    )
 
 
 if __name__ == "__main__":

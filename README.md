@@ -2,7 +2,9 @@
 
 LBM3D 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解器，目标是在多 GPU 和多节点集群上进行可复现的大规模计算。CPU 前处理和 CUDA/MPI 求解器通过配置文件和并行案例包协作。核心采用 D3Q19、三阶速度平衡态、BGK 和原地 AA，使用无量纲输入，目标 Ma < 0.3。见[项目目标与版本边界](项目目标.md#技术路线与版本边界)和[定版审查](Tools/stabilization_workflow.md#定版审查)。
 
-固定浸入边界统一采用 [AMReX EB2 重建几何](LBM3D实施任务.md#p2-ibm-eb2)。CPU 前处理已从二进制 STL 生成 V23 几何及 D3Q19 反射计划，支持分布式回读和审计。CUDA 求解器按当前分区加载 V23，在最细层执行 AA 反射修正并统计力和力矩。旧固定边界包须重新前处理。见[几何回读](Tests/Preprocess/eb_package_20261212.md)和[GPU 短程验证](Tests/IBM/eb_gpu_20261212.md)。使用含 EB2 顶点的新包可输出并行表面密度。见[可视化、D192 与物理验证记录](Tests/IBM/eb_delivery_20261212.md)。
+固定浸入边界统一采用 [AMReX EB2 重建几何](LBM3D实施任务.md#p2-ibm-eb2)。CPU 前处理已从二进制 STL 生成 V23 几何及 D3Q19 反射计划，支持分布式回读和审计。CUDA 求解器按当前分区加载 V23，在最细层执行 AA 反射修正并统计力和力矩。旧固定边界包须重新前处理。见[几何回读](Tests/Preprocess/eb_package_20261212.md)和[GPU 短程验证](Tests/IBM/eb_gpu_20261212.md)。使用含 EB2 顶点的新包可输出并行表面密度。见[可视化与历史物理验证记录](Tests/IBM/eb_delivery_20261212.md)。
+
+开发与定版按[关联回归清单](Tools/regression_selection.md)选择测试。球体算例最高 D96，日常回归优先小球或 D48。
 
 [Re=250 球体稳定性试验](Benchmarks/RefinedSphere3D/eb2_re250_stability_20261212/README.md)记录了无缓冲时的载荷振荡、双端缓冲设置和 D48／D96 网格复核。
 

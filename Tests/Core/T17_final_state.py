@@ -24,7 +24,9 @@ def main() -> None:
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument("--only", action="append", choices=("state", "probes", "plane"))
     args = parser.parse_args()
+    targets = set(args.only or ("state", "probes", "plane"))
     binary = args.binary.resolve(strict=True)
     # The MPI subprocess runs inside this directory. Keep probe paths absolute.
     args.run_root = args.run_root.resolve()
@@ -38,10 +40,11 @@ def main() -> None:
     sampled = args.run_root / "final_points_out.csv"
     batch_count = 65537
     batch_probes = args.run_root / "batched_points.csv"
-    with batch_probes.open("w") as stream:
-        stream.write("x,y,z\n")
-        for index in range(batch_count):
-            stream.write(f"{0.5 if index % 2 == 0 else 15.5},8.5,8.5\n")
+    if "probes" in targets:
+        with batch_probes.open("w") as stream:
+            stream.write("x,y,z\n")
+            for index in range(batch_count):
+                stream.write(f"{0.5 if index % 2 == 0 else 15.5},8.5,8.5\n")
     batch_sampled = args.run_root / "batched_points_out.csv"
     sampled_plane = args.run_root / "final_plane.csv"
     malformed = args.run_root / "malformed_points.csv"
@@ -50,6 +53,7 @@ def main() -> None:
     outside.write_text("x,y,z\n16,0.5,0.5\n")
     report = {
         "status": "running",
+        "targets": sorted(targets),
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "input_sha256": hashlib.sha256(INPUT.read_bytes()).hexdigest(),
         "cases": {},
@@ -94,10 +98,8 @@ def main() -> None:
     batch_modes = ("valid_points_batch", "valid_points_batch_r4")
     valid_modes = (*point_modes, *batch_modes, "valid_plane_r4", "valid_composite_r2")
     batch_output_hash = None
-    for mode in (
-        *point_modes,
-        *batch_modes,
-        "valid_plane_r4",
+    state_modes = (
+        "valid",
         "valid_composite_r2",
         "invalid_composite_r2",
         "partial_metrics",
@@ -107,9 +109,25 @@ def main() -> None:
         "negative_with_metrics",
         "nonfinite_with_summary",
         "nonfinite_r2",
+    )
+    # Preserve the original order. The valid serial baseline covers two targets.
+    for mode in (
+        *point_modes,
+        *batch_modes,
+        "valid_plane_r4",
+        *state_modes[1:],
         *invalid_planes,
         *invalid_points,
     ):
+        if not (
+            ("state" in targets and mode in state_modes)
+            or (
+                "probes" in targets
+                and mode in (*point_modes, *batch_modes, *invalid_points)
+            )
+            or ("plane" in targets and mode in ("valid_plane_r4", *invalid_planes))
+        ):
+            continue
         test_mode = "valid"
         if mode in ("negative", "negative_with_metrics"):
             test_mode = "negative"
@@ -301,7 +319,7 @@ def main() -> None:
                 json.dumps(report, indent=2) + "\n"
             )
             raise SystemExit(1)
-    report["status"] = "passed"
+    report["status"] = "selected_passed" if args.only else "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

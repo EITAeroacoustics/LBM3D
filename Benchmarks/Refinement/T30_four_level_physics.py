@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -27,6 +26,7 @@ from T28_four_level import (
     CHECK,
     DONE,
     PRODUCTION_METRICS,
+    FieldReference,
     gpu_map,
     hierarchy_input_text,
     macro_stream_bytes,
@@ -103,6 +103,11 @@ def main() -> None:
     full_fine_contract = args.full_fine_contract.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
     macro_compare = args.macro_compare.resolve(strict=True)
+    binaries = {
+        "preprocess": sha256_file(preprocess),
+        "hierarchy_contract": sha256_file(hierarchy_contract),
+        "full_fine_contract": sha256_file(full_fine_contract),
+    }
     old_report = json.loads(args.coarse32_report.resolve(strict=True).read_text())
     if not args.bitwise_only and not args.production_only:
         if (
@@ -115,12 +120,8 @@ def main() -> None:
         ):
             parser.error("The 32-cell reference report has a different TGV setup")
         old_binaries = old_report["evidence"]["binary_sha256"]
-        for label, binary in (
-            ("preprocess", preprocess),
-            ("hierarchy_contract", hierarchy_contract),
-            ("full_fine_contract", full_fine_contract),
-        ):
-            if old_binaries[label] != sha256_file(binary):
+        for label, digest in binaries.items():
+            if old_binaries[label] != digest:
                 parser.error(f"The 32-cell report uses a different {label} binary")
     old_series = old_report["time_series"]
     args.run_root.mkdir(parents=True, exist_ok=False)
@@ -170,9 +171,7 @@ def main() -> None:
                 Path(__file__).resolve().parents[2]
             ),
             "binary_sha256": {
-                "preprocess": sha256_file(preprocess),
-                "hierarchy_contract": sha256_file(hierarchy_contract),
-                "full_fine_contract": sha256_file(full_fine_contract),
+                **binaries,
                 "solver": sha256_file(solver),
                 "macro_compare": sha256_file(macro_compare),
             },
@@ -453,7 +452,7 @@ def main() -> None:
                     "rank4": "0,1,2,3",
                 }
                 for steps in (0, 1, 2, 10):
-                    reference: bytes | None = None
+                    reference = FieldReference()
                     for ranks in (1, 2, 4):
                         label = f"step{steps}:rank{ranks}"
                         log_path = args.run_root / f"bits-{label.replace(':', '-')}.log"
@@ -478,8 +477,7 @@ def main() -> None:
                         )
                         marker = HIERARCHY_FIELD.search(log)
                         checks = CHECK.findall(log)
-                        if reference is None:
-                            reference = raw
+                        same_field, digest = reference.compare(raw)
                         passed = (
                             code == 0
                             and marker is not None
@@ -489,12 +487,12 @@ def main() -> None:
                             and int(checks[0][1]) == steps
                             and float(checks[0][8]) < 1e-8
                             and float(checks[0][9]) < 1e-8
-                            and raw == reference
+                            and same_field
                             and "HIERARCHY_LEVEL_PASS" in log
                         )
                         report["bitwise"][label] = {
                             "passed": passed,
-                            "field_sha256": hashlib.sha256(raw).hexdigest(),
+                            "field_sha256": digest,
                             "bytes": len(raw),
                             "max_mass_drift": float(checks[0][8]) if checks else None,
                             "max_momentum_drift": float(checks[0][9])
@@ -502,6 +500,7 @@ def main() -> None:
                             else None,
                             "log": str(log_path),
                         }
+                        del raw
                         save()
                         print(
                             f"bitwise {label}: {'passed' if passed else 'failed'}",
@@ -556,6 +555,7 @@ def main() -> None:
                     label,
                     temporary,
                 )
+                del hierarchy_raw, coarse_raw
                 prior = old_series.get(str(physical_time))
                 for zone, values in comparison.items():
                     values["density_ratio_to_32"] = (
@@ -631,6 +631,8 @@ def main() -> None:
         else:
             report["status"] = "capacity_smoke_passed"
         save()
+        if report["status"] == "physical_failed":
+            raise SystemExit("T30 failed: " + "; ".join(report["physical_failures"]))
     except CapacityError as error:
         report["status"] = "capacity_failed"
         report["capacity_failure"] = str(error)

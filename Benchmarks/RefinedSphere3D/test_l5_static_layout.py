@@ -7,6 +7,7 @@ import math
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,11 +43,12 @@ class L5StaticLayoutTest(unittest.TestCase):
             for point in triangle:
                 self.assertAlmostEqual(math.dist(point, CENTER), RADIUS)
 
+    @patch("T42_l5_surface_shell.CELL_WIDTH", 2 * RADIUS / 96)
     def test_voxel_intersection_and_five_cell_support(self) -> None:
         triangle = ((96.01, 96.01, 96.01), (96.04, 96.01, 96.01), (96.01, 96.04, 96.01))
-        source = (1536, 1536, 1536)
+        source = (768, 768, 768)
         self.assertTrue(triangle_intersects_cell(triangle, source))
-        self.assertFalse(triangle_intersects_cell(triangle, (1540, 1536, 1536)))
+        self.assertFalse(triangle_intersects_cell(triangle, (772, 768, 768)))
         blocks, cells, _ = shell_blocks([triangle], block_edge=4)
         self.assertIn(source, cells)
         for delta in (-5, 5):

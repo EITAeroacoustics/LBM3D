@@ -2,7 +2,7 @@
 
 `SphereCase.H` 与 `PreprocessCase.cpp` 提供球体初始宏观场，并声明必须提供 `surface.stl_file`；前处理入口统一读取无量纲物理坐标下的标准二进制 STL，并在 V23 稀疏加密包中生成静态 Surfel 与反射目标计划。分层球体的运行、位级检查和物理验收见 [RefinedSphere3D](../RefinedSphere3D/README.md)。
 
-D192 长方体加密案例由 `T56_rectangular_sphere_grid.py --outer-level` 生成球面 STL。生成脚本根据 L4 格宽 0.0625 选择八次细分，并核对每个三角面的最大边长；旧 D192 试算使用五次细分，几何不同。前处理只保留本地网格需要的面片与支撑平面；该脚本生成二进制 STL，前处理使用 MPI-IO 分片读取。
+[代码回归与定版审查](../../Tools/regression_selection.md#球体规模)优先小球或 D48，最大 D96。规模复核共用 [T72 和 T76 的五层布局](../RefinedSphere3D/generate_d96_box_wake.py)。前处理使用 MPI-IO 分片读取二进制 STL，只保留本地网格需要的面片与支撑平面。[T56 外层加密记录](../RefinedSphere3D/RECTANGULAR_GRID.md)仅供历史追溯。
 
 `T24_open_boundary.py` 在六面缓冲厚度均显式设为 0 的条件下，验证单层均匀流的 x-low 速度入口、x-high 固定密度出口，以及 y/z 周期或成对开放远场边界。它检查 0／1／2／10 步、1／2／3／4 rank 的整场一致性、奇步边界截面、奇偶步瞬态入口速度与出口密度，以及长步数混合边界稳定性。[现行边界回归记录](v15_velocity_density_open_boundary_20261210.json)保存本次验证；[旧记录](v15_no_sponge_open_boundary_20261210.json)仅供特征入口历史复现。该测试不包含 Surfel。历史单层球体 Surfel 测试与数据已随旧路线移除。
 

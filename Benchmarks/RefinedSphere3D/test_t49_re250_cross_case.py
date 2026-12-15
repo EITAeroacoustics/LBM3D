@@ -26,13 +26,11 @@ from T49_re250_cross_case import (  # noqa: E402
 )
 from T45_three_grid_static import (  # noqa: E402
     SPECS,
-    base_boxes_from_header,
-    common_refined_boxes,
     physical_box_sets,
     physical_hashes,
     scale_refined_boxes,
 )
-from T38_l4_surface_shell import FROZEN_LAYOUT, read_layout  # noqa: E402
+from generate_domain_sensitivity_cases import replace_setting  # noqa: E402
 from generate_l5_sensitivity_cases import VARIANTS, variant  # noqa: E402
 
 
@@ -46,7 +44,9 @@ def minimal_case(root: Path) -> tuple[dict, dict]:
     inputs = case / "inputs"
     levels = [[(0, 0, 0, 32, 32, 32)] for _ in range(6)]
     write_layout(layout, levels)
-    inputs.write_text(input_text(package, layout, 5, 6))
+    inputs.write_text(
+        replace_setting(input_text(package, layout, 5, 6), "amr.n_cell", "96 48 48")
+    )
     (package / "Complete").write_text("LBM3D_CASE_V23\n")
     (package / "Header").write_text(
         "LBM3D_CASE_V23\ndimensionless\n2 3 0 0 0 0\n0 0 0\n"
@@ -69,7 +69,7 @@ def minimal_case(root: Path) -> tuple[dict, dict]:
             "viscosity": 0.0048,
             "sphere_subdivisions": 5,
             "wake_perturbation_amplitude": 0.01,
-            "domain_cells": [192, 96, 96],
+            "domain_cells": [96, 48, 48],
         },
         "summary": {
             "completed_tstar": 150,
@@ -306,13 +306,12 @@ class Re250CrossCaseTest(unittest.TestCase):
             compare_sensitivities(baseline, cases)
 
     def test_three_grids_require_same_physical_boxes(self) -> None:
-        source = read_layout(FROZEN_LAYOUT, expected_levels=5) + [[(0, 0, 0, 8, 8, 8)]]
-        common = common_refined_boxes(source)
-        headers = HERE / "l0_probe_headers"
+        # Historical comparison labels are part of the report format. One
+        # synthetic box per level suffices to test scaling and mismatches.
+        common = [[]] + [[(8, 8, 8, 16, 16, 16)] for _ in range(5)]
         cases = {}
         for name, (factor, width, cells, _) in SPECS.items():
             levels = scale_refined_boxes(common, factor)
-            levels[0] = base_boxes_from_header(headers / f"{name}.Header", cells)
             cases[name] = {
                 "levels": levels,
                 "manifest": {

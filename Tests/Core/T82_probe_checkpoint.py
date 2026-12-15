@@ -11,9 +11,6 @@ import subprocess
 import sys
 import tempfile
 
-import h5py
-import numpy as np
-
 ROOT = Path(__file__).resolve().parents[2]
 BASE = """package.directory = package
 fluid.kinematic_viscosity = 0.02
@@ -35,7 +32,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
+    parser.add_argument(
+        "--only", action="append", choices=("control", "paths", "probes", "restart")
+    )
     args = parser.parse_args()
+    targets = set(args.only or ("control", "paths", "probes", "restart"))
+    # Restart compares segments to the continuous cut-cell reference.
+    if "restart" in targets:
+        targets.add("probes")
+    if "probes" in targets:
+        import h5py
+        import numpy as np
+
+    if args.only:
+        print("Selected T82 checks", *sorted(targets), flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / "case"
         shutil.copytree(ROOT / "Examples/FixedSTL", work)
@@ -82,12 +92,14 @@ def main():
         points.write_text("x,y,z\n16.0625,16.0625,16.0625\n")
         (work / "occupied_5").mkdir()
         (work / "valid.csv").write_text("x,y,z\n17.5625,16.0625,16.0625\n")
-        for text, error in [
+        for target, text, error in [
             (
+                "paths",
                 BASE + "checkpoint.prefix = occupied\n",
                 "existing directories are protected",
             ),
             (
+                "probes",
                 BASE
                 + GROUPS.format(name="bad").replace(
                     "fast.points_file = points.csv", "fast.points_file = valid.csv"
@@ -95,23 +107,29 @@ def main():
                 "Probe group slow point 0",
             ),
             (
+                "probes",
                 BASE + GROUPS.format(name="bad"),
                 "Probe group fast point 0 at (16.0625, 16.0625, 16.0625) lies in a fully solid cell",
             ),
-            (BASE.replace("0.02", "1e-30"), "relaxation time"),
+            ("control", BASE.replace("0.02", "1e-30"), "relaxation time"),
             (
+                "control",
                 BASE.replace("steps = 5", "steps = 268435456"),
                 "overflow the finest-level",
             ),
             (
+                "paths",
                 BASE + "checkpoint.prefix = missing/ck\n",
                 "existing directory outside the package",
             ),
             (
+                "paths",
                 BASE + "checkpoint.prefix = package/ck\n",
                 "existing directory outside the package",
             ),
         ]:
+            if target not in targets:
+                continue
             for check in (True, False):
                 run(text, 2, check, error)
         assert not list(work.glob("bad*.csv*"))
@@ -129,24 +147,33 @@ def main():
                 + options
             )
 
-        for target, options, base in [
-            ("alias/save_5", "", BASE),
-            ("results/save_4", "checkpoint.interval = 2\n", BASE),
-            ("results/save_0", "", BASE.replace("steps = 5", "steps = 0")),
-            ("results/save_1", "run.wall_time_limit_seconds = 1\n", BASE),
-            ("results/save_4", "run.wall_time_limit_seconds = 1\n", BASE),
-        ]:
-            for check in (True, False):
-                run(
-                    jobs(target, options, base),
-                    2,
-                    check,
-                    "checkpoint.prefix conflicts with probe.fast.output_file",
-                )
-            assert not list((work / "results").iterdir())
-            assert not list(work.glob("reserved*"))
-        for target in ("results/save_05", "results/save_2", "results/save_7", "save_5"):
-            run(jobs(target), check=True)
+        if "paths" in targets:
+            for target, options, base in [
+                ("alias/save_5", "", BASE),
+                ("results/save_4", "checkpoint.interval = 2\n", BASE),
+                ("results/save_0", "", BASE.replace("steps = 5", "steps = 0")),
+                ("results/save_1", "run.wall_time_limit_seconds = 1\n", BASE),
+                ("results/save_4", "run.wall_time_limit_seconds = 1\n", BASE),
+            ]:
+                for check in (True, False):
+                    run(
+                        jobs(target, options, base),
+                        2,
+                        check,
+                        "checkpoint.prefix conflicts with probe.fast.output_file",
+                    )
+                assert not list((work / "results").iterdir())
+                assert not list(work.glob("reserved*"))
+            for target in (
+                "results/save_05",
+                "results/save_2",
+                "results/save_7",
+                "save_5",
+            ):
+                run(jobs(target), check=True)
+        if "probes" not in targets:
+            print("T82_SELECTED_PASS", *sorted(targets))
+            return
         # Derive a cut-cell center from the independently written field.
         run(BASE + "volume.output_file = cells.xdmf\n")
         with h5py.File(work / "cells.h5") as volume:
@@ -168,6 +195,9 @@ def main():
             rows = list(csv.DictReader(stream))
         assert len(rows) == 15 and rows[-3]["point"] == "0"
         assert (float(rows[-3]["rho"]), float(rows[-3]["ux"])) == expected
+        if "restart" not in targets:
+            print("T82_SELECTED_PASS", *sorted(targets))
+            return
         # Inject a later write failure. A completed earlier checkpoint must
         # delimit recoverable data even when the run never reaches Finish.
         (work / "state_4").mkdir()
@@ -210,7 +240,10 @@ def main():
                 assert second[0] == first[0] and first + second[1:] == list(
                     csv.reader(stream)
                 )
-    print("PASS FixedSTL mask, preflight and 2-to-4 rank probe restart")
+    if args.only:
+        print("T82_SELECTED_PASS", *sorted(targets))
+    else:
+        print("PASS FixedSTL mask, preflight and 2-to-4 rank probe restart")
 
 
 if __name__ == "__main__":

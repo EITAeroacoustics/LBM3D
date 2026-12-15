@@ -99,7 +99,7 @@ sponge.z_max.thickness_cells = 12
 
 均匀场可设置 `case.rho/ux/uy/uz`、`case.force_x/y/z` 和逐轴 `case.boundary_x/y/z`；默认密度为 1、速度与力为 0、三轴周期。球体布局与专项输入见[分层球体案例](../../Benchmarks/RefinedSphere3D/README.md)，包版本和求解器诊断见[总体说明](../README.md)。
 
-单工作站 D192 的完整写包、重映射回读、PMPI 和两卡读包检查使用 [T72](../../Tests/Preprocess/T72_eb_scale.py)。见[运行命令与测量边界](../../Tests/IBM/eb_delivery_20261212.md)。
+单工作站按需使用 [T72](../../Tests/Preprocess/T72_eb_scale.py) 的五层 D96 案例验证写包、重映射回读、PMPI 和两卡推进。见[选测与规模上限](../../Tools/regression_selection.md#球体规模)。[旧 D192 记录](../../Tests/IBM/eb_delivery_20261212.md)仅供追溯。
 
 多节点测量使用[T60_preprocess_multinode.py](../../Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py)。当前脚本使用 Open MPI 的 rank 环境变量和 GNU `/usr/bin/time`。它先检查各节点能访问可执行程序、输入、布局和共享输出目录，再记录各 rank 的用时及峰值内存；其输出目录须预先不存在。示例：
 

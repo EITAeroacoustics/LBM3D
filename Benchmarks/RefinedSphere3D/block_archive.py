@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from itertools import groupby
 from pathlib import Path
 import struct
 
@@ -45,13 +46,15 @@ class HdfBlock:
         import h5py
 
         with h5py.File(self.file) as archive:
-            values = archive[self.key]
-            width = values.dtype.itemsize
-            if self.offset % width or self.length % width:
-                raise ValueError("Unaligned archive range")
-            data = values[
-                self.offset // width : (self.offset + self.length) // width
-            ].tobytes()
+            return self.read_record(archive[self.key], checksum)
+
+    def read_record(self, values, checksum):
+        width = values.dtype.itemsize
+        if self.offset % width or self.length % width:
+            raise ValueError("Unaligned archive range")
+        data = values[
+            self.offset // width : (self.offset + self.length) // width
+        ].tobytes()
         if checksum(data) != self.digest:
             raise ValueError(f"Checksum mismatch in {self.file}")
         return data
@@ -92,3 +95,16 @@ def archives(package: Path):
         if marker.exists() and marker.read_text().split()[1] == "Values":
             continue
         yield from blocks(directory)
+
+
+def checked_records(package: Path, *, checksum=digest):
+    """Read in directory and box-ID order, opening each payload file once."""
+    import h5py
+
+    for (file, key), records in groupby(
+        archives(package), key=lambda block: (block.file, block.key)
+    ):
+        with h5py.File(file) as archive:
+            values = archive[key]
+            for block in records:
+                yield block.relative_to(package), block.read_record(values, checksum)

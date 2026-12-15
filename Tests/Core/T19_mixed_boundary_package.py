@@ -76,6 +76,9 @@ def main() -> None:
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
+    parser.add_argument(
+        "--only", action="append", choices=("inlet", "far-field", "reflection", "thin")
+    )
     args = parser.parse_args()
     # Rejection tests change cwd to the scenario before reading its package.
     args.run_root = args.run_root.resolve()
@@ -85,6 +88,7 @@ def main() -> None:
     env.pop("LBM_GPU_MAP", None)
     report = {
         "status": "running",
+        "targets": sorted(set(args.only or ["all"])),
         "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
         "runs": [],
     }
@@ -189,6 +193,22 @@ def main() -> None:
             8,
         ),
     ):
+        # A mixed edge can cover more than one target. Run its matrix once.
+        targets = set()
+        if boundary_x == "inlet_outlet":
+            targets.add("inlet")
+        if boundary_y == "far_field":
+            targets.add("far-field")
+        if boundary_z in ("symmetry", "no_slip_wall"):
+            targets.add("reflection")
+        if name in (
+            "far_field_thin_blocks",
+            "far_field_two_cell_axis",
+            "open_far_field_two_cell_y",
+        ):
+            targets.add("thin")
+        if args.only and targets.isdisjoint(args.only):
+            continue
         scenario = args.run_root / name
         scenario.mkdir()
         package = scenario / "package"
@@ -357,7 +377,7 @@ def main() -> None:
             ):
                 raise ValueError("One-cell x inlet/outlet boxes were not rejected")
             report["single_cell_x_open_box_rejected"] = True
-    report["status"] = "passed"
+    report["status"] = "selected_passed" if args.only else "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

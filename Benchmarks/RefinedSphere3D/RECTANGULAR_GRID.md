@@ -1,6 +1,6 @@
 # 球体三次长方体加密网格
 
-T56 使用冻结的 [L3 布局](sphere_rectangular_l3_layout.txt)和 [L4 布局](sphere_rectangular_l4_layout.txt)。两份布局来自原 T56 的矩形切块结果，复制前检查 SHA-256。T72 复用同一份 L4 文件。新算例采用[物理区域配置](../../Examples/RefinementDesign.md)，由前处理程序生成分块。
+T56 使用冻结的 [L3 布局](sphere_rectangular_l3_layout.txt)和 [L4 布局](sphere_rectangular_l4_layout.txt)。两份布局来自原 T56 的矩形切块结果，复制前检查 SHA-256。下文 D192 和外层加密命令为历史研究记录。代码改动和定版审查仅使用 [D96 及以下的案例](../../Tools/regression_selection.md#球体规模)。当前 T72 使用 T76 的五层 D96 布局。新算例采用[物理区域配置](../../Examples/RefinementDesign.md)，由前处理程序生成分块。
 
 本文件记录 Re=250 球体长方体分层网格及零扰动／初始扰动试算。第一套 L3 只围绕球面，L1／L2 适度覆盖近尾流；这些试算不构成球体物理验收。
 

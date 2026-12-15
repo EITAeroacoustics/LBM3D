@@ -1,4 +1,4 @@
-"""Check that the D192 sphere mesh resolves each triangle edge within one cell."""
+"""Check that the D96 sphere mesh resolves each triangle edge within one cell."""
 
 import math
 import struct
@@ -16,10 +16,10 @@ from sphere_test_common import (  # noqa: E402
 
 
 class SphereStlResolutionTest(unittest.TestCase):
-    def test_d192_edge_limit(self) -> None:
-        finest_cell_width = 1.0 / 16.0
-        self.assertGreater(sphere_max_edge_length(6.0, 7), finest_cell_width)
-        self.assertLessEqual(sphere_max_edge_length(6.0, 8), finest_cell_width)
+    def test_d96_edge_limit(self) -> None:
+        finest_cell_width = 12.0 / 96
+        self.assertGreater(sphere_max_edge_length(6.0, 6), finest_cell_width)
+        self.assertLessEqual(sphere_max_edge_length(6.0, 7), finest_cell_width)
 
     def test_binary_stl_records_and_stored_edge(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

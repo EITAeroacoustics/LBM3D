@@ -1,0 +1,124 @@
+"""Exercise user_config target selection without launching MPI or a solver."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import io
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from Tests.Core import user_config
+
+
+class UserConfigSelectionTest(unittest.TestCase):
+    def exercise(self, *targets):
+        """Record launches and supply only the declared output of each fixture."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        work = Path(directory.name) / "case"
+        shutil.copytree(user_config.ROOT / "Examples/UniformFlow", work)
+        calls = []
+
+        def launch(binary, name, ranks=1, check=True, error=None):
+            text = (work / name).read_text()
+            calls.append((binary, name, ranks, check, error))
+            if error or check:
+                return ""
+            if binary == "preprocess":
+                self.assertEqual(name, "preprocess.inputs")
+                package = work / "package-v1"
+                package.mkdir()
+                (package / "Header").write_text("LBM3D_CASE_V23\n")
+                (package / "Complete").touch()
+            elif name == "test.inputs":
+                (work / f"centerline-{ranks}.csv").write_text(
+                    "coarse_step,rho,ux,uy,uz\n"
+                    + "".join(f"{step},1,0.02,0,0\n" * 3 for step in range(10, 101, 10))
+                )
+                (work / f"lbm3d-solve-{ranks}.inputs").write_text(
+                    "# completed step=105"
+                )
+                return "completed step=105 stop=max_steps"
+            elif name == "restart.inputs":
+                self.assertIn("restart.path = state_100", text)
+                self.assertTrue((work / "state_100/Complete").exists())
+                (work / "continuation_150").mkdir()
+                (work / "continuation_150/Complete").touch()
+                (work / "centerline-resumed.csv").write_text(
+                    "coarse_step\n"
+                    + "".join(f"{step}\n" * 3 for step in range(110, 151, 10))
+                )
+                return "completed step=150"
+            else:
+                self.assertEqual(name, "resume.inputs")
+                if "checkpoint.prefix = state" in text:
+                    end = text.split("run.max_steps = ")[1].splitlines()[0]
+                    folder = work / f"state_{end}"
+                    (folder / "AA_0").mkdir(parents=True)
+                    (folder / "AA_0/State.h5").touch()
+                    (folder / "Complete").touch()
+                else:
+                    self.assertIn("run.mapping = weighted_sfc", text)
+                    return "LBM_RESTART path=state_1 step=1\ncompleted step=3"
+
+        with patch.object(user_config.subprocess, "run", side_effect=AssertionError):
+            user_config.check_uniform(work, launch, "preprocess", "solve", set(targets))
+        return calls
+
+    def test_continuation_skips_backend_and_preserves_rank_change(self):
+        calls = self.exercise("continuation")
+        self.assertEqual(
+            calls,
+            [
+                ("preprocess", "preprocess.inputs", 2, False, None),
+                ("solve", "resume.inputs", 2, False, None),
+                ("solve", "restart.inputs", 1, True, None),
+                ("solve", "restart.inputs", 1, False, None),
+            ],
+        )
+
+    def test_restart_includes_continuation_once(self):
+        calls = self.exercise("restart")
+        self.assertEqual(self.exercise("restart", "continuation"), calls)
+        self.assertEqual(len(calls), 28)
+        self.assertEqual(sum(bool(call[-1]) for call in calls), 17)
+        self.assertEqual(calls[-1], ("solve", "restart.inputs", 1, False, None))
+
+    def test_probe_group_shares_package_without_losing_ranks(self):
+        calls = self.exercise("probes", "continuation")
+        self.assertEqual(sum(binary == "preprocess" for binary, *_ in calls), 1)
+        ranks = [
+            rank
+            for _, name, rank, check, _ in calls
+            if name == "test.inputs" and not check
+        ]
+        self.assertEqual(ranks, [1, 2, 4])
+        self.assertEqual(calls[-1], ("solve", "restart.inputs", 1, False, None))
+
+    def test_cli_coalesces_duplicates_and_labels_partial_coverage(self):
+        options = ["--only", "fields", "--only", "probe-fault", "--only", "fields"]
+        output = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["test", __file__, __file__, *options]),
+            patch.object(user_config, "check_uniform") as uniform,
+            patch.object(user_config.subprocess, "run", side_effect=AssertionError),
+            redirect_stdout(output),
+        ):
+            user_config.main()
+        uniform.assert_called_once()
+        self.assertEqual(uniform.call_args.args[-1], {"fields", "probe-fault"})
+        self.assertEqual(
+            output.getvalue(), "USER_CONFIG_SELECTED_PASS targets=fields,probe-fault\n"
+        )
+
+    def test_unknown_target_exits_before_launch(self):
+        with (
+            patch.object(sys, "argv", ["test", __file__, __file__, "--only", "typo"]),
+            patch.object(user_config.subprocess, "run", side_effect=AssertionError),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as error,
+        ):
+            user_config.main()
+        self.assertEqual(error.exception.code, 2)

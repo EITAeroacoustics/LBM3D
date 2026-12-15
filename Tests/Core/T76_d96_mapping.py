@@ -17,7 +17,7 @@ from T74_mpi_profile import summarize
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from generate_d96_box_wake import REGIONS  # noqa: E402
+from generate_d96_box_wake import REGIONS, d96_package_layout  # noqa: E402
 from sphere_test_common import RANK_WRAPPER  # noqa: E402
 
 
@@ -179,9 +179,14 @@ def main():
         or (not args.profile_only and args.nu != 0.0048)
     ):
         parser.error("Use positive nu in --profile-only mode. D96 uses 0.0048.")
-    args.output.mkdir()
     solver = args.solver.resolve(strict=True)
     package = args.package.resolve(strict=True)
+    if args.profile_only is None:
+        try:
+            d96_package_layout(package)
+        except (ValueError, OSError) as error:
+            parser.error(f"Expected the T76 D96 box-wake package: {error}")
+    args.output.mkdir()
     report = {
         "binary": hashlib.sha256(solver.read_bytes()).hexdigest(),
         "header": hashlib.sha256((package / "Header").read_bytes()).hexdigest(),

@@ -7,6 +7,7 @@ import array
 from contextlib import suppress
 import hashlib
 import io
+from itertools import accumulate
 import json
 import math
 import os
@@ -109,9 +110,29 @@ def run_stream(
     fifo_env: str,
     *,
     observation: dict | None = None,
+    level_bytes: list[int] | None = None,
 ) -> tuple[int, str, bytes]:
+    """Read a complete FIFO and wait for the launcher.
+
+    With level_bytes, report field and per-level SHA-256 in observation
+    and return empty bytes. Other callers receive the original full field.
+    """
+    if level_bytes is not None:
+        if (
+            observation is None
+            or not level_bytes
+            or any(type(size) is not int or size < 0 for size in level_bytes)
+            or sum(level_bytes) != expected_bytes
+        ):
+            raise ValueError(
+                "Level digests require an observation and exact byte counts"
+            )
+        level_ends = list(accumulate(level_bytes))
+        level_hashes = [hashlib.sha256() for _ in level_bytes]
+        level = 0
     digest = hashlib.sha256() if observation is not None else None
     if observation is not None:
+        observation.pop("level_sha256", None)
         observation.update(
             launcher_pid=None,
             launcher_status=None,
@@ -127,7 +148,7 @@ def run_stream(
         env[fifo_env] = str(fifo)
         with log_path.open("w") as log_file:
             process = None
-            field = io.BytesIO()
+            field = io.BytesIO() if level_bytes is None else None
             received = 0
             # Only rank zero writes. A read-only endpoint exposes its close,
             # so that an extra write cannot hide behind the expected length.
@@ -155,9 +176,17 @@ def run_stream(
                         )
                         if not ready and process.poll() is None:
                             continue
+                    # Stop each read at a level boundary so a FIFO chunk can
+                    # feed both digests directly. Continue past the last level
+                    # to detect excess bytes and delayed launcher failures.
+                    limit = 1024 * 1024
+                    if level_bytes is not None and received < expected_bytes:
+                        while received == level_ends[level]:
+                            level += 1
+                        limit = min(limit, level_ends[level] - received)
                     # Drain queued data even when the launcher exited during poll.
                     try:
-                        block = os.read(read_fd, 1024 * 1024)
+                        block = os.read(read_fd, limit)
                     except BlockingIOError:
                         if process.returncode is not None:
                             raise RuntimeError(
@@ -173,7 +202,10 @@ def run_stream(
                     if digest is not None:
                         digest.update(block)
                     if received <= expected_bytes:
-                        field.write(block)
+                        if field is None:
+                            level_hashes[level].update(block)
+                        else:
+                            field.write(block)
                 if received < expected_bytes:
                     raise RuntimeError(
                         f"Solver exited before stream completed: {log_path}"
@@ -182,6 +214,10 @@ def run_stream(
                     raise RuntimeError(
                         f"Excess stream data ({received} > {expected_bytes}): {log_path}"
                     )
+                if level_bytes is not None:
+                    observation["level_sha256"] = [
+                        item.hexdigest() for item in level_hashes
+                    ]
             except subprocess.TimeoutExpired:
                 if observation is not None:
                     observation["timed_out"] = True
@@ -202,7 +238,11 @@ def run_stream(
                         received_bytes=received,
                         field_sha256=digest.hexdigest(),
                     )
-    return process.returncode, log_path.read_text(errors="replace"), field.getvalue()
+    return (
+        process.returncode,
+        log_path.read_text(errors="replace"),
+        field.getvalue() if field is not None else b"",
+    )
 
 
 def run_plain(
@@ -222,27 +262,43 @@ def run_plain(
     return result.returncode, log_path.read_text(errors="replace")
 
 
-def parse_macros(raw: bytes, widths: tuple[int, ...]) -> list[list[array.array]]:
+def parse_macros(
+    raw: bytes, widths: tuple[int, ...], *, density_only: bool = False
+) -> list[list[array.array]]:
+    """Materialize requested components from the four-component box stream."""
+    data = memoryview(raw)
+    components = 1 if density_only else 4
     offset = 0
     levels: list[list[array.array]] = []
     for width in widths:
-        fields = [array.array("d", [0.0]) * width**3 for _ in range(4)]
+        fields = [array.array("d", [0.0]) * width**3 for _ in range(components)]
         (box_count,) = struct.unpack_from("<i", raw, offset)
         offset += 4
+        if box_count < 0:
+            raise ValueError("Invalid macro box count")
         for _ in range(box_count):
             lo_x, lo_y, lo_z, hi_x, hi_y, hi_z = struct.unpack_from("<6i", raw, offset)
             offset += 24
+            if not (
+                0 <= lo_x <= hi_x < width
+                and 0 <= lo_y <= hi_y < width
+                and 0 <= lo_z <= hi_z < width
+            ):
+                raise ValueError(f"Invalid macro box bounds for width {width}")
             nx = hi_x - lo_x + 1
             ny = hi_y - lo_y + 1
             nz = hi_z - lo_z + 1
             count = nx * ny * nz
             values = array.array("d")
+            # Skipped velocity bytes still belong to the current box.
             bytes_count = 4 * count * 8
-            values.frombytes(raw[offset : offset + bytes_count])
+            if offset + bytes_count > len(raw):
+                raise ValueError("Truncated four-component macro box")
+            values.frombytes(data[offset : offset + components * count * 8])
             if sys.byteorder != "little":
                 values.byteswap()
             offset += bytes_count
-            for component in range(4):
+            for component in range(components):
                 for z in range(lo_z, hi_z + 1):
                     for y in range(lo_y, hi_y + 1):
                         source = component * count + ((z - lo_z) * ny + y - lo_y) * nx

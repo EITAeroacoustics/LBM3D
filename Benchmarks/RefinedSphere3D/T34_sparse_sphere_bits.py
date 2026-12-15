@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -457,7 +456,7 @@ def main() -> None:
                 report["active_run"] = observation
                 save()
                 try:
-                    exit_code, log, field = run_stream(
+                    exit_code, log, _ = run_stream(
                         command,
                         observation["gpu_map"],
                         field_bytes,
@@ -465,6 +464,7 @@ def main() -> None:
                         args.timeout,
                         "LBM_REFINEMENT_FIELD_FIFO",
                         observation=observation,
+                        level_bytes=level_bytes,
                     )
                 finally:
                     if log_path.is_file():
@@ -559,16 +559,7 @@ def main() -> None:
                 elif LEDGER.search(log):
                     raise ValueError(f"Unexpected momentum ledger: {log_path}")
                 field_sha256 = observation["field_sha256"]
-                level_sha256 = []
-                offset = 0
-                for width in level_bytes:
-                    level_sha256.append(
-                        hashlib.sha256(
-                            memoryview(field)[offset : offset + width]
-                        ).hexdigest()
-                    )
-                    offset += width
-                del field
+                level_sha256 = observation["level_sha256"]
                 if reference is None:
                     reference = (field_sha256, level_sha256, fluid_mass, loads)
                 elif (
@@ -592,7 +583,6 @@ def main() -> None:
                     "level_steps": level_steps,
                     "fluid_volume": fluid_volume,
                     "fluid_mass": fluid_mass,
-                    "level_sha256": level_sha256,
                     "last_load": loads[-1] if loads else None,
                 }
                 if ledger_available and not args.no_loads:

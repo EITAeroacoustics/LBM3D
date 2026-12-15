@@ -1,0 +1,544 @@
+"""Plan LBM3D regression coverage from a local diff. Never launch a job."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Keep the historical job IDs so a plan can be reconciled with a status log.
+# A job may include a whole rank/step matrix. Do not split those matrices.
+FAMILIES = {
+    "构建与安装": "consumer checkdeps installed",
+    "输入与布局": "user regions 23 83",
+    "状态与推进": "08 10 11 17 aa",
+    "壁面、体积力与开放面": "13 14 19 21 24",
+    "缓冲与远场响应": (
+        "62 65 sponge_force_exclusion-1 sparse_sponge_contract-1 "
+        "sparse_sponge_contract-2 sparse_sponge_contract-4 "
+        "far_field_response-1 far_field_response-2 far_field_response-4 "
+        "equilibrium_sponge_response-1 equilibrium_sponge_response-2 "
+        "equilibrium_sponge_response-4"
+    ),
+    "通信与内存": "18 74write 74run 74 81",
+    "固定加密与层间传递": "vol diag shear density 27 thin structure 28 29 30 bits long 31",
+    "几何、分片与案例包": "15 58 69 70 70guard",
+    "曲面输运与小球": (
+        "routes1 routes2 routes3 routes4 33 34 71 73 "
+        "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
+    ),
+    "D96 规模复核": "72cpu 72solve 72",
+    "探针与科学场": "22 67 78write 78 79 80 82",
+    "断点与故障注入": "75 fault",
+    "湍流与壁面模型": (
+        "spalding smaginput smagsamples channel wall73 wall71 wallguard-package "
+        "wallsampling-package wallsampling wallgroup walluniform wallrestart"
+    ),
+}
+JOBS = [job for group in FAMILIES.values() for job in group.split()]
+EXTRA = {
+    "T16": "强弱扩展，128 效率仅参考，256 和 512 用于验收",
+    "T76": "D96 实际分区、负载和通信",
+    "T77": "跨分区断点 I/O、驱动与故障传播",
+    "pv": "用 ParaView 实读本次所选的科学场或表面输出",
+    "install": "从解包目录复跑受影响的模板和验证入口",
+    "trace": "退出链取证及完整场后非零退出负例，不纳入计时",
+    "build": "核对构建选项、实际受影响的目标及其运行路径",
+    "probe-fault": "写入中的替换、截断和发布冲突，核查断点与最终文件",
+}
+# Prerequisites assume a fresh run without reusable fixtures.
+NEEDS = {
+    "checkdeps": "consumer",
+    "29": "28",
+    "30": "29",
+    "bits": "29",
+    "long": "29",
+    "34": "33",
+    "72solve": "72cpu",
+    "72": "72solve",
+    "74run": "74write",
+    "74": "74run",
+    "78": "78write",
+    "80": "78write",
+    "fault": "78write",
+    "T77": "78write",
+}
+
+# A suffix narrows a job to the script's repeatable --only targets. A bare
+# job requests all targets and takes precedence over any narrower request.
+PROBE = "17@probes 22 82@restart user@probes,probe-fault,continuation probe-fault"
+FIELDS = "78 79 80"
+RESTART = "75 82@paths,restart fault T77"
+TEMPLATES = {
+    "ChannelWMLES",
+    "FixedSTL",
+    "NonconvexSTL",
+    "RefinedTGV",
+    "RefinedSphere3D",
+    "SquareDuct",
+    "TGV3D",
+}
+REFINEMENT = "vol 27 thin 28 29 30 bits long 31"
+ROUTES = "routes1 routes2 routes3 routes4"
+SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
+REFLECTION = f"{ROUTES} 33 34 71 73 wall71 61-sparse-sponge"
+WALL = "70guard wall73 wall71 wallguard-package wallsampling-package wallsampling wallgroup walluniform wallrestart"
+FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
+SPONGE = f"24 61-sparse-sponge 61-mixed-sponge {FAMILIES['缓冲与远场响应']}"
+CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
+
+# Match exact module and stem. Unknown source files must remain visible.
+SOURCE = {
+    "Application": {
+        "ProbeSeries": PROBE,
+        "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
+        "StagedTextFile": f"{PROBE} 14 17@plane user@fields {FIELDS}",
+        "SamplePlane": "14 17@plane user@fields 78",
+        "ScientificFile ScientificOutput NativePlane OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
+        "SurfelSurfaceDensity": "67 78 80",
+        "Checkpoint": RESTART + " user@restart wallrestart",
+        "CaseMapping": "15 27 33 34 74 T76 81 T16",
+        "PackageInitialState": "08 15 27 33 34 83",
+        "SurfelRunAdapter": f"{REFLECTION} 67 78 82@restart wallrestart",
+        "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed",
+        "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75",
+        "StateMetrics StateSummary": "08 11 17@state 27",
+        "SolverInput": "user 10 17 82 83 smaginput channel wallrestart installed",
+        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed",
+    },
+    "Solver": {
+        "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control",
+        "Driver": "08 10 17@state 22 75@single 82@control",
+        "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76",
+        "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "17@state 27 structure 31 34 78 82@probes",
+        "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34",
+        "SolverParameters": CORE + " 10 smaginput",
+    },
+    "Input": {
+        "InputSession UserInput": "user regions 23 81 82 83 smaginput installed",
+        "ResourceLog": "81 74 T76",
+    },
+    "LBM3D": {
+        "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
+        "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments LBM3D": CORE,
+        "InitialStateWriter InitializeState CaseDefinition": "08 11 15 17 27",
+        "GridLayout": "15 18 27 33 34 74 T76 81 T16",
+        "PhysicalPopulationValidation PhysicalPopulations": "08 11 14 17 22 27 34 78 82",
+        "Forcing": "08 14 sponge_force_exclusion-1 24",
+        "ReflectingBoundary OddBoundaryLinks SpecularSource": "13 14 19@reflection 21 23@reflection 24 61-side-symmetry user@boundary,walls T16",
+        "OpenBoundary": f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}",
+        "EquilibriumSponge SpongeForceMask": SPONGE,
+        "Smagorinsky": "08 14 smaginput smagsamples channel wall71 wallrestart",
+        "ChannelWall Spalding": "13 14 spalding channel wall71 wallrestart",
+        "PopulationStepCorrection": f"08 10 31 {REFLECTION}",
+        "PopulationReserve": "08 81",
+        "MpiProfile": "74 T76",
+    },
+    "Refinement": {
+        "CoarseFineBoundary CoarseFineBoundaryPlan CoarseFineStateAccess VolumetricTransfer FineInterfaceExchange": f"{REFINEMENT} diag shear density 34 74 T76",
+    },
+    "IBM": {
+        "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
+        "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"{REFLECTION} 74 T76",
+        "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
+        "CurvedWallSampler WallExchange WallFeedback WallGather WallGroupPlan WallIncidentPlan WallResponsePlan WallReturnGuard WallSpinGuard WallStepView": WALL,
+        "SurfelGpuSampler": "34 67 71 78 80",
+    },
+    "CaseIO": {
+        "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
+        "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
+        "EbBlockCodec EbPackage EbPackageWriter SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 70guard 71 83@manifest",
+        "BlockArchive Hdf5Archive MemoryInputBuffer": "15 33 34 70 83",
+        "Hdf5StateFile StateFile": f"15 33 34 83 {RESTART} {FIELDS}",
+    },
+    "Case": {
+        "CaseData": "15 19 23 24 27 33 34 83 user@boundary",
+        "EbWallGuard": WALL,
+        "EbTransportData ReflectedTransportData SurfelData": f"58 69 70 67 {REFLECTION}",
+    },
+    "Preprocess": {
+        "PreprocessGrid SolidCoarsening TaggedGrid": "regions 15 27 31 33 34 58 70 T76",
+        "EbAudit EbGeometry EbSurface EbTransport PopulationGradientPlan SurfelTypes": "33 34 58 67 69 70 71 73 72",
+        "DistributedRecords DistributedSurfaceIntersection DistributedSurfaceValidation ParallelGeometry StlSurface SurfaceIntersection": "33 34 58 70 71 72",
+        "EbWallGroups EbWallGuardBuilder EbWallResponse EbWallSampling": WALL,
+        "InitialMacroWriter PreprocessCase UniformCase preprocess": "user regions 08 15 23 27 33 34 83 installed",
+    },
+    "Model": {
+        "BodyForce": "08 14 sponge_force_exclusion-1",
+        "BoundaryConditions BoundaryGridValidation": f"13 19 21 23 24 83@input,inlet user@boundary {SPHERE} {FAR_FIELD}",
+        "D3Q19 NumericalModel": f"{CORE} {REFINEMENT} {REFLECTION} 69 70",
+        "FixedLevelGeometry RefinedLevelInput RefinementBoxLimits": f"regions {REFINEMENT} 33 34 83",
+        "SpongeData SpongeLayout": SPONGE,
+    },
+}
+
+
+# Explicit aliases for scripts with several modes or a shared fixture.
+SCRIPTS = {
+    "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71",
+    "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits",
+    "Benchmarks/Refinement/T29_four_level_resolution.py": "29 bits",
+    "Benchmarks/Refinement/T30_four_level_physics.py": "30 bits long",
+    "Benchmarks/Refinement/chen_density.py": "density",
+    "Benchmarks/Refinement/chen_stress.py": "shear",
+    "Benchmarks/Refinement/CF01_05_interface.py": "diag",
+    "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py": "34 61-sparse-sponge",
+    "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 71 73 75@refined",
+    "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
+    "Benchmarks/RefinedSphere3D/block_archive.py": "33 34 58 70 72 75 T77 installed",
+    "Benchmarks/RefinedSphere3D/generate_d96_box_wake.py": "72 T76",
+    "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
+    "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71",
+    "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
+    "Benchmarks/TGV3D/PreprocessCase.cpp": "08 15 27",
+    "Benchmarks/TGV3D/T11_mpi_bitwise.py": "11 15 19 23 24 62",
+    "Benchmarks/SquareDuct/PreprocessCase.cpp": "14 74 T16",
+    "Benchmarks/Sphere3D/PreprocessCase.cpp": "24 33 34 70 83",
+    "Tests/Core/aa_double_buffer_contract.cpp": "aa",
+    "Tests/Core/StateStream.cpp": "11 27 31 34",
+    "Tests/Core/ArchiveDigest.H": "72 install",
+    "Tests/Core/checkpoint_rss.cpp": "T77",
+    "Tests/Core/installed_cases.py": "installed",
+    "Tests/Core/T19_mixed_boundary_package.py": "19 23",
+    "Tests/Core/installed_delivery.sh": "installed install",
+    "Tests/Core/verify_state_contract.py": "install",
+    "Tests/Core/user_config.py": "user",
+    "Tests/Core/trace_mpi_exit.py": "61-sparse-sponge trace",
+    "Tests/Core/mpi_exit_trace.cpp": "61-sparse-sponge trace",
+    "Tests/Core/MpiProfile.cpp": "74 T76",
+    "Tests/Core/T74_mpi_profile.py": "74 T76 T77",
+    "Tests/Core/T77_checkpoint_io.py": "T77 installed@RefinedTGV",
+    "Tests/IBM/T67_surfel_vertex_density.py": "67 73",
+    "Tests/Core/read_xdmf_paraview.py": "78",
+    "Tests/Core/read_volume_paraview.py": "79",
+    "Tests/Core/read_series_paraview.py": "80",
+    "Tests/Core/halo_exchange_contract.cpp": "18",
+    "Tests/Core/lifecycle_contract.cpp": "10",
+    "Tests/Core/final_state_contract.cpp": "17",
+    "Tests/Core/wall_boundary_contract.cpp": "13",
+    "Tests/Core/symmetry_mirror_contract.cpp": "21",
+    "Tests/Core/refinement_sparse_gap_contract.cpp": "31",
+    "Tests/Core/refinement_level_contract.cpp": "27",
+    "Tests/Core/refinement_hierarchy_contract.cpp": "28 thin",
+    "Tests/Core/refinement_package_contract.cpp": "33 34",
+    "Tests/Core/volumetric_transfer_contract.cpp": "vol",
+    "Tests/Core/interface_diagnostics.cpp": "diag",
+    "Tests/Core/interface_stress.cpp": "shear",
+    "Tests/Core/spalding_contract.cpp": "spalding",
+    "Tests/Core/far_field_response.cpp": FAR_FIELD,
+    "Tests/Core/sponge_force_exclusion.cpp": "sponge_force_exclusion-1",
+    "Tests/Core/sparse_sponge_contract.cpp": "sparse_sponge_contract-1 sparse_sponge_contract-2 sparse_sponge_contract-4",
+    "Tests/Core/equilibrium_sponge_response.cpp": "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4",
+    "Tests/Core/smagorinsky_inputs.py": "smaginput",
+    "Tests/Core/smagorinsky_samples.py": "smagsamples",
+    "Tests/Core/channel_wmles.py": "channel",
+    "Tests/Preprocess/T70_eb_package.py": "70 70guard",
+    "Tests/Preprocess/T71_eb_gpu.py": "71 wall71",
+    "Tests/Preprocess/T73_eb_reversal.py": "73 wall73",
+    "Tests/Preprocess/refinement_regions.py": "regions",
+    "Tests/Preprocess/eb_rank_profile.cpp": "72",
+    "Tests/Preprocess/eb_package.cpp": "70 70guard 72",
+    "Tests/Preprocess/eb_transport.cpp": "69",
+    "Tests/Preprocess/wall_feedback_restart.py": "wallrestart",
+    "Tests/Preprocess/wall_guard_gpu.py": "wallgroup walluniform",
+    "Tests/Preprocess/wall_guard_package.py": "wallguard-package wallsampling-package",
+    "Tests/Preprocess/wall_sampling.py": "wallsampling",
+    "Tests/IBM/reflected_target_routes.cpp": ROUTES,
+    "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge",
+    "Tests/IBM/reflected_transport_distributed.cpp": "33",
+    "Tools/package_runtime.sh": "installed install",
+    "Tools/amrex_layout.cpp": "regions",
+    "CMakeLists.txt": "build consumer checkdeps installed install 08",
+}
+LOCAL = {
+    ".clang-format",
+    ".editorconfig",
+    ".gitattributes",
+    ".gitignore",
+    ".github/workflows/style.yml",
+    ".pre-commit-config.yaml",
+    "ruff.toml",
+    "Tools/check_module_boundaries.py",
+    "Tools/check_style.py",
+    "Tools/plan_regression.py",
+    "Tools/review_case_versions.py",
+    "Tools/style-requirements.txt",
+}
+
+
+def example_jobs(template: str, name: str) -> str | None:
+    """Include scripts that read shipped inputs directly or build shared fixtures."""
+    if template == "UniformFlow":
+        if name == "restart.inputs":
+            return "install user@continuation"
+        if name == "preprocess.inputs":
+            return "install user@input,boundary,control,probes,probe-fault,fields,restart 81 83@single"
+        return "install user@input,control,probes,probe-fault,fields,restart"
+    if template == "WallComparison":
+        return "install user@walls"
+    if template == "SquareDuctScaling":
+        return "install 74" if name == "preprocess.inputs" else "install"
+    if template not in TEMPLATES:
+        return None
+
+    jobs = f"installed@{template} install"
+    geometry = name in {"preprocess.inputs", "body.stl"}
+    if template == "ChannelWMLES":
+        jobs += " channel"
+    if template in {"TGV3D", "RefinedSphere3D"}:
+        jobs += " smaginput"
+    if template == "RefinedTGV" and geometry:
+        jobs += " regions 81"
+    if template == "RefinedSphere3D" and geometry:
+        jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77"
+    if template in {"FixedSTL", "NonconvexSTL"} and (geometry or name == "layout.txt"):
+        jobs += " wallguard-package wallsampling-package wallgroup walluniform"
+        jobs += " 82" if template == "FixedSTL" else " wallrestart"
+        if template == "NonconvexSTL" and geometry:
+            jobs += " regions"
+    return jobs
+
+
+def affected(path: str) -> str | None:
+    """An empty selection means local checks. None means manual review."""
+    file = PurePosixPath(path)
+    if path in LOCAL or file.suffix in {".md", ".rst"}:
+        return ""
+    if path in SCRIPTS:
+        return SCRIPTS[path]
+    if (
+        path.startswith("Source/")
+        and len(file.parts) == 3
+        and file.suffix in {".cpp", ".H"}
+    ):
+        for names, jobs in SOURCE.get(file.parts[1], {}).items():
+            if file.stem in names.split():
+                return jobs
+    if path.startswith(("Benchmarks/", "Tests/")):
+        if file.match("test_*.py") or file.match("T*_unit.py"):
+            return ""
+        match = re.fullmatch(r"T(\d\d)_.+\.py", file.name)
+        if match:
+            number = match[1]
+            if number in JOBS:
+                return number
+            if "T" + number in EXTRA:
+                return "T" + number
+    if path.startswith(("cmake/", "Tests/PackageConsumer/")):
+        return "build consumer checkdeps installed"
+    if path.startswith("Tools/verification/"):
+        return "install installed"
+    if path.startswith("Examples/") and len(file.parts) == 3:
+        return example_jobs(file.parts[1], file.name)
+    return None
+
+
+def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> dict:
+    reasons: dict[str, list[str]] = {}
+    targets: dict[str, set[str]] = {}
+    local, unknown = [], []
+
+    def add(request: str, reason: str) -> None:
+        job, _, subset = request.partition("@")
+        if job not in JOBS and job not in EXTRA:
+            raise ValueError(f"未登记的测试 {job}")
+        if not subset:
+            targets.pop(job, None)
+        elif job not in reasons or job in targets:
+            targets.setdefault(job, set()).update(subset.split(","))
+        if job not in reasons:
+            for prerequisite in NEEDS.get(job, "").split():
+                add(prerequisite, f"{job} 的前置任务")
+            reasons[job] = []
+        if reason not in reasons[job]:
+            reasons[job].append(reason)
+
+    if full:
+        for job in JOBS + ["T16", "T76", "T77", "install", "build", "probe-fault"]:
+            add(job, "完整清单")
+    for path in sorted(set(paths)):
+        selected = affected(path)
+        if selected is None:
+            unknown.append(path)
+        elif not selected:
+            local.append(path)
+        else:
+            for job in selected.split():
+                add(job, path)
+    covered = {}
+    if "structure" in reasons and "28" in reasons:
+        covered["structure"] = "28"
+        for cause in reasons.pop("structure"):
+            add("28", f"含结构检查，{cause}")
+    for job in ("67", "78", "79", "80"):
+        if job in reasons:
+            add("pv", f"{job} 的输出实读")
+    excluded = []
+    if core_only:
+        # Keep module-specific tests visible without scheduling them on the core branch.
+        for job in FAMILIES["湍流与壁面模型"].split() + ["70guard"]:
+            if job in reasons:
+                excluded.append(job)
+                del reasons[job]
+        if "install" in reasons and all(
+            path.startswith("Examples/ChannelWMLES/") for path in reasons["install"]
+        ):
+            excluded.append("install")
+            del reasons["install"]
+        if "installed" in reasons:
+            templates = targets.get("installed", TEMPLATES)
+            if "ChannelWMLES" in templates:
+                excluded.append("installed@ChannelWMLES")
+                targets["installed"] = templates - {"ChannelWMLES"}
+                if not targets["installed"]:
+                    del reasons["installed"]
+                    del targets["installed"]
+    arguments = {
+        job: [arg for target in sorted(names) for arg in ("--only", target)]
+        for job, names in targets.items()
+    }
+    if core_only and "75" in reasons:
+        arguments.setdefault("75", []).append("--core-only")
+        excluded.append("75@smagorinsky")
+    if core_only and "install" in reasons:
+        arguments["install"] = ["--core-only"]
+        excluded.append("install@ChannelWMLES")
+    return {
+        "mode": "inventory" if full else "affected",
+        "core_only": core_only,
+        "excluded": excluded,
+        "sphere_max_d": 96,
+        "local_only": local,
+        "unmapped": unknown,
+        "covered": covered,
+        "arguments": arguments,
+        "jobs": {job: why for job, why in reasons.items() if job in JOBS},
+        "additional": {job: why for job, why in reasons.items() if job in EXTRA},
+    }
+
+
+def git(root: Path, *args: str) -> list[str]:
+    result = subprocess.run(
+        ["git", *args], cwd=root, stdout=subprocess.PIPE, check=True
+    ).stdout
+    return [os.fsdecode(value) for value in result.split(b"\0") if value]
+
+
+def changed_paths(root: Path, base: str) -> list[str]:
+    revision = git(
+        root, "rev-parse", "--verify", "--end-of-options", base + "^{commit}"
+    )[0].strip()
+    # Include both sides of renames and files changed after staging.
+    paths = git(root, "diff", "--no-renames", "--name-only", "-z", revision, "--")
+    return paths + git(root, "ls-files", "-z", "--others", "--exclude-standard")
+
+
+def relative_path(value: str) -> str:
+    path = PurePosixPath(value)
+    if not path.parts or path.is_absolute() or ".." in path.parts:
+        raise ValueError(f"需要仓库相对路径 {value!r}")
+    return str(path)
+
+
+def manifest_changes(root: Path, manifest: Path) -> list[str]:
+    root = root.resolve()
+    previous = {}
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"([0-9a-fA-F]{64})  (.+)", line)
+        if not match:
+            raise ValueError(f"无效 SHA-256 清单行 {line!r}")
+        path = relative_path(match[2])
+        if path in previous:
+            raise ValueError(f"清单路径重复 {path}")
+        previous[path] = match[1].lower()
+    if not previous:
+        raise ValueError("SHA-256 清单为空")
+
+    changed = []
+    for name in set(
+        git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    ):
+        file = root / name
+        digest = previous.pop(name, None)
+        if digest is None and not file.exists() and not file.is_symlink():
+            continue
+        if digest is None or file.resolve() != file or not file.is_file():
+            changed.append(name)
+            continue
+        sha = hashlib.sha256()
+        with file.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                sha.update(block)
+        if sha.hexdigest() != digest:
+            changed.append(name)
+    return sorted(set(changed).union(previous))
+
+
+def show(result: dict, explain: bool) -> None:
+    jobs = result["jobs"]
+    print(f"仅列计划，未执行。球体上限 D96。选中 {len(jobs)}/{len(JOBS)} 个调度任务。")
+    if result["core_only"]:
+        print("核心专项仅用静态网格、laminar 和 resolved，安装验证同样限制范围。")
+        if result["excluded"]:
+            print("  模块专项另验  " + " ".join(result["excluded"]))
+    for family, members in FAMILIES.items():
+        selected = [name for name in members.split() if name in jobs]
+        if selected:
+            print(f"  {family}  {' '.join(selected)}")
+    for name in result["additional"]:
+        print(f"  {name}  {EXTRA[name]}")
+    for name, args in result["arguments"].items():
+        print(f"  {name}  {' '.join(args)}")
+    for name, provider in result["covered"].items():
+        print(f"  {name}  由 {provider} 同一矩阵覆盖，不重复启动")
+    if explain:
+        for name, causes in (jobs | result["additional"]).items():
+            print(f"  {name} ← {', '.join(causes)}")
+        for path in result["local_only"]:
+            print(f"  本地检查  {path}")
+    for path in result["unmapped"]:
+        print(f"  需人工核对影响  {path}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="按变更列出 LBM3D 回归范围，不执行测试。"
+    )
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--base", default="HEAD", help="比较提交与当前工作树，默认 HEAD")
+    scope.add_argument("--manifest", type=Path, help="与上次候选的 SHA-256 清单比较")
+    scope.add_argument("--paths", nargs="+", help="模拟指定的仓库相对路径")
+    scope.add_argument("--full", action="store_true", help="列出完整定版清单")
+    parser.add_argument(
+        "--core-only", action="store_true", help="静态网格、层流和无壁面函数的核心专项"
+    )
+    parser.add_argument("--json", action="store_true", help="输出包含触发原因的 JSON")
+    parser.add_argument("--explain", action="store_true", help="列出触发文件和依赖")
+    args = parser.parse_args()
+    try:
+        if args.paths:
+            paths = [relative_path(name) for name in args.paths]
+        elif args.manifest:
+            paths = manifest_changes(ROOT, args.manifest)
+        elif args.full:
+            paths = []
+        else:
+            paths = changed_paths(ROOT, args.base)
+        result = plan(paths, args.full, core_only=args.core_only)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        show(result, args.explain)
+    return 2 if result["unmapped"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

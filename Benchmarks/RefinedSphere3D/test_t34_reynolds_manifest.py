@@ -62,7 +62,7 @@ class SphereManifestReynoldsTest(unittest.TestCase):
             text = """geometry.prob_lo = 0 0 0
 geometry.prob_hi = 384 192 192
 geometry.is_periodic = 0 1 1
-amr.n_cell = 192 96 96
+amr.n_cell = 96 48 48
 amr.max_grid_size = 32
 amr.blocking_factor = 2
 refinement.n_levels = 6
@@ -73,8 +73,8 @@ sphere.radius = 6
 sphere.ux = 0.1
 sphere.subdivisions = 5
 sphere.inlet_outlet = 1
-sponge.x_min.thickness_cells = 12
-sponge.x_max.thickness_cells = 12
+sponge.x_min.thickness_cells = 6
+sponge.x_max.thickness_cells = 6
 sphere.wake_perturbation_amplitude = 0
 case.kind = sphere_static
 """
@@ -86,17 +86,17 @@ case.kind = sphere_static
                 "layout_sha256": sha256_file(layout),
                 "prob_lo": [0, 0, 0],
                 "prob_hi": [384, 192, 192],
-                "base_cells": [192, 96, 96],
+                "base_cells": [96, 48, 48],
                 "sphere_center": [96, 96, 96],
                 "sphere_diameter": 12,
                 "speed": 0.1,
                 "sphere_subdivisions": 5,
-                "x_min_sponge_thickness_cells": 12,
-                "x_max_sponge_thickness_cells": 12,
+                "x_min_sponge_thickness_cells": 6,
+                "x_max_sponge_thickness_cells": 6,
                 "periodic": [0, 1, 1],
                 "level_count": 6,
                 "wake_perturbation_amplitude": 0,
-                "coarse_width": 2,
+                "coarse_width": 4,
             }
             for reynolds in (100, 250, 300):
                 with self.subTest(reynolds=reynolds):

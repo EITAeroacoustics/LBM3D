@@ -25,6 +25,7 @@ from T27_fixed_refinement import (
 )
 
 
+COARSE_CELLS = 16
 REGIONS = {
     "center": ((4, 11), (12, 19), (28, 35)),
     "near_parent": ((2, 9), (6, 13), (14, 21)),
@@ -158,6 +159,57 @@ def hierarchy_macro_bytes() -> int:
     return 4 * (4 + 24 * 8 + 4096 * 4 * 8)
 
 
+class FieldReference:
+    """Reuse a reference digest only after an exact byte match at one sample time."""
+
+    def __init__(self):
+        self.reference = None
+
+    def compare(self, field: bytes) -> tuple[bool, str]:
+        if self.reference is None:
+            self.reference = field
+            self.digest = hashlib.sha256(field).hexdigest()
+        if field == self.reference:
+            return True, self.digest
+        return False, hashlib.sha256(field).hexdigest()
+
+
+def comparison_zones(width: int, regions: tuple, band: int):
+    """Tabulate active levels and interface bands for nested reference cubes.
+
+    Each axis has only a few distinct memberships. The cube is the intersection
+    of the three axes, and the interface is its expanded box minus its core.
+    This keeps the z, y, x traversal and accumulation order unchanged.
+    """
+    states = {}
+    axis = []
+    for coordinate in range(width):
+        active = 0
+        expanded = set()
+        interior = set()
+        for level, (lower, upper) in enumerate(regions, 1):
+            factor = 8 >> (level - 1)
+            depth = min(
+                coordinate - lower * factor, (upper + 1) * factor - 1 - coordinate
+            )
+            if depth >= 0:
+                active = level
+            if depth >= -band:
+                expanded.add(level)
+            if depth >= band:
+                interior.add(level)
+        state = (active, frozenset(expanded), frozenset(interior))
+        axis.append(states.setdefault(state, len(states)))
+
+    def combine(x, y, z):
+        core = x[2] & y[2] & z[2]
+        interfaces = (x[1] & y[1] & z[1]) - core
+        return min(x[0], y[0], z[0]), tuple(sorted(interfaces)), core
+
+    table = [[[combine(x, y, z) for x in states] for y in states] for z in states]
+    return axis, table
+
+
 def compare_hierarchy(
     levels: list[list],
     baseline: list,
@@ -179,45 +231,45 @@ def compare_hierarchy(
         }
         for name in ("global", "interface", "child_interior")
     }
-    if interface_level is not None:
-        lower, upper = regions[interface_level - 1]
-        parent_factor = 8 >> (interface_level - 1)
-        fine_lo = lower * parent_factor
-        fine_hi = (upper + 1) * parent_factor - 1
-    for z in range(128):
-        for y in range(128):
-            for x in range(128):
-                point = (x, y, z)
-                active_level = 0
-                for level, (lower, upper) in enumerate(regions, start=1):
-                    factor = 8 >> (level - 1)
-                    if all(lower * factor <= v < (upper + 1) * factor for v in point):
-                        active_level = level
-                    else:
-                        break
+    fine_width = COARSE_CELLS * 8
+    # The comparison band spans two physical units in the 64-unit domain.
+    axis, table = comparison_zones(fine_width, regions, fine_width // 32)
+    interface_errors = [[0, 0.0, 0.0] for _ in regions]
+    for z in range(fine_width):
+        for y in range(fine_width):
+            row = table[axis[z]][axis[y]]
+            for x in range(fine_width):
+                active_level, interfaces, interior = row[axis[x]]
                 factor = 8 >> active_level
-                width = 16 << active_level
+                width = COARSE_CELLS << active_level
                 actual_index = (z // factor * width + y // factor) * width + x // factor
-                baseline_index = (z // 8 * 16 + y // 8) * 16 + x // 8
-                reference_index = (z * 128 + y) * 128 + x
-                selected = ["global"]
-                if interface_level is not None:
-                    inside = all(fine_lo <= v <= fine_hi for v in point)
-                    if inside:
-                        depth = min(min(v - fine_lo, fine_hi - v) for v in point)
-                        selected.append("interface" if depth < 4 else "child_interior")
-                    else:
-                        distance = max(max(fine_lo - v, v - fine_hi, 0) for v in point)
-                        if distance <= 4:
-                            selected.append("interface")
+                baseline_index = (
+                    z // 8 * COARSE_CELLS + y // 8
+                ) * COARSE_CELLS + x // 8
+                reference_index = (z * fine_width + y) * fine_width + x
+                actual_rho = levels[active_level][0][actual_index]
+                baseline_rho = baseline[0][baseline_index]
+                reference_rho = reference[0][reference_index]
+                refined_error2 = (actual_rho - reference_rho) ** 2
+                baseline_error2 = (baseline_rho - reference_rho) ** 2
+                selected = ("global",)
+                if interface_level is None:
+                    # TGV needs only density in the three bands. Reuse the
+                    # same samples and squared errors as the global reduction.
+                    for level in interfaces:
+                        error = interface_errors[level - 1]
+                        error[0] += 1
+                        error[1] += refined_error2
+                        error[2] += baseline_error2
+                elif interface_level in interfaces:
+                    selected = ("global", "interface")
+                elif interface_level in interior:
+                    selected = ("global", "child_interior")
                 for name in selected:
                     values = zones[name]
                     values["count"] += 1
-                    actual_rho = levels[active_level][0][actual_index]
-                    baseline_rho = baseline[0][baseline_index]
-                    reference_rho = reference[0][reference_index]
-                    values["refined_rho2"] += (actual_rho - reference_rho) ** 2
-                    values["baseline_rho2"] += (baseline_rho - reference_rho) ** 2
+                    values["refined_rho2"] += refined_error2
+                    values["baseline_rho2"] += baseline_error2
                     actual_speed2 = 0.0
                     baseline_speed2 = 0.0
                     reference_speed2 = 0.0
@@ -269,69 +321,17 @@ def compare_hierarchy(
             )
             / values["reference_kinetic"],
         }
+    if interface_level is None:
+        for level, (count, refined, coarse) in enumerate(interface_errors, 1):
+            rho = (refined / count) ** 0.5
+            rho_base = (coarse / count) ** 0.5
+            result[f"interface{level}"] = {
+                "cells": count,
+                "density_rms": rho,
+                "baseline_density_rms": rho_base,
+                "density_ratio_to_coarse": rho / rho_base,
+            }
     return result
-
-
-def compare_interface_density(
-    levels: list[list],
-    baseline: list,
-    reference: list,
-    regions: tuple,
-    interface_level: int,
-) -> dict[str, float]:
-    lower, upper = regions[interface_level - 1]
-    parent_factor = 8 >> (interface_level - 1)
-    fine_lo = lower * parent_factor
-    fine_hi = (upper + 1) * parent_factor - 1
-    count = 0
-    refined_squared = 0.0
-    baseline_squared = 0.0
-    for z in range(max(0, fine_lo - 4), min(128, fine_hi + 5)):
-        for y in range(max(0, fine_lo - 4), min(128, fine_hi + 5)):
-            for x in range(max(0, fine_lo - 4), min(128, fine_hi + 5)):
-                point = (x, y, z)
-                inside = all(fine_lo <= value <= fine_hi for value in point)
-                if inside:
-                    depth = min(
-                        min(value - fine_lo, fine_hi - value) for value in point
-                    )
-                    if depth >= 4:
-                        continue
-                else:
-                    distance = max(
-                        max(fine_lo - value, value - fine_hi, 0) for value in point
-                    )
-                    if distance > 4:
-                        continue
-                active_level = 0
-                for level, (region_lo, region_hi) in enumerate(regions, start=1):
-                    factor = 8 >> (level - 1)
-                    if all(
-                        region_lo * factor <= value < (region_hi + 1) * factor
-                        for value in point
-                    ):
-                        active_level = level
-                    else:
-                        break
-                factor = 8 >> active_level
-                width = 16 << active_level
-                actual_index = (z // factor * width + y // factor) * width + x // factor
-                baseline_index = (z // 8 * 16 + y // 8) * 16 + x // 8
-                reference_index = (z * 128 + y) * 128 + x
-                reference_rho = reference[0][reference_index]
-                refined_squared += (
-                    levels[active_level][0][actual_index] - reference_rho
-                ) ** 2
-                baseline_squared += (baseline[0][baseline_index] - reference_rho) ** 2
-                count += 1
-    refined_rms = (refined_squared / count) ** 0.5
-    baseline_rms = (baseline_squared / count) ** 0.5
-    return {
-        "cells": count,
-        "density_rms": refined_rms,
-        "baseline_density_rms": baseline_rms,
-        "density_ratio_to_coarse": refined_rms / baseline_rms,
-    }
 
 
 def main() -> None:
@@ -529,7 +529,7 @@ def main() -> None:
                 }
                 report["thin_patch"]["cases"] = {}
                 for steps in (0, 1, 2, 10):
-                    reference: bytes | None = None
+                    reference = FieldReference()
                     for ranks in (1, 2, 4):
                         label = f"step{steps}:rank{ranks}"
                         log_path = args.run_root / f"thin-{label.replace(':', '-')}.log"
@@ -545,8 +545,7 @@ def main() -> None:
                         )
                         marker = THIN_FIELD.search(log)
                         checks = CHECK.findall(log)
-                        if reference is None:
-                            reference = raw
+                        same_field, digest = reference.compare(raw)
                         passed = (
                             code == 0
                             and marker is not None
@@ -556,12 +555,12 @@ def main() -> None:
                             and int(checks[0][1]) == steps
                             and float(checks[0][8]) < 1e-8
                             and float(checks[0][9]) < 1e-8
-                            and raw == reference
+                            and same_field
                             and "HIERARCHY_LEVEL_PASS" in log
                         )
                         report["thin_patch"]["cases"][label] = {
                             "passed": passed,
-                            "field_sha256": hashlib.sha256(raw).hexdigest(),
+                            "field_sha256": digest,
                             "bytes": len(raw),
                             "max_mass_drift": float(checks[0][8]) if checks else None,
                             "max_momentum_drift": float(checks[0][9])
@@ -727,7 +726,7 @@ def main() -> None:
             for name in ("uniform", "near_parent", "tgv"):
                 steps_to_check = (0, 1, 2, 10, 100) if name == "tgv" else (0, 1, 2, 10)
                 for steps in steps_to_check:
-                    reference: bytes | None = None
+                    reference = FieldReference()
                     for ranks in (1, 2, 4):
                         key = f"{name}:step{steps}:rank{ranks}"
                         command = contract_command(
@@ -744,23 +743,22 @@ def main() -> None:
                         )
                         marker = FIELD.findall(log)
                         metrics = CHECK.findall(log)
-                        if reference is None:
-                            reference = field
-                            if metrics:
-                                contract_rank1[name, steps] = metrics[0]
+                        same_field, digest = reference.compare(field)
+                        if ranks == 1 and metrics:
+                            contract_rank1[name, steps] = metrics[0]
                         passed = (
                             code == 0
                             and marker == [str(expected_field_bytes)]
                             and len(metrics) == 1
                             and int(metrics[0][0]) == ranks
                             and int(metrics[0][1]) == steps
-                            and field == reference
+                            and same_field
                             and "HIERARCHY_LEVEL_PASS" in log
                             and "finalized" in log
                         )
                         report["cases"][key] = {
                             "passed": passed,
-                            "field_sha256": hashlib.sha256(field).hexdigest(),
+                            "field_sha256": digest,
                             "mass_drift": float(metrics[0][8]) if metrics else None,
                             "momentum_drift": float(metrics[0][9]) if metrics else None,
                             "log": str(log_path),
@@ -863,59 +861,29 @@ def main() -> None:
                 preprocess_case(coarse_inputs)
                 baseline_inputs[kind] = coarse_inputs
 
-            tgv_levels = stream_hierarchy_macros(packages["tgv"], 10, "tgv")
-            tgv_reference = stream_single_macros(
-                reference_inputs["tgv"], 128, 80, "tgv-reference"
-            )
-            tgv_baseline = stream_single_macros(
-                baseline_inputs["tgv"], 16, 10, "tgv-baseline"
-            )
-            tgv_comparison = compare_hierarchy(
-                tgv_levels, tgv_baseline, tgv_reference, REGIONS["center"]
-            )
-            report["reference"]["tgv"] = tgv_comparison
-            tgv_series = {
-                "10": {
-                    "global": tgv_comparison["global"],
-                    "interface_density": {
-                        str(level): compare_interface_density(
-                            tgv_levels,
-                            tgv_baseline,
-                            tgv_reference,
-                            REGIONS["center"],
-                            level,
-                        )
-                        for level in (1, 2, 3)
-                    },
-                }
-            }
-            for coarse_steps in (0, 1, 2):
-                levels = stream_hierarchy_macros(
-                    packages["tgv"], coarse_steps, f"tgv-step{coarse_steps}"
-                )
+            tgv_series = {}
+            for coarse_steps in (10, 0, 1, 2):
+                label = "tgv" if coarse_steps == 10 else f"tgv-step{coarse_steps}"
+                levels = stream_hierarchy_macros(packages["tgv"], coarse_steps, label)
                 full = stream_single_macros(
-                    reference_inputs["tgv"],
-                    128,
-                    8 * coarse_steps,
-                    f"tgv-step{coarse_steps}-reference",
+                    reference_inputs["tgv"], 128, 8 * coarse_steps, f"{label}-reference"
                 )
                 baseline = stream_single_macros(
-                    baseline_inputs["tgv"],
-                    16,
-                    coarse_steps,
-                    f"tgv-step{coarse_steps}-baseline",
+                    baseline_inputs["tgv"], 16, coarse_steps, f"{label}-baseline"
                 )
+                comparison = compare_hierarchy(
+                    levels, baseline, full, REGIONS["center"]
+                )
+                del levels, full, baseline
                 tgv_series[str(coarse_steps)] = {
-                    "global": compare_hierarchy(
-                        levels, baseline, full, REGIONS["center"]
-                    )["global"],
+                    "global": comparison["global"],
                     "interface_density": {
-                        str(level): compare_interface_density(
-                            levels, baseline, full, REGIONS["center"], level
-                        )
+                        str(level): comparison[f"interface{level}"]
                         for level in (1, 2, 3)
                     },
                 }
+            tgv_comparison = {"global": tgv_series["10"]["global"]}
+            report["reference"]["tgv"] = tgv_comparison
             for entry in tgv_series.values():
                 if not all(math.isfinite(v) for v in entry["global"].values()):
                     raise RuntimeError("Nonfinite four-level TGV comparison")
@@ -958,7 +926,7 @@ def main() -> None:
                         f"test.perturbation={location}",
                     ]
                     label = f"interface{interface_level}-{location}"
-                    reference: bytes | None = None
+                    reference = FieldReference()
                     for ranks in (1, 2, 4):
                         key = f"{label}:rank{ranks}"
                         command = contract_command(
@@ -977,18 +945,17 @@ def main() -> None:
                             "LBM_REFINEMENT_FIELD_FIFO",
                         )
                         metrics = CHECK.findall(log)
-                        if reference is None:
-                            reference = field
+                        same_field, digest = reference.compare(field)
                         passed = (
                             code == 0
                             and FIELD.findall(log) == [str(expected_field_bytes)]
                             and len(metrics) == 1
-                            and field == reference
+                            and same_field
                             and "HIERARCHY_LEVEL_PASS" in log
                         )
                         report["cases"][key] = {
                             "passed": passed,
-                            "field_sha256": hashlib.sha256(field).hexdigest(),
+                            "field_sha256": digest,
                             "mass_drift": float(metrics[0][8]) if metrics else None,
                             "momentum_drift": float(metrics[0][9]) if metrics else None,
                             "log": str(log_path),
@@ -1027,6 +994,7 @@ def main() -> None:
                         REGIONS["center"],
                         interface_level,
                     )
+                    del hierarchy_macros, baseline_macros, full_macros
                     report["reference"][label] = comparison
                     save()
                     print(

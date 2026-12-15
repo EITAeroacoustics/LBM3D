@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 import hashlib
+from itertools import product
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 HERE = Path(__file__).resolve().parent
@@ -60,19 +63,13 @@ class ThreeGridStaticTest(unittest.TestCase):
             [6, 9, 12],
         )
 
-    def test_actual_amrex_l0_probes_fill_each_domain(self) -> None:
-        for name, (_, _, cells, _) in SPECS.items():
-            with self.subTest(name=name):
-                boxes = base_boxes_from_header(HEADERS / f"{name}.Header", cells)
-                self.assertEqual(
-                    level_counts([boxes]), [cells[0] * cells[1] * cells[2]]
-                )
-                self.assertTrue(
-                    all(
-                        max(box[d + 3] - box[d] for d in range(3)) <= 32
-                        for box in boxes
-                    )
-                )
+    def test_actual_amrex_l0_probe_fills_d96_domain(self) -> None:
+        cells = SPECS["D96"][2]
+        boxes = base_boxes_from_header(HEADERS / "D96.Header", cells)
+        self.assertEqual(level_counts([boxes]), [cells[0] * cells[1] * cells[2]])
+        self.assertTrue(
+            all(max(box[d + 3] - box[d] for d in range(3)) <= 32 for box in boxes)
+        )
 
     def test_corrupt_l0_header_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -84,6 +81,38 @@ class ThreeGridStaticTest(unittest.TestCase):
                 base_boxes_from_header(header, SPECS["D96"][2])
 
     def test_all_five_refined_physical_box_sets_match_exactly(self) -> None:
+        # Keep the historical 2:3:4 resolution ratio on a small D48/D72/D96
+        # fixture. A compact L4 patch exercises all five AMReX parent guards.
+        root_cells = SPECS["D96"][2]
+        source = [[(0, 0, 0, *root_cells)]]
+        for level in range(1, 6):
+            center = 24 << level
+            half_width = max(8, 2 << level)
+            source.append([(center - half_width,) * 3 + (center + half_width,) * 3])
+        with patch("T45_three_grid_static.read_layout", return_value=source[:5]):
+            common = common_refined_boxes(source)
+        # The finest patch spans [88,104) on every axis. Parent guards
+        # and snapping to the eight-cell lattice expand its half-widths.
+        for level, half_width in enumerate((16, 16, 24, 40, 64), start=1):
+            center = 24 << level
+            cells = range((center - half_width) // 8, (center + half_width) // 8)
+            self.assertEqual(
+                covered_blocks(common[level], 8), set(product(cells, repeat=3))
+            )
+        reference = physical_box_sets(common, SPECS["D96"][1])
+        for diameter, edge in ((48, 4), (72, 2), (96, 4)):
+            factor = Fraction(diameter, 96)
+            cells = tuple(int(count * factor) for count in root_cells)
+            with self.subTest(diameter=diameter):
+                levels = scale_refined_boxes(common, factor)
+                levels[0] = [(0, 0, 0, *cells)]
+                check_layout(levels, cells, edge)
+                physical = physical_box_sets(levels, Fraction(384, cells[0]))
+                self.assertEqual(physical, reference)
+
+    # These two replays require the original D144/D192 grids and their
+    # frozen hashes. Keep them out of automatic discovery even on research hosts.
+    def historical_frozen_three_grid_hashes(self) -> None:
         # The static construction uses L1-L4 from a reviewed B source. The
         # frozen L4 file supplies an independent minimal parent-layout fixture.
         source = read_layout(FROZEN_LAYOUT, expected_levels=5) + [[(0, 0, 0, 8, 8, 8)]]
@@ -112,7 +141,7 @@ class ThreeGridStaticTest(unittest.TestCase):
         and os.environ.get("LBM3D_L5_COMPLETED_B_T41_AUDIT"),
         "Set completed B case and T41 audit paths for full static generation",
     )
-    def test_full_generation_from_completed_b(self) -> None:
+    def historical_full_generation_from_completed_b(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "three_grid"
             report = generate(

@@ -1,0 +1,257 @@
+"""Check regression selection without running any benchmark."""
+
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from Tools import plan_regression as regression
+
+
+class SelectionTest(unittest.TestCase):
+    def test_inventory_and_rules(self):
+        full = regression.plan([], full=True)
+        self.assertEqual(len(regression.JOBS), 88)
+        self.assertEqual(full["covered"], {"structure": "28"})
+        self.assertEqual(set(full["jobs"]) | set(full["covered"]), set(regression.JOBS))
+        self.assertFalse(full["arguments"])
+        self.assertEqual(full["sphere_max_d"], 96)
+        self.assertNotIn("D192", json.dumps(full))
+        self.assertTrue({"T16", "T76", "T77"} <= full["additional"].keys())
+        for name in regression.JOBS + list(regression.EXTRA):
+            for required in regression.NEEDS.get(name, "").split():
+                self.assertIn(required, full["jobs"])
+        for path in regression.SCRIPTS:
+            with self.subTest(path=path):
+                self.assertTrue((regression.ROOT / path).is_file())
+                self.assertFalse(regression.plan([path])["unmapped"])
+
+    def test_all_current_source_units_have_a_rule(self):
+        for file in (regression.ROOT / "Source").rglob("*"):
+            if file.suffix in {".cpp", ".H", ".cu", ".cuh", ".cc", ".hpp"}:
+                path = file.relative_to(regression.ROOT).as_posix()
+                with self.subTest(path=path):
+                    self.assertTrue(regression.plan([path])["jobs"])
+
+    def test_no_change_or_documentation(self):
+        for paths in ([], ["Examples/README.md", "Tests/Reviews/test_eb_scale.py"]):
+            result = regression.plan(paths)
+            self.assertEqual(result["local_only"], paths)
+            self.assertFalse(
+                result["jobs"] or result["additional"] or result["unmapped"]
+            )
+
+    def test_probe_and_shared_file_publication(self):
+        probe = "Source/Application/ProbeSeries.cpp"
+        writer = "Source/Application/StagedTextFile.H"
+        narrow = regression.plan([probe])
+        self.assertEqual(set(narrow["jobs"]), {"17", "22", "82", "user"})
+        self.assertEqual(set(narrow["additional"]), {"probe-fault"})
+        self.assertEqual(narrow["arguments"]["17"], ["--only", "probes"])
+        self.assertEqual(narrow["arguments"]["82"], ["--only", "restart"])
+        self.assertEqual(
+            set(narrow["arguments"]["user"][1::2]),
+            {"probes", "probe-fault", "continuation"},
+        )
+        combined = regression.plan([probe, writer, writer])
+        self.assertEqual(
+            set(combined["jobs"]) - set(narrow["jobs"]),
+            {"14", "78write", "78", "79", "80"},
+        )
+        self.assertEqual(combined["jobs"]["22"], [probe, writer])
+        self.assertEqual(len(combined["jobs"]["78write"]), 2)
+        self.assertEqual(set(combined["additional"]), {"probe-fault", "pv"})
+        self.assertIn("fields", combined["arguments"]["user"])
+        self.assertIn("plane", combined["arguments"]["17"])
+
+    def test_broad_request_overrides_subsets_in_both_orders(self):
+        for paths in (
+            ["Source/Application/ProbeSeries.cpp", "Tests/Core/user_config.py"],
+            ["Source/Input/UserInput.cpp", "Source/Model/BoundaryConditions.H"],
+        ):
+            self.assertNotIn("user", regression.plan(paths)["arguments"])
+        installed = regression.plan(
+            ["Examples/FixedSTL/run.inputs", "Examples/FixedSTL/body.stl"]
+        )
+        self.assertEqual(installed["arguments"]["installed"], ["--only", "FixedSTL"])
+
+    def test_face_input_contract_runs_both_readers(self):
+        for path in (
+            "LBM3D/OpenBoundary.cpp",
+            "LBM3D/ReflectingBoundary.cpp",
+            "CaseIO/CasePackageWriter.cpp",
+            "Case/CaseData.H",
+            "Preprocess/UniformCase.cpp",
+        ):
+            with self.subTest(path=path):
+                plan = regression.plan(["Source/" + path])
+                self.assertTrue({"user", "23"} <= plan["jobs"].keys())
+                if "user" in plan["arguments"]:
+                    self.assertIn("boundary", plan["arguments"]["user"])
+
+    def test_core_excludes_model_jobs_and_filters_mixed_runners(self):
+        core = regression.plan([], full=True, core_only=True)
+        self.assertNotIn("70guard", core["jobs"])
+        self.assertFalse(set(regression.WALL.split()) & core["jobs"].keys())
+        self.assertFalse({"channel", "smaginput", "spalding"} & core["jobs"].keys())
+        self.assertEqual(core["arguments"]["75"], ["--core-only"])
+        self.assertEqual(core["arguments"]["install"], ["--core-only"])
+        self.assertEqual(
+            set(core["arguments"]["installed"][1::2]),
+            regression.TEMPLATES - {"ChannelWMLES"},
+        )
+        self.assertIn("75@smagorinsky", core["excluded"])
+        self.assertIn("installed@ChannelWMLES", core["excluded"])
+        only_model = regression.plan(
+            ["Examples/ChannelWMLES/run.inputs"], core_only=True
+        )
+        self.assertNotIn("installed", only_model["jobs"])
+        self.assertNotIn("installed", only_model["arguments"])
+        self.assertNotIn("install", only_model["additional"])
+        single = regression.plan(["Source/Solver/Driver.cpp"], core_only=True)
+        self.assertEqual(single["arguments"]["75"], ["--only", "single", "--core-only"])
+        self.assertIn("channel", regression.plan([], full=True)["jobs"])
+
+    def test_template_consumers(self):
+        for file in (regression.ROOT / "Examples").rglob("*"):
+            if file.is_file():
+                path = file.relative_to(regression.ROOT).as_posix()
+                with self.subTest(path=path):
+                    self.assertFalse(regression.plan([path])["unmapped"])
+        for path, expected in {
+            "RefinedTGV/preprocess.inputs": {"regions", "81"},
+            "ChannelWMLES/run.inputs": {"channel"},
+            "SquareDuctScaling/preprocess.inputs": {"74write", "74run", "74"},
+            "FixedSTL/layout.txt": {"82", "wallgroup", "wallguard-package"},
+            "NonconvexSTL/body.stl": {"regions", "walluniform", "wallrestart"},
+            "RefinedSphere3D/body.stl": {"78write", "78", "80", "81", "83", "fault"},
+        }.items():
+            with self.subTest(path=path):
+                jobs = regression.plan([f"Examples/{path}"])["jobs"]
+                self.assertTrue(expected <= jobs.keys())
+        run = regression.plan(["Examples/RefinedSphere3D/run.inputs"])
+        self.assertEqual(set(run["jobs"]), {"installed", "smaginput"})
+        wall = regression.plan(["Examples/WallComparison/probes.csv"])
+        self.assertEqual(wall["arguments"]["user"], ["--only", "walls"])
+        restart = regression.plan(["Examples/UniformFlow/restart.inputs"])
+        self.assertEqual(restart["arguments"]["user"], ["--only", "continuation"])
+
+    def test_shared_test_helpers(self):
+        for path, expected in {
+            "Benchmarks/Refinement/T28_four_level.py": {"28", "thin", "29", "bits"},
+            "Benchmarks/TGV3D/T11_mpi_bitwise.py": {"11", "15", "19", "23", "24", "62"},
+            "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": {"58", "71", "73", "75"},
+            "Tests/IBM/T67_surfel_vertex_density.py": {"67", "73", "pv"},
+            "Tests/Core/T74_mpi_profile.py": {"74", "T76", "T77", "78write"},
+            "Tests/Core/T77_checkpoint_io.py": {"T77", "78write", "installed"},
+        }.items():
+            with self.subTest(path=path):
+                plan = regression.plan([path])
+                self.assertTrue(
+                    expected <= plan["jobs"].keys() | plan["additional"].keys()
+                )
+
+    def test_separate_short_sphere_and_d96(self):
+        sphere = regression.plan(
+            ["Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py"]
+        )
+        self.assertEqual(set(sphere["jobs"]), set(regression.SPHERE.split()))
+        self.assertFalse(sphere["additional"])
+        scale = regression.plan(["Tests/Preprocess/T72_eb_scale.py"])
+        self.assertEqual(list(scale["jobs"]), ["72cpu", "72solve", "72"])
+        self.assertNotIn("T16", scale["additional"])
+
+    def test_halo_and_aa(self):
+        halo = regression.plan(["Source/LBM3D/HaloExchange.cpp"])
+        self.assertTrue(
+            {"08", "18", "74write", "74run", "74", "81"} <= halo["jobs"].keys()
+        )
+        self.assertTrue({"T16", "T76"} <= halo["additional"].keys())
+        self.assertNotIn("aa", halo["jobs"])
+        self.assertIn("aa", regression.plan(["Source/LBM3D/Collision.H"])["jobs"])
+
+    def test_coarse_fine_prerequisites_and_thin_domain(self):
+        result = regression.plan(
+            [
+                "Source/Refinement/CoarseFineBoundary.cpp",
+                "Source/Solver/CompositeMetrics.cpp",
+            ]
+        )
+        jobs = list(result["jobs"])
+        self.assertTrue(
+            {"27", "thin", "28", "29", "30", "long", "bits", "31", "33", "34"}
+            <= set(jobs)
+        )
+        self.assertNotIn("structure", jobs)
+        for earlier, later in [
+            ("28", "29"),
+            ("29", "30"),
+            ("29", "bits"),
+            ("33", "34"),
+        ]:
+            self.assertLess(jobs.index(earlier), jobs.index(later))
+        self.assertNotIn("72", jobs)
+
+    def test_new_module_needs_review_even_with_known_paths(self):
+        unknown = "Source/Solver/NewDriver.cpp"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(regression.ROOT / "Tools/plan_regression.py"),
+                "--paths",
+                unknown,
+                "Source/Solver/Driver.cpp",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        plan = json.loads(result.stdout)
+        self.assertEqual(plan["unmapped"], [unknown])
+        self.assertIn("10", plan["jobs"])
+
+    def test_git_diff_keeps_both_sides_and_untracked_files(self):
+        with patch.object(
+            regression,
+            "git",
+            side_effect=[["abc\n"], ["before", "after"], ["new file"]],
+        ) as git:
+            self.assertEqual(
+                regression.changed_paths(Path("."), "HEAD"),
+                ["before", "after", "new file"],
+            )
+        self.assertIn("--no-renames", git.call_args_list[1].args)
+        self.assertIn("--others", git.call_args_list[2].args)
+
+    def test_candidate_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "candidate.sha256"
+            digest = hashlib.sha256(b"same").hexdigest()
+            (root / "a").write_bytes(b"same")
+            (root / "b").write_bytes(b"new")
+            (root / "d").write_bytes(b"new")
+            manifest.write_text("".join(f"{digest}  {name}\n" for name in "abc"))
+            with patch.object(regression, "git", return_value=["a", "b", "d"]):
+                self.assertEqual(
+                    regression.manifest_changes(root, manifest), ["b", "c", "d"]
+                )
+            for invalid in [
+                "",
+                "not-a-hash  a",
+                f"{digest}  ../a",
+                f"{digest}  a\n{digest}  ./a",
+            ]:
+                manifest.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    regression.manifest_changes(root, manifest)
+
+
+if __name__ == "__main__":
+    unittest.main()
