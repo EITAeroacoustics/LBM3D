@@ -32,6 +32,12 @@ if (TARGET LBM3D::solver)
     target_link_libraries(lbm3d_package_public_headers PRIVATE LBM3D::caseio LBM3D::solver)
     setup_target_for_cuda_compilation(lbm3d_package_public_headers)
     setup_target_for_cuda_compilation(lbm3d_package_caseio_link)
+    add_executable(lbm3d_package_regions regions.cpp)
+    target_link_libraries(lbm3d_package_regions PRIVATE LBM3D::solver)
+    setup_target_for_cuda_compilation(lbm3d_package_regions)
+    add_executable(lbm3d_package_kernel kernel.cpp)
+    target_link_libraries(lbm3d_package_kernel PRIVATE LBM3D::kernel)
+    setup_target_for_cuda_compilation(lbm3d_package_kernel)
     add_executable(lbm3d_package_consumer main.cpp)
     target_link_libraries(lbm3d_package_consumer PRIVATE LBM3D::solver)
     setup_target_for_cuda_compilation(lbm3d_package_consumer)
@@ -58,6 +64,10 @@ endif ()
 enable_testing()
 add_test(NAME installed_caseio_link COMMAND lbm3d_package_caseio_link)
 if (TARGET LBM3D::solver)
+    add_test(NAME installed_regions
+        COMMAND lbm3d_package_regions ${CMAKE_CURRENT_SOURCE_DIR}/rotors.inputs)
+    add_test(NAME installed_kernel_both_parities
+        COMMAND lbm3d_package_kernel ${CMAKE_CURRENT_SOURCE_DIR}/inputs)
     add_test(NAME installed_solver_rest_state
         COMMAND lbm3d_package_consumer ${CMAKE_CURRENT_SOURCE_DIR}/inputs)
     add_test(NAME installed_velocity_observer

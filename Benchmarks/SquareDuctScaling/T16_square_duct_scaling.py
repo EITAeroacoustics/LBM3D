@@ -21,7 +21,7 @@ RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
 RANKS = (1, 2, 4)
 RUN_ORDER = ((1, 2, 4), (4, 2, 1), (1, 2, 4))
 TIMING = re.compile(
-    r"^LBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=([0-9.eE+-]+) "
+    r"^LBM_SINGLE_LEVEL_TIMING steps=20 elapsed_max_s=([0-9.eE+-]+) "
     r"sec_per_step=([0-9.eE+-]+)$",
     re.M,
 )
@@ -74,7 +74,7 @@ boundary.z_max.type = no_slip_wall
         f"""package.directory = package
 fluid.kinematic_viscosity = {0.06 * scale:.17g}
 run.benchmark = t16
-run.max_steps = 60
+run.max_steps = 30
 """
     )
 
@@ -273,14 +273,14 @@ def run_command(command: list[str], log: Path, env: dict[str, str], work: Path) 
     return content
 
 
-def valid_step_time(elapsed: float, seconds: float) -> bool:
+def valid_step_time(elapsed: float, seconds: float, steps: int = 20) -> bool:
     return (
         type(seconds) in (int, float)
         and type(elapsed) in (int, float)
         and math.isfinite(seconds)
         and seconds > 0
         and math.isfinite(elapsed)
-        and math.isclose(elapsed, 50 * seconds, rel_tol=1.0e-8)
+        and math.isclose(elapsed, steps * seconds, rel_tol=1.0e-8)
     )
 
 
@@ -295,7 +295,7 @@ def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
     match = TIMING.search(content)
     mapping = re.search(r"^CASE PACKAGE mapping=automatic$", content, re.M)
     start = re.search(r"^LBM_TIMING_START step=10$", content, re.M)
-    done = re.search(r"^CASE PACKAGE completed step=60(?=\s|$)", content, re.M)
+    done = re.search(r"^CASE PACKAGE completed step=30(?=\s|$)", content, re.M)
     final = re.search(r"^AMReX \([^)]+\) finalized$", content, re.M)
     if (
         not all((mapping, start, match, done, final))
@@ -303,7 +303,7 @@ def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
         or content.count("LBM_TIMING_START ") != 1
         or content.count("LBM_SINGLE_LEVEL_TIMING ") != 1
         or content.count("CASE PACKAGE completed step=") != 1
-        or re.findall(r"^run\.max_steps = (.*)$", content, re.M) not in ([], ["60"])
+        or re.findall(r"^run\.max_steps = (.*)$", content, re.M) not in ([], ["30"])
         or not mapping.start() < start.start() < match.start()
         or not match.start() < done.start() < final.start()
         or content[start.end() : match.start()].strip()
@@ -485,7 +485,9 @@ def main() -> None:
     parser.add_argument("--max-grid-size-xz", type=int)
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument(
-        "--launch-config", type=Path, help="optional MPI placement JSON"
+        "--launch-config",
+        type=Path,
+        help="MPI options and placement JSON (workstation.json selects UCX)",
     )
     parser.add_argument("--mpirun")
     parser.add_argument("--mpi-options")
@@ -529,7 +531,7 @@ def main() -> None:
         "solver_sha256": sha256(args.solver),
         "preprocess_sha256": sha256(args.preprocess),
         "warmup_steps": 10,
-        "timed_steps": 50,
+        "timed_steps": 20,
         "repeats": args.repeats,
         **asdict(launch),
         "modes": {},

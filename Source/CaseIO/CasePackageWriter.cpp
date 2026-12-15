@@ -33,7 +33,8 @@ namespace {
 // the variable-length state, EB2 and sponge records.
 void WriteHeaderPrefix(std::ostream& header, BoundaryConditions const& boundary,
                        BodyForce const& force, bool refined,
-                       int eb_subdivisions, SpongeDefinition const& sponge) {
+                       int eb_subdivisions, SpongeDefinition const& sponge,
+                       std::vector<BodyRegion> const& bodies = {}) {
   bool const eb = eb_subdivisions != 0;
   header << std::setprecision(17) << case_version_v23 << "\ndimensionless\n";
   for (int d = 0; d < 3; ++d)
@@ -47,7 +48,13 @@ void WriteHeaderPrefix(std::ostream& header, BoundaryConditions const& boundary,
     header << state.density << ' ' << state.velocity[0] << ' '
            << state.velocity[1] << ' ' << state.velocity[2] << '\n';
   }
-  if (eb)
+  if (!bodies.empty()) {
+    header << "AMReX_EB2 D3Q19_SUBSTEP_BODIES_V1 " << eb_subdivisions
+           << " 1e-12 0\n"
+           << bodies.size() << '\n';
+    for (auto const& body : bodies)
+      header << body.name << ' ' << body.support << '\n';
+  } else if (eb)
     header << "AMReX_EB2 D3Q19_SUBSTEP_V1 " << eb_subdivisions << " 1e-12 0\n";
   header << sponge.regions.size() << '\n';
   for (auto const& region : sponge.regions)
@@ -284,7 +291,10 @@ void WriteRefinedCasePackage(
     IntVect const& max_grid_size, RefinedSurfelFill const& fill_surfels,
     bool sparse_layout, RefinedTransportWrite const& write_transport,
     unsigned surfel_write_threads, SpongeDefinition const& sponge,
-    int eb_subdivisions) {
+    int eb_subdivisions, std::vector<BodyRegion> const& bodies) {
+  ValidateBodyRegions(bodies);
+  if (!bodies.empty() && !eb_subdivisions)
+    throw std::invalid_argument("Named bodies require EB2");
   BL_PROFILE("LBM.WriteRefinedCasePackage");
   bool const sparse_sponge = !sponge.regions.empty();
   bool const has_surfels = static_cast<bool>(fill_surfels);
@@ -378,7 +388,7 @@ void WriteRefinedCasePackage(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
                                      "Could not write case package Header.");
     WriteHeaderPrefix(header, boundary, uniform_body_force, true,
-                      eb_subdivisions, sponge);
+                      eb_subdivisions, sponge, bodies);
     for (int d = 0; d < 3; ++d) {
       header << coarse_geometry.ProbLo(d) << ' ' << coarse_geometry.ProbHi(d)
              << ' ';

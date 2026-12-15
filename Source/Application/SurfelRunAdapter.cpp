@@ -171,6 +171,8 @@ void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {
     return;
   }
   m_reflected->Initialize(levels.back()->DistributionState());
+  if (m_load_interval > 0 && !m_package.bodies.empty())
+    m_reflected->PlanBodyLoads(m_package.bodies);
 #if LBM_ENABLE_TEST_HOOKS
   if (m_window) {
     m_first_coarse = levels.front()->Step();
@@ -308,6 +310,26 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
                          << " limited=" << static_cast<amrex::Long>(report[5])
                          << " requested_l1=" << report[6]
                          << " withheld_l1=" << report[7] << "\n";
+      }
+      // All body torques and the independent total use LBM_IBM_MOMENT_CENTER.
+      auto loads = m_reflected->LocalBodyLoads();
+      if (!loads.empty()) {
+        amrex::ParallelDescriptor::ReduceRealSum(
+            loads.data(), static_cast<int>(loads.size()));
+        for (double& value : loads) {
+          value /= levels.front()->TimeStep();
+          if (!std::isfinite(value))
+            throw std::runtime_error("Nonfinite named IBM load");
+        }
+        for (std::size_t b = 0; b < m_package.bodies.size(); ++b) {
+          auto const* f = loads.data() + 6 * b;
+          amrex::Print() << std::setprecision(17)
+                         << "LBM_IBM_BODY_LOAD step=" << step
+                         << " body=" << m_package.bodies[b].name
+                         << " force=" << f[0] << ',' << f[1] << ',' << f[2]
+                         << " torque=" << f[3] << ',' << f[4] << ',' << f[5]
+                         << '\n';
+        }
       }
       ReduceAndPrintIbmLoad(step, levels.front()->TimeStep(),
                             m_reflected->AccumulatedLocalBodyImpulse(),

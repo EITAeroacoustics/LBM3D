@@ -36,6 +36,9 @@ public:
   template <bool prepared>
   void Store(DistributionFab& state, double const* masses);
 
+  std::size_t TargetSlots() const { return m_jobs.size(); }
+  std::size_t TargetBoxes() const { return m_target_boxes; }
+
   // CUDA extended lambdas require their device record type to be accessible.
   struct SlotJob {
     case_io::CellIndex slot_cell{};
@@ -56,6 +59,7 @@ public:
   };
 
 private:
+  std::size_t m_target_boxes = 0;
   bool m_wall_guard;
   std::vector<ImplicitRequest> m_implicit_requests;
   amrex::Gpu::DeviceVector<ImplicitRequest> m_device_requests;

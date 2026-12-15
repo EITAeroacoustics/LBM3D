@@ -261,7 +261,9 @@ struct ReflectedTransportCorrection::Impl {
     odd_routes->ReleaseRouteRecords();
   }
 
+  std::vector<double> body_loads;
   void AccumulateLoad() {
+    gpu->AccumulateBodyLoads(geometry, moment_center, body_loads);
     ReflectedBodyLoad const load = gpu->ReduceBodyLoad(geometry, moment_center);
     for (int axis = 0; axis < 3; ++axis) {
       accumulated_body_impulse[axis] += load.impulse[axis];
@@ -315,6 +317,12 @@ void ReflectedTransportCorrection::Initialize(
   m_impl->Initialize(distribution);
 }
 
+bool ReflectedTransportCorrection::AllowsOddCollisionSplit() const {
+  // The fixed writer consumes prepared masses only after reverse scatter.
+  // Keep the separate wall feedback path on its validated batched schedule.
+  return !m_impl->feedback;
+}
+
 void ReflectedTransportCorrection::Prepare(
     DistributionFab const& old_state, PhysicalPopulationReader const& physical,
     amrex::Real tau, bool old_step_even) {
@@ -332,6 +340,12 @@ void ReflectedTransportCorrection::Prepare(
   }();
   if (auto* stats = profile::current) {
     stats->sources += state.gpu->Sources().size();
+#if LBM_ENABLE_TEST_HOOKS
+    stats->even_target_slots = state.even_writer->TargetSlots();
+    stats->odd_target_slots = state.odd_writer->TargetSlots();
+    stats->even_target_boxes = state.even_writer->TargetBoxes();
+    stats->odd_target_boxes = state.odd_writer->TargetBoxes();
+#endif
   }
   auto const& masses = [&]() -> auto const& {
     profile::HostTimer const timer(&profile::Metrics::reflect_s);
@@ -432,7 +446,18 @@ void ReflectedTransportCorrection::SetCollectLoads(bool collect_loads) {
   m_impl->collect_loads = collect_loads;
 }
 
+void ReflectedTransportCorrection::PlanBodyLoads(
+    std::vector<BodyRegion> const& bodies) {
+  AMREX_ALWAYS_ASSERT(m_impl->gpu);
+  m_impl->gpu->PlanBodyLoads(bodies);
+  m_impl->body_loads.assign(6 * bodies.size(), 0.);
+}
+std::vector<double> const&
+ReflectedTransportCorrection::LocalBodyLoads() const {
+  return m_impl->body_loads;
+}
 void ReflectedTransportCorrection::ResetAccumulatedLoad() {
+  std::fill(m_impl->body_loads.begin(), m_impl->body_loads.end(), 0.);
   m_impl->accumulated_body_impulse = {};
   m_impl->accumulated_body_torque_impulse = {};
 }

@@ -32,7 +32,6 @@ InitialOptions ReadUniformOptions(input::OptionReader& options,
                                   input::Entry const&, bool) {
   options.Read("initial.density", "case.rho").Positive();
   return VelocityInput{.velocity = options.Read("initial.velocity", "", 3),
-                       .per_face = true,
                        .velocity_prefix = "case.u",
                        .reference_density = "case.outlet_rho",
                        .write_boundary = WriteUniformBoundary,
@@ -51,6 +50,7 @@ constexpr CaseRegistration cases[] = {
     {"square_duct", square_duct::MakePreprocessCase,
      square_duct::ReadInitialOptions},
 #endif
+    {"assembly", uniform.make, uniform.read, true, uniform.type},
     {"fixed_stl", uniform.make, uniform.read, true, uniform.type},
 #if LBM_HAS_BENCHMARK_CASES
     {"sphere_static", sphere3d::MakePreprocessCase,

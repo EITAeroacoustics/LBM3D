@@ -32,25 +32,34 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def make_input(n: int, path: Path, steady_run: bool = False) -> tuple[int, float]:
+def make_input(
+    n: int, directory: Path, package: str, steady_run: bool = False
+) -> tuple[int, float]:
     dx = DOMAIN_WIDTH / n
     scale = BASE_RESOLUTION / n
     nu = BASE_NU * scale
     force_y = BASE_FORCE_Y * scale * scale
     physical_time = BASE_TIME * (3 if steady_run else 1) / scale
     steps = round(physical_time / dx)
-    path.write_text(
-        f"max_step = {steps}\n"
-        "geometry.prob_lo = 0 0 0\n"
-        f"geometry.prob_hi = 16 {8 * dx:g} 16\n"
-        "geometry.is_periodic = 0 1 0\n"
-        f"amr.n_cell = {n} 8 {n}\n"
-        "amr.max_level = 0\n"
-        "amr.blocking_factor = 8\n"
-        "amr.max_grid_size = 16\n"
-        f"physics.nu = {nu}\n"
-        f"duct.force_y = {force_y}\n"
-        "amrex.the_arena_init_size = 0\n"
+    (directory / "preprocess.inputs").write_text(
+        "case.type = square_duct\n"
+        f"package.directory = {package}\n"
+        "domain.lower_corner = 0 0 0\n"
+        f"domain.upper_corner = 16 {8 * dx:g} 16\n"
+        f"grid.cell_counts = {n} 8 {n}\n"
+        "grid.blocking_factors = 8 8 8\n"
+        "grid.max_block_size_cells = 16\n"
+        f"force.density_y = {force_y}\n"
+        "boundary.x_min.type = no_slip_wall\nboundary.x_max.type = no_slip_wall\n"
+        "boundary.y_min.type = periodic\nboundary.y_max.type = periodic\n"
+        "boundary.z_min.type = no_slip_wall\nboundary.z_max.type = no_slip_wall\n"
+    )
+    (directory / "run.inputs").write_text(
+        f"package.directory = {package}\n"
+        f"fluid.kinematic_viscosity = {nu:.17g}\n"
+        f"run.max_steps = {steps}\n"
+        "plane.output_file = sample_plane.csv\nplane.axis = y\nplane.cell_index = 0\n"
+        "plane2.output_file = last_plane.csv\nplane2.axis = y\nplane2.cell_index = 7\n"
     )
     return steps, physical_time
 
@@ -199,27 +208,24 @@ def run(
     steady_run: bool,
 ) -> dict:
     directory.mkdir()
-    steps, physical_time = make_input(n, directory / "inputs", steady_run)
-    package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-duct-")
-    package = Path(package_temp.name) / "case"
+    package_temp = tempfile.TemporaryDirectory(dir=directory)
+    package = Path(package_temp.name).name + "/case"
+    steps, physical_time = make_input(n, directory, package, steady_run)
     prepare_env = os.environ.copy()
     prepare_env.pop("CUDA_VISIBLE_DEVICES", None)
     prepare_env.pop("LBM_GPU_MAP", None)
-    prepare = [
-        str(preprocess),
-        str(directory / "inputs"),
-        "case.kind=square_duct",
-        f"package.path={package}",
-    ]
+    prepare = [str(preprocess), "--config", "preprocess.inputs"]
     with (directory / "preprocess.log").open("w") as output:
         subprocess.run(
             prepare,
+            cwd=directory,
             env=prepare_env,
             stdout=output,
             stderr=subprocess.STDOUT,
             check=True,
         )
     env = os.environ.copy()
+    env["AMREX_THE_ARENA_INIT_SIZE"] = "0"
     env["LBM_GPU_MAP"] = ",".join(str(gpu) for gpu in range(ranks))
     command = [
         mpirun,
@@ -228,16 +234,8 @@ def run(
         "python3",
         str(RANK_WRAPPER),
         str(binary),
-        f"package.path={package}",
-        f"physics.nu={BASE_NU * BASE_RESOLUTION / n:.17g}",
-        f"max_step={steps}",
-        "amrex.the_arena_init_size=0",
-        f"lbm3d.sample_plane_path={directory / 'sample_plane.csv'}",
-        "lbm3d.sample_plane_axis=1",
-        "lbm3d.sample_plane_index=0",
-        f"lbm3d.sample_plane2_path={directory / 'last_plane.csv'}",
-        "lbm3d.sample_plane2_axis=1",
-        "lbm3d.sample_plane2_index=7",
+        "--config",
+        "run.inputs",
     ]
     completed = subprocess.run(
         command,
@@ -277,7 +275,8 @@ def run(
         raise RuntimeError(f"duct metrics failed: {directory / 'run.log'}")
     return {
         "metrics": metrics,
-        "input_sha256": sha256(directory / "inputs"),
+        "input_sha256": sha256(directory / "preprocess.inputs"),
+        "run_input_sha256": sha256(directory / "run.inputs"),
         "gpu_map": env["LBM_GPU_MAP"],
         "peak_arena_used_mb": [int(arena.group(1)), int(arena.group(2))],
         "log": str(directory / "run.log"),

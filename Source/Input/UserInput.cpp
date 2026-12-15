@@ -152,13 +152,13 @@ void Reader::Solve(ReadOptions extra) {
     if (benchmark.words[0] != "t16")
       benchmark.Fail("expected t16");
     Read("fluid.kinematic_viscosity", "physics.nu").Positive();
-    if (Read("run.max_steps", "max_step", 1, {"60"}).Integer(1) != 60)
-      benchmark.Fail("t16 requires exactly 60 steps");
+    if (Read("run.max_steps", "max_step", 1, {"30"}).Integer(1) != 30)
+      benchmark.Fail("t16 requires exactly 30 steps");
     Set("lbm3d.timing", {"1"});
-    Set("lbm3d.progress_interval", {"60"});
+    Set("lbm3d.progress_interval", {"30"});
     Set("package.mapping_detail", {"1"});
     Set("amrex.the_arena_init_size", {"0"});
-    m_summary << "# T16 warmup=10 measured=50 mapping_detail=1 "
+    m_summary << "# T16 warmup=10 measured=20 mapping_detail=1 "
                  "arena_init_size=0 result_output=off\n";
     return;
   }

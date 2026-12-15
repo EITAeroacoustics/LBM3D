@@ -1,6 +1,6 @@
 #include "CurvedWallSampler.H"
 #include <PhysicalPopulations.H>
-#include <Spalding.H>
+#include <WallLaw.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_GpuAtomic.H>
@@ -208,7 +208,7 @@ void CurvedWallSampler::Prepare(DistributionFab const& state,
       squared += u[d] * u[d];
     }
     double speed = ::sqrt(squared);
-    auto const wall = SpaldingLaw::Solve(speed, row.distance, nu, rho);
+    auto const wall = SurfaceWallLaw::Solve(speed, row.distance, nu, rho);
     if (!wall.converged) {
       amrex::Gpu::Atomic::Min(failed, i);
       return;

@@ -1,5 +1,7 @@
 # exaflow
 
+[核心开发基线](BASELINE.md) · [使用手册](Examples/README.md) · [定版证据](Tests/Reviews/exaflow_core_20261215/README.md)
+
 exaflow 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解器，目标是在多 GPU 和多节点集群上进行可复现的大规模计算。CPU 前处理和 CUDA/MPI 求解器通过配置文件和并行案例包协作。LBM3D 数值核心采用 D3Q19、三阶速度平衡态、BGK 和原地 AA，使用无量纲输入，目标 Ma < 0.3。见[项目目标与版本边界](项目目标.md#技术路线与版本边界)和[定版审查](Tools/stabilization_workflow.md#定版审查)。
 
 固定浸入边界统一采用 [AMReX EB2 重建几何](LBM3D实施任务.md#p2-ibm-eb2)。CPU 前处理已从二进制 STL 生成 V23 几何及 D3Q19 反射计划，支持分布式回读和审计。CUDA 求解器按当前分区加载 V23，在最细层执行 AA 反射修正并统计力和力矩。旧固定边界包须重新前处理。见[几何回读](Tests/Preprocess/eb_package_20261212.md)和[GPU 短程验证](Tests/IBM/eb_gpu_20261212.md)。使用含 EB2 顶点的新包可输出并行表面密度。见[可视化与历史物理验证记录](Tests/IBM/eb_delivery_20261212.md)。
@@ -14,7 +16,7 @@ exaflow 是面向课题组与工程研究人员的三维低马赫流动 CAE 求�
 
 已部署的用户请从[使用手册](Examples/README.md)和[均匀流模板](Examples/UniformFlow/)开始。两个程序均支持 `--check-config 文件` 预检与 `--config 文件` 正式运行。[参数说明](Examples/InputNames.md)列出必填项、单位、默认值和边界约束。启用 `LBM_BUILD_BENCHMARK_CASES` 的 CPU 安装还包含 [TGV3D](Examples/TGV3D/)、[SquareDuct](Examples/SquareDuct/)、[固定 STL](Examples/FixedSTL/)、[非凸体](Examples/NonconvexSTL/)、[局部分层 TGV](Examples/RefinedTGV/) 和[分层球体](Examples/RefinedSphere3D/)。[T16](Examples/SquareDuctScaling/) 使用单独的验证组件。安装时生产模板与手册位于 `share/exaflow/`。打包者可在 Linux 上从同一源码的三个构建目录执行 `bash Tools/package_runtime.sh build-cpu build-gpu build-hooks 新目录 [T16结果根目录]`，生成含校验清单的压缩包。可选的结果根目录应含 scale128、scale256、scale512 三档。
 
-新版单层均匀流使用[逐面边界](Examples/InputNames.md#六面边界)，支持周期、对称、静止无滑移壁面、完全滑移壁面、速度入口、密度出口和远场。如需独立面值，可按[迁移说明](Examples/README.md#从按轴边界迁移)改写后重新前处理。请配套更新前处理与求解程序以读写 V23。
+单层均匀流使用[逐面边界](Examples/InputNames.md#六面边界)，支持周期、对称、静止无滑移壁面、完全滑移壁面、速度入口、密度出口和远场。修改[各面参数](Examples/README.md#六面边界和分组探针)后需重新前处理。请配套更新前处理与求解程序以读写 V23。
 
 部署人员可将两套独立构建的运行组件安装到同一发布目录。以下示例使用已编译的 CPU 和 CUDA 生产构建，测试钩子关闭。
 
@@ -24,6 +26,8 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 ```
 
 [Linux 打包脚本](Tools/package_runtime.sh)生成 `exaflow-linux-x86_64.tar.gz`，解压后进入 `exaflow/`。使用新建的构建目录和安装前缀。主程序目标与命令同名，不生成旧命令链接。作业脚本按[升级说明](Examples/README.md)更新。
+
+生产安装包和计时验证组件中的命令只读取 `--config FILE` 或 `--check-config FILE`。直接传入文件名或追加 AMReX 参数会被拒绝。底层回归的输入约定见[开发测试入口](Tools/regression_selection.md#开发测试入口)。
 
 普通案例只调用 `exaflow_preprocess` 和 `exaflow`。启用基准案例时还安装离线布局工具 `lbm3d_layout`，供[历史球体研究](Benchmarks/RefinedSphere3D/README.md)使用。需在目标机配置匹配的 CUDA、MPI、OpenMP 和动态库环境。完整开发库仍分别安装到独立目录。
 
@@ -43,8 +47,8 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 | 固定四层局部加密 | V23 案例包保存 0～3 级、逐级 2:1 的嵌套区域与初始宏观场。二阶平衡态构建的全周期、零体积力 TGV 四层 64³ 补丁对全细 512³ 参考，在相同物理时刻的全域密度 RMS 为 `8.0e-6～9.7e-6`，约占初态密度扰动的 5%～6%；复合守恒与有效分布函数正性通过，0／1／2／10 粗步的 1／2／4 卡整场存储逐字节一致。16³ 补丁的 TGV 密度精度未通过，不能将此结论外推至任意分辨率。[加密验收说明](Benchmarks/Refinement/README.md) |
 | 分层 Surfel 联合数值路径 | V23 在稀疏层级的最细层使用 EB2 反射输运。T34 和 T61 检查 0／1／2／10 粗步 × 1／2／4 rank 的有效区 19 分量逐字节一致与末态正性，T71 检查非凸多次反射和载荷。这是短程数据流门槛，尚不构成 Re=250／100／300 球体物理验收。[联合契约](Benchmarks/RefinedSphere3D/README.md) |
 | 单卡容量 | 2026-11-30 在 V100 32 GB、`amrex.the_arena_init_size=0` 下，`max_grid_size=64` 通过 720³，`max_grid_size=128` 通过 744³；各包含 10 步试算和 100 步持续运行。容量数值对应记录中的版本、设备与配置。[容量记录](Benchmarks/TGV3D/capacity_limits_20261130.json) |
-| 多卡扩展 | 方管强弱扩展检验覆盖 `N=128／256／512` 三档。2026-12-07 的 `N=512` 统一检验在指定工作站上得到 2／4 卡强扩展效率 93.71%／93.00%，弱扩展效率 94.85%／94.12%；只计入 10 步预热后的 50 步推进。512 档强扩展总域为 `512×1024×512`，以保证单卡基线可运行。[测试方法与各档结果](Benchmarks/SquareDuctScaling/README.md)、[512 档原始记录](Benchmarks/SquareDuctScaling/scaling_20261207_n512_both.json) |
-| 核心与案例包复用 | CUDA 安装包提供单层 `LBM3D::solver`、固定层级 `LBM3D::hierarchy` 和 `LBM3D::caseio`；CPU 前处理安装包提供读写目标。源码树外案例已分别构建运行。[核心交付核查](Tests/core_validation_20261201.json)、[CaseIO 复用回归](Tests/review_fixes_validation_20261203.json) |
+| 多卡扩展 | [单机四卡 UCX 性能基线](Tests/Reviews/exaflow_core_20261215/README.md)使用 1／2／4 张 V100，128 档效率仅作参考，256／512 档用于性能对照。512 强扩展全域为 `512×1024×512`，弱扩展每卡 `512³`。见[方管测试方法](Benchmarks/SquareDuctScaling/README.md)。 |
+| 核心与案例包复用 | CUDA 安装包提供[独立单层内核](Source/CoreExtensions.md#单层推进接口) `LBM3D::kernel`、单层驱动 `LBM3D::solver`、固定层级 `LBM3D::hierarchy` 和 `LBM3D::caseio`；CPU 前处理安装包提供读写目标。源码树外案例已分别构建运行。[核心交付核查](Tests/core_validation_20261201.json)、[CaseIO 复用回归](Tests/review_fixes_validation_20261203.json) |
 
 ## 当前程序能力
 
@@ -58,7 +62,7 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 
 ## 构建、案例与开发
 
-[架构职责与命名](Source/CoreExtensions.md#架构职责与命名)说明从用户配置到计算和输出的调用关系。外部 C++ 调用方见[单层接口迁移](Source/CoreExtensions.md#单层接口迁移)。
+[架构职责与命名](Source/CoreExtensions.md#架构职责与命名)说明从用户配置到计算和输出的调用关系。外部 C++ 调用方见[单层推进接口](Source/CoreExtensions.md#单层推进接口)。
 
 从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。前处理需要三维 MPI/OpenMP/双精度 AMReX；求解器需要独立的三维 CUDA/MPI/双精度 AMReX。前处理的职责、构建和案例包生成见[前处理说明](Source/Preprocess/README.md)，求解器模块与运行接口见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
 

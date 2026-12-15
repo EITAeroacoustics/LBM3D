@@ -82,7 +82,9 @@ python3 Tools/review_case_versions.py --against "$TARGET"
 
 ### 软件定版检查表
 
-用 `python3 -B Tools/plan_regression.py --full` 对照下表盘点证据。按同一候选的有效记录、受影响项和证据缺口安排实测。修复后只重跑受影响的检查和失效证据对应的项目。仍缺必需证据时标待验证。
+仅正式定版进入本节。日常开发和研究执行[关联快回归](regression_selection.md)，性能专项通过也只声明对应范围。定版按最终候选检查跨模块调用、完整包隔离回放、Assembly 两份 STL 与分体输出、具名多体专项和长窗。T24 高来流直接使用 `--release` 的 12000 步，T08、T84 不传 `--quick`，T30 核对百步长窗。保留各自独有的负例和短时观测点。
+
+用 `python3 -B Tools/plan_regression.py --release` 对照下表盘点证据。按同一候选的有效记录、受影响项和证据缺口安排实测。修复后只重跑受影响的检查和失效证据对应的项目。仍缺必需证据时标待验证。
 
 按 [AGENTS.md](../AGENTS.md#提交前代码审查) 执行具体门槛。下表列出整项目定版应核对的证据。按候选实际支持的组合执行，未提供的能力注明原因。单独列出研究中的移动壁、滑移接口和零方程 VLES，未交付的研究目标不作为当前软件门槛。测试编号用于定位脚本，须核实其断言确实覆盖所述路径。
 
@@ -99,9 +101,11 @@ python3 Tools/review_case_versions.py --against "$TARGET"
 
 - **球体规模。** [T72](../Tests/Preprocess/T72_eb_scale.py) 使用与 [T76](../Tests/Core/T76_d96_mapping.py) 一致的五层 D96 六面缓冲球体。1／2／4 rank 写包，分别由 4／1／2 rank 审计，四进程写出的包再用双卡推进两粗步。T76 独立验证四卡分区。仅在构建、输入与包一致时共用静态包，各项保留自己的运行证据。
 
-- **强弱扩展。** 按 [T16](../Benchmarks/SquareDuctScaling/README.md) 做 128／256／512 三档强弱扩展，1／2／4 卡交错三轮。固定 `laminar` 与 `resolved`，预热 10 步，按最慢 rank 后续 50 步纯推进计时。包含必要通信与等待，排除初始化、输出、探针、剖析与故障取证。报告各卡数绝对耗时、中位数和范围，效率只列 2／4 卡。
+- **强弱扩展。** 旧 10+50 记录归档，禁止与 10+20 混比。首次迁移须核对同窗数据。按 [T16](../Benchmarks/SquareDuctScaling/README.md) 做 128／256／512 三档强弱扩展，1／2／4 卡交错三轮。固定 `laminar` 与 `resolved`，预热 10 步，按最慢 rank 后续 20 步纯推进计时。包含必要通信与等待，排除初始化、输出、探针、剖析与故障取证。报告各卡数绝对耗时、中位数和范围，效率只列 2／4 卡。
+- **单机四卡工作站。** 在当前 4 × V100 工作站逐档显式传入 [workstation.json](../Benchmarks/SquareDuctScaling/workstation.json)，统一使用 Open MPI 的 UCX PML、原 NUMA 绑定和 GPU 顺序。前处理与求解、单卡与多卡共用同一配置。核实 MPI、UCX 版本与有效启动参数。UCX 不可用时保留错误，当前口径标待验证。集群和其他工作站按实际分配另建对照。
+- **本机基线。** 按[复测步骤](../Benchmarks/SquareDuctScaling/README.md#工作站正式计时)逐档用 `compare_scaling.py --workstation` 对照[已审计的 UCX 记录](../Tests/Reviews/exaflow_core_20261215/README.md)，检查候选原始输入、命令、日志和各卡数实际设备。两端都有完整目录时另加 `--verify-files`。仅变更 MPI 参数的专项用同一二进制和 `--compare-mpi`，单独报告。默认 MPI 历史记录不用于 UCX 的版本回归判定。
 - **效率验收范围。** 仅用 256、512 档评估并行效率。128 档双卡、四卡的强弱扩展效率标注为“仅供参考”，不计入达标统计，不据此阻断定版或要求复测。三档仍检查运行状态、结果正确性和计时有效性。
-- **对照资格。** 分开检查 `status` 与 `performance_eligible`。核对实际主机、GPU UUID、进程绑定、模型、输入、分块和映射。要求全窗口独占证据及完整成功重复，按[比较工具](../Benchmarks/SquareDuctScaling/compare_scaling.py)复算。共享、独占未确认、旧报告缺字段或 `--inspect-only` 仅供诊断。必需对照不合格时标待验证，不能靠单卡变慢造成的效率上升声称加速。
+- **对照资格。** 分开检查 `status` 与 `performance_eligible`。核对实际主机、GPU UUID、进程绑定、模型、输入、分块和映射。要求全窗口独占证据及完整成功重复，按[比较工具](../Benchmarks/SquareDuctScaling/compare_scaling.py)复算。共享、独占未确认或 `--inspect-only` 仅供诊断。缺少模型、启动器或设备表的旧报告不再接受。必需对照不合格时标待验证，不能靠单卡变慢造成的效率上升声称加速。
 - **实际分区。** 用 T74、T76 和适用的分层、曲面工况补足单层方管。核查逐 rank 子步加权负载、界面及反射任务、收发量、等待、最慢 rank、冷启动与峰值。用 T81 核对含 ghost 的 AA 预算，另测几何、Halo、层间和 I/O 暂存后的整卡峰值。容量、物理精度和并行效率分别报告。
 - **存储和集群。** 记录读写字节、文件数、元数据操作、峰值 RSS、吞吐、尾延迟、缓存及刷盘条件。HF07 的单机多 rank 验收保持原范围。若申报集群能力，按[多节点任务](../LBM3D实施任务.md#多节点两级分区)核实实际节点、设备绑定、非连续映射、强弱扩展、容量、持续运行、逐位恢复和共享存储故障传播。单机定版保留集群待验项，不将单机数据外推。
 
@@ -109,11 +113,15 @@ python3 Tools/review_case_versions.py --against "$TARGET"
 
 2026-12-13 项目决定仅将 [AC2vx7 的 512 四卡弱扩展历史单次异常](../Tests/Reviews/exit512_20261213.md)列为非阻断跟踪项。保留首次失败和未查明根因的记录。该处置不适用于后续异常。
 
+2026-12-15 用户批准[当前 IB01／IB02 候选的两项专项处置](../Tests/Reviews/mpi_exit_20261215/README.md#定版处置)。T21 单卡薄域和 T16 256 档双进程 CPU 前处理的两次原始失败保留为非阻断环境风险。仅允许该候选进入代码定版流程。此决定不覆盖其他批次或新异常，集群运行可靠性另行验收。
+
+T16 结果目录须在失败后仍可读取。仅自动清理临时案例包。若使用内存文件系统，外层脚本先归档结果目录再检查退出码，避免异常退出时一并删除原始日志。
+
 即使已经输出计时或完成步数，新作业出现异常退出仍须判失败并保留原始输入、二进制哈希、映射、启动参数、日志和退出状态。在同一环境用[退出取证脚本](../Tests/Core/trace_mpi_exit.py)独立复测，按 PID 关联 MPI 调用、操作系统回收及启动器事件。取证结果不计入扩展效率。缺少关键证据时不得把取证判为通过。
 
 ### 配置驱动与免编译交付
 
-以 [CMake 安装规则](../CMakeLists.txt)、[打包脚本](package_runtime.sh)、解包清单、[手册](../Examples/README.md)和[隔离回放脚本](../Tests/Core/installed_delivery.sh)逐项取并集，列出每个模板的组件、预检、运行、实际输出和退出状态。发现清单差异时追到具体文件，不能只看脚本总退出码。当前完整包包括 UniformFlow、WallComparison、ChannelWMLES、TGV3D、SquareDuct、FixedSTL、NonconvexSTL、RefinedTGV、RefinedSphere3D，另有验证模板 SquareDuctScaling。以后按候选实际清单更新。短模式不能单独证明完整覆盖。
+以 [CMake 安装规则](../CMakeLists.txt)、[打包脚本](package_runtime.sh)、解包清单、[手册](../Examples/README.md)和[隔离回放脚本](../Tests/Core/installed_delivery.sh)逐项取并集，列出每个模板的组件、预检、运行、实际输出和退出状态。发现清单差异时追到具体文件，不能只看脚本总退出码。当前完整包包括 UniformFlow、Assembly、WallComparison、ChannelWMLES、TGV3D、SquareDuct、FixedSTL、NonconvexSTL、RefinedTGV、RefinedSphere3D，另有验证模板 SquareDuctScaling。以后按候选实际清单更新。短模式不能单独证明完整覆盖。
 
 - 从隔离解包目录复制模板，仅用运行库和预编译程序完成前处理预检、写包、求解预检和求解。生产工况不依赖源码、构建目录、编译器、CMake 或 Python。核对相对路径、附带数据和生效参数。工程与物理验证输入均应可脱离生成脚本重放。
 - 改网格或边界后重新写包，改黏度或停止条件后复用初值包。对比预检与正式运行能事先判断的错误，包括非法模型组合、步数溢出、松弛时间、路径冲突和缺失输入。预检不得发布包、写结果或推进。运行时故障单独注入。

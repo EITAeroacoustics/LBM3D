@@ -30,6 +30,8 @@ public:
   void Finish(RunResult const& result) const;
 
 private:
+  void Configure(int argc, char** argv, Stage stage, ReadOptions extra,
+                 CheckRestartLocation check_restart_location);
   std::vector<OutputFile> m_outputs;
   bool m_check = false;
   bool m_enabled = false;

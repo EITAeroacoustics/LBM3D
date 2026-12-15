@@ -70,7 +70,7 @@ flowchart LR
 | `Refinement` | 各层状态和固定 2:1 布局 | 建立粗细界面方向路由，执行体积拆分/合并；暂存规模随界面面积增长。 |
 | `IBM` | 最细层状态和预处理反射计划 | 在碰撞后采样并归并反射目标，修正 AA 槽，按需计算物体受力与力矩。 |
 
-依赖方向为 `Preprocess → CaseIO/Case/Model`，`CaseIO → Case/Model`，`Solver → LBM3D/Refinement`，`IBM → LBM3D/Case/Model`，`Application → Solver/LBM3D/CaseIO/IBM`。核心不读取案例包；案例不自行解释 AA 奇偶存储分量。外部案例可通过安装目标 `LBM3D::solver`、`LBM3D::hierarchy`、`LBM3D::ibm` 和 `LBM3D::caseio` 复用相应能力。普通案例通过 `CaseDefinition` 初始化；直接修改 AA 槽的 `PopulationStepCorrection` 仅供经过奇偶步和 MPI 验证的高级物理模块使用。单层 `CheckPhysicalState()`、`ReducePhysicalStateMetrics()` 和分层 `CompositeStateSampler` 提供可选的只读诊断；分层采样器可直接接收 `FixedHierarchyDriver`，由层级对象提供层顺序与覆盖区并缓存计划。应用层仍决定诊断时机、失败判据和输出。
+依赖方向为 `Preprocess → CaseIO/Case/Model`，`CaseIO → Case/Model`，`Solver → LBM3D/Refinement`，`IBM → LBM3D/Case/Model`，`Application → Solver/LBM3D/CaseIO/IBM`。核心不读取案例包；案例不自行解释 AA 奇偶存储分量。外部案例可通过安装目标 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy`、`LBM3D::ibm` 和 `LBM3D::caseio` 复用相应能力。普通案例通过 `CaseDefinition` 初始化；直接修改 AA 槽的 `PopulationStepCorrection` 仅供经过奇偶步和 MPI 验证的高级物理模块使用。单层 `CheckPhysicalState()`、`ReducePhysicalStateMetrics()` 和分层 `CompositeStateSampler` 提供可选的只读诊断；分层采样器可直接接收 `FixedHierarchyDriver`，由层级对象提供层顺序与覆盖区并缓存计划。应用层仍决定诊断时机、失败判据和输出。
 
 ## 5. 数值状态和单步语义
 
@@ -146,7 +146,7 @@ lbm3d.probe.velocity.interval_steps = 1
 | 体积力、探针和案例包 | `T14_square_duct.py`、`T22_probe_series.py`、`T15_case_package.py`，按相应接口选择。 |
 | 固定加密与稀疏 Surfel | `T27_fixed_refinement.py`、`T28_four_level.py`、`T30_four_level_physics.py`、`T33_sparse_sphere.py`、`T34_sparse_sphere_bits.py`；层间时序另跑 `T31_sparse_diagonal_gap.py`。 |
 | L0 缓冲和侧面远场 | `lbm3d_sponge_force_exclusion`、`lbm3d_sparse_sponge_contract`、`T62_sparse_sponge.py`、`T61_side_far_field_sphere.py` 及相应响应测试。 |
-| 推进性能 | `SquareDuctScaling` 的 128/256/512 三档，1/2/4 卡，10 步预热后测 50 步纯推进；仅报告 2/4 卡效率。 |
+| 推进性能 | `SquareDuctScaling` 的 128/256/512 三档，1/2/4 卡，10 步预热后测 20 步纯推进；仅报告 2/4 卡效率。 |
 
 三阶方管已完成对应版 T14。Re=1600 TGV 与分层全细参考按构建分别记录，保留历史二阶结果和小补丁失败。固定球体 Re=250／100／300、开放边界和吸收层的物理验收仍未完成。
 

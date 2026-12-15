@@ -1,4 +1,4 @@
-"""Check and summarize a 10+50 MPI profiling window without collecting any fields."""
+"""Check and summarize a 10+20 MPI profiling window without collecting any fields."""
 
 import argparse
 import json
@@ -30,7 +30,7 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
     result = []
     for level in range(levels):
         group = [rows[level, rank] for rank in range(ranks)]
-        steps = 50 * 2**level
+        steps = 20 * 2**level
         for row in group:
             if (
                 row["steps"] != steps
@@ -115,6 +115,41 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
             }
         )
     return result
+
+
+def check_ibm_odd(levels, mode):
+    """Check a fixed EB2 window, including ranks without local targets."""
+    if any(
+        row["corrected_odd_splits"] for level in levels[:-1] for row in level["rows"]
+    ):
+        raise ValueError("corrected split outside finest level")
+    active = False
+    for row in levels[-1]["rows"]:
+        remote = row["send_messages"] or row["recv_messages"]
+        split = mode == "split" and remote
+        expected = row["steps"] // 2 if split else 0
+        if row["corrected_odd_splits"] != expected:
+            raise ValueError(
+                f"unexpected corrected odd split count on rank {row['rank']}"
+            )
+        if (
+            row["sample_calls"] != row["steps"]
+            or row["route_calls"] != row["steps"]
+            or min(row["corrected_even_s"], row["corrected_odd_s"]) <= 0
+            or row["odd_producer_cells"] + row["odd_interior_cells"] != row["cells"]
+        ):
+            raise ValueError("incomplete corrected AA window or cell partition")
+        for parity in ("even", "odd"):
+            boxes = row[parity + "_target_boxes"]
+            slots = row[parity + "_target_slots"]
+            if boxes > row["boxes"] or boxes > slots or bool(boxes) != bool(slots):
+                raise ValueError("unexpected IBM target coverage")
+        if split and row["odd_interior_cells"] and row["odd_producer_cells"]:
+            if min(row["remote_collision_ms"], row["interior_stream_ms"]) <= 0:
+                raise ValueError("missing collision stream timings")
+            active = True
+    if mode == "split" and not active:
+        raise ValueError("no rank exercised both collision phases")
 
 
 def node_placement(records, ranks, minimum_nodes):
@@ -252,7 +287,14 @@ def main():
         type=int,
         help="require reported rank/GPU placement and group by MPI host",
     )
+    parser.add_argument(
+        "--ibm-odd",
+        choices=("split", "batched"),
+        help="check fixed EB2 odd collision plan and executed path on each rank",
+    )
     args = parser.parse_args()
+    if args.ibm_odd and args.compare_placement:
+        parser.error("--ibm-odd requires a single IBM log")
     if args.compare_placement:
         if args.min_nodes is not None:
             parser.error("--compare-placement cannot be combined with --min-nodes")
@@ -265,6 +307,8 @@ def main():
         return
     log = args.log.read_text()
     levels = summarize(log, args.ranks, args.levels)
+    if args.ibm_odd:
+        check_ibm_odd(levels, args.ibm_odd)
     if args.min_nodes is not None:
         hosts = profile_nodes(log, args.ranks, args.min_nodes)
         for level in levels:

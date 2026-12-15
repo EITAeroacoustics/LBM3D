@@ -466,6 +466,124 @@ void ReflectedPopulationGpu::EvaluateSources(
   m_has_computed = true;
 }
 
+namespace {
+template <class Partial, class Job>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+AddImpulse(Partial& partial, Job const& job, ReflectedSourceMass const& mass,
+           amrex::GpuArray<double, 3> const& prob_lo,
+           amrex::GpuArray<double, 3> const& cell_size,
+           amrex::GpuArray<int, 3> const& domain_lower,
+           amrex::GpuArray<double, 3> const& center) noexcept {
+
+  double radius_moment[3];
+  for (int axis = 0; axis < 3; ++axis) {
+    double const source_lower =
+        prob_lo[axis] +
+        (job.source_cell[axis] - domain_lower[axis]) * cell_size[axis];
+    radius_moment[axis] = (source_lower - center[axis]) * mass.reflected_mass +
+                          mass.reflected_first_mass_moment[axis];
+    partial.impulse[axis] += 2.0 * job.velocity[axis] * mass.reflected_mass;
+  }
+  partial.torque_impulse[0] += 2.0 * (radius_moment[1] * job.velocity[2] -
+                                      radius_moment[2] * job.velocity[1]);
+  partial.torque_impulse[1] += 2.0 * (radius_moment[2] * job.velocity[0] -
+                                      radius_moment[0] * job.velocity[2]);
+  partial.torque_impulse[2] += 2.0 * (radius_moment[0] * job.velocity[1] -
+                                      radius_moment[1] * job.velocity[0]);
+}
+} // namespace
+
+void ReflectedPopulationGpu::PlanBodyLoads(
+    std::vector<BodyRegion> const& bodies) {
+  if (bodies.empty())
+    return;
+  ValidateBodyRegions(bodies);
+  std::vector<std::vector<int>> groups(bodies.size());
+  for (int i = 0; i < CheckedCount(m_source_keys.size()); ++i) {
+    auto const& c = m_source_keys[i].cell;
+    auto owner =
+        std::find_if(bodies.begin(), bodies.end(), [&](auto const& body) {
+          return body.support.contains(amrex::IntVect(c[0], c[1], c[2]));
+        });
+    if (owner == bodies.end())
+      throw std::invalid_argument("EB2 source outside named body supports");
+    groups[owner - bodies.begin()].push_back(i);
+  }
+  std::vector<int> indices;
+  std::vector<LoadRange> chunks, ranges;
+  for (auto const& group : groups) {
+    int const first = CheckedCount(indices.size());
+    int const offset = CheckedCount(chunks.size());
+    indices.insert(indices.end(), group.begin(), group.end());
+    int const end = CheckedCount(indices.size());
+    for (int i = first; i < end;) {
+      int const next = i + std::min(load_chunk_size, end - i);
+      chunks.push_back({i, next});
+      i = next;
+    }
+    ranges.push_back({offset, CheckedCount(chunks.size())});
+  }
+  CopyToDevice(indices, m_body_indices);
+  CopyToDevice(chunks, m_body_chunks);
+  CopyToDevice(ranges, m_body_ranges);
+  m_body_totals.resize(bodies.size());
+  m_host_bodies.resize(bodies.size());
+  m_load_partials.resize(chunks.size());
+}
+
+void ReflectedPopulationGpu::AccumulateBodyLoads(
+    amrex::Geometry const& geometry, std::array<double, 3> const& moment_center,
+    std::vector<double>& loads) {
+  if (m_jobs.empty() || loads.empty())
+    return;
+  auto const* chunks = m_body_chunks.data();
+  auto const* ranges = m_body_ranges.data();
+  auto const* indices = m_body_indices.data();
+  auto const* jobs = m_jobs.data();
+  auto const* masses = m_source_masses.data();
+  auto* partials = m_load_partials.data();
+  auto* totals = m_body_totals.data();
+  amrex::GpuArray<double, 3> const prob_lo{
+      geometry.ProbLo(0), geometry.ProbLo(1), geometry.ProbLo(2)};
+  amrex::GpuArray<double, 3> const cell_size{
+      geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)};
+  amrex::GpuArray<int, 3> const domain_lower{geometry.Domain().smallEnd(0),
+                                             geometry.Domain().smallEnd(1),
+                                             geometry.Domain().smallEnd(2)};
+  amrex::GpuArray<double, 3> const center{moment_center[0], moment_center[1],
+                                          moment_center[2]};
+
+  amrex::ParallelFor(CheckedCount(m_body_chunks.size()),
+                     [=] AMREX_GPU_DEVICE(int chunk) noexcept {
+                       BodyLoadPartial part{};
+                       for (int j = chunks[chunk].first; j < chunks[chunk].end;
+                            ++j) {
+                         int const i = indices[j];
+                         AddImpulse(part, jobs[i], masses[i], prob_lo,
+                                    cell_size, domain_lower, center);
+                       }
+                       partials[chunk] = part;
+                     });
+  amrex::ParallelFor(
+      CheckedCount(m_body_ranges.size()), [=] AMREX_GPU_DEVICE(int b) noexcept {
+        BodyLoadPartial sum{};
+        for (int j = ranges[b].first; j < ranges[b].end; ++j)
+          for (int d = 0; d < 3; ++d) {
+            sum.impulse[d] += partials[j].impulse[d];
+            sum.torque_impulse[d] += partials[j].torque_impulse[d];
+          }
+        totals[b] = sum;
+      });
+  amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_body_totals.begin(),
+                        m_body_totals.end(), m_host_bodies.begin());
+  amrex::Gpu::streamSynchronize();
+  for (std::size_t i = 0; i < m_host_bodies.size(); ++i)
+    for (int d = 0; d < 3; ++d) {
+      loads[6 * i + d] += m_host_bodies[i].impulse[d];
+      loads[6 * i + d + 3] += m_host_bodies[i].torque_impulse[d];
+    }
+}
+
 ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
     amrex::Geometry const& geometry,
     std::array<double, 3> const& moment_center) {
@@ -489,7 +607,7 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
   auto const* source_masses = m_source_masses.data();
   auto* partials = m_load_partials.data();
   int const source_count = CheckedCount(m_jobs.size());
-  int const chunk_count = CheckedCount(m_load_partials.size());
+  int const chunk_count = 1 + (source_count - 1) / load_chunk_size;
   amrex::ParallelFor(chunk_count, [=] AMREX_GPU_DEVICE(int chunk) noexcept {
     BodyLoadPartial partial{};
     int const first = chunk * load_chunk_size;
@@ -497,24 +615,8 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
                         ? first + load_chunk_size
                         : source_count;
     for (int index = first; index < end; ++index) {
-      SourceJob const& job = jobs[index];
-      ReflectedSourceMass const& mass = source_masses[index];
-      double radius_moment[3];
-      for (int axis = 0; axis < 3; ++axis) {
-        double const source_lower =
-            prob_lo[axis] +
-            (job.source_cell[axis] - domain_lower[axis]) * cell_size[axis];
-        radius_moment[axis] =
-            (source_lower - center[axis]) * mass.reflected_mass +
-            mass.reflected_first_mass_moment[axis];
-        partial.impulse[axis] += 2.0 * job.velocity[axis] * mass.reflected_mass;
-      }
-      partial.torque_impulse[0] += 2.0 * (radius_moment[1] * job.velocity[2] -
-                                          radius_moment[2] * job.velocity[1]);
-      partial.torque_impulse[1] += 2.0 * (radius_moment[2] * job.velocity[0] -
-                                          radius_moment[0] * job.velocity[2]);
-      partial.torque_impulse[2] += 2.0 * (radius_moment[0] * job.velocity[1] -
-                                          radius_moment[1] * job.velocity[0]);
+      AddImpulse(partial, jobs[index], source_masses[index], prob_lo, cell_size,
+                 domain_lower, center);
     }
     partials[chunk] = partial;
   });

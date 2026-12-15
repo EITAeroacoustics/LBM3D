@@ -28,7 +28,11 @@ ALLOWED_IMPORTS = {
     "Refinement": {"LBM3D"},
     "Solver": {"LBM3D", "Refinement"},
     "IBM": {"LBM3D", "Case", "Model"},
+    "Sampling": {"LBM3D", "Model", "Case"},
+    "Output": {"Sampling", "Input", "Solver", "LBM3D", "CaseIO", "Case", "IBM"},
     "Application": {
+        "Sampling",
+        "Output",
         "Input",
         "Solver",
         "LBM3D",
@@ -44,10 +48,12 @@ MODULE_TARGETS = {
     "Input": "lbm3d_input",
     "CaseIO": "lbm3d_caseio",
     "Preprocess": "exaflow_preprocess",
-    "LBM3D": "lbm3d_solver",
+    "LBM3D": "lbm3d_kernel",
     "Solver": "lbm3d_solver",
     "Refinement": "lbm3d_hierarchy",
     "IBM": "lbm3d_ibm",
+    "Sampling": "exaflow",
+    "Output": "exaflow",
     "Application": "exaflow",
 }
 SPLIT_COMPONENTS = {
@@ -67,7 +73,7 @@ CASE_SOURCES = {
     "Benchmarks/Sphere3D/PreprocessCase.cpp": "lbm3d_sphere3d_case",
 }
 TEST_HOOK_SOURCES = {
-    "Tests/Core/MpiProfile.cpp": "lbm3d_solver",
+    "Tests/Core/MpiProfile.cpp": "lbm3d_kernel",
     "Tests/Core/StateStream.cpp": "exaflow",
     "Tests/PackageConsumer/VelocityObserver.cpp": "exaflow",
 }
@@ -94,20 +100,24 @@ ALLOWED_LINKS = {
     "lbm3d_input": set(),
     "lbm3d_caseio": set(),
     "lbm3d_caseio_writer": {"lbm3d_caseio"},
-    "lbm3d_solver": set(),
-    "lbm3d_hierarchy": {"lbm3d_solver"},
-    "lbm3d_ibm": {"lbm3d_solver"},
+    "lbm3d_kernel": set(),
+    "lbm3d_solver": {"lbm3d_kernel"},
+    "lbm3d_hierarchy": {"lbm3d_solver", "lbm3d_kernel"},
+    "lbm3d_ibm": {"lbm3d_kernel"},
     # The installed AMReX layout tool has no LBM3D library dependencies.
     "lbm3d_layout": set(),
     **{target: {"lbm3d_caseio"} for target in CASE_SOURCES.values()},
     "exaflow": {
+        "exaflow_objects",
         "lbm3d_input",
         "lbm3d_caseio",
+        "lbm3d_kernel",
         "lbm3d_solver",
         "lbm3d_hierarchy",
         "lbm3d_ibm",
     },
     "exaflow_preprocess": {
+        "exaflow_preprocess_objects",
         "lbm3d_input",
         "lbm3d_caseio",
         "lbm3d_caseio_writer",
@@ -165,6 +175,9 @@ def check_target_links(root: Path) -> list[str]:
             if not args:
                 continue
             owner, *items = args
+            # Each application owns its object files and its config-only launcher.
+            if owner in {"exaflow_objects", "exaflow_preprocess_objects"}:
+                owner = owner.removesuffix("_objects")
             if command == "target_link_libraries":
                 if owner in ALLOWED_LINKS:
                     links.append((path, owner, items))
@@ -186,6 +199,11 @@ def check_target_links(root: Path) -> list[str]:
                 for name in PROJECT_PATH.findall(sources):
                     unit = Path(normpath(name))
                     if unit.suffix not in UNIT_SUFFIXES:
+                        continue
+                    if unit == Path("Source/Input/ConfigEntry.cpp") and owner in {
+                        "exaflow",
+                        "exaflow_preprocess",
+                    }:
                         continue
                     expected = source_target(unit)
                     if expected != owner:

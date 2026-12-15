@@ -99,6 +99,12 @@ void ReadProbes(input::OptionReader& options) {
 } // namespace
 
 void ReadDiagnosticOptions(input::OptionReader& options) {
+  if (options.Has("log.field_summary")) {
+    auto const& summary =
+        options.Read("log.field_summary", "lbm3d.field_summary");
+    if (summary.Integer(0) > 1)
+      summary.Fail("expected 0 or 1");
+  }
 #if LBM_ENABLE_TEST_HOOKS
   if (options.Has("test.observer_cell")) {
     auto const& cell =

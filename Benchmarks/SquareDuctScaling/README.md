@@ -14,9 +14,31 @@
 
 `--launch-config FILE` 读取独立的 JSON 配置。可指定启动器 `mpirun`、公共选项 `mpi_options` 和按进程数追加的 `rank_options`。启动器须支持 `-n P`。命令行的 `--mpirun` 和 `--mpi-options` 优先，前处理与求解共用这些参数。按任务分配 GPU 的集群应由调度器设置设备可见性。
 
-仅在复现单节点工作站的旧绑卡方案时使用 `--launch-config Benchmarks/SquareDuctScaling/workstation.json`。该[示例](workstation.json)依赖 Open MPI 本地 rank，显式指定 NUMA 布局和 `gpu_maps`。若父进程或 MPI 子进程已设置设备掩码，脚本拒绝覆盖。其他环境可省略该文件。[历史 MPI 对照](mpi_20261213/README.md)中的 UCX 参数只用于复现原有环境。
+当前双 NUMA、4 × V100-SXM2 32 GB 工作站的正式配置为 [workstation.json](workstation.json)。Open MPI 显式选择 UCX PML，统一传入 `--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct`。前处理和求解共用 MPI 选项。单卡用 GPU 0，双卡用 0/2，每个 NUMA 域一个 rank。四卡用 0/1/2/3，每个 NUMA 域两个 rank。求解时按 Open MPI 本地 rank 绑卡。父进程或 MPI 子进程已有设备掩码时拒绝覆盖。UCX 处理主机缓冲区间的 MPI 通信，求解器仍用锁页主机暂存。
 
 验证程序在计时前报告 MPI 主机名和实际 CUDA 设备 UUID。每种模式的 `device_placement` 按进程数保存，列表下标为 rank。设备重复、缺失或同档重复运行中映射变化都会使本轮失败。报告中的 `gpu_maps` 只表示显式请求，默认是空对象。设备 UUID 能识别本作业内的重复选卡，无法排除其他作业同时使用设备。
+
+## 工作站正式计时
+
+[本机性能基线](../../Tests/Reviews/exaflow_core_20261215/README.md)包含 128、256、512 三档。以下命令从源码仓库根目录执行，使用已安装的验证程序。先确认四卡独占并启动全程监测，设置 `T16_EVIDENCE` 指向本轮监测记录。没有独占证据时省略两项独占声明，仅做诊断。
+
+```bash
+bench=Benchmarks/SquareDuctScaling
+baseline=Tests/Reviews/exaflow_core_20261215
+tool="$EXAFLOW_ROOT/verification/bin/exaflow_verify.py"
+for n in 128 256 512; do
+    out="t16-ucx-$n"
+    python3 "$tool" "$out" --case scaling --grid "$n" --repeats 3 \
+        --launch-config "$bench/workstation.json" \
+        --resource-isolation exclusive --isolation-evidence "${T16_EVIDENCE:?}" || exit 1
+    python3 "$bench/compare_scaling.py" --workstation \
+        "$baseline/$n.json" "$out/scaling/result.json" || exit 1
+done
+```
+
+每次使用新的输出目录。`--workstation` 检查两份报告均符合当前配置，强弱扩展来自同一档，单卡及双卡的物理设备与四卡中的指定 GPU 一致，并回读候选目录的命令、输入与日志。基线目录保留已核验的紧凑报告。另加 `--verify-files` 时，基线也须使用包含原始日志的完整目录。对照结束后还要核验独占监测、程序摘要和依赖。未通过时保留原始证据，不自动退回其他 MPI 参数。
+
+通用入口省略 `--launch-config` 时仍尊重调度器。仅比较 MPI 参数时，用同一构建和绑卡配置运行 T16，默认 MPI 组在基础脚本上显式加 `--mpi-options=""`，按下文使用 `--compare-mpi`。此类对照与正式版本对照分开。
 
 ## 计时与文件输出
 
@@ -26,11 +48,11 @@
 
 每个 T16 样本的 `rank0_halo_values` 记录 rank 0 的本地拷贝、发送和接收分布值数量。脚本先检查各 rank 的连续 y 向分区，再核对两个端面的紧凑通信量。截面边长为 N 时，每端有 N² 个轴向值和 4N(N−1) 个斜向值。碰到 x/z 壁面的斜向链接在本地反弹。单卡远端计数为零，多卡每步发送和接收各 2[N² + 4N(N−1)] 个值。双卡时两端邻居相同，仍须传输两个端面。此检查仅适用于上述周期方管，不增加求解器归约。逐 rank 数据另用 T74 核对。
 
-强弱扩展只使用第 11～60 步的纯推进计时。案例包生成、初态读取和 10 步预热在计时前完成。计时边界同步 GPU，按最慢 rank 的 50 步耗时除以 50，保留 Halo 通信与必要等待。终态检查和日志汇总在计时后完成。求解期间关闭断点、科学场、探针和 FIFO 全场输出。每轮目录仅允许 `run.log`，计时窗口内出现其他日志或每步时间与总耗时不符时拒绝该轮结果。I/O 吞吐另测，不参与扩展效率计算。
+新基线采用 10+20，历史 10+50 记录仅供追溯，不能混入新窗口比较。强弱扩展只使用第 11～30 步的纯推进计时。案例包生成、初态读取和 10 步预热在计时前完成。计时边界同步 GPU，按最慢 rank 的 20 步耗时除以 20，保留 Halo 通信与必要等待。终态检查和日志汇总在计时后完成。求解期间关闭断点、科学场、探针和 FIFO 全场输出。每轮目录仅允许 `run.log`，计时窗口内出现其他日志或每步时间与总耗时不符时拒绝该轮结果。I/O 吞吐另测，不参与扩展效率计算。
 
 ## 测试方法与结果
 
-`T16` 使用 CPU 前处理和启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 的 CUDA 求解器，分别以目标 1／2／4 rank 生成案例包，再从求解器实际采用的块映射检查每个 rank 恰好拥有连续的 y 向 slab。强扩展通常固定 `N × 4N × N` 全域；弱扩展每卡固定 `N × N × N`，只沿 y 增加全域长度。`--strong-y-factor` 可设置强扩展总域的 y 长度倍数。两种模式在各自的 1／2／4 卡对照内保持方管截面、格距、黏度和体积力不变。脚本只计入 10 步预热后的 50 步完整推进，每种卡数交错重复三次。
+`T16` 使用 CPU 前处理和启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 的 CUDA 求解器，分别以目标 1／2／4 rank 生成案例包，再从求解器实际采用的块映射检查每个 rank 恰好拥有连续的 y 向 slab。强扩展通常固定 `N × 4N × N` 全域；弱扩展每卡固定 `N × N × N`，只沿 y 增加全域长度。`--strong-y-factor` 可设置强扩展总域的 y 长度倍数。两种模式在各自的 1／2／4 卡对照内保持方管截面、格距、黏度和体积力不变。脚本只计入 10 步预热后的 20 步完整推进，每种卡数交错重复三次。
 
 ```sh
 python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
@@ -47,10 +69,13 @@ python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
 ```sh
 python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
   build/lbm3d/exaflow /path/to/new-duct-scaling-512 \
-  --preprocess build-preprocess-cpu/exaflow_preprocess --mode both --grid 512
+  --preprocess build-preprocess-cpu/exaflow_preprocess --mode both --grid 512 \
+  --launch-config Benchmarks/SquareDuctScaling/workstation.json
 ```
 
 并行效率检验覆盖 `N=128`、`N=256`、`N=512` 三档，每档均可运行 `--mode both --grid N`。32 GB 卡上的 `N=512`、`N × 4N × N` 强扩展单卡基线仅有效区分布函数就约需 40.8 GB；仓库基准配置在 512 档强扩展时采用总域 `512 × 1024 × 512`（`--strong-y-factor 2 --max-grid-size-xz 512`），弱扩展仍采用每卡 `512³` 和 `max_grid_size=64`。完整截面块使 AMReX 只沿 y 分配，脚本仍核查实际映射。两档强扩展的总域轴向长度不同，效率只在同一档内用其单卡基线计算；512 强、弱扩展的块形状也不同，不能直接比较其绝对单步时间。案例包位于测试目录下的临时子目录。同一模式的三轮运行复用案例包，每种模式完成后立即清理，再启动下一种模式。输入、日志与 `result.json` 保留。若 AMReX 自动映射没有形成 y 向 slab，脚本拒绝该次计时结果，不改变求解器的分区策略。[N=32 功能检查](../../Tests/preprocess_cpu_mapping_20261206.json)覆盖 CPU 包写入和 1／2／4 卡实际映射，不能代替正式扩展效率测试。
+
+### 历史记录
 
 2026-12-06 在四张 V100 32 GB 卡上，使用当前重映射检查和三次交错重复得到以下中位结果。时间单位为毫秒／步；强扩展效率为 `t1/(P·tP)`，弱扩展效率为 `t1/tP`。原始单次计时、二进制与输入哈希、块映射和日志哈希分别见 [N=128](scaling_20261206_n128.json)、[N=256](scaling_20261206_n256.json)、[N=512 弱扩展](scaling_20261206_n512.json)和 [N=512 强扩展](scaling_20261206_n512_strong.json)。N=512 弱扩展在 MPI 返回码检查修改后重建；N=512 强扩展又在末态正性检查修改后重建。各档构建哈希不同，计算内核和计时设置未变。
 
@@ -89,16 +114,16 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 
 确认所有计时窗口、所有使用的节点和设备均独占时，可传入 `--resource-isolation exclusive --isolation-evidence "调度器独占分配记录或全程监测记录的位置"`。由运行者提供可追溯的依据，脚本不会根据本机型号、设备 UUID 或调度作业号自动推断独占。还须成功完成三轮重复才具备对照资格。
 
-默认比较会拒绝缺少上述信息或不合格的报告。用 `compare_scaling.py old/result.json new/result.json --inspect-only` 复查历史数据时，所有结果行都标记为不可用于性能验收。此开关不跳过计时窗、输入、模型或映射检查。
+默认比较会拒绝缺少上述信息或不合格的报告。用 `compare_scaling.py old/result.json new/result.json --inspect-only` 复查当前格式的非独占计时数据时，所有结果行都标记为不可用于性能验收。此开关不跳过计时窗、输入、模型或映射检查。
 
 ### 新旧版本单步对照
 
 对照输出的 `before_excess_ms` 和 `after_excess_ms` 为实测多卡时间减去该版本的理想单步时间。强扩展理想值取单卡时间除以卡数，弱扩展取单卡时间。差值包括分区、同步、调度和缓存等影响，可能为负，不能直接解释为 MPI 耗时。结合绝对耗时和并行效率一起判断，避免把单卡基准变慢误判为多卡提速。
 
-两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、物理模型、预处理程序、输入哈希、分块、实际 slab 归属、启动器、MPI 选项和 GPU 映射，从原始计时重新计算中位数。正式对照要求两份报告均明确记录 `laminar`、`resolved`、启动器和 `rank_options`。每种模式下的 1／2／4 卡都要列出每个 rank 的实际主机和设备 UUID。同一组内 UUID 必须唯一，两次运行的 rank 与设备对应关系须一致。只变更公共 MPI 选项时使用 `--compare-mpi`，要求两次使用相同的求解器和前处理程序。
+两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋20 步计时窗、物理模型、预处理程序、输入哈希、分块、实际 slab 归属、启动器、MPI 选项和 GPU 映射，从原始计时重新计算中位数。正式对照要求两份报告均明确记录 `laminar`、`resolved`、启动器和 `rank_options`。每种模式下的 1／2／4 卡都要列出每个 rank 的实际主机和设备 UUID。同一组内 UUID 必须唯一，两次运行的 rank 与设备对应关系须一致。只变更公共 MPI 选项时使用 `--compare-mpi`，要求两次使用相同的求解器和前处理程序。
 
 完整保存两次测试的输出目录后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py --verify-files old/result.json new/result.json`。目录可以整体搬迁。工具会从各自的结果目录回读配置、命令记录和日志，复核输入摘要、三轮顺序、设备映射和实际步时。不能只复制 `result.json`。程序文件摘要与整段资源独占记录仍需另外核实。
 
-旧报告缺少设备或显式模型元数据时，只能按存档字段复查。历史模型试验用 `--compare-model --inspect-only` 回放，结果只供诊断。请结合原始日志确认历史模型设置。编译选项和外部机器负载仍需单独核实。
+所有比较均要求报告显式记录模型、启动器、各 rank 选项及实际设备。历史模型试验请用生成报告时的版本复现。编译选项和外部机器负载仍需单独核实。
 
 每种模式和卡数都给出新旧毫秒／步，`saved_percent = 100 × (旧耗时 − 新耗时) / 旧耗时`，负数表示变慢。2／4 卡同时报告相对于各自单卡的效率。单次样本范围重叠标记只提示波动，不能替代统计显著性检验。见 [MPI 专项记录](../../Tests/Core/mpi_profile_20261212.md)。

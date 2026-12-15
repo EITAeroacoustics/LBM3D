@@ -119,7 +119,7 @@ case.kind = uniform
         for corner in product((4, 16), repeat=3):
             print(1, *corner, *(x + 12 for x in corner), file=layout)
 
-    writer = "exaflow_preprocess"
+    writer = "lbm3d_preprocess_contract"
     reader = "lbm3d_eb_package_contract"
 
     def run(ranks: int, name: str, *args: str, failure: str = "") -> str:

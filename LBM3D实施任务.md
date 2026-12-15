@@ -1,5 +1,7 @@
 # exaflow 实施任务
 
+当前阶段的架构、已交付能力和后续工作见[核心开发基线](BASELINE.md)。历史试验按各自版本与验收范围解读。
+
 本文件只记录交付门槛与后续任务依赖。物理目标见[项目目标](项目目标.md)，当前实现见[求解器说明](Source/README.md)，测试判据和结果见[TGV 测试说明](Benchmarks/TGV3D/TESTS.md)。
 
 ## 工业 CAE 实施顺序
@@ -83,7 +85,7 @@ P1、T-01～T-03 和 P2 TGV 子阶段已验收，历史证据在 Git 提交 `758
 | --- | --- |
 | DEV-REVIEW：提交前代码审查 | 按 [AGENTS.md](AGENTS.md) 审查完整 diff、数值数据流、MPI/GPU 资源与改动范围；解决阻断问题，留下相应构建和测试证据。 |
 | TEST-EVIDENCE：可复核测试 | 记录提交、二进制和输入哈希、工具链、GPU/MPI 映射、网格、步数、判据、峰值显存及复跑命令；未运行项不记为通过。常规数值测试不写结果全场或 checkpoint；I/O 专项测试只在临时目录写所验收的输入或续算文件，完成后清理。 |
-| CORE-PACKAGE：独立案例复用 | 安装 `LBM3D::solver`，从源码树外用同一套 AMReX 构建并运行周期静止场；不匹配的 AMReX 配置须在 CMake 配置阶段拒绝。 |
+| CORE-PACKAGE：独立案例复用 | 分别链接 `LBM3D::kernel` 和 `LBM3D::solver`，从源码树外用同一套 AMReX 构建并运行周期静止场；不匹配的 AMReX 配置须在 CMake 配置阶段拒绝。 |
 | 三阶平衡态物理重验 | [方管 T14](Benchmarks/SquareDuct/validation_20261213.json) 已有三阶构建记录。Re=1600 TGV DNS 及固定四层 TGV 全细对照按实际构建和层间算法核验。Chen 2006 冻结版与并行开发树的证据边界见[项目目标](项目目标.md#技术路线与版本边界)。 |
 
 ## 案例配置统一与免编译交付
@@ -121,8 +123,12 @@ P1、T-01～T-03 和 P2 TGV 子阶段已验收，历史证据在 Git 提交 `758
 | M5.1 | 已完成[单节点传输与 GPU 换位对照](Benchmarks/SquareDuctScaling/mpi_20261213/README.md)。该工作站 256／512 档优先使用 UCX。2026-12-14 已在四卡均报告 PCIe ×16 后[复测 128 档六种分块](Tests/Reviews/m5_followup_20261214/README.md)。四卡最快 0.705 ms／步，六种分块强扩展均未到 90%。保留常规分块，跨节点另验 |
 | M5.2 | 待办，进入多节点集群验证阶段后评估两级分区。当前求解器固定 `DistributionMapping.node_size=0`，按 MPI rank 分区。见[多节点两级分区](#多节点两级分区) |
 | M5.3 | 已加入按 rank 的 AA 存储预算。预检和运行按各层实际映射累计每块 ghost，超限拒绝。见[T81](Tests/Core/T81_population_budget.py)。Halo、层间暂存、几何等峰值仍需实测，未实现自动受限重分区 |
-| M6、M7 | 暂缓。IBM 和同层 Halo 的重叠调度维持现状，需另行决定是否重启试验 |
+| M6、M7 | 冻结同层 Halo 的 `Begin/Finish` 和固定 EB2 奇步分流，暂停其他重叠调度试验 |
+| IB01、IB02 | 保留逐相位诊断及固定 EB2 层流奇步重叠。见[调度约定](Source/IBM/PARALLEL_SCHEDULE.md#奇步碰撞与同层交换)和[四卡专项记录](Tests/Reviews/ibm_odd_20261215/README.md) |
+| IB03～IB06 | 暂停偶步分流及后续优化。保留整批偶步和现有回退路径，不设置格点数阈值 |
 | M8 | 待办。仅当收发请求建立成本可测且占比显著时评估持久化请求 |
+
+调度架构已冻结。T21 和 T16 的 [MPI 异常退出](Tests/Reviews/ibm_odd_20261215/README.md#回归与异常)仍阻断软件定版，优先排查。后续规模优化优先评估 M3 的 IBM 采样与质量路由通信，以及 M5 的实际分区负载均衡。多节点收益待集群验证。
 
 ### 多节点两级分区
 

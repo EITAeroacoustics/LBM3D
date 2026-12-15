@@ -59,7 +59,10 @@ def d96_inputs(root: Path) -> str:
     if (
         not reviewed_sphere_geometry(text)
         or input_values(text, "refinement.n_levels", int) != (5,)
-        or input_values(text, "sphere.side_far_field", int) != (1,)
+        or any(
+            input_values(text, f"sphere.boundary_{axis}", str) != ("far_field",)
+            for axis in "yz"
+        )
         or not text.endswith(sponge_settings())
     ):
         raise ValueError(f"Expected the five-level D96 inputs: {root}")
@@ -103,7 +106,11 @@ def run(root: Path, build: Path) -> None:
             text.replace(str(root / "package"), str(directory / "package"))
         )
         launch(
-            root, directory / "run.log", ranks, build / "exaflow_preprocess", str(inputs)
+            root,
+            directory / "run.log",
+            ranks,
+            build / "lbm3d_preprocess_contract",
+            str(inputs),
         )
         audit(root, build, ranks)
 

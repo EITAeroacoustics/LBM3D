@@ -1,6 +1,7 @@
 #ifndef LBM3D_PHYSICAL_POPULATIONS_H_
 #define LBM3D_PHYSICAL_POPULATIONS_H_
 
+#include <RelaxationPolicy.H>
 #include <AMReX_Array4.H>
 #include <AMReX_GpuContainers.H>
 

@@ -158,16 +158,15 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
   std::string kind;
   amrex::ParmParse("case").get("kind", kind);
   auto preprocess_case = lbm3d::preprocess::FindNativeCase(kind).make();
-  amrex::Vector<amrex::Real> inlet_velocity;
-  if (amrex::ParmParse("case").queryarr("inlet_velocity", inlet_velocity)) {
+  amrex::Vector<amrex::Real> open_velocity;
+  if (amrex::ParmParse("case").queryarr("open_velocity", open_velocity)) {
     auto& boundary = preprocess_case.boundary;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !boundary.per_face &&
-            boundary.lo[0] == lbm3d::BoundaryCondition::VelocityInlet &&
-            inlet_velocity.size() == 3,
-        "boundary.x_min.velocity requires an x_min inlet and three "
+        !boundary.per_face && lbm3d::HasOpenBoundary(boundary) &&
+            open_velocity.size() == 3,
+        "case.open_velocity requires open boundaries and three "
         "components.");
-    std::copy(inlet_velocity.begin(), inlet_velocity.end(),
+    std::copy(open_velocity.begin(), open_velocity.end(),
               boundary.reference_velocity.begin());
   }
   auto const& boundary = preprocess_case.boundary;
@@ -183,8 +182,10 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
           lbm3d::OpenBoundaryValuesValid(boundary),
       "Open boundaries require finite |velocity| < 0.3 and positive density.");
   std::string stl_file;
+  amrex::Vector<std::string> names;
+  amrex::ParmParse("surface").queryarr("body_names", names);
   bool const has_stl_surface =
-      amrex::ParmParse("surface").query("stl_file", stl_file);
+      !names.empty() || amrex::ParmParse("surface").query("stl_file", stl_file);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!preprocess_case.requires_stl_surface ||
                                        has_stl_surface,
                                    "This case requires surface.stl_file.");
@@ -321,6 +322,7 @@ int main(int argc, char* argv[]) {
           "# grid blocks=" + std::to_string(grid.boxArray(0).size()) +
           " workers_per_rank=" + std::to_string(config.workers));
     }
+    std::vector<lbm3d::BodyRegion> bodies;
     std::optional<lbm3d::preprocess::EbSurface> surface;
     auto validate = [&] {
       lbm3d::ValidateRefinedGrid(grid.Geom(0), grid.boxArray(0),
@@ -332,6 +334,42 @@ int main(int argc, char* argv[]) {
       validate();
     if (config.has_stl) {
       auto prepare = [&](std::vector<int>* guards) {
+        amrex::Vector<std::string> names;
+        amrex::ParmParse("surface").queryarr("body_names", names);
+        if (!names.empty()) {
+          // Each shard is validated and paired in its own file namespace.
+          // Merge only completed spans, before the common EB2 reconstruction.
+          bodies.clear();
+          lbm3d::preprocess::EbSurface joined;
+          joined.subdivisions = config.subdivisions;
+          joined.wall_sampling = config.sampling != 0;
+          for (auto const& name : names) {
+            amrex::ParmParse body("body." + name);
+            std::string path;
+            body.get("stl_file", path);
+            amrex::Vector<double> shift;
+            body.getarr("translation", shift, 0, 3);
+            auto part = lbm3d::preprocess::PrepareEbSurface(
+                path, std::nullopt, grid, config.subdivisions, guards,
+                {shift[0], shift[1], shift[2]});
+            auto support = amrex::coarsen(part.bounds, config.subdivisions);
+            support.grow(2);
+            bodies.push_back({name, support});
+            if (bodies.size() == 1)
+              joined.bounds = part.bounds;
+            else
+              joined.bounds.minBox(part.bounds);
+            for (auto& [key, spans] : part.lines) {
+              auto& dst = joined.lines[key];
+              dst.insert(dst.end(), spans.begin(), spans.end());
+            }
+          }
+          lbm3d::ValidateBodyRegions(bodies);
+          for (auto& [key, spans] : joined.lines)
+            std::sort(spans.begin(), spans.end(),
+                      [](auto a, auto b) { return a.lower < b.lower; });
+          return joined;
+        }
         auto result = lbm3d::preprocess::PrepareEbSurface(
             config.stl, preprocess_case.expected_stl_triangle_count, grid,
             config.subdivisions, guards);
@@ -430,7 +468,7 @@ int main(int argc, char* argv[]) {
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), fill_surfels,
           sparse_layout, write_transport,
           static_cast<unsigned>(config.write_threads), sponge,
-          surface ? config.subdivisions : 0);
+          surface ? config.subdivisions : 0, bodies);
     } else {
       amrex::MultiFab macro_field(grid.boxArray(0), grid.DistributionMap(0), 4,
                                   0);

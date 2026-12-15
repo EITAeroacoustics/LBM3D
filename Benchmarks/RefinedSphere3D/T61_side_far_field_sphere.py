@@ -61,9 +61,9 @@ def main() -> None:
         else ""
     )
     side_input = (
-        "sphere.side_symmetry = 1\n"
+        "sphere.boundary_y = symmetry\nsphere.boundary_z = symmetry\n"
         if args.side_symmetry
-        else "sphere.side_far_field = 1\n"
+        else "sphere.boundary_y = far_field\nsphere.boundary_z = far_field\n"
     )
     if args.mixed_sponge:
         side_input = "sphere.boundary_y = symmetry\nsphere.boundary_z = far_field\n"

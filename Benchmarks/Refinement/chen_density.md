@@ -63,7 +63,7 @@ T27 在 1、2、4、10、25、50、99、100 粗步检查有效格密度，最大
 依赖 NumPy、MPI、CUDA 测试构建及独立 CPU 前处理。使用新目录，仅落盘日志与标量。脚本调用原测试目标，无需编译新程序。
 
 ```sh
-python3 -B Benchmarks/Refinement/chen_density.py cpu/exaflow_preprocess test runs/density-replay
+python3 -B Benchmarks/Refinement/chen_density.py cpu/lbm3d_preprocess_contract test runs/density-replay
 ```
 
 `test` 目录需有 `lbm3d_refinement_level_contract`、`lbm3d_refinement_hierarchy_contract`、`lbm3d_full_fine_reference_contract`。T27、T28 完整脚本另行运行。对照各自 `result.json` 中的 `reference.tgv_density_diagnostic` 与原记录。

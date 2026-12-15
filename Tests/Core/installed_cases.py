@@ -36,13 +36,16 @@ def dataset_digest(values):
     return result.hexdigest()
 
 
-def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"):
+def check(
+    work, writer, solver, name, native, kind, pre_file="preprocess.inputs", *, reference
+):
+    reference_writer, reference_solver = reference
     env = dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="2")
     env.pop("DISPLAY", None)
 
     def launch(binary, ranks, *options, error=None):
         cmd = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
-        if binary == solver:
+        if binary in (solver, reference_solver):
             cmd.extend(["python3", str(ROOT / "Benchmarks/TGV3D/rank_gpu.py")])
         result = subprocess.run(
             [*cmd, str(binary), *options],
@@ -70,6 +73,19 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
     pre = (work / pre_file).read_text()
     run = (work / "run.inputs").read_text()
     if native is None:
+        if pre_file == "external.inputs":
+            # With periodic x, the first lateral far field supplies the EB2
+            # reference state, independently of the initial velocity.
+            side = (
+                pre[: pre.index("boundary.x_min.type")]
+                + "boundary.x_min.type = periodic\nboundary.x_max.type = periodic\n"
+                + pre[pre.index("boundary.y_min.type") :]
+            ).replace("initial.velocity = 0.02 0 0", "initial.velocity = 0 0 0")
+            fixture = work / "lateral.inputs"
+            fixture.write_text(side)
+            preflight(writer, fixture.name)
+            fixture.write_text(side.replace("y_max.density = 1", "y_max.density = 1.1"))
+            launch(writer, 2, "--check-config", fixture.name, error="same density")
         preflight(writer, pre_file)
         launch(writer, 2, "--config", pre_file)
         preflight(solver, "run.inputs")
@@ -154,7 +170,9 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
             assert not (work / "package").exists()
     preflight(writer, "preprocess.inputs")
     launch(writer, 2, "--config", "preprocess.inputs")
-    launch(writer, 2, str(native), f"case.kind={kind}", "package.path=reference")
+    launch(
+        reference_writer, 2, str(native), f"case.kind={kind}", "package.path=reference"
+    )
     package = work / "package"
     reference = work / "reference"
     for folder in (package, reference):
@@ -191,7 +209,7 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
     if refined:
         # The native reference bypasses the user configuration's on-demand arena.
         launch(
-            solver,
+            reference_solver,
             1,
             "package.path=reference",
             "amrex.the_arena_init_size=0",
@@ -243,7 +261,7 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
         ["lbm3d.sample_plane_path=expected.csv"] if duct else ["checkpoint.interval=10"]
     )
     launch(
-        solver,
+        reference_solver,
         1,
         str(native),
         "package.path=reference",
@@ -358,6 +376,14 @@ def main():
     parser.add_argument("writer", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("templates", type=Path)
+    parser.add_argument(
+        "--reference",
+        type=Path,
+        nargs=2,
+        required=True,
+        metavar=("WRITER", "SOLVER"),
+        help="Build-tree AMReX contract runners",
+    )
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
         "--refined-only",
@@ -379,6 +405,7 @@ def main():
         help="Check only these installed templates, including their negative cases",
     )
     args = parser.parse_args()
+    reference = tuple(path.resolve(strict=True) for path in args.reference)
     templates = args.templates.resolve()
     if args.only:
         print("Selected installed templates", *sorted(set(args.only)), flush=True)
@@ -406,6 +433,7 @@ def main():
                 None,
                 None,
                 pre_file,
+                reference=reference,
             )
     for name in ("FixedSTL", "NonconvexSTL", "RefinedTGV", "RefinedSphere3D"):
         if args.only and name not in args.only:
@@ -417,7 +445,13 @@ def main():
             native = work / "native.inputs"
             native.write_text(text)
             check(
-                work, args.writer.resolve(), args.solver.resolve(), name, native, kind
+                work,
+                args.writer.resolve(),
+                args.solver.resolve(),
+                name,
+                native,
+                kind,
+                reference=reference,
             )
     if args.refined_only:
         return
@@ -437,6 +471,7 @@ def main():
                 name,
                 ROOT / "Benchmarks" / name / file,
                 kind,
+                reference=reference,
             )
 
 

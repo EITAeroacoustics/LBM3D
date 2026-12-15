@@ -43,7 +43,7 @@ target_link_libraries(lbm3d_input PRIVATE AMReX::amrex_3d)
 if (NOT LBM_PREPROCESS_ONLY)
     setup_target_for_cuda_compilation(lbm3d_input)
 endif ()
-install(DIRECTORY Examples/UniformFlow Examples/ChannelWMLES
+install(DIRECTORY Examples/Assembly Examples/UniformFlow Examples/ChannelWMLES
     Examples/WallComparison
     DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
 install(FILES Examples/README.md Examples/InputNames.md Examples/InputMapping.md
@@ -70,6 +70,7 @@ else ()
     message(STATUS "LBM3D parallel HDF5 checkpoint support enabled via AMReX")
 endif ()
 set(lbm3d_caseio_headers
+    Source/Case/BodyRegion.H
     Source/Case/CaseData.H
     Source/Model/NumericalModel.H
     Source/Model/D3Q19.H
@@ -118,10 +119,7 @@ if (LBM_PREPROCESS_ONLY)
 endif ()
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
-add_library(lbm3d_solver STATIC
-    Source/Solver/SingleLevelDriver.cpp
-    Source/Solver/RunControl.cpp
-    Source/Solver/PhysicalStateDiagnostics.cpp
+add_library(lbm3d_kernel STATIC
     Source/LBM3D/LBM3D.cpp
     Source/LBM3D/InitializeState.cpp
     Source/LBM3D/AAWorkPlan.cpp
@@ -131,23 +129,35 @@ add_library(lbm3d_solver STATIC
     Source/LBM3D/ReflectingBoundary.cpp
     Source/LBM3D/HaloExchange.cpp
     Source/LBM3D/HaloExchangePlan.cpp)
-add_library(LBM3D::solver ALIAS lbm3d_solver)
-set_target_properties(lbm3d_solver PROPERTIES EXPORT_NAME solver)
-target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d)
+add_library(LBM3D::kernel ALIAS lbm3d_kernel)
+set_target_properties(lbm3d_kernel PROPERTIES EXPORT_NAME kernel)
+target_link_libraries(lbm3d_kernel PUBLIC AMReX::amrex_3d)
 if (LBM_DISTRIBUTION_FP32)
-    target_compile_definitions(lbm3d_solver PUBLIC LBM_DISTRIBUTION_FP32=1)
+    target_compile_definitions(lbm3d_kernel PUBLIC LBM_DISTRIBUTION_FP32=1)
 else ()
-    target_compile_definitions(lbm3d_solver PUBLIC LBM_DISTRIBUTION_FP32=0)
+    target_compile_definitions(lbm3d_kernel PUBLIC LBM_DISTRIBUTION_FP32=0)
 endif ()
-target_include_directories(lbm3d_solver
+target_include_directories(lbm3d_kernel
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 if (LBM_ENABLE_TEST_HOOKS)
-    target_sources(lbm3d_solver PRIVATE Tests/Core/MpiProfile.cpp)
+    target_sources(lbm3d_kernel PRIVATE Tests/Core/MpiProfile.cpp)
 endif ()
+setup_target_for_cuda_compilation(lbm3d_kernel)
+
+add_library(lbm3d_solver STATIC
+    Source/Solver/MultiRegionDriver.cpp
+    Source/Solver/SingleLevelDriver.cpp
+    Source/Solver/RunControl.cpp
+    Source/Solver/PhysicalStateDiagnostics.cpp)
+add_library(LBM3D::solver ALIAS lbm3d_solver)
+set_target_properties(lbm3d_solver PROPERTIES EXPORT_NAME solver)
+target_link_libraries(lbm3d_solver PUBLIC lbm3d_kernel)
+target_include_directories(lbm3d_solver PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 setup_target_for_cuda_compilation(lbm3d_solver)
 
 add_library(lbm3d_hierarchy STATIC
@@ -176,14 +186,14 @@ add_library(lbm3d_ibm STATIC
     Source/IBM/SurfelGpuSampler.cpp)
 add_library(LBM3D::ibm ALIAS lbm3d_ibm)
 set_target_properties(lbm3d_ibm PROPERTIES EXPORT_NAME ibm)
-target_link_libraries(lbm3d_ibm PUBLIC lbm3d_solver)
+target_link_libraries(lbm3d_ibm PUBLIC lbm3d_kernel)
 target_include_directories(lbm3d_ibm PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 setup_target_for_cuda_compilation(lbm3d_ibm)
 
-add_executable(exaflow
+add_library(exaflow_objects OBJECT
     Source/Application/run.cpp
     Source/Application/GridMappingPlan.cpp
     Source/Application/Checkpoint.cpp
@@ -194,33 +204,41 @@ add_executable(exaflow
     Source/Application/ModelOptions.cpp
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/SolverInput.cpp
-    Source/Application/SamplePlane.cpp
-    Source/Application/NativePlane.cpp
-    Source/Application/ScientificOutput.cpp
-    Source/Application/VolumeOutput.cpp
-    Source/Application/SamplePointPlan.cpp
-    Source/Application/SamplePoints.cpp
-    Source/Application/ProbeSeries.cpp
+    Source/Output/SamplePlane.cpp
+    Source/Output/NativePlane.cpp
+    Source/Output/ScientificOutput.cpp
+    Source/Output/VolumeOutput.cpp
+    Source/Sampling/SamplePointPlan.cpp
+    Source/Sampling/SamplePoints.cpp
+    Source/Output/ProbeSeries.cpp
     Source/Application/SurfelRunAdapter.cpp
-    Source/Application/SurfelSurfaceDensity.cpp
+    Source/Output/SurfelSurfaceDensity.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp)
-target_link_libraries(exaflow PRIVATE lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
-target_include_directories(exaflow PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
-target_compile_definitions(exaflow PRIVATE
+target_link_libraries(exaflow_objects PUBLIC lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
+target_include_directories(exaflow_objects PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
+target_compile_definitions(exaflow_objects PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)
-    foreach(target lbm3d_solver lbm3d_hierarchy lbm3d_ibm)
+    foreach(target lbm3d_kernel lbm3d_solver lbm3d_hierarchy lbm3d_ibm)
         target_compile_definitions(${target} PRIVATE LBM_ENABLE_TEST_HOOKS=1)
     endforeach()
-    target_sources(exaflow PRIVATE Tests/Core/StateStream.cpp
+    target_sources(exaflow_objects PRIVATE Tests/Core/StateStream.cpp
         Tests/PackageConsumer/VelocityObserver.cpp)
-    target_include_directories(exaflow PRIVATE
+    target_include_directories(exaflow_objects PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/PackageConsumer
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
+setup_target_for_cuda_compilation(exaflow_objects)
+add_executable(exaflow Source/Input/ConfigEntry.cpp)
+target_link_libraries(exaflow PRIVATE exaflow_objects)
+add_executable(lbm3d_solver_contract EXCLUDE_FROM_ALL Tests/Core/ContractInput.cpp)
+target_link_libraries(lbm3d_solver_contract PRIVATE exaflow_objects)
 setup_target_for_cuda_compilation(exaflow)
+setup_target_for_cuda_compilation(lbm3d_solver_contract)
 if (LBM_ENABLE_TEST_HOOKS)
     add_subdirectory(Tools/verification)
     add_dependencies(exaflow lbm3d_compare_state)
@@ -230,9 +248,10 @@ else()
     install(TARGETS exaflow RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 endif()
 
-install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
+install(TARGETS lbm3d_kernel lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
+    Source/Solver/MultiRegionDriver.H
     Source/Solver/SingleLevelDriver.H
     Source/Solver/FixedHierarchyDriver.H
     Source/Solver/CompositeMetrics.H
@@ -240,6 +259,8 @@ install(FILES
     Source/Solver/SolverParameters.H
     Source/LBM3D/Forcing.H
     Source/LBM3D/Collision.H
+    Source/LBM3D/RelaxationPolicy.H
+    Source/LBM3D/WallLaw.H
     Source/LBM3D/Smagorinsky.H
     Source/LBM3D/Spalding.H
     Source/LBM3D/Distribution.H
@@ -251,7 +272,7 @@ install(FILES
     Source/LBM3D/PhysicalPopulations.H
     Source/LBM3D/SpongeForceMask.H
     Source/LBM3D/PopulationStepCorrection.H
-    Source/Application/StepObserver.H
+    Source/Sampling/StepObserver.H
     Source/LBM3D/EquilibriumSponge.H
     Source/LBM3D/CaseDefinition.H
     Source/IBM/CompositeFluidVolumeCorrection.H
@@ -266,7 +287,9 @@ add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Source/Application/SolverInput.cpp)
 target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
 target_include_directories(lbm3d_lifecycle_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
 setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
 
 add_executable(lbm3d_sparse_sponge_contract EXCLUDE_FROM_ALL
@@ -280,7 +303,9 @@ target_link_libraries(lbm3d_equilibrium_sponge_response PRIVATE
     lbm3d_solver lbm3d_caseio)
 target_include_directories(lbm3d_equilibrium_sponge_response PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
 setup_target_for_cuda_compilation(lbm3d_equilibrium_sponge_response)
 
 add_executable(lbm3d_sponge_force_exclusion EXCLUDE_FROM_ALL
@@ -348,7 +373,9 @@ add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 target_include_directories(lbm3d_wall_boundary_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
 setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
 
 add_executable(lbm3d_symmetry_mirror_contract EXCLUDE_FROM_ALL
@@ -369,17 +396,19 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp
-    Source/Application/SamplePlane.cpp
-    Source/Application/NativePlane.cpp
-    Source/Application/ScientificOutput.cpp
-    Source/Application/VolumeOutput.cpp
-    Source/Application/SamplePointPlan.cpp
-    Source/Application/SamplePoints.cpp
-    Source/Application/ProbeSeries.cpp)
+    Source/Output/SamplePlane.cpp
+    Source/Output/NativePlane.cpp
+    Source/Output/ScientificOutput.cpp
+    Source/Output/VolumeOutput.cpp
+    Source/Sampling/SamplePointPlan.cpp
+    Source/Sampling/SamplePoints.cpp
+    Source/Output/ProbeSeries.cpp)
 target_link_libraries(lbm3d_final_state_contract PRIVATE
     lbm3d_input lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_final_state_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
 setup_target_for_cuda_compilation(lbm3d_final_state_contract)
 
@@ -507,7 +536,9 @@ add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_refined_surfel_contract PRIVATE
     lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_refined_surfel_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
 target_compile_definitions(lbm3d_refined_surfel_contract PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)

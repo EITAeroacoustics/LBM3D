@@ -24,18 +24,18 @@ boundary.z_max.type = no_slip_wall
 | 64 × 64 | 32000 | 0.0351% | 0.0406% |
 
 ```sh
-build-preprocess-cpu/exaflow_preprocess Benchmarks/SquareDuct/inputs_duct_32 \
+build-preprocess-cpu/lbm3d_preprocess_contract Benchmarks/SquareDuct/inputs_duct_32 \
   case.kind=square_duct package.path=/tmp/duct-case
-build/lbm3d/exaflow \
+build/lbm3d/lbm3d_solver_contract \
   package.path=/tmp/duct-case physics.nu=0.06 max_step=400
 ```
 
-解析剖面测试调用上述两个程序。脚本核对 y 首尾格心两个 x-z 截面完全一致，检查格点无重复和缺失，汇总数值与解析均速、相对 L2 误差、横向速度均方根、平均密度与收敛阶。结果保存在运行目录的 `result.json`，临时截面在统计后删除。
+解析剖面测试生成前处理和求解配置，调用安装版程序。脚本核对 y 首尾格心两个 x-z 截面完全一致，检查格点无重复和缺失，汇总数值与解析均速、相对 L2 误差、横向速度均方根、平均密度与收敛阶。结果保存在运行目录的 `result.json`，临时截面在统计后删除。
 
 ```sh
 python3 Benchmarks/SquareDuct/T14_square_duct.py \
-  build/lbm3d/exaflow /path/to/new-duct-run \
-  --preprocess build-preprocess-cpu/exaflow_preprocess
+  /path/to/exaflow/bin/exaflow /path/to/new-duct-run \
+  --preprocess /path/to/exaflow/bin/exaflow_preprocess
 ```
 
 `T14` 在 GPU 工作站运行 16／32／64 横向网格，并在 32 档比较 1／2／4 卡。它固定格点松弛时间 `τ=0.68`，随格距把 `physics.nu` 按 `dx`、`duct.force_y` 按 `dx²` 缩放。两种剖面误差需小于 2%，相邻两档收敛阶至少 1.5，多卡指标须一致且实际发生 MPI Halo 交换。2026-12-02 的二阶平衡态历史数据见 [validation_20261202.json](validation_20261202.json)；它验证当前恒定均匀体积力与壁面组合，不覆盖时空变化的体积力。

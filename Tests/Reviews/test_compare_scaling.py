@@ -30,7 +30,13 @@ from Benchmarks.SquareDuctScaling.T16_square_duct_scaling import (
     timing_summary,
 )
 
-from Benchmarks.SquareDuctScaling.compare_scaling import compare, verify_files
+from Benchmarks.SquareDuctScaling.compare_scaling import (
+    check_device_placement,
+    check_windows,
+    check_workstation,
+    compare,
+    verify_files,
+)
 
 
 class ScalingSetupTest(unittest.TestCase):
@@ -80,7 +86,7 @@ class ScalingSetupTest(unittest.TestCase):
                 file=stdout,
             )
             print(
-                "LBM_TIMING_START step=10\nLBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=0.5 sec_per_step=0.01\nCASE PACKAGE completed step=60 time=1",
+                "LBM_TIMING_START step=10\nLBM_SINGLE_LEVEL_TIMING steps=20 elapsed_max_s=0.2 sec_per_step=0.01\nCASE PACKAGE completed step=30 time=1",
                 file=stdout,
             )
         print("AMReX (26.11) finalized", file=stdout)
@@ -113,7 +119,7 @@ class ScalingSetupTest(unittest.TestCase):
             (root / "strong").rename(moved / "strong")
             verify_files(report, moved)
             run = mode["runs"][0]
-            with patch.dict(run, elapsed_max_s=1.0, sec_per_step=0.02):
+            with patch.dict(run, elapsed_max_s=0.4, sec_per_step=0.02):
                 with self.assertRaisesRegex(ValueError, "timing"):
                     verify_files(report, moved)
             with patch.dict(mode["device_placement"]["1"][0], host="other"):
@@ -162,15 +168,59 @@ class ScalingSetupTest(unittest.TestCase):
             self.assertEqual(cmd, ["mpirun", "-n", "4"])
             self.assertNotIn("CUDA_VISIBLE_DEVICES", env)
 
-    def test_optional_workstation_binding(self):
+    def test_workstation_baseline(self):
+        directory = Path(__file__).parent / "exaflow_core_20261215"
+        identities = set()
+        for grid in (128, 256, 512):
+            with self.subTest(grid=grid):
+                report = json.loads((directory / f"{grid}.json").read_text())
+                self.assertTrue(performance_eligible(report))
+                check_workstation(report)
+                self.assertEqual(report["warmup_steps"], 10)
+                self.assertEqual(report["timed_steps"], 20)
+                self.assertEqual(report["repeats"], 3)
+                identities.add((report["preprocess_sha256"], report["solver_sha256"]))
+                for name, mode in report["modes"].items():
+                    self.assertEqual(mode["grid_size"], grid)
+                    check_windows(mode, name)
+                    check_device_placement(mode, name)
+        self.assertEqual(len(identities), 1)
+
+    def test_archived_workstation_windows(self):
+        directory = Path(__file__).parent / "t16_ucx_20261215"
+        for grid in (128, 256, 512):
+            with self.subTest(grid=grid):
+                report = json.loads((directory / f"{grid}.json").read_text())
+                self.assertEqual(report["timed_steps"], 50)
+                self.assertTrue(performance_eligible(report))
+                check_workstation(report)
+                for name, mode in report["modes"].items():
+                    self.assertEqual(mode["grid_size"], grid)
+                    check_windows(mode, name, report["timed_steps"])
+                    check_device_placement(mode, name)
+
+    def test_workstation_ucx_binding(self):
         launch = Launch(**json.loads((HERE / "workstation.json").read_text()))
+        mpi = "mpirun --mca pml ucx --mca pml_ucx_tls any --mca btl ^uct".split()
         with patch.dict(os.environ, {}, clear=True):
-            cmd, env = launch.command(2, solver=True)
-            self.assertIn("ppr:1:numa", cmd)
-            self.assertEqual(env["LBM_GPU_MAP"], "0,2")
-            pre, cpu_env = launch.command(2, solver=False)
-            self.assertNotIn("LBM_GPU_MAP", cpu_env)
-            self.assertNotIn(str(RANK_WRAPPER), pre)
+            for ranks, devices in ((1, "0"), (2, "0,2"), (4, "0,1,2,3")):
+                binding = []
+                if ranks > 1:
+                    binding = [
+                        "--map-by",
+                        f"ppr:{ranks // 2}:numa",
+                        "--bind-to",
+                        "numa",
+                    ]
+                expected = [*mpi, *binding, "-n", str(ranks)]
+                pre, cpu_env = launch.command(ranks, solver=False)
+                self.assertEqual(pre, expected)
+                self.assertNotIn("LBM_GPU_MAP", cpu_env)
+                cmd, env = launch.command(ranks, solver=True)
+                self.assertEqual(
+                    cmd, [*expected, "python3", str(RANK_WRAPPER), "--require-unbound"]
+                )
+                self.assertEqual(env["LBM_GPU_MAP"], devices)
             with self.assertRaises(ValueError):
                 Launch(gpu_maps={"2": "0,0"}).command(2, solver=True)
         with patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "3,1"}):
@@ -280,6 +330,10 @@ class ScalingComparisonTest(unittest.TestCase):
         )
         # Synthetic qualification for the comparison unit tests only.
         self.archived = copy.deepcopy(self.old)
+        self.old["timed_steps"] = 20
+        for mode in self.old["modes"].values():
+            for run in mode["runs"]:
+                run["elapsed_max_s"] = run["sec_per_step"] * 20
         self.old.update(
             resource_isolation="exclusive",
             isolation_evidence="test allocation",
@@ -296,6 +350,37 @@ class ScalingComparisonTest(unittest.TestCase):
             }
         self.new = copy.deepcopy(self.old)
 
+    def test_workstation_requires_ucx_and_consistent_physical_devices(self):
+        self.old.update(json.loads((HERE / "workstation.json").read_text()))
+        for mode in self.old["modes"].values():
+            devices = mode["device_placement"]
+            devices["2"] = [devices["4"][0], devices["4"][2]]
+        check_workstation(self.old)
+
+        # Matching launch options in both reports do not establish the profile.
+        for key, value in (("mpi_options", ""), ("rank_options", {}), ("gpu_maps", {})):
+            with (
+                patch.dict(self.old, {key: value}),
+                self.assertRaisesRegex(ValueError, key),
+            ):
+                check_workstation(self.old)
+        devices = self.old["modes"]["weak"]["device_placement"]
+        with (
+            patch.dict(devices, {"2": devices["4"][:2]}),
+            self.assertRaisesRegex(ValueError, "GPU mismatch"),
+        ):
+            check_workstation(self.old)
+        with (
+            patch.dict(
+                self.old["modes"]["strong"]["device_placement"]["4"][3], host="node1"
+            ),
+            self.assertRaisesRegex(ValueError, "one host"),
+        ):
+            check_workstation(self.old)
+        del self.old["modes"]["weak"]
+        with self.assertRaisesRegex(ValueError, "both modes"):
+            check_workstation(self.old)
+
     def test_isolation_is_independent_of_completed_windows(self):
         self.assertTrue(performance_eligible(self.old))
         for changes in (
@@ -311,7 +396,6 @@ class ScalingComparisonTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(self.old, candidate)
         for candidate in (
-            self.archived,
             dict(self.new, performance_eligible=False),
             dict(self.new, performance_eligible="true"),
         ):
@@ -320,10 +404,8 @@ class ScalingComparisonTest(unittest.TestCase):
             rows = compare(candidate, candidate, inspect_only=True)
             self.assertEqual(len(rows), 6)
             self.assertTrue(all(row["performance_eligible"] is False for row in rows))
-        with self.assertRaisesRegex(ValueError, "10\\+50"):
-            compare(
-                self.archived, dict(self.archived, timed_steps=49), inspect_only=True
-            )
+        with self.assertRaisesRegex(ValueError, "10\\+20"):
+            compare(self.old, dict(self.old, timed_steps=49), inspect_only=True)
 
     def test_replay_inputs(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -383,13 +465,13 @@ class ScalingComparisonTest(unittest.TestCase):
         content = (
             "turbulence.model = laminar\nwall.model = resolved\n"
             "CASE PACKAGE mapping=automatic\nLBM_TIMING_START step=10\n"
-            "LBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=0.5 sec_per_step=0.01\n"
-            "CASE PACKAGE completed step=60\nAMReX (26.11) finalized\n"
+            "LBM_SINGLE_LEVEL_TIMING steps=20 elapsed_max_s=0.2 sec_per_step=0.01\n"
+            "CASE PACKAGE completed step=30\nAMReX (26.11) finalized\n"
         )
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "run.log"
             log.write_text(content)
-            self.assertEqual(pure_step_timing(log, content), (0.5, 0.01))
+            self.assertEqual(pure_step_timing(log, content), (0.2, 0.01))
             for changed in (
                 content.replace("laminar", "smagorinsky"),
                 content.replace("resolved", "spalding"),
@@ -401,9 +483,9 @@ class ScalingComparisonTest(unittest.TestCase):
                     pure_step_timing(log, changed)
             for changed in (
                 content.replace("step=10\n", "step=10\nsaving fields\n"),
-                content.replace("0.5 ", "1.5 "),
-                content.replace("step=60", "step=600"),
-                content.replace("step=60", "step=60.0"),
+                content.replace("0.2 ", "1.5 "),
+                content.replace("step=30", "step=600"),
+                content.replace("step=30", "step=30.0"),
                 content.replace("automatic", "automatic_override"),
                 content.replace("0.01", "0.01oops"),
                 content + "CASE PACKAGE completed step=600\n",
@@ -440,46 +522,22 @@ class ScalingComparisonTest(unittest.TestCase):
         for name, mode in self.new["modes"].items():
             for run in mode["runs"]:
                 run["sec_per_step"] = 0.004 if run["gpus"] == 1 else 0.003
-                run["elapsed_max_s"] = run["sec_per_step"] * 50
+                run["elapsed_max_s"] = run["sec_per_step"] * 20
             mode["summary"] = timing_summary(mode["runs"], name)
         for row in compare(self.old, self.new):
             if row["gpus"] == 4:
                 expected = 2 if row["mode"] == "strong" else -1
                 self.assertAlmostEqual(row["after_excess_ms"], expected)
 
-    def test_model_only(self):
-        old = copy.deepcopy(self.archived)
-        new = copy.deepcopy(self.archived)
-        for report in (old, new):
-            for mode in report["modes"].values():
-                mode["common_run_sha256"] = dict.fromkeys(("1", "2", "4"), "run")
-                mode["input_sha256"] = {
-                    key: {"preprocess.inputs": "pre", "run.inputs": "model"}
-                    for key in ("1", "2", "4")
-                }
-        new["smagorinsky_cs"] = 0.1
-        with self.assertRaisesRegex(ValueError, "different turbulence"):
-            compare(old, new, inspect_only=True)
-        with self.assertRaisesRegex(ValueError, "inspect-only"):
-            compare(self.old, self.new, compare_model=True)
-        rows = compare(old, new, compare_model=True, inspect_only=True)
-        self.assertEqual(rows[0]["after_cs"], 0.1)
-        self.assertTrue(all(row["performance_eligible"] is False for row in rows))
-        for key in ("solver_sha256", "preprocess_sha256", "mpi_options"):
-            with self.assertRaises(ValueError):
-                compare(
-                    old,
-                    dict(new, **{key: "changed"}),
-                    compare_model=True,
-                    inspect_only=True,
-                )
-        mode = new["modes"]["weak"]
-        mode["input_sha256"]["1"]["preprocess.inputs"] = "changed"
-        with self.assertRaisesRegex(ValueError, "preprocessor inputs"):
-            compare(old, new, compare_model=True, inspect_only=True)
-        mode["common_run_sha256"]["4"] = "changed"
-        with self.assertRaisesRegex(ValueError, "common run"):
-            compare(old, new, compare_model=True, inspect_only=True)
+    def test_diagnostic_mode_requires_current_metadata(self):
+        for key in ("mpirun", "rank_options", "wall_model", "turbulence_model"):
+            report = dict(self.old)
+            del report[key]
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                compare(report, report, inspect_only=True)
+        del self.new["modes"]["strong"]["device_placement"]
+        with self.assertRaisesRegex(ValueError, "device_placement"):
+            compare(self.new, self.new, inspect_only=True)
 
     def test_modern_model_pair_is_mandatory(self):
         self.assertEqual(len(compare(self.old, self.new)), 6)
@@ -496,25 +554,21 @@ class ScalingComparisonTest(unittest.TestCase):
             del changed[key]
             with self.assertRaisesRegex(ValueError, key):
                 compare(self.old, changed)
-        with self.assertRaisesRegex(ValueError, "legacy"):
-            compare(
-                self.old,
-                dict(self.new, smagorinsky_cs=0.1),
-                compare_model=True,
-                inspect_only=True,
-            )
+        with self.assertRaisesRegex(ValueError, "turbulence_model"):
+            compare(self.old, dict(self.new, smagorinsky_cs=0.1), inspect_only=True)
 
-    def test_archived_models_require_diagnostic_replay(self):
+    def test_archived_models_are_rejected_even_for_inspection(self):
         legacy = dict(
             self.archived,
+            timed_steps=20,
             resource_isolation="exclusive",
             isolation_evidence="synthetic",
             performance_eligible=True,
         )
         with self.assertRaisesRegex(ValueError, "turbulence_model"):
             compare(legacy, legacy)
-        rows = compare(legacy, legacy, inspect_only=True)
-        self.assertTrue(all(row["performance_eligible"] is False for row in rows))
+        with self.assertRaisesRegex(ValueError, "turbulence_model"):
+            compare(legacy, legacy, inspect_only=True)
         for key, bad in (
             ("wall_model", "spalding"),
             ("turbulence_model", "smagorinsky"),
@@ -589,8 +643,8 @@ class ScalingComparisonTest(unittest.TestCase):
         self.new["modes"]["strong"]["y_slab_owners"]["2"].reverse()
         with self.assertRaisesRegex(ValueError, "y_slab_owners"):
             compare(self.old, self.new)
-        self.new["timed_steps"] = 49
-        with self.assertRaisesRegex(ValueError, "10\\+50"):
+        self.new["timed_steps"] = 50
+        with self.assertRaisesRegex(ValueError, "10\\+20"):
             compare(self.old, self.new)
 
     def test_matching_inconsistent_reports_are_rejected(self):
@@ -604,7 +658,7 @@ class ScalingComparisonTest(unittest.TestCase):
             with self.subTest(field=field), patch.dict(mode, {field: changed}):
                 with self.assertRaises(ValueError):
                     compare(self.new, self.new)
-        for value in (0, float("nan"), 50, None):
+        for value in (0, float("nan"), 20, None):
             with patch.dict(mode["runs"][0], elapsed_max_s=value):
                 with self.assertRaisesRegex(ValueError, "elapsed"):
                     compare(self.new, self.new)

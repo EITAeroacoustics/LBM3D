@@ -8,8 +8,8 @@
 
 ```sh
 python3 -B -m unittest Tests.Reviews.test_turbulence_reference Tests.Reviews.test_wmles_targets Tests.Reviews.test_wall_windows
-cmake --build "$CPU" --target exaflow_preprocess lbm3d_wall_events lbm3d_eb_package_contract
-cmake --build "$GPU" --target exaflow lbm3d_channel_wmles lbm3d_refined_surfel_contract lbm3d_wall_return_guard_contract
+cmake --build "$CPU" --target exaflow_preprocess lbm3d_preprocess_contract lbm3d_wall_events lbm3d_eb_package_contract
+cmake --build "$GPU" --target exaflow lbm3d_solver_contract lbm3d_channel_wmles lbm3d_refined_surfel_contract lbm3d_wall_return_guard_contract
 PRE="$CPU/exaflow_preprocess"
 ```
 
@@ -106,8 +106,8 @@ cmake --build "$CPU" --target lbm3d_eb_package_contract
 选测名 `wall-d48`。CPU 和 CUDA 分开构建，均开启 `LBM_ENABLE_TEST_HOOKS`，CPU 另启用开发案例。沿用前文的 Python、MPI 和 Parallel HDF5 环境。需要四张可用 GPU 和一个尚不存在的输出目录。
 
 ```sh
-cmake --build "$CPU" --target exaflow_preprocess
-cmake --build "$GPU" --target exaflow lbm3d_refined_surfel_contract
+cmake --build "$CPU" --target exaflow_preprocess lbm3d_preprocess_contract
+cmake --build "$GPU" --target exaflow lbm3d_solver_contract lbm3d_refined_surfel_contract
 python3 Tests/Preprocess/wall_d48.py "$CPU" "$GPU" "$OUT"
 ```
 

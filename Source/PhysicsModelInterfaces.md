@@ -1,6 +1,8 @@
 # P4 物理模型接口与迁移方案
 
-**状态为设计提案。** 基线为 `codex/lbm3d-amrex-release` 的 `d4f53af`。本轮承接[已完成的应用层模型规则](../Tests/Reviews/core_p4_20261215.md)，进一步隔离内核选择和壁面律。下文新增的类型与函数均为拟议接口。模型的数值研究与物理验收仍按[湍流与壁面模型计划](TurbulencePlan.md)独立推进。
+**迁移进度（2026-12-15）**　P1 已拆分 [kernel 与 solver](CoreExtensions.md#单层推进接口)。P2 第一阶段将 AA 和 IBM 共用的主机松弛分派移至 [RelaxationPolicy.H](LBM3D/RelaxationPolicy.H)，碰撞公式仅依赖策略的 EffectiveTau。奇步拆分保留原分子松弛限制。平壁和曲面采样通过 [WallLaw.H](LBM3D/WallLaw.H) 分别绑定同一标量律，采样、单位转换和写回仍由调用方负责。自定义调用方直接使用 DispatchRelaxation 时须包含 RelaxationPolicy.H。只链接 ibm 的调用方若还使用单层驱动，需显式链接 solver。
+
+**下文为迁移设计。** 具体模型参数仍出现在构造函数和物理读取器中。统一参数计划、按模型声明执行约束及新增模型注册尚未实现。 基线为 `codex/lbm3d-amrex-release` 的 `d4f53af`。本轮承接[已完成的应用层模型规则](../Tests/Reviews/core_p4_20261215.md)，进一步隔离内核选择和壁面律。下文新增的类型与函数均为拟议接口。模型的数值研究与物理验收仍按[湍流与壁面模型计划](TurbulencePlan.md)独立推进。
 
 **当前范围。** 湍流闭合只考虑 LES，壁面函数独立选择。螺旋桨滑移网格的参考系、跨域输运和同步单独设计，见[两条开发线的接口与迁移方案](LESAndSlidingInterface.md)。[多域和多固体装配](RegionAssembly.md)持有区域、运动及固体归属。P4 不在驱动或松弛模型中预埋动网格开关。下文的零改动目标针对迁移后的同类模型扩展。
 
@@ -52,7 +54,7 @@ struct PhysicsPlan {
 PhysicsPlan MakePhysicsPlan(ModelOptions const& selected);
 ```
 
-[输入适配](Application/SolverInput.cpp)完成组合检查后生成计划。`MakePhysicsPlan` 只转换已选模型，不读取文件或分配场。[RunPlan](Application/RunPlan.cpp) 仍用原选择校验案例包，再将 `solver` 交给驱动，将 `eb_wall` 交给表面适配器。计划只在装配期间存在，避免同一份参数在启动后有两个可写来源。`ReadSolverParameters()` 是内部输入辅助函数，不在[安装清单](../CMakeLists.txt)中。旧测试可继续读取它能表示的参数。需要曲面反馈时，调用方必须显式装配 IBM。
+[输入适配](Application/SolverInput.cpp)完成组合检查后生成计划。`MakePhysicsPlan` 只转换已选模型，不读取文件或分配场。[RunPlan](Application/RunPlan.cpp) 仍用原选择校验案例包，再将 `solver` 交给驱动，将 `eb_wall` 交给表面适配器。计划只在装配期间存在，避免同一份参数在启动后有两个可写来源。应用和内部测试共用 `ReadSolverInput()`，从返回对象读取推进参数和模型选择。需要曲面反馈时，调用方必须显式装配 IBM。
 
 | 数据 | 负责模块 | 生命周期和内容 |
 |---|---|---|
@@ -66,14 +68,13 @@ PhysicsPlan MakePhysicsPlan(ModelOptions const& selected);
 
 ### 3.2 公开构造入口的迁移
 
-复审建议保持 `SolverParameters` 的现有布局。旧构造参数与新的模型选择若同时保存在一个可写对象中，容易让执行参数与续算身份分离。采用两个明确的构造入口，共用一条初始化路径。
+当前实现使用 `SolverParameters` 和 `LBM3D` 各自唯一的构造接口。P4.2 一次迁移所有调用方及独立消费者，公开头变更后重新编译依赖方。
 
-1. 旧调用保留 `smagorinsky_cs`、`spalding_layer` 和原 `LBM3D` 构造方式。仅由兼容转换函数把旧字段解释为 `PhysicsParameters`。
-2. 新驱动重载在 `SolverParameters` 后显式接收 `PhysicsParameters`，无默认参数。旧模型字段必须未赋 Cs 且采样层为零。新层构造形式为 `LBM3D(nu, physics, definition, geometry, layout)`，避免与旧尾部可选标量混淆。后续同类模型只增加模型族的注册项。
-3. [SolverInput](Application/SolverInput.H)保留规范化选择。P4.1 仅在进入旧驱动前派生旧字段，P4.2 起应用装配直接使用新入口。预检、计时校验与断点一律读取原选择，特别是显式零值。无法由旧参数表示的新模型不能静默降级。
-4. 分层入口仍在创建层前检查单层限制。每层继续校验黏度、实际几何及海绵数据。保留导出目标和原有源码用法。新增公开头同步更新安装清单、依赖检查与独立消费者，检查旧调用、新调用及混合参数拒绝。公开类型布局变化时重新编译依赖方。
+1. 将 `smagorinsky_cs` 和 `spalding_layer` 从通用推进参数移入模型参数。驱动在 `SolverParameters` 后显式接收 `PhysicsParameters`，层构造统一为 `LBM3D(nu, physics, definition, geometry, layout)`。删除相应标量入口。
+2. [SolverInput](Application/SolverInput.H)保存规范化选择。预检、计时校验与断点均使用原选择，特别是显式零值。应用装配只派生一次执行参数。
+3. 分层入口在创建层前检查单层限制。每层校验黏度、实际几何及海绵数据。公开头、安装清单、依赖检查与独立消费者同步更新。
 
-### 3.3 输入及续算兼容
+### 3.3 输入及续算身份
 
 下表仅适用于现有固定域。拟议的具名装配先对整套配置校验模型选择，再逐区核对实际支撑。无固体区域不能套用单个固定 STL 包的曲面校验。单层转子另按[分项验证要求](LESAndSlidingInterface.md#分开验证静态多体与旋转域的-eb2-接入)评审。
 
@@ -112,7 +113,7 @@ struct ExampleRelaxation {
 - 每层继续由核心根据 `dt = h` 计算 `tau0 = 0.5 + 3 * nu / h` 和 `impulse = dt * F`。主机将本层分子松弛时间与系数组合为可按值捕获的具体策略。禁止跨层缓存首层的 τ。
 - `incoming` 是本格按物理方向解码的 19 个 FP64 分布值。方向数组只读。核心已在碰撞时刻完成半步力或海绵宏观量修正。策略可用冲量计算所需应力，禁止再对速度施加半步力。仅在 `Forced && !Sponge` 时传入真模板实参。
 - 策略只返回有限且大于 0.5 的有效 τ。现有 BGK、Guo、Type II 源项、写回顺序和 FP32 偏差编码留在核心。不得以静默截断改变旧公式。现有模型的适用性检查保留在启动阶段。
-- AA 的各工作批次和 IBM 的 `PhysicalPopulationReader::WithRelaxation` 共用拟议的 `RelaxationDispatch.H`。保留原标量重载，委托到同一派发函数。IBM 继续调用 `ReadPostCollisionCell` 复用同一碰撞，不另写近似公式。该重算仍只允许无海绵的层。
+- AA 的各工作批次和 IBM 的 `PhysicalPopulationReader::WithRelaxation` 共用拟议的 `RelaxationDispatch.H`。统一通过模型参数派发。IBM 继续调用 `ReadPostCollisionCell` 复用同一碰撞，不另写近似公式。该重算仍只允许无海绵的层。
 - 在创建读取器时按值复制本层的紧凑参数，连同当时的 AA 奇偶状态一起使用。旧态读取器和开放边界使用的步后读取器都要迁移。异步读取须在下一次推进前结束，禁止捕获指向临时计划的指针。
 
 ### 4.2 标量壁面律
@@ -158,7 +159,7 @@ struct ExampleWallLaw {
 | EB2，旧步为偶 | `Prepare` | `Apply → BeginFill → Finish → 域外边界` |
 | EB2，旧步为奇 | `Prepare` | `BeginScatterAA → Finish → Apply → 域外边界` |
 
-固定分层只在最细层的每个实际子步执行表面修正。保持每父步两个子步及 Chen 2006 同步次序。`StepObserver` 只观察完成的步。保留 [PopulationStepCorrection](LBM3D/PopulationStepCorrection.H) 的单一写入约定，不把平壁修正并入该接口。传入非空修正器会影响现有 Halo 重叠条件，无表面修正时保持空指针。固定 EB2 即使关闭壁面反馈也必须保留反射修正器。
+固定分层只在最细层的每个实际子步执行表面修正。保持每父步两个子步及 Chen 2006 同步次序。`StepObserver` 只观察完成的步。保留 [PopulationStepCorrection](LBM3D/PopulationStepCorrection.H) 的单一写入约定，不把平壁修正并入该接口。修正器默认整批推进。只有声明 `AllowsOddCollisionSplit()` 的修正器才可在层流奇步使用[现有 Halo 重叠路径](IBM/PARALLEL_SCHEDULE.md#奇步碰撞与同层交换)。旧的自定义修正器沿用默认实现即可。该虚函数变更要求重新编译链接该接口的调用方。无表面修正时保持空指针。固定 EB2 即使关闭壁面反馈也必须保留反射修正器。
 
 ## 5. 新模型的改动范围
 
@@ -179,12 +180,12 @@ struct ExampleWallLaw {
 
 ## 6. 实施顺序和退出条件
 
-每步单独审查、验证并提交。先固定基线行为，再替换一个入口。若某步失败，撤回该步，保留前一步已验证的实现。兼容入口只做参数转换，不维护第二套数值实现。
+每步单独审查、验证并提交。先固定基线行为，再替换一个入口。若某步失败，撤回该步，保留前一步已验证的实现。每次替换同步移除已退役的入口和调用。
 
 | 阶段 | 本步改动 | 进入下一步前应取得的证据 |
 |---|---|---|
 | **P4.1　固定模型选择** | 先补输入与标识对照。仅调整 `Application` 的 `ModelOptions`、`SolverInput` 和直接调用者。保存规范化选择，集中生成现有字段。维持原驱动签名 | 配置与原生参数同义，缺省、显式零、缺项、非法组合、平壁采样层和 T16 限制逐项核对。T17 对照标识文本，T83 按需核对预检，T75 对照默认路径跨分区续算 |
-| **P4.2　统一执行参数** | 引入只读计划、显式模型参数重载和旧入口转换。`SolverParameters.H` 保持原样。构造层暂时仍调用原计算入口 | 独立消费者用旧接口和新接口分别构建。核对相同输入的等价参数、冲突拒绝、分层限制及安装头闭包。T10、T08、T27 核对默认推进 |
+| **P4.2　统一执行参数** | 引入只读计划与显式模型参数，统一驱动和层构造入口，保留现有计算公式 | 独立消费者仅用新接口构建。核对执行参数、分层限制及安装头闭包。T10、T08、T27 核对默认推进 |
 | **P4.3　统一松弛派发** | 一次迁移 AA、两处读取器构造和 IBM 重算。移出 `Collision.H` 中的具体模型选择。保留碰撞表达式和原有模板实参 | T08、1000 步 `lbm3d_aa_double_buffer_contract`、`lbm3d_step_correction_contract`。按影响补 T27、T28 结构及极薄补丁、T34 固定表面逐位检查。核对默认模型在体积力开启和关闭时的结果 |
 | **P4.4a　平壁接入** | 分离标量壁面律和几何采样。保留 `ChannelWall` 的施加时点及既有公开校验入口 | T13、T23 检查默认壁面及逐面边界。单独编译壁面律接口样例。确认关闭路径无壁面采样资源 |
 | **P4.4b　曲面接入** | 将表面适配器对具体模型名的判断替换为可选曲面参数。由反射修正器将采样所需的壁面律传给曲面采样器 | 主机测试覆盖采样与反馈组合。T33、T34、T71 默认模式核对固定 EB2 反射和跨分区结果。保留最细层每个子步的读写顺序 |

@@ -1,6 +1,6 @@
 # 案例与输出目录
 case.type = uniform
-package.directory = package-v1
+package.directory = package
 
 # 计算域与基础网格，按 x y z 排列
 domain.lower_corner = 0 0 0

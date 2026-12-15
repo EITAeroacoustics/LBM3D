@@ -1,0 +1,327 @@
+{
+  "original": {
+    "case": "axes_1_height_2_slabs_0_openx_1_openy_1_ranks_1",
+    "passed": false,
+    "observed": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        10,
+        0
+      ]
+    ]
+  },
+  "status": "failed",
+  "message": "mpirun has exited due to process rank 0 with PID 0 on node a-Default-string exiting improperly.",
+  "replay": "5265be6a63f1e5fcf2fbf76e56a3c610fdf6255d8b0d218c470224d6091bec0c",
+  "isolated": [
+    {
+      "launcher_status": 0,
+      "issues": [],
+      "steps": [
+        "0",
+        "1",
+        "2",
+        "10"
+      ]
+    },
+    {
+      "launcher_status": 0,
+      "ranks": {
+        "0": {
+          "pid": "2763714",
+          "events": [
+            [
+              "init",
+              "1797335248.242831776",
+              0
+            ],
+            [
+              "enter",
+              "1797335248.982555414",
+              0
+            ],
+            [
+              "return",
+              "1797335249.029510066",
+              0
+            ],
+            [
+              "atexit",
+              "1797335249.029554443",
+              0
+            ]
+          ],
+          "states": [
+            "RUNNING",
+            "SYNC REGISTERED",
+            "IOF COMPLETE",
+            "WAITPID FIRED",
+            "NORMALLY TERMINATED"
+          ],
+          "wait": [
+            "2763695 1797335249.093657 wait4(-1, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WNOHANG, NULL) = 2763714"
+          ]
+        }
+      },
+      "issues": [],
+      "steps": [
+        "0",
+        "1",
+        "2",
+        "10"
+      ]
+    },
+    {
+      "launcher_status": 0,
+      "ranks": {
+        "0": {
+          "pid": "2763742",
+          "events": [
+            [
+              "init",
+              "1797335249.747648710",
+              0
+            ],
+            [
+              "enter",
+              "1797335250.457163981",
+              0
+            ],
+            [
+              "return",
+              "1797335250.504179227",
+              0
+            ],
+            [
+              "atexit",
+              "1797335250.504233473",
+              0
+            ]
+          ],
+          "states": [
+            "RUNNING",
+            "SYNC REGISTERED",
+            "IOF COMPLETE",
+            "WAITPID FIRED",
+            "NORMALLY TERMINATED"
+          ],
+          "wait": [
+            "2763726 1797335250.572728 wait4(-1, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WNOHANG, NULL) = 2763742"
+          ]
+        }
+      },
+      "issues": [],
+      "steps": [
+        "0",
+        "1",
+        "2",
+        "10"
+      ]
+    }
+  ],
+  "repeat_status": "passed",
+  "repeat_cases": 30,
+  "T16_256": {
+    "preprocessor": "efbcfa882553816033ef02d1a6cba66f50891f1264a325e82a466d6ffa55029e",
+    "first_status": "failed",
+    "command": {
+      "command": [
+        "mpirun",
+        "--mca",
+        "pml",
+        "ucx",
+        "--mca",
+        "pml_ucx_tls",
+        "any",
+        "--mca",
+        "btl",
+        "^uct",
+        "--map-by",
+        "ppr:1:numa",
+        "--bind-to",
+        "numa",
+        "-n",
+        "2",
+        "/home/hanbo/workspace/LBM/runs/ib01-02-aad95ada-1929/candidate/freeze/exaflow/bin/exaflow_preprocess",
+        "--config",
+        "/dev/shm/exaflow-retest-7v1lfzj6/ucx256/scaling/weak/inputs-2gpu/preprocess.inputs"
+      ],
+      "exit_code": 1,
+      "gpu_map": null,
+      "log": "preprocess-2ranks.log",
+      "work": "/dev/shm/exaflow-retest-7v1lfzj6/ucx256/scaling/packages-av0mzf7w/weak-2gpu"
+    },
+    "isolated": [
+      {
+        "launcher_status": 0,
+        "issues": [],
+        "complete": true
+      },
+      {
+        "launcher_status": 0,
+        "ranks": {
+          "1": {
+            "pid": "2775609",
+            "events": [
+              [
+                "init",
+                "1797335948.989470877",
+                0
+              ],
+              [
+                "enter",
+                "1797335951.041397207",
+                0
+              ],
+              [
+                "return",
+                "1797335952.058425354",
+                0
+              ],
+              [
+                "atexit",
+                "1797335952.058476130",
+                0
+              ]
+            ],
+            "states": [
+              "RUNNING",
+              "SYNC REGISTERED",
+              "IOF COMPLETE",
+              "WAITPID FIRED",
+              "NORMALLY TERMINATED"
+            ],
+            "wait": [
+              "2775592 1797335952.061185 wait4(-1, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WNOHANG, NULL) = 2775609"
+            ]
+          },
+          "0": {
+            "pid": "2775608",
+            "events": [
+              [
+                "init",
+                "1797335948.989625924",
+                0
+              ],
+              [
+                "enter",
+                "1797335951.042096583",
+                0
+              ],
+              [
+                "return",
+                "1797335952.059887257",
+                0
+              ],
+              [
+                "atexit",
+                "1797335952.059942152",
+                0
+              ]
+            ],
+            "states": [
+              "RUNNING",
+              "SYNC REGISTERED",
+              "IOF COMPLETE",
+              "WAITPID FIRED",
+              "NORMALLY TERMINATED"
+            ],
+            "wait": [
+              "2775592 1797335952.062625 wait4(-1, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WNOHANG, NULL) = 2775608"
+            ]
+          }
+        },
+        "issues": [],
+        "complete": true
+      },
+      {
+        "launcher_status": 0,
+        "ranks": {
+          "0": {
+            "pid": "2775745",
+            "events": [
+              [
+                "init",
+                "1797335952.928603032",
+                0
+              ],
+              [
+                "enter",
+                "1797335955.034285917",
+                0
+              ],
+              [
+                "return",
+                "1797335956.055439108",
+                0
+              ],
+              [
+                "atexit",
+                "1797335956.055486680",
+                0
+              ]
+            ],
+            "states": [
+              "RUNNING",
+              "SYNC REGISTERED",
+              "IOF COMPLETE",
+              "WAITPID FIRED",
+              "NORMALLY TERMINATED"
+            ],
+            "wait": [
+              "2775729 1797335956.058022 wait4(-1,  [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WNOHANG, NULL) = 2775745"
+            ]
+          },
+          "1": {
+            "pid": "2775746",
+            "events": [
+              [
+                "init",
+                "1797335952.928602204",
+                0
+              ],
+              [
+                "enter",
+                "1797335955.036949227",
+                0
+              ],
+              [
+                "return",
+                "1797335956.055981437",
+                0
+              ],
+              [
+                "atexit",
+                "1797335956.056036932",
+                0
+              ]
+            ],
+            "states": [
+              "RUNNING",
+              "SYNC REGISTERED",
+              "WAITPID FIRED",
+              "IOF COMPLETE",
+              "NORMALLY TERMINATED"
+            ],
+            "wait": [
+              "2775729 1797335956.058378 wait4(-1, [{WIFEXITED(s) && WEXITSTATUS(s) == 0}], WNOHANG, NULL) = 2775746"
+            ]
+          }
+        },
+        "issues": [],
+        "complete": true
+      }
+    ]
+  }
+}

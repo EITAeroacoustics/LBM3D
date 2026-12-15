@@ -1,4 +1,4 @@
-"""Run the installed LBM3D verification cases on one four-GPU Linux host."""
+"""Run the installed exaflow verification cases on one four-GPU Linux host."""
 
 from __future__ import annotations
 
@@ -210,6 +210,11 @@ def records(result, key, expected):
 
 
 def check_scaling(result, args):
+    if args.launch_config:
+        requested = json.loads(args.launch_config.read_text())
+        for key, value in requested.items():
+            if result.get(key) != value:
+                raise ValueError(f"T16 launch configuration mismatch: {key}")
     isolation = args.resource_isolation or "unconfirmed"
     evidence = (args.isolation_evidence or "").strip()
     eligible = result.get("performance_eligible")
@@ -222,7 +227,7 @@ def check_scaling(result, args):
         )
         or result.get("repeats") != args.repeats
         or result.get("warmup_steps") != 10
-        or result.get("timed_steps") != 50
+        or result.get("timed_steps") != 20
     ):
         raise ValueError("Invalid scaling window or performance eligibility")
     expected = [
@@ -349,6 +354,13 @@ def execute(root, args):
                         "--preprocess",
                         root / "bin/exaflow_preprocess",
                     ]
+                    if name == "tgv":
+                        command.extend(
+                            [
+                                "--template",
+                                root / "share/exaflow/TGV3D/preprocess.inputs",
+                            ]
+                        )
                     if name == "scaling":
                         command.extend(
                             ["--grid", str(args.grid), "--repeats", str(args.repeats)]
@@ -373,6 +385,7 @@ def execute(root, args):
             check_result(name, result, report["programs"], args)
             if name == "scaling":
                 item["performance_eligible"] = result["performance_eligible"]
+                item["mpi_options"] = result["mpi_options"]
             item["status"] = "passed"
             save(summary, report)
         report["status"] = "passed"
@@ -400,7 +413,11 @@ def main():
     )
     parser.add_argument("--grid", type=int, choices=(128, 256, 512))
     parser.add_argument("--repeats", type=int, choices=(1, 2, 3))
-    parser.add_argument("--launch-config", type=Path, help="T16 MPI placement JSON")
+    parser.add_argument(
+        "--launch-config",
+        type=Path,
+        help="T16 MPI options and placement JSON (workstation.json selects UCX)",
+    )
     parser.add_argument(
         "--resource-isolation", choices=("shared", "unconfirmed", "exclusive")
     )

@@ -378,8 +378,8 @@ def run_stage(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path, help="exaflow solver binary")
-    parser.add_argument("--preprocess", type=Path, required=True)
+    parser.add_argument("binary", type=Path, help="lbm3d_solver_contract")
+    parser.add_argument("--preprocess", type=Path, required=True, help="lbm3d_preprocess_contract")
     parser.add_argument("case_dir", type=Path)
     parser.add_argument("run_root", type=Path)
     parser.add_argument("report", type=Path)

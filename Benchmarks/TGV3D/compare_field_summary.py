@@ -79,22 +79,20 @@ def run(
     mpirun: str,
     mpi_options: str,
     rank_wrapper: Optional[Path],
-    input_options: list[str],
     expected_fields: frozenset[str],
-    steps: int,
 ) -> dict:
     visible, launcher = CONFIGS[ranks]
     root.mkdir(parents=True, exist_ok=True)
     log = root / "run.log"
     mpi_launcher = ([mpirun, *shlex.split(mpi_options), *launcher[1:]]
                     if launcher else [])
-    application = [str(binary), *input_options,
-                   f"max_step={steps}"]
+    application = [str(binary), "--config", "run.inputs"]
     if launcher and rank_wrapper:
         application = ["python3", str(rank_wrapper), *application]
     command = [*mpi_launcher, *application]
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = visible
+    env["AMREX_THE_ARENA_INIT_SIZE"] = "0"
     if rank_wrapper:
         env["LBM_GPU_MAP"] = visible
     with log.open("w") as output:

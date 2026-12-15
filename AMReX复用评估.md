@@ -22,7 +22,7 @@
 
 ### 1. 按有效网格直接写截面
 
-[SamplePlane.cpp](Source/Application/SamplePlane.cpp#L144) 以最细层在整个域上的像素数为基准，分块取样、归约到 rank 0，输出 ASCII，再由 [effective_plane_vtk.py](Benchmarks/RefinedSphere3D/effective_plane_vtk.py) 合并重复值。现有分块限制了峰值暂存，输出量仍随全域最细分辨率增长。
+[SamplePlane.cpp](Source/Output/SamplePlane.cpp#L144) 以最细层在整个域上的像素数为基准，分块取样、归约到 rank 0，输出 ASCII，再由 [effective_plane_vtk.py](Benchmarks/RefinedSphere3D/effective_plane_vtk.py) 合并重复值。现有分块限制了峰值暂存，输出量仍随全域最细分辨率增长。
 
 工作站 eb15/box/vis100 文件实测如下。两份中间文件总量约为最终文件的 55.36 倍，不能把字节比直接当作性能增益。
 

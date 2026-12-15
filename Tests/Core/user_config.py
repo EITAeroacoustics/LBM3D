@@ -31,7 +31,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
     pre = (work / "preprocess.inputs").read_text()
     run = (work / "run.inputs").read_text()
     bad = work / "invalid.inputs"
-    minimal = "package.directory = package-v1\nfluid.kinematic_viscosity = 0.03\n"
+    minimal = "package.directory = package\nfluid.kinematic_viscosity = 0.03\n"
     control = work / "resume.inputs"
 
     def invalid_options(binary, source, cases):
@@ -48,7 +48,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
             launch(
                 preprocess, bad.name, 2, check=check, error="remove refinement.n_levels"
             )
-        assert not (work / "package-v1").exists()
+        assert not (work / "package").exists()
         invalid_options(
             preprocess,
             pre,
@@ -88,53 +88,36 @@ def check_uniform(work, launch, preprocess, solver, selected):
 
     if "boundary" in selected:
         y_pair = "boundary.y_min.type = periodic\nboundary.y_max.type = periodic"
-        shared = pre.replace("boundary.x_min.velocity = 0.02 0 0\n\n", "").replace(
-            "boundary.x_max.density = 1.0", "boundary.reference_density = 1.0"
+        side = (
+            pre[: pre.index("boundary.x_min.type")]
+            + """boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = far_field
+boundary.y_min.density = 1
+boundary.y_min.velocity = 0.02 0 0
+boundary.y_max.type = far_field
+boundary.y_max.density = 1
+boundary.y_max.velocity = 0.02 0 0
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
+"""
         )
-        x_pair = (
-            "boundary.x_min.type = velocity_inlet\nboundary.x_max.type = density_outlet"
-        )
-        z_pair = "boundary.z_min.type = periodic\nboundary.z_max.type = periodic"
-        assert all(pair in shared for pair in (x_pair, y_pair, z_pair))
-        axes = (
-            shared.replace(x_pair, "boundary.x = velocity_inlet_density_outlet")
-            .replace(y_pair, "boundary.y = periodic")
-            .replace(z_pair, "boundary.z = periodic")
-        )
-        bad.write_text(shared)
-        shared_summary = launch(preprocess, bad.name, 2)
-        side = shared.replace(
-            x_pair, "boundary.x_min.type = periodic\nboundary.x_max.type = periodic"
-        ).replace(y_pair, y_pair.replace("periodic", "far_field"))
+        retired = pre.replace("boundary.x_max.density", "boundary.reference_density")
         for text, expected in [
             (pre + "\nforce.density_x = 0.00001", "open boundaries require zero force"),
-            (side + "\nforce.density_x = -0.001", "open boundaries require zero force"),
-            (axes, "axis boundary removed"),
-            (shared + "\nforce.density_x = 0.01", "open boundaries require zero force"),
-            (
-                shared.replace("y_max.type = periodic", "y_max.type = symmetry"),
-                "unsupported boundary pair",
-            ),
-            (shared.replace("0.02 0 0", "0.24 0.20 0"), "|velocity|"),
-            (
-                shared.replace(y_pair, y_pair.replace("periodic", "no_slip_wall")),
-                "with x inlet",
-            ),
-            (
-                shared.replace("velocity_inlet", "far_field"),
-                "unsupported boundary pair",
-            ),
             (pre + "\nboundary.y = periodic", "axis boundary removed"),
             (pre + "\nboundary.reference_density = 1", "unknown or inactive"),
+            (retired, "missing required key"),
+            (side + "\nforce.density_x = -0.001", "open boundaries require zero force"),
             (
-                shared.replace("boundary.reference_density = 1.0", ""),
+                pre.replace("boundary.x_min.velocity = 0.02 0 0", ""),
                 "missing required key",
             ),
         ]:
             bad.write_text(text)
             for check in (True, False):
                 launch(preprocess, bad.name, 2, check=check, error=expected)
-            assert not (work / "package-v1").exists()
+            assert not (work / "package").exists()
         bad.write_text(pre + "\nforce.density_x = 0")
         launch(preprocess, bad.name)
         invalid_options(
@@ -176,6 +159,8 @@ def check_uniform(work, launch, preprocess, solver, selected):
             launch(preprocess, bad.name, error=message)
 
     if "control" in selected:
+        bad.write_text(run + "\nlog.field_summary = 2\n")
+        launch(solver, bad.name, 2, error="expected 0 or 1")
         invalid_options(
             solver,
             run,
@@ -195,29 +180,22 @@ def check_uniform(work, launch, preprocess, solver, selected):
             [
                 ("velocity_y", "velocity_x", "unique fields"),
                 ("centerline.csv", "points.csv", "new probe output"),
-                ("centerline.csv", "package-v1/Header", "new probe output"),
+                ("centerline.csv", "package/Header", "new probe output"),
             ],
         )
 
     # Run preflight once before publishing a package shared across targets.
     if selected & {"input", "boundary"}:
         face_summary = launch(preprocess, "preprocess.inputs", 2)
-        assert not (work / "package-v1").exists()
+        assert not (work / "package").exists()
     if "boundary" in selected:
-        for result in (shared_summary, face_summary):
-            assert (
-                "# effective boundaries x_min=velocity_inlet x_max=density_outlet "
-                "y_min=periodic y_max=periodic z_min=periodic z_max=periodic"
-            ) in result
-        (work / "shared.inputs").write_text(
-            shared.replace("package-v1", "shared-package")
-        )
-        launch(preprocess, "shared.inputs", 2, check=False)
-        assert (work / "shared-package/Header").read_text().startswith("LBM3D_CASE_V23")
-        shutil.rmtree(work / "shared-package")
+        assert (
+            "# effective boundaries x_min=velocity_inlet x_max=density_outlet "
+            "y_min=periodic y_max=periodic z_min=periodic z_max=periodic"
+        ) in face_summary
 
     launch(preprocess, "preprocess.inputs", 2, check=False)
-    package = work / "package-v1"
+    package = work / "package"
     assert (package / "Complete").is_file()
     assert (package / "Header").read_text().startswith("LBM3D_CASE_V23")
     if "input" in selected:
@@ -515,7 +493,11 @@ def check_uniform(work, launch, preprocess, solver, selected):
         assert steps == [step for step in range(110, 151, 10) for _ in range(3)]
 
     if "boundary" in selected:
-        (work / "side.inputs").write_text(side.replace("package-v1", "side-package"))
+        (work / "side.inputs").write_text(
+            side.replace(
+                "package.directory = package", "package.directory = side-package"
+            )
+        )
         result = launch(preprocess, "side.inputs", check=False)
         assert "periodic = 1 0 1" in result
         assert (work / "side-package/Header").read_text().startswith("LBM3D_CASE_V23")
@@ -534,7 +516,9 @@ boundary.z_max.type = periodic
 """
         )
         (work / "faces.inputs").write_text(
-            independent.replace("package-v1", "face-package")
+            independent.replace(
+                "package.directory = package", "package.directory = face-package"
+            )
         )
         launch(preprocess, "faces.inputs", check=False)
         header = (work / "face-package/Header").read_text().splitlines()
@@ -542,7 +526,10 @@ boundary.z_max.type = periodic
         assert header[2].split() == list("004600")
         assert list(map(float, header[7].split())) == [1.01, 0.01, 0, 0]
         bad.write_text(
-            minimal.replace("package-v1", "face-package") + "run.max_steps = 0\n"
+            minimal.replace(
+                "package.directory = package", "package.directory = face-package"
+            )
+            + "run.max_steps = 0\n"
         )
         summary = launch(solver, bad.name)
         assert "boundary.y_max slip_wall" in summary

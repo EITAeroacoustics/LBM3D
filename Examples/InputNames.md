@@ -11,7 +11,7 @@
 ```ini
 # 案例与输出目录
 case.type = uniform
-package.directory = package-v1
+package.directory = package
 
 # 计算域与基础网格，按 x y z 排列
 domain.lower_corner = 0 0 0
@@ -41,11 +41,12 @@ boundary.z_max.type = periodic
 
 **选择初始场**　所有案例都要填写域、网格、包目录和六面边界。只填写所选案例的专用键。预检会指出缺少的必填键和当前案例不使用的键。
 
-标准前处理程序支持下表的五种案例。精简版支持 `uniform` 和 `fixed_stl`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V23 案例包。
+标准前处理程序支持下表的六种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V23 案例包。
 
 | `case.type` | 专用键 | 边界 |
 | --- | --- | --- |
 | `uniform` | `initial.density` 为正数，`initial.velocity` 为三分量速度 | 见下表 |
+| `assembly` | 同 uniform，另需分层设置和逐体 `body.<名称>.region = stationary`、`body.<名称>.stl_file`，可选三分量平移 `body.<名称>.translation`。见[双 STL 示例](Assembly/README.md) | 同 fixed_stl |
 | `fixed_stl` | 同 uniform，另需 STL 和分层设置 | x 周期或入口出口，y/z 可选周期、对称或远场 |
 | `sphere_static` | 三分量 `initial.velocity`、球体 STL 和分层设置，可选尾流扰动 | 同 fixed_stl，y 和 z 可分别选择 |
 | `tgv` | `initial.velocity_amplitude` 为有限的无量纲速度振幅 | 三轴均为 `periodic` |
@@ -55,7 +56,7 @@ boundary.z_max.type = periodic
 
 #### 单层均匀流的独立面值
 
-`case.type = uniform` 且不加密时，推荐使用上例的逐面配置。初始流场与面值各自独立，不填写 `boundary.reference_density`。六面独立状态采用 V23 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
+`case.type = uniform` 且不加密时，按上例逐面配置。初始流场与面值各自独立。六面独立状态采用 V23 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
 
 **[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。所有算例统一为 V23，旧包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。请完整复制整个目录。更改运行步数、黏度或求解进程数可以复用同一个 V23 包。
 
@@ -95,38 +96,46 @@ boundary.x_min.velocity = 0.02 0 0
 
 #### 共用参考状态与固定几何
 
-固定 STL 和球体使用六个面类型和公共参考状态。下表也适用于单层均匀流中显式给出 `boundary.reference_density` 的开放面组合。可为 x 低端入口单独设置来流速度，其他面的速度、密度沿用公共值。
+固定 STL 和球体也按面填写参数。当前固定几何使用一个开放边界参考状态。入口和所有远场须填写相同的三分量速度，出口和所有远场须填写相同的正密度。预检拒绝缺项和不一致的面值。初始速度独立设置。
 
-**非轴向来流**　下例从静止流场启动，在 x 低端施加带横向分量的速度。三个数依次是全局坐标系中的 ux、uy、uz。边界面的位置和法向保持不变。可在 `FixedSTL/external.inputs` 中替换相应字段。
+**非轴向来流**　以下示例从静止启动。可用这段配置替换 [FixedSTL/external.inputs](FixedSTL/external.inputs) 中从 `initial.velocity` 开始的边界设置。非零入口速度须指向域内。
 
 ```ini
 initial.velocity = 0 0 0
 boundary.x_min.type = velocity_inlet
 boundary.x_min.velocity = 0.02 0.004 -0.002
 boundary.x_max.type = density_outlet
+boundary.x_max.density = 1
 boundary.y_min.type = far_field
+boundary.y_min.velocity = 0.02 0.004 -0.002
+boundary.y_min.density = 1
 boundary.y_max.type = far_field
+boundary.y_max.velocity = 0.02 0.004 -0.002
+boundary.y_max.density = 1
 boundary.z_min.type = far_field
+boundary.z_min.velocity = 0.02 0.004 -0.002
+boundary.z_min.density = 1
 boundary.z_max.type = far_field
-boundary.reference_density = 1
+boundary.z_max.velocity = 0.02 0.004 -0.002
+boundary.z_max.density = 1
 ```
 
-公共参考模式下，非静止来流要求 ux > 0。`boundary.x_min.velocity` 同时设置入口、侧向远场和海绵层的目标速度。省略时三者使用 `initial.velocity`。仅使用远场时仍由初态提供参考速度。带海绵的镜面对称面要求来流在其法向的分量为零。例如 y 方向有来流时，侧面可选择成对远场或周期。单层独立面值模式下每个入口和远场单独填写速度，允许任一轴的入口带切向分量。
+带海绵的镜面对称面要求来流在其法向的分量为零。例如 y 方向有来流时，侧面可选择成对远场或周期。单层独立面值模式下每个入口和远场单独填写速度，允许任一轴的入口带切向分量。
 
 | 同轴低端 | 同轴高端 | 适用范围 |
 | --- | --- | --- |
 | `periodic` | `periodic` | 任一轴，须成对 |
-| `velocity_inlet` | `density_outlet` | 仅 x，入口取 `boundary.x_min.velocity`，省略时沿用 `initial.velocity`，出口取 `boundary.reference_density` |
+| `velocity_inlet` | `density_outlet` | 仅 x，入口取 `boundary.x_min.velocity`，出口取 `boundary.x_max.density` |
 | `far_field` | `far_field` | 仅 y、z，共用状态下不能替代 x 入口 |
 | `symmetry` 或 `slip_wall` | `symmetry` 或 `slip_wall` | 镜面反射，可在同一轴混用这两个名称，不支持有限滑移长度 |
-| `no_slip_wall` | `no_slip_wall` | 静止壁面。固定 STL 的域外边界及 x 入口出口工况的侧面不可选 |
+| `no_slip_wall` | `no_slip_wall` | 仅单层均匀流可设静止无滑移壁面，固定几何的域外边界不可选 |
 
 [小球模板](RefinedSphere3D/preprocess.inputs)演示了三种配对。预检保留原输入名，`# effective boundaries` 显示实际类型。理想自由滑移在包和求解日志中记为 `symmetry`。同轴一端无滑移、另一端远场的组合暂不支持。
 
-仅接受六面写法。原来的 `boundary.x/y/z` 已停用。x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `boundary.x_max.type = density_outlet`。
+x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `boundary.x_max.type = density_outlet`。
 
 - x 采用入口和出口时，x 至少 3 格，y、z 各自可选周期、对称或远场。每个远场轴至少 2 格。开放面不能与非零体积力组合。仅单层 uniform 接受可选的 x 向体积力密度 `force.density_x`，默认 0。
-- 初始密度和边界参考密度均须为有限正数。x 出口固定密度与侧向远场共用 `boundary.reference_density`。即使只有侧向远场，也需填写此项。
+- 初始密度和边界参考密度均须为有限正数。每个远场均须单独填写密度和速度。
 - 启用开放面时，参考速度矢量的模须小于 0.3，三个分量共同计入。按本程序的无量纲约定，参考 Ma = √3 × 速度模。例如速度模 0.20 可通过输入检查，参考 Ma 约为 0.346，已超过项目目标 0.3。运行中仍需关注局部速度。
 
 ### 固定几何和局部分层
@@ -170,14 +179,14 @@ refinement.layout_file = actual.txt
 
 格式见 [layout.txt](FixedSTL/layout.txt)。文件头含版本、总层数及总块数。每行依次填层号、该层三个全局下界索引和三个全局上界索引，索引从零开始且上界不含。L0 必须完整覆盖算域。细层每个块的下界和不含端点的上界都须为偶数。将细块索引除以 2 并向六面各扩两格后，整个区域须落在父层有效块的并集内。父层内部的空洞也会触发预检错误。精确布局保留块顺序和范围，MPI rank 数可以变化。
 
-旧用户文件需删除 `refinement.n_levels`。原 tagged 文件中每六个坐标拆成一个命名区域。原 nested 文件的父层闭区间索引按每轴换算为物理坐标，下界为域起点加下标乘父层间距，上界为域起点加（上标 + 1）乘父层间距。求解时只读取案例包，无需再次提供布局。
+求解时只读取案例包，无需再次提供布局。
 
 ## 2　设置求解　`run.inputs`
 
 先从最小求解配置开始。运动黏度使用无量纲值，步号为绝对粗步号。
 
 ```ini
-package.directory = package-v1
+package.directory = package
 fluid.kinematic_viscosity = 0.06
 run.max_steps = 100
 ```
@@ -383,6 +392,7 @@ log.resource_usage = 1
 ```ini
 log.progress_interval_steps = 20
 log.metrics_interval_steps = 10
+log.field_summary = 0
 
 probe.groups = centerline
 probe.centerline.points_file = points.csv
@@ -390,6 +400,8 @@ probe.centerline.output_file = centerline.csv
 probe.centerline.fields = density velocity_x velocity_y velocity_z
 probe.centerline.interval_steps = 10
 ```
+
+单层计算可设置 `log.field_summary = 1` 输出末态紧凑统计量和位置哈希，用于跨分区对照。默认关闭，不写整场数据。分层计算和纯推进计时不接受该诊断。
 
 进度间隔为正整数，默认 100 步。统计间隔为非负整数，默认 0，关闭周期统计。首步和终步也会报告进度，并在启用统计时输出指标。
 

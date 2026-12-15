@@ -215,8 +215,8 @@ def main():
             "package.mapping_detail=1",
             f"physics.nu={args.nu}",
             "amrex.the_arena_init_size=0",
-            "max_step=60",
-            "lbm3d.progress_interval=60",
+            "max_step=30",
+            "lbm3d.progress_interval=30",
             "lbm3d.timing=1",
             "ibm.load_interval=0",
             f"lbm3d.mpi_profile={int(profile)}",
@@ -234,7 +234,7 @@ def main():
                 timeout=1200,
             )
         text = path.read_text()
-        if f"mapping={mode}" not in text or "step=60 " not in text:
+        if f"mapping={mode}" not in text or "step=30 " not in text:
             raise ValueError(path)
         if profile:
             levels = summarize(text, 4, args.profile_only or 5)
@@ -257,6 +257,15 @@ def main():
                         for k in (
                             "cells",
                             "sources",
+                            "corrected_even_s",
+                            "corrected_odd_s",
+                            "corrected_odd_splits",
+                            "odd_producer_cells",
+                            "odd_interior_cells",
+                            "even_target_slots",
+                            "odd_target_slots",
+                            "even_target_boxes",
+                            "odd_target_boxes",
                             "sponge_patch_cells",
                             "send_bytes",
                             "interface_send_bytes",

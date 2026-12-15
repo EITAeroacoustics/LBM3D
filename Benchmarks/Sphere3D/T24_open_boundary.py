@@ -143,10 +143,19 @@ def main() -> None:
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
+    parser.add_argument(
+        "--release",
+        action="store_true",
+        help="check high-speed drift over 12000 steps instead of one transit",
+    )
     args = parser.parse_args()
+    high_speed_steps = 12000 if args.release else 960
+    high_speed_case = "mixed_corner_long" if args.release else "mixed_corner_transit"
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",
+        "profile": "release" if args.release else "development",
+        "high_speed_steps": high_speed_steps,
         "preprocess_sha256": hashlib.sha256(args.preprocess.read_bytes()).hexdigest(),
         "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
         "runs": [],
@@ -346,7 +355,7 @@ def main() -> None:
             report["runs"].append({"kind": "transient_inlet", **result})
             print(f"transient_inlet: {ranks} ranks, {steps} steps passed", flush=True)
 
-    long_run = args.run_root / "mixed_corner_long"
+    long_run = args.run_root / high_speed_case
     long_run.mkdir()
     long_package = long_run / "package"
     long_inputs = long_run / "inputs"
@@ -396,19 +405,19 @@ def main() -> None:
         result, captured = run(
             args.solver.resolve(strict=True),
             long_run,
-            12000,
+            high_speed_steps,
             ranks,
             baseline,
             long_package,
             nu=0.0048,
             expected_cells=96 * 24 * 24,
-            extra_options=("lbm3d.metrics_interval=12000",),
+            extra_options=(f"lbm3d.metrics_interval={high_speed_steps}",),
         )
         if ranks == 1:
             baseline = captured
         log = Path(result["log"]).read_text()
         final_metrics = re.search(
-            r"^LBM_METRICS step=12000 .*?mean_rho=([^ ]+) "
+            rf"^LBM_METRICS step={high_speed_steps} .*?mean_rho=([^ ]+) "
             r"mean_kinetic=([^ ]+) nonfinite=(\d+) min_rho=([^ ]+) "
             r"min_f=([^ ]+)$",
             log,
@@ -427,8 +436,11 @@ def main() -> None:
             or abs(min_f - expected_min_f) > 1e-4
         ):
             raise ValueError("High-speed mixed-boundary uniform flow drifted")
-        report["runs"].append({"kind": "mixed_corner_long", **result})
-        print(f"mixed_corner_long: {ranks} ranks, 12000 steps passed", flush=True)
+        report["runs"].append({"kind": high_speed_case, **result})
+        print(
+            f"{high_speed_case}: {ranks} ranks, {high_speed_steps} steps passed",
+            flush=True,
+        )
 
     for x_cells in (1, 2):
         narrow = args.run_root / f"{x_cells}_x_cells"

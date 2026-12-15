@@ -1,0 +1,560 @@
+{
+  "status": "passed",
+  "performance_eligible": true,
+  "resource_isolation": "exclusive",
+  "isolation_evidence": "/home/hanbo/workspace/LBM/runs/exaflow-strict-aad95ada-rc/t16-audit-1849/gpuucx256.jsonl",
+  "turbulence_model": "laminar",
+  "wall_model": "resolved",
+  "solver_sha256": "bf2e61819238c5f33e0fa2985818f3589aa349edc131a4ae0b2634f431bc8d4b",
+  "preprocess_sha256": "efbcfa882553816033ef02d1a6cba66f50891f1264a325e82a466d6ffa55029e",
+  "warmup_steps": 10,
+  "timed_steps": 50,
+  "repeats": 3,
+  "mpirun": "mpirun",
+  "mpi_options": "--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct",
+  "rank_options": {
+    "2": "--map-by ppr:1:numa --bind-to numa",
+    "4": "--map-by ppr:2:numa --bind-to numa"
+  },
+  "gpu_maps": {
+    "1": "0",
+    "2": "0,2",
+    "4": "0,1,2,3"
+  },
+  "modes": {
+    "strong": {
+      "grid_size": 256,
+      "strong_y_factor": 4,
+      "cells_per_gpu_at_four_ranks": 16777216,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 64,
+      "input_sha256": {
+        "1": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "c2200c5191b372032eadd574d244cd490576ac10b542c21a1017572a51b278ba"
+        },
+        "2": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "c2200c5191b372032eadd574d244cd490576ac10b542c21a1017572a51b278ba"
+        },
+        "4": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "c2200c5191b372032eadd574d244cd490576ac10b542c21a1017572a51b278ba"
+        }
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "device_placement": {
+        "1": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          }
+        ],
+        "2": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          }
+        ],
+        "4": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "942e80eb432368e6a7855411616f449c"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "af303b02b13b19bec2d8810bda2e4b00"
+          }
+        ]
+      },
+      "reflecting_work": {
+        "1": {
+          "per_rank": [
+            {
+              "cells": 1044480,
+              "groups": 8192,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "2": {
+          "per_rank": [
+            {
+              "cells": 522240,
+              "groups": 4096,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 522240,
+              "groups": 4096,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "4": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        }
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 26021888,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.0193088361,
+          "elapsed_max_s": 0.965441805,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/1gpu-r1/run.log",
+          "log_sha256": "c3447b608bba7d9d86daecf69a03c87ee7c0732bbf40644045a02780d5b22b75"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 12357632,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.009951049,
+          "elapsed_max_s": 0.49755245,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/2gpu-r1/run.log",
+          "log_sha256": "08ab0ac83cd8e873ce320c039a7327eed7427a562b91c5ce24b8f55d9fe59eb0"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00525782528,
+          "elapsed_max_s": 0.262891264,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/4gpu-r1/run.log",
+          "log_sha256": "1b2f8d84827ef847ffc5e2fad57cb457977925da6c8e5b3fe3ac0e0d82d58ef1"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00513524358,
+          "elapsed_max_s": 0.256762179,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/4gpu-r2/run.log",
+          "log_sha256": "74de78bb4c7a0c24686e9f6af2ec3802e55100e0b34412b4c6596280ce84f9ff"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 12357632,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00990853526,
+          "elapsed_max_s": 0.495426763,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/2gpu-r2/run.log",
+          "log_sha256": "4c4684e97491107a1ee3941afb93aff117f936dd6a2c02d5df2e2fa82dff12ea"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 26021888,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.01930356116,
+          "elapsed_max_s": 0.965178058,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/1gpu-r2/run.log",
+          "log_sha256": "86237417a92fd77bea3c0d4f60972811463ca8b9e35240ec9e0c769aead5bc77"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 26021888,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.01930469166,
+          "elapsed_max_s": 0.965234583,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/1gpu-r3/run.log",
+          "log_sha256": "9cf9ef8d38ddf5b8f46c745fc5ced4e4c3c21b4fa08b06356ec0af5a13c20577"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 12357632,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00990653262,
+          "elapsed_max_s": 0.495326631,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/2gpu-r3/run.log",
+          "log_sha256": "dd2e051cf7bd8a70d887c986e0519698ac969c0a3883f3443e18fd08a1c5f44a"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00516643974,
+          "elapsed_max_s": 0.258321987,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/strong/4gpu-r3/run.log",
+          "log_sha256": "194dd863634f0a46afe0ec64918a4a66525636d646d3b7c7d7703a7787dd958f"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.01930469166,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.00990853526,
+          "efficiency": 0.9741445709908086
+        },
+        "4": {
+          "median_sec_per_step": 0.00516643974,
+          "efficiency": 0.934139012139141
+        }
+      }
+    },
+    "weak": {
+      "grid_size": 256,
+      "strong_y_factor": null,
+      "cells_per_gpu_at_four_ranks": 16777216,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 64,
+      "input_sha256": {
+        "1": {
+          "preprocess.inputs": "38c8a182cef4ad88ba28644831ec68eb46cd0b51e22190b9e2e9ddbbc50307d3",
+          "run.inputs": "c2200c5191b372032eadd574d244cd490576ac10b542c21a1017572a51b278ba"
+        },
+        "2": {
+          "preprocess.inputs": "a195d1a8d2e2c8f376caf308d8351198f36d7abd213f45014f800060415072a8",
+          "run.inputs": "c2200c5191b372032eadd574d244cd490576ac10b542c21a1017572a51b278ba"
+        },
+        "4": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "c2200c5191b372032eadd574d244cd490576ac10b542c21a1017572a51b278ba"
+        }
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "device_placement": {
+        "1": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          }
+        ],
+        "2": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          }
+        ],
+        "4": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "942e80eb432368e6a7855411616f449c"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "af303b02b13b19bec2d8810bda2e4b00"
+          }
+        ]
+      },
+      "reflecting_work": {
+        "1": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "2": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "4": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        }
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 6505472,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.00484379026,
+          "elapsed_max_s": 0.242189513,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/1gpu-r1/run.log",
+          "log_sha256": "28a747dfc057fd35c5b429577e8f6763785889c0b03331212c9c30a498e658e3"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00499866284,
+          "elapsed_max_s": 0.249933142,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/2gpu-r1/run.log",
+          "log_sha256": "90f6a329cbbaa00bcbcda0e30951c6cd4192e54d71fbbc8335a27bc915342abd"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.0051586269,
+          "elapsed_max_s": 0.257931345,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/4gpu-r1/run.log",
+          "log_sha256": "0f36693a81450a1549cd706a4b1b47685c68c907e7ec894cb675faf7f16b2d8a"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00500670876,
+          "elapsed_max_s": 0.250335438,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/4gpu-r2/run.log",
+          "log_sha256": "0d837fa4c3a565afb880d0c1a4f22287a98076118269c951797e65f3b9ba9f36"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.0051689503,
+          "elapsed_max_s": 0.258447515,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/2gpu-r2/run.log",
+          "log_sha256": "46942413a24bee6554e81c2b4706cb9ad234dcfa429fd29d0e1c0193c8057a38"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 6505472,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.00483469808,
+          "elapsed_max_s": 0.241734904,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/1gpu-r2/run.log",
+          "log_sha256": "e3c4ee7d9b7796bf83227532c212574ed11d4e3c984e5dbe93004d4ba811a4a1"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 6505472,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.0048511762,
+          "elapsed_max_s": 0.24255881,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/1gpu-r3/run.log",
+          "log_sha256": "fd4f0747ab50f3ad85d2fab74e7bcf1fe1b738689601bcba4878299bac5e9450"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00521887962,
+          "elapsed_max_s": 0.260943981,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/2gpu-r3/run.log",
+          "log_sha256": "444509a8fcef53ae293681ad27e7b86ec925d97280d92b0c871281739d00aa26"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00506609568,
+          "elapsed_max_s": 0.253304784,
+          "log": "/dev/shm/exaflow-ab-lngcd67u/ucx256/weak/4gpu-r3/run.log",
+          "log_sha256": "586933c8a34fa19116fc9f3e61c57213fa9367204c93e37a73a69e51b11dc083"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.00484379026,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.0051689503,
+          "efficiency": 0.9370936029313341
+        },
+        "4": {
+          "median_sec_per_step": 0.00506609568,
+          "efficiency": 0.9561189851037318
+        }
+      }
+    }
+  }
+}

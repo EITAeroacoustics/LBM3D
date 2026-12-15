@@ -1,0 +1,42 @@
+case.type = assembly
+package.directory = package
+domain.lower_corner = 0 0 0
+domain.upper_corner = 32 32 32
+grid.cell_counts = 32 32 32
+grid.max_block_size_cells = 16
+grid.blocking_factors = 2 2 2
+boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
+initial.velocity = 0.02 0 0
+body.upper.region = stationary
+body.upper.stl_file = upper.stl
+body.lower.region = stationary
+body.lower.stl_file = lower.stl
+body.lower.translation = 0 -1.5 0
+surface.eb_subdivisions = 4
+initial.density = 1
+refinement.mode = regions
+refinement.coarsen_solid_interior = true
+
+# L1 覆盖物体周围的大范围流场
+refinement.outer.level = 1
+refinement.outer.lower_corner = 8 8 8
+refinement.outer.upper_corner = 24 24 24
+
+# L2 覆盖近场和下游尾流
+refinement.near_body.level = 2
+refinement.near_body.lower_corner = 12 12 12
+refinement.near_body.upper_corner = 20 20 20
+
+refinement.wake.level = 2
+refinement.wake.lower_corner = 20 14 14
+refinement.wake.upper_corner = 22 18 18
+
+# L3 覆盖完整固体表面及其输运支撑
+refinement.surface.level = 3
+refinement.surface.lower_corner = 14 13 14
+refinement.surface.upper_corner = 18 19 18

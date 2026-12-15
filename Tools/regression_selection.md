@@ -2,6 +2,48 @@
 
 日常只跑受影响的功能、依赖和未关闭的失败项。先做本地检查，再安排需要工作站的测试。**球体最高 D96**，包括代码改动、CI、专项、故障复测和软件定版。
 
+## 两种入口
+
+默认 `quick` 用于支线和研究，只测差异相关路径。显式 `--release` 用于正式定版，逐项核查交付范围内的全部证据。`--full` 与 `--release` 等效。两者均只生成计划，不会自动启动计算或审查智能体。静态核心加 `--core-only`，关闭动网格、湍流与壁面函数。开发模型本身时应包含相应专项。
+
+| 层级 | 支线开发或研究 | 正式定版 |
+|---|---|---|
+| L0 静态与预检 | 关联单测、格式、模块依赖和参数预检。纯文档只核对引用 | 核查源码清单、依赖、独立构建和安装 |
+| L1 快速回归 | 只跑改动入口，检查最早可观测事件和必要奇偶步 | 核对完整默认入口及跨模块组合 |
+| L2 模块专项 | 按受影响的不变量补逐位、守恒、解析、传播、跨分区或读回验证 | 全部交付模块逐项核对，补证据缺口 |
+| L3 并行与资源 | 仅影响热路径、分区、显存或 I/O 时选相关档。T16 诊断优先 256 | UCX 三档强弱扩展，T74、T76、T81 与并行 I/O，128 效率仅参考 |
+| L4 长窗与交付 | 常规迭代跳过晚发漂移。已发现的长程缺陷仍需复现 | 检查晚发漂移、分层百步、隔离交付、真实断点续算及后处理 |
+
+层级按目标选择，无需逐层累加执行。改配置先查解析与实际映射，改边界只测有关的面、棱、角和响应，改 Halo 必须保留非对称 rank 和链路验证。修改 AA 映射仍需 1000 步参考。仅研究的物理模型、集群可靠性和工程物理验收独立记录。
+
+| 目标 | 支线快测 | 定版核查 |
+|---|---|---|
+| T08 初态、AA 奇偶步及跨卡摘要 | `--quick` 取 0/2/3 | 默认 0/10/11，安装验证器继续使用默认窗口 |
+| T24 高来流 | 默认 960 步，对应 96 格、每步 0.1 格的一个流经时间 | `--release` 直接跑 12000 步。保留低黏度 200 步、交线、瞬态和单卡与四卡逐位对照 |
+| T84 观察者 | `--quick` 第 3 步恢复至第 6 步 | 默认第 5 步恢复至第 10 步 |
+| T30 分层百步 | `long` 列入 `deferred`，其他关联精度及位级检查照常 | 核对 `long` 和全细对照 |
+| T16 性能 | 需要时测关联档 | 1/2/4 卡各预热 10 步，取第 11～30 步平均，三轮交错取中位数。旧 10+50 只供历史查阅 |
+
+T14 保留原收敛窗口。按计划的 `arguments` 将参数传给对应脚本，勿把快测结果作为完整判据。计划里的 `profile` 标识模式。若改动本身涉及长时漂移，另做对应复现。复用前核实候选、实际构建、依赖、输入、脚本、断言、分区和环境，计时还需核实设备与独占。已合并的功能要核实联合路径。定版逐项记录实测、有效复用、排除理由和待验证项。只重跑失效项、证据缺口和未验的最终交付链路。
+
+## 开发测试入口
+
+发布包的三个入口均只接受一份用户配置。对照测试使用构建目录内的独立程序，直接加载 AMReX 固定布局、AA 状态流和测试钩子。测试程序复用对应构建的全部应用对象及库，仅替换参数入口，不随产品安装。每个构建目录只需一次构建，所有案例复用。
+
+```sh
+cmake --build "$CPU" --target exaflow_preprocess lbm3d_preprocess_contract
+cmake --build "$GPU" --target exaflow lbm3d_solver_contract
+cmake --build "$TEST" --target exaflow lbm3d_solver_contract
+python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
+  "$EXAFLOW_ROOT/bin/exaflow" "$EXAFLOW_ROOT/share/exaflow" \
+  --reference "$CPU/lbm3d_preprocess_contract" "$GPU/lbm3d_solver_contract"
+```
+
+- `CPU`、`GPU`、`TEST` 分别指前处理、生产求解和启用测试钩子的 CUDA 构建目录。模板回放、用户配置、预检、T08、T14、T16 和 T84 直接使用 `exaflow_preprocess` 与 `exaflow`。
+- T15、T23 等整场对照使用 CPU 和 TEST 的测试入口。T75、T77、T82 等含原生参数的脚本使用 CPU 和 GPU 的测试入口。T70、T71、T72 的构建目录也需含相应的测试入口。测试脚本若混合使用配置与原生夹具，配置分支仍调用同一个配置解析器。
+- 通过 `installed_delivery.sh` 检查每个发布命令拒绝位置参数、直接赋值、追加覆盖及缺失文件名，且不生成输出。安装模板测试仅将 `--reference` 指向测试入口，实测对象始终使用安装包。
+
+
 ## 生成测试计划
 
 在仓库根目录使用 Python 3.10 及以上版本。以下命令只读文件和 Git 状态，不编译、不连接工作站、不启动算例。
@@ -20,16 +62,16 @@ python3 -B Tools/plan_regression.py --base "$BASE" --json
 python3 -B Tools/plan_regression.py --manifest "$PREVIOUS/candidate.sha256" --explain
 
 # 估算单一功能的影响范围
-python3 -B Tools/plan_regression.py --paths Source/Application/ProbeSeries.cpp
+python3 -B Tools/plan_regression.py --paths Source/Output/ProbeSeries.cpp
 
 # 仅列出整项目定版的核对清单
-python3 -B Tools/plan_regression.py --full
+python3 -B Tools/plan_regression.py --release
 ```
 
 - 默认比较提交与当前工作树，包含暂存、未暂存、新增和删除。重命名按原路径和新路径分别核对。清单模式逐文件比较 SHA-256，格式为哈希、两个空格和仓库相对路径。清单应放在仓库外或忽略目录中。
 - `--paths` 仅模拟所列路径。实际审查须核对完整变更。JSON 中 `jobs` 为选中的调度任务，`additional` 列独立专项和人工核查，`local_only` 为只触发本地检查的文件。每项说明触发文件或前置依赖。
 - 遇到未登记文件列入 `unmapped` 并以状态码 2 退出。先核对调用关系、编译选项、默认参数、读写端及失败路径，再补充规则。新增源码同步更新[映射](plan_regression.py)与[单元测试](../Tests/Reviews/test_plan_regression.py)。工具看不到同一文件内的语义差异，须按实际影响补充或说明排除理由。
-- 计划没有执行结果。先跑相关单元测试、风格和模块检查。只改文字或格式时，无需运行 GPU 案例。改了公共头、构建或安装接口时，按影响另验安装消费者和交付包。影响推进开销时加 T16。各案例保留原有的 rank、步数、负例及判据，详见[提交前审查](../AGENTS.md#提交前代码审查)。
+- 计划没有执行结果。先跑相关单元测试、风格和模块检查。只改文字或格式时，无需运行 GPU 案例。改了公共头、构建或安装接口时，按影响另验安装消费者和交付包。影响推进开销时加 T16。各案例按所选模式保留必要的 rank、步数、负例及判据，详见[提交前审查](../AGENTS.md#提交前代码审查)。
 
 ### WMLES 补充选测
 
@@ -61,11 +103,11 @@ LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
   "$GPU/lbm3d_step_correction_contract" Tests/Core/inputs_contract_16
 ```
 
-修改 `CoarseFineInterface` 或 `CoarseFineExchange` 时，按层间传递依赖选择 T27～T31 和界面专项。运行 T28 的结构或极薄补丁检查都需要构建 `lbm3d_refinement_hierarchy_contract`。工具对照旧提交或旧清单时，也会将已移除的源文件路径对应到新名称。
+修改 `CoarseFineInterface` 或 `CoarseFineExchange` 时，按层间传递依赖选择 T27～T31 和界面专项。运行 T28 的结构或极薄补丁检查都需要构建 `lbm3d_refinement_hierarchy_contract`。变更清单中的已删除路径按未登记文件处理，须人工核对影响范围。
 
 修改前处理注册表后，先运行 `python3 -B -m unittest Tests.Reviews.test_user_input Tests.Reviews.test_plan_regression`，再核对默认和 `LBM_BUILD_BENCHMARK_CASES=OFF` 两种构建。精简版使用均匀流与固定 STL 输入做预检和写包，同时确认未编入的案例在预检时报出构建选项。只改某个案例的输入头文件时，按计划执行该案例涉及的安装模板和关联目标。
 
-运行 T71 需提前构建 CPU 端的 `exaflow_preprocess`、`lbm3d_eb_package_contract` 和 CUDA 验证端的 `exaflow`、`lbm3d_refined_surfel_contract`。CPU 检查程序会在 GPU 推进前读取生成的非凸案例包。
+运行 T71 需提前构建 CPU 端的 `lbm3d_preprocess_contract`、`lbm3d_eb_package_contract` 和 CUDA 验证端的 `lbm3d_solver_contract`、`lbm3d_refined_surfel_contract`。CPU 检查程序会在 GPU 推进前读取生成的非凸案例包。
 
 T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
 

@@ -138,7 +138,8 @@ void Route(Key const& key, EbSpan span, BoxArray const& grids,
 EbSurface PrepareEbSurface(std::string const& path,
                            std::optional<std::uint64_t> expected,
                            AmrMesh const& mesh, int subdivisions,
-                           std::vector<int>* guards) {
+                           std::vector<int>* guards,
+                           std::array<double, 3> translation) {
   int const finest = mesh.finestLevel();
   if (finest < 1 || finest > 16 ||
       (subdivisions != 2 && subdivisions != 4 && subdivisions != 8)) {
@@ -159,6 +160,10 @@ EbSurface PrepareEbSurface(std::string const& path,
     throw std::invalid_argument("STL triangle count differs from expected " +
                                 std::to_string(*expected));
   }
+  for (auto& face : shard.triangles)
+    for (auto& point : face.geometry.vertices)
+      for (int d = 0; d < 3; ++d)
+        point[d] += translation[d];
   ValidateDistributedClosedSurface(shard);
   auto const bounds = GlobalSurfaceBounds(shard.triangles);
   EbSurface result;

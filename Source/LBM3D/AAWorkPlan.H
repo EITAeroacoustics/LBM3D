@@ -53,7 +53,6 @@ struct AAWorkPlan {
   bool all_cells_built = false;
   std::array<AAWorkBatch, 2> remote;
   std::array<std::vector<AAWorkBatch>, 2> interior;
-  bool region_groups_built = false;
 };
 
 } // namespace lbm3d::detail

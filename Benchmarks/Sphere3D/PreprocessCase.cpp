@@ -30,13 +30,10 @@ lbm3d::PreprocessCase MakePreprocessCase() {
   sphere_pp.query("wake_perturbation_amplitude", wake_perturbation_amplitude);
   bool inlet_outlet = false;
   sphere_pp.query("inlet_outlet", inlet_outlet);
-  bool side_far_field = false;
-  sphere_pp.query("side_far_field", side_far_field);
-  bool side_symmetry = false;
-  sphere_pp.query("side_symmetry", side_symmetry);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !side_far_field || !side_symmetry,
-      "sphere.side_far_field and sphere.side_symmetry cannot both be enabled.");
+      !sphere_pp.contains("side_far_field") &&
+          !sphere_pp.contains("side_symmetry"),
+      "Use sphere.boundary_y and sphere.boundary_z for sphere sides.");
   double outlet_density = 1.0;
   sphere_pp.query("outlet_density", outlet_density);
   std::array<double, 3> requested_center{};
@@ -60,18 +57,9 @@ lbm3d::PreprocessCase MakePreprocessCase() {
     preprocess_case.boundary.lo[0] = lbm3d::BoundaryCondition::VelocityInlet;
     preprocess_case.boundary.hi[0] = lbm3d::BoundaryCondition::DensityOutlet;
   }
-  bool const explicit_sides =
-      sphere_pp.contains("boundary_y") || sphere_pp.contains("boundary_z");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !explicit_sides || (!sphere_pp.contains("side_far_field") &&
-                          !sphere_pp.contains("side_symmetry")),
-      "Use sphere.boundary_y and boundary_z without legacy side flags.");
   for (int axis = 1; axis < 3; ++axis) {
-    std::string type = side_far_field  ? "far_field"
-                       : side_symmetry ? "symmetry"
-                                       : "periodic";
-    if (explicit_sides)
-      sphere_pp.get(axis == 1 ? "boundary_y" : "boundary_z", type);
+    std::string type = "periodic";
+    sphere_pp.query(axis == 1 ? "boundary_y" : "boundary_z", type);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         type == "periodic" || type == "symmetry" || type == "far_field",
         "Sphere sides require periodic, symmetry or far_field.");

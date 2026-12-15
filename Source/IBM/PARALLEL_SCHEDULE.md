@@ -20,6 +20,19 @@
 
 每个 rank 的目标槽在静态计划中有唯一写入者；多个 Surfel 的贡献在 FP64 中按稳定顺序相加，最终只编码一次 FP32 偏差。各层初态建立后，运行适配层显式调用 `ReflectedTransportCorrection::Initialize()`，按当前分区交换静态请求并建立设备计划；写回计划建好后释放仅用于建计划的源、目标路线记录，首个数值步不承担这项工作。`ReflectedTransportCorrection` 在每个最细子步执行两次动态 `MPI_Alltoallv`（按方向掩码采样、目标路由质量），偶步与奇步相同。
 
+### 奇步碰撞与同层交换
+
+[IB01、IB02 专项](../../Tests/Reviews/ibm_odd_20261215/README.md)确认奇步能够重叠，整步收益随工况变化。当前冻结以下步序。新增物理修正器通过 [PopulationStepCorrection](../LBM3D/PopulationStepCorrection.H) 声明数据依赖与并发能力，默认整批推进。仅在 `Prepare` 已完成旧态读取、`Apply` 可等待反向散布完成后再写回时，才可通过 `AllowsOddCollisionSplit()` 允许奇步分流。核心统一决定流分配和 Halo 调用顺序。
+
+奇偶性取自推进前本层的 AA 步号。固定 EB2、层流且关闭壁面反馈时，修正器允许奇步分流。修正器的许可对整层一致，包括没有本地写回任务的 rank。每个 rank 仍按实际 Halo 计划决定是否分流。没有远端交换或只有一条 GPU 流时仍整批碰撞。
+
+1. `Prepare` 完成旧态采样、反射质量路由和隐式前驱读取。核心按需缓存该相位的碰撞计划。
+2. 流 0 先碰撞反向发送所需的格点，再执行 `BeginScatterAA`。其余格点按既有依赖补集在内部流碰撞。每个格点只改写自己读过的 AA 槽。
+3. `Finish` 仍在发送暂存完成后投递发送，在内部碰撞结束后做本地复制和接收解包。所有散布完成后，`Apply` 恰好覆盖一次有效区目标槽，随后处理域外边界。
+4. 偶步照常整批碰撞，`Apply` 在 `BeginFill` 前完成。IBM 采样、质量路由、层间传递和壁面反馈的通信次序保持原样。
+
+用 T74 的 `--ibm-odd split` 核对多流窗口，用 `--ibm-odd batched` 核对单流或整批对照。每层每个 rank 的 `corrected_odd_splits` 是实际分流次数。`odd_producer_cells` 和 `odd_interior_cells` 是单步格点数，`even_target_slots`、`odd_target_slots` 及对应的 `target_boxes` 来自本地写回计划，包含隐式前驱参与的目标。两相位 `corrected_*_s` 统计碰撞至域外边界处理的主机耗时，包含写回，不含 `Prepare`。流计时相加会重复计算重叠时段。实际并发由 GPU 时间线确认，性能比较使用关闭剖析的独立 10+20 步窗口。
+
 ### 可选的曲面 WMLES 反馈
 
 上表的采样与反射质量通信以默认路径为准。启用 `eb_spalding` 时，最细层还要按旧态采样计算目标、求响应、保护中间反射与力偶，并按 AA 奇偶步归位。

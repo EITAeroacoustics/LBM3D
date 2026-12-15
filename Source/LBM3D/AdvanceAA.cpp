@@ -1,3 +1,4 @@
+#include <RelaxationPolicy.H>
 #include <AMReX_BLProfiler.H>
 #include "LBM3D.H"
 #include <MpiProfile.H>
@@ -189,6 +190,17 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
           stats->sponge_patch_cells += patch.cells.numPts();
     }
   }
+#if LBM_ENABLE_TEST_HOOKS
+  auto* stats = profile::current;
+  if (stats && correction && stats->steps == 1) {
+    for (auto const& region : m_halo_exchange->Dependencies(false)) {
+      for (auto const& box : region.remote_send_producers)
+        stats->odd_producer_cells += box.numPts();
+      for (auto const& box : region.after_remote_cells)
+        stats->odd_interior_cells += box.numPts();
+    }
+  }
+#endif
   Real const tau = m_tau;
   auto const force_impulse = m_force_impulse;
   auto const sponge = m_equilibrium_sponge;
@@ -210,52 +222,59 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
       }
     });
   };
-  auto const streams = detail::AAStreamLayout::Plan(
-      Gpu::numGpuStreams(),
-      !correction && m_halo_exchange->HasRemoteExchange());
+  // Even corrections must update outgoing slots before forward packing.
+  // Odd corrections can opt in because their only write follows Finish.
+  bool const split =
+      m_halo_exchange->HasRemoteExchange() &&
+      (!correction ||
+       (!old_step_even && UsesMolecularRelaxation(m_smagorinsky_cs) &&
+        correction->AllowsOddCollisionSplit()));
+  auto const streams =
+      detail::AAStreamLayout::Plan(Gpu::numGpuStreams(), split);
+#if LBM_ENABLE_TEST_HOOKS
+  if (stats && correction && !old_step_even && streams.interior_count > 0)
+    ++stats->corrected_odd_splits;
+  profile::HostTimer const corrected_timer(
+      old_step_even ? &profile::Metrics::corrected_even_s
+                    : &profile::Metrics::corrected_odd_s,
+      correction != nullptr);
+#endif
+  int const parity = old_step_even ? 0 : 1;
   if (streams.interior_count > 0) {
-    if (!m_aa_plan->region_groups_built) {
-      BuildAARegionGroups(streams.interior_count);
-    }
-    int const parity = old_step_even ? 0 : 1;
-    Gpu::Device::resetStreamIndex();
-    {
-      profile::StreamTimer const timer(&profile::Metrics::remote_collision_ms);
-      launch_collision(&m_aa_plan->remote[parity]);
-    }
-    if (old_step_even) {
-      m_halo_exchange->BeginFill();
-    } else {
-      m_halo_exchange->BeginScatterAA();
-    }
-    for (int stream = 0; stream < streams.interior_count; ++stream) {
-      Gpu::Device::setStreamIndex(streams.Interior(stream));
-      profile::StreamTimer const timer(&profile::Metrics::interior_stream_ms);
-      launch_collision(&m_aa_plan->interior[parity][stream]);
+    // A corrected level needs only the odd dependency plan. A nonempty
+    // stream vector also marks a built plan on ranks with no interior cells.
+    if (m_aa_plan->interior[parity].empty()) {
+      BuildAARegionGroups(parity, streams.interior_count);
     }
     Gpu::Device::resetStreamIndex();
-    m_halo_exchange->Finish(streams);
-    ApplyNonperiodicBoundaries(old_step_even);
-    return;
-  }
-  bool const batched = correction != nullptr || sponge_strength != nullptr;
-  if (batched && !m_aa_plan->all_cells_built) {
-    BuildAACellGroups();
-  }
-  {
+    profile::StreamTimer const timer(&profile::Metrics::remote_collision_ms);
+    launch_collision(&m_aa_plan->remote[parity]);
+  } else {
+    bool const batched = correction != nullptr || sponge_strength != nullptr;
+    if (batched && !m_aa_plan->all_cells_built) {
+      BuildAACellGroups();
+    }
     profile::HostTimer const timer(&profile::Metrics::fallback_launch_s);
     profile::StreamTimer const batched_timer(&profile::Metrics::batched_ms,
                                              batched);
     launch_collision(batched ? &m_aa_plan->all_cells : nullptr);
   }
 
-  if (correction && old_step_even) {
-    correction->Apply(f, true);
-  }
   if (old_step_even) {
+    if (correction) {
+      correction->Apply(f, true);
+    }
     m_halo_exchange->BeginFill();
   } else {
     m_halo_exchange->BeginScatterAA();
+  }
+  if (streams.interior_count > 0) {
+    for (int stream = 0; stream < streams.interior_count; ++stream) {
+      Gpu::Device::setStreamIndex(streams.Interior(stream));
+      profile::StreamTimer const timer(&profile::Metrics::interior_stream_ms);
+      launch_collision(&m_aa_plan->interior[parity][stream]);
+    }
+    Gpu::Device::resetStreamIndex();
   }
   m_halo_exchange->Finish(streams);
   if (correction && !old_step_even) {

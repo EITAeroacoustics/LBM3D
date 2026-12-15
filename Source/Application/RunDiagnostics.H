@@ -26,7 +26,7 @@ struct SolverParameters;
 
 struct DiagnosticsConfig {
   static constexpr int timing_warmup_steps = 10;
-  static constexpr int timing_measured_steps = 50;
+  static constexpr int timing_measured_steps = 20;
   static constexpr int timing_end_step =
       timing_warmup_steps + timing_measured_steps;
 

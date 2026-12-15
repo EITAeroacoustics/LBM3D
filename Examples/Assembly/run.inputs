@@ -1,0 +1,4 @@
+package.directory = package
+fluid.kinematic_viscosity = 0.02
+run.max_steps = 2
+loads.interval_steps = 1

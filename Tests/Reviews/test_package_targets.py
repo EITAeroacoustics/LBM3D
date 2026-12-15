@@ -72,7 +72,15 @@ class PackageTargetTest(unittest.TestCase):
     def test_input_only_does_not_write_a_package(self):
         calls = self.exercise("input")
         self.assertEqual(
-            [call[-1] for call in calls], ["inward", "|velocity|", "mirror sponge"]
+            [call[-1] for call in calls],
+            [
+                "inward",
+                "|velocity|",
+                "mirror sponge",
+                "same velocity",
+                "same density",
+                "missing required key",
+            ],
         )
         self.assertTrue(
             all(binary == "preprocess" and check for binary, _, _, check, _ in calls)
@@ -92,15 +100,15 @@ class PackageTargetTest(unittest.TestCase):
             ("single", 22),
             ("manifest", 7),
             ("control", 6),
-            ("input", 3),
+            ("input", 6),
             ("inlet", 4),
         ]:
             part = self.exercise(name)
             self.assertEqual(len(part), expected, name)
             union |= Counter(part)
         self.assertEqual(Counter(full), union)
-        self.assertEqual(len(full), 40)
-        self.assertEqual(sum(bool(call[-1]) for call in full), 29)
+        self.assertEqual(len(full), 43)
+        self.assertEqual(sum(bool(call[-1]) for call in full), 32)
 
     def test_default_and_explicit_targets_keep_distinct_reports(self):
         for options, expected in [

@@ -31,7 +31,7 @@ target_include_directories(lbm3d_distributed_records_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_link_libraries(lbm3d_distributed_records_contract PRIVATE
     AMReX::amrex_3d)
-add_executable(exaflow_preprocess
+add_library(exaflow_preprocess_objects OBJECT
     Source/Preprocess/preprocess.cpp
     Source/Preprocess/CaseRegistry.cpp
     Source/Preprocess/PreprocessInput.cpp
@@ -49,10 +49,10 @@ add_executable(exaflow_preprocess
     Source/Preprocess/SurfaceIntersection.cpp
     Source/Preprocess/PopulationGradientPlan.cpp
     Source/Preprocess/DistributedRecords.cpp)
-target_include_directories(exaflow_preprocess PRIVATE
+target_include_directories(exaflow_preprocess_objects PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_link_libraries(exaflow_preprocess PRIVATE lbm3d_input lbm3d_caseio_writer)
-target_compile_definitions(exaflow_preprocess PRIVATE
+target_link_libraries(exaflow_preprocess_objects PUBLIC lbm3d_input lbm3d_caseio_writer)
+target_compile_definitions(exaflow_preprocess_objects PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>
     LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
 if (LBM_BUILD_BENCHMARK_CASES)
@@ -60,7 +60,7 @@ if (LBM_BUILD_BENCHMARK_CASES)
     add_executable(lbm3d_layout Tools/amrex_layout.cpp)
     target_include_directories(lbm3d_layout PRIVATE Source/Model)
     target_link_libraries(lbm3d_layout PRIVATE AMReX::amrex_3d)
-    add_dependencies(exaflow_preprocess lbm3d_layout)
+    add_dependencies(exaflow_preprocess_objects lbm3d_layout)
     install(TARGETS lbm3d_layout RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 
     install(DIRECTORY Examples/TGV3D Examples/SquareDuct Examples/FixedSTL
@@ -86,10 +86,14 @@ if (LBM_BUILD_BENCHMARK_CASES)
         ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/Sphere3D
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
     target_link_libraries(lbm3d_sphere3d_case PUBLIC lbm3d_caseio)
-    target_link_libraries(exaflow_preprocess PRIVATE
+    target_link_libraries(exaflow_preprocess_objects PUBLIC
         lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
 endif ()
-target_link_libraries(exaflow_preprocess PRIVATE OpenMP::OpenMP_CXX)
+target_link_libraries(exaflow_preprocess_objects PUBLIC OpenMP::OpenMP_CXX)
+add_executable(exaflow_preprocess Source/Input/ConfigEntry.cpp)
+target_link_libraries(exaflow_preprocess PRIVATE exaflow_preprocess_objects)
+add_executable(lbm3d_preprocess_contract EXCLUDE_FROM_ALL Tests/Core/ContractInput.cpp)
+target_link_libraries(lbm3d_preprocess_contract PRIVATE exaflow_preprocess_objects)
 install(TARGETS exaflow_preprocess RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 
 add_executable(lbm3d_population_gradient_plan_contract EXCLUDE_FROM_ALL

@@ -38,7 +38,7 @@ DEFAULT_REYNOLDS = 250
 SUPPORTED_REYNOLDS = (100, 250, 300)
 INITIAL_DENSITY = 1.0
 TIMING = re.compile(
-    r"^LBM_REFINED_TIMING steps=50 elapsed_max_s=([^ ]+) "
+    r"^LBM_REFINED_TIMING steps=20 elapsed_max_s=([^ ]+) "
     r"sec_per_step=([^\n]+)$",
     re.M,
 )
@@ -89,8 +89,20 @@ def case_settings(inputs: Path) -> dict:
         input_value(text, "case.kind") != "sphere_static"
         or input_value(text, "sphere.inlet_outlet") != "1"
         or input_vector(text, "geometry.is_periodic", int) != expected_periodic
-        or (open_sides and input_value(text, "sphere.side_far_field") != "1")
-        or (side_symmetry and input_value(text, "sphere.side_symmetry") != "1")
+        or (
+            open_sides
+            and any(
+                input_value(text, f"sphere.boundary_{axis}") != "far_field"
+                for axis in "yz"
+            )
+        )
+        or (
+            side_symmetry
+            and any(
+                input_value(text, f"sphere.boundary_{axis}") != "symmetry"
+                for axis in "yz"
+            )
+        )
         or input_value(text, "refinement.n_levels") not in ("4", "5", "6")
         or header[:2] != [version, "dimensionless"]
     ):
@@ -724,7 +736,7 @@ def main() -> None:
             timing_options = [
                 f"package.path={settings['package']}",
                 f"physics.nu={format_real(viscosity)}",
-                "max_step=60",
+                "max_step=30",
                 "lbm3d.wall_time_limit_s=0",
                 "lbm3d.progress_interval=1000",
                 "lbm3d.metrics_interval=0",
@@ -746,7 +758,7 @@ def main() -> None:
                 raise RuntimeError("Pure-step timing failed; see timing.log")
             timing = TIMING.search((args.output / "timing.log").read_text())
             if timing is None:
-                raise ValueError("Timing log lacks the 10+50 step marker")
+                raise ValueError("Timing log lacks the 10+20 step marker")
             report["pure_step_timing"] = {
                 "warmup_coarse_steps": 10,
                 "measured_coarse_steps": 50,

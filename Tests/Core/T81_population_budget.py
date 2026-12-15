@@ -210,7 +210,6 @@ def main():
             folder = Path(tmp) / f"{name}-{ranks}"
             shutil.copytree(ROOT / "Examples" / name, folder)
             path = folder / "preprocess.inputs"
-            path.write_text(path.read_text().replace("package-v1", "package"))
             subprocess.run(
                 [str(writer), "--config", path.name],
                 cwd=folder,

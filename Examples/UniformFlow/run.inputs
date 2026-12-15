@@ -1,5 +1,5 @@
 # 案例包目录、无量纲运动黏度和最大步数
-package.directory = package-v1
+package.directory = package
 fluid.kinematic_viscosity = 0.06
 run.max_steps = 100
 

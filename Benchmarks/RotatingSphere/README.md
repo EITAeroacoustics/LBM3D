@@ -78,7 +78,7 @@ OMP_NUM_THREADS=2 mpirun -np 1 build-cpu/lbm3d_wall_events test.facets=1 test.sh
 python3 Tests/Preprocess/T69_eb_transport.py build-cpu/lbm3d_eb_transport_contract
 python3 Tests/Preprocess/T70_eb_package.py build-cpu
 python3 Tests/Preprocess/T71_eb_gpu.py build-cpu build-test
-python3 Benchmarks/RefinedSphere3D/T33_sparse_sphere.py build-cpu/exaflow_preprocess build-prod/exaflow "$PWD/sphere" --ranks 4 --gpu-devices 0,1,2,3
+python3 Benchmarks/RefinedSphere3D/T33_sparse_sphere.py build-cpu/lbm3d_preprocess_contract build-prod/lbm3d_solver_contract "$PWD/sphere" --ranks 4 --gpu-devices 0,1,2,3
 python3 Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py build-test/lbm3d_refined_surfel_contract sphere/inputs "$PWD/bits"
 ```
 

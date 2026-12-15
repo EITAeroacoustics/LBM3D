@@ -1,0 +1,241 @@
+{
+  "date": "2026-12-15",
+  "reference": "aad95ada + exaflow/UCX/IB01/IB02",
+  "source_manifest_sha256": "56ea277f54f64f3f2b6d4a9044faeff0bea4982785fd80935250b82a066b5081",
+  "diagnostic_sha256": "7af42ad9ea3b48f56412dd17d48fae161569b8c15e7b3e5b585e40baae981791",
+  "runtime": {
+    "openmpi": "4.1.2-2ubuntu1",
+    "pmix": "4.1.2-2ubuntu1",
+    "pmix_component": "ext3x"
+  },
+  "original": {
+    "t21": {
+      "log_sha256": "497a0b5a12a404f50df41fd28b7fff2c50a881699d166cd01abd5ca41b2737f9",
+      "exit_code": null
+    },
+    "t16_preprocess": {
+      "log_sha256": "b51261e7eef44227a0cae8b30ec1dceaef901676b9086b1355a0d98a2e3286ab",
+      "input_sha256": "a195d1a8d2e2c8f376caf308d8351198f36d7abd213f45014f800060415072a8",
+      "exit_code": 1
+    },
+    "cause": "unconfirmed",
+    "initially_blocking": true
+  },
+  "matrix": [
+    {
+      "condition": "normal",
+      "jobs": 52,
+      "ranks": 78,
+      "pmix_timeouts": 0,
+      "wait0": 78,
+      "orte_without_sync": 0,
+      "launcher_nonzero": 0
+    },
+    {
+      "condition": "short",
+      "jobs": 4,
+      "ranks": 6,
+      "pmix_timeouts": 0,
+      "wait0": 6,
+      "orte_without_sync": 0,
+      "launcher_nonzero": 0
+    },
+    {
+      "condition": "early",
+      "jobs": 4,
+      "ranks": 6,
+      "pmix_timeouts": 0,
+      "wait0": 6,
+      "orte_without_sync": 0,
+      "launcher_nonzero": 0
+    },
+    {
+      "condition": "hold",
+      "jobs": 4,
+      "ranks": 6,
+      "pmix_timeouts": 6,
+      "wait0": 6,
+      "orte_without_sync": 0,
+      "launcher_nonzero": 0
+    },
+    {
+      "condition": "late",
+      "jobs": 8,
+      "ranks": 12,
+      "pmix_timeouts": 12,
+      "wait0": 12,
+      "orte_without_sync": 12,
+      "launcher_nonzero": 8
+    }
+  ],
+  "timed_out_jobs": [
+    {
+      "tag": "long1",
+      "case": "one",
+      "launcher": 1,
+      "pmix_ms": [
+        2007.09
+      ],
+      "without_sync": 1,
+      "wait0": 1
+    },
+    {
+      "tag": "long2",
+      "case": "two",
+      "launcher": 1,
+      "pmix_ms": [
+        2005.06,
+        2006.13
+      ],
+      "without_sync": 2,
+      "wait0": 2
+    },
+    {
+      "tag": "onehold",
+      "case": "one",
+      "launcher": 0,
+      "pmix_ms": [
+        2005.76
+      ],
+      "without_sync": 0,
+      "wait0": 1
+    },
+    {
+      "tag": "onelate",
+      "case": "one",
+      "launcher": 1,
+      "pmix_ms": [
+        2005.8
+      ],
+      "without_sync": 1,
+      "wait0": 1
+    },
+    {
+      "tag": "t16hold",
+      "case": "T16",
+      "launcher": 0,
+      "pmix_ms": [
+        2006.56,
+        2005.22
+      ],
+      "without_sync": 0,
+      "wait0": 2
+    },
+    {
+      "tag": "t16late",
+      "case": "T16",
+      "launcher": 1,
+      "pmix_ms": [
+        2005.62,
+        2006.67
+      ],
+      "without_sync": 2,
+      "wait0": 2
+    },
+    {
+      "tag": "t16long",
+      "case": "T16",
+      "launcher": 1,
+      "pmix_ms": [
+        2005.16,
+        2005.31
+      ],
+      "without_sync": 2,
+      "wait0": 2
+    },
+    {
+      "tag": "t21hold",
+      "case": "T21",
+      "launcher": 0,
+      "pmix_ms": [
+        2007.0
+      ],
+      "without_sync": 0,
+      "wait0": 1
+    },
+    {
+      "tag": "t21late",
+      "case": "T21",
+      "launcher": 1,
+      "pmix_ms": [
+        2007.15
+      ],
+      "without_sync": 1,
+      "wait0": 1
+    },
+    {
+      "tag": "t21long",
+      "case": "T21",
+      "launcher": 1,
+      "pmix_ms": [
+        2005.58
+      ],
+      "without_sync": 1,
+      "wait0": 1
+    },
+    {
+      "tag": "twohold",
+      "case": "two",
+      "launcher": 0,
+      "pmix_ms": [
+        2007.44,
+        2006.28
+      ],
+      "without_sync": 0,
+      "wait0": 2
+    },
+    {
+      "tag": "twolate",
+      "case": "two",
+      "launcher": 1,
+      "pmix_ms": [
+        2007.37,
+        2009.62
+      ],
+      "without_sync": 2,
+      "wait0": 2
+    }
+  ],
+  "direct_replays": {
+    "t21": {
+      "binary": "5265be6a63f1e5fcf2fbf76e56a3c610fdf6255d8b0d218c470224d6091bec0c",
+      "ranks": 1,
+      "trace_sha256": "2b40a516099690ea4b0fb8e31ef451a310d95f0484d1275f572032d67ba1086b"
+    },
+    "t16_preprocess": {
+      "binary": "efbcfa882553816033ef02d1a6cba66f50891f1264a325e82a466d6ffa55029e",
+      "ranks": 2,
+      "trace_sha256": "0e49af8b98d86f9260f07a84ea9b0e31eb2c31f6e1829f312041b449469cdc09"
+    }
+  },
+  "regression": {
+    "t21": {
+      "passed": 30,
+      "report_sha256": "717b2885b42e47d3888955564f12aa94048f3d61f4ab4e7e0dbf9432fd920092"
+    },
+    "t61_sparse_sponge": {
+      "bitwise_matches": 12,
+      "checked_ranks": 28,
+      "report_sha256": "de5f5699d1d432e5df9ce49fc2d6c1eb7abbacf72a36c150794600b54bad61c7"
+    },
+    "t61_negative": {
+      "rejected": true,
+      "launcher_exit": 17,
+      "complete_bytes": 9961472,
+      "report_sha256": "77bab45b142d2a83c1130b3a128fc833d705b75cbf69c59e4a8a7e0f04732f46"
+    }
+  },
+  "decision": {
+    "date": "2026-12-15",
+    "scope": [
+      "original.t21",
+      "original.t16_preprocess"
+    ],
+    "authorized_by": "user",
+    "classification": "nonblocking_environment_risk",
+    "code_review_entry_allowed": true,
+    "code_release_approved": false,
+    "cluster_reliability": "separate_not_run",
+    "applies_to_new_failures": false
+  }
+}

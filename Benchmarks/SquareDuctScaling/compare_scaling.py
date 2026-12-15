@@ -1,4 +1,4 @@
-"""Compare 10+50 T16 reports using measured step times and actual mappings."""
+"""Compare 10+20 T16 reports using measured step times and actual mappings."""
 
 import argparse
 import json
@@ -12,7 +12,7 @@ else:
     import T16_square_duct_scaling as t16
 
 
-def check_windows(mode, name):
+def check_windows(mode, name, steps=20):
     runs = mode["runs"]
     expected = [
         (ranks, repeat)
@@ -22,7 +22,7 @@ def check_windows(mode, name):
     if [(r["gpus"], r["repeat"]) for r in runs] != expected:
         raise ValueError(f"{name} requires three interleaved repeats")
     if any(
-        not t16.valid_step_time(r.get("elapsed_max_s"), r.get("sec_per_step"))
+        not t16.valid_step_time(r.get("elapsed_max_s"), r.get("sec_per_step"), steps)
         for r in runs
     ):
         raise ValueError(f"{name} invalid step time or elapsed time")
@@ -62,19 +62,42 @@ def check_device_placement(mode, name):
             seen.add(uuid)
 
 
-def compare(
-    before, after, *, compare_mpi=False, compare_model=False, inspect_only=False
-):
-    if compare_model and not inspect_only:
-        raise ValueError("--compare-model requires --inspect-only for legacy reports")
+def check_workstation(report):
+    """Require the release profile even if both runs used the same wrong launcher."""
+    profile = json.loads((t16.HERE / "workstation.json").read_text())
+    for key in ("mpirun", "mpi_options", "rank_options", "gpu_maps"):
+        if report.get(key) != profile[key]:
+            raise ValueError(f"workstation.json mismatch: {key}")
+
+    modes = report["modes"]
+    if set(modes) != {"strong", "weak"} or (
+        modes["strong"]["grid_size"] != modes["weak"]["grid_size"]
+    ):
+        raise ValueError("workstation comparison needs both modes at the same grid")
+
+    # The four-rank run identifies each local GPU. Smaller launches must reuse
+    # those physical devices, including across the two scaling modes.
+    maps = profile["gpu_maps"]
+    devices = modes["strong"]["device_placement"]["4"]
+    by_gpu = dict(zip(maps["4"].split(","), devices, strict=True))
+    if len({device["host"] for device in devices}) != 1:
+        raise ValueError("workstation comparison requires one host")
+    for name, mode in modes.items():
+        for ranks, gpu_map in maps.items():
+            expected_devices = [by_gpu[gpu] for gpu in gpu_map.split(",")]
+            if mode["device_placement"][ranks] != expected_devices:
+                raise ValueError(f"{name} workstation GPU mismatch for {ranks} ranks")
+
+
+def compare(before, after, *, compare_mpi=False, inspect_only=False):
     for report in (before, after):
         if (
             report["status"] != "passed"
             or report["warmup_steps"] != 10
-            or report["timed_steps"] != 50
+            or report["timed_steps"] != 20
             or report["repeats"] != 3
         ):
-            raise ValueError("expected passed T16 reports with three 10+50 windows")
+            raise ValueError("expected passed T16 reports with three 10+20 windows")
         if not inspect_only and (
             report.get("performance_eligible") is not True
             or not t16.performance_eligible(report)
@@ -83,36 +106,18 @@ def compare(
                 "T16 performance comparison requires confirmed exclusive resources "
                 "and isolation evidence. Use --inspect-only for diagnostic replay."
             )
-    # Only archived reports predate the explicit model pair. Never infer a
-    # missing half of the pair or compare modern runs as legacy model trials.
-    for report in (before, after):
-        if not inspect_only or any(
-            key in report for key in ("turbulence_model", "wall_model", "mpirun")
+        if (
+            report.get("turbulence_model") != "laminar"
+            or report.get("smagorinsky_cs") is not None
         ):
-            if compare_model:
-                raise ValueError("--compare-model is only for legacy T16 reports")
-            if report.get("turbulence_model") != "laminar":
-                raise ValueError("T16 requires turbulence_model=laminar")
-            if report.get("wall_model") != "resolved":
-                raise ValueError("T16 requires wall_model=resolved")
-        if not inspect_only:
-            launcher = report.get("mpirun")
-            if not isinstance(launcher, str) or not launcher.strip():
-                raise ValueError("T16 requires mpirun")
-            if not isinstance(report.get("rank_options"), dict):
-                raise ValueError("T16 requires rank_options")
-    models = [report.get("smagorinsky_cs") for report in (before, after)]
-    if compare_model:
-        if compare_mpi or models[0] == models[1]:
-            raise ValueError("vary only the turbulence model")
-        if not before.get("solver_sha256") or before["solver_sha256"] != after.get(
-            "solver_sha256"
-        ):
-            raise ValueError("model comparison requires identical solver_sha256")
-    elif models[0] != models[1]:
-        raise ValueError("different turbulence models")
-    elif models[0] is not None:
-        raise ValueError("T16 requires turbulence_model=laminar")
+            raise ValueError("T16 requires turbulence_model=laminar")
+        if report.get("wall_model") != "resolved":
+            raise ValueError("T16 requires wall_model=resolved")
+        launcher = report.get("mpirun")
+        if not isinstance(launcher, str) or not launcher.strip():
+            raise ValueError("T16 requires mpirun")
+        if not isinstance(report.get("rank_options"), dict):
+            raise ValueError("T16 requires rank_options")
     if compare_mpi:
         if not before.get("solver_sha256") or before["solver_sha256"] != after.get(
             "solver_sha256"
@@ -137,22 +142,10 @@ def compare(
         new = after["modes"][name]
         for mode in (old, new):
             check_windows(mode, name)
-            if not inspect_only or "device_placement" in mode:
-                check_device_placement(mode, name)
+            check_device_placement(mode, name)
         if old.get("device_placement") != new.get("device_placement"):
             raise ValueError(f"{name} has different device_placement")
-        if compare_model:
-            if not old.get("common_run_sha256") or old["common_run_sha256"] != new.get(
-                "common_run_sha256"
-            ):
-                raise ValueError("different common run inputs")
-            for rank in ("1", "2", "4"):
-                if (
-                    old["input_sha256"][rank]["preprocess.inputs"]
-                    != new["input_sha256"][rank]["preprocess.inputs"]
-                ):
-                    raise ValueError("different preprocessor inputs")
-        elif old["input_sha256"] != new["input_sha256"]:
+        if old["input_sha256"] != new["input_sha256"]:
             raise ValueError("different input_sha256")
         for key in (
             "grid_size",
@@ -175,8 +168,6 @@ def compare(
                 "saved_percent": 100 * (1 - current / base),
                 "ranges_overlap": max(min(a), min(b)) <= min(max(a), max(b)),
             }
-            if compare_model:
-                row["before_cs"], row["after_cs"] = models
             if ranks > 1:
                 factor = ranks if name == "strong" else 1
                 for label, mode, measured in (
@@ -305,34 +296,41 @@ def main():
         action="store_true",
         help="cross-check commands, inputs and raw logs beside each report, even after relocation",
     )
-    parser.add_argument(
+    launch = parser.add_mutually_exclusive_group()
+    launch.add_argument(
+        "--workstation",
+        action="store_true",
+        help="require workstation.json for both runs and verify candidate logs",
+    )
+    launch.add_argument(
         "--compare-mpi",
         action="store_true",
         help="vary MPI launch options with identical solver and preprocessor binaries",
     )
     parser.add_argument(
-        "--compare-model",
-        action="store_true",
-        help="inspect legacy model trials with --inspect-only",
-    )
-    parser.add_argument(
         "--inspect-only",
         action="store_true",
-        help="replay timings without certifying performance, including archived reports",
+        help="inspect complete T16 reports without certifying performance",
     )
     args = parser.parse_args()
+    if args.workstation and args.inspect_only:
+        parser.error("--workstation requires qualified performance reports")
     paths = (args.before, args.after)
     try:
         reports = [json.loads(path.read_text()) for path in paths]
         rows = compare(
             *reports,
             compare_mpi=args.compare_mpi,
-            compare_model=args.compare_model,
             inspect_only=args.inspect_only,
         )
+        if args.workstation:
+            for report in reports:
+                check_workstation(report)
+        # A published baseline may contain only the audited result.json.
         if args.verify_files:
-            for report, path in zip(reports, paths):
-                verify_files(report, path.parent)
+            verify_files(reports[0], args.before.parent)
+        if args.verify_files or args.workstation:
+            verify_files(reports[1], args.after.parent)
     except (LookupError, OSError, RuntimeError, TypeError, ValueError) as error:
         parser.exit(1, f"T16 comparison failed: {error}\n")
     if args.compare_mpi:

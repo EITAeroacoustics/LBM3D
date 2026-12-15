@@ -1,5 +1,6 @@
 {
   "mpirun": "mpirun",
+  "mpi_options": "--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct",
   "rank_options": {
     "2": "--map-by ppr:1:numa --bind-to numa",
     "4": "--map-by ppr:2:numa --bind-to numa"

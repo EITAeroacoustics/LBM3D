@@ -29,11 +29,13 @@ for build in "$cpu" "$gpu"; do
     cmake --install "$build" --component Runtime --prefix "$root"
 done
 cmake --install "$hooks" --component Verification --prefix "$root"
-for name in UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
+for name in Assembly UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
     for file in preprocess.inputs run.inputs; do
         test -s "$root/share/exaflow/$name/$file"
     done
 done
+test -s "$root/share/exaflow/Assembly/lower.stl"
+test -s "$root/share/exaflow/Assembly/upper.stl"
 test -s "$root/share/exaflow/UniformFlow/restart.inputs"
 test -s "$root/share/exaflow/FixedSTL/external.inputs"
 if [[ $# == 5 ]]; then
@@ -50,7 +52,14 @@ if [[ $# == 5 ]]; then
 fi
 cd "$root"
 test -s verification/bin/exaflow_verify.py
-for file in TGV3D/{rank_gpu.py,inputs_smoke_64,compare_field_summary.py,T08_gpu_smoke.py} \
+for private in verification/share/exaflow/benchmarks/TGV3D/inputs_smoke_64 \
+               {bin,verification/bin}/lbm3d_{preprocess,solver}_contract; do
+    if [[ -e "$private" || -L "$private" ]]; then
+        echo "Unexpected internal test input or executable: $private" >&2
+        exit 1
+    fi
+done
+for file in TGV3D/{rank_gpu.py,compare_field_summary.py,T08_gpu_smoke.py} \
             SquareDuct/T14_square_duct.py SquareDuctScaling/{T16_square_duct_scaling.py,grids.json,workstation.json,compare_scaling.py}; do
     test -s "verification/share/exaflow/benchmarks/$file"
 done

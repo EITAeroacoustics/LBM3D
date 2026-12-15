@@ -35,7 +35,7 @@ BASE = """package.directory = package
 fluid.kinematic_viscosity = 0.06
 turbulence.model = laminar
 wall.model = resolved
-run.max_steps = 10
+run.max_steps = {stop}
 """
 PROBES = """probe.groups = point
 probe.point.points_file = point.csv
@@ -43,7 +43,7 @@ probe.point.fields = velocity_x velocity_y velocity_z
 probe.point.interval_steps = 1
 probe.point.output_file = """
 SAVE = """checkpoint.prefix = state
-checkpoint.interval = 5
+checkpoint.interval = {checkpoint}
 checkpoint.hdf5_driver = mpio
 """
 SAMPLE = re.compile(
@@ -51,7 +51,7 @@ SAMPLE = re.compile(
 )
 
 
-def observations(log, level, start=0, checkpoints=(), stop=10):
+def observations(log, level, *, stop, start=0, checkpoints=()):
     events = [line for line in log.splitlines() if line.startswith("OBSERVER_")]
     values = []
     for step in range(start, stop + 1):
@@ -119,11 +119,16 @@ def check(args, work, level, cell):
     xyz = [(index + 0.5) / (1 << level) for index in cell]
     (work / "point.csv").write_text("x,y,z\n" + ",".join(map(str, xyz)) + "\n")
     option = f"test.observer_cell = {level} " + " ".join(map(str, cell)) + "\n"
-    paired = BASE + option + SAVE + PROBES + "paired.csv\n"
+    checkpoint = 3 if args.quick else 5
+    stop = 2 * checkpoint
+    base = BASE.format(stop=stop)
+    paired = (
+        base + option + SAVE.format(checkpoint=checkpoint) + PROBES + "paired.csv\n"
+    )
     launch("preflight", args.verification, paired, preflight=True)
     if level:
         # Inside the fine-level domain but outside every valid fine box.
-        invalid = BASE + "test.observer_cell = 1 0 0 0\n"
+        invalid = base + "test.observer_cell = 1 0 0 0\n"
         reason = "outside the requested level"
         launch("bad-cell", args.verification, invalid, preflight=True, reject=reason)
         launch("reject-cell", args.verification, invalid, reject=reason)
@@ -131,17 +136,17 @@ def check(args, work, level, cell):
         launch(
             "guard",
             args.production,
-            BASE + option,
+            base + option,
             preflight=True,
             reject="unknown or inactive key",
         )
-        disabled = launch("disabled", args.verification, BASE)
+        disabled = launch("disabled", args.verification, base)
         assert "OBSERVER_" not in disabled
 
-    launch("reference", args.production, BASE + PROBES + "reference.csv\n")
+    launch("reference", args.production, base + PROBES + "reference.csv\n")
     reference = work / "reference.csv"
     rows = list(csv.DictReader(reference.read_text().splitlines()))
-    assert len(rows) == 10
+    assert len(rows) == stop
     expected = []
     for step, row in enumerate(rows, 1):
         assert tuple(int(row[k]) for k in ("coarse_step", "level", "level_step")) == (
@@ -160,12 +165,14 @@ def check(args, work, level, cell):
         -0.02 * math.cos(x) * math.sin(y) * math.cos(z),
         0.0,
     )
-    zero = BASE.replace("run.max_steps = 10", "run.max_steps = 0")
+    zero = BASE.format(stop=0)
     zero_log = launch("zero", args.verification, zero + option)
     for ranks in (1, 2, 4):
-        inputs = paired if ranks == 2 else BASE + option
+        inputs = paired if ranks == 2 else base + option
         log = launch(f"r{ranks}", args.verification, inputs, ranks)
-        values = observations(log, level, checkpoints=(5, 10) if ranks == 2 else ())
+        values = observations(
+            log, level, stop=stop, checkpoints=(checkpoint, stop) if ranks == 2 else ()
+        )
         if ranks == 1:
             assert math.dist(initial, values[0]) < 1e-8
             assert observations(zero_log, level, stop=0) == values[:1]
@@ -173,13 +180,17 @@ def check(args, work, level, cell):
         assert values == expected, (level, ranks, values, expected)
 
     assert (work / "paired.csv").read_bytes() == reference.read_bytes()
-    for step in (5, 10):
+    for step in (checkpoint, stop):
         assert (work / f"state_{step}/Complete").is_file()
         assert (work / f"state_{step}/ProbeSegments").is_file()
-    restart = BASE + option + "restart.path = state_5\n"
+    restart = base + option + f"restart.path = state_{checkpoint}\n"
     log = launch("restart", args.verification, restart, 4)
-    assert observations(log, level, start=5) == expected[5:]
-    print(f"T84 PASS level={level} steps=0..10 ranks=1,2,4 restart=2->4", flush=True)
+    assert (
+        observations(log, level, stop=stop, start=checkpoint) == expected[checkpoint:]
+    )
+    print(
+        f"T84 PASS level={level} steps=0..{stop} ranks=1,2,4 restart=2->4", flush=True
+    )
 
 
 def main():
@@ -188,6 +199,9 @@ def main():
         parser.error("T84 requires enabled Python assertions")
     for name in ("preprocess", "production", "verification", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--quick", action="store_true", help="Restart at 3 and stop at 6"
+    )
     args = parser.parse_args()
     args.preprocess = args.preprocess.resolve(strict=True)
     args.production = args.production.resolve(strict=True)

@@ -10,6 +10,10 @@ export EXAFLOW_ROOT="$PWD"
 export PATH="$EXAFLOW_ROOT/bin:$PATH"
 ```
 
+## 命令行输入
+
+前处理、求解和计时验证程序只接受 `--check-config 文件名` 或 `--config 文件名`。每次指定一个文件。不能直接传入 AMReX 输入文件、附加 `键=值` 或用命令行覆盖参数。批量计算时为每个任务准备独立配置并先预检。
+
 ## 选择模板
 
 | 目录 | 计算 | 终态检查 |
@@ -20,10 +24,11 @@ export PATH="$EXAFLOW_ROOT/bin:$PATH"
 | TGV3D | 64³ 全周期 Taylor–Green 涡，11 步 | 第 10、11 步 `LBM_METRICS` |
 | SquareDuct | 32×8×32 方管，沿 y 方向施加均匀力，400 步 | `sample_plane.xdmf` 的 1,024 个格心 |
 | FixedSTL | 固定 STL，选[外流区域加密](FixedSTL/external.inputs)或全周期显式布局 | 载荷、中心截面和表面密度 |
+| Assembly | 两份独立 STL 的固定双球 | 分体与总载荷 |
 | NonconvexSTL | L 形非凸体，与 FixedSTL 共用 EB2 | 同上 |
 | RefinedTGV | 全周期两层嵌套 | 中心截面 |
 | RefinedSphere3D | 四层球体，x 入口出口，y 自由滑移和对称，z 远场，六面缓冲 | 载荷、中心截面和表面密度 |
-| SquareDuctScaling | 验证版 T16，128³ 单卡示例 | 仅日志中的 50 步计时 |
+| SquareDuctScaling | 验证版 T16，128³ 单卡示例 | 仅日志中的 20 步计时 |
 
 基础运行组件包含 UniformFlow、WallComparison 和 ChannelWMLES。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
 
@@ -58,7 +63,7 @@ mpiexec -n 1 exaflow --config run.inputs
 
 ## 核对结果
 
-1. 前处理成功后，`package-v1/` 中应有 `Header`、`Manifest` 和 `Complete`。目录名中的 `v1` 只是示例名称，格式版本以包内标识为准。两阶段的 `package.directory` 必须指向同一目录。
+1. 前处理成功后，`package/` 中应有 `Header`、`Manifest` 和 `Complete`。包头标识为 `LBM3D_CASE_V23`。两阶段的 `package.directory` 必须指向同一目录。
 2. 求解启动时核对网格 `128 × 64 × 64`、格宽 1、x 方向入口和出口、y/z 周期边界以及运动黏度 0.06。
 3. 完成 100 步后，`centerline.csv` 包含 1 行表头和 30 行数据。3 个探针在第 10、20、…、100 步各采样一次。均匀流的密度应接近 1，x 速度接近 0.02，y、z 速度接近 0。
 4. 每次生产运行在启动目录生成 `exaflow-preprocess-*.inputs` 或 `exaflow-solve-*.inputs`。首行以 `# exaflow` 开头，`# numerical_core=LBM3D` 标明数值核心。文件记录程序版本、MPI 进程数、工作目录和生效参数。成功时末尾有 `# completed`，求解记录还包含完成步数、模拟时间和停止原因。保留这些文件、点表、案例包和作业日志以便复现。
@@ -107,13 +112,11 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 **EB2 包**指含固定实体几何的 V23 算例包。以[小球绕流](RefinedSphere3D/preprocess.inputs)为例，填写 `surface.stl_file` 后，前处理程序调用 AMReX 的嵌入边界模块 EB2，计算球面切过的格子、流体体积、壁面位置和法向。LBM3D 根据这些信息生成反射输运数据，一并写入算例包。用户无需另备 EB2 文件。没有实体的均匀流和 TGV 也使用 V23，包内没有这些几何记录。
 
-## 从按轴边界迁移
+## 六面边界和分组探针
 
-所有案例必须分别填写六个面的类型。周期面必须成对设置。单层均匀流如需独立面值，请参考 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。把 `boundary.x/y/z` 分成六个 `.type`，移除公共 `boundary.reference_density`，为每个入口单独填写速度、每个出口单独填写密度，为远场填写两者。可以仅将 `x_min` 设为远场并保留 `x_max` 密度出口。
+每个面独立填写类型和参数，周期面必须成对。速度入口填写速度，密度出口填写密度，远场填写两者。可以将 `x_min` 设为远场并保留 `x_max` 密度出口。参见 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。
 
-## 从旧版单组探针迁移
-
-旧版 `lbm3d.probe_series_*` 已停用。参照 [run.inputs](UniformFlow/run.inputs) 填入 `probe.groups` 和各组的点表、输出路径、字段与采样间隔。
+采样时按 [run.inputs](UniformFlow/run.inputs) 填入 `probe.groups` 和各组的点表、输出路径、字段与采样间隔。只有一组时也要写明组名。
 
 ## 安装后验证
 
@@ -138,11 +141,11 @@ python3 "$tool" check-01
 
 T16 为独立的性能验证组件。与生产案例一样，模板必须写齐六面边界。旧计时输入需重新生成，原校验和仅用于原版本复现。复制安装根目录下的 verification/share/exaflow/SquareDuctScaling，前处理仍用 bin/exaflow_preprocess，求解改用 verification/bin/exaflow。生产版拒绝计时请求。
 
-可用统一入口做单机 T16 检查。示例中的绑定文件适用于具有相同 NUMA 和 GPU 布局的四卡工作站，其他设备请按实际分配准备 MPI 启动文件。
+示例使用项目双 NUMA、四卡 V100 工作站的正式启动配置，要求 Open MPI 提供 UCX PML。程序在单卡、双卡和四卡上都显式使用 UCX。启动失败时先检查 MPI 组件和设备分配。其他环境可省略 `--launch-config` 继承调度设置，或传入本站配置。以下单轮命令仅作试跑。
 
 ```bash
 python3 "$tool" timing-01 --case scaling --grid 128 --repeats 1 \
   --launch-config "$EXAFLOW_ROOT/verification/share/exaflow/benchmarks/SquareDuctScaling/workstation.json"
 ```
 
-`--grid` 可选 128、256、512。每档覆盖强弱扩展，10 步预热后计时 50 步。默认重复 3 次。128 档效率仅供参考。单次试跑或独占性未确认时，`performance_eligible` 为假。正式对照必须具有全窗口独占记录，才能指定 `--resource-isolation exclusive --isolation-evidence 记录位置`。
+`--grid` 可选 128、256、512。每档覆盖强弱扩展，10 步预热后计时 20 步。默认重复 3 次。用 `summary.json` 中的 `cases.scaling.mpi_options` 核对实际公共启动参数，完整启动命令见 `scaling/strong/commands.jsonl` 和 `scaling/weak/commands.jsonl`。128 档效率仅供参考。单次试跑或独占性未确认时，`performance_eligible` 为假。正式对照必须具有全窗口独占记录，才能指定 `--resource-isolation exclusive --isolation-evidence 记录位置`。

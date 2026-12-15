@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -26,7 +27,16 @@ def main() -> None:
     steps = STEPS[:3] if args.short else STEPS
     binary = args.binary.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
-    report = {"status": "running", "steps": steps, "runs": []}
+    with binary.open("rb") as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    report = {
+        "status": "running",
+        "steps": steps,
+        "binary_sha256": digest.hexdigest(),
+        "runs": [],
+    }
     for all_axes, half_height, z_slab_mapping, open_x, open_y in (
         (0, 8, 0, 0, 0),
         (1, 8, 0, 0, 0),
@@ -84,7 +94,13 @@ def main() -> None:
                 (step, 0) for step in steps
             ]
             report["runs"].append(
-                {"case": name, "passed": passed, "observed": observed}
+                {
+                    "case": name,
+                    "command": command,
+                    "exit_code": completed.returncode,
+                    "passed": passed,
+                    "observed": observed,
+                }
             )
             print(f"{name}: {'passed' if passed else 'failed'}", flush=True)
             if not passed:

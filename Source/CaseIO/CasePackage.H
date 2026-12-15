@@ -2,6 +2,7 @@
 #define LBM3D_CASE_PACKAGE_H_
 
 #include <BodyForce.H>
+#include <BodyRegion.H>
 #include <BoundaryConditions.H>
 #include <SpongeLayout.H>
 
@@ -28,6 +29,7 @@ struct LoadedCasePackage {
   std::string version;
   bool has_surfels = false;
   int eb_subdivisions = 0;
+  std::vector<BodyRegion> bodies;
   int surfel_level = -1;
   BoundaryConditions boundary;
   BodyForce uniform_body_force;

@@ -51,7 +51,7 @@ void CheckModelInputs() {
     return lbm3d::input::Parse(
         "model.inputs",
         "package.directory = package\nfluid.kinematic_viscosity = 0.06\n"
-        "run.max_steps = 60\n" +
+        "run.max_steps = 30\n" +
             options,
         lbm3d::input::Stage::Solve, lbm3d::ReadModelOptions);
   };

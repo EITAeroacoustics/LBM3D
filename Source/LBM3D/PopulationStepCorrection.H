@@ -25,6 +25,10 @@ public:
   virtual ~PopulationStepCorrection() = default;
 
   virtual bool RequiresSpongeFreeLevel() const = 0;
+  // Opt in only if odd collision may run on independent streams after
+  // Prepare. Finish joins all streams and completes reverse scatter before
+  // Apply. The choice must not depend on the number of local targets.
+  virtual bool AllowsOddCollisionSplit() const { return false; }
   virtual void Prepare(DistributionFab const& old_state,
                        PhysicalPopulationReader const& physical,
                        amrex::Real tau, bool old_step_even) = 0;

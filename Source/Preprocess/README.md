@@ -1,5 +1,8 @@
 # 前处理程序
 
+
+以下 AMReX 参数示例仅供[开发测试](../../Tools/regression_selection.md#开发测试入口)。交付命令只接受 `--config FILE` 或 `--check-config FILE`。
+
 `exaflow_preprocess` 用三维 MPI/OpenMP、双精度的 CPU AMReX 构建。它把案例定义转换成可由求解器分布式读取的**初值案例包**；前处理和求解器使用各自匹配的 AMReX 构建及独立的构建目录。
 
 ## 逐面状态
@@ -12,7 +15,7 @@
 
 `surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
 
-构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `exaflow_preprocess` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v18-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
+构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `lbm3d_preprocess_contract` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v18-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
 
 ## 功能与职责边界
 
@@ -26,7 +29,7 @@
 
 `preprocess.cpp` 调用注册的工厂、读取 `surface.stl_file` 参数并组织写包。`PreprocessGrid.*` 通过 AMReX 构造网格。`InitialMacroWriter.H` 约束初态填写。`StlSurface.*` 分片读取曲面，`DistributedSurfaceValidation.*` 完成拓扑和自交检查。`EbSurface.*` 按格线分配交点并向需要的块路由，`EbGeometry.*` 在本地有界区域调用 AMReX EB2。`EbTransport.*` 生成反射计划，`EbAudit.*` 检查共享面、梯度、源端和目标端。`CaseIO/` 负责包格式与并行 I/O。STL 文件选择独立于 `case.kind`；案例通过 `PreprocessCase` 声明是否要求 STL，以及可选的面数预期。宏观初态路径不使用 D3Q19；只有 Surfel 静态输运计划及其包校验使用 `Model/D3Q19.H` 中的方向定义。前处理不链接数值核心，也不解释 AA 奇偶存储或碰撞后的分布函数。
 
-[注册表](CaseRegistry.cpp)同时用于用户配置与原生 AMReX 输入。`case.type=uniform` 和 `case.type=fixed_stl` 都使用原生 `case.kind=uniform`。后者在用户配置中要求 STL 和分层设置。默认构建还包含 `tgv`、`square_duct` 和 `sphere_static`。精简构建关闭 `LBM_BUILD_BENCHMARK_CASES`，只编入均匀初态工厂，仍能处理已有的固定 STL 输入。
+[注册表](CaseRegistry.cpp)同时用于用户配置与原生 AMReX 输入。`case.type=uniform` 、`case.type=fixed_stl` 和[静止多体](../../Examples/Assembly/README.md) `case.type=assembly` 都使用原生 `case.kind=uniform`。后两者在用户配置中要求 STL 和分层设置。默认构建还包含 `tgv`、`square_duct` 和 `sphere_static`。精简构建关闭 `LBM_BUILD_BENCHMARK_CASES`，只编入均匀初态工厂，仍能处理已有的固定 STL 输入。
 
 新增案例按[接入步骤](../CoreExtensions.md#添加前处理案例)提供专用输入和初态工厂。解析层可返回规定三个轴向边界的 `RequiredFaces`，或通过 `VelocityInput` 提供初速度、参数映射和可选的体积力读取函数。共有的周期配对、入口、海绵和加密规则留在 [PreprocessInput.cpp](PreprocessInput.cpp)。
 
@@ -58,15 +61,15 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 ```sh
 cmake -S . -B build-preprocess-cpu -DCMAKE_BUILD_TYPE=Release \
   -DAMReX_DIR=/path/to/cpu-amrex/lib/cmake/AMReX -DLBM_PREPROCESS_ONLY=ON
-cmake --build build-preprocess-cpu --target exaflow_preprocess -j
+cmake --build build-preprocess-cpu --target exaflow_preprocess lbm3d_preprocess_contract -j
 ```
 
 例如生成 TGV 初值包，再用单独构建的求解器运行：
 
 ```sh
-OMP_NUM_THREADS=4 mpiexec -n 2 build-preprocess-cpu/exaflow_preprocess \
+OMP_NUM_THREADS=4 mpiexec -n 2 build-preprocess-cpu/lbm3d_preprocess_contract \
   Benchmarks/TGV3D/inputs_smoke_64 case.kind=tgv package.path=/shared/tgv-case
-mpiexec -n 4 build/lbm3d/exaflow \
+mpiexec -n 4 build/lbm3d/lbm3d_solver_contract \
   package.path=/shared/tgv-case physics.nu=0.06 max_step=100
 ```
 
@@ -80,9 +83,9 @@ mpiexec -n 4 build/lbm3d/exaflow \
 | `refinement.n_levels=N`、`refinement.levelN.parent_boxes` | 区域模式逐层提供父层索引闭区间。固定 STL 可改用 `refinement.layout_file` 读取精确分块 |
 | `surface.eb_subdivisions` | 每轴 EB2 细分数，可选 2、4、8，默认 4 |
 
-均匀场的 y/z 可设置 `case.boundary_y/z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0；球体使用 `sphere.side_far_field=1` 同时开放 y/z 四面，x 仍按 `sphere.inlet_outlet` 定义。共用参考模式下入口和远场默认使用初始速度。设置 `boundary.x_min.velocity`（内部 `case.inlet_velocity`）可覆盖来流及缓冲目标速度，保持初态独立，参考密度取 `outlet_rho` 或 `sphere.outlet_density`。
+均匀场的 y/z 可设置 `case.boundary_y/z=far_field`，并将相应 `geometry.is_periodic` 分量设为 0；球体使用 `sphere.boundary_y=far_field` 和 `sphere.boundary_z=far_field` 同时开放 y/z 四面，x 仍按 `sphere.inlet_outlet` 定义。固定几何逐面指定的开放边界值经一致性检查后映射到 `case.open_velocity` 和 `case.outlet_rho` 或 `sphere.outlet_density`，与初态独立。
 
-均匀场可设置 `case.boundary_x/y/z=symmetry`，对应 `geometry.is_periodic` 设为 0。该理想滑移／对称面按镜面反射处理，可与周期面、无滑移面及 x 速度入口／密度出口组合。开放面与对称面的交线优先保留固体反射，其余缺失方向由开放边界补齐；球体分层案例设置 `sphere.side_symmetry=1` 与 `geometry.is_periodic=0 0 0`，生成 V23 包；该选项与 `sphere.side_far_field=1` 互斥。
+均匀场可设置 `case.boundary_x/y/z=symmetry`，对应 `geometry.is_periodic` 设为 0。该理想滑移／对称面按镜面反射处理，可与周期面、无滑移面及 x 速度入口／密度出口组合。开放面与对称面的交线优先保留固体反射，其余缺失方向由开放边界补齐；球体分层案例设置 `sphere.boundary_y=symmetry` 和 `sphere.boundary_z=symmetry` 与 `geometry.is_periodic=0 0 0`，生成 V23 包。
 
 静态 Type II 缓冲区按计算域六个外边界面定义。要启用某一面的缓冲层，必须在前处理输入中显式填写该面的 `thickness_cells`（L0 格数）；未填写或设为 0 即关闭。六面缓冲须逐面填写六个厚度，程序不会自动采用 24／12 格厚度。启用面的 `maximum_strength` 可以分别填写，未填写时为 0.15。以下是 x-max 尾流出口 24 格、其余五面各 12 格的显式配置示例：
 
@@ -107,8 +110,8 @@ sponge.z_max.thickness_cells = 12
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py \
-  /shared/bin/exaflow_preprocess /shared/cases/sphere/inputs \
-  /shared/results/preprocess_d192_2nodes \
+  /shared/build-cpu/lbm3d_preprocess_contract /shared/cases/sphere/inputs \
+  /shared/results/preprocess_d96_2nodes \
   --ranks 8 --threads-per-rank 7 --min-hosts 2 \
   --mpirun-args='--map-by ppr:4:node:PE=7 --bind-to core'
 ```

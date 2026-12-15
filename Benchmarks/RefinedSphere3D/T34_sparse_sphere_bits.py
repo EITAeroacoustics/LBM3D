@@ -66,7 +66,10 @@ def reviewed_box_wake(text: str, boundaries: tuple, faces: dict, layout: Path) -
     return (
         boundaries == (2, 3, 4, 4, 4, 4)
         and input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
-        and input_values(text, "sphere.side_far_field", int) == (1,)
+        and all(
+            input_values(text, f"sphere.boundary_{axis}", str) == ("far_field",)
+            for axis in "yz"
+        )
         and input_values(text, "refinement.n_levels", int) == (5,)
         and input_values(text, "sphere.ux", float) == (0.1,)
         and input_values(text, "sphere.wake_perturbation_amplitude", float) == (0.01,)
@@ -93,8 +96,16 @@ def reviewed_sphere_geometry(text: str) -> bool:
             or (
                 input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
                 and (
-                    input_values(text, "sphere.side_far_field", int) == (1,)
-                    or input_values(text, "sphere.side_symmetry", int) == (1,)
+                    all(
+                        input_values(text, f"sphere.boundary_{axis}", str)
+                        == ("far_field",)
+                        for axis in "yz"
+                    )
+                    or all(
+                        input_values(text, f"sphere.boundary_{axis}", str)
+                        == ("symmetry",)
+                        for axis in "yz"
+                    )
                 )
             )
         )
@@ -121,8 +132,16 @@ def reviewed_small_sphere_geometry(
                 input_values(text, "geometry.is_periodic", int) == (0, 0, 0)
                 and (
                     mixed
-                    or input_values(text, "sphere.side_far_field", int) == (1,)
-                    or input_values(text, "sphere.side_symmetry", int) == (1,)
+                    or all(
+                        input_values(text, f"sphere.boundary_{axis}", str)
+                        == ("far_field",)
+                        for axis in "yz"
+                    )
+                    or all(
+                        input_values(text, f"sphere.boundary_{axis}", str)
+                        == ("symmetry",)
+                        for axis in "yz"
+                    )
                 )
             )
         )
@@ -305,11 +324,19 @@ def main() -> None:
     if (
         (
             boundary_codes[2:] == (4, 4, 4, 4)
-            and input_values(input_text, "sphere.side_far_field", int) != (1,)
+            and any(
+                input_values(input_text, f"sphere.boundary_{axis}", str)
+                != ("far_field",)
+                for axis in "yz"
+            )
         )
         or (
             boundary_codes[2:] == (5, 5, 5, 5)
-            and input_values(input_text, "sphere.side_symmetry", int) != (1,)
+            and any(
+                input_values(input_text, f"sphere.boundary_{axis}", str)
+                != ("symmetry",)
+                for axis in "yz"
+            )
         )
         or (
             sparse_sponge

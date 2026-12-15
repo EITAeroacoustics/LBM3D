@@ -32,7 +32,7 @@ class VerificationTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
 
-    def execute(self, name):
+    def execute(self, name, launch_config=None):
         args = verify.argparse.Namespace(
             output=self.out,
             case=name,
@@ -40,7 +40,7 @@ class VerificationTest(unittest.TestCase):
             repeats=1,
             resource_isolation=None,
             isolation_evidence=None,
-            launch_config=None,
+            launch_config=launch_config,
         )
         verify.execute(self.root, args)
 
@@ -80,16 +80,21 @@ class VerificationTest(unittest.TestCase):
             self.execute("tgv")
         self.assertEqual(self.result()["status"], "failed")
 
-    def replay(self, case, result):
+    def replay(self, case, result, launch_config=None):
         def launch(command, work, log, env):
             if case == "scaling":
                 self.assertIn(self.root / "verification/bin/exaflow", command)
+                if launch_config:
+                    self.assertEqual(
+                        command[command.index("--launch-config") + 1],
+                        launch_config.resolve(),
+                    )
             path = work / case
             path.mkdir()
             verify.save(path / "result.json", result)
 
         with patch.object(verify, "run", launch):
-            self.execute(case)
+            self.execute(case, launch_config)
 
     def reject(self, case, result):
         with self.assertRaises(ValueError):
@@ -154,11 +159,12 @@ class VerificationTest(unittest.TestCase):
             "solver_sha256": verify.sha256(self.root / "verification/bin/exaflow"),
             "preprocess_sha256": verify.sha256(self.root / "bin/exaflow_preprocess"),
             "performance_eligible": False,
+            "mpi_options": "",
             "resource_isolation": "unconfirmed",
             "isolation_evidence": "",
             "repeats": 1,
             "warmup_steps": 10,
-            "timed_steps": 50,
+            "timed_steps": 20,
             "modes": {
                 mode: {
                     "grid_size": 128,
@@ -190,6 +196,16 @@ class VerificationTest(unittest.TestCase):
         self.replay("scaling", result)
         self.assertEqual(self.result()["status"], "passed")
         self.assertFalse(self.result()["cases"]["scaling"]["performance_eligible"])
+        profile = SCRIPT.parents[2] / "Benchmarks/SquareDuctScaling/workstation.json"
+        launch = json.loads(profile.read_text())
+        self.out = self.root / "wrong-mpi"
+        with self.assertRaisesRegex(ValueError, "mpi_options"):
+            self.replay("scaling", {**result, **launch, "mpi_options": ""}, profile)
+        self.out = self.root / "ucx"
+        self.replay("scaling", {**result, **launch}, profile)
+        self.assertEqual(
+            self.result()["cases"]["scaling"]["mpi_options"], launch["mpi_options"]
+        )
 
     @staticmethod
     def snapshot(path, step, ranks, bad_clock=False, replace=None):

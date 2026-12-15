@@ -97,7 +97,7 @@ private:
   void ApplyNonperiodicBoundaries(bool old_step_even);
   void BuildSpongePatchPlan();
   void BuildAACellGroups();
-  void BuildAARegionGroups(int interior_stream_count);
+  void BuildAARegionGroups(int parity, int interior_stream_count);
 
   InitialCondition m_initial_condition;
   amrex::Geometry m_geometry;

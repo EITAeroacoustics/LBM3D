@@ -174,6 +174,34 @@ bool ReadFacePair(OptionReader& options, std::string const& suffix,
   return has_open;
 }
 
+// Fixed EB2 cases store one reference state for all open faces and the
+// sponge. Require explicit face values and check agreement before packing.
+void ReadSurfaceState(OptionReader& options, VelocityInput const& flow,
+                      bool inlet, Values const& far_faces) {
+  // With periodic x, at least one lateral far-field pair supplies the state.
+  auto const first = inlet ? std::string("boundary.x_min.") : far_faces.at(0);
+  auto const& velocity =
+      options.Read(first + "velocity", "case.open_velocity", 3);
+  for (int d = 0; d < 3; ++d)
+    velocity.NumberAt<double>(d);
+  auto const& density =
+      options.Read(inlet ? "boundary.x_max.density" : first + "density",
+                   flow.reference_density);
+  density.Positive();
+  for (auto const& face : far_faces) {
+    if (face == first)
+      continue;
+    auto const& other = options.Read(face + "velocity", "", 3);
+    for (int d = 0; d < 3; ++d)
+      if (other.NumberAt<double>(d) != velocity.NumberAt<double>(d))
+        other.Fail("STL open faces must have the same velocity");
+    auto const& rho = options.Read(face + "density");
+    rho.Positive();
+    if (rho.NumberAt<double>() != density.NumberAt<double>())
+      rho.Fail("STL open faces must have the same density");
+  }
+}
+
 } // namespace
 void ReadPreprocessOptions(OptionReader& options) {
   auto const& type = options.Read("case.type");
@@ -186,7 +214,42 @@ void ReadPreprocessOptions(OptionReader& options) {
               "the named regions or layout file");
   bool const refined = surface || options.Has("refinement.mode");
   if (surface) {
-    options.Read("surface.stl_file", "surface.stl_file");
+    if (type.words.front() == "assembly") {
+      std::set<std::string> names;
+      for (auto const& [key, entry] : options.Entries()) {
+        if (!key.starts_with("body."))
+          continue;
+        auto end = key.find('.', 5);
+        auto name = key.substr(5, end - 5);
+        if (end == std::string::npos || name.empty() || name.front() < 'a' ||
+            name.front() > 'z' ||
+            name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") !=
+                std::string::npos)
+          entry.Fail("expected body.<name> with name matching [a-z][a-z0-9_]*");
+        names.insert(name);
+      }
+      if (names.empty())
+        type.Fail(
+            "assembly requires body.<name>.stl_file and body.<name>.region");
+      if (options.Has("surface.stl_file"))
+        type.Fail("assembly uses body.<name>.stl_file only");
+      options.Set("surface.body_names", Values(names.begin(), names.end()));
+      for (auto const& name : names) {
+        auto prefix = "body." + name + ".";
+        auto const& region = options.Read(prefix + "region");
+        if (region.words.front() != "stationary")
+          region.Fail("fixed EB2 assembly requires stationary");
+        auto const& path =
+            options.Read(prefix + "stl_file", prefix + "stl_file");
+        options.Files().Input(path.words.front());
+        auto const& translation = options.Read(
+            prefix + "translation", prefix + "translation", 3, {"0", "0", "0"});
+        for (int axis = 0; axis < 3; ++axis)
+          translation.NumberAt<double>(axis);
+      }
+    } else {
+      options.Read("surface.stl_file", "surface.stl_file");
+    }
     auto const& sub = options.Read("surface.eb_subdivisions",
                                    "surface.eb_subdivisions", 1, {"4"});
     if (options.Has("surface.eb_wall_sampling")) {
@@ -228,14 +291,8 @@ void ReadPreprocessOptions(OptionReader& options) {
       options.Read(key).Fail("axis boundary removed. Specify " + key +
                              "_min.type and " + key + "_max.type");
   }
-  bool const per_face = flow && flow->per_face && !refined &&
-                        !options.Has("boundary.reference_density");
-  // Common-state layouts use the prescribed inflow for the inlet, ambient
-  // far field and sponge. The initial macro field remains independent.
-  auto const* inflow =
-      !per_face && velocity && options.Has("boundary.x_min.velocity")
-          ? &options.Read("boundary.x_min.velocity", "case.inlet_velocity", 3)
-          : velocity;
+  bool const per_face = flow && !refined;
+  Values far_faces;
   bool has_extrapolation = false;
   Values periodic;
   std::ostringstream faces;
@@ -300,8 +357,6 @@ void ReadPreprocessOptions(OptionReader& options) {
       continue;
     }
     velocity->NumberAt<double>(axis);
-    if (inflow != velocity)
-      inflow->NumberAt<double>(axis);
     options.Set(flow->velocity_prefix + suffix, {velocity->words[axis]});
     if (axis == 0 && value == "velocity_inlet_density_outlet") {
       value = "inlet_outlet";
@@ -310,6 +365,8 @@ void ReadPreprocessOptions(OptionReader& options) {
       if (count < 3)
         cells.Fail("x inlet/outlet needs at least 3 cells");
     } else if (axis != 0 && value == "far_field") {
+      far_faces.push_back("boundary." + suffix + "_min.");
+      far_faces.push_back("boundary." + suffix + "_max.");
       open = true;
       if (count < 2)
         cells.Fail("far field needs at least 2 cells on " + suffix);
@@ -345,12 +402,8 @@ void ReadPreprocessOptions(OptionReader& options) {
   }
   if (!refined && flow && flow->read_force)
     flow->read_force(options, open);
-  if (inflow != velocity && !inlet)
-    inflow->Fail("requires an x_min velocity_inlet");
-  if (open && !per_face) {
-    options.Read("boundary.reference_density", flow->reference_density)
-        .Positive();
-  }
+  if (surface && open)
+    ReadSurfaceState(options, *flow, inlet, far_faces);
   options.Set("amr.max_level", {"0"});
   if (refined)
     ReadRefinement(options, surface, lower, upper, cells);

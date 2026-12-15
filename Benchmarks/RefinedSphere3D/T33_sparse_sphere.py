@@ -108,7 +108,7 @@ def input_text(
         )
     )
     if side_far_field:
-        source += "sphere.side_far_field = 1\n"
+        source += "sphere.boundary_y = far_field\nsphere.boundary_z = far_field\n"
     if x_sponge_cells is not None:
         if len(x_sponge_cells) != 2 or min(x_sponge_cells) < 0:
             raise ValueError("Expected nonnegative inlet and outlet sponge thicknesses")

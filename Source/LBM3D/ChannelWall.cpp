@@ -1,6 +1,6 @@
 #include "ChannelWall.H"
 #include "PhysicalPopulations.H"
-#include "Spalding.H"
+#include "WallLaw.H"
 
 #include <AMReX_BoxList.H>
 #include <AMReX_GpuAtomic.H>
@@ -88,7 +88,7 @@ void ChannelWall::Sample(DistributionFab const& state,
     int const offset = j == low ? offset_cells : -offset_cells;
     auto const value = reader.ReadFixedMoments(input, local, i, j + offset, k);
     Real const speed = std::sqrt(value.ux * value.ux + value.uz * value.uz);
-    auto const shear = SpaldingLaw::Solve(speed, distance, nu, value.rho);
+    auto const shear = PlanarWallLaw::Solve(speed, distance, nu, value.rho);
     if (!shear.converged || !std::isfinite(value.uy)) {
       if (Gpu::Atomic::CAS(failed, 0, 1) == 0)
         printf("Spalding solve failed rank=%d sample=(%d,%d,%d) rho=%g "

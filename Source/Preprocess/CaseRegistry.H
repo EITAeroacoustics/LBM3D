@@ -16,7 +16,6 @@ namespace preprocess {
 using RequiredFaces = std::array<std::string, 3>;
 struct VelocityInput {
   input::Entry const& velocity;
-  bool per_face = false;
   std::string velocity_prefix;
   std::string reference_density;
   void (&write_boundary)(input::OptionReader&, std::string const& axis,

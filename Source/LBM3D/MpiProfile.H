@@ -19,6 +19,12 @@ struct Metrics {
   double pack_ms{}, unpack_ms{}, local_ms{}, d2h_ms{}, h2d_ms{};
   double remote_collision_ms{}, interior_stream_ms{}, fallback_launch_s{},
       batched_ms{};
+  // Corrected AA from collision dispatch through domain boundaries. Counts
+  // describe one local plan, except splits which count executed odd steps.
+  double corrected_even_s{}, corrected_odd_s{}, corrected_odd_splits{};
+  double odd_producer_cells{}, odd_interior_cells{};
+  double even_target_slots{}, odd_target_slots{}, even_target_boxes{},
+      odd_target_boxes{};
   double half_snapshot_s{}, half_interpolate_s{}, half_return_s{}, full_out_s{},
       full_in_s{};
   double interface_send_bytes{}, interface_recv_bytes{},
@@ -59,8 +65,8 @@ private:
 
 class HostTimer {
 public:
-  explicit HostTimer(double Metrics::* field)
-      : m_total(current ? &(current->*field) : nullptr),
+  explicit HostTimer(double Metrics::* field, bool active = true)
+      : m_total(current && active ? &(current->*field) : nullptr),
         m_start(m_total ? amrex::second() : 0) {}
   ~HostTimer() {
     if (m_total)
@@ -89,7 +95,7 @@ struct LevelScope {
   explicit LevelScope(int) {}
 };
 struct HostTimer {
-  explicit HostTimer(double Metrics::*) {}
+  explicit HostTimer(double Metrics::*, bool = true) {}
 };
 struct StreamTimer {
   explicit StreamTimer(double Metrics::*, bool = true) {}

@@ -33,6 +33,7 @@ SCRIPTS = {
     "Tests/IBM/WallSensitivity.H": "wall-sensitivity window-unit",
     "Tests/Preprocess/wall_sensitivity.py": "wall-sensitivity window-unit",
     "Tests/Preprocess/wall_feedback_window.py": "window-unit window-replay",
+    "Tests/Preprocess/wall_guard_timing.py": "wall-window",
     "Tests/Preprocess/wall_window_contract.py": "window-unit wall-window",
     "Tests/Reviews/test_wall_windows.py": "window-unit",
     "Tests/Reviews/test_wmles_targets.py": "window-unit",

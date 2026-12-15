@@ -1,5 +1,5 @@
 # 可选续算示例。首段须在 run.inputs 中增加 checkpoint.prefix = state 并完成 100 步。
-package.directory = package-v1
+package.directory = package
 fluid.kinematic_viscosity = 0.06
 restart.path = state_100
 # 目标为绝对步号，本段再推进 50 步。

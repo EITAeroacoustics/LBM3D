@@ -8,7 +8,6 @@
 #include "Equilibrium.H"
 #include "EquilibriumSponge.H"
 #include "Moments.H"
-#include "Smagorinsky.H"
 
 namespace lbm3d {
 
@@ -40,16 +39,6 @@ struct MolecularRelaxation {
     return tau;
   }
 };
-
-// Dispatch on the host, outside GPU cell loops, for both AA and IBM.
-template <typename Launch>
-void DispatchRelaxation(amrex::Real tau, amrex::Real cs, Launch&& launch) {
-  if (cs == 0.0) {
-    launch(MolecularRelaxation{tau});
-  } else {
-    launch(SmagorinskyRelaxation{tau, cs * cs});
-  }
-}
 
 // Prepare once per cell, then evaluate directions directly into the caller's
 // storage. Both AA and postcollision sampling use this same ordering.

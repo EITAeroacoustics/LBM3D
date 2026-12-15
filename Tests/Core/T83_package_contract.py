@@ -21,12 +21,12 @@ def check_targets(work, launch, writer, solver, selected):
 
     if "single" in selected:
         flow = (ROOT / "Examples/UniformFlow/preprocess.inputs").read_text()
-        launch(writer, flow.replace("package-v1", "package"))
+        launch(writer, flow)
         launch(
             writer,
-            flow.replace("package-v1", "other").replace(
-                "initial.velocity = 0.02", "initial.velocity = 0.04"
-            ),
+            flow.replace(
+                "package.directory = package", "package.directory = other"
+            ).replace("initial.velocity = 0.02", "initial.velocity = 0.04"),
         )
         launch(solver, zero)
         marker = package / "Complete"
@@ -90,15 +90,28 @@ def check_targets(work, launch, writer, solver, selected):
         ]:
             launch(
                 writer,
-                pre + f"\nboundary.x_min.velocity = {velocity}\n",
+                pre.replace(".velocity = 0.02 0 0", f".velocity = {velocity}"),
                 check=True,
                 error=error,
             )
+        for key, value, error in [
+            ("z_min.velocity", "0.01 0 0", "same velocity"),
+            ("z_max.density", "1.01", "same density"),
+        ]:
+            old = "0.02 0 0" if key.endswith("velocity") else "1"
+            text = pre.replace(f"boundary.{key} = {old}", f"boundary.{key} = {value}")
+            launch(writer, text, check=True, error=error)
+        launch(
+            writer,
+            pre.replace("boundary.x_max.density", "boundary.reference_density"),
+            check=True,
+            error="missing required key",
+        )
         print("Invalid oblique inlet configurations rejected", flush=True)
 
     # The negative input checks above never need a package or a solver run.
     if selected & {"manifest", "control", "inlet"}:
-        pre += "\nboundary.x_min.velocity = 0.02 0 -0.005\n"
+        pre = pre.replace(".velocity = 0.02 0 0", ".velocity = 0.02 0 -0.005")
         launch(writer, pre, ranks=2)
     if "manifest" in selected:
         manifest = manifest_file.read_text()

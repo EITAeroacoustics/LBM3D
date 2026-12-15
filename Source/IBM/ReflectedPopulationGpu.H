@@ -11,6 +11,7 @@
 #include <array>
 #include <vector>
 #include <map>
+#include <BodyRegion.H>
 
 namespace lbm3d::ibm {
 
@@ -89,6 +90,15 @@ public:
   Compute(std::vector<PostCollisionCellValues> const& values,
           bool include_source_masses = true);
 
+  // For named assemblies only, group references to the original source jobs.
+  // Neither the source order nor the unique AA target writer changes.
+  void PlanBodyLoads(std::vector<BodyRegion> const& bodies);
+  void AccumulateBodyLoads(amrex::Geometry const& geometry,
+                           std::array<double, 3> const& center,
+                           std::vector<double>& loads);
+  struct LoadRange {
+    int first, end;
+  };
   // Reduce this step's reflected mass and hit first moment on GPU. The
   // returned six FP64 values are local to this MPI rank and are impulses,
   // before division by the time step.
@@ -156,6 +166,10 @@ private:
   amrex::Gpu::DeviceVector<ReflectedSourceMass> m_source_masses;
   amrex::Gpu::DeviceVector<int> m_status;
   amrex::Gpu::DeviceVector<int> m_first_failure;
+  amrex::Gpu::DeviceVector<int> m_body_indices;
+  amrex::Gpu::DeviceVector<LoadRange> m_body_chunks, m_body_ranges;
+  amrex::Gpu::DeviceVector<BodyLoadPartial> m_body_totals;
+  amrex::Gpu::PinnedVector<BodyLoadPartial> m_host_bodies;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_partials;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_total;
   amrex::Gpu::PinnedVector<ReflectedSourceMass> m_host_source_masses;

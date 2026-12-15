@@ -231,7 +231,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode == "step_limit") {
-      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
+      lbm3d::LBM3D solver(lbm3d::ReadSolverInput().parameters.nu,
                           std::move(case_definition), mesh.geometry,
                           std::move(mesh.layout));
       solver.InitData();
@@ -240,7 +240,7 @@ int main(int argc, char* argv[]) {
       amrex::Print() << "LAST_AA_STEP_REACHED" << std::endl;
       solver.AdvanceOneStep();
     } else if (mode == "failed_step_retry") {
-      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
+      lbm3d::LBM3D solver(lbm3d::ReadSolverInput().parameters.nu,
                           std::move(case_definition), mesh.geometry,
                           std::move(mesh.layout));
       solver.InitData();
@@ -272,7 +272,7 @@ int main(int argc, char* argv[]) {
         owners[0] = amrex::ParallelDescriptor::NProcs();
         layout.mapping = amrex::DistributionMapping(std::move(owners));
       }
-      lbm3d::LBM3D solver(lbm3d::ReadSolverParameters().nu,
+      lbm3d::LBM3D solver(lbm3d::ReadSolverInput().parameters.nu,
                           std::move(case_definition), mesh.geometry,
                           std::move(layout));
       if (mode == "advance_before_init") {
@@ -292,7 +292,7 @@ int main(int argc, char* argv[]) {
         amrex::BoxArray boxes(partial);
         layout = {boxes, amrex::DistributionMapping(boxes), false};
       }
-      lbm3d::SingleLevelDriver driver(lbm3d::ReadSolverParameters(),
+      lbm3d::SingleLevelDriver driver(lbm3d::ReadSolverInput().parameters,
                                       std::move(case_definition), mesh.geometry,
                                       std::move(layout));
       if (mode == "catch_invalid_initial_state") {

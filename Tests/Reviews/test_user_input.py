@@ -62,6 +62,7 @@ class UserInputTest(unittest.TestCase):
                     f"-DLBM_HAS_BENCHMARK_CASES={int(benchmarks)}",
                     *(f"-I{path}" for path in includes),
                     SOURCE / "UserInput.cpp",
+                    SOURCE / "FilePlan.cpp",
                     PREPROCESS / "CaseRegistry.cpp",
                     PREPROCESS / "PreprocessInput.cpp",
                     "-x",
@@ -228,6 +229,10 @@ int main(int argc, char** argv) {
   };
   auto const flow = check("UniformFlow", "uniform", "uniform");
   assert(flow.at("case.x_min.type") == Values{"velocity_inlet"});
+  auto const assembly = check("Assembly", "assembly", "uniform");
+  assert((assembly.at("surface.body_names") == Values{"lower", "upper"}));
+  reject(load("Assembly") + "\nsurface.stl_file = body.stl\n", "assembly");
+  reject(load("Assembly") + "\nbody.third.region = rotor\n", "stationary");
   auto const fixed = check("FixedSTL", "fixed_stl", "uniform");
   assert(fixed.count("surface.stl_file"));
   assert(!fixed.count("case.x_min.type"));

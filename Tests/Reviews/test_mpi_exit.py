@@ -7,7 +7,7 @@ from Tests.Core.trace_mpi_exit import inspect_exit
 
 class ExitTest(unittest.TestCase):
     def setUp(self):
-        self.log = "CASE PACKAGE completed step=60 time=1.875\n" + "".join(
+        self.log = "CASE PACKAGE completed step=30 time=1.875\n" + "".join(
             f"LBM_EXIT pid={100 + rank} rank={rank} t={time}.0 {event} rc=0\n"
             for rank in range(4)
             for time, event in enumerate(("init", "enter", "return", "atexit"))
@@ -31,6 +31,21 @@ class ExitTest(unittest.TestCase):
     def test_normal(self):
         self.assertEqual(inspect_exit(self.log, self.waits, 0)["issues"], [])
 
+    def test_split_wait4_requires_same_launcher_and_normal_status(self):
+        waits = self.waits.replace(
+            "wait4(-1, ",
+            "wait4(-1,  <unfinished ...>\n102 10.1 exit_group(0) = ?\n"
+            "99 10.2 <... wait4 resumed>",
+            1,
+        )
+        self.assertEqual(inspect_exit(self.log, waits, 0)["issues"], [])
+        for bad in (
+            waits.replace("99 10.2", "98 10.2"),
+            waits.replace("== 0", "== 1", 1),
+            waits.split("\n", 1)[1],
+        ):
+            self.assertTrue(inspect_exit(self.log, bad, 0)["issues"])
+
     def test_two_rank_surfel(self):
         log = "REFINED_SURFEL_PASS\n" + "\n".join(
             line
@@ -45,11 +60,47 @@ class ExitTest(unittest.TestCase):
             inspect_exit(log, waits, 0, rank_count=4, surfel=True)["issues"]
         )
 
+    def test_pmix_timeout_can_coexist_with_normal_exit(self):
+        callbacks = "".join(
+            f"[node:{pid}] pmix:client finwait_cbfunc received\n"
+            for pid in range(100, 104)
+        )
+        log = self.log + callbacks
+        self.assertFalse(inspect_exit(log, self.waits, 0, require_pmix=True)["issues"])
+        for bad in (
+            log.replace("_cbfunc received", " timeout fired", 1),
+            log.replace("finwait_cbfunc", "finalize sync", 1),
+            log.replace("node:101", "node:100"),
+            log + callbacks,
+        ):
+            self.assertTrue(
+                inspect_exit(bad, self.waits, 0, require_pmix=True)["issues"]
+            )
+
+    def test_replay_completion(self):
+        for case, markers in (
+            (
+                "t21",
+                [f"SYMMETRY_MIRROR step={step} mismatches=0" for step in (0, 1, 2, 10)],
+            ),
+            (
+                "t16-preprocess",
+                ["CASE PACKAGE written=package", "# completed package=package"],
+            ),
+        ):
+            log = self.log.replace(self.log.splitlines()[0], "\n".join(markers))
+            self.assertFalse(inspect_exit(log, self.waits, 0, case=case)["issues"])
+            self.assertTrue(
+                inspect_exit(log.replace(markers[-1], ""), self.waits, 0, case=case)[
+                    "issues"
+                ]
+            )
+
     def test_incomplete_or_abnormal(self):
         for log, waits, code in (
             (self.log, self.waits, 1),
             (self.log, self.waits, None),
-            (self.log.replace("step=60 ", "step=600 "), self.waits, 0),
+            (self.log.replace("step=30 ", "step=600 "), self.waits, 0),
             (self.log.replace("SYNC REGISTERED", "MISSING", 1), self.waits, 0),
             (self.log.replace("NORMALLY TERMINATED", "ABORTED", 1), self.waits, 0),
             (self.log.replace("[node:99]", "[node:97]", 1), self.waits, 0),

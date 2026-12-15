@@ -466,7 +466,7 @@ def run_case(args, root, name, plan):
             "none",
             "-np",
             "4",
-            args.cpu / "exaflow_preprocess",
+            args.cpu / "lbm3d_preprocess_contract",
             *inputs(work, "d48"),
         ],
         work,
@@ -477,7 +477,7 @@ def run_case(args, root, name, plan):
     if plan is None:
         plan = probes(work)
     check_case(work, root / "base", plan)
-    solver = args.gpu / "exaflow"
+    solver = args.gpu / "lbm3d_solver_contract"
     hashes, case = identify(work, solver)
     times = {}
     for ranks in (1, 4):

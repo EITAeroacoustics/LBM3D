@@ -11,7 +11,7 @@ install(FILES exaflow_verify.py DESTINATION verification/bin COMPONENT Verificat
 
 set(verify_data verification/share/exaflow/benchmarks)
 install(FILES ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/T08_gpu_smoke.py ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/compare_field_summary.py
-    ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/inputs_smoke_64 ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/rank_gpu.py
+    ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/rank_gpu.py
     DESTINATION ${verify_data}/TGV3D COMPONENT Verification)
 install(FILES ${PROJECT_SOURCE_DIR}/Benchmarks/SquareDuct/T14_square_duct.py
     DESTINATION ${verify_data}/SquareDuct COMPONENT Verification)

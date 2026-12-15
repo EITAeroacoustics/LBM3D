@@ -95,6 +95,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       keys->insert(keys->end(), ids.begin(), ids.end());
     }
   }
+  m_target_boxes = by_box.size();
   m_jobs.resize(ordered.size());
   if (assemble)
     m_route_masses.resize(route_count);

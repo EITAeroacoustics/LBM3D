@@ -16,9 +16,6 @@ struct SolverInput {
   }
 };
 SolverInput ReadSolverInput();
-inline SolverParameters ReadSolverParameters() {
-  return ReadSolverInput().parameters;
-}
 
 } // namespace lbm3d
 

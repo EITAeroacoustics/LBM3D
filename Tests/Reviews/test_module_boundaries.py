@@ -44,6 +44,24 @@ class ModuleBoundariesTest(unittest.TestCase):
         )
         self.assertEqual(check_repository(self.root), [])
 
+    def test_sampling_and_output_are_independent_of_application(self):
+        self.write("Application/RunPlan.H")
+        self.write("Output/ScientificFile.H")
+        for owner, dependency, header in (
+            ("Sampling", "Output", "ScientificFile.H"),
+            ("Sampling", "Application", "RunPlan.H"),
+            ("Output", "Application", "RunPlan.H"),
+        ):
+            with self.subTest(owner=owner, dependency=dependency):
+                path = self.write(f"{owner}/Adapter.cpp", f'#include "{header}"')
+                self.assertEqual(
+                    check_repository(self.root),
+                    [
+                        f"Source/{owner}/Adapter.cpp includes {header} from forbidden module {dependency}"
+                    ],
+                )
+                path.unlink()
+
     def test_core_must_not_depend_on_driver(self):
         self.write("LBM3D/Advance.cpp", '#include "../Solver/SingleLevelDriver.H"')
         self.assertEqual(
@@ -129,7 +147,7 @@ add_library(lbm3d_caseio_writer STATIC Source/CaseIO/CasePackageWriter.cpp)
 target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5Archive.cpp)
 add_executable(exaflow_preprocess Source/Preprocess/preprocess.cpp)
 if (LBM_ENABLE_TEST_HOOKS)
-    target_sources(lbm3d_solver PRIVATE Tests/Core/MpiProfile.cpp)
+    target_sources(lbm3d_kernel PRIVATE Tests/Core/MpiProfile.cpp)
     target_sources(exaflow PRIVATE Tests/Core/StateStream.cpp
         Tests/PackageConsumer/VelocityObserver.cpp)
 endif()
@@ -258,15 +276,26 @@ target_sources(lbm3d_solver PRIVATE "$<$<BOOL:1>:$<TARGET_OBJECTS:Ext::Post>>")
             ],
         )
 
+    def test_kernel_and_ibm_cannot_link_driver(self):
+        for target in ("lbm3d_kernel", "lbm3d_ibm"):
+            self.cmake.write_text(
+                CMAKE + f"target_link_libraries({target} PRIVATE lbm3d_solver)\n"
+            )
+            self.assertEqual(
+                check_repository(self.root),
+                [f"CMakeLists.txt: {target} links forbidden target lbm3d_solver"],
+            )
+
     def test_public_layers_and_external_consumers(self):
         self.cmake.write_text(
             CMAKE
             + """\
 add_library(LBM3D::solver ALIAS lbm3d_solver)
-target_link_libraries(lbm3d_solver PUBLIC AMReX::amrex_3d) # lbm3d_ibm
+target_link_libraries(lbm3d_kernel PUBLIC AMReX::amrex_3d) # lbm3d_ibm
+target_link_libraries(lbm3d_solver PUBLIC lbm3d_kernel)
 target_link_libraries(lbm3d_solver PRIVATE /opt/lbm3d_deps/libsupport.a)
 target_link_libraries(lbm3d_hierarchy PUBLIC LBM3D::solver)
-target_link_libraries(lbm3d_ibm PUBLIC lbm3d_solver)
+target_link_libraries(lbm3d_ibm PUBLIC lbm3d_kernel)
 target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio Threads::Threads)
 target_link_libraries(probe PRIVATE lbm3d_solver lbm3d_caseio)
 message("target_link_libraries(lbm3d_solver PRIVATE lbm3d_caseio)")

@@ -160,7 +160,7 @@ def main() -> None:
         "sphere.center_z = 16\n"
         "sphere.ux = 0.02\n"
         "sphere.inlet_outlet = 1\n"
-        "sphere.side_symmetry = 1\n"
+        "sphere.boundary_y = symmetry\nsphere.boundary_z = symmetry\n"
         f"package.path = {package}\n"
         "amrex.the_arena_init_size = 0\n"
     )

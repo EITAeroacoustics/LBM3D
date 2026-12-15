@@ -47,16 +47,12 @@ std::string ProgramRecord() {
 
 } // namespace
 
-InputSession::InputSession(int& argc, char**& argv, Stage stage,
-                           ReadOptions extra,
-                           CheckRestartLocation check_restart_location) {
+void InputSession::Configure(int argc, char** argv, Stage stage,
+                             ReadOptions extra,
+                             CheckRestartLocation check_restart_location) {
   std::string const mode = argc > 1 ? argv[1] : "";
   m_check = mode == "--check-config";
-  m_enabled = m_check || mode == "--config";
-  if (!m_enabled) {
-    amrex::Initialize(argc, argv);
-    return;
-  }
+  m_enabled = true;
   std::string const path = argc == 3 ? argv[2] : "";
   Configuration config;
   // AMReX must see only the validated parameters, before geometry setup.
@@ -65,9 +61,14 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage,
   char** program = arguments;
   amrex::Initialize(count, program, [&] {
     try {
-      if (path.empty())
-        throw std::runtime_error("expected " + mode +
-                                 " FILE without overrides");
+      if ((!m_check && mode != "--config") || path.empty()) {
+        if (amrex::ParallelDescriptor::IOProcessor()) {
+          std::fprintf(stderr, "exaflow input error: expected --config FILE or "
+                               "--check-config FILE without overrides\n");
+          std::fflush(stderr);
+        }
+        amrex::ParallelDescriptor::Abort(EXIT_FAILURE, false);
+      }
       amrex::Vector<char> contents;
       amrex::ParallelDescriptor::ReadAndBcastFile(path, contents);
       // AMReX adds one terminator. Preserve embedded NULs for validation.

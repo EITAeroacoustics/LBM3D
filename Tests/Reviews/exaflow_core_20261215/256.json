@@ -1,0 +1,560 @@
+{
+  "status": "passed",
+  "performance_eligible": true,
+  "resource_isolation": "exclusive",
+  "isolation_evidence": "/home/hanbo/workspace/LBM/runs/exaflow-baseline-2223/gpufinal256.jsonl",
+  "turbulence_model": "laminar",
+  "wall_model": "resolved",
+  "solver_sha256": "eb7ada78c2bd97005ee64c5c8c68c22b2c3a55f1887f0987b8bf1eff4c91f05b",
+  "preprocess_sha256": "0b581343348b6cd8e4e35a70aa7515afe1c54c07c10015a95f098997f8ac0ddd",
+  "warmup_steps": 10,
+  "timed_steps": 20,
+  "repeats": 3,
+  "mpirun": "mpirun",
+  "mpi_options": "--mca pml ucx --mca pml_ucx_tls any --mca btl ^uct",
+  "rank_options": {
+    "2": "--map-by ppr:1:numa --bind-to numa",
+    "4": "--map-by ppr:2:numa --bind-to numa"
+  },
+  "gpu_maps": {
+    "1": "0",
+    "2": "0,2",
+    "4": "0,1,2,3"
+  },
+  "modes": {
+    "strong": {
+      "grid_size": 256,
+      "strong_y_factor": 4,
+      "cells_per_gpu_at_four_ranks": 16777216,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 64,
+      "input_sha256": {
+        "1": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "b8e666e668d82e08f89e731cfa5ef013a4678a15caf8b8658776121c0b34a075"
+        },
+        "2": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "b8e666e668d82e08f89e731cfa5ef013a4678a15caf8b8658776121c0b34a075"
+        },
+        "4": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "b8e666e668d82e08f89e731cfa5ef013a4678a15caf8b8658776121c0b34a075"
+        }
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "device_placement": {
+        "1": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          }
+        ],
+        "2": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          }
+        ],
+        "4": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "942e80eb432368e6a7855411616f449c"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "af303b02b13b19bec2d8810bda2e4b00"
+          }
+        ]
+      },
+      "reflecting_work": {
+        "1": {
+          "per_rank": [
+            {
+              "cells": 1044480,
+              "groups": 8192,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "2": {
+          "per_rank": [
+            {
+              "cells": 522240,
+              "groups": 4096,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 522240,
+              "groups": 4096,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "4": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        }
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 26021888,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.0193128526,
+          "elapsed_max_s": 0.386257052,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/1gpu-r1/run.log",
+          "log_sha256": "f0393599a7c0c7c5654f82651fc5c0f96db835fa8b92b1bc9a91cef09524327e"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 12357632,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.0100467322,
+          "elapsed_max_s": 0.200934644,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/2gpu-r1/run.log",
+          "log_sha256": "a46358fcbdc20250d73a8038232ec7c2ae0e54a54684edb1a1d8d376b5db3d5b"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00529372745,
+          "elapsed_max_s": 0.105874549,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/4gpu-r1/run.log",
+          "log_sha256": "8ea32798406d399262ec721d9235ae65f72fe36f322ec399c7e3acf81fa309e7"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00514649895,
+          "elapsed_max_s": 0.102929979,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/4gpu-r2/run.log",
+          "log_sha256": "1ff8cf297356b1757ccade7fc1f470559c8850f3d19b312cb57342ce86bb33a1"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 12357632,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.0100263077,
+          "elapsed_max_s": 0.200526154,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/2gpu-r2/run.log",
+          "log_sha256": "593762eec449037b29865e636765a8f7d4fa228a8ce406782fc38f7add282a0b"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 26021888,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.0192859057,
+          "elapsed_max_s": 0.385718114,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/1gpu-r2/run.log",
+          "log_sha256": "0a7625205968bcfaf79213cbf0fbc538d9b66e03292cd464989ec844440dfdbb"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 26021888,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.0193103406,
+          "elapsed_max_s": 0.386206812,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/1gpu-r3/run.log",
+          "log_sha256": "94b7d6394f0e3f26ea23a63b34ddfe3c3f4ad4fec43129d86dbec4fdd41008b7"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 12357632,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00991362315,
+          "elapsed_max_s": 0.198272463,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/2gpu-r3/run.log",
+          "log_sha256": "a437eac7aeea209057780c23fd434c809fdeb1447718eb0491da8aca24e51b12"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.0051496505,
+          "elapsed_max_s": 0.10299301,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/strong/4gpu-r3/run.log",
+          "log_sha256": "4d7bb7ae77895b0523df1568692c4195ad62b1e45e0305c7cf476cb3fa29ce33"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.0193103406,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.0100263077,
+          "efficiency": 0.9629836415253842
+        },
+        "4": {
+          "median_sec_per_step": 0.0051496505,
+          "efficiency": 0.937458794533726
+        }
+      }
+    },
+    "weak": {
+      "grid_size": 256,
+      "strong_y_factor": null,
+      "cells_per_gpu_at_four_ranks": 16777216,
+      "max_grid_size": 64,
+      "max_grid_size_xz": 64,
+      "input_sha256": {
+        "1": {
+          "preprocess.inputs": "38c8a182cef4ad88ba28644831ec68eb46cd0b51e22190b9e2e9ddbbc50307d3",
+          "run.inputs": "b8e666e668d82e08f89e731cfa5ef013a4678a15caf8b8658776121c0b34a075"
+        },
+        "2": {
+          "preprocess.inputs": "a195d1a8d2e2c8f376caf308d8351198f36d7abd213f45014f800060415072a8",
+          "run.inputs": "b8e666e668d82e08f89e731cfa5ef013a4678a15caf8b8658776121c0b34a075"
+        },
+        "4": {
+          "preprocess.inputs": "74e826e4acf31333946c7a82da9b0d8e9794e7f12576c2c95fe6501ff1e000b9",
+          "run.inputs": "b8e666e668d82e08f89e731cfa5ef013a4678a15caf8b8658776121c0b34a075"
+        }
+      },
+      "y_slab_owners": {
+        "1": [
+          0
+        ],
+        "2": [
+          0,
+          1
+        ],
+        "4": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "device_placement": {
+        "1": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          }
+        ],
+        "2": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          }
+        ],
+        "4": [
+          {
+            "host": "a-Default-string",
+            "uuid": "8b6d06ba4747be1244745b0a6a51986a"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "942e80eb432368e6a7855411616f449c"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "f6dcde85cf4e59ff5179bc9622219051"
+          },
+          {
+            "host": "a-Default-string",
+            "uuid": "af303b02b13b19bec2d8810bda2e4b00"
+          }
+        ]
+      },
+      "reflecting_work": {
+        "1": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "2": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        },
+        "4": {
+          "per_rank": [
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            },
+            {
+              "cells": 261120,
+              "groups": 2048,
+              "group_size": 128,
+              "active_fraction": 0.99609375
+            }
+          ],
+          "cells_max_over_mean": 1.0,
+          "groups_max_over_mean": 1.0
+        }
+      },
+      "runs": [
+        {
+          "gpus": 1,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 6505472,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.00503055665,
+          "elapsed_max_s": 0.100611133,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/1gpu-r1/run.log",
+          "log_sha256": "bc7587c7fde17350fb80dca42053e933ac67b6d41dc80b88dc075b95c1eb6fed"
+        },
+        {
+          "gpus": 2,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.0050045141,
+          "elapsed_max_s": 0.100090282,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/2gpu-r1/run.log",
+          "log_sha256": "34b14df86d9e55e1805d0fbd6006be81e45fb150c8a4dfea44e0c573ac11f7da"
+        },
+        {
+          "gpus": 4,
+          "repeat": 1,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.0052651431,
+          "elapsed_max_s": 0.105302862,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/4gpu-r1/run.log",
+          "log_sha256": "d891d19f0b9f2394efe648083a536944138d2e826cec93b1983e7c6757effb40"
+        },
+        {
+          "gpus": 4,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00500389695,
+          "elapsed_max_s": 0.100077939,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/4gpu-r2/run.log",
+          "log_sha256": "8f84a61013ce7a8e0345213413d4337dd9c9f06928c483ef85859d0fc47cbb45"
+        },
+        {
+          "gpus": 2,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00499745505,
+          "elapsed_max_s": 0.099949101,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/2gpu-r2/run.log",
+          "log_sha256": "449895f2c13507581e2d153e86acd2fbe1fe02d42d78da1080efdb58a7890dfc"
+        },
+        {
+          "gpus": 1,
+          "repeat": 2,
+          "rank0_halo_values": {
+            "local": 6505472,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.0048470118,
+          "elapsed_max_s": 0.096940236,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/1gpu-r2/run.log",
+          "log_sha256": "9080a50422ff503571b2936437eaa2504ca139094c252049dd4af3fa87bd4642"
+        },
+        {
+          "gpus": 1,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 6505472,
+            "send": 0,
+            "recv": 0
+          },
+          "sec_per_step": 0.0048287754,
+          "elapsed_max_s": 0.096575508,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/1gpu-r3/run.log",
+          "log_sha256": "6d71c502c22333520210766f914e5e9662c99c15e4c2cdf4b7b6edd289988ce5"
+        },
+        {
+          "gpus": 2,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00540628655,
+          "elapsed_max_s": 0.108125731,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/2gpu-r3/run.log",
+          "log_sha256": "e3d9b0c485650be5a9c1b081e9cd2387de1d3dd52bffa9bad711f3a35508ee65"
+        },
+        {
+          "gpus": 4,
+          "repeat": 3,
+          "rank0_halo_values": {
+            "local": 5852160,
+            "send": 653312,
+            "recv": 653312
+          },
+          "sec_per_step": 0.00519426255,
+          "elapsed_max_s": 0.103885251,
+          "log": "/dev/shm/exaflow-retest-dic2b25j/final256/scaling/weak/4gpu-r3/run.log",
+          "log_sha256": "8886b7ef1f74f4e8576c332d7fbf2bd85e58fe7c52b2caceced3db7b65649ed8"
+        }
+      ],
+      "summary": {
+        "1": {
+          "median_sec_per_step": 0.0048470118,
+          "efficiency": 1.0
+        },
+        "2": {
+          "median_sec_per_step": 0.0050045141,
+          "efficiency": 0.9685279535929372
+        },
+        "4": {
+          "median_sec_per_step": 0.00519426255,
+          "efficiency": 0.9331472472449434
+        }
+      }
+    }
+  }
+}

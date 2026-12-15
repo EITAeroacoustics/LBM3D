@@ -5,7 +5,7 @@ if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short && $2 != --verification
     echo "Usage: $0 BUNDLE [--short|--verification|--core-only]" >&2
     exit 2
 fi
-cases=(UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D)
+cases=(UniformFlow Assembly WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D)
 reuse_steps=(2 3)
 if [[ ${2:-} == --short ]]; then
     reuse_steps=(1 2)
@@ -14,7 +14,8 @@ else
 fi
 bundle=$(realpath "${1:?path to installed bundle}")
 # Inspect the unpacked tree, including dangling links that test -e misses.
-for retired in bin/lbm3d bin/lbm3d_preprocess verification/bin/lbm3d \
+for retired in {bin,verification/bin}/lbm3d_{solver,preprocess}_contract \
+               bin/lbm3d bin/lbm3d_preprocess verification/bin/lbm3d \
                verification/bin/lbm3d_verify.py share/lbm3d verification/share/lbm3d; do
     if [[ -e "$bundle/$retired" || -L "$bundle/$retired" ]]; then
         echo "Unexpected retired entry: $retired" >&2
@@ -62,6 +63,24 @@ fi
 launch() {
     isolated mpirun --mca plm isolated --bind-to none -np "$@"
 }
+# Exercise all shipped entry points, including the timing executable.
+mkdir work/cli
+path=$PWD/work/cli
+printf 'amrex.verbose = 0\n' >"$path/fixture.inputs"
+for binary in exaflow_preprocess exaflow /opt/exaflow/verification/bin/exaflow; do
+    for form in override positional mixed missing; do
+        case $form in
+            override) args=(amrex.verbose=0) ;;
+            positional) args=(fixture.inputs) ;;
+            mixed) args=(--config fixture.inputs amrex.verbose=0) ;;
+            missing) args=(--check-config) ;;
+        esac
+        if launch 1 "$binary" "${args[@]}" >rejected.log 2>&1; then exit 1; fi
+        grep -q 'expected --config FILE or --check-config FILE' rejected.log
+        test "$(ls -A "$path")" = fixture.inputs
+    done
+    echo "$binary config-only PASS"
+done
 solve_inputs() {
     local label=$1 input=$2 expected_step=$3 before
     before=$(ls -A "$path")
@@ -180,7 +199,11 @@ for name in "${cases[@]}"; do
             test -s "$path/sample_plane.h5"
             test -s "$path/sample_plane.xdmf" ;;
         SquareDuctScaling)
-            grep -q '^LBM_SINGLE_LEVEL_TIMING steps=50 ' "$name-run.log" ;;
+            grep -q '^LBM_SINGLE_LEVEL_TIMING steps=20 ' "$name-run.log" ;;
+        Assembly)
+            for body in lower upper; do
+                test "$(grep -c "^LBM_IBM_BODY_LOAD step=.* body=$body " "$name-run.log")" = "$step"
+            done ;;
         TGV3D) grep -q 'LBM_METRICS' "$name-run.log" ;;
         *)
             test -s "$path/center.h5"

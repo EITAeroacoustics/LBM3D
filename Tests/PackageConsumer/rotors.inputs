@@ -1,0 +1,11 @@
+amrex.the_arena_init_size = 0
+regions = stationary rear parked front
+front.rotation_rate = 0.01
+front.direction = ccw
+front.initial_angle_deg = 15
+rear.rotation_rate = 0.015
+rear.direction = cw
+rear.initial_angle_deg = 60
+parked.rotation_rate = 0
+parked.direction = cw
+parked.initial_angle_deg = 30

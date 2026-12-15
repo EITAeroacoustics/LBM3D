@@ -3,6 +3,7 @@
 
 #include <PopulationStepCorrection.H>
 #include <EbTransportData.H>
+#include <BodyRegion.H>
 
 #include <array>
 #include <memory>
@@ -47,6 +48,7 @@ public:
   void Initialize(DistributionFab const& distribution);
 
   bool RequiresSpongeFreeLevel() const override { return true; }
+  bool AllowsOddCollisionSplit() const override;
   void Prepare(DistributionFab const& old_state,
                PhysicalPopulationReader const& physical, amrex::Real tau,
                bool old_step_even) override;
@@ -63,6 +65,8 @@ public:
   void BeginWallWindow(int fine_step);
   std::array<WallLimitTotals, 2> TakeWallWindow();
 #endif
+  void PlanBodyLoads(std::vector<BodyRegion> const& bodies);
+  std::vector<double> const& LocalBodyLoads() const;
   void SetCollectLoads(bool collect_loads);
   void ResetAccumulatedLoad();
 

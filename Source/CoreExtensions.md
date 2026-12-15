@@ -4,7 +4,7 @@
 
 ## 架构职责与命名
 
-开发从 `codex/lbm3d-amrex-release` 的最新集成提交开始。以下六类职责用于决定代码放在哪里。实际编译和链接边界见[求解器说明](README.md)，同一类职责可以由多个目录协作完成。
+开发从 [冻结基线 `exaflow-core-baseline-20261215`](../BASELINE.md)开始。以下六类职责用于决定代码放在哪里。实际编译和链接边界见[求解器说明](README.md)，同一类职责可以由多个目录协作完成。
 
 | 逻辑职责 | 实现位置 | 开发时关注的问题 |
 |---|---|---|
@@ -49,9 +49,9 @@
 
 名称优先说明对象和动作，避免仅用 `Manager`、`Handler`、`Helper` 或 `Utils` 概括不同职责。断点文件中的 `driver` 指 HDF5 存储驱动，解析函数为 `ParseCheckpointDriver`。用户配置键和存储标识保持原义。
 
-### 单层接口迁移
+### 单层推进接口
 
-单层推进仅提供 `#include <SingleLevelDriver.H>` 和 `lbm3d::SingleLevelDriver`，继续链接 `LBM3D::solver`。旧工程须替换 `<Driver.H>` 和 `lbm3d::Driver`，将 SDK 安装到新目录并重新构建。运行配置升级见[用户手册](../Examples/README.md#从按轴边界迁移)。
+需要自己控制时间循环时，链接 `LBM3D::kernel`，按[独立内核示例](../Tests/PackageConsumer/kernel.cpp)构造一层，集体调用一次 `InitData()`，每步集体调用 `AdvanceOneStep()`。调用方负责停止条件及同步后输出。需要内置运行控制时，使用 `#include <SingleLevelDriver.H>` 和 `lbm3d::SingleLevelDriver`，继续链接 `LBM3D::solver`。将 SDK 安装到新目录并重新构建调用方。运行配置见[用户手册](../Examples/README.md#六面边界和分组探针)。
 
 ## 扩展前先确定改动边界
 
@@ -95,11 +95,12 @@
 | --- | --- | --- |
 | 两端 `LBM3D::caseio` | `CasePackage.H`、`EbPackage.H`、`SpongePackage.H`、`SurfelPackage.H` 及对应模型和记录类型 | 无 |
 | CPU `LBM3D::caseio_writer` | `PreprocessCase.H`、`InitialMacroWriter.H`、`CasePackageWriter.H` 等写入接口 | `caseio` |
-| CUDA `LBM3D::solver` | `SingleLevelDriver.H`、`CaseDefinition.H`、`LBM3D.H`、`GridLayout.H`、`PhysicalPopulations.H`、`StepObserver.H` | 无 |
+| CUDA `LBM3D::kernel` | `CaseDefinition.H`、`LBM3D.H`、`GridLayout.H`、`PhysicalPopulations.H`、`RelaxationPolicy.H` | 无 |
+| CUDA `LBM3D::solver` | `SingleLevelDriver.H`、`PhysicalStateDiagnostics.H` | `kernel` |
 | CUDA `LBM3D::hierarchy` | `FixedHierarchyDriver.H`、`CompositeMetrics.H` | `solver` |
-| CUDA `LBM3D::ibm` | `ReflectedTransportCorrection.H`、`CompositeFluidVolumeCorrection.H` | `solver` |
+| CUDA `LBM3D::ibm` | `ReflectedTransportCorrection.H`、`CompositeFluidVolumeCorrection.H` | `kernel` |
 
-应用程序装配输入、案例包和所需库。`RunPlan`、`RunDiagnostics`、`ProbeSeries`、`Checkpoint`、输入解析器和 Halo 实现属于内部细节。外部模块从安装前缀获取头文件，不添加源码目录。开发者编译扩展，用户通过配置启用随程序交付的功能。
+`StepObserver.H` 是应用层的只读观察接口。应用程序装配输入、案例包和所需库。`RunPlan`、`RunDiagnostics`、`ProbeSeries`、`Checkpoint`、输入解析器和 Halo 实现属于内部细节。外部模块从安装前缀获取头文件，不添加源码目录。开发者编译扩展，用户通过配置启用随程序交付的功能。
 
 [模块检查](../Tools/check_module_boundaries.py)按目录检查源码依赖，分别核对 CPU 与 CUDA 的安装头闭包，并检查根 CMake 文件和 `cmake/*.cmake` 中生产目标的直接链接。包括私有依赖、显式别名和生成器表达式内的字面目标名。变量拼接、函数动态生成的边需要复核展开结果。用[反向链接负例](../Tests/Reviews/test_module_boundaries.py)验证规则，用[独立消费者](../Tests/PackageConsumer/CMakeLists.txt)实际编译和链接两个安装前缀，并检查错配 AMReX 后端会被拒绝。
 
@@ -129,7 +130,7 @@
 
 ## P1　添加一个只读诊断
 
-1. 实现 [StepObserver](Application/StepObserver.H)。仅 `AfterStep` 必需。在启动时确认输入、层级、格点、文件冲突及可用组合。预检只校验，不能分配推进状态、执行采样或发布结果。
+1. 实现 [StepObserver](Sampling/StepObserver.H)。仅 `AfterStep` 必需。在启动时确认输入、层级、格点、文件冲突及可用组合。预检只校验，不能分配推进状态、执行采样或发布结果。
 2. 从 `Levels` 取借用的只读层。每次回调重新调用 `MakePhysicalPopulationReader()`，由 `ReadMoments` 解释 AA 奇偶步及 FP32 偏差编码。`DistributionState()` 提供布局和存储访问。不要把存储分量当作物理方向。回调返回前完成设备读取，不跨步保存 reader 或设备指针。
 3. 所有 rank 按相同顺序注册和调用，空 rank 也维护一致的通信标签顺序。[示例](../Tests/PackageConsumer/VelocityObserver.cpp)通过 AMReX 的有效块和 `DistributionMap` 定位一个点。所有者完成本地读取，若与输出 rank 不同，只发送三个 FP64 数值。多点诊断沿用分组批处理，避免逐点同步和聚集整场。
 4. 在包外用现有驱动的初始化和步末回调连接观察者，参见[单层入口](../Tests/PackageConsumer/observer.cpp)。应用内部由 [RunDiagnostics](Application/RunDiagnostics.cpp) 拥有观察者，[RunPlan](Application/RunPlan.cpp) 按需装配。未开启观察且无其他步末任务时传空回调，不为观察者新增显存、MPI 消息或归约。

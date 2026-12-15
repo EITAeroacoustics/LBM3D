@@ -33,7 +33,7 @@ class UserConfigSelectionTest(unittest.TestCase):
                 return ""
             if binary == "preprocess":
                 self.assertEqual(name, "preprocess.inputs")
-                package = work / "package-v1"
+                package = work / "package"
                 package.mkdir()
                 (package / "Header").write_text("LBM3D_CASE_V23\n")
                 (package / "Complete").touch()

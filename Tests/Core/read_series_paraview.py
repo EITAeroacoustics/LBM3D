@@ -11,7 +11,7 @@ from paraview.simple import Delete, GetParaViewVersion, Xdmf3ReaderT
 from vtkmodules.util.numpy_support import vtk_to_numpy
 
 from T79_volume_layout import leaves
-from read_xdmf_paraview import read_mesh, read_volumes
+from read_xdmf_paraview import expected_shells, read_mesh, read_volumes
 
 
 def volume(mesh):
@@ -76,6 +76,7 @@ def frames(path, times):
 
 
 def verify(root, package):
+    shells = expected_shells(package)
     volumes = read_volumes(package)
     fields = ("volume", "center_y", "center_z", "surface")
     reference = {}
@@ -85,7 +86,9 @@ def verify(root, package):
             if field == "volume":
                 reference[step, field] = frames(path, [step])[step]
             else:
-                reference[step, field] = read_mesh(path, field == "surface", volumes)
+                reference[step, field] = read_mesh(
+                    path, field == "surface", volumes, shells=shells
+                )
     for name, times in (
         ("r2", [0, 2, 4, 5]),
         ("restart", [3, 4, 5]),
@@ -102,7 +105,13 @@ def verify(root, package):
                 value = (
                     current[time]
                     if field == "volume"
-                    else read_mesh(path, field == "surface", volumes, time=float(time))
+                    else read_mesh(
+                        path,
+                        field == "surface",
+                        volumes,
+                        time=float(time),
+                        shells=shells,
+                    )
                 )
                 assert value == reference[time, field], (path, time)
 

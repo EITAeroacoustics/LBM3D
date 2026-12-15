@@ -2,6 +2,7 @@
 #define LBM3D_CASE_PACKAGE_WRITER_H_
 
 #include <BodyForce.H>
+#include <BodyRegion.H>
 #include <BoundaryConditions.H>
 #include <RefinedLevelInput.H>
 #include <SurfelData.H>
@@ -56,7 +57,7 @@ void WriteRefinedCasePackage(
     RefinedSurfelFill const& fill_surfels = {}, bool sparse_layout = false,
     RefinedTransportWrite const& write_transport = {},
     unsigned surfel_write_threads = 1, SpongeDefinition const& sponge = {},
-    int eb_subdivisions = 0);
+    int eb_subdivisions = 0, std::vector<BodyRegion> const& bodies = {});
 
 } // namespace lbm3d
 

@@ -28,11 +28,19 @@ refinement.surface.upper_corner = 18 18 18
 initial.density = 1
 initial.velocity = 0.02 0 0
 boundary.x_min.type = velocity_inlet
-# 斜向来流可改为 0.02 0.004 -0.002，不必改初始场。
+# 斜向来流需同步修改所有开放面的速度，初始场独立。
 boundary.x_min.velocity = 0.02 0 0
 boundary.x_max.type = density_outlet
+boundary.x_max.density = 1
 boundary.y_min.type = far_field
+boundary.y_min.velocity = 0.02 0 0
+boundary.y_min.density = 1
 boundary.y_max.type = far_field
+boundary.y_max.velocity = 0.02 0 0
+boundary.y_max.density = 1
 boundary.z_min.type = far_field
+boundary.z_min.velocity = 0.02 0 0
+boundary.z_min.density = 1
 boundary.z_max.type = far_field
-boundary.reference_density = 1
+boundary.z_max.velocity = 0.02 0 0
+boundary.z_max.density = 1

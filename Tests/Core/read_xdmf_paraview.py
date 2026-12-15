@@ -31,7 +31,41 @@ def read_volumes(package):
     return volumes
 
 
-def read_mesh(path, surface, volumes=None, time=None):
+def expected_shells(package):
+    header = package / "Header"
+    if header.exists():
+        with header.open() as stream:
+            for line in stream:
+                if line.startswith("AMReX_EB2 D3Q19_SUBSTEP_BODIES_V1 "):
+                    count = int(next(stream))
+                    assert count > 0
+                    return count
+    return 1
+
+
+def check_shells(points, offsets, ids, end, paired, expected):
+    # Edges have already been checked for opposite winding and unique pairing.
+    assert len(paired) * 2 == len(ids)
+    parent = list(range(points))
+
+    def root(vertex):
+        while vertex != parent[vertex]:
+            parent[vertex] = parent[parent[vertex]]
+            vertex = parent[vertex]
+        return vertex
+
+    for left, right in zip(ids[paired], end[paired], strict=True):
+        x, y = root(int(left)), root(int(right))
+        parent[max(x, y)] = min(x, y)
+    labels, component = np.unique([root(i) for i in range(points)], return_inverse=True)
+    assert len(labels) == expected, (len(labels), expected)
+    vertices = np.bincount(component)
+    edges = np.bincount(component[ids[paired]])
+    faces = np.bincount(component[ids[offsets[:-1]]])
+    assert np.all(vertices - edges + faces == 2), (vertices, edges, faces)
+
+
+def read_mesh(path, surface, volumes=None, time=None, *, shells=1):
     if path.suffix == ".xdmf":
         reader = Xdmf3ReaderT(FileName=[str(path)])
     else:
@@ -72,7 +106,7 @@ def read_mesh(path, surface, volumes=None, time=None):
         a, b = order[pairs], order[pairs + 1]
         assert np.all(ids[a] == end[b]) and np.all(ids[b] == end[a])
         if surface:
-            assert len(a) * 2 == len(ids) and points - len(a) + cells == 2
+            check_shells(points, offsets, ids, end, a, shells)
 
     if surface:
         vertices = np.column_stack((xyz, rho))[ids]
@@ -154,6 +188,7 @@ def read_mesh(path, surface, volumes=None, time=None):
 
 
 def main(root, package):
+    shells = expected_shells(package)
     volumes = read_volumes(package)
     print("ParaView", GetParaViewVersion())
     directories = sorted(root.glob("s*-r*"))
@@ -168,7 +203,7 @@ def main(root, package):
             grid = ET.parse(path).find("Domain/Grid")
             time = float(grid.find("Time").attrib["Value"])
             assert time == times.setdefault(step, time)
-            value = read_mesh(path, surface, volumes)
+            value = read_mesh(path, surface, volumes, shells=shells)
             assert reference.setdefault((step, name), value) == value, path
             vtk = path.with_suffix(".pvtp" if surface else ".pvtu")
             if vtk.exists():

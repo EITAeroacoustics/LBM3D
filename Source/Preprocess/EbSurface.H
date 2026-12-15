@@ -32,7 +32,8 @@ struct EbSurface {
 EbSurface PrepareEbSurface(std::string const& path,
                            std::optional<std::uint64_t> expected,
                            amrex::AmrMesh const& mesh, int subdivisions,
-                           std::vector<int>* guards = nullptr);
+                           std::vector<int>* guards = nullptr,
+                           std::array<double, 3> translation = {});
 
 // Geometry shop protocol names are defined by AMReX.
 struct EbShop {

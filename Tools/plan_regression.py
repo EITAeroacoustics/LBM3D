@@ -50,9 +50,10 @@ FAMILIES = {
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
 EXTRA = {
+    "bodies": "python3 Tests/Preprocess/named_bodies.py <exaflow_preprocess> <exaflow>",
     "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
     "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
-    "T16": "强弱扩展，128 效率仅参考，256 和 512 用于验收",
+    "T16": "方管强弱扩展，本机四卡选 workstation.json（UCX），128 效率仅参考，256 和 512 用于验收",
     "T76": "D96 实际分区、负载和通信",
     "T77": "跨分区断点 I/O、驱动与故障传播",
     "T84": "只读观察者的独立采样、预检、关闭与跨分区恢复",
@@ -110,9 +111,10 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 # Match exact module and stem. Unknown source files must remain visible.
 SOURCE = {
     "Application": {
+        # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE,
         "StepObserver": f"10 {PROBE}",
-        "DiagnosticOptions": DIAGNOSTIC_FILES,
+        "DiagnosticOptions": DIAGNOSTIC_FILES + " 08 verify@tgv user@control",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         # Diffs against the pre-move baseline include the deleted header.
         "StagedTextFile": STAGED_TEXT,
@@ -122,7 +124,7 @@ SOURCE = {
         "Checkpoint": RESTART + " user@restart wallrestart T84 verify@sphere",
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
-        "SurfelRunAdapter": f"{REFLECTION} 67 78 82@restart wallrestart",
+        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart wallrestart",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
         "StateMetrics StateSummary": "08 11 17@state 27",
@@ -130,7 +132,23 @@ SOURCE = {
         "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel wallrestart installed",
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere",
     },
+    "Sampling": {
+        "SamplePointPlan": "17@probes 22 82@probes user@probes",
+        "OutputMask": f"{FIELDS} 82@probes user@fields",
+        "StepObserver": f"10 {PROBE}",
+        "SamplePoints": "17@probes 22 82@probes user@probes",
+    },
+    "Output": {
+        "ProbeSeries": PROBE,
+        "SamplePlane": "14 17@plane user@fields 78",
+        "NativePlane": f"{FIELDS} 82@probes user@fields",
+        "ScientificOutput": f"{FIELDS} 82@probes user@fields",
+        "ScientificFile": f"{FIELDS} 82@probes user@fields",
+        "VolumeOutput": f"{FIELDS} 82@probes user@fields",
+        "SurfelSurfaceDensity": "67 78 80",
+    },
     "Solver": {
+        "MultiRegionDriver": "consumer",
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control",
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control",
         "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76",
@@ -141,12 +159,13 @@ SOURCE = {
     "Input": {
         "FilePlan": DIAGNOSTIC_FILES + " regions",
         "StagedTextFile": STAGED_TEXT,
-        "InputSession UserInput": "user regions 23 81 82 83 smaginput installed T84",
+        "InputSession UserInput ConfigEntry": "user regions 23 81 82 83 smaginput installed T84",
         "ResourceLog": "81 74 T76",
     },
     "LBM3D": {
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
+        "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge",
         "LBM3D": CORE + " 10",
         "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27",
         "GridLayout": "15 18 27 33 34 74 T76 81 T16",
@@ -156,7 +175,7 @@ SOURCE = {
         "OpenBoundary": f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}",
         "EquilibriumSponge SpongeForceMask": SPONGE,
         "Smagorinsky": "08 14 smaginput smagsamples channel wall71 wallrestart",
-        "ChannelWall Spalding": "13 14 spalding channel wall71 wallrestart",
+        "ChannelWall Spalding WallLaw": "13 14 spalding channel wall71 wallrestart",
         "PopulationStepCorrection": f"08 10 31 correction {REFLECTION}",
         "PopulationReserve": "08 81",
         "MpiProfile": "74 T76",
@@ -166,30 +185,31 @@ SOURCE = {
     },
     "IBM": {
         "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
-        "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"{REFLECTION} 74 T76",
+        "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
         "CurvedWallSampler WallExchange WallFeedback WallGather WallGroupPlan WallIncidentPlan WallResponsePlan WallReturnGuard WallSpinGuard WallStepView": WALL,
         "SurfelGpuSampler": "34 67 71 78 80",
     },
     "CaseIO": {
-        "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
+        "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "EbBlockCodec EbPackage EbPackageWriter SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 70guard 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 70 83",
         "BlockArchive Hdf5Archive": f"15 33 34 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
+        "BodyRegion": "bodies 70 71",
         "CaseData": "15 19 23 24 27 33 34 83 user@boundary",
         "EbWallGuard": WALL,
         "EbTransportData ReflectedTransportData SurfelData": f"58 69 70 67 {REFLECTION}",
     },
     "Preprocess": {
         "PreprocessGrid SolidCoarsening TaggedGrid": "regions 15 27 31 33 34 58 70 T76",
-        "EbAudit EbGeometry EbSurface EbTransport PopulationGradientPlan SurfelTypes": "33 34 58 67 69 70 71 73 72",
+        "EbAudit EbGeometry EbSurface EbTransport PopulationGradientPlan SurfelTypes": "bodies 33 34 58 67 69 70 71 73 72",
         "DistributedRecords DistributedSurfaceIntersection DistributedSurfaceValidation ParallelGeometry StlSurface SurfaceIntersection": "33 34 58 70 71 72",
         "EbWallGroups EbWallGuardBuilder EbWallResponse EbWallSampling": WALL,
-        "InitialMacroWriter PreprocessCase UniformCase preprocess": "user regions 08 15 23 27 33 34 83 installed",
-        "CaseRegistry PreprocessInput": "build user regions 23 83 installed",
+        "InitialMacroWriter PreprocessCase UniformCase preprocess": "bodies user regions 08 15 23 27 33 34 83 installed",
+        "CaseRegistry PreprocessInput": "bodies build user regions 23 83 installed",
     },
     "Model": {
         "BodyForce": "08 14 sponge_force_exclusion-1",
@@ -212,6 +232,7 @@ SCRIPTS = {
     "Benchmarks/Refinement/chen_stress.py": "shear",
     "Benchmarks/Refinement/CF01_05_interface.py": "diag",
     "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py": "34 61-sparse-sponge",
+    "Benchmarks/RefinedSphere3D/T35_re250_sparse.py": "33 34 61-base 61-side-symmetry",
     "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 71 73 75@refined",
     "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
     "Benchmarks/RefinedSphere3D/block_archive.py": "33 34 58 70 72 75 T77 installed verify-state",
@@ -219,12 +240,19 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71",
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
+    "Benchmarks/SquareDuctScaling/grids.json": "T16",
+    "Benchmarks/SquareDuctScaling/workstation.json": "T16",
     "Benchmarks/TGV3D/PreprocessCase.cpp": "08 15 27",
+    # Capacity and DNS reproduction require an explicit request. Ordinary
+    # changes check their helpers locally and the fixture path using T11.
+    "Benchmarks/TGV3D/T02_capacity_gate.py": "11",
+    "Benchmarks/TGV3D/T03_single_gpu_limit.py": "11",
+    "Benchmarks/TGV3D/T09_128_bitwise.py": "11",
     "Benchmarks/TGV3D/TGVCase.H": "08 15 27 installed@TGV3D,RefinedTGV",
     "Benchmarks/TGV3D/TGVInput.H": "installed@TGV3D,RefinedTGV",
     "Benchmarks/TGV3D/compare_field_summary.py": "08 verify@tgv",
     "Benchmarks/TGV3D/T08_gpu_smoke.py": "08 verify@tgv",
-    "Benchmarks/TGV3D/inputs_smoke_64": "08 15 installed@TGV3D verify@tgv",
+    "Benchmarks/TGV3D/inputs_smoke_64": "15 installed@TGV3D",
     "Benchmarks/SquareDuct/T14_square_duct.py": "14 verify@duct",
     "Benchmarks/TGV3D/T11_mpi_bitwise.py": "11 15 19 23 24 62",
     "Benchmarks/SquareDuct/PreprocessCase.cpp": "14 74 T16",
@@ -237,6 +265,7 @@ SCRIPTS = {
     "Tests/Core/StateStream.cpp": "11 27 31 34",
     "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state",
     "Tests/Core/checkpoint_rss.cpp": "T77",
+    "Tests/Core/ContractInput.cpp": "build installed install 08 15 70 75",
     "Tests/Core/installed_cases.py": "installed",
     "Tests/PackageConsumer/VelocityObserver.H": "consumer T84",
     "Tests/PackageConsumer/VelocityObserver.cpp": "consumer T84",
@@ -274,11 +303,16 @@ SCRIPTS = {
     "Tests/Core/sparse_sponge_contract.cpp": "sparse_sponge_contract-1 sparse_sponge_contract-2 sparse_sponge_contract-4",
     "Tests/Core/equilibrium_sponge_response.cpp": "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4",
     "Tests/Core/smagorinsky_inputs.py": "smaginput",
+    "Tests/Core/smagorinsky_contract.cpp": "smagsamples",
+    "Tests/PackageConsumer/rotors.inputs": "consumer",
+    "Tests/PackageConsumer/regions.cpp": "consumer",
+    "Tests/PackageConsumer/kernel.cpp": "consumer",
     "Tests/Core/smagorinsky_samples.py": "smagsamples",
     "Tests/Core/channel_wmles.py": "channel",
     "Tests/Preprocess/T70_eb_package.py": "70 70guard",
     "Tests/Preprocess/T71_eb_gpu.py": "71 wall71",
     "Tests/Preprocess/T73_eb_reversal.py": "73 wall73",
+    "Tests/Preprocess/named_bodies.py": "bodies",
     "Tests/Preprocess/refinement_regions.py": "regions",
     "Tests/Preprocess/eb_rank_profile.cpp": "72",
     "Tests/Preprocess/EbTestRuntime.H": "69 70 70guard 72",
@@ -315,11 +349,15 @@ LOCAL = {
     "Tools/plan_regression.py",
     "Tools/review_case_versions.py",
     "Tools/style-requirements.txt",
+    *(f"Tests/Reviews/t16_ucx_20261215/{grid}.json" for grid in (128, 256, 512)),
+    *(f"Tests/Reviews/exaflow_core_20261215/{grid}.json" for grid in (128, 256, 512)),
 }
 
 
 def example_jobs(template: str, name: str) -> str | None:
     """Include scripts that read shipped inputs directly or build shared fixtures."""
+    if template == "Assembly":
+        return "install bodies"
     if template == "UniformFlow":
         if name == "restart.inputs":
             return "install user@continuation"
@@ -339,6 +377,8 @@ def example_jobs(template: str, name: str) -> str | None:
         jobs += " channel"
     if template in {"TGV3D", "RefinedSphere3D"}:
         jobs += " smaginput"
+    if template == "TGV3D" and geometry:
+        jobs += " 08 verify@tgv"
     if template == "RefinedTGV" and geometry:
         jobs += " regions 81"
     if template == "RefinedSphere3D":
@@ -353,32 +393,8 @@ def example_jobs(template: str, name: str) -> str | None:
     return jobs
 
 
-# A diff or a previous manifest lists both sides of a move. Resolve removed
-# paths only, so later unrelated files cannot borrow an obsolete rule.
-REPLACED_SOURCES = {
-    "Source/CaseIO/Hdf5StateFile.cpp": "Source/CaseIO/Hdf5Archive.cpp",
-    "Source/CaseIO/StateFile.H": "Source/CaseIO/BlockArchive.H",
-    "Source/Solver/Driver.cpp": "Source/Solver/SingleLevelDriver.cpp",
-    **{
-        f"Source/{old}.{suffix}": f"Source/{new}.{suffix}"
-        for old, new in (
-            ("Application/CaseMapping", "Application/GridMappingPlan"),
-            ("Refinement/CoarseFineBoundary", "Refinement/CoarseFineInterface"),
-            ("Refinement/FineInterfaceExchange", "Refinement/CoarseFineExchange"),
-        )
-        for suffix in ("H", "cpp")
-    },
-    "Source/Refinement/CoarseFineBoundaryPlan.cpp": "Source/Refinement/CoarseFineInterfacePlan.cpp",
-}
-
-
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
-    # The retired public alias had no implementation of its own.
-    if path == "Source/Solver/Driver.H" and not (ROOT / path).exists():
-        return "consumer"
-    if path in REPLACED_SOURCES and not (ROOT / path).exists():
-        path = REPLACED_SOURCES[path]
     file = PurePosixPath(path)
     if (
         path in LOCAL
@@ -449,6 +465,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "verify-state",
             "build",
             "probe-fault",
+            "bodies",
         ]:
             add(job, "完整清单")
     changes = sorted(set(paths))
@@ -523,7 +540,18 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
     if core_only and "install" in reasons:
         arguments["install"] = ["--core-only"]
         excluded.append("install@ChannelWMLES")
+    deferred = {}
+    if full:
+        arguments["24"] = ["--release"]
+    else:
+        for job in ("08", "T84"):
+            if job in reasons:
+                arguments[job] = ["--quick"]
+        if "long" in reasons:
+            deferred["long"] = reasons.pop("long")
     return {
+        "profile": "release" if full else "quick",
+        "deferred": deferred,
         "mode": "inventory" if full else "affected",
         "core_only": core_only,
         "excluded": excluded,
@@ -596,6 +624,12 @@ def manifest_changes(root: Path, manifest: Path) -> list[str]:
 
 def show(result: dict, explain: bool) -> None:
     jobs = result["jobs"]
+    if result["profile"] == "release":
+        print("定版审查 · 核对全部适用证据，补验缺口和最终交付链路。")
+    else:
+        print("支线快回归 · 仅执行受影响子项，T24 高来流采用 960 步。")
+    for job in result["deferred"]:
+        print(f"  定版长窗另验  {job}")
     print(f"仅列计划，未执行。球体上限 D96。选中 {len(jobs)}/{len(JOBS)} 个调度任务。")
     if result["core_only"]:
         print("核心专项仅用静态网格、laminar 和 resolved，安装验证同样限制范围。")
@@ -628,7 +662,9 @@ def main() -> int:
     scope.add_argument("--base", default="HEAD", help="比较提交与当前工作树，默认 HEAD")
     scope.add_argument("--manifest", type=Path, help="与上次候选的 SHA-256 清单比较")
     scope.add_argument("--paths", nargs="+", help="模拟指定的仓库相对路径")
-    scope.add_argument("--full", action="store_true", help="列出完整定版清单")
+    scope.add_argument(
+        "--release", "--full", dest="full", action="store_true", help="列出完整定版清单"
+    )
     parser.add_argument(
         "--core-only", action="store_true", help="静态网格、层流和无壁面函数的核心专项"
     )

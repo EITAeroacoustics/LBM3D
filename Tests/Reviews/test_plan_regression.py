@@ -13,6 +13,16 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_kernel_policy_headers(self):
+        for name, jobs in (
+            ("RelaxationPolicy", {"consumer", "aa", "08", "61-sparse-sponge"}),
+            ("WallLaw", {"13", "14", "spalding", "wall71"}),
+        ):
+            with self.subTest(name=name):
+                plan = regression.plan([f"Source/LBM3D/{name}.H"])
+                self.assertFalse(plan["unmapped"])
+                self.assertLessEqual(jobs, plan["jobs"].keys())
+
     def test_archive_change_selects_checkpoint_and_field_checks(self):
         for unit in ("BlockArchive", "Hdf5Archive"):
             with self.subTest(unit=unit):
@@ -45,17 +55,16 @@ class SelectionTest(unittest.TestCase):
         hooks = regression.plan(["Tests/PackageConsumer/TestObservers.H"])
         self.assertIn("T84", hooks["additional"])
 
-    def test_driver_and_interface_migration(self):
-        for old, current in regression.REPLACED_SOURCES.items():
-            with self.subTest(path=old):
-                self.assertTrue((regression.ROOT / current).is_file())
-                self.assertEqual(regression.affected(old), regression.affected(current))
-                self.assertFalse(regression.plan([old, current])["unmapped"])
+    def test_driver_and_interface_selection(self):
+        for path in (
+            "Source/Solver/Driver.H",
+            "Source/Refinement/CoarseFineBoundary.cpp",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(regression.plan([path])["unmapped"], [path])
         single = regression.plan(["Source/Solver/SingleLevelDriver.H"])
         self.assertTrue({"consumer", "10", "75"} <= single["jobs"].keys())
         self.assertEqual(single["arguments"]["75"], ["--only", "single"])
-        legacy = regression.plan(["Source/Solver/Driver.H"])
-        self.assertEqual(set(legacy["jobs"]), {"consumer"})
         for name in ("CoarseFineInterface", "CoarseFineExchange"):
             selected = regression.plan([f"Source/Refinement/{name}.cpp"])
             self.assertTrue({"diag", "shear", "27", "31"} <= selected["jobs"].keys())
@@ -93,12 +102,49 @@ class SelectionTest(unittest.TestCase):
         unknown = "Benchmarks/ChannelWMLES/receiver_20261215/new.csv"
         self.assertEqual(regression.plan([unknown])["unmapped"], [unknown])
 
+    def test_release_and_external_examples(self):
+        for core in (False, True):
+            inventory = regression.plan([], full=True, core_only=core)
+            self.assertIn("bodies", inventory["additional"])
+            sample = regression.plan(
+                ["Tests/Core/smagorinsky_contract.cpp"], core_only=core
+            )
+            self.assertFalse(sample["unmapped"])
+            self.assertIn("smagsamples", sample["excluded" if core else "jobs"])
+        for name in ("rotors.inputs", "regions.cpp", "kernel.cpp"):
+            path = f"Tests/PackageConsumer/{name}"
+            result = regression.plan([path], core_only=True)
+            self.assertEqual(result["jobs"], {"consumer": [path]})
+            self.assertEqual(result["additional"], {})
+
+    def test_quick_and_release_windows(self):
+        quick = regression.plan(
+            [
+                "Benchmarks/TGV3D/T08_gpu_smoke.py",
+                "Tests/Core/T84_step_observer.py",
+                "Benchmarks/Sphere3D/T24_open_boundary.py",
+            ]
+        )
+        self.assertEqual(quick["profile"], "quick")
+        self.assertEqual(quick["arguments"]["08"], ["--quick"])
+        self.assertEqual(quick["arguments"]["T84"], ["--quick"])
+        self.assertIn("24", quick["jobs"])
+        self.assertNotIn("24", quick["arguments"])
+        for core in (False, True):
+            release = regression.plan([], full=True, core_only=core)
+            self.assertEqual(release["profile"], "release")
+            self.assertIn("long", release["jobs"])
+            self.assertFalse(release["deferred"])
+            self.assertEqual(release["arguments"]["24"], ["--release"])
+            self.assertNotIn("08", release["arguments"])
+            self.assertNotIn("T84", release["arguments"])
+
     def test_inventory_and_rules(self):
         full = regression.plan([], full=True)
         self.assertEqual(len(regression.JOBS), 88)
         self.assertEqual(full["covered"], {"structure": "28"})
         self.assertEqual(set(full["jobs"]) | set(full["covered"]), set(regression.JOBS))
-        self.assertFalse(full["arguments"])
+        self.assertEqual(full["arguments"], {"24": ["--release"]})
         self.assertEqual(full["sphere_max_d"], 96)
         self.assertNotIn("D192", json.dumps(full))
         self.assertTrue({"T16", "T76", "T77"} <= full["additional"].keys())
@@ -141,7 +187,7 @@ class SelectionTest(unittest.TestCase):
             )
 
     def test_probe_and_shared_file_publication(self):
-        probe = "Source/Application/ProbeSeries.cpp"
+        probe = "Source/Output/ProbeSeries.cpp"
         writer = "Source/Input/StagedTextFile.H"
         narrow = regression.plan([probe])
         self.assertEqual(set(narrow["jobs"]), {"17", "22", "82", "user"})
@@ -157,7 +203,7 @@ class SelectionTest(unittest.TestCase):
             set(combined["jobs"]) - set(narrow["jobs"]),
             {"14", "78write", "78", "79", "80", "regions"},
         )
-        self.assertEqual(combined["jobs"]["22"], [probe, writer])
+        self.assertEqual(combined["jobs"]["22"], sorted([probe, writer]))
         self.assertEqual(len(combined["jobs"]["78write"]), 2)
         self.assertEqual(set(combined["additional"]), {"probe-fault", "pv", "T84"})
         self.assertIn("fields", combined["arguments"]["user"])
@@ -170,18 +216,29 @@ class SelectionTest(unittest.TestCase):
                 with self.subTest(path=path):
                     selected = regression.plan([path], core_only=True)
                     jobs = {"user", "17", "22", "67", "78write", "78", "79", "80", "82"}
+                    extra = {"probe-fault", "pv", "T84"}
+                    controls = {
+                        "input",
+                        "probes",
+                        "probe-fault",
+                        "fields",
+                        "continuation",
+                    }
+                    targets = selected["arguments"]
                     if stem == "Input/FilePlan":
                         jobs.add("regions")
+                    else:
+                        jobs.add("08")
+                        extra.add("verify")
+                        controls.add("control")
+                        self.assertEqual(targets["verify"], ["--case", "tgv"])
                     self.assertEqual(set(selected["jobs"]), jobs)
-                    self.assertEqual(
-                        set(selected["additional"]), {"probe-fault", "pv", "T84"}
-                    )
-                    targets = selected["arguments"]
+                    self.assertEqual(set(selected["additional"]), extra)
                     self.assertEqual(set(targets["17"][1::2]), {"plane", "probes"})
                     self.assertEqual(set(targets["82"][1::2]), {"paths", "restart"})
                     self.assertEqual(
                         set(targets["user"][1::2]),
-                        {"input", "probes", "probe-fault", "fields", "continuation"},
+                        controls,
                     )
 
     def test_model_options(self):
@@ -198,7 +255,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_broad_request_overrides_subsets_in_both_orders(self):
         for paths in (
-            ["Source/Application/ProbeSeries.cpp", "Tests/Core/user_config.py"],
+            ["Source/Output/ProbeSeries.cpp", "Tests/Core/user_config.py"],
             ["Source/Input/UserInput.cpp", "Source/Model/BoundaryConditions.H"],
         ):
             self.assertNotIn("user", regression.plan(paths)["arguments"])
@@ -254,7 +311,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_observer_and_external_consumer(self):
         for path in (
-            "Source/Application/StepObserver.H",
+            "Source/Sampling/StepObserver.H",
             "Source/Application/RunPlan.cpp",
             "Source/Application/RunDiagnostics.cpp",
             "Tests/Core/T84_step_observer.py",
@@ -264,7 +321,7 @@ class SelectionTest(unittest.TestCase):
                 selected = regression.plan([path], core_only=True)
                 self.assertIn("T84", selected["additional"])
                 self.assertNotIn("T16", selected["additional"])
-        public = regression.plan(["Source/Application/StepObserver.H"])
+        public = regression.plan(["Source/Sampling/StepObserver.H"])
         self.assertTrue({"consumer", "10", "22"} <= public["jobs"].keys())
 
     def test_installed_header_changes_select_consumer_once(self):
@@ -356,7 +413,11 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual(selected["arguments"]["verify"], ["--case", case])
             self.assertNotIn("install", selected["additional"])
         smoke = regression.plan(["Benchmarks/TGV3D/inputs_smoke_64"])
-        self.assertTrue({"08", "15"} <= smoke["jobs"].keys())
+        self.assertIn("15", smoke["jobs"])
+        self.assertNotIn("08", smoke["jobs"])
+        current = regression.plan(["Examples/TGV3D/preprocess.inputs"])
+        self.assertIn("08", current["jobs"])
+        self.assertEqual(current["arguments"]["verify"], ["--case", "tgv"])
         self.assertEqual(smoke["arguments"]["installed"], ["--only", "TGV3D"])
         for selected in (
             regression.plan([], full=True, core_only=True),
@@ -414,6 +475,12 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn("aa", halo["jobs"])
         self.assertIn("aa", regression.plan(["Source/LBM3D/Collision.H"])["jobs"])
 
+    def test_scaling_profiles_select_only_t16(self):
+        for profile in ("workstation.json", "grids.json"):
+            plan = regression.plan([f"Benchmarks/SquareDuctScaling/{profile}"])
+            self.assertEqual(set(plan["additional"]), {"T16"})
+            self.assertFalse(plan["jobs"])
+
     def test_initial_and_restored_clocks_select_lifecycle(self):
         for source in ("LBM3D.cpp", "InitializeState.cpp", "InitialStateWriter.H"):
             with self.subTest(source=source):
@@ -429,9 +496,10 @@ class SelectionTest(unittest.TestCase):
         )
         jobs = list(result["jobs"])
         self.assertTrue(
-            {"27", "thin", "28", "29", "30", "long", "bits", "31", "33", "34"}
-            <= set(jobs)
+            {"27", "thin", "28", "29", "30", "bits", "31", "33", "34"} <= set(jobs)
         )
+        self.assertNotIn("long", jobs)
+        self.assertIn("long", result["deferred"])
         self.assertNotIn("structure", jobs)
         for earlier, later in [
             ("28", "29"),

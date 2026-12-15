@@ -120,21 +120,31 @@ def main() -> None:
     parser.add_argument("--mpi-options", default="")
     parser.add_argument("--rank-wrapper", type=Path, default=HERE / "rank_gpu.py")
     parser.add_argument("--smagorinsky-cs", type=float)
+    parser.add_argument(
+        "--template",
+        type=Path,
+        default=HERE.parents[1] / "Examples/TGV3D/preprocess.inputs",
+    )
+    parser.add_argument("--quick", action="store_true", help="Check steps 0, 2 and 3")
     args = parser.parse_args()
+    even, odd = (2, 3) if args.quick else (10, 11)
     if args.smagorinsky_cs is not None and not (0 <= args.smagorinsky_cs < math.inf):
         parser.error("expected finite nonnegative --smagorinsky-cs")
     binary = args.binary.resolve(strict=True)
     preprocess = args.preprocess.resolve(strict=True)
-    inputs = HERE / "inputs_smoke_64"
+    parser_template = args.template.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
-    package_temp = tempfile.TemporaryDirectory(prefix="lbm3d-smoke-")
-    package = Path(package_temp.name) / "case"
+    inputs = args.run_root / "preprocess.inputs"
+    inputs.write_bytes(parser_template.read_bytes())
+    package_temp = tempfile.TemporaryDirectory(dir=args.run_root)
+    package = Path(package_temp.name) / "package"
     prepare_env = os.environ.copy()
     prepare_env.pop("CUDA_VISIBLE_DEVICES", None)
     prepare_env.pop("LBM_GPU_MAP", None)
     with (args.run_root / "preprocess.log").open("w") as output:
         subprocess.run(
-            [str(preprocess), str(inputs), "case.kind=tgv", f"package.path={package}"],
+            [str(preprocess), "--config", str(inputs.resolve())],
+            cwd=package.parent,
             env=prepare_env,
             stdout=output,
             stderr=subprocess.STDOUT,
@@ -158,30 +168,21 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2) + "\n")
 
     try:
-        for ranks, steps in (
-            (1, 0),
-            (1, 10),
-            (1, 11),
-            (2, 10),
-            (2, 11),
-            (4, 10),
-            (4, 11),
-        ):
+        cases = [(1, 0)] + [(n, step) for n in (1, 2, 4) for step in (even, odd)]
+        for ranks, steps in cases:
             directory = args.run_root / f"r{ranks}_s{steps}"
-            options = [
-                f"package.path={package}",
-                "physics.nu=0.06",
-                "lbm3d.metrics_interval=1",
-                "lbm3d.field_summary=1",
-                "amrex.the_arena_init_size=0",
-            ]
+            directory.mkdir()
+            config = directory / "run.inputs"
+            text = (
+                f"package.directory = ../{package.parent.name}/package\n"
+                "fluid.kinematic_viscosity = 0.06\n"
+                f"run.max_steps = {steps}\n"
+                "log.metrics_interval_steps = 1\n"
+                "log.field_summary = 1\n"
+            )
             if args.smagorinsky_cs is not None:
-                options.extend(
-                    [
-                        "turbulence.model=smagorinsky",
-                        f"turbulence.cs={args.smagorinsky_cs}",
-                    ]
-                )
+                text += f"turbulence.model = smagorinsky\nturbulence.cs = {args.smagorinsky_cs}\n"
+            config.write_text(text)
             result = compact.run(
                 binary,
                 directory,
@@ -189,10 +190,9 @@ def main() -> None:
                 args.mpirun,
                 args.mpi_options,
                 args.rank_wrapper,
-                options,
                 SUMMARY_FIELDS,
-                steps,
             )
+            result["run_input_sha256"] = compact.sha256(config)
             result["metrics"] = parse_metrics(Path(result["log"]), steps, ranks)
             if ranks > 1 and not result["rank0_halo_send_values"]:
                 raise ValueError(f"MPI halo was not exercised: {result['log']}")
@@ -202,10 +202,10 @@ def main() -> None:
 
         initial_energy = report["runs"]["1:0"]["metrics"]["final"]["mean_kinetic"]
         for ranks in (1, 2, 4):
-            energy_even = report["runs"][f"{ranks}:10"]["metrics"]["final"][
+            energy_even = report["runs"][f"{ranks}:{even}"]["metrics"]["final"][
                 "mean_kinetic"
             ]
-            energy_odd = report["runs"][f"{ranks}:11"]["metrics"]["final"][
+            energy_odd = report["runs"][f"{ranks}:{odd}"]["metrics"]["final"][
                 "mean_kinetic"
             ]
             if not initial_energy > energy_even > energy_odd > 0:
@@ -213,7 +213,7 @@ def main() -> None:
                     f"energy did not decay through AA parity: {ranks} ranks"
                 )
 
-        for steps in (10, 11):
+        for steps in (even, odd):
             baseline = report["runs"][f"1:{steps}"]["fields"]
             for ranks in (2, 4):
                 current = report["runs"][f"{ranks}:{steps}"]["fields"]

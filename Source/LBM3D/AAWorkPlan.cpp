@@ -128,48 +128,45 @@ void LBM3D::BuildAACellGroups() {
   m_aa_plan->all_cells_built = true;
 }
 
-void LBM3D::BuildAARegionGroups(int interior_stream_count) {
+void LBM3D::BuildAARegionGroups(int parity, int interior_stream_count) {
   auto const& local_indices = m_distribution.IndexArray();
   auto const& patches = m_aa_plan->sponge_patches;
-  for (int parity = 0; parity < 2; ++parity) {
-    auto const& dependencies = m_halo_exchange->Dependencies(parity == 0);
-    auto& interior = m_aa_plan->interior[parity];
-    interior.resize(interior_stream_count);
-    std::vector<detail::AACellGroup> remote;
-    std::vector<detail::AACellGroup> remote_absorbed;
-    std::vector<std::vector<detail::AACellGroup>> after(interior_stream_count);
-    std::vector<std::vector<detail::AACellGroup>> after_absorbed(
-        interior_stream_count);
-    for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
-         ++local_box) {
-      int const global_box = local_indices[local_box];
-      auto const& regions = dependencies[local_box];
-      for (Box const& box : regions.remote_send_producers) {
-        AppendSplitGroups(remote, remote_absorbed, box, local_box,
+  auto const& dependencies = m_halo_exchange->Dependencies(parity == 0);
+  auto& interior = m_aa_plan->interior[parity];
+  interior.resize(interior_stream_count);
+  std::vector<detail::AACellGroup> remote;
+  std::vector<detail::AACellGroup> remote_absorbed;
+  std::vector<std::vector<detail::AACellGroup>> after(interior_stream_count);
+  std::vector<std::vector<detail::AACellGroup>> after_absorbed(
+      interior_stream_count);
+  for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
+       ++local_box) {
+    int const global_box = local_indices[local_box];
+    auto const& regions = dependencies[local_box];
+    for (Box const& box : regions.remote_send_producers) {
+      AppendSplitGroups(remote, remote_absorbed, box, local_box,
+                        patches[local_box]);
+    }
+    int const stream = global_box % interior_stream_count;
+    for (Box const& box : regions.after_remote_cells) {
+      // Large regular regions amortize one kernel launch. Keep thin
+      // fragments and boxes with sponge patches in the grouped kernels.
+      constexpr int min_box_groups = 512;
+      if (patches[local_box].empty() &&
+          box.numPts() >= min_box_groups * detail::aa_group_size) {
+        interior[stream].regular_boxes.push_back({global_box, box});
+      } else {
+        AppendSplitGroups(after[stream], after_absorbed[stream], box, local_box,
                           patches[local_box]);
       }
-      int const stream = global_box % interior_stream_count;
-      for (Box const& box : regions.after_remote_cells) {
-        // Large regular regions amortize one kernel launch. Keep thin
-        // fragments and boxes with sponge patches in the grouped kernels.
-        constexpr int min_box_groups = 512;
-        if (patches[local_box].empty() &&
-            box.numPts() >= min_box_groups * detail::aa_group_size) {
-          interior[stream].regular_boxes.push_back({global_box, box});
-        } else {
-          AppendSplitGroups(after[stream], after_absorbed[stream], box,
-                            local_box, patches[local_box]);
-        }
-      }
-    }
-    UploadAACellGroups(remote, m_aa_plan->remote[parity].regular);
-    UploadAACellGroups(remote_absorbed, m_aa_plan->remote[parity].absorbed);
-    for (int stream = 0; stream < interior_stream_count; ++stream) {
-      UploadAACellGroups(after[stream], interior[stream].regular);
-      UploadAACellGroups(after_absorbed[stream], interior[stream].absorbed);
     }
   }
-  m_aa_plan->region_groups_built = true;
+  UploadAACellGroups(remote, m_aa_plan->remote[parity].regular);
+  UploadAACellGroups(remote_absorbed, m_aa_plan->remote[parity].absorbed);
+  for (int stream = 0; stream < interior_stream_count; ++stream) {
+    UploadAACellGroups(after[stream], interior[stream].regular);
+    UploadAACellGroups(after_absorbed[stream], interior[stream].absorbed);
+  }
 }
 
 } // namespace lbm3d

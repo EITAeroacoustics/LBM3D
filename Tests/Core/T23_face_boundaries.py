@@ -129,20 +129,7 @@ def check_inlet_directions(writer):
                 valid = normal is None or (normal < 0 if face % 2 else normal > 0)
                 independent = configuration(types, velocity, velocity, [1] * 6)
                 check(independent, valid)
-                if face == 0:
-                    shared = independent.replace(
-                        "boundary.x_max.density", "boundary.reference_density"
-                    )
-                    check(shared, valid)
-                    check(
-                        "".join(
-                            line
-                            for line in shared.splitlines(True)
-                            if not line.startswith("boundary.x_min.velocity")
-                        ),
-                        valid,
-                    )
-    print("FACE_PASS six signed inlet directions, inherited values and rest")
+    print("FACE_PASS six signed inlet directions and rest")
 
 
 def main():

@@ -121,10 +121,23 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     double threshold = 0.;
     bool cover = true;
     input >> origin >> scheme >> package.eb_subdivisions >> threshold >> cover;
+    bool const named = scheme == "D3Q19_SUBSTEP_BODIES_V1";
+    if (named) {
+      int count = 0;
+      if (!(input >> count) || count <= 0)
+        throw std::invalid_argument("Expected named EB2 bodies");
+      for (int i = 0; i < count; ++i) {
+        BodyRegion body;
+        if (!(input >> body.name >> body.support))
+          throw std::invalid_argument("Expected EB2 body name and support");
+        package.bodies.push_back(body);
+      }
+      ValidateBodyRegions(package.bodies);
+    }
     int const n = package.eb_subdivisions;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !input.fail() && origin == "AMReX_EB2" &&
-            scheme == "D3Q19_SUBSTEP_V1" && package.has_surfels &&
+            (named || scheme == "D3Q19_SUBSTEP_V1") && package.has_surfels &&
             (n == 2 || n == 4 || n == 8) && threshold == 1.e-12 && !cover,
         "Invalid V23 EB2 reconstruction or transport metadata.");
   }

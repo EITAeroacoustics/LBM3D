@@ -2,11 +2,16 @@
 
 import unittest
 
-from Tests.Core.T74_mpi_profile import compare_staging, profile_nodes, summarize
+from Tests.Core.T74_mpi_profile import (
+    check_ibm_odd,
+    compare_staging,
+    profile_nodes,
+    summarize,
+)
 
 
 def record(level, rank, cells):
-    steps = 50 * 2**level
+    steps = 20 * 2**level
     return (
         f"LBM_MPI_PROFILE level={level} rank={rank} steps={steps} cells={cells}"
         f" reverse_calls={steps // 2} halo_calls={steps} boxes={int(cells > 0)}"
@@ -21,6 +26,55 @@ def record(level, rank, cells):
 
 
 class MpiProfileTest(unittest.TestCase):
+    def test_ibm_odd_plan_and_execution(self):
+        rank = dict(
+            rank=0,
+            steps=20,
+            cells=64,
+            boxes=2,
+            send_messages=10,
+            recv_messages=10,
+            sample_calls=20,
+            route_calls=20,
+            corrected_even_s=0.1,
+            corrected_odd_s=0.1,
+            corrected_odd_splits=10,
+            odd_producer_cells=16,
+            odd_interior_cells=48,
+            remote_collision_ms=1,
+            interior_stream_ms=2,
+            even_target_slots=4,
+            even_target_boxes=1,
+            odd_target_slots=3,
+            odd_target_boxes=2,
+        )
+        empty = dict(
+            rank,
+            rank=1,
+            cells=0,
+            boxes=0,
+            send_messages=0,
+            recv_messages=0,
+            corrected_odd_splits=0,
+            odd_producer_cells=0,
+            odd_interior_cells=0,
+            even_target_slots=0,
+            even_target_boxes=0,
+            odd_target_slots=0,
+            odd_target_boxes=0,
+        )
+        levels = [{"rows": [rank, empty]}]
+        check_ibm_odd(levels, "split")
+        with self.assertRaisesRegex(ValueError, "split count"):
+            check_ibm_odd(levels, "batched")
+        rank["corrected_odd_splits"] = 0
+        check_ibm_odd(levels, "batched")
+        with self.assertRaisesRegex(ValueError, "split count"):
+            check_ibm_odd(levels, "split")
+        rank["odd_interior_cells"] -= 1
+        with self.assertRaisesRegex(ValueError, "cell partition"):
+            check_ibm_odd(levels, "batched")
+
     def test_empty_rank_and_subcycling(self):
         log = "\n".join(
             record(level, rank, 20 * rank) for level in range(2) for rank in range(2)
@@ -53,14 +107,14 @@ class MpiProfileTest(unittest.TestCase):
 
     def test_reflection_peers_and_odd_links(self):
         extra = (
-            " sample_calls=50 route_calls=50 sample_send_peers=0 route_send_peers=0"
+            " sample_calls=20 route_calls=20 sample_send_peers=0 route_send_peers=0"
             " odd_link_bytes=0 odd_link_updates=0 odd_save_ms=0 odd_restore_ms=0"
             " odd_restore_wait_s=0"
         )
         log = "\n".join(record(0, rank, 10) + extra for rank in range(2))
-        self.assertEqual(summarize(log, 2, 1)[0]["metrics"]["sample_calls"]["min"], 50)
+        self.assertEqual(summarize(log, 2, 1)[0]["metrics"]["sample_calls"]["min"], 20)
         for before, after, error in (
-            ("route_calls=50", "route_calls=49", "collective calls"),
+            ("route_calls=20", "route_calls=49", "collective calls"),
             ("sample_send_peers=0", "sample_send_peers=2", "peer count"),
             ("odd_link_updates=0", "odd_link_updates=25", "boundary link"),
             ("odd_link_bytes=0", "", "partial communication"),
@@ -131,7 +185,7 @@ class MpiProfileTest(unittest.TestCase):
             row.replace("parent_recv_messages=0", "parent_recv_messages=1"),
             row.replace("interface_send_bytes=0", "interface_send_bytes=4"),
             row.replace("interface_recv_messages=0", "interface_recv_messages=1"),
-            row.replace("steps=50", "steps=49"),
+            row.replace("steps=20", "steps=49"),
             row.replace("send_bytes=0", "send_bytes=4", 1),
             row.replace("level_s=0.25", "level_s=nan"),
         ):

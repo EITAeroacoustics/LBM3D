@@ -1,4 +1,4 @@
-"""Interleaved 10+50 coarse-step EB2 runs on the same actual partition."""
+"""Interleaved 10+20 coarse-step EB2 runs on the same actual partition."""
 
 import argparse
 import hashlib
@@ -33,7 +33,7 @@ def timed(binary, package, count, smagorinsky_cs, feedback=False, *, nu=0.02):
             f"package.path={package}",
             f"physics.nu={nu}",
             *model,
-            "max_step=60",
+            "max_step=30",
             "ibm.load_interval=0",
             "lbm3d.timing=1",
             "package.mapping_detail=1",
@@ -48,12 +48,12 @@ def timed(binary, package, count, smagorinsky_cs, feedback=False, *, nu=0.02):
     text = proc.stdout
     if (
         proc.returncode
-        or "CASE PACKAGE completed step=60" not in text
+        or "CASE PACKAGE completed step=30" not in text
         or "LBM_TIMING_START step=10" not in text
     ):
         raise RuntimeError(text[-1300:] + proc.stderr[-1000:])
     (dt,) = re.findall(
-        r"LBM_REFINED_TIMING steps=50 .*?sec_per_step=([\d.eE+-]+)", text
+        r"LBM_REFINED_TIMING steps=20 .*?sec_per_step=([\d.eE+-]+)", text
     )
     (peak,) = re.findall(
         r"\[The +Arena\] max space \(MB\) used +spread across MPI: \[\d+ \.\.\. (\d+)\]",
@@ -102,11 +102,13 @@ def benchmark(
         packages[guard] = (folder / "package").rename(folder / f"case{guard}")
     if feedback:
         packages[0] = packages[1]
-    binary = gpu / "exaflow"
+    binary = gpu / "lbm3d_solver_contract"
     result = {"sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "ranks": {}}
     result["geometry"] = geometry
     result["smagorinsky_cs"] = smagorinsky_cs
-    baseline = baseline_gpu.resolve() / "exaflow" if baseline_gpu else binary
+    baseline = (
+        baseline_gpu.resolve() / "lbm3d_solver_contract" if baseline_gpu else binary
+    )
     if sampling:
         result["comparison"] = "guard vs guard + wall sampling"
     if feedback:
