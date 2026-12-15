@@ -14,7 +14,7 @@
 
 namespace lbm3d {
 
-class CoarseFineBoundary;
+class CoarseFineInterface;
 class LBM3D;
 class PopulationStepCorrection;
 namespace detail {
@@ -57,7 +57,7 @@ private:
   void AdvanceLevel(int level, PopulationStepCorrection* finest_correction);
 
   std::vector<std::unique_ptr<LBM3D>> m_levels;
-  std::vector<std::unique_ptr<CoarseFineBoundary>> m_interfaces;
+  std::vector<std::unique_ptr<CoarseFineInterface>> m_interfaces;
   std::vector<amrex::BoxArray> m_covered_regions;
   std::unique_ptr<detail::RunControl> m_control;
 };

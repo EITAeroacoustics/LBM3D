@@ -4,7 +4,7 @@
 
 ## 职责与依赖
 
-- [CaseMapping](../../../Source/Application/CaseMapping.cpp) 负责选择分区。I/O rank 直接用已有的 ProcessorMap 输出可选的 `CASE_MAPPING`，删除了硬件签名收集。依赖旧日志中硬件字段的脚本需改读测试模式下的 `LBM_PROFILE_DEVICE`，按 rank 关联。
+- [CaseMapping](../../../Source/Application/GridMappingPlan.cpp) 负责选择分区。I/O rank 直接用已有的 ProcessorMap 输出可选的 `CASE_MAPPING`，删除了硬件签名收集。依赖旧日志中硬件字段的脚本需改读测试模式下的 `LBM_PROFILE_DEVICE`，按 rank 关联。
 - [CaseIO](../../../Source/CaseIO/EbPackage.cpp) 负责读取、校验 `EbWork` 的块号与两类计数。仅加权映射在 Surfel 层需要这份元数据。自动映射不读该文件。最细层块数很大时，需评估全 rank 广播、重复解析块表和开启详细日志时 I/O rank 汇总块号的成本。
 - [AAStreamLayout](../../../Source/LBM3D/HaloExchange.H) 统一给出内部碰撞与接收流的分配。[HaloExchange](../../../Source/LBM3D/HaloExchange.cpp) 的串行正向复制将各段按顺序提交到同一流，省去逐段主机等待。保持 Begin/Finish、主机暂存和奇步写回前的读依赖。正向目标有重叠时本地复制和解包同流，返回前仍等待全部相关工作完成。未改碰撞公式、AA 槽位和 MPI 载荷。
 

@@ -1,6 +1,6 @@
 #include <AMReX.H>
 
-#include <Driver.H>
+#include <SingleLevelDriver.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
 #include <PhysicalStateDiagnostics.H>
@@ -26,8 +26,8 @@ int main(int argc, char* argv[]) {
     // One box leaves extra MPI ranks without local cells.
     amrex::BoxArray boxes(domain);
     lbm3d::GridLayout layout{boxes, amrex::DistributionMapping(boxes)};
-    lbm3d::Driver driver(parameters, std::move(case_definition), geometry,
-                         std::move(layout));
+    lbm3d::SingleLevelDriver driver(parameters, std::move(case_definition),
+                                    geometry, std::move(layout));
     driver.Run([](lbm3d::LBM3D const& solver) {
       amrex::Real const mass = solver.TotalMass();
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

@@ -4,7 +4,7 @@
 
 ## 分区职责与通信
 
-[应用层](../../../Source/Application/CaseMapping.cpp)仅在 I/O rank 构造逐块代价，调用 AMReX 26.11 的 SFC 或背包算法划分块，禁用划分函数内部的集体排序。多层 SFC 沿用原始分段顺序。单层 SFC 和背包分区通过 AMReX 的 RoundRobinProcessorMap 获取按已有 FAB 内存排列的 rank 顺序，再用相同的整数代价给分区排序。小规模背包按输入顺序分配，包含 SFC 阈值触发的回退。显式设置 `DistributionMapping.node_size > 1` 的单层 SFC 仍采用原生集体路径，保留节点与节点内的排序。
+[应用层](../../../Source/Application/GridMappingPlan.cpp)仅在 I/O rank 构造逐块代价，调用 AMReX 26.11 的 SFC 或背包算法划分块，禁用划分函数内部的集体排序。多层 SFC 沿用原始分段顺序。单层 SFC 和背包分区通过 AMReX 的 RoundRobinProcessorMap 获取按已有 FAB 内存排列的 rank 顺序，再用相同的整数代价给分区排序。小规模背包按输入顺序分配，包含 SFC 阈值触发的回退。显式设置 `DistributionMapping.node_size > 1` 的单层 SFC 仍采用原生集体路径，保留节点与节点内的排序。
 
 所有 rank 先获知错误长度，失败时接收错误文本，成功时接收每块一个整数的归属表。在本次构建中，262144 块的 Surfel 层主广播载荷从 2 MiB 的 FP64 代价降至 1 MiB 的归属表，不含固定控制消息及 AMReX 的 rank 排序。其他加权层原先在每个 rank 计算代价，改后增加归属表广播以节省重复计算与内存。自动分区不变。此改动只运行于初始化，不改变单步、Halo 或文件格式。
 

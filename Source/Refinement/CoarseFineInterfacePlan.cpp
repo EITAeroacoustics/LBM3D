@@ -1,4 +1,4 @@
-#include "CoarseFineBoundary.H"
+#include "CoarseFineInterface.H"
 #include "CoarseFineStateAccess.H"
 
 #include <Distribution.H>
@@ -79,8 +79,8 @@ void FillGradientMask(iMultiFab& mask, BoxArray const& shell,
 
 } // namespace
 
-void CoarseFineBoundary::ValidateGeometry(Geometry const& parent,
-                                          Geometry const& fine) {
+void CoarseFineInterface::ValidateGeometry(Geometry const& parent,
+                                           Geometry const& fine) {
   Box expected_fine_domain = parent.Domain();
   expected_fine_domain.refine(2);
   bool same_physical_domain = true;
@@ -97,9 +97,9 @@ void CoarseFineBoundary::ValidateGeometry(Geometry const& parent,
       "periodicity.");
 }
 
-void CoarseFineBoundary::ValidateLayout(BoxArray const& parent_boxes,
-                                        BoxArray const& fine_boxes,
-                                        BoxArray const& coarse_covered) {
+void CoarseFineInterface::ValidateLayout(BoxArray const& parent_boxes,
+                                         BoxArray const& fine_boxes,
+                                         BoxArray const& coarse_covered) {
   Long const fine_cells = fine_boxes.numPts();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       fine_cells % 8 == 0 && coarse_covered.numPts() == fine_cells / 8,
@@ -118,8 +118,8 @@ void CoarseFineBoundary::ValidateLayout(BoxArray const& parent_boxes,
                                    "cells on every coarse-fine side.");
 }
 
-CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
-                                       BoxArray const& coarse_covered)
+CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
+                                         BoxArray const& coarse_covered)
     : m_coarse(coarse), m_fine(fine) {
   auto const& parent_boxes = Access::State(coarse).boxArray();
   auto const& fine_boxes = Access::State(fine).boxArray();
@@ -127,7 +127,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
       Access::IsInitialized(coarse) && Access::IsInitialized(fine) &&
           fine.TimeStep() * 2.0 == coarse.TimeStep() &&
           !Access::HasBodyForce(coarse) && !Access::HasBodyForce(fine),
-      "CoarseFineBoundary requires initialized, unforced, aligned 2:1 AA "
+      "CoarseFineInterface requires initialized, unforced, aligned 2:1 AA "
       "levels with complete eight-cell fine children.");
   ValidateGeometry(coarse.DomainGeometry(), fine.DomainGeometry());
   ValidateLayout(parent_boxes, fine_boxes, coarse_covered);
@@ -201,7 +201,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
   m_fine_valid_mask.define(fine_shell, shell_mapping, 1, 2);
   FillCoverageMask(m_fine_valid_mask, fine_boxes);
 
-  m_exchange = std::make_unique<detail::FineInterfaceExchange>(
+  m_exchange = std::make_unique<detail::CoarseFineExchange>(
       Access::State(fine), m_fine_transfer_stage, Access::State(coarse),
       m_coarse_shell);
 #if LBM_ENABLE_TEST_HOOKS
@@ -211,7 +211,7 @@ CoarseFineBoundary::CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
 #endif
 }
 
-std::size_t CoarseFineBoundary::FieldBytes() const {
+std::size_t CoarseFineInterface::FieldBytes() const {
   return LocalFabBytes(m_coarse_shell) +
          LocalFabBytes(m_fine_first_step_snapshot) +
          LocalFabBytes(m_fine_transfer_stage) +

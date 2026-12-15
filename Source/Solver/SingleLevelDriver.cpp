@@ -1,4 +1,4 @@
-#include "Driver.H"
+#include "SingleLevelDriver.H"
 #include "RunControl.H"
 
 #include <AMReX.H>
@@ -16,26 +16,29 @@ GridLayout RequireCompleteDomain(GridLayout layout, Box const& domain) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !boxes.empty() && boxes.isDisjoint() && boxes.minimalBox() == domain &&
           boxes.numPts() == domain.numPts(),
-      "Single-level Driver requires grid boxes covering the complete "
+      "SingleLevelDriver requires grid boxes covering the complete "
       "geometry domain; use FixedHierarchyDriver for partial refined levels.");
   return layout;
 }
 
 } // namespace
 
-Driver::Driver(SolverParameters parameters, CaseDefinition case_definition,
-               Geometry const& geometry, GridLayout grid_layout)
+SingleLevelDriver::SingleLevelDriver(SolverParameters parameters,
+                                     CaseDefinition case_definition,
+                                     Geometry const& geometry,
+                                     GridLayout grid_layout)
     : m_solver(parameters.nu, std::move(case_definition), geometry,
                RequireCompleteDomain(std::move(grid_layout), geometry.Domain()),
                parameters.smagorinsky_cs.value_or(0.0),
                parameters.spalding_layer),
       m_control(std::make_unique<detail::RunControl>(parameters)) {}
 
-Driver::~Driver() = default;
+SingleLevelDriver::~SingleLevelDriver() = default;
 
-char const* Driver::Run(std::function<void(LBM3D const&)> const& after_step,
-                        PopulationStepCorrection* correction,
-                        std::function<void(LBM3D const&)> const& after_init) {
+char const*
+SingleLevelDriver::Run(std::function<void(LBM3D const&)> const& after_step,
+                       PopulationStepCorrection* correction,
+                       std::function<void(LBM3D const&)> const& after_init) {
   m_solver.InitData();
   if (after_init) {
     after_init(m_solver);

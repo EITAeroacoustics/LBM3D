@@ -4,6 +4,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
+// Exercise the original public header and name with the installed library.
 #include <Driver.H>
 #include <D3Q19.H>
 #include <Distribution.H>
@@ -12,7 +13,10 @@
 
 #include <cstddef>
 #include <memory>
+#include <type_traits>
 #include <utility>
+
+static_assert(std::is_same_v<lbm3d::Driver, lbm3d::SingleLevelDriver>);
 
 namespace {
 

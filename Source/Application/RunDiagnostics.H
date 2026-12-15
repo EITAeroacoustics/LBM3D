@@ -67,7 +67,7 @@ struct DiagnosticsConfig {
 
 // Prepared once with the same rank-local mask for preflight and execution.
 // Surface sampling borrows the mask. Keep this object at a stable address.
-struct DiagnosticInputs {
+struct PreparedDiagnostics {
   OutputMask mask;
   std::vector<sample_point_detail::DistributedPoints> probes;
   std::vector<std::unique_ptr<StepObserver>> observers;
@@ -75,10 +75,11 @@ struct DiagnosticInputs {
                std::vector<sample_point_detail::PointLevel> const& levels);
 };
 
-// Application diagnostics; numerical stepping and stop rules stay in Driver.
+// Application diagnostics; numerical stepping and stop rules stay in the solver
+// drivers.
 class RunDiagnostics {
 public:
-  RunDiagnostics(DiagnosticsConfig const& config, DiagnosticInputs& inputs,
+  RunDiagnostics(DiagnosticsConfig const& config, PreparedDiagnostics& prepared,
                  bool protect_files = false);
   ~RunDiagnostics();
 

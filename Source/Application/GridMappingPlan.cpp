@@ -1,4 +1,4 @@
-#include "CaseMapping.H"
+#include "GridMappingPlan.H"
 #include <CasePackage.H>
 #include <EbPackage.H>
 #include <LBM3D.H>
@@ -117,7 +117,7 @@ using amrex::DistributionMapping;
 // per-box costs and AMReX partitioner's temporary storage.
 amrex::Vector<int> AssignBoxes(std::string const& directory,
                                LoadedCasePackage const& package, int level,
-                               MappingOptions const& options,
+                               PartitionOptions const& options,
                                DistributionMapping const& rank_order) {
   auto const& boxes = LevelBoxes(package, level);
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -161,7 +161,7 @@ amrex::Vector<int> AssignBoxes(std::string const& directory,
 
 DistributionMapping WeightedMapping(std::string const& directory,
                                     LoadedCasePackage const& package, int level,
-                                    MappingOptions const& options) {
+                                    PartitionOptions const& options) {
   namespace mpi = amrex::ParallelDescriptor;
   auto const& boxes = LevelBoxes(package, level);
   if (boxes.size() >= std::numeric_limits<int>::max())
@@ -198,7 +198,7 @@ DistributionMapping WeightedMapping(std::string const& directory,
 }
 } // namespace
 
-MappingOptions ReadMappingOptions() {
+PartitionOptions ReadPartitionOptions() {
   // The weighted partitioner assigns one bucket per MPI rank.
   int node_size = 0;
   amrex::ParmParse("DistributionMapping").query("node_size", node_size);
@@ -207,7 +207,7 @@ MappingOptions ReadMappingOptions() {
         "Node grouping is unsupported. Remove DistributionMapping.node_size "
         "or set DistributionMapping.node_size=0.");
 
-  MappingOptions options;
+  PartitionOptions options;
   amrex::ParmParse("package").query("mapping_detail", options.report_details);
   amrex::ParmParse pp("lbm3d");
   if (pp.query("population_budget_mib", options.population_budget_mib) &&
@@ -235,8 +235,8 @@ MappingOptions ReadMappingOptions() {
 }
 
 amrex::DistributionMapping
-CaseMapper::SelectLevel(std::string const& directory,
-                        LoadedCasePackage const& package, int level) {
+GridMappingPlan::SelectLevel(std::string const& directory,
+                             LoadedCasePackage const& package, int level) {
   auto const& options = m_options;
   BL_PROFILE("LBM.SelectLevelMapping");
   auto const& boxes = LevelBoxes(package, level);
@@ -342,7 +342,7 @@ CaseMapper::SelectLevel(std::string const& directory,
   return mapping;
 }
 
-std::string CaseMapper::StorageSummary(bool restarting) const {
+std::string GridMappingPlan::StorageSummary(bool restarting) const {
   if (m_rank_bytes.empty())
     return {};
   auto const peak = std::max_element(m_rank_bytes.begin(), m_rank_bytes.end());

@@ -1,5 +1,5 @@
 #include <CaseData.H>
-#include <CoarseFineBoundary.H>
+#include <CoarseFineInterface.H>
 #include <PhysicalPopulations.H>
 #include <CompositeMetrics.H>
 #include <D3Q19.H>
@@ -114,7 +114,7 @@ Observation RunScenario(bool marked) {
   amrex::Real const initial =
       lbm3d::ComputeCompositeMoments(levels, coverage).mass;
 
-  lbm3d::CoarseFineBoundary interface(coarse, fine, coarse_covered);
+  lbm3d::CoarseFineInterface interface(coarse, fine, coarse_covered);
   interface.BeginCoarseStep();
   coarse.AdvanceOneStep();
   interface.SaveCoarseNew();

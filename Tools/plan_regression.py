@@ -50,6 +50,7 @@ FAMILIES = {
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
 EXTRA = {
+    "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
     "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
     "T16": "强弱扩展，128 效率仅参考，256 和 512 用于验收",
     "T76": "D96 实际分区、负载和通信",
@@ -119,7 +120,7 @@ SOURCE = {
         "ScientificFile ScientificOutput NativePlane OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80",
         "Checkpoint": RESTART + " user@restart wallrestart T84 verify@sphere",
-        "CaseMapping": "15 27 33 34 74 T76 81 T16",
+        "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"{REFLECTION} 67 78 82@restart wallrestart",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
@@ -131,7 +132,7 @@ SOURCE = {
     },
     "Solver": {
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control",
-        "Driver": "08 10 17@state 22 75@single 82@control",
+        "SingleLevelDriver": "08 10 17@state 22 75@single 82@control",
         "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76",
         "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "17@state 27 structure 31 34 78 82@probes",
         "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34",
@@ -156,12 +157,12 @@ SOURCE = {
         "EquilibriumSponge SpongeForceMask": SPONGE,
         "Smagorinsky": "08 14 smaginput smagsamples channel wall71 wallrestart",
         "ChannelWall Spalding": "13 14 spalding channel wall71 wallrestart",
-        "PopulationStepCorrection": f"08 10 31 {REFLECTION}",
+        "PopulationStepCorrection": f"08 10 31 correction {REFLECTION}",
         "PopulationReserve": "08 81",
         "MpiProfile": "74 T76",
     },
     "Refinement": {
-        "CoarseFineBoundary CoarseFineBoundaryPlan CoarseFineStateAccess VolumetricTransfer FineInterfaceExchange": f"{REFINEMENT} diag shear density 34 74 T76",
+        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineStateAccess VolumetricTransfer CoarseFineExchange": f"{REFINEMENT} diag shear density 34 74 T76",
     },
     "IBM": {
         "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
@@ -199,8 +200,10 @@ SOURCE = {
 }
 
 
-# Explicit aliases for scripts with several modes or a shared fixture.
+# Explicit paths for the compatibility header, scripts and shared fixtures.
 SCRIPTS = {
+    "Source/Solver/Driver.H": "consumer",
+    "Tests/Core/inputs_contract_16": "10 17 75@single correction",
     "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71",
     "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits",
     "Benchmarks/Refinement/T29_four_level_resolution.py": "29 bits",
@@ -247,6 +250,7 @@ SCRIPTS = {
     "Tests/Core/read_series_paraview.py": "80",
     "Tests/Core/halo_exchange_contract.cpp": "18",
     "Tests/Core/lifecycle_contract.cpp": "10",
+    "Tests/Core/step_correction_contract.cpp": "correction",
     "Tests/Core/final_state_contract.cpp": "17",
     "Tests/Core/wall_boundary_contract.cpp": "13",
     "Tests/Core/symmetry_mirror_contract.cpp": "21",
@@ -342,8 +346,27 @@ def example_jobs(template: str, name: str) -> str | None:
     return jobs
 
 
+# A diff or a previous manifest lists both sides of a move. Resolve removed
+# paths only, so later unrelated files cannot borrow an obsolete rule.
+REPLACED_SOURCES = {
+    "Source/Solver/Driver.cpp": "Source/Solver/SingleLevelDriver.cpp",
+    **{
+        f"Source/{old}.{suffix}": f"Source/{new}.{suffix}"
+        for old, new in (
+            ("Application/CaseMapping", "Application/GridMappingPlan"),
+            ("Refinement/CoarseFineBoundary", "Refinement/CoarseFineInterface"),
+            ("Refinement/FineInterfaceExchange", "Refinement/CoarseFineExchange"),
+        )
+        for suffix in ("H", "cpp")
+    },
+    "Source/Refinement/CoarseFineBoundaryPlan.cpp": "Source/Refinement/CoarseFineInterfacePlan.cpp",
+}
+
+
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
+    if path in REPLACED_SOURCES and not (ROOT / path).exists():
+        path = REPLACED_SOURCES[path]
     file = PurePosixPath(path)
     if (
         path in LOCAL
@@ -408,6 +431,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "T76",
             "T77",
             "T84",
+            "correction",
             "install",
             "verify",
             "verify-state",

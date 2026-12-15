@@ -4,7 +4,7 @@
 
 ## 设计
 
-[应用层](../../../Source/Application/CaseMapping.cpp)在启动时读取分区模式、权重及日志开关。多层配置检查与正式运行使用相同的分区函数。自动分区不读取 `EbWork`。加权分区仅在 Surfel 层由 I/O rank 计算网格代价，通过 [CaseIO](../../../Source/CaseIO/EbPackage.cpp) 逐行读取并应用几何工作量。I/O rank 先广播错误长度，成功时再广播每块一个 FP64 代价，失败时改发错误文本。AMReX 加权分区可能包含集体操作，所有 rank 仍然参加。
+[应用层](../../../Source/Application/GridMappingPlan.cpp)在启动时读取分区模式、权重及日志开关。多层配置检查与正式运行使用相同的分区函数。自动分区不读取 `EbWork`。加权分区仅在 Surfel 层由 I/O rank 计算网格代价，通过 [CaseIO](../../../Source/CaseIO/EbPackage.cpp) 逐行读取并应用几何工作量。I/O rank 先广播错误长度，成功时再广播每块一个 FP64 代价，失败时改发错误文本。AMReX 加权分区可能包含集体操作，所有 rank 仍然参加。
 
 默认不创建详细日志索引。开启时，I/O rank 为每块暂存一个整数，并使用 AMReX 按 rank 缓冲一行，保留原有字段、空列表和升序块号。开发中曾尝试逐个块号直接写输出流，合成测试观察到 I/O rank 明显变慢，已放弃该版本。
 

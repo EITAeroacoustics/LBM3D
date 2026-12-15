@@ -1,4 +1,4 @@
-#include "FineInterfaceExchange.H"
+#include "CoarseFineExchange.H"
 #include <LBM3D.H>
 #include <MpiProfile.H>
 #include <AMReX_GpuLaunch.H>
@@ -12,8 +12,8 @@ using namespace amrex;
 
 namespace lbm3d::detail {
 namespace {
-constexpr int tile_size = FineInterfaceExchange::tile_size;
-using Tile = FineInterfaceExchange::Tile;
+constexpr int tile_size = CoarseFineExchange::tile_size;
+using Tile = CoarseFineExchange::Tile;
 using Groups = std::map<int, std::vector<Tile>>;
 
 struct Builder {
@@ -118,9 +118,10 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
 }
 } // namespace
 
-FineInterfaceExchange::FineInterfaceExchange(
-    DistributionFab const& level, DistributionFab const& shell,
-    DistributionFab const& parent, DistributionFab const& coarse_shell) {
+CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
+                                       DistributionFab const& shell,
+                                       DistributionFab const& parent,
+                                       DistributionFab const& coarse_shell) {
   auto const& valid = level.boxArray();
   auto const& exterior = shell.boxArray();
   // Every local endpoint has its valid origin at most two cells away.
@@ -249,8 +250,8 @@ FineInterfaceExchange::FineInterfaceExchange(
   m_host_receive.resize(m_receive.size());
 }
 
-void FineInterfaceExchange::Transfer(FineTransfer phase, DistributionFab& level,
-                                     DistributionFab& shell) {
+void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
+                                  DistributionFab& shell) {
   auto const& plan = phase == FineTransfer::CoarseSnapshot       ? m_coarse
                      : phase == FineTransfer::ShiftedRestriction ? m_shifted
                      : phase == FineTransfer::Snapshot           ? m_snapshot

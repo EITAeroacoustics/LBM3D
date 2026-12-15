@@ -13,6 +13,32 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_driver_and_interface_migration(self):
+        for old, current in regression.REPLACED_SOURCES.items():
+            with self.subTest(path=old):
+                self.assertTrue((regression.ROOT / current).is_file())
+                self.assertEqual(regression.affected(old), regression.affected(current))
+                self.assertFalse(regression.plan([old, current])["unmapped"])
+        single = regression.plan(["Source/Solver/SingleLevelDriver.H"])
+        self.assertTrue({"consumer", "10", "75"} <= single["jobs"].keys())
+        self.assertEqual(single["arguments"]["75"], ["--only", "single"])
+        legacy = regression.plan(["Source/Solver/Driver.H"])
+        self.assertEqual(set(legacy["jobs"]), {"consumer"})
+        for name in ("CoarseFineInterface", "CoarseFineExchange"):
+            selected = regression.plan([f"Source/Refinement/{name}.cpp"])
+            self.assertTrue({"diag", "shear", "27", "31"} <= selected["jobs"].keys())
+
+    def test_correction_contract_and_mesh(self):
+        mesh = regression.plan(["Tests/Core/inputs_contract_16"])
+        self.assertEqual(set(mesh["jobs"]), {"10", "17", "75"})
+        self.assertEqual(mesh["arguments"]["75"], ["--only", "single"])
+        self.assertIn("correction", mesh["additional"])
+        for path in (
+            "Tests/Core/step_correction_contract.cpp",
+            "Source/LBM3D/PopulationStepCorrection.H",
+        ):
+            self.assertIn("correction", regression.plan([path])["additional"])
+
     def test_wmles_paths_keep_shared_coverage(self):
         rules = regression.wmles_regression
         paths = [*rules.SCRIPTS, *rules.EXTRA, *rules.REPORTS]
@@ -188,7 +214,9 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn("installed", only_model["jobs"])
         self.assertNotIn("installed", only_model["arguments"])
         self.assertNotIn("install", only_model["additional"])
-        single = regression.plan(["Source/Solver/Driver.cpp"], core_only=True)
+        single = regression.plan(
+            ["Source/Solver/SingleLevelDriver.cpp"], core_only=True
+        )
         self.assertEqual(single["arguments"]["75"], ["--only", "single", "--core-only"])
         self.assertIn("channel", regression.plan([], full=True)["jobs"])
 
@@ -217,7 +245,7 @@ class SelectionTest(unittest.TestCase):
             result = regression.plan(public + public, core_only=core)
             self.assertEqual(result["jobs"]["consumer"], public)
             self.assertFalse(result["unmapped"])
-        for path in ("Source/Input/UserInput.H", "Source/Solver/Driver.cpp"):
+        for path in ("Source/Input/UserInput.H", "Source/Solver/SingleLevelDriver.cpp"):
             self.assertNotIn("consumer", regression.plan([path])["jobs"])
 
     def test_new_export_still_needs_feature_specific_coverage(self):
@@ -363,7 +391,7 @@ class SelectionTest(unittest.TestCase):
     def test_coarse_fine_prerequisites_and_thin_domain(self):
         result = regression.plan(
             [
-                "Source/Refinement/CoarseFineBoundary.cpp",
+                "Source/Refinement/CoarseFineInterface.cpp",
                 "Source/Solver/CompositeMetrics.cpp",
             ]
         )
@@ -391,7 +419,7 @@ class SelectionTest(unittest.TestCase):
                 str(regression.ROOT / "Tools/plan_regression.py"),
                 "--paths",
                 unknown,
-                "Source/Solver/Driver.cpp",
+                "Source/Solver/SingleLevelDriver.cpp",
                 "--json",
             ],
             capture_output=True,

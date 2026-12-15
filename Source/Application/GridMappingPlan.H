@@ -1,5 +1,5 @@
-#ifndef LBM3D_APPLICATION_CASE_MAPPING_H_
-#define LBM3D_APPLICATION_CASE_MAPPING_H_
+#ifndef LBM3D_APPLICATION_GRID_MAPPING_PLAN_H_
+#define LBM3D_APPLICATION_GRID_MAPPING_PLAN_H_
 
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Vector.H>
@@ -10,7 +10,7 @@ namespace lbm3d {
 
 struct LoadedCasePackage;
 
-struct MappingOptions {
+struct PartitionOptions {
   std::string mode = "automatic";
   amrex::Vector<double> weights{1., 1., 1., 1.};
   int population_budget_mib = 0;
@@ -20,12 +20,14 @@ struct MappingOptions {
 };
 
 // Parse once for all levels, including configuration-only runs.
-MappingOptions ReadMappingOptions();
+PartitionOptions ReadPartitionOptions();
 
-// One pass over a package, in level order. All AA levels coexist on device.
-class CaseMapper {
+// Request one AMReX partition per level in package order. Accumulate
+// storage estimates across the AA fields that coexist on each rank.
+class GridMappingPlan {
 public:
-  explicit CaseMapper(MappingOptions const& options) : m_options(options) {}
+  explicit GridMappingPlan(PartitionOptions const& options)
+      : m_options(options) {}
 
   amrex::DistributionMapping SelectLevel(std::string const& directory,
                                          LoadedCasePackage const& package,
@@ -34,7 +36,7 @@ public:
   std::string StorageSummary(bool restarting) const;
 
 private:
-  MappingOptions m_options;
+  PartitionOptions m_options;
   amrex::Vector<amrex::Long> m_rank_bytes;
   // Only present on the I/O rank with resource logging enabled.
   amrex::Vector<long double> m_rank_updates;

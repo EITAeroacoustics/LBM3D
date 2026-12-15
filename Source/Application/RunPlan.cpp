@@ -1,5 +1,5 @@
 #include "RunPlan.H"
-#include "CaseMapping.H"
+#include "GridMappingPlan.H"
 #include "Checkpoint.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
@@ -10,7 +10,7 @@
 #endif
 
 #include <CasePackage.H>
-#include <Driver.H>
+#include <SingleLevelDriver.H>
 #include <FixedHierarchyDriver.H>
 #include <InputSession.H>
 #include <ResourceLog.H>
@@ -112,9 +112,9 @@ void ReportRefined(std::string const& directory,
 }
 
 // Parse each group once, before choosing the layout or allocating AA fields.
-struct SolverConfig {
+struct RunConfig {
   SolverInput physics;
-  MappingOptions mapping;
+  PartitionOptions partition;
   input::ResourceLog resources;
   DiagnosticsConfig diagnostics;
   CheckpointConfig checkpoint;
@@ -123,11 +123,11 @@ struct SolverConfig {
   bool check_only;
 };
 
-SolverConfig ReadSolverConfig(LoadedCasePackage const& package,
-                              input::InputSession const& session) {
-  SolverConfig config{
+RunConfig ReadRunConfig(LoadedCasePackage const& package,
+                        input::InputSession const& session) {
+  RunConfig config{
       ReadSolverInput(),
-      ReadMappingOptions(),
+      ReadPartitionOptions(),
       {},
       DiagnosticsConfig(LevelGeometry(package, LevelCount(package) - 1),
                         session.Enabled() ? &session.Outputs() : nullptr),
@@ -165,7 +165,7 @@ struct RunPlan {
   std::string summary;
 
   RunPlan(std::string const& directory, LoadedCasePackage const& package,
-          SolverConfig const& config)
+          RunConfig const& config)
       : checkpoint(directory, package, config.physics, config.checkpoint,
                    config.diagnostics) {
     auto const& diagnostics = config.diagnostics;
@@ -193,25 +193,25 @@ struct RunPlan {
               std::to_string(DiagnosticsConfig::timing_end_step) + ".");
     }
 
-    auto mapping = config.mapping;
-    if (config.user_mode && mapping.report_details) {
+    auto partition = config.partition;
+    if (config.user_mode && partition.report_details) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           count == 1 && !std::getenv("LBM_FIELD_FIFO"),
           "T16 requires one level and no LBM_FIELD_FIFO.");
       if (config.check_only)
-        mapping.report_details = false;
+        partition.report_details = false;
     }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !resources.Enabled() || !diagnostics.timing,
         "Disable log.resource_usage for pure-step timing.");
-    mapping.estimate_storage =
+    partition.estimate_storage =
         (config.user_mode && !diagnostics.timing) || resources.Enabled();
-    mapping.report_resources = resources.Enabled();
-    CaseMapper mapper(mapping);
+    partition.report_resources = resources.Enabled();
+    GridMappingPlan mapping_plan(partition);
     for (int level = 0; level < count; ++level) {
       geometries.push_back(LevelGeometry(package, level));
       layouts.push_back({LevelBoxes(package, level),
-                         mapper.SelectLevel(directory, package, level)});
+                         mapping_plan.SelectLevel(directory, package, level)});
       if (diagnostics.HasProbes())
         grid.push_back(
             {geometries.back(), layouts.back().boxes, layouts.back().mapping});
@@ -235,8 +235,8 @@ struct RunPlan {
     }
     if (config.user_mode && !diagnostics.timing) {
       summary =
-          mapper.StorageSummary(checkpoint.Restarting()) + "\n" +
-          ("# plan mapping=" + mapping.mode +
+          mapping_plan.StorageSummary(checkpoint.Restarting()) + "\n" +
+          ("# plan mapping=" + partition.mode +
            (count > 1 ? std::string(" ") + LBM3D::Model::refinement : "") +
            checkpoint.Summary());
     }
@@ -245,7 +245,7 @@ struct RunPlan {
 
 struct RunSession {
   // Observers referencing levels must be destroyed before the drivers.
-  std::optional<Driver> single;
+  std::optional<SingleLevelDriver> single;
   std::optional<FixedHierarchyDriver> hierarchy;
   input::ResourceLog resources;
   RunDiagnostics diagnostics;
@@ -254,11 +254,11 @@ struct RunSession {
   std::unique_ptr<SurfelRunAdapter> surface;
   std::vector<LBM3D const*> levels;
 
-  RunSession(SolverConfig const& config, CheckpointPlan const& restart,
-             DiagnosticInputs& inputs,
+  RunSession(RunConfig const& config, CheckpointPlan const& restart,
+             PreparedDiagnostics& prepared,
              std::unique_ptr<SurfelRunAdapter> adapter)
       : resources(config.resources),
-        diagnostics(config.diagnostics, inputs, config.user_mode),
+        diagnostics(config.diagnostics, prepared, config.user_mode),
         checkpoint(restart), writer(restart), surface(std::move(adapter)) {}
 
   // Read only rank-local descriptors. These payloads are part of the arena
@@ -409,22 +409,22 @@ struct RunSession {
 
 void RunPackage(std::string const& directory, LoadedCasePackage const& package,
                 input::InputSession const& session) {
-  auto const config = ReadSolverConfig(package, session);
+  auto const config = ReadRunConfig(package, session);
   ValidateRun(package, config.physics);
   RunPlan plan(directory, package, config);
   // Prepare the same geometry and probe ownership before allocating AA fields.
   // The mask outlives both the observer and the optional Surfel adapter.
-  DiagnosticInputs inputs;
+  PreparedDiagnostics prepared;
   std::unique_ptr<SurfelRunAdapter> surface;
   if (package.has_surfels) {
     auto const start = config.resources.Start();
     surface = std::make_unique<SurfelRunAdapter>(
         directory, package, plan.layouts, plan.geometries,
-        config.diagnostics.needs_mask ? &inputs.mask : nullptr, plan.options);
+        config.diagnostics.needs_mask ? &prepared.mask : nullptr, plan.options);
     if (!config.check_only)
       config.resources.Report("surface_read", start);
   }
-  inputs.Prepare(config.diagnostics, plan.grid);
+  prepared.Prepare(config.diagnostics, plan.grid);
 #if LBM_ENABLE_TEST_HOOKS
   // The external consumer shares the real preflight and execution path.
   // It reads one valid fluid cell, outside EB2 and pure-step timing runs.
@@ -440,7 +440,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
     if (!LevelBoxes(package, coord[0]).contains(cell))
       throw std::runtime_error(
           "test.observer_cell is outside the requested level.");
-    inputs.observers.push_back(
+    prepared.observers.push_back(
         std::make_unique<test::VelocityObserver>(coord[0], cell));
   }
 #endif
@@ -450,7 +450,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
     session.Report("# CONFIG_OK solve");
     return;
   }
-  RunSession run(config, plan.checkpoint, inputs, std::move(surface));
+  RunSession run(config, plan.checkpoint, prepared, std::move(surface));
   session.Finish(
       run.Execute(plan, directory, package, config.physics.parameters));
 }

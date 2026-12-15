@@ -119,7 +119,7 @@ endif ()
 setup_target_for_cuda_compilation(lbm3d_caseio)
 
 add_library(lbm3d_solver STATIC
-    Source/Solver/Driver.cpp
+    Source/Solver/SingleLevelDriver.cpp
     Source/Solver/RunControl.cpp
     Source/Solver/PhysicalStateDiagnostics.cpp
     Source/LBM3D/LBM3D.cpp
@@ -153,9 +153,9 @@ setup_target_for_cuda_compilation(lbm3d_solver)
 add_library(lbm3d_hierarchy STATIC
     Source/Solver/FixedHierarchyDriver.cpp
     Source/Solver/CompositeMetrics.cpp
-    Source/Refinement/FineInterfaceExchange.cpp
-    Source/Refinement/CoarseFineBoundaryPlan.cpp
-    Source/Refinement/CoarseFineBoundary.cpp)
+    Source/Refinement/CoarseFineExchange.cpp
+    Source/Refinement/CoarseFineInterfacePlan.cpp
+    Source/Refinement/CoarseFineInterface.cpp)
 add_library(LBM3D::hierarchy ALIAS lbm3d_hierarchy)
 set_target_properties(lbm3d_hierarchy PROPERTIES EXPORT_NAME hierarchy)
 target_link_libraries(lbm3d_hierarchy PUBLIC lbm3d_solver)
@@ -185,7 +185,7 @@ setup_target_for_cuda_compilation(lbm3d_ibm)
 
 add_executable(lbm3d
     Source/Application/run.cpp
-    Source/Application/CaseMapping.cpp
+    Source/Application/GridMappingPlan.cpp
     Source/Application/Checkpoint.cpp
     Source/Application/RunPlan.cpp
     Source/Application/PackageInitialState.cpp
@@ -233,6 +233,7 @@ endif()
 install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
+    Source/Solver/SingleLevelDriver.H
     Source/Solver/Driver.H
     Source/Solver/FixedHierarchyDriver.H
     Source/Solver/CompositeMetrics.H

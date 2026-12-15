@@ -6,7 +6,7 @@
 
 ## 分区与通信
 
-- [应用层](../../../Source/Application/CaseMapping.cpp)在读包前解析分区选项，默认 `automatic`，仅允许 `DistributionMapping.node_size` 省略或为零。自动分区无需几何工作量文件。预检与正式入口共用分区函数，求解器按本次 MPI 作业分配每层的块。案例包不固化前处理进程归属。
+- [应用层](../../../Source/Application/GridMappingPlan.cpp)在读包前解析分区选项，默认 `automatic`，仅允许 `DistributionMapping.node_size` 省略或为零。自动分区无需几何工作量文件。预检与正式入口共用分区函数，求解器按本次 MPI 作业分配每层的块。案例包不固化前处理进程归属。
 - 加权模式由 I/O rank 建立代价表。细层 [EbWork](../../../Source/CaseIO/EbPackage.cpp) 逐条读取，按源格及目标到达计数加权。先广播错误长度，失败时传播错误信息，成功时传每块一个整数归属。单层加权 SFC 和背包按既有 FAB 内存排列 rank，多层加权 SFC 保持各层分段顺序。初始化结束后沿用既有 AA、Halo Begin/Finish 和层间交换。
 - [前处理写入](../../../Source/CaseIO/EbPackageWriter.cpp)仍在每个 rank 累计每块两个 Long，再归约到 I/O rank。AMReX 26.11 的 ReduceLongSum 接收 int 长度。若单层块数超过 1,073,741,823，计数将超出当前接口范围。该限制与总格点数不同。进入超大块表验证前，需分段或按所有权稀疏聚合，同时验证索引宽度与内存预算。求解器仍持有全局 BoxArray 和归属表，I/O rank 仍承担加权划分的峰值内存。
 

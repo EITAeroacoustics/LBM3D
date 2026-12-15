@@ -30,6 +30,8 @@
 
 ## 已完成与当前门槛
 
+2026-12-15 以集成提交 `f2a71dd` 为基线，统一[架构职责与命名](Source/CoreExtensions.md#架构职责与命名)。单层驱动改用 `SingleLevelDriver`，固定分层保留 `FixedHierarchyDriver`。层间连接和通信分别由 `CoarseFineInterface` 与 `CoarseFineExchange` 表达。配置键、V23 案例包及断点标识沿用原约定。见[命名专项回归](Tests/Reviews/architecture_naming_20261215.md)。
+
 2026-12-15 以 P8 的 `e71b2ab` 为基础，合入 WMLES 工作树和滑移界面研究。案例包仍为 V23，核心回归使用静态几何、层流和解析壁面。模型专项结论与本次回归分开记录。见[集成记录](Tests/Reviews/merge_wmles_sliding_20261215.md)。
 
 2026-12-15 核心架构 P8 以 `96cd170` 为基线。按[扩展约定](Source/CoreExtensions.md#扩展前先确定改动边界)优先复用已验收模块，明确新功能的接入位置与原有路径的回归责任。处理迁移断点层的工作目录问题，完善 T08 摘要、随包验证与关联选测。见[P8 专项记录](Tests/Reviews/core_p8_20261215.md)。
@@ -75,7 +77,7 @@ P1、T-01～T-03 和 P2 TGV 子阶段已验收，历史证据在 Git 提交 `758
 ### OUTPUT-PROBE-GROUPS 实现与验收契约
 
 1. **固定输入与时间契约。** 在应用层解析 `lbm3d.probe_groups` 和每组的 `input/output/fields/interval_steps`，保持声明顺序；组名用作参数前缀，不把组配置写入案例包。沿用 `x,y,z` 点表和当前“包含点的格子”采样语义。所有组的间隔一律为 `N × dt0`，其中 `dt0` 是 L0 粗时间步；无论组内探针落在哪一层，都只在完整粗步结束后采样。现有单组 `lbm3d.probe_series_interval_steps` 同步改为粗步单位；这会有意改变仅含细层探针的采样时刻，不能沿用旧结果作为新时间契约的判据。两套入口不同时启用。先写解析与时刻换算的测试，再改采样器。
-2. **抽出组计划与共享调度。** 在 `Application` 的 `ProbeSeries`/`RunDiagnostics` 周边引入组定义和统一管理器，复用现有点定位、按块归属和 `PhysicalPopulationReader`；不要复制一套按组实现，也不让 `Driver`、`LBM3D` 或前处理解析诊断选项。单层在 `Driver` 完成一步后的回调采样，分层在 `FixedHierarchyDriver` 完成两个子步及 `RestrictFineToCoarse()` 后的 L0 回调采样；探针不再需要逐层回调。每组只在 `coarse_step % interval_steps == 0` 时取值，此时各层 `level_step=coarse_step × 2^level`。所有 rank 依据相同组顺序和粗步进入 MPI 汇聚，不因本 rank 没有本组探针而跳过集体调用。
+2. **抽出组计划与共享调度。** 在 `Application` 的 `ProbeSeries`/`RunDiagnostics` 周边引入组定义和统一管理器，复用现有点定位、按块归属和 `PhysicalPopulationReader`；不要复制一套按组实现，也不让求解驱动器、`LBM3D` 或前处理解析诊断选项。单层在 `SingleLevelDriver` 完成一步后的回调采样，分层在 `FixedHierarchyDriver` 完成两个子步及 `RestrictFineToCoarse()` 后的 L0 回调采样；探针不再需要逐层回调。每组只在 `coarse_step % interval_steps == 0` 时取值，此时各层 `level_step=coarse_step × 2^level`。所有 rank 依据相同组顺序和粗步进入 MPI 汇聚，不因本 rank 没有本组探针而跳过集体调用。
 3. **实现字段投影。** 保持格点瞬时宏观量由核心只读接口重构；每组只缓存、传输和写出 `fields` 所列字段，列顺序与配置一致。字段名仅允许 `rho ux uy uz`，重复或未知字段在推进前报错。本阶段不增加压力计算或常驻宏观场。
 4. **分组汇聚与文件发布。** 每组独立使用有界 GPU/主机样本缓存和 CSV，复用现有 `.partial` 成功后发布规则；新分组 CSV 写 `coarse_step,time,point,x,y,z,level,level_step,i,j,k`，后接选中字段。旧单组 CSV 保留 `reference_step` 列名，但该值改为粗步计数。各组输出路径与所有组的点表及其他采样输出不得重合。按固定组顺序汇聚，同一事件的数据按点表顺序输出；批量汇聚须保持 MPI 计数在 `int` 范围内，不因组数增加而产生整场宏观数组或每步全局 `Allreduce`。
 5. **回归与交付。** 扩展 `T22_probe_series.py`：单组含 L0 点的既有时刻保持；单组仅含 L1 点时，`interval_steps=1` 或 `2` 分别每 1 个或 2 个 L0 粗步采样；两组在同一点表上分别输出密度和速度分量；不同点表、不同间隔；L0+L1 混合组与仅 L1 组在相同粗步末态采样；0/1/2/3/4 粗步覆盖 AA 奇偶相位，1/2/4 rank 的每组 CSV 逐字节一致。另检查 `time=coarse_step × dt0`、`level_step=coarse_step × 2^level`、列顺序、非整除停止时不补造样本、空点表、重复组名/字段、非法间隔及路径冲突。GPU 工作站构建验证版和关闭测试钩子的生产版，记录命令、输入和输出哈希；仅应用层诊断改变时无需重跑球体长程物理验收。通过后更新 `Source/README.md` 的实际用法，并把本任务状态改为已实现。
@@ -239,7 +241,7 @@ D192 二进制球面（524288 面）研究性点定位构建及两点查询，�
 
 新增 `BuildNonconvexFluidBoxData` 流式批处理原型：每 rank 只处理自己拥有的网格块，每批最多 1024 格，局部候选面片按格子索引，OpenMP 构造子格后统一进行 MPI 点定位，再写非全流体格记录。细化到格宽 0.125 的 L 形网格跨越多个批次；工作站 1／2／3／4 rank 的逐格解析体积／一阶矩、整体积 3、1／2 OpenMP 工作者逐位一致及遮盖一单位实体后剩余固体积 2 均通过。`BuildNonconvexSourceFragments` 已把完整一步邻域的第一命中源区转为 V13 片段，16 个偏移格子都通过现有合并器；`T68` 的源支撑和合并后计划位级签名在 1／2／3／4 rank 各自一致。两个模块尚未接入生产包，D192 峰值内存和耗时仍待验收。
 
-前处理负责静态几何、分布式案例包与初始宏观场；求解器核心负责 D3Q19/BGK/AA、Halo、边界和层间体积输运；IBM 模块通过问题无关的步内修正接口接入，`Driver` 只负责推进与停止。运行时 MPI 只发送所需动态值，静态几何计划按本次 rank 映射装配；不为 Surfel 增加整场第二份分布函数。当前前处理采用 MPI/OpenMP CPU，求解器采用 CUDA/MPI，均使用独立 AMReX 构建。前处理的多节点共享文件系统、逐 rank 内存和不同几何规模仍待专项验收。
+前处理负责静态几何、分布式案例包与初始宏观场；求解器核心负责 D3Q19/BGK/AA、Halo、边界和层间体积输运；IBM 模块通过问题无关的步内修正接口接入，求解驱动器只负责推进与停止。运行时 MPI 只发送所需动态值，静态几何计划按本次 rank 映射装配；不为 Surfel 增加整场第二份分布函数。当前前处理采用 MPI/OpenMP CPU，求解器采用 CUDA/MPI，均使用独立 AMReX 构建。前处理的多节点共享文件系统、逐 rank 内存和不同几何规模仍待专项验收。
 
 ## AMReX 接入
 

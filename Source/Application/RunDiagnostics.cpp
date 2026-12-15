@@ -50,9 +50,9 @@ HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
 // The checkpoint writer still owns publication of the V1 index.
 class ProbeObserver final : public StepObserver {
 public:
-  ProbeObserver(DiagnosticsConfig const& config, DiagnosticInputs& inputs,
+  ProbeObserver(DiagnosticsConfig const& config, PreparedDiagnostics& prepared,
                 bool protect_files, std::string& segments)
-      : m_groups(config.probe_groups), m_plans(std::move(inputs.probes)),
+      : m_groups(config.probe_groups), m_plans(std::move(prepared.probes)),
         m_protect_files(protect_files), m_segments(segments) {}
 
   void Initialize(Levels const& levels) override {
@@ -95,12 +95,13 @@ private:
 } // namespace
 
 RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
-                               DiagnosticInputs& inputs, bool protect_files)
-    : m_config(config), m_mask(inputs.mask),
-      m_observers(std::move(inputs.observers)) {
+                               PreparedDiagnostics& prepared,
+                               bool protect_files)
+    : m_config(config), m_mask(prepared.mask),
+      m_observers(std::move(prepared.observers)) {
   if (config.HasProbes())
     m_observers.push_back(std::make_unique<ProbeObserver>(
-        config, inputs, protect_files, m_probe_segments));
+        config, prepared, protect_files, m_probe_segments));
 #if LBM_ENABLE_TEST_HOOKS
   if (m_config.timing)
     profile::ReportDevice();
@@ -109,7 +110,7 @@ RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
 
 RunDiagnostics::~RunDiagnostics() = default;
 
-void DiagnosticInputs::Prepare(
+void PreparedDiagnostics::Prepare(
     DiagnosticsConfig const& config,
     std::vector<sample_point_detail::PointLevel> const& levels) {
   for (auto const& group : config.probe_groups)

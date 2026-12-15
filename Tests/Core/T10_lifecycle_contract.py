@@ -33,7 +33,7 @@ CASES = {
     ),
     "fill_twice": "InitialStateWriter::Fill must be called exactly once.",
     "device_macro_field": "Initial macro field must use a host-accessible Arena",
-    "partial_domain": "Single-level Driver requires grid boxes covering the complete geometry domain",
+    "partial_domain": "SingleLevelDriver requires grid boxes covering the complete geometry domain",
     "empty_core_layout": "GridLayout boxes must be nonempty, disjoint",
     "short_mapping": "GridLayout mapping must assign one MPI rank to every grid box.",
     "invalid_mapping_owner": "GridLayout mapping contains a rank outside this MPI job.",

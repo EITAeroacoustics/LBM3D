@@ -1,5 +1,5 @@
 // Read-only traces at the flat portion of the CF04 shear interface.
-#include <CoarseFineBoundary.H>
+#include <CoarseFineInterface.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
@@ -126,18 +126,18 @@ void Study(Real nu, Real speed) {
   LBM3D fine(nu, Shear(speed), child, std::move(patch));
   coarse.InitData();
   fine.InitData();
-  CoarseFineBoundary boundary(coarse, fine, footprint);
+  CoarseFineInterface interface(coarse, fine, footprint);
   // Mirror FixedHierarchyDriver::AdvanceLevel to expose the half-step.
   while (coarse.Step() < 34) {
-    boundary.BeginCoarseStep();
+    interface.BeginCoarseStep();
     coarse.AdvanceOneStep();
-    boundary.SaveCoarseNew();
+    interface.SaveCoarseNew();
     fine.AdvanceOneStep();
-    boundary.FillFineHalfStep();
+    interface.FillFineHalfStep();
     Trace(fine, 'F', 80, nu, speed);
     fine.AdvanceOneStep();
-    boundary.FillFineFullStep();
-    boundary.RestrictFineToCoarse();
+    interface.FillFineFullStep();
+    interface.RestrictFineToCoarse();
     Trace(fine, 'F', 80, nu, speed);
     Trace(coarse, 'C', 38, nu, speed);
   }

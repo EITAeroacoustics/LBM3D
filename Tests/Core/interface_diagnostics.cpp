@@ -1,5 +1,5 @@
 #include "RefinementFieldStream.H"
-#include <Driver.H>
+#include <SingleLevelDriver.H>
 #include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
 #include <TaylorGreenVortex.H>
@@ -105,8 +105,8 @@ template <class Sample> void Run(Experiment experiment, Sample const& sample) {
     definitions.push_back(Initial(experiment, layouts.back()));
   }
   if (experiment.levels == 1) {
-    Driver driver(parameters, std::move(definitions.front()),
-                  geometries.front(), layouts.front());
+    SingleLevelDriver driver(parameters, std::move(definitions.front()),
+                             geometries.front(), layouts.front());
     auto observe = [&](LBM3D const& solver) { sample(Levels{&solver}); };
     driver.Run(observe, nullptr, observe);
   } else {

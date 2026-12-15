@@ -1,6 +1,44 @@
 # 核心接口与步末观察
 
-适用于从 `015cd60` 开始的核心架构演进。用一项只读需求检验扩展边界。对每个完整粗步，读取指定有效格点的物理速度，并核对已有探针。保留配置文件交付方式、V23 算例包、断点身份和生产探针格式。
+本文梳理自 `015cd60` 开始的核心架构演进。下文以步末速度采样为例说明扩展边界，沿用配置文件、V23 案例包、断点标识和生产探针格式。
+
+## 架构职责与命名
+
+开发从 `codex/lbm3d-amrex-release` 的最新集成提交开始。以下六类职责用于决定代码放在哪里。实际编译和链接边界见[求解器说明](README.md)，同一类职责可以由多个目录协作完成。
+
+| 逻辑职责 | 实现位置 | 开发时关注的问题 |
+|---|---|---|
+| 应用与运行管理 | `Application` | 读取运行配置，形成计划，装配求解驱动、断点、诊断及物理模块适配器 |
+| 前处理 | `Preprocess` 和各案例的初态实现 | 定义物理区域与加密策略，调用 AMReX 和 EB2，生成 V23 案例包 |
+| 求解调度 | `Solver` | 管理初始化、层级步进、停止条件及进度，独立于具体案例 |
+| LBM 数值核心 | `LBM3D`、`Refinement` | 每层维护 AA 状态，执行碰撞、流移、边界及同层和层间输运 |
+| 物理模型 | `IBM`、`LBM3D` 中的模型实现及应用适配器 | 区分已独立的浸入边界模块与仍在内核中编译的湍流和壁面模型 |
+| 公共基础设施 | `Input`、`Case`、`CaseIO`、`Model` 和外部库 | 提供输入、共享类型及存储。AMReX 管理网格和分区，MPI、CUDA、Parallel HDF5 支撑并行执行 |
+
+### 从配置到求解
+
+1. `InputSession` 处理输入和生效记录。`ReadRunConfig` 汇总本次执行的 `RunConfig`。`SolverInput` 适配求解参数和模型设置，`SolverParameters` 只携带数值推进和运行控制所需的参数。
+2. `RunPlan` 供预检和正式求解共用。`GridMappingPlan` 根据 `PartitionOptions` 调用 AMReX 逐层分区，汇总资源估算。`CheckpointPlan` 确定断点读写计划。
+3. `DiagnosticsConfig` 表达输出请求。`PreparedDiagnostics` 保存掩码、探针计划和观察者。掩码由使用方借用，准备完成后须保持其地址和生命周期。
+4. `RunSession` 持有本次执行所需的驱动及运行资源。`SingleLevelDriver` 调度一个完整计算域，`FixedHierarchyDriver` 调度固定层级及子步。两者共用 `RunControl`，每层数值状态由 `lbm3d::LBM3D` 持有。
+
+### 选择名称
+
+| 后缀 | 职责 | 示例 |
+|---|---|---|
+| `Solver`、`Driver`、`Control` | 分别表示求解状态与算法、求解生命周期调度、运行控制 | `SingleLevelDriver`、`RunControl` |
+| `Config`、`Options`、`Parameters` | 完整配置、某项功能的选项、供算法或驱动使用的参数 | `RunConfig`、`PartitionOptions`、`SolverParameters` |
+| `Plan`、`Session` | 执行前形成的计划、一次运行持有的状态和资源 | `RunPlan`、`RunSession` |
+| `Boundary`、`Interface` | 物理边界、层级或区域之间的连接 | `OpenBoundary`、`CoarseFineInterface` |
+| `Exchange`、`Transfer` | 数据路由与交换、数值传递算法 | `HaloExchange`、`CoarseFineExchange`、`VolumetricTransfer` |
+| `Observer`、`Correction` | 只读采样、按明确时序修正状态 | `StepObserver`、`PopulationStepCorrection` |
+| `Adapter`、`Reader`、`Writer` | 模块适配、读取、写入 | `SurfelRunAdapter`、`PhysicalPopulationReader`、`CheckpointWriter` |
+
+名称优先说明对象和动作，避免仅用 `Manager`、`Handler`、`Helper` 或 `Utils` 概括不同职责。断点文件中的 `driver` 指 HDF5 存储驱动，解析函数为 `ParseCheckpointDriver`。用户配置键和存储标识保持原义。
+
+### 单层接口迁移
+
+新代码使用 `#include <SingleLevelDriver.H>` 和 `lbm3d::SingleLevelDriver`，仍链接 `LBM3D::solver`。原 `<Driver.H>` 提供 `lbm3d::Driver` 类型别名，旧源码可直接重新编译。C++ 类型的链接符号已变化，外部工程应使用配套的头文件和库重新构建。通过输入文件运行的用户无需修改配置或重新生成案例包。
 
 ## 扩展前先确定改动边界
 
@@ -11,6 +49,9 @@
 | 增加初态或案例 | 前处理使用 `PreprocessCase` 和 `InitialMacroWriter`，独立求解案例使用 `CaseDefinition` 和 `InitialStateWriter` | AA 编码、初始化顺序和驱动 |
 | 增加只读采样 | 实现 `StepObserver`，按需使用 `PhysicalPopulationReader` | 碰撞、Halo、层间同步和已有探针 |
 | 增加模块专属配置 | 在应用层通过 `ReadOptions` 和 `OptionReader` 注册 | 通用解析、已有键的归属及默认值 |
+| 增加运行期物理修正 | 参考 `SurfelRunAdapter` 封装模块生命周期，通过 `PopulationStepCorrection` 的 `Prepare` 和 `Apply` 接入 | 驱动器的步序、AA 写入归属及 Halo 完成时刻 |
+
+当前内置案例的参数映射和工厂选择仍位于 `UserInput.cpp` 和 `preprocess.cpp`。扩展案例时优先把专属参数、默认值和初态构造放在案例模块，应用层负责装配。新增模型涉及碰撞时，先检查 CUDA 内核的编译期选择、寄存器开销和关闭模型时的路径，再决定是否抽取共用接口。
 
 例如新增步末速度采样，可参照[独立观察者](../Tests/PackageConsumer/VelocityObserver.cpp)及 [T84](../Tests/Core/T84_step_observer.py)。采样模块自己管理缓存与输出。关闭采样时，已有推进和续算路径保持原有行为。
 
@@ -24,7 +65,7 @@
 | --- | --- | --- |
 | 两端 `LBM3D::caseio` | `CasePackage.H`、`EbPackage.H`、`SpongePackage.H`、`SurfelPackage.H` 及对应模型和记录类型 | 无 |
 | CPU `LBM3D::caseio_writer` | `PreprocessCase.H`、`InitialMacroWriter.H`、`CasePackageWriter.H` 等写入接口 | `caseio` |
-| CUDA `LBM3D::solver` | `Driver.H`、`CaseDefinition.H`、`LBM3D.H`、`GridLayout.H`、`PhysicalPopulations.H`、`StepObserver.H` | 无 |
+| CUDA `LBM3D::solver` | `SingleLevelDriver.H`、`CaseDefinition.H`、`LBM3D.H`、`GridLayout.H`、`PhysicalPopulations.H`、`StepObserver.H` | 无 |
 | CUDA `LBM3D::hierarchy` | `FixedHierarchyDriver.H`、`CompositeMetrics.H` | `solver` |
 | CUDA `LBM3D::ibm` | `ReflectedTransportCorrection.H`、`CompositeFluidVolumeCorrection.H` | `solver` |
 

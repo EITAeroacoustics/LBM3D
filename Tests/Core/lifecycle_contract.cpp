@@ -10,7 +10,7 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <Driver.H>
+#include <SingleLevelDriver.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
 #include <PopulationStepCorrection.H>
@@ -292,9 +292,9 @@ int main(int argc, char* argv[]) {
         amrex::BoxArray boxes(partial);
         layout = {boxes, amrex::DistributionMapping(boxes), false};
       }
-      lbm3d::Driver driver(lbm3d::ReadSolverParameters(),
-                           std::move(case_definition), mesh.geometry,
-                           std::move(layout));
+      lbm3d::SingleLevelDriver driver(lbm3d::ReadSolverParameters(),
+                                      std::move(case_definition), mesh.geometry,
+                                      std::move(layout));
       if (mode == "catch_invalid_initial_state") {
         bool caught_invalid_state = false;
         try {

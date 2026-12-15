@@ -39,7 +39,7 @@
 
 ### 2. 用性能剖析结果决定分区
 
-[CaseMapping.cpp](Source/Application/CaseMapping.cpp) 当前按层构造自动映射。安装版的 [makeSFC 和 makeKnapSack](https://amrex-codes.github.io/amrex/docs_html/LoadBalancing.html) 可接收逐块成本向量。先沿用 [T74](Tests/Core/T74_mpi_profile.py) 获取层、rank、通信量和等待时间。另建 AMReX_TINY_PROFILE=ON 的验证依赖，在前处理、AA、层间、反射、输出阶段加 [BL_PROFILE](https://amrex-codes.github.io/amrex/docs_html/AMReX_Profiling_Tools.html) 范围，检查最大值与平均值。异步 GPU 的主机时间需结合设备计时，避免为了计时在生产路径增加同步。
+[GridMappingPlan.cpp](Source/Application/GridMappingPlan.cpp) 当前按层构造自动映射。安装版的 [makeSFC 和 makeKnapSack](https://amrex-codes.github.io/amrex/docs_html/LoadBalancing.html) 可接收逐块成本向量。先沿用 [T74](Tests/Core/T74_mpi_profile.py) 获取层、rank、通信量和等待时间。另建 AMReX_TINY_PROFILE=ON 的验证依赖，在前处理、AA、层间、反射、输出阶段加 [BL_PROFILE](https://amrex-codes.github.io/amrex/docs_html/AMReX_Profiling_Tools.html) 范围，检查最大值与平均值。异步 GPU 的主机时间需结合设备计时，避免为了计时在生产路径增加同步。
 
 若存在可重复热点，再用有效格数、反射源与目标、层间面、缓冲工作量及实测耗时拟合权重，先试加权 SFC。每次按求解器实际 rank 重新映射；静态包可提供逐块成本，不保存 rank。保留 Halo Begin/Finish 和主机暂存。需要同时核对跨 rank 方向数、消息数、层间路由、空 rank、峰值显存和端到端步耗时。改变推进路径时另按项目规则做 SquareDuctScaling 和 D96 同布局专项验证。
 
@@ -54,7 +54,7 @@
 | 能力 | 当前可用性 | 项目适配判断 |
 | --- | --- | --- |
 | [TagBoxArray、ErrorEst、MakeNewGrids](https://amrex-codes.github.io/amrex/docs_html/AmrCore.html) | CPU 已有 | 可从切格带、尾流范围或上一轮误差分布生成固定布局候选。保留人工指定的物理包围盒作为基准，复核两父格保护、最细层支撑、海绵间距和小块数量。暂不扩展到运行时重网格。 |
-| [FillPatchTwoLevels](https://amrex-codes.github.io/amrex/docs_html/doxygen/AMReX__FillPatchUtil_8H.html)、average_down、[FluxRegister](https://amrex-codes.github.io/amrex/docs_html/doxygen/classamrex_1_1FluxRegister.html) | 两端已有常规接口 | 与 [VLES 规划](VLES技术调研与实施规划.md) 中独立 k、ε 有限体积标量较匹配。先验证常规网格的时空插值、限制和通量回补，再处理有效体积及正性。GPU 当前无 EB，V18 静态记录不会自动成为 EB factory。现有 AA 逐方向半步、整步传播继续由 CoarseFineBoundary 负责。 |
+| [FillPatchTwoLevels](https://amrex-codes.github.io/amrex/docs_html/doxygen/AMReX__FillPatchUtil_8H.html)、average_down、[FluxRegister](https://amrex-codes.github.io/amrex/docs_html/doxygen/classamrex_1_1FluxRegister.html) | 两端已有常规接口 | 与 [VLES 规划](VLES技术调研与实施规划.md) 中独立 k、ε 有限体积标量较匹配。先验证常规网格的时空插值、限制和通量回补，再处理有效体积及正性。GPU 当前无 EB，V18 静态记录不会自动成为 EB factory。现有 AA 逐方向半步、整步传播继续由 CoarseFineInterface 负责。 |
 | [NFilesIter](https://amrex-codes.github.io/amrex/docs_html/doxygen/classamrex_1_1NFilesIter.html)、VisMF 文件数控制 | 已有 | 面向大量逐盒 EB2 分片的文件聚合候选。需保留逐盒索引和校验，验证跨 rank 随机回读及失败处理。聚合可能引入串行等待，先测共享文件系统。 |
 | [VisMF](https://amrex-codes.github.io/amrex/docs_html/doxygen/classamrex_1_1VisMF.html)、VectorIO、AsyncOut | 已有部分能力 | VisMF 已写初态与缓冲；26.11 公共读写接口不直接支持本项目 fMultiFab。VectorIO 能读写 float 流，不提供完整分布式重启。遵循[既定重启约束](LBM3D实施任务.md#L169)，保留原始 AA 槽位、奇偶步、静态包身份和跨 rank 恢复。异步输出需核算附加内存，共享文件的后台 MPI 路径还受线程级别限制。 |
 | [FFT::R2C](https://amrex-codes.github.io/amrex/docs_html/FFT.html) | 需重编 | 优先用于均匀周期 TGV 的分布式空间能谱及未来 VLES 核查。球体载荷的一维时间谱无需为此增加依赖。 |

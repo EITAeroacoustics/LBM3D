@@ -108,7 +108,7 @@ int main(int argc, char* argv[]) {
     lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry,
                         std::move(layout));
     lbm3d::DiagnosticsConfig const config(mesh.geometry);
-    lbm3d::DiagnosticInputs inputs;
+    lbm3d::PreparedDiagnostics inputs;
     lbm3d::RunDiagnostics diagnostics(config, inputs);
     if (mode == "valid") {
       CheckModelInputs();
@@ -121,10 +121,10 @@ int main(int argc, char* argv[]) {
       auto second = first;
       second.metrics_interval = 7;
       second.probe_groups.front().name = "second";
-      lbm3d::DiagnosticInputs first_inputs;
+      lbm3d::PreparedDiagnostics first_inputs;
       lbm3d::RunDiagnostics first_observer(first, first_inputs);
       {
-        lbm3d::DiagnosticInputs second_inputs;
+        lbm3d::PreparedDiagnostics second_inputs;
         lbm3d::RunDiagnostics second_observer(second, second_inputs);
         AMREX_ALWAYS_ASSERT(first_observer.MetricsInterval() == 3 &&
                             second_observer.MetricsInterval() == 7);

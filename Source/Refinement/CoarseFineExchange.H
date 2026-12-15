@@ -1,5 +1,5 @@
-#ifndef LBM3D_FINE_INTERFACE_EXCHANGE_H_
-#define LBM3D_FINE_INTERFACE_EXCHANGE_H_
+#ifndef LBM3D_COARSE_FINE_EXCHANGE_H_
+#define LBM3D_COARSE_FINE_EXCHANGE_H_
 
 #include <Distribution.H>
 #include <AMReX_GpuContainers.H>
@@ -22,13 +22,12 @@ enum class FineTransfer {
   ShiftedRestriction
 };
 
-class FineInterfaceExchange {
+class CoarseFineExchange {
 public:
   // The layout and distribution mapping of all arrays must remain fixed.
-  FineInterfaceExchange(DistributionFab const& level,
-                        DistributionFab const& shell,
-                        DistributionFab const& parent,
-                        DistributionFab const& coarse_shell);
+  CoarseFineExchange(DistributionFab const& level, DistributionFab const& shell,
+                     DistributionFab const& parent,
+                     DistributionFab const& coarse_shell);
   void Transfer(FineTransfer phase, DistributionFab& level,
                 DistributionFab& shell);
 

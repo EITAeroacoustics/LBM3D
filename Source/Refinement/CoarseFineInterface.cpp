@@ -1,5 +1,5 @@
 #include <AMReX_BLProfiler.H>
-#include "CoarseFineBoundary.H"
+#include "CoarseFineInterface.H"
 #include <MpiProfile.H>
 #include "CoarseFineStateAccess.H"
 #include "VolumetricTransfer.H"
@@ -95,8 +95,8 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE Reconstruction Reconstruct(
 
 } // namespace
 
-void CoarseFineBoundary::BeginCoarseStep() {
-  BL_PROFILE("LBM.CoarseFineBoundary::BeginCoarseStep");
+void CoarseFineInterface::BeginCoarseStep() {
+  BL_PROFILE("LBM.CoarseFineInterface::BeginCoarseStep");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_fine.Step() == 2 * m_coarse.Step(),
       "Coarse and fine AA levels must start each coarse step synchronized.");
@@ -106,8 +106,8 @@ void CoarseFineBoundary::BeginCoarseStep() {
   m_full_step_saved = false;
 }
 
-void CoarseFineBoundary::SaveCoarseNew() {
-  BL_PROFILE("LBM.CoarseFineBoundary::SaveCoarseNew");
+void CoarseFineInterface::SaveCoarseNew() {
+  BL_PROFILE("LBM.CoarseFineInterface::SaveCoarseNew");
   profile::HostTimer const timer(&profile::Metrics::snapshot_s);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_coarse.Step() == m_coarse_step_before + 1,
                                    "SaveCoarseNew requires one completed "
@@ -119,7 +119,7 @@ void CoarseFineBoundary::SaveCoarseNew() {
 }
 
 namespace {
-void LaunchIncoming(detail::FineInterfaceExchange::IncomingTiles tiles,
+void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
                     bool full_step, Access::Stencil const& stencil,
                     DistributionFab& stage,
                     DistributionFab const& first_snapshot,
@@ -138,7 +138,7 @@ void LaunchIncoming(detail::FineInterfaceExchange::IncomingTiles tiles,
   auto const coarse_states = coarse_shell.const_arrays();
   auto const coarse_gradient_masks = coarse_gradient.const_arrays();
   auto const fine_valid_masks = fine_valid.const_arrays();
-  constexpr int tile_size = detail::FineInterfaceExchange::tile_size;
+  constexpr int tile_size = detail::CoarseFineExchange::tile_size;
   if (tiles.count == 0)
     return;
   ParallelFor<tile_size>(tiles.count * tile_size, [=] AMREX_GPU_DEVICE(
@@ -181,15 +181,15 @@ void LaunchIncoming(detail::FineInterfaceExchange::IncomingTiles tiles,
 }
 
 } // namespace
-void CoarseFineBoundary::InterpolateIncoming(bool full_step) {
+void CoarseFineInterface::InterpolateIncoming(bool full_step) {
   LaunchIncoming(m_exchange->Incoming(), full_step, Access::StencilData(m_fine),
                  m_fine_transfer_stage, m_fine_first_step_snapshot,
                  m_coarse_shell, m_coarse_gradient_mask, m_fine_valid_mask,
                  m_coarse_state_after_even_step);
 }
 
-void CoarseFineBoundary::FillFineHalfStep() {
-  BL_PROFILE("LBM.CoarseFineBoundary::FillFineHalfStep");
+void CoarseFineInterface::FillFineHalfStep() {
+  BL_PROFILE("LBM.CoarseFineInterface::FillFineHalfStep");
   profile::HostTimer const timer(&profile::Metrics::half_s);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_coarse_snapshot_saved && m_coarse.Step() == m_coarse_step_before + 1 &&
@@ -215,8 +215,8 @@ void CoarseFineBoundary::FillFineHalfStep() {
   m_half_step_saved = true;
 }
 
-void CoarseFineBoundary::FillFineFullStep() {
-  BL_PROFILE("LBM.CoarseFineBoundary::FillFineFullStep");
+void CoarseFineInterface::FillFineFullStep() {
+  BL_PROFILE("LBM.CoarseFineInterface::FillFineFullStep");
   profile::HostTimer const timer(&profile::Metrics::full_s);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_half_step_saved && m_fine.Step() == 2 * m_coarse.Step(),
@@ -238,8 +238,8 @@ void CoarseFineBoundary::FillFineFullStep() {
   m_full_step_saved = true;
 }
 
-void CoarseFineBoundary::RestrictFineToCoarse() {
-  BL_PROFILE("LBM.CoarseFineBoundary::RestrictFineToCoarse");
+void CoarseFineInterface::RestrictFineToCoarse() {
+  BL_PROFILE("LBM.CoarseFineInterface::RestrictFineToCoarse");
   profile::HostTimer const timer(&profile::Metrics::restrict_s);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_half_step_saved && m_full_step_saved &&

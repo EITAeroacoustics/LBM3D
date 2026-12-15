@@ -29,7 +29,7 @@ class ModuleBoundariesTest(unittest.TestCase):
         self.package = self.write("CaseIO/Package.H")
         self.writer = self.write("Preprocess/Writer.H", '#include "Package.H"')
         self.core = self.write("LBM3D/Core.H")
-        self.write("Solver/Driver.H", '#include "Core.H"')
+        self.write("Solver/SingleLevelDriver.H", '#include "Core.H"')
 
     def write(self, name: str, text: str = "") -> Path:
         path = self.root / "Source" / name
@@ -45,11 +45,11 @@ class ModuleBoundariesTest(unittest.TestCase):
         self.assertEqual(check_repository(self.root), [])
 
     def test_core_must_not_depend_on_driver(self):
-        self.write("LBM3D/Advance.cpp", '#include "../Solver/Driver.H"')
+        self.write("LBM3D/Advance.cpp", '#include "../Solver/SingleLevelDriver.H"')
         self.assertEqual(
             check_repository(self.root),
             [
-                "Source/LBM3D/Advance.cpp includes ../Solver/Driver.H "
+                "Source/LBM3D/Advance.cpp includes ../Solver/SingleLevelDriver.H "
                 "from forbidden module Solver"
             ],
         )
@@ -66,24 +66,24 @@ class ModuleBoundariesTest(unittest.TestCase):
     def test_split_directories_reject_reverse_imports(self):
         self.write("Solver/FixedHierarchyDriver.H")
         self.write("Solver/CompositeMetricsPlan.H")
-        self.write("Refinement/CoarseFineBoundary.H")
+        self.write("Refinement/CoarseFineInterface.H")
         self.write("CaseIO/CasePackageWriter.H")
         for source, include, owner, dependency in (
             (
-                "Solver/Driver.cpp",
+                "Solver/SingleLevelDriver.cpp",
                 "FixedHierarchyDriver.H",
                 "lbm3d_solver",
                 "lbm3d_hierarchy",
             ),
             (
-                "Solver/Driver.H",
+                "Solver/SingleLevelDriver.H",
                 "CompositeMetricsPlan.H",
                 "lbm3d_solver",
                 "lbm3d_hierarchy",
             ),
             (
                 "Solver/New.cpp",
-                "../Refinement/CoarseFineBoundary.H",
+                "../Refinement/CoarseFineInterface.H",
                 "lbm3d_solver",
                 "lbm3d_hierarchy",
             ),
@@ -113,16 +113,18 @@ class ModuleBoundariesTest(unittest.TestCase):
     def test_split_directories_allow_base_reuse_and_test_hooks(self):
         self.write("Solver/CoveredCellPlan.H")
         self.write("Solver/CompositeMetrics.cpp", '#include "CoveredCellPlan.H"')
-        self.write("Refinement/CoarseFineBoundary.H")
-        self.write("Solver/FixedHierarchyDriver.cpp", "#include <CoarseFineBoundary.H>")
+        self.write("Refinement/CoarseFineInterface.H")
+        self.write(
+            "Solver/FixedHierarchyDriver.cpp", "#include <CoarseFineInterface.H>"
+        )
         self.write("CaseIO/CasePackageWriter.H", '#include "Package.H"')
         self.write("Preprocess/preprocess.cpp", "#include <CasePackageWriter.H>")
         self.cmake.write_text(
             CMAKE
             + """\
-add_library(lbm3d_solver STATIC Source/Solver/Driver.cpp)
+add_library(lbm3d_solver STATIC Source/Solver/SingleLevelDriver.cpp)
 add_library(lbm3d_hierarchy STATIC Source/Solver/CompositeMetrics.cpp
-    Source/Solver/FixedHierarchyDriver.cpp Source/Refinement/CoarseFineBoundary.cpp)
+    Source/Solver/FixedHierarchyDriver.cpp Source/Refinement/CoarseFineInterface.cpp)
 add_library(lbm3d_caseio_writer STATIC Source/CaseIO/CasePackageWriter.cpp)
 target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5StateFile.cpp)
 add_executable(lbm3d_preprocess Source/Preprocess/preprocess.cpp)
@@ -142,7 +144,7 @@ message("target_sources(lbm3d_solver PRIVATE Source/Application/run.cpp)")
             CMAKE
             + """\
 add_library(lbm3d_solver STATIC Source/Solver/FixedHierarchyDriver.cpp)
-add_executable(lbm3d Source/Application/run.cpp Source/Solver/Driver.cpp)
+add_executable(lbm3d Source/Application/run.cpp Source/Solver/SingleLevelDriver.cpp)
 target_sources(lbm3d_hierarchy PRIVATE Source/Solver/New.cpp)
 """
         )
@@ -152,7 +154,7 @@ target_sources(lbm3d_hierarchy PRIVATE Source/Solver/New.cpp)
             """\
 target_sources(lbm3d_caseio PRIVATE
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO/EbPackageWriter.cpp>")
-target_sources(lbm3d_solver PRIVATE "Source/Solver/Driver.cpp;Source/Solver/../Application/run.cpp")
+target_sources(lbm3d_solver PRIVATE "Source/Solver/SingleLevelDriver.cpp;Source/Solver/../Application/run.cpp")
 target_sources(lbm3d_solver PRIVATE Tests/Core/NewHook.cpp)
 """
         )
@@ -160,7 +162,7 @@ target_sources(lbm3d_solver PRIVATE Tests/Core/NewHook.cpp)
             check_repository(self.root),
             [
                 "CMakeLists.txt: lbm3d_solver compiles Source/Solver/FixedHierarchyDriver.cpp (expected lbm3d_hierarchy)",
-                "CMakeLists.txt: lbm3d compiles Source/Solver/Driver.cpp (expected lbm3d_solver)",
+                "CMakeLists.txt: lbm3d compiles Source/Solver/SingleLevelDriver.cpp (expected lbm3d_solver)",
                 "CMakeLists.txt: lbm3d_hierarchy compiles Source/Solver/New.cpp (expected lbm3d_solver)",
                 "cmake/Backend.cmake: lbm3d_caseio compiles Source/CaseIO/EbPackageWriter.cpp (expected lbm3d_caseio_writer)",
                 "cmake/Backend.cmake: lbm3d_solver compiles Source/Solver/../Application/run.cpp (expected lbm3d)",

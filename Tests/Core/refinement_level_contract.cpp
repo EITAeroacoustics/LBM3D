@@ -1,5 +1,5 @@
 #include <CasePackage.H>
-#include <CoarseFineBoundary.H>
+#include <CoarseFineInterface.H>
 #include <CompositeMetrics.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
@@ -98,7 +98,7 @@ int main(int argc, char* argv[]) {
       }
       amrex::Geometry const invalid_fine(
           fine_domain, amrex::RealBox(prob_lo, package.prob_hi), 0, periodic);
-      lbm3d::CoarseFineBoundary::ValidateGeometry(parent, invalid_fine);
+      lbm3d::CoarseFineInterface::ValidateGeometry(parent, invalid_fine);
       amrex::Abort("Invalid refinement geometry was accepted.");
     }
     auto const& fine_level = package.refined_levels.front();
@@ -180,7 +180,7 @@ int main(int argc, char* argv[]) {
               std::abs(fine_mass / expected_fine_mass - 1.0) < 1.e-7,
           "Uniform coarse and fine fields did not initialize correctly.");
     }
-    lbm3d::CoarseFineBoundary interface(
+    lbm3d::CoarseFineInterface interface(
         coarse, fine, amrex::BoxArray(fine_level.coarse_region));
     if (reject_missing_snapshot) {
       interface.BeginCoarseStep();

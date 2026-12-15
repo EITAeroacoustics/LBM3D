@@ -9,7 +9,7 @@ transport records, all on the finest level. There is no runtime regridding.
 
 Sparse Surfel packages permit a fixed set of aligned boxes on each fine level. The
 coarsened child footprint, rather than its bounding box, defines which parent
-cells are covered. `CoarseFineBoundary` constructs a one-parent-cell shell on
+cells are covered. `CoarseFineInterface` constructs a one-parent-cell shell on
 both the exterior and any interior coarse islands. AMReX `GetBndryCells`
 forms the union. `BoxArray::maxSize` bounds each slab by the maximum child
 block dimensions in parent cells. `MakeSimilarDM` assigns the shell near

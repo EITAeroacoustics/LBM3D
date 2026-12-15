@@ -2,7 +2,7 @@
 #include <MpiProfile.H>
 #include "RunControl.H"
 
-#include <CoarseFineBoundary.H>
+#include <CoarseFineInterface.H>
 #include <LBM3D.H>
 
 #include <AMReX.H>
@@ -48,12 +48,12 @@ FixedHierarchyDriver::FixedHierarchyDriver(
   }
   m_covered_regions.reserve(layouts.size() - 1);
   for (std::size_t level = 1; level < layouts.size(); ++level) {
-    CoarseFineBoundary::ValidateGeometry(geometries[level - 1],
-                                         geometries[level]);
+    CoarseFineInterface::ValidateGeometry(geometries[level - 1],
+                                          geometries[level]);
     auto covered = layouts[level].boxes;
     covered.coarsen(2);
-    CoarseFineBoundary::ValidateLayout(layouts[level - 1].boxes,
-                                       layouts[level].boxes, covered);
+    CoarseFineInterface::ValidateLayout(layouts[level - 1].boxes,
+                                        layouts[level].boxes, covered);
     m_covered_regions.push_back(std::move(covered));
   }
   if (auto const& sponge = definitions.front().sponge_strength) {
@@ -103,7 +103,7 @@ char const* FixedHierarchyDriver::Run(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_levels[level + 1]->Step() == 2LL * m_levels[level]->Step(),
         "Restart level clocks are not synchronized.");
-    m_interfaces.push_back(std::make_unique<CoarseFineBoundary>(
+    m_interfaces.push_back(std::make_unique<CoarseFineInterface>(
         *m_levels[level], *m_levels[level + 1], m_covered_regions[level]));
   }
   if (after_init) {

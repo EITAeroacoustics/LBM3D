@@ -1,7 +1,7 @@
-#ifndef LBM3D_COARSE_FINE_BOUNDARY_H_
-#define LBM3D_COARSE_FINE_BOUNDARY_H_
+#ifndef LBM3D_COARSE_FINE_INTERFACE_H_
+#define LBM3D_COARSE_FINE_INTERFACE_H_
 
-#include "FineInterfaceExchange.H"
+#include "CoarseFineExchange.H"
 #include <Distribution.H>
 
 #include <AMReX_BoxArray.H>
@@ -30,7 +30,7 @@ struct RestrictionCell {
 // D3Q19 face and edge directions near patch corners. Snapshots and scratch
 // are limited to the interface: the shell is one parent cell wide and its
 // coarse snapshot has two ghost cells for directional donor reads.
-class CoarseFineBoundary {
+class CoarseFineInterface {
 public:
   // Both levels describe the same physical domain; fine indices refine the
   // parent domain by 2 in every direction.
@@ -43,8 +43,8 @@ public:
                              amrex::BoxArray const& fine_boxes,
                              amrex::BoxArray const& coarse_covered);
 
-  CoarseFineBoundary(LBM3D& coarse, LBM3D& fine,
-                     amrex::BoxArray const& coarse_covered);
+  CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
+                      amrex::BoxArray const& coarse_covered);
 
   // Record the synchronized coarse/fine step before advancing the coarse level.
   void BeginCoarseStep();
@@ -81,7 +81,7 @@ private:
   DistributionFab m_fine_transfer_stage;
   amrex::iMultiFab m_coarse_gradient_mask;
   amrex::iMultiFab m_fine_valid_mask;
-  std::unique_ptr<detail::FineInterfaceExchange> m_exchange;
+  std::unique_ptr<detail::CoarseFineExchange> m_exchange;
   DistributionFab m_restrict_shell_values;
   // One address per local shell cell, shared by all 19 directions.
   amrex::Gpu::DeviceVector<detail::RestrictionCell> m_restriction_cells;

@@ -36,7 +36,7 @@ python3 -B Tests/Reviews/test_turbulence_reference.py > /tmp/lbm3d-turbulence-re
 
 1. 保存待改工作区的源码清单、校验和、AMReX 安装路径、编译器、FP32 与测试钩子开关、GPU 映射、MPI 选项及包哈希。工作区有未提交改动，单独记录 HEAD 不足以复现。工作站用校验和核对，生产与验证分别干净构建。
 2. 先用原版跑 T08、双缓冲 1000 步、T14、T34 和 T16。记录已有失败及适用版本，保留历史 16³ 四层密度未达标的结论。冻结 P1 文件保持原样。
-3. [UserInput.cpp](Input/UserInput.cpp) 的 Reader::Solve 在 T16 分支提前返回。模型读取放到两条路径共同入口。[SolverInput.cpp](Application/SolverInput.cpp) 统一校验用户文本与开发入口。模型选择传给每层构造，Driver 不解析模型。输入摘要打印最终生效的参数和壁面模式。
+3. [UserInput.cpp](Input/UserInput.cpp) 的 Reader::Solve 在 T16 分支提前返回。模型读取放到两条路径共同入口。[SolverInput.cpp](Application/SolverInput.cpp) 统一校验用户文本与开发入口。模型选择传给每层构造，驱动器不解析模型。输入摘要打印最终生效的参数和壁面模式。
 4. [Checkpoint.cpp](Application/Checkpoint.cpp) 的元数据目前含黏度、层步长及静态包标识。加入非默认模型及全部生效参数、壁面采样规则和算法版本，缺省分子模式保持旧元数据。T75/T77 增加跨 rank 续算和参数冲突拒绝。若壁面引入时间滤波，历史量也要续存，首版采用瞬时采样。
 
 ### A5.1 单格闭合

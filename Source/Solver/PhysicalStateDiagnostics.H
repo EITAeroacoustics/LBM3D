@@ -38,7 +38,7 @@ struct PhysicalStateMetrics {
 };
 
 // Call collectively after initialization or a completed step. This does not
-// change solver state or impose a diagnostic schedule on Driver.
+// change solver state or impose a diagnostic schedule on either solver driver.
 PhysicalStateCheck CheckPhysicalState(LBM3D const& solver);
 PhysicalStateMetrics ReducePhysicalStateMetrics(LBM3D const& solver);
 

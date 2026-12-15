@@ -59,7 +59,7 @@ def calibrate(levels, work):
         ) * len(levels[parent]["rows"])
     interface = interface_time / face_updates / unit
     # EbWork counts source cells and arrivals. GPU counters count directional
-    # records and routed messages, so use the same units as CaseMapping here.
+    # records and routed messages, so use the same units as GridMappingPlan here.
     per_rank = metric(4, "steps") / len(levels[4]["rows"])
     sources = sum(row[1] for row in work) * per_rank
     arrivals = sum(row[2] for row in work) * per_rank

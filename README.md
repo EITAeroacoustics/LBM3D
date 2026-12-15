@@ -48,11 +48,13 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 - 数值核心以一份 19 分量分布函数场和一层 ghost 推进。默认将 `g_q=f_q-w_q` 存为 FP32，宏观量、平衡态及碰撞运算使用 FP64；不常驻整场密度和速度。编译选项 `LBM_DISTRIBUTION_FP32=OFF` 只用于历史复现或专项调查。
 - 支持周期面、静止无滑移壁面、理想滑移／对称面及其组合，并可施加恒定均匀体积力；单层和固定分层球体案例的对称面可与速度入口／密度出口组合。非海绵格点的体积力使用 Guo 力项与半步速度修正；海绵强度为正的格点按确定路线跳过 Guo 力。`HaloExchange` 只交换界面所需方向的存储值，MPI 数据经主机缓冲区暂存。
 - 固定局部加密按层分布式读取四分量初态，递归执行每级两个子步，以守恒体积拆分／合并耦合粗细界面。无固定边界的分层包用于全周期、零体积力、无 Surfel 的静态嵌套区域；V23 在稀疏矩形块层级的最细层放置固定 EB2 边界，支持 y/z 镜面对称面或开放远场，可在开放面设置 L0 稀疏缓冲层。相邻层固定 2:1，每个子区距父区边缘至少两父格；Surfel 支撑格须留在最细层内部，开边界缓冲只作用于 L0 且与首个细层 patch 隔开。补丁没有统一的物理最小厚度，须按界面位置和载荷收敛选择。
-- `Driver` 管理初始化、逐步推进与停止条件。求解器程序按需输出标量指标、紧凑字段摘要或宏观场截面；固定步窗计时和逐字节状态流仅在验证构建中启用。
+- `SingleLevelDriver` 和 `FixedHierarchyDriver` 分别管理单层和固定层级求解，共用初始化、推进和停止控制约定。求解器程序按需输出标量指标、紧凑字段摘要或宏观场截面；固定步窗计时和逐字节状态流仅在验证构建中启用。
 
 可从宏观初场或[精确断点](Source/README.md#并行-hdf5-断点)启动。Parallel HDF5 提供案例包、断点及[截面、表面和体场时间序列](Source/README.md#hf14-科学场时间序列)。可选 Smagorinsky 和试验性[平壁与曲面 WMLES](Source/TurbulencePlan.md)。球体、开放边界与壁面模型的物理验收尚未完成。多节点能力、VLES 和运动边界见[后续任务](LBM3D实施任务.md)。
 
 ## 构建、案例与开发
+
+[架构职责与命名](Source/CoreExtensions.md#架构职责与命名)说明从用户配置到计算和输出的调用关系。外部 C++ 调用方见[单层接口迁移](Source/CoreExtensions.md#单层接口迁移)。
 
 从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。前处理需要三维 MPI/OpenMP/双精度 AMReX；求解器需要独立的三维 CUDA/MPI/双精度 AMReX。前处理的职责、构建和案例包生成见[前处理说明](Source/Preprocess/README.md)，求解器模块与运行接口见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
 

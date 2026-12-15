@@ -57,7 +57,7 @@
 
 ### G4 收敛辅助网格与并行分区
 
-涉及 [CoarseFineBoundaryPlan.cpp](Source/Refinement/CoarseFineBoundaryPlan.cpp)、[CoveredCellPlan.H](Source/Solver/CoveredCellPlan.H)、[CaseMapping.cpp](Source/Application/CaseMapping.cpp)。
+涉及 [CoarseFineInterfacePlan.cpp](Source/Refinement/CoarseFineInterfacePlan.cpp)、[CoveredCellPlan.H](Source/Solver/CoveredCellPlan.H)、[GridMappingPlan.cpp](Source/Application/GridMappingPlan.cpp)。
 
 - 单独测量当前逐段差集去重、壳层构造、供体统计及通信计划耗时。试用 AMReX 批量并集、差集、去重和空间查询实现一父格壳层。按覆盖集合双向比较，覆盖内部孔洞、对角缺口及薄补丁。辅助分块可变化，供体集合、有效写入和守恒关系必须一致。
 - 对比当前手动调整壳层所有权与 AMReX 默认、加权映射。检查每个 rank 的界面任务、通信量、等待、内存及步耗时。只有数值与性能门槛均通过才移除手动改写所有权的循环。若存在稳定退化，记录未收敛项，继续调整代价模型。

@@ -51,6 +51,18 @@ python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 
 初始化和单步入口改动选 T10，双卡用 `--second-gpu 1` 覆盖奇偶相位冲突及空 rank 的同相位步号冲突。步数上限用恢复回调构造最后一个合法步，无需长程推进。
 
+单层驱动使用 `SingleLevelDriver.H`。变更此头时，外部安装测试和运行控制测试同时执行。只改兼容头 `Driver.H` 时，运行外部消费测试。`Tests/PackageConsumer` 中主程序与观察者使用新接口，海绵算例保留旧调用并在编译期核对类型相同。
+
+选中 `correction` 时使用 16³ 周期网格，比较无修正和空操作修正的分布函数，覆盖 AA 两个起始相位与缓冲层。以下命令在源码根目录执行，`GPU` 指向 CUDA 构建目录。
+
+```sh
+cmake --build "$GPU" --target lbm3d_step_correction_contract
+LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
+  "$GPU/lbm3d_step_correction_contract" Tests/Core/inputs_contract_16
+```
+
+修改 `CoarseFineInterface` 或 `CoarseFineExchange` 时，按层间传递依赖选择 T27～T31 和界面专项。运行 T28 的结构或极薄补丁检查都需要构建 `lbm3d_refinement_hierarchy_contract`。工具对照旧提交或旧清单时，也会将已移除的源文件路径对应到新名称。
+
 T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
 
 任一 CPU 或 CUDA 公开头文件变更会自动选择 `consumer`，同时保留功能回归。安装清单由[模块检查](check_module_boundaries.py)和选测工具共享。新增公开头若没有功能映射，仍会列入 `unmapped`。只改私有实现不因同名头已安装而追加 `consumer`。
