@@ -138,6 +138,12 @@ class SelectionTest(unittest.TestCase):
             regression.TEMPLATES - {"ChannelWMLES"},
         )
         self.assertIn("75@smagorinsky", core["excluded"])
+        self.assertEqual(core["arguments"]["aa"], ["test.core_only=1"])
+        self.assertIn("aa@smagorinsky", core["excluded"])
+        aa_path = "Tests/Core/aa_double_buffer_contract.cpp"
+        aa = regression.plan([aa_path], core_only=True)
+        self.assertEqual(aa["arguments"], {"aa": ["test.core_only=1"]})
+        self.assertFalse(regression.plan([aa_path])["arguments"])
         self.assertIn("installed@ChannelWMLES", core["excluded"])
         only_model = regression.plan(
             ["Examples/ChannelWMLES/run.inputs"], core_only=True
@@ -163,6 +169,39 @@ class SelectionTest(unittest.TestCase):
                 self.assertNotIn("T16", selected["additional"])
         public = regression.plan(["Source/Application/StepObserver.H"])
         self.assertTrue({"consumer", "10", "22"} <= public["jobs"].keys())
+
+    def test_installed_header_changes_select_consumer_once(self):
+        backends, findings = regression.installed_header_sets(regression.ROOT)
+        self.assertEqual(findings, [])
+        cpu, cuda = backends
+        self.assertTrue(cpu - cuda and cuda - cpu and cpu & cuda)
+        public = sorted(p.relative_to(regression.ROOT).as_posix() for p in cpu | cuda)
+        for core in (True, False):
+            result = regression.plan(public + public, core_only=core)
+            self.assertEqual(result["jobs"]["consumer"], public)
+            self.assertFalse(result["unmapped"])
+        for path in ("Source/Input/UserInput.H", "Source/Solver/Driver.cpp"):
+            self.assertNotIn("consumer", regression.plan([path])["jobs"])
+
+    def test_new_export_still_needs_feature_specific_coverage(self):
+        name = "Source/Solver/NewDriver.H"
+        with patch.object(
+            regression,
+            "installed_header_sets",
+            return_value=([set(), {regression.ROOT / name}], []),
+        ):
+            result = regression.plan([name])
+            self.assertEqual(result["unmapped"], [name])
+            self.assertEqual(result["jobs"]["consumer"], [name])
+        with (
+            patch.object(
+                regression,
+                "installed_header_sets",
+                return_value=([], ["missing install"]),
+            ),
+            self.assertRaisesRegex(ValueError, "missing install"),
+        ):
+            regression.plan([name])
 
     def test_template_consumers(self):
         for file in (regression.ROOT / "Examples").rglob("*"):

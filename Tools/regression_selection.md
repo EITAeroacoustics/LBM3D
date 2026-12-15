@@ -33,6 +33,10 @@ python3 -B Tools/plan_regression.py --full
 
 ## 按测试目标执行
 
+任一 CPU 或 CUDA 公开头文件变更会自动选择 `consumer`，同时保留功能回归。安装清单由[模块检查](check_module_boundaries.py)和选测工具共享。新增公开头若没有功能映射，仍会列入 `unmapped`。只改私有实现不因同名头已安装而追加 `consumer`。
+
+核心分支的 `aa` 任务按 `arguments.aa` 执行 `lbm3d_aa_double_buffer_contract test.core_only=1`。单 rank 保留 1,000 步规范双缓冲对照、两类初值的受力动量及有力和无力的奇偶采样。该开关仅供测试程序使用。缺省模式仍包含 Smagorinsky 附加测试。
+
 纯路径冲突等短程负例优先使用用户配置入口。若必须直接传 AMReX 参数，可在命令行指定 `amrex.the_arena_init_size=0`，以免测试仅为检查文件名就预留大量显存。用户配置预检已经按需分配。容量、显存预算和明确验证预留行为的测试沿用各自设置。
 
 核心基础分支使用 `--core-only`。本分支的网格固定，求解默认采用 `turbulence.model=laminar` 和 `wall.model=resolved`。保留静止无滑移和滑移边界。计划的 `excluded` 列出本次排除的模块检查，交由对应开发任务验证。执行时按 `arguments` 给 T75 和 `installed_delivery.sh BUNDLE` 追加 `--core-only`，并用 `installed_cases.py` 的 `--only` 清单排除 ChannelWMLES。不要传入启用湍流、壁面函数或动网格的可选参数。新模板、外部输入和构建须另核实实际模型与网格。核心专项不能登记为完整定版。

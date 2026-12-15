@@ -1,17 +1,23 @@
-"""Check Source imports, production target links and installed header closure."""
+"""Check source ownership, imports, production links and installed headers."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from os.path import normpath
 import re
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_SUFFIXES = {".H", ".hpp", ".cpp", ".cc", ".cu", ".cuh"}
-HEADER_SUFFIXES = {".H", ".hpp", ".cuh"}
+HEADER_SUFFIXES = {".H", ".h", ".hh", ".hpp", ".hxx", ".cuh"}
+UNIT_SUFFIXES = {".cpp", ".cc", ".cxx", ".cu", ".c", ".C"}
+SOURCE_SUFFIXES = HEADER_SUFFIXES | UNIT_SUFFIXES
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
-SOURCE_HEADER = re.compile(r"Source/[A-Za-z0-9_./-]+\.(?:H|hpp|cuh)\b")
+SOURCE_HEADER = re.compile(
+    r"Source/[A-Za-z0-9_./-]+(?:"
+    + "|".join(re.escape(ext) for ext in sorted(HEADER_SUFFIXES))
+    + r")\b"
+)
 ALLOWED_IMPORTS = {
     "Model": set(),
     "Input": set(),
@@ -32,7 +38,45 @@ ALLOWED_IMPORTS = {
     },
 }
 
-# The two drivers share a Source directory but belong to separate libraries.
+# A new file in either split directory starts on the lower layer. Register
+# hierarchy and writer components explicitly, including their private headers.
+MODULE_TARGETS = {
+    "Input": "lbm3d_input",
+    "CaseIO": "lbm3d_caseio",
+    "Preprocess": "lbm3d_preprocess",
+    "LBM3D": "lbm3d_solver",
+    "Solver": "lbm3d_solver",
+    "Refinement": "lbm3d_hierarchy",
+    "IBM": "lbm3d_ibm",
+    "Application": "lbm3d",
+}
+SPLIT_COMPONENTS = {
+    "Source/Solver/FixedHierarchyDriver": "lbm3d_hierarchy",
+    "Source/Solver/CompositeMetrics": "lbm3d_hierarchy",
+    "Source/Solver/CompositeMetricsPlan": "lbm3d_hierarchy",
+    "Source/CaseIO/CasePackageWriter": "lbm3d_caseio_writer",
+    "Source/CaseIO/EbPackageWriter": "lbm3d_caseio_writer",
+    "Source/CaseIO/SpongePackageWriter": "lbm3d_caseio_writer",
+    "Source/CaseIO/SurfelBoxWriter": "lbm3d_caseio_writer",
+}
+TEST_HOOK_SOURCES = {
+    "Tests/Core/MpiProfile.cpp": "lbm3d_solver",
+    "Tests/Core/StateStream.cpp": "lbm3d",
+    "Tests/PackageConsumer/VelocityObserver.cpp": "lbm3d",
+}
+
+
+def source_target(path: Path) -> str | None:
+    """Return the owning target for a repository-relative path."""
+    if path.parts[0] != "Source":
+        return TEST_HOOK_SOURCES.get(path.as_posix())
+    if len(path.parts) < 3:
+        return None
+    return SPLIT_COMPONENTS.get(
+        path.with_suffix("").as_posix(), MODULE_TARGETS.get(path.parts[1])
+    )
+
+
 # Check project-local edges explicitly, including PRIVATE links of static libs.
 ALLOWED_LINKS = {
     "lbm3d_input": set(),
@@ -66,6 +110,8 @@ CMAKE_TOKEN = re.compile(
     re.DOTALL,
 )
 LINK_NAME = re.compile(r"(?:^|[\s:;,])([\w.+-]+(?:::[\w.+-]+)*)(?=$|[\s>;,])")
+PROJECT_PATH = re.compile(r"(?<![\w.-])(?:Source|Tests|Tools|Benchmarks)/[\w./+-]+")
+TARGET_OBJECTS = re.compile(r"\$<TARGET_OBJECTS:([\w.+:-]+)>")
 
 
 def cmake_target_commands(path: Path) -> Iterator[tuple[str, list[str]]]:
@@ -84,6 +130,7 @@ def cmake_target_commands(path: Path) -> Iterator[tuple[str, list[str]]]:
                 if command in {
                     "add_library",
                     "add_executable",
+                    "target_sources",
                     "target_link_libraries",
                 }:
                     yield command, args
@@ -99,6 +146,7 @@ def check_target_links(root: Path) -> list[str]:
     aliases = {}
     targets = set(ALLOWED_LINKS)
     links = []
+    findings = []
     for path in paths:
         for command, args in cmake_target_commands(path):
             if not args:
@@ -107,12 +155,32 @@ def check_target_links(root: Path) -> list[str]:
             if command == "target_link_libraries":
                 if owner in ALLOWED_LINKS:
                     links.append((path, owner, items))
-            elif len(items) == 2 and items[0] == "ALIAS":
+                continue
+            if len(items) == 2 and items[0] == "ALIAS":
                 aliases[owner] = items[1]
-            elif "IMPORTED" not in items:
+                continue
+            if "IMPORTED" in items:
+                continue
+            if command != "target_sources":
                 targets.add(owner)
+            if owner in ALLOWED_LINKS:
+                sources = " ".join(items)
+                # An object library also introduces a dependency when its
+                # objects are added without target_link_libraries().
+                objects = TARGET_OBJECTS.findall(sources)
+                if objects:
+                    links.append((path, owner, objects))
+                for name in PROJECT_PATH.findall(sources):
+                    unit = Path(normpath(name))
+                    if unit.suffix not in UNIT_SUFFIXES:
+                        continue
+                    expected = source_target(unit)
+                    if expected != owner:
+                        findings.append(
+                            f"{path.relative_to(root)}: {owner} compiles {name} "
+                            f"(expected {expected or 'an explicitly registered source'})"
+                        )
 
-    findings = []
     for path, owner, items in links:
         for name in LINK_NAME.findall(" ".join(items)):
             target = aliases.get(name, name)
@@ -159,11 +227,13 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
         for path in sorted(module.rglob("*")):
             if path.suffix not in SOURCE_SUFFIXES or not path.is_file():
                 continue
+            owner = source_target(path.relative_to(root))
             for include in included_headers(path):
                 target = headers.get(Path(include).name)
                 if target is None:
                     continue
                 target_module = target.relative_to(root).parts[1]
+                dependency = source_target(target.relative_to(root))
                 if (
                     target_module != module.name
                     and target_module not in ALLOWED_IMPORTS[module.name]
@@ -171,6 +241,16 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
                     findings.append(
                         f"{path.relative_to(root)} includes {include} "
                         f"from forbidden module {target_module}"
+                    )
+                elif (
+                    owner
+                    and dependency
+                    and dependency != owner
+                    and dependency not in ALLOWED_LINKS[owner]
+                ):
+                    findings.append(
+                        f"{path.relative_to(root)} ({owner}) includes {include} "
+                        f"from forbidden target {dependency}"
                     )
     return findings
 
@@ -260,7 +340,7 @@ def main() -> int:
             print(f"module boundary: {finding}")
         return 1
     print(
-        "Source module imports, production links and installed header closure: passed"
+        "Source ownership, imports, production links and installed header closure: passed"
     )
     return 0
 

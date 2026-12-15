@@ -10,6 +10,11 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
+if __package__:
+    from .check_module_boundaries import HEADER_SUFFIXES, installed_header_sets
+else:
+    from check_module_boundaries import HEADER_SUFFIXES, installed_header_sets
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # Keep the historical job IDs so a plan can be reconciled with a status log.
@@ -100,7 +105,7 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 SOURCE = {
     "Application": {
         "ProbeSeries": PROBE,
-        "StepObserver": f"consumer 10 {PROBE}",
+        "StepObserver": f"10 {PROBE}",
         "DiagnosticOptions": DIAGNOSTIC_FILES,
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         # Diffs against the pre-move baseline include the deleted header.
@@ -382,7 +387,22 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "probe-fault",
         ]:
             add(job, "完整清单")
-    for path in sorted(set(paths)):
+    changes = sorted(set(paths))
+    headers = [
+        name
+        for name in changes
+        if name.startswith("Source/") and PurePosixPath(name).suffix in HEADER_SUFFIXES
+    ]
+    if headers:
+        # A header can be public on just one backend. Reuse the installation
+        # manifests without masking a missing feature-specific selection.
+        backends, findings = installed_header_sets(ROOT)
+        if findings:
+            raise ValueError("; ".join(findings))
+        for header in headers:
+            if any(ROOT / header in files for files in backends):
+                add("consumer", header)
+    for path in changes:
         selected = affected(path)
         if selected is None:
             unknown.append(path)
@@ -423,6 +443,9 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         job: [arg for target in sorted(names) for arg in ("--only", target)]
         for job, names in targets.items()
     }
+    if core_only and "aa" in reasons:
+        arguments["aa"] = ["test.core_only=1"]
+        excluded.append("aa@smagorinsky")
     if core_only and "75" in reasons:
         arguments.setdefault("75", []).append("--core-only")
         excluded.append("75@smagorinsky")

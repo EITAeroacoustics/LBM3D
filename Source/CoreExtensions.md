@@ -110,3 +110,12 @@ python3 -B Tests/Core/T84_step_observer.py "$pre" "$prod" "$verification" "$resu
 - 用户在文件中重复填写会收到 `duplicate key`。若出现 `module configuration conflict`，开发者应检查重复的 `Read` 或同名内部目标。保持注册顺序独立，不靠调整顺序解决冲突。
 
 用 `python3 -B -m unittest Tests.Reviews.test_user_input` 在临时目录编译并运行[独立解析测试](../Tests/Reviews/test_user_input.py)。它只需 C++20 编译器，不依赖 AMReX、MPI 或 GPU。重放比较内部参数，注释中的默认值来源允许变化。
+
+## P6　校验模块依赖和安装接口
+
+[模块边界检查](../Tools/check_module_boundaries.py)按目录和实际库分两层检查。新增源码时先确定所有者，避免让基础库依赖上层实现。
+
+- `Source/Solver` 默认归单层求解库。分层驱动、复合指标及其计划归 `lbm3d_hierarchy`。分层库可以使用基础库，反向包含头文件或直接编入源文件均会被拒绝。
+- `Source/CaseIO` 默认归读取库。写入器归 CPU 端 `lbm3d_caseio_writer`。共享目录中的上层组件在 `SPLIT_COMPONENTS` 登记一次，私有头也遵守边界。
+- 静态检查覆盖 `add_library`、`add_executable`、`target_sources`、`target_link_libraries` 中的项目字面路径、显式别名和对象库依赖。验证钩子的实现只允许登记在指定目标。变量拼接、动态生成路径、条件分支的实际启用状态仍需对照构建产物。
+- 两个后端中任一安装清单包含的公开头发生变化时，[按需选测](../Tools/regression_selection.md)同时选择 `consumer`。新头文件还需要独立登记自身功能测试。私有实现变化继续按相关功能选择。

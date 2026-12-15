@@ -63,6 +63,111 @@ class ModuleBoundariesTest(unittest.TestCase):
             ["CMakeLists.txt: lbm3d_solver links forbidden target lbm3d_hierarchy"],
         )
 
+    def test_split_directories_reject_reverse_imports(self):
+        self.write("Solver/FixedHierarchyDriver.H")
+        self.write("Solver/CompositeMetricsPlan.H")
+        self.write("Refinement/CoarseFineBoundary.H")
+        self.write("CaseIO/CasePackageWriter.H")
+        for source, include, owner, dependency in (
+            (
+                "Solver/Driver.cpp",
+                "FixedHierarchyDriver.H",
+                "lbm3d_solver",
+                "lbm3d_hierarchy",
+            ),
+            (
+                "Solver/Driver.H",
+                "CompositeMetricsPlan.H",
+                "lbm3d_solver",
+                "lbm3d_hierarchy",
+            ),
+            (
+                "Solver/New.cpp",
+                "../Refinement/CoarseFineBoundary.H",
+                "lbm3d_solver",
+                "lbm3d_hierarchy",
+            ),
+            (
+                "CaseIO/New.cpp",
+                "CasePackageWriter.H",
+                "lbm3d_caseio",
+                "lbm3d_caseio_writer",
+            ),
+            (
+                "Application/run.cpp",
+                "CasePackageWriter.H",
+                "lbm3d",
+                "lbm3d_caseio_writer",
+            ),
+        ):
+            with self.subTest(source=source):
+                path = self.write(source, f'#include "{include}"')
+                self.assertEqual(
+                    check_repository(self.root),
+                    [
+                        f"Source/{source} ({owner}) includes {include} from forbidden target {dependency}"
+                    ],
+                )
+                path.unlink()
+
+    def test_split_directories_allow_base_reuse_and_test_hooks(self):
+        self.write("Solver/CoveredCellPlan.H")
+        self.write("Solver/CompositeMetrics.cpp", '#include "CoveredCellPlan.H"')
+        self.write("Refinement/CoarseFineBoundary.H")
+        self.write("Solver/FixedHierarchyDriver.cpp", "#include <CoarseFineBoundary.H>")
+        self.write("CaseIO/CasePackageWriter.H", '#include "Package.H"')
+        self.write("Preprocess/preprocess.cpp", "#include <CasePackageWriter.H>")
+        self.cmake.write_text(
+            CMAKE
+            + """\
+add_library(lbm3d_solver STATIC Source/Solver/Driver.cpp)
+add_library(lbm3d_hierarchy STATIC Source/Solver/CompositeMetrics.cpp
+    Source/Solver/FixedHierarchyDriver.cpp Source/Refinement/CoarseFineBoundary.cpp)
+add_library(lbm3d_caseio_writer STATIC Source/CaseIO/CasePackageWriter.cpp)
+target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5StateFile.cpp)
+add_executable(lbm3d_preprocess Source/Preprocess/preprocess.cpp)
+if (LBM_ENABLE_TEST_HOOKS)
+    target_sources(lbm3d_solver PRIVATE Tests/Core/MpiProfile.cpp)
+    target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp
+        Tests/PackageConsumer/VelocityObserver.cpp)
+endif()
+add_executable(lbm3d_contract EXCLUDE_FROM_ALL Source/Application/run.cpp)
+message("target_sources(lbm3d_solver PRIVATE Source/Application/run.cpp)")
+"""
+        )
+        self.assertEqual(check_repository(self.root), [])
+
+    def test_compiling_sources_directly_cannot_bypass_target_boundaries(self):
+        self.cmake.write_text(
+            CMAKE
+            + """\
+add_library(lbm3d_solver STATIC Source/Solver/FixedHierarchyDriver.cpp)
+add_executable(lbm3d Source/Application/run.cpp Source/Solver/Driver.cpp)
+target_sources(lbm3d_hierarchy PRIVATE Source/Solver/New.cpp)
+"""
+        )
+        backend = self.root / "cmake" / "Backend.cmake"
+        backend.parent.mkdir()
+        backend.write_text(
+            """\
+target_sources(lbm3d_caseio PRIVATE
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/CaseIO/EbPackageWriter.cpp>")
+target_sources(lbm3d_solver PRIVATE "Source/Solver/Driver.cpp;Source/Solver/../Application/run.cpp")
+target_sources(lbm3d_solver PRIVATE Tests/Core/NewHook.cpp)
+"""
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            [
+                "CMakeLists.txt: lbm3d_solver compiles Source/Solver/FixedHierarchyDriver.cpp (expected lbm3d_hierarchy)",
+                "CMakeLists.txt: lbm3d compiles Source/Solver/Driver.cpp (expected lbm3d_solver)",
+                "CMakeLists.txt: lbm3d_hierarchy compiles Source/Solver/New.cpp (expected lbm3d_solver)",
+                "cmake/Backend.cmake: lbm3d_caseio compiles Source/CaseIO/EbPackageWriter.cpp (expected lbm3d_caseio_writer)",
+                "cmake/Backend.cmake: lbm3d_solver compiles Source/Solver/../Application/run.cpp (expected lbm3d)",
+                "cmake/Backend.cmake: lbm3d_solver compiles Tests/Core/NewHook.cpp (expected an explicitly registered source)",
+            ],
+        )
+
     def test_alias_and_conditional_links_in_backend_file(self):
         self.cmake.write_text(CMAKE + "add_library(Flow ALIAS lbm3d_solver)\n")
         backend = self.root / "cmake" / "PreprocessTargets.cmake"
@@ -80,6 +185,30 @@ target_link_libraries(lbm3d_caseio INTERFACE LBM3D::ibm)
             [
                 "cmake/PreprocessTargets.cmake: lbm3d_preprocess links forbidden target lbm3d_solver",
                 "cmake/PreprocessTargets.cmake: lbm3d_caseio links forbidden target lbm3d_ibm",
+            ],
+        )
+
+    def test_object_library_does_not_bypass_dependency_rules(self):
+        self.cmake.write_text(
+            CMAKE
+            + """\
+add_library(Postprocess OBJECT Source/Application/Result.cpp)
+add_library(Ext::Post ALIAS Postprocess)
+target_sources(lbm3d_solver PRIVATE "$<$<BOOL:1>:$<TARGET_OBJECTS:Ext::Post>>")
+"""
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            ["CMakeLists.txt: lbm3d_solver links forbidden target Postprocess"],
+        )
+
+    def test_lowercase_header_must_respect_module_boundaries(self):
+        self.write("Application/private.h")
+        self.write("LBM3D/advance.cuh", '#include "../Application/private.h"')
+        self.assertEqual(
+            check_repository(self.root),
+            [
+                "Source/LBM3D/advance.cuh includes ../Application/private.h from forbidden module Application"
             ],
         )
 

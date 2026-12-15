@@ -14,6 +14,7 @@
 #include <AMReX_MFIter.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
 #include <cmath>
@@ -275,6 +276,10 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         amrex::ParallelDescriptor::NProcs() == 1,
         "AA double-buffer reference runs on one MPI rank.");
+    int core_only = 0;
+    amrex::ParmParse("test").query("core_only", core_only);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(core_only == 0 || core_only == 1,
+                                     "test.core_only must be 0 or 1.");
     amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(side - 1));
     amrex::RealBox const bounds(
         {0.0, 0.0, 0.0},
@@ -304,6 +309,8 @@ int main(int argc, char* argv[]) {
       }
     }
 
+    // Keep both forcing profiles in core runs without activating LES.
+    amrex::Real const momentum_cs = core_only ? 0.0 : 0.1;
     for (amrex::Real amplitude : {0.0, 0.01}) {
       lbm3d::CaseDefinition definition;
       definition.uniform_body_force = {2.e-5, -1.e-5, 0.5e-5};
@@ -314,7 +321,8 @@ int main(int argc, char* argv[]) {
         });
       };
       lbm3d::LBM3D forced_solver(0.06, std::move(definition), geometry,
-                                 lbm3d::GridLayout{boxes, mapping, true}, 0.1);
+                                 lbm3d::GridLayout{boxes, mapping, true},
+                                 momentum_cs);
       forced_solver.InitData();
       CheckForcedMomentum(forced_solver);
       for (int step = 1; step <= 32; ++step) {
@@ -322,9 +330,11 @@ int main(int argc, char* argv[]) {
         CheckForcedMomentum(forced_solver);
       }
       amrex::Print() << "AA_MOMENTUM shear_amplitude=" << amplitude
-                     << " steps=32 passed\n";
+                     << " cs=" << momentum_cs << " steps=32 passed\n";
     }
     for (double cs : {0.0, 0.1}) {
+      if (core_only && cs > 0)
+        continue;
       for (bool forced : {false, true}) {
         auto definition = MakeCase();
         if (forced) {
