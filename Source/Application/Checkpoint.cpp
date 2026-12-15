@@ -303,15 +303,7 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   out << std::setprecision(17) << LBM3D::Model::kinetic << ' '
       << population_representation << " " << sizeof(Population)
       << " rho0=1 weights=v1 nu=" << parameters.nu;
-  if (parameters.smagorinsky_cs) {
-    out << " smagorinsky=v1 cs=" << *parameters.smagorinsky_cs << " wall=";
-    if (parameters.spalding_layer)
-      out << LBM3D::Model::planar_wall << parameters.spalding_layer;
-    else if (input_options.wall == WallModel::EbSpalding)
-      out << LBM3D::Model::eb_wall;
-    else
-      out << "resolved";
-  }
+  input_options.Model().AppendIdentity(out);
   // A raw AA array does not identify the method used at a refinement seam.
   // Preserve single-level V1/V2 headers byte for byte.
   if (levels > 1)

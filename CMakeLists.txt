@@ -191,6 +191,7 @@ add_executable(lbm3d
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/DiagnosticOptions.cpp
+    Source/Application/ModelOptions.cpp
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/SolverInput.cpp
     Source/Application/SamplePlane.cpp
@@ -364,6 +365,7 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Tests/Core/final_state_contract.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/DiagnosticOptions.cpp
+    Source/Application/ModelOptions.cpp
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp

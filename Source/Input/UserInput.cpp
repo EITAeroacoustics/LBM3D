@@ -518,32 +518,13 @@ void Reader::Preprocess() {
 }
 
 void Reader::Solve(ReadOptions extra) {
-  auto const& model =
-      Read("turbulence.model", "turbulence.model", 1, {"laminar"});
-  if (model.words[0] == "smagorinsky") {
-    auto const& coefficient = Read("turbulence.cs", "turbulence.cs");
-    if (coefficient.NumberAt<double>() < 0.0)
-      coefficient.Fail("expected a nonnegative Smagorinsky coefficient");
-  } else if (model.words[0] != "laminar") {
-    model.Fail("expected laminar or smagorinsky");
-  }
-  auto const& wall = Read("wall.model", "wall.model", 1, {"resolved"});
-  if (wall.words[0] == "spalding") {
-    if (model.words[0] != "smagorinsky")
-      wall.Fail("wall.model=spalding requires smagorinsky");
-    Read("wall.sample_layer", "wall.sample_layer", 1, {"1"}).Integer(1);
-  } else if (wall.words[0] == "eb_spalding") {
-    if (model.words[0] != "smagorinsky")
-      wall.Fail("wall.model=eb_spalding requires smagorinsky");
-  } else if (wall.words[0] != "resolved")
-    wall.Fail("expected resolved, spalding or eb_spalding");
+  // Registered application options apply to both ordinary and timing runs.
+  if (extra)
+    extra(*this);
   if (Has("run.benchmark")) {
     auto const& benchmark = Read("run.benchmark");
     if (benchmark.words[0] != "t16")
       benchmark.Fail("expected t16");
-    if (model.words[0] != "laminar" || wall.words[0] != "resolved")
-      benchmark.Fail("t16 requires turbulence.model=laminar and "
-                     "wall.model=resolved");
     Read("fluid.kinematic_viscosity", "physics.nu").Positive();
     if (Read("run.max_steps", "max_step", 1, {"60"}).Integer(1) != 60)
       benchmark.Fail("t16 requires exactly 60 steps");
@@ -591,8 +572,6 @@ void Reader::Solve(ReadOptions extra) {
       .Integer(1);
   Read("log.metrics_interval_steps", "lbm3d.metrics_interval", 1, {"0"})
       .Integer(0);
-  if (extra)
-    extra(*this);
   if (!Has("run.max_steps") && !Has("run.stop_simulation_time") && seconds == 0)
     throw std::runtime_error(m_path +
                              " set run.max_steps, run.stop_simulation_time or "

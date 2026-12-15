@@ -7,6 +7,7 @@
 #include <UserInput.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <ModelOptions.H>
 #include <RunDiagnostics.H>
 #include <StateMetrics.H>
 
@@ -17,8 +18,73 @@
 #include <AMReX_ParmParse.H>
 
 #include <limits>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
+
+namespace {
+// Check only host metadata. Do not construct a model or advance a flow.
+void CheckModelInputs() {
+  using lbm3d::ModelOptions;
+  auto identity = [](ModelOptions const& model) {
+    std::ostringstream out;
+    out.precision(17);
+    model.AppendIdentity(out);
+    return out.str();
+  };
+  AMREX_ALWAYS_ASSERT(
+      identity(ModelOptions::Parse("laminar", {}, "resolved", {})).empty());
+  AMREX_ALWAYS_ASSERT(
+      identity(ModelOptions::Parse("smagorinsky", 0., "resolved", {})) ==
+      " smagorinsky=v1 cs=0 wall=resolved");
+  auto const flat = ModelOptions::Parse("smagorinsky", 0.125, "spalding", {});
+  auto const curved =
+      ModelOptions::Parse("smagorinsky", 0.125, "eb_spalding", {});
+  AMREX_ALWAYS_ASSERT(
+      identity(flat) == " smagorinsky=v1 cs=0.125 wall=spalding=v1 kappa=0.4 "
+                        "B=5.5 sample=old_center layer=1" &&
+      identity(curved) == " smagorinsky=v1 cs=0.125 wall=eb_spalding=v2 "
+                          "kappa=0.4 B=5.5 sample=eb2_old pressure=sample_rho");
+
+  auto parse = [](std::string const& options) {
+    return lbm3d::input::Parse(
+        "model.inputs",
+        "package.directory = package\nfluid.kinematic_viscosity = 0.06\n"
+        "run.max_steps = 60\n" +
+            options,
+        lbm3d::input::Stage::Solve, lbm3d::ReadModelOptions);
+  };
+  auto const defaults = parse("").parameters;
+  AMREX_ALWAYS_ASSERT(defaults.at("turbulence.model").front() == "laminar" &&
+                      defaults.at("wall.model").front() == "resolved" &&
+                      !defaults.count("turbulence.cs") &&
+                      !defaults.count("wall.sample_layer"));
+  auto reject = [&](std::string const& options, std::string const& source) {
+    try {
+      parse(options);
+    } catch (std::runtime_error const& error) {
+      AMREX_ALWAYS_ASSERT(std::string(error.what()).find(source) !=
+                          std::string::npos);
+      return;
+    }
+    amrex::Abort("Accepted invalid model configuration: " + options);
+  };
+  reject("turbulence.cs = 0", "model.inputs:4  turbulence.cs");
+  reject("wall.model = spalding", "model.inputs:4  wall.model");
+  reject("wall.sample_layer = 2", "model.inputs:4  wall.sample_layer");
+  std::string const les = "turbulence.model = smagorinsky\n";
+  reject(les, "missing required key turbulence.cs");
+  reject(les + "turbulence.cs = 1e300", "model.inputs:5  turbulence.cs");
+  reject(les + "turbulence.cs = 0\nwall.model = eb_spalding",
+         "model.inputs:5  turbulence.cs");
+  reject(les + "turbulence.cs = 0.125\nwall.model = spalding\n"
+               "wall.sample_layer = 0",
+         "model.inputs:7  wall.sample_layer");
+  reject(les + "turbulence.cs = 0\nrun.benchmark = t16",
+         "t16 requires turbulence.model=laminar");
+}
+} // namespace
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
@@ -45,6 +111,7 @@ int main(int argc, char* argv[]) {
     lbm3d::DiagnosticInputs inputs;
     lbm3d::RunDiagnostics diagnostics(config, inputs);
     if (mode == "valid") {
+      CheckModelInputs();
       // Two plans in one process must preserve their own observer settings
       // and resolve identical output names against their own probe groups.
       auto first = config;

@@ -1,4 +1,5 @@
 #include "DiagnosticOptions.H"
+#include "ModelOptions.H"
 #include "RunPlan.H"
 #include <CasePackage.H>
 #include <InputSession.H>
@@ -14,6 +15,12 @@
 #include <stdexcept>
 
 namespace {
+void ReadRunOptions(lbm3d::input::OptionReader& options) {
+  lbm3d::ReadModelOptions(options);
+  if (!options.Has("run.benchmark"))
+    lbm3d::ReadDiagnosticOptions(options);
+}
+
 char const* BoundaryName(lbm3d::BoundaryCondition boundary) {
   using lbm3d::BoundaryCondition;
   switch (boundary) {
@@ -39,7 +46,7 @@ char const* BoundaryName(lbm3d::BoundaryCondition boundary) {
 
 int main(int argc, char* argv[]) {
   lbm3d::input::InputSession session(argc, argv, lbm3d::input::Stage::Solve,
-                                     lbm3d::ReadDiagnosticOptions);
+                                     ReadRunOptions);
   std::string directory;
   try {
     amrex::ParmParse package_pp("package");

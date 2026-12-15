@@ -116,6 +116,7 @@ SOURCE = {
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
         "StateMetrics StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel wallrestart installed",
+        "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel wallrestart installed",
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84",
     },
     "Solver": {

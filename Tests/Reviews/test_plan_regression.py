@@ -89,6 +89,18 @@ class SelectionTest(unittest.TestCase):
                         {"input", "probes", "probe-fault", "fields", "continuation"},
                     )
 
+    def test_model_options(self):
+        for suffix in (".H", ".cpp"):
+            path = "Source/Application/ModelOptions" + suffix
+            core = regression.plan([path], core_only=True)
+            self.assertIn("75", core["jobs"])
+            self.assertEqual(core["arguments"]["75"], ["--core-only"])
+            self.assertEqual(core["arguments"]["17"], ["--only", "state"])
+            self.assertEqual(core["arguments"]["user"], ["--only", "input"])
+            for job in ("smaginput", "channel", "wallrestart"):
+                self.assertIn(job, core["excluded"])
+                self.assertIn(job, regression.plan([path])["jobs"])
+
     def test_broad_request_overrides_subsets_in_both_orders(self):
         for paths in (
             ["Source/Application/ProbeSeries.cpp", "Tests/Core/user_config.py"],

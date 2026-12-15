@@ -33,24 +33,13 @@ namespace lbm3d {
 namespace {
 // Keep package-dependent input checks identical in preflight and execution.
 // The numerical limits are owned by the core and the hierarchy driver.
-void ValidateRun(LoadedCasePackage const& package,
-                 SolverParameters const& parameters) {
+void ValidateRun(LoadedCasePackage const& package, SolverInput const& input) {
+  auto const& parameters = input.parameters;
   int const levels = LevelCount(package);
   parameters.PlanStop(levels, LevelGeometry(package, 0).CellSize(0));
   for (int level = 0; level < levels; ++level)
     LBM3D::CheckedRelaxationTime(parameters.nu, LevelGeometry(package, level));
-  auto const geometry = LevelGeometry(package, 0);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      parameters.smagorinsky_cs.value_or(0.0) == 0.0 ||
-          package.sponge_layout.boxes.empty(),
-      "Smagorinsky LES with a Type II sponge is not supported.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !parameters.spalding_layer ||
-          (!package.has_surfels && LevelCount(package) == 1 &&
-           ChannelWallValid(package.boundary, geometry.Domain().length(1),
-                            parameters.spalding_layer)),
-      "wall.model=spalding requires one planar channel with periodic x/z "
-      "and paired y walls, ny >= 2*wall.sample_layer.");
+  input.Model().ValidatePackage(package);
 }
 
 void ReportSingle(std::string const& directory,
@@ -187,9 +176,6 @@ struct RunPlan {
       diagnostics.ValidateRefinedOptions();
     diagnostics.ValidateTimingRun(input.parameters);
     bool const feedback = input.wall == WallModel::EbSpalding;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !feedback || (package.has_surfels && count > 1),
-        "wall.model=eb_spalding requires a refined fixed STL package.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         diagnostics.surface_path.empty() || (package.has_surfels && count > 1),
         "Surface density requires a refined Surfel case package.");
@@ -409,7 +395,7 @@ struct RunSession {
 void RunPackage(std::string const& directory, LoadedCasePackage const& package,
                 input::InputSession const& session) {
   auto const config = ReadSolverConfig(package, session);
-  ValidateRun(package, config.physics.parameters);
+  ValidateRun(package, config.physics);
   RunPlan plan(directory, package, config);
   // Prepare the same geometry and probe ownership before allocating AA fields.
   // The mask outlives both the observer and the optional Surfel adapter.

@@ -202,7 +202,9 @@ turbulence.cs = 0.10
 wall.model = resolved
 ```
 
-`turbulence.cs` 只在选择 smagorinsky 时必填。系数须有限、非负，且 18 倍系数平方可表示。0.10 为试验值。零值沿用分子碰撞路径，但断点仍记录模型及系数。续算必须保持原设置。
+选择 `smagorinsky` 时必须填写 `turbulence.cs`，选择 `laminar` 时请删除这一行。系数须有限、非负，且 18 倍系数平方可表示。0.10 为试验值。零值沿用分子碰撞路径，断点仍记录模型及系数。续算时请保留原来的模型、系数和壁面设置。原来使用零系数的 Smagorinsky 断点仍须填写 `turbulence.model = smagorinsky` 和 `turbulence.cs = 0`。
+
+只有平壁 `spalding` 接受 `wall.sample_layer`。切回默认设置时，删除该项和 `turbulence.cs`，将两个模型分别设为 `laminar` 和 `resolved`，也可以省略两个模型键。模型选项可用 `lbm3d --check-config run.inputs` 预检。
 
 [平壁 WMLES 试验模板](ChannelWMLES/)使用单层 uniform，x/z 周期，y 两侧为静止 no_slip_wall。可在前处理文件指定有限的 `force.density_x`，缺省为零。改变体积力需要重新写包。求解文件保留上面的正 Smagorinsky 系数，将壁面部分替换为
 
