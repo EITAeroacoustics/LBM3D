@@ -122,7 +122,7 @@
 4. 在包外用现有驱动的初始化和步末回调连接观察者，参见[单层入口](../Tests/PackageConsumer/observer.cpp)。应用内部由 [RunDiagnostics](Application/RunDiagnostics.cpp) 拥有观察者，[RunPlan](Application/RunPlan.cpp) 按需装配。未开启观察且无其他步末任务时传空回调，不为观察者新增显存、MPI 消息或归约。
 5. 生产迁移限于分组探针。一个 `ProbeObserver` 持有全部组，继续批量采集并刷新 `LBM3D_PROBES_V1` 索引。重启样本仅供验证，探针从下一到期步写出。其他诊断、通用配置注册、断点身份和写状态扩展另行演进。
 
-拟议的[积分面采样](SurfaceSampling.md)沿用同步步末观察接口。脱体面读取物理流场，固壁面读取 IBM 提供的带时刻面片数据。两者只负责采集和并行输出，FW-H 远场计算由独立后处理程序完成。
+规划中的[积分面采样](SurfaceSampling.md)沿用同步步末观察接口。脱体面在格心之间插值，固壁在 Surfel 顶点重构宏观量。两者共用 V1 时序写入器。独立后处理程序只依赖面时序与案例包的只读格式，不链接求解器或 IBM。
 
 ### 源码树外构建与回归
 
