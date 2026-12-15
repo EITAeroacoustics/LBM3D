@@ -33,6 +33,12 @@ python3 -B Tools/plan_regression.py --full
 
 ## 按测试目标执行
 
+安装后的模板和验证程序分开选测。`install` 运行 `Tests/Core/installed_delivery.sh`，检查模板在解包环境中的运行和复用。`verify` 从解包目录执行 `python3 verification/bin/lbm3d_verify.py 新目录`，按 `arguments.verify` 追加 `--case tgv`、`--case duct` 或 `--case sphere`。涉及多个验证案例或验证入口自身变化时，缺省 `standard` 同时检查 TGV、方管和小球。小球的六次恢复预检读取元数据，不能取代 T75 和 T82 的实际续算。
+
+断点比较器的故障测试 `verify-state` 由开发环境单独执行 `python3 Tests/Core/verify_state_contract.py 解包目录/verification/bin/lbm3d_compare_state`，需要 h5py，无需 GPU。只改这份测试脚本时无需重跑模板。修改打包入口或安装构建规则时，同时检查模板、随包验证程序和比较器。
+
+修改工作目录保护时，T82 必须包含 `--only restart` 或执行完整脚本。测试覆盖迁移层目录、子目录、可按名读取但不可列举的断点根和独立工作目录。只运行 `--only paths` 不覆盖迁移断点。
+
 初始化和单步入口改动选 T10，双卡用 `--second-gpu 1` 覆盖奇偶相位冲突及空 rank 的同相位步号冲突。步数上限用恢复回调构造最后一个合法步，无需长程推进。
 
 T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
@@ -67,7 +73,7 @@ T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申�
 python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input --only inlet
 ```
 
-模板变更还会选中直接读取该输入的测试。例如修改 `RefinedSphere3D/body.stl` 会重建分层包并核查相关输出和恢复，单改同目录下的 `run.inputs` 只检查安装模板与模型输入。新增模板需登记读取者。共用脚本的选测覆盖已知调用路径，改动返回值、命令行或文件结构时仍需检查其他读取者。
+模板变更还会选中直接读取该输入的测试。`RefinedSphere3D` 的前处理输入、运行输入或 STL 变更都会选中安装模板与 `verify --case sphere`。前处理输入或 STL 变化还会重建分层包并核查相关输出和恢复。新增模板需登记读取者。共用脚本的选测覆盖已知调用路径，改动返回值、命令行或文件结构时仍需检查其他读取者。
 
 ### 选择示例
 

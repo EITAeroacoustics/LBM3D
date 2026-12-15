@@ -26,7 +26,9 @@ RUN_RECORD = re.compile(
     r"AMReX \([^\n)]+\) finalized)$",
     re.M,
 )
-FIELD_COUNT = 23
+# StateSummary prints rho and velocity, then the 19 physical populations.
+# The established population IDs start at 6, leaving components 4 and 5 unused.
+SUMMARY_FIELDS = frozenset(f"0:{comp}" for comp in (*range(4), *range(6, 25)))
 STAT_TOL = 1e-9
 MASS_TOL = 1e-8
 
@@ -188,7 +190,7 @@ def main() -> None:
                 args.mpi_options,
                 args.rank_wrapper,
                 options,
-                FIELD_COUNT,
+                SUMMARY_FIELDS,
                 steps,
             )
             result["metrics"] = parse_metrics(Path(result["log"]), steps, ranks)

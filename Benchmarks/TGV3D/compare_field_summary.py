@@ -15,9 +15,13 @@ CONFIGS = {
     2: ("0,2", ["mpirun", "--map-by", "ppr:1:numa", "--bind-to", "numa", "-np", "2"]),
     4: ("0,1,2,3", ["mpirun", "--map-by", "ppr:2:numa", "--bind-to", "numa", "-np", "4"]),
 }
-SUMMARY = re.compile(r"^FIELD_SUMMARY lev=(\d+) comp=(\d+) "
-                     r"sum=(\S+) norm2=(\S+) min=(\S+) max=(\S+) "
-                     r"hash0=(\d+) hash1=(\d+)$", re.M)
+SUMMARY_MARKER = re.compile(r"(?<!\S)FIELD_SUMMARY\b")
+NUMBER = r"([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
+SUMMARY = re.compile(
+    r"FIELD_SUMMARY lev=([0-9]+) comp=([0-9]+) "
+    rf"sum={NUMBER} norm2={NUMBER} min={NUMBER} max={NUMBER} "
+    r"hash0=([0-9]{1,20}) hash1=([0-9]{1,20})"
+)
 HALO_SEND = re.compile(r"LBM_HALO_EXCHANGE active=1 .*?"
                        r"rank0_send_values=(\d+)/(\d+)")
 
@@ -38,9 +42,47 @@ def max_numeric_difference(baseline: dict, optimized: dict) -> float:
     return max(differences) if all(math.isfinite(value) for value in differences) else math.inf
 
 
-def run(binary: Path, root: Path, ranks: int,
-        mpirun: str, mpi_options: str, rank_wrapper: Optional[Path],
-        input_options: list[str], expected_fields: int, steps: int) -> dict:
+def parse_summaries(log: Path, text: str, expected_fields: frozenset[str]) -> dict:
+    """Validate every record before indexing so duplicates cannot mask failures."""
+    summaries = {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not SUMMARY_MARKER.search(line):
+            continue
+        match = SUMMARY.fullmatch(line)
+        if not match:
+            raise RuntimeError(f"malformed FIELD_SUMMARY at {log}:{number}")
+        level, component, *values = match.groups()
+        field = f"{level}:{component}"
+        if field not in expected_fields:
+            raise RuntimeError(f"unexpected FIELD_SUMMARY {field} at {log}:{number}")
+        if field in summaries:
+            raise RuntimeError(f"duplicate FIELD_SUMMARY {field} at {log}:{number}")
+        stats = [float(value) for value in values[:4]]
+        if (
+            not all(map(math.isfinite, stats))
+            or stats[1] < 0
+            or stats[2] > stats[3]
+            or any(int(value) >= 1 << 64 for value in values[4:])
+        ):
+            raise RuntimeError(f"invalid FIELD_SUMMARY {field} at {log}:{number}")
+        summaries[field] = values
+    missing = expected_fields - summaries.keys()
+    if missing:
+        raise RuntimeError(f"missing FIELD_SUMMARY {sorted(missing)} in {log}")
+    return summaries
+
+
+def run(
+    binary: Path,
+    root: Path,
+    ranks: int,
+    mpirun: str,
+    mpi_options: str,
+    rank_wrapper: Optional[Path],
+    input_options: list[str],
+    expected_fields: frozenset[str],
+    steps: int,
+) -> dict:
     visible, launcher = CONFIGS[ranks]
     root.mkdir(parents=True, exist_ok=True)
     log = root / "run.log"
@@ -65,16 +107,7 @@ def run(binary: Path, root: Path, ranks: int,
     if full_fields:
         raise RuntimeError(f"unexpected full-field output in {root}: {full_fields}")
     log_text = log.read_text(errors="replace")
-    summaries = {f"{lev}:{comp}": [total, norm, minimum, maximum,
-                                   hash0, hash1]
-                 for lev, comp, total, norm, minimum, maximum, hash0, hash1
-                 in SUMMARY.findall(log_text)}
-    if len(summaries) != expected_fields:
-        raise RuntimeError(f"expected {expected_fields} final-field summaries, "
-                           f"got {len(summaries)}: {log}")
-    for field, values in summaries.items():
-        if not all(math.isfinite(float(value)) for value in values[:4]):
-            raise RuntimeError(f"non-finite final-field summary {field}: {log}")
+    summaries = parse_summaries(log, log_text, expected_fields)
     halo_send = HALO_SEND.search(log_text)
     return {"command": command, "visible_devices": visible,
             "full_field_outputs": full_fields,

@@ -4,7 +4,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from T08_gpu_smoke import parse_metrics
+import compare_field_summary as compact
+from T08_gpu_smoke import SUMMARY_FIELDS, parse_metrics
 
 
 def smoke_log(ranks, steps):
@@ -98,6 +99,64 @@ class SmokeMetrics(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 self.parse("".join(changed))
+
+
+class SmokeSummaries(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            f"FIELD_SUMMARY lev=0 comp={component} sum=-5e-06 norm2=3.5 "
+            "min=-2 max=1 hash0=0 hash1=18446744073709551615"
+            for component in range(25)
+            if component not in (4, 5)
+        ]
+
+    def parse(self, rows):
+        text = smoke_log(4, 10) + "\n".join(rows) + "\n"
+        return compact.parse_summaries(Path("run.log"), text, SUMMARY_FIELDS)
+
+    def test_preserve_components_statistics_and_hashes(self):
+        fields = self.parse(self.rows)
+        self.assertEqual(len(fields), 23)
+        self.assertEqual(
+            fields["0:24"], ["-5e-06", "3.5", "-2", "1", "0", "18446744073709551615"]
+        )
+        other = self.parse(reversed(self.rows))
+        self.assertEqual(fields, other)
+        other["0:6"][1] = "4.5"
+        self.assertEqual(compact.max_numeric_difference(fields, other), 1)
+
+    def test_missing_repeated_and_substituted_components(self):
+        with self.assertRaisesRegex(RuntimeError, "missing FIELD_SUMMARY.*0:24"):
+            self.parse(self.rows[:-1])
+        with self.assertRaisesRegex(RuntimeError, "duplicate FIELD_SUMMARY 0:2 "):
+            self.parse([self.rows[2], *self.rows])
+        for label in ("lev=1 comp=24", "lev=0 comp=4", "lev=0 comp=5", "lev=0 comp=25"):
+            bad = self.rows[-1].replace("lev=0 comp=24", label)
+            with (
+                self.subTest(label=label),
+                self.assertRaisesRegex(RuntimeError, "unexpected FIELD_SUMMARY"),
+            ):
+                self.parse([*self.rows[:-1], bad])
+
+    def test_invalid_record_before_complete_set_is_not_ignored(self):
+        for token, invalid in (
+            ("sum=-5e-06", "sum=nan"),
+            ("norm2=3.5", "norm2=1e500"),
+            ("min=-2", "min=2"),
+            ("norm2=3.5", "norm2=-3.5"),
+            ("FIELD_SUMMARY", "garbled FIELD_SUMMARY"),
+            ("hash0=0", "hash0=-1"),
+            ("hash0=0", "hash0=18446744073709551616"),
+            ("hash1=18446744073709551615", ""),
+        ):
+            bad = self.rows[2].replace(token, invalid)
+            with (
+                self.subTest(bad=bad),
+                self.assertRaisesRegex(
+                    RuntimeError, r"(malformed|invalid) FIELD_SUMMARY.*run\.log:"
+                ),
+            ):
+                self.parse([bad, *self.rows])
 
 
 if __name__ == "__main__":

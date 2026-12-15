@@ -1,3 +1,4 @@
+#include "Checkpoint.H"
 #include "DiagnosticOptions.H"
 #include "ModelOptions.H"
 #include "RunPlan.H"
@@ -45,8 +46,9 @@ char const* BoundaryName(lbm3d::BoundaryCondition boundary) {
 } // namespace
 
 int main(int argc, char* argv[]) {
-  lbm3d::input::InputSession session(argc, argv, lbm3d::input::Stage::Solve,
-                                     ReadRunOptions);
+  lbm3d::input::InputSession session(
+      argc, argv, lbm3d::input::Stage::Solve, ReadRunOptions,
+      lbm3d::CheckpointPlan::CheckWorkingDirectory);
   std::string directory;
   try {
     amrex::ParmParse package_pp("package");

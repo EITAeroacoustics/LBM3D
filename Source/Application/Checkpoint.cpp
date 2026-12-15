@@ -267,6 +267,19 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
     check(end);
 }
 } // namespace
+void CheckpointPlan::CheckWorkingDirectory(std::string const& restart,
+                                           fs::path const& cwd) {
+  // Before package loading, the finest possible 2:1 clock is bounded by
+  // the value bits of the signed step counter (see PlanStop). Check only
+  // named levels, even across gaps. Directory listing need not be allowed.
+  for (int level = 0; level < std::numeric_limits<int>::digits; ++level) {
+    auto const archive = LevelPath(restart, level);
+    if (fs::is_symlink(archive))
+      input::ProtectedInputs({}, archive)
+          .Check(cwd, "Choose a working directory");
+  }
+}
+
 CheckpointPlan::CheckpointPlan(std::string const& directory,
                                LoadedCasePackage const& package,
                                SolverInput const& input_options,

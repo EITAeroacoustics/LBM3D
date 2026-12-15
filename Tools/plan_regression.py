@@ -53,7 +53,9 @@ EXTRA = {
     "T77": "跨分区断点 I/O、驱动与故障传播",
     "T84": "只读观察者的独立采样、预检、关闭与跨分区恢复",
     "pv": "用 ParaView 实读本次所选的科学场或表面输出",
-    "install": "从解包目录复跑受影响的模板和验证入口",
+    "install": "从解包目录运行 installed_delivery.sh 模板检查",
+    "verify": "运行解包后的 verification/bin/lbm3d_verify.py，默认 standard",
+    "verify-state": "用 verify_state_contract.py 检查解包后的断点比较器",
     "trace": "退出链取证及完整场后非零退出负例，不纳入计时",
     "build": "核对构建选项、实际受影响的目标及其运行路径",
     "probe-fault": "写入中的替换、截断和发布冲突，核查断点与最终文件",
@@ -76,8 +78,8 @@ NEEDS = {
     "T77": "78write",
 }
 
-# A suffix narrows a job to the script's repeatable --only targets. A bare
-# job requests all targets and takes precedence over any narrower request.
+# A suffix narrows a job to --only targets or the verifier's single --case.
+# A bare job requests all targets and takes precedence over narrower requests.
 PROBE = "17@probes 22 82@restart user@probes,probe-fault,continuation probe-fault T84"
 FIELDS = "78 79 80"
 DIAGNOSTIC_FILES = f"{PROBE} 17@plane user@input,fields 82@paths 67 {FIELDS}"
@@ -113,7 +115,7 @@ SOURCE = {
         "SamplePlane": "14 17@plane user@fields 78",
         "ScientificFile ScientificOutput NativePlane OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80",
-        "Checkpoint": RESTART + " user@restart wallrestart T84",
+        "Checkpoint": RESTART + " user@restart wallrestart T84 verify@sphere",
         "CaseMapping": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"{REFLECTION} 67 78 82@restart wallrestart",
@@ -122,7 +124,7 @@ SOURCE = {
         "StateMetrics StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel wallrestart installed",
         "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel wallrestart installed",
-        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84",
+        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere",
     },
     "Solver": {
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control",
@@ -206,18 +208,22 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py": "34 61-sparse-sponge",
     "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 71 73 75@refined",
     "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
-    "Benchmarks/RefinedSphere3D/block_archive.py": "33 34 58 70 72 75 T77 installed",
+    "Benchmarks/RefinedSphere3D/block_archive.py": "33 34 58 70 72 75 T77 installed verify-state",
     "Benchmarks/RefinedSphere3D/generate_d96_box_wake.py": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71",
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
     "Benchmarks/TGV3D/PreprocessCase.cpp": "08 15 27",
+    "Benchmarks/TGV3D/compare_field_summary.py": "08 verify@tgv",
+    "Benchmarks/TGV3D/T08_gpu_smoke.py": "08 verify@tgv",
+    "Benchmarks/TGV3D/inputs_smoke_64": "08 15 installed@TGV3D verify@tgv",
+    "Benchmarks/SquareDuct/T14_square_duct.py": "14 verify@duct",
     "Benchmarks/TGV3D/T11_mpi_bitwise.py": "11 15 19 23 24 62",
     "Benchmarks/SquareDuct/PreprocessCase.cpp": "14 74 T16",
     "Benchmarks/Sphere3D/PreprocessCase.cpp": "24 33 34 70 83",
     "Tests/Core/aa_double_buffer_contract.cpp": "aa",
     "Tests/Core/StateStream.cpp": "11 27 31 34",
-    "Tests/Core/ArchiveDigest.H": "72 install",
+    "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state",
     "Tests/Core/checkpoint_rss.cpp": "T77",
     "Tests/Core/installed_cases.py": "installed",
     "Tests/PackageConsumer/VelocityObserver.H": "consumer T84",
@@ -225,7 +231,7 @@ SCRIPTS = {
     "Tests/PackageConsumer/observer.cpp": "consumer",
     "Tests/Core/T19_mixed_boundary_package.py": "19 23",
     "Tests/Core/installed_delivery.sh": "installed install",
-    "Tests/Core/verify_state_contract.py": "install",
+    "Tests/Core/verify_state_contract.py": "verify-state",
     "Tests/Core/user_config.py": "user",
     "Tests/Core/trace_mpi_exit.py": "61-sparse-sponge trace",
     "Tests/Core/mpi_exit_trace.cpp": "61-sparse-sponge trace",
@@ -271,9 +277,11 @@ SCRIPTS = {
     "Tests/IBM/reflected_target_routes.cpp": ROUTES,
     "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge",
     "Tests/IBM/reflected_transport_distributed.cpp": "33",
-    "Tools/package_runtime.sh": "installed install",
+    "Tools/package_runtime.sh": "installed install verify verify-state",
+    "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
+    "Tools/verification/compare_state.cpp": "build verify@sphere verify-state",
     "Tools/amrex_layout.cpp": "regions",
-    "CMakeLists.txt": "build consumer checkdeps installed install 08",
+    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08",
 }
 LOCAL = {
     ".clang-format",
@@ -314,8 +322,10 @@ def example_jobs(template: str, name: str) -> str | None:
         jobs += " smaginput"
     if template == "RefinedTGV" and geometry:
         jobs += " regions 81"
-    if template == "RefinedSphere3D" and geometry:
-        jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77"
+    if template == "RefinedSphere3D":
+        jobs += " verify@sphere"
+        if geometry:
+            jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77"
     if template in {"FixedSTL", "NonconvexSTL"} and (geometry or name == "layout.txt"):
         jobs += " wallguard-package wallsampling-package wallgroup walluniform"
         jobs += " 82" if template == "FixedSTL" else " wallrestart"
@@ -352,7 +362,7 @@ def affected(path: str) -> str | None:
     if path.startswith(("cmake/", "Tests/PackageConsumer/")):
         return "build consumer checkdeps installed"
     if path.startswith("Tools/verification/"):
-        return "install installed"
+        return "install installed verify"
     if path.startswith("Examples/") and len(file.parts) == 3:
         return example_jobs(file.parts[1], file.name)
     return None
@@ -385,6 +395,8 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "T77",
             "T84",
             "install",
+            "verify",
+            "verify-state",
             "build",
             "probe-fault",
         ]:
@@ -444,7 +456,12 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
     arguments = {
         job: [arg for target in sorted(names) for arg in ("--only", target)]
         for job, names in targets.items()
+        if job != "verify"
     }
+    # The installed CLI accepts one --case. Mixed changes use its default
+    # standard set; template isolation alone never runs the verifier.
+    if len(targets.get("verify", ())) == 1:
+        arguments["verify"] = ["--case", next(iter(targets["verify"]))]
     if core_only and "aa" in reasons:
         arguments["aa"] = ["test.core_only=1"]
         excluded.append("aa@smagorinsky")

@@ -284,6 +284,41 @@ def main():
         moved = work / "moved-level"
         level.rename(moved)
         level.symlink_to(moved, target_is_directory=True)
+        # The run record is published before the solver reads the checkpoint.
+        # Neither real execution nor preflight may create a file in that tree.
+        moved_inputs = (
+            BASE.replace("= package", f"= {work / 'package'}")
+            + f"restart.path = {work / 'saved'}\n"
+        )
+        subdirectory = moved / "nested"
+        subdirectory.mkdir()
+        before = checkpoint_snapshot(moved)
+        for cwd in (moved, subdirectory):
+            for check in (True, False):
+                run(
+                    moved_inputs,
+                    2,
+                    check,
+                    "Choose a working directory outside the restart directory",
+                    cwd=cwd,
+                )
+                assert checkpoint_snapshot(moved) == before
+        subdirectory.rmdir()
+        run(moved_inputs, 2, check=True)
+        # A shared restart can allow named lookups without directory listing.
+        permissions = checkpoint.stat().st_mode & 0o7777
+        try:
+            checkpoint.chmod(0o111)
+            run(moved_inputs, 2, check=True)
+            run(
+                moved_inputs,
+                2,
+                True,
+                "Choose a working directory outside the restart directory",
+                cwd=moved,
+            )
+        finally:
+            checkpoint.chmod(permissions)
         run(
             "",
             direct=[

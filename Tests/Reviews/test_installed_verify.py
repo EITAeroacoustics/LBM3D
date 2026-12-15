@@ -13,6 +13,8 @@ SPEC = importlib.util.spec_from_file_location("lbm3d_verify", SCRIPT)
 verify = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify)
 
+PACKAGE_HEADER = "LBM3D_CASE_V23\nsphere metadata\n"
+
 
 class VerificationTest(unittest.TestCase):
     def setUp(self):
@@ -190,7 +192,7 @@ class VerificationTest(unittest.TestCase):
         self.assertFalse(self.result()["cases"]["scaling"]["performance_eligible"])
 
     @staticmethod
-    def snapshot(path, step, ranks, bad_clock=False):
+    def snapshot(path, step, ranks, bad_clock=False, replace=None):
         content = (
             f"LBM3D_RESTART_HDF5_2 {step} 4 mpio\n"
             + "".join(f"{ranks * 10 + level}\n" for level in range(4))
@@ -198,17 +200,24 @@ class VerificationTest(unittest.TestCase):
                 f"{level} {(step << level) + int(bad_clock and level == 3)}\n"
                 for level in range(4)
             )
-            + "D3Q19 metadata\n"
-        ).encode()
+            + "D3Q19 BGK EQ3 AA dimensionless coarse_fine=chen2006_v1 static=11\n"
+            + "dt 0 1\ndt 1 0.5\ndt 2 0.25\ndt 3 0.125\n"
+            + PACKAGE_HEADER
+        )
+        if replace:
+            content = content.replace(*replace)
+        content = content.encode()
         (path / "Header").write_bytes(content)
         (path / "Complete").write_text(
             f"LBM3D_RESTART_HDF5_2 {verify.header_checksum(content)}\n"
         )
 
-    def test_all_levels_and_phases(self):
+    def run_sphere(self, restart):
         template = self.root / "share/lbm3d/RefinedSphere3D"
         template.mkdir(parents=True)
-        (template / "run.inputs").write_text("package.directory = package\n")
+        (template / "run.inputs").write_text(
+            "package.directory = package\nplane.output_file = center.xdmf\n"
+        )
         pairs = []
 
         def launch(command, work, log, env):
@@ -219,14 +228,52 @@ class VerificationTest(unittest.TestCase):
                 self.assertEqual(
                     command[3:], [str(10 + level), str(ranks * 10 + level)]
                 )
+            elif command[-2:] == ["--config", "preprocess.inputs"]:
+                (work / "package").mkdir()
+                (work / "package/Header").write_text(PACKAGE_HEADER)
             elif command[-2:] == ["--config", "run.inputs"]:
+                (work / "center.xdmf").touch()
                 for step in (1, 2):
                     path = work / f"state_{step}"
                     path.mkdir()
                     self.snapshot(path, step, int(work.name[1:]))
+            elif command[-1] not in ("run.inputs", "preprocess.inputs"):
+                self.assertEqual(command[:3], ["mpirun", "-np", "1"])
+                self.assertEqual(
+                    command[-3:-1], [self.root / "bin/lbm3d", "--check-config"]
+                )
+                inputs = (work / command[-1]).read_text()
+                self.assertIn("package.directory = ../package\n", inputs)
+                self.assertNotIn("checkpoint.prefix", inputs)
+                self.assertFalse((work / "center.xdmf").exists())
+                path = inputs.split("restart.path = ")[1].strip()
+                self.assertTrue((work / path / "Header").is_file())
+                restart(command, path, log)
 
         with patch.object(verify, "run", launch):
             self.execute("sphere")
+        return pairs
+
+    @staticmethod
+    def diagnostics(path):
+        step = path[-1]
+        return (
+            f"LBM_RESTART path={path} step={step} driver=mpio\n"
+            f"# plan mapping=automatic coarse_fine=chen2006_v1 restart={path} "
+            f"restart_step={step} read_driver=mpio\n# CONFIG_OK solve\n"
+        )
+
+    def test_all_levels_and_phases(self):
+        paths = []
+
+        def preflight(command, path, log):
+            paths.append(path)
+            log.write(self.diagnostics(path))
+
+        pairs = self.run_sphere(preflight)
+        self.assertCountEqual(
+            paths, [f"../r{r}/state_{s}" for r in (1, 2, 4) for s in (1, 2)]
+        )
         expected = {
             f"r{ranks}/state_{step}/AA_{level}/State.h5"
             for ranks in (2, 4)
@@ -235,18 +282,72 @@ class VerificationTest(unittest.TestCase):
         }
         self.assertCountEqual(pairs, expected)
         self.assertFalse(list(self.out.rglob("state_*")))
+        report = json.loads((self.out / "sphere/result.json").read_text())
+        report["restart_preflights"].pop()
+        with self.assertRaisesRegex(ValueError, "Incomplete sphere restart"):
+            verify.check_result("sphere", report, {}, None)
+
+    def test_reader_rejection_beats_success_diagnostics(self):
+        def reject(command, path, log):
+            log.write(self.diagnostics(path))
+            if path == "../r4/state_2":
+                raise subprocess.CalledProcessError(7, command)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_sphere(reject)
+        self.assertEqual(self.result()["cases"]["sphere"]["status"], "failed")
+        self.assertFalse((self.out / "sphere/result.json").exists())
+
+    def test_zero_exit_requires_current_restart_diagnostics(self):
+        path = "../r1/state_1"
+        good = self.diagnostics(path)
+        for message in (
+            "",
+            good.replace("r1/", "r2/"),
+            good.replace("step=1", "step=2"),
+            good.replace("driver=mpio", "driver=subfiling"),
+            good.replace("coarse_fine=chen2006_v1", "coarse_fine=previous"),
+            good.replace("restart_step=1", "restart_step=1 restart_step=2"),
+            good.replace("# CONFIG_OK solve", ""),
+            good + good,
+        ):
+            with self.subTest(message=message), tempfile.TemporaryFile("w+") as log:
+                log.write(good)
+                with (
+                    patch.object(
+                        verify, "run", side_effect=lambda *args: log.write(message)
+                    ),
+                    self.assertRaisesRegex(ValueError, "restart diagnostics"),
+                ):
+                    verify.check_restart([], self.root, "", 1, 1, log, {})
 
     def test_wrong_checkpoint_phase_rejected(self):
         self.snapshot(self.root, 2, 1)
         with self.assertRaises(ValueError):
-            verify.check_snapshot(self.root, 1)
+            verify.check_snapshot(self.root, 1, PACKAGE_HEADER)
         self.snapshot(self.root, 1, 1, bad_clock=True)
         with self.assertRaises(ValueError):
-            verify.check_snapshot(self.root, 1)
+            verify.check_snapshot(self.root, 1, PACKAGE_HEADER)
+
+    def test_wrong_metadata_rejected_with_recomputed_marker(self):
+        for change in (
+            ("coarse_fine=chen2006_v1", ""),
+            ("coarse_fine=chen2006_v1", "coarse_fine=chen2006_v2"),
+            ("static=11", "coarse_fine=previous static=11"),
+            ("dt 3 0.125", "dt 3 0.25"),
+            ("dt 1 0.5\n", ""),
+            (PACKAGE_HEADER, ""),
+            (PACKAGE_HEADER, PACKAGE_HEADER.rstrip()),
+            ("sphere metadata", "other geometry"),
+        ):
+            with self.subTest(change=change):
+                self.snapshot(self.root, 1, 1, replace=change)
+                with self.assertRaises(ValueError):
+                    verify.check_snapshot(self.root, 1, PACKAGE_HEADER)
 
     def test_stale_marker_rejected(self):
         self.snapshot(self.root, 1, 1)
         with (self.root / "Header").open("ab") as stream:
             stream.write(b"extra metadata\n")
         with self.assertRaises(ValueError):
-            verify.check_snapshot(self.root, 1)
+            verify.check_snapshot(self.root, 1, PACKAGE_HEADER)

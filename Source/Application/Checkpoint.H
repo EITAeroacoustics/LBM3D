@@ -1,6 +1,7 @@
 #ifndef LBM3D_CHECKPOINT_H_
 #define LBM3D_CHECKPOINT_H_
 #include <BlockArchive.H>
+#include <filesystem>
 #include <string>
 #include <vector>
 namespace lbm3d {
@@ -16,6 +17,8 @@ struct CheckpointConfig {
 };
 class CheckpointPlan {
 public:
+  static void CheckWorkingDirectory(std::string const& restart,
+                                    std::filesystem::path const& cwd);
   CheckpointPlan(std::string const& directory, LoadedCasePackage const& package,
                  SolverInput const& input, CheckpointConfig const& config,
                  DiagnosticsConfig const& diagnostics);

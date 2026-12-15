@@ -222,6 +222,13 @@ class SelectionTest(unittest.TestCase):
                 self.assertTrue(expected <= jobs.keys())
         run = regression.plan(["Examples/RefinedSphere3D/run.inputs"])
         self.assertEqual(set(run["jobs"]), {"installed", "smaginput"})
+        for name in ("run.inputs", "preprocess.inputs", "body.stl"):
+            with self.subTest(name=name):
+                selected = regression.plan(
+                    [f"Examples/RefinedSphere3D/{name}"], core_only=True
+                )
+                self.assertIn("verify", selected["additional"])
+                self.assertEqual(selected["arguments"]["verify"], ["--case", "sphere"])
         wall = regression.plan(["Examples/WallComparison/probes.csv"])
         self.assertEqual(wall["arguments"]["user"], ["--only", "walls"])
         restart = regression.plan(["Examples/UniformFlow/restart.inputs"])
@@ -230,6 +237,8 @@ class SelectionTest(unittest.TestCase):
     def test_shared_test_helpers(self):
         for path, expected in {
             "Benchmarks/Refinement/T28_four_level.py": {"28", "thin", "29", "bits"},
+            "Benchmarks/TGV3D/compare_field_summary.py": {"08", "verify"},
+            "Benchmarks/TGV3D/T08_gpu_smoke.py": {"08", "verify"},
             "Benchmarks/TGV3D/T11_mpi_bitwise.py": {"11", "15", "19", "23", "24", "62"},
             "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": {"58", "71", "73", "75"},
             "Tests/IBM/T67_surfel_vertex_density.py": {"67", "73", "pv"},
@@ -241,6 +250,53 @@ class SelectionTest(unittest.TestCase):
                 self.assertTrue(
                     expected <= plan["jobs"].keys() | plan["additional"].keys()
                 )
+
+    def test_installed_verifier_is_distinct_from_template_checks(self):
+        duct = "Benchmarks/SquareDuct/T14_square_duct.py"
+        tgv = "Benchmarks/TGV3D/compare_field_summary.py"
+        for path, case in ((duct, "duct"), (tgv, "tgv")):
+            selected = regression.plan([path], core_only=True)
+            self.assertEqual(selected["arguments"]["verify"], ["--case", case])
+            self.assertNotIn("install", selected["additional"])
+        smoke = regression.plan(["Benchmarks/TGV3D/inputs_smoke_64"])
+        self.assertTrue({"08", "15"} <= smoke["jobs"].keys())
+        self.assertEqual(smoke["arguments"]["installed"], ["--only", "TGV3D"])
+        for selected in (
+            regression.plan([], full=True, core_only=True),
+            regression.plan([duct, tgv]),
+            regression.plan([tgv, "Tools/verification/lbm3d_verify.py"]),
+        ):
+            self.assertIn("verify", selected["additional"])
+            self.assertNotIn("verify", selected["arguments"])
+
+    def test_installed_checkpoint_consumers(self):
+        for path in (
+            "Source/Application/Checkpoint.cpp",
+            "Source/Application/RunPlan.cpp",
+            "Tests/Core/ArchiveDigest.H",
+            "Tools/verification/compare_state.cpp",
+        ):
+            with self.subTest(path=path):
+                selected = regression.plan([path], core_only=True)
+                self.assertEqual(selected["arguments"]["verify"], ["--case", "sphere"])
+        for path in (
+            "CMakeLists.txt",
+            "Tools/verification/CMakeLists.txt",
+            "Tools/package_runtime.sh",
+            "Tests/Core/ArchiveDigest.H",
+            "Tools/verification/compare_state.cpp",
+            "Benchmarks/RefinedSphere3D/block_archive.py",
+        ):
+            with self.subTest(path=path):
+                selected = regression.plan([path], core_only=True)
+                self.assertIn("verify-state", selected["additional"])
+                if "install" in selected["additional"]:
+                    self.assertIn("verify", selected["additional"])
+                    self.assertNotIn("verify", selected["arguments"])
+        offline = regression.plan(["Tests/Core/verify_state_contract.py"])
+        self.assertEqual(set(offline["additional"]), {"verify-state"})
+        self.assertFalse(offline["jobs"])
+        self.assertIn("verify-state", regression.plan([], full=True)["additional"])
 
     def test_separate_short_sphere_and_d96(self):
         sphere = regression.plan(

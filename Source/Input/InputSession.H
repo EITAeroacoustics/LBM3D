@@ -3,6 +3,7 @@
 
 #include "UserInput.H"
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 
 namespace lbm3d::input {
@@ -15,8 +16,13 @@ struct RunResult {
 
 class InputSession {
 public:
+  // The application knows which restart subdirectories may be relocated.
+  // Check on the I/O rank before creating the effective input record.
+  using CheckRestartLocation = void (*)(std::string const& restart,
+                                        std::filesystem::path const& cwd);
   InputSession(int& argc, char**& argv, Stage stage,
-               ReadOptions extra = nullptr);
+               ReadOptions extra = nullptr,
+               CheckRestartLocation check_restart_location = nullptr);
   std::vector<OutputFile> const& Outputs() const { return m_outputs; }
   bool CheckOnly() const { return m_check; }
   bool Enabled() const { return m_enabled; }

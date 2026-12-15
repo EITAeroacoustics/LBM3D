@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 FUNCTIONAL = ("tgv", "duct", "sphere")
+REFINEMENT = "coarse_fine=chen2006_v1"
 SCRIPTS = {
     "tgv": "TGV3D/T08_gpu_smoke.py",
     "duct": "SquareDuct/T14_square_duct.py",
@@ -51,31 +52,71 @@ def header_checksum(data):
     return str(value)
 
 
-def check_snapshot(directory, step):
-    # A complete restart binds the hierarchy clocks and the AA index identities.
-    # The companion compares the actual HDF5 arrays too, including boundary slots.
+def check_snapshot(directory, step, package_header):
+    # Pin the installed sphere's unit coarse spacing and 2:1 subcycling.
+    # Keep the embedded case header opaque, including its final newline.
     marker = (directory / "Complete").read_text().split()
     data = (directory / "Header").read_bytes()
-    header = data.decode().splitlines()
+    header = data.decode().split("\n", 14)
     if (
         len(marker) != 2
         or marker[0] != "LBM3D_RESTART_HDF5_2"
         or marker[1] != header_checksum(data)
-        or len(header) < 10
+        or len(header) != 15
         or header[5:9] != [f"{level} {step << level}" for level in range(4)]
         or header[0].split() != [marker[0], str(step), "4", "mpio"]
     ):
         raise ValueError(f"Unexpected four-level checkpoint in {directory}")
+    methods = [token for token in header[9].split() if token.startswith("coarse_fine=")]
+    if methods != [REFINEMENT]:
+        raise ValueError(f"Expected {REFINEMENT} in {directory}")
+    if header[10:14] != ["dt 0 1", "dt 1 0.5", "dt 2 0.25", "dt 3 0.125"]:
+        raise ValueError(f"Unexpected level time steps in {directory}")
+    if not package_header or header[14] != package_header:
+        raise ValueError(f"Case header mismatch in {directory}")
     return header[1:5], header[5:]
+
+
+def check_restart(solver, directory, config, ranks, step, log, env):
+    # Let the production reader validate its full metadata and HDF5 contract.
+    # One rank suffices for preflight, which neither restores nor advances AA.
+    path = f"../r{ranks}/state_{step}"
+    inputs = f"r{ranks}-restart-{step}.inputs"
+    (directory / inputs).write_text(config + f"\nrestart.path = {path}\n")
+    start = log.tell()
+    run(["mpirun", "-np", "1", *solver, "--check-config", inputs], directory, log, env)
+    log.seek(start)
+    lines = log.read().splitlines()
+    restarts = [line for line in lines if line.startswith("LBM_RESTART ")]
+    keys = ("coarse_fine=", "restart=", "restart_step=", "read_driver=")
+    plans = [
+        [token for token in line.split() if token.startswith(keys)]
+        for line in lines
+        if line.startswith("# plan ")
+    ]
+    expected = [
+        REFINEMENT,
+        f"restart={path}",
+        f"restart_step={step}",
+        "read_driver=mpio",
+    ]
+    if (
+        restarts != [f"LBM_RESTART path={path} step={step} driver=mpio"]
+        or plans != [expected]
+        or lines.count("# CONFIG_OK solve") != 1
+    ):
+        raise ValueError(f"Missing or inconsistent restart diagnostics for {path}")
 
 
 def sphere(root, bench, out, log, env):
     out.mkdir()
     wrapper = bench / "TGV3D/rank_gpu.py"
-    solver = root / "bin/lbm3d"
+    solver = [sys.executable, wrapper, root / "bin/lbm3d"]
     writer = root / "bin/lbm3d_preprocess"
     compare = root / "verification/bin/lbm3d_compare_state"
     checks = []
+    restarts = []
+    references = {}
     with tempfile.TemporaryDirectory(dir=out) as temporary:
         work = Path(temporary) / "case"
         shutil.copytree(root / "share/lbm3d/RefinedSphere3D", work)
@@ -94,6 +135,11 @@ def sphere(root, bench, out, log, env):
                 log,
                 env,
             )
+        package_header = (work / "package/Header").read_bytes().decode()
+        # The template requests new XDMF outputs. Preflight in a clean sibling
+        # directory so the producer's existing files cannot collide with them.
+        reader = work / "reader"
+        reader.mkdir()
         for ranks in (1, 2, 4):
             directory = work / f"r{ranks}"
             directory.mkdir()
@@ -105,16 +151,7 @@ def sphere(root, bench, out, log, env):
             shutil.copyfile(directory / inputs, out / f"r{ranks}.inputs")
             for option in ("--check-config", "--config"):
                 run(
-                    [
-                        "mpirun",
-                        "-np",
-                        str(ranks),
-                        sys.executable,
-                        wrapper,
-                        solver,
-                        option,
-                        inputs,
-                    ],
+                    ["mpirun", "-np", str(ranks), *solver, option, inputs],
                     directory,
                     log,
                     env,
@@ -122,10 +159,15 @@ def sphere(root, bench, out, log, env):
             for step in (1, 2):
                 current = directory / f"state_{step}"
                 reference = work / f"r1/state_{step}"
-                identities, metadata = check_snapshot(current, step)
+                identities, metadata = check_snapshot(current, step, package_header)
+                check_restart(solver, reader, config, ranks, step, log, env)
+                restarts.append(
+                    {"writer_ranks": ranks, "reader_ranks": 1, "step": step}
+                )
                 if ranks == 1:
+                    references[step] = identities, metadata
                     continue
-                reference_ids, expected = check_snapshot(reference, step)
+                reference_ids, expected = references[step]
                 if metadata != expected:
                     raise ValueError(
                         f"Checkpoint metadata mismatch at step {step}, ranks={ranks}"
@@ -146,7 +188,13 @@ def sphere(root, bench, out, log, env):
                     )
                 checks.append({"step": step, "ranks": ranks, "levels": 4})
     save(
-        out / "result.json", {"status": "passed", "against_ranks": 1, "checks": checks}
+        out / "result.json",
+        {
+            "status": "passed",
+            "against_ranks": 1,
+            "checks": checks,
+            "restart_preflights": restarts,
+        },
     )
 
 
@@ -219,6 +267,12 @@ def check_result(name, result, programs, args):
         ]
         if result.get("against_ranks") != 1 or result.get("checks") != expected:
             raise ValueError("Incomplete sphere checkpoint comparisons")
+        if result.get("restart_preflights") != [
+            {"writer_ranks": ranks, "reader_ranks": 1, "step": step}
+            for ranks in (1, 2, 4)
+            for step in (1, 2)
+        ]:
+            raise ValueError("Incomplete sphere restart preflights")
         return
     solver = "verification/bin/lbm3d" if name == "scaling" else "bin/lbm3d"
     digest = "solver_sha256" if name == "scaling" else "binary_sha256"
@@ -280,7 +334,7 @@ def execute(root, args):
             for program in programs:
                 if program not in report["programs"]:
                     report["programs"][program] = sha256(root / program)
-            with (out / item["log"]).open("x") as log:
+            with (out / item["log"]).open("x+") as log:
                 if name == "sphere":
                     sphere(
                         root, bench, out / name, log, dict(env, LBM_GPU_MAP="0,1,2,3")

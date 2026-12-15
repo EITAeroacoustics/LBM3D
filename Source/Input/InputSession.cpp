@@ -48,7 +48,8 @@ std::string ProgramRecord() {
 } // namespace
 
 InputSession::InputSession(int& argc, char**& argv, Stage stage,
-                           ReadOptions extra) {
+                           ReadOptions extra,
+                           CheckRestartLocation check_restart_location) {
   std::string const mode = argc > 1 ? argv[1] : "";
   m_check = mode == "--check-config";
   m_enabled = m_check || mode == "--config";
@@ -98,8 +99,12 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage,
           restart == config.parameters.end() ? "" : restart->second.front());
       // A real run writes its effective configuration here. Check the same
       // destination in preflight, even when no diagnostic has been selected.
-      if (!config.parameters.count("lbm3d.timing"))
-        roots.Check(fs::current_path(), "Choose a working directory");
+      if (!config.parameters.count("lbm3d.timing")) {
+        auto const cwd = fs::current_path();
+        roots.Check(cwd, "Choose a working directory");
+        if (restart != config.parameters.end() && check_restart_location)
+          check_restart_location(restart->second.front(), cwd);
+      }
       m_outputs = config.files.Resolve(roots);
     } else {
       auto const& directory = config.parameters.at("package.path").front();
