@@ -23,9 +23,9 @@ class VerificationTest(unittest.TestCase):
         self.root = Path(directory.name)
         self.out = self.root / "results"
         for program in (
-            "bin/lbm3d",
-            "bin/lbm3d_preprocess",
-            "verification/bin/lbm3d",
+            "bin/exaflow",
+            "bin/exaflow_preprocess",
+            "verification/bin/exaflow",
             "verification/bin/lbm3d_compare_state",
         ):
             path = self.root / program
@@ -83,7 +83,7 @@ class VerificationTest(unittest.TestCase):
     def replay(self, case, result):
         def launch(command, work, log, env):
             if case == "scaling":
-                self.assertIn(self.root / "verification/bin/lbm3d", command)
+                self.assertIn(self.root / "verification/bin/exaflow", command)
             path = work / case
             path.mkdir()
             verify.save(path / "result.json", result)
@@ -102,7 +102,7 @@ class VerificationTest(unittest.TestCase):
     def test_truncated_status_and_wrong_programs(self):
         for result in (None, [], {"status": "passed"}):
             self.reject("tgv", result)
-        checksum = verify.sha256(self.root / "bin/lbm3d")
+        checksum = verify.sha256(self.root / "bin/exaflow")
         result = {
             "status": "passed",
             "binary_sha256": checksum,
@@ -129,7 +129,7 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(self.result()["status"], "passed")
 
     def test_duct_requires_grid_and_rank_coverage(self):
-        checksum = verify.sha256(self.root / "bin/lbm3d")
+        checksum = verify.sha256(self.root / "bin/exaflow")
         result = {
             "status": "passed",
             "binary_sha256": checksum,
@@ -151,8 +151,8 @@ class VerificationTest(unittest.TestCase):
     def test_timing_keeps_eligibility_separate(self):
         result = {
             "status": "passed",
-            "solver_sha256": verify.sha256(self.root / "verification/bin/lbm3d"),
-            "preprocess_sha256": verify.sha256(self.root / "bin/lbm3d_preprocess"),
+            "solver_sha256": verify.sha256(self.root / "verification/bin/exaflow"),
+            "preprocess_sha256": verify.sha256(self.root / "bin/exaflow_preprocess"),
             "performance_eligible": False,
             "resource_isolation": "unconfirmed",
             "isolation_evidence": "",
@@ -240,7 +240,7 @@ class VerificationTest(unittest.TestCase):
             elif command[-1] not in ("run.inputs", "preprocess.inputs"):
                 self.assertEqual(command[:3], ["mpirun", "-np", "1"])
                 self.assertEqual(
-                    command[-3:-1], [self.root / "bin/lbm3d", "--check-config"]
+                    command[-3:-1], [self.root / "bin/exaflow", "--check-config"]
                 )
                 inputs = (work / command[-1]).read_text()
                 self.assertIn("package.directory = ../package\n", inputs)

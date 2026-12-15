@@ -1,4 +1,4 @@
-# LBM3D 实施任务
+# exaflow 实施任务
 
 本文件只记录交付门槛与后续任务依赖。物理目标见[项目目标](项目目标.md)，当前实现见[求解器说明](Source/README.md)，测试判据和结果见[TGV 测试说明](Benchmarks/TGV3D/TESTS.md)。
 
@@ -41,15 +41,13 @@
 
 按[采样与后处理方案](Source/SurfaceSampling.md)采用 V1 面时序。先完成固定闭合盒插值和独立回放，再将现有 Surfel 顶点密度重构扩展到速度与压力，依次接入静止和旋转固壁。三类面共用五分量输出，固壁离线复用案例包几何和一次性运动参数，独立于载荷日志、LES 与壁面反馈。仿真结束后独立计算 FW-H，首版忽略黏性牵引。
 
-### 产品命名与发布边界（评估，未改名）
+### 产品与数值核心命名
 
-以 `3fe8a76` 为盘点基线。暂保留 LBM3D。候选 `exaflow` 与 [Georgia Tech 的 ExaFlow 求解器](https://flow.me.gatech.edu/codes/)以及[欧盟 ExaFLOW 项目](https://cordis.europa.eu/project/id/671571)同名。前者直接涉及 CFD 软件，后者已结题。只改变大小写难以区分文献、检索结果与用户问题。这里评估名称辨识度，未核查商标权属。
+产品名确定为 **exaflow**，统一小写。三维格子玻尔兹曼方法与数值核心保留 **LBM3D**。论文和软件引用建议附上课题组、版本和仓库地址，便于与同名项目区分。
 
-`git grep -il lbm3d 3fe8a76` 命中 699 个跟踪文件，包括历史报告，并非全部需要改动。对外名称确定后按以下范围单独实施。
-
-1. **产品和命令。** 集中定义显示名及命令前缀。优先调整[求解器](CMakeLists.txt)与[前处理](cmake/PreprocessTargets.cmake)的 CMake 输出名，未来离线程序沿用同一前缀。同步核对安装清单、启动器、帮助、版本、示例、脚本和工作站调用。保留内部目标名。用干净安装目录和现成配置完成预检、写包、短程求解、续算及按需测试，防止误用旧程序。
-2. **开发接口。** 保留 `find_package(LBM3D)`、`LBM3D::solver`、现有头文件、`lbm3d::LBM3D`、输入键与[模块边界检查](Tools/check_module_boundaries.py)。如另有 SDK 改名需求，独立迁移并通过包外消费者构建。不得借产品更名改写已验收的计算内核。
-3. **持久数据。** 冻结 [V23 案例包](Source/CaseIO/CasePackagePrivate.H)、[面片版本](Source/CaseIO/SurfelPackagePrivate.H)、[断点](Source/Application/Checkpoint.cpp)与[探针索引](Source/Application/RunDiagnostics.cpp)中的格式标识。只有实际数据约定变化才升级格式。保留历史基准、冻结标签和原始验证记录。
+- [前处理](cmake/PreprocessTargets.cmake)与[求解](CMakeLists.txt)分别发布 `exaflow_preprocess` 和 `exaflow`。T16 验证版仍独立安装在 `verification/bin`。规划中的离线声学程序使用 `exaflow_fwh`。
+- [发布规则](cmake/ExaflowProgram.cmake)保留旧命令相对链接。同一目录内新旧命令共用一个二进制。检查全新安装、重复安装、迁移目录后的解析和生产与验证目标隔离。
+- 保留 `find_package(LBM3D)`、`LBM3D::solver`、`lbm3d::LBM3D`、内部构建目标、配置键、模板相对目录和既有文件格式。保留历史基准、冻结标签与验证记录。
 
 ## 已完成与当前门槛
 

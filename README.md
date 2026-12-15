@@ -1,12 +1,14 @@
-# LBM3D
+# exaflow
 
-LBM3D 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解器，目标是在多 GPU 和多节点集群上进行可复现的大规模计算。CPU 前处理和 CUDA/MPI 求解器通过配置文件和并行案例包协作。核心采用 D3Q19、三阶速度平衡态、BGK 和原地 AA，使用无量纲输入，目标 Ma < 0.3。见[项目目标与版本边界](项目目标.md#技术路线与版本边界)和[定版审查](Tools/stabilization_workflow.md#定版审查)。
+exaflow 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解器，目标是在多 GPU 和多节点集群上进行可复现的大规模计算。CPU 前处理和 CUDA/MPI 求解器通过配置文件和并行案例包协作。LBM3D 数值核心采用 D3Q19、三阶速度平衡态、BGK 和原地 AA，使用无量纲输入，目标 Ma < 0.3。见[项目目标与版本边界](项目目标.md#技术路线与版本边界)和[定版审查](Tools/stabilization_workflow.md#定版审查)。
 
 固定浸入边界统一采用 [AMReX EB2 重建几何](LBM3D实施任务.md#p2-ibm-eb2)。CPU 前处理已从二进制 STL 生成 V23 几何及 D3Q19 反射计划，支持分布式回读和审计。CUDA 求解器按当前分区加载 V23，在最细层执行 AA 反射修正并统计力和力矩。旧固定边界包须重新前处理。见[几何回读](Tests/Preprocess/eb_package_20261212.md)和[GPU 短程验证](Tests/IBM/eb_gpu_20261212.md)。使用含 EB2 顶点的新包可输出并行表面密度。见[可视化与历史物理验证记录](Tests/IBM/eb_delivery_20261212.md)。
 
 开发与定版按[关联回归清单](Tools/regression_selection.md)选择测试。球体算例最高 D96，日常回归优先小球或 D48。
 
 [Re=250 球体稳定性试验](Benchmarks/RefinedSphere3D/eb2_re250_stability_20261212/README.md)记录了无缓冲时的载荷振荡、双端缓冲设置和 D48／D96 网格复核。
+
+产品名统一写作 **exaflow**。**LBM3D** 表示三维格子玻尔兹曼方法及其数值核心。开发者继续使用 `LBM3D::solver` 与 `lbm3d::LBM3D`。原有配置键、案例包、断点和探针索引沿用各自的版本约定。
 
 ## 从配置文件运行
 
@@ -21,7 +23,9 @@ cmake --install build-preprocess-cpu --component Runtime --prefix "$PWD/runtime"
 cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 ```
 
-普通案例只调用 `lbm3d_preprocess` 和 `lbm3d`。启用基准案例时还安装离线布局工具 `lbm3d_layout`，供[历史球体研究](Benchmarks/RefinedSphere3D/README.md)使用。需在目标机配置匹配的 CUDA、MPI、OpenMP 和动态库环境。完整开发库仍分别安装到独立目录。
+[Linux 打包脚本](Tools/package_runtime.sh)生成 `exaflow-linux-x86_64.tar.gz`，解压后进入 `exaflow/`。原命令作为相对链接保留。
+
+普通案例只调用 `exaflow_preprocess` 和 `exaflow`。启用基准案例时还安装离线布局工具 `lbm3d_layout`，供[历史球体研究](Benchmarks/RefinedSphere3D/README.md)使用。需在目标机配置匹配的 CUDA、MPI、OpenMP 和动态库环境。完整开发库仍分别安装到独立目录。
 
 开发者可查阅[参数映射](Examples/InputMapping.md)。下文基准脚本和专用案例仍使用 AMReX 原生输入。
 
@@ -44,7 +48,7 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 
 ## 当前程序能力
 
-- CPU 的 MPI/OpenMP 构建生成 `lbm3d_preprocess`，CUDA/MPI 构建生成 `lbm3d`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；案例包不保存前处理 rank 归属，求解器由 AMReX 按本次 MPI 进程数分配网格块并分布式读取。当前内置均匀场、全周期 TGV 和方管开发案例；`sphere_static` 从闭合单体 STL 读取几何，生成最细层 EB2 反射计划，支持可选的初始均匀速度及局域尾流扰动。球体物理验收未完成。
+- CPU 的 MPI/OpenMP 构建生成 `exaflow_preprocess`，CUDA/MPI 构建生成 `exaflow`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；案例包不保存前处理 rank 归属，求解器由 AMReX 按本次 MPI 进程数分配网格块并分布式读取。当前内置均匀场、全周期 TGV 和方管开发案例；`sphere_static` 从闭合单体 STL 读取几何，生成最细层 EB2 反射计划，支持可选的初始均匀速度及局域尾流扰动。球体物理验收未完成。
 - 数值核心以一份 19 分量分布函数场和一层 ghost 推进。默认将 `g_q=f_q-w_q` 存为 FP32，宏观量、平衡态及碰撞运算使用 FP64；不常驻整场密度和速度。编译选项 `LBM_DISTRIBUTION_FP32=OFF` 只用于历史复现或专项调查。
 - 支持周期面、静止无滑移壁面、理想滑移／对称面及其组合，并可施加恒定均匀体积力；单层和固定分层球体案例的对称面可与速度入口／密度出口组合。非海绵格点的体积力使用 Guo 力项与半步速度修正；海绵强度为正的格点按确定路线跳过 Guo 力。`HaloExchange` 只交换界面所需方向的存储值，MPI 数据经主机缓冲区暂存。
 - 固定局部加密按层分布式读取四分量初态，递归执行每级两个子步，以守恒体积拆分／合并耦合粗细界面。无固定边界的分层包用于全周期、零体积力、无 Surfel 的静态嵌套区域；V23 在稀疏矩形块层级的最细层放置固定 EB2 边界，支持 y/z 镜面对称面或开放远场，可在开放面设置 L0 稀疏缓冲层。相邻层固定 2:1，每个子区距父区边缘至少两父格；Surfel 支撑格须留在最细层内部，开边界缓冲只作用于 L0 且与首个细层 patch 隔开。补丁没有统一的物理最小厚度，须按界面位置和载荷收敛选择。

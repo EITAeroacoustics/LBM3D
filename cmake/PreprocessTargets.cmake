@@ -90,8 +90,7 @@ if (LBM_BUILD_BENCHMARK_CASES)
         lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
 endif ()
 target_link_libraries(lbm3d_preprocess PRIVATE OpenMP::OpenMP_CXX)
-install(TARGETS lbm3d_preprocess
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
+exaflow_install_program(lbm3d_preprocess exaflow_preprocess "${CMAKE_INSTALL_BINDIR}" Runtime)
 
 add_executable(lbm3d_population_gradient_plan_contract EXCLUDE_FROM_ALL
     Tests/IBM/population_gradient_plan.cpp

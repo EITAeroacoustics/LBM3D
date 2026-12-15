@@ -15,7 +15,7 @@ fi
 bundle=$(realpath "${1:?path to installed bundle}")
 mkdir work
 box=(bwrap --die-with-parent --clearenv --setenv HOME /tmp
-    --setenv PATH /opt/lbm3d/bin:/usr/bin --setenv OMP_NUM_THREADS 2
+    --setenv PATH /opt/exaflow/bin:/usr/bin --setenv OMP_NUM_THREADS 2
     --setenv LANG C --proc /proc --dev /dev
     --tmpfs /tmp --ro-bind /sys /sys --ro-bind /etc /etc
     --ro-bind /usr/lib64 /usr/lib64 --symlink usr/lib64 /lib64
@@ -24,7 +24,7 @@ box=(bwrap --die-with-parent --clearenv --setenv HOME /tmp
     --ro-bind /usr/local/cuda/targets/x86_64-linux/lib /usr/local/cuda/targets/x86_64-linux/lib
     --ro-bind /usr/bin/dash /usr/bin/sh --ro-bind /usr/bin/orterun /usr/bin/mpirun
     --ro-bind /usr/bin/orted /usr/bin/orted --ro-bind /usr/share/openmpi /usr/share/openmpi
-    --ro-bind "$bundle" /opt/lbm3d)
+    --ro-bind "$bundle" /opt/exaflow)
 devices=(nvidia0 nvidiactl nvidia-uvm nvidia-uvm-tools)
 if [[ ${2:-} == --verification ]]; then
     devices+=(nvidia1 nvidia2 nvidia3)
@@ -43,10 +43,10 @@ isolated() {
 }
 if [[ ${2:-} == --verification ]]; then
     path=$PWD/work
-    tool=/opt/lbm3d/verification/bin/lbm3d_verify.py
+    tool=/opt/exaflow/verification/bin/lbm3d_verify.py
     isolated python3 -S "$tool" standard
     isolated python3 -S "$tool" scaling --case scaling --grid 128 --repeats 1 \
-        --launch-config /opt/lbm3d/verification/share/lbm3d/benchmarks/SquareDuctScaling/workstation.json
+        --launch-config /opt/exaflow/verification/share/lbm3d/benchmarks/SquareDuctScaling/workstation.json
     test -s work/standard/summary.json
     test -s work/scaling/summary.json
     exit 0
@@ -100,12 +100,12 @@ for name in "${cases[@]}"; do
     fi
     path="$PWD/work/$name"
     prefix=$bundle
-    solver=lbm3d
+    solver=exaflow
     template=$name
     preprocess=preprocess.inputs
     if [[ $name == SquareDuctScaling ]]; then
         prefix=$bundle/verification
-        solver=/opt/lbm3d/verification/bin/lbm3d
+        solver=/opt/exaflow/verification/bin/exaflow
     elif [[ $name == FixedSTL-external ]]; then
         template=FixedSTL
         preprocess=external.inputs
@@ -119,15 +119,15 @@ for name in "${cases[@]}"; do
     fi
     isolated sh -ec 'for p in python3 cmake c++ nvcc; do if command -v "$p"; then exit 1; fi; done; test ! -e /home/hanbo'
     before=$(ls -A "$path")
-    launch 2 lbm3d_preprocess --check-config "$preprocess" >"$name-precheck.log" 2>&1
+    launch 2 exaflow_preprocess --check-config "$preprocess" >"$name-precheck.log" 2>&1
     grep -q 'CONFIG_OK preprocess' "$name-precheck.log"
     test "$before" = "$(ls -A "$path")"
-    launch 2 lbm3d_preprocess --config "$preprocess" >"$name-pre.log" 2>&1
+    launch 2 exaflow_preprocess --config "$preprocess" >"$name-pre.log" 2>&1
     grep -q 'CASE PACKAGE written=' "$name-pre.log"
     package=$(awk '$1=="package.directory"{print $3}' "$path/$preprocess")
     test -s "$path/$package/Complete"
     if [[ $name == SquareDuctScaling ]]; then
-        if launch 1 lbm3d --check-config run.inputs >production-timing.log 2>&1; then exit 1; fi
+        if launch 1 exaflow --check-config run.inputs >production-timing.log 2>&1; then exit 1; fi
         grep -q 'LBM_ENABLE_TEST_HOOKS' production-timing.log
         for key in checkpoint.prefix plane.output_file volume.output_file run.progress_interval; do
             cp "$path/run.inputs" "$path/bad.inputs"
@@ -185,17 +185,17 @@ path="$PWD/work/RefinedTGV"
 sed -e 's/= package$/= finer/' -e 's/32 32 32/64 64 64/' \
     -e 's/upper_corner = 64 64 64/upper_corner = 32 32 32/' \
     "$path/preprocess.inputs" >"$path/finer.inputs"
-launch 2 lbm3d_preprocess --check-config finer.inputs >finer-check.log 2>&1
+launch 2 exaflow_preprocess --check-config finer.inputs >finer-check.log 2>&1
 test ! -e "$path/finer"
-launch 2 lbm3d_preprocess --config finer.inputs >finer-write.log 2>&1
+launch 2 exaflow_preprocess --config finer.inputs >finer-write.log 2>&1
 test -s "$path/finer/Complete"
 (cd "$path/finer" && find . -type f -print0 | sort -z | xargs -0 sha256sum) >finer.sha256
 for step in "${reuse_steps[@]}"; do
     sed -e 's/= package$/= finer/' -e "s/= 0.02$/= 0.0$step/" \
         -e "s/steps = 2$/steps = $step/" -e "s/center.xdmf/finer-$step.xdmf/" \
         "$path/run.inputs" >"$path/reuse-$step.inputs"
-    launch 1 lbm3d --check-config "reuse-$step.inputs" >"reuse-$step-check.log" 2>&1
-    launch 1 lbm3d --config "reuse-$step.inputs" >"reuse-$step.log" 2>&1
+    launch 1 exaflow --check-config "reuse-$step.inputs" >"reuse-$step-check.log" 2>&1
+    launch 1 exaflow --config "reuse-$step.inputs" >"reuse-$step.log" 2>&1
     grep -q "CASE PACKAGE completed step=$step " "reuse-$step.log"
     test -s "$path/finer-$step.h5"
     (cd "$path/finer" && sha256sum --quiet -c ../../../finer.sha256)

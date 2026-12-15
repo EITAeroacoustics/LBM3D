@@ -1,4 +1,4 @@
-# LBM3D 配置参数
+# exaflow 配置参数
 
 [返回使用手册](README.md) · [完整示例](UniformFlow/)
 
@@ -155,7 +155,7 @@ refinement.center.upper_corner = 24 24 24
 
 ### 导出和复用精确布局
 
-在案例目录运行 `lbm3d_preprocess --check-config preprocess.inputs`。`REGIONS` 显示请求格数，`# refinement` 显示最终的网格间距 `dx`、块数 `blocks` 和格数 `cells`。开启固体粗化时，`SOLID_COARSEN` 还会报告各层移除块数和格数。零块表示没有可安全移除的完整块。预检不写包或布局文件。正式生成使用 `lbm3d_preprocess --config preprocess.inputs`。
+在案例目录运行 `exaflow_preprocess --check-config preprocess.inputs`。`REGIONS` 显示请求格数，`# refinement` 显示最终的网格间距 `dx`、块数 `blocks` 和格数 `cells`。开启固体粗化时，`SOLID_COARSEN` 还会报告各层移除块数和格数。零块表示没有可安全移除的完整块。预检不写包或布局文件。正式生成使用 `exaflow_preprocess --config preprocess.inputs`。
 
 无 STL 的矩形补丁会保留向外取整后的覆盖范围，边缘块可能小于常规对齐尺寸。固定 STL 的区域允许 AMReX 根据分块扩大覆盖。粗化可能增加内部粗细层界面，建议比较实际推进时间和显存，再决定是否开启。做开关对照时请使用不同的包目录和布局输出文件。
 
@@ -206,7 +206,7 @@ wall.model = resolved
 
 选择 `smagorinsky` 时必须填写 `turbulence.cs`，选择 `laminar` 时请删除这一行。系数须有限、非负，且 18 倍系数平方可表示。0.10 为试验值。零值沿用分子碰撞路径，断点仍记录模型及系数。续算时请保留原来的模型、系数和壁面设置。原来使用零系数的 Smagorinsky 断点仍须填写 `turbulence.model = smagorinsky` 和 `turbulence.cs = 0`。
 
-只有平壁 `spalding` 接受 `wall.sample_layer`。切回默认设置时，删除该项和 `turbulence.cs`，将两个模型分别设为 `laminar` 和 `resolved`，也可以省略两个模型键。模型选项可用 `lbm3d --check-config run.inputs` 预检。
+只有平壁 `spalding` 接受 `wall.sample_layer`。切回默认设置时，删除该项和 `turbulence.cs`，将两个模型分别设为 `laminar` 和 `resolved`，也可以省略两个模型键。模型选项可用 `exaflow --check-config run.inputs` 预检。
 
 [平壁 WMLES 试验模板](ChannelWMLES/)使用单层 uniform，x/z 周期，y 两侧为静止 no_slip_wall。可在前处理文件指定有限的 `force.density_x`，缺省为零。改变体积力需要重新写包。求解文件保留上面的正 Smagorinsky 系数，将壁面部分替换为
 
@@ -249,7 +249,7 @@ T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory
 
 ### 先安排好输出目录
 
-启动前先创建输出目录，再用 `lbm3d --check-config run.inputs` 检查。预检与正式运行使用同一份文件清单。以下名称均须与输入、其他输出及本次可能写出的断点目录错开。
+启动前先创建输出目录，再用 `exaflow --check-config run.inputs` 检查。预检与正式运行使用同一份文件清单。以下名称均须与输入、其他输出及本次可能写出的断点目录错开。
 
 | 配置示例 | 需留出的文件或目录 |
 | --- | --- |
@@ -331,7 +331,7 @@ checkpoint.prefix = state
 checkpoint.interval = 50
 ```
 
-首段完成后使用 [restart.inputs](UniformFlow/restart.inputs)，从第 100 步续算至第 150 步。该文件已更换探针输出名和断点前缀。先用 `lbm3d --check-config` 加文件名核对元数据，再用 `lbm3d --config` 加文件名运行。预检逐层检查 `AA_<层号>/State.h5` 是否存在且非空，用断点的实际 HDF5 驱动打开档案，核对 AA 类型、长度下限和内置索引长度。Subfiling 通过原驱动访问关联文件。遇到缺层请恢复完整目录再预检，不要新建空文件。各块内容及校验和在实际续算读入时检查。需要继续保存时可指定新前缀。请保留完整的断点目录，复制或迁移时一并带上所有分片。
+首段完成后使用 [restart.inputs](UniformFlow/restart.inputs)，从第 100 步续算至第 150 步。该文件已更换探针输出名和断点前缀。先用 `exaflow --check-config` 加文件名核对元数据，再用 `exaflow --config` 加文件名运行。预检逐层检查 `AA_<层号>/State.h5` 是否存在且非空，用断点的实际 HDF5 驱动打开档案，核对 AA 类型、长度下限和内置索引长度。Subfiling 通过原驱动访问关联文件。遇到缺层请恢复完整目录再预检，不要新建空文件。各块内容及校验和在实际续算读入时检查。需要继续保存时可指定新前缀。请保留完整的断点目录，复制或迁移时一并带上所有分片。
 
 #### 并行 HDF5
 
@@ -416,4 +416,4 @@ grid.blocking_factors = 8 8 8
 run.inputs:2  fluid.kinematic_viscocity = 0.06 — did you mean fluid.kinematic_viscosity?
 ```
 
-把第 2 行的键改为 `fluid.kinematic_viscosity`，再运行 `lbm3d --check-config run.inputs`。缺少必填项时按提示补齐。检查成功只说明本阶段的配置通过检查。
+把第 2 行的键改为 `fluid.kinematic_viscosity`，再运行 `exaflow --check-config run.inputs`。缺少必填项时按提示补齐。检查成功只说明本阶段的配置通过检查。

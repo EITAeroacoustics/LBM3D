@@ -111,8 +111,8 @@ def check_restart(solver, directory, config, ranks, step, log, env):
 def sphere(root, bench, out, log, env):
     out.mkdir()
     wrapper = bench / "TGV3D/rank_gpu.py"
-    solver = [sys.executable, wrapper, root / "bin/lbm3d"]
-    writer = root / "bin/lbm3d_preprocess"
+    solver = [sys.executable, wrapper, root / "bin/exaflow"]
+    writer = root / "bin/exaflow_preprocess"
     compare = root / "verification/bin/lbm3d_compare_state"
     checks = []
     restarts = []
@@ -274,11 +274,11 @@ def check_result(name, result, programs, args):
         ]:
             raise ValueError("Incomplete sphere restart preflights")
         return
-    solver = "verification/bin/lbm3d" if name == "scaling" else "bin/lbm3d"
+    solver = "verification/bin/exaflow" if name == "scaling" else "bin/exaflow"
     digest = "solver_sha256" if name == "scaling" else "binary_sha256"
     if (
         result.get(digest) != programs[solver]
-        or result.get("preprocess_sha256") != programs["bin/lbm3d_preprocess"]
+        or result.get("preprocess_sha256") != programs["bin/exaflow_preprocess"]
     ):
         raise ValueError(f"{name} program checksums do not match the installation")
     if name == "scaling":
@@ -327,8 +327,8 @@ def execute(root, args):
             item = {"status": "running", "log": f"{name}.log"}
             report["cases"][name] = item
             save(summary, report)
-            solver = "verification/bin/lbm3d" if name == "scaling" else "bin/lbm3d"
-            programs = ["bin/lbm3d_preprocess", solver]
+            solver = "verification/bin/exaflow" if name == "scaling" else "bin/exaflow"
+            programs = ["bin/exaflow_preprocess", solver]
             if name == "sphere":
                 programs.append("verification/bin/lbm3d_compare_state")
             for program in programs:
@@ -347,7 +347,7 @@ def execute(root, args):
                         root / solver,
                         out / name,
                         "--preprocess",
-                        root / "bin/lbm3d_preprocess",
+                        root / "bin/exaflow_preprocess",
                     ]
                     if name == "scaling":
                         command.extend(

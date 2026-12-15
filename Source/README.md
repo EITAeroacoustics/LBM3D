@@ -1,4 +1,6 @@
-# LBM3D 求解器
+# exaflow 求解器
+
+产品命令为 `exaflow_preprocess` 和 `exaflow`。对应的 CMake 目标仍为 `lbm3d_preprocess` 和 `lbm3d`，数值核心与安装开发包保留 LBM3D 名称。
 
 [安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。启用测试钩子后，构建目标 `lbm3d` 同时生成离线 MPIO 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
 

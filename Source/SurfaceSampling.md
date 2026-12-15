@@ -36,7 +36,7 @@
 
 ## 2. 运行输入约定
 
-仅运行首个阶段时，保留输出目录、采样间隔和 `envelope` 所有键即可。运行程序仍读 `run.inputs` 与案例包。后处理另用 `lbm3d_fwh fwh.inputs`，无需启动 CUDA 求解器。
+仅运行首个阶段时，保留输出目录、采样间隔和 `envelope` 所有键即可。运行程序仍读 `run.inputs` 与案例包。后处理另用 `exaflow_fwh fwh.inputs`，无需启动 CUDA 求解器。
 
 以下为 [双球与双桨组合](RegionAssembly.md) 的 `run.inputs` 增量示例。假设算域足够大，包络面及插值支撑均在静止域的有效流体内。各面可单独启用。示例键尚不能用于现有程序。
 

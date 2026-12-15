@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 project(LBM3D VERSION 0.1.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
+include(cmake/ExaflowProgram.cmake)
 include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
@@ -224,10 +225,10 @@ setup_target_for_cuda_compilation(lbm3d)
 if (LBM_ENABLE_TEST_HOOKS)
     add_subdirectory(Tools/verification)
     add_dependencies(lbm3d lbm3d_compare_state)
-    install(TARGETS lbm3d RUNTIME DESTINATION verification/bin COMPONENT Verification)
+    exaflow_install_program(lbm3d exaflow verification/bin Verification)
     install(DIRECTORY Examples/SquareDuctScaling DESTINATION verification/share/lbm3d COMPONENT Verification)
 else()
-    install(TARGETS lbm3d RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
+    exaflow_install_program(lbm3d exaflow "${CMAKE_INSTALL_BINDIR}" Runtime)
 endif()
 
 install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets

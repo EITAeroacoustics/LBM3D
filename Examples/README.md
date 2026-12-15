@@ -1,6 +1,8 @@
-# LBM3D 用户使用手册
+# exaflow 用户使用手册
 
-已安装 `lbm3d_preprocess` 和 `lbm3d` 后，复制模板、编辑文本、提交作业即可。以下示例使用 CPU 前处理和 CUDA 求解，运行机器需要相应的 MPI、OpenMP 和 GPU 运行环境。
+已安装 `exaflow_preprocess` 和 `exaflow` 后，复制模板、编辑文本、提交作业即可。以下示例使用 CPU 前处理和 CUDA 求解，运行机器需要相应的 MPI、OpenMP 和 GPU 运行环境。
+
+新安装使用 `exaflow_preprocess` 和 `exaflow`。旧命令 `lbm3d_preprocess`、`lbm3d` 是同目录下的相对链接，迁移安装目录时保留链接和目标文件。旧安装仍按原命令运行。模板目录 `share/lbm3d`、运行记录前缀和 LBM3D 数据标识保持不变。
 
 ## 选择模板
 
@@ -25,19 +27,19 @@
 
 ## 第一次运行
 
-将 [UniformFlow](UniformFlow/) 整个目录复制到可写的共享工作区，从副本中启动两个程序。以下命令假定两个程序已加入 PATH，安装目录为 `/opt/lbm3d`。使用作业系统时按站点要求申请资源并替换启动命令。
+将 [UniformFlow](UniformFlow/) 整个目录复制到可写的共享工作区，从副本中启动两个程序。以下命令假定两个程序已加入 PATH，安装目录为 `/opt/exaflow`。使用作业系统时按站点要求申请资源并替换启动命令。
 
 ```sh
-cp -R /opt/lbm3d/share/lbm3d/UniformFlow my-flow
+cp -R /opt/exaflow/share/lbm3d/UniformFlow my-flow
 cd my-flow
 
 # CPU 作业，先预检，再写入案例包
-mpiexec -n 2 lbm3d_preprocess --check-config preprocess.inputs
-mpiexec -n 2 lbm3d_preprocess --config preprocess.inputs
+mpiexec -n 2 exaflow_preprocess --check-config preprocess.inputs
+mpiexec -n 2 exaflow_preprocess --config preprocess.inputs
 
 # GPU 作业，前处理成功后执行
-mpiexec -n 1 lbm3d --check-config run.inputs
-mpiexec -n 1 lbm3d --config run.inputs
+mpiexec -n 1 exaflow --check-config run.inputs
+mpiexec -n 1 exaflow --config run.inputs
 ```
 
 两次检查都应看到 `CONFIG_OK` 和零退出码。前处理检查会构造网格，不写案例包。求解检查需要可用的 GPU 和已完成的案例包，会读取包头、检查探针点表和输出路径，续算时还会逐层打开断点检查元数据。预检不加载整场初态、不推进、不写探针。预检不能保证显存足够或数值稳定。
@@ -64,7 +66,7 @@ fluid.kinematic_viscosity = 0.03
 probe.centerline.output_file = centerline-nu003.csv
 ```
 
-在原工作目录运行 `mpiexec -n 1 lbm3d --config run-nu003.inputs`。省略 `restart.path` 时从案例包的第 0 步开始。若改入口速度，请同时更换两份配置中的包目录，重新前处理。
+在原工作目录运行 `mpiexec -n 1 exaflow --config run-nu003.inputs`。省略 `restart.path` 时从案例包的第 0 步开始。若改入口速度，请同时更换两份配置中的包目录，重新前处理。
 
 配置预检会显示每个进程所需 AA 存储量中的最大值。如需逐层查看分区与内存，可在前处理或求解输入中设置 `log.resource_usage = 1`，见[资源统计](InputNames.md#资源统计前处理和求解均可选)。普通运行的生效配置记录会列出程序路径。通过 Linux 安装包启动时，若能找到对应的 `SHA256SUMS` 条目，`manifest_sha256` 记录清单声明的程序摘要。解包后仍须在安装包根目录执行 `sha256sum -c SHA256SUMS`。
 
@@ -73,8 +75,8 @@ probe.centerline.output_file = centerline-nu003.csv
 使用新的 UniformFlow 副本。首次运行前在 `run.inputs` 中增加 `checkpoint.prefix = state`，按上面的首次运行步骤完成 100 步。保留案例包和整个 `state_100` 目录，在同一工作目录执行以下命令。
 
 ```sh
-mpiexec -n 1 lbm3d --check-config restart.inputs
-mpiexec -n 1 lbm3d --config restart.inputs
+mpiexec -n 1 exaflow --check-config restart.inputs
+mpiexec -n 1 exaflow --config restart.inputs
 ```
 
 [续算配置](UniformFlow/restart.inputs)的目标步号是 150，本段再算 50 步。`centerline-resumed.csv` 应有 15 行采样数据，终态断点为 `continuation_150`。周期保存、分片搬迁和中断后的探针拼接见[断点与分区](InputNames.md#断点与分区追加到-runinputs)。
@@ -128,7 +130,7 @@ python3 "$tool" check-01
 
 ## 性能验证
 
-T16 为独立的性能验证组件。为保持历史重放输入的校验和，其模板沿用按轴写法。复制安装根目录下的 verification/share/lbm3d/SquareDuctScaling，前处理仍用 bin/lbm3d_preprocess，求解改用 verification/bin/lbm3d。生产版拒绝计时请求。
+T16 为独立的性能验证组件。为保持历史重放输入的校验和，其模板沿用按轴写法。复制安装根目录下的 verification/share/lbm3d/SquareDuctScaling，前处理仍用 bin/exaflow_preprocess，求解改用 verification/bin/exaflow。生产版拒绝计时请求。
 
 可用统一入口做单机 T16 检查。示例中的绑定文件适用于具有相同 NUMA 和 GPU 布局的四卡工作站，其他设备请按实际分配准备 MPI 启动文件。
 

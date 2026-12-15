@@ -1,10 +1,10 @@
-# LBM3D 求解器软件功能设计
+# exaflow 求解器软件功能设计
 
 ## 1. 文档定位
 
 本文描述软件职责和接口。定位及验收范围见[项目目标](项目目标.md)，开发与定版遵循[开发规则](AGENTS.md)。[求解器说明](Source/README.md)记录实现，以下“已实现”仅表示代码路径存在，物理结论以对应候选和工况的验收记录为准。
 
-软件服务于大学课题组的三维低马赫流动研究，目标马赫数 `Ma < 0.3`。AMReX 负责网格、块分布及 GPU 并行。生产前处理为 MPI/OpenMP CPU 程序 `lbm3d_preprocess`，生产求解器为 CUDA/MPI 程序 `lbm3d`；两者分别使用匹配的三维、MPI、双精度 AMReX 安装与构建目录。
+软件服务于大学课题组的三维低马赫流动研究，目标马赫数 `Ma < 0.3`。AMReX 负责网格、块分布及 GPU 并行。生产前处理为 MPI/OpenMP CPU 程序 `exaflow_preprocess`，生产求解器为 CUDA/MPI 程序 `exaflow`；两者分别使用匹配的三维、MPI、双精度 AMReX 安装与构建目录。
 
 固定浸入边界按 [P2-IBM-EB2](LBM3D实施任务.md#p2-ibm-eb2) 统一设计。CPU 前处理已从 EB2 生成 V20 几何记录与反射计划。早期版本的[跨分区回读](Tests/Preprocess/eb_package_20261212.md)已覆盖球体和非凸夹具。[GPU 反射推进和载荷](Tests/IBM/eb_gpu_20261212.md)已接入。[EB2 表面密度、规模测试与物理验收进度](Tests/IBM/eb_delivery_20261212.md)单独记录。
 
