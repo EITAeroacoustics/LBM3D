@@ -2,11 +2,11 @@
 
 128³ 单卡弱扩展示例。生产前处理写包，验证版求解器预热 10 步后计 50 步。仅保存日志，不写断点、探针或科学场。多卡配置由 T16 逐组留存。
 
-复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 LBM_ROOT 指定。
+复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 EXAFLOW_ROOT 指定。
 
 ```sh
-p="$LBM_ROOT/bin/exaflow_preprocess"
-s="$LBM_ROOT/verification/bin/exaflow"
+p="$EXAFLOW_ROOT/bin/exaflow_preprocess"
+s="$EXAFLOW_ROOT/verification/bin/exaflow"
 "$p" --check-config preprocess.inputs
 "$p" --config preprocess.inputs
 "$s" --check-config run.inputs
@@ -23,8 +23,8 @@ s="$LBM_ROOT/verification/bin/exaflow"
 n=4
 placement=ppr:2:numa
 export OMP_NUM_THREADS=1 LBM_GPU_MAP=0,1,2,3
-p="$LBM_ROOT/bin/exaflow_preprocess"
-s="$LBM_ROOT/verification/bin/exaflow"
+p="$EXAFLOW_ROOT/bin/exaflow_preprocess"
+s="$EXAFLOW_ROOT/verification/bin/exaflow"
 mpi=(mpirun --map-by "$placement" --bind-to numa -np "$n")
 "${mpi[@]}" "$p" --check-config preprocess.inputs
 "${mpi[@]}" "$p" --config preprocess.inputs

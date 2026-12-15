@@ -43,12 +43,12 @@ ALLOWED_IMPORTS = {
 MODULE_TARGETS = {
     "Input": "lbm3d_input",
     "CaseIO": "lbm3d_caseio",
-    "Preprocess": "lbm3d_preprocess",
+    "Preprocess": "exaflow_preprocess",
     "LBM3D": "lbm3d_solver",
     "Solver": "lbm3d_solver",
     "Refinement": "lbm3d_hierarchy",
     "IBM": "lbm3d_ibm",
-    "Application": "lbm3d",
+    "Application": "exaflow",
 }
 SPLIT_COMPONENTS = {
     "Source/Solver/FixedHierarchyDriver": "lbm3d_hierarchy",
@@ -68,8 +68,8 @@ CASE_SOURCES = {
 }
 TEST_HOOK_SOURCES = {
     "Tests/Core/MpiProfile.cpp": "lbm3d_solver",
-    "Tests/Core/StateStream.cpp": "lbm3d",
-    "Tests/PackageConsumer/VelocityObserver.cpp": "lbm3d",
+    "Tests/Core/StateStream.cpp": "exaflow",
+    "Tests/PackageConsumer/VelocityObserver.cpp": "exaflow",
 }
 EXTERNAL_SOURCES = {
     **CASE_SOURCES,
@@ -100,14 +100,14 @@ ALLOWED_LINKS = {
     # The installed AMReX layout tool has no LBM3D library dependencies.
     "lbm3d_layout": set(),
     **{target: {"lbm3d_caseio"} for target in CASE_SOURCES.values()},
-    "lbm3d": {
+    "exaflow": {
         "lbm3d_input",
         "lbm3d_caseio",
         "lbm3d_solver",
         "lbm3d_hierarchy",
         "lbm3d_ibm",
     },
-    "lbm3d_preprocess": {
+    "exaflow_preprocess": {
         "lbm3d_input",
         "lbm3d_caseio",
         "lbm3d_caseio_writer",

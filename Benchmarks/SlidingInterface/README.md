@@ -14,6 +14,6 @@
 python3 -B -m unittest Benchmarks.SlidingInterface.test_operators Benchmarks.SlidingInterface.test_periodic
 ```
 
-要用已安装的生产程序复核周期参考，先让 `periodic.write_inputs` 在空目录生成输入。用该目录作工作目录，依次运行 `lbm3d_preprocess --config preprocess.inputs` 和 `lbm3d --config run.inputs`，将求解日志保存为 `solver.log`。将目录、相同的初始速度和步数传给 `periodic.read_metrics`。跨分区复跑时每组使用独立目录。
+要用已安装的生产程序复核周期参考，先让 `periodic.write_inputs` 在空目录生成输入。用该目录作工作目录，依次运行 `exaflow_preprocess --config preprocess.inputs` 和 `exaflow --config run.inputs`，将求解日志保存为 `solver.log`。将目录、相同的初始速度和步数传给 `periodic.read_metrics`。跨分区复跑时每组使用独立目录。
 
 此对照没有旋转区域或跨界面输运。探针一致性只覆盖固定单域路径，滑移界面耦合仍需独立实现和验证。

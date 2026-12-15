@@ -24,7 +24,7 @@ def sha256(path: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path, help="lbm3d solver")
+    parser.add_argument("binary", type=Path, help="exaflow solver")
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--preprocess", type=Path, required=True)
     args = parser.parse_args()

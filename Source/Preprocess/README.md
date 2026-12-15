@@ -1,6 +1,6 @@
 # 前处理程序
 
-`lbm3d_preprocess` 用三维 MPI/OpenMP、双精度的 CPU AMReX 构建。它把案例定义转换成可由求解器分布式读取的**初值案例包**；前处理和求解器使用各自匹配的 AMReX 构建及独立的构建目录。
+`exaflow_preprocess` 用三维 MPI/OpenMP、双精度的 CPU AMReX 构建。它把案例定义转换成可由求解器分布式读取的**初值案例包**；前处理和求解器使用各自匹配的 AMReX 构建及独立的构建目录。
 
 ## 逐面状态
 
@@ -12,7 +12,7 @@
 
 `surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
 
-构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `lbm3d_preprocess` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v18-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
+构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `exaflow_preprocess` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v18-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
 
 ## 功能与职责边界
 
@@ -58,15 +58,15 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 ```sh
 cmake -S . -B build-preprocess-cpu -DCMAKE_BUILD_TYPE=Release \
   -DAMReX_DIR=/path/to/cpu-amrex/lib/cmake/AMReX -DLBM_PREPROCESS_ONLY=ON
-cmake --build build-preprocess-cpu --target lbm3d_preprocess -j
+cmake --build build-preprocess-cpu --target exaflow_preprocess -j
 ```
 
 例如生成 TGV 初值包，再用单独构建的求解器运行：
 
 ```sh
-OMP_NUM_THREADS=4 mpiexec -n 2 build-preprocess-cpu/lbm3d_preprocess \
+OMP_NUM_THREADS=4 mpiexec -n 2 build-preprocess-cpu/exaflow_preprocess \
   Benchmarks/TGV3D/inputs_smoke_64 case.kind=tgv package.path=/shared/tgv-case
-mpiexec -n 4 build/lbm3d/lbm3d \
+mpiexec -n 4 build/lbm3d/exaflow \
   package.path=/shared/tgv-case physics.nu=0.06 max_step=100
 ```
 
@@ -107,7 +107,7 @@ sponge.z_max.thickness_cells = 12
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py \
-  /shared/bin/lbm3d_preprocess /shared/cases/sphere/inputs \
+  /shared/bin/exaflow_preprocess /shared/cases/sphere/inputs \
   /shared/results/preprocess_d192_2nodes \
   --ranks 8 --threads-per-rank 7 --min-hosts 2 \
   --mpirun-args='--map-by ppr:4:node:PE=7 --bind-to core'

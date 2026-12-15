@@ -6,11 +6,11 @@ x 低面为速度入口，高面为密度出口。z 两面为开放远场。y �
 
 L1 为外围，L2 由近场和尾流两个区域合并，L3 覆盖球面和反射支撑。该小球没有可整块移除的内部区域，预检显示 removed_blocks=0 属正常情况。需要保存分块时加入 `refinement.layout_output = actual.txt`。
 
-复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 LBM_ROOT 指定。
+复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 EXAFLOW_ROOT 指定。
 
 ```sh
-p="$LBM_ROOT/bin/exaflow_preprocess"
-s="$LBM_ROOT/bin/exaflow"
+p="$EXAFLOW_ROOT/bin/exaflow_preprocess"
+s="$EXAFLOW_ROOT/bin/exaflow"
 "$p" --check-config preprocess.inputs
 "$p" --config preprocess.inputs
 "$s" --check-config run.inputs

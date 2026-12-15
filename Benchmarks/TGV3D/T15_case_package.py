@@ -302,7 +302,7 @@ def main() -> None:
         blocked_output = blocked_log.read_text()
         if (
             blocked_result.returncode == 0
-            or "LBM3D preprocess rank" not in blocked_output
+            or "exaflow preprocess rank" not in blocked_output
             or str(blocked_package) not in blocked_output
         ):
             raise ValueError(

@@ -22,8 +22,7 @@ public:
   ProbeSeries(std::vector<LBM3D const*> levels,
               sample_point_detail::DistributedPoints points,
               std::string const& output_path, int interval_steps,
-              std::vector<std::string> fields, bool legacy_output,
-              bool protect_files);
+              std::vector<std::string> fields, bool protect_files);
   ~ProbeSeries();
   static void
   RecordCoarseStep(std::vector<std::unique_ptr<ProbeSeries>> const& groups,

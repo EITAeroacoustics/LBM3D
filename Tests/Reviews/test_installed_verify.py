@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[2] / "Tools/verification/lbm3d_verify.py"
-SPEC = importlib.util.spec_from_file_location("lbm3d_verify", SCRIPT)
+SCRIPT = Path(__file__).resolve().parents[2] / "Tools/verification/exaflow_verify.py"
+SPEC = importlib.util.spec_from_file_location("exaflow_verify", SCRIPT)
 verify = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify)
 
@@ -213,7 +213,7 @@ class VerificationTest(unittest.TestCase):
         )
 
     def run_sphere(self, restart):
-        template = self.root / "share/lbm3d/RefinedSphere3D"
+        template = self.root / "share/exaflow/RefinedSphere3D"
         template.mkdir(parents=True)
         (template / "run.inputs").write_text(
             "package.directory = package\nplane.output_file = center.xdmf\n"

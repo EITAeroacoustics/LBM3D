@@ -228,7 +228,7 @@ def exercise(args, work, shape, speed, targets):
             )
             + "surface.eb_wall_guard=1\nsurface.eb_wall_sampling=1\n"
         )
-        run(work, args.cpu, 4, "lbm3d_preprocess", "pre.inputs")
+        run(work, args.cpu, 4, "exaflow_preprocess", "pre.inputs")
     else:
         prepare_inputs(work, "NonconvexSTL" if shape == "empty" else shape, True)
         prefix = "initial.velocity = 0.02 0 0"
@@ -243,10 +243,10 @@ def exercise(args, work, shape, speed, targets):
         if text.count(prefix) != 1:
             raise ValueError("Unexpected initial state in " + shape)
         config.write_text(text.replace(prefix, f"initial.velocity = {speed} 0 0"))
-        run(work, args.cpu, 2, "lbm3d_preprocess", "--config", "pre.inputs")
+        run(work, args.cpu, 2, "exaflow_preprocess", "--config", "pre.inputs")
     output = args.output / f"{shape}-{speed}"
     output.mkdir(parents=True)
-    solver = args.gpu / "lbm3d"
+    solver = args.gpu / "exaflow"
     nu = 0.0048 if shape == "D48" else 0.02
     model = ["package.path=package", f"physics.nu={nu}", *MODEL]
     if shape == "empty":
@@ -492,7 +492,7 @@ def main():
         "--full", action="store_true", help="all nine long rank/load combinations"
     )
     args = parser.parse_args()
-    args.binary_sha256 = sha256_file(args.gpu / "lbm3d")
+    args.binary_sha256 = sha256_file(args.gpu / "exaflow")
     targets = set(args.only or options)
     cases = []
     primary = targets - {"general", "d48", "empty"}

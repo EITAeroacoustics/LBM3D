@@ -1,12 +1,12 @@
 # TGV、周期方管与固定分层小球测试
 
-默认构建只有 `lbm3d_preprocess` 和 `lbm3d` 两个生产程序。当前 Benchmark 脚本使用这两个程序；前处理生成的四分量初始场案例包保存在临时目录，结束后删除。求解器的常规运行不输出全场流场或 checkpoint。二阶平衡态构建的 TGV 混合精度 DNS 精度已验收，不作为日常回归门槛；当前三阶平衡态构建须重验物理判据。
+默认构建只有 `exaflow_preprocess` 和 `exaflow` 两个生产程序。当前 Benchmark 脚本使用这两个程序；前处理生成的四分量初始场案例包保存在临时目录，结束后删除。求解器的常规运行不输出全场流场或 checkpoint。二阶平衡态构建的 TGV 混合精度 DNS 精度已验收，不作为日常回归门槛；当前三阶平衡态构建须重验物理判据。
 
 ## 常规门槛
 
 ```sh
 python3 Benchmarks/TGV3D/T00_case_suite.py \
-  build-preprocess-cpu/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-run-dir
+  build-preprocess-cpu/exaflow_preprocess build/lbm3d/exaflow /path/to/new-run-dir
 ```
 
 默认运行 `smoke,package`，因此须先以 `-DLBM_ENABLE_TEST_HOOKS=ON` 构建验证版。`--checks` 可选择 `smoke,package,duct,sphere` 的子集。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
@@ -15,7 +15,7 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 
 ```sh
 python3 Benchmarks/TGV3D/T00_case_suite.py \
-  build-preprocess-cpu/lbm3d_preprocess build/lbm3d/lbm3d /path/to/new-matrix \
+  build-preprocess-cpu/exaflow_preprocess build/lbm3d/exaflow /path/to/new-matrix \
   --checks smoke,package,duct,sphere \
   --sphere-contract build/lbm3d/lbm3d_refined_surfel_contract
 ```
@@ -48,8 +48,8 @@ CUDA_VISIBLE_DEVICES=0 build-cuda/lbm3d_aa_double_buffer_contract amrex.the_aren
 
 ```sh
 python3 Benchmarks/TGV3D/T03_single_gpu_limit.py \
-  build/lbm3d/lbm3d Benchmarks/TGV3D /path/to/new-capacity-run \
-  --preprocess build-preprocess-cpu/lbm3d_preprocess \
+  build/lbm3d/exaflow Benchmarks/TGV3D /path/to/new-capacity-run \
+  --preprocess build-preprocess-cpu/exaflow_preprocess \
   --min-n 576 --max-n 600 --step-n 8 --steps 100 \
   --max-grid-size 64
 ```

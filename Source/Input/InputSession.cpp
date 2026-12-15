@@ -114,9 +114,10 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage,
     }
     std::string const label = stage == Stage::Solve ? "solve" : "preprocess";
     std::ostringstream header;
-    header << "# LBM3D " << LBM_VERSION << " stage=" << label
+    header << "# exaflow " << LBM_VERSION << " stage=" << label
            << " ranks=" << amrex::ParallelDescriptor::NProcs()
            << " input=" << path << " cwd=" << fs::current_path() << '\n'
+           << "# numerical_core=LBM3D\n"
            << (config.parameters.count("lbm3d.timing") ? "" : ProgramRecord())
            << config.summary;
     if (stage == Stage::Solve && !config.parameters.count("lbm3d.timing")) {
@@ -130,7 +131,7 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage,
       auto const stamp =
           std::chrono::system_clock::now().time_since_epoch().count();
       auto const filename =
-          "lbm3d-" + label + "-" + std::to_string(stamp) + ".inputs";
+          "exaflow-" + label + "-" + std::to_string(stamp) + ".inputs";
       m_record.reset(std::fopen(filename.c_str(), "wx"));
       if (!m_record)
         throw std::runtime_error("cannot create " + filename +
@@ -141,7 +142,7 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage,
   } catch (std::exception const& error) {
     // A file error may mean the working directory itself is a protected
     // input. Abort the whole job without writing a backtrace into that tree.
-    std::fprintf(stderr, "LBM3D input error: %s\n", error.what());
+    std::fprintf(stderr, "exaflow input error: %s\n", error.what());
     std::fflush(stderr);
     amrex::ParallelDescriptor::Abort(EXIT_FAILURE, false);
   }

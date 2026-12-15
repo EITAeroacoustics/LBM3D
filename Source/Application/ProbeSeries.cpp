@@ -39,11 +39,10 @@ struct ProbeSeries::Impl {
   Impl(std::vector<LBM3D const*> solvers,
        sample_point_detail::DistributedPoints distributed,
        std::string const& output_path, int sample_interval_steps,
-       std::vector<std::string> selected_fields, bool use_legacy_header,
-       bool protect_files)
+       std::vector<std::string> selected_fields, bool protect_files)
       : levels(std::move(solvers)), fields(std::move(selected_fields)),
-        interval_steps(sample_interval_steps), legacy_header(use_legacy_header),
-        exclusive(protect_files), final_output_path(output_path) {
+        interval_steps(sample_interval_steps), exclusive(protect_files),
+        final_output_path(output_path) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
                                      "Probe series requires a solver level.");
     int const rank = amrex::ParallelDescriptor::MyProc();
@@ -108,13 +107,12 @@ struct ProbeSeries::Impl {
                                          "Cannot reserve new probe output: " +
                                              partial);
       } else {
-        legacy_output.open(partial);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(legacy_output.good(),
+        native_output.open(partial);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(native_output.good(),
                                          "Cannot open probe series output: " +
                                              partial);
       }
-      output << (legacy_header ? "reference_step" : "coarse_step")
-             << ",time,point,x,y,z,level,level_step,i,j,k";
+      output << "coarse_step,time,point,x,y,z,level,level_step,i,j,k";
       for (auto const& field : fields) {
         output << ',' << field;
       }
@@ -204,8 +202,8 @@ struct ProbeSeries::Impl {
   std::streamoff CheckpointOffset() {
     if (exclusive)
       return staged.FlushAndCheck();
-    legacy_output.flush();
-    return legacy_output.tellp();
+    native_output.flush();
+    return native_output.tellp();
   }
 
   void Finish() {
@@ -218,8 +216,8 @@ struct ProbeSeries::Impl {
                 ". Check the partial file, free space and destination.");
         return;
       }
-      legacy_output.close();
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(legacy_output.good(),
+      native_output.close();
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(native_output.good(),
                                        "Failed to close probe series output.");
       std::error_code error;
       auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
@@ -244,12 +242,11 @@ struct ProbeSeries::Impl {
   amrex::GpuArray<int, 4> field_indices{};
   int interval_steps = 1;
   int field_count = 0;
-  bool legacy_header = false;
   bool exclusive;
   std::vector<SampleEvent> sample_events;
   StagedTextFile staged;
-  std::ofstream legacy_output;
-  std::ostream& output = exclusive ? staged.Stream() : legacy_output;
+  std::ofstream native_output;
+  std::ostream& output = exclusive ? staged.Stream() : native_output;
   std::string final_output_path;
   int buffer_steps = 1;
   int last_written_step = 0;
@@ -264,11 +261,10 @@ std::string ProbeSeries::PartialOutputPath(std::string const& output_path) {
 ProbeSeries::ProbeSeries(std::vector<LBM3D const*> levels,
                          sample_point_detail::DistributedPoints distributed,
                          std::string const& output_path, int interval_steps,
-                         std::vector<std::string> fields, bool legacy_output,
-                         bool protect_files)
-    : m_impl(std::make_unique<Impl>(
-          std::move(levels), std::move(distributed), output_path,
-          interval_steps, std::move(fields), legacy_output, protect_files)) {}
+                         std::vector<std::string> fields, bool protect_files)
+    : m_impl(std::make_unique<Impl>(std::move(levels), std::move(distributed),
+                                    output_path, interval_steps,
+                                    std::move(fields), protect_files)) {}
 
 ProbeSeries::~ProbeSeries() = default;
 

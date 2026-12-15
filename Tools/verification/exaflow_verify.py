@@ -119,7 +119,7 @@ def sphere(root, bench, out, log, env):
     references = {}
     with tempfile.TemporaryDirectory(dir=out) as temporary:
         work = Path(temporary) / "case"
-        shutil.copytree(root / "share/lbm3d/RefinedSphere3D", work)
+        shutil.copytree(root / "share/exaflow/RefinedSphere3D", work)
         # Preserve the mixed-boundary template and keep large outputs temporary.
         config, changed = re.subn(
             r"(?m)^package\.directory\s*=\s*package[ \t]*$",
@@ -310,7 +310,7 @@ def check_result(name, result, programs, args):
 def execute(root, args):
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    bench = root / "verification/share/lbm3d/benchmarks"
+    bench = root / "verification/share/exaflow/benchmarks"
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1")
     env.setdefault("OMP_NUM_THREADS", "1")
     env.pop("PYTHONPATH", None)

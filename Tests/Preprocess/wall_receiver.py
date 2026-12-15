@@ -139,7 +139,7 @@ def prepare(args, work, name):
             "none",
             "-np",
             "4",
-            args.cpu / "lbm3d_preprocess",
+            args.cpu / "exaflow_preprocess",
             *d48.inputs(work, "d48"),
         ],
         work,

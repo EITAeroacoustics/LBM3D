@@ -70,9 +70,7 @@ input::FilePlan InternalFiles(DiagnosticsConfig const& config) {
       DeclareField(files, key, path);
   }
   for (auto const& group : config.probe_groups) {
-    auto const key = group.legacy_output
-                         ? "lbm3d.probe_series_output"
-                         : "lbm3d.probe." + group.name + ".output";
+    auto const key = "lbm3d.probe." + group.name + ".output";
     DeclareProbe(files, key, group.input, group.output);
   }
   return files;
@@ -122,12 +120,12 @@ DiagnosticsConfig::DiagnosticsConfig(
   }
   lbm_pp.query("sample_points_input", sample_points_input);
   lbm_pp.query("sample_points_output", sample_points_output);
-  std::string legacy_input;
-  std::string legacy_output;
-  int legacy_interval = 1;
-  lbm_pp.query("probe_series_input", legacy_input);
-  lbm_pp.query("probe_series_output", legacy_output);
-  lbm_pp.query("probe_series_interval_steps", legacy_interval);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !lbm_pp.contains("probe_series_input") &&
+          !lbm_pp.contains("probe_series_output") &&
+          !lbm_pp.contains("probe_series_interval_steps"),
+      "lbm3d.probe_series_* was removed. Use lbm3d.probe_groups and "
+      "lbm3d.probe.<name> settings.");
   amrex::Vector<std::string> group_names;
   lbm_pp.queryarr("probe_groups", group_names);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -136,23 +134,6 @@ DiagnosticsConfig::DiagnosticsConfig(
       sample_points_input.empty() == sample_points_output.empty(),
       "lbm3d.sample_points_input and sample_points_output must be set "
       "together.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      legacy_input.empty() == legacy_output.empty(),
-      "lbm3d.probe_series_input and probe_series_output must be set together.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      legacy_interval >= 1,
-      "lbm3d.probe_series_interval_steps must be at least 1.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      group_names.empty() || legacy_input.empty(),
-      "lbm3d.probe_groups cannot be combined with probe_series_input.");
-  if (!legacy_input.empty()) {
-    probe_groups.push_back({legacy_input,
-                            legacy_output,
-                            {"rho", "ux", "uy", "uz"},
-                            legacy_interval,
-                            true,
-                            "legacy"});
-  }
   for (auto const& name : group_names) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         ValidProbeName(name),

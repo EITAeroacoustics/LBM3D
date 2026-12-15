@@ -28,7 +28,7 @@ Re=250 双端缓冲 D48 示例。若要复查无缓冲的质量、动量账本�
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T33_sparse_sphere.py \
-  /path/to/lbm3d_preprocess /path/to/lbm3d /shared/output/sphere-v18 \
+  /path/to/exaflow_preprocess /path/to/exaflow /shared/output/sphere-v18 \
   --x-sponge-cells 12 12 --ranks 4 --gpu-devices 0,1,2,3 \
   --package-contract /path/to/lbm3d_refinement_package_contract \
   --transport-package-contract /path/to/lbm3d_reflected_transport_distributed_contract
@@ -72,7 +72,7 @@ T34 使用 T33 输出的 `inputs`、已完成包和输入二进制 STL，从逐�
 
 `T61_side_far_field_sphere.py --sparse-sponge` 生成 V23 小球包，其中 x-min 与 y-min 两个 L0 贴边缓冲区在角部重叠，同样检查 0／1／2／10 粗步与 1／2／4 rank 的全层分布函数逐位一致。V23 的强度场由前处理预计算并按块保存，具体输入见[前处理说明](../../Source/Preprocess/README.md)。这项短程检查也不代替反射率、载荷和网格敏感性验收。
 
-给 T61 传入 `--solver /path/to/lbm3d` 时，还会用生产程序检查有效包可启动，并分别对 V23 无缓冲或稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
+给 T61 传入 `--solver /path/to/exaflow` 时，还会用生产程序检查有效包可启动，并分别对 V23 无缓冲或稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
 
 ### T34 和 T61 退出取证
 
@@ -110,7 +110,7 @@ python3 -B Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py \
 
 ## D96 分区验证
 
-`python3 Benchmarks/RefinedSphere3D/generate_d96_box_wake.py /tmp/d96 --tagged` 生成六面缓冲、近壁及尾流加密的前处理输入。进入新目录运行 `lbm3d_preprocess --config preprocess.inputs`，由 AMReX 生成分块并写出 `tagged.txt`。为保持原有对照，该输入显式关闭固体粗化。省略 `--tagged` 时复用 T34 冻结的 [D96 分块](sphere_d96_box_layout.txt)，通过原生 `inputs` 文件进行历史复现。使用验证构建执行 `python3 Tests/Core/T76_d96_mapping.py /path/to/lbm3d /tmp/d96/package /tmp/d96-timing`。四卡轮换三个分区方案，分别记录剖析和独立的 10+50 步时间窗。只比较同一输入、构建及硬件。加权成本由本次自动分区的测量估算，没有改写默认分区。
+`python3 Benchmarks/RefinedSphere3D/generate_d96_box_wake.py /tmp/d96 --tagged` 生成六面缓冲、近壁及尾流加密的前处理输入。进入新目录运行 `exaflow_preprocess --config preprocess.inputs`，由 AMReX 生成分块并写出 `tagged.txt`。为保持原有对照，该输入显式关闭固体粗化。省略 `--tagged` 时复用 T34 冻结的 [D96 分块](sphere_d96_box_layout.txt)，通过原生 `inputs` 文件进行历史复现。使用验证构建执行 `python3 Tests/Core/T76_d96_mapping.py /path/to/exaflow /tmp/d96/package /tmp/d96-timing`。四卡轮换三个分区方案，分别记录剖析和独立的 10+50 步时间窗。只比较同一输入、构建及硬件。加权成本由本次自动分区的测量估算，没有改写默认分区。
 
 ### 用 ParaView 读取终态 HDF5 输出
 

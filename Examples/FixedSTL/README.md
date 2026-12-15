@@ -11,11 +11,11 @@
 
 两个工况分别使用新目录。下面以外流为例。复现全周期工况时将前处理文件名换为 `preprocess.inputs`。
 
-复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 LBM_ROOT 指定。
+复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 EXAFLOW_ROOT 指定。
 
 ```sh
-p="$LBM_ROOT/bin/exaflow_preprocess"
-s="$LBM_ROOT/bin/exaflow"
+p="$EXAFLOW_ROOT/bin/exaflow_preprocess"
+s="$EXAFLOW_ROOT/bin/exaflow"
 "$p" --check-config external.inputs
 "$p" --config external.inputs
 "$s" --check-config run.inputs

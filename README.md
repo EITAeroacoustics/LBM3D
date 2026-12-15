@@ -12,7 +12,7 @@ exaflow 是面向课题组与工程研究人员的三维低马赫流动 CAE 求�
 
 ## 从配置文件运行
 
-已部署的用户请从[使用手册](Examples/README.md)和[均匀流模板](Examples/UniformFlow/)开始。两个程序均支持 `--check-config 文件` 预检与 `--config 文件` 正式运行。[参数说明](Examples/InputNames.md)列出必填项、单位、默认值和边界约束。启用 `LBM_BUILD_BENCHMARK_CASES` 的 CPU 安装还包含 [TGV3D](Examples/TGV3D/)、[SquareDuct](Examples/SquareDuct/)、[固定 STL](Examples/FixedSTL/)、[非凸体](Examples/NonconvexSTL/)、[局部分层 TGV](Examples/RefinedTGV/) 和[分层球体](Examples/RefinedSphere3D/)。[T16](Examples/SquareDuctScaling/) 使用单独的验证组件。安装时生产模板与手册位于 `share/lbm3d/`。打包者可在 Linux 上从同一源码的三个构建目录执行 `bash Tools/package_runtime.sh build-cpu build-gpu build-hooks 新目录 [T16结果根目录]`，生成含校验清单的压缩包。可选的结果根目录应含 scale128、scale256、scale512 三档。
+已部署的用户请从[使用手册](Examples/README.md)和[均匀流模板](Examples/UniformFlow/)开始。两个程序均支持 `--check-config 文件` 预检与 `--config 文件` 正式运行。[参数说明](Examples/InputNames.md)列出必填项、单位、默认值和边界约束。启用 `LBM_BUILD_BENCHMARK_CASES` 的 CPU 安装还包含 [TGV3D](Examples/TGV3D/)、[SquareDuct](Examples/SquareDuct/)、[固定 STL](Examples/FixedSTL/)、[非凸体](Examples/NonconvexSTL/)、[局部分层 TGV](Examples/RefinedTGV/) 和[分层球体](Examples/RefinedSphere3D/)。[T16](Examples/SquareDuctScaling/) 使用单独的验证组件。安装时生产模板与手册位于 `share/exaflow/`。打包者可在 Linux 上从同一源码的三个构建目录执行 `bash Tools/package_runtime.sh build-cpu build-gpu build-hooks 新目录 [T16结果根目录]`，生成含校验清单的压缩包。可选的结果根目录应含 scale128、scale256、scale512 三档。
 
 新版单层均匀流使用[逐面边界](Examples/InputNames.md#六面边界)，支持周期、对称、静止无滑移壁面、完全滑移壁面、速度入口、密度出口和远场。如需独立面值，可按[迁移说明](Examples/README.md#从按轴边界迁移)改写后重新前处理。请配套更新前处理与求解程序以读写 V23。
 
@@ -23,7 +23,7 @@ cmake --install build-preprocess-cpu --component Runtime --prefix "$PWD/runtime"
 cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 ```
 
-[Linux 打包脚本](Tools/package_runtime.sh)生成 `exaflow-linux-x86_64.tar.gz`，解压后进入 `exaflow/`。原命令作为相对链接保留。
+[Linux 打包脚本](Tools/package_runtime.sh)生成 `exaflow-linux-x86_64.tar.gz`，解压后进入 `exaflow/`。使用新建的构建目录和安装前缀。主程序目标与命令同名，不生成旧命令链接。作业脚本按[升级说明](Examples/README.md)更新。
 
 普通案例只调用 `exaflow_preprocess` 和 `exaflow`。启用基准案例时还安装离线布局工具 `lbm3d_layout`，供[历史球体研究](Benchmarks/RefinedSphere3D/README.md)使用。需在目标机配置匹配的 CUDA、MPI、OpenMP 和动态库环境。完整开发库仍分别安装到独立目录。
 

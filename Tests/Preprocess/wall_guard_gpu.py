@@ -144,7 +144,7 @@ def exercise(cpu, binary, binary_digest, shape, folder, sampling, uniform, suite
             ),
         }
     prepare_inputs(folder, shape, sampling)
-    run(folder, cpu, 2, "lbm3d_preprocess", "--config", "pre.inputs")
+    run(folder, cpu, 2, "exaflow_preprocess", "--config", "pre.inputs")
     return compare(binary, binary_digest, folder, sampling, uniform)
 
 

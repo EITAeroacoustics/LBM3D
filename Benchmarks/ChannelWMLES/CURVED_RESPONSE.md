@@ -89,7 +89,7 @@ python3 Tests/Preprocess/wall_guard_gpu.py "$cpu" "$gpu" --uniform-response
 python3 Tests/Preprocess/T71_eb_gpu.py "$cpu" "$gpu" --wall-guard --smagorinsky-cs 0.16
 python3 Tests/Preprocess/T71_eb_gpu.py "$cpu" "$gpu" --wall-sampling --smagorinsky-cs 0.16
 python3 Tests/Preprocess/wall_guard_timing.py "$cpu" "$gpu" --wall-sampling --smagorinsky-cs 0.16
-python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/lbm3d_preprocess" "$prod/lbm3d" --wall-guard
+python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/exaflow_preprocess" "$prod/exaflow" --wall-guard
 ```
 
 以下列出本阶段结束时的计划，后续进度见[多次反射预计算](WALL_OPERATOR.md)。

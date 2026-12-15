@@ -61,7 +61,7 @@ public:
       auto const& group = m_groups[i];
       m_series.push_back(std::make_unique<ProbeSeries>(
           levels, std::move(m_plans[i]), group.output, group.interval_steps,
-          group.fields, group.legacy_output, m_protect_files));
+          group.fields, m_protect_files));
     }
     m_plans.clear();
   }

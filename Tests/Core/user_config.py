@@ -224,7 +224,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
     if selected & {"input", "probes"}:
         launch(solver, "run.inputs", 2)
         assert not list(work.glob("centerline.csv*"))
-        assert not list(work.glob("lbm3d-solve-*.inputs"))
+        assert not list(work.glob("exaflow-solve-*.inputs"))
     if "probes" in selected:
         (work / "outside.csv").write_text("x,y,z\n128,0,0\n")
         bad.write_text(run.replace("points.csv", "outside.csv"))
@@ -263,7 +263,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
             and "log.progress_interval_steps = 100" in result
         )
     if selected & {"probes", "control"}:
-        records = list(work.glob("lbm3d-solve-*.inputs"))
+        records = list(work.glob("exaflow-solve-*.inputs"))
         expected_runs = (3 if "probes" in selected else 0) + (
             1 if "control" in selected else 0
         )
@@ -349,7 +349,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
             assert contested.read_bytes() == original, conflict
 
     if "probe-fault" in selected:
-        before = set(work.glob("lbm3d-solve-*.inputs"))
+        before = set(work.glob("exaflow-solve-*.inputs"))
         for conflict, message in [
             ("temporary.csv.partial", "Cannot reserve new probe output"),
             ("late.csv", "Cannot publish probe series output"),
@@ -360,7 +360,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
             )
         assert not (work / "temporary.csv").exists()
         assert (work / "late.csv.partial").read_text().startswith("coarse_step,")
-        failed = set(work.glob("lbm3d-solve-*.inputs")) - before
+        failed = set(work.glob("exaflow-solve-*.inputs")) - before
         assert len(failed) == 2
         assert all("# completed" not in path.read_text() for path in failed)
 

@@ -45,7 +45,7 @@ python3 Tests/Preprocess/wall_guard_package.py host --wall-sampling
 python3 Tests/Preprocess/T69_eb_transport.py host/lbm3d_eb_transport_contract
 python3 Tests/Preprocess/T70_eb_package.py host --wall-guard
 python3 Tests/Preprocess/T71_eb_gpu.py host test --wall-feedback --smagorinsky-cs 0.16
-python3 Tests/Preprocess/T73_eb_reversal.py host/lbm3d_preprocess release/lbm3d --wall-feedback
+python3 Tests/Preprocess/T73_eb_reversal.py host/exaflow_preprocess release/exaflow --wall-feedback
 python3 Tests/Preprocess/wall_feedback_restart.py host release
 python3 Tests/Preprocess/wall_feedback_window.py --steps 200 win1 win4
 ```

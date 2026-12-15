@@ -88,7 +88,7 @@ def check(root, build, shape, sampling=False):
     # private directory. All three writer/reader pairs remain independent.
     for writer, reader in ((1, 4), (4, 1), (2, 2)):
         package = root / "package"
-        run(root, build, writer, "lbm3d_preprocess", "--config", "pre.inputs")
+        run(root, build, writer, "exaflow_preprocess", "--config", "pre.inputs")
         if not (package / "Complete").is_file():
             raise AssertionError("Missing Complete")
         digest = hashlib.sha256()

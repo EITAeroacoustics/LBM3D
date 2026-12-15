@@ -2,7 +2,13 @@
 
 已安装 `exaflow_preprocess` 和 `exaflow` 后，复制模板、编辑文本、提交作业即可。以下示例使用 CPU 前处理和 CUDA 求解，运行机器需要相应的 MPI、OpenMP 和 GPU 运行环境。
 
-新安装使用 `exaflow_preprocess` 和 `exaflow`。旧命令 `lbm3d_preprocess`、`lbm3d` 是同目录下的相对链接，迁移安装目录时保留链接和目标文件。旧安装仍按原命令运行。模板目录 `share/lbm3d`、运行记录前缀和 LBM3D 数据标识保持不变。
+本版只提供 `exaflow_preprocess` 与 `exaflow` 两个生产命令。将发布包解压到新目录，更新作业脚本和 PATH，模板改从 `share/exaflow` 复制。不要叠加解压到旧安装目录，旧目录里的命令链接不会由解压程序移除。核对 `command -v exaflow` 指向新安装。
+
+```sh
+# 从解压后的 exaflow 目录设置本次作业环境
+export EXAFLOW_ROOT="$PWD"
+export PATH="$EXAFLOW_ROOT/bin:$PATH"
+```
 
 ## 选择模板
 
@@ -30,7 +36,7 @@
 将 [UniformFlow](UniformFlow/) 整个目录复制到可写的共享工作区，从副本中启动两个程序。以下命令假定两个程序已加入 PATH，安装目录为 `/opt/exaflow`。使用作业系统时按站点要求申请资源并替换启动命令。
 
 ```sh
-cp -R /opt/exaflow/share/lbm3d/UniformFlow my-flow
+cp -R /opt/exaflow/share/exaflow/UniformFlow my-flow
 cd my-flow
 
 # CPU 作业，先预检，再写入案例包
@@ -55,7 +61,7 @@ mpiexec -n 1 exaflow --config run.inputs
 1. 前处理成功后，`package-v1/` 中应有 `Header`、`Manifest` 和 `Complete`。目录名中的 `v1` 只是示例名称，格式版本以包内标识为准。两阶段的 `package.directory` 必须指向同一目录。
 2. 求解启动时核对网格 `128 × 64 × 64`、格宽 1、x 方向入口和出口、y/z 周期边界以及运动黏度 0.06。
 3. 完成 100 步后，`centerline.csv` 包含 1 行表头和 30 行数据。3 个探针在第 10、20、…、100 步各采样一次。均匀流的密度应接近 1，x 速度接近 0.02，y、z 速度接近 0。
-4. 每次生产运行在启动目录生成 `lbm3d-preprocess-*.inputs` 或 `lbm3d-solve-*.inputs`。其中记录程序版本、MPI 进程数、工作目录和生效参数。成功时末尾有 `# completed`，求解记录还包含完成步数、模拟时间和停止原因。保留这些文件、点表、案例包和作业日志以便复现。
+4. 每次生产运行在启动目录生成 `exaflow-preprocess-*.inputs` 或 `exaflow-solve-*.inputs`。首行以 `# exaflow` 开头，`# numerical_core=LBM3D` 标明数值核心。文件记录程序版本、MPI 进程数、工作目录和生效参数。成功时末尾有 `# completed`，求解记录还包含完成步数、模拟时间和停止原因。保留这些文件、点表、案例包和作业日志以便复现。
 
 ## 再算一组黏度
 
@@ -111,10 +117,10 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 ## 安装后验证
 
-普通计算只需两套程序和配置。验证组件另需系统 Python 3.10 或更新版本的标准库。以下命令在单机四卡 Linux、Open MPI 环境中运行。先按安装说明设置 `LBM_ROOT`，再进入可写的工作目录。直接执行验证脚本，由它启动 MPI。功能检查按 0～3 号设备运行，仅在已分配全部四卡且未设置设备掩码时使用。
+普通计算只需两套程序和配置。验证组件另需系统 Python 3.10 或更新版本的标准库。以下命令在单机四卡 Linux、Open MPI 环境中运行。先按安装说明设置 `EXAFLOW_ROOT`，再进入可写的工作目录。直接执行验证脚本，由它启动 MPI。功能检查按 0～3 号设备运行，仅在已分配全部四卡且未设置设备掩码时使用。
 
 ```bash
-tool="$LBM_ROOT/verification/bin/lbm3d_verify.py"
+tool="$EXAFLOW_ROOT/verification/bin/exaflow_verify.py"
 python3 "$tool" check-01
 ```
 
@@ -130,13 +136,13 @@ python3 "$tool" check-01
 
 ## 性能验证
 
-T16 为独立的性能验证组件。为保持历史重放输入的校验和，其模板沿用按轴写法。复制安装根目录下的 verification/share/lbm3d/SquareDuctScaling，前处理仍用 bin/exaflow_preprocess，求解改用 verification/bin/exaflow。生产版拒绝计时请求。
+T16 为独立的性能验证组件。为保持历史重放输入的校验和，其模板沿用按轴写法。复制安装根目录下的 verification/share/exaflow/SquareDuctScaling，前处理仍用 bin/exaflow_preprocess，求解改用 verification/bin/exaflow。生产版拒绝计时请求。
 
 可用统一入口做单机 T16 检查。示例中的绑定文件适用于具有相同 NUMA 和 GPU 布局的四卡工作站，其他设备请按实际分配准备 MPI 启动文件。
 
 ```bash
 python3 "$tool" timing-01 --case scaling --grid 128 --repeats 1 \
-  --launch-config "$LBM_ROOT/verification/share/lbm3d/benchmarks/SquareDuctScaling/workstation.json"
+  --launch-config "$EXAFLOW_ROOT/verification/share/exaflow/benchmarks/SquareDuctScaling/workstation.json"
 ```
 
 `--grid` 可选 128、256、512。每档覆盖强弱扩展，10 步预热后计时 50 步。默认重复 3 次。128 档效率仅供参考。单次试跑或独占性未确认时，`performance_eligible` 为假。正式对照必须具有全窗口独占记录，才能指定 `--resource-isolation exclusive --isolation-evidence 记录位置`。

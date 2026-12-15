@@ -3,7 +3,6 @@ cmake_minimum_required(VERSION 3.25)
 project(LBM3D VERSION 0.1.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
-include(cmake/ExaflowProgram.cmake)
 include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
@@ -46,9 +45,9 @@ if (NOT LBM_PREPROCESS_ONLY)
 endif ()
 install(DIRECTORY Examples/UniformFlow Examples/ChannelWMLES
     Examples/WallComparison
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
 install(FILES Examples/README.md Examples/InputNames.md Examples/InputMapping.md
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d COMPONENT Runtime)
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
 
 add_library(lbm3d_caseio STATIC
     Source/CaseIO/CasePackage.cpp
@@ -184,7 +183,7 @@ target_include_directories(lbm3d_ibm PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 setup_target_for_cuda_compilation(lbm3d_ibm)
 
-add_executable(lbm3d
+add_executable(exaflow
     Source/Application/run.cpp
     Source/Application/GridMappingPlan.cpp
     Source/Application/Checkpoint.cpp
@@ -206,29 +205,29 @@ add_executable(lbm3d
     Source/Application/SurfelSurfaceDensity.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp)
-target_link_libraries(lbm3d PRIVATE lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
-target_include_directories(lbm3d PRIVATE
+target_link_libraries(exaflow PRIVATE lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
+target_include_directories(exaflow PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
-target_compile_definitions(lbm3d PRIVATE
+target_compile_definitions(exaflow PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)
     foreach(target lbm3d_solver lbm3d_hierarchy lbm3d_ibm)
         target_compile_definitions(${target} PRIVATE LBM_ENABLE_TEST_HOOKS=1)
     endforeach()
-    target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp
+    target_sources(exaflow PRIVATE Tests/Core/StateStream.cpp
         Tests/PackageConsumer/VelocityObserver.cpp)
-    target_include_directories(lbm3d PRIVATE
+    target_include_directories(exaflow PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/PackageConsumer
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
-setup_target_for_cuda_compilation(lbm3d)
+setup_target_for_cuda_compilation(exaflow)
 if (LBM_ENABLE_TEST_HOOKS)
     add_subdirectory(Tools/verification)
-    add_dependencies(lbm3d lbm3d_compare_state)
-    exaflow_install_program(lbm3d exaflow verification/bin Verification)
-    install(DIRECTORY Examples/SquareDuctScaling DESTINATION verification/share/lbm3d COMPONENT Verification)
+    add_dependencies(exaflow lbm3d_compare_state)
+    install(TARGETS exaflow RUNTIME DESTINATION verification/bin COMPONENT Verification)
+    install(DIRECTORY Examples/SquareDuctScaling DESTINATION verification/share/exaflow COMPONENT Verification)
 else()
-    exaflow_install_program(lbm3d exaflow "${CMAKE_INSTALL_BINDIR}" Runtime)
+    install(TARGETS exaflow RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 endif()
 
 install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets

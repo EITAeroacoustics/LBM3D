@@ -103,7 +103,7 @@ def run(root: Path, build: Path) -> None:
             text.replace(str(root / "package"), str(directory / "package"))
         )
         launch(
-            root, directory / "run.log", ranks, build / "lbm3d_preprocess", str(inputs)
+            root, directory / "run.log", ranks, build / "exaflow_preprocess", str(inputs)
         )
         audit(root, build, ranks)
 

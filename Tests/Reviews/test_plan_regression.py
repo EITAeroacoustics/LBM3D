@@ -353,7 +353,7 @@ class SelectionTest(unittest.TestCase):
         for selected in (
             regression.plan([], full=True, core_only=True),
             regression.plan([duct, tgv]),
-            regression.plan([tgv, "Tools/verification/lbm3d_verify.py"]),
+            regression.plan([tgv, "Tools/verification/exaflow_verify.py"]),
         ):
             self.assertIn("verify", selected["additional"])
             self.assertNotIn("verify", selected["arguments"])

@@ -31,17 +31,17 @@ done
 cmake --install "$hooks" --component Verification --prefix "$root"
 for name in UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
     for file in preprocess.inputs run.inputs; do
-        test -s "$root/share/lbm3d/$name/$file"
+        test -s "$root/share/exaflow/$name/$file"
     done
 done
-test -s "$root/share/lbm3d/UniformFlow/restart.inputs"
-test -s "$root/share/lbm3d/FixedSTL/external.inputs"
+test -s "$root/share/exaflow/UniformFlow/restart.inputs"
+test -s "$root/share/exaflow/FixedSTL/external.inputs"
 if [[ $# == 5 ]]; then
     for grid in 128 256 512; do
         for mode in strong weak; do
             for ranks in 1 2 4; do
                 pair="scale$grid/$mode/inputs-${ranks}gpu"
-                target="$root/verification/share/lbm3d/replay/$pair"
+                target="$root/verification/share/exaflow/replay/$pair"
                 mkdir -p "$target"
                 cp "$5/$pair/preprocess.inputs" "$5/$pair/run.inputs" "$target"
             done
@@ -49,15 +49,10 @@ if [[ $# == 5 ]]; then
     done
 fi
 cd "$root"
-test -s verification/bin/lbm3d_verify.py
-for legacy in bin/lbm3d bin/lbm3d_preprocess verification/bin/lbm3d; do
-    expected=${legacy/lbm3d/exaflow}
-    test "$(readlink "$legacy")" = "${expected##*/}"
-    test "$legacy" -ef "$expected"
-done
+test -s verification/bin/exaflow_verify.py
 for file in TGV3D/{rank_gpu.py,inputs_smoke_64,compare_field_summary.py,T08_gpu_smoke.py} \
             SquareDuct/T14_square_duct.py SquareDuctScaling/{T16_square_duct_scaling.py,grids.json,workstation.json,compare_scaling.py}; do
-    test -s "verification/share/lbm3d/benchmarks/$file"
+    test -s "verification/share/exaflow/benchmarks/$file"
 done
 {
     uname -sm
@@ -74,12 +69,12 @@ if grep -F 'not found' runtime.txt; then exit 1; fi
 cat >README.md <<'README'
 # exaflow Linux x86_64
 
-解压后进入本目录，运行 `sha256sum -c SHA256SUMS`，检查 runtime.txt 中的设备架构和动态库。
-设置 `export LBM_ROOT="$PWD"`，再运行 `export PATH="$LBM_ROOT/bin:$PATH"`。
-请先读 [使用手册](share/lbm3d/README.md)，复制整套模板到可写目录后操作。
-普通案例使用 exaflow_preprocess 和 exaflow。旧命令 lbm3d_preprocess 和 lbm3d 保留为相对链接。lbm3d_layout 仅供离线球体研究脚本调用。只有 [T16](verification/share/lbm3d/SquareDuctScaling/README.md) 使用 verification/bin/exaflow。
-在分配的四卡主机上，可使用 Python 3.10+ 标准库执行 `python3 verification/bin/lbm3d_verify.py check-01`。详见[安装后验证](share/lbm3d/README.md#安装后验证)。
-如附带 verification/share/lbm3d/replay，每个 scale*/模式/inputs-*gpu 子目录含与卡数对应的两份输入。
+解压到新目录，进入 exaflow/，运行 `sha256sum -c SHA256SUMS`，检查 runtime.txt 中的设备架构和动态库。
+设置 `export EXAFLOW_ROOT="$PWD"`，再运行 `export PATH="$EXAFLOW_ROOT/bin:$PATH"`。
+请先读 [使用手册](share/exaflow/README.md)，复制整套模板到可写目录后操作。
+普通案例使用 exaflow_preprocess 和 exaflow。lbm3d_layout 仅供离线球体研究脚本调用。只有 [T16](verification/share/exaflow/SquareDuctScaling/README.md) 使用 verification/bin/exaflow。
+在分配的四卡主机上，可使用 Python 3.10+ 标准库执行 `python3 verification/bin/exaflow_verify.py check-01`。详见[安装后验证](share/exaflow/README.md#安装后验证)。
+如附带 verification/share/exaflow/replay，每个 scale*/模式/inputs-*gpu 子目录含与卡数对应的两份输入。
 README
 find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS
 sha256sum --quiet -c SHA256SUMS

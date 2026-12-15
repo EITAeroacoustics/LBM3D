@@ -71,7 +71,7 @@ python3 Tests/Preprocess/wall_guard_gpu.py "$cpu" "$gpu" --uniform-response
 python3 Tests/Preprocess/wall_guard_gpu.py "$cpu" "$gpu"
 python3 Tests/Preprocess/T71_eb_gpu.py "$cpu" "$gpu" --wall-guard --smagorinsky-cs 0.16
 python3 Tests/Preprocess/T71_eb_gpu.py "$cpu" "$gpu" --wall-sampling --smagorinsky-cs 0.16
-python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/lbm3d_preprocess" "$prod/lbm3d" --wall-guard
+python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/exaflow_preprocess" "$prod/exaflow" --wall-guard
 ```
 
 T69 新增秩 3 平面、不可实现的法向条件、主元交换、奇异和病态系统拒绝以及同片自返回检查。独立 GPU 测试将已知非零差额、零差额、相同非零差额依次输入，检查缓存重用。方向增量传给原有接收格与力偶约束，比较受限质量及偏差编码读回。这里的完整受限归并限于均匀首步。

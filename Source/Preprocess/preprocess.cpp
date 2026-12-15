@@ -271,7 +271,7 @@ int main(int argc, char* argv[]) {
     return 1;
   }
   if (mpi_thread_level < MPI_THREAD_FUNNELED) {
-    std::fprintf(stderr, "LBM3D preprocessing needs MPI_THREAD_FUNNELED.\n");
+    std::fprintf(stderr, "exaflow preprocessing needs MPI_THREAD_FUNNELED.\n");
     int const abort_status = MPI_Abort(MPI_COMM_WORLD, 1);
     std::fprintf(stderr, "MPI_Abort returned code %d.\n", abort_status);
     return 1;
@@ -447,7 +447,7 @@ int main(int argc, char* argv[]) {
     }
     resources.Report("preprocess", preprocess_start);
   } catch (std::exception const& error) {
-    amrex::Abort("LBM3D preprocess rank " +
+    amrex::Abort("exaflow preprocess rank " +
                  std::to_string(amrex::ParallelDescriptor::MyProc()) +
                  " failed while writing package '" + directory + "': " +
                  error.what() + ". Check the package path and case inputs.");

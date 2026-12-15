@@ -1,8 +1,8 @@
 # exaflow 求解器
 
-产品命令为 `exaflow_preprocess` 和 `exaflow`。对应的 CMake 目标仍为 `lbm3d_preprocess` 和 `lbm3d`，数值核心与安装开发包保留 LBM3D 名称。
+产品命令为 `exaflow_preprocess` 和 `exaflow`。对应的 CMake 目标与命令同名，数值核心与安装开发包保留 LBM3D 名称。
 
-[安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。启用测试钩子后，构建目标 `lbm3d` 同时生成离线 MPIO 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
+[安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。启用测试钩子后，构建目标 `exaflow` 同时生成离线 MPIO 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
 
 固定浸入边界的几何来源已确定为 CPU 前处理的 [AMReX EB2](../LBM3D实施任务.md#p2-ibm-eb2)。前处理写出 V23，`ReadRefinedFluidBoxes` 读取各层流体记录，`ReadEbBlocks` 读取最细层边界、梯度和输运计划。固定边界只接受 V23，旧包须重新前处理。[GPU 反射和载荷](../Tests/IBM/eb_gpu_20261212.md)已接入，含 EB2 面片的 V23 支持 `lbm3d.surfel_density_path`。求解器继续从案例包获取几何，不在 GPU 端二次重建。
 
@@ -220,12 +220,12 @@ V23 在最细层按源格和 D3Q19 方向保存多次反射路线。GPU 从碰�
 
 每层常驻一份 AA 分布函数和一层 ghost；`FixedHierarchyDriver` 从各细层网格块粗化得到父层覆盖区域，不要求调用方重复提供；每个 L0 步推进第 ℓ 层 `2^ℓ` 步，完成后对未被下层覆盖的单元做体积加权复合诊断。复合动量和动能与单层诊断一样使用半步力修正后的物理速度；`lbm3d_composite_force_contract` 检查有力双层初态的复合口径。`CoarseFineExchange` 根据实际所有权把跨界方向按相邻 rank 合并，半步与整步均只传递所需的编码分布函数。首子步快照直接送到限制合并或缺口重入所需的界面块。粗层快照按存储方向裁剪供体范围；有位移的限制合并复用同一套收发缓冲，无位移写回调用 AMReX ParallelCopy。见 [M4 实测](../Benchmarks/Refinement/m4_20261213.md)和[后续分区对照](../Benchmarks/Refinement/m45_20261213.md)。`CoarseFineInterface` 只在界面壳暂存出射与入射方向，按八个细体积的逐方向物理分布函数拆分／合并；细层虚拟外壳只流移，碰撞仍仅在有效细格执行。分层生产入口支持复合标量诊断、终态复合宏观截面和 10＋50 粗步纯推进计时；启用 `lbm3d.timing=1` 时须满足上述纯单步计时配置。紧凑整场摘要仍只用于单层入口；验证构建的分层 FIFO 按需输出各层有效区 19 分量，供测试脚本在内存中比较，不保存整场文件。补丁自身不设通用格数下限：父层两格边距是算法条件；Surfel 路线另需满足最细层支撑留边。实际补丁厚度及关注区域到界面的距离须按局部特征尺度、界面误差和载荷收敛选择。四层 16³ 补丁未通过 TGV 密度精度门槛，历史二阶构建的 64³ 无力全周期 TGV 已与全细 512³ 参考对照；该精度结果不能外推到当前三阶构建、开边界或 Surfel 球体。
 
-`lbm3d_preprocess` 根据案例输入，在所有 MPI rank 上用 HDF5 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V23 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力；所有数据和包头写完后，以同目录重命名发布 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）、`no_slip_wall` 或 `symmetry`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给求解驱动器。例如：
+`exaflow_preprocess` 根据案例输入，在所有 MPI rank 上用 HDF5 并行写出四分量 FP64 `InitialMacros`（顺序为密度、三维速度）；V23 `Header` 保存物理范围、网格块、网格分块参数、固定的 `dimensionless` 单位约定、边界、体积力；所有数据和包头写完后，以同目录重命名发布 `Complete` 标记。求解器只从案例包取得网格与几何，不再要求包内 `inputs` 文件。`case.kind=uniform` 始终可用：`case.rho/ux/uy/uz` 指定密度与速度（默认 1、0、0、0），可选的 `case.force_x/y/z` 指定均匀体积力；`case.boundary_x/y/z` 逐轴选择 `periodic`（默认）、`no_slip_wall` 或 `symmetry`，并与 `geometry.is_periodic` 核对。求解器程序选择本次运行映射，读取各 rank 的宏观初态，从运行输入读取黏度，再将物理设置、显式网格配置与内存初态回调交给求解驱动器。例如：
 
 ```sh
-mpiexec -n 2 build-preprocess-cpu/lbm3d_preprocess \
+mpiexec -n 2 build-preprocess-cpu/exaflow_preprocess \
   Benchmarks/TGV3D/inputs_smoke_64 case.kind=tgv package.path=/shared/tgv-case
-mpiexec -n 4 build/lbm3d/lbm3d \
+mpiexec -n 4 build/lbm3d/exaflow \
   package.path=/shared/tgv-case physics.nu=0.06 max_step=100 amrex.the_arena_init_size=0
 ```
 
@@ -242,7 +242,7 @@ mpiexec -n 4 build/lbm3d/lbm3d \
 
 [曲面入射矩和响应通信](../Benchmarks/ChannelWMLES/WALL_MOMENTS.md)在读包后按实际分区一次合并重复请求。对同一接收 rank，每个出发格方向最多发送四个 FP64 重构量，每个响应成员最多发送三个 FP64 解分量。少量请求直接发送积分或投影值。面片求和及组求解保留原顺序，V23 包、断点和运行参数不变。
 
-TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `lbm3d`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）；截面位置会在推进前按案例几何校验。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，按 65,536 点一批输出终态稀疏宏观量并保持输入顺序，分层时取最细有效层；输入与输出必须指向不同文件。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～60 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。通用诊断的调度与输出集中在应用层 `RunDiagnostics`，只读状态归约由 Solver 提供；Surfel 修正器及其专项输出由 `SurfelRunAdapter` 管理，求解驱动器与数值核心不解析案例种类。生产构建默认关闭测试钩子。
+TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `exaflow`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）；截面位置会在推进前按案例几何校验。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，按 65,536 点一批输出终态稀疏宏观量并保持输入顺序，分层时取最细有效层；输入与输出必须指向不同文件。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～60 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。通用诊断的调度与输出集中在应用层 `RunDiagnostics`，只读状态归约由 Solver 提供；Surfel 修正器及其专项输出由 `SurfelRunAdapter` 管理，求解驱动器与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 
 固定分层 Surfel 包可另设 `lbm3d.surfel_density_path=surface.pvtp`，在终态并行输出可由 ParaView 打开的EB2 面片及顶点密度 `rho`。每个 rank 写同目录下的 `.vtp` 分片，`.pvtp` 是读取入口。密度由附近完整流体格点在顶点处直接线性重构，不是面心值插值；只有显式请求时才分配表面附近的临时单分量场。此输出要求用当前前处理器重新生成含 `SurfelFacets` 的案例包；不输出逐面片载荷或独立压力列。
 
@@ -262,13 +262,13 @@ lbm3d.probe.velocity.interval_steps = 1
 
 所有组在完整 L0 粗步结束、层间同步后采样；`interval_steps=N` 表示每 N 个粗步一次，细层独占组也不在子步中途输出。每组点表为 `x,y,z` CSV，最多 65,536 点；启动时绑定到最细有效层，运行中不重新定位。输出列为 `coarse_step,time,point,x,y,z,level,level_step,i,j,k` 加按配置顺序选择的字段；`level_step=coarse_step × 2^level`。每组按约 8 MiB 值缓冲批量汇聚到根 rank，写入独立的 `<output>.partial`，成功结束后发布。启动时检查探针、点采样及两张截面的输出路径，避免覆盖任一输入或其他输出。取包含坐标的格子瞬时宏观量，不作空间插值。EB2 全固体格拒绝采样，报告组名、从 0 起的点号、请求坐标和层级。切格返回该格的流体宏观量，点在切格内的确切流固归属不作二次几何判定。每个 rank 只为自己有探针的块建立采样任务。同一粗步到期的组在原地 AA 再次写入前共用一次读完等待，无本地探针的 rank 仍参与到期的数据汇集。纯推进计时 `lbm3d.timing=1` 不与探针输出同时开启。
 
-原单组入口 `lbm3d.probe_series_input/output` 仍可使用，`lbm3d.probe_series_interval_steps=N` 也统一改为每 N 个 L0 粗步一次；不能与 `lbm3d.probe_groups` 同时设置。旧 CSV 的 `reference_step` 列名保留，其值现在是粗步计数；仅含细层点时，采样时刻相对旧版本发生有意变化。
+单组同样设置 `lbm3d.probe_groups` 并声明一个组。原生 `lbm3d.probe_series_*` 入口已移除。用户配置采用[具名探针组](../Examples/InputNames.md)，CSV 统一读取 `coarse_step`。
 
 需要两张末态截面时，第二张使用 `lbm3d.sample_plane2_path`、`lbm3d.sample_plane2_axis`，并指定单层的 `lbm3d.sample_plane2_index` 或分层的 `lbm3d.sample_plane2_position`；两张均从同一末态分布函数读取瞬时宏观量。小球案例的 `--export-center-plane` 同时输出球心 `x-z` 与 `x-y` 截面，后者可观察沿 `y` 方向的非轴对称流场。示例：`lbm3d.sample_plane2_path=center_z.vtk lbm3d.sample_plane2_axis=2 lbm3d.sample_plane2_position=96`。
 
 启用稀疏采样时，根 rank 在初态读取前逐行检查 CSV 格式和坐标范围，不常驻一份预检点集；终态按实际网格层级定位并采样。
 
-各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。前处理不保存块到 rank 的归属；现行各版本包头的原映射字段固定写零，求解器按本次 MPI rank 数建立映射。设置 `package.mapping_detail=1` 时，I/O rank 从已生成的映射直接输出 `CASE_MAPPING`，逐层列出各 rank 的块数、格点数和升序块 ID。关闭时不建立日志索引，开启时每块暂存一个整数并逐行输出，不收集硬件信息。含旧式 rank 映射的案例包在读取时会要求重新前处理；同一个案例包可在不同 rank 数下运行。`lbm3d` 不链接 TGV 或方管案例代码，运行机器上的所有 rank 都需要访问同一案例包目录。
+各 rank 只读取当前映射下属于自己的 `MultiFab` 网格块，不由根 rank 收集整场初始场。求解器只在设备上暂存一个网格块的四分量宏观量，将其转换成 AA 初始分布函数；本 rank 的输入 `MultiFab` 保存在主机内存，读取完成后释放。前处理不保存块到 rank 的归属；现行各版本包头的原映射字段固定写零，求解器按本次 MPI rank 数建立映射。设置 `package.mapping_detail=1` 时，I/O rank 从已生成的映射直接输出 `CASE_MAPPING`，逐层列出各 rank 的块数、格点数和升序块 ID。关闭时不建立日志索引，开启时每块暂存一个整数并逐行输出，不收集硬件信息。含旧式 rank 映射的案例包在读取时会要求重新前处理；同一个案例包可在不同 rank 数下运行。`exaflow` 不链接 TGV 或方管案例代码，运行机器上的所有 rank 都需要访问同一案例包目录。
 
 案例包是初态输入，时间步从 0 开始；它不承担 Restart。所有旧包须用当前前处理程序重新生成。运行时须通过 `max_step`、`stop_time` 或 `lbm3d.wall_time_limit_s` 设置停止条件；前处理不会把步数写入案例包。黏度由求解器运行输入确定，不保存在案例包中；网格块划分取自案例包，运行时只可改变块到 rank 的映射。`InitialMacros` 是案例输入文件，不是数值测试的全场诊断输出。
 
@@ -318,7 +318,7 @@ python3 Tests/Core/T21_symmetry_mirror.py \
 
 ```sh
 python3 Tests/Core/T19_mixed_boundary_package.py \
-  build-preprocess-cpu/lbm3d_preprocess build/lbm3d/lbm3d \
+  build-preprocess-cpu/exaflow_preprocess build/lbm3d/exaflow \
   /path/to/new-symmetry-package-run
 ```
 
@@ -369,9 +369,9 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 使用[免编译配置](../Examples/InputNames.md)或以下开发接口。假定 `case` 为已生成的包，`state_100` 尚不存在。
 
 ```sh
-mpirun -np 2 lbm3d package.path=case physics.nu=0.0048 max_step=100 \
+mpirun -np 2 exaflow package.path=case physics.nu=0.0048 max_step=100 \
   checkpoint.prefix=state checkpoint.interval=50
-mpirun -np 4 lbm3d package.path=case physics.nu=0.0048 max_step=150 \
+mpirun -np 4 exaflow package.path=case physics.nu=0.0048 max_step=150 \
   restart.path=state_100 lbm3d.mapping=weighted_sfc
 ```
 
@@ -476,7 +476,7 @@ python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
 使用验证构建和现有案例包，可对实际映射比较各进程的更新量、通信字节和等待时间。例如对四层案例运行以下命令，输出目录须为新目录，黏度按算例设置。
 
 ```sh
-python3 Tests/Core/T76_d96_mapping.py /path/to/verification/bin/lbm3d /path/to/package profile --profile-only 4 --nu 0.02
+python3 Tests/Core/T76_d96_mapping.py /path/to/verification/bin/exaflow /path/to/package profile --profile-only 4 --nu 0.02
 ```
 
 此模式使用单位权重，对比自动、加权 SFC 和加权背包分区，调用 T74 校验收发平衡。与默认 D96 流程分开，不校准权重或判定扩展效率。`sample_send_peers` 和 `route_send_peers` 表示向多少其他进程发送 IBM 数据，调用次数另计。`odd_link_bytes` 是本地奇数步边界链接存储，`odd_link_updates` 是窗口内累计更新次数。保存、恢复和等待耗时分别记录，不计为 MPI 传输量。生产配置的资源日志见[用户手册](../Examples/InputNames.md#资源统计前处理和求解均可选)。

@@ -42,7 +42,7 @@ class UserConfigSelectionTest(unittest.TestCase):
                     "coarse_step,rho,ux,uy,uz\n"
                     + "".join(f"{step},1,0.02,0,0\n" * 3 for step in range(10, 101, 10))
                 )
-                (work / f"lbm3d-solve-{ranks}.inputs").write_text(
+                (work / f"exaflow-solve-{ranks}.inputs").write_text(
                     "# completed step=105"
                 )
                 return "completed step=105 stop=max_steps"

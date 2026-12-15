@@ -98,15 +98,15 @@ def benchmark(
                 + f"\nsurface.eb_wall_guard=1\nsurface.eb_wall_sampling={guard}\n"
             )
         (folder / "pre.inputs").write_text(config)
-        run(folder, cpu, 2, "lbm3d_preprocess", "--config", "pre.inputs")
+        run(folder, cpu, 2, "exaflow_preprocess", "--config", "pre.inputs")
         packages[guard] = (folder / "package").rename(folder / f"case{guard}")
     if feedback:
         packages[0] = packages[1]
-    binary = gpu / "lbm3d"
+    binary = gpu / "exaflow"
     result = {"sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "ranks": {}}
     result["geometry"] = geometry
     result["smagorinsky_cs"] = smagorinsky_cs
-    baseline = baseline_gpu.resolve() / "lbm3d" if baseline_gpu else binary
+    baseline = baseline_gpu.resolve() / "exaflow" if baseline_gpu else binary
     if sampling:
         result["comparison"] = "guard vs guard + wall sampling"
     if feedback:

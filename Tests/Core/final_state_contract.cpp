@@ -116,8 +116,7 @@ int main(int argc, char* argv[]) {
       // and resolve identical output names against their own probe groups.
       auto first = config;
       first.metrics_interval = 3;
-      first.probe_groups = {
-          {"first.csv", "samples.csv", {"rho"}, 1, false, "first"}};
+      first.probe_groups = {{"first.csv", "samples.csv", {"rho"}, 1, "first"}};
       auto second = first;
       second.metrics_interval = 7;
       second.probe_groups.front().name = "second";

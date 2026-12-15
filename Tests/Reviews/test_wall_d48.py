@@ -28,7 +28,7 @@ class D48Test(unittest.TestCase):
             with path.open("w", newline="") as f:
                 writer = csv.writer(f, lineterminator="\n")
                 writer.writerow(
-                    "reference_step,time,point,x,y,z,level,level_step,i,j,k,rho,ux,uy,uz".split(
+                    "coarse_step,time,point,x,y,z,level,level_step,i,j,k,rho,ux,uy,uz".split(
                         ","
                     )
                 )

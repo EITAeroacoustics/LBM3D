@@ -17,9 +17,9 @@
 复制 [ChannelWMLES 模板](../../Examples/ChannelWMLES/) 到空目录。以两进程预处理、单卡求解为例。
 
 ```sh
-mpirun -np 2 lbm3d_preprocess --config preprocess.inputs
-lbm3d --check-config run.inputs
-lbm3d --config run.inputs
+mpirun -np 2 exaflow_preprocess --config preprocess.inputs
+exaflow --check-config run.inputs
+exaflow --config run.inputs
 ```
 
 示例使用均匀启动，检查双壁耦合和输入。100 步不能判定持续湍流。求解配置为
@@ -46,7 +46,7 @@ wall.sample_layer = 5
 
 ```sh
 cmake --build build-gpu --target lbm3d_channel_wmles
-python3 Tests/Core/channel_wmles.py build-cpu/lbm3d_preprocess build-test/lbm3d build-gpu/lbm3d_channel_wmles
+python3 Tests/Core/channel_wmles.py build-cpu/exaflow_preprocess build-test/exaflow build-gpu/lbm3d_channel_wmles
 build-gpu/lbm3d_channel_wmles channel.half=32 channel.layer=5 channel.steps=480000 channel.interval=100 amrex.the_arena_init_size=0 > channel.log
 python3 Benchmarks/ChannelWMLES/statistics_window.py channel.log > windows.json
 python3 Benchmarks/ChannelWMLES/compare_mkm.py /path/to/chan590/profiles windows.json > comparison.json

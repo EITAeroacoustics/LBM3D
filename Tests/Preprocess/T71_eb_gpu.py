@@ -166,7 +166,7 @@ surface.stl_file = {root / "corner.stl"}
 package.path = {package}
 amrex.the_arena_init_size = 0
 """)
-        run(2, cpu / "lbm3d_preprocess", str(inputs))
+        run(2, cpu / "exaflow_preprocess", str(inputs))
         audit = run(4, cpu / "lbm3d_eb_package_contract", f"package.path={package}")
         if wall_guard and not re.search(
             r"guard rows=[1-9]\d* singles=[1-9]\d* chains=[1-9]\d*", audit
@@ -359,7 +359,7 @@ amrex.the_arena_init_size = 0
                 for ranks in (1, 2, 4):
                     log = run(
                         ranks,
-                        gpu / "lbm3d",
+                        gpu / "exaflow",
                         str(inputs),
                         "physics.nu=0.02",
                         "max_step=1",
@@ -395,7 +395,7 @@ amrex.the_arena_init_size = 0
             def mapped_run(mode: str, *mapping_args: str) -> str:
                 return run(
                     2,
-                    gpu / "lbm3d",
+                    gpu / "exaflow",
                     str(inputs),
                     "physics.nu=0.02",
                     "max_step=10",

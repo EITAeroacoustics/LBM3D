@@ -96,7 +96,7 @@ class ModuleBoundariesTest(unittest.TestCase):
             (
                 "Application/run.cpp",
                 "CasePackageWriter.H",
-                "lbm3d",
+                "exaflow",
                 "lbm3d_caseio_writer",
             ),
         ):
@@ -127,10 +127,10 @@ add_library(lbm3d_hierarchy STATIC Source/Solver/CompositeMetrics.cpp
     Source/Solver/FixedHierarchyDriver.cpp Source/Refinement/CoarseFineInterface.cpp)
 add_library(lbm3d_caseio_writer STATIC Source/CaseIO/CasePackageWriter.cpp)
 target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5StateFile.cpp)
-add_executable(lbm3d_preprocess Source/Preprocess/preprocess.cpp)
+add_executable(exaflow_preprocess Source/Preprocess/preprocess.cpp)
 if (LBM_ENABLE_TEST_HOOKS)
     target_sources(lbm3d_solver PRIVATE Tests/Core/MpiProfile.cpp)
-    target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp
+    target_sources(exaflow PRIVATE Tests/Core/StateStream.cpp
         Tests/PackageConsumer/VelocityObserver.cpp)
 endif()
 add_executable(lbm3d_contract EXCLUDE_FROM_ALL Source/Application/run.cpp)
@@ -144,7 +144,7 @@ message("target_sources(lbm3d_solver PRIVATE Source/Application/run.cpp)")
             CMAKE
             + """\
 add_library(lbm3d_solver STATIC Source/Solver/FixedHierarchyDriver.cpp)
-add_executable(lbm3d Source/Application/run.cpp Source/Solver/SingleLevelDriver.cpp)
+add_executable(exaflow Source/Application/run.cpp Source/Solver/SingleLevelDriver.cpp)
 target_sources(lbm3d_hierarchy PRIVATE Source/Solver/New.cpp)
 """
         )
@@ -162,10 +162,10 @@ target_sources(lbm3d_solver PRIVATE Tests/Core/NewHook.cpp)
             check_repository(self.root),
             [
                 "CMakeLists.txt: lbm3d_solver compiles Source/Solver/FixedHierarchyDriver.cpp (expected lbm3d_hierarchy)",
-                "CMakeLists.txt: lbm3d compiles Source/Solver/SingleLevelDriver.cpp (expected lbm3d_solver)",
+                "CMakeLists.txt: exaflow compiles Source/Solver/SingleLevelDriver.cpp (expected lbm3d_solver)",
                 "CMakeLists.txt: lbm3d_hierarchy compiles Source/Solver/New.cpp (expected lbm3d_solver)",
                 "cmake/Backend.cmake: lbm3d_caseio compiles Source/CaseIO/EbPackageWriter.cpp (expected lbm3d_caseio_writer)",
-                "cmake/Backend.cmake: lbm3d_solver compiles Source/Solver/../Application/run.cpp (expected lbm3d)",
+                "cmake/Backend.cmake: lbm3d_solver compiles Source/Solver/../Application/run.cpp (expected exaflow)",
                 "cmake/Backend.cmake: lbm3d_solver compiles Tests/Core/NewHook.cpp (expected an explicitly registered source)",
             ],
         )
@@ -180,11 +180,11 @@ add_library(lbm3d_sphere3d_case STATIC Benchmarks/Sphere3D/PreprocessCase.cpp)
 target_link_libraries(lbm3d_tgv3d_case PUBLIC lbm3d_caseio)
 target_link_libraries(lbm3d_square_duct_case PUBLIC lbm3d_caseio)
 target_link_libraries(lbm3d_sphere3d_case PUBLIC lbm3d_caseio)
-target_link_libraries(lbm3d_preprocess PRIVATE
+target_link_libraries(exaflow_preprocess PRIVATE
     lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
 add_executable(lbm3d_layout Tools/amrex_layout.cpp)
 target_link_libraries(lbm3d_layout PRIVATE AMReX::amrex_3d)
-add_dependencies(lbm3d_preprocess lbm3d_layout)
+add_dependencies(exaflow_preprocess lbm3d_layout)
 """
         backend.write_text(allowed)
         self.assertEqual(check_repository(self.root), [])
@@ -204,9 +204,9 @@ target_sources(lbm3d_solver PRIVATE Tools/amrex_layout.cpp)
             [
                 f"cmake/PreprocessTargets.cmake: {message}"
                 for message in (
-                    "lbm3d_tgv3d_case compiles Source/Application/ModelOptions.cpp (expected lbm3d)",
+                    "lbm3d_tgv3d_case compiles Source/Application/ModelOptions.cpp (expected exaflow)",
                     "lbm3d_square_duct_case compiles Benchmarks/Sphere3D/PreprocessCase.cpp (expected lbm3d_sphere3d_case)",
-                    "lbm3d_layout compiles Source/Preprocess/TaggedGrid.cpp (expected lbm3d_preprocess)",
+                    "lbm3d_layout compiles Source/Preprocess/TaggedGrid.cpp (expected exaflow_preprocess)",
                     "lbm3d_solver compiles Tools/amrex_layout.cpp (expected lbm3d_layout)",
                     "lbm3d_sphere3d_case links forbidden target lbm3d_input",
                     "lbm3d_layout links forbidden target lbm3d_caseio",
@@ -220,7 +220,7 @@ target_sources(lbm3d_solver PRIVATE Tools/amrex_layout.cpp)
         backend.parent.mkdir()
         backend.write_text(
             """\
-target_link_libraries(lbm3d_preprocess PRIVATE
+target_link_libraries(exaflow_preprocess PRIVATE
     lbm3d_caseio_writer # Keep the CPU and CUDA builds separate.
     "$<BUILD_INTERFACE:Flow>")
 target_link_libraries(lbm3d_caseio INTERFACE LBM3D::ibm)
@@ -229,7 +229,7 @@ target_link_libraries(lbm3d_caseio INTERFACE LBM3D::ibm)
         self.assertEqual(
             check_repository(self.root),
             [
-                "cmake/PreprocessTargets.cmake: lbm3d_preprocess links forbidden target lbm3d_solver",
+                "cmake/PreprocessTargets.cmake: exaflow_preprocess links forbidden target lbm3d_solver",
                 "cmake/PreprocessTargets.cmake: lbm3d_caseio links forbidden target lbm3d_ibm",
             ],
         )

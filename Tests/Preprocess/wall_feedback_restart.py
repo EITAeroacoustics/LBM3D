@@ -46,7 +46,7 @@ def check(work, cpu, gpu, only=None):
         if sampling:
             text += "\nsurface.eb_wall_guard = 1\nsurface.eb_wall_sampling = 1\n"
         (work / "pre.inputs").write_text(text)
-        run(work, cpu, 2, "lbm3d_preprocess", "--config", "pre.inputs")
+        run(work, cpu, 2, "exaflow_preprocess", "--config", "pre.inputs")
 
     base = """package.directory = sampled
 fluid.kinematic_viscosity = 0.02
@@ -67,7 +67,7 @@ wall.model = eb_spalding
                 str(ranks),
                 sys.executable,
                 str(RANK_WRAPPER),
-                str(gpu / "lbm3d"),
+                str(gpu / "exaflow"),
                 "--check-config" if validate else "--config",
                 "solve.inputs",
             ],

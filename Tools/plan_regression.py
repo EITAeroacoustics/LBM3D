@@ -58,7 +58,7 @@ EXTRA = {
     "T84": "只读观察者的独立采样、预检、关闭与跨分区恢复",
     "pv": "用 ParaView 实读本次所选的科学场或表面输出",
     "install": "从解包目录运行 installed_delivery.sh 模板检查",
-    "verify": "运行解包后的 verification/bin/lbm3d_verify.py，默认 standard",
+    "verify": "运行解包后的 verification/bin/exaflow_verify.py，默认 standard",
     "verify-state": "用 verify_state_contract.py 检查解包后的断点比较器",
     "trace": "退出链取证及完整场后非零退出负例，不纳入计时",
     "build": "核对构建选项、实际受影响的目标及其运行路径",

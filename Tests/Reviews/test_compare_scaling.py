@@ -40,7 +40,7 @@ class ScalingSetupTest(unittest.TestCase):
         solver = command[-1].endswith("run.inputs")
         stage = "solve" if solver else "preprocess"
         print(
-            f'# LBM3D test stage={stage} ranks={ranks} input={command[-1]} cwd="{cwd}"',
+            f'# exaflow test stage={stage} ranks={ranks} input={command[-1]} cwd="{cwd}"',
             file=stdout,
         )
         if not solver:
@@ -96,8 +96,8 @@ class ScalingSetupTest(unittest.TestCase):
                 max_grid_size=8,
                 max_grid_size_xz=8,
                 repeats=3,
-                preprocess="lbm3d_preprocess",
-                solver="lbm3d",
+                preprocess="exaflow_preprocess",
+                solver="exaflow",
                 run_root=root,
             )
             launch = Launch(**json.loads((HERE / "workstation.json").read_text()))

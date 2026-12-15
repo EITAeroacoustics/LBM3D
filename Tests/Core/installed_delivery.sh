@@ -13,6 +13,14 @@ else
     cases+=(FixedSTL-external SquareDuctScaling)
 fi
 bundle=$(realpath "${1:?path to installed bundle}")
+# Inspect the unpacked tree, including dangling links that test -e misses.
+for retired in bin/lbm3d bin/lbm3d_preprocess verification/bin/lbm3d \
+               verification/bin/lbm3d_verify.py share/lbm3d verification/share/lbm3d; do
+    if [[ -e "$bundle/$retired" || -L "$bundle/$retired" ]]; then
+        echo "Unexpected retired entry: $retired" >&2
+        exit 1
+    fi
+done
 mkdir work
 box=(bwrap --die-with-parent --clearenv --setenv HOME /tmp
     --setenv PATH /opt/exaflow/bin:/usr/bin --setenv OMP_NUM_THREADS 2
@@ -43,10 +51,10 @@ isolated() {
 }
 if [[ ${2:-} == --verification ]]; then
     path=$PWD/work
-    tool=/opt/exaflow/verification/bin/lbm3d_verify.py
+    tool=/opt/exaflow/verification/bin/exaflow_verify.py
     isolated python3 -S "$tool" standard
     isolated python3 -S "$tool" scaling --case scaling --grid 128 --repeats 1 \
-        --launch-config /opt/exaflow/verification/share/lbm3d/benchmarks/SquareDuctScaling/workstation.json
+        --launch-config /opt/exaflow/verification/share/exaflow/benchmarks/SquareDuctScaling/workstation.json
     test -s work/standard/summary.json
     test -s work/scaling/summary.json
     exit 0
@@ -62,6 +70,15 @@ solve_inputs() {
     test "$before" = "$(ls -A "$path")"
     launch 1 "$solver" --config "$input" >"$label-run.log" 2>&1
     grep -q "^CASE PACKAGE completed step=$expected_step " "$label-run.log"
+    if [[ $label == UniformFlow ]]; then
+        for stage in preprocess solve; do
+            records=("$path"/exaflow-"$stage"-*.inputs)
+            test "${#records[@]}" -eq 1
+            grep -q "^# exaflow .* stage=$stage " "${records[0]}"
+            grep -qx '# numerical_core=LBM3D' "${records[0]}"
+        done
+        if compgen -G "$path/lbm3d-*.inputs" >/dev/null; then exit 1; fi
+    fi
     if [[ $label == SquareDuctScaling ]]; then
         test "$before" = "$(ls -A "$path")"
     fi
@@ -110,7 +127,7 @@ for name in "${cases[@]}"; do
         template=FixedSTL
         preprocess=external.inputs
     fi
-    cp -R "$prefix/share/lbm3d/$template" "$path"
+    cp -R "$prefix/share/exaflow/$template" "$path"
     if [[ ${2:-} == --short ]]; then
         sed -i -E -e 's/^run\.max_steps = .*/run.max_steps = 2/' \
             -e 's/^(probe\.centerline\.|log\.(metrics|progress)_)interval_steps = .*/\1interval_steps = 1/' \

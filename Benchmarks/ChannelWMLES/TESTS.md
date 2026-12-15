@@ -8,9 +8,9 @@
 
 ```sh
 python3 -B -m unittest Tests.Reviews.test_turbulence_reference Tests.Reviews.test_wmles_targets Tests.Reviews.test_wall_windows
-cmake --build "$CPU" --target lbm3d_preprocess lbm3d_wall_events lbm3d_eb_package_contract
-cmake --build "$GPU" --target lbm3d lbm3d_channel_wmles lbm3d_refined_surfel_contract lbm3d_wall_return_guard_contract
-PRE="$CPU/lbm3d_preprocess"
+cmake --build "$CPU" --target exaflow_preprocess lbm3d_wall_events lbm3d_eb_package_contract
+cmake --build "$GPU" --target exaflow lbm3d_channel_wmles lbm3d_refined_surfel_contract lbm3d_wall_return_guard_contract
+PRE="$CPU/exaflow_preprocess"
 ```
 
 ## 选跑
@@ -18,7 +18,7 @@ PRE="$CPU/lbm3d_preprocess"
 | 目的 | 脚本及位置参数 | 选项和保留条件 |
 |---|---|---|
 | 模型输入 | `Tests/Core/smagorinsky_inputs.py "$PRE" "$SOLVER"` | `--only models` 运行默认、显式层流、零和正系数。另有 `invalid`、`eb`、`sponge`。只检查 TGV 时跳过球体写包 |
-| 平壁 | `Tests/Core/channel_wmles.py "$PRE" "$GPU/lbm3d" "$GPU/lbm3d_channel_wmles"` | `impulse` 独立验证 4 层 × 3 种卡数 × 12 步。`budget` 检查 H36 的 1/4 卡逐步收支和 H8 的空闲 rank。另有 `input`、`aa`、`restart`。续算自动包含 1/2/4 卡 AA 第 1～4 步对照 |
+| 平壁 | `Tests/Core/channel_wmles.py "$PRE" "$GPU/exaflow" "$GPU/lbm3d_channel_wmles"` | `impulse` 独立验证 4 层 × 3 种卡数 × 12 步。`budget` 检查 H36 的 1/4 卡逐步收支和 H8 的空闲 rank。另有 `input`、`aa`、`restart`。续算自动包含 1/2/4 卡 AA 第 1～4 步对照 |
 | EB2 可见性 | `Tests/Preprocess/wall_sampling.py "$CPU/lbm3d_wall_events"` | `sphere` 包括两种偏移，另有 `corner`、`plane`、`oblique`、`slit`、`gap`。保留每类既有分辨率、1/2/4 进程、拒绝原因与跨分区摘要 |
 | T71 反射与反馈 | `Tests/Preprocess/T71_eb_gpu.py "$CPU" "$GPU"` | `rest` 静水及反馈坏样本，`limiter` 强启动的奇偶限幅，`transport` 低速 1/2/10 粗步，`mapping` 复用 10 步参照并检查分区和坏工作表。限幅目标须开启反馈和正 Cs |
 | T73 镜像与静压 | `Tests/Preprocess/T73_eb_reversal.py "$PRE" "$SOLVER" --wall-feedback` | `--only static` 仅非单位密度静水与采样支撑。反向来流和力矩对称需运行完整脚本 |
@@ -77,7 +77,7 @@ python3 Tools/wmles_regression.py --paths Tests/IBM/WallLiveAudit.H Tests/Prepro
 
 ## 曲面采样敏感性
 
-`wall-sensitivity` 使用 [wall_sensitivity.py](../../Tests/Preprocess/wall_sensitivity.py)。CPU 和 CUDA 验证构建均开启 `LBM_ENABLE_TEST_HOOKS=ON`。编译 CPU 的 `lbm3d_preprocess` 和 CUDA 的 `lbm3d_refined_surfel_contract`。每条命令使用新的输出目录。对同一修改按需选择一条小算例命令，避免重复跑基准。
+`wall-sensitivity` 使用 [wall_sensitivity.py](../../Tests/Preprocess/wall_sensitivity.py)。CPU 和 CUDA 验证构建均开启 `LBM_ENABLE_TEST_HOOKS=ON`。编译 CPU 的 `exaflow_preprocess` 和 CUDA 的 `lbm3d_refined_surfel_contract`。每条命令使用新的输出目录。对同一修改按需选择一条小算例命令，避免重复跑基准。
 
 ```sh
 python3 Tests/Preprocess/wall_sensitivity.py "$CPU" "$GPU" "$PAIR" --only corner --first fallback
@@ -106,8 +106,8 @@ cmake --build "$CPU" --target lbm3d_eb_package_contract
 选测名 `wall-d48`。CPU 和 CUDA 分开构建，均开启 `LBM_ENABLE_TEST_HOOKS`，CPU 另启用开发案例。沿用前文的 Python、MPI 和 Parallel HDF5 环境。需要四张可用 GPU 和一个尚不存在的输出目录。
 
 ```sh
-cmake --build "$CPU" --target lbm3d_preprocess
-cmake --build "$GPU" --target lbm3d lbm3d_refined_surfel_contract
+cmake --build "$CPU" --target exaflow_preprocess
+cmake --build "$GPU" --target exaflow lbm3d_refined_surfel_contract
 python3 Tests/Preprocess/wall_d48.py "$CPU" "$GPU" "$OUT"
 ```
 

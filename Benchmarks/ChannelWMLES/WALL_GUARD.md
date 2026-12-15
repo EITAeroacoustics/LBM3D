@@ -90,8 +90,8 @@ python3 Tests/Preprocess/wall_guard_gpu.py "$cpu" "$gpu"
 python3 Tests/Preprocess/T71_eb_gpu.py "$cpu" "$gpu" --wall-guard
 python3 Tests/Preprocess/T71_eb_gpu.py "$cpu" "$gpu"
 python3 Tests/Preprocess/wall_guard_timing.py "$cpu" "$gpu"
-python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/lbm3d_preprocess" "$prod/lbm3d"
-python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/lbm3d_preprocess" "$prod/lbm3d" --wall-guard
+python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/exaflow_preprocess" "$prod/exaflow"
+python3 Tests/Preprocess/T73_eb_reversal.py "$cpu/exaflow_preprocess" "$prod/exaflow" --wall-guard
 ```
 
 后续的案例包、旧态采样及受限回写检查见[曲面响应验证](CURVED_RESPONSE.md)。

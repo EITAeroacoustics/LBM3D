@@ -138,9 +138,11 @@ def launch(work, out, solver, ranks, case):
         "lbm3d.metrics_interval=0",
         "ibm.load_interval=1",
         "ibm.limit_window=1",
-        "lbm3d.probe_series_input=points.csv",
-        f"lbm3d.probe_series_output={name}.csv",
-        "lbm3d.probe_series_interval_steps=1",
+        "lbm3d.probe_groups=wall",
+        "lbm3d.probe.wall.fields=rho ux uy uz",
+        "lbm3d.probe.wall.input=points.csv",
+        f"lbm3d.probe.wall.output={name}.csv",
+        "lbm3d.probe.wall.interval_steps=1",
         "checkpoint.hdf5_driver=mpio",
         f"checkpoint.prefix={name}",
     ]
@@ -211,7 +213,7 @@ def samples(path, plan):
                 if not row or (
                     tuple(
                         int(row[k])
-                        for k in ("reference_step", "level", "level_step", "point")
+                        for k in ("coarse_step", "level", "level_step", "point")
                     )
                     != (step, 3, 8 * step, index)
                     or float(row["time"]) != 2 * step
@@ -464,7 +466,7 @@ def run_case(args, root, name, plan):
             "none",
             "-np",
             "4",
-            args.cpu / "lbm3d_preprocess",
+            args.cpu / "exaflow_preprocess",
             *inputs(work, "d48"),
         ],
         work,
@@ -475,7 +477,7 @@ def run_case(args, root, name, plan):
     if plan is None:
         plan = probes(work)
     check_case(work, root / "base", plan)
-    solver = args.gpu / "lbm3d"
+    solver = args.gpu / "exaflow"
     hashes, case = identify(work, solver)
     times = {}
     for ranks in (1, 4):

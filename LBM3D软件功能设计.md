@@ -95,8 +95,8 @@ V17/V20 每个缓冲面须显式给出 `sponge.<face>.thickness_cells`；未填�
 用户使用已安装的程序预检和运行。在工作目录准备好案例包和 `run.inputs` 后执行以下命令。
 
 ```sh
-mpiexec -n 4 /path/to/lbm3d --check-config run.inputs
-mpiexec -n 4 /path/to/lbm3d --config run.inputs
+mpiexec -n 4 /path/to/exaflow --check-config run.inputs
+mpiexec -n 4 /path/to/exaflow --config run.inputs
 ```
 
 `physics.nu` 是无量纲黏度，运行时显式传入，不存于案例包。`max_step`、`stop_time`、`lbm3d.wall_time_limit_s` 用于停止；`lbm3d.progress_interval` 控制进度。网格块由前处理固定，求解器按本次 MPI rank 数建立块映射。所有 rank 均须能访问案例包目录。
@@ -124,7 +124,7 @@ lbm3d.probe.velocity.interval_steps = 1
 - 每组输入沿用 `x,y,z` 点表；点按输入顺序取得稳定编号，启动时定位到最细有效层和所属 MPI rank，运行中不重新定位。组可以跨层；组内所有点采用相同的字段集合与输出时刻，不同组可以独立配置。组名唯一，每组须有非空点表、独立输出路径、非空且不重复的字段列表，以及不小于 1 的整数间隔。
 - 本阶段字段限于 `rho`、`ux`、`uy`、`uz`；压力和压力扰动不加入探针选项。
 - 所有组都以 **L0 粗时间步 `dt0`** 为采样基准；`interval_steps=N` 表示每完成 `N` 个粗步输出一次，`N` 为正整数。仅含细层探针的组也只在完整粗步结束后采样，不在细层子步中途输出。各层完成子步和粗细界面同步后，读取同一物理时刻的状态；默认不输出 `t=0`。
-- 每组单独写一份 CSV，列含 `coarse_step,time,point,x,y,z,level,level_step,i,j,k` 和按 `fields` 顺序选择的宏观字段；其中 `level_step=coarse_step × 2^level`。同一时刻写齐本组所有点，按输入点序排列。写入临时文件，成功结束后发布；输出路径不得与其他组或现有采样输入、输出重合。现有 `lbm3d.probe_series_*` 单组入口也采用粗步间隔；其 `reference_step` 列保留名称但改为粗步计数，使用说明和 T22 已按这一时间语义更新。
+- 每组单独写一份 CSV，列含 `coarse_step,time,point,x,y,z,level,level_step,i,j,k` 和按 `fields` 顺序选择的宏观字段；其中 `level_step=coarse_step × 2^level`。同一时刻写齐本组所有点，按输入点序排列。写入临时文件，成功结束后发布；输出路径不得与其他组或现有采样输入、输出重合。单组也通过具名组配置，统一使用 `coarse_step`。
 - 实现上由应用层统一管理组计划和 MPI 汇聚顺序；数值核心与求解驱动器不解析组名、字段或文件路径。格点宏观量可沿用一次完整的局部矩计算，但 MPI 汇聚、缓存和文件列只包含该组选定字段，不新增整场常驻数组。探针仍取所属格点瞬时值；三线性插值另立需求，不在本项中混入。
 - 验收覆盖单组粗步时间语义、多组不同字段与间隔、单层和跨层混合、仅含细层探针的组、AA 奇偶步、1／2／4 rank 输出逐字节一致、列顺序，以及空组、重复组名、重复字段、非法间隔和输出路径冲突。纯推进计时仍不与探针输出混用。
 

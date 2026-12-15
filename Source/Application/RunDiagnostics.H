@@ -47,7 +47,6 @@ struct DiagnosticsConfig {
     std::string output;
     std::vector<std::string> fields;
     int interval_steps = 1;
-    bool legacy_output = false;
     std::string name;
   };
 

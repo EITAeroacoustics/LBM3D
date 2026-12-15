@@ -6,7 +6,7 @@
 
 ## 免编译运行
 
-打包者在已有 CPU、生产 CUDA 的 Runtime 安装根目录下追加 `cmake --install build-hooks --component Verification --prefix "$LBM_ROOT"`。验证程序位于 verification/bin，生产程序保持关闭测试钩子。用户复制[单卡模板](../../Examples/SquareDuctScaling/)即可运行。每档矩阵在 strong 和 weak 下分别保留 inputs-1gpu、inputs-2gpu、inputs-4gpu。复制一对输入到空目录，在该目录按模板命令先生成 package，再用对应数量的 MPI 进程运行验证程序，每进程绑定一块 GPU。完整脚本记录命令与退出码，求解器只接收 `--config run.inputs`，不追加原生参数。
+打包者在已有 CPU、生产 CUDA 的 Runtime 安装根目录下追加 `cmake --install build-hooks --component Verification --prefix "$EXAFLOW_ROOT"`。验证程序位于 verification/bin，生产程序保持关闭测试钩子。用户复制[单卡模板](../../Examples/SquareDuctScaling/)即可运行。每档矩阵在 strong 和 weak 下分别保留 inputs-1gpu、inputs-2gpu、inputs-4gpu。复制一对输入到空目录，在该目录按模板命令先生成 package，再用对应数量的 MPI 进程运行验证程序，每进程绑定一块 GPU。完整脚本记录命令与退出码，求解器只接收 `--config run.inputs`，不追加原生参数。
 
 ## 启动与资源分配
 
@@ -34,8 +34,8 @@
 
 ```sh
 python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
-  build/lbm3d/lbm3d /path/to/new-duct-scaling \
-  --preprocess build-preprocess-cpu/lbm3d_preprocess --grid 128
+  build/lbm3d/exaflow /path/to/new-duct-scaling \
+  --preprocess build-preprocess-cpu/exaflow_preprocess --grid 128
 ```
 
 ### 网格规模与容量
@@ -46,8 +46,8 @@ python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
 
 ```sh
 python3 Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py \
-  build/lbm3d/lbm3d /path/to/new-duct-scaling-512 \
-  --preprocess build-preprocess-cpu/lbm3d_preprocess --mode both --grid 512
+  build/lbm3d/exaflow /path/to/new-duct-scaling-512 \
+  --preprocess build-preprocess-cpu/exaflow_preprocess --mode both --grid 512
 ```
 
 并行效率检验覆盖 `N=128`、`N=256`、`N=512` 三档，每档均可运行 `--mode both --grid N`。32 GB 卡上的 `N=512`、`N × 4N × N` 强扩展单卡基线仅有效区分布函数就约需 40.8 GB；仓库基准配置在 512 档强扩展时采用总域 `512 × 1024 × 512`（`--strong-y-factor 2 --max-grid-size-xz 512`），弱扩展仍采用每卡 `512³` 和 `max_grid_size=64`。完整截面块使 AMReX 只沿 y 分配，脚本仍核查实际映射。两档强扩展的总域轴向长度不同，效率只在同一档内用其单卡基线计算；512 强、弱扩展的块形状也不同，不能直接比较其绝对单步时间。案例包位于测试目录下的临时子目录。同一模式的三轮运行复用案例包，每种模式完成后立即清理，再启动下一种模式。输入、日志与 `result.json` 保留。若 AMReX 自动映射没有形成 y 向 slab，脚本拒绝该次计时结果，不改变求解器的分区策略。[N=32 功能检查](../../Tests/preprocess_cpu_mapping_20261206.json)覆盖 CPU 包写入和 1／2／4 卡实际映射，不能代替正式扩展效率测试。

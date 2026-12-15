@@ -45,7 +45,7 @@ def save(path: Path, report: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path, help="lbm3d solver binary")
+    parser.add_argument("binary", type=Path, help="exaflow solver binary")
     parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument(
         "case_dir", type=Path, help="directory containing make_inputs.py"
