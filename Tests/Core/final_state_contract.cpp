@@ -2,7 +2,9 @@
 
 #include <CaseData.H>
 #include <CompositeMetrics.H>
+#include <DiagnosticOptions.H>
 #include <GridLayout.H>
+#include <UserInput.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <RunDiagnostics.H>
@@ -59,9 +61,26 @@ int main(int argc, char* argv[]) {
         lbm3d::RunDiagnostics second_observer(second, second_inputs);
         AMREX_ALWAYS_ASSERT(first_observer.MetricsInterval() == 3 &&
                             second_observer.MetricsInterval() == 7);
+        auto files = [](std::string const& name) {
+          auto const prefix = "probe." + name + ".";
+          auto const parsed = lbm3d::input::Parse(
+              "probe.inputs",
+              "package.directory = package\nfluid.kinematic_viscosity = "
+              "0.06\nrun.max_steps = 1\nprobe.groups = " +
+                  name + "\n" + prefix + "points_file = points.csv\n" + prefix +
+                  "output_file = samples.csv\n" + prefix +
+                  "fields = density\n" + prefix + "interval_steps = 1\n",
+              lbm3d::input::Stage::Solve, lbm3d::ReadDiagnosticOptions);
+          return parsed.files.Resolve();
+        };
+        auto const a = files(first.probe_groups.front().name);
+        auto const b = files(second.probe_groups.front().name);
         AMREX_ALWAYS_ASSERT(
-            first.OutputKey("samples.csv") == "probe.first.output_file" &&
-            second.OutputKey("samples.csv") == "probe.second.output_file");
+            a.size() == 2 && b.size() == 2 &&
+            a[0].key == "probe.first.output_file" && a[1].key == a[0].key &&
+            b[0].key == "probe.second.output_file" && b[1].key == b[0].key &&
+            a[0].resolved == b[0].resolved &&
+            a[1].path == "samples.csv.partial");
       }
       AMREX_ALWAYS_ASSERT(first_observer.MetricsInterval() == 3 &&
                           diagnostics.MetricsInterval() ==

@@ -233,10 +233,8 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
   auto const stem = fs::absolute(prefix);
   auto const parent = fs::weakly_canonical(stem.parent_path());
   auto const name = stem.filename().string() + "_";
-  for (auto const& output : diagnostics.output_paths) {
-    if (output.empty())
-      continue;
-    auto const file = fs::weakly_canonical(fs::absolute(output));
+  for (auto const& output : diagnostics.outputs) {
+    auto const& file = output.resolved;
     auto const leaf = file.filename().string();
     if (file.parent_path() != parent || !leaf.starts_with(name))
       continue;
@@ -251,8 +249,8 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
         (parameters.wall_time_limit_s > 0 &&
          SolverParameters::WallTimeCheckDue(start, step)))
       throw std::runtime_error("checkpoint.prefix conflicts with " +
-                               diagnostics.OutputKey(output) + " " + output +
-                               " at step " + std::to_string(step) +
+                               output.key + " " + output.path + " at step " +
+                               std::to_string(step) +
                                ". Choose distinct output paths.");
   }
   int first = -1;
@@ -279,11 +277,11 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   auto const& driver = config.driver;
   if (!m_prefix.empty()) {
     if (mpi::IOProcessor()) {
-      auto const parent =
-          fs::weakly_canonical(fs::absolute(m_prefix).parent_path());
+      auto const raw = fs::absolute(m_prefix).parent_path();
+      auto const parent = fs::weakly_canonical(raw);
       auto const relative = parent.lexically_relative(
           fs::weakly_canonical(fs::absolute(directory)));
-      if (!fs::is_directory(parent) ||
+      if (!fs::is_directory(raw) ||
           (!relative.empty() && *relative.begin() != ".."))
         throw std::runtime_error("Choose checkpoint.prefix in an existing "
                                  "directory outside the package: " +

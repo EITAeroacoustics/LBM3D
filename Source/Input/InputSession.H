@@ -15,13 +15,16 @@ struct RunResult {
 
 class InputSession {
 public:
-  InputSession(int& argc, char**& argv, Stage stage);
+  InputSession(int& argc, char**& argv, Stage stage,
+               ReadOptions extra = nullptr);
+  std::vector<OutputFile> const& Outputs() const { return m_outputs; }
   bool CheckOnly() const { return m_check; }
   bool Enabled() const { return m_enabled; }
   void Report(std::string const& message) const;
   void Finish(RunResult const& result) const;
 
 private:
+  std::vector<OutputFile> m_outputs;
   bool m_check = false;
   bool m_enabled = false;
   std::unique_ptr<std::FILE, decltype(&std::fclose)> m_record{nullptr,

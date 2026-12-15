@@ -24,7 +24,12 @@ class UserConfigSelectionTest(unittest.TestCase):
         def launch(binary, name, ranks=1, check=True, error=None):
             text = (work / name).read_text()
             calls.append((binary, name, ranks, check, error))
-            if error or check:
+            if error:
+                # Mirror the context supplied by the real parser. The MPI
+                # regression independently checks error text and publication.
+                partial = work / "centerline.csv.partial"
+                return f"{error}\n{text}\n{partial.name if partial.exists() else ''}"
+            if check:
                 return ""
             if binary == "preprocess":
                 self.assertEqual(name, "preprocess.inputs")
@@ -95,6 +100,14 @@ class UserConfigSelectionTest(unittest.TestCase):
             if name == "test.inputs" and not check
         ]
         self.assertEqual(ranks, [1, 2, 4])
+        self.assertEqual(
+            [
+                (rank, check)
+                for _, _, rank, check, error in calls
+                if error == "Diagnostic outputs overlap"
+            ],
+            [(2, True), (2, False)] * 2,
+        )
         self.assertEqual(calls[-1], ("solve", "restart.inputs", 1, False, None))
 
     def test_cli_coalesces_duplicates_and_labels_partial_coverage(self):

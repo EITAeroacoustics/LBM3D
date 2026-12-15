@@ -223,22 +223,12 @@ def check_uniform(work, launch, preprocess, solver, selected):
         launch(preprocess, "preprocess.inputs", error="must be a new directory")
     if selected & {"input", "probes"}:
         launch(solver, "run.inputs", 2)
-        assert not (work / "centerline.csv").exists()
+        assert not list(work.glob("centerline.csv*"))
         assert not list(work.glob("lbm3d-solve-*.inputs"))
     if "probes" in selected:
         (work / "outside.csv").write_text("x,y,z\n128,0,0\n")
         bad.write_text(run.replace("points.csv", "outside.csv"))
         launch(solver, bad.name, 2, error="outside the physical domain at line 2")
-        for alias in ("centerline.csv", "centerline.csv.partial"):
-            bad.write_text(
-                run.replace(
-                    "probe.groups = centerline", "probe.groups = centerline second"
-                )
-                + "probe.second.points_file = points.csv\n"
-                + f"probe.second.output_file = {work / alias}\n"
-                + "probe.second.fields = density\nprobe.second.interval_steps = 10\n"
-            )
-            launch(solver, bad.name, 2, error="Diagnostic outputs overlap")
         baseline = None
         for ranks in (1, 2, 4):
             output = work / f"centerline-{ranks}.csv"
@@ -280,6 +270,51 @@ def check_uniform(work, launch, preprocess, solver, selected):
         assert len(records) == expected_runs
         assert all("# completed step=" in path.read_text() for path in records)
 
+    if "probes" in selected:
+        # An invalid run may log its settings but must never claim a probe file.
+        def reject_probe(text, reason, detail, ranks=1):
+            bad.write_text(text)
+            for check in (True, False):
+                report = launch(solver, bad.name, ranks, check=check, error=reason)
+                assert "CONFIG_OK" not in report and detail in report, report
+                assert not (work / "centerline.csv").exists()
+
+        reject_probe(
+            run + "\nprobe.unlisted.output_file = ignored.csv\n",
+            "unknown or inactive",
+            "probe.unlisted.output_file",
+        )
+        assert not list(work.glob("ignored.csv*"))
+        # Lexical normalization would hide the absent directory from preflight.
+        reject_probe(
+            run.replace("centerline.csv", "missing/../out.csv"),
+            "new probe output",
+            "out.csv",
+        )
+        assert not (work / "missing").exists()
+        assert not list(work.glob("out.csv*"))
+        directory = work / "alias"
+        directory.symlink_to(".", target_is_directory=True)
+        partial = work / "centerline.csv.partial"
+        for alias in (work / "centerline.csv", directory / partial.name):
+            reject_probe(
+                run.replace(
+                    "probe.groups = centerline", "probe.groups = centerline second"
+                )
+                + "\nprobe.second.points_file = points.csv\n"
+                + f"probe.second.output_file = {alias}\n"
+                + "probe.second.fields = density\nprobe.second.interval_steps = 10\n",
+                "Diagnostic outputs overlap",
+                alias.name,
+                ranks=2,
+            )
+            assert not partial.exists()
+        directory.unlink()
+        partial.write_bytes(b"unfinished output\n")
+        reject_probe(run, "new probe output", partial.name)
+        assert partial.read_bytes() == b"unfinished output\n"
+        partial.unlink()
+
     if selected & {"probe-fault", "fields"}:
         # Block the point reader after preflight, then create a competing file.
         # This exercises both atomic operations without relying on step timings.
@@ -314,6 +349,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
             assert contested.read_bytes() == original, conflict
 
     if "probe-fault" in selected:
+        before = set(work.glob("lbm3d-solve-*.inputs"))
         for conflict, message in [
             ("temporary.csv.partial", "Cannot reserve new probe output"),
             ("late.csv", "Cannot publish probe series output"),
@@ -324,16 +360,9 @@ def check_uniform(work, launch, preprocess, solver, selected):
             )
         assert not (work / "temporary.csv").exists()
         assert (work / "late.csv.partial").read_text().startswith("coarse_step,")
-        assert (
-            len(
-                [
-                    p
-                    for p in work.glob("lbm3d-solve-*.inputs")
-                    if "# completed" not in p.read_text()
-                ]
-            )
-            == 2
-        )
+        failed = set(work.glob("lbm3d-solve-*.inputs")) - before
+        assert len(failed) == 2
+        assert all("# completed" not in path.read_text() for path in failed)
 
     if "fields" in selected:
         # Each failed solve can leave a probe partial, so give it a unique name.

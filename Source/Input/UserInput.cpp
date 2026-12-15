@@ -26,42 +26,6 @@ std::string Join(Values const& words) {
   return result;
 }
 
-struct Entry {
-  std::string location;
-  Values words;
-
-  [[noreturn]] void Fail(std::string const& message) const {
-    throw std::runtime_error(location + " = " + Join(words) + " — " + message);
-  }
-
-  template <class Number> Number NumberAt(int index = 0) const {
-    auto const& text = words.at(index);
-    auto const end = text.data() + text.size();
-    auto const start = text.data() + (text.front() == '+');
-    Number value{};
-    auto const parsed = std::from_chars(start, end, value);
-    if (parsed.ec != std::errc{} || parsed.ptr != end ||
-        !std::isfinite(value) || (start != text.data() && *start == '-')) {
-      Fail("expected a finite number of the correct type");
-    }
-    return value;
-  }
-
-  int Integer(int minimum, int index = 0) const {
-    int const value = NumberAt<int>(index);
-    if (value < minimum)
-      Fail("expected an integer >= " + std::to_string(minimum));
-    return value;
-  }
-
-  double Positive() const {
-    double const value = NumberAt<double>();
-    if (value <= 0)
-      Fail("expected a positive value");
-    return value;
-  }
-};
-
 // Only suggest a single insertion, deletion or substitution.
 bool Similar(std::string_view left, std::string_view right) {
   while (!left.empty() && !right.empty() && left.front() == right.front()) {
@@ -76,92 +40,95 @@ bool Similar(std::string_view left, std::string_view right) {
          (left.size() == right.size() ? right.substr(1) : right);
 }
 
-class Reader {
+} // namespace
+
+void Entry::Fail(std::string const& message) const {
+  throw std::runtime_error(location + " = " + Join(words) + " — " + message);
+}
+
+OptionReader::OptionReader(std::string const& path, std::string const& text)
+    : m_path(path) {
+  std::istringstream lines(text);
+  std::string line;
+  for (int number = 1; std::getline(lines, line); ++number) {
+    if (number == 1 && line.starts_with("\xef\xbb\xbf"))
+      line.erase(0, 3);
+    auto const location = path + ":" + std::to_string(number) + "  ";
+    if (line.find('\0') != std::string::npos)
+      throw std::runtime_error(location +
+                               "unexpected NUL byte in configuration");
+    line = line.substr(0, line.find('#'));
+    if (line.find_first_not_of(" \t\r") == std::string::npos)
+      continue;
+    auto const split = line.find('=');
+    std::istringstream name(line.substr(0, split));
+    std::string key, extra;
+    if (split == std::string::npos || !(name >> key) || name >> extra ||
+        line.find('=', split + 1) != std::string::npos)
+      throw std::runtime_error(location + "expected key = value");
+    std::istringstream values(line.substr(split + 1));
+    Entry entry{location + key,
+                {std::istream_iterator<std::string>(values), {}}};
+    if (entry.words.empty())
+      entry.Fail("missing value");
+    if (!m_entries.emplace(key, entry).second)
+      entry.Fail("duplicate key");
+  }
+}
+
+Entry const& OptionReader::Read(std::string const& key,
+                                std::string const& target, int count,
+                                Values defaults) {
+  m_keys.insert(key);
+  if (!Has(key)) {
+    if (defaults.empty()) {
+      FailMissing(key);
+    }
+    m_entries.emplace(key, Entry{"default " + key, std::move(defaults)});
+    m_summary << "# default\n";
+  }
+  auto const& entry = m_entries.at(key);
+  if (count && static_cast<int>(entry.words.size()) != count)
+    entry.Fail("expected " + std::to_string(count) + " value(s)");
+  m_summary << key << " = " << Join(entry.words) << '\n';
+  if (!target.empty())
+    m_parameters[target] = entry.words;
+  return entry;
+}
+
+Configuration OptionReader::Finish() {
+  for (auto const& [key, entry] : m_entries) {
+    if (!m_keys.count(key)) {
+      for (auto const& known : m_keys)
+        if (Similar(key, known))
+          entry.Fail("did you mean " + known + "?");
+      entry.Fail("unknown or inactive key for this stage");
+    }
+  }
+  return {std::move(m_parameters), m_summary.str(), std::move(m_files)};
+}
+
+void OptionReader::FailMissing(std::string const& key) const {
+  for (auto const& [name, entry] : m_entries) {
+    if (!m_keys.count(name) && !name.starts_with("boundary.") &&
+        Similar(name, key))
+      entry.Fail("did you mean " + key + "?");
+  }
+  throw std::runtime_error(m_path + " missing required key " + key);
+}
+
+namespace {
+class Reader final : public OptionReader {
 public:
-  Reader(std::string const& path, std::string const& text) : m_path(path) {
-    std::istringstream lines(text);
-    std::string line;
-    for (int number = 1; std::getline(lines, line); ++number) {
-      if (number == 1 && line.starts_with("\xef\xbb\xbf"))
-        line.erase(0, 3);
-      auto const location = path + ":" + std::to_string(number) + "  ";
-      if (line.find('\0') != std::string::npos)
-        throw std::runtime_error(location +
-                                 "unexpected NUL byte in configuration");
-      line = line.substr(0, line.find('#'));
-      if (line.find_first_not_of(" \t\r") == std::string::npos)
-        continue;
-      auto const split = line.find('=');
-      std::istringstream name(line.substr(0, split));
-      std::string key, extra;
-      if (split == std::string::npos || !(name >> key) || name >> extra ||
-          line.find('=', split + 1) != std::string::npos)
-        throw std::runtime_error(location + "expected key = value");
-      std::istringstream values(line.substr(split + 1));
-      Entry entry{location + key,
-                  {std::istream_iterator<std::string>(values), {}}};
-      if (entry.words.empty())
-        entry.Fail("missing value");
-      if (!m_entries.emplace(key, entry).second)
-        entry.Fail("duplicate key");
-    }
-  }
-
-  bool Has(std::string const& key) const { return m_entries.count(key) != 0; }
-
-  Entry const& Read(std::string const& key, std::string const& target = {},
-                    int count = 1, Values defaults = {}) {
-    m_keys.insert(key);
-    if (!Has(key)) {
-      if (defaults.empty()) {
-        FailMissing(key);
-      }
-      m_entries.emplace(key, Entry{"default " + key, std::move(defaults)});
-      m_summary << "# default\n";
-    }
-    auto const& entry = m_entries.at(key);
-    if (count && static_cast<int>(entry.words.size()) != count)
-      entry.Fail("expected " + std::to_string(count) + " value(s)");
-    m_summary << key << " = " << Join(entry.words) << '\n';
-    if (!target.empty())
-      m_parameters[target] = entry.words;
-    return entry;
-  }
-
+  Reader(std::string const& path, std::string const& text)
+      : OptionReader(path, text) {}
+  using OptionReader::Finish;
   void Preprocess();
   void Refinement(bool surface);
   bool ReadFacePair(std::string const& suffix, Entry const& cells, int count,
                     Values& periodic, std::ostringstream& faces,
                     bool& has_extrapolation);
-  void Solve();
-
-  Configuration Finish() {
-    for (auto const& [key, entry] : m_entries) {
-      if (!m_keys.count(key)) {
-        for (auto const& known : m_keys)
-          if (Similar(key, known))
-            entry.Fail("did you mean " + known + "?");
-        entry.Fail("unknown or inactive key for this stage");
-      }
-    }
-    return {std::move(m_parameters), m_summary.str()};
-  }
-
-private:
-  [[noreturn]] void FailMissing(std::string const& key) const {
-    for (auto const& [name, entry] : m_entries) {
-      if (!m_keys.count(name) && !name.starts_with("boundary.") &&
-          Similar(name, key))
-        entry.Fail("did you mean " + key + "?");
-    }
-    throw std::runtime_error(m_path + " missing required key " + key);
-  }
-
-  std::string m_path;
-  std::map<std::string, Entry> m_entries;
-  std::set<std::string> m_keys;
-  std::ostringstream m_summary;
-  Settings m_parameters;
+  void Solve(ReadOptions extra);
 };
 
 void Reader::Refinement(bool surface) {
@@ -550,14 +517,7 @@ void Reader::Preprocess() {
             << "  spacing = " << std::setprecision(17) << spacing << '\n';
 }
 
-void Reader::Solve() {
-#if LBM_ENABLE_TEST_HOOKS
-  if (Has("test.observer_cell")) {
-    auto const& cell = Read("test.observer_cell", "test.observer_cell", 4);
-    for (int i = 0; i < 4; ++i)
-      cell.Integer(0, i);
-  }
-#endif
+void Reader::Solve(ReadOptions extra) {
   auto const& model =
       Read("turbulence.model", "turbulence.model", 1, {"laminar"});
   if (model.words[0] == "smagorinsky") {
@@ -631,72 +591,8 @@ void Reader::Solve() {
       .Integer(1);
   Read("log.metrics_interval_steps", "lbm3d.metrics_interval", 1, {"0"})
       .Integer(0);
-  for (std::string key : {"plane", "plane2"}) {
-    auto base = key + ".";
-    if (!Has(base + "output_file") && !Has(base + "axis") &&
-        !Has(base + "cell_index") && !Has(base + "position"))
-      continue;
-    auto target = "lbm3d.sample_" + key + "_";
-    auto const& file = Read(base + "output_file", target + "path");
-    auto const& path = file.words.front();
-    bool csv = path.ends_with(".csv");
-    if (!csv && !path.ends_with(".xdmf") && !path.ends_with(".h5"))
-      file.Fail("expected a .csv, .xdmf or .h5 file");
-    auto const& axis = Read(base + "axis");
-    auto direction = std::string("xyz").find(axis.words.front());
-    if (axis.words.front().size() != 1 || direction == std::string::npos)
-      axis.Fail("expected x, y or z");
-    m_parameters[target + "axis"] = {std::to_string(direction)};
-    if (Has(base + "position")) {
-      if (csv || Has(base + "cell_index"))
-        file.Fail("position requires XDMF output without cell_index");
-      Read(base + "position", target + "position").NumberAt<double>();
-    } else
-      Read(base + "cell_index", target + "index").Integer(0);
-  }
-  if (Has("series.interval_steps"))
-    Read("series.interval_steps", "lbm3d.series_interval_steps").Integer(1);
-  if (Has("volume.output_file")) {
-    auto const& file = Read("volume.output_file", "lbm3d.volume_path");
-    if (!file.words[0].ends_with(".xdmf") && !file.words[0].ends_with(".h5"))
-      file.Fail("expected a .xdmf or .h5 file");
-  }
-  if (Has("surface.density_file")) {
-    auto const& file =
-        Read("surface.density_file", "lbm3d.surfel_density_path");
-    if (!file.words[0].ends_with(".xdmf") && !file.words[0].ends_with(".h5"))
-      file.Fail("expected a .xdmf or .h5 file");
-  }
-  if (Has("probe.groups")) {
-    auto const& groups = Read("probe.groups", "lbm3d.probe_groups", 0);
-    std::set<std::string> names;
-    for (auto const& group : groups.words) {
-      if (!std::all_of(
-              group.begin(), group.end(),
-              [](unsigned char c) { return std::isalnum(c) || c == '_'; }) ||
-          !names.insert(group).second)
-        groups.Fail(
-            "use unique names containing letters, digits and underscores");
-      auto const key = "probe." + group + ".";
-      auto const target = "lbm3d." + key;
-      Read(key + "points_file", target + "input");
-      Read(key + "output_file", target + "output");
-      auto const& fields = Read(key + "fields", "", 0);
-      static std::map<std::string, std::string> const components{
-          {"density", "rho"},
-          {"velocity_x", "ux"},
-          {"velocity_y", "uy"},
-          {"velocity_z", "uz"}};
-      std::set<std::string> selected;
-      for (auto const& field : fields.words) {
-        if (!components.count(field) || !selected.insert(field).second)
-          fields.Fail("select unique fields from density velocity_x velocity_y "
-                      "velocity_z");
-        m_parameters[target + "fields"].push_back(components.at(field));
-      }
-      Read(key + "interval_steps", target + "interval_steps").Integer(1);
-    }
-  }
+  if (extra)
+    extra(*this);
   if (!Has("run.max_steps") && !Has("run.stop_simulation_time") && seconds == 0)
     throw std::runtime_error(m_path +
                              " set run.max_steps, run.stop_simulation_time or "
@@ -705,7 +601,7 @@ void Reader::Solve() {
 } // namespace
 
 Configuration Parse(std::string const& path, std::string const& text,
-                    Stage stage) {
+                    Stage stage, ReadOptions extra) {
   Reader reader(path, text);
   reader.Read("package.directory", "package.path");
   if (reader.Has("log.resource_usage")) {
@@ -717,7 +613,7 @@ Configuration Parse(std::string const& path, std::string const& text,
   if (stage == Stage::Preprocess)
     reader.Preprocess();
   else
-    reader.Solve();
+    reader.Solve(extra);
   return reader.Finish();
 }
 } // namespace lbm3d::input

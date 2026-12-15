@@ -8,7 +8,6 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 #include <AMReX_BLProfiler.H>
-#include <filesystem>
 #include <iomanip>
 #include <sstream>
 #include <algorithm>
@@ -18,7 +17,6 @@
 #endif
 
 namespace lbm3d {
-namespace fs = std::filesystem;
 namespace mpi = amrex::ParallelDescriptor;
 
 void PublishSeries(std::string const& path) {
@@ -34,27 +32,6 @@ void PublishSeries(std::string const& path) {
 
 bool IsScientificOutput(std::string const& path) {
   return path.ends_with(".xdmf") || path.ends_with(".h5");
-}
-
-void AddScientificPaths(std::string const& path,
-                        std::vector<std::string>& outputs) {
-#ifndef AMREX_USE_HDF5
-  amrex::Abort("XDMF output requires AMReX_HDF5=ON.");
-#endif
-  auto stem = fs::path(path).stem().string();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !stem.empty() && stem.find_first_of("<>&\":\r\n") == std::string::npos,
-      "Invalid XDMF output filename: " + path);
-  auto xml = fs::path(path).replace_extension(".xdmf").string();
-  for (auto const& target :
-       {xml, xml + ".tmp", fs::path(path).replace_extension(".h5").string()}) {
-    auto file = fs::absolute(target);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        fs::is_directory(file.parent_path()) && !fs::exists(file) &&
-            !fs::is_symlink(file),
-        "Choose a new XDMF output in an existing directory: " + target);
-    outputs.push_back(target);
-  }
 }
 
 #ifdef AMREX_USE_HDF5

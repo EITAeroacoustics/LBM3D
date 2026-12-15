@@ -34,6 +34,7 @@ else ()
 endif ()
 
 add_library(lbm3d_input STATIC
+    Source/Input/FilePlan.cpp
     Source/Input/UserInput.cpp
     Source/Input/InputSession.cpp)
 target_include_directories(lbm3d_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source/Input)
@@ -189,6 +190,7 @@ add_executable(lbm3d
     Source/Application/RunPlan.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
+    Source/Application/DiagnosticOptions.cpp
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/SolverInput.cpp
     Source/Application/SamplePlane.cpp
@@ -211,7 +213,6 @@ if (LBM_ENABLE_TEST_HOOKS)
     foreach(target lbm3d_solver lbm3d_hierarchy lbm3d_ibm)
         target_compile_definitions(${target} PRIVATE LBM_ENABLE_TEST_HOOKS=1)
     endforeach()
-    target_compile_definitions(lbm3d_input PRIVATE LBM_ENABLE_TEST_HOOKS=1)
     target_sources(lbm3d PRIVATE Tests/Core/StateStream.cpp
         Tests/PackageConsumer/VelocityObserver.cpp)
     target_include_directories(lbm3d PRIVATE
@@ -362,6 +363,7 @@ setup_target_for_cuda_compilation(lbm3d_halo_exchange_contract)
 add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Tests/Core/final_state_contract.cpp
     Source/Application/RunDiagnostics.cpp
+    Source/Application/DiagnosticOptions.cpp
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp
@@ -373,7 +375,7 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Application/SamplePoints.cpp
     Source/Application/ProbeSeries.cpp)
 target_link_libraries(lbm3d_final_state_contract PRIVATE
-    lbm3d_caseio lbm3d_hierarchy)
+    lbm3d_input lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_final_state_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)

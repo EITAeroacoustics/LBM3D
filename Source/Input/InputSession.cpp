@@ -45,43 +45,10 @@ std::string ProgramRecord() {
   return result + "\n";
 }
 
-void CheckOutputPaths(std::string const& path, Settings const& parameters) {
-  auto const directory =
-      fs::weakly_canonical(fs::absolute(parameters.at("package.path").front()));
-  for (auto const& [name, values] : parameters) {
-    bool const field_output = name == "lbm3d.sample_plane_path" ||
-                              name == "lbm3d.sample_plane2_path" ||
-                              name == "lbm3d.surfel_density_path" ||
-                              name == "lbm3d.volume_path";
-    if (!field_output &&
-        !(name.starts_with("lbm3d.probe.") && name.ends_with(".output")))
-      continue;
-    Values outputs{values.front()};
-    if (field_output && !values.front().ends_with(".csv")) {
-      auto file = fs::path(values.front());
-      auto const xml = file.replace_extension(".xdmf").string();
-      outputs = {xml, xml + ".tmp", file.replace_extension(".h5").string()};
-    } else {
-      outputs.push_back(values.front() + ".partial");
-    }
-    for (auto const& output : outputs) {
-      auto const file = fs::weakly_canonical(fs::absolute(output));
-      auto const relative = file.lexically_relative(directory);
-      if ((!relative.empty() && *relative.begin() != "..") ||
-          !fs::is_directory(file.parent_path()) || fs::exists(file) ||
-          fs::is_symlink(output))
-        throw std::runtime_error(
-            path +
-            (field_output ? " choose a new plane output, surface or volume"
-                          : " choose a new probe output") +
-            " outside the package in an existing directory: " + output);
-    }
-  }
-}
-
 } // namespace
 
-InputSession::InputSession(int& argc, char**& argv, Stage stage) {
+InputSession::InputSession(int& argc, char**& argv, Stage stage,
+                           ReadOptions extra) {
   std::string const mode = argc > 1 ? argv[1] : "";
   m_check = mode == "--check-config";
   m_enabled = m_check || mode == "--config";
@@ -105,8 +72,8 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
       // AMReX adds one terminator. Preserve embedded NULs for validation.
       if (contents.empty())
         throw std::runtime_error("cannot read " + path);
-      config =
-          Parse(path, std::string(contents.data(), contents.size() - 1), stage);
+      config = Parse(path, std::string(contents.data(), contents.size() - 1),
+                     stage, extra);
       amrex::ParmParse pp;
       // Grow the GPU pool on demand. A normal solve respects an explicit
       // AMReX reservation. Preflight and the fixed T16 window request zero.
@@ -125,7 +92,8 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
     return;
   try {
     if (stage == Stage::Solve) {
-      CheckOutputPaths(path, config.parameters);
+      m_outputs =
+          config.files.Resolve(config.parameters.at("package.path").front());
     } else {
       auto const& directory = config.parameters.at("package.path").front();
       if (fs::exists(directory) || fs::is_symlink(directory))

@@ -68,6 +68,27 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("fields", combined["arguments"]["user"])
         self.assertIn("plane", combined["arguments"]["17"])
 
+    def test_diagnostic_options_and_file_plan(self):
+        for stem in ("Application/DiagnosticOptions", "Input/FilePlan"):
+            for suffix in (".H", ".cpp"):
+                path = f"Source/{stem}{suffix}"
+                with self.subTest(path=path):
+                    selected = regression.plan([path], core_only=True)
+                    self.assertEqual(
+                        set(selected["jobs"]),
+                        {"user", "17", "22", "67", "78write", "78", "79", "80", "82"},
+                    )
+                    self.assertEqual(
+                        set(selected["additional"]), {"probe-fault", "pv", "T84"}
+                    )
+                    targets = selected["arguments"]
+                    self.assertEqual(set(targets["17"][1::2]), {"plane", "probes"})
+                    self.assertEqual(set(targets["82"][1::2]), {"paths", "restart"})
+                    self.assertEqual(
+                        set(targets["user"][1::2]),
+                        {"input", "probes", "probe-fault", "fields", "continuation"},
+                    )
+
     def test_broad_request_overrides_subsets_in_both_orders(self):
         for paths in (
             ["Source/Application/ProbeSeries.cpp", "Tests/Core/user_config.py"],

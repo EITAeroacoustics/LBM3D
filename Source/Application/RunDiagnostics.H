@@ -4,6 +4,7 @@
 #include "OutputMask.H"
 #include "SamplePointPlan.H"
 #include "StepObserver.H"
+#include <FilePlan.H>
 #include <array>
 #include <memory>
 #include <optional>
@@ -32,8 +33,9 @@ struct DiagnosticsConfig {
   void ValidateTimingRun(SolverParameters const& parameters) const;
   void ValidateRefinedOptions() const;
   bool HasProbes() const { return !probe_groups.empty(); }
-  std::string OutputKey(std::string const& path) const;
-  explicit DiagnosticsConfig(amrex::Geometry const& output_geometry);
+  explicit DiagnosticsConfig(
+      amrex::Geometry const& output_geometry,
+      std::vector<input::OutputFile> const* user_outputs = nullptr);
   struct SamplePlaneRequest {
     std::string path;
     int axis = 1;
@@ -57,7 +59,7 @@ struct DiagnosticsConfig {
   bool mpi_profile = false;
   std::array<SamplePlaneRequest, 2> sample_planes;
   std::string volume_path, surface_path;
-  std::vector<std::string> output_paths;
+  std::vector<input::OutputFile> outputs;
   std::string sample_points_input;
   std::string sample_points_output;
   std::vector<ProbeGroupRequest> probe_groups;

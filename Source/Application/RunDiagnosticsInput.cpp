@@ -1,7 +1,7 @@
 #include "ScientificOutput.H"
 #include "RunDiagnostics.H"
 
-#include "ProbeSeries.H"
+#include "DiagnosticOptions.H"
 #include "SamplePoints.H"
 #include "SolverParameters.H"
 
@@ -11,14 +11,12 @@
 #include <AMReX_ParmParse.H>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
-#include <map>
 #include <string>
-#include <system_error>
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -38,28 +36,52 @@ int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
   return domain.smallEnd(axis) + static_cast<int>(offset);
 }
 
-std::filesystem::path DiagnosticPath(std::string const& path) {
-  // A relative path with no existing prefix can stay relative after
-  // weakly_canonical. Resolve it against the working directory first.
-  auto const absolute = std::filesystem::absolute(path);
-  std::error_code error;
-  auto const resolved = std::filesystem::weakly_canonical(absolute, error);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Cannot resolve diagnostic path " +
-                                               path + ": " + error.message());
-  return resolved;
+// Direct AMReX callers may also request legacy point samples and parallel
+// VTK pieces. Keep that surface separate from the user configuration.
+input::FilePlan InternalFiles(DiagnosticsConfig const& config) {
+  input::FilePlan files;
+  files.Input(config.sample_points_input);
+  files.Output("lbm3d.sample_points_output", config.sample_points_output,
+               "sample point output");
+  DeclareField(files, "lbm3d.volume_path", config.volume_path);
+  auto vtk = [&](std::string const& key, std::string const& path, bool plane) {
+    files.Output(key, path, "VTK output");
+    if (plane)
+      files.Output(key, path + ".tmp", "VTK output");
+    auto const file = std::filesystem::path(path);
+    for (int rank = 0; rank < amrex::ParallelDescriptor::NProcs(); ++rank) {
+      auto const name = file.stem().string() + (plane ? "_" : "_rank") +
+                        std::to_string(rank) + (plane ? ".vtu" : ".vtp");
+      files.Output(key, (file.parent_path() / name).string(), "VTK piece");
+    }
+  };
+  if (config.surface_path.ends_with(".pvtp"))
+    vtk("lbm3d.surfel_density_path", config.surface_path, false);
+  else
+    DeclareField(files, "lbm3d.surfel_density_path", config.surface_path);
+  for (std::size_t n = 0; n < config.sample_planes.size(); ++n) {
+    auto const& path = config.sample_planes[n].path;
+    auto const key =
+        n == 0 ? "lbm3d.sample_plane_path" : "lbm3d.sample_plane2_path";
+    if (path.ends_with(".pvtu"))
+      vtk(key, path, true);
+    else
+      DeclareField(files, key, path);
+  }
+  for (auto const& group : config.probe_groups) {
+    auto const key = group.legacy_output
+                         ? "lbm3d.probe_series_output"
+                         : "lbm3d.probe." + group.name + ".output";
+    DeclareProbe(files, key, group.input, group.output);
+  }
+  return files;
 }
 
 } // namespace
 
-std::string DiagnosticsConfig::OutputKey(std::string const& path) const {
-  for (auto const& group : probe_groups)
-    if (group.output == path)
-      return group.legacy_output ? "lbm3d.probe_series_output"
-                                 : "probe." + group.name + ".output_file";
-  return "diagnostic output";
-}
-
-DiagnosticsConfig::DiagnosticsConfig(amrex::Geometry const& output_geometry) {
+DiagnosticsConfig::DiagnosticsConfig(
+    amrex::Geometry const& output_geometry,
+    std::vector<input::OutputFile> const* user_outputs) {
   amrex::ParmParse lbm_pp("lbm3d");
   lbm_pp.query("volume_path", volume_path);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(volume_path.empty() ||
@@ -132,11 +154,7 @@ DiagnosticsConfig::DiagnosticsConfig(amrex::Geometry const& output_geometry) {
   }
   for (auto const& name : group_names) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !name.empty() && std::all_of(name.begin(), name.end(),
-                                     [](unsigned char character) {
-                                       return std::isalnum(character) ||
-                                              character == '_';
-                                     }),
+        ValidProbeName(name),
         "Probe group names must contain only letters, digits, or underscores.");
     amrex::ParmParse group_pp("lbm3d.probe." + name);
     ProbeGroupRequest group;
@@ -154,7 +172,7 @@ DiagnosticsConfig::DiagnosticsConfig(amrex::Geometry const& output_geometry) {
             " requires input, output, fields and interval_steps>=1.");
     for (auto const& field : group.fields) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          (field == "rho" || field == "ux" || field == "uy" || field == "uz") &&
+          ValidProbeField(field) &&
               std::count(group.fields.begin(), group.fields.end(), field) == 1,
           "Probe group " + name +
               " has an unknown or duplicate field: " + field);
@@ -194,56 +212,10 @@ DiagnosticsConfig::DiagnosticsConfig(amrex::Geometry const& output_geometry) {
         "field and timing disabled.");
   }
   if (amrex::ParallelDescriptor::IOProcessor()) {
-    std::vector<std::string> input_paths{sample_points_input};
-
-    output_paths.push_back(sample_points_output);
-    if (!volume_path.empty())
-      AddScientificPaths(volume_path, output_paths);
-    if (IsScientificOutput(surface))
-      AddScientificPaths(surface, output_paths);
-    else if (!surface.empty())
-      output_paths.push_back(surface);
-    for (auto const& plane : sample_planes) {
-      if (IsScientificOutput(plane.path)) {
-        AddScientificPaths(plane.path, output_paths);
-        continue;
-      }
-      output_paths.push_back(plane.path);
-      std::filesystem::path file(plane.path);
-      if (file.extension() == ".csv")
-        output_paths.push_back(plane.path + ".partial");
-      if (file.extension() == ".pvtu") {
-        output_paths.push_back(plane.path + ".tmp");
-        for (int rank = 0; rank < amrex::ParallelDescriptor::NProcs(); ++rank)
-          output_paths.push_back(
-              (file.parent_path() /
-               (file.stem().string() + "_" + std::to_string(rank) + ".vtu"))
-                  .string());
-      }
-    }
-    for (auto const& group : probe_groups) {
-      input_paths.push_back(group.input);
-      output_paths.push_back(group.output);
-      output_paths.push_back(ProbeSeries::PartialOutputPath(group.output));
-    }
-    std::map<std::filesystem::path, std::string> inputs, outputs;
-    for (auto const& input : input_paths) {
-      if (!input.empty())
-        inputs.emplace(DiagnosticPath(input), input);
-    }
-    for (auto const& output : output_paths) {
-      if (output.empty())
-        continue;
-      auto const path = DiagnosticPath(output);
-      if (auto input = inputs.find(path); input != inputs.end()) {
-        amrex::Abort("Diagnostic output " + output + " overlaps input " +
-                     input->second);
-      }
-      auto const [previous, inserted] = outputs.emplace(path, output);
-      if (!inserted) {
-        amrex::Abort("Diagnostic outputs overlap: " + previous->second +
-                     " and " + output);
-      }
+    try {
+      outputs = user_outputs ? *user_outputs : InternalFiles(*this).Resolve();
+    } catch (std::exception const& error) {
+      amrex::Abort(error.what());
     }
   }
   if (!sample_points_input.empty()) {

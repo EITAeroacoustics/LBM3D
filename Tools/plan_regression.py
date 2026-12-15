@@ -75,6 +75,7 @@ NEEDS = {
 # job requests all targets and takes precedence over any narrower request.
 PROBE = "17@probes 22 82@restart user@probes,probe-fault,continuation probe-fault T84"
 FIELDS = "78 79 80"
+DIAGNOSTIC_FILES = f"{PROBE} 17@plane user@input,fields 82@paths 67 {FIELDS}"
 RESTART = "75 82@paths,restart fault T77"
 TEMPLATES = {
     "ChannelWMLES",
@@ -99,6 +100,7 @@ SOURCE = {
     "Application": {
         "ProbeSeries": PROBE,
         "StepObserver": f"consumer 10 {PROBE}",
+        "DiagnosticOptions": DIAGNOSTIC_FILES,
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         "StagedTextFile": f"{PROBE} 14 17@plane user@fields {FIELDS}",
         "SamplePlane": "14 17@plane user@fields 78",
@@ -123,6 +125,7 @@ SOURCE = {
         "SolverParameters": CORE + " 10 smaginput",
     },
     "Input": {
+        "FilePlan": DIAGNOSTIC_FILES,
         "InputSession UserInput": "user regions 23 81 82 83 smaginput installed T84",
         "ResourceLog": "81 74 T76",
     },

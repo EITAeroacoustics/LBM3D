@@ -124,6 +124,11 @@ def main():
             ),
             (
                 "paths",
+                BASE + "checkpoint.prefix = missing/../save\n",
+                "Choose checkpoint.prefix",
+            ),
+            (
+                "paths",
                 BASE + "checkpoint.prefix = package/ck\n",
                 "existing directory outside the package",
             ),
@@ -137,30 +142,32 @@ def main():
         (work / "results").mkdir()
         (work / "alias").symlink_to("results", target_is_directory=True)
 
-        def jobs(output, options="", base=BASE):
+        def jobs(output, options="", base=BASE, group="fast"):
             return (
                 base
                 + GROUPS.format(name="reserved")
                 .replace("points.csv", "valid.csv")
-                .replace("reserved-fast.csv", output)
+                .replace(f"reserved-{group}.csv", output)
                 + "checkpoint.prefix = results/save\n"
                 + options
             )
 
         if "paths" in targets:
-            for target, options, base in [
-                ("alias/save_5", "", BASE),
-                ("results/save_4", "checkpoint.interval = 2\n", BASE),
-                ("results/save_0", "", BASE.replace("steps = 5", "steps = 0")),
-                ("results/save_1", "run.wall_time_limit_seconds = 1\n", BASE),
-                ("results/save_4", "run.wall_time_limit_seconds = 1\n", BASE),
+            assert not (work / "missing").exists()
+            assert not (work / "save_5").exists()
+            for group, target, options, base in [
+                ("slow", "alias/save_5", "", BASE),
+                ("fast", "results/save_4", "checkpoint.interval = 2\n", BASE),
+                ("fast", "results/save_0", "", BASE.replace("steps = 5", "steps = 0")),
+                ("fast", "results/save_1", "run.wall_time_limit_seconds = 1\n", BASE),
+                ("fast", "results/save_4", "run.wall_time_limit_seconds = 1\n", BASE),
             ]:
                 for check in (True, False):
                     run(
-                        jobs(target, options, base),
+                        jobs(target, options, base, group),
                         2,
                         check,
-                        "checkpoint.prefix conflicts with probe.fast.output_file",
+                        f"checkpoint.prefix conflicts with probe.{group}.output_file",
                     )
                 assert not list((work / "results").iterdir())
                 assert not list(work.glob("reserved*"))
@@ -171,6 +178,9 @@ def main():
                 "save_5",
             ):
                 run(jobs(target), check=True)
+                assert not list((work / "results").iterdir())
+                assert not list(work.glob("reserved*"))
+                assert not list(work.glob("save_5*"))
         if "probes" not in targets:
             print("T82_SELECTED_PASS", *sorted(targets))
             return

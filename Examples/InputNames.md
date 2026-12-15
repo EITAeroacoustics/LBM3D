@@ -239,6 +239,19 @@ T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory
 
 ## 3　按需添加
 
+### 先安排好输出目录
+
+启动前先创建输出目录，再用 `lbm3d --check-config run.inputs` 检查。预检与正式运行使用同一份文件清单。以下名称均须与输入、其他输出及本次可能写出的断点目录错开。
+
+| 配置示例 | 需留出的文件或目录 |
+| --- | --- |
+| `probe.centerline.output_file = out/probes.csv` | `out/probes.csv` 和 `out/probes.csv.partial` |
+| `plane.output_file = out/section.csv` | `out/section.csv` 和 `out/section.csv.partial` |
+| `volume.output_file = out/flow.xdmf` | `out/flow.xdmf`、`out/flow.xdmf.tmp` 和 `out/flow.h5`。指定 `.h5` 也会使用这三个名称 |
+| `checkpoint.prefix = out/state` | 按保存步号生成目录，例如第 100 步的 `out/state_100` |
+
+多组探针可以共用点表，每组须使用独立的输出名。相对路径从启动程序的工作目录计算。目录软链接指向同一位置也会判为冲突。路径中经过的目录都须存在，例如 `missing/../out.csv` 会因 `missing` 不存在而被拒绝。预检不会预留文件，多个作业请使用各自的目录。
+
 ### 单层终态截面　追加到 run.inputs
 
 以下三项同时填写或全部省略。轴名为小写 x、y 或 z，格索引从 0 到该轴格数减 1。输出文件名以 `.csv` 结尾，位于案例包之外的已有目录，须使用新文件名。表头为 `i,j,k,rho,ux,uy,uz`。方管模板在 y 轴第一个格心输出 x-z 截面。

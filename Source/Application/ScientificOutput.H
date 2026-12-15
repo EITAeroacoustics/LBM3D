@@ -39,8 +39,6 @@ struct PlaneCell {
 };
 void PublishSeries(std::string const& path);
 bool IsScientificOutput(std::string const& path);
-void AddScientificPaths(std::string const& path,
-                        std::vector<std::string>& outputs);
 void WritePlaneXdmf(std::string const& path,
                     std::vector<LBM3D const*> const& levels,
                     std::vector<amrex::BoxArray> const& covered, int axis,
