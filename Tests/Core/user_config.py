@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -257,15 +258,11 @@ def main() -> None:
         # This exercises both atomic operations without relying on step timings.
         fifo = work / "delayed.csv"
         os.mkfifo(fifo)
-        for conflict, message in [
-            ("temporary.csv.partial", "Cannot reserve new probe output"),
-            ("late.csv", "Cannot publish probe series output"),
-        ]:
+
+        def conflict_after_preflight(inputs, conflict, message):
             contested = work / conflict
-            target = conflict.removesuffix(".partial")
-            bad.write_text(
-                run.replace("points.csv", fifo.name).replace("centerline.csv", target)
-            )
+            original = b"reserved\x00by another job\r\n"
+            bad.write_text(inputs.replace("points.csv", fifo.name))
             with ThreadPoolExecutor(max_workers=1) as pool:
                 pending = pool.submit(launch, solver, bad.name, 2, False, message)
                 deadline = time.monotonic() + 60
@@ -283,10 +280,20 @@ def main() -> None:
                             )
                         time.sleep(0.05)
                 with os.fdopen(writer, "w") as stream:
-                    contested.write_text("reserved\n")
+                    with contested.open("xb") as other:
+                        other.write(original)
                     stream.write("x,y,z\n1,1,1\n")
                 pending.result()
-            assert contested.read_text() == "reserved\n"
+            assert contested.read_bytes() == original, conflict
+
+        for conflict, message in [
+            ("temporary.csv.partial", "Cannot reserve new probe output"),
+            ("late.csv", "Cannot publish probe series output"),
+        ]:
+            target = conflict.removesuffix(".partial")
+            conflict_after_preflight(
+                run.replace("centerline.csv", target), conflict, message
+            )
         assert not (work / "temporary.csv").exists()
         assert (work / "late.csv.partial").read_text().startswith("coarse_step,")
         assert (
@@ -299,6 +306,42 @@ def main() -> None:
             )
             == 2
         )
+
+        # Each failed solve can leave a probe partial, so give it a unique name.
+        for conflict, message in [
+            ("pending-plane.csv.partial", "Cannot reserve sample plane output"),
+            ("late-plane.csv", "Cannot publish sample plane output"),
+            ("pending-plane.xdmf.tmp", "Cannot open XDMF staging file"),
+            ("late-plane.xdmf", "Cannot publish XDMF output"),
+        ]:
+            target = conflict.removesuffix(".partial").removesuffix(".tmp")
+            inputs = run.replace("centerline.csv", f"probe-{target}.csv").replace(
+                "run.max_steps = 100", "run.max_steps = 1"
+            )
+            inputs += f"\nplane.output_file = {target}\nplane.axis = y\nplane.cell_index = 0\n"
+            conflict_after_preflight(inputs, conflict, f"{message}: {conflict}")
+            if target != conflict:
+                assert not (work / target).exists(), target
+
+        # A failed publication retains a complete y=0 slice for diagnosis.
+        with (work / "late-plane.csv.partial").open(newline="") as stream:
+            rows = csv.reader(stream)
+            assert next(rows) == ["i", "j", "k", "rho", "ux", "uy", "uz"]
+            for k in range(64):
+                for i in range(128):
+                    row = next(rows)
+                    assert len(row) == 7 and row[:3] == [str(i), "0", str(k)], row
+            assert next(rows, None) is None
+        xml = ET.parse(work / "late-plane.xdmf.tmp")
+        topology = xml.find("./Domain/Grid/Topology")
+        assert topology is not None and topology.get("NumberOfElements") == str(
+            128 * 64
+        )
+        for field in ("rho", "velocity"):
+            item = xml.find(f"./Domain/Grid/Attribute[@Name='{field}']/DataItem")
+            assert item is not None and item.text == f"late-plane.h5:/{field}"
+        assert (work / "late-plane.h5").stat().st_size > 0
+
         control = work / "resume.inputs"
         for option, message in [
             (

@@ -2,25 +2,39 @@
 
 import argparse
 import json
-import math
 import re
 from pathlib import Path
 from statistics import median
 
 if __package__:
-    from .T16_square_duct_scaling import performance_eligible
+    from . import T16_square_duct_scaling as t16
 else:
-    from T16_square_duct_scaling import performance_eligible
+    import T16_square_duct_scaling as t16
+
+
+def check_windows(mode, name):
+    runs = mode["runs"]
+    expected = [
+        (ranks, repeat)
+        for repeat, order in enumerate(t16.RUN_ORDER, 1)
+        for ranks in order
+    ]
+    if [(r["gpus"], r["repeat"]) for r in runs] != expected:
+        raise ValueError(f"{name} requires three interleaved repeats")
+    if any(
+        not t16.valid_step_time(r.get("elapsed_max_s"), r.get("sec_per_step"))
+        for r in runs
+    ):
+        raise ValueError(f"{name} invalid step time or elapsed time")
+    if mode.get("summary") != t16.timing_summary(runs, name):
+        raise ValueError(f"{name} summary disagrees with measured windows")
+    for ranks in t16.RANKS:
+        if sorted(mode["y_slab_owners"][str(ranks)]) != list(range(ranks)):
+            raise ValueError(f"{name} invalid y_slab_owners for {ranks} GPUs")
 
 
 def step_times(mode, ranks):
-    runs = [run for run in mode["runs"] if run["gpus"] == ranks]
-    if sorted(run["repeat"] for run in runs) != [1, 2, 3]:
-        raise ValueError(f"expected three repeats for {ranks} GPUs")
-    times = [run["sec_per_step"] for run in runs]
-    if any(not math.isfinite(value) or value <= 0 for value in times):
-        raise ValueError("invalid step time")
-    return times
+    return [run["sec_per_step"] for run in mode["runs"] if run["gpus"] == ranks]
 
 
 def check_device_placement(mode, name):
@@ -63,7 +77,7 @@ def compare(
             raise ValueError("expected passed T16 reports with three 10+50 windows")
         if not inspect_only and (
             report.get("performance_eligible") is not True
-            or not performance_eligible(report)
+            or not t16.performance_eligible(report)
         ):
             raise ValueError(
                 "T16 performance comparison requires confirmed exclusive resources "
@@ -118,8 +132,11 @@ def compare(
         raise ValueError("different or missing scaling modes")
     result = []
     for name, old in before["modes"].items():
+        if name not in ("strong", "weak"):
+            raise ValueError("unknown scaling mode")
         new = after["modes"][name]
         for mode in (old, new):
+            check_windows(mode, name)
             if not inspect_only or "device_placement" in mode:
                 check_device_placement(mode, name)
         if old.get("device_placement") != new.get("device_placement"):
@@ -175,10 +192,119 @@ def compare(
     return result
 
 
+def verify_command(record, launch, ranks, source, log):
+    cmd = record["command"]
+    prefix = launch.prefix(ranks)
+    gpu_map = (
+        launch.gpu_maps[str(ranks)]
+        if source.name == "run.inputs" and launch.gpu_maps
+        else None
+    )
+    if gpu_map:
+        wrapper = cmd[len(prefix) + 1]
+        if Path(wrapper).name != t16.RANK_WRAPPER.name:
+            raise ValueError(f"unexpected rank wrapper: {log}")
+        prefix.extend(("python3", wrapper, "--require-unbound"))
+    executable = cmd[-3]
+    if (
+        record["exit_code"] != 0
+        or record["log"] != log.name
+        or record["gpu_map"] != gpu_map
+        or cmd != [*prefix, executable, "--config", str(source)]
+    ):
+        raise ValueError(f"command or exit status mismatch: {log}")
+    return executable
+
+
+def verify_files(report, root):
+    """Read only the relocated run tree. Never execute recorded commands."""
+    launch = t16.Launch(
+        report["mpirun"],
+        report["mpi_options"],
+        report["rank_options"],
+        report["gpu_maps"],
+    )
+    binaries = {}
+    first_mode = next(iter(report["modes"].values()))
+    original = Path(first_mode["runs"][0]["log"]).parents[2]
+    for name, mode in report["modes"].items():
+        directory = root / name
+        records = [
+            json.loads(line)
+            for line in (directory / "commands.jsonl").read_text().splitlines()
+        ]
+        jobs = [(ranks, None) for ranks in t16.RANKS]
+        jobs.extend((run["gpus"], run) for run in mode["runs"])
+        if len(records) != len(jobs):
+            raise ValueError(f"{directory}: incomplete or extra commands")
+        work = {}
+        for record, (ranks, run) in zip(records, jobs):
+            key = str(ranks)
+            stage = "solve" if run else "preprocess"
+            folder = Path(name) / f"inputs-{ranks}gpu"
+            source = original / folder / ("run.inputs" if run else "preprocess.inputs")
+            relative = Path(name) / (
+                f"{ranks}gpu-r{run['repeat']}/run.log"
+                if run
+                else f"preprocess-{ranks}ranks.log"
+            )
+            log = root / relative
+            if not run:
+                for filename in ("preprocess.inputs", "run.inputs"):
+                    path = root / folder / filename
+                    if t16.sha256(path) != mode["input_sha256"][key][filename]:
+                        raise ValueError(f"input_sha256 mismatch: {path}")
+            elif (
+                Path(run["log"]) != original / relative
+                or t16.sha256(log) != run["log_sha256"]
+            ):
+                raise ValueError(f"log path or log_sha256 mismatch: {log}")
+
+            executable = verify_command(record, launch, ranks, source, log)
+            cwd = record["work"]
+            if (
+                binaries.setdefault(stage, executable) != executable
+                or work.setdefault(ranks, cwd) != cwd
+            ):
+                raise ValueError(f"changed executable or working directory: {log}")
+            text = log.read_text(errors="replace")
+            if f' stage={stage} ranks={ranks} input={source} cwd="{cwd}"' not in text:
+                raise ValueError(f"unexpected stage, rank count or input: {log}")
+            if not run:
+                grid = mode["grid_size"]
+                length = grid * (mode["strong_y_factor"] if name == "strong" else ranks)
+                block = mode["max_grid_size_xz"]
+                expected = {
+                    "case.type = square_duct",
+                    f"grid.cell_counts = {grid} {length} {grid}",
+                    f"grid.max_block_size_cells = {block} {mode['max_grid_size']} {block}",
+                    "CASE PACKAGE written=package",
+                }
+                if not expected.issubset(text.splitlines()):
+                    raise ValueError(
+                        f"incomplete preprocessing or grid mismatch: {log}"
+                    )
+                continue
+            if (
+                t16.pure_step_timing(log, text)
+                != (run["elapsed_max_s"], run["sec_per_step"])
+                or t16.device_placement(text, ranks) != mode["device_placement"][key]
+                or t16.reflecting_work(text, ranks) != mode["reflecting_work"][key]
+                or t16.check_slab_halo(text, mode["grid_size"], ranks)
+                != run["rank0_halo_values"]
+            ):
+                raise ValueError(f"timing, device or workload mismatch: {log}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
+    parser.add_argument(
+        "--verify-files",
+        action="store_true",
+        help="cross-check commands, inputs and raw logs beside each report, even after relocation",
+    )
     parser.add_argument(
         "--compare-mpi",
         action="store_true",
@@ -195,13 +321,20 @@ def main():
         help="replay timings without certifying performance, including archived reports",
     )
     args = parser.parse_args()
-    reports = [json.loads(path.read_text()) for path in (args.before, args.after)]
-    rows = compare(
-        *reports,
-        compare_mpi=args.compare_mpi,
-        compare_model=args.compare_model,
-        inspect_only=args.inspect_only,
-    )
+    paths = (args.before, args.after)
+    try:
+        reports = [json.loads(path.read_text()) for path in paths]
+        rows = compare(
+            *reports,
+            compare_mpi=args.compare_mpi,
+            compare_model=args.compare_model,
+            inspect_only=args.inspect_only,
+        )
+        if args.verify_files:
+            for report, path in zip(reports, paths):
+                verify_files(report, path.parent)
+    except (LookupError, OSError, RuntimeError, TypeError, ValueError) as error:
+        parser.exit(1, f"T16 comparison failed: {error}\n")
     if args.compare_mpi:
         print(
             json.dumps(

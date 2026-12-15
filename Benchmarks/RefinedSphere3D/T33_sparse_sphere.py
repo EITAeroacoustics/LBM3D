@@ -173,8 +173,12 @@ def main() -> None:
         if args.transport_package_contract
         else None
     )
-    if package_contract and args.gpu_devices and len(gpu_devices.split(",")) < 4:
-        parser.error("--package-contract needs four GPU IDs in --gpu-devices")
+    # Both optional checks run with 1, 2 and 4 ranks, independent of the solver.
+    contract_devices = (
+        gpu_devices.split(",") if args.gpu_devices else list(map(str, range(4)))
+    )
+    if (package_contract or transport_contract) and len(contract_devices) < 4:
+        parser.error("Package contract checks need four GPU IDs in --gpu-devices")
     args.output.mkdir(parents=True, exist_ok=False)
     package = args.output / "package"
     input_path = args.output / "inputs"
@@ -304,11 +308,6 @@ def main() -> None:
                 if package_contract:
                     volumes = []
                     level_records = []
-                    contract_devices = (
-                        gpu_devices.split(",")
-                        if args.gpu_devices
-                        else list(map(str, range(4)))
-                    )
                     for rank_count in (1, 2, 4):
                         contract_env = env.copy()
                         contract_env["LBM_GPU_MAP"] = ",".join(

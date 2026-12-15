@@ -49,12 +49,17 @@ if [[ $# == 5 ]]; then
     done
 fi
 cd "$root"
+test -s verification/bin/lbm3d_verify.py
+for file in TGV3D/{rank_gpu.py,inputs_smoke_64,compare_field_summary.py,T08_gpu_smoke.py} \
+            SquareDuct/T14_square_duct.py SquareDuctScaling/{T16_square_duct_scaling.py,grids.json,workstation.json,compare_scaling.py}; do
+    test -s "verification/share/lbm3d/benchmarks/$file"
+done
 {
     uname -sm
     for build in "$cpu" "$gpu" "$hooks"; do
         grep -E '^(CMAKE_CUDA_ARCHITECTURES|CMAKE_BUILD_TYPE|LBM_[A-Z0-9_]+):' "$build/CMakeCache.txt"
     done
-    for program in bin/lbm3d_preprocess bin/lbm3d bin/lbm3d_layout verification/bin/lbm3d; do
+    for program in bin/lbm3d_preprocess bin/lbm3d bin/lbm3d_layout verification/bin/lbm3d verification/bin/lbm3d_compare_state; do
         test -x "$program"
         echo "$program"
         ldd "$program" | sed -E 's/ \(0x[[:xdigit:]]+\)//g'
@@ -68,6 +73,7 @@ cat >README.md <<'README'
 设置 `export LBM_ROOT="$PWD"`，再运行 `export PATH="$LBM_ROOT/bin:$PATH"`。
 请先读 [使用手册](share/lbm3d/README.md)，复制整套模板到可写目录后操作。
 普通案例使用 lbm3d_preprocess 和 lbm3d。lbm3d_layout 仅供离线球体研究脚本调用。只有 [T16](verification/share/lbm3d/SquareDuctScaling/README.md) 使用 verification/bin/lbm3d。
+在分配的四卡主机上，可使用 Python 3.10+ 标准库执行 `python3 verification/bin/lbm3d_verify.py check-01`。详见[安装后验证](share/lbm3d/README.md#安装后验证)。
 如附带 verification/share/lbm3d/replay，每个 scale*/模式/inputs-*gpu 子目录含与卡数对应的两份输入。
 README
 find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum >SHA256SUMS

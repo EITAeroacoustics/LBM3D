@@ -66,7 +66,12 @@ def main():
     writer = args.preprocess.resolve(strict=True)
     wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 
-    def run(folder, ranks, flag):
+    def run(folder, ranks, flag, reservation=None):
+        env = dict(os.environ, LBM_GPU_MAP="0,1,2,3")
+        env.pop("AMREX_DEFAULT_INIT", None)
+        env.pop("AMREX_THE_ARENA_INIT_SIZE", None)
+        if reservation is not None:
+            env["AMREX_THE_ARENA_INIT_SIZE"] = str(reservation)
         return subprocess.run(
             [
                 "mpirun",
@@ -81,12 +86,27 @@ def main():
                 "budget.inputs",
             ],
             cwd=folder,
-            env=dict(os.environ, LBM_GPU_MAP="0,1,2,3"),
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             timeout=120,
         )
+
+    def check_reservation(folder, ranks, levels):
+        # Use the same small two-rank case so only the initial reservation
+        # differs. The AA budget continues to cover the populations alone.
+        reserve = 128 * 2**20
+        for flag in ("--check-config", "--config"):
+            result = run(folder, ranks, flag, reserve)
+            log = result.stdout
+            assert result.returncode == 0, log
+            initial = 0 if flag == "--check-config" else reserve
+            assert f"# gpu_arena initial_bytes={initial}" in log.splitlines(), log
+            if flag == "--config":
+                assert "CASE PACKAGE completed step=1 " in log, log
+                check_accounting(log, ranks, levels, True)
+        print("PASS on-demand arena and explicit reservation", flush=True)
 
     def check(folder, ranks, mode, expected, rejected_level, macro_bytes):
         # Both grids have equal-size blocks, evenly divisible by ranks.
@@ -102,6 +122,7 @@ def main():
                 result = run(folder, ranks, flag)
                 log = result.stdout
                 if allowed:
+                    assert "# gpu_arena initial_bytes=0" in log.splitlines(), log
                     check_accounting(log, ranks, rejected_level + 1, flag == "--config")
                     assert f"initial_macro_host_bytes={macro_bytes} " in log, log
                     for rank in range(ranks):
@@ -199,6 +220,8 @@ def main():
             expected = (16 // ranks) * (width + 2) ** 3 * 19 * 4
             macro_bytes = (16 // levels // ranks) * width**3 * 4 * 8
             check(folder, ranks, mode, expected, levels - 1, macro_bytes)
+            if name == "UniformFlow":
+                check_reservation(folder, ranks, levels)
 
         sphere = Path(tmp) / "RefinedSphere3D"
         shutil.copytree(ROOT / "Examples/RefinedSphere3D", sphere)

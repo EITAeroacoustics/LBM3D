@@ -134,5 +134,10 @@ add_executable(lbm3d_eb_package_contract EXCLUDE_FROM_ALL
 target_include_directories(lbm3d_eb_package_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_link_libraries(lbm3d_eb_package_contract PRIVATE lbm3d_caseio)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_library(lbm3d_eb_profile MODULE EXCLUDE_FROM_ALL Tests/Preprocess/eb_rank_profile.cpp)
+    target_link_libraries(lbm3d_eb_profile PRIVATE MPI::MPI_CXX)
+    add_dependencies(lbm3d_eb_package_contract lbm3d_eb_profile)
+endif()
 add_executable(lbm3d_plane_reference EXCLUDE_FROM_ALL Tests/Preprocess/plane_reference.cpp)
 target_link_libraries(lbm3d_plane_reference PRIVATE AMReX::amrex_3d)

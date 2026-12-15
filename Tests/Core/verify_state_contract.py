@@ -1,0 +1,81 @@
+"""Developer-only fault fixtures for the installed MPIO checkpoint comparator."""
+
+import argparse
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+import h5py
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[2] / "Benchmarks/RefinedSphere3D")
+)
+from block_archive import digest  # noqa: E402
+
+
+def write(path, *, reverse=False, fault=None):
+    # Keep the last element just beyond the comparator's first chunk.
+    blocks = [[1.0] * (1 << 18) + [-0.0 if fault == "sign" else 0.0], [3.0]]
+    offsets = [4, 0] if reverse else [0, len(blocks[0]) * 4]
+    if fault in ("gap", "overlap"):
+        offsets[1] += 4 if fault == "gap" else -4
+    rows = []
+    identity = 0
+    for box, (values, offset) in enumerate(zip(blocks, offsets)):
+        data = struct.pack(f"<{len(values)}f", *values)
+        row = [box + 1, 0, offset, len(data), digest(data) ^ int(fault == "payload")]
+        check = digest(struct.pack("<5Q", *row))
+        rows.extend([*row, check ^ int(fault == "index")])
+        identity ^= check
+    values = blocks[1] + blocks[0] if reverse else blocks[0] + blocks[1]
+    if fault == "empty":
+        values = []
+    if fault == "truncated":
+        values.pop()
+    with h5py.File(path, "w") as archive:
+        archive.create_dataset("Index", data=rows, dtype="<u8")
+        archive.create_dataset(
+            "AA", data=values, dtype="<f8" if fault == "type" else "<f4"
+        )
+    return str(identity ^ int(fault == "identity"))
+
+
+def check(program, directory):
+    first, second = directory / "a.h5", directory / "b.h5"
+    expected = write(first)
+    cases = {
+        None: "AA identical",
+        "sign": "AA mismatch at box 0 element 262144",
+        "payload": "AA checksum mismatch",
+        "index": "Invalid index",
+        "identity": "identity or length mismatch",
+        "gap": "Gap, overlap or overrun",
+        "overlap": "Gap, overlap or overrun",
+        "empty": "Unexpected type or shape",
+        "type": "Unexpected type or shape",
+        "truncated": "AA length mismatch",
+    }
+    for fault, message in cases.items():
+        actual = write(second, reverse=fault is None, fault=fault)
+        result = subprocess.run(
+            [program, first, second, expected, actual],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if (
+            result.returncode != int(fault is not None)
+            or message not in result.stdout + result.stderr
+        ):
+            raise ValueError(f"{fault}: {result}")
+        print(f"{fault or 'reordered'} passed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("program", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as work:
+        check(args.program.resolve(strict=True), Path(work))

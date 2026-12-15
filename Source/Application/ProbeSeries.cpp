@@ -1,6 +1,7 @@
 #include <AMReX_BLProfiler.H>
 #include "ProbeSeries.H"
 #include "SamplePointPlan.H"
+#include "StagedTextFile.H"
 
 #include <LBM3D.H>
 
@@ -14,7 +15,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -104,18 +104,15 @@ struct ProbeSeries::Impl {
     if (rank == root) {
       auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
       if (exclusive) {
-        // Claim the temporary name even if two jobs passed preflight together.
-        auto* claim = std::fopen(partial.c_str(), "wx");
-        bool const reserved = claim != nullptr && std::fclose(claim) == 0;
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            reserved, "Cannot reserve new probe output: " + partial);
-        output.open(partial, std::ios::app);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(staged.Create(partial),
+                                         "Cannot reserve new probe output: " +
+                                             partial);
       } else {
-        output.open(partial);
+        legacy_output.open(partial);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(legacy_output.good(),
+                                         "Cannot open probe series output: " +
+                                             partial);
       }
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          output.good(), "Cannot open probe series output: " +
-                             ProbeSeries::PartialOutputPath(final_output_path));
       output << (legacy_header ? "reference_step" : "coarse_step")
              << ",time,point,x,y,z,level,level_step,i,j,k";
       for (auto const& field : fields) {
@@ -204,29 +201,32 @@ struct ProbeSeries::Impl {
     sample_events.clear();
   }
 
+  std::streamoff CheckpointOffset() {
+    if (exclusive)
+      return staged.FlushAndCheck();
+    legacy_output.flush();
+    return legacy_output.tellp();
+  }
+
   void Finish() {
     Flush();
     if (amrex::ParallelDescriptor::IOProcessor()) {
-      output.close();
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
+      if (exclusive) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            staged.Finish(final_output_path),
+            "Cannot publish probe series output " + final_output_path +
+                ". Check the partial file, free space and destination.");
+        return;
+      }
+      legacy_output.close();
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(legacy_output.good(),
                                        "Failed to close probe series output.");
       std::error_code error;
       auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
-      if (exclusive) {
-        // Same-directory link publishes complete bytes without replacing a
-        // result created after preflight. Keep the partial on failure.
-        std::filesystem::create_hard_link(partial, final_output_path, error);
-      } else {
-        std::filesystem::rename(partial, final_output_path, error);
-      }
+      std::filesystem::rename(partial, final_output_path, error);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           !error, "Cannot publish probe series output " + final_output_path +
                       ": " + error.message());
-      if (exclusive) {
-        std::filesystem::remove(partial, error);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Cannot remove " + partial +
-                                                     ": " + error.message());
-      }
     }
   }
 
@@ -247,7 +247,9 @@ struct ProbeSeries::Impl {
   bool legacy_header = false;
   bool exclusive;
   std::vector<SampleEvent> sample_events;
-  std::ofstream output;
+  StagedTextFile staged;
+  std::ofstream legacy_output;
+  std::ostream& output = exclusive ? staged.Stream() : legacy_output;
   std::string final_output_path;
   int buffer_steps = 1;
   int last_written_step = 0;
@@ -310,12 +312,11 @@ void ProbeSeries::FlushCheckpoint(std::ostream& index,
   m_impl->Flush();
   if (!amrex::ParallelDescriptor::IOProcessor())
     return;
-  auto& output = m_impl->output;
-  output.flush();
-  auto const end = output.tellp();
+  auto const end = m_impl->CheckpointOffset();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      output.good() && end >= 0, "Cannot flush probe data before checkpoint: " +
-                                     m_impl->final_output_path);
+      m_impl->output.good() && end >= 0,
+      "Cannot flush probe data before checkpoint: " +
+          m_impl->final_output_path);
   index << group << ' ' << m_impl->interval_steps << ' '
         << m_impl->last_written_step << ' ' << end << ' '
         << std::quoted(

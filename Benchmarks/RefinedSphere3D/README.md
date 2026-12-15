@@ -74,6 +74,22 @@ D192 使用含 524288 个三角面的标准二进制 STL，顶点采用 FP32。�
 
 给 T61 传入 `--solver /path/to/lbm3d` 时，还会用生产程序检查有效包可启动，并分别对 V23 无缓冲或稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
 
+### T34 和 T61 退出取证
+
+开发测试默认把启动命令、工作目录、GPU 映射、预期与实收字节数、全场摘要和返回码记入 T34 的 `result.json`。T61 的对应文件在 `bitwise/` 下。首个失败项保存在 `failed_run`，启动后驱动自身被中断时可先查 `active_run` 与同名日志。即使已收到完整场和 `REFINED_SURFEL_PASS`，启动器异常仍判失败。请保留原目录，用新目录复测。
+
+单机 Linux 和 Open MPI 4 环境可提前开启进程追踪。需要 `strace` 和同一 MPI 安装的 `mpicxx`。从源码根目录运行下列命令，其中三个环境变量分别指向前处理、验证构建的小球合约程序和生产求解器。
+
+```sh
+trace_dir=$(mktemp -d)
+mpicxx -std=c++17 -shared -fPIC Tests/Core/mpi_exit_trace.cpp -o "$trace_dir/exit.so"
+python3 -B Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py \
+  "$PREPROCESS" "$CONTRACT" "$trace_dir/run" --solver "$SOLVER" \
+  --sparse-sponge --mpi-exit-trace "$trace_dir/exit.so"
+```
+
+追踪只向合约程序加载 PMPI 库。每个 rank 的 MPI 调用、启动器状态与内核回收记录须同时完整。输出包含 `*.wait.log` 和每项的 `exit_trace`。追踪会改变时序，不计入性能结果。
+
 [V17 四层 GPU 检查记录](v17_small_face_sponge_gpu_20261209.json)包含 12 组全层逐位检查。
 
 [V17 同步源码复测记录](v17_side_far_field_exact_source_20261210.json)使用已同步本地 C++ 源文件的工作站副本，重新检查 0／1／2／10 粗步 × 1／2／4 rank 的全层逐位一致性；包重叠拒绝检查也通过。

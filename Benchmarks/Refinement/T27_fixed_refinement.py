@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import argparse
 import array
+from contextlib import suppress
 import hashlib
+import io
 import json
 import math
 import os
 import re
 import select
 import shlex
+import signal
 import struct
 import subprocess
 import sys
@@ -104,49 +107,102 @@ def run_stream(
     log_path: Path,
     timeout: float,
     fifo_env: str,
+    *,
+    observation: dict | None = None,
 ) -> tuple[int, str, bytes]:
+    digest = hashlib.sha256() if observation is not None else None
+    if observation is not None:
+        observation.update(
+            launcher_pid=None,
+            launcher_status=None,
+            received_bytes=0,
+            field_sha256=digest.hexdigest(),
+            timed_out=False,
+        )
     env = os.environ.copy()
     env["LBM_GPU_MAP"] = gpu_map
     with tempfile.TemporaryDirectory(prefix="refinement-fifo-") as temporary:
         fifo = Path(temporary) / "field.fifo"
         os.mkfifo(fifo)
-        read_fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
         env[fifo_env] = str(fifo)
         with log_path.open("w") as log_file:
-            process = subprocess.Popen(
-                command, stdout=log_file, stderr=subprocess.STDOUT, env=env
-            )
-            field = bytearray()
-            deadline = time.monotonic() + timeout
+            process = None
+            field = io.BytesIO()
+            received = 0
+            # Only rank zero writes. A read-only endpoint exposes its close,
+            # so that an extra write cannot hide behind the expected length.
+            read_fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
             try:
-                while len(field) < expected_bytes:
+                process = subprocess.Popen(
+                    command,
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                    env=env,
+                    start_new_session=True,
+                )
+                if observation is not None:
+                    observation["launcher_pid"] = process.pid
+                deadline = time.monotonic() + timeout
+                while True:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
+                        if observation is not None:
+                            observation["timed_out"] = True
                         raise RuntimeError(f"Timed out reading {log_path}")
-                    ready, _, _ = select.select([read_fd], [], [], min(0.5, remaining))
-                    if ready:
-                        try:
-                            block = os.read(
-                                read_fd, min(1024 * 1024, expected_bytes - len(field))
-                            )
-                        except BlockingIOError:
-                            block = b""
-                        field.extend(block)
-                    if (
-                        process.poll() is not None
-                        and len(field) < expected_bytes
-                        and (not ready or not block)
-                    ):
-                        raise RuntimeError(
-                            f"Solver exited before stream completed: {log_path}"
+                    if process.returncode is None:
+                        ready, _, _ = select.select(
+                            [read_fd], [], [], min(0.5, remaining)
                         )
-                exit_code = process.wait(timeout=max(1.0, deadline - time.monotonic()))
+                        if not ready and process.poll() is None:
+                            continue
+                    # Drain queued data even when the launcher exited during poll.
+                    try:
+                        block = os.read(read_fd, 1024 * 1024)
+                    except BlockingIOError:
+                        if process.returncode is not None:
+                            raise RuntimeError(
+                                f"FIFO writer outlived launcher: {log_path}"
+                            ) from None
+                        continue
+                    if not block:
+                        if process.returncode is not None:
+                            break
+                        process.wait(timeout=max(0.0, deadline - time.monotonic()))
+                        continue
+                    received += len(block)
+                    if digest is not None:
+                        digest.update(block)
+                    if received <= expected_bytes:
+                        field.write(block)
+                if received < expected_bytes:
+                    raise RuntimeError(
+                        f"Solver exited before stream completed: {log_path}"
+                    )
+                if received > expected_bytes:
+                    raise RuntimeError(
+                        f"Excess stream data ({received} > {expected_bytes}): {log_path}"
+                    )
+            except subprocess.TimeoutExpired:
+                if observation is not None:
+                    observation["timed_out"] = True
+                raise
             finally:
                 os.close(read_fd)
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait(timeout=5)
-    return exit_code, log_path.read_text(errors="replace"), bytes(field)
+                if process is not None and process.poll() is None:
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGTERM)
+                        try:
+                            process.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+                if observation is not None:
+                    observation.update(
+                        launcher_status=process.returncode if process else None,
+                        received_bytes=received,
+                        field_sha256=digest.hexdigest(),
+                    )
+    return process.returncode, log_path.read_text(errors="replace"), field.getvalue()
 
 
 def run_plain(

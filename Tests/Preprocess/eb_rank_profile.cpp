@@ -1,11 +1,17 @@
-// Linux workstation only. Build with mpicxx -O2 -fPIC -shared and preload
-// into the MPI application (not mpirun). No additional MPI collectives.
+// Linux T72 instrumentation. Preload only into MPI ranks, never the launcher.
 #include <mpi.h>
 #include <sys/resource.h>
 
+#include "../Core/ArchiveDigest.H"
 #include <cstdio>
 #include <fstream>
 #include <string>
+
+// T72 also checks every archived byte offline. Keep this independent of
+// the production reader and cross-check it with the Python FNV-1a reference.
+extern "C" std::uint64_t EbDigest(unsigned char const* data, std::size_t size) {
+  return lbm3d::test::ArchiveDigest(data, size);
+}
 
 namespace {
 long long sent = 0;

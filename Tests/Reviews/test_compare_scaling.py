@@ -2,6 +2,7 @@
 
 import argparse
 import copy
+from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -24,13 +25,130 @@ from Benchmarks.SquareDuctScaling.T16_square_duct_scaling import (
     performance_eligible,
     pure_step_timing,
     reflecting_work,
+    run_mode,
     solver_mapping,
+    timing_summary,
 )
 
-from Benchmarks.SquareDuctScaling.compare_scaling import compare
+from Benchmarks.SquareDuctScaling.compare_scaling import compare, verify_files
 
 
 class ScalingSetupTest(unittest.TestCase):
+    @staticmethod
+    def fake_duct_command(command, *, cwd, stdout, **kwargs):
+        ranks = int(command[command.index("-n") + 1])
+        solver = command[-1].endswith("run.inputs")
+        stage = "solve" if solver else "preprocess"
+        print(
+            f'# LBM3D test stage={stage} ranks={ranks} input={command[-1]} cwd="{cwd}"',
+            file=stdout,
+        )
+        if not solver:
+            (cwd / "package").mkdir()
+            (cwd / "package/Header").write_text(
+                "".join(f"((0,{y},0) (7,{y + 7},7) (0,0,0))\n" for y in range(0, 32, 8))
+            )
+            print(
+                Path(command[-1]).read_text(),
+                "CASE PACKAGE written=package",
+                sep="\n",
+                file=stdout,
+            )
+        else:
+            print(
+                "turbulence.model = laminar\nwall.model = resolved\nCASE PACKAGE mapping=automatic",
+                file=stdout,
+            )
+            per_rank = 4 // ranks
+            for rank in range(ranks):
+                ids = ",".join(str(rank * per_rank + i) for i in range(per_rank))
+                print(
+                    f"CASE_MAPPING rank={rank} boxes={per_rank} cells={512 * per_rank} box_ids={ids}",
+                    file=stdout,
+                )
+                print(
+                    f"LBM_PROFILE_DEVICE rank={rank} device_id=0 visible_devices={rank} hardware=node|GPU uuid={rank + 1:032x}",
+                    file=stdout,
+                )
+                print(
+                    f"LBM_REFLECTING_PLAN rank={rank} cells={224 * per_rank} groups={2 * per_rank} group_size=128",
+                    file=stdout,
+                )
+            halo = 576 if ranks > 1 else 0
+            print(
+                f"LBM_HALO_EXCHANGE active=1 pattern=aa rank0_local_values=0/0 rank0_send_values={halo}/0 rank0_recv_values={halo}/0",
+                file=stdout,
+            )
+            print(
+                "LBM_TIMING_START step=10\nLBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=0.5 sec_per_step=0.01\nCASE PACKAGE completed step=60 time=1",
+                file=stdout,
+            )
+        print("AMReX (26.11) finalized", file=stdout)
+        return subprocess.CompletedProcess(command, 0)
+
+    def test_relocated_evidence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            args = argparse.Namespace(
+                grid_config=HERE / "grids.json",
+                grid=8,
+                strong_y_factor=4,
+                max_grid_size=8,
+                max_grid_size_xz=8,
+                repeats=3,
+                preprocess="lbm3d_preprocess",
+                solver="lbm3d",
+                run_root=root,
+            )
+            launch = Launch(**json.loads((HERE / "workstation.json").read_text()))
+            with (
+                patch("subprocess.run", self.fake_duct_command),
+                patch.dict(os.environ, {}, clear=True),
+                patch("sys.stdout"),
+            ):
+                mode = run_mode(args, "strong", root, launch)
+            report = dict(**asdict(launch), modes={"strong": mode})
+            moved = root / "moved"
+            moved.mkdir()
+            (root / "strong").rename(moved / "strong")
+            verify_files(report, moved)
+            run = mode["runs"][0]
+            with patch.dict(run, elapsed_max_s=1.0, sec_per_step=0.02):
+                with self.assertRaisesRegex(ValueError, "timing"):
+                    verify_files(report, moved)
+            with patch.dict(mode["device_placement"]["1"][0], host="other"):
+                with self.assertRaisesRegex(ValueError, "device"):
+                    verify_files(report, moved)
+            with patch.dict(mode, grid_size=16):
+                with self.assertRaisesRegex(ValueError, "grid mismatch"):
+                    verify_files(report, moved)
+            with patch.dict(report, mpirun="srun"):
+                with self.assertRaisesRegex(ValueError, "command"):
+                    verify_files(report, moved)
+            with patch.dict(report["gpu_maps"], {"1": "2"}):
+                with self.assertRaisesRegex(ValueError, "command"):
+                    verify_files(report, moved)
+            for name, reason in (
+                ("1gpu-r1/run.log", "log_sha256"),
+                ("inputs-1gpu/run.inputs", "input_sha256"),
+                ("inputs-4gpu/preprocess.inputs", "input_sha256"),
+                ("commands.jsonl", "command"),
+            ):
+                path = moved / "strong" / name
+                original = path.read_text()
+                edited = (
+                    original.replace('"exit_code": 0', '"exit_code": 1', 1)
+                    if name == "commands.jsonl"
+                    else original + "\n"
+                )
+                path.write_text(edited)
+                with (
+                    self.subTest(path=name),
+                    self.assertRaisesRegex(ValueError, reason),
+                ):
+                    verify_files(report, moved)
+                path.write_text(original)
+
     def test_scheduler_keeps_its_mask_and_launcher(self):
         launch = Launch(mpirun="srun", mpi_options="--cpu-bind=cores")
         for ranks in (1, 2, 4):
@@ -284,6 +402,14 @@ class ScalingComparisonTest(unittest.TestCase):
             for changed in (
                 content.replace("step=10\n", "step=10\nsaving fields\n"),
                 content.replace("0.5 ", "1.5 "),
+                content.replace("step=60", "step=600"),
+                content.replace("step=60", "step=60.0"),
+                content.replace("automatic", "automatic_override"),
+                content.replace("0.01", "0.01oops"),
+                content + "CASE PACKAGE completed step=600\n",
+                "LBM_TIMING_START step=1\n" + content,
+                "run.max_steps = 600\n" + content,
+                "AMReX (26.11) finalized\n" + content.split("AMReX")[0],
                 content + content,
             ):
                 with self.assertRaises(RuntimeError):
@@ -296,8 +422,11 @@ class ScalingComparisonTest(unittest.TestCase):
                 output.unlink()
 
     def test_step_time_and_efficiency(self):
-        for run in self.new["modes"]["weak"]["runs"]:
+        mode = self.new["modes"]["weak"]
+        for run in mode["runs"]:
             run["sec_per_step"] *= 0.8
+            run["elapsed_max_s"] *= 0.8
+        mode["summary"] = timing_summary(mode["runs"], "weak")
         rows = compare(self.old, self.new)
         for row in rows:
             expected = 20 if row["mode"] == "weak" else 0
@@ -308,9 +437,11 @@ class ScalingComparisonTest(unittest.TestCase):
                 )
 
     def test_excess_uses_each_versions_single_gpu_time(self):
-        for mode in self.new["modes"].values():
+        for name, mode in self.new["modes"].items():
             for run in mode["runs"]:
                 run["sec_per_step"] = 0.004 if run["gpus"] == 1 else 0.003
+                run["elapsed_max_s"] = run["sec_per_step"] * 50
+            mode["summary"] = timing_summary(mode["runs"], name)
         for row in compare(self.old, self.new):
             if row["gpus"] == 4:
                 expected = 2 if row["mode"] == "strong" else -1
@@ -461,3 +592,19 @@ class ScalingComparisonTest(unittest.TestCase):
         self.new["timed_steps"] = 49
         with self.assertRaisesRegex(ValueError, "10\\+50"):
             compare(self.old, self.new)
+
+    def test_matching_inconsistent_reports_are_rejected(self):
+        mode = self.new["modes"]["strong"]
+        for field, changed in (
+            ("runs", list(reversed(mode["runs"]))),
+            ("runs", mode["runs"] + [dict(mode["runs"][0], gpus=3)]),
+            ("summary", {}),
+            ("y_slab_owners", {**mode["y_slab_owners"], "2": [0, 0]}),
+        ):
+            with self.subTest(field=field), patch.dict(mode, {field: changed}):
+                with self.assertRaises(ValueError):
+                    compare(self.new, self.new)
+        for value in (0, float("nan"), 50, None):
+            with patch.dict(mode["runs"][0], elapsed_max_s=value):
+                with self.assertRaisesRegex(ValueError, "elapsed"):
+                    compare(self.new, self.new)

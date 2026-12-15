@@ -9,7 +9,6 @@
 #include <AMReX_Print.H>
 #include <AMReX_BLProfiler.H>
 #include <filesystem>
-#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <algorithm>
@@ -23,23 +22,14 @@ namespace fs = std::filesystem;
 namespace mpi = amrex::ParallelDescriptor;
 
 void PublishSeries(std::string const& path) {
-  int failed = 0;
-  if (mpi::IOProcessor()) {
-    auto xml = fs::path(path).replace_extension(".xdmf");
-    auto tmp = xml.string() + ".tmp";
-    std::ofstream out(tmp, std::ios::app);
-    out << "</Grid>\n</Domain></Xdmf>\n";
-    out.close();
-    std::error_code error;
-    if (out && !fs::exists(xml) && !fs::is_symlink(xml))
-      fs::rename(tmp, xml, error);
-    else
-      failed = 1;
-    failed |= bool(error);
-  }
+#ifdef AMREX_USE_HDF5
+  int failed = mpi::IOProcessor() && !ScientificFile::FinishSeries(path);
   mpi::ReduceIntMax(failed);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed,
                                    "Cannot publish XDMF time series: " + path);
+#else
+  amrex::Abort("XDMF output requires AMReX_HDF5=ON: " + path);
+#endif
 }
 
 bool IsScientificOutput(std::string const& path) {

@@ -1,5 +1,7 @@
 # LBM3D 求解器
 
+[安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。启用测试钩子后，构建目标 `lbm3d` 同时生成离线 MPIO 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
+
 固定浸入边界的几何来源已确定为 CPU 前处理的 [AMReX EB2](../LBM3D实施任务.md#p2-ibm-eb2)。前处理写出 V23，`ReadRefinedFluidBoxes` 读取各层流体记录，`ReadEbBlocks` 读取最细层边界、梯度和输运计划。固定边界只接受 V23，旧包须重新前处理。[GPU 反射和载荷](../Tests/IBM/eb_gpu_20261212.md)已接入，含 EB2 面片的 V23 支持 `lbm3d.surfel_density_path`。求解器继续从案例包获取几何，不在 GPU 端二次重建。
 
 求解器构建要求三维 CUDA、MPI、并行 HDF5 和双精度 AMReX；既有 TGV 物理验收基于二阶平衡态构建，三阶平衡态下须重新验证。周期体积力方管已通过[三阶平衡态 T14 解析剖面检查](../Benchmarks/SquareDuct/README.md)。问题无关的数值核心采用 D3Q19、三阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V23 路径用于全周期无 Surfel 场；V23 在稀疏层级的最细层支持固定 EB2 边界的反射输运，可配 y/z 开放远场、镜面对称或周期面，L0 可在开放面设置稀疏缓冲；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。

@@ -1,5 +1,6 @@
 #include "ScientificOutput.H"
 #include "SamplePlane.H"
+#include "StagedTextFile.H"
 
 #include <LBM3D.H>
 #include <Moments.H>
@@ -67,12 +68,12 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
   MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
   int rank = -1;
   BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
-  std::ofstream output;
+  StagedTextFile staged;
+  auto& output = staged.Stream();
   if (rank == 0) {
-    output.open(path);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        output.is_open(), "Cannot open sample plane output: " + path +
-                              "; check the directory and permissions.");
+        staged.Create(path + ".partial"),
+        "Cannot reserve sample plane output: " + path + ".partial");
     output << "i,j,k,rho,ux,uy,uz\n" << std::setprecision(17);
   }
   for (int row_begin = 0; row_begin < n1; row_begin += rows_per_chunk) {
@@ -137,10 +138,10 @@ void WriteSamplePlane(LBM3D const& solver, int axis, int cell_index,
     }
   }
   if (rank == 0) {
-    output.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        output.good(), "Failed to write sample plane output: " + path +
-                           "; check free space and permissions.");
+        staged.Finish(path),
+        "Cannot publish sample plane output: " + path +
+            "; check for existing files, free space and permissions.");
   }
 }
 

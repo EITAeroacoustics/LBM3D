@@ -6,6 +6,7 @@
 #include <AMReX_Print.H>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -58,11 +59,11 @@ void CheckOutputPaths(std::string const& path, Settings const& parameters) {
     Values outputs{values.front()};
     if (field_output && !values.front().ends_with(".csv")) {
       auto file = fs::path(values.front());
-      outputs = {file.replace_extension(".xdmf").string(),
-                 file.replace_extension(".h5").string()};
-    }
-    if (!field_output)
+      auto const xml = file.replace_extension(".xdmf").string();
+      outputs = {xml, xml + ".tmp", file.replace_extension(".h5").string()};
+    } else {
       outputs.push_back(values.front() + ".partial");
+    }
     for (auto const& output : outputs) {
       auto const file = fs::weakly_canonical(fs::absolute(output));
       auto const relative = file.lexically_relative(directory);
@@ -107,10 +108,13 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
       config =
           Parse(path, std::string(contents.data(), contents.size() - 1), stage);
       amrex::ParmParse pp;
-      // Validation does not need the CUDA arena reserved for a full solve.
-      if (m_check && stage == Stage::Solve &&
-          !config.parameters.count("amrex.the_arena_init_size"))
-        pp.add("amrex.the_arena_init_size", 0);
+      // Grow the GPU pool on demand. A normal solve respects an explicit
+      // AMReX reservation. Preflight and the fixed T16 window request zero.
+      constexpr char arena_key[] = "amrex.the_arena_init_size";
+      if (stage == Stage::Solve && !config.parameters.count(arena_key) &&
+          (m_check || (!std::getenv("AMREX_THE_ARENA_INIT_SIZE") &&
+                       !pp.contains(arena_key))))
+        pp.add(arena_key, 0);
       for (auto const& [name, values] : config.parameters)
         pp.addarr(name, values);
     } catch (std::exception const& error) {
@@ -135,6 +139,11 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
            << " input=" << path << " cwd=" << fs::current_path() << '\n'
            << (config.parameters.count("lbm3d.timing") ? "" : ProgramRecord())
            << config.summary;
+    if (stage == Stage::Solve && !config.parameters.count("lbm3d.timing")) {
+      amrex::Long initial_bytes = 0;
+      amrex::ParmParse("amrex").get("the_arena_init_size", initial_bytes);
+      header << "# gpu_arena initial_bytes=" << initial_bytes << '\n';
+    }
     // T16 retains its replay inputs and captures stdout. Keep the timed
     // run directory free of files other than the launcher log.
     if (!m_check && !config.parameters.count("lbm3d.timing")) {

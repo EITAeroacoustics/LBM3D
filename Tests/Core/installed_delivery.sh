@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Linux/Open MPI workstation. Run from a fresh directory with an unpacked bundle.
 set -euo pipefail
-if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short ]]; then
-    echo "Usage: $0 BUNDLE [--short]" >&2
+if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short && $2 != --verification ]]; then
+    echo "Usage: $0 BUNDLE [--short|--verification]" >&2
     exit 2
 fi
 cases=(UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D)
@@ -10,13 +10,13 @@ reuse_steps=(2 3)
 if [[ ${2:-} == --short ]]; then
     reuse_steps=(1 2)
 else
-    cases+=(SquareDuctScaling)
+    cases+=(FixedSTL-external SquareDuctScaling)
 fi
 bundle=$(realpath "${1:?path to installed bundle}")
 mkdir work
 box=(bwrap --die-with-parent --clearenv --setenv HOME /tmp
     --setenv PATH /opt/lbm3d/bin:/usr/bin --setenv OMP_NUM_THREADS 2
-    --setenv CUDA_VISIBLE_DEVICES 0 --setenv LANG C --proc /proc --dev /dev
+    --setenv LANG C --proc /proc --dev /dev
     --tmpfs /tmp --ro-bind /sys /sys --ro-bind /etc /etc
     --ro-bind /usr/lib64 /usr/lib64 --symlink usr/lib64 /lib64
     --symlink usr/lib /lib --symlink usr/bin /bin
@@ -25,24 +25,89 @@ box=(bwrap --die-with-parent --clearenv --setenv HOME /tmp
     --ro-bind /usr/bin/dash /usr/bin/sh --ro-bind /usr/bin/orterun /usr/bin/mpirun
     --ro-bind /usr/bin/orted /usr/bin/orted --ro-bind /usr/share/openmpi /usr/share/openmpi
     --ro-bind "$bundle" /opt/lbm3d)
-for device in nvidia0 nvidiactl nvidia-uvm nvidia-uvm-tools; do
+devices=(nvidia0 nvidiactl nvidia-uvm nvidia-uvm-tools)
+if [[ ${2:-} == --verification ]]; then
+    devices+=(nvidia1 nvidia2 nvidia3)
+    stdlib=$(python3 -S -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')
+    box+=(--setenv OMPI_MCA_plm isolated --setenv PYTHONNOUSERSITE 1
+        --ro-bind "$(realpath "$(command -v python3)")" /usr/bin/python3
+        --ro-bind "$stdlib" "$stdlib")
+else
+    box+=(--setenv CUDA_VISIBLE_DEVICES 0)
+fi
+for device in "${devices[@]}"; do
     box+=(--dev-bind "/dev/$device" "/dev/$device")
 done
 isolated() {
     "${box[@]}" --bind "$path" /work --chdir /work "$@" </dev/null
 }
+if [[ ${2:-} == --verification ]]; then
+    path=$PWD/work
+    tool=/opt/lbm3d/verification/bin/lbm3d_verify.py
+    isolated python3 -S "$tool" standard
+    isolated python3 -S "$tool" scaling --case scaling --grid 128 --repeats 1 \
+        --launch-config /opt/lbm3d/verification/share/lbm3d/benchmarks/SquareDuctScaling/workstation.json
+    test -s work/standard/summary.json
+    test -s work/scaling/summary.json
+    exit 0
+fi
 launch() {
     isolated mpirun --mca plm isolated --bind-to none -np "$@"
+}
+solve_inputs() {
+    local label=$1 input=$2 expected_step=$3 before
+    before=$(ls -A "$path")
+    launch 1 "$solver" --check-config "$input" >"$label-check.log" 2>&1
+    grep -q 'CONFIG_OK solve' "$label-check.log"
+    test "$before" = "$(ls -A "$path")"
+    launch 1 "$solver" --config "$input" >"$label-run.log" 2>&1
+    grep -q "^CASE PACKAGE completed step=$expected_step " "$label-run.log"
+    if [[ $label == SquareDuctScaling ]]; then
+        test "$before" = "$(ls -A "$path")"
+    fi
+}
+check_continuation() {
+    # Keep the unmodified template run as a reference and reuse its case package.
+    sed 's/= centerline\.csv$/= centerline-first.csv/' "$path/run.inputs" >"$path/first.inputs"
+    printf '\ncheckpoint.prefix = state\n' >>"$path/first.inputs"
+    solve_inputs UniformFlow-first first.inputs 100
+    test -s "$path/state_100/Complete"
+    cmp "$path/centerline.csv" "$path/centerline-first.csv"
+    solve_inputs UniformFlow-restart restart.inputs 150
+    grep -q '^LBM_RESTART path=state_100 step=100 ' UniformFlow-restart-run.log
+    test -s "$path/continuation_150/Complete"
+    test -s "$path/centerline-resumed.csv"
+    # The three points must appear in order at each tenth step, including
+    # exactly one set at the checkpoint and the next set at step 110.
+    awk -F, '
+        FNR == 1 {
+            if ($1 != "coarse_step" || $3 != "point" || (NR > 1 && samples != 30)) exit 1
+            next
+        }
+        {
+            step = 10 * (int(samples / 3) + 1)
+            if ($1 != step || $2 != step || $3 != samples % 3 || $8 != step) exit 1
+            ++samples
+        }
+        END { if (samples != 45) exit 1 }
+    ' "$path/centerline-first.csv" "$path/centerline-resumed.csv"
+    rm -rf -- "$path/state_100" "$path/continuation_150"
+    echo 'UniformFlow restart.inputs PASS 100 -> 150'
 }
 for name in "${cases[@]}"; do
     path="$PWD/work/$name"
     prefix=$bundle
     solver=lbm3d
+    template=$name
+    preprocess=preprocess.inputs
     if [[ $name == SquareDuctScaling ]]; then
         prefix=$bundle/verification
         solver=/opt/lbm3d/verification/bin/lbm3d
+    elif [[ $name == FixedSTL-external ]]; then
+        template=FixedSTL
+        preprocess=external.inputs
     fi
-    cp -R "$prefix/share/lbm3d/$name" "$path"
+    cp -R "$prefix/share/lbm3d/$template" "$path"
     if [[ ${2:-} == --short ]]; then
         sed -i -E -e 's/^run\.max_steps = .*/run.max_steps = 2/' \
             -e 's/^(probe\.centerline\.|log\.(metrics|progress)_)interval_steps = .*/\1interval_steps = 1/' \
@@ -51,12 +116,12 @@ for name in "${cases[@]}"; do
     fi
     isolated sh -ec 'for p in python3 cmake c++ nvcc; do if command -v "$p"; then exit 1; fi; done; test ! -e /home/hanbo'
     before=$(ls -A "$path")
-    launch 2 lbm3d_preprocess --check-config preprocess.inputs >"$name-precheck.log" 2>&1
+    launch 2 lbm3d_preprocess --check-config "$preprocess" >"$name-precheck.log" 2>&1
     grep -q 'CONFIG_OK preprocess' "$name-precheck.log"
     test "$before" = "$(ls -A "$path")"
-    launch 2 lbm3d_preprocess --config preprocess.inputs >"$name-pre.log" 2>&1
+    launch 2 lbm3d_preprocess --config "$preprocess" >"$name-pre.log" 2>&1
     grep -q 'CASE PACKAGE written=' "$name-pre.log"
-    package=$(awk '$1=="package.directory"{print $3}' "$path/preprocess.inputs")
+    package=$(awk '$1=="package.directory"{print $3}' "$path/$preprocess")
     test -s "$path/$package/Complete"
     if [[ $name == SquareDuctScaling ]]; then
         if launch 1 lbm3d --check-config run.inputs >production-timing.log 2>&1; then exit 1; fi
@@ -69,16 +134,13 @@ for name in "${cases[@]}"; do
         done
         rm "$path/bad.inputs"
     fi
-    before=$(ls -A "$path")
-    launch 1 "$solver" --check-config run.inputs >"$name-check.log" 2>&1
-    grep -q 'CONFIG_OK solve' "$name-check.log"
-    test "$before" = "$(ls -A "$path")"
-    launch 1 "$solver" --config run.inputs >"$name-run.log" 2>&1
     step=$(awk '$1=="run.max_steps"{print $3}' "$path/run.inputs")
-    grep -q "CASE PACKAGE completed step=$step " "$name-run.log"
+    solve_inputs "$name" run.inputs "$step"
     case $name in
-        TGV3D|RefinedTGV)
+        TGV3D|RefinedTGV|FixedSTL)
             grep -q 'x=periodic/periodic y=periodic/periodic z=periodic/periodic' "$name-run.log" ;;
+        FixedSTL-external)
+            grep -q 'x=velocity_inlet/density_outlet y=far_field/far_field z=far_field/far_field' "$name-run.log" ;;
         SquareDuct|SquareDuctScaling)
             grep -q 'x=no_slip_wall/no_slip_wall y=periodic/periodic z=no_slip_wall/no_slip_wall' "$name-run.log"
             grep -q 'sponge_mode=none' "$name-run.log" ;;
@@ -91,11 +153,14 @@ for name in "${cases[@]}"; do
             grep -q 'x=periodic/periodic y=no_slip_wall/no_slip_wall z=periodic/periodic' "$name-run.log"
             grep -q '^SPALDING ' "$name-run.log" ;;
         WallComparison) test -s "$path/slip.csv" ;;
-        UniformFlow) test -s "$path/centerline.csv" ;;
-        SquareDuct) test -s "$path/sample_plane.h5" ;;
+        UniformFlow)
+            test -s "$path/centerline.csv"
+            if [[ ${2:-} != --short ]]; then check_continuation; fi ;;
+        SquareDuct)
+            test -s "$path/sample_plane.h5"
+            test -s "$path/sample_plane.xdmf" ;;
         SquareDuctScaling)
-            grep -q '^LBM_SINGLE_LEVEL_TIMING steps=50 ' "$name-run.log"
-            test "$before" = "$(ls -A "$path")" ;;
+            grep -q '^LBM_SINGLE_LEVEL_TIMING steps=50 ' "$name-run.log" ;;
         TGV3D) grep -q 'LBM_METRICS' "$name-run.log" ;;
         *)
             test -s "$path/center.h5"
@@ -106,6 +171,9 @@ for name in "${cases[@]}"; do
                 test -s "$path/surface.xdmf"
             fi ;;
     esac
+    if [[ $name == FixedSTL-external ]]; then
+        rm -rf -- "$path/package"
+    fi
     echo "$name PASS step=$step"
 done
 

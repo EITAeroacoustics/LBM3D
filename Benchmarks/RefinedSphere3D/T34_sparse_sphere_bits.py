@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -229,13 +230,23 @@ def main() -> None:
     parser.add_argument("--no-loads", action="store_true")
     parser.add_argument("--steps", nargs="+", type=int, choices=STEPS, default=STEPS)
     parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument(
+        "--mpi-exit-trace",
+        type=Path,
+        metavar="LIB",
+        help="Linux/Open MPI 4 diagnostic PMPI library (requires strace)",
+    )
     parser.add_argument("--timeout", type=float, default=1200.0)
     parser.add_argument("--smagorinsky-cs", type=float)
     args = parser.parse_args()
     if args.smagorinsky_cs is not None and not (0 <= args.smagorinsky_cs < math.inf):
         parser.error("expected finite nonnegative --smagorinsky-cs")
     devices = args.gpu_devices.split(",")
-    if len(devices) != 4 or any(not device for device in devices) or args.timeout <= 0:
+    if (
+        len(devices) != 4
+        or any(not device for device in devices)
+        or not 0 < args.timeout < math.inf
+    ):
         parser.error("Specify four GPU IDs and a positive timeout")
     if tuple(args.steps) != tuple(sorted(set(args.steps))):
         parser.error("--steps must be strictly increasing without duplicates")
@@ -243,6 +254,11 @@ def main() -> None:
         parser.error("--small-sphere cannot be combined with --case-manifest")
 
     contract = args.contract.resolve(strict=True)
+    if args.mpi_exit_trace:
+        sys.path.insert(0, str(HERE.parents[1] / "Tests/Core"))
+        from trace_mpi_exit import inspect_exit, trace_command
+
+        trace_library = args.mpi_exit_trace.resolve(strict=True)
     inputs = args.inputs.resolve(strict=True)
     input_text = inputs.read_text()
     package = input_path(input_text, "package.path", inputs)
@@ -388,9 +404,13 @@ def main() -> None:
         "runs": [],
     }
     result_path = args.output / "result.json"
+    if args.mpi_exit_trace:
+        report["trace_sha256"] = sha256_file(trace_library)
 
     def save() -> None:
-        result_path.write_text(json.dumps(report, indent=2) + "\n")
+        staged = result_path.with_suffix(".tmp")
+        staged.write_text(json.dumps(report, indent=2) + "\n")
+        staged.replace(result_path)
 
     try:
         save()
@@ -400,12 +420,14 @@ def main() -> None:
             for ranks in RANKS:
                 label = f"step{steps}-rank{ranks}"
                 log_path = args.output / f"{label}.log"
-                command = [
+                launcher = [
                     args.mpirun,
                     "-np",
                     str(ranks),
                     "python3",
                     str(RANK_WRAPPER),
+                ]
+                program = [
                     str(contract),
                     str(inputs),
                     f"physics.nu={viscosity_option}",
@@ -414,22 +436,61 @@ def main() -> None:
                     f"test.collect_loads={int(not args.no_loads)}",
                 ]
                 if args.smagorinsky_cs is not None:
-                    command.append(f"test.smagorinsky_cs={args.smagorinsky_cs}")
-                exit_code, log, field = run_stream(
-                    command,
-                    ",".join(devices[:ranks]),
-                    field_bytes,
-                    log_path,
-                    args.timeout,
-                    "LBM_REFINEMENT_FIELD_FIFO",
-                )
+                    program.append(f"test.smagorinsky_cs={args.smagorinsky_cs}")
+                command = launcher + program
+                if args.mpi_exit_trace:
+                    wait_path = args.output / f"{label}.wait.log"
+                    command = trace_command(launcher, trace_library, program, wait_path)
+                # A complete field and PASS marker can precede an MPI failure.
+                # Keep that same attempt's evidence, even on a short read.
+                observation = {
+                    "steps": steps,
+                    "ranks": ranks,
+                    "log": str(log_path),
+                    "command": command,
+                    "cwd": str(Path.cwd()),
+                    "gpu_map": ",".join(devices[:ranks]),
+                    "omp_num_threads": os.getenv("OMP_NUM_THREADS"),
+                    "cuda_visible_devices": os.getenv("CUDA_VISIBLE_DEVICES"),
+                    "expected_bytes": field_bytes,
+                }
+                report["active_run"] = observation
+                save()
+                try:
+                    exit_code, log, field = run_stream(
+                        command,
+                        observation["gpu_map"],
+                        field_bytes,
+                        log_path,
+                        args.timeout,
+                        "LBM_REFINEMENT_FIELD_FIFO",
+                        observation=observation,
+                    )
+                finally:
+                    if log_path.is_file():
+                        observation["log_sha256"] = sha256_file(log_path)
+                    if args.mpi_exit_trace:
+                        observation["exit_trace"] = inspect_exit(
+                            log_path.read_text(errors="replace")
+                            if log_path.is_file()
+                            else "",
+                            wait_path.read_text(errors="replace")
+                            if wait_path.is_file()
+                            else "",
+                            observation.get("launcher_status"),
+                            rank_count=ranks,
+                            surfel=True,
+                        )
+                if args.mpi_exit_trace and observation["exit_trace"]["issues"]:
+                    raise RuntimeError(f"Incomplete MPI shutdown evidence: {log_path}")
                 marker = FIELD.search(log)
                 check = CHECK.search(log)
                 if (
                     exit_code != 0
                     or marker is None
                     or check is None
-                    or "REFINED_SURFEL_PASS" not in log
+                    or log.splitlines().count("REFINED_SURFEL_PASS") != 1
+                    or "exiting improperly" in log
                 ):
                     raise RuntimeError(f"Sparse Surfel contract failed: {log_path}")
                 actual_cells = [int(value) for value in marker.group(2).split(",")]
@@ -497,7 +558,7 @@ def main() -> None:
                         )
                 elif LEDGER.search(log):
                     raise ValueError(f"Unexpected momentum ledger: {log_path}")
-                field_sha256 = hashlib.sha256(field).hexdigest()
+                field_sha256 = observation["field_sha256"]
                 level_sha256 = []
                 offset = 0
                 for width in level_bytes:
@@ -527,15 +588,12 @@ def main() -> None:
                 ):
                     raise ValueError("AA storage did not advance after one coarse step")
                 run_report = {
-                    "steps": steps,
-                    "ranks": ranks,
+                    **report.pop("active_run"),
                     "level_steps": level_steps,
                     "fluid_volume": fluid_volume,
                     "fluid_mass": fluid_mass,
-                    "field_sha256": field_sha256,
                     "level_sha256": level_sha256,
                     "last_load": loads[-1] if loads else None,
-                    "log": str(log_path),
                 }
                 if ledger_available and not args.no_loads:
                     run_report["ledger"] = ledger
@@ -546,6 +604,8 @@ def main() -> None:
         save()
     except Exception as error:
         report["status"] = "failed"
+        if "active_run" in report:
+            report["failed_run"] = report.pop("active_run")
         report["error"] = str(error)
         save()
         raise

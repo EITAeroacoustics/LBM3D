@@ -216,14 +216,18 @@ ReflectedTargetRows::ReflectedTargetRows(
 
   std::vector<std::vector<RowKey>> row_messages(ranks);
   for (RowKey const& key : candidate_rows) {
-    if (detail::FindOwnerOfCell(key.target, boxes, mapping) < 0) {
+    int const target_owner =
+        detail::FindOwnerOfCell(key.target, boxes, mapping);
+    if (target_owner < 0) {
       continue;
     }
     SlotKey slot;
     if (!MakeSlot(key, geometry, old_step_even, slot)) {
       continue;
     }
-    int const owner = detail::FindOwnerOfCell(slot.first, boxes, mapping);
+    int const owner = old_step_even
+                          ? detail::FindOwnerOfCell(slot.first, boxes, mapping)
+                          : target_owner;
     if (owner < 0) {
       auto const fluid = local_fluid_volumes.find(key.target);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -286,48 +290,20 @@ ReflectedTargetRows::ReflectedTargetRows(
   }
 
   std::vector<std::vector<VolumeQuery>> queries(ranks);
+  AMREX_ALWAYS_ASSERT(m_rows.size() <=
+                      std::size_t(std::numeric_limits<int>::max()));
   std::vector<int> expected_replies(m_rows.size());
-  for (std::size_t index = 0; index < m_rows.size(); ++index) {
-    auto& row = m_rows[index];
-    int const target_owner =
-        detail::OwnerOfCell(row.target_cell, boxes, mapping);
-    queries[target_owner].push_back(
-        {static_cast<int>(index), 0, row.target_cell, row.outgoing_direction});
-    expected_replies[index] |= 1;
-    CellIndex predecessor{};
-    if (detail::ShiftCell(row.target_cell, row.outgoing_direction, -1, geometry,
-                          predecessor)) {
-      int const source_owner =
-          detail::FindOwnerOfCell(predecessor, boxes, mapping);
-      if (source_owner >= 0) {
-        row.implicit_predecessor_cell = predecessor;
-        queries[source_owner].push_back(
-            {static_cast<int>(index), 1, predecessor, row.outgoing_direction});
-        expected_replies[index] |= 2;
-      }
-    }
-  }
-  ReceivedRecords<VolumeQuery> const received_queries =
-      ExchangeRecords(queries);
-  std::vector<std::vector<VolumeReply>> replies(ranks);
-  for (int requester = 0; requester < ranks; ++requester) {
-    for (int index = received_queries.offsets[requester];
-         index < received_queries.offsets[requester + 1]; ++index) {
-      VolumeQuery const& query = received_queries.values[index];
-      auto const found = local_fluid_volumes.find(query.cell);
-      double const volume =
-          found == local_fluid_volumes.end() ? cell_volume : found->second;
-      int const explicit_source =
-          query.kind == 1 &&
-          local_source_keys.count({query.cell, query.direction}) != 0;
-      replies[requester].push_back(
-          {query.row_index, query.kind, volume, explicit_source});
-    }
-  }
-  ReceivedRecords<VolumeReply> const received_replies =
-      ExchangeRecords(replies);
   std::vector<int> seen_replies(m_rows.size());
-  for (VolumeReply const& reply : received_replies.values) {
+  auto const lookup_volume = [&](VolumeQuery const& query) {
+    auto const found = local_fluid_volumes.find(query.cell);
+    double const volume =
+        found == local_fluid_volumes.end() ? cell_volume : found->second;
+    int const explicit_source =
+        query.kind == 1 &&
+        local_source_keys.count({query.cell, query.direction}) != 0;
+    return VolumeReply{query.row_index, query.kind, volume, explicit_source};
+  };
+  auto const apply_reply = [&](VolumeReply const& reply) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         reply.row_index >= 0 && std::size_t(reply.row_index) < m_rows.size() &&
             (reply.kind == 0 || reply.kind == 1),
@@ -344,6 +320,52 @@ ReflectedTargetRows::ReflectedTargetRows(
       row.has_implicit_predecessor = true;
       row.implicit_volume = reply.volume;
     }
+  };
+  // Resolve rank-local volume queries immediately. Remote and local rows
+  // share the exact same reply validation and closure audit.
+  auto const request_volume = [&](int owner, VolumeQuery const& query) {
+    expected_replies[query.row_index] |= 1 << query.kind;
+    if (owner == my_rank)
+      apply_reply(lookup_volume(query));
+    else
+      queries[owner].push_back(query);
+  };
+  for (std::size_t index = 0; index < m_rows.size(); ++index) {
+    auto& row = m_rows[index];
+    // MakeSlot already established local ownership of the successor
+    // on odd steps and of its predecessor on even steps.
+    int const target_owner =
+        old_step_even ? detail::OwnerOfCell(row.target_cell, boxes, mapping)
+                      : my_rank;
+    request_volume(target_owner, {static_cast<int>(index), 0, row.target_cell,
+                                  row.outgoing_direction});
+    CellIndex predecessor{};
+    if (detail::ShiftCell(row.target_cell, row.outgoing_direction, -1, geometry,
+                          predecessor)) {
+      int const source_owner =
+          old_step_even ? my_rank
+                        : detail::FindOwnerOfCell(predecessor, boxes, mapping);
+      if (source_owner >= 0) {
+        row.implicit_predecessor_cell = predecessor;
+        request_volume(source_owner, {static_cast<int>(index), 1, predecessor,
+                                      row.outgoing_direction});
+      }
+    }
+  }
+  ReceivedRecords<VolumeQuery> const received_queries =
+      ExchangeRecords(queries);
+  std::vector<std::vector<VolumeReply>> replies(ranks);
+  for (int requester = 0; requester < ranks; ++requester) {
+    for (int index = received_queries.offsets[requester];
+         index < received_queries.offsets[requester + 1]; ++index) {
+      VolumeQuery const& query = received_queries.values[index];
+      replies[requester].push_back(lookup_volume(query));
+    }
+  }
+  ReceivedRecords<VolumeReply> const received_replies =
+      ExchangeRecords(replies);
+  for (VolumeReply const& reply : received_replies.values) {
+    apply_reply(reply);
   }
   std::string mismatch;
   for (std::size_t index = 0; index < m_rows.size(); ++index) {

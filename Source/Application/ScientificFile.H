@@ -1,15 +1,27 @@
 #ifndef LBM3D_SCIENTIFIC_FILE_H_
 #define LBM3D_SCIENTIFIC_FILE_H_
+#include "StagedTextFile.H"
 #include <AMReX_ParallelDescriptor.H>
 #ifdef AMREX_USE_HDF5
 #include <hdf5.h>
 #include <filesystem>
-#include <fstream>
 #include <iomanip>
 #include <string>
 
 namespace lbm3d {
 class ScientificFile {
+  static constexpr char xml_header[] =
+      "<?xml version=\"1.0\"?>\n<Xdmf Version=\"3.0\"><Domain>\n";
+  static constexpr char series_grid[] =
+      "<Grid Name=\"Snapshot\" GridType=\"Collection\" "
+      "CollectionType=\"Temporal\">";
+  static constexpr char frame_end[] = "</Grid>\n";
+  static constexpr char xml_end[] = "</Domain></Xdmf>\n";
+  static bool ResumeSeries(StagedTextFile& text, std::string const& path) {
+    return text.Resume(path, std::string(xml_header) + series_grid, frame_end);
+  }
+  StagedTextFile m_text;
+
 protected:
   std::filesystem::path m_xml, m_data;
   hid_t m_file, m_transfer, m_frame;
@@ -21,7 +33,7 @@ protected:
   std::string const& Prefix(std::string const& name) const {
     return Dynamic(name) ? m_prefix : m_static_prefix;
   }
-  std::ofstream m_grid;
+  std::ostream& m_grid = m_text.Stream();
   void Check(bool ok) const {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ok, "Parallel scientific output failed: " +
                                              m_data.string());
@@ -59,17 +71,14 @@ public:
     Attribute(m_frame, "time", H5T_NATIVE_DOUBLE, time);
     if (amrex::ParallelDescriptor::IOProcessor()) {
       auto tmp = m_xml.string() + ".tmp";
-      if (m_append)
-        Check(std::filesystem::is_regular_file(tmp) &&
-              !std::filesystem::is_symlink(tmp));
-      m_grid.open(tmp, m_append ? std::ios::app : std::ios::trunc);
-      Check(bool(m_grid));
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_append ? ResumeSeries(m_text, tmp)
+                                                : m_text.Create(tmp),
+                                       "Cannot open XDMF staging file: " + tmp);
       m_grid << std::setprecision(17);
       if (!m_append) {
-        m_grid << "<?xml version=\"1.0\"?>\n<Xdmf Version=\"3.0\"><Domain>\n";
+        m_grid << xml_header;
         if (m_series || grid == "Volume")
-          m_grid << "<Grid Name=\"Snapshot\" GridType=\"Collection\" "
-                    "CollectionType=\"Temporal\">";
+          m_grid << series_grid;
       }
       m_grid << "<Grid Name=\"" << grid << "\" ";
       if (grid == "Volume")
@@ -96,18 +105,24 @@ public:
     amrex::ParallelDescriptor::ReduceIntMax(failed);
     Check(!failed);
     if (amrex::ParallelDescriptor::IOProcessor()) {
-      auto tmp = m_xml.string() + ".tmp";
-      m_grid << "</Grid>\n";
+      m_grid << frame_end;
       if (!m_series)
-        m_grid << "</Domain></Xdmf>\n";
-      m_grid.close();
-      std::error_code error;
-      if (m_grid && !m_series)
-        std::filesystem::rename(tmp, m_xml, error);
-      failed = !m_grid || bool(error);
+        m_grid << xml_end;
+      failed = !m_text.Finish(m_series ? std::string{} : m_xml.string());
     }
     amrex::ParallelDescriptor::ReduceIntMax(failed);
-    Check(!failed);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed, "Cannot publish XDMF output: " +
+                                                  m_xml.string());
+  }
+
+  static bool FinishSeries(std::string const& path) {
+    auto const xml =
+        std::filesystem::path(path).replace_extension(".xdmf").string();
+    StagedTextFile text;
+    if (!ResumeSeries(text, xml + ".tmp"))
+      return false;
+    text.Stream() << frame_end << xml_end;
+    return text.Finish(xml);
   }
 };
 } // namespace lbm3d

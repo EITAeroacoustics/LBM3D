@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import hashlib
 import json
 import math
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -16,26 +18,34 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "Benchmarks" / "RefinedSphere3D"))
-from block_archive import archives, blocks  # noqa: E402
+from block_archive import archives, blocks, digest as python_digest  # noqa: E402
 import T56_rectangular_sphere_grid as grid  # noqa: E402
 
 RANKS = (1, 2, 4)
 
 
+def archive_checksum(build: Path):
+    # Never load executable code from an output directory. An archived run
+    # remains readable with the portable reference on an analysis machine.
+    library = build / "liblbm3d_eb_profile.so"
+    if not library.is_file():
+        return python_digest
+    native = ctypes.CDLL(str(library.resolve())).EbDigest
+    native.argtypes = (ctypes.c_char_p, ctypes.c_size_t)
+    native.restype = ctypes.c_uint64
+
+    def checksum(data):
+        return native(data, len(data))
+
+    for sample in (b"", b"abc", bytes(range(256))):
+        if checksum(sample) != python_digest(sample):
+            raise ValueError("Native archive checksum disagrees with FNV-1a")
+    return checksum
+
+
 def run(root: Path, build: Path) -> None:
     root.mkdir(parents=True)
-    subprocess.run(
-        [
-            "mpicxx",
-            "-O2",
-            "-fPIC",
-            "-shared",
-            str(HERE / "eb_rank_profile.cpp"),
-            "-o",
-            str(root / "profile.so"),
-        ],
-        check=True,
-    )
+    shutil.copyfile(build / "liblbm3d_eb_profile.so", root / "profile.so")
     grid.copy_layout(root / "layout", 5)
     grid.write_inputs(root / "inputs", root / "layout", root / "package", 1, 5, 0.01, 8)
     for ranks in RANKS:
@@ -161,7 +171,7 @@ def profile(log: Path, count: int, *, solver: bool = False) -> dict:
     return {"wall_s": float(wall), "ranks": rows}
 
 
-def rank_work(root: Path, mapping: list[dict]) -> list[dict]:
+def rank_work(root: Path, mapping: list[dict], checksum=python_digest) -> list[dict]:
     """Intersect actual mapped half-open boxes with finer coverage and L0 sponge."""
     package = root / "np4/package"
     header = (package / "Header").read_text().splitlines()
@@ -221,15 +231,15 @@ def rank_work(root: Path, mapping: list[dict]) -> list[dict]:
                 )
             if level + 1 == len(levels):
                 for i in row["boxes"]:
-                    with facets[i].open() as stream:
-                        marker, box_id, count = stream.readline().split()
-                        if marker != "LBM3D_EB2_FACETS_V1" or int(box_id) != i:
-                            raise ValueError("Incorrect EB2 facet block")
-                        totals["facets"] += int(count)
+                    data = facets[i].read_bytes(checksum=checksum)
+                    marker, box_id, count = data[: data.index(b"\n")].split()
+                    if marker != b"LBM3D_EB2_FACETS_V1" or int(box_id) != i:
+                        raise ValueError("Incorrect EB2 facet block")
+                    totals["facets"] += int(count)
     return work
 
 
-def solver_report(root: Path) -> dict:
+def solver_report(root: Path, checksum=python_digest) -> dict:
     log = root / "solve.log"
     report = profile(log, 2, solver=True)
     text = log.read_text()
@@ -263,7 +273,7 @@ def solver_report(root: Path) -> dict:
         loads.append(values)
     if len(loads) != 2:
         raise ValueError("Missing D192 load samples")
-    work = rank_work(root, mapping)
+    work = rank_work(root, mapping, checksum)
     if f"sparse_cells={sum(row['sponge_cells'] for row in work)} " not in text:
         raise ValueError("Sponge coverage disagrees with solver")
     return dict(
@@ -275,7 +285,7 @@ def solver_report(root: Path) -> dict:
     )
 
 
-def summarize(root: Path) -> dict:
+def summarize(root: Path, checksum=python_digest) -> dict:
     report = {}
     reference = None
     with (root / "inputs.stl").open("rb") as stl:
@@ -301,9 +311,7 @@ def summarize(root: Path) -> dict:
         for path in archives(package):
             if path.name.startswith("Box_"):
                 digest.update(str(path.relative_to(package)).encode() + b"\0")
-                with path.open("rb") as stream:
-                    while chunk := stream.read(1 << 20):
-                        digest.update(chunk)
+                digest.update(path.read_bytes(checksum=checksum))
         signature = digest.hexdigest()
         if reference is not None and reference != (signature, totals):
             raise ValueError("V23 geometry changed with the writer partition")
@@ -333,7 +341,8 @@ if __name__ == "__main__":
         run(args.root.resolve(), args.build.resolve(strict=True))
     if args.solver and not args.summarize_only:
         solve(args.root.resolve(), args.solver.resolve(strict=True))
-    report = summarize(args.root)
+    checksum = archive_checksum(args.build)
+    report = summarize(args.root, checksum)
     if args.solver:
-        report["gpu_4_to_2"] = solver_report(args.root)
+        report["gpu_4_to_2"] = solver_report(args.root, checksum)
     print(json.dumps(report, indent=2))

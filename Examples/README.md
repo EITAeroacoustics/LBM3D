@@ -85,7 +85,9 @@ mpiexec -n 1 lbm3d --config restart.inputs
 | --- | --- |
 | 提示缺少键、未知键或重复键 | 按报错文件和行号检查拼写。每个键仅写一次，前处理和求解文件分开使用 |
 | 提示案例包目录已存在 | 已有包可直接用于求解。新工况使用新目录，不要提前创建包目录 |
-| 提示输出路径冲突 | 换新文件名或新工作目录。确认目录支持硬链接。检查同名的 `.partial` 是否由未结束的作业占用，或由中断、发布失败的作业留下 |
+| GPU 报显存不足 | 查看 `# gpu_arena` 和 `# storage`，检查同卡的其他进程。普通求解默认按需分配，若预留过大请核对运行环境。用 `log.resource_usage = 1` 记录分阶段用量 |
+| 提示输出路径冲突 | 换新文件名或新工作目录。确认目录支持硬链接。检查同名的 `.partial` 或 `.xdmf.tmp` 是否由未结束的作业占用，或由中断、发布失败的作业留下 |
+| 探针写入、断点登记或发布失败 | 确认剩余空间和写权限，检查日志指出的临时文件是否被移动、截断或另建硬链接。运行期间请保留临时文件原样。续算只采用带 `Complete` 的有效断点，并按 `ProbeSegments` 记载的字节数截取原探针段 |
 | 结果只有表头 | 确认推进步数至少达到一次采样间隔 |
 | 多卡启动失败 | 每个求解进程绑定一块 GPU，所有进程须访问同一案例包。前处理与求解可使用不同进程数 |
 
@@ -105,6 +107,34 @@ mpiexec -n 1 lbm3d --config restart.inputs
 
 旧版 `lbm3d.probe_series_*` 已停用。参照 [run.inputs](UniformFlow/run.inputs) 填入 `probe.groups` 和各组的点表、输出路径、字段与采样间隔。
 
+## 安装后验证
+
+普通计算只需两套程序和配置。验证组件另需系统 Python 3.10 或更新版本的标准库。以下命令在单机四卡 Linux、Open MPI 环境中运行。先按安装说明设置 `LBM_ROOT`，再进入可写的工作目录。直接执行验证脚本，由它启动 MPI。功能检查按 0～3 号设备运行，仅在已分配全部四卡且未设置设备掩码时使用。
+
+```bash
+tool="$LBM_ROOT/verification/bin/lbm3d_verify.py"
+python3 "$tool" check-01
+```
+
+默认依次执行三项。单独复测时可用 `python3 "$tool" check-02 --case sphere`，为每次运行选择尚不存在的结果目录。
+
+| 选项 | 实际检查 |
+| --- | --- |
+| `tgv` | 64³ TGV 短程，初态、10／11 步质量及 1／2／4 卡摘要一致性 |
+| `duct` | 受力方管速度与解析剖面对照、网格收敛与跨卡一致性 |
+| `sphere` | 四层小球，入口、出口、镜面和远场混合边界。1／2／4 卡运行两个粗步，先校验各自的断点索引和层级时钟，再按全局块号逐字节比较各层 AA 数据 |
+
+查看 `summary.json` 的 `status`、程序摘要和分项日志。只有命令正常退出且分项报告全部通过才算成功。失败时先查看相应的 `.log`。小球的临时包、科学场和断点随临时目录清理。方管与 TGV 复用项目标准测试输入和判据。短程检查不替代工况物理验收。
+
 ## 性能验证
 
 T16 为独立的性能验证组件。为保持历史重放输入的校验和，其模板沿用按轴写法。复制安装根目录下的 verification/share/lbm3d/SquareDuctScaling，前处理仍用 bin/lbm3d_preprocess，求解改用 verification/bin/lbm3d。生产版拒绝计时请求。
+
+可用统一入口做单机 T16 检查。示例中的绑定文件适用于具有相同 NUMA 和 GPU 布局的四卡工作站，其他设备请按实际分配准备 MPI 启动文件。
+
+```bash
+python3 "$tool" timing-01 --case scaling --grid 128 --repeats 1 \
+  --launch-config "$LBM_ROOT/verification/share/lbm3d/benchmarks/SquareDuctScaling/workstation.json"
+```
+
+`--grid` 可选 128、256、512。每档覆盖强弱扩展，10 步预热后计时 50 步。默认重复 3 次。128 档效率仅供参考。单次试跑或独占性未确认时，`performance_eligible` 为假。正式对照必须具有全窗口独占记录，才能指定 `--resource-isolation exclusive --isolation-evidence 记录位置`。

@@ -21,58 +21,91 @@ STORAGE = re.compile(
     r"macro_ncomp=0 macro_ngrow=0$",
     re.M,
 )
-METRICS = re.compile(r"^LBM_METRICS (.+)$", re.M)
+RUN_RECORD = re.compile(
+    r"^(?:(?:LBM_(?:RUN|STORAGE|METRICS|PRECISION)|CASE PACKAGE completed)\b.*|"
+    r"AMReX \([^\n)]+\) finalized)$",
+    re.M,
+)
 FIELD_COUNT = 23
 STAT_TOL = 1e-9
 MASS_TOL = 1e-8
 
 
-def parse_metrics(path: Path, expected_step: int) -> dict:
+def parse_metrics(path: Path, expected_step: int, expected_ranks: int) -> dict:
     log = path.read_text(errors="replace")
+    # Keep the markers in emission order to bind all samples to one solve.
+    records = RUN_RECORD.findall(log)
+    if len(records) != 5 + max(1, expected_step):
+        raise ValueError(f"incomplete or repeated AA run: {path}")
+    run, storage, *metrics, precision, completed, finalized = records
     if (
-        len(STORAGE.findall(log)) != 1
-        or len(re.findall(r"^LBM_PRECISION real_bytes=8$", log, re.M)) != 1
-        or not re.search(r"^AMReX \([^)]+\) finalized$", log, re.M)
+        not run.startswith("LBM_RUN ")
+        or not STORAGE.fullmatch(storage)
+        or precision != "LBM_PRECISION real_bytes=8"
+        or not finalized.startswith("AMReX ")
     ):
         raise ValueError(f"incomplete FP64-compute/FP32-storage run: {path}")
-    rows = []
-    for line in METRICS.findall(log):
-        fields = dict(item.split("=", 1) for item in line.split())
-        values = {
-            name: float(fields[name])
-            for name in (
-                "step",
-                "time",
-                "cells",
-                "mean_rho",
-                "mean_kinetic",
-                "nonfinite",
-            )
-        }
-        if "min_rho" in fields:
-            values["min_rho"] = float(fields["min_rho"])
-            values["min_f"] = float(fields["min_f"])
-        if not all(math.isfinite(value) for value in values.values()):
-            raise ValueError(f"nonfinite metric: {path}")
-        rows.append(values)
+    if re.search(
+        r"exiting improperly|exited on signal|MPI_ABORT was invoked|"
+        r"returned a non-zero exit code",
+        log,
+        re.I,
+    ):
+        raise ValueError(f"abnormal MPI termination: {path}")
+    metadata = re.findall(r" (ranks|cells|dt)=(\S*)", run)
+    header = dict(metadata)
+    mpi = re.findall(r"^MPI initialized with (\d+) MPI processes$", log, re.M)
     if (
-        len(rows) != max(1, expected_step)
-        or rows[-1]["step"] != expected_step
-        or any(
-            row["cells"] != 64**3
+        len(metadata) != 3
+        or header.get("ranks") != str(expected_ranks)
+        or (mpi and mpi != [str(expected_ranks)])
+        or header.get("cells") != "64,64,64"
+        or float(header.get("dt", "nan")) != 1
+    ):
+        raise ValueError(
+            f"expected {expected_ranks} ranks, 64^3 cells and dt=1: {path}"
+        )
+    done = re.fullmatch(
+        rf"CASE PACKAGE completed step={expected_step} time=(\S+)", completed
+    )
+    if not done or float(done[1]) != expected_step:
+        raise ValueError(f"invalid AA completion at step {expected_step}: {path}")
+
+    rows = []
+    for step, line in enumerate(metrics, start=1 if expected_step else 0):
+        tokens = line.split()
+        try:
+            fields = dict(item.split("=", 1) for item in tokens[1:])
+            row = {
+                name: float(fields[name])
+                for name in (
+                    "step",
+                    "time",
+                    "cells",
+                    "mean_rho",
+                    "mean_kinetic",
+                    "nonfinite",
+                    "min_rho",
+                    "min_f",
+                )
+            }
+        except (KeyError, ValueError) as error:
+            raise ValueError(f"malformed AA metrics at step {step}: {path}") from error
+        if (
+            tokens[0] != "LBM_METRICS"
+            or len(fields) != len(tokens) - 1
+            or fields["step"] != str(step)
+            or row["time"] != step
+            or row["cells"] != 64**3
+            or not all(math.isfinite(value) for value in row.values())
             or row["nonfinite"] != 0
             or abs(row["mean_rho"] - 1.0) > MASS_TOL
             or row["mean_kinetic"] <= 0
-            for row in rows
-        )
-    ):
-        raise ValueError(f"invalid AA time series: {path}")
-    if (
-        expected_step > 0
-        and any(int(row["step"]) != index for index, row in enumerate(rows, start=1))
-        or any(row.get("min_rho", 0) <= 0 or row.get("min_f", 0) <= 0 for row in rows)
-    ):
-        raise ValueError(f"missing or invalid AA parity metrics: {path}")
+            or row["min_rho"] <= 0
+            or row["min_f"] <= 0
+        ):
+            raise ValueError(f"invalid AA metrics at step {step}: {path}")
+        rows.append(row)
     return {"initial": rows[0], "final": rows[-1], "samples": len(rows)}
 
 
@@ -158,7 +191,7 @@ def main() -> None:
                 FIELD_COUNT,
                 steps,
             )
-            result["metrics"] = parse_metrics(Path(result["log"]), steps)
+            result["metrics"] = parse_metrics(Path(result["log"]), steps, ranks)
             if ranks > 1 and not result["rank0_halo_send_values"]:
                 raise ValueError(f"MPI halo was not exercised: {result['log']}")
             report["runs"][f"{ranks}:{steps}"] = result

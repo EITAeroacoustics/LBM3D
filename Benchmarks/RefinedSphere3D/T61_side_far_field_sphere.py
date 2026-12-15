@@ -30,6 +30,12 @@ def main() -> None:
         help="y mirrors, z far fields and six two-cell L0 sponges",
     )
     parser.add_argument("--solver", type=Path)
+    parser.add_argument(
+        "--mpi-exit-trace",
+        type=Path,
+        metavar="LIB",
+        help="Pass the optional PMPI diagnostic library to T34",
+    )
     args = parser.parse_args()
     if sum((args.side_symmetry, args.sparse_sponge, args.mixed_sponge)) > 1:
         parser.error("choose only one side boundary fixture")
@@ -225,6 +231,11 @@ def main() -> None:
             "--no-loads",
             "--gpu-devices",
             args.gpu_devices,
+            *(
+                ["--mpi-exit-trace", str(args.mpi_exit_trace)]
+                if args.mpi_exit_trace
+                else []
+            ),
         ],
         env=env,
         check=True,

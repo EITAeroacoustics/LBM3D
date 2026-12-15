@@ -97,6 +97,8 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 
 两次 T16 各完成三轮后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py old/result.json new/result.json`。脚本核对 10＋50 步计时窗、物理模型、预处理程序、输入哈希、分块、实际 slab 归属、启动器、MPI 选项和 GPU 映射，从原始计时重新计算中位数。正式对照要求两份报告均明确记录 `laminar`、`resolved`、启动器和 `rank_options`。每种模式下的 1／2／4 卡都要列出每个 rank 的实际主机和设备 UUID。同一组内 UUID 必须唯一，两次运行的 rank 与设备对应关系须一致。只变更公共 MPI 选项时使用 `--compare-mpi`，要求两次使用相同的求解器和前处理程序。
 
+完整保存两次测试的输出目录后，执行 `python3 Benchmarks/SquareDuctScaling/compare_scaling.py --verify-files old/result.json new/result.json`。目录可以整体搬迁。工具会从各自的结果目录回读配置、命令记录和日志，复核输入摘要、三轮顺序、设备映射和实际步时。不能只复制 `result.json`。程序文件摘要与整段资源独占记录仍需另外核实。
+
 旧报告缺少设备或显式模型元数据时，只能按存档字段复查。历史模型试验用 `--compare-model --inspect-only` 回放，结果只供诊断。请结合原始日志确认历史模型设置。编译选项和外部机器负载仍需单独核实。
 
 每种模式和卡数都给出新旧毫秒／步，`saved_percent = 100 × (旧耗时 − 新耗时) / 旧耗时`，负数表示变慢。2／4 卡同时报告相对于各自单卡的效率。单次样本范围重叠标记只提示波动，不能替代统计显著性检验。见 [MPI 专项记录](../../Tests/Core/mpi_profile_20261212.md)。

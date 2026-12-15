@@ -1,0 +1,252 @@
+"""Failure propagation and rank/phase coverage without MPI hardware."""
+
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).resolve().parents[2] / "Tools/verification/lbm3d_verify.py"
+SPEC = importlib.util.spec_from_file_location("lbm3d_verify", SCRIPT)
+verify = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(verify)
+
+
+class VerificationTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.out = self.root / "results"
+        for program in (
+            "bin/lbm3d",
+            "bin/lbm3d_preprocess",
+            "verification/bin/lbm3d",
+            "verification/bin/lbm3d_compare_state",
+        ):
+            path = self.root / program
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+
+    def execute(self, name):
+        args = verify.argparse.Namespace(
+            output=self.out,
+            case=name,
+            grid=128,
+            repeats=1,
+            resource_isolation=None,
+            isolation_evidence=None,
+            launch_config=None,
+        )
+        verify.execute(self.root, args)
+
+    def result(self):
+        return json.loads((self.out / "summary.json").read_text())
+
+    def test_reuse_rejected(self):
+        self.out.mkdir()
+        report = self.out / "summary.json"
+        report.write_text("keep")
+        with self.assertRaises(FileExistsError):
+            self.execute("duct")
+        self.assertEqual(report.read_text(), "keep")
+
+    def test_nonzero_after_success_and_false_success(self):
+        def launch(command, work, log, env):
+            path = work / "duct"
+            path.mkdir()
+            verify.save(path / "result.json", {"status": "passed"})
+            raise subprocess.CalledProcessError(6, command)
+
+        with (
+            patch.object(verify, "run", launch),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.execute("duct")
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertEqual(self.result()["cases"]["duct"]["status"], "failed")
+
+        def report_failure(command, work, log, env):
+            path = work / "tgv"
+            path.mkdir()
+            verify.save(path / "result.json", {"status": "failed"})
+
+        self.out = self.root / "other"
+        with patch.object(verify, "run", report_failure), self.assertRaises(ValueError):
+            self.execute("tgv")
+        self.assertEqual(self.result()["status"], "failed")
+
+    def replay(self, case, result):
+        def launch(command, work, log, env):
+            if case == "scaling":
+                self.assertIn(self.root / "verification/bin/lbm3d", command)
+            path = work / case
+            path.mkdir()
+            verify.save(path / "result.json", result)
+
+        with patch.object(verify, "run", launch):
+            self.execute(case)
+
+    def reject(self, case, result):
+        with self.assertRaises(ValueError):
+            self.replay(case, result)
+        report = self.result()
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["cases"][case]["status"], "failed")
+        self.out = self.out.with_name(self.out.name + "-next")
+
+    def test_truncated_status_and_wrong_programs(self):
+        for result in (None, [], {"status": "passed"}):
+            self.reject("tgv", result)
+        checksum = verify.sha256(self.root / "bin/lbm3d")
+        result = {
+            "status": "passed",
+            "binary_sha256": checksum,
+            "preprocess_sha256": checksum,
+            "runs": {
+                f"{r}:{s}": {"metrics": {"samples": s}}
+                for r in (1, 2, 4)
+                for s in (10, 11)
+            },
+            "comparisons": {
+                f"{r}:{s}": {"position_hashes_match": True}
+                for r in (2, 4)
+                for s in (10, 11)
+            },
+        }
+        self.reject("tgv", result)
+        result["runs"]["1:0"] = {"metrics": {}}
+        self.reject("tgv", result)
+        result["runs"]["1:0"]["metrics"]["samples"] = 1
+        self.reject("tgv", dict(result, comparisons={}))
+        self.reject("tgv", dict(result, binary_sha256="other"))
+        self.reject("tgv", dict(result, preprocess_sha256="other"))
+        self.replay("tgv", result)
+        self.assertEqual(self.result()["status"], "passed")
+
+    def test_duct_requires_grid_and_rank_coverage(self):
+        checksum = verify.sha256(self.root / "bin/lbm3d")
+        result = {
+            "status": "passed",
+            "binary_sha256": checksum,
+            "preprocess_sha256": checksum,
+            "runs": {f"n{n}_r1": {"metrics": {"nx": n}} for n in (16, 32, 64)},
+            "convergence": {
+                key: {"orders": [2, 2]}
+                for key in ("relative_l2", "steady_relative_l2", "speed_relative_l2")
+            },
+        }
+        self.reject("duct", result)
+        result["runs"].update(
+            n32_r2={"metrics": {"nx": 32}}, n32_r4={"metrics": {"nx": 32}}
+        )
+        self.reject("duct", dict(result, convergence=[]))
+        self.replay("duct", result)
+        self.assertEqual(self.result()["status"], "passed")
+
+    def test_timing_keeps_eligibility_separate(self):
+        result = {
+            "status": "passed",
+            "solver_sha256": verify.sha256(self.root / "verification/bin/lbm3d"),
+            "preprocess_sha256": verify.sha256(self.root / "bin/lbm3d_preprocess"),
+            "performance_eligible": False,
+            "resource_isolation": "unconfirmed",
+            "isolation_evidence": "",
+            "repeats": 1,
+            "warmup_steps": 10,
+            "timed_steps": 50,
+            "modes": {
+                mode: {
+                    "grid_size": 128,
+                    "runs": [
+                        {"gpus": r, "repeat": 1, "sec_per_step": 0.001}
+                        for r in (1, 2, 4)
+                    ],
+                }
+                for mode in ("strong", "weak")
+            },
+        }
+        for field, value in (
+            ("performance_eligible", "false"),
+            ("performance_eligible", True),
+            ("solver_sha256", "other"),
+            ("repeats", 3),
+            ("warmup_steps", 0),
+            ("timed_steps", 25),
+            ("modes", {"strong": result["modes"]["strong"]}),
+        ):
+            self.reject("scaling", {**result, field: value})
+        runs = result["modes"]["weak"]["runs"]
+        runs.append(runs[0])
+        self.reject("scaling", result)
+        runs.pop()
+        runs[0]["sec_per_step"] = 0
+        self.reject("scaling", result)
+        runs[0]["sec_per_step"] = 0.001
+        self.replay("scaling", result)
+        self.assertEqual(self.result()["status"], "passed")
+        self.assertFalse(self.result()["cases"]["scaling"]["performance_eligible"])
+
+    @staticmethod
+    def snapshot(path, step, ranks, bad_clock=False):
+        content = (
+            f"LBM3D_RESTART_HDF5_2 {step} 4 mpio\n"
+            + "".join(f"{ranks * 10 + level}\n" for level in range(4))
+            + "".join(
+                f"{level} {(step << level) + int(bad_clock and level == 3)}\n"
+                for level in range(4)
+            )
+            + "D3Q19 metadata\n"
+        ).encode()
+        (path / "Header").write_bytes(content)
+        (path / "Complete").write_text(
+            f"LBM3D_RESTART_HDF5_2 {verify.header_checksum(content)}\n"
+        )
+
+    def test_all_levels_and_phases(self):
+        template = self.root / "share/lbm3d/RefinedSphere3D"
+        template.mkdir(parents=True)
+        (template / "run.inputs").write_text("package.directory = package\n")
+        pairs = []
+
+        def launch(command, work, log, env):
+            if command[0] != "mpirun":
+                pairs.append(command[2].relative_to(work).as_posix())
+                level = int(command[2].parent.name[-1])
+                ranks = int(command[2].relative_to(work).parts[0][1:])
+                self.assertEqual(
+                    command[3:], [str(10 + level), str(ranks * 10 + level)]
+                )
+            elif command[-2:] == ["--config", "run.inputs"]:
+                for step in (1, 2):
+                    path = work / f"state_{step}"
+                    path.mkdir()
+                    self.snapshot(path, step, int(work.name[1:]))
+
+        with patch.object(verify, "run", launch):
+            self.execute("sphere")
+        expected = {
+            f"r{ranks}/state_{step}/AA_{level}/State.h5"
+            for ranks in (2, 4)
+            for step in (1, 2)
+            for level in range(4)
+        }
+        self.assertCountEqual(pairs, expected)
+        self.assertFalse(list(self.out.rglob("state_*")))
+
+    def test_wrong_checkpoint_phase_rejected(self):
+        self.snapshot(self.root, 2, 1)
+        with self.assertRaises(ValueError):
+            verify.check_snapshot(self.root, 1)
+        self.snapshot(self.root, 1, 1, bad_clock=True)
+        with self.assertRaises(ValueError):
+            verify.check_snapshot(self.root, 1)
+
+    def test_stale_marker_rejected(self):
+        self.snapshot(self.root, 1, 1)
+        with (self.root / "Header").open("ab") as stream:
+            stream.write(b"extra metadata\n")
+        with self.assertRaises(ValueError):
+            verify.check_snapshot(self.root, 1)

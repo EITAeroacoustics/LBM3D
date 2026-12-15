@@ -243,6 +243,8 @@ T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory
 
 以下三项同时填写或全部省略。轴名为小写 x、y 或 z，格索引从 0 到该轴格数减 1。输出文件名以 `.csv` 结尾，位于案例包之外的已有目录，须使用新文件名。表头为 `i,j,k,rho,ux,uy,uz`。方管模板在 y 轴第一个格心输出 x-z 截面。
 
+截面 CSV 先独占创建同目录的 `.csv.partial` 文件。写完后通过硬链接发布，需要文件系统支持硬链接。若正式文件名已被其他作业占用，发布失败并保留临时文件。
+
 ```ini
 plane.output_file = sample_plane.csv
 plane.axis = y
@@ -266,7 +268,7 @@ volume.output_file = volume.xdmf
 
 单层可用上一节的 `cell_index` 配合 `.xdmf`。分层用物理坐标 `position`，取包含该位置的最细网格格心，不能同时指定索引。截面仍按各层实际格宽输出。表面要求含 EB2 面片的分层包。
 
-扩展名 `.h5` 和 `.xdmf` 都生成一对同名文件。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。将文件成对移动，在 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度选 Point Data。科学输出与下节的续算配置相互独立。
+扩展名 `.h5` 和 `.xdmf` 都生成一对同名文件。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。写完后通过同目录硬链接发布 `.xdmf`，遇到同名文件会停止。若写入中断，单独留下的 `.h5` 或 `.xdmf.tmp` 都不能视为完整结果。请先确认写入作业已经结束，重新运行时另选文件名。将文件成对移动，在 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度选 Point Data。科学输出与下节的续算配置相互独立。
 
 打开 `volume.xdmf` 选择 XDMF 3 读取器并 Apply，在 Threshold 中选择单元字段 `fluid_valid`，上下限都填 1，Apply 后再按 `rho` 或 `velocity` 着色。原始块包含被更细层覆盖的格子和全固体格，其密度及速度为 NaN。截面已经剔除这些格子。切格保留整格形状，真实壁面由 `surface.xdmf` 提供。积分权重使用 `fluid_fraction` 乘格体积。
 
@@ -332,6 +334,8 @@ checkpoint.interval = 100
 ### 资源统计　前处理和求解均可选
 
 普通求解预检和正式运行的 `# storage` 行给出分区后最大的单进程 AA 存储字节数、对应进程，以及初始化时单层四分量宏观场的最大主机暂存量。续算跳过初始宏观场，故该项为 0。两项可能对应不同进程。即使没有设置 `run.population_budget_mib`，也会显示估算。该上限仍只约束 AA 及 ghost。
+
+使用 `--config` 求解时，GPU 默认内存池按需增长，通常无需设置初始预留量。运行记录中的 `# gpu_arena initial_bytes=0` 表示负责写日志的进程未请求初始预留，程序仍会使用显存。各进程实际保留量可查看 `LBM_RESOURCE` 中的 `arena_reserved_bytes`。若部署环境已通过 AMReX 设置了预留量，正常求解会沿用该设置。管理员可通过 `AMREX_THE_ARENA_INIT_SIZE` 指定字节数，AMReX 参数表中的 `amrex.the_arena_init_size` 优先。预检和 T16 统一请求 0。预留量与 AA 字节上限是两项独立设置，均不限制整卡用量。
 
 需要排查内存或慢阶段时，在对应的输入文件添加一行。
 

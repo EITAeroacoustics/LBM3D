@@ -23,6 +23,8 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 
 开发者可查阅[参数映射](Examples/InputMapping.md)。下文基准脚本和专用案例仍使用 AMReX 原生输入。
 
+[安装后验证](Examples/README.md#安装后验证)使用系统 Python 3 标准库和预编译组件，覆盖 TGV、方管、小球和 T16。生产计算仍只需配置和数据文件。
+
 ## 已有验证记录与适用范围
 
 下表记录各次测试的构建与适用范围。二阶平衡态的 TGV 结果不能直接用于三阶构建。层间算子、案例包或模型变更后须核对相应判据。历史性能数据仅适用于当时的测试条件。

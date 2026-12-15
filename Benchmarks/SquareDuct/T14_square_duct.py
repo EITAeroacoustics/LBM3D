@@ -155,6 +155,40 @@ def profile_metrics(
     }
 
 
+def check_run_log(
+    path: Path, content: str, n: int, ranks: int, steps: int, physical_time: float
+) -> tuple[int, float]:
+    # The plane exports have no time or rank metadata. Bind them to the
+    # completed solve, not just to the arguments used to generate its input.
+    runs = re.findall(r"^LBM_RUN .+$", content, re.M)
+    completed = re.findall(r"^CASE PACKAGE completed .+$", content, re.M)
+    finalized = re.findall(r"^AMReX \([^)]+\) finalized$", content, re.M)
+    if len(runs) != 1 or len(completed) != 1 or len(finalized) != 1:
+        raise RuntimeError(f"incomplete or repeated duct run: {path}")
+    if (
+        not content.index(runs[0])
+        < content.index(completed[0])
+        < content.index(finalized[0])
+    ):
+        raise RuntimeError(f"out-of-order duct run: {path}")
+    if re.search(rf"\branks={ranks} boxes=\d+ cells={n},8,{n}(?: |$)", runs[0]) is None:
+        raise RuntimeError(f"expected {ranks} ranks and {n}x8x{n} cells: {path}")
+    match = re.fullmatch(r"CASE PACKAGE completed step=(\d+) time=(\S+)", completed[0])
+    if match is None:
+        raise RuntimeError(f"invalid duct completion: {path}")
+    try:
+        actual_step, actual_time = int(match[1]), float(match[2])
+    except ValueError as error:
+        raise RuntimeError(f"invalid duct clock: {path}") from error
+    if actual_step != steps or not math.isclose(
+        actual_time, physical_time, rel_tol=0, abs_tol=1e-10
+    ):
+        raise RuntimeError(
+            f"expected step={steps} time={physical_time}, got {completed[0]}: {path}"
+        )
+    return actual_step, actual_time
+
+
 def run(
     binary: Path,
     preprocess: Path,
@@ -222,19 +256,19 @@ def run(
         raise RuntimeError(f"incomplete duct run: {directory / 'run.log'}")
     if ranks > 1 and int(halo.group(1)) == 0:
         raise RuntimeError(f"MPI halo was not exercised: {directory / 'run.log'}")
-    metrics = profile_metrics(directory / "sample_plane.csv", n, steps, physical_time)
+    actual_step, actual_time = check_run_log(
+        directory / "run.log", completed.stdout, n, ranks, steps, physical_time
+    )
+    metrics = profile_metrics(
+        directory / "sample_plane.csv", n, actual_step, actual_time
+    )
     (directory / "sample_plane.csv").unlink()
     (directory / "last_plane.csv").unlink()
     package_temp.cleanup()
     if not all(math.isfinite(value) for value in metrics.values()):
         raise RuntimeError(f"nonfinite duct metric: {directory / 'run.log'}")
     if (
-        metrics["nx"] != n
-        or metrics["ny"] != 8
-        or metrics["nz"] != n
-        or metrics["step"] != steps
-        or abs(metrics["time"] - physical_time) > 1e-10
-        or abs(metrics["mean_rho"] - 1) > 1e-6
+        abs(metrics["mean_rho"] - 1) > 1e-6
         or metrics["transverse_rms"] > 1e-5
         or metrics["relative_l2"] > 0.02
         or metrics["steady_relative_l2"] > 0.02

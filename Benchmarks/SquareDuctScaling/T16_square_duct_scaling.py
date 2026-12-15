@@ -21,8 +21,9 @@ RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
 RANKS = (1, 2, 4)
 RUN_ORDER = ((1, 2, 4), (4, 2, 1), (1, 2, 4))
 TIMING = re.compile(
-    r"LBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=([0-9.eE+-]+) "
-    r"sec_per_step=([0-9.eE+-]+)"
+    r"^LBM_SINGLE_LEVEL_TIMING steps=50 elapsed_max_s=([0-9.eE+-]+) "
+    r"sec_per_step=([0-9.eE+-]+)$",
+    re.M,
 )
 BOX = re.compile(
     r"^\(\((-?\d+),(-?\d+),(-?\d+)\) "
@@ -84,17 +85,20 @@ class Launch:
     rank_options: dict[str, str] = field(default_factory=dict)
     gpu_maps: dict[str, str] = field(default_factory=dict)
 
-    def command(self, ranks: int, *, solver: bool) -> tuple[list[str], dict[str, str]]:
-        env = os.environ.copy()
-        env.pop("LBM_FIELD_FIFO", None)
-        env.pop("LBM_GPU_MAP", None)
-        command = [
+    def prefix(self, ranks: int) -> list[str]:
+        return [
             self.mpirun,
             *shlex.split(self.mpi_options),
             *shlex.split(self.rank_options.get(str(ranks), "")),
             "-n",
             str(ranks),
         ]
+
+    def command(self, ranks: int, *, solver: bool) -> tuple[list[str], dict[str, str]]:
+        env = os.environ.copy()
+        env.pop("LBM_FIELD_FIFO", None)
+        env.pop("LBM_GPU_MAP", None)
+        command = self.prefix(ranks)
         if not solver:
             env["OMP_NUM_THREADS"] = "1"
         elif self.gpu_maps:
@@ -266,37 +270,46 @@ def run_command(command: list[str], log: Path, env: dict[str, str], work: Path) 
     return content
 
 
+def valid_step_time(elapsed: float, seconds: float) -> bool:
+    return (
+        type(seconds) in (int, float)
+        and type(elapsed) in (int, float)
+        and math.isfinite(seconds)
+        and seconds > 0
+        and math.isfinite(elapsed)
+        and math.isclose(elapsed, 50 * seconds, rel_tol=1.0e-8)
+    )
+
+
 def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
     # Check the effective configuration, including defaults printed by --config.
     if (
-        re.findall(r"^turbulence\.model = (\S+)", content, re.M) != ["laminar"]
-        or re.findall(r"^wall\.model = (\S+)", content, re.M) != ["resolved"]
+        re.findall(r"^turbulence\.model = (.*)$", content, re.M) != ["laminar"]
+        or re.findall(r"^wall\.model = (.*)$", content, re.M) != ["resolved"]
         or "TURBULENCE model=" in content
     ):
         raise RuntimeError(f"T16 requires laminar flow without wall functions: {log}")
     match = TIMING.search(content)
-    start = content.find("LBM_TIMING_START step=10\n")
+    mapping = re.search(r"^CASE PACKAGE mapping=automatic$", content, re.M)
+    start = re.search(r"^LBM_TIMING_START step=10$", content, re.M)
+    done = re.search(r"^CASE PACKAGE completed step=60(?=\s|$)", content, re.M)
+    final = re.search(r"^AMReX \([^)]+\) finalized$", content, re.M)
     if (
-        match is None
+        not all((mapping, start, match, done, final))
+        or content.count("CASE PACKAGE mapping=") != 1
+        or content.count("LBM_TIMING_START ") != 1
         or content.count("LBM_SINGLE_LEVEL_TIMING ") != 1
-        or start < 0
-        or content.count("LBM_TIMING_START step=10\n") != 1
-        or start >= match.start()
-        or content[start + len("LBM_TIMING_START step=10\n") : match.start()].strip()
-        or "CASE PACKAGE mapping=automatic" not in content
-        or "CASE PACKAGE completed step=60" not in content
-        or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
+        or content.count("CASE PACKAGE completed step=") != 1
+        or re.findall(r"^run\.max_steps = (.*)$", content, re.M) not in ([], ["60"])
+        or not mapping.start() < start.start() < match.start()
+        or not match.start() < done.start() < final.start()
+        or content[start.end() : match.start()].strip()
     ):
         raise RuntimeError(f"incomplete pure-step timing or remapped case: {log}")
     if any(path != log for path in log.parent.iterdir()):
         raise RuntimeError(f"unexpected solver output in {log.parent}")
     elapsed, seconds = map(float, match.groups())
-    if not (
-        math.isfinite(seconds)
-        and seconds > 0
-        and math.isfinite(elapsed)
-        and math.isclose(elapsed, 50 * seconds, rel_tol=1.0e-8)
-    ):
+    if not valid_step_time(elapsed, seconds):
         raise RuntimeError(f"invalid step time: {log}")
     return elapsed, seconds
 
@@ -323,6 +336,21 @@ def grid_options(args: argparse.Namespace, mode: str) -> tuple[int, int, int]:
     if mode == "strong" and (args.grid * factor) % (block * max(RANKS)):
         raise ValueError("strong y slabs must contain a whole number of blocks")
     return factor, block, cross
+
+
+def timing_summary(runs: list[dict], mode: str) -> dict:
+    single = statistics.median(row["sec_per_step"] for row in runs if row["gpus"] == 1)
+    summary = {}
+    for ranks in RANKS:
+        times = [row["sec_per_step"] for row in runs if row["gpus"] == ranks]
+        median = statistics.median(times)
+        summary[str(ranks)] = {
+            "median_sec_per_step": median,
+            "efficiency": single / (ranks * median)
+            if mode == "strong"
+            else single / median,
+        }
+    return summary
 
 
 def run_mode(
@@ -354,7 +382,7 @@ def run_mode(
         ]
         log = mode_dir / f"preprocess-{ranks}ranks.log"
         content = run_command(command, log, env, work)
-        if "CASE PACKAGE written=package" not in content:
+        if "CASE PACKAGE written=package" not in content.splitlines():
             raise RuntimeError(f"incomplete distributed preprocessing: {log}")
         packages[ranks] = package
         inputs[str(ranks)] = {
@@ -412,17 +440,6 @@ def run_mode(
                 flush=True,
             )
 
-    single = statistics.median(row["sec_per_step"] for row in runs if row["gpus"] == 1)
-    summary = {}
-    for ranks in RANKS:
-        times = [row["sec_per_step"] for row in runs if row["gpus"] == ranks]
-        median = statistics.median(times)
-        summary[str(ranks)] = {
-            "median_sec_per_step": median,
-            "efficiency": single / (ranks * median)
-            if mode == "strong"
-            else single / median,
-        }
     return {
         "grid_size": grid,
         "strong_y_factor": strong_y_factor if mode == "strong" else None,
@@ -436,7 +453,7 @@ def run_mode(
         "device_placement": placements,
         "reflecting_work": workloads,
         "runs": runs,
-        "summary": summary,
+        "summary": timing_summary(runs, mode),
     }
 
 

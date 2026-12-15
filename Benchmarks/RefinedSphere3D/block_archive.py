@@ -41,7 +41,7 @@ class HdfBlock:
         ):
             raise ValueError(f"Invalid block index in {file}")
 
-    def read_bytes(self):
+    def read_bytes(self, *, checksum=digest):
         import h5py
 
         with h5py.File(self.file) as archive:
@@ -52,7 +52,7 @@ class HdfBlock:
             data = values[
                 self.offset // width : (self.offset + self.length) // width
             ].tobytes()
-        if digest(data) != self.digest:
+        if checksum(data) != self.digest:
             raise ValueError(f"Checksum mismatch in {self.file}")
         return data
 

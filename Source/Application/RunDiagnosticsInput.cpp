@@ -210,6 +210,8 @@ DiagnosticsConfig::DiagnosticsConfig(amrex::Geometry const& output_geometry) {
       }
       output_paths.push_back(plane.path);
       std::filesystem::path file(plane.path);
+      if (file.extension() == ".csv")
+        output_paths.push_back(plane.path + ".partial");
       if (file.extension() == ".pvtu") {
         output_paths.push_back(plane.path + ".tmp");
         for (int rank = 0; rank < amrex::ParallelDescriptor::NProcs(); ++rank)
