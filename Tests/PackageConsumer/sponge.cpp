@@ -4,19 +4,15 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
-// Exercise the original public header and name with the installed library.
-#include <Driver.H>
 #include <D3Q19.H>
 #include <Distribution.H>
 #include <GridLayout.H>
 #include <InitialStateWriter.H>
+#include <SingleLevelDriver.H>
 
 #include <cstddef>
 #include <memory>
-#include <type_traits>
 #include <utility>
-
-static_assert(std::is_same_v<lbm3d::Driver, lbm3d::SingleLevelDriver>);
 
 namespace {
 
@@ -88,10 +84,11 @@ int main(int argc, char* argv[]) {
       }
     }
 
-    lbm3d::Driver plain(parameters, UniformCase(), geometry,
-                        lbm3d::GridLayout{boxes, mapping});
-    lbm3d::Driver absorbed(parameters, std::move(sponge_case), geometry,
-                           lbm3d::GridLayout{boxes, mapping});
+    lbm3d::SingleLevelDriver plain(parameters, UniformCase(), geometry,
+                                   lbm3d::GridLayout{boxes, mapping});
+    lbm3d::SingleLevelDriver absorbed(parameters, std::move(sponge_case),
+                                      geometry,
+                                      lbm3d::GridLayout{boxes, mapping});
     plain.Run();
     absorbed.Run();
 
@@ -135,10 +132,11 @@ int main(int argc, char* argv[]) {
     zero_case.sponge_reference =
         lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
     parameters.max_step = 2;
-    lbm3d::Driver plain_two_steps(parameters, UniformCase(), geometry,
-                                  lbm3d::GridLayout{boxes, mapping});
-    lbm3d::Driver zero_two_steps(parameters, std::move(zero_case), geometry,
-                                 lbm3d::GridLayout{boxes, mapping});
+    lbm3d::SingleLevelDriver plain_two_steps(
+        parameters, UniformCase(), geometry, lbm3d::GridLayout{boxes, mapping});
+    lbm3d::SingleLevelDriver zero_two_steps(parameters, std::move(zero_case),
+                                            geometry,
+                                            lbm3d::GridLayout{boxes, mapping});
     plain_two_steps.Run();
     zero_two_steps.Run();
     auto const& plain_two_state = plain_two_steps.Solver().DistributionState();

@@ -119,7 +119,7 @@ def check(work, writer, solver, name, native, kind, pre_file="preprocess.inputs"
             launch(writer, 2, "--check-config", bad.name, error=message)
     if kind == "sphere_static":
         for text, message in [
-            (pre + "\nboundary.y = symmetry\n", "do not mix"),
+            (pre + "\nboundary.y = symmetry\n", "axis boundary removed"),
             (pre.replace("boundary.y_max.type = symmetry", ""), "missing required key"),
             (pre.replace("velocity_inlet", "density_outlet"), "unsupported boundary"),
             (pre.replace("far_field", "periodic"), "open or mirror"),

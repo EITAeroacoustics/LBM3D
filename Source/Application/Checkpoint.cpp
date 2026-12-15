@@ -184,28 +184,20 @@ std::string Header(std::string const& metadata, int step, int levels,
                    StateDriver driver,
                    std::vector<std::uint64_t> const& identities) {
   std::ostringstream text;
-  if (driver != StateDriver::Hdf5V1) {
-    text << "LBM3D_RESTART_HDF5_2 " << step << " " << levels << " "
-         << CheckpointDriverName(driver) << "\n";
-    for (auto digest : identities)
-      text << digest << "\n";
-  } else
-    text << "LBM3D_RESTART_HDF5_1 " << step << " " << levels << "\n";
+
+  text << "LBM3D_RESTART_HDF5_2 " << step << " " << levels << " "
+       << CheckpointDriverName(driver) << "\n";
+  for (auto digest : identities)
+    text << digest << "\n";
+
   for (int i = 0; i < levels; ++i)
     text << i << " " << (std::int64_t(step) << i) << "\n";
   text << metadata;
   return text.str();
 }
-std::uint64_t IndexIdentity(std::string const& directory, int levels) {
-  std::vector<std::string> names;
-  for (int i = 0; i < levels; ++i)
-    names.push_back(LevelPath("", i).substr(1) + "/Index");
-  return FileIdentity(directory, std::move(names));
-}
-std::string Marker(std::string const& header, std::uint64_t index_digest) {
+std::string Marker(std::string const& header) {
   return header.substr(0, header.find(' ') + 1) +
-         std::to_string(
-             case_io::Digest(header.data(), header.size(), index_digest)) +
+         std::to_string(case_io::Digest(header.data(), header.size(), 0)) +
          "\n";
 }
 
@@ -337,27 +329,23 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   std::istringstream input(header);
   std::string magic;
   input >> magic >> m_step;
-  bool indexed = magic == "LBM3D_RESTART_HDF5_2";
   if (magic == "LBM3D_RESTART_2")
     throw std::runtime_error(
         "MPI-IO checkpoint retired. Use the pre-HF24 solver with the original "
         "case package to resave as HDF5.");
-  if (!indexed && magic != "LBM3D_RESTART_HDF5_1")
-    throw std::runtime_error(
-        "Incompatible or incomplete checkpoint: unknown HDF5 version.");
-  if (indexed) {
-    int stored_levels = 0;
-    std::string stored_driver;
-    input >> stored_levels >> stored_driver;
-    if (!input || stored_levels != levels)
-      throw std::runtime_error("Invalid HDF5 level count");
-    m_reader = ParseCheckpointDriver(stored_driver);
-    case_io::ValidateDriver(m_reader);
-    m_identities.resize(levels);
-    for (auto& digest : m_identities)
-      input >> digest;
-  }
-  auto index_digest = indexed ? 0 : IndexIdentity(m_restart, levels);
+  if (magic != "LBM3D_RESTART_HDF5_2")
+    throw std::runtime_error("HDF5 V2 checkpoint required. For HDF5 V1, use "
+                             "the original solver to resume or resave as V2.");
+  int stored_levels = 0;
+  std::string stored_driver;
+  input >> stored_levels >> stored_driver;
+  if (!input || stored_levels != levels)
+    throw std::runtime_error("Invalid HDF5 level count");
+  m_reader = ParseCheckpointDriver(stored_driver);
+  case_io::ValidateDriver(m_reader);
+  m_identities.resize(levels);
+  for (auto& digest : m_identities)
+    input >> digest;
   if (levels > 1 && header.find(std::string(" ") + LBM3D::Model::refinement +
                                 " ") == std::string::npos)
     throw std::runtime_error(
@@ -370,7 +358,7 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       input && m_step >= 0 &&
           m_step <= (std::numeric_limits<int>::max() >> (levels - 1)) &&
-          marker == Marker(header, index_digest) &&
+          marker == Marker(header) &&
           header == Header(m_metadata, m_step, levels, m_reader, m_identities),
       "Incompatible or incomplete checkpoint: verify precision, nu, "
       "turbulence, grid, "
@@ -502,8 +490,7 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
       return out.good() && !error;
     };
     failed = (!probes.empty() && !publish("ProbeSegments", probes)) ||
-             !publish("Header", header) ||
-             !publish("Complete", Marker(header, 0));
+             !publish("Header", header) || !publish("Complete", Marker(header));
   }
   mpi::ReduceIntMax(failed);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed,

@@ -13,6 +13,14 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_archive_change_selects_checkpoint_and_field_checks(self):
+        for unit in ("BlockArchive", "Hdf5Archive"):
+            with self.subTest(unit=unit):
+                plan = regression.plan([f"Source/CaseIO/{unit}.cpp"])
+                checks = {"75", "fault", "78write", "78", "79", "80", "82"}
+                self.assertLessEqual(checks, plan["jobs"].keys())
+                self.assertLessEqual({"T77", "pv"}, plan["additional"].keys())
+
     def test_case_registry_and_local_case_readers(self):
         shared = regression.plan(["Source/Preprocess/CaseRegistry.cpp"])
         self.assertFalse(shared["unmapped"])

@@ -51,7 +51,7 @@
 
 ### 单层接口迁移
 
-新代码使用 `#include <SingleLevelDriver.H>` 和 `lbm3d::SingleLevelDriver`，仍链接 `LBM3D::solver`。原 `<Driver.H>` 提供 `lbm3d::Driver` 类型别名，旧源码可直接重新编译。C++ 类型的链接符号已变化，外部工程应使用配套的头文件和库重新构建。通过输入文件运行的用户无需修改配置或重新生成案例包。
+单层推进仅提供 `#include <SingleLevelDriver.H>` 和 `lbm3d::SingleLevelDriver`，继续链接 `LBM3D::solver`。旧工程须替换 `<Driver.H>` 和 `lbm3d::Driver`，将 SDK 安装到新目录并重新构建。运行配置升级见[用户手册](../Examples/README.md#从按轴边界迁移)。
 
 ## 扩展前先确定改动边界
 

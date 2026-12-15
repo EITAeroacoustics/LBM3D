@@ -109,7 +109,7 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 ## 从按轴边界迁移
 
-单层均匀流如需独立面值，请参考 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。把 `boundary.x/y/z` 分成六个 `.type`，移除公共 `boundary.reference_density`，为每个入口单独填写速度、每个出口单独填写密度，为远场填写两者。可以仅将 `x_min` 设为远场并保留 `x_max` 密度出口。
+所有案例必须分别填写六个面的类型。周期面必须成对设置。单层均匀流如需独立面值，请参考 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。把 `boundary.x/y/z` 分成六个 `.type`，移除公共 `boundary.reference_density`，为每个入口单独填写速度、每个出口单独填写密度，为远场填写两者。可以仅将 `x_min` 设为远场并保留 `x_max` 密度出口。
 
 ## 从旧版单组探针迁移
 
@@ -136,7 +136,7 @@ python3 "$tool" check-01
 
 ## 性能验证
 
-T16 为独立的性能验证组件。为保持历史重放输入的校验和，其模板沿用按轴写法。复制安装根目录下的 verification/share/exaflow/SquareDuctScaling，前处理仍用 bin/exaflow_preprocess，求解改用 verification/bin/exaflow。生产版拒绝计时请求。
+T16 为独立的性能验证组件。与生产案例一样，模板必须写齐六面边界。旧计时输入需重新生成，原校验和仅用于原版本复现。复制安装根目录下的 verification/share/exaflow/SquareDuctScaling，前处理仍用 bin/exaflow_preprocess，求解改用 verification/bin/exaflow。生产版拒绝计时请求。
 
 可用统一入口做单机 T16 检查。示例中的绑定文件适用于具有相同 NUMA 和 GPU 布局的四卡工作站，其他设备请按实际分配准备 MPI 启动文件。
 

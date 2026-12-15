@@ -101,15 +101,16 @@ def check_uniform(work, launch, preprocess, solver, selected):
             .replace(y_pair, "boundary.y = periodic")
             .replace(z_pair, "boundary.z = periodic")
         )
-        bad.write_text(axes)
-        axis_summary = launch(preprocess, bad.name, 2)
+        bad.write_text(shared)
+        shared_summary = launch(preprocess, bad.name, 2)
         side = shared.replace(
             x_pair, "boundary.x_min.type = periodic\nboundary.x_max.type = periodic"
         ).replace(y_pair, y_pair.replace("periodic", "far_field"))
         for text, expected in [
             (pre + "\nforce.density_x = 0.00001", "open boundaries require zero force"),
             (side + "\nforce.density_x = -0.001", "open boundaries require zero force"),
-            (axes + "\nforce.density_x = 0.01", "open boundaries require zero force"),
+            (axes, "axis boundary removed"),
+            (shared + "\nforce.density_x = 0.01", "open boundaries require zero force"),
             (
                 shared.replace("y_max.type = periodic", "y_max.type = symmetry"),
                 "unsupported boundary pair",
@@ -123,7 +124,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
                 shared.replace("velocity_inlet", "far_field"),
                 "unsupported boundary pair",
             ),
-            (pre + "\nboundary.y = periodic", "do not mix"),
+            (pre + "\nboundary.y = periodic", "axis boundary removed"),
             (pre + "\nboundary.reference_density = 1", "unknown or inactive"),
             (
                 shared.replace("boundary.reference_density = 1.0", ""),
@@ -203,7 +204,7 @@ def check_uniform(work, launch, preprocess, solver, selected):
         face_summary = launch(preprocess, "preprocess.inputs", 2)
         assert not (work / "package-v1").exists()
     if "boundary" in selected:
-        for result in (axis_summary, face_summary):
+        for result in (shared_summary, face_summary):
             assert (
                 "# effective boundaries x_min=velocity_inlet x_max=density_outlet "
                 "y_min=periodic y_max=periodic z_min=periodic z_max=periodic"

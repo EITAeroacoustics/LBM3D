@@ -126,7 +126,7 @@ add_library(lbm3d_solver STATIC Source/Solver/SingleLevelDriver.cpp)
 add_library(lbm3d_hierarchy STATIC Source/Solver/CompositeMetrics.cpp
     Source/Solver/FixedHierarchyDriver.cpp Source/Refinement/CoarseFineInterface.cpp)
 add_library(lbm3d_caseio_writer STATIC Source/CaseIO/CasePackageWriter.cpp)
-target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5StateFile.cpp)
+target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5Archive.cpp)
 add_executable(exaflow_preprocess Source/Preprocess/preprocess.cpp)
 if (LBM_ENABLE_TEST_HOOKS)
     target_sources(lbm3d_solver PRIVATE Tests/Core/MpiProfile.cpp)

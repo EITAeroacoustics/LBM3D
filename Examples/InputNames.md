@@ -123,7 +123,7 @@ boundary.reference_density = 1
 
 [小球模板](RefinedSphere3D/preprocess.inputs)演示了三种配对。预检保留原输入名，`# effective boundaries` 显示实际类型。理想自由滑移在包和求解日志中记为 `symmetry`。同轴一端无滑移、另一端远场的组合暂不支持。
 
-已有配置仍可统一使用 `boundary.x`、`boundary.y`、`boundary.z` 三项，x 入口出口组合填 `velocity_inlet_density_outlet`，其余按同轴类型填写。同一文件不能混用两种写法。
+仅接受六面写法。原来的 `boundary.x/y/z` 已停用。x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `boundary.x_max.type = density_outlet`。
 
 - x 采用入口和出口时，x 至少 3 格，y、z 各自可选周期、对称或远场。每个远场轴至少 2 格。开放面不能与非零体积力组合。仅单层 uniform 接受可选的 x 向体积力密度 `force.density_x`，默认 0。
 - 初始密度和边界参考密度均须为有限正数。x 出口固定密度与侧向远场共用 `boundary.reference_density`。即使只有侧向远场，也需填写此项。
@@ -335,7 +335,7 @@ checkpoint.interval = 50
 
 #### 并行 HDF5
 
-指定 `checkpoint.prefix` 后，每个断点目录的每层默认生成 `State.h5`，V2 索引位于文件内。分片模式还会生成配置和子文件，不能单独复制主文件。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。符合数值兼容条件的 HDF5 V1 可读，指定新前缀即可重存为 V2。独立 MPI-IO 断点需用 HF23 双格式程序和原案例包转存，指定新前缀和原断点步号，使用默认 HDF5 输出。
+指定 `checkpoint.prefix` 后，每个断点目录的每层默认生成 `State.h5`，V2 索引位于文件内。分片模式还会生成配置和子文件，不能单独复制主文件。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。只接受 HDF5 V2 断点。V1 需使用原程序续算，或用能读 V1 并写 V2 的旧程序转存后核对数值标识。独立 MPI-IO 断点需用 HF23 双格式程序和原案例包转存，指定新前缀和原断点步号，使用默认 HDF5 输出。
 
 **历史分层断点。** 分层精确续算要求断点头包含 `coarse_fine=chen2006_v1`，且模型、精度和案例包等与原计算一致。旧断点缺少该标识时，即使原程序使用了 Chen 2006，也无法只凭文件证明这一点。请保留原程序继续计算，或删除配置中的 `restart.path` 并使用新的输出名从重新生成的算例包开始。不要手工修改断点头。转换 HDF5 容器不会补充算法来源。单层断点不要求该标识。
 

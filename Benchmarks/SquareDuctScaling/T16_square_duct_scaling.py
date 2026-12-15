@@ -62,9 +62,12 @@ grid.cell_counts = {grid} {y_cells} {grid}
 grid.max_block_size_cells = {max_grid_size_xz} {max_grid_size} {max_grid_size_xz}
 grid.blocking_factors = 8 8 8
 force.density_y = {0.00006 * scale * scale:.17g}
-boundary.x = no_slip_wall
-boundary.y = periodic
-boundary.z = no_slip_wall
+boundary.x_min.type = no_slip_wall
+boundary.x_max.type = no_slip_wall
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = no_slip_wall
+boundary.z_max.type = no_slip_wall
 """
     )
     (folder / "run.inputs").write_text(

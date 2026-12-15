@@ -51,7 +51,7 @@ python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 
 初始化和单步入口改动选 T10，双卡用 `--second-gpu 1` 覆盖奇偶相位冲突及空 rank 的同相位步号冲突。步数上限用恢复回调构造最后一个合法步，无需长程推进。
 
-单层驱动使用 `SingleLevelDriver.H`。变更此头时，外部安装测试和运行控制测试同时执行。只改兼容头 `Driver.H` 时，运行外部消费测试。`Tests/PackageConsumer` 中主程序与观察者使用新接口，海绵算例保留旧调用并在编译期核对类型相同。
+单层驱动使用 `SingleLevelDriver.H`。变更此头时，外部安装测试和运行控制测试同时执行。对照旧提交时，删除 `Driver.H` 仍会触发外部消费测试。`Tests/PackageConsumer` 检查安装目录中没有旧头文件，主程序、观察者和海绵算例均使用单层接口。
 
 选中 `correction` 时使用 16³ 周期网格，比较无修正和空操作修正的分布函数，覆盖 AA 两个起始相位与缓冲层。以下命令在源码根目录执行，`GPU` 指向 CUDA 构建目录。
 

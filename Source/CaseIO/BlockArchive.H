@@ -11,7 +11,7 @@ std::uint64_t Digest(char const* data, std::size_t size,
                      std::uint64_t seed = 14695981039346656037ULL);
 // The format determines the dataset type. Offsets in Index always count bytes.
 enum class StateStorage { Hdf5Float, Hdf5Double };
-enum class StateDriver { Hdf5V1, Mpio, Subfiling };
+enum class StateDriver { Mpio, Subfiling };
 StateDriver AutoCheckpointDriver();
 void ValidateDriver(StateDriver driver);
 // Collective metadata check. Payload digests remain the responsibility of

@@ -1,4 +1,4 @@
-#include "StateFile.H"
+#include "BlockArchive.H"
 #include <AMReX_BLProfiler.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -217,8 +217,7 @@ StateDriver AutoCheckpointDriver() {
 void ValidateDriver(StateDriver driver) {
   if (driver == StateDriver::Mpio)
     return;
-  if (driver != StateDriver::Subfiling)
-    throw std::invalid_argument("HDF5 V1 checkpoints are read-only");
+  AMREX_ALWAYS_ASSERT(driver == StateDriver::Subfiling);
 #ifdef H5_HAVE_SUBFILING_VFD
   int provided = 0;
   BL_MPI_REQUIRE(MPI_Query_thread(&provided));
@@ -520,13 +519,10 @@ void CheckStateArchive(StateStorage storage, StateDriver driver,
   mpi::Bcast(&available, 1, mpi::IOProcessorNumber());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(available,
                                    "Missing or empty HDF5 checkpoint " + name);
-  bool const external = driver == StateDriver::Hdf5V1;
-  auto file = Open(name, false, external ? StateDriver::Mpio : driver);
-  if (!external) {
-    auto index =
-        Dataset(file, "Index", H5T_NATIVE_UINT64, boxes * 6, false, name);
-    Require(H5Dclose(index) >= 0, name);
-  }
+  auto file = Open(name, false, driver);
+  auto index =
+      Dataset(file, "Index", H5T_NATIVE_UINT64, boxes * 6, false, name);
+  Require(H5Dclose(index) >= 0, name);
   // Odd-step off-box links add a variable tail to the valid populations.
   auto aa = H5Dopen2(file, "AA", H5P_DEFAULT);
   Require(aa >= 0, name);
@@ -543,15 +539,7 @@ void CheckStateArchive(StateStorage storage, StateDriver driver,
           name);
 }
 
-Word WriteStateArchive(StateStorage storage, StateDriver driver,
-                       std::string const& path,
-                       amrex::FabArrayBase const& layout,
-                       BlockBytes const& bytes, Encode const& encode) {
-  AMREX_ALWAYS_ASSERT(driver != StateDriver::Hdf5V1 && encode);
-  CreateDirectory(path);
-  return Hdf5Archive(storage, driver, path, layout, bytes, encode, {}, 0);
-}
-
+namespace {
 Word Hdf5Archive(StateStorage storage, StateDriver driver,
                  std::string const& path, amrex::FabArrayBase const& layout,
                  BlockBytes const& bytes, Encode const& encode,
@@ -561,6 +549,23 @@ Word Hdf5Archive(StateStorage storage, StateDriver driver,
                                                             : H5T_NATIVE_DOUBLE,
                          driver, layout.DistributionMap(), layout.IndexArray(),
                          bytes, encode, decode, identity);
+}
+} // namespace
+
+void ReadStateArchive(StateStorage storage, StateDriver driver, Word identity,
+                      std::string const& path,
+                      amrex::FabArrayBase const& layout,
+                      BlockBytes const& bytes, Decode const& decode) {
+  Hdf5Archive(storage, driver, path, layout, bytes, {}, decode, identity);
+}
+
+Word WriteStateArchive(StateStorage storage, StateDriver driver,
+                       std::string const& path,
+                       amrex::FabArrayBase const& layout,
+                       BlockBytes const& bytes, Encode const& encode) {
+  AMREX_ALWAYS_ASSERT(encode);
+  CreateDirectory(path);
+  return Hdf5Archive(storage, driver, path, layout, bytes, encode, {}, 0);
 }
 
 void WriteField(std::string const& path, amrex::MultiFab const& field) {

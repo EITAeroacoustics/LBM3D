@@ -33,8 +33,7 @@
 | `boundary.<面>.type` | `case.<面>.type` | 单层 uniform 逐面状态，六面必填，周期成对，写 V23 |
 | `boundary.<面>.velocity` | `case.<面>.velocity` | velocity_inlet、far_field，三分量 |
 | `boundary.<面>.density` | `case.<面>.density` | density_outlet、far_field，正数 |
-| `boundary.x/y/z`（可选的按轴写法） | `case.boundary_x/y/z` | 均匀流及 fixed_stl 映射三个面型参数。TGV 和方管验证固定边界并推导周期性。均匀流 x 的 `velocity_inlet_density_outlet` 对应 `inlet_outlet`，其余已有取值沿用 |
-| `boundary.{轴}_{min,max}.type` | 固定几何和共用参考状态下，逐面校验后转为轴向参数 | 六面须写齐，按轴和逐面写法互斥。 `slip_wall` 归为 `symmetry`。球体分别写入 `sphere.inlet_outlet`、`sphere.boundary_y` 和 `sphere.boundary_z` |
+| `boundary.{轴}_{min,max}.type` | 固定几何和共用参考状态下，逐面校验后转为轴向参数 | 六面须写齐，按轴键已停用。 `slip_wall` 归为 `symmetry`。球体分别写入 `sphere.inlet_outlet`、`sphere.boundary_y` 和 `sphere.boundary_z` |
 | `boundary.x_min.velocity`（公共参考模式） | `case.inlet_velocity` | 入口、侧向远场和海绵共用，保留独立的初始场。三个分量按 x、y、z 排列，ux > 0 |
 | `boundary.reference_density` | `case.outlet_rho` 或 `sphere.outlet_density` | x 高端出口固定密度与 y/z 远场参考密度共用。仅有侧向远场时也适用 |
 | `initial.density` | `case.rho` | 初始密度 |

@@ -71,7 +71,7 @@ CUDA 安装包导出 `LBM3D::solver`、`LBM3D::hierarchy`、`LBM3D::ibm` 和 `LB
 
 V23 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层静态记录。求解器通过 `EbPackage.H` 的 `ReadEbBlocks` 读取本地块，将记录移交 `ReflectedTransportCorrection` 构建奇偶步计划。
 
-`SingleLevelDriver.H` 提供单层运行控制入口，原 `Driver.H` 保留[源码兼容别名](CoreExtensions.md#单层接口迁移)，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
+`SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[单层接口迁移](CoreExtensions.md#单层接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
 
 单步修正器通过 `RequiresSpongeFreeLevel()` 声明是否需要无海绵层。当前 Surfel 修正器的碰撞后采样接口没有 Type II 海绵系数，因此声明需要；核心在推进前拒绝把它与同层海绵组合。现有分层球体包仅在 L0 使用海绵，在最细层执行 Surfel 修正，因此满足该约束。若以后需要同层组合，应先扩展修正器的源项输入与数值验证。
 
@@ -418,9 +418,9 @@ mpirun -np 1 "$hf23_solver" package.path=case physics.nu="$original_nu" \
 
 确认 `converted_100/Complete` 已发布，逐块核对原始 AA 数据，符合下述兼容条件时，再用当前求解器从新目录续算并与参考状态核对。转存完成后仍需保留对应案例包。
 
-数值语义与容器版本分别校验。分层断点的模型行记录 `coarse_fine=chen2006_v1`，缺失或不匹配时拒绝精确续算。历史分层断点应由原构建继续推进，或从原案例包重新开始。不得仅改写头文件宣称兼容。单层 V1/V2 的原有兼容条件不变。MPI 进程数和分区方案不属于数值兼容性标识。
+数值语义与容器版本分别校验。分层断点的模型行记录 `coarse_fine=chen2006_v1`，缺失或不匹配时拒绝精确续算。历史分层断点应由原构建继续推进，或从原案例包重新开始。不得仅改写头文件宣称兼容。单层和分层均只读取 HDF5 V2 断点。MPI 进程数和分区方案不属于数值兼容性标识。
 
-新增断点写为 `LBM3D_RESTART_HDF5_2`。每层 `AA_<层号>/State.h5` 内含两个一维数据集。`/AA` 按原始精度保留每个块的有效区与奇步入射槽。`/Index` 每块占连续六个 uint64，依次为全局块号加一、保留零、逻辑字节偏移、字节数、数据摘要、前五项摘要。偏移相对 `/AA` 起点。每层索引行摘要做按位异或归约，结果随驱动、步号、层时钟和案例标识写入目录 `Header`，由 `Complete` 绑定。所有文件刷新和关闭成功后才发布。V1 的外部 Index 仅保留读取，重存即迁移。
+新增断点写为 `LBM3D_RESTART_HDF5_2`。每层 `AA_<层号>/State.h5` 内含两个一维数据集。`/AA` 按原始精度保留每个块的有效区与奇步入射槽。`/Index` 每块占连续六个 uint64，依次为全局块号加一、保留零、逻辑字节偏移、字节数、数据摘要、前五项摘要。偏移相对 `/AA` 起点。每层索引行摘要做按位异或归约，结果随驱动、步号、层时钟和案例标识写入目录 `Header`，由 `Complete` 绑定。所有文件刷新和关闭成功后才发布。V1 外置 Index 断点须由旧版程序续算，或用支持 V1 读取和 V2 写出的版本转存。案例包布局标记 `LBM3D_HDF5_1` 独立于断点版本。
 
 各 rank 遍历 AMReX 本地块号，写入时通过前缀和分配数据区，读取时按当前归属选择索引行，再按原始偏移排序。索引每批最多 1024 行。连续范围合并，每个 AA 批次最多 32 MiB 或 1024 块，超大块分段。另需一个块的编解码内存、GPU 暂存和恢复时本地奇步边界槽。新增索引暂存随本地块数增长。AMReX 自身的全局网格元数据和目录头仍需单独计入。预检核对头和驱动，实际读入时校验各层索引及原始数据。
 
@@ -434,7 +434,7 @@ mpirun -np 1 "$hf23_solver" package.path=case physics.nu="$original_nu" \
 
 `LBM_HDF5` 记录每层最大本地块数、字节数、批次大小、调用数及实际模式。模式掩码按 `1 << H5Pget_mpio_actual_io_mode 返回的枚举值` 跨调用和进程取并集，16 表示连续数据集集体传输，1 表示独立传输。单批上限不代表进程总峰值。写入秒数见 `LBM_CHECKPOINT`，读取秒数见 `LBM_RESTART_LEVEL`，后者包含每层读回和解码，不含其后的 Halo 重建与边界回填。
 
-验证环境需有 Python h5py、系统 Open MPI 和 Linux。T75 验证跨分区恢复、HDF5 V1 升级、损坏拒绝和已退役格式拒绝。T77 按逻辑块比较连续计算与恢复后的 HDF5 数据，记录各 rank 的主机峰值 RSS 和读写耗时。两个脚本的单文件对照固定用 MPIO。加 `--subfiling` 时，T75 检查默认自动选择分片，T77 检查显式指定分片。常规关闭耗时不能代表持久化吞吐，详见[单机同步对照](../Tests/Reviews/hdf5_v2_20261213.md)。
+验证环境需有 Python h5py、系统 Open MPI 和 Linux。T75 验证跨分区恢复、HDF5 V1 拒绝、损坏拒绝和已退役格式拒绝。T77 按逻辑块比较连续计算与恢复后的 HDF5 数据，记录各 rank 的主机峰值 RSS 和读写耗时。两个脚本的单文件对照固定用 MPIO。加 `--subfiling` 时，T75 检查默认自动选择分片，T77 检查显式指定分片。常规关闭耗时不能代表持久化吞吐，详见[单机同步对照](../Tests/Reviews/hdf5_v2_20261213.md)。
 
 ```sh
 python3 Tests/Core/T75_checkpoint.py "$writer" "$solver" --subfiling

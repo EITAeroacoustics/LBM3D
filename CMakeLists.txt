@@ -66,7 +66,7 @@ target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 if (NOT AMReX_HDF5)
     message(FATAL_ERROR "Both production targets require AMReX with parallel HDF5")
 else ()
-    target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5StateFile.cpp Source/CaseIO/Hdf5Archive.cpp)
+    target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5Archive.cpp)
     message(STATUS "LBM3D parallel HDF5 checkpoint support enabled via AMReX")
 endif ()
 set(lbm3d_caseio_headers
@@ -234,7 +234,6 @@ install(TARGETS lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3D
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
     Source/Solver/SingleLevelDriver.H
-    Source/Solver/Driver.H
     Source/Solver/FixedHierarchyDriver.H
     Source/Solver/CompositeMetrics.H
     Source/Solver/PhysicalStateDiagnostics.H

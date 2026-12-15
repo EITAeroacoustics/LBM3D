@@ -222,13 +222,18 @@ void ReadPreprocessOptions(OptionReader& options) {
   double spacing = 0;
   bool open = false;
   bool inlet = false;
-  bool const by_face = !options.Has("boundary.x");
-  bool const per_face = by_face && flow && flow->per_face && !refined &&
+  for (char axis : std::string("xyz")) {
+    auto const key = std::string("boundary.") + axis;
+    if (options.Has(key))
+      options.Read(key).Fail("axis boundary removed. Specify " + key +
+                             "_min.type and " + key + "_max.type");
+  }
+  bool const per_face = flow && flow->per_face && !refined &&
                         !options.Has("boundary.reference_density");
   // Common-state layouts use the prescribed inflow for the inlet, ambient
   // far field and sponge. The initial macro field remains independent.
   auto const* inflow =
-      !per_face && by_face && velocity && options.Has("boundary.x_min.velocity")
+      !per_face && velocity && options.Has("boundary.x_min.velocity")
           ? &options.Read("boundary.x_min.velocity", "case.inlet_velocity", 3)
           : velocity;
   bool has_extrapolation = false;
@@ -255,14 +260,6 @@ void ReadPreprocessOptions(OptionReader& options) {
                    suffix);
     options.Set("amr.blocking_factor_" + suffix, {factors.words[axis]});
     auto const key = "boundary." + suffix;
-    if (by_face
-            ? options.Has(key)
-            : options.Has(key + "_min.type") || options.Has(key + "_max.type"))
-      options
-          .Read(by_face ? key
-                        : key + (options.Has(key + "_min.type") ? "_min.type"
-                                                                : "_max.type"))
-          .Fail("do not mix axis and face boundary keys");
     if (per_face) {
       velocity->NumberAt<double>(axis);
       options.Set(flow->velocity_prefix + suffix, {velocity->words[axis]});
@@ -271,12 +268,12 @@ void ReadPreprocessOptions(OptionReader& options) {
         open = true;
       continue;
     }
-    auto const& boundary = options.Read(by_face ? key + "_min.type" : key);
+    auto const& boundary = options.Read(key + "_min.type");
     auto const normalize = [](std::string const& name) {
       return name == "slip_wall" ? std::string("symmetry") : name;
     };
     std::string value = normalize(boundary.words[0]);
-    if (by_face) {
+    {
       auto const& high = options.Read(key + "_max.type");
       auto const upper_type = normalize(high.words[0]);
       if (axis == 0 && value == "velocity_inlet" &&

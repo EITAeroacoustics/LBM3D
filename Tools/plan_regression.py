@@ -175,8 +175,8 @@ SOURCE = {
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "EbBlockCodec EbPackage EbPackageWriter SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 70guard 71 83@manifest",
-        "BlockArchive Hdf5Archive MemoryInputBuffer": "15 33 34 70 83",
-        "Hdf5StateFile StateFile": f"15 33 34 83 {RESTART} {FIELDS}",
+        "MemoryInputBuffer": "15 33 34 70 83",
+        "BlockArchive Hdf5Archive": f"15 33 34 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
         "CaseData": "15 19 23 24 27 33 34 83 user@boundary",
@@ -201,9 +201,8 @@ SOURCE = {
 }
 
 
-# Explicit paths for the compatibility header, scripts and shared fixtures.
+# Explicit paths for scripts and shared fixtures.
 SCRIPTS = {
-    "Source/Solver/Driver.H": "consumer",
     "Tests/Core/inputs_contract_16": "10 17 75@single correction",
     "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71",
     "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits",
@@ -357,6 +356,8 @@ def example_jobs(template: str, name: str) -> str | None:
 # A diff or a previous manifest lists both sides of a move. Resolve removed
 # paths only, so later unrelated files cannot borrow an obsolete rule.
 REPLACED_SOURCES = {
+    "Source/CaseIO/Hdf5StateFile.cpp": "Source/CaseIO/Hdf5Archive.cpp",
+    "Source/CaseIO/StateFile.H": "Source/CaseIO/BlockArchive.H",
     "Source/Solver/Driver.cpp": "Source/Solver/SingleLevelDriver.cpp",
     **{
         f"Source/{old}.{suffix}": f"Source/{new}.{suffix}"
@@ -373,6 +374,9 @@ REPLACED_SOURCES = {
 
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
+    # The retired public alias had no implementation of its own.
+    if path == "Source/Solver/Driver.H" and not (ROOT / path).exists():
+        return "consumer"
     if path in REPLACED_SOURCES and not (ROOT / path).exists():
         path = REPLACED_SOURCES[path]
     file = PurePosixPath(path)

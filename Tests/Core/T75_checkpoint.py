@@ -287,9 +287,9 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
         )
         assert not (root / "removed_1").exists() and not (root / "removed_2").exists()
         make_hdf5_v1(root / "base_1", root / "v1")
-        solve(4, "upgrade", 2, "restart.path=v1")
-        compare("base_2", "upgrade_2")
-        print("Retired format rejected, HDF5 V1 -> V2 exact", flush=True)
+        solve(4, "upgrade", 2, "restart.path=v1", reject="HDF5 V2 checkpoint required")
+        assert not list(root.glob("upgrade_*"))
+        print("MPI-IO and HDF5 V1 checkpoints rejected", flush=True)
     if refined:
         assert sorted(reference) == [2, 4]
         check_plane(root / "actual.pvtu", root / "legacy.vtk")

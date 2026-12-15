@@ -30,7 +30,7 @@ public:
 private:
   friend class CheckpointWriter;
   std::string m_prefix, m_restart, m_metadata;
-  case_io::StateDriver m_reader = case_io::StateDriver::Hdf5V1;
+  case_io::StateDriver m_reader = case_io::StateDriver::Mpio;
   case_io::StateDriver m_writer = case_io::StateDriver::Mpio;
   std::vector<std::uint64_t> m_identities;
   int m_interval = 0, m_step = 0;
