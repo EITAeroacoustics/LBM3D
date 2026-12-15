@@ -32,7 +32,10 @@
 
 以 `d4f53af` 为设计基线，按[接口与迁移方案](Source/PhysicsModelInterfaces.md)推进。当前处于设计阶段。先固定输入与断点标识，再统一执行参数和局部松弛派发，分开迁移平壁与 EB2 壁面律。最后用两个独立接入样例检查已验收核心是否保持零改动。当前只考虑 LES 及其壁面函数。
 
-以 `49aac04` 为补充设计基线，[螺旋桨滑移网格](Source/LESAndSlidingInterface.md)从 SM0 独立离线对照开始，依次验证静止双域、无桨旋转、带桨解析壁面和 LES 组合。优先复用现有单步接口，旋转初态与本格冲量的缺口单独评审。当前不改生产求解器。
+按 `c45cb7a` 复审[多旋转区域和多固体装配](Source/RegionAssembly.md)。先验证具名配置与归属。两条可独立实施的路径如下。
+
+- 静态多体先做相互分离的两个小球。共用一套 EB2 几何与反射计划，核对分体载荷、力矩和合计值。跨体连续反射须另行评审。
+- [螺旋桨滑移网格](Source/LESAndSlidingInterface.md)从 SM0 独立离线对照开始，依次验证静止双域、无桨旋转、多域异速对转、带桨解析壁面和 LES 组合。旋转初态与本格冲量的缺口单独评审。当前不改生产求解器。
 
 ## 已完成与当前门槛
 
@@ -172,7 +175,7 @@ M5.2 的两级分区尚未实施。已准备 [T74／T77 节点识别和集群验
 | P2-IBM 后续 | Re=250 通过后分别验收 Re=100 稳态阻力／回流区和 Re=300 周期载荷／脱涡频率；运动曲面与跨粗细层支撑另立任务。 |
 | P2-VLES：零方程 VLES | 暂缓。保留[研究设想](Source/TurbulencePlan.md#5-a6-零方程-vles)，当前不纳入 P4。 |
 | P2-WALL-FUNCTION：壁面函数 | 平壁与实验性 EB2 曲面反馈均已接入，仍须按 A7 验证实际剪切、近壁速度、摩阻、分离流载荷与长程稳定性。 |
-| P2-SLIDING-MESH：旋转动网格 | [A02 移动壁研究](Benchmarks/RotatingSphere/README.md)正在验证 EB2 反射支撑、正性与矩约束。生产接入暂停。[滑移界面研究](Benchmarks/SlidingInterface/README.md)独立按[双域方案](Source/LESAndSlidingInterface.md)推进，生产程序仍采用固定网格。 |
+| P2-SLIDING-MESH：旋转动网格 | [A02 移动壁研究](Benchmarks/RotatingSphere/README.md)正在验证 EB2 反射支撑、正性与矩约束。生产接入暂停。[滑移界面研究](Benchmarks/SlidingInterface/README.md)独立按[多域方案](Source/LESAndSlidingInterface.md)推进，生产程序仍采用固定网格。 |
 | P2-INT | 联合检查 Ma<0.3 下流场、湍流统计、界面守恒、时间同步与多卡一致性。尚未实施。 |
 | P2-01～04：多节点集群 | 至少 10 个 GPU 节点的扩展、容量、连续运行及一致性验收；按 profiling 证据优化。尚未实施。 |
 
