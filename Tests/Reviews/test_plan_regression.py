@@ -59,6 +59,21 @@ class SelectionTest(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertTrue(regression.plan([path])["jobs"])
 
+    def test_sliding_research_is_offline(self):
+        paths = [
+            f"Benchmarks/SlidingInterface/{name}.py"
+            for name in (
+                "cylinder",
+                "frame",
+                "periodic",
+                "test_operators",
+                "test_periodic",
+            )
+        ]
+        result = regression.plan(paths)
+        self.assertEqual(result["local_only"], paths)
+        self.assertFalse(result["unmapped"] or result["jobs"] or result["additional"])
+
     def test_no_change_or_documentation(self):
         for paths in ([], ["Examples/README.md", "Tests/Reviews/test_eb_scale.py"]):
             result = regression.plan(paths)

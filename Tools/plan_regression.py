@@ -289,6 +289,9 @@ SCRIPTS = {
     "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08",
 }
 LOCAL = {
+    "Benchmarks/SlidingInterface/cylinder.py",
+    "Benchmarks/SlidingInterface/frame.py",
+    "Benchmarks/SlidingInterface/periodic.py",
     ".clang-format",
     ".editorconfig",
     ".gitattributes",
