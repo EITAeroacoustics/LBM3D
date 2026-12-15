@@ -63,7 +63,7 @@ python3 -B Tests/Core/T84_step_observer.py "$pre" "$prod" "$verification" "$resu
 
 ## P2　声明配置和文件
 
-求解程序在 [run.cpp](Application/run.cpp) 把 `ReadDiagnosticOptions` 传给 [InputSession](Input/InputSession.cpp)。前处理继续使用自己的入口。新诊断在[应用装配处](Application/DiagnosticOptions.cpp)注册一次，模块同时声明用户键、内部参数、合法值和读写文件。保持 `Input` 不依赖 `Application`、求解器或物理模块。
+求解程序在 [run.cpp](Application/run.cpp) 把 `ReadRunOptions` 传给 [InputSession](Input/InputSession.cpp)。该回调读取模型选项，普通求解还会调用 `ReadDiagnosticOptions`。前处理继续使用自己的入口。新诊断在[应用装配处](Application/DiagnosticOptions.cpp)注册一次，模块同时声明用户键、内部参数、合法值和读写文件。保持 `Input` 不依赖 `Application`、求解器或物理模块。
 
 | 时刻 | 负责方 | 约束 |
 | --- | --- | --- |
@@ -99,3 +99,14 @@ python3 -B Tests/Core/T84_step_observer.py "$pre" "$prod" "$verification" "$resu
 引入新参数时先判断它是否影响状态演化或新增可恢复的状态。仅改变配置解析和报错时，修改应用层和相关测试即可。若要修改碰撞、边界输运、通信或新增常驻场，须单独说明所有权、时间层、显存和断点需求。模型选项只参与启动与续算校验，不在格点循环解析字符串。
 
 核心分支按 `--core-only` 选测，计算固定采用静态网格、`laminar` 和 `resolved`。其他模型在 T17 中仅核对参数和标识文本。启用模型的求解、壁面采样及专属续算由相应模块分支另测。
+
+## P5　保证配置可重放
+
+每个启用的用户键只调用一次 `Read`，每个内部参数只赋值一次。两个模块写入相同值也会报错，以免其中一个改动后被另一个静默覆盖。
+
+- 用 `Has` 判断选项是否存在。多个步骤需要同一个值时，复用 `Read` 返回的只读 `Entry` 或传递已经解析的值。
+- 原样映射用 `Read(key, target)`。需要转换时用 `Read(key)` 后调用 `Set(target, values)`，不要先写原值再覆盖。例如 `case.type = fixed_stl` 在生效配置中保留用户名称，内部仅写一次 `case.kind = uniform`。
+- 缺省值按单词逐项传入。每个单词须非空，不能含空白、`#`、`=` 或 NUL。否则写出的生效配置可能无法按原意读回。
+- 用户在文件中重复填写会收到 `duplicate key`。若出现 `module configuration conflict`，开发者应检查重复的 `Read` 或同名内部目标。保持注册顺序独立，不靠调整顺序解决冲突。
+
+用 `python3 -B -m unittest Tests.Reviews.test_user_input` 在临时目录编译并运行[独立解析测试](../Tests/Reviews/test_user_input.py)。它只需 C++20 编译器，不依赖 AMReX、MPI 或 GPU。重放比较内部参数，注释中的默认值来源允许变化。

@@ -58,16 +58,14 @@ struct Entry {
   }
 };
 
-// Module readers share the strict key accounting, value diagnostics and
-// effective input record. They only declare paths during parsing.
+// Each active key has one reader, and each internal parameter one writer.
+// Keep the returned Entry for reuse. Has() does not consume the key.
 class OptionReader {
 public:
   bool Has(std::string const& key) const { return m_entries.count(key) != 0; }
   Entry const& Read(std::string const& key, std::string const& target = {},
                     int count = 1, Values defaults = {});
-  void Set(std::string const& target, Values values) {
-    m_parameters[target] = std::move(values);
-  }
+  void Set(std::string const& target, Values values);
   FilePlan& Files() { return m_files; }
 
 protected:
@@ -76,10 +74,10 @@ protected:
   std::string m_path;
   std::map<std::string, Entry> m_entries;
   std::ostringstream m_summary;
-  Settings m_parameters;
 
 private:
   [[noreturn]] void FailMissing(std::string const& key) const;
+  Settings m_parameters;
   std::set<std::string> m_keys;
   FilePlan m_files;
 };

@@ -79,21 +79,41 @@ OptionReader::OptionReader(std::string const& path, std::string const& text)
 Entry const& OptionReader::Read(std::string const& key,
                                 std::string const& target, int count,
                                 Values defaults) {
-  m_keys.insert(key);
   if (!Has(key)) {
-    if (defaults.empty()) {
+    if (defaults.empty())
       FailMissing(key);
-    }
+    // The effective configuration must be accepted by the same tokenizer.
+    auto const invalid = [](std::string const& word) {
+      return word.empty() ||
+             word.find_first_of(" \t\r\n\v\f#=") != std::string::npos ||
+             word.find('\0') != std::string::npos;
+    };
+    if (invalid(key) || std::any_of(defaults.begin(), defaults.end(), invalid))
+      throw std::runtime_error(m_path +
+                               " invalid default configuration entry: " + key);
     m_entries.emplace(key, Entry{"default " + key, std::move(defaults)});
     m_summary << "# default\n";
   }
   auto const& entry = m_entries.at(key);
+  if (!m_keys.insert(key).second)
+    entry.Fail("module configuration conflict: key already read");
   if (count && static_cast<int>(entry.words.size()) != count)
     entry.Fail("expected " + std::to_string(count) + " value(s)");
   m_summary << key << " = " << Join(entry.words) << '\n';
   if (!target.empty())
-    m_parameters[target] = entry.words;
+    Set(target, entry.words);
   return entry;
+}
+
+void OptionReader::Set(std::string const& target, Values values) {
+  if (target.empty() || values.empty())
+    throw std::runtime_error(m_path +
+                             " module configuration error: empty parameter "
+                             "name or value list for '" +
+                             target + "'");
+  if (!m_parameters.try_emplace(target, std::move(values)).second)
+    throw std::runtime_error(m_path + " module configuration conflict: " +
+                             target + " already assigned");
 }
 
 Configuration OptionReader::Finish() {
@@ -144,13 +164,13 @@ void Reader::Refinement(bool surface) {
   if (option.words[0] == "true") {
     if (!automatic)
       option.Fail("requires fixed STL and refinement.mode = regions");
-    m_parameters["refinement.coarsen_solid_interior"] = {"1"};
+    Set("refinement.coarsen_solid_interior", {"1"});
   }
   if (layout) {
     if (!surface)
       mode.Fail("layout requires fixed STL");
     Read("refinement.layout_file", "refinement.layout_file");
-    m_parameters["refinement.mode"] = {"layout"};
+    Set("refinement.mode", {"layout"});
     return;
   }
   if (surface && Has("refinement.layout_output"))
@@ -223,13 +243,13 @@ void Reader::Refinement(bool surface) {
     bounds.insert(bounds.end(), box.begin(), box.end());
   }
   int const finest = boxes.rbegin()->first;
-  m_parameters["refinement.mode"] = {"regions"};
-  m_parameters["refinement.n_levels"] = {std::to_string(finest + 1)};
+  Set("refinement.mode", {"regions"});
+  Set("refinement.n_levels", {std::to_string(finest + 1)});
   for (int level = 1; level <= finest; ++level) {
     if (!boxes.contains(level))
       mode.Fail("missing region for level " + std::to_string(level));
     auto const prefix = "refinement.level" + std::to_string(level) + ".";
-    m_parameters[prefix + "parent_boxes"] = boxes.at(level);
+    Set(prefix + "parent_boxes", std::move(boxes.at(level)));
   }
 }
 
@@ -293,8 +313,11 @@ bool Reader::ReadFacePair(std::string const& suffix, Entry const& cells,
 }
 
 void Reader::Preprocess() {
-  auto const& type = Read("case.type", "case.kind");
+  auto const& type = Read("case.type");
   auto const& kind = type.words.front();
+  // A fixed STL uses the uniform initial state. Keep its user-facing name
+  // in the replay record and translate it only at the parameter boundary.
+  Set("case.kind", {kind == "fixed_stl" ? "uniform" : kind});
   Entry const* velocity = nullptr;
   bool const sphere = kind == "sphere_static";
   bool const surface = sphere || kind == "fixed_stl";
@@ -322,8 +345,6 @@ void Reader::Preprocess() {
     int n = sub.Integer(2);
     if (n != 2 && n != 4 && n != 8)
       sub.Fail("expected 2, 4 or 8");
-    if (!sphere)
-      m_parameters["case.kind"] = {"uniform"};
   }
   if (refined) {
     if (kind == "square_duct")
@@ -342,8 +363,8 @@ void Reader::Preprocess() {
       auto const& center = Read("sphere.center", "", 3);
       for (int d = 0; d < 3; ++d) {
         center.NumberAt<double>(d);
-        m_parameters[std::string("sphere.center_") + "xyz"[d]] = {
-            center.words[d]};
+        std::string const key = std::string("sphere.center_") + "xyz"[d];
+        Set(key, {center.words[d]});
       }
     }
   } else if (kind == "uniform" || kind == "fixed_stl") {
@@ -362,7 +383,7 @@ void Reader::Preprocess() {
   auto const& block = Read("grid.max_block_size_cells", "", 0, {"32"});
   if (block.words.size() != 1 && block.words.size() != 3)
     block.Fail("expected one size or three axis sizes");
-  m_parameters["amr.max_grid_size"] = {block.words.front()};
+  Set("amr.max_grid_size", {block.words.front()});
   auto const& factors = Read("grid.blocking_factors", "", 3, {"8", "8", "8"});
   double spacing = 0;
   bool open = false;
@@ -392,13 +413,13 @@ void Reader::Preprocess() {
       spacing = width;
     int const maximum = block.Integer(1, block.words.size() == 1 ? 0 : axis);
     if (block.words.size() == 3)
-      m_parameters["amr.max_grid_size_" + suffix] = {block.words[axis]};
+      Set("amr.max_grid_size_" + suffix, {block.words[axis]});
     int const factor = factors.Integer(1, axis);
     if ((factor & (factor - 1)) || maximum % factor || count % factor)
       factors.Fail("use a power of two dividing grid.cell_counts and "
                    "grid.max_block_size_cells on " +
                    suffix);
-    m_parameters["amr.blocking_factor_" + suffix] = {factors.words[axis]};
+    Set("amr.blocking_factor_" + suffix, {factors.words[axis]});
     auto const key = "boundary." + suffix;
     if (by_face ? Has(key) : Has(key + "_min.type") || Has(key + "_max.type"))
       Read(by_face ? key
@@ -406,7 +427,7 @@ void Reader::Preprocess() {
           .Fail("do not mix axis and face boundary keys");
     if (per_face) {
       velocity->NumberAt<double>(axis);
-      m_parameters["case.u" + suffix] = {velocity->words[axis]};
+      Set("case.u" + suffix, {velocity->words[axis]});
       if (ReadFacePair(suffix, cells, count, periodic, faces,
                        has_extrapolation))
         open = true;
@@ -446,8 +467,7 @@ void Reader::Preprocess() {
     velocity->NumberAt<double>(axis);
     if (inflow != velocity)
       inflow->NumberAt<double>(axis);
-    m_parameters[(sphere ? "sphere.u" : "case.u") + suffix] = {
-        velocity->words[axis]};
+    Set((sphere ? "sphere.u" : "case.u") + suffix, {velocity->words[axis]});
     if (axis == 0 && value == "velocity_inlet_density_outlet") {
       value = "inlet_outlet";
       inlet = true;
@@ -471,9 +491,9 @@ void Reader::Preprocess() {
                       "or far_field sides");
       if (sphere) {
         if (axis == 0)
-          m_parameters["sphere.inlet_outlet"] = {inlet ? "1" : "0"};
+          Set("sphere.inlet_outlet", {inlet ? "1" : "0"});
         else
-          m_parameters["sphere.boundary_" + suffix] = {value};
+          Set("sphere.boundary_" + suffix, {value});
       }
       for (auto side : {"_min", "_max"}) {
         auto prefix = "sponge." + suffix + side + ".";
@@ -493,7 +513,7 @@ void Reader::Preprocess() {
       }
     }
     if (!sphere)
-      m_parameters["case.boundary_" + suffix] = {value};
+      Set("case.boundary_" + suffix, {value});
   }
   if (kind == "uniform" && !refined && Has("force.density_x")) {
     auto const& force = Read("force.density_x", "case.force_x");
@@ -508,10 +528,10 @@ void Reader::Preprocess() {
          sphere ? "sphere.outlet_density" : "case.outlet_rho")
         .Positive();
   }
-  m_parameters["amr.max_level"] = {"0"};
+  Set("amr.max_level", {"0"});
   if (refined)
     Refinement(surface);
-  m_parameters["geometry.is_periodic"] = periodic;
+  Set("geometry.is_periodic", periodic);
   m_summary << "# effective boundaries" << faces.str() << '\n';
   m_summary << "# derived periodic = " << Join(periodic)
             << "  spacing = " << std::setprecision(17) << spacing << '\n';
@@ -528,10 +548,10 @@ void Reader::Solve(ReadOptions extra) {
     Read("fluid.kinematic_viscosity", "physics.nu").Positive();
     if (Read("run.max_steps", "max_step", 1, {"60"}).Integer(1) != 60)
       benchmark.Fail("t16 requires exactly 60 steps");
-    m_parameters["lbm3d.timing"] = {"1"};
-    m_parameters["lbm3d.progress_interval"] = {"60"};
-    m_parameters["package.mapping_detail"] = {"1"};
-    m_parameters["amrex.the_arena_init_size"] = {"0"};
+    Set("lbm3d.timing", {"1"});
+    Set("lbm3d.progress_interval", {"60"});
+    Set("package.mapping_detail", {"1"});
+    Set("amrex.the_arena_init_size", {"0"});
     m_summary << "# T16 warmup=10 measured=50 mapping_detail=1 "
                  "arena_init_size=0 result_output=off\n";
     return;
