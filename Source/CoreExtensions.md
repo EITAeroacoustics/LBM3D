@@ -171,7 +171,7 @@ python3 -B Tests/Core/T84_step_observer.py "$pre" "$prod" "$verification" "$resu
 
 ## P4　把模型规则留在应用层
 
-下文说明已实现的输入与续算接口。下一阶段的[物理模型独立化设计](PhysicsModelInterfaces.md)规定了局部松弛、标量壁面律的拟议接口，以及迁移后新增同类模型应保持不变的核心文件。
+下文说明已实现的输入与续算接口。[物理模型独立化设计](PhysicsModelInterfaces.md)列出局部 LES 和标量壁面律的拟议接口及迁移范围。[螺旋桨滑移网格设计](LESAndSlidingInterface.md)单列参考系、跨域传递和区域调度。模型参数不承载转速、轴向或界面拓扑。
 
 [模型选项](Application/ModelOptions.H)集中定义可接受的参数组合。模型与输入文件、案例包、续算标识的连接由[应用层](Application/ModelOptions.cpp)维护。通用输入模块提供键值、缺省值、原始位置和错误报告。
 

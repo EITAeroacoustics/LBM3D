@@ -1,10 +1,10 @@
 # LBM3D 湍流与壁面模型执行方案
 
-2026-12-13 · A5 体内闭合、A7.1 标量反解与 A7.2 平壁修正已接入，见[通道试验](../Benchmarks/ChannelWMLES/README.md)，物理适用范围仍需验证。顺序为 **A5 Smagorinsky LES → A7 平壁与 Surfel WMLES → A6 零方程 VLES**。沿用原任务编号。首个工程目标是 Smagorinsky 加 Spalding。VLES 仍是独立选项，不依赖 Smagorinsky 的输出。A5 实现与剩余验证见[记录](../Tests/Reviews/a5_20261213.md)。
+2026-12-13 · A5 体内闭合、A7.1 标量反解与 A7.2 平壁修正已接入，见[通道试验](../Benchmarks/ChannelWMLES/README.md)，物理适用范围仍需验证。当前仅考虑 **A5 Smagorinsky LES 与 A7 平壁及曲面 WMLES**。首个工程目标是 Smagorinsky 加 Spalding。A6 暂缓，保留原研究记录。A5 实现与剩余验证见[记录](../Tests/Reviews/a5_20261213.md)。
 
 ## 1. 决策与边界
 
-模型接入时参见 [P4 物理模型接口与迁移方案](PhysicsModelInterfaces.md)。该方案处于设计阶段，沿用本计划的模型公式、采样单位与适用条件。
+模型接入时参见 [P4 物理模型接口与迁移方案](PhysicsModelInterfaces.md)。旋转域的速度与力项约定见[LES 与滑移界面设计](LESAndSlidingInterface.md)。两者均为提案，固定域沿用现有模型公式、采样单位与适用条件。
 
 - 沿用 D3Q19、三阶平衡态、BGK、原地 AA、一层 ghost、FP64 运算和 FP32 偏差存储。复用 AMReX 的 Geometry、BoxArray、DistributionMapping、ParallelFor、设备容器和锁页缓冲。维持主机暂存及 Halo Begin/Finish 顺序。无新增湍流输运方程、全场速度或常驻涡黏度场。
 - 体内闭合与壁面剪切分开选择。下表前三项已接入，spalding 限单层 x/z 周期的 y 平壁通道，正系数与海绵组合受限。首版只支持静止光滑壁面。周期、对称、开放面不施加壁面律。无合格壁面却指定壁面律时明确报错。后续模式未实现前不得静默降级。
@@ -16,7 +16,7 @@
 | smagorinsky | resolved | A5 | 显式给出有限、非负的 turbulence.cs。首轮 0.10，零值走原分子路径 |
 | smagorinsky | spalding | A7 | 正 Cs，静止双平壁。wall.sample_layer 从 1 起，不超过半通道 |
 | smagorinsky | eb_spalding | A7.3，实验 | 正 Cs，固定分层 STL 的 V23 采样包，禁用 wall.sample_layer |
-| vles | resolved 或 spalding | A6 | 先验证独立体内闭合，再复用已验收的壁面接口。禁止误用 turbulence.cs |
+| vles | 暂不开放 | A6 暂缓 | 先验证独立体内闭合，再复用已验收的壁面接口。禁止误用 turbulence.cs |
 | laminar | spalding | 暂不支持 | 阻止误将壁面建模结果归为直接解析 |
 
 ## 2. 实施前可直接运行的检查
@@ -103,6 +103,8 @@ U=0 直接返回零。拒绝非正 y、ν、ρ 和非有限输入。正根在 (0
 
 ## 5. A6 零方程 VLES
 
+本节仅保留研究设想，当前不分配实施任务、配置键或验证资源。
+
 沿用 [Han & Krajnović 式 (4)、(6)](https://publications.lib.chalmers.se/records/fulltext/local_153097.pdf)。原文采用输运闭合。以下代数方案属于独立研究，尚未冻结。
 
 1. 先离线做量纲和极限表。候选 `νt = Fr ℓm² |S|`、`Lc=Cx h`、`Li=k^(3/2)/ε`、`LK=(ν³/ε)^(1/4)`。正尺度下 `Fr=min(1,[expm1(−βLc/LK)/expm1(−βLi/LK)]^n)`。零应变或零混合长度先返回零涡黏度。无效尺度报告原因。测试用 β=0.1、n=2 只用于检验公式。
@@ -120,7 +122,7 @@ U=0 直接返回零。拒绝非正 y、ν、ρ 和非有限输入。正根在 (0
 | 海绵及特殊边界组合 | 依改动运行 T19、T21、T24、T61、T62、T65 及海绵排力、响应、稀疏合同 | 源项时间语义、零强度一致、正强度排力和波反射。未支持组合在推进前拒绝 |
 | A7 平壁 | 六面单格、T13、T14、湍流通道 | 先通过冲量收支，再验壁面统计。旧方管不能代替湍流通道 |
 | A7 曲面 | T33、T34、T71，多次反射与载荷专项。改 EB2 或包另跑 T69、T70 | 一次与多次反射、峰值内存、质量、力矩、正性及跨卡一致。球体物理验收独立执行 |
-| A6 | A5/A7 对应矩阵及同网格 WMLES 对照 | 附长度和闭合常数、局部求解失败计数与独立验证结果 |
+| A6 暂缓 | A5/A7 对应矩阵及同网格 WMLES 对照 | 附长度和闭合常数、局部求解失败计数与独立验证结果 |
 
 每批按 [AGENTS.md](../AGENTS.md) 补齐实际受影响门槛。当前工作区的包、断点和测试版本以实施时匹配的源码为准。所有性能与数值记录须注明提交、源码清单、测试输入、构建与机器配置。
 
