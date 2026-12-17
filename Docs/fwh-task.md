@@ -4,7 +4,7 @@
 
 分支 codex/exaflow-fw-h，起点 7805de27。首个里程碑是无需求解器、原案例包或 GPU 的人工双桨文件对与独立回放。各阶段进展与证据以[验收台账](fwh-acceptance.csv)为准。P2-A 的人工参考不构成生产回放或声学验收。
 
-以[面采样、文件格式与运动还原协议](../Source/SurfaceSampling.md)为接口依据。先落实 P2-A 至 P2-G，随后逐阶段接入真实流场。独立维护[验收台账](fwh-acceptance.csv)，结果须附候选、命令、环境、实际误差和证据路径。P2-A 已完成[独立解析验证](../Tests/FWH/P2A_results.md)，P2-B 已完成[双读取器实读并冻结布局](../Tests/FWH/P2B_results.md)。P2-C 已通过[独立 CPU 回放与换序验证](../Tests/FWH/P2C_results.md)。P2-D 已通过[刚体运动与速度系还原验证](../Tests/FWH/P2D_results.md)。P2-E 已通过[CPU MPI 分区重排与人工授权续写](../Tests/FWH/P2E_results.md)。P2-F 已完成[固定批长的并行资源与写入开销量测](../Tests/FWH/P2F_results.md)。P2-G 已完成[脱离开发目录的交付验收](../Tests/FWH/P2G_results.md)。[P3 固定盒真实流场接入](../Tests/FWH/P3_results.md)已从隔离测试转入[当前分支的生产构建](../Tests/FWH/P3_production.md)。具名盒预检、V1 并行发布与真实 1→2→1 卡断点归档授权通过，真实 2→4 卡恢复待验。
+以[面采样、文件格式与运动还原协议](../Source/SurfaceSampling.md)为接口依据。先落实 P2-A 至 P2-G，随后逐阶段接入真实流场。独立维护[验收台账](fwh-acceptance.csv)，结果须附候选、命令、环境、实际误差和证据路径。P2-A 已完成[独立解析验证](../Tests/FWH/P2A_results.md)，P2-B 已完成[双读取器实读并冻结布局](../Tests/FWH/P2B_results.md)。P2-C 已通过[独立 CPU 回放与换序验证](../Tests/FWH/P2C_results.md)。P2-D 已通过[刚体运动与速度系还原验证](../Tests/FWH/P2D_results.md)。P2-E 已通过[CPU MPI 分区重排与人工授权续写](../Tests/FWH/P2E_results.md)。P2-F 已完成[固定批长的并行资源与写入开销量测](../Tests/FWH/P2F_results.md)。P2-G 已完成[脱离开发目录的交付验收](../Tests/FWH/P2G_results.md)。[P3 固定盒真实流场接入](../Tests/FWH/P3_results.md)已从隔离测试转入[当前分支的生产构建](../Tests/FWH/P3_production.md)。具名盒预检、V1 并行发布与真实 1→2→1 卡断点归档授权通过，[真实 2→4 卡恢复](../Tests/FWH/P3_integration.md)已通过。2026-12-18，P3 在本地 `main` 完成集成，提交 `5a525558`，标签 `exaflow-fwh-p3-20261218`。修订前 P3 原程序直接互读仍缺，已批准以留存版本双向续算和兼容性组合验证替代。
 
 ## 分工与移交
 
