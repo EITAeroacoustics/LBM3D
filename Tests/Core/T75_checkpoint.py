@@ -189,10 +189,10 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
     extra = []
     if refined:
         extra = [
-            "lbm3d.sample_plane_path=actual.xdmf",
+            "lbm3d.sample_plane_path=actual",
             "lbm3d.sample_plane_position=16",
             "lbm3d.sample_plane_axis=2",
-            "lbm3d.volume_path=volume.xdmf",
+            "lbm3d.volume_path=volume",
         ]
 
     def loads(log):

@@ -254,7 +254,7 @@ mpiexec -n 4 build/lbm3d/lbm3d_solver_contract \
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `exaflow`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）；截面位置会在推进前按案例几何校验。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，按 65,536 点一批输出终态稀疏宏观量并保持输入顺序，分层时取最细有效层；输入与输出必须指向不同文件。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～30 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。通用诊断的调度与输出集中在应用层 `RunDiagnostics`，只读状态归约由 Solver 提供；Surfel 修正器及其专项输出由 `SurfelRunAdapter` 管理，求解驱动器与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 
-固定分层 Surfel 包可另设 `lbm3d.surfel_density_path=surface.xdmf`，在终态并行输出可由 ParaView 打开的EB2 面片及面元质心密度 `rho`。各 rank 并行写同一个 HDF5 文件。密度由附近完整流体格点在面元质心处直接加权线性重构。只有显式请求时才分配表面附近的临时单分量场。此输出要求用当前前处理器重新生成含 `SurfelFacets` 的案例包；不输出逐面片载荷或独立压力列。
+固定分层 Surfel 包可另设 `lbm3d.surfel_density_path=surface`，在终态并行输出可由 ParaView 打开的 EB2 面片及面元质心密度 `rho`。各 rank 并行写同一个 HDF5 文件。密度由附近完整流体格点在面元质心处直接加权线性重构。只有显式请求时才分配表面附近的临时单分量场。此输出要求用当前前处理器重新生成含 `SurfelFacets` 的案例包；不输出逐面片载荷或独立压力列。
 
 固定探针可按组配置；各组独立指定点表、输出文件、字段和间隔，字段仅支持 `rho ux uy uz`，不提供压力选项。例如：
 
@@ -274,7 +274,7 @@ lbm3d.probe.velocity.interval_steps = 1
 
 单组同样设置 `lbm3d.probe_groups` 并声明一个组。原生 `lbm3d.probe_series_*` 入口已移除。用户配置采用[具名探针组](../Examples/InputNames.md)，CSV 统一读取 `coarse_step`。
 
-需要两张末态截面时，第二张使用 `lbm3d.sample_plane2_path`、`lbm3d.sample_plane2_axis`，并指定单层的 `lbm3d.sample_plane2_index` 或分层的 `lbm3d.sample_plane2_position`；两张均从同一末态分布函数读取瞬时宏观量。小球案例的 `--export-center-plane` 同时输出球心 `x-z` 与 `x-y` 截面，后者可观察沿 `y` 方向的非轴对称流场。示例：`lbm3d.sample_plane2_path=center_z.xdmf lbm3d.sample_plane2_axis=2 lbm3d.sample_plane2_position=96`。
+需要两张末态截面时，第二张使用 `lbm3d.sample_plane2_path`、`lbm3d.sample_plane2_axis`，并指定单层的 `lbm3d.sample_plane2_index` 或分层的 `lbm3d.sample_plane2_position`；两张均从同一末态分布函数读取瞬时宏观量。小球案例的 `--export-center-plane` 同时输出球心 `x-z` 与 `x-y` 截面，后者可观察沿 `y` 方向的非轴对称流场。示例：`lbm3d.sample_plane2_path=center_z lbm3d.sample_plane2_axis=2 lbm3d.sample_plane2_position=96`。
 
 启用稀疏采样时，根 rank 在初态读取前逐行检查 CSV 格式和坐标范围，不常驻一份预检点集；终态按实际网格层级定位并采样。
 
@@ -487,7 +487,7 @@ python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
 
 ### 性能剖析
 
-开发接口设置 `lbm3d.sample_plane_path=center_y.xdmf lbm3d.sample_plane_axis=1 lbm3d.sample_plane_position=96`。第二截面使用 `sample_plane2_*`。输出仅含未被细层覆盖的单元，保留各层实际格宽，HDF5 数据与 XDMF 入口须一起移动。CPU 测试目标 `lbm3d_plane_reference` 用 MultiFabUtil 的切片和细层遮罩作独立计数。GPU 路径直接采样物理宏观量。
+开发接口设置 `lbm3d.sample_plane_path=center_y lbm3d.sample_plane_axis=1 lbm3d.sample_plane_position=96`。第二截面使用 `sample_plane2_*`。输出仅含未被细层覆盖的单元，保留各层实际格宽，HDF5 数据与 XDMF 入口须一起移动。CPU 测试目标 `lbm3d_plane_reference` 用 MultiFabUtil 的切片和细层遮罩作独立计数。GPU 路径直接采样物理宏观量。
 
 使用启用 TinyProfiler 的独立 AMReX 安装可查看 `LBM.*` 区间。测试构建的 `lbm3d.mpi_profile=1` 与 `lbm3d.timing=1` 配合，按层输出 10 步预热后 20 步的逐 rank 统计。正式计时关闭剖析。分区默认保持自动，额外权重仅供实测调优，见 [T76](../Tests/Core/T76_d96_mapping.py)。
 
@@ -505,7 +505,7 @@ python3 Tests/Core/T76_d96_mapping.py /path/to/test/lbm3d_solver_contract /path/
 
 ### 终态 Parallel HDF5 与 XDMF 3.0
 
-使用带并行 HDF5 的 AMReX 求解器。开发输入为 `lbm3d.sample_plane_path`、`lbm3d.sample_plane2_path`、`lbm3d.surfel_density_path`、`lbm3d.volume_path`，均独立可选。指定 `.xdmf` 或 `.h5` 即生成同目录同主名的一对文件，见[普通输入示例](../Examples/InputNames.md)。终态文件根属性为 `layout_version=2`、`coarse_step`、`time`，与探针 CSV 和 AA 断点分开。写入使用 MPIO，根进程在全体关闭 HDF5 成功后发布 XDMF。中断时可能留下未发布的数据及临时文件，重跑请选择新名称。
+使用带并行 HDF5 的 AMReX 求解器。开发输入为 `lbm3d.sample_plane_path`、`lbm3d.sample_plane2_path`、`lbm3d.surfel_density_path`、`lbm3d.volume_path`，均独立可选。指定无扩展名的前缀，程序在同目录生成同名 `.xdmf` 和 `.h5` 文件，见[普通输入示例](../Examples/InputNames.md)。终态文件根属性为 `layout_version=2`、`coarse_step`、`time`，与探针 CSV 和 AA 断点分开。写入使用 MPIO，根进程在全体关闭 HDF5 成功后发布 XDMF。中断时可能留下未发布的数据及临时文件，重跑请选择新名称。
 
 - 截面沿用包含请求位置的最细格心平面。只输出未覆盖的流体格和切格。相邻单元共享几何点，2:1 接边在粗格边上加入细格端点，Mixed 多边形保留粗格宏观量。单元值从物理方向按需读取。
 - 表面保留 EB2 多边形绕序，完全相同的有限坐标共享一个点，使用流体侧面元质心重构的 Cell Data `rho`。不同 rank 的点编号可变，相同面元的几何和质心密度必须一致。

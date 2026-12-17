@@ -1,4 +1,3 @@
-#include "ScientificOutput.H"
 #include "RunDiagnostics.H"
 
 #include "DiagnosticOptions.H"
@@ -64,9 +63,7 @@ DiagnosticsConfig::DiagnosticsConfig(
     std::vector<input::OutputFile> const* user_outputs) {
   amrex::ParmParse lbm_pp("lbm3d");
   lbm_pp.query("volume_path", volume_path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(volume_path.empty() ||
-                                       IsScientificOutput(volume_path),
-                                   "lbm3d.volume_path requires .xdmf or .h5");
+
   lbm_pp.query("metrics_interval", metrics_interval);
   lbm_pp.query("field_summary", field_summary);
   lbm_pp.query("timing", timing);
@@ -87,8 +84,7 @@ DiagnosticsConfig::DiagnosticsConfig(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(request.axis >= 0 && request.axis < 3,
                                      "lbm3d." + name +
                                          "_axis must be 0, 1, or 2.");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(IsScientificOutput(request.path),
-                                     "Sample plane requires .xdmf or .h5");
+
     if (request.has_position) {
       request.index =
           PlaneIndexAtPosition(output_geometry, request.axis, position,
@@ -158,18 +154,12 @@ DiagnosticsConfig::DiagnosticsConfig(
       "Benchmark timing and LBM_FIELD_FIFO require LBM_ENABLE_TEST_HOOKS.");
 #endif
   lbm_pp.query("surfel_density_path", surface_path);
-  auto const& surface = surface_path;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      surface.empty() || IsScientificOutput(surface),
-      "lbm3d.surfel_density_path requires .xdmf or .h5");
-  needs_mask = !probe_groups.empty() || !sample_points_input.empty() ||
-               !surface.empty() || !volume_path.empty();
+  bool has_fields = !surface_path.empty() || !volume_path.empty();
   for (auto const& plane : sample_planes)
-    needs_mask |= IsScientificOutput(plane.path);
+    has_fields |= !plane.path.empty();
+  needs_mask =
+      has_fields || !probe_groups.empty() || !sample_points_input.empty();
   if (lbm_pp.query("series_interval_steps", series_interval)) {
-    bool has_fields = IsScientificOutput(surface) || !volume_path.empty();
-    for (auto const& plane : sample_planes)
-      has_fields |= IsScientificOutput(plane.path);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         series_interval > 0 && has_fields && !timing,
         "lbm3d.series_interval_steps requires a positive interval, an XDMF "
@@ -180,7 +170,7 @@ DiagnosticsConfig::DiagnosticsConfig(
       if (user_outputs) {
         outputs = *user_outputs;
       } else {
-        // Direct callers retain per-format overwrite rules outside both inputs.
+        // Direct callers use the same prefix and protected input checks.
         outputs = InternalFiles(*this).Resolve();
         if (!outputs.empty()) {
           namespace fs = std::filesystem;

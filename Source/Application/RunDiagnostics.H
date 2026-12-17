@@ -2,6 +2,7 @@
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
 #include "OutputMask.H"
+#include "SamplePlane.H"
 #include "SamplePointPlan.H"
 #include "StepObserver.H"
 #include <FilePlan.H>
@@ -116,6 +117,9 @@ private:
   double PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy);
   OutputMask& m_mask;
   std::vector<VolumeRegion> m_volume_plan;
+  std::array<PlanePlan, 2> m_planes;
+  void WriteFields(std::vector<LBM3D const*> const& levels,
+                   std::vector<amrex::BoxArray> const& covered, int first_step);
   int m_first_frame = -1, m_last_frame = -1;
   void ObserveStep();
   void FinishObservers();

@@ -132,7 +132,7 @@ amrex.the_arena_init_size = 0
             *model,
             "ibm.load_interval=1",
             "max_step=20",
-            f"lbm3d.surfel_density_path={surface}",
+            f"lbm3d.surfel_density_path={surface.with_suffix('')}",
         )
         rows = IBM_LOAD.findall(log)
         if [int(row[0]) for row in rows] != list(range(1, 21)):

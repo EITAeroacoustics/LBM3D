@@ -2,13 +2,21 @@
 #define LBM3D_SCIENTIFIC_FILE_H_
 #include "StagedTextFile.H"
 #include <AMReX_ParallelDescriptor.H>
-#ifdef AMREX_USE_HDF5
 #include <hdf5.h>
 #include <filesystem>
 #include <iomanip>
 #include <string>
 
 namespace lbm3d {
+enum class FieldLifetime { Static, PerFrame };
+enum class FieldAssociation { Cell, Node };
+struct FieldDescriptor {
+  char const* name;
+  hid_t type;
+  int components;
+  FieldLifetime lifetime;
+  FieldAssociation association = FieldAssociation::Cell;
+};
 class ScientificFile {
   static constexpr char xml_header[] =
       "<?xml version=\"1.0\"?>\n<Xdmf Version=\"3.0\"><Domain>\n";
@@ -27,11 +35,11 @@ protected:
   hid_t m_file, m_transfer, m_frame;
   bool m_series, m_append;
   std::string m_prefix, m_static_prefix;
-  static bool Dynamic(std::string const& name) {
-    return name == "rho" || name == "velocity";
+  bool Writes(FieldLifetime lifetime) const {
+    return !m_append || lifetime == FieldLifetime::PerFrame;
   }
-  std::string const& Prefix(std::string const& name) const {
-    return Dynamic(name) ? m_prefix : m_static_prefix;
+  std::string const& Prefix(FieldLifetime lifetime) const {
+    return lifetime == FieldLifetime::PerFrame ? m_prefix : m_static_prefix;
   }
   std::ostream& m_grid = m_text.Stream();
   void Check(bool ok) const {
@@ -42,9 +50,8 @@ protected:
 public:
   ScientificFile(std::string const& path, double time, int step,
                  std::string const& grid, int first_step)
-      : m_xml(std::filesystem::path(path).replace_extension(".xdmf")),
-        m_data(std::filesystem::path(path).replace_extension(".h5")),
-        m_series(first_step >= 0), m_append(m_series && step != first_step) {
+      : m_xml(path + ".xdmf"), m_data(path + ".h5"), m_series(first_step >= 0),
+        m_append(m_series && step != first_step) {
     auto access = H5Pcreate(H5P_FILE_ACCESS);
     Check(access >= 0 &&
           H5Pset_fapl_mpio(access, amrex::ParallelDescriptor::Communicator(),
@@ -116,8 +123,7 @@ public:
   }
 
   static bool FinishSeries(std::string const& path) {
-    auto const xml =
-        std::filesystem::path(path).replace_extension(".xdmf").string();
+    auto const xml = path + ".xdmf";
     StagedTextFile text;
     if (!ResumeSeries(text, xml + ".tmp"))
       return false;
@@ -126,5 +132,4 @@ public:
   }
 };
 } // namespace lbm3d
-#endif
 #endif

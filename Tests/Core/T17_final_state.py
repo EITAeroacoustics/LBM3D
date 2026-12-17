@@ -164,7 +164,7 @@ def main() -> None:
             command.extend(
                 (
                     "amr.max_grid_size=8",
-                    f"lbm3d.sample_plane_path={sampled_plane}",
+                    f"lbm3d.sample_plane_path={sampled_plane.with_suffix('')}",
                     "lbm3d.sample_plane_axis=1",
                     "lbm3d.sample_plane_index=8",
                 )
@@ -174,7 +174,7 @@ def main() -> None:
         if mode in invalid_planes:
             command.extend(
                 (
-                    f"lbm3d.sample_plane_path={args.run_root / 'invalid_plane.xdmf'}",
+                    f"lbm3d.sample_plane_path={args.run_root / 'invalid_plane'}",
                     invalid_planes[mode][0],
                 )
             )

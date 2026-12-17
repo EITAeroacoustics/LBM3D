@@ -213,20 +213,27 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
   return std::nullopt;
 }
 
+void RunDiagnostics::WriteFields(std::vector<LBM3D const*> const& levels,
+                                 std::vector<amrex::BoxArray> const& covered,
+                                 int first_step) {
+  for (std::size_t i = 0; i < m_config.sample_planes.size(); ++i) {
+    auto const& request = m_config.sample_planes[i];
+    if (!request.path.empty())
+      WriteNativePlane(levels, covered, request.axis, request.index,
+                       request.path, m_mask, m_planes[i], first_step);
+  }
+  if (!m_config.volume_path.empty())
+    WriteVolumeXdmf(m_config.volume_path, levels, covered, m_mask,
+                    m_volume_plan, first_step);
+}
+
 int RunDiagnostics::WriteFrame(std::vector<LBM3D const*> const& levels,
                                std::vector<amrex::BoxArray> const& covered) {
   int step = levels.front()->Step();
   AMREX_ALWAYS_ASSERT(SeriesEnabled() && step > m_last_frame);
   if (m_first_frame < 0)
     m_first_frame = step;
-  auto& mask = m_mask;
-  for (auto const& request : m_config.sample_planes)
-    if (!request.path.empty())
-      WriteNativePlane(levels, covered, request.axis, request.index,
-                       request.path, &mask, m_first_frame);
-  if (!m_config.volume_path.empty())
-    WriteVolumeXdmf(m_config.volume_path, levels, covered, mask, m_volume_plan,
-                    m_first_frame);
+  WriteFields(levels, covered, m_first_frame);
   m_last_frame = step;
   amrex::Print() << "LBM_SERIES coarse_step=" << step
                  << " time=" << levels.front()->Time() << '\n';
@@ -260,16 +267,8 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
   if (m_config.field_summary) {
     PrintStateSummary(solver);
   }
-  for (auto const& request : m_config.sample_planes) {
-    if (!request.path.empty() && !SeriesEnabled()) {
-      WriteNativePlane({&solver}, {}, request.axis, request.index, request.path,
-                       &m_mask);
-    }
-  }
-  if (!SeriesEnabled() && !m_config.volume_path.empty()) {
-    auto& mask = m_mask;
-    WriteVolumeXdmf(m_config.volume_path, {&solver}, {}, mask, m_volume_plan);
-  }
+  if (!SeriesEnabled())
+    WriteFields({&solver}, {}, -1);
   if (!m_config.sample_points_input.empty()) {
     WriteSamplePoints({&solver}, m_config.sample_points_input,
                       m_config.sample_points_output, m_mask);
@@ -291,18 +290,8 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
   }
   RequireCompletedTiming(step);
   auto const levels = HierarchyLevels(hierarchy);
-  auto& mask = m_mask;
-  for (auto const& request : m_config.sample_planes) {
-    if (!request.path.empty()) {
-      if (SeriesEnabled())
-        continue;
-      WriteNativePlane(levels, hierarchy.CoveredRegions(), request.axis,
-                       request.index, request.path, &mask);
-    }
-  }
-  if (!SeriesEnabled() && !m_config.volume_path.empty())
-    WriteVolumeXdmf(m_config.volume_path, levels, hierarchy.CoveredRegions(),
-                    mask, m_volume_plan);
+  if (!SeriesEnabled())
+    WriteFields(levels, hierarchy.CoveredRegions(), -1);
   if (!m_config.sample_points_input.empty()) {
     WriteSamplePoints(levels, m_config.sample_points_input,
                       m_config.sample_points_output, m_mask);

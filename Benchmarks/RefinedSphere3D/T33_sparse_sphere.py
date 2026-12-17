@@ -265,10 +265,10 @@ def main() -> None:
                     "amrex.the_arena_init_size=0",
                     *(
                         (
-                            f"lbm3d.sample_plane_path={args.output / 'center_y.xdmf'}",
+                            f"lbm3d.sample_plane_path={args.output / 'center_y'}",
                             "lbm3d.sample_plane_axis=1",
                             "lbm3d.sample_plane_position=96",
-                            f"lbm3d.sample_plane2_path={args.output / 'center_z.xdmf'}",
+                            f"lbm3d.sample_plane2_path={args.output / 'center_z'}",
                             "lbm3d.sample_plane2_axis=2",
                             "lbm3d.sample_plane2_position=96",
                         )

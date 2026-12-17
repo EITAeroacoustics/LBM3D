@@ -13,6 +13,12 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_field_plans(self):
+        mesh = regression.plan(["Source/Output/MeshLayout.H"])
+        self.assertLessEqual({"mesh-contract", "field-io"}, mesh["additional"].keys())
+        sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
+        self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
+
     def test_kernel_policy_headers(self):
         for name, jobs in (
             ("RelaxationPolicy", {"consumer", "aa", "08", "61-sparse-sponge"}),

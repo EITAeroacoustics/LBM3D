@@ -109,6 +109,9 @@ if (LBM_PREPROCESS_ONLY)
         Source/Model/RefinedLevelInput.H
         Source/Preprocess/SurfelTypes.H)
     include(cmake/PreprocessTargets.cmake)
+    add_executable(lbm3d_mesh_field_contract EXCLUDE_FROM_ALL Tests/Core/mesh_field_contract.cpp)
+    target_include_directories(lbm3d_mesh_field_contract PRIVATE Source/Output Source/Input)
+    target_link_libraries(lbm3d_mesh_field_contract PRIVATE AMReX::amrex_3d)
     install(TARGETS lbm3d_caseio lbm3d_caseio_writer EXPORT LBM3DTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(FILES ${lbm3d_caseio_headers}
@@ -211,6 +214,7 @@ add_library(exaflow_objects OBJECT
     Source/Sampling/SamplePoints.cpp
     Source/Output/ProbeSeries.cpp
     Source/Application/SurfelRunAdapter.cpp
+    Source/Sampling/SurfelSampler.cpp
     Source/Output/SurfelSurfaceDensity.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp)
@@ -238,6 +242,17 @@ add_executable(lbm3d_solver_contract EXCLUDE_FROM_ALL Tests/Core/ContractInput.c
 target_link_libraries(lbm3d_solver_contract PRIVATE exaflow_objects)
 setup_target_for_cuda_compilation(exaflow)
 setup_target_for_cuda_compilation(lbm3d_solver_contract)
+# Link wrappers are confined to an explicit Linux diagnostic target.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(lbm3d_field_io_trace EXCLUDE_FROM_ALL
+        Source/Input/ConfigEntry.cpp Tests/Core/field_io_trace.cpp)
+    target_link_libraries(lbm3d_field_io_trace PRIVATE exaflow_objects)
+    target_link_options(lbm3d_field_io_trace PRIVATE
+        "$<HOST_LINK:LINKER:--wrap=H5Dwrite>"
+        "$<HOST_LINK:LINKER:--wrap=H5Fclose>"
+        "$<HOST_LINK:LINKER:--wrap=MPI_Alltoall>")
+    setup_target_for_cuda_compilation(lbm3d_field_io_trace)
+endif ()
 if (LBM_ENABLE_TEST_HOOKS)
     add_subdirectory(Tools/verification)
     add_dependencies(exaflow lbm3d_compare_state)

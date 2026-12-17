@@ -215,7 +215,7 @@ def main() -> None:
                 if ranks == 1 and steps == 1:
                     plane = directory / "odd_inlet.xdmf"
                     extra_options = (
-                        f"lbm3d.sample_plane_path={plane}",
+                        f"lbm3d.sample_plane_path={plane.with_suffix('')}",
                         "lbm3d.sample_plane_axis=0",
                         "lbm3d.sample_plane_index=0",
                     )
@@ -247,7 +247,7 @@ def main() -> None:
                             nu=0.1,
                             cells_per_axis=24,
                             extra_options=(
-                                f"lbm3d.sample_plane_path={outlet_plane}",
+                                f"lbm3d.sample_plane_path={outlet_plane.with_suffix('')}",
                                 "lbm3d.sample_plane_axis=0",
                                 "lbm3d.sample_plane_index=23",
                             ),
@@ -311,7 +311,7 @@ def main() -> None:
             if ranks == 1:
                 plane = transient / f"inlet_step{steps}.xdmf"
                 extra_options = (
-                    f"lbm3d.sample_plane_path={plane}",
+                    f"lbm3d.sample_plane_path={plane.with_suffix('')}",
                     "lbm3d.sample_plane_axis=0",
                     "lbm3d.sample_plane_index=0",
                 )
@@ -342,7 +342,7 @@ def main() -> None:
                     nu=0.1,
                     cells_per_axis=24,
                     extra_options=(
-                        f"lbm3d.sample_plane_path={outlet_plane}",
+                        f"lbm3d.sample_plane_path={outlet_plane.with_suffix('')}",
                         "lbm3d.sample_plane_axis=0",
                         "lbm3d.sample_plane_index=23",
                     ),

@@ -341,7 +341,7 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
 }
 
 void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step) {
-  if (IsScientificOutput(m_surface_density_path)) {
+  if (!m_surface_density_path.empty()) {
     WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
                               m_surface, m_surface_density_path, first_step);
     m_surface_series = true;

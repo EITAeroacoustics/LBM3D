@@ -13,7 +13,6 @@
 #include <tuple>
 
 namespace lbm3d {
-#ifdef AMREX_USE_HDF5
 namespace {
 namespace mpi = amrex::ParallelDescriptor;
 using amrex::Box;
@@ -119,16 +118,15 @@ std::vector<Sample> SampleBatch(LBM3D const& solver, int level,
 }
 
 class VolumeFile : public ScientificFile {
-  struct Field {
-    char const* name;
-    hid_t type;
-    int components;
+  struct Field : FieldDescriptor {
     hid_t dataset = -1;
   };
 
   template <class T, class Generate>
   void Write(Field const& field, Box const& region, Batch const& batch,
              std::vector<Sample> const& samples, Generate generate) {
+    if (!Writes(field.lifetime))
+      return;
     auto space = H5Dget_space(field.dataset);
     Check(space >= 0 && H5Sselect_none(space) >= 0);
     for (auto const& tile : batch) {
@@ -190,20 +188,21 @@ public:
               "NumberType=\"Float\" Precision=\"8\">"
            << dx[2] << " " << dx[1] << " " << dx[0]
            << "</DataItem></Geometry>\n";
-    Field fields[] = {{"rho", H5T_NATIVE_DOUBLE, 1},
-                      {"velocity", H5T_NATIVE_DOUBLE, 3},
-                      {"fluid_fraction", H5T_NATIVE_DOUBLE, 1},
-                      {"cell_kind", H5T_NATIVE_UINT8, 1},
-                      {"fluid_valid", H5T_NATIVE_UINT8, 1},
-                      {"refinement_level", H5T_NATIVE_INT32, 1},
-                      {"cell_width", H5T_NATIVE_DOUBLE, 1}};
+    Field fields[] = {
+        {{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame}},
+        {{"velocity", H5T_NATIVE_DOUBLE, 3, FieldLifetime::PerFrame}},
+        {{"fluid_fraction", H5T_NATIVE_DOUBLE, 1, FieldLifetime::Static}},
+        {{"cell_kind", H5T_NATIVE_UINT8, 1, FieldLifetime::Static}},
+        {{"fluid_valid", H5T_NATIVE_UINT8, 1, FieldLifetime::Static}},
+        {{"refinement_level", H5T_NATIVE_INT32, 1, FieldLifetime::Static}},
+        {{"cell_width", H5T_NATIVE_DOUBLE, 1, FieldLifetime::Static}}};
     auto create = H5Pcreate(H5P_DATASET_CREATE);
     Check(create >= 0 && H5Pset_fill_time(create, H5D_FILL_TIME_NEVER) >= 0);
     for (auto& field : fields) {
       bool vector = field.components == 3;
       hsize_t dims[] = {hsize_t(n[2]), hsize_t(n[1]), hsize_t(n[0]),
                         hsize_t(field.components)};
-      if (!m_append || Dynamic(field.name)) {
+      if (Writes(field.lifetime)) {
         auto space = H5Screate_simple(vector ? 4 : 3, dims, nullptr);
         Check(space >= 0);
         field.dataset = H5Dcreate2(group, field.name, field.type, space,
@@ -219,7 +218,7 @@ public:
              << "\" Precision=\"" << H5Tget_size(field.type)
              << "\" Dimensions=\"" << n[2] << " " << n[1] << " " << n[0]
              << (vector ? " 3" : "") << "\">" << m_data.filename().string()
-             << ":/" << Prefix(field.name) << name << "/" << field.name
+             << ":/" << Prefix(field.lifetime) << name << "/" << field.name
              << "</DataItem></Attribute>\n";
     }
     Check(H5Pclose(create) >= 0);
@@ -236,8 +235,6 @@ public:
                       v[1] = s.value.uy;
                       v[2] = s.value.uz;
                     });
-      if (m_append)
-        continue;
       Write<double>(fields[2], region, batch, rows,
                     [](Sample const& s, double* v) { *v = s.mask.fraction; });
       Write<std::uint8_t>(
@@ -264,14 +261,12 @@ public:
   }
 };
 } // namespace
-#endif
 
 void WriteVolumeXdmf(std::string const& path,
                      std::vector<LBM3D const*> const& levels,
                      std::vector<amrex::BoxArray> const& covered,
                      OutputMask const& mask, std::vector<VolumeRegion>& plan,
                      int first_step) {
-#ifdef AMREX_USE_HDF5
   BL_PROFILE("LBM.WriteVolumeXdmf");
   VolumeFile file(path, levels.front()->Time(), levels.front()->Step(),
                   "Volume", first_step);
@@ -297,8 +292,5 @@ void WriteVolumeXdmf(std::string const& path,
   }
   file.Finish();
   amrex::Print() << "LBM_VOLUME path=" << path << " regions=" << count << '\n';
-#else
-  amrex::Abort("XDMF output requires AMReX_HDF5=ON.");
-#endif
 }
 } // namespace lbm3d

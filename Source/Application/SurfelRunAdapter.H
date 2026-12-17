@@ -19,7 +19,7 @@ struct DiagnosticsConfig;
 enum class WallModel;
 class LBM3D;
 class OutputMask;
-struct SurfaceSamplingPlan;
+struct SurfaceOutputPlan;
 class PopulationStepCorrection;
 struct GridLayout;
 struct SurfaceOptions {
@@ -93,7 +93,7 @@ private:
   LoadedCasePackage const& m_package;
   std::string m_surface_density_path;
   OutputMask const* m_mask;
-  std::unique_ptr<SurfaceSamplingPlan> m_surface;
+  std::unique_ptr<SurfaceOutputPlan> m_surface;
   bool m_surface_series = false;
   int m_load_interval = 0;
   double m_base_volume = 0.0;

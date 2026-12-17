@@ -170,6 +170,12 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 
 **科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
 
+**显式网格与并行写入。** 修改 `MeshFile`、`MeshLayout` 或共用写入器时，另外执行以下检查。两个专项目标均需显式构建，不安装。
+
+1. CPU 构建 `lbm3d_mesh_field_contract`，空目录中用 `mpirun -np 4` 启动，再用 `python3 Tests/Core/check_mesh_field.py <目录>/trial.xdmf` 验证三进程空选区、静态节点量与逐帧面元量。
+2. 使用同一 FixedSTL 案例包和关闭测试钩子的两个程序，运行 `python3 Tests/Core/field_io_benchmark.py <基线> <候选> <包> <新目录> --ranks 4 --case mesh`。另换新目录测 `--case all`。交错三轮，保留设备与负载记录，逐轮核对数据摘要。
+3. 单独构建 CUDA 目标 `lbm3d_field_io_trace`，在支持 GNU 链接包装的环境以四卡复放双截面、体场、表面，间隔一步、运行三步。逐进程核对 `FIELD_TRACE` 的实际集合次数、空选区、回退原因及首帧后的拓扑通信。跟踪程序不用于计时。
+
 **处理共用输入。** 初次运行按依赖准备输入。T34 使用 T33 的包，T61 各模式自行准备小球。T29 需要 T28 完整结果，T30 各模式需要 T29。同一设置下完整 T28 包含结构检查，按需和定版计划均在 `covered` 中标出由 T28 覆盖的 `structure`。核对结构结果齐全后可省一次启动，独立保留 `thin`。T74 写包、剖析、汇总按顺序进行。T78、T80、T77 和故障注入可共用同一份合格的初态包，各自使用独立输出目录。
 
 **限制验证程序本身的开销。** T28 同次遍历统计全域和三个界面带。T29 仅展开密度，仍校验四分量输入长度。T30 逐字节一致才复用同一时刻的摘要。T34 和 T61 边读边计算整场和逐层 SHA-256，仍核对 19 个分量、有效字节数和进程退出状态。T72 和 T75 顺序读取 HDF5 块，T75 逐块比较路径和原始字节。安装模板按批次计算摘要。不同候选不共享运行结果。

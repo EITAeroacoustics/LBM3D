@@ -422,14 +422,14 @@ def main() -> None:
         (
             "duplicate_planes",
             [
-                f"lbm3d.sample_plane_path={args.run_root / 'same_plane.xdmf'}",
-                f"lbm3d.sample_plane2_path={args.run_root / 'same_plane.xdmf'}",
+                f"lbm3d.sample_plane_path={args.run_root / 'same_plane'}",
+                f"lbm3d.sample_plane2_path={args.run_root / 'same_plane'}",
             ],
         ),
         (
             "plane_overwrites_points",
             [
-                f"lbm3d.sample_plane_path={args.run_root / 'same_output.xdmf'}",
+                f"lbm3d.sample_plane_path={args.run_root / 'same_output'}",
                 f"lbm3d.sample_points_input={probes}",
                 f"lbm3d.sample_points_output={args.run_root / 'same_output.xdmf'}",
             ],

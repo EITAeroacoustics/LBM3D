@@ -262,7 +262,7 @@ def check(
 
     step = 400 if duct else 11
     extra = (
-        ["lbm3d.sample_plane_path=expected.xdmf"]
+        ["lbm3d.sample_plane_path=expected"]
         if duct
         else ["checkpoint.interval=10"]
     )

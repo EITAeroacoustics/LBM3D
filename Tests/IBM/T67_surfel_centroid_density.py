@@ -171,7 +171,7 @@ def main() -> None:
                 "physics.nu=0.02",
                 f"max_step={steps}",
                 f"package.path={package}",
-                f"lbm3d.surfel_density_path={surface}",
+                f"lbm3d.surfel_density_path={surface.with_suffix('')}",
                 "amrex.the_arena_init_size=0",
             ]
             run(command, run_dir / "solver.log", env)

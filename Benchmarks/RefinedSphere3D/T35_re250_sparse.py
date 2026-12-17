@@ -549,19 +549,19 @@ def main() -> None:
         if args.export_center_plane:
             solver_options.extend(
                 (
-                    f"lbm3d.sample_plane_path={args.output / 'center_y.xdmf'}",
+                    f"lbm3d.sample_plane_path={args.output / 'center_y'}",
                     "lbm3d.sample_plane_axis=1",
                     f"lbm3d.sample_plane_position={format_real(settings['center'][1])}",
-                    f"lbm3d.sample_plane2_path={args.output / 'center_z.xdmf'}",
+                    f"lbm3d.sample_plane2_path={args.output / 'center_z'}",
                     "lbm3d.sample_plane2_axis=2",
                     f"lbm3d.sample_plane2_position={format_real(settings['center'][2])}",
                 )
             )
         if args.export_volume:
-            solver_options.append(f"lbm3d.volume_path={args.output / 'volume.xdmf'}")
+            solver_options.append(f"lbm3d.volume_path={args.output / 'volume'}")
         if args.export_surfel_density:
             solver_options.append(
-                f"lbm3d.surfel_density_path={args.output / 'surface.xdmf'}"
+                f"lbm3d.surfel_density_path={args.output / 'surface'}"
             )
         if sample_points_input is not None:
             solver_options.extend(

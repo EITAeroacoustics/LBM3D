@@ -1,6 +1,5 @@
 #include "DiagnosticOptions.H"
 #include "ProbeSeries.H"
-#include "ScientificOutput.H"
 
 #include <UserInput.H>
 
@@ -47,27 +46,22 @@ void DeclareField(input::FilePlan& files, std::string const& key,
                   std::string const& path) {
   if (path.empty())
     return;
-  auto file = std::filesystem::path(path);
-  auto const stem = file.stem().string();
-  if (stem.empty() || stem.find_first_of("<>&\":\r\n") != std::string::npos)
+  auto const name = std::filesystem::path(path).filename();
+  if (name.empty() || name == "." || name == ".." || name.has_extension())
+    throw std::runtime_error(
+        key + ": expected an output prefix without a file extension");
+  if (name.string().find_first_of("<>&\":\r\n") != std::string::npos)
     throw std::runtime_error("Invalid XDMF output filename: " + path);
-  auto const xml = file.replace_extension(".xdmf").string();
-  for (auto const& target :
-       {xml, xml + ".tmp", file.replace_extension(".h5").string()})
+  auto const xml = path + ".xdmf";
+  for (auto const& target : {xml, xml + ".tmp", path + ".h5"})
     files.Output(key, target, "plane output, surface or volume", true);
 }
 
 namespace {
 void ReadField(input::OptionReader& options, std::string const& key,
                std::string const& target) {
-  auto const& entry = options.Read(key);
-  auto const& prefix = entry.words.front();
-  auto const name = std::filesystem::path(prefix).filename();
-  if (name.empty() || name == "." || name == ".." || name.has_extension())
-    entry.Fail("expected an output prefix without a file extension");
-  auto const path = prefix + ".xdmf";
-  DeclareField(options.Files(), key, path);
-  options.Set(target, {path});
+  auto const& entry = options.Read(key, target);
+  DeclareField(options.Files(), key, entry.words.front());
 }
 
 void ReadProbes(input::OptionReader& options) {

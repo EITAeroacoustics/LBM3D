@@ -50,6 +50,8 @@ FAMILIES = {
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
 EXTRA = {
+    "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
+    "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实集合写入模式",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
     "bodies": "python3 Tests/Preprocess/named_bodies.py <exaflow_preprocess> <exaflow>",
     "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
@@ -135,6 +137,7 @@ SOURCE = {
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere",
     },
     "Sampling": {
+        "SurfelSampler": "67 73 78 80",
         "SamplePointPlan": "17@probes 22 82@probes user@probes",
         "OutputMask": f"{FIELDS} 82@probes user@fields",
         "StepObserver": f"10 {PROBE}",
@@ -144,7 +147,7 @@ SOURCE = {
         "ProbeSeries": PROBE,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificOutput": f"{FIELDS} 82@probes user@fields",
-        "ScientificFile": f"{FIELDS} 82@probes user@fields",
+        "ScientificFile MeshFile MeshLayout": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
         "VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80",
     },
@@ -268,6 +271,10 @@ SCRIPTS = {
     "Tests/Core/checkpoint_rss.cpp": "T77",
     "Tests/Core/ContractInput.cpp": "build installed install 08 15 70 75",
     "Benchmarks/TGV3D/plane_hdf5.py": "14 17@plane 24",
+    "Tests/Core/field_io_trace.cpp": "field-io",
+    "Tests/Core/field_io_benchmark.py": "field-io",
+    "Tests/Core/mesh_field_contract.cpp": "mesh-contract",
+    "Tests/Core/check_mesh_field.py": "mesh-contract",
     "Tests/Core/installed_fields.py": "field-replay",
     "Tests/Core/installed_cases.py": "installed",
     "Tests/PackageConsumer/VelocityObserver.H": "consumer T84",

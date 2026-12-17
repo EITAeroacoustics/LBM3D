@@ -260,7 +260,7 @@ def main():
         ):
             run(
                 "",
-                direct=[*direct, f"lbm3d.volume_path={directory}/new.xdmf"],
+                direct=[*direct, f"lbm3d.volume_path={directory}/new"],
                 error=f"outside the {reason}",
             )
             assert not list((work / directory).glob("new*"))
