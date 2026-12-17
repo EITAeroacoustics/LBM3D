@@ -1,0 +1,92 @@
+{
+  "a_1_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [48 ... 48]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [61 ... 61]"
+  ],
+  "a_1_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [38 ... 39]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [27 ... 33]"
+  ],
+  "a_2_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [48 ... 48]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [61 ... 61]"
+  ],
+  "abc_10_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [60 ... 60]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [62 ... 62]"
+  ],
+  "abc_10_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [44 ... 46]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [53 ... 64]"
+  ],
+  "abc_1_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [60 ... 60]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [62 ... 62]"
+  ],
+  "abc_1_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [44 ... 46]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [53 ... 64]"
+  ],
+  "abc_2_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [60 ... 60]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [62 ... 62]"
+  ],
+  "abc_2_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [44 ... 46]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [53 ... 64]"
+  ],
+  "abc_5_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [60 ... 60]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [62 ... 62]"
+  ],
+  "abc_5_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [44 ... 46]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [53 ... 64]"
+  ],
+  "abcde_5_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [61 ... 61]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [63 ... 63]"
+  ],
+  "abcde_5_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [45 ... 47]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [53 ... 63]"
+  ],
+  "af_2_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [48 ... 48]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [61 ... 61]"
+  ],
+  "contrast/local/abc_1_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [44 ... 46]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [53 ... 64]"
+  ],
+  "contrast/tmpfs/abc_1_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [44 ... 46]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [53 ... 64]"
+  ],
+  "d_1_r1.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [43 ... 43]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [15 ... 15]"
+  ],
+  "d_1_r2.log": [
+    "[The         Arena] max space (MB) used      spread across MPI: [36 ... 37]",
+    "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+    "[The  Pinned Arena] max space (MB) used      spread across MPI: [7 ... 8]"
+  ]
+}

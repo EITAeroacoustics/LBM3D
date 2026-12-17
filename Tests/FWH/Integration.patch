@@ -1,0 +1,1235 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a6e89e20c90131b1bfb233421c88ef852717a99b..f6f5fd19c14cc9bd9ce3c63185817c7b266313fe 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -45 +45,4 @@ endif ()
+-install(DIRECTORY Examples/UniformFlow Examples/ChannelWMLES
++if (LBM_PREPROCESS_ONLY)
++    add_subdirectory(Acoustics)
++endif ()
++install(DIRECTORY Examples/UniformFlow Examples/ChannelWMLES Examples/FWH
+@@ -46,0 +50 @@ install(DIRECTORY Examples/UniformFlow Examples/ChannelWMLES
++install(FILES Tools/read_fwh.py DESTINATION ${CMAKE_INSTALL_DATADIR}/lbm3d/Tools COMPONENT Runtime)
+@@ -51,0 +56 @@ add_library(lbm3d_caseio STATIC
++    Source/CaseIO/FwhPackage.cpp
+@@ -76,0 +82 @@ set(lbm3d_caseio_headers
++    Source/Case/FwhStencil.H
+@@ -82,0 +89 @@ set(lbm3d_caseio_headers
++    Source/CaseIO/FwhPackage.H
+@@ -183,2 +190 @@ setup_target_for_cuda_compilation(lbm3d_ibm)
+-add_executable(lbm3d
+-    Source/Application/run.cpp
++set(lbm3d_application_sources
+@@ -186,0 +193,2 @@ add_executable(lbm3d
++    Source/Application/FwhPlan.cpp
++    Source/Application/FwhSampling.cpp
+@@ -203,0 +212,4 @@ add_executable(lbm3d
++add_executable(lbm3d Source/Application/run.cpp
++    Source/Application/FwhOutput.cpp Source/Application/FwhSeries.cpp
++    Source/Application/FwhRestart.cpp
++    ${lbm3d_application_sources})
+@@ -489,0 +502,20 @@ setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
++
++add_executable(lbm3d_fwh_sampling_contract EXCLUDE_FROM_ALL
++    Tests/FWH/sampling.cpp ${lbm3d_application_sources})
++target_compile_definitions(lbm3d_fwh_sampling_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
++target_include_directories(lbm3d_fwh_sampling_contract PRIVATE
++    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
++target_link_libraries(lbm3d_fwh_sampling_contract PRIVATE
++    lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
++setup_target_for_cuda_compilation(lbm3d_fwh_sampling_contract)
++
++add_executable(lbm3d_fwh_acceptance EXCLUDE_FROM_ALL
++    Tests/FWH/acceptance.cpp
++    Source/Application/FwhOutput.cpp Source/Application/FwhSeries.cpp
++    Source/Application/FwhRestart.cpp ${lbm3d_application_sources})
++target_compile_definitions(lbm3d_fwh_acceptance PRIVATE LBM_ENABLE_TEST_HOOKS=0)
++target_include_directories(lbm3d_fwh_acceptance PRIVATE
++    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application)
++target_link_libraries(lbm3d_fwh_acceptance PRIVATE
++    lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
++setup_target_for_cuda_compilation(lbm3d_fwh_acceptance)
+diff --git a/Examples/InputMapping.md b/Examples/InputMapping.md
+index 5d624b8d80a81e3d4ddf42a9ab6e74dad0706e54..d66c4c7c79bc5d4c562f6762dfded08f683c76f4 100644
+--- a/Examples/InputMapping.md
++++ b/Examples/InputMapping.md
+@@ -3 +3 @@
+-配合[配置参数](InputNames.md)使用。前处理和求解入口分别解析本阶段的键。表中现有键用于核对内部语义，用户文件只采用一套命名。
++配合[配置参数](InputNames.md)使用。前处理、求解和后处理入口分别解析本阶段的键。表中现有键用于核对内部语义，用户文件只采用一套命名。
+@@ -54,0 +55,15 @@
++## FW-H 采样与 EITFWH 后处理
++
++采样与积分分两次配置。前处理和求解的 `fwh.*` 使用[采样参数](InputNames.md#可选的固定可渗透积分面)。第三步由 `lbm3d_post` 独立解析[后处理参数](InputNames.md#eitfwh)，不经求解器的参数转换。下表说明数据如何传递。
++
++| 来源 | 后处理键或输出 | 处理规则 |
++|---|---|---|
++| 前处理 `fwh.surface.<name>.*` 和求解 `fwh.group.<组名>.surfaces` | `input.surfaces` | 只可选该组已采集的面。不同面分别积分 |
++| 求解 `fwh.restart_mode = continue` | 授权父链 | 断点恢复全部组、参考量及采样窗口。仅在无历史漏帧时可显式延长结束步 |
++| 求解 `fwh.output_directory` 和 `fwh.group.<组名>.*` | `input.directory`、`input.group` | 选择末段和目标组，按授权历史衔接。行序改变时按面名和稳定面元编号匹配 |
++| 采样几何中的 `reference_density`、`reference_velocity`、`sound_speed` | 结果属性 `density`、`velocity`、`sound_speed` | 直接读取，不在后处理重新指定。压力扰动由密度差除以 3 恢复 |
++| `level_dt` 和 `interval_steps` | 结果属性 `dt` | 两者相乘。频率与相位使用授权序列的总帧数和首帧时间 |
++| `post.module`、`observer.file`、`input.batch_frames` | 模块、观测点 CSV、每批新增帧数 | 观测点和后处理进程数可独立改变 |
++| `eitfwh.domain`、`eitfwh.derivative`、`eitfwh.bins` | 时间序列或选频复声压 | 时域使用中心差分，频域使用已选 DFT 序号和 iω 求导 |
++| `output.file` | 最终结果文件 | 通过文件内完成属性和最终文件名共同判定发布 |
++
+diff --git a/Examples/InputNames.md b/Examples/InputNames.md
+index 126b973592395999e8c4ea846ead61508e077ca8..c78719a27ddbad8b3bfdee522b5314a772c45468 100644
+--- a/Examples/InputNames.md
++++ b/Examples/InputNames.md
+@@ -108,0 +109,46 @@ refinement.layout_file = actual.txt
++### 可选的固定可渗透积分面
++
++在 `preprocess.inputs` 里用 `fwh.surface.<name>.*` 定义各面。见[四类面示例](FWH/preprocess.inputs)和[采样操作说明](FWH/README.md)。未填写时沿用原案例包格式。求解时可以只选取其中一部分面。
++
++```text
++fwh.surface.near.type = box
++fwh.surface.near.lower_corner = 32.05 24 24
++fwh.surface.near.upper_corner = 36 28 28
++fwh.surface.near.cut_scale = cell
++```
++
++面名以小写字母开头，仅含小写字母、数字和下划线。各坐标使用案例包的无量纲物理坐标。可选 `cut_scale` 默认为 `cell`，`half_cell` 用于几何分辨率对照。
++
++| type | 同一面名下的几何键 |
++|---|---|
++| box | `lower_corner`、`upper_corner` 各三个分量，逐轴严格递增 |
++| cylinder | `center` 三个分量，`axis` 取 x、y 或 z，`radius`、`length` 必须为正 |
++| sphere | `center` 三个分量，`radius` 必须为正 |
++| implicit | `expression` 定义闭合零等值面。如限制搜索范围，成对提供 `lower_corner`、`upper_corner` |
++
++在新工作目录中使用完整示例。先运行 `lbm3d_preprocess --check-config preprocess.inputs`，检查逐面报告的实际位置、位移、所属层及支撑范围。允许单面跨层。cut_level 表示与积分面相交的最高层，预检中的 level 为切割层。长方体六面与轴向圆柱端盖按该层整格对齐，半格验证保持对齐位置。局部面元由连通子面组合。同层完整支撑用三线性，跨相邻层按每层四个格心做一次 WLS 拟合。允许负系数。支撑不足、秩亏、域外、固体、切格或吸收源格会阻止建案。检查 wls8、max_condition_frobenius 与 max_weight_l1。
++
++运行 `lbm3d_preprocess --config preprocess.inputs` 后，确认包内已有 `Complete`，再用 ParaView 的 XDMF Reader 打开 `package-fwh/Fwh/Geometry.xdmf`。将它与 `Geometry.h5` 保存在同一目录。每面分别显示多边形和面积质心，按 `surfel_id` 对应。修改定义须创建新包。
++
++再使用[配套求解配置](FWH/run.inputs)。按正式运行的 rank 数执行 `lbm3d --check-config run.inputs`，查看每组层号、预计卷数、各 rank 负载和缓存占用。确认后执行 `lbm3d --config run.inputs`。
++
++- `fwh.output_directory` 须为新目录，父目录支持同目录硬链接。新算例和 new 模式的闭域和周期域同时填写参考密度、三分量参考速度。开放边界可直接沿用案例包的参考量。声学参考密度须为正，参考速度模须小于声速 1/√3。
++- 组基准层取组内所有非零支撑的最低层。不同组可独立采样。新算例和 new 模式每组必填正整数 `interval`，`start_l0_step` 默认为 0。起点及可选上限 `end_l0_step` 为绝对 L0 步，间隔为组基准层步。不补末帧。新算例起点为 0 时采初态。continue 继承全部组及其原时钟。
++- 每组批长和卷长默认自动规划。正整数 `batch_frames` 和 `frames_per_file` 可分别覆盖。可用 `fwh.max_buffer_mib_per_rank` 限制各组写缓存之和，见[自动批量与分卷](FWH/README.md#自动批量与分卷)。实际保存断点时也会提前封卷。
++- 算例完成后按 `sound-01/Complete` 读取。见[安装版运行和独立回读](FWH/README.md)。源码树中的脚本为 `Tools/read_fwh.py`。示例两卷分别包含 L2 第 100 至 104 步和第 105 至 108 步。
++- 从 AA 断点恢复且启用采样时，必须填写 `fwh.restart_mode`。普通 AA 续算可省略所有 FW-H 设置。每次采集都使用新的输出目录。
++
++#### 续算与数据恢复
++
++运行上述示例后，按实际恢复的 rank 数先执行 `lbm3d --check-config continue.inputs`，再执行 `lbm3d --config continue.inputs`。使用[配套配置](FWH/continue.inputs)从 `state_26` 继续，`sound-02` 只写 L2 第 105～108 步。执行 `python3 "$LBM_ROOT/share/lbm3d/Tools/read_fwh.py" /path/to/sound-02` 将读到九帧，前五帧来自 `sound-01` 的首卷。
++
++| 需求 | 设置与行为 |
++| --- | --- |
++| 继续原序列 | `fwh.restart_mode = continue`。使用带 `FwhSegments` 的完整断点。[继承全部组及窗口](FWH/README.md#从已授权断点继续)，参考量、面序、起点和间隔可省略，显式填写须一致。可改 rank 数、缓存、卷长。有限窗口省略结束步将沿用原值，仅可显式延长且不得漏帧 |
++| 旧输出搬迁 | 仅在 continue 时设置 `fwh.parent_directory` 指向直接父段的输出根目录。保留更早段的相对目录关系。所有父段身份仍须匹配 |
++| 另起序列 | `fwh.restart_mode = new`。使用兼容的普通或带 FW-H 断点，可重选包内积分面、组和时钟。从严格晚于恢复层步的首个计划步开始 |
++
++预检和正式运行按同一规则生成[生效配置与授权摘要](FWH/README.md#生效配置与错误定位)。闭域和周期域的 continue 同样继承断点参考量。建议父子输出目录同级，出现 `nested_output` 时避免递归删除祖先目录。
++
++遇到中断，在兼容的完整 AA 断点中选择恢复点。不要给未完成目录补写 Complete。保留该断点引用的父链及其授权卷。即使原作业写出了更多卷，也只能读取断点授权的部分。continue 预检会读校验授权数据，请在能访问全部父段的文件系统上执行。
++
+@@ -247 +293 @@ checkpoint.interval = 50
+-指定 `checkpoint.prefix` 后，每个断点目录的每层默认生成 `State.h5`，V2 索引位于文件内。分片模式还会生成配置和子文件，不能单独复制主文件。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。HDF5 V1 可读，指定新前缀即可重存为 V2。独立 MPI-IO 断点需用 HF23 双格式程序和原案例包转存，指定新前缀和原断点步号，使用默认 HDF5 输出。
++指定 `checkpoint.prefix` 后，每个断点目录的每层默认生成 `State.h5`，V2 索引位于文件内。分片模式还会生成配置和子文件，不能单独复制主文件。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。HDF5 V1 可读，普通 AA 断点使用 V2。启用 FW-H 的新断点使用 V3 头和相同的层内索引，并在断点目录增加 `FwhSegments`。独立 MPI-IO 断点需用 HF23 双格式程序和原案例包转存，指定新前缀和原断点步号，使用默认 HDF5 输出。
+@@ -304,0 +351,30 @@ run.inputs:2  fluid.kinematic_viscocity = 0.06 — did you mean fluid.kinematic_
++
++## EITFWH
++
++后处理程序 `lbm3d_post` 单独读取一份配置。先用 `--check-config` 预检，再用 `--config` 计算。示例见[时域](FWH/post.inputs)、[频域](FWH/frequency.inputs)和[完整运行步骤](FWH/README.md)。下表中的键只在后处理配置中使用。未知键、重复键和空值均报错。
++
++| 键 | 是否必填 | 取值与约束 |
++|---|---|---|
++| `post.module` | 是 | `eitfwh` |
++| `input.directory` | 是 | 包含 `Complete` 的采样末段目录。保留父段相对位置和获授权的卷 |
++| `input.group` | 多组必填 | 单组从末段 Complete 自动确定，显式提供时必须匹配 |
++| `input.surfaces` | 否 | 组内面名，空格分隔且不重复。省略时逐张计算全组，不叠加 |
++| `observer.file` | 是 | [观测点 CSV](FWH/README.md#观测点-csv)，含唯一 id 和坐标 x,y,z。整组校验也须提供。结果按行编号并保存 `observer_id` 属性 |
++| `eitfwh.domain` | 否 | 有 bins 时默认 `frequency`，否则为 `time` |
++| `eitfwh.derivative` | 仅时域可选 | `central4`（默认，前后各两帧）或 `central2`（前后各一帧）。频域禁止填写，直接使用 iω |
++| `eitfwh.bins` | 仅频域必填 | 空格分隔、严格递增的整数 DFT 序号 k，0 ≤ k ≤ floor(N/2)。N 为授权序列总帧数，至少 2 帧。时域禁止填写 |
++| `input.batch_frames` | 否 | 每批新增帧数，默认 16，正整数，上限 33,554,432。实际分区和面元数还会限制单批容量 |
++| `resources.max_memory_mib_per_rank` | 否 | 三种入口共用的每进程工作区估算上限，正整数 MiB，含点表解析和[分块时间轴](FWH/README.md#观测点与资源预检) |
++| `output.file` | 预检和计算必填 | `--verify` 可省略，仍需观测点文件。HDF5 文件路径。父目录须可写且支持硬链接。目标和附加 `.partial` 的临时文件名均不得被占用，包括悬空符号链接 |
++
++采样间隔 Δt 为 `level_dt × interval_steps`。时域对每个面、每个观测点独立计算有效窗。若传播时延跨度为 Δτ、差分单侧帧数为 b，最少需要 1 + 2b + ceil(Δτ/Δt) 帧。频域采用全部授权帧，频率为 k/(NΔt)。预检只核对元数据、几何、时间轴及所选模式的约束，实际运行时再校验各批瞬时场。
++
++### 声学结果 HDF5
++
++`lbm3d_post` 每次只发布一个无量纲结果文件。成功标记为最终文件内的根属性 `complete=1`，临时文件不可用。两个结果格式均为 `layout_version=1`，独立于 FW-H 采样 V1/V2。读取时先核对 `format`、版本和完成标记。
++
++- 当前结果根属性 `effective_config` 记录生效配置，旧文件可能没有该属性。
++- 公共根属性还包括 `units=dimensionless`、`method=Farassat1A`、`group`、`geometry_id`、`source_runs`（按时间排序的段 ID，以空格分隔）、`source_frames`、`first_step`、`interval_steps`、`level`、`dt`（采样间隔）、`density`、`velocity`（三分量）和 `sound_speed`。
++- `/<面名>` 的属性 `panels` 为面元数。其下以输入次序从 0 编号，每个观测点组含 `position`（三分量）及 `delay_range`（最小和最大时延）属性。以下数组均位于各观测点组内。
++- `LBM3D_EITFWH_TIME` 的根属性 `derivative` 记录实际差分方法。每点的 `first_valid_index` 相对首帧源时刻加最小时延的接收网格计数。`time`、`p_thickness`、`p_loading` 和 `p_total` 是等长的一维 FP64 数组，只含有效时段。跨点比较须按接收时间对齐。
++- `LBM3D_EITFWH_FREQUENCY` 的根属性含 `derivative=i_omega`、`window=rectangular`、`normalization=single_sided_peak`、`transform=exp(-i omega t)` 和 `phase_origin`（首个授权源时刻）。每点的 `bin` 为一维 I64 数组。`frequency`、`p_thickness_real`、`p_thickness_imag`、`p_loading_real`、`p_loading_imag`、`p_total_real`、`p_total_imag` 为同长度的一维 FP64 数组。单边峰值按 2/N 归一化，直流与偶数 N 的 Nyquist 项按 1/N 归一化。
+diff --git a/Examples/README.md b/Examples/README.md
+index ee6525d875b500a93f83440d08c585e70df2a118..c2830d4a428edd8f24941380624aea9459a07d69 100644
+--- a/Examples/README.md
++++ b/Examples/README.md
+@@ -4,0 +5,4 @@
++[FW-H 离线概念手册](FWH/index.html)介绍积分面对齐、跨层时钟、参数默认值和分辨率估算。
++
++CPU 运行组件同时提供 [EITFWH 时域与频域声学后处理](FWH/README.md)。在采样结束后运行 `lbm3d_post --check-config post.inputs`，通过预检后运行 `lbm3d_post --config post.inputs`。选频计算将两条命令中的配置文件换为 `frequency.inputs`。详见[输入键和结果格式](InputNames.md#eitfwh)。后处理进程数独立于求解器，运行无需 GPU 或 Python。
++
+@@ -8,0 +13 @@
++| [FWH](FWH/README.md) | 固定分层均匀流，两个 L2 积分面 | `sound-01/Complete` 和 wake 组两卷九帧，见[采样设置](InputNames.md#可选的固定可渗透积分面) |
+@@ -19 +24 @@
+-UniformFlow 和 ChannelWMLES 随基础组件安装。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
++UniformFlow、FWH 和 ChannelWMLES 随基础组件安装。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
+diff --git a/LBM3D实施任务.md b/LBM3D实施任务.md
+index 3e540bfd3fab8e6075dfff0f4057d1c31ba53d9d..c4e4daf6db0d0db467254939258befbbbbed816e 100644
+--- a/LBM3D实施任务.md
++++ b/LBM3D实施任务.md
+@@ -27,0 +28,2 @@ P1、T-01～T-03 和 P2 TGV 子阶段已验收，历史证据在 Git 提交 `758
++| OUTPUT-FWH　固定可渗透面采样 | [F0 接口已冻结](Docs/FWH/history/FW-H接口冻结记录.md)，[F1 CPU 几何](Tests/FWH/F1_geometry.md)及 [F2 生产前处理](Tests/FWH/F2_package.md)通过单机测试，[F3 分布式采样](Tests/FWH/F3_sampling.md)与[F4 分卷写入与回读](Tests/FWH/F4_series.md)已接入新算例，[F5 断点续算与恢复](Tests/FWH/F5_restart.md)已接入，[F6 单机轻量验收](Tests/FWH/F6_acceptance.md)通过，参见[前后处理正式定版审查](Tests/FWH/Release_review.md)，集群待验证 | [V2 开发分支](Tests/FWH/V2_delivery.md)允许单面跨层。统一 EB2 切割后按当地格组合，按非零支撑最低层同步，三线性和 WLS-8 模板随案例包保存。详见[V2 用户与模块设计](Docs/FWH/FW-H用户与模块设计V2.md)、[跨层方案](Docs/FWH/FW-H跨层采样V2.md)及[实施计划](Docs/FWH/history/FW-H实施计划.md)。积分见下一项。 |
++| POST-EITFWH　静止可渗透面声学后处理 | [A0～A5 分项进度](Docs/FWH/history/EITFWH独立声学后处理规划.md)及[单机验收数据](Tests/FWH/eitfwh_post.json)。时域和直接选频路径均已接入 CPU 运行组件 | `lbm3d_post` 按[配置接口](Examples/InputNames.md#eitfwh)读取 V1、V2 和 V3 序列。时域默认四阶中心差分，可选二阶。频域对指定 DFT 频点使用 iω 求导。两者分开发布 HDF5。验收覆盖单、双进程及续算重排。[静止介质](Tests/FWH/Pulse.md)与[正 x 均匀来流](Tests/FWH/ConvectedPulse.md)脉冲按[四级指标](Docs/FWH/history/EITFWH独立声学后处理规划.md#六联合收敛四级指标)验证全部支撑格心、传播至质心、插值与总采样、时域和选频声压。两个独立测点仅作诊断。[AMR 联合验证](Tests/FWH/AMRPulse.md)覆盖固定 2:1 双层和同档均匀 L0 对照。按[V2 用户与模块设计](Docs/FWH/FW-H用户与模块设计V2.md)隔离读取、积分及结果发布，按[FW-H 工业化路线图](Docs/FWH/FW-H工业化路线图.md)推进宽带频谱、工程量纲、规模及物理验收，后续扩展固壁与旋翼。 |
+@@ -254 +256 @@ AX01～06 的实现、回归和已知限制见[定版记录](Tests/Reviews/amrex
+-R-01 与 P3-01～06 在求解器开发完成后启动：先核对两副旋翼 STL 的来源、单位和实验不确定度，再冻结工况、开发独立预处理与运动边界、输出推力和功率。90 RPS 验证跳过前 10 转、统计后 20 转，平均推力和功率相对实验误差目标各不超过 5%；随后检查 60、70、80、90、100、110 RPS 趋势及第二副旋翼的输入级复用。流动噪声另立项目。
++R-01 与 P3-01～06 在求解器开发完成后启动：先核对两副旋翼 STL 的来源、单位和实验不确定度，再冻结工况、开发独立预处理与运动边界、输出推力和功率。90 RPS 验证跳过前 10 转、统计后 20 转，平均推力和功率相对实验误差目标各不超过 5%；随后检查 60、70、80、90、100、110 RPS 趋势及第二副旋翼的输入级复用。旋翼噪声另立任务。固定面声学后处理见 POST-EITFWH。
+diff --git a/LBM3D软件功能设计.md b/LBM3D软件功能设计.md
+index ee2227875631176e5fa26b6ab1ff21eaa004204d..8d63848346d3584894a644023ee6a249c712657e 100644
+--- a/LBM3D软件功能设计.md
++++ b/LBM3D软件功能设计.md
+@@ -7 +7 @@
+-软件服务于大学课题组的三维低马赫流动研究，目标马赫数 `Ma < 0.3`。AMReX 负责网格、块分布及 GPU 并行。生产前处理为 MPI/OpenMP CPU 程序 `lbm3d_preprocess`，生产求解器为 CUDA/MPI 程序 `lbm3d`；两者分别使用匹配的三维、MPI、双精度 AMReX 安装与构建目录。
++软件服务于大学课题组的三维低马赫流动研究，目标马赫数 `Ma < 0.3`。AMReX 负责网格、块分布及 GPU 并行。生产前处理为 MPI/OpenMP CPU 程序 `lbm3d_preprocess`，生产求解器为 CUDA/MPI 程序 `lbm3d`；两者分别使用匹配的三维、MPI、双精度 AMReX 安装与构建目录。独立后处理程序 `lbm3d_post` 随 CPU 组件安装，使用 MPI 和 Parallel HDF5。
+@@ -26,0 +27,4 @@ flowchart LR
++    H --> L[可选 FW-H 采样]
++    L --> M[CPU MPI 后处理 lbm3d_post]
++    N[观测点和积分参数] --> M
++    M --> O[时域或选频声压 HDF5]
+@@ -33,0 +38,2 @@ flowchart LR
++5. 启用 FW-H 后，应用层将各层面元质心的瞬时密度和速度分卷保存。`lbm3d_post` 读取已发布的采样序列及授权历史，按面和观测点独立积分。改变观测点无需重跑流场。
++
+@@ -54,0 +61,2 @@ flowchart LR
++| F16 | 固定可渗透面采样 | 前处理固化四类面及同层或跨层插值支撑，求解时按组内最粗有效支撑层的时钟采样。 | [F0～F6](Docs/FWH/history/FW-H实施计划.md)单机验证 |
++| F17 | EITFWH 后处理 | 按[后处理接口](Examples/InputNames.md#eitfwh)输出厚度、载荷和总声压的时间序列或指定频点的复幅值。 | [单机轻量验证](Acoustics/README.md)，工程声学待验 |
+@@ -61,0 +70 @@ flowchart LR
++| [Acoustics](Acoustics/README.md) | [固定面采样](Examples/FWH/README.md)和独立后处理配置 | CPU MPI 分布式读取，按稳定面元编号衔接续算。使用 Parallel HDF5 发布声压，独立于求解器的 AA 状态和分区。 |
+diff --git a/README.md b/README.md
+index f38d3043d954ed9e25be64d5989df5c90c1a8cab..c59e39292d679f65de797b7cd3605c86c118d023 100644
+--- a/README.md
++++ b/README.md
+@@ -11 +11,3 @@ LBM3D 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解
+-已部署的用户请从[使用手册](Examples/README.md)和[均匀流模板](Examples/UniformFlow/)开始。两个程序均支持 `--check-config 文件` 预检与 `--config 文件` 正式运行。[参数说明](Examples/InputNames.md)列出必填项、单位、默认值和边界约束。启用 `LBM_BUILD_BENCHMARK_CASES` 的 CPU 安装还包含 [TGV3D](Examples/TGV3D/)、[SquareDuct](Examples/SquareDuct/)、[固定 STL](Examples/FixedSTL/)、[非凸体](Examples/NonconvexSTL/)、[局部分层 TGV](Examples/RefinedTGV/) 和[分层球体](Examples/RefinedSphere3D/)。[T16](Examples/SquareDuctScaling/) 使用单独的验证组件。安装时生产模板与手册位于 `share/lbm3d/`。打包者可在 Linux 上从同一源码的三个构建目录执行 `bash Tools/package_runtime.sh build-cpu build-gpu build-hooks 新目录 [T16结果根目录]`，生成含校验清单的压缩包。可选的结果根目录应含 scale128、scale256、scale512 三档。
++[后处理模块 EITFWH](Acoustics/README.md)由 CPU 构建同时生成，安装为 `lbm3d_post`。可独立读取已完成的 FW-H 采样段，使用 MPI 与 Parallel HDF5 计算各观测点声压。见[完整示例](Examples/FWH/README.md)。
++
++已部署的用户请从[使用手册](Examples/README.md)和[均匀流模板](Examples/UniformFlow/)开始。前处理、求解和后处理均支持 `--check-config 文件` 预检与 `--config 文件` 正式运行。[参数说明](Examples/InputNames.md)列出必填项、单位、默认值和边界约束。启用 `LBM_BUILD_BENCHMARK_CASES` 的 CPU 安装还包含 [TGV3D](Examples/TGV3D/)、[SquareDuct](Examples/SquareDuct/)、[固定 STL](Examples/FixedSTL/)、[非凸体](Examples/NonconvexSTL/)、[局部分层 TGV](Examples/RefinedTGV/) 和[分层球体](Examples/RefinedSphere3D/)。[T16](Examples/SquareDuctScaling/) 使用单独的验证组件。安装时生产模板与手册位于 `share/lbm3d/`。打包者可在 Linux 上从同一源码的三个构建目录执行 `bash Tools/package_runtime.sh build-cpu build-gpu build-hooks 新目录 [T16结果根目录]`，生成含校验清单的压缩包。可选的结果根目录应含 scale128、scale256、scale512 三档。
+diff --git a/Source/Application/Checkpoint.H b/Source/Application/Checkpoint.H
+index ce0b93fb56e55ec69a105edee44bdafc7a4eb421..7c5f0aba0217c41d59dd2cb2096bb394893569af 100644
+--- a/Source/Application/Checkpoint.H
++++ b/Source/Application/Checkpoint.H
+@@ -4,0 +5,2 @@
++#include <functional>
++#include <optional>
+@@ -16,0 +19 @@ public:
++  bool Restarting() const { return !m_restart.empty(); }
+@@ -17,0 +21,5 @@ public:
++  int Step() const { return m_step; }
++  std::string AuthorizedSegments() const;
++  void BeforeSave(std::function<std::string(int)> const& callback) {
++    m_before_save = callback;
++  }
+@@ -21,0 +30,2 @@ private:
++  std::function<std::string(int)> m_before_save;
++  std::optional<std::uint64_t> m_segments_digest;
+diff --git a/Source/Application/Checkpoint.cpp b/Source/Application/Checkpoint.cpp
+index 9e331c38c53db999eff6e245db0ec36d85706624..f8d3aa8381f9c2dcbb6fe2b561e3d9e9e3e20bad 100644
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -0,0 +1 @@
++#include "FwhStorage.H"
+@@ -23,0 +25 @@
++#include <cstdlib>
+@@ -200 +202,2 @@ std::string Header(std::string const& metadata, int step, int levels,
+-                   std::vector<std::uint64_t> const& identities) {
++                   std::vector<std::uint64_t> const& identities,
++                   std::optional<std::uint64_t> segments) {
+@@ -203,2 +206,2 @@ std::string Header(std::string const& metadata, int step, int levels,
+-    text << "LBM3D_RESTART_HDF5_2 " << step << " " << levels << " "
+-         << DriverName(driver) << "\n";
++    text << (segments ? "LBM3D_RESTART_HDF5_3 " : "LBM3D_RESTART_HDF5_2 ")
++         << step << " " << levels << " " << DriverName(driver) << "\n";
+@@ -206,0 +210,2 @@ std::string Header(std::string const& metadata, int step, int levels,
++    if (segments)
++      text << *segments << "\n";
+@@ -273,0 +279,22 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
++// The AA dataset and six 64-bit index words per block. Only L0 can
++// be odd at a synchronized checkpoint. Reuse the archive link enumeration.
++void fwh::CheckpointPayload(LoadedCasePackage const& package, Bytes& even,
++                            Bytes& extra) {
++  even = extra = 0;
++  auto add = [](Bytes& value, Bytes count, Bytes width) {
++    AMREX_ALWAYS_ASSERT(count >= 0 && count <= (INT64_MAX - value) / width);
++    value += count * width;
++  };
++  for (int l = 0; l < LevelCount(package); ++l) {
++    auto const& boxes = LevelBoxes(package, l);
++    add(even, boxes.numPts(), d3q19::ndir * sizeof(Population));
++    add(even, boxes.size(), 6 * sizeof(std::uint64_t));
++    if (!l) {
++      auto geom = LevelGeometry(package, 0);
++      if (!geom.isAllPeriodic())
++        for (int i = 0; i < boxes.size(); ++i)
++          add(extra, BoundaryLinks(i, boxes[i], geom, 1).count,
++              sizeof(Population));
++    }
++  }
++}
+@@ -344 +371,2 @@ Checkpoint::Checkpoint(std::string const& directory,
+-  bool indexed = magic == "LBM3D_RESTART_HDF5_2";
++  bool const authorized = magic == "LBM3D_RESTART_HDF5_3";
++  bool indexed = authorized || magic == "LBM3D_RESTART_HDF5_2";
+@@ -361,0 +390,2 @@ Checkpoint::Checkpoint(std::string const& directory,
++    if (authorized)
++      input >> m_segments_digest.emplace();
+@@ -368 +398,2 @@ Checkpoint::Checkpoint(std::string const& directory,
+-          header == Header(m_metadata, m_step, levels, m_reader, m_identities),
++          header == Header(m_metadata, m_step, levels, m_reader, m_identities,
++                           m_segments_digest),
+@@ -382,0 +414,12 @@ Checkpoint::Checkpoint(std::string const& directory,
++// New sequences and AA-only restarts do not open historical acoustic files.
++std::string Checkpoint::AuthorizedSegments() const {
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      m_segments_digest.has_value(),
++      "FW-H continue requires a checkpoint with FwhSegments");
++  auto record = Text(m_restart + "/FwhSegments");
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      !record.empty() &&
++          case_io::Digest(record.data(), record.size()) == *m_segments_digest,
++      "FW-H invalid FwhSegments digest");
++  return record;
++}
+@@ -408,0 +452,6 @@ void Checkpoint::Save(std::vector<LBM3D const*> const& levels,
++  auto const segments = m_before_save ? m_before_save(step) : std::string{};
++  std::optional<std::uint64_t> digest;
++  if (m_before_save) {
++    AMREX_ALWAYS_ASSERT(!segments.empty());
++    digest = case_io::Digest(segments.data(), segments.size());
++  }
+@@ -454 +503,2 @@ void Checkpoint::Save(std::vector<LBM3D const*> const& levels,
+-    auto header = Header(m_metadata, step, levels.size(), m_writer, identities);
++    auto header =
++        Header(m_metadata, step, levels.size(), m_writer, identities, digest);
+@@ -464,3 +514,21 @@ void Checkpoint::Save(std::vector<LBM3D const*> const& levels,
+-    failed = (!probes.empty() && !publish("ProbeSegments", probes)) ||
+-             !publish("Header", header) ||
+-             !publish("Complete", Marker(header, 0));
++    if (digest) {
++      failed = !publish("FwhSegments", segments);
++      if (!failed) {
++        std::ifstream saved(path + "/FwhSegments", std::ios::binary);
++        std::string copy(segments.size(), '\0');
++        failed = !saved.read(copy.data(), copy.size()) ||
++                 saved.peek() != std::char_traits<char>::eof() || saved.bad() ||
++                 copy != segments;
++      }
++    }
++    failed = failed || (!probes.empty() && !publish("ProbeSegments", probes)) ||
++             !publish("Header", header);
++#if LBM_ENABLE_TEST_HOOKS
++    // Leave a real uncommitted checkpoint and orphaned sealed volumes.
++    if (!failed && digest) {
++      auto stop = std::getenv("LBM_TEST_FWH_EXIT_BEFORE_COMPLETE");
++      if (stop && std::to_string(step) == stop)
++        std::_Exit(86);
++    }
++#endif
++    failed = failed || !publish("Complete", Marker(header, 0));
+diff --git a/Source/Application/RunDiagnostics.H b/Source/Application/RunDiagnostics.H
+index 4de445a4cebb553e66b3bd1c05fea12209b6381e..9768d97d3ec8212b68a50527b6cf6de039e0ca0e 100644
+--- a/Source/Application/RunDiagnostics.H
++++ b/Source/Application/RunDiagnostics.H
+@@ -44,0 +45,7 @@ public:
++  void EnableFwh() {
++    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++        !m_timing, "Pure-step timing excludes FW-H sampling.");
++    m_fwh = true;
++    m_needs_mask = true;
++  }
++  OutputMask const& SamplingMask() const { return m_mask; }
+@@ -58 +65 @@ public:
+-    return m_metrics_interval > 0 || m_timing || HasProbes();
++    return m_metrics_interval > 0 || m_timing || HasProbes() || m_fwh;
+@@ -93,0 +101 @@ private:
++  bool m_fwh = false;
+diff --git a/Source/Application/RunRefinedPackage.H b/Source/Application/RunRefinedPackage.H
+index 2c5f52c3cc28ab31eeaa048751f6e8111a3de06c..0d7b305d8c40bfda2d7b75577e623843e652ea62 100644
+--- a/Source/Application/RunRefinedPackage.H
++++ b/Source/Application/RunRefinedPackage.H
+@@ -8,0 +9,3 @@ namespace lbm3d {
++namespace fwh {
++struct Request;
++}
+@@ -17 +20,2 @@ input::RunResult RunRefinedPackage(std::string const& directory,
+-                                   bool protect_probe_files);
++                                   bool protect_probe_files,
++                                   fwh::Request const* sampling = nullptr);
+diff --git a/Source/Application/RunRefinedPackage.cpp b/Source/Application/RunRefinedPackage.cpp
+index a91d00193d508e0c03a4d6a6b6baf27ea733aebc..26c274a27d97f51754b2b8bbeda84645be396927 100644
+--- a/Source/Application/RunRefinedPackage.cpp
++++ b/Source/Application/RunRefinedPackage.cpp
+@@ -3,0 +4 @@
++#include "FwhSampling.H"
+@@ -31 +32,2 @@ input::RunResult RunRefinedPackage(std::string const& directory,
+-                                   bool protect_probe_files) {
++                                   bool protect_probe_files,
++                                   fwh::Request const* sampling) {
+@@ -56,0 +59,2 @@ input::RunResult RunRefinedPackage(std::string const& directory,
++  if (sampling && sampling->bind_checkpoint)
++    sampling->bind_checkpoint(checkpoint);
+@@ -58,0 +63,2 @@ input::RunResult RunRefinedPackage(std::string const& directory,
++  if (sampling)
++    diagnostics.EnableFwh();
+@@ -60,0 +67,12 @@ input::RunResult RunRefinedPackage(std::string const& directory,
++  std::unique_ptr<fwh::Sampling> plan;
++  FixedHierarchyDriver::ChildObserver after_child;
++  if (sampling) {
++    std::vector<amrex::DistributionMapping> mappings;
++    for (auto const& layout : layouts)
++      mappings.push_back(layout.mapping);
++    plan = std::make_unique<fwh::Sampling>(
++        directory, package, mappings, diagnostics.SamplingMask(), *sampling);
++    after_child = [&](int level, LBM3D const& solver) {
++      plan->Complete(level, solver);
++    };
++  }
+@@ -102,0 +121,2 @@ input::RunResult RunRefinedPackage(std::string const& directory,
++      if (plan)
++        plan->Complete(0, current.Level(0));
+@@ -113,7 +133,10 @@ input::RunResult RunRefinedPackage(std::string const& directory,
+-  driver.Run(observe_step, surfel_run.Correction(),
+-             [&](FixedHierarchyDriver const& current) {
+-               diagnostics.ConfigureProbeSeries(level_solvers,
+-                                                protect_probe_files);
+-               surfel_run.Initialize(level_solvers);
+-               sample(current);
+-             });
++  driver.Run(
++      observe_step, surfel_run.Correction(),
++      [&](FixedHierarchyDriver const& current) {
++        diagnostics.ConfigureProbeSeries(level_solvers, protect_probe_files);
++        surfel_run.Initialize(level_solvers);
++        if (plan)
++          plan->Initialize(level_solvers, checkpoint.Restarting());
++        sample(current);
++      },
++      after_child);
+@@ -124,0 +148,2 @@ input::RunResult RunRefinedPackage(std::string const& directory,
++  if (plan)
++    plan->Report();
+diff --git a/Source/Application/RunSinglePackage.H b/Source/Application/RunSinglePackage.H
+index 8e9203c680185ff88f091a724402be33e5bae2b4..ba5c77f4208f30d355de206b92fb44df7b9e0f31 100644
+--- a/Source/Application/RunSinglePackage.H
++++ b/Source/Application/RunSinglePackage.H
+@@ -8,0 +9,3 @@ namespace lbm3d {
++namespace fwh {
++struct Request;
++}
+@@ -17 +20,2 @@ input::RunResult RunSinglePackage(std::string const& directory,
+-                                  bool protect_probe_files);
++                                  bool protect_probe_files,
++                                  fwh::Request const* sampling = nullptr);
+diff --git a/Source/Application/RunSinglePackage.cpp b/Source/Application/RunSinglePackage.cpp
+index eeec593f603c308bc59d28af2f8fc2d272e98011..c9fa853a10300555358d84f94b452c24dbea96d3 100644
+--- a/Source/Application/RunSinglePackage.cpp
++++ b/Source/Application/RunSinglePackage.cpp
+@@ -3,0 +4 @@
++#include "FwhSampling.H"
+@@ -29 +30,2 @@ input::RunResult RunSinglePackage(std::string const& directory,
+-                                  bool protect_probe_files) {
++                                  bool protect_probe_files,
++                                  fwh::Request const* sampling) {
+@@ -41,0 +44,2 @@ input::RunResult RunSinglePackage(std::string const& directory,
++  if (sampling && sampling->bind_checkpoint)
++    sampling->bind_checkpoint(checkpoint);
+@@ -42,0 +47,8 @@ input::RunResult RunSinglePackage(std::string const& directory,
++  std::unique_ptr<fwh::Sampling> plan;
++  if (sampling) {
++    diagnostics.EnableFwh();
++    plan = std::make_unique<fwh::Sampling>(
++        directory, package,
++        std::vector<amrex::DistributionMapping>{layout.mapping},
++        diagnostics.SamplingMask(), *sampling);
++  }
+@@ -85,0 +98,2 @@ input::RunResult RunSinglePackage(std::string const& directory,
++      if (plan)
++        plan->Complete(0, solver);
+@@ -94,0 +109,2 @@ input::RunResult RunSinglePackage(std::string const& directory,
++    if (plan)
++      plan->Initialize({&initialized}, checkpoint.Restarting());
+@@ -104,0 +121,2 @@ input::RunResult RunSinglePackage(std::string const& directory,
++  if (plan)
++    plan->Report();
+diff --git a/Source/Application/run.cpp b/Source/Application/run.cpp
+index 835096f16d9ed87265d7c599e1f53f3bd0e87b52..0361b1f6f62d358a04e6b4745f18507c01005bfc 100644
+--- a/Source/Application/run.cpp
++++ b/Source/Application/run.cpp
+@@ -3,0 +4 @@
++#include "FwhOutput.H"
+@@ -18,0 +20 @@
++#include <AMReX_Print.H>
+@@ -87,0 +90,6 @@ int main(int argc, char* argv[]) {
++    std::unique_ptr<lbm3d::fwh::Output> output;
++    if (session.Fwh())
++      output = std::make_unique<lbm3d::fwh::Output>(
++          *session.Fwh(), package, parameters, session.CheckOnly(),
++          [&session](std::string const& line) { session.Report(line); });
++    auto const* sampling = output ? &output->SamplingRequest() : nullptr;
+@@ -128,0 +137,3 @@ int main(int argc, char* argv[]) {
++        if (output)
++          diagnostics.EnableFwh();
++        std::vector<amrex::DistributionMapping> mappings;
+@@ -134 +145,3 @@ int main(int argc, char* argv[]) {
+-          if (diagnostics.HasProbes()) {
++          if (output)
++            mappings.push_back(mapping);
++          if (diagnostics.HasProbes() || output) {
+@@ -152,0 +166,16 @@ int main(int argc, char* argv[]) {
++        if (output) {
++          sampling->bind_checkpoint(checkpoint);
++          lbm3d::fwh::Sampling plan(directory, package, mappings,
++                                    diagnostics.SamplingMask(), *sampling);
++          for (int level = 0; level < lbm3d::LevelCount(package); ++level) {
++            auto stats = plan.Stats(level);
++            amrex::AllPrint()
++                << "FWH_LOCAL_PLAN level=" << level
++                << " rank=" << amrex::ParallelDescriptor::MyProc()
++                << " rows=" << stats.rows << " weights=" << stats.links
++                << " sources=" << stats.sources << " send=" << stats.send
++                << " receive=" << stats.receive
++                << " device_bytes=" << stats.device_bytes
++                << " pinned_bytes=" << stats.pinned_bytes << "\n";
++          }
++        }
+@@ -160 +189 @@ int main(int argc, char* argv[]) {
+-                                        parameters, session.Enabled())
++                                        parameters, session.Enabled(), sampling)
+@@ -162 +191,4 @@ int main(int argc, char* argv[]) {
+-                                         parameters, session.Enabled());
++                                         parameters, session.Enabled(),
++                                         sampling);
++      if (output)
++        output->Finish(result.step);
+diff --git a/Source/CaseIO/CasePackage.H b/Source/CaseIO/CasePackage.H
+index 0214db810a3c09335cee8f563be5eaca8af5ce03..19df89357d86650b62b545fe2ffa94924c040afd 100644
+--- a/Source/CaseIO/CasePackage.H
++++ b/Source/CaseIO/CasePackage.H
+@@ -11,0 +12 @@
++#include <cstdint>
+@@ -26,0 +28,5 @@ struct RefinedLevelPackage {
++struct FwhEntry {
++  std::string name, surface_id;
++  int level;
++  std::int64_t count;
++};
+@@ -27,0 +34,2 @@ struct LoadedCasePackage {
++  std::vector<FwhEntry> fwh;
++
+diff --git a/Source/CaseIO/CasePackage.cpp b/Source/CaseIO/CasePackage.cpp
+index 41b5e14adf3500eb2caaf2436905d0c62afaa12d..485c31229da652c8f987117077af95c3750254da 100644
+--- a/Source/CaseIO/CasePackage.cpp
++++ b/Source/CaseIO/CasePackage.cpp
+@@ -36,3 +36,4 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
+-      marker == case_version_v4 || marker == case_version_v7 ||
+-      marker == case_version_v9 || marker == case_version_v10 ||
+-      marker == case_version_v17 || marker == case_version_v20;
++      marker == case_version_v21 || marker == case_version_v4 ||
++      marker == case_version_v7 || marker == case_version_v9 ||
++      marker == case_version_v10 || marker == case_version_v17 ||
++      marker == case_version_v20;
+@@ -52,0 +54,36 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
++  LoadedCasePackage package;
++  if (version == case_version_v21) {
++    std::string path, units, last;
++    int layout = 0;
++    long long count = 0;
++    input >> path >> layout >> units >> count;
++    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++        input && path == "Fwh/Geometry.h5" && layout == 3 &&
++            units == "dimensionless" && count > 0 &&
++            count <= static_cast<long long>(buffer.size()),
++        "Invalid FW-H package manifest. Layout 3 with shape identity required. "
++        "Regenerate the package.");
++    for (long long i = 0; i < count; ++i) {
++      FwhEntry entry{};
++      input >> entry.name >> entry.level >> entry.count >> entry.surface_id;
++      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++          input && entry.name > last && entry.name[0] >= 'a' &&
++              entry.name[0] <= 'z' &&
++              entry.name.find_first_not_of(
++                  "abcdefghijklmnopqrstuvwxyz0123456789_") ==
++                  std::string::npos &&
++              entry.count > 0 && entry.level >= 0 &&
++              entry.surface_id.size() == 16 &&
++              entry.surface_id.find_first_not_of("0123456789abcdef") ==
++                  std::string::npos,
++          "Invalid FW-H surface entry.");
++      last = entry.name;
++      package.fwh.push_back(entry);
++    }
++    input >> version;
++    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++        version == case_version_v4 || version == case_version_v7 ||
++            version == case_version_v9 || version == case_version_v10 ||
++            version == case_version_v17 || version == case_version_v20,
++        "Invalid FW-H base version.");
++  }
+@@ -63 +99,0 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
+-  LoadedCasePackage package;
+@@ -289,0 +326,3 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
++  for (auto const& entry : package.fwh)
++    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(entry.level < LevelCount(package),
++                                     "Invalid FW-H level.");
+diff --git a/Source/CaseIO/CasePackagePrivate.H b/Source/CaseIO/CasePackagePrivate.H
+index ed563445da2ed2284786e3d58df7da20d66dc7c1..079b057c533eab83ab38161a8bc4d0386252825e 100644
+--- a/Source/CaseIO/CasePackagePrivate.H
++++ b/Source/CaseIO/CasePackagePrivate.H
+@@ -18,0 +19 @@ namespace lbm3d::case_io::detail {
++inline constexpr char const* case_version_v21 = "LBM3D_CASE_V21";
+diff --git a/Source/CaseIO/CasePackageWriter.H b/Source/CaseIO/CasePackageWriter.H
+index 904d0e45cb8042729ae90270424120cafc6a8fa4..50d97e3fbeb36b4103e4e785f0444e775fe7e456 100644
+--- a/Source/CaseIO/CasePackageWriter.H
++++ b/Source/CaseIO/CasePackageWriter.H
+@@ -3,0 +4 @@
++#include "CasePackage.H"
+@@ -19,0 +21 @@ namespace lbm3d {
++using FwhWrite = std::function<std::vector<FwhEntry>()>;
+@@ -30 +32,2 @@ void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
+-                      SpongeDefinition const& sponge = {});
++                      SpongeDefinition const& sponge = {},
++                      FwhWrite const& write_fwh = {});
+@@ -59 +62 @@ void WriteRefinedCasePackage(
+-    int eb_subdivisions = 0);
++    int eb_subdivisions = 0, FwhWrite const& write_fwh = {});
+diff --git a/Source/CaseIO/CasePackageWriter.cpp b/Source/CaseIO/CasePackageWriter.cpp
+index b3977a379e6546adca52fcee25761e5d0d2af071..a96a952953f560b7a4bb5954580484c68d89ed61 100644
+--- a/Source/CaseIO/CasePackageWriter.cpp
++++ b/Source/CaseIO/CasePackageWriter.cpp
+@@ -30,0 +31,12 @@ namespace {
++void WritePreamble(std::ostream& out, char const* base,
++                   std::vector<FwhEntry> const& entries) {
++  if (!entries.empty()) {
++    out << case_version_v21 << "\nFwh/Geometry.h5 3 dimensionless "
++        << entries.size() << '\n';
++    for (auto const& entry : entries)
++      out << entry.name << ' ' << entry.level << ' ' << entry.count << ' '
++          << entry.surface_id << '\n';
++  }
++  out << base << '\n';
++}
++
+@@ -71 +83,2 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
+-                      SpongeDefinition const& sponge) {
++                      SpongeDefinition const& sponge,
++                      FwhWrite const& write_fwh) {
+@@ -145,0 +159 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
++  auto const entries = write_fwh ? write_fwh() : std::vector<FwhEntry>{};
+@@ -151 +165 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
+-    header << std::setprecision(17) << version << '\n';
++    WritePreamble(header << std::setprecision(17), version, entries);
+@@ -191 +205,2 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
+-    WriteCompleteMarker(directory, version);
++    WriteCompleteMarker(directory,
++                        entries.empty() ? version : case_version_v21);
+@@ -284 +299 @@ void WriteRefinedCasePackage(
+-    int eb_subdivisions) {
++    int eb_subdivisions, FwhWrite const& write_fwh) {
+@@ -373,0 +389 @@ void WriteRefinedCasePackage(
++  auto const entries = write_fwh ? write_fwh() : std::vector<FwhEntry>{};
+@@ -379 +395 @@ void WriteRefinedCasePackage(
+-    header << std::setprecision(17) << version << '\n';
++    WritePreamble(header << std::setprecision(17), version, entries);
+@@ -435 +451,2 @@ void WriteRefinedCasePackage(
+-    WriteCompleteMarker(directory, version);
++    WriteCompleteMarker(directory,
++                        entries.empty() ? version : case_version_v21);
+diff --git a/Source/Input/InputSession.H b/Source/Input/InputSession.H
+index 1816a2f356fbd4e1cb4018b8776f04871ecb44a8..868fa5c7e480ee1e5518a3033fca4892a158acf4 100644
+--- a/Source/Input/InputSession.H
++++ b/Source/Input/InputSession.H
+@@ -4 +4 @@
+-#include "UserInput.H"
++#include "FwhInput.H"
+@@ -18,0 +19,2 @@ public:
++  auto const& FwhSurfaces() const { return m_surfaces; }
++  auto const& Fwh() const { return m_fwh; }
+@@ -24,0 +27,2 @@ private:
++  std::vector<FwhSurface> m_surfaces;
++  std::optional<FwhOutput> m_fwh;
+diff --git a/Source/Input/InputSession.cpp b/Source/Input/InputSession.cpp
+index f9f02b4c79e0a4164405241d7e4c3321ba39cc07..807345de5f1bf0637c9da827cf2553dd0f681131 100644
+--- a/Source/Input/InputSession.cpp
++++ b/Source/Input/InputSession.cpp
+@@ -19 +19,2 @@ namespace fs = std::filesystem;
+-void CheckOutputPaths(std::string const& path, Settings const& parameters) {
++void CheckOutputPaths(std::string const& path, Settings const& parameters,
++                      std::optional<FwhOutput> const& fwh) {
+@@ -21,0 +23,27 @@ void CheckOutputPaths(std::string const& path, Settings const& parameters) {
++  fs::path sound;
++  if (fwh) {
++    auto requested = fs::absolute(fwh->directory);
++    if (requested.filename().empty())
++      requested = requested.parent_path();
++    sound = fs::weakly_canonical(requested);
++    auto relative = sound.lexically_relative(directory);
++    if ((!relative.empty() && *relative.begin() != "..") ||
++        !fs::is_directory(requested.parent_path()) || fs::exists(requested) ||
++        fs::is_symlink(requested))
++      throw std::runtime_error("fwh.output_directory must be a new directory "
++                               "outside the package with an existing parent: " +
++                               fwh->directory);
++    if (parameters.count("checkpoint.prefix")) {
++      auto prefix =
++          fs::weakly_canonical(
++              fs::absolute(parameters.at("checkpoint.prefix").front()))
++              .string();
++      auto base = sound.string();
++      if (base == prefix ||
++          (base.starts_with(prefix + "_") &&
++           base.find_first_not_of("0123456789", prefix.size() + 1) ==
++               std::string::npos))
++        throw std::runtime_error(
++            "fwh.output_directory conflicts with checkpoint.prefix");
++    }
++  }
+@@ -39,0 +68,5 @@ void CheckOutputPaths(std::string const& path, Settings const& parameters) {
++      if (fwh &&
++          (file == sound || fs::path(file.string() + ".partial") == sound ||
++           fs::path(file.string() + ".tmp") == sound))
++        throw std::runtime_error("fwh.output_directory conflicts with " +
++                                 output);
+@@ -79,2 +112,8 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
+-      config =
+-          Parse(path, std::string(contents.data(), contents.size() - 1), stage);
++      std::string text(contents.data(), contents.size() - 1);
++      if (stage == Stage::Preprocess) {
++        auto parsed = ParseFwhPreprocess(path, text);
++        m_surfaces = std::move(parsed.surfaces);
++        config = std::move(parsed.base);
++      } else
++        config = Parse(path, text, stage);
++      m_fwh = std::move(config.fwh);
+@@ -96 +135 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
+-      CheckOutputPaths(path, config.parameters);
++      CheckOutputPaths(path, config.parameters, m_fwh);
+@@ -108,0 +148,24 @@ InputSession::InputSession(int& argc, char**& argv, Stage stage) {
++    for (auto const& surface : m_surfaces)
++      header << "FWH_SURFACE name=" << surface.name
++             << " cut_scale=" << (surface.half_cell ? "half_cell" : "cell")
++             << "\n";
++    if (m_fwh)
++      for (auto const& group : m_fwh->groups)
++        header << "FWH_REQUEST group=" << group.name << " start_l0_step="
++               << (group.start_l0_step < 0
++                       ? "checkpoint"
++                       : std::to_string(group.start_l0_step))
++               << " end_l0_step="
++               << (group.end_l0_step ? std::to_string(*group.end_l0_step)
++                   : m_fwh->restart_mode == "continue" ? "checkpoint"
++                                                       : "unbounded")
++               << " interval="
++               << (group.interval_steps ? std::to_string(group.interval_steps)
++                                        : "checkpoint")
++               << " batch_frames="
++               << (group.batch_frames ? std::to_string(group.batch_frames)
++                                      : "auto")
++               << " frames_per_file="
++               << (group.frames_per_file ? std::to_string(group.frames_per_file)
++                                         : "auto")
++               << "\n";
+diff --git a/Source/Input/UserInput.H b/Source/Input/UserInput.H
+index bfed8d90628dfa42b57f63b1e13f7f0fd07cfaf7..e86547c7d8843f3f172d578a9d565241101684c1 100644
+--- a/Source/Input/UserInput.H
++++ b/Source/Input/UserInput.H
+@@ -3,0 +4,3 @@
++#include <array>
++#include <optional>
++#include <cstdint>
+@@ -13,0 +17,20 @@ using Settings = std::map<std::string, Values>;
++struct FwhGroup {
++  std::string name;
++  std::vector<std::string> surfaces;
++  std::int64_t interval_steps = 0;
++  std::int64_t start_l0_step = 0;
++  std::optional<std::int64_t> end_l0_step;
++  // An explicit zero and a defaulted start have the same value.
++  bool default_start = false;
++  // Zero is internal automatic selection. Explicit inputs must be positive.
++  std::int64_t batch_frames = 0, frames_per_file = 0;
++};
++
++struct FwhOutput {
++  std::string restart_mode, parent_directory;
++  std::vector<FwhGroup> groups;
++  std::string directory;
++  std::optional<double> density;
++  std::array<double, 3> velocity{};
++  std::optional<std::int64_t> max_buffer_mib_per_rank;
++};
+@@ -16,0 +40 @@ struct Configuration {
++  std::optional<FwhOutput> fwh;
+diff --git a/Source/Input/UserInput.cpp b/Source/Input/UserInput.cpp
+index d00af5786ec73ab9be65844c84becd2588545840..e978184269c2096572aaa0ccf93450594bcd3e77 100644
+--- a/Source/Input/UserInput.cpp
++++ b/Source/Input/UserInput.cpp
+@@ -1,0 +2 @@
++#include "FwhInput.H"
+@@ -50,2 +51,2 @@ struct Entry {
+-  int Integer(int minimum, int index = 0) const {
+-    int const value = NumberAt<int>(index);
++  template <typename T = int> T Integer(int minimum, int index = 0) const {
++    T const value = NumberAt<T>(index);
+@@ -66,0 +68,4 @@ bool Similar(std::string_view left, std::string_view right) {
++  // Surface and group labels are user-defined, not spelling candidates.
++  if ((right.starts_with("fwh.group.") || right.starts_with("fwh.surface.")) &&
++      left.substr(0, left.rfind('.')) != right.substr(0, right.rfind('.')))
++    return false;
+@@ -131,0 +137,2 @@ public:
++  std::vector<FwhSurface> FwhSurfaces();
++  std::vector<FwhGroup> FwhGroups();
+@@ -144 +151 @@ public:
+-    return {std::move(m_parameters), m_summary.str()};
++    return {std::move(m_parameters), m_summary.str(), std::move(m_fwh)};
+@@ -161,0 +169 @@ private:
++  std::optional<FwhOutput> m_fwh;
+@@ -163,0 +172,138 @@ private:
++std::vector<FwhGroup> Reader::FwhGroups() {
++  bool const inherit = m_fwh && m_fwh->restart_mode == "continue";
++  constexpr std::string_view prefix = "fwh.group.";
++  std::set<std::string> names, selected;
++  for (auto const& [key, entry] : m_entries) {
++    if (!key.starts_with(prefix))
++      continue;
++    auto end = key.find('.', prefix.size());
++    auto name = key.substr(prefix.size(), end - prefix.size());
++    if (end == std::string::npos || name.empty() || name.front() < 'a' ||
++        name.front() > 'z' ||
++        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") !=
++            std::string::npos)
++      entry.Fail("invalid FW-H group name");
++    names.insert(name);
++  }
++  std::vector<FwhGroup> groups;
++  for (auto const& name : names) {
++    auto& group = groups.emplace_back();
++    group.name = name;
++    auto base = std::string(prefix) + name + ".";
++    if (!inherit || Has(base + "surfaces")) {
++      auto const& list = Read(base + "surfaces", "", 0);
++      group.surfaces = list.words;
++      if (group.surfaces.empty())
++        list.Fail("select at least one FW-H surface");
++      for (auto const& surface : group.surfaces)
++        if (!selected.insert(surface).second)
++          list.Fail("duplicate FW-H surface " + surface);
++    }
++    for (auto const& [field, hint] : std::map<std::string, std::string>{
++             {"expected_level",
++              "remove this key, the support determines the base level"},
++             {"interval_steps", "use interval in base-level steps"},
++             {"start_time", "convert to start_l0_step"},
++             {"end_time", "convert to end_l0_step"},
++             {"start_step", "convert to start_l0_step without rounding"},
++             {"end_step", "convert to end_l0_step without rounding"}})
++      if (Has(base + field))
++        Read(base + field).Fail("retired FW-H key: " + hint);
++    // Preserve an omitted start separately from an explicit zero until Bind.
++    group.default_start = !Has(base + "start_l0_step");
++    group.start_l0_step = inherit && !Has(base + "start_l0_step")
++                              ? -1
++                              : Read(base + "start_l0_step", "", 1, {"0"})
++                                    .Integer<std::int64_t>(0);
++    if (Has(base + "end_l0_step")) {
++      auto const& end = Read(base + "end_l0_step");
++      group.end_l0_step = end.Integer<std::int64_t>(0);
++      if (*group.end_l0_step < group.start_l0_step)
++        end.Fail("before start_l0_step");
++    }
++    if (!inherit || Has(base + "interval"))
++      group.interval_steps = Read(base + "interval").Integer<std::int64_t>(1);
++    if (Has(base + "batch_frames"))
++      group.batch_frames = Read(base + "batch_frames").Integer<std::int64_t>(1);
++    if (Has(base + "frames_per_file"))
++      group.frames_per_file =
++          Read(base + "frames_per_file").Integer<std::int64_t>(1);
++  }
++  return groups;
++}
++
++std::vector<FwhSurface> Reader::FwhSurfaces() {
++  constexpr std::string_view prefix = "fwh.surface.";
++  std::set<std::string> names;
++  for (auto const& [key, entry] : m_entries) {
++    if (!key.starts_with(prefix))
++      continue;
++    auto end = key.find('.', prefix.size());
++    auto name = key.substr(prefix.size(), end - prefix.size());
++    if (end == std::string::npos || name.empty() || name.front() < 'a' ||
++        name.front() > 'z' ||
++        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") !=
++            std::string::npos)
++      entry.Fail(
++          "use fwh.surface.<name>.<field> with name matching [a-z][a-z0-9_]*");
++    names.insert(name);
++  }
++  std::vector<FwhSurface> surfaces;
++  for (auto const& name : names) {
++    auto& surface = surfaces.emplace_back();
++    surface.name = name;
++    auto const base = std::string(prefix) + name + ".";
++    auto const& scale = Read(base + "cut_scale", "", 1, {"cell"});
++    surface.half_cell = scale.words.front() == "half_cell";
++    if (!surface.half_cell && scale.words.front() != "cell")
++      scale.Fail("expected cell or half_cell");
++    auto const& type = Read(base + "type");
++    auto const& shape = type.words.front();
++    auto point = [&](std::string const& key) {
++      auto const& entry = Read(base + key, "", 3);
++      return std::array<double, 3>{entry.NumberAt<double>(0),
++                                   entry.NumberAt<double>(1),
++                                   entry.NumberAt<double>(2)};
++    };
++    if (shape == "box" || shape == "implicit") {
++      surface.shape = shape == "box" ? FwhShape::Box : FwhShape::Implicit;
++      surface.search_explicit =
++          shape == "implicit" &&
++          (Has(base + "lower_corner") || Has(base + "upper_corner"));
++      if (shape == "box" || surface.search_explicit) {
++        surface.lower = point("lower_corner");
++        surface.upper = point("upper_corner");
++        for (int d = 0; d < 3; d++)
++          if (surface.lower[d] >= surface.upper[d])
++            type.Fail("lower_corner must precede upper_corner");
++      }
++      if (shape == "implicit") {
++        auto const& expr = Read(base + "expression", "", 0);
++        auto& body = surface.expression;
++        body = Join(expr.words);
++        if (body.size() >= 2 && body.front() == '"' && body.back() == '"')
++          body = body.substr(1, body.size() - 2);
++        if (body.find_first_not_of(" ") == std::string::npos ||
++            body.find('"') != std::string::npos)
++          expr.Fail(
++              "expected a nonempty expression with optional paired quotes");
++      }
++    } else if (shape == "sphere" || shape == "cylinder") {
++      surface.shape = shape == "sphere" ? FwhShape::Sphere : FwhShape::Cylinder;
++      surface.center = point("center");
++      surface.radius = Read(base + "radius").Positive();
++      if (shape == "cylinder") {
++        surface.length = Read(base + "length").Positive();
++        auto const& axis = Read(base + "axis");
++        auto const index = std::string_view("xyz").find(axis.words.front());
++        if (axis.words.front().size() != 1 || index == std::string_view::npos)
++          axis.Fail("expected x, y or z");
++        surface.axis = static_cast<int>(index);
++      }
++    } else {
++      type.Fail("expected box, cylinder, sphere or implicit");
++    }
++  }
++  return surfaces;
++}
++
+@@ -514,0 +661,41 @@ void Reader::Solve() {
++  if (std::any_of(m_entries.begin(), m_entries.end(), [](auto const& pair) {
++        return pair.first.starts_with("fwh.");
++      })) {
++    auto& output = m_fwh.emplace();
++    if (Has("fwh.buffer_mib"))
++      Read("fwh.buffer_mib")
++          .Fail("retired: specify batch_frames per group in frames, not MiB");
++    if (Has("fwh.frames_per_file"))
++      Read("fwh.frames_per_file")
++          .Fail("move frames_per_file to each fwh.group.<name>");
++    if (Has("fwh.max_buffer_mib_per_rank")) {
++      auto const& entry = Read("fwh.max_buffer_mib_per_rank");
++      auto value = entry.Integer<std::int64_t>(1);
++      if (value > INT64_MAX / (1 << 20))
++        entry.Fail("buffer byte count overflow");
++      output.max_buffer_mib_per_rank = value;
++    }
++    auto const& directory = Read("fwh.output_directory");
++    output.directory = directory.words[0];
++    if (Has("restart.path")) {
++      auto const& mode = Read("fwh.restart_mode");
++      output.restart_mode = mode.words[0];
++      if (output.restart_mode != "continue" && output.restart_mode != "new")
++        mode.Fail("expected continue or new");
++    } else if (Has("fwh.restart_mode"))
++      directory.Fail("fwh.restart_mode requires restart.path");
++    output.groups = FwhGroups();
++    if (output.groups.empty() && output.restart_mode != "continue")
++      directory.Fail("define at least one fwh.group");
++    if (Has("fwh.parent_directory")) {
++      if (output.restart_mode != "continue")
++        directory.Fail("fwh.parent_directory requires continue");
++      output.parent_directory = Read("fwh.parent_directory").words[0];
++    }
++    if (Has("fwh.reference_density") || Has("fwh.reference_velocity")) {
++      output.density = Read("fwh.reference_density").Positive();
++      auto const& velocity = Read("fwh.reference_velocity", "", 3);
++      for (int d = 0; d < 3; ++d)
++        output.velocity[d] = velocity.NumberAt<double>(d);
++    }
++  }
+@@ -623,0 +811,17 @@ void Reader::Solve() {
++std::vector<FwhGroup> ParseFwhGroups(std::string const& path,
++                                     std::string const& text) {
++  Reader reader(path, text);
++  auto groups = reader.FwhGroups();
++  reader.Finish();
++  return groups;
++}
++
++FwhPreprocessInput ParseFwhPreprocess(std::string const& path,
++                                      std::string const& text) {
++  Reader reader(path, text);
++  reader.Read("package.directory", "package.path");
++  reader.Preprocess();
++  auto surfaces = reader.FwhSurfaces();
++  return {reader.Finish(), std::move(surfaces)};
++}
++
+diff --git a/Source/Preprocess/README.md b/Source/Preprocess/README.md
+index a00f503ead3f5c28a23697772b021059890e5825..a7673e3261ed0c14dc38ceb13449f05d22acea08 100644
+--- a/Source/Preprocess/README.md
++++ b/Source/Preprocess/README.md
+@@ -4,0 +5,4 @@
++## FW-H 固定可渗透面
++
++[F1 独立几何测试](../../Tests/FWH/F1_geometry.md)覆盖长方体、轴向圆柱、球体和自定义隐函数。可渗透面独立于真实固壁，不参与反射输运。[生产前处理](../../Examples/FWH/preprocess.inputs)按最终有效网格检查面元归属和插值支撑，同层采用三线性插值，跨相邻层采用 WLS-8。正式运行生成 V21 包，内含基础流场版本和静态几何。见 [F2 验证记录](../../Tests/FWH/F2_package.md)。
++
+diff --git a/Source/Preprocess/preprocess.cpp b/Source/Preprocess/preprocess.cpp
+index 1ea2189e466b8d1eef665f8d9386fe1cc787b411..5d79d4bd917b82308c2c4378d798001d6279accf 100644
+--- a/Source/Preprocess/preprocess.cpp
++++ b/Source/Preprocess/preprocess.cpp
+@@ -2,0 +3 @@
++#include "FwhPreflight.H"
+@@ -296 +297 @@ int main(int argc, char* argv[]) {
+-      if (session.CheckOnly())
++      if (session.CheckOnly() && session.FwhSurfaces().empty())
+@@ -299,0 +301,31 @@ int main(int argc, char* argv[]) {
++    namespace fwh = lbm3d::preprocess::fwh;
++    fwh::Masks masks;
++    lbm3d::FwhWrite write_fwh;
++    if (!session.FwhSurfaces().empty()) {
++      if (surface)
++        masks.resize(n_levels);
++      write_fwh = [&] {
++        return fwh::Process(session, grid, sponge, masks, directory);
++      };
++      if (session.CheckOnly()) {
++        if (surface)
++          for (int level = 0; level < n_levels; ++level) {
++            auto const& boxes = grid.boxArray(level);
++            auto const& mapping = grid.DistributionMap(level);
++            auto const& geom = grid.Geom(level);
++            bool const finest = level == n_levels - 1;
++            auto const covered =
++                finest ? amrex::BoxArray{}
++                       : amrex::coarsen(grid.boxArray(level + 1), 2);
++            std::vector<lbm3d::case_io::EbBlock> plans;
++            auto fluid = lbm3d::preprocess::BuildEbGeometry(
++                *surface, n_levels - 1 - level, boxes, mapping, geom,
++                finest ? nullptr : &covered, plans, wall_guard != 0);
++            if (finest)
++              lbm3d::preprocess::AuditEbTransport(boxes, mapping, geom, fluid,
++                                                  plans);
++            fwh::RecordSolid(masks[level], fluid);
++          }
++        write_fwh();
++      }
++    }
+@@ -333,0 +366,2 @@ int main(int argc, char* argv[]) {
++          if (!masks.empty())
++            fwh::RecordSolid(masks[level], fluid);
+@@ -355 +389 @@ int main(int argc, char* argv[]) {
+-          surface ? eb_subdivisions : 0);
++          surface ? eb_subdivisions : 0, write_fwh);
+@@ -363 +397 @@ int main(int argc, char* argv[]) {
+-          grid.effectiveMaxGridSize(0), sponge);
++          grid.effectiveMaxGridSize(0), sponge, write_fwh);
+@@ -372,2 +406,4 @@ int main(int argc, char* argv[]) {
+-                 " failed while writing package '" + directory + "': " +
+-                 error.what() + ". Check the package path and case inputs.");
++                 (session.CheckOnly() ? " failed while checking package '"
++                                      : " failed while writing package '") +
++                 directory + "': " + error.what() +
++                 ". Check the package path and case inputs.");
+diff --git a/Source/README.md b/Source/README.md
+index 6c5c520b7960af559f83693ee1771a6e1389a71c..0fe9acfdff0481509239c46226c92c6a6a34ceb7 100644
+--- a/Source/README.md
++++ b/Source/README.md
+@@ -133,0 +134,8 @@ IBM 稀疏采样器使用读取器的 `ReadPostCollisionCell()` 重算整格点
++## FW-H 固定可渗透面
++
++[后处理模块](../Acoustics/README.md)随 CPU 组件安装为 `lbm3d_post`。读取已完成的采样序列，按[后处理配置](../Examples/InputNames.md#eitfwh)独立生成时域或选频声压 HDF5。
++
++见[用户示例](../Examples/FWH/README.md)和[F6 采样精度、双卡性能与安装包验收](../Tests/FWH/F6_acceptance.md)。
++
++[前处理](../Tests/FWH/F2_package.md)可将四类积分面写入 V21 案例包。[分布式采样开发目标](../Tests/FWH/F3_sampling.md)按实际分区建表，在每个到期层步返回面元面积质心处的 FP64 密度和三分量速度。生产求解器按[分组配置](../Examples/FWH/run.inputs)启用 [Parallel HDF5 同步分卷写入](../Tests/FWH/F4_series.md)。省略采样设置可保留包内几何而不写出时序。[续算](../Tests/FWH/F5_restart.md)支持换分区继续采集或另起一条独立序列。
++
+@@ -385 +393 @@ mpirun -np 1 "$hf23_solver" package.path=case physics.nu="$original_nu" \
+-新增断点写为 `LBM3D_RESTART_HDF5_2`。每层 `AA_<层号>/State.h5` 内含两个一维数据集。`/AA` 按原始精度保留每个块的有效区与奇步入射槽。`/Index` 每块占连续六个 uint64，依次为全局块号加一、保留零、逻辑字节偏移、字节数、数据摘要、前五项摘要。偏移相对 `/AA` 起点。每层索引行摘要做按位异或归约，结果随驱动、步号、层时钟和案例标识写入目录 `Header`，由 `Complete` 绑定。所有文件刷新和关闭成功后才发布。V1 的外部 Index 仅保留读取，重存即迁移。
++普通断点写为 `LBM3D_RESTART_HDF5_2`。开启 FW-H 时写为 `LBM3D_RESTART_HDF5_3`，逐层索引摘要后追加 `FwhSegments` 摘要，保护已授权的卷前缀。每层 `AA_<层号>/State.h5` 内含两个一维数据集。`/AA` 按原始精度保留每个块的有效区与奇步入射槽。`/Index` 每块占连续六个 uint64，依次为全局块号加一、保留零、逻辑字节偏移、字节数、数据摘要、前五项摘要。偏移相对 `/AA` 起点。每层索引行摘要做按位异或归约，结果随驱动、步号、层时钟和案例标识写入目录 `Header`，由 `Complete` 绑定。所有文件刷新和关闭成功后才发布。V1 的外部 Index 仅保留读取，重存即迁移。
+diff --git a/Source/Solver/FixedHierarchyDriver.H b/Source/Solver/FixedHierarchyDriver.H
+index e1caf22773bb00145ced9b679429155cb2f6495f..58b91fd8f9f1b73401b489f22d3080494c5480ab 100644
+--- a/Source/Solver/FixedHierarchyDriver.H
++++ b/Source/Solver/FixedHierarchyDriver.H
+@@ -38,0 +39,3 @@ public:
++  // Called on every rank for each completed child, after its parent
++  // supplies the missing incoming links. L0 keeps its existing after_step.
++  using ChildObserver = std::function<void(int, LBM3D const&)>;
+@@ -47 +50,2 @@ public:
+-      std::function<void(FixedHierarchyDriver const&)> const& after_init = {});
++      std::function<void(FixedHierarchyDriver const&)> const& after_init = {},
++      ChildObserver const& after_child = {});
+@@ -55 +59,2 @@ private:
+-  void AdvanceLevel(int level, PopulationStepCorrection* finest_correction);
++  void AdvanceLevel(int level, PopulationStepCorrection* finest_correction,
++                    ChildObserver const& after_child);
+diff --git a/Source/Solver/FixedHierarchyDriver.cpp b/Source/Solver/FixedHierarchyDriver.cpp
+index 84ec4e734a2c82b4f422d29bbc8d836ed77613a0..bf93d88bc6f5ec0e166eb5c2e961a333336683fd 100644
+--- a/Source/Solver/FixedHierarchyDriver.cpp
++++ b/Source/Solver/FixedHierarchyDriver.cpp
+@@ -93 +93,2 @@ void FixedHierarchyDriver::Run(
+-    std::function<void(FixedHierarchyDriver const&)> const& after_init) {
++    std::function<void(FixedHierarchyDriver const&)> const& after_init,
++    ChildObserver const& after_child) {
+@@ -114 +115 @@ void FixedHierarchyDriver::Run(
+-    AdvanceLevel(0, finest_correction);
++    AdvanceLevel(0, finest_correction, after_child);
+@@ -125 +126,2 @@ void FixedHierarchyDriver::AdvanceLevel(
+-    int level, PopulationStepCorrection* finest_correction) {
++    int level, PopulationStepCorrection* finest_correction,
++    ChildObserver const& after_child) {
+@@ -135 +137 @@ void FixedHierarchyDriver::AdvanceLevel(
+-  AdvanceLevel(level + 1, finest_correction);
++  AdvanceLevel(level + 1, finest_correction, after_child);
+@@ -137 +139,3 @@ void FixedHierarchyDriver::AdvanceLevel(
+-  AdvanceLevel(level + 1, finest_correction);
++  if (after_child)
++    after_child(level + 1, *m_levels[level + 1]);
++  AdvanceLevel(level + 1, finest_correction, after_child);
+@@ -139,0 +144,2 @@ void FixedHierarchyDriver::AdvanceLevel(
++  if (after_child)
++    after_child(level + 1, *m_levels[level + 1]);
+diff --git a/Tests/Core/installed_delivery.sh b/Tests/Core/installed_delivery.sh
+index 8cc3f1f1034b079b1b1cce4f0bef0daf79f9eca3..4bc653d7ddc9228313ffb37e32d3cfa91cc77690 100755
+--- a/Tests/Core/installed_delivery.sh
++++ b/Tests/Core/installed_delivery.sh
+@@ -4,2 +4,2 @@ set -euo pipefail
+-if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short ]]; then
+-    echo "Usage: $0 BUNDLE [--short]" >&2
++if (( $# < 1 || $# > 2 )) || [[ $# == 2 && $2 != --short && $2 != --fwh ]]; then
++    echo "Usage: $0 BUNDLE [--short|--fwh]" >&2
+@@ -8 +8,3 @@ fi
+-cases=(UniformFlow ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D)
++cases=(UniformFlow ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedTGV RefinedSphere3D FWH)
++gpu=${LBM_DELIVERY_GPU:-0}
++[[ $gpu =~ ^[0-9]+$ ]] || { echo "Expected a numeric LBM_DELIVERY_GPU" >&2; exit 2; }
+@@ -11,0 +14,2 @@ if [[ ${2:-} == --short ]]; then
++elif [[ ${2:-} == --fwh ]]; then
++    cases=(FWH)
+@@ -16,0 +21 @@ mkdir work
++# Only one GPU device node is bound. CUDA enumerates it as device 0 inside.
+@@ -28 +33 @@ box=(bwrap --die-with-parent --clearenv --setenv HOME /tmp
+-for device in nvidia0 nvidiactl nvidia-uvm nvidia-uvm-tools; do
++for device in "nvidia$gpu" nvidiactl nvidia-uvm nvidia-uvm-tools; do
+@@ -46 +51,2 @@ for name in "${cases[@]}"; do
+-    if [[ ${2:-} == --short ]]; then
++    # FW-H continues from the step 26 checkpoint.
++    if [[ ${2:-} == --short && $name != FWH ]]; then
+@@ -92,0 +99,23 @@ for name in "${cases[@]}"; do
++        FWH)
++            for file in index.html "$package"/Fwh/Geometry.{h5,xdmf} state_26/{Complete,FwhSegments} sound-01/Complete; do
++                test -s "$path/$file"
++            done
++            for entry in continue acoustic post frequency; do
++                case $entry in
++                    continue) command=(1 lbm3d); result=sound-02/Complete ;;
++                    acoustic) command=(1 lbm3d); result=sound-long/Complete ;;
++                    post) command=(2 lbm3d_post); result=pressure.h5 ;;
++                    frequency) command=(2 lbm3d_post); result=spectrum.h5 ;;
++                esac
++                before=$(ls -A "$path")
++                launch "${command[@]}" --check-config "$entry.inputs" >"FWH-$entry-check.log" 2>&1
++                grep -q CONFIG_OK "FWH-$entry-check.log"
++                if [[ $entry == post ]]; then
++                    launch "${command[@]}" --verify post.inputs >FWH-verify.log 2>&1
++                    grep -q 'mode=full coverage=sealed' FWH-verify.log
++                fi
++                test "$before" = "$(ls -A "$path")"
++                test ! -e "$path/$result"
++                launch "${command[@]}" --config "$entry.inputs" >"FWH-$entry.log" 2>&1
++                test -s "$path/$result"
++            done ;;
+@@ -110,0 +140,2 @@ done
++if [[ ${2:-} == --fwh ]]; then exit 0; fi
++
+diff --git a/Tools/package_runtime.sh b/Tools/package_runtime.sh
+index e11189f8453a3fb35525e3a99d8c034a636864de..832fcaf883db8e4cf4f308bdd395b6145d42be39 100755
+--- a/Tools/package_runtime.sh
++++ b/Tools/package_runtime.sh
+@@ -32 +32 @@ cmake --install "$hooks" --component Verification --prefix "$root"
+-for name in UniformFlow ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
++for name in UniformFlow FWH ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
+@@ -37,0 +38,8 @@ test -s "$root/share/lbm3d/UniformFlow/restart.inputs"
++test -s "$root/share/lbm3d/FWH/acoustic.inputs"
++test -s "$root/share/lbm3d/FWH/post.inputs"
++test -s "$root/share/lbm3d/FWH/frequency.inputs"
++test -s "$root/share/lbm3d/FWH/observers.csv"
++test -s "$root/share/lbm3d/FWH/continue.inputs"
++test -s "$root/share/lbm3d/FWH/README.md"
++test -s "$root/share/lbm3d/FWH/index.html"
++test -s "$root/share/lbm3d/Tools/read_fwh.py"
+@@ -57 +65 @@ cd "$root"
+-    for program in bin/lbm3d_preprocess bin/lbm3d bin/lbm3d_layout verification/bin/lbm3d; do
++    for program in bin/lbm3d_preprocess bin/lbm3d bin/lbm3d_post bin/lbm3d_layout verification/bin/lbm3d; do
+@@ -69,0 +78 @@ cat >README.md <<'README'
++[FW-H 离线概念手册](share/lbm3d/FWH/index.html)与[操作示例](share/lbm3d/FWH/README.md)随包提供。使用 CPU MPI 程序 lbm3d_post --config post.inputs 执行 EITFWH 时域积分，换用 frequency.inputs 计算选定频点的复声压。可选的独立读取器位于 share/lbm3d/Tools/read_fwh.py，需要 Python、NumPy 与 h5py。
+diff --git a/Tools/stabilization_workflow.md b/Tools/stabilization_workflow.md
+index 50de3f3a815c002e68bb883feeac485476cc75b3..dae432e067baf054767a9f3df3e9ad075eb01d29 100644
+--- a/Tools/stabilization_workflow.md
++++ b/Tools/stabilization_workflow.md
+@@ -104 +104 @@ python3 Tools/review_case_versions.py --against "$TARGET"
+-以 [CMake 安装规则](../CMakeLists.txt)、[打包脚本](package_runtime.sh)、解包清单、[手册](../Examples/README.md)和[隔离回放脚本](../Tests/Core/installed_delivery.sh)逐项取并集，列出每个模板的组件、预检、运行、实际输出和退出状态。发现清单差异时追到具体文件，不能只看脚本总退出码。当前完整包包括 UniformFlow、ChannelWMLES、TGV3D、SquareDuct、FixedSTL、NonconvexSTL、RefinedTGV、RefinedSphere3D，另有验证模板 SquareDuctScaling。以后按候选实际清单更新。短模式不能单独证明完整覆盖。
++以 [CMake 安装规则](../CMakeLists.txt)、[打包脚本](package_runtime.sh)、解包清单、[手册](../Examples/README.md)和[隔离回放脚本](../Tests/Core/installed_delivery.sh)逐项取并集，列出每个模板的组件、预检、运行、实际输出和退出状态。发现清单差异时追到具体文件，不能只看脚本总退出码。当前完整包包括 UniformFlow、ChannelWMLES、TGV3D、SquareDuct、FixedSTL、NonconvexSTL、RefinedTGV、RefinedSphere3D、FWH，另有验证模板 SquareDuctScaling。以后按候选实际清单更新。短模式不能单独证明完整覆盖。
+diff --git a/cmake/PreprocessTargets.cmake b/cmake/PreprocessTargets.cmake
+index 1071d58e5a129926f24fec738c386900833e26ac..fc0f78e65748506f048fa3b9a53a9d7e4cdbff9a 100644
+--- a/cmake/PreprocessTargets.cmake
++++ b/cmake/PreprocessTargets.cmake
+@@ -33,0 +34,3 @@ target_link_libraries(lbm3d_distributed_records_contract PRIVATE
++# Keep per-rank FW-H measurements out of production builds.
++set_property(SOURCE Source/Preprocess/FwhComposite.cpp APPEND PROPERTY
++    COMPILE_DEFINITIONS LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
+@@ -35,0 +39,6 @@ add_executable(lbm3d_preprocess
++    Source/Preprocess/FwhGeometry.cpp
++    Source/Preprocess/FwhTopology.cpp
++    Source/Preprocess/FwhPreflight.cpp
++    Source/Preprocess/FwhComposite.cpp
++    Source/Preprocess/FwhPackage.cpp
++    Source/Preprocess/FwhLayout.cpp
+@@ -138,0 +148,14 @@ target_link_libraries(lbm3d_plane_reference PRIVATE AMReX::amrex_3d)
++
++# F1 geometry is independently testable before case I/O accepts FW-H input.
++add_executable(lbm3d_fwh_geometry_contract EXCLUDE_FROM_ALL
++    Tests/FWH/geometry.cpp
++    Source/Preprocess/FwhGeometry.cpp
++    Source/Preprocess/FwhTopology.cpp
++    Source/Preprocess/DistributedRecords.cpp)
++target_include_directories(lbm3d_fwh_geometry_contract PRIVATE
++    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
++    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
++target_link_libraries(lbm3d_fwh_geometry_contract PRIVATE
++    lbm3d_input AMReX::amrex_3d)
++add_executable(lbm3d_fwh_package_contract EXCLUDE_FROM_ALL Tests/FWH/package.cpp)
++target_link_libraries(lbm3d_fwh_package_contract PRIVATE lbm3d_caseio)
+diff --git a/项目目标.md b/项目目标.md
+index 65e8e3685c1eca39c19f4da17ed9cf39c780cc7c..680b0b1d9e1beaecacf5d519702adf91379c91c1 100644
+--- a/项目目标.md
++++ b/项目目标.md
+@@ -5 +5 @@
+-LBM3D 面向大学课题组和工程研究人员，开发**配置驱动、可独立部署的三维低马赫流动 CAE 求解器**。平台面向超大规模分布式并行计算，目标工况为 Ma < 0.3。研究人员应能用同一套安装程序完成内流、外流和复杂固定几何的建模、计算、续算与结果核查。旋翼是后续应用之一。流动噪声另立项目。
++LBM3D 面向大学课题组和工程研究人员，开发**配置驱动、可独立部署的三维低马赫流动 CAE 求解器**。平台面向超大规模分布式并行计算，目标工况为 Ma < 0.3。研究人员应能用同一套安装程序完成内流、外流和复杂固定几何的建模、计算、续算与结果核查。旋翼是后续应用之一。固定可渗透面采样与 EITFWH 离线声学计算纳入本项目。旋翼噪声及工程声学物理验收另行规划。
+@@ -15,0 +16 @@ LBM3D 面向大学课题组和工程研究人员，开发**配置驱动、可独
++| 计算观测点声压 | 启用 FW-H 采样后，通过 CPU MPI 程序 `lbm3d_post` 从同一序列计算多个静止观测点的时域声压或选定频点的复声压。参见[采样与后处理模板](Examples/FWH/README.md)。 |
+@@ -36,0 +38 @@ LBM3D 面向大学课题组和工程研究人员，开发**配置驱动、可独
++| 固定面声学 | [F6 采样验收](Tests/FWH/F6_acceptance.md)和[EITFWH 单机验证](Acoustics/README.md)覆盖解析单极子、分卷续算、时域与选频对照 | 完整传播链收敛、多节点共享存储、工程测量对照 |

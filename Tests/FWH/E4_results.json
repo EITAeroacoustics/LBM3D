@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-17",
+  "runtime_manifest": "E4_runtime.sha256",
+  "legacy_program_sha256": {
+    "lbm3d": "c2290a8f3860ba6ac6d70bea915734a44044d3671a4289ff2ce384e0adbef575",
+    "lbm3d_preprocess": "004a46469f57a7713f2c330ab6b00b2dcc990b0fc3f4540c6ebb3fa971973383"
+  },
+  "delivery": {
+    "peaks": {
+      "pressure": 6.0258589638797366e-12,
+      "spectrum": 2.0231843291065825e-12
+    },
+    "reader": "mode=full sealed\nwake level 2 rows 3584 parts 1 frames 4 sequence_frames 9",
+    "max_macro_error": 6.98491708917004e-10,
+    "max_area_closure": 0.0,
+    "max_net_mass_flux": 0.0,
+    "legacy_peaks": {
+      "pressure": 6.0258589638797366e-12,
+      "spectrum": 2.0231843291065825e-12
+    }
+  },
+  "tests": {
+    "trust": [
+      "PASS installed geometry, empty archive, time and frequency"
+    ],
+    "integrity": [
+      "PASS new and continue at 2^53 and overflow",
+      "PASS V3 full, structure, selected, broken prefix, time, finite velocity, row swap, geometry, loop, overflow and no publication"
+    ],
+    "controls": [
+      "PASS disabled and empty rank, seven unique source cells",
+      "PASS read-only controls, two clocks, partial volumes, frequency"
+    ],
+    "versions": [
+      "PASS  steps [102, 103, 104, 105, 106, 107]  86016 FP64 values verified",
+      "PASS  steps [105, 106, 107]  43008 FP64 values verified",
+      "PASS V1 and V2 ID reorder, authorized prefixes, mixed version rejected"
+    ],
+    "axis_budget": [
+      "PASS CSV guards, sealed axes, short tail and corruption"
+    ],
+    "post_resources": [
+      "PASS R2 post resources"
+    ],
+    "restart": [
+      "PASS L2 100..104 + 105..108",
+      "PASS single-frame checkpoint on 1 -> 2",
+      "PASS nonuniform 1 2",
+      "PASS nonuniform 2 1",
+      "PASS relocated interrupted segment and empty middle prefix",
+      "PASS branch, references, clock, missing volume, damaged ancestor and manifest",
+      "PASS AA-only, ordinary checkpoint, new then continue",
+      "PASS reselect and end-window rules",
+      "PASS no-hole window and zero prefix"
+    ]
+  }
+}

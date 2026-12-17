@@ -1,0 +1,47 @@
+# 固定可渗透面。前处理生成 V21 案例包和静态几何。
+case.type = uniform
+package.directory = package-fwh
+domain.lower_corner = 0 0 0
+domain.upper_corner = 128 64 64
+grid.cell_counts = 128 64 64
+grid.max_block_size_cells = 32
+grid.blocking_factors = 8 8 8
+initial.density = 1
+initial.velocity = 0.02 0 0
+boundary.x_min.type = periodic
+boundary.x_max.type = periodic
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
+refinement.mode = regions
+refinement.outer.level = 1
+refinement.outer.lower_corner = 16 8 8
+refinement.outer.upper_corner = 56 48 48
+refinement.core.level = 2
+refinement.core.lower_corner = 28 20 20
+refinement.core.upper_corner = 44 32 32
+
+fwh.surface.near.type = box
+fwh.surface.near.lower_corner = 32.05 24 24
+fwh.surface.near.upper_corner = 36 28 28
+
+fwh.surface.far.type = box
+fwh.surface.far.lower_corner = 32.05 24 24
+fwh.surface.far.upper_corner = 38 28 28
+
+fwh.surface.tube.type = cylinder
+fwh.surface.tube.axis = x
+fwh.surface.tube.center = 35 26 26
+fwh.surface.tube.radius = 1.6
+fwh.surface.tube.length = 6.1
+
+fwh.surface.ball.type = sphere
+fwh.surface.ball.center = 35 26 26
+fwh.surface.ball.radius = 1.6
+
+fwh.surface.oval.type = implicit
+fwh.surface.oval.expression = "1-(x-35)^2/4-(y-26)^2/2.56-(z-26)^2/2.56"
+fwh.surface.oval.lower_corner = 31 22 22
+fwh.surface.oval.upper_corner = 39 30 30
+fwh.surface.oval.cut_scale = half_cell

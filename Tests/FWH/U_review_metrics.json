@@ -1,0 +1,98 @@
+{
+  "candidate": "Tests/FWH/U3_candidate.sha256",
+  "sampling": {
+    "run1": [
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=0 last=48 frames=25 rows=6402 peak_rows=6402 peak_over_mean=1 buffer_rows=160050 batch=25 batch_source=auto resident_frames=25 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=5122000 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=5121600 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=5121600 estimated_bytes=5122000 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=0 empty=0 max_rows=6402 max_sources=3589 max_send=0 max_recv=0 max_device_bytes=1349668 max_pinned_bytes=4",
+      "FWH_TIME level=0 max_gather_s=0.0005294079985 max_wait_s=0 max_interpolate_s=0.0004024320049 max_build_s=0.026164292 max_export_sync_s=0 max_import_enqueue_s=0",
+      "FWH_PART group=g part=0 frames=25 first=0 last=48 max_copy_s=0.00071656 max_write_s=0.0676583 max_seal_s=0.0175345 batches=1 max_prepare_s=0.000478878 max_select_digest_s=0.0021116 max_store_s=0.0650678 fields_modes=0,0,1,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,0 empty_cause=0"
+    ],
+    "run2": [
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=0 last=48 frames=25 rows=6402 peak_rows=3205 peak_over_mean=1.0012496094970322 buffer_rows=80125 batch=25 batch_source=auto resident_frames=25 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=5122000 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=2564000 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=5121600 estimated_bytes=5122000 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=327 empty=0 max_rows=3205 max_sources=1818 max_send=167 max_recv=167 max_device_bytes=688788 max_pinned_bytes=10468",
+      "FWH_TIME level=0 max_gather_s=0.0005539839966 max_wait_s=0.000429889 max_interpolate_s=0.0007612160044 max_build_s=0.01612423 max_export_sync_s=0.000750536 max_import_enqueue_s=0.000176668",
+      "FWH_PART group=g part=0 frames=25 first=0 last=48 max_copy_s=0.000566935 max_write_s=0.0484011 max_seal_s=0.0560421 batches=1 max_prepare_s=0.000819571 max_select_digest_s=0.00142208 max_store_s=0.0465035 fields_modes=0,0,2,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,2 empty_cause=0"
+    ],
+    "w1": [
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=0 last=48 frames=25 rows=6402 peak_rows=4229 peak_over_mean=1.3211496407372696 buffer_rows=105725 batch=25 batch_source=auto resident_frames=25 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=5122000 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=3383200 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=5121600 estimated_bytes=5122000 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=1106 empty=0 max_rows=4229 max_sources=1807 max_send=813 max_recv=813 max_device_bytes=902036 max_pinned_bytes=35396",
+      "FWH_TIME level=0 max_gather_s=0.0004687999943 max_wait_s=0.000364322 max_interpolate_s=0.0006934720054 max_build_s=0.018425378 max_export_sync_s=0.000731537 max_import_enqueue_s=0.000141395",
+      "FWH_PART group=g part=0 frames=25 first=0 last=48 max_copy_s=0.000570828 max_write_s=0.0499968 max_seal_s=0.0269845 batches=1 max_prepare_s=0.000562469 max_select_digest_s=0.00149767 max_store_s=0.0487418 fields_modes=0,0,2,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,2 empty_cause=0"
+    ],
+    "w2": [
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=0 last=48 frames=25 rows=6402 peak_rows=4229 peak_over_mean=1.3211496407372696 buffer_rows=105725 batch=25 batch_source=auto resident_frames=25 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=5122000 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=3383200 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=5121600 estimated_bytes=5122000 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=1106 empty=0 max_rows=4229 max_sources=1807 max_send=813 max_recv=813 max_device_bytes=902036 max_pinned_bytes=35396",
+      "FWH_TIME level=0 max_gather_s=0.0004659200022 max_wait_s=0.00028813 max_interpolate_s=0.0006996800033 max_build_s=0.018973202 max_export_sync_s=0.000697478 max_import_enqueue_s=0.000117785",
+      "FWH_PART group=g part=0 frames=25 first=0 last=48 max_copy_s=0.000575379 max_write_s=0.0509144 max_seal_s=0.0291829 batches=1 max_prepare_s=0.000584827 max_select_digest_s=0.0015066 max_store_s=0.0495192 fields_modes=0,0,2,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,2 empty_cause=0"
+    ],
+    "b2": [
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=0 last=48 frames=25 rows=6402 peak_rows=3205 peak_over_mean=1.0012496094970322 buffer_rows=80125 batch=25 batch_source=auto resident_frames=25 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=5122000 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=2564000 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=5121600 estimated_bytes=5122000 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=327 empty=0 max_rows=3205 max_sources=1818 max_send=167 max_recv=167 max_device_bytes=688788 max_pinned_bytes=10468",
+      "FWH_TIME level=0 max_gather_s=0.0004772480009 max_wait_s=0.000245469 max_interpolate_s=0.0006001599957 max_build_s=0.015430579 max_export_sync_s=0.000584964 max_import_enqueue_s=0.000121473",
+      "FWH_PART group=g part=0 frames=25 first=0 last=48 max_copy_s=0.000513537 max_write_s=0.0392625 max_seal_s=0.0372365 batches=1 max_prepare_s=0.000571372 max_select_digest_s=0.00120151 max_store_s=0.0374929 fields_modes=0,0,2,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,2 empty_cause=0"
+    ],
+    "b1": [
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=0 last=48 frames=25 rows=6402 peak_rows=6402 peak_over_mean=1 buffer_rows=160050 batch=25 batch_source=auto resident_frames=25 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=5122000 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=5121600 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=5121600 estimated_bytes=5122000 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=0 empty=0 max_rows=6402 max_sources=3589 max_send=0 max_recv=0 max_device_bytes=1349668 max_pinned_bytes=4",
+      "FWH_TIME level=0 max_gather_s=0.0004689919986 max_wait_s=0 max_interpolate_s=0.0003821439967 max_build_s=0.03105779 max_export_sync_s=0 max_import_enqueue_s=0",
+      "FWH_PART group=g part=0 frames=25 first=0 last=48 max_copy_s=0.000781582 max_write_s=0.0794831 max_seal_s=0.603737 batches=1 max_prepare_s=0.000509021 max_select_digest_s=0.00265387 max_store_s=0.0763202 fields_modes=0,0,1,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,0 empty_cause=0"
+    ],
+    "parent": [
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=0 last=12 frames=7 rows=6402 peak_rows=6402 peak_over_mean=1 buffer_rows=44814 batch=7 batch_source=auto resident_frames=7 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=1434160 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=1434048 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=1434048 estimated_bytes=1434160 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=0 empty=0 max_rows=6402 max_sources=3589 max_send=0 max_recv=0 max_device_bytes=1349668 max_pinned_bytes=4",
+      "FWH_PART group=g part=0 frames=7 first=0 last=12 max_copy_s=0.00019403 max_write_s=0.0212221 max_seal_s=0.0514528 batches=1 max_prepare_s=0.000472285 max_select_digest_s=0.00187247 max_store_s=0.0188773 fields_modes=0,0,1,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,0 empty_cause=0",
+      "FWH_TIME level=0 max_gather_s=0.0002048000032 max_wait_s=0 max_interpolate_s=0.0001587520018 max_build_s=0.026584468 max_export_sync_s=0 max_import_enqueue_s=0"
+    ],
+    "branch": [
+      "FWH_RESTART group=g authorized_parts=1 cumulative_frames=7 next=14 source=checkpoint start_l0_step=0 interval=2 end_l0_step=unbounded surfaces=\"shell extra tiny\" parent_run=run-90798bbd1d765a795dd2f09c6e0a9b8d",
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=2 dt=1 interval=2 nyquist=0.25 first=14 last=48 frames=18 rows=6402 peak_rows=4229 peak_over_mean=1.3211496407372696 buffer_rows=76122 batch=18 batch_source=auto resident_frames=18 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=1 parts_without_checkpoint=1 frame_bytes=204864 chunk_padding=0 estimated_bytes=3687840 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=2435904 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=3687552 estimated_bytes=3687840 estimate_basis=planned reference_source=checkpoint reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=1106 empty=0 max_rows=4229 max_sources=1807 max_send=813 max_recv=813 max_device_bytes=902036 max_pinned_bytes=35396",
+      "FWH_TIME level=0 max_gather_s=0.000458751997 max_wait_s=0.000312849 max_interpolate_s=0.0006638719905 max_build_s=0.019057822 max_export_sync_s=0.000589414 max_import_enqueue_s=0.000133371",
+      "FWH_PART group=g part=0 frames=18 first=14 last=48 max_copy_s=0.000422962 max_write_s=0.0402197 max_seal_s=0.0177206 batches=1 max_prepare_s=0.000765867 max_select_digest_s=0.00109163 max_store_s=0.0387519 fields_modes=0,0,2,0,0 fields_cause=0 axes_modes=0,0,0,0,2 axes_cause=0 empty_modes=0,0,0,0,2 empty_cause=0"
+    ],
+    "long": [
+      "FWH_WARNING group=g no new frames in this segment; inherited_frames=0 next_step=9007199254740993 base_level=0 check start_l0_step, end_l0_step, interval and run stop",
+      "FWH_GROUP name=g level=0 base_level=0 interval_steps=9007199254740992 dt=1 interval=9007199254740992 nyquist=5.5511151231257827e-17 first=-1 last=-1 frames=0 rows=6402 peak_rows=6402 peak_over_mean=1 buffer_rows=0 batch=0 batch_source=auto resident_frames=0 volume_source=auto stored_frame_bytes=204880 rounds=1 chunk_rows=6402 frames_per_file=5240 parts=0 parts_without_checkpoint=0 frame_bytes=204864 chunk_padding=0 estimated_bytes=0 estimate_basis=planned",
+      "FWH_BUFFER max_bytes=0 budget_bytes=67108864 budget_mode=target above_target=0 payload_bytes=0 estimated_bytes=0 estimate_basis=planned reference_source=input reference_density=1 reference_velocity=0,0,0",
+      "FWH_PLAN level=0 rows=6402 weights=51180 sources=3589 remote=0 empty=0 max_rows=6402 max_sources=3589 max_send=0 max_recv=0 max_device_bytes=1349668 max_pinned_bytes=4",
+      "FWH_TIME level=0 max_gather_s=0 max_wait_s=0 max_interpolate_s=0 max_build_s=0.027870867 max_export_sync_s=0 max_import_enqueue_s=0"
+    ]
+  },
+  "acoustics": [
+    "SCALE run1 1 frequency 1 plan_s=0.00199079 geometry_s=0.00934007 sample_read_s=0.00134923 integral_s=0.00709675 output_s=0.000315705 total_s=0.0320755 history_bytes=0.0 h5_writes=8.0 rss_kib=[37024]",
+    "SCALE run1 1 frequency 2 plan_s=0.00185785 geometry_s=0.00882141 sample_read_s=0.00256938 integral_s=0.00533977 output_s=0.000452918 total_s=0.030061 history_bytes=0.0 h5_writes=8.0 rss_kib=[35260, 34324]",
+    "SCALE run1 1 frequency 2 plan_s=0.00317755 geometry_s=0.0145054 sample_read_s=0.00609729 integral_s=0.00765722 output_s=0.000665109 total_s=0.04883 history_bytes=0.0 h5_writes=8.0 rss_kib=[34572, 35244]",
+    "SCALE run1 1 frequency 1 plan_s=0.00252077 geometry_s=0.0125925 sample_read_s=0.00184562 integral_s=0.00916972 output_s=0.00044969 total_s=0.0438255 history_bytes=0.0 h5_writes=8.0 rss_kib=[36576]",
+    "SCALE branch 8 frequency 1 plan_s=0.00545568 geometry_s=0.0226665 sample_read_s=0.00148939 integral_s=0.0571228 output_s=0.00237626 total_s=0.114036 history_bytes=0.0 h5_writes=64.0 rss_kib=[37508]",
+    "SCALE branch 8 frequency 2 plan_s=0.0037146 geometry_s=0.0165396 sample_read_s=0.00176074 integral_s=0.041231 output_s=0.0036011 total_s=0.0881893 history_bytes=0.0 h5_writes=64.0 rss_kib=[34800, 34304]",
+    "SCALE branch 8 frequency 2 plan_s=0.00688561 geometry_s=0.0219742 sample_read_s=0.00705846 integral_s=0.0411364 output_s=0.00297748 total_s=0.107172 history_bytes=0.0 h5_writes=64.0 rss_kib=[35020, 35548]",
+    "SCALE branch 8 frequency 1 plan_s=0.00413963 geometry_s=0.0173426 sample_read_s=0.0012355 integral_s=0.051704 output_s=0.0019464 total_s=0.0964417 history_bytes=0.0 h5_writes=64.0 rss_kib=[37056]",
+    "SCALE branch 8 time 1 plan_s=0.0044878 geometry_s=0.0190871 sample_read_s=0.00137507 integral_s=0.0305953 output_s=0.00321851 total_s=0.0810863 history_bytes=0.0 h5_writes=64.0 rss_kib=[38140]",
+    "SCALE branch 8 time 2 plan_s=0.00693912 geometry_s=0.0235514 sample_read_s=0.0021564 integral_s=0.023249 output_s=0.0108742 total_s=0.093712 history_bytes=278528.0 h5_writes=64.0 rss_kib=[36364, 36588]",
+    "SCALE branch 8 time 2 plan_s=0.00665355 geometry_s=0.0254154 sample_read_s=0.00198613 integral_s=0.024354 output_s=0.0106018 total_s=0.0901483 history_bytes=278528.0 h5_writes=64.0 rss_kib=[36592, 36096]",
+    "SCALE branch 8 time 1 plan_s=0.00415836 geometry_s=0.0172843 sample_read_s=0.00117253 integral_s=0.0294968 output_s=0.00318062 total_s=0.0752954 history_bytes=0.0 h5_writes=64.0 rss_kib=[38140]"
+  ],
+  "checks": [
+    "bitwise True",
+    "PY branch ok",
+    "PY branch manifest start",
+    "PY long step overflow",
+    "branchcorrupt--verify.post lbm3d_post rank 0 config=analysis: invalid first frame",
+    "branchmissing--verify.post lbm3d_post rank 0 config=analysis: map::at",
+    "long--verify.post lbm3d_post rank 1 config=analysis: sequence_first_step",
+    "branchdangling--config.post lbm3d_post rank 0 config=analysis: filesystem error: cannot create hard link: File exists [branchdangling.h5.partial] [branchdangling.h5]"
+  ],
+  "axis": [
+    "EITFWH_MEMORY surface=near peak_rank_bytes=1179904 sample_bytes=49152 geometry_estimate_bytes=1179648 receiver_bytes=32 output_bytes=64 status=estimate",
+    "EITFWH_MEMORY surface=near peak_rank_bytes=1179728 sample_bytes=49152 geometry_estimate_bytes=1179648 receiver_bytes=0 output_bytes=0 status=estimate",
+    "lbm3d_post rank 0 config=conf: group=wake surface=near verification time axis exceeds resources.max_memory_mib_per_rank in demo01 volume=0"
+  ]
+}

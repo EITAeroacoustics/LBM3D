@@ -1,0 +1,210 @@
+--- a/Acoustics/Farassat.H
++++ b/Acoustics/Farassat.H
+@@ -1,6 +1,5 @@
+ #pragma once
+ #include <cstddef>
+-#include <complex>
+ #include <cstdint>
+ #include <vector>
+ namespace eit {
+@@ -23,7 +22,7 @@
+               std::size_t total, double dt, double sound, double const* stream,
+               double const* observer, double const* geometry,
+               double const* samples, std::vector<std::int64_t> const& bins,
+-              double* result, std::complex<double>* phases, bool initialize);
++              double* result);
+ int Block(std::size_t panels, std::size_t frames, std::size_t offset,
+           std::size_t total, double dt, double sound, double const* stream,
+           double const* observer, double const* geometry, double const* samples,
+--- a/Acoustics/Farassat.cpp
++++ b/Acoustics/Farassat.cpp
+@@ -196,8 +196,7 @@
+                    std::size_t total, double dt, double sound,
+                    double const* stream_data, double const* observer_data,
+                    double const* geometry, double const* samples,
+-                   std::vector<std::int64_t> const& bins, double* result,
+-                   std::complex<double>* phases, bool initialize) {
++                   std::vector<std::int64_t> const& bins, double* result) {
+   using Complex = std::complex<double>;
+   auto stream = Read(stream_data), observer = Read(observer_data);
+   auto mach = Add({}, -1. / sound, stream);
+@@ -227,11 +226,7 @@
+         radial += weights[t] * Dot(value.force, ray.direction);
+         along_mach += weights[t] * Dot(value.force, mach);
+       }
+-      auto index = k * panels + i;
+-      auto delay = phases && !initialize ? phases[index]
+-                                         : std::polar(1., -omega * ray.delay);
+-      if (phases && initialize)
+-        phases[index] = delay;
++      auto delay = std::polar(1., -omega * ray.delay);
+       thickness += delay *
+                    (ray.far * derivative + ray.near * sound * ray.convection) *
+                    mass;
+--- a/Acoustics/Post.cpp
++++ b/Acoustics/Post.cpp
+@@ -282,8 +282,7 @@
+               << 1. / (series.total * series.dt * series.interval)
+               << " first_bin=" << job.bins.front()
+               << " last_bin=" << job.bins.back() << "\n";
+-  Budget budget;
+-  auto process = [&](std::string const& name, hid_t output) {
++  auto process = [&](std::string const& name, hid_t output, Budget* budget) {
+     try {
+       Process(series, name, job, output, budget);
+     } catch (std::exception const& error) {
+@@ -295,8 +294,9 @@
+     }
+   };
+   auto const prepared = MPI_Wtime();
++  Budget budget;
+   for (auto const& name : surfaces)
+-    process(name, -1);
++    process(name, -1, &budget);
+   if (!job.verify)
+     budget.CheckOutput(target);
+   // Keep large lists in the existing surface, receiver and bin datasets.
+@@ -394,7 +394,7 @@
+   for (auto const& name : surfaces) {
+     auto surface = Group(output, name);
+     Count(surface, "panels", series.spans.at(name).count);
+-    process(name, output);
++    process(name, output, nullptr);
+   }
+   Count(output, "complete", 1);
+   output.Finish();
+--- a/Acoustics/Resources.H
++++ b/Acoustics/Resources.H
+@@ -11,11 +11,9 @@
+                          Bytes links);
+ struct Budget {
+   Bytes payload = 0, allowance = 65536, peak = 0;
+-  // Local count, indexed by surface. Never use the rank maximum for allocation.
+-  std::map<std::string, std::size_t> cached_receivers;
+   void Surface(std::string const&, Job const&, Index panels, Index links,
+                Index batch, Index width, Index frames,
+-               std::vector<Receiver> const&, bool);
++               std::vector<Receiver> const&);
+   void CheckOutput(fs::path const&) const;
+ };
+
+--- a/Acoustics/Resources.cpp
++++ b/Acoustics/Resources.cpp
+@@ -121,7 +121,7 @@
+
+ void Budget::Surface(std::string const& name, Job const& job, Index panels,
+                      Index links, Index batch, Index width, Index frames,
+-                     std::vector<Receiver> const& receivers, bool repeated) {
++                     std::vector<Receiver> const& receivers) {
+   bool spectral = !job.bins.empty();
+   Bytes buffers = 0, output = 0;
+   for (auto const& receiver : receivers) {
+@@ -154,29 +154,10 @@
+   Bytes integrate =
+       job.verify ? 0 : Add(mesh, Add(samples, std::max(radiation, reduction)));
+   Bytes rebind = Add(geometry, Product(64 * width, panels));
+-  // A stationary segment can reuse exp(-i omega delay) across batches.
+-  // Cap this optional working set per rank, including when no limit was set.
+-  // It lives through reads, never through geometry loading or repartition.
+-  Bytes active = Add(Add(fixed, buffers), std::max(read, integrate));
+-  Bytes cache = 0;
+-  auto& count = cached_receivers[name];
+-  count = 0;
+-  if (spectral && repeated && !job.verify && panels) {
+-    constexpr Bytes cache_cap = 16 * 1024 * 1024;
+-    Bytes room =
+-        job.limit ? std::min(cache_cap, job.limit - std::min(active, job.limit))
+-                  : cache_cap;
+-    Bytes per_panel = Product(sizeof(std::complex<double>), job.bins.size());
+-    if (Bytes(panels) <= room / per_panel) {
+-      Bytes stride = Product(per_panel, panels);
+-      count = std::min<Bytes>(receivers.size(), room / stride);
+-      cache = Product(count, stride);
+-    }
+-  }
+-  Bytes work = std::max(Add(active, cache), Add(Add(fixed, buffers), rebind));
++  Bytes work = Add(Add(fixed, buffers), std::max({read, integrate, rebind}));
+   Bytes local = std::max(job.csv_peak, work);
+-  Bytes values[] = {local, samples, geometry, cache};
+-  Require(MPI_Allreduce(MPI_IN_PLACE, values, 4, MPI_UINT64_T, MPI_MAX,
++  Bytes values[] = {local, samples, geometry};
++  Require(MPI_Allreduce(MPI_IN_PLACE, values, 3, MPI_UINT64_T, MPI_MAX,
+                         MPI_COMM_WORLD) == MPI_SUCCESS,
+           "memory budget reduction");
+   peak = std::max(peak, values[0]);
+@@ -187,7 +168,7 @@
+               << " geometry_estimate_bytes=" << values[2]
+               << " receiver_bytes=" << buffers << " output_bytes=" << output
+               << " axis_bytes=" << axis << " csv_peak_bytes=" << job.csv_peak
+-              << " phase_cache_bytes=" << values[3] << " status=estimate\n";
++              << " status=estimate\n";
+   Require(!job.limit || values[0] <= job.limit,
+           "surface=" + name +
+               " estimated peak_rank_bytes=" + std::to_string(values[0]) +
+--- a/Acoustics/Series.H
++++ b/Acoustics/Series.H
+@@ -125,5 +125,6 @@
+ void Write(hid_t, std::string const&, int, Index, Index, double, Index, double,
+            double const*);
+ struct Budget;
+-void Process(Sequence const&, std::string const&, Job const&, hid_t, Budget&);
++void Process(Sequence const&, std::string const&, Job const&, hid_t,
++             Budget* = nullptr);
+ } // namespace eit
+--- a/Acoustics/Series.cpp
++++ b/Acoustics/Series.cpp
+@@ -1142,8 +1142,7 @@
+ }
+ } // namespace
+ void Process(Sequence const& series, std::string const& name, Job const& job,
+-             hid_t output, Budget& budget) {
+-  auto* plan = output < 0 ? &budget : nullptr;
++             hid_t output, Budget* plan) {
+   auto span = series.spans.at(name);
+   auto stencil = Difference(job.scheme);
+   bool spectral = !job.bins.empty();
+@@ -1267,24 +1266,11 @@
+         Require(lo >= 0 && hi >= lo, "invalid offsets " + name);
+         links = std::max(links, hi - lo);
+       }
+-      bool repeated =
+-          std::any_of(series.chain.begin(), series.chain.end(),
+-                      [batch](auto const& segment) {
+-                        return segment.parts > 1 || segment.count > batch;
+-                      });
+       plan->Surface(name, job, panels, links, batch, width, series.total,
+-                    observers, repeated);
++                    observers);
+       if (!job.check)
+         return;
+     }
+-    // A new segment may reorder local rows even on the same MPI ranks.
+-    // Keep phases local to this segment and skip single-batch segments.
+-    auto cached = !plan && (part.parts > 1 || part.count > batch)
+-                      ? budget.cached_receivers.at(name)
+-                      : 0;
+-    std::size_t stride = cached ? panels * job.bins.size() : 0;
+-    std::vector<std::complex<double>> phases(stride * cached);
+-    bool initialize = true;
+     Word seal = part.anchor;
+     auto field = 1 + std::distance(series.names.begin(),
+                                    std::find(series.names.begin(),
+@@ -1349,16 +1335,11 @@
+           metrics.integral_seconds += MPI_Wtime() - prepare_start;
+           if (spectral) {
+             auto integral_start = MPI_Wtime();
+-            for (std::size_t i = 0; i < observers.size(); ++i) {
+-              auto& receiver = observers[i];
++            for (auto& receiver : observers)
+               Spectrum(panels, incoming, processed, series.total, dt,
+                        series.sound, series.stream.data(),
+                        receiver.position.data(), mesh.faces.data(),
+-                       values.data(), job.bins, receiver.pressure.data(),
+-                       i < cached ? phases.data() + stride * i : nullptr,
+-                       initialize);
+-            }
+-            initialize = false;
++                       values.data(), job.bins, receiver.pressure.data());
+             metrics.integral_seconds += MPI_Wtime() - integral_start;
+             processed += incoming;
+             continue;

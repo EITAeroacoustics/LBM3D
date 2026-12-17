@@ -1,0 +1,9 @@
+# Same stationary surfaces and receivers as post.inputs.
+post.module = eitfwh
+input.directory = sound-long
+observer.file = observers.csv
+# DFT indices. For N=109 and dt=0.25, bin k corresponds to k/27.25.
+eitfwh.bins = 0 1 2 3 4 5 6
+# Optional estimate limit in MiB per MPI rank. Allow extra memory for MPI and HDF5.
+# resources.max_memory_mib_per_rank = 1024
+output.file = spectrum.h5

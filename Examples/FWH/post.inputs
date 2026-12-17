@@ -1,0 +1,9 @@
+# Stationary 3D receivers must be outside every selected closed surface.
+post.module = eitfwh
+input.directory = sound-long
+observer.file = observers.csv
+# Default for offline data.
+# eitfwh.derivative = central4
+# Optional estimate limit in MiB per MPI rank. Allow extra memory for MPI and HDF5.
+# resources.max_memory_mib_per_rank = 1024
+output.file = pressure.h5

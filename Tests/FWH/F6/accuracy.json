@@ -1,0 +1,22 @@
+[
+  {
+    "levels": 1,
+    "frames": 25,
+    "cpu_max_error": 4.440892098500626e-16,
+    "state": [
+      "FINAL 0 2374044672629407752"
+    ],
+    "gain": 0.9532202459925921,
+    "continuum_gain": 0.963665519065449,
+    "phase_difference_deg": 1.187360569438768
+  },
+  {
+    "levels": 2,
+    "frames": 20,
+    "cpu_max_error": 0.0,
+    "state": [
+      "FINAL 0 2427488405590867976",
+      "FINAL 1 16430199092085727232"
+    ]
+  }
+]

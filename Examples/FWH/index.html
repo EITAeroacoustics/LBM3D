@@ -1,0 +1,313 @@
+<!doctype html>
+<!-- 手册编写规范（适用于正文、目录、图注、辅助文本、交互提示和打印版）
+以物理定义和关键概念为主，说明自动处理规则、参数默认值及分辨率建议。不得出现软件库名、函数名或其他程序接口标识。
+命令、配置键、代码、文件路径、安装和排错步骤留在操作文档中。数值示例应区分默认值、自动计算结果和有适用条件的工程建议。
+-->
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FW-H 概念手册 · 声学基础</title>
+<style>
+:root{--ink:#122f3b;--sea:#007268;--mint:#dcf4eb;--line:#d4e2e2;--slate:#45606c;--hot:#ad450e;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}html{scroll-padding-top:28px}body{margin:0;color:var(--ink);font:16px/1.8 system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
+a{color:var(--sea);text-underline-offset:4px}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button,select,input{border:1px solid #aec6c6;background:white;border-radius:6px;padding:5px 10px;min-width:0}button:hover{background:var(--mint);color:var(--ink)}:focus-visible{outline:3px solid #e28926;outline-offset:3px}
+nav{position:fixed;inset:0 auto 0 0;width:245px;background:#f4f8f7;border-right:1px solid var(--line);padding:32px 18px;overflow:auto;z-index:2}
+.brand{font:800 22px/1.2 var(--mono);display:flex;align-items:center;gap:11px;margin:0 10px 28px;text-decoration:none;color:var(--ink)}
+.brand svg{width:38px}.small,nav p,.kicker{font-size:13px;color:var(--slate)}nav p,.kicker{font-weight:700;letter-spacing:1.8px;margin:24px 12px 8px}
+nav a:not(.brand){display:flex;gap:14px;padding:8px 12px;color:#31505d;text-decoration:none;border-radius:6px;font-size:15px;margin:2px 0;align-items:center}
+nav a i{font:12px var(--mono);color:#557786}nav a[aria-current],nav a:hover{background:#dceee9;color:#005c55;font-weight:700}nav button{margin:20px 10px 0;font-size:14px}#menu{display:none}
+main{margin-left:245px}article{max-width:1120px;margin:auto;padding:0 clamp(24px,5vw,82px) 90px}
+header{display:flex;justify-content:space-between;align-items:center;padding:22px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--slate)}
+h1,h2,h3{line-height:1.33;letter-spacing:-.025em;margin:0 0 .6em}h1{font-size:clamp(32px,4.1vw,58px);margin-bottom:12px}h2{font-size:clamp(25px,3vw,34px)}h3{font-size:20px;margin-top:32px}
+.kicker{margin:0 0 14px;color:var(--sea);font:700 13px/1.6 var(--mono)}section{padding:54px 0 28px;border-bottom:1px solid var(--line)}section:first-of-type{padding-top:44px}
+p{margin:10px 0 16px}li{margin:.45em 0}ol,ul{padding-left:1.45em}.lead{color:var(--slate);font-size:18px;max-width:46em}
+figure,.lab{margin:24px 0;background:#f6faf9;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+figure svg,svg.chart{width:100%;display:block;height:auto}svg text{font-family:inherit;font-size:16px;fill:var(--ink)}svg .tag{font:700 14px var(--mono);fill:#00675f}figcaption{padding:12px 20px;border-top:1px solid var(--line);color:var(--slate);font-size:14px}
+.lab{padding:20px}.fields,.metrics,.buttons{display:flex;flex-wrap:wrap;gap:14px}.fields label,.metrics>div{flex:1 1 130px;font-size:14px;color:var(--slate)}.fields input,.fields select{display:block;width:100%;font:16px/1.5 var(--mono);height:40px;margin-top:5px}
+.metrics{margin:22px 0 6px}.metrics b{display:block;font:700 23px/1.5 var(--mono);color:var(--sea)}.buttons a{background:var(--sea);color:white;padding:8px 16px;text-decoration:none;border-radius:7px;font-size:15px}.buttons a+a{background:#e9f4ef;color:#005d59}
+aside{border-left:4px solid #ce6927;background:#fff6e8;padding:13px 18px;margin:20px 0;color:#773910}
+
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.65;margin:20px 0}th,td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:12px 10px}th{background:#eaf3f1;font-size:14px}td:first-child{font-weight:600;width:30%}
+
+@media(max-width:940px){html{scroll-padding-top:68px}nav{width:100%;height:56px;padding:9px 16px;overflow:hidden;border-bottom:1px solid var(--line)}nav.open{height:auto;max-height:95vh;overflow:auto}.brand{margin:0;height:38px;font-size:19px}.brand svg{width:32px}#menu{display:block;position:absolute;top:9px;right:16px;margin:0}main{margin:55px 0 0}article{padding:0 5vw 50px}header{padding:15px 0}section,section:first-of-type{padding:32px 0 24px}}
+@media(max-width:600px){body{font-size:15px}.lead{font-size:16px}table{font-size:14px}th,td{padding:8px 5px}figure{overflow-x:auto}figure svg{min-width:660px}figure:before{content:"左右滑动查看全图 →";display:block;position:sticky;left:0;font-size:12px;color:#42636a;padding:6px 12px}figcaption{position:sticky;left:0;padding:10px 12px}.lab{padding:12px}.fields label{flex-basis:115px}.buttons{gap:7px}.buttons a{font-size:14px;padding:8px 12px}}
+@media print{nav,button,.buttons,#count{display:none!important}body{font-size:10pt;color:#000}main,article{margin:0;padding:0}section{padding:20px 0}figure,tr,.lab{break-inside:avoid}figure svg{min-width:0}figure:before,footer{display:none}p{orphans:3;widows:3}.kicker{break-after:avoid}h2,h3,summary{break-after:avoid}table{font-size:9pt}a{color:#143e42}h1{font-size:28pt}}
+</style></head><body>
+<nav aria-label="章节目录"><a href="#start" class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#006e66"/><path d="M5 20H10L14 11L19 31L24 7L29 24L32 20H36" stroke="#e1fff0" fill="none" stroke-width="2.6" stroke-linejoin="round"/></svg>声学基础</a>
+<button id="menu" aria-expanded="false">章节目录 ☰</button>
+<p>声源与几何</p>
+<a href="#start" aria-current="location"><i>01</i>从流动到声音</a>
+<a href="#terms"><i>02</i>厚度项与载荷项</a>
+<a href="#surface"><i>03</i>积分面与面元</a>
+<p>时间与采样</p>
+<a href="#sample"><i>04</i>跨层采样间隔</a>
+<a href="#resume"><i>05</i>连续时间序列</a>
+<a href="#receiver"><i>06</i>传播延迟与有效窗</a>
+<p>声学结果</p>
+<a href="#freq"><i>07</i>频率、幅值与相位</a>
+<a href="#units"><i>08</i>单位与声压级</a>
+<p>工程选择</p>
+<a href="#resolution"><i>09</i>网格与采样分辨率</a>
+<a href="#defaults"><i>10</i>默认值与自动处理</a>
+<button id="print">打印手册</button></nav>
+<main><article><header><span>FW-H　/　概念手册</span><span>三维 · 固定可渗透面</span></header>
+<section id="start"><div class="kicker">01　 /　 FW-H</div>
+<h1>从流场采样到观测点声压</h1>
+<p class="lead">用一张静止的闭合曲面包围声源。流体穿过这张面时，面上的密度和速度随时间变化。根据这些变化，可以预测面外观测点的声压。</p>
+<figure><svg viewBox="0 0 860 322" role="img" aria-label="声源在闭合积分面内，表面采样密度和速度，声波传播至面外的两个观测点。">
+<defs>
+<pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="#ccdedc"/></pattern>
+<linearGradient id="face" x2="1" y2=".7"><stop stop-color="#b8e3d8" stop-opacity=".75"/><stop offset="1" stop-color="#78cabb" stop-opacity=".34"/></linearGradient>
+<radialGradient id="source" cx=".33" cy=".27" r=".8"><stop stop-color="#ffe3a2"/><stop offset="1" stop-color="#ce540f"/></radialGradient>
+<marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path fill="#007268" d="M0 0L6 3L0 6Z"/></marker></defs>
+<rect width="860" height="322" fill="url(#dots)"/>
+<g fill="none" stroke="#448580" stroke-width="2" marker-end="url(#arr)"><path d="M46 113h85M46 157h85M46 201h85"/></g>
+<text x="45" y="88">均匀来流</text>
+<g stroke="#13776f" stroke-width="1.7" stroke-linejoin="round">
+<path d="M174 95L280 35H484L378 95Z" fill="#c8e8dd"/><path d="M378 95L484 35V208L378 268Z" fill="#9ed4cc"/>
+<path d="M174 268L280 208V35M280 208H484" stroke-dasharray="5 6" fill="none"/>
+<path d="M174 95H378V268H174Z" fill="url(#face)"/>
+<g opacity=".45" fill="none" stroke-width="1"><path d="M199.5 268V95l106-60"/><path d="M225.0 268V95l106-60"/><path d="M250.5 268V95l106-60"/><path d="M276.0 268V95l106-60"/><path d="M301.5 268V95l106-60"/><path d="M327.0 268V95l106-60"/><path d="M352.5 268V95l106-60"/><path d="M174 123.83333333333333h204l106-60"/><path d="M174 152.66666666666666h204l106-60"/><path d="M174 181.5h204l106-60"/><path d="M174 210.33333333333331h204l106-60"/><path d="M174 239.16666666666666h204l106-60"/><path d="M195.2 83h204v173"/><path d="M216.4 71h204v173"/><path d="M237.6 59h204v173"/><path d="M258.8 47h204v173"/></g></g>
+<g fill="none" stroke="#ce6622" stroke-width="1.6"><circle cx="302" cy="162" r="31"/><circle cx="302" cy="162" r="47" opacity=".67"/><circle cx="302" cy="162" r="64" opacity=".35"/></g>
+<circle cx="302" cy="162" r="17" fill="url(#source)"/><text x="286" y="205">声源</text>
+<path d="M403 125l27-15v35l-27 15Z" fill="#00665e"/><circle cx="416" cy="135" r="5" fill="white"/>
+<path d="M416 135l64 18" stroke="#007268" stroke-width="2" marker-end="url(#arr)"/><text x="491" y="181" class="tag">n</text>
+<path d="M416 135L684 66M416 135L753 211" fill="none" stroke="#a34b17" stroke-width="1.5" stroke-dasharray="5 5"/>
+<path d="M518 72Q570 134 524 206M555 58Q627 138 566 225M595 41Q682 141 609 244" stroke="#13877d" opacity=".55" stroke-width="2.1" fill="none"/>
+<g stroke="#ba510e" fill="#fff6e5" stroke-width="2"><circle cx="684" cy="66" r="10"/><circle cx="753" cy="211" r="10"/></g><g fill="#b6490a"><circle cx="684" cy="66" r="4"/><circle cx="753" cy="211" r="4"/></g>
+<text x="705" y="71">观测点 A</text><text x="672" y="246">观测点 B</text>
+<path d="M195 234L158 292H74M416 161V292H460" fill="none" stroke="#35525f"/>
+<text x="77" y="282">闭合积分面</text><text x="469" y="298">面元质心　ρ、ux、uy、uz</text></svg>
+<figcaption>图 1　n 表示外法向，右侧橙点为面外观测点，虚线表示从一个面元到观测点的传播路径。每张闭合面给出一套独立预测。图中距离不按比例。</figcaption></figure>
+<p>FW-H 方法把面上的流动变化与远处的声压联系起来。每个面元都对观测点声压有贡献。由于传播距离不同，在同一时刻到达观测点的声音，可能来自各面元不同的源时刻。</p>
+<p>理解一次预测，可以从三个问题入手。积分面实际落在哪里？它记录了哪些时刻？这套网格和采样间隔能否分辨关心的最高频率？</p>
+<div class="buttons"><a href="#alignment">几何如何对齐</a><a href="#resolution">估算分辨率</a><a href="#defaults">查看默认值</a></div></section>
+<section id="terms"><div class="kicker">02　 /　 声压的组成</div><h2>为什么固定的面也有厚度项？</h2>
+<p>“固定”描述面的位置，“可渗透”描述流体与面的关系。面静止时，穿过它的质量流率仍会随时间变化，因此厚度项也可能产生声压。</p>
+<table><tr><th>概念</th><th>物理含义</th></tr>
+<tr><td>参考状态</td><td>密度 ρ₀、速度 U 和声速 c 描述背景介质。静止介质中 U 为零。均匀来流中 U 为常向量，声波相对介质传播。</td></tr>
+<tr><td>厚度项</td><td>描述与质量通量有关的声压贡献。单位面积上的法向质量通量为 ρ u·n。其中 ρ 是瞬时密度，u 是瞬时速度，n 是单位外法向。向外为正，向内为负。</td></tr>
+<tr><td>载荷项</td><td>描述与压力作用和穿面动量通量有关的声压贡献。流体即使没有接触实体壁面，也能携带动量穿过积分面。</td></tr>
+<tr><td>总声压</td><td>同一观测点、同一接收时刻的厚度声压与载荷声压的代数和。两项符号相反时会相互抵消。</td></tr></table>
+<p>例如，某一时刻两项声压分别为 0.8 Pa 和 −0.5 Pa，总声压就是 0.3 Pa。只看两项的绝对值会丢失这种抵消关系。</p>
+<aside>适用范围　本手册讨论低马赫数流动中的固定可渗透面和静止观测点，背景介质静止或做均匀亚声速运动。这里忽略黏性牵引和积分面外的四极子体积分。若面外仍有强烈的非线性流动，遗漏的声源可能影响预测。</aside></section>
+<section id="surface"><div class="kicker">03　 /　 空间离散</div><h2>积分面的实际位置如何确定？</h2>
+<p>闭合意味着表面没有缺口，能够区分内部与外部。单位外法向 n 从内部指向外部。积分面只描述采样位置，不会在流场中形成新的固壁。</p>
+<figure><svg viewBox="0 0 840 214" role="img" aria-label="四类几何的定义，长方体对角两点，圆柱中心轴向长度及半径，球心半径，隐式面搜索框">
+<g stroke="#08766d" fill="#bee6da" stroke-width="2">
+<path d="M35 69h98v78H35zM35 69l44-28h99l-45 28zM133 69l45-28v80l-45 26z"/>
+<path d="M241 67q47-50 94 0v59q-47 50-94 0Z"/><ellipse cx="288" cy="67" rx="47" ry="20"/>
+<circle cx="501" cy="98" r="57"/><ellipse cx="501" cy="98" rx="57" ry="15" fill="none" stroke-dasharray="5 4"/>
+<rect x="640" y="29" width="158" height="134" fill="none" stroke-dasharray="5 5"/><path d="M663 89C646 45 702 33 726 66S772 59 783 104S717 155 706 127S673 129 663 89Z"/></g>
+<g fill="none" stroke="#b44d12" stroke-width="2"><path d="M35 147L178 41M288 22v142M288 67h47M357 67v59m-7-59h14m-14 59h14M501 98l41-40"/></g>
+<g fill="#b44d12"><circle cx="35" cy="147" r="5"/><circle cx="178" cy="41" r="5"/><circle cx="288" cy="97" r="5"/><circle cx="501" cy="98" r="5"/></g>
+<g text-anchor="middle"><text x="102" y="192">长方体 · 两个对角点</text><text x="293" y="192">轴向圆柱</text><text x="503" y="192">球面</text><text x="721" y="192">隐式曲面</text><text x="371" y="104">L</text><text x="311" y="60">r</text><text x="510" y="70">r</text><text x="717" y="101">F &gt; 0</text></g></svg>
+<figcaption>图 2　长方体以两个相对顶点确定范围。圆柱的长度 L 是两端盖之间的全长，r 表示半径。隐式曲面内部的标量 F 为正，边界处为零。</figcaption></figure>
+<h3 id="alignment">从指定位置到实际位置</h3>
+<p>程序根据积分面所在的局部网格确定几何切割层。对于跨层的长方体和轴向圆柱，程序以与表面相交的最细层为候选，按对齐后的范围重新判断相交层级。同一平面只采用一个坐标，跨过粗细网格交界时仍保持平直。</p>
+<table><tr><th>几何形状</th><th>程序如何确定实际位置</th></tr>
+<tr><td>轴对齐长方体</td><td>六个面分别沿各自的法向，移动到切割层最近的整格格面。各方向的长度和中心坐标都可能改变。</td></tr>
+<tr><td>轴向圆柱</td><td>先按轴线中点和全长求出两个端盖的位置，再沿轴向分别对齐。实际长度和轴向中点可能改变。半径和轴线的横向位置保持不变。</td></tr>
+<tr><td>球面、圆柱侧壁</td><td>球心、球半径和圆柱侧壁的径向位置不做格面对齐。曲面仍由有限大小的面元近似。</td></tr>
+<tr><td>隐式曲面</td><td>按零等值面重建。即使表达式描述的是长方体或圆柱，也不套用上述平面对齐规则。省略搜索范围时，搜索整个计算域。</td></tr></table>
+<figure><svg viewBox="0 0 840 225" role="img" aria-label="格距为零点二五时，指定左端三十二点零五向左对齐至三十二，指定右端三十二点八八向右对齐至三十三">
+<rect x="140" y="70" width="560" height="90" fill="#d9eee7"/>
+<path d="M140 52V176M280 52V176M420 52V176M560 52V176M700 52V176" stroke="#97b3b5" stroke-width="1.4"/>
+<path d="M140 58V173M700 58V173" stroke="#007268" stroke-width="4"/>
+<path d="M168 35V161M632.8 35V161" stroke="#b54b0c" stroke-width="2.5" stroke-dasharray="6 4"/>
+<path d="M168 108H141M633 108H699" stroke="#007268" stroke-width="2.4" marker-end="url(#arr)"/>
+<g text-anchor="middle"><text x="168" y="25" style="fill:#a3480c">指定 32.05</text><text x="633" y="25" style="fill:#a3480c">指定 32.88</text>
+<text x="420" y="103">指定间距 0.83</text><text x="420" y="136" style="fill:#00675f;font-weight:bold">实际间距 1.00</text>
+<text x="140" y="201">32.00</text><text x="280" y="201">32.25</text><text x="420" y="201">32.50</text><text x="560" y="201">32.75</text><text x="700" y="201">33.00</text></g></svg>
+<figcaption>图 3　沿一个坐标方向观察两个平面。格距为 0.25，橙色虚线是指定位置，绿色实线是实际位置。两端分别移动了 −0.05 和 +0.12。</figcaption></figure>
+<p>每个平面最多移动半个对齐格距。若恰好处在两个格面的正中间，两端都取坐标较小的一侧。例如 32.125 会对齐到 32.00。对齐可能扩大或缩小包围范围，不能假定始终向外移动。</p>
+<aside>若两端对齐到同一格面，包围范围就会退化，程序会拒绝该几何。对齐后，程序还会按实际位置检查边界和插值支撑。判断声源是否被包围、观测点是否位于面外，也应使用实际位置。</aside>
+<h3>面积、质心和外法向</h3>
+<p>位置确定后，程序按网格切割积分面，在当地流场格内组合连通的小片，形成采样面元。它的面积决定贡献的权重，质心代表采样位置，外法向决定通量的正负。面积向量等于面积与单位外法向的乘积。</p>
+<p>组合弯曲表面上的多个小片时，质心由各片中心按标量面积加权平均，面积向量则逐片相加。由于方向不同，合成向量的长度可能小于各片面积之和。定向通量取决于面积向量，质心的位置取决于各片的标量面积。</p>
+<aside>两张闭合面包围同一声源时，应比较同一观测点在共同有效时间窗内的幅值与相位。两套预测之间的差异反映结果对积分面位置的敏感性。将它们相加会重复计算同一声源。</aside></section>
+<section id="sample"><div class="kicker">04　 /　 采样时钟</div><h2>哪些格心决定采样间隔？</h2>
+<p>流场量位于网格中心，面元质心通常不与格心重合。用于估计质心处密度和速度的一组格心称为插值支撑。重构时，每个格心的贡献由它的权重决定。</p>
+<figure><svg viewBox="0 0 840 245" role="img" aria-label="L1 与 L2 网格交界，粗细层各四个格心支持同一面元的采样，右侧展开两层更新时间">
+<defs><pattern id="coarse" x="24" y="40" width="48" height="48" patternUnits="userSpaceOnUse"><rect width="48" height="48" fill="none" stroke="#9bb8ba"/></pattern><pattern id="fine" x="216" y="40" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="none" stroke="#86b8b1"/></pattern></defs>
+<rect x="24" y="40" width="192" height="168" fill="url(#coarse)"/><rect x="216" y="40" width="168" height="168" fill="url(#fine)"/>
+<path d="M216 40V208" stroke="#1f5866" stroke-width="2"/><path d="M118 205Q207 160 249 40" fill="none" stroke="#bf5719" stroke-width="4"/>
+<path d="M144 64L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="144" cy="64" r="4" fill="#085c59"/><path d="M144 112L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="144" cy="112" r="4" fill="#085c59"/><path d="M192 64L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="192" cy="64" r="4" fill="#085c59"/><path d="M192 112L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="192" cy="112" r="4" fill="#085c59"/><path d="M228 76L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="228" cy="76" r="4" fill="#085c59"/><path d="M228 100L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="228" cy="100" r="4" fill="#085c59"/><path d="M252 76L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="252" cy="76" r="4" fill="#085c59"/><path d="M252 100L216 111" stroke="#285a68" stroke-dasharray="3 2"/><circle cx="252" cy="100" r="4" fill="#085c59"/>
+<circle cx="216" cy="111" r="6" fill="#c6520b" stroke="white" stroke-width="2"/>
+<text x="42" y="28" class="tag">L1</text><text x="253" y="28" class="tag">L2</text><text x="134" y="232">粗细网格交界</text>
+<text x="430" y="34">同一段物理时间</text><text x="435" y="94" class="tag">L1</text><text x="435" y="151" class="tag">L2</text><path d="M483 88H794M483 145H794" stroke="#8ca6a9" stroke-width="2"/>
+<circle cx="483.0" cy="88" r="6" stroke="#04716e" stroke-width="2" fill="#007268"/><circle cx="638.5" cy="88" r="6" stroke="#04716e" stroke-width="2" fill="#007268"/><circle cx="794.0" cy="88" r="6" stroke="#04716e" stroke-width="2" fill="#007268"/><circle cx="483.0" cy="145" r="6" stroke="#04716e" stroke-width="2" fill="#007268"/><circle cx="560.75" cy="145" r="6" stroke="#04716e" stroke-width="2" fill="white"/><circle cx="638.5" cy="145" r="6" stroke="#04716e" stroke-width="2" fill="#007268"/><circle cx="716.25" cy="145" r="6" stroke="#04716e" stroke-width="2" fill="white"/><circle cx="794.0" cy="145" r="6" stroke="#04716e" stroke-width="2" fill="#007268"/><text x="483" y="199">共用 L1 时钟时，L2 每更新两步</text><text x="483" y="223">才有一次同步采样机会。</text></svg>
+<figcaption>图 4　左侧为三维支撑关系的示意投影。两层各取四个格心，连线指向橙色质心。右侧实心点为两层共同更新时刻，空心点仅 L2 更新。</figcaption></figure>
+<p>最粗层记作 L0。每细化一层，格距和时间步长都减半。同层支撑完整时，三线性插值利用周围八个格心。跨相邻两层时，两侧各取四个格心，通过加权最小二乘拟合局部线性变化。部分权重可能为负，因此估计值有时会超出附近格心的取值范围。</p>
+<p><strong>采样组</strong>由共用一套采样时刻的积分面组成。程序检查组内所有面元实际使用的格心，从权重非零的格心中找出最粗的一层，作为<strong>采样基准层</strong>。这样，每次采样时，各层都有同一时刻的流场值。</p>
+<p>例如，一张面需要 L1 和 L2 的格心，另一张面只需要 L2。两面同组时，基准层是 L1。即使几何按 L2 切割，最短采样间隔仍是一个 L1 步长。第二张面独立成组后，才可以每个 L2 步采样一次。</p>
+<h3>采样间隔与帧数</h3>
+<p>设最粗层的步长为 Δt₀，基准层编号为 ℓ。每经过 m 个基准层步长，程序采集一帧。新序列的 m 必须指定。下方初始值 1 仅用于演示，表示每步采样。</p>
+<p>起止步均按 L0 的绝对步号计数。新算例从起点采样，只有终点恰好落在计划时刻才计入末帧。下方结束步取采样窗口上限和实际停止步中较早的一个。</p>
+<div class="lab" id="clockLab"><div class="fields">
+<label>基准层 ℓ<select id="level"><option value="0">L0</option><option value="1">L1</option><option selected value="2">L2</option><option value="3">L3</option><option value="4">L4</option></select></label>
+<label>L0 步长 Δt₀<input type="number" id="dt" value="1" step="any" min="0"></label>
+<label>起始 L0 步<input id="begin" type="number" value="0" min="0"></label><label>结束 L0 步<input id="end" type="number" value="27" min="0"></label>
+<label>间隔步数 m<input type="number" id="stride" value="1" min="1"></label></div>
+<div class="metrics" aria-live="polite"><div>采样间隔 Δt<b id="step">0.25</b></div><div>采样帧数 N<b id="frames">109</b></div><div>末帧基准层步号<b id="last">108</b></div></div>
+<p id="clockMsg" class="small">Δt = Δt₀ × m / 2ᶫ</p><button id="long">恢复 109 帧示例</button> <button id="short">试算 9 帧示例</button></div>
+</section><section id="resume"><div class="kicker">05　 /　 时间连续性</div><h2>分段记录怎样保持时间连续？</h2>
+<p>一帧记录整张积分面在同一时刻的流场。采样可以分段进行，但时间轴应连续。若从已有断点继续，程序会继承原采样组、参考状态、间隔和起止窗口，在断点后第一个原定采样时刻恢复采集。</p>
+<p>下图中，L0 第 26 步对应 L2 第 104 步。以这一时刻为分界，原始序列保留到第 104 步，接续序列从第 105 步起计。</p>
+<figure><svg viewBox="0 0 840 245" role="img" aria-label="原始序列保留前五帧，接续序列从第105步起提供四帧。">
+<rect x="169" y="48" width="344" height="52" rx="6" fill="#caece1"/><rect x="525" y="48" width="276" height="52" rx="6" fill="#dfe6e8"/>
+<rect x="525" y="129" width="276" height="52" rx="6" fill="#ffe0b9"/>
+<path d="M519 12V216" stroke="#a84e17" stroke-dasharray="4 4"/>
+<text x="35" y="80" class="tag">原始序列</text><text x="35" y="161" class="tag">接续序列</text>
+<text x="185" y="32">原始序列保留的五帧</text><text x="549" y="32">时间重叠的四帧</text>
+<text style="font-family:monospace" x="200" y="80" text-anchor="middle">100</text><text style="font-family:monospace" x="270" y="80" text-anchor="middle">101</text><text style="font-family:monospace" x="340" y="80" text-anchor="middle">102</text><text style="font-family:monospace" x="410" y="80" text-anchor="middle">103</text><text style="font-family:monospace" x="480" y="80" text-anchor="middle">104</text><text style="font-family:monospace" x="550" y="80" text-anchor="middle">105</text><text style="font-family:monospace" x="620" y="80" text-anchor="middle">106</text><text style="font-family:monospace" x="690" y="80" text-anchor="middle">107</text><text style="font-family:monospace" x="760" y="80" text-anchor="middle">108</text><text style="font-family:monospace" x="550" y="161" text-anchor="middle">105</text><text style="font-family:monospace" x="620" y="161" text-anchor="middle">106</text><text style="font-family:monospace" x="690" y="161" text-anchor="middle">107</text><text style="font-family:monospace" x="760" y="161" text-anchor="middle">108</text>
+<text x="180" y="161">分界时刻 · L0 第 26 步</text>
+<path d="M449 155H514" stroke="#007268" stroke-width="2" marker-end="url(#arr)"/>
+<text x="185" y="220">连续序列共 9 帧</text><text x="549" y="220">接续序列新增 4 帧</text></svg>
+<figcaption>图 5　横向数字是 L2 的绝对步号。绿色五帧和橙色四帧构成连续的九帧。灰色四帧与橙色四帧对应相同的时刻。</figcaption></figure>
+<p>程序只采用断点确认的历史帧，再接上新帧。这样，相邻帧间隔不变，每个采样时刻只出现一次。若原采样窗口有结束步，仅延长流场计算时间不会自动延长采样窗口。</p></section>
+<section id="receiver"><div class="kicker">06　 /　 接收时间</div><h2>声压记录为什么比采样记录短？</h2>
+<p>观测点是积分面外固定的虚拟麦克风。面元发生扰动的时刻称为源时间，扰动到达观测点的时刻称为接收时间，两者之差为传播延迟。静止介质中，延迟等于传播距离除以声速。均匀来流还会使延迟随传播方向改变。</p>
+<figure><svg viewBox="0 0 840 236" role="img" aria-label="源时间去掉两端的差分历史后，近端和远端面元传播到接收点的时间区间只有公共部分可用">
+<g stroke="#93acb1" stroke-width="1.5"><path d="M184 49H805M184 104H805M184 154H805"/></g>
+<g fill="#becdd1"><rect x="191" y="37" width="478" height="24" rx="4"/><rect x="263" y="92" width="398" height="24" rx="4"/><rect x="377" y="142" width="398" height="24" rx="4"/></g>
+<rect x="231" y="37" width="398" height="24" fill="#487689"/><path d="M377 77V192H661V77" stroke="#007268" stroke-dasharray="4 4" fill="#94d8c6" fill-opacity=".29"/>
+<path d="M377 104H661M377 154H661" stroke="#007268" stroke-width="24"/>
+<text x="24" y="55">采样源时间</text><text x="24" y="110">最短延迟到达</text><text x="24" y="160">最长延迟到达</text>
+<text x="237" y="25">差分可用范围</text><text x="414" y="211">所有面元共同覆盖的接收时间</text>
+<path d="M186 183H810" stroke="#007268" marker-end="url(#arr)"/><text x="772" y="209">时间</text></svg>
+<figcaption>图 6　先扣除差分所需的两端样本，再将每个面元的有效区间按传播延迟平移。交集越短，最终声压样本越少。示意未按实际步长绘制。</figcaption></figure>
+<p>时域计算默认采用四阶中心差分，利用当前时刻前后各两帧估计变化率。改用二阶时，前后各需一帧。只有所有面元都能提供完整贡献的接收时间段，才是该观测点的有效时间窗。</p>
+<p>例如，源记录持续 10 秒，采样间隔为 0.1 秒。四阶中心差分使首尾各减少 0.2 秒。若最短和最长传播延迟相差 1 秒，公共时间跨度约为 8.6 秒。不同观测点的有效窗可能不同。若记录时长没有增加，仅缩短采样间隔无法弥补过大的传播时差。</p></section>
+<section id="freq"><div class="kicker">07　 /　 频率分辨率</div><h2>目标频率为什么会落在两个频点之间？</h2>
+<p>直接频域积分使用完整的源时间序列。若共有 N 帧、采样间隔为 Δt，首末帧相隔 (N−1)Δt，而离散傅里叶变换对应的周期为 NΔt。相邻频点的间隔为 1/(NΔt)，第 k 个频点的频率为 k/(NΔt)，其中 k 从零开始。</p>
+<div class="lab"><div class="fields"><label>源帧数 N<input id="n" type="number" min="2" value="109"></label><label>采样间隔 Δt<input id="delta" type="number" min="0" step="any" value=".25"></label><label>目标频率 f（无量纲）<input id="target" type="number" min="0" step="any" value=".2"></label></div>
+<div class="metrics" aria-live="polite"><div>频率间隔<b id="df">0.036697</b></div><div>最近序号 k<b id="bin">5</b></div><div>实际频率<b id="actual">0.183486</b></div></div>
+<svg class="chart" viewBox="0 0 730 119" aria-label="目标频率与附近可选整数频点的局部比较" role="img" id="ruler"></svg>
+<p id="freqMsg" class="small"></p><button id="use">使用第 4 章试算值</button> <button id="reset">恢复示例</button></div>
+<p>当采样间隔为 0.25 时，109 帧首末相隔 27 个时间单位，频谱分析周期为 27.25，最大非负频率序号 54。奈奎斯特频率等于采样频率的一半。单边谱中，零频项和偶数帧记录的奈奎斯特项不加倍。频谱采用全段矩形窗和周期延拓，非整周期信号会泄漏。增大记录时长可细化频格，缩短 Δt 可提高采样上限。</p>
+<h3>幅值与相位</h3><p>复声压可以看作平面上的向量。向量长度表示幅值，从正实轴到向量的有向角表示相位。若实部为 a、虚部为 b，幅值为 √(a²+b²)。同一频率下，各项贡献先按向量相加，再由合成向量得到总幅值。</p>
+<p>相位取决于时间原点。本手册以第一帧源时间为参考，采用负指数的傅里叶变换约定。幅值接近零时，极小的扰动也可能引起相位大幅变化。</p>
+<aside>频格越密，越容易区分相近的频率。能否准确预测高频声压，还取决于流场网格能否分辨短波，以及每个周期内记录了多少帧。两者的估算见<a href="#resolution">第 9 章</a>。</aside></section>
+<section id="units"><div class="kicker">08　 /　 声学量纲</div><h2>声压幅值、均方根和声压级</h2>
+<p>无量纲声压与实际声压之间需要一组一致的尺度。设一个长度单位对应 L 米，一个时间单位对应 T 秒，一个密度单位对应 D kg/m³。参考密度若为 ρ₀，则 D 等于对应的物理密度除以 ρ₀。</p>
+<table><tr><th>量</th><th>由无量纲值换算</th></tr>
+<tr><td>速度和声速</td><td>乘 L/T。模型声速为 1/√3，若指定物理声速 c，则 T = L/(√3 c)。</td></tr>
+<tr><td>时间、频率</td><td>时间乘 T，频率除 T。计算选频序号前，将以 Hz 表示的目标频率乘 T。</td></tr>
+<tr><td>声压</td><td>p<sub>Pa</sub> = p′ × D × (L/T)²。频域实部和虚部使用相同换算。</td></tr></table>
+<p>计算声压波动的均方根时，先从有效窗内的声压中减去均值，再对偏差的平方求平均，最后开平方。所得数值记作 p<sub>rms</sub>。空气声常用参考声压 20 μPa，声压级等于均方根声压与参考声压之比的常用对数乘以 20，单位为分贝。例如，均方根声压 0.02 Pa 对应 60 dB。零声压没有有限的分贝值。</p>
+<p>当纯音恰好落在零频与奈奎斯特频率之间的一个离散频点上时，均方根声压等于单边峰值除以 √2。对于宽带声音，单个频点的幅值不能代表总声压级。</p></section>
+<section id="resolution"><div class="kicker">09　 /　 分辨率</div>
+<h2>最高关注频率需要多细的网格？</h2>
+<p>先确定最高关注频率 f，再沿声源到积分面的传播路径检查格距。最后根据采样组的基准层步长选择间隔。下面的计算统一使用无量纲量。若目标频率以赫兹给出，先按第 8 章换算。</p>
+<h3>空间分辨率看最短波长</h3>
+<p>静止介质中的波长为 c/f。均匀亚声速来流中，逆流方向波长最短，可按 <strong>λ<sub>最短</sub> = (c − |U|) / f</strong> 估算。在格距为 h 的区域，每波长格数为 λ<sub>最短</sub>/h。若声波经过不同层级，最粗的一段往往最值得检查。单独细化积分面的几何切割，不能恢复传播途中已经损失的高频信息。</p>
+<h3>时间分辨率看每周期采样点数</h3>
+<p>记基准层步长为 δt，每 m 步采一次，则采样间隔 Δt = mδt，每周期采样点数为 <strong>1/(fΔt)</strong>。若希望每周期至少记录 M 个点，用 1/(Mfδt) 向下取整，得到允许的最大间隔步数。结果小于 1，说明即使每步采样也达不到目标。</p>
+<div class="lab" id="band"><h3 style="margin-top:0">试算网格和采样间隔</h3>
+<p class="small">模型声速为 1/√3。下方初值取自均匀来流脉冲试验，仅用于说明计算方法。格距和步长分开填写，以便检查传播路径和采样面处于不同层的情形。</p>
+<div class="fields"><label>最高关注频率<input id="topF" type="number" min="0" step="any" value="0.3125"></label>
+<label>来流速度大小<input id="velocity" type="number" min="0" step="any" value="0.04"></label>
+<label>所查区域格距<input id="mesh" type="number" min="0" step="any" value="0.125"></label>
+<label>基准层步长<input id="baseDt" type="number" min="0" step="any" value="0.125"></label>
+<label>间隔步数 m<input id="every" type="number" min="1" value="1"></label>
+<label>目标点数 M<input id="goal" type="number" min="0" step="any" value="25.6"></label></div>
+<div class="metrics" aria-live="polite"><div>最短波长<b id="wave">1.7195</b></div><div>每波长格数<b id="cells">13.76</b></div><div>每周期采样点数<b id="points">25.6</b></div><div>最大间隔步数<b id="allowed">1</b></div></div>
+<p id="advice" role="status"></p>
+<button id="still">静止介质</button> <button id="flow">均匀来流</button> <button id="bandReset">恢复试验示例</button></div>
+<h3>怎样理解试验中的数值？</h3>
+<p>本项目用同一脉冲声源，在静止介质和速度为 0.04 的均匀来流中进行过对照。最高关注频率为 0.3125，最细一档格距和时间步长均为 0.125。每步采样时，两种介质每周期都有 25.6 个采样点，但静止介质每波长有 14.78 格，逆流方向只有 13.76 格。</p>
+<table><tr><th>关注的结果</th><th>建议如何选取起算值</th></tr>
+<tr><td>空间传播</td><td>可从最短波长约 14～15 格开始，再加密复核幅值和相位。若目标是至少 15 格，上述逆流工况的格距应不大于约 0.1146。</td></tr>
+<tr><td>时域声压，或时频域共用采样</td><td>优先每步采样。上述试验每周期 25.6 点。四阶差分改为每两步采样后只剩 12.8 点，来流工况的高频幅值偏差达到 9.81%。</td></tr>
+<tr><td>只关注少数离散频率</td><td>上述平滑脉冲每四步采一次，相当于每周期 6.4 点。与每步采样相比，直接频域结果的额外增益偏差低于 0.094%，相位差低于 0.105°。这是减少采样带来的额外偏差，完整传播链仍有误差。</td></tr>
+<tr><td>宽带噪声或强尾迹</td><td>先用每步采样的短记录检查带外能量。降低采样频率可能使带外信号混叠到关注频带。比较不同间隔时，应保持同一物理时段。</td></tr></table>
+<aside>这些数值是特定脉冲试验的起算参考，不能保证其他工况达到相同精度。建议先保持采样间隔不变，比较不同网格，再固定网格比较采样间隔。手册试算不会改变仿真设置，程序也不会按目标频率自动加密或拒绝运行。</aside>
+</section>
+<section id="defaults"><div class="kicker">10　 /　 参数速查</div>
+<h2>省略参数时，程序怎样处理？</h2>
+<p><strong>默认值</strong>是省略后直接采用的值。<strong>自动确定</strong>表示程序按几何、分区或时间窗计算。<strong>继承</strong>表示沿用已有信息。标明<strong>必填</strong>的项目没有默认值。手册演示框中的数值仅为算例条件。</p>
+<h3>积分面和采样</h3>
+<table><tr><th>参数</th><th>省略时的处理</th></tr>
+<tr><td>积分面定义</td><td>不定义积分面时，不生成声学采样面。每张面都需要指定类型及对应的几何尺寸或隐式表达式。</td></tr>
+<tr><td>切割尺度</td><td>默认按切割层整格切割。半格切割用于几何分辨率对照，长方体六面和圆柱端盖仍按整格格面对齐。</td></tr>
+<tr><td>切割层、采样基准层</td><td>自动确定。前者用于几何重建，后者由组内最粗的有效插值支撑决定。两者可以不同。</td></tr>
+<tr><td>采样面与间隔步数</td><td>新序列必填。每组至少选择一张面，同一张面只能选一次。间隔为基准层步长的正整数倍，程序不会默认每步采样。</td></tr>
+<tr><td>起始步和结束步</td><td>新算例起始步默认为 0，包含初态。默认不设采样结束上限，采样随计算停止。两者均按最粗层绝对步号计。</td></tr>
+<tr><td>参考密度与参考速度</td><td>开放边界可沿用案例中的参考状态。闭域或周期域新序列须同时给出这两项。密度为正，速度大小小于声速。静止介质也要明确给出零速度。</td></tr>
+<tr><td>从断点恢复采样</td><td>必须选择延续原序列或另起序列。延续时继承原组、面序、参考量和时钟。另起时重新定义采样条件，首帧严格晚于恢复时刻。</td></tr></table>
+<h3>声学计算</h3>
+<table><tr><th>参数</th><th>省略时的处理</th></tr>
+<tr><td>采样组、积分面</td><td>只有一组时自动选择，多组时必须指定一组。省略面选择时，逐张计算该组全部面，每张面独立给出结果。</td></tr>
+<tr><td>观测点</td><td>必须提供至少一个静止观测点。没有默认位置。积分时，每个观测点都应在所有选定面的外部。</td></tr>
+<tr><td>时域或频域</td><td>省略计算方式时，指定频点则采用频域，否则采用时域。选择频域时必须给出频点序号。</td></tr>
+<tr><td>时间导数</td><td>时域默认四阶中心差分，可选二阶。直接频域计算使用角频率求导，不需要差分阶数。</td></tr></table>
+<h3>批量与存储</h3>
+<p>采样间隔决定记录哪些时刻。批长决定一次处理多少帧，分卷长度决定每个文件最多容纳多少帧。调整后两项不改变采样时刻。</p>
+<table><tr><th>参数</th><th>省略时的处理</th></tr>
+<tr><td>采样写入缓存</td><td>默认以每个进程所有组共 64 MiB 为软目标，单帧或显式批长可能使其超出目标。指定上限后按硬限制检查。</td></tr>
+<tr><td>采样写入批长</td><td>按各进程实际面元数、联合缓存预算、时间窗和卷长自动确定，自动批长最多 32 帧。</td></tr>
+<tr><td>每卷帧数</td><td>以约 1 GiB 为目标自动确定，范围为 1～65,536 帧。单帧可能超过此目标。保存断点时会提前封卷。</td></tr>
+<tr><td>后处理读取批长</td><td>默认每批新增 16 帧。差分所需的历史帧单独保留，不会在批次交界处截断时间序列。</td></tr>
+<tr><td>后处理内存上限</td><td>默认报告每进程的工作区峰值估计，不设用户硬上限。实际内存还要考虑通信和文件读写的额外开销。</td></tr></table>
+</section>
+<footer>FW-H 概念手册　·　三维固定可渗透面</footer></article></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), nav=document.querySelector('nav');
+function menu(open){nav.classList.toggle('open',open);$('menu').setAttribute('aria-expanded',String(open))}
+$('menu').onclick=()=>menu(!nav.classList.contains('open'));
+nav.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>menu(false)));
+const sections=[...document.querySelectorAll('section')];
+function highlight(){let current=sections[0];for(let s of sections)if(s.getBoundingClientRect().top<120)current=s;
+nav.querySelectorAll('a:not(.brand)').forEach(a=>{if(a.hash==='#'+current.id)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')})}
+addEventListener('scroll',highlight,{passive:true});highlight();
+$('print').onclick=()=>window.print();
+const value=id=>$(id).valueAsNumber, fmt=x=>String(+x.toPrecision(7)), integer=Number.isSafeInteger;
+function show(ids,values){ids.forEach((id,i)=>$(id).textContent=values?fmt(values[i]):'—')}
+function note(id,msg,err=false){$(id).textContent=msg;$(id).classList.toggle('error',err)}
+let sample;
+function calc(){
+ const mult=2**Number($('level').value),a=value('begin'),b=value('end'),k=value('stride'),dt=value('dt')/mult*k;
+ const n=Math.floor((b-a)*mult/k)+1,last=a*mult+(n-1)*k;
+ sample=null;
+ if(![a,b,k,b*mult,n,last].every(integer)||a<0||b<a||k<1||!(dt>0&&Number.isFinite(n*dt))){
+ show(['step','frames','last']);note('clockMsg','请使用非负整数步号、正整数间隔和正步长。结束步不能早于起始步，步号须在安全整数范围内。',true);return}
+ sample={n,dt};show(['step','frames','last'],[dt,n,last]);$('frames').textContent=String(n);$('last').textContent=String(last);
+ note('clockMsg','Δt = Δt₀ × m / 2ᶫ。起点为基准层第 '+a*mult+' 步，首末帧时间跨度为 '+fmt((n-1)*dt)+'。')
+}
+function preset(a){$('level').value='2';$('dt').value=1;$('begin').value=a;$('end').value=27;$('stride').value=1;calc()}
+$('long').onclick=()=>preset(0);$('short').onclick=()=>preset(25);$('clockLab').oninput=calc;calc();
+function freq(){
+ const n=value('n'),dt=value('delta'),f=value('target'),df=1/(n*dt),max=Math.floor(n/2),limit=.5/dt;
+ $('ruler').replaceChildren();
+ if(!integer(n)||n<2||!(df>0&&Number.isFinite(df)&&Number.isFinite(limit))||!Number.isFinite(f)||f<0||f>limit){
+ show(['df','bin','actual']);note('freqMsg','检查源帧数（整数且至少 2 帧）、正采样间隔和非负目标频率。目标频率不得高于 1/(2Δt)。',true);return}
+ const k=Math.min(max,Math.round(f/df));show(['df','bin','actual'],[df,k,k*df]);$('bin').textContent=String(k);
+ note('freqMsg','频点序号 0～'+max+'。采样上限 '+fmt(limit)+'，选频偏差 '+fmt(k*df-f)+'。橙线表示目标频率，绿色实心点为选中频格。');
+ const low=Math.max(0,Math.min(max-6,k-3)),hi=Math.min(max,low+6),x=i=>48+(i-low)*620/(hi-low+.5);
+ function mark(type,attrs,label){let e=document.createElementNS('http://www.w3.org/2000/svg',type);for(const [a,b] of Object.entries(attrs))e.setAttribute(a,b);if(label)e.textContent=label;$('ruler').append(e)}
+ mark('path',{d:'M32 64H698',stroke:'#709491','stroke-width':2});
+ const pos=x(f/df);mark('path',{d:'M'+pos+' 28V80',stroke:'#b64f0e','stroke-width':3});
+ mark('text',{x:pos,y:21,'text-anchor':'middle'},'目标');
+ for(let i=low;i<=hi;i++){mark('circle',{cx:x(i),cy:64,r:i===k?9:5,fill:i===k?'#007268':'white',stroke:'#007268','stroke-width':2});if(hi<100000||i===k)mark('text',{x:x(i),y:102,'text-anchor':'middle'},String(i))}
+}
+for(let id of ['n','delta','target'])$(id).oninput=freq;
+$('reset').onclick=()=>{$('n').value=109;$('delta').value=.25;$('target').value=.2;freq()};
+$('use').onclick=()=>{if(!sample){$('n').value='';$('delta').value='';freq();return}$('n').value=sample.n;$('delta').value=sample.dt;freq()};freq();
+function estimateBand(){
+ const f=value('topF'),u=value('velocity'),h=value('mesh'),dt=value('baseDt'),m=value('every'),goal=value('goal'),c=1/Math.sqrt(3);
+ const wave=(c-u)/f, cells=wave/h, pts=1/(f*m*dt),cap=1/(f*goal*dt);
+ const upper=Math.floor(cap+Math.min(1e-9,4*Number.EPSILON*cap));
+ const ids=['wave','cells','points','allowed'];
+ if(!(u>=0&&u<c&&integer(m)&&m>0&&integer(upper)&&[f,h,dt,goal,wave,cells,pts,cap].every(v=>Number.isFinite(v)&&v>0))){
+  show(ids);note('advice','请填写正的频率、格距、步长和目标点数。间隔步数应为正整数，来流速度大小应在 0 到声速之间，且不含声速。',true);return;
+ }
+ show(ids,[wave,cells,pts,upper]);$('allowed').textContent=String(upper);
+ const time=upper===0?'每步采样仍达不到目标点数。需要更小的基准层步长，或降低最高关注频率。':m>upper?'当前间隔过大。若要达到目标点数，最多每 '+upper+' 步采一次。':'当前间隔能达到设定的每周期点数。';
+ note('advice',time+(pts<=2?' 每周期至多两点，无法可靠恢复幅相。':'')+' 若按每波长 15 格估算，格距上限约为 '+fmt(wave/15)+'。',m>upper||pts<=2);
+}
+$('band').oninput=estimateBand;
+$('still').onclick=()=>{$('velocity').value=0;estimateBand()};
+$('flow').onclick=()=>{$('velocity').value=.04;estimateBand()};
+$('bandReset').onclick=()=>{for(const field of $('band').querySelectorAll('input'))field.value=field.defaultValue;estimateBand()};
+estimateBand();
+</script></body></html>

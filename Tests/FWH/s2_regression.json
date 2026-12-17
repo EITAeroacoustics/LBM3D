@@ -1,0 +1,202 @@
+{
+  "geometry": {
+    "aligned": {
+      "panels": 216,
+      "children": 216,
+      "seam_edges": 0,
+      "vector_max": 0.0,
+      "moment_max": 0.0,
+      "mixed": 108,
+      "weight_max": 6.106226635438361e-16,
+      "max_l1": 1.0067671850884485,
+      "negative_rows": 1
+    },
+    "corner": {
+      "panels": 112,
+      "children": 276,
+      "seam_edges": 27,
+      "vector_max": 4.440892098500626e-16,
+      "moment_max": 4.440892098500626e-16,
+      "mixed": 30,
+      "weight_max": 7.771561172376096e-16,
+      "max_l1": 1.054879492437002,
+      "negative_rows": 12
+    },
+    "edge": {
+      "panels": 154,
+      "children": 348,
+      "seam_edges": 34,
+      "vector_max": 2.220446049250313e-16,
+      "moment_max": 7.73686670285656e-16,
+      "mixed": 14,
+      "weight_max": 3.3306690738754696e-16,
+      "max_l1": 1.0580319831670035,
+      "negative_rows": 6
+    },
+    "flat": {
+      "panels": 177,
+      "children": 384,
+      "seam_edges": 36,
+      "vector_max": 0.0,
+      "moment_max": 0.0,
+      "mixed": 0,
+      "weight_max": 0.0,
+      "max_l1": 0.0,
+      "negative_rows": 0
+    },
+    "half": {
+      "panels": 654,
+      "children": 998,
+      "seam_edges": 58,
+      "vector_max": 5.551115123125783e-17,
+      "moment_max": 2.5673907444456745e-16,
+      "mixed": 95,
+      "weight_max": 8.881784197001252e-16,
+      "max_l1": 1.1376267132680637,
+      "negative_rows": 3
+    },
+    "minus": {
+      "panels": 158,
+      "children": 256,
+      "seam_edges": 30,
+      "vector_max": 3.3306690738754696e-16,
+      "moment_max": 1.0130785099704553e-15,
+      "mixed": 23,
+      "weight_max": 1.1102230246251565e-15,
+      "max_l1": 1.043819825027537,
+      "negative_rows": 8
+    },
+    "plus": {
+      "panels": 158,
+      "children": 256,
+      "seam_edges": 30,
+      "vector_max": 2.220446049250313e-16,
+      "moment_max": 8.81239525796218e-16,
+      "mixed": 23,
+      "weight_max": 8.881784197001252e-16,
+      "max_l1": 1.0438198044266507,
+      "negative_rows": 8
+    },
+    "side": {
+      "panels": 158,
+      "children": 252,
+      "seam_edges": 30,
+      "vector_max": 2.220446049250313e-16,
+      "moment_max": 5.342948306008566e-16,
+      "mixed": 22,
+      "weight_max": 8.881784197001252e-16,
+      "max_l1": 1.0945086793901184,
+      "negative_rows": 9
+    },
+    "thin": {
+      "panels": 110,
+      "children": 252,
+      "seam_edges": 54,
+      "vector_max": 2.220446049250313e-16,
+      "moment_max": 6.83481049534862e-16,
+      "mixed": 49,
+      "weight_max": 1.9984014443252818e-15,
+      "max_l1": 1.0945086793901184,
+      "negative_rows": 17
+    }
+  },
+  "flow": {
+    "mixed": {
+      "frames": 24,
+      "probe_frames": 24,
+      "max_error": [
+        1.7763568394002505e-15,
+        2.6020852139652106e-17,
+        1.5178830414797062e-18,
+        9.75781955236954e-19
+      ]
+    },
+    "rapid": {
+      "frames": 15,
+      "probe_frames": 8,
+      "max_error": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "central2": {
+      "restart": 0.0,
+      "mpi": 4.235164736271502e-21,
+      "joint": 4.235164736271502e-21
+    },
+    "central4": {
+      "restart": 0.0,
+      "mpi": 7.623296525288703e-21,
+      "joint": 7.623296525288703e-21
+    },
+    "frequency": {
+      "restart": 2.778268066994105e-19,
+      "mpi": 1.0164395367051604e-19,
+      "joint": 3.2187251995663413e-19
+    },
+    "plans": [
+      "FWH_PLAN level=0 rows=158 weights=1264 sources=321 remote=49 empty=0 max_rows=85 max_sources=180 max_send=26 max_recv=26 max_device_bytes=26060 max_pinned_bytes=1572",
+      "FWH_PLAN level=1 rows=24 weights=48 sources=32 remote=0 empty=1 max_rows=24 max_sources=32 max_send=0 max_recv=0 max_device_bytes=3652 max_pinned_bytes=4"
+    ]
+  },
+  "exclusions": [
+    "near_wall_ok",
+    "FWH_SOLID_OR_CUT",
+    "FWH_SUPPORT_SPONGE"
+  ],
+  "pulse": {
+    "still": {
+      "matches_baseline": true,
+      "decreasing": 64,
+      "minimum_two_grid_order": 1.5844810246405558,
+      "replay": 1.6230387738972039e-16,
+      "peak_frequency_phase_deg": [
+        39.19417973630321,
+        16.418414471424963
+      ]
+    },
+    "convected": {
+      "matches_baseline": true,
+      "decreasing": 112,
+      "minimum_two_grid_order": 1.4351103780167718,
+      "replay": 1.7568672912263925e-16,
+      "peak_frequency_phase_deg": [
+        40.470458363866655,
+        16.377527502712905
+      ]
+    },
+    "cross_still": {
+      "matches_baseline": true,
+      "decreasing": 64,
+      "minimum_two_grid_order": 1.71455876607471,
+      "replay": 2.0063298844698188e-16,
+      "peak_frequency_phase_deg": [
+        38.78081624501797,
+        16.306281482687503
+      ]
+    },
+    "cross_convected": {
+      "matches_baseline": true,
+      "decreasing": 112,
+      "minimum_two_grid_order": 1.6078889887652372,
+      "replay": 2.2831280755339074e-16,
+      "peak_frequency_phase_deg": [
+        39.821831475592504,
+        16.410464393387205
+      ]
+    }
+  },
+  "baseline": "v2_pulse.json",
+  "baseline_sha256": "0831ca903d2c2da1c4ca4c71dcc48e912fd86a6e5b42edb4fdf694d8d848e83c",
+  "sha256": {
+    "cpu/lbm3d_preprocess": "283a6df4bd3cc9608614a2bbe7d5c462c86b9217cb182305a38368f1db36b76d",
+    "cpu/Acoustics/lbm3d_post": "90759c63486879c3cbf7d665cac6b99ed741924ba10628700255b8b16b38996c",
+    "prod/lbm3d": "38e21072d451fe80f92864766c49362466b68c72492f06b164f958d263773a55",
+    "prod/lbm3d_fwh_acceptance": "67173a89d610d9f6d777bcb96d745c8806487bc1d958ac716504a77007e46edc",
+    "src/Tests/FWH/check_seams.py": "13c7dd52a85909774bdd8dfe00fd60c817104c59987b6fc346ba04dd32624738",
+    "src/Tests/FWH/acceptance.cpp": "b13d6ff6aa32178ee30d06a2b3061e22f32dadae3a768ba099a680581d20b691",
+    "src/Tests/FWH/check_pulse.py": "a9fa3c33d98ff7bed57382129ad4ebe11f5bba75923a0f4e430ed12c0f28d42a"
+  }
+}

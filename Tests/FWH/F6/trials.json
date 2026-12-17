@@ -1,0 +1,4900 @@
+[
+  {
+    "summary": {
+      "faces": "d",
+      "interval": 1,
+      "ranks": 1,
+      "rows": 7776,
+      "rows_per_cell": 0.0703125,
+      "frames": 20,
+      "peak_over_mean": 1.0,
+      "sources": 15128,
+      "remote": 0,
+      "device_plan_peak": 1410436,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 15925248,
+      "rss_peak_kib": 774544,
+      "batch": 64,
+      "rounds": 1,
+      "chunks": 1,
+      "shared": 0,
+      "rank_touches": 1,
+      "writers_max": 1,
+      "off_ms": 12.044196,
+      "off_setup_ms": 0.00201099999941,
+      "off_step_ms": 0.6022098,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 22.60902,
+      "sample_setup_ms": 37.469262,
+      "sample_step_ms": 1.130451,
+      "sample_overhead_pct": 87.71713778155055,
+      "sample_extra_ms_per_frame": 0.5282412,
+      "write_ms": 719.786547,
+      "write_setup_ms": 109.958599,
+      "write_step_ms": 35.98932735,
+      "write_overhead_pct": 5876.210840474532,
+      "write_extra_ms_per_frame": 35.387117550000006,
+      "payload_MB_s": 6.9140497564759285,
+      "gather_stage_ms": 0.5542080030000001,
+      "interpolate_stage_ms": 4.9339839670000005,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 0.641031,
+      "write_stage_ms": 84.85239999999999,
+      "seal_stage_ms": 612.048,
+      "disk_bytes": 6090444,
+      "one_read_ms": 0.14126300811767578,
+      "window_read_ms": 8.829801983665675
+    },
+    "loads": [
+      [
+        0,
+        7776,
+        15128,
+        15552,
+        0,
+        0,
+        1410436,
+        4,
+        110592
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "d",
+        "7776"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 1.10600000003e-06,
+        "seconds": 0.012044196,
+        "rss_kib": 751248
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.034676011,
+        "seconds": 0.02252388,
+        "rss_kib": 757072,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005879040007",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004771295999"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.109958599,
+        "seconds": 0.566827218,
+        "rss_kib": 774096,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "7776",
+          "peak_rows": "7776",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "7776",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "248832",
+          "chunk_padding": "0",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "15925248",
+          "budget_mib": "64",
+          "payload_bytes": "4976640",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.0006134",
+          "max_write_s": "0.0725863",
+          "max_seal_s": "0.47095",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005478400029",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.006309183885"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.037469262,
+        "seconds": 0.022631699,
+        "rss_kib": 774096,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005520000011",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004943007991"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.665085816,
+        "seconds": 0.7486186,
+        "rss_kib": 774544,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "7776",
+          "peak_rows": "7776",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "7776",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "248832",
+          "chunk_padding": "0",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "15925248",
+          "budget_mib": "64",
+          "payload_bytes": "4976640",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.000646379",
+          "max_write_s": "0.0870949",
+          "max_seal_s": "0.637098",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000554208003",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.00469046399"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 2.03399999998e-06,
+        "seconds": 0.013723357,
+        "rss_kib": 774544
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.063283485,
+        "seconds": 0.719786547,
+        "rss_kib": 774544,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "7776",
+          "peak_rows": "7776",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "7776",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "248832",
+          "chunk_padding": "0",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "15925248",
+          "budget_mib": "64",
+          "payload_bytes": "4976640",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.000641031",
+          "max_write_s": "0.0848524",
+          "max_seal_s": "0.612048",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005570560023",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004933983967"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 2.01099999941e-06,
+        "seconds": 0.012006673,
+        "rss_kib": 774544
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.03816404,
+        "seconds": 0.02260902,
+        "rss_kib": 774544,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005643840041",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.00493875201"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 90 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 93 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "d",
+      "interval": 1,
+      "ranks": 2,
+      "rows": 7776,
+      "rows_per_cell": 0.0703125,
+      "frames": 20,
+      "peak_over_mean": 1.0936213991769548,
+      "sources": 15128,
+      "remote": 0,
+      "device_plan_peak": 770036,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 8708096,
+      "rss_peak_kib": 768280,
+      "batch": 64,
+      "rounds": 1,
+      "chunks": 1,
+      "shared": 1,
+      "rank_touches": 2,
+      "writers_max": 2,
+      "off_ms": 10.943461,
+      "off_setup_ms": 0.0044629999997899995,
+      "off_step_ms": 0.5471730499999999,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 22.432019,
+      "sample_setup_ms": 20.116985,
+      "sample_step_ms": 1.12160095,
+      "sample_overhead_pct": 104.98102931056272,
+      "sample_extra_ms_per_frame": 0.5744279000000001,
+      "write_ms": 95.258108,
+      "write_setup_ms": 123.569626,
+      "write_step_ms": 4.762905399999999,
+      "write_overhead_pct": 770.4568691751174,
+      "write_extra_ms_per_frame": 4.21573235,
+      "payload_MB_s": 52.24374181355775,
+      "gather_stage_ms": 0.4751360081,
+      "interpolate_stage_ms": 5.200703979,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 0.45276099999999997,
+      "write_stage_ms": 42.882400000000004,
+      "seal_stage_ms": 31.733699999999995,
+      "disk_bytes": 6090444,
+      "one_read_ms": 0.1672930084168911,
+      "window_read_ms": 3.8291010132525116
+    },
+    "loads": [
+      [
+        0,
+        4252,
+        8247,
+        8504,
+        0,
+        0,
+        770036,
+        4,
+        57344
+      ],
+      [
+        1,
+        3524,
+        6881,
+        7048,
+        0,
+        0,
+        640404,
+        4,
+        53248
+      ]
+    ],
+    "spans": [
+      [
+        "1",
+        "d",
+        "3524"
+      ],
+      [
+        "0",
+        "d",
+        "4252"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 3.1847e-05,
+        "seconds": 0.010932485,
+        "rss_kib": 753496
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.020116985,
+        "seconds": 0.022432019,
+        "rss_kib": 757976,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004843519907",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005170048013"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.319729986,
+        "seconds": 0.082830953,
+        "rss_kib": 767384,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "7776",
+          "peak_rows": "4252",
+          "peak_over_mean": "1.0936213991769548",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "7776",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "248832",
+          "chunk_padding": "0",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "8708096",
+          "budget_mib": "64",
+          "payload_bytes": "4976640",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00041852",
+          "max_write_s": "0.0428824",
+          "max_seal_s": "0.0187282",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004751360081",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005200703979"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.016436339,
+        "seconds": 0.02146983,
+        "rss_kib": 767384,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004783680066",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004912863985"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.043051568,
+        "seconds": 0.095258108,
+        "rss_kib": 768280,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "7776",
+          "peak_rows": "4252",
+          "peak_over_mean": "1.0936213991769548",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "7776",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "248832",
+          "chunk_padding": "0",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "8708096",
+          "budget_mib": "64",
+          "payload_bytes": "4976640",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.000462895",
+          "max_write_s": "0.0422811",
+          "max_seal_s": "0.0317337",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004761920068",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005208095968"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 2.93499999993e-06,
+        "seconds": 0.010943461,
+        "rss_kib": 768280
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.123569626,
+        "seconds": 0.160316788,
+        "rss_kib": 768280,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "7776",
+          "peak_rows": "4252",
+          "peak_over_mean": "1.0936213991769548",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "7776",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "248832",
+          "chunk_padding": "0",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "8708096",
+          "budget_mib": "64",
+          "payload_bytes": "4976640",
+          "estimated_bytes": "4976960",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.000452761",
+          "max_write_s": "0.0531315",
+          "max_seal_s": "0.0860161",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004691840038",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004952863976"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 4.46299999979e-06,
+        "seconds": 0.011063799,
+        "rss_kib": 768280
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.029650587,
+        "seconds": 0.02271264,
+        "rss_kib": 768280,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004484800063",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004364640017"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 2 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "a",
+      "interval": 1,
+      "ranks": 1,
+      "rows": 31104,
+      "rows_per_cell": 0.28125,
+      "frames": 20,
+      "peak_over_mean": 1.0,
+      "sources": 15568,
+      "remote": 0,
+      "device_plan_peak": 6470404,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 63700992,
+      "rss_peak_kib": 844488,
+      "batch": 64,
+      "rounds": 1,
+      "chunks": 1,
+      "shared": 0,
+      "rank_touches": 1,
+      "writers_max": 1,
+      "off_ms": 12.025388,
+      "off_setup_ms": 0.00281199999996,
+      "off_step_ms": 0.6012694,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 23.032053,
+      "sample_setup_ms": 175.099289,
+      "sample_step_ms": 1.15160265,
+      "sample_overhead_pct": 91.52856440058316,
+      "sample_extra_ms_per_frame": 0.55033325,
+      "write_ms": 922.8937619999999,
+      "write_setup_ms": 422.71732899999995,
+      "write_step_ms": 46.144688099999996,
+      "write_overhead_pct": 7574.544571867452,
+      "write_extra_ms_per_frame": 45.543418700000004,
+      "payload_MB_s": 21.569719960898382,
+      "gather_stage_ms": 0.572480008,
+      "interpolate_stage_ms": 4.617248014,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 1.9892,
+      "write_stage_ms": 291.339,
+      "seal_stage_ms": 612.266,
+      "disk_bytes": 24309620,
+      "one_read_ms": 1.4658370055258274,
+      "window_read_ms": 26.8315979919862
+    },
+    "loads": [
+      [
+        0,
+        31104,
+        15568,
+        248832,
+        0,
+        0,
+        6470404,
+        4,
+        110592
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "31104"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 1.17799999999e-06,
+        "seconds": 0.012075874,
+        "rss_kib": 751700
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.168114329,
+        "seconds": 0.023092517,
+        "rss_kib": 773756,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0007703360002",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005081727989"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.25747722,
+        "seconds": 0.657467015,
+        "rss_kib": 842808,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "31104",
+          "peak_rows": "31104",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "995328",
+          "chunk_padding": "0",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "63700992",
+          "budget_mib": "64",
+          "payload_bytes": "19906560",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00193333",
+          "max_write_s": "0.291339",
+          "max_seal_s": "0.341115",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005839040074",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004753407985"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.175099289,
+        "seconds": 0.023032053,
+        "rss_kib": 842808,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000568416005",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005256991968"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.422717329,
+        "seconds": 0.922893762,
+        "rss_kib": 844488,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "31104",
+          "peak_rows": "31104",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "995328",
+          "chunk_padding": "0",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "63700992",
+          "budget_mib": "64",
+          "payload_bytes": "19906560",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00203173",
+          "max_write_s": "0.28509",
+          "max_seal_s": "0.612266",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000572480008",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004456191987"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 3.38099999997e-06,
+        "seconds": 0.012025388,
+        "rss_kib": 844488
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.747618481,
+        "seconds": 1.088372718,
+        "rss_kib": 844488,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "31104",
+          "peak_rows": "31104",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "995328",
+          "chunk_padding": "0",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "63700992",
+          "budget_mib": "64",
+          "payload_bytes": "19906560",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.0019892",
+          "max_write_s": "0.293776",
+          "max_seal_s": "0.769098",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005713920072",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004617248014"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 2.81199999996e-06,
+        "seconds": 0.012022949,
+        "rss_kib": 844488
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.204643484,
+        "seconds": 0.022950476,
+        "rss_kib": 844488,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005663360059",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005233695969"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 2 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 92 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "a",
+      "interval": 1,
+      "ranks": 2,
+      "rows": 31104,
+      "rows_per_cell": 0.28125,
+      "frames": 20,
+      "peak_over_mean": 1.0936213991769548,
+      "sources": 15568,
+      "remote": 784,
+      "device_plan_peak": 3566388,
+      "pinned_plan_peak": 25092,
+      "buffer_peak": 34832384,
+      "rss_peak_kib": 809240,
+      "batch": 64,
+      "rounds": 1,
+      "chunks": 1,
+      "shared": 1,
+      "rank_touches": 2,
+      "writers_max": 2,
+      "off_ms": 10.928481999999999,
+      "off_setup_ms": 0.0030929999999,
+      "off_step_ms": 0.5464241,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 26.769463000000002,
+      "sample_setup_ms": 126.9645,
+      "sample_step_ms": 1.33847315,
+      "sample_overhead_pct": 144.95133907893157,
+      "sample_extra_ms_per_frame": 0.79204905,
+      "write_ms": 652.847572,
+      "write_setup_ms": 427.399065,
+      "write_step_ms": 32.6423786,
+      "write_overhead_pct": 5873.81751646752,
+      "write_extra_ms_per_frame": 32.0959545,
+      "payload_MB_s": 30.4918955875354,
+      "gather_stage_ms": 0.4813440088,
+      "interpolate_stage_ms": 4.070751995,
+      "wait_stage_ms": 12.96576,
+      "copy_stage_ms": 1.1686,
+      "write_stage_ms": 174.455,
+      "seal_stage_ms": 451.652,
+      "disk_bytes": 24309620,
+      "one_read_ms": 0.5185629997868091,
+      "window_read_ms": 16.429676004918292
+    },
+    "loads": [
+      [
+        0,
+        17008,
+        8514,
+        136064,
+        394,
+        390,
+        3566388,
+        25092,
+        57344
+      ],
+      [
+        1,
+        14096,
+        7054,
+        112768,
+        390,
+        394,
+        2960468,
+        25092,
+        53248
+      ]
+    ],
+    "spans": [
+      [
+        "1",
+        "a",
+        "14096"
+      ],
+      [
+        "0",
+        "a",
+        "17008"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 3.0929999999e-06,
+        "seconds": 0.010928482,
+        "rss_kib": 753044
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.098812637,
+        "seconds": 0.027404496,
+        "rss_kib": 768724,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0006390400007",
+          "max_wait_s": "0.006940583",
+          "max_interpolate_s": "0.008813728001"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.180551025,
+        "seconds": 0.652847572,
+        "rss_kib": 807508,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "31104",
+          "peak_rows": "17008",
+          "peak_over_mean": "1.0936213991769548",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "995328",
+          "chunk_padding": "0",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "34832384",
+          "budget_mib": "64",
+          "payload_bytes": "19906560",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00111359",
+          "max_write_s": "0.174455",
+          "max_seal_s": "0.451652",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004877440073",
+          "max_wait_s": "0.01296576",
+          "max_interpolate_s": "0.004066879975"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.133973886,
+        "seconds": 0.026769463,
+        "rss_kib": 807508,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004885440115",
+          "max_wait_s": "0.013061614",
+          "max_interpolate_s": "0.004078783983"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.427399065,
+        "seconds": 0.268362899,
+        "rss_kib": 809240,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "31104",
+          "peak_rows": "17008",
+          "peak_over_mean": "1.0936213991769548",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "995328",
+          "chunk_padding": "0",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "34832384",
+          "budget_mib": "64",
+          "payload_bytes": "19906560",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.0011686",
+          "max_write_s": "0.176601",
+          "max_seal_s": "0.0596461",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004813440088",
+          "max_wait_s": "0.01851728",
+          "max_interpolate_s": "0.004070751995"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 2.748e-06,
+        "seconds": 0.010890002,
+        "rss_kib": 809240
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.61845249,
+        "seconds": 0.677283285,
+        "rss_kib": 809240,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "31104",
+          "peak_rows": "17008",
+          "peak_over_mean": "1.0936213991769548",
+          "buffer_rows": "2097152",
+          "batch": "64",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "995328",
+          "chunk_padding": "0",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "34832384",
+          "budget_mib": "64",
+          "payload_bytes": "19906560",
+          "estimated_bytes": "19906880",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00119466",
+          "max_write_s": "0.167989",
+          "max_seal_s": "0.481992",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004485440012",
+          "max_wait_s": "0.008650273",
+          "max_interpolate_s": "0.00440476804"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 6.90899999967e-06,
+        "seconds": 0.010953784,
+        "rss_kib": 809240
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.1269645,
+        "seconds": 0.02676886,
+        "rss_kib": 809240,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004884480126",
+          "max_wait_s": "0.012938287",
+          "max_interpolate_s": "0.004057919948"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 1,
+      "ranks": 1,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 20,
+      "peak_over_mean": 1.0,
+      "sources": 44304,
+      "remote": 0,
+      "device_plan_peak": 19296004,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 65691648,
+      "rss_peak_kib": 885096,
+      "batch": 22,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 0,
+      "rank_touches": 3,
+      "writers_max": 1,
+      "off_ms": 12.046159000000001,
+      "off_setup_ms": 0.00329700000101,
+      "off_step_ms": 0.60230795,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 24.236418999999998,
+      "sample_setup_ms": 517.017702,
+      "sample_step_ms": 1.21182095,
+      "sample_overhead_pct": 101.19624022893933,
+      "sample_extra_ms_per_frame": 0.609513,
+      "write_ms": 1217.527065,
+      "write_setup_ms": 1053.945917,
+      "write_step_ms": 60.87635325,
+      "write_overhead_pct": 10007.180761934156,
+      "write_extra_ms_per_frame": 60.2740453,
+      "payload_MB_s": 49.04998148850186,
+      "gather_stage_ms": 1.0795519949999999,
+      "interpolate_stage_ms": 4.6232319770000005,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 5.51217,
+      "write_stage_ms": 827.274,
+      "seal_stage_ms": 376.687,
+      "disk_bytes": 72904452,
+      "one_read_ms": 1.5016190009191632,
+      "window_read_ms": 23.318144987570122
+    },
+    "loads": [
+      [
+        0,
+        93312,
+        44304,
+        746496,
+        0,
+        0,
+        19296004,
+        4,
+        110592
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "31104"
+      ],
+      [
+        "0",
+        "b",
+        "31104"
+      ],
+      [
+        "0",
+        "c",
+        "31104"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 1.18299999996e-06,
+        "seconds": 0.012046159,
+        "rss_kib": 752148
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.517017702,
+        "seconds": 0.024236419,
+        "rss_kib": 801636,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.001239263993",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005697120018"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 1.066794767,
+        "seconds": 1.272222294,
+        "rss_kib": 884108,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "59719680",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00551217",
+          "max_write_s": "0.846994",
+          "max_seal_s": "0.398975",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.001079551995",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004623231977"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.531168243,
+        "seconds": 0.024237731,
+        "rss_kib": 884108,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.001079327989",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005882431924"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 1.053945917,
+        "seconds": 0.985444378,
+        "rss_kib": 884164,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "59719680",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00565066",
+          "max_write_s": "0.827274",
+          "max_seal_s": "0.131389",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.001071295992",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004652575955"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 1.03170000001e-05,
+        "seconds": 0.012054278,
+        "rss_kib": 884164
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.622976244,
+        "seconds": 1.217527065,
+        "rss_kib": 885096,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "59719680",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00538649",
+          "max_write_s": "0.814142",
+          "max_seal_s": "0.376687",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.001083615992",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.004615392014"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 3.29700000101e-06,
+        "seconds": 0.012040848,
+        "rss_kib": 885096
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.493228642,
+        "seconds": 0.024115302,
+        "rss_kib": 885096,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.00106819199",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.00585743998"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 7 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 1,
+      "ranks": 2,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 20,
+      "peak_over_mean": 1.0929355281207134,
+      "sources": 44304,
+      "remote": 2256,
+      "device_plan_peak": 10612244,
+      "pinned_plan_peak": 72196,
+      "buffer_peak": 66901504,
+      "rss_peak_kib": 859424,
+      "batch": 41,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 3,
+      "rank_touches": 6,
+      "writers_max": 2,
+      "off_ms": 10.93484,
+      "off_setup_ms": 0.004985000000349999,
+      "off_step_ms": 0.546742,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 28.007773999999998,
+      "sample_setup_ms": 308.74347800000004,
+      "sample_step_ms": 1.4003887,
+      "sample_overhead_pct": 156.13336820657642,
+      "sample_extra_ms_per_frame": 0.8536466999999999,
+      "write_ms": 693.72686,
+      "write_setup_ms": 464.115353,
+      "write_step_ms": 34.686343,
+      "write_overhead_pct": 6244.188483782113,
+      "write_extra_ms_per_frame": 34.139601,
+      "payload_MB_s": 86.08529299269168,
+      "gather_stage_ms": 0.7783679776000001,
+      "interpolate_stage_ms": 4.29430398,
+      "wait_stage_ms": 7.4074279999999995,
+      "copy_stage_ms": 3.14688,
+      "write_stage_ms": 516.306,
+      "seal_stage_ms": 155.379,
+      "disk_bytes": 72904452,
+      "one_read_ms": 1.5070019871927798,
+      "window_read_ms": 23.23269098997116
+    },
+    "loads": [
+      [
+        0,
+        50992,
+        23926,
+        407936,
+        1134,
+        1122,
+        10612244,
+        72196,
+        57344
+      ],
+      [
+        1,
+        42320,
+        20378,
+        338560,
+        1122,
+        1134,
+        8846196,
+        72196,
+        53248
+      ]
+    ],
+    "spans": [
+      [
+        "1",
+        "a",
+        "14096"
+      ],
+      [
+        "1",
+        "b",
+        "15680"
+      ],
+      [
+        "1",
+        "c",
+        "12544"
+      ],
+      [
+        "0",
+        "a",
+        "17008"
+      ],
+      [
+        "0",
+        "b",
+        "15424"
+      ],
+      [
+        "0",
+        "c",
+        "18560"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 3.2657e-05,
+        "seconds": 0.010913867,
+        "rss_kib": 753944
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.294226097,
+        "seconds": 0.028652226,
+        "rss_kib": 783024,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0009484799989",
+          "max_wait_s": "0.006856907",
+          "max_interpolate_s": "0.004493823966"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.464115353,
+        "seconds": 0.679408946,
+        "rss_kib": 857588,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "59719680",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00314357",
+          "max_write_s": "0.516306",
+          "max_seal_s": "0.135433",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0007783679776",
+          "max_wait_s": "0.007407428",
+          "max_interpolate_s": "0.004325984012"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.321295673,
+        "seconds": 0.028007774,
+        "rss_kib": 857588,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0007608319782",
+          "max_wait_s": "0.014178139",
+          "max_interpolate_s": "0.004708736023"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.369943285,
+        "seconds": 0.69372686,
+        "rss_kib": 859424,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "59719680",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00315397",
+          "max_write_s": "0.510763",
+          "max_seal_s": "0.155379",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0007824959755",
+          "max_wait_s": "0.007438133",
+          "max_interpolate_s": "0.00429430398"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 4.3070000002e-06,
+        "seconds": 0.01093484,
+        "rss_kib": 859424
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.586870499,
+        "seconds": 0.832864425,
+        "rss_kib": 859424,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "1",
+          "nyquist": "0.5",
+          "first": "11",
+          "last": "30",
+          "frames": "20",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "59719680",
+          "estimated_bytes": "59720000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "20",
+          "first": "11",
+          "last": "30",
+          "max_copy_s": "0.00314688",
+          "max_write_s": "0.533939",
+          "max_seal_s": "0.269889",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0007719999868",
+          "max_wait_s": "0.006974553",
+          "max_interpolate_s": "0.004124639996"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 4.98500000035e-06,
+        "seconds": 0.011255662,
+        "rss_kib": 859424
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.308743478,
+        "seconds": 0.027481326,
+        "rss_kib": 859424,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0007978239767",
+          "max_wait_s": "0.013197752",
+          "max_interpolate_s": "0.004390912063"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 90 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 3 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 2,
+      "ranks": 1,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 10,
+      "peak_over_mean": 1.0,
+      "sources": 44304,
+      "remote": 0,
+      "device_plan_peak": 19296004,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 65691648,
+      "rss_peak_kib": 885464,
+      "batch": 22,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 0,
+      "rank_touches": 3,
+      "writers_max": 1,
+      "off_ms": 12.019819,
+      "off_setup_ms": 0.0017149999997900002,
+      "off_step_ms": 0.60099095,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 18.072696999999998,
+      "sample_setup_ms": 481.800414,
+      "sample_step_ms": 0.9036348499999999,
+      "sample_overhead_pct": 50.357480424622025,
+      "sample_extra_ms_per_frame": 0.6052877999999999,
+      "write_ms": 543.0631689999999,
+      "write_setup_ms": 730.370867,
+      "write_step_ms": 27.153158449999996,
+      "write_overhead_pct": 4418.064448391444,
+      "write_extra_ms_per_frame": 53.10433499999999,
+      "payload_MB_s": 54.98410075384803,
+      "gather_stage_ms": 0.542751994,
+      "interpolate_stage_ms": 3.742816046,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 2.74552,
+      "write_stage_ms": 424.97400000000005,
+      "seal_stage_ms": 92.7431,
+      "disk_bytes": 43044452,
+      "one_read_ms": 1.5757989895064384,
+      "window_read_ms": 15.366325998911634
+    },
+    "loads": [
+      [
+        0,
+        93312,
+        44304,
+        746496,
+        0,
+        0,
+        19296004,
+        4,
+        110592
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "31104"
+      ],
+      [
+        "0",
+        "b",
+        "31104"
+      ],
+      [
+        "0",
+        "c",
+        "31104"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 1.26099999997e-06,
+        "seconds": 0.01202925,
+        "rss_kib": 752600
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.514930313,
+        "seconds": 0.018169675,
+        "rss_kib": 801620,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.001062912021",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.002475103952"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.730370867,
+        "seconds": 0.517960524,
+        "rss_kib": 883568,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "2",
+          "nyquist": "0.25",
+          "first": "12",
+          "last": "30",
+          "frames": "10",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "29859840",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "10",
+          "first": "12",
+          "last": "30",
+          "max_copy_s": "0.00274552",
+          "max_write_s": "0.403197",
+          "max_seal_s": "0.0927431",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005487679988",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.005458303895"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.479005178,
+        "seconds": 0.018072697,
+        "rss_kib": 883568,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005345279947",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.00293577601"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.588904802,
+        "seconds": 0.543063169,
+        "rss_kib": 885136,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "2",
+          "nyquist": "0.25",
+          "first": "12",
+          "last": "30",
+          "frames": "10",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "29859840",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "10",
+          "first": "12",
+          "last": "30",
+          "max_copy_s": "0.00275843",
+          "max_write_s": "0.436907",
+          "max_seal_s": "0.0858371",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000542751994",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.003742816046"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 1.71499999979e-06,
+        "seconds": 0.012019819,
+        "rss_kib": 885136
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.92931233,
+        "seconds": 0.592874297,
+        "rss_kib": 885464,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "2",
+          "nyquist": "0.25",
+          "first": "12",
+          "last": "30",
+          "frames": "10",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "29859840",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "10",
+          "first": "12",
+          "last": "30",
+          "max_copy_s": "0.00272207",
+          "max_write_s": "0.424974",
+          "max_seal_s": "0.147445",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005386559963",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.003742527992"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 3.0139999998e-06,
+        "seconds": 0.012006356,
+        "rss_kib": 885464
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.481800414,
+        "seconds": 0.018056542,
+        "rss_kib": 885464,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005335039943",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.002934943989"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 6 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 92 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 2,
+      "ranks": 2,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 10,
+      "peak_over_mean": 1.0929355281207134,
+      "sources": 44304,
+      "remote": 2256,
+      "device_plan_peak": 10612244,
+      "pinned_plan_peak": 72196,
+      "buffer_peak": 66901504,
+      "rss_peak_kib": 859564,
+      "batch": 41,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 3,
+      "rank_touches": 6,
+      "writers_max": 2,
+      "off_ms": 10.908617000000001,
+      "off_setup_ms": 0.00408700000065,
+      "off_step_ms": 0.54543085,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 19.758202,
+      "sample_setup_ms": 284.606944,
+      "sample_step_ms": 0.9879101,
+      "sample_overhead_pct": 81.12472002637912,
+      "sample_extra_ms_per_frame": 0.8849584999999998,
+      "write_ms": 415.166566,
+      "write_setup_ms": 370.697619,
+      "write_step_ms": 20.7583283,
+      "write_overhead_pct": 3705.858854518405,
+      "write_extra_ms_per_frame": 40.4257949,
+      "payload_MB_s": 71.92255457295181,
+      "gather_stage_ms": 0.38604800029999997,
+      "interpolate_stage_ms": 2.6397760139999997,
+      "wait_stage_ms": 4.194723,
+      "copy_stage_ms": 1.60331,
+      "write_stage_ms": 270.063,
+      "seal_stage_ms": 78.00070000000001,
+      "disk_bytes": 43044452,
+      "one_read_ms": 0.41515700286254287,
+      "window_read_ms": 6.792602012865245
+    },
+    "loads": [
+      [
+        0,
+        50992,
+        23926,
+        407936,
+        1134,
+        1122,
+        10612244,
+        72196,
+        57344
+      ],
+      [
+        1,
+        42320,
+        20378,
+        338560,
+        1122,
+        1134,
+        8846196,
+        72196,
+        53248
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "17008"
+      ],
+      [
+        "0",
+        "b",
+        "15424"
+      ],
+      [
+        "0",
+        "c",
+        "18560"
+      ],
+      [
+        "1",
+        "a",
+        "14096"
+      ],
+      [
+        "1",
+        "b",
+        "15680"
+      ],
+      [
+        "1",
+        "c",
+        "12544"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 3.32329999999e-05,
+        "seconds": 0.010908617,
+        "rss_kib": 753492
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.284606944,
+        "seconds": 0.019758202,
+        "rss_kib": 782964,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0009033919945",
+          "max_wait_s": "0.004397656",
+          "max_interpolate_s": "0.00282214403"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.63118503,
+        "seconds": 0.440522057,
+        "rss_kib": 858540,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "2",
+          "nyquist": "0.25",
+          "first": "12",
+          "last": "30",
+          "frames": "10",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "29859840",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "10",
+          "first": "12",
+          "last": "30",
+          "max_copy_s": "0.00154568",
+          "max_write_s": "0.270063",
+          "max_seal_s": "0.150322",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000388287995",
+          "max_wait_s": "0.003895205",
+          "max_interpolate_s": "0.002624607967"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.314592497,
+        "seconds": 0.01924926,
+        "rss_kib": 858540,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004024959952",
+          "max_wait_s": "0.004685204",
+          "max_interpolate_s": "0.002827712022"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.351024192,
+        "seconds": 0.359890142,
+        "rss_kib": 859564,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "2",
+          "nyquist": "0.25",
+          "first": "12",
+          "last": "30",
+          "frames": "10",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "29859840",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "10",
+          "first": "12",
+          "last": "30",
+          "max_copy_s": "0.00160331",
+          "max_write_s": "0.263723",
+          "max_seal_s": "0.0760212",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0003860480003",
+          "max_wait_s": "0.004830045",
+          "max_interpolate_s": "0.002639776014"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 3.435e-06,
+        "seconds": 0.010914101,
+        "rss_kib": 859564
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.370697619,
+        "seconds": 0.415166566,
+        "rss_kib": 859564,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "2",
+          "nyquist": "0.25",
+          "first": "12",
+          "last": "30",
+          "frames": "10",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "29859840",
+          "estimated_bytes": "29860000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "10",
+          "first": "12",
+          "last": "30",
+          "max_copy_s": "0.00162661",
+          "max_write_s": "0.315217",
+          "max_seal_s": "0.0780007",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0003788799979",
+          "max_wait_s": "0.004194723",
+          "max_interpolate_s": "0.003165087996"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 4.08700000065e-06,
+        "seconds": 0.009529742,
+        "rss_kib": 859564
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.283293842,
+        "seconds": 0.019874452,
+        "rss_kib": 859564,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000375807995",
+          "max_wait_s": "0.004700095",
+          "max_interpolate_s": "0.002432671996"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 92 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 3 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 5,
+      "ranks": 1,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 4,
+      "peak_over_mean": 1.0,
+      "sources": 44304,
+      "remote": 0,
+      "device_plan_peak": 19296004,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 65691648,
+      "rss_peak_kib": 885132,
+      "batch": 22,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 0,
+      "rank_touches": 3,
+      "writers_max": 1,
+      "off_ms": 12.021346000000001,
+      "off_setup_ms": 0.0025550000000199996,
+      "off_step_ms": 0.6010673000000001,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 14.343228,
+      "sample_setup_ms": 487.68292,
+      "sample_step_ms": 0.7171614,
+      "sample_overhead_pct": 19.314659107224763,
+      "sample_extra_ms_per_frame": 0.5804704999999998,
+      "write_ms": 278.815607,
+      "write_setup_ms": 604.5615600000001,
+      "write_step_ms": 13.94078035,
+      "write_overhead_pct": 2219.337676496459,
+      "write_extra_ms_per_frame": 66.69856525,
+      "payload_MB_s": 42.83811845582948,
+      "gather_stage_ms": 0.2119679973,
+      "interpolate_stage_ms": 1.246048003,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 1.19761,
+      "write_stage_ms": 160.245,
+      "seal_stage_ms": 106.18299999999999,
+      "disk_bytes": 25128451,
+      "one_read_ms": 0.4283740126993507,
+      "window_read_ms": 2.3274430132005364
+    },
+    "loads": [
+      [
+        0,
+        93312,
+        44304,
+        746496,
+        0,
+        0,
+        19296004,
+        4,
+        110592
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "31104"
+      ],
+      [
+        "0",
+        "b",
+        "31104"
+      ],
+      [
+        "0",
+        "c",
+        "31104"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 1.40900000001e-06,
+        "seconds": 0.012003644,
+        "rss_kib": 751700
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.533099462,
+        "seconds": 0.014343228,
+        "rss_kib": 801428,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000388096001",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.00079516799"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.669291726,
+        "seconds": 0.275712408,
+        "rss_kib": 884272,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "11943936",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.00117261",
+          "max_write_s": "0.171848",
+          "max_seal_s": "0.0884078",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002119679973",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.001246048003"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.48768292,
+        "seconds": 0.014341582,
+        "rss_kib": 884272,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002129919976",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.001200863972"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.522983431,
+        "seconds": 0.278815607,
+        "rss_kib": 884404,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "11943936",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.00121261",
+          "max_write_s": "0.157066",
+          "max_seal_s": "0.106183",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002129919976",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.001244895995"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 2.5680000002e-06,
+        "seconds": 0.012044977,
+        "rss_kib": 884404
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.60456156,
+        "seconds": 0.338666007,
+        "rss_kib": 885132,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "11943936",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.00119761",
+          "max_write_s": "0.160245",
+          "max_seal_s": "0.162943",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002119679973",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.00125929603"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 2.55500000002e-06,
+        "seconds": 0.012021346,
+        "rss_kib": 885132
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.487557981,
+        "seconds": 0.014628243,
+        "rss_kib": 885132,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002129919976",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.001237696007"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 91 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 6 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 93 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 5,
+      "ranks": 2,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 4,
+      "peak_over_mean": 1.0929355281207134,
+      "sources": 44304,
+      "remote": 2256,
+      "device_plan_peak": 10612244,
+      "pinned_plan_peak": 72196,
+      "buffer_peak": 66901504,
+      "rss_peak_kib": 858248,
+      "batch": 41,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 3,
+      "rank_touches": 6,
+      "writers_max": 2,
+      "off_ms": 2.558987,
+      "off_setup_ms": 0.004297999999900001,
+      "off_step_ms": 0.12794935000000002,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 3.092513,
+      "sample_setup_ms": 285.61055899999997,
+      "sample_step_ms": 0.15462565,
+      "sample_overhead_pct": 20.849109432755995,
+      "sample_extra_ms_per_frame": 0.13338149999999996,
+      "write_ms": 273.42914099999996,
+      "write_setup_ms": 343.554007,
+      "write_step_ms": 13.671457049999997,
+      "write_overhead_pct": 10585.053929543214,
+      "write_extra_ms_per_frame": 67.71753849999999,
+      "payload_MB_s": 43.682015590284145,
+      "gather_stage_ms": 0.1065600011,
+      "interpolate_stage_ms": 0.1922879964,
+      "wait_stage_ms": 0.09414199999999999,
+      "copy_stage_ms": 0.6533519999999999,
+      "write_stage_ms": 95.1932,
+      "seal_stage_ms": 177.142,
+      "disk_bytes": 25128451,
+      "one_read_ms": 0.48732198774814606,
+      "window_read_ms": 2.762705000350252
+    },
+    "loads": [
+      [
+        0,
+        50992,
+        23926,
+        407936,
+        1134,
+        1122,
+        10612244,
+        72196,
+        57344
+      ],
+      [
+        1,
+        42320,
+        20378,
+        338560,
+        1122,
+        1134,
+        8846196,
+        72196,
+        53248
+      ]
+    ],
+    "spans": [
+      [
+        "1",
+        "a",
+        "14096"
+      ],
+      [
+        "1",
+        "b",
+        "15680"
+      ],
+      [
+        "1",
+        "c",
+        "12544"
+      ],
+      [
+        "0",
+        "a",
+        "17008"
+      ],
+      [
+        "0",
+        "b",
+        "15424"
+      ],
+      [
+        "0",
+        "c",
+        "18560"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 2.4491e-05,
+        "seconds": 0.01091386,
+        "rss_kib": 753048
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.285610559,
+        "seconds": 0.003518203,
+        "rss_kib": 781548,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0003748160116",
+          "max_wait_s": "9.9269e-05",
+          "max_interpolate_s": "0.0002419839986"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.378093489,
+        "seconds": 0.130476065,
+        "rss_kib": 856108,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "11943936",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.000582078",
+          "max_write_s": "0.0951932",
+          "max_seal_s": "0.0315225",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001065600011",
+          "max_wait_s": "9.4142e-05",
+          "max_interpolate_s": "0.000183712001"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.24375756,
+        "seconds": 0.003051271,
+        "rss_kib": 856108,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001055679992",
+          "max_wait_s": "5.4902e-05",
+          "max_interpolate_s": "0.0001828799993"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.32198827,
+        "seconds": 0.2786191,
+        "rss_kib": 858028,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "11943936",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.000690288",
+          "max_write_s": "0.0974246",
+          "max_seal_s": "0.177256",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001145600006",
+          "max_wait_s": "0.000137274",
+          "max_interpolate_s": "0.0001934079994"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 3.10699999995e-06,
+        "seconds": 0.00255854,
+        "rss_kib": 858028
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.343554007,
+        "seconds": 0.273429141,
+        "rss_kib": 858248,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "11943936",
+          "estimated_bytes": "11944000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.000653352",
+          "max_write_s": "0.0924273",
+          "max_seal_s": "0.177142",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001054399982",
+          "max_wait_s": "6.3727e-05",
+          "max_interpolate_s": "0.0001922879964"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 4.2979999999e-06,
+        "seconds": 0.002558987,
+        "rss_kib": 858248
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.286697434,
+        "seconds": 0.003092513,
+        "rss_kib": 858248,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001094079986",
+          "max_wait_s": "6.6117e-05",
+          "max_interpolate_s": "0.0001739519984"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 491 MiB, 93 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 6 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 2 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 10,
+      "ranks": 1,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 2,
+      "peak_over_mean": 1.0,
+      "sources": 44304,
+      "remote": 0,
+      "device_plan_peak": 19296004,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 65691648,
+      "rss_peak_kib": 886088,
+      "batch": 22,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 0,
+      "rank_touches": 3,
+      "writers_max": 1,
+      "off_ms": 2.5331680000000003,
+      "off_setup_ms": 0.00211099999969,
+      "off_step_ms": 0.1266584,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 2.7297540000000002,
+      "sample_setup_ms": 509.856168,
+      "sample_step_ms": 0.13648770000000002,
+      "sample_overhead_pct": 7.760480157652383,
+      "sample_extra_ms_per_frame": 0.09829299999999995,
+      "write_ms": 636.287422,
+      "write_setup_ms": 762.416122,
+      "write_step_ms": 31.8143711,
+      "write_overhead_pct": 25018.24805934703,
+      "write_extra_ms_per_frame": 316.877127,
+      "payload_MB_s": 9.385645218679178,
+      "gather_stage_ms": 0.1085439995,
+      "interpolate_stage_ms": 0.11920000239999999,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 0.562667,
+      "write_stage_ms": 93.6434,
+      "seal_stage_ms": 528.748,
+      "disk_bytes": 19156451,
+      "one_read_ms": 0.4248930199537426,
+      "window_read_ms": 1.18814199231565
+    },
+    "loads": [
+      [
+        0,
+        93312,
+        44304,
+        746496,
+        0,
+        0,
+        19296004,
+        4,
+        110592
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "31104"
+      ],
+      [
+        "0",
+        "b",
+        "31104"
+      ],
+      [
+        "0",
+        "c",
+        "31104"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 1.06400000011e-06,
+        "seconds": 0.002389106,
+        "rss_kib": 752780
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.509856168,
+        "seconds": 0.003272574,
+        "rss_kib": 802572,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004454720132",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0001629440002"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.784982809,
+        "seconds": 0.1551697,
+        "rss_kib": 884296,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "10",
+          "nyquist": "0.050000000000000003",
+          "first": "20",
+          "last": "30",
+          "frames": "2",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "5971968",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "2",
+          "first": "20",
+          "last": "30",
+          "max_copy_s": "0.000562667",
+          "max_write_s": "0.091001",
+          "max_seal_s": "0.060756",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001085439995",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0001179200001"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.497075932,
+        "seconds": 0.002729754,
+        "rss_kib": 884296,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001105920002",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0001202559993"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.625556608,
+        "seconds": 0.636287422,
+        "rss_kib": 886088,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "10",
+          "nyquist": "0.050000000000000003",
+          "first": "20",
+          "last": "30",
+          "frames": "2",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "5971968",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "2",
+          "first": "20",
+          "last": "30",
+          "max_copy_s": "0.000587577",
+          "max_write_s": "0.0936434",
+          "max_seal_s": "0.539134",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001075199991",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0001192000024"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 2.11099999969e-06,
+        "seconds": 0.002533168,
+        "rss_kib": 886088
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.762416122,
+        "seconds": 0.636901734,
+        "rss_kib": 886088,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "10",
+          "nyquist": "0.050000000000000003",
+          "first": "20",
+          "last": "30",
+          "frames": "2",
+          "rows": "93312",
+          "peak_rows": "93312",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "22",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "65691648",
+          "budget_mib": "64",
+          "payload_bytes": "5971968",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "2",
+          "first": "20",
+          "last": "30",
+          "max_copy_s": "0.000562458",
+          "max_write_s": "0.104338",
+          "max_seal_s": "0.528748",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001218560003",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0001219200008"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 2.82399999918e-06,
+        "seconds": 0.003093481,
+        "rss_kib": 886088
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.571551772,
+        "seconds": 0.00269694,
+        "rss_kib": 886088,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001054719985",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0001209920011"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 6 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 6 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 4 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abc",
+      "interval": 10,
+      "ranks": 2,
+      "rows": 93312,
+      "rows_per_cell": 0.84375,
+      "frames": 2,
+      "peak_over_mean": 1.0929355281207134,
+      "sources": 44304,
+      "remote": 2256,
+      "device_plan_peak": 10612244,
+      "pinned_plan_peak": 72196,
+      "buffer_peak": 66901504,
+      "rss_peak_kib": 856904,
+      "batch": 41,
+      "rounds": 1,
+      "chunks": 3,
+      "shared": 3,
+      "rank_touches": 6,
+      "writers_max": 2,
+      "off_ms": 2.579149,
+      "off_setup_ms": 0.00365099999922,
+      "off_step_ms": 0.12895745,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 2.89214,
+      "sample_setup_ms": 298.13969699999996,
+      "sample_step_ms": 0.14460699999999999,
+      "sample_overhead_pct": 12.135436921248054,
+      "sample_extra_ms_per_frame": 0.15649549999999993,
+      "write_ms": 120.816083,
+      "write_setup_ms": 538.871878,
+      "write_step_ms": 6.0408041500000005,
+      "write_overhead_pct": 4584.339020351286,
+      "write_extra_ms_per_frame": 59.118467,
+      "payload_MB_s": 49.430240177543254,
+      "gather_stage_ms": 0.06758400053000001,
+      "interpolate_stage_ms": 0.09737600107,
+      "wait_stage_ms": 0.046835,
+      "copy_stage_ms": 0.357879,
+      "write_stage_ms": 65.79069999999999,
+      "seal_stage_ms": 61.6074,
+      "disk_bytes": 19156451,
+      "one_read_ms": 0.522365007782355,
+      "window_read_ms": 1.3721740106120706
+    },
+    "loads": [
+      [
+        0,
+        50992,
+        23926,
+        407936,
+        1134,
+        1122,
+        10612244,
+        72196,
+        57344
+      ],
+      [
+        1,
+        42320,
+        20378,
+        338560,
+        1122,
+        1134,
+        8846196,
+        72196,
+        53248
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "17008"
+      ],
+      [
+        "0",
+        "b",
+        "15424"
+      ],
+      [
+        "0",
+        "c",
+        "18560"
+      ],
+      [
+        "1",
+        "a",
+        "14096"
+      ],
+      [
+        "1",
+        "b",
+        "15680"
+      ],
+      [
+        "1",
+        "c",
+        "12544"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 3.8561e-05,
+        "seconds": 0.002579149,
+        "rss_kib": 752600
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.280674826,
+        "seconds": 0.003387516,
+        "rss_kib": 780532,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0003624960016",
+          "max_wait_s": "5.6451e-05",
+          "max_interpolate_s": "0.0001777599994"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.938281654,
+        "seconds": 0.120816083,
+        "rss_kib": 854644,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "10",
+          "nyquist": "0.050000000000000003",
+          "first": "20",
+          "last": "30",
+          "frames": "2",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "5971968",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "2",
+          "first": "20",
+          "last": "30",
+          "max_copy_s": "0.00034581",
+          "max_write_s": "0.0709408",
+          "max_seal_s": "0.0463624",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "6.758400053e-05",
+          "max_wait_s": "7.2709e-05",
+          "max_interpolate_s": "9.737600107e-05"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.306381039,
+        "seconds": 0.00289214,
+        "rss_kib": 854644,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "6.246400066e-05",
+          "max_wait_s": "3.7074e-05",
+          "max_interpolate_s": "0.000102880002"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.364632002,
+        "seconds": 0.117104892,
+        "rss_kib": 856524,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "10",
+          "nyquist": "0.050000000000000003",
+          "first": "20",
+          "last": "30",
+          "frames": "2",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "5971968",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "2",
+          "first": "20",
+          "last": "30",
+          "max_copy_s": "0.000372185",
+          "max_write_s": "0.0522523",
+          "max_seal_s": "0.0616074",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "6.3488001e-05",
+          "max_wait_s": "4.5987e-05",
+          "max_interpolate_s": "9.727999941e-05"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 2.88300000006e-06,
+        "seconds": 0.002483239,
+        "rss_kib": 856524
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.538871878,
+        "seconds": 0.132676286,
+        "rss_kib": 856904,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "10",
+          "nyquist": "0.050000000000000003",
+          "first": "20",
+          "last": "30",
+          "frames": "2",
+          "rows": "93312",
+          "peak_rows": "50992",
+          "peak_over_mean": "1.0929355281207134",
+          "buffer_rows": "2097152",
+          "batch": "41",
+          "rounds": "1",
+          "chunk_rows": "31104",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "2985984",
+          "chunk_padding": "0",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66901504",
+          "budget_mib": "64",
+          "payload_bytes": "5971968",
+          "estimated_bytes": "5972000",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "2",
+          "first": "20",
+          "last": "30",
+          "max_copy_s": "0.000357879",
+          "max_write_s": "0.0657907",
+          "max_seal_s": "0.0636982",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "6.860799901e-05",
+          "max_wait_s": "4.6835e-05",
+          "max_interpolate_s": "0.0001052800016"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 3.65099999922e-06,
+        "seconds": 0.002604831,
+        "rss_kib": 856904
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.298139697,
+        "seconds": 0.00282817,
+        "rss_kib": 856904,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "6.144000031e-05",
+          "max_wait_s": "6.6708e-05",
+          "max_interpolate_s": "0.0001212800015"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 6 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 1 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 6 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abcde",
+      "interval": 5,
+      "ranks": 1,
+      "rows": 108864,
+      "rows_per_cell": 0.984375,
+      "frames": 4,
+      "peak_over_mean": 1.0,
+      "sources": 44304,
+      "remote": 0,
+      "device_plan_peak": 20664580,
+      "pinned_plan_peak": 4,
+      "buffer_peak": 66189312,
+      "rss_peak_kib": 887340,
+      "batch": 19,
+      "rounds": 1,
+      "chunks": 4,
+      "shared": 0,
+      "rank_touches": 4,
+      "writers_max": 1,
+      "off_ms": 2.5157000000000003,
+      "off_setup_ms": 0.00205600000047,
+      "off_step_ms": 0.125785,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 3.033048,
+      "sample_setup_ms": 645.942765,
+      "sample_step_ms": 0.1516524,
+      "sample_overhead_pct": 20.56477322415231,
+      "sample_extra_ms_per_frame": 0.12933699999999998,
+      "write_ms": 574.931848,
+      "write_setup_ms": 698.926652,
+      "write_step_ms": 28.746592399999997,
+      "write_overhead_pct": 22753.752355209283,
+      "write_extra_ms_per_frame": 143.10403699999998,
+      "payload_MB_s": 24.236945732740136,
+      "gather_stage_ms": 0.22015999630000002,
+      "interpolate_stage_ms": 0.2501439974,
+      "wait_stage_ms": 0.0,
+      "copy_stage_ms": 1.35147,
+      "write_stage_ms": 200.86399999999998,
+      "seal_stage_ms": 365.548,
+      "disk_bytes": 29322323,
+      "one_read_ms": 0.859068997669965,
+      "window_read_ms": 3.2899280195124447
+    },
+    "loads": [
+      [
+        0,
+        108864,
+        44304,
+        777600,
+        0,
+        0,
+        20664580,
+        4,
+        110592
+      ]
+    ],
+    "spans": [
+      [
+        "0",
+        "a",
+        "31104"
+      ],
+      [
+        "0",
+        "b",
+        "31104"
+      ],
+      [
+        "0",
+        "c",
+        "31104"
+      ],
+      [
+        "0",
+        "d",
+        "7776"
+      ],
+      [
+        "0",
+        "e",
+        "7776"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 1.1339999999e-06,
+        "seconds": 0.002368372,
+        "rss_kib": 752776
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.69252102,
+        "seconds": 0.003443824,
+        "rss_kib": 804688,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0005324799977",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0003072320037"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 1.133993626,
+        "seconds": 0.583207845,
+        "rss_kib": 886104,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "108864",
+          "peak_rows": "108864",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "19",
+          "rounds": "1",
+          "chunk_rows": "27216",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "3483648",
+          "chunk_padding": "0",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66189312",
+          "budget_mib": "64",
+          "payload_bytes": "13934592",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.00135147",
+          "max_write_s": "0.220786",
+          "max_seal_s": "0.3562",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002396160029",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0002501439974"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.645942765,
+        "seconds": 0.003033048,
+        "rss_kib": 886104,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002109439969",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.000250528004"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.649387807,
+        "seconds": 0.565770427,
+        "rss_kib": 887340,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "108864",
+          "peak_rows": "108864",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "19",
+          "rounds": "1",
+          "chunk_rows": "27216",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "3483648",
+          "chunk_padding": "0",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66189312",
+          "budget_mib": "64",
+          "payload_bytes": "13934592",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.00135755",
+          "max_write_s": "0.195599",
+          "max_seal_s": "0.365548",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002150719985",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0002529920004"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 2.38599999935e-06,
+        "seconds": 0.002901977,
+        "rss_kib": 887340
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.698926652,
+        "seconds": 0.574931848,
+        "rss_kib": 887340,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "108864",
+          "peak_rows": "108864",
+          "peak_over_mean": "1",
+          "buffer_rows": "2097152",
+          "batch": "19",
+          "rounds": "1",
+          "chunk_rows": "27216",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "3483648",
+          "chunk_padding": "0",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66189312",
+          "budget_mib": "64",
+          "payload_bytes": "13934592",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.00134958",
+          "max_write_s": "0.200864",
+          "max_seal_s": "0.369534",
+          "fields_modes": "0,0,1,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,0",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002201599963",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0002468799986"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 2.05600000047e-06,
+        "seconds": 0.0025157,
+        "rss_kib": 887340
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.521355206,
+        "seconds": 0.003000316,
+        "rss_kib": 887340,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0002253119983",
+          "max_wait_s": "0",
+          "max_interpolate_s": "0.0002542080022"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 6 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 6 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 6 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ]
+    ]
+  },
+  {
+    "summary": {
+      "faces": "abcde",
+      "interval": 5,
+      "ranks": 2,
+      "rows": 108864,
+      "rows_per_cell": 0.984375,
+      "frames": 4,
+      "peak_over_mean": 1.0894143151087596,
+      "sources": 44304,
+      "remote": 2256,
+      "device_plan_peak": 11343260,
+      "pinned_plan_peak": 72196,
+      "buffer_peak": 66414880,
+      "rss_peak_kib": 859220,
+      "batch": 35,
+      "rounds": 1,
+      "chunks": 4,
+      "shared": 4,
+      "rank_touches": 8,
+      "writers_max": 2,
+      "off_ms": 2.2511010000000002,
+      "off_setup_ms": 0.00528899999974,
+      "off_step_ms": 0.11255505000000002,
+      "off_overhead_pct": 0.0,
+      "off_extra_ms_per_frame": 0.0,
+      "sample_ms": 3.122407,
+      "sample_setup_ms": 370.802236,
+      "sample_step_ms": 0.15612035,
+      "sample_overhead_pct": 38.70577108712578,
+      "sample_extra_ms_per_frame": 0.21782649999999992,
+      "write_ms": 579.267162,
+      "write_setup_ms": 459.411702,
+      "write_step_ms": 28.9633581,
+      "write_overhead_pct": 25632.61537354388,
+      "write_extra_ms_per_frame": 144.25401524999998,
+      "payload_MB_s": 24.055553143887693,
+      "gather_stage_ms": 0.1269760039,
+      "interpolate_stage_ms": 0.2121599969,
+      "wait_stage_ms": 0.147842,
+      "copy_stage_ms": 0.819604,
+      "write_stage_ms": 125.45,
+      "seal_stage_ms": 449.73600000000005,
+      "disk_bytes": 29322323,
+      "one_read_ms": 0.7481880020350218,
+      "window_read_ms": 2.890852018026635
+    },
+    "loads": [
+      [
+        0,
+        59299,
+        23926,
+        424550,
+        1134,
+        1122,
+        11343260,
+        72196,
+        57344
+      ],
+      [
+        1,
+        49565,
+        20378,
+        353050,
+        1122,
+        1134,
+        9483756,
+        72196,
+        53248
+      ]
+    ],
+    "spans": [
+      [
+        "1",
+        "a",
+        "14096"
+      ],
+      [
+        "1",
+        "b",
+        "15680"
+      ],
+      [
+        "1",
+        "c",
+        "12544"
+      ],
+      [
+        "1",
+        "d",
+        "3524"
+      ],
+      [
+        "1",
+        "e",
+        "3721"
+      ],
+      [
+        "0",
+        "a",
+        "17008"
+      ],
+      [
+        "0",
+        "b",
+        "15424"
+      ],
+      [
+        "0",
+        "c",
+        "18560"
+      ],
+      [
+        "0",
+        "d",
+        "4252"
+      ],
+      [
+        "0",
+        "e",
+        "4055"
+      ]
+    ],
+    "trials": [
+      {
+        "rep": 0,
+        "mode": "off",
+        "setup": 2.5825e-05,
+        "seconds": 0.002031266,
+        "rss_kib": 753044
+      },
+      {
+        "rep": 0,
+        "mode": "sample",
+        "setup": 0.326506096,
+        "seconds": 0.003122407,
+        "rss_kib": 782824,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0004116480127",
+          "max_wait_s": "7.0094e-05",
+          "max_interpolate_s": "0.0002588159982"
+        }
+      },
+      {
+        "rep": 0,
+        "mode": "write",
+        "setup": 0.459411702,
+        "seconds": 0.579267162,
+        "rss_kib": 857132,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "108864",
+          "peak_rows": "59299",
+          "peak_over_mean": "1.0894143151087596",
+          "buffer_rows": "2097152",
+          "batch": "35",
+          "rounds": "1",
+          "chunk_rows": "27216",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "3483648",
+          "chunk_padding": "0",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66414880",
+          "budget_mib": "64",
+          "payload_bytes": "13934592",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.000819604",
+          "max_write_s": "0.12545",
+          "max_seal_s": "0.449736",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001269760039",
+          "max_wait_s": "0.000147842",
+          "max_interpolate_s": "0.000204703996"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "sample",
+        "setup": 0.370802236,
+        "seconds": 0.002673514,
+        "rss_kib": 857132,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001259519998",
+          "max_wait_s": "0.000115559",
+          "max_interpolate_s": "0.000211392004"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "write",
+        "setup": 0.438609534,
+        "seconds": 0.65329485,
+        "rss_kib": 859220,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "108864",
+          "peak_rows": "59299",
+          "peak_over_mean": "1.0894143151087596",
+          "buffer_rows": "2097152",
+          "batch": "35",
+          "rounds": "1",
+          "chunk_rows": "27216",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "3483648",
+          "chunk_padding": "0",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66414880",
+          "budget_mib": "64",
+          "payload_bytes": "13934592",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.000819394",
+          "max_write_s": "0.122743",
+          "max_seal_s": "0.527046",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.0001228799988",
+          "max_wait_s": "0.000115618",
+          "max_interpolate_s": "0.0002121599969"
+        }
+      },
+      {
+        "rep": 1,
+        "mode": "off",
+        "setup": 3.86399999996e-06,
+        "seconds": 0.002251101,
+        "rss_kib": 859220
+      },
+      {
+        "rep": 2,
+        "mode": "write",
+        "setup": 0.717383646,
+        "seconds": 0.575820387,
+        "rss_kib": 859220,
+        "FWH_GROUP": {
+          "name": "monitor",
+          "level": "0",
+          "dt": "1",
+          "interval": "5",
+          "nyquist": "0.10000000000000001",
+          "first": "15",
+          "last": "30",
+          "frames": "4",
+          "rows": "108864",
+          "peak_rows": "59299",
+          "peak_over_mean": "1.0894143151087596",
+          "buffer_rows": "2097152",
+          "batch": "35",
+          "rounds": "1",
+          "chunk_rows": "27216",
+          "frames_per_file": "1024",
+          "parts": "1",
+          "parts_without_checkpoint": "1",
+          "frame_bytes": "3483648",
+          "chunk_padding": "0",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned"
+        },
+        "FWH_BUFFER": {
+          "max_bytes": "66414880",
+          "budget_mib": "64",
+          "payload_bytes": "13934592",
+          "estimated_bytes": "13934656",
+          "estimate_basis": "planned",
+          "reference_source": "input",
+          "reference_density": "1",
+          "reference_velocity": "0,0,0"
+        },
+        "FWH_PART": {
+          "group": "monitor",
+          "part": "0",
+          "frames": "4",
+          "first": "15",
+          "last": "30",
+          "max_copy_s": "0.00083466",
+          "max_write_s": "0.172351",
+          "max_seal_s": "0.398651",
+          "fields_modes": "0,0,2,0,0",
+          "fields_cause": "0",
+          "axes_modes": "0,0,0,0,2",
+          "axes_cause": "0",
+          "empty_modes": "0,0,0,0,2",
+          "empty_cause": "0"
+        },
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000137215998",
+          "max_wait_s": "0.000337187",
+          "max_interpolate_s": "0.0002209920045"
+        }
+      },
+      {
+        "rep": 2,
+        "mode": "off",
+        "setup": 5.28899999974e-06,
+        "seconds": 0.003087328,
+        "rss_kib": 859220
+      },
+      {
+        "rep": 2,
+        "mode": "sample",
+        "setup": 0.377722,
+        "seconds": 0.003220406,
+        "rss_kib": 859220,
+        "FWH_TIME": {
+          "level": "0",
+          "max_gather_s": "0.000132096",
+          "max_wait_s": "0.000222591",
+          "max_interpolate_s": "0.0002012159964"
+        }
+      }
+    ],
+    "gpus": [
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 6 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 0 %"
+      ],
+      [
+        "0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, 5 MiB, 4 %",
+        "1, GPU-942e80eb-4323-68e6-a785-5411616f449c, 5 MiB, 3 %"
+      ]
+    ]
+  }
+]

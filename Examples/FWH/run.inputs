@@ -1,0 +1,14 @@
+package.directory = package-fwh
+fluid.kinematic_viscosity = 0.06
+run.max_steps = 27
+
+fwh.output_directory = sound-01
+fwh.reference_density = 1
+fwh.reference_velocity = 0.02 0 0
+fwh.group.wake.surfaces = near far
+fwh.group.wake.start_l0_step = 25
+fwh.group.wake.interval = 1
+fwh.group.wake.end_l0_step = 27
+
+checkpoint.prefix = state
+checkpoint.interval = 26

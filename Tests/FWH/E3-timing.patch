@@ -1,0 +1,120 @@
+--- a/Source/Application/FwhSampling.cpp
++++ b/Source/Application/FwhSampling.cpp
+@@ -1,3 +1,5 @@
++#include <fstream>
++#include <sys/resource.h>
+ #include "FwhPlan.H"
+ #include <LBM3D.H>
+ #include <PhysicalPopulations.H>
+@@ -39,6 +41,18 @@
+                         plan->build,
+                         plan->export_stage,
+                         plan->import_stage};
++      auto const& load = plan->stats;
++      struct rusage usage{};
++      getrusage(RUSAGE_SELF, &usage);
++      std::ofstream("sample." + std::to_string(mpi::MyProc()), std::ios::app)
++          << "rows=" << load.rows << " links=" << load.links
++          << " sources=" << load.sources << " send=" << load.send
++          << " receive=" << load.receive
++          << " device_bytes=" << load.device_bytes
++          << " pinned_bytes=" << load.pinned_bytes
++          << " rss_kib=" << usage.ru_maxrss << " gather_s=" << times[0]
++          << " wait_s=" << times[1] << " interpolate_s=" << times[2]
++          << " build_s=" << times[3] << "\n";
+       BL_MPI_REQUIRE(MPI_Reduce(mpi::IOProcessor() ? MPI_IN_PLACE : times,
+                                 times, 6, MPI_DOUBLE, MPI_MAX,
+                                 mpi::IOProcessorNumber(), mpi::Communicator()));
+--- a/Source/Application/FwhSeries.cpp
++++ b/Source/Application/FwhSeries.cpp
+@@ -1,3 +1,5 @@
++#include <fstream>
++#include <sys/resource.h>
+ #include "FwhSeries.H"
+ #include "../CaseIO/FwhIntegrity.H"
+ #include <LBM3D.H>
+@@ -451,6 +453,10 @@
+   Close(file, transfer, Path());
+   double times[] = {stats.copy,    stats.write,  amrex::second() - start,
+                     stats.prepare, stats.select, stats.store};
++  std::ofstream("volume." + std::to_string(mpi::MyProc()), std::ios::app)
++      << "copy_s=" << times[0] << " write_s=" << times[1]
++      << " seal_s=" << times[2] << " prepare_s=" << times[3]
++      << " select_s=" << times[4] << " store_s=" << times[5] << "\n";
+   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, times, 6, MPI_DOUBLE, MPI_MAX,
+                                mpi::Communicator()));
+   BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, stats.modes, 15, MPI_INT64_T,
+--- a/Acoustics/Post.cpp
++++ b/Acoustics/Post.cpp
+@@ -1,9 +1,12 @@
++#include <fstream>
++#include <sys/resource.h>
+ #include "Resources.H"
+ #include <iostream>
+ #include <iomanip>
+ #include <unistd.h>
+
+ namespace eit {
++double reduction_time = 0;
+ namespace {
+ Handle Group(hid_t file, std::string const& name) {
+   return {H5Gcreate2(file, name.c_str(), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT),
+@@ -46,8 +49,10 @@
+            double const* local) {
+   std::vector<double> sum(rank == owner ? 2 * frames : 0),
+       data(rank == owner ? frames : 0);
++  auto before_reduction = MPI_Wtime();
+   MPI_Reduce(local, sum.data(), 2 * frames, MPI_DOUBLE, MPI_SUM, owner,
+              MPI_COMM_WORLD);
++  reduction_time += MPI_Wtime() - before_reduction;
+   hsize_t start = offset, n = frames;
+   Handle memory(H5Screate_simple(1, &n, nullptr), H5Sclose);
+   if (rank != owner)
+@@ -87,8 +92,10 @@
+   hsize_t n = job.bins.size();
+   std::vector<double> sum(rank == owner ? 4 * n : 0),
+       column(rank == owner ? n : 0);
++  auto before_reduction = MPI_Wtime();
+   MPI_Reduce(receiver.pressure.data(), sum.data(), 4 * n, MPI_DOUBLE, MPI_SUM,
+              owner, MPI_COMM_WORLD);
++  reduction_time += MPI_Wtime() - before_reduction;
+   Handle space(H5Screate_simple(1, &n, nullptr), H5Sclose);
+   auto transfer = Transfer();
+   if (rank != owner)
+--- a/Acoustics/Series.cpp
++++ b/Acoustics/Series.cpp
+@@ -1,3 +1,5 @@
++#include <fstream>
++#include <sys/resource.h>
+ #include <limits>
+ #include "Resources.H"
+ #include "../Source/CaseIO/FwhIntegrity.H"
+@@ -1149,6 +1151,8 @@
+   Index width = (job.verify || spectral) ? 0 : stencil.before + stencil.after;
+   double dt = series.dt * series.interval;
+   Metrics metrics;
++  extern double reduction_time;
++  reduction_time = 0;
+   auto const start_time = MPI_Wtime();
+   History history;
+   Mesh mesh;
+@@ -1405,6 +1409,19 @@
+     metrics.publish_seconds += MPI_Wtime() - write_start;
+     metrics.writes += 8 * observers.size();
+   }
++  std::ofstream("acoustic." + std::to_string(rank), std::ios::app)
++      << "plan=" << int(plan != nullptr) << " rows=" << mesh.ids.size()
++      << " geometry_s=" << metrics.geometry_seconds
++      << " rebind_s=" << metrics.rebind_seconds
++      << " history_bytes=" << metrics.history.bytes
++      << " identity_bytes=" << metrics.identity.bytes
++      << " topology_bytes=" << metrics.topology.bytes
++      << " sample_bytes=" << metrics.sample_bytes
++      << " sample_read_s=" << metrics.sample_seconds
++      << " integral_s=" << metrics.integral_seconds
++      << " reduce_s=" << reduction_time
++      << " output_rest_s=" << metrics.publish_seconds - reduction_time
++      << " process_s=" << MPI_Wtime() - start_time << "\n";
+   Index totals[] = {metrics.topology.bytes,
+                     metrics.identity.bytes,
+                     metrics.history.bytes,

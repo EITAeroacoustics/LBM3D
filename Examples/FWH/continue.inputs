@@ -1,0 +1,7 @@
+package.directory = package-fwh
+fluid.kinematic_viscosity = 0.06
+restart.path = state_26
+run.max_steps = 27
+
+fwh.output_directory = sound-02
+fwh.restart_mode = continue
