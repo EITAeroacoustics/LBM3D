@@ -1,0 +1,66 @@
+// Only the archive adapter needs MPI and HDF5. The frame producer below can
+// also be compiled separately with just the public C++ data contract.
+#include <SurfaceSeries.H>
+#include <cassert>
+
+using namespace lbm3d::surface;
+
+QuadSurface Tile(std::string name) {
+  return {std::move(name),
+          1,
+          4,
+          {0, 0, 0},
+          {1, 1, 0},
+          {1, 1, 1},
+          [](std::int64_t i) {
+            return Point{double(i == 1 || i == 2), double(i >= 2), 0};
+          },
+          [](std::int64_t i) {
+            return Panel{i, {.5, .5, 0}, {0, 0, 1}, 1, {}, {0, 1, 2, 3}};
+          }};
+}
+void Produce(bool owner, bool missing) {
+  std::string record;
+  auto receiver =
+      MakeSeries("pair", {}, .25, {Tile("a"), Tile("b")}, 0, false, "",
+                 [&](std::string text) { record = std::move(text); });
+  receiver->Prepare(false);
+  Values value{1, 2, 3, 4, 0};
+  std::vector<RowView> views;
+  for (auto name : {"a", "b"})
+    views.push_back({name, 0, owner ? 1u : 0u, owner ? &value : nullptr});
+  receiver->Frame(1, .25, views);
+  value[1] = 7;
+  receiver->Flush(1, false);
+  assert(!record.empty());
+  if (owner && missing)
+    views.pop_back();
+  receiver->Frame(2, .5, views);
+  receiver->Flush(2, true);
+}
+#ifndef FRAME_ONLY
+#include <AMReX.H>
+#include <ParallelSeries.H>
+#include <type_traits>
+int main(int argc, char** argv) {
+  amrex::Initialize(argc, argv, false);
+  using namespace lbm3d::series;
+  static_assert(!std::is_copy_constructible_v<File> &&
+                !std::is_move_constructible_v<File>);
+  assert(mpi::NProcs() == 2);
+  File f;
+  f.Create("axis.h5");
+  f.WriteAxis("/step", 0, std::int64_t(4));
+  f.End();
+  f.End();
+  f.Append("axis.h5");
+  f.WriteAxis("/step", 1, std::int64_t(8));
+  f.End();
+  f.Read("axis.h5");
+  auto step = f.ReadAxis("/step", 1, std::int64_t(0));
+  assert(step == 8);
+  f.End();
+  Produce(mpi::MyProc() == 1, argc > 1);
+  amrex::Finalize();
+}
+#endif

@@ -1,4 +1,5 @@
 #include "RunPlan.H"
+#include "SurfacePlan.H"
 #include "GridMappingPlan.H"
 #include "Checkpoint.H"
 #include "PackageInitialState.H"
@@ -377,11 +378,28 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
   // Prepare the same geometry and probe ownership before allocating AA fields.
   // The mask outlives both the observer and the optional Surfel adapter.
   PreparedDiagnostics prepared;
-  auto surface =
-      PrepareSurface(directory, package, plan.layouts, plan.geometries,
-                     config.diagnostics.needs_mask ? &prepared.mask : nullptr,
-                     plan.surface_options, config.resources);
+  bool const sample = amrex::ParmParse("surface_sampling").contains("output");
+  if (sample) {
+    if (config.diagnostics.timing)
+      throw std::runtime_error("surface_sampling incompatible with timing");
+    plan.surface_options.check_points = true;
+  }
+  auto surface = PrepareSurface(
+      directory, package, plan.layouts, plan.geometries,
+      (config.diagnostics.needs_mask || sample) ? &prepared.mask : nullptr,
+      plan.surface_options, config.resources);
   prepared.Prepare(config.diagnostics, plan.grid);
+  bool const verify_only =
+      config.check_only ||
+      (sample && plan.checkpoint.Restarting() &&
+       config.physics.parameters
+               .PlanStop(LevelCount(package),
+                         plan.geometries.front().CellSize(0),
+                         plan.checkpoint.StartStep())
+               .end == plan.checkpoint.StartStep());
+  AttachSurfaces(prepared, package, plan.geometries, plan.layouts,
+                 plan.checkpoint, sample, verify_only);
+  plan.checkpoint.ValidateExtensions();
 #if LBM_ENABLE_TEST_HOOKS
   test::RegisterObservers(prepared.observers, package,
                           config.diagnostics.timing);

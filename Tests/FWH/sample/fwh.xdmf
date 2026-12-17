@@ -1,0 +1,569 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Xdmf Version="3.0">
+  <Domain>
+    <Information Name="Format" Value="EXAFLOW_FWH_V1" />
+    <Information Name="Metadata" Value="fwh.h5:/Metadata" />
+    <Information Name="TimeIndex" Value="fwh.h5:/Time" />
+    <Information Name="GeometryFrame" Value="inertial_zero_phase" />
+    <Information Name="VelocityFrame" Value="inertial_absolute" />
+    <Information Name="CommittedCount" Value="4" />
+    <Grid Name="FWH" GridType="Collection" CollectionType="Temporal">
+      <Grid Name="frame_0" GridType="Collection" CollectionType="Spatial">
+        <Time Value="0.5" />
+        <Grid Name="envelope" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/envelope" />
+          <Information Name="SurfaceType" Value="permeable" />
+          <Information Name="BodyId" Value="" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000000/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000000/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000000/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="front_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/front_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_front" />
+          <Information Name="RegionId" Value="front" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/front/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="4">
+            <DataItem Dimensions="20" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000000/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000000/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000000/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="rear_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/rear_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_rear" />
+          <Information Name="RegionId" Value="rear" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/rear/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="8">
+            <DataItem Dimensions="40" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000000/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000000/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000000/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="wall" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/wall" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="block" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000000/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000000/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000000/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+      </Grid>
+      <Grid Name="frame_1" GridType="Collection" CollectionType="Spatial">
+        <Time Value="1.0" />
+        <Grid Name="envelope" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/envelope" />
+          <Information Name="SurfaceType" Value="permeable" />
+          <Information Name="BodyId" Value="" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000001/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000001/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000001/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="front_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/front_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_front" />
+          <Information Name="RegionId" Value="front" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/front/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="4">
+            <DataItem Dimensions="20" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000001/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000001/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000001/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="rear_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/rear_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_rear" />
+          <Information Name="RegionId" Value="rear" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/rear/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="8">
+            <DataItem Dimensions="40" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000001/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000001/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000001/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="wall" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/wall" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="block" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000001/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000001/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000001/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+      </Grid>
+      <Grid Name="frame_2" GridType="Collection" CollectionType="Spatial">
+        <Time Value="1.5" />
+        <Grid Name="envelope" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/envelope" />
+          <Information Name="SurfaceType" Value="permeable" />
+          <Information Name="BodyId" Value="" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000002/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000002/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000002/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="front_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/front_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_front" />
+          <Information Name="RegionId" Value="front" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/front/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="4">
+            <DataItem Dimensions="20" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000002/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000002/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000002/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="rear_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/rear_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_rear" />
+          <Information Name="RegionId" Value="rear" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/rear/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="8">
+            <DataItem Dimensions="40" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000002/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000002/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000002/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="wall" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/wall" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="block" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000002/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000002/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000002/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+      </Grid>
+      <Grid Name="frame_3" GridType="Collection" CollectionType="Spatial">
+        <Time Value="2.0" />
+        <Grid Name="envelope" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/envelope" />
+          <Information Name="SurfaceType" Value="permeable" />
+          <Information Name="BodyId" Value="" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000003/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000003/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/envelope/Fields/00000003/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="front_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/front_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_front" />
+          <Information Name="RegionId" Value="front" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/front/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="4">
+            <DataItem Dimensions="20" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000003/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="4 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000003/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="4" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/front_blades/Fields/00000003/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="rear_blades" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/rear_blades" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="prop_rear" />
+          <Information Name="RegionId" Value="rear" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/rear/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="8">
+            <DataItem Dimensions="40" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000003/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000003/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="8" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/rear_blades/Fields/00000003/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+        <Grid Name="wall" GridType="Uniform">
+          <Information Name="Surface" Value="fwh.h5:/Surfaces/wall" />
+          <Information Name="SurfaceType" Value="solid" />
+          <Information Name="BodyId" Value="block" />
+          <Information Name="RegionId" Value="fixed" />
+          <Information Name="Motion" Value="fwh.h5:/Regions/fixed/Motion" />
+          <Topology TopologyType="Mixed" NumberOfElements="6">
+            <DataItem Dimensions="36" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/connectivity</DataItem>
+          </Topology>
+          <Geometry GeometryType="XYZ">
+            <DataItem Dimensions="8 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/coordinates</DataItem>
+          </Geometry>
+          <Attribute Name="surfel_id" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Int" Precision="8">fwh.h5:/Surfaces/wall/Geometry/surfel_id</DataItem>
+          </Attribute>
+          <Attribute Name="centroid" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/centroid</DataItem>
+          </Attribute>
+          <Attribute Name="normal" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/normal</DataItem>
+          </Attribute>
+          <Attribute Name="area" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Geometry/area</DataItem>
+          </Attribute>
+          <Attribute Name="density" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000003/density</DataItem>
+          </Attribute>
+          <Attribute Name="velocity" AttributeType="Vector" Center="Cell">
+            <DataItem Dimensions="6 3" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000003/velocity</DataItem>
+          </Attribute>
+          <Attribute Name="pressure_fluctuation" AttributeType="Scalar" Center="Cell">
+            <DataItem Dimensions="6" Format="HDF" NumberType="Float" Precision="8">fwh.h5:/Surfaces/wall/Fields/00000003/pressure_fluctuation</DataItem>
+          </Attribute>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Domain>
+</Xdmf>

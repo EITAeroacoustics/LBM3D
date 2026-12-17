@@ -1,0 +1,277 @@
+#ifndef LBM3D_PARALLEL_SERIES_H_
+#define LBM3D_PARALLEL_SERIES_H_
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
+#include <StagedTextFile.H>
+#include <cstdio>
+#include <functional>
+#include <cstdlib>
+#include <limits>
+#include <stdexcept>
+#include <hdf5.h>
+#include <filesystem>
+#include <vector>
+#include <string>
+#include <type_traits>
+#include <cstdint>
+#include <algorithm>
+
+namespace lbm3d::series {
+namespace mpi = amrex::ParallelDescriptor;
+// Only the active archive phase pays for timing. Its failure action may
+// unlink private files, but must never enter MPI or close parallel handles.
+struct Phase {
+  static inline thread_local Phase* active = nullptr;
+  Phase* previous = active;
+  std::function<void()> cleanup;
+  double agreements = 0;
+  explicit Phase(std::function<void()> action) : cleanup(std::move(action)) {
+    active = this;
+  }
+  Phase(Phase const&) = delete;
+  Phase& operator=(Phase const&) = delete;
+  ~Phase() { active = previous; }
+};
+// A rank that cannot reach the next known rendezvous must not unwind past
+// a collective HDF5 operation. Never try to close an MPI file in a destructor.
+[[noreturn]] inline void Fail(std::string const& context, int rank) {
+  std::fprintf(stderr, "Parallel archive rank=%d: %s\n", rank, context.c_str());
+  std::fflush(stderr);
+  if (Phase::active)
+    Phase::active->cleanup();
+  MPI_Abort(mpi::Communicator(), 1);
+  std::abort();
+}
+inline void Check(bool ok, std::string const& context) {
+  if (!ok)
+    Fail(context, mpi::MyProc());
+}
+// Only call at unconditional phase boundaries. Propagate the first failing
+// rank and its own diagnostic before any rank starts the next phase.
+inline void Agree(bool ok, std::string const& context) {
+  constexpr int none = std::numeric_limits<int>::max();
+  int rank = ok ? none : mpi::MyProc();
+  auto phase = Phase::active;
+  double begin = phase ? MPI_Wtime() : 0;
+  mpi::ReduceIntMin(rank);
+  if (phase)
+    phase->agreements += MPI_Wtime() - begin;
+  if (rank == none)
+    return;
+  int size = static_cast<int>(context.size());
+  mpi::Bcast(&size, 1, rank);
+  std::string message =
+      mpi::MyProc() == rank ? context : std::string(size, ' ');
+  mpi::Bcast(message.data(), size, rank);
+  Fail(message, rank);
+}
+inline void Group(hid_t f, std::string const& key) {
+  auto g = H5Gcreate2(f, key.c_str(), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+  Check(g >= 0 && H5Gclose(g) >= 0, key);
+}
+template <class T> inline hid_t Type() {
+  if constexpr (std::is_same_v<T, double>)
+    return H5T_NATIVE_DOUBLE;
+  else if constexpr (std::is_same_v<T, std::uint64_t>)
+    return H5T_NATIVE_UINT64;
+  else {
+    static_assert(std::is_same_v<T, std::int64_t>);
+    return H5T_NATIVE_INT64;
+  }
+}
+template <class T>
+void Attribute(hid_t obj, std::string const& name, T value,
+               bool update = false) {
+  auto space = H5Screate(H5S_SCALAR);
+  auto t = Type<T>();
+  auto a = update ? H5Aopen(obj, name.c_str(), H5P_DEFAULT)
+                  : H5Acreate2(obj, name.c_str(), t, space, H5P_DEFAULT,
+                               H5P_DEFAULT);
+  Check(a >= 0 && H5Awrite(a, t, &value) >= 0 && H5Aclose(a) >= 0 &&
+            H5Sclose(space) >= 0,
+        name);
+}
+// Variable-length strings are created in the serial metadata phase.
+inline void Text(hid_t obj, std::string const& name, std::string const& value) {
+  auto space = H5Screate(H5S_SCALAR), t = H5Tcopy(H5T_C_S1);
+  Check(H5Tset_size(t, H5T_VARIABLE) >= 0 && H5Tset_cset(t, H5T_CSET_UTF8) >= 0,
+        name);
+  auto a = H5Acreate2(obj, name.c_str(), t, space, H5P_DEFAULT, H5P_DEFAULT);
+  auto p = value.c_str();
+  Check(a >= 0 && H5Awrite(a, t, &p) >= 0 && H5Aclose(a) >= 0 &&
+            H5Sclose(space) >= 0 && H5Tclose(t) >= 0,
+        name);
+}
+inline void CheckLinks(hid_t file, std::string const& key) {
+  std::size_t end = 0;
+  do {
+    end = key.find('/', end + 1);
+    H5L_info_t link{};
+    auto name = key.substr(0, end);
+    Check(H5Lget_info(file, name.c_str(), &link, H5P_DEFAULT) >= 0 &&
+              link.type == H5L_TYPE_HARD,
+          "missing or indirect link " + name);
+  } while (end != std::string::npos);
+}
+class File {
+  hid_t file = -1, transfer = -1;
+  std::string path;
+  bool writable = false;
+  enum class Operation { Read, Create, StartAxis, AppendAxis, ReadAxis };
+  void Open(std::string const& name, unsigned mode) {
+    Check(!Active(), "file already open " + path);
+    path = name;
+    writable = mode != H5F_ACC_RDONLY;
+    auto access = H5Pcreate(H5P_FILE_ACCESS);
+    // H5Pset_fapl_mpio may duplicate the communicator. Do not let only a
+    // subset of the ranks enter it after a local allocation failure.
+    Agree(access >= 0, "file access allocation " + path);
+    Agree(H5Pset_fapl_mpio(access, mpi::Communicator(), MPI_INFO_NULL) >= 0,
+          "file access " + path);
+    file = mode == H5F_ACC_EXCL
+               ? H5Fcreate(path.c_str(), mode, H5P_DEFAULT, access)
+               : H5Fopen(path.c_str(), mode, access);
+    auto close = H5Pclose(access);
+    transfer = H5Pcreate(H5P_DATASET_XFER);
+    Agree(file >= 0 && close >= 0 && transfer >= 0 &&
+              H5Pset_dxpl_mpio(transfer, H5FD_MPIO_COLLECTIVE) >= 0,
+          "open " + path);
+  }
+
+public:
+  File() = default;
+  File(File const&) = delete;
+  File& operator=(File const&) = delete;
+  void Create(std::string const& name) { Open(name, H5F_ACC_EXCL); }
+  void Append(std::string const& name) { Open(name, H5F_ACC_RDWR); }
+  void Read(std::string const& name) { Open(name, H5F_ACC_RDONLY); }
+  bool Active() const { return file >= 0; }
+  hid_t Id() const { return file; }
+  hid_t Transfer() const { return transfer; }
+  void End() {
+    if (!Active())
+      return;
+    if (writable)
+      Flush();
+    auto props = H5Pclose(transfer);
+    auto status = H5Fclose(file);
+    file = transfer = -1;
+    Agree(props >= 0 && status >= 0, "close " + path);
+  }
+  void Flush() const {
+    Check(Active() && writable, "not writable " + path);
+    Agree(H5Fflush(file, H5F_SCOPE_GLOBAL) >= 0, "flush " + path);
+  }
+  template <class T>
+  void Rows(std::string const& key, hsize_t total, hsize_t first, hsize_t count,
+            hsize_t width, T* data, bool read) const {
+    TransferRows(key, total, first, count, width, data,
+                 read ? Operation::Read : Operation::Create);
+  }
+  // The logical interval is identical on every rank. Only the I/O rank
+  // selects elements, including during append validation.
+  template <class T>
+  void ReadAxisBlock(std::string const& key, hsize_t i, hsize_t n,
+                     T* data) const {
+    Check(n && n <= std::numeric_limits<int>::max() / sizeof(T) && data &&
+              i + n > i,
+          key);
+    TransferRows(key, i + n, i, mpi::IOProcessor() ? n : 0, 1, data,
+                 Operation::ReadAxis);
+    BL_MPI_REQUIRE(MPI_Bcast(data, int(n * sizeof(T)), MPI_BYTE,
+                             mpi::IOProcessorNumber(), mpi::Communicator()));
+  }
+  template <class T>
+  void WriteAxisBlock(std::string const& key, hsize_t i, hsize_t n,
+                      T* data) const {
+    Check(n && data && i + n > i, key);
+    TransferRows(key, i + n, i, mpi::IOProcessor() ? n : 0, 1, data,
+                 i ? Operation::AppendAxis : Operation::StartAxis);
+  }
+  template <class T>
+  T ReadAxis(std::string const& key, hsize_t i, T value) const {
+    ReadAxisBlock(key, i, 1, &value);
+    return value;
+  }
+  template <class T>
+  void WriteAxis(std::string const& key, hsize_t i, T value) const {
+    WriteAxisBlock(key, i, 1, &value);
+  }
+
+private:
+  // One contiguous interval per rank. All ranks enter, including empty owners.
+  template <class T>
+  void TransferRows(std::string const& key, hsize_t total, hsize_t first,
+                    hsize_t count, hsize_t width, T* data,
+                    Operation operation) const {
+    bool read =
+        operation == Operation::Read || operation == Operation::ReadAxis;
+    bool axis = operation != Operation::Read && operation != Operation::Create;
+    Check(Active() && (read || writable) && width && total && first <= total &&
+              count <= total - first && (!count || data),
+          "invalid rows " + key);
+    hsize_t dims[] = {total, width};
+    int rank = width == 1 ? 1 : 2;
+    hid_t d = -1;
+    if (read || operation == Operation::AppendAxis) {
+      if (read)
+        CheckLinks(file, key);
+      d = H5Dopen2(file, key.c_str(), H5P_DEFAULT);
+      Check(d >= 0, key);
+      if (read) {
+        auto props = H5Dget_create_plist(d);
+        Check(props >= 0 && H5Pget_external_count(props) == 0 &&
+                  H5Pget_layout(props) != H5D_VIRTUAL && H5Pclose(props) >= 0,
+              key + " unexpected external dataset");
+      }
+      if (!read) {
+        auto previous = H5Dget_space(d);
+        hsize_t length = 0;
+        Check(previous >= 0 && H5Sget_simple_extent_ndims(previous) == 1 &&
+                  H5Sget_simple_extent_dims(previous, &length, nullptr) == 1 &&
+                  H5Sclose(previous) >= 0 && length == first,
+              "non-contiguous append " + key);
+        Check(H5Dset_extent(d, dims) >= 0, key);
+      }
+    } else {
+      hsize_t unlimited = H5S_UNLIMITED, chunk = 256;
+      auto s = H5Screate_simple(rank, dims, axis ? &unlimited : nullptr);
+      auto p = H5Pcreate(H5P_DATASET_CREATE);
+      if (axis)
+        Check(H5Pset_chunk(p, 1, &chunk) >= 0 &&
+                  H5Pset_alloc_time(p, H5D_ALLOC_TIME_EARLY) >= 0,
+              key);
+      d = H5Dcreate2(file, key.c_str(), Type<T>(), s, H5P_DEFAULT, p,
+                     H5P_DEFAULT);
+      Check(d >= 0 && H5Pclose(p) >= 0 && H5Sclose(s) >= 0, key);
+    }
+    auto s = H5Dget_space(d), t = H5Dget_type(d);
+    hsize_t actual[2] = {0, 1};
+    Check(H5Sget_simple_extent_ndims(s) == rank &&
+              H5Sget_simple_extent_dims(s, actual, nullptr) == rank &&
+              (axis ? actual[0] >= total : actual[0] == total) &&
+              actual[1] == width && H5Tequal(t, Type<T>()) > 0 &&
+              H5Tclose(t) >= 0,
+          key);
+    hsize_t size = std::max<hsize_t>(1, count * width), offset[] = {first, 0},
+            length[] = {count, width};
+    auto m = H5Screate_simple(1, &size, nullptr);
+    bool selected =
+        m >= 0 && (count ? H5Sselect_hyperslab(s, H5S_SELECT_SET, offset,
+                                               nullptr, length, nullptr) >= 0
+                         : (H5Sselect_none(s) >= 0 && H5Sselect_none(m) >= 0));
+    Agree(selected, "selection " + key);
+    T dummy{};
+    if (!count)
+      data = &dummy;
+    auto status = read ? H5Dread(d, Type<T>(), m, s, transfer, data)
+                       : H5Dwrite(d, Type<T>(), m, s, transfer, data);
+    auto memory = H5Sclose(m);
+    auto space = H5Sclose(s);
+    auto dataset = H5Dclose(d);
+    Agree(status >= 0 && memory >= 0 && space >= 0 && dataset >= 0,
+          (read ? "read " : "write ") + key);
+  }
+};
+} // namespace lbm3d::series
+#endif

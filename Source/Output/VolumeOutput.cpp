@@ -149,8 +149,8 @@ class VolumeFile : public ScientificFile {
     std::vector<T> buffer(capacity);
     for (std::size_t i = 0; i < samples.size(); ++i)
       generate(samples[i], buffer.data() + i * field.components);
-    Check(H5Dwrite(field.dataset, field.type, memory, space, m_transfer,
-                   buffer.data()) >= 0);
+    Check(H5Dwrite(field.dataset, field.type, memory, space,
+                   m_archive.Transfer(), buffer.data()) >= 0);
     Check(H5Sclose(memory) >= 0 && H5Sclose(space) >= 0);
   }
 

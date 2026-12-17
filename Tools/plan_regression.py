@@ -53,6 +53,14 @@ EXTRA = {
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
     "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实集合写入模式",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
+    "fwh-p3": "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_archive.py --preprocess <preprocess> --solver <exaflow> --pvpython <pvpython> && python3 -B Tests/FWH/check_p3_r0.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r1.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r2.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix> --cpu-amrex <cpu-amrex-prefix> && python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
+    "fwh-p2g": "python3 -B Tests/FWH/check_p2g.py --output <new.zip> --pvpython <pvpython> --hdf5 <parallel-hdf5-prefix>",
+    "fwh-p2f": "python3 -B Tests/FWH/check_p2f.py --hdf5 <parallel-hdf5-prefix> --output <new.csv>",
+    "fwh-p2e": "python3 -B Tests/FWH/check_p2e.py --hdf5 <parallel-hdf5-prefix>",
+    "fwh-p2d": "python3 -B Tests/FWH/check_p2d.py",
+    "fwh-p2c": "python3 -B Tests/FWH/check_p2c.py",
+    "fwh-p2b": "python3 -B Tests/FWH/check_p2b.py --pvpython <pvpython>",
+    "fwh-p2a": "python3 -B Tests/FWH/check_p2a.py",
     "bodies": "python3 Tests/Preprocess/named_bodies.py <exaflow_preprocess> <exaflow>",
     "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
     "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
@@ -114,18 +122,19 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 # Match exact module and stem. Unknown source files must remain visible.
 SOURCE = {
     "Application": {
+        "SurfacePlan": "82@probes fwh-p3",
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE,
         "StepObserver": f"10 {PROBE}",
         "DiagnosticOptions": DIAGNOSTIC_FILES
-        + " field-replay 08 verify@tgv user@control",
+        + " field-replay 08 verify@tgv user@control fwh-p3",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         # Diffs against the pre-move baseline include the deleted header.
         "StagedTextFile": STAGED_TEXT,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80",
-        "Checkpoint": RESTART + " user@restart wallrestart T84 verify@sphere",
+        "Checkpoint": RESTART + " user@restart wallrestart T84 verify@sphere fwh-p3",
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart wallrestart",
@@ -134,16 +143,19 @@ SOURCE = {
         "StateMetrics StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel wallrestart installed",
         "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel wallrestart installed",
-        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere",
+        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3",
     },
     "Sampling": {
         "SurfelSampler": "67 73 78 80",
+        "IntegrationBox IntegrationSurfaceObserver SurfaceData": "82@probes fwh-p3",
         "SamplePointPlan": "17@probes 22 82@probes user@probes",
         "OutputMask": f"{FIELDS} 82@probes user@fields",
         "StepObserver": f"10 {PROBE}",
         "SamplePoints": "17@probes 22 82@probes user@probes",
     },
     "Output": {
+        "ParallelSeries": f"{FIELDS} 82@probes user@fields fwh-p3",
+        "SurfaceSeries": "82@probes fwh-p3",
         "ProbeSeries": PROBE,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificOutput": f"{FIELDS} 82@probes user@fields",
@@ -227,6 +239,43 @@ SOURCE = {
 
 # Explicit paths for scripts and shared fixtures.
 SCRIPTS = {
+    "Tests/FWH/check_p3.py": "fwh-p3",
+    "Tests/FWH/check_p3_archive.py": "fwh-p3",
+    "Tests/FWH/check_p3_r0.py": "fwh-p3",
+    "Tests/FWH/check_p3_r1.py": "fwh-p3",
+    "Tests/FWH/check_p3_r2.py": "fwh-p3",
+    "Tests/FWH/P3Archive.cpp": "fwh-p3",
+    "Tests/FWH/P3Fault.cpp": "fwh-p3",
+    "Tests/FWH/P3Traffic.cpp": "fwh-p3",
+    "Tests/FWH/check_p3_history.py": "fwh-p3",
+    "Tests/FWH/check_p3_r3.py": "fwh-p3",
+    "Postprocess/FWH/repair.py": "fwh-p3",
+    "Tests/FWH/read_p3_paraview.py": "fwh-p3",
+    "Tests/FWH/P3Geometry.cpp": "fwh-p3",
+    "Tests/FWH/check_p2g.py": "fwh-p2g",
+    "Tests/FWH/v1/README.md": "fwh-p2g",
+    "Tests/FWH/v1/PROTOCOL.md": "fwh-p2g",
+    "Tests/FWH/v1/expected.json": "fwh-p2g",
+    "Tests/FWH/check_p2f.py": "fwh-p2f",
+    "Tests/FWH/check_p2e.py": "fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/p2e_mpi.cpp": "fwh-p2e fwh-p2f fwh-p2g",
+    "Postprocess/FWH/motion.py": "fwh-p2d fwh-p2e fwh-p2g",
+    "Tests/FWH/check_p2d.py": "fwh-p2d fwh-p2g",
+    "Postprocess/FWH/replay.py": "fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
+    "Tests/FWH/check_p2c.py": "fwh-p2c fwh-p2d fwh-p2g",
+    "Tests/FWH/write_p2b.py": "fwh-p2b fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/check_p2b.py": "fwh-p2b",
+    "Tests/FWH/read_p2b_paraview.py": "fwh-p2b fwh-p2g",
+    "Tests/FWH/sample/fwh.h5": "fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/sample/fwh.xdmf": "fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/p2a_fixture.py": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/p2a_reference.py": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/reference/dual_rotor.json": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/reference/analytic.jsonl": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Tests/FWH/check_p2a.py": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
+    "Source/SurfaceSampling.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
+    "Docs/fwh-task.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
+    "Docs/fwh-acceptance.csv": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
     "Tests/Core/inputs_contract_16": "10 17 75@single correction",
     "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71",
     "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits",
@@ -344,6 +393,9 @@ SCRIPTS = {
     "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08",
 }
 LOCAL = {
+    "Docs/fwh-handoff.csv",
+    "Tests/FWH/P2F_ranks.csv",
+    "Tests/Reviews/test_plan_regression.py",
     "Benchmarks/SlidingInterface/cylinder.py",
     "Benchmarks/SlidingInterface/frame.py",
     "Benchmarks/SlidingInterface/periodic.py",
@@ -406,14 +458,14 @@ def example_jobs(template: str, name: str) -> str | None:
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
     file = PurePosixPath(path)
+    if path in SCRIPTS:
+        return SCRIPTS[path]
     if (
         path in LOCAL
         or path in wmles_regression.REPORTS
         or file.suffix in {".md", ".rst"}
     ):
         return ""
-    if path in SCRIPTS:
-        return SCRIPTS[path]
     if path in wmles_regression.SCRIPTS:
         return "wmles"
     if (
@@ -476,6 +528,14 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "build",
             "probe-fault",
             "bodies",
+            "fwh-p2a",
+            "fwh-p2b",
+            "fwh-p2c",
+            "fwh-p2d",
+            "fwh-p2e",
+            "fwh-p2f",
+            "fwh-p2g",
+            "fwh-p3",
         ]:
             add(job, "完整清单")
     changes = sorted(set(paths))
@@ -515,7 +575,18 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
     excluded = []
     if core_only:
         # Keep module-specific tests visible without scheduling them on the core branch.
-        for job in FAMILIES["湍流与壁面模型"].split() + ["70guard", "wmles"]:
+        for job in FAMILIES["湍流与壁面模型"].split() + [
+            "70guard",
+            "wmles",
+            "fwh-p2a",
+            "fwh-p2b",
+            "fwh-p2c",
+            "fwh-p2d",
+            "fwh-p2e",
+            "fwh-p2f",
+            "fwh-p2g",
+            "fwh-p3",
+        ]:
             if job in reasons:
                 excluded.append(job)
                 del reasons[job]

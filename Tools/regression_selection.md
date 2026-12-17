@@ -194,3 +194,16 @@ D 表示球直径除以最细层格宽。日常优先小球或 D48。需要规�
 - [T76](../Tests/Core/T76_d96_mapping.py) 默认在四卡上核查分区、通信和计时。与 T72 同轮时可读取已核验的 `np4/package`，单独选中时只准备一份同布局的 D96 包。通用 `--profile-only` 诊断其他布局时仍遵守球体上限。
 
 不生成或计算 D144、D192，不按旧调度脚本回放。历史报告与合成标量的格式检查可保留。D96 与旧规模的负载、表面离散和缓冲布局不同，不能直接比较耗时。该限制仅用于测试，不改变生产求解器。TGV 规模和 T16 方管 128／256／512 三档保持原规则，128 档效率仅供参考。
+
+## FW-H 人工参考
+
+任务书、采样协议、验收台账、P2-A 参考脚本或参考数据变更时选 A 至 G。样例文件对变更时选 B 至 G。P2-B 写入脚本选 B、D、E、F、G，ParaView 读取脚本选 B、G，B 的驱动只选 B。独立回放模块选 C 至 G，换序测试脚本选 C、D、G。运动模块选 D、E、G，运动测试脚本选 D、G。P2-E 的 MPI 源码或驱动脚本选 E、F、G。资源脚本只选 F，逐进程 CSV 作为本地证据复核。移交脚本、V1 协议、使用说明及预期摘要只选 G。完整选测包括七项，纯核心模式均排除。外部依赖不全的项目标待验。未登记的脚本继续提示人工评估。
+
+- `fwh-p2a` 运行 `python3 -B Tests/FWH/check_p2a.py`。
+- `fwh-p2b` 运行 `python3 -B Tests/FWH/check_p2b.py --pvpython /path/to/pvpython`。需实际 [ParaView 环境](../Tests/FWH/README.md)，缺失时标待验证。
+- `fwh-p2c` 运行 `python3 -B Tests/FWH/check_p2c.py`，依赖 NumPy 和 h5py，无需 ParaView。
+- `fwh-p2d` 运行 `python3 -B Tests/FWH/check_p2d.py`，依赖 NumPy 和 h5py，无需 ParaView。
+- `fwh-p2e` 运行 `python3 -B Tests/FWH/check_p2e.py --hdf5 /path/to/parallel-hdf5`，需要 CPU MPI 和 Parallel HDF5，缺失时标待验证。
+- `fwh-p2f` 运行 `python3 -B Tests/FWH/check_p2f.py --hdf5 /path/to/parallel-hdf5 --output /tmp/new.csv`，另需 Linux 进程内存统计与配套 h5stat。
+- `fwh-p2g` 运行 `python3 -B Tests/FWH/check_p2g.py --output /tmp/new.zip --pvpython /path/to/pvpython --hdf5 /path/to/parallel-hdf5`。在解包副本执行独立验收。七项均不启动 GPU 求解器。
+- `fwh-p3` 按[固定盒复现步骤](../Tests/FWH/README.md#p3-固定盒真实流场接入)使用关闭测试钩子的生产构建，执行真实采样、归档授权、断点扩展、离线修复、集体失败协调及跨块恢复六套脚本。R3 用单盒恢复 257 帧并追加一步。修改历史读写、分块或校验策略时另跑 [R3 性能矩阵](../Tests/FWH/P3_R3.md)。R1 采用双盒 16 步。R2 用 CPU 夹具、两卡四步故障副本和旧版科学场对照，回放与修复变更同样选中本项，P3 兼容性放行采用[已批准的互读组合](../Tests/FWH/P3_integration.md)，最多两卡。采样计划、发布、观察者、几何及运行脚本变更时选中，任务书、采样协议和验收台账变更也会选中。采样头文件另选 `82@probes`。两卡验证不抵扣四卡恢复。按专项资源许可，单独追加 `check_p3.py --restart-four`，只在从两卡断点恢复时启动四个 GPU 进程。

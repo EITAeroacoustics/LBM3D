@@ -38,6 +38,7 @@ add_library(lbm3d_input STATIC
     Source/Input/UserInput.cpp
     Source/Input/InputSession.cpp)
 target_include_directories(lbm3d_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source/Input)
+set_property(SOURCE Source/Output/SurfaceSeries.cpp APPEND PROPERTY COMPILE_DEFINITIONS LBM_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(lbm3d_input PRIVATE LBM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lbm3d_input PRIVATE AMReX::amrex_3d)
 if (NOT LBM_PREPROCESS_ONLY)
@@ -199,6 +200,8 @@ add_library(exaflow_objects OBJECT
     Source/Application/GridMappingPlan.cpp
     Source/Application/Checkpoint.cpp
     Source/Application/RunPlan.cpp
+    Source/Application/SurfacePlan.cpp
+    Source/Output/SurfaceSeries.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/DiagnosticOptions.cpp

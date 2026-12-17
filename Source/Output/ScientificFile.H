@@ -1,6 +1,7 @@
 #ifndef LBM3D_SCIENTIFIC_FILE_H_
 #define LBM3D_SCIENTIFIC_FILE_H_
 #include "StagedTextFile.H"
+#include "ParallelSeries.H"
 #include <AMReX_ParallelDescriptor.H>
 #include <hdf5.h>
 #include <filesystem>
@@ -32,7 +33,8 @@ class ScientificFile {
 
 protected:
   std::filesystem::path m_xml, m_data;
-  hid_t m_file, m_transfer, m_frame;
+  series::File m_archive;
+  hid_t m_frame;
   bool m_series, m_append;
   std::string m_prefix, m_static_prefix;
   bool Writes(FieldLifetime lifetime) const {
@@ -52,17 +54,11 @@ public:
                  std::string const& grid, int first_step)
       : m_xml(path + ".xdmf"), m_data(path + ".h5"), m_series(first_step >= 0),
         m_append(m_series && step != first_step) {
-    auto access = H5Pcreate(H5P_FILE_ACCESS);
-    Check(access >= 0 &&
-          H5Pset_fapl_mpio(access, amrex::ParallelDescriptor::Communicator(),
-                           MPI_INFO_NULL) >= 0);
-    m_file = m_append
-                 ? H5Fopen(m_data.c_str(), H5F_ACC_RDWR, access)
-                 : H5Fcreate(m_data.c_str(), H5F_ACC_EXCL, H5P_DEFAULT, access);
-    Check(m_file >= 0 && H5Pclose(access) >= 0);
-    m_transfer = H5Pcreate(H5P_DATASET_XFER);
-    Check(m_transfer >= 0 &&
-          H5Pset_dxpl_mpio(m_transfer, H5FD_MPIO_COLLECTIVE) >= 0);
+    if (m_append)
+      m_archive.Append(m_data.string());
+    else
+      m_archive.Create(m_data.string());
+    auto m_file = m_archive.Id();
     if (!m_append)
       Attribute(m_file, "layout_version", H5T_NATIVE_INT, m_series ? 3 : 2);
     m_frame = m_file;
@@ -106,9 +102,7 @@ public:
 
   void Publish() {
     int failed = m_series && H5Gclose(m_frame) < 0;
-    failed |= H5Pclose(m_transfer) < 0;
-    failed |= H5Fflush(m_file, H5F_SCOPE_GLOBAL) < 0;
-    failed |= H5Fclose(m_file) < 0;
+    m_archive.End();
     amrex::ParallelDescriptor::ReduceIntMax(failed);
     Check(!failed);
     if (amrex::ParallelDescriptor::IOProcessor()) {

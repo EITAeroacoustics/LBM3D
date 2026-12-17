@@ -1,0 +1,63 @@
+#ifndef LBM3D_SURFACE_DATA_H_
+#define LBM3D_SURFACE_DATA_H_
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+namespace lbm3d::surface {
+using Point = std::array<double, 3>;
+using Values = std::array<double, 5>;
+
+struct Panel {
+  std::int64_t row;
+  Point center, normal;
+  double area;
+  std::array<Point, 4> vertices;
+  std::array<std::int64_t, 4> nodes{};
+};
+
+struct SamplingWindow {
+  int interval = 1, begin = 1, end = INT_MAX;
+  bool Due(int step) const {
+    return step >= begin && step <= end && step % interval == 0;
+  }
+  std::int64_t Through(int step) const {
+    return std::max(0, std::min(step, end) / interval - (begin - 1) / interval);
+  }
+  std::int64_t Step(std::int64_t row) const {
+    return (row + 1 + (begin - 1) / interval) * interval;
+  }
+};
+
+// Local geometry generation keeps a full global mesh off each rank.
+struct QuadSurface {
+  std::string name;
+  std::int64_t panels, nodes;
+  Point lower, upper;
+  std::array<int, 3> divisions;
+  std::function<Point(std::int64_t)> node;
+  std::function<Panel(std::int64_t)> panel;
+};
+
+// Borrowed until Frame returns. Empty owners participate with count zero.
+struct RowView {
+  std::string_view name;
+  std::int64_t first;
+  std::size_t count;
+  Values const* data;
+};
+struct Receiver {
+  virtual ~Receiver() = default;
+  // Verify the authorized history before advancing. A dry run never stages
+  // data.
+  virtual void Prepare(bool check_only) = 0;
+  virtual void Frame(int step, double time,
+                     std::vector<RowView> const& surfaces) = 0;
+  virtual void Flush(int step, bool final) = 0;
+};
+} // namespace lbm3d::surface
+#endif

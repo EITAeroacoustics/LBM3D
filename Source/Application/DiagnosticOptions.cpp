@@ -64,6 +64,67 @@ void ReadField(input::OptionReader& options, std::string const& key,
   DeclareField(options.Files(), key, entry.words.front());
 }
 
+void ReadSurfaces(input::OptionReader& options) {
+  std::string const prefix = "surface_sampling.";
+  std::set<std::string> names;
+  bool active = false;
+  for (auto const& [key, entry] : options.Entries()) {
+    if (key.rfind(prefix, 0) != 0)
+      continue;
+    active = true;
+    auto dot = key.find('.', prefix.size());
+    if (dot == std::string::npos)
+      continue;
+    auto name = key.substr(prefix.size(), dot - prefix.size());
+    if (!ValidProbeName(name))
+      entry.Fail("invalid sampling surface name");
+    names.insert(name);
+  }
+  if (!active)
+    return;
+  auto const key = prefix + "output";
+  auto const& output = options.Read(key, key);
+  auto path = output.words.front();
+  auto leaf = std::filesystem::path(path).filename().string();
+  if (leaf.empty() || leaf == "." || leaf == ".." ||
+      leaf.find_first_of("<>&\":\\") != std::string::npos ||
+      std::filesystem::path(leaf).extension() == ".h5" ||
+      std::filesystem::path(leaf).extension() == ".xdmf")
+    output.Fail("use a file prefix without .xdmf or .h5");
+  for (auto suffix : {".h5", ".xdmf", ".xdmf.tmp"})
+    options.Files().Output(key, path + suffix, "surface sampling", true);
+  auto every =
+      options
+          .Read(prefix + "interval_steps", prefix + "interval_steps", 1, {"1"})
+          .Integer(1);
+  auto start =
+      options.Read(prefix + "start_step", prefix + "start_step", 1, {"1"})
+          .Integer(1);
+  if (options.Has(prefix + "end_step")) {
+    auto const& end = options.Read(prefix + "end_step", prefix + "end_step");
+    if (end.Integer(1) / every <= (start - 1) / every)
+      end.Fail("empty sampling window");
+  }
+  if (names.empty())
+    output.Fail("declare at least one named permeable box");
+  for (auto const& id : names) {
+    auto k = prefix + id + ".";
+    auto const& type = options.Read(k + "type");
+    if (type.words.front() != "permeable")
+      type.Fail("expected permeable");
+    auto const& shape = options.Read(k + "shape");
+    if (shape.words.front() != "box")
+      shape.Fail("expected box");
+    auto const& lo = options.Read(k + "lower_corner", k + "lower_corner", 3);
+    auto const& hi = options.Read(k + "upper_corner", k + "upper_corner", 3);
+    for (int a = 0; a < 3; ++a)
+      if (hi.NumberAt<double>(a) <= lo.NumberAt<double>(a))
+        hi.Fail("upper corner must exceed lower corner");
+    options.Read(k + "spacing", k + "spacing").Positive();
+  }
+  options.Set(prefix + "names", input::Values(names.begin(), names.end()));
+}
+
 void ReadProbes(input::OptionReader& options) {
   if (!options.Has("probe.groups"))
     return;
@@ -144,6 +205,7 @@ void ReadDiagnosticOptions(input::OptionReader& options) {
     ReadField(options, key, target);
   }
   ReadProbes(options);
+  ReadSurfaces(options);
 }
 
 } // namespace lbm3d

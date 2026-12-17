@@ -39,7 +39,7 @@ public:
                                     count, nullptr) >= 0);
         else
           Check(H5Sselect_none(space) >= 0 && H5Sselect_none(memory) >= 0);
-        Check(H5Dwrite(dataset, type, memory, space, m_transfer,
+        Check(H5Dwrite(dataset, type, memory, space, m_archive.Transfer(),
                        buffer.data()) >= 0);
         Check(H5Sclose(memory) >= 0);
         written += filled;

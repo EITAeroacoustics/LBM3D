@@ -3,6 +3,7 @@
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
 #include <BlockArchive.H>
+#include <StagedTextFile.H>
 #include <CasePackage.H>
 #include <CaseDefinition.H>
 #include <FilePlan.H>
@@ -259,6 +260,92 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
     check(end);
 }
 } // namespace
+namespace {
+bool ValidKey(std::string const& key) {
+  return !key.empty() &&
+         key.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") ==
+             std::string::npos;
+}
+bool ValidPayload(std::string const& text) {
+  return !text.empty() &&
+         text.find_first_of("\r\n\0", 0, 3) == std::string::npos;
+}
+} // namespace
+// Each record includes both delimiters. The marker covers the exact input
+// bytes.
+void CheckpointPlan::ReadExtensions(std::string const& suffix) {
+  std::istringstream input(suffix);
+  while (input.peek() != EOF) {
+    std::string line;
+    if (input.get() != '\n' || !std::getline(input, line) || input.eof())
+      throw std::runtime_error("Malformed checkpoint extension framing");
+    auto first = line.find(' ');
+    auto last = line.find(' ', first + 1);
+    auto key = line.substr(0, first);
+    if (!ValidKey(key) || last == std::string::npos)
+      throw std::runtime_error("Malformed checkpoint extension");
+    unsigned version = 0;
+    auto parsed =
+        std::from_chars(line.data() + first + 1, line.data() + last, version);
+    auto payload = line.substr(last + 1);
+    if (parsed.ec != std::errc{} || parsed.ptr != line.data() + last ||
+        !version || !ValidPayload(payload))
+      throw std::runtime_error("Invalid checkpoint extension " + key);
+    if (!m_extensions.emplace(key, Extension{version, std::move(payload)})
+             .second)
+      throw std::runtime_error("Duplicate checkpoint extension " + key);
+  }
+}
+std::string CheckpointPlan::ClaimExtension(std::string const& key,
+                                           unsigned version, bool enabled,
+                                           std::string const& option) {
+  if (!ValidKey(key) || !version)
+    throw std::logic_error("Invalid checkpoint extension registration");
+  auto it = m_extensions.find(key);
+  if (!enabled) {
+    if (it != m_extensions.end())
+      throw std::runtime_error("Checkpoint " + key + " requires " + option);
+    return {};
+  }
+  if (it == m_extensions.end()) {
+    if (Restarting())
+      throw std::runtime_error(option + " missing checkpoint authorization " +
+                               key + "; start a new run from the case package");
+    it = m_extensions.emplace(key, Extension{version, {}}).first;
+  }
+  auto& ext = it->second;
+  if (ext.claimed)
+    throw std::logic_error("Repeated checkpoint extension registration " + key);
+  if (ext.version != version)
+    throw std::runtime_error("Unsupported checkpoint extension " + key +
+                             " version " + std::to_string(ext.version) +
+                             "; expected " + std::to_string(version));
+  ext.claimed = true;
+  return ext.payload;
+}
+void CheckpointPlan::ValidateExtensions() const {
+  for (auto const& [key, ext] : m_extensions)
+    if (!ext.claimed)
+      throw std::runtime_error("Unknown required checkpoint extension " + key);
+}
+void CheckpointPlan::UpdateExtension(std::string const& key,
+                                     std::string payload) {
+  auto& ext = m_extensions.at(key);
+  if (!ext.claimed || !ValidPayload(payload))
+    throw std::logic_error("Invalid checkpoint extension update " + key);
+  ext.payload = std::move(payload);
+}
+std::string CheckpointPlan::EncodeExtensions() const {
+  std::string suffix;
+  for (auto const& [key, ext] : m_extensions) {
+    if (!ext.claimed || ext.payload.empty())
+      throw std::logic_error("Missing checkpoint extension " + key);
+    suffix += "\n" + key + " " + std::to_string(ext.version) + " " +
+              ext.payload + "\n";
+  }
+  return suffix;
+}
+
 void CheckpointPlan::CheckWorkingDirectory(std::string const& restart,
                                            fs::path const& cwd) {
   // Before package loading, the finest possible 2:1 clock is bounded by
@@ -355,14 +442,16 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
         ". For unmarked refined checkpoints use the original solver, or start "
         "from the case package.");
 
+  auto expected = Header(m_metadata, m_step, levels, m_reader, m_identities);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       input && m_step >= 0 &&
           m_step <= (std::numeric_limits<int>::max() >> (levels - 1)) &&
           marker == Marker(header) &&
-          header == Header(m_metadata, m_step, levels, m_reader, m_identities),
+          header.compare(0, expected.size(), expected) == 0,
       "Incompatible or incomplete checkpoint: verify precision, nu, "
       "turbulence, grid, "
       "boundary, package and level clocks.");
+  ReadExtensions(header.substr(expected.size()));
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!parameters.max_step ||
                                        m_step <= *parameters.max_step,
                                    "max_step precedes restart step.");
@@ -479,15 +568,16 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   bytes += extra_bytes;
   if (mpi::IOProcessor()) {
     auto header = Header(m_plan.m_metadata, step, levels.size(),
-                         m_plan.m_writer, identities);
+                         m_plan.m_writer, identities) +
+                  m_plan.EncodeExtensions();
     auto publish = [&](std::string const& name, std::string const& value) {
-      std::ofstream out(path + "/" + name + ".tmp");
-      out << value;
-      out.close();
-      std::error_code error;
-      if (out)
-        fs::rename(path + "/" + name + ".tmp", path + "/" + name, error);
-      return out.good() && !error;
+      // A late competing file must never be replaced, especially Complete.
+      auto target = path + "/" + name;
+      StagedTextFile staged;
+      if (!staged.Create(target + ".tmp"))
+        return false;
+      staged.Stream() << value;
+      return staged.Finish(target);
     };
     failed = (!probes.empty() && !publish("ProbeSegments", probes)) ||
              !publish("Header", header) || !publish("Complete", Marker(header));

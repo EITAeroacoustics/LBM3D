@@ -1,0 +1,674 @@
+"""Standalone CPU replay of EXAFLOW_FWH_V1. Input is the XDMF entry only."""
+
+import argparse
+from dataclasses import dataclass
+import hashlib
+import struct
+import sys
+import json
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+import h5py
+import numpy as np
+
+FORMAT = "EXAFLOW_FWH_V1"
+DYNAMIC = ("density", "velocity", "pressure_fluctuation")
+STATIC = ("surfel_id", "centroid", "normal", "area")
+VECTORS = {"centroid", "normal", "velocity"}
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Arrays are owned by the caller. Treat shared reference data as read-only."""
+
+    row: int
+    step: int
+    time: float
+    segment_start: bool
+    metadata: dict
+    motions: dict
+    surfaces: dict
+    fields: dict
+    integrity: str = "structure-only"
+    field_digest: int = 0
+
+
+def require(condition, detail):
+    if not condition:
+        raise ValueError(detail)
+
+
+def single(node, tag):
+    items = node.findall(tag)
+    require(len(items) == 1, f"{node.tag}: expected one {tag}")
+    return items[0]
+
+
+def information(node):
+    result = {}
+    for item in node.findall("Information"):
+        key = item.attrib["Name"]
+        require(key not in result, f"duplicate Information {key}")
+        result[key] = item.attrib["Value"]
+    return result
+
+
+def xml_stream(entry):
+    """Keep only the current spatial collection and the small domain header."""
+    stack = []
+    started = False
+    domain_seen = False
+    for event, node in ET.iterparse(entry, events=("start", "end")):
+        if event == "start":
+            stack.append(node)
+            if len(stack) == 1:
+                require(
+                    node.tag == "Xdmf" and node.get("Version") == "3.0",
+                    "expected Xdmf 3.0",
+                )
+            elif len(stack) == 2:
+                require(node.tag == "Domain" and not domain_seen, "expected one Domain")
+                domain_seen = True
+            elif len(stack) == 3 and node.tag != "Grid":
+                require(
+                    node.tag == "Information" and not started,
+                    "unexpected Domain element",
+                )
+            elif len(stack) == 3 and node.tag == "Grid":
+                require(
+                    not started
+                    and node.get("GridType") == "Collection"
+                    and node.get("CollectionType") == "Temporal",
+                    "expected one temporal grid",
+                )
+                started = True
+                yield information(stack[1])
+            elif len(stack) == 4 and stack[-2].tag == "Grid":
+                require(
+                    node.tag == "Grid"
+                    and node.get("GridType") == "Collection"
+                    and node.get("CollectionType") == "Spatial",
+                    "expected spatial grid",
+                )
+        else:
+            if len(stack) == 4 and stack[-2].tag == "Grid":
+                yield node
+                stack[-2].remove(node)
+            stack.pop()
+    require(started, "missing temporal grid")
+
+
+def child(parent, name, kind=h5py.Group):
+    # A valid pair never needs external files, virtual datasets or soft links.
+    path = f"{parent.name.rstrip('/')}/{name}"
+    require(
+        name not in ("", ".", "..")
+        and "/" not in name
+        and isinstance(parent.get(name, getlink=True), h5py.HardLink),
+        f"{path}: missing or indirect link",
+    )
+    obj = parent[name]
+    require(isinstance(obj, kind), f"{path}: wrong object type")
+    if kind is h5py.Dataset:
+        require(not obj.is_virtual and not obj.external, f"{path}: external storage")
+    return obj
+
+
+def dataset(group, name, shape, dtype="<f8"):
+    ds = child(group, name, h5py.Dataset)
+    require(
+        ds.dtype == np.dtype(dtype)
+        and len(ds.shape) == len(shape)
+        and all(a is None or a == b for a, b in zip(shape, ds.shape)),
+        f"{ds.name}: expected {dtype} {shape}, got {ds.dtype} {ds.shape}",
+    )
+    return ds
+
+
+def attributes(group, strings=(), integers=(), scalars=(), vectors=()):
+    result = {}
+    for key in (*strings, *integers, *scalars, *vectors):
+        label = f"{group.name}@{key}"
+        require(key in group.attrs, f"missing {label}")
+        value = group.attrs[key]
+        if key in strings:
+            require(isinstance(value, str), f"{label}: expected text")
+            result[key] = value
+        else:
+            array = np.asarray(value)
+            require(
+                array.dtype == np.dtype("<i8" if key in integers else "<f8")
+                and array.shape == ((3,) if key in vectors else ())
+                and np.isfinite(array).all(),
+                f"{label}: bad type, shape or nonfinite",
+            )
+            result[key] = array.tolist()
+    return result
+
+
+def header(file, info):
+    meta = attributes(
+        child(file, "Metadata"),
+        (
+            "format",
+            "solver_version",
+            "units",
+            "geometry_frame",
+            "velocity_frame",
+            "pressure_definition",
+            "stress",
+        ),
+        ("start_step", "end_step", "interval_steps", "complete", "committed_count"),
+        (
+            "reference_density",
+            "reference_pressure",
+            "pressure_density_factor",
+            "sound_speed",
+        ),
+    )
+    for key, value in dict(
+        format=FORMAT,
+        geometry_frame="inertial_zero_phase",
+        velocity_frame="inertial_absolute",
+        pressure_definition="p-p0",
+        stress="pressure_only",
+        units="dimensionless",
+        complete=1,
+    ).items():
+        require(meta[key] == value, f"/Metadata@{key}: expected {value}")
+    for key in (
+        "reference_density",
+        "sound_speed",
+        "pressure_density_factor",
+        "interval_steps",
+        "committed_count",
+    ):
+        require(meta[key] > 0, f"/Metadata@{key}: expected positive value")
+    require(
+        info["Format"] == FORMAT
+        and info["GeometryFrame"] == meta["geometry_frame"]
+        and info["VelocityFrame"] == meta["velocity_frame"]
+        and info["CommittedCount"] == str(meta["committed_count"]),
+        "Domain: conflicting format, frames or committed count",
+    )
+    return meta
+
+
+def read_motions(regions):
+    motions = {}
+    for name in sorted(regions):
+        group = child(regions, name)
+        motion = child(group, "Motion")
+        values = attributes(motion, ("motion_type",))
+        if values["motion_type"] == "uniform_rotation":
+            values.update(
+                attributes(
+                    motion,
+                    scalars=("angular_velocity", "initial_angle", "reference_time"),
+                    vectors=("rotation_origin", "rotation_axis"),
+                )
+            )
+            require(
+                abs(np.linalg.norm(values["rotation_axis"]) - 1) <= 1e-12,
+                f"{motion.name}: non-unit axis",
+            )
+        else:
+            require(values["motion_type"] == "fixed", f"{motion.name}: unknown motion")
+        motions[name] = values
+    return motions
+
+
+def read_array(group, name, shape, dtype="<f8"):
+    ds = dataset(group, name, shape, dtype)
+    data = ds[:]
+    require(np.isfinite(data).all(), f"{ds.name}: nonfinite")
+    return data
+
+
+def geometry(group):
+    require(
+        set(group) == set(STATIC) | {"coordinates", "connectivity"},
+        f"{group.name}: bad geometry arrays",
+    )
+    ids = read_array(group, "surfel_id", (None,), "<u8")
+    n = len(ids)
+    require(
+        n > 0 and np.array_equal(ids, np.arange(n, dtype=np.uint64)),
+        f"{group.name}: invalid surfel_id order",
+    )
+    points = read_array(group, "coordinates", (None, 3))
+    stream = read_array(group, "connectivity", (None,), "<i8")
+    cursor = 0
+    for index in range(n):
+        label = f"{group.name}/connectivity cell {index}"
+        require(cursor + 2 <= len(stream) and stream[cursor] == 3, label)
+        count = int(stream[cursor + 1])
+        cursor += 2
+        loop = stream[cursor : cursor + count]
+        require(
+            count >= 3
+            and len(loop) == count
+            and loop.min() >= 0
+            and loop.max() < len(points)
+            and len(set(loop)) == count,
+            label,
+        )
+        cursor += count
+    require(cursor == len(stream), f"{group.name}: extra connectivity")
+    result = dict(surfel_id=ids, coordinates=points, connectivity=stream)
+    for key in STATIC[1:]:
+        result[key] = read_array(group, key, (n, 3) if key in VECTORS else (n,))
+    require(
+        (result["area"] > 0).all()
+        and np.all(np.abs(np.linalg.norm(result["normal"], axis=1) - 1) <= 1e-12),
+        f"{group.name}: invalid area or unit normal",
+    )
+    return result
+
+
+def read_surfaces(groups, regions, motions):
+    surfaces = {}
+    bodies = set()
+    for name in sorted(groups):
+        group = child(groups, name)
+        attrs = attributes(
+            group,
+            ("surface_id", "surface_type", "region_id", "body_id", "normal_convention"),
+            ("ordering_version",),
+        )
+        region = attrs["region_id"]
+        body = attrs["body_id"]
+        require(
+            attrs["surface_id"] == name
+            and attrs["ordering_version"] == 1
+            and attrs["normal_convention"] == "outward",
+            f"{group.name}: invalid identity, order or normal",
+        )
+        require(
+            attrs["surface_type"] == ("solid" if body else "permeable")
+            and (not body or body not in bodies),
+            f"{group.name}: invalid body binding",
+        )
+        bodies.add(body)
+        require(
+            region in motions
+            and child(group, "Motion").id == regions[region]["Motion"].id,
+            f"{group.name}: inconsistent motion link to {region}",
+        )
+        surfaces[name] = dict(
+            attributes=attrs, geometry=geometry(child(group, "Geometry"))
+        )
+    require(surfaces, "empty Surfaces")
+    return surfaces
+
+
+def validate_grid(grid, filename, surface, fields, row):
+    attrs = surface["attributes"]
+    name = attrs["surface_id"]
+    region = attrs["region_id"]
+    base = f"{filename}:/Surfaces/{name}"
+    require(
+        grid.get("GridType") == "Uniform"
+        and information(grid)
+        == dict(
+            Surface=base,
+            SurfaceType=attrs["surface_type"],
+            BodyId=attrs["body_id"],
+            RegionId=region,
+            Motion=f"{filename}:/Regions/{region}/Motion",
+        ),
+        f"{name}: inconsistent XML binding",
+    )
+    geo = surface["geometry"]
+    topology = single(grid, "Topology")
+    xyz = single(grid, "Geometry")
+    require(
+        topology.get("TopologyType") == "Mixed"
+        and int(topology.get("NumberOfElements")) == len(geo["area"])
+        and xyz.get("GeometryType") == "XYZ",
+        f"{name}: geometry or topology mismatch",
+    )
+    nodes = {"connectivity": topology, "coordinates": xyz}
+    for node in grid.findall("Attribute"):
+        key = node.attrib["Name"]
+        kind = "Vector" if key in VECTORS else "Scalar"
+        require(
+            key not in nodes
+            and node.get("AttributeType") == kind
+            and node.get("Center") == "Cell",
+            f"{name}: invalid Attribute {key}",
+        )
+        nodes[key] = node
+    require(set(nodes) == set(geo) | set(fields), f"{name}: unexpected field list")
+    for key, node in nodes.items():
+        item = single(node, "DataItem")
+        data = fields[key] if key in fields else geo[key]
+        subpath = f"Fields/{row:08d}" if key in fields else "Geometry"
+        path = f"{base}/{subpath}/{key}"
+        number = "Float" if data.dtype.kind == "f" else "Int"
+        require(
+            not len(item)
+            and item.get("Format") == "HDF"
+            and item.get("NumberType") == number
+            and item.get("Precision") == "8"
+            and tuple(map(int, item.attrib["Dimensions"].split())) == data.shape
+            and (item.text or "").strip() == path,
+            f"invalid DataItem for {path}",
+        )
+
+
+def frame_fields(grid, filename, surfaces, groups, row):
+    nodes = {}
+    for node in grid.findall("Grid"):
+        name = node.attrib["Name"]
+        require(name not in nodes, f"duplicate grid {name}")
+        nodes[name] = node
+    require(nodes.keys() == surfaces.keys(), "XML and HDF5 surface sets differ")
+    fields = {}
+    for name, surface in surfaces.items():
+        n = len(surface["geometry"]["area"])
+        group = child(child(groups[name], "Fields"), f"{row:08d}")
+        require(set(group) == set(DYNAMIC), f"{group.name}: bad field list")
+        fields[name] = {
+            key: read_array(group, key, (n, 3) if key in VECTORS else (n,))
+            for key in DYNAMIC
+        }
+        require(
+            (fields[name]["density"] > 0).all(), f"{group.name}: nonpositive density"
+        )
+        validate_grid(nodes[name], filename, surface, fields[name], row)
+    return fields
+
+
+INTEGRITY = "P3_ROWS_1"
+MASK = (1 << 64) - 1
+PRIME = 1099511628211
+
+
+def digest(data, seed=14695981039346656037):
+    for byte in data:
+        seed = ((seed ^ byte) * PRIME) & MASK
+    return seed
+
+
+def rows(key, values):
+    """Match the distributed writer. Return checkpoint and mixed content digests."""
+    seed = digest(key.encode())
+    raw = mixed = 0
+    for first in range(0, len(values), 65536):
+        block = np.ascontiguousarray(values[first : first + 65536])
+        octets = block.view(np.uint8).reshape(len(block), -1)
+        h = np.arange(first, first + len(block), dtype=np.uint64) + np.uint64(seed)
+        for column in octets.T:
+            h ^= column
+            h *= np.uint64(PRIME)
+        raw ^= int(np.bitwise_xor.reduce(h))
+        h = (h ^ (h >> 30)) * np.uint64(0xBF58476D1CE4E5B9)
+        h = (h ^ (h >> 27)) * np.uint64(0x94D049BB133111EB)
+        mixed ^= int(np.bitwise_xor.reduce(h ^ (h >> 31)))
+    return raw, mixed
+
+
+def unsigned(group, key):
+    label = f"{group.name}@{key}"
+    require(key in group.attrs, f"missing {label}")
+    value = np.asarray(group.attrs[key])
+    require(value.dtype == np.dtype("<u8") and value.shape == (), f"invalid {label}")
+    return int(value)
+
+
+def integrity_context(file, info, meta, motions, surfaces):
+    group = file["Metadata"]
+    attrs = group.attrs
+    if "Integrity" not in info and "integrity" not in attrs:
+        require(
+            "SamplingSignature" not in info
+            and not {"sampling_signature", "time_step", "surface_count"}.intersection(
+                attrs
+            )
+            and all(
+                "checksum" not in file["Surfaces"][name]["Geometry"].attrs
+                for name in surfaces
+            ),
+            "missing integrity declaration",
+        )
+        return None
+    require(
+        info.get("Integrity") == attrs.get("integrity") == INTEGRITY,
+        "unknown or inconsistent integrity profile",
+    )
+    signature = unsigned(group, "sampling_signature")
+    require(
+        info.get("SamplingSignature") == str(signature), "sampling signature mismatch"
+    )
+    extra = attributes(group, integers=("surface_count",), scalars=("time_step",))
+    dt = extra["time_step"]
+    require(
+        dt > 0 and extra["surface_count"] == len(surfaces),
+        "invalid time step or surface count",
+    )
+    require(motions == {"fixed": {"motion_type": "fixed"}}, "invalid fixed motion")
+    require(
+        meta["reference_density"] == 1
+        and meta["reference_pressure"] == meta["pressure_density_factor"] == 1 / 3
+        and meta["sound_speed"] == np.sqrt(1 / 3),
+        "invalid reference quantities",
+    )
+    interval = meta["interval_steps"]
+    begin = meta["start_step"]
+    require(
+        begin > 0
+        and meta["end_step"]
+        == ((begin - 1) // interval + meta["committed_count"]) * interval,
+        "invalid sampling window",
+    )
+    context = digest(
+        struct.pack("<dqqq", dt, begin, interval, len(surfaces)), signature
+    )
+    for name, surface in surfaces.items():
+        require(
+            surface["attributes"]["surface_type"] == "permeable",
+            f"{name}: invalid surface type",
+        )
+        geo = file["Surfaces"][name]["Geometry"]
+        value = context
+        for key, array in surface["geometry"].items():
+            if key == "connectivity":
+                require(
+                    len(array) == 6 * len(surface["geometry"]["area"]),
+                    f"{name}: expected box connectivity",
+                )
+                array = array.reshape(-1, 6)
+            value ^= rows(f"{geo.name}/{key}", array)[1]
+        require(value == unsigned(geo, "checksum"), f"{geo.name} checksum mismatch")
+    return context, dt
+
+
+def verify_fields(groups, fields, row, step, time, start, profile):
+    context, dt = profile
+    require(time == step * dt, "time step mismatch")
+    stamp = digest(struct.pack("<qdQ", step, time, start), context)
+    result = 0
+    for name, values in fields.items():
+        group = groups[name]["Fields"][f"{row:08d}"]
+        data = np.column_stack([values[key] for key in DYNAMIC])
+        raw, mixed = rows(group.name, data)
+        require(
+            (mixed ^ stamp) == unsigned(group, "checksum"),
+            f"{group.name} checksum mismatch",
+        )
+        result ^= raw
+    return result
+
+
+def read_frames(entry):
+    """Yield committed frames in time order. Exhaust the iterator to validate the tail."""
+    entry = Path(entry)
+    require(entry.suffix.lower() == ".xdmf", "expected an XDMF entry")
+    with entry.open("rb") as source:
+        stream = xml_stream(source)
+        info = next(stream)
+        filename, sep, path = info["Metadata"].partition(":")
+        require(
+            sep
+            and path == "/Metadata"
+            and Path(filename).name == filename
+            and filename.endswith(".h5")
+            and "\\" not in filename
+            and info["TimeIndex"] == filename + ":/Time",
+            "invalid Metadata or TimeIndex locator",
+        )
+        archive = entry.parent / filename
+        require(not archive.is_symlink(), "expected adjacent HDF5 file")
+        with h5py.File(archive, "r") as file:
+            meta = header(file, info)
+            count = meta["committed_count"]
+            clock = child(file, "Time")
+            steps = dataset(clock, "step", (count,), "<i8")
+            times = dataset(clock, "time", (count,))
+            segments = dataset(clock, "segment_start", (None,), "<i8")
+            require(len(segments) > 0 and segments[0] == 0, "invalid first segment")
+            segment = 0
+            regions = child(file, "Regions")
+            motions = read_motions(regions)
+            groups = child(file, "Surfaces")
+            surfaces = read_surfaces(groups, regions, motions)
+            profile = integrity_context(file, info, meta, motions, surfaces)
+            for name in surfaces:
+                require(
+                    len(child(groups[name], "Fields")) == count,
+                    f"{name}: field count differs from committed_count",
+                )
+            last_time = -np.inf
+            last_step = 0
+            for row in range(count):
+                try:
+                    grid = next(stream, None)
+                    require(grid is not None, "missing XML frame")
+                    step = int(steps[row])
+                    time = float(times[row])
+                    interval = meta["interval_steps"]
+                    require(
+                        last_step < step
+                        and meta["start_step"] <= step <= meta["end_step"]
+                        and step % interval == 0
+                        and (row == 0 or step - last_step == interval),
+                        "invalid step or missing sample",
+                    )
+                    require(
+                        np.isfinite(time)
+                        and time > last_time
+                        and time == float(single(grid, "Time").attrib["Value"]),
+                        "invalid or inconsistent time",
+                    )
+                    start = segment < len(segments) and segments[segment] == row
+                    if start:
+                        segment += 1
+                        require(
+                            segment == len(segments) or row < segments[segment] < count,
+                            "invalid segment_start",
+                        )
+                    fields = frame_fields(grid, filename, surfaces, groups, row)
+                    if not profile:
+                        for name in fields:
+                            group = groups[name]["Fields"][f"{row:08d}"]
+                            require(
+                                "checksum" not in group.attrs,
+                                f"{group.name} missing integrity declaration",
+                            )
+                    raw = (
+                        verify_fields(groups, fields, row, step, time, start, profile)
+                        if profile
+                        else 0
+                    )
+                except (ValueError, KeyError, TypeError, OSError) as exc:
+                    raise ValueError(f"row {row}: {exc}") from exc
+                yield Frame(
+                    row,
+                    step,
+                    time,
+                    bool(start),
+                    meta,
+                    motions,
+                    surfaces,
+                    fields,
+                    INTEGRITY if profile else "structure-only",
+                    raw,
+                )
+                last_step, last_time = step, time
+            require(
+                next(stream, None) is None, "extra XML frame beyond committed_count"
+            )
+
+
+def summarize(entry, *, report=False):
+    """Hash logical content, independent of filenames and declaration order."""
+    digest = hashlib.sha256()
+
+    def update(value):
+        digest.update(
+            json.dumps(
+                value, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode()
+            + b"\n"
+        )
+
+    def arrays(mapping):
+        for name, data in sorted(mapping.items()):
+            update((name, data.shape, data.dtype.str))
+            digest.update(memoryview(data).cast("B"))
+
+    result = {}
+    for frame in read_frames(entry):
+        if frame.row == 0:
+            update(frame.metadata)
+            update(frame.motions)
+            result = dict(
+                metadata=frame.metadata,
+                motions=frame.motions,
+                surfaces={},
+                first_step=frame.step,
+                first_time=frame.time,
+                samples=0,
+            )
+            for name, surface in frame.surfaces.items():
+                update(surface["attributes"])
+                arrays(surface["geometry"])
+                result["surfaces"][name] = dict(
+                    **surface["attributes"], cells=len(surface["geometry"]["area"])
+                )
+        update((frame.row, frame.step, frame.time, frame.segment_start))
+        for name, values in frame.fields.items():
+            update(name)
+            arrays(values)
+            result["samples"] += len(values["density"])
+        result.update(last_step=frame.step, last_time=frame.time)
+    if report:
+        print("Integrity:", frame.integrity, file=sys.stderr)
+    result["sha256"] = digest.hexdigest()
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("entry", type=Path)
+    args = parser.parse_args()
+    try:
+        print(
+            json.dumps(
+                summarize(args.entry, report=True),
+                sort_keys=True,
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        ET.ParseError,
+        RuntimeError,
+    ) as error:
+        parser.exit(1, f"{args.entry}: {error}\n")

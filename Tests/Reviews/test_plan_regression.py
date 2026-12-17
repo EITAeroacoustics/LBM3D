@@ -19,6 +19,161 @@ class SelectionTest(unittest.TestCase):
         sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
         self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
 
+    def test_fwh_box(self):
+        inputs = [
+            "Source/Sampling/IntegrationBox.H",
+            "Source/Sampling/IntegrationSurfaceObserver.H",
+            "Tests/FWH/check_p3.py",
+            "Source/Output/SurfaceSeries.cpp",
+            "Source/Application/SurfacePlan.cpp",
+            "Tests/FWH/check_p3_archive.py",
+            "Tests/FWH/check_p3_r0.py",
+            "Tests/FWH/check_p3_r1.py",
+            "Tests/FWH/check_p3_r2.py",
+            "Tests/FWH/P3Archive.cpp",
+            "Tests/FWH/P3Fault.cpp",
+            "Tests/FWH/P3Traffic.cpp",
+            "Tests/FWH/check_p3_history.py",
+            "Tests/FWH/check_p3_r3.py",
+            "Source/Sampling/SurfaceData.H",
+            "Postprocess/FWH/repair.py",
+            "Tests/FWH/read_p3_paraview.py",
+            "Tests/FWH/P3Geometry.cpp",
+        ]
+        result = regression.plan(inputs)
+        self.assertEqual(result["additional"], {"fwh-p3": sorted(inputs)})
+        self.assertEqual(set(result["jobs"]), {"82"})
+        self.assertFalse(result["unmapped"])
+        self.assertIn("fwh-p3", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p3", regression.plan(inputs, core_only=True)["excluded"])
+
+    def test_fwh_reference_scope(self):
+        inputs = [
+            "Tests/FWH/reference/dual_rotor.json",
+            "Tests/FWH/reference/analytic.jsonl",
+            "Docs/fwh-task.md",
+            "Docs/fwh-acceptance.csv",
+            "Source/SurfaceSampling.md",
+            "Tests/FWH/check_p2a.py",
+            "Tests/FWH/p2a_fixture.py",
+            "Tests/FWH/p2a_reference.py",
+        ]
+        result = regression.plan(inputs + ["Docs/fwh-handoff.csv"] + inputs)
+        self.assertEqual(result["local_only"], ["Docs/fwh-handoff.csv"])
+        self.assertEqual(
+            result["additional"],
+            {
+                "fwh-p2a": sorted(inputs),
+                "fwh-p2b": sorted(inputs),
+                "fwh-p2c": sorted(inputs),
+                "fwh-p2d": sorted(inputs),
+                "fwh-p2e": sorted(inputs),
+                "fwh-p2f": sorted(inputs),
+                "fwh-p2g": sorted(inputs),
+                "fwh-p3": sorted(inputs[2:5]),
+            },
+        )
+        self.assertFalse(result["jobs"] or result["unmapped"])
+        self.assertIn("fwh-p2a", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p2a", regression.plan(inputs, core_only=True)["excluded"])
+        unknown = "Tests/FWH/future.py"
+        self.assertEqual(regression.plan([unknown])["unmapped"], [unknown])
+
+    def test_fwh_pair_scope(self):
+        inputs = [
+            "Tests/FWH/write_p2b.py",
+            "Tests/FWH/check_p2b.py",
+            "Tests/FWH/read_p2b_paraview.py",
+            "Tests/FWH/sample/fwh.h5",
+            "Tests/FWH/sample/fwh.xdmf",
+        ]
+        result = regression.plan(inputs)
+        self.assertEqual(
+            result["additional"],
+            {
+                "fwh-p2b": sorted(inputs),
+                "fwh-p2c": sorted(inputs[-2:]),
+                "fwh-p2d": sorted([inputs[0], *inputs[-2:]]),
+                "fwh-p2e": sorted([inputs[0], *inputs[-2:]]),
+                "fwh-p2f": sorted([inputs[0], *inputs[-2:]]),
+                "fwh-p2g": sorted([inputs[0], *inputs[2:]]),
+            },
+        )
+        self.assertFalse(result["jobs"] or result["unmapped"])
+        self.assertIn("fwh-p2b", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p2b", regression.plan(inputs, core_only=True)["excluded"])
+
+    def test_fwh_replay_scope(self):
+        inputs = ["Postprocess/FWH/replay.py", "Tests/FWH/check_p2c.py"]
+        result = regression.plan(inputs)
+        self.assertEqual(
+            result["additional"],
+            {
+                "fwh-p2c": sorted(inputs),
+                "fwh-p2d": sorted(inputs),
+                "fwh-p2e": [inputs[0]],
+                "fwh-p2f": [inputs[0]],
+                "fwh-p2g": sorted(inputs),
+                "fwh-p3": [inputs[0]],
+            },
+        )
+        self.assertFalse(result["jobs"] or result["unmapped"])
+        self.assertIn("fwh-p2c", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p2c", regression.plan(inputs, core_only=True)["excluded"])
+
+    def test_fwh_motion_scope(self):
+        inputs = ["Postprocess/FWH/motion.py", "Tests/FWH/check_p2d.py"]
+        result = regression.plan(inputs)
+        self.assertEqual(
+            result["additional"],
+            {
+                "fwh-p2d": sorted(inputs),
+                "fwh-p2e": [inputs[0]],
+                "fwh-p2g": sorted(inputs),
+            },
+        )
+        self.assertFalse(result["jobs"] or result["unmapped"])
+        self.assertIn("fwh-p2d", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p2d", regression.plan(inputs, core_only=True)["excluded"])
+
+    def test_fwh_mpi_scope(self):
+        inputs = ["Tests/FWH/p2e_mpi.cpp", "Tests/FWH/check_p2e.py"]
+        result = regression.plan(inputs)
+        self.assertEqual(
+            result["additional"],
+            {
+                "fwh-p2e": sorted(inputs),
+                "fwh-p2f": sorted(inputs),
+                "fwh-p2g": sorted(inputs),
+            },
+        )
+        self.assertFalse(result["jobs"] or result["unmapped"])
+        self.assertIn("fwh-p2e", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p2e", regression.plan(inputs, core_only=True)["excluded"])
+
+    def test_fwh_resource_scope(self):
+        script = "Tests/FWH/check_p2f.py"
+        report = "Tests/FWH/P2F_ranks.csv"
+        result = regression.plan([script, report])
+        self.assertEqual(result["additional"], {"fwh-p2f": [script]})
+        self.assertEqual(result["local_only"], [report])
+        self.assertFalse(result["jobs"] or result["unmapped"])
+        self.assertIn("fwh-p2f", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p2f", regression.plan([script], core_only=True)["excluded"])
+
+    def test_fwh_handoff_scope(self):
+        inputs = [
+            "Tests/FWH/check_p2g.py",
+            "Tests/FWH/v1/PROTOCOL.md",
+            "Tests/FWH/v1/README.md",
+            "Tests/FWH/v1/expected.json",
+        ]
+        result = regression.plan(inputs)
+        self.assertEqual(result["additional"], {"fwh-p2g": sorted(inputs)})
+        self.assertFalse(result["jobs"] or result["unmapped"])
+        self.assertIn("fwh-p2g", regression.plan([], full=True)["additional"])
+        self.assertIn("fwh-p2g", regression.plan(inputs, core_only=True)["excluded"])
+
     def test_kernel_policy_headers(self):
         for name, jobs in (
             ("RelaxationPolicy", {"consumer", "aa", "08", "61-sparse-sponge"}),

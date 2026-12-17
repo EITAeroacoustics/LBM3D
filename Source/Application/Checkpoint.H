@@ -3,6 +3,7 @@
 #include <BlockArchive.H>
 #include <filesystem>
 #include <string>
+#include <map>
 #include <vector>
 namespace lbm3d {
 struct CaseDefinition;
@@ -22,6 +23,13 @@ public:
   CheckpointPlan(std::string const& directory, LoadedCasePackage const& package,
                  SolverInput const& input, CheckpointConfig const& config,
                  DiagnosticsConfig const& diagnostics);
+  int StartStep() const { return m_step; }
+  // Required extensions are claimed once during assembly and updated before
+  // Save.
+  std::string ClaimExtension(std::string const& key, unsigned version,
+                             bool enabled, std::string const& option);
+  void UpdateExtension(std::string const& key, std::string payload);
+  void ValidateExtensions() const;
   bool Restarting() const { return !m_restart.empty(); }
   std::string Summary() const;
   void Configure(CaseDefinition& definition, int level) const;
@@ -30,13 +38,21 @@ public:
 private:
   friend class CheckpointWriter;
   std::string m_prefix, m_restart, m_metadata;
+  struct Extension {
+    unsigned version;
+    std::string payload;
+    bool claimed = false;
+  };
+  std::map<std::string, Extension> m_extensions;
+  void ReadExtensions(std::string const& suffix);
+  std::string EncodeExtensions() const;
   case_io::StateDriver m_reader = case_io::StateDriver::Mpio;
   case_io::StateDriver m_writer = case_io::StateDriver::Mpio;
   std::vector<std::uint64_t> m_identities;
   int m_interval = 0, m_step = 0;
 };
 
-// Only the writer tracks publication. The restart plan is read-only.
+// Only the writer tracks publication.
 class CheckpointWriter {
 public:
   explicit CheckpointWriter(CheckpointPlan const& plan) : m_plan(plan) {}

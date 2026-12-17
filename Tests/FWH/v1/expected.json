@@ -1,0 +1,101 @@
+{
+  "first_step": 2,
+  "first_time": 0.5,
+  "last_step": 8,
+  "last_time": 2.0,
+  "metadata": {
+    "committed_count": 4,
+    "complete": 1,
+    "end_step": 8,
+    "format": "EXAFLOW_FWH_V1",
+    "geometry_frame": "inertial_zero_phase",
+    "interval_steps": 2,
+    "pressure_definition": "p-p0",
+    "pressure_density_factor": 0.3333333333333333,
+    "reference_density": 1.0,
+    "reference_pressure": 0.3333333333333333,
+    "solver_version": "P2-A-synthetic",
+    "sound_speed": 0.5773502691896257,
+    "start_step": 2,
+    "stress": "pressure_only",
+    "units": "dimensionless",
+    "velocity_frame": "inertial_absolute"
+  },
+  "motions": {
+    "fixed": {
+      "motion_type": "fixed"
+    },
+    "front": {
+      "angular_velocity": 1.5707963267948966,
+      "initial_angle": 0.0,
+      "motion_type": "uniform_rotation",
+      "reference_time": 0.0,
+      "rotation_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "rotation_origin": [
+        2.0,
+        3.0,
+        4.0
+      ]
+    },
+    "rear": {
+      "angular_velocity": -3.141592653589793,
+      "initial_angle": 1.5707963267948966,
+      "motion_type": "uniform_rotation",
+      "reference_time": 0.0,
+      "rotation_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "rotation_origin": [
+        6.0,
+        3.0,
+        4.0
+      ]
+    }
+  },
+  "samples": 96,
+  "sha256": "757957d68753d243a7de0df23e12fbaba3ca447f0b9d998a9a1a6c2b7e850078",
+  "surfaces": {
+    "envelope": {
+      "body_id": "",
+      "cells": 6,
+      "normal_convention": "outward",
+      "ordering_version": 1,
+      "region_id": "fixed",
+      "surface_id": "envelope",
+      "surface_type": "permeable"
+    },
+    "front_blades": {
+      "body_id": "prop_front",
+      "cells": 4,
+      "normal_convention": "outward",
+      "ordering_version": 1,
+      "region_id": "front",
+      "surface_id": "front_blades",
+      "surface_type": "solid"
+    },
+    "rear_blades": {
+      "body_id": "prop_rear",
+      "cells": 8,
+      "normal_convention": "outward",
+      "ordering_version": 1,
+      "region_id": "rear",
+      "surface_id": "rear_blades",
+      "surface_type": "solid"
+    },
+    "wall": {
+      "body_id": "block",
+      "cells": 6,
+      "normal_convention": "outward",
+      "ordering_version": 1,
+      "region_id": "fixed",
+      "surface_id": "wall",
+      "surface_type": "solid"
+    }
+  }
+}
