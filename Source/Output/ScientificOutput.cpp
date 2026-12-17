@@ -56,7 +56,6 @@ struct Range {
 using Key = std::array<double, 3>;
 struct Vertex {
   Key key;
-  double rho;
   Count block;
 };
 
@@ -89,7 +88,6 @@ void Exchange(std::map<int, std::vector<T>> const& outgoing,
 
 class SharedPoints {
   struct Entry {
-    double rho;
     Count block, id = -1;
     bool owned = true;
   };
@@ -97,15 +95,13 @@ class SharedPoints {
   std::map<int, std::set<Key>> m_peers;
 
 public:
-  void Add(Key key, double rho, Count block) {
+  void Add(Key key, Count block) {
     for (auto& x : key) {
       AMREX_ALWAYS_ASSERT(std::isfinite(x));
       if (x == 0)
         x = 0.;
     }
-    auto& entry = m_entries.try_emplace(key, Entry{rho, block}).first->second;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(entry.rho == rho,
-                                     "Inconsistent local vertex density.");
+    auto& entry = m_entries.try_emplace(key, Entry{block}).first->second;
     entry.block = std::min(entry.block, block);
   }
   void Share(Key const& key, int peer) {
@@ -121,7 +117,7 @@ public:
       returned[peer].resize(keys.size());
       for (auto const& key : keys) {
         auto const& entry = m_entries.at(key);
-        queries[peer].push_back({key, entry.rho, entry.block});
+        queries[peer].push_back({key, entry.block});
       }
     }
     BL_MPI_REQUIRE(MPI_Alltoall(send.data(), 1, MPI_INT64_T, recv.data(), 1,
@@ -136,8 +132,6 @@ public:
         if (it == m_entries.end())
           continue;
         auto& entry = it->second;
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            entry.rho == v.rho, "Inconsistent cross-rank vertex density.");
         if (v.block < entry.block)
           entry.owned = false;
       }
@@ -173,7 +167,7 @@ public:
   template <class F> void Owned(F f) const {
     for (auto const& [key, entry] : m_entries)
       if (entry.owned)
-        f(key, entry.rho);
+        f(key);
   }
 };
 
@@ -261,10 +255,10 @@ public:
 
   template <class Generate>
   void Field(std::string const& name, Range const& rows, int components,
-             bool nodes, Generate generate) {
+             Generate generate) {
     m_grid << "<Attribute Name=\"" << name << "\" AttributeType=\""
            << (components == 3 ? "Vector" : "Scalar") << "\" Center=\""
-           << (nodes ? "Node" : "Cell") << "\">";
+           << "Cell" << "\">";
     if (name == "fluid_valid" || name == "cell_kind")
       Array<std::uint8_t>(name, rows, components, H5T_NATIVE_UINT8, generate);
     else if (name == "refinement_level")
@@ -302,7 +296,7 @@ void WritePlaneXdmf(std::string const& path,
     // are exact integer indices within the finest IntVect domain.
     lo[axis] = offset;
     auto add = [&](Key const& key) {
-      unique.Add(key, 0., (Count(lev) << 32) + cell.block);
+      unique.Add(key, (Count(lev) << 32) + cell.block);
       corners.push_back(key);
     };
     int edge = 0;
@@ -328,7 +322,7 @@ void WritePlaneXdmf(std::string const& path,
     ends.push_back(corners.size());
   }
   // Query only the leaf cells touching a vertex, including diagonals.
-  unique.Owned([&](Key const& key, double) {
+  unique.Owned([&](Key const& key) {
     for (int lev = 0; lev < int(levels.size()); ++lev) {
       auto const& solver = *levels[lev];
       auto const& state = solver.DistributionState();
@@ -360,7 +354,7 @@ void WritePlaneXdmf(std::string const& path,
     }
   });
   file.Points(points, [&](auto emit) {
-    unique.Owned([&](Key const& key, double) {
+    unique.Owned([&](Key const& key) {
       Key x{};
       for (int d = 0; d < 3; ++d)
         x[d] = fine.ProbLo(d) +
@@ -368,31 +362,31 @@ void WritePlaneXdmf(std::string const& path,
       emit(x[0], x[1], x[2]);
     });
   });
-  file.Field("fluid_fraction", faces, 1, false, [&](auto emit) {
+  file.Field("fluid_fraction", faces, 1, [&](auto emit) {
     for (auto const& cell : cells)
       emit(cell.fraction);
   });
-  file.Field("cell_kind", faces, 1, false, [&](auto emit) {
+  file.Field("cell_kind", faces, 1, [&](auto emit) {
     for (auto const& cell : cells)
       emit(cell.kind);
   });
-  file.Field("fluid_valid", faces, 1, false, [&](auto emit) {
+  file.Field("fluid_valid", faces, 1, [&](auto emit) {
     for (auto const& cell : cells)
       emit(cell.kind >= 2);
   });
-  file.Field("rho", faces, 1, false, [&](auto emit) {
+  file.Field("rho", faces, 1, [&](auto emit) {
     for (auto const& cell : cells)
       emit(cell.rho);
   });
-  file.Field("velocity", faces, 3, false, [&](auto emit) {
+  file.Field("velocity", faces, 3, [&](auto emit) {
     for (auto const& cell : cells)
       emit(cell.u[0], cell.u[1], cell.u[2]);
   });
-  file.Field("refinement_level", faces, 1, false, [&](auto emit) {
+  file.Field("refinement_level", faces, 1, [&](auto emit) {
     for (auto const& cell : cells)
       emit(cell.level);
   });
-  file.Field("cell_width", faces, 1, false, [&](auto emit) {
+  file.Field("cell_width", faces, 1, [&](auto emit) {
     for (auto const& cell : cells)
       emit(cell.width[0]);
   });
@@ -418,7 +412,6 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
   AMREX_ALWAYS_ASSERT(boxes.size() == densities.size());
   for (std::size_t i = 0; i < boxes.size(); ++i) {
     auto const& box = boxes[i];
-    std::size_t index = 0;
     for (auto const& face : box.facets) {
       AMREX_ALWAYS_ASSERT(face.vertices.size() >= 3);
       auto cell = amrex::IntVect(face.surfel_cell);
@@ -426,13 +419,13 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
       length += 2 + face.vertices.size();
       ++polygons;
       for (auto const& key : face.vertices)
-        unique.Add(key, densities[i].at(index++), box.box_id);
+        unique.Add(key, box.box_id);
       if (!layout[box.box_id].contains(neighbours))
         for (auto const& hit : layout.intersections(neighbours))
           for (auto const& key : face.vertices)
             unique.Share(key, mapping[hit.first]);
     }
-    AMREX_ALWAYS_ASSERT(index == densities[i].size());
+    AMREX_ALWAYS_ASSERT(box.facets.size() == densities[i].size());
   }
   auto points = unique.Number();
   Range mixed(length), faces(polygons);
@@ -447,14 +440,16 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
       }
   });
   file.Points(points, [&](auto emit) {
-    unique.Owned([&](Key const& key, double) { emit(key[0], key[1], key[2]); });
+    unique.Owned([&](Key const& key) { emit(key[0], key[1], key[2]); });
   });
-  file.Field("rho", points, 1, true, [&](auto emit) {
-    unique.Owned([&](Key const&, double rho) { emit(rho); });
+  file.Field("rho", faces, 1, [&](auto emit) {
+    for (auto const& values : densities)
+      for (double rho : values)
+        emit(rho);
   });
   file.Publish();
   amrex::Print() << "LBM_SURFEL_DENSITY path=" << path
-                 << " sampling=fluid_side_affine_vertex\n";
+                 << " sampling=fluid_side_affine_centroid\n";
 #else
   amrex::Abort("XDMF output requires AMReX_HDF5=ON.");
 #endif

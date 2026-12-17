@@ -1,4 +1,4 @@
-"""Validate final Surfel vertex density and 1/2/4-rank VTK output."""
+"""Validate final Surfel centroid density and 1/2/4-rank VTK output."""
 
 from __future__ import annotations
 
@@ -27,9 +27,10 @@ def run(command: list[str], log_path: Path, env: dict[str, str]) -> None:
         )
 
 
-def read_surface(path: Path, ranks: int) -> tuple[list[tuple[float, ...]], int]:
+def read_surface(path: Path, ranks: int) -> tuple[list[tuple[tuple, float]], int]:
     header = ET.parse(path).getroot()
     assert header.attrib["type"] == "PPolyData"
+    assert header.find("./PPolyData/PCellData/PDataArray[@Name='rho']") is not None
     pieces = header.findall("./PPolyData/Piece")
     assert len(pieces) == ranks
     values = []
@@ -42,7 +43,7 @@ def read_surface(path: Path, ranks: int) -> tuple[list[tuple[float, ...]], int]:
         poly = root.find("./PolyData/Piece")
         assert poly is not None
         points_array = poly.find("./Points/DataArray")
-        rho_array = poly.find("./PointData/DataArray[@Name='rho']")
+        rho_array = poly.find("./CellData/DataArray[@Name='rho']")
         connectivity_array = poly.find("./Polys/DataArray[@Name='connectivity']")
         offsets_array = poly.find("./Polys/DataArray[@Name='offsets']")
         assert points_array is not None and rho_array is not None
@@ -65,24 +66,16 @@ def read_surface(path: Path, ranks: int) -> tuple[list[tuple[float, ...]], int]:
             if connectivity_array.text
             else []
         )
-        assert len(coordinates) == 3 * len(densities)
-        assert len(densities) == int(poly.attrib["NumberOfPoints"])
-        assert len(offsets) == int(poly.attrib["NumberOfPolys"])
-        assert not offsets or offsets[-1] == len(densities)
-        assert connectivity == list(range(len(densities)))
+        point_count = int(poly.attrib["NumberOfPoints"])
+        assert len(coordinates) == 3 * point_count
+        assert len(densities) == len(offsets) == int(poly.attrib["NumberOfPolys"])
+        assert not offsets or offsets[-1] == point_count
+        assert connectivity == list(range(point_count))
         assert all(end - start >= 3 for start, end in zip((0, *offsets[:-1]), offsets))
         assert all(math.isfinite(rho) and rho > 0.0 for rho in densities)
-        values.extend(
-            (
-                coordinates[3 * index],
-                coordinates[3 * index + 1],
-                coordinates[3 * index + 2],
-                rho,
-            )
-            for index, rho in enumerate(densities)
-        )
-        for start, end in zip((0, *offsets[:-1]), offsets):
+        for start, end, rho in zip([0, *offsets][:-1], offsets, densities, strict=True):
             loop = [tuple(coordinates[3 * i : 3 * i + 3]) for i in range(start, end)]
+            values.append((tuple(sorted(loop)), rho))
             assert len(set(loop)) == len(loop)
             assert all(math.isfinite(x) for point in loop for x in point)
             edges.update(zip(loop, loop[1:] + loop[:1]))
@@ -109,15 +102,8 @@ def read_surface(path: Path, ranks: int) -> tuple[list[tuple[float, ...]], int]:
         count == 1 and edges[b, a] == 1 for (a, b), count in edges.items()
     ), "EB2 mesh has a crack, duplicate edge or inconsistent winding"
     assert math.fsum(signed_volumes) > 0, "Surface normals point into the solid"
-    shared_vertices = {}
-    for x, y, z, rho in values:
-        coordinate = (x, y, z)
-        if coordinate in shared_vertices:
-            assert shared_vertices[coordinate] == rho, (
-                "Shared Surfel vertex has a density seam"
-            )
-        shared_vertices[coordinate] = rho
-    assert len(shared_vertices) - len(edges) // 2 + polygons == 2
+    assert len(dict(values)) == polygons
+    assert len({a for a, b in edges}) - len(edges) // 2 + polygons == 2
     return sorted(values), polygons
 
 
@@ -217,7 +203,7 @@ def main() -> None:
             ]
             run(command, run_dir / "solver.log", env)
             values, polygons = read_surface(surface, ranks)
-            assert polygons == facet_count > 0 and len(values) >= 3 * polygons
+            assert polygons == facet_count > 0 and len(values) == polygons
             if ranks == 4:
                 populated_ranks = sum(
                     int(
@@ -232,17 +218,17 @@ def main() -> None:
                 assert populated_ranks >= 2
             if steps == 0:
                 # FP32 rest-deviation storage quantizes the uniform initial
-                # populations before the FP64 vertex reconstruction.
-                assert max(abs(row[3] - 1.0) for row in values) < 1e-8
+                # populations before the FP64 centroid reconstruction.
+                assert max(abs(row[1] - 1.0) for row in values) < 1e-8
             else:
                 assert (
-                    max(row[3] for row in values) - min(row[3] for row in values) > 1e-4
+                    max(row[1] for row in values) - min(row[1] for row in values) > 1e-4
                 )
             if reference is None:
                 reference = values
             else:
-                assert values == reference, f"Vertex density differs at {ranks} ranks"
-        print(f"SURFEL_VERTEX_DENSITY_PASS steps={steps} ranks=1,2,4", flush=True)
+                assert values == reference, f"Centroid density differs at {ranks} ranks"
+        print(f"SURFEL_CENTROID_DENSITY_PASS steps={steps} ranks=1,2,4", flush=True)
 
 
 if __name__ == "__main__":

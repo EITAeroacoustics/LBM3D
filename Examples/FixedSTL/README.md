@@ -22,4 +22,4 @@ s="$EXAFLOW_ROOT/bin/exaflow"
 "$s" --config run.inputs
 ```
 
-终步用 ParaView 打开 center.xdmf 和 surface.xdmf，对应流场格心数据和表面顶点密度。 这些短程输入用于程序验证，物理结论需独立验收。
+终步用 ParaView 打开 center.xdmf 和 surface.xdmf，对应流场格心数据和表面面元质心密度。 这些短程输入用于程序验证，物理结论需独立验收。

@@ -395,7 +395,7 @@ class SelectionTest(unittest.TestCase):
             "Benchmarks/TGV3D/T08_gpu_smoke.py": {"08", "verify"},
             "Benchmarks/TGV3D/T11_mpi_bitwise.py": {"11", "15", "19", "23", "24", "62"},
             "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": {"58", "71", "73", "75"},
-            "Tests/IBM/T67_surfel_vertex_density.py": {"67", "73", "pv"},
+            "Tests/IBM/T67_surfel_centroid_density.py": {"67", "73", "pv"},
             "Tests/Core/T74_mpi_profile.py": {"74", "T76", "T77", "78write"},
             "Tests/Core/T77_checkpoint_io.py": {"T77", "78write", "installed"},
         }.items():

@@ -22,7 +22,7 @@
 | `T40_re250_fixed_gates.py` | 按冻结的 Re=250 阈值审查长程结果，`--check-loads` 另查逐步波动，支持 CSV 或 gzip |
 | `T42_l5_surface_shell.py`、`T44_compact_support_shell.py` | 准备与审核 D96 六层候选布局 |
 | `T58_fluid_routing.py` | 检查静态流体记录跨 rank 路由 |
-| [`T67_surfel_vertex_density.py`](../../Tests/IBM/T67_surfel_vertex_density.py) | 检查 EB2 多边形闭合与朝向、顶点、均匀与非均匀终态密度、共享顶点无接缝，以及 1／2／4 rank 的 `.pvtp` 输出逐值一致 |
+| [`T67_surfel_centroid_density.py`](../../Tests/IBM/T67_surfel_centroid_density.py) | 检查 EB2 多边形闭合与朝向、顶点、均匀与非均匀终态密度、每面元一份质心密度，以及 1／2／4 rank 的 `.pvtp` 输出逐值一致 |
 
 Re=250 双端缓冲 D48 示例。若要复查无缓冲的质量、动量账本，省略 `--x-sponge-cells 12 12`，在新目录写包。
 

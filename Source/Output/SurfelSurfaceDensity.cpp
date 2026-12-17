@@ -43,12 +43,6 @@ constexpr int stencil_radius_cells = 2;
 constexpr int density_ghost_cells = stencil_radius_cells + 1;
 constexpr double affine_pivot_roundoff_ulps = 64.0;
 
-struct VertexRequest {
-  std::array<double, 3> position;
-  std::array<int, 3> first;
-  std::array<int, 3> last;
-};
-
 std::string PieceName(std::string const& path, int rank) {
   std::filesystem::path const output(path);
   return output.stem().string() + "_rank" + std::to_string(rank) + ".vtp";
@@ -141,14 +135,12 @@ amrex::MultiFab MakeDensityShell(LBM3D const& solver, OutputMask const& mask,
 }
 
 AMREX_GPU_DEVICE double
-ReconstructVertex(VertexRequest const& request,
-                  amrex::Array4<amrex::Real const> const& density,
-                  amrex::GpuArray<amrex::Real, 3> const& origin,
-                  amrex::GpuArray<amrex::Real, 3> const& cell_size,
-                  amrex::GpuArray<int, 3> const& domain_first) noexcept {
-  // Weighted affine fit on complete fluid-cell centers. The stencil is
-  // determined only by the vertex coordinate, so neighboring facets give
-  // the same value to a shared geometric vertex.
+ReconstructCentroid(CentroidRequest const& request,
+                    amrex::Array4<amrex::Real const> const& density,
+                    amrex::GpuArray<amrex::Real, 3> const& origin,
+                    amrex::GpuArray<amrex::Real, 3> const& cell_size,
+                    amrex::GpuArray<int, 3> const& domain_first) noexcept {
+  // Fit complete fluid-cell samples directly at the facet centroid.
   double system[4][5]{};
   int sample_count = 0;
   for (int k = request.first[2]; k <= request.last[2]; ++k) {
@@ -223,14 +215,52 @@ ReconstructVertex(VertexRequest const& request,
   return system[0][4];
 }
 
-std::vector<double> SampleVertices(LBM3D const& solver,
-                                   amrex::MultiFab const& density,
-                                   int selected_box,
-                                   SurfelBoxData const& facets) {
+// Signed projected triangle areas integrate the exported polygon, including
+// concave facets. Work relative to a local origin to avoid cancellation.
+std::array<double, 3> FacetCentroid(SurfelFacetData const& facet) {
+  auto const& points = facet.vertices;
+  AMREX_ALWAYS_ASSERT(points.size() >= 3);
+  // Non-coplanar polygons need the same fan under cyclic shifts and
+  // reflection. The vertex mean is only its anchor, not the sample point.
+  std::array<double, 3> origin{};
+  for (auto const& point : points)
+    for (int d = 0; d < 3; ++d)
+      origin[d] += point[d];
+  for (auto& component : origin)
+    component /= static_cast<double>(points.size());
+  std::array<double, 3> moment{};
+  double area_sum = 0.;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    std::array<double, 3> a{}, b{};
+    for (int d = 0; d < 3; ++d) {
+      a[d] = points[i][d] - origin[d];
+      b[d] = points[(i + 1) % points.size()][d] - origin[d];
+    }
+    double area = 0.;
+    for (int d = 0; d < 3; ++d) {
+      int const j = (d + 1) % 3;
+      int const k = (d + 2) % 3;
+      area += facet.normal[d] * (a[j] * b[k] - a[k] * b[j]);
+    }
+    area_sum += area;
+    for (int d = 0; d < 3; ++d)
+      moment[d] += area * (a[d] + b[d]);
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      std::isfinite(area_sum) && area_sum != 0.,
+      "EB2 facet has zero or invalid projected area.");
+  for (int d = 0; d < 3; ++d)
+    moment[d] = origin[d] + moment[d] / (3. * area_sum);
+  return moment;
+}
+
+std::vector<CentroidRequest> MakeCentroidRequests(LBM3D const& solver,
+                                                  SurfelBoxData const& facets) {
   auto const geometry = solver.DomainGeometry();
   auto const cell_size = geometry.CellSizeArray();
   auto const& owning_box = solver.DistributionState().boxArray()[facets.box_id];
-  std::vector<VertexRequest> requests;
+  std::vector<CentroidRequest> requests;
+  requests.reserve(facets.facets.size());
   for (SurfelFacetData const& facet : facets.facets) {
     for (int axis = 0; axis < 3; ++axis) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -239,11 +269,11 @@ std::vector<double> SampleVertices(LBM3D const& solver,
           "Surfel facet cell lies outside its grid box; regenerate the case "
           "package.");
     }
-    for (auto const& vertex : facet.vertices) {
-      VertexRequest request{vertex, {}, {}};
+    {
+      CentroidRequest request{FacetCentroid(facet), {}, {}};
       for (int axis = 0; axis < 3; ++axis) {
         double const offset =
-            (vertex[axis] - geometry.ProbLo(axis)) / cell_size[axis];
+            (request.position[axis] - geometry.ProbLo(axis)) / cell_size[axis];
         double const facet_offset =
             double(facet.surfel_cell[axis]) - geometry.Domain().smallEnd(axis);
         // At a grid face the two outermost centers are equidistant.
@@ -258,7 +288,7 @@ std::vector<double> SampleVertices(LBM3D const& solver,
             std::isfinite(offset) && tolerance < 0.5 &&
                 offset >= facet_offset - tolerance &&
                 offset <= facet_offset + 1. + tolerance,
-            "EB2 facet vertex lies outside its recorded cell.");
+            "EB2 facet centroid lies outside its recorded cell.");
         int const base = geometry.Domain().smallEnd(axis);
         request.first[axis] = base +
                               static_cast<int>(std::ceil(offset - tolerance)) -
@@ -270,13 +300,22 @@ std::vector<double> SampleVertices(LBM3D const& solver,
       requests.push_back(request);
     }
   }
+  return requests;
+}
+
+std::vector<double>
+SampleCentroids(LBM3D const& solver, amrex::MultiFab const& density,
+                int selected_box,
+                std::vector<CentroidRequest> const& requests) {
+  auto const geometry = solver.DomainGeometry();
+  auto const cell_size = geometry.CellSizeArray();
   if (requests.empty()) {
     return {};
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       requests.size() <= std::size_t(std::numeric_limits<int>::max()),
-      "Surfel surface box has too many vertices for one GPU launch.");
-  amrex::Gpu::DeviceVector<VertexRequest> device_requests(requests.size());
+      "Surfel surface box has too many facets for one GPU launch.");
+  amrex::Gpu::DeviceVector<CentroidRequest> device_requests(requests.size());
   amrex::Gpu::DeviceVector<double> device_values(requests.size());
   amrex::Gpu::copy(amrex::Gpu::hostToDevice, requests.begin(), requests.end(),
                    device_requests.begin());
@@ -292,8 +331,8 @@ std::vector<double> SampleVertices(LBM3D const& solver,
   amrex::ParallelFor(static_cast<int>(requests.size()),
                      [=] AMREX_GPU_DEVICE(int index) noexcept {
                        output[index] =
-                           ReconstructVertex(input[index], field, origin,
-                                             cell_size, domain_first);
+                           ReconstructCentroid(input[index], field, origin,
+                                               cell_size, domain_first);
                      });
   amrex::Gpu::PinnedVector<double> host_values(requests.size());
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
@@ -303,7 +342,7 @@ std::vector<double> SampleVertices(LBM3D const& solver,
   for (double rho : sampled) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::isfinite(rho) && rho > 0.0,
-        "Surfel vertex density reconstruction failed; check finest-level "
+        "Surfel centroid density reconstruction failed; check finest-level "
         "fluid-side support and the final distribution state.");
   }
   return sampled;
@@ -354,7 +393,7 @@ void WritePiece(std::string const& path,
       output << offset << '\n';
     }
   }
-  output << "</DataArray></Polys>\n<PointData Scalars=\"rho\">\n"
+  output << "</DataArray></Polys>\n<CellData Scalars=\"rho\">\n"
          << "<DataArray type=\"Float64\" Name=\"rho\" "
             "format=\"ascii\">\n";
   for (auto const& box_values : densities) {
@@ -362,7 +401,7 @@ void WritePiece(std::string const& path,
       output << rho << '\n';
     }
   }
-  output << "</DataArray></PointData>\n</Piece></PolyData></VTKFile>\n";
+  output << "</DataArray></CellData>\n</Piece></PolyData></VTKFile>\n";
   output.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
                                    "Cannot finish Surfel VTK piece: " + path);
@@ -376,8 +415,8 @@ void WriteParallelHeader(std::string const& path, int ranks) {
          << "<VTKFile type=\"PPolyData\" version=\"0.1\" "
             "byte_order=\"LittleEndian\">\n"
          << "<PPolyData GhostLevel=\"0\">\n"
-         << "<PPointData Scalars=\"rho\"><PDataArray type=\"Float64\" "
-            "Name=\"rho\"/></PPointData>\n"
+         << "<PCellData Scalars=\"rho\"><PDataArray type=\"Float64\" "
+            "Name=\"rho\"/></PCellData>\n"
          << "<PPoints><PDataArray type=\"Float64\" "
             "NumberOfComponents=\"3\"/></PPoints>\n";
   for (int rank = 0; rank < ranks; ++rank) {
@@ -405,6 +444,8 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
     plan->facets =
         ReadRefinedSurfelFacetBoxes(package_directory, package, mapping);
     plan->needed = NeededBoxes(boxes, plan->facets);
+    for (auto const& box : plan->facets)
+      plan->requests.push_back(MakeCentroidRequests(finest, box));
   }
   auto const& local_facets = plan->facets;
   std::vector<int> selected_to_original;
@@ -416,9 +457,10 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
   }
   std::vector<std::vector<double>> samples;
   samples.reserve(local_facets.size());
-  for (SurfelBoxData const& box : local_facets) {
-    samples.push_back(
-        SampleVertices(finest, density, original_to_selected[box.box_id], box));
+  for (std::size_t i = 0; i < local_facets.size(); ++i) {
+    samples.push_back(SampleCentroids(
+        finest, density, original_to_selected[local_facets[i].box_id],
+        plan->requests[i]));
   }
   if (IsScientificOutput(output_path))
     return WriteSurfaceXdmf(output_path, finest,
@@ -435,7 +477,7 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
   }
   amrex::ParallelDescriptor::Barrier();
   amrex::Print() << "LBM_SURFEL_DENSITY path=" << output_path
-                 << " sampling=fluid_side_affine_vertex\n";
+                 << " sampling=fluid_side_affine_centroid\n";
 }
 
 } // namespace lbm3d

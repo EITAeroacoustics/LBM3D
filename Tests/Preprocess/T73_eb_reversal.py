@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
 sys.path.insert(0, str(ROOT / "Tests" / "IBM"))
 from sphere_test_common import IBM_LOAD, RANK_WRAPPER  # noqa: E402
 from T58_fluid_routing import write_layout  # noqa: E402
-from T67_surfel_vertex_density import read_surface  # noqa: E402
+from T67_surfel_centroid_density import read_surface  # noqa: E402
 from block_archive import blocks  # noqa: E402
 
 
@@ -140,8 +140,8 @@ amrex.the_arena_init_size = 0
         loads = [list(map(float, (f + "," + t).split(","))) for _, f, t in rows]
         if not all(math.isfinite(v) for row in loads for v in row):
             raise AssertionError("Nonfinite force or torque")
-        vertices, polygons = read_surface(surface, 2)
-        return loads, polygons, {(x, y, z): rho for x, y, z, rho in vertices}
+        facets, polygons = read_surface(surface, 2)
+        return loads, polygons, dict(facets)
 
     # Uniform rest at non-unit density gives p=rho/3 exactly in the
     # continuum. This also exercises the nonzero stored deviations.
@@ -172,8 +172,8 @@ amrex.the_arena_init_size = 0
     ):
         raise AssertionError("Surface topology depends on velocity")
     pressure_reversal = max(
-        abs(rho - minus_density[x, y, 32 - z]) / 3
-        for (x, y, z), rho in plus_density.items()
+        abs(rho - minus_density[tuple(sorted((x, y, 32 - z) for x, y, z in face))]) / 3
+        for face, rho in plus_density.items()
     )
     if pressure_reversal > 1e-8:
         raise AssertionError(

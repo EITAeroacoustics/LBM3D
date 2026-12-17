@@ -58,9 +58,10 @@ def frames(path, times):
         if path.stem == "volume":
             signature, count, metric = volume(mesh)
         else:
-            data = mesh.GetPointData() if path.stem == "surface" else mesh.GetCellData()
+            data = mesh.GetCellData()
             rho = vtk_to_numpy(data.GetArray("rho"))
             assert np.isfinite(rho).all() and rho.min() > 0
+            assert len(rho) == mesh.GetNumberOfCells()
             digest = hashlib.sha256(rho.tobytes())
             if path.stem != "surface":
                 digest.update(vtk_to_numpy(data.GetArray("velocity")).tobytes())
@@ -75,9 +76,86 @@ def frames(path, times):
     return values
 
 
+def check_centroids(snapshot, package):
+    """Recompute individual T67 facet samples from the matching T80 volume."""
+    import h5py
+    from block_archive import blocks
+
+    # The T67 fixture has a zero origin and a compact finest-level patch.
+    cells = {}
+    with h5py.File(snapshot / "volume.h5") as volume_file:
+        level = max(int(g.attrs["level"]) for g in volume_file.values())
+        for grid in volume_file.values():
+            if int(grid.attrs["level"]) != level:
+                continue
+            h = float(grid.attrs["spacing_0"])
+            lower = np.array([grid.attrs[f"lower_{d}"] for d in range(3)]).ravel()
+            rho = grid["rho"][:]
+            for z, y, x in np.argwhere(grid["cell_kind"][:] == 3):
+                cells[tuple(lower + (x, y, z))] = rho[z, y, x]
+
+    normals = {}
+    for block in blocks(package / f"Level{level}" / "SurfelFacets"):
+        with block.open() as stream:
+            next(stream)
+            for line in stream:
+                fields = line.split()
+                vertices = np.array(
+                    [next(stream).split() for _ in range(int(fields[7]))], dtype=float
+                )
+                normals[tuple(sorted(map(tuple, vertices)))] = np.array(
+                    fields[4:7], dtype=float
+                )
+    with h5py.File(snapshot / "surface.h5") as surface:
+        points = surface["points"][:]
+        topology = surface["connectivity"][:].ravel()
+        values = surface["rho"][:].ravel()
+    offsets = np.indices((5, 5, 5)).reshape(3, -1).T - 2
+    cursor = 0
+    errors = []
+    keys = set(Path(__file__).with_name("centroid_samples.sha256").read_text().split())
+    assert len(keys) == 109
+    for value in values:
+        kind, count = topology[cursor : cursor + 2]
+        assert kind == 3
+        polygon = points[topology[cursor + 2 : cursor + 2 + count]]
+        cursor += 2 + count
+        vertices = tuple(sorted(map(tuple, polygon)))
+        key = hashlib.sha256(np.asarray(vertices, dtype="<f8").tobytes()).hexdigest()
+        if key not in keys:
+            continue
+        keys.remove(key)
+        normal = normals[vertices]
+        anchor = polygon.mean(axis=0)
+        other = np.roll(polygon, 1, axis=0)
+        weights = np.cross(polygon - anchor, other - anchor) @ normal
+        center = np.average((polygon + other + anchor) / 3, axis=0, weights=weights)
+        position = center / h
+        if np.min(abs(position - np.rint(position))) < 1e-10:
+            continue
+        donors = [
+            tuple(i)
+            for i in np.floor(position).astype(int) + offsets
+            if tuple(i) in cells
+        ]
+        delta = np.asarray(donors) + 0.5 - position
+        scale = 1 / np.sqrt(1 + np.sum(delta**2, axis=1))
+        matrix = np.column_stack((np.ones(len(delta)), delta))
+        rhs = np.array([cells[i] for i in donors])
+        fit, _, rank, _ = np.linalg.lstsq(
+            matrix * scale[:, None], rhs * scale, rcond=None
+        )
+        assert rank == 4
+        errors.append(abs(fit[0] - value))
+    assert cursor == len(topology) and not keys and len(errors) == 109
+    assert max(errors) < 1e-11, max(errors)
+    print("Independent centroid fits", len(errors), max(errors))
+
+
 def verify(root, package):
     shells = expected_shells(package)
     volumes = read_volumes(package)
+    check_centroids(root / "snapshot2", package)
     fields = ("volume", "center_y", "center_z", "surface")
     reference = {}
     for step in range(6):

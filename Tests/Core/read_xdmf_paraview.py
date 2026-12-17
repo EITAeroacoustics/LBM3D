@@ -80,9 +80,9 @@ def read_mesh(path, surface, volumes=None, time=None, *, shells=1):
     assert cells and points
     xyz = vtk_to_numpy(mesh.GetPoints().GetData())
     assert np.isfinite(xyz).all()
-    data = mesh.GetPointData() if surface else mesh.GetCellData()
+    data = mesh.GetCellData()
     rho = vtk_to_numpy(data.GetArray("rho"))
-    assert len(rho) == (points if surface else cells)
+    assert len(rho) == cells
     assert np.isfinite(rho).all() and rho.min() > 0
     topology = mesh.GetPolys() if mesh.IsA("vtkPolyData") else mesh.GetCells()
     offsets = vtk_to_numpy(topology.GetOffsetsArray())
@@ -109,10 +109,10 @@ def read_mesh(path, surface, volumes=None, time=None, *, shells=1):
             check_shells(points, offsets, ids, end, a, shells)
 
     if surface:
-        vertices = np.column_stack((xyz, rho))[ids]
+        vertices = xyz[ids]
         records = (
-            vertices[a:b].tobytes()
-            for a, b in zip(offsets[:-1], offsets[1:], strict=True)
+            vertices[a:b].tobytes() + value.tobytes()
+            for a, b, value in zip(offsets[:-1], offsets[1:], rho, strict=True)
         )
     else:
         assert np.all((np.diff(offsets) >= 4) & (np.diff(offsets) <= 8))

@@ -280,7 +280,7 @@ SCRIPTS = {
     "Tests/Core/MpiProfile.cpp": "74 T76",
     "Tests/Core/T74_mpi_profile.py": "74 T76 T77",
     "Tests/Core/T77_checkpoint_io.py": "T77 installed@RefinedTGV",
-    "Tests/IBM/T67_surfel_vertex_density.py": "67 73",
+    "Tests/IBM/T67_surfel_centroid_density.py": "67 73",
     "Tests/Core/read_xdmf_paraview.py": "78",
     "Tests/Core/read_volume_paraview.py": "79",
     "Tests/Core/read_series_paraview.py": "80",
