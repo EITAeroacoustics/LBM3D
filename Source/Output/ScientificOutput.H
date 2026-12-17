@@ -28,7 +28,7 @@ void WriteVolumeXdmf(std::string const& path,
                      std::vector<LBM3D const*> const& levels,
                      const std::vector<amrex::BoxArray>& covered,
                      OutputMask const& mask, std::vector<VolumeRegion>& plan,
-                     int first_step = -1);
+                     int first_step);
 struct SurfelBoxData;
 struct PlaneCell {
   double rho, u[3];

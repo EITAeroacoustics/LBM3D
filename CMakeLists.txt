@@ -53,6 +53,7 @@ add_library(lbm3d_caseio STATIC
     Source/CaseIO/CasePackage.cpp
     Source/CaseIO/EbPackage.cpp
     Source/CaseIO/BlockArchive.cpp
+    Source/CaseIO/Hdf5Archive.cpp
     Source/CaseIO/SpongePackage.cpp
     Source/CaseIO/SurfelPackage.cpp)
 add_library(LBM3D::caseio ALIAS lbm3d_caseio)
@@ -65,9 +66,6 @@ target_include_directories(lbm3d_caseio PUBLIC
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
 if (NOT AMReX_HDF5)
     message(FATAL_ERROR "Both production targets require AMReX with parallel HDF5")
-else ()
-    target_sources(lbm3d_caseio PRIVATE Source/CaseIO/Hdf5Archive.cpp)
-    message(STATUS "LBM3D parallel HDF5 checkpoint support enabled via AMReX")
 endif ()
 set(lbm3d_caseio_headers
     Source/Case/BodyRegion.H

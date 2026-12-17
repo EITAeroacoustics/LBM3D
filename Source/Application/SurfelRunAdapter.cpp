@@ -341,11 +341,9 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
 }
 
 void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step) {
-  if (!m_surface_density_path.empty()) {
+  if (!m_surface_density_path.empty())
     WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
                               m_surface, m_surface_density_path, first_step);
-    m_surface_series = true;
-  }
 }
 
 void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
@@ -354,12 +352,11 @@ void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
   if (m_window)
     FlushWindow(levels.front()->Step(), levels.back()->Step());
 #endif
-  if (m_surface_series)
+  // Only a time series has created a surface plan before Finish.
+  if (m_surface)
     PublishSeries(m_surface_density_path);
-  else if (!m_surface_density_path.empty()) {
-    WriteSurfelSurfaceDensity(*levels.back(), m_package, m_directory, *m_mask,
-                              m_surface, m_surface_density_path);
-  }
+  else
+    WriteFrame(*levels.back(), -1);
   if (m_reflected) {
     PrintFluidMass("LBM_IBM_MASS", levels, final_composite_mass);
   }

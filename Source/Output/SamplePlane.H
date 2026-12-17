@@ -26,8 +26,7 @@ struct PlanePlan {
 void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                       std::vector<amrex::BoxArray> const& covered, int axis,
                       int index, std::string const& path,
-                      OutputMask const& mask, PlanePlan& plan,
-                      int first_step = -1);
+                      OutputMask const& mask, PlanePlan& plan, int first_step);
 
 } // namespace lbm3d
 

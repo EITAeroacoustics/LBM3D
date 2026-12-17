@@ -20,8 +20,7 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
                                std::string const& package_directory,
                                OutputMask const& mask,
                                std::unique_ptr<SurfaceOutputPlan>& plan,
-                               std::string const& output_path,
-                               int first_step = -1);
+                               std::string const& output_path, int first_step);
 
 } // namespace lbm3d
 

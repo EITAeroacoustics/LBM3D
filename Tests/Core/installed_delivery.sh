@@ -41,6 +41,16 @@ if [[ ${2:-} == --verification ]]; then
     box+=(--setenv OMPI_MCA_plm isolated --setenv PYTHONNOUSERSITE 1
         --ro-bind "$(realpath "$(command -v python3)")" /usr/bin/python3
         --ro-bind "$stdlib" "$stdlib")
+    # Expose only the two T14 dependencies and their wheel libraries.
+    # The verification launcher clears PYTHONPATH for its child processes.
+    for module in numpy h5py; do
+        package=$(python3 -c "import $module; print($module.__path__[0])")
+        for directory in "$package" "$package.libs"; do
+            if [[ -d "$directory" ]]; then
+                box+=(--ro-bind "$directory" "/usr/lib/python3/dist-packages/${directory##*/}")
+            fi
+        done
+    done
 else
     box+=(--setenv CUDA_VISIBLE_DEVICES 0)
 fi

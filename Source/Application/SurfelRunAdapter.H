@@ -94,7 +94,6 @@ private:
   std::string m_surface_density_path;
   OutputMask const* m_mask;
   std::unique_ptr<SurfaceOutputPlan> m_surface;
-  bool m_surface_series = false;
   int m_load_interval = 0;
   double m_base_volume = 0.0;
   std::unique_ptr<ibm::ReflectedTransportCorrection> m_reflected;

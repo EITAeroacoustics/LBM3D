@@ -124,7 +124,7 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 ## 安装后验证
 
-普通计算只需两套程序和配置。验证组件另需系统 Python 3.10 或更新版本的标准库。以下命令在单机四卡 Linux、Open MPI 环境中运行。先按安装说明设置 `EXAFLOW_ROOT`，再进入可写的工作目录。直接执行验证脚本，由它启动 MPI。功能检查按 0～3 号设备运行，仅在已分配全部四卡且未设置设备掩码时使用。
+普通计算只需两套程序和配置。验证组件另需 Python 3.10 或更新版本。标准验证中的方管检查用 NumPy 和 h5py 读取 HDF5 截面。请在执行验证的虚拟环境或系统环境安装这两个包，验证子进程会忽略用户目录和 `PYTHONPATH`。以下命令在单机四卡 Linux、Open MPI 环境中运行。先按安装说明设置 `EXAFLOW_ROOT`，再进入可写的工作目录。直接执行验证脚本，由它启动 MPI。功能检查按 0～3 号设备运行，仅在已分配全部四卡且未设置设备掩码时使用。
 
 ```bash
 tool="$EXAFLOW_ROOT/verification/bin/exaflow_verify.py"
