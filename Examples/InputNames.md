@@ -263,8 +263,8 @@ T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory
 | 配置示例 | 需留出的文件或目录 |
 | --- | --- |
 | `probe.centerline.output_file = out/probes.csv` | `out/probes.csv` 和 `out/probes.csv.partial` |
-| `plane.output_file = out/section.csv` | `out/section.csv` 和 `out/section.csv.partial` |
-| `volume.output_file = out/flow.xdmf` | `out/flow.xdmf`、`out/flow.xdmf.tmp` 和 `out/flow.h5`。指定 `.h5` 也会使用这三个名称 |
+| `plane.output = out/section` | `out/section.h5`、`out/section.xdmf` 和暂存文件 `out/section.xdmf.tmp` |
+| `volume.output = out/flow` | `out/flow.h5`、`out/flow.xdmf` 和暂存文件 `out/flow.xdmf.tmp` |
 | `checkpoint.prefix = out/state` | 按保存步号生成目录，例如第 100 步的 `out/state_100` |
 
 多组探针可以共用点表，每组须使用独立的输出名。相对路径从启动程序的工作目录计算。目录软链接指向同一位置也会判为冲突。路径中经过的目录都须存在，例如 `missing/../out.csv` 会因 `missing` 不存在而被拒绝。预检不会预留文件，多个作业请使用各自的目录。
@@ -275,12 +275,10 @@ T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory
 
 ### 单层终态截面　追加到 run.inputs
 
-以下三项同时填写或全部省略。轴名为小写 x、y 或 z，格索引从 0 到该轴格数减 1。输出文件名以 `.csv` 结尾，位于案例包之外的已有目录，须使用新文件名。表头为 `i,j,k,rho,ux,uy,uz`。方管模板在 y 轴第一个格心输出 x-z 截面。
-
-截面 CSV 先独占创建同目录的 `.csv.partial` 文件。写完后通过硬链接发布，需要文件系统支持硬链接。若正式文件名已被其他作业占用，发布失败并保留临时文件。
+以下三项同时填写或全部省略。轴名为小写 x、y 或 z，格索引从 0 到该轴格数减 1。方管模板在 y 轴第一个格心输出 x-z 截面。`plane.output` 填不带扩展名的路径前缀，生成 `sample_plane.h5` 和 `sample_plane.xdmf`。
 
 ```ini
-plane.output_file = sample_plane.csv
+plane.output = sample_plane
 plane.axis = y
 plane.cell_index = 0
 ```
@@ -290,19 +288,19 @@ plane.cell_index = 0
 使用启用并行 HDF5 的求解器。在五层小球案例的 run.inputs 中可追加以下设置。各项可以独立选用。三维体场默认关闭，显式请求后默认只写终态。
 
 ```ini
-plane.output_file = center_y.xdmf
+plane.output = center_y
 plane.axis = y
 plane.position = 96
-plane2.output_file = center_z.xdmf
+plane2.output = center_z
 plane2.axis = z
 plane2.position = 96
-surface.density_file = surface.xdmf
-volume.output_file = volume.xdmf
+surface.output = surface
+volume.output = volume
 ```
 
-单层可用上一节的 `cell_index` 配合 `.xdmf`。分层用物理坐标 `position`，取包含该位置的最细网格格心，不能同时指定索引。截面仍按各层实际格宽输出。表面要求含 EB2 面片的分层包。
+单层可用上一节的 `cell_index`。分层用物理坐标 `position`，取包含该位置的最细网格格心，不能同时指定索引。截面仍按各层实际格宽输出。表面要求含 EB2 面片的分层包。
 
-扩展名 `.h5` 和 `.xdmf` 都生成一对同名文件。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。写完后通过同目录硬链接发布 `.xdmf`，遇到同名文件会停止。若写入中断，单独留下的 `.h5` 或 `.xdmf.tmp` 都不能视为完整结果。请先确认写入作业已经结束，重新运行时另选文件名。将文件成对移动，在 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度也选 Cell Data，每个面元的 rho 为质心处直接重构值。旧文件按原有 Point Data 读取，两种结果不能直接按行拼接。科学输出与下节的续算配置相互独立。
+四个 `.output` 键都填不带扩展名的独立前缀。程序自动添加 `.h5` 和 `.xdmf`。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。写完后通过同目录硬链接发布 `.xdmf`，遇到同名文件会停止。若写入中断，单独留下的 `.h5` 或 `.xdmf.tmp` 都不能视为完整结果。请先确认写入作业已经结束，重新运行时另选文件名。将文件成对移动，在 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度也选 Cell Data，每个面元的 rho 为质心处直接重构值。科学输出与下节的续算配置相互独立。
 
 打开 `volume.xdmf` 选择 XDMF 3 读取器并 Apply，在 Threshold 中选择单元字段 `fluid_valid`，上下限都填 1，Apply 后再按 `rho` 或 `velocity` 着色。原始块包含被更细层覆盖的格子和全固体格，其密度及速度为 NaN。截面已经剔除这些格子。切格保留整格形状，真实壁面由 `surface.xdmf` 提供。积分权重使用 `fluid_fraction` 乘格体积。
 
@@ -317,7 +315,7 @@ series.interval_steps = 100
 - 间隔为正整数，以完整 L0 粗步计。所有选中的 XDMF 字段共用同一时刻。先写本次初态或恢复态，然后在绝对步号为间隔整数倍时写帧，最后补上实际终态。同一步只写一次，包括零步运行。
 - 例如，从第 150 步恢复，间隔 100，终步 320，得到 150、200、300、320 步。续算须用新的输出名称。ParaView 时间轴显示求解器的无量纲物理时间，等于粗步号乘粗层时间步长。
 - 每个输出项仅有一个 `.h5` 和一个 `.xdmf`。作业正常结束后打开 `.xdmf`，选 XDMF 3 读取器并 Apply，用时间控件切换或播放。运行期间 `.xdmf.tmp` 还未发布。中断后保留原文件，使用独立的有效断点续算。
-- 该选项不改变探针、CSV、VTK 或断点频率。体场较大，可仅选择截面和表面。
+- 该选项不改变探针、载荷或断点频率。体场较大，可仅选择截面和表面。
 
 ### 断点与分区　追加到 run.inputs
 

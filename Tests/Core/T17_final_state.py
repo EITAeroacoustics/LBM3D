@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import sys
 import subprocess
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 INPUT = HERE / "inputs_contract_16"
 RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from plane_hdf5 import plane_rows  # noqa: E402
 
 
 def main() -> None:
@@ -46,7 +49,7 @@ def main() -> None:
             for index in range(batch_count):
                 stream.write(f"{0.5 if index % 2 == 0 else 15.5},8.5,8.5\n")
     batch_sampled = args.run_root / "batched_points_out.csv"
-    sampled_plane = args.run_root / "final_plane.csv"
+    sampled_plane = args.run_root / "final_plane.xdmf"
     malformed = args.run_root / "malformed_points.csv"
     malformed.write_text("x,y,z\n0.5,invalid,0.5\n")
     outside = args.run_root / "outside_points.csv"
@@ -171,7 +174,7 @@ def main() -> None:
         if mode in invalid_planes:
             command.extend(
                 (
-                    f"lbm3d.sample_plane_path={args.run_root / 'invalid_plane.csv'}",
+                    f"lbm3d.sample_plane_path={args.run_root / 'invalid_plane.xdmf'}",
                     invalid_planes[mode][0],
                 )
             )
@@ -298,8 +301,7 @@ def main() -> None:
             else:
                 passed = passed and output_hash == batch_output_hash
         if mode == "valid_plane_r4" and passed:
-            with sampled_plane.open(newline="") as stream:
-                rows = list(csv.DictReader(stream))
+            rows = plane_rows(sampled_plane)
             passed = len(rows) == 16 * 16 and all(
                 int(row["j"]) == 8
                 and abs(float(row["rho"]) - 1.0) < 1e-7

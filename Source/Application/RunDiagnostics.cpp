@@ -221,7 +221,7 @@ int RunDiagnostics::WriteFrame(std::vector<LBM3D const*> const& levels,
     m_first_frame = step;
   auto& mask = m_mask;
   for (auto const& request : m_config.sample_planes)
-    if (IsScientificOutput(request.path))
+    if (!request.path.empty())
       WriteNativePlane(levels, covered, request.axis, request.index,
                        request.path, &mask, m_first_frame);
   if (!m_config.volume_path.empty())
@@ -244,7 +244,7 @@ void RunDiagnostics::PublishFrames() const {
     return;
   AMREX_ALWAYS_ASSERT(m_last_frame >= 0);
   for (auto const& request : m_config.sample_planes)
-    if (IsScientificOutput(request.path))
+    if (!request.path.empty())
       PublishSeries(request.path);
   if (!m_config.volume_path.empty())
     PublishSeries(m_config.volume_path);
@@ -261,9 +261,9 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
     PrintStateSummary(solver);
   }
   for (auto const& request : m_config.sample_planes) {
-    if (!request.path.empty() &&
-        !(SeriesEnabled() && IsScientificOutput(request.path))) {
-      WriteSamplePlane(solver, request.axis, request.index, request.path);
+    if (!request.path.empty() && !SeriesEnabled()) {
+      WriteNativePlane({&solver}, {}, request.axis, request.index, request.path,
+                       &m_mask);
     }
   }
   if (!SeriesEnabled() && !m_config.volume_path.empty()) {
@@ -293,14 +293,11 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
   auto const levels = HierarchyLevels(hierarchy);
   auto& mask = m_mask;
   for (auto const& request : m_config.sample_planes) {
-    if (IsScientificOutput(request.path)) {
+    if (!request.path.empty()) {
       if (SeriesEnabled())
         continue;
       WriteNativePlane(levels, hierarchy.CoveredRegions(), request.axis,
                        request.index, request.path, &mask);
-    } else if (!request.path.empty()) {
-      WriteSamplePlane(levels, hierarchy.CoveredRegions(), request.axis,
-                       request.index, request.path);
     }
   }
   if (!SeriesEnabled() && !m_config.volume_path.empty())

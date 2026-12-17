@@ -403,13 +403,7 @@ def main() -> None:
     parser.add_argument(
         "--export-volume",
         action="store_true",
-        help="Write the final Cell Data volume with --export-format xdmf",
-    )
-    parser.add_argument(
-        "--export-format",
-        choices=("vtk", "xdmf"),
-        default="xdmf",
-        help="Format for the requested final planes and surface",
+        help="Write the final Cell Data volume as XDMF + HDF5",
     )
     parser.add_argument(
         "--export-interval",
@@ -421,10 +415,8 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=21600.0)
     parser.add_argument("--mpirun", default="mpirun")
     args = parser.parse_args()
-    xdmf = args.export_format == "xdmf"
     if args.export_interval is not None and (
         args.export_interval < 1
-        or not xdmf
         or not (
             args.export_volume or args.export_center_plane or args.export_surfel_density
         )
@@ -432,10 +424,6 @@ def main() -> None:
         parser.error(
             "--export-interval requires a positive integer and an XDMF field export"
         )
-    if args.export_volume and not xdmf:
-        parser.error("--export-volume requires --export-format xdmf")
-    plane_ext = "xdmf" if xdmf else "pvtu"
-    surface_ext = "xdmf" if xdmf else "pvtp"
     if (
         args.steps < 1
         or args.load_interval < 1
@@ -561,10 +549,10 @@ def main() -> None:
         if args.export_center_plane:
             solver_options.extend(
                 (
-                    f"lbm3d.sample_plane_path={args.output / f'center_y.{plane_ext}'}",
+                    f"lbm3d.sample_plane_path={args.output / 'center_y.xdmf'}",
                     "lbm3d.sample_plane_axis=1",
                     f"lbm3d.sample_plane_position={format_real(settings['center'][1])}",
-                    f"lbm3d.sample_plane2_path={args.output / f'center_z.{plane_ext}'}",
+                    f"lbm3d.sample_plane2_path={args.output / 'center_z.xdmf'}",
                     "lbm3d.sample_plane2_axis=2",
                     f"lbm3d.sample_plane2_position={format_real(settings['center'][2])}",
                 )
@@ -573,7 +561,7 @@ def main() -> None:
             solver_options.append(f"lbm3d.volume_path={args.output / 'volume.xdmf'}")
         if args.export_surfel_density:
             solver_options.append(
-                f"lbm3d.surfel_density_path={args.output / f'surface.{surface_ext}'}"
+                f"lbm3d.surfel_density_path={args.output / 'surface.xdmf'}"
             )
         if sample_points_input is not None:
             solver_options.extend(
@@ -661,18 +649,9 @@ def main() -> None:
                 ("center_plane", "center_y"),
                 ("center_xy_plane", "center_z"),
             ):
-                index = args.output / f"{name}.{plane_ext}"
-                pieces = (
-                    [index.with_suffix(".h5")]
-                    if xdmf
-                    else [
-                        index.parent / piece.attrib["Source"]
-                        for piece in ET.parse(index)
-                        .getroot()
-                        .findall("./PUnstructuredGrid/Piece")
-                    ]
-                )
-                if not pieces:
+                index = args.output / f"{name}.xdmf"
+                pieces = [index.with_suffix(".h5")]
+                if not pieces[0].is_file():
                     raise ValueError(f"No active pieces in {index}")
                 report[key] = {
                     "file": index.name,
@@ -700,23 +679,12 @@ def main() -> None:
                 "data_bytes": data.stat().st_size,
             }
         if args.export_surfel_density:
-            surface = args.output / f"surface.{surface_ext}"
-            pieces = (
-                [surface.with_suffix(".h5")]
-                if xdmf
-                else [
-                    args.output / piece.attrib["Source"]
-                    for piece in ET.parse(surface)
-                    .getroot()
-                    .findall("./PPolyData/Piece")
-                ]
-            )
-            if len(pieces) != (1 if xdmf else args.ranks) or not all(
-                piece.is_file() for piece in pieces
-            ):
+            surface = args.output / "surface.xdmf"
+            pieces = [surface.with_suffix(".h5")]
+            if not all(piece.is_file() for piece in pieces):
                 raise ValueError("Surfel density output is incomplete")
             report["surface_density"] = {
-                f"{surface_ext}_sha256": sha256_file(surface),
+                "xdmf_sha256": sha256_file(surface),
                 "pieces": [
                     {"file": piece.name, "data_bytes": piece.stat().st_size}
                     if args.export_interval is not None

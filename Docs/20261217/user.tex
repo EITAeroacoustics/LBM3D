@@ -1,0 +1,223 @@
+\input{style}
+\startdoc{用户使用手册}
+\page{01}{安装后完成第一次计算}
+本册适用于 \code{exaflow P1}。用户只需配套的运行环境、可执行文件和文本配置。第 2 页讲输入与单位，第 3 页讲六面边界，第 4 页讲 STL，第 5 页讲加密与并行，第 6 页讲输出，第 7 页讲续算与排错，第 8 页提供完整输入。
+\topic{准备独立目录}
+在 Linux x86\_64 主机上进入存放发布包的可写目录。下列命令使用 Bash，假设目录中尚无 exaflow 和 flow-01。本次验证环境使用 SM 70。按站点要求加载兼容的 CUDA、MPI、OpenMP 和并行 HDF5 环境，检查动态库及 GPU 可见性。
+\begin{cfg}
+tar -xzf exaflow-linux-x86_64.tar.gz
+export EXAFLOW_ROOT="$PWD/exaflow"
+export PATH="$EXAFLOW_ROOT/bin:$PATH"
+(cd "$EXAFLOW_ROOT" && sha256sum -c SHA256SUMS)
+command -v exaflow_preprocess exaflow
+ldd "$EXAFLOW_ROOT/bin/exaflow"
+nvidia-smi
+cp -R "$EXAFLOW_ROOT/share/exaflow/UniformFlow" flow-01
+cd flow-01
+\end{cfg}
+若校验失败、动态库显示 \code{not found} 或命令指向旧安装，先修正环境。每条命令成功后再执行下一条。每个 GPU 进程绑定一张卡。下例使用两个 CPU 进程和一个 GPU 进程。
+\topic{按顺序预检和运行}
+\begin{cfg}
+mpiexec -n 2 exaflow_preprocess --check-config preprocess.inputs
+mpiexec -n 2 exaflow_preprocess --config preprocess.inputs
+mpiexec -n 1 exaflow --check-config run.inputs
+mpiexec -n 1 exaflow --config run.inputs
+wc -l centerline.csv
+\end{cfg}
+两次预检应显示 \code{CONFIG_OK} 且退出码为 0。前处理成功后检查 package 目录的 Header、Manifest、Complete。求解预检依赖可用 GPU 和完整案例包，不推进、不写探针，也无法预测峰值显存。
+\note{100 步结束后应有 31 行，含 1 行表头。密度接近 1，速度接近 $(0.02,0,0)$。若还要练习第 7 页续算，请在首次求解前向 run.inputs 增加一行 \code{checkpoint.prefix = state}。}
+\page{02}{选择模板和修改参数}
+\topic{按目标选择起点}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule 目录 & 用途与主要核查项\\\midrule
+UniformFlow & 首次运行、六面配置、探针、精确续算。\\
+WallComparison & 对比静止无滑移与完全滑移，查看近壁速度。\\
+TGV3D / RefinedTGV & 全周期涡与两层嵌套，查看统计量或中心截面。\\
+SquareDuct & 体积力驱动方管，检查截面。400 步仅作短程演示。\\
+FixedSTL / NonconvexSTL & 独立固定几何，检查反射支撑、截面和表面密度。\\
+Assembly & 双 STL 共用一个流场，分别统计载荷。\\
+RefinedSphere3D & 多区域加密与六面缓冲，检查实际布局与载荷。\\\bottomrule
+\end{tabularx}
+完整安装包提供上述模板。精简安装可按实际目录选用。ChannelWMLES 为模型试验，SquareDuctScaling 供验证程序计时，两者均不作为普通核心工况的起点。
+\topic{两个配置文件的分工}
+\textbf{preprocess.inputs} 定义案例类型、网格、几何、边界、初态与适用的体积力。修改后换用新的包目录，重新前处理，并同步修改求解输入中的包路径。按无量纲物理坐标设置范围，三个方向的长度除以格数必须相等。
+
+\textbf{run.inputs} 控制黏度、停止、分区、观测和断点。以下三行可独立构成 UniformFlow 的最小求解输入。若用它替换原文件，将关闭原示例探针。
+\begin{cfg}
+package.directory = package
+fluid.kinematic_viscosity = 0.06
+run.max_steps = 100
+\end{cfg}
+从初态重算可更换黏度。用参考速度和长度计算 $\nu=UD/\mathrm{Re}$。时间步等于粗格宽，步数按 L0 计。默认层流、解析壁面。设置 \code{run.stop_simulation_time} 时按完整粗步到达或越过目标停止。多个限制中先触发者生效。
+\note{每行写一个键值，井号起为注释。修改已有键时替换原行。命令行只接受一个配置文件，不能附加键值覆盖。所有相对路径从程序启动目录解析。}
+\page{03}{六面边界与斜向来流}
+单层 \code{case.type = uniform} 的六个面分别设置。以下片段可替换 UniformFlow 中全部边界行。速度使用全局 $x,y,z$ 分量，初态可以独立选择。
+\begin{cfg}
+boundary.x_min.type = velocity_inlet
+boundary.x_min.velocity = 0.02 0.004 -0.002
+boundary.x_max.type = density_outlet
+boundary.x_max.density = 1
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
+\end{cfg}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule 类型 & 同面字段和使用条件\\\midrule
+\code{periodic} & 同轴两面同时选择，周期方向由程序推导。\\
+\code{no_slip_wall} & 静止无滑移，适用于允许此类型的单层均匀流域外壁。\\
+\code{slip_wall} / \code{symmetry} & 完全滑移壁或对称面。共用镜面反射，日志可显示 symmetry。\\
+\code{velocity_inlet} & 填 velocity。非零速度必须指向域内，低端轴分量为正，高端为负。\\
+\code{density_outlet} & 填正 density。出口轴与入口轴相同。\\
+\code{far_field} & 填 density 和 velocity，用参考状态补充域外入射方向。\\\bottomrule
+\end{tabularx}
+\topic{哪些情况能把 x 低端改为远场}
+单层 uniform 可将上例首两行换为以下三行，保留 x 高端密度出口。此时入口速度不再被直接指定。入口和出口须在同一轴，可沿任一轴成对反向布置。入口或出口轴至少 3 格，贴面块法向至少 2 格，远场轴至少 2 格。开放面不能叠加非零体积力。
+\begin{cfg}
+boundary.x_min.type = far_field
+boundary.x_min.density = 1
+boundary.x_min.velocity = 0.02 0.004 -0.002
+\end{cfg}
+\note{固定 STL 外流须保留 x 低端速度入口与高端密度出口。侧向远场共用同一组参考速度与密度。不要把单层 uniform 的任意轴入口规则用于此类包。}
+\page{04}{从固定外流到独立双体}
+\topic{单体外流}
+沿用第 1 页设置的环境变量，从新的可写工作目录执行下列命令。FixedSTL 中的 \code{external.inputs} 对应外流，另一个 \code{preprocess.inputs} 对应全周期精确布局。两者使用独立副本。
+\begin{cfg}
+cp -R "$EXAFLOW_ROOT/share/exaflow/FixedSTL" body-01
+cd body-01
+mpiexec -n 2 exaflow_preprocess --check-config external.inputs
+mpiexec -n 2 exaflow_preprocess --config external.inputs
+mpiexec -n 1 exaflow --check-config run.inputs
+mpiexec -n 1 exaflow --config run.inputs
+\end{cfg}
+原模板只推进两个粗步。检查 \code{center.xdmf}、\code{surface.xdmf} 及载荷日志。换几何时将 \code{surface.stl_file} 指向与域坐标同单位的标准二进制 STL。每个文件描述单一闭合、外向、无自交、属数为零的固体。凸体与非凸体共用 EB2。
+
+固定 STL 必须分层。最细层须容纳几何、梯度和反射支撑。几何积分参数 \code{surface.eb_subdivisions} 可取 2、4、8，默认 4。调整该值后重新写包。若改为斜向外流，同步替换入口及所有远场速度，并确保出口与各远场密度一致。
+\topic{两个独立文件}
+复制 Assembly 模板，保留其网格与加密段。以下是模板中的几何定义。名称以小写字母开头，后续可用小写字母、数字和下划线。
+\begin{cfg}
+case.type = assembly
+body.upper.region = stationary
+body.upper.stl_file = upper.stl
+body.lower.region = stationary
+body.lower.stl_file = lower.stl
+body.lower.translation = 0 -1.5 0
+\end{cfg}
+各物体最细层格点包围盒向外扩两格后必须分离。移动位置后重新预检和写包。若扩展盒相交，核查坐标、分辨率和物体间距，不能用关闭检查的方式运行。
+\note{在 run.inputs 使用 \code{loads.interval_steps = 1}。按同一步号汇总 \code{LBM_IBM_BODY_LOAD}，对照 \code{LBM_IBM_LOAD}。力矩采用日志 \code{LBM_IBM_MOMENT_CENTER} 的公共参考点。}
+\page{05}{局部加密、固体粗化与多卡运行}
+\topic{区域按物理角点定义}
+以下为 RefinedTGV 的局部加密段。基础域为 $[0,32)^3$，基础网格为 $32^3$。中心区域的格宽从 1 降至 0.5，每个粗步完成两个细步。
+\begin{cfg}
+refinement.mode = regions
+refinement.center.level = 1
+refinement.center.lower_corner = 8 8 8
+refinement.center.upper_corner = 24 24 24
+\end{cfg}
+角点下界包含，上界不含，前处理向外对齐至父格面。L0 为基础层，后续层号连续。每层至少留两父格嵌套余量。全周期 uniform 或 tgv 每层一个长方体。固定 STL 同层可定义多个区域，按并集分块。
+
+固定 STL 的区域模式默认开启 \code{refinement.coarsen_solid_interior}。仅移除父层能接管且不影响输运的纯固体整块，最低到 L0。预检查看 \code{REGIONS}、\code{# refinement} 和 \code{SOLID_COARSEN}。移除零块表示没有符合条件的整块。若要按已导出的布局复算，用 \code{refinement.mode = layout} 替换区域设置，再指定 \code{refinement.layout_file}，保留指定分块。
+\topic{吸收层与网格成本}
+固定 STL 外流可逐面设置 L0 缓冲。以下为 RefinedSphere3D 的一面。未配置的面关闭。第一层细区与吸收区至少隔一粗格。周期和无滑移面禁用，镜面要求法向参考速度为零。
+\begin{cfg}
+sponge.x_min.thickness_cells = 2
+sponge.x_min.maximum_strength = 0.15
+\end{cfg}
+同一物理体积加密一级，格数约增至 8 倍，单位物理时间的局部更新量约为 16 倍。先核对实际块数、有效格数和最重进程的存储，再扩大计算范围。
+\topic{切换多卡}
+在新输出路径下复用完整包。站点已完成每进程一张 GPU 的绑定后，预检和运行都可把求解命令的 \code{-n 1} 换为 \code{-n 4}。所有进程须能读取同一案例包。前处理进程数可以不同。
+\note{默认 \code{run.mapping = automatic}。按需加入 \code{log.resource_usage = 1} 查看逐进程资源。比较加权分区时保持案例包、步数和 GPU 绑定一致，并同时检查通信量和最慢进程耗时。}
+\page{06}{探针、截面与可视化}
+\topic{先用小数据核对时间和位置}
+UniformFlow 在 run.inputs 中定义以下采样组。点表首行为 \code{x,y,z}，随后每行三个逗号分隔的物理坐标。各轴满足下界含、上界不含。每组可设 1 至 65536 个点。
+\begin{cfg}
+probe.groups = centerline
+probe.centerline.points_file = points.csv
+probe.centerline.output_file = centerline.csv
+probe.centerline.fields = density velocity_x velocity_y velocity_z
+probe.centerline.interval_steps = 10
+\end{cfg}
+采样取坐标所在的最细有效格，不做空间插值。全固体点被拒绝，切格返回流体宏观量。默认示例三点在第 10 至 100 步共采样十次。若运行到第 105 步，最后一次仍为第 100 步。
+\topic{按需加入科学场}
+在 FixedSTL 的 run.inputs 保留原有截面和表面设置，下列给出相关行以及可选体场和时序。短程检查可省略最后两行，节省磁盘和 I/O。
+\begin{cfg}
+plane.output = center
+plane.axis = z
+plane.position = 16
+surface.output = surface
+volume.output = volume
+series.interval_steps = 10
+\end{cfg}
+科学场填无扩展名的独立前缀。第二截面用 plane2 组。分层截面填物理位置，表面要求 EB2 面片。XDMF 默认为终态。开启时序后写初态或恢复态、间隔整数倍和实际终态，同一步只写一次。例中若从 15 步恢复至 32 步，得到 15、20、30、32 四帧。
+\topic{ParaView 读取顺序}
+1.\quad 一并保留同名 .h5 与 .xdmf。作业结束后用 XDMF 3 读取器打开 .xdmf，点击 Apply。
+
+2.\quad 体场用 Threshold 选择 \code{fluid_valid}，上下限均为 1。再按 Cell Data 中的 \code{rho} 或 \code{velocity} 着色。被覆盖父格和全固体格的 NaN 在原始块中属于预期现象。
+
+3.\quad 截面与表面都选 Cell Data。表面密度在面元质心重构。切格积分用 \code{fluid_fraction} 乘完整格体积。表面文件用于显示，不能直接用于精确续算或完整 FW-H 积分。
+\page{07}{精确续算与常见故障}
+\topic{UniformFlow 从 100 步续算到 150 步}
+首段需在 run.inputs 写入 \code{checkpoint.prefix = state}。若已完成无断点试算，另复制一份模板重新跑首段。检查 \code{state_100/Complete} 存在。保留原包和完整断点目录，在原案例工作目录使用随包的 restart.inputs。
+\begin{cfg}
+test -f state_100/Complete
+mpiexec -n 1 exaflow --check-config restart.inputs
+mpiexec -n 1 exaflow --config restart.inputs
+wc -l centerline-resumed.csv
+\end{cfg}
+\code{restart.path = state_100} 配合 \code{run.max_steps = 150} 会再走 50 步。预期第 110 至 150 步各采三点，含表头共 16 行。新断点前缀 continuation 对应终态 \code{continuation_150}。
+
+指定 \code{checkpoint.interval} 可额外周期保存。默认驱动 auto 优先 Subfiling，环境不支持时使用 MPIO。复制时包含所有分片。续算保持原包、模型、精度和黏度，可更改进程数。异常中断时依据断点内 ProbeSegments 的有效字节数截取旧 CSV 副本，再接新段并去掉重复表头。
+\topic{排查顺序}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule 现象 & 首先检查\\\midrule
+预检找不到包 & 当前工作目录、两份配置的 package.directory、V23 标识和 Complete。旧包重新前处理。\\
+输出冲突 & 新建父目录，改用新文件名，同时避开 .partial、.tmp 和配套 .h5。工作目录及输出须在输入包和恢复目录之外，文件系统应支持硬链接。\\
+分层恢复被拒 & 仅接受 HDF5 V2。缺少 \code{coarse_fine=chen2006_v1} 的旧分层断点须用原程序续算，禁止手工补头。\\
+显存不足 & 核对 GPU 绑定及其他占用，检查最细层范围和各进程峰值，缩小加密范围后重写包。\\
+退出异常 & 保留退出码与 MPI 日志，核查完成标志和最后一步。已知 PMIx 时序风险需单独排查，不能据此忽略异常。\\\bottomrule
+\end{tabularx}
+\note{归档原始输入、点表、STL、包、断点、日志及程序生成的生效配置。成功的配置记录以 \code{# completed} 收尾。另记程序版本、进程数、GPU 和实际停止原因。}
+\clearpage\renewcommand{\baselinestretch}{0.87}\small\page{08}{可直接复用的均匀流输入}
+将三段内容分别保存为下列文件，放在同一个新建可写目录中。进入该目录，执行第 1 页的四条 MPI 命令。此例沿 x 正向进流，y 和 z 均为周期方向。
+\topic{preprocess.inputs}
+\begin{cfg}
+case.type = uniform
+package.directory = package
+domain.lower_corner = 0 0 0
+domain.upper_corner = 128 64 64
+grid.cell_counts = 128 64 64
+initial.density = 1.0
+initial.velocity = 0.02 0 0
+boundary.x_min.type = velocity_inlet
+boundary.x_min.velocity = 0.02 0 0
+boundary.x_max.type = density_outlet
+boundary.x_max.density = 1.0
+boundary.y_min.type = periodic
+boundary.y_max.type = periodic
+boundary.z_min.type = periodic
+boundary.z_max.type = periodic
+grid.max_block_size_cells = 32
+grid.blocking_factors = 8 8 8
+\end{cfg}
+\topic{run.inputs}
+\begin{cfg}
+package.directory = package
+fluid.kinematic_viscosity = 0.06
+run.max_steps = 100
+log.progress_interval_steps = 20
+log.metrics_interval_steps = 10
+probe.groups = centerline
+probe.centerline.points_file = points.csv
+probe.centerline.output_file = centerline.csv
+probe.centerline.fields = density velocity_x velocity_y velocity_z
+probe.centerline.interval_steps = 10
+\end{cfg}
+\topic{points.csv}
+\begin{cfg}
+x,y,z
+16.5,32.5,32.5
+64.5,32.5,32.5
+112.5,32.5,32.5
+\end{cfg}
+\note{本例粗格宽为 1，100 步对应无量纲时间 100，参考马赫数约为 0.0346。首段默认不存断点。要练习续算，按第 7 页在首段求解前启用断点，并使用随附的 restart.inputs。}
+\end{document}

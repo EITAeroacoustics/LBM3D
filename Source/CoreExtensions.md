@@ -169,7 +169,7 @@ python3 -B Tests/Core/T84_step_observer.py "$pre" "$prod" "$verification" "$resu
 | --- | --- | --- |
 | 解析配置 | [OptionReader](Input/UserInput.H) 与模块读取函数 | 用 `Has` 判断是否启用，用 `Read` 消费键并检查值数、默认值与范围。需要单位或枚举转换时显式调用 `Set`。未消费的键最终拒绝。此阶段不查文件系统、不启动计算 |
 | 声明文件 | [ReadProbes、DeclareProbe、DeclareField](Application/DiagnosticOptions.cpp) | 通过 `Files().Input` 和 `Files().Output` 登记真实文件名。每个派生文件保留用户来源键。多个读取者可以共享同一输入 |
-| 启动与预检 | [FilePlan](Input/FilePlan.cpp) | 仅 I/O rank 检查实际父目录、案例包边界、已有文件、符号链接、输入输出重名和输出间别名。用户路径在创建有效配置记录前检查。内部 AMReX 入口复用相同规则，保留自己的覆盖约束和并行 VTK 分片 |
+| 启动与预检 | [FilePlan](Input/FilePlan.cpp) | 仅 I/O rank 检查实际父目录、案例包边界、已有文件、符号链接、输入输出重名和输出间别名。用户路径在创建有效配置记录前检查。内部 AMReX 入口复用相同规则，按前缀规划 HDF5、XDMF 和暂存入口 |
 | 规划断点 | [Checkpoint](Application/Checkpoint.cpp) | 使用已解析的路径和来源键核对可能的保存步，包含初始步、续算、周期、终态与墙钟停止。按请求的输出数量检查，不遍历全部步号 |
 | 实际写入 | 各文件写入器 | 预检不占用文件。创建、刷新和发布时仍需独占保护及跨 rank 错误传播。新增临时文件时在同一声明中登记，保持写入器与声明名称一致 |
 

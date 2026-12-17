@@ -50,6 +50,7 @@ FAMILIES = {
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
 EXTRA = {
+    "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
     "bodies": "python3 Tests/Preprocess/named_bodies.py <exaflow_preprocess> <exaflow>",
     "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
     "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
@@ -114,12 +115,13 @@ SOURCE = {
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE,
         "StepObserver": f"10 {PROBE}",
-        "DiagnosticOptions": DIAGNOSTIC_FILES + " 08 verify@tgv user@control",
+        "DiagnosticOptions": DIAGNOSTIC_FILES
+        + " field-replay 08 verify@tgv user@control",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         # Diffs against the pre-move baseline include the deleted header.
         "StagedTextFile": STAGED_TEXT,
-        "SamplePlane": "14 17@plane user@fields 78",
-        "ScientificFile ScientificOutput NativePlane OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
+        "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
+        "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80",
         "Checkpoint": RESTART + " user@restart wallrestart T84 verify@sphere",
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
@@ -140,8 +142,7 @@ SOURCE = {
     },
     "Output": {
         "ProbeSeries": PROBE,
-        "SamplePlane": "14 17@plane user@fields 78",
-        "NativePlane": f"{FIELDS} 82@probes user@fields",
+        "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificOutput": f"{FIELDS} 82@probes user@fields",
         "ScientificFile": f"{FIELDS} 82@probes user@fields",
         "VolumeOutput": f"{FIELDS} 82@probes user@fields",
@@ -266,6 +267,8 @@ SCRIPTS = {
     "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state",
     "Tests/Core/checkpoint_rss.cpp": "T77",
     "Tests/Core/ContractInput.cpp": "build installed install 08 15 70 75",
+    "Benchmarks/TGV3D/plane_hdf5.py": "14 17@plane 24",
+    "Tests/Core/installed_fields.py": "field-replay",
     "Tests/Core/installed_cases.py": "installed",
     "Tests/PackageConsumer/VelocityObserver.H": "consumer T84",
     "Tests/PackageConsumer/VelocityObserver.cpp": "consumer T84",

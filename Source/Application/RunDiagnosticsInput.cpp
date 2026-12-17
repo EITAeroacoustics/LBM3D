@@ -37,37 +37,18 @@ int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
   return domain.smallEnd(axis) + static_cast<int>(offset);
 }
 
-// Direct AMReX callers may also request legacy point samples and parallel
-// VTK pieces. Keep that surface separate from the user configuration.
 input::FilePlan InternalFiles(DiagnosticsConfig const& config) {
   input::FilePlan files;
   files.Input(config.sample_points_input);
   files.Output("lbm3d.sample_points_output", config.sample_points_output,
                "sample point output");
   DeclareField(files, "lbm3d.volume_path", config.volume_path);
-  auto vtk = [&](std::string const& key, std::string const& path, bool plane) {
-    files.Output(key, path, "VTK output");
-    if (plane)
-      files.Output(key, path + ".tmp", "VTK output");
-    auto const file = std::filesystem::path(path);
-    for (int rank = 0; rank < amrex::ParallelDescriptor::NProcs(); ++rank) {
-      auto const name = file.stem().string() + (plane ? "_" : "_rank") +
-                        std::to_string(rank) + (plane ? ".vtu" : ".vtp");
-      files.Output(key, (file.parent_path() / name).string(), "VTK piece");
-    }
-  };
-  if (config.surface_path.ends_with(".pvtp"))
-    vtk("lbm3d.surfel_density_path", config.surface_path, false);
-  else
-    DeclareField(files, "lbm3d.surfel_density_path", config.surface_path);
+  DeclareField(files, "lbm3d.surfel_density_path", config.surface_path);
   for (std::size_t n = 0; n < config.sample_planes.size(); ++n) {
     auto const& path = config.sample_planes[n].path;
     auto const key =
         n == 0 ? "lbm3d.sample_plane_path" : "lbm3d.sample_plane2_path";
-    if (path.ends_with(".pvtu"))
-      vtk(key, path, true);
-    else
-      DeclareField(files, key, path);
+    DeclareField(files, key, path);
   }
   for (auto const& group : config.probe_groups) {
     auto const key = "lbm3d.probe." + group.name + ".output";
@@ -106,6 +87,8 @@ DiagnosticsConfig::DiagnosticsConfig(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(request.axis >= 0 && request.axis < 3,
                                      "lbm3d." + name +
                                          "_axis must be 0, 1, or 2.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(IsScientificOutput(request.path),
+                                     "Sample plane requires .xdmf or .h5");
     if (request.has_position) {
       request.index =
           PlaneIndexAtPosition(output_geometry, request.axis, position,
@@ -177,9 +160,8 @@ DiagnosticsConfig::DiagnosticsConfig(
   lbm_pp.query("surfel_density_path", surface_path);
   auto const& surface = surface_path;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      surface.empty() || IsScientificOutput(surface) ||
-          std::filesystem::path(surface).extension() == ".pvtp",
-      "lbm3d.surfel_density_path must end in .pvtp, .xdmf or .h5.");
+      surface.empty() || IsScientificOutput(surface),
+      "lbm3d.surfel_density_path requires .xdmf or .h5");
   needs_mask = !probe_groups.empty() || !sample_points_input.empty() ||
                !surface.empty() || !volume_path.empty();
   for (auto const& plane : sample_planes)

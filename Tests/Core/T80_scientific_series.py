@@ -8,14 +8,14 @@ import sys
 import xml.etree.ElementTree as ET
 
 GPU = Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D/rank_gpu.py"
-FIELDS = """plane.output_file = center_y.xdmf
+FIELDS = """plane.output = center_y
 plane.axis = y
 plane.position = 16
-plane2.output_file = center_z.h5
+plane2.output = center_z
 plane2.axis = z
 plane2.position = 16
-surface.density_file = surface.xdmf
-volume.output_file = volume.xdmf
+surface.output = surface
+volume.output = volume
 """
 
 

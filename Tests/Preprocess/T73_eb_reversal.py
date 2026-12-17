@@ -122,7 +122,7 @@ amrex.the_arena_init_size = 0
                 "turbulence.cs=0.16",
             ]
         launch(str(args.preprocess.resolve()), str(inputs), *options)
-        surface = directory / "surface.pvtp"
+        surface = directory / "surface.xdmf"
         log = launch(
             sys.executable,
             str(RANK_WRAPPER),
@@ -140,7 +140,7 @@ amrex.the_arena_init_size = 0
         loads = [list(map(float, (f + "," + t).split(","))) for _, f, t in rows]
         if not all(math.isfinite(v) for row in loads for v in row):
             raise AssertionError("Nonfinite force or torque")
-        facets, polygons = read_surface(surface, 2)
+        facets, polygons = read_surface(surface)
         return loads, polygons, dict(facets)
 
     # Uniform rest at non-unit density gives p=rho/3 exactly in the

@@ -26,7 +26,8 @@ struct SurfaceSamplingPlan {
 struct LoadedCasePackage;
 
 // Surface diagnostic. Reconstruct rho directly at each EB2 facet
-// centroid from nearby fluid-side cell densities and write VTK or XDMF.
+// centroid from nearby fluid-side cell densities and write Parallel HDF5 with
+// an XDMF index.
 void WriteSurfelSurfaceDensity(LBM3D const& finest,
                                LoadedCasePackage const& package,
                                std::string const& package_directory,

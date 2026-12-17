@@ -205,7 +205,6 @@ add_library(exaflow_objects OBJECT
     Source/Application/RunDiagnosticsInput.cpp
     Source/Application/SolverInput.cpp
     Source/Output/SamplePlane.cpp
-    Source/Output/NativePlane.cpp
     Source/Output/ScientificOutput.cpp
     Source/Output/VolumeOutput.cpp
     Source/Sampling/SamplePointPlan.cpp
@@ -397,7 +396,6 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp
     Source/Output/SamplePlane.cpp
-    Source/Output/NativePlane.cpp
     Source/Output/ScientificOutput.cpp
     Source/Output/VolumeOutput.cpp
     Source/Sampling/SamplePointPlan.cpp

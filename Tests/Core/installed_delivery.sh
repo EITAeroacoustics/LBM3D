@@ -165,7 +165,7 @@ for name in "${cases[@]}"; do
     if [[ $name == SquareDuctScaling ]]; then
         if launch 1 exaflow --check-config run.inputs >production-timing.log 2>&1; then exit 1; fi
         grep -q 'LBM_ENABLE_TEST_HOOKS' production-timing.log
-        for key in checkpoint.prefix plane.output_file volume.output_file run.progress_interval; do
+        for key in checkpoint.prefix plane.output volume.output run.progress_interval; do
             cp "$path/run.inputs" "$path/bad.inputs"
             echo "$key = forbidden" >>"$path/bad.inputs"
             if launch 1 "$solver" --check-config bad.inputs >"$key.log" 2>&1; then exit 1; fi
@@ -232,12 +232,13 @@ test -s "$path/finer/Complete"
 (cd "$path/finer" && find . -type f -print0 | sort -z | xargs -0 sha256sum) >finer.sha256
 for step in "${reuse_steps[@]}"; do
     sed -e 's/= package$/= finer/' -e "s/= 0.02$/= 0.0$step/" \
-        -e "s/steps = 2$/steps = $step/" -e "s/center.xdmf/finer-$step.xdmf/" \
+        -e "s/steps = 2$/steps = $step/" -e "s/^plane\\.output = center$/plane.output = finer-$step/" \
         "$path/run.inputs" >"$path/reuse-$step.inputs"
     launch 1 exaflow --check-config "reuse-$step.inputs" >"reuse-$step-check.log" 2>&1
     launch 1 exaflow --config "reuse-$step.inputs" >"reuse-$step.log" 2>&1
     grep -q "CASE PACKAGE completed step=$step " "reuse-$step.log"
     test -s "$path/finer-$step.h5"
+    test -s "$path/finer-$step.xdmf"
     (cd "$path/finer" && sha256sum --quiet -c ../../../finer.sha256)
 done
 echo 'RefinedTGV 64^3 PASS grid change and package reuse'

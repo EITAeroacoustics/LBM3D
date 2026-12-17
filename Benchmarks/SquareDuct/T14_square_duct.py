@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import math
 import os
 import re
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -16,6 +16,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from plane_hdf5 import plane_rows  # noqa: E402
+
 HALO = re.compile(r"rank0_send_values=(\d+)/")
 ARENA = re.compile(
     r"\[The\s+Arena\] max space \(MB\) used\s+spread across MPI: "
@@ -58,8 +61,8 @@ def make_input(
         f"package.directory = {package}\n"
         f"fluid.kinematic_viscosity = {nu:.17g}\n"
         f"run.max_steps = {steps}\n"
-        "plane.output_file = sample_plane.csv\nplane.axis = y\nplane.cell_index = 0\n"
-        "plane2.output_file = last_plane.csv\nplane2.axis = y\nplane2.cell_index = 7\n"
+        "plane.output = sample_plane\nplane.axis = y\nplane.cell_index = 0\n"
+        "plane2.output = last_plane\nplane2.axis = y\nplane2.cell_index = 7\n"
     )
     return steps, physical_time
 
@@ -115,13 +118,12 @@ def steady_speed(n: int, nu: float, force_y: float) -> list[float]:
 
 
 def read_plane(path: Path, n: int, y: int) -> dict:
-    with path.open(newline="") as stream:
-        points = {}
-        for row in csv.DictReader(stream):
-            i, j, k = (int(row[key]) for key in ("i", "j", "k"))
-            if j != y or not 0 <= i < n or not 0 <= k < n or (i, k) in points:
-                raise RuntimeError(f"invalid or duplicate duct sample: {path}")
-            points[i, k] = tuple(float(row[key]) for key in ("rho", "ux", "uy", "uz"))
+    points = {}
+    for row in plane_rows(path):
+        i, j, k = (int(row[key]) for key in ("i", "j", "k"))
+        if j != y or not 0 <= i < n or not 0 <= k < n or (i, k) in points:
+            raise RuntimeError(f"invalid or duplicate duct sample: {path}")
+        points[i, k] = tuple(float(row[key]) for key in ("rho", "ux", "uy", "uz"))
     if len(points) != n * n:
         raise RuntimeError(f"incomplete duct sample plane: {path}")
     return points
@@ -136,7 +138,7 @@ def profile_metrics(
     steady = steady_speed(n, nu, force_y)
     transient = reference_profile(n, nu, force_y, physical_time, steady)
     points = read_plane(path, n, 0)
-    if points != read_plane(path.with_name("last_plane.csv"), n, 7):
+    if points != read_plane(path.with_name("last_plane.xdmf"), n, 7):
         raise RuntimeError(f"periodic duct end sections disagree: {path}")
     delta_sq = steady_delta_sq = transverse_sq = rho_sum = uy_sum = speed_delta_sq = 0.0
     for (i, k), (rho, ux, uy, uz) in points.items():
@@ -258,10 +260,11 @@ def run(
         directory / "run.log", completed.stdout, n, ranks, steps, physical_time
     )
     metrics = profile_metrics(
-        directory / "sample_plane.csv", n, actual_step, actual_time
+        directory / "sample_plane.xdmf", n, actual_step, actual_time
     )
-    (directory / "sample_plane.csv").unlink()
-    (directory / "last_plane.csv").unlink()
+    for stem in ("sample_plane", "last_plane"):
+        for suffix in (".xdmf", ".h5"):
+            (directory / (stem + suffix)).unlink()
     package_temp.cleanup()
     if not all(math.isfinite(value) for value in metrics.values()):
         raise RuntimeError(f"nonfinite duct metric: {directory / 'run.log'}")

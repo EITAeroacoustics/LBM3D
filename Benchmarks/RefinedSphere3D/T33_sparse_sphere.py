@@ -20,7 +20,6 @@ from sphere_test_common import (
     sha256_file,
     write_sphere_stl,
 )
-from effective_plane_vtk import convert_composite_plane
 
 
 HERE = Path(__file__).resolve().parent
@@ -266,10 +265,10 @@ def main() -> None:
                     "amrex.the_arena_init_size=0",
                     *(
                         (
-                            f"lbm3d.sample_plane_path={args.output / 'center_y.vtk'}",
+                            f"lbm3d.sample_plane_path={args.output / 'center_y.xdmf'}",
                             "lbm3d.sample_plane_axis=1",
                             "lbm3d.sample_plane_position=96",
-                            f"lbm3d.sample_plane2_path={args.output / 'center_z.vtk'}",
+                            f"lbm3d.sample_plane2_path={args.output / 'center_z.xdmf'}",
                             "lbm3d.sample_plane2_axis=2",
                             "lbm3d.sample_plane2_position=96",
                         )
@@ -503,14 +502,11 @@ def main() -> None:
             raise ValueError("Final volume differs from V23 fluid records")
         report["solver_log_sha256"] = sha256_file(args.output / "solver.log")
         if args.export_center_plane:
-            center = args.output / "center_y.vtk"
-            actual = args.output / "center_y_actual_grid.vtk"
-            report["center_plane"] = convert_composite_plane(center, actual)
-            report["center_plane_sha256"] = sha256_file(actual)
-            center_xy = args.output / "center_z.vtk"
-            actual_xy = args.output / "center_z_actual_grid.vtk"
-            report["center_xy_plane"] = convert_composite_plane(center_xy, actual_xy)
-            report["center_xy_plane_sha256"] = sha256_file(actual_xy)
+            for name in ("center_y", "center_z"):
+                report[name] = {
+                    suffix: sha256_file(args.output / f"{name}.{suffix}")
+                    for suffix in ("h5", "xdmf")
+                }
         report["status"] = "complete"
         save()
     except Exception as error:

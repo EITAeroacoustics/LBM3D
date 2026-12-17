@@ -5,6 +5,6 @@ log.progress_interval_steps = 100
 log.metrics_interval_steps = 100
 
 # 取第一个 y 格心处的 x-z 截面
-plane.output_file = sample_plane.xdmf
+plane.output = sample_plane
 plane.axis = y
 plane.cell_index = 0

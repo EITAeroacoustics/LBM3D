@@ -103,7 +103,7 @@ mpiexec -n 4 /path/to/exaflow --config run.inputs
 
 ### 6.3 诊断输出
 
-可按需开启 `lbm3d.metrics_interval`、单层 `lbm3d.field_summary`、一或两张末态宏观截面、终态稀疏点 CSV、逐步探针时间序列和 Surfel 载荷输出。固定分层 Surfel 还可通过 `lbm3d.surfel_density_path` 输出终态 `.pvtp/.vtp` 面片及顶点密度；该输出要求案例包包含面片几何。分层探针在共同物理采样时刻输出，采样位置绑定初始化时最细有效层；当前取所属格点瞬时宏观量，不做空间插值。常规运行不保存全场分布函数文件。验证构建的 FIFO 字节流只供测试在内存中比较，不作为生产结果文件。
+可按需开启 `lbm3d.metrics_interval`、单层 `lbm3d.field_summary`、一或两张末态宏观截面、终态稀疏点 CSV、逐步探针时间序列和 Surfel 载荷输出。固定分层 Surfel 还可通过 `lbm3d.surfel_density_path` 输出终态 Parallel HDF5 + XDMF 面片及质心密度；该输出要求案例包包含面片几何。分层探针在共同物理采样时刻输出，采样位置绑定初始化时最细有效层；当前取所属格点瞬时宏观量，不做空间插值。常规运行不保存全场分布函数文件。验证构建的 FIFO 字节流只供测试在内存中比较，不作为生产结果文件。
 
 ### 6.4 分组固定探针
 

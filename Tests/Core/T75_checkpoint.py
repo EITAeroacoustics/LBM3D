@@ -10,55 +10,59 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from block_archive import archives, checked_records, digest  # noqa: E402
-from effective_plane_vtk import _read_composite, _effective_cells  # noqa: E402
 from sphere_test_common import RANK_WRAPPER, write_sphere_stl  # noqa: E402
 from T58_fluid_routing import write_inputs, write_layout  # noqa: E402
 
 
-def plane(path):
-    result = {}
-    for item in ET.parse(path).findall("./PUnstructuredGrid/Piece"):
-        piece = ET.parse(path.parent / item.attrib["Source"]).find(
-            "./UnstructuredGrid/Piece"
+def check_plane(native, volume):
+    """Intersect the independent block output with the requested z=16 section."""
+    import h5py
+    import numpy as np
+
+    actual = {}
+    with h5py.File(native) as field:
+        points = field["points"][:]
+        topology = field["connectivity"][:].ravel()
+        offset = 0
+        rows = np.column_stack(
+            [
+                field[name][:]
+                for name in ("cell_width", "refinement_level", "rho", "velocity")
+            ]
         )
-        points = list(map(float, piece.find("./Points/DataArray").text.split()))
-        values = {
-            field.attrib["Name"]: list(map(float, field.text.split()))
-            for field in piece.findall("./CellData/DataArray")
-        }
-        n = int(piece.attrib["NumberOfCells"])
-        if len(points) != 12 * n or len(values["velocity"]) != 3 * n:
-            raise AssertionError("Truncated native plane")
-        for i in range(n):
-            key = tuple(points[12 * i : 12 * i + 3])
-            row = (
-                values["cell_width"][i],
-                values["refinement_level"][i],
-                values["rho"][i],
-                *values["velocity"][3 * i : 3 * i + 3],
-            )
-            if key in result or not all(map(math.isfinite, row)):
-                raise AssertionError(f"Duplicate or invalid plane cell {key}")
-            result[key] = row
-    return result
-
-
-def check_plane(native, legacy):
-    nx, ny, axis, origin, spacing, rho, velocity, levels = _read_composite(legacy)
-    cells, _ = _effective_cells(nx, ny, rho, velocity, levels)
+        for row in rows:
+            kind, count = topology[offset : offset + 2]
+            assert kind == 3 and count >= 4
+            corners = points[topology[offset + 2 : offset + 2 + count]]
+            offset += count + 2
+            key = tuple(corners.min(axis=0)[:2])
+            assert key not in actual and np.isfinite(row).all()
+            actual[key] = tuple(row)
+        assert offset == topology.size
     expected = {}
-    for x, y, width, level, *macro in cells:
-        point = list(origin)
-        point[0] += (x - 0.5) * spacing[0]
-        point[3 - axis] += (y - 0.5) * spacing[3 - axis]
-        expected[tuple(point)] = (width * spacing[0], level, *macro)
-    if plane(native) != expected:
-        raise AssertionError("Native cells differ from composite output")
+    with h5py.File(volume) as blocks:
+        for grid in blocks.values():
+            h = float(grid.attrs["spacing_0"])
+            origin = [float(grid.attrs[f"origin_{d}"]) for d in range(3)]
+            k = math.floor((16 - origin[2]) / h)
+            if not 0 <= k < grid["rho"].shape[0]:
+                continue
+            rho = grid["rho"][k]
+            velocity = grid["velocity"][k]
+            for j, i in np.argwhere(grid["fluid_valid"][k]):
+                key = (origin[0] + i * h, origin[1] + j * h)
+                assert key not in expected
+                expected[key] = (
+                    h,
+                    int(grid.attrs["level"]),
+                    rho[j, i],
+                    *velocity[j, i],
+                )
+    assert actual and actual == expected, "Section differs from active volume cells"
 
 
 def make_hdf5_v1(source, target):
@@ -185,12 +189,10 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
     extra = []
     if refined:
         extra = [
-            "lbm3d.sample_plane_path=actual.pvtu",
+            "lbm3d.sample_plane_path=actual.xdmf",
             "lbm3d.sample_plane_position=16",
             "lbm3d.sample_plane_axis=2",
-            "lbm3d.sample_plane2_path=legacy.vtk",
-            "lbm3d.sample_plane2_position=16",
-            "lbm3d.sample_plane2_axis=2",
+            "lbm3d.volume_path=volume.xdmf",
         ]
 
     def loads(log):
@@ -292,7 +294,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
         print("MPI-IO and HDF5 V1 checkpoints rejected", flush=True)
     if refined:
         assert sorted(reference) == [2, 4]
-        check_plane(root / "actual.pvtu", root / "legacy.vtk")
+        check_plane(root / "actual.h5", root / "volume.h5")
     for step, ranks, mode in [
         (1, 4, "weighted_sfc"),
         (2, 1, "weighted_knapsack"),

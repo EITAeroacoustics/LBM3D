@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import math
@@ -16,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "TGV3D"))
+from plane_hdf5 import plane_rows  # noqa: E402
 from T11_mpi_bitwise import run  # noqa: E402
 
 
@@ -86,8 +86,7 @@ def check_uniform(package: Path, storage: bytearray, step: int) -> float:
 
 
 def check_odd_plane(path: Path, side: int) -> float:
-    with path.open(newline="") as stream:
-        rows = list(csv.DictReader(stream))
+    rows = plane_rows(path)
     if len(rows) != 24**2:
         raise ValueError(f"Incomplete odd-step boundary plane: {path}")
     error = 0.0
@@ -110,8 +109,7 @@ def check_odd_plane(path: Path, side: int) -> float:
 
 
 def check_transient_inlet(path: Path) -> float:
-    with path.open(newline="") as stream:
-        rows = list(csv.DictReader(stream))
+    rows = plane_rows(path)
     if len(rows) != 24**2 or any(int(row["i"]) != 0 for row in rows):
         raise ValueError(f"Incomplete transient inlet plane: {path}")
     error = max(
@@ -128,8 +126,7 @@ def check_transient_inlet(path: Path) -> float:
 
 
 def check_transient_outlet(path: Path) -> float:
-    with path.open(newline="") as stream:
-        rows = list(csv.DictReader(stream))
+    rows = plane_rows(path)
     if len(rows) != 24**2 or any(int(row["i"]) != 23 for row in rows):
         raise ValueError(f"Incomplete transient outlet plane: {path}")
     error = max(abs(float(row["rho"]) - 1.0) for row in rows)
@@ -216,7 +213,7 @@ def main() -> None:
             for ranks in (1, 2, 3, 4):
                 extra_options = ()
                 if ranks == 1 and steps == 1:
-                    plane = directory / "odd_inlet.csv"
+                    plane = directory / "odd_inlet.xdmf"
                     extra_options = (
                         f"lbm3d.sample_plane_path={plane}",
                         "lbm3d.sample_plane_axis=0",
@@ -239,7 +236,7 @@ def main() -> None:
                         result["odd_inlet_error"] = check_odd_plane(plane, 0)
                         outlet_run = directory / "odd_outlet"
                         outlet_run.mkdir(exist_ok=True)
-                        outlet_plane = outlet_run / "plane.csv"
+                        outlet_plane = outlet_run / "plane.xdmf"
                         outlet_result, _ = run(
                             args.solver.resolve(strict=True),
                             outlet_run,
@@ -312,7 +309,7 @@ def main() -> None:
         for ranks in (1, 4):
             extra_options = ()
             if ranks == 1:
-                plane = transient / f"inlet_step{steps}.csv"
+                plane = transient / f"inlet_step{steps}.xdmf"
                 extra_options = (
                     f"lbm3d.sample_plane_path={plane}",
                     "lbm3d.sample_plane_axis=0",
@@ -334,7 +331,7 @@ def main() -> None:
                 result["inlet_velocity_error"] = check_transient_inlet(plane)
                 outlet_run = transient / f"outlet_step{steps}"
                 outlet_run.mkdir()
-                outlet_plane = outlet_run / "plane.csv"
+                outlet_plane = outlet_run / "plane.xdmf"
                 outlet_result, _ = run(
                     args.solver.resolve(strict=True),
                     outlet_run,

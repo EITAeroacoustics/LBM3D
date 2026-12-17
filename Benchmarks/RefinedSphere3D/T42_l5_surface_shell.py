@@ -277,7 +277,7 @@ def interior_fraction(blocks: set[Block], block_edge: int) -> dict[str, float | 
     }
 
 
-def center_plane_vtk(path: Path, levels: list[list[Box]]) -> dict[int, int]:
+def center_plane_xdmf(path: Path, levels: list[list[Box]]) -> dict[int, int]:
     sample_y = CENTER[1] + 0.5 * CELL_WIDTH
     cells: list[tuple[int, int, int, int]] = []
     for level in (3, 4, 5):
@@ -305,27 +305,15 @@ def center_plane_vtk(path: Path, levels: list[list[Box]]) -> dict[int, int]:
     for i, k, width, _ in cells:
         corners = ((i, k), (i + width, k), (i + width, k + width), (i, k + width))
         polygons.append([points.setdefault(corner, len(points)) for corner in corners])
-    with path.open("w") as stream:
-        stream.write("# vtk DataFile Version 3.0\n")
-        stream.write("Static L3-L5 sphere-shell geometry; no flow variables\n")
-        stream.write("ASCII\nDATASET UNSTRUCTURED_GRID\n")
-        stream.write(f"POINTS {len(points)} double\n")
-        for i, k in points:
-            stream.write(
-                f"{i * CELL_WIDTH:.17g} {sample_y:.17g} {k * CELL_WIDTH:.17g}\n"
-            )
-        stream.write(f"CELLS {len(cells)} {5 * len(cells)}\n")
-        for polygon in polygons:
-            stream.write("4 " + " ".join(map(str, polygon)) + "\n")
-        stream.write(f"CELL_TYPES {len(cells)}\n")
-        stream.write("9\n" * len(cells))
-        stream.write(f"CELL_DATA {len(cells)}\n")
-        stream.write("SCALARS refinement_level int 1\nLOOKUP_TABLE default\n")
-        for *_, level in cells:
-            stream.write(f"{level}\n")
-        stream.write("SCALARS cell_width double 1\nLOOKUP_TABLE default\n")
-        for _, _, width, _ in cells:
-            stream.write(f"{width * CELL_WIDTH:.17g}\n")
+    from grid_preview import write_grid
+
+    write_grid(
+        path,
+        [(i * CELL_WIDTH, sample_y, k * CELL_WIDTH) for i, k in points],
+        polygons,
+        [c[3] for c in cells],
+        [c[2] * CELL_WIDTH for c in cells],
+    )
     return {level: sum(cell[3] == level for cell in cells) for level in (3, 4, 5)}
 
 
@@ -357,7 +345,7 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=False)
     layout = output / "refinement_layout.txt"
     inputs = output / "inputs"
-    center_plane = output / "surface_shell_center_y.vtk"
+    center_plane = output / "surface_shell_center_y.xdmf"
     write_layout(layout, levels)
     inputs.write_text(
         input_text(
@@ -367,7 +355,7 @@ def main() -> None:
             level_count=6,
         )
     )
-    plane_counts = center_plane_vtk(center_plane, levels)
+    plane_counts = center_plane_xdmf(center_plane, levels)
     level_cells = level_counts(levels)
     manifest = {
         "status": "static_candidate_only",

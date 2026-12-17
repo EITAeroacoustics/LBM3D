@@ -229,7 +229,7 @@ class SelectionTest(unittest.TestCase):
                         jobs.add("regions")
                     else:
                         jobs.add("08")
-                        extra.add("verify")
+                        extra.update({"verify", "field-replay"})
                         controls.add("control")
                         self.assertEqual(targets["verify"], ["--case", "tgv"])
                     self.assertEqual(set(selected["jobs"]), jobs)

@@ -47,11 +47,6 @@ void DeclareField(input::FilePlan& files, std::string const& key,
                   std::string const& path) {
   if (path.empty())
     return;
-  if (!IsScientificOutput(path)) {
-    files.Output(key, path, "plane output");
-    files.Output(key, path + ".partial", "plane output");
-    return;
-  }
   auto file = std::filesystem::path(path);
   auto const stem = file.stem().string();
   if (stem.empty() || stem.find_first_of("<>&\":\r\n") != std::string::npos)
@@ -63,6 +58,18 @@ void DeclareField(input::FilePlan& files, std::string const& key,
 }
 
 namespace {
+void ReadField(input::OptionReader& options, std::string const& key,
+               std::string const& target) {
+  auto const& entry = options.Read(key);
+  auto const& prefix = entry.words.front();
+  auto const name = std::filesystem::path(prefix).filename();
+  if (name.empty() || name == "." || name == ".." || name.has_extension())
+    entry.Fail("expected an output prefix without a file extension");
+  auto const path = prefix + ".xdmf";
+  DeclareField(options.Files(), key, path);
+  options.Set(target, {path});
+}
+
 void ReadProbes(input::OptionReader& options) {
   if (!options.Has("probe.groups"))
     return;
@@ -115,24 +122,19 @@ void ReadDiagnosticOptions(input::OptionReader& options) {
 #endif
   for (std::string key : {"plane", "plane2"}) {
     auto base = key + ".";
-    if (!options.Has(base + "output_file") && !options.Has(base + "axis") &&
+    if (!options.Has(base + "output") && !options.Has(base + "axis") &&
         !options.Has(base + "cell_index") && !options.Has(base + "position"))
       continue;
     auto target = "lbm3d.sample_" + key + "_";
-    auto const& file = options.Read(base + "output_file", target + "path");
-    auto const& path = file.words.front();
-    bool csv = path.ends_with(".csv");
-    if (!csv && !IsScientificOutput(path))
-      file.Fail("expected a .csv, .xdmf or .h5 file");
-    DeclareField(options.Files(), base + "output_file", path);
+    ReadField(options, base + "output", target + "path");
     auto const& axis = options.Read(base + "axis");
     auto direction = std::string("xyz").find(axis.words.front());
     if (axis.words.front().size() != 1 || direction == std::string::npos)
       axis.Fail("expected x, y or z");
     options.Set(target + "axis", {std::to_string(direction)});
     if (options.Has(base + "position")) {
-      if (csv || options.Has(base + "cell_index"))
-        file.Fail("position requires XDMF output without cell_index");
+      if (options.Has(base + "cell_index"))
+        axis.Fail("position and cell_index are mutually exclusive");
       options.Read(base + "position", target + "position").NumberAt<double>();
     } else
       options.Read(base + "cell_index", target + "index").Integer(0);
@@ -141,15 +143,13 @@ void ReadDiagnosticOptions(input::OptionReader& options) {
     options.Read("series.interval_steps", "lbm3d.series_interval_steps")
         .Integer(1);
   for (auto const& [key, target] :
-       {std::pair{"volume.output_file", "lbm3d.volume_path"},
-        std::pair{"surface.density_file", "lbm3d.surfel_density_path"}}) {
+       {std::pair{"volume.output", "lbm3d.volume_path"},
+        std::pair{"surface.output", "lbm3d.surfel_density_path"}}) {
     if (!options.Has(key))
       continue;
-    auto const& file = options.Read(key, target);
-    if (!IsScientificOutput(file.words.front()))
-      file.Fail("expected a .xdmf or .h5 file");
-    DeclareField(options.Files(), key, file.words.front());
+    ReadField(options, key, target);
   }
   ReadProbes(options);
 }
+
 } // namespace lbm3d

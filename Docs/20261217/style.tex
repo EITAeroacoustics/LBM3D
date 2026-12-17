@@ -1,0 +1,21 @@
+\documentclass[UTF8,fontset=fandol,11pt,a4paper]{ctexart}
+\usepackage[margin=23mm,top=25mm,bottom=24mm,headheight=17pt]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,fancyhdr,xcolor,fancyvrb}
+\usepackage[unicode,hidelinks]{hyperref}
+\definecolor{ink}{HTML}{123452}
+\definecolor{sea}{HTML}{00756D}
+\definecolor{fog}{HTML}{EAF5F3}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\color{sea}\bfseries exaflow\quad\color{ink}\small / \quad LBM3D}
+\fancyhead[R]{\small\docname}
+\fancyfoot[L]{\small\color{ink}R3 \quad 2026.12.17 \quad / \quad \texttt{P0 / P1}}
+\fancyfoot[R]{\color{sea}\bfseries\thepage}
+\setlength\parindent{0pt}\setlength\parskip{5pt}
+\renewcommand{\arraystretch}{1.32}
+\newcommand{\code}[1]{{\small\ttfamily\detokenize{#1}}}
+\newcommand{\topic}[1]{\par\medskip{\large\bfseries\color{sea}#1}\par}
+\newcommand{\note}[1]{\par\medskip\begingroup\setlength\fboxsep{9pt}\colorbox{fog}{\parbox{\dimexpr\linewidth-18pt}{\color{ink}#1}}\endgroup\par}
+\newcommand{\page}[2]{\clearpage\pdfbookmark[1]{#2}{ch#1}{\color{sea}\bfseries #1\quad / \quad \docname}\par{\color{ink}\LARGE\bfseries #2}\par\medskip}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{\textcolor{sea}{\small DOI #1}}}
+\newcommand{\startdoc}[1]{\def\docname{#1}\hypersetup{pdftitle={exaflow | #1},pdfauthor={exaflow}}\begin{document}\raggedbottom\sloppy}
+\DefineVerbatimEnvironment{cfg}{Verbatim}{fontsize=\small,frame=leftline,framesep=5pt,rulecolor=\color{sea}}

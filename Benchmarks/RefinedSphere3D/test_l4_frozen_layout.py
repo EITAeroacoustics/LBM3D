@@ -150,7 +150,21 @@ class FrozenL4LayoutTest(unittest.TestCase):
             self.assertEqual(
                 manifest["l4_sampled_ray_thickness"]["sampled_min_outer_cells"], 3.75
             )
-            self.assertTrue((output / "surface_shell_center_y.vtk").is_file())
+            import h5py
+            import xml.etree.ElementTree as ET
+
+            entry = output / "surface_shell_center_y.xdmf"
+            grid = ET.parse(entry).find("Domain/Grid")
+            count = int(grid.find("Topology").attrib["NumberOfElements"])
+            self.assertGreater(count, 0)
+            with h5py.File(entry.with_suffix(".h5")) as archive:
+                self.assertEqual(archive["connectivity"].shape, (count, 4))
+                self.assertEqual(archive["refinement_level"].shape, (count,))
+                self.assertEqual(archive["cell_width"].shape, (count,))
+                for item in grid.iter("DataItem"):
+                    filename, dataset = item.text.split(":")
+                    self.assertEqual(filename, entry.with_suffix(".h5").name)
+                    self.assertIn(dataset, archive)
 
     def test_audit_without_snapshot_requires_frozen_sha(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -35,4 +35,5 @@ jobs:
           c++ -std=c++20 -O1 -ISource/Model -I"$prefix/include" Tools/amrex_layout.cpp \
             "$prefix/lib/libamrex_3d.a" -pthread -o "$RUNNER_TEMP/lbm3d_layout"
           echo "LBM3D_LAYOUT=$RUNNER_TEMP/lbm3d_layout" >> "$GITHUB_ENV"
+      - run: python -m pip install h5py==3.12.1
       - run: python -m unittest discover -s Benchmarks/RefinedSphere3D -p 'test_*.py'

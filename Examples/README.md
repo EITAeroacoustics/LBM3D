@@ -104,7 +104,11 @@ mpiexec -n 1 exaflow --config restart.inputs
 | 结果只有表头 | 确认推进步数至少达到一次采样间隔 |
 | 多卡启动失败 | 每个求解进程绑定一块 GPU，所有进程须访问同一案例包。前处理与求解可使用不同进程数 |
 
-详见[参数说明](InputNames.md)。分层截面填写物理位置，表面密度只用于分层 EB2 包。可直接在 ParaView 打开 center.xdmf 或 surface.xdmf，保持配套 HDF5 文件与之同目录。
+## 查看科学场
+
+在 `run.inputs` 中用 `plane.output`、`plane2.output`、`surface.output` 和 `volume.output` 分别指定不带扩展名的输出前缀。升级配置时请按[参数说明](InputNames.md)改写这些键并去掉文件后缀。探针保留 CSV 文件名。每项科学场生成一对文件，例如 `volume.output = flow` 对应 `flow.h5` 和 `flow.xdmf`。在 ParaView 中打开后者，选择 XDMF 3 读取器。表面 `rho` 为面元质心处的 Cell Data。
+
+分层截面填写物理位置，表面密度只用于分层 EB2 包。可直接在 ParaView 打开 center.xdmf 或 surface.xdmf，保持配套 HDF5 文件与之同目录。
 
 ## 升级旧算例包
 

@@ -19,17 +19,11 @@
 #include <AMReX_Math.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_Print.H>
-
-#include <mpi.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <filesystem>
-#include <fstream>
-#include <iomanip>
 #include <limits>
 #include <string>
 #include <utility>
@@ -42,11 +36,6 @@ namespace {
 constexpr int stencil_radius_cells = 2;
 constexpr int density_ghost_cells = stencil_radius_cells + 1;
 constexpr double affine_pivot_roundoff_ulps = 64.0;
-
-std::string PieceName(std::string const& path, int rank) {
-  std::filesystem::path const output(path);
-  return output.stem().string() + "_rank" + std::to_string(rank) + ".vtp";
-}
 
 std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
                              std::vector<SurfelBoxData> const& local_facets) {
@@ -348,86 +337,6 @@ SampleCentroids(LBM3D const& solver, amrex::MultiFab const& density,
   return sampled;
 }
 
-void WritePiece(std::string const& path,
-                std::vector<SurfelBoxData> const& local_facets,
-                std::vector<std::vector<double>> const& densities) {
-  std::size_t polygon_count = 0;
-  std::size_t vertex_count = 0;
-  for (auto const& box : local_facets) {
-    polygon_count += box.facets.size();
-    for (auto const& facet : box.facets) {
-      vertex_count += facet.vertices.size();
-    }
-  }
-  std::ofstream output(path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Cannot create Surfel VTK piece: " + path);
-  output << std::setprecision(17) << "<?xml version=\"1.0\"?>\n"
-         << "<VTKFile type=\"PolyData\" version=\"0.1\" "
-            "byte_order=\"LittleEndian\">\n"
-         << "<PolyData><Piece NumberOfPoints=\"" << vertex_count
-         << "\" NumberOfVerts=\"0\" NumberOfLines=\"0\" "
-            "NumberOfStrips=\"0\" NumberOfPolys=\""
-         << polygon_count << "\">\n"
-         << "<Points><DataArray type=\"Float64\" NumberOfComponents=\"3\" "
-            "format=\"ascii\">\n";
-  for (auto const& box : local_facets) {
-    for (auto const& facet : box.facets) {
-      for (auto const& vertex : facet.vertices) {
-        output << vertex[0] << ' ' << vertex[1] << ' ' << vertex[2] << '\n';
-      }
-    }
-  }
-  output << "</DataArray></Points>\n<Polys>\n"
-         << "<DataArray type=\"Int64\" Name=\"connectivity\" "
-            "format=\"ascii\">\n";
-  for (std::size_t vertex = 0; vertex < vertex_count; ++vertex) {
-    output << vertex << '\n';
-  }
-  output << "</DataArray>\n<DataArray type=\"Int64\" Name=\"offsets\" "
-            "format=\"ascii\">\n";
-  std::size_t offset = 0;
-  for (auto const& box : local_facets) {
-    for (auto const& facet : box.facets) {
-      offset += facet.vertices.size();
-      output << offset << '\n';
-    }
-  }
-  output << "</DataArray></Polys>\n<CellData Scalars=\"rho\">\n"
-         << "<DataArray type=\"Float64\" Name=\"rho\" "
-            "format=\"ascii\">\n";
-  for (auto const& box_values : densities) {
-    for (double rho : box_values) {
-      output << rho << '\n';
-    }
-  }
-  output << "</DataArray></CellData>\n</Piece></PolyData></VTKFile>\n";
-  output.close();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                   "Cannot finish Surfel VTK piece: " + path);
-}
-
-void WriteParallelHeader(std::string const& path, int ranks) {
-  std::ofstream output(path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      output.good(), "Cannot create parallel Surfel VTK: " + path);
-  output << "<?xml version=\"1.0\"?>\n"
-         << "<VTKFile type=\"PPolyData\" version=\"0.1\" "
-            "byte_order=\"LittleEndian\">\n"
-         << "<PPolyData GhostLevel=\"0\">\n"
-         << "<PCellData Scalars=\"rho\"><PDataArray type=\"Float64\" "
-            "Name=\"rho\"/></PCellData>\n"
-         << "<PPoints><PDataArray type=\"Float64\" "
-            "NumberOfComponents=\"3\"/></PPoints>\n";
-  for (int rank = 0; rank < ranks; ++rank) {
-    output << "<Piece Source=\"" << PieceName(path, rank) << "\"/>\n";
-  }
-  output << "</PPolyData></VTKFile>\n";
-  output.close();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      output.good(), "Cannot finish parallel Surfel VTK: " + path);
-}
-
 } // namespace
 
 void WriteSurfelSurfaceDensity(LBM3D const& finest,
@@ -462,22 +371,7 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
         finest, density, original_to_selected[local_facets[i].box_id],
         plan->requests[i]));
   }
-  if (IsScientificOutput(output_path))
-    return WriteSurfaceXdmf(output_path, finest,
-                            finest.Step() >> package.surfel_level, local_facets,
-                            samples, first_step);
-  int const rank = amrex::ParallelDescriptor::MyProc();
-  std::filesystem::path const piece_path =
-      std::filesystem::path(output_path).parent_path() /
-      PieceName(output_path, rank);
-  WritePiece(piece_path.string(), local_facets, samples);
-  amrex::ParallelDescriptor::Barrier();
-  if (amrex::ParallelDescriptor::IOProcessor()) {
-    WriteParallelHeader(output_path, amrex::ParallelDescriptor::NProcs());
-  }
-  amrex::ParallelDescriptor::Barrier();
-  amrex::Print() << "LBM_SURFEL_DENSITY path=" << output_path
-                 << " sampling=fluid_side_affine_centroid\n";
+  WriteSurfaceXdmf(output_path, finest, finest.Step() >> package.surfel_level,
+                   local_facets, samples, first_step);
 }
-
 } // namespace lbm3d

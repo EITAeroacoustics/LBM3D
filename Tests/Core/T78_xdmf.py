@@ -37,18 +37,18 @@ def main():
             config.write_text(f"""package.directory = {args.package.resolve()}
 fluid.kinematic_viscosity = {args.nu}
 run.max_steps = {step}
-plane.output_file = center_y.xdmf
+plane.output = center_y
 plane.axis = y
 plane.position = {args.center}
-plane2.output_file = center_z.h5
+plane2.output = center_z
 plane2.axis = z
 plane2.position = {args.center}
-surface.density_file = surface.xdmf
+surface.output = surface
 """)
 
             if args.volume:
                 with config.open("a") as out:
-                    out.write("volume.output_file = volume.xdmf\n")
+                    out.write("volume.output = volume\n")
 
             def execute(*options):
                 subprocess.run(
@@ -65,20 +65,6 @@ surface.density_file = surface.xdmf
                 == len(list(directory.glob("*.xdmf")))
                 == 3 + int(args.volume)
             )
-            if ranks == max(args.ranks):
-                execute(
-                    f"package.path={args.package.resolve()}",
-                    f"physics.nu={args.nu}",
-                    f"max_step={step}",
-                    "amrex.the_arena_init_size=0",
-                    "lbm3d.surfel_density_path=surface.pvtp",
-                    "lbm3d.sample_plane_path=center_y.pvtu",
-                    "lbm3d.sample_plane_axis=1",
-                    f"lbm3d.sample_plane_position={args.center}",
-                    "lbm3d.sample_plane2_path=center_z.pvtu",
-                    "lbm3d.sample_plane2_axis=2",
-                    f"lbm3d.sample_plane2_position={args.center}",
-                )
 
 
 if __name__ == "__main__":

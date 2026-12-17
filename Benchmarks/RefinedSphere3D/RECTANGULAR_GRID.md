@@ -23,7 +23,7 @@ L3 上球直径为 96 格，球面到 L3 外界面每侧距离为 2 个物理单
 python3 Benchmarks/RefinedSphere3D/T56_rectangular_sphere_grid.py /path/to/new-grid-directory
 ```
 
-生成的 `center_y_actual_grid.vtk` 是物理 `y=96` 截面的**实际有效网格四边形**，包含 `refinement_level`、`cell_width` 和几何标记 `inside_sphere`，没有流场值。ParaView 中以 Wireframe 显示并按 `cell_width` 着色，可直接检查局部加密范围。求解器末态导出的同名 VTK 还包含密度和速度。长程试算按已约定的 `t*=40` 上限规划，不能将网格结构或短程运行视为精度通过。
+生成的 `center_y_actual_grid.xdmf` 和 `center_y_actual_grid.h5` 是物理 `y=96` 截面的**实际有效网格四边形**，包含 `refinement_level`、`cell_width` 和几何标记 `inside_sphere`，没有流场值。ParaView 中以 Wireframe 显示并按 `cell_width` 着色，可直接检查局部加密范围。求解器末态导出的同名 VTK 还包含密度和速度。长程试算按已约定的 `t*=40` 上限规划，不能将网格结构或短程运行视为精度通过。
 
 ## 当前验证状态
 

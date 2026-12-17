@@ -459,8 +459,8 @@ def validate(
                             raise ValueError("L4 lacks a cut-fluid grow2 guard")
 
 
-def center_plane_vtk(path: Path, levels: list[list[Box]]) -> dict[int, int]:
-    # Show only the L3/L4 neighbourhood; the solver writes the final flow VTK.
+def center_plane_xdmf(path: Path, levels: list[list[Box]]) -> dict[int, int]:
+    # Show only the L3/L4 neighbourhood; the solver writes the final flow XDMF.
     sample_y = CENTER[1] + 0.5 * FINE_WIDTH
     child_footprint = covered_blocks(levels[4], 2)
     cells = []
@@ -480,26 +480,15 @@ def center_plane_vtk(path: Path, levels: list[list[Box]]) -> dict[int, int]:
     for i, k, width, _ in cells:
         corners = ((i, k), (i + width, k), (i + width, k + width), (i, k + width))
         polygons.append([points.setdefault(corner, len(points)) for corner in corners])
-    with path.open("w") as stream:
-        stream.write("# vtk DataFile Version 3.0\nL3-L4 sphere shell geometry\n")
-        stream.write("ASCII\nDATASET UNSTRUCTURED_GRID\n")
-        stream.write(f"POINTS {len(points)} double\n")
-        for i, k in points:
-            stream.write(
-                f"{i * FINE_WIDTH:.17g} {sample_y:.17g} {k * FINE_WIDTH:.17g}\n"
-            )
-        stream.write(f"CELLS {len(cells)} {5 * len(cells)}\n")
-        for polygon in polygons:
-            stream.write("4 " + " ".join(map(str, polygon)) + "\n")
-        stream.write(f"CELL_TYPES {len(cells)}\n")
-        stream.write("9\n" * len(cells))
-        stream.write(f"CELL_DATA {len(cells)}\n")
-        stream.write("SCALARS refinement_level int 1\nLOOKUP_TABLE default\n")
-        for _, _, _, level in cells:
-            stream.write(f"{level}\n")
-        stream.write("SCALARS cell_width double 1\nLOOKUP_TABLE default\n")
-        for _, _, width, _ in cells:
-            stream.write(f"{width * FINE_WIDTH:.17g}\n")
+    from grid_preview import write_grid
+
+    write_grid(
+        path,
+        [(i * FINE_WIDTH, sample_y, k * FINE_WIDTH) for i, k in points],
+        polygons,
+        [c[3] for c in cells],
+        [c[2] * FINE_WIDTH for c in cells],
+    )
     return {level: sum(cell[3] == level for cell in cells) for level in (3, 4)}
 
 
@@ -604,13 +593,13 @@ def main() -> None:
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     layout = output / "refinement_layout.txt"
-    plane = output / "surface_shell_center_y.vtk"
+    plane = output / "surface_shell_center_y.xdmf"
     inputs = output / "inputs"
     if args.frozen_layout:
         layout.write_bytes(frozen_bytes)
     else:
         write_layout(layout, levels)
-    plane_counts = center_plane_vtk(plane, levels)
+    plane_counts = center_plane_xdmf(plane, levels)
     inputs.write_text(
         input_text(
             output / "package", layout, 5, level_count=5, x_sponge_cells=X_SPONGE_CELLS

@@ -206,7 +206,7 @@ def main():
             print("T82_SELECTED_PASS", *sorted(targets))
             return
         # Derive a cut-cell center from the independently written field.
-        run(BASE + "volume.output_file = cells.xdmf\n")
+        run(BASE + "volume.output = cells\n")
         with h5py.File(work / "cells.h5") as volume:
             level = next(g for g in volume.values() if g.attrs["level"] == 3)
             assert level["fluid_valid"][16, 16, 16] == 0
@@ -329,7 +329,7 @@ def main():
             error="outside the restart directory",
         )
         for text in (
-            "volume.output_file = moved-level/new.h5\n",
+            "volume.output = moved-level/new\n",
             "checkpoint.prefix = saved/AA_0/next\n",
         ):
             run(resume + text, 2, True, "outside the restart directory")
@@ -339,7 +339,7 @@ def main():
         for text, ranks, cwd in [
             (resume + GROUPS.format(name="saved/AA_0/new"), 2, work),
             (
-                BASE + "restart.path = saved\nvolume.output_file = state_2/new.h5\n",
+                BASE + "restart.path = saved\nvolume.output = state_2/new\n",
                 1,
                 work,
             ),

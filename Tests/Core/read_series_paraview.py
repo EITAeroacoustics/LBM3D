@@ -152,6 +152,22 @@ def check_centroids(snapshot, package):
     print("Independent centroid fits", len(errors), max(errors))
 
 
+def check_static_mesh(path, times):
+    import h5py
+
+    with h5py.File(path.with_suffix(".h5")) as archive:
+        for key in ("points", "connectivity"):
+            location = f"/Step_{times[0]}/{key}"
+            assert location in archive
+            assert all(f"/Step_{step}/{key}" not in archive for step in times[1:])
+            refs = [
+                node.text.strip()
+                for node in ET.parse(path).findall(".//DataItem")
+                if node.text.strip().endswith("/" + key)
+            ]
+            assert refs == [path.stem + ".h5:" + location] * len(times)
+
+
 def verify(root, package):
     shells = expected_shells(package)
     volumes = read_volumes(package)
@@ -176,6 +192,8 @@ def verify(root, package):
     ):
         for field in fields:
             path = root / name / f"{field}.xdmf"
+            if field != "volume":
+                check_static_mesh(path, times)
             current = frames(path, times)
             if len(times) > 1:
                 assert len(set(current.values())) == len(times)

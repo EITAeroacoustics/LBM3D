@@ -223,7 +223,11 @@ def check(
         for ranks in (1, 2, 4):
             config = work / "compare.inputs"
             config.write_text(
-                run.replace(".xdmf", f"-{ranks}.xdmf")
+                re.sub(
+                    r"(?m)^((?:plane2?|surface|volume)\.output = \S+)$",
+                    rf"\g<1>-{ranks}",
+                    run,
+                )
                 + f"\ncheckpoint.prefix = state{ranks}\ncheckpoint.hdf5_driver = mpio\n"
             )
             log = launch(solver, ranks, "--config", config.name)
@@ -239,8 +243,8 @@ def check(
         for old, new, message in [
             ("plane.axis = y", "plane.axis = q", "expected x, y or z"),
             ("cell_index = 0", "cell_index = 8", "outside the domain"),
-            ("sample_plane.xdmf", "package/file.csv", "new plane output"),
-            ("sample_plane.xdmf", "sample_plane.pvtu", "expected a .csv"),
+            ("sample_plane", "package/file", "new plane output"),
+            ("sample_plane", "sample_plane.csv", "expected an output prefix"),
         ]:
             bad.write_text(run.replace(old, new))
             launch(solver, 1, "--check-config", bad.name, error=message)
@@ -258,7 +262,9 @@ def check(
 
     step = 400 if duct else 11
     extra = (
-        ["lbm3d.sample_plane_path=expected.csv"] if duct else ["checkpoint.interval=10"]
+        ["lbm3d.sample_plane_path=expected.xdmf"]
+        if duct
+        else ["checkpoint.interval=10"]
     )
     launch(
         reference_solver,
@@ -275,7 +281,7 @@ def check(
         config = work / "compare.inputs"
         output = f"plane-{ranks}.xdmf"
         config.write_text(
-            run.replace("sample_plane.xdmf", output)
+            run.replace("sample_plane", Path(output).stem)
             + "\ncheckpoint.prefix = actual\ncheckpoint.hdf5_driver = mpio\n"
             + ("" if duct else "checkpoint.interval = 10\n")
         )
@@ -287,17 +293,18 @@ def check(
             import h5py
             import numpy as np
 
-            expected_plane = np.loadtxt(
-                work / "expected.csv", delimiter=",", skiprows=1
-            )
-            assert (work / output).is_file()
-            with h5py.File((work / output).with_suffix(".h5")) as archive:
-                faces = archive["connectivity"][:].reshape((-1, 6))
-                assert len(faces) == 1024 and (faces[:, 1] == 4).all()
-                centers = archive["points"][:][faces[:, 2:]].mean(axis=1)
-                actual_plane = np.column_stack(
-                    (centers * 2 - 0.5, archive["rho"][:], archive["velocity"][:])
-                )
+            def read_plane(output):
+                assert (work / output).is_file()
+                with h5py.File((work / output).with_suffix(".h5")) as archive:
+                    faces = archive["connectivity"][:].reshape((-1, 6))
+                    assert len(faces) == 1024 and (faces[:, 1] == 4).all()
+                    centers = archive["points"][:][faces[:, 2:]].mean(axis=1)
+                    return np.column_stack(
+                        (centers * 2 - 0.5, archive["rho"][:], archive["velocity"][:])
+                    )
+
+            expected_plane = read_plane("expected.xdmf")
+            actual_plane = read_plane(output)
 
             def ordered(data):
                 return data[np.lexsort(data[:, :3].T)]

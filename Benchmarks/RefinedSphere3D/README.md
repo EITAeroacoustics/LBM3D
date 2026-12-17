@@ -14,7 +14,7 @@
 
 | 脚本 | 检查内容 |
 | --- | --- |
-| `T33_sparse_sphere.py` | 生成 V23 包、分布式读写、静态几何与短程运行；可选末态球心 `x-z`／`x-y` 截面 VTK |
+| `T33_sparse_sphere.py` | 生成 V23 包、分布式读写、静态几何与短程运行；可选末态球心 `x-z`／`x-y` 截面 XDMF |
 | `T34_sparse_sphere_bits.py` | 0／1／2／10 粗步 × 1／2／4 rank 的全部有效区 19 分量逐位一致；y/z 周期且无缓冲时核对质量和动量账本，其他边界组合可比较载荷 |
 | `T35_re250_sparse.py` | 读取完成包做指定 Re、步数和载荷窗口的物理试算；可输出真实粗细网格的末态球心 `x-z`／`x-y` 截面 |
 | `T36_near_wall.py` | 从完成包准备切割格采样点，再分析近壁速度符号与体积加权统计 |
@@ -22,7 +22,7 @@
 | `T40_re250_fixed_gates.py` | 按冻结的 Re=250 阈值审查长程结果，`--check-loads` 另查逐步波动，支持 CSV 或 gzip |
 | `T42_l5_surface_shell.py`、`T44_compact_support_shell.py` | 准备与审核 D96 六层候选布局 |
 | `T58_fluid_routing.py` | 检查静态流体记录跨 rank 路由 |
-| [`T67_surfel_centroid_density.py`](../../Tests/IBM/T67_surfel_centroid_density.py) | 检查 EB2 多边形闭合与朝向、顶点、均匀与非均匀终态密度、每面元一份质心密度，以及 1／2／4 rank 的 `.pvtp` 输出逐值一致 |
+| [`T67_surfel_centroid_density.py`](../../Tests/IBM/T67_surfel_centroid_density.py) | 检查 EB2 多边形闭合与朝向、顶点、均匀与非均匀终态密度、每面元一份质心密度，以及 1／2／4 rank 的 `.xdmf` 输出逐值一致 |
 
 Re=250 双端缓冲 D48 示例。若要复查无缓冲的质量、动量账本，省略 `--x-sponge-cells 12 12`，在新目录写包。
 
@@ -48,7 +48,7 @@ T34 使用 T33 输出的 `inputs`、已完成包和输入二进制 STL，从逐�
 
 **代码回归与定版审查最多使用 D96。** 按[变更范围](../../Tools/regression_selection.md)先选小球或 D48。规模复核使用 [T72](../../Tests/Preprocess/T72_eb_scale.py) 与 [T76](../../Tests/Core/T76_d96_mapping.py) 共用的五层六面缓冲球体。球直径 12，最细层格宽 0.125。L0 的 192×96×96 是全域格数。T72 核查 1／2／4 rank 写包、4／1／2 rank 交叉回读和双卡两粗步。T76 对照实际分区和通信。D144、D192 只保留历史资料，以下研究方案不纳入代码审查。
 
-`--export-center-plane` 在求解结束时写出 `center_y_actual_grid.vtk`（`x-z`）和 `center_z_actual_grid.vtk`（`x-y`），两者均为末步瞬时宏观场；载荷采样由 `--load-interval` 控制，当前 Re=250 稳定性检查须用 `--load-interval 1`。历史稀疏采样不能用于逐步波动复核。
+`--export-center-plane` 在求解结束时写出 `center_y.xdmf`（`x-z`）和 `center_z.xdmf`（`x-y`），两者均为末步瞬时宏观场；载荷采样由 `--load-interval` 控制，当前 Re=250 稳定性检查须用 `--load-interval 1`。历史稀疏采样不能用于逐步波动复核。
 
 分层接口采用守恒体积拆分／合并，Surfel 只在最细有效区生效。相邻层固定 2:1，每个子区距父层边缘至少两父格；物理补丁宽度和界面位置须按案例收敛确定。x 向速度入口／固定密度出口与 y/z 周期组合的缓冲只施加于 L0。详细数值关系见[IBM 方法](../../Source/IBM/METHOD.md)和[并行步序](../../Source/IBM/PARALLEL_SCHEDULE.md)。
 
@@ -114,9 +114,9 @@ python3 -B Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py \
 
 ### 用 ParaView 读取终态 HDF5 输出
 
-在带并行 HDF5 的求解器上，给 `T35_re250_sparse.py` 追加 `--export-format xdmf --export-center-plane --export-surfel-density`。追加 `--export-volume` 可同时写出三维体场。三个导出开关可独立使用，格式默认 XDMF + Parallel HDF5，显式指定 `--export-format vtk` 可导出单帧截面及表面的 VTK 文件。对 `volume.xdmf` 先按 `fluid_valid = 1` 过滤。打开 `center_y.xdmf`（x-z）、`center_z.xdmf`（x-y）和 `surface.xdmf`，各自保留同目录同名的 `.h5`。前两项的密度、速度为单元量，第三项的密度为流体侧重构顶点量。[验收记录](../../Tests/Reviews/hf12_20261213.md)列出选面位置与回读方法。
+在带并行 HDF5 的求解器上，给 `T35_re250_sparse.py` 追加 `--export-center-plane --export-surfel-density`。追加 `--export-volume` 可同时写出三维体场。三个导出开关可独立使用，统一使用 XDMF + Parallel HDF5。对 `volume.xdmf` 先按 `fluid_valid = 1` 过滤。打开 `center_y.xdmf`（x-z）、`center_z.xdmf`（x-y）和 `surface.xdmf`，各自保留同目录同名的 `.h5`。前两项的密度、速度为单元量，第三项的密度为面元质心处流体侧重构值。[验收记录](../../Tests/Reviews/hf12_20261213.md)列出选面位置与回读方法。
 
-要输出时间序列，在选中的 XDMF 导出开关后加 `--export-interval 100`。例如 `--export-format xdmf --export-center-plane --export-surfel-density --export-interval 100` 每 100 个粗步采样双截面和球面，同时保留起点和终点。追加 `--export-volume` 可同步写体场。时间序列记录入口摘要和数据文件大小，避免在求解后由单进程再次读取整段 HDF5 数据。
+要输出时间序列，在选中的 XDMF 导出开关后加 `--export-interval 100`。例如 `--export-center-plane --export-surfel-density --export-interval 100` 每 100 个粗步采样双截面和球面，同时保留起点和终点。追加 `--export-volume` 可同步写体场。时间序列记录入口摘要和数据文件大小，避免在求解后由单进程再次读取整段 HDF5 数据。
 
 
 ### 网格生成与历史对照

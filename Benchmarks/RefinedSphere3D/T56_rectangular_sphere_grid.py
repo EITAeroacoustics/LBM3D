@@ -132,25 +132,16 @@ def write_center_plane(output: Path, regions: tuple, base_width: int) -> list[in
                 solid.append(int((xc - 96) ** 2 + (zc - 96) ** 2 < SPHERE_RADIUS**2))
                 counts[level] += 1
 
-    with output.open("w") as stream:
-        stream.write("# vtk DataFile Version 3.0\n")
-        stream.write("Rectangular sphere refinement: geometry only, no flow data\n")
-        stream.write("ASCII\nDATASET UNSTRUCTURED_GRID\n")
-        stream.write(f"POINTS {len(points)} double\n")
-        for x, z in points:
-            stream.write(f"{x:g} 96 {z:g}\n")
-        stream.write(f"CELLS {len(quads)} {5 * len(quads)}\n")
-        for quad in quads:
-            stream.write(f"4 {' '.join(map(str, quad))}\n")
-        stream.write(f"CELL_TYPES {len(quads)}\n")
-        stream.write("9\n" * len(quads))
-        stream.write(f"CELL_DATA {len(quads)}\n")
-        stream.write("SCALARS refinement_level int 1\nLOOKUP_TABLE default\n")
-        stream.write("\n".join(map(str, levels)) + "\n")
-        stream.write("SCALARS cell_width double 1\nLOOKUP_TABLE default\n")
-        stream.write("\n".join(str(base_width / 2**level) for level in levels) + "\n")
-        stream.write("SCALARS inside_sphere int 1\nLOOKUP_TABLE default\n")
-        stream.write("\n".join(map(str, solid)) + "\n")
+    from grid_preview import write_grid
+
+    write_grid(
+        output,
+        [(x, 96, z) for x, z in points],
+        quads,
+        levels,
+        [base_width / 2**level for level in levels],
+        solid,
+    )
     return counts
 
 
@@ -210,7 +201,7 @@ def main() -> None:
     if args.outer_level and maximum_surface_edge > finest_cell_width:
         raise ValueError("Generated D192 STL has an edge longer than one L4 cell")
     plane_counts = write_center_plane(
-        output / "center_y_actual_grid.vtk", regions, base_width
+        output / "center_y_actual_grid.xdmf", regions, base_width
     )
     effective = [
         raw[level]

@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 from paraview import servermanager
-from paraview.simple import Delete, OpenDataFile, Xdmf3ReaderT, GetParaViewVersion
+from paraview.simple import Delete, Xdmf3ReaderT, GetParaViewVersion
 from vtkmodules.util.numpy_support import vtk_to_numpy
 
 
@@ -66,10 +66,7 @@ def check_shells(points, offsets, ids, end, paired, expected):
 
 
 def read_mesh(path, surface, volumes=None, time=None, *, shells=1):
-    if path.suffix == ".xdmf":
-        reader = Xdmf3ReaderT(FileName=[str(path)])
-    else:
-        reader = OpenDataFile(str(path))
+    reader = Xdmf3ReaderT(FileName=[str(path)])
     if time is None:
         reader.UpdatePipeline()
     else:
@@ -84,29 +81,27 @@ def read_mesh(path, surface, volumes=None, time=None, *, shells=1):
     rho = vtk_to_numpy(data.GetArray("rho"))
     assert len(rho) == cells
     assert np.isfinite(rho).all() and rho.min() > 0
-    topology = mesh.GetPolys() if mesh.IsA("vtkPolyData") else mesh.GetCells()
+    topology = mesh.GetCells()
     offsets = vtk_to_numpy(topology.GetOffsetsArray())
     ids = vtk_to_numpy(topology.GetConnectivityArray())
     assert len(offsets) == cells + 1 and np.all(np.diff(offsets) >= 3)
     assert ids.min() == 0 and ids.max() == points - 1
     assert np.all(np.bincount(ids) > 0)
-    shared = path.suffix == ".xdmf"
-    if shared:
-        assert len(ids) > points
-        assert len(np.unique(xyz, axis=0)) == points
-        end = np.roll(ids, -1)
-        end[offsets[1:] - 1] = ids[offsets[:-1]]
-        assert np.all(ids != end)
-        # Opposite directed edges must be paired. Open edges are allowed
-        # only for a plane (external domain or a solid hole).
-        key = np.minimum(ids, end).astype(np.int64) * points + np.maximum(ids, end)
-        order = np.argsort(key)
-        pairs = np.flatnonzero(np.diff(key[order]) == 0)
-        assert np.all(np.diff(pairs) > 1)
-        a, b = order[pairs], order[pairs + 1]
-        assert np.all(ids[a] == end[b]) and np.all(ids[b] == end[a])
-        if surface:
-            check_shells(points, offsets, ids, end, a, shells)
+    assert len(ids) > points
+    assert len(np.unique(xyz, axis=0)) == points
+    end = np.roll(ids, -1)
+    end[offsets[1:] - 1] = ids[offsets[:-1]]
+    assert np.all(ids != end)
+    # Opposite directed edges must be paired. Open edges are allowed
+    # only for a plane (external domain or a solid hole).
+    key = np.minimum(ids, end).astype(np.int64) * points + np.maximum(ids, end)
+    order = np.argsort(key)
+    pairs = np.flatnonzero(np.diff(key[order]) == 0)
+    assert np.all(np.diff(pairs) > 1)
+    a, b = order[pairs], order[pairs + 1]
+    assert np.all(ids[a] == end[b]) and np.all(ids[b] == end[a])
+    if surface:
+        check_shells(points, offsets, ids, end, a, shells)
 
     if surface:
         vertices = xyz[ids]
@@ -139,32 +134,30 @@ def read_mesh(path, surface, volumes=None, time=None, *, shells=1):
                 if key_cell in volumes:
                     fractions[idx] = min(1.0, volumes[key_cell] / width[idx] ** 3)
                     kinds[idx] = 2 if fractions[idx] > 0 else 1
-        if path.suffix == ".xdmf":
-            assert np.all(kinds > 1)
-            segments = xyz[end] - xyz[ids]
-            assert np.all(np.count_nonzero(segments, axis=1) == 1)
-            perimeter = np.add.reduceat(np.abs(segments).sum(axis=1), offsets[:-1])
-            assert np.array_equal(perimeter, 4 * width)
-            for name, expected in (
-                ("cell_kind", kinds),
-                ("fluid_fraction", fractions),
-                ("fluid_valid", np.ones(cells)),
-            ):
-                actual = vtk_to_numpy(data.GetArray(name))
-                assert np.array_equal(actual, expected), name
-            if shared:
-                # An unsplit coarse edge bordering fine children is a crack.
-                vertices_set = set(map(tuple, xyz))
-                unmatched = np.ones(len(ids), dtype=bool)
-                unmatched[a] = unmatched[b] = False
-                mid = (xyz[ids[unmatched]] + xyz[end[unmatched]]) / 2
-                assert not any(tuple(x) in vertices_set for x in mid)
-            print(
-                "plane cut",
-                sum(kinds == 2),
-                "extra corner references",
-                len(ids) - 4 * cells,
-            )
+        assert np.all(kinds > 1)
+        segments = xyz[end] - xyz[ids]
+        assert np.all(np.count_nonzero(segments, axis=1) == 1)
+        perimeter = np.add.reduceat(np.abs(segments).sum(axis=1), offsets[:-1])
+        assert np.array_equal(perimeter, 4 * width)
+        for name, expected in (
+            ("cell_kind", kinds),
+            ("fluid_fraction", fractions),
+            ("fluid_valid", np.ones(cells)),
+        ):
+            actual = vtk_to_numpy(data.GetArray(name))
+            assert np.array_equal(actual, expected), name
+        # An unsplit coarse edge bordering fine children is a crack.
+        vertices_set = set(map(tuple, xyz))
+        unmatched = np.ones(len(ids), dtype=bool)
+        unmatched[a] = unmatched[b] = False
+        mid = (xyz[ids[unmatched]] + xyz[end[unmatched]]) / 2
+        assert not any(tuple(x) in vertices_set for x in mid)
+        print(
+            "plane cut",
+            sum(kinds == 2),
+            "extra corner references",
+            len(ids) - 4 * cells,
+        )
         rows = np.column_stack(
             (lower, upper, rho, velocity, level, width, kinds, fractions)
         )[kinds > 1]
@@ -205,11 +198,11 @@ def main(root, package):
             assert time == times.setdefault(step, time)
             value = read_mesh(path, surface, volumes, shells=shells)
             assert reference.setdefault((step, name), value) == value, path
-            vtk = path.with_suffix(".pvtp" if surface else ".pvtu")
-            if vtk.exists():
-                assert value == read_mesh(vtk, surface, volumes), vtk
-    for step, name in reference:
-        assert any(root.glob(f"{step}-r*/{name}.pvt*"))
+    if "--t67-reference" in sys.argv:
+        golden = Path(__file__).resolve().parents[1] / "IBM/centroid_reference.sha256"
+        for line in golden.read_text().splitlines():
+            case, expected = line.split()
+            assert reference[case.split("-")[0], "surface"].hex() == expected, case
     print("PASS", times)
 
 

@@ -21,11 +21,11 @@
 | `initial.velocity_amplitude` | `tgv.U0` | 仅 TGV，全周期 |
 | `force.density_x` | `case.force_x` | 单层 uniform，有限的 x 向体积力密度，缺省 0 |
 | `force.density_y` | `duct.force_y` | 仅方管，正的 y 向体积力密度 |
-| `plane.output_file`、`plane.axis`、`plane.cell_index` | `lbm3d.sample_plane_path`、`lbm3d.sample_plane_axis`、`lbm3d.sample_plane_index` | 单层 CSV 或 XDMF，x/y/z 映射为 0/1/2 |
+| `plane.output`、`plane.axis`、`plane.cell_index` | `lbm3d.sample_plane_path`、`lbm3d.sample_plane_axis`、`lbm3d.sample_plane_index` | 单层截面前缀，x/y/z 映射为 0/1/2 |
 | `plane.position` | `lbm3d.sample_plane_position` | XDMF 物理位置，替代索引。第二截面将 plane 换为 plane2 |
 | `series.interval_steps` | `lbm3d.series_interval_steps` | 可选正整数，全部 XDMF 项按完整粗步同步采样，保留起点与终点 |
-| `volume.output_file` | `lbm3d.volume_path` | 单层或分层三维终态，XDMF + Parallel HDF5，默认关闭 |
-| `surface.density_file` | `lbm3d.surfel_density_path` | 分层 EB2 表面面元质心密度，XDMF |
+| `volume.output` | `lbm3d.volume_path` | 单层或分层三维终态，XDMF + Parallel HDF5，默认关闭 |
+| `surface.output` | `lbm3d.surfel_density_path` | 分层 EB2 表面面元质心密度，XDMF |
 | `domain.lower_corner`、`domain.upper_corner` | `geometry.prob_lo`、`geometry.prob_hi` | 三个物理坐标 |
 | `grid.cell_counts` | `amr.n_cell` | 三个正整数 |
 | `grid.max_block_size_cells` | `amr.max_grid_size` | 单值或三轴值，三轴时分别设置 amr.max_grid_size_x/y/z |

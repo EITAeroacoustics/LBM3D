@@ -1,6 +1,6 @@
 """Derive a compact sphere shell from a completed V23 support package.
 
-The new layout and VTK are static candidates. A new package and numerical
+The new layout and XDMF are static candidates. A new package and numerical
 checks are required before the layout can be used for a physical run.
 """
 
@@ -21,7 +21,7 @@ from T38_l4_surface_shell import (
     support_cells,
     validate as validate_l4,
 )
-from T38_l4_surface_shell import center_plane_vtk as center_plane_l4
+from T38_l4_surface_shell import center_plane_xdmf as center_plane_l4
 from T41_l5_package_support import (
     COVERAGE_MODES,
     check_layout as check_l5_layout,
@@ -29,7 +29,7 @@ from T41_l5_package_support import (
     required_blocks,
 )
 from T42_l5_surface_shell import (
-    center_plane_vtk as center_plane_l5,
+    center_plane_xdmf as center_plane_l5,
     interior_fraction,
     ray_thickness,
     validate as validate_l5,
@@ -276,7 +276,7 @@ def generate(
     output.mkdir(parents=True, exist_ok=False)
     layout = output / "refinement_layout.txt"
     destination_inputs = output / "inputs"
-    plane = output / "surface_shell_center_y.vtk"
+    plane = output / "surface_shell_center_y.xdmf"
     write_layout(layout, levels)
     if finest == 5:
         plane_counts = center_plane_l5(plane, levels)

@@ -346,8 +346,6 @@ boundary.z_max.type = periodic
     if "fields" in selected:
         # Each failed solve can leave a probe partial, so give it a unique name.
         for conflict, message in [
-            ("pending-plane.csv.partial", "Cannot reserve sample plane output"),
-            ("late-plane.csv", "Cannot publish sample plane output"),
             ("pending-plane.xdmf.tmp", "Cannot open XDMF staging file"),
             ("late-plane.xdmf", "Cannot publish XDMF output"),
         ]:
@@ -355,20 +353,12 @@ boundary.z_max.type = periodic
             inputs = run.replace("centerline.csv", f"probe-{target}.csv").replace(
                 "run.max_steps = 100", "run.max_steps = 1"
             )
-            inputs += f"\nplane.output_file = {target}\nplane.axis = y\nplane.cell_index = 0\n"
+            inputs += f"\nplane.output = {Path(target).stem}\nplane.axis = y\nplane.cell_index = 0\n"
             conflict_after_preflight(inputs, conflict, f"{message}: {conflict}")
             if target != conflict:
                 assert not (work / target).exists(), target
 
         # A failed publication retains a complete y=0 slice for diagnosis.
-        with (work / "late-plane.csv.partial").open(newline="") as stream:
-            rows = csv.reader(stream)
-            assert next(rows) == ["i", "j", "k", "rho", "ux", "uy", "uz"]
-            for k in range(64):
-                for i in range(128):
-                    row = next(rows)
-                    assert len(row) == 7 and row[:3] == [str(i), "0", str(k)], row
-            assert next(rows, None) is None
         xml = ET.parse(work / "late-plane.xdmf.tmp")
         topology = xml.find("./Domain/Grid/Topology")
         assert topology is not None and topology.get("NumberOfElements") == str(

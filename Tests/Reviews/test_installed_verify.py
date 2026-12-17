@@ -232,7 +232,7 @@ class VerificationTest(unittest.TestCase):
         template = self.root / "share/exaflow/RefinedSphere3D"
         template.mkdir(parents=True)
         (template / "run.inputs").write_text(
-            "package.directory = package\nplane.output_file = center.xdmf\n"
+            "package.directory = package\nplane.output = center\n"
         )
         pairs = []
 

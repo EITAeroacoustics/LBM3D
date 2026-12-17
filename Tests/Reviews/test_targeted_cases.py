@@ -46,15 +46,17 @@ class TargetedCases(unittest.TestCase):
 
         def execute(command, **kwargs):
             if "-np" in command:
-                (work / "final_plane.csv").write_text(
-                    "j,rho,ux,uy,uz\n" + "8,1,0,0,0\n" * 256
-                )
                 return subprocess.CompletedProcess(command, 0, "")
             return subprocess.CompletedProcess(command, 1, errors.pop(0))
 
         self.launch.side_effect = execute
         with patch.object(sys, "argv", ["T17", __file__, str(work), "--only", "plane"]):
-            final.main()
+            with patch.object(
+                final,
+                "plane_rows",
+                return_value=[dict(j=8, rho=1, ux=0, uy=0, uz=0)] * 256,
+            ):
+                final.main()
         self.assertEqual(self.launch.call_count, 4)
         self.assertFalse((work / "batched_points.csv").exists())
         report = json.loads((work / "result.json").read_text())

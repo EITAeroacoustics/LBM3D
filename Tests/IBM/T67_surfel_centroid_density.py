@@ -1,4 +1,4 @@
-"""Validate final Surfel centroid density and 1/2/4-rank VTK output."""
+"""Validate final Surfel centroid density and 1/2/4-rank Parallel HDF5 output."""
 
 from __future__ import annotations
 
@@ -27,77 +27,50 @@ def run(command: list[str], log_path: Path, env: dict[str, str]) -> None:
         )
 
 
-def read_surface(path: Path, ranks: int) -> tuple[list[tuple[tuple, float]], int]:
-    header = ET.parse(path).getroot()
-    assert header.attrib["type"] == "PPolyData"
-    assert header.find("./PPolyData/PCellData/PDataArray[@Name='rho']") is not None
-    pieces = header.findall("./PPolyData/Piece")
-    assert len(pieces) == ranks
+def read_surface(path: Path) -> tuple[list[tuple[tuple, float]], int]:
+    import h5py
+
+    assert ET.parse(path).find(".//Attribute[@Name='rho'][@Center='Cell']") is not None
+    with h5py.File(path.with_suffix(".h5")) as field:
+        points = field["points"][:].tolist()
+        densities = field["rho"][:].ravel().tolist()
+        topology = field["connectivity"][:].ravel().tolist()
+    polygons = len(densities)
     values = []
-    polygons = 0
     edges = Counter()
     signed_volumes = []
     origin = None
-    for piece in pieces:
-        root = ET.parse(path.parent / piece.attrib["Source"]).getroot()
-        poly = root.find("./PolyData/Piece")
-        assert poly is not None
-        points_array = poly.find("./Points/DataArray")
-        rho_array = poly.find("./CellData/DataArray[@Name='rho']")
-        connectivity_array = poly.find("./Polys/DataArray[@Name='connectivity']")
-        offsets_array = poly.find("./Polys/DataArray[@Name='offsets']")
-        assert points_array is not None and rho_array is not None
-        assert connectivity_array is not None and offsets_array is not None
-        coordinates = (
-            [float(value) for value in points_array.text.split()]
-            if points_array.text
-            else []
-        )
-        densities = (
-            [float(value) for value in rho_array.text.split()] if rho_array.text else []
-        )
-        offsets = (
-            [int(value) for value in offsets_array.text.split()]
-            if offsets_array.text
-            else []
-        )
-        connectivity = (
-            [int(value) for value in connectivity_array.text.split()]
-            if connectivity_array.text
-            else []
-        )
-        point_count = int(poly.attrib["NumberOfPoints"])
-        assert len(coordinates) == 3 * point_count
-        assert len(densities) == len(offsets) == int(poly.attrib["NumberOfPolys"])
-        assert not offsets or offsets[-1] == point_count
-        assert connectivity == list(range(point_count))
-        assert all(end - start >= 3 for start, end in zip((0, *offsets[:-1]), offsets))
-        assert all(math.isfinite(rho) and rho > 0.0 for rho in densities)
-        for start, end, rho in zip([0, *offsets][:-1], offsets, densities, strict=True):
-            loop = [tuple(coordinates[3 * i : 3 * i + 3]) for i in range(start, end)]
-            values.append((tuple(sorted(loop)), rho))
-            assert len(set(loop)) == len(loop)
-            assert all(math.isfinite(x) for point in loop for x in point)
-            edges.update(zip(loop, loop[1:] + loop[:1]))
-            # A closed surface with every face reversed still pairs all edges.
-            # Check winding independently of the EB2 normal in the package.
-            if origin is None:
-                origin = loop[0]
-            vectors = [tuple(x - y for x, y in zip(point, origin)) for point in loop]
-            a = vectors[0]
-            for b, c in zip(vectors[1:], vectors[2:]):
-                signed_volumes.append(
-                    sum(
-                        a[i]
-                        * (
-                            b[(i + 1) % 3] * c[(i + 2) % 3]
-                            - b[(i + 2) % 3] * c[(i + 1) % 3]
-                        )
-                        for i in range(3)
+    offset = 0
+    for rho in densities:
+        kind, count = topology[offset : offset + 2]
+        assert kind == 3 and count >= 3 and math.isfinite(rho) and rho > 0
+        indices = topology[offset + 2 : offset + 2 + count]
+        assert len(indices) == count and min(indices) >= 0
+        offset += 2 + count
+        loop = [tuple(points[i]) for i in indices]
+        values.append((tuple(sorted(loop)), rho))
+        assert len(set(loop)) == len(loop)
+        assert all(math.isfinite(x) for point in loop for x in point)
+        edges.update(zip(loop, loop[1:] + loop[:1]))
+        # A closed surface with every face reversed still pairs all edges.
+        # Check winding independently of the EB2 normal in the package.
+        if origin is None:
+            origin = loop[0]
+        vectors = [tuple(x - y for x, y in zip(point, origin)) for point in loop]
+        a = vectors[0]
+        for b, c in zip(vectors[1:], vectors[2:]):
+            signed_volumes.append(
+                sum(
+                    a[i]
+                    * (
+                        b[(i + 1) % 3] * c[(i + 2) % 3]
+                        - b[(i + 2) % 3] * c[(i + 1) % 3]
                     )
-                    / 6
+                    for i in range(3)
                 )
-        polygons += len(offsets)
+                / 6
+            )
+    assert offset == len(topology)
     assert edges and all(
         count == 1 and edges[b, a] == 1 for (a, b), count in edges.items()
     ), "EB2 mesh has a crack, duplicate edge or inconsistent winding"
@@ -186,7 +159,7 @@ def main() -> None:
         for ranks in (1, 2, 4):
             run_dir = args.output / f"step{steps}_rank{ranks}"
             run_dir.mkdir()
-            surface = run_dir / "surface.pvtp"
+            surface = run_dir / "surface.xdmf"
             env["LBM_GPU_MAP"] = ",".join(str(device) for device in range(ranks))
             command = [
                 "mpirun",
@@ -202,20 +175,8 @@ def main() -> None:
                 "amrex.the_arena_init_size=0",
             ]
             run(command, run_dir / "solver.log", env)
-            values, polygons = read_surface(surface, ranks)
+            values, polygons = read_surface(surface)
             assert polygons == facet_count > 0 and len(values) == polygons
-            if ranks == 4:
-                populated_ranks = sum(
-                    int(
-                        ET.parse(run_dir / f"surface_rank{rank}.vtp")
-                        .getroot()
-                        .find("./PolyData/Piece")
-                        .attrib["NumberOfPolys"]
-                    )
-                    > 0
-                    for rank in range(ranks)
-                )
-                assert populated_ranks >= 2
             if steps == 0:
                 # FP32 rest-deviation storage quantizes the uniform initial
                 # populations before the FP64 centroid reconstruction.
