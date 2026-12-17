@@ -1,0 +1,122 @@
+{
+  "added": [
+    "Tests/FWH/HISTORY.md",
+    "Tests/FWH/Matrix_review.md",
+    "Tests/FWH/README.md",
+    "Tests/FWH/run_cpu.sh",
+    "Tests/FWH/run_matrix.py",
+    "Tests/README.md",
+    "Tests/Reviews/test_fwh_matrix.py"
+  ],
+  "modified": [
+    "Acoustics/README.md",
+    "Docs/FWH/history/EITFWH独立声学后处理规划.md",
+    "Docs/FWH/history/FW-H接口冻结记录.md",
+    "Tests/FWH/AMRPulse.md",
+    "Tests/FWH/Interface.md",
+    "Tests/FWH/Positive.md",
+    "Tests/FWH/check_seams.py"
+  ],
+  "removed": [
+    "Tests/FWH/check_amr_pulse.py",
+    "Tests/FWH/check_interface.py",
+    "Tests/FWH/check_positive.py",
+    "Tests/FWH/compare_derivatives.py",
+    "Tests/FWH/read_package.py"
+  ],
+  "unit": [
+    "..................................................",
+    "----------------------------------------------------------------------",
+    "Ran 50 tests in 2.709s",
+    "",
+    "OK"
+  ],
+  "style": "style passed: 0 C++ and 3 Python files",
+  "cli_and_publication": [
+    "controls OK",
+    "effective OK",
+    "auto_buffers OK",
+    "post_resources OK",
+    "sampling OK",
+    "composite OK",
+    "series OK",
+    "storage OK",
+    "restart OK",
+    "integrity OK",
+    "trust OK",
+    "seams OK",
+    "20 races OK"
+  ],
+  "execution": [
+    "Q0 reference env CUDA_VISIBLE_DEVICES= LBM_GPU_MAP= bash $REVIEW/src/Tests/FWH/run_cpu.sh reference",
+    "Q1 reader env CUDA_VISIBLE_DEVICES= LBM_GPU_MAP= bash $REVIEW/src/Tests/FWH/run_cpu.sh reader $REVIEW/lbm3d/bin/lbm3d_post",
+    "Q1 axis env CUDA_VISIBLE_DEVICES= LBM_GPU_MAP= bash $REVIEW/src/Tests/FWH/run_cpu.sh axis $REVIEW/lbm3d/bin/lbm3d_post",
+    "Q2 composite env CUDA_VISIBLE_DEVICES=2,3 LBM_GPU_MAP=2,3 /usr/bin/python3 -B $REVIEW/src/Tests/FWH/check_composite.py --preprocess $REVIEW/lbm3d/bin/lbm3d_preprocess --solver $REVIEW/lbm3d/bin/lbm3d --post $REVIEW/lbm3d/bin/lbm3d_post --ranks 2",
+    "RUN clock",
+    "5760 clock windows PASS",
+    "PASS clock (0 s)",
+    "RUN v1",
+    "near  1536 surfels  1538 vertices",
+    "far  2048 surfels  2050 vertices",
+    "PASS  steps [102, 103, 104, 105, 106, 107]  86016 FP64 values verified",
+    "near  1536 surfels  1538 vertices",
+    "far  2048 surfels  2050 vertices",
+    "PASS  steps [105, 106, 107]  43008 FP64 values verified",
+    "near  1536 surfels  1538 vertices",
+    "far  2048 surfels  2050 vertices",
+    "PASS  steps []  0 FP64 values verified",
+    "PASS  8 damaged fixtures rejected",
+    "PASS v1 (1 s)",
+    "DONE reference 0.85s",
+    "RUN versions",
+    "near  1536 surfels  1538 vertices",
+    "far  2048 surfels  2050 vertices",
+    "PASS  steps [102, 103, 104, 105, 106, 107]  86016 FP64 values verified",
+    "near  1536 surfels  1538 vertices",
+    "far  2048 surfels  2050 vertices",
+    "PASS  steps [105, 106, 107]  43008 FP64 values verified",
+    "PASS V1 and V2 ID reorder, authorized prefixes, mixed version rejected",
+    "PASS versions (12 s)",
+    "DONE reader 12.29s",
+    "RUN axis_budget",
+    "65536 EITFWH_MEMORY surface=cube peak_rank_bytes=72480 sample_bytes=6144 geometry_estimate_bytes=4608 receiver_bytes=32 output_bytes=64 axis_bytes=65536 csv_peak_bytes=460 phase_cache_bytes=96 status=estimate",
+    "150000 EITFWH_MEMORY surface=cube peak_rank_bytes=72480 sample_bytes=6144 geometry_estimate_bytes=4608 receiver_bytes=32 output_bytes=64 axis_bytes=65536 csv_peak_bytes=460 phase_cache_bytes=96 status=estimate",
+    "PASS CSV guards, sealed axes, short tail and corruption",
+    "PASS axis_budget (13 s)",
+    "DONE axis 12.83s",
+    "b0 1176 0 0.0",
+    "b1 1760 0 0.0",
+    "ball 638 47 5.329070518200751e-15",
+    "ball_half 2541 181 5.329070518200751e-15",
+    "fine 96 0 0.0",
+    "oval 638 47 5.329070518200751e-15",
+    "oval_half 2541 181 5.329070518200751e-15",
+    "tube 701 50 5.329070518200751e-15",
+    "tube_half 2739 210 3.552713678800501e-15",
+    "b0 1176 0 0.0",
+    "b1 1760 0 0.0",
+    "ball 638 47 5.329070518200751e-15",
+    "ball_half 2541 181 5.329070518200751e-15",
+    "fine 96 0 0.0",
+    "oval 638 47 5.329070518200751e-15",
+    "oval_half 2541 181 5.329070518200751e-15",
+    "tube 701 50 5.329070518200751e-15",
+    "tube_half 2739 210 3.552713678800501e-15",
+    "PASS mixed surfaces, weights, partition, continuation, new and post",
+    "DONE composite 22.79s"
+  ],
+  "negative_cases": [
+    {
+      "exit": 2,
+      "error": "run_matrix.py: error: select two distinct GPUs"
+    },
+    {
+      "exit": 1,
+      "error": [
+        "FAILED versions",
+        "FAILED reader: 1"
+      ]
+    }
+  ],
+  "performance_eligible": false
+}

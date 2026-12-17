@@ -563,6 +563,15 @@ def run(work, args):
     )
 
 
+def publish_report(output, result):
+    # Concurrent runs can finish after both passed preflight. Link a complete
+    # file on the same filesystem so even a late destination is never replaced.
+    with TemporaryDirectory(dir=output.parent) as folder:
+        staged = Path(folder) / "seams.json"
+        staged.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+        os.link(staged, output)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for key in ("preprocess", "solver", "post", "trace", "output"):
@@ -571,5 +580,8 @@ if __name__ == "__main__":
     os.environ.setdefault("LBM_GPU_MAP", "0,1")
     with TemporaryDirectory() as folder:
         result = run(Path(folder), args)
+    try:
+        publish_report(args.output, result)
+    except OSError as exc:
+        parser.error(f"cannot publish {args.output}: {exc}")
     print("PASS AMR geometry, WLS-8, AA replay, restart, waves and spectra")
-    args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

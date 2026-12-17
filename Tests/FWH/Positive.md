@@ -1,6 +1,6 @@
 # 粗细交界非负权重验证
 
-2026-12-16 · [测试脚本](check_positive.py) · [逐方向、逐轮与支撑直方图](positive.json) · [基准与试验布局](Interface.md)
+2026-12-16 · [测试脚本](HISTORY.md#check_positive) · [逐方向、逐轮与支撑直方图](positive.json) · [基准与试验布局](Interface.md)
 
 ## 方法与边界
 
@@ -84,6 +84,7 @@ IDW8 本次球形脉冲总误差最低，但存在 0.316H 的一阶矩分量残�
 
 ```sh
 CUDA_VISIBLE_DEVICES=1,3 LBM_GPU_MAP=1,3 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+# Run inside the restored lbm3d-fwh-20261217 candidate.
 python3 Tests/FWH/check_positive.py --preprocess cpu/lbm3d_preprocess \
   --solver prod/lbm3d_fwh_acceptance --output positive.json
 ```

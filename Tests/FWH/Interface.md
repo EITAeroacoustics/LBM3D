@@ -1,6 +1,6 @@
 # FW-H 粗细交界质心重构对照
 
-2026-12-16 · [Python 生成与验算](check_interface.py) · [GPU 与 MPI 测量](InterfaceBench.H) · [逐方向及逐轮数据](interface.json)
+2026-12-16 · [Python 生成与验算](HISTORY.md#check_interface) · [GPU 与 MPI 测量](InterfaceBench.H) · [逐方向及逐轮数据](interface.json)
 
 ## 结论与建议
 
@@ -97,6 +97,7 @@ JSON 中 per_rank 每行依次为输出行、去重源格、支撑关系、发�
 
 ```sh
 CUDA_VISIBLE_DEVICES=0,1 LBM_GPU_MAP=0,1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+# Run inside the restored lbm3d-fwh-20261217 candidate.
 python3 Tests/FWH/check_interface.py --preprocess cpu/lbm3d_preprocess \
   --solver prod/lbm3d_fwh_acceptance --output interface.json
 ```

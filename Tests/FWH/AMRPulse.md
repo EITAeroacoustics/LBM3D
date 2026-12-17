@@ -1,6 +1,6 @@
 # 双层 AMR 声波传播与 FW-H 联合收敛
 
-2026-12-16 · [验证脚本](check_amr_pulse.py) · [逐档原始指标](amr_pulse.json) · [四级指标定义](../../Docs/FWH/history/EITFWH独立声学后处理规划.md#六联合收敛四级指标)
+2026-12-16 · [验证脚本](HISTORY.md#check_amr_pulse) · [逐档原始指标](amr_pulse.json) · [四级指标定义](../../Docs/FWH/history/EITFWH独立声学后处理规划.md#六联合收敛四级指标)
 
 ## 结论
 
@@ -128,6 +128,7 @@
 
 ```sh
 CUDA_VISIBLE_DEVICES=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+# Run inside the restored lbm3d-fwh-20261217 candidate.
 python3 Tests/FWH/check_amr_pulse.py --preprocess cpu/lbm3d_preprocess \
   --solver prod/lbm3d_fwh_acceptance --post cpu/Acoustics/lbm3d_post \
   --output amr_pulse.json
