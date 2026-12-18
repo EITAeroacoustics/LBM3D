@@ -84,10 +84,10 @@ python3 -B Tools/plan_regression.py --release
 
 ### WMLES 补充选测
 
-通用计划将模型专项的触发文件列在 `additional.wmles` 中。核心专项使用 `--core-only`，此时 `wmles` 进入 `excluded`，共享源码触发的核心测试仍保留。需要模型专项时，向两个脚本传入相同的文件列表。下例生成[曲面测试](../Benchmarks/ChannelWMLES/TESTS.md#补充选测规则)清单。
+通用计划将模型专项的触发文件列在 `additional.wmles` 中。核心专项使用 `--core-only`，共享源码触发的核心测试仍保留。模型专项向两个脚本传入相同的文件列表。下例覆盖平壁统计和无壁 LES 衰减。
 
 ```sh
-set -- Source/Preprocess/EbTransport.cpp Tests/Preprocess/wall_receiver.py
+set -- Source/LBM3D/WallLaw.H Benchmarks/ChannelWMLES/statistics_window.py Benchmarks/TGV3D/smagorinsky_decay.py
 python3 Tools/plan_regression.py --paths "$@" --json > plan.json
 python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 ```
@@ -195,7 +195,12 @@ D 表示球直径除以最细层格宽。日常优先小球或 D48。需要规�
 
 不生成或计算 D144、D192，不按旧调度脚本回放。历史报告与合成标量的格式检查可保留。D96 与旧规模的负载、表面离散和缓冲布局不同，不能直接比较耗时。该限制仅用于测试，不改变生产求解器。TGV 规模和 T16 方管 128／256／512 三档保持原规则，128 档效率仅供参考。
 
+T75、T84 加 `--two-gpu` 仅使用 GPU 0、1，将原有 2→4 续算切换成 2→1。T84 可叠加 `--quick`。T77 使用 `--ranks 2 --read-ranks 1 --gpu-map 0,1 --repeats 1` 做短程正确性检查。四卡和性能验证另列。
+
 ## FW-H 人工参考
+
+- `fwh-planar` 使用 [5 步平壁联合用例](../Tests/FWH/check_planar_les.py)，两卡复核模型、观察器、科学输出与 FW-H 扩展恢复，要求 CPU 前处理启用基准案例。
+
 
 任务书、采样协议、验收台账、P2-A 参考脚本或参考数据变更时选 A 至 G。样例文件对变更时选 B 至 G。P2-B 写入脚本选 B、D、E、F、G，ParaView 读取脚本选 B、G，B 的驱动只选 B。独立回放模块选 C 至 G，换序测试脚本选 C、D、G。运动模块选 D、E、G，运动测试脚本选 D、G。P2-E 的 MPI 源码或驱动脚本选 E、F、G。资源脚本只选 F，逐进程 CSV 作为本地证据复核。移交脚本、V1 协议、使用说明及预期摘要只选 G。完整选测包括七项，纯核心模式均排除。外部依赖不全的项目标待验。未登记的脚本继续提示人工评估。
 

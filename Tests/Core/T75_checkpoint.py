@@ -100,14 +100,20 @@ def compare_checkpoints(left: Path, right: Path):
             raise AssertionError(f"AA block count mismatch {left} {right}")
 
 
-def check(root, writer, solver, refined, subfiling, core_only=False):
+def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=False):
+    reader = 1 if two_gpu else 4
+
     def run(n, *args, cpu=False, reject=""):
         command = ["mpirun", "--bind-to", "none", "-np", str(n)]
         command += [str(writer)] if cpu else ["python3", str(RANK_WRAPPER), str(solver)]
         result = subprocess.run(
             [*command, *args],
             cwd=root,
-            env=dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="2"),
+            env=dict(
+                os.environ,
+                LBM_GPU_MAP="0,1" if two_gpu else "0,1,2,3",
+                OMP_NUM_THREADS="2",
+            ),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -170,7 +176,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
         # The model suite also verifies model identity across an odd-step restart.
         les = ("turbulence.model=smagorinsky", "turbulence.cs=0.1")
         solve(2, "les", 3, *les, "checkpoint.interval=1")
-        solve(4, "les_resume", 3, *les, "restart.path=les_1")
+        solve(reader, "les_resume", 3, *les, "restart.path=les_1")
         compare("les_3", "les_resume_3")
         for changed in ((), (les[0], "turbulence.cs=0.12")):
             solve(
@@ -246,7 +252,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
             .splitlines()[0]
             .endswith(" subfiling")
         )
-        for step, ranks in [(1, 4), (2, 1)]:
+        for step, ranks in [(1, reader), (2, 1)]:
             target = f"from_striped{step}"
             result = solve(
                 ranks,
@@ -268,7 +274,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
         preflight("striped_1", "HDF5")
         solve(2, "bad", 4, "restart.path=striped_1", reject="HDF5")
         print(
-            f"refined={refined} subfiling 2->4/1 exact, missing shard rejected",
+            f"refined={refined} subfiling 2->{reader}/1 exact, missing shard rejected",
             flush=True,
         )
     if not refined:
@@ -289,14 +295,20 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
         )
         assert not (root / "removed_1").exists() and not (root / "removed_2").exists()
         make_hdf5_v1(root / "base_1", root / "v1")
-        solve(4, "upgrade", 2, "restart.path=v1", reject="HDF5 V2 checkpoint required")
+        solve(
+            reader,
+            "upgrade",
+            2,
+            "restart.path=v1",
+            reject="HDF5 V2 checkpoint required",
+        )
         assert not list(root.glob("upgrade_*"))
         print("MPI-IO and HDF5 V1 checkpoints rejected", flush=True)
     if refined:
         assert sorted(reference) == [2, 4]
         check_plane(root / "actual.h5", root / "volume.h5")
     for step, ranks, mode in [
-        (1, 4, "weighted_sfc"),
+        (1, reader, "weighted_sfc"),
         (2, 1, "weighted_knapsack"),
         (3, 2, "automatic"),
     ]:
@@ -350,7 +362,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False):
         finally:
             (checkpoint / "Header").write_bytes(header)
             (checkpoint / "Complete").write_bytes(marker)
-    solve(4, "copy", 1, "restart.path=base_1")
+    solve(reader, "copy", 1, "restart.path=base_1")
     compare("base_1", "copy_1")
     solve(2, "base", 4, reject="existing directories are protected")
     solve(
@@ -420,6 +432,9 @@ def main():
         action="store_true",
         help="Include HDF5 Subfiling remapping and missing-shard checks",
     )
+    parser.add_argument(
+        "--two-gpu", action="store_true", help="Use 2->1 restart instead of 2->4"
+    )
     args = parser.parse_args()
     for refined in (False, True):
         target = "refined" if refined else "single"
@@ -433,6 +448,7 @@ def main():
                 refined,
                 args.subfiling,
                 core_only=args.core_only,
+                two_gpu=args.two_gpu,
             )
     if args.core_only:
         print("CHECKPOINT_CORE_PASS laminar resolved")

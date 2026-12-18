@@ -227,6 +227,16 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PRE
 
 按[独立复审与复现步骤](P5_F4.md)检查 SDK、安装版及选测清单。普通包绑定见 [C3](P5_C3.md)，核心多域在线发布见 [C6](P5_C6.md)。[C3.1](P5_C31.md)使用已封存的真实流场。J1 单列完整耦合在线验收。旧隔离运行器不在交付范围内。
 
+## 平壁 LES 与 FW-H 联合回归
+
+使用含基准案例的 CPU 前处理器和关闭测试钩子的生产求解器。选测任务为 `fwh-planar`。
+
+```sh
+CUDA_VISIBLE_DEVICES=0,1 python3 -B Tests/FWH/check_planar_les.py --preprocess "$PREP" --solver "$SOLVER"
+```
+
+48×16×24 通道运行 5 步，在第 3 步从 1 卡切到 2 卡。对照默认分子路径与显式零系数的状态及断点身份、旧同格反射、平壁插值在开关采样前后的 AA 数据和 5 帧可穿透面数据。检查平面及体场发布、实际壁面剪切和剖面日志，以及模型参数或扩展不匹配的拒绝路径。非默认参数仅用于测试身份校验。
+
 ## I0～I6 输入及分级预检回归
 
 - `check_p3_archive.py` 和 `check_p4_mixed.py` 覆盖形状、实体自动判型，显式类型兼容与冲突、对齐后重合、空窗口、容量报告及真实归档恢复。

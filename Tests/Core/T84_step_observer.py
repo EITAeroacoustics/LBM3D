@@ -71,7 +71,10 @@ def observations(log, level, *, stop, start=0, checkpoints=()):
 
 
 def check(args, work, level, cell):
-    env = dict(os.environ, OMP_NUM_THREADS="1", LBM_GPU_MAP="0,1,2,3")
+    sizes = (1, 2) if args.two_gpu else (1, 2, 4)
+    reader = 1 if args.two_gpu else 4
+    devices = "0,1" if args.two_gpu else "0,1,2,3"
+    env = dict(os.environ, OMP_NUM_THREADS="1", LBM_GPU_MAP=devices)
     env.pop("DISPLAY", None)
     env.pop("CUDA_VISIBLE_DEVICES", None)
 
@@ -167,7 +170,7 @@ def check(args, work, level, cell):
     )
     zero = BASE.format(stop=0)
     zero_log = launch("zero", args.verification, zero + option)
-    for ranks in (1, 2, 4):
+    for ranks in sizes:
         inputs = paired if ranks == 2 else base + option
         log = launch(f"r{ranks}", args.verification, inputs, ranks)
         values = observations(
@@ -184,12 +187,13 @@ def check(args, work, level, cell):
         assert (work / f"state_{step}/Complete").is_file()
         assert (work / f"state_{step}/ProbeSegments").is_file()
     restart = base + option + f"restart.path = state_{checkpoint}\n"
-    log = launch("restart", args.verification, restart, 4)
+    log = launch("restart", args.verification, restart, reader)
     assert (
         observations(log, level, stop=stop, start=checkpoint) == expected[checkpoint:]
     )
     print(
-        f"T84 PASS level={level} steps=0..{stop} ranks=1,2,4 restart=2->4", flush=True
+        f"T84 PASS level={level} steps=0..{stop} ranks={sizes} restart=2->{reader}",
+        flush=True,
     )
 
 
@@ -201,6 +205,9 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument(
         "--quick", action="store_true", help="Restart at 3 and stop at 6"
+    )
+    parser.add_argument(
+        "--two-gpu", action="store_true", help="Use 2->1 restart instead of 2->4"
     )
     args = parser.parse_args()
     args.preprocess = args.preprocess.resolve(strict=True)
