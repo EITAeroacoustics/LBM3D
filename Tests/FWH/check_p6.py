@@ -85,7 +85,7 @@ def check(w, mach):
     assert np.max(abs(np.linalg.norm(X - tau[:, None] * u, axis=1) - C * tau)) < 1e-12
     ref = np.column_stack([source(X, u, f)[:, 0] for f in W])
     path = w / "fwh.inputs"
-    opts = f"input.file = {w}/fwh.xdmf\nestimate.test.surfaces = box\nflow.velocity = {u[0]} 0 0\nfrequency.bins = 4 8\n"
+    opts = f"input.file = {w}/fwh.xdmf\nestimate.test.surfaces = box\nreference.velocity = {u[0]} 0 0\nfrequency.bins = 4 8\n"
     for bad in [
         "",
         "observer.positions = 1 2 3\n",
@@ -99,11 +99,8 @@ def check(w, mach):
         raise AssertionError(bad)
 
     def run(order, block):
-        path.write_text(
-            opts
-            + f"observer.file = {w}/obs.csv\ntime.order = {order}\nblock.frames = {block}\n"
-        )
-        [(name, ids, values)] = solve(path)
+        path.write_text(opts + f"observer.file = {w}/obs.csv\ntime.order = {order}\n")
+        [(name, ids, values)] = solve(path, block_frames=block)
         assert ids == ["down", "up", "side"]
         return values
 

@@ -18,7 +18,7 @@ from itertools import islice, chain
 from pathlib import Path
 import numpy as np
 from . import job
-from .replay import read_frames, require
+from .replay import read_frames, read_timeline, require
 
 
 def controls(path):
@@ -64,6 +64,96 @@ def outside(x, g):
         and abs(np.arctan2(num, den).sum()) < 1e-6,
         "observer inside/on surface. Move the receiver outside the closed surface.",
     )
+
+
+def triangle_batches(g):
+    """Bound scratch storage for polygon fans, including non-quad solid walls."""
+    points = g["coordinates"]
+    ids = g["connectivity"].ravel()
+    batch = []
+    i = 0
+    while i < len(ids):
+        count = int(ids[i + 1])
+        for j in range(2, count):
+            batch.append((ids[i + 2], ids[i + j + 1], ids[i + j + 2]))
+            if len(batch) == 4096:
+                yield points[batch]
+                batch.clear()
+        i += count + 2
+    if batch:
+        yield points[batch]
+
+
+def distance2(triangles, x):
+    """Minimum squared distance to triangle interiors, edges or vertices."""
+
+    def dot(a, b):
+        return np.einsum("ij,ij->i", a, b)
+
+    a, b, c = triangles.transpose(1, 0, 2)
+    normal = np.cross(b - a, c - a)
+    norm2 = dot(normal, normal)
+    inside = norm2 > 0
+    best = np.inf
+    for p, q in ((a, b), (b, c), (c, a)):
+        edge = q - p
+        delta = x - p
+        inside &= dot(np.cross(edge, delta), normal) >= 0
+        size = dot(edge, edge)
+        t = np.divide(dot(delta, edge), size, out=np.zeros_like(size), where=size > 0)
+        diff = delta - np.clip(t, 0.0, 1.0)[:, None] * edge
+        best = min(best, dot(diff, diff).min())
+    if inside.any():
+        height = dot(x - a, normal)[inside]
+        best = min(best, (height**2 / norm2[inside]).min())
+    return best
+
+
+def observer_distances(first, names, obs, record):
+    from .motion import RigidPose
+
+    # Compare in the material frame of each selected surface at first emission.
+    # The rotating sweep exclusion check is a separate full-revolution test.
+    nearest = {tuple(x): (math.inf, None) for x in obs.values()}
+    for name in names:
+        s = first.surfaces[name]
+        pose = RigidPose.at(first.motions[s["attributes"]["region_id"]], first.time)
+        local = {
+            x: pose.origin + (np.asarray(x) - pose.origin) @ pose.rotation
+            for x in nearest
+        }
+        for triangles in triangle_batches(s["geometry"]):
+            lower = triangles.min(axis=(0, 1))
+            upper = triangles.max(axis=(0, 1))
+            for x, y in local.items():
+                delta = np.maximum(np.maximum(lower - y, y - upper), 0.0)
+                if delta @ delta >= nearest[x][0]:
+                    continue
+                d = distance2(triangles, y)
+                if d < nearest[x][0]:
+                    nearest[x] = (d, name)
+    for key, x in obs.items():
+        d, name = nearest[tuple(x)]
+        require(math.isfinite(d), f"observer {key}: invalid distance")
+        record["observers"][key].update(
+            nearest_surface=name, first_frame_distance=math.sqrt(d)
+        )
+    record["distance_at_emission"] = float(first.time)
+
+
+def window_tables(record, estimates, union, joint):
+    result = {}
+    for label, names in estimates.items():
+        key = tuple(union if joint else names)
+        if key not in result:
+            group = f"group_{len(result) + 1}"
+            table = {}
+            result[key] = group, table
+            record["observer_windows"][group] = table
+        record["window_groups"][label] = result[key][0]
+    record["workers_effective"] = min(record["workers_requested"], len(result))
+    record["joint_window"] = joint
+    return {key: table for key, (_, table) in result.items()}
 
 
 def stamp(stat):
@@ -139,19 +229,8 @@ def uniform(frames, origin, dt):
         yield frame
 
 
-def integrate(first, dt, names, obs, stream, order, bins, clock, *, split=False):
-    start_time = perf_counter()
-    meta = first.metadata
-    c = meta["sound_speed"]
-    rho = meta["reference_density"]
-    m = -stream / c
-    require(m @ m < 1, "subsonic flow required")
-    count = meta["committed_count"]
-    require(
-        np.all((bins > 0) & (bins <= (count - 1) // 2)),
-        "positive DFT bins below Nyquist required",
-    )
-    omega = 2 * np.pi * bins / (dt * count)
+def check_geometry(first, names, obs, stream, bins):
+    c = first.metadata["sound_speed"]
     for name in names:
         require(name in first.surfaces, f"unknown surface {name}")
     surfaces = [first.surfaces[n] for n in names]
@@ -171,6 +250,11 @@ def integrate(first, dt, names, obs, stream, order, bins, clock, *, split=False)
                 except ValueError as exc:
                     raise ValueError(
                         f"surface {surface}, observer {key}: {exc}"
+                        + (
+                            f" ({obs.location(key)})"
+                            if hasattr(obs, "location")
+                            else ""
+                        )
                     ) from exc
         else:
             from .rotating import check_sweep
@@ -183,6 +267,45 @@ def integrate(first, dt, names, obs, stream, order, bins, clock, *, split=False)
             except ValueError as exc:
                 raise ValueError(f"surface {surface}: {exc}") from exc
             rotating = True
+    return surfaces, solid, rotating
+
+
+def fixed_bounds(rays, count, order, dt, obs, first_time, individual):
+    start = min(t.min() for t, *_ in rays)
+    width = order // 2
+    end = count - width
+    begin = width + int(np.ceil((max(t.max() for t, *_ in rays) - start) / dt))
+    if begin >= end:
+        limits = list(zip(obs, rays))
+        near = min(limits, key=lambda item: item[1][0].min())[0]
+        far = max(limits, key=lambda item: item[1][0].max())[0]
+        raise ValueError(
+            f"no common reception interval: observers {near}, {far}; missing {begin - end + 1} frames. Extend the recording or split distant observers."
+        )
+    if individual is not None:
+        for key, (t, *_) in zip(obs, rays):
+            lo = width + int(np.ceil((t.max() - start) / dt))
+            hi = end + int(np.floor((t.min() - start) / dt))
+            individual[key] = job.window(first_time + start, dt, lo, hi)
+    return start, begin, end
+
+
+def integrate(
+    first, dt, names, obs, stream, order, bins, clock, *, split=False, individual=None
+):
+    start_time = perf_counter()
+    meta = first.metadata
+    c = meta["sound_speed"]
+    rho = meta["reference_density"]
+    m = -stream / c
+    require(m @ m < 1, "subsonic flow required")
+    count = meta["committed_count"]
+    require(
+        np.all((bins > 0) & (bins <= (count - 1) // 2)),
+        "positive DFT bins below Nyquist required",
+    )
+    omega = 2 * np.pi * bins / (dt * count)
+    surfaces, solid, rotating = check_geometry(first, names, obs, stream, bins)
     if rotating:
         from .rotating import integrate_walls
 
@@ -198,6 +321,7 @@ def integrate(first, dt, names, obs, stream, order, bins, clock, *, split=False)
                 dt,
                 stream,
                 split=split,
+                individual=individual,
             )
         )
 
@@ -211,17 +335,10 @@ def integrate(first, dt, names, obs, stream, order, bins, clock, *, split=False)
         delay, h, a, k = ray(x - geometry("centroid"), c, m, geometry("area"))
         rays.append((delay, h, a, k))
     clock["propagation_s"] += perf_counter() - ray_start
-    start = min(t.min() for t, *_ in rays)
+    start, begin, end = fixed_bounds(
+        rays, count, order, dt, obs, first.time, individual
+    )
     width = order // 2
-    end = count - width
-    begin = width + int(np.ceil((max(t.max() for t, *_ in rays) - start) / dt))
-    if begin >= end:
-        limits = list(zip(obs, rays))
-        near = min(limits, key=lambda item: item[1][0].min())[0]
-        far = max(limits, key=lambda item: item[1][0].max())[0]
-        raise ValueError(
-            f"no common reception interval: observers {near}, {far}; missing {begin - end + 1} frames. Extend the recording or split distant observers."
-        )
     trace = np.zeros((len(obs), count))
     spectrum = np.zeros((len(obs), len(bins)), complex)
     history = deque(maxlen=order + 1)
@@ -287,9 +404,11 @@ def integrate(first, dt, names, obs, stream, order, bins, clock, *, split=False)
     )
 
 
-def solve(path):
+def solve(path, *, block_frames=None):
     pair = InputPair()
-    yield from checked_results(job.plan(path, pair, job.available()), pair)
+    yield from checked_results(
+        job.plan(path, pair, job.available(), block_frames=block_frames), pair
+    )
 
 
 def checked_results(options, pair):
@@ -300,6 +419,7 @@ def checked_results(options, pair):
             if result is None:
                 break
             pair.verify()
+            pair.record["field_payload_checked"] = True
             label, _, (times, _, _, _) = result
             require(
                 len(times) > 0 and np.isfinite(times).all(),
@@ -327,8 +447,7 @@ def advance(item):
     return perf_counter() - start, None
 
 
-def estimates_from(settings, pair):
-    entry, estimates, obs, stream, order, block, bins = settings
+def grouping(estimates):
     union = sorted({n for group in estimates.values() for n in group})
     singles = {g[0] for g in estimates.values() if len(g) == 1}
     joint = (
@@ -336,6 +455,77 @@ def estimates_from(settings, pair):
         and len(singles) == len(union)
         and any(len(g) == len(union) for g in estimates.values())
     )
+    return union, joint
+
+
+def check_config(settings, pair):
+    entry, estimates, obs, stream, order, _, bins = settings
+    with closing(
+        read_timeline(entry, on_open=pair.bind, identify=pair.identify)
+    ) as frames:
+        first, second = next(frames), next(frames)
+        dt = pair.interval(first, second)
+        penultimate = last = first
+        for frame in uniform(chain((first, second), frames), first.time, dt):
+            penultimate, last = last, frame
+    pair.verify()
+    count = first.metadata["committed_count"]
+    pair.record.update(
+        sample_interval=dt,
+        first_emission=first.time,
+        last_emission=last.time,
+        field_payload_checked=False,
+    )
+    job.frequencies(pair.record, bins, dt, count, estimated=False)
+    union, joint = grouping(estimates)
+    observer_distances(first, union, obs, pair.record)
+    joint = joint and all(
+        first.motions[first.surfaces[n]["attributes"]["region_id"]]["motion_type"]
+        == "uniform_rotation"
+        for n in union
+    )
+    tables = window_tables(pair.record, estimates, union, joint)
+    windows = {}
+    for label, names in estimates.items():
+        key = tuple(union if joint else names)
+        if key not in windows:
+            surfaces, _, moving = check_geometry(first, key, obs, stream, bins)
+            if moving:
+                from .rotating import reception_bounds
+
+                origin, begin, end = reception_bounds(
+                    first, second, penultimate, key, obs, stream, dt, order, tables[key]
+                )
+            else:
+                c = first.metadata["sound_speed"]
+                points = np.concatenate([s["geometry"]["centroid"] for s in surfaces])
+                areas = np.concatenate([s["geometry"]["area"] for s in surfaces])
+                # Only the extrema are needed. Release each observer's
+                # propagation vectors before constructing the next one.
+                bounds = []
+                for y in obs.values():
+                    delay = ray(y - points, c, -stream / c, areas)[0]
+                    bounds.append((np.array([delay.min(), delay.max()]),))
+                origin, begin, end = fixed_bounds(
+                    bounds, count, order, dt, obs, first.time, tables[key]
+                )
+            start = first.time + origin
+            require(
+                math.isfinite(start + dt * (end - 1)),
+                f"{label}: invalid reception times",
+            )
+            windows[key] = dict(
+                first=float(start + dt * begin),
+                last=float(start + dt * (end - 1)),
+                samples=end - begin,
+            )
+        pair.record["windows"][label] = windows[key]
+    pair.verify()
+
+
+def estimates_from(settings, pair):
+    entry, estimates, obs, stream, order, block, bins = settings
+    union, joint = grouping(estimates)
     pair.verify()
     labels = {}
     for name, names in estimates.items():
@@ -360,6 +550,14 @@ def estimates_from(settings, pair):
                 last_emission=pair.last,
                 integrity=first.integrity,
             )
+            job.frequencies(
+                pair.record,
+                bins,
+                dt,
+                first.metadata["committed_count"],
+                estimated=False,
+            )
+            observer_distances(first, union, obs, pair.record)
             source = uniform(chain((first, second), frames), first.time, dt)
             joint = joint and all(
                 first.motions[first.surfaces[n]["attributes"]["region_id"]][
@@ -370,6 +568,7 @@ def estimates_from(settings, pair):
             )
             if joint:
                 labels = {tuple(union): "joint"}
+            tables = window_tables(pair.record, estimates, union, joint)
             states = []
             clocks = []
             for group, label in labels.items():
@@ -378,10 +577,19 @@ def estimates_from(settings, pair):
                 )
                 clocks.append(clock)
                 state = integrate(
-                    first, dt, group, obs, stream, order, bins, clock, split=joint
+                    first,
+                    dt,
+                    group,
+                    obs,
+                    stream,
+                    order,
+                    bins,
+                    clock,
+                    split=joint,
+                    individual=tables[group],
                 )
                 states.append((label, stack.enter_context(closing(state))))
-            workers = min(pair.record["workers_requested"], len(states))
+            workers = pair.record["workers_effective"]
             metrics.update(
                 workers=workers,
                 independent_windows=len(states),
@@ -474,7 +682,7 @@ def sync(out):
     return os.fstat(out.fileno()).st_size
 
 
-def publish(inputs, target, *, limit=None, workers=1):
+def publish(inputs, target, *, limit=None, workers=1, block_frames=None):
     start = perf_counter()
     pair = InputPair()
     options = job.plan(
@@ -483,6 +691,7 @@ def publish(inputs, target, *, limit=None, workers=1):
         job.available() if limit is None else limit,
         target,
         workers=workers,
+        block_frames=block_frames,
     )
     report = job.report_path(target)
     with tempfile.TemporaryDirectory(prefix=".fwh-", dir=target.parent) as folder:
@@ -542,26 +751,37 @@ def terminal_report(record):
     """Keep stdout stable for scripts and keep terminal output bounded."""
     if not sys.stderr or not sys.stderr.isatty():
         return
-    velocity = " ".join(f"{v:.7g}" for v in record["flow_velocity"])
-    source = (
-        "default, still medium"
-        if record["flow_velocity_source"] == "default"
-        else "input"
-    )
+    velocity = " ".join(f"{v:.7g}" for v in record["reference_velocity"])
     print(
         f"FW-H {record['status']} | {len(record['estimates'])} estimates | "
         f"{record['observer_count']} observers | {record['metadata']['committed_count']} source frames\n"
-        f"  flow.velocity = {velocity} ({source}) | time.order = {record['time_order']} | "
+        f"  reference.velocity = {velocity} | time.order = {record['time_order']} | "
         f"{len(record['frequency_bins'])} direct frequency bins\n"
         f"  Peak estimate {record['peak_estimate_bytes'] / job.MIB:.2f} MiB | "
         f"output budget {record['disk_required_bytes'] / job.MIB:.2f} MiB | "
         f"{record['block_frames']} frames per batch",
         file=sys.stderr,
     )
-    if record["flow_velocity_source"] == "default":
+    grid = record["frequency_grid"]
+    print(
+        f"  Job directory {record['job_directory']} | input {record['input']} | observer file {record['observer_file']}",
+        file=sys.stderr,
+    )
+    print(
+        f"  DFT resolution {grid['resolution']:.9g} | Nyquist {grid['nyquist']:.9g} ({grid['source']})",
+        file=sys.stderr,
+    )
+    for key, data in islice(record["observers"].items(), 5):
+        if "nearest_surface" in data:
+            print(
+                f"  Observer {key!r}: first-frame distance {data['first_frame_distance']:.9g} to {data['nearest_surface']}",
+                file=sys.stderr,
+            )
+    for index, value in islice(
+        zip(record["frequency_bins"], record["frequency_values"]), 8
+    ):
         print(
-            "  For a wind tunnel with flow, set flow.velocity explicitly.",
-            file=sys.stderr,
+            f"  bin {index} = {value:.9g} cycles per archive time unit", file=sys.stderr
         )
     if not record["output"]:
         print(
@@ -570,12 +790,12 @@ def terminal_report(record):
         )
     if record["status"] == "estimate-only":
         print(
-            "  Next: run --check-config for full replay and integration.",
+            "  Next: run --check-config for geometry, timeline and reception checks.",
             file=sys.stderr,
         )
     else:
         print(
-            f"  Sample interval {record['sample_interval']:.9g} | no files published",
+            f"  Sample interval {record['sample_interval']:.9g} | fields checked only during execution",
             file=sys.stderr,
         )
     for label, window in islice(record["windows"].items(), 5):
@@ -593,7 +813,7 @@ def main():
         prog="fwh",
         description="Compute pressure at fixed receivers in tunnel coordinates.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""Workflow (relative paths start in the current directory)
+        epilog="""Workflow (job inputs relative to the job directory, CLI output relative to the launch directory)
   fwh --estimate job.inputs pressure.csv
   fwh --check-config job.inputs pressure.csv
   fwh job.inputs pressure.csv
@@ -601,10 +821,13 @@ def main():
 Required in job.inputs
   input.file = fwh.xdmf
   observer.file = observers.csv
-  estimate.total.surfaces = wall
+  reference.velocity = 0 0 0
+  estimate.surfaces = wall
 
-Replace wall with an archived surface name. CSV header: id,x,y,z.
-Set flow.velocity = Ux Uy Uz in archive units (default: 0 0 0).
+List archived names for separate results. For a joint result add
+estimate.total.surfaces = fore aft (total is a unique result label).
+CSV header: id,x,y,z.
+Set reference.velocity = Ux Uy Uz in archive units (0 0 0 for a still medium).
 For rotating walls omit frequency.bins and analyse the received time signal.""",
     )
     parser.add_argument("inputs", help="acoustic job file")
@@ -618,12 +841,12 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
     mode.add_argument(
         "--check-config",
         action="store_true",
-        help="replay and integrate without publishing (prints CONFIG_OK on success)",
+        help="check geometry, timing and reception windows without field replay or integration",
     )
     mode.add_argument(
         "--estimate",
         action="store_true",
-        help="estimate resources from headers only, without checking the full time series",
+        help="estimate resources and check surface selection and time endpoints",
     )
     parser.add_argument(
         "--memory-mib", type=int, help="lower automatic process budget (MiB)"
@@ -638,6 +861,9 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
         default=1,
         help="independent estimate workers (default 1)",
     )
+    parser.add_argument(
+        "--block-frames", type=int, help="override automatic frame batch (1..64)"
+    )
     args = parser.parse_args()
     if not (args.estimate or args.check_config or args.output):
         parser.error("specify a new output, --estimate or --check-config")
@@ -650,11 +876,18 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
         if args.estimate or args.check_config:
             pair = InputPair()
             options = job.plan(
-                args.inputs, pair, limit, args.output, workers=args.workers
+                args.inputs,
+                pair,
+                limit,
+                args.output,
+                workers=args.workers,
+                block_frames=args.block_frames,
             )
             if args.check_config:
-                count = sum(1 for _ in checked_results(options, pair))
-                pair.record["status"] = "validated"
+                with np.errstate(over="raise", divide="raise", invalid="raise"):
+                    check_config(options, pair)
+                count = len(options[1])
+                pair.record["status"] = "configuration-checked"
             else:
                 pair.record["status"] = "estimate-only"
             print(json.dumps(pair.record, allow_nan=False), flush=True)
@@ -663,7 +896,13 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
             if args.check_config:
                 print("CONFIG_OK", count, "estimates")
         else:
-            publish(args.inputs, args.output, limit=limit, workers=args.workers)
+            publish(
+                args.inputs,
+                args.output,
+                limit=limit,
+                workers=args.workers,
+                block_frames=args.block_frames,
+            )
             # A disconnected terminal must not turn successful publication into failure.
             with suppress(OSError, UnicodeError):
                 if sys.stderr and sys.stderr.isatty():

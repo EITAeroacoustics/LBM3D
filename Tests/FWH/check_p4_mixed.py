@@ -14,10 +14,23 @@ def main(preprocess, solver):
         w = Path(tmp) / "dual"
         shutil.copytree(ROOT / "Examples/Assembly", w)
         run(preprocess, w, (w / "preprocess.inputs").read_text())
-        data = (
-            (w / "run.inputs").read_text()
-            + "\nsurface_sampling.wall.type = solid\nsurface_sampling.wall.body = lower\n"
-        )
+        base = (w / "run.inputs").read_text() + "\n"
+        legacy = "surface_sampling.wall.body = lower\n"
+        short = "surface_sampling.bodies = lower\n"
+        box = options("2 2 2 30 30 30 1")
+        for extra, reason in [
+            (
+                "surface_sampling.bodies = lower lower",
+                "duplicate surface_sampling body",
+            ),
+            ("surface_sampling.bodies = envelope", "sampling surface name conflict"),
+            ("surface_sampling.bodies = bad/name", "invalid sampling body"),
+            (short + legacy, "duplicate surface_sampling body"),
+            ("surface_sampling.bodies = phantom", "unknown body"),
+        ]:
+            run(solver, w, base + box + extra + "\n", check=True, reject=reason)
+            assert not list(w.glob("fwh.*"))
+        data = base + legacy
         run(
             solver,
             w,
@@ -46,7 +59,46 @@ def main(preprocess, solver):
         for name, values in a.fields.items():
             for k, x in values.items():
                 np.testing.assert_array_equal(x, first.fields[name][k])
-        print("PASS P4 mixed authorized prefix")
+
+        # An alias must survive restart. Changing identity must fail before publication.
+        def restart(parent, folder, config, reject=None):
+            child = w / folder
+            child.mkdir()
+            (child / "package").symlink_to(w / "package")
+            text = base + box + config + f"restart.path = {parent}/state_1\n"
+            run(solver, child, text, reject=reject)
+            if reject:
+                assert not list(child.glob("fwh*"))
+                return
+            for old, new in zip(
+                read_frames(parent / "fwh.xdmf"),
+                read_frames(child / "fwh.xdmf"),
+                strict=True,
+            ):
+                assert old.step == new.step and old.fields.keys() == new.fields.keys()
+                for key in old.fields:
+                    for field, x in old.fields[key].items():
+                        np.testing.assert_array_equal(x, new.fields[key][field])
+
+        restart(w, "renamed", short, "original surface names")
+        restart(w, "legacy", legacy)
+        fresh = w / "fresh"
+        fresh.mkdir()
+        (fresh / "package").symlink_to(w / "package")
+        run(solver, fresh, (ROOT / "Examples/FWH/Mixed.inputs").read_text(), 2)
+        first = next(read_frames(fresh / "fwh.xdmf"))
+        assert set(first.fields) == {"upper", "lower", "envelope"}
+        for name in ("lower", "upper"):
+            assert first.surfaces[name]["attributes"]["body_id"] == name
+        for k, x in first.fields["lower"].items():
+            np.testing.assert_array_equal(x, a.fields["wall"][k])
+        restart(fresh, "reordered", "surface_sampling.bodies = upper lower\n")
+        restart(
+            fresh,
+            "explicit",
+            "surface_sampling.lower.body = lower\nsurface_sampling.upper.body = upper\n",
+        )
+        print("PASS mixed authorized prefix, alias protection and 2->1 restart")
 
 
 if __name__ == "__main__":

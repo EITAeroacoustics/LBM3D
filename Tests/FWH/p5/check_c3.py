@@ -32,10 +32,13 @@ fluid.kinematic_viscosity = 0.02
 run.max_steps = 4
 surface_sampling.output = fwh
 surface_sampling.interval_steps = 1
-surface_sampling.wall.type = solid
 """
-        if not fixed:
-            text += "surface_sampling.wall.body = rotor_2\n"
+        if label == "parent":
+            text += "surface_sampling.rotor_2.body = rotor_2\n"
+        else:
+            text += (
+                "surface_sampling.bodies = " + ("solid" if fixed else "rotor_2") + "\n"
+            )
         if label == "parent":
             text += "checkpoint.prefix = state\ncheckpoint.interval = 2\ncheckpoint.hdf5_driver = mpio\n"
         if restart:
@@ -63,7 +66,7 @@ surface_sampling.wall.type = solid
     # must reconstruct the tail rather than read or inherit it.
     def disturb(row):
         with h5py.File(root / "parent/fwh.h5", "r+") as h:
-            v = h[f"Surfaces/wall/Fields/{row:08d}/velocity"]
+            v = h[f"Surfaces/rotor_2/Fields/{row:08d}/velocity"]
             v[0, 0] += 0.125
 
     disturb(3)
@@ -71,18 +74,18 @@ surface_sampling.wall.type = solid
     peak = 0.0
     for a, b, c, d in zip(parent, raw, absolute, child, strict=True):
         assert a.integrity == d.integrity == "P5_ROWS_1" and a.time == a.step * 2
-        g = a.surfaces["wall"]["geometry"]
+        g = a.surfaces["rotor_2"]["geometry"]
         if not a.row:
             geometry(g)
         for k, value in g.items():
-            for f in (b, c, d):
-                np.testing.assert_array_equal(value, f.surfaces["wall"]["geometry"][k])
-        for k, value in a.fields["wall"].items():
-            np.testing.assert_array_equal(value, d.fields["wall"][k])
-            np.testing.assert_array_equal(b.fields["wall"][k], c.fields["wall"][k])
+            for f, name in ((b, "solid"), (c, "rotor_2"), (d, "rotor_2")):
+                np.testing.assert_array_equal(value, f.surfaces[name]["geometry"][k])
+        for k, value in a.fields["rotor_2"].items():
+            np.testing.assert_array_equal(value, d.fields["rotor_2"][k])
+            np.testing.assert_array_equal(b.fields["solid"][k], c.fields["rotor_2"][k])
             if k != "velocity":
-                np.testing.assert_array_equal(value, b.fields["wall"][k])
-        field = a.fields["wall"]
+                np.testing.assert_array_equal(value, b.fields["solid"][k])
+        field = a.fields["rotor_2"]
         close(field["pressure_fluctuation"], (field["density"] - 1.0) / 3.0, 0)
         theta = math.pi / 8 + 0.001 * a.time
         delta = g["centroid"] - np.array([32.0, 24.0, 24.0])
@@ -94,8 +97,8 @@ surface_sampling.wall.type = solid
                 [0, math.sin(theta), math.cos(theta)],
             ]
         )
-        expected = (b.fields["wall"]["velocity"] + np.cross(omega, delta)) @ rot.T
-        live = dict(moving_surfaces(a))["wall"]
+        expected = (b.fields["solid"]["velocity"] + np.cross(omega, delta)) @ rot.T
+        live = dict(moving_surfaces(a))["rotor_2"]
         close(live.centroid, delta @ rot.T + [32.0, 24.0, 24.0])
         close(live.normal, g["normal"] @ rot.T)
         close(live.wall_velocity, np.cross(omega, delta @ rot.T))
@@ -122,4 +125,9 @@ if __name__ == "__main__":
     if not __debug__:
         parser.error("enable assertions")
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp), args.preprocess.resolve(), args.solver.resolve(), args.owner.resolve())
+        check(
+            Path(tmp),
+            args.preprocess.resolve(),
+            args.solver.resolve(),
+            args.owner.resolve(),
+        )

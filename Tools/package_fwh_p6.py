@@ -24,21 +24,27 @@ def example(path, rotating):
     if rotating:
         dual.make(path, 10, 96)
         observers = dual.OBS
-        requests = {"fore": "fore", "aft": "aft", "pair": "fore aft"}
+        singles = "fore aft"
     else:
         fixed.make(path, 6, 32, np.zeros(3))
         observers = {"down": [5, 0, 0], "up": [-5, 0, 0]}
-        requests = {"box": "box"}
+        singles = "box"
     with (path / "observers.csv").open("w", newline="") as out:
         writer = csv.writer(out)
         writer.writerow(["id", "x", "y", "z"])
         writer.writerows((name, *xyz) for name, xyz in observers.items())
     (path / "job.inputs").write_text(
+        "# Input paths start in the directory containing this job.\n"
+        "# Each surface gets its own result under its archived name.\n"
         "input.file = fwh.xdmf\nobserver.file = observers.csv\n"
-        + "".join(
-            f"estimate.{key}.surfaces = {value}\n" for key, value in requests.items()
+        f"estimate.surfaces = {singles}\n"
+        + (
+            "# Add the combined result under a unique label.\nestimate.pair.surfaces = fore aft\n"
+            if rotating
+            else ""
         )
-        + "time.order = 2\nfrequency.bins = 4 8\n"
+        + "reference.velocity = 0 0 0\n"
+        + ("" if rotating else "frequency.bins = 4 8\n")
     )
 
 

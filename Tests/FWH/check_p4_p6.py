@@ -14,7 +14,7 @@ def zero_signal(w):
     (w / "obs.csv").write_text("id,x,y,z\nnear,22,16,16\n")
     cfg = w / "fwh.inputs"
     cfg.write_text(
-        f"input.file = {w}/fwh.xdmf\nobserver.file = {w}/obs.csv\nestimate.wall.surfaces = wall\nfrequency.bins = 1\n"
+        f"reference.velocity = 0 0 0\ninput.file = {w}/fwh.xdmf\nobserver.file = {w}/obs.csv\nestimate.wall.surfaces = wall\nfrequency.bins = 1\n"
     )
     subprocess.run(
         [

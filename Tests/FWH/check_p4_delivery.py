@@ -62,9 +62,11 @@ def verify(runtime, temp):
         assert not list(w.glob("fwh.*"))
         run(w, solver, "--config", "run.inputs")
         info = replay(w, "fwh")
-        bodies = {"wall": "fixed_body" if case == "Single" else "lower"}
-        if case != "Single":
-            bodies["top"] = "upper"
+        bodies = (
+            {"solid": "fixed_body"}
+            if case == "Single"
+            else {"lower": "lower", "upper": "upper"}
+        )
         if case == "Mixed":
             bodies["envelope"] = ""
         assert {k: v["body_id"] for k, v in info["surfaces"].items()} == bodies

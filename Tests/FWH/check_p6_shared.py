@@ -18,14 +18,15 @@ from check_p6 import box, write_h5, xdmf
 from Postprocess.FWH import acoustic
 
 
-def fixture(path, n=3, count=64):
+def fixture(path, n=3, count=64, *, mixed=False):
     groups = {}
     fields = {}
     for k in range(4):
         name = f"wall{k}"
         mesh, points = box(n)
         mesh.update(
-            body=name, vertices=(np.array(mesh["vertices"]) * (1 + 0.25 * k)).tolist()
+            body="" if mixed and k == 0 else name,
+            vertices=(np.array(mesh["vertices"]) * (1 + 0.25 * k)).tolist(),
         )
         groups[name] = mesh
         fields[name] = points[:, 0] * 1e-6
@@ -41,7 +42,7 @@ def fixture(path, n=3, count=64):
         file["Metadata"].attrs.update(start_step=1, end_step=count, interval_steps=1)
         xdmf(file).write(path / "fwh.xdmf")
     (path / "mic.csv").write_text("id,x,y,z\nA,6,0,0\nB,0,6,0\n")
-    base = f"input.file = {path}/fwh.xdmf\nobserver.file = {path}/mic.csv\nfrequency.bins = 4 8\n"
+    base = f"reference.velocity = 0 0 0\ninput.file = {path}/fwh.xdmf\nobserver.file = {path}/mic.csv\nfrequency.bins = 4 8\n"
     cfg = path / "job"
     requests = [f"estimate.{name}.surfaces = {name}\n" for name in groups]
     cfg.write_text(base + "".join(requests))
@@ -88,6 +89,28 @@ def compare(path):
     print("PASS one scan, duplicate labels, distinct windows, exact worker output")
 
 
+def mixed_estimates(path):
+    cfg, base, requests = fixture(path, n=1, count=32, mixed=True)
+    pair = acoustic.InputPair()
+    acoustic.job.plan(cfg, pair, 1 << 30)
+    assert pair.record["surface_types"]["wall0"] == "permeable"
+    cfg.write_text(base + "estimate.surfaces = wall0 wall1 wall2 wall3\n")
+    short = acoustic.InputPair()
+    acoustic.job.plan(cfg, short, 1 << 30)
+    assert list(short.record["estimates"].items()) == list(
+        pair.record["estimates"].items()
+    )
+    cfg.write_text(base + "estimate.bad.surfaces = wall0 wall1\n")
+    with patch.object(acoustic, "read_frames", side_effect=AssertionError):
+        try:
+            acoustic.job.plan(cfg, acoustic.InputPair(), 1 << 30)
+        except ValueError as exc:
+            assert "one envelope" in str(exc) and "estimate.bad" in str(exc)
+        else:
+            raise AssertionError("mixed group accepted")
+    print("PASS separate envelope and walls accepted, mixed group rejected at estimate")
+
+
 def measure(cfg, workers, baseline):
     out = cfg.parent / "bench.csv"
     scans = []
@@ -131,6 +154,10 @@ def measure(cfg, workers, baseline):
 
 def benchmark(path, baseline):
     cfg, _, _ = fixture(path, 6, 128)
+    legacy = path / "baseline.inputs"
+    if baseline:
+        # Pre-I0 baseline assumes the same still medium by default.
+        legacy.write_text(cfg.read_text().replace("reference.velocity = 0 0 0\n", ""))
     print(json.dumps({k: (path / k).stat().st_size for k in ("fwh.h5", "fwh.xdmf")}))
     runs = []
     for repeat in range(2):
@@ -145,7 +172,7 @@ def benchmark(path, baseline):
 from Postprocess.FWH import acoustic
 from check_p6_shared import measure
 measure(Path(%r),%d,%r)"""
-                % (str(cfg), workers or 1, workers == 0),
+                % (str(cfg if workers else legacy), workers or 1, workers == 0),
             ]
             env = dict(
                 os.environ,
@@ -183,3 +210,4 @@ if __name__ == "__main__":
             benchmark(Path(folder), args.baseline)
         else:
             compare(Path(folder))
+            mixed_estimates(Path(folder))

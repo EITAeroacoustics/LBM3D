@@ -227,6 +227,16 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PRE
 
 按[独立复审与复现步骤](P5_F4.md)检查 SDK、安装版及选测清单。普通包绑定见 [C3](P5_C3.md)，核心多域在线发布见 [C6](P5_C6.md)。[C3.1](P5_C31.md)使用已封存的真实流场。J1 单列完整耦合在线验收。旧隔离运行器不在交付范围内。
 
+## I0～I6 输入及分级预检回归
+
+- `check_p3_archive.py` 和 `check_p4_mixed.py` 覆盖形状、实体自动判型，显式类型兼容与冲突、对齐后重合、空窗口、容量报告及真实归档恢复。
+- `check_p6_stability.py` 和 `check_p6_shared.py` 覆盖必填 `reference.velocity`、旧键拒绝、组合限制、读取批长和时间轴异常。动态场尾帧损坏由正式运行拒绝，配置预检不对动态场内容作保证。
+- `check_p6_delivery.py` 在独立安装目录核对固定面和旋转面的预检接收窗与正式输出。固定面允许直接频点，旋转面生产作业只输出时迹。给出求解器和前处理程序后还会核对真实静止壁面归档修复与声压结果。
+
 ## P6 独立声学后处理
 
 查阅[模型及参数手册](../../Docs/FWH-P6.html)、[安装与恢复](../../Docs/FWH-P6-install.md)、[正式定版记录](../../Docs/FWH-P6-release-review.md)和[解析验证](P6.md)。常规工程回归、数值参考、安装验收和 P4 联调分开执行。安装验收带实机参数时已经包含 P4 零信号对照和断点恢复，不再重复调度。
+
+I4～I5 改动路径、观测点、频率或记录时，运行 check_p6_stability.py、check_p6_shared.py 和 check_p6_delivery.py。检查同名冲突与缺件、重复坐标、首帧到面距离、逐点窗交集、频点与 CSV 一致性，并从另一目录预检两个安装示例。
+
+I6 命名规则变更选测 check_p4_mixed.py、p5/check_c3.py、check_p6_stability.py、check_p6_shared.py 和 check_p6_delivery.py。覆盖重复绑定、包络同名、旧别名续算及改名拒绝、换序与跨分区恢复、匿名单体、旋转实体及逐面与联合结果冲突。

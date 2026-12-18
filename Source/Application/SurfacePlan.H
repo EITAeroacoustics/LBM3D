@@ -15,6 +15,6 @@ void AttachSurfaces(PreparedDiagnostics&, std::string const&,
                     LoadedCasePackage const&,
                     std::vector<amrex::Geometry> const&,
                     std::vector<GridLayout> const&, CheckpointPlan&, bool, bool,
-                    MultiRegionDriver const* regions = nullptr);
+                    int stop, MultiRegionDriver const* regions = nullptr);
 } // namespace lbm3d
 #endif

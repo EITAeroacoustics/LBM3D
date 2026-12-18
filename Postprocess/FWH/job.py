@@ -14,7 +14,7 @@ import sys
 import h5py
 import numpy as np
 
-from .replay import child, dataset, open_pair, require
+from .replay import child, dataset, open_pair, require, read_motions, attributes
 
 MIB = 1 << 20
 BASE = 96 * MIB
@@ -89,11 +89,81 @@ def lines(path, kind, digest):
             yield where, line
 
 
-def parse(path, limit, record):
-    path = Path(path)
+class Observers(dict):
+    """Keep CSV locations alongside the insertion-ordered coordinate map."""
+
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+        self.rows = {}
+
+    def location(self, key):
+        return f"{self.path}:{self.rows[key]} xyz={self[key].tolist()}"
+
+
+def input_path(folder, raw, where, warnings):
+    # Preserve the user-facing entry directory for adjacent XDMF/H5 pairs.
+    supplied = Path(raw)
+    path = folder / supplied
+    require(
+        path.is_file(),
+        f"{where}: expected regular file at {path}. Relative input paths start in the job directory {folder}, not the launch directory.",
+    )
+    if (
+        not supplied.is_absolute()
+        and supplied.is_file()
+        and not path.samefile(supplied)
+    ):
+        warnings.append(
+            f"{where}: using {path}; ignoring same-named file {supplied.absolute()}"
+        )
+    return path
+
+
+def window(start, dt, lo, hi):
+    return dict(
+        first=float(start + dt * lo),
+        last=float(start + dt * (hi - 1)),
+        samples=int(hi - lo),
+    )
+
+
+def frequencies(record, bins, dt, count, *, estimated):
+    span = dt * count
+    require(math.isfinite(span) and span > 0, "invalid DFT duration")
+    # Match the conversion from angular frequency in the pressure CSV.
+    values = (2 * np.pi * bins / span) / (2 * np.pi)
+    require(
+        np.isfinite(values).all()
+        and math.isfinite(1 / span)
+        and math.isfinite(0.5 / dt),
+        "invalid frequency scale",
+    )
+    record.update(
+        frequency_values=values.tolist(),
+        frequency_grid=dict(
+            source="endpoints" if estimated else "verified_timeline",
+            units="cycles per archive time unit",
+            frames=count,
+            dt=dt,
+            period=span,
+            resolution=1 / span,
+            nyquist=0.5 / dt,
+            max_bin=(count - 1) // 2,
+            mapping=[
+                dict(bin=int(k), frequency=float(v)) for k, v in zip(bins, values)
+            ],
+        ),
+    )
+
+
+def parse(path, limit, record, *, block_frames=None):
+    path = Path(path).absolute()
+    warnings = []
     digest = hashlib.sha256()
     data = {}
     estimates = {}
+    estimate_keys = {}
     locations = {}
     config_bytes = 0
     guard(dict(runtime=BASE), limit)
@@ -111,20 +181,37 @@ def parse(path, limit, record):
         label = f"{where}: {key}={value[:100]!r}"
         locations[key] = label
         parts = key.split(".")
-        if len(parts) == 3 and parts[0] == "estimate" and parts[2] == "surfaces":
-            name = parts[1]
-            require(
-                name
-                and len(name.encode()) <= 255
-                and not any(c.isspace() or c in "/\\" for c in name),
-                f"{label}: use a nonempty estimate name without spaces or path separators (max 255 UTF-8 bytes)",
-            )
+        separate = key == "estimate.surfaces"
+        if separate or (
+            len(parts) == 3 and parts[0] == "estimate" and parts[2] == "surfaces"
+        ):
             names = value.split()
             require(
                 len(set(names)) == len(names), f"{label}: list each surface only once"
             )
-            estimates[name] = names
+            for name in names if separate else [parts[1]]:
+                require(
+                    name
+                    and len(name.encode()) <= 255
+                    and not any(c.isspace() or c in "/\\" for c in name),
+                    f"{label}: use a nonempty estimate name without spaces or path separators (max 255 UTF-8 bytes)",
+                )
+                if name in estimates:
+                    previous = locations[estimate_keys[name]]
+                    raise ValueError(
+                        f"{label}: result name conflict {name!r} with {previous}. Rename the explicit result or remove the repeated single surface."
+                    )
+                estimates[name] = [name] if separate else names
+                estimate_keys[name] = key
         else:
+            if key == "flow.velocity":
+                raise ValueError(
+                    f"{label}: renamed to reference.velocity. Specify Ux Uy Uz in archive units."
+                )
+            if key == "block.frames":
+                raise ValueError(
+                    f"{label}: remove block.frames for automatic batching, or use --block-frames 1..64"
+                )
             if key == "observer.positions":
                 raise ValueError(
                     f"{label}: unknown option. Use observer.file = observers.csv with header id,x,y,z"
@@ -138,22 +225,27 @@ def parse(path, limit, record):
                 in (
                     "input.file",
                     "observer.file",
-                    "flow.velocity",
+                    "reference.velocity",
                     "time.order",
-                    "block.frames",
                     "frequency.bins",
                 ),
                 f"{label}: unknown option",
             )
             data[key] = value
     require(
-        estimates, f"{path}: require estimate.<name>.surfaces = <archived surface name>"
+        estimates,
+        f"{path}: require estimate.surfaces = <archived surface names> or estimate.<name>.surfaces for a named result",
     )
     for key in ("input.file", "observer.file"):
         require(
             key in data,
-            f"{path}: missing {key}. Specify a path relative to {Path.cwd()} or an absolute path.",
+            f"{path}: missing {key}. Specify a path relative to {path.parent} or an absolute path.",
         )
+
+    require(
+        "reference.velocity" in data,
+        f"{path}: missing reference.velocity = Ux Uy Uz. Use 0 0 0 only for a still medium.",
+    )
 
     def integer(key, value):
         require(
@@ -166,9 +258,11 @@ def parse(path, limit, record):
         return int(value)
 
     order = integer("time.order", data.get("time.order", "2"))
-    block = integer("block.frames", data.get("block.frames", "4"))
+    block = 4 if block_frames is None else block_frames
     require(order in (2, 4), f"{locations.get('time.order')}: expected 2 or 4")
-    require(block <= 64, f"{locations.get('block.frames')}: expected 1..64")
+    require(
+        isinstance(block, int) and 1 <= block <= 64, "--block-frames: expected 1..64"
+    )
     bins = [
         integer("frequency.bins", s) for s in data.get("frequency.bins", "").split()
     ]
@@ -185,14 +279,21 @@ def parse(path, limit, record):
         require(math.isfinite(x), f"{where}: nonfinite {value[:60]!r}")
         return x
 
-    velocity = data.get("flow.velocity", "0 0 0").split()
+    velocity = data["reference.velocity"].split()
     require(
         len(velocity) == 3,
-        f"{locations.get('flow.velocity')}: expected three components Ux Uy Uz in tunnel coordinates",
+        f"{locations.get('reference.velocity')}: expected three components Ux Uy Uz in tunnel coordinates",
     )
-    stream = np.array([number(v, locations.get("flow.velocity")) for v in velocity])
-    mic = Path(data["observer.file"])
-    obs = {}
+    stream = np.array(
+        [number(v, locations.get("reference.velocity")) for v in velocity]
+    )
+    mic = input_path(
+        path.parent, data["observer.file"], locations["observer.file"], warnings
+    )
+    obs = Observers(mic)
+    coordinates = {}
+    details = {}
+    duplicates = 0
     identity = hashlib.sha256()
     rows = lines(mic, "observer.file", identity)
     header = next(rows, None)
@@ -205,7 +306,7 @@ def parse(path, limit, record):
     except csv.Error as exc:
         raise ValueError(f"{mic}:1: {exc}") from exc
     inputs = config_bytes * 64
-    for where, line in rows:
+    for row_number, (where, line) in enumerate(rows, 2):
         try:
             row = next(csv.reader([line], strict=True))
         except csv.Error as exc:
@@ -219,26 +320,52 @@ def parse(path, limit, record):
             and name.isprintable(),
             f"{where}: invalid or duplicate id {name[:60]!r} (1..1024 UTF-8 bytes)",
         )
-        inputs += 1024 + 8 * len(name.encode())
+        inputs += 3072 + 32 * len(name.encode())
         guard(dict(runtime=BASE, inputs=inputs), limit)
         obs[name] = np.array(
             [number(v, f"{where}:{k} id={name}") for k, v in zip("xyz", row[1:])]
         )
+        obs.rows[name] = row_number
+        xyz = tuple(obs[name])
+        prior = coordinates.setdefault(xyz, name)
+        details[name] = dict(line=row_number, xyz=obs[name].tolist())
+        if prior != name:
+            duplicates += 1
+            details[name]["duplicate_of_line"] = obs.rows[prior]
+            if duplicates <= 5:
+                warnings.append(
+                    f"{where}: observer {name!r} duplicates coordinates of {prior!r} on line {obs.rows[prior]}. Both IDs retained."
+                )
     require(obs, f"{mic}: empty observer.file")
-    entry = Path(data["input.file"])
+    if duplicates > 5:
+        warnings.append(
+            f"{duplicates} duplicate positions; see observers for all CSV rows"
+        )
+    entry = input_path(
+        path.parent, data["input.file"], locations["input.file"], warnings
+    )
     record.update(
-        config=str(path.absolute()),
+        config=str(path),
+        job_directory=str(path.parent),
+        estimate_keys=estimate_keys,
+        requested_paths={k: data[k] for k in ("input.file", "observer.file")},
+        warnings=warnings,
+        observers=details,
+        duplicate_positions=duplicates,
+        observer_windows={},
+        window_groups={},
         config_sha256=digest.hexdigest(),
         observer_file=str(mic.absolute()),
         observer_sha256=identity.hexdigest(),
         observer_count=len(obs),
         input=str(entry.absolute()),
         estimates=estimates,
-        flow_velocity=stream.tolist(),
-        flow_velocity_source="input" if "flow.velocity" in data else "default",
+        reference_velocity=stream.tolist(),
+        reference_velocity_source="input",
         time_order=order,
+        time_order_source="input" if "time.order" in data else "default",
         frequency_bins=bins,
-        block_requested=data.get("block.frames", "auto"),
+        block_requested=block_frames if block_frames is not None else "auto",
     )
     return (
         (entry, estimates, obs, stream, order, block, np.array(bins, dtype=np.int64)),
@@ -285,10 +412,10 @@ def space(target, required):
     return free
 
 
-def plan(path, pair, limit, target=None, *, workers=1):
+def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
     require(1 <= workers <= 4, "expected 1..4 workers")
     record = pair.record
-    options, locations, inputs = parse(path, limit, record)
+    options, locations, inputs = parse(path, limit, record, block_frames=block_frames)
     entry, estimates, obs, stream, order, block, bins = options
     require(
         entry.is_file(),
@@ -304,10 +431,18 @@ def plan(path, pair, limit, target=None, *, workers=1):
         )
         require(
             math.hypot(*stream) < meta["sound_speed"],
-            f"{locations.get('flow.velocity', 'flow.velocity')}: subsonic flow required. Speed {math.hypot(*stream):.9g} must be below sound speed {meta['sound_speed']:.9g} in archive units.",
+            f"{locations.get('reference.velocity', 'reference.velocity')}: subsonic flow required. Speed {math.hypot(*stream):.9g} must be below sound speed {meta['sound_speed']:.9g} in archive units.",
         )
         clock = child(file, "Time")
-        dataset(clock, "time", (count,))
+        times = dataset(clock, "time", (count,))
+        span = float(times[-1]) - float(times[0])
+        require(math.isfinite(span) and span > 0, "invalid sampling span")
+        record["estimated_interval"] = span / (count - 1)
+        frequencies(record, bins, record["estimated_interval"], count, estimated=True)
+        record["archive"] = str(Path(file.filename).absolute())
+        record["output_report"] = (
+            str(report_path(target).absolute()) if target else None
+        )
         dataset(clock, "step", (count,), "<i8")
         surfaces = child(file, "Surfaces")
         require(len(surfaces) > 0, "empty Surfaces")
@@ -332,9 +467,45 @@ def plan(path, pair, limit, target=None, *, workers=1):
                     if len(sizes) > 8:
                         available_names += ", ..."
                     raise ValueError(
-                        f"{locations['estimate.' + name + '.surfaces']}: unknown surface {surface!r}. "
-                        f"Use an archived surface name ({available_names}), not a body ID."
+                        f"{locations[record['estimate_keys'][name]]}: unknown surface {surface!r}. "
+                        f"Use an archived surface name ({available_names}), legacy archives may use a different name from the body ID."
                     )
+        motions = read_motions(child(file, "Regions"))
+        kinds = {}
+        for name in surfaces:
+            group = child(surfaces, name)
+            attr = attributes(group, ("surface_type", "region_id"))
+            region = attr["region_id"]
+            body = attr["surface_type"]
+            require(
+                region in motions and body in ("solid", "permeable"),
+                f"{group.name}: invalid type or region",
+            )
+            require(
+                child(group, "Motion").id == file["Regions"][region]["Motion"].id,
+                f"{group.name}: inconsistent motion link",
+            )
+            rotating = motions[region]["motion_type"] != "fixed"
+            require(
+                not rotating or body == "solid",
+                f"{group.name}: rotating permeable surfaces unsupported",
+            )
+            kinds[name] = (body, rotating)
+        for label, names in estimates.items():
+            where = locations[record["estimate_keys"][label]]
+            require(
+                len(names) == 1 or all(kinds[s][0] == "solid" for s in names),
+                f"{where}: use one envelope or a group of solid surfaces per estimate",
+            )
+            for name in names:
+                if kinds[name][1] and bins.size:
+                    raise ValueError(
+                        f"{locations['frequency.bins']}: rotating wall {name} in {label} is time-domain only. Omit frequency.bins or split fixed and rotating jobs."
+                    )
+        record["surface_types"] = {
+            s: ("rotating solid" if moving else kind)
+            for s, (kind, moving) in kinds.items()
+        }
         n = sum(sizes.values())
         active = {s for names in estimates.values() for s in names}
         groups = set(map(tuple, estimates.values()))
@@ -356,14 +527,13 @@ def plan(path, pair, limit, target=None, *, workers=1):
             * (len(obs) + 1)
             * (windows + 1),
             histories=4096 * len(obs) * windows,
+            diagnostics=1024 * len(bins)
+            + sum(2048 + 32 * len(k.encode()) for k in obs) * len(groups)
+            + 128 * min(n, 4096) * 8,
         )
         while True:
             terms["frame_batches"] = (2 * block + 4) * (40 * n + 4096 * len(sizes))
-            if (
-                sum(terms.values()) <= limit
-                or block == 1
-                or "block.frames" in locations
-            ):
+            if sum(terms.values()) <= limit or block == 1 or block_frames is not None:
                 break
             block -= 1
         peak = guard(terms, limit)
@@ -389,6 +559,7 @@ def plan(path, pair, limit, target=None, *, workers=1):
                 hdf5=h5py.version.hdf5_version,
             ),
             metadata=meta,
+            field_payload_checked=False,
             declared_integrity=info.get("Integrity", "structure-only"),
             surface_panels=sizes,
             files={str(k): v for k, v in pair.files.items()},
@@ -405,7 +576,9 @@ def plan(path, pair, limit, target=None, *, workers=1):
         report_bytes = (
             len(json.dumps(record).encode())
             + MIB
-            + sum(1024 + 12 * len(k.encode()) for k in estimates)
+            + sum(2048 + 24 * len(k.encode()) for k in estimates)
+            + sum(256 + len(json.dumps(k)) for k in obs) * len(groups)
+            + len(obs) * (256 + max(len(json.dumps(k)) for k in active))
         )
         record.update(
             csv_bound_bytes=csv_bytes,
@@ -417,4 +590,7 @@ def plan(path, pair, limit, target=None, *, workers=1):
                 target, record["disk_required_bytes"]
             )
     pair.verify()
+    for message in record["warnings"]:
+        if sys.stderr:
+            print(f"FW-H warning: {message}", file=sys.stderr)
     return entry, estimates, obs, stream, order, block, bins

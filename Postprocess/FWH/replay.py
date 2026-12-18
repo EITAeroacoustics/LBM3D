@@ -356,7 +356,7 @@ def read_surfaces(groups, regions, motions, ordered=False):
     return surfaces
 
 
-def validate_grid(grid, filename, surface, fields, row):
+def validate_grid(grid, filename, surface, row):
     attrs = surface["attributes"]
     name = attrs["surface_id"]
     region = attrs["region_id"]
@@ -394,27 +394,33 @@ def validate_grid(grid, filename, surface, fields, row):
         )
         nodes[key] = node
     require(
-        set(nodes) == (set(geo) - {"surfel_cell", "subcell_id"}) | set(fields),
+        set(nodes) == (set(geo) - {"surfel_cell", "subcell_id"}) | set(DYNAMIC),
         f"{name}: unexpected field list",
     )
     for key, node in nodes.items():
         item = single(node, "DataItem")
-        data = fields[key] if key in fields else geo[key]
-        subpath = f"Fields/{row:08d}" if key in fields else "Geometry"
+        if key in DYNAMIC:
+            subpath = f"Fields/{row:08d}"
+            n = len(geo["area"])
+            shape = (n, 3) if key in VECTORS else (n,)
+            number = "Float"
+        else:
+            subpath = "Geometry"
+            shape = geo[key].shape
+            number = "Float" if geo[key].dtype.kind == "f" else "Int"
         path = f"{base}/{subpath}/{key}"
-        number = "Float" if data.dtype.kind == "f" else "Int"
         require(
             not len(item)
             and item.get("Format") == "HDF"
             and item.get("NumberType") == number
             and item.get("Precision") == "8"
-            and tuple(map(int, item.attrib["Dimensions"].split())) == data.shape
+            and tuple(map(int, item.attrib["Dimensions"].split())) == shape
             and (item.text or "").strip() == path,
             f"invalid DataItem for {path}",
         )
 
 
-def frame_fields(grid, filename, surfaces, groups, row):
+def frame_fields(grid, filename, surfaces, groups, row, *, timeline=False):
     nodes = {}
     for node in grid.findall("Grid"):
         name = node.attrib["Name"]
@@ -424,6 +430,9 @@ def frame_fields(grid, filename, surfaces, groups, row):
     fields = {}
     for name, surface in surfaces.items():
         n = len(surface["geometry"]["area"])
+        validate_grid(nodes[name], filename, surface, row)
+        if timeline:
+            continue
         group = child(child(groups[name], "Fields"), f"{row:08d}")
         require(set(group) == set(DYNAMIC), f"{group.name}: bad field list")
         fields[name] = {
@@ -433,7 +442,6 @@ def frame_fields(grid, filename, surfaces, groups, row):
         require(
             (fields[name]["density"] > 0).all(), f"{group.name}: nonpositive density"
         )
-        validate_grid(nodes[name], filename, surface, fields[name], row)
     return fields
 
 
@@ -625,6 +633,19 @@ def open_pair(entry):
 
 def read_frames(entry, *, on_open=None, identify=None, timing=None):
     """Yield committed frames in time order. Exhaust the iterator to validate the tail."""
+    yield from _frames(
+        entry, on_open=on_open, identify=identify, timing=timing, timeline=False
+    )
+
+
+def read_timeline(entry, *, on_open, identify):
+    """Read static geometry and the entire XML/time axis, never the field payload."""
+    yield from _frames(
+        entry, on_open=on_open, identify=identify, timing=None, timeline=True
+    )
+
+
+def _frames(entry, *, on_open, identify, timing, timeline):
     with open_pair(entry) as (source, file, filename, stream, info, meta):
         if identify is not None:
             identify(source, file)
@@ -656,8 +677,15 @@ def read_frames(entry, *, on_open=None, identify=None, timing=None):
             try:
                 grid = next(stream, None)
                 require(grid is not None, "missing XML frame")
-                step = int(steps[row])
-                time = float(times[row])
+                if timeline:
+                    if row % 4096 == 0:
+                        block_steps = steps[row : row + 4096]
+                        block_times = times[row : row + 4096]
+                    step = int(block_steps[row % 4096])
+                    time = float(block_times[row % 4096])
+                else:
+                    step = int(steps[row])
+                    time = float(times[row])
                 interval = meta["interval_steps"]
                 require(
                     last_step < step
@@ -679,7 +707,24 @@ def read_frames(entry, *, on_open=None, identify=None, timing=None):
                         segment == len(segments) or row < segments[segment] < count,
                         "invalid segment_start",
                     )
-                fields = frame_fields(grid, filename, surfaces, groups, row)
+                fields = frame_fields(
+                    grid, filename, surfaces, groups, row, timeline=timeline
+                )
+                if timeline:
+                    yield Frame(
+                        row,
+                        step,
+                        time,
+                        bool(start),
+                        meta,
+                        motions,
+                        surfaces,
+                        {},
+                        "timeline-only",
+                        0,
+                    )
+                    last_step, last_time = step, time
+                    continue
                 if timing is not None:
                     started = perf_counter()
                 if not profile:

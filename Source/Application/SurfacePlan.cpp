@@ -15,6 +15,8 @@
 #include <GridLayout.H>
 #include <MultiRegionDriver.H>
 #include <sstream>
+#include <filesystem>
+#include <iomanip>
 #include <AMReX_ParmParse.H>
 #include <AMReX_EB2_IF_Plane.H>
 #include <AMReX_Print.H>
@@ -209,13 +211,62 @@ private:
   int last = -1;
   std::vector<surface::RowView> views;
 };
+// A resumed series copies the authorized prefix into the new archive.
+// This lower bound excludes HDF5 metadata and XML, which vary by build.
+void ReportSampling(std::string const& path, surface::SamplingWindow window,
+                    int start, int stop,
+                    std::vector<surface::QuadSurface> const& surfaces) {
+  auto prefix = window.Through(start), total = window.Through(stop);
+  long double bytes = 0;
+  for (auto const& s : surfaces) {
+    auto topology = s.polygons
+                        ? 8.L * (s.nodes + 2.L * s.panels) + 32.L * s.panels
+                        : 48.L * s.panels;
+    bytes += 24.L * s.nodes + topology + (64.L + 40.L * total) * s.panels;
+  }
+  if (!total)
+    bytes = 0;
+  namespace fs = std::filesystem;
+  double available = -1;
+  if (amrex::ParallelDescriptor::IOProcessor()) {
+    std::error_code ec;
+    auto folder = fs::absolute(path, ec).parent_path();
+    while (!ec && !folder.empty() && !fs::exists(folder, ec) &&
+           folder != folder.parent_path())
+      folder = folder.parent_path();
+    if (!ec) {
+      auto capacity = fs::space(folder, ec);
+      if (!ec && capacity.available != std::uintmax_t(-1))
+        available = static_cast<double>(capacity.available);
+    }
+  }
+  amrex::ParallelDescriptor::Bcast(
+      &available, 1, amrex::ParallelDescriptor::IOProcessorNumber());
+  std::ostringstream out;
+  out << "FWH_WINDOW new_frames=" << total - prefix
+      << " prefix_frames=" << prefix;
+  if (total > prefix)
+    out << " first_step=" << window.Step(prefix)
+        << " last_step=" << window.Step(total - 1);
+  else
+    out << " WARNING no new samples in this run";
+  out << std::fixed << std::setprecision(0)
+      << " archive_payload_bytes=" << bytes << " available_bytes=" << available
+      << " (excludes XML and metadata)";
+  if (available < 0)
+    out << " WARNING free space unknown";
+  amrex::Print() << out.str() << "\n";
+  if (available >= 0 && bytes > available && stop > start)
+    throw std::runtime_error("surface_sampling.output " + path +
+                             " insufficient disk space: " + out.str());
+}
 } // namespace
 void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                     LoadedCasePackage const& package,
                     std::vector<amrex::Geometry> const& geometries,
                     std::vector<GridLayout> const& layouts,
                     CheckpointPlan& checkpoint, bool enabled, bool verify_only,
-                    MultiRegionDriver const* regions) {
+                    int stop, MultiRegionDriver const* regions) {
   constexpr auto key = "FWH_BOX";
   auto payload = checkpoint.ClaimExtension(
       key, 1, enabled, "surface_sampling with a new output prefix");
@@ -264,6 +315,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   std::vector<sample_point_detail::PointLevel> grid;
   for (int l = 0; l < int(layouts.size()); ++l)
     grid.push_back({geometries[l], layouts[l].boxes, layouts[l].mapping});
+  std::map<std::string, std::string> envelopes;
   std::vector<std::pair<int, surface::QuadSurface>> fixed;
   for (auto const& id : names) {
     amrex::ParmParse q("surface_sampling." + id);
@@ -331,9 +383,10 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       }
       BodyRegion const* region = nullptr;
       if (package.bodies.empty()) {
-        if (!rotor && !body.empty())
+        if (!rotor && !body.empty() && !(id == "solid" && body == "solid"))
           throw std::runtime_error(id +
-                                   " anonymous package requires omitting body");
+                                   " anonymous package requires omitting body "
+                                   "or using surface_sampling.bodies = solid");
         if (!rotor)
           body = "fixed_body";
       } else {
@@ -479,10 +532,25 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                  : surface::IntegrationBox(id, lo, hi, origin, dx, layer, snap)
                        .Describe());
     auto const& box = fixed.back().second;
+    std::ostringstream identity;
+    identity << std::setprecision(17) << box.region_binding;
+    for (int d = 0; d < 3; ++d)
+      identity << " " << box.lower[d] << " " << box.upper[d];
+    auto prior = envelopes.emplace(identity.str(), id);
+    if (!prior.second)
+      amrex::Print() << "FWH WARNING " << id << " coincides with "
+                     << prior.first->second << " after alignment\n";
     std::ostringstream report;
     report.precision(17);
     report << (cylinder ? "FWH_CYLINDER " : "FWH_BOX ") << id
            << " level=" << layer;
+    report << " panels=" << box.panels << " cell_width=" << dx[0]
+           << " requested_lower=" << lo[0] << "," << lo[1] << "," << lo[2]
+           << " requested_upper=" << hi[0] << "," << hi[1] << "," << hi[2];
+    if (cylinder)
+      report << " axis=" << "xyz"[axis] << " radius=" << radius
+             << " requested_length=" << length
+             << " actual_length=" << box.upper[axis] - box.lower[axis];
     for (bool high : {false, true}) {
       report << (high ? " upper_corner=" : " lower_corner=");
       for (int a = 0; a < 3; ++a)
@@ -511,6 +579,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   }
   std::sort(geometry.begin(), geometry.end(),
             [](auto const& a, auto const& b) { return a.name < b.name; });
+  ReportSampling(path, window, checkpoint.StartStep(), stop, geometry);
   // Open history only after every surface has passed its local support checks.
   observer->sink = surface::MakeSeries(
       path, window, geometries.front().CellSize(0), std::move(geometry),

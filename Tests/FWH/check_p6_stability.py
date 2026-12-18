@@ -1,5 +1,6 @@
 """Lightweight P6 job identity, publication and clock gates."""
 
+import csv
 import hashlib
 import json
 from types import SimpleNamespace
@@ -57,7 +58,8 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         estimate = json.loads(self.run_cli("--estimate"))
         self.assertEqual(estimate["status"], "estimate-only")
         self.assertNotIn("integrity", estimate)
-        for cmd in (check, self.cmd):
+        self.assertIn(b"CONFIG_OK", subprocess.check_output(check, timeout=20))
+        for cmd in (self.cmd,):
             run = subprocess.run(cmd, capture_output=True, timeout=20)
             self.assertNotEqual(run.returncode, 0)
             self.assertIn(b"127", run.stderr)
@@ -133,7 +135,7 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         self.report = job.report_path(self.out)
         self.mic = mic = self.root / "mic.csv"
         mic.write_text("id,x,y,z\nA,5,0,0\n")
-        self.base = f"input.file = {self.xml}\nobserver.file = {mic}\nestimate.a.surfaces = wall\nfrequency.bins = 4\n"
+        self.base = f"reference.velocity = 0 0 0\ninput.file = {self.xml}\nobserver.file = {mic}\nestimate.a.surfaces = wall\nfrequency.bins = 4\n"
         self.job.write_text(self.base)
         self.cmd = [
             sys.executable,
@@ -224,9 +226,16 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         for rotor in (False, True):
             with self.subTest(rotor=rotor):
                 self.fixture(10000003, rotor)
+                if rotor:
+                    for flag in ("--estimate", "--check-config", "--workers=1"):
+                        self.assertIn("time-domain only", self.run_cli(flag, code=2))
+                    self.job.write_text(self.base.replace("frequency.bins = 4\n", ""))
                 t, y, f, z = list(acoustic.solve(self.job))[0][2]
                 self.assertGreater(t.min(), 1e6)
-                self.assertAlmostEqual(f[0], 4 / 12.8, places=10)
+                if rotor:
+                    self.assertEqual(len(f), 0)
+                else:
+                    self.assertAlmostEqual(f[0], 4 / 12.8, places=10)
                 self.assertGreater(abs(y).max(), 0.0)
                 self.assertTrue(np.isfinite(z).all())
                 if not rotor:
@@ -253,6 +262,7 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         for error in ("time", "step", "repeat", "reverse"):
             with self.subTest(error=error):
                 self.fixture(10000000, error=error)
+                self.run_cli("--check-config", code=2)
                 with self.assertRaises(ValueError):
                     list(acoustic.solve(self.job))
 
@@ -275,9 +285,9 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         self.assertEqual(code, result.returncode, result.stderr)
         return result.stderr if code else result.stdout
 
-    def plan(self, limit=1 << 30):
+    def plan(self, limit=1 << 30, block=None):
         pair = acoustic.InputPair()
-        job.plan(self.job, pair, limit, self.out)
+        job.plan(self.job, pair, limit, self.out, block_frames=block)
         return pair.record
 
     def empty(self):
@@ -290,8 +300,13 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         peak = auto["peak_estimate_bytes"]
         self.assertEqual(self.plan(peak)["block_frames"], 4)
         self.assertEqual(self.plan(peak - 1)["block_frames"], 3)
-        self.job.write_text(self.base + "block.frames=1\n")
-        minimum = self.plan()["peak_estimate_bytes"]
+        self.assertEqual(
+            json.loads(self.run_cli("--estimate", "--block-frames", "1"))[
+                "block_frames"
+            ],
+            1,
+        )
+        minimum = self.plan(block=1)["peak_estimate_bytes"]
         self.assertEqual(self.plan(minimum)["block_frames"], 1)
         with (
             patch.object(acoustic, "read_frames", side_effect=AssertionError),
@@ -349,6 +364,32 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         self.empty()
         self.run_cli()
 
+    def test_single_names(self):
+        short = self.base.replace("estimate.a.", "estimate.")
+        self.job.write_text(short)
+        self.run_cli()
+        report = json.loads(self.report.read_text())
+        self.assertEqual(report["estimates"], {"wall": ["wall"]})
+        self.assertEqual(report["estimate_keys"], {"wall": "estimate.surfaces"})
+        old = self.out.read_bytes()
+        self.out.unlink()
+        self.report.unlink()
+        self.job.write_text(short.replace("estimate.", "estimate.wall."))
+        self.run_cli()
+        self.assertEqual(old, self.out.read_bytes())
+        self.out.unlink()
+        self.report.unlink()
+        explicit = "estimate.wall.surfaces = wall\n"
+        for text, reason in [
+            (short + explicit, "result name conflict"),
+            (explicit + short, "result name conflict"),
+            (short.replace("= wall", "= wall wall"), "only once"),
+            (short.replace("= wall", "= missing"), "unknown surface"),
+        ]:
+            self.job.write_text(text)
+            self.assertIn(reason, self.run_cli("--estimate", code=2))
+            self.empty()
+
     def test_record(self):
         self.mic.write_text('id,x,y,z\n"测点,""甲""",5,0,0\n')
         self.job.write_text(self.base + "estimate.独立.surfaces = wall\ntime.order=4\n")
@@ -358,7 +399,7 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         report = json.loads(self.report.read_text())
         self.assertEqual(report["windows"], check["windows"])
         self.assertEqual(report["time_order"], 4)
-        self.assertEqual(report["flow_velocity"], [0.0, 0.0, 0.0])
+        self.assertEqual(report["reference_velocity"], [0.0, 0.0, 0.0])
         self.assertEqual(report["integrity"], "structure-only")
         self.assertEqual(report["block_frames"], 4)
         self.assertEqual(list(report["windows"]), ["a", "独立"])
@@ -373,12 +414,29 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         self.assertLessEqual(self.out.stat().st_size, report["csv_bound_bytes"])
         self.assertLessEqual(self.report.stat().st_size, report["report_bound_bytes"])
 
+    def test_reference(self):
+        for v, reason in [
+            ("", "missing reference.velocity"),
+            ("reference.velocity = nan 0 0", "nonfinite"),
+            ("reference.velocity = 1 0 0", "subsonic"),
+        ]:
+            self.job.write_text(self.base.replace("reference.velocity = 0 0 0", v))
+            self.assertIn(reason, self.run_cli("--estimate", code=2))
+        self.job.write_text(self.base)
+        with (
+            patch.object(acoustic, "integrate", side_effect=AssertionError),
+            patch.object(acoustic, "read_frames", side_effect=AssertionError),
+        ):
+            pair = acoustic.InputPair()
+            acoustic.check_config(job.plan(self.job, pair, 1 << 30), pair)
+            self.assertFalse(pair.record["field_payload_checked"])
+
     def test_errors(self):
         for text, match in [
             ("time.order=6", "time.order"),
             ("block.frames=65", "block.frames"),
             ("observer.positions=1", "unknown"),
-            ("flow.velocity=nan 0 0", "nonfinite"),
+            ("flow.velocity=0 0 0", "renamed to reference.velocity"),
             ("estimate.a/b.surfaces=wall", "a/b"),
         ]:
             self.job.write_text(self.base + text + "\n")
@@ -431,6 +489,12 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
                 timeout=20,
             )
 
+        missing = run()
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("job directory", missing.stderr)
+        for f in (self.h, self.xml, self.mic):
+            shutil.copy(f, folder / f.name)
+        self.mic.write_text("id,x,y,z\nWRONG,0,0,0\n")
         folder.chmod(0o555)
         try:
             denied = run()
@@ -439,7 +503,47 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
             folder.chmod(0o755)
         success = run()
         self.assertEqual(success.returncode, 0, success.stderr)
-        self.assertTrue((folder / "out.csv.json").exists())
+        self.assertIn("ignoring same-named file", success.stderr)
+        report = json.loads((folder / "out.csv.json").read_text())
+        self.assertEqual(report["job_directory"], str(folder))
+        self.assertEqual(list(report["observers"]), ["A"])
+        self.cmd[5] = "cwd.csv"
+        result = run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.root / "cwd.csv").exists())
+        self.assertFalse((folder / "cwd.csv").exists())
+
+    def test_diagnostics(self):
+        self.mic.write_text("id,x,y,z\nA,5,0,0\nB,5,0,0\nC,4,2,2\n")
+        rough = json.loads(self.run_cli("--estimate").splitlines()[0])
+        self.assertEqual(rough["frequency_grid"]["source"], "endpoints")
+        check = json.loads(self.run_cli("--check-config").splitlines()[0])
+        self.run_cli()
+        report = json.loads(self.report.read_text())
+        for key in ("observers", "frequency_grid", "observer_windows", "window_groups"):
+            self.assertEqual(check[key], report[key])
+        self.assertEqual(report["duplicate_positions"], 1)
+        obs = report["observers"]
+        self.assertEqual(obs["B"]["duplicate_of_line"], 2)
+        self.assertEqual(obs["A"]["first_frame_distance"], 4)
+        self.assertEqual(obs["C"]["nearest_surface"], "wall")
+        self.assertAlmostEqual(obs["C"]["first_frame_distance"], 11**0.5)
+        grid = report["frequency_grid"]
+        with self.out.open(newline="") as f:
+            actual = [
+                float(r["time_or_frequency"])
+                for r in csv.DictReader(f)
+                if r["domain"] == "frequency"
+            ]
+        self.assertEqual(actual, report["frequency_values"] * 3)
+        self.assertEqual(grid["source"], "verified_timeline")
+        self.assertEqual(grid["mapping"][0]["bin"], 4)
+        self.assertAlmostEqual(grid["mapping"][0]["frequency"], 4 / grid["period"])
+        windows = report["observer_windows"][report["window_groups"]["a"]]
+        for key, op in (("first", max), ("last", min)):
+            self.assertAlmostEqual(
+                op(w[key] for w in windows.values()), report["windows"]["a"][key]
+            )
 
 
 if __name__ == "__main__":

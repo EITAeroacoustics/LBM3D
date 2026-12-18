@@ -178,7 +178,34 @@ def check(args, root):
         check=True,
         reason="expected x",
     )
-    job("pipes", save, 2, cylinders)
+    implicit = "".join(
+        row for row in cylinders.splitlines(True) if ".type =" not in row
+    )
+    report = job("pipes", save, 2, implicit)
+    assert "requested_length=5.5 actual_length=6" in report and "new_frames=8" in report
+    assert "archive_payload_bytes=" in report and "available_bytes=" in report
+    zero = job(
+        "future", control=inner + "surface_sampling.start_step = 10\n", check=True
+    )
+    assert "no new samples" in zero and "new_frames=0" in zero
+    equal = job("equal", control=inner + options(SPEC, "copy", ""), check=True)
+    assert "coincides with" in equal
+    job(
+        "conflict",
+        control=inner + "surface_sampling.envelope.body = wall\n",
+        check=True,
+        reason="mutually exclusive",
+    )
+    job(
+        "conflict_type",
+        control=inner.replace("permeable", "solid"),
+        check=True,
+        reason="cannot specify shape",
+    )
+    print(
+        "PASS inferred type, alignment, zero window, byte budgets, duplicate warning and type conflicts",
+        flush=True,
+    )
     pipes = list(read_frames(root / "pipes/fwh.xdmf"))
     assert len(pipes) == 8
     for a, axis in enumerate("xyz"):

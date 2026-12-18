@@ -389,16 +389,18 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
       (config.diagnostics.needs_mask || sample) ? &prepared.mask : nullptr,
       plan.surface_options, config.resources);
   prepared.Prepare(config.diagnostics, plan.grid);
+  int const start = plan.checkpoint.StartStep();
+  int const stop =
+      sample ? config.physics.parameters
+                   .PlanStop(LevelCount(package),
+                             plan.geometries.front().CellSize(0), start)
+                   .end
+             : start;
   bool const verify_only =
       config.check_only ||
-      (sample && plan.checkpoint.Restarting() &&
-       config.physics.parameters
-               .PlanStop(LevelCount(package),
-                         plan.geometries.front().CellSize(0),
-                         plan.checkpoint.StartStep())
-               .end == plan.checkpoint.StartStep());
+      (sample && plan.checkpoint.Restarting() && stop == start);
   AttachSurfaces(prepared, directory, package, plan.geometries, plan.layouts,
-                 plan.checkpoint, sample, verify_only);
+                 plan.checkpoint, sample, verify_only, stop);
   plan.checkpoint.ValidateExtensions();
 #if LBM_ENABLE_TEST_HOOKS
   test::RegisterObservers(prepared.observers, package,

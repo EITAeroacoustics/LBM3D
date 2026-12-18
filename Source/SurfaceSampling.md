@@ -47,32 +47,24 @@ P3 的[静止盒](Sampling/IntegrationBox.H)按全局行号直接生成面元。
 
 P3 使用 `surface_sampling.output` 和至少一个具名包络的几何参数。见[完整可执行示例及续算规则](../Tests/FWH/README.md#p3-固定盒真实流场接入)。运行程序仍读 `run.inputs` 与案例包。后续 P6 计划另用 `exaflow_fwh --check-config fwh.inputs` 预检，通过后执行 `exaflow_fwh --config fwh.inputs`，无需启动 CUDA 求解器。
 
-长方体六面和圆柱两个端盖按所在层分别就近对齐，半格取较大坐标。圆柱由 axis、center、radius、length 定义，利用 EB2 隐式圆柱沿径向投影，端盖与侧面共享顶点。旧参数 `spacing` 不再接受。断点授权绑定切分版本、层号、网格原点和格宽，不能续写旧等分盒归档。
+包络按 `shape` 定义，固壁用 `surface_sampling.bodies` 列出实体名，匿名固定单体填 `solid`。长方体六面和圆柱两个端盖按所在层分别就近对齐，半格取较大坐标。圆柱由 axis、center、radius、length 定义，利用 EB2 隐式圆柱沿径向投影，端盖与侧面共享顶点。旧参数 `spacing` 不再接受。断点授权绑定切分版本、层号、网格原点和格宽，不能续写旧等分盒归档。
 
-以下为 [双球与双桨组合](RegionAssembly.md) 的 `run.inputs` 增量示例。假设算域足够大，包络面及插值支撑均在静止域的有效流体内。各面可单独启用。固定包络采用 `permeable` 和 `box` 或 `cylinder`，P4 开发版支持静止 `solid`。组合示例描述目标接口。当前 P5 独立采样库仅绑定旋转固壁，使用 `rotor_区域号`，不可与此处的固定盒、静止壁组合。独立调用见 [C6](../Tests/FWH/P5_C6.md)。
+以下为 [双球与双桨组合](RegionAssembly.md) 中静止双球的 `run.inputs` 增量示例。假设算域足够大，包络面及插值支撑均在静止域的有效流体内。各面可单独启用。固定包络采用 `permeable` 和 `box` 或 `cylinder`，静止固壁自动归为 `solid`。当前 P5 独立采样库仅绑定旋转固壁，使用 `rotor_区域号`，不可与此处的固定盒、静止壁组合。独立调用见 [C6](../Tests/FWH/P5_C6.md)。
 
 ```ini
 surface_sampling.output = results/fwh
 surface_sampling.interval_steps = 1
 
-surface_sampling.envelope.type = permeable
 surface_sampling.envelope.shape = box
 surface_sampling.envelope.lower_corner = -6 -4 -4
 surface_sampling.envelope.upper_corner = 6 4 4
 
-surface_sampling.sphere_a.type = solid
-surface_sampling.sphere_a.body = ball_a
-surface_sampling.sphere_b.type = solid
-surface_sampling.sphere_b.body = ball_b
-surface_sampling.front_blades.type = solid
-surface_sampling.front_blades.body = prop_front
-surface_sampling.rear_blades.type = solid
-surface_sampling.rear_blades.body = prop_rear
+surface_sampling.bodies = ball_a ball_b
 ```
 
 - **脱体可穿透面**是流体中的虚拟积分面，支持轴对齐闭合盒和轴向圆柱。对齐后重新检查实际质心及完整插值支撑。各面元质心为积分点，权重为实际面元面积。采样面不参与固体建模、网格划分或边界处理。球、通用隐函数及跨层 WLS-8 另行评估。以后可增加独立闭合三角面，由前处理写入包，仍与 IBM 几何分开。
-- **静止和旋转固壁**使用同一个 `solid` 类型。现有 V23 固定单体包没有具名固体，应省略 `body` 并绑定包内唯一固体，无需改包。具名装配必须显式引用一个固体，从 `BodyId → RegionId` 继承 EB2 面片、姿态和运动。两球各自绑定，两桨可异速对转。无需再指定 STL、转向或转速。滑移界面不自动成为声学面。
-- 采样面名与固体名独立且各自唯一。预检列出面名、绑定、点数、面积、采样时刻、各 rank 的点数和预计存储量。若同一固体重复绑定，指出两个面名。未配置采样时原有两份输入文件照常使用。
+- **静止和旋转固壁**使用同一个 `solid` 类型。现有 V23 固定单体包没有具名固体，用 `surface_sampling.bodies = solid` 绑定包内唯一固体，无需改包。具名装配必须显式引用一个固体，从 `BodyId → RegionId` 继承 EB2 面片、姿态和运动。两球各自绑定，两桨可异速对转。无需再指定 STL、转向或转速。滑移界面不自动成为声学面。
+- 固壁沿用实体名，包络另取唯一面名。兼容旧别名，续算保留原绑定。预检列出面名、绑定、点数、面积、采样时刻、各 rank 的点数和预计存储量。若同一固体重复绑定，拒绝采样。未配置采样时原有两份输入文件照常使用。
 
 ## 3. 两种取值路径，统一时间和文件格式
 
@@ -141,12 +133,15 @@ ParaView 默认显示零相位参考构型和时变物理量。旋转壁的显�
 
 ```ini
 input.file = results/fwh.xdmf
-estimate.envelope.surfaces = envelope
-estimate.bodies.surfaces = sphere_a sphere_b front_blades rear_blades
+estimate.surfaces = envelope ball_a ball_b
+estimate.pair.surfaces = ball_a ball_b
 observer.file = observers.csv
+reference.velocity = 0 0 0
 ```
 
-声学计算和对应预检必须提供观测点文件，路径相对于作业工作目录。只允许 `observer.file`，不接受内联坐标。CSV 首行为 `id,x,y,z`，至少一行，标识非空且唯一，坐标为有限数，按文件行序输出。接收点应位于所选闭合面之外。只回放几何和宏观量的 P2-C 不进行积分，仅需 XDMF 入口。
+`estimate.surfaces` 每面生成一个同名结果，`estimate.pair.surfaces` 将两张固壁合成一个名为 pair 的结果。输出标签不得重名。
+
+声学计算和对应预检必须提供观测点文件，路径相对于作业文件所在目录。只允许 `observer.file`，不接受内联坐标。CSV 首行为 `id,x,y,z`，至少一行，标识非空且唯一，坐标为有限数，按文件行序输出。接收点应位于所选闭合面之外。只回放几何和宏观量的 P2-C 不进行积分，仅需 XDMF 入口。
 
 ```csv
 id,x,y,z
@@ -156,7 +151,7 @@ mic_2,0,100,0
 
 ### 声学作业预检和发布
 
-从作业工作目录运行。输入文件和观测点 CSV 中涉及的路径按当前工作目录解析，XDMF 指向的 H5 仍须与入口相邻。以下三条命令分别用于估算、完整预检和正式计算。
+命令行参数相对于启动目录，作业内 input.file 和 observer.file 相对于作业文件所在目录解析，无回退，XDMF 指向的 H5 仍须与入口相邻。以下三条命令分别用于估算、配置预检和正式计算。
 
 ```sh
 python3 -m Postprocess.FWH.acoustic --estimate job.inputs pressure.csv
@@ -165,9 +160,9 @@ python3 -m Postprocess.FWH.acoustic job.inputs pressure.csv
 ```
 
 - `--estimate` 读取配置、观测点、文件头与数组尺寸，给出资源估计和声明的校验级别。不会核验全部几何、逐帧场值或可用接收窗。
-- `--check-config` 还会完整回放、积分，输出生效设置和各估计的共同有效接收窗，成功时最后一行含 `CONFIG_OK`。上述两种模式均不发布。可省略目标路径，此时仍估算所需空间，但不检查目录、重名和可用容量。
+- `--check-config` 检查时间轴、几何、运动和测点，不读动态场、不积分，输出生效设置和各估计的共同有效接收窗，成功时最后一行含 `CONFIG_OK`。上述两种模式均不发布。可省略目标路径，此时仍估算所需空间，但不检查目录、重名和可用容量。
 - `--workers N` 指定同一进程处理独立估计的工作线程数，允许 1～4，默认 1。一次读取对所有估计共享，每项保留独立接收窗，相同有序面组复用结果。线程增加会提高预算，小型作业宜保持默认。
-- `--memory-mib N` 可在三种模式下收紧内存预算，N 为正整数。默认按当前可用内存的 75% 并考虑可读取的 cgroup v2 余量。`block.frames` 缺省从 4 逐步减至 1，显式值 1～64 固定不变。预算为运行前估计，不实施操作系统硬限额或磁盘预留。
+- `--memory-mib N` 可在三种模式下收紧内存预算，N 为正整数。默认按当前可用内存的 75% 并考虑可读取的 cgroup v2 余量。读取批长默认从 4 逐步减至 1，命令行 `--block-frames N` 显式固定在 1～64 帧。预算为运行前估计，不实施操作系统硬限额或磁盘预留。
 - `time.order` 默认 2，可选 4。省略 `frequency.bins` 只输出时域。若指定则为空格分隔、不重复且严格低于奈奎斯特频率的正整数序号。直接频谱采用全段发射记录，正频复幅归一化为 2/N。时域仅写共同有效接收窗。
 - 作业文件按 UTF-8 读取，上限 1 MiB。作业与观测点每行最多 65536 字节，每条 CSV 记录占一行。观测点 ID 去除首尾空白后须为可打印字符，限 1024 个 UTF-8 字节。估计名限 255 个 UTF-8 字节，不能含空白、点或路径分隔符。
 - 正式计算同时保留 `pressure.csv` 与 `pressure.csv.json`。后者记录文件身份与校验等级、配置及观测点摘要、运行代码摘要、单位、来流、估计面表、时间步、频点、接收窗、资源估算和结果摘要。两者均不得已存在，重跑应换用新目标名。目录须可写且支持硬链接。先发布记录，最后发布 CSV。遇强制终止可能留下私有暂存目录或孤立 JSON。确认无活动作业且 CSV 缺失后再清理本次残件。仅有 JSON 不能视为成功。
@@ -175,7 +170,7 @@ python3 -m Postprocess.FWH.acoustic job.inputs pressure.csv
 
 ### 声学积分适用范围
 
-旋转固壁声学开发版支持静止介质及[轴向均匀来流](../Tests/FWH/P6.md#旋转固壁的切向压力载荷及轴向均匀来流)。`flow.velocity` 是惯性系实际速度向量，与归档声速同单位，缺省为零。非零来流须平行于所有选定转轴，合成叶尖相对马赫数小于 1，观测点须在扫掠包围圆柱外。切向力来自表面压力沿法向的投影。时域与直接频域共用上述 XDMF 入口，详见 [Hanson 校核及适用范围](../Tests/FWH/P6.md#旋转固壁三叶桨-hanson-校核)。
+旋转固壁工程作业仅支持时域。必填 `reference.velocity` 表示风洞系远场参考速度，单位与归档声速一致，静止介质显式填 `0 0 0`。非零参考流速无需平行转轴，最大相对马赫数须低于 1，观测点须在扫掠包围圆柱外。旋转直接频域仅作独立参考算法校核。
 
 当只选择旋转固壁，且同时请求全部单面估计和覆盖全部面的联合估计时，程序共享历史读取并输出共同有效接收窗，详见[非定常双桨示例](../Tests/FWH/P6.md#非定常压力与异速反转双桨)。
 
@@ -312,7 +307,7 @@ P2-C 的[独立回放入口](../Postprocess/FWH/replay.py)接受一个 XDMF 路�
 
 ## 静止固壁与声学开发版
 
-`surface_sampling.<面名>.type = solid` 按最细层固壁面片采样。所有具名包（包括具名单体）必须给出 `surface_sampling.<面名>.body`，同一实体只能绑定一次。匿名单体包省略 body。质心速度为惯性系流体重构值，静止实壁积分只取压力。含实壁的文件对采用 `P4_ROWS_2`，按面记录实体身份及变长多边形，连接数组长度等于节点数加两倍面元数，每面片独立存顶点。仅盒面仍写 `P3_ROWS_1`。旧版读者不能用于新扩展。
+`surface_sampling.<面名>.type = solid` 按最细层固壁面片采样。新作业使用 `surface_sampling.bodies`，同一实体只能绑定一次。旧别名保留 `surface_sampling.<面名>.body`，匿名单体的旧写法省略 body。质心速度为惯性系流体重构值，静止实壁积分只取压力。含实壁的文件对采用 `P4_ROWS_2`，按面记录实体身份及变长多边形，连接数组长度等于节点数加两倍面元数，每面片独立存顶点。仅盒面仍写 `P3_ROWS_1`。旧版读者不能用于新扩展。
 
 静止面使用步骤见 [P4 配套说明](../Docs/FWH-P4.md)。声学积分由后续阶段独立交付。
 

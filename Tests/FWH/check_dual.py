@@ -2,12 +2,12 @@
 
 import csv
 from pathlib import Path
-import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import h5py
 import numpy as np
 from check_hanson import (
+    reference_results,
     ALPHA,
     ANGLES,
     C,
@@ -135,13 +135,11 @@ def solve(path, period, mach, order, swap=False, pair_only=False):
     cfg = path / "case.inputs"
     cfg.write_text(f"""input.file = {path}/fwh.xdmf
 observer.file = {path}/mic.csv
-flow.velocity = {C * mach} 0 0
+reference.velocity = {C * mach} 0 0
 estimate.fore.surfaces = fore
 estimate.aft.surfaces = aft
 estimate.pair.surfaces = {"aft fore" if swap else "fore aft"}
 time.order = {order}
-block.frames = {7 if swap else 3}
-frequency.bins = {" ".join(map(str, 2 * ORDERS))}
 """)
     if pair_only:
         cfg.write_text(
@@ -152,15 +150,10 @@ frequency.bins = {" ".join(map(str, 2 * ORDERS))}
             )
         )
     output = path / "pressure.csv"
-    subprocess.run(
-        [sys.executable, "-B", "-m", "Postprocess.FWH.acoustic", cfg, output],
-        cwd=Path(__file__).resolve().parents[2],
-        check=True,
-    )
+    reference_results(cfg, output, 2 * ORDERS, 7 if swap else 3)
     with output.open() as f:
         rows = list(csv.DictReader(f))
     output.unlink()
-    output.with_suffix(".csv.json").unlink()
     results = {}
     times = None
     signals = {}

@@ -138,6 +138,18 @@ def make(path, n, steps, sign, loaded, tangential=False, *, basis=None):
         xdmf(h).write(path / "fwh.xdmf")
 
 
+def reference_results(cfg, output, bins, block):
+    # Exercise the frozen direct rotating reference only in this test harness.
+    from Postprocess.FWH import acoustic, job
+
+    pair = acoustic.InputPair()
+    options = job.plan(cfg, pair, job.available(), block_frames=block)
+    with output.open("x", newline="") as f:
+        acoustic.write_results(
+            f, acoustic.checked_results((*options[:-1], np.asarray(bins)), pair)
+        )
+
+
 def run(path, steps, order, mach=0.0):
     with (path / "mic.csv").open("w") as file:
         writer = csv.writer(file)
@@ -146,18 +158,13 @@ def run(path, steps, order, mach=0.0):
             writer.writerow([key, *(point + [DIST * mach, 0, 0])])
     cfg = path / "case.inputs"
     cfg.write_text(
-        f"flow.velocity = {C * mach} 0 0\ninput.file = {path}/fwh.xdmf\nobserver.file = {path}/mic.csv\nestimate.test.surfaces = blade\nfrequency.bins = 3 6 9\ntime.order = {order}\nblock.frames = {3 if order == 2 else 7}\n"
+        f"reference.velocity = {C * mach} 0 0\ninput.file = {path}/fwh.xdmf\nobserver.file = {path}/mic.csv\nestimate.test.surfaces = blade\ntime.order = {order}\n"
     )
     output = path / "result.csv"
-    subprocess.run(
-        [sys.executable, "-B", "-m", "Postprocess.FWH.acoustic", cfg, output],
-        cwd=Path(__file__).resolve().parents[2],
-        check=True,
-    )
+    reference_results(cfg, output, BINS, 3 if order == 2 else 7)
     with output.open() as file:
         rows = list(csv.DictReader(file))
     output.unlink()
-    output.with_suffix(".csv.json").unlink()
 
     def series(domain):
         data = np.array(
@@ -229,7 +236,7 @@ def guards(path):
     original = cfg.read_text().split("\n", 1)[1]
     mic = path / "mic.csv"
     for mode, cause in (
-        ("flow", "axial flow.velocity"),
+        ("flow", "time-domain only"),
         ("inside", "bounding cylinder"),
         ("relative", "blade tip"),
         ("speed", "blade tip"),
@@ -237,9 +244,9 @@ def guards(path):
         cfg.write_text(
             original
             + {
-                "flow": "flow.velocity = 0 0.1 0\n",
-                "relative": "flow.velocity = 0.53 0 0\n",
-            }.get(mode, "")
+                "flow": "reference.velocity = 0 0.1 0\nfrequency.bins = 3\n",
+                "relative": "reference.velocity = 0.53 0 0\n",
+            }.get(mode, "reference.velocity = 0 0 0\n")
         )
         if mode == "inside":
             mic.write_text("id,x,y,z\ninside,0,0.7,0\n")

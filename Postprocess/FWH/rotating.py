@@ -4,6 +4,7 @@ from collections import deque
 from time import perf_counter
 import numpy as np
 from .motion import RigidPose
+from .job import window
 from .replay import require
 
 
@@ -15,7 +16,7 @@ def check_sweep(motion, mesh, obs, c, stream, *, direct=False):
     if direct:
         require(
             transverse <= 32 * np.finfo(float).eps * np.linalg.norm(stream),
-            "direct rotor spectrum requires axial flow.velocity; "
+            "direct rotor spectrum requires axial reference.velocity; "
             "omit frequency.bins for inclined time-domain integration",
         )
     origin = np.array(motion["rotation_origin"])
@@ -38,7 +39,8 @@ def check_sweep(motion, mesh, obs, c, stream, *, direct=False):
             v @ axis < z.min()
             or v @ axis > z.max()
             or np.linalg.norm(np.cross(axis, v)) > radius,
-            f"observer {key} inside bounding cylinder of rotor sweep. Move the receiver outside the swept cylinder.",
+            f"observer {key} inside bounding cylinder of rotor sweep. Move the receiver outside the swept cylinder."
+            + (f" ({obs.location(key)})" if hasattr(obs, "location") else ""),
         )
 
 
@@ -99,7 +101,9 @@ def propagation(rvec, mach):
     return star, g, length, h
 
 
-def integrate_walls(clock, names, obs, order, omega, first, dt, stream, *, split=False):
+def integrate_walls(
+    clock, names, obs, order, omega, first, dt, stream, *, split=False, individual=None
+):
     count = first.metadata["committed_count"]
     c = first.metadata["sound_speed"]
     mach = stream / c
@@ -114,6 +118,7 @@ def integrate_walls(clock, names, obs, order, omega, first, dt, stream, *, split
     histories = [[deque(maxlen=4) for _ in obs] for _ in cuts]
     spectrum = np.zeros((*shape, len(omega)), complex)
     origin = None
+    local_bounds = [[0, 0] for _ in obs]
     stop = count + 3
     early = late = None
     begin = 0
@@ -144,11 +149,13 @@ def integrate_walls(clock, names, obs, order, omega, first, dt, stream, *, split
                 t = f.row + (length / c - origin) / dt
                 if f.row == 1:
                     value = int(np.ceil(t.max()))
+                    local_bounds[j][0] = value
                     if early is None or value > begin:
                         early = j
                     begin = max(begin, value)
                 if f.row == count - 2:
                     value = int(np.ceil(t.min()))
+                    local_bounds[j][1] = value
                     if late is None or value < stop:
                         late = j
                     stop = min(stop, value)
@@ -165,11 +172,10 @@ def integrate_walls(clock, names, obs, order, omega, first, dt, stream, *, split
                     if len(hist) == 4:
                         deposit(hist, traces[i, j])
     width = order // 2
-    if count < 4 or begin + 2 * width >= stop:
-        keys = list(obs)
-        raise ValueError(
-            f"no common rotating reception interval: observers {keys[early or 0]}, {keys[late or 0]}; short by {max(4 - count, begin + 2 * width - stop + 1)} samples at current bounds. Extend the recording or split distant observers into separate jobs."
-        )
+    check_interval(count, begin, stop, width, obs, early, late)
+    if individual is not None:
+        for key, (lo, hi) in zip(obs, local_bounds):
+            individual[key] = window(first.time + origin, dt, lo + width, hi - width)
     idx = np.arange(begin + width, stop - width)
     coeff = (
         np.array([-1, 0, 1]) / (2 * dt)
@@ -191,3 +197,56 @@ def integrate_walls(clock, names, obs, order, omega, first, dt, stream, *, split
         omega / (2 * np.pi),
         2 * spectrum / count,
     )
+
+
+def check_interval(count, begin, stop, width, obs, early, late):
+    if count < 4 or begin + 2 * width >= stop:
+        keys = list(obs)
+        raise ValueError(
+            f"no common rotating reception interval: observers {keys[early or 0]}, {keys[late or 0]}; short by {max(4 - count, begin + 2 * width - stop + 1)} samples at current bounds. Extend the recording or split distant observers into separate jobs."
+        )
+
+
+def reception_bounds(
+    first, second, penultimate, names, obs, stream, dt, order, individual=None
+):
+    """Evaluate only the arrival bounds used by the rotating time-domain stencil."""
+    count = first.metadata["committed_count"]
+    c = first.metadata["sound_speed"]
+    mach = stream / c
+
+    def positions(frame):
+        points = []
+        for name in names:
+            s = frame.surfaces[name]
+            pose = RigidPose.at(frame.motions[s["attributes"]["region_id"]], frame.time)
+            points.append(pose.transform(s["geometry"]["centroid"])[0])
+        return np.concatenate(points)
+
+    x = positions(first)
+    origin = max(propagation(y - x, mach)[2].max() for y in obs.values()) / c
+    local_bounds = [[0, 0] for _ in obs]
+    begin, stop = 0, count + 3
+    early = late = None
+    for frame in (second, penultimate):
+        x = positions(frame)
+        for j, y in enumerate(obs.values()):
+            t = frame.row + (propagation(y - x, mach)[2] / c - origin) / dt
+            if frame.row == 1:
+                value = int(np.ceil(t.max()))
+                local_bounds[j][0] = value
+                if early is None or value > begin:
+                    early = j
+                begin = max(begin, value)
+            if frame.row == count - 2:
+                value = int(np.ceil(t.min()))
+                local_bounds[j][1] = value
+                if late is None or value < stop:
+                    late = j
+                stop = min(stop, value)
+    width = order // 2
+    check_interval(count, begin, stop, width, obs, early, late)
+    if individual is not None:
+        for key, (lo, hi) in zip(obs, local_bounds):
+            individual[key] = window(first.time + origin, dt, lo + width, hi - width)
+    return origin, begin + width, stop - width

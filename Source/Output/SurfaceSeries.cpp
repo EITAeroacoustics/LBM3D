@@ -857,7 +857,9 @@ public:
               segments <= prefix && (!prefix == !segments) &&
               (prefix ? fs::path(parent).is_absolute()
                       : parent.empty() && !authorized),
-          "surface_sampling missing or incompatible checkpoint authorization");
+          "surface_sampling missing or incompatible checkpoint authorization. "
+          "Keep the original surface names and body bindings for restart. "
+          "For legacy aliases restore surface_sampling.<name>.body.");
       in >> std::ws;
       Check(in.eof(), "invalid surface_sampling checkpoint record");
     }

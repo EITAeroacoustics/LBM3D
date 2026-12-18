@@ -117,7 +117,14 @@ def check(args, temp):
         cli = (target / "bin/fwh", "job.inputs", "result.csv")
         estimate = json.loads(run(*cli, "--estimate", cwd=path))
         assert estimate["status"] == "estimate-only"
-        assert "CONFIG_OK" in run(*cli, "--check-config", cwd=path)
+        output = run(
+            cli[0], path / "job.inputs", path / "result.csv", "--check-config", cwd=temp
+        )
+        assert "CONFIG_OK" in output
+        checked = json.loads(output.splitlines()[0])
+        assert Path(checked["input"]) == path / "fwh.xdmf"
+        assert Path(checked["observer_file"]) == path / "observers.csv"
+        assert not checked["field_payload_checked"]
         assert not list(path.glob("result*"))
         run(*cli, cwd=path)
         out = path / "result.csv"
@@ -125,7 +132,19 @@ def check(args, temp):
         assert record["metadata"] == replay["metadata"] and record[
             "csv_sha256"
         ] == digest(out)
+        for key in (
+            "observers",
+            "observer_windows",
+            "window_groups",
+            "frequency_grid",
+            "workers_effective",
+            "joint_window",
+        ):
+            assert checked[key] == record[key], key
         assert list(record["windows"]) == labels
+        assert (
+            checked["windows"] == record["windows"] and record["field_payload_checked"]
+        )
         assert (
             record["performance"]["decoded_frames"]
             == replay["metadata"]["committed_count"]
@@ -134,7 +153,9 @@ def check(args, temp):
         with out.open() as handle:
             rows = list(csv.DictReader(handle))
         assert {r["estimate"] for r in rows} == set(labels)
-        assert {r["domain"] for r in rows} == {"time", "frequency"}
+        assert {r["domain"] for r in rows} == (
+            {"time"} if case == "rotor" else {"time", "frequency"}
+        )
         assert max(abs(float(r["real"])) for r in rows) > 0
         run(*cli, cwd=path, error=True)
         assert digest(out) == record["csv_sha256"]

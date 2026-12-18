@@ -141,7 +141,7 @@ def installed(path, angle, roll, sign, order, mach):
     cfg = path / "case.inputs"
     cfg.write_text(
         f"input.file = {path}/fwh.xdmf\nobserver.file = {path}/mic.csv\n"
-        f"flow.velocity = {mach * C} 0 0\ntime.order = {order}\n"
+        f"reference.velocity = {mach * C} 0 0\ntime.order = {order}\n"
         "estimate.test.surfaces = blade\n"
     )
     root = Path(__file__).resolve().parents[2]

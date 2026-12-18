@@ -4,4 +4,4 @@ run.max_steps = 2
 
 surface_sampling.output = fwh
 surface_sampling.interval_steps = 1
-surface_sampling.wall.type = solid
+surface_sampling.bodies = solid
