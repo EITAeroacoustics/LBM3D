@@ -1,0 +1,181 @@
+"""Audit an independent CPU kit. Optionally exercise an authorized real checkpoint."""
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check(args, temp):
+    env = dict(
+        PATH="/usr/bin:/bin",
+        HOME=str(temp),
+        OMP_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+        LC_ALL="C.UTF-8",
+    )
+    python = args.python.absolute()
+    kit = args.archive or temp / "kit.tgz"
+    if not args.archive:
+        subprocess.run(
+            [sys.executable, "-B", ROOT / "Tools/package_fwh_p6.py", kit], check=True
+        )
+    print("archive", digest(kit), flush=True)
+    with tarfile.open(kit) as tar:
+        for f in tar:
+            assert (
+                f.isfile()
+                and Path(f.name).parts[0] == "fwh-p6"
+                and ".." not in Path(f.name).parts
+            )
+            tar.extract(f, temp)
+    source = temp / "fwh-p6"
+    manifest = json.loads((source / "manifest.json").read_text())
+    modules = {"acoustic", "job", "rotating", "motion", "replay", "repair"}
+    expected = {f"lib/Postprocess/FWH/{n}.py" for n in modules} | {
+        "manual.html",
+        "INSTALL.md",
+        "install.py",
+    }
+    expected |= {
+        f"examples/{case}/{name}"
+        for case in ["fixed", "rotor"]
+        for name in ["job.inputs", "observers.csv", "fwh.xdmf", "fwh.h5"]
+    }
+    assert set(manifest["files"]) == expected
+    assert {
+        str(p.relative_to(source)) for p in source.rglob("*") if p.is_file()
+    } == expected | {"manifest.json"}
+    for n in modules:
+        assert (
+            digest(ROOT / f"Postprocess/FWH/{n}.py")
+            == manifest["files"][f"lib/Postprocess/FWH/{n}.py"]
+        )
+    for a, b in [
+        ("manual.html", "Docs/FWH-P6.html"),
+        ("INSTALL.md", "Docs/FWH-P6-install.md"),
+        ("install.py", "Tools/fwh_install.py"),
+    ]:
+        assert digest(ROOT / b) == manifest["files"][a]
+
+    def run(*cmd, cwd=temp, error=False):
+        r = subprocess.run(
+            cmd, env=env, cwd=cwd, timeout=60, text=True, capture_output=True
+        )
+        assert (r.returncode != 0) == error, (cmd, r.stdout, r.stderr)
+        return r.stdout
+
+    print(
+        run(
+            python,
+            "-IB",
+            "-c",
+            "import sys,numpy,h5py;assert sys.prefix!=sys.base_prefix;print(sys.prefix,numpy.__file__,h5py.__file__)",
+        )
+    )
+    target = temp / "installed kit"
+    installer = (python, "-IB", source / "install.py", target)
+    run(*installer)
+    assert (
+        not (target / "bin/fwh-repair").exists()
+        and not (target / "lib/Postprocess/FWH/repair.py").exists()
+    )
+    run(*installer, error=True)
+    run(
+        target / "bin/fwh",
+        "job.inputs",
+        "--check-config",
+        cwd=target / "examples/fixed",
+    )
+    run(*installer, "--uninstall")
+    assert not target.exists()
+    run(*installer, "--with-repair")
+    receipt = json.loads((target / "installed.json").read_text())
+    assert set(receipt["files"]) == (expected - {"install.py"}) | {
+        "bin/fwh",
+        "bin/fwh-replay",
+        "bin/fwh-repair",
+    }
+    for key in expected - {"install.py"}:
+        assert digest(target / key) == manifest["files"][key]
+    for case, labels in [("fixed", ["box"]), ("rotor", ["fore", "aft", "pair"])]:
+        path = Path(shutil.copytree(target / "examples" / case, temp / case))
+        replay = json.loads(run(target / "bin/fwh-replay", "fwh.xdmf", cwd=path))
+        cli = (target / "bin/fwh", "job.inputs", "result.csv")
+        estimate = json.loads(run(*cli, "--estimate", cwd=path))
+        assert estimate["status"] == "estimate-only"
+        assert "CONFIG_OK" in run(*cli, "--check-config", cwd=path)
+        assert not list(path.glob("result*"))
+        run(*cli, cwd=path)
+        out = path / "result.csv"
+        record = json.loads((path / "result.csv.json").read_text())
+        assert record["metadata"] == replay["metadata"] and record[
+            "csv_sha256"
+        ] == digest(out)
+        assert list(record["windows"]) == labels
+        assert (
+            record["performance"]["decoded_frames"]
+            == replay["metadata"]["committed_count"]
+        )
+        assert record["performance"]["joint"] == (case == "rotor")
+        with out.open() as handle:
+            rows = list(csv.DictReader(handle))
+        assert {r["estimate"] for r in rows} == set(labels)
+        assert {r["domain"] for r in rows} == {"time", "frequency"}
+        assert max(abs(float(r["real"])) for r in rows) > 0
+        run(*cli, cwd=path, error=True)
+        assert digest(out) == record["csv_sha256"]
+        (path / "observers.csv").unlink()
+        run(cli[0], cli[1], "bad.csv", cwd=path, error=True)
+        assert not list(path.glob("bad*"))
+        print("PASS", case, len(rows), digest(out))
+    if args.solver:
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                ROOT / "Tests/FWH/check_p4_p6.py",
+                "--preprocess",
+                args.preprocess,
+                "--solver",
+                args.solver,
+            ],
+            env=dict(os.environ, FWH_P6_BIN=str(target / "bin")),
+            check=True,
+            timeout=180,
+        )
+    user = target / "keep"
+    user.write_text("user file")
+    run(*installer, "--uninstall")
+    assert list(target.iterdir()) == [user] and user.read_text() == "user file"
+    (source / "manual.html").write_text("modified")
+    run(*installer, error=True)
+    print("PASS isolated install, rejection, uninstall and retained user file")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("enable assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--python", required=True, type=Path)
+    parser.add_argument("--archive", type=Path)
+    parser.add_argument("--preprocess", type=Path)
+    parser.add_argument("--solver", type=Path)
+    opts = parser.parse_args()
+    if bool(opts.solver) != bool(opts.preprocess):
+        parser.error("provide both executables")
+    with TemporaryDirectory() as tmp:
+        check(opts, Path(tmp))

@@ -1,0 +1,123 @@
+"""Install a verified acoustic kit into an unused private prefix. No build step."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shlex
+import shutil
+import sys
+
+
+def fingerprint(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def checked(root, files):
+    for key, expected in files.items():
+        path = root / key
+        if (
+            not path.resolve().is_relative_to(root.resolve())
+            or path.is_symlink()
+            or not path.is_file()
+            or fingerprint(path) != expected
+        ):
+            raise SystemExit(f"missing or modified file: {path}")
+
+
+def launcher(module):
+    # Isolated mode ignores cwd, user packages and PYTHONPATH.
+    code = (
+        """import runpy,sys
+from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv.pop(1)).resolve().parents[1]/'lib'))
+runpy.run_module('Postprocess.FWH.%s',run_name='__main__')"""
+        % module
+    )
+    return f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -IB -c {shlex.quote(code)} "$0" "$@"\n'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prefix", type=Path)
+    parser.add_argument("--with-repair", action="store_true")
+    parser.add_argument("--uninstall", action="store_true")
+    args = parser.parse_args()
+    source = Path(__file__).resolve().parent
+    kit = json.loads((source / "manifest.json").read_text())
+    checked(source, kit["files"])
+    root = args.prefix.absolute()
+    if root.is_symlink():
+        parser.error("use a dedicated directory")
+    receipt = root / "installed.json"
+    if args.uninstall:
+        info = json.loads(receipt.read_text())
+        if info["kit"] != fingerprint(source / "manifest.json"):
+            parser.error("use the matching kit")
+        paths = info["files"]
+        checked(root, paths)
+        for key in paths:
+            (root / key).unlink()
+        receipt.unlink()
+        for folder in sorted(
+            {
+                d
+                for name in paths
+                for d in (root / name).parents
+                if d.is_relative_to(root)
+            },
+            key=lambda d: len(d.parts),
+            reverse=True,
+        ):
+            if not any(folder.iterdir()):
+                folder.rmdir()
+        return
+    import h5py
+    import numpy
+
+    if not (
+        sys.version_info[:2] == (3, 10)
+        and numpy.__version__ == "1.26.4"
+        and h5py.__version__ == "3.12.1"
+    ):
+        parser.error("use the tested Python 3.10 environment listed in INSTALL.md")
+    commands = {"fwh": "acoustic", "fwh-replay": "replay"}
+    if args.with_repair:
+        commands["fwh-repair"] = "repair"
+    root.mkdir()
+    try:
+        for key in kit["files"]:
+            if key == "install.py" or (
+                not args.with_repair and key.endswith("/repair.py")
+            ):
+                continue
+            dest = root / key
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / key, dest)
+        (root / "bin").mkdir()
+        for name, module in commands.items():
+            cmd = root / "bin" / name
+            cmd.write_text(launcher(module))
+            cmd.chmod(0o755)
+        files = {
+            str(p.relative_to(root)): fingerprint(p)
+            for p in sorted(root.rglob("*"))
+            if p.is_file()
+        }
+        receipt.write_text(
+            json.dumps(
+                dict(
+                    kit=fingerprint(source / "manifest.json"),
+                    version=kit["version"],
+                    files=files,
+                ),
+                indent=2,
+            )
+        )
+    except BaseException:
+        shutil.rmtree(root)
+        raise
+
+
+if __name__ == "__main__":
+    main()

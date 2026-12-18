@@ -1,9 +1,11 @@
 """Standalone CPU replay of EXAFLOW_FWH_V1. Input is the XDMF entry only."""
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import struct
+from time import perf_counter
 import sys
 import json
 from pathlib import Path
@@ -438,6 +440,8 @@ def frame_fields(grid, filename, surfaces, groups, row):
 INTEGRITY = "P3_ROWS_1"
 SOLID_PROFILE = "P4_ROWS_1"
 ORDERED_PROFILE = "P4_ROWS_2"
+ROTOR_PROFILE = "P5_ROWS_1"
+ORDERED = (ORDERED_PROFILE, ROTOR_PROFILE)
 MASK = (1 << 64) - 1
 PRIME = 1099511628211
 
@@ -491,7 +495,7 @@ def integrity_context(file, info, meta, motions, surfaces):
         )
         return None
     profile = (
-        (ORDERED_PROFILE if info.get("Integrity") == ORDERED_PROFILE else SOLID_PROFILE)
+        (info["Integrity"] if info.get("Integrity") in ORDERED else SOLID_PROFILE)
         if any(s["attributes"]["body_id"] for s in surfaces.values())
         else INTEGRITY
     )
@@ -509,7 +513,28 @@ def integrity_context(file, info, meta, motions, surfaces):
         dt > 0 and extra["surface_count"] == len(surfaces),
         "invalid time step or surface count",
     )
-    require(motions == {"fixed": {"motion_type": "fixed"}}, "invalid fixed motion")
+    if profile == ROTOR_PROFILE:
+        require(
+            set(motions) == {s["attributes"]["region_id"] for s in surfaces.values()},
+            "invalid rotor set",
+        )
+        for surface in surfaces.values():
+            a = surface["attributes"]
+            name = a["region_id"]
+            m = motions[name]
+            require(
+                name.startswith("rotor_")
+                and name[6:].isascii()
+                and name[6:].isdigit()
+                and name[6] != "0"
+                and name == a["region_id"] == a["body_id"]
+                and m["motion_type"] == "uniform_rotation"
+                and np.array_equal(m["rotation_axis"], [1.0, 0.0, 0.0])
+                and m["reference_time"] == 0.0,
+                f"{name}: invalid rotor motion",
+            )
+    else:
+        require(motions == {"fixed": {"motion_type": "fixed"}}, "invalid fixed motion")
     require(
         meta["reference_density"] == 1
         and meta["reference_pressure"] == meta["pressure_density_factor"] == 1 / 3
@@ -531,6 +556,19 @@ def integrity_context(file, info, meta, motions, surfaces):
         body = surface["attributes"]["body_id"]
         geo = file["Surfaces"][name]["Geometry"]
         value = context ^ (digest(("solid " + body).encode()) if body else 0)
+        if profile == ROTOR_PROFILE:
+            m = motions[body]
+            value ^= digest(
+                ("rotation " + body).encode()
+                + struct.pack(
+                    "<9d",
+                    *m["rotation_origin"],
+                    *m["rotation_axis"],
+                    m["angular_velocity"],
+                    m["initial_angle"],
+                    m["reference_time"],
+                )
+            )
         for key, array in surface["geometry"].items():
             if key == "connectivity" and not body:
                 require(
@@ -546,7 +584,7 @@ def integrity_context(file, info, meta, motions, surfaces):
 def verify_fields(groups, fields, row, step, time, start, profile):
     context, dt = profile
     require(time == step * dt, "time step mismatch")
-    stamp = digest(struct.pack("<qdQ", step, time, start), context)
+    stamp = digest(struct.pack("<qdQ", step, time, int(start)), context)
     result = 0
     for name, values in fields.items():
         group = groups[name]["Fields"][f"{row:08d}"]
@@ -560,8 +598,9 @@ def verify_fields(groups, fields, row, step, time, start, profile):
     return result
 
 
-def read_frames(entry):
-    """Yield committed frames in time order. Exhaust the iterator to validate the tail."""
+@contextmanager
+def open_pair(entry):
+    """Validate the adjacent file locators and header before reading arrays."""
     entry = Path(entry)
     require(entry.suffix.lower() == ".xdmf", "expected an XDMF entry")
     with entry.open("rb") as source:
@@ -581,98 +620,113 @@ def read_frames(entry):
         require(not archive.is_symlink(), "expected adjacent HDF5 file")
         with h5py.File(archive, "r") as file:
             meta = header(file, info)
-            count = meta["committed_count"]
-            clock = child(file, "Time")
-            steps = dataset(clock, "step", (count,), "<i8")
-            times = dataset(clock, "time", (count,))
-            segments = dataset(clock, "segment_start", (None,), "<i8")
-            require(len(segments) > 0 and segments[0] == 0, "invalid first segment")
-            segment = 0
-            regions = child(file, "Regions")
-            motions = read_motions(regions)
-            groups = child(file, "Surfaces")
-            surfaces = read_surfaces(
-                groups, regions, motions, info.get("Integrity") == ORDERED_PROFILE
-            )
-            profile = integrity_context(file, info, meta, motions, surfaces)
-            for name in surfaces:
-                require(
-                    len(child(groups[name], "Fields")) == count,
-                    f"{name}: field count differs from committed_count",
-                )
-            last_time = -np.inf
-            last_step = 0
-            for row in range(count):
-                try:
-                    grid = next(stream, None)
-                    require(grid is not None, "missing XML frame")
-                    step = int(steps[row])
-                    time = float(times[row])
-                    interval = meta["interval_steps"]
-                    require(
-                        last_step < step
-                        and meta["start_step"] <= step <= meta["end_step"]
-                        and step % interval == 0
-                        and (row == 0 or step - last_step == interval),
-                        "invalid step or missing sample",
-                    )
-                    require(
-                        np.isfinite(time)
-                        and time > last_time
-                        and time == float(single(grid, "Time").attrib["Value"]),
-                        "invalid or inconsistent time",
-                    )
-                    start = segment < len(segments) and segments[segment] == row
-                    if start:
-                        segment += 1
-                        require(
-                            segment == len(segments) or row < segments[segment] < count,
-                            "invalid segment_start",
-                        )
-                    fields = frame_fields(grid, filename, surfaces, groups, row)
-                    if not profile:
-                        for name in fields:
-                            group = groups[name]["Fields"][f"{row:08d}"]
-                            require(
-                                "checksum" not in group.attrs,
-                                f"{group.name} missing integrity declaration",
-                            )
-                    raw = (
-                        verify_fields(groups, fields, row, step, time, start, profile)
-                        if profile
-                        else 0
-                    )
-                    for name, values in fields.items():
-                        p = values["pressure_fluctuation"]
-                        expected = (
-                            values["density"] - meta["reference_density"]
-                        ) * meta["pressure_density_factor"]
-                        invalid = np.flatnonzero(
-                            np.abs(p - expected)
-                            > 32 * np.finfo(float).eps * np.maximum(1, np.abs(p))
-                        )
-                        if invalid.size:
-                            raise ValueError(
-                                f"{name}: pressure-density mismatch at surfel {invalid[0]}"
-                            )
-                except (ValueError, KeyError, TypeError, OSError) as exc:
-                    raise ValueError(f"row {row}: {exc}") from exc
-                yield Frame(
-                    row,
-                    step,
-                    time,
-                    bool(start),
-                    meta,
-                    motions,
-                    surfaces,
-                    fields,
-                    info["Integrity"] if profile else "structure-only",
-                    raw,
-                )
-                last_step, last_time = step, time
+            yield source, file, filename, stream, info, meta
+
+
+def read_frames(entry, *, on_open=None, identify=None, timing=None):
+    """Yield committed frames in time order. Exhaust the iterator to validate the tail."""
+    with open_pair(entry) as (source, file, filename, stream, info, meta):
+        if identify is not None:
+            identify(source, file)
+        count = meta["committed_count"]
+        clock = child(file, "Time")
+        steps = dataset(clock, "step", (count,), "<i8")
+        times = dataset(clock, "time", (count,))
+        segments = dataset(clock, "segment_start", (None,), "<i8")
+        require(len(segments) > 0 and segments[0] == 0, "invalid first segment")
+        segment = 0
+        regions = child(file, "Regions")
+        motions = read_motions(regions)
+        groups = child(file, "Surfaces")
+        surfaces = read_surfaces(
+            groups, regions, motions, info.get("Integrity") in ORDERED
+        )
+        profile = integrity_context(file, info, meta, motions, surfaces)
+        if on_open is not None:
+            # Borrow handles only for this call. Replay itself accepts irregular times.
+            on_open(source, file, times, profile[1] if profile else None)
+        for name in surfaces:
             require(
-                next(stream, None) is None, "extra XML frame beyond committed_count"
+                len(child(groups[name], "Fields")) == count,
+                f"{name}: field count differs from committed_count",
             )
+        last_time = -np.inf
+        last_step = 0
+        for row in range(count):
+            try:
+                grid = next(stream, None)
+                require(grid is not None, "missing XML frame")
+                step = int(steps[row])
+                time = float(times[row])
+                interval = meta["interval_steps"]
+                require(
+                    last_step < step
+                    and meta["start_step"] <= step <= meta["end_step"]
+                    and step % interval == 0
+                    and (row == 0 or step - last_step == interval),
+                    "invalid step or missing sample",
+                )
+                require(
+                    np.isfinite(time)
+                    and time > last_time
+                    and time == float(single(grid, "Time").attrib["Value"]),
+                    "invalid or inconsistent time",
+                )
+                start = segment < len(segments) and segments[segment] == row
+                if start:
+                    segment += 1
+                    require(
+                        segment == len(segments) or row < segments[segment] < count,
+                        "invalid segment_start",
+                    )
+                fields = frame_fields(grid, filename, surfaces, groups, row)
+                if timing is not None:
+                    started = perf_counter()
+                if not profile:
+                    for name in fields:
+                        group = groups[name]["Fields"][f"{row:08d}"]
+                        require(
+                            "checksum" not in group.attrs,
+                            f"{group.name} missing integrity declaration",
+                        )
+                raw = (
+                    verify_fields(groups, fields, row, step, time, start, profile)
+                    if profile
+                    else 0
+                )
+                for name, values in fields.items():
+                    p = values["pressure_fluctuation"]
+                    expected = (values["density"] - meta["reference_density"]) * meta[
+                        "pressure_density_factor"
+                    ]
+                    invalid = np.flatnonzero(
+                        np.abs(p - expected)
+                        > 32 * np.finfo(float).eps * np.maximum(1, np.abs(p))
+                    )
+                    if invalid.size:
+                        raise ValueError(
+                            f"{name}: pressure-density mismatch at surfel {invalid[0]}"
+                        )
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                raise ValueError(f"row {row}: {exc}") from exc
+            if timing is not None:
+                timing["field_validation_s"] = (
+                    timing.get("field_validation_s", 0.0) + perf_counter() - started
+                )
+            yield Frame(
+                row,
+                step,
+                time,
+                bool(start),
+                meta,
+                motions,
+                surfaces,
+                fields,
+                info["Integrity"] if profile else "structure-only",
+                raw,
+            )
+            last_step, last_time = step, time
+        require(next(stream, None) is None, "extra XML frame beyond committed_count")
 
 
 def summarize(entry, *, report=False):

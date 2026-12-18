@@ -1,4 +1,4 @@
-"""Recover only a checkpoint-authorized sealed stationary prefix into a fresh file pair."""
+"""Recover only a checkpoint-authorized sealed prefix into a fresh file pair."""
 
 import argparse
 import os
@@ -19,21 +19,74 @@ else:
 require = v1.require
 
 
+def si_authorization(prefix):
+    # Only the SI catalog knows how many extra counts each rotor needs.
+    # Check every supplied count here, without requiring a solver installation.
+    lines = prefix.split(b"\n")
+    require(len(lines) >= 5 and not lines[-1], "incomplete SI checkpoint header")
+    signature = re.fullmatch(rb"LBM3D_SI_HDF5_1 ([0-9]{1,20})", lines[0])
+    require(signature and int(signature[1]) <= v1.MASK, "invalid SI signature")
+    clock = re.fullmatch(
+        rb"(?:mpio|subfiling) ([0-9]{1,10}) (-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)",
+        lines[1],
+    )
+    require(clock is not None, "invalid SI checkpoint header")
+    step, mass = int(clock[1]), float(clock[2])
+    require(
+        0 < step < 2**31 and np.isfinite(mass) and mass > 0, "invalid SI clock or mass"
+    )
+    ids = []
+    for line in lines[2:-1]:
+        fields = line.split(b" ")
+        require(
+            len(fields) >= 2
+            and re.fullmatch(rb"-1|0|[1-9][0-9]{0,9}", fields[0])
+            and fields[1].isdigit()
+            and len(fields[1]) <= 20
+            and int(fields[1]) <= v1.MASK,
+            "invalid SI domain or identity",
+        )
+        region = int(fields[0])
+        require(
+            region < 2**31 and (not ids or region > ids[-1]), "invalid SI domain order"
+        )
+        ids.append(region)
+        for value in fields[2:]:
+            require(
+                region > 0
+                and value.isdigit()
+                and len(value) <= 10
+                and int(value) < 2**31
+                and int(value) % 19 == 0,
+                f"invalid SI extra state count in domain {region}",
+            )
+    require(0 in ids and ids[-1] > 0, "invalid SI domains")
+    return step, {f"rotor_{i}" for i in ids if i > 0}
+
+
 def authorization(checkpoint):
+    rotors = None
     header = (checkpoint / "Header").read_bytes()
     marker = (checkpoint / "Complete").read_bytes()
     magic = b"LBM3D_RESTART_HDF5_2 "
-    require(
-        header.startswith(magic)
-        and marker == magic + str(v1.digest(header, 0)).encode() + b"\n",
-        "invalid checkpoint marker",
-    )
-    first = header.partition(b"\n")[0].split()
-    require(
-        len(first) == 4 and first[1].isdigit() and first[2].isdigit(),
-        "invalid checkpoint header",
-    )
-    step = int(first[1])
+    if header.startswith(b"LBM3D_SI_HDF5_1 "):
+        require(
+            marker == str(v1.digest(header)).encode() + b"\n",
+            "invalid SI checkpoint marker",
+        )
+        step, rotors = si_authorization(header.partition(b"FWH_BOX ")[0])
+    else:
+        require(
+            header.startswith(magic)
+            and marker == magic + str(v1.digest(header, 0)).encode() + b"\n",
+            "invalid checkpoint marker",
+        )
+        first = header.partition(b"\n")[0].split()
+        require(
+            len(first) == 4 and first[1].isdigit() and first[2].isdigit(),
+            "invalid checkpoint header",
+        )
+        step = int(first[1])
     require(header.count(b"\nFWH_BOX ") == 1, "expected one FWH_BOX record")
     record = re.search(
         rb'\nFWH_BOX 1 (\d+) (\d+) (\d+) (\d+) "((?:[^"\\\r\n]|\\["\\])*)"\n\Z', header
@@ -50,7 +103,7 @@ def authorization(checkpoint):
         parent.is_file() and not parent.is_symlink(),
         f"expected original regular file {parent}",
     )
-    return parent, step, signature, count, segments, expected
+    return parent, step, signature, count, segments, expected, rotors
 
 
 def copy_attrs(source, dest):
@@ -72,8 +125,8 @@ def copy_arrays(src, dst, names):
 def copy_prefix(src, dst, step, signature, count, segments):
     meta = v1.child(src, "Metadata")
     require(
-        meta.attrs.get("integrity") in (v1.INTEGRITY, v1.ORDERED_PROFILE),
-        "repair requires P3_ROWS_1 or P4_ROWS_2 content checksums",
+        meta.attrs.get("integrity") in (v1.INTEGRITY, *v1.ORDERED),
+        "repair requires P3_ROWS_1 or ordered wall content checksums",
     )
     require(
         v1.unsigned(meta, "sampling_signature") == signature,
@@ -124,19 +177,22 @@ def copy_prefix(src, dst, step, signature, count, segments):
             stop = min(i + 65536, n)
             axis[i:stop] = data[i:stop]
     regions = v1.child(src, "Regions")
-    require(set(regions) == {"fixed"}, "expected fixed region")
-    motion = v1.child(v1.child(regions, "fixed"), "Motion")
-    copy_attrs(motion, dst.create_group("Regions/fixed/Motion"))
+    for region in regions:
+        motion = v1.child(v1.child(regions, region), "Motion")
+        copy_attrs(motion, dst.create_group(f"Regions/{region}/Motion"))
     groups = v1.child(src, "Surfaces")
     dst.create_group("Surfaces")
     for name in groups:
         group = v1.child(groups, name)
+        region = group.attrs["region_id"]
+        require(region in regions.keys() and "/" not in region, "invalid region")
+        motion = regions[region]["Motion"]
         require(
             v1.child(group, "Motion").id == motion.id, f"{name}: inconsistent motion"
         )
         surface = dst["Surfaces"].create_group(name)
         copy_attrs(group, surface)
-        surface["Motion"] = dst["Regions/fixed/Motion"]
+        surface["Motion"] = dst[f"Regions/{region}/Motion"]
         geo = v1.child(group, "Geometry")
         result = surface.create_group("Geometry")
         copy_attrs(geo, result)
@@ -203,8 +259,11 @@ def write_entry(file, entry):
                     Surface=filename + ":" + surface.name,
                     SurfaceType=surface.attrs["surface_type"],
                     BodyId=surface.attrs["body_id"],
-                    RegionId="fixed",
-                    Motion=filename + ":/Regions/fixed/Motion",
+                    RegionId=surface.attrs["region_id"],
+                    Motion=filename
+                    + ":/Regions/"
+                    + surface.attrs["region_id"]
+                    + "/Motion",
                 )
                 geo = surface["Geometry"]
                 item(
@@ -237,7 +296,9 @@ def write_entry(file, entry):
 
 
 def repair(checkpoint, prefix):
-    parent, step, signature, count, segments, expected = authorization(checkpoint)
+    parent, step, signature, count, segments, expected, rotors = authorization(
+        checkpoint
+    )
     require(
         re.fullmatch(r"[a-zA-Z0-9_.-]+", prefix.name)
         and prefix.name not in (".", ".."),
@@ -251,17 +312,27 @@ def repair(checkpoint, prefix):
         data = Path(tmp) / h5.name
         entry = Path(tmp) / xml.name
         with h5py.File(parent, "r") as src, h5py.File(data, "x") as dst:
+            profile = v1.child(src, "Metadata").attrs.get("integrity")
+            require(
+                (profile == v1.ROTOR_PROFILE) == (rotors is not None),
+                "SI checkpoint and rotor archive profile mismatch",
+            )
+            if rotors is not None:
+                missing = set(v1.child(src, "Regions")) - rotors
+                require(
+                    not missing, f"rotor missing from SI checkpoint: {sorted(missing)}"
+                )
             copy_prefix(src, dst, step, signature, count, segments)
             write_entry(dst, entry)
             checksum = 0
-            if dst["Metadata"].attrs["integrity"] == v1.ORDERED_PROFILE:
+            if dst["Metadata"].attrs["integrity"] in v1.ORDERED:
                 for name in sorted(dst["Surfaces"]):
                     seal = v1.unsigned(dst["Surfaces"][name]["Geometry"], "checksum")
                     checksum = v1.digest(struct.pack("<Q", seal), checksum)
         starts = 0
         for frame in v1.read_frames(entry):
             require(
-                frame.integrity in (v1.INTEGRITY, v1.ORDERED_PROFILE),
+                frame.integrity in (v1.INTEGRITY, *v1.ORDERED),
                 "missing integrity",
             )
             checksum ^= frame.field_digest

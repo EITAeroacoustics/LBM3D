@@ -1,0 +1,446 @@
+"""Lightweight P6 job identity, publication and clock gates."""
+
+import hashlib
+import json
+from types import SimpleNamespace
+import os
+from pathlib import Path
+import resource
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from contextlib import contextmanager
+import h5py
+import numpy as np
+from check_p6 import box, write_h5, xdmf
+from Postprocess.FWH import acoustic, job
+
+
+def limit():
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (512, 512))
+
+
+class Stability(unittest.TestCase):
+    def test_signals(self):
+        for sig, status in ((signal.SIGTERM, 143), (signal.SIGKILL, -9)):
+            with self.subTest(signal=sig):
+                code = f"""import hashlib
+import json
+from types import SimpleNamespace
+import os,runpy
+os.fsync=lambda fd:os.kill(os.getpid(),{int(sig)})
+runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
+"""
+                run = subprocess.run(
+                    [sys.executable, "-B", "-c", code, str(self.job), str(self.out)],
+                    timeout=20,
+                )
+                self.assertEqual(run.returncode, status)
+                self.assertFalse(self.out.exists())
+                self.assertEqual(
+                    len(list(self.root.glob(".fwh-*"))), int(sig == signal.SIGKILL)
+                )
+        acoustic.publish(self.job, self.out)
+        self.assertGreater(self.out.stat().st_size, 512)
+
+    def test_tail_and_check(self):
+        check = self.cmd[:-1] + ["--check-config"]
+        self.assertIn(b"CONFIG_OK", subprocess.check_output(check, timeout=20))
+        self.assertFalse(self.out.exists())
+        with h5py.File(self.h, "r+") as h:
+            h["Surfaces/wall/Fields/00000127/pressure_fluctuation"][0] = np.nan
+        estimate = json.loads(self.run_cli("--estimate"))
+        self.assertEqual(estimate["status"], "estimate-only")
+        self.assertNotIn("integrity", estimate)
+        for cmd in (check, self.cmd):
+            run = subprocess.run(cmd, capture_output=True, timeout=20)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn(b"127", run.stderr)
+            self.assertNotIn(b"Traceback", run.stderr)
+            self.assertFalse(self.out.exists())
+
+    def test_publish_faults(self):
+        original = Path.open
+
+        def fail(*args):
+            raise OSError("injected")
+
+        @contextmanager
+        def stage(path, *args, **kwargs):
+            with original(path, *args, **kwargs) as handle:
+                if action == "flush":
+                    with patch.object(handle, "flush", side_effect=fail):
+                        yield handle
+                else:
+                    yield handle
+            if action == "close":
+                fail()
+            if action == "changed":
+                self.xml.touch()
+
+        def opened(path, *args, **kwargs):
+            if path.name == "result.csv":
+                return stage(path, *args, **kwargs)
+            return original(path, *args, **kwargs)
+
+        for action in ("flush", "close", "changed", "fsync", "link", "interrupt"):
+            with self.subTest(action=action):
+                if action in ("fsync", "link"):
+                    injection = patch.object(os, action, side_effect=fail)
+                elif action == "interrupt":
+                    injection = patch.object(os, "fsync", side_effect=KeyboardInterrupt)
+                else:
+                    injection = patch.object(Path, "open", opened)
+                error, pattern = {
+                    "changed": (ValueError, "input changed"),
+                    "interrupt": (KeyboardInterrupt, ""),
+                }.get(action, (OSError, "injected"))
+                with injection, self.assertRaisesRegex(error, pattern):
+                    acoustic.publish(self.job, self.out)
+                self.assertFalse(self.out.exists())
+                self.assertEqual(list(self.root.glob(".fwh-*")), [])
+        acoustic.publish(self.job, self.out)
+        self.assertGreater(self.out.stat().st_size, 512)
+
+    def test_concurrent(self):
+        acoustic.publish(self.job, self.out)
+        expected = self.out.read_bytes()
+        self.out.unlink()
+        self.out.with_suffix(".csv.json").unlink()
+        with (
+            subprocess.Popen(self.cmd, stderr=subprocess.PIPE) as a,
+            subprocess.Popen(self.cmd, stderr=subprocess.PIPE) as b,
+        ):
+            for proc in (a, b):
+                self.assertNotIn(b"Traceback", proc.communicate(timeout=20)[1])
+            self.assertEqual(sorted([a.returncode, b.returncode]), [0, 2])
+        self.assertEqual(self.out.read_bytes(), expected)
+        self.assertEqual(list(self.root.glob(".fwh-*")), [])
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.job = self.root / "job"
+        self.h = self.root / "fwh.h5"
+        self.xml = self.root / "fwh.xdmf"
+        self.out = self.root / "out.csv"
+        self.report = job.report_path(self.out)
+        self.mic = mic = self.root / "mic.csv"
+        mic.write_text("id,x,y,z\nA,5,0,0\n")
+        self.base = f"input.file = {self.xml}\nobserver.file = {mic}\nestimate.a.surfaces = wall\nfrequency.bins = 4\n"
+        self.job.write_text(self.base)
+        self.cmd = [
+            sys.executable,
+            "-B",
+            "-m",
+            "Postprocess.FWH.acoustic",
+            str(self.job),
+            str(self.out),
+        ]
+        self.fixture()
+
+    def fixture(self, start=1, rotor=False, error=None):
+        mesh, _ = box(1)
+        mesh["body"] = "a"
+        regions = dict(fixed={})
+        if rotor:
+            mesh["region"] = "rotor"
+            regions["rotor"] = dict(
+                origin=[0.0, 0.0, 0.0],
+                axis=[1.0, 0.0, 0.0],
+                omega=0.01,
+                angle=0.23,
+                reference_time=0.0,
+            )
+        frames = []
+        for i in range(128):
+            step = i + start
+            t = step * 0.1
+            if i == 64:
+                if error == "time":
+                    t += 1e-5
+                if error == "step":
+                    step += 1
+                if error == "repeat":
+                    t = (step - 1) * 0.1
+                if error == "reverse":
+                    t = (step - 2) * 0.1
+            a = np.zeros((6, 5))
+            a[:, 0] = 1.0
+            a[1, 4] = 1e-5 * np.cos(2 * np.pi * 4 * i / 128)
+            a[1, 0] += 3 * a[1, 4]
+            frames.append(dict(step=step, time=t, fields={"wall": a}))
+        with h5py.File(self.h, "w") as h:
+            write_h5(h, dict(frames=frames, regions=regions, surfaces=dict(wall=mesh)))
+            h["Metadata"].attrs.update(
+                start_step=start, end_step=start + 127, interval_steps=1
+            )
+            h["Time/segment_start"].resize((2,))
+            h["Time/segment_start"][1] = 64
+            xdmf(h).write(self.xml)
+
+    def test_identity(self):
+        self.job.write_text(self.base + "estimate.b.surfaces = wall\n")
+        for path in [self.h, self.xml]:
+            with self.subTest(path=path.name):
+                other = self.root / "other"
+                shutil.copy(path, other)
+                if path == self.h:
+                    with h5py.File(other, "r+") as h:
+                        for g in h["Surfaces/wall/Fields"].values():
+                            g["density"][:] = 1.0
+                            g["pressure_fluctuation"][:] = 0.0
+                stream = acoustic.solve(self.job)
+                try:
+                    next(stream)
+                    os.replace(other, path)
+                    with self.assertRaisesRegex(ValueError, "input changed"):
+                        next(stream)
+                finally:
+                    stream.close()
+
+    def test_publish(self):
+        bad = subprocess.run(
+            self.cmd, preexec_fn=limit, capture_output=True, timeout=20
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertFalse(self.out.exists(), "partial CSV published")
+        self.assertNotIn(b"Traceback", bad.stderr)
+        subprocess.run(self.cmd, check=True, timeout=20)
+        data = self.out.read_bytes()
+        self.assertGreater(len(data), 512)
+        self.assertNotEqual(
+            subprocess.run(self.cmd, capture_output=True, timeout=20).returncode, 0
+        )
+        self.assertEqual(data, self.out.read_bytes())
+
+    def test_clock(self):
+        for rotor in (False, True):
+            with self.subTest(rotor=rotor):
+                self.fixture(10000003, rotor)
+                t, y, f, z = list(acoustic.solve(self.job))[0][2]
+                self.assertGreater(t.min(), 1e6)
+                self.assertAlmostEqual(f[0], 4 / 12.8, places=10)
+                self.assertGreater(abs(y).max(), 0.0)
+                self.assertTrue(np.isfinite(z).all())
+                if not rotor:
+                    # One active panel at x=1, observer x=5. Retain absolute phase.
+                    w = 2 * np.pi * 4 / 12.8
+                    delay = 4 * np.sqrt(3)
+                    ref = (
+                        1e-5
+                        * 4
+                        / (4 * np.pi * 16)
+                        * (1 + 1j * w * delay)
+                        * np.exp(-1j * w * (delay + 1000000.3))
+                    )
+                    self.assertLess(abs(z[0, 0] / ref - 1), 1e-8)
+
+    def test_profile_interval(self):
+        pair = acoustic.InputPair()
+        pair.base_step = 0.025
+        first = unittest.mock.Mock(time=1e6, metadata={"interval_steps": 4})
+        second = unittest.mock.Mock(time=1e6 + 0.1)
+        self.assertEqual(pair.interval(first, second), 0.1)
+
+    def test_corrupt(self):
+        for error in ("time", "step", "repeat", "reverse"):
+            with self.subTest(error=error):
+                self.fixture(10000000, error=error)
+                with self.assertRaises(ValueError):
+                    list(acoustic.solve(self.job))
+
+    def test_truncated(self):
+        self.job.write_text(self.base + "estimate.b.surfaces = missing\n")
+        self.assertIn("unknown surface", self.run_cli(code=2))
+        self.job.write_text(self.base)
+        self.xml.write_bytes(self.xml.read_bytes()[:-12])
+        self.run_cli(code=2)
+        self.empty()
+
+    def run_cli(self, *args, code=0):
+        result = subprocess.run(
+            [*self.cmd[:4], *args, *self.cmd[4:]],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(code, result.returncode, result.stderr)
+        return result.stderr if code else result.stdout
+
+    def plan(self, limit=1 << 30):
+        pair = acoustic.InputPair()
+        job.plan(self.job, pair, limit, self.out)
+        return pair.record
+
+    def empty(self):
+        self.assertFalse(self.out.exists())
+        self.assertFalse(self.report.exists())
+        self.assertFalse(list(self.out.parent.glob(".fwh-*")))
+
+    def test_memory(self):
+        auto = self.plan()
+        peak = auto["peak_estimate_bytes"]
+        self.assertEqual(self.plan(peak)["block_frames"], 4)
+        self.assertEqual(self.plan(peak - 1)["block_frames"], 3)
+        self.job.write_text(self.base + "block.frames=1\n")
+        minimum = self.plan()["peak_estimate_bytes"]
+        self.assertEqual(self.plan(minimum)["block_frames"], 1)
+        with (
+            patch.object(acoustic, "read_frames", side_effect=AssertionError),
+            self.assertRaisesRegex(job.BudgetError, "largest="),
+        ):
+            acoustic.publish(self.job, self.out, limit=minimum - 1)
+        self.assertIn("memory", self.run_cli("--memory-mib", "1", code=3))
+        self.empty()
+
+    def test_shape_guard(self):
+        with h5py.File(self.h, "r+") as h:
+            g = h["Surfaces/wall/Geometry"]
+            del g["coordinates"]
+            g.create_dataset(
+                "coordinates", shape=(10**8, 3), dtype="<f8", chunks=(16, 3)
+            )
+        with (
+            patch.object(acoustic, "read_frames", side_effect=AssertionError),
+            self.assertRaisesRegex(job.BudgetError, "geometry"),
+        ):
+            acoustic.publish(self.job, self.out, limit=256 * job.MIB)
+        self.empty()
+
+    def test_disk(self):
+        required = self.plan()["disk_required_bytes"]
+        with patch.object(
+            job.shutil, "disk_usage", return_value=SimpleNamespace(free=required)
+        ) as usage:
+            self.assertEqual(self.plan()["disk_available_bytes"], required)
+            usage.return_value.free -= 1
+            with (
+                patch.object(acoustic, "read_frames", side_effect=AssertionError),
+                self.assertRaisesRegex(job.BudgetError, "disk"),
+            ):
+                acoustic.publish(self.job, self.out)
+        self.empty()
+
+    def test_output_protection(self):
+        self.report.write_text("keep")
+        self.assertIn("already exists", self.run_cli("--estimate", code=2))
+        self.assertEqual(self.report.read_text(), "keep")
+        self.report.unlink()
+        link = os.link
+
+        def fail(src, dest):
+            if dest == self.out:
+                raise OSError("CSV commit failure")
+            link(src, dest)
+
+        with (
+            patch.object(os, "link", side_effect=fail),
+            self.assertRaisesRegex(OSError, "commit failure"),
+        ):
+            acoustic.publish(self.job, self.out)
+        self.empty()
+        self.run_cli()
+
+    def test_record(self):
+        self.mic.write_text('id,x,y,z\n"测点,""甲""",5,0,0\n')
+        self.job.write_text(self.base + "estimate.独立.surfaces = wall\ntime.order=4\n")
+        check = json.loads(self.run_cli("--check-config").splitlines()[0])
+        self.empty()
+        self.run_cli()
+        report = json.loads(self.report.read_text())
+        self.assertEqual(report["windows"], check["windows"])
+        self.assertEqual(report["time_order"], 4)
+        self.assertEqual(report["flow_velocity"], [0.0, 0.0, 0.0])
+        self.assertEqual(report["integrity"], "structure-only")
+        self.assertEqual(report["block_frames"], 4)
+        self.assertEqual(list(report["windows"]), ["a", "独立"])
+        for path, key in [
+            (self.out, "csv"),
+            (self.mic, "observer"),
+            (self.job, "config"),
+        ]:
+            self.assertEqual(
+                report[key + "_sha256"], hashlib.sha256(path.read_bytes()).hexdigest()
+            )
+        self.assertLessEqual(self.out.stat().st_size, report["csv_bound_bytes"])
+        self.assertLessEqual(self.report.stat().st_size, report["report_bound_bytes"])
+
+    def test_errors(self):
+        for text, match in [
+            ("time.order=6", "time.order"),
+            ("block.frames=65", "block.frames"),
+            ("observer.positions=1", "unknown"),
+            ("flow.velocity=nan 0 0", "nonfinite"),
+            ("estimate.a/b.surfaces=wall", "a/b"),
+        ]:
+            self.job.write_text(self.base + text + "\n")
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, match):
+                self.plan()
+        for value in ("0", "-1", "4 4", "64", "9" * 5000):
+            self.job.write_text(self.base.replace("bins = 4", "bins = " + value))
+            with self.assertRaisesRegex(ValueError, "frequency.bins"):
+                self.plan()
+        self.job.write_text(self.base)
+        for row, match in [
+            ("A,5,bad,0", ":2:y"),
+            ("A,5,0,0\nA,6,0,0", ":3:"),
+            ("甲" * 342 + ",5,0,0", "1024"),
+            ("X" * 100000, "line exceeds"),
+            ('"open,1,2,3', ":2:"),
+        ]:
+            self.mic.write_text("id,x,y,z\n" + row + "\n")
+            with self.assertRaisesRegex(ValueError, match):
+                self.plan()
+        self.mic.write_text("id,x,y,z\ninner,0,0,0\n")
+        self.assertRegex(
+            self.run_cli(code=2), "estimate a.*surface wall.*observer inner"
+        )
+        self.mic.write_text("id,x,y,z\nnear,5,0,0\nfar,50,0,0\n")
+        self.assertRegex(self.run_cli(code=2), "near, far.*missing")
+        self.empty()
+
+    def test_paths(self):
+        folder = self.job.parent / "another directory"
+        folder.mkdir()
+        self.job.write_text(self.base.replace(str(self.job.parent) + "/", ""))
+        cfg = self.job.rename(folder / "job")
+        self.cmd[4] = str(cfg)
+        self.cmd[5] = str(folder / "out.csv")
+
+        def run():
+            env = dict(
+                os.environ,
+                PYTHONPATH=os.pathsep.join(
+                    (str(Path.cwd()), os.getenv("PYTHONPATH", ""))
+                ),
+            )
+            return subprocess.run(
+                self.cmd,
+                cwd=self.job.parent,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+
+        folder.chmod(0o555)
+        try:
+            denied = run()
+            self.assertEqual(denied.returncode, 4, denied.stderr)
+        finally:
+            folder.chmod(0o755)
+        success = run()
+        self.assertEqual(success.returncode, 0, success.stderr)
+        self.assertTrue((folder / "out.csv.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
