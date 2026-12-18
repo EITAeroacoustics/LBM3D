@@ -18,7 +18,10 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
         package_directory, package,
         finest.DistributionState().DistributionMap());
     plan = std::make_unique<SurfaceOutputPlan>();
-    plan->sampling = MakeSurfaceSamplingPlan(finest, std::move(facets));
+    plan->sampling = MakeSurfaceSamplingPlan(
+        finest.DomainGeometry(), finest.DistributionState().boxArray(),
+        finest.DistributionState().DistributionMap(), mask,
+        package.surfel_level, std::move(facets), "native surface");
   }
   auto samples =
       SampleSurfaceDensity(finest, mask, package.surfel_level, plan->sampling);

@@ -10,6 +10,26 @@
 
 [P3 接口核对及实测](../Tests/FWH/P3_results.md)已覆盖固定域同步读取。后续[生产接入](../Tests/FWH/P3_production.md)已在本分支验证独立掩码请求、具名盒配置、多面发布及有效前缀恢复。移交核心时须协调公共文件接口和断点可选记录，保留未启用时的既有格式。
 
+## P4 静止固壁候选交接
+
+在 P3 正式版本上按 [R0](../Tests/FWH/P4_R0.md)、[R1](../Tests/FWH/P4_R1.md)、[R2](../Tests/FWH/P4_R2.md)、[R3](../Tests/FWH/P4_R3.md)、[R4](../Tests/FWH/P4_R4.md) 复核。生产程序与隔离验证程序分开。当前尚未标记 P4 正式版本。安装及复测见 [R5](../Tests/FWH/P4_R5.md)，用户操作见[配套说明](FWH-P4.md)。
+
+| 交付项 | 验收入口与边界 |
+|---|---|
+| 用户输入 | [采样接口](../Source/SurfaceSampling.md#静止固壁与声学开发版)。使用 [固定 STL](../Examples/FixedSTL/run.inputs) 或 [具名装配](../Examples/Assembly/run.inputs) 案例。匿名单体省略 `body`，具名包显式指定。 |
+| 采样及归档 | 生产预处理器和求解器。含固壁用 `P4_ROWS_2`，纯盒保持 P3。新旧固壁断点不可混用。 |
+| 独立验收 | [回放](../Postprocess/FWH/replay.py)和[修复](../Postprocess/FWH/repair.py)。保留 XDMF 及其相对定位的 HDF5 文件对。修复还需要授权断点。 |
+| 数值证据 | [三档原始值](../Tests/FWH/P4_R4.json)及[性能原始值](../Tests/FWH/P4_R3.json)。独立测试副本和临时案例不纳入安装。 |
+| 版本边界 | 共享的原生质心参考已按可见支撑更新。保留旧摘要追溯。P5 旋转源与 P6 积分程序不随 P4 一并放行。 |
+
+在固定 STL 示例中，将下面三行附加到运行输入，使用未占用的输出前缀。若改用具名装配，另加 `surface_sampling.wall.body = lower` 以采集下体。
+
+```ini
+surface_sampling.wall.type = solid
+surface_sampling.output = fwh
+surface_sampling.interval_steps = 1
+```
+
 ## 历史快照恢复
 
 本机从分支工作树根目录访问 ../history-P4，为独立恢复的资料仓库。移机时从 exaflow-archive-20261217-P4 取得 snapshot.bundle。使用空目标目录执行以下命令，已有恢复目录时跳过第一行。

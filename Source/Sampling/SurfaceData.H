@@ -1,6 +1,7 @@
 #ifndef LBM3D_SURFACE_DATA_H_
 #define LBM3D_SURFACE_DATA_H_
 #include <algorithm>
+#include <memory>
 #include <array>
 #include <climits>
 #include <cstdint>
@@ -34,6 +35,14 @@ struct SamplingWindow {
 };
 
 // Local geometry generation keeps a full global mesh off each rank.
+struct PolygonRows {
+  std::string body;
+  std::int64_t first_node;
+  std::vector<std::array<std::int64_t, 3>> cells;
+  std::vector<std::uint64_t> subcells;
+  std::vector<Point> points;
+  std::vector<std::int64_t> connectivity;
+};
 struct QuadSurface {
   std::string name;
   std::int64_t panels, nodes;
@@ -41,6 +50,7 @@ struct QuadSurface {
   std::array<int, 3> divisions;
   std::function<Point(std::int64_t)> node;
   std::function<Panel(std::int64_t)> panel;
+  std::shared_ptr<PolygonRows const> polygons{};
 };
 
 // Borrowed until Frame returns. Empty owners participate with count zero.

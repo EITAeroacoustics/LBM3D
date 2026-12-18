@@ -1,7 +1,9 @@
+#include <limits>
 #include "SurfaceSeries.H"
 #include "ParallelSeries.H"
 #include <BlockArchive.H>
 #include <iomanip>
+#include <cmath>
 #include <charconv>
 #include <sstream>
 #include <filesystem>
@@ -55,7 +57,12 @@ template <class T> T Get(hid_t g, std::string const& name) {
 }
 
 // Keep variable-length UTF-8 attributes outside parallel HDF5 transfers.
-constexpr auto integrity = "P3_ROWS_1";
+char const* Profile(SurfaceList const& list) {
+  return std::any_of(list.begin(), list.end(),
+                     [](auto const& s) { return bool(s.polygons); })
+             ? "P4_ROWS_2"
+             : "P3_ROWS_1";
+}
 bool Schema(std::string const& path, SurfaceList const& boxes,
             SamplingWindow window, I prefix, bool read, U signature,
             double dt) {
@@ -101,7 +108,7 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
               path + " missing integrity");
     }
     if (sealed) {
-      text(m, "integrity", integrity);
+      text(m, "integrity", Profile(boxes));
       number(m, "sampling_signature", signature);
       number(m, "time_step", dt);
       number(m, "surface_count", I(boxes.size()));
@@ -154,11 +161,13 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
         CheckLinks(f, Base(box) + "/Motion");
       auto g = OpenGroup(f, Base(box), !read);
       text(g, "surface_id", box.name);
-      text(g, "surface_type", "permeable");
-      text(g, "body_id", "");
+      if (box.polygons)
+        Check(sealed, path + " missing solid integrity");
+      text(g, "surface_type", box.polygons ? "solid" : "permeable");
+      text(g, "body_id", box.polygons ? box.polygons->body : "");
       text(g, "region_id", "fixed");
       text(g, "normal_convention", "outward");
-      number(g, "ordering_version", I(1));
+      number(g, "ordering_version", I(box.polygons ? 2 : 1));
       if (!read) {
         Check(H5Lcreate_hard(f, "/Regions/fixed/Motion", g, "Motion",
                              H5P_DEFAULT, H5P_DEFAULT) >= 0,
@@ -222,14 +231,15 @@ void CheckLegacyGroup(File const& f, std::string const& key) {
 
 // Geometry is deterministic across decompositions. Compare the authorized
 // parent against regenerated rows before creating any output.
-void GeometryRows(File const& f, QuadSurface const& b, bool read, U context,
-                  bool sealed) {
+U GeometryRows(File const& f, QuadSurface const& b, bool read, U context,
+               bool sealed) {
   U sum = 0;
   auto base = Base(b) + "/Geometry/";
   auto write = [&](std::string field, I total, int width, int scale,
-                   auto generate) {
+                   auto generate, int offset = -1, int length = -1) {
     using T = decltype(generate(0, 0));
-    int start = Start(total), n = Count(total);
+    int start = offset < 0 ? Start(total) : offset,
+        n = length < 0 ? Count(total) : length;
     std::vector<T> values(n * width * scale);
     for (int i = 0; i < n; ++i)
       for (int c = 0; c < width * scale; ++c)
@@ -250,21 +260,43 @@ void GeometryRows(File const& f, QuadSurface const& b, bool read, U context,
       sum ^= Mix(hash);
     }
   };
-  write("coordinates", b.nodes, 3, 1,
-        [&](int i, int c) { return b.node(i)[c]; });
-  write("connectivity", b.panels, 1, 6, [&](int i, int c) -> I {
-    return c < 2 ? 3 + c : b.panel(i).nodes[c - 2];
-  });
+  if (b.polygons) {
+    auto const& p = *b.polygons;
+    I begin = p.first_node + 2 * Start(b.panels);
+    write(
+        "coordinates", b.nodes, 3, 1,
+        [&](int i, int c) { return p.points[i - p.first_node][c]; },
+        p.first_node, p.points.size());
+    write(
+        "connectivity", b.nodes + 2 * b.panels, 1, 1,
+        [&](int i, int) { return p.connectivity[i - begin]; }, begin,
+        p.connectivity.size());
+    int first = Start(b.panels);
+    write("surfel_cell", b.panels, 3, 1,
+          [&](int i, int c) { return p.cells[i - first][c]; });
+    write("subcell_id", b.panels, 1, 1,
+          [&](int i, int) { return p.subcells[i - first]; });
+    context ^= Digest("solid " + p.body);
+  } else {
+    write("coordinates", b.nodes, 3, 1,
+          [&](int i, int c) { return b.node(i)[c]; });
+    write("connectivity", b.panels, 1, 6, [&](int i, int c) -> I {
+      return c < 2 ? 3 + c : b.panel(i).nodes[c - 2];
+    });
+  }
   write("surfel_id", b.panels, 1, 1, [](int i, int) { return U(i); });
   write("area", b.panels, 1, 1, [&](int i, int) { return b.panel(i).area; });
   write("normal", b.panels, 3, 1,
         [&](int i, int c) { return b.panel(i).normal[c]; });
   write("centroid", b.panels, 3, 1,
         [&](int i, int c) { return b.panel(i).center[c]; });
-  if (sealed)
-    Seal(f, Base(b) + "/Geometry", Global(sum) ^ context, read);
-  else
+  U seal = 0;
+  if (sealed) {
+    seal = Global(sum) ^ context;
+    Seal(f, Base(b) + "/Geometry", seal, read);
+  } else
     CheckLegacyGroup(f, Base(b) + "/Geometry");
+  return seal;
 }
 
 void Publish(std::string const& path, SurfaceList const& boxes, I count,
@@ -282,7 +314,7 @@ void Publish(std::string const& path, SurfaceList const& boxes, I count,
           << "\"/>\n";
     };
     info("Format", "EXAFLOW_FWH_V1");
-    info("Integrity", integrity);
+    info("Integrity", Profile(boxes));
     info("SamplingSignature", std::to_string(signature));
     info("Metadata", name + "/Metadata");
     info("TimeIndex", name + "/Time");
@@ -299,8 +331,8 @@ void Publish(std::string const& path, SurfaceList const& boxes, I count,
         auto base = name + Base(b);
         out << "<Grid Name=\"" << b.name << "\" GridType=\"Uniform\">\n";
         info("Surface", base);
-        info("SurfaceType", "permeable");
-        info("BodyId", "");
+        info("SurfaceType", b.polygons ? "solid" : "permeable");
+        info("BodyId", b.polygons ? b.polygons->body : "");
         info("RegionId", "fixed");
         info("Motion", name + "/Regions/fixed/Motion");
         auto item = [&](std::string key, I n, bool vector, bool integer,
@@ -313,7 +345,8 @@ void Publish(std::string const& path, SurfaceList const& boxes, I count,
         };
         out << "<Topology TopologyType=\"Mixed\" NumberOfElements=\""
             << b.panels << "\">";
-        item("connectivity", 6 * b.panels, false, true);
+        item("connectivity", b.polygons ? b.nodes + 2 * b.panels : 6 * b.panels,
+             false, true);
         out << "</Topology><Geometry GeometryType=\"XYZ\">";
         item("coordinates", b.nodes, true, false);
         out << "</Geometry>\n";
@@ -405,6 +438,14 @@ struct TransferDigest {
   U content = 0;
   double seconds = 0;
 };
+bool Physical(Values const& v) {
+  return v[0] > 0 &&
+         std::all_of(v.begin(), v.end(),
+                     [](double a) { return std::isfinite(a); }) &&
+         std::abs(v[4] - (v[0] - 1.) / 3.) <=
+             32 * std::numeric_limits<double>::epsilon() *
+                 std::max(1., std::abs(v[4]));
+}
 // Per-row contributions use global indices, never MPI ranks or local offsets.
 U Fields(File const& f, QuadSurface const& b, I row,
          std::vector<Values>& values, bool read, U clock, bool sealed = true,
@@ -449,6 +490,9 @@ U Fields(File const& f, QuadSurface const& b, I row,
     Seal(f, key, content, read);
   else
     CheckLegacyGroup(f, key);
+  if (read)
+    Agree(std::all_of(values.begin(), values.end(), Physical),
+          key + " invalid density, velocity or pressure relation");
   if (history) {
     history->content = content;
     history->seconds += MPI_Wtime() - begin;
@@ -461,7 +505,7 @@ class Series final : public Receiver {
   SamplingWindow window;
   int initial;
   int last_flush = -1;
-  double write_seconds = 0, flush_seconds = 0;
+  double write_seconds = 0, flush_seconds = 0, payload_seconds = 0;
   double dt;
   SurfaceList boxes;
   SaveRecord save_record;
@@ -517,10 +561,22 @@ class Series final : public Receiver {
     out.Flush();
     flush_seconds += MPI_Wtime() - started;
   }
-  void CloseOutput() {
+  void CloseCommitted() {
     double started = MPI_Wtime();
-    out.End();
+    // CommitCount already flushed data and the committed prefix.
+    out.CloseFlushed();
     flush_seconds += MPI_Wtime() - started;
+  }
+  // Bind each geometry seal exactly once to the authorized history, including
+  // envelopes in a mixed series. Pure P3 keeps its original checkpoint format.
+  U Geometry(File const& file, bool read, bool sealed) {
+    U seed = 0;
+    bool solid = false;
+    for (auto const& b : boxes) {
+      solid |= bool(b.polygons);
+      seed = Append(seed, GeometryRows(file, b, read, Context(), sealed));
+    }
+    return solid && pd::IOProcessor() ? seed : 0;
   }
   void Restore(bool copy) {
     double begin = MPI_Wtime(), write = 0;
@@ -528,8 +584,7 @@ class Series final : public Receiver {
     bool sealed = Schema(parent, boxes, window, prefix, true, signature, dt);
     File src;
     src.Read(parent);
-    for (auto const& b : boxes)
-      GeometryRows(src, b, true, Context(), sealed);
+    U hash = Geometry(src, true, sealed);
     if (copy) {
       auto start = MPI_Wtime();
       auto const& temp = stage.Begin(path);
@@ -543,7 +598,7 @@ class Series final : public Receiver {
     std::array<I, block> boundaries, steps;
     std::array<double, block> times;
     I k = 0, loaded = 0, previous = -1;
-    U hash = 0, bytes = 0;
+    U bytes = 0;
     TransferDigest digest;
     std::vector<Values> data;
     for (I first = 0; first < prefix; first += block) {
@@ -635,8 +690,7 @@ class Series final : public Receiver {
         Schema(path + ".h5", boxes, window, 0, false, signature, dt);
         VerifyName(true);
         out.Append(path + ".h5");
-        for (auto const& b : boxes)
-          GeometryRows(out, b, false, Context(), true);
+        local = Geometry(out, false, true);
       }
       count = prefix;
     } else if (!out.Active())
@@ -656,9 +710,10 @@ class Series final : public Receiver {
                         Stamp(count, count == prefix));
       ++count;
     }
+    payload_seconds += MPI_Wtime() - started;
     CommitCount(count);
     if (staged) {
-      CloseOutput();
+      CloseCommitted();
       stage.Commit(path + ".h5");
       VerifyName(true);
     }
@@ -681,12 +736,15 @@ public:
     U bytes = 0;
     for (auto const& b : boxes) {
       Check(b.panels > 0 && b.panels <= INT_MAX / 32 && b.nodes > 0 &&
-                b.nodes <= INT_MAX / 3 && b.panel && b.node,
+                b.nodes <= INT_MAX / 3 && b.panel && (b.node || b.polygons),
             "invalid surface geometry " + b.name);
       config << " " << b.name << " " << b.panels;
       for (int a = 0; a < 3; ++a)
         config << " " << b.lower[a] << " " << b.upper[a] << " "
                << b.divisions[a];
+      if (b.polygons)
+        config << " solid-visible-cell-v2 " << b.polygons->body << " "
+               << b.nodes;
       bytes += 40 * b.panels;
     }
     signature = Digest(config.str());
@@ -738,7 +796,9 @@ public:
       auto const& v = views[i];
       auto const& b = boxes[i];
       valid = v.name == b.name && v.first == Start(b.panels) &&
-              v.count == std::size_t(Count(b.panels)) && (!v.count || v.data);
+              v.count == std::size_t(Count(b.panels)) &&
+              (!v.count ||
+               (v.data && std::all_of(v.data, v.data + v.count, Physical)));
     }
     Agree(valid, "surface_sampling incomplete or invalid frame at step " +
                      std::to_string(step));
@@ -763,15 +823,21 @@ public:
     if (created)
       VerifyName();
     Write(!created && prefix && step > initial);
-    if (out.Active())
-      CloseOutput();
+    if (out.Active()) {
+      if (created)
+        CloseCommitted();
+      else
+        out.End(); // No advancement after staging an authorized prefix.
+    }
     if (created && final) {
       VerifyName();
       out.Append(path + ".h5");
       auto m = OpenGroup(out.Id(), "/Metadata");
       Attribute(m, "complete", I(1), true);
       EndGroup(m);
-      CloseOutput();
+      double close = MPI_Wtime();
+      out.End();
+      flush_seconds += MPI_Wtime() - close;
     }
     if (created)
       VerifyName();
@@ -783,9 +849,11 @@ public:
       pd::ReduceRealMax(xml);
       pd::ReduceRealMax(flush_seconds);
       pd::ReduceRealMax(write_seconds);
+      pd::ReduceRealMax(payload_seconds);
       amrex::Print() << "FWH_FINISH frames=" << count
                      << " xml_seconds_max=" << xml
                      << " flush_seconds_max=" << flush_seconds
+                     << " payload_seconds_max=" << payload_seconds
                      << " write_seconds_max=" << write_seconds << "\n";
       published = true;
     } else if (created || !prefix) {

@@ -3,16 +3,24 @@
 #include <SurfelData.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
+#include <AMReX_MultiFab.H>
 #include <array>
+#include <memory>
+#include <string>
 #include <vector>
 
 namespace lbm3d {
 class LBM3D;
 class OutputMask;
-struct CentroidRequest {
-  std::array<double, 3> position;
-  std::array<int, 3> first;
-  std::array<int, 3> last;
+// Each local box has one packed CSR table. Offsets index the identically
+// grown, cell-centred moment shell including its MPI ghost region.
+struct DeviceCentroids;
+struct CentroidTable {
+  std::shared_ptr<DeviceCentroids const> resident;
+  std::vector<std::size_t> starts{0};
+  std::vector<int> offsets;
+  std::vector<double> weights;
 };
 
 // Static local facet vertices and the boxes needed for their density stencil.
@@ -23,15 +31,39 @@ struct SurfaceSamplingPlan {
   amrex::DistributionMapping mapping;
   std::vector<int> selected_to_original;
   std::vector<int> original_to_selected;
-  std::vector<std::vector<CentroidRequest>> requests;
+  std::string label;
+  std::vector<CentroidTable> tables;
 };
 
 // The caller owns the plan for a fixed layout and partition. Each batch
 // follows exactly the box and facet order supplied at construction.
-SurfaceSamplingPlan MakeSurfaceSamplingPlan(LBM3D const& finest,
-                                            std::vector<SurfelBoxData> facets);
+SurfaceSamplingPlan
+MakeSurfaceSamplingPlan(amrex::Geometry const&, amrex::BoxArray const&,
+                        amrex::DistributionMapping const&, OutputMask const&,
+                        int level, std::vector<SurfelBoxData> facets,
+                        std::string label,
+                        std::vector<SurfelBoxData> const* all_bodies = nullptr);
 std::vector<std::vector<double>>
 SampleSurfaceDensity(LBM3D const& finest, OutputMask const& mask,
                      int finest_level, SurfaceSamplingPlan const& plan);
+// Same projected polygon fan used by the density and acoustic paths.
+std::array<double, 3> FacetCentroid(SurfelFacetData const&,
+                                    double* area = nullptr);
+// Return logical device bytes cached. Tables above the budget stay on host.
+std::size_t CacheCentroids(SurfaceSamplingPlan&, std::size_t budget);
+// Local elapsed wall time. GPU stages include launch and associated waits.
+struct MomentCost {
+  double shell = 0, halo = 0, reconstruction = 0;
+};
+// Scoped to one synchronized state and one finest-level distribution.
+// Only the most recent shell is live, even for disjoint bodies.
+struct MomentFrame {
+  amrex::MultiFab field;
+  SurfaceSamplingPlan const* layout = nullptr;
+};
+// Interleaved density and absolute velocity, in local facet order.
+std::vector<std::vector<double>>
+SampleSurfaceMoments(LBM3D const&, OutputMask const&, int,
+                     SurfaceSamplingPlan const&, MomentCost&, MomentFrame&);
 } // namespace lbm3d
 #endif

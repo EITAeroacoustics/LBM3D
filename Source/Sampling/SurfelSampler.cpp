@@ -1,3 +1,4 @@
+#include "CentroidFit.H"
 #include "SurfelSampler.H"
 #include "OutputMask.H"
 #include <AMReX_BLProfiler.H>
@@ -17,6 +18,12 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelDescriptor.H>
 
+#include <AMReX_BoxIterator.H>
+#include <numeric>
+#include <optional>
+#include <set>
+#include <cstdio>
+#include <stdexcept>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -32,7 +39,6 @@ namespace {
 
 constexpr int stencil_radius_cells = 2;
 constexpr int density_ghost_cells = stencil_radius_cells + 1;
-constexpr double affine_pivot_roundoff_ulps = 64.0;
 
 std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
                              std::vector<SurfelBoxData> const& local_facets) {
@@ -61,12 +67,14 @@ std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
   return needed;
 }
 
-amrex::MultiFab MakeDensityShell(LBM3D const& solver, OutputMask const& mask,
-                                 int finest_level,
-                                 SurfaceSamplingPlan const& plan) {
+template <int N>
+amrex::MultiFab
+MakeMomentShell(LBM3D const& solver, OutputMask const& mask, int finest_level,
+                SurfaceSamplingPlan const& plan, MomentCost& cost) {
+  double start = MPI_Wtime();
   auto const& distribution = solver.DistributionState();
   auto const& selected_to_original = plan.selected_to_original;
-  amrex::MultiFab rho(plan.patches, plan.mapping, 1, density_ghost_cells);
+  amrex::MultiFab rho(plan.patches, plan.mapping, N, density_ghost_cells);
   rho.setVal(std::numeric_limits<double>::quiet_NaN());
   auto const physical = solver.MakePhysicalPopulationReader();
   auto const original_arrays = distribution.const_arrays();
@@ -75,11 +83,16 @@ amrex::MultiFab MakeDensityShell(LBM3D const& solver, OutputMask const& mask,
     int const original_local_box = distribution.localindex(original_box);
     auto const field = original_arrays[original_local_box];
     auto const output = rho[mfi].array();
-    amrex::ParallelFor(
-        mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-          output(i, j, k) =
-              physical.ReadMoments(field, original_local_box, i, j, k).rho;
-        });
+    amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j,
+                                                            int k) noexcept {
+      auto const m = physical.ReadMoments(field, original_local_box, i, j, k);
+      output(i, j, k) = m.rho;
+      if constexpr (N == 4) {
+        output(i, j, k, 1) = m.ux;
+        output(i, j, k, 2) = m.uy;
+        output(i, j, k, 3) = m.uz;
+      }
+    });
     // The package records every solid or cut cell in the surface bounds.
     // Only complete fluid cells participate in point reconstruction.
     auto const& fluid_records = mask.Entries(finest_level, original_box);
@@ -104,94 +117,19 @@ amrex::MultiFab MakeDensityShell(LBM3D const& solver, OutputMask const& mask,
       amrex::Gpu::streamSynchronizeAll();
     }
   }
+  double halo = MPI_Wtime();
   rho.FillBoundary();
+  cost.shell += halo - start;
+  cost.halo += MPI_Wtime() - halo;
   return rho;
 }
 
-AMREX_GPU_DEVICE double
-ReconstructCentroid(CentroidRequest const& request,
-                    amrex::Array4<amrex::Real const> const& density,
-                    amrex::GpuArray<amrex::Real, 3> const& origin,
-                    amrex::GpuArray<amrex::Real, 3> const& cell_size,
-                    amrex::GpuArray<int, 3> const& domain_first) noexcept {
-  // Fit complete fluid-cell samples directly at the facet centroid.
-  double system[4][5]{};
-  int sample_count = 0;
-  for (int k = request.first[2]; k <= request.last[2]; ++k) {
-    for (int j = request.first[1]; j <= request.last[1]; ++j) {
-      for (int i = request.first[0]; i <= request.last[0]; ++i) {
-        double const delta[3] = {
-            origin[0] + (i - domain_first[0] + 0.5) * cell_size[0] -
-                request.position[0],
-            origin[1] + (j - domain_first[1] + 0.5) * cell_size[1] -
-                request.position[1],
-            origin[2] + (k - domain_first[2] + 0.5) * cell_size[2] -
-                request.position[2]};
-        double const rho = density(i, j, k);
-        if (!amrex::Math::isfinite(rho)) {
-          continue;
-        }
-        double const basis[4] = {1.0, delta[0] / cell_size[0],
-                                 delta[1] / cell_size[1],
-                                 delta[2] / cell_size[2]};
-        double const distance_squared =
-            basis[1] * basis[1] + basis[2] * basis[2] + basis[3] * basis[3];
-        double const weight = 1.0 / (1.0 + distance_squared);
-        for (int row = 0; row < 4; ++row) {
-          for (int column = 0; column < 4; ++column) {
-            system[row][column] += weight * basis[row] * basis[column];
-          }
-          system[row][4] += weight * basis[row] * rho;
-        }
-        ++sample_count;
-      }
-    }
-  }
-  if (sample_count < 4) {
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-  for (int column = 0; column < 4; ++column) {
-    int pivot = column;
-    for (int row = column + 1; row < 4; ++row) {
-      if (amrex::Math::abs(system[row][column]) >
-          amrex::Math::abs(system[pivot][column])) {
-        pivot = row;
-      }
-    }
-    if (amrex::Math::abs(system[pivot][column]) <=
-        affine_pivot_roundoff_ulps * std::numeric_limits<double>::epsilon() *
-            system[0][0]) {
-      return std::numeric_limits<double>::quiet_NaN();
-    }
-    if (pivot != column) {
-      for (int entry = column; entry < 5; ++entry) {
-        double const swap = system[pivot][entry];
-        system[pivot][entry] = system[column][entry];
-        system[column][entry] = swap;
-      }
-    }
-    double const diagonal = system[column][column];
-    for (int entry = column; entry < 5; ++entry) {
-      system[column][entry] /= diagonal;
-    }
-    for (int row = column + 1; row < 4; ++row) {
-      double const multiple = system[row][column];
-      for (int entry = column; entry < 5; ++entry) {
-        system[row][entry] -= multiple * system[column][entry];
-      }
-    }
-  }
-  for (int row = 3; row >= 1; --row) {
-    for (int column = 0; column < row; ++column) {
-      system[column][4] -= system[column][row] * system[row][4];
-    }
-  }
-  return system[0][4];
-}
+} // namespace
 
 // Signed projected triangle areas integrate the exported polygon, including
 // concave facets. Work relative to a local origin to avoid cancellation.
-std::array<double, 3> FacetCentroid(SurfelFacetData const& facet) {
+std::array<double, 3> FacetCentroid(SurfelFacetData const& facet,
+                                    double* area) {
   auto const& points = facet.vertices;
   AMREX_ALWAYS_ASSERT(points.size() >= 3);
   // Non-coplanar polygons need the same fan under cyclic shifts and
@@ -225,145 +163,448 @@ std::array<double, 3> FacetCentroid(SurfelFacetData const& facet) {
       "EB2 facet has zero or invalid projected area.");
   for (int d = 0; d < 3; ++d)
     moment[d] = origin[d] + moment[d] / (3. * area_sum);
+  if (area)
+    *area = 0.5 * area_sum;
   return moment;
 }
+namespace {
 
-std::vector<CentroidRequest> MakeCentroidRequests(LBM3D const& solver,
-                                                  SurfelBoxData const& facets) {
-  auto const geometry = solver.DomainGeometry();
-  auto const cell_size = geometry.CellSizeArray();
-  auto const& owning_box = solver.DistributionState().boxArray()[facets.box_id];
-  std::vector<CentroidRequest> requests;
-  requests.reserve(facets.facets.size());
-  for (SurfelFacetData const& facet : facets.facets) {
-    for (int axis = 0; axis < 3; ++axis) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          facet.surfel_cell[axis] >= owning_box.smallEnd(axis) &&
-              facet.surfel_cell[axis] <= owning_box.bigEnd(axis),
-          "Surfel facet cell lies outside its grid box; regenerate the case "
-          "package.");
-    }
-    {
-      CentroidRequest request{FacetCentroid(facet), {}, {}};
-      for (int axis = 0; axis < 3; ++axis) {
-        double const offset =
-            (request.position[axis] - geometry.ProbLo(axis)) / cell_size[axis];
-        double const facet_offset =
-            double(facet.surfel_cell[axis]) - geometry.Domain().smallEnd(axis);
-        // At a grid face the two outermost centers are equidistant.
-        // Include both, so reflection about a grid plane preserves the fit.
-        constexpr double grid_roundoff_ulps = 16.;
-        double const scale =
-            std::max({1., std::abs(offset),
-                      std::abs(geometry.ProbLo(axis)) / cell_size[axis]});
-        double const tolerance =
-            grid_roundoff_ulps * std::numeric_limits<double>::epsilon() * scale;
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            std::isfinite(offset) && tolerance < 0.5 &&
-                offset >= facet_offset - tolerance &&
-                offset <= facet_offset + 1. + tolerance,
-            "EB2 facet centroid lies outside its recorded cell.");
-        int const base = geometry.Domain().smallEnd(axis);
-        request.first[axis] = base +
-                              static_cast<int>(std::ceil(offset - tolerance)) -
-                              1 - stencil_radius_cells;
-        request.last[axis] = base +
-                             static_cast<int>(std::floor(offset + tolerance)) +
-                             stencil_radius_cells;
-      }
-      requests.push_back(request);
-    }
-  }
-  return requests;
+namespace pd = amrex::ParallelDescriptor;
+using Cell = std::array<int, 3>;
+using Point = FitPoint;
+void CheckRanks(std::string const& message) {
+  int rank = pd::MyProc(), owner = message.empty() ? pd::NProcs() : rank;
+  auto comm = pd::Communicator();
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(MPI_IN_PLACE, &owner, 1, MPI_INT, MPI_MIN, comm));
+  if (owner == pd::NProcs())
+    return;
+  char text[1024]{};
+  if (rank == owner)
+    std::snprintf(text, sizeof(text), "%s", message.c_str());
+  BL_MPI_REQUIRE(MPI_Bcast(text, sizeof(text), MPI_CHAR, owner, comm));
+  throw std::runtime_error("Surfel centroid reconstruction failed rank=" +
+                           std::to_string(owner) + " " + text);
 }
 
-std::vector<double>
-SampleCentroids(LBM3D const& solver, amrex::MultiFab const& density,
-                int selected_box,
-                std::vector<CentroidRequest> const& requests) {
-  auto const geometry = solver.DomainGeometry();
-  auto const cell_size = geometry.CellSizeArray();
-  if (requests.empty()) {
-    return {};
+Point Difference(Point const& a, Point const& b) {
+  return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+}
+double Dot(Point const& a, Point const& b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+Point Cross(Point const& a, Point const& b) {
+  return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+          a[0] * b[1] - a[1] * b[0]};
+}
+struct Triangle {
+  std::uint64_t facet;
+  Point a, edge1, edge2;
+  bool Blocks(Point const& p, Point const& ray) const {
+    auto h = Cross(ray, edge2);
+    double det = Dot(edge1, h);
+    constexpr double eps = 1.e-10;
+    if (std::abs(det) <= 1.e-14 * std::sqrt(Dot(edge1, edge1) * Dot(h, h)))
+      return false;
+    auto s = Difference(p, a);
+    double u = Dot(s, h) / det;
+    if (u < -eps || u > 1 + eps)
+      return false;
+    auto q = Cross(s, edge1);
+    double v = Dot(ray, q) / det;
+    if (v < -eps || u + v > 1 + eps)
+      return false;
+    double t = Dot(edge2, q) / det;
+    return t > eps && t <= 1 + eps;
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      requests.size() <= std::size_t(std::numeric_limits<int>::max()),
-      "Surfel surface box has too many facets for one GPU launch.");
-  amrex::Gpu::DeviceVector<CentroidRequest> device_requests(requests.size());
-  amrex::Gpu::DeviceVector<double> device_values(requests.size());
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, requests.begin(), requests.end(),
-                   device_requests.begin());
-  amrex::GpuArray<amrex::Real, 3> origin{geometry.ProbLo(0), geometry.ProbLo(1),
-                                         geometry.ProbLo(2)};
-  amrex::GpuArray<int, 3> domain_first{geometry.Domain().smallEnd(0),
-                                       geometry.Domain().smallEnd(1),
-                                       geometry.Domain().smallEnd(2)};
-  auto const values = density.const_arrays();
-  auto const field = values[density.localindex(selected_box)];
-  auto const* input = device_requests.data();
-  double* output = device_values.data();
-  amrex::ParallelFor(static_cast<int>(requests.size()),
-                     [=] AMREX_GPU_DEVICE(int index) noexcept {
-                       output[index] =
-                           ReconstructCentroid(input[index], field, origin,
-                                               cell_size, domain_first);
-                     });
-  amrex::Gpu::PinnedVector<double> host_values(requests.size());
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
-                   device_values.end(), host_values.begin());
-  amrex::Gpu::streamSynchronizeAll();
-  std::vector<double> sampled(host_values.begin(), host_values.end());
-  for (double rho : sampled) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::isfinite(rho) && rho > 0.0,
-        "Surfel centroid density reconstruction failed; check finest-level "
-        "fluid-side support and the final distribution state.");
+};
+struct Obstacle {
+  bool solid = false;
+  std::vector<Triangle> triangles;
+};
+using Obstacles = std::map<Cell, Obstacle>;
+
+// EB2 fine-grid aperture arrays are transient. Exchange only nonregular
+// cells and the V23 polygon loops needed across this partition boundary.
+// All bodies occlude rays even when only one surface was requested.
+Obstacles GatherObstacles(amrex::BoxArray const& boxes,
+                          amrex::DistributionMapping const& mapping,
+                          OutputMask const& mask, int level,
+                          std::vector<SurfelBoxData> const& all,
+                          amrex::Geometry const& geom,
+                          std::vector<int> const& needed) {
+  int n = pd::NProcs();
+  auto comm = pd::Communicator();
+  std::vector<std::vector<double>> packets(n);
+  std::vector<std::pair<int, amrex::Box>> overlap;
+  auto send = [&](Cell const& cell, int kind, std::vector<Point> const* verts,
+                  std::uint64_t facet = 0) {
+    amrex::IntVect iv(cell);
+    auto region = amrex::grow(amrex::Box(iv, iv), density_ghost_cells);
+    overlap.clear();
+    boxes.intersections(region, overlap);
+    std::set<int> ranks;
+    for (auto const& item : overlap)
+      if (needed[item.first])
+        ranks.insert(mapping[item.first]);
+    for (int dest : ranks) {
+      auto& packet = packets[dest];
+      for (int i : cell)
+        packet.push_back(i);
+      packet.push_back(kind);
+      if (verts) {
+        packet.push_back(double(facet >> 32));
+        packet.push_back(double(facet & 0xffffffffULL));
+        for (auto const& v : *verts)
+          for (int d = 0; d < 3; ++d)
+            packet.push_back((v[d] - geom.ProbLo(d)) / geom.CellSize(d) +
+                             geom.Domain().smallEnd(d));
+      }
+    }
+  };
+  for (int i = 0; i < boxes.size(); ++i)
+    if (needed[i] && mapping[i] == pd::MyProc()) {
+      for (auto const& entry : mask.Entries(level, i)) {
+        auto c = boxes[i].atOffset(entry.offset);
+        send({c[0], c[1], c[2]}, entry.fraction == 0 ? -1 : 0, nullptr);
+      }
+    }
+  for (auto const& box : all)
+    if (needed[box.box_id])
+      for (auto const& f : box.facets)
+        send(f.surfel_cell, int(f.vertices.size()), &f.vertices, f.subcell_id);
+  std::vector<int> in(n), out(n), from(n), to(n);
+  size_t total = 0;
+  for (auto const& p : packets)
+    total += p.size();
+  CheckRanks(total > INT_MAX ? "geometry halo send exceeds MPI count" : "");
+  std::vector<double> data;
+  data.reserve(total);
+  for (int r = 0; r < n; ++r) {
+    out[r] = int(packets[r].size());
+    from[r] = int(data.size());
+    data.insert(data.end(), packets[r].begin(), packets[r].end());
   }
-  return sampled;
+  packets.clear();
+  BL_MPI_REQUIRE(
+      MPI_Alltoall(out.data(), 1, MPI_INT, in.data(), 1, MPI_INT, comm));
+  total = std::accumulate(in.begin(), in.end(), size_t(0));
+  CheckRanks(total > INT_MAX ? "geometry halo receive exceeds MPI count" : "");
+  std::exclusive_scan(in.begin(), in.end(), to.begin(), 0);
+  std::vector<double> recv(total);
+  BL_MPI_REQUIRE(MPI_Alltoallv(data.data(), out.data(), from.data(), MPI_DOUBLE,
+                               recv.data(), in.data(), to.data(), MPI_DOUBLE,
+                               comm));
+  Obstacles result;
+  for (size_t i = 0; i < total;) {
+    Cell key{int(recv[i]), int(recv[i + 1]), int(recv[i + 2])};
+    int k = int(recv[i + 3]);
+    i += 4;
+    auto& cell = result[key];
+    if (k <= 0) {
+      cell.solid |= k < 0;
+      continue;
+    }
+    auto facet = (std::uint64_t(recv[i]) << 32) | std::uint64_t(recv[i + 1]);
+    i += 2;
+    auto vertex = [&](int v) {
+      auto j = i + 3 * v;
+      return Point{recv[j], recv[j + 1], recv[j + 2]};
+    };
+    Point a{};
+    for (int v = 0; v < k; ++v)
+      for (int d = 0; d < 3; ++d)
+        a[d] += vertex(v)[d] / k;
+    for (int v = 0; v < k; ++v)
+      cell.triangles.push_back({facet, a, Difference(vertex(v), a),
+                                Difference(vertex((v + 1) % k), a)});
+    i += 3 * k;
+  }
+  return result;
+}
+
+struct Patch {
+  amrex::Box extent;
+  std::vector<Obstacle const*> blocks;
+  Obstacle missing{true, {}};
+  Patch(amrex::Box const& box, amrex::BoxArray const& boxes,
+        Obstacles const& obstacles)
+      : extent(amrex::grow(box, density_ghost_cells)),
+        blocks(extent.numPts(), &missing) {
+    std::vector<std::pair<int, amrex::Box>> valid;
+    boxes.intersections(extent, valid);
+    for (auto const& item : valid) {
+      for (amrex::BoxIterator it(item.second); it.ok(); ++it) {
+        auto iv = it();
+        auto pos = obstacles.find({iv[0], iv[1], iv[2]});
+        blocks[extent.index(iv)] =
+            pos == obstacles.end() ? nullptr : &pos->second;
+      }
+    }
+  }
+  bool Visible(Point const& source, Point const& direction,
+               amrex::IntVect const& end, std::uint64_t origin) const {
+    if (blocks[extent.index(end)])
+      return false;
+    amrex::IntVect lo = end, hi = end;
+    for (int d = 0; d < 3; ++d) {
+      int c = int(std::floor(source[d]));
+      lo[d] = std::min(c, end[d]);
+      hi[d] = std::max(c, end[d]);
+    }
+    for (amrex::BoxIterator it(amrex::Box(lo, hi)); it.ok(); ++it) {
+      auto const& iv = it();
+      auto cell = blocks[extent.index(iv)];
+      if (!cell)
+        continue;
+      double enter = 0, exit = 1;
+      for (int d = 0; d < 3; ++d) {
+        if (direction[d] == 0)
+          continue;
+        double a = (iv[d] - source[d]) / direction[d],
+               b = (iv[d] + 1 - source[d]) / direction[d];
+        if (a > b)
+          std::swap(a, b);
+        enter = std::max(enter, a);
+        exit = std::min(exit, b);
+      }
+      if (exit <= enter + 1.e-12)
+        continue;
+      if (cell->solid || cell->triangles.empty())
+        return false;
+      for (auto const& tri : cell->triangles)
+        // A projected centroid can sit behind its own nonplanar fan.
+        if (tri.facet != origin && tri.Blocks(source, direction))
+          return false;
+    }
+    return true;
+  }
+};
+std::string Location(std::string const& name, SurfelBoxData const& box,
+                     SurfelFacetData const& f) {
+  auto const& c = f.surfel_cell;
+  return name + " box=" + std::to_string(box.box_id) +
+         " subcell=" + std::to_string(f.subcell_id) + " cell=(" +
+         std::to_string(c[0]) + "," + std::to_string(c[1]) + "," +
+         std::to_string(c[2]) + ")";
+}
+CentroidTable MakeTable(amrex::Geometry const& geom,
+                        amrex::BoxArray const& boxes, SurfelBoxData const& box,
+                        Obstacles const& geometry, std::string const& name,
+                        std::string& error) {
+  CentroidTable table;
+  if (box.facets.empty())
+    return table;
+  auto const& valid = boxes[box.box_id];
+  Patch patch(valid, boxes, geometry);
+  if (patch.extent.numPts() > INT_MAX || box.facets.size() > INT_MAX / 4) {
+    error = name + " oversized surface patch";
+    return table;
+  }
+  std::vector<Point> points;
+  std::vector<double> weights;
+  for (auto const& f : box.facets) {
+    auto p = FacetCentroid(f);
+    amrex::IntVect lo, hi;
+    for (int d = 0; d < 3; ++d) {
+      p[d] = (p[d] - geom.ProbLo(d)) / geom.CellSize(d) +
+             geom.Domain().smallEnd(d);
+      double tol = 16 * std::numeric_limits<double>::epsilon() *
+                   std::max({1., std::abs(p[d]),
+                             std::abs(geom.ProbLo(d)) / geom.CellSize(d)});
+      if (!std::isfinite(p[d]) || !(tol < .5) ||
+          p[d] < f.surfel_cell[d] - tol || p[d] > f.surfel_cell[d] + 1 + tol ||
+          !valid.contains(amrex::IntVect(f.surfel_cell))) {
+        error = Location(name, box, f) + " invalid centroid";
+        return table;
+      }
+      lo[d] = int(std::ceil(p[d] - tol)) - 1 - stencil_radius_cells;
+      hi[d] = int(std::floor(p[d] + tol)) + stencil_radius_cells;
+    }
+    points.clear();
+    for (amrex::BoxIterator it(amrex::Box(lo, hi)); it.ok(); ++it) {
+      auto const& iv = it();
+      Point delta{iv[0] + .5 - p[0], iv[1] + .5 - p[1], iv[2] + .5 - p[2]};
+      if (Dot(delta, f.normal) <= 1.e-10 ||
+          !patch.Visible(p, delta, iv, f.subcell_id))
+        continue;
+      points.push_back(delta);
+      table.offsets.push_back(int(patch.extent.index(iv)));
+    }
+    if (!AffineWeights(points, weights)) {
+      error = Location(name, box, f) +
+              " insufficient visible affine support count=" +
+              std::to_string(points.size());
+      return table;
+    }
+    table.weights.insert(table.weights.end(), weights.begin(), weights.end());
+    table.starts.push_back(table.weights.size());
+  }
+  return table;
+}
+
+template <class T> amrex::Gpu::DeviceVector<T> Upload(std::vector<T> const& v) {
+  amrex::Gpu::DeviceVector<T> d(v.size());
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, v.begin(), v.end(), d.begin());
+  return d;
 }
 
 } // namespace
 
-SurfaceSamplingPlan MakeSurfaceSamplingPlan(LBM3D const& finest,
-                                            std::vector<SurfelBoxData> facets) {
-  BL_PROFILE("LBM.MakeSurfaceSamplingPlan");
+struct DeviceCentroids {
+  amrex::Gpu::DeviceVector<std::size_t> starts;
+  amrex::Gpu::DeviceVector<int> offsets;
+  amrex::Gpu::DeviceVector<double> weights;
+  explicit DeviceCentroids(CentroidTable const& t)
+      : starts(Upload(t.starts)), offsets(Upload(t.offsets)),
+        weights(Upload(t.weights)) {}
+};
+
+std::size_t CacheCentroids(SurfaceSamplingPlan& plan, std::size_t budget) {
+  std::size_t used = 0;
+  for (auto& t : plan.tables) {
+    auto bytes = t.starts.size() * sizeof(std::size_t) +
+                 t.offsets.size() * sizeof(int) +
+                 t.weights.size() * sizeof(double);
+    if (t.resident || t.weights.empty() || bytes > budget - used)
+      continue;
+    t.resident = std::make_shared<DeviceCentroids>(t);
+    // Upload is synchronous. Release the host CSR only for resident tables.
+    decltype(t.starts){}.swap(t.starts);
+    decltype(t.offsets){}.swap(t.offsets);
+    decltype(t.weights){}.swap(t.weights);
+    used += bytes;
+  }
+  return used;
+}
+
+namespace {
+template <int N>
+std::vector<double>
+SampleCentroids(amrex::MultiFab const& density, int selected,
+                CentroidTable const& table, SurfelBoxData const& box,
+                std::string const& name, std::string& error) {
+  int n = int(box.facets.size());
+  if (!n)
+    return {};
+  std::optional<DeviceCentroids> temporary;
+  auto const& device_table =
+      table.resident ? *table.resident : temporary.emplace(table);
+  auto const* s = device_table.starts.data();
+  auto const* o = device_table.offsets.data();
+  auto const* w = device_table.weights.data();
+  auto const& fab = density[selected];
+  auto const* field = fab.dataPtr();
+  auto stride = fab.box().numPts();
+  amrex::Gpu::DeviceVector<double> device(N * n);
+  auto* out = device.data();
+  amrex::ParallelFor(n, [=] AMREX_GPU_DEVICE(int i) noexcept {
+    int bad =
+        ApplyCentroid<N>(out + N * i, field, stride, o, w, s[i], s[i + 1]);
+    if (bad >= 0) {
+      out[N * i] = -double(bad + 1);
+    } else if (!(out[N * i] > 0)) {
+      out[N * i] = 0;
+    }
+  });
+  amrex::Gpu::PinnedVector<double> host(device.size());
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
+                   host.begin());
+  amrex::Gpu::streamSynchronizeAll();
+  for (int i = 0; i < n && error.empty(); ++i) {
+    if (host[N * i] < 0) {
+      auto iv = fab.box().atOffset(int(-host[N * i]) - 1);
+      error = Location(name, box, box.facets[i]) + " invalid fluid support (" +
+              std::to_string(iv[0]) + "," + std::to_string(iv[1]) + "," +
+              std::to_string(iv[2]) + ")";
+    } else {
+      for (int c = 0; c < N; ++c)
+        if (!std::isfinite(host[N * i + c]) || (!c && host[N * i] <= 0))
+          error = Location(name, box, box.facets[i]) +
+                  " invalid reconstructed field";
+    }
+  }
+  return {host.begin(), host.end()};
+}
+} // namespace
+
+SurfaceSamplingPlan MakeSurfaceSamplingPlan(
+    amrex::Geometry const& geom, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping, OutputMask const& mask,
+    int level, std::vector<SurfelBoxData> facets, std::string label,
+    std::vector<SurfelBoxData> const* all_bodies) {
   SurfaceSamplingPlan plan;
+  plan.label = std::move(label) + " level=" + std::to_string(level);
   plan.facets = std::move(facets);
-  auto const& state = finest.DistributionState();
-  auto const& boxes = state.boxArray();
   auto needed = NeededBoxes(boxes, plan.facets);
   amrex::BoxList selected;
+  amrex::Vector<int> owners;
   plan.original_to_selected.assign(boxes.size(), -1);
-  for (int i = 0; i < boxes.size(); ++i) {
-    if (!needed[i])
-      continue;
-    plan.original_to_selected[i] =
-        static_cast<int>(plan.selected_to_original.size());
-    plan.selected_to_original.push_back(i);
-    selected.push_back(boxes[i]);
-  }
+  for (int i = 0; i < boxes.size(); ++i)
+    if (needed[i]) {
+      plan.original_to_selected[i] = int(owners.size());
+      plan.selected_to_original.push_back(i);
+      selected.push_back(boxes[i]);
+      owners.push_back(mapping[i]);
+    }
   plan.patches = amrex::BoxArray(std::move(selected));
-  plan.mapping = amrex::MakeSimilarDM(
-      plan.patches, boxes, state.DistributionMap(), amrex::IntVect(0));
-  for (auto const& box : plan.facets)
-    plan.requests.push_back(MakeCentroidRequests(finest, box));
+  plan.mapping = amrex::DistributionMapping(std::move(owners));
+  auto obstacles =
+      GatherObstacles(boxes, mapping, mask, level,
+                      all_bodies ? *all_bodies : plan.facets, geom, needed);
+  std::string error;
+  for (auto const& box : plan.facets) {
+    plan.tables.push_back(
+        MakeTable(geom, boxes, box, obstacles, plan.label, error));
+    if (!error.empty())
+      break;
+  }
+  CheckRanks(error);
   return plan;
 }
 
-std::vector<std::vector<double>>
-SampleSurfaceDensity(LBM3D const& finest, OutputMask const& mask,
-                     int finest_level, SurfaceSamplingPlan const& plan) {
-  BL_PROFILE("LBM.SampleSurfaceDensity");
-  auto density = MakeDensityShell(finest, mask, finest_level, plan);
+template <int N>
+static std::vector<std::vector<double>>
+SampleFields(LBM3D const& finest, amrex::MultiFab const& density,
+             SurfaceSamplingPlan const& plan, MomentCost& cost) {
+  double start = MPI_Wtime();
   auto const& local_facets = plan.facets;
   auto const& original_to_selected = plan.original_to_selected;
   std::vector<std::vector<double>> samples;
+  std::string error;
   samples.reserve(local_facets.size());
   for (std::size_t i = 0; i < local_facets.size(); ++i) {
-    samples.push_back(SampleCentroids(
-        finest, density, original_to_selected[local_facets[i].box_id],
-        plan.requests[i]));
+    samples.push_back(SampleCentroids<N>(
+        density, original_to_selected[local_facets[i].box_id], plan.tables[i],
+        local_facets[i], plan.label, error));
   }
+  if (!error.empty())
+    error += " step=" + std::to_string(finest.Step());
+  CheckRanks(error);
+  cost.reconstruction += MPI_Wtime() - start;
   return samples;
+}
+std::vector<std::vector<double>>
+SampleSurfaceDensity(LBM3D const& finest, OutputMask const& mask, int level,
+                     SurfaceSamplingPlan const& plan) {
+  MomentCost cost;
+  BL_PROFILE("LBM.SampleSurfaceDensity");
+  auto field = MakeMomentShell<1>(finest, mask, level, plan, cost);
+  return SampleFields<1>(finest, field, plan, cost);
+}
+std::vector<std::vector<double>>
+SampleSurfaceMoments(LBM3D const& finest, OutputMask const& mask, int level,
+                     SurfaceSamplingPlan const& plan, MomentCost& cost,
+                     MomentFrame& frame) {
+  BL_PROFILE("LBM.SampleSurfaceMoments");
+  // The selection is global. All ranks, including empty owners, make the
+  // same decision before entering the collective ghost exchange.
+  if (!frame.layout ||
+      frame.layout->selected_to_original != plan.selected_to_original) {
+    frame.field.clear();
+    frame.field = MakeMomentShell<4>(finest, mask, level, plan, cost);
+    frame.layout = &plan;
+  }
+  return SampleFields<4>(finest, frame.field, plan, cost);
 }
 } // namespace lbm3d

@@ -53,6 +53,10 @@ EXTRA = {
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
     "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实集合写入模式",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
+    "fwh-p4-r4": "按 Tests/FWH/P4_R4.md 构建隔离程序，再执行 OPENBLAS_NUM_THREADS=1 python3 -B Tests/FWH/check_p4_r4.py --preprocess <preprocess> --solver <exaflow> --fixture <exaflow_p4_r4_test>",
+    "fwh-p4-r3": "python3 -B Tests/FWH/check_p4_r3.py --preprocess <preprocess> --solver <exaflow> --ranks 2 --repeat 2",
+    "fwh-p4-r0": "按 Tests/FWH/P4_R0.md 生成隔离构建，再执行 python3 -B Tests/FWH/check_p4_r0.py --preprocess <preprocess> --solver <exaflow_p4_r0_test> --dual；仅复现旧缺陷时加 --expect-known-defects",
+    "fwh-p4": "bash Tests/FWH/check_p4_affine.sh <cuda-build> && python3 -B Tests/FWH/check_p4.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p4_mixed.py <preprocess> <exaflow> && python3 -B Tests/FWH/check_p4_r2.py <preprocess> <exaflow> <pvpython> && python3 -B Tests/FWH/check_p4_delivery.py <runtime>",
     "fwh-p3": "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_archive.py --preprocess <preprocess> --solver <exaflow> --pvpython <pvpython> && python3 -B Tests/FWH/check_p3_r0.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r1.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r2.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix> --cpu-amrex <cpu-amrex-prefix> && python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
     "fwh-p2g": "python3 -B Tests/FWH/check_p2g.py --output <new.zip> --pvpython <pvpython> --hdf5 <parallel-hdf5-prefix>",
     "fwh-p2f": "python3 -B Tests/FWH/check_p2f.py --hdf5 <parallel-hdf5-prefix> --output <new.csv>",
@@ -122,46 +126,49 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 # Match exact module and stem. Unknown source files must remain visible.
 SOURCE = {
     "Application": {
-        "SurfacePlan": "82@probes fwh-p3",
+        "SurfacePlan": "82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE,
         "StepObserver": f"10 {PROBE}",
         "DiagnosticOptions": DIAGNOSTIC_FILES
-        + " field-replay 08 verify@tgv user@control fwh-p3",
+        + " field-replay 08 verify@tgv user@control fwh-p3 fwh-p4",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         # Diffs against the pre-move baseline include the deleted header.
         "StagedTextFile": STAGED_TEXT,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
-        "SurfelSurfaceDensity": "67 78 80",
-        "Checkpoint": RESTART + " user@restart wallrestart T84 verify@sphere fwh-p3",
+        "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4",
+        "Checkpoint": RESTART
+        + " user@restart wallrestart T84 verify@sphere fwh-p3 fwh-p4",
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
-        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart wallrestart",
+        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart wallrestart fwh-p4-r4",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
         "StateMetrics StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel wallrestart installed",
         "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel wallrestart installed",
-        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3",
+        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4",
     },
     "Sampling": {
-        "SurfelSampler": "67 73 78 80",
-        "IntegrationBox IntegrationSurfaceObserver SurfaceData": "82@probes fwh-p3",
+        "SurfelSampler CentroidFit": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
+        "SolidSurface": "67 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
+        "IntegrationBox IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
+        "SurfaceData": "82@probes fwh-p3 fwh-p4 fwh-p4-r4",
         "SamplePointPlan": "17@probes 22 82@probes user@probes",
-        "OutputMask": f"{FIELDS} 82@probes user@fields",
+        "OutputMask": f"{FIELDS} 82@probes user@fields fwh-p4-r0 fwh-p4-r4",
         "StepObserver": f"10 {PROBE}",
         "SamplePoints": "17@probes 22 82@probes user@probes",
     },
     "Output": {
-        "ParallelSeries": f"{FIELDS} 82@probes user@fields fwh-p3",
-        "SurfaceSeries": "82@probes fwh-p3",
+        "ParallelSeries": f"{FIELDS} 82@probes user@fields fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4",
+        "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4",
         "ProbeSeries": PROBE,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificOutput": f"{FIELDS} 82@probes user@fields",
         "ScientificFile MeshFile MeshLayout": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
         "VolumeOutput": f"{FIELDS} 82@probes user@fields",
-        "SurfelSurfaceDensity": "67 78 80",
+        "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4",
     },
     "Solver": {
         "MultiRegionDriver": "consumer",
@@ -239,8 +246,36 @@ SOURCE = {
 
 # Explicit paths for scripts and shared fixtures.
 SCRIPTS = {
-    "Tests/FWH/check_p3.py": "fwh-p3",
-    "Tests/FWH/check_p3_archive.py": "fwh-p3",
+    "Tests/FWH/check_p4_r0.py": "fwh-p4-r0",
+    "Tests/FWH/p4_r0_fixture.py": "fwh-p4-r0 fwh-p4-r4",
+    "Tests/FWH/P4_R1.md": "fwh-p4 fwh-p4-r0",
+    "Tests/FWH/P4_R0.md": "fwh-p4-r0",
+    "Tests/FWH/P4_review.md": "fwh-p4-r0",
+    "Tests/FWH/check_p4_r2.py": "fwh-p4",
+    "Tests/FWH/check_p4_r4.py": "fwh-p4-r4",
+    "Tests/FWH/P4_R4.md": "fwh-p4-r4",
+    "Tests/FWH/P4_R4.json": "fwh-p4-r4",
+    "Tests/Core/centroid_samples.sha256": "67 80",
+    "Tests/IBM/centroid_reference.sha256": "67 78 80",
+    "Tests/FWH/P4_R3.md": "fwh-p4-r3",
+    "Tests/FWH/check_p4_r3.py": "fwh-p4-r3",
+    "Tests/FWH/P4_R3.json": "fwh-p4-r3",
+    "Tests/FWH/P4_R2.md": "fwh-p4",
+    "Tests/FWH/check_p4_mixed.py": "fwh-p4",
+    "Tests/FWH/P4.md": "fwh-p4",
+    "Tests/FWH/check_p4.py": "fwh-p4 fwh-p4-r4",
+    "Tests/FWH/check_p4_affine.sh": "fwh-p4",
+    "Tests/FWH/P4Affine.cu": "fwh-p4",
+    "Tests/FWH/P4_R5.md": "fwh-p4",
+    "Tests/FWH/P4_candidate.txt": "fwh-p4",
+    "Tests/FWH/check_p4_delivery.py": "fwh-p4",
+    "Tools/package_fwh_p4.py": "fwh-p4",
+    "Docs/FWH-P4.md": "fwh-p4",
+    "Examples/FWH/Single.inputs": "fwh-p4",
+    "Examples/FWH/Dual.inputs": "fwh-p4",
+    "Examples/FWH/Mixed.inputs": "fwh-p4",
+    "Tests/FWH/check_p3.py": "fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4",
+    "Tests/FWH/check_p3_archive.py": "fwh-p3 fwh-p4",
     "Tests/FWH/check_p3_r0.py": "fwh-p3",
     "Tests/FWH/check_p3_r1.py": "fwh-p3",
     "Tests/FWH/check_p3_r2.py": "fwh-p3",
@@ -249,8 +284,8 @@ SCRIPTS = {
     "Tests/FWH/P3Traffic.cpp": "fwh-p3",
     "Tests/FWH/check_p3_history.py": "fwh-p3",
     "Tests/FWH/check_p3_r3.py": "fwh-p3",
-    "Postprocess/FWH/repair.py": "fwh-p3",
-    "Tests/FWH/read_p3_paraview.py": "fwh-p3",
+    "Postprocess/FWH/repair.py": "fwh-p3 fwh-p4",
+    "Tests/FWH/read_p3_paraview.py": "fwh-p3 fwh-p4",
     "Tests/FWH/P3Geometry.cpp": "fwh-p3",
     "Tests/FWH/check_p2g.py": "fwh-p2g",
     "Tests/FWH/v1/README.md": "fwh-p2g",
@@ -261,11 +296,11 @@ SCRIPTS = {
     "Tests/FWH/p2e_mpi.cpp": "fwh-p2e fwh-p2f fwh-p2g",
     "Postprocess/FWH/motion.py": "fwh-p2d fwh-p2e fwh-p2g",
     "Tests/FWH/check_p2d.py": "fwh-p2d fwh-p2g",
-    "Postprocess/FWH/replay.py": "fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
+    "Postprocess/FWH/replay.py": "fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3 fwh-p4 fwh-p4-r4",
     "Tests/FWH/check_p2c.py": "fwh-p2c fwh-p2d fwh-p2g",
     "Tests/FWH/write_p2b.py": "fwh-p2b fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
     "Tests/FWH/check_p2b.py": "fwh-p2b",
-    "Tests/FWH/read_p2b_paraview.py": "fwh-p2b fwh-p2g",
+    "Tests/FWH/read_p2b_paraview.py": "fwh-p2b fwh-p2g fwh-p3 fwh-p4",
     "Tests/FWH/sample/fwh.h5": "fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
     "Tests/FWH/sample/fwh.xdmf": "fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
     "Tests/FWH/p2a_fixture.py": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
@@ -273,9 +308,9 @@ SCRIPTS = {
     "Tests/FWH/reference/dual_rotor.json": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
     "Tests/FWH/reference/analytic.jsonl": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
     "Tests/FWH/check_p2a.py": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g",
-    "Source/SurfaceSampling.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
-    "Docs/fwh-task.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
-    "Docs/fwh-acceptance.csv": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3",
+    "Source/SurfaceSampling.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3 fwh-p4 fwh-p4-r4",
+    "Docs/fwh-task.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3 fwh-p4 fwh-p4-r4",
+    "Docs/fwh-acceptance.csv": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p2e fwh-p2f fwh-p2g fwh-p3 fwh-p4 fwh-p4-r4",
     "Tests/Core/inputs_contract_16": "10 17 75@single correction",
     "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71",
     "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits",
@@ -288,7 +323,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/T35_re250_sparse.py": "33 34 61-base 61-side-symmetry",
     "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 71 73 75@refined",
     "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
-    "Benchmarks/RefinedSphere3D/block_archive.py": "33 34 58 70 72 75 T77 installed verify-state",
+    "Benchmarks/RefinedSphere3D/block_archive.py": "33 34 58 70 72 75 T77 installed verify-state fwh-p4",
     "Benchmarks/RefinedSphere3D/generate_d96_box_wake.py": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71",
@@ -416,6 +451,32 @@ LOCAL = {
 }
 
 
+# P4 ships independently. A partial acoustic checkout must fail inventory.
+ACOUSTIC_RULES = {
+    "Tests/FWH/check_p6.py": "fwh-p6",
+    "Tests/FWH/P6.md": "fwh-p6",
+    "Tests/FWH/check_p4_p6.py": "fwh-p4-p6",
+    "Postprocess/FWH/acoustic.py": "fwh-p6 fwh-p4-p6",
+}
+ACOUSTIC_JOBS = {}
+if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
+    ACOUSTIC_JOBS = {
+        "fwh-p6": "python3 -B Tests/FWH/check_p6.py",
+        "fwh-p4-p6": "python3 -B Tests/FWH/check_p4_p6.py --preprocess <preprocess> --solver <exaflow>",
+    }
+    EXTRA.update(ACOUSTIC_JOBS)
+    SCRIPTS.update(ACOUSTIC_RULES)
+    for path in (
+        "Postprocess/FWH/replay.py",
+        "Source/SurfaceSampling.md",
+        "Docs/fwh-task.md",
+        "Docs/fwh-acceptance.csv",
+    ):
+        SCRIPTS[path] += " fwh-p6 fwh-p4-p6"
+    for path in ("Tests/FWH/check_p4.py", "Tests/FWH/check_p3.py"):
+        SCRIPTS[path] += " fwh-p4-p6"
+
+
 def example_jobs(template: str, name: str) -> str | None:
     """Include scripts that read shipped inputs directly or build shared fixtures."""
     if template == "Assembly":
@@ -447,6 +508,8 @@ def example_jobs(template: str, name: str) -> str | None:
         jobs += " verify@sphere"
         if geometry:
             jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77"
+    if template == "FixedSTL" and (geometry or name == "layout.txt"):
+        jobs += " fwh-p4-r4"
     if template in {"FixedSTL", "NonconvexSTL"} and (geometry or name == "layout.txt"):
         jobs += " wallguard-package wallsampling-package wallgroup walluniform"
         jobs += " 82" if template == "FixedSTL" else " wallrestart"
@@ -536,6 +599,11 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "fwh-p2f",
             "fwh-p2g",
             "fwh-p3",
+            "fwh-p4",
+            "fwh-p4-r0",
+            "fwh-p4-r3",
+            "fwh-p4-r4",
+            *ACOUSTIC_JOBS,
         ]:
             add(job, "完整清单")
     changes = sorted(set(paths))
@@ -586,6 +654,11 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "fwh-p2f",
             "fwh-p2g",
             "fwh-p3",
+            "fwh-p4",
+            "fwh-p4-r0",
+            "fwh-p4-r3",
+            "fwh-p4-r4",
+            *ACOUSTIC_JOBS,
         ]:
             if job in reasons:
                 excluded.append(job)

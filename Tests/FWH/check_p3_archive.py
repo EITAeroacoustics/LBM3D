@@ -53,10 +53,18 @@ def paraview(exe, entry, frames):
                     **frames[row].surfaces[name]["geometry"],
                     **frames[row].fields[name],
                 }
+                # Solid identity columns are HDF5-only and have no XDMF attributes.
+                for key in ("surfel_cell", "subcell_id"):
+                    expected.pop(key, None)
                 assert data.keys() == expected.keys()
                 for key, value in data.items():
                     np.testing.assert_array_equal(value, expected[key])
-    print("PASS ParaView 2 readers x 5 frames x 2 surfaces", flush=True)
+    print(
+        "PASS ParaView 2 readers x 5 frames x",
+        len(frames[0].fields),
+        "surfaces",
+        flush=True,
+    )
 
 
 def check(args, root):

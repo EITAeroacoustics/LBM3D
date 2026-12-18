@@ -1,9 +1,10 @@
-"""Recover only a checkpoint-authorized P3_ROWS_1 prefix into a fresh file pair."""
+"""Recover only a checkpoint-authorized sealed stationary prefix into a fresh file pair."""
 
 import argparse
 import os
 from pathlib import Path
 import re
+import struct
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -71,8 +72,8 @@ def copy_arrays(src, dst, names):
 def copy_prefix(src, dst, step, signature, count, segments):
     meta = v1.child(src, "Metadata")
     require(
-        meta.attrs.get("integrity") == v1.INTEGRITY,
-        "repair requires P3_ROWS_1 content checksums",
+        meta.attrs.get("integrity") in (v1.INTEGRITY, v1.ORDERED_PROFILE),
+        "repair requires P3_ROWS_1 or P4_ROWS_2 content checksums",
     )
     require(
         v1.unsigned(meta, "sampling_signature") == signature,
@@ -139,7 +140,8 @@ def copy_prefix(src, dst, step, signature, count, segments):
         geo = v1.child(group, "Geometry")
         result = surface.create_group("Geometry")
         copy_attrs(geo, result)
-        copy_arrays(geo, result, (*v1.STATIC, "coordinates", "connectivity"))
+        extra = ("surfel_cell", "subcell_id") if group.attrs["body_id"] else ()
+        copy_arrays(geo, result, (*v1.STATIC, "coordinates", "connectivity", *extra))
         fields = v1.child(group, "Fields")
         frames = surface.create_group("Fields")
         for row in range(count):
@@ -173,7 +175,7 @@ def write_entry(file, entry):
         info(
             domain,
             Format=v1.FORMAT,
-            Integrity=v1.INTEGRITY,
+            Integrity=meta["integrity"],
             SamplingSignature=meta["sampling_signature"],
             Metadata=filename + ":/Metadata",
             TimeIndex=filename + ":/Time",
@@ -199,8 +201,8 @@ def write_entry(file, entry):
                 info(
                     grid,
                     Surface=filename + ":" + surface.name,
-                    SurfaceType="permeable",
-                    BodyId="",
+                    SurfaceType=surface.attrs["surface_type"],
+                    BodyId=surface.attrs["body_id"],
                     RegionId="fixed",
                     Motion=filename + ":/Regions/fixed/Motion",
                 )
@@ -251,9 +253,17 @@ def repair(checkpoint, prefix):
         with h5py.File(parent, "r") as src, h5py.File(data, "x") as dst:
             copy_prefix(src, dst, step, signature, count, segments)
             write_entry(dst, entry)
-        checksum = starts = 0
+            checksum = 0
+            if dst["Metadata"].attrs["integrity"] == v1.ORDERED_PROFILE:
+                for name in sorted(dst["Surfaces"]):
+                    seal = v1.unsigned(dst["Surfaces"][name]["Geometry"], "checksum")
+                    checksum = v1.digest(struct.pack("<Q", seal), checksum)
+        starts = 0
         for frame in v1.read_frames(entry):
-            require(frame.integrity == v1.INTEGRITY, "missing integrity")
+            require(
+                frame.integrity in (v1.INTEGRITY, v1.ORDERED_PROFILE),
+                "missing integrity",
+            )
             checksum ^= frame.field_digest
             if frame.segment_start:
                 checksum ^= v1.digest(f"segment {starts} {frame.row}".encode())

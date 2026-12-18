@@ -19,6 +19,54 @@ class SelectionTest(unittest.TestCase):
         sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
         self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
 
+    def test_fwh_solid_r0(self):
+        scripts = ["Tests/FWH/check_p4_r0.py", "Tests/FWH/p4_r0_fixture.py"]
+        self.assertEqual(
+            regression.plan(scripts)["additional"],
+            {"fwh-p4-r0": scripts, "fwh-p4-r4": [scripts[1]]},
+        )
+        for stem in ("SolidSurface", "CentroidFit", "SurfelSampler", "OutputMask"):
+            paths = [f"Source/Sampling/{stem}.H"]
+            self.assertIn("fwh-p4-r0", regression.plan(paths)["additional"])
+            self.assertIn(
+                "fwh-p4-r0", regression.plan(paths, core_only=True)["excluded"]
+            )
+        self.assertIn("fwh-p4-r0", regression.plan([], full=True)["additional"])
+
+    def test_fwh_solid_r3(self):
+        paths = [
+            "Source/Sampling/CentroidFit.H",
+            "Source/Sampling/SolidSurface.H",
+            "Source/Sampling/SurfelSampler.cpp",
+            "Source/Output/ParallelSeries.H",
+            "Tests/FWH/check_p4_r3.py",
+        ]
+        self.assertEqual(
+            regression.plan(paths)["additional"]["fwh-p4-r3"], sorted(paths)
+        )
+        self.assertIn("fwh-p4-r3", regression.plan(paths, core_only=True)["excluded"])
+        self.assertIn("fwh-p4-r3", regression.plan([], full=True)["additional"])
+
+    def test_fwh_solid_r4(self):
+        paths = [
+            "Source/Sampling/CentroidFit.H",
+            "Source/Sampling/SolidSurface.H",
+            "Source/Sampling/SurfelSampler.cpp",
+            "Examples/FixedSTL/body.stl",
+            "Tests/FWH/check_p4_r4.py",
+            "Tests/FWH/p4_r0_fixture.py",
+        ]
+        self.assertEqual(
+            regression.plan(paths)["additional"]["fwh-p4-r4"], sorted(paths)
+        )
+        self.assertIn("fwh-p4-r4", regression.plan(paths, core_only=True)["excluded"])
+        self.assertIn("fwh-p4-r4", regression.plan([], full=True)["additional"])
+        for key, expected in [
+            ("Tests/IBM/centroid_reference.sha256", {"67", "78", "80"}),
+            ("Tests/Core/centroid_samples.sha256", {"67", "80"}),
+        ]:
+            self.assertLessEqual(expected, regression.plan([key])["jobs"].keys())
+
     def test_fwh_box(self):
         inputs = [
             "Source/Sampling/IntegrationBox.H",
@@ -41,7 +89,17 @@ class SelectionTest(unittest.TestCase):
             "Tests/FWH/P3Geometry.cpp",
         ]
         result = regression.plan(inputs)
-        self.assertEqual(result["additional"], {"fwh-p3": sorted(inputs)})
+        self.assertEqual(
+            result["additional"],
+            {
+                "fwh-p3": sorted(inputs),
+                "fwh-p4": sorted([*inputs[:6], *inputs[14:17]]),
+                "fwh-p4-r0": [inputs[4]],
+                **({"fwh-p4-p6": [inputs[2]]} if regression.ACOUSTIC_JOBS else {}),
+                "fwh-p4-r3": sorted(inputs[2:5]),
+                "fwh-p4-r4": sorted([*inputs[2:5], inputs[14]]),
+            },
+        )
         self.assertEqual(set(result["jobs"]), {"82"})
         self.assertFalse(result["unmapped"])
         self.assertIn("fwh-p3", regression.plan([], full=True)["additional"])
@@ -71,6 +129,9 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p2f": sorted(inputs),
                 "fwh-p2g": sorted(inputs),
                 "fwh-p3": sorted(inputs[2:5]),
+                "fwh-p4": sorted(inputs[2:5]),
+                "fwh-p4-r4": sorted(inputs[2:5]),
+                **{key: sorted(inputs[2:5]) for key in regression.ACOUSTIC_JOBS},
             },
         )
         self.assertFalse(result["jobs"] or result["unmapped"])
@@ -97,6 +158,8 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p2e": sorted([inputs[0], *inputs[-2:]]),
                 "fwh-p2f": sorted([inputs[0], *inputs[-2:]]),
                 "fwh-p2g": sorted([inputs[0], *inputs[2:]]),
+                "fwh-p3": [inputs[2]],
+                "fwh-p4": [inputs[2]],
             },
         )
         self.assertFalse(result["jobs"] or result["unmapped"])
@@ -115,6 +178,9 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p2f": [inputs[0]],
                 "fwh-p2g": sorted(inputs),
                 "fwh-p3": [inputs[0]],
+                "fwh-p4": [inputs[0]],
+                "fwh-p4-r4": [inputs[0]],
+                **{key: [inputs[0]] for key in regression.ACOUSTIC_JOBS},
             },
         )
         self.assertFalse(result["jobs"] or result["unmapped"])
@@ -299,6 +365,24 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual(release["arguments"]["24"], ["--release"])
             self.assertNotIn("08", release["arguments"])
             self.assertNotIn("T84", release["arguments"])
+
+    def test_stationary_delivery(self):
+        targets = regression.plan([], full=True)["additional"]
+        self.assertNotIn("acoustic", regression.EXTRA["fwh-p4"])
+        for path in [
+            "Examples/FWH/Mixed.inputs",
+            "Tools/package_fwh_p4.py",
+            "Tests/FWH/P4_candidate.txt",
+        ]:
+            self.assertEqual(regression.plan([path])["additional"], {"fwh-p4": [path]})
+        if (regression.ROOT / "Postprocess/FWH/acoustic.py").is_file():
+            self.assertEqual(
+                set(regression.plan(["Postprocess/FWH/acoustic.py"])["additional"]),
+                {"fwh-p6", "fwh-p4-p6"},
+            )
+            self.assertIn("fwh-p4-p6", targets)
+        else:
+            self.assertFalse({"fwh-p6", "fwh-p4-p6"} & targets.keys())
 
     def test_inventory_and_rules(self):
         full = regression.plan([], full=True)

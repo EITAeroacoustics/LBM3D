@@ -226,9 +226,39 @@ def read_array(group, name, shape, dtype="<f8"):
     return data
 
 
-def geometry(group):
+def check_polygons(group, result, offsets, counts):
+    # Integrate signed triangle moments about each loop's local origin.
+    points = result["coordinates"]
+    for size in np.unique(counts):
+        indices = np.flatnonzero(counts == size)
+        for first in range(0, len(indices), 8192):
+            i = indices[first : first + 8192]
+            loop = points[offsets[i, None] + np.arange(size)]
+            origin = loop.mean(axis=1)
+            a = loop - origin[:, None]
+            b = np.roll(a, -1, axis=1)
+            weight = (np.cross(a, b) * result["normal"][i, None]).sum(axis=2)
+            twice = weight.sum(axis=1)
+            require(
+                np.all(twice > 0)
+                and np.allclose(twice, 2 * result["area"][i], rtol=1e-10, atol=0),
+                f"{group.name}: winding or projected area",
+            )
+            center = origin + (weight[:, :, None] * (a + b)).sum(axis=1) / (
+                3 * twice[:, None]
+            )
+            require(
+                np.allclose(center, result["centroid"][i], rtol=1e-12, atol=1e-13),
+                f"{group.name}: inconsistent centroid",
+            )
+
+
+def geometry(group, ordered=False):
     require(
-        set(group) == set(STATIC) | {"coordinates", "connectivity"},
+        set(group)
+        == set(STATIC)
+        | {"coordinates", "connectivity"}
+        | ({"surfel_cell", "subcell_id"} if ordered else set()),
         f"{group.name}: bad geometry arrays",
     )
     ids = read_array(group, "surfel_id", (None,), "<u8")
@@ -239,6 +269,7 @@ def geometry(group):
     )
     points = read_array(group, "coordinates", (None, 3))
     stream = read_array(group, "connectivity", (None,), "<i8")
+    counts = np.empty(n, dtype=np.int64) if ordered else None
     cursor = 0
     for index in range(n):
         label = f"{group.name}/connectivity cell {index}"
@@ -254,6 +285,13 @@ def geometry(group):
             and len(set(loop)) == count,
             label,
         )
+        if ordered:
+            begin = cursor - 2 * (index + 1)
+            require(
+                count <= 12 and np.array_equal(loop, np.arange(begin, begin + count)),
+                label,
+            )
+            counts[index] = count
         cursor += count
     require(cursor == len(stream), f"{group.name}: extra connectivity")
     result = dict(surfel_id=ids, coordinates=points, connectivity=stream)
@@ -264,10 +302,22 @@ def geometry(group):
         and np.all(np.abs(np.linalg.norm(result["normal"], axis=1) - 1) <= 1e-12),
         f"{group.name}: invalid area or unit normal",
     )
+    if ordered:
+        cells = result["surfel_cell"] = read_array(group, "surfel_cell", (n, 3), "<i8")
+        sub = result["subcell_id"] = read_array(group, "subcell_id", (n,), "<u8")
+        order = np.lexsort((sub, *cells.T))
+        require(
+            (cells >= 0).all()
+            and np.array_equal(order, ids)
+            and len(np.unique(sub)) == n,
+            f"{group.name}: invalid solid identity or order",
+        )
+        require(counts.sum() == len(points), f"{group.name}: unused vertices")
+        check_polygons(group, result, np.cumsum(counts) - counts, counts)
     return result
 
 
-def read_surfaces(groups, regions, motions):
+def read_surfaces(groups, regions, motions, ordered=False):
     surfaces = {}
     bodies = set()
     for name in sorted(groups):
@@ -281,7 +331,7 @@ def read_surfaces(groups, regions, motions):
         body = attrs["body_id"]
         require(
             attrs["surface_id"] == name
-            and attrs["ordering_version"] == 1
+            and attrs["ordering_version"] == (2 if ordered and body else 1)
             and attrs["normal_convention"] == "outward",
             f"{group.name}: invalid identity, order or normal",
         )
@@ -297,7 +347,8 @@ def read_surfaces(groups, regions, motions):
             f"{group.name}: inconsistent motion link to {region}",
         )
         surfaces[name] = dict(
-            attributes=attrs, geometry=geometry(child(group, "Geometry"))
+            attributes=attrs,
+            geometry=geometry(child(group, "Geometry"), ordered and bool(body)),
         )
     require(surfaces, "empty Surfaces")
     return surfaces
@@ -340,7 +391,10 @@ def validate_grid(grid, filename, surface, fields, row):
             f"{name}: invalid Attribute {key}",
         )
         nodes[key] = node
-    require(set(nodes) == set(geo) | set(fields), f"{name}: unexpected field list")
+    require(
+        set(nodes) == (set(geo) - {"surfel_cell", "subcell_id"}) | set(fields),
+        f"{name}: unexpected field list",
+    )
     for key, node in nodes.items():
         item = single(node, "DataItem")
         data = fields[key] if key in fields else geo[key]
@@ -382,6 +436,8 @@ def frame_fields(grid, filename, surfaces, groups, row):
 
 
 INTEGRITY = "P3_ROWS_1"
+SOLID_PROFILE = "P4_ROWS_1"
+ORDERED_PROFILE = "P4_ROWS_2"
 MASK = (1 << 64) - 1
 PRIME = 1099511628211
 
@@ -434,8 +490,13 @@ def integrity_context(file, info, meta, motions, surfaces):
             "missing integrity declaration",
         )
         return None
+    profile = (
+        (ORDERED_PROFILE if info.get("Integrity") == ORDERED_PROFILE else SOLID_PROFILE)
+        if any(s["attributes"]["body_id"] for s in surfaces.values())
+        else INTEGRITY
+    )
     require(
-        info.get("Integrity") == attrs.get("integrity") == INTEGRITY,
+        info.get("Integrity") == attrs.get("integrity") == profile,
         "unknown or inconsistent integrity profile",
     )
     signature = unsigned(group, "sampling_signature")
@@ -467,14 +528,11 @@ def integrity_context(file, info, meta, motions, surfaces):
         struct.pack("<dqqq", dt, begin, interval, len(surfaces)), signature
     )
     for name, surface in surfaces.items():
-        require(
-            surface["attributes"]["surface_type"] == "permeable",
-            f"{name}: invalid surface type",
-        )
+        body = surface["attributes"]["body_id"]
         geo = file["Surfaces"][name]["Geometry"]
-        value = context
+        value = context ^ (digest(("solid " + body).encode()) if body else 0)
         for key, array in surface["geometry"].items():
-            if key == "connectivity":
+            if key == "connectivity" and not body:
                 require(
                     len(array) == 6 * len(surface["geometry"]["area"]),
                     f"{name}: expected box connectivity",
@@ -533,7 +591,9 @@ def read_frames(entry):
             regions = child(file, "Regions")
             motions = read_motions(regions)
             groups = child(file, "Surfaces")
-            surfaces = read_surfaces(groups, regions, motions)
+            surfaces = read_surfaces(
+                groups, regions, motions, info.get("Integrity") == ORDERED_PROFILE
+            )
             profile = integrity_context(file, info, meta, motions, surfaces)
             for name in surfaces:
                 require(
@@ -582,6 +642,19 @@ def read_frames(entry):
                         if profile
                         else 0
                     )
+                    for name, values in fields.items():
+                        p = values["pressure_fluctuation"]
+                        expected = (
+                            values["density"] - meta["reference_density"]
+                        ) * meta["pressure_density_factor"]
+                        invalid = np.flatnonzero(
+                            np.abs(p - expected)
+                            > 32 * np.finfo(float).eps * np.maximum(1, np.abs(p))
+                        )
+                        if invalid.size:
+                            raise ValueError(
+                                f"{name}: pressure-density mismatch at surfel {invalid[0]}"
+                            )
                 except (ValueError, KeyError, TypeError, OSError) as exc:
                     raise ValueError(f"row {row}: {exc}") from exc
                 yield Frame(
@@ -593,7 +666,7 @@ def read_frames(entry):
                     motions,
                     surfaces,
                     fields,
-                    INTEGRITY if profile else "structure-only",
+                    info["Integrity"] if profile else "structure-only",
                     raw,
                 )
                 last_step, last_time = step, time

@@ -1,0 +1,20 @@
+package.directory = package
+fluid.kinematic_viscosity = 0.02
+run.max_steps = 2
+
+surface_sampling.output = fwh
+surface_sampling.interval_steps = 1
+surface_sampling.wall.type = solid
+surface_sampling.wall.body = lower
+surface_sampling.top.type = solid
+surface_sampling.top.body = upper
+
+surface_sampling.envelope.type = permeable
+surface_sampling.envelope.shape = box
+surface_sampling.envelope.lower_corner = 2 2 2
+surface_sampling.envelope.upper_corner = 30 30 30
+surface_sampling.envelope.spacing = 4
+
+checkpoint.prefix = state
+checkpoint.interval = 1
+checkpoint.hdf5_driver = mpio

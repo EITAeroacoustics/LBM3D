@@ -397,7 +397,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
                          plan.geometries.front().CellSize(0),
                          plan.checkpoint.StartStep())
                .end == plan.checkpoint.StartStep());
-  AttachSurfaces(prepared, package, plan.geometries, plan.layouts,
+  AttachSurfaces(prepared, directory, package, plan.geometries, plan.layouts,
                  plan.checkpoint, sample, verify_only);
   plan.checkpoint.ValidateExtensions();
 #if LBM_ENABLE_TEST_HOOKS

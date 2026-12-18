@@ -153,6 +153,11 @@ public:
       return;
     if (writable)
       Flush();
+    CloseFlushed();
+  }
+  // Only for an explicit collective Flush with no subsequent writes.
+  void CloseFlushed() {
+    Check(Active(), "close " + path);
     auto props = H5Pclose(transfer);
     auto status = H5Fclose(file);
     file = transfer = -1;

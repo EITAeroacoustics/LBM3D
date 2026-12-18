@@ -76,6 +76,36 @@ def frames(path, times):
     return values
 
 
+def visible_rays(p, rays, facet, fans):
+    """Intersect segments with the other polygon fans using plane and edge tests."""
+    owners, triangles, lower, upper = fans
+    endpoints = p + rays
+    near = (
+        (owners != facet)
+        & np.all(upper >= np.minimum(p, endpoints.min(axis=0)), axis=1)
+        & np.all(lower <= np.maximum(p, endpoints.max(axis=0)), axis=1)
+    )
+    tri = triangles[near]
+    origin = tri[:, 0]
+    normal = np.cross(tri[:, 1] - origin, tri[:, 2] - origin)
+    denom = rays @ normal.T
+    t = np.divide(
+        np.sum((origin - p) * normal, axis=1),
+        denom,
+        out=np.full_like(denom, np.inf),
+        where=denom != 0,
+    )
+    row, col = np.nonzero((t > 1e-10) & (t <= 1 + 1e-10))
+    hit = p + t[row, col, None] * rays[row]
+    vertices = tri[col]
+    sides = np.cross(np.roll(vertices, -1, axis=1) - vertices, hit[:, None] - vertices)
+    sign = (sides * normal[col, None]).sum(axis=2)
+    inside = (sign >= -1e-10 * np.sum(normal[col] ** 2, axis=1)[:, None]).all(axis=1)
+    keep = np.ones(len(rays), dtype=bool)
+    keep[row[inside]] = False
+    return keep
+
+
 def check_centroids(snapshot, package):
     """Recompute individual T67 facet samples from the matching T80 volume."""
     import h5py
@@ -95,6 +125,8 @@ def check_centroids(snapshot, package):
                 cells[tuple(lower + (x, y, z))] = rho[z, y, x]
 
     normals = {}
+    owners = []
+    triangles = []
     for block in blocks(package / f"Level{level}" / "SurfelFacets"):
         with block.open() as stream:
             next(stream)
@@ -103,9 +135,18 @@ def check_centroids(snapshot, package):
                 vertices = np.array(
                     [next(stream).split() for _ in range(int(fields[7]))], dtype=float
                 )
-                normals[tuple(sorted(map(tuple, vertices)))] = np.array(
-                    fields[4:7], dtype=float
+                identity = int(fields[0])
+                normals[tuple(sorted(map(tuple, vertices)))] = (
+                    identity,
+                    np.array(fields[4:7], dtype=float),
                 )
+                owners.extend([identity] * len(vertices))
+                a = vertices.mean(axis=0)
+                triangles.extend(
+                    (a, v, u) for v, u in zip(vertices, np.roll(vertices, -1, axis=0))
+                )
+    triangles = np.asarray(triangles) / h
+    fans = (np.asarray(owners), triangles, triangles.min(axis=1), triangles.max(axis=1))
     with h5py.File(snapshot / "surface.h5") as surface:
         points = surface["points"][:]
         topology = surface["connectivity"][:].ravel()
@@ -125,7 +166,7 @@ def check_centroids(snapshot, package):
         if key not in keys:
             continue
         keys.remove(key)
-        normal = normals[vertices]
+        identity, normal = normals[vertices]
         anchor = polygon.mean(axis=0)
         other = np.roll(polygon, 1, axis=0)
         weights = np.cross(polygon - anchor, other - anchor) @ normal
@@ -136,9 +177,12 @@ def check_centroids(snapshot, package):
         donors = [
             tuple(i)
             for i in np.floor(position).astype(int) + offsets
-            if tuple(i) in cells
+            if tuple(i) in cells and (i + 0.5 - position) @ normal > 1e-10
         ]
         delta = np.asarray(donors) + 0.5 - position
+        keep = visible_rays(position, delta, identity, fans)
+        donors = [key for key, ok in zip(donors, keep) if ok]
+        delta = delta[keep]
         scale = 1 / np.sqrt(1 + np.sum(delta**2, axis=1))
         matrix = np.column_stack((np.ones(len(delta)), delta))
         rhs = np.array([cells[i] for i in donors])
@@ -171,7 +215,8 @@ def check_static_mesh(path, times):
 def verify(root, package):
     shells = expected_shells(package)
     volumes = read_volumes(package)
-    check_centroids(root / "snapshot2", package)
+    for step in (0, 1, 2):
+        check_centroids(root / f"snapshot{step}", package)
     fields = ("volume", "center_y", "center_z", "surface")
     reference = {}
     for step in range(6):

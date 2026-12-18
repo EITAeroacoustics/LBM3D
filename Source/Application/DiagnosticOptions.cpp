@@ -106,12 +106,18 @@ void ReadSurfaces(input::OptionReader& options) {
       end.Fail("empty sampling window");
   }
   if (names.empty())
-    output.Fail("declare at least one named permeable box");
+    output.Fail("declare at least one named sampling surface");
   for (auto const& id : names) {
     auto k = prefix + id + ".";
     auto const& type = options.Read(k + "type");
+    if (type.words.front() == "solid") {
+      options.Set(k + "type", {"solid"});
+      if (options.Has(k + "body"))
+        options.Read(k + "body", k + "body");
+      continue;
+    }
     if (type.words.front() != "permeable")
-      type.Fail("expected permeable");
+      type.Fail("expected permeable or solid");
     auto const& shape = options.Read(k + "shape");
     if (shape.words.front() != "box")
       shape.Fail("expected box");

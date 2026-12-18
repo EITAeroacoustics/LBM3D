@@ -1,0 +1,10 @@
+package.directory = package
+fluid.kinematic_viscosity = 0.02
+run.max_steps = 2
+
+surface_sampling.output = fwh
+surface_sampling.interval_steps = 1
+surface_sampling.wall.type = solid
+surface_sampling.wall.body = lower
+surface_sampling.top.type = solid
+surface_sampling.top.body = upper

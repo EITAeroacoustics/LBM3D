@@ -165,6 +165,7 @@ def negative_cases(entry, baseline):
         ("topology", "connectivity"),
         ("shape", "velocity"),
         ("finite", "nonfinite"),
+        ("pressure", "pressure-density mismatch"),
         ("link", "indirect link"),
     ):
         shutil.copyfile(HERE / "sample/fwh.h5", archive)
@@ -173,6 +174,8 @@ def negative_cases(entry, baseline):
             fields = surface["Fields/00000003"]
             if case == "trailing":
                 surface["Fields"].create_group("00000004")
+            elif case == "pressure":
+                fields["pressure_fluctuation"][0] += 1
             elif case == "missing":
                 del fields["pressure_fluctuation"]
             elif case == "complete":
