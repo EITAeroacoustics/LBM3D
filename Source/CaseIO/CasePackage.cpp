@@ -25,7 +25,13 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   std::string marker;
   {
     Vector<char> bytes;
-    ParallelDescriptor::ReadAndBcastFile(directory + "/Complete", bytes);
+    ParallelDescriptor::ReadAndBcastFile(directory + "/Complete", bytes, false);
+    if (bytes.size() <= 1)
+      throw std::runtime_error(
+          "Missing or empty " + directory +
+          "/Complete. This solver requires a published " + case_version_v23 +
+          " case. A transport-only package cannot supply "
+          "synchronized region fields. Do not copy completion markers.");
     case_io::MemoryInputBuffer input_buffer(bytes.data(), bytes.size() - 1);
     std::istream input(&input_buffer);
     input >> marker;
@@ -278,10 +284,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   // Complete closes the layout. The manifest binds the package before mapping.
   // Do not silently fall back to an unsealed format if Manifest is lost.
   int verified = 0;
+  std::uint64_t wall[2]{};
   if (ParallelDescriptor::IOProcessor()) {
     auto const expected =
         PackageManifest(directory, LevelCount(package), package.has_surfels,
-                        !package.sponge_layout.boxes.empty());
+                        !package.sponge_layout.boxes.empty(), wall, wall + 1);
     std::ifstream manifest(directory + "/Manifest", std::ios::binary);
     std::string data(expected.size(), '\0');
     manifest.read(data.data(), data.size());
@@ -293,7 +300,34 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       verified, "Missing or inconsistent Manifest (Header, algorithm, archive "
                 "Identity or EB2 EbWork). V23 required. "
                 "Regenerate the case package.");
+  if (package.has_surfels) {
+    ParallelDescriptor::Bcast(wall, 2, ParallelDescriptor::IOProcessorNumber());
+    if (wall[0])
+      package.facet_identity = std::to_string(wall[0]);
+    if (wall[1])
+      package.support_identity = std::to_string(wall[1]);
+  }
   return package;
+}
+
+void LoadedCasePackage::BindHierarchyRegion(CaseRegion const& region) {
+  region.Validate(LevelGeometry(*this, 0).CellSize(0));
+  if (!regions.empty() || hierarchy_region || !has_surfels ||
+      (!bodies.empty() &&
+       (bodies.size() != 1 || bodies.front().name != region.body)) ||
+      region.field_level != surfel_level ||
+      region.motion_level > surfel_level || region.facet_identity.empty() ||
+      region.facet_identity != facet_identity ||
+      region.support_identity.empty() ||
+      region.support_identity != support_identity ||
+      (region.velocity != VelocityFrame::InertialAbsolute &&
+       region.velocity != VelocityFrame::CorrectedRelative))
+    throw std::invalid_argument(
+        "incompatible hierarchy geometry or velocity body=" + region.body +
+        " region=" + std::to_string(region.id) +
+        " level=" + std::to_string(region.field_level));
+  regions.push_back(region);
+  hierarchy_region = region.id;
 }
 
 int LevelCount(LoadedCasePackage const& package) {

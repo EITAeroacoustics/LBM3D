@@ -118,13 +118,17 @@ void PreparedDiagnostics::Prepare(
         group.input, group.name, levels, mask));
 }
 
-void RunDiagnostics::InitializeObservers(StepObserver::Levels const& levels) {
+void RunDiagnostics::InitializeObservers(StepObserver::Levels const& levels,
+                                         MultiRegionDriver const* regions) {
   if (m_observers.empty())
     return;
   AMREX_ALWAYS_ASSERT(!levels.empty() && m_levels.empty());
   m_levels = levels;
-  for (auto& observer : m_observers)
+  for (auto& observer : m_observers) {
+    if (regions)
+      observer->BindRegions(*regions);
     observer->Initialize(m_levels);
+  }
 }
 
 void RunDiagnostics::ObserveStep() {

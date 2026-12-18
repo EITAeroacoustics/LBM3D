@@ -43,6 +43,12 @@ struct PolygonRows {
   std::vector<Point> points;
   std::vector<std::int64_t> connectivity;
 };
+struct Motion {
+  std::string region = "fixed";
+  Point origin{}, axis{1., 0., 0.};
+  double omega = 0., initial = 0., reference = 0.;
+  std::string Path() const { return "/Regions/" + region + "/Motion"; }
+};
 struct QuadSurface {
   std::string name;
   std::int64_t panels, nodes;
@@ -51,6 +57,9 @@ struct QuadSurface {
   std::function<Point(std::int64_t)> node;
   std::function<Panel(std::int64_t)> panel;
   std::shared_ptr<PolygonRows const> polygons{};
+  Motion motion{};
+  // Resume authorization only. The P5 geometry and motion schema is unchanged.
+  std::string region_binding;
 };
 
 // Borrowed until Frame returns. Empty owners participate with count zero.
@@ -68,6 +77,8 @@ struct Receiver {
   virtual void Frame(int step, double time,
                      std::vector<RowView> const& surfaces) = 0;
   virtual void Flush(int step, bool final) = 0;
+  // Fatal exit only: unlink owned private files without MPI or HDF5 calls.
+  virtual void DiscardPending() noexcept {}
 };
 } // namespace lbm3d::surface
 #endif

@@ -56,7 +56,30 @@ MODULE_TARGETS = {
     "Output": "exaflow",
     "Application": "exaflow",
 }
+# Only the two public region APIs consume the shared motion definition.
+PUBLIC_IMPORTS = {
+    ("Source/Solver/MultiRegionDriver.H", "Source/Model/CaseRegion.H"),
+    ("Source/Application/JointSurfacePlan.H", "Source/Model/CaseRegion.H"),
+}
+# Reused header-only helpers and public headers exported by the solver.
+# No application, input library or direct kernel link is implied.
+FWH_HEADERS = {
+    "Source/LBM3D/LBM3D.H",
+    "Source/LBM3D/InitialStateWriter.H",
+    "Source/LBM3D/OddBoundaryLinks.H",
+    "Source/LBM3D/PhysicalPopulations.H",
+    "Source/Input/StagedTextFile.H",
+    "Source/Output/ParallelSeries.H",
+    "Source/Sampling/CentroidFit.H",
+    "Source/Sampling/OutputMask.H",
+}
 SPLIT_COMPONENTS = {
+    "Source/Application/JointSurfacePlan": "lbm3d_fwh",
+    "Source/Application/CheckpointBlocks": "lbm3d_fwh",
+    "Source/Output/SurfaceSeries": "lbm3d_fwh",
+    "Source/Sampling/SurfelSampler": "lbm3d_fwh",
+    "Source/Sampling/SolidSurface": "lbm3d_fwh",
+    "Source/Sampling/SurfaceData": "lbm3d_fwh",
     "Source/Solver/FixedHierarchyDriver": "lbm3d_hierarchy",
     "Source/Solver/CompositeMetrics": "lbm3d_hierarchy",
     "Source/Solver/CompositeMetricsPlan": "lbm3d_hierarchy",
@@ -102,6 +125,7 @@ ALLOWED_LINKS = {
     "lbm3d_caseio_writer": {"lbm3d_caseio"},
     "lbm3d_kernel": set(),
     "lbm3d_solver": {"lbm3d_kernel"},
+    "lbm3d_fwh": {"lbm3d_solver", "lbm3d_caseio"},
     "lbm3d_hierarchy": {"lbm3d_solver", "lbm3d_kernel"},
     "lbm3d_ibm": {"lbm3d_kernel"},
     # The installed AMReX layout tool has no LBM3D library dependencies.
@@ -109,6 +133,7 @@ ALLOWED_LINKS = {
     **{target: {"lbm3d_caseio"} for target in CASE_SOURCES.values()},
     "exaflow": {
         "exaflow_objects",
+        "lbm3d_fwh",
         "lbm3d_input",
         "lbm3d_caseio",
         "lbm3d_kernel",
@@ -268,6 +293,11 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
                 if (
                     target_module != module.name
                     and target_module not in ALLOWED_IMPORTS[module.name]
+                    and (
+                        path.relative_to(root).as_posix(),
+                        target.relative_to(root).as_posix(),
+                    )
+                    not in PUBLIC_IMPORTS
                 ):
                     findings.append(
                         f"{path.relative_to(root)} includes {include} "
@@ -278,6 +308,10 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
                     and dependency
                     and dependency != owner
                     and dependency not in ALLOWED_LINKS[owner]
+                    and not (
+                        owner == "lbm3d_fwh"
+                        and target.relative_to(root).as_posix() in FWH_HEADERS
+                    )
                 ):
                     findings.append(
                         f"{path.relative_to(root)} ({owner}) includes {include} "

@@ -8,7 +8,6 @@
 
 namespace lbm3d {
 namespace {
-constexpr double pi = 3.14159265358979323846;
 using Point = RigidRotation::Point;
 Point Unit(Point axis) {
   double const length = std::hypot(axis[0], axis[1], axis[2]);
@@ -24,18 +23,6 @@ Point Cross(Point const& a, Point const& b) {
 }
 } // namespace
 
-double RigidRotation::AngularSpeed() const {
-  double const omega = 2 * pi * rotation_rate;
-  if (!std::isfinite(omega) || rotation_rate < 0)
-    throw std::invalid_argument("rotation_rate must be finite and nonnegative");
-  return direction == Direction::Clockwise ? -omega : omega;
-}
-double RigidRotation::Angle(double time) const {
-  double const angle = initial_angle_deg * (pi / 180.) + time * AngularSpeed();
-  if (!std::isfinite(angle))
-    throw std::invalid_argument("Invalid rotation phase or time");
-  return angle;
-}
 RigidRotation::Point RigidRotation::Transform(Point const& reference,
                                               double time) const {
   auto const n = Unit(axis);
@@ -68,6 +55,7 @@ MultiRegionDriver::MultiRegionDriver(std::vector<RegionStep> regions)
   std::set<LBM3D*> levels;
   std::set<PopulationStepCorrection*> corrections;
   bool stationary = false;
+  std::set<int> ids;
   for (auto const& region : m_regions) {
     auto const& name = region.name;
     if (name.empty() || name.front() < 'a' || name.front() > 'z' ||
@@ -97,10 +85,47 @@ MultiRegionDriver::MultiRegionDriver(std::vector<RegionStep> regions)
       if (motion.rotation_rate != 0 || motion.initial_angle_deg != 0)
         throw std::invalid_argument("stationary cannot rotate");
     }
-    m_states.push_back({name, &level, motion, motion.Angle(Time())});
+    if (region.id != -1 &&
+        ((name == "stationary" ? region.id != 0 : region.id <= 0) ||
+         !ids.insert(region.id).second || region.field_level < 0 ||
+         region.field_level > 30))
+      throw std::invalid_argument("Invalid or duplicate physical region: " +
+                                  name);
+    m_states.push_back({name, &level, motion, motion.Angle(Time()), region.id,
+                        region.field_level, region.velocity});
   }
   if (!stationary)
     throw std::invalid_argument("Missing stationary background region");
+}
+
+MultiRegionDriver::State const&
+MultiRegionDriver::RequireRegion(CaseRegion const& expected, int step,
+                                 double dt) const {
+  auto fail = [&](char const* message) {
+    throw std::runtime_error(
+        "body=" + expected.body + " region=" + std::to_string(expected.id) +
+        " level=" + std::to_string(expected.field_level) + " " + message);
+  };
+  auto it =
+      std::find_if(m_states.begin(), m_states.end(),
+                   [&](auto const& state) { return state.id == expected.id; });
+  if (it == m_states.end() || it->name != expected.body ||
+      it->field_level != expected.field_level)
+    fail("missing synchronized field");
+  auto const& field = *it->level;
+  if ((!m_ready && !m_publishing) || field.Step() != m_step)
+    fail("incomplete region step");
+  expected.ValidateClock(step, dt, field.Step(), field.TimeStep(), field.Time(),
+                         it->angle);
+  if (it->velocity != VelocityFrame::InertialAbsolute &&
+      it->velocity != VelocityFrame::CorrectedRelative)
+    fail("unknown or uncorrected velocity frame");
+  if (it->motion.center != expected.motion.center ||
+      it->motion.axis != expected.motion.axis ||
+      it->motion.AngularSpeed() != expected.motion.AngularSpeed() ||
+      it->motion.initial_angle_deg != expected.motion.initial_angle_deg)
+    fail("case motion or end phase mismatch");
+  return *it;
 }
 
 void MultiRegionDriver::Advance(Observer const& read_old,
@@ -121,8 +146,16 @@ void MultiRegionDriver::Advance(Observer const& read_old,
   ++m_step;
   for (auto& state : m_states)
     state.angle = state.motion.Angle(Time());
-  if (publish)
-    publish(m_states);
+  if (publish) {
+    m_publishing = true;
+    try {
+      publish(m_states);
+    } catch (...) {
+      m_publishing = false;
+      throw;
+    }
+    m_publishing = false;
+  }
   m_ready = true;
 }
 } // namespace lbm3d

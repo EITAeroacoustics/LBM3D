@@ -2,32 +2,22 @@
 #define LBM3D_MULTI_REGION_DRIVER_H_
 
 #include <LBM3D.H>
-#include <array>
+#include <CaseRegion.H>
 #include <functional>
 #include <string>
+#include <stdexcept>
 #include <vector>
 
 namespace lbm3d {
-
-struct RigidRotation {
-  using Point = std::array<double, 3>;
-  Point center{};
-  Point axis{1., 0., 0.};
-  double rotation_rate = 0.; // revolutions per dimensionless time
-  enum class Direction { Clockwise, Counterclockwise };
-  Direction direction = Direction::Counterclockwise;
-  double initial_angle_deg = 0.;
-  double AngularSpeed() const;
-  double Angle(double time) const;
-  Point Transform(Point const& reference, double time) const;
-  Point Velocity(Point const& position) const;
-};
 
 struct RegionStep {
   std::string name;
   LBM3D* level;
   RigidRotation motion{};
   PopulationStepCorrection* correction = nullptr;
+  // Legacy unbound regions can advance but cannot supply physical samples.
+  int id = -1, field_level = 0;
+  VelocityFrame velocity = VelocityFrame::Unknown;
 };
 
 // Caller owns initialized levels and corrections for the entire run. All
@@ -40,12 +30,24 @@ public:
     LBM3D const* level;
     RigidRotation motion;
     double angle; // unwrapped, rad
+    int id = -1, field_level = 0;
+    VelocityFrame velocity = VelocityFrame::Unknown;
   };
   using Observer = std::function<void(std::vector<State> const&)>;
   explicit MultiRegionDriver(std::vector<RegionStep> regions);
   MultiRegionDriver(MultiRegionDriver const&) = delete;
   MultiRegionDriver& operator=(MultiRegionDriver const&) = delete;
   void Advance(Observer const& read_old = {}, Observer const& publish = {});
+  // Borrow only while synchronized. Reject an incomplete advance or stale
+  // field rather than returning a previous sample.
+  State const& RequireRegion(CaseRegion const&, int coarse_step,
+                             double coarse_dt) const;
+  // Collective callers must use this only at a completed publication boundary.
+  std::vector<State> const& SynchronizedStates() const {
+    if (!m_ready && !m_publishing)
+      throw std::logic_error("incomplete region advance");
+    return m_states;
+  }
   int Step() const { return m_step; }
   double Time() const { return m_step * m_dt; }
 
@@ -54,7 +56,7 @@ private:
   std::vector<RegionStep> m_regions;
   int m_step;
   double m_dt;
-  bool m_ready = true;
+  bool m_ready = true, m_publishing = false;
 };
 } // namespace lbm3d
 #endif

@@ -1,0 +1,82 @@
+"""Core multi-region publication. Input packages are read-only."""
+
+import argparse
+from pathlib import Path
+import tempfile
+
+import h5py
+
+from check_joint import launch
+from verify import close, read_frames, same
+
+
+def test(args, folder):
+    def run(tag, mode, ranks=1, reject=None):
+        proc = launch(folder, args.owner, tag, "live-" + mode, ranks)
+        xml = folder / (tag + ".xdmf")
+        if reject:
+            assert proc.returncode and reject in proc.stdout, proc.stdout
+            assert not xml.exists()
+        elif mode == "stop":
+            assert proc.returncode == 47 and not xml.exists(), proc.stdout
+        else:
+            assert not proc.returncode, proc.stdout
+            if mode == "off":
+                assert not list(folder.glob(tag + "*"))
+            else:
+                frames = list(read_frames(xml))
+                assert [f.step for f in frames] == [2, 4, 6]
+                starts = [f.step for f in frames if f.segment_start]
+                assert starts == ([2, 4] if mode in ("child", "even") else [2])
+                return frames
+        print("PASS", tag, reject or mode, flush=True)
+
+    link = folder / "package"
+    link.symlink_to(args.single / "package")
+    assert len(run("single", "full")[0].fields) == 1
+    link.unlink()
+    link.symlink_to(args.dual / "package")
+    run("disabled", "off")
+    run("invalid", "invalid", 2, "invalid joint domain")
+    full = run("continuous", "full")
+    for frame in full:
+        assert frame.integrity == "P5_ROWS_1" and frame.time == frame.step
+        assert set(frame.fields) == {"rotor_2", "rotor_7"}
+        for rid in (2, 7):
+            field = frame.fields[f"rotor_{rid}"]
+            rho = field["density"]
+            assert rho.shape == (2626,)
+            # Region tags exceed the imposed weak spatial variation.
+            close(rho.mean(), 1 + rid * 0.0001, 0.00008)
+            close(field["velocity"][:, 0].mean(), rid * 0.001, 0.0001)
+            close(field["pressure_fluctuation"], (rho - 1) / 3, 0)
+    print("PASS single and dual online fields", flush=True)
+    same(full, run("parent", "save"))
+    for mode in ("first", "even", "child"):
+        same(full, run(mode, mode, 2))
+        print("PASS bitwise", mode, flush=True)
+    run("duplicate", "save", 1, "cannot reserve joint checkpoint")
+    path = folder / "state_3"
+    header = path / "Header"
+    header.write_bytes(header.read_bytes() + b"x")
+    run("badheader", "child", 1, "joint checkpoint marker mismatch")
+    header.write_bytes(header.read_bytes()[:-1])
+    with h5py.File(path / "Domain_7/State.h5", "r+") as data:
+        data["AA"][0] += 1
+    run("corrupt", "child", 2, "checksum")
+    (path / "Complete").unlink()
+    run("missing", "child", 1, "missing joint checkpoint")
+    path.rename(folder / "retired")
+    run("stopped", "stop")
+    same(full, run("recovered", "child", 2))
+    print("PASS abrupt exit + 1->2 bitwise", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    for name in ("owner", "single", "dual"):
+        parser.add_argument(
+            "--" + name, type=lambda x: Path(x).resolve(), required=True
+        )
+    with tempfile.TemporaryDirectory() as tmp:
+        test(parser.parse_args(), Path(tmp))

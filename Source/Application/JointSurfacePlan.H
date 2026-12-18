@@ -1,0 +1,80 @@
+#ifndef LBM3D_JOINT_SURFACE_PLAN_H_
+#define LBM3D_JOINT_SURFACE_PLAN_H_
+#include <CaseRegion.H>
+#include <SurfaceData.H>
+#include <SurfelData.H>
+#include <AMReX_Geometry.H>
+#include <AMReX_MultiFab.H>
+#include <map>
+#include <MultiRegionDriver.H>
+
+namespace lbm3d::surface {
+// One body and one independently partitioned source grid per region.
+// Valid cells exclude padding outside the region, independently of EB cuts.
+struct RegionGrid {
+  CaseRegion region;
+  amrex::Geometry geometry;
+  amrex::BoxArray boxes;
+  amrex::DistributionMapping mapping;
+  int subdivisions;
+  std::function<bool(amrex::IntVect const&)> valid;
+  std::vector<SurfelBoxData> fluid, facets;
+};
+// Borrowed only for the duration of Sample. The owner has already applied
+// its force correction. No distribution, halo or integration state is shared.
+struct RegionMoments {
+  int id, level, step;
+  double dt, time, angle;
+  VelocityFrame velocity;
+  std::uint64_t state;
+  amrex::MultiFab const* data;
+};
+// Issued by the owner after validating all records, including the background.
+struct JointState {
+  std::uint64_t package;
+  int step;
+  std::map<int, std::uint64_t> domains;
+  // Identity of the complete joint metadata (clock, model and state set).
+  std::uint64_t manifest = 0;
+};
+// Read the completion marker before configuring any level. The package
+// identity must cover the numerical model and every region's grid and motion.
+class JointRestart {
+  std::string directory;
+  JointState state;
+  std::string extension;
+
+public:
+  JointRestart(std::string path, std::uint64_t package,
+               std::vector<int> const& ids);
+  JointState const& State() const { return state; }
+  std::string const& Extension() const { return extension; }
+  void Configure(int id, CaseDefinition& definition) const;
+};
+class JointSurfacePlan {
+  struct Wall;
+  std::vector<std::unique_ptr<Wall>> walls;
+  std::unique_ptr<Receiver> sink;
+  double dt;
+  SamplingWindow window;
+  JointState current;
+  std::string saved;
+
+public:
+  // Initial step zero needs no history. On restart, pass precisely the
+  // committed joint state and its checkpoint extension, independent of ranks.
+  JointSurfacePlan(std::string path, SamplingWindow schedule, double coarse_dt,
+                   std::vector<RegionGrid> grids, JointState initial,
+                   std::string const& record = {});
+  ~JointSurfacePlan();
+  JointSurfacePlan(JointSurfacePlan const&) = delete;
+  JointSurfacePlan& operator=(JointSurfacePlan const&) = delete;
+  void Sample(JointState const&, std::vector<RegionMoments> const&);
+  std::string Checkpoint();
+  // Call once per completed step inside MultiRegionDriver::Advance publish.
+  // An empty path means no checkpoint. Fields are read only on due steps.
+  void Publish(MultiRegionDriver const&, std::string const& path = {});
+  void Finish();
+};
+} // namespace lbm3d::surface
+#endif

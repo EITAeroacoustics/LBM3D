@@ -15,7 +15,9 @@ namespace lbm3d::case_io::detail {
 // Only the I/O rank visits these small metadata files. The archive readers
 // still verify the distributed indexes and each owned block on actual read.
 inline std::string PackageManifest(std::string const& directory, int levels,
-                                   bool eb, bool sponge) {
+                                   bool eb, bool sponge,
+                                   std::uint64_t* facets = nullptr,
+                                   std::uint64_t* support = nullptr) {
   std::ostringstream out;
   out << case_version_v23 << " levels=" << levels << " eb2=" << eb
       << " sponge=" << sponge;
@@ -34,6 +36,13 @@ inline std::string PackageManifest(std::string const& directory, int levels,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(file.eof() && !file.bad(),
                                      "Cannot read package metadata " + path +
                                          ". Regenerate the case package.");
+    if (facets || support) {
+      auto base = "Level" + std::to_string(levels - 1) + "/";
+      if (facets && name == base + "SurfelFacets/Identity")
+        *facets = hash;
+      if (support && name == base + "Surfels/Identity")
+        *support = hash;
+    }
     out << name << " " << hash << '\n';
   };
   bind("Header");

@@ -15,6 +15,7 @@ class LBM3D;
 class OutputMask;
 // Each local box has one packed CSR table. Offsets index the identically
 // grown, cell-centred moment shell including its MPI ghost region.
+inline constexpr int surface_ghost_cells = 3;
 struct DeviceCentroids;
 struct CentroidTable {
   std::shared_ptr<DeviceCentroids const> resident;
@@ -37,12 +38,14 @@ struct SurfaceSamplingPlan {
 
 // The caller owns the plan for a fixed layout and partition. Each batch
 // follows exactly the box and facet order supplied at construction.
+enum class SupportSearch { Standard, VisibleThreeCellRetry };
 SurfaceSamplingPlan
 MakeSurfaceSamplingPlan(amrex::Geometry const&, amrex::BoxArray const&,
                         amrex::DistributionMapping const&, OutputMask const&,
                         int level, std::vector<SurfelBoxData> facets,
                         std::string label,
-                        std::vector<SurfelBoxData> const* all_bodies = nullptr);
+                        std::vector<SurfelBoxData> const* all_bodies = nullptr,
+                        SupportSearch search = SupportSearch::Standard);
 std::vector<std::vector<double>>
 SampleSurfaceDensity(LBM3D const& finest, OutputMask const& mask,
                      int finest_level, SurfaceSamplingPlan const& plan);
@@ -60,7 +63,15 @@ struct MomentCost {
 struct MomentFrame {
   amrex::MultiFab field;
   SurfaceSamplingPlan const* layout = nullptr;
+  LBM3D const* owner = nullptr;
+  OutputMask const* mask = nullptr;
+  int level = -1, step = -1;
 };
+// Owner supplies synchronized, source-corrected [rho,u,v,w] on the plan grid.
+std::vector<std::vector<double>>
+SampleRegionMoments(amrex::MultiFab const& moments, int step,
+                    OutputMask const& mask, int level,
+                    SurfaceSamplingPlan const& plan, MomentCost& cost);
 // Interleaved density and absolute velocity, in local facet order.
 std::vector<std::vector<double>>
 SampleSurfaceMoments(LBM3D const&, OutputMask const&, int,

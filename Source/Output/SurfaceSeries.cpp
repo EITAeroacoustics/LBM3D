@@ -1,3 +1,4 @@
+#include <set>
 #include <limits>
 #include "SurfaceSeries.H"
 #include "ParallelSeries.H"
@@ -57,7 +58,43 @@ template <class T> T Get(hid_t g, std::string const& name) {
 }
 
 // Keep variable-length UTF-8 attributes outside parallel HDF5 transfers.
+std::string MotionKey(Motion const& m) {
+  std::string key = "rotation " + m.region;
+  for (double v : {m.origin[0], m.origin[1], m.origin[2], m.axis[0], m.axis[1],
+                   m.axis[2], m.omega, m.initial, m.reference}) {
+    Check(std::isfinite(v), "nonfinite rotation");
+    U bits;
+    std::memcpy(&bits, &v, sizeof(bits));
+    for (int i = 0; i < 8; ++i)
+      key.push_back(char((bits >> (8 * i)) & 255));
+  }
+  return key;
+}
+void Triple(hid_t g, char const* key, Point const& value, bool read) {
+  hsize_t n = 3;
+  if (read) {
+    auto a = H5Aopen(g, key, H5P_DEFAULT);
+    Check(a >= 0, key);
+    auto t = H5Aget_type(a), space = H5Aget_space(a);
+    Point x;
+    Check(t >= 0 && H5Tequal(t, H5T_IEEE_F64LE) > 0 && space >= 0 &&
+              H5Sget_simple_extent_ndims(space) == 1 &&
+              H5Sget_simple_extent_npoints(space) == 3 &&
+              H5Aread(a, H5T_NATIVE_DOUBLE, x.data()) >= 0 && x == value,
+          key);
+    Check(H5Tclose(t) >= 0 && H5Sclose(space) >= 0 && H5Aclose(a) >= 0, key);
+  } else {
+    auto space = H5Screate_simple(1, &n, nullptr);
+    auto a =
+        H5Acreate2(g, key, H5T_IEEE_F64LE, space, H5P_DEFAULT, H5P_DEFAULT);
+    Check(a >= 0 && H5Awrite(a, H5T_NATIVE_DOUBLE, value.data()) >= 0 &&
+              H5Aclose(a) >= 0 && H5Sclose(space) >= 0,
+          key);
+  }
+}
 char const* Profile(SurfaceList const& list) {
+  if (list.front().motion.region != "fixed")
+    return "P5_ROWS_1";
   return std::any_of(list.begin(), list.end(),
                      [](auto const& s) { return bool(s.polygons); })
              ? "P4_ROWS_2"
@@ -87,8 +124,7 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
         Attribute(g, key, value);
     };
     if (read) {
-      for (auto key :
-           {"/Metadata", "/Regions/fixed/Motion", "/Time", "/Surfaces"})
+      for (auto key : {"/Metadata", "/Regions", "/Time", "/Surfaces"})
         CheckLinks(f, key);
       H5G_info_t info{};
       Check(H5Gget_info_by_name(f, "/Surfaces", &info, H5P_DEFAULT) >= 0 &&
@@ -149,13 +185,39 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
     } else {
       for (auto key : {"committed_count", "end_step", "complete"})
         Attribute(m, key, I(0));
-      for (auto key : {"/Regions", "/Regions/fixed", "/Time", "/Surfaces"})
+      for (auto key : {"/Regions", "/Time", "/Surfaces"})
         Group(f, key);
     }
     EndGroup(m);
-    auto motion = OpenGroup(f, "/Regions/fixed/Motion", !read);
-    text(motion, "motion_type", "fixed");
-    EndGroup(motion);
+    std::set<std::string> regions;
+    for (auto const& b : boxes) {
+      auto const& rot = b.motion;
+      if (!regions.insert(rot.region).second)
+        continue;
+      auto base = "/Regions/" + rot.region;
+      if (read)
+        CheckLinks(f, rot.Path());
+      else
+        Group(f, base);
+      auto motion = OpenGroup(f, rot.Path(), !read);
+      if (rot.region == "fixed")
+        text(motion, "motion_type", "fixed");
+      else {
+        text(motion, "motion_type", "uniform_rotation");
+        Triple(motion, "rotation_origin", rot.origin, read);
+        Triple(motion, "rotation_axis", rot.axis, read);
+        number(motion, "angular_velocity", rot.omega);
+        number(motion, "initial_angle", rot.initial);
+        number(motion, "reference_time", rot.reference);
+      }
+      EndGroup(motion);
+    }
+    if (read) {
+      H5G_info_t info{};
+      Check(H5Gget_info_by_name(f, "/Regions", &info, H5P_DEFAULT) >= 0 &&
+                info.nlinks == regions.size(),
+            path + " region set");
+    }
     for (auto const& box : boxes) {
       if (read)
         CheckLinks(f, Base(box) + "/Motion");
@@ -165,18 +227,18 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
         Check(sealed, path + " missing solid integrity");
       text(g, "surface_type", box.polygons ? "solid" : "permeable");
       text(g, "body_id", box.polygons ? box.polygons->body : "");
-      text(g, "region_id", "fixed");
+      text(g, "region_id", box.motion.region);
       text(g, "normal_convention", "outward");
       number(g, "ordering_version", I(box.polygons ? 2 : 1));
       if (!read) {
-        Check(H5Lcreate_hard(f, "/Regions/fixed/Motion", g, "Motion",
+        Check(H5Lcreate_hard(f, box.motion.Path().c_str(), g, "Motion",
                              H5P_DEFAULT, H5P_DEFAULT) >= 0,
               box.name);
         Group(g, "Geometry");
         Group(g, "Fields");
       } else {
         H5O_info_t a{}, b{};
-        Check(H5Oget_info_by_name(f, "/Regions/fixed/Motion", &a,
+        Check(H5Oget_info_by_name(f, box.motion.Path().c_str(), &a,
                                   H5O_INFO_BASIC, H5P_DEFAULT) >= 0 &&
                   H5Oget_info_by_name(g, "Motion", &b, H5O_INFO_BASIC,
                                       H5P_DEFAULT) >= 0 &&
@@ -277,6 +339,8 @@ U GeometryRows(File const& f, QuadSurface const& b, bool read, U context,
     write("subcell_id", b.panels, 1, 1,
           [&](int i, int) { return p.subcells[i - first]; });
     context ^= Digest("solid " + p.body);
+    if (b.motion.region != "fixed")
+      context ^= Digest(MotionKey(b.motion));
   } else {
     write("coordinates", b.nodes, 3, 1,
           [&](int i, int c) { return b.node(i)[c]; });
@@ -333,8 +397,8 @@ void Publish(std::string const& path, SurfaceList const& boxes, I count,
         info("Surface", base);
         info("SurfaceType", b.polygons ? "solid" : "permeable");
         info("BodyId", b.polygons ? b.polygons->body : "");
-        info("RegionId", "fixed");
-        info("Motion", name + "/Regions/fixed/Motion");
+        info("RegionId", b.motion.region);
+        info("Motion", name + b.motion.Path());
         auto item = [&](std::string key, I n, bool vector, bool integer,
                         bool field = false) {
           out << "<DataItem Dimensions=\"" << n << (vector ? " 3" : "")
@@ -505,6 +569,7 @@ class Series final : public Receiver {
   SamplingWindow window;
   int initial;
   int last_flush = -1;
+  double data_flush = 0., marker_flush = 0., close_time = 0.;
   double write_seconds = 0, flush_seconds = 0, payload_seconds = 0;
   double dt;
   SurfaceList boxes;
@@ -554,18 +619,24 @@ class Series final : public Receiver {
   void CommitCount(I frames) {
     double started = MPI_Wtime();
     out.Flush();
+    double split = MPI_Wtime();
+    data_flush += split - started;
     auto m = OpenGroup(out.Id(), "/Metadata");
     Attribute(m, "end_step", window.Step(frames - 1), true);
     Attribute(m, "committed_count", frames, true);
     EndGroup(m);
     out.Flush();
-    flush_seconds += MPI_Wtime() - started;
+    double end = MPI_Wtime();
+    marker_flush += end - split;
+    flush_seconds += end - started;
   }
   void CloseCommitted() {
     double started = MPI_Wtime();
     // CommitCount already flushed data and the committed prefix.
     out.CloseFlushed();
-    flush_seconds += MPI_Wtime() - started;
+    auto elapsed = MPI_Wtime() - started;
+    close_time += elapsed;
+    flush_seconds += elapsed;
   }
   // Bind each geometry seal exactly once to the authorized history, including
   // envelopes in a mixed series. Pure P3 keeps its original checkpoint format.
@@ -683,13 +754,19 @@ class Series final : public Receiver {
     double started = MPI_Wtime();
     Check(pending.empty() || pending.back().size() == boxes.size(),
           "incomplete sampling frame");
-    bool staged = !created && prefix;
+    // Publish a new rotor archive only after the first committed batch.
+    bool staged =
+        !created && (prefix || boxes.front().motion.region != "fixed");
     Phase phase([this] { stage.Discard(); });
     if (!created) {
-      if (!staged) {
-        Schema(path + ".h5", boxes, window, 0, false, signature, dt);
-        VerifyName(true);
-        out.Append(path + ".h5");
+      if (!prefix) {
+        auto target = staged ? stage.Begin(path) : path + ".h5";
+        Schema(target, boxes, window, 0, false, signature, dt);
+        if (staged)
+          stage.Claim();
+        else
+          VerifyName(true);
+        out.Append(target);
         local = Geometry(out, false, true);
       }
       count = prefix;
@@ -745,6 +822,15 @@ public:
       if (b.polygons)
         config << " solid-visible-cell-v2 " << b.polygons->body << " "
                << b.nodes;
+      Check((b.motion.region == "fixed") ==
+                (boxes.front().motion.region == "fixed"),
+            "inconsistent motion profile");
+      if (b.motion.region != "fixed") {
+        Check(b.polygons && b.motion.region == b.polygons->body,
+              "invalid rotor identity");
+        Check(!b.region_binding.empty(), "missing rotor field binding");
+        config << MotionKey(b.motion) << " " << b.region_binding;
+      }
       bytes += 40 * b.panels;
     }
     signature = Digest(config.str());
@@ -780,6 +866,7 @@ public:
                    << " frame_bytes=" << bytes << " authorized=" << prefix
                    << "\n";
   }
+  void DiscardPending() noexcept override { stage.Discard(); }
   void Prepare(bool check_only) override {
     Check(!prepared, "duplicate surface_sampling history preparation");
     if (prefix)
@@ -837,7 +924,9 @@ public:
       EndGroup(m);
       double close = MPI_Wtime();
       out.End();
-      flush_seconds += MPI_Wtime() - close;
+      auto elapsed = MPI_Wtime() - close;
+      close_time += elapsed;
+      flush_seconds += elapsed;
     }
     if (created)
       VerifyName();
@@ -846,15 +935,21 @@ public:
       if (created)
         Publish(path, boxes, count, window, dt, signature);
       double xml = MPI_Wtime() - start;
-      pd::ReduceRealMax(xml);
-      pd::ReduceRealMax(flush_seconds);
-      pd::ReduceRealMax(write_seconds);
-      pd::ReduceRealMax(payload_seconds);
+      // Reduce diagnostics together after publication. Never combine the
+      // durability barriers for payload, committed prefix and final seal.
+      double timings[] = {data_flush,    marker_flush,  close_time,     xml,
+                          flush_seconds, write_seconds, payload_seconds};
+      BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, timings, 7, MPI_DOUBLE,
+                                   MPI_MAX, pd::Communicator()));
+      if (boxes.front().motion.region != "fixed")
+        amrex::Print() << "FWH_IO data_flush=" << timings[0]
+                       << " marker_flush=" << timings[1]
+                       << " close=" << timings[2] << "\n";
       amrex::Print() << "FWH_FINISH frames=" << count
-                     << " xml_seconds_max=" << xml
-                     << " flush_seconds_max=" << flush_seconds
-                     << " payload_seconds_max=" << payload_seconds
-                     << " write_seconds_max=" << write_seconds << "\n";
+                     << " xml_seconds_max=" << timings[3]
+                     << " flush_seconds_max=" << timings[4]
+                     << " payload_seconds_max=" << timings[6]
+                     << " write_seconds_max=" << timings[5] << "\n";
       published = true;
     } else if (created || !prefix) {
       Check(count == window.Through(step), "surface_sampling checkpoint count");

@@ -33,6 +33,7 @@ public:
   bool Restarting() const { return !m_restart.empty(); }
   std::string Summary() const;
   void Configure(CaseDefinition& definition, int level) const;
+  bool WritesState() const { return !m_prefix.empty(); }
   bool Periodic() const { return m_interval > 0; }
 
 private:

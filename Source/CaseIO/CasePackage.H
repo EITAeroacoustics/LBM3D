@@ -1,6 +1,7 @@
 #ifndef LBM3D_CASE_PACKAGE_H_
 #define LBM3D_CASE_PACKAGE_H_
 
+#include "CaseRegion.H"
 #include <BodyForce.H>
 #include <BodyRegion.H>
 #include <BoundaryConditions.H>
@@ -41,6 +42,14 @@ struct LoadedCasePackage {
   amrex::IntVect blocking_factor;
   amrex::IntVect max_grid_size;
   std::vector<RefinedLevelPackage> refined_levels;
+  // V23 contains fixed bodies only. Never infer motion from a body name.
+  std::vector<CaseRegion> regions;
+  // Verified archive identities, independent of directory and MPI partition.
+  std::string facet_identity, support_identity;
+  // Only the owner of a body-frame hierarchy may explicitly bind it.
+  // Ordinary fixed cases never acquire a motion from a surface name.
+  void BindHierarchyRegion(CaseRegion const& region);
+  int hierarchy_region = 0;
 };
 
 LoadedCasePackage ReadCasePackage(std::string const& directory);

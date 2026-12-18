@@ -6,6 +6,7 @@
 namespace lbm3d {
 
 class LBM3D;
+class MultiRegionDriver;
 
 // Read-only application extension. The driver owns the levels. Acquire
 // physical readers anew on each call and complete all device reads before
@@ -16,6 +17,11 @@ public:
   using Levels = std::vector<LBM3D const*>;
   virtual ~StepObserver() = default;
 
+  // Same observation lifecycle for fixed levels and optional region fields.
+  // The owner keeps the driver alive through Finish, including after restart.
+  void BindRegions(MultiRegionDriver const& driver) { regions_ = &driver; }
+  MultiRegionDriver const* Regions() const { return regions_; }
+
   // Called once on initialized or restored levels, including a zero-step run.
   virtual void Initialize(Levels const&) {}
   // Exactly once after a complete coarse step, with all levels synchronized.
@@ -25,6 +31,9 @@ public:
   virtual void BeforeCheckpoint(Levels const&) {}
   // Called after the final checkpoint and state checks, before driver teardown.
   virtual void Finish(Levels const&) {}
+
+private:
+  MultiRegionDriver const* regions_ = nullptr;
 };
 
 } // namespace lbm3d

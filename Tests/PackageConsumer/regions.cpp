@@ -1,6 +1,7 @@
 #include <AMReX.H>
 
 #include <MultiRegionDriver.H>
+#include <StepObserver.H>
 #include <AMReX_ParmParse.H>
 #include <memory>
 #include <stdexcept>
@@ -29,6 +30,7 @@ int main(int argc, char* argv[]) {
     using namespace lbm3d;
     std::vector<std::unique_ptr<LBM3D>> levels;
     std::vector<RegionStep> regions;
+    std::vector<CaseRegion> expected;
     amrex::Vector<std::string> names;
     amrex::ParmParse().getarr("regions", names);
     for (auto const& name : names) {
@@ -49,6 +51,19 @@ int main(int argc, char* argv[]) {
         motion.axis = {0, 0, 2};
       }
       regions.push_back({name, levels.back().get(), motion});
+      if (name != "stationary") {
+        auto& entry = regions.back();
+        entry.id = name == "rear" ? 7 : name == "front" ? 2 : 9;
+        entry.velocity = VelocityFrame::InertialAbsolute;
+        entry.motion.axis = {0, 0, 1};
+        CaseRegion c;
+        c.body = name;
+        c.id = entry.id;
+        c.motion_level = c.field_level = 0;
+        c.motion_dt = 1;
+        c.motion = entry.motion;
+        expected.push_back(c);
+      }
     }
     auto invalid = regions;
     invalid.back().name = invalid.front().name;
@@ -56,6 +71,15 @@ int main(int argc, char* argv[]) {
       MultiRegionDriver duplicate(invalid);
       amrex::Abort("Duplicate name accepted");
     } catch (std::invalid_argument const&) {
+    }
+    auto unlabelled = regions;
+    for (auto& region : unlabelled)
+      region.velocity = VelocityFrame::Unknown;
+    MultiRegionDriver unknown(unlabelled);
+    try {
+      unknown.RequireRegion(expected.front(), 0, 1.);
+      amrex::Abort("Undeclared velocity accepted");
+    } catch (std::runtime_error const&) {
     }
     int callbacks = 0;
     auto check = [&](auto const& states) {
@@ -80,8 +104,55 @@ int main(int argc, char* argv[]) {
     };
     for (int batch = 0; batch < 2; ++batch) {
       MultiRegionDriver driver(regions);
+      struct Observe final : StepObserver {
+        std::vector<CaseRegion> const* cases;
+        int last = -1, flushed = -1;
+        void Initialize(Levels const& l) override {
+          last = l.front()->Step();
+          for (auto const& c : *cases)
+            AMREX_ALWAYS_ASSERT(Regions()->RequireRegion(c, last, 1.).name ==
+                                c.body);
+        }
+        void AfterStep(Levels const& l) override {
+          ++last;
+          AMREX_ALWAYS_ASSERT(last == l.front()->Step());
+          for (auto const& c : *cases)
+            AMREX_ALWAYS_ASSERT(Regions()->RequireRegion(c, last, 1.).name ==
+                                c.body);
+        }
+        void BeforeCheckpoint(Levels const& l) override {
+          AMREX_ALWAYS_ASSERT(last == l.front()->Step());
+          flushed = last;
+        }
+      } observer;
+      observer.cases = &expected;
+      observer.BindRegions(driver);
+      StepObserver::Levels base{levels.front().get()};
+      observer.Initialize(base);
+      auto reject = [&](CaseRegion bad) {
+        try {
+          driver.RequireRegion(bad, driver.Step(), 1.);
+        } catch (std::exception const&) {
+          return;
+        }
+        amrex::Abort("invalid region binding accepted");
+      };
+      auto bad = expected.front();
+      bad.body = "other";
+      reject(bad);
+      bad = expected.front();
+      bad.id = 999;
+      reject(bad);
+      bad = expected.front();
+      bad.motion.initial_angle_deg += 1.;
+      reject(bad);
       for (int i = 0; i < 5; ++i)
-        driver.Advance(check, check);
+        driver.Advance(check, [&](auto const& states) {
+          check(states);
+          observer.AfterStep(base);
+        });
+      observer.BeforeCheckpoint(base);
+      AMREX_ALWAYS_ASSERT(observer.flushed == 5 * (batch + 1));
     }
     AMREX_ALWAYS_ASSERT(callbacks == 20);
   }

@@ -1,0 +1,184 @@
+"""Read genuine single/dual rotor checkpoints. All mutations stay in scratch."""
+
+import argparse
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import h5py
+import numpy as np
+
+from verify import close, geometry, moving_surfaces, read_frames, same
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def launch(folder, binary, tag, mode, ranks=1):
+    devices = os.environ["CUDA_VISIBLE_DEVICES"].split(",")[:ranks]
+    assert len(set(devices)) == ranks and all(devices)
+    gpu = ",".join(devices)
+    cmd = [binary, tag, mode]
+    if ranks > 1:
+        cmd = [
+            "mpirun",
+            "--bind-to",
+            "none",
+            "-np",
+            str(ranks),
+            sys.executable,
+            ROOT / "Benchmarks/TGV3D/rank_gpu.py",
+            *cmd,
+        ]
+    return subprocess.run(
+        cmd,
+        cwd=folder,
+        env=dict(os.environ, CUDA_VISIBLE_DEVICES=gpu, LBM_GPU_MAP=gpu),
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=60,
+    )
+
+
+def sample(folder, binary, tag, mode, ranks=1, reject=None):
+    proc = launch(folder, binary, tag, mode, ranks)
+    if reject:
+        assert proc.returncode and reject in proc.stdout, proc.stdout
+        assert not list(folder.glob(tag + "*")), list(folder.glob(tag + "*"))
+        print("PASS reject", mode, reject, flush=True)
+        return None
+    assert not proc.returncode, proc.stdout
+    for line in proc.stdout.splitlines():
+        if line.startswith(("FWH_SOLID", "FWH_FINISH", "FWH_SERIES")):
+            print(line, flush=True)
+    result = list(read_frames(folder / (tag + ".xdmf")))
+    assert [f.step for f in result] == [2, 4]
+    assert [f.step for f in result if f.segment_start] == (
+        [2, 4] if mode == "resume" else [2]
+    )
+    return result
+
+
+def verify(frames, raw, ids):
+    peak = 0.0
+    for f, reference in zip(frames, raw, strict=True):
+        assert f.time == f.step and f.integrity == "P5_ROWS_1"
+        assert set(f.fields) == {"rotor_" + str(i) for i in ids}
+        for name, live in moving_surfaces(f):
+            rid = int(name.split("_")[1])
+            speed, initial, y = {2: (0.001, 0.0625, 24.0), 7: (-0.0015, 0.125, 72.0)}[
+                rid
+            ]
+            angle = math.tau * initial + speed * f.step
+            g = f.surfaces[name]["geometry"]
+            assert len(g["area"]) == 2626
+            if not f.row:
+                geometry(g)
+            center = np.array([32.0, y, 24.0])
+            d = g["centroid"] - center
+            assert np.max(np.linalg.norm(d[:, 1:], axis=1)) < 18.25
+            v = reference.fields[name]["velocity"].copy()
+            # Independent check: apply the affine correction AFTER fitting.
+            t = math.tan((speed + math.asin(speed)) / 2)
+            b = t * speed - (1 - math.cos(math.asin(speed)))
+            v[:, 1:] = np.linalg.solve([[1, -t], [t, 1]], (v[:, 1:] + b * d[:, 1:]).T).T
+            rot = np.array(
+                [
+                    [1.0, 0.0, 0.0],
+                    [0.0, math.cos(angle), -math.sin(angle)],
+                    [0.0, math.sin(angle), math.cos(angle)],
+                ]
+            )
+            wall = np.cross([speed, 0.0, 0.0], d @ rot.T)
+            close(live.centroid, center + d @ rot.T)
+            close(live.normal, g["normal"] @ rot.T)
+            close(live.wall_velocity, wall)
+            peak = max(peak, close(live.velocity, v @ rot.T + wall))
+            field = f.fields[name]
+            close(field["density"], reference.fields[name]["density"], 0)
+            close(field["pressure_fluctuation"], (field["density"] - 1.0) / 3.0, 0)
+            assert np.ptp(field["density"]) > 0.001
+        if len(ids) == 2:
+            assert (
+                np.max(
+                    np.abs(
+                        f.fields["rotor_2"]["density"] - f.fields["rotor_7"]["density"]
+                    )
+                )
+                > 1e-4
+            )
+    print("PASS physical", ids, "peak absolute velocity error", peak, flush=True)
+
+
+def check(source, binary, dual, first=1):
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for name in ("package", "run_2", "run_4", "child"):
+            if name != "child" or dual:
+                (folder / name).symlink_to((source / name).resolve(strict=True))
+        parent = sample(folder, binary, "parent", "parent", first)
+        if first == 1:
+            raw = sample(folder, binary, "reference", "raw")
+            verify(parent, raw, [2, 7] if dual else [7])
+        if not dual:
+            return parent
+        if first == 1:
+            same(parent, sample(folder, binary, "parallel", "full", 2))
+            print("PASS partition 1/2 bitwise")
+
+        def disturb(row):
+            with h5py.File(folder / "parent.h5", "r+") as h:
+                v = h[f"Surfaces/rotor_7/Fields/{row:08d}/velocity"]
+                v[0, 0] += 0.125
+
+        disturb(1)
+        child = sample(folder, binary, "resumed", "resume", first * 2)
+        same(parent, child)
+        print(
+            f"PASS {first}->{first * 2} joint restart, reversed declaration and damaged old tail",
+            flush=True,
+        )
+        if first > 1:
+            return child
+        for mode, msg in [
+            ("manifest", "authorization mismatch"),
+            ("rotor", "authorization mismatch"),
+            ("support", "support leaves active region"),
+            ("background", "authorization mismatch"),
+            ("stale", "authorization mismatch"),
+            ("broken", "authorization mismatch"),
+            ("alias", "aliased"),
+            ("swap", "layout mismatch"),
+            ("wrong", "field identity"),
+            ("clock", "inconsistent clock"),
+            ("phase", "inconsistent clock"),
+            ("missing", "incomplete state"),
+            ("frame", "frame or layout mismatch"),
+        ]:
+            sample(folder, binary, "bad", mode, 2 if mode == "phase" else 1, msg)
+        disturb(0)
+        sample(folder, binary, "bad", "resume", 2, "checksum mismatch")
+        return parent
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    for key in ("owner", "single", "dual"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--four", type=Path)
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("enable assertions")
+    one = check(args.single, args.owner.resolve(), False)
+    both = check(args.dual, args.owner.resolve(), True)
+    for a, b in zip(one, both, strict=True):
+        for key, value in a.fields["rotor_7"].items():
+            np.testing.assert_array_equal(value, b.fields["rotor_7"][key])
+    print("PASS unchanged rotor 7 in single and dual short runs")
+
+    if args.four:
+        same(both, check(args.four, args.owner.resolve(), True, first=2))
+        print("PASS 1/2/4 split and restart bitwise")

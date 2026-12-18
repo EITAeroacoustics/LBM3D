@@ -11,6 +11,8 @@
 #include <IntegrationSurfaceObserver.H>
 #include <CasePackage.H>
 #include <GridLayout.H>
+#include <MultiRegionDriver.H>
+#include <sstream>
 #include <AMReX_ParmParse.H>
 namespace lbm3d {
 namespace {
@@ -20,11 +22,80 @@ public:
   surface::SamplingWindow window;
   std::vector<std::unique_ptr<surface::IntegrationSurfaceSampler>> samplers;
   std::vector<std::unique_ptr<surface::SolidSurface>> walls;
+  struct Rotor {
+    CaseRegion region;
+    surface::Motion motion;
+    LBM3D const* field = nullptr;
+    double phase = 0.;
+  };
+  std::vector<Rotor> rotors;
+  int hierarchy_region = 0;
+  amrex::BoxArray boxes;
+  amrex::DistributionMapping mapping;
+  amrex::Geometry geometry;
   OutputMask const* mask = nullptr;
+
+  void Synchronize(Levels const& levels, bool initial) {
+    if (rotors.empty())
+      return;
+    auto const& root = *levels.front();
+    std::string error;
+    try {
+      for (auto& rotor : rotors) {
+        auto const& r = rotor.region;
+        LBM3D const* field = nullptr;
+        if (hierarchy_region) {
+          if (Regions() || r.id != hierarchy_region ||
+              r.field_level >= int(levels.size()))
+            throw std::runtime_error(r.body + " ambiguous hierarchy region");
+          field = levels.at(r.field_level);
+          if (!field)
+            throw std::runtime_error(r.body + " missing hierarchy field");
+          rotor.phase = r.motion.Angle(root.Time());
+          r.ValidateClock(root.Step(), root.TimeStep(), field->Step(),
+                          field->TimeStep(), field->Time(), rotor.phase);
+        } else {
+          if (!Regions())
+            throw std::runtime_error(r.body + " missing region driver");
+          auto const& state =
+              Regions()->RequireRegion(r, root.Step(), root.TimeStep());
+          if (state.velocity != r.velocity)
+            throw std::runtime_error(r.body + " velocity frame mismatch");
+          field = state.level;
+          rotor.phase = state.angle;
+        }
+        if (initial) {
+          auto const& layout = field->DistributionState();
+          auto const& geom = field->DomainGeometry();
+          if (layout.boxArray() != boxes ||
+              layout.DistributionMap() != mapping ||
+              geom.Domain() != geometry.Domain() ||
+              !std::equal(geom.ProbLo(), geom.ProbLo() + 3,
+                          geometry.ProbLo()) ||
+              !std::equal(geom.ProbHi(), geom.ProbHi() + 3, geometry.ProbHi()))
+            throw std::runtime_error(r.body +
+                                     " sampling grid or partition mismatch");
+          rotor.field = field;
+        } else if (rotor.field != field)
+          throw std::runtime_error(r.body +
+                                   " region field changed without rebinding");
+      }
+    } catch (std::exception const& e) {
+      error = e.what();
+    }
+    // No rank may enter halo exchange or I/O after a peer rejects its field.
+    int failed = !error.empty();
+    amrex::ParallelDescriptor::ReduceIntMax(failed);
+    if (failed)
+      throw std::runtime_error(
+          "surface_sampling region synchronization: " +
+          (error.empty() ? std::string("failure on a peer") : error));
+  }
   std::unique_ptr<surface::Receiver> sink;
   void Initialize(Levels const& levels) override {
-    sink->Prepare(false);
     last = levels.front()->Step();
+    Synchronize(levels, true);
+    sink->Prepare(false);
     views.reserve(samplers.size() + walls.size());
     for (auto& sampler : samplers)
       sampler->Initialize(levels);
@@ -36,6 +107,7 @@ public:
     last = step;
     if (!window.Due(step))
       return;
+    Synchronize(levels, false);
     double start = MPI_Wtime();
     views.clear();
     for (auto& sampler : samplers)
@@ -52,9 +124,14 @@ public:
         upload = MPI_Wtime() - sampled;
       }
       MomentFrame frame;
-      for (auto& wall : walls)
-        views.push_back(wall->Sample(*levels.back(), *mask, frame, cost,
-                                     packing, exchange));
+      for (size_t i = 0; i < walls.size(); ++i) {
+        auto r = rotors.empty() ? nullptr : &rotors.at(i);
+        auto relative =
+            r && r->region.velocity == VelocityFrame::CorrectedRelative;
+        views.push_back(walls[i]->Sample(
+            r ? *r->field : *levels.back(), *mask, frame, cost, packing,
+            exchange, relative ? &r->motion : nullptr, r ? r->phase : 0.));
+      }
     }
     std::sort(views.begin(), views.end(),
               [](auto a, auto b) { return a.name < b.name; });
@@ -65,13 +142,20 @@ public:
     submit += MPI_Wtime() - ready;
     ++frames;
   }
-  void BeforeCheckpoint(Levels const&) override {
+  void BeforeCheckpoint(Levels const& levels) override {
+    if (last != levels.front()->Step())
+      throw std::runtime_error(
+          "surface_sampling checkpoint precedes observation");
     double start = MPI_Wtime();
+    Synchronize(levels, false);
     sink->Flush(last, false);
     checkpoint += MPI_Wtime() - start;
   }
-  void Finish(Levels const&) override {
+  void Finish(Levels const& levels) override {
+    if (last != levels.front()->Step())
+      throw std::runtime_error("surface_sampling final step not observed");
     double begin = MPI_Wtime();
+    Synchronize(levels, false);
     sink->Flush(last, true);
     if (walls.empty() || !frames)
       return;
@@ -126,8 +210,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                     LoadedCasePackage const& package,
                     std::vector<amrex::Geometry> const& geometries,
                     std::vector<GridLayout> const& layouts,
-                    CheckpointPlan& checkpoint, bool enabled,
-                    bool verify_only) {
+                    CheckpointPlan& checkpoint, bool enabled, bool verify_only,
+                    MultiRegionDriver const* regions) {
   constexpr auto key = "FWH_BOX";
   auto payload = checkpoint.ClaimExtension(
       key, 1, enabled, "surface_sampling with a new output prefix");
@@ -144,7 +228,30 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   pp.get("start_step", window.begin);
   pp.query("end_step", window.end);
   pp.getarr("names", names);
+  bool const moving = !package.regions.empty();
   auto observer = std::make_unique<SurfaceObserver>();
+  if (!moving && (regions || package.hierarchy_region))
+    throw std::runtime_error(directory +
+                             " missing explicit case region metadata");
+  if (moving) {
+    // A hierarchy checkpoint contains its own levels, never the independent
+    // AA states of a different driver. Never authorize those with this token.
+    if (regions && (checkpoint.WritesState() || checkpoint.Restarting()))
+      throw std::runtime_error(
+          directory +
+          " external region fields require their own joint checkpoint");
+    ValidateCaseRegions(package.regions, geometries.front().CellSize(0));
+    if (bool(package.hierarchy_region) == bool(regions) ||
+        (package.hierarchy_region && package.regions.size() != 1))
+      throw std::runtime_error(
+          directory + " surface_sampling requires one explicit region owner");
+    if (regions)
+      observer->BindRegions(*regions);
+    observer->hierarchy_region = package.hierarchy_region;
+    observer->boxes = layouts.back().boxes;
+    observer->mapping = layouts.back().mapping;
+    observer->geometry = geometries.back();
+  }
   observer->mask = &prepared.mask;
   observer->window = window;
   std::vector<surface::QuadSurface> geometry;
@@ -155,19 +262,73 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
     amrex::ParmParse q("surface_sampling." + id);
     std::string type;
     q.query("type", type);
+    if (moving && type != "solid")
+      throw std::runtime_error("surface_sampling." + id +
+                               " cannot mix fixed and rotating surfaces");
     if (type == "solid") {
-      if (!package.has_surfels ||
-          package.surfel_level != int(layouts.size()) - 1)
-        throw std::runtime_error("surface_sampling." + id +
-                                 " requires finest-level Surfel geometry");
       std::string body;
       q.query("body", body);
+      if (!package.has_surfels ||
+          package.surfel_level != int(layouts.size()) - 1)
+        throw std::runtime_error(
+            "surface_sampling." + id +
+            " requires finest-level Surfel geometry package=" + directory +
+            " body=" + body + " level=" + std::to_string(package.surfel_level));
+      CaseRegion const* rotor = nullptr;
+      if (moving) {
+        auto context = directory + " surface_sampling." + id + " body=" + body;
+        for (auto const& r : package.regions)
+          if (r.body == body)
+            rotor = &r;
+        if (!rotor)
+          throw std::runtime_error(context + " unknown moving body");
+        auto const& r = *rotor;
+        context += " region=" + std::to_string(r.id) +
+                   " level=" + std::to_string(r.field_level);
+        if (body != "rotor_" + std::to_string(r.id) ||
+            r.motion.axis != RigidRotation::Point{1., 0., 0.} ||
+            r.field_level != package.surfel_level ||
+            r.motion_level > r.field_level ||
+            (package.hierarchy_region && r.id != package.hierarchy_region))
+          throw std::runtime_error(context +
+                                   " invalid P5 region, axis or level");
+        if (r.facet_identity.empty() || r.support_identity.empty() ||
+            r.facet_identity != package.facet_identity ||
+            r.support_identity != package.support_identity)
+          throw std::runtime_error(
+              context + " missing or mismatched facet/support identity");
+        if (r.velocity != VelocityFrame::InertialAbsolute &&
+            r.velocity != VelocityFrame::CorrectedRelative)
+          throw std::runtime_error(context +
+                                   " missing corrected physical velocity");
+        if (package.bodies.empty() && package.regions.size() != 1)
+          throw std::runtime_error(context + " ambiguous anonymous geometry");
+        if (regions) {
+          int invalid = 0;
+          try {
+            auto const& state = regions->RequireRegion(
+                r, checkpoint.StartStep(), geometries.front().CellSize(0));
+            auto const& field = state.level->DistributionState();
+            invalid = state.velocity != r.velocity ||
+                      field.boxArray() != layouts.back().boxes ||
+                      field.DistributionMap() != layouts.back().mapping;
+          } catch (std::exception const&) {
+            invalid = 1;
+          }
+          amrex::ParallelDescriptor::ReduceIntMax(invalid);
+          if (invalid)
+            throw std::runtime_error(
+                context +
+                " invalid region field, clock, partition or velocity");
+        }
+      }
       BodyRegion const* region = nullptr;
       if (package.bodies.empty()) {
-        if (!body.empty())
+        if (!rotor && !body.empty())
           throw std::runtime_error(id +
                                    " anonymous package requires omitting body");
-        body = "fixed_body";
+        if (!rotor)
+          body = "fixed_body";
       } else {
         for (auto const& b : package.bodies)
           if (b.name == body)
@@ -229,8 +390,22 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       auto wall = std::make_unique<surface::SolidSurface>(
           id, package.surfel_level, std::move(local));
       geometry.push_back(wall->Describe(body, geometries.back().Domain()));
+      if (rotor) {
+        auto& out = geometry.back();
+        auto const& m = rotor->motion;
+        out.motion = {body,        m.center, m.axis, m.AngularSpeed(),
+                      m.Angle(0.), 0.};
+        std::ostringstream identity;
+        identity << "visible-affine-r3-v1 " << rotor->field_level << " "
+                 << rotor->motion_level << " " << int(rotor->velocity) << " "
+                 << rotor->facet_identity << " " << rotor->support_identity;
+        out.region_binding = identity.str();
+        observer->rotors.push_back({*rotor, out.motion});
+      }
       wall->Prepare(geometries.back(), layouts.back().boxes,
-                    layouts.back().mapping, prepared.mask, body, source);
+                    layouts.back().mapping, prepared.mask, body, source,
+                    rotor ? SupportSearch::VisibleThreeCellRetry
+                          : SupportSearch::Standard);
       observer->walls.push_back(std::move(wall));
       continue;
     }

@@ -37,6 +37,39 @@ class ModuleBoundariesTest(unittest.TestCase):
         path.write_text(text)
         return path
 
+    def test_fwh_public_types_and_direction(self):
+        self.write("Model/CaseRegion.H")
+        self.write("Solver/MultiRegionDriver.H", "#include <CaseRegion.H>")
+        self.write("Application/JointSurfacePlan.H", "#include <CaseRegion.H>")
+        self.cmake.write_text(
+            CMAKE
+            + """
+add_library(lbm3d_fwh Source/Application/JointSurfacePlan.cpp
+            Source/Output/SurfaceSeries.cpp Source/Sampling/SurfelSampler.cpp)
+target_link_libraries(lbm3d_fwh PUBLIC lbm3d_caseio lbm3d_solver)
+target_link_libraries(exaflow_objects PUBLIC lbm3d_fwh)
+"""
+        )
+        self.assertEqual(check_repository(self.root), [])
+        self.write("Solver/Other.H", "#include <CaseRegion.H>")
+        self.write("Application/RunPlan.H")
+        self.write("Application/JointSurfacePlan.cpp", "#include <RunPlan.H>")
+        self.cmake.write_text(
+            self.cmake.read_text()
+            + """
+target_link_libraries(lbm3d_solver PRIVATE LBM3D::fwh)
+target_link_libraries(lbm3d_fwh PRIVATE lbm3d_ibm)
+"""
+        )
+        errors = "\n".join(check_repository(self.root))
+        for match in (
+            "Other.H includes CaseRegion.H",
+            "forbidden target exaflow",
+            "lbm3d_solver links forbidden target lbm3d_fwh",
+            "lbm3d_fwh links forbidden target lbm3d_ibm",
+        ):
+            self.assertIn(match, errors)
+
     def test_cpu_append_does_not_leak_into_cuda(self):
         self.assertEqual(
             installed_header_sets(self.root),

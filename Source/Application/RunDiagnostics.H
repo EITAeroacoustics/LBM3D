@@ -83,7 +83,8 @@ public:
                  bool protect_files = false);
   ~RunDiagnostics();
 
-  void InitializeObservers(StepObserver::Levels const& levels);
+  void InitializeObservers(StepObserver::Levels const& levels,
+                           MultiRegionDriver const* regions = nullptr);
 
   bool SeriesEnabled() const { return m_config.series_interval > 0; }
   bool FrameDue(int step, bool final = false) const {

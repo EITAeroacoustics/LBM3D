@@ -108,6 +108,7 @@ class SolidSurface {
   std::vector<std::pair<size_t, size_t>> send_order;
   std::vector<Values> rows;
   I first = 0;
+  std::shared_ptr<std::vector<Panel> const> reference;
 
 public:
   SolidSurface(std::string id, int lev, std::vector<SurfelBoxData> input)
@@ -230,6 +231,7 @@ public:
         poly->points.push_back(v);
       }
     }
+    reference = panels;
     return {
         name,  total,
         nodes, {},
@@ -240,16 +242,46 @@ public:
   void Prepare(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
                amrex::DistributionMapping const& mapping,
                OutputMask const& mask, std::string const& body,
-               std::vector<SurfelBoxData> const& all) {
-    plan =
-        MakeSurfaceSamplingPlan(geom, boxes, mapping, mask, level,
-                                std::move(local), name + " body=" + body, &all);
+               std::vector<SurfelBoxData> const& all,
+               SupportSearch search = SupportSearch::Standard) {
+    plan = MakeSurfaceSamplingPlan(geom, boxes, mapping, mask, level,
+                                   std::move(local), name + " body=" + body,
+                                   &all, search);
+  }
+  // Validate the actual selected cells before any device table upload.
+  void
+  CheckRegion(amrex::BoxArray const& boxes,
+              std::function<bool(amrex::IntVect const&)> const& valid) const {
+    int bad = 0;
+    for (size_t b = 0; b < plan.facets.size(); ++b) {
+      auto patch =
+          amrex::grow(boxes[plan.facets[b].box_id], surface_ghost_cells);
+      for (int offset : plan.tables[b].offsets)
+        if (!valid(patch.atOffset(offset)))
+          bad = 1;
+    }
+    amrex::ParallelDescriptor::ReduceIntMax(bad);
+    if (bad)
+      throw std::runtime_error(name + " support leaves active region");
   }
   std::size_t Cache(std::size_t budget) { return CacheCentroids(plan, budget); }
   RowView Sample(LBM3D const& finest, OutputMask const& mask,
                  MomentFrame& frame, MomentCost& cost, double& packing,
-                 double& exchange) {
+                 double& exchange, Motion const* relative = nullptr,
+                 double phase = 0.) {
     auto fields = SampleSurfaceMoments(finest, mask, level, plan, cost, frame);
+    return Pack(fields, packing, exchange, relative, phase);
+  }
+  RowView Sample(amrex::MultiFab const& moments, int step,
+                 OutputMask const& mask, MomentCost& cost, double& packing,
+                 double& exchange, Motion const* relative, double phase) {
+    auto fields = SampleRegionMoments(moments, step, mask, level, plan, cost);
+    return Pack(fields, packing, exchange, relative, phase);
+  }
+
+private:
+  RowView Pack(std::vector<std::vector<double>> const& fields, double& packing,
+               double& exchange, Motion const* relative, double phase) {
     double begin = MPI_Wtime();
     std::vector<double> send;
     send.reserve(4 * send_order.size());
@@ -265,6 +297,25 @@ public:
       auto& v = rows[receive_order[i]];
       std::copy_n(data.data() + 4 * i, 4, v.begin());
       v[4] = (v[0] - 1.) / 3.;
+    }
+    // A rigid-body velocity is affine in position. The same constrained
+    // fit reproduces it at the centroid. Rotate once in archive row order.
+    if (relative) {
+      double const c = std::cos(phase), s = std::sin(phase);
+      int invalid = 0;
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        auto& v = rows[i];
+        auto const& x = (*reference)[i].center;
+        double const y = v[2] - relative->omega * (x[2] - relative->origin[2]);
+        double const z = v[3] + relative->omega * (x[1] - relative->origin[1]);
+        v[2] = c * y - s * z;
+        v[3] = s * y + c * z;
+        if (!std::isfinite(v[2]) || !std::isfinite(v[3]))
+          invalid = 1;
+      }
+      amrex::ParallelDescriptor::ReduceIntMax(invalid);
+      if (invalid)
+        throw std::runtime_error(name + " nonfinite absolute velocity");
     }
     packing += (mpi - begin) + (MPI_Wtime() - end);
     return {name, first, rows.size(), rows.data()};

@@ -66,7 +66,7 @@ surface_sampling.interval_steps = 1
 | P2-D 至 G | [P2-D 人工双桨](../Tests/FWH/P2D_results.md)异速反转的位置、法向、壁速与绝对流速均通过。[P2-E 人工续写](../Tests/FWH/P2E_results.md)已验证 CPU MPI 1/2/4 含空进程，2→4 续写仅有 2/4/6/8 帧，步 5 断点排除不同值的旧尾段。[P2-F](../Tests/FWH/P2F_results.md) 已核验批长 2、4/40 帧、24/96 面元，保留逐进程负载和资源记录。P2-G 已通过双端实读、运动和人工断点独立复验 | check_clock、check_storage、check_restart |
 | P3 | 常量与线性重构、面积闭合、跨块与空进程。跨层、固体或吸收区支撑在预检定位。验证单层与固定分层同步时刻，真实 2→4 卡恢复逐位对比连续采样。关闭采样后对照同一候选的推进结果及额外分配 | check_geometry、check_package、check_sampling、check_restart |
 | P4 | 单体再双 STL。核心 77446b8a 的 T67 质心密度同刻对照，本分支旧版顶点 T67 不适用，另验解析速度和压力，按物体检查面元归属、常压合力与力矩。与 IBM 载荷分列 | 新增固壁参考 |
-| P5 | 等滑移分支零转速通量与联合时钟证据后，依次验证单桨、异速双桨。对照在线姿态和离线还原，检查速度仅转换一次。无真实推进证据则仅登记回放 | 新增运动参考 |
+| P5 | [独立采样库](FWH-P5-independent.md)复用同步采样与 P5_ROWS_1。 | [C3.1 真实快照](../Tests/FWH/P5_C31.md)和 [C6 核心步末发布](../Tests/FWH/P5_C6.md)分项验证。[F4 复审](../Tests/FWH/P5_F4.md)单列 J1 完整耦合在线缺项。 |
 | P6 | P2 后可并行准备解析源。P6-A 时域二阶默认、四阶可选，P6-B 直接频域，P6-C 非零均匀来流。积分观测点仅由必填 CSV 给出。固定面验证迟滞时间、符号、幅相、采样收敛和分块连续性。固壁及转子分别等待 P4、P5。先冻结各参考的有效时窗和误差界再运行 | check_pulse、check_band、check_frequency、check_post_resources |
 
 开发按变更选测，球体最高 D96，关闭无关模型。涉及公共输出才补 T78–T80。正式定版另做完整审查。[验收台账](fwh-acceptance.csv)逐项记录候选、环境、命令、误差、资源和证据，状态以台账为准，人工数据不代替真实求解器验收。工程声学验收另列。

@@ -82,6 +82,7 @@ set(lbm3d_caseio_headers
     Source/Case/EbTransportData.H
     Source/Case/EbWallGuard.H
     Source/Case/SurfelData.H
+    Source/Model/CaseRegion.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/EbPackage.H
     Source/CaseIO/SpongePackage.H
@@ -195,13 +196,26 @@ target_include_directories(lbm3d_ibm PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 setup_target_for_cuda_compilation(lbm3d_ibm)
 
+# Fixed and independent-region samplers share one archive and reconstruction
+# implementation. No flow driver or fixture is required by an SDK consumer.
+add_library(lbm3d_fwh STATIC
+    Source/Application/JointSurfacePlan.cpp
+    Source/Output/SurfaceSeries.cpp
+    Source/Sampling/SurfelSampler.cpp)
+add_library(LBM3D::fwh ALIAS lbm3d_fwh)
+set_target_properties(lbm3d_fwh PROPERTIES EXPORT_NAME fwh)
+target_link_libraries(lbm3d_fwh PUBLIC lbm3d_solver lbm3d_caseio)
+target_include_directories(lbm3d_fwh PRIVATE
+    Source/Input Source/Application Source/Sampling Source/Output)
+target_compile_definitions(lbm3d_fwh PRIVATE
+    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
+setup_target_for_cuda_compilation(lbm3d_fwh)
+
 add_library(exaflow_objects OBJECT
-    Source/Application/run.cpp
     Source/Application/GridMappingPlan.cpp
     Source/Application/Checkpoint.cpp
     Source/Application/RunPlan.cpp
     Source/Application/SurfacePlan.cpp
-    Source/Output/SurfaceSeries.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/DiagnosticOptions.cpp
@@ -215,11 +229,10 @@ add_library(exaflow_objects OBJECT
     Source/Sampling/SamplePoints.cpp
     Source/Output/ProbeSeries.cpp
     Source/Application/SurfelRunAdapter.cpp
-    Source/Sampling/SurfelSampler.cpp
     Source/Output/SurfelSurfaceDensity.cpp
     Source/Application/StateMetrics.cpp
     Source/Application/StateSummary.cpp)
-target_link_libraries(exaflow_objects PUBLIC lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
+target_link_libraries(exaflow_objects PUBLIC lbm3d_fwh lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
 target_include_directories(exaflow_objects PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
@@ -237,16 +250,32 @@ if (LBM_ENABLE_TEST_HOOKS)
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
 setup_target_for_cuda_compilation(exaflow_objects)
-add_executable(exaflow Source/Input/ConfigEntry.cpp)
+add_executable(exaflow Source/Application/run.cpp Source/Input/ConfigEntry.cpp)
 target_link_libraries(exaflow PRIVATE exaflow_objects)
-add_executable(lbm3d_solver_contract EXCLUDE_FROM_ALL Tests/Core/ContractInput.cpp)
+add_executable(lbm3d_solver_contract EXCLUDE_FROM_ALL Source/Application/run.cpp Tests/Core/ContractInput.cpp)
 target_link_libraries(lbm3d_solver_contract PRIVATE exaflow_objects)
 setup_target_for_cuda_compilation(exaflow)
 setup_target_for_cuda_compilation(lbm3d_solver_contract)
+# Explicit test-only owner. No test input or code in the installed solver.
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/p5/region_case.cpp")
+    add_executable(fwh_region_case EXCLUDE_FROM_ALL
+        Tests/FWH/p5/region_case.cpp Source/Input/ConfigEntry.cpp)
+    target_include_directories(fwh_region_case PRIVATE Source/Application)
+    target_link_libraries(fwh_region_case PRIVATE exaflow_objects)
+    setup_target_for_cuda_compilation(fwh_region_case)
+endif ()
+
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/p5/joint_case.cpp")
+    add_executable(fwh_joint_case EXCLUDE_FROM_ALL
+        Tests/FWH/p5/joint_case.cpp)
+    target_include_directories(fwh_joint_case PRIVATE Source/Application Source/Sampling Source/Input)
+    target_link_libraries(fwh_joint_case PRIVATE lbm3d_fwh)
+    setup_target_for_cuda_compilation(fwh_joint_case)
+endif ()
 # Link wrappers are confined to an explicit Linux diagnostic target.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(lbm3d_field_io_trace EXCLUDE_FROM_ALL
-        Source/Input/ConfigEntry.cpp Tests/Core/field_io_trace.cpp)
+        Source/Application/run.cpp Source/Input/ConfigEntry.cpp Tests/Core/field_io_trace.cpp)
     target_link_libraries(lbm3d_field_io_trace PRIVATE exaflow_objects)
     target_link_options(lbm3d_field_io_trace PRIVATE
         "$<HOST_LINK:LINKER:--wrap=H5Dwrite>"
@@ -263,9 +292,11 @@ else()
     install(TARGETS exaflow RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 endif()
 
-install(TARGETS lbm3d_kernel lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
+install(TARGETS lbm3d_fwh lbm3d_kernel lbm3d_solver lbm3d_hierarchy lbm3d_ibm lbm3d_caseio EXPORT LBM3DTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES
+    Source/Application/JointSurfacePlan.H
+    Source/Sampling/SurfaceData.H
     Source/Solver/MultiRegionDriver.H
     Source/Solver/SingleLevelDriver.H
     Source/Solver/FixedHierarchyDriver.H

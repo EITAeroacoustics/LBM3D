@@ -38,7 +38,8 @@ namespace lbm3d {
 namespace {
 
 constexpr int stencil_radius_cells = 2;
-constexpr int density_ghost_cells = stencil_radius_cells + 1;
+constexpr int density_ghost_cells = surface_ghost_cells;
+static_assert(density_ghost_cells == stencil_radius_cells + 1);
 
 std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
                              std::vector<SurfelBoxData> const& local_facets) {
@@ -67,32 +68,51 @@ std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
   return needed;
 }
 
-template <int N>
+template <int N, class Source>
 amrex::MultiFab
-MakeMomentShell(LBM3D const& solver, OutputMask const& mask, int finest_level,
+MakeMomentShell(Source const& solver, OutputMask const& mask, int finest_level,
                 SurfaceSamplingPlan const& plan, MomentCost& cost) {
   double start = MPI_Wtime();
-  auto const& distribution = solver.DistributionState();
+  constexpr bool direct = std::is_same_v<Source, amrex::MultiFab>;
+  auto const& distribution = [&]() -> auto const& {
+    if constexpr (direct)
+      return solver;
+    else
+      return solver.DistributionState();
+  }();
   auto const& selected_to_original = plan.selected_to_original;
   amrex::MultiFab rho(plan.patches, plan.mapping, N, density_ghost_cells);
   rho.setVal(std::numeric_limits<double>::quiet_NaN());
-  auto const physical = solver.MakePhysicalPopulationReader();
+  auto const physical = [&]() {
+    if constexpr (direct)
+      return nullptr;
+    else
+      return solver.MakePhysicalPopulationReader();
+  }();
   auto const original_arrays = distribution.const_arrays();
   for (amrex::MFIter mfi(rho, false); mfi.isValid(); ++mfi) {
     int const original_box = selected_to_original[mfi.index()];
     int const original_local_box = distribution.localindex(original_box);
     auto const field = original_arrays[original_local_box];
     auto const output = rho[mfi].array();
-    amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j,
-                                                            int k) noexcept {
-      auto const m = physical.ReadMoments(field, original_local_box, i, j, k);
-      output(i, j, k) = m.rho;
-      if constexpr (N == 4) {
-        output(i, j, k, 1) = m.ux;
-        output(i, j, k, 2) = m.uy;
-        output(i, j, k, 3) = m.uz;
-      }
-    });
+    if constexpr (direct) {
+      amrex::ParallelFor(mfi.validbox(),
+                         [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                           for (int n = 0; n < N; ++n)
+                             output(i, j, k, n) = field(i, j, k, n);
+                         });
+    } else {
+      amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j,
+                                                              int k) noexcept {
+        auto const m = physical.ReadMoments(field, original_local_box, i, j, k);
+        output(i, j, k) = m.rho;
+        if constexpr (N == 4) {
+          output(i, j, k, 1) = m.ux;
+          output(i, j, k, 2) = m.uy;
+          output(i, j, k, 3) = m.uz;
+        }
+      });
+    }
     // The package records every solid or cut cell in the surface bounds.
     // Only complete fluid cells participate in point reconstruction.
     auto const& fluid_records = mask.Entries(finest_level, original_box);
@@ -388,10 +408,15 @@ std::string Location(std::string const& name, SurfelBoxData const& box,
          std::to_string(c[0]) + "," + std::to_string(c[1]) + "," +
          std::to_string(c[2]) + ")";
 }
+struct SupportCost {
+  long long expanded = 0;
+  double norm = 0.;
+};
 CentroidTable MakeTable(amrex::Geometry const& geom,
                         amrex::BoxArray const& boxes, SurfelBoxData const& box,
                         Obstacles const& geometry, std::string const& name,
-                        std::string& error) {
+                        std::string& error, SupportCost& cost,
+                        SupportSearch search) {
   CentroidTable table;
   if (box.facets.empty())
     return table;
@@ -421,17 +446,37 @@ CentroidTable MakeTable(amrex::Geometry const& geom,
       lo[d] = int(std::ceil(p[d] - tol)) - 1 - stencil_radius_cells;
       hi[d] = int(std::floor(p[d] + tol)) + stencil_radius_cells;
     }
-    points.clear();
-    for (amrex::BoxIterator it(amrex::Box(lo, hi)); it.ok(); ++it) {
-      auto const& iv = it();
-      Point delta{iv[0] + .5 - p[0], iv[1] + .5 - p[1], iv[2] + .5 - p[2]};
-      if (Dot(delta, f.normal) <= 1.e-10 ||
-          !patch.Visible(p, delta, iv, f.subcell_id))
-        continue;
-      points.push_back(delta);
-      table.offsets.push_back(int(patch.extent.index(iv)));
+    auto start = table.offsets.size();
+    auto fit = [&](amrex::Box const& candidates) {
+      table.offsets.resize(start);
+      points.clear();
+      for (amrex::BoxIterator it(candidates); it.ok(); ++it) {
+        auto const& iv = it();
+        Point delta{iv[0] + .5 - p[0], iv[1] + .5 - p[1], iv[2] + .5 - p[2]};
+        if (Dot(delta, f.normal) <= 1.e-10 ||
+            !patch.Visible(p, delta, iv, f.subcell_id))
+          continue;
+        points.push_back(delta);
+        table.offsets.push_back(int(patch.extent.index(iv)));
+      }
+      return AffineWeights(points, weights);
+    };
+    // Retry only rank-deficient fits in the existing three-cell halo.
+    // Keep the same visibility test and the original target centroid.
+    bool valid_fit = fit(amrex::Box(lo, hi));
+    if (!valid_fit && search == SupportSearch::VisibleThreeCellRetry) {
+      auto center = amrex::IntVect(f.surfel_cell);
+      valid_fit =
+          fit(amrex::grow(amrex::Box(center, center), density_ghost_cells));
+      if (valid_fit) {
+        double norm = 0.;
+        for (double value : weights)
+          norm += std::abs(value);
+        ++cost.expanded;
+        cost.norm = std::max(cost.norm, norm);
+      }
     }
-    if (!AffineWeights(points, weights)) {
+    if (!valid_fit) {
       error = Location(name, box, f) +
               " insufficient visible affine support count=" +
               std::to_string(points.size());
@@ -532,7 +577,7 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
     amrex::Geometry const& geom, amrex::BoxArray const& boxes,
     amrex::DistributionMapping const& mapping, OutputMask const& mask,
     int level, std::vector<SurfelBoxData> facets, std::string label,
-    std::vector<SurfelBoxData> const* all_bodies) {
+    std::vector<SurfelBoxData> const* all_bodies, SupportSearch search) {
   SurfaceSamplingPlan plan;
   plan.label = std::move(label) + " level=" + std::to_string(level);
   plan.facets = std::move(facets);
@@ -553,19 +598,23 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
       GatherObstacles(boxes, mapping, mask, level,
                       all_bodies ? *all_bodies : plan.facets, geom, needed);
   std::string error;
+  SupportCost cost;
   for (auto const& box : plan.facets) {
-    plan.tables.push_back(
-        MakeTable(geom, boxes, box, obstacles, plan.label, error));
+    plan.tables.push_back(MakeTable(geom, boxes, box, obstacles, plan.label,
+                                    error, cost, search));
     if (!error.empty())
       break;
   }
   CheckRanks(error);
+  if (cost.expanded)
+    std::fprintf(stderr, "FWH_EXTEND rank=%d %s radius3=%lld max_l1=%.12g\n",
+                 pd::MyProc(), plan.label.c_str(), cost.expanded, cost.norm);
   return plan;
 }
 
 template <int N>
 static std::vector<std::vector<double>>
-SampleFields(LBM3D const& finest, amrex::MultiFab const& density,
+SampleFields(int step, amrex::MultiFab const& density,
              SurfaceSamplingPlan const& plan, MomentCost& cost) {
   double start = MPI_Wtime();
   auto const& local_facets = plan.facets;
@@ -579,7 +628,7 @@ SampleFields(LBM3D const& finest, amrex::MultiFab const& density,
         local_facets[i], plan.label, error));
   }
   if (!error.empty())
-    error += " step=" + std::to_string(finest.Step());
+    error += " step=" + std::to_string(step);
   CheckRanks(error);
   cost.reconstruction += MPI_Wtime() - start;
   return samples;
@@ -590,7 +639,14 @@ SampleSurfaceDensity(LBM3D const& finest, OutputMask const& mask, int level,
   MomentCost cost;
   BL_PROFILE("LBM.SampleSurfaceDensity");
   auto field = MakeMomentShell<1>(finest, mask, level, plan, cost);
-  return SampleFields<1>(finest, field, plan, cost);
+  return SampleFields<1>(finest.Step(), field, plan, cost);
+}
+std::vector<std::vector<double>>
+SampleRegionMoments(amrex::MultiFab const& moments, int step,
+                    OutputMask const& mask, int level,
+                    SurfaceSamplingPlan const& plan, MomentCost& cost) {
+  auto field = MakeMomentShell<4>(moments, mask, level, plan, cost);
+  return SampleFields<4>(step, field, plan, cost);
 }
 std::vector<std::vector<double>>
 SampleSurfaceMoments(LBM3D const& finest, OutputMask const& mask, int level,
@@ -599,12 +655,17 @@ SampleSurfaceMoments(LBM3D const& finest, OutputMask const& mask, int level,
   BL_PROFILE("LBM.SampleSurfaceMoments");
   // The selection is global. All ranks, including empty owners, make the
   // same decision before entering the collective ghost exchange.
-  if (!frame.layout ||
+  if (frame.owner != &finest || frame.mask != &mask || frame.level != level ||
+      frame.step != finest.Step() || !frame.layout ||
       frame.layout->selected_to_original != plan.selected_to_original) {
     frame.field.clear();
     frame.field = MakeMomentShell<4>(finest, mask, level, plan, cost);
+    frame.owner = &finest;
+    frame.mask = &mask;
+    frame.level = level;
+    frame.step = finest.Step();
     frame.layout = &plan;
   }
-  return SampleFields<4>(finest, frame.field, plan, cost);
+  return SampleFields<4>(finest.Step(), frame.field, plan, cost);
 }
 } // namespace lbm3d

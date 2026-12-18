@@ -53,6 +53,7 @@ EXTRA = {
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
     "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实集合写入模式",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
+    "fwh-p5": "CPU_AMREX=<CPU前缀> bash Tests/FWH/p5/supports.sh，python3 -B Tests/FWH/p5/check_delivery.py --preprocess <preprocess> --solver <installed-exaflow> --owner <build>/fwh_region_case。涉及多域时按 Tests/FWH/P5_C31.md 与 Tests/FWH/P5_C6.md 复核联合断点和在线采样。独立定版按 Tests/FWH/P5_F4.md 在导出目录核对清单",
     "fwh-p4-r4": "按 Tests/FWH/P4_R4.md 构建隔离程序，再执行 OPENBLAS_NUM_THREADS=1 python3 -B Tests/FWH/check_p4_r4.py --preprocess <preprocess> --solver <exaflow> --fixture <exaflow_p4_r4_test>",
     "fwh-p4-r3": "python3 -B Tests/FWH/check_p4_r3.py --preprocess <preprocess> --solver <exaflow> --ranks 2 --repeat 2",
     "fwh-p4-r0": "按 Tests/FWH/P4_R0.md 生成隔离构建，再执行 python3 -B Tests/FWH/check_p4_r0.py --preprocess <preprocess> --solver <exaflow_p4_r0_test> --dual；仅复现旧缺陷时加 --expect-known-defects",
@@ -127,6 +128,7 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 SOURCE = {
     "Application": {
         "SurfacePlan": "82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
+        "JointSurfacePlan": "82@probes fwh-p5",
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE,
         "StepObserver": f"10 {PROBE}",
@@ -138,8 +140,8 @@ SOURCE = {
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4",
-        "Checkpoint": RESTART
-        + " user@restart wallrestart T84 verify@sphere fwh-p3 fwh-p4",
+        "Checkpoint CheckpointBlocks": RESTART
+        + " user@restart wallrestart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5",
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart wallrestart fwh-p4-r4",
@@ -235,6 +237,7 @@ SOURCE = {
         "CaseRegistry PreprocessInput": "bodies build user regions 23 83 installed",
     },
     "Model": {
+        "CaseRegion": "consumer regions fwh-p5",
         "BodyForce": "08 14 sponge_force_exclusion-1",
         "BoundaryConditions BoundaryGridValidation": f"13 19 21 23 24 83@input,inlet user@boundary {SPHERE} {FAR_FIELD}",
         "D3Q19 NumericalModel": f"{CORE} {REFINEMENT} {REFLECTION} 69 70",
@@ -398,8 +401,8 @@ SCRIPTS = {
     "Tests/Core/equilibrium_sponge_response.cpp": "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4",
     "Tests/Core/smagorinsky_inputs.py": "smaginput",
     "Tests/Core/smagorinsky_contract.cpp": "smagsamples",
-    "Tests/PackageConsumer/rotors.inputs": "consumer",
-    "Tests/PackageConsumer/regions.cpp": "consumer",
+    "Tests/PackageConsumer/rotors.inputs": "consumer fwh-p5",
+    "Tests/PackageConsumer/regions.cpp": "consumer fwh-p5",
     "Tests/PackageConsumer/kernel.cpp": "consumer",
     "Tests/Core/smagorinsky_samples.py": "smagsamples",
     "Tests/Core/channel_wmles.py": "channel",
@@ -453,26 +456,45 @@ LOCAL = {
 
 # P4 ships independently. A partial acoustic checkout must fail inventory.
 ACOUSTIC_RULES = {
-    "Tests/FWH/check_p6.py": "fwh-p6",
-    "Tests/FWH/P6.md": "fwh-p6",
+    "Tests/FWH/check_p6_stability.py": "fwh-p6",
+    "Tests/FWH/check_p6_shared.py": "fwh-p6",
     "Tests/FWH/check_p4_p6.py": "fwh-p4-p6",
-    "Postprocess/FWH/acoustic.py": "fwh-p6 fwh-p4-p6",
+    "Tests/FWH/check_p6_delivery.py": "fwh-p6-delivery",
+    "Tools/package_fwh_p6.py": "fwh-p6-delivery",
+    "Tools/fwh_install.py": "fwh-p6-delivery",
+    "Docs/FWH-P6-install.md": "fwh-p6-delivery",
+    "Docs/FWH-P6.html": "fwh-p6-delivery",
+    "Tests/FWH/P6_release.sha256": "fwh-p6-delivery",
+    "Tests/FWH/P6_reference.zip": "fwh-p6-reference",
+    "Tests/FWH/P6.md": "fwh-p6-reference",
+    "Tests/FWH/check_axial.py": "fwh-p6-reference",
+    "Tests/FWH/check_hanson.py": "fwh-p6-reference fwh-p6-delivery",
+    "Tests/FWH/check_dual.py": "fwh-p6-reference fwh-p6-delivery",
+    "Tests/FWH/check_p6.py": "fwh-p6-reference fwh-p6-delivery fwh-p6",
+    "Postprocess/FWH/rotating.py": "fwh-p6 fwh-p6-reference fwh-p6-delivery",
+    "Postprocess/FWH/job.py": "fwh-p6 fwh-p4-p6 fwh-p6-delivery",
+    "Postprocess/FWH/acoustic.py": "fwh-p6 fwh-p4-p6 fwh-p6-reference fwh-p6-delivery",
 }
 ACOUSTIC_JOBS = {}
 if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
     ACOUSTIC_JOBS = {
-        "fwh-p6": "python3 -B Tests/FWH/check_p6.py",
+        "fwh-p6": "python3 -B Tests/FWH/check_p6_stability.py && python3 -B Tests/FWH/check_p6_shared.py",
+        "fwh-p6-reference": "python3 -B Tests/FWH/check_p6.py && python3 -B Tests/FWH/check_hanson.py && python3 -B Tests/FWH/check_axial.py && python3 -B Tests/FWH/check_dual.py",
+        "fwh-p6-delivery": "python3 -B Tests/FWH/check_p6_delivery.py --python <isolated-python>",
         "fwh-p4-p6": "python3 -B Tests/FWH/check_p4_p6.py --preprocess <preprocess> --solver <exaflow>",
     }
     EXTRA.update(ACOUSTIC_JOBS)
     SCRIPTS.update(ACOUSTIC_RULES)
+    for path in ("Postprocess/FWH/motion.py", "Tests/FWH/write_p2b.py"):
+        SCRIPTS[path] += " fwh-p6 fwh-p6-reference fwh-p6-delivery"
+    SCRIPTS["Postprocess/FWH/replay.py"] += " " + " ".join(ACOUSTIC_JOBS)
+    SCRIPTS["Postprocess/FWH/repair.py"] += " fwh-p6-delivery"
     for path in (
-        "Postprocess/FWH/replay.py",
         "Source/SurfaceSampling.md",
         "Docs/fwh-task.md",
         "Docs/fwh-acceptance.csv",
     ):
-        SCRIPTS[path] += " fwh-p6 fwh-p4-p6"
+        SCRIPTS[path] += " fwh-p6"
     for path in ("Tests/FWH/check_p4.py", "Tests/FWH/check_p3.py"):
         SCRIPTS[path] += " fwh-p4-p6"
 
@@ -521,8 +543,44 @@ def example_jobs(template: str, name: str) -> str | None:
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
     file = PurePosixPath(path)
+    if path.startswith("Tests/FWH/p5/") or path in (
+        "Tests/FWH/P5.md",
+        "Tests/FWH/P5_C1.md",
+        "Tests/FWH/P5_C2.md",
+        "Tests/FWH/P5_C3.md",
+        "Tests/FWH/P5_C31.md",
+        "Tests/FWH/P5_C4_C5.md",
+        "Tests/FWH/P5_C6.md",
+        "Tests/FWH/P5_candidate.sha256",
+        "Docs/FWH-P5-independent.md",
+        "Docs/FWH-P5-release-review.md",
+        "Tests/FWH/P5_F4.md",
+        "Tests/FWH/P5_R0.md",
+        "Tests/FWH/P5_R1.md",
+        "Tests/FWH/P5_R2.md",
+        "Tests/FWH/P5_R3_R5.md",
+        "Tests/FWH/P5_R4.json",
+        "Tests/FWH/P5_review.md",
+        "Tests/FWH/P5_R6.md",
+        "Tests/FWH/P5_R7.md",
+        "Tests/FWH/P5_R7.json",
+        "Tests/FWH/P5_R8.json",
+        "Tests/FWH/P5_R8.md",
+    ):
+        return "fwh-p5"
     if path in SCRIPTS:
-        return SCRIPTS[path]
+        jobs = SCRIPTS[path]
+        if path in (
+            "Postprocess/FWH/replay.py",
+            "Postprocess/FWH/motion.py",
+            "Postprocess/FWH/repair.py",
+            "Tests/FWH/read_p2b_paraview.py",
+            "Docs/fwh-task.md",
+            "Docs/fwh-acceptance.csv",
+            "Source/SurfaceSampling.md",
+        ):
+            jobs += " fwh-p5"
+        return jobs
     if (
         path in LOCAL
         or path in wmles_regression.REPORTS
@@ -538,6 +596,22 @@ def affected(path: str) -> str | None:
     ):
         for names, jobs in SOURCE.get(file.parts[1], {}).items():
             if file.stem in names.split():
+                if file.stem in {
+                    "SurfaceData",
+                    "SurfacePlan",
+                    "CasePackage",
+                    "RunDiagnostics",
+                    "StepObserver",
+                    "MultiRegionDriver",
+                    "SurfaceSeries",
+                    "ParallelSeries",
+                    "StagedTextFile",
+                    "OutputMask",
+                    "SurfelSampler",
+                    "CentroidFit",
+                    "SolidSurface",
+                }:
+                    jobs += " fwh-p5"
                 return jobs
     if path.startswith(("Benchmarks/", "Tests/")):
         if file.match("test_*.py") or file.match("T*_unit.py"):
@@ -603,6 +677,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "fwh-p4-r0",
             "fwh-p4-r3",
             "fwh-p4-r4",
+            "fwh-p5",
             *ACOUSTIC_JOBS,
         ]:
             add(job, "完整清单")
@@ -658,6 +733,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "fwh-p4-r0",
             "fwh-p4-r3",
             "fwh-p4-r4",
+            "fwh-p5",
             *ACOUSTIC_JOBS,
         ]:
             if job in reasons:
