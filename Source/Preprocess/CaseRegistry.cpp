@@ -2,6 +2,8 @@
 #include "UniformCase.H"
 
 #if LBM_HAS_BENCHMARK_CASES
+#include <ChannelCase.H>
+#include <ChannelInput.H>
 #include <SphereCase.H>
 #include <SphereInput.H>
 #include <SquareDuctCase.H>
@@ -46,6 +48,7 @@ constexpr CaseRegistration uniform{"uniform", MakeUniformCase,
 constexpr CaseRegistration cases[] = {
     uniform,
 #if LBM_HAS_BENCHMARK_CASES
+    {"channel_wmles", channel::MakePreprocessCase, channel::ReadInitialOptions},
     {"tgv", tgv3d::MakePreprocessCase, tgv3d::ReadInitialOptions},
     {"square_duct", square_duct::MakePreprocessCase,
      square_duct::ReadInitialOptions},

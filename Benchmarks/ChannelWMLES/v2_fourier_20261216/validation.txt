@@ -1,0 +1,20 @@
+Single GPU 0, GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, Tesla V100-SXM2-32GB
+nvcc -O3 -std=c++17 -arch=sm_70 TgvFourier.cu -lcufft -o fourier
+Cuda compilation tools, release 12.2, V12.2.140
+Build cuda_12.2.r12.2/compiler.33191640_0
+1ea4a645309cae8b79ec96b31e8c447e9fdb3161cab9d42bd97d9404811d0522  ../TGV3D/TgvFourier.cu
+3c354030bab93e657c839dc5d61ae8fe8af91573e73df1ebf0e7c0b2435e052b  ../../../v2_fourier/fourier
+60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a  /home/hanbo/workspace/LBM/deps/lbm3d-spectral-Re1600-512.gdiag
+Predeclared screening section, first 9 lines before methods
+e6edcf25f02b41af6cbe659820037b6173fd6bcccff32a2ccc60772ffc6a26ce  -
+Elapsed including initialization, seconds
+256 dt=0.010 13.687
+256 dt=0.005 26.618
+384 dt=0.005 87.629
+512 dt=0.005 208.944
+fdd22610b5394fcc1fb72007adbf1dca2bde085a9fd6011570b28896bc73c544  ../TGV3D/tgv_fourier.py
+3730fa95485d0d3243ce05599780789563a6de2ef8751bc364effdbaff8242d4  v2_fourier_20261216/n256f100.txt
+bdf33fdc431a5867a5e856cdedfe627987c25461b0c97ef1e0fb70757155d9b9  v2_fourier_20261216/n256f200.txt
+7bb1cfa8eecd8c750a42bbc1883ce90a59de1d22d5784411a2919dbab29d24da  v2_fourier_20261216/n384f200.txt
+30a11299742eb4d462a5f2ef438f3d2a06d5337f6afd9f52963c526011117548  v2_fourier_20261216/n512f200.txt
+97990fd8f2bfa83d7cad47d846f127afe6bef51ba1885f6c020a2a05097f94a2  v2_fourier_20261216/small.txt

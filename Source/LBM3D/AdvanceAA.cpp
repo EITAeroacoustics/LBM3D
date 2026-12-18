@@ -206,7 +206,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   auto const sponge = m_equilibrium_sponge;
   auto const* sponge_strength = m_sponge_strength.get();
   auto launch_collision = [&](detail::AAWorkBatch const* batch) {
-    DispatchRelaxation(tau, m_smagorinsky_cs, [&](auto relaxation) {
+    DispatchRelaxation(tau, m_relaxation, [&](auto relaxation) {
       if (old_step_even && m_has_body_force) {
         LaunchAA<true, true>(f, relaxation, force_impulse, sponge,
                              sponge_strength, batch);
@@ -224,11 +224,10 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   };
   // Even corrections must update outgoing slots before forward packing.
   // Odd corrections can opt in because their only write follows Finish.
-  bool const split =
-      m_halo_exchange->HasRemoteExchange() &&
-      (!correction ||
-       (!old_step_even && UsesMolecularRelaxation(m_smagorinsky_cs) &&
-        correction->AllowsOddCollisionSplit()));
+  bool const split = m_halo_exchange->HasRemoteExchange() &&
+                     (!correction || (!old_step_even &&
+                                      UsesMolecularRelaxation(m_relaxation) &&
+                                      correction->AllowsOddCollisionSplit()));
   auto const streams =
       detail::AAStreamLayout::Plan(Gpu::numGpuStreams(), split);
 #if LBM_ENABLE_TEST_HOOKS

@@ -1,5 +1,7 @@
 # exaflow 求解器
 
+> 本版本以[LES 冻结范围](../Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。下文涉及曲面壁面函数、采样和研究测试接口的内容属于历史设计。
+
 当前阶段的架构、已交付能力和后续工作见[核心开发基线](../BASELINE.md)。历史试验按各自版本与验收范围解读。
 
 
@@ -79,7 +81,7 @@ CUDA 安装包导出 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy`、`L
 
 V23 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层静态记录。求解器通过 `EbPackage.H` 的 `ReadEbBlocks` 读取本地块，将记录移交 `ReflectedTransportCorrection` 构建奇偶步计划。
 
-`SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[单层接口迁移](CoreExtensions.md#单层接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
+`SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[单层接口迁移](CoreExtensions.md#单层接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。单层 `PhysicalStateMetrics::max_ma` 在已有物理矩归约中取得，MPI 最小值归约增加一个负速度平方，不新增集合调用。使用此结构体的外部程序需重新构建。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
 
 单步修正器通过 `RequiresSpongeFreeLevel()` 声明是否需要无海绵层。当前 Surfel 修正器的碰撞后采样接口没有 Type II 海绵系数，因此声明需要；核心在推进前拒绝把它与同层海绵组合。现有分层球体包仅在 L0 使用海绵，在最细层执行 Surfel 修正，因此满足该约束。若以后需要同层组合，应先扩展修正器的源项输入与数值验证。
 

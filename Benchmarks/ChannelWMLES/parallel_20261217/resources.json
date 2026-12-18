@@ -1,0 +1,442 @@
+{
+  "1": {
+    "old": {
+      "ms": 1.01096098,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=1.000000000025786 mean_kinetic=0.005207780191642559 nonfinite=0 min_rho=0.99992495925289426 min_f=0.018513841347561941 max_ma=0.21071717019551339",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [292 ... 292]",
+        "[The         Arena] max space (MB) used      spread across MPI: [285 ... 285]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=256472640 population_rank=0 includes_ghost=1 initial_macro_host_bytes=98784000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve"
+    },
+    "same": {
+      "ms": 1.0201625555555556,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=1.000000000025786 mean_kinetic=0.005207780191642559 nonfinite=0 min_rho=0.99992495925289426 min_f=0.018513841347561941 max_ma=0.21071717019551339",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [292 ... 292]",
+        "[The         Arena] max space (MB) used      spread across MPI: [285 ... 285]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=256472640 population_rank=0 includes_ghost=1 initial_macro_host_bytes=98784000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve"
+    },
+    "full": {
+      "ms": 1.0956548433333333,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=0.99999999997806133 mean_kinetic=0.0052077770289276288 nonfinite=0 min_rho=0.99991853193751035 min_f=0.018504924865232572 max_ma=0.21071743685667194",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [292 ... 292]",
+        "[The         Arena] max space (MB) used      spread across MPI: [285 ... 285]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=256472640 population_rank=0 includes_ghost=1 initial_macro_host_bytes=98784000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve"
+    },
+    "edge": {
+      "ms": 1.0812805055555554,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=0.99999999997806133 mean_kinetic=0.0052077770289276288 nonfinite=0 min_rho=0.99991853193751035 min_f=0.018504924865232572 max_ma=0.21071743685667194",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [292 ... 292]",
+        "[The         Arena] max space (MB) used      spread across MPI: [285 ... 285]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=256472640 population_rank=0 includes_ghost=1 initial_macro_host_bytes=98784000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve"
+    }
+  },
+  "2": {
+    "old": {
+      "ms": 0.7489211766666667,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=1.0000000000257858 mean_kinetic=0.005207780191642559 nonfinite=0 min_rho=0.99992495925289426 min_f=0.018513841347561941 max_ma=0.21071717019551339",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [145 ... 194]",
+        "[The         Arena] max space (MB) used      spread across MPI: [138 ... 187]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=153883584 population_rank=0 includes_ghost=1 initial_macro_host_bytes=59270400 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve",
+      "waits": [
+        "WAITS 1 1100 1800 0.234702208 0 0.000000000",
+        "WAITS 0 1100 1800 0.119500724 0 0.000000000"
+      ]
+    },
+    "same": {
+      "ms": 0.7567291244444444,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=1.0000000000257858 mean_kinetic=0.005207780191642559 nonfinite=0 min_rho=0.99992495925289426 min_f=0.018513841347561941 max_ma=0.21071717019551339",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [145 ... 194]",
+        "[The         Arena] max space (MB) used      spread across MPI: [138 ... 187]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=153883584 population_rank=0 includes_ghost=1 initial_macro_host_bytes=59270400 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve",
+      "waits": [
+        "WAITS 1 1100 1800 0.254376412 0 0.000000000",
+        "WAITS 0 1100 1800 0.125632398 0 0.000000000"
+      ]
+    },
+    "full": {
+      "ms": 0.8949105633333333,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=0.99999999997806133 mean_kinetic=0.0052077770289276288 nonfinite=0 min_rho=0.99991853193751035 min_f=0.018504924865232572 max_ma=0.21071743685667194",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [145 ... 194]",
+        "[The         Arena] max space (MB) used      spread across MPI: [138 ... 187]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=153883584 population_rank=0 includes_ghost=1 initial_macro_host_bytes=59270400 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve",
+      "waits": [
+        "WAITS 1 1100 1800 0.119598821 1800 0.170651307",
+        "WAITS 0 1100 1800 0.095137141 1800 0.001403463"
+      ]
+    },
+    "edge": {
+      "ms": 0.8902795044444444,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=0.99999999997806133 mean_kinetic=0.0052077770289276288 nonfinite=0 min_rho=0.99991853193751035 min_f=0.018504924865232572 max_ma=0.21071743685667194",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [145 ... 194]",
+        "[The         Arena] max space (MB) used      spread across MPI: [138 ... 187]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=153883584 population_rank=0 includes_ghost=1 initial_macro_host_bytes=59270400 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve",
+      "waits": [
+        "WAITS 1 1100 1800 0.113765729 1800 0.173278819",
+        "WAITS 0 1100 1800 0.094150616 1800 0.006677343"
+      ]
+    }
+  },
+  "balanced-2": {
+    "old": {
+      "ms": 0.8414909255555555,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=1.0000000000257863 mean_kinetic=0.005207780191642559 nonfinite=0 min_rho=0.99992495925289426 min_f=0.018513841347561941 max_ma=0.21071717019551339",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [174 ... 174]",
+        "[The         Arena] max space (MB) used      spread across MPI: [167 ... 167]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=126468864 population_rank=0 includes_ghost=1 initial_macro_host_bytes=49392000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve"
+    },
+    "same": {
+      "ms": 0.7239364577777778,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=1.0000000000257863 mean_kinetic=0.005207780191642559 nonfinite=0 min_rho=0.99992495925289426 min_f=0.018513841347561941 max_ma=0.21071717019551339",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [174 ... 174]",
+        "[The         Arena] max space (MB) used      spread across MPI: [167 ... 167]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=126468864 population_rank=0 includes_ghost=1 initial_macro_host_bytes=49392000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve",
+      "waits": [
+        "WAITS 1 1100 1800 0.118564880 0 0.000000000",
+        "WAITS 0 1100 1800 0.097885558 0 0.000000000"
+      ]
+    },
+    "full": {
+      "ms": 0.81080968,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=0.99999999997806133 mean_kinetic=0.0052077770289276288 nonfinite=0 min_rho=0.99991853193751035 min_f=0.018504924865232572 max_ma=0.21071743685667194",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [174 ... 174]",
+        "[The         Arena] max space (MB) used      spread across MPI: [167 ... 167]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=126468864 population_rank=0 includes_ghost=1 initial_macro_host_bytes=49392000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve"
+    },
+    "edge": {
+      "ms": 0.8225174411111111,
+      "state": "LBM_METRICS step=1100 time=31.428571428571427 cells=3087000 mean_rho=0.99999999997806133 mean_kinetic=0.0052077770289276288 nonfinite=0 min_rho=0.99991853193751035 min_f=0.018504924865232572 max_ma=0.21071743685667194",
+      "arena": [
+        "[The         Arena] max space (MB) allocated spread across MPI: [174 ... 174]",
+        "[The         Arena] max space (MB) used      spread across MPI: [167 ... 167]",
+        "[The Managed Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The Managed Arena] max space (MB) used      spread across MPI: [0 ... 0]",
+        "[The  Pinned Arena] max space (MB) allocated spread across MPI: [8 ... 8]",
+        "[The  Pinned Arena] max space (MB) used      spread across MPI: [0 ... 0]"
+      ],
+      "storage": "# storage max_population_bytes=126468864 population_rank=0 includes_ghost=1 initial_macro_host_bytes=49392000 macro_rank=0 macro_level=0 excludes=halo,interface,geometry,models,diagnostics,io,arena_reserve",
+      "waits": [
+        "WAITS 1 1100 1800 0.105526588 1800 0.032123099",
+        "WAITS 0 1100 1800 0.096927329 1800 0.013025117"
+      ]
+    }
+  },
+  "balanced_bytes": {
+    "292320": 2200,
+    "5040": 2200
+  },
+  "kernels": {
+    "edge.regs": [
+      [
+        "AfterStep",
+        "1",
+        "REG:56",
+        "STACK:304",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "AfterStep",
+        "1",
+        "REG:56",
+        "STACK:304",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "3",
+        "REG:40",
+        "STACK:352",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "3",
+        "REG:40",
+        "STACK:352",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "2",
+        "REG:40",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "2",
+        "REG:40",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "1",
+        "REG:55",
+        "STACK:40",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "1",
+        "REG:55",
+        "STACK:40",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Sample",
+        "1",
+        "REG:76",
+        "STACK:48",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Sample",
+        "1",
+        "REG:74",
+        "STACK:48",
+        "SHARED:0",
+        "LOCAL:0"
+      ]
+    ],
+    "old.regs": [
+      [
+        "AfterStep",
+        "1",
+        "REG:40",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "AfterStep",
+        "1",
+        "REG:40",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "1",
+        "REG:55",
+        "STACK:40",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "1",
+        "REG:55",
+        "STACK:40",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Sample",
+        "1",
+        "REG:76",
+        "STACK:48",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Sample",
+        "1",
+        "REG:74",
+        "STACK:48",
+        "SHARED:0",
+        "LOCAL:0"
+      ]
+    ],
+    "exaflow.regs": [
+      [
+        "AfterStep",
+        "1",
+        "REG:40",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "AfterStep",
+        "1",
+        "REG:40",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "2",
+        "REG:40",
+        "STACK:40",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "2",
+        "REG:40",
+        "STACK:40",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "1",
+        "REG:40",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Apply",
+        "1",
+        "REG:32",
+        "STACK:0",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Sample",
+        "1",
+        "REG:76",
+        "STACK:48",
+        "SHARED:0",
+        "LOCAL:0"
+      ],
+      [
+        "Sample",
+        "1",
+        "REG:74",
+        "STACK:48",
+        "SHARED:0",
+        "LOCAL:0"
+      ]
+    ],
+    "sass.txt": [
+      [
+        "Sample",
+        "1",
+        "0",
+        "3"
+      ],
+      [
+        "AfterStep",
+        "1",
+        "14",
+        "23"
+      ],
+      [
+        "Apply",
+        "1",
+        "0",
+        "5"
+      ],
+      [
+        "Sample",
+        "1",
+        "0",
+        "3"
+      ],
+      [
+        "Apply",
+        "3",
+        "14",
+        "27"
+      ],
+      [
+        "Apply",
+        "1",
+        "0",
+        "5"
+      ],
+      [
+        "AfterStep",
+        "1",
+        "14",
+        "23"
+      ],
+      [
+        "Apply",
+        "3",
+        "14",
+        "27"
+      ]
+    ]
+  }
+}

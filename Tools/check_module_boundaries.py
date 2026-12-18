@@ -68,6 +68,7 @@ SPLIT_COMPONENTS = {
 # These case libraries ship in the CPU executable. Other benchmark sources
 # remain independent tests or research programs.
 CASE_SOURCES = {
+    "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "lbm3d_channel_case",
     "Benchmarks/TGV3D/PreprocessCase.cpp": "lbm3d_tgv3d_case",
     "Benchmarks/SquareDuct/PreprocessCase.cpp": "lbm3d_square_duct_case",
     "Benchmarks/Sphere3D/PreprocessCase.cpp": "lbm3d_sphere3d_case",

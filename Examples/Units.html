@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>exaflow · 工程单位换算</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f1f5f8;color:#153349;font:16px/1.6 system-ui,sans-serif;margin:0}
+main{max-width:1120px;margin:auto;padding:24px}
+header,article,section{margin-bottom:18px}
+header{border-left:5px solid #007e75;padding-left:18px}
+h1,h2,p{margin:0 0 9px}h1{font-size:26px}h2{font-size:18px}
+small,footer{color:#466074;font-size:14px}
+section,article{background:white;padding:20px;border:1px solid #dce5ea;border-radius:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px 20px}
+input,textarea,button{font:inherit;border:1px solid #8fa7b7;border-radius:5px;padding:6px 9px;color:inherit}
+input,textarea{display:block;width:100%;margin-top:4px}
+button{cursor:pointer;background:#edf6f6;margin:3px 8px 8px 0;font-size:14px}
+button:hover{background:#d1efec}
+pre,textarea{font:15px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+[hidden],output:empty{display:none}
+pre,output{display:block;padding:10px;background:#e1f5ef;color:#00594c}
+.warning{background:#fff0df;color:#8f3606}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{text-align:right;padding:9px;border-bottom:1px solid #dce5ea}
+th{background:#f2f7fa;color:#3c576a}
+</style>
+<main>
+<header><h1>exaflow　工程单位换算</h1>
+<small>SI → 无量纲输入 → 逐层格子单位　·　正六面体，固定 2:1 加密　·　离线计算</small></header>
+<section>
+<h2>参考量与网格</h2>
+<button id="vortex">TGV 192³ 示例</button><button id="channel">槽道 H32 示例</button><button id="highRe">槽道 H35 示例</button>
+<p><small>示例的 SI 尺度仅用于演示。TGV 取特征长度为边长除以 2π，槽道取半高和摩擦速度。峰值速度用于估算局部 Ma。</small></p>
+<div class="grid" id="parameters">
+<label>参考长度 L（m）<input id="length" type="number" step="any"></label>
+<label>参考速度 U（m/s）<input id="speed" type="number" step="any"></label>
+<label>运动黏度 ν（m²/s）<input id="viscosity" type="number" step="any"></label>
+<label>预计峰值速度（m/s）<input id="peak" type="number" step="any"></label>
+<label>无量纲参考长度 L*<input id="extent" type="number" step="any"></label>
+<label>无量纲参考速度 U*<input id="velocity" type="number" step="any"></label>
+<label>L0 无量纲格距 h₀<input id="spacing" type="number" step="any"></label>
+<label>最细层编号（单层填 0）<input id="finest" type="number" min="0" step="1"></label>
+</div>
+<label>估计摩擦速度 uτ（m/s，可选，配合平壁预检计算采样 y⁺）<input id="friction" type="number" step="any"></label>
+<label>平壁目标 y/δ（可选，填写时参考长度须为通道半高 δ）<input id="target" type="number" min="0" max="1" step="any"></label>
+<small>仅用于单层、x/z 周期、上下平壁的 Spalding 通道。按最近可用格心计算，等距时取靠壁层。实际采样高度及网格精度需另行验证。</small>
+</section>
+<output id="error" class="warning" hidden></output>
+<article id="results">
+<h2>求解输入与工况</h2>
+<output id="summary"></output>
+<pre id="config"></pre>
+<output id="sampling" hidden></output>
+<p id="scales"></p>
+<div class="scroll"><table>
+<thead><tr><th>层</th><th>h = Δt*</th><th>格距（m）</th><th>步长（s）</th><th>ν 格子值</th><th>τ 分子</th><th>反算 ν（m²/s）</th></tr></thead>
+<tbody id="levels"></tbody></table></div>
+<small>配置文件只填上方全局黏度。表中各层的格子黏度仅供核算。分子 τ 须大于 0.5，实际含 SGS 的有效 τ 随流场变化。</small>
+</article>
+<section>
+<h2>核对求解器预检（可选）</h2>
+<label>粘贴同一次 exaflow --check-config 的 # model_identity 和所有 # model_level 行
+<textarea id="log" rows="3" spellcheck="false" placeholder="# model_identity nu=…&#10;# model_level level=0 h=… tau_molecular=…"></textarea></label>
+<output id="check"></output>
+</section>
+<footer>每单位无量纲长度对应 L/L* 米，格子速度单位 c=U/U*。ν*=ν/(c L/L*)，Re=UL/ν，Ma=√3 U*。按 τ=0.5+3ν*/h 反算 SI 黏度。请按同一尺度换算几何、速度与时间。预估 Ma 不保证运行时峰值满足 Ma &lt; 0.3。页面不上传数据，也不写入配置文件。</footer>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const fmt = n => Number(n.toPrecision(9)).toString();
+function positive(value, name) {
+    if (!Number.isFinite(value) || value <= 0) throw Error(name + "必须是有限正数");
+    return value;
+}
+function calculate({length, speed, viscosity, peak, extent, velocity, spacing, finest}) {
+    if (!Number.isInteger(finest) || finest < 0 || finest > 1074)
+        throw Error("最细层编号须为非负整数，且 2 的负幂须可表示");
+    const meter = positive(length / extent, "长度单位");
+    const c = positive(speed / velocity, "速度单位");
+    const nu = positive(viscosity / meter / c, "无量纲黏度");
+    const re = positive(speed * length / viscosity, "Re");
+    const ma = positive(Math.sqrt(3) * velocity, "参考 Ma");
+    const maxMa = positive(Math.sqrt(3) * peak / c, "预计峰值 Ma");
+    const levels = [];
+    for (let level = 0; level <= finest; ++level) {
+        const h = positive(spacing * 2 ** (-level), "格距");
+        const dx = positive(h * meter, "物理格距");
+        const dt = positive(dx / c, "物理时间步");
+        const tau = 0.5 + 3 * nu / h;
+        if (!Number.isFinite(tau) || tau <= 0.5)
+            throw Error("L" + level + " 的分子 τ 无法表示为大于 0.5 的有限数，请调整尺度或网格");
+        const back = positive((tau - 0.5) / 3 * dx * (dx / dt), "反算黏度");
+        levels.push({level,h,dx,dt,lattice:nu/h,tau,back});
+    }
+    const loss = Math.max(...levels.map(row => Math.abs(row.back / viscosity - 1)));
+    return {meter,c,nu,re,ma,maxMa,levels,loss,viscosity};
+}
+function samplingPlan(result, extent, target, friction) {
+    if(result.levels.length !== 1) throw Error("平壁目标采样仅支持单层通道，请清空目标或检查层数");
+    if(!(target>0 && target<=1)) throw Error("目标 y/δ 须大于 0 且不超过 1");
+    const {h,dx}=result.levels[0];
+    const cells=2*extent/h, ny=Math.round(cells);
+    if(!Number.isSafeInteger(ny) || ny<2 || Math.abs(cells-ny)>1e-8)
+        throw Error("请核对通道半高和格距，跨两壁的格数须为不小于 2 的整数");
+    const pos=target*ny/2, nearest=Math.round(pos);
+    const tie=Math.abs(pos-nearest)<=4*Number.EPSILON*Math.max(1,pos);
+    const layer=Math.max(1,Math.min(Math.floor(ny/2),tie?nearest:Math.ceil(pos)));
+    const actual=(2*layer-1)/ny, y=positive((layer-0.5)*dx,"采样距离");
+    let note="ny = "+ny+"，最近可用格心 wall.sample_layer = "+layer+
+        "，实际 y/δ = "+fmt(actual)+"，采样距离 "+fmt(y)+" m";
+    if(friction) note+="，预计 y⁺ = "+fmt(positive(y*friction/result.viscosity,"y⁺"));
+    const delta=actual-target;
+    const offset=Math.abs(delta)>8*Number.EPSILON*Math.max(actual,target);
+    note+=offset?"。实际减目标 Δ(y/δ) = "+fmt(delta):"。格心与目标重合";
+    return {layer,note,offset};
+}
+function compare(text, result, friction, plan) {
+    const records = text.split(/\r?\n/).map(line => line.trim());
+    function rows(name) {
+        return records.filter(line => line.startsWith("# " + name + " ")).map(line => {
+            const row = Object.create(null);
+            for (const pair of line.split(/\s+/).slice(2)) {
+                const cut = pair.indexOf("=");
+                const key = pair.slice(0,cut);
+                if (cut < 1 || key in row) throw Error("模型记录字段无效或重复 " + key);
+                row[key] = pair.slice(cut+1);
+            }
+            return row;
+        });
+    }
+    const models = rows("model_identity"), levels = rows("model_level");
+    if (models.length !== 1 || levels.length !== result.levels.length)
+        throw Error("需要一条模型记录和 " + result.levels.length + " 条逐层记录");
+    function match(name, raw, expected) {
+        const value = Number(raw);
+        if (!Number.isFinite(value) || Math.abs(value / expected - 1) > 1e-12)
+            throw Error(name + " 不匹配，日志值 " + raw + "，预计值 " + expected);
+    }
+    match("ν*",models[0].nu,result.nu);
+    const model=models[0];
+    const planar=model.wall==="spalding=v1";
+    if(plan && !planar) throw Error("目标采样层与日志不匹配，须启用平壁 Spalding 模型");
+    if(planar){
+        const layer=Number(model.layer);
+        if(!Number.isSafeInteger(layer) || layer<1 || levels.length!==1)
+            throw Error("平壁采样层或层级无效");
+        match("平壁采样距离",levels[0].sample_distance,(layer-0.5)*result.levels[0].h);
+        if(plan && layer!==plan.layer)throw Error("采样层不匹配，日志为 "+layer+"，目标最近层为 "+plan.layer);
+    }
+    const distances = [];
+    result.levels.forEach(({level,h,tau}) => {
+        const row = levels[level];
+        if (row.level !== String(level)) throw Error("缺少或乱序的 L" + level);
+        match("L" + level + " h",row.h,h);
+        if (!(Number(row.tau_molecular) > 0.5)) throw Error("日志中的分子 τ 必须大于 0.5");
+        match("L" + level + " τ",row.tau_molecular,tau);
+        if (row.sample_distance === "per_facet") {
+            distances.push("曲面采样距离逐面变化，不推算统一的 y⁺。");
+        } else if (row.sample_distance !== undefined) {
+            const y = positive(Number(row.sample_distance) * result.meter, "采样距离");
+            let note = "L" + level + " 采样距离 " + fmt(y) + " m";
+            if (friction) note += "，预计 y⁺ = " + fmt(positive(y * friction / result.viscosity, "y⁺"));
+            distances.push(note);
+        }
+    });
+    return distances.join("　");
+}
+function update() {
+    el("results").hidden = true;
+    el("error").hidden = true;
+    el("check").textContent = "";
+    try {
+        const parameters = {};
+        for (const field of document.querySelectorAll("#parameters input")) {
+            const value = field.valueAsNumber;
+            parameters[field.id] = field.id === "finest" ? value :
+                positive(value,field.parentNode.firstChild.textContent);
+        }
+        const field = el("friction");
+        const friction = field.value || field.validity.badInput ? positive(field.valueAsNumber,"摩擦速度") : null;
+        const r = calculate(parameters);
+        const target=el("target");
+        const plan=target.value || target.validity.badInput ?
+            samplingPlan(r,parameters.extent,target.valueAsNumber,friction):null;
+        el("sampling").hidden=!plan;
+        el("sampling").textContent=plan?.note || "";
+        el("sampling").className=plan?.offset?"warning":"";
+        const notes = [];
+        if (Math.max(r.ma,r.maxMa) >= 0.3) notes.push("Ma 达到或超过 0.3，请降低 U* 并重新换算");
+        if (r.loss > 1e-9) notes.push("反算黏度精度损失超过 10⁻⁹，请检查 τ 与 0.5 的距离");
+        el("summary").className = notes.length ? "warning" : "";
+        el("summary").textContent = ["Re = " + fmt(r.re),"参考 Ma = " + fmt(r.ma),
+            "预计峰值 Ma = " + fmt(r.maxMa),"反算最大相对误差 " + fmt(r.loss),...notes].join("　");
+        el("config").textContent = "fluid.kinematic_viscosity = " + r.nu;
+        el("scales").textContent = "每单位长度 " + fmt(r.meter) + " m　每单位速度 " + fmt(r.c)
+            + " m/s　每单位时间 " + fmt(positive(r.meter / r.c,"时间单位")) + " s";
+        const body = el("levels");
+        body.replaceChildren();
+        for (const row of r.levels) {
+            const tr = body.insertRow();
+            for (const item of ["L"+row.level,fmt(row.h),fmt(row.dx),fmt(row.dt),fmt(row.lattice),String(row.tau),fmt(row.back)])
+                tr.insertCell().textContent = item;
+        }
+        el("results").hidden = false;
+        const text = el("log").value.trim();
+        el("check").className = "";
+        if (text) {
+            try {
+                const distances = compare(text,r,friction,plan);
+                el("check").textContent = "黏度、各层格距和分子 τ 与日志相符。速度、物理尺度和实际 Ma 仍需独立确认。" + distances;
+            } catch (error) {
+                el("check").className = "warning";
+                el("check").textContent = error.message;
+            }
+        }
+    } catch (error) {
+        el("error").textContent = error.message;
+        el("error").hidden = false;
+    }
+}
+function example(values, friction = "", target = "") {
+    el("target").value=target;
+    el("friction").value = friction;
+    document.querySelectorAll("#parameters input").forEach((field,i) => field.value = values[i]);
+    update();
+}
+el("vortex").onclick = () => example([1,1,1/1600,2,1,0.04,2*Math.PI/192,0]);
+el("channel").onclick = () => example([0.1,0.1,0.01/587.19,2.5,1,0.004,1/32,0],0.1);
+el("highRe").onclick = () => example([0.1,0.1,0.01/5185.897,4,1,0.004,1/35,0],0.1,0.1);
+document.addEventListener("input",update);
+el("vortex").click();
+</script>
+</html>

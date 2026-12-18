@@ -1,0 +1,10 @@
+valid: passed
+valid_composite_r2: passed
+invalid_composite_r2: passed
+partial_metrics: passed
+partial_metrics_r2: passed
+nonfinite: passed
+negative: passed
+negative_with_metrics: passed
+nonfinite_with_summary: passed
+nonfinite_r2: passed

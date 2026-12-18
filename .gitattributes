@@ -1,2 +1,7 @@
 # Preserve vendored upstream example inputs verbatim.
 Examples/**/inputs whitespace=-trailing-space,-blank-at-eof
+# Preserve the signed geometry headers and hash-checked DNS files verbatim.
+Benchmarks/ChannelWMLES/parallel_20261217/*.header -text whitespace=-trailing-space,-blank-at-eof
+Release/LES/reference/v31/* -text whitespace=-trailing-space,-blank-at-eof
+Release/LES/reference/v32/* -text whitespace=-trailing-space,-blank-at-eof
+Release/LES/notices/** -text whitespace=-trailing-space,-blank-at-eof

@@ -9,11 +9,17 @@
 #include <BoundaryConditions.H>
 
 #include <array>
+#include <memory>
 #include <vector>
 
 namespace lbm3d {
 
 class PhysicalPopulationReader;
+struct OpenMassTotals;
+struct EquilibriumSponge;
+namespace detail {
+struct AAWorkPlan;
+}
 namespace detail {
 struct OpenFaceState {
   amrex::Real density;
@@ -28,6 +34,17 @@ class OpenBoundary {
 public:
   OpenBoundary(DistributionFab& distribution, amrex::Box const& domain,
                BoundaryConditions const& boundary);
+  ~OpenBoundary();
+  // CUDA extended lambdas require public enclosing methods and group types.
+  struct MassWindow;
+  void SampleMass(PhysicalPopulationReader reader, bool before);
+
+  void BeginMass(detail::AAWorkPlan const& plan);
+  OpenMassTotals TakeMass(double cell_volume);
+  bool TracksMass() const { return bool(m_mass); }
+  void SampleSponge(PhysicalPopulationReader reader,
+                    amrex::MultiFab const& strength,
+                    EquilibriumSponge const& sponge, double tau);
   // Enqueue after HaloExchange::Finish; the caller synchronizes after all
   // boundary modules. old_step_even is the pre-advance step parity.
   void Apply(bool old_step_even, PhysicalPopulationReader post_step_reader);
@@ -39,6 +56,7 @@ private:
     std::vector<amrex::Box> intersections;
   };
 
+  std::unique_ptr<MassWindow> m_mass;
   DistributionFab& m_distribution;
   std::vector<LocalPlan> m_local_plans;
   amrex::GpuArray<int, 3> m_domain_lo{};

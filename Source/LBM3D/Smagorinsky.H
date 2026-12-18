@@ -8,7 +8,7 @@
 
 namespace lbm3d {
 
-// One lattice cell filter. The physical level spacing is already included
+// cs_squared stores (Cs * filter_width_ratio)^2. Level spacing is included
 // in tau and in the per-step impulse. Use physical, decoded incoming f_q.
 struct SmagorinskyRelaxation {
   amrex::Real tau;

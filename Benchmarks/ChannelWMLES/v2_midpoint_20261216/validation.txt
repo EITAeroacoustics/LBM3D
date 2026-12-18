@@ -1,0 +1,47 @@
+GPU 0 GPU-8b6d06ba-4747-be12-4474-5b0a6a51986a, serial single rank, paired wall time 131.024 s including CPU preprocessing and spectrum reduction.
+AA check L 5.940 s SGS 6.104 s. First SGS short launch rejected existing steps.xdmf before advancing, 1.462 s. Retry used unique filename.
+224227a3d84563a82557496c0dfde7842c45db8c354183a6a7ff88b9f0df3891  ../../../v2_192/inputs
+77e0c33943d67bf4e64fa193ba4a2b40484859545d98d8e651b0ec9c14871028  ../../../v2_192/laminar.dense.log
+68229de6b28a8f577818fb79141a3919ca8166d26e9aae341c82323d7d60d101  ../../../v2_192/laminar.log
+faf79f7526c99119d20856b5f6df2f9f7b5017cef7d1487eae705c6dccc3bd9f  ../../../v2_192/smagorinsky.dense.log
+01631b57e63bc27f9dd0c9569d4326ac4e59df15eeefec37bd2d5b93fa1d1758  ../../../v2_192/smagorinsky.log
+8282c38898c761ae007099b2b249a4b0fc5c11a1d2f81e93f0ab104bc6eb3809  ../../../v2_192/report.json
+4d9dfda2af0dd163b48b69147a8d52d4a155d9bb364ef2cff6a8e66968d1d66d  ../TGV3D/tgv_midpoint.py
+95b92d670bbc721bfdc90c97a35aee535be3a80c0f85ce0a6ae81d24956e4530  ../TGV3D/tgv_spectrum.py
+9d00c95362836d47f9dc7e647a3cccbe3fa41b49be1c5a99cfe20262911acfd3  ../TGV3D/tgv_spectrum_compare.py
+53027b3964451ed24fac300d75094b5f020e817f37cd97093e22c29ed944e353  ../TGV3D/tgv_fourier.py
+MPI initialized with 1 MPI processes
+LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 f_bytes=4 f_representation=rest_deviation macro_ncomp=0 macro_ngrow=0
+LBM_HALO_EXCHANGE active=1 pattern=aa rank0_local_values=3297024/13005576 rank0_send_values=0/0 rank0_recv_values=0/0
+[The         Arena] max space (MB) used      spread across MPI: [601 ... 601]
+{
+  "model": "laminar",
+  "peak_ma": {
+    "0": 0.06925421697692857,
+    "1": 0.0692177203758533,
+    "2": 0.06925431995782885
+  },
+  "temporary_bytes": 835208712,
+  "log_sha256": "6127d1bf0635eb8c53148b0dc544fee661faa53f748b2d34da8600f823a02dc5"
+}
+MPI initialized with 1 MPI processes
+TURBULENCE model=smagorinsky cs=0.10000000000000001 wall=resolved
+LBM_STORAGE mode=aa f_ncomp=19 f_ngrow=1 f_bytes=4 f_representation=rest_deviation macro_ncomp=0 macro_ngrow=0
+LBM_HALO_EXCHANGE active=1 pattern=aa rank0_local_values=3297024/13005576 rank0_send_values=0/0 rank0_recv_values=0/0
+[The         Arena] max space (MB) used      spread across MPI: [601 ... 601]
+{
+  "model": "smagorinsky",
+  "peak_ma": {
+    "0": 0.06925421697692857,
+    "1": 0.0692177203758533,
+    "2": 0.06925431835733122
+  },
+  "temporary_bytes": 835208712,
+  "log_sha256": "6b027a3d2c030667ffe7d16cc68632cb0b562a9b5d38b29124c5f3005d1607a0"
+}
+../../../prod/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/deps/amrex/lib/cmake/AMReX
+../../../prod/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+../../../prod/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=OFF
+../../../cpu/CMakeCache.txt:AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/deps/lbm3d-cpu-eb-20261212/eb-prod-jqdg_51c/hf/unified/amcpu/lib/cmake/AMReX
+../../../cpu/CMakeCache.txt:LBM_DISTRIBUTION_FP32:BOOL=ON
+../../../cpu/CMakeCache.txt:LBM_ENABLE_TEST_HOOKS:BOOL=OFF

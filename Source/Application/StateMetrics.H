@@ -4,13 +4,17 @@
 namespace lbm3d {
 class LBM3D;
 class CompositeStateSampler;
+struct CompositeMoments;
+struct MachPeak;
+
+void PrintMachPeak(int step, double max_ma, MachPeak const& peak);
 
 // Mean values use the level's valid cells, which may cover only part of its
 // geometry domain. Composite physical metrics use ComputeCompositeMoments.
-void PrintStateMetrics(LBM3D const& solver);
+double PrintStateMetrics(LBM3D const& solver);
 void ValidateFinalState(LBM3D const& solver);
-// Check all physical levels with one MPI reduction, retaining the bad level.
-void ValidateCompositeState(CompositeStateSampler const& sampler);
+// Use the integrals and extrema scan for validation. Locate failures on demand.
+CompositeMoments CheckedCompositeMoments(CompositeStateSampler const& sampler);
 
 } // namespace lbm3d
 

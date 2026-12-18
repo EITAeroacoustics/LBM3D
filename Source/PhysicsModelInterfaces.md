@@ -1,8 +1,12 @@
 # P4 物理模型接口与迁移方案
 
+> 本版本以[LES 冻结范围](../Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。下文涉及曲面壁面函数、采样和研究测试接口的内容属于历史设计。
+
 **迁移进度（2026-12-15）**　P1 已拆分 [kernel 与 solver](CoreExtensions.md#单层推进接口)。P2 第一阶段将 AA 和 IBM 共用的主机松弛分派移至 [RelaxationPolicy.H](LBM3D/RelaxationPolicy.H)，碰撞公式仅依赖策略的 EffectiveTau。奇步拆分保留原分子松弛限制。平壁和曲面采样通过 [WallLaw.H](LBM3D/WallLaw.H) 分别绑定同一标量律，采样、单位转换和写回仍由调用方负责。自定义调用方直接使用 DispatchRelaxation 时须包含 RelaxationPolicy.H。只链接 ibm 的调用方若还使用单层驱动，需显式链接 solver。
 
-**下文为迁移设计。** 具体模型参数仍出现在构造函数和物理读取器中。统一参数计划、按模型声明执行约束及新增模型注册尚未实现。 基线为 `codex/lbm3d-amrex-release` 的 `d4f53af`。本轮承接[已完成的应用层模型规则](../Tests/Reviews/core_p4_20261215.md)，进一步隔离内核选择和壁面律。下文新增的类型与函数均为拟议接口。模型的数值研究与物理验收仍按[湍流与壁面模型计划](TurbulencePlan.md)独立推进。
+**WMLES 支线进度**　应用层以 [SolverInput](Application/SolverInput.H) 保存完整选择，生成驱动用的 [PhysicsParameters](LBM3D/PhysicsParameters.H) 和独立曲面参数。两种采样器在内核启动前分别绑定四参数标量律。默认模型身份沿用旧文本，非默认值见[输入手册](../Examples/InputNames.md)。验证样例与生产构建分离，覆盖范围见[支线记录](../Benchmarks/ChannelWMLES/P4_RESULTS.md)。
+
+**下文保留迁移设计。** 基线为 `codex/lbm3d-amrex-release` 的 `d4f53af`。本轮承接[已完成的应用层模型规则](../Tests/Reviews/core_p4_20261215.md)，进一步隔离内核选择和壁面律。下文新增的类型与函数均为拟议接口。模型的数值研究与物理验收仍按[湍流与壁面模型计划](TurbulencePlan.md)独立推进。
 
 **当前范围。** 湍流闭合只考虑 LES，壁面函数独立选择。螺旋桨滑移网格的参考系、跨域输运和同步单独设计，见[两条开发线的接口与迁移方案](LESAndSlidingInterface.md)。[多域和多固体装配](RegionAssembly.md)持有区域、运动及固体归属。P4 不在驱动或松弛模型中预埋动网格开关。下文的零改动目标针对迁移后的同类模型扩展。
 
@@ -118,7 +122,7 @@ struct ExampleRelaxation {
 
 ### 4.2 标量壁面律
 
-两种采样器共用拟议的 `WallLawDispatch.H`。主机在采样内核启动前选定壁面律，设备侧只调用 `law.Solve(...)`。现有 [SpaldingLaw](LBM3D/Spalding.H) 的静态函数可以直接通过对象调用。若分离 `WallShear` 的声明，原头文件仍导出该类型。
+当前通过 [WallLaw.H](LBM3D/WallLaw.H) 中两个类型别名做编译期绑定。下方回调展示未来多个生产模型的分派接口。主机在采样内核启动前选定壁面律，设备侧只调用 `law.Solve(...)`。现有 [SpaldingLaw](LBM3D/Spalding.H) 的静态函数可以直接通过对象调用。若分离 `WallShear` 的声明，原头文件仍导出该类型。
 
 ```cpp
 template <typename Launch>

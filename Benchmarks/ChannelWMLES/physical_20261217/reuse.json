@@ -1,0 +1,39 @@
+{
+  "converted_1080000": {
+    "identity": "16432689448595143689",
+    "sha256": "efa620369862e22b6c5f563bee1fe309e05280d9cf98720c5ff6b3d756bf73a6",
+    "bytes": 302579712,
+    "model": "D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=6.8121051107818585e-06 smagorinsky=v1 cs=0.10000000000000001 wall=spalding=v1 kappa=0.4 B=5.5 sample=old_center layer=7 static=0"
+  },
+  "mature_1200000": {
+    "identity": "80277525935004227",
+    "sha256": "0f7003f9467bbee28bb1911135b762a7a32025e41a4e63449a4a67b5b43a1cc3",
+    "bytes": 302579712,
+    "model": "D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=6.8121051107818585e-06 smagorinsky=v1 cs=0.10000000000000001 wall=spalding=v1 kappa=0.4 B=5.5 sample=old_center layer=7 static=0"
+  },
+  "state_962500": {
+    "Header": "77c606b666b1aa053f5245aaf374240be7610f44102503cac57adf732fb23dee",
+    "AA_0/State.h5": "fad8fa408511fa4c44925d046d5b36e889740ac84bbeff26638850f2e34a81a1",
+    "model": "D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=7.7132268535221583e-07 smagorinsky=v1 cs=0.10000000000000001 wall=spalding=v1 kappa=0.4 B=5.5 sample=old_center layer=4 static=0"
+  },
+  "mid_1487500": {
+    "Header": "51c42d5e62e87b196bcadbf3fbdfd1bb0345f00ba8e832ec7f9e178b9e79caf0",
+    "AA_0/State.h5": "b51d772c118adc87ea230e9f9b23e81f0d1328eed749f053802841f2213bef70",
+    "model": "D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=7.7132268535221583e-07 smagorinsky=v1 cs=0.10000000000000001 wall=spalding=v1 kappa=0.4 B=5.5 sample=old_center layer=4 static=0"
+  },
+  "mirror_1487500": {
+    "Header": "0cf5c842a422980e1375eecb9b58c839b88d88d114ad357ed3c15fa832c4509b",
+    "AA_0/State.h5": "960735106e40ffe8e404643c0e2198ea2bf2d8a667dc9ee3d1bee1e43bc94296",
+    "model": "D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=7.7132268535221583e-07 smagorinsky=v1 cs=0.10000000000000001 wall=spalding=v1 kappa=0.4 B=5.5 sample=old_center layer=4 static=0"
+  },
+  "mid_2012500": {
+    "Header": "7e103461981382cb0b4602c75266da9998dbb76d72339a3724047d410d12808e",
+    "AA_0/State.h5": "132dfe793c43d5a2d02c0c807bf1d91e74e8209be3ad69628f253ea1dbfad115",
+    "model": "D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=7.7132268535221583e-07 smagorinsky=v1 cs=0.10000000000000001 wall=spalding=v1 kappa=0.4 B=5.5 sample=old_center layer=4 static=0"
+  },
+  "mid_2100000": {
+    "Header": "4912f10cbfdea16984b73a6bcbd029ccced4f8fdcb2527290378d520677dbde9",
+    "AA_0/State.h5": "97caf5a0737d0d4e213f23ee669c5ddc79868c11f5707cbd43cf274a0fef11cd",
+    "model": "D3Q19 BGK EQ3 AA dimensionless rest_deviation 4 rho0=1 weights=v1 nu=7.7132268535221583e-07 smagorinsky=v1 cs=0.10000000000000001 wall=spalding=v1 kappa=0.4 B=5.5 sample=old_center layer=4 static=0"
+  }
+}

@@ -42,11 +42,27 @@ void ValidateFinalState(LBM3D const& solver) {
   RequireValidState(CheckPhysicalState(solver));
 }
 
-void ValidateCompositeState(CompositeStateSampler const& sampler) {
-  RequireValidState(sampler.CheckState());
+CompositeMoments CheckedCompositeMoments(CompositeStateSampler const& sampler) {
+  auto const moments = sampler.Moments();
+  if (!moments.Valid()) {
+    RequireValidState(sampler.CheckState());
+    amrex::Abort("Invalid composite metrics without a located invalid cell.");
+  }
+  return moments;
 }
 
-void PrintStateMetrics(LBM3D const& solver) {
+void PrintMachPeak(int step, double max_ma, MachPeak const& peak) {
+  if (peak.level < 0)
+    return;
+  amrex::Print() << std::setprecision(17) << "LBM_MACH_PEAK step=" << step
+                 << " max_ma=" << max_ma << " level=" << peak.level
+                 << " level_step=" << peak.level_step << " rank=" << peak.rank
+                 << " cell=" << peak.cell[0] << ',' << peak.cell[1] << ','
+                 << peak.cell[2] << " position=" << peak.position[0] << ','
+                 << peak.position[1] << ',' << peak.position[2] << '\n';
+}
+
+double PrintStateMetrics(LBM3D const& solver) {
   PhysicalStateMetrics const metrics = ReducePhysicalStateMetrics(solver);
   if (!metrics.Valid()) {
     std::ostringstream message;
@@ -66,7 +82,10 @@ void PrintStateMetrics(LBM3D const& solver) {
                  << " mean_kinetic=" << metrics.mean_kinetic
                  << " nonfinite=" << metrics.nonfinite
                  << " min_rho=" << metrics.min_rho << " min_f=" << metrics.min_f
-                 << '\n';
+                 << " max_ma=" << metrics.max_ma << '\n';
+  PrintMachPeak(solver.Step(), metrics.max_ma, metrics.peak);
+  auto const h = solver.DomainGeometry().CellSizeArray();
+  return metrics.mean_rho * metrics.valid_cells * h[0] * h[1] * h[2];
 }
 
 } // namespace lbm3d

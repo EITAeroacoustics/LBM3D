@@ -1,0 +1,16 @@
+package.directory = channel
+fluid.kinematic_viscosity = 7.7132268535221583e-07
+turbulence.model = smagorinsky
+turbulence.cs = 0.10
+turbulence.filter_width_ratio = 1
+wall.model = spalding
+wall.kappa = 0.4
+wall.intercept = 5.5
+wall.sample_layer = 4
+run.max_steps = 9
+log.progress_interval_steps = 6250
+log.metrics_interval_steps = 1
+log.wall_interval_steps = 1
+checkpoint.prefix = pilot
+checkpoint.hdf5_driver = mpio
+wall.reflection = shifted_centered

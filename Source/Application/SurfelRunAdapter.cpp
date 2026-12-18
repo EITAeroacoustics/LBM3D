@@ -51,12 +51,11 @@ void ReduceAndPrintIbmLoad(int step, double time_step,
 
 } // namespace
 
-SurfaceOptions ReadSurfaceOptions(LoadedCasePackage const& package,
-                                  WallModel wall,
+SurfaceOptions ReadSurfaceOptions(LoadedCasePackage const& package, WallModel,
                                   DiagnosticsConfig const& diagnostics,
                                   bool user_mode, bool check_only) {
   amrex::ParmParse ibm_params("ibm");
-  bool const feedback = wall == WallModel::EbSpalding;
+  constexpr bool feedback = false;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       diagnostics.surface_path.empty() ||
           (package.has_surfels && LevelCount(package) > 1),
@@ -200,20 +199,31 @@ void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {
       std::move(cell_volumes));
 }
 
+double SurfelRunAdapter::FluidMass(std::vector<LBM3D const*> const& levels,
+                                   double composite_mass) {
+  // Reuse the cut-cell correction when metrics, balance and final output
+  // coincide.
+  if (m_mass_step != levels.front()->Step()) {
+    std::vector<PhysicalPopulationReader> readers;
+    readers.reserve(levels.size());
+    for (LBM3D const* solver : levels) {
+      readers.push_back(solver->MakePhysicalPopulationReader());
+    }
+    m_missing_mass = m_fluid_correction->MissingFluidMass(readers);
+    m_mass_step = levels.front()->Step();
+  }
+  return composite_mass - m_missing_mass;
+}
+
 void SurfelRunAdapter::PrintFluidMass(char const* label,
                                       std::vector<LBM3D const*> const& levels,
                                       double composite_mass) {
-  std::vector<PhysicalPopulationReader> readers;
-  readers.reserve(levels.size());
-  for (LBM3D const* solver : levels) {
-    readers.push_back(solver->MakePhysicalPopulationReader());
-  }
-  double const missing_mass = m_fluid_correction->MissingFluidMass(readers);
+  double const fluid_mass = FluidMass(levels, composite_mass);
   double const missing_volume = m_fluid_correction->MissingFluidVolume();
   amrex::Print() << std::setprecision(17) << label
                  << " step=" << levels.front()->Step()
                  << " fluid_volume=" << m_base_volume - missing_volume
-                 << " fluid_mass=" << composite_mass - missing_mass << '\n';
+                 << " fluid_mass=" << fluid_mass << '\n';
 }
 
 #if LBM_ENABLE_TEST_HOOKS

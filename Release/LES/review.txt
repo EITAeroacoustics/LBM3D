@@ -1,0 +1,18 @@
+Source/LBM3D/Smagorinsky.H: 成功
+Source/LBM3D/RelaxationPolicy.H: 成功
+Source/LBM3D/PhysicsParameters.H: 成功
+Source/LBM3D/Collision.H: 成功
+Source/LBM3D/Moments.H: 成功
+C archive verified, 45838 time steps, 24 spectra
+h48 low [4.9429, 0.0889, -0.1798]
+h48 high [4.9106, 0.0634, -0.1803]
+('high_u', 3.797153252676275)
+long low [0.8642, 0.4506, -0.1978]
+long high [0.8799, 0.4707, -0.1975]
+{'rho': 0.07187696268253556, 'u': 0.0012557597238905362, 'w': 5.611895845004263e-05}
+('high_u', 3.3219110120576185)
+reverse low [0.8454, 0.4318, -0.1998]
+reverse high [0.8881, 0.4848, -0.2005]
+{'rho': 0.06881371789924344, 'u': 0.0012923615907682786, 'w': 5.715078815277907e-05}
+('low_u', 3.232345509399566)
+W2.2 profile and margin replay passed

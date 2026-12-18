@@ -19,11 +19,10 @@ struct InitialState {
   amrex::Real uz;
 };
 
-inline InitialState InitializeCell(int i, int j, int k,
-                                   std::array<amrex::Real, 3> const& prob_lo,
-                                   std::array<amrex::Real, 3> const& prob_hi,
-                                   std::array<amrex::Real, 3> const& dx,
-                                   amrex::Real u0) {
+AMREX_GPU_HOST_DEVICE inline InitialState
+InitializeCell(int i, int j, int k, std::array<amrex::Real, 3> const& prob_lo,
+               std::array<amrex::Real, 3> const& prob_hi,
+               std::array<amrex::Real, 3> const& dx, amrex::Real u0) {
   constexpr amrex::Real rho0 = 1.0;
   constexpr amrex::Real cs2 = 1.0 / 3.0;
   const amrex::Real two_pi = 2.0 * amrex::Math::pi<amrex::Real>();

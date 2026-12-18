@@ -1,0 +1,10 @@
+package.directory = package
+fluid.kinematic_viscosity = 0.000025
+run.max_steps = 100000
+run.stop_simulation_time = 250
+log.progress_interval_steps = 1000
+log.metrics_interval_steps = 1
+
+log.resource_usage = 1
+volume.output_file = laminar.h5
+series.interval_steps = 764

@@ -1,5 +1,7 @@
 # exaflow 实施任务
 
+> **本支线已冻结为 [exaflow-les-baseline-20261218](Release/LES/README.md)**。以 W2.2 C 版限定签收为准，保留 A5 LES 和平壁 Spalding。曲面 WMLES 暂停。以下原核心项目记录保留供追溯。
+
 当前阶段的架构、已交付能力和后续工作见[核心开发基线](BASELINE.md)。历史试验按各自版本与验收范围解读。
 
 本文件只记录交付门槛与后续任务依赖。物理目标见[项目目标](项目目标.md)，当前实现见[求解器说明](Source/README.md)，测试判据和结果见[TGV 测试说明](Benchmarks/TGV3D/TESTS.md)。

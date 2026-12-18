@@ -1,0 +1,32 @@
+{
+  "archive": {
+    "identity": "14500798180326402642",
+    "sha256": "079ab0521c973061f717ddb4268cb3fd703f570f6d3e407361600188f39e345f",
+    "bytes": 302579712
+  },
+  "boundary_error": 1.887379141862766e-15,
+  "fields": [
+    "u",
+    "v",
+    "uv",
+    "vv",
+    "rho",
+    "w",
+    "uu",
+    "ww",
+    "uw",
+    "vw",
+    "mol_xy",
+    "sgs_xy",
+    "rho_u",
+    "rho_w",
+    "mol_zy",
+    "sgs_zy"
+  ],
+  "wall": [
+    "low_x",
+    "high_x",
+    "low_z",
+    "high_z"
+  ]
+}

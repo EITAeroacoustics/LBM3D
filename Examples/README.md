@@ -14,21 +14,54 @@ export PATH="$EXAFLOW_ROOT/bin:$PATH"
 
 前处理、求解和计时验证程序只接受 `--check-config 文件名` 或 `--config 文件名`。每次指定一个文件。不能直接传入 AMReX 输入文件、附加 `键=值` 或用命令行覆盖参数。批量计算时为每个任务准备独立配置并先预检。
 
+## 离线查看求解日志
+
+在求解配置中加入 `log.resource_usage = 1`，按需设置 `log.metrics_interval_steps`。运行[平壁通道](ChannelWMLES/README.md)前处理后，分别保留两段标准输出。
+
+```sh
+exaflow --config statistics.inputs > first.log
+exaflow --config restart.inputs > second.log
+```
+
+固定驱动 Reτ=587.19 标准通道可用[平壁通道统计](ChannelWMLES/Statistics.html)合并首段和续算日志，查看流量、实际摩阻、末窗趋势和统计精度。详见[适用条件](ChannelWMLES/README.md#多段统计)。
+
+在现代浏览器打开安装目录中的 [RunReport.html](RunReport.html)，选择一个日志。页面分段读取本地文件，无需网络、Python 或上传。多卡作业需合并所有 rank 的标准输出，保留每条记录的原始行，不要加进程名前缀。一次只选一段，避免拼接不同分区和重启前后的数据。
+
+- 先看最大 Ma 和最小分布的采样步号。若 Ma ≥ 0.3 且有 `LBM_MACH_PEAK` 记录，可复制首次及峰值位置的 CSV 点表复跑探针。
+- 开放域可在求解配置加 `log.open_mass_balance = 1`，查看平均净流入率、外推改写量、缓冲源项和残差。[字段和结算时刻](InputNames.md)说明如何核对质量变化。
+- 在进程明细中切换 run、checkpoint 或 frame 等阶段，输入 rank 查看它的阶段排名、实际更新量与曲面负担。报告按每个 rank 的阶段累计值比较，要求同一阶段各进程步号齐全。重复、截断和缺失会显示提示。耗时最大值与平均值之比受等待和输出影响，正式性能测试仍应关闭资源日志。
+- `run` 折合时间等于最长进程的 run 秒数除以本段实际完成的粗步数。恢复作业会扣除恢复步号，零步作业不显示该值。单独的终态断点可能在 run 之后。各字段见[输入说明](InputNames.md)。
+
+## 从工程物性换算求解输入
+
+用浏览器打开安装目录中的 [Units.html](Units.html)。可离线使用，无需安装 Python。输入 SI 参考长度、参考速度、运动黏度和估计峰值速度，再给出相同参考量在算例中的无量纲长度、速度、L0 格距和最细层编号。格距用无量纲域长除以该方向格数，三个方向须一致。选择示例会覆盖换算输入，保留粘贴的日志。
+
+1. 将页面给出的 `fluid.kinematic_viscosity` 写入求解配置。前处理几何和 STL 的 SI 坐标除以页面给出的长度单位，速度除以速度单位，物理秒数除以时间单位。沿用无量纲配置和案例包，页面不会改写文件。
+2. 前处理后运行 `exaflow --check-config run.inputs`，把同一次输出的 `# model_identity` 和各行 `# model_level` 粘贴到页面，核对黏度、格距及分子松弛时间。除格距外还要独立确认实际几何和速度与换算尺度一致。日志匹配不会检查实际峰值 Ma。
+3. 平壁可给出估计摩擦速度，在包含 `sample_distance` 的日志下查看采样点物理距离与预计 y⁺。曲面需要逐面评估。参考速度取摩擦速度时，页面中的 Re 为 Reτ，峰值速度须按实际流速估计。
+4. 单层平壁通道可把参考长度设为半高 δ，再填目标 y/δ。页面按两壁之间的格数 ny 和格心位置 (2L−1)/ny 给出最近可用的 `wall.sample_layer`，等距时取靠壁层。请先确认 ny 与实际案例包一致。网格加密后重新计算 L，并核对实际高度、偏差和预计 y⁺。如果误差不可接受，请调整网格。页面仅核对给定尺度和日志字段，无法从模型记录确认几何边界。
+
+[高雷诺数通道](ChannelWMLES/README.md#高雷诺数通道流-reτ5200)示例取目标 0.1。半高 35 格对应第 4 格，半高 25 格对应第 3 格。两者预计 y⁺ 均为 518.5897，但后者在成熟窗口的流量和速度剖面超差。采样高度匹配不保证精度。
+
+TGV 示例用 U*=0.04、L*=1、域长 2π、192 格，得到 Re=1600、ν*=0.000025。槽道示例取半高 0.1 m、摩擦速度 0.1 m/s、ν=0.01/587.19 m²/s，半高与摩擦速度的无量纲值为 1 和 0.004，对应 [H32 输入](ChannelWMLES/run.inputs)。改变 U* 需同步换算初始速度、入口速度、驱动力和时间。以密度基准归一后，单位质量体积力对应加速度，SI 加速度乘以长度单位再除以速度单位的平方得到无量纲加速度。
+
 ## 选择模板
 
 | 目录 | 计算 | 终态检查 |
 | --- | --- | --- |
 | UniformFlow | 均匀来流，100 步 | `centerline.csv` 的三点时间序列 |
 | [WallComparison](WallComparison/) | 静止无滑移壁与完全滑移壁，10 步 | `slip.csv` 的两处近壁速度 |
-| [ChannelWMLES](ChannelWMLES/) | 单层平行板通道，Smagorinsky + Spalding，100 步 | 配置与短程运行检查，均匀启动不用于湍流统计 |
+| [ChannelWMLES](ChannelWMLES/README.md) | 单层平行板通道，Smagorinsky + Spalding，100 步 | 均匀启动只查流程。另有两段各 200 步的壁面统计与续算示例 |
 | TGV3D | 64³ 全周期 Taylor–Green 涡，11 步 | 第 10、11 步 `LBM_METRICS` |
 | SquareDuct | 32×8×32 方管，沿 y 方向施加均匀力，400 步 | `sample_plane.xdmf` 的 1,024 个格心 |
 | FixedSTL | 固定 STL，选[外流区域加密](FixedSTL/external.inputs)或全周期显式布局 | 载荷、中心截面和表面密度 |
 | Assembly | 两份独立 STL 的固定双球 | 分体与总载荷 |
-| NonconvexSTL | L 形非凸体，与 FixedSTL 共用 EB2 | 同上 |
+| [NonconvexSTL](NonconvexSTL/README.md) | L 形非凸体，与 FixedSTL 共用 EB2 | 基础反射输出切面和表面。 |
 | RefinedTGV | 全周期两层嵌套 | 中心截面 |
 | RefinedSphere3D | 四层球体，x 入口出口，y 自由滑移和对称，z 远场，六面缓冲 | 载荷、中心截面和表面密度 |
 | SquareDuctScaling | 验证版 T16，128³ 单卡示例 | 仅日志中的 20 步计时 |
+
+需要三维扰动初态时，启用基准案例的 CPU 安装包还提供 ChannelWMLES/perturbed.inputs。按[三维扰动通道](InputNames.md#三维扰动通道)在新目录中搭配原 run.inputs 使用。
 
 基础运行组件包含 UniformFlow、WallComparison 和 ChannelWMLES。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
 

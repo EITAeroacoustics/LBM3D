@@ -1,0 +1,161 @@
+{
+  "solver": "900a2eb42841c6188963dbbd68357777e7542bae9ad6b4cda0cfe1c4aa018e56",
+  "preprocess": "12116c1a616a267510c8321e5f5f36ff9bf17428f2c5b8cc28d5d90bcc806940",
+  "reference": "30a11299742eb4d462a5f2ef438f3d2a06d5337f6afd9f52963c526011117548",
+  "dns": "60bfeaee2dd32de1b9e7171c70cf3774b6053d82a785d526c055547a0757017a",
+  "grids": {
+    "192": {
+      "pre_input_sha256": "9367fb436c9a316a37575c4dda4d8c695570e9b283f2c56fb21c6c7fe3f3417b",
+      "runs": {
+        "laminar": {
+          "original_sha256": "68229de6b28a8f577818fb79141a3919ca8166d26e9aae341c82323d7d60d101",
+          "max_sampled_ma": 0.10574193542599744,
+          "run_seconds": 56.2324,
+          "input_sha256": "6c6432c07b2ba5a72737674f2090e9aad5c77840aacd107d17b582bd447a2bbc",
+          "scalars": {
+            "grid": 192,
+            "steps": 7640,
+            "samples": 208,
+            "time_end": 10.000736613927508,
+            "energy_end": 0.07359878136092173,
+            "dns_energy_end": 0.07447086852532198,
+            "energy_relative_rms": 0.0033021691033689213,
+            "energy_relative_max": 0.011710447073726812,
+            "dissipation_peak_normalized_rms": 0.012842889023337679,
+            "dissipation_peak": 0.013109333249469777,
+            "dns_dissipation_peak": 0.012857528187,
+            "dissipation_peak_relative_error": 0.019584251250125348,
+            "dissipation_peak_time": 8.96008404742589,
+            "dns_dissipation_peak_time": 8.97,
+            "dissipation_peak_time_error": 0.009915952574111486,
+            "mass_drift": 7.44165840060873e-11,
+            "minimum_population": 0.020542334558235273,
+            "nonfinite": 0,
+            "log_sha256": "5191a1bfaba1f67d0fe34fb67b9b793586aab814081cd310ab3666beadc13ae4",
+            "checks": {
+              "energy_relative_rms": true,
+              "dissipation_peak_normalized_rms": true,
+              "dissipation_peak_relative_error": true,
+              "dissipation_peak_time_error": true,
+              "mass_drift": true
+            },
+            "passed": true
+          },
+          "mach": {
+            "samples": 7640,
+            "interval": 1,
+            "peak_step": 6269,
+            "max_ma": 0.10607752873965433
+          },
+          "phase_error": {
+            "phases": 37,
+            "minimum": 0.0007529740011413821,
+            "maximum": 0.0478768638049889,
+            "outside": 0
+          },
+          "minimum_population": 0.020473150795118675,
+          "minimum_density": 0.9945291613994416,
+          "mass_drift": 7.473777152711136e-11,
+          "dense_sha256": "a9f2a528b50ef3319f33278a7821f84435746d38148e65138ebd7a3e4468ac69",
+          "spectrum_sha256": "365b73ae59a49c8bc00c5b8cdcc1e7bb8e328570691620885384dc2e8451b7f1",
+          "temporary_bytes": 2647187584,
+          "max_parseval": 5.656095735629663e-16,
+          "errors": {
+            "5": {
+              "last_shell": 95,
+              "l1": 0.0020597948271796757,
+              "l1_through_63": 0.0020072050427499795,
+              "below_suggested_limit": true
+            },
+            "9": {
+              "last_shell": 95,
+              "l1": 0.04734334594700453,
+              "l1_through_63": 0.046842165104288735,
+              "below_suggested_limit": true
+            },
+            "10": {
+              "last_shell": 95,
+              "l1": 0.05325421035424739,
+              "l1_through_63": 0.05291071169612008,
+              "below_suggested_limit": true
+            }
+          }
+        },
+        "smagorinsky": {
+          "original_sha256": "01631b57e63bc27f9dd0c9569d4326ac4e59df15eeefec37bd2d5b93fa1d1758",
+          "max_sampled_ma": 0.10207821539064955,
+          "run_seconds": 56.8705,
+          "input_sha256": "e420aea92cbcb40ab8bef0e79d1ba7987a97b0b685d00fb9747843301c420de4",
+          "scalars": {
+            "grid": 192,
+            "steps": 7640,
+            "samples": 208,
+            "time_end": 10.000736613927508,
+            "energy_end": 0.07300120686753978,
+            "dns_energy_end": 0.07447086852532198,
+            "energy_relative_rms": 0.009077168177891259,
+            "energy_relative_max": 0.019734718916061503,
+            "dissipation_peak_normalized_rms": 0.017597947208242704,
+            "dissipation_peak": 0.012709519988727722,
+            "dns_dissipation_peak": 0.012857528187,
+            "dissipation_peak_relative_error": 0.011511403756588833,
+            "dissipation_peak_time": 8.863218273940204,
+            "dns_dissipation_peak_time": 8.97,
+            "dissipation_peak_time_error": 0.10678172605979697,
+            "mass_drift": 5.4729443199619254e-11,
+            "minimum_population": 0.021457187158779964,
+            "nonfinite": 0,
+            "log_sha256": "9309c7e95a2bc56fddeebf52e41db46edf903a6e6c54298242609e87645ae007",
+            "checks": {
+              "energy_relative_rms": true,
+              "dissipation_peak_normalized_rms": true,
+              "dissipation_peak_relative_error": true,
+              "dissipation_peak_time_error": true,
+              "mass_drift": true
+            },
+            "passed": true
+          },
+          "mach": {
+            "samples": 7640,
+            "interval": 1,
+            "peak_step": 6297,
+            "max_ma": 0.10214469801669662
+          },
+          "phase_error": {
+            "phases": 37,
+            "minimum": 0.06751181788992433,
+            "maximum": 0.11463570769377185,
+            "outside": 0
+          },
+          "minimum_population": 0.021453655117915735,
+          "minimum_density": 0.9948532736052587,
+          "mass_drift": 5.6466609166250237e-11,
+          "dense_sha256": "13a5f2dfc890c38b4299980d29c50b2495bd4ef5c3395ca2560bd9dbee0b6d0c",
+          "spectrum_sha256": "9c0fd781356536f8a614efa135be735b55e3bf945dd38980e29ef7d916f4fd80",
+          "temporary_bytes": 2647187584,
+          "max_parseval": 1.4102670777265929e-15,
+          "errors": {
+            "5": {
+              "last_shell": 95,
+              "l1": 0.003546941007222607,
+              "l1_through_63": 0.0034786770871108996,
+              "below_suggested_limit": true
+            },
+            "9": {
+              "last_shell": 95,
+              "l1": 0.05290079232491115,
+              "l1_through_63": 0.05174317037843767,
+              "below_suggested_limit": true
+            },
+            "10": {
+              "last_shell": 95,
+              "l1": 0.06153451270534459,
+              "l1_through_63": 0.06075407706124831,
+              "below_suggested_limit": true
+            }
+          }
+        }
+      }
+    }
+  }
+}

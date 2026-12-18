@@ -1,0 +1,7 @@
+package.directory = channel
+fluid.kinematic_viscosity = 6.8121051107818585e-06
+turbulence.model = smagorinsky
+turbulence.cs = 0.10
+wall.model = spalding
+wall.reflection = shifted_centered
+wall.sample_layer = 7

@@ -1,0 +1,3 @@
+e0eba377ab22a5bbc512f5c67ae0d162dcbe58af55851f47270ea323f7100bc3  deps/hdf5/lib/libhdf5.a
+dcb70b09d67e5ab761f552b5ca6e1e51b9b8e06cbf73f0c7ff4bfeb6eec9b2f4  deps/amrex/lib/libamrex_3d.a
+8a7544bbdfc7e8ec627fe0ac2399dfbf15cdb45c342b31e18937bcef8a716630  unified/amcpu/lib/libamrex_3d.a

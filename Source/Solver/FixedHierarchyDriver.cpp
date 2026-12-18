@@ -1,4 +1,5 @@
 #include "FixedHierarchyDriver.H"
+#include "LevelStepObserver.H"
 #include <MpiProfile.H>
 #include "RunControl.H"
 
@@ -17,8 +18,9 @@ using namespace amrex;
 namespace lbm3d {
 
 FixedHierarchyDriver::FixedHierarchyDriver(
-    SolverParameters parameters, std::vector<CaseDefinition> definitions,
-    std::vector<Geometry> geometries, std::vector<GridLayout> layouts)
+    SolverParameters parameters, PhysicsParameters physics,
+    std::vector<CaseDefinition> definitions, std::vector<Geometry> geometries,
+    std::vector<GridLayout> layouts)
     : m_control(std::make_unique<detail::RunControl>(parameters)) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       definitions.size() >= 2 && definitions.size() == geometries.size() &&
@@ -27,7 +29,7 @@ FixedHierarchyDriver::FixedHierarchyDriver(
       "layout for at least two levels.");
   auto const& base_boxes = layouts.front().boxes;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      parameters.spalding_layer == 0,
+      !physics.planar_wall,
       "wall.model=spalding requires a single-level planar channel.");
   auto const& base_domain = geometries.front().Domain();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -71,8 +73,8 @@ FixedHierarchyDriver::FixedHierarchyDriver(
     // Callers only provide boxes and their rank mapping.
     layouts[level].covers_domain = level == 0;
     m_levels.push_back(std::make_unique<LBM3D>(
-        parameters.nu, std::move(definitions[level]), geometries[level],
-        std::move(layouts[level]), parameters.smagorinsky_cs.value_or(0.0)));
+        parameters.nu, physics, std::move(definitions[level]),
+        geometries[level], std::move(layouts[level])));
   }
   for (std::size_t level = 1; level < m_levels.size(); ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -114,6 +116,10 @@ char const* FixedHierarchyDriver::Run(
 
   while (m_control->ShouldAdvance(*m_levels.front())) {
     AdvanceLevel(0, finest_correction);
+#if LBM_ENABLE_TEST_HOOKS
+    if (level_step_observer)
+      level_step_observer(0, *m_levels[0]);
+#endif
     if (after_step) {
       after_step(*this);
     }
@@ -137,8 +143,16 @@ void FixedHierarchyDriver::AdvanceLevel(
   interface.SaveCoarseNew();
   AdvanceLevel(level + 1, finest_correction);
   interface.FillFineHalfStep();
+#if LBM_ENABLE_TEST_HOOKS
+  if (level_step_observer)
+    level_step_observer(level + 1, *m_levels[level + 1]);
+#endif
   AdvanceLevel(level + 1, finest_correction);
   interface.FillFineFullStep();
+#if LBM_ENABLE_TEST_HOOKS
+  if (level_step_observer)
+    level_step_observer(level + 1, *m_levels[level + 1]);
+#endif
   interface.RestrictFineToCoarse();
 }
 

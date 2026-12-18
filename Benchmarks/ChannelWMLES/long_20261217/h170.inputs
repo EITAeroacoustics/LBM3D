@@ -1,0 +1,22 @@
+package.directory = channel
+fluid.kinematic_viscosity = 6.8121051107818585e-06
+turbulence.model = smagorinsky
+turbulence.cs = 0.10
+# Optional dimensionless overrides, shown with their default values
+# turbulence.filter_width_ratio = 1
+wall.model = spalding
+wall.reflection = shifted_centered
+# wall.kappa = 0.4
+# wall.intercept = 5.5
+wall.sample_layer = 7
+run.max_steps = 2040000
+log.progress_interval_steps = 12000
+log.metrics_interval_steps = 100
+# Optional planar wall target and actual stresses averaged over every step in the window
+log.wall_interval_steps = 100
+# Optional plane moments and molecular / SGS shear at sample times
+log.planar_profile_interval_steps = 100
+restart.path = h48_1920000
+checkpoint.prefix = h48
+checkpoint.hdf5_driver = mpio
+log.resource_usage = 1

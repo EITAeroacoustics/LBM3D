@@ -1,5 +1,7 @@
 # exaflow
 
+> **本支线已冻结为 [exaflow-les-baseline-20261218](Release/LES/README.md)**。以 W2.2 C 版限定签收为准，保留 A5 LES 和平壁 Spalding。曲面 WMLES 暂停。以下原核心项目记录保留供追溯。
+
 [核心开发基线](BASELINE.md) · [使用手册](Examples/README.md) · [定版证据](Tests/Reviews/exaflow_core_20261215/README.md)
 
 exaflow 是面向课题组与工程研究人员的三维低马赫流动 CAE 求解器，目标是在多 GPU 和多节点集群上进行可复现的大规模计算。CPU 前处理和 CUDA/MPI 求解器通过配置文件和并行案例包协作。LBM3D 数值核心采用 D3Q19、三阶速度平衡态、BGK 和原地 AA，使用无量纲输入，目标 Ma < 0.3。见[项目目标与版本边界](项目目标.md#技术路线与版本边界)和[定版审查](Tools/stabilization_workflow.md#定版审查)。

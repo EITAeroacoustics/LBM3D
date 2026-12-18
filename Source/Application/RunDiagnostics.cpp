@@ -17,12 +17,16 @@
 #include <CompositeMetrics.H>
 #include <FixedHierarchyDriver.H>
 #include <LBM3D.H>
+#include <PhysicalPopulations.H>
+#include <WallEdge.H>
 
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
+#include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
+#include <cmath>
 #include <cstdlib>
 #include <iomanip>
 #include <memory>
@@ -45,6 +49,205 @@ HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
   }
   return levels;
 }
+
+struct WallExchange {
+  double x = 0., z = 0., mass = 0.;
+};
+
+// Select the face outside the loop so that all five stencil offsets and
+// weights fold at compile time. Retain the original D3Q19 summation order.
+template <int Normal, class Arrivals>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE WallExchange MeasureWallExchange(
+    PhysicalPopulationReader const& reader,
+    amrex::Array4<Population const> const& stored, Arrivals const& arrived,
+    bool centered, int face, amrex::Array4<amrex::Real const> const& patch,
+    int i, int j, int k) noexcept {
+  constexpr auto directions = d3q19::OutgoingFaceDirections(1, Normal);
+  constexpr auto cx = d3q19::cx;
+  constexpr auto cz = d3q19::cz;
+  WallExchange result;
+  for (int link = 0; link < 1 + d3q19::tangential_directions_per_face; ++link) {
+    int const q = directions[link];
+    auto const pair = reader.ReadPlanarWallPair(stored, i, j, k, q);
+    if (!centered) {
+      double const total = pair.outgoing + pair.reflected;
+      result.x += cx[q] * total;
+      result.z += cz[q] * total;
+      result.mass += pair.outgoing - pair.reflected;
+      continue;
+    }
+    // Compare at the receiver. Free tangential streaming transfers
+    // momentum between wall cells without applying a wall impulse.
+    int const x = i + cx[q], z = k + cz[q];
+    double routed;
+    if (patch.contains(x, j, z)) {
+      constexpr auto mirrored = d3q19::specular_directions[1];
+      constexpr auto opposite = d3q19::opposite;
+      int const origin = mirrored[opposite[q]];
+      routed = reader.ReadPlanarWallPair(stored, x, j, z, origin).outgoing;
+    } else {
+      // Normal links never leave the patch. Reuse the completed edge copy.
+      int const lane = (Normal < 0 ? 0 : 4) + link - 1;
+      routed =
+          DecodePopulation(wall_edge::Unpack<Population>(
+                               arrived[4 * face + link - 1], i, lane, k, 0),
+                           1. / 36);
+    }
+    double const delta = pair.reflected - routed;
+    result.x += cx[q] * delta;
+    result.z += cz[q] * delta;
+    result.mass -= delta;
+  }
+  return result;
+}
+
+// Use the wall owner's copy of the applied request and its completed AA
+// links. No extra sampling exchange is needed, even for remote requests.
+class PlanarWallObserver final : public StepObserver {
+public:
+  PlanarWallObserver(int interval, int layer, double nu)
+      : m_interval(interval), m_layer(layer), m_nu(nu) {}
+
+  void Initialize(Levels const& levels) override {
+    AMREX_ALWAYS_ASSERT(levels.size() == 1);
+    m_begin = levels.front()->Step();
+  }
+
+  void AfterStep(Levels const& levels) override {
+    auto const& solver = *levels.front();
+    auto const wall = solver.LastPlanarWall();
+    auto const* stress = wall.stress;
+    auto const arrays = solver.DistributionState().const_arrays();
+    auto const reader = solver.MakePhysicalPopulationReader();
+    int const low = solver.DomainGeometry().Domain().smallEnd(1);
+    AMREX_ALWAYS_ASSERT(stress);
+    bool const centered = wall.arrivals != nullptr;
+    using Edges = decltype(wall.arrivals->const_arrays());
+    auto const arrived = centered ? wall.arrivals->const_arrays() : Edges{};
+    if (!m_sum.isDefined())
+      m_sum.define(stress->boxArray(), stress->DistributionMap(), 6, 0);
+    bool const first = solver.Step() == m_begin + 1;
+    auto const source = stress->const_arrays();
+    auto const sum = m_sum.arrays();
+    amrex::ParallelFor(m_sum, [=] AMREX_GPU_DEVICE(int face, int i, int j,
+                                                   int k) noexcept {
+      auto const& stored = arrays[wall.local_boxes[face]];
+      auto const exchange =
+          j == low ? MeasureWallExchange<-1>(reader, stored, arrived, centered,
+                                             face, source[face], i, j, k)
+                   : MeasureWallExchange<1>(reader, stored, arrived, centered,
+                                            face, source[face], i, j, k);
+      // The delivered shear is centered at the receiver. Its periodic
+      // integral equals the original Spalding request on each wall.
+      auto const shear =
+          centered ? wall_edge::CenteredStress(source[face], arrived, face,
+                                               j == low ? 0 : 1, i, j, k)
+                   : amrex::GpuArray<amrex::Real, 2>{source[face](i, j, k, 0),
+                                                     source[face](i, j, k, 1)};
+      double const actual[] = {exchange.x, exchange.z};
+      auto const& totals = sum[face];
+      for (int d = 0; d < 2; ++d) {
+        double const target = -shear[d];
+        auto& requested = totals(i, j, k, d);
+        auto& measured = totals(i, j, k, d + 2);
+        requested = (first ? 0. : requested) + target;
+        measured = (first ? 0. : measured) + actual[d];
+      }
+      // Preserve local extremes even when rounding cancels in a mean.
+      auto& error = totals(i, j, k, 4);
+      auto& leakage = totals(i, j, k, 5);
+      double const dx = actual[0] + shear[0];
+      double const dz = actual[1] + shear[1];
+      error = amrex::max(first ? 0. : error,
+                         amrex::max(std::abs(dx), std::abs(dz)));
+      leakage = amrex::max(first ? 0. : leakage, std::abs(exchange.mass));
+    });
+    // Release the borrowed face data before the next AA advance.
+    amrex::Gpu::streamSynchronize();
+    if (solver.Step() % m_interval == 0)
+      Flush(solver);
+  }
+
+  void BeforeCheckpoint(Levels const& levels) override {
+    Flush(*levels.front());
+  }
+  void Finish(Levels const& levels) override { Flush(*levels.front()); }
+
+  void Flush(LBM3D const& solver) {
+    int const end = solver.Step();
+    if (end == m_begin)
+      return;
+    auto const& domain = solver.DomainGeometry().Domain();
+    int const low = domain.smallEnd(1);
+    auto const sum = m_sum.const_arrays();
+    using Sum = amrex::ReduceOpSum;
+    using Max = amrex::ReduceOpMax;
+    auto const local = amrex::ParReduce(
+        amrex::TypeList<Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Max, Max>{},
+        amrex::TypeList<double, double, double, double, double, double, double,
+                        double, double, double>{},
+        m_sum, amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int face, int i, int j, int k) noexcept
+            -> amrex::GpuTuple<double, double, double, double, double, double,
+                               double, double, double, double> {
+          auto const& totals = sum[face];
+          double const x = totals(i, j, k, 0), z = totals(i, j, k, 1);
+          double const ax = totals(i, j, k, 2), az = totals(i, j, k, 3);
+          double const err = totals(i, j, k, 4), mass = totals(i, j, k, 5);
+          if (j == low)
+            return {x, z, 0., 0., ax, az, 0., 0., err, mass};
+          return {0., 0., x, z, 0., 0., ax, az, err, mass};
+        });
+    double values[] = {amrex::get<0>(local), amrex::get<1>(local),
+                       amrex::get<2>(local), amrex::get<3>(local),
+                       amrex::get<4>(local), amrex::get<5>(local),
+                       amrex::get<6>(local), amrex::get<7>(local)};
+    double maxima[] = {amrex::get<8>(local), amrex::get<9>(local)};
+    namespace pd = amrex::ParallelDescriptor;
+    pd::ReduceRealSum(values, 8, pd::IOProcessorNumber());
+    pd::ReduceRealMax(maxima, 2, pd::IOProcessorNumber());
+    if (pd::IOProcessor()) {
+      double const area = double(domain.length(0)) * domain.length(2);
+      for (auto& value : values)
+        value /= area * (end - m_begin);
+      amrex::Print() << std::setprecision(17)
+                     << "PLANAR_WALL_TARGET begin=" << m_begin << " end=" << end
+                     << " duration=" << (end - m_begin) * solver.TimeStep()
+                     << " low_x=" << values[0] << " low_z=" << values[1]
+                     << " high_x=" << values[2] << " high_z=" << values[3]
+                     << '\n';
+      amrex::Print() << std::setprecision(17)
+                     << "PLANAR_WALL_ACTUAL begin=" << m_begin << " end=" << end
+                     << " duration=" << (end - m_begin) * solver.TimeStep()
+                     << " low_x=" << values[4] << " low_z=" << values[5]
+                     << " high_x=" << values[6] << " high_z=" << values[7]
+                     << " max_abs_error=" << maxima[0]
+                     << " max_abs_mass=" << maxima[1] << '\n';
+      // Wall units use the magnitude of the measured window-mean vector
+      // with reference density one. Reversal within the window can cancel.
+      double const low_friction = std::sqrt(std::hypot(values[4], values[5]));
+      double const high_friction = std::sqrt(std::hypot(values[6], values[7]));
+      double const scale = solver.DomainGeometry().CellSize(1) / m_nu;
+      amrex::Print() << std::setprecision(17)
+                     << "PLANAR_WALL_UNITS begin=" << m_begin << " end=" << end
+                     << " rho_ref=1 layer=" << m_layer
+                     << " low_u_tau=" << low_friction
+                     << " high_u_tau=" << high_friction
+                     << " low_first_y_plus=" << 0.5 * scale * low_friction
+                     << " high_first_y_plus=" << 0.5 * scale * high_friction
+                     << " low_sample_y_plus="
+                     << (m_layer - 0.5) * scale * low_friction
+                     << " high_sample_y_plus="
+                     << (m_layer - 0.5) * scale * high_friction << '\n';
+    }
+    m_begin = end;
+  }
+
+private:
+  int m_interval, m_layer, m_begin = 0;
+  double m_nu;
+  amrex::MultiFab m_sum;
+};
 
 // One observer handles all probe groups so their gathers remain batched.
 // The checkpoint writer still owns publication of the V1 index.
@@ -93,6 +296,11 @@ private:
 };
 
 } // namespace
+
+std::unique_ptr<StepObserver> MakePlanarWallObserver(int interval, int layer,
+                                                     double nu) {
+  return std::make_unique<PlanarWallObserver>(interval, layer, nu);
+}
 
 RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
                                PreparedDiagnostics& prepared,
@@ -189,12 +397,22 @@ void RunDiagnostics::RequireCompletedTiming(int step) const {
           ". Increase max_step or stop_time.");
 }
 
+double RunDiagnostics::LatticeMass(LBM3D const& base,
+                                   FixedHierarchyDriver const* hierarchy) {
+  if (Sampled(base.Step()))
+    return m_last_mass;
+  if (!hierarchy)
+    return base.TotalMass();
+  EnsureCompositeSampler(*hierarchy);
+  return CheckedCompositeMoments(*m_composite_sampler).mass;
+}
+
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
   RecordTiming(solver.Step(), 1);
   ObserveStep();
   if (m_config.metrics_interval > 0 &&
       (solver.Step() == 1 || solver.Step() % m_config.metrics_interval == 0)) {
-    PrintStateMetrics(solver);
+    m_last_mass = PrintStateMetrics(solver);
     m_last_metrics_step = solver.Step();
   }
 }
@@ -207,7 +425,6 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
   if (m_config.metrics_interval > 0 &&
       (step == 1 || step % m_config.metrics_interval == 0)) {
     EnsureCompositeSampler(hierarchy);
-    ValidateCompositeState(*m_composite_sampler);
     return PrintCompositeMetrics(hierarchy);
   }
   return std::nullopt;
@@ -254,7 +471,8 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
   if (m_config.metrics_interval == 0) {
     ValidateFinalState(solver);
   } else if (solver.Step() != m_last_metrics_step) {
-    PrintStateMetrics(solver);
+    m_last_mass = PrintStateMetrics(solver);
+    m_last_metrics_step = solver.Step();
   }
   RequireCompletedTiming(solver.Step());
   if (m_config.field_summary) {
@@ -286,7 +504,6 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
   int const step = hierarchy.Level(0).Step();
   if (step != m_last_metrics_step) {
     EnsureCompositeSampler(hierarchy);
-    ValidateCompositeState(*m_composite_sampler);
     PrintCompositeMetrics(hierarchy);
   }
   RequireCompletedTiming(step);
@@ -311,14 +528,14 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
                       m_config.sample_points_output, m_mask);
   }
   FinishObservers();
-  return m_last_composite_mass;
+  return m_last_mass;
 }
 
 double
 RunDiagnostics::PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy) {
-  auto const moments = m_composite_sampler->Moments();
+  auto const moments = CheckedCompositeMoments(*m_composite_sampler);
   int const step = hierarchy.Level(0).Step();
-  m_last_composite_mass = moments.mass;
+  m_last_mass = moments.mass;
   amrex::Print() << std::setprecision(17)
                  << "LBM_COMPOSITE_METRICS step=" << step
                  << " levels=" << hierarchy.LevelCount()
@@ -326,6 +543,11 @@ RunDiagnostics::PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy) {
                  << " momentum=" << moments.momentum[0] << ','
                  << moments.momentum[1] << ',' << moments.momentum[2]
                  << " kinetic=" << moments.kinetic_energy << '\n';
+  amrex::Print() << std::setprecision(17)
+                 << "LBM_COMPOSITE_EXTREMA step=" << step
+                 << " min_rho=" << moments.min_rho << " min_f=" << moments.min_f
+                 << " max_ma=" << moments.max_ma << '\n';
+  PrintMachPeak(step, moments.max_ma, moments.peak);
   m_last_metrics_step = step;
   return moments.mass;
 }

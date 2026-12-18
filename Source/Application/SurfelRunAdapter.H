@@ -65,6 +65,8 @@ public:
                    OutputMask* mask, SurfaceOptions const& options);
   ~SurfelRunAdapter();
 
+  double FluidMass(std::vector<LBM3D const*> const& levels,
+                   double composite_mass);
   bool ObservesSteps() const {
 #if LBM_ENABLE_TEST_HOOKS
     if (m_window > 0)
@@ -96,6 +98,8 @@ private:
   std::unique_ptr<SurfaceSamplingPlan> m_surface;
   bool m_surface_series = false;
   int m_load_interval = 0;
+  int m_mass_step = -1;
+  double m_missing_mass = 0.;
   double m_base_volume = 0.0;
   std::unique_ptr<ibm::ReflectedTransportCorrection> m_reflected;
   std::vector<std::vector<SurfelBoxData>> m_fluid_boxes_by_level;

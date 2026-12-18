@@ -1,0 +1,15 @@
+{
+  "preflight": "preflight",
+  "invalid": "wall.reflection requires",
+  "resolved": "wall.reflection requires",
+  "curve": "wall.reflection requires",
+  "layer": "paired y walls",
+  "center": "652eba6c50c04e161fea65bf6cf7afbfdc88cedc82b12c2cbcdbfcf8c243e4de",
+  "max_abs_error": 4.6565929272133133e-10,
+  "max_abs_mass": 7.275957614183426e-12,
+  "default": "60408a547c906bb0fbadda5c4fafd506b20c2b509ba5ceb5e97ac0e156c17d67",
+  "wrong_center": "Incompatible or incomplete checkpoint",
+  "wrong_default": "Incompatible or incomplete checkpoint",
+  "resume": "f7a8b4c5069e5f9399cc3d929e78a8271404f98e78232791c2e023f83d2fac09",
+  "direct": "f7a8b4c5069e5f9399cc3d929e78a8271404f98e78232791c2e023f83d2fac09"
+}

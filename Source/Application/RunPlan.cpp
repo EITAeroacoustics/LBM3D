@@ -19,6 +19,7 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
+#include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <iomanip>
@@ -33,13 +34,40 @@ namespace lbm3d {
 namespace {
 // Keep package-dependent input checks identical in preflight and execution.
 // The numerical limits are owned by the core and the hierarchy driver.
-void ValidateRun(LoadedCasePackage const& package, SolverInput const& input) {
+void ValidateRun(LoadedCasePackage const& package, SolverInput const& input,
+                 input::InputSession const& session, bool report) {
   auto const& parameters = input.parameters;
   int const levels = LevelCount(package);
   parameters.PlanStop(levels, LevelGeometry(package, 0).CellSize(0));
-  for (int level = 0; level < levels; ++level)
-    LBM3D::CheckedRelaxationTime(parameters.nu, LevelGeometry(package, level));
-  input.Model().ValidatePackage(package);
+  auto const& model = input.Model();
+  // Use the checkpoint formatter, including its legacy default tokens. Emit
+  // before restart validation so a rejected configuration is still comparable.
+  std::ostringstream summary;
+  if (report) {
+    summary << std::setprecision(17) << "# model_identity nu=" << parameters.nu;
+    model.AppendIdentity(summary);
+    if (!model.smagorinsky_cs)
+      summary << " turbulence=laminar wall=resolved";
+  }
+  for (int level = 0; level < levels; ++level) {
+    auto const& geometry = LevelGeometry(package, level);
+    auto const tau = LBM3D::CheckedRelaxationTime(parameters.nu, geometry);
+    if (!report)
+      continue;
+    auto const h = geometry.CellSize(0);
+    summary << "\n# model_level level=" << level << " h=" << h
+            << " tau_molecular=" << tau;
+    if (model.smagorinsky_cs)
+      summary << " cs_delta_over_h="
+              << RelaxationParameters{*model.smagorinsky_cs,
+                                      model.filter_width_ratio}
+                     .Coefficient();
+    if (model.wall == WallModel::Spalding)
+      summary << " sample_distance=" << (model.spalding_layer - 0.5) * h;
+  }
+  model.ValidatePackage(package);
+  if (report)
+    session.Report(summary.str());
 }
 
 void ReportSingle(std::string const& directory,
@@ -156,13 +184,15 @@ struct RunPlan {
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
   std::vector<sample_point_detail::PointLevel> grid;
+  PhysicsPlan physics;
   SurfaceOptions surface_options{};
   std::string summary;
 
   RunPlan(std::string const& directory, LoadedCasePackage const& package,
           RunConfig const& config)
       : checkpoint(directory, package, config.physics, config.checkpoint,
-                   config.diagnostics) {
+                   config.diagnostics),
+        physics(MakePhysicsPlan(config.physics.Model())) {
     auto const& diagnostics = config.diagnostics;
     auto const& input = config.physics;
     auto const& resources = config.resources;
@@ -170,8 +200,21 @@ struct RunPlan {
     if (count > 1)
       diagnostics.ValidateRefinedOptions();
     diagnostics.ValidateTimingRun(input.parameters);
-    surface_options = ReadSurfaceOptions(package, input.wall, diagnostics,
-                                         config.user_mode, config.check_only);
+    if (diagnostics.open_mass_balance &&
+        (!HasOpenBoundary(package.boundary) || diagnostics.timing))
+      throw std::runtime_error("log.open_mass_balance requires an open "
+                               "boundary and timing disabled.");
+    if (diagnostics.planar_profile_interval > 0 &&
+        (count != 1 || input.Model().wall != WallModel::Spalding))
+      throw std::runtime_error("log.planar_profile_interval_steps requires "
+                               "single-level wall.model=spalding");
+    if (diagnostics.wall_interval > 0 &&
+        (count != 1 || input.Model().wall != WallModel::Spalding))
+      throw std::runtime_error(
+          "log.wall_interval_steps requires single-level wall.model=spalding");
+    surface_options =
+        ReadSurfaceOptions(package, input.Model().wall, diagnostics,
+                           config.user_mode, config.check_only);
     auto partition = config.partition;
     if (config.user_mode && partition.report_details) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -215,13 +258,51 @@ struct RunSession {
   CheckpointWriter writer;
   std::unique_ptr<SurfelRunAdapter> surface;
   std::vector<LBM3D const*> levels;
+  bool const balance;
+  int first_step = 0;
+  double initial_mass = 0.;
 
   RunSession(RunConfig const& config, CheckpointPlan const& restart,
              PreparedDiagnostics& prepared,
              std::unique_ptr<SurfelRunAdapter> adapter)
       : resources(config.resources),
         diagnostics(config.diagnostics, prepared, config.user_mode),
-        checkpoint(restart), writer(restart), surface(std::move(adapter)) {}
+        checkpoint(restart), writer(restart), surface(std::move(adapter)),
+        balance(config.diagnostics.open_mass_balance) {}
+
+  double FluidMass() {
+    double const mass = diagnostics.LatticeMass(
+        *levels.front(), hierarchy ? &*hierarchy : nullptr);
+    return surface ? surface->FluidMass(levels, mass) : mass;
+  }
+
+  void FlushMass() {
+    auto const& base = *levels.front();
+    int const end = base.Step();
+    if (end == first_step)
+      return;
+    double const mass = FluidMass();
+    auto const terms = base.TakeOpenMass();
+    double const duration = (end - first_step) * base.TimeStep();
+    double const net = terms.incoming - terms.outgoing;
+    double const residual =
+        (mass - initial_mass) - net - terms.replacement - terms.sponge;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        end > first_step && initial_mass > 0. && mass > 0. &&
+            std::isfinite(residual),
+        "Nonfinite open-boundary mass balance or invalid interval.");
+    amrex::Print() << std::setprecision(17)
+                   << "LBM_OPEN_MASS begin=" << first_step << " end=" << end
+                   << " duration=" << duration << " initial=" << initial_mass
+                   << " final=" << mass << " incoming=" << terms.incoming
+                   << " outgoing=" << terms.outgoing
+                   << " net_rate=" << net / duration
+                   << " replacement=" << terms.replacement
+                   << " sponge=" << terms.sponge << " residual=" << residual
+                   << " relative_residual=" << residual / initial_mass << '\n';
+    first_step = end;
+    initial_mass = mass;
+  }
 
   // Read only rank-local descriptors. These payloads are part of the arena
   // totals and must not be added to allocator reservations.
@@ -271,6 +352,8 @@ struct RunSession {
     }
     if (surface)
       surface->AfterStep(levels, mass);
+    if (balance && diagnostics.Sampled(levels.front()->Step()))
+      FlushMass();
     Sample();
     if (checkpoint.Periodic())
       Save(false);
@@ -278,6 +361,8 @@ struct RunSession {
 
   void Save(bool final) {
     auto const start = resources.Start();
+    if (balance && writer.Due(levels.front()->Step(), final))
+      FlushMass();
     if (writer.Save(levels, diagnostics, final))
       resources.Report("checkpoint", start, levels.front()->Step());
   }
@@ -305,6 +390,13 @@ struct RunSession {
         surface->Initialize(levels);
         resources.Report("ibm_plan", start);
       }
+      if (balance) {
+        // Nested patches stay inside their parent. Only L0 intersects the
+        // physical open faces and carries sparse Type II absorption.
+        first_step = levels.front()->Step();
+        initial_mass = FluidMass();
+        levels.front()->BeginOpenMass();
+      }
       resources.Report(checkpoint.Restarting() ? "restore" : "initialize",
                        init_start, levels.front()->Step());
       Sample();
@@ -316,8 +408,9 @@ struct RunSession {
     auto after_step = [&](auto const&) { AfterStep(); };
     char const* reason;
     if (count == 1) {
-      single.emplace(parameters, std::move(definitions.front()),
-                     geometries.front(), std::move(layouts.front()));
+      single.emplace(parameters, plan.physics.solver,
+                     std::move(definitions.front()), geometries.front(),
+                     std::move(layouts.front()));
       levels.push_back(&single->Solver());
       ReportSingle(directory, package, parameters, diagnostics,
                    single->Solver());
@@ -326,7 +419,7 @@ struct RunSession {
         callback = after_step;
       reason = single->Run(callback, nullptr, initialize);
     } else {
-      hierarchy.emplace(parameters, std::move(definitions),
+      hierarchy.emplace(parameters, plan.physics.solver, std::move(definitions),
                         std::move(geometries), std::move(layouts));
       for (int i = 0; i < count; ++i)
         levels.push_back(&hierarchy->Level(i));
@@ -350,6 +443,8 @@ struct RunSession {
       diagnostics.Finish(solver);
       Sample(true);
     }
+    if (balance)
+      FlushMass();
     diagnostics.PublishFrames();
     resources.Report("finalize_outputs", finish_start, solver.Step());
     amrex::Print() << "LBM_PRECISION real_bytes=" << sizeof(amrex::Real)
@@ -372,7 +467,9 @@ struct RunSession {
 void RunPackage(std::string const& directory, LoadedCasePackage const& package,
                 input::InputSession const& session) {
   auto const config = ReadRunConfig(package, session);
-  ValidateRun(package, config.physics);
+  ValidateRun(package, config.physics, session,
+              config.user_mode && !config.diagnostics.timing &&
+                  amrex::ParallelDescriptor::IOProcessor());
   RunPlan plan(directory, package, config);
   // Prepare the same geometry and probe ownership before allocating AA fields.
   // The mask outlives both the observer and the optional Surfel adapter.
@@ -382,10 +479,20 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
                      config.diagnostics.needs_mask ? &prepared.mask : nullptr,
                      plan.surface_options, config.resources);
   prepared.Prepare(config.diagnostics, plan.grid);
+  if (config.diagnostics.planar_profile_interval > 0) {
+    auto const force = package.uniform_body_force;
+    prepared.observers.push_back(
+        MakePlanarProfile(config.diagnostics.planar_profile_interval,
+                          {force.x, force.y, force.z}));
+  }
 #if LBM_ENABLE_TEST_HOOKS
   test::RegisterObservers(prepared.observers, package,
                           config.diagnostics.timing);
 #endif
+  if (config.diagnostics.wall_interval > 0)
+    prepared.observers.push_back(MakePlanarWallObserver(
+        config.diagnostics.wall_interval, config.physics.Model().spalding_layer,
+        config.physics.parameters.nu));
   if (!plan.summary.empty())
     session.Report(plan.summary);
   if (config.check_only) {

@@ -1,0 +1,21 @@
+# 先完成 statistics.inputs。这里显式给出首段采用的三个模型默认值。
+package.directory = channel
+fluid.kinematic_viscosity = 6.8121051107818585e-06
+turbulence.model = smagorinsky
+turbulence.cs = 0.10
+turbulence.filter_width_ratio = 1
+wall.model = spalding
+wall.kappa = 0.4
+wall.intercept = 5.5
+wall.sample_layer = 5
+
+restart.path = state_200
+# 目标为绝对步号，本段再推进 200 步。
+run.max_steps = 400
+log.progress_interval_steps = 100
+log.metrics_interval_steps = 20
+log.wall_interval_steps = 20
+log.planar_profile_interval_steps = 20
+
+checkpoint.prefix = continuation
+checkpoint.hdf5_driver = mpio

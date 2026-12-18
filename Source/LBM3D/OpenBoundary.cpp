@@ -1,5 +1,10 @@
 #include <AMReX_BLProfiler.H>
 #include "OpenBoundary.H"
+#include "LBM3D.H"
+#include "AAWorkPlan.H"
+#include <AMReX_Reduce.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <optional>
 #include "Equilibrium.H"
 #include "PhysicalPopulations.H"
 #include "SpecularSource.H"
@@ -15,6 +20,166 @@
 using namespace amrex;
 
 namespace lbm3d {
+
+// Reuse the closure's disjoint patches, not a volume mask. Each group
+// contributes up to 128 consecutive cells. Allocate only on explicit request.
+struct OpenBoundary::MassWindow {
+  static constexpr int width = 128;
+  struct Group {
+    Box cells;
+    Long first;
+    int local, strength;
+  };
+  struct Totals {
+    ReduceOps<ReduceOpSum, ReduceOpSum, ReduceOpSum> boundary;
+    ReduceData<double, double, double> links{boundary};
+    ReduceOps<ReduceOpSum> source;
+    ReduceData<double> absorption{source};
+  };
+  Gpu::DeviceVector<Group> faces, patches;
+  std::optional<Totals> sums;
+};
+
+OpenBoundary::~OpenBoundary() = default;
+
+void OpenBoundary::BeginMass(detail::AAWorkPlan const& plan) {
+  AMREX_ALWAYS_ASSERT(!m_mass);
+  m_mass = std::make_unique<MassWindow>();
+  std::vector<MassWindow::Group> groups;
+  auto append = [&](Box const& cells, int local, int strength) {
+    if (!cells.ok())
+      return;
+    for (Long first = 0; first < cells.numPts(); first += MassWindow::width)
+      groups.push_back({cells, first, local, strength});
+  };
+  auto upload = [&](auto& destination) {
+    destination.resize(groups.size());
+    if (!groups.empty())
+      Gpu::copy(Gpu::hostToDevice, groups.begin(), groups.end(),
+                destination.begin());
+    groups.clear();
+  };
+  for (auto const& local : m_local_plans) {
+    for (auto const& face : local.face_interiors)
+      append(face, local.local_box, -1);
+    for (auto const& edge : local.intersections)
+      append(edge, local.local_box, -1);
+  }
+  upload(m_mass->faces);
+  for (int local = 0; local < plan.sponge_patches.size(); ++local)
+    for (auto const& patch : plan.sponge_patches[local])
+      append(patch.cells, local, patch.strength_box);
+  upload(m_mass->patches);
+}
+
+void OpenBoundary::SampleMass(PhysicalPopulationReader reader, bool before) {
+  if (m_mass->faces.empty())
+    return;
+  if (!m_mass->sums)
+    m_mass->sums.emplace();
+  auto& sums = *m_mass->sums;
+  auto const groups = m_mass->faces.data();
+  auto const states = m_distribution.const_arrays();
+  auto const lo = m_domain_lo, hi = m_domain_hi;
+  auto const conditions = m_face_conditions;
+  constexpr int width = MassWindow::width;
+  sums.boundary.eval(
+      Long(m_mass->faces.size()) * width, sums.links,
+      [=] AMREX_GPU_DEVICE(
+          Long index) noexcept -> GpuTuple<double, double, double> {
+        auto const& group = groups[index / width];
+        Long const cell = group.first + index % width;
+        if (cell >= group.cells.numPts())
+          return {0., 0., 0.};
+        auto const iv = group.cells.atOffset(cell);
+        int const i = iv[0], j = iv[1], k = iv[2];
+        auto const state = states[group.local];
+        constexpr auto cx = d3q19::cx;
+        constexpr auto cy = d3q19::cy;
+        constexpr auto cz = d3q19::cz;
+        double incoming = 0., outgoing = 0., known = 0.;
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          int const source[3] = {i - cx[q], j - cy[q], k - cz[q]};
+          bool open = false, wall = false;
+          for (int d = 0; d < 3; ++d) {
+            if (source[d] >= lo[d] && source[d] <= hi[d])
+              continue;
+            auto const type = conditions[2 * d + (source[d] > hi[d])];
+            open |= IsOpenBoundary(type);
+            wall |= type == BoundaryCondition::NoSlipWall;
+          }
+          // Count a shared diagonal once. No-slip bounces the whole link;
+          // a symmetry plane lacks its tangential source across an open face.
+          if (open && !wall) {
+            if (before)
+              outgoing += reader.ReadEscaped(state, i, j, k, q);
+            else
+              incoming += reader.Read(state, i, j, k, q);
+          } else {
+            // Full extrapolation also replaces already arrived populations.
+            // The post-minus-pre difference cancels every untouched slot.
+            known += reader.Read(state, i, j, k, q);
+          }
+        }
+        return {incoming, outgoing, before ? -known : known};
+      });
+}
+
+void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
+                                MultiFab const& strength,
+                                EquilibriumSponge const& sponge, double tau) {
+  if (m_mass->patches.empty())
+    return;
+  if (!m_mass->sums)
+    m_mass->sums.emplace();
+  auto& sums = *m_mass->sums;
+  auto const groups = m_mass->patches.data();
+  auto const states = m_distribution.const_arrays();
+  auto const coefficients = strength.const_arrays();
+  constexpr int width = MassWindow::width;
+  sums.source.eval(
+      Long(m_mass->patches.size()) * width, sums.absorption,
+      [=] AMREX_GPU_DEVICE(Long index) noexcept -> GpuTuple<double> {
+        auto const& group = groups[index / width];
+        Long const cell = group.first + index % width;
+        if (cell >= group.cells.numPts())
+          return {0.};
+        auto const iv = group.cells.atOffset(cell);
+        int const i = iv[0], j = iv[1], k = iv[2];
+        double const sigma = coefficients[group.strength](i, j, k);
+        if (sigma <= 0.)
+          return {0.};
+        auto const initial =
+            reader.ReadMoments(states[group.local], group.local, i, j, k);
+        auto const corrected = sponge.CorrectedMoments(initial, sigma);
+        // Type II shifts the BGK equilibrium density as well as adding
+        // an explicit source. Sponge collisions use molecular tau.
+        return {(corrected.rho - initial.rho) / tau +
+                sigma * (sponge.reference_density - corrected.rho)};
+      });
+  // The next AA advance may launch writers on other CUDA streams.
+  Gpu::streamSynchronize();
+}
+
+OpenMassTotals OpenBoundary::TakeMass(double volume) {
+  AMREX_ALWAYS_ASSERT(m_mass);
+  double sums[4]{};
+  if (m_mass->sums) {
+    auto& totals = *m_mass->sums;
+    if (!m_mass->faces.empty()) {
+      auto const v = totals.links.value();
+      sums[0] = amrex::get<0>(v);
+      sums[1] = amrex::get<1>(v);
+      sums[2] = amrex::get<2>(v);
+    }
+    if (!m_mass->patches.empty())
+      sums[3] = amrex::get<0>(totals.absorption.value());
+    m_mass->sums.reset();
+  }
+  ParallelDescriptor::ReduceRealSum(sums, 4);
+  return {volume * sums[0], volume * sums[1], volume * sums[2],
+          volume * sums[3]};
+}
 
 OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
                            BoundaryConditions const& boundary)
@@ -114,6 +279,8 @@ void OpenBoundary::Apply(bool old_step_even,
   if (m_local_plans.empty()) {
     return;
   }
+  if (m_mass)
+    SampleMass(post_step_reader, true);
   auto const references = m_reference;
   auto const weights = m_weights;
   auto const cx = m_cx;
@@ -326,6 +493,8 @@ void OpenBoundary::Apply(bool old_step_even,
       });
     }
   }
+  if (m_mass)
+    SampleMass(post_step_reader, false);
 }
 
 } // namespace lbm3d

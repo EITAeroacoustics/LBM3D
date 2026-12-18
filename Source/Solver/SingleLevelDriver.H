@@ -3,6 +3,7 @@
 
 #include "LBM3D.H"
 #include "SolverParameters.H"
+#include <PhysicsParameters.H>
 
 #include <functional>
 #include <memory>
@@ -17,7 +18,8 @@ class RunControl;
 // step progress. Partial fine levels belong to FixedHierarchyDriver.
 class SingleLevelDriver {
 public:
-  SingleLevelDriver(SolverParameters parameters, CaseDefinition case_definition,
+  SingleLevelDriver(SolverParameters parameters, PhysicsParameters physics,
+                    CaseDefinition case_definition,
                     amrex::Geometry const& geometry, GridLayout grid_layout);
   ~SingleLevelDriver();
 

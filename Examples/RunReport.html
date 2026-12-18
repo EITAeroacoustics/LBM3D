@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>exaflow · 求解日志分析</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f8;color:#143247;font:16px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1210px;margin:auto;padding:24px}
+header{border-left:5px solid #007e75;padding-left:16px}
+h1,h2,p{margin:0 0 9px}h1{font-size:26px}h2{font-size:19px}
+section{background:white;padding:20px;border:1px solid #dce5ea;border-radius:10px;margin:16px 0}
+input,select,button{font:inherit;max-width:100%;padding:5px;color:inherit}
+button,select{background:#eef6f7;border:1px solid #a1bfc5;border-radius:5px;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+small,footer{display:block;color:#486174;font-size:14px}
+#status{margin-top:10px;overflow-wrap:anywhere;font-weight:600}
+.warn{color:#9b3400}
+.cards,.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.cards div{flex:1;min-width:175px;background:#edf6f6;border-radius:7px;padding:12px}
+b{display:block;font-size:21px;margin:3px 0}
+.scroll{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}
+th,td{padding:7px 11px;text-align:right;border-bottom:1px solid #e1eaef}
+th{background:#e9f1f5}th:first-child,td:first-child{text-align:left}
+#ranks tbody tr:first-child td,#summary tr.selected{font-weight:600;background:#edf6f6}
+.target{outline:2px solid #007e75;outline-offset:-2px}
+meter{width:92px;vertical-align:middle;margin-right:8px;accent-color:#007e75}
+@media(max-width:600px){main{padding:12px}section{padding:13px}}
+</style>
+<main>
+<header><h1>exaflow · 求解日志分析</h1>
+<p>检查运行范围，按阶段比较 MPI 进程耗时和实际分区。</p>
+<small>需要合并多段 V3.1 日志时，请打开<a href="ChannelWMLES/Statistics.html">平壁通道统计</a>。</small></header>
+<section>
+<label for="file">选择一次求解的完整标准输出</label>
+<input type="file" id="file">
+<small>文件仅在本机分段读取。首段与续算分别打开。请保留所有进程的原始行，不添加 MPI 行首标签。</small>
+<div id="status" role="status">使用 log.resource_usage = 1 记录各进程数据。</div>
+</section>
+<div id="output" hidden>
+<section>
+<h2>物理范围</h2>
+<div id="metrics" class="cards"></div>
+<div id="locations" hidden>
+<div class="scroll"><table id="peaks"></table></div>
+<label for="points">复核探针坐标（复制为 CSV，重合位置只列一次）</label>
+<textarea id="points" rows="3" style="display:block;width:100%;margin:8px 0" readonly></textarea>
+<small>坐标为格心，含固体和切格。固定 STL 请先确认采样点属于流体，再从峰值之前的状态复跑。探针不采第 0 步。</small>
+</div>
+<p id="windows"></p>
+<small>Ma ≥ 0.3 超出当前目标。极值仅代表已输出的采样时刻。分层值取同步后的有效格，含固体和切格，排除细层覆盖的粗格。目标 y⁺ 按面片面积和细步加权，受限比例按响应组次数统计。</small>
+</section>
+<section id="parallel">
+<h2>阶段耗时</h2>
+<p id="duration"></p><p id="coverage"></p>
+<div class="scroll"><table id="summary"></table></div>
+<small>每个进程先累计同一阶段的耗时，再跨进程比较。run 包含运行中的回调和等待，可能含周期断点。surface_read 已包含流体格与掩码（surface_fluid）、EB2 读取与校验（surface_eb）、反射与壁面计划（surface_plans）。阶段可能嵌套，不可相加。耗时最长的进程可能在等待其他进程，这里无法分离 GPU 核函数时间。</small>
+</section>
+<section id="details">
+<div class="tools"><h2>进程明细</h2>
+<label>阶段 <select id="phase"></select></label>
+<label>定位 rank <input type="number" min="0" id="seek" style="width:110px"></label>
+<button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+<div class="scroll"><table id="ranks"></table></div>
+<small>按累计耗时降序，同值按 rank 升序。更新量按每粗步的各层实际子步加权。AA 含 ghost。采样发送量按每最细子步计，仅含曲面速度采样。RSS 是本阶段记录时的累计主机峰值。— 表示未记录。</small>
+</section>
+</div>
+<footer>如果日志不完整，请先检查退出码、磁盘空间和 MPI 输出重定向。日志摘要不能替代工程物理验收。</footer>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const fmt = x => x == null ? "—" : Number(x.toPrecision(7)).toString();
+const mib = bytes => bytes == null ? "—" : fmt(bytes / 1048576);
+function requireValue(valid, message) {
+    if (!valid) throw new Error(message);
+}
+function value(fields, key, integer=false) {
+    const raw = fields[key], n = Number(raw);
+    requireValue(raw && Number.isFinite(n) && n >= 0 &&
+        (!integer || Number.isSafeInteger(n)), "缺失或无效的字段 " + key);
+    return n;
+}
+function signed(fields,key) {
+    const n=Number(fields[key]);
+    requireValue(fields[key] && Number.isFinite(n),"缺失或无效的字段 "+key);
+    return n;
+}
+function count(fields, key) { return value(fields, key, true); }
+function once(map, key, item) {
+    requireValue(!map.has(key), "重复记录 " + key);
+    map.set(key, item);
+}
+const phases = ["surface_read","surface_fluid","surface_eb","surface_plans","ibm_plan","initialize","restore","run","checkpoint","frame","finalize_outputs"];
+// MPI output may interleave ranks. Keep each rank's order, compare step
+// membership across ranks, and retain no time series of physical samples.
+class Report {
+    constructor() {
+        this.layout = new Map();
+        this.facets = new Map();
+        this.samples = new Map();
+        this.resources = new Map();
+        this.metrics = {n:0,exceeded:0, ma:-1, f:Infinity, rho:Infinity};
+        this.mass = {n:0,duration:0,incoming:0,outgoing:0,replacement:0,sponge:0,residual:0,peak:-1};
+        this.wall = {minimum:1,first:Infinity,groups:0, limited:0, requested:0, withheld:0, area:0, y:0};
+    }
+    line(line) {
+        if (/amrex::Abort|SIGABRT|MPI_ABORT|^ERROR:/.test(line))
+            throw new Error("日志包含失败记录。"+line.slice(0,250));
+        if (!line.startsWith("LBM_") && !line.startsWith("# completed ")) return;
+        const [tag,...parts] = line.trim().split(/\s+/);
+        const v = Object.create(null);
+        for (const part of parts) {
+            const i = part.indexOf("=");
+            if (i>0) v[part.slice(0,i)] = part.slice(i+1);
+        }
+        if (tag==="LBM_RUN" || tag==="LBM_RUN_REFINED") {
+            requireValue(!this.size, "存在多次求解，请分别打开日志");
+            this.size = count(v,"ranks");
+            this.levels = tag==="LBM_RUN" ? 1 : count(v,"levels");
+            requireValue(this.size && this.levels, "进程数和层数必须为正");
+        } else if (tag==="LBM_RESTART") {
+            requireValue(this.restart==null,"存在重复恢复记录");
+            this.restart=count(v,"step");
+        } else if (tag==="#") {
+            requireValue(this.end==null, "存在重复终态");
+            this.end = count(v,"step");
+        } else if (tag==="LBM_OPEN_MASS") {
+            const b=this.mass, begin=count(v,"begin"), end=count(v,"end");
+            const initial=value(v,"initial"), final=value(v,"final"), duration=value(v,"duration");
+            requireValue(begin===(b.end ?? this.restart ?? 0) && end>begin && duration>0 &&
+                initial>0 && final>0 && (!b.n || initial===b.final),"开放边界质量窗口不连续");
+            const incoming=signed(v,"incoming"), outgoing=signed(v,"outgoing");
+            const replacement=signed(v,"replacement"), sponge=signed(v,"sponge");
+            const residual=signed(v,"residual"), relative=signed(v,"relative_residual");
+            const net=incoming-outgoing, rate=signed(v,"net_rate");
+            const tol=64*Number.EPSILON*Math.max(initial,final,Math.abs(incoming),Math.abs(outgoing),
+                Math.abs(replacement),Math.abs(sponge));
+            requireValue(Math.abs((final-initial)-net-replacement-sponge-residual)<=tol &&
+                Math.abs(rate*duration-net)<=tol && Math.abs(relative*initial-residual)<=tol,
+                "开放边界质量记录不一致");
+            if (!b.n) b.initial=initial;
+            b.n++; b.end=end; b.final=final; b.duration+=duration;
+            b.incoming+=incoming; b.outgoing+=outgoing; b.replacement+=replacement;
+            b.sponge+=sponge; b.residual+=residual;
+            if (Math.abs(relative)>b.peak) {b.peak=Math.abs(relative); b.step=end;}
+        } else if (tag==="LBM_LAYOUT") {
+            const rank=count(v,"rank"), level=count(v,"level");
+            const row=this.layout.get(rank) || {levels:0,updates:0};
+            requireValue(level===row.levels++, "分区层号重复或缺失");
+            row.updates += count(v,"valid_cells")*count(v,"substeps");
+            row.bytes = count(v,"cumulative_aa_bytes");
+            requireValue(row.updates===count(v,"cumulative_cell_updates"), "分层更新量不一致");
+            this.layout.set(rank,row);
+        } else if (tag==="LBM_EB_LAYOUT") {
+            once(this.facets,count(v,"rank"),count(v,"response_groups"));
+        } else if (tag==="LBM_WALL_SAMPLE_PLAN") {
+            once(this.samples,count(v,"rank"),count(v,"send_bytes"));
+        } else if (tag==="LBM_RESOURCE" && phases.includes(v.phase)) {
+            const phase=this.resources.get(v.phase) || {rows:new Map(),steps:new Map()};
+            const rank=count(v,"rank"), step=v.step==null ? -1 : count(v,"step");
+            const row=phase.rows.get(rank) || {rank,seconds:0,n:0};
+            requireValue(!row.n || (["checkpoint","frame"].includes(v.phase) && step>row.step),
+                         "阶段记录重复或乱序 "+v.phase+" rank="+rank);
+            row.step=step;
+            row.seconds+=value(v,"seconds");
+            row.n++;
+            if (v.peak_rss_kib!=null) row.rss=count(v,"peak_rss_kib");
+            phase.steps.set(step,(phase.steps.get(step)||0)+1);
+            phase.rows.set(rank,row);
+            this.resources.set(v.phase,phase);
+        } else if (tag==="LBM_METRICS" || tag==="LBM_COMPOSITE_EXTREMA") {
+            const m=this.metrics, step=count(v,"step");
+            requireValue(!m.n || step>m.last, "物理采样重复或乱序");
+            const ma=value(v,"max_ma"), f=value(v,"min_f"), rho=value(v,"min_rho");
+            if (ma>=0.3) {
+                if (!m.exceeded) m.first=step;
+                m.exceeded++;
+            }
+            if (ma>m.ma) {m.ma=ma; m.maStep=step; m.highPeak=null;}
+            if (f<m.f) {m.f=f; m.fStep=step;}
+            if (rho<m.rho) {m.rho=rho; m.rhoStep=step;}
+            m.last=step;
+            m.lastMa=ma;
+            m.located=false;
+            m.n++;
+        } else if (tag==="LBM_MACH_PEAK") {
+            const m=this.metrics, step=count(v,"step"), ma=value(v,"max_ma");
+            const level=count(v,"level"), levelStep=count(v,"level_step"), rank=count(v,"rank");
+            requireValue(step===m.last && !m.located && ma>=0.3 && ma===m.lastMa &&
+                level<this.levels && rank<this.size && levelStep===step*2**level,
+                "峰值格点与采样时间、层号、进程或 Ma 不一致");
+            const tuple=(key,check)=>{
+                const parts=(v[key] || "").split(",");
+                requireValue(parts.length===3 && parts.every(x=>x && check(Number(x))),
+                    "峰值坐标无效 "+key);
+                return parts.map(Number).join(",");
+            };
+            const cell=tuple("cell",Number.isSafeInteger);
+            const position=tuple("position",Number.isFinite);
+            const peak={step,ma,level,levelStep,rank,cell,position};
+            if (step===m.first) m.firstPeak=peak;
+            if (step===m.maStep) m.highPeak=peak;
+            m.located=true;
+            m.locationCount=(m.locationCount || 0)+1;
+        } else if (tag==="LBM_IBM_WINDOW_START") {
+            requireValue(this.wall.end==null, "重复窗口起点");
+            this.wall.end=count(v,"coarse");
+            this.wall.fine=count(v,"fine");
+            this.wall.parity=0;
+        } else if (tag==="LBM_IBM_WINDOW" || tag==="LBM_IBM_SAMPLE_UNITS") {
+            this.window(tag,v);
+        }
+    }
+    window(tag,v) {
+        const w=this.wall, end=count(v,"end"), fine=count(v,"fine_end");
+        requireValue(!w.pending || tag==="LBM_IBM_SAMPLE_UNITS","缺少配对的曲面采样记录");
+        const key=[end,fine,count(v,"steps")].join("/");
+        requireValue(count(v,"begin")===w.end && count(v,"fine_begin")===w.fine &&
+            count(v,"parity")===w.parity && end>w.end && fine>w.fine &&
+            count(v,"steps")*2===fine-w.fine && (!w.key || key===w.key),
+            "曲面窗口时钟或奇偶不一致");
+        if (tag==="LBM_IBM_WINDOW") {
+            requireValue(!w.pending && count(v,"groups")>0 && count(v,"limited")<=v.groups &&
+                value(v,"withheld_l1")<=value(v,"requested_l1"),"重复或无效的限幅记录");
+            const first=count(v,"first"), minimum=value(v,"minimum");
+            requireValue(minimum>0 && minimum<=1 && (Number(v.limited) ?
+                first>w.fine && first<=fine && (first-1)%2===w.parity : first===0),
+                "首次受限步或最小系数无效");
+            if (first) w.first=Math.min(w.first,first);
+            w.minimum=Math.min(w.minimum,minimum);
+            w.pending=true; w.key=key;
+            w.groups+=Number(v.groups); w.limited+=Number(v.limited);
+            w.requested+=Number(v.requested_l1); w.withheld+=Number(v.withheld_l1);
+        } else {
+            const area=value(v,"area_steps");
+            requireValue(w.pending && area>0,"缺少配对的曲面限幅记录");
+            w.area+=area;
+            w.y+=area*value(v,"target_y_plus_mean");
+            w.pending=false;
+            w.parity=1-w.parity;
+            if (!w.parity) {w.end=end; w.fine=fine; w.key=null;}
+        }
+    }
+    finish() {
+        requireValue(this.size && this.end!=null, "缺少求解头或正常结束记录，请检查日志是否截断");
+        this.start=this.restart ?? 0;
+        requireValue(this.end>=this.start,"恢复步在末步之后");
+        requireValue(!this.mass.n || this.mass.end===this.end,"缺少末步开放边界质量窗口");
+        requireValue(!this.metrics.n || this.metrics.last===this.end,"缺少末步物理采样");
+        const w=this.wall;
+        requireValue(w.end==null || (!w.pending && !w.parity && w.end===this.end),"曲面统计窗口不完整");
+        for (const map of [this.layout,this.samples,this.facets]) {
+            if (!map.size) continue;
+            requireValue(map.size===this.size,"分区或曲面计划缺少进程");
+            for (const rank of map.keys()) requireValue(rank<this.size,"分区 rank 越界");
+        }
+        for (const row of this.layout.values())
+            requireValue(row.levels===this.levels,"缺少分层布局");
+        const valid=[], missing=[];
+        for (const name of phases) {
+            const phase=this.resources.get(name);
+            if (!phase) continue;
+            for (const rank of phase.rows.keys()) requireValue(rank<this.size,"计时 rank 越界");
+            if (phase.rows.size!==this.size || [...phase.steps.values()].some(n=>n!==this.size)) {
+                missing.push(name);
+                continue;
+            }
+            const rows=[...phase.rows.values()].sort((a,b)=>b.seconds-a.seconds || a.rank-b.rank);
+            const mean=rows.reduce((sum,r)=>sum+r.seconds,0)/this.size;
+            const peak=rows[0];
+            if (name==="run" || name==="finalize_outputs")
+                requireValue(peak.step===this.end,"运行步数与结束记录不一致");
+            if (name==="initialize" || name==="restore")
+                requireValue(peak.step===this.start,"开始步与恢复记录不一致");
+            valid.push({name,rows,mean,peak});
+        }
+        this.valid=valid;
+        this.missing=missing;
+        return this;
+    }
+}
+
+function element(tag, text) {
+    const node=document.createElement(tag);
+    node.textContent=text;
+    return node;
+}
+function table(id, labels, rows) {
+    const target=el(id);
+    target.replaceChildren();
+    const header=target.createTHead().insertRow();
+    labels.forEach(label=>header.append(element("th",label)));
+    const body=target.createTBody();
+    for (const values of rows) {
+        const row=body.insertRow();
+        for (const item of values) row.insertCell().append(item ?? "—");
+    }
+}
+const pageSize=20;
+function render(report,filename) {
+    const {metrics:m,wall:w,size,valid,missing}=report;
+    const unsafe=m.n && (m.ma>=0.3 || m.f<=0 || m.rho<=0);
+    const message=[filename,size+" 个进程","末步 "+report.end,m.n+" 个物理采样时刻"];
+    if (unsafe) message.push("采样超出低马赫或正性目标");
+    if (m.exceeded) message.push("Ma ≥ 0.3 共 "+m.exceeded+" 个采样时刻，首次在步号 "+m.first);
+    if (m.exceeded && m.locationCount!==m.exceeded)
+        message.push("位置记录不全，仅显示已核对的位置");
+    if (missing.length) message.push("记录不全，已排除 "+missing.join("、"));
+    const run=valid.find(p=>p.name==="run");
+    if (!run) message.push("无完整 run 记录，无法比较运行耗时");
+    el("status").textContent=message.join("  ·  ");
+    el("status").className=unsafe || missing.length || !run ? "warn" : "";
+    const cards=el("metrics");
+    cards.replaceChildren();
+    function card(label,number,note,warn=false) {
+        const card=element("div",label);
+        card.append(element("b",number),element("small",note));
+        if (warn) card.className="warn";
+        cards.append(card);
+    }
+    if (m.n) {
+        card("最大 Ma",fmt(m.ma),"步号 "+m.maStep,m.ma>=0.3);
+        card("最小物理分布",fmt(m.f),"步号 "+m.fStep,m.f<=0);
+        card("最小密度",fmt(m.rho),"步号 "+m.rhoStep,m.rho<=0);
+    } else cards.textContent="缺少物理极值，请检查 log.metrics_interval_steps。";
+    const b=report.mass;
+    if (b.n) {
+        card("流体质量变化",fmt(b.final-b.initial),b.n+" 个窗口 · 无量纲时间 "+fmt(b.duration));
+        card("平均净流入率",fmt((b.incoming-b.outgoing)/b.duration),
+            "累计流入 "+fmt(b.incoming)+" · 流出 "+fmt(b.outgoing));
+        card("外推改写量",fmt(b.replacement),"缓冲源项 "+fmt(b.sponge));
+        card("累计收支残差",fmt(b.residual),"最大相对残差绝对值 "+fmt(b.peak)+" · 窗口末步 "+b.step);
+    }
+    const peaks=[...new Set([m.firstPeak,m.highPeak].filter(Boolean))];
+    el("locations").hidden=!peaks.length;
+    el("points").value="";
+    if (peaks.length) {
+        table("peaks",["超限采样","步号","Ma","层","层步号","rank","格点 i,j,k","格心 x,y,z"],
+            peaks.map(p=>[p===m.firstPeak ? (p===m.highPeak ? "首次及最大" : "首次") : "最大",
+                p.step,fmt(p.ma),p.level,p.levelStep,p.rank,p.cell,p.position]));
+        el("points").value=["x,y,z",...new Set(peaks.map(p=>p.position))].join("\n");
+    }
+    if (w.groups) {
+        card("目标 y⁺ 均值",fmt(w.y/w.area),"曲面全细步");
+        const fraction=w.requested ? fmt(100*w.withheld/w.requested)+"%" : "—";
+        el("windows").textContent="受限 "+w.limited+" / "+w.groups+" 次（"+
+            fmt(100*w.limited/w.groups)+"%），扣留冲量 L1 占请求量 "+fraction+"。";
+        if (w.limited) el("windows").textContent+=" 首次受限在最细步 "+w.first+"，最小系数 "+fmt(w.minimum)+"。";
+    } else el("windows").textContent="";
+    el("details").hidden=!valid.length;
+    el("summary").hidden=!valid.length;
+    const steps=report.end-report.start;
+    el("duration").textContent=run && steps ? "步号 "+report.start+" → "+report.end+
+        "，最慢进程 rank "+run.peak.rank+"，run 耗时折合 "+
+        fmt(1000*run.peak.seconds/steps)+" ms / 粗步（含等待和回调）。" : "";
+    const note=el("coverage");
+    note.textContent=valid.length ? "" : "请启用 log.resource_usage = 1 并收集全部进程的标准输出。";
+    if (report.layout.size) {
+        let peak=-1,rank,total=0,idle=0;
+        for (const [r,row] of report.layout) {
+            total+=row.updates;
+            if (!row.updates) idle++;
+            if (row.updates>peak || (row.updates===peak && r<rank)) {
+                rank=r; peak=row.updates;
+            }
+        }
+        const ratio=total ? fmt(peak/(total/size)) : "—";
+        note.textContent+="每粗步更新量最大为 "+peak+"（rank "+rank+"），最大值 / 均值 "+
+            ratio+"，零更新进程 "+idle+" 个。并列时显示最小 rank。";
+    }
+    if (valid.length) {
+        table("summary",["阶段","次数 / 进程","最慢 rank","最大值 (ms)","均值 (ms)","最大 / 均值"],
+            valid.map(({name,peak,mean})=>[name,peak.n,peak.rank,fmt(1000*peak.seconds),
+                fmt(1000*mean),mean ? fmt(peak.seconds/mean) : "—"]));
+        const select=el("phase");
+        select.replaceChildren(...valid.map(p=>new Option(p.name,p.name)));
+        select.value=(run || valid[0]).name;
+        let page=0;
+        function show() {
+            const {rows,peak}=valid.find(p=>p.name===select.value);
+            for (const row of el("summary").tBodies[0].rows)
+                row.classList.toggle("selected",row.cells[0].textContent===select.value);
+            const start=page*pageSize;
+            const selected=el("seek").value;
+            el("page").textContent=(page+1)+" / "+Math.ceil(size/pageSize);
+            el("prev").disabled=page===0;
+            el("next").disabled=start+pageSize>=size;
+            table("ranks",["rank","耗时 (ms)","更新量 / 粗步","AA (MiB)","响应组","采样发送 (B)","RSS (MiB)"],
+                rows.slice(start,start+pageSize).map(({rank,seconds,rss})=>{
+                    const meter=document.createElement("meter");
+                    meter.max=peak.seconds || 1;
+                    meter.value=seconds;
+                    const time=element("span",fmt(seconds*1000));
+                    time.prepend(meter);
+                    const layout=report.layout.get(rank);
+                    return [rank,time,layout?.updates,mib(layout?.bytes),report.facets.get(rank),
+                        report.samples.get(rank),rss==null ? "—" : fmt(rss/1024)];
+                }));
+            if (selected!=="") {
+                for (const row of el("ranks").tBodies[0].rows)
+                    if (row.cells[0].textContent===String(Number(selected))) row.className="target";
+            }
+        }
+        function locate() {
+            const field=el("seek");
+            if (!field.reportValidity()) return;
+            const {rows}=valid.find(p=>p.name===select.value);
+            const index=field.value==="" ? 0 : rows.findIndex(r=>r.rank===field.valueAsNumber);
+            page=Math.floor(index/pageSize);
+            show();
+        }
+        el("seek").value="";
+        el("seek").max=size-1;
+        el("seek").onchange=select.onchange=locate;
+        el("prev").onclick=()=>{el("seek").value="";page--;show();};
+        el("next").onclick=()=>{el("seek").value="";page++;show();};
+        show();
+    }
+    el("output").hidden=false;
+}
+async function read(file) {
+    const report=new Report();
+    const stream=file.stream().pipeThrough(new TextDecoderStream()).getReader();
+    let tail="",line=0;
+    try {
+        while (true) {
+            const {done,value}=await stream.read();
+            if (done) break;
+            const lines=(tail+value).split("\n");
+            tail=lines.pop();
+            requireValue(tail.length<=1048576,"单行超过 1 MiB，请检查输入格式");
+            for (const row of lines) { line++; report.line(row); }
+        }
+        if (tail) { line++; report.line(tail); }
+    } catch (error) {
+        await stream.cancel();
+        throw new Error("第 "+line+" 行附近 · "+error.message);
+    }
+    return report.finish();
+}
+el("file").onchange=async event=>{
+    const input=event.target, file=input.files[0];
+    if (!file) return;
+    input.disabled=true;
+    el("output").hidden=true;
+    el("seek").onchange=el("phase").onchange=el("prev").onclick=el("next").onclick=null;
+    el("status").textContent="读取中…";
+    try {render(await read(file),file.name);}
+    catch (error) {
+        el("status").className="warn";
+        el("status").textContent=error.message;
+    } finally {
+        input.value="";
+        input.disabled=false;
+    }
+};
+</script>
+</html>

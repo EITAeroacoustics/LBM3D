@@ -1,0 +1,30 @@
+{
+  "memoryold1": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 652
+  },
+  "memoryold2": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 548,
+    "GPU-af303b02-b13b-19be-c2d8-810bda2e4b00": 496
+  },
+  "memorysame1": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 652
+  },
+  "memorysame2": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 548,
+    "GPU-af303b02-b13b-19be-c2d8-810bda2e4b00": 496
+  },
+  "memoryfull1": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 652
+  },
+  "memoryfull2": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 548,
+    "GPU-af303b02-b13b-19be-c2d8-810bda2e4b00": 496
+  },
+  "memoryedge1": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 652
+  },
+  "memoryedge2": {
+    "GPU-f6dcde85-cf4e-59ff-5179-bc9622219051": 548,
+    "GPU-af303b02-b13b-19be-c2d8-810bda2e4b00": 496
+  }
+}

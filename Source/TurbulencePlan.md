@@ -1,5 +1,15 @@
 # LBM3D 湍流与壁面模型执行方案
 
+## A5 冻结范围
+
+2026-12-18 起，Smagorinsky LES 体内闭合转入维护。依据 [V2 限定签收](../Benchmarks/ChannelWMLES/w22_20261217/README.md)及 [C 版复核](../Benchmarks/ChannelWMLES/w22_20261217/closure/version.md)。[源码摘要](../Benchmarks/ChannelWMLES/A5_20261218.sha256)取自 C 版，覆盖闭合、参数、调度和碰撞依赖。在仓库根目录运行 `sha256sum -c Benchmarks/ChannelWMLES/A5_20261218.sha256` 可比对这五个文件。共享头文件发生变化时按实际影响复核。
+
+- 保持局部非平衡二阶矩、力修正、有效松弛时间计算及 AA 与 IBM 共用的调度语义。保留默认分子路径、显式 Cs=0 的断点身份、`turbulence.cs` 与 `turbulence.filter_width_ratio` 配置。滤宽默认 Δℓ/hℓ=1。V2 的 Cs=0.10 仅为该组算例的系数。
+- 维护限于缺陷修复、数值等价的性能优化和回归。若改变数值结果，单列版本并复核受影响的 V2 证据。64³ 失败、128³ 峰时限制和未验证的正强度海绵组合保留。A6 VLES、WALE 和动态 Smagorinsky 暂缓。
+- 平壁 Spalding 仅保留 [W2.2 限定范围](../Benchmarks/ChannelWMLES/w22_20261217/README.md)。[本次冻结](../Release/LES/README.md)排除曲面 WMLES 研究增量。
+
+## 原实施方案
+
 2026-12-13 · A5 体内闭合、A7.1 标量反解与 A7.2 平壁修正已接入，见[通道试验](../Benchmarks/ChannelWMLES/README.md)，物理适用范围仍需验证。当前仅考虑 **A5 Smagorinsky LES 与 A7 平壁及曲面 WMLES**。首个工程目标是 Smagorinsky 加 Spalding。A6 暂缓，保留原研究记录。A5 实现与剩余验证见[记录](../Tests/Reviews/a5_20261213.md)。
 
 ## 1. 决策与边界
@@ -43,7 +53,7 @@ python3 -B Tests/Reviews/test_turbulence_reference.py > /tmp/lbm3d-turbulence-re
 
 ### A5.1 单格闭合
 
-约定 `dt=dx=h`、格子声速平方为 1/3、滤宽为一格。输入 ν 为无量纲物理运动黏度。[LBM3D.cpp](LBM3D/LBM3D.cpp) 已给出 τ₀ 和每步力密度冲量 I。Cs 是 Smagorinsky 系数，与声速区分。
+约定 `dt=dx=h`、格子声速平方为 1/3、各层正六面体格子的默认滤宽 Δ=(h³)^(1/3)=h，即 `turbulence.filter_width_ratio = 1`。以下公式采用默认值。显式指定其他比例时将公式中的 Cs 替换为 Cs·Δ/h，仍在本格闭合。输入 ν 为无量纲物理运动黏度。[LBM3D.cpp](LBM3D/LBM3D.cpp) 已给出 τ₀ 和每步力密度冲量 I。Cs 是 Smagorinsky 系数，与声速区分。
 
 ```text
 τ₀ = 1/2 + 3ν/h                 I = h F

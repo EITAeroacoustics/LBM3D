@@ -1,0 +1,7 @@
+package.directory = channel
+fluid.kinematic_viscosity = 7.7132268535221583e-07
+run.max_steps = 2
+log.progress_interval_steps = 6250
+log.metrics_interval_steps = 1
+checkpoint.prefix = offold
+checkpoint.hdf5_driver = mpio

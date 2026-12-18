@@ -45,8 +45,9 @@ if (NOT LBM_PREPROCESS_ONLY)
 endif ()
 install(DIRECTORY Examples/Assembly Examples/UniformFlow Examples/ChannelWMLES
     Examples/WallComparison
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
-install(FILES Examples/README.md Examples/InputNames.md Examples/InputMapping.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime
+    PATTERN "perturbed.inputs" EXCLUDE)
+install(FILES Examples/README.md Examples/Units.html Examples/RunReport.html Examples/InputNames.md Examples/InputMapping.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
 
 add_library(lbm3d_caseio STATIC
@@ -198,6 +199,7 @@ add_library(exaflow_objects OBJECT
     Source/Application/GridMappingPlan.cpp
     Source/Application/Checkpoint.cpp
     Source/Application/RunPlan.cpp
+    Source/Application/PlanarProfile.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/DiagnosticOptions.cpp
@@ -259,6 +261,7 @@ install(FILES
     Source/Solver/SolverParameters.H
     Source/LBM3D/Forcing.H
     Source/LBM3D/Collision.H
+    Source/LBM3D/PhysicsParameters.H
     Source/LBM3D/RelaxationPolicy.H
     Source/LBM3D/WallLaw.H
     Source/LBM3D/Smagorinsky.H
@@ -356,9 +359,14 @@ add_executable(lbm3d_smagorinsky_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_smagorinsky_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_smagorinsky_contract)
 
+add_executable(lbm3d_tgv_sgs_budget EXCLUDE_FROM_ALL
+    Benchmarks/TGV3D/sgs_budget.cpp)
+target_link_libraries(lbm3d_tgv_sgs_budget PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(lbm3d_tgv_sgs_budget)
+
 add_executable(lbm3d_channel_wmles EXCLUDE_FROM_ALL
     Benchmarks/ChannelWMLES/channel.cpp)
-target_link_libraries(lbm3d_channel_wmles PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_channel_wmles PRIVATE lbm3d_solver lbm3d_caseio)
 setup_target_for_cuda_compilation(lbm3d_channel_wmles)
 
 add_executable(lbm3d_spalding_contract EXCLUDE_FROM_ALL
@@ -388,8 +396,9 @@ add_executable(lbm3d_halo_exchange_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_halo_exchange_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_halo_exchange_contract)
 
-add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
-    Tests/Core/final_state_contract.cpp
+# Standalone checks reuse the production diagnostics without the solver
+# launcher or the optional test hooks.
+set(LBM_DIAGNOSTIC_SOURCES
     Source/Application/RunDiagnostics.cpp
     Source/Application/DiagnosticOptions.cpp
     Source/Application/ModelOptions.cpp
@@ -403,14 +412,22 @@ add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Source/Sampling/SamplePointPlan.cpp
     Source/Sampling/SamplePoints.cpp
     Source/Output/ProbeSeries.cpp)
-target_link_libraries(lbm3d_final_state_contract PRIVATE
-    lbm3d_input lbm3d_caseio lbm3d_hierarchy)
-target_include_directories(lbm3d_final_state_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
-target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
-setup_target_for_cuda_compilation(lbm3d_final_state_contract)
+
+add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
+    Tests/Core/final_state_contract.cpp ${LBM_DIAGNOSTIC_SOURCES})
+add_executable(lbm3d_channel_export EXCLUDE_FROM_ALL
+    Benchmarks/ChannelWMLES/channel_export.cpp
+    Source/Application/Checkpoint.cpp ${LBM_DIAGNOSTIC_SOURCES})
+foreach(target lbm3d_final_state_contract lbm3d_channel_export)
+    target_link_libraries(${target} PRIVATE
+        lbm3d_input lbm3d_caseio lbm3d_hierarchy)
+    target_include_directories(${target} PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
+    target_compile_definitions(${target} PRIVATE LBM_ENABLE_TEST_HOOKS=0)
+    setup_target_for_cuda_compilation(${target})
+endforeach()
 
 add_executable(lbm3d_refinement_package_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_package_contract.cpp)

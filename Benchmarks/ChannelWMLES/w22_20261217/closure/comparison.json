@@ -1,0 +1,50 @@
+{
+  "128laminar": {
+    "count": 5093,
+    "metrics_sha256": "20adadbdc39d3fbf9bd3569a515d80a18b2c6a0abb1140ec09e6d6c42f1b2eab",
+    "frames": 4,
+    "passed": true,
+    "peak_time_error": 0.18335804699104763,
+    "max_shell_l1": 0.06154511497128316
+  },
+  "128smagorinsky": {
+    "count": 5093,
+    "metrics_sha256": "a02866b18f14f468198cb48f0d989adcb4c68c3cc9ffae76641029d2e4c27946",
+    "frames": 4,
+    "passed": false,
+    "peak_time_error": 0.5269697434774319,
+    "max_shell_l1": 0.08455152593701326
+  },
+  "192laminar": {
+    "count": 7640,
+    "metrics_sha256": "b5c1ca52aeb550a28c7cf553ba9b22ec742e9f8bec3fa2f4b321c2cfe7d2a6dd",
+    "frames": 4,
+    "passed": true,
+    "peak_time_error": 0.009915952574111486,
+    "max_shell_l1": 0.05325421035424739
+  },
+  "192smagorinsky": {
+    "count": 7640,
+    "metrics_sha256": "0fc0774825b0a2d11ad4b02c1452e5c130b03e0bdf316988c24fb27ec0c89ed6",
+    "frames": 4,
+    "passed": true,
+    "peak_time_error": 0.10678172605979697,
+    "max_shell_l1": 0.06153451270534459
+  },
+  "256laminar": {
+    "count": 10186,
+    "metrics_sha256": "bb5ebdfc41c459bc8a9a308436866bec4405ee255b305c7b616212ae03ecfcda",
+    "frames": 4,
+    "passed": true,
+    "peak_time_error": 0.03609589135402658,
+    "max_shell_l1": 0.041953081172931915
+  },
+  "256smagorinsky": {
+    "count": 10186,
+    "metrics_sha256": "7b0a43b8e5ec0d243814f9204f3b3e67bbcf9a23d844cafc066763528a561bb9",
+    "frames": 4,
+    "passed": true,
+    "peak_time_error": 0.08518327656636693,
+    "max_shell_l1": 0.04642954327432748
+  }
+}

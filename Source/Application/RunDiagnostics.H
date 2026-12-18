@@ -53,6 +53,9 @@ struct DiagnosticsConfig {
   bool needs_mask = false;
   int series_interval = 0;
   int metrics_interval = 0;
+  bool open_mass_balance = false;
+  int wall_interval = 0;
+  int planar_profile_interval = 0;
   bool field_summary = false;
   bool timing = false;
   bool mpi_profile = false;
@@ -63,6 +66,11 @@ struct DiagnosticsConfig {
   std::string sample_points_output;
   std::vector<ProbeGroupRequest> probe_groups;
 };
+
+std::unique_ptr<StepObserver> MakePlanarWallObserver(int interval, int layer,
+                                                     double nu);
+std::unique_ptr<StepObserver> MakePlanarProfile(int interval,
+                                                std::array<double, 3> force);
 
 // Prepared once with the same rank-local mask for preflight and execution.
 // Surface sampling borrows the mask. Keep this object at a stable address.
@@ -97,6 +105,8 @@ public:
     return m_config.metrics_interval > 0 || m_config.timing ||
            !m_observers.empty();
   }
+  bool Sampled(int step) const { return step == m_last_metrics_step; }
+  double LatticeMass(LBM3D const& base, FixedHierarchyDriver const* hierarchy);
   int MetricsInterval() const { return m_config.metrics_interval; }
   bool FieldSummary() const { return m_config.field_summary; }
   bool Timing() const { return m_config.timing; }
@@ -123,7 +133,7 @@ private:
   std::string m_probe_segments;
   std::vector<std::unique_ptr<StepObserver>> m_observers;
   int m_last_metrics_step = -1;
-  double m_last_composite_mass = 0.0;
+  double m_last_mass = 0.0;
   std::unique_ptr<CompositeStateSampler> m_composite_sampler;
   double m_measured_start = 0.0;
   bool m_timing_completed = false;

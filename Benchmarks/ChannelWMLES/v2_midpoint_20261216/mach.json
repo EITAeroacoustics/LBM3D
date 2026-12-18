@@ -1,0 +1,35 @@
+{
+  "solver": "8bb883b4bb642074607d3dd3b6f24693d34f6f29ed93f7b4bfd1ddfe5224b711",
+  "preprocessor": "27752115ac1e7fb938901c03de528ef2753c587ae79be56565d36b6f536f2120",
+  "inputs": "224227a3d84563a82557496c0dfde7842c45db8c354183a6a7ff88b9f0df3891",
+  "runs": {
+    "laminar": {
+      "samples": 7640,
+      "interval": 1,
+      "peak_step": 6269,
+      "max_ma": 0.10607752873965433,
+      "log": "3a35b794217335eed04a5deb16bd70e673f2a714ffb031269a5392c4bf4f030e",
+      "previous": "77e0c33943d67bf4e64fa193ba4a2b40484859545d98d8e651b0ec9c14871028",
+      "previous_metrics_identical": true,
+      "aa_max_abs_error": [
+        0.0,
+        0.0
+      ],
+      "peak_t_star": 8.206101810564338
+    },
+    "smagorinsky": {
+      "samples": 7640,
+      "interval": 1,
+      "peak_step": 6297,
+      "max_ma": 0.10214469801669662,
+      "log": "46d4bf059112236a8176ed6f2b4f496cb93ca6b479c04ed5c8237a7941e821d1",
+      "previous": "faf79f7526c99119d20856b5f6df2f9f7b5017cef7d1487eae705c6dccc3bd9f",
+      "previous_metrics_identical": true,
+      "aa_max_abs_error": [
+        0.0,
+        0.0
+      ],
+      "peak_t_star": 8.24275372485622
+    }
+  }
+}

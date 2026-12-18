@@ -1,5 +1,7 @@
 # 前处理程序
 
+> 本版本以[LES 冻结范围](../../Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。下文涉及曲面壁面函数、采样和研究测试接口的内容属于历史设计。
+
 
 以下 AMReX 参数示例仅供[开发测试](../../Tools/regression_selection.md#开发测试入口)。交付命令只接受 `--config FILE` 或 `--check-config FILE`。
 

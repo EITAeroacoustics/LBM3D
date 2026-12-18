@@ -1,4 +1,4 @@
-option(LBM_BUILD_BENCHMARK_CASES "Include TGV, square-duct and sphere preprocessing cases" ON)
+option(LBM_BUILD_BENCHMARK_CASES "Include channel, TGV, square-duct and sphere preprocessing cases" ON)
 if (AMReX_EB)
     add_executable(lbm3d_eb_transport_contract EXCLUDE_FROM_ALL
         Tests/Preprocess/eb_transport.cpp
@@ -63,6 +63,30 @@ if (LBM_BUILD_BENCHMARK_CASES)
     add_dependencies(exaflow_preprocess_objects lbm3d_layout)
     install(TARGETS lbm3d_layout RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 
+    install(FILES Examples/ChannelWMLES/perturbed.inputs
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES COMPONENT Runtime)
+    # Reuse the exact high-Re validation inputs, with the 500-step check first.
+    set(high_re_dir Benchmarks/ChannelWMLES/high_re_20261216)
+    install(FILES
+        ${high_re_dir}/long/pre.inputs
+        ${high_re_dir}/h35/short.inputs
+        ${high_re_dir}/h35/t10.inputs
+        ${high_re_dir}/h35/t60.inputs
+        ${high_re_dir}/long/t70.inputs
+        ${high_re_dir}/long/t80.inputs
+        ${high_re_dir}/long/t110.inputs
+        ${high_re_dir}/long/t140.inputs
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES/Re5200 COMPONENT Runtime)
+    # The reversed streak follows a different restart chain after t60.
+    install(FILES
+        ${high_re_dir}/reverse/pre.inputs
+        ${high_re_dir}/h35/short.inputs
+        ${high_re_dir}/h35/t10.inputs
+        ${high_re_dir}/h35/t60.inputs
+        ${high_re_dir}/reverse/t140.inputs
+        ${high_re_dir}/reverse/t170.inputs
+        ${high_re_dir}/reverse/t200.inputs
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES/Re5200/reverse COMPONENT Runtime)
     install(DIRECTORY Examples/TGV3D Examples/SquareDuct Examples/FixedSTL
         Examples/NonconvexSTL Examples/RefinedTGV Examples/RefinedSphere3D
         DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
@@ -72,6 +96,13 @@ if (LBM_BUILD_BENCHMARK_CASES)
         ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
     target_link_libraries(lbm3d_tgv3d_case PUBLIC lbm3d_caseio)
+
+    add_library(lbm3d_channel_case STATIC
+        Benchmarks/ChannelWMLES/PreprocessCase.cpp)
+    target_include_directories(lbm3d_channel_case PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/ChannelWMLES
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+    target_link_libraries(lbm3d_channel_case PUBLIC lbm3d_caseio)
 
     add_library(lbm3d_square_duct_case STATIC
         Benchmarks/SquareDuct/PreprocessCase.cpp)
@@ -87,7 +118,7 @@ if (LBM_BUILD_BENCHMARK_CASES)
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
     target_link_libraries(lbm3d_sphere3d_case PUBLIC lbm3d_caseio)
     target_link_libraries(exaflow_preprocess_objects PUBLIC
-        lbm3d_tgv3d_case lbm3d_square_duct_case lbm3d_sphere3d_case)
+        lbm3d_tgv3d_case lbm3d_channel_case lbm3d_square_duct_case lbm3d_sphere3d_case)
 endif ()
 target_link_libraries(exaflow_preprocess_objects PUBLIC OpenMP::OpenMP_CXX)
 add_executable(exaflow_preprocess Source/Input/ConfigEntry.cpp)
