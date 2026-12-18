@@ -65,6 +65,13 @@ DiagnosticsConfig::DiagnosticsConfig(
   lbm_pp.query("volume_path", volume_path);
 
   lbm_pp.query("metrics_interval", metrics_interval);
+  int balance = 0;
+  lbm_pp.query("open_mass_balance", balance);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(balance == 0 || balance == 1,
+                                   "log.open_mass_balance requires 0 or 1.");
+  open_mass_balance = balance == 1;
+  lbm_pp.query("wall_interval", wall_interval);
+  lbm_pp.query("planar_profile_interval", planar_profile_interval);
   lbm_pp.query("field_summary", field_summary);
   lbm_pp.query("timing", timing);
   lbm_pp.query("mpi_profile", mpi_profile);
@@ -145,6 +152,13 @@ DiagnosticsConfig::DiagnosticsConfig(
         std::count(group_names.begin(), group_names.end(), group_names[i]) == 1,
         "Duplicate probe group name: " + group_names[i]);
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      planar_profile_interval >= 0 && (!timing || planar_profile_interval == 0),
+      "lbm3d.planar_profile_interval must be nonnegative and zero for pure "
+      "timing.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      wall_interval >= 0 && (!timing || wall_interval == 0),
+      "lbm3d.wall_interval must be nonnegative and zero for pure timing.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !timing || metrics_interval == 0,
       "Pure-step lbm3d.timing requires lbm3d.metrics_interval=0.");

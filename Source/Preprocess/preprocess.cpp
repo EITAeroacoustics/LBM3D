@@ -135,7 +135,7 @@ struct PreprocessConfig {
   int write_threads;
   std::string stl;
   bool has_stl;
-  int subdivisions, guard, sampling, levels;
+  int subdivisions, levels;
   std::string layout;
   bool has_layout, coarsen;
   std::string layout_output;
@@ -189,18 +189,13 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!preprocess_case.requires_stl_surface ||
                                        has_stl_surface,
                                    "This case requires surface.stl_file.");
+  for (auto key : {"eb_wall_guard", "eb_wall_sampling"}) {
+    int enabled = 0;
+    amrex::ParmParse("surface").query(key, enabled);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        enabled == 0, "curved WMLES is excluded from the LES baseline");
+  }
   int eb_subdivisions = 4;
-  int wall_guard = 0;
-  int wall_sampling = 0;
-  amrex::ParmParse("surface").query("eb_wall_sampling", wall_sampling);
-  amrex::ParmParse("surface").query("eb_wall_guard", wall_guard);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      wall_guard == 0 || (wall_guard == 1 && has_stl_surface),
-      "surface.eb_wall_guard requires 0 or 1 and a fixed surface.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      wall_sampling == 0 || (wall_sampling == 1 && wall_guard == 1),
-      "surface.eb_wall_sampling must be 0 or 1 and requires "
-      "surface.eb_wall_guard=1 when enabled.");
   if (has_stl_surface) {
     amrex::ParmParse("surface").query("eb_subdivisions", eb_subdivisions);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -253,8 +248,6 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
           stl_file,
           has_stl_surface,
           eb_subdivisions,
-          wall_guard,
-          wall_sampling,
           has_layout && !explicit_levels ? 0 : n_levels,
           layout_file,
           has_layout,
@@ -342,7 +335,6 @@ int main(int argc, char* argv[]) {
           bodies.clear();
           lbm3d::preprocess::EbSurface joined;
           joined.subdivisions = config.subdivisions;
-          joined.wall_sampling = config.sampling != 0;
           for (auto const& name : names) {
             amrex::ParmParse body("body." + name);
             std::string path;
@@ -373,7 +365,6 @@ int main(int argc, char* argv[]) {
         auto result = lbm3d::preprocess::PrepareEbSurface(
             config.stl, preprocess_case.expected_stl_triangle_count, grid,
             config.subdivisions, guards);
-        result.wall_sampling = config.sampling != 0;
         return result;
       };
       std::vector<int> guards;
@@ -400,8 +391,7 @@ int main(int argc, char* argv[]) {
       }
       if (session.CheckOnly()) {
         phase_start = resources.Start();
-        lbm3d::preprocess::CheckFinestTransport(*surface, grid,
-                                                config.guard != 0);
+        lbm3d::preprocess::CheckFinestTransport(*surface, grid);
         resources.Report("transport_check", phase_start);
       }
     }
@@ -437,7 +427,7 @@ int main(int argc, char* argv[]) {
           auto stage_start = resources.Start();
           auto fluid = lbm3d::preprocess::BuildEbGeometry(
               *surface, n_levels - 1 - level, boxes, mapping, level_geometry,
-              covered_by_child, plans, config.guard != 0);
+              covered_by_child, plans);
           resources.Report("eb_geometry", stage_start, -1, level);
           if (!covered_by_child) {
             stage_start = resources.Start();

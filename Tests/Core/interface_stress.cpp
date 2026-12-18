@@ -111,7 +111,7 @@ void Study(Real nu, Real speed) {
   auto const parent = Domain(96);
   auto const child = Domain(192);
   {
-    LBM3D uniform(nu, Shear(speed), child, Layout(child.Domain(), true));
+    LBM3D uniform(nu, {}, Shear(speed), child, Layout(child.Domain(), true));
     uniform.InitData();
     while (uniform.Step() < 68) {
       uniform.AdvanceOneStep();
@@ -122,8 +122,8 @@ void Study(Real nu, Real speed) {
   auto patch = Layout(amrex::refine(covered, 2), false);
   auto footprint = patch.boxes;
   footprint.coarsen(2);
-  LBM3D coarse(nu, Shear(speed), parent, Layout(parent.Domain(), true));
-  LBM3D fine(nu, Shear(speed), child, std::move(patch));
+  LBM3D coarse(nu, {}, Shear(speed), parent, Layout(parent.Domain(), true));
+  LBM3D fine(nu, {}, Shear(speed), child, std::move(patch));
   coarse.InitData();
   fine.InitData();
   CoarseFineInterface interface(coarse, fine, footprint);

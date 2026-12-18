@@ -1,5 +1,7 @@
 # 前处理程序
 
+> 固定 STL 可使用普通 EB2 反射、质心输出和 FW-H 固壁采样。研究版曲面壁面函数的采样及正性约束块已经退出。旧包迁移与平壁模型范围见[输入说明](../../Examples/InputNames.md)。
+
 
 以下 AMReX 参数示例仅供[开发测试](../../Tools/regression_selection.md#开发测试入口)。交付命令只接受 `--config FILE` 或 `--check-config FILE`。
 

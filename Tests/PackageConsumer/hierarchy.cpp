@@ -47,7 +47,7 @@ int main(int argc, char* argv[]) {
     std::vector<lbm3d::GridLayout> layouts;
     layouts.push_back({coarse_boxes, amrex::DistributionMapping(coarse_boxes)});
     layouts.push_back({fine_boxes, amrex::DistributionMapping(fine_boxes)});
-    lbm3d::FixedHierarchyDriver driver(parameters, {RestCase(), RestCase()},
+    lbm3d::FixedHierarchyDriver driver(parameters, {}, {RestCase(), RestCase()},
                                        std::move(geometries),
                                        std::move(layouts));
     auto check = [expected_mass](lbm3d::FixedHierarchyDriver const& current) {

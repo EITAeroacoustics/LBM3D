@@ -52,7 +52,7 @@ def run(preprocess, solver, root, only=None):
                 invoke(solver, work, option, inputs, error="Type II sponge")
             continue
         if "eb" in targets:
-            reason = "requires a refined fixed STL package"
+            reason = "excluded from the LES baseline"
             inputs.write_text(base + LES + "wall.model = eb_spalding\n")
             for option in ("--check-config", "--config"):
                 invoke(solver, work, option, inputs, error=reason)

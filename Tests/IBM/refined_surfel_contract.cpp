@@ -14,7 +14,6 @@
 #include <PackageInitialState.H>
 
 #include "../Core/RefinementFieldStream.H"
-#include "WallSampleAudit.H"
 
 #include <AMReX.H>
 #include <AMReX_ParReduce.H>
@@ -190,7 +189,6 @@ Four Incoming(lbm3d::LBM3D const& coarse,
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
-  bool passed = true;
   {
     std::string directory;
     amrex::ParmParse("package").get("path", directory);
@@ -207,27 +205,8 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("test").query("steps", steps);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(steps >= 0,
                                      "test.steps must be nonnegative.");
-    bool feedback = false;
-    amrex::ParmParse("test").query("wall_feedback", feedback);
     bool collect_loads = true;
     amrex::ParmParse("test").query("collect_loads", collect_loads);
-    std::string reference;
-    bool bands = false;
-#if LBM_ENABLE_TEST_HOOKS
-    amrex::ParmParse("test").query("wall_reference", reference);
-    amrex::ParmParse("test").query("wall_bands", bands);
-    bool locate = false, trace = false, energy = false;
-    amrex::ParmParse("test").query("wall_locate", locate);
-    amrex::ParmParse("test").query("wall_trace", trace);
-    amrex::ParmParse("test").query("wall_energy", energy);
-    AMREX_ALWAYS_ASSERT(!(locate || trace || energy) || bands);
-    AMREX_ALWAYS_ASSERT(!bands ||
-                        (feedback && collect_loads && package.has_surfels));
-    if (!reference.empty())
-      AMREX_ALWAYS_ASSERT(feedback && collect_loads && steps == 1 &&
-                          package.has_surfels &&
-                          amrex::ParallelDescriptor::NProcs() == 1);
-#endif
     bool const ledger_supported =
         package.sponge_layout.boxes.empty() &&
         package.boundary.lo[1] == lbm3d::BoundaryCondition::Periodic &&
@@ -238,9 +217,8 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("physics").query("nu", nu);
     lbm3d::SolverParameters parameters(nu);
     parameters.max_step = steps;
-    amrex::Real cs;
-    if (amrex::ParmParse("test").query("smagorinsky_cs", cs))
-      parameters.smagorinsky_cs = cs;
+    lbm3d::PhysicsParameters physics;
+    amrex::ParmParse("test").query("smagorinsky_cs", physics.relaxation.cs);
 
     std::vector<lbm3d::CaseDefinition> definitions;
     std::vector<amrex::Geometry> geometries;
@@ -260,7 +238,6 @@ int main(int argc, char* argv[]) {
     std::unique_ptr<lbm3d::ibm::ReflectedTransportCorrection>
         reflected_correction;
     std::vector<std::vector<lbm3d::SurfelBoxData>> fluid_boxes;
-    std::unique_ptr<lbm3d::tests::WallSampleAudit> wall_audit;
     if (package.has_surfels) {
       int const finest = level_count - 1;
       for (int level = 0; level < level_count; ++level) {
@@ -269,79 +246,16 @@ int main(int argc, char* argv[]) {
       }
       auto local_transport =
           lbm3d::ReadEbBlocks(directory, package, layouts[finest].mapping);
-      std::vector<lbm3d::case_io::WallStencil> stencils;
-      if (amrex::ParallelDescriptor::NProcs() == 1)
-        for (auto const& block : local_transport)
-          stencils.insert(stencils.end(), block.stencils.begin(),
-                          block.stencils.end());
-#if LBM_ENABLE_TEST_HOOKS
-      // Inject after package validation so this exercises runtime failure
-      // propagation, not the static stencil validator.
-      bool invalid_sample = false;
-      amrex::ParmParse("test").query("invalid_wall_sample", invalid_sample);
-      if (invalid_sample) {
-        AMREX_ALWAYS_ASSERT(feedback &&
-                            amrex::ParallelDescriptor::NProcs() == 1);
-        for (auto& block : local_transport)
-          if (!block.stencils.empty()) {
-            block.stencils.front().distance = 0.;
-            break;
-          }
-      }
-      std::unique_ptr<lbm3d::tests::WallLiveAudit> live;
-      int sampling =
-          !local_transport.empty() && local_transport.front().wall_sampling;
-      amrex::ParallelDescriptor::ReduceIntMax(sampling);
-      AMREX_ALWAYS_ASSERT(reference.empty() || (sampling && !invalid_sample));
-      AMREX_ALWAYS_ASSERT(!bands || (sampling && !invalid_sample));
-      if (sampling) {
-        live = std::make_unique<lbm3d::tests::WallLiveAudit>(
-            local_transport, package.eb_subdivisions, layouts[finest].boxes,
-            layouts[finest].mapping, geometries[finest], feedback,
-            collect_loads);
-        if (bands)
-          live->EnableBands(local_transport, locate, trace, energy);
-        if (!reference.empty()) {
-          std::vector<lbm3d::case_io::WallStencil> rows;
-          if (reference == directory) {
-            rows = stencils;
-          } else {
-            auto const base = lbm3d::ReadCasePackage(reference);
-            AMREX_ALWAYS_ASSERT(
-                lbm3d::LevelCount(base) == level_count &&
-                base.eb_subdivisions == package.eb_subdivisions &&
-                lbm3d::LevelBoxes(base, finest) == layouts[finest].boxes &&
-                lbm3d::LevelGeometry(base, finest).CellSize(0) ==
-                    geometries[finest].CellSize(0));
-            for (auto const& block :
-                 lbm3d::ReadEbBlocks(reference, base, layouts[finest].mapping))
-              rows.insert(rows.end(), block.stencils.begin(),
-                          block.stencils.end());
-          }
-          live->study.emplace(std::move(rows), stencils, layouts[finest].boxes,
-                              package.eb_subdivisions,
-                              geometries[finest].CellSize(0));
-        }
-      }
-#endif
       reflected_correction =
           std::make_unique<lbm3d::ibm::ReflectedTransportCorrection>(
               std::move(local_transport), fluid_boxes.back(),
               layouts[finest].boxes, layouts[finest].mapping,
-              geometries[finest], collect_loads,
-              feedback ? package.eb_subdivisions : 0);
-      if (reflected_correction->HasWallSampling())
-        wall_audit = std::make_unique<lbm3d::tests::WallSampleAudit>(
-            *reflected_correction, std::move(stencils));
-#if LBM_ENABLE_TEST_HOOKS
-      if (wall_audit)
-        wall_audit->SetLive(std::move(live));
-#endif
+              geometries[finest], collect_loads);
     }
 
-    lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
-                                       std::move(geometries),
-                                       std::move(layouts));
+    lbm3d::FixedHierarchyDriver driver(
+        parameters, physics, std::move(definitions), std::move(geometries),
+        std::move(layouts));
     std::vector<lbm3d::LBM3D const*> solvers;
     solvers.reserve(level_count);
     for (int level = 0; level < level_count; ++level) {
@@ -413,21 +327,11 @@ int main(int argc, char* argv[]) {
           }
           reflected_correction->ResetAccumulatedLoad();
         },
-        wall_audit
-            ? static_cast<lbm3d::PopulationStepCorrection*>(wall_audit.get())
-            : reflected_correction.get(),
+        reflected_correction.get(),
         [&](lbm3d::FixedHierarchyDriver const& initialized) {
           if (reflected_correction) {
             reflected_correction->Initialize(
                 initialized.Level(level_count - 1).DistributionState());
-#if LBM_ENABLE_TEST_HOOKS
-            if (wall_audit) {
-              auto const& finest = initialized.Level(level_count - 1);
-              wall_audit->Enable(finest.DistributionState(),
-                                 finest.DomainGeometry(), finest.TimeStep(),
-                                 fluid_boxes.back());
-            }
-#endif
           }
           if (fluid_boxes.empty()) {
             return;
@@ -454,13 +358,6 @@ int main(int argc, char* argv[]) {
           }
         });
 
-#if LBM_ENABLE_TEST_HOOKS
-    if (wall_audit) {
-      auto const& finest = driver.Level(level_count - 1);
-      wall_audit->Finish(finest.Step(), finest.DistributionState(),
-                         finest.MakePhysicalPopulationReader());
-    }
-#endif
     std::ostringstream level_steps;
     for (int level = 0; level < level_count; ++level) {
       int const expected = steps * (1 << level);
@@ -504,9 +401,7 @@ int main(int argc, char* argv[]) {
             fluid_mass < 2.0 * fluid_volume,
         "Composite fluid mass must be finite and physically bounded.");
 
-    // A sampling sweep compares sparse observations, never exports fields.
-    if (reference.empty() && !bands)
-      lbm3d::test::StreamHierarchyField(solvers);
+    lbm3d::test::StreamHierarchyField(solvers);
     amrex::Print() << std::setprecision(17) << "REFINED_SURFEL_CHECK ranks="
                    << amrex::ParallelDescriptor::NProcs()
                    << " surfels=" << (reflected_correction ? 1 : 0)
@@ -515,12 +410,8 @@ int main(int argc, char* argv[]) {
                    << " coarse_dt=" << coarse.TimeStep()
                    << " fluid_volume=" << fluid_volume
                    << " fluid_mass=" << fluid_mass << '\n';
-#if LBM_ENABLE_TEST_HOOKS
-    passed = !wall_audit || wall_audit->Passed();
-#endif
-    amrex::Print() << (passed ? "REFINED_SURFEL_PASS\n"
-                              : "REFINED_SURFEL_REJECTED wall_balance\n");
+    amrex::Print() << "REFINED_SURFEL_PASS\n";
   }
   amrex::Finalize();
-  return passed ? 0 : 1;
+  return 0;
 }

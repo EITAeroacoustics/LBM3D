@@ -25,7 +25,7 @@ class PhysicalPopulationReader {
 public:
   template <typename Launch>
   void WithRelaxation(amrex::Real tau, Launch&& launch) const {
-    DispatchRelaxation(tau, m_smagorinsky_cs, launch);
+    DispatchRelaxation(tau, m_relaxation, launch);
   }
 
   bool HasBodyForce() const noexcept {
@@ -38,6 +38,44 @@ public:
        int q) const noexcept {
     return ReadLink(stored, i, j, k, q, m_cx[q], m_cy[q], m_cz[q],
                     m_opposite[q], m_weights[q]);
+  }
+
+  // Valid only in exterior boundary closure, after collision and Halo.
+  // For a missing incoming q, its reverse has streamed out. Read only the
+  // surviving outgoing slot: the incoming slot may not be initialized yet.
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+  ReadEscaped(amrex::Array4<Population const> const& stored, int i, int j,
+              int k, int incoming) const noexcept {
+    int const q = m_opposite[incoming];
+    auto const value = m_flipped
+                           ? stored(i, j, k, incoming)
+                           : stored(i + m_cx[q], j + m_cy[q], k + m_cz[q], q);
+    return DecodePopulation(value, m_weights[q]);
+  }
+
+  struct PlanarWallPair {
+    amrex::Real outgoing, reflected;
+  };
+
+  // Only immediately after a planar Spalding advance. The two physical
+  // populations share one weight. Read both surviving slots once, then
+  // assign their roles using completed-step parity. Neither auxiliary
+  // slot is guaranteed to be available in a restored or initial state.
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE PlanarWallPair
+  ReadPlanarWallPair(amrex::Array4<Population const> const& stored, int i,
+                     int j, int k, int q) const noexcept {
+    constexpr auto cx = d3q19::cx;
+    constexpr auto cy = d3q19::cy;
+    constexpr auto cz = d3q19::cz;
+    constexpr auto opposite = d3q19::opposite;
+    constexpr auto weights = d3q19::weight_numerators;
+    amrex::Real const weight =
+        amrex::Real(weights[q]) / d3q19::weight_denominator;
+    auto const local = DecodePopulation(stored(i, j, k, opposite[q]), weight);
+    auto const ghost =
+        DecodePopulation(stored(i + cx[q], j + cy[q], k + cz[q], q), weight);
+    return m_flipped ? PlanarWallPair{local, ghost}
+                     : PlanarWallPair{ghost, local};
   }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
@@ -141,10 +179,10 @@ private:
                            bool flipped,
                            amrex::GpuArray<amrex::Real, 3> force_impulse,
                            SpongeForceMask force_mask,
-                           amrex::Real smagorinsky_cs) noexcept
+                           RelaxationParameters relaxation) noexcept
       : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
         m_flipped(flipped), m_force_impulse(force_impulse),
-        m_force_mask(force_mask), m_smagorinsky_cs(smagorinsky_cs) {}
+        m_force_mask(force_mask), m_relaxation(relaxation) {}
 
   amrex::Real const* m_weights;
   int const* m_cx;
@@ -154,7 +192,7 @@ private:
   bool m_flipped;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse;
   SpongeForceMask m_force_mask;
-  amrex::Real m_smagorinsky_cs;
+  RelaxationParameters m_relaxation;
 };
 
 } // namespace lbm3d

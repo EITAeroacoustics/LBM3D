@@ -77,8 +77,8 @@ int main(int argc, char* argv[]) {
                                        lbm3d::InitialStateWriter& writer) {
       writer.FillFromMacroField(*initial_macros);
     };
-    lbm3d::LBM3D solver(nu, std::move(definition), lbm3d::CaseGeometry(package),
-                        layout);
+    lbm3d::LBM3D solver(nu, {}, std::move(definition),
+                        lbm3d::CaseGeometry(package), layout);
     solver.InitData();
     amrex::Real timing_start = 0.0;
     amrex::Real measured_seconds = 0.0;

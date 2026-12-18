@@ -92,8 +92,8 @@ int main(int argc, char* argv[]) {
     amrex::DistributionMapping const mapping(boxes);
     auto make_solver = [&](amrex::Real strength) {
       return std::make_unique<lbm3d::LBM3D>(
-          0.02, MakeCase(boxes, mapping, strength), geometry,
-          lbm3d::GridLayout{boxes, mapping});
+          0.02, lbm3d::PhysicsParameters{}, MakeCase(boxes, mapping, strength),
+          geometry, lbm3d::GridLayout{boxes, mapping});
     };
     auto plain = make_solver(-1.0);
     auto zero = make_solver(0.0);

@@ -105,12 +105,12 @@ template <class Sample> void Run(Experiment experiment, Sample const& sample) {
     definitions.push_back(Initial(experiment, layouts.back()));
   }
   if (experiment.levels == 1) {
-    SingleLevelDriver driver(parameters, std::move(definitions.front()),
+    SingleLevelDriver driver(parameters, {}, std::move(definitions.front()),
                              geometries.front(), layouts.front());
     auto observe = [&](LBM3D const& solver) { sample(Levels{&solver}); };
     driver.Run(observe, nullptr, observe);
   } else {
-    FixedHierarchyDriver driver(parameters, std::move(definitions),
+    FixedHierarchyDriver driver(parameters, {}, std::move(definitions),
                                 std::move(geometries), std::move(layouts));
     auto observe = [&](FixedHierarchyDriver const& hierarchy) {
       Levels solvers;

@@ -60,7 +60,7 @@ void CheckShiftAtIndexLimits() {
 }
 
 void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
-  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.layout);
+  lbm3d::LBM3D solver(0.06, {}, InitialCase(), mesh.geometry, mesh.layout);
   solver.InitData();
   auto const& state = solver.DistributionState();
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -190,7 +190,7 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
   if (amrex::ParallelDescriptor::NProcs() != 1) {
     return;
   }
-  lbm3d::LBM3D solver(0.06, InitialCase(), mesh.geometry, mesh.layout);
+  lbm3d::LBM3D solver(0.06, {}, InitialCase(), mesh.geometry, mesh.layout);
   solver.InitData();
   auto const& state = solver.DistributionState();
   int const box_id = state.IndexArray().front();

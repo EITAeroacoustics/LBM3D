@@ -143,14 +143,16 @@ int main(int argc, char* argv[]) {
     int invalid_sponge = 0;
     amrex::ParmParse("test").query("invalid_sponge", invalid_sponge);
     if (invalid_sponge != 0) {
-      lbm3d::LBM3D rejected(0.02, MatchedSpongeCase(YFaceStrength(mesh, -0.1)),
+      lbm3d::LBM3D rejected(0.02, {},
+                            MatchedSpongeCase(YFaceStrength(mesh, -0.1)),
                             mesh.geometry, mesh.layout);
       rejected.InitData();
       throw std::runtime_error("Negative sponge strength was accepted.");
     }
-    lbm3d::LBM3D open(0.02, PulseCase(true), mesh.geometry, mesh.layout);
-    lbm3d::LBM3D wall(0.02, PulseCase(false), mesh.geometry, mesh.layout);
-    lbm3d::LBM3D sponge(0.02, PulseCase(true, YUpperSpongeProfile(mesh, 0.2)),
+    lbm3d::LBM3D open(0.02, {}, PulseCase(true), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D wall(0.02, {}, PulseCase(false), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D sponge(0.02, {},
+                        PulseCase(true, YUpperSpongeProfile(mesh, 0.2)),
                         mesh.geometry, mesh.layout);
     open.InitData();
     wall.InitData();
@@ -187,9 +189,10 @@ int main(int argc, char* argv[]) {
 
     // A supplied y-face sponge must use the case reference state even when x
     // is periodic. An implicit x-open dependency would pull rho toward 1.
-    lbm3d::LBM3D matched(0.02, MatchedSpongeCase(YFaceStrength(mesh, 0.2)),
+    lbm3d::LBM3D matched(0.02, {}, MatchedSpongeCase(YFaceStrength(mesh, 0.2)),
                          mesh.geometry, mesh.layout);
-    lbm3d::LBM3D shifted(0.02, MatchedSpongeCase(YFaceStrength(mesh, 0.2), 1.0),
+    lbm3d::LBM3D shifted(0.02, {},
+                         MatchedSpongeCase(YFaceStrength(mesh, 0.2), 1.0),
                          mesh.geometry, mesh.layout);
     matched.InitData();
     shifted.InitData();

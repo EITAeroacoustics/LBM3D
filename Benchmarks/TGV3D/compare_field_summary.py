@@ -80,8 +80,16 @@ def run(
     mpi_options: str,
     rank_wrapper: Optional[Path],
     expected_fields: frozenset[str],
+    *,
+    two_gpu: bool = False,
 ) -> dict:
-    visible, launcher = CONFIGS[ranks]
+    if two_gpu:
+        if ranks not in (1, 2):
+            raise ValueError("GPU budget exceeded")
+        visible = "0" if ranks == 1 else "0,1"
+        launcher = [] if ranks == 1 else ["mpirun", "--bind-to", "none", "-np", "2"]
+    else:
+        visible, launcher = CONFIGS[ranks]
     root.mkdir(parents=True, exist_ok=True)
     log = root / "run.log"
     mpi_launcher = ([mpirun, *shlex.split(mpi_options), *launcher[1:]]

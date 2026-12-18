@@ -265,7 +265,8 @@ void Online(std::string const& label, std::string const& mode) {
       });
     };
     load.Configure(id, def);
-    levels.push_back(std::make_unique<LBM3D>(.06, def, geom,
+    levels.push_back(std::make_unique<LBM3D>(.06, lbm3d::PhysicsParameters{},
+                                             def, geom,
                                              GridLayout{d.boxes, d.mapping}));
     levels.back()->InitData();
     RegionStep entry{id ? d.region.body : "stationary", levels.back().get(),

@@ -192,7 +192,7 @@ int main(int argc, char* argv[]) {
       geometries[1] = amrex::Geometry(
           fine_domain, amrex::RealBox(prob_lo, package.prob_hi), 0, periodic);
     }
-    lbm3d::FixedHierarchyDriver driver(parameters, std::move(definitions),
+    lbm3d::FixedHierarchyDriver driver(parameters, {}, std::move(definitions),
                                        std::move(geometries),
                                        std::move(layouts));
     std::vector<lbm3d::LBM3D const*> solvers;

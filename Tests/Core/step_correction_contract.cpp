@@ -88,8 +88,10 @@ int main(int argc, char* argv[]) {
     auto const mesh = ReadTestMesh();
     for (int uncorrected_steps = 0; uncorrected_steps <= 1;
          ++uncorrected_steps) {
-      lbm3d::LBM3D baseline(0.06, InitialCase(), mesh.geometry, mesh.layout);
-      lbm3d::LBM3D corrected(0.06, InitialCase(), mesh.geometry, mesh.layout);
+      lbm3d::LBM3D baseline(0.06, {}, InitialCase(), mesh.geometry,
+                            mesh.layout);
+      lbm3d::LBM3D corrected(0.06, {}, InitialCase(), mesh.geometry,
+                             mesh.layout);
       baseline.InitData();
       corrected.InitData();
       for (int step = 0; step < uncorrected_steps; ++step) {
@@ -115,8 +117,8 @@ int main(int argc, char* argv[]) {
           lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
       return definition;
     };
-    lbm3d::LBM3D baseline(0.06, sponge_case(), mesh.geometry, mesh.layout);
-    lbm3d::LBM3D corrected(0.06, sponge_case(), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D baseline(0.06, {}, sponge_case(), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D corrected(0.06, {}, sponge_case(), mesh.geometry, mesh.layout);
     baseline.InitData();
     corrected.InitData();
     NoOpCorrection no_op(true);

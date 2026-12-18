@@ -1,9 +1,6 @@
 #include <AMReX_BLProfiler.H>
 #include "EbGeometry.H"
 #include "EbTransport.H"
-#include "EbWallGroups.H"
-#include "EbWallResponse.H"
-#include "EbWallSampling.H"
 #include "PopulationGradientPlan.H"
 #include "ParallelGeometry.H"
 
@@ -196,83 +193,6 @@ case_io::EbBoundary Boundary(EBFArrayBoxFactory const& factory,
   return data;
 }
 
-template <class Measure>
-void BuildSpinLinks(EbTransportCell const& data, case_io::WallSpin& model,
-                    double dx, Measure const& measure) {
-  IntVect const cell(data.source);
-  // Volume-weighted minimum-norm force couple. Use coordinates
-  // relative to the center cell to avoid loss of translation
-  // precision.
-  Point3 mean{};
-  double total = 0;
-  auto radius = [&](CellIndex const& key) {
-    auto const& support = measure(IntVect(key)).fluid;
-    Point3 arm{};
-    for (int d = 0; d < 3; ++d)
-      arm[d] = (key[d] - cell[d]) * dx +
-               support.first_moment[d] / support.volume - mean[d];
-    return arm;
-  };
-  struct Edge {
-    CellIndex cell;
-    double volume;
-  };
-  std::vector<Edge> edges;
-  for (auto const& dir : data.directions)
-    for (auto const& route : dir.routes)
-      if (!route.reflections) {
-        total += route.departure.volume;
-        edges.push_back({route.target, route.departure.volume});
-      }
-  for (auto const& edge : edges) {
-    auto const& support = measure(IntVect(edge.cell)).fluid;
-    for (int d = 0; d < 3; ++d)
-      mean[d] += edge.volume *
-                 ((edge.cell[d] - cell[d]) * dx +
-                  support.first_moment[d] / support.volume) /
-                 total;
-  }
-  amrex::Array2D<double, 0, 2, 0, 2, amrex::Order::C> inertia{};
-  for (auto const& edge : edges) {
-    auto const arm = radius(edge.cell);
-    double const rr = arm[0] * arm[0] + arm[1] * arm[1] + arm[2] * arm[2];
-    for (int i = 0; i < 3; ++i)
-      for (int j = 0; j < 3; ++j)
-        inertia(i, j) += edge.volume * ((i == j ? rr : 0.) - arm[i] * arm[j]);
-    model.links.push_back({edge.cell, measure(IntVect(edge.cell)).fluid.volume,
-                           edge.volume * std::sqrt(rr)});
-  }
-  double const det =
-      inertia(0, 0) *
-          (inertia(1, 1) * inertia(2, 2) - inertia(1, 2) * inertia(2, 1)) -
-      inertia(0, 1) *
-          (inertia(1, 0) * inertia(2, 2) - inertia(1, 2) * inertia(2, 0)) +
-      inertia(0, 2) *
-          (inertia(1, 0) * inertia(2, 1) - inertia(1, 1) * inertia(2, 0));
-  if (!(det > 0))
-    Reject(cell, "singular wall spin stencil");
-  auto const inverse = amrex::LUSolver<3, double>(inertia).invert();
-  double norm = 0;
-  for (int i = 0; i < 3; ++i)
-    for (int j = 0; j < 3; ++j)
-      norm += inverse(i, j) * inverse(i, j);
-  if (!std::isfinite(norm))
-    Reject(cell, "invalid spin stencil");
-  // Decompose the residual angular impulse into forces with zero net
-  // impulse. The signed transfer and its norm bound share the same inertia.
-  for (std::size_t e = 0; e < edges.size(); ++e) {
-    auto& link = model.links[e];
-    link.norm *= std::sqrt(norm);
-    auto const arm = radius(edges[e].cell);
-    for (int axis = 0; axis < 3; ++axis)
-      for (int d = 0; d < 3; ++d) {
-        int const j = (d + 1) % 3, k = (d + 2) % 3;
-        link.transfer[axis][d] = edges[e].volume * (inverse(j, axis) * arm[k] -
-                                                    inverse(k, axis) * arm[j]);
-      }
-  }
-}
-
 // AMReX rebuilds each bounded tile from the same global lattice coordinates.
 // The extra guard isolates the transport halo from artificial domain edges.
 void BuildTile(Box const& tile, EbSurface const& surface,
@@ -282,7 +202,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
   double const dx = geometry.CellSize(0);
   double const volume = dx * dx * dx;
   Box const fine = refine(tile, n);
-  int const reach = plan.wall_sampling ? WallSampling::reach : 1;
+  constexpr int reach = 1;
   Box const domain = refine(grow(tile, reach + 2), n);
   RealBox const physical({0., 0., 0.},
                          {double(domain.length(0)), double(domain.length(1)),
@@ -308,61 +228,6 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     auto const flags = fine_data->getMultiEBCellFlagFab().const_array(it);
     auto const alpha = fine_data->getVolFrac().const_array(it);
     double const h = dx / n;
-    if (plan.wall_sampling && fine_data->getMultiEBCellFlagFab()[it].getType(
-                                  fine) == FabType::singlevalued) {
-      auto patches = boxes;
-      patches.refine(n);
-      WallSampling builder(*fine_data, it, n, refine(geometry.Domain(), n),
-                           patches);
-      for (BoxIterator sub(fine); sub.ok(); ++sub) {
-        auto const node = sub();
-        if (!flags(node).isSingleValued())
-          continue;
-        case_io::WallStencil stencil{};
-        stencil.facet = Index(node);
-        stencil.area = fine_data->getBndryArea()[it](node, 0) / (n * n);
-        case_io::Point3 center{}, inward{};
-        for (int d = 0; d < 3; ++d) {
-          center[d] =
-              (node[d] + 0.5 + fine_data->getBndryCent()[it](node, d)) / n;
-          stencil.normal[d] = fine_data->getBndryNormal()[it](node, d);
-          inward[d] = -stencil.normal[d];
-        }
-        auto const row = builder.Build(node, center, inward, true);
-        if (!row.count)
-          Reject(amrex::coarsen(node, n),
-                 "EB2 facet has no visible fluid support");
-        // Check the actual barycenter in transport coordinates, including
-        // fluid-centroid nodes, before discarding the EB2 temporary data.
-        case_io::Point3 delta{};
-        for (int i = 0; i < row.count; ++i) {
-          case_io::Point3 point{};
-          if (!builder.SourcePosition(row.support[i].cell, point))
-            Reject(node, "invalid wall sample source");
-          for (int d = 0; d < 3; ++d)
-            delta[d] += row.support[i].weight * (point[d] - center[d]);
-        }
-        double distance = 0, shift = 0;
-        for (int d = 0; d < 3; ++d)
-          distance += delta[d] * inward[d];
-        for (int d = 0; d < 3; ++d) {
-          double t = delta[d] - distance * inward[d];
-          shift += t * t;
-        }
-        double const tol = 256 * std::numeric_limits<double>::epsilon() *
-                           (1 + std::max({std::abs(node[0]), std::abs(node[1]),
-                                          std::abs(node[2])}));
-        if (std::abs(distance - row.distance) > tol ||
-            std::abs(std::sqrt(shift) - row.tangent_shift) > tol)
-          Reject(node, "wall sample moment mismatch");
-        stencil.distance = row.distance;
-        stencil.tangent_shift = row.tangent_shift;
-        for (int i = 0; i < row.count; ++i)
-          stencil.support.push_back(
-              {Index(row.support[i].cell), row.support[i].weight});
-        plan.stencils.push_back(std::move(stencil));
-      }
-    }
     EbTransportView view(*fine_data, it, n, h);
     Box const region = grow(tile, 1);
     std::vector<CellMeasure> measures(region.numPts());
@@ -425,16 +290,10 @@ void BuildTile(Box const& tile, EbSurface const& surface,
       }
     }
     std::vector<EbTransportCell> results(candidates.size());
-    std::vector<case_io::WallSpin> spin(plan.wall_guard ? candidates.size()
-                                                        : 0);
     ParallelGeometry(
         candidates.size(), GeometryWorkerCount(), [&](std::size_t position) {
           auto const& cell = candidates[position];
-          auto data =
-              view.Build(cell, plan.wall_guard ? &spin[position] : nullptr,
-                         plan.wall_sampling);
-          if (!data.guards.empty())
-            BuildSpinLinks(data, spin[position], dx, measure);
+          auto data = view.Build(cell);
           auto const& expected = measure(cell).fluid;
           CheckEbRow(data.fluid, expected, {dx, dx, dx}, n * n * n);
           bool affected = false;
@@ -448,9 +307,6 @@ void BuildTile(Box const& tile, EbSurface const& surface,
           if (affected)
             results[position] = std::move(data);
         });
-    for (auto& row : spin)
-      if (!row.deposits.empty())
-        plan.spin.push_back(std::move(row));
     std::vector<CellIndex> sources;
     for (auto& source : results) {
       if (source.fluid.volume == 0.)
@@ -480,7 +336,7 @@ std::vector<SurfelBoxData>
 BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 BoxArray const& boxes, DistributionMapping const& mapping,
                 Geometry const& geometry, BoxArray const* covered,
-                std::vector<case_io::EbBlock>& plans, bool wall_guard) {
+                std::vector<case_io::EbBlock>& plans) {
   BL_PROFILE("LBM.BuildEbGeometry");
   int const ratio = surface.subdivisions * (1 << levels_to_finest);
   auto const active = grow(amrex::coarsen(surface.bounds, ratio), 1);
@@ -505,8 +361,6 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
     } else {
       auto& plan = plans.emplace_back();
       plan.box_id = id;
-      plan.wall_guard = wall_guard;
-      plan.wall_sampling = wall_guard && surface.wall_sampling;
       if (!region.ok())
         continue;
       LocalContext context;
@@ -515,12 +369,6 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
       for (auto const& tile : tiles.data())
         BuildTile(tile, surface, geometry, boxes, block, plan);
     }
-  }
-  if (wall_guard && !covered) {
-    auto const roots =
-        LabelWallGroups(plans, boxes, mapping, surface.subdivisions);
-    if (surface.wall_sampling)
-      wall_response::Build(plans, boxes, mapping, surface.subdivisions, roots);
   }
   return output;
 }

@@ -1,6 +1,10 @@
 # 平行板 WMLES
 
-这是单层静止光滑平壁的试验实现。体内使用 Smagorinsky LES，两个 y 壁面使用 Spalding 壁面律。x、z 必须周期。默认求解器仍为 laminar 和 resolved。固定 EB2 的实验性曲面反馈见[曲面验证](WALL_REVIEW.md)和[实际剪切与反作用核算](WALL_SHEAR.md)。日常开发按[湍流回归目标](TESTS.md)选择测试。
+当前支持单层静止光滑平壁。体内使用 Smagorinsky LES，两个 y 壁面采用 Spalding 壁面律，x、z 周期。默认仍为 laminar 和 resolved。参见[签收配置及短算](../../Examples/ChannelWMLES/README.md)、[集成记录](../../Tests/Reviews/les_main_20261219/README.md)和[测试选择](TESTS.md)。
+
+## 历史试验
+
+以下记录按各自版本解读。曲面反馈和配套脚本已退出，原始研究入口保留在[集成前的主线](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。
 
 2026-12-15 的[平壁与无壁对照](FLAT_CONTROL.md)补充了逐步应力收支、第一格和第二格的速度偏差、按相同摩擦时间的网格比较，以及三阶 TGV 的耗散峰检查。复现实验见[分项命令](TESTS.md#平壁统计与无壁衰减)。
 

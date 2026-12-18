@@ -9,8 +9,8 @@
 | `run.population_budget_mib` | `lbm3d.population_budget_mib` | 限制各 rank 所有层的 AA 数组有效区和 ghost 总字节数 |
 | `checkpoint.prefix`、`checkpoint.interval`、`checkpoint.hdf5_driver` | 同名 | 终态和指定整粗步保存 |
 | `restart.path` | 同名 | 原案例包和已完成的独立断点共同启动 |
-| `case.type` | `case.kind` | uniform、tgv、square_duct、sphere_static 同名，fixed_stl 采用 uniform 初态和 STL |
-| `surface.stl_file`、`surface.eb_subdivisions`、`surface.eb_wall_guard`、`surface.eb_wall_sampling`、`sponge.*` | 同名 | 按分层模式及面名限定 |
+| `case.type` | `case.kind` | uniform、channel_wmles、tgv、square_duct、sphere_static 同名，fixed_stl 采用 uniform 初态和 STL |
+| `surface.stl_file`、`surface.eb_subdivisions`、`sponge.*` | 同名 | 按分层模式及面名限定 |
 | `refinement.mode = regions`、区域的 `level`、`lower_corner`、`upper_corner` | `refinement.n_levels`、`refinement.levelN.parent_boxes` | 根据最高层号计层。按物理范围向外取整，统一转换为父层索引闭区间。固定 STL 同层可有多组 |
 | `refinement.mode = layout`、`refinement.layout_file` | 同名 | 从文件头读取层数，保持分块 |
 | `refinement.coarsen_solid_interior`、`refinement.layout_output` | 同名 | 仅 STL 区域模式可开启粗化或导出 |
@@ -20,6 +20,10 @@
 | `run.benchmark = t16` | `lbm3d.timing=1`、`lbm3d.progress_interval=60`、`package.mapping_detail=1`、`amrex.the_arena_init_size=0` | 验证组件，固定 60 步，仅允许 laminar 和 resolved |
 | `initial.velocity_amplitude` | `tgv.U0` | 仅 TGV，全周期 |
 | `force.density_x` | `case.force_x` | 单层 uniform，有限的 x 向体积力密度，缺省 0 |
+| channel_wmles 的 `force.density_x` | `channel.force_x` | 正数，单层，x/z 周期 |
+| `initial.centerline_velocity`、`initial.profile_exponent` | `channel.centerline`、`channel.exponent` | 初始流向平均剖面 |
+| `initial.streak_amplitude`、`initial.roll_amplitude`、`initial.phase_modulation` | `channel.streak`、`channel.roll`、`channel.modulation` | 条带和涡对 |
+| `initial.asymmetric_amplitude`、`initial.box_mode_amplitude` | `channel.asymmetric_amplitude`、`channel.box_mode_amplitude` | 非对称扰动和全域模态 |
 | `force.density_y` | `duct.force_y` | 仅方管，正的 y 向体积力密度 |
 | `plane.output`、`plane.axis`、`plane.cell_index` | `lbm3d.sample_plane_path`、`lbm3d.sample_plane_axis`、`lbm3d.sample_plane_index` | 单层截面前缀，x/y/z 映射为 0/1/2 |
 | `plane.position` | `lbm3d.sample_plane_position` | XDMF 物理位置，替代索引。第二截面将 plane 换为 plane2 |
@@ -40,13 +44,15 @@
 | `initial.velocity` | `case.ux`、`case.uy`、`case.uz` | 拆成三个分量。逐面模式单独读取面值，共用参考模式默认使用初速，可按下一行覆盖 |
 | `turbulence.model` | 同名 | laminar（缺省）或 smagorinsky |
 | `turbulence.cs` | 同名 | 仅 smagorinsky 必填，有限非负，零值使用分子松弛 |
-| `wall.model` | 同名 | resolved（缺省）、单层平壁通道 spalding 或分层固定 STL 曲面 eb_spalding。两种壁面函数要求正的 Smagorinsky 系数 |
+| `wall.model` | 同名 | resolved（缺省）、单层平壁通道 spalding。平壁函数要求正的 Smagorinsky 系数 |
 | `wall.sample_layer` | 同名 | 仅 spalding，缺省 1，从两壁各自向内的采样格层号 |
+| `wall.reflection` | 同名 | 仅平壁 spalding。same_cell（缺省）或 shifted_centered，切换算法须从案例包重新开始 |
 | `fluid.kinematic_viscosity` | `physics.nu` | 无量纲运动黏度 ν，必须为正 |
 | `run.max_steps` | `max_step` | 最大步数，0 表示只初始化 |
 | `run.stop_simulation_time` | `stop_time` | 可选，无量纲模拟终止时间 |
 | `run.wall_time_limit_seconds` | `lbm3d.wall_time_limit_s` | 可选，实际运行时间上限，程序定期检查 |
 | `log.progress_interval_steps` | `lbm3d.progress_interval` | 正整数，首步和终步也会报告 |
+| `log.open_mass_balance` | `lbm3d.open_mass_balance` | 开放域质量收支，0 关闭，1 开启 |
 | `log.field_summary` | `lbm3d.field_summary` | 单层末态紧凑场摘要，0 关闭，1 开启 |
 | `log.metrics_interval_steps` | `lbm3d.metrics_interval` | 0 关闭周期统计 |
 | `probe.groups` | `lbm3d.probe_groups` | 空格分隔组名 |

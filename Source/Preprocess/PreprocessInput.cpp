@@ -252,17 +252,12 @@ void ReadPreprocessOptions(OptionReader& options) {
     }
     auto const& sub = options.Read("surface.eb_subdivisions",
                                    "surface.eb_subdivisions", 1, {"4"});
-    if (options.Has("surface.eb_wall_sampling")) {
-      auto const& sampling =
-          options.Read("surface.eb_wall_sampling", "surface.eb_wall_sampling");
-      if (sampling.Integer(0) > 1)
-        sampling.Fail("expected 0 or 1");
-    }
-    if (options.Has("surface.eb_wall_guard")) {
-      auto const& guard =
-          options.Read("surface.eb_wall_guard", "surface.eb_wall_guard");
-      if (guard.Integer(0) > 1)
-        guard.Fail("expected 0 or 1");
+    for (auto key : {"surface.eb_wall_sampling", "surface.eb_wall_guard"}) {
+      if (options.Has(key)) {
+        auto const& entry = options.Read(key, key);
+        if (entry.Integer(0) != 0)
+          entry.Fail("curved WMLES is excluded from the LES baseline");
+      }
     }
     int n = sub.Integer(2);
     if (n != 2 && n != 4 && n != 8)

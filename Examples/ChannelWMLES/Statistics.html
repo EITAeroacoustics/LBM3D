@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>exaflow · 平壁通道统计</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eff4f6;color:#12334a;font:16px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1050px;padding:24px 16px;margin:auto}
+header,section{background:white;padding:20px 24px;border-radius:10px;margin:0 0 14px}
+header{border-left:5px solid #007d76}
+h1,h2,p{margin:0 0 8px}h1{font-size:23px}h2{font-size:18px}
+small,footer{display:block;color:#445d70;font-size:14px}
+input,button{font:inherit;max-width:100%}
+input[type=number]{display:block;width:100%;padding:4px 8px;border:1px solid #8ea9b7;border-radius:5px}
+button{background:#006c67;color:white;border:0;padding:7px 15px;border-radius:5px;cursor:pointer}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));margin:14px 0}
+.grid div{padding:10px;background:#edf7f7;border-radius:6px}
+b{display:block;font-size:21px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{padding:7px;text-align:right;border-bottom:1px solid #e1e8eb}
+th:first-child,td:first-child{text-align:left}th{background:#eef4f6}
+.warn{color:#973900;font-weight:600}
+#status{overflow-wrap:anywhere}
+svg{width:100%;height:auto;min-width:500px;display:block}
+a{color:#006c67}
+</style>
+<main>
+<header><h1>exaflow · 平壁通道统计</h1>
+固定驱动 Reτ ≈ 590 或 5200 · Smagorinsky 与 Spalding
+<small>时间单位为 δ/uτ。其他案例请用<a href="../RunReport.html">通用求解日志分析</a>。</small></header>
+<section>
+<label for="files">选择同一轨迹的首段和全部续算日志，顺序不限</label>
+<label>Re5200 剖面与壁面冲量输出间隔 <select id="cadence"><option value="125">125 步 · 验收</option><option value="250">250 步 · 轻量筛查</option></select></label>
+<p><input id="files" type="file" multiple></p>
+<small>本地分段读取。需从第零步开始，支持 Re5200 安装案例的 500 步短窗和各续算段。其他分段须正常结束于 0.2 个摩擦时间的整数倍。</small>
+<form id="policy">
+<label id="endChoice" hidden>复核终点 <select id="endpoint" disabled></select></label>
+<div class="grid">
+<label>丢弃启动时间<input type="number" id="spin" value="10" min="0" required></label>
+<label>总时间预算<input type="number" id="budget" value="90" min="30" required></label>
+<label>最少有效样本<input type="number" id="ess" value="10" min="2" step="any" required></label>
+<label>相对标准误上限 (%)<input type="number" id="sem" value="1" min="0" step="any" required></label>
+</div>
+<button>按设置重新评估</button>
+<small>以上为调度示例。修改后点按钮，无需重读日志。页面不会启动求解或更改断点。</small>
+</form>
+<div role="status" id="status"></div>
+</section>
+<div id="result" hidden>
+<section><h2 id="decision"></h2><p id="why"></p>
+<p id="priorDrift" class="warn" hidden></p>
+<div class="grid" id="cards"></div>
+<small>流量和 Cf 对照<span id="source"></span>，取末 10 个摩擦时间。Cf 使用两壁实际剪切均值及体均速。建议只针对统计充分性，不代表物理签收。</small></section>
+<section id="aggregate" hidden>
+<h2>Re5200 · 去除启动段后的合并结果</h2>
+<p id="review"></p>
+<p id="coverage"></p>
+<div class="scroll"><table id="combined"></table></div>
+<p id="exceptions"></p>
+<small>合并原始矩和实际冲量后计算。动量按每 2 个摩擦时间取最大残差比，尾段不足 2 时单独计入。完整分窗按下表固定边界统计。统计充分性及工程签收需分别判断。</small>
+<h3>分块不确定度</h3>
+<p id="intervalNote"></p>
+<div class="scroll"><table id="intervalRows"></table></div>
+<small>条件 95% 半宽以平稳且各块近似独立为前提。余量为建议上限减误差绝对值和半宽，单位为百分点。未计入 DNS 参考不确定度。各指标分别估计，动量仍按分窗最大残差检查。</small>
+<h2>合并剖面 · 与 DNS 的逐层偏差</h2>
+<label>显示量 <select id="quantity"><option value="velocity">流向速度差 / 参考体均速</option><option value="stress">总剪切差 / 驱动剪切</option>
+<option value="molecular">分子剪切差 / 驱动剪切</option>
+<option value="turbulent">湍流剪切差 / 驱动剪切</option></select></label>
+<small>纵轴为计算值减 DNS 的归一化差值（%），横轴为 y/δ。青色实线为下壁，橙色虚线为上壁。仅显示参与 RMS 验收的第 4～18 格。</small>
+<div class="scroll"><svg id="comparison" viewBox="0 0 720 250" role="img" aria-label="两壁逐层归一化偏差"></svg></div>
+<details id="comparisonData"><summary>逐层查看速度和剪切（壁面单位）</summary><div class="scroll"><table id="comparisonRows"></table></div></details>
+<details><summary>逐层查看剪切分配（壁面单位）</summary>
+<small>湍流剪切为已解析雷诺剪切与 SGS 剪切之和，与 DNS 雷诺剪切对照。分子与湍流两项偏差可相互抵消。分项仅用于诊断。</small>
+<div class="scroll"><table id="stressRows"></table></div></details>
+<button id="save" type="button">下载 Re5200 复核记录（JSON）</button>
+</section>
+<section id="physics" hidden><h2>Re5200 · 每 10 个摩擦时间的物理对照</h2>
+<div class="scroll"><table id="windows"></table></div>
+<small>Lee 与 Moser DNS，H35/L4，距壁 0.1δ～0.5δ。速度和总剪切 RMS 取两壁较大值，分别按参考体均速和驱动剪切归一。动量取五个子窗的最大流向残差比。建议上限依次为 5%、10%、5%、10%、1%。漂移按连续三窗检查，含启动期的窗口仅供诊断。局部脉动和第一格速度另行验证。</small></section>
+<section id="correlation" hidden><h2>局部速度与脉动 · <span id="period"></span></h2>
+<h3>第一格、采样格和中心区的速度统计</h3>
+<div class="scroll"><table id="localRms"></table></div>
+<small>速度采用壁面单位。u′、v′、w′ 各列为已解析脉动的均方根。中心区取各侧第 35 格。偏差为计算值相对同一格心 DNS 的百分差。DNS 未按 LES 网格滤波，仅用于诊断，不计入平均量判定。</small>
+<h3>流向与展向速度协方差 ⟨u′w′⟩⁺</h3>
+<small>青色实线为下壁，橙色虚线为上壁。横轴为距各壁的 y/δ，竖线标出采样层。两壁共用流向和展向，协方差按驱动摩擦速度平方归一。</small>
+<div class="scroll"><svg viewBox="0 0 720 250" role="img" aria-label="两壁至通道中心的流向展向速度协方差" id="profile"></svg></div>
+<details><summary>查看前四格法向脉动与雷诺剪切</summary>
+<small>法向速度以离壁为正。相关系数列给出 −corr(u′,v′)，任一方差非正时留空。已解析剪切等于两项脉动均方根与该系数的乘积。请将已解析与 SGS 之和对照未滤波 DNS 雷诺剪切。此表不改变验收判据。</small>
+<div class="scroll"><table id="innerShear"></table></div></details>
+<details><summary>查看两壁各层协方差和相关系数</summary><div class="scroll"><table id="layers"></table></div></details>
+<small>仅统计已解析速度，去除启动段后合并全部原始矩。方差非正时不显示相关系数。请分初态查看，局部脉动需独立验证。</small></section>
+<section id="trend"><h2>最近五个子窗的流量误差</h2>
+<div class="scroll"><svg viewBox="0 0 720 164" role="img" aria-label="五个两摩擦时间子窗的流量相对误差" id="plot"></svg></div>
+<p id="order"></p><small id="drift"></small></section>
+<section id="precision"><h2>去除启动段后的统计精度</h2>
+<div class="scroll"><table id="stats"></table></div>
+<small>每 0.2 个摩擦时间合并一次。积分相关时间与有效样本为有限轨迹估计，依赖统计起点。恒定或非正均值不判收敛。</small></section>
+<section><h2>历史分段</h2><div class="scroll"><table id="history"></table></div>
+<small>每 10 个摩擦时间复核一次，另含当前终点。各行只使用当时已有数据。体均速统计从设定的启动段末尾累计至各终点，相关时间增长时有效样本可能减少。趋势指五个子窗严格单调，单独提示复核。</small></section>
+</div>
+<footer>请保留原始日志。仅采样时刻检查 Ma 和正性。统计记录不能识别所有跨轨迹误拼，请核实断点来源。</footer>
+</main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const show=x=>x==null?"—":Number(x.toPrecision(6)).toString();
+const sum=a=>a.reduce((x,y)=>x+y,0), avg=a=>sum(a)/a.length;
+const names=["体均速","低壁剪切","高壁剪切","法向速度方差"];
+const drive=0.000016;
+function check(ok,msg){if(!ok) throw new Error(msg);}
+function number(v,k,integer=false){
+    const x=Number(v[k]);
+    check(v[k] && Number.isFinite(x) && (!integer || Number.isSafeInteger(x)),"无效字段 "+k);
+    return x;
+}
+const fields="u v uv vv rho w uu ww uw vw mol_xy sgs_xy rho_u rho_w mol_zy sgs_zy".split(" ");
+class Segment {
+    constructor(){this.start=0;this.rows=[];this.j=0;this.peak=0;this.windowPeaks=new Map();}
+    line(line){
+        if(!/^(?:LBM_RUN |LBM_RESTART |TURBULENCE |CLOSURE |SPALDING |PLANAR_PROFILE |PLANAR_WALL_ACTUAL |LBM_METRICS |# completed )/.test(line)) return;
+        check(this.end==null,"终态后出现重复记录");
+        const [tag,...words]=line.trim().split(/\s+/), v=Object.create(null);
+        for(const word of words){
+            const i=word.indexOf("=");
+            if(i>0){
+                const key=word.slice(0,i);
+                check(!(key in v),"重复字段 "+key);
+                v[key]=word.slice(i+1);
+            }
+        }
+        const n=k=>number(v,k), step=()=>number(v,"step",true);
+        if(tag==="LBM_RESTART"){
+            check(!this.h && !this.start && step()>0,"无效恢复记录");
+            this.start=step();return;
+        }
+        if(["TURBULENCE","CLOSURE","SPALDING"].includes(tag)){
+            check(!this[tag] && !this.h,"重复模型头");this[tag]=v;return;
+        }
+        if(tag==="LBM_RUN"){
+            const cells=(v.cells||"").split(","),force=(v.force||"").split(",");
+            const [nx,ny,nz]=cells.map(Number),h=ny/2;
+            const t=this.TURBULENCE,c=this.CLOSURE,s=this.SPALDING;
+            this.high=h===35 && v.prob_hi==="12,2,3";
+            const length=this.high?12:6;
+            check(!this.h && Number.isSafeInteger(h) && h>=4 && nx===length*h && nz===3*h &&
+                v.prob_lo==="0,0,0" && v.prob_hi===length+",2,3" && v.boundary==="0,0,1,1,0,0" &&
+                cells.length===3 && force.length===3 && force.every((x,i)=>x!=="" && Number(x)===(i?0:drive)) &&
+                Math.abs(n("nu")*(this.high?5185.897:587.19)/0.004-1)<1e-9 && Math.abs(n("dt")*h-1)<1e-9 &&
+                t?.model==="smagorinsky" && t.wall==="spalding" && +t.cs===0.1 &&
+                +c?.filter_width_ratio===1 && +s?.kappa===0.4 && +s.B===5.5,"仅支持 Re590 标准域或 Re5200 H35 长通道及其固定参数");
+            this.h=h;this.layer=number(s,"sample_layer",true);this.metrics=number(v,"metrics_interval",true);
+            this.stride=this.high?Number(el("cadence").value):this.metrics;
+            this.cells=nx*ny*nz;
+            if(this.high) check(this.layer===4 && this.metrics===(this.start?125:25),"Re5200 采样层或极值间隔不匹配");
+            this.width=50*h;
+            check(this.layer>=1 && this.layer<=h && this.stride>0 && !(this.width%this.stride) &&
+                (!(this.start%this.width) || (this.high && this.start===500)),"采样层或统计间隔不匹配");
+            this.next=this.wall=this.start;
+            this.metric=this.start===0?1:this.start+this.metrics;
+            this.block=new Float64Array(ny*fields.length);
+            this.impulse=[0,0,0,0];
+            return;
+        }
+        const h=this.h, ny=2*h;
+        check(h,"缺少通道求解头");
+        if(tag==="LBM_METRICS"){
+            check(step()===this.metric && n("cells")===this.cells && n("nonfinite")===0 &&
+                n("min_f")>0 && n("min_rho")>0 && n("mean_rho")>0 && n("mean_kinetic")>0 &&
+                n("max_ma")>=0 && n("max_ma")<0.3,"极值时序不完整或超出物理范围");
+            this.peak=Math.max(this.peak,n("max_ma"));
+            // Metrics can follow the wall record. Save the inclusive peak by step.
+            if(this.high && step()%(50*this.width)===0)this.windowPeaks.set(step(),this.peak);
+            this.metric=step()===1 && this.metrics>1?this.metrics:step()+this.metrics;
+        } else if(tag==="PLANAR_PROFILE"){
+            check(step()===this.next && number(v,"j",true)===this.j && n("rho")>0,"平面剖面缺失或乱序");
+            if(!this.j){
+                this.frame=[];this.momentum=[0,0];
+                check(this.wall===this.next-this.stride || this.next===this.start,"实际壁面冲量缺失");
+            }
+            const values=fields.map(n);
+            // Check the same plane moments used by the stress and correlation tables.
+            const [u,vMean,uv,vv,,w,uu,ww,uw,vw]=values;
+            const varU=uu-u*u,varV=vv-vMean*vMean,varW=ww-w*w;
+            const tol=1e-14;
+            check(Math.min(varU,varV,varW)>=-tol &&
+                Math.abs(uv-u*vMean)<=Math.sqrt((varU+tol)*(varV+tol))+tol &&
+                Math.abs(uw-u*w)<=Math.sqrt((varU+tol)*(varW+tol))+tol &&
+                Math.abs(vw-vMean*w)<=Math.sqrt((varV+tol)*(varW+tol))+tol,"平面速度二阶矩不一致");
+            this.frame.push(...values);
+            this.momentum[0]+=n("rho_u")/ny;this.momentum[1]+=n("rho_w")/ny;
+            if(this.next>this.start){
+                for(let i=0;i<fields.length;i++) this.block[this.j*fields.length+i]+=values[i];
+            }
+            if(++this.j===ny){
+                if(this.next===this.start){this.first=this.frame;this.old=this.momentum;}
+                this.j=0;this.next+=this.stride;
+            }
+        } else if(tag==="PLANAR_WALL_ACTUAL"){
+            const a=number(v,"begin",true),b=number(v,"end",true);
+            check(!this.j && a===this.wall && b-a===this.stride && b===this.next-this.stride &&
+                Math.abs(n("duration")*h/(b-a)-1)<1e-9,"实际壁面冲量窗口不匹配");
+            this.wall=b;
+            ["low_x","high_x","low_z","high_z"].forEach((k,i)=>this.impulse[i]+=n(k));
+            if(b%this.width===0 || (this.high && b===500)) this.flush();
+        } else {
+            this.end=step();
+            check(this.end>this.start && (this.high && !this.start ? this.end===500 : this.end%this.width===0) && !this.j && this.end===this.wall &&
+                this.next===this.end+this.stride && this.metric===this.end+this.metrics,"缺少完整统计窗口");
+        }
+    }
+    flush(){
+        this.rows.push({block:this.block.slice(),impulse:this.impulse.slice(),end:this.wall,
+            old:this.old,momentum:this.momentum});
+        this.old=this.momentum;this.block.fill(0);this.impulse.fill(0);
+    }
+}
+async function read(file){
+    const s=new Segment(), reader=file.stream().pipeThrough(new TextDecoderStream()).getReader();
+    let tail="",line=0;
+    try{
+        while(true){
+            const chunk=await reader.read();
+            if(chunk.done) break;
+            const lines=(tail+chunk.value).split("\n");
+            tail=lines.pop();
+            check(tail.length<=1048576,"单行过长");
+            for(const row of lines){line++;s.line(row);}
+        }
+        if(tail){line++;s.line(tail);}
+        check(s.end!=null,"缺少正常结束记录");
+        s.file=file.name;
+        return s;
+    }catch(e){await reader.cancel();throw new Error(file.name+" · 第 "+line+" 行附近 · "+e.message);}
+}
+function join(parts){
+    parts.sort((a,b)=>a.start-b.start);
+    let prev=null;
+    const {h,layer,stride,high,width}=parts[0],rows=[];
+    let pending=null,balance=0,peak=0;
+    const endpoints=[];
+    for(const [index,p] of parts.entries()){
+        const source=prev?prev.file+" → "+p.file:p.file;
+        check(p.high===high && p.h===h && p.layer===layer && p.stride===stride,source+" · 分段网格、采样层或统计间隔不同");
+        const expected=prev?.end??0;
+        check(p.start===expected,source+" · 缺首段、断点不连续或重复。期望起步 "+expected+"，实际 "+p.start);
+        if(prev){
+            const i=p.first.findIndex((v,i)=>Math.abs(v-prev.frame[i])>1e-12);
+            if(i>=0)throw new Error(source+" · 断点两侧剖面不一致。步号 "+p.start+
+                "，j="+Math.floor(i/fields.length)+"，"+fields[i%fields.length]+" 从 "+prev.frame[i]+" 变为 "+p.first[i]+
+                "。请核对初态、续算目录和断点来源。");
+        }
+        for(const part of p.rows){
+            const r={...part,block:part.block.slice(),impulse:part.impulse.slice()};
+            if(pending){
+                r.old=pending.old;
+                for(let i=0;i<r.block.length;i++) r.block[i]+=pending.block[i];
+                for(let i=0;i<4;i++) r.impulse[i]+=pending.impulse[i];
+                pending=null;
+            }
+            if(r.end%width){pending=r;continue;}
+            const scale=stride/width;
+            const [low,upper,z0,z1]=r.impulse.map(x=>x*scale);
+            const slope=r.momentum.map((v,i)=>(v-r.old[i])*h/width);
+            const residual=Math.max(Math.abs(slope[0]+(low+upper)/2-drive),Math.abs(slope[1]+(z0+z1)/2))/drive;
+            check(residual<=0.01,"端点动量收支超过 1%");
+            balance=Math.max(balance,residual);
+            const raw=r.block.map(x=>x*scale);
+            let u=0,variance=0;
+            for(let j=0;j<2*h;j++){
+                const offset=fields.length*j;
+                u+=raw[offset];variance+=raw[offset+3]-raw[offset+1]**2;
+            }
+            check(u>0 && variance>=0,"体均速或法向方差无效");
+            const row=[u/(2*h),low,upper,variance/(2*h)];
+            if(high){row.raw=raw;row.slope=slope[0];}
+            rows.push(row);
+            if(high && rows.length%50===0 && r.end<p.end){
+                const localPeak=p.windowPeaks.get(r.end);
+                check(Number.isFinite(localPeak),"缺少固定窗终点的极值");
+                endpoints.push({count:rows.length,segmentCount:index+1,
+                    peak:Math.max(peak,localPeak),balance,partialEnd:r.end});
+            }
+        }
+        peak=Math.max(peak,p.peak);
+        // A partial block at a restart is valid only with its continuation.
+        if(!pending && rows.length)endpoints.push({count:rows.length,segmentCount:index+1,peak,balance});
+        prev=p;
+    }
+    check(!pending,"500 步短窗已读入，请加入 t10.log 完成首个统计块");
+    const segments=parts.map(p=>({file:p.file,start_step:p.start,end_step:p.end,metrics_stride:p.metrics}));
+    return {h,layer,stride,high,rows,segments,endpoints};
+}
+function prefix(data){
+    const endpoint=data.endpoints[el("endpoint").selectedIndex];
+    check(endpoint,"请选择完整日志段");
+    const {count,segmentCount,peak,balance}=endpoint;
+    const segments=data.segments.slice(0,segmentCount);
+    if(endpoint.partialEnd){
+        const last=segments[segmentCount-1];
+        segments[segmentCount-1]={...last,source_end_step:last.end_step,end_step:endpoint.partialEnd};
+    }
+    return {...data,rows:data.rows.slice(0,count),segments,peak,balance};
+}
+// Direct lag sums stop at the first nonpositive pair. No FFT dependency.
+function estimate(x){
+    const mean=avg(x), n=x.length;
+    if(mean<=0 || x.every(v=>v===x[0])) return null;
+    const y=x.map(v=>v-mean);
+    function cov(k){let a=0;for(let i=k;i<n;i++) a+=y[i]*y[i-k];return a;}
+    const ss=cov(0);
+    check(ss>0 && Number.isFinite(ss),"统计量溢出");
+    let cap=Infinity,total=0;
+    for(let k=0;k+1<n;k+=2){
+        cap=Math.min(cap,(cov(k)+cov(k+1))/ss);
+        if(cap<=0) break;
+        total+=cap;
+    }
+    const g=Math.max(1,2*total-1), effective=n/g;
+    return {mean,effective,correlation_time:g/10,relative_sem:Math.sqrt(ss/(n-1)/effective)/mean};
+}
+const range=x=>Math.max(...x)-Math.min(...x);
+function flowTrend(series,reference){
+    const r={};
+    const errors=(n,width)=>Array.from({length:n},(_,i)=>{
+        const start=series.length-(n-i)*width;
+        return 100*(avg(series.slice(start,start+width).map(row=>row[0]/reference))-1);
+    });
+    const long=errors(3,50), short=errors(5,10);
+    r.long=long;r.short=short;r.change=long[2]-long[1];
+    r.span=range(long);r.scatter=range(short);
+    r.order=short.slice(1).every((v,i)=>v>short[i])?"连续上升":
+        short.slice(1).every((v,i)=>v<short[i])?"连续下降":"非严格单调";
+    r.trigger=r.span>0.5 || Math.abs(r.change)>r.scatter;
+    return r;
+}
+function assess(rows,p,high){
+    const reference=(high?125000/5185.897:18.65393)*0.004;
+    const cf=high?2*(5185.897/125000)**2:0.00574764;
+    const end=rows.length/5, series=rows.slice(p.spin*5);
+    const r={end,why:[],stats:[]};
+    if(series.length<150) r.why.push("启动段后不足 30 个摩擦时间");
+    else{
+        Object.assign(r,flowTrend(series,reference));
+        if(r.trigger) r.why.push("流量漂移");
+        r.stats=names.map((name,i)=>{
+            const item=estimate(series.map(row=>row[i]));
+            if(!item) r.why.push(name+"无法估计");
+            else if(item.effective<p.ess) r.why.push(name+"有效样本不足");
+            else if(item.relative_sem>p.sem/100) r.why.push(name+"标准误过大");
+            return item;
+        });
+        const last=series.slice(-50),u=avg(last.map(row=>row[0]));
+        r.cf=100*(avg(last.map(row=>row[1]+row[2]))/(u*u*cf)-1);
+    }
+    if(r.why.length) r.status=end>=p.budget?"预算用完":"建议延长";
+    else if(r.order!=="非严格单调"){r.status="人工复核";r.why.push("末五窗流量"+r.order);}
+    else r.status="达到统计设置";
+    return r;
+}
+function table(id,labels,body){
+    const t=el(id);t.replaceChildren();
+    const head=t.createTHead().insertRow();
+    for(const label of labels){const th=document.createElement("th");th.textContent=label;head.append(th);}
+    const rows=t.createTBody();
+    for(const values of body){const tr=rows.insertRow();for(const v of values) tr.insertCell().textContent=v;}
+}
+function svgWriter(svg){
+    return function draw(tag,attrs,text){
+        const node=document.createElementNS(svg.namespaceURI,tag);
+        for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+        if(text!=null)node.textContent=text;
+        svg.append(node);
+    }
+}
+function plot(r){
+    const svg=el("plot");svg.replaceChildren();
+    const draw=svgWriter(svg);
+    const points=r.short.map((v,i)=>[72+144*i,108-(r.scatter?76*(v-Math.min(...r.short))/r.scatter:38)]);
+    draw("polyline",{points:points.join(" "),fill:"none",stroke:"#007d76","stroke-width":3});
+    points.forEach(([x,y],i)=>{
+        draw("circle",{cx:x,cy:y,r:5,fill:"#007d76"});
+        draw("text",{x,y:y-12,"text-anchor":"middle",fill:"#12334a"},show(r.short[i])+"%");
+        draw("text",{x,y:146,"text-anchor":"middle",fill:"#445d70"},show(r.end-10+2*i)+"～"+show(r.end-8+2*i));
+    });
+}
+let current=null,budgetEdited=false;
+el("budget").oninput=()=>{budgetEdited=true;};
+// Interpolated Lee & Moser values at H35 cell centers, j=3..17.
+// Interpolate dU+/dy+ from the same Lee & Moser table as the total.
+const dnsMolecular=[
+    0.005026685045287792,
+    0.00391538257018546,
+    0.003214148590906344,
+    0.002738511738121508,
+    0.002396669087297715,
+    0.0021395790602970993,
+    0.0019369801763640094,
+    0.0017785573667651086,
+    0.0016450800133753017,
+    0.0015269816651312784,
+    0.001431256190755609,
+    0.0013498824620075656,
+    0.0012765306894482052,
+    0.0012112128400605644,
+    0.001147165202186051
+];
+const dns=[
+    [20.56920217721879, 0.8988806714789214],
+    [21.22477413012319, 0.8702231300351354],
+    [21.74946275787986, 0.8415131154595934],
+    [22.188343414973026, 0.8127881853265994],
+    [22.56743680774992, 0.7840305711982355],
+    [22.902661880445702, 0.7552908289580774],
+    [23.20417308429548, 0.7265938217877662],
+    [23.47887479113287, 0.6979490967616937],
+    [23.732411732194894, 0.6693693024419731],
+    [23.967153224376528, 0.6408055010138105],
+    [24.186111078212, 0.6122262209730341],
+    [24.392039413862896, 0.5836234857502839],
+    [24.586444365564205, 0.555002957756156],
+    [24.770788058670064, 0.5263613781592396],
+    [24.945578751363172, 0.4977403135864155]
+];
+const limits={bulk:5,cf:10,velocity_rms:5,stress_rms:10,max_abs_balance:1};
+const labels=["区间","流量","实际 Cf","速度","总剪切","动量","超差项"];
+const referencePlus=125000/5185.897;
+function physical(block,profile=null){
+    const ref=referencePlus;
+    const bulk=avg(block.map(r=>r[0]));
+    const flow=100*(bulk/(ref*0.004)-1);
+    const friction=100*(avg(block.map(r=>r[1]+r[2]))/(bulk**2*2/ref**2)-1);
+    let velocity=0,shear=0,balance=0;
+    for(const sign of [1,-1]){
+        let du=0,dt=0;
+        dns.forEach(([speed,stress],i)=>{
+            const offset=fields.length*(sign===1?i+3:66-i);
+            const mean=k=>avg(block.map(r=>r.raw[offset+k]));
+            const mol=mean(10),sgs=mean(11),uv=mean(2),ux=mean(0),uy=mean(1);
+            const total=sign*(mol+sgs-uv+ux*uy)/drive;
+            const u=ux/0.004;
+            if(profile){
+                const molecular=sign*mol/drive,modeled=sign*sgs/drive;
+                const resolved=sign*(ux*uy-uv)/drive;
+                const referenceMol=dnsMolecular[i],referenceTurb=stress-referenceMol;
+                profile.push({molecular_plus:molecular,resolved_plus:resolved,sgs_plus:modeled,
+                    dns_molecular_plus:referenceMol,dns_turbulent_plus:referenceTurb,
+                    molecular:100*(molecular-referenceMol),turbulent:100*(resolved+modeled-referenceTurb),
+                    wall:sign===1?"low":"high",layer:i+4,y_delta:(i+3.5)/35,
+                    u_plus:u,dns_u_plus:speed,total_plus:total,dns_total_plus:stress,
+                    velocity:100*(u-speed)/ref,stress:100*(total-stress)});
+            }
+            du+=(u-speed)**2;
+            dt+=(total-stress)**2;
+        });
+        velocity=Math.max(velocity,100*Math.sqrt(du/dns.length)/ref);
+        shear=Math.max(shear,100*Math.sqrt(dt/dns.length));
+    }
+    for(let i=0;i<block.length;i+=10){
+        const error=avg(block.slice(i,i+10).map(r=>r.slope+(r[1]+r[2])/2))/drive-1;
+        balance=Math.max(balance,100*Math.abs(error));
+    }
+    const errors={bulk:flow,cf:friction,velocity_rms:velocity,stress_rms:shear,max_abs_balance:balance};
+    check(Object.values(errors).every(Number.isFinite),"物理指标溢出");
+    const failed=Object.keys(limits).filter(k=>Math.abs(errors[k])>limits[k]);
+    return {errors,failed};
+}
+function displayWindow(w){
+    const keys=Object.keys(limits);
+    return [w.begin+"～"+w.end,...keys.map(k=>show(w.errors[k])+"%"),
+        w.failed.map(k=>labels[keys.indexOf(k)+1]).join("、")||"无"];
+}
+function intervalMetrics(errors,profile){
+    const values={bulk:errors.bulk,cf:errors.cf};
+    for(const side of ["low","high"]){
+        const part=profile.filter(r=>r.wall===side);
+        for(const key of ["velocity","stress"])
+            values[side+"_"+key]=Math.sqrt(avg(part.map(r=>r[key]**2)));
+    }
+    return values;
+}
+function intervals(block,pooled,profile,bulk){
+    const results=[],body=[];
+    const titles={bulk:"流量",cf:"实际 Cf",low_velocity:"下壁速度",low_stress:"下壁总剪切",
+        high_velocity:"上壁速度",high_stress:"上壁总剪切"};
+    const values=intervalMetrics(pooled.errors,profile);
+    // Match channel_uncertainty.blocking. Never truncate an incomplete block.
+    for(const [n,critical] of [[6,2.571],[5,2.776]]){
+        if(block.length<150 || block.length%n)continue;
+        const size=block.length/n,width=size/5;
+        const omitted=Array.from({length:n},(_,i)=>{
+            const kept=block.slice(0,i*size).concat(block.slice((i+1)*size));
+            const planes=[];
+            return intervalMetrics(physical(kept,planes).errors,planes);
+        });
+        const metrics={};
+        for(const [key,value] of Object.entries(values)){
+            const estimates=omitted.map(row=>row[key]),center=avg(estimates);
+            const half=critical*Math.sqrt((n-1)/n*sum(estimates.map(x=>(x-center)**2)));
+            const limit=limits[key]??(key.endsWith("_stress")?limits.stress_rms:limits.velocity_rms);
+            const margin=limit-Math.abs(value)-half;
+            check(Number.isFinite(margin),"分块统计溢出");
+            metrics[key]={error:value,half_width:half,margin};
+            body.push([n,show(width),titles[key],show(value),show(half),show(margin)]);
+        }
+        results.push({count:n,width,metrics,longer_than_bulk_correlation:bulk?width>bulk.correlation_time:null});
+    }
+    const note=el("intervalNote");
+    const warnings=[];
+    if(!results.length)warnings.push(block.length<150?"启动后不足 30 个摩擦时间":"无法等分为 5 或 6 块，保留完整时间窗");
+    else{
+        if(!bulk)warnings.push("体均速相关时间无法估计");
+        else if(bulk.effective<5)warnings.push("体均速有效样本不足 5");
+        if(results.some(x=>x.longer_than_bulk_correlation===false))warnings.push("部分块宽未超过体均速相关时间");
+        if(results.some(x=>Object.values(x.metrics).some(v=>v.margin<=0)))warnings.push("部分指标计入半宽后触及或超过建议上限");
+    }
+    note.className=warnings.length?"warn":"";
+    note.textContent=warnings.concat("块数不代表有效样本数，独立性需另行核实").join("。");
+    table("intervalRows",["块数","块宽","指标","误差（%）","半宽","余量"],body);
+    el("intervalRows").hidden=!body.length;
+    return results;
+}
+function summarize(current,p,r,profiles){
+    const {rows,segments,h,layer,stride,peak,balance}=current;
+    const windows=[];
+    for(let i=50;i<=rows.length;i+=50){
+        const trend=i<150?null:flowTrend(rows.slice(i-150,i),referencePlus*0.004);
+        windows.push({begin:i/5-10,end:i/5,...physical(rows.slice(i-50,i)),trend});
+    }
+    table("windows",[...labels,"漂移"],windows.map(w=>[...displayWindow(w),
+        !w.trend?"待满三窗":w.trend.trigger?"触发":"未触发"]));
+    const block=rows.slice(p.spin*5);
+    el("aggregate").hidden=!block.length;
+    if(!block.length)return;
+    const profile=[];
+    const pooled={begin:p.spin,end:r.end,...physical(block,profile)};
+    comparison(profile);
+    table("combined",labels,[displayWindow(pooled)]);
+    const complete=windows.filter(w=>w.begin>=p.spin);
+    const mature=complete.filter(w=>w.end>=p.spin+30);
+    const count=list=>list.length?list.filter(w=>w.trend.trigger).length+"/"+list.length:"待满三窗";
+    el("coverage").textContent="合并 "+block.length*50*h/stride+" 帧，含 "+complete.length+" 个完整固定窗。";
+    el("exceptions").textContent="超差 "+complete.filter(w=>w.failed.length).length+" 窗。漂移触发 "+
+        count(complete.filter(w=>w.trend))+"（含启动段历史），仅用启动后历史为 "+
+        count(mature)+"。分母为可判断窗数。";
+    const review={
+        screening_only:stride!==125,
+        pooled_within_limits:pooled.failed.length===0,
+        complete_windows:complete.length,
+        failed_window_ends:complete.filter(w=>w.failed.length).map(w=>w.end),
+        mature_drift_evaluations:mature.length,
+        mature_drift_ends:mature.filter(w=>w.trend.trigger).map(w=>w.end),
+        statistics_status:r.status,statistics_reasons:r.why
+    };
+    el("review").textContent=(review.screening_only?"轻量筛查 · ":"")+
+        (review.pooled_within_limits?"合并平均量在建议范围内":"合并平均量有超差")+
+        " · 统计评估 "+r.status+(r.why.length?"（"+r.why.join("，")+"）":"")+
+        " · 工程验收需人工签收";
+    el("review").className=review.screening_only || !review.pooled_within_limits ||
+        r.why.length || review.failed_window_ends.length || review.mature_drift_ends.length ? "warn" : "";
+    const conditional_intervals=intervals(block,pooled,profile,r.stats[0]);
+    const report={review,local:profiles.local,inner_shear:profiles.inner,conditional_intervals,profile_samples:block.length*50*h/stride,schema:"exaflow.channel.re5200.v1",acceptance:"manual_review_required",
+        time_unit:"delta/u_tau",error_unit:"percent",limits,segments,
+        case:{re_tau:5185.897,half_cells:h,sample_layer:layer,profile_stride:stride,
+            model:"smagorinsky",cs:0.1,filter_width_ratio:1,wall:"spalding",kappa:0.4,intercept:5.5},
+        settings:p,statistics:{...r,names,relative_sem_unit:"fraction"},
+        sampled_peak_ma:peak,max_block_balance_fraction:balance,pooled,windows,profile};
+    el("save").onclick=()=>{
+        const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(blob);
+        link.download="Re5200-"+pooled.begin+"-"+pooled.end+".json";
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+    };
+}
+function comparison(profile){
+    table("comparisonRows",["壁面","格序","y/δ","U⁺","DNS U⁺","总剪切⁺","DNS 总剪切⁺"],
+        profile.map(r=>[r.wall==="low"?"下壁":"上壁",r.layer,...[r.y_delta,r.u_plus,r.dns_u_plus,r.total_plus,r.dns_total_plus].map(show)]));
+    table("stressRows",["壁面","格序","y/δ","分子","DNS 分子","已解析","SGS","湍流合计","DNS 雷诺"],
+        profile.map(r=>[r.wall==="low"?"下壁":"上壁",r.layer,...[r.y_delta,r.molecular_plus,
+            r.dns_molecular_plus,r.resolved_plus,r.sgs_plus,r.resolved_plus+r.sgs_plus,
+            r.dns_turbulent_plus].map(show)]));
+    const select=el("quantity");
+    select.onchange=()=>{
+        const svg=el("comparison"),key=select.value;
+        svg.replaceChildren();
+        const draw=svgWriter(svg);
+        const limit=Math.max(0.1,Math.ceil(10*Math.max(...profile.map(r=>Math.abs(r[key]))))/10);
+        const x=t=>76+614*(t-0.1)/0.4,y=v=>120-92*v/limit;
+        for(const tick of [-limit,-limit/2,0,limit/2,limit]){
+            draw("line",{x1:76,x2:690,y1:y(tick),y2:y(tick),stroke:tick?"#dbe4e8":"#829bab"});
+            draw("text",{x:66,y:y(tick)+5,"text-anchor":"end"},show(tick));
+        }
+        for(const t of [0.1,0.2,0.3,0.4,0.5])
+            draw("text",{x:x(t),y:238,"text-anchor":"middle"},show(t));
+        for(const [wall,color,dash] of [["low","#007d76","none"],["high","#ad4c16","6 4"]]){
+            const points=profile.filter(r=>r.wall===wall).map(r=>[x(r.y_delta),y(r[key])]);
+            draw("polyline",{points:points.join(" "),fill:"none",stroke:color,"stroke-width":2.5,"stroke-dasharray":dash});
+        }
+    };
+    select.onchange();
+}
+// Lee & Moser at H35 cell centers. Interpolate variances before taking roots.
+// Layer, mean streamwise velocity and three diagonal Reynolds stresses.
+const localDns=[
+    [1, 15.714875628341245, 5.873418998053606, 1.2338951014870847, 2.6997545819060025],
+    [4, 20.56920217721879, 4.8168936881854005, 1.2279635398397863, 1.9517161586526526],
+    [35, 26.573741491259806, 0.7779516275464009, 0.47790284929802745, 0.4839204869812453]
+];
+// Lee–Moser centered moments at H35 centers. Interpolate before taking roots.
+const innerDns=[
+    [5.873418998053606,1.2338951014870847,-0.9535746686312015],
+    [5.441019617883733,1.2704909774800925,-0.9446701957724664],
+    [5.130814801723437,1.2503644697540126,-0.9204983313159749],
+    [4.8168936881854005,1.2279635398397863,-0.8938539864336336]
+];
+function innerShear(pooled,count){
+    const body=[],records=[];
+    function factors(uu,vv,stress){
+        const u=Math.sqrt(Math.max(0,uu)),v=Math.sqrt(Math.max(0,vv));
+        return [u,v,u*v>0?stress/(u*v):null];
+    }
+    innerDns.forEach(([uu,vv,uv],i)=>{
+        const dns=factors(uu,vv,-uv);
+        body.push([i+1,"DNS",...dns.map(show),"—","—",show(-uv)]);
+        for(const sign of [1,-1]){
+            const j=sign===1?i:69-i;
+            const mean=k=>pooled[j*fields.length+k]/count;
+            const resolved=sign*(mean(0)*mean(1)-mean(2))/drive,sgs=sign*mean(11)/drive;
+            const values=factors((mean(6)-mean(0)**2)/drive,(mean(3)-mean(1)**2)/drive,resolved);
+            body.push([i+1,sign===1?"下壁":"上壁",...values.map(show),show(resolved),show(sgs),show(resolved+sgs)]);
+            records.push({wall:sign===1?"low":"high",layer:i+1,u_rms_plus:values[0],
+                v_rms_plus:values[1],negative_uv_correlation:values[2],resolved_plus:resolved,
+                sgs_plus:sgs,turbulent_plus:resolved+sgs,dns_u_rms_plus:dns[0],dns_v_rms_plus:dns[1],
+                dns_negative_uv_correlation:dns[2],dns_turbulent_plus:-uv});
+        }
+    });
+    table("innerShear",["格序","来源","u′⁺","v′⁺","−corr","已解析","SGS","湍流剪切⁺"],body);
+    return records;
+}
+function localRms(pooled,count){
+    const body=[],records=[];
+    for(const [layer,U,uu,vv,ww] of localDns){
+        const dnsValues=[U,Math.sqrt(uu),Math.sqrt(vv),Math.sqrt(ww)];
+        const position=[layer,show((layer-0.5)/35)];
+        body.push([...position,"DNS",...dnsValues.map(show),"—","—"]);
+        for(const [wall,j] of [["下壁",layer-1],["上壁",70-layer]]){
+            const mean=k=>pooled[j*fields.length+k]/count;
+            const rms=(first,second)=>Math.sqrt(Math.max(0,mean(second)-mean(first)**2)/drive);
+            const values=[mean(0)/Math.sqrt(drive),rms(0,6),rms(1,3),rms(5,7)];
+            const percent=i=>100*(values[i]/dnsValues[i]-1);
+            const error=i=>show(percent(i))+"%";
+            records.push({wall:j<35?"low":"high",layer,y_delta:(layer-0.5)/35,
+                u_plus:values[0],rms_plus:values.slice(1),dns_u_plus:U,dns_rms_plus:dnsValues.slice(1),
+                u_error_percent:percent(0),w_rms_error_percent:percent(3)});
+            body.push([...position,wall,...values.map(show),error(0),error(3)]);
+        }
+    }
+    table("localRms",["格序","y/δ","来源","U⁺","u′⁺","v′⁺","w′⁺","U⁺ 偏差","w′⁺ 偏差"],body);
+    return records;
+}
+function correlation(rows,spin){
+    const block=rows.slice(spin*5);
+    el("correlation").hidden=!block.length;
+    if(!block.length)return;
+    el("period").textContent=spin+"～"+rows.length/5+" 个摩擦时间";
+    // Pool the raw moments before subtracting the product of means.
+    const pooled=new Float64Array(block[0].raw.length);
+    for(const row of block) for(let i=0;i<pooled.length;i++) pooled[i]+=row.raw[i];
+    const local=localRms(pooled,block.length);
+    const inner=innerShear(pooled,block.length);
+    function plane(j){
+        const mean=k=>pooled[j*fields.length+k]/block.length;
+        const u=mean(0),w=mean(5),uw=mean(8)-u*w;
+        const uu=mean(6)-u*u,ww=mean(7)-w*w;
+        return [uw/drive,uu>0 && ww>0?uw/Math.sqrt(uu*ww):null];
+    }
+    const data=Array.from({length:35},(_,j)=>[j+1,(j+0.5)/35,...plane(j),...plane(69-j)]);
+    table("layers",["距壁格序","y/δ","下壁协方差⁺","下壁相关系数","上壁协方差⁺","上壁相关系数"],
+        data.map(row=>row.map(show)));
+    const svg=el("profile");svg.replaceChildren();
+    const draw=svgWriter(svg);
+    const limit=Math.max(0.1,Math.ceil(10*Math.max(...data.flatMap(row=>[Math.abs(row[2]),Math.abs(row[4])])))/10);
+    for(const value of [-limit,0,limit]){
+        const y=120-92*value/limit;
+        draw("line",{x1:76,x2:690,y1:y,y2:y,stroke:value?"#dbe4e8":"#829bab"});
+        draw("text",{x:66,y:y+5,"text-anchor":"end"},show(value));
+    }
+    for(const x of [0,0.1,0.25,0.5,0.75,1]){
+        draw("text",{x:76+614*x,y:238,"text-anchor":"middle"},show(x));
+    }
+    draw("line",{x1:137.4,x2:137.4,y1:28,y2:212,stroke:"#829bab","stroke-dasharray":"3 4"});
+    for(const [index,color,dash] of [[2,"#007d76","none"],[4,"#ad4c16","6 4"]]){
+        const points=data.map(row=>[76+614*row[1],120-92*row[index]/limit]);
+        draw("polyline",{points:points.join(" "),fill:"none",stroke:color,"stroke-width":2.5,"stroke-dasharray":dash});
+    }
+    return {local,inner};
+}
+function render(){
+    el("result").hidden=true;
+    try{
+        check(current,"请先选择日志");
+        const selected=prefix(current);
+        const {rows,h,layer,stride,peak,balance,high}=selected;
+        const historical=rows.length<current.rows.length;
+        const p=Object.fromEntries(["spin","budget","ess","sem"].map(k=>[k,el(k).valueAsNumber]));
+        check(Number.isSafeInteger(p.spin) && p.spin>=0 && Number.isSafeInteger(p.budget) &&
+            p.budget>=p.spin+30 && p.budget*5>=rows.length && p.ess>=2 && p.sem>0,"请检查设置，预算须覆盖已有数据和启动后至少 30 个摩擦时间");
+        const history=[];
+        for(let n=50;n<rows.length;n+=50) history.push(assess(rows.slice(0,n),p,high));
+        const r=assess(rows,p,high);history.push(r);
+        el("source").textContent=high?" Lee 与 Moser DNS":" MKM";
+        el("physics").hidden=!high;
+        if(high) summarize(selected,p,r,correlation(rows,p.spin));
+        else el("correlation").hidden=el("aggregate").hidden=true;
+        el("status").textContent=(high?"Re5200 · ":"")+"H"+h+" / L"+layer+" · 每 "+stride+" 步采样 · 已完成 "+r.end+" 个摩擦时间";
+        if(high && stride===250) el("status").textContent+=" · 轻量筛查，正式验收沿用 125 步";
+        if(historical) el("status").textContent+=" · 历史复核，已读取至 "+current.rows.length/5;
+        el("status").className="";
+        el("decision").textContent=(historical?"历史复核 · ":"")+r.status+(!historical && r.status==="建议延长"?" · 下一段目标绝对步号 "+(Math.min(p.budget,10*(Math.floor(r.end/10)+1))*250*h):"");
+        el("decision").className=r.why.length?"warn":"";
+        el("why").textContent=r.why.join("，");
+        el("cards").replaceChildren();
+        for(const [label,val] of [["末窗流量误差",r.long?show(r.long[2])+"%":"—"],["末窗实际 Cf 误差",r.long?show(r.cf)+"%":"—"],["采样最大 Ma",show(peak)],["最大动量残差 / 驱动",show(balance)]]){
+            const card=document.createElement("div"),b=document.createElement("b");
+            b.textContent=val;card.append(label,b);el("cards").append(card);
+        }
+        el("trend").hidden=el("precision").hidden=!r.long;
+        if(r.long){
+            plot(r);
+            el("order").textContent=r.order+(r.order==="非严格单调"?"":" · 趋势也会增大子窗全距，请复核统计稳定性");
+            el("order").className=r.order==="非严格单调"?"":"warn";
+            el("drift").textContent="最近三个长窗全距 "+show(r.span)+"，末两窗变化 "+show(r.change)+"，五个子窗全距 "+show(r.scatter)+"（百分点）。长窗全距超过 0.5 或末两窗变化绝对值超过子窗全距时触发漂移。";
+            table("stats",["观测量","均值","积分相关时间","有效样本","相对标准误"],r.stats.map((s,i)=>
+                s?[names[i],show(s.mean),show(s.correlation_time),show(s.effective),show(s.relative_sem*100)+"%"]:[names[i],"—","—","—","—"]));
+        }
+        const prior=history.slice(0,-1).filter(d=>d.trigger).map(d=>d.end);
+        el("priorDrift").hidden=!prior.length;
+        el("priorDrift").textContent=prior.length?
+            "此前触发流量漂移的复核时刻为 "+prior.join("、")+"。请结合历史分段检查，当前建议仅针对所选终点。":"";
+        table("history",["结束时间","流量误差","实际 Cf 误差","末五窗","建议","漂移","体均速积分相关时间","体均速有效样本"],history.map(d=>
+            [d.end,d.long?show(d.long[2])+"%":"—",d.long?show(d.cf)+"%":"—",d.order||"—",d.status,
+             !d.long?"待满三窗":d.trigger?"触发":"未触发",show(d.stats[0]?.correlation_time),show(d.stats[0]?.effective)]));
+        el("result").hidden=false;
+    }catch(e){el("status").className="warn";el("status").textContent=e.message;}
+}
+function invalidate(){
+    el("result").hidden=true;
+    el("save").onclick=null;
+}
+el("policy").oninput=invalidate;
+el("policy").onsubmit=e=>{e.preventDefault();render();};
+el("cadence").onchange=()=>{
+    current=null;invalidate();el("endChoice").hidden=true;
+    el("status").textContent="间隔已切换，请重新选择所有日志。";
+};
+el("files").onchange=async e=>{
+    const input=e.target,files=Array.from(input.files);
+    if(!files.length)return;
+    current=null;invalidate();input.disabled=el("cadence").disabled=true;
+    const endpoint=el("endpoint");
+    endpoint.replaceChildren();endpoint.disabled=true;el("endChoice").hidden=true;
+    try{
+        const parts=[];
+        for(const f of files){
+            el("status").textContent="正在读取 "+f.name;
+            parts.push(await read(f));
+        }
+        current=join(parts);
+        for(const {count,segmentCount,partialEnd} of current.endpoints){
+            endpoint.add(new Option(count/5+" · "+current.segments[segmentCount-1].file+(partialEnd?"（段内）":"")));
+        }
+        endpoint.selectedIndex=current.endpoints.length-1;
+        endpoint.disabled=false;
+        el("endChoice").hidden=current.endpoints.length<2;
+        if(!budgetEdited) el("budget").value=Math.max(current.high?140:90,Math.ceil(current.rows.length/5));
+        render();
+    }catch(err){el("status").className="warn";el("status").textContent=err.message;}
+    finally{input.value="";input.disabled=el("cadence").disabled=false;}
+};
+</script>
+</html>

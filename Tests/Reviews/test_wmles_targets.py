@@ -17,7 +17,6 @@ with patch.object(
     sys, "path", [str(Path(__file__).parents[1] / "Preprocess"), *sys.path]
 ):
     import T71_eb_gpu as t71
-    import wall_sampling
 
 
 class TargetTest(unittest.TestCase):
@@ -37,35 +36,14 @@ class TargetTest(unittest.TestCase):
             peak_by_offset(rows[:2] + rows[3:], 4, 4)
 
     def test_transport_and_mapping_share_ten_steps(self):
-        self.assertEqual(t71.cases_for(False), [(0.0, (2,)), (0.02, (1, 2, 10))])
+        self.assertEqual(t71.cases_for(), [(0.0, (2,)), (0.02, (1, 2, 10))])
+        self.assertEqual(t71.cases_for(["mapping"]), [(0.02, (10,))])
         self.assertEqual(
-            t71.cases_for(True),
-            [(0.0, (2,)), (0.10, (1,)), (0.02, (1, 2, 10))],
-        )
-        self.assertEqual(t71.cases_for(True, ["mapping"]), [(0.02, (10,))])
-        self.assertEqual(
-            t71.cases_for(True, ["mapping", "transport", "mapping"]),
+            t71.cases_for(["mapping", "transport", "mapping"]),
             [(0.02, (1, 2, 10))],
         )
         with self.assertRaises(ValueError):
-            t71.cases_for(False, ["limiter"])
-
-    def test_sampling_matrix_and_duplicate_selection(self):
-        self.assertEqual(len(set(wall_sampling.sampling_cases(None))), 17)
-        self.assertEqual(
-            list(wall_sampling.sampling_cases(["gap", "corner", "gap"])),
-            [("gap", 0, 4), ("corner", 0, 1), ("corner", 0, 2), ("corner", 0, 4)],
-        )
-
-    def test_rejection_must_come_from_the_expected_case(self):
-        line = (
-            "sampling facets=2304 rejected=2304 entries=0 local_unique=0 "
-            "error=0 stress_error=0 case=1"
-        )
-        wall_sampling.validate(line, 1, "gap", 4, True)
-        for case, rejected in ((1, False), (0, True)):
-            with self.assertRaises(AssertionError):
-                wall_sampling.validate(line, case, "gap", 4, rejected)
+            t71.cases_for(["limiter"])
 
     def test_channel_requires_all_layers_per_rank(self):
         with (

@@ -1,0 +1,10 @@
+package.directory = channel
+fluid.kinematic_viscosity = 6.8121051107818585e-06
+turbulence.model = smagorinsky
+turbulence.cs = 0.10
+wall.model = spalding
+wall.reflection = shifted_centered
+wall.sample_layer = 7
+run.max_steps = 4
+log.wall_interval_steps = 1
+log.planar_profile_interval_steps = 1

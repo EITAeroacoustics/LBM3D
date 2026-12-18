@@ -150,9 +150,9 @@ int main(int argc, char* argv[]) {
         *fine_macros, lbm3d::LevelGeometry(package, 1),
         fine_level.coarse_region, lbm3d::CaseGeometry(package).CellSize(0),
         perturbation);
-    lbm3d::LBM3D coarse(nu, MakeCaseDefinition(package, coarse_macros),
+    lbm3d::LBM3D coarse(nu, {}, MakeCaseDefinition(package, coarse_macros),
                         lbm3d::CaseGeometry(package), coarse_layout);
-    lbm3d::LBM3D fine(nu, MakeCaseDefinition(package, fine_macros),
+    lbm3d::LBM3D fine(nu, {}, MakeCaseDefinition(package, fine_macros),
                       lbm3d::LevelGeometry(package, 1), fine_layout);
     coarse.InitData();
     fine.InitData();

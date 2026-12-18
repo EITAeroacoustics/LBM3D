@@ -7,9 +7,11 @@ find_package(LBM3D 0.1 CONFIG REQUIRED)
 # Both backends install a flat public include directory. Compile one translation
 # unit per installed header so a preceding include cannot hide a missing dependency.
 get_target_property(public_dir LBM3D::caseio INTERFACE_INCLUDE_DIRECTORIES)
-if (EXISTS "${public_dir}/Driver.H" OR IS_SYMLINK "${public_dir}/Driver.H")
-    message(FATAL_ERROR "Retired Driver.H found. Install the SDK into a clean prefix.")
-endif ()
+foreach (retired IN ITEMS Driver.H EbWallGuard.H)
+    if (EXISTS "${public_dir}/${retired}" OR IS_SYMLINK "${public_dir}/${retired}")
+        message(FATAL_ERROR "Retired ${retired} found. Install the SDK into a clean prefix.")
+    endif ()
+endforeach ()
 file(GLOB public_headers LIST_DIRECTORIES false RELATIVE "${public_dir}" CONFIGURE_DEPENDS
     "${public_dir}/*")
 list(FILTER public_headers INCLUDE REGEX "\\.(H|h|hh|hpp|hxx|cuh)$")

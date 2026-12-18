@@ -35,7 +35,7 @@ FAMILIES = {
     ),
     "通信与内存": "18 74write 74run 74 81",
     "固定加密与层间传递": "vol diag shear density 27 thin structure 28 29 30 bits long 31",
-    "几何、分片与案例包": "15 58 69 70 70guard",
+    "几何、分片与案例包": "15 58 69 70",
     "曲面输运与小球": (
         "routes1 routes2 routes3 routes4 33 34 71 73 "
         "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
@@ -43,10 +43,7 @@ FAMILIES = {
     "D96 规模复核": "72cpu 72solve 72",
     "探针与科学场": "22 67 78write 78 79 80 82",
     "断点与故障注入": "75 fault",
-    "湍流与壁面模型": (
-        "spalding smaginput smagsamples channel wall73 wall71 wallguard-package "
-        "wallsampling-package wallsampling wallgroup walluniform wallrestart"
-    ),
+    "湍流与壁面模型": "spalding smaginput smagsamples channel",
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
 EXTRA = {
@@ -58,6 +55,7 @@ EXTRA = {
     "fwh-p4-r3": "python3 -B Tests/FWH/check_p4_r3.py --preprocess <preprocess> --solver <exaflow> --ranks 2 --repeat 2",
     "fwh-p4-r0": "按 Tests/FWH/P4_R0.md 生成隔离构建，再执行 python3 -B Tests/FWH/check_p4_r0.py --preprocess <preprocess> --solver <exaflow_p4_r0_test> --dual；仅复现旧缺陷时加 --expect-known-defects",
     "fwh-p4": "bash Tests/FWH/check_p4_affine.sh <cuda-build> && python3 -B Tests/FWH/check_p4.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p4_mixed.py <preprocess> <exaflow> && python3 -B Tests/FWH/check_p4_r2.py <preprocess> <exaflow> <pvpython> && python3 -B Tests/FWH/check_p4_delivery.py <runtime>",
+    "fwh-planar": "python3 -B Tests/FWH/check_planar_les.py --preprocess <preprocess> --solver <exaflow>",
     "fwh-p3": "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_archive.py --preprocess <preprocess> --solver <exaflow> --pvpython <pvpython> && python3 -B Tests/FWH/check_p3_r0.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r1.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r2.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix> --cpu-amrex <cpu-amrex-prefix> && python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
     "fwh-p2g": "python3 -B Tests/FWH/check_p2g.py --output <new.zip> --pvpython <pvpython> --hdf5 <parallel-hdf5-prefix>",
     "fwh-p2f": "python3 -B Tests/FWH/check_p2f.py --hdf5 <parallel-hdf5-prefix> --output <new.csv>",
@@ -118,8 +116,7 @@ TEMPLATES = {
 REFINEMENT = "vol 27 thin 28 29 30 bits long 31"
 ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
-REFLECTION = f"{ROUTES} 33 34 71 73 wall71 61-sparse-sponge"
-WALL = "70guard wall73 wall71 wallguard-package wallsampling-package wallsampling wallgroup walluniform wallrestart"
+REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
 FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
 SPONGE = f"24 61-sparse-sponge 61-mixed-sponge {FAMILIES['缓冲与远场响应']}"
 CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
@@ -127,7 +124,7 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 # Match exact module and stem. Unknown source files must remain visible.
 SOURCE = {
     "Application": {
-        "SurfacePlan": "82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
+        "SurfacePlan": "82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-planar",
         "JointSurfacePlan": "82@probes fwh-p5",
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE,
@@ -141,16 +138,17 @@ SOURCE = {
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4",
         "Checkpoint CheckpointBlocks": RESTART
-        + " user@restart wallrestart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5",
+        + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar",
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
-        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart wallrestart fwh-p4-r4",
+        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
         "StateMetrics StateSummary": "08 11 17@state 27",
-        "SolverInput": "user 10 17 82 83 smaginput channel wallrestart installed",
-        "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel wallrestart installed",
-        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4",
+        "SolverInput": "user 10 17 82 83 smaginput channel installed",
+        "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel installed fwh-planar",
+        "PlanarProfile": "channel installed fwh-planar",
+        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar",
     },
     "Sampling": {
         "SurfelSampler CentroidFit": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
@@ -199,8 +197,9 @@ SOURCE = {
         "ReflectingBoundary OddBoundaryLinks SpecularSource": "13 14 19@reflection 21 23@reflection 24 61-side-symmetry user@boundary,walls T16",
         "OpenBoundary": f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}",
         "EquilibriumSponge SpongeForceMask": SPONGE,
-        "Smagorinsky": "08 14 smaginput smagsamples channel wall71 wallrestart",
-        "ChannelWall Spalding WallLaw": "13 14 spalding channel wall71 wallrestart",
+        "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar",
+        "Smagorinsky": "08 14 smaginput smagsamples channel",
+        "ChannelWall Spalding WallLaw WallEdge": "13 14 spalding channel fwh-planar",
         "PopulationStepCorrection": f"08 10 31 correction {REFLECTION}",
         "PopulationReserve": "08 81",
         "MpiProfile": "74 T76",
@@ -212,27 +211,24 @@ SOURCE = {
         "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
         "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
-        "CurvedWallSampler WallExchange WallFeedback WallGather WallGroupPlan WallIncidentPlan WallResponsePlan WallReturnGuard WallSpinGuard WallStepView": WALL,
         "SurfelGpuSampler": "34 67 71 78 80",
     },
     "CaseIO": {
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
-        "EbBlockCodec EbPackage EbPackageWriter SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 70guard 71 83@manifest",
+        "EbBlockCodec EbPackage EbPackageWriter SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 70 83",
         "BlockArchive Hdf5Archive": f"15 33 34 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
         "BodyRegion": "bodies 70 71",
         "CaseData": "15 19 23 24 27 33 34 83 user@boundary",
-        "EbWallGuard": WALL,
         "EbTransportData ReflectedTransportData SurfelData": f"58 69 70 67 {REFLECTION}",
     },
     "Preprocess": {
         "PreprocessGrid SolidCoarsening TaggedGrid": "regions 15 27 31 33 34 58 70 T76",
         "EbAudit EbGeometry EbSurface EbTransport PopulationGradientPlan SurfelTypes": "bodies 33 34 58 67 69 70 71 73 72",
         "DistributedRecords DistributedSurfaceIntersection DistributedSurfaceValidation ParallelGeometry StlSurface SurfaceIntersection": "33 34 58 70 71 72",
-        "EbWallGroups EbWallGuardBuilder EbWallResponse EbWallSampling": WALL,
         "InitialMacroWriter PreprocessCase UniformCase preprocess": "bodies user regions 08 15 23 27 33 34 83 installed",
         "CaseRegistry PreprocessInput": "bodies build user regions 23 83 installed",
     },
@@ -277,7 +273,8 @@ SCRIPTS = {
     "Examples/FWH/Single.inputs": "fwh-p4",
     "Examples/FWH/Dual.inputs": "fwh-p4",
     "Examples/FWH/Mixed.inputs": "fwh-p4",
-    "Tests/FWH/check_p3.py": "fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4",
+    "Tests/FWH/check_planar_les.py": "fwh-planar",
+    "Tests/FWH/check_p3.py": "fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
     "Tests/FWH/check_p3_archive.py": "fwh-p3 fwh-p4",
     "Tests/FWH/check_p3_r0.py": "fwh-p3",
     "Tests/FWH/check_p3_r1.py": "fwh-p3",
@@ -333,6 +330,20 @@ SCRIPTS = {
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
     "Benchmarks/SquareDuctScaling/grids.json": "T16",
     "Benchmarks/SquareDuctScaling/workstation.json": "T16",
+    "Benchmarks/ChannelWMLES/A5_20261218.sha256": "smagsamples channel",
+    "Benchmarks/ChannelWMLES/ChannelCase.H": "channel installed@ChannelWMLES fwh-planar",
+    "Benchmarks/ChannelWMLES/ChannelInput.H": "channel installed@ChannelWMLES fwh-planar",
+    "Benchmarks/ChannelWMLES/ChannelCheckpoint.H": "channel 75",
+    "Benchmarks/ChannelWMLES/ChannelProfile.H": "channel",
+    "Benchmarks/ChannelWMLES/ChannelFlux.H": "channel",
+    "Benchmarks/TGV3D/TaylorGreenVortex.H": "08 15 27 installed@TGV3D,RefinedTGV",
+    "Tests/Core/composite_force_contract.cpp": "build vol",
+    "Tests/Core/multiface_sponge_response.cpp": "build 65",
+    "Tests/Core/oblique_sponge_response.cpp": "build 65",
+    "Tests/IBM/reflected_population_gather.cpp": "build 33 73",
+    "Tests/IBM/reflected_population_gpu.cpp": "build 33 73",
+    "Tests/Core/full_fine_reference_contract.cpp": "density",
+    "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "channel installed@ChannelWMLES",
     "Benchmarks/TGV3D/PreprocessCase.cpp": "08 15 27",
     # Capacity and DNS reproduction require an explicit request. Ordinary
     # changes check their helpers locally and the fixture path using T11.
@@ -406,23 +417,17 @@ SCRIPTS = {
     "Tests/PackageConsumer/kernel.cpp": "consumer",
     "Tests/Core/smagorinsky_samples.py": "smagsamples",
     "Tests/Core/channel_wmles.py": "channel",
-    "Tests/Preprocess/T70_eb_package.py": "70 70guard",
-    "Tests/Preprocess/T71_eb_gpu.py": "71 wall71",
-    "Tests/Preprocess/T73_eb_reversal.py": "73 wall73",
+    "Tests/Preprocess/T70_eb_package.py": "70",
+    "Tests/Preprocess/T71_eb_gpu.py": "71",
+    "Tests/Preprocess/T73_eb_reversal.py": "73",
     "Tests/Preprocess/named_bodies.py": "bodies",
     "Tests/Preprocess/refinement_regions.py": "regions",
     "Tests/Preprocess/eb_rank_profile.cpp": "72",
-    "Tests/Preprocess/EbTestRuntime.H": "69 70 70guard 72",
-    "Tests/Preprocess/EbGuardAudit.H": "70guard",
-    "Tests/Preprocess/eb_package.cpp": "70 70guard 72",
+    "Tests/Preprocess/EbTestRuntime.H": "69 70 72",
+    "Tests/Preprocess/eb_package.cpp": "70 72",
     "Tests/Preprocess/eb_transport.cpp": "69",
-    "Tests/Preprocess/wall_feedback_restart.py": "wallrestart",
-    "Tests/Preprocess/wall_guard_gpu.py": "wallgroup walluniform",
-    "Tests/Preprocess/wall_guard_package.py": "wallguard-package wallsampling-package",
-    "Tests/Preprocess/wall_sampling.py": "wallsampling",
     "Tests/IBM/reflected_target_routes.cpp": ROUTES,
     "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge",
-    "Tests/IBM/WallSampleAudit.H": "wall71",
     "Tests/IBM/reflected_transport_distributed.cpp": "33",
     "Tools/package_runtime.sh": "installed install verify verify-state",
     "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
@@ -533,8 +538,9 @@ def example_jobs(template: str, name: str) -> str | None:
     if template == "FixedSTL" and (geometry or name == "layout.txt"):
         jobs += " fwh-p4-r4"
     if template in {"FixedSTL", "NonconvexSTL"} and (geometry or name == "layout.txt"):
-        jobs += " wallguard-package wallsampling-package wallgroup walluniform"
-        jobs += " 82" if template == "FixedSTL" else " wallrestart"
+        jobs += " 70 71 73"
+        if template == "FixedSTL":
+            jobs += " 82"
         if template == "NonconvexSTL" and geometry:
             jobs += " regions"
     return jobs
@@ -543,6 +549,13 @@ def example_jobs(template: str, name: str) -> str | None:
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
     file = PurePosixPath(path)
+    if (
+        path.startswith(
+            ("Benchmarks/ChannelWMLES/high_re_20261216/", "Examples/ChannelWMLES/W22/")
+        )
+        and file.suffix == ".inputs"
+    ):
+        return "install installed@ChannelWMLES channel"
     if path.startswith("Tests/FWH/p5/") or path in (
         "Tests/FWH/P5.md",
         "Tests/FWH/P5_C1.md",
@@ -627,6 +640,8 @@ def affected(path: str) -> str | None:
         return "build consumer checkdeps installed"
     if path.startswith("Tools/verification/"):
         return "install installed verify"
+    if path in {"Examples/Units.html", "Examples/RunReport.html"}:
+        return "install"
     if path.startswith("Examples/") and len(file.parts) == 3:
         return example_jobs(file.parts[1], file.name)
     return None
@@ -672,6 +687,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "fwh-p2e",
             "fwh-p2f",
             "fwh-p2g",
+            "fwh-planar",
             "fwh-p3",
             "fwh-p4",
             "fwh-p4-r0",
@@ -719,7 +735,6 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
     if core_only:
         # Keep module-specific tests visible without scheduling them on the core branch.
         for job in FAMILIES["湍流与壁面模型"].split() + [
-            "70guard",
             "wmles",
             "fwh-p2a",
             "fwh-p2b",
@@ -728,6 +743,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "fwh-p2e",
             "fwh-p2f",
             "fwh-p2g",
+            "fwh-planar",
             "fwh-p3",
             "fwh-p4",
             "fwh-p4-r0",

@@ -99,7 +99,7 @@ def check_geometry(
     return errors
 
 
-def exercise(root: Path, build: Path, launcher: str, wall_guard=False) -> None:
+def exercise(root: Path, build: Path, launcher: str) -> None:
     write_sphere_stl(root / "sphere.stl", (8.1, 8.2, 7.95), 3.17, 4)
     for shape in ("corner", "aligned", "u", "gap", "thin", "split"):
         write_shape(root / f"{shape}.stl", shape)
@@ -195,15 +195,12 @@ case.kind = uniform
             f"surface.stl_file={source}.stl",
             f"package.path={case}",
             f"surface.eb_subdivisions={n}",
-            f"surface.eb_wall_guard={int(wall_guard)}",
             *extra,
         )
         elapsed = time.monotonic() - start
         if (case / "Complete").read_text().strip() != "LBM3D_CASE_V23":
             raise AssertionError("Incorrect version")
         rows = run(read_ranks, reader, f"package.path={case}")
-        if ("guard rows=" in rows) != wall_guard:
-            raise AssertionError("guard flag changed after remapping")
         (row,) = [line for line in rows.splitlines() if line.startswith("V23 ")]
         fields = dict(item.split("=") for item in row.split()[1:])
         if (
@@ -254,7 +251,6 @@ case.kind = uniform
         "refinement.layout_file=single",
         "surface.eb_subdivisions=2",
         "package.path=single_case",
-        f"surface.eb_wall_guard={int(wall_guard)}",
     )
     output = run(4, reader, "package.path=single_case")
     if (
@@ -263,6 +259,18 @@ case.kind = uniform
     ):
         raise AssertionError(output)
     print("V23 empty owners passed", flush=True)
+
+    for key in ("surface.eb_wall_guard", "surface.eb_wall_sampling"):
+        run(
+            1,
+            writer,
+            "inputs",
+            "surface.stl_file=sphere.stl",
+            "refinement.layout_file=single",
+            f"{key}=1",
+            "package.path=unsupported",
+            failure="excluded from the LES baseline",
+        )
 
     bad = blocks(case / "EB2")[1].file
     content = bad.read_bytes()
@@ -331,12 +339,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("--mpirun", default="mpirun")
-    parser.add_argument("--wall-guard", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="lbm3d_eb_package_") as path:
-        exercise(
-            Path(path), args.build.resolve(strict=True), args.mpirun, args.wall_guard
-        )
+        exercise(Path(path), args.build.resolve(strict=True), args.mpirun)
 
 
 if __name__ == "__main__":

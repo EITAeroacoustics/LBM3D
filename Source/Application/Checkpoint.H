@@ -57,6 +57,10 @@ private:
 class CheckpointWriter {
 public:
   explicit CheckpointWriter(CheckpointPlan const& plan) : m_plan(plan) {}
+  bool Due(int step, bool final) const {
+    return !m_plan.m_prefix.empty() && step != m_last &&
+           (final || (m_plan.m_interval && step % m_plan.m_interval == 0));
+  }
   bool Save(std::vector<LBM3D const*> const& levels,
             RunDiagnostics& diagnostics, bool final);
 
