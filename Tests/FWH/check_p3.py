@@ -19,7 +19,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = runpy.run_path(str(ROOT / "Tests/Core/T84_step_observer.py"))
-SPEC = "6.25 6.5 6.75 9.75 9.5 9.25 1.1 1"
+SPEC = "6.25 6.5 6.75 9.75 9.5 9.25 1"
 
 
 read_frames = runpy.run_path(str(ROOT / "Postprocess/FWH/replay.py"))["read_frames"]
@@ -27,9 +27,10 @@ read_frames = runpy.run_path(str(ROOT / "Postprocess/FWH/replay.py"))["read_fram
 
 def options(spec, name="envelope", prefix="fwh"):
     x = spec.split()
+    assert len(x) == 7
     key = "surface_sampling." + name + "."
     control = (
-        f"surface_sampling.output = {prefix}\nsurface_sampling.interval_steps = {x[7]}\n"
+        f"surface_sampling.output = {prefix}\nsurface_sampling.interval_steps = {x[6]}\n"
         if prefix
         else ""
     )
@@ -39,7 +40,6 @@ def options(spec, name="envelope", prefix="fwh"):
 {key}shape = box
 {key}lower_corner = {" ".join(x[:3])}
 {key}upper_corner = {" ".join(x[3:6])}
-{key}spacing = {x[6]}
 """
     )
 
@@ -76,7 +76,9 @@ def run(binary, work, inputs, ranks=1, spec=None, check=False, reject=None):
     log = result.stdout
     if reject:
         if spec:
-            assert "envelope" in log and "support" in log, log
+            assert "envelope" in log and (
+                "support" in log or "center outside selected level" in log
+            ), log
         assert result.returncode and reject in log and "CONFIG_OK" not in log, log
     else:
         assert not result.returncode, log
@@ -112,24 +114,31 @@ def trace(work):
     return np.concatenate(rows)
 
 
-def geometry():
+def geometry(level):
     lo, hi = np.array([6.25, 6.5, 6.75]), np.array([9.75, 9.5, 9.25])
-    count = np.ceil((hi - lo) / 1.1).astype(int)
-    dx = (hi - lo) / count
+    h = 0.5**level
+    lo = np.floor(lo / h + 0.5) * h
+    hi = np.floor(hi / h + 0.5) * h
+    cuts = [np.arange(low, high + h, h) for low, high in zip(lo, hi)]
+    count = [len(v) - 1 for v in cuts]
     for a, side in itertools.product(range(3), (-1, 1)):
         b, c = [v for v in range(3) if v != a]
         for i, j in itertools.product(range(count[b]), range(count[c])):
             x = lo.copy()
             x[a] = hi[a] if side == 1 else lo[a]
-            x[b] += (i + 0.5) * dx[b]
-            x[c] += (j + 0.5) * dx[c]
-            yield [dx[b] * dx[c], *x, *(np.eye(3)[a] * side)]
+            x[b] = cuts[b][i : i + 2].mean()
+            x[c] = cuts[c][j : j + 2].mean()
+            yield [
+                (cuts[b][i + 1] - cuts[b][i]) * (cuts[c][j + 1] - cuts[c][j]),
+                *x,
+                *(np.eye(3)[a] * side),
+            ]
 
 
 def compare(data, work, level):
-    panels = np.array(list(geometry()))
+    panels = np.array(list(geometry(level)))
     np.testing.assert_allclose(panels[:, 0] @ panels[:, 4:], 0, atol=1e-13)
-    np.testing.assert_allclose(panels[:, 0].sum(), 53.5)
+    np.testing.assert_allclose(panels[:, 0].sum(), [52, 53.5][level])
     with (work / "probes.csv").open() as stream:
         cells = {
             tuple(int(r[k]) for k in ("coarse_step", "i", "j", "k")): np.array(
@@ -137,6 +146,7 @@ def compare(data, work, level):
             )
             for r in csv.DictReader(stream)
         }
+    assert len(panels) == [52, 214][level]
     assert data.shape == (4 * len(panels), 15)
     worst = linear = 0.0
     for n, row in enumerate(data):
@@ -240,15 +250,20 @@ def validate(args, root, level):
             ):
                 assert a["AA"][:].tobytes() == b["AA"][:].tobytes()
     if level:
-        solve("cross", "4.1 6 6 8 9 9 1 1", 2, check=True, reject="invalid L1 support")
+        solve("cross", "4.1 6 6 8 9 9 1", 2, check=True, reject="invalid L1 support")
+        # The snapped x=4 face reaches the fine patch. Moving the first
+        # row down one cell keeps its center coarse but splits its stencil.
         solve(
-            "covered", "2 6 6 3.9 9 9 1 1", 2, check=True, reject="invalid L0 support"
+            "aligned_cross",
+            "2 6 6 3.9 9 9 1",
+            2,
+            check=True,
+            reject="center outside selected level",
         )
+        solve("covered", "2 3 6 3.9 9 9 1", 2, check=True, reject="invalid L0 support")
     else:
         solve("valid", check=True)
-        solve(
-            "outside", "0.1 6 6 5 8 8 1 1", 2, check=True, reject="invalid L0 support"
-        )
+        solve("outside", "0.1 6 6 5 8 8 1", 2, check=True, reject="invalid L0 support")
         solve("zero", stop=0)
         solve("sparse", SPEC[:-1] + "2", extra=save)
         spaced, _ = solve(
@@ -276,7 +291,7 @@ def restrictions(args, root):
     empty = root / "empty"
     empty.mkdir()
     run(args.preprocess, empty, uniform.replace("size_cells = 8", "size_cells = 16"))
-    log = run(args.solver, empty, base, 2, "2 2 2 4 4 4 1 1")
+    log = run(args.solver, empty, base, 2, "2 2 2 4 4 4 1")
     assert "reads=0 " in log, log
     values = trace(empty)
     assert values.shape == (48, 15)
@@ -288,9 +303,9 @@ def restrictions(args, root):
     run(args.preprocess, stl, (stl / "preprocess.inputs").read_text())
     control = (stl / "run.inputs").read_text().split("plane.output")[0]
     for spec, reason in [
-        ("2.2 4 4 5 7 7 1 1", ") sponge"),
-        ("15.1 15.9 15.9 15.24 16.1 16.1 .2 1", ") cut"),
-        ("15.9 15.9 15.9 16.1 16.1 16.1 .2 1", ") solid"),
+        ("2.2 4 4 5 7 7 1", ") sponge"),
+        ("15.1 15.9 15.9 15.24 16.1 16.1 1", ") cut"),
+        ("15.9 15.9 15.9 16.1 16.1 16.1 1", ") solid"),
     ]:
         run(args.solver, stl, control, 2, spec, True, reason)
         print("PASS rejected", reason, flush=True)
@@ -312,7 +327,7 @@ def geometry_contract(folder):
         check=True,
     )
     subprocess.run([binary], check=True, cwd=folder)
-    print("PASS directed edge pairs, closure and invalid spacing", flush=True)
+    print("PASS directed edge pairs, closure and invalid grid widths", flush=True)
 
 
 def restart_four(args, root, level):
@@ -334,7 +349,7 @@ def restart_four(args, root, level):
     for step in (3, 4):
         child = solve(f"child{step}", 4, 6, f"restart.path = {parent}/state_{step}\n")
         rows = trace(child)
-        assert rows.shape == (6 * 66, 15)
+        assert rows.shape == (6 * len(list(geometry(level))), 15)
         assert rows.tobytes() == trace(reference).tobytes()
         frames = list(read_frames(child / "fwh.xdmf"))
         assert [f.row for f in frames if f.segment_start] == [0, step]

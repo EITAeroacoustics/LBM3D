@@ -5,8 +5,16 @@
 
 using namespace lbm3d::surface;
 int main() {
-  IntegrationBox box("envelope", {6.25, 6.5, 6.75}, {9.75, 9.5, 9.25}, 1.1);
-  assert(box.size() == 66);
+  auto snap = [](int, double f) { return f >= .5; };
+  IntegrationBox aligned("aligned", {-1, -1, -1}, {0, 0, 0}, {-2, -2, -2},
+                         {.5, .5, .5}, 1, snap);
+  assert(aligned.size() == 24 && aligned[0].area == .25);
+  IntegrationBox small("small", {.1, .2, .3}, {.7, .8, .9}, {}, {1, 1, 1}, 0,
+                       snap);
+  assert(small.size() == 6 && small.nodes() == 8);
+  IntegrationBox box("envelope", {6.25, 6.5, 6.75}, {9.75, 9.5, 9.25}, {},
+                     {1, 1, 1}, 0, snap);
+  assert(box.size() == 52 && box.nodes() == 54);
   std::map<std::pair<Point, Point>, int> edges;
   Point closure{};
   double area = 0;
@@ -14,6 +22,7 @@ int main() {
     auto p = box[row];
     Point center{};
     for (int i = 0; i < 4; ++i) {
+      assert(box.node(p.nodes[i]) == p.vertices[i]);
       auto a = p.vertices[i], b = p.vertices[(i + 1) % 4];
       ++edges[std::make_pair(a, b)];
       for (int k = 0; k < 3; ++k)
@@ -35,13 +44,14 @@ int main() {
     assert(count == 1 && edge.first != edge.second);
     assert(edges.at(std::make_pair(edge.second, edge.first)) == 1);
   }
-  assert(std::abs(area - 53.5) < 1.e-12);
+  assert(std::abs(area - 52.0) < 1.e-12);
   for (double x : closure)
     assert(std::abs(x) < 1.e-13);
-  for (double spacing :
+  for (double width :
        {0., -1., 1.e-300, std::numeric_limits<double>::quiet_NaN()}) {
     try {
-      IntegrationBox bad("bad", {0, 0, 0}, {1, 1, 1}, spacing);
+      IntegrationBox bad("bad", {0, 0, 0}, {1, 1, 1}, {}, {width, 1, 1}, 0,
+                         snap);
       assert(false);
     } catch (std::invalid_argument const&) {
     }

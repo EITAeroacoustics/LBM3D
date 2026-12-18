@@ -9,11 +9,15 @@
 #include <cmath>
 #include <AMReX_ParallelDescriptor.H>
 #include <IntegrationSurfaceObserver.H>
+#include <IntegrationCylinder.H>
+#include <AMReX_EB2_IF_Cylinder.H>
 #include <CasePackage.H>
 #include <GridLayout.H>
 #include <MultiRegionDriver.H>
 #include <sstream>
 #include <AMReX_ParmParse.H>
+#include <AMReX_EB2_IF_Plane.H>
+#include <AMReX_Print.H>
 namespace lbm3d {
 namespace {
 // One observation, one complete multi-surface frame, one publication owner.
@@ -257,7 +261,10 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   std::vector<surface::QuadSurface> geometry;
   std::map<std::string, std::string> selected;
   std::vector<SurfelBoxData> source;
-  std::vector<surface::IntegrationBox> boxes;
+  std::vector<sample_point_detail::PointLevel> grid;
+  for (int l = 0; l < int(layouts.size()); ++l)
+    grid.push_back({geometries[l], layouts[l].boxes, layouts[l].mapping});
+  std::vector<std::pair<int, surface::QuadSurface>> fixed;
   for (auto const& id : names) {
     amrex::ParmParse q("surface_sampling." + id);
     std::string type;
@@ -409,17 +416,80 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       observer->walls.push_back(std::move(wall));
       continue;
     }
-    amrex::Vector<double> lo, hi;
-    double spacing;
-    q.getarr("lower_corner", lo);
-    q.getarr("upper_corner", hi);
-    q.get("spacing", spacing);
-    boxes.emplace_back(id, surface::Point{lo.at(0), lo.at(1), lo.at(2)},
-                       surface::Point{hi.at(0), hi.at(1), hi.at(2)}, spacing);
+    std::string shape;
+    q.get("shape", shape);
+    bool cylinder = shape == "cylinder";
+    auto point = [&](char const* key) {
+      amrex::Vector<double> v;
+      q.getarr(key, v);
+      return surface::Point{v.at(0), v.at(1), v.at(2)};
+    };
+    int axis = 0;
+    double radius = 0, length = 0;
+    surface::Point lo{}, hi{}, center{}, anchor{};
+    if (cylinder) {
+      q.get("axis", axis);
+      q.get("radius", radius);
+      q.get("length", length);
+      center = point("center");
+      for (int k = 0; k < 3; ++k) {
+        double offset = k == axis ? .5 * length : radius;
+        lo[k] = center[k] - offset;
+        hi[k] = center[k] + offset;
+      }
+      anchor = center;
+      anchor[(axis + 1) % 3] += radius;
+    } else {
+      anchor = lo = point("lower_corner");
+      hi = point("upper_corner");
+    }
+    int layer = surface::IntegrationSurfaceSampler::SurfaceLevel(grid, anchor);
+    if (layer < 0)
+      throw std::runtime_error(id + " outside grid");
+    auto const& g = grid[layer].geometry;
+    surface::Point origin{}, dx{};
+    for (int k = 0; k < 3; ++k) {
+      if (!(lo[k] >= g.ProbLo(k) && hi[k] <= g.ProbHi(k) && hi[k] > lo[k]))
+        throw std::runtime_error(id + " invalid extent or outside grid");
+      origin[k] = g.ProbLo(k);
+      dx[k] = g.CellSize(k);
+    }
+    // Test the cell midpoint against the requested EB2 plane in local
+    // coordinates. Equal distances select the higher grid face.
+    auto snap = [](int a, double fraction) {
+      amrex::RealArray point{}, normal{}, midpoint{};
+      point[a] = fraction;
+      normal[a] = 1.;
+      midpoint[a] = .5;
+      return amrex::EB2::PlaneIF(point, normal)(midpoint) <= 0.;
+    };
+    // For the unit cylinder F(t d) = t^2 |d|^2 - 1. Intersect each
+    // transverse ray once analytically, then scale the concentric rings.
+    auto project = [axis](double u, double v) {
+      amrex::RealArray d{};
+      d[(axis + 1) % 3] = u;
+      d[(axis + 2) % 3] = v;
+      return 1. / std::sqrt(1. + amrex::EB2::CylinderIF(
+                                     1., axis, amrex::RealArray{}, true)(d));
+    };
+    fixed.emplace_back(
+        layer,
+        cylinder ? surface::Cylinder(id, center, axis, radius, length, origin,
+                                     dx, layer, snap, project)
+                 : surface::IntegrationBox(id, lo, hi, origin, dx, layer, snap)
+                       .Describe());
+    auto const& box = fixed.back().second;
+    std::ostringstream report;
+    report.precision(17);
+    report << (cylinder ? "FWH_CYLINDER " : "FWH_BOX ") << id
+           << " level=" << layer;
+    for (bool high : {false, true}) {
+      report << (high ? " upper_corner=" : " lower_corner=");
+      for (int a = 0; a < 3; ++a)
+        report << (a ? "," : "") << (high ? box.upper[a] : box.lower[a]);
+    }
+    amrex::Print() << report.str() << "\n";
   }
-  std::vector<sample_point_detail::PointLevel> grid;
-  for (int l = 0; l < int(layouts.size()); ++l)
-    grid.push_back({geometries[l], layouts[l].boxes, layouts[l].mapping});
   auto reject = [&](int l, int id, amrex::IntVect const& iv) -> std::string {
     if (l == 0 && !package.sponge_layout.boxes.empty() &&
         package.sponge_layout.boxes.contains(iv))
@@ -433,11 +503,11 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       return it->fraction == 0 ? "solid" : "cut";
     return {};
   };
-  for (auto& box : boxes) {
-    geometry.push_back(box.Describe());
+  for (auto& [layer, box] : fixed) {
+    geometry.push_back(box);
     observer->samplers.push_back(
         std::make_unique<surface::IntegrationSurfaceSampler>(
-            std::move(box), window, grid, reject));
+            std::move(box), layer, window, grid, reject));
   }
   std::sort(geometry.begin(), geometry.end(),
             [](auto const& a, auto const& b) { return a.name < b.name; });

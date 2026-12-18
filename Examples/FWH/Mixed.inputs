@@ -13,7 +13,6 @@ surface_sampling.envelope.type = permeable
 surface_sampling.envelope.shape = box
 surface_sampling.envelope.lower_corner = 2 2 2
 surface_sampling.envelope.upper_corner = 30 30 30
-surface_sampling.envelope.spacing = 4
 
 checkpoint.prefix = state
 checkpoint.interval = 1

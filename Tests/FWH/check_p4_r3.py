@@ -32,7 +32,7 @@ MODES = dict(
     off="",
     single=LOWER + BASE,
     dual=LOWER + UPPER + BASE,
-    mixed=LOWER + UPPER + options("2 2 2 30 30 30 4 1"),
+    mixed=LOWER + UPPER + options("2 2 2 30 30 30 1"),
 )
 
 

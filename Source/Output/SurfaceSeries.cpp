@@ -819,7 +819,10 @@ public:
       for (int a = 0; a < 3; ++a)
         config << " " << b.lower[a] << " " << b.upper[a] << " "
                << b.divisions[a];
-      if (b.polygons)
+      // Identical counts no longer imply identical panel boundaries.
+      if (!b.polygons)
+        config << " box-grid-aligned-v1 " << b.region_binding;
+      else
         config << " solid-visible-cell-v2 " << b.polygons->body << " "
                << b.nodes;
       Check((b.motion.region == "fixed") ==

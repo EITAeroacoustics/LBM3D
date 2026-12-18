@@ -26,7 +26,7 @@ class IntegrationSurfaceSampler {
     int slot;
     double weight;
   };
-  IntegrationBox box;
+  QuadSurface box;
   int first, level = -1;
   std::vector<std::array<Term, 8>> terms;
   std::vector<Values> rows;
@@ -99,36 +99,46 @@ class IntegrationSurfaceSampler {
   }
 
 public:
+  static int SurfaceLevel(Grid const& grid, Point const& x) {
+    return Locate(grid, x);
+  }
+
   // Validate irregular cells on the owning rank only. The callback returns
   // an empty string exclusively for a complete, admissible fluid cell.
   using Exclusion = std::function<std::string(int, int, amrex::IntVect const&)>;
-  IntegrationSurfaceSampler(IntegrationBox surface, SamplingWindow window,
-                            Grid const& grid, Exclusion const& exclude)
+  IntegrationSurfaceSampler(QuadSurface surface, int layer_id,
+                            SamplingWindow window, Grid const& grid,
+                            Exclusion const& exclude)
       : box(std::move(surface)), need(pd::NProcs()), provide(pd::NProcs()) {
     if (window.interval <= 0 || grid.empty() || !exclude)
       throw std::invalid_argument(box.name + " invalid sampling inputs");
     int rank = pd::MyProc(), nr = pd::NProcs();
-    first = box.size() * rank / nr;
-    int end = box.size() * (rank + 1) / nr;
+    first = box.panels * rank / nr;
+    int end = box.panels * (rank + 1) / nr;
     rows.resize(end - first);
     terms.resize(rows.size());
     auto describe = [&](int row) {
-      auto x = box[row].center;
+      auto x = box.panel(row).center;
       std::ostringstream s;
       s.precision(17);
       s << box.name << " row " << row << " at (" << x[0] << "," << x[1] << ","
         << x[2] << ") ";
       return s.str();
     };
-    level = Locate(grid, box[0].center);
-    if (level < 0)
+    level = layer_id;
+    if (level < 0 || level >= int(grid.size()))
       throw std::runtime_error(describe(0) + "outside grid");
     auto const& layer = grid[level];
     auto const& g = layer.geometry;
     std::map<Cell, int> unique;
     std::string error;
     for (int row = first; row < end && error.empty(); ++row) {
-      Point x = box[row].center, frac{}, moment{};
+      auto panel = box.panel(row);
+      if (!(panel.area > 0 && std::isfinite(panel.area))) {
+        error = describe(row) + "degenerate panel";
+        break;
+      }
+      Point x = panel.center, frac{}, moment{};
       if (Locate(grid, x) != level) {
         error = describe(row) + "center outside selected level";
         break;
@@ -229,7 +239,7 @@ public:
     Reconstruct();
     double residual = 0;
     for (int i = 0; i < int(rows.size()); ++i) {
-      auto x = box[first + i].center;
+      auto x = box.panel(first + i).center;
       residual = std::max(residual, std::abs(rows[i][0] - 1.));
       for (int a = 0; a < 3; ++a)
         residual =
@@ -243,7 +253,9 @@ public:
                       << " remote=" << (ni - need[rank]) / 4
                       << " reads=" << owned.size()
                       << " stride=" << window.interval << " affine=" << residual
-                      << " global_frame_bytes=" << 40 * box.size() << "\n";
+                      << " panels=" << box.panels
+                      << " cell_width=" << g.CellSize(0)
+                      << " global_frame_bytes=" << 40 * box.panels << "\n";
   }
 
   void Initialize(Levels const& levels) {

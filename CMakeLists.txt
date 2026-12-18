@@ -237,6 +237,21 @@ target_include_directories(exaflow_objects PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
+# The six axis-aligned cuts need only EB2's implicit surfaces. Never
+# put the CPU installation's config headers on the CUDA include path.
+if (NOT AMReX_EB)
+    find_path(LBM_EB2_INCLUDE_DIR AMReX_EB2_IF_Plane.H
+        HINTS ENV AMREX_EB2_INCLUDE_DIR "$ENV{CPU_AMREX}/include"
+        PATH_SUFFIXES Src/EB
+        DOC "EB2 headers from the same AMReX release (CPU include or Src/EB)"
+        REQUIRED)
+    foreach(header EB2_IF_Base EB2_IF_Plane EB2_IF_Cylinder)
+        configure_file("${LBM_EB2_INCLUDE_DIR}/AMReX_${header}.H"
+            "${CMAKE_CURRENT_BINARY_DIR}/eb2-headers/AMReX_${header}.H" COPYONLY)
+    endforeach()
+    target_include_directories(exaflow_objects SYSTEM PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/eb2-headers")
+endif()
 target_compile_definitions(exaflow_objects PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)

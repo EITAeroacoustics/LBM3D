@@ -155,7 +155,7 @@ SOURCE = {
     "Sampling": {
         "SurfelSampler CentroidFit": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "SolidSurface": "67 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
-        "IntegrationBox IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
+        "IntegrationBox IntegrationCylinder IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
         "SurfaceData": "82@probes fwh-p3 fwh-p4 fwh-p4-r4",
         "SamplePointPlan": "17@probes 22 82@probes user@probes",
         "OutputMask": f"{FIELDS} 82@probes user@fields fwh-p4-r0 fwh-p4-r4",

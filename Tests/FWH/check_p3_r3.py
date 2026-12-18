@@ -52,7 +52,7 @@ def control(n, prefix):
         lo = 6 - i
         hi = 10 + i
         text += options(
-            f"{lo} {lo} {lo} {hi} {hi} {hi} {hi - lo} 1",
+            f"{lo} {lo} {lo} {hi} {hi} {hi} 1",
             f"box{i}",
             prefix if not i else "",
         )

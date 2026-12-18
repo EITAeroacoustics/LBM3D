@@ -158,14 +158,13 @@ surface_sampling.envelope.type = permeable
 surface_sampling.envelope.shape = box
 surface_sampling.envelope.lower_corner = 6.25 6.5 6.75
 surface_sampling.envelope.upper_corner = 9.75 9.5 9.25
-surface_sampling.envelope.spacing = 1.1
 ```
 
 先执行 `exaflow --check-config run.inputs`，通过后执行 `exaflow --config run.inputs`。完成后打开 `fwh.xdmf`。回放入口为 `python3 -B Postprocess/FWH/replay.py /path/to/fwh.xdmf`。
 
-- 未声明任何 `surface_sampling.*` 键时关闭。启用后必须指定无扩展名的输出前缀和至少一组具名盒参数。面名仅用字母、数字和下划线。复制最后五项并更改名字和几何即可添加第二个盒。所有面共用一对文件，禁止覆盖旧输出或与其他输出重名。
+- 未声明任何 `surface_sampling.*` 键时关闭。启用后必须指定无扩展名的输出前缀和至少一组具名包络参数。面名仅用字母、数字和下划线。复制最后四项并更改名字和几何即可添加第二个盒。所有面共用一对文件，禁止覆盖旧输出或与其他输出重名。
 - `interval_steps` 默认为 1。`start_step` 默认为 1，`end_step` 默认不限制。均为正绝对粗步，闭区间内只采间隔的整数倍。例中采步 2、4、6、8。窗口内没有到期步的配置会被拒绝。若仿真在首个到期步前结束，不生成空归档。
-- `spacing` 为目标面元边长，每轴向上取整等分。每张面全部质心及八点支撑须在同一有效层。不同盒可位于不同层。预检核对掩码、跨层、边界、支撑和路径，输出行号、远端请求、批长及每帧字节数。预检不发布采样文件。
+- 长方体六面和圆柱两端盖就近对齐当地网格面。旧 `spacing` 输入必须被拒绝。每张面全部质心及八点支撑须在同一有效层。不同包络可位于不同层。预检核对掩码、跨层、边界、支撑和路径，输出行号、远端请求、批长及每帧字节数。预检不发布采样文件。
 - 从上例步 3 恢复时，在新配置中加入 `restart.path = state_3`，将 `checkpoint.prefix` 改成 `next`，将 `surface_sampling.output` 改成 `continued`。其他采样参数保持一致。执行相同预检和运行命令。新文件先复制第 2 步，再重新生成第 4、6、8 步。即便旧作业已完成也不使用旧尾段。
 - 断点记录父 H5 的绝对路径。恢复前保留它并保证所有进程可读。已发布文件对可一起搬迁用于回放，搬迁并不会更新旧断点中的路径。当前阶段不支持续算时改变采样配置、增删盒面或停用原有采样。普通未启用采样的断点沿用原格式。带 FW-H 授权的断点需使用支持该记录的求解器。
 

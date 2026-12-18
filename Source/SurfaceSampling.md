@@ -45,9 +45,11 @@ P3 的[静止盒](Sampling/IntegrationBox.H)按全局行号直接生成面元。
 
 ## 2. 运行输入约定
 
-P3 使用 `surface_sampling.output` 和至少一个具名盒的五项参数。见[完整可执行示例及续算规则](../Tests/FWH/README.md#p3-固定盒真实流场接入)。运行程序仍读 `run.inputs` 与案例包。后续 P6 计划另用 `exaflow_fwh --check-config fwh.inputs` 预检，通过后执行 `exaflow_fwh --config fwh.inputs`，无需启动 CUDA 求解器。
+P3 使用 `surface_sampling.output` 和至少一个具名包络的几何参数。见[完整可执行示例及续算规则](../Tests/FWH/README.md#p3-固定盒真实流场接入)。运行程序仍读 `run.inputs` 与案例包。后续 P6 计划另用 `exaflow_fwh --check-config fwh.inputs` 预检，通过后执行 `exaflow_fwh --config fwh.inputs`，无需启动 CUDA 求解器。
 
-以下为 [双球与双桨组合](RegionAssembly.md) 的 `run.inputs` 增量示例。假设算域足够大，包络面及插值支撑均在静止域的有效流体内。各面可单独启用。P3 只接受 `permeable`、`box`，P4 开发版支持静止 `solid`。组合示例描述目标接口。当前 P5 独立采样库仅绑定旋转固壁，使用 `rotor_区域号`，不可与此处的固定盒、静止壁组合。独立调用见 [C6](../Tests/FWH/P5_C6.md)。
+长方体六面和圆柱两个端盖按所在层分别就近对齐，半格取较大坐标。圆柱由 axis、center、radius、length 定义，利用 EB2 隐式圆柱沿径向投影，端盖与侧面共享顶点。旧参数 `spacing` 不再接受。断点授权绑定切分版本、层号、网格原点和格宽，不能续写旧等分盒归档。
+
+以下为 [双球与双桨组合](RegionAssembly.md) 的 `run.inputs` 增量示例。假设算域足够大，包络面及插值支撑均在静止域的有效流体内。各面可单独启用。固定包络采用 `permeable` 和 `box` 或 `cylinder`，P4 开发版支持静止 `solid`。组合示例描述目标接口。当前 P5 独立采样库仅绑定旋转固壁，使用 `rotor_区域号`，不可与此处的固定盒、静止壁组合。独立调用见 [C6](../Tests/FWH/P5_C6.md)。
 
 ```ini
 surface_sampling.output = results/fwh
@@ -57,7 +59,6 @@ surface_sampling.envelope.type = permeable
 surface_sampling.envelope.shape = box
 surface_sampling.envelope.lower_corner = -6 -4 -4
 surface_sampling.envelope.upper_corner = 6 4 4
-surface_sampling.envelope.spacing = 0.125
 
 surface_sampling.sphere_a.type = solid
 surface_sampling.sphere_a.body = ball_a
@@ -69,7 +70,7 @@ surface_sampling.rear_blades.type = solid
 surface_sampling.rear_blades.body = prop_rear
 ```
 
-- **脱体可穿透面**是流体中的虚拟积分面，首版采用固定闭合盒。各边等分数取边长除以目标间距后向上取整，六面各小面中心为积分点，权重为实际小面面积。采样面不参与固体建模、网格划分或边界处理。圆柱、球、通用隐函数及跨层 WLS-8 另行评估。以后可增加独立闭合三角面，由前处理写入包，仍与 IBM 几何分开。
+- **脱体可穿透面**是流体中的虚拟积分面，支持轴对齐闭合盒和轴向圆柱。对齐后重新检查实际质心及完整插值支撑。各面元质心为积分点，权重为实际面元面积。采样面不参与固体建模、网格划分或边界处理。球、通用隐函数及跨层 WLS-8 另行评估。以后可增加独立闭合三角面，由前处理写入包，仍与 IBM 几何分开。
 - **静止和旋转固壁**使用同一个 `solid` 类型。现有 V23 固定单体包没有具名固体，应省略 `body` 并绑定包内唯一固体，无需改包。具名装配必须显式引用一个固体，从 `BodyId → RegionId` 继承 EB2 面片、姿态和运动。两球各自绑定，两桨可异速对转。无需再指定 STL、转向或转速。滑移界面不自动成为声学面。
 - 采样面名与固体名独立且各自唯一。预检列出面名、绑定、点数、面积、采样时刻、各 rank 的点数和预计存储量。若同一固体重复绑定，指出两个面名。未配置采样时原有两份输入文件照常使用。
 
@@ -321,7 +322,7 @@ P2-C 的[独立回放入口](../Postprocess/FWH/replay.py)接受一个 XDMF 路�
 
 同步采样时，若相邻固壁面需要完全相同的支撑块集合，程序在当前帧复用宏观量场，下一帧重新计算。静态重构表的设备缓存由同一进程的所有固壁共享，首次采样时最多取 32 MiB 和可用显存 1/64 的较小值，未缓存的块仍按需上传。归档格式、权重顺序及时间窗不变。`FWH_COST` 报告各进程累计采样、提交、断点和封卷时间的最大值及均值。`FWH_FINISH` 的 `payload_seconds_max` 为更新提交计数前的写入阶段，`write_seconds_max` 已包含部分刷新开销。详见[性能口径](../Tests/FWH/P4_R3.md)。
 
-旧 `P4_ROWS_1` 仍支持独立回放，因缺少点序身份与几何授权，不支持接续或独立修复。旧算例需从头建立新采样历史。纯固定盒的采样签名与断点规则保持不变。
+旧 `P4_ROWS_1` 仍支持独立回放，因缺少点序身份与几何授权，不支持接续或独立修复。旧算例需从头建立新采样历史。自动对齐版本使用新采样签名，旧等分盒归档仅供回放。
 
 ## P5-R1 原隔离候选的计算包和授权（历史兼容）
 

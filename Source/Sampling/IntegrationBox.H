@@ -4,6 +4,10 @@
 #include "SurfaceData.H"
 #include <array>
 #include <climits>
+#include <algorithm>
+#include <limits>
+#include <iomanip>
+#include <sstream>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -12,46 +16,90 @@
 
 namespace lbm3d::surface {
 class IntegrationBox {
-  Point lo, hi, delta;
+  Point lo, hi, origin, dx;
+  std::array<int, 3> first{};
+  int layer;
+
+  double coordinate(int a, int i) const {
+    if (i == 0)
+      return lo[a];
+    if (i == n[a])
+      return hi[a];
+    return origin[a] + (first[a] + i) * dx[a];
+  }
   std::array<int, 3> n;
   std::int64_t total = 0;
 
 public:
   std::string name;
-  IntegrationBox(std::string id, Point lower, Point upper, double spacing)
-      : lo(lower), hi(upper), name(std::move(id)) {
-    if (name.empty() || !std::isfinite(spacing) || spacing <= 0)
-      throw std::invalid_argument(name + " invalid name or spacing");
+  // Each snapped face is a union of whole grid faces.
+  template <class Snap>
+  IntegrationBox(std::string id, Point lower, Point upper, Point grid_origin,
+                 Point cell_size, int level, Snap snap)
+      : lo(lower), hi(upper), origin(grid_origin), dx(cell_size), layer(level),
+        name(std::move(id)) {
+    if (name.empty() || level < 0)
+      throw std::invalid_argument(name + " invalid name or level");
+    Point smallest{}, largest{};
     for (int a = 0; a < 3; ++a) {
-      double length = hi[a] - lo[a], count = std::ceil(length / spacing);
-      if (!(count >= 1 && count <= INT_MAX && std::isfinite(length)))
-        throw std::invalid_argument(name + " invalid extent or panel count");
-      n[a] = static_cast<int>(count);
-      delta[a] = length / n[a];
-      if (lo[a] + 0.5 * delta[a] <= lo[a] || hi[a] - 0.5 * delta[a] >= hi[a])
-        throw std::invalid_argument(name + " unresolved spacing");
+      if (!(lo[a] < hi[a] && dx[a] > 0 && std::isfinite(dx[a])))
+        throw std::invalid_argument(name + " invalid grid or extent");
+      auto index = [&](double x) {
+        double u = (x - origin[a]) / dx[a];
+        if (!(u >= 0 && u < INT_MAX - 1))
+          throw std::invalid_argument(name + " outside grid or index limit");
+        int i = int(std::floor(u));
+        // Preserve half-cell ties under the physical-to-grid conversion.
+        double tol =
+            4 * std::numeric_limits<double>::epsilon() * std::max(1., u);
+        double fraction = u - i;
+        if (std::abs(fraction - .5) <= tol)
+          fraction = .5;
+        return i + int(snap(a, fraction));
+      };
+      first[a] = index(lo[a]);
+      n[a] = index(hi[a]) - first[a];
+      if (n[a] <= 0)
+        throw std::invalid_argument(
+            name + " box collapsed after grid alignment on axis " +
+            std::to_string(a));
+      lo[a] = origin[a] + first[a] * dx[a];
+      hi[a] = origin[a] + (first[a] + n[a]) * dx[a];
+      double low = coordinate(a, 1) - lo[a],
+             high = hi[a] - coordinate(a, n[a] - 1);
+      smallest[a] = std::min(low, high);
+      largest[a] = std::max({dx[a], low, high});
+      if (lo[a] + low * .5 <= lo[a] || hi[a] - high * .5 >= hi[a])
+        throw std::invalid_argument(name + " unresolved cut panel");
     }
     for (int a = 0; a < 3; ++a) {
       int b = (a + 1) % 3, c = (a + 2) % 3;
       auto count = std::int64_t(n[b]) * n[c];
-      double area = delta[b] * delta[c];
+      double area = smallest[b] * smallest[c];
       if (count > (INT_MAX / 32 - total) / 2 ||
-          !(area > 0 && std::isfinite(area)))
+          !(area > 0 && std::isfinite(largest[b] * largest[c])))
         throw std::invalid_argument(name + " invalid area or MPI count limit");
       total += 2 * count;
     }
   }
   QuadSurface Describe() const {
-    return {name,
-            total,
-            nodes(),
-            lo,
-            hi,
-            n,
-            [*this](std::int64_t i) { return node(i); },
-            [*this](std::int64_t i) { return (*this)[i]; }};
+    QuadSurface out{name,
+                    total,
+                    nodes(),
+                    lo,
+                    hi,
+                    n,
+                    [*this](std::int64_t i) { return node(i); },
+                    [*this](std::int64_t i) { return (*this)[i]; }};
+    std::ostringstream key;
+    key << std::setprecision(17) << layer;
+    for (int a = 0; a < 3; ++a)
+      key << " " << origin[a] << " " << dx[a] << " " << first[a];
+    out.region_binding = key.str();
+    return out;
   }
   double extent(int a, bool high) const { return high ? hi[a] : lo[a]; }
+  int level() const { return layer; }
   int divisions(int a) const { return n[a]; }
   std::int64_t size() const { return total; }
   // Number boundary nodes by x slabs. Interior slabs store only the yz rim.
@@ -78,7 +126,7 @@ public:
     Point x{};
     int v[] = {i, j, k};
     for (int a = 0; a < 3; ++a)
-      x[a] = v[a] == n[a] ? hi[a] : lo[a] + v[a] * delta[a];
+      x[a] = coordinate(a, v[a]);
     return x;
   }
   std::int64_t index(int i, int j, int k) const {
@@ -106,16 +154,18 @@ public:
       bool high = k >= count;
       k %= count;
       int i = k / n[c], j = k % n[c];
-      Panel p{row, {}, {}, delta[b] * delta[c], {}};
+      double b0 = coordinate(b, i), c0 = coordinate(c, j);
+      double db = coordinate(b, i + 1) - b0, dc = coordinate(c, j + 1) - c0;
+      Panel p{row, {}, {}, db * dc, {}};
       p.center[a] = high ? hi[a] : lo[a];
       p.normal[a] = high ? 1. : -1.;
-      p.center[b] = lo[b] + (i + .5) * delta[b];
-      p.center[c] = lo[c] + (j + .5) * delta[c];
+      p.center[b] = b0 + .5 * db;
+      p.center[c] = c0 + .5 * dc;
       for (int v = 0; v < 4; ++v) {
         int ib = i + (v == 1 || v == 2), ic = j + (v >= 2);
         Point x = p.center;
-        x[b] = ib == n[b] ? hi[b] : lo[b] + ib * delta[b];
-        x[c] = ic == n[c] ? hi[c] : lo[c] + ic * delta[c];
+        x[b] = coordinate(b, ib);
+        x[c] = coordinate(c, ic);
         int slot = (high == (a != 1)) ? v : (4 - v) % 4;
         p.vertices[slot] = x;
         int node_id[3];

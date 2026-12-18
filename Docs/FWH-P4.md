@@ -31,7 +31,7 @@ python3 -B ../replay.py fwh.xdmf
 - `surface_sampling.output` 必填，写文件前缀，省略扩展名。已有输出受保护。
 - `interval_steps` 和 `start_step` 均在 `surface_sampling.` 下设置，默认均为 1。`end_step` 默认不限，起止均包含在内。按绝对粗步编号的整数倍采样。例如从第 3 步开始每 2 步采一次，首帧是第 4 步。
 - 每面给出 `surface_sampling.<面名>.type`。静止壁面填 `solid`。匿名单体省略 body，具名实体必须以同一前缀设置 body，名称与预处理输入一致，每个实体最多绑定一次。面元由最细层壁面几何自动提供，使用流体侧可见格心重构。若窄缝支撑不足，请核对实体位置和局部网格后重新预处理。
-- 固定可穿透盒填 `permeable`，并设置 shape、lower_corner、upper_corner 和 spacing，详见 Mixed。盒面及完整插值支撑应处于同一层，避开壁面及吸收区。
+- 固定可穿透面填 `permeable`。长方体设置 shape = box、lower_corner 和 upper_corner，详见 Mixed。圆柱设置 shape = cylinder、axis、center、radius 和 length。长方体六面与圆柱两端盖分别对齐到最近网格面。包络及完整插值支撑应处于同一层，避开壁面及吸收区。
 - 密度和惯性系流体速度取自面元质心，压力脉动为密度减 1 后除以 3。静止壁面压力积分忽略黏性牵引。盒面和实壁用于不同积分方案，勿重复叠加。
 
 ## 恢复与迁移

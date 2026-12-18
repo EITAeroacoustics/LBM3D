@@ -211,7 +211,7 @@ D_\omega&amp;=i\omega+\mathbf U\cdot\nabla,\\
 <p>适用于三维自由场、固定观测点、静止介质或均匀亚声速来流。旋转限匀速实壁。建模前先核对<a href="#axis">来流与转轴的夹角及版本限制</a>。忽略黏性牵引和体四极子。未验证变速、遮挡或真实宽带噪声。</p>
 <h3 id="scope">先看手里有什么数据</h3>
 <table><tr><th>手上的资料</th><th>可以做什么</th><th>开始前先确认</th></tr>
-<tr><td>静止物体的流场算例</td><td>在运行输入中定义一个或多个固定盒，也可采完整实壁。<a href="#pre-ball">看小球示例</a></td><td>实壁需要已有面片。固定盒需要完整的流体侧插值支撑。</td></tr>
+<tr><td>静止物体的流场算例</td><td>在运行输入中定义一个或多个固定长方体或圆柱包络，也可采完整实壁。<a href="#pre-ball">看小球示例</a></td><td>实壁需要已有面片。固定盒需要完整的流体侧插值支撑。</td></tr>
 <tr><td>旋转区域和同步瞬时流场</td><td>由具备旋转采样能力的流场程序按区域采集<a href="#pre-prop">单桨</a>或<a href="#pre-pair">双桨</a>。</td><td>每副桨必须对应自己的运动、几何和流场。普通固定算例没有这项运动信息。</td></tr>
 <tr><td>已完成的声源文件对</td><td>直接<a href="#jobs">准备声学作业</a>，可更换测点、组合或分析频点。</td><td>原始文件须成对保留，选面后检查共同接收窗。旋转实壁按时域处理。</td></tr></table>
 <aside class="warn"><strong>先核对旋转数据的来源。</strong>旋转采样要求各区域在同一时刻提供完整流场。真实桨叶受力、区域间通量交换和采样同时运行的完整工况仍待联合验证。只有静止网格、平均载荷或桨叶外形时，无法据此预测双桨干涉噪声。</aside>
@@ -230,18 +230,31 @@ surface_sampling.interval_steps = 4
 surface_sampling.envelope.type = permeable
 surface_sampling.envelope.shape = box
 surface_sampling.envelope.lower_corner = 2 2 2
-surface_sampling.envelope.upper_corner = 30 30 30
-surface_sampling.envelope.spacing = 1.2</pre>
+surface_sampling.envelope.upper_corner = 30 30 30</pre>
 <table><tr><th>采样设置</th><th>是否必填</th><th>选取依据</th></tr>
 <tr><td>output</td><td>普通算例启用时必填</td><td>使用新文件前缀，不带 .h5 或 .xdmf。未声明采样时不产生面时序。</td></tr>
 <tr><td>start_step、end_step</td><td>起点默认 1，终点默认随运行结束</td><td>区间含两端。先排除启动过渡，留足传播时差和完整周期。续算保留绝对步号。</td></tr>
 <tr><td>interval_steps</td><td>默认 1</td><td>以同步全局步为单位，采集步号须为它的正整数倍。例中为 104、108、…、500，共 100 帧。全部面共用这个时钟。</td></tr>
 <tr><td>面名.type</td><td>每个固定面必填</td><td>permeable 表示固定可渗透面。solid 表示实壁。每个积分面名须唯一，可用字母、数字和下划线。</td></tr>
-<tr><td>shape、lower_corner、upper_corner、spacing</td><td>固定包络必填</td><td>固定包络使用轴对齐 box。三个方向上界均大于下界。spacing 为目标最大边长，建议从当地流场格宽量级起步。</td></tr>
+<tr><td>shape</td><td>固定包络必填</td><td>长方体用 box，圆柱用 cylinder。面元尺寸随当地流场网格自动确定。</td></tr>
+<tr><td>lower_corner、upper_corner</td><td>长方体必填</td><td>按 x、y、z 顺序填写两个对角点。三个方向的上界均须大于下界。</td></tr>
+<tr><td>axis、center、radius、length</td><td>圆柱必填</td><td>轴向填 x、y 或 z。center 为两端盖圆心的中点，填写三个坐标。radius 是半径，length 是轴向全长，两者均须为正。长度单位与流场算例一致。</td></tr>
 <tr><td>面名.body</td><td>具名实壁必填</td><td>填已有实体名，每个实体只能绑定一次。匿名单体省略。旋转面由支持旋转采样的上游归档提供。</td></tr></table>
-<p>盒面保留请求的角点，沿各边向上取整后等分。例如长 28、目标间距 1.2 时分 24 段，实际间距约 1.167。当前版本不自动把六面移动到网格面，也不接受圆柱、球体或自定义包络。每个闭合盒的全部采样点及其完整流场支撑必须落在同一有效网格层内，并避开固体和切割格。若预检失败，按报出的层与位置移动包络或调整加密区。</p>
+<aside class="warn"><b>端面会自动对齐到附近网格面。</b>长方体的六个面、圆柱的两个端盖分别移至所在层最近的网格面。两侧等距时取坐标较大的一侧。每个面最多移动半个格宽，实际包络可能缩短、变长或平移。圆柱轴线和半径保持不变。对齐后若两端重合，预检会拒绝该设置。</aside>
+<p><b>长方体如何切分？</b>沿网格线切分六面，每个面元对应一个当地格面。在上例中，若网格原点为零、格宽为 1，每面有 28 × 28 个面元，六面共 4,704 个采样点。</p>
+<h4>改用轴向圆柱包络</h4>
+<p>保留上例的输出和时间设置，用下面几行替换整个 <code>envelope</code> 定义。若网格原点为零、格宽为 1，两个端盖请求位置为 x = 5.3 和 26.9，实际位置为 x = 5 和 27。实际全长为 22，半径仍为 8。</p>
+<pre>surface_sampling.envelope.type = permeable
+surface_sampling.envelope.shape = cylinder
+surface_sampling.envelope.axis = x
+surface_sampling.envelope.center = 16.1 16 16
+surface_sampling.envelope.radius = 8
+surface_sampling.envelope.length = 21.6</pre>
+<p>圆柱侧面沿轴向逐格切分，圆周按当地格宽确定分段数。端盖用四边形铺满，与侧面共用边界顶点。曲面由平面面元近似，面元边长随位置变化。两类包络均在面元质心采样，积分使用实际面元面积。</p>
+<p><b>如何提高空间分辨率？</b>加密包络所在的流场网格。格宽减半时，同一包络的采样点数和每帧场数据量约增至四倍。缩短采样间隔只会提高时间分辨率。每个闭合包络的全部采样点及其完整流场支撑必须落在同一有效网格层内，并避开固体和切割格。若预检失败，按报出的层与位置移动包络或调整加密区。</p>
+<p><strong>旧算例迁移。</strong>请删除每个包络的 <code>surface_sampling.&lt;面名&gt;.spacing</code>，保留该项会导致预检失败。旧包络归档仍可用于后处理。含旧包络的断点不能用于新切分方式。请从初始算例启动，使用新的输出前缀，保留旧归档。</p>
 <p>实壁直接取已有实体的面片，固定实壁要求最细层具备相应几何。每个材料面元的顶点与连接关系只保存一次，各时刻保存面元质心处的物理量。</p>
-<p><b>固定实壁的准备。</b>先检查计算包是否包含最细层上的完整壁面几何。具名多体逐一核对实体名，匿名单体省略 <code>body</code>。壁面采样位置由面片决定，不填写 <code>spacing</code>。若薄壁、窄缝处找不到足够的同侧流体支撑，应检查几何和局部网格，避免用邻近实体另一侧的流场代替。</p>
+<p><b>固定实壁的准备。</b>先检查计算包是否包含最细层上的完整壁面几何。具名多体逐一核对实体名，匿名单体省略 <code>body</code>。壁面采样位置由实体表面面元的质心决定。若薄壁、窄缝处找不到足够的同侧流体支撑，应检查几何和局部网格，避免用邻近实体另一侧的流场代替。</p>
 <p><b>采样时钟。</b>起步、终步和间隔均用正整数。第一个采样步是大于等于起步、且能被间隔整除的最小步号。区间内至少要有一个采样步。声学计算还需要更多连续帧，不能凭采样窗口通过就判断记录足够长。</p>
 <a class="back" href="#start">返回算例索引 ↑</a>
 <h3 id="fixed-run">普通固定算例怎样运行</h3>
@@ -250,7 +263,7 @@ surface_sampling.envelope.spacing = 1.2</pre>
 <pre>exaflow_preprocess --config preprocess.inputs
 exaflow --check-config run.inputs
 exaflow --config run.inputs</pre>
-<p>预检核对实体归属、几何和插值支撑。它不会判断采样频率是否足够，也不会替你移动盒面。试算后核对首末采样步、帧数和每个面的面元数，再开始长时间记录。若无需采样，移除整组 <code>surface_sampling.</code> 设置。</p>
+<p>预检核对实体归属、几何和插值支撑。先核对预检输出中对齐后的下界和上界。对圆柱，读取轴向分量即可得到实际端盖位置。调整网格后应重新核对包络与固壁、尾迹及网格层边界之间的距离。预检不会判断采样频率是否足够。试算后核对首末采样步、帧数和每个面的面元数，再开始长时间记录。若无需采样，移除整组 <code>surface_sampling.</code> 设置。</p>
 <h3 id="cases">三个算例如何设置采样面</h3>
 <p>以下示例采用风洞固定坐标、沿 +x 的均匀来流和统一的算例单位。小球示例给出普通流场运行输入。单桨和双桨示例列出采集前应核对的物理量，以及封卷后应看到的面名。三个算例的声学作业均可在<a href="#jobs">后处理篇</a>找到。</p>
 <h4 id="pre-ball">甲　小球绕流 · 静止实体</h4>
@@ -263,9 +276,8 @@ surface_sampling.ball.body = sphere_body
 surface_sampling.box.type = permeable
 surface_sampling.box.shape = box
 surface_sampling.box.lower_corner = -2 -2 -2
-surface_sampling.box.upper_corner = 4 2 2
-surface_sampling.box.spacing = 0.05</pre>
-<p>假设球心在原点，直径 D = 1，当地格宽为 0.05。盒向上游延伸 2D，向下游延伸 4D，为近尾迹多留空间。间距取一个格宽作为试算起点。<strong>这些尺寸没有通用默认值。</strong>若只采包络，删除两行 <code>surface_sampling.ball.</code> 设置。若只采球壁，删除全部 <code>surface_sampling.box.</code> 行。匿名单球还应省略 <code>body</code> 行。</p>
+surface_sampling.box.upper_corner = 4 2 2</pre>
+<p>假设球心在原点，直径 D = 1，当地格宽为 0.05。盒向上游延伸 2D，向下游延伸 4D，为近尾迹多留空间。若网格原点为零，六面均已对齐，面元边长为 0.05。<strong>这些尺寸没有通用默认值。</strong>若只采包络，删除两行 <code>surface_sampling.ball.</code> 设置。若只采球壁，删除全部 <code>surface_sampling.box.</code> 行。匿名单球还应省略 <code>body</code> 行。</p>
 <aside class="warn"><b>注意尾迹穿面。</b>先确认盒子与完整采样支撑均位于同一有效层。再单独将下游端面从 4D 移到 5D 复算。若主要谱峰随端面明显变化，检查尾迹、网格和边界影响。球壁与盒面所含声源可能不同，二者之差不能直接解释为尾迹噪声。</aside>
 <h4 id="pre-prop">乙　单独螺旋桨 · 一副桨一个实壁面</h4>
 <div class="jump"><a href="#sampling">选择间隔与时长</a><a href="#post-prop">转到本例后处理 →</a></div>
@@ -327,7 +339,7 @@ surface_sampling.box.spacing = 0.05</pre>
 <p>先把转频、叶片数和关注的谐波列成清单，再用下列关系估算需要的空间和时间分辨率。频率、声速和长度必须在同一单位体系下。<strong>以下是建模建议，程序不作目标频带分辨率判定。</strong></p>
 <ol>
 <li><b>频带。</b>每转一周时间为 T<sub>r</sub>，叶片数为 B，叶片通过频率 f<sub>b</sub> = B/T<sub>r</sub>。有量纲转速 n 用转/分表示时为 Bn/60 Hz。若关注第 h 阶叶频，至少覆盖 h f<sub>b</sub>。非定常载荷还要考虑边带，双桨应分别列出两组阶次。</li>
-<li><b>最短波长。</b>均匀介质中，按最不利的逆流传播方向估算 λ<sub>min</sub> = (c₀ − |U|)/f<sub>max</sub>。当地格宽 Δx 对应每波长 λ<sub>min</sub>/Δx 个格。包络面上的实际间距也要分别核算。若主要载荷变化尺度更小，还需解析叶尖、前缘和尾迹等局部结构。</li>
+<li><b>最短波长。</b>均匀介质中，按最不利的逆流传播方向估算 λ<sub>min</sub> = (c₀ − |U|)/f<sub>max</sub>。当地格宽 Δx 对应每波长 λ<sub>min</sub>/Δx 个格。圆柱还应核对圆周分段是否足以描述表面变化。若主要载荷变化尺度更小，还需解析叶尖、前缘和尾迹等局部结构。</li>
 <li><b>采样。</b>间隔 Δt = 全局同步步长 × interval_steps。最高频每周期点数为 1/(f<sub>max</sub>Δt)。初步方案可先考察每波长 16～24 格、每周期 24～32 点，再分别加密网格和减半采样间隔。此范围是试算起点，不保证特定误差。若间隔已为 1，只能从上游提高时间分辨率。</li>
 <li><b>记录长度。</b>直接频谱间隔 Δf = 1/(NΔt)。要分辨相邻音调，先让 Δf 小于两音间距，再延长记录确认峰值稳定。周期工况宜选整数周期。N 帧中首末时间相差 (N−1)Δt，选频点时使用 NΔt。</li>
 </ol>
@@ -518,7 +530,7 @@ side,0,100,0</pre>
 <tr><td>流场准备</td><td><a href="#scope">实体、几何与运动</a></td><td>固定实壁需完整面片。旋转还需区域运动和同步场，声学作业不补填运动。</td></tr>
 <tr><td>运行</td><td><a href="#sampling-options">surface_sampling.output</a></td><td>采样时指定新前缀</td></tr>
 <tr><td>运行</td><td><a href="#sampling-options">start_step / end_step / interval_steps</a></td><td>1 / 随运行结束 / 1</td></tr>
-<tr><td>运行</td><td><a href="#cases">type / body / shape</a></td><td>按面指定实体或盒几何</td></tr>
+<tr><td>运行</td><td><a href="#cases">type / body / shape</a></td><td>按面指定实体或包络几何</td></tr>
 <tr><td>声学作业</td><td><a href="#mics">input.file / observer.file</a></td><td>均必填</td></tr>
 <tr><td>声学作业</td><td><a href="#axis">flow.velocity</a></td><td>默认 0 0 0</td></tr>
 <tr><td>声学作业</td><td><a href="#jobs">estimate.名称.surfaces</a></td><td>按估计列出归档面名</td></tr>

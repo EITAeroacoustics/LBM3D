@@ -24,7 +24,7 @@ from replay import read_frames, summarize, INTEGRITY  # noqa: E402
 def check(args, root):
     run(args.preprocess, root, CORE["TGV"])
     control = CORE["BASE"].format(stop=16) + CORE["SAVE"].format(checkpoint=8)
-    control += options(SPEC) + options("4 4 4 12 12 12 2 1", "outer", "")
+    control += options(SPEC) + options("4 4 4 12 12 12 1", "outer", "")
 
     def produce(name, ranks, extra=""):
         work = root / name

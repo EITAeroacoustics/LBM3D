@@ -109,6 +109,9 @@ void ReadSurfaces(input::OptionReader& options) {
     output.Fail("declare at least one named sampling surface");
   for (auto const& id : names) {
     auto k = prefix + id + ".";
+    if (options.Has(k + "spacing"))
+      options.Read(k + "spacing")
+          .Fail("remove spacing; permeable panels follow the local flow grid");
     auto const& type = options.Read(k + "type");
     if (type.words.front() == "solid") {
       options.Set(k + "type", {"solid"});
@@ -118,15 +121,27 @@ void ReadSurfaces(input::OptionReader& options) {
     }
     if (type.words.front() != "permeable")
       type.Fail("expected permeable or solid");
-    auto const& shape = options.Read(k + "shape");
+    auto const& shape = options.Read(k + "shape", k + "shape");
+    if (shape.words.front() == "cylinder") {
+      auto const& axis = options.Read(k + "axis");
+      auto direction = std::string("xyz").find(axis.words.front());
+      if (axis.words.front().size() != 1 || direction == std::string::npos)
+        axis.Fail("expected x, y or z");
+      options.Set(k + "axis", {std::to_string(direction)});
+      auto const& center = options.Read(k + "center", k + "center", 3);
+      for (int a = 0; a < 3; ++a)
+        center.NumberAt<double>(a);
+      options.Read(k + "length", k + "length").Positive();
+      options.Read(k + "radius", k + "radius").Positive();
+      continue;
+    }
     if (shape.words.front() != "box")
-      shape.Fail("expected box");
+      shape.Fail("expected box or cylinder");
     auto const& lo = options.Read(k + "lower_corner", k + "lower_corner", 3);
     auto const& hi = options.Read(k + "upper_corner", k + "upper_corner", 3);
     for (int a = 0; a < 3; ++a)
       if (hi.NumberAt<double>(a) <= lo.NumberAt<double>(a))
         hi.Fail("upper corner must exceed lower corner");
-    options.Read(k + "spacing", k + "spacing").Positive();
   }
   options.Set(prefix + "names", input::Values(names.begin(), names.end()));
 }

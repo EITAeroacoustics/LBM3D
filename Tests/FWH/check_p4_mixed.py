@@ -21,7 +21,7 @@ def main(preprocess, solver):
         run(
             solver,
             w,
-            data + options("2 2 2 30 30 30 4 1") + CORE["SAVE"].format(checkpoint=1),
+            data + options("2 2 2 30 30 30 1") + CORE["SAVE"].format(checkpoint=1),
             2,
         )
         subprocess.run(
@@ -36,6 +36,8 @@ def main(preprocess, solver):
         )
         a, b = read_frames(w / "fwh.xdmf")
         [first] = read_frames(w / "prefix.xdmf")
+        area = a.surfaces["envelope"]["geometry"]["area"]
+        np.testing.assert_array_equal(area, np.ones(6 * 28**2))
         assert (
             set(a.fields) == {"wall", "envelope"}
             and b.step == 2

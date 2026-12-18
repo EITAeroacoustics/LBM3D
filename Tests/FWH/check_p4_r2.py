@@ -86,7 +86,7 @@ surface_sampling.wall.type = solid
 surface_sampling.wall.body = lower
 surface_sampling.top.type = solid
 surface_sampling.top.body = upper
-""" + options("2 2 2 30 30 30 4 2")
+""" + options("2 2 2 30 30 30 2")
 
     def job(name, ranks, extra="", reject=None):
         folder = root / name

@@ -72,7 +72,7 @@ def check(args, root):
     base = CORE["BASE"].format(stop=8)
     save = CORE["SAVE"].format(checkpoint=3)
     inner = options(SPEC[:-1] + "2")
-    outer = options("4 4 4 12 12 12 2 2", "outer", "")
+    outer = options("4 4 4 12 12 12 2", "outer", "")
     sample = inner + outer
 
     def job(name, extra="", ranks=1, control=sample, check=False, reason=None):
@@ -140,15 +140,93 @@ def check(args, root):
     )
     for name, control in (
         ("interval", sample.replace("steps = 2", "steps = 1")),
-        ("moved", sample.replace("6.25", "6.26")),
+        ("moved", sample.replace("6.25", "6.75")),
         ("missing", ""),
     ):
         job(name, restart, control=control, check=True, reason="surface_sampling")
     job(
         "bad",
-        control=sample.replace("spacing = 2", "spacing = 0"),
+        control=sample + "surface_sampling.outer.spacing = 2\n",
         check=True,
         reason="spacing",
+    )
+    job(
+        "collapsed",
+        control=sample.replace("9.75", "6.4"),
+        check=True,
+        reason="collapsed",
+    )
+    cylinders = "surface_sampling.output = fwh\n"
+    for axis in "xyz":
+        key = f"surface_sampling.pipe_{axis}."
+        cylinders += f"""{key}type = permeable
+{key}shape = cylinder
+{key}axis = {axis}
+{key}center = 8.125 8.125 8.125
+{key}length = 5.5
+{key}radius = 2.3
+"""
+    job(
+        "short",
+        control=cylinders.replace("length = 5.5", "length = 0.1"),
+        check=True,
+        reason="collapsed",
+    )
+    job(
+        "bad_axis",
+        control=cylinders.replace("axis = z", "axis = w"),
+        check=True,
+        reason="expected x",
+    )
+    job("pipes", save, 2, cylinders)
+    pipes = list(read_frames(root / "pipes/fwh.xdmf"))
+    assert len(pipes) == 8
+    for a, axis in enumerate("xyz"):
+        geo = pipes[0].surfaces[f"pipe_{axis}"]["geometry"]
+        pts = geo["coordinates"]
+        links = geo["connectivity"].reshape(-1, 6)[:, 2:]
+        edges = [
+            (int(i), int(j)) for row in links for i, j in zip(row, np.roll(row, -1))
+        ]
+        assert len(set(edges)) == len(edges) and set(edges) == {
+            (j, i) for i, j in edges
+        }
+        assert pts[:, a].min() == 5 and pts[:, a].max() == 11
+        x = pts[links]
+        u = np.cross(x[:, 1] - x[:, 0], x[:, 2] - x[:, 0])
+        v = np.cross(x[:, 2] - x[:, 0], x[:, 3] - x[:, 0])
+        np.testing.assert_allclose(
+            (u + v) * 0.5, geo["normal"] * geo["area"][:, None], atol=1e-13
+        )
+        w = np.linalg.norm(u, axis=1)[:, None]
+        z = np.linalg.norm(v, axis=1)[:, None]
+        centroid = (
+            w * x[:, [0, 1, 2]].mean(axis=1) + z * x[:, [0, 2, 3]].mean(axis=1)
+        ) / (w + z)
+        np.testing.assert_allclose(centroid, geo["centroid"], rtol=0, atol=1e-13)
+        assert np.all(((centroid - 8.125) * geo["normal"]).sum(axis=1) > 0)
+        side = abs(geo["normal"][:, a]) < 0.5
+        radial = np.delete(x[side] - 8.125, a, axis=2)
+        np.testing.assert_allclose(np.linalg.norm(radial, axis=2), 2.3)
+    resume = f"restart.path = {root}/pipes/state_3\n"
+    job(
+        "pipe_changed",
+        resume,
+        1,
+        cylinders.replace("radius = 2.3", "radius = 2.4"),
+        check=True,
+        reason="authorization",
+    )
+    job("pipe_resume", resume, 1, cylinders)
+    continued = list(read_frames(root / "pipe_resume/fwh.xdmf"))
+    assert len(continued) == len(pipes)
+    for original, restored in zip(pipes, continued):
+        for name, fields in original.fields.items():
+            for key, array in fields.items():
+                np.testing.assert_array_equal(restored.fields[name][key], array)
+    print(
+        "PASS xyz cylinder alignment, closure, panel geometry and 2->1 restart",
+        flush=True,
     )
     job("overlap", "volume.output = fwh\n", check=True, reason="fwh")
     job("duplicate", control=sample + sample, check=True, reason="surface_sampling")
@@ -157,12 +235,12 @@ def check(args, root):
     job("damaged", restart, 2, check=True, reason="checksum mismatch")
     parent.unlink()
     # Reject bad support on the second surface before scanning a missing parent.
-    invalid = inner + options("0.1 6 6 5 8 8 1 2", "outer", "")
+    invalid = inner + options("0.1 6 6 5 8 8 2", "outer", "")
     job("support_first", restart, 2, invalid, check=True, reason="invalid L0 support")
     print("PASS reversed surface declarations and support before history", flush=True)
     job("lost", restart, check=True, reason="fwh.h5")
     print(
-        "PASS rejected changed cadence, geometry, disabled, bad spacing, collision, duplicate, damage, missing parent",
+        "PASS rejected changed cadence, geometry, disabled, obsolete spacing, collision, duplicate, damage, missing parent",
         flush=True,
     )
 

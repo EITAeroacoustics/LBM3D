@@ -64,6 +64,8 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 
 [架构职责与命名](Source/CoreExtensions.md#架构职责与命名)说明从用户配置到计算和输出的调用关系。外部 C++ 调用方见[单层推进接口](Source/CoreExtensions.md#单层推进接口)。
 
+CUDA 版 AMReX 未启用 EB 时，配置求解器前请设置 `AMREX_EB2_INCLUDE_DIR` 指向同版本 CPU 安装的 `include` 或源码的 `Src/EB` 目录，也可在 CMake 配置时指定 `-DLBM_EB2_INCLUDE_DIR=路径`。固定包络切分只使用几何模板头文件，无需链接 CPU 库。
+
 从 [GitHub 仓库](https://github.com/EITAeroacoustics/LBM3D) 获取源码。前处理需要三维 MPI/OpenMP/双精度 AMReX；求解器需要独立的三维 CUDA/MPI/双精度 AMReX。前处理的职责、构建和案例包生成见[前处理说明](Source/Preprocess/README.md)，求解器模块与运行接口见[求解器说明](Source/README.md)。TGV 的输入和测试见[TGV 案例](Benchmarks/TGV3D/README.md)与[测试说明](Benchmarks/TGV3D/TESTS.md)；方管的解析对照和并行扩展分别见[方管案例](Benchmarks/SquareDuct/README.md)与[扩展测试](Benchmarks/SquareDuctScaling/README.md)。冻结的 P1 FP64 对照保存在 [reference_p1_fp64.json](Benchmarks/TGV3D/reference_p1_fp64.json)。
 
 开发者首次启用提交前风格检查时运行 `python3 -m pip install pre-commit==4.3.0` 和 `python3 -m pre_commit install`。PR 自动检查改动代码风格及 CPU 单元测试；命名和提交前审查规则见 [AGENTS.md](AGENTS.md)。CUDA/MPI 数值门槛在 GPU 工作站执行。
