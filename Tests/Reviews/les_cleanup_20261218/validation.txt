@@ -1,0 +1,69 @@
+W2.2 C reference digests. Cross-restart peer = exaflow-les-baseline-20261218.
+h48/spalding a6f1700f5f39f3fabba6b4b9034cb4e72d6186fbb9c89532806e787816a2a074
+h35/spalding 6b83eab71945fe818c9be4e436312e44042ad46cab6ced8e6aea7651bd4f7d77
+C/1 -> LES/2 -> C/1 OK
+Excluded wall inputs rejected
+reverse/spalding 4e50e8c89dc0a576c5eeb43fcb81059e0c399383ae85dfb9dd06ecafa0b68304
+192/laminar bc7f9804f4931b64eedad056369012e495bd018ae4df5909d7eb5b164932040b
+192/smagorinsky e9902a19edf4f833f1ccca81c34e7f85bdcae59b0a7bea1238be0654115f2da1
+256/laminar 468fd4ddb4689c1b6c0c97a23484b2032b276ecbabc9d9995b421e25df6ba1e9
+256/smagorinsky c4964db9e5a9a067c10510e0d2bdbdefb1abfa9f55a89577ff30f204b4b7f39a
+All eight AA digests match W2.2 C
+
+runtime 2->1 ranks: 4 AA levels, metrics, mass and loads identical
+final 1->2 ranks: 4 AA levels, metrics, mass and loads identical
+rejected retired EB block marker 2
+rejected retired EB block marker 5
+population_gpu:1 passed
+population_gather:2 passed
+target_routes:1 passed
+target_routes:2 passed
+
+samples.log:SMAGORINSKY samples=14 passed
+spalding.log:SPALDING samples=2490 max_relative_error=4.894973316e-13
+AA_DOUBLE_BUFFER step=0 mismatches=0
+AA_DOUBLE_BUFFER step=1 mismatches=0
+AA_DOUBLE_BUFFER step=2 mismatches=0
+AA_DOUBLE_BUFFER step=10 mismatches=0
+AA_DOUBLE_BUFFER step=100 mismatches=0
+AA_DOUBLE_BUFFER step=1000 mismatches=0
+AA_MOMENTUM shear_amplitude=0 cs=0.1 steps=32 passed
+AA_MOMENTUM shear_amplitude=0.01 cs=0.1 steps=32 passed
+AA_SAMPLING forced=0 cs=0 steps=1,2 mismatches=0
+AA_SAMPLING forced=1 cs=0 steps=1,2 mismatches=0
+AA_SAMPLING forced=0 cs=0.1 steps=1,2 mismatches=0
+AA_SAMPLING forced=1 cs=0.1 steps=1,2 mismatches=0
+A5 model input checks passed
+valid: passed
+valid_composite_r2: passed
+invalid_composite_r2: passed
+partial_metrics: passed
+partial_metrics_r2: passed
+nonfinite: passed
+negative: passed
+negative_with_metrics: passed
+nonfinite_with_summary: passed
+nonfinite_r2: passed
+
+Source/LBM3D/Smagorinsky.H: 成功
+Source/LBM3D/RelaxationPolicy.H: 成功
+Source/LBM3D/PhysicsParameters.H: 成功
+Source/LBM3D/Collision.H: 成功
+Source/LBM3D/Moments.H: 成功
+C archive verified, 45838 time steps, 24 spectra
+W2.2 profile and margin replay passed
+V23 empty owners passed
+V23 rejection checks passed
+Corner relative repeated-reflection volume errors [0.28852984981818175, 0.02130113454545457, 0.01009072763636365]
+
+cpu-sdk.log:100% tests passed, 0 tests failed out of 2
+ctgpu.log:100% tests passed, 0 tests failed out of 13
+style passed: 56 C++ and 10 Python files
+Source ownership, imports, production links and installed header closure: passed
+Ran 152 tests in 33.866s
+
+OK
+
+Temporary installed binaries (SM70, local build)
+ba7f5156d8ca36a281c96ba744b36b93653c76cb8bb5550b96a3a079dffc2725  bin/exaflow
+870a2184cf24aece5a13df1f89f22e565bf05966fbb8a96985bc6447021f94b6  bin/exaflow_preprocess

@@ -16,7 +16,7 @@ class SelectionTest(unittest.TestCase):
     def test_kernel_policy_headers(self):
         for name, jobs in (
             ("RelaxationPolicy", {"consumer", "aa", "08", "61-sparse-sponge"}),
-            ("WallLaw", {"13", "14", "spalding", "wall71"}),
+            ("WallLaw", {"13", "14", "spalding", "channel"}),
         ):
             with self.subTest(name=name):
                 plan = regression.plan([f"Source/LBM3D/{name}.H"])
@@ -87,7 +87,7 @@ class SelectionTest(unittest.TestCase):
         self.assertFalse(core["unmapped"])
         self.assertIn("wmles", core["excluded"])
         self.assertNotIn("wmles", core["additional"])
-        self.assertTrue({"69", "70", "71", "34", "75"} <= core["jobs"].keys())
+        self.assertTrue({"13", "14", "34", "75"} <= core["jobs"].keys())
         selected = regression.plan(paths)
         self.assertEqual(set(selected["local_only"]), rules.REPORTS)
         self.assertEqual(
@@ -97,7 +97,7 @@ class SelectionTest(unittest.TestCase):
         expanded = rules.supplement(paths, selected)
         self.assertNotIn("wmles", expanded["additional"])
         self.assertTrue(
-            {"69", "wall-energy", "wall-receiver"} <= expanded["jobs"].keys()
+            {"channel", "window-unit", "flat-replay", "a5-decay"} <= expanded["jobs"].keys()
         )
         unknown = "Benchmarks/ChannelWMLES/receiver_20261215/new.csv"
         self.assertEqual(regression.plan([unknown])["unmapped"], [unknown])
@@ -141,7 +141,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_inventory_and_rules(self):
         full = regression.plan([], full=True)
-        self.assertEqual(len(regression.JOBS), 88)
+        self.assertEqual(len(regression.JOBS), 79)
         self.assertEqual(full["covered"], {"structure": "28"})
         self.assertEqual(set(full["jobs"]) | set(full["covered"]), set(regression.JOBS))
         self.assertEqual(full["arguments"], {"24": ["--release"]})
@@ -249,7 +249,7 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual(core["arguments"]["75"], ["--core-only"])
             self.assertEqual(core["arguments"]["17"], ["--only", "state"])
             self.assertEqual(core["arguments"]["user"], ["--only", "input"])
-            for job in ("smaginput", "channel", "wallrestart"):
+            for job in ("smaginput", "channel"):
                 self.assertIn(job, core["excluded"])
                 self.assertIn(job, regression.plan([path])["jobs"])
 
@@ -280,8 +280,6 @@ class SelectionTest(unittest.TestCase):
 
     def test_core_excludes_model_jobs_and_filters_mixed_runners(self):
         core = regression.plan([], full=True, core_only=True)
-        self.assertNotIn("70guard", core["jobs"])
-        self.assertFalse(set(regression.WALL.split()) & core["jobs"].keys())
         self.assertFalse({"channel", "smaginput", "spalding"} & core["jobs"].keys())
         self.assertEqual(core["arguments"]["75"], ["--core-only"])
         self.assertEqual(core["arguments"]["install"], ["--core-only"])
@@ -367,8 +365,8 @@ class SelectionTest(unittest.TestCase):
             "RefinedTGV/preprocess.inputs": {"regions", "81"},
             "ChannelWMLES/run.inputs": {"channel"},
             "SquareDuctScaling/preprocess.inputs": {"74write", "74run", "74"},
-            "FixedSTL/layout.txt": {"82", "wallgroup", "wallguard-package"},
-            "NonconvexSTL/body.stl": {"regions", "walluniform", "wallrestart"},
+            "FixedSTL/layout.txt": {"82", "70", "71", "73"},
+            "NonconvexSTL/body.stl": {"regions", "70", "71", "73"},
             "RefinedSphere3D/body.stl": {"78write", "78", "80", "81", "83", "fault"},
         }.items():
             with self.subTest(path=path):

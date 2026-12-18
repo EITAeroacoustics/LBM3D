@@ -117,7 +117,7 @@ void CheckUniformSpongeMoments(TestMesh const& mesh,
   }
   amrex::Geometry const periodic_geometry(domain, amrex::RealBox(lo, hi), 0,
                                           amrex::Array<int, 3>{1, 1, 1});
-  lbm3d::LBM3D solver(0.02, std::move(definition), periodic_geometry,
+  lbm3d::LBM3D solver(0.02, {}, std::move(definition), periodic_geometry,
                       mesh.layout);
   solver.InitData();
   // Guo forcing is excluded from every positive-strength cell.
@@ -358,14 +358,14 @@ int main(int argc, char* argv[]) {
         "cell sponge, positive pulse width and |background_ux|<=0.05.");
     CheckUniformSpongeMoments(mesh, {});
     CheckUniformSpongeMoments(mesh, {2.e-4, -1.e-4, 5.e-5});
-    lbm3d::LBM3D reference(0.02, PulseCase(background_ux), mesh.geometry,
+    lbm3d::LBM3D reference(0.02, {}, PulseCase(background_ux), mesh.geometry,
                            mesh.layout);
     auto damped_case = PulseCase(background_ux);
     damped_case.sponge_strength =
         PrecomputedWaveSponge(mesh, sponge_width_cells, 0.3);
     damped_case.sponge_reference =
         lbm3d::SpongeReferenceState{1.0, {background_ux, 0.0, 0.0}};
-    lbm3d::LBM3D damped(0.02, std::move(damped_case), mesh.geometry,
+    lbm3d::LBM3D damped(0.02, {}, std::move(damped_case), mesh.geometry,
                         mesh.layout);
     reference.InitData();
     damped.InitData();
@@ -390,8 +390,9 @@ int main(int argc, char* argv[]) {
         wave_case.sponge_reference =
             lbm3d::SpongeReferenceState{1.0, {background_ux, 0.0, 0.0}};
       }
-      waves[index] = std::make_unique<lbm3d::LBM3D>(0.02, std::move(wave_case),
-                                                    mesh.geometry, mesh.layout);
+      waves[index] = std::make_unique<lbm3d::LBM3D>(
+          0.02, lbm3d::PhysicsParameters{}, std::move(wave_case), mesh.geometry,
+          mesh.layout);
     }
     for (auto& wave : waves) {
       wave->InitData();
@@ -402,7 +403,8 @@ int main(int argc, char* argv[]) {
     dense_case.sponge_reference =
         lbm3d::SpongeReferenceState{dense_case.boundary.reference_density,
                                     dense_case.boundary.reference_velocity};
-    lbm3d::LBM3D dense(0.02, std::move(dense_case), mesh.geometry, mesh.layout);
+    lbm3d::LBM3D dense(0.02, {}, std::move(dense_case), mesh.geometry,
+                       mesh.layout);
     dense.InitData();
     std::array<amrex::Real, 3> incident_max{};
     std::array<amrex::Real, 3> reflected_max{};

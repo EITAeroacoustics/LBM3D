@@ -1,5 +1,7 @@
 # ExaFlow LES 独立冻结基线
 
+> 当前工作树为维护版 `exaflow-les-maintenance-20261218`，见[清理记录](../../Tests/Reviews/les_cleanup_20261218/README.md)。下文的冻结清单和二进制摘要仅适用于原标签。重现原发行包时请先检出原标签。
+
 **版本 `exaflow-les-baseline-20261218`** · 分支 `codex/exaflow-les-baseline` · 核心父版本 `exaflow-core-baseline-20261215`（`7805de27`）
 
 [冻结核验](REVIEW.md) · [部署与回退](RUNTIME.md)

@@ -32,8 +32,8 @@ int main(int argc, char* argv[]) {
     amrex::Vector<std::string> names;
     amrex::ParmParse().getarr("regions", names);
     for (auto const& name : names) {
-      levels.push_back(
-          std::make_unique<LBM3D>(0.06, case_definition, geometry, layout));
+      levels.push_back(std::make_unique<LBM3D>(
+          0.06, lbm3d::PhysicsParameters{}, case_definition, geometry, layout));
       levels.back()->InitData();
       RigidRotation motion;
       if (name != "stationary") {

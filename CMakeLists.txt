@@ -82,7 +82,6 @@ set(lbm3d_caseio_headers
     Source/Model/SpongeLayout.H
     Source/Case/ReflectedTransportData.H
     Source/Case/EbTransportData.H
-    Source/Case/EbWallGuard.H
     Source/Case/SurfelData.H
     Source/CaseIO/CasePackage.H
     Source/CaseIO/EbPackage.H
@@ -175,7 +174,6 @@ target_include_directories(lbm3d_hierarchy PRIVATE
 setup_target_for_cuda_compilation(lbm3d_hierarchy)
 
 add_library(lbm3d_ibm STATIC
-    Source/IBM/CurvedWallSampler.cpp
     Source/IBM/CompositeFluidVolumeCorrection.cpp
     Source/IBM/PostCollisionCellSampler.cpp
     Source/IBM/ReflectedPopulationGather.cpp
@@ -539,13 +537,6 @@ target_link_libraries(lbm3d_reflected_population_gpu_contract PRIVATE
 target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
     -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
-
-add_executable(lbm3d_wall_return_guard_contract EXCLUDE_FROM_ALL
-    Tests/IBM/wall_return_guard.cpp)
-target_link_libraries(lbm3d_wall_return_guard_contract PRIVATE lbm3d_ibm lbm3d_caseio)
-target_compile_definitions(lbm3d_wall_return_guard_contract PRIVATE
-    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
-setup_target_for_cuda_compilation(lbm3d_wall_return_guard_contract)
 
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_surfel_contract.cpp

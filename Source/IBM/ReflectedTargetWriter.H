@@ -19,22 +19,15 @@ struct PostCollisionCellValues;
 // predecessor contributes its volume-weighted postcollision population.
 class ReflectedTargetWriter {
 public:
-  using Key = std::array<int, 4>;
-  using Masses = amrex::Gpu::DeviceVector<double>;
   ReflectedTargetWriter(ReflectedTargetRows const& rows,
                         std::vector<case_io::CellIndex> const& sample_cells,
                         DistributionFab const& distribution,
-                        std::size_t route_count, bool wall_guard = false,
-                        std::vector<Key>* keys = nullptr, bool assemble = true);
+                        std::size_t route_count);
 
   amrex::Gpu::DeviceVector<double>& RouteMassBuffer() { return m_route_masses; }
   void PrepareImplicit(
       amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values);
-  // Assemble in physical direction order before the unique AA write.
-  void Assemble(Masses& mass) const;
-  void Apply(DistributionFab& state, Masses const* prepared = nullptr);
-  template <bool prepared>
-  void Store(DistributionFab& state, double const* masses);
+  void Apply(DistributionFab& state);
 
   std::size_t TargetSlots() const { return m_jobs.size(); }
   std::size_t TargetBoxes() const { return m_target_boxes; }
@@ -60,7 +53,6 @@ public:
 
 private:
   std::size_t m_target_boxes = 0;
-  bool m_wall_guard;
   std::vector<ImplicitRequest> m_implicit_requests;
   amrex::Gpu::DeviceVector<ImplicitRequest> m_device_requests;
   amrex::Gpu::DeviceVector<int> m_first_failure;

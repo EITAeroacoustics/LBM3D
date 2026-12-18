@@ -53,7 +53,7 @@ void Export() {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       original == package.boxes,
       "Channel export requires the pilot box order and extents");
-  auto const physics = MakePhysicsPlan(options.Model()).solver;
+  auto const physics = MakePhysicsParameters(options.Model());
   auto const identity = channel::Identity(half, layer, false, true, true,
                                           interval, true, nu, drive, physics);
   CaseDefinition problem;

@@ -75,10 +75,10 @@ python3 -B Tools/plan_regression.py --release
 
 ### WMLES 补充选测
 
-通用计划将模型专项的触发文件列在 `additional.wmles` 中。核心专项使用 `--core-only`，此时 `wmles` 进入 `excluded`，共享源码触发的核心测试仍保留。需要模型专项时，向两个脚本传入相同的文件列表。下例生成[曲面测试](../Benchmarks/ChannelWMLES/TESTS.md#补充选测规则)清单。
+通用计划将模型专项的触发文件列在 `additional.wmles` 中。核心专项使用 `--core-only`，共享源码触发的核心测试仍保留。模型专项向两个脚本传入相同的文件列表。下例覆盖平壁统计和无壁 LES 衰减。
 
 ```sh
-set -- Source/Preprocess/EbTransport.cpp Tests/Preprocess/wall_receiver.py
+set -- Source/LBM3D/WallLaw.H Benchmarks/ChannelWMLES/statistics_window.py Benchmarks/TGV3D/smagorinsky_decay.py
 python3 Tools/plan_regression.py --paths "$@" --json > plan.json
 python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 ```

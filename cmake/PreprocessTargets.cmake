@@ -9,20 +9,6 @@ if (AMReX_EB)
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
     target_link_libraries(lbm3d_eb_transport_contract PRIVATE AMReX::amrex_3d)
-
-    add_executable(lbm3d_wall_events EXCLUDE_FROM_ALL
-        Tests/Preprocess/wall_events.cpp
-        Tests/Preprocess/WallShearReplay.cpp
-        Source/Preprocess/PopulationGradientPlan.cpp
-        Source/Preprocess/EbTransport.cpp)
-    target_compile_definitions(lbm3d_wall_events PRIVATE LBM_TRACE_WALL_EVENTS=1
-        LBM_DISTRIBUTION_FP32=$<BOOL:${LBM_DISTRIBUTION_FP32}>)
-    target_include_directories(lbm3d_wall_events PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/LBM3D
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
-    target_link_libraries(lbm3d_wall_events PRIVATE AMReX::amrex_3d)
 endif ()
 add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/distributed_records.cpp

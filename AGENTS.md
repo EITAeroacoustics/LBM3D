@@ -53,7 +53,7 @@ Parallel HDF5 是前处理案例包、AA 精确断点和科学场的生产存储
 - `SingleLevelDriver` 和 `FixedHierarchyDriver` 仅负责问题无关的初始化、推进、停止条件和步数进度；多层递归每个父步包含两个子步。不强制全局质量归约；质量及其容差由需要该诊断的案例或测试决定。
 - 单层 `uniform` 的 V23 逐面模式支持六个独立状态，入口与出口的外推仅限同一轴，任一开放面都不能配合体积力。`slip_wall` 共用镜面输运。改动逐面输入、包或边界时运行 `Tests/Core/user_config.py` 和 `Tests/Core/T23_face_boundaries.py`，核对固定几何各入口和远场的速度一致、出口和远场的密度一致。
 - 同层通信使用 `HaloExchange`，只交换所需方向的存储值；固定层间界面使用 `CoarseFineInterface` 做逐方向守恒体积拆分／合并。域外静止无滑移与镜面对称由 `ReflectingBoundary`、x 向速度入口／固定密度出口及 y/z 开放远场由 `OpenBoundary` 在 Halo 完成后按 AA 奇偶步处理。V23 仅在最细层执行 Surfel 反射输运修正；缓冲只在 L0 碰撞时使用 Type II 平衡态吸收项，细层不重复应用，首个细层 patch 与 L0 缓冲至少隔一粗格。求解驱动器与 `SolverParameters` 不承载缓冲参数。V23 缓冲厚度由前处理逐面指定。用户未填写的面关闭，内部记录写齐六个厚度，不设 24／12 格程序默认值。前处理将多个贴边面的强度平方和开方，再按覆盖该格点的最大面强度封顶，各面最大强度默认 0.15，仅存储受影响格点，求解时按稀疏区域拆分碰撞任务。旧宽度包不再运行，须重新前处理。生产推进不采用 Pull 或双缓冲，不支持非均匀或随时间变化的体积源、动态重网格或 VLES；Surfel IBM、入口／出口以及 Surfel 与加密联合计算均未通过球体物理验收；不引入 CSoA 或旧输入兼容分支。
-- 默认 `laminar` 与 `resolved`。可选 Smagorinsky、平壁 `spalding` 和实验性固定 EB2 曲面 `eb_spalding`。按[模型限制](Examples/InputNames.md)区分可用组合、采样包与断点版本。WMLES、零方程 VLES 和移动壁研究分别记录，不能用模型已接入替代物理验收。
+- 默认 `laminar` 与 `resolved`。可选 Smagorinsky 和平壁 `spalding`。固定 STL 只支持普通 EB2 反射。按[模型限制](Examples/InputNames.md)核对可用组合和断点版本。物理签收范围见 [W2.2](Benchmarks/ChannelWMLES/w22_20261217/README.md)。
 - TGV 容量与 SquareDuctScaling 脚本默认 `max_grid_size=64`、`blocking_factor=8`；其他案例按各自输入设置。网格设置由前处理写入案例包。最大容量测试设 `amrex.the_arena_init_size=0`，修改分块参数时在测试记录中注明。
 - MPI 交换固定使用主机暂存，不保留 GPU-aware MPI 运行时分支。GPU 工作站使用系统 Open MPI（未开启 CUDA 支持）构建 AMReX 与 LBM3D；默认网格和扩展测试均以这套依赖为口径。
 - 当前不支持 AMReX MPI team 共享 FAB 配置；`HaloExchange` 只维护已验收的普通 MPI rank 路径，构建时遇到 `BL_USE_TEAM` 明确报错。
@@ -81,7 +81,7 @@ Parallel HDF5 是前处理案例包、AA 精确断点和科学场的生产存储
 
    探针时间序列修改另用 `T22_probe_series.py` 检查单层 1／2／4 rank 的逐步输出、AA 奇偶步与终态宏观量一致；分层案例检查粗细层探针共用采样时刻、仅细层探针时的时间基准、跨缓冲批次的完整输出和 1／2／4 rank 输出一致。
 
-   涉及分布式读写、故障恢复或采样时，按路径运行 T75／T77（跨分区断点与驱动）、T78～T80（XDMF 与时间序列）、T82（EB2 探针与中断续算）。分区、资源与通信修改按范围补 T74、T76、T81，分别核对实际通信、分层负载和 AA 预算。模型修改按[湍流计划](Source/TurbulencePlan.md)及[曲面组通信记录](Benchmarks/ChannelWMLES/WALL_MPI.md)复核默认与开启路径。完整定版的证据要求见[软件定版检查表](Tools/stabilization_workflow.md#软件定版检查表)。
+   涉及分布式读写、故障恢复或采样时，按路径运行 T75／T77（跨分区断点与驱动）、T78～T80（XDMF 与时间序列）、T82（EB2 探针与中断续算）。分区、资源与通信修改按范围补 T74、T76、T81，分别核对实际通信、分层负载和 AA 预算。模型修改按[LES 基线](Release/LES/README.md)复核默认与开启路径。完整定版的证据要求见[软件定版检查表](Tools/stabilization_workflow.md#软件定版检查表)。
 
    x 向入口／出口或 V23 开放边界案例包修改另用 `T24_open_boundary.py` 检查均匀流、开放面交线、低黏度 200 步，以及高来流开发 960 步、定版 12000 步 1／4 卡整场逐字节一致和宏观量稳定性；短程仍覆盖 1／2／3／4 卡。y/z 开放远场修改另用 `lbm3d_far_field_response` 检查声波反射，并用 `T61_side_far_field_sphere.py` 检查 V23 小球包和 1／2／4 卡全场逐位；分层 Surfel 对称侧面修改另用 `T61_side_far_field_sphere.py --side-symmetry` 检查 V23 包的 0／1／2／10 粗步 × 1／2／4 rank 全层逐位一致；这些门槛不代替球体 Re 验收。
 

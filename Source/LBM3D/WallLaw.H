@@ -17,7 +17,6 @@ struct BoundSpalding {
   }
 };
 using PlanarWallLaw = BoundSpalding;
-using SurfaceWallLaw = SpaldingLaw;
 
 } // namespace lbm3d
 

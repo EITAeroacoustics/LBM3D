@@ -105,8 +105,9 @@ Observation RunScenario(bool marked) {
       coarse_boxes, amrex::DistributionMapping(coarse_boxes), true};
   lbm3d::GridLayout fine_layout{fine_boxes,
                                 amrex::DistributionMapping(fine_boxes), false};
-  lbm3d::LBM3D coarse(0.06, MakeCase(false), coarse_geometry, coarse_layout);
-  lbm3d::LBM3D fine(0.06, MakeCase(marked), fine_geometry, fine_layout);
+  lbm3d::LBM3D coarse(0.06, {}, MakeCase(false), coarse_geometry,
+                      coarse_layout);
+  lbm3d::LBM3D fine(0.06, {}, MakeCase(marked), fine_geometry, fine_layout);
   coarse.InitData();
   fine.InitData();
   std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};

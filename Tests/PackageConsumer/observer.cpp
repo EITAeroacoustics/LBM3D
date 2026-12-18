@@ -29,8 +29,8 @@ int main(int argc, char* argv[]) {
     // incoming links across periodic faces on the odd AA step.
     amrex::BoxArray boxes(domain);
     lbm3d::GridLayout layout{boxes, amrex::DistributionMapping(boxes)};
-    lbm3d::SingleLevelDriver driver(parameters, std::move(definition), geometry,
-                                    std::move(layout));
+    lbm3d::SingleLevelDriver driver(parameters, {}, std::move(definition),
+                                    geometry, std::move(layout));
     lbm3d::test::VelocityObserver sample(0, amrex::IntVect(0));
     lbm3d::StepObserver& observer = sample;
     lbm3d::StepObserver::Levels const levels{&driver.Solver()};

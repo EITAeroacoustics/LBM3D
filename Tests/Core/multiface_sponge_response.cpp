@@ -152,10 +152,10 @@ int main(int argc, char* argv[]) {
             !mesh.geometry.isPeriodic(1) && !mesh.geometry.isPeriodic(2),
         "Sponge response needs a 64-cell open y/z domain and the selected "
         "x-periodic edge or x-open corner geometry.");
-    lbm3d::LBM3D open(0.02, PulseCase(three_dimensional), mesh.geometry,
+    lbm3d::LBM3D open(0.02, {}, PulseCase(three_dimensional), mesh.geometry,
                       mesh.layout);
     lbm3d::LBM3D sponge(
-        0.02,
+        0.02, {},
         PulseCase(three_dimensional, AbsorptionStrength(mesh, active_faces)),
         mesh.geometry, mesh.layout);
     open.InitData();

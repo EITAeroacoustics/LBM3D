@@ -184,7 +184,7 @@ struct RunPlan {
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
   std::vector<sample_point_detail::PointLevel> grid;
-  PhysicsPlan physics;
+  PhysicsParameters physics;
   SurfaceOptions surface_options{};
   std::string summary;
 
@@ -192,7 +192,7 @@ struct RunPlan {
           RunConfig const& config)
       : checkpoint(directory, package, config.physics, config.checkpoint,
                    config.diagnostics),
-        physics(MakePhysicsPlan(config.physics.Model())) {
+        physics(MakePhysicsParameters(config.physics.Model())) {
     auto const& diagnostics = config.diagnostics;
     auto const& input = config.physics;
     auto const& resources = config.resources;
@@ -212,9 +212,8 @@ struct RunPlan {
         (count != 1 || input.Model().wall != WallModel::Spalding))
       throw std::runtime_error(
           "log.wall_interval_steps requires single-level wall.model=spalding");
-    surface_options =
-        ReadSurfaceOptions(package, input.Model().wall, diagnostics,
-                           config.user_mode, config.check_only);
+    surface_options = ReadSurfaceOptions(package, diagnostics, config.user_mode,
+                                         config.check_only);
     auto partition = config.partition;
     if (config.user_mode && partition.report_details) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -408,9 +407,8 @@ struct RunSession {
     auto after_step = [&](auto const&) { AfterStep(); };
     char const* reason;
     if (count == 1) {
-      single.emplace(parameters, plan.physics.solver,
-                     std::move(definitions.front()), geometries.front(),
-                     std::move(layouts.front()));
+      single.emplace(parameters, plan.physics, std::move(definitions.front()),
+                     geometries.front(), std::move(layouts.front()));
       levels.push_back(&single->Solver());
       ReportSingle(directory, package, parameters, diagnostics,
                    single->Solver());
@@ -419,7 +417,7 @@ struct RunSession {
         callback = after_step;
       reason = single->Run(callback, nullptr, initialize);
     } else {
-      hierarchy.emplace(parameters, plan.physics.solver, std::move(definitions),
+      hierarchy.emplace(parameters, plan.physics, std::move(definitions),
                         std::move(geometries), std::move(layouts));
       for (int i = 0; i < count; ++i)
         levels.push_back(&hierarchy->Level(i));

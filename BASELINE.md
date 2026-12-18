@@ -1,6 +1,6 @@
 # exaflow 核心开发基线 · 2026-12-15
 
-> **本支线已冻结为 [exaflow-les-baseline-20261218](Release/LES/README.md)**。以 W2.2 C 版限定签收为准，保留 A5 LES 和平壁 Spalding。曲面 WMLES 暂停。以下原核心项目记录保留供追溯。
+> 本分支维护 [LES 冻结基线](Release/LES/README.md)的 A5 LES 和 W2.2 C 版平壁 Spalding。曲面 WMLES 已从维护版移除。[清理范围与兼容性](Tests/Reviews/les_cleanup_20261218/README.md)列出复核结果和回退办法。
 
 **基线标签 `exaflow-core-baseline-20261215`**　集成分支 `codex/lbm3d-amrex-release` 快进合入 `main`，两者在定版时指向相同提交。本阶段核心架构重构至此结束。后续维护已验收的计算路径，新增能力优先接入现有扩展接口。标签标识分支起点，Chen 2006 冻结标签继续用于追溯数值格式。验收范围见[定版记录](Tests/Reviews/exaflow_core_20261215/README.md)。
 

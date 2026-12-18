@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import math
 import os
 from pathlib import Path
 import re
@@ -31,44 +30,23 @@ from sphere_test_common import (  # noqa: E402
 from T58_fluid_routing import write_layout  # noqa: E402
 from T27_fixed_refinement import run_stream  # noqa: E402
 
-TARGETS = ("rest", "limiter", "transport", "mapping")
+TARGETS = ("rest", "transport", "mapping")
 
 
-def cases_for(feedback, only=None):
+def cases_for(only=None):
     # A mapping comparison needs the 10-step impulse reference. Reuse that
     # trajectory when transport and mapping are selected together.
-    if only and "limiter" in only and not feedback:
-        raise ValueError("--only limiter requires --wall-feedback")
+    if only and not set(only) <= set(TARGETS):
+        raise ValueError("Unknown EB2 transport target")
     targets = set(only or TARGETS)
     cases = []
     if "rest" in targets:
         cases.append((0.0, (2,)))
-    if feedback and "limiter" in targets:
-        cases.append((0.10, (1,)))
     if "transport" in targets:
         cases.append((0.02, (1, 2, 10)))
     elif "mapping" in targets:
         cases.append((0.02, (10,)))
     return cases
-
-
-def axial_initial_density(speed: float) -> float:
-    # For axial flow the cubic terms cancel for cx in {-1,0,1}.
-    # Round the equilibrium deviation once per D3Q19 direction. At u=0.10
-    # this initial density differs from unity by more than the step tolerance.
-    def deviation(weight: int, cx: int) -> float:
-        cu = cx * speed
-        value = weight / 36 * (3 * cu + 4.5 * cu**2 - 1.5 * speed**2)
-        return struct.unpack("f", struct.pack("f", value))[0]
-
-    return (
-        1
-        + deviation(12, 0)
-        + sum(
-            (4 if cx == 0 else 1) * deviation(2, cx) + 4 * deviation(1, cx)
-            for cx in (-1, 0, 1)
-        )
-    )
 
 
 def check_mapping_report(log: str, ranks: int) -> None:
@@ -103,17 +81,12 @@ def exercise(
     cpu: Path,
     gpu: Path,
     smagorinsky_cs=None,
-    wall_guard=False,
-    wall_sampling=False,
-    feedback=False,
     only=None,
 ) -> None:
     model = []
     if smagorinsky_cs is not None:
         model = ["turbulence.model=smagorinsky", f"turbulence.cs={smagorinsky_cs}"]
 
-    if feedback:
-        model.append("wall.model=eb_spalding")
     layout = root / "layout"
     write_layout(layout)
     # Same concave geometry in transport-cell units as the T70 corner.
@@ -146,7 +119,7 @@ def exercise(
             raise RuntimeError(result.stdout)
         return result.stdout
 
-    for speed, steps_to_check in cases_for(feedback, only):
+    for speed, steps_to_check in cases_for(only):
         package = root / f"case_{speed}"
         inputs = root / "inputs"
         inputs.write_text(f"""geometry.prob_lo = 0 0 0
@@ -160,50 +133,18 @@ refinement.n_levels = 4
 refinement.layout_file = {layout}
 case.kind = uniform
 case.ux = {speed}
-surface.eb_wall_guard = {int(wall_guard)}
-surface.eb_wall_sampling = {int(wall_sampling)}
 surface.stl_file = {root / "corner.stl"}
 package.path = {package}
 amrex.the_arena_init_size = 0
 """)
         run(2, cpu / "lbm3d_preprocess_contract", str(inputs))
         audit = run(4, cpu / "lbm3d_eb_package_contract", f"package.path={package}")
-        if wall_guard and not re.search(
-            r"guard rows=[1-9]\d* singles=[1-9]\d* chains=[1-9]\d*", audit
-        ):
-            raise AssertionError(audit)
         if not re.search(r"multiple=[1-9]\d* ", audit):
             raise AssertionError(audit)
-        if feedback and speed == 0.0:
-            try:
-                run(
-                    1,
-                    gpu / "lbm3d_refined_surfel_contract",
-                    str(inputs),
-                    "physics.nu=0.02",
-                    "test.steps=1",
-                    "test.wall_feedback=1",
-                    "test.invalid_wall_sample=1",
-                    f"test.smagorinsky_cs={smagorinsky_cs}",
-                    device=True,
-                )
-            except RuntimeError as exc:
-                if (
-                    "Wall preparation failed: Invalid Spalding sample at EB2 facet"
-                    not in str(exc)
-                ):
-                    raise
-                print("Invalid wall sample rejected during Prepare", flush=True)
-            else:
-                raise AssertionError("Invalid wall sample reached the AA write")
         expected = 32**3 - eb_solid_volume(package, layout, 1.0)
         expected_mass = expected
-        if speed == 0.10:
-            expected_mass *= axial_initial_density(speed)
         for steps in steps_to_check:
             reference = None
-            target_reference = None
-            response_reference = None
             for ranks in (1, 2, 4):
                 log_path = root / f"stream_{ranks}.log"
                 field_bytes = 4 * 32**3 * 19 * 4
@@ -220,8 +161,6 @@ amrex.the_arena_init_size = 0
                     "physics.nu=0.02",
                     f"test.steps={steps}",
                 ]
-                if feedback:
-                    command.append("test.wall_feedback=1")
                 if smagorinsky_cs is not None:
                     command.append(f"test.smagorinsky_cs={smagorinsky_cs}")
                 try:
@@ -253,93 +192,6 @@ amrex.the_arena_init_size = 0
                     raise AssertionError("Unexpected body load at rest")
                 if speed > 0 and loads[0][0] <= 0:
                     raise AssertionError("First impulse is not downstream")
-                if wall_sampling:
-                    live = re.findall(
-                        r"WALL_LIVE step=(\d+) peak=(\S+) digest=(\d+) error=(\S+) theta=(\S+)",
-                        log,
-                    )
-                    if [int(item[0]) for item in live] != list(range(8 * steps)):
-                        raise AssertionError(
-                            "Missing live wall response. Enable test hooks."
-                        )
-                    if feedback and ranks == 1:
-                        checks = re.findall(
-                            r"WALL_FEEDBACK step=(\d+) error=(\S+) factor=(\S+)", log
-                        )
-                        if [int(item[0]) for item in checks] != list(range(8 * steps)):
-                            raise AssertionError("Missing limited reaction audit")
-                        errors = [float(item[1]) for item in checks]
-                        factors = [float(item[2]) for item in checks]
-                        if not all(0 <= e < 1e-10 for e in errors) or not all(
-                            0 < f <= 1 for f in factors
-                        ):
-                            raise AssertionError("Invalid limited reaction")
-                        if speed == 0.10 and any(
-                            min(factors[p::2]) >= 1 for p in (0, 1)
-                        ):
-                            raise AssertionError("Missing limited AA parity")
-                        print(
-                            f"feedback steps={len(checks)} max_error={max(errors):.5g} "
-                            f"min_factor={min(factors)}",
-                            flush=True,
-                        )
-                    peaks = [float(item[1]) for item in live]
-                    residuals = [float(item[3]) for item in live]
-                    if not all(0 <= error < 1e-10 for error in residuals) or not all(
-                        math.isfinite(peak) for peak in peaks
-                    ):
-                        raise AssertionError("Unbalanced wall response")
-                    if speed == 0 and max(peaks) > 1e-11:
-                        raise AssertionError("Nonzero wall response at rest")
-                    if speed > 0 and (peaks[0] <= 0 or peaks[0] == peaks[-1]):
-                        raise AssertionError("Wall response did not evolve")
-                    theta = min(float(item[4]) for item in live)
-                    if not 0 < theta <= 1:
-                        raise AssertionError("Invalid live wall group limit")
-                    signature = [(item[1], item[2], item[4]) for item in live]
-                    if response_reference is None:
-                        response_reference = signature
-                    if signature != response_reference:
-                        raise AssertionError(
-                            "Wall response changed across MPI partitions"
-                        )
-                    print(
-                        f"live ranks={ranks} steps={len(live)} first={peaks[0]:.16g} "
-                        f"last={peaks[-1]:.16g} max={max(peaks):.16g} "
-                        f"max_error={max(residuals):.4g} theta={theta} digest={live[-1][2]}",
-                        flush=True,
-                    )
-                    rows = re.findall(r"WALL_SAMPLE old_step=(\d+) sums=(\S+)", log)
-                    if [int(step) for step, _ in rows] != list(range(steps * 8)):
-                        raise AssertionError("Missing AA wall sampling substep")
-                    targets = [tuple(map(float, line.split(","))) for _, line in rows]
-                    if not all(
-                        len(row) == 4 and all(map(math.isfinite, row))
-                        for row in targets
-                    ):
-                        raise AssertionError("Invalid wall target")
-                    if speed == 0 and any(
-                        abs(v) > 1.0e-12 for row in targets for v in row
-                    ):
-                        raise AssertionError("Nonzero wall target at rest")
-                    if speed > 0 and not (
-                        targets[0][0] < 0
-                        and targets[0][3] > 0
-                        and targets[0] != targets[-1]
-                    ):
-                        raise AssertionError("Wall target did not respond to flow")
-                    if target_reference is None:
-                        target_reference = targets
-                    if any(
-                        not math.isclose(a, b, rel_tol=1e-11, abs_tol=1e-12)
-                        for u, v in zip(targets, target_reference)
-                        for a, b in zip(u, v)
-                    ):
-                        raise AssertionError("AA wall target differs after remapping")
-                    print(
-                        f"sample ranks={ranks} substeps={len(targets)} first={targets[0]} last={targets[-1]}",
-                        flush=True,
-                    )
                 digest = hashlib.sha256(field).hexdigest()
                 del field
                 if reference is None:
@@ -352,43 +204,6 @@ amrex.the_arena_init_size = 0
                     f"speed={speed} steps={steps} ranks={ranks} sha256={digest} Fx={loads[-1][0]:.12g}",
                     flush=True,
                 )
-            if feedback and speed == 0.10:
-                # The last fine substep is limited. Count each group only at
-                # its root even if it has deposits on several ranks.
-                limit_reference = None
-                for ranks in (1, 2, 4):
-                    log = run(
-                        ranks,
-                        gpu / "lbm3d_solver_contract",
-                        str(inputs),
-                        "physics.nu=0.02",
-                        "max_step=1",
-                        "ibm.load_interval=1",
-                        *model,
-                        device=True,
-                    )
-                    ((groups, limited, requested, withheld),) = re.findall(
-                        r"LBM_IBM_WALL_LIMIT step=1 fine_step=8 groups=(\d+) limited=(\d+) requested_l1=(\S+) withheld_l1=(\S+)",
-                        log,
-                    )
-                    values = (
-                        int(groups),
-                        int(limited),
-                        float(requested),
-                        float(withheld),
-                    )
-                    if not (
-                        0 < values[1] <= values[0]
-                        and 0 < values[3] <= values[2] < math.inf
-                    ):
-                        raise AssertionError(values)
-                    if limit_reference is not None and not all(
-                        math.isclose(a, b, rel_tol=1e-11, abs_tol=1e-14)
-                        for a, b in zip(values, limit_reference)
-                    ):
-                        raise AssertionError((values, limit_reference))
-                    limit_reference = values
-                    print(f"limits ranks={ranks} values={values}", flush=True)
             if steps != 10 or (only and "mapping" not in only):
                 continue
 
@@ -502,9 +317,6 @@ def main() -> None:
     parser.add_argument("cpu_build", type=Path)
     parser.add_argument("gpu_build", type=Path)
     parser.add_argument("--smagorinsky-cs", type=float)
-    parser.add_argument("--wall-guard", action="store_true")
-    parser.add_argument("--wall-sampling", action="store_true")
-    parser.add_argument("--wall-feedback", action="store_true")
     parser.add_argument(
         "--only",
         action="append",
@@ -512,19 +324,12 @@ def main() -> None:
         help="repeatable, mapping includes its 10-step reference",
     )
     args = parser.parse_args()
-    if args.only and "limiter" in args.only and not args.wall_feedback:
-        parser.error("--only limiter requires --wall-feedback")
-    if args.wall_feedback and not (args.smagorinsky_cs and args.smagorinsky_cs > 0):
-        parser.error("--wall-feedback requires positive --smagorinsky-cs")
     with tempfile.TemporaryDirectory(prefix="lbm3d-eb-gpu-") as location:
         exercise(
             Path(location),
             args.cpu_build.resolve(strict=True),
             args.gpu_build.resolve(strict=True),
             args.smagorinsky_cs,
-            args.wall_guard or args.wall_sampling or args.wall_feedback,
-            args.wall_sampling or args.wall_feedback,
-            args.wall_feedback,
             args.only,
         )
 

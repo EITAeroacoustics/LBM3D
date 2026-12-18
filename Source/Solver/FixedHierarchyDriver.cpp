@@ -1,5 +1,4 @@
 #include "FixedHierarchyDriver.H"
-#include "LevelStepObserver.H"
 #include <MpiProfile.H>
 #include "RunControl.H"
 
@@ -9,8 +8,6 @@
 #include <AMReX.H>
 #include <AMReX_MultiFab.H>
 
-#include <cstdint>
-#include <limits>
 #include <utility>
 
 using namespace amrex;
@@ -116,10 +113,6 @@ char const* FixedHierarchyDriver::Run(
 
   while (m_control->ShouldAdvance(*m_levels.front())) {
     AdvanceLevel(0, finest_correction);
-#if LBM_ENABLE_TEST_HOOKS
-    if (level_step_observer)
-      level_step_observer(0, *m_levels[0]);
-#endif
     if (after_step) {
       after_step(*this);
     }
@@ -143,16 +136,8 @@ void FixedHierarchyDriver::AdvanceLevel(
   interface.SaveCoarseNew();
   AdvanceLevel(level + 1, finest_correction);
   interface.FillFineHalfStep();
-#if LBM_ENABLE_TEST_HOOKS
-  if (level_step_observer)
-    level_step_observer(level + 1, *m_levels[level + 1]);
-#endif
   AdvanceLevel(level + 1, finest_correction);
   interface.FillFineFullStep();
-#if LBM_ENABLE_TEST_HOOKS
-  if (level_step_observer)
-    level_step_observer(level + 1, *m_levels[level + 1]);
-#endif
   interface.RestrictFineToCoarse();
 }
 
