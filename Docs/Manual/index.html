@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ExaFlow 用户手册 · 从流场到声压</title>
+<link rel="stylesheet" href="assets/vendor/katex.min.css">
+<link rel="stylesheet" href="assets/manual.css">
+<script defer src="assets/vendor/katex.min.js"></script>
+<script defer src="assets/manual.js"></script></head>
+<body id="top">
+<header class="bar"><a href="#top" class="brand">Exa<span>Flow</span></a><span>用户手册</span>
+<div class="search"><input type="search" aria-label="全文搜索" id="query" placeholder="查找章节、参数或命令  /"><div id="hits" hidden></div></div>
+<button id="theme">深色</button><button id="print">打印</button></header>
+<div class="layout"><nav id="chapters" aria-label="章节"><b>阅读目录</b>
+<a href="#intro">01　计算流程</a><a href="#lbm">02　LBM 基础</a><a href="#units">03　单位与相似准则</a>
+<b>声学分析</b>
+<a href="#physics">04　FW-H 基础</a><a href="#surfaces">05　前处理与采样</a><a href="#job">06　声学后处理</a>
+<a href="#window">07　时间窗与频率</a><a href="#run">08　预检与执行</a><a href="#results">09　结果与排错</a>
+<b>工程查阅</b><a href="#start">10　案例导航</a><a href="#parameters">11　参数速查</a><a href="#reading">附录　符号与文献</a>
+</nav><main>
+<div class="hero"><small>EXAFLOW　 /　 用户手册　·　风洞声学使用指南</small><h1>从流场到声压</h1>
+<p>三维低马赫数流动与风洞声学分析 · 从采样面到传声器时迹</p>
+<a href="#lbm">理解流场</a><a href="#start">按算例入门</a><a href="#jobs">已有声源归档</a></div>
+<h2 id="intro">01　计算流程</h2>
+<p>先明确要比较的量。若想比较两副桨在同一传声器位置的声压，必须保留共同的时钟、参考系和初相位。若只想改变传声器位置，一份完整的声源归档即可重复使用。</p>
+<div class="steps"><a href="#units">01　流场建模<small>确定尺度、网格和速度</small></a><a href="#scope">02　前处理与采样<small>随求解保存面上时序</small></a><a href="#post">03　声学后处理<small>指定测点并计算声压</small></a></div>
+<aside class="warn"><b>先认清输入。</b>有流场算例，先查<a href="#scope">采样条件</a>。已有完整文件对，直接看<a href="#jobs">声学作业</a>。只有时均场、桨叶外形或载荷总和，不能恢复面元上的瞬时声源。</aside>
+<h2 id="lbm">02　LBM 基础</h2>
+<h3>从格点分布到流场</h3>
+<p>格子玻尔兹曼方法（LBM）用一组沿离散方向传播的分布描述局部流体。三维 D3Q19 在每个格点保留一个静止方向、六个轴向和十二个面对角方向。各方向的分布相加给出密度，按速度加权求和给出动量。</p>
+<div class="eq">\rho=\sum_i f_i,\qquad \rho\mathbf u=\sum_i f_i\mathbf c_i +\tfrac12\Delta t\,\mathbf F</div>
+<p>这里 fᵢ 是物理分布，cᵢ 是离散速度，F 是采用半步修正时的体积力密度。无外力时最后一项为零。声学采样使用已完成相应修正的物理速度。</p>
+<figure><svg viewBox="0 0 620 290" role="img" aria-label="格子盒中的十九个离散速度方向"><g id="wire" fill="none" stroke="#99afbd"></g><g id="lattice"></g><g fill="currentColor" font-size="15"><text x="375" y="65">●　静止　× 1</text><text x="375" y="108" fill="#008d88">●　轴向　× 6</text><text x="375" y="151" fill="#ca6b29">●　面对角　× 12</text><text x="375" y="194" fill="#516779">─　格子线框</text></g></svg>
+<label>视角 <input id="az" type="range" min="0" max="360" value="28"></label><figcaption>图 2.1　拖动视角旋转格子盒。以中心为起点，6 个轴向指向面心，12 个面对角方向指向棱中点。8 个角点只用于勾勒盒子，不属于 D3Q19。</figcaption></figure>
+<h3>碰撞与迁移</h3><p>碰撞使局部分布向平衡状态松弛，控制动量扩散。迁移把更新后的分布沿离散方向传到相邻格点。每次更新后，压力变化既包含随流动输运的局部扰动，也包含能向远处传播的声波。因此壁面附近的压力峰值不能直接当作远场声压。</p>
+<h3>压力和低马赫数假设</h3>
+<div class="eq">p'=c_s^2(\rho-\rho_0),\qquad c_s^2=\tfrac13,\qquad \mathrm{Ma}=|\mathbf u|/c_s</div>
+<p>本册以格子声速和参考密度 1 解释采样压力。小密度变化对应弱可压缩扰动。检查局部峰值速度、桨尖附近速度和密度变化，不能只看入口马赫数。低马赫数流场的适用范围比声学传播要求的亚声速更严格。</p>
+<h2 id="units">03　单位与相似准则</h2>
+<h3>从实际尺寸确定算例尺度</h3>
+<p>用星号表示算例量。先用特征长度 L 和算例长度 L* 求长度尺度 ℓ，再用声速确定时间尺度 T。若希望复现目标声学马赫数，速度和频率必须共用这套换算。</p>
+<div class="eq">\ell=L/L^*,\quad T=\ell\,c_s^*/c_0,\quad U^*=UT/\ell,\quad f^*=fT</div>
+<div class="eq">\mathrm{Re}=\frac{UL}{\nu}=\frac{U^*L^*}{\nu^*},\qquad \nu^*=\nu T/\ell^2</div>
+<p>例如直径 0.2 m 的球取算例直径 100，介质声速 340 m/s，长度尺度为 0.002 m，时间尺度约 3.396 μs。来流 17 m/s 对应 0.02887，1 kHz 对应 0.003396。将测点相对原点的米制距离除以 0.002 后再填写。</p>
+<aside><b>压力换算。</b>参考密度取 1 时，算例声压乘物理参考密度与速度尺度平方的乘积即可换为 Pa。比较声压级前记录参考声压。介质或单位不同的两个声压级不能直接比较。</aside>
+<h3>网格加密与黏性</h3>
+<div class="eq">\Delta t^*=\Delta x^*,\qquad \tau=\tfrac12+3\nu^*/\Delta x^*</div>
+<p>这里 τ 为分子运动黏度对应的格子松弛时间。保持算例尺度加密网格时，沿用同一算例运动黏度，各层按当地格宽确定松弛时间。正黏度要求 τ 大于 0.5，接近下限时需额外核查稳定性。只匹配雷诺数而改变马赫数会改变声学相似性。</p>
+<h2 id="physics">04　FW-H 基础</h2>
+<p>以固定在风洞试验段上的坐标系为统一参考。模型支架、桨轴中心和传声器相对风洞静止，气流沿试验段流动，叶片绕各自的轴旋转。</p>
+<p>前处理决定采集哪些声源信息，后处理决定如何在观测点接收这些信息。第一次使用请从选面开始。已有完整归档可直接阅读<a href="#post">后处理篇</a>。</p><p>FW-H 是 Ffowcs Williams–Hawkings 声学类比的简称。它把流动引起的压力变化分成等效声源和传播两部分。流场计算给出声源附近随时间变化的状态，声学计算把这些变化传播到指定位置。<strong>面上的压力脉动与观测点声压是两个量。</strong>前者还可能包含随涡结构输运的压力变化，后者取决于整个面的贡献、传播方向和到达时间。</p>
+<figure><svg viewBox="0 0 840 232" role="img" aria-label="三类声源分别来自排开介质、作用力变化和流场内应力变化">
+<g fill="#fff" stroke="#a9c9c5"><rect x="4" y="4" width="264" height="220" rx="10"/><rect x="288" y="4" width="264" height="220" rx="10"/><rect x="572" y="4" width="264" height="220" rx="10"/></g>
+<g fill="none" stroke="#08736f" stroke-width="3"><circle cx="136" cy="84" r="21" fill="#b9e4dc"/><circle cx="136" cy="84" r="40"/><circle cx="136" cy="84" r="59"/>
+<ellipse cx="373" cy="84" rx="47" ry="36" fill="#b9e4dc"/><ellipse cx="467" cy="84" rx="47" ry="36" fill="#f9dacc" stroke="#c67530"/>
+<path d="M386 28H454L440 17M454 28L440 39"/>
+<g transform="translate(704 84)"><circle cx="-31" cy="-31" r="28" fill="#b9e4dc"/><circle cx="31" cy="31" r="28" fill="#b9e4dc"/><circle cx="31" cy="-31" r="28" fill="#f9dacc" stroke="#c67530"/><circle cx="-31" cy="31" r="28" fill="#f9dacc" stroke="#c67530"/></g></g>
+<g text-anchor="middle" font-size="20"><text x="136" y="171">单极子 · 厚度与通量</text><text x="420" y="171">偶极子 · 载荷</text><text x="704" y="171">四极子 · 体应力</text><g font-size="16"><text x="136" y="201">保留表面贡献</text><text x="420" y="201">保留压力与适用的动量通量</text><text x="704" y="201">本版不做体积积分</text></g></g></svg>
+<figcaption>理想声源的概念图。颜色表示瞬时相反的作用方向，图形不代表具体叶片的真实指向性。</figcaption></figure>
+<dl>
+<dt><b>厚度声与质量通量</b></dt><dd>运动实体不断排开流体，位移效应会辐射声音。对可渗透面，流体还能穿过积分面，法向质量通量的变化也会贡献声压。叶片很薄并不自动意味着这一项可以忽略。</dd>
+<dt><b>载荷声</b></dt><dd>压力作用在不同朝向的面元上，形成有方向的力。即使压力分布在随桨坐标中不变，力的方向、声源位置及传播距离仍会随转动改变。由此可以产生稳定的叶频音调。</dd>
+<dt><b>体声源</b></dt><dd>非线性流动应力等可以在流体体积内辐射声音。完整理论含此贡献。当前计算不单独积分面外的体声源。若强湍动、射流或尾涡延伸到面外，漏掉的贡献和穿面伪声都可能影响结果。</dd>
+</dl>
+<aside class="warn"><strong>本版只计算线性声传播下的表面声源贡献。</strong>保留单极子（厚度与质量通量）和偶极子（载荷），忽略非线性四极子体声源，不计算任何独立的体声源积分，也不模拟有限振幅声波的非线性传播。<a href="#fwh-derivation">查看推导与省略项</a>。</aside>
+<p>这里的“线性”指传播方程和各项声压的叠加。流场中的非线性运动仍可改变桨叶压力，也能在到达可渗透面前产生声波。可渗透面的通量保留瞬时量的乘积。因而不能把本版结果解释为已从流场中剔除全部非线性影响。</p>
+<h3>本版计算的范围</h3>
+<p>程序采用<strong>三维、自由场、亚声速的 FW-H 表面源积分</strong>。时域按声波从发射到接收的延迟叠加，固定面还可在频域按传播相位求指定谱线。静止介质的时域物理基础可参照 Farassat 1A。均匀来流下还要考虑对流传播。旋转工况的 Hanson 谐波解用作独立对照，用户无需选择 Hanson 模型或输入额外模型系数。</p>
+<table><tr><th>假设</th><th>工程含义</th><th>需要另做评估的情况</th></tr>
+<tr><td>均匀介质，自由传播</td><td>声速、参考密度和背景流速在传播区保持一致。</td><td>强剪切、温度梯度、地面反射、机身遮挡、管道模态和边界散射。</td></tr>
+<tr><td>忽略黏性牵引</td><td>实壁载荷取压力法向作用。倾斜叶片的压力合力仍可有轴向和切向分量。</td><td>需要直接评估壁面摩擦声源时。流场内黏性对压力分布的影响仍可经采样传入。</td></tr>
+<tr><td>不显式积分体四极子</td><td>低马赫数、壁面载荷主导时可先用实壁。包络面能携带已传播到面上的内部声源信息。</td><td>若换面后谱线显著漂移，先查尾迹、空间分辨率和记录长度。低马赫数本身不能证明体声源可忽略。</td></tr>
+<tr><td>观测点固定，刚体匀速转动</td><td>允许各转子有独立转速、旋向和初相位。转轴方向由实体运动确定。叶片相对介质的速度应低于声速。</td><td>加减速、变桨、弹性变形或随动接收点。</td></tr></table>
+<h3 id="tunnel">先确定风洞坐标，再确定安装姿态</h3>
+<figure><svg viewBox="0 0 720 250" role="img" aria-label="风洞俯视示意。气流沿正 x，桨轴相对来流倾斜，传声器固定在风洞坐标中。">
+<g fill="none" stroke="#08736f" stroke-width="3"><path d="M42 202H674l-14 -7m14 7-14 7M62 225V28l-7 14m7-14 7 14"/><path d="M95 104H226l-14 -7m14 7-14 7M95 139H226l-14 -7m14 7-14 7"/></g>
+<path d="M252 126H620" stroke="#546e80" stroke-width="2" stroke-dasharray="7 6"/>
+<path d="M262 174L478 30" stroke="#ad501b" stroke-width="4"/>
+<path d="M297 70L371 182" stroke="#126381" stroke-width="10" stroke-linecap="round"/>
+<path d="M399 126A65 65 0 0 0 388 90" fill="none" stroke="#ad501b" stroke-width="3"/>
+<circle cx="334" cy="126" r="7"/><circle cx="552" cy="60" r="8" fill="#08736f"/>
+<g font-size="20"><text x="15" y="29">+y</text><text x="678" y="208">+x</text><text x="94" y="82">平均流 U</text><text x="290" y="32">桨轴方向</text><text x="406" y="106">安装角</text><text x="571" y="66">固定测点</text><text x="241" y="234">风洞纵向 · 下游</text></g></svg>
+<figcaption>俯视示意。虚线平行于风洞纵轴，橙线为桨轴，蓝线为桨盘在图中的投影。斜装示意用于辨认夹角，实际计算前请核对<a href="#axis">当前版本限制</a>。</figcaption></figure>
+<ol><li><strong>定坐标。</strong>以下游为 +x，记录风洞原点、横向和竖向的正方向，采用右手坐标系。几何、轴心和测点共用这一原点及长度尺度。</li>
+<li><strong>定来流。</strong>取模型扰动区外、代表试验段均匀背景的平均流速。若测得风速为 24 m/s，且算例一个速度单位对应 300 m/s，则 Uₓ = 24/300 = 0.08。不要用桨盘诱导速度、尾迹平均速度或模型相对气流的速度代替。</li>
+<li><strong>定姿态。</strong>改变模型迎角或桨轴安装角时，保持风洞来流和固定测点不动。按实际姿态设置几何与运动轴。若测点来自模型坐标，先按安装姿态旋转，再加上模型原点在风洞中的位置。</li></ol>
+<aside class="warn"><strong>风洞参考系与声学边界条件要分开判断。</strong>本版按均匀流自由场传播计算。闭口风洞的壁面反射、开口射流剪切层折射及支架散射均未单独建模。与试验对照前，应确认测点是否位于射流外、声传播路径是否穿过剪切层，以及试验结果是否已作相应修正。</aside>
+<h3>模型量与参考系</h3>
+<table><tr><th>符号</th><th>定义与来源</th><th>使用时检查</th></tr>
+<tr><td>ρ₀、p₀、c₀</td><td>归档保存的参考密度、参考压力和声速。</td><td>三者与采样量共用同一无量纲体系，不要额外代入空气或水的有量纲常数。</td></tr>
+<tr><td>ρ、p′、u</td><td>面元质心处的瞬时密度、相对参考压力的扰动 p′ = p − p₀、相对风洞的瞬时绝对流速。</td><td>p₀ 表示全局参考态，与各面元的时间均值含义不同。不要把旋转壁面上的稳态载荷当作直流偏置删除。</td></tr>
+<tr><td>n、ΔS</td><td>积分面外法向和面元面积。实壁法向指向流体，包络法向指向外部。</td><td>法向决定通量符号和载荷方向。应使用完整闭合面，留意面积单位随长度尺度的平方变化。</td></tr>
+<tr><td>U、v</td><td>U 为均匀背景流速，由用户给出。v 为面元运动速度，由归档运动信息确定。</td><td>固定球壁和固定包络均有 v = 0。旋转叶片的 v 由桨轴和转速确定。无需手动从面上流速中扣除 U。</td></tr>
+<tr><td>C、e、Ω、θ₀、t₀</td><td>转轴通过点、单位轴向、有符号角速度、参考角和参考时刻。角度按弧度，正方向遵循右手定则。</td><td>发射时刻 τ 的角度 θ = θ₀ + Ω(τ − t₀)。壁速 v = Ω e × (x − C)。不同桨必须使用同一物理时间基准。</td></tr></table>
+<h3 id="fwh-derivation">从守恒方程到 FW-H 声学类比</h3>
+<p>选一张闭合面，把流动最复杂的区域包在里面。目标是根据面上的流动和受力，求出外部固定测点的声压。以下先保留完整的体声源项，再标出本版在哪一步作近似。</p>
+<h4>第一步　在风洞中分离均匀来流</h4>
+<p>令背景密度、声速和流速分别为 ρ₀、c₀ 和 U，均为常量。用 w 表示流速相对均匀来流的偏差，用 D₀ 表示随背景流的变化率。下标 i、j 表示三个坐标方向，重复下标求和，∂ᵢ 表示对第 i 个坐标求偏导。</p>
+<div class="eq">\rho'=\rho-\rho_0,\quad \mathbf w=\mathbf u-\mathbf U,\quad D_0=\partial_t+\mathbf U\cdot\nabla</div>
+<p>忽略外加体力时，质量和动量守恒可改写为</p>
+<div class="eq">\begin{aligned} D_0\rho'+\partial_i(\rho w_i)&amp;=0,\\ D_0(\rho w_i)+c_0^2\partial_i\rho'&amp;=-\partial_j T_{ij}.\end{aligned}</div>
+<div class="eq">T_{ij}=\rho w_i w_j+(p'-c_0^2\rho')\delta_{ij}-\tau_{ij}</div>
+<p>这里 T 是相对于均匀流的等效应力张量。第一项是非线性动量输运，第二项表示压力与线性密度关系的偏差，最后一项来自黏性应力。δᵢⱼ 在 i 与 j 相等时为 1，其余为 0。即使压力与密度满足线性关系，第一项仍可存在。</p>
+<h4>第二步　把积分面引入守恒方程</h4>
+<p>用 H 标记积分面外部，面外取 1，面内取 0。面随局部速度 v 运动，n 指向外部。δ<sub>S</sub> 表示只在面上起作用的分布，它让体积分转化为面积分。沿空间和时间对 H 求导得到</p>
+<div class="eq">\nabla H=\mathbf n\,\delta_S,\qquad D_0H=-(\mathbf v-\mathbf U)\cdot\mathbf n\,\delta_S</div>
+<p>把两条守恒方程乘以 H，再用乘积求导法则把 H 移进导数。对 H 求导产生的边界项，分别是等效质量通量 Q 和等效载荷 L。</p>
+<div class="eq">\begin{aligned}D_0(H\rho')+\partial_i(H\rho w_i)&amp;=Q\delta_S,\\ D_0(H\rho w_i)+c_0^2\partial_i(H\rho')&amp;=L_i\delta_S-\partial_j(HT_{ij}).\end{aligned}</div>
+<div class="eq">\begin{aligned}
+Q&amp;=\rho_0(\mathbf v-\mathbf U)\cdot\mathbf n+\rho(\mathbf u-\mathbf v)\cdot\mathbf n,\\
+L_i&amp;=p'n_i-\tau_{ij}n_j+\rho w_i[(\mathbf u-\mathbf v)\cdot\mathbf n].
+\end{aligned}</div>
+<p>相对面速度 (u − v) 的法向分量决定流体是否穿面。实壁满足不可穿透条件，该分量为零。固定包络允许流体进出，必须保留这一项。</p>
+<h4>第三步　消去动量，识别三类声源</h4>
+<p>对质量方程施加 D₀，再减去动量方程的散度。均匀背景下两种求导可以交换次序，因此含动量的项相消。令声学变量 pₐ = c₀²ρ′，得到均匀来流下的 FW-H 方程。</p>
+<div class="eq">\mathcal L_0=\frac{1}{c_0^2}D_0^2-\nabla^2</div>
+<div class="eq">\mathcal L_0(Hp_a)=\underbrace{D_0(Q\delta_S)}_{\text{单极子}}-\underbrace{\partial_i(L_i\delta_S)}_{\text{偶极子}}+\underbrace{\partial_i\partial_j(HT_{ij})}_{\text{四极子体声源}}</div>
+<p>左侧描述声波在均匀背景中的线性传播。右侧前两项只需要面上数据，最后一项需要积分面外的体积流场。静止介质中 U = 0，左侧退化为通常的波动算子。</p>
+<h4 id="surface-model">第四步　本版采用的表面源近似</h4>
+<aside class="warn"><strong>省略项</strong>　程序舍去整个四极子体积分，同时忽略面上的黏性牵引。保留的声压为厚度与通量声压、载荷声压之和。</aside>
+<div class="eq">\mathcal L_0(Hp_a)\approx D_0(Q\delta_S)-\nabla\cdot(\mathbf L\delta_S)</div>
+<table><tr><th>积分面</th><th>本版质量通量 Q</th><th>本版载荷 L</th></tr>
+<tr><td>固定实壁</td><td>取 0，仅算压力载荷</td><td>p′n</td></tr>
+<tr><td>旋转实壁</td><td>ρ₀(v − U)·n</td><td>p′n</td></tr>
+<tr><td>固定可渗透面</td><td>ρ(u·n) − ρ₀(U·n)</td><td>p′n + ρ(u·n)(u − U)</td></tr></table>
+<p>固定实壁采用压力载荷模型。均匀来流下，通式中的固定背景排量与时间无关，固定壁面计算不将其作为辐射声源。对固定包络，若流场处处等于参考态，Q 与 L 都应为零。</p>
+<h4>第五步　从表面源到测点声压</h4>
+<p>以静止介质中的固定积分面为例。令 R 为面元到测点的距离，τ 为发射时刻。自由场中，测点在 t 时刻接收到的信号来自各面元不同的发射时刻。</p>
+<div class="eq">R=|\mathbf x-\mathbf y|,\qquad \tau=t-R/c_0</div>
+<div class="eq">\begin{aligned}
+p_a(\mathbf x,t)&amp;\approx p_Q+p_L,\\
+p_Q&amp;=\frac{\partial}{\partial t}\int_S\frac{Q(\mathbf y,\tau)}{4\pi R}\,\mathrm dS,\\
+p_L&amp;=-\nabla_{\mathbf x}\cdot\int_S\frac{\mathbf L(\mathbf y,\tau)}{4\pi R}\,\mathrm dS.
+\end{aligned}</div>
+<p>这里 x 为接收位置，y 为源位置。上式说明为什么必须按传播延迟叠加各面元的贡献。背景流非零时还要计入对流，旋转面还须按发射时刻还原位置、法向和壁速，不能直接套用固定距离公式。</p>
+<aside><b>选面时如何判断风险</b>　若关注桨叶压力载荷产生的叶频音调，可先选择实壁。若关注尾迹或湍流宽带噪声，包络面可以采到内部声源已传播到面上的扰动，但面外新产生的体声仍会遗漏。比较不同包络位置的结果有助于发现风险。结果一致也不能证明体声源可以忽略。</aside>
+<p>进一步阅读可参见<a href="https://ntrs.nasa.gov/citations/20070010579">表面源的时域解推导</a>和<a href="https://ntrs.nasa.gov/citations/20170005478">可渗透面伪声分析</a>。</p>
+<h3 id="frequency-fwh">风洞坐标系下的频域 FW-H 模型</h3>
+<aside class="warn"><b>直接频域积分仅用于风洞坐标系中的固定可穿透面（可渗透面）和固定固壁。</b>面元位置、法向、面积及观测点都固定，面上流场和压力可以随时间变化。均匀平均流沿 x 轴，可取零。旋转桨的轴心即使固定，叶片面元仍在运动。旋转实壁采用时域积分，再分析接收声压频谱。</aside>
+<h4>从时间延迟到相位差</h4>
+<p>令 T 为声波从固定面元 y 到固定观测点 x 的传播时长。每一对面元和测点有各自的 T。固定几何和恒定来流使 T 与发射时刻无关。可先<a href="#delay">拖动声脉冲查看到达时间</a>，再看它怎样进入频域积分。</p>
+<p>采用负指数分析、正指数重建，角频率 ω = 2πf。对时间信号 g 作傅里叶变换，令 τ = t − T，得到</p>
+<div class="eq">\begin{aligned}
+\widehat g(\omega)&amp;=\int_{-\infty}^{\infty}g(t)e^{-i\omega t}\,\mathrm dt,\\
+\mathcal F[g(t-T)]&amp;=e^{-i\omega T}\widehat g(\omega),\\
+\mathcal F[\partial_t g]&amp;=i\omega\widehat g(\omega).
+\end{aligned}</div>
+<p>每个频点上，传播延迟产生 −ωT 的相位变化。相差四分之一周期对应滞后 90°。多个面元的贡献要先按复数相加，再取幅值，否则会遗漏相消干涉。</p>
+<h4>均匀来流下的传播距离</h4>
+<p>令 r 为从源指向测点的位移，M 为有方向的来流马赫数。传播时间 T 内，波前中心被来流带走 UT，波前半径为 c₀T。因此固定测点满足下式。</p>
+<div class="eq">\mathbf r=\mathbf x-\mathbf y,\quad \mathbf M=\mathbf U/c_0,\quad |\mathbf r-\mathbf U T|=c_0T</div>
+<p>令 β² = 1 − |M|²。将距离关系平方并取正根，得到对流修正距离 R₍M₎ 和传播时长 T。</p>
+<div class="eq">\begin{aligned} R_M&amp;=\sqrt{(\mathbf M\cdot\mathbf r)^2+\beta^2|\mathbf r|^2},\\
+T&amp;=\frac{R_M-\mathbf M\cdot\mathbf r}{c_0\beta^2}.
+\end{aligned}</div>
+<p>静止介质中 R₍M₎ 等于几何距离，T = |r|/c₀。来流非零时，控制幅值扩散的距离和决定传播相位的 c₀T 通常不同。斜向传播也要保留来流在传播方向上的投影。</p>
+<h4>从对流波动方程得到固定面频域积分</h4>
+<p>对上一节的表面源近似作时间变换。均匀来流下，随流导数变成下列算子，空间导数仍然保留。</p>
+<div class="eq">\begin{aligned}
+D_\omega&amp;=i\omega+\mathbf U\cdot\nabla,\\
+(c_0^{-2}D_\omega^2-\nabla^2)(H\widehat p_a)
+&amp;=D_\omega(\widehat Q\delta_S)-\nabla\cdot(\widehat{\mathbf L}\delta_S).
+\end{aligned}</div>
+<p>对自由场中的单位脉冲，时域传播核在 t = T 到达。对它作时间变换，得到向外辐射的频域格林函数。</p>
+<div class="eq">\frac{\delta(t-T)}{4\pi R_M}\quad\xrightarrow{\ \mathcal F\ }\quad G_\omega(\mathbf x,\mathbf y)=\frac{e^{-i\omega T}}{4\pi R_M}</div>
+<p>将传播核与上式右端的声源卷积。均匀介质中传播核只依赖两点之差，可把导数移至接收坐标 x，面分布将空间积分限制在 S 上。外部测点的复声压为</p>
+<div class="eq">\widehat p_a=\int_S\left[\widehat Q(i\omega G_\omega+\mathbf U\cdot\nabla_{\mathbf x}G_\omega)
+-\widehat{\mathbf L}\cdot\nabla_{\mathbf x}G_\omega\right]\mathrm dS.</div>
+<p>为区分相位和幅值的贡献，记 B 为载荷与背景通量的组合。对传播核求导后，积分可写成</p>
+<div class="eq">\begin{aligned}
+\mathbf B&amp;=\widehat{\mathbf L}-\mathbf U\widehat Q,\\
+\nabla_{\mathbf x}G_\omega&amp;=-G_\omega(i\omega\nabla_{\mathbf x}T+\nabla_{\mathbf x}\ln R_M),\\
+\widehat p_a&amp;=\int_S G_\omega\left[i\omega(\widehat Q+\mathbf B\cdot\nabla_{\mathbf x}T)
++\mathbf B\cdot\nabla_{\mathbf x}\ln R_M\right]\mathrm dS.
+\end{aligned}</div>
+<p>含 iω 的部分来自时间变化和传播相位，距离衰减的导数给出近场项。两者均保留。静止介质中令 R = |r|、ê = r/R，固定固壁只取压力载荷，此时可直接读出两个距离尺度。</p>
+<div class="eq">\widehat p_a=\int_S\frac{e^{-i\omega R/c_0}}{4\pi R}
+\left(\frac{i\omega}{c_0}+\frac1R\right)\widehat{p'}\,(\mathbf n\cdot\hat{\mathbf e})\,\mathrm dS</div>
+<table><tr><th>风洞中的固定面</th><th>先在各时刻构造声源，再变换到频域</th></tr>
+<tr><td>固定可穿透面</td><td>用瞬时密度、绝对速度、压力扰动构造 Q 和 L。应对通量乘积整体作变换，不能把各变量同频点的谱值直接相乘。</td></tr>
+<tr><td>固定固壁</td><td>取 Q = 0，L = p′n。固定法向可直接乘以复压力。来流非零时仍使用对流传播核。</td></tr></table>
+<h4>从连续变换到输出频点</h4>
+<p>对 N 帧等间隔源数据，在正频点 k 处使用单边峰值约定。下式的 g 代表 Q 或 L 的一个分量，t₀ 为首帧的绝对发射时刻。</p>
+<div class="eq">f_k=\frac{k}{N\Delta t_s},\qquad \widehat g_k=\frac{2}{N}\sum_{j=0}^{N-1}g_j\,e^{-i2\pi f_k(t_0+j\Delta t_s)}</div>
+<p>仅取 0 &lt; k &lt; N/2。输出已经是单边复声压，无需再次乘 2。<a href="#frequency-use">直接选频</a>使用完整发射记录，时域接收序列则须裁剪到共同有效窗。两者的频率分辨率和时间原点可能不同，比较相位前先统一基准。</p>
+<section id="pre"><header class="part"><b>上篇　前处理 · 采集声源</b><br>流场算例 → 设置积分面和采样时钟 → 封卷归档</header>
+<h2 id="surfaces">05　前处理与采样</h2>
+<figure><svg viewBox="0 0 800 232" role="img" aria-label="方案一为闭合包络。方案二左侧为三叶桨，右侧为四叶桨，两副桨的扫掠区分开，接收点在区外。">
+<g stroke="#08736f" stroke-width="3" fill="none"><rect x="30" y="30" width="240" height="146" stroke-dasharray="9 5"/><ellipse cx="145" cy="104" rx="68" ry="28" fill="#acd9d6"/>
+<path d="M270 100 L351 100 M335 92 L351 100 L335 108" stroke="#d07937"/></g>
+<g fill="#f1f8f7" stroke="#08736f" stroke-width="2" stroke-dasharray="6 4">
+<circle cx="470" cy="110" r="66"/><circle cx="670" cy="110" r="66"/></g>
+<path d="M520 60 L570 18 L620 60" stroke="#d07937" stroke-width="2.5" fill="none"/>
+<g fill="#08736f" stroke="#065a59" stroke-width="1.2">
+<g transform="translate(470 110)" aria-label="三叶桨">
+<path transform="rotate(0)" d="M-6 -6 Q-25 -37 -7 -61 Q9 -61 13 -46 Q4 -22 6 -6 Z"/>
+<path transform="rotate(120)" d="M-6 -6 Q-25 -37 -7 -61 Q9 -61 13 -46 Q4 -22 6 -6 Z"/>
+<path transform="rotate(240)" d="M-6 -6 Q-25 -37 -7 -61 Q9 -61 13 -46 Q4 -22 6 -6 Z"/>
+<circle r="11" fill="#183f52"/><circle r="4" fill="#fff"/></g>
+<g transform="translate(670 110)" aria-label="四叶桨">
+<path transform="rotate(45)" d="M-6 -6 Q-25 -37 -7 -61 Q9 -61 13 -46 Q4 -22 6 -6 Z"/>
+<path transform="rotate(135)" d="M-6 -6 Q-25 -37 -7 -61 Q9 -61 13 -46 Q4 -22 6 -6 Z"/>
+<path transform="rotate(225)" d="M-6 -6 Q-25 -37 -7 -61 Q9 -61 13 -46 Q4 -22 6 -6 Z"/>
+<path transform="rotate(315)" d="M-6 -6 Q-25 -37 -7 -61 Q9 -61 13 -46 Q4 -22 6 -6 Z"/>
+<circle r="11" fill="#183f52"/><circle r="4" fill="#fff"/></g>
+</g>
+<g fill="#17374b"><circle cx="360" cy="100" r="6"/><circle cx="570" cy="18" r="6"/>
+<g font-size="18"><text x="109" y="111">固定实体</text><text x="48" y="213">方案一　固定可渗透包络</text><text x="570" y="213" text-anchor="middle">方案二　三叶桨与四叶桨的实壁</text><text x="312" y="139">接收点</text><text x="595" y="24">接收点</text></g></g></svg>
+<figcaption>左图的虚线框是参与积分的包络。右图的两个虚线圆分别表示三叶桨和四叶桨的扫掠区，接收点应在两者之外。实壁采样沿桨叶表面进行。</figcaption></figure>
+<p>包络积分需要密度、绝对速度和压力扰动。实壁积分使用面上压力，旋转时还考虑壁面运动。参考几何只存一次，按发射时间、初相位、旋转轴和角速度还原位置、法向与壁速。无需用户逐帧旋转模型。</p>
+<aside>一个估计可以包含一个包络或多个实壁。请把包络与被它包围的实壁放在不同估计中，避免同一声源重复计入。双桨叠加保留相位，不能直接相加幅值。</aside>
+<p>适用于三维自由场、固定观测点、静止介质或均匀亚声速来流。旋转限匀速实壁。建模前先核对<a href="#axis">来流与转轴的夹角及版本限制</a>。忽略黏性牵引和体四极子。未验证变速、遮挡或真实宽带噪声。</p>
+<h3 id="scope">先看手里有什么数据</h3>
+<table><tr><th>手上的资料</th><th>可以做什么</th><th>开始前先确认</th></tr>
+<tr><td>静止物体的流场算例</td><td>在运行输入中定义一个或多个固定盒，也可采完整实壁。<a href="#pre-ball">看小球示例</a></td><td>实壁需要已有面片。固定盒需要完整的流体侧插值支撑。</td></tr>
+<tr><td>旋转区域和同步瞬时流场</td><td>由具备旋转采样能力的流场程序按区域采集<a href="#pre-prop">单桨</a>或<a href="#pre-pair">双桨</a>。</td><td>每副桨必须对应自己的运动、几何和流场。普通固定算例没有这项运动信息。</td></tr>
+<tr><td>已完成的声源文件对</td><td>直接<a href="#jobs">准备声学作业</a>，可更换测点、组合或分析频点。</td><td>原始文件须成对保留，选面后检查共同接收窗。旋转实壁按时域处理。</td></tr></table>
+<aside class="warn"><strong>先核对旋转数据的来源。</strong>旋转采样要求各区域在同一时刻提供完整流场。真实桨叶受力、区域间通量交换和采样同时运行的完整工况仍待联合验证。只有静止网格、平均载荷或桨叶外形时，无法据此预测双桨干涉噪声。</aside>
+<h3>依据分析目的选面</h3>
+<table><tr><th>工程问题</th><th>建议起点</th><th>复核方法</th></tr>
+<tr><td>静止部件受力引起的辐射</td><td>选完整实壁，细查压力梯度较大的区域。</td><td>对照壁面压力分布和积分载荷的变化频率。</td></tr>
+<tr><td>流动区整体辐射</td><td>用闭合包络围住主要非线性区，避免紧贴实体、出口和耗散区。</td><td>分别平移端面与扩大包络，检查目标谱线幅值和相位是否稳定。</td></tr>
+<tr><td>旋转叶片与双桨干涉</td><td>每副桨设独立实壁，另请求相干合成。桨间相互作用需要已反映在流场载荷中。</td><td>核对轴向、转速符号、初相位、叶频及两副桨的相位关系。</td></tr></table>
+<h3>求解前确定采样窗口和空间位置</h3>
+<p>本节设置属于<strong>流场算例</strong>，不要写到声学作业中。已有封卷文件可直接进入<a href="#post">后处理篇</a>。以下数值仅演示一只固定包络盒，使用前应按本案例坐标修改。</p>
+<div class="cmd">流场运行输入 · 采样片段</div>
+<pre>surface_sampling.output = results/fwh
+surface_sampling.start_step = 101
+surface_sampling.end_step = 500
+surface_sampling.interval_steps = 4
+surface_sampling.envelope.type = permeable
+surface_sampling.envelope.shape = box
+surface_sampling.envelope.lower_corner = 2 2 2
+surface_sampling.envelope.upper_corner = 30 30 30
+surface_sampling.envelope.spacing = 1.2</pre>
+<table><tr><th>采样设置</th><th>是否必填</th><th>选取依据</th></tr>
+<tr><td>output</td><td>普通算例启用时必填</td><td>使用新文件前缀，不带 .h5 或 .xdmf。未声明采样时不产生面时序。</td></tr>
+<tr><td>start_step、end_step</td><td>起点默认 1，终点默认随运行结束</td><td>区间含两端。先排除启动过渡，留足传播时差和完整周期。续算保留绝对步号。</td></tr>
+<tr><td>interval_steps</td><td>默认 1</td><td>以同步全局步为单位，采集步号须为它的正整数倍。例中为 104、108、…、500，共 100 帧。全部面共用这个时钟。</td></tr>
+<tr><td>面名.type</td><td>每个固定面必填</td><td>permeable 表示固定可渗透面。solid 表示实壁。每个积分面名须唯一，可用字母、数字和下划线。</td></tr>
+<tr><td>shape、lower_corner、upper_corner、spacing</td><td>固定包络必填</td><td>固定包络使用轴对齐 box。三个方向上界均大于下界。spacing 为目标最大边长，建议从当地流场格宽量级起步。</td></tr>
+<tr><td>面名.body</td><td>具名实壁必填</td><td>填已有实体名，每个实体只能绑定一次。匿名单体省略。旋转面由支持旋转采样的上游归档提供。</td></tr></table>
+<p>盒面保留请求的角点，沿各边向上取整后等分。例如长 28、目标间距 1.2 时分 24 段，实际间距约 1.167。当前版本不自动把六面移动到网格面，也不接受圆柱、球体或自定义包络。每个闭合盒的全部采样点及其完整流场支撑必须落在同一有效网格层内，并避开固体和切割格。若预检失败，按报出的层与位置移动包络或调整加密区。</p>
+<p>实壁直接取已有实体的面片，固定实壁要求最细层具备相应几何。每个材料面元的顶点与连接关系只保存一次，各时刻保存面元质心处的物理量。</p>
+<p><b>固定实壁的准备。</b>先检查计算包是否包含最细层上的完整壁面几何。具名多体逐一核对实体名，匿名单体省略 <code>body</code>。壁面采样位置由面片决定，不填写 <code>spacing</code>。若薄壁、窄缝处找不到足够的同侧流体支撑，应检查几何和局部网格，避免用邻近实体另一侧的流场代替。</p>
+<p><b>采样时钟。</b>起步、终步和间隔均用正整数。第一个采样步是大于等于起步、且能被间隔整除的最小步号。区间内至少要有一个采样步。声学计算还需要更多连续帧，不能凭采样窗口通过就判断记录足够长。</p>
+<a class="back" href="#start">返回算例索引 ↑</a>
+<h3 id="fixed-run">普通固定算例怎样运行</h3>
+<p>在算例目录中，将几何和网格放入 <code>preprocess.inputs</code>，将下面小球示例中的采样项放入完整的 <code>run.inputs</code>。首次生成计算包时执行第一行。已有匹配的完整包时从第二行开始，检查通过后再执行第三行。</p>
+<div class="cmd">固定算例 · 按顺序逐行执行</div>
+<pre>exaflow_preprocess --config preprocess.inputs
+exaflow --check-config run.inputs
+exaflow --config run.inputs</pre>
+<p>预检核对实体归属、几何和插值支撑。它不会判断采样频率是否足够，也不会替你移动盒面。试算后核对首末采样步、帧数和每个面的面元数，再开始长时间记录。若无需采样，移除整组 <code>surface_sampling.</code> 设置。</p>
+<h3 id="cases">三个算例如何设置采样面</h3>
+<p>以下示例采用风洞固定坐标、沿 +x 的均匀来流和统一的算例单位。小球示例给出普通流场运行输入。单桨和双桨示例列出采集前应核对的物理量，以及封卷后应看到的面名。三个算例的声学作业均可在<a href="#jobs">后处理篇</a>找到。</p>
+<h4 id="pre-ball">甲　小球绕流 · 静止实体</h4>
+<div class="jump"><a href="#sampling">选择间隔与时长</a><a href="#post-ball">转到本例后处理 →</a></div>
+<p>只关心球面压力脉动引起的噪声，优先选择<strong>完整球壁</strong>。关心球体与近尾迹共同向外辐射的声波，可选择<strong>固定可穿透盒</strong>。初次对照可同时采集两面，在后处理分别计算。</p>
+<div class="cmd">流场运行输入 · 采样片段</div>
+<pre>surface_sampling.output = sphere
+surface_sampling.ball.type = solid
+surface_sampling.ball.body = sphere_body
+surface_sampling.box.type = permeable
+surface_sampling.box.shape = box
+surface_sampling.box.lower_corner = -2 -2 -2
+surface_sampling.box.upper_corner = 4 2 2
+surface_sampling.box.spacing = 0.05</pre>
+<p>假设球心在原点，直径 D = 1，当地格宽为 0.05。盒向上游延伸 2D，向下游延伸 4D，为近尾迹多留空间。间距取一个格宽作为试算起点。<strong>这些尺寸没有通用默认值。</strong>若只采包络，删除两行 <code>surface_sampling.ball.</code> 设置。若只采球壁，删除全部 <code>surface_sampling.box.</code> 行。匿名单球还应省略 <code>body</code> 行。</p>
+<aside class="warn"><b>注意尾迹穿面。</b>先确认盒子与完整采样支撑均位于同一有效层。再单独将下游端面从 4D 移到 5D 复算。若主要谱峰随端面明显变化，检查尾迹、网格和边界影响。球壁与盒面所含声源可能不同，二者之差不能直接解释为尾迹噪声。</aside>
+<h4 id="pre-prop">乙　单独螺旋桨 · 一副桨一个实壁面</h4>
+<div class="jump"><a href="#sampling">选择间隔与时长</a><a href="#post-prop">转到本例后处理 →</a></div>
+<p>一副三叶桨绕 +x 轴匀速旋转，轴心在原点，来流速度为 0.08。把三片叶片和随桨转动的轮毂作为一个完整实体。<strong>只选实际与流体接触的固壁。</strong>桨盘、扫掠圆柱和流体区域交界面都不能替代桨叶。静止支架不能并入旋转实体。</p>
+<figure><svg viewBox="0 0 700 300" role="img" aria-label="从轴的正端观察三叶桨。橙色标记随叶片转动，右侧放大显示同一面元的质心">
+<circle cx="158" cy="139" r="119" stroke="#96aeba" stroke-width="1.6" stroke-dasharray="5 5" fill="#f3f8fb"/>
+<g id="propeller" fill="#087c82" stroke="#065f68" stroke-width="1.5">
+<path d="M-14 -12 Q-55 -73 -15 -116 Q14 -116 24 -87 Q5 -53 12 -10 Z"/>
+<path transform="rotate(120)" d="M-14 -12 Q-55 -73 -15 -116 Q14 -116 24 -87 Q5 -53 12 -10 Z"/>
+<path transform="rotate(240)" d="M-14 -12 Q-55 -73 -15 -116 Q14 -116 24 -87 Q5 -53 12 -10 Z"/>
+<circle r="21" fill="#16435b"/><circle r="6" fill="white"/>
+<path d="M-15 -86 H1 V-70 H-15Z" stroke="white" fill="#f29443"/><circle cx="-7" cy="-78" r="3" fill="#743510" stroke="none"/></g>
+<path id="leader" stroke="#b4581b" stroke-dasharray="4 4" stroke-width="1.6" fill="none"/>
+<g transform="translate(370 64) skewX(-10)" stroke="#618b9a" stroke-width="1.4">
+<path d="M0 0H180V144H0Z" fill="#dceef1"/><path d="M60 0V144M120 0V144M0 48H180M0 96H180" fill="none"/>
+<path d="M60 48H120V96H60Z" fill="#ffd6a8" stroke="#b4581b"/></g>
+<circle cx="447.3" cy="136" r="5" fill="#a04014"/><path d="M447 136L554 104H575" fill="none" stroke="#a04014"/>
+<g fill="#173d51" font-size="15"><text x="158" y="285" text-anchor="middle">整副桨 · rotor_7</text>
+<text x="445" y="40" text-anchor="middle">叶片局部放大</text><text x="583" y="109">面元质心</text>
+<text x="447" y="241" text-anchor="middle">逐帧记录密度、绝对速度与压力扰动</text></g></svg>
+<label>桨转角 <input id="prop-angle" type="range" min="0" max="360" value="30"> <output id="prop-phase"></output></label>
+<figcaption>图 5.1　拖动转角，跟踪橙色面元。右侧以叶片为参考，放大显示这一面元。虚线圆代表桨尖轨迹，采样面沿真实桨叶和轮毂表面分布。</figcaption></figure>
+<h4 id="prop-data">采集前核对单桨参数</h4>
+<table><tr><th>核对项</th><th>本例取值</th><th>为什么要看</th></tr>
+<tr><td>实体与归档面</td><td><code>rotor_7</code></td><td>本例用区域 7 的同名面。要能在归档中查到它，不能靠给静止面改名来指定运动。</td></tr>
+<tr><td>转动周期与初相位</td><td>周期 120，时刻 0 为 30°</td><td>正向角速度为 2π/120，约 0.05236 弧度每单位时间。时刻 10 应转到 60°。换起采时刻时保留原相位基准。</td></tr>
+<tr><td>最高关注频率</td><td>三阶叶频 0.075</td><td>每转经过三片叶，基频为 3/120 = 0.025。若同步步长为 0.5，每步采一次，每个目标周期约有 26.7 点。</td></tr>
+<tr><td>记录长度</td><td>稳定后连续 960 帧</td><td>按帧数乘间隔估算，共 480 个时间单位，相当于四转。有效接收窗还要扣除传播时差与首尾损失。</td></tr></table>
+<p><strong>归档时自动完成的工作。</strong>参考顶点和面元连接关系只保存一次。每帧在对应面元质心记录密度、压力扰动和惯性系绝对速度。若源场给出已修正的随体相对速度，采集时会还原绝对速度。后处理按时间和运动记录恢复位置、法向及壁面速度。不要再叠加一次桨尖速度。</p>
+<p>本例假设封卷得到 <code>single.xdmf</code> 与 <code>single.h5</code>。核对面片数、三片叶片、轴心、相位及相邻帧时间，再打开<a href="#post-prop">单桨时域作业</a>。以上数值是核对用的算例条件，无需在声学作业中另填转速或叶片数。</p>
+<h4 id="pre-pair">丙　双螺旋桨 · 两个实体分别采样</h4>
+<div class="jump"><a href="#sampling">选择间隔与时长</a><a href="#post-pair">转到本例后处理 →</a></div>
+<p>两副桨在同一风洞中并排运行，转轴都沿 +x。取各自的完整实壁，按共同的绝对时间采样。下表为教学示例，桨的轴心位置以实际计算包为准。编号不表示上下游次序。</p>
+<table><tr><th>参数</th><th>甲桨 · 三叶</th><th>乙桨 · 四叶</th></tr>
+<tr><td>归档面名</td><td><code>rotor_2</code></td><td><code>rotor_7</code></td></tr>
+<tr><td>周期与旋向</td><td>120，正转</td><td>80，反转</td></tr>
+<tr><td>时刻 0 的相位</td><td>22.5°</td><td>45°</td></tr>
+<tr><td>时刻 10 的相位</td><td>52.5°</td><td>0°</td></tr>
+<tr><td>叶片通过频率</td><td>3/120 = 0.025</td><td>4/80 = 0.050</td></tr></table>
+<p><b>间隔看较快的变化，时长看需要分开的谱线。</b>若两桨都分析至三阶叶频，上限为 0.15。帧间隔 0.25 时每个最高频周期约 26.7 点。若同步步长已是 0.5，即使每步采一次也只有约 13.3 点。此时应先复核流场时间分辨率。不能通过后处理插值补回漏采信息。</p>
+<aside class="warn"><b>0.050 处的谱峰属于哪副桨？</b>甲桨二阶叶频恰好等于乙桨基频。增加记录长度也无法按频率分开这两个同频贡献。用<a href="#post-pair">双桨作业</a>同时输出两项和总声压，保留相位。两次独立单桨计算无法补出相互作用产生的载荷。</aside>
+<figure><svg viewBox="0 0 640 222" role="img" aria-label="同一时钟下三叶甲桨与四叶乙桨的相位变化">
+<g stroke="#99afb9" stroke-dasharray="4 5" fill="none">
+<circle cx="160" cy="94" r="81"/><circle cx="480" cy="94" r="81"/>
+<path d="M160 94V8M480 94V8"/></g>
+<g id="bladeA" fill="#087e86"></g><g id="bladeB" fill="#bc5b24"></g>
+<g font-size="15" fill="#193952" text-anchor="middle"><text id="labelA" x="160" y="206"></text><text id="labelB" x="480" y="206"></text></g></svg>
+<label>共同时间 <input id="clock" type="range" min="0" max="240" step="1" value="0"> <output id="instant"></output></label> <button id="check-pose" type="button">核对时刻 10</button>
+<figcaption>图 5.2　从 +x 端朝轴心看，深色为跟踪叶片。拖动同一时钟，左侧三叶甲桨正转，右侧四叶乙桨反转。时刻 240 两桨分别转过两圈和三圈，同时回到初始姿态。</figcaption></figure>
+<p>角度显示在 0° 至 360° 范围内。跨过零度时，转子仍连续运动。以同一绝对时刻核查两桨姿态，不能把第一帧当作两桨共同的零相位。</p>
+<h3 id="sampling-options">哪些采样参数可以省略</h3>
+<p>固定面运行输入省略采样时钟时，从第 1 个同步步开始，每步采一次，直到运行结束。正式采集前先排除启动过渡。程序不会自动判定流动已稳定。旋转工况应向流场提供方核对实际时钟，不能套用固定面输入的缺省值。</p>
+<h3 id="handover">封卷与断点续算</h3>
+<ol><li><b>正常结束。</b>保留同名的 <code>.xdmf</code> 和 <code>.h5</code>。从前者进入，不改内部引用。另存坐标原点、长度和时间尺度、平均流及转子初相位。</li>
+<li><b>从断点继续。</b>保留父归档原路径，使用匹配的完整断点、原采样面与原时钟，另选新的输出前缀。步号和相位按原时间轴继续。只有断点确认的历史有效，父段后来的帧不能再接入。</li>
+<li><b>多域恢复。</b>背景及各旋转域必须来自同一次完整保存。单独的背景断点无法恢复双桨。保存于两帧之间时，从下一个到期步继续采样。若在第 3 步保存、每 2 步采一次，恢复后保留第 2 步，下一帧为第 4 步。</li></ol>
+<p>转交前检查文件对是否齐全、面名是否与工况相符、时间是否连续。需要合成的两副桨应在同一份 <code>twin.xdmf</code> 中可见。缺帧或缺面时先核查源归档，切勿手工拼接历史。独立归档修复仅适用于它能识别的断点格式。当前多域联合断点须由对应流场程序恢复，不能用普通背景断点或手工改写文件头代替。</p>
+<h3 id="sampling">从目标频率反推采样方案</h3>
+<p>先把转频、叶片数和关注的谐波列成清单，再用下列关系估算需要的空间和时间分辨率。频率、声速和长度必须在同一单位体系下。<strong>以下是建模建议，程序不作目标频带分辨率判定。</strong></p>
+<ol>
+<li><b>频带。</b>每转一周时间为 T<sub>r</sub>，叶片数为 B，叶片通过频率 f<sub>b</sub> = B/T<sub>r</sub>。有量纲转速 n 用转/分表示时为 Bn/60 Hz。若关注第 h 阶叶频，至少覆盖 h f<sub>b</sub>。非定常载荷还要考虑边带，双桨应分别列出两组阶次。</li>
+<li><b>最短波长。</b>均匀介质中，按最不利的逆流传播方向估算 λ<sub>min</sub> = (c₀ − |U|)/f<sub>max</sub>。当地格宽 Δx 对应每波长 λ<sub>min</sub>/Δx 个格。包络面上的实际间距也要分别核算。若主要载荷变化尺度更小，还需解析叶尖、前缘和尾迹等局部结构。</li>
+<li><b>采样。</b>间隔 Δt = 全局同步步长 × interval_steps。最高频每周期点数为 1/(f<sub>max</sub>Δt)。初步方案可先考察每波长 16～24 格、每周期 24～32 点，再分别加密网格和减半采样间隔。此范围是试算起点，不保证特定误差。若间隔已为 1，只能从上游提高时间分辨率。</li>
+<li><b>记录长度。</b>直接频谱间隔 Δf = 1/(NΔt)。要分辨相邻音调，先让 Δf 小于两音间距，再延长记录确认峰值稳定。周期工况宜选整数周期。N 帧中首末时间相差 (N−1)Δt，选频点时使用 NΔt。</li>
+</ol>
+<aside><b>算例　检查三叶桨的第三阶叶频</b><br>设无量纲转动周期为 120，三叶桨的叶频是 0.025，目标上限为 0.075。声速约 0.57735、轴向流速 0.08 时，最短波长约 6.63。格宽 0.25 对应每波长约 26.5 格。取全局步长 0.5、间隔 1，目标周期约有 26.7 个样本。采 960 帧正好覆盖 4 转，发射记录包含 12 个叶频周期和 36 个第三阶叶频周期。运动实壁不填直接频点，后处理按实际有效接收窗分析。以上用于规划采样，与安装包人工样例的工况不同。</aside>
+<aside><b>交给后处理前</b>　核对实际面名、实体、起止时刻、帧数和相邻帧间隔。保存风洞原点、坐标正向、模型安装姿态、参考单位和来流速度。将封卷后的 .xdmf 和 .h5 文件一起移交。漏采的面或时间段无法靠增加观测点补回。</aside>
+<h3 id="resolution">频带与采样估算</h3>
+<p>请统一使用算例单位。页面初值仅用于说明三叶桨周期 120 时第三阶叶频的分辨率。求解器不会读取这些数值。更改数字即可对比网格与采样间隔的影响。估算只在本页进行。</p>
+<div class="jump"><button type="button" id="freq-single">单桨 · 三阶叶频</button><button type="button" id="freq-pair">双桨 · 较高三阶叶频</button></div>
+<div class="eq">\lambda_{\min}=\frac{c_0-|U|}{f_{\max}},\quad N_\lambda=\frac{\lambda_{\min}}{\Delta x},\quad N_T=\frac{1}{f_{\max}\Delta t_s}</div>
+<form id="calc"><label>最高频率<input value="0.075"></label><label>声速<input value="0.577350269"></label><label>沿 x 来流<input value="0.08"></label><label>当地格宽<input value="0.25"></label><label>采样时间间隔<input value="0.5"></label><output id="estimate"></output></form>
+<p>采样间隔取相邻两帧的时间差。若网格加密后仍按相同物理时间间隔采样，每周期点数不会增加。应分别检验两项误差。</p></section>
+<section id="post"><header class="part"><b>下篇　后处理 · 计算观测点声压</b><br>封卷归档 + 观测点表 + 声学作业 → 预检 → 声压结果</header>
+<h2 id="job">06　声学后处理</h2>
+<p>将 .xdmf 与其引用的 .h5 放在同一目录，保留原文件名。另建 job.inputs，作业内相对路径从命令执行目录起算。不要复制前处理的采样设置。</p>
+<h3 id="names">从文件名找到结果列</h3>
+<p>一个作业读取一份归档。用可视化工具打开入口文件，核对面名、参考几何和时间列表，再决定希望输出哪些声压。对于旋转面，预览中看到的可能是参考姿态，不能据此判断转速为零。下表以双桨为例。</p>
+<table><tr><th>对象</th><th>示例</th><th>由谁确定</th></tr>
+<tr><td>文件入口</td><td><code>input.file = twin.xdmf</code></td><td>填已封卷的文件路径，旁边必须有原配数据文件。</td></tr>
+<tr><td>积分面</td><td><code>rotor_2</code>、<code>rotor_7</code></td><td>从该文件读取。即使实体名与面名不同，也要填归档面名。</td></tr>
+<tr><td>输出标签</td><td><code>estimate.pair.surfaces = rotor_2 rotor_7</code></td><td>自定义标签 pair。每个测点均得到该组的声压。</td></tr>
+<tr><td>测点编号</td><td><code>downstream</code></td><td>来自观测点表。先按标签和测点筛选，再按时间或频率查看结果。</td></tr></table>
+<aside class="warn"><strong>先核对平均流方向。</strong>本手册约定平均流沿 x 轴。沿 +x 时填 <code>flow.velocity = 0.08 0 0</code>，沿 −x 时填 <code>flow.velocity = -0.08 0 0</code>，静止介质填 <code>0 0 0</code>。0.08 仅为示例。正负号看气流相对风洞的运动方向。<strong>物体静止不代表介质静止。</strong>省略此项按静止介质计算，程序不会从流场推断平均流。</aside>
+<h3 id="axis">分清远场平均流和螺旋桨转轴</h3>
+<p>远场平均流影响声波的传播路径和时延。转轴、旋向和初相位决定叶片的瞬时位置。风洞中先统一坐标，再检查归档允许的运动。<strong>均匀来流下的时域声学模型本身不要求转轴与来流平行。</strong></p>
+<table><tr><th>使用环节</th><th>适用范围与设置</th></tr>
+<tr><td>当前旋转实壁采集</td><td>标准归档要求轴向为 (1, 0, 0)，参考时刻为 0。各轴可有不同轴心。反转用角速度的负号表示，保持同一正轴。固定面与旋转面分别归档。</td></tr>
+<tr><td>已有兼容的斜装桨数据</td><td>时域传播可按归档中的真实姿态处理斜入流或横流。先用完整预检确认能读取该运动定义。安装角示意用于理解相对速度，不能用它改变归档中的转轴。</td></tr>
+<tr><td>只有轴向流场，想研究斜装</td><td>应取得相应工况的非定常载荷。仅改变平均流输入会改变传播条件，无法补出安装角对叶片载荷的影响。</td></tr></table>
+<h4>开算前检查最不利相位</h4>
+<p>在桨轴方向和垂直桨轴的平面内分解平均流。若桨轴与来流夹角为 α，轴向分量为 U∥ = |U| cos α，横向分量大小为 U⊥ = |U| sin α。桨尖线速度为 V = |Ω|R，R 取整个实壁到转轴的最大距离。转一周时，桨尖会迎着横向气流运动。</p>
+<aside class="warn"><strong>必须满足 M<sub>相对，最大</sub> = √[U∥² + (V + U⊥)²] / c₀ &lt; 1。</strong>程序按完整一转逐桨检查，即使采样不足一转也采用此上界。换旋向只改变最不利相位，不改变最大值。若报警，请先核对单位、轴心、半径和转速。不得通过删去横向分量或改写归档轴向绕过检查。</aside>
+<p><b>示例</b>　来流马赫数为 0.2，桨尖线速度为声速的 0.45 倍。轴向来流时最大相对马赫数约 0.492，横置时增至 0.65。两种姿态均满足相对速度条件。若横置时桨尖速度升至声速的 0.8 倍，合成值达到 1，程序将拒绝该工况。</p>
+<aside class="warn"><strong>运动实壁只采用时域 FW-H。</strong>这是本手册的工程使用要求。单桨、双桨作业均须省略整行 <code>frequency.bins</code>。斜入流或横向来流作业若指定直接频点，完整预检会报错。需要叶频和谐波时，先得到接收声压时迹，再对稳定的共同接收窗做频谱分析。安装介质中的人工双桨示例还输出直接频点，用于核验程序。新建工程作业请采用下列时域示例。</aside>
+<figure><svg viewBox="0 0 600 200" role="img" aria-label="改变桨轴与来流的夹角，查看最大相对马赫数">
+<path d="M30 100H284L268 91M284 100L268 109" stroke="#0b8189" stroke-width="4" fill="none"/>
+<g id="tilt"><path d="M120 100H280" stroke="#ac561d" stroke-width="4"/><path d="M200 21V179" stroke="#1b527c" stroke-width="9"/></g>
+<g fill="#183247" font-size="16"><text x="30" y="80">来流 +x</text><text x="338" y="50">最大相对马赫数</text><text x="338" y="105" font-size="36" id="mach"></text><text x="338" y="155">来流 0.20　桨尖 0.45</text></g></svg>
+<label>安装角 <input id="angle" type="range" min="0" max="90" value="30"> <output id="degrees"></output></label>
+<figcaption>图 6.1　此图仅演示声学模型的速度条件。橙色为转轴，蓝色为桨盘侧视线。拖动安装角，比较不同姿态下最不利相位的相对速率。这里各速度均以声速为单位。</figcaption></figure>
+<h3 id="jobs">三个算例的声学作业</h3>
+<p>每行写一项，井号后可加注释。至少定义一条估计，每条选择一个固定包络，或一组互不重复的实壁。不同包络分别计算。标签须唯一，最长 255 个 UTF-8 字节，不含空白、点和路径分隔符。</p>
+<p>以下每段单独保存为一个作业。入口文件对应前处理输出，文件名以实际封卷结果为准。每个作业都需配套<a href="#mics">观测点表</a>。示例假定实际平均流为 +0.08，声速大于该值。首次计算保留缺省的二阶时间精度和自动批长。</p>
+<h4 id="post-ball">甲　小球绕流 · 分别评估球壁与包络</h4>
+<div class="jump"><a href="#pre-ball">← 核对采样面</a><a href="#mics">准备测点表</a><a href="#run">执行作业 →</a></div>
+<div class="cmd">声学作业 · job.inputs</div>
+<pre>input.file = sphere.xdmf
+observer.file = observers.csv
+flow.velocity = 0.08 0 0
+estimate.wall.surfaces = ball
+estimate.envelope.surfaces = box</pre>
+<p>只采一种面时，删除另一条估计。<strong>不要把 ball 和 box 写在同一条估计里</strong>，否则会重复计入球体贡献。建议先看时迹，再按记录长度<a href="#fixed-bins">为固定面选择频点</a>。</p>
+<h4 id="post-prop">乙　单独螺旋桨 · 输出整桨时迹</h4>
+<div class="jump"><a href="#pre-prop">← 核对采样面</a><a href="#mics">准备测点表</a><a href="#run">执行作业 →</a></div>
+<div class="cmd">声学作业 · job.inputs</div>
+<pre>input.file = single.xdmf
+observer.file = observers.csv
+flow.velocity = 0.08 0 0
+estimate.blades.surfaces = rotor_7</pre>
+<p>在结果中选择 <code>blades</code> 和指定测点。先看有效接收窗有多少完整转动周期，再看 0.025、0.050、0.075 附近的时迹频谱。若桨在静止介质中自转，把平均流设为 <code>0 0 0</code>。桨尖速度和叶片相对速度都不能用作平均流。</p>
+<h4 id="post-pair">丙　双螺旋桨 · 同时获取分项与合成时迹</h4>
+<div class="jump"><a href="#pre-pair">← 核对采样面</a><a href="#mics">准备测点表</a><a href="#run">执行作业 →</a></div>
+<div class="cmd">声学作业 · job.inputs</div>
+<pre>input.file = twin.xdmf
+observer.file = observers.csv
+flow.velocity = 0.08 0 0
+estimate.A.surfaces = rotor_2
+estimate.B.surfaces = rotor_7
+estimate.pair.surfaces = rotor_2 rotor_7</pre>
+<p>在同一测点选取 A、B 和 pair 的共同有效时段，按接收时间对齐。<strong>反转不改变风洞来流方向。</strong>在同一时间基准下，总声压应与两个分项的瞬时声压之和相符。若时间格点不同，先对齐再比较，不要按表格行号相加。</p>
+<p>分析重合的 0.050 谱线时，三个结果使用同一截取区间、窗函数和相位原点。若两项相位接近相反，总幅值可能小于任一分项。不要直接相加幅值、峰值或分贝。</p>
+<h3 id="mics">准备观测点表</h3>
+<p>将下表另存为 <code>observers.csv</code>。下列观测点坐标仅作格式说明，须按案例几何选取。</p>
+<div class="cmd">观测点表 · observers.csv</div>
+<pre>id,x,y,z
+downstream,100,0,0
+side,0,100,0</pre>
+<p><strong>必须提供观测点表。</strong>在执行命令的目录中放置 <code>job.inputs</code>、测点表和文件对，或显式填写实际路径。按示例保留英文表头和列顺序，用半角逗号分隔，坐标列只填数字。每行一个点，标识唯一且不超过 1024 个 UTF-8 字节。坐标为风洞固定坐标，单位与归档一致。例如桨心在 (10, 0, 0)，测点在其正下游 30 个长度单位处，则填 (40, 0, 0)。测点不随桨旋转。点应在所有选定闭合面之外，旋转时还需在各桨扫掠包围圆柱之外。作业文件至多 1 MiB，作业和观测点表每行至多 65536 字节。</p>
+<p><b>测点太远或分散时怎么办？</b>同一组测点必须有共同的有效接收时段。先用一个代表性测点完成预检，再增加测点。若某个远点使共同时间窗消失，可延长采集记录，或分组作业并在比较时取共同区间。</p>
+<h3 id="options">缺省设置及其依据</h3>
+<table><tr><th>设置</th><th>省略时</th><th>含义</th></tr>
+<tr><td>flow.velocity</td><td>0 0 0</td><td>按 x、y、z 顺序给出实际来流，速度与归档声速使用相同单位。</td></tr>
+<tr><td>time.order</td><td>2</td><td>时域精度设置。可选 4，需要更长的连续记录，首尾会损失更多点。</td></tr>
+<tr><td>block.frames</td><td>自动</td><td>每批读取帧数。默认从 4 减至 1 以适应预算，显式设置 1～64 时固定。</td></tr>
+<tr><td>frequency.bins</td><td>仅时域</td><td>仅固定面使用。空格分隔的正整数序号，不能重复。省略整行即可关闭频域。</td></tr></table>
+<p>零来流对应静止介质，不能替代未知来流。默认二阶便于保留更多首尾数据。自动批长兼顾读取次数和内存，通常无需调整。省略频点时只输出时迹，避免在记录长度尚未确认时指定错误的谱线。</p>
+<h4 id="fixed-bins">固定面怎样选频点</h4>
+<p><strong>固定面同时要时迹和频点时</strong>，在小球作业中追加一行。例如源记录有 128 帧、间隔为 0.25，频率间隔为 1/32。下列序号对应 0.125、0.250 和 0.375，均以算例时间的倒数表示。</p>
+<div class="cmd">仅固定面 · 追加到声学作业</div>
+<pre>frequency.bins = 4 8 12</pre>
+<p>序号在整个作业中生效，不能填赫兹值、零频或奈奎斯特点。旋转实壁作业按时域流程处理，省略整行，使用接收时迹的实际时间间隔分析频谱。</p>
+<h3>五项常用设置怎么选</h3>
+<dl><dt><b>输入与观测点</b></dt><dd><code>input.file</code> 和 <code>observer.file</code> 均为必填项。入口负责确定几何、时间轴和运动信息。换观测点只需重做声学计算。研究指向性时，把接收点放在以同一参考中心为圆心的等半径圆弧上，注明角度零点和正向。</dd>
+<dt><b>估计面组</b></dt><dd>至少声明一项 <code>estimate.标签.surfaces</code>。要找出主导部件，可先比较单面，再看联合结果。要评估包络位置敏感性，把两个包络分成两项估计，不要合并。</dd>
+<dt><b>来流</b></dt><dd>使用与流场一致的远处均匀速度。若流动沿 +x 且速度为 0.08，填 <code>flow.velocity = 0.08 0 0</code>。即使壁面静止，选错来流也会改变传播时间和相位。叶片相对介质的速度为 v − U。仅在轴向来流算例中，最大相对速度可按 √[(|Ω|R)² + |U|²] 估算，R 为最大到轴距离。斜入流时两速度不再处处垂直，不能套用此式。</dd>
+<dt><b>时间精度和输出频点</b></dt><dd>日常分析先用二阶。载荷平滑且关心高次谐波时，可用四阶做敏感性对照。若二者差别明显，先提高采样频率。四阶无法恢复漏采的信息。目标频率不落在离散谱线上时，检查相邻频点并调整记录长度。</dd>
+<dt><b>资源</b></dt><dd>优先让程序选择批长。内存预算不足时，先看报告中占用最大的项目。观测点历史占主导就拆分观测点，频谱占主导就减少频点。拆分作业可能改变有效接收窗，比较时取共同区间。</dd></dl>
+<h2 id="window">07　理解有效时间窗和频率</h2>
+<h3 id="delay">延迟时间演示 · 同一脉冲何时到达</h3>
+<p><b>发射时刻 τ</b> 是面元产生扰动的时间，<b>接收时刻 t</b> 是测点分析该扰动的时间。两者之差 T 是传播时长。工程上常说的“迟滞时间”也可指由接收时刻反推的源时刻，因此这里分别标记。</p>
+<div class="eq">t=\tau+T,\qquad |\mathbf x-\mathbf y(\tau)-\mathbf U T|=c_0T</div>
+<p>下面的固定声源在 0 ms 发出一个脉冲，两支传声器与它各相距 3.4 m，声速为 340 m/s。正 x 向右。先让来流马赫数为零，再增大来流，观察波前中心的移动和两支传声器的到达顺序。</p>
+<figure><svg viewBox="0 0 740 290" role="img" aria-label="风洞中一个脉冲的波前随来流向右平移。下方时间轴分别显示上游和下游的到达时刻。">
+<defs><clipPath id="tunnel-view"><rect x="8" y="5" width="724" height="160" rx="9"/></clipPath></defs>
+<g clip-path="url(#tunnel-view)"><rect width="740" height="170" fill="#edf5f8"/>
+<circle id="front" cy="85" fill="#98d9d7" fill-opacity=".32" stroke="#08736f" stroke-width="3"/>
+<path d="M18 85H722" stroke="#7895a5" stroke-dasharray="5 5"/>
+<path d="M370 61V109" stroke="#173b51" stroke-width="3"/>
+<circle id="origin-wave" cy="85" r="4" fill="#08736f"/>
+<circle id="left-mic" cx="250" cy="85" r="7"/><circle id="right-mic" cx="490" cy="85" r="7"/>
+<g fill="#183c52" font-size="16" text-anchor="middle"><text x="250" y="56">左测点</text><text x="370" y="132">固定声源</text><text x="490" y="56">右测点</text><text x="650" y="32">+x →</text></g></g>
+<g stroke="#cbdce4" stroke-width="6"><path d="M132 207H672"/><path d="M132 250H672"/></g>
+<path id="now-line" stroke="#133d5b" stroke-width="2"/>
+<g fill="#193e55" font-size="16"><text x="16" y="212">左测点到达</text><text x="16" y="255">右测点到达</text><text x="126" y="282">0</text><text x="383" y="282">10 ms</text><text x="644" y="282">20 ms</text>
+<circle id="left-time" cy="207" r="6" fill="#b15d21"/><circle id="right-time" cy="250" r="6" fill="#08736f"/>
+<text id="left-value" y="194" text-anchor="middle" fill="#a44c13"></text><text id="right-value" y="237" text-anchor="middle" fill="#076961"></text></g></svg>
+<label>来流马赫数 <input type="range" min="0" max="0.4" step="0.01" value="0.2" id="delay-mach"> <output id="delay-m"></output></label><br>
+<label>发射后时间 <input type="range" min="0" max="20" step="0.01" value="10" id="elapsed"> <output id="delay-t"></output></label>
+<button type="button" id="pulse">播放脉冲</button>
+<p id="arrivals"></p>
+<figcaption>图 7.1　上图为波前截面，绿色圆点表示随来流移动的波前中心。测点变色表示脉冲已经到过。下图竖线为当前时刻，彩色标记为到达时刻。马赫数仅用于演示传播规律。</figcaption></figure>
+<div class="eq">T_{\rm left}=\frac{R}{c_0-U},\qquad T_{\rm right}=\frac{R}{c_0+U}</div>
+<p>当来流马赫数为 0.2 时，右侧顺流测点在 8.33 ms 收到脉冲，左侧逆流测点在 12.50 ms 收到。若改为连续发声，在同一接收时刻 15 ms，左侧分析的是 2.50 ms 发出的声音，右侧分析的是 6.67 ms 发出的声音。以上两个分式只适用于轴向共线情形。</p>
+<aside><b>转动的叶片</b>　面元位置 y 随发射时刻 τ 改变。回推时应使用发射时的姿态。不能用接收时的桨叶位置计算距离，也不能将整副桨的所有面元平移同一个时间间隔。固定面对应的相位关系见<a href="#frequency-fwh">频域 FW-H 推导</a>。</aside>
+<h3 id="valid-window">为什么接收时迹比采样记录短</h3>
+<p>同一时刻的总声压需要所有面元都能提供相应的发射记录。传播较远的面元限制可用起点，较近的面元限制可用终点，时间求导还需要首尾邻帧。</p>
+<figure><svg viewBox="0 0 800 198" role="img" aria-label="不同传播距离造成到达时刻错开。共同有效窗取两个可用区间的交集。">
+<path d="M290 16V177H555V16Z" fill="#c1e6db"/><g stroke-width="13" stroke-linecap="round"><path d="M156 43H555" stroke="#146280"/><path d="M290 92H693" stroke="#c67530"/><path d="M290 143H555" stroke="#08736f"/></g>
+<g font-size="19"><text x="18" y="50">近点可用</text><text x="18" y="99">远点可用</text><text x="18" y="150">共同有效</text><text x="351" y="180">保留的接收窗</text><text x="650" y="182">时间 →</text></g></svg><figcaption>距离差越大，交集可能越短。差分和插值还会占用首尾若干帧。</figcaption></figure>
+<p>独立估计保留各自的有效窗。纯旋转面同时请求每个单面和全部面的联合估计时，所有分项在共同时间网格上输出。程序使用绝对时刻，续算段首不会把相位归零。</p>
+<h3 id="frequency-use">固定面选频与运动面时迹分析</h3>
+<p>运动实壁先截取稳定、等间隔的有效接收时迹。若截取 M 点，接收间隔为 δt，频谱间隔为 1/(Mδt)。使用实际接收点数，不能直接套用归档帧数。</p>
+<p>固定面直接选频时，若共有 N 帧，帧间隔为 Δt，则第 k 个频点为 k/(NΔt)，要求 0 &lt; k &lt; N/2。例如 128 帧、间隔 0.25，第 4 点为 0.125。每周期采样数为 1/(fΔt)。奈奎斯特界限仅说明能否区分频率，工程上仍应缩短间隔复核高频幅相。直接频域使用完整发射记录，周期不匹配可能产生谱泄漏。时域截取接收窗后再变换，两者可能不同。</p>
+<h3>怎样判断结果是否足够稳定</h3>
+<p>保持观测点、坐标系和绝对时间基准一致。先只改变采样间隔，再只改变空间分辨率，最后检查包络位置和记录长度的影响。比较同一物理频率的复声压。若 N 或 Δt 改变，应重新计算序号。接近相消或指向性零点时相位很敏感，应同时检查绝对声压及邻近方向。</p>
+<h2 id="run">08　估算、预检和计算</h2>
+<p>在包含作业和观测点表的目录中打开终端。先用 <code>fwh --help</code> 查阅命令。以下三步分别执行，每一步确认无误后再继续。</p>
+<h4>第一步　估算资源</h4>
+<div class="cmd">终端命令</div>
+<pre>fwh --estimate job.inputs pressure.csv</pre>
+<p>看到 <code>estimate-only</code> 后核对测点数、源帧数、内存和输出空间。若显示 <code>default, still medium</code>，说明没有指定平均流。风洞有来流时请先修改作业。此步只读设置、文件头与尺寸，不能判断是否有共同接收窗。</p>
+<h4>第二步　完整预检</h4>
+<div class="cmd">终端命令</div>
+<pre>fwh --check-config job.inputs pressure.csv</pre>
+<p>完整回放并积分。看到 <code>CONFIG_OK</code> 后核对有效接收区间和点数。预检不生成结果。若估算或预检时省略输出路径，程序不会检查目标目录。资源预估不锁定空间。</p>
+<h4>第三步　保存声压</h4>
+<div class="cmd">终端命令</div>
+<pre>fwh job.inputs pressure.csv</pre>
+<p>正式运行会重新计算。结果发布后应同时看到 <code>pressure.csv</code> 和 <code>pressure.csv.json</code>。再次计算请换一个新文件名。</p>
+<details><summary>怎样读终端摘要和作业记录</summary><p>终端摘要最多显示五组接收窗。重定向或批处理时以完整记录为准。估算与预检的标准输出中保留结构化记录，完整预检另有成功标志。</p>
+<table><tr><th>记录项</th><th>核对内容</th></tr>
+<tr><td>flow_velocity_source</td><td>input 表示显式给定，default 表示采用静止介质。再看 flow_velocity 核对符号和大小。</td></tr>
+<tr><td>surface_panels</td><td>按归档面名查面元数。作业右侧应填这里的面名。</td></tr>
+<tr><td>peak_estimate_bytes、disk_required_bytes</td><td>内存峰值估计与输出空间预算，单位为字节。两项都不是实测值。</td></tr>
+<tr><td>windows</td><td>完整预检或计算后按标签查看首末接收时刻和有效点数。估算阶段该项为空。</td></tr></table></details>
+<p>运行预算默认取可用内存的 75%，可用 <code>--memory-mib 512</code> 收紧至 512 MiB。<code>--workers 1</code> 为默认，可减少内存和调度开销。2～4 仅对多个独立积分任务有用。重复请求共享计算，联合双桨不会拆开。并行可能增加内存与等待，宜在本机先对照计时。预估不会锁定资源。</p>
+<h2 id="results">09　读结果和处理失败</h2>
+<p>结果表六列依次为估计名、观测点、时域或频域、接收时间或频率、实部、虚部。时域实部即声压，虚部为零。频域为按 2/N 归一化的单边复声压，采用正时间指数重建。幅值为复数模，相位为从正实轴量起的辐角。归档量为无量纲值，未经换算不能直接报告分贝。</p>
+<p>保留同名 .json 记录，核对实际来流、时间步、有效窗、校验等级和结果摘要。仅有结构检查的人工档不能证明场值来源。已有目标不会覆盖。以正式 CSV 出现为发布完成标志，并核对配套记录。若只有记录，先确认作业已停止，再另选目标重算。</p>
+<h3 id="errors">按提示定位问题</h3>
+<table><tr><th>提示或现象</th><th>处理建议</th></tr>
+<tr><td>unknown surface</td><td>按提示列出的面名修正等号右侧。单桨示例为 rotor_7，blades 只是结果标签。面名不一定等于实体名。</td></tr>
+<tr><td>expected id,x,y,z</td><td>检查<a href="#mics">观测点表</a>的首行、分隔符和列顺序。作业只填写文件路径。</td></tr>
+<tr><td>inside bounding cylinder</td><td>核对提示中的测点编号。将测点放在整副桨的扫掠包围圆柱外，避开圆柱边界。</td></tr>
+<tr><td>relative blade tip Mach</td><td>按<a href="#axis">最不利相位</a>检查风速单位、轴心、半径和角速度。不能只看风洞来流马赫数。</td></tr>
+<tr><td>omit frequency.bins</td><td>删除整个频点设置行，保留正确的风洞来流。先求时迹，再做频谱分析。</td></tr>
+<tr><td>output already exists</td><td>结果表或配套记录已存在。保留历史结果，换用新输出名。</td></tr>
+<tr><td>无共同接收窗</td><td>延长采样记录，或拆开距离差过大的观测点。旋转时报告的缺口只反映当前边界。</td></tr>
+<tr><td>返回 2</td><td>按文件、行列、估计名或观测点提示修正输入，检查目标重名。</td></tr>
+<tr><td>返回 3 或 4</td><td>分别检查资源预算和文件访问。减少观测点或频点，释放空间或换可写目录。</td></tr>
+<tr><td>源归档中断</td><td>保留原件，使用匹配的断点恢复授权前缀到新目录，回放核对后重新预检。没有有效断点时请勿手工拼接。详见安装介质中的恢复说明。</td></tr></table>
+<h3>从复声压到工程量</h3>
+<p>对一条频谱记录，实部为 a、虚部为 b，单边峰值为 √(a²+b²)。单一正弦音调的有效值为峰值除以 √2。若同一时钟上两副桨分别得到 3+4i 和 −3+4i，两者幅值都是 5，合成后为 8i，幅值为 8。比较单桨时保留相位信息，优先使用程序输出的联合项。</p>
+<p>若每个无量纲长度、时间、压力单位分别对应 L* 米、T* 秒、P* 帕，则实际距离为 xL*，实际频率为 f/T*，实际声压为 p′P*。这些尺度应取自流场算例的换算关系。确认物理单位后才可按 20 log₁₀(p<sub>rms</sub>/p<sub>ref</sub>) 计算声压级。参考声压取决于报告规范，须在结果中注明。不要把某条谱线的峰值直接当成全频段有效值。</p>
+<details><summary>提交工程分析报告前的复核清单</summary>
+<ul><li>写明采用的包络或壁面、忽略项、介质假设和适用频带。</li><li>附上几何尺度、轴向、转速、初相位、来流、测点表和参考压力。</li><li>区分源记录、接收窗、频点间隔、峰值和有效值。保留配置记录和源归档身份。</li><li>至少检查一次时间分辨率与一次空间分辨率敏感性。包络方案另查尾迹穿面影响。</li><li>人工校核验证了特定条件下的声学计算，实际工程结论还需要流场和载荷验证。</li></ul></details>
+</section><div class="route"><h2 id="start">10　案例导航</h2>
+<p><strong>还没开始采样</strong>　先选左侧工况，设置采样面和时间窗。<br><strong>已有封卷文件</strong>　直接打开对应的声学作业，准备测点表。</p>
+<table><tr><th>工况</th><th>前处理</th><th>后处理</th></tr>
+<tr><td>小球绕流</td><td><a href="#pre-ball">球壁或包络</a></td><td><a href="#post-ball">分别评估</a></td></tr>
+<tr><td>单桨</td><td><a href="#pre-prop">单桨实壁采样演示</a></td><td><a href="#post-prop">整桨时迹</a></td></tr>
+<tr><td>双桨</td><td><a href="#pre-pair">同时采两面</a></td><td><a href="#post-pair">分项与合成</a></td></tr></table>
+<p><a href="#sampling">规划采样</a> · <a href="#mics">观测点表</a> · <a href="#run">执行作业</a> · <a href="#errors">排查问题</a></p></div>
+<aside><strong>首次使用先记住三点</strong><ul><li>风洞来流沿 +x 时，填写实际的正向流速。模型固定不代表来流为零。</li><li>同一物体的球壁和包络分别计算。双桨使用同一时钟，按相位合成。</li><li>运动实壁采用时域计算。频谱从接收声压时迹提取。</li></ul></aside>
+<h2 id="parameters">11　参数速查</h2>
+<div class="jump"><a href="#fixed-run">固定面运行命令</a><a href="#prop-data">旋转采集条件</a><a href="#handover">断点与交接</a><a href="#fixed-bins">固定面选频</a><a href="#run">声学预检</a></div>
+<p>点击设置分组可查看取值依据和完整示例。省略可选项前先确认物理含义。</p>
+<table><tr><th>输入位置</th><th>设置</th><th>默认或要求</th></tr>
+<tr><td>流场准备</td><td><a href="#scope">实体、几何与运动</a></td><td>固定实壁需完整面片。旋转还需区域运动和同步场，声学作业不补填运动。</td></tr>
+<tr><td>运行</td><td><a href="#sampling-options">surface_sampling.output</a></td><td>采样时指定新前缀</td></tr>
+<tr><td>运行</td><td><a href="#sampling-options">start_step / end_step / interval_steps</a></td><td>1 / 随运行结束 / 1</td></tr>
+<tr><td>运行</td><td><a href="#cases">type / body / shape</a></td><td>按面指定实体或盒几何</td></tr>
+<tr><td>声学作业</td><td><a href="#mics">input.file / observer.file</a></td><td>均必填</td></tr>
+<tr><td>声学作业</td><td><a href="#axis">flow.velocity</a></td><td>默认 0 0 0</td></tr>
+<tr><td>声学作业</td><td><a href="#jobs">estimate.名称.surfaces</a></td><td>按估计列出归档面名</td></tr>
+<tr><td>声学作业</td><td><a href="#options">time.order / block.frames / frequency.bins</a></td><td>2 / 自动 / 仅时域</td></tr></table>
+<h2 id="reading">附录　符号与文献</h2><p>ρ₀ 为参考密度，c₀ 为介质声速，U 为远场平均流，u 为当地绝对流速，v 为壁面速度，n 为外法向，ν 为运动黏度，Δtₛ 为采样时间间隔。</p>
+<p>Farassat 的<a href="https://ntrs.nasa.gov/citations/20070010579">表面源表述及其物理假设</a>解释了亚声速运动面与接收时间的关系。Lopes 等的<a href="https://ntrs.nasa.gov/citations/20170005478">可渗透面伪声研究</a>说明了省略体积分后为什么需要对照不同包络位置。</p>
+<p>Ghorbaniasl 与 Lacor 的<a href="https://doi.org/10.1016/j.jsv.2011.08.018">斜入流螺旋桨噪声研究</a>讨论了任意方向均匀流中的运动声源。本版采用给定压力载荷的简化三叶桨验证时域积分。真实斜装桨的非定常载荷应由相应姿态的流场计算提供。</p><p><a href="#top">返回页首 ↑</a></p></main><nav id="toc" aria-label="本章内容"></nav></div></body></html>
