@@ -137,14 +137,14 @@ def check(args):
                     if args.cross:
                         old = args.cross.resolve() / "exaflow"
                         if trajectory(work, old, cfg, "old", 3) != values["h35/odd"]:
-                            raise ValueError("C odd state mismatch")
+                            raise ValueError("Peer odd state mismatch")
                         if trajectory(work, exe, cfg, "two", 4, 2, "old_3") != state:
-                            raise ValueError("C to baseline restart mismatch")
+                            raise ValueError("Peer to baseline restart mismatch")
                         if trajectory(
                             work, old, cfg, "back", 5, 1, "two_4"
                         ) != trajectory(work, exe, cfg, "direct", 5):
                             raise ValueError("Rollback restart mismatch")
-                        print("C/1 -> LES/2 -> C/1 OK", flush=True)
+                        print("Peer/1 -> LES/2 -> Peer/1 OK", flush=True)
                     if not args.record:
                         run(
                             work,
@@ -177,7 +177,9 @@ def check(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bin", type=Path)
-    parser.add_argument("--cross", type=Path, help="original C bin for restart checks")
+    parser.add_argument(
+        "--cross", type=Path, help="previous release bin directory for restart checks"
+    )
     parser.add_argument(
         "--record", type=Path, help="new reference file, C binaries only"
     )

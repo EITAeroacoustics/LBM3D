@@ -11,9 +11,9 @@ done
 for tool in exaflow exaflow_preprocess lbm3d_layout; do
     test -x "$prefix/bin/$tool"
 done
-cp -R Release/LES/{inputs,check.py,expected.json,RUNTIME.md} "$prefix/"
+cp -R Release/LES/{inputs,check.py,expected.json,RUNTIME.md,notices} "$prefix/"
 cp Release/LES/VERSION "$prefix/"
 cd "$prefix"
-find bin share inputs -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >SHA256SUMS
+find bin share inputs notices -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >SHA256SUMS
 sha256sum VERSION check.py expected.json RUNTIME.md >>SHA256SUMS
 sha256sum --quiet -c SHA256SUMS

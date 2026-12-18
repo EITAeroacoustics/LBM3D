@@ -1,8 +1,8 @@
-Source/LBM3D/Smagorinsky.H: 成功
-Source/LBM3D/RelaxationPolicy.H: 成功
-Source/LBM3D/PhysicsParameters.H: 成功
-Source/LBM3D/Collision.H: 成功
-Source/LBM3D/Moments.H: 成功
+Source/LBM3D/Smagorinsky.H: OK
+Source/LBM3D/RelaxationPolicy.H: OK
+Source/LBM3D/PhysicsParameters.H: OK
+Source/LBM3D/Collision.H: OK
+Source/LBM3D/Moments.H: OK
 C archive verified, 45838 time steps, 24 spectra
 h48 low [4.9429, 0.0889, -0.1798]
 h48 high [4.9106, 0.0634, -0.1803]

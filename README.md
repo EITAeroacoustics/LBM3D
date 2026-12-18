@@ -1,6 +1,6 @@
 # exaflow
 
-> 本分支维护 [LES 冻结基线](Release/LES/README.md)的 A5 LES 和 W2.2 C 版平壁 Spalding。曲面 WMLES 已从维护版移除。[清理范围与兼容性](Tests/Reviews/les_cleanup_20261218/README.md)列出复核结果和回退办法。
+> 当前 LES 冻结版为 [exaflow-les-baseline-20261219](Release/LES/README.md)，保留 A5 LES 与 W2.2 C 版平壁 Spalding。[维护审查](Tests/Reviews/les_cleanup_20261218/README.md)记录曲面 WMLES 清理及 SDK 迁移。原版 `exaflow-les-baseline-20261218` 可独立回退。
 
 [核心开发基线](BASELINE.md) · [使用手册](Examples/README.md) · [定版证据](Tests/Reviews/exaflow_core_20261215/README.md)
 
