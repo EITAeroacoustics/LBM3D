@@ -13,6 +13,9 @@ SCRIPTS = {
     "Benchmarks/ChannelWMLES/compare_mkm.py": "window-unit flat-replay",
     "Benchmarks/TGV3D/T07_dns_re1600.py": "a5-decay",
     "Benchmarks/TGV3D/smagorinsky_decay.py": "a5-decay",
+    "Tests/Reviews/les_main_20261219/windows.py": "m3-windows",
+    "Tests/Reviews/les_main_20261219/mature.py": "m3-mature",
+    "Tests/Reviews/les_main_20261219/stl.py": "m3-stl",
     "Tests/Reviews/test_wmles_targets.py": "window-unit",
     "Tools/wmles_regression.py": "window-unit",
 }

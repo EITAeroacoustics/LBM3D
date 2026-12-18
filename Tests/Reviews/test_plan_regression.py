@@ -410,7 +410,16 @@ class SelectionTest(unittest.TestCase):
         expanded = rules.supplement(paths, selected)
         self.assertNotIn("wmles", expanded["additional"])
         self.assertTrue(
-            {"channel", "window-unit", "flat-replay", "a5-decay"} <= expanded["jobs"].keys()
+            {
+                "channel",
+                "window-unit",
+                "flat-replay",
+                "a5-decay",
+                "m3-windows",
+                "m3-mature",
+                "m3-stl",
+            }
+            <= expanded["jobs"].keys()
         )
         unknown = "Benchmarks/ChannelWMLES/receiver_20261215/new.csv"
         self.assertEqual(regression.plan([unknown])["unmapped"], [unknown])

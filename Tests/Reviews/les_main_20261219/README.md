@@ -1,5 +1,7 @@
 # LES 与主线集成 · M0～M2
 
+后续核验见 [M3 物理与集成回归](M3.md)。
+
 2026-12-19。本地 GPU 工作站的独立分支 `codex/les-main-integration` 已通过本轮短程集成检查。建议进入 M3。未推送，未合入 main，未更新冻结版本，未扩大物理签收范围。
 
 [范围及回退点](SCOPE.md) · [核验摘要与原始数值](checks.md) · [冻结版物理依据](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)
