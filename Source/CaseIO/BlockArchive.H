@@ -39,7 +39,5 @@ void WriteArchive(std::string const& path,
                   amrex::DistributionMapping const& mapping,
                   std::function<std::string(int)> const& encode,
                   unsigned threads = 1);
-std::string ReadBlock(std::string const& path, int id,
-                      std::uint64_t expected_bytes = 0);
 } // namespace lbm3d::case_io
 #endif

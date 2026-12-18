@@ -7,40 +7,29 @@
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
-#include <AMReX_ParallelDescriptor.H>
 
 #include <cmath>
 #include <cstddef>
-#include <fstream>
 #include <string>
 #include <utility>
 
 namespace lbm3d {
 namespace {
 
-struct BoxCounts {
-  std::size_t fluid = 0;
-  std::size_t directions = 0;
-};
-
-BoxCounts ReadHeader(std::istream& input, int expected_box,
-                     std::string const& path) {
+SurfelBoxData ReadBox(std::string const& path, int expected_box,
+                      std::string const& data) {
+  std::istringstream input(data);
   std::string version;
   int box_id = -1;
-  BoxCounts counts;
-  input >> version >> box_id >> counts.fluid >> counts.directions;
+  // The last field is reserved and must be zero in V23.
+  std::size_t count = 0, reserved = 0;
+  input >> version >> box_id >> count >> reserved;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(input) &&
-          version == surfel_package_detail::eb_fluid_version &&
-          counts.directions == 0 && box_id == expected_box,
+          version == surfel_package_detail::eb_fluid_version && reserved == 0 &&
+          box_id == expected_box,
       "Surfel box file has an invalid header: " + path);
-  return counts;
-}
-
-std::vector<SurfelFluidCellData> ReadFluidCells(std::istream& input,
-                                                std::size_t count,
-                                                std::string const& path) {
-  std::vector<SurfelFluidCellData> cells;
+  SurfelBoxData box{expected_box, {}, {}};
   for (std::size_t index = 0; index < count; ++index) {
     SurfelFluidCellData fluid;
     for (int& cell : fluid.cell) {
@@ -58,20 +47,8 @@ std::vector<SurfelFluidCellData> ReadFluidCells(std::istream& input,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         valid, "Surfel fluid-cell record " + std::to_string(index) +
                    " is incomplete or invalid: " + path);
-    cells.push_back(fluid);
+    box.fluid_cells.push_back(fluid);
   }
-  return cells;
-}
-
-SurfelBoxData ReadBox(std::string const& path, int expected_box,
-                      std::string const& data) {
-  std::istringstream input(data);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(input.good(),
-                                   "Could not read Surfel box file: " + path +
-                                       "; check the case package contents.");
-  BoxCounts const counts = ReadHeader(input, expected_box, path);
-  SurfelBoxData box{
-      expected_box, ReadFluidCells(input, counts.fluid, path), {}};
   std::string extra;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !(input >> extra), "Surfel box file has extra records: " + path);
@@ -132,45 +109,32 @@ SurfelBoxData ReadFacetBox(std::string const& path, int expected_box,
   return box;
 }
 
+std::vector<SurfelBoxData> ReadBoxes(std::string const& path,
+                                     amrex::BoxArray const& boxes,
+                                     amrex::DistributionMapping const& mapping,
+                                     decltype(ReadBox)& decode) {
+  AMREX_ALWAYS_ASSERT(boxes.size() == mapping.size());
+  std::vector<SurfelBoxData> local_boxes;
+  case_io::ReadArchive(path, mapping, [&](int id, std::string const& data) {
+    local_boxes.push_back(decode(path, id, data));
+  });
+  std::sort(local_boxes.begin(), local_boxes.end(),
+            [](auto const& a, auto const& b) { return a.box_id < b.box_id; });
+  return local_boxes;
+}
+
 } // namespace
 
 std::vector<SurfelBoxData>
 ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping) {
-  AMREX_ALWAYS_ASSERT(boxes.size() == mapping.size());
-  std::vector<SurfelBoxData> local_boxes;
-  auto path = directory + "/Surfels";
-  case_io::ReadArchive(path, mapping, [&](int id, std::string const& data) {
-    local_boxes.push_back(ReadBox(path, id, data));
-  });
-  std::sort(local_boxes.begin(), local_boxes.end(),
-            [](auto const& a, auto const& b) { return a.box_id < b.box_id; });
-  return local_boxes;
+  return ReadBoxes(directory + "/Surfels", boxes, mapping, ReadBox);
 }
 
 std::vector<SurfelBoxData>
 ReadSurfelFacetBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                      amrex::DistributionMapping const& mapping) {
-  AMREX_ALWAYS_ASSERT(boxes.size() == mapping.size());
-  std::vector<SurfelBoxData> local_boxes;
-  auto path = directory + "/SurfelFacets";
-  case_io::ReadArchive(path, mapping, [&](int id, std::string const& data) {
-    local_boxes.push_back(ReadFacetBox(path, id, data));
-  });
-  std::sort(local_boxes.begin(), local_boxes.end(),
-            [](auto const& a, auto const& b) { return a.box_id < b.box_id; });
-  return local_boxes;
-}
-
-std::vector<SurfelFluidCellData>
-ReadSurfelFluidCells(std::string const& directory, int box_id) {
-  std::string const path = directory + "/Surfels";
-  std::istringstream input(case_io::ReadBlock(path, box_id));
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(input.good(),
-                                   "Could not read Surfel box file: " + path +
-                                       "; check the case package contents.");
-  BoxCounts const counts = ReadHeader(input, box_id, path);
-  return ReadFluidCells(input, counts.fluid, path);
+  return ReadBoxes(directory + "/SurfelFacets", boxes, mapping, ReadFacetBox);
 }
 
 } // namespace lbm3d

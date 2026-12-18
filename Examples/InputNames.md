@@ -223,7 +223,7 @@ wall.model = resolved
 
 - `# model_identity` 给出 ν 和模型身份。Smagorinsky 路径复用断点的版本、参数顺序和数值精度，默认滤宽比 1 可能省略。层流路径显式标为 laminar 和 resolved，旧断点仍省略这两个标记。
 - `# model_level` 按层给出无量纲格距 h 和分子松弛时间 `tau_molecular`。开启 Smagorinsky 后，`cs_delta_over_h` 等于 Cs 乘滤宽比。局部有效松弛时间还依赖当前格点的流动状态。
-- 平壁的 `sample_distance` 为采样格心到壁面的无量纲距离。EB2 曲面仅在最细层显示 `sample_distance=per_facet`，各面距离由案例包中的采样计划决定。
+- 只有平壁 Spalding 报告 `sample_distance`，即采样格心到壁面的无量纲距离。固定 STL 使用普通反射，不输出壁面函数采样距离。
 
 若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。改变 EB2 静态采样计划需要重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
 

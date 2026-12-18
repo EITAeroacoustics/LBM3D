@@ -1,0 +1,36 @@
+h48/spalding a6f1700f5f39f3fabba6b4b9034cb4e72d6186fbb9c89532806e787816a2a074
+h35/spalding 6b83eab71945fe818c9be4e436312e44042ad46cab6ced8e6aea7651bd4f7d77
+C/1 -> LES/2 -> C/1 OK
+Excluded wall inputs rejected
+reverse/spalding 4e50e8c89dc0a576c5eeb43fcb81059e0c399383ae85dfb9dd06ecafa0b68304
+192/laminar bc7f9804f4931b64eedad056369012e495bd018ae4df5909d7eb5b164932040b
+192/smagorinsky e9902a19edf4f833f1ccca81c34e7f85bdcae59b0a7bea1238be0654115f2da1
+256/laminar 468fd4ddb4689c1b6c0c97a23484b2032b276ecbabc9d9995b421e25df6ba1e9
+256/smagorinsky c4964db9e5a9a067c10510e0d2bdbdefb1abfa9f55a89577ff30f204b4b7f39a
+All eight AA digests match W2.2 C
+runtime 2->1 ranks: 4 AA levels, metrics, mass, loads, surface and plane identical
+install 1->2 ranks: 4 AA levels, metrics, mass, loads, surface and plane identical
+rejected retired EB block marker 2
+rejected retired EB block marker 5
+V23 empty owners passed
+V23 rejection checks passed
+Source/LBM3D/Smagorinsky.H: 成功
+Source/LBM3D/RelaxationPolicy.H: 成功
+Source/LBM3D/PhysicsParameters.H: 成功
+Source/LBM3D/Collision.H: 成功
+Source/LBM3D/Moments.H: 成功
+C archive verified, 45838 time steps, 24 spectra
+W2.2 profile and margin replay passed
+style passed: 7 C++ and 1 Python files
+Source ownership, imports, production links and installed header closure: passed
+Ran 152 tests in 23.291s
+
+OK
+cpu-sdk.log:1/1 Test #1: installed_caseio_link ............   Passed    0.01 sec
+gpu-sdk.log:1/1 Test #1: installed_caseio_link ............   Passed    0.01 sec
+cpu-stale.log:  Retired EbWallGuard.H found.  Install the SDK into a clean prefix.
+gpu-stale.log:  Retired EbWallGuard.H found.  Install the SDK into a clean prefix.
+Units.html resolved, H35/L4 y+, mismatched layer and old wall log passed
+RunReport.html two ranks, idle owner, Ma peak, open mass, rank table and incomplete records passed
+e9f29817a4e70525fd913d061cda9e737b2df5f7f9723e1666931dd377f9a3b9  bin/exaflow
+98e1ba6c769c31dbffb4807414b76d857883691de5599b0b92c4d126762f2992  bin/exaflow_preprocess

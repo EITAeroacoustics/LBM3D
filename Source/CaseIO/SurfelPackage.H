@@ -15,10 +15,7 @@ namespace lbm3d {
 
 struct LoadedCasePackage;
 
-// Available while a refined package is being written, before Complete exists.
-std::vector<SurfelFluidCellData>
-ReadRefinedSurfelFluidCells(std::string const& directory, int level,
-                            int box_id);
+// Collective V23 reads. Every rank participates, including empty owners.
 std::vector<SurfelBoxData>
 ReadRefinedSurfelFacetBoxes(std::string const& directory,
                             LoadedCasePackage const& package,
@@ -28,8 +25,7 @@ ReadRefinedFluidBoxes(std::string const& directory,
                       LoadedCasePackage const& package, int level,
                       amrex::DistributionMapping const& mapping);
 
-// Each rank reads only the files for its owned valid boxes. A box file exists
-// even when that box has no surfels, so a new mapping can read it.
+// The mapping determines which indexed records each rank reads.
 std::vector<SurfelBoxData>
 ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping);
@@ -38,9 +34,6 @@ ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
 std::vector<SurfelBoxData>
 ReadSurfelFacetBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                      amrex::DistributionMapping const& mapping);
-// Read the V23 fluid records of one box for density reconstruction.
-std::vector<SurfelFluidCellData>
-ReadSurfelFluidCells(std::string const& directory, int box_id);
 
 } // namespace lbm3d
 

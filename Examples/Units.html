@@ -142,6 +142,7 @@ function compare(text, result, friction, plan) {
     match("ν*",models[0].nu,result.nu);
     const model=models[0];
     const planar=model.wall==="spalding=v1";
+    if(!planar && model.wall!=="resolved") throw Error("仅支持 resolved 和平壁 Spalding 的模型记录");
     if(plan && !planar) throw Error("目标采样层与日志不匹配，须启用平壁 Spalding 模型");
     if(planar){
         const layer=Number(model.layer);
@@ -157,9 +158,7 @@ function compare(text, result, friction, plan) {
         match("L" + level + " h",row.h,h);
         if (!(Number(row.tau_molecular) > 0.5)) throw Error("日志中的分子 τ 必须大于 0.5");
         match("L" + level + " τ",row.tau_molecular,tau);
-        if (row.sample_distance === "per_facet") {
-            distances.push("曲面采样距离逐面变化，不推算统一的 y⁺。");
-        } else if (row.sample_distance !== undefined) {
+        if (planar) {
             const y = positive(Number(row.sample_distance) * result.meter, "采样距离");
             let note = "L" + level + " 采样距离 " + fmt(y) + " m";
             if (friction) note += "，预计 y⁺ = " + fmt(positive(y * friction / result.viscosity, "y⁺"));

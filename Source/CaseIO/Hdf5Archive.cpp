@@ -643,40 +643,4 @@ void ReadArchive(std::string const& path,
                   mapping, ids, {}, {}, decode, 0);
 }
 
-// A surface or slice may request just one local box, with no matching call on
-// other ranks. Use a read-only serial handle for that immutable archive.
-std::string ReadBlock(std::string const& path, int id, Word expected_bytes) {
-  auto name = path + "/Blocks.h5";
-  auto file = H5Fopen(name.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
-  Require(file >= 0 && id >= 0, name);
-  auto read = [&](char const* key, hid_t type, hsize_t start, hsize_t count,
-                  void* output) {
-    auto dataset = H5Dopen2(file, key, H5P_DEFAULT);
-    auto space = H5Dget_space(dataset);
-    auto memory = H5Screate_simple(1, &count, nullptr);
-    auto stored = H5Dget_type(dataset);
-    Require(dataset >= 0 && space >= 0 && memory >= 0 &&
-                H5Tequal(stored, type) > 0 &&
-                H5Sget_simple_extent_ndims(space) == 1 &&
-                H5Sselect_hyperslab(space, H5S_SELECT_SET, &start, nullptr,
-                                    &count, nullptr) >= 0 &&
-                H5Dread(dataset, type, memory, space, H5P_DEFAULT, output) >=
-                    0 &&
-                H5Tclose(stored) >= 0 && H5Sclose(memory) >= 0 &&
-                H5Sclose(space) >= 0 && H5Dclose(dataset) >= 0,
-            name);
-  };
-  Entry row{};
-  read("Index", H5T_NATIVE_UINT64, Word(id) * 6, 6, row.data());
-  Require(row[0] == Word(id) + 1 && !row[1] && row[3] &&
-              row[5] == Checksum(row) &&
-              (!expected_bytes || row[3] == expected_bytes) &&
-              row[3] <= std::filesystem::file_size(name),
-          name);
-  std::string data(row[3], '\0');
-  read("Records", H5T_NATIVE_UCHAR, row[2], row[3], data.data());
-  Require(H5Fclose(file) >= 0 && Digest(data.data(), data.size()) == row[4],
-          name);
-  return data;
-}
 } // namespace lbm3d::case_io

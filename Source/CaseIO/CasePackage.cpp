@@ -332,12 +332,6 @@ void ReadLevelInitialMacros(std::string const& directory, int level,
                      macro_field);
 }
 
-std::vector<SurfelFluidCellData>
-ReadRefinedSurfelFluidCells(std::string const& directory, int level,
-                            int box_id) {
-  return ReadSurfelFluidCells(RefinedSurfelDirectory(directory, level), box_id);
-}
-
 std::vector<SurfelBoxData>
 ReadRefinedSurfelFacetBoxes(std::string const& directory,
                             LoadedCasePackage const& package,

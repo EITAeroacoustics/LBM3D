@@ -13,7 +13,12 @@ from Release.LES import check
 
 
 def simulate(work, prefix, ranks, label):
-    config = "package.directory = package\nfluid.kinematic_viscosity = 0.02\nrun.max_steps = 2\nloads.interval_steps = 1\n"
+    config = "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
+    config += "run.max_steps = 2\nloads.interval_steps = 1\n"
+    config += f"surface.density_file = {label}_surface.xdmf\n"
+    config += (
+        f"plane.output_file = {label}_plane.xdmf\nplane.axis = z\nplane.position = 16\n"
+    )
     config += "\nturbulence.model = smagorinsky\nturbulence.cs = 0.1\n"
     config += "log.metrics_interval_steps = 1\ncheckpoint.hdf5_driver = mpio\n"
     config += f"checkpoint.prefix = {label}\n"
@@ -52,6 +57,27 @@ def simulate(work, prefix, ranks, label):
                 raise ValueError("missing level data")
             levels.append(blocks)
     return rows, levels
+
+
+def compare_outputs(work, field):
+    # Compare arrays, not HDF5 file layout or creation timestamps.
+    with (
+        h5py.File(work / f"baseline_{field}.h5") as old,
+        h5py.File(work / f"current_{field}.h5") as new,
+    ):
+        required = {"points", "connectivity", "rho"}
+        if field == "plane":
+            required.update(["cell_kind", "fluid_valid", "velocity"])
+        if not required <= set(old) or set(old) != set(new):
+            raise ValueError(f"{field} output fields changed")
+        for key in old:
+            a, b = old[key], new[key]
+            if (
+                not a.size
+                or (a.dtype, a.shape) != (b.dtype, b.shape)
+                or a[:].tobytes() != b[:].tobytes()
+            ):
+                raise ValueError(f"{field}/{key} mismatch")
 
 
 def reject_legacy(work, candidate):
@@ -107,8 +133,10 @@ def main(reference, candidate):
                 raise ValueError((actual[0], expected[0]))
             if actual[1] != expected[1]:
                 raise ValueError("AA mismatch")
+            for field in ("surface", "plane"):
+                compare_outputs(work, field)
             print(
-                f"{writer.name} {3 - ranks}->{ranks} ranks: 4 AA levels, metrics, mass and loads identical"
+                f"{writer.name} {3 - ranks}->{ranks} ranks: 4 AA levels, metrics, mass, loads, surface and plane identical"
             )
             if writer == candidate:
                 reject_legacy(work, candidate)

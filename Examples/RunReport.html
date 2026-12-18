@@ -49,14 +49,13 @@ meter{width:92px;vertical-align:middle;margin-right:8px;accent-color:#007e75}
 <textarea id="points" rows="3" style="display:block;width:100%;margin:8px 0" readonly></textarea>
 <small>坐标为格心，含固体和切格。固定 STL 请先确认采样点属于流体，再从峰值之前的状态复跑。探针不采第 0 步。</small>
 </div>
-<p id="windows"></p>
-<small>Ma ≥ 0.3 超出当前目标。极值仅代表已输出的采样时刻。分层值取同步后的有效格，含固体和切格，排除细层覆盖的粗格。目标 y⁺ 按面片面积和细步加权，受限比例按响应组次数统计。</small>
+<small>Ma ≥ 0.3 超出当前目标。极值仅代表已输出的采样时刻。分层值取同步后的有效格，含固体和切格，排除细层覆盖的粗格。</small>
 </section>
 <section id="parallel">
 <h2>阶段耗时</h2>
 <p id="duration"></p><p id="coverage"></p>
 <div class="scroll"><table id="summary"></table></div>
-<small>每个进程先累计同一阶段的耗时，再跨进程比较。run 包含运行中的回调和等待，可能含周期断点。surface_read 已包含流体格与掩码（surface_fluid）、EB2 读取与校验（surface_eb）、反射与壁面计划（surface_plans）。阶段可能嵌套，不可相加。耗时最长的进程可能在等待其他进程，这里无法分离 GPU 核函数时间。</small>
+<small>每个进程先累计同一阶段的耗时，再跨进程比较。run 包含运行中的回调和等待，可能含周期断点。surface_read 已包含流体格与掩码（surface_fluid）、EB2 读取与校验（surface_eb）、反射输运计划（surface_plans）。阶段可能嵌套，不可相加。耗时最长的进程可能在等待其他进程，这里无法分离 GPU 核函数时间。</small>
 </section>
 <section id="details">
 <div class="tools"><h2>进程明细</h2>
@@ -64,7 +63,7 @@ meter{width:92px;vertical-align:middle;margin-right:8px;accent-color:#007e75}
 <label>定位 rank <input type="number" min="0" id="seek" style="width:110px"></label>
 <button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
 <div class="scroll"><table id="ranks"></table></div>
-<small>按累计耗时降序，同值按 rank 升序。更新量按每粗步的各层实际子步加权。AA 含 ghost。采样发送量按每最细子步计，仅含曲面速度采样。RSS 是本阶段记录时的累计主机峰值。— 表示未记录。</small>
+<small>按累计耗时降序，同值按 rank 升序。更新量按每粗步的各层实际子步加权。AA 含 ghost。RSS 是本阶段记录时的累计主机峰值。— 表示未记录。</small>
 </section>
 </div>
 <footer>如果日志不完整，请先检查退出码、磁盘空间和 MPI 输出重定向。日志摘要不能替代工程物理验收。</footer>
@@ -89,22 +88,15 @@ function signed(fields,key) {
     return n;
 }
 function count(fields, key) { return value(fields, key, true); }
-function once(map, key, item) {
-    requireValue(!map.has(key), "重复记录 " + key);
-    map.set(key, item);
-}
 const phases = ["surface_read","surface_fluid","surface_eb","surface_plans","ibm_plan","initialize","restore","run","checkpoint","frame","finalize_outputs"];
 // MPI output may interleave ranks. Keep each rank's order, compare step
 // membership across ranks, and retain no time series of physical samples.
 class Report {
     constructor() {
         this.layout = new Map();
-        this.facets = new Map();
-        this.samples = new Map();
         this.resources = new Map();
         this.metrics = {n:0,exceeded:0, ma:-1, f:Infinity, rho:Infinity};
         this.mass = {n:0,duration:0,incoming:0,outgoing:0,replacement:0,sponge:0,residual:0,peak:-1};
-        this.wall = {minimum:1,first:Infinity,groups:0, limited:0, requested:0, withheld:0, area:0, y:0};
     }
     line(line) {
         if (/amrex::Abort|SIGABRT|MPI_ABORT|^ERROR:/.test(line))
@@ -154,10 +146,6 @@ class Report {
             row.bytes = count(v,"cumulative_aa_bytes");
             requireValue(row.updates===count(v,"cumulative_cell_updates"), "分层更新量不一致");
             this.layout.set(rank,row);
-        } else if (tag==="LBM_EB_LAYOUT") {
-            once(this.facets,count(v,"rank"),count(v,"response_groups"));
-        } else if (tag==="LBM_WALL_SAMPLE_PLAN") {
-            once(this.samples,count(v,"rank"),count(v,"send_bytes"));
         } else if (tag==="LBM_RESOURCE" && phases.includes(v.phase)) {
             const phase=this.resources.get(v.phase) || {rows:new Map(),steps:new Map()};
             const rank=count(v,"rank"), step=v.step==null ? -1 : count(v,"step");
@@ -205,43 +193,6 @@ class Report {
             if (step===m.maStep) m.highPeak=peak;
             m.located=true;
             m.locationCount=(m.locationCount || 0)+1;
-        } else if (tag==="LBM_IBM_WINDOW_START") {
-            requireValue(this.wall.end==null, "重复窗口起点");
-            this.wall.end=count(v,"coarse");
-            this.wall.fine=count(v,"fine");
-            this.wall.parity=0;
-        } else if (tag==="LBM_IBM_WINDOW" || tag==="LBM_IBM_SAMPLE_UNITS") {
-            this.window(tag,v);
-        }
-    }
-    window(tag,v) {
-        const w=this.wall, end=count(v,"end"), fine=count(v,"fine_end");
-        requireValue(!w.pending || tag==="LBM_IBM_SAMPLE_UNITS","缺少配对的曲面采样记录");
-        const key=[end,fine,count(v,"steps")].join("/");
-        requireValue(count(v,"begin")===w.end && count(v,"fine_begin")===w.fine &&
-            count(v,"parity")===w.parity && end>w.end && fine>w.fine &&
-            count(v,"steps")*2===fine-w.fine && (!w.key || key===w.key),
-            "曲面窗口时钟或奇偶不一致");
-        if (tag==="LBM_IBM_WINDOW") {
-            requireValue(!w.pending && count(v,"groups")>0 && count(v,"limited")<=v.groups &&
-                value(v,"withheld_l1")<=value(v,"requested_l1"),"重复或无效的限幅记录");
-            const first=count(v,"first"), minimum=value(v,"minimum");
-            requireValue(minimum>0 && minimum<=1 && (Number(v.limited) ?
-                first>w.fine && first<=fine && (first-1)%2===w.parity : first===0),
-                "首次受限步或最小系数无效");
-            if (first) w.first=Math.min(w.first,first);
-            w.minimum=Math.min(w.minimum,minimum);
-            w.pending=true; w.key=key;
-            w.groups+=Number(v.groups); w.limited+=Number(v.limited);
-            w.requested+=Number(v.requested_l1); w.withheld+=Number(v.withheld_l1);
-        } else {
-            const area=value(v,"area_steps");
-            requireValue(w.pending && area>0,"缺少配对的曲面限幅记录");
-            w.area+=area;
-            w.y+=area*value(v,"target_y_plus_mean");
-            w.pending=false;
-            w.parity=1-w.parity;
-            if (!w.parity) {w.end=end; w.fine=fine; w.key=null;}
         }
     }
     finish() {
@@ -250,13 +201,8 @@ class Report {
         requireValue(this.end>=this.start,"恢复步在末步之后");
         requireValue(!this.mass.n || this.mass.end===this.end,"缺少末步开放边界质量窗口");
         requireValue(!this.metrics.n || this.metrics.last===this.end,"缺少末步物理采样");
-        const w=this.wall;
-        requireValue(w.end==null || (!w.pending && !w.parity && w.end===this.end),"曲面统计窗口不完整");
-        for (const map of [this.layout,this.samples,this.facets]) {
-            if (!map.size) continue;
-            requireValue(map.size===this.size,"分区或曲面计划缺少进程");
-            for (const rank of map.keys()) requireValue(rank<this.size,"分区 rank 越界");
-        }
+        requireValue(!this.layout.size || this.layout.size===this.size,"分区记录缺少进程");
+        for (const rank of this.layout.keys()) requireValue(rank<this.size,"分区 rank 越界");
         for (const row of this.layout.values())
             requireValue(row.levels===this.levels,"缺少分层布局");
         const valid=[], missing=[];
@@ -301,7 +247,7 @@ function table(id, labels, rows) {
 }
 const pageSize=20;
 function render(report,filename) {
-    const {metrics:m,wall:w,size,valid,missing}=report;
+    const {metrics:m,size,valid,missing}=report;
     const unsafe=m.n && (m.ma>=0.3 || m.f<=0 || m.rho<=0);
     const message=[filename,size+" 个进程","末步 "+report.end,m.n+" 个物理采样时刻"];
     if (unsafe) message.push("采样超出低马赫或正性目标");
@@ -343,13 +289,6 @@ function render(report,filename) {
                 p.step,fmt(p.ma),p.level,p.levelStep,p.rank,p.cell,p.position]));
         el("points").value=["x,y,z",...new Set(peaks.map(p=>p.position))].join("\n");
     }
-    if (w.groups) {
-        card("目标 y⁺ 均值",fmt(w.y/w.area),"曲面全细步");
-        const fraction=w.requested ? fmt(100*w.withheld/w.requested)+"%" : "—";
-        el("windows").textContent="受限 "+w.limited+" / "+w.groups+" 次（"+
-            fmt(100*w.limited/w.groups)+"%），扣留冲量 L1 占请求量 "+fraction+"。";
-        if (w.limited) el("windows").textContent+=" 首次受限在最细步 "+w.first+"，最小系数 "+fmt(w.minimum)+"。";
-    } else el("windows").textContent="";
     el("details").hidden=!valid.length;
     el("summary").hidden=!valid.length;
     const steps=report.end-report.start;
@@ -388,7 +327,7 @@ function render(report,filename) {
             el("page").textContent=(page+1)+" / "+Math.ceil(size/pageSize);
             el("prev").disabled=page===0;
             el("next").disabled=start+pageSize>=size;
-            table("ranks",["rank","耗时 (ms)","更新量 / 粗步","AA (MiB)","响应组","采样发送 (B)","RSS (MiB)"],
+            table("ranks",["rank","耗时 (ms)","更新量 / 粗步","AA (MiB)","RSS (MiB)"],
                 rows.slice(start,start+pageSize).map(({rank,seconds,rss})=>{
                     const meter=document.createElement("meter");
                     meter.max=peak.seconds || 1;
@@ -396,8 +335,7 @@ function render(report,filename) {
                     const time=element("span",fmt(seconds*1000));
                     time.prepend(meter);
                     const layout=report.layout.get(rank);
-                    return [rank,time,layout?.updates,mib(layout?.bytes),report.facets.get(rank),
-                        report.samples.get(rank),rss==null ? "—" : fmt(rss/1024)];
+                    return [rank,time,layout?.updates,mib(layout?.bytes),rss==null ? "—" : fmt(rss/1024)];
                 }));
             if (selected!=="") {
                 for (const row of el("ranks").tBodies[0].rows)

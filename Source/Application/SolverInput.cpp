@@ -48,20 +48,17 @@ SolverInput ReadSolverInput() {
     amrex::Print() << std::setprecision(17) << "CLOSURE v1 filter_width_ratio="
                    << model.filter_width_ratio
                    << (ratio ? " (input)" : " (default)") << " [h]\n";
-    if (model.wall != WallModel::Resolved) {
+    if (model.wall == WallModel::Spalding) {
       amrex::Print message;
       message << std::setprecision(17) << "SPALDING kappa=" << model.law.kappa
               << (kappa ? " (input)" : " (default)")
               << " B=" << model.law.intercept
-              << (intercept ? " (input)" : " (default)");
-      if (model.wall == WallModel::Spalding)
-        message << " sample_layer=" << model.spalding_layer << " reflection="
-                << (model.reflection == WallReflection::ShiftedCentered
-                        ? "shifted_centered"
-                        : "same_cell");
-      else
-        message << " sample=eb2_old";
-      message << "\n";
+              << (intercept ? " (input)" : " (default)")
+              << " sample_layer=" << model.spalding_layer << " reflection="
+              << (model.reflection == WallReflection::ShiftedCentered
+                      ? "shifted_centered"
+                      : "same_cell")
+              << "\n";
     }
   }
   amrex::ParmParse pp;
