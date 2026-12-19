@@ -50,7 +50,7 @@ $$-\frac{w_q}{F_j}\sum_{r\to(j,q)}V_r\sum_{e\in r}\sum_h\alpha_{eh} D_h/Z_h.$$
 
 ## 5. 工作站证据
 
-在 CPU MPI/OpenMP 构建中运行下列命令。独立[收集器](../../Tests/Preprocess/WallFacetAudit.H)只把小型串行试件的支撑通过管道交给 [NumPy 审计](../../Tests/Preprocess/wall_moments.py)。[结果](moments.json)仅保留汇总及二进制 SHA-256。原有 36 次几何运行与 120 组制造量汇总和修改前逐字节相同。12 个本地单元测试通过。
+在 CPU MPI/OpenMP 构建中运行下列命令。独立[收集器](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/WallFacetAudit.H)只把小型串行试件的支撑通过管道交给 [NumPy 审计](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/wall_moments.py)。[结果](moments.json)仅保留汇总及二进制 SHA-256。原有 36 次几何运行与 120 组制造量汇总和修改前逐字节相同。12 个本地单元测试通过。
 
 ```sh
 cmake --build cpu --target lbm3d_wall_events -j 3

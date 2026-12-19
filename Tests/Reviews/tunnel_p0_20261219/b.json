@@ -1,0 +1,310 @@
+{
+  "scope": "workflow_only",
+  "plan": {
+    "inputs": {
+      "stl_unit": "mm",
+      "length_unit_m": 0.001,
+      "diameter_m": 0.001,
+      "reference_area_m2": 5e-07,
+      "velocity_m_s": 11.777945491468365,
+      "sound_m_s": 340.0,
+      "density_kg_m3": 1.2,
+      "viscosity_m2_s": 1.5e-05,
+      "receiver_radius_m": 0.01,
+      "reference_pa": 2e-05,
+      "band_hz": [
+        18000,
+        40000
+      ],
+      "max_spacing_hz": 19000,
+      "steps": 32,
+      "stride": 1,
+      "disk_limit_mib": 256,
+      "gpu_limit_mib": 2048,
+      "ram_limit_mib": 4096,
+      "max_wall_s": 120
+    },
+    "velocity_unit_m_s": 588.8972745734183,
+    "time_unit_s": 1.6980890270283112e-06,
+    "pressure_unit_pa": 416160.0,
+    "nu": 2.547133540542467e-05,
+    "u": 0.02,
+    "ma": 0.034641016151377546,
+    "re": 785.196366097891,
+    "tau": [
+      0.5000764140062163,
+      0.5001528280124325,
+      0.5003056560248651,
+      0.5006113120497302
+    ],
+    "steps": 32,
+    "stride": 1,
+    "frames": 32,
+    "sample_hz": 588897.2745734182,
+    "df_hz": 18403.03983041932,
+    "bins": [
+      1,
+      2
+    ],
+    "frequencies_hz": [
+      18403.03983041932,
+      36806.07966083864
+    ],
+    "period_samples_min": 14.722431864335455,
+    "box_panels": 1664,
+    "receiver_radius": 10.0,
+    "conservative_samples": 20,
+    "minimum_frames": 31,
+    "box": [
+      [
+        15,
+        15,
+        15
+      ],
+      [
+        17.25,
+        17,
+        17
+      ]
+    ],
+    "origin": [
+      16,
+      16,
+      16
+    ],
+    "scope": "workflow_only",
+    "bbox": [
+      [
+        15.52750015258789,
+        15.532500267028809,
+        15.760000228881836
+      ],
+      [
+        16.52750015258789,
+        16.532499313354492,
+        16.260000228881836
+      ]
+    ],
+    "inputs_sha256": {
+      "body.stl": "21a6dace6e0c179d3f5556c4ae37e6129e847f86f9acfec286d2b0ce51582bbd",
+      "job.inputs": "b9c2fb4056bb89cd802c52cb408d0c2f10e148ce0b1d117ae0237e410f01377b",
+      "observers.csv": "2c0008bd9f870b8bf761535655ca408a6850277e7cf97f707fc495c9005938df",
+      "preprocess.inputs": "d63f9a49f103fa923b509c30e371b7297d17fea3a899a3f18abec6c72e438d51",
+      "run.inputs": "e8a853dabf22a085289b276d2d88996ba18694fdbb625f8ddf137bb3b1635fcb"
+    },
+    "original_stl_sha256": "21a6dace6e0c179d3f5556c4ae37e6129e847f86f9acfec286d2b0ce51582bbd",
+    "template_sha256": "d63f9a49f103fa923b509c30e371b7297d17fea3a899a3f18abec6c72e438d51"
+  },
+  "preflight": {
+    "aa_bytes": 14183424,
+    "archive_payload_bytes": 7806736,
+    "disk_reservation": 165495392,
+    "solid": {
+      "surface": "solid",
+      "body": "fixed_body",
+      "level": "3",
+      "rank": "0",
+      "local_facets": "3586",
+      "archive_rows": "3586",
+      "total": "3586",
+      "area": "3.430704523",
+      "frame_bytes": "143440"
+    },
+    "box": {
+      "level": "3",
+      "panels": "1664",
+      "cell_width": "0.125",
+      "requested_lower": "15,15,15",
+      "requested_upper": "17.25,17,17",
+      "lower_corner": "15,15,15",
+      "upper_corner": "17.25,17,17"
+    },
+    "levels": [
+      {
+        "level": "0",
+        "h": "1",
+        "tau_molecular": "0.50007641400621627",
+        "cs_delta_over_h": "0.10000000000000001"
+      },
+      {
+        "level": "1",
+        "h": "0.5",
+        "tau_molecular": "0.50015282801243255",
+        "cs_delta_over_h": "0.10000000000000001"
+      },
+      {
+        "level": "2",
+        "h": "0.25",
+        "tau_molecular": "0.5003056560248651",
+        "cs_delta_over_h": "0.10000000000000001"
+      },
+      {
+        "level": "3",
+        "h": "0.125",
+        "tau_molecular": "0.50061131204973019",
+        "cs_delta_over_h": "0.10000000000000001"
+      }
+    ]
+  },
+  "flow": {
+    "diagnostic_aa_bytes": 9961472,
+    "composite": {
+      "samples": 32,
+      "peak_step": 2,
+      "max_ma": 0.04997379760130726,
+      "min_f": 0.024819420443640813,
+      "min_rho": 0.980397709159661
+    },
+    "L1": {
+      "samples": 64,
+      "peak_step": 17,
+      "max_ma": 0.03540845650907405,
+      "min_f": 0.02601489089688079,
+      "min_rho": 0.9985804284501685
+    },
+    "L2": {
+      "samples": 128,
+      "peak_step": 23,
+      "max_ma": 0.03667189269294497,
+      "min_f": 0.025833565534816846,
+      "min_rho": 0.9954714633022379
+    },
+    "L3": {
+      "samples": 256,
+      "peak_step": 4,
+      "max_ma": 0.05947408837186288,
+      "min_f": 0.02352926812859045,
+      "min_rho": 0.9679942984130323
+    },
+    "fine_coverage": true,
+    "max_abs_relative_residual": 3.415714487877729e-10
+  },
+  "wake": {
+    "area_mean_ux_m_s": 11.776585866181565,
+    "cells": 3328,
+    "requested_x_m": 0.0175,
+    "actual_x_m": 0.0175625
+  },
+  "surfaces": {
+    "matched_datasets": 208,
+    "segments": [
+      0,
+      29,
+      30
+    ],
+    "box": {
+      "rows": 1664,
+      "frames": 32,
+      "pressure_residual": 0.0
+    },
+    "surface_area_center_m": [
+      0.01595287029281584,
+      0.01596422241699893,
+      0.016010950185814835
+    ],
+    "wall_sample_m": [
+      0.015527500152587892,
+      0.015578125,
+      0.015796875000000002
+    ],
+    "solid": {
+      "rows": 3586,
+      "frames": 32,
+      "pressure_residual": 0.0
+    }
+  },
+  "acoustics": {
+    "rows": 162,
+    "windows": {
+      "solid": {
+        "first": 21.857574696789378,
+        "last": 46.85757469678938,
+        "samples": 26
+      },
+      "box": {
+        "first": 22.648795410126016,
+        "last": 45.64879541012601,
+        "samples": 24
+      }
+    },
+    "sha256": "a3df4da56db2cac56af06b6c04ab8123af0594c5261eae53b9b9a0340445d148",
+    "integration_s": 0.15713297598995268
+  },
+  "off_AA_bytes": 10094528,
+  "restored_AA_bytes": 9961472,
+  "restored": {
+    "rows": 162,
+    "windows": {
+      "solid": {
+        "first": 21.857574696789378,
+        "last": 46.85757469678938,
+        "samples": 26
+      },
+      "box": {
+        "first": 22.648795410126016,
+        "last": 45.64879541012601,
+        "samples": 24
+      }
+    },
+    "sha256": "a3df4da56db2cac56af06b6c04ab8123af0594c5261eae53b9b9a0340445d148",
+    "integration_s": 0.16155465989140794
+  },
+  "moved": {
+    "rows": 162,
+    "windows": {
+      "solid": {
+        "first": 23.53163011327981,
+        "last": 48.53163011327981,
+        "samples": 26
+      },
+      "box": {
+        "first": 24.322775788415417,
+        "last": 47.32277578841541,
+        "samples": 24
+      }
+    },
+    "sha256": "d55a770b564859d49722f98bea311b4d94ddb5be3285ff983b61b38a03979404",
+    "integration_s": 0.15566692216088995
+  },
+  "moment_origin_m": [
+    0.015952870273159718,
+    0.01596422240576701,
+    0.016010950187227563
+  ],
+  "convective_times": 0.64,
+  "acoustic_label": "startup_only_no_SPL",
+  "resources": {
+    "device_max_logged": 441974784,
+    "rss_peak": 788598784,
+    "run_s": 0.99143,
+    "sampling": {
+      "frames": "32",
+      "shell_max": "0.010217532",
+      "shell_mean": "0.010217532",
+      "halo_max": "0.002792426",
+      "halo_mean": "0.002792426",
+      "reconstruct_max": "0.025929921",
+      "reconstruct_mean": "0.025929921",
+      "pack_max": "0.001774467",
+      "pack_mean": "0.001774467",
+      "exchange_max": "0.000654601",
+      "exchange_mean": "0.000654601",
+      "box_max": "0.008673396",
+      "box_mean": "0.008673396",
+      "sample_max": "0.051477489",
+      "sample_mean": "0.051477489",
+      "submit_max": "0.21251772",
+      "submit_mean": "0.21251772",
+      "finish_max": "0.010406036",
+      "finish_mean": "0.010406036",
+      "checkpoint_max": "0.18552775",
+      "checkpoint_mean": "0.18552775",
+      "total_max": "0.459928995",
+      "total_mean": "0.459928995",
+      "upload_max": "0.000681063",
+      "upload_mean": "0.000681063",
+      "cache_bytes_max": "2277156",
+      "cache_bytes_mean": "2277156"
+    }
+  }
+}

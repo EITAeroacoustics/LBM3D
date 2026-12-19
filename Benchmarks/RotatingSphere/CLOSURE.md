@@ -39,7 +39,7 @@ $$\min_\lambda |P(h+\lambda c)|=\frac{|\beta(h)|}{|Pc|}.$$
 
 ### 2.2 对已有最坏样本的严格排除
 
-取[工作站记录](study.json)的 N=1、shift=0、$\omega=0.03$、rigid 首步。源格 (5,4,9)，$c_{16}=(0,-1,-1)$，由[独立枚举](../../Tests/Preprocess/wall_study.py)得到 $(h_y,h_z)=(-2.7,3.55)$。于是
+取[工作站记录](study.json)的 N=1、shift=0、$\omega=0.03$、rigid 首步。源格 (5,4,9)，$c_{16}=(0,-1,-1)$，由[独立枚举](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/wall_study.py)得到 $(h_y,h_z)=(-2.7,3.55)$。于是
 
 $$\beta=6.25,\qquad s=0.1875,\qquad
 r_{\min}=6.25/\sqrt2=4.419417\ldots>3.17.$$

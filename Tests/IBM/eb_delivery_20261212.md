@@ -25,7 +25,7 @@ python3 Tests/Preprocess/T73_eb_reversal.py b/lbm3d_preprocess gpu/lbm3d
 
 每个切割子格用 EB2 的边截点生成面片，按全局子格编号标识。最细层的 `SurfelFacets/Box_*` 独立于物理计划。早期 V18 若缺少面片，申请 `lbm3d.surfel_density_path` 前须重新前处理。每个 rank 只在请求输出时对所需网格块建立临时密度场。顶点处在格面时，按格心到顶点的距离对称选取两侧等距的最外层格点，使用已有的三层临时 ghost。该修改只影响显示。
 
-[T67](T67_surfel_vertex_density.py) 对 1／2／4 rank 写出的静态面片逐字节核对。0 和 2 粗步的并行 VTK 检查包括环向一致、每条边正反各出现一次、正有向体积、Euler 特征数为 2、共享顶点无密度差、均匀与非均匀场以及跨分区一致性。强制重编译可视化源文件后，在 ParaView 6.1.0-RC2 的 pvpython 中实际加载四卡第 2 步的 .pvtp，读到 10,544 个多边形、42,168 条顶点记录，ρ 范围为 0.9895265713–1.0113617308。
+[T67](https://github.com/EITAeroacoustics/LBM3D/blob/7805de2794ec652fb6a0f3ff13cf0cb3178e8259/Tests/IBM/T67_surfel_vertex_density.py) 对 1／2／4 rank 写出的静态面片逐字节核对。0 和 2 粗步的并行 VTK 检查包括环向一致、每条边正反各出现一次、正有向体积、Euler 特征数为 2、共享顶点无密度差、均匀与非均匀场以及跨分区一致性。强制重编译可视化源文件后，在 ParaView 6.1.0-RC2 的 pvpython 中实际加载四卡第 2 步的 .pvtp，读到 10,544 个多边形、42,168 条顶点记录，ρ 范围为 0.9895265713–1.0113617308。
 
 ## EB11 清理与回归
 

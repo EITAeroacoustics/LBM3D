@@ -4,17 +4,7 @@
 
 ## 历史试验
 
-以下记录按各自版本解读。曲面反馈和配套脚本已退出，原始研究入口保留在[集成前的主线](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。
-
-2026-12-15 的[平壁与无壁对照](FLAT_CONTROL.md)补充了逐步应力收支、第一格和第二格的速度偏差、按相同摩擦时间的网格比较，以及三阶 TGV 的耗散峰检查。复现实验见[分项命令](TESTS.md#平壁统计与无壁衰减)。
-
-[曲面采样对照](WALL_SENSITIVITY.md)比较既有候选距离及三线性插值失败后的回退次序，记录凹角、多次反射和极小面片的限制。试验选项只用于 CPU 验证构建。
-
-[极小面片响应稳定化](SMALL_FACETS.md)记录 D48 的 CPU 接触份额预计算、逐面剪切复核和跨分区检查。使用新权重须重新前处理。
-
-[D48 十粗步对照](D48_WINDOW.md)比较载荷、全细步限幅及近壁速度。默认采样无限幅，优先 2.5h 的近壁接收格峰值 Ma 达 0.303425。保留默认顺序。
-
-[接收格响应](WALL_RECEIVER.md)定位 448 个超限格次及对应响应组。[壁面能量收支](WALL_ENERGY.md)分开核对旧态采样剪切功、反馈前后的接收格动能和编码误差。[W1 实施计划](IMPLEMENTATION.md#w1-曲面响应稳定化)列出稳定化顺序和剩余验证。
+[平壁与无壁对照](FLAT_CONTROL.md)及[分项命令](TESTS.md#平壁统计与无壁衰减)用于追溯早期算法。下文的旧配置与计时按记录日期解读。曲面反馈已退出主线，研究材料见[原版本目录](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。恢复时请检出对应版本，避免与现行求解器混用。
 
 ## 生产程序
 

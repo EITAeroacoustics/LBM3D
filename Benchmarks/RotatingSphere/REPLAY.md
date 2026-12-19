@@ -1,6 +1,6 @@
 # A02 第二轮 · 非平衡分布与力矩复核
 
-[运行摘要](replay.json)由[测试脚本](../../Tests/Preprocess/wall_replay.py)自动生成。沿用[首轮](README.md)的 MPI/OpenMP CPU 构建和 EB2 追踪目标。工作站构建缓存为 FP32 存储开启、生产测试钩子关闭。独立测试在 CPU 用 FP64 物理方向双缓冲，直接调用项目的 CellCollision，不访问 AA 存储。输出仅含标量。
+[运行摘要](replay.json)由[测试脚本](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/wall_replay.py)自动生成。沿用[首轮](README.md)的 MPI/OpenMP CPU 构建和 EB2 追踪目标。工作站构建缓存为 FP32 存储开启、生产测试钩子关闭。独立测试在 CPU 用 FP64 物理方向双缓冲，直接调用项目的 CellCollision，不访问 AA 存储。输出仅含标量。
 
 ```sh
 cmake --build cpu --target lbm3d_wall_events -j 3
@@ -10,10 +10,10 @@ python3 Tests/Preprocess/wall_replay.py cpu/lbm3d_wall_events > replay.json
 
 ## 输入与约束
 
-- [回放程序](../../Tests/Preprocess/WallReplay.H)使用 12³ 周期格，每次 1 rank、2 线程、10 步，τ=0.8。初始分布为 w_q(ρ+0.002 c_x c_y)，相对球心或测试原点的 ρ=1+0.0007x−0.0004y+0.0003z。首步按出发点和接触点分别采样密度，随后按源格常量。每步重新碰撞。noneq 为碰撞后相对同格平衡态的最大绝对偏差。
+- [回放程序](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/WallReplay.H)使用 12³ 周期格，每次 1 rank、2 线程、10 步，τ=0.8。初始分布为 w_q(ρ+0.002 c_x c_y)，相对球心或测试原点的 ρ=1+0.0007x−0.0004y+0.0003z。首步按出发点和接触点分别采样密度，随后按源格常量。每步重新碰撞。noneq 为碰撞后相对同格平衡态的最大绝对偏差。
 - 球半径 3.17，x 偏移 0 和 0.17，各测 N=1/2/4，Ωx=0、±0.005、±0.03。非凸角测 N=2/4，绕 z 的角速度减半。每次在离散半程接触位置计算 Ω×r 并去除 EB2 法向分量，两端都是切格时分别计算后各取一半。非凸角是制造切向速度的多次反射测试，不能代表刚体转动。
 - 用三阶平衡态反向差得到每次出射增量，前次出射原样传给下一次入射。每个增量影响最终出射方向，力臂沿路径平移不改变叉积。按细格索引 floor((i+2N)/(4N)) 固定分组，正反转复用同一划分。每片质量守恒，组内保留候选绝对冲量及角冲量。
-- [约束求解](../../Tests/Preprocess/WallBalance.H)按路径每段前缀建立下界。若未修正的第 k 次出射为 p_k（按 w_q 归一），每次附加修正至少为 max_k((10⁻⁵−p_k)/k)。共享列取各路径下界最大值，另限绝对值 ≤0.25。每轮固定越界最多的一列，重解自由列。该保守策略可能拒绝可行解，不保证全局最优。无解时测试失败。两个阈值均为研究参数，未做物理标定。
+- [约束求解](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/WallBalance.H)按路径每段前缀建立下界。若未修正的第 k 次出射为 p_k（按 w_q 归一），每次附加修正至少为 max_k((10⁻⁵−p_k)/k)。共享列取各路径下界最大值，另限绝对值 ≤0.25。每轮固定越界最多的一列，重解自由列。该保守策略可能拒绝可行解，不保证全局最优。无解时测试失败。两个阈值均为研究参数，未做物理标定。
 
 ## 角动量核算
 

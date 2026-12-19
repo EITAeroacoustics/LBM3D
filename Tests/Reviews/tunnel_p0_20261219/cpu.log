@@ -1,0 +1,9 @@
+test_bad_plans (__main__.TunnelDesign) ... ok
+test_dimensions (__main__.TunnelDesign) ... ok
+test_edited_mean_flow (__main__.TunnelDesign) ... ok
+test_si_stl (__main__.TunnelDesign) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.008s
+
+OK

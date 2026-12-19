@@ -9,7 +9,7 @@
 
 ## 集成处理
 
-- `eb_package.cpp` 同时保留 EB2 测试的 MPI 初始化与接收格计划检查。项目目标沿用所有布局统一 V23 的约定。目录格式未变。[小面片权重](../../Benchmarks/ChannelWMLES/SMALL_FACETS.md)生效需重新前处理并从初态启动，原断点续算仍使用配套的原包。
+- `eb_package.cpp` 同时保留 EB2 测试的 MPI 初始化与接收格计划检查。项目目标沿用所有布局统一 V23 的约定。目录格式未变。[小面片权重](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/SMALL_FACETS.md)生效需重新前处理并从初态启动，原断点续算仍使用配套的原包。
 - 保留现有 AMReX 网格管理、AA 推进、Chen 2006 层间传递及驱动命名。滑移研究代码独立于生产目标。将模拟日志中的版本字段对齐实际 V23 输出。
 - [选测工具](../../Tools/regression_selection.md)区分 WMLES 共享依赖、模型脚本、基准输入和研究记录。滑移算子及协议单测加入离线检查。两条开发线的旧记录仅用于追溯。
 
