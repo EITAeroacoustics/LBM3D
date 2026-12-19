@@ -52,7 +52,7 @@ class UserInputTest(unittest.TestCase):
         if benchmarks:
             includes.extend(
                 ROOT / "Benchmarks" / name
-                for name in ("TGV3D", "SquareDuct", "Sphere3D")
+                for name in ("TGV3D", "SquareDuct", "Sphere3D", "ChannelWMLES")
             )
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(
@@ -193,6 +193,9 @@ PreprocessCase MakeUniformCase() { return {"uniform"}; }
 namespace tgv3d {
 lbm3d::PreprocessCase MakePreprocessCase() { return {"tgv"}; }
 }
+namespace channel {
+lbm3d::PreprocessCase MakePreprocessCase() { return {"channel_wmles"}; }
+}
 namespace square_duct {
 lbm3d::PreprocessCase MakePreprocessCase() { return {"square_duct"}; }
 }
@@ -203,8 +206,8 @@ lbm3d::PreprocessCase MakePreprocessCase() { return {"sphere_static"}; }
 
 int main(int argc, char** argv) {
   assert(argc == 2);
-  auto load = [&](std::string name) {
-    std::ifstream file(std::string(argv[1]) + "/" + name + "/preprocess.inputs");
+  auto load = [&](std::string name, std::string file_name = "preprocess.inputs") {
+    std::ifstream file(std::string(argv[1]) + "/" + name + "/" + file_name);
     assert(file.good());
     return std::string(std::istreambuf_iterator<char>(file), {});
   };
@@ -246,6 +249,10 @@ int main(int argc, char** argv) {
     assert(false);
   } catch (std::invalid_argument const&) {}
 #if LBM_HAS_BENCHMARK_CASES
+  auto const channel_case = parse(load("ChannelWMLES", "perturbed.inputs"));
+  assert(channel_case.parameters.at("case.kind") == Values{"channel_wmles"});
+  assert(FindNativeCase("channel_wmles").make().kind == "channel_wmles");
+  assert(parse(channel_case.summary).parameters == channel_case.parameters);
   auto const vortex = check("TGV3D", "tgv", "tgv");
   assert(vortex.at("tgv.U0") == Values{"0.02"});
   check("RefinedTGV", "tgv", "tgv");

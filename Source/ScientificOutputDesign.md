@@ -23,7 +23,7 @@
 
 - `fluid_valid`（UInt8）仅在类别 2、3 为 1。体场无效槽的 `rho`、`velocity` 均填 NaN，禁止读取其分布函数或填入静止平衡值。ParaView 先按 Cell Data 的 `fluid_valid = 1` 做 Threshold，再作统计或等值面。不能依赖 NaN 自动隐藏单元。
 - 以 [EB2 前处理](Preprocess/EbGeometry.cpp) 写出的逐层稀疏流体记录为唯一来源。父层未覆盖区域也可能有全固体。缺文件、记录损坏、重复、负体积或超出既有校验范围须失败。仅在已通过现行体积校验的舍入上溢时将展示比例封顶为 1，分类保持不变。禁止按球心距离、STL、密度或阈值重建遮罩。
-- [SurfelRunAdapter](Application/SurfelRunAdapter.cpp) 初始化时把记录移交给质量修正器。仅在请求科学场时按当前映射调用 `ReadRefinedSurfelFluidCells`，按需缓存相交块的稀疏记录，双截面和体场共享。应用层将只读遮罩传给采样器，文件写入器不解析案例包。无浸入体时跳过 EB2 读取。
+- [SurfelRunAdapter](Application/SurfelRunAdapter.cpp) 初始化时调用 `ReadRefinedFluidBoxes`，按本次 MPI 映射读取各层流体记录。需要科学场时，`OutputMask` 先保存本地非规则格的索引与体积分数。随后质量修正器接管流体记录。截面、体场和表面采样共享只读遮罩，无需按单块重复打开 HDF5 文件。无浸入体时跳过 EB2 读取。
 - 截面显示切格的完整格面，体场保留完整六面体。体积分数不等于截面开口面积。精确壁面单独显示 EB2 多边形。积分只遍历有效格，体积权重为 `fluid_fraction × dx × dy × dz`，质量再乘 `rho`。截面不能据此计算精确湿面积或通量。
 
 ## 2. 顶点标识与并行所有权

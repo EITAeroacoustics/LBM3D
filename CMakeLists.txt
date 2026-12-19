@@ -46,8 +46,9 @@ if (NOT LBM_PREPROCESS_ONLY)
 endif ()
 install(DIRECTORY Examples/Assembly Examples/UniformFlow Examples/ChannelWMLES
     Examples/WallComparison
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
-install(FILES Examples/README.md Examples/InputNames.md Examples/InputMapping.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime
+    PATTERN "perturbed.inputs" EXCLUDE PATTERN "W22" EXCLUDE)
+install(FILES Examples/README.md Examples/Units.html Examples/RunReport.html Examples/InputNames.md Examples/InputMapping.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)
 
 add_library(lbm3d_caseio STATIC
@@ -80,7 +81,6 @@ set(lbm3d_caseio_headers
     Source/Model/SpongeLayout.H
     Source/Case/ReflectedTransportData.H
     Source/Case/EbTransportData.H
-    Source/Case/EbWallGuard.H
     Source/Case/SurfelData.H
     Source/Model/CaseRegion.H
     Source/CaseIO/CasePackage.H
@@ -177,7 +177,6 @@ target_include_directories(lbm3d_hierarchy PRIVATE
 setup_target_for_cuda_compilation(lbm3d_hierarchy)
 
 add_library(lbm3d_ibm STATIC
-    Source/IBM/CurvedWallSampler.cpp
     Source/IBM/CompositeFluidVolumeCorrection.cpp
     Source/IBM/PostCollisionCellSampler.cpp
     Source/IBM/ReflectedPopulationGather.cpp
@@ -216,6 +215,7 @@ add_library(exaflow_objects OBJECT
     Source/Application/Checkpoint.cpp
     Source/Application/RunPlan.cpp
     Source/Application/SurfacePlan.cpp
+    Source/Application/PlanarProfile.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/RunDiagnostics.cpp
     Source/Application/DiagnosticOptions.cpp
@@ -242,6 +242,7 @@ target_include_directories(exaflow_objects PRIVATE
 if (NOT AMReX_EB)
     find_path(LBM_EB2_INCLUDE_DIR AMReX_EB2_IF_Plane.H
         HINTS ENV AMREX_EB2_INCLUDE_DIR "$ENV{CPU_AMREX}/include"
+            "$ENV{CPU_AMREX}/../../../include"
         PATH_SUFFIXES Src/EB
         DOC "EB2 headers from the same AMReX release (CPU include or Src/EB)"
         REQUIRED)
@@ -320,6 +321,7 @@ install(FILES
     Source/Solver/SolverParameters.H
     Source/LBM3D/Forcing.H
     Source/LBM3D/Collision.H
+    Source/LBM3D/PhysicsParameters.H
     Source/LBM3D/RelaxationPolicy.H
     Source/LBM3D/WallLaw.H
     Source/LBM3D/Smagorinsky.H
@@ -419,7 +421,7 @@ setup_target_for_cuda_compilation(lbm3d_smagorinsky_contract)
 
 add_executable(lbm3d_channel_wmles EXCLUDE_FROM_ALL
     Benchmarks/ChannelWMLES/channel.cpp)
-target_link_libraries(lbm3d_channel_wmles PRIVATE lbm3d_solver)
+target_link_libraries(lbm3d_channel_wmles PRIVATE lbm3d_solver lbm3d_caseio)
 setup_target_for_cuda_compilation(lbm3d_channel_wmles)
 
 add_executable(lbm3d_spalding_contract EXCLUDE_FROM_ALL
@@ -582,13 +584,6 @@ target_link_libraries(lbm3d_reflected_population_gpu_contract PRIVATE
 target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
     -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
-
-add_executable(lbm3d_wall_return_guard_contract EXCLUDE_FROM_ALL
-    Tests/IBM/wall_return_guard.cpp)
-target_link_libraries(lbm3d_wall_return_guard_contract PRIVATE lbm3d_ibm lbm3d_caseio)
-target_compile_definitions(lbm3d_wall_return_guard_contract PRIVATE
-    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
-setup_target_for_cuda_compilation(lbm3d_wall_return_guard_contract)
 
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_surfel_contract.cpp

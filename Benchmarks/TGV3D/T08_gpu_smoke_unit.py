@@ -18,7 +18,7 @@ def smoke_log(ranks, steps):
     ]
     rows.extend(
         f"LBM_METRICS step={step} time={step} cells=262144 mean_rho=1 "
-        "mean_kinetic=0.00005 nonfinite=0 min_rho=0.99 min_f=0.02"
+        "mean_kinetic=0.00005 nonfinite=0 min_rho=0.99 min_f=0.02 max_ma=0.034"
         for step in range(1 if steps else 0, steps + 1)
     )
     rows.extend(
@@ -74,6 +74,10 @@ class SmokeMetrics(unittest.TestCase):
             ("min_f=0.02", "min_f=nan"),
             ("min_f=0.02", "min_f=-1 min_f=0.02"),
             ("min_rho=0.99", ""),
+            ("max_ma=0.034", ""),
+            ("max_ma=0.034", "max_ma=nan"),
+            ("max_ma=0.034", "max_ma=0"),
+            ("max_ma=0.034", "max_ma=0.3"),
             ("completed step=10", "completed step=9"),
             ("completed step=10 time=10", "completed step=10 time=11"),
         ):

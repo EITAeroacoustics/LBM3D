@@ -21,7 +21,7 @@
 
 | 开发线 | 先完成 | 何时组合 |
 |---|---|---|
-| [LES 与壁面律](PhysicsModelInterfaces.md) | 从现有应用层选择生成只读执行参数，先分离局部松弛，再分离平壁和曲面壁面律 | 先检查默认关闭路径与同类模型替换范围。采样与滑移研究均无需等待模型迁移 |
+| [LES 与壁面律](PhysicsModelInterfaces.md) | 应用层生成只读执行参数，AA 与 IBM 共用松弛分派，Spalding 仅用于平壁 | 固定 STL 使用普通 EB2 反射。切换物理参数时核对断点身份 |
 | [区域与固体](RegionAssembly.md) | 固定域中双 STL 独立归属与逐体统计，另用无桨双域验证同步和独立运动 | 固体归属和区域运动均通过后接带桨算例。滑移交换、固体反射及壁面反馈分别验收 |
 | [采样与离线积分](SurfaceSampling.md) | 人工双桨回放、固定盒、单体 Surfel 面元质心、双球、多转子依次接入。时序读写与离线积分可用人工数据并行开发 | 双球依赖具名固体，旋转固壁依赖全域时钟与姿态。积分不依赖动量交换载荷或 LES |
 | 产品命名 | 产品使用 `exaflow`，方法与数值核心保留 `LBM3D` | 不与数值、文件格式或模型接口迁移放在同一提交 |
@@ -52,6 +52,26 @@
 ### 单层推进接口
 
 需要自己控制时间循环时，链接 `LBM3D::kernel`，按[独立内核示例](../Tests/PackageConsumer/kernel.cpp)构造一层，集体调用一次 `InitData()`，每步集体调用 `AdvanceOneStep()`。调用方负责停止条件及同步后输出。需要内置运行控制时，使用 `#include <SingleLevelDriver.H>` 和 `lbm3d::SingleLevelDriver`，继续链接 `LBM3D::solver`。将 SDK 安装到新目录并重新构建调用方。运行配置见[用户手册](../Examples/README.md#六面边界和分组探针)。
+
+### 求解器接口迁移
+
+从 `main@80a1fa04` 升级时，请将 SDK 安装到空目录，重新配置并编译所有 C++ 和 CUDA 调用方。包版本号本身无法保证二进制兼容。以下入口均使用 [PhysicsParameters.H](LBM3D/PhysicsParameters.H)。
+
+| 入口 | 新增参数位置 | 可编译示例 |
+|---|---|---|
+| `LBM3D` | `nu` 后，移除末尾系数和层号 | [单层内核](../Tests/PackageConsumer/kernel.cpp) |
+| `SingleLevelDriver` | `SolverParameters` 后、案例定义前 | [单层驱动](../Tests/PackageConsumer/main.cpp) |
+| `FixedHierarchyDriver` | `SolverParameters` 后、各层定义前 | [分层驱动](../Tests/PackageConsumer/hierarchy.cpp) |
+
+默认分子路径传入 `lbm3d::PhysicsParameters{}`。原 `SolverParameters::smagorinsky_cs` 改填 `physics.relaxation.cs`，默认滤宽比为 1。原 `spalding_layer` 为零时保持 `physics.planar_wall` 为空。正层号仅用于满足通道约束且 Cs 为正的单层平壁。以下示例沿用原同格反射。
+
+```cpp
+lbm3d::PhysicsParameters physics{};
+physics.relaxation.cs = 0.10;
+physics.planar_wall = lbm3d::PlanarWallParameters{4};
+```
+
+格面插值需显式指定 `physics.planar_wall->reflection = lbm3d::WallReflection::ShiftedCentered`。切换反射方式请从案例包重新启动。松弛分派接收 `RelaxationParameters`，平壁律通过绑定参数的 `PlanarWallLaw` 实例调用。曲面反馈参数、采样表和保护接口已移除，普通反射调用见 [IBM 示例](../Tests/PackageConsumer/ibm.cpp)。旧研究包须用原几何和布局重新做普通前处理。
 
 ## 扩展前先确定改动边界
 

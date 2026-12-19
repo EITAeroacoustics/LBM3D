@@ -60,7 +60,9 @@ int main(int argc, char* argv[]) {
     for (auto& population : sample.values)
       std::cin >> population;
     AMREX_ALWAYS_ASSERT(std::cin.good());
-    lbm3d::DispatchRelaxation(sample.tau0, sample.cs, [&](auto relaxation) {
+    lbm3d::RelaxationParameters parameters;
+    parameters.cs = sample.cs;
+    lbm3d::DispatchRelaxation(sample.tau0, parameters, [&](auto relaxation) {
       if (sample.impulse[0] != 0 || sample.impulse[1] != 0 ||
           sample.impulse[2] != 0)
         Check<true>(sample, relaxation);

@@ -262,12 +262,12 @@ int main(int argc, char* argv[]) {
         "from 1 to 16 cells, transverse mode 0, 1 or 2, probe x in 36..44, "
         "and 160, 220, 440, or 880 steps.");
     auto const reference_mesh = PeriodicReferenceMesh(last_step);
-    lbm3d::LBM3D reference(0.02, WaveCase(false, transverse_mode),
+    lbm3d::LBM3D reference(0.02, {}, WaveCase(false, transverse_mode),
                            reference_mesh.geometry, reference_mesh.layout);
-    lbm3d::LBM3D open(0.02, WaveCase(true, transverse_mode), mesh.geometry,
+    lbm3d::LBM3D open(0.02, {}, WaveCase(true, transverse_mode), mesh.geometry,
                       mesh.layout);
     lbm3d::LBM3D sponge(
-        0.02,
+        0.02, {},
         WaveCase(true, transverse_mode,
                  OutletSponge(mesh, sponge_width_cells, sponge_maximum)),
         mesh.geometry, mesh.layout);

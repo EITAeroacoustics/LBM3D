@@ -49,7 +49,7 @@ int main(int argc, char* argv[]) {
     if (nodal_grid) {
       auto const nodal_boxes = amrex::convert(boxes, amrex::IntVect(1, 0, 0));
       lbm3d::LBM3D rejected(
-          parameters.nu, UniformCase(), geometry,
+          parameters.nu, {}, UniformCase(), geometry,
           lbm3d::GridLayout{nodal_boxes,
                             amrex::DistributionMapping(nodal_boxes)});
       rejected.InitData();
@@ -84,9 +84,9 @@ int main(int argc, char* argv[]) {
       }
     }
 
-    lbm3d::SingleLevelDriver plain(parameters, UniformCase(), geometry,
+    lbm3d::SingleLevelDriver plain(parameters, {}, UniformCase(), geometry,
                                    lbm3d::GridLayout{boxes, mapping});
-    lbm3d::SingleLevelDriver absorbed(parameters, std::move(sponge_case),
+    lbm3d::SingleLevelDriver absorbed(parameters, {}, std::move(sponge_case),
                                       geometry,
                                       lbm3d::GridLayout{boxes, mapping});
     plain.Run();
@@ -132,10 +132,11 @@ int main(int argc, char* argv[]) {
     zero_case.sponge_reference =
         lbm3d::SpongeReferenceState{1.0, {0.0, 0.0, 0.0}};
     parameters.max_step = 2;
-    lbm3d::SingleLevelDriver plain_two_steps(
-        parameters, UniformCase(), geometry, lbm3d::GridLayout{boxes, mapping});
-    lbm3d::SingleLevelDriver zero_two_steps(parameters, std::move(zero_case),
-                                            geometry,
+    lbm3d::SingleLevelDriver plain_two_steps(parameters, {}, UniformCase(),
+                                             geometry,
+                                             lbm3d::GridLayout{boxes, mapping});
+    lbm3d::SingleLevelDriver zero_two_steps(parameters, {},
+                                            std::move(zero_case), geometry,
                                             lbm3d::GridLayout{boxes, mapping});
     plain_two_steps.Run();
     zero_two_steps.Run();

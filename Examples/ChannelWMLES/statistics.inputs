@@ -1,0 +1,17 @@
+# H32/L5 短程统计和续算示例，供均匀或三维扰动初态使用。
+package.directory = channel
+fluid.kinematic_viscosity = 6.8121051107818585e-06
+turbulence.model = smagorinsky
+turbulence.cs = 0.10
+wall.model = spalding
+wall.sample_layer = 5
+
+run.max_steps = 200
+log.progress_interval_steps = 100
+log.metrics_interval_steps = 20
+log.wall_interval_steps = 20
+log.planar_profile_interval_steps = 20
+
+# 保留整个 state_200 目录及案例包。
+checkpoint.prefix = state
+checkpoint.hdf5_driver = mpio

@@ -24,6 +24,17 @@ struct PhysicalStateCheck {
   bool Valid() const { return invalid_cells == 0; }
 };
 
+// Populated only for a valid sampled state at or above the low-Mach target.
+// Indices refer to this level. Position is the dimensionless lattice center.
+struct MachPeak {
+  static constexpr amrex::Real limit = 0.3;
+  int level = -1;
+  int level_step = 0;
+  int rank = -1;
+  std::array<int, 3> cell{};
+  std::array<amrex::Real, 3> position{};
+};
+
 // Valid-cell means and extrema of physical populations. A partial level uses
 // its own valid cells; call collectively only when these metrics are needed.
 struct PhysicalStateMetrics {
@@ -33,6 +44,9 @@ struct PhysicalStateMetrics {
   unsigned long long nonfinite = 0;
   amrex::Real min_rho = 0.0;
   amrex::Real min_f = 0.0;
+  // Maximum physical speed divided by the D3Q19 lattice sound speed.
+  amrex::Real max_ma = 0.0;
+  MachPeak peak{};
 
   bool Valid() const { return nonfinite == 0 && min_rho > 0.0 && min_f > 0.0; }
 };

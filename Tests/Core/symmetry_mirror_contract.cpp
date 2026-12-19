@@ -197,11 +197,11 @@ int main(int argc, char* argv[]) {
         periodic_domain, amrex::RealBox(prob_lo, periodic_prob_hi), 0,
         amrex::Array<int, 3>{open_x ? 0 : 1, open_y ? 0 : 1, 1});
     lbm3d::LBM3D half_solver(
-        0.02,
+        0.02, {},
         MakeCase(true, all_axes != 0, half_height, open_x != 0, open_y != 0),
         half_geometry, MakeLayout(half_domain, grid_size, z_slab_mapping != 0));
     lbm3d::LBM3D periodic_solver(
-        0.02,
+        0.02, {},
         MakeCase(false, all_axes != 0, half_height, open_x != 0, open_y != 0),
         periodic_geometry,
         MakeLayout(periodic_domain, grid_size, z_slab_mapping != 0));

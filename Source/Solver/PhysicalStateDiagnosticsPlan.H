@@ -16,6 +16,13 @@ PhysicalStateCheck
 CheckPhysicalStates(std::vector<LBM3D const*> const& levels,
                     std::vector<CoveredCellPlan const*> const& covered_plans);
 
+// All ranks participate. Only ranks matching the global maximum nominate
+// their finest matching level. A negative level means no local candidate.
+MachPeak
+LocateMachPeak(std::vector<LBM3D const*> const& levels,
+               std::vector<CoveredCellPlan const*> const& covered_plans,
+               int candidate, amrex::Real speed_sq);
+
 } // namespace detail
 } // namespace lbm3d
 

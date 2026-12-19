@@ -1,4 +1,4 @@
-"""Fast mixed-precision AA parity and MPI decomposition gate on four GPUs."""
+"""Fast mixed-precision AA parity and MPI decomposition gate on two or four GPUs."""
 
 from __future__ import annotations
 
@@ -89,6 +89,7 @@ def parse_metrics(path: Path, expected_step: int, expected_ranks: int) -> dict:
                     "nonfinite",
                     "min_rho",
                     "min_f",
+                    "max_ma",
                 )
             }
         except (KeyError, ValueError) as error:
@@ -105,6 +106,7 @@ def parse_metrics(path: Path, expected_step: int, expected_ranks: int) -> dict:
             or row["mean_kinetic"] <= 0
             or row["min_rho"] <= 0
             or row["min_f"] <= 0
+            or not 0 < row["max_ma"] < 0.3
         ):
             raise ValueError(f"invalid AA metrics at step {step}: {path}")
         rows.append(row)
@@ -126,7 +128,9 @@ def main() -> None:
         default=HERE.parents[1] / "Examples/TGV3D/preprocess.inputs",
     )
     parser.add_argument("--quick", action="store_true", help="Check steps 0, 2 and 3")
+    parser.add_argument("--two-gpu", action="store_true", help="limit to GPUs 0 and 1")
     args = parser.parse_args()
+    rank_counts = (1, 2) if args.two_gpu else (1, 2, 4)
     even, odd = (2, 3) if args.quick else (10, 11)
     if args.smagorinsky_cs is not None and not (0 <= args.smagorinsky_cs < math.inf):
         parser.error("expected finite nonnegative --smagorinsky-cs")
@@ -154,7 +158,7 @@ def main() -> None:
     report = {
         "status": "running",
         "smagorinsky_cs": args.smagorinsky_cs,
-        "gate": "mixed precision AA parity and 1/2/4-rank consistency",
+        "gate": f"mixed precision AA parity and {'/'.join(map(str, rank_counts))}-rank consistency",
         "binary_sha256": compact.sha256(binary),
         "preprocess_sha256": compact.sha256(preprocess),
         "input_sha256": compact.sha256(inputs),
@@ -162,13 +166,14 @@ def main() -> None:
             "mass_drift": MASS_TOL,
             "compact_stat_atol": STAT_TOL,
         },
+        "rank_counts": rank_counts,
         "runs": {},
         "comparisons": {},
     }
     report_path.write_text(json.dumps(report, indent=2) + "\n")
 
     try:
-        cases = [(1, 0)] + [(n, step) for n in (1, 2, 4) for step in (even, odd)]
+        cases = [(1, 0)] + [(n, step) for n in rank_counts for step in (even, odd)]
         for ranks, steps in cases:
             directory = args.run_root / f"r{ranks}_s{steps}"
             directory.mkdir()
@@ -191,6 +196,7 @@ def main() -> None:
                 args.mpi_options,
                 args.rank_wrapper,
                 SUMMARY_FIELDS,
+                two_gpu=args.two_gpu,
             )
             result["run_input_sha256"] = compact.sha256(config)
             result["metrics"] = parse_metrics(Path(result["log"]), steps, ranks)
@@ -201,7 +207,7 @@ def main() -> None:
             print(f"{ranks} ranks, {steps} steps: passed", flush=True)
 
         initial_energy = report["runs"]["1:0"]["metrics"]["final"]["mean_kinetic"]
-        for ranks in (1, 2, 4):
+        for ranks in rank_counts:
             energy_even = report["runs"][f"{ranks}:{even}"]["metrics"]["final"][
                 "mean_kinetic"
             ]
@@ -215,7 +221,14 @@ def main() -> None:
 
         for steps in (even, odd):
             baseline = report["runs"][f"1:{steps}"]["fields"]
-            for ranks in (2, 4):
+            for ranks in rank_counts[1:]:
+                single = report["runs"][f"1:{steps}"]["metrics"]
+                parallel = report["runs"][f"{ranks}:{steps}"]["metrics"]
+                for phase in ("initial", "final"):
+                    if single[phase]["max_ma"] != parallel[phase]["max_ma"]:
+                        raise ValueError(
+                            f"MPI peak Mach differs at {ranks} ranks, {steps} steps"
+                        )
                 current = report["runs"][f"{ranks}:{steps}"]["fields"]
                 difference = compact.max_numeric_difference(baseline, current)
                 hashes_match = baseline.keys() == current.keys() and all(

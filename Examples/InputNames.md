@@ -41,7 +41,7 @@ boundary.z_max.type = periodic
 
 **选择初始场**　所有案例都要填写域、网格、包目录和六面边界。只填写所选案例的专用键。预检会指出缺少的必填键和当前案例不使用的键。
 
-标准前处理程序支持下表的六种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V23 案例包。
+标准前处理程序支持下表的七种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V23 案例包。
 
 | `case.type` | 专用键 | 边界 |
 | --- | --- | --- |
@@ -50,6 +50,7 @@ boundary.z_max.type = periodic
 | `fixed_stl` | 同 uniform，另需 STL 和分层设置 | x 周期或入口出口，y/z 可选周期、对称或远场 |
 | `sphere_static` | 三分量 `initial.velocity`、球体 STL 和分层设置，可选尾流扰动 | 同 fixed_stl，y 和 z 可分别选择 |
 | `tgv` | `initial.velocity_amplitude` 为有限的无量纲速度振幅 | 三轴均为 `periodic` |
+| `channel_wmles` | [三维扰动通道](#三维扰动通道)，单层，正的 x 向驱动力 | x、z 周期，y 两侧为 `no_slip_wall` |
 | `square_duct` | `force.density_y` 为有限正的无量纲 y 向体积力密度，初态为静止、密度 1 | y 为 `periodic`，x 和 z 为 `no_slip_wall` |
 
 ### 六面边界
@@ -134,15 +135,14 @@ boundary.z_max.density = 1
 
 x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `boundary.x_max.type = density_outlet`。
 
-- x 采用入口和出口时，x 至少 3 格，y、z 各自可选周期、对称或远场。每个远场轴至少 2 格。开放面不能与非零体积力组合。仅单层 uniform 接受可选的 x 向体积力密度 `force.density_x`，默认 0。
+- x 采用入口和出口时，x 至少 3 格，y、z 各自可选周期、对称或远场。每个远场轴至少 2 格。开放面不能与非零体积力组合。单层 uniform 可选 x 向体积力密度 `force.density_x`，默认 0。channel_wmles 要求该值为正。
 - 初始密度和边界参考密度均须为有限正数。每个远场均须单独填写密度和速度。
 - 启用开放面时，参考速度矢量的模须小于 0.3，三个分量共同计入。按本程序的无量纲约定，参考 Ma = √3 × 速度模。例如速度模 0.20 可通过输入检查，参考 Ma 约为 0.346，已超过项目目标 0.3。运行中仍需关注局部速度。
 
 ### 固定几何和局部分层
 
 - `surface.stl_file` 指向与域同坐标系的标准二进制 STL。要求单个闭合、外向、无自交、属数为零的固体。凸体和非凸体共用 EB2。可选 `surface.eb_subdivisions` 取 2、4 或 8，默认 4。预检会重建最细层几何并核验输运支撑和闭合，可能耗时较长。更换 STL 或修改加密设置后须写新包。
-- `surface.eb_wall_guard = 1` 为固定 STL 写入额外的 EB2 正性约束，默认 0。启用后须生成新包并用配套求解器运行。当前生产路径限制反射出发值并检查 AA 编码读回，不会开启曲面壁面函数。
-- `surface.eb_wall_sampling = 1` 为固定 STL 预计算 EB2 可见采样和有符号响应表。默认 0，启用时同时指定 `surface.eb_wall_guard = 1` 并重新生成案例包。求解器按包在最细层碰撞前计算 Spalding 目标，默认沿用 resolved。带采样的旧开发包须重新生成，当前使用 V23 块尾码 05。
+- LES 基线保留固定 STL 基础反射，禁用曲面壁面函数及曲面采样、保护开关。
 - 单层不填加密项。固定 STL 必须分层，选择下文的区域模式或精确布局。全周期 uniform 和 tgv 支持区域模式，每层一个长方体。带体积力的方管不支持分层。
 - sphere_static 可选 `initial.wake_perturbation_amplitude`，默认 0。正值时还须填写 `sphere.center` 的三个坐标和正数 `sphere.radius`，仅用于定位扰动，几何始终读取 STL。
 - STL 案例启用缓冲需要 x 入口出口。各面厚度独立设置，允许开放面和法向参考速度为零的 y/z 镜面，周期面和无滑移面禁止启用。以 x 低端为例，`sponge.x_min.thickness_cells` 为 L0 格数，未指定时关闭。启用后可填 `sponge.x_min.maximum_strength`，默认 0.15。其余面使用 x_max、y_min、y_max、z_min、z_max。第一细层与缓冲区至少隔一粗格。
@@ -198,12 +198,13 @@ run.max_steps = 100
 | 壁面模型 | 前处理条件 | 求解条件 |
 | --- | --- | --- |
 | `resolved`（默认） | 按工况选择 | 默认 laminar，可选 smagorinsky |
-| `spalding`（试验） | 单层平壁通道，x/z 周期，y 两侧无滑移 | smagorinsky，正系数，可设 `wall.sample_layer` |
-| `eb_spalding`（试验） | 分层固定 STL，开启 `surface.eb_wall_guard` 与 `surface.eb_wall_sampling`，重新写包 | smagorinsky，正系数，不填 `wall.sample_layer` |
+| `spalding`（限定） | 单层平壁通道，x/z 周期，y 两侧无滑移 | smagorinsky，正系数，可设 `wall.sample_layer` |
 
 模型支持取决于实际安装版本。请使用随程序提供的模板。正 Smagorinsky 系数不能与 Type II 海绵同时启用。
 
 固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
+
+固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。配置预检不读取完整 EB 输运块，不能代替正式启动时的块格式检查。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。保留普通 V23 包。
 
 缺省采用 `turbulence.model = laminar` 和 `wall.model = resolved`，只使用分子黏度。能否视为 DNS 取决于空间和时间分辨率。启用局部 Smagorinsky LES 时，在求解输入中增加以下设置。
 
@@ -213,30 +214,37 @@ turbulence.cs = 0.10
 wall.model = resolved
 ```
 
+可选项 `turbulence.filter_width_ratio` 仅用于 Smagorinsky，默认 1，必须为有限正数。第 ℓ 层滤宽为该比值乘 hℓ。求解器使用 Cs 与比值的乘积，非零乘积的平方及其 18 倍须可表示。两个值分别记入非默认断点身份，即使乘积相同也不能互换续算。
+这里的滤宽是模型长度尺度。主机在调用碰撞内核前合并系数，GPU 只从本格 19 个物理分布函数计算非平衡应力。改变比值会改变亚格子黏度，邻格访问范围、ghost 层数和 MPI 交换量保持不变。
+
 选择 `smagorinsky` 时必须填写 `turbulence.cs`，选择 `laminar` 时请删除这一行。系数须有限、非负，且 18 倍系数平方可表示。0.10 为试验值。零值沿用分子碰撞路径，断点仍记录模型及系数。续算时请保留原来的模型、系数和壁面设置。原来使用零系数的 Smagorinsky 断点仍须填写 `turbulence.model = smagorinsky` 和 `turbulence.cs = 0`。
+
+#### 预检与续算的模型核对
+
+运行 `exaflow --check-config run.inputs`。普通求解的预检、启动日志和 `exaflow-solve-*.inputs` 生效记录会列出以下注释。预检本身不生成生效记录。纯推进计时省略这些注释。
+
+- `# model_identity` 给出 ν 和模型身份。Smagorinsky 路径复用断点的版本、参数顺序和数值精度，默认滤宽比 1 可能省略。层流路径显式标为 laminar 和 resolved，旧断点仍省略这两个标记。
+- `# model_level` 按层给出无量纲格距 h 和分子松弛时间 `tau_molecular`。开启 Smagorinsky 后，`cs_delta_over_h` 等于 Cs 乘滤宽比。局部有效松弛时间还依赖当前格点的流动状态。
+- 只有平壁 Spalding 报告 `sample_distance`，即采样格心到壁面的无量纲距离。固定 STL 使用普通反射，不输出壁面函数采样距离。
+
+若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。改变 EB2 静态采样计划需要重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
 
 只有平壁 `spalding` 接受 `wall.sample_layer`。切回默认设置时，删除该项和 `turbulence.cs`，将两个模型分别设为 `laminar` 和 `resolved`，也可以省略两个模型键。模型选项可用 `exaflow --check-config run.inputs` 预检。
 
-[平壁 WMLES 试验模板](ChannelWMLES/)使用单层 uniform，x/z 周期，y 两侧为静止 no_slip_wall。可在前处理文件指定有限的 `force.density_x`，缺省为零。改变体积力需要重新写包。求解文件保留上面的正 Smagorinsky 系数，将壁面部分替换为
+[平壁 WMLES 试验模板](ChannelWMLES/preprocess.inputs)使用单层 uniform，x/z 周期，y 两侧为静止 no_slip_wall。可在前处理文件指定有限的 `force.density_x`，缺省为零。改变体积力需要重新写包。求解文件保留上面的正 Smagorinsky 系数，将壁面部分替换为
 
 ```text
 wall.model = spalding
 wall.sample_layer = 1
 ```
 
-`wall.sample_layer` 从每面壁向内数，第一层中心距壁半格，第 L 层距壁 (L−0.5)h。仅 spalding 接受此参数，缺省 1，必须是正整数且不得超过 y 向格数的一半。两面使用同一层号。旧态采样包含半步体积力修正，壁面常数 κ=0.4、B=5.5。层号、模型和系数必须与断点一致。该选项处于物理验证阶段，暂不支持固定 STL、曲面、粗细层、侧壁交线或海绵。
+`wall.sample_layer` 从每面壁向内数，第一层中心距壁半格，第 L 层距壁 (L−0.5)h。仅 spalding 接受此参数，缺省 1，必须是正整数且不得超过 y 向格数的一半。两面使用同一层号。旧态采样包含半步体积力修正，壁面常数默认 κ=0.4、B=5.5。层号、模型和系数必须与断点一致。该选项仅在指定通道条件下签收，暂不支持固定 STL、曲面、粗细层、侧壁交线或海绵。
 
-固定分层 STL 使用实验性曲面反馈时，先按上文打开正性约束和可见采样并重新前处理。求解输入使用以下组合，省略 `wall.sample_layer`。采样距离逐片取自案例包。断点续算要求壁面模型和系数一致。
+平壁 `wall.model = spalding` 可显式设置 `wall.reflection = shifted_centered`，采用切向位移和格面插值。沿对应切向按 1/4、1/2、1/4 插值剪切分量，系数由两次线性平均得到。仅用于单层光滑平壁通道，x/z 周期、y 两面无滑移。其他壁面请删除该键。省略或指定 `same_cell` 均沿用原同格算法。该候选仍待工程物理签收。
 
-当前曲面反馈为 v2。请重新生成采样包并从初态启动，旧版曲面反馈断点无法续算。指定 `loads.interval_steps = 1` 可逐粗步输出载荷，并记录每个粗步最后一个细子步的限幅统计。下例系数用于短程验证。
+新路径断点身份含 `reflection=shifted_centered_v1`。切换反射方式时从原案例包初态重新计算，勿修改断点头。旧生产同格断点仍按同格恢复。部分旧研究断点与旧生产同格断点的标识相同，程序无法识别来源。只允许旧研究程序在隔离目录使用这类研究断点。
 
-CPU 前处理会将极小面片的接触权重写入 V23 案例包。已有 V23 包仍使用原权重。要应用修正，请重新写包并从初态运行。若要从原断点续算，请保留并使用原包，确保 EB2 几何标识一致。
-
-```text
-turbulence.model = smagorinsky
-turbulence.cs = 0.16
-wall.model = eb_spalding
-```
+平壁 Spalding 可在 `run.inputs` 指定 `wall.kappa` 和 `wall.intercept`，分别是无量纲 κ 和 B。κ 必须为正，指数因子和斜率须可表示。不收敛会报告采样位置。关闭壁面函数时删除这两项。求解参数变化可复用原几何包，需从初态重新求解。省略和显式指定默认值可互相续算。
 
 ### 验证组件专用计时
 
@@ -369,7 +377,7 @@ checkpoint.interval = 100
 
 使用 `--config` 求解时，GPU 默认内存池按需增长，通常无需设置初始预留量。运行记录中的 `# gpu_arena initial_bytes=0` 表示负责写日志的进程未请求初始预留，程序仍会使用显存。各进程实际保留量可查看 `LBM_RESOURCE` 中的 `arena_reserved_bytes`。若部署环境已通过 AMReX 设置了预留量，正常求解会沿用该设置。管理员可通过 `AMREX_THE_ARENA_INIT_SIZE` 指定字节数，AMReX 参数表中的 `amrex.the_arena_init_size` 优先。预检和 T16 统一请求 0。预留量与 AA 字节上限是两项独立设置，均不限制整卡用量。
 
-需要排查内存或慢阶段时，在对应的输入文件添加一行。
+需要排查内存或慢阶段时，在对应的输入文件添加一行。求解日志可用[离线报告页](RunReport.html)按阶段比较所有进程，详见[操作说明](README.md#离线查看求解日志)。
 
 ```ini
 log.resource_usage = 1
@@ -391,6 +399,7 @@ log.resource_usage = 1
 log.progress_interval_steps = 20
 log.metrics_interval_steps = 10
 log.field_summary = 0
+log.open_mass_balance = 0
 
 probe.groups = centerline
 probe.centerline.points_file = points.csv
@@ -399,9 +408,46 @@ probe.centerline.fields = density velocity_x velocity_y velocity_z
 probe.centerline.interval_steps = 10
 ```
 
+单层 `wall.model = spalding` 可设置 `log.wall_interval_steps = 200`，默认 0 关闭。正整数表示每隔多少个基础步输出一次 `PLANAR_WALL_TARGET`，独立于常规指标间隔，纯推进计时须关闭。每步使用推进前的采样值，`[begin,end)` 内的 `low_x low_z high_x high_z` 是流体作用于低、高 y 壁面的目标切向应力，按壁面面积和步数平均。各分量乘以 `duration` 得到单位面积目标冲量，再乘单侧面积得到该侧总目标冲量。同窗的 `PLANAR_WALL_ACTUAL` 用相同符号与单位报告编码后读回的实际应力。其 `max_abs_error` 是窗内所有壁面格、步与切向的最大绝对目标偏差，`max_abs_mass` 是单格五条出入链接的净质量差绝对最大值。两项极值均不做面积或时间平均。
+
+在 `shifted_centered` 下，目标值采用接收格插值后的剪切，周期积分保持原请求。实际冲量以接收格收到的入射分布与反射后读回值之差计算，排除沿壁输运。`max_abs_mass` 同样按接收格比较，避免把跨格输运计成质量泄漏。
+
+断点与终态提前结束当前窗口，空窗不输出。续算从恢复步开始，下个常规输出仍在间隔的整数倍步。合并相邻窗口须按 `duration` 加权，回滚后应舍弃旧日志中断点之后的区间。此日志不写入断点。
+
+同一个窗口的 `PLANAR_WALL_UNITS` 给出低、高两侧的摩擦速度 `low_u_tau high_u_tau`、第一格中心 `low_first_y_plus high_first_y_plus` 和采样格中心 `low_sample_y_plus high_sample_y_plus`。采用实际壁面切向应力的面积、时间平均向量，uτ = √(‖⟨τ⃗⟩‖/ρ_ref)，参考密度固定为 1。第一格距壁 h/2，采样格距壁 (layer−0.5)h，分别乘 uτ/ν 得 y⁺。窗口内或壁面上方向相反的应力会抵消。此值不能用于判断局部峰值或回流区的网格分辨率。跨窗口合并时先按 duration 加权合并实际应力分量，再计算摩擦速度与 y⁺。
+
+单层 `wall.model = spalding` 可另设 `log.planar_profile_interval_steps = 200`。默认 0 关闭，纯推进计时须关闭。启用后在初态或恢复态、间隔整数倍、保存断点及终态输出 `PLANAR_PROFILE`，同一进程运行内同一步只输出一次。每行是完成步 `step` 时第 `j` 层的 x、z 平面平均值，j 从低 y 壁的 0 开始。各层量均取全局方向。
+
+- `rho rho_u rho_w` 为密度和两切向动量密度，速度含半步力修正。`u v w` 为 x、y、z 速度，`uu vv ww uv uw vw` 为未扣均值的二阶矩。
+- `tau_effective` 为该时刻逐格有效松弛时间的平面算术平均，包含亚格子贡献。与预检中的 `tau_molecular` 相减，再乘 h/3，可得该平面的平均无量纲涡黏度。剖面不提供逐格极值。
+- `mol_xy sgs_xy mol_zy sgs_zy` 是两个切向的分子剪切和亚格子剪切。已解析雷诺剪切需由时间窗内的原始矩计算。剖面是瞬时采样，间隔独立于壁面逐步积分。比较两个时间窗时，分别用各窗的一阶和二阶原始矩计算协方差，避免把两窗均速的差异计入湍流脉动。
+
 单层计算可设置 `log.field_summary = 1` 输出末态紧凑统计量和位置哈希，用于跨分区对照。默认关闭，不写整场数据。分层计算和纯推进计时不接受该诊断。
 
 进度间隔为正整数，默认 100 步。统计间隔为非负整数，默认 0，关闭周期统计。首步和终步也会报告进度，并在启用统计时输出指标。
+
+单层 `LBM_METRICS` 和分层 `LBM_COMPOSITE_EXTREMA` 都输出最小密度 `min_rho`、最小物理分布 `min_f` 和最大马赫数 `max_ma`。分布取解码后的 f，速度包含适用的半步力修正。Ma ≥ 0.3 超出当前低马赫目标，日志不会自动修改速度或触发 Ma 停机。非正或非有限分布仍会使检查失败。
+
+分层统计在各层时间同步后进行。设置 `log.metrics_interval_steps = 1` 可覆盖每个完成的粗步，中间细子步的峰值可能更高。设为 0 时分层仍输出末态。统计排除被细层覆盖的粗格，保留有效区内的固体和切格，与 `LBM_COMPOSITE_METRICS` 的格子积分范围相同，极值不乘体积。
+
+当一次有效采样的 `max_ma ≥ 0.3`，附加一行 `LBM_MACH_PEAK`。单层要启用 `log.metrics_interval_steps` 才会输出 Ma。分层沿用复合极值的采样时刻，含末态。该行提供本次采样的一个最大值位置。
+
+- `step` 是基础层步号，`level` 从 0 开始，`level_step` 是该层完成步号，`rank` 是本次分区中的所属进程。
+- `cell` 是该层全局格点索引 i,j,k，`position` 是无量纲格心 x,y,z。即使是切格，位置也取格心。峰值并列时先取最细层，再取最小全局块号，最后按块内 x 最快、z 最慢的顺序取第一个格点。改变分块可能改变并列时的选择。
+- 查看[离线报告](RunReport.html)可获得首次及最高超限采样的格心点表。对固定 STL 须先确认流体归属，全固体格不能用作探针。可从更早的断点或初态复跑，设置探针间隔使其覆盖目标步号。第 0 步不输出探针。
+
+没有触发时不增加定位扫描或 MPI 归约。频繁超限会增加采样成本。报告没有捕获两次采样之间的峰值，不会修改推进、限幅或停止条件。
+
+固定 STL 的质量检查应使用 `LBM_IBM_FLUID_MASS` 和末态 `LBM_IBM_MASS` 中扣除固体占据体积后的 `fluid_mass`。均匀密度封闭域的初始质量是初始密度乘 `fluid_volume`。开放域可设置 `log.open_mass_balance = 1`。默认关闭，仅适用于含开放面的普通求解，纯推进计时不可用。
+
+每条 `LBM_OPEN_MASS` 覆盖基础步 `(begin,end]`。从初态或恢复步起，按物理统计时刻、断点和终态分窗，同一步只结算一次。关闭周期统计后仍在写断点和结束时结算。没有推进时没有收支行。每次续算从断点质量重新起算。
+
+- `initial` 和 `final` 是窗口两端的流体质量，分层去除粗细重复覆盖，固定 STL 扣除固体占据部分。各量采用案例的无量纲单位。
+- `incoming`、`outgoing` 累计所有开放面跨界分布携带的质量，共用斜链计一次，无滑移回弹不计。净流入率 `net_rate = (incoming - outgoing) / duration`。
+- `replacement` 是外推对已经到达格点的分布所作的质量改写，`sponge` 是 Type II 缓冲层的质量源项，两者按增质量为正。
+- `residual = final - initial - (incoming - outgoing) - replacement - sponge`，`relative_residual = residual / initial`。编码舍入和未计入的内部质量变化会进入残差。小残差仅说明收支相符，仍须单独评估外推改写和缓冲对物理结果的影响。
+
+开启后逐步在 GPU 统计边界与有效缓冲格，按窗口归约。缓冲区采样有额外同步，窗口端点按需计算流体质量。用 [RunReport.html](RunReport.html) 查看累计收支和相对残差绝对值最大的窗口。
 
 **探针只在采样间隔的正整数倍步采样。** 不采第 0 步，终步不额外补采。例如运行 105 步、间隔 10 步时，最后一次采样在第 100 步。若运行不足 10 步，结果文件只有表头。
 
@@ -427,3 +473,32 @@ run.inputs:2  fluid.kinematic_viscocity = 0.06 — did you mean fluid.kinematic_
 ```
 
 把第 2 行的键改为 `fluid.kinematic_viscosity`，再运行 `exaflow --check-config run.inputs`。缺少必填项时按提示补齐。检查成功只说明本阶段的配置通过检查。
+
+
+## 三维扰动通道
+
+[perturbed.inputs](ChannelWMLES/perturbed.inputs) 随启用基准案例的 CPU 安装包提供。用它代替均匀启动的 preprocess.inputs，搭配同目录 [run.inputs](ChannelWMLES/run.inputs)。请在空目录操作。两个前处理文件默认都写入 channel，不能混用已有案例包。
+
+```sh
+exaflow_preprocess --check-config perturbed.inputs
+exaflow_preprocess --config perturbed.inputs
+exaflow --check-config run.inputs
+exaflow --config run.inputs
+```
+
+`case.type = channel_wmles` 选择初态和边界，求解阶段的湍流模型、壁面律及采样层仍由 run.inputs 指定。只支持单层、初始密度 1、高度 2，流向长度可选 6 或 12，展向宽度可独立选 3 或 6。各轴格数等于对应长度乘同一个整数 H，H≥4。H 是半高的格数。模板 H32 采用第 5 层采样。H48 对照将格数设为 288 96 144，在求解文件设 `wall.sample_layer = 7`。较小网格要相应检查采样层是否越过半高。
+
+下列键均须在前处理文件显式填写有限数值。表中为 H32 研究配置。初态坐标相对于区域下角，速度、长度和力密度都使用案例的无量纲单位。修改后须重新前处理并从新初态运行。
+
+|键|模板值|含义|
+|---|---:|---|
+|`force.density_x`|0.000016|均匀流向力密度，正数|
+|`initial.centerline_velocity`|0.088|初始平均剖面的中心速度，正数|
+|`initial.profile_exponent`|0.2|初始剖面 [y(2−y)] 的幂指数，正数|
+|`initial.streak_amplitude`|0.009|流向条带扰动的速度幅值|
+|`initial.roll_amplitude`|0.009|主涡对的法向速度幅值，展向分量按流函数配对|
+|`initial.phase_modulation`|0.45|主涡对的流向相位调制幅度，弧度|
+|`initial.asymmetric_amplitude`|0.002|打破双壁对称性的流向扰动系数|
+|`initial.box_mode_amplitude`|0.001|跨全域的涡对法向速度幅值，展向分量随域宽配对|
+
+扰动幅值可取零或改变符号。关闭全部扰动后仍为幂律剖面。修改参数时核对低马赫条件，输入检查不保证推进稳定。模板的 100 步只检查启动，无法评定统计稳定性。常规求解日志不含研究程序的逐壁应力积分和脉动统计。

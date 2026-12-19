@@ -19,6 +19,13 @@ struct CompositeMoments {
   amrex::Real mass = 0.0;
   std::array<amrex::Real, 3> momentum{};
   amrex::Real kinetic_energy = 0.0;
+  // Unweighted extrema on the same uncovered lattice cells as the integrals.
+  amrex::Real min_rho = 0.0;
+  amrex::Real min_f = 0.0;
+  amrex::Real max_ma = 0.0;
+  MachPeak peak{};
+
+  bool Valid() const { return min_rho > 0.0 && min_f > 0.0; }
 };
 
 // Cache child coverage for repeated, collective diagnostics. The solvers and

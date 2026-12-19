@@ -1,5 +1,7 @@
 # exaflow 求解器
 
+> 本版本以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。曲面壁面函数及其专用采样已退出。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
+
 当前阶段的架构、已交付能力和后续工作见[核心开发基线](../BASELINE.md)。历史试验按各自版本与验收范围解读。
 
 
@@ -79,7 +81,7 @@ CUDA 安装包导出 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy`、`L
 
 V23 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层静态记录。求解器通过 `EbPackage.H` 的 `ReadEbBlocks` 读取本地块，将记录移交 `ReflectedTransportCorrection` 构建奇偶步计划。
 
-`SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[单层接口迁移](CoreExtensions.md#单层接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
+`SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[求解器接口迁移](CoreExtensions.md#求解器接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。单层 `PhysicalStateMetrics::max_ma` 在已有物理矩归约中取得，MPI 最小值归约增加一个负速度平方，不新增集合调用。使用此结构体的外部程序需重新构建。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
 
 单步修正器通过 `RequiresSpongeFreeLevel()` 声明是否需要无海绵层。当前 Surfel 修正器的碰撞后采样接口没有 Type II 海绵系数，因此声明需要；核心在推进前拒绝把它与同层海绵组合。现有分层球体包仅在 L0 使用海绵，在最细层执行 Surfel 修正，因此满足该约束。若以后需要同层组合，应先扩展修正器的源项输入与数值验证。
 
@@ -210,7 +212,7 @@ L0 缓冲层参考 [Xu 与 Sagaut 的 Type II 吸收项，式 (24)～(26)](https
 
 V23 的包头确定稀疏布局，`SpongeStrength` 文件提供实际计算系数。读取时不逐点从包头重算剖面，因此两个文件须作为同一完整案例包管理，不应混用不同案例的系数文件。
 
-独立案例可先构造设备可访问的单分量稀疏 `MultiFab`，设置 `definition.sponge_strength = sparse_coefficients` 和 `definition.sponge_reference = SpongeReferenceState{rho_inf, {ux_inf, uy_inf, uz_inf}}`，再用 `SingleLevelDriver(parameters, std::move(definition), geometry, std::move(layout))` 启动。每个强度块须完整落在一个本地分布函数块内，块到 rank 的映射也须相同；所有 MPI rank 均须提供该场及相同的参考态，即使本 rank 没有缓冲格点；求解器持有该场的共享指针，运行期间不得修改系数；没有缓冲时所有 rank 均保持该指针为空。核心在初始化时用一次集体规约检查场是否一致提供、系数是否合法，以及初态是否有效。
+独立案例可先构造设备可访问的单分量稀疏 `MultiFab`，设置 `definition.sponge_strength = sparse_coefficients` 和 `definition.sponge_reference = SpongeReferenceState{rho_inf, {ux_inf, uy_inf, uz_inf}}`，再用 `SingleLevelDriver(parameters, lbm3d::PhysicsParameters{}, std::move(definition), geometry, std::move(layout))` 启动。每个强度块须完整落在一个本地分布函数块内，块到 rank 的映射也须相同；所有 MPI rank 均须提供该场及相同的参考态，即使本 rank 没有缓冲格点；求解器持有该场的共享指针，运行期间不得修改系数；没有缓冲时所有 rank 均保持该指针为空。核心在初始化时用一次集体规约检查场是否一致提供、系数是否合法，以及初态是否有效。
 
 直接指定的海绵参考态要求正的有限密度，以及模长小于 `0.3` 的有限格子速度；速度界限与开放边界的给定来流一致，不能保证演化后的流场始终满足低马赫目标。
 
@@ -243,14 +245,7 @@ mpiexec -n 4 build/lbm3d/lbm3d_solver_contract \
 
 用 `surface.eb_subdivisions=2/4/8` 选择每轴几何分辨率，默认 4。更改后须重新生成包。EB2 小格处理和输运守恒检查各自固定，旧切割容差不再使用。
 
-固定 STL 可在前处理设置 `surface.eb_wall_guard=1`，默认关闭。此选项将 EB2 正性计划随块写入 Parallel HDF5。求解器从包自动启用反射出发值约束和 AA 编码读回检查。它不启动曲面 Spalding 剪切。旧读取器不支持带计划的块，详见[范围和验证](../Benchmarks/ChannelWMLES/WALL_GUARD.md)。
-固定 STL 同时设置 `surface.eb_wall_sampling=1` 和 `surface.eb_wall_guard=1` 后重新前处理，可在最细层每个子步计算[曲面 Spalding 目标](../Benchmarks/ChannelWMLES/WALL_OPERATOR.md)。采样默认关闭。默认 `wall.model=resolved` 时目标冲量仅用于诊断。实验性的 [EB2 曲面反馈](../Benchmarks/ChannelWMLES/WALL_FEEDBACK.md) 需在求解时显式选择 `wall.model=eb_spalding`、`turbulence.model=smagorinsky` 及正的 `turbulence.cs`。实际载荷包含限幅后的反作用，输出的目标冲量仍是限幅前的诊断量。带采样的旧开发包须重新生成，当前使用 V23 块尾码 05。
-
-[曲面反馈 v2](../Benchmarks/ChannelWMLES/WALL_REVIEW.md)用旧态采样密度扣除静压产生的伪切向冲量。旧版 `eb_spalding=v1` 断点不能续算。V23 尾码 05 的布局未变，要更新等距支撑权重须重新前处理。启用载荷输出时，`LBM_IBM_WALL_LIMIT` 报告本粗步最后一个细子步的限幅组数和修正冲量损失。实际力和力矩见 `LBM_IBM_LOAD`。
-
-[曲面组通信](IBM/PARALLEL_SCHEDULE.md#可选的曲面-wmles-反馈)复用 V23 预计算约束。读包后按本次分区一次建表，少量参与方直接交换限幅系数，超过四方的组由根所有者归并回传。每个子步按共享关系传输限幅数据，省略恰为 1 的组系数和中心系数。无需为本次通信调整重新制包或指定 MPI 拓扑。[验证与计时](../Benchmarks/ChannelWMLES/WALL_MPI.md)。
-
-[曲面入射矩和响应通信](../Benchmarks/ChannelWMLES/WALL_MOMENTS.md)在读包后按实际分区一次合并重复请求。对同一接收 rank，每个出发格方向最多发送四个 FP64 重构量，每个响应成员最多发送三个 FP64 解分量。少量请求直接发送积分或投影值。面片求和及组求解保留原顺序，V23 包、断点和运行参数不变。
+固定 STL 仅支持普通 V23 反射块。旧研究包含曲面采样或保护表时，需使用原始 STL、布局和配置重新前处理，移除旧曲面选项。普通反射保留逐源正性限幅、载荷与力矩计算，见[并行步序](IBM/PARALLEL_SCHEDULE.md)。
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `exaflow`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）；截面位置会在推进前按案例几何校验。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，按 65,536 点一批输出终态稀疏宏观量并保持输入顺序，分层时取最细有效层；输入与输出必须指向不同文件。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～30 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。通用诊断的调度与输出集中在应用层 `RunDiagnostics`，只读状态归约由 Solver 提供；Surfel 修正器及其专项输出由 `SurfelRunAdapter` 管理，求解驱动器与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 

@@ -1,8 +1,10 @@
 # P4 物理模型接口与迁移方案
 
-**迁移进度（2026-12-15）**　P1 已拆分 [kernel 与 solver](CoreExtensions.md#单层推进接口)。P2 第一阶段将 AA 和 IBM 共用的主机松弛分派移至 [RelaxationPolicy.H](LBM3D/RelaxationPolicy.H)，碰撞公式仅依赖策略的 EffectiveTau。奇步拆分保留原分子松弛限制。平壁和曲面采样通过 [WallLaw.H](LBM3D/WallLaw.H) 分别绑定同一标量律，采样、单位转换和写回仍由调用方负责。自定义调用方直接使用 DispatchRelaxation 时须包含 RelaxationPolicy.H。只链接 ibm 的调用方若还使用单层驱动，需显式链接 solver。
+> 本版本以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。曲面壁面函数及其专用采样已退出。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
 
-**下文为迁移设计。** 具体模型参数仍出现在构造函数和物理读取器中。统一参数计划、按模型声明执行约束及新增模型注册尚未实现。 基线为 `codex/lbm3d-amrex-release` 的 `d4f53af`。本轮承接[已完成的应用层模型规则](../Tests/Reviews/core_p4_20261215.md)，进一步隔离内核选择和壁面律。下文新增的类型与函数均为拟议接口。模型的数值研究与物理验收仍按[湍流与壁面模型计划](TurbulencePlan.md)独立推进。
+[松弛分派](LBM3D/RelaxationPolicy.H)由 AA 和 IBM 共用。[壁面律](LBM3D/WallLaw.H)仅用于平壁。固定 STL 的普通反射独立执行。
+
+**下文保留迁移设计。** 基线为 `codex/lbm3d-amrex-release` 的 `d4f53af`。本轮承接[已完成的应用层模型规则](../Tests/Reviews/core_p4_20261215.md)，进一步隔离内核选择和壁面律。下文新增的类型与函数均为拟议接口。模型的数值研究与物理验收仍按[湍流与壁面模型计划](TurbulencePlan.md)独立推进。
 
 **当前范围。** 湍流闭合只考虑 LES，壁面函数独立选择。螺旋桨滑移网格的参考系、跨域输运和同步单独设计，见[两条开发线的接口与迁移方案](LESAndSlidingInterface.md)。[多域和多固体装配](RegionAssembly.md)持有区域、运动及固体归属。P4 不在驱动或松弛模型中预埋动网格开关。下文的零改动目标针对迁移后的同类模型扩展。
 
@@ -27,7 +29,7 @@
 | [SolverParameters](Solver/SolverParameters.H)、[单层驱动](Solver/SingleLevelDriver.cpp)、[分层驱动](Solver/FixedHierarchyDriver.cpp) | 驱动直接读取具体模型字段，分层驱动识别平壁采样层 | 只传求解所需的强类型参数，共用几何约束检查 |
 | [Collision](LBM3D/Collision.H)、[AdvanceAA](LBM3D/AdvanceAA.cpp) | 已经按模板调用 `EffectiveTau`，但派发以 Cs 是否为零识别模型 | 保留碰撞数学与调用次序，只替换主机选择入口 |
 | [物理读取器](LBM3D/PhysicalPopulations.H)、[IBM 采样](IBM/PostCollisionCellSampler.cpp) | 读取器也保存 Cs，IBM 据此在旧态上重算碰撞后分布 | AA 与重算使用同一层的执行参数和同一个派发函数 |
-| [平壁采样](LBM3D/ChannelWall.cpp)、[曲面采样](IBM/CurvedWallSampler.cpp) | 两处均直接调用 `SpaldingLaw::Solve`，距离单位、采样、投影及回写不同 | 共用壁面律计算接口，分别保留两条采样和写回路径 |
+| [平壁采样](LBM3D/ChannelWall.cpp) | 在碰撞前读取速度，交换边缘数据并施加剪切 | 见[通道流验证](../Benchmarks/ChannelWMLES/README.md) |
 | [表面适配器](Application/SurfelRunAdapter.cpp)、[断点](Application/Checkpoint.cpp) | 前者识别 `EbSpalding`，后者按模型选择写标识 | 前者接收 EB2 反馈要求，后者继续委托模型写标识 |
 
 ## 3. 从配置到每层执行
@@ -36,31 +38,12 @@
 
 保留 `ReadModelOptions`、`ModelOptions::Parse`、`ValidatePackage`、`AppendIdentity` 四个现有入口。先将一次运行的规范化选择保存在 `SolverInput` 中，后续派发、打印和断点均从该选择生成。配置文件与原生 AMReX 参数共用组合规则。直接调用 C++ 库仍须检查数值参数和实际几何，不能依赖应用程序已经预检。
 
-拟议的应用层 `PhysicsPlan` 在预检和求解共用的启动路径中生成。它只持有按值传递的执行设置。每次运行从同一份 `ModelOptions` 构造一次，构造后只读。
-
-```cpp
-// Solver
-struct PhysicsParameters {
-  RelaxationParameters relaxation;
-  std::optional<PlanarWallParameters> planar_wall;
-};
-
-// Application
-struct PhysicsPlan {
-  PhysicsParameters solver;
-  std::optional<EbWallParameters> eb_wall;
-};
-
-PhysicsPlan MakePhysicsPlan(ModelOptions const& selected);
-```
-
-[输入适配](Application/SolverInput.cpp)完成组合检查后生成计划。`MakePhysicsPlan` 只转换已选模型，不读取文件或分配场。[RunPlan](Application/RunPlan.cpp) 仍用原选择校验案例包，再将 `solver` 交给驱动，将 `eb_wall` 交给表面适配器。计划只在装配期间存在，避免同一份参数在启动后有两个可写来源。应用和内部测试共用 `ReadSolverInput()`，从返回对象读取推进参数和模型选择。需要曲面反馈时，调用方必须显式装配 IBM。
+[输入适配](Application/SolverInput.H)在启动时从 `ModelOptions` 生成一份 `PhysicsParameters`。[RunPlan](Application/RunPlan.cpp) 使用原选择校验案例包和续算身份，把执行参数直接交给驱动。
 
 | 数据 | 负责模块 | 生命周期和内容 |
 |---|---|---|
 | `ModelOptions` | Application | 一次运行。保留用户实际选择、缺省规则、显式零值及影响演化的参数 |
 | `PhysicsParameters` | solver | 驱动与各层共用的参数值。包含 `RelaxationParameters` 和可选的 `PlanarWallParameters`，不含包路径、IBM 对象或 AMReX 参数表 |
-| `EbWallParameters` | Application 组装，IBM 消费 | 仅在请求曲面反馈时存在。传递壁面律参数和所需采样条件。固定 STL 的普通反射仍独立启用 |
 | 层内松弛策略 | solver | 从当前层分子 τ 和 `RelaxationParameters` 生成的设备值对象。每次受影响的内核启动前选择类型 |
 | 采样、交换和回写资源 | `ChannelWall` 或 IBM | 按实际层、AMReX 块与本次所有权创建，随运行释放。每个 rank 仅保存本地数据和必要通信缓冲 |
 
@@ -76,15 +59,14 @@ PhysicsPlan MakePhysicsPlan(ModelOptions const& selected);
 
 ### 3.3 输入及续算身份
 
-下表仅适用于现有固定域。拟议的具名装配先对整套配置校验模型选择，再逐区核对实际支撑。无固体区域不能套用单个固定 STL 包的曲面校验。单层转子另按[分项验证要求](LESAndSlidingInterface.md#分开验证静态多体与旋转域的-eb2-接入)评审。
+下表适用于固定域。
 
 | 用户选择 | 执行选择 | 必须保留的行为 |
 |---|---|---|
-| 缺省或 `laminar + resolved` | 分子松弛，无壁面反馈 | 模型标识为空。保留案例包已要求的 EB2 采样和保护 |
+| 缺省或 `laminar + resolved` | 分子松弛，无壁面反馈 | 模型标识为空。固定 STL 使用普通 EB2 反射 |
 | `smagorinsky` 且显式 `Cs=0`，`resolved` | 分子松弛 | 仍保留 ` smagorinsky=v1 cs=0 wall=resolved`，不能从实际执行类型反推断点身份 |
 | 正 Cs，`resolved` | 局部松弛 | 与现有 Type II 海绵不兼容 |
 | 正 Cs，`spalding` | 局部松弛与平壁采样 | 只接受完整单层平直通道，x/z 周期、y 双无滑移壁，采样层从 1 到 y 向格数的一半 |
-| 正 Cs，`eb_spalding` | 局部松弛与最细层 EB2 反馈 | 固定分层 STL，核对采样和保护记录，禁用平壁采样层参数 |
 
 用户配置中的 T16 用模型选择校验 `laminar + resolved`，显式零系数的 Smagorinsky 仍不允许进入计时。保持现有 [T17 主机检查](../Tests/Core/final_state_contract.cpp)中的文本顺序、空格、版本和 17 位精度要求。分层检查继续使用 `coarse_fine=chen2006_v1`。现有标识保持原样，新增模型单独声明稳定名称、算法版本和参数。本轮沿用 V23 案例包与现有断点布局。需要历史量的模型，先定义分布式写入、所有权变化下的恢复和版本升级，再决定能否接入。
 
@@ -118,7 +100,7 @@ struct ExampleRelaxation {
 
 ### 4.2 标量壁面律
 
-两种采样器共用拟议的 `WallLawDispatch.H`。主机在采样内核启动前选定壁面律，设备侧只调用 `law.Solve(...)`。现有 [SpaldingLaw](LBM3D/Spalding.H) 的静态函数可以直接通过对象调用。若分离 `WallShear` 的声明，原头文件仍导出该类型。
+当前通过 [WallLaw.H](LBM3D/WallLaw.H) 中平壁类型别名做编译期绑定。下方回调展示未来多个生产模型的分派接口。主机在采样内核启动前选定壁面律，设备侧只调用 `law.Solve(...)`。现有 [SpaldingLaw](LBM3D/Spalding.H) 的静态函数可以直接通过对象调用。若分离 `WallShear` 的声明，原头文件仍导出该类型。
 
 ```cpp
 template <typename Launch>
@@ -135,17 +117,7 @@ struct ExampleWallLaw {
 | 调用方 | 距离与黏度采用同一单位制 | 采样器继续负责 |
 |---|---|---|
 | `ChannelWall` | `(sample_layer - 0.5) * h` 和输入的无量纲 ν | 旧态采样、两侧切向分量、跨块复制和反弹修正 |
-| `CurvedWallSampler` | 最细层格距为单位的采样距离和 `(tau0 - 0.5) / 3` | EB2 插值、切向投影、跨分区采集、保护约束和反馈所需数据 |
-
-`PlanarWallParameters` 持有采样层和壁面律参数。`EbWallParameters` 持有曲面反馈所需的壁面律与采样要求。后者由表面适配器传入 IBM，继续在实际分区上核对 `wall_sampling` 和 `wall_guard`。关闭壁面律时不创建反馈资源，固定 STL 的基本反射输运照常执行。
-
-**案例包采样与求解反馈分别决定。** [反射输运模块](IBM/ReflectedTransportCorrection.cpp)根据本次分区读到的块记录确定采样模式，无本地壁面块的 rank 仍参加原有集体判定。主机上的可选 `eb_wall` 只表示请求反馈。沿用[现有输入语义](../Examples/InputNames.md)，按下表组装，不从 `resolved` 推断是否需要采样。
-
-| V23 包记录 | 无反馈请求 | 请求曲面反馈 |
-|---|---|---|
-| 普通反射或只含保护 | 执行对应反射和保护，不建曲面采样器 | 拒绝，指出缺少的采样或保护记录 |
-| 采样和保护均有 | 继续用现有 Spalding 计算目标并检查，保留原摘要，不向流场反馈 | 按所选壁面律计算目标，检查后进入原反馈路径 |
-
+`PlanarWallParameters` 保存采样层、壁面律参数和反射方式。普通 EB2 反射不接受壁面律参数。
 预检与运行共享模型组合和包约束。按现有路径在读取实际块时核对记录。不得为此在轻量预检中额外读入全场。
 
 ### 4.3 固定读写相位
@@ -188,7 +160,6 @@ struct ExampleWallLaw {
 | **P4.2　统一执行参数** | 引入只读计划与显式模型参数，统一驱动和层构造入口，保留现有计算公式 | 独立消费者仅用新接口构建。核对执行参数、分层限制及安装头闭包。T10、T08、T27 核对默认推进 |
 | **P4.3　统一松弛派发** | 一次迁移 AA、两处读取器构造和 IBM 重算。移出 `Collision.H` 中的具体模型选择。保留碰撞表达式和原有模板实参 | T08、1000 步 `lbm3d_aa_double_buffer_contract`、`lbm3d_step_correction_contract`。按影响补 T27、T28 结构及极薄补丁、T34 固定表面逐位检查。核对默认模型在体积力开启和关闭时的结果 |
 | **P4.4a　平壁接入** | 分离标量壁面律和几何采样。保留 `ChannelWall` 的施加时点及既有公开校验入口 | T13、T23 检查默认壁面及逐面边界。单独编译壁面律接口样例。确认关闭路径无壁面采样资源 |
-| **P4.4b　曲面接入** | 将表面适配器对具体模型名的判断替换为可选曲面参数。由反射修正器将采样所需的壁面律传给曲面采样器 | 主机测试覆盖采样与反馈组合。T33、T34、T71 默认模式核对固定 EB2 反射和跨分区结果。保留最细层每个子步的读写顺序 |
 | **P4.5　验证扩展成本** | 在隔离的验证目标中分别接入一个返回分子 τ 的样例和一个有确定返回值的壁面律样例。验证构建之外不注册样例 | 对照 P4.4b 后的基线，分别检查两次差异。实际实例化 AA 与 IBM 的松弛调用，以及平壁与曲面的壁面律调用。检查安装包、默认配置与模型名列表均未混入样例 |
 
 ### 验证范围

@@ -212,7 +212,7 @@ def check_static_mesh(path, times):
             assert refs == [path.stem + ".h5:" + location] * len(times)
 
 
-def verify(root, package):
+def verify(root, package, *, two_gpu=False):
     shells = expected_shells(package)
     volumes = read_volumes(package)
     for step in (0, 1, 2):
@@ -232,7 +232,7 @@ def verify(root, package):
         ("r2", [0, 2, 4, 5]),
         ("restart", [3, 4, 5]),
         ("r1", list(range(6))),
-        ("r4", [0, 2, 4]),
+        ("r2_even" if two_gpu else "r4", [0, 2, 4]),
         ("zero", [0]),
     ):
         for field in fields:
@@ -261,7 +261,7 @@ if __name__ == "__main__":
     print("ParaView", GetParaViewVersion())
     root = Path(sys.argv[1]).resolve()
     if len(sys.argv) > 2:
-        verify(root, Path(sys.argv[2]).resolve())
+        verify(root, Path(sys.argv[2]).resolve(), two_gpu="--two-gpu" in sys.argv)
     else:
         for path in root.glob("*.xdmf"):
             times = [

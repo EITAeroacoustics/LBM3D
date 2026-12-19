@@ -39,14 +39,19 @@ void CheckModelInputs() {
       identity(ModelOptions::Parse("smagorinsky", 0., "resolved", {})) ==
       " smagorinsky=v1 cs=0 wall=resolved");
   auto const flat = ModelOptions::Parse("smagorinsky", 0.125, "spalding", {});
-  auto const curved =
-      ModelOptions::Parse("smagorinsky", 0.125, "eb_spalding", {});
-  AMREX_ALWAYS_ASSERT(
-      identity(flat) == " smagorinsky=v1 cs=0.125 wall=spalding=v1 kappa=0.4 "
-                        "B=5.5 sample=old_center layer=1" &&
-      identity(curved) == " smagorinsky=v1 cs=0.125 wall=eb_spalding=v2 "
-                          "kappa=0.4 B=5.5 sample=eb2_old pressure=sample_rho");
+  AMREX_ALWAYS_ASSERT(identity(flat) ==
+                      " smagorinsky=v1 cs=0.125 wall=spalding=v1 kappa=0.4 "
+                      "B=5.5 sample=old_center layer=1");
 
+  AMREX_ALWAYS_ASSERT(identity(flat) ==
+                      identity(ModelOptions::Parse(
+                          "smagorinsky", 0.125, "spalding", 1, 1, 0.4, 5.5)));
+  AMREX_ALWAYS_ASSERT(identity(flat) !=
+                      identity(ModelOptions::Parse(
+                          "smagorinsky", 0.125, "spalding", {}, 1, 0.41, 5.5)));
+  AMREX_ALWAYS_ASSERT(
+      identity(flat) !=
+      identity(ModelOptions::Parse("smagorinsky", 0.0625, "spalding", 1, 2)));
   auto parse = [](std::string const& options) {
     return lbm3d::input::Parse(
         "model.inputs",
@@ -76,7 +81,9 @@ void CheckModelInputs() {
   std::string const les = "turbulence.model = smagorinsky\n";
   reject(les, "missing required key turbulence.cs");
   reject(les + "turbulence.cs = 1e300", "model.inputs:5  turbulence.cs");
-  reject(les + "turbulence.cs = 0\nwall.model = eb_spalding",
+  reject(les + "turbulence.cs = 0.125\nwall.model = eb_spalding",
+         "excluded from the LES baseline");
+  reject(les + "turbulence.cs = 0\nwall.model = spalding",
          "model.inputs:5  turbulence.cs");
   reject(les + "turbulence.cs = 0.125\nwall.model = spalding\n"
                "wall.sample_layer = 0",
@@ -105,7 +112,7 @@ int main(int argc, char* argv[]) {
       amrex::BoxArray boxes(partial);
       layout = {boxes, amrex::DistributionMapping(boxes), false};
     }
-    lbm3d::LBM3D solver(0.06, std::move(definition), mesh.geometry,
+    lbm3d::LBM3D solver(0.06, {}, std::move(definition), mesh.geometry,
                         std::move(layout));
     lbm3d::DiagnosticsConfig const config(mesh.geometry);
     lbm3d::PreparedDiagnostics inputs;
@@ -161,7 +168,7 @@ int main(int argc, char* argv[]) {
               return lbm3d::MacroscopicState{1.0, 0.0, 0.0, 0.0};
             });
           };
-      lbm3d::LBM3D second(0.06, std::move(second_definition), mesh.geometry,
+      lbm3d::LBM3D second(0.06, {}, std::move(second_definition), mesh.geometry,
                           mesh.layout);
       second.InitData();
       solver.AdvanceOneStep();
@@ -190,7 +197,7 @@ int main(int argc, char* argv[]) {
       }
       lbm3d::CompositeStateSampler sampler({&solver, &second},
                                            {amrex::BoxArray{}});
-      lbm3d::ValidateCompositeState(sampler);
+      lbm3d::CheckedCompositeMoments(sampler);
     } else if (mode == "partial_metrics") {
       lbm3d::PrintStateMetrics(solver);
     } else {

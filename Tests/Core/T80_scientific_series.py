@@ -24,6 +24,7 @@ def main():
     parser.add_argument("solver", type=Path)
     parser.add_argument("package", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--two-gpu", action="store_true", help="Use only GPU 0 and 1")
     args = parser.parse_args()
     root = args.output.resolve()
     root.mkdir(parents=True)
@@ -96,9 +97,18 @@ def main():
         2,
         "checkpoint.prefix = state\ncheckpoint.interval = 3\n",
     )
-    run("restart", 4, 5, 2, f"restart.path = {root / 'r2/state_3'}\n")
+    run(
+        "restart",
+        1 if args.two_gpu else 4,
+        5,
+        2,
+        f"restart.path = {root / 'r2/state_3'}\n",
+    )
     run("r1", 1, 5, 1)
-    run("r4", 4, 4, 2)
+    if args.two_gpu:
+        run("r2_even", 2, 4, 2)
+    else:
+        run("r4", 4, 4, 2)
     run("zero", 1, 0, 2)
     for step in range(6):
         run(f"snapshot{step}", 1, step)

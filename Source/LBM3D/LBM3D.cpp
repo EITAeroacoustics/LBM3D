@@ -46,31 +46,33 @@ Real LBM3D::CheckedRelaxationTime(Real nu, Geometry const& geometry) {
   return tau;
 }
 
-LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
-             GridLayout grid_layout, Real smagorinsky_cs, int spalding_layer)
+LBM3D::LBM3D(Real nu, PhysicsParameters physics, CaseDefinition case_definition,
+             Geometry const& geometry, GridLayout grid_layout)
     : m_initial_condition(std::move(case_definition.initial_condition)),
       m_geometry(geometry), m_grid_layout(std::move(grid_layout)),
-      m_boundary(case_definition.boundary), m_smagorinsky_cs(smagorinsky_cs),
+      m_boundary(case_definition.boundary), m_relaxation(physics.relaxation),
       m_sponge_strength(std::move(case_definition.sponge_strength)) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      smagorinsky_cs >= 0 &&
-          std::isfinite(18.0 * smagorinsky_cs * smagorinsky_cs),
+      m_relaxation.Valid(),
       "Smagorinsky Cs must be finite, nonnegative and have a representable "
       "coefficient.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      smagorinsky_cs == 0.0 || !m_sponge_strength,
+      UsesMolecularRelaxation(m_relaxation) || !m_sponge_strength,
       "Smagorinsky LES with a Type II sponge is not supported.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
       "CaseDefinition initial_condition callback is required.");
-  if (spalding_layer != 0) {
+  if (physics.planar_wall) {
+    auto const [spalding_layer, law, reflection] = *physics.planar_wall;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        smagorinsky_cs > 0 && m_grid_layout.covers_domain &&
+        !UsesMolecularRelaxation(m_relaxation) && law.Valid() &&
+            spalding_layer > 0 && m_grid_layout.covers_domain &&
             ChannelWallValid(m_boundary, m_geometry.Domain().length(1),
                              spalding_layer),
         "wall.model=spalding requires positive Cs, x/z periodicity, y walls "
         "and at least twice the sampling layer in y.");
-    m_channel_wall = std::make_unique<ChannelWall>(spalding_layer, nu);
+    m_channel_wall =
+        std::make_unique<ChannelWall>(spalding_layer, nu, law, reflection);
   }
   auto const& boxes = m_grid_layout.boxes;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -169,6 +171,13 @@ LBM3D::LBM3D(Real nu, CaseDefinition case_definition, Geometry const& geometry,
   m_has_body_force = !BodyForceZero(case_definition.uniform_body_force);
 }
 
+LBM3D::PlanarWallView LBM3D::LastPlanarWall() const {
+  if (!m_channel_wall || !m_channel_wall->LastStress())
+    return {};
+  return {m_channel_wall->LastStress(), m_channel_wall->TargetBoxes(),
+          m_channel_wall->Arrivals()};
+}
+
 LBM3D::~LBM3D() = default;
 
 LBM3D::LocalStorage LBM3D::StorageBytes() const {
@@ -208,7 +217,7 @@ void LBM3D::ApplyNonperiodicBoundaries(bool old_step_even) {
     PhysicalPopulationReader post_step_reader(
         m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
         m_cz_device.data(), m_opposite, old_step_even, m_force_impulse,
-        CurrentSpongeForceMask(), m_smagorinsky_cs);
+        CurrentSpongeForceMask(), m_relaxation);
     m_open_boundary->Apply(old_step_even, post_step_reader);
   }
   // Both modules enqueue on the current stream. Complete their writes
@@ -231,7 +240,7 @@ PhysicalPopulationReader LBM3D::CurrentPhysicalReader() const {
           (m_step % 2) != 0,
           m_force_impulse,
           CurrentSpongeForceMask(),
-          m_smagorinsky_cs};
+          m_relaxation};
 }
 
 SpongeForceMask LBM3D::CurrentSpongeForceMask() const {
@@ -264,6 +273,17 @@ Real LBM3D::TotalMass() const {
   return mass * cell_size[0] * cell_size[1] * cell_size[2];
 }
 
+void LBM3D::BeginOpenMass() const {
+  AMREX_ALWAYS_ASSERT(m_initialized && m_open_boundary);
+  m_open_boundary->BeginMass(*m_aa_plan);
+}
+
+OpenMassTotals LBM3D::TakeOpenMass() const {
+  AMREX_ALWAYS_ASSERT(m_initialized && m_open_boundary);
+  auto const h = m_geometry.CellSizeArray();
+  return m_open_boundary->TakeMass(h[0] * h[1] * h[2]);
+}
+
 void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_initialized, "LBM3D must be initialized before advancing.");
@@ -292,6 +312,9 @@ void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
   if (correction) {
     correction->Prepare(m_distribution, physical, m_tau, old_step_even);
   }
+  if (m_sponge_strength && m_open_boundary && m_open_boundary->TracksMass())
+    m_open_boundary->SampleSponge(physical, *m_sponge_strength,
+                                  m_equilibrium_sponge, m_tau);
   AdvanceAA(correction, old_step_even);
   ++m_step;
   m_initialized = true;

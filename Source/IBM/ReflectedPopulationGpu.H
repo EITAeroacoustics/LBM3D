@@ -10,7 +10,6 @@
 
 #include <array>
 #include <vector>
-#include <map>
 #include <BodyRegion.H>
 
 namespace lbm3d::ibm {
@@ -52,16 +51,9 @@ struct ReflectedBodyLoad {
 // populations. Cell values must use exactly the order of the supplied Cells().
 class ReflectedPopulationGpu {
 public:
-  struct DepartureBounds {
-    double low[3], high[3];
-    double floor;
-  };
-  using BoundsMap =
-      std::map<std::pair<case_io::CellIndex, int>, DepartureBounds>;
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
-                         std::vector<case_io::CellIndex> const& cells,
-                         BoundsMap const& bounds = {});
+                         std::vector<case_io::CellIndex> const& cells);
 
   std::vector<ReflectedSourceKey> const& Sources() const noexcept {
     return m_source_keys;
@@ -106,9 +98,6 @@ public:
                                    std::array<double, 3> const& moment_center);
 
   // CUDA extended lambdas require their device record types to be accessible.
-  void EnableWallTrace() { m_wall_trace.resize(4 * m_source_keys.size()); }
-  auto const& WallBounds() const { return m_bounds; }
-  auto const& WallTrace() const { return m_wall_trace; }
   struct SourceJob {
     int cell_index;
     int source_cell[3];
@@ -146,14 +135,7 @@ public:
   void Evaluate(amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
                 bool include_source_masses);
 
-  template <bool guarded, bool capture = false>
-  void EvaluateSources(
-      amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
-      bool include_source_masses);
-
 private:
-  amrex::Gpu::DeviceVector<double> m_wall_trace;
-  amrex::Gpu::DeviceVector<DepartureBounds> m_bounds;
   std::vector<ReflectedSourceKey> m_source_keys;
   std::vector<ReflectedRouteKey> m_route_keys;
   std::vector<int> m_route_offsets;

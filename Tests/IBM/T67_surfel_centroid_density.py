@@ -85,6 +85,7 @@ def main() -> None:
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--two-gpu", action="store_true", help="Use only GPU 0 and 1")
     args = parser.parse_args()
     preprocess = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
@@ -134,7 +135,8 @@ def main() -> None:
             version, box, count = stream.readline().split()
             assert version == "LBM3D_EB2_FACETS_V1" and path.name == f"Box_{box}"
             facet_count += int(count)
-    for ranks in (2, 4):
+    sizes = (1, 2) if args.two_gpu else (1, 2, 4)
+    for ranks in sizes[1:]:
         parallel_package = args.output / f"package_pre{ranks}"
         parallel_inputs = args.output / f"inputs_pre{ranks}"
         parallel_inputs.write_text(
@@ -156,7 +158,7 @@ def main() -> None:
             )
     for steps in (0, 2):
         reference = None
-        for ranks in (1, 2, 4):
+        for ranks in sizes:
             run_dir = args.output / f"step{steps}_rank{ranks}"
             run_dir.mkdir()
             surface = run_dir / "surface.xdmf"
@@ -189,7 +191,7 @@ def main() -> None:
                 reference = values
             else:
                 assert values == reference, f"Centroid density differs at {ranks} ranks"
-        print(f"SURFEL_CENTROID_DENSITY_PASS steps={steps} ranks=1,2,4", flush=True)
+        print(f"SURFEL_CENTROID_DENSITY_PASS steps={steps} ranks={sizes}", flush=True)
 
 
 if __name__ == "__main__":

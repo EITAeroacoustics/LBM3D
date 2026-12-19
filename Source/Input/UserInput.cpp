@@ -196,6 +196,16 @@ void Reader::Solve(ReadOptions extra) {
     limit.Fail("expected nonnegative seconds");
   Read("log.progress_interval_steps", "lbm3d.progress_interval", 1, {"100"})
       .Integer(1);
+  Read("log.planar_profile_interval_steps", "lbm3d.planar_profile_interval", 1,
+       {"0"})
+      .Integer(0);
+  if (Has("log.open_mass_balance")) {
+    auto const& balance =
+        Read("log.open_mass_balance", "lbm3d.open_mass_balance");
+    if (balance.Integer(0) > 1)
+      balance.Fail("expected 0 or 1");
+  }
+  Read("log.wall_interval_steps", "lbm3d.wall_interval", 1, {"0"}).Integer(0);
   Read("log.metrics_interval_steps", "lbm3d.metrics_interval", 1, {"0"})
       .Integer(0);
   if (!Has("run.max_steps") && !Has("run.stop_simulation_time") && seconds == 0)

@@ -289,7 +289,7 @@ int main(int argc, char* argv[]) {
     amrex::BoxArray const boxes(domain);
     amrex::DistributionMapping const mapping(boxes);
     lbm3d::GridLayout layout{boxes, mapping, true};
-    lbm3d::LBM3D solver(0.06, MakeCase(), geometry, std::move(layout));
+    lbm3d::LBM3D solver(0.06, {}, MakeCase(), geometry, std::move(layout));
     solver.InitData();
 
     lbm3d::DistributionFab first(boxes, mapping, directions, 0);
@@ -320,9 +320,10 @@ int main(int argc, char* argv[]) {
               1.0, j < side / 2 ? amplitude : -amplitude, 0, 0};
         });
       };
-      lbm3d::LBM3D forced_solver(0.06, std::move(definition), geometry,
-                                 lbm3d::GridLayout{boxes, mapping, true},
-                                 momentum_cs);
+      lbm3d::PhysicsParameters physics;
+      physics.relaxation.cs = momentum_cs;
+      lbm3d::LBM3D forced_solver(0.06, physics, std::move(definition), geometry,
+                                 lbm3d::GridLayout{boxes, mapping, true});
       forced_solver.InitData();
       CheckForcedMomentum(forced_solver);
       for (int step = 1; step <= 32; ++step) {
@@ -340,8 +341,10 @@ int main(int argc, char* argv[]) {
         if (forced) {
           definition.uniform_body_force = {2.e-5, -1.e-5, 0.5e-5};
         }
-        lbm3d::LBM3D sampled(0.06, std::move(definition), geometry,
-                             lbm3d::GridLayout{boxes, mapping, true}, cs);
+        lbm3d::PhysicsParameters physics;
+        physics.relaxation.cs = cs;
+        lbm3d::LBM3D sampled(0.06, physics, std::move(definition), geometry,
+                             lbm3d::GridLayout{boxes, mapping, true});
         sampled.InitData();
         for (int step = 0; step < 2; ++step) {
           sampled.MakePhysicalPopulationReader().WithRelaxation(

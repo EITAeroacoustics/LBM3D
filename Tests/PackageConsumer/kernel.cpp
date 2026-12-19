@@ -23,7 +23,7 @@ int main(int argc, char* argv[]) {
     // One box leaves extra MPI ranks without local cells.
     amrex::BoxArray boxes(domain);
     lbm3d::GridLayout layout{boxes, amrex::DistributionMapping(boxes)};
-    lbm3d::LBM3D level(0.06, std::move(case_definition), geometry,
+    lbm3d::LBM3D level(0.06, {}, std::move(case_definition), geometry,
                        std::move(layout));
     level.InitData();
     for (int step = 1; step <= 2; ++step) {

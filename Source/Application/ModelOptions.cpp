@@ -4,7 +4,9 @@
 #include <LBM3D.H>
 #include <UserInput.H>
 
+#include <iomanip>
 #include <ostream>
+#include <sstream>
 
 namespace lbm3d {
 
@@ -19,15 +21,42 @@ void ReadModelOptions(input::OptionReader& options) {
     cs = coefficient->NumberAt<double>();
   }
   auto const& wall = options.Read("wall.model", "wall.model", 1, {"resolved"});
+  std::optional<std::string_view> reflection;
+  if (options.Has("wall.reflection") || wall.words.front() == "spalding")
+    reflection =
+        options.Read("wall.reflection", "wall.reflection", 1, {"same_cell"})
+            .words.front();
   input::Entry const* sample = nullptr;
   std::optional<int> layer;
   if (options.Has("wall.sample_layer") || wall.words.front() == "spalding") {
     sample = &options.Read("wall.sample_layer", "wall.sample_layer", 1, {"1"});
     layer = sample->NumberAt<int>();
   }
+  auto number = [&](char const* key) -> std::optional<double> {
+    if (!options.Has(key))
+      return {};
+    return options.Read(key, key).NumberAt<double>();
+  };
   try {
-    auto const model = ModelOptions::Parse(turbulence.words.front(), cs,
-                                           wall.words.front(), layer);
+    auto const model = ModelOptions::Parse(
+        turbulence.words.front(), cs, wall.words.front(), layer,
+        number("turbulence.filter_width_ratio"), number("wall.kappa"),
+        number("wall.intercept"), reflection);
+    // Record active defaults for replay without forwarding them to ParmParse.
+    // The current launch must still identify these values as defaults.
+    auto record_default = [&](char const* key, double value) {
+      if (!options.Has(key)) {
+        std::ostringstream text;
+        text << std::setprecision(17) << value;
+        options.Read(key, {}, 1, {text.str()});
+      }
+    };
+    if (model.smagorinsky_cs)
+      record_default("turbulence.filter_width_ratio", model.filter_width_ratio);
+    if (model.wall != WallModel::Resolved) {
+      record_default("wall.kappa", model.law.kappa);
+      record_default("wall.intercept", model.law.intercept);
+    }
     if (options.Has("run.benchmark") &&
         (model.smagorinsky_cs || model.wall != WallModel::Resolved))
       turbulence.Fail(
@@ -41,6 +70,14 @@ void ReadModelOptions(input::OptionReader& options) {
       (coefficient ? *coefficient : turbulence).Fail(error.what());
     case Field::Wall:
       wall.Fail(error.what());
+    case Field::Width:
+      options.Entries().at("turbulence.filter_width_ratio").Fail(error.what());
+    case Field::Kappa:
+      options.Entries().at("wall.kappa").Fail(error.what());
+    case Field::Intercept:
+      options.Entries().at("wall.intercept").Fail(error.what());
+    case Field::Reflection:
+      options.Entries().at("wall.reflection").Fail(error.what());
     case Field::Layer:
       (sample ? *sample : wall).Fail(error.what());
     }
@@ -60,23 +97,34 @@ void ModelOptions::ValidatePackage(LoadedCasePackage const& package) const {
     throw std::invalid_argument(
         "wall.model=spalding requires one planar channel with periodic x/z "
         "and paired y walls, ny >= 2*wall.sample_layer.");
-  if (wall == WallModel::EbSpalding &&
-      (!package.has_surfels || LevelCount(package) <= 1))
-    throw std::invalid_argument(
-        "wall.model=eb_spalding requires a refined fixed STL package.");
 }
 
 // Keep the V1/V2 checkpoint token order and caller's numerical precision.
 void ModelOptions::AppendIdentity(std::ostream& out) const {
   if (!smagorinsky_cs)
     return;
-  out << " smagorinsky=v1 cs=" << *smagorinsky_cs << " wall=";
-  if (wall == WallModel::Spalding)
+  WallLawParameters const defaults{};
+  bool const custom = filter_width_ratio != 1 || law.kappa != defaults.kappa ||
+                      law.intercept != defaults.intercept;
+  auto const precision = out.precision();
+  if (custom)
+    out.precision(17);
+  out << " smagorinsky=v1 cs=" << *smagorinsky_cs;
+  if (custom)
+    out << " closure=v1 filter_width_ratio=" << filter_width_ratio;
+  out << " wall=";
+  if (custom && wall == WallModel::Spalding) {
+    out << "spalding=v1 kappa=" << law.kappa
+        << " B=" << (law.intercept == 0 ? 0.0 : law.intercept)
+        << " sample=old_center layer=" << spalding_layer;
+  } else if (wall == WallModel::Spalding)
     out << LBM3D::Model::planar_wall << spalding_layer;
-  else if (wall == WallModel::EbSpalding)
-    out << LBM3D::Model::eb_wall;
   else
     out << "resolved";
+  // Preserve the original identity for the unchanged same-cell route.
+  if (reflection == WallReflection::ShiftedCentered)
+    out << " reflection=shifted_centered_v1";
+  out.precision(precision);
 }
 
 } // namespace lbm3d

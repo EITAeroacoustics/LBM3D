@@ -54,7 +54,14 @@ def main():
     parser.add_argument(
         "--only", action="append", choices=("control", "paths", "probes", "restart")
     )
+    parser.add_argument("--two-gpu", action="store_true", help="Use only GPU 0 and 1")
+    parser.add_argument(
+        "--contract-solver",
+        type=Path,
+        help="Use lbm3d_solver_contract for direct AMReX fixtures only",
+    )
     args = parser.parse_args()
+    reader = 1 if args.two_gpu else 4
     targets = set(args.only or ("control", "paths", "probes", "restart"))
     # Restart compares segments to the continuous cut-cell reference.
     if "restart" in targets:
@@ -78,6 +85,9 @@ def main():
 
         def run(text, ranks=1, check=False, error=None, cwd=work, direct=None):
             inputs = work / "test.inputs"
+            binary = args.solver
+            if direct is not None and args.contract_solver:
+                binary = args.contract_solver
             if direct is None:
                 inputs.write_text(text)
                 direct = ["--check-config" if check else "--config", inputs.resolve()]
@@ -88,7 +98,7 @@ def main():
                     str(ranks),
                     sys.executable,
                     ROOT / "Benchmarks/TGV3D/rank_gpu.py",
-                    args.solver.resolve(),
+                    binary.resolve(),
                     *direct,
                 ],
                 cwd=cwd,
@@ -370,7 +380,7 @@ def main():
         )
         index = (checkpoint / "ProbeSegments").read_text().splitlines()
         assert index[0].startswith("LBM3D_PROBES_V1 ")
-        run(BASE + GROUPS.format(name="next") + "restart.path = state_2\n", 4)
+        run(BASE + GROUPS.format(name="next") + "restart.path = state_2\n", reader)
         records = [shlex.split(line) for line in index[1:]]
         assert [r[:3] for r in records] == [["fast", "1", "2"], ["slow", "3", "0"]]
         for group, _, _, end, path in records:
@@ -387,7 +397,7 @@ def main():
     if args.only:
         print("T82_SELECTED_PASS", *sorted(targets))
     else:
-        print("PASS FixedSTL mask, preflight and 2-to-4 rank probe restart")
+        print(f"PASS FixedSTL mask, preflight and 2-to-{reader} rank probe restart")
 
 
 if __name__ == "__main__":

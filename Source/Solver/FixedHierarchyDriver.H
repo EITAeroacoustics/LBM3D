@@ -4,6 +4,7 @@
 #include <CaseDefinition.H>
 #include <GridLayout.H>
 #include "SolverParameters.H"
+#include <PhysicsParameters.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_Geometry.H>
@@ -27,7 +28,7 @@ class FixedHierarchyDriver {
 public:
   // Child coverage is derived from each finer level's boxes at ratio 2:1.
   // The driver sets GridLayout::covers_domain for every level.
-  FixedHierarchyDriver(SolverParameters parameters,
+  FixedHierarchyDriver(SolverParameters parameters, PhysicsParameters physics,
                        std::vector<CaseDefinition> definitions,
                        std::vector<amrex::Geometry> geometries,
                        std::vector<GridLayout> layouts);

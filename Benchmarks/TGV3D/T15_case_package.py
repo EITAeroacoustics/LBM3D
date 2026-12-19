@@ -20,7 +20,9 @@ def main() -> None:
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
+    parser.add_argument("--two-gpu", action="store_true", help="Only use GPUs 0 and 1")
     args = parser.parse_args()
+    ranks_to_test = (1, 2) if args.two_gpu else (1, 2, 3, 4)
     args.run_root.mkdir(parents=True, exist_ok=False)
     direct_logs = args.run_root / "direct"
     package_logs = args.run_root / "package"
@@ -29,6 +31,7 @@ def main() -> None:
     package_logs.mkdir()
     viscosity_logs.mkdir()
     report = {"status": "running", "runs": [], "negative_cases": {}}
+    report["rank_counts"] = ranks_to_test
     with tempfile.TemporaryDirectory(prefix="lbm3d-package-") as temporary:
         package = Path(temporary) / "case"
         baseline_package = Path(temporary) / "reference"
@@ -134,7 +137,7 @@ def main() -> None:
             assert baseline is not None
             if "CASE PACKAGE mapping=automatic" not in Path(direct["log"]).read_text():
                 raise ValueError("Solver did not assign package boxes automatically")
-            for ranks in (1, 2, 3, 4):
+            for ranks in ranks_to_test:
                 result, _ = run(
                     args.solver,
                     package_logs,
@@ -143,6 +146,7 @@ def main() -> None:
                     baseline,
                     package,
                     expected_boxes=box_count if steps == 0 else None,
+                    two_gpu=args.two_gpu,
                 )
                 report["runs"].append({"mode": "package", **result})
                 log = Path(result["log"]).read_text()

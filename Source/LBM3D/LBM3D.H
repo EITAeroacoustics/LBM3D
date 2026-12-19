@@ -1,7 +1,9 @@
 #ifndef LBM3D_H_
 #define LBM3D_H_
 
+#include <PhysicsParameters.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_iMultiFab.H>
 #include <AMReX_GpuContainers.H>
 
 #include <memory>
@@ -39,6 +41,12 @@ inline bool ChannelWallValid(BoundaryConditions const& boundary, int ny,
          boundary.hi[2] == BoundaryCondition::Periodic;
 }
 
+// Cell-volume integrated contributions over a completed interval. The
+// incoming and outgoing terms are positive magnitudes, the others signed.
+struct OpenMassTotals {
+  double incoming, outgoing, replacement, sponge;
+};
+
 class LBM3D {
 public:
   using Model = NumericalModel;
@@ -49,9 +57,9 @@ public:
   static amrex::Real CheckedRelaxationTime(amrex::Real nu,
                                            amrex::Geometry const& geometry);
 
-  LBM3D(amrex::Real nu, CaseDefinition case_definition,
-        amrex::Geometry const& geometry, GridLayout grid_layout,
-        amrex::Real smagorinsky_cs = 0.0, int spalding_layer = 0);
+  LBM3D(amrex::Real nu, PhysicsParameters physics,
+        CaseDefinition case_definition, amrex::Geometry const& geometry,
+        GridLayout grid_layout);
   ~LBM3D();
 
   // Call collectively on all MPI ranks. Initialize once; construct a new
@@ -60,6 +68,19 @@ public:
   // Call collectively on all MPI ranks for each completed AA step. After a
   // failed step, discard this solver because its in-place state may be partial.
   void AdvanceOneStep(PopulationStepCorrection* correction = nullptr);
+
+  // Planar wall force on the fluid (x,z), sampled before the last local
+  // advance. Null until the first advance after initialization or restart,
+  // or without a planar model. Complete reads before the next advance.
+  // Face patches follow wall ownership. The device index maps local
+  // face IDs to the adjacent distribution FAB, including split patches.
+  struct PlanarWallView {
+    amrex::MultiFab const* stress;
+    int const* local_boxes;
+    // Only centered reflection retains incoming edge records for diagnostics.
+    amrex::iMultiFab const* arrivals = nullptr;
+  };
+  PlanarWallView LastPlanarWall() const;
 
   // Raw AA storage for reductions; its components are not always physical f_q.
   DistributionFab const& DistributionState() const;
@@ -76,6 +97,10 @@ public:
   // Cell-volume integral of density over valid cells. Collective across all
   // MPI ranks; computed only when requested.
   amrex::Real TotalMass() const;
+  // Optional diagnostic on the physical outer level. Begin after InitData;
+  // take collectively on completed steps, then continue with an empty window.
+  void BeginOpenMass() const;
+  OpenMassTotals TakeOpenMass() const;
   int Step() const { return m_step; }
   amrex::Real Time() const { return static_cast<amrex::Real>(m_step) * m_dt; }
   amrex::Real TimeStep() const { return m_dt; }
@@ -111,7 +136,7 @@ private:
   int m_step = 0;
   amrex::Real m_dt;
   amrex::Real m_tau;
-  amrex::Real m_smagorinsky_cs;
+  RelaxationParameters m_relaxation;
   EquilibriumSponge m_equilibrium_sponge;
   std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
   DistributionFab m_distribution;

@@ -29,7 +29,11 @@ def run(
     extra_options: tuple[str, ...] = (),
     expected_boxes: int | None = None,
     expected_cells: int | None = None,
+    *,
+    two_gpu: bool = False,
 ) -> tuple[dict, bytearray | None]:
+    if two_gpu and ranks not in (1, 2):
+        raise ValueError("two_gpu requires one or two MPI ranks")
     cell_count = expected_cells if expected_cells is not None else cells_per_axis**3
     expected_bytes = cell_count * 19 * 4
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
@@ -69,7 +73,7 @@ def run(
             env["CUDA_VISIBLE_DEVICES"] = "0"
         else:
             env["LBM_GPU_MAP"] = {
-                2: "0,2",
+                2: "0,1" if two_gpu else "0,2",
                 3: "0,1,2",
                 4: "0,1,2,3",
             }[ranks]

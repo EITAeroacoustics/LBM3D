@@ -80,9 +80,20 @@ def interpolate(
 
 def parse_log(path: Path, grid: int) -> list[dict[str, float]]:
     log = path.read_text(errors="replace")
+    # Resource logging adds one memory ledger per rank and level. Only a
+    # representation declaration can establish the population precision.
+    storage = [
+        line
+        for line in log.splitlines()
+        if line.startswith("LBM_STORAGE ")
+        and not re.fullmatch(
+            r"LBM_STORAGE rank=\d+ level=\d+ aa_bytes=\d+(?: (?!f_bytes=)[a-z_]+=\d+)*",
+            line,
+        )
+    ]
     if (
-        log.count("LBM_STORAGE ") != 1
-        or STORAGE not in log
+        len(storage) != 1
+        or f" {STORAGE} " not in storage[0] + " "
         or not re.search(r"^AMReX \([^)]+\) finalized$", log, re.M)
     ):
         raise ValueError(f"incomplete mixed precision run: {path}")

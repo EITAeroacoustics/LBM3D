@@ -4,5 +4,7 @@
 
 int main() {
   lbm3d::LoadedCasePackage package;
-  return lbm3d::LevelCount(package) == 1 ? 0 : 1;
+  volatile auto fluid = &lbm3d::ReadRefinedFluidBoxes;
+  volatile auto facets = &lbm3d::ReadRefinedSurfelFacetBoxes;
+  return lbm3d::LevelCount(package) == 1 && fluid && facets ? 0 : 1;
 }

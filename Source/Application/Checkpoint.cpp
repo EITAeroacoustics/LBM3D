@@ -364,9 +364,17 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
           marker == Marker(header) &&
           header.compare(0, expected.size(), expected) == 0,
       "Incompatible or incomplete checkpoint: verify precision, nu, "
-      "turbulence, grid, "
+      "turbulence, wall.reflection, grid, "
       "boundary, package and level clocks.");
   ReadExtensions(header.substr(expected.size()));
+  // Old same-cell production archives predate a reflection token. Some
+  // experimental builds also wrote those headers. Never infer a conversion.
+  auto const& model = input_options.Model();
+  if (model.wall == WallModel::Spalding &&
+      model.reflection == WallReflection::SameCell)
+    amrex::Print() << "Restart assumes wall.reflection=same_cell. Unmarked "
+                      "research checkpoints cannot be identified by their "
+                      "header and must remain in the original research run.\n";
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!parameters.max_step ||
                                        m_step <= *parameters.max_step,
                                    "max_step precedes restart step.");
@@ -425,11 +433,8 @@ void CheckpointPlan::Configure(CaseDefinition& definition, int level) const {
 }
 bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
                             RunDiagnostics& diagnostics, bool final) {
-  if (m_plan.m_prefix.empty())
-    return false;
-  int step = levels.front()->Step();
-  if (step == m_last ||
-      (!final && (!m_plan.m_interval || step % m_plan.m_interval)))
+  int const step = levels.front()->Step();
+  if (!Due(step, final))
     return false;
   BL_PROFILE("LBM.CheckpointWrite");
   double start = amrex::second();

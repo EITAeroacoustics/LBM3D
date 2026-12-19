@@ -139,6 +139,7 @@ class TargetedCases(unittest.TestCase):
             (["--only", "refined"], [True]),
             (["--core-only"], [False, True]),
             (["--core-only", "--only", "single"], [False]),
+            (["--two-gpu"], [False, True]),
         ):
             with (
                 patch.object(
@@ -151,6 +152,7 @@ class TargetedCases(unittest.TestCase):
                 self.assertTrue(all(c.args[4] for c in check.call_args_list))
                 for call in check.call_args_list:
                     self.assertEqual(call.kwargs["core_only"], "--core-only" in options)
+                    self.assertEqual(call.kwargs["two_gpu"], "--two-gpu" in options)
 
     def test_checkpoint_compares_every_byte_and_record(self):
         rows = [("AA_0/Box_0", b"abc"), ("AA_1/Box_0", b"xyz")]

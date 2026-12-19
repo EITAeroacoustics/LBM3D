@@ -24,13 +24,13 @@ GridLayout RequireCompleteDomain(GridLayout layout, Box const& domain) {
 } // namespace
 
 SingleLevelDriver::SingleLevelDriver(SolverParameters parameters,
+                                     PhysicsParameters physics,
                                      CaseDefinition case_definition,
                                      Geometry const& geometry,
                                      GridLayout grid_layout)
-    : m_solver(parameters.nu, std::move(case_definition), geometry,
-               RequireCompleteDomain(std::move(grid_layout), geometry.Domain()),
-               parameters.smagorinsky_cs.value_or(0.0),
-               parameters.spalding_layer),
+    : m_solver(
+          parameters.nu, physics, std::move(case_definition), geometry,
+          RequireCompleteDomain(std::move(grid_layout), geometry.Domain())),
       m_control(std::make_unique<detail::RunControl>(parameters)) {}
 
 SingleLevelDriver::~SingleLevelDriver() = default;

@@ -1,6 +1,7 @@
 #ifndef LBM3D_SPALDING_H_
 #define LBM3D_SPALDING_H_
 
+#include <PhysicsParameters.H>
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
 #include <cmath>
@@ -18,8 +19,9 @@ struct SpaldingLaw {
 
   // Solve u+ y+(u+) = Re_y. The caller supplies the magnitude of the
   // tangential relative velocity and must handle failure at the sample.
-  AMREX_GPU_HOST_DEVICE static WallShear Solve(Real speed, Real distance,
-                                               Real nu, Real rho) noexcept {
+  AMREX_GPU_HOST_DEVICE static WallShear
+  Solve(Real speed, Real distance, Real nu, Real rho,
+        WallLawParameters law = {}) noexcept {
     if (!(speed >= 0 && distance > 0 && nu > 0 && rho > 0) ||
         !std::isfinite(speed) || !std::isfinite(distance) ||
         !std::isfinite(nu) || !std::isfinite(rho))
@@ -30,20 +32,22 @@ struct SpaldingLaw {
     if (!(reynolds > 0 && std::isfinite(reynolds)))
       return {};
 
-    // Viscous and logarithmic initial estimates. At u+ = 1800 the
-    // exponential alone exceeds the largest finite FP64 Reynolds number.
+    // Keep the original bracket for the reference law. For other laws
+    // the viscous solution bounds u+ because the exponential tail is positive.
     Real lower = 0;
     Real const viscous = std::sqrt(reynolds);
-    Real upper = viscous < 1800 ? viscous : 1800;
+    bool const reference = law.kappa == 0.4 && law.intercept == 5.5;
+    Real upper = reference && viscous > 1800 ? 1800 : viscous;
     Real velocity = upper;
     if (reynolds > 100) {
-      Real const estimate = 2.5 * std::log(0.55 * reynolds);
+      Real const estimate = reference ? 2.5 * std::log(0.55 * reynolds)
+                                      : std::log(reynolds) / law.kappa;
       if (estimate < upper)
         velocity = estimate;
     }
     constexpr Real tolerance = 1.e-12;
     for (int iteration = 0; iteration < 96; ++iteration) {
-      auto const result = Evaluate(velocity);
+      auto const result = Evaluate(velocity, law);
       Real const residual = result.value - reynolds;
       if (residual > 0)
         upper = velocity;
@@ -79,11 +83,18 @@ private:
     Real value, derivative;
   };
 
-  AMREX_GPU_HOST_DEVICE static Product Evaluate(Real velocity) noexcept {
-    constexpr Real kappa = 0.4;
-    constexpr Real intercept = 5.5;
+  AMREX_GPU_HOST_DEVICE static Product
+  Evaluate(Real velocity, WallLawParameters law) noexcept {
+    auto const [kappa, intercept] = law;
     Real const factor = std::exp(-kappa * intercept);
     Real const x = kappa * velocity;
+    // Evaluate the scaled exponential directly beyond exp(x)'s range.
+    // A large positive intercept can keep the product representable.
+    if (x > 709) {
+      Real const scaled = std::exp(x - kappa * intercept);
+      Real const distance = velocity + scaled;
+      return {velocity * distance, distance + velocity * (1 + kappa * scaled)};
+    }
     Real const cubic = x * x * x / 6;
     Real tail;
     if (x < 0.5) {
