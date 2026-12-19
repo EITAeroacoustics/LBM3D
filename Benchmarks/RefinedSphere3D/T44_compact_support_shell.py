@@ -11,7 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from sphere_test_common import eb_bounds_index
+from sphere_test_common import sha256_file, eb_bounds_index
 
 from T38_l4_surface_shell import (
     exact_box_paths,
@@ -50,14 +50,6 @@ BUFFER_CELLS = 2
 EXPECTED_CENTER = (96.0, 96.0, 96.0)
 EXPECTED_RADIUS = 6.0
 EXPECTED_DOMAIN = (0.0, 384.0, 0.0, 192.0, 0.0, 192.0)
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def input_settings(path: Path) -> dict[str, str]:

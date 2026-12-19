@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import argparse
-import subprocess
+import shutil
 import tempfile
 from itertools import product
 from block_archive import blocks  # noqa: E402
 from pathlib import Path
 
 from sphere_test_common import write_sphere_stl
-from T58_fluid_routing import static_records, write_inputs
+from T58_fluid_routing import run_preprocess, static_records, write_inputs
 
 
 def write_layout(path: Path) -> None:
@@ -22,21 +22,6 @@ def write_layout(path: Path) -> None:
         for x, y, z in product(coordinates, repeat=3):
             lines.append(f"{level} {x} {y} {z} {x + width} {y + width} {z + width}")
     path.write_text("\n".join(lines) + "\n")
-
-
-def run_preprocess(preprocess: Path, inputs: Path, ranks: int, mpirun: str) -> None:
-    result = subprocess.run(
-        [mpirun, "-np", str(ranks), "--bind-to", "none", str(preprocess), str(inputs)],
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
-    if result.returncode:
-        raise RuntimeError(
-            f"Preprocessing failed with {ranks} ranks:\n"
-            f"{result.stdout}\n{result.stderr}"
-        )
 
 
 def main() -> None:
@@ -58,12 +43,14 @@ def main() -> None:
             write_inputs(inputs, layout, package, stl_file)
             run_preprocess(preprocess, inputs, ranks, args.mpirun)
             records = static_records(package)
+            shutil.rmtree(package)
             if reference is None:
                 reference = records
             elif records != reference:
                 raise RuntimeError(f"V23 static records differ with {ranks} ranks")
             print(f"ranks={ranks} finest_boxes=64 static_files={len(records)}")
 
+        del records, reference
         stl_file = root / "isolated.stl"
         write_sphere_stl(stl_file, (15.5, 15.5, 15.5), 0.35, 2)
         isolated_reference = None
@@ -88,6 +75,7 @@ def main() -> None:
                         with_boundary += 1
             if len(surfel_files) != 64 or with_boundary != 1:
                 raise RuntimeError("Isolated sphere must have one producer box")
+            shutil.rmtree(package)
             if isolated_reference is None:
                 isolated_reference = records
             elif records != isolated_reference:

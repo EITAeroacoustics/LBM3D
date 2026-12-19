@@ -1,22 +1,31 @@
 option(LBM_BUILD_BENCHMARK_CASES "Include channel, TGV, square-duct and sphere preprocessing cases" ON)
+
+# Production and contracts share the CPU transport and STL implementations.
+add_library(lbm3d_distributed_records STATIC Source/Preprocess/DistributedRecords.cpp)
+target_include_directories(lbm3d_distributed_records PUBLIC Source/Preprocess)
+target_link_libraries(lbm3d_distributed_records PUBLIC AMReX::amrex_3d)
+
+add_library(lbm3d_stl STATIC
+    Source/Preprocess/StlSurface.cpp
+    Source/Preprocess/DistributedSurfaceValidation.cpp
+    Source/Preprocess/DistributedSurfaceIntersection.cpp
+    Source/Preprocess/SurfaceIntersection.cpp)
+target_include_directories(lbm3d_stl PUBLIC Source/Preprocess)
+target_link_libraries(lbm3d_stl PRIVATE lbm3d_distributed_records PUBLIC AMReX::amrex_3d)
+
 if (AMReX_EB)
     add_executable(lbm3d_eb_transport_contract EXCLUDE_FROM_ALL
         Tests/Preprocess/eb_transport.cpp
-        Source/Preprocess/EbTransport.cpp
-        Source/Preprocess/DistributedRecords.cpp)
+        Source/Preprocess/EbTransport.cpp)
     target_include_directories(lbm3d_eb_transport_contract PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
         ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model)
-    target_link_libraries(lbm3d_eb_transport_contract PRIVATE AMReX::amrex_3d)
+    target_link_libraries(lbm3d_eb_transport_contract PRIVATE lbm3d_distributed_records)
 endif ()
 add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
-    Tests/Preprocess/distributed_records.cpp
-    Source/Preprocess/DistributedRecords.cpp)
-target_include_directories(lbm3d_distributed_records_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_link_libraries(lbm3d_distributed_records_contract PRIVATE
-    AMReX::amrex_3d)
+    Tests/Preprocess/distributed_records.cpp)
+target_link_libraries(lbm3d_distributed_records_contract PRIVATE lbm3d_distributed_records)
+
 add_library(exaflow_preprocess_objects OBJECT
     Source/Preprocess/preprocess.cpp
     Source/Preprocess/CaseRegistry.cpp
@@ -29,15 +38,9 @@ add_library(exaflow_preprocess_objects OBJECT
     Source/Preprocess/SolidCoarsening.cpp
     Source/Preprocess/TaggedGrid.cpp
     Source/Preprocess/UniformCase.cpp
-    Source/Preprocess/StlSurface.cpp
-    Source/Preprocess/DistributedSurfaceValidation.cpp
-    Source/Preprocess/DistributedSurfaceIntersection.cpp
-    Source/Preprocess/SurfaceIntersection.cpp
-    Source/Preprocess/PopulationGradientPlan.cpp
-    Source/Preprocess/DistributedRecords.cpp)
-target_include_directories(exaflow_preprocess_objects PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_link_libraries(exaflow_preprocess_objects PUBLIC lbm3d_input lbm3d_caseio_writer)
+    Source/Preprocess/PopulationGradientPlan.cpp)
+target_link_libraries(exaflow_preprocess_objects PUBLIC lbm3d_input lbm3d_caseio_writer
+    lbm3d_distributed_records lbm3d_stl)
 target_compile_definitions(exaflow_preprocess_objects PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>
     LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
@@ -122,43 +125,17 @@ target_include_directories(lbm3d_population_gradient_plan_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_compile_options(lbm3d_population_gradient_plan_contract PRIVATE -UNDEBUG)
 
-add_executable(lbm3d_stl_shard_contract EXCLUDE_FROM_ALL
-    Tests/Preprocess/stl_shard.cpp
-    Source/Preprocess/StlSurface.cpp)
-target_include_directories(lbm3d_stl_shard_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_link_libraries(lbm3d_stl_shard_contract PRIVATE AMReX::amrex_3d)
-target_compile_options(lbm3d_stl_shard_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_surface_intersection_contract EXCLUDE_FROM_ALL
-    Tests/Preprocess/surface_intersection.cpp
-    Source/Preprocess/SurfaceIntersection.cpp)
-target_include_directories(lbm3d_surface_intersection_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_compile_options(lbm3d_surface_intersection_contract PRIVATE -UNDEBUG)
-
-add_executable(lbm3d_distributed_surface_validation_contract EXCLUDE_FROM_ALL
-    Tests/Preprocess/distributed_surface_validation.cpp
-    Source/Preprocess/StlSurface.cpp
-    Source/Preprocess/DistributedSurfaceValidation.cpp
-    Source/Preprocess/DistributedSurfaceIntersection.cpp
-    Source/Preprocess/SurfaceIntersection.cpp
-    Source/Preprocess/DistributedRecords.cpp)
-target_include_directories(lbm3d_distributed_surface_validation_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_link_libraries(lbm3d_distributed_surface_validation_contract PRIVATE
-    AMReX::amrex_3d)
-target_compile_options(lbm3d_distributed_surface_validation_contract PRIVATE
-    -UNDEBUG)
+foreach(contract IN ITEMS stl_shard surface_intersection distributed_surface_validation)
+    add_executable(lbm3d_${contract}_contract EXCLUDE_FROM_ALL Tests/Preprocess/${contract}.cpp)
+    target_link_libraries(lbm3d_${contract}_contract PRIVATE lbm3d_stl)
+    target_compile_options(lbm3d_${contract}_contract PRIVATE -UNDEBUG)
+endforeach()
 
 add_executable(lbm3d_eb_package_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/eb_package.cpp
     Source/Preprocess/EbAudit.cpp
-    Source/Preprocess/EbTransport.cpp
-    Source/Preprocess/DistributedRecords.cpp)
-target_include_directories(lbm3d_eb_package_contract PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
-target_link_libraries(lbm3d_eb_package_contract PRIVATE lbm3d_caseio)
+    Source/Preprocess/EbTransport.cpp)
+target_link_libraries(lbm3d_eb_package_contract PRIVATE lbm3d_caseio lbm3d_distributed_records)
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(lbm3d_eb_profile MODULE EXCLUDE_FROM_ALL Tests/Preprocess/eb_rank_profile.cpp)
     target_link_libraries(lbm3d_eb_profile PRIVATE MPI::MPI_CXX)

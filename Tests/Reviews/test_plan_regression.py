@@ -13,6 +13,14 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_stl_contracts(self):
+        test = regression.plan(["Tests/Preprocess/distributed_records.cpp"])
+        self.assertEqual(set(test["additional"]), {"stl-contract"})
+        self.assertFalse(test["jobs"] or test["unmapped"])
+        shared = regression.plan(["Source/Preprocess/DistributedRecords.cpp"])
+        self.assertIn("stl-contract", shared["additional"])
+        self.assertIn("69", shared["jobs"])
+
     def test_tunnel_scope(self):
         for file, required in {
             "test_plan.py": {"p0-unit"},
@@ -768,7 +776,22 @@ class SelectionTest(unittest.TestCase):
             "Benchmarks/TGV3D/compare_field_summary.py": {"08", "verify"},
             "Benchmarks/TGV3D/T08_gpu_smoke.py": {"08", "verify"},
             "Benchmarks/TGV3D/T11_mpi_bitwise.py": {"11", "15", "19", "23", "24", "62"},
-            "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": {"58", "71", "73", "75"},
+            "Benchmarks/RefinedSphere3D/block_archive.py": {
+                "T59",
+                "sphere-layout-unit",
+                "verify-state",
+            },
+            "Benchmarks/RefinedSphere3D/T44_compact_support_shell.py": {
+                "sphere-layout-unit"
+            },
+            "Benchmarks/TGV3D/rank_gpu.py": {"08", "11", "75", "install"},
+            "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": {
+                "58",
+                "T59",
+                "71",
+                "73",
+                "75",
+            },
             "Tests/IBM/T67_surfel_centroid_density.py": {"67", "73", "pv"},
             "Tests/Core/T74_mpi_profile.py": {"74", "T76", "T77", "78write"},
             "Tests/Core/T77_checkpoint_io.py": {"T77", "78write", "installed"},

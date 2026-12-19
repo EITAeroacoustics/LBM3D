@@ -83,6 +83,9 @@ def archive(root, sheet, compare_restart):
         require(set(f["Surfaces"]) == {"solid", "box"}, "surfaces")
         if compare_restart:
             with h5py.File(root / "resume/fwh.h5") as g:
+                require(
+                    g["Metadata"].attrs["complete"] == 1, "unfinished restart archive"
+                )
                 names = datasets(f)
                 require(names == datasets(g), "different archive datasets")
                 for k in names:
@@ -98,7 +101,11 @@ def archive(root, sheet, compare_restart):
             area = geom["area"][:].ravel()
             center = geom["centroid"][:]
             require(
-                np.all(area > 0) and np.isfinite(center).all(), "bad surface geometry"
+                np.isfinite(coords).all()
+                and np.isfinite(center).all()
+                and np.isfinite(area).all()
+                and np.all(area > 0),
+                f"bad {name} geometry",
             )
             if name == "box":
                 require(
@@ -124,8 +131,10 @@ def archive(root, sheet, compare_restart):
                     rho.shape == pressure.shape == area.shape
                     and vel.shape == (len(area), 3)
                     and np.isfinite(vel).all()
+                    and np.isfinite(rho).all()
+                    and np.isfinite(pressure).all()
                     and np.all(rho > 0),
-                    "invalid row",
+                    f"invalid {name} samples at step {step}",
                 )
                 error = np.abs(pressure - (rho - 1) / 3)
                 require(
@@ -212,7 +221,8 @@ def diagnostics(root, s, full, log):
             - a["sponge"]
         )
         require(
-            a["begin"] == j
+            a["initial"] > 0
+            and a["begin"] == j
             and a["end"] == j + 1
             and near(e / a["initial"], a["relative_residual"]),
             "mass ledger",
@@ -312,7 +322,8 @@ def acoustic(root, s):
         "background mismatch",
     )
     require(
-        info["frequency_bins"] == s["bins"]
+        info["status"] == "complete"
+        and info["frequency_bins"] == s["bins"]
         and info["csv_sha256"] == sha(root / "pressure.csv"),
         "frequency or CSV mismatch",
     )
@@ -331,6 +342,12 @@ def acoustic(root, s):
         axes[key].append(float(row["time_or_frequency"]))
     points = receiver_points(s["receiver_radius"])
     for name, w in windows.items():
+        require(
+            type(w["samples"]) is int
+            and 1 < w["samples"] <= s["frames"]
+            and near(w["last"], w["first"] + (w["samples"] - 1) * s["stride"]),
+            f"invalid {name} receiver clock",
+        )
         for point in points:
             for kind, values in [
                 ("time", w["first"] + np.arange(w["samples"]) * s["stride"]),

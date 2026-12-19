@@ -106,7 +106,7 @@ SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds) {
 std::vector<Candidate> RouteCandidates(StlShard const& shard,
                                        SpatialBins const& bins) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  std::vector<std::vector<char>> outgoing(ranks);
+  RecordBuffers outgoing(ranks);
   for (SurfaceTriangle const& triangle : shard.triangles) {
     Candidate const candidate = MakeCandidate({0, triangle});
     std::array<int, 3> first{};
@@ -125,19 +125,15 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
       }
     }
   }
-  auto received = ExchangeByteChunks(std::move(outgoing));
   std::vector<Candidate> candidates;
-  candidates.reserve(received.bytes.size() / sizeof(RoutedFacet));
-  for (int sender = 0; sender < ranks; ++sender) {
-    std::size_t cursor = received.offsets[sender];
-    std::size_t const end = received.offsets[sender + 1];
-    if ((end - cursor) % sizeof(RoutedFacet) != 0) {
-      throw std::runtime_error("Incomplete STL intersection candidate.");
-    }
-    while (cursor < end) {
-      candidates.push_back(
-          MakeCandidate(ReadRecord<RoutedFacet>(received.bytes, cursor, end)));
-    }
+  {
+    auto const received = ExchangeByteChunks(std::move(outgoing));
+    candidates.reserve(received.bytes.size() / sizeof(RoutedFacet));
+    received.ForEach<RoutedFacet>(
+        [&](RoutedFacet const& facet, int) {
+          candidates.push_back(MakeCandidate(facet));
+        },
+        "Incomplete STL intersection candidate.");
   }
   std::sort(candidates.begin(), candidates.end(),
             [](Candidate const& a, Candidate const& b) {

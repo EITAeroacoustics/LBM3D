@@ -221,6 +221,19 @@ target_sources(lbm3d_solver PRIVATE Tests/Core/NewHook.cpp)
             ],
         )
 
+    def test_record_exchange_is_independent_of_stl(self):
+        self.write("Preprocess/StlSurface.H")
+        transport = self.write("Preprocess/DistributedRecords.H")
+        self.write(
+            "Preprocess/DistributedSurfaceValidation.cpp",
+            '#include "DistributedRecords.H"',
+        )
+        self.assertEqual(check_repository(self.root), [])
+        transport.write_text('#include "StlSurface.H"')
+        (error,) = check_repository(self.root)
+        self.assertIn("DistributedRecords.H", error)
+        self.assertIn("lbm3d_stl", error)
+
     def test_preprocess_case_libraries_and_standalone_layout_tool(self):
         backend = self.root / "cmake" / "PreprocessTargets.cmake"
         backend.parent.mkdir()

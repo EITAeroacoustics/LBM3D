@@ -8,7 +8,7 @@ exaflow 是面向**静止物体绕流噪声**的数值声学风洞。CPU 前处�
 | 贯通固定外形和声学流程 | [独立复跑](Docs/P0.7-independent-replay.md) · [试验工具](Tools/AcousticTunnel/README.md) · [原始记录](Tests/Reviews/tunnel_p0_20261219/README.md) | 启动段只验证流程。[P0 自动验收通过](Docs/P0.7-signoff.md)，暂不作声级或设计比较 |
 | 核对 LES 与平壁 WMLES | [TGV](Examples/TGV3D/)与[通道短算](Examples/ChannelWMLES/README.md) | [长期统计的适用范围](Tests/Reviews/les_main_20261219/M3.md)仅涵盖指定工况，固定 STL 不使用平壁函数 |
 
-[项目目标](项目目标.md) · [实施任务](LBM3D实施任务.md) · [风洞验收协议](Docs/P0-static-acoustic-tunnel.md) · [LES 集成审查](Tests/Reviews/les_main_20261219/M5.md) · [五轮维护审查](Tests/Reviews/quality_20261219.md) · [历史核心基线](BASELINE.md)
+[支持清单](Docs/LBM-support.md) · [项目目标](项目目标.md) · [实施任务](LBM3D实施任务.md) · [风洞验收协议](Docs/P0-static-acoustic-tunnel.md) · [LES 集成审查](Tests/Reviews/les_main_20261219/M5.md) · [五轮维护审查](Tests/Reviews/quality_20261219.md) · [历史核心基线](BASELINE.md)
 
 固定浸入边界统一采用 [AMReX EB2 重建几何](LBM3D实施任务.md#p2-ibm-eb2)。CPU 前处理已从二进制 STL 生成 V23 几何及 D3Q19 反射计划，支持分布式回读和审计。CUDA 求解器按当前分区加载 V23，在最细层执行 AA 反射修正并统计力和力矩。旧固定边界包须重新前处理。见[几何回读](Tests/Preprocess/eb_package_20261212.md)和[GPU 短程验证](Tests/IBM/eb_gpu_20261212.md)。使用含 EB2 顶点的新包可输出并行表面密度。见[可视化与历史物理验证记录](Tests/IBM/eb_delivery_20261212.md)。
 

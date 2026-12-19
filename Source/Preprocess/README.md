@@ -2,7 +2,6 @@
 
 > 固定 STL 可使用普通 EB2 反射、质心输出和 FW-H 固壁采样。研究版曲面壁面函数的采样及正性约束块已经退出。旧包迁移与平壁模型范围见[输入说明](../../Examples/InputNames.md)。
 
-
 以下 AMReX 参数示例仅供[开发测试](../../Tools/regression_selection.md#开发测试入口)。交付命令只接受 `--config FILE` 或 `--check-config FILE`。
 
 `exaflow_preprocess` 用三维 MPI/OpenMP、双精度的 CPU AMReX 构建。它把案例定义转换成可由求解器分布式读取的**初值案例包**；前处理和求解器使用各自匹配的 AMReX 构建及独立的构建目录。
@@ -49,12 +48,14 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 
 1. 无稀疏布局时，AMReX 根据输入构建 L0 网格块；指定 `refinement.layout_file` 时，文件中的 L0 块为准，前处理检查其无重叠且完整覆盖基础域，再为并行写入临时分配本次 rank。`refinement.n_levels` 和逐层矩形区域定义固定加密。
 2. MPI rank 只生成并写入自己拥有的网格块；初始宏观场由 rank 内 OpenMP 线程填充，通过 Parallel HDF5 按层并行写出并释放暂存场。
-3. 有 STL 时只对有效格写逐层流体记录。最细层各块另写 `EB2/Data_*` 并用 `EB2/Index` 定位，保存边界、开口、多次反射路线和梯度。另将子格边截点组成的可视化多边形写入 `SurfelFacets/Data_*`，不参与反射权重计算。空块也写版本和块身份。无整场几何广播。
+3. 固定 STL 的有效格流体记录按层写入 `LevelN/Surfels/Blocks.h5`。最细层的边界、开口、多次反射路线和梯度写入 `EB2/Blocks.h5`，用文件内的 `Index` 定位 `Records`。可视化多边形单独写入最细层的 `SurfelFacets/Blocks.h5`，不参与反射权重计算。空块保留版本和块身份。
 4. 所有分片关闭、状态归约、`Header` 与绑定各档案身份及 `EbWork` 分区代价表的 V23 `Manifest` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。V23 禁止混入旧流体或反射记录。
 
 求解器按本次 MPI 作业中的 rank 数调用 AMReX `DistributionMapping`；MPI 启动配置决定每个节点启用多少 rank/GPU。当前映射按同等 rank 容量工作，不按异构 GPU 的显存或算力设置权重。
 
-`sphere_static` 必须提供 `surface.stl_file`，且输入必须是标准二进制 STL；ASCII STL 会被拒绝。STL 文件须位于所有 rank 看到相同内容的共享文件系统；各节点本地同名但内容不同的文件不受支持。MPI-IO 按固定 50 字节面片记录分片读取，面片 ID 取文件中的记录序号，与前处理 rank 数无关。顶点为 FP32，读入后以 FP64 进行几何运算；坐标直接使用案例的无量纲物理坐标，不自动缩放或平移。顶点顺序决定外法向，文件中的 facet normal 不参与计算。支持闭合、外向、无自交、连通、属数为零的单个固体，允许非凸外形。几何与各域面的距离须大于一格 L0 格宽，边界及输运支撑需留在最细层有效覆盖区。节点间薄壁、窄缝或同一输运格内的断开流体可能导致拒绝。遇到分辨率问题须检查 STL 和局部格宽并加密。输入探针不能证明任意复杂曲面在给定分辨率下均已解析。精确 Restart 和球体 Re=250／100／300 物理验收尚未完成。案例包中的四分量宏观场是初值，不是求解结果，也不足以精确恢复运行中的分布函数状态。
+[STL 分片读取](StlSurface.cpp)和[分布式校验](DistributedSurfaceValidation.cpp)共用内部库 `lbm3d_stl`。`lbm3d_distributed_records` 只负责按进程交换记录。单进程直接转移缓冲区所有权，多进程按发送方顺序解码。记录可跨同一发送方的消息块。各发送方的末尾必须落在完整记录的边界。闭合性检查通过后，边表转成邻接记录。连通性遍历按全局已访问面片数和新增待访问数决定是否继续。见[快速检查](../../Tools/regression_selection.md#固定-stl-快速检查)。
+
+所有进程须能访问内容相同的二进制 STL。MPI-IO 按 50 字节面片分片读取，面片 ID 取文件中的记录序号。FP32 顶点读入后按 FP64 计算。顶点顺序决定外法向，文件中的 facet normal 不参与计算。支持闭合、外向、无自交、连通、属数为零的单个固体，允许非凸外形。几何与各域面的距离须大于一格 L0 格宽，边界及输运支撑需留在最细层有效覆盖区。节点间薄壁、窄缝或同一输运格内的断开流体可能导致拒绝。遇到分辨率问题须检查 STL 和局部格宽并加密。输入探针不能证明任意复杂曲面在给定分辨率下均已解析。球体 Re=250／100／300 物理验收尚未完成。案例包只提供四分量宏观初值。精确恢复分布函数状态须使用[断点](../README.md#并行-hdf5-断点)。
 
 ## 构建与运行
 
@@ -71,7 +72,7 @@ cmake --build build-preprocess-cpu --target exaflow_preprocess lbm3d_preprocess_
 ```sh
 OMP_NUM_THREADS=4 mpiexec -n 2 build-preprocess-cpu/lbm3d_preprocess_contract \
   Benchmarks/TGV3D/inputs_smoke_64 case.kind=tgv package.path=/shared/tgv-case
-mpiexec -n 4 build/lbm3d/lbm3d_solver_contract \
+mpiexec -n 4 build/lbm3d_solver_contract \
   package.path=/shared/tgv-case physics.nu=0.06 max_step=100
 ```
 

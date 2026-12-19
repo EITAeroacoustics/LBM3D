@@ -74,6 +74,17 @@ FWH_HEADERS = {
     "Source/Sampling/OutputMask.H",
 }
 SPLIT_COMPONENTS = {
+    "Source/Preprocess/DistributedRecords": "lbm3d_distributed_records",
+    **{
+        f"Source/Preprocess/{unit}": "lbm3d_stl"
+        for unit in (
+            "SurfelTypes",
+            "StlSurface",
+            "SurfaceIntersection",
+            "DistributedSurfaceIntersection",
+            "DistributedSurfaceValidation",
+        )
+    },
     "Source/Application/JointSurfacePlan": "lbm3d_fwh",
     "Source/Application/CheckpointBlocks": "lbm3d_fwh",
     "Source/Output/SurfaceSeries": "lbm3d_fwh",
@@ -121,6 +132,8 @@ def source_target(path: Path) -> str | None:
 
 # Check project-local edges explicitly, including PRIVATE links of static libs.
 ALLOWED_LINKS = {
+    "lbm3d_distributed_records": set(),
+    "lbm3d_stl": {"lbm3d_distributed_records"},
     "lbm3d_input": set(),
     "lbm3d_caseio": set(),
     "lbm3d_caseio_writer": {"lbm3d_caseio"},
@@ -144,6 +157,8 @@ ALLOWED_LINKS = {
     },
     "exaflow_preprocess": {
         "exaflow_preprocess_objects",
+        "lbm3d_distributed_records",
+        "lbm3d_stl",
         "lbm3d_input",
         "lbm3d_caseio",
         "lbm3d_caseio_writer",

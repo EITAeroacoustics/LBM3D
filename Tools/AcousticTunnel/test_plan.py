@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from plan import HERE, design, flow_keys, geometry, prepare, receivers, run_config
-from trial import TrialLog, verified
+from trial import TrialLog, budget, verified
 from view import layout
 
 
@@ -90,6 +90,7 @@ class TunnelDesign(unittest.TestCase):
             (dict(max_spacing_hz=100), "resolution"),
             (dict(receiver_radius_m=1.0), "reception window"),
             (dict(receiver_radius_m=0.001), "inside enclosure"),
+            (dict(density_kg_m3=1e308), "pressure unit"),
             (dict(sound_m_s=0), "sound_m_s"),
             (dict(band_hz=[500, 2000]), "no direct bin"),
         ]:
@@ -108,6 +109,10 @@ class TunnelDesign(unittest.TestCase):
             result + "initial.velocity = 0 0 0",
             result.replace("initial.velocity", "#initial.velocity"),
             result.replace("velocity_inlet", "periodic"),
+            result.replace("initial.density = 1", "initial.density = 2"),
+            result.replace(
+                "boundary.y_min.density = 1", "boundary.y_min.density = nan"
+            ),
             result.replace("0.025", "0.002", 1),
         ):
             with self.subTest(key=text[:12]), self.assertRaises(ValueError):
@@ -121,6 +126,23 @@ class TunnelDesign(unittest.TestCase):
             self.assertIn(f"run.max_steps = {stop}\n", cfg)
             self.assertIn(f"checkpoint.interval = {n - 3}\n", cfg)
             self.assertEqual("surface_sampling." in cfg, stop != n - 3)
+
+    def test_preflight_rejects_false_completion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "precheck.log").write_text("# NOT_CONFIG_OK preprocess levels=4\n")
+            (root / "check.log").write_text("# CONFIG_OK solve\n")
+            with self.assertRaisesRegex(ValueError, "preflight incomplete"):
+                budget(root, design(self.spec))
+
+    def test_stl_budget_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            spec = root / "tiny.json"
+            spec.write_text(json.dumps(dict(self.spec, ram_limit_mib=0.0001)))
+            with self.assertRaisesRegex(ValueError, "STL exceeds host budget"):
+                prepare(spec, self.examples, root / "case")
+            self.assertFalse((root / "case").exists())
 
     def test_edited_mean_flow(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -25,17 +25,6 @@ struct LineSpan {
   Key line;
   EbSpan span;
 };
-using Buffers = std::vector<std::vector<char>>;
-
-template <class Record, class Consume>
-void Exchange(Buffers outgoing, Consume consume) {
-  auto data = ExchangeByteChunks(std::move(outgoing));
-  std::size_t offset = 0;
-  while (offset < data.bytes.size()) {
-    consume(ReadRecord<Record>(data.bytes, offset, data.bytes.size()));
-  }
-}
-
 Key Line(IntVect const& node, int axis) {
   return {axis, node[(axis + 1) % 3], node[(axis + 2) % 3]};
 }
@@ -52,7 +41,7 @@ Key Line(IntVect const& node, int axis) {
 // Sample grid lines, never a triangle-cell volume. Evaluate a shared edge
 // from its canonical endpoint, reversing the sign for the other orientation.
 // The half-open projection assigns a diagonal to just one incident facet.
-void Sample(Triangle const& triangle, int axis, Buffers& send) {
+void Sample(Triangle const& triangle, int axis, RecordBuffers& send) {
   int const u = (axis + 1) % 3, v = (axis + 2) % 3;
   auto const& points = triangle.vertices;
   auto edge = [&](Point3 const& a, Point3 const& b, double x, double y) {
@@ -188,7 +177,7 @@ EbSurface PrepareEbSurface(std::string const& path,
   }
   result.bounds = Box(lo, hi);
   int const ranks = ParallelDescriptor::NProcs();
-  Buffers samples(ranks);
+  RecordBuffers samples(ranks);
   for (auto& face : shard.triangles) {
     for (auto& point : face.geometry.vertices) {
       for (int d = 0; d < 3; ++d)
@@ -198,9 +187,10 @@ EbSurface PrepareEbSurface(std::string const& path,
       Sample(face.geometry, axis, samples);
   }
   std::map<Key, std::vector<Crossing>> lines;
-  Exchange<Crossing>(std::move(samples),
-                     [&](auto item) { lines[item.line].push_back(item); });
-  Buffers spans(ranks);
+  ExchangeByteChunks(std::move(samples))
+      .ForEach<Crossing>(
+          [&](auto const& item, int) { lines[item.line].push_back(item); });
+  RecordBuffers spans(ranks);
   for (auto& [line, hits] : lines) {
     std::sort(hits.begin(), hits.end(), [](auto const& a, auto const& b) {
       return a.coordinate < b.coordinate;
@@ -257,16 +247,17 @@ EbSurface PrepareEbSurface(std::string const& path,
     if (winding != 0)
       Unresolved(line, start, "unpaired edge crossing");
   }
-  Exchange<LineSpan>(std::move(spans), [&](auto item) {
-    result.lines[item.line].push_back(item.span);
-  });
+  ExchangeByteChunks(std::move(spans))
+      .ForEach<LineSpan>([&](auto const& item, int) {
+        result.lines[item.line].push_back(item.span);
+      });
   for (auto& [key, intervals] : result.lines) {
     std::sort(intervals.begin(), intervals.end(),
               [](auto a, auto b) { return a.lower < b.lower; });
   }
   // Check inputs independently of EB2. A surface passing between two node
   // planes must not disappear merely because no axial ray hit its interior.
-  Buffers probes(ranks);
+  RecordBuffers probes(ranks);
   for (auto const& [key, intervals] : result.lines) {
     for (auto const& span : intervals) {
       if (span.lower == span.upper || std::ceil(span.lower) <= span.upper)
@@ -305,18 +296,19 @@ EbSurface PrepareEbSurface(std::string const& path,
                    std::array<int, 3>{node[0], node[1], node[2]});
     }
   }
-  Exchange<std::array<int, 3>>(std::move(probes), [&](auto const& coords) {
-    IntVect node(coords);
-    bool fluid = false, solid = false;
-    Box const neighborhood(node - IntVect(1), node + IntVect(2));
-    for (BoxIterator it(neighborhood); it.ok() && !(fluid && solid); ++it) {
-      int sign = result.Sign(it());
-      fluid |= sign < 0;
-      solid |= sign > 0;
-    }
-    if (!fluid || !solid)
-      Unresolved(Line(node, 0), node[0], "unresolved wall or gap");
-  });
+  ExchangeByteChunks(std::move(probes))
+      .ForEach<std::array<int, 3>>([&](auto const& coords, int) {
+        IntVect node(coords);
+        bool fluid = false, solid = false;
+        Box const neighborhood(node - IntVect(1), node + IntVect(2));
+        for (BoxIterator it(neighborhood); it.ok() && !(fluid && solid); ++it) {
+          int sign = result.Sign(it());
+          fluid |= sign < 0;
+          solid |= sign > 0;
+        }
+        if (!fluid || !solid)
+          Unresolved(Line(node, 0), node[0], "unresolved wall or gap");
+      });
   return result;
 }
 

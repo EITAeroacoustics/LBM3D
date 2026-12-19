@@ -94,6 +94,32 @@ python3 -B Tools/plan_regression.py --release
 - 遇到未登记文件列入 `unmapped` 并以状态码 2 退出。先核对调用关系、编译选项、默认参数、读写端及失败路径，再补充规则。新增源码同步更新[映射](plan_regression.py)与[单元测试](../Tests/Reviews/test_plan_regression.py)。工具看不到同一文件内的语义差异，须按实际影响补充或说明排除理由。
 - 计划没有执行结果。先跑相关单元测试、风格和模块检查。只改文字或格式时，无需运行 GPU 案例。改了公共头、构建或安装接口时，按影响另验安装消费者和交付包。影响推进开销时加 T16。各案例按所选模式保留必要的 rank、步数、负例及判据，详见[提交前审查](../AGENTS.md#提交前代码审查)。
 
+### 卡号与测试资源
+
+使用 Open MPI 和 `rank_gpu.py` 时，同一节点各进程应继承相同的可见设备列表。T75 双卡快检用 `--two-gpu`。例如已分配 `CUDA_VISIBLE_DEVICES=0,2` 时，省略 `LBM_GPU_MAP` 或按相同设备标识指定顺序，如 `2,0`。本机活跃进程所用的前缀必须完整、互异且落在分配范围内。调度器逐进程独立绑卡时应沿用调度器绑定，避免再次分卡。
+
+### 固定 STL 快速检查
+
+`stl-contract` 使用 CPU 构建目录 `$CPU`。先验证记录分段、闭合曲面、相交和文件分片。各进程共享同一临时目录，分片测试自行清理文件。
+
+```bash
+(
+  set -e
+  work=$(mktemp -d)
+  cmake --build "$CPU" -j 3 --target lbm3d_{distributed_records,distributed_surface_validation,stl_shard,surface_intersection}_contract
+  "$CPU/lbm3d_surface_intersection_contract"
+  export OMP_NUM_THREADS=1
+  for n in 1 2 4; do
+    mpirun --bind-to none -np "$n" "$CPU/lbm3d_distributed_records_contract"
+    mpirun --bind-to none -np "$n" "$CPU/lbm3d_distributed_surface_validation_contract"
+    mpirun --bind-to none -np "$n" "$CPU/lbm3d_stl_shard_contract" "$work/body.stl"
+  done
+  rmdir "$work"
+)
+```
+
+涉及 EB2 输运或写包时再按计划运行 [T69](../Tests/Preprocess/T69_eb_transport.py) 和 [T70](../Tests/Preprocess/T70_eb_package.py)。T70 完成每个案例的几何、读回和指定负例后删除该临时包，跨分区比较保留相对路径与逐块摘要。
+
 ### WMLES 补充选测
 
 通用计划将模型专项的触发文件列在 `additional.wmles` 中。核心专项使用 `--core-only`，共享源码触发的核心测试仍保留。模型专项向两个脚本传入相同的文件列表。下例覆盖平壁统计和无壁 LES 衰减。

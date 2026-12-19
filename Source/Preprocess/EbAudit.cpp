@@ -42,16 +42,6 @@ CellIndex Move(CellIndex const& cell, int q) {
           cell[2] + d3q19::cz[q]};
 }
 
-using Buffers = std::vector<std::vector<char>>;
-template <class T, class Visit> void Deliver(Buffers buffers, Visit visit) {
-  auto const received = ExchangeByteChunks(std::move(buffers));
-  for (std::size_t rank = 0; rank + 1 < received.offsets.size(); ++rank) {
-    std::size_t cursor = received.offsets[rank];
-    auto const end = received.offsets[rank + 1];
-    while (cursor < end)
-      visit(ReadRecord<T>(received.bytes, cursor, end), rank);
-  }
-}
 } // namespace
 
 void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
@@ -113,7 +103,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
           "EB2 shared aperture or face centroid disagrees across cells.");
     pending.erase(position);
   };
-  Buffers faces(ranks), stencils(ranks);
+  RecordBuffers faces(ranks), stencils(ranks);
   std::set<CellIndex> required;
   for (auto const& block : plans) {
     for (auto const& boundary : block.boundaries) {
@@ -141,8 +131,8 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       for (auto const& neighbor : gradient.neighbors)
         required.insert(neighbor.cell);
   }
-  Deliver<Face>(std::move(faces),
-                [&](auto const& face, int) { verify_face(face); });
+  ExchangeByteChunks(std::move(faces))
+      .ForEach<Face>([&](auto const& face, int) { verify_face(face); });
   if (!pending.empty())
     throw std::invalid_argument("Missing neighbor on an EB2 partial face.");
   auto require_fluid = [&](CellIndex const& cell) {
@@ -156,9 +146,9 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     else
       AppendRecord(stencils[peer], cell);
   }
-  Deliver<CellIndex>(std::move(stencils),
-                     [&](auto const& cell, int) { require_fluid(cell); });
-  Buffers sends(ranks);
+  ExchangeByteChunks(std::move(stencils))
+      .ForEach<CellIndex>([&](auto const& cell, int) { require_fluid(cell); });
+  RecordBuffers sends(ranks);
   std::map<Key, Row> rows;
   auto deliver = [&](Arrival const& entry) {
     auto& row = rows[entry.key];
@@ -214,11 +204,11 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       }
     }
   }
-  Deliver<Arrival>(std::move(sends),
-                   [&](auto const& entry, int) { deliver(entry); });
+  ExchangeByteChunks(std::move(sends))
+      .ForEach<Arrival>([&](auto const& entry, int) { deliver(entry); });
   // A missing replacement marker means the untouched predecessor streams
   // its entire volume. A straight flight preserves the cell-local moment.
-  Buffers requests(ranks), answers(ranks);
+  RecordBuffers requests(ranks), answers(ranks);
   for (auto& [key, row] : rows) {
     if (row.explicit_predecessor)
       continue;
@@ -229,12 +219,13 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     else
       AppendRecord(requests[peer], key);
   }
-  Deliver<Key>(std::move(requests), [&](Key const& key, int peer) {
-    auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
-    AppendRecord(answers[peer], Arrival{key, moment(previous), false});
-  });
-  Deliver<Arrival>(std::move(answers),
-                   [&](auto const& entry, int) { deliver(entry); });
+  ExchangeByteChunks(std::move(requests))
+      .ForEach<Key>([&](Key const& key, int peer) {
+        auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
+        AppendRecord(answers[peer], Arrival{key, moment(previous), false});
+      });
+  ExchangeByteChunks(std::move(answers))
+      .ForEach<Arrival>([&](auto const& entry, int) { deliver(entry); });
   for (auto const& [key, row] : rows) {
     try {
       CheckEbRow(row.total, moment(key.cell), width, row.count);

@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
 
-from sphere_test_common import eb_bounds_index
+from sphere_test_common import sha256_file, eb_bounds_index
 from sphere_layout_reference import (
     check_layout as check_hierarchy,
     covered_blocks,
@@ -29,10 +28,6 @@ FINEST_LEVEL = 5
 LEVEL_COUNT = FINEST_LEVEL + 1
 BUFFER_CELLS = 2
 COVERAGE_MODES = ("all_support_buffer", "solver_contract")
-
-
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def settings(path: Path) -> dict[str, str]:
