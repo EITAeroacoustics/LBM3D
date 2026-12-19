@@ -15,7 +15,9 @@ import xml.etree.ElementTree as ET
 import h5py
 import numpy as np
 
-open_archive = runpy.run_path(str(Path(__file__).with_name("subfiles.py")))["archive"]
+_subfiles = runpy.run_path(str(Path(__file__).with_name("subfiles.py")))
+open_archive = _subfiles["archive"]
+Stripes = _subfiles["Stripes"]
 
 FORMAT = "EXAFLOW_FWH_V1"
 DYNAMIC = ("density", "velocity", "pressure_fluctuation")
@@ -632,7 +634,7 @@ def open_pair(entry):
         # Only manufactured offline examples use a portable read-only image.
         # Missing shards of a production archive must never trigger a retry.
         example = info.get("Storage") == "PortableExample"
-        with (h5py.File(archive, "r") if example else open_archive(archive)) as file:
+        with h5py.File(archive, "r") if example else open_archive(archive) as file:
             meta = header(file, info)
             yield source, file, filename, stream, info, meta
 

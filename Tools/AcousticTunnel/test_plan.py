@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 
-from plan import HERE, design, flow_keys, geometry, prepare, receivers, run_config
+from plan import HERE, design, flow_keys, geometry, prepare, receivers, run_config, sha
 from trial import TrialLog, budget, verified
 from view import layout
 
@@ -16,6 +16,30 @@ class TunnelDesign(unittest.TestCase):
         self.spec = json.loads((HERE / "trial.json").read_text())
         self.examples = HERE.parents[1] / "Examples"
         self.body = self.examples / "NonconvexSTL/body.stl"
+
+    def test_archive_members(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stub = Path(directory) / "case.h5"
+            stub.touch()
+            prefix = f"{stub.name}.subfile_{stub.stat().st_ino}"
+            config = stub.with_name(prefix + ".config")
+            part = stub.with_name(prefix + "_1_of_1")
+            part.write_bytes(b"payload")
+            layout = f"stripe_size=4\nsubfile_count=1\n{part.name}\n"
+            config.write_text(layout)
+            original = sha(stub)
+            stub.with_name(prefix + "9_1_of_1").write_bytes(b"unrelated")
+            self.assertEqual(original, sha(stub))
+            part.write_bytes(b"changed")
+            self.assertNotEqual(original, sha(stub))
+            for key in ("stripe_size", "subfile_count"):
+                config.write_text(f"{key}=2\n" + layout)
+                with self.assertRaisesRegex(ValueError, key):
+                    sha(stub)
+            config.write_text(layout)
+            part.unlink()
+            with self.assertRaises(ValueError):
+                sha(stub)
 
     def test_log_selection(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -4,18 +4,24 @@ import argparse
 from collections import defaultdict
 import csv
 import json
-import runpy
 from pathlib import Path
 import h5py
 import numpy as np
 
-from plan import job_config, receiver_points, BOX, require, save, near, sha
+from plan import (
+    archive_tools,
+    job_config,
+    receiver_points,
+    BOX,
+    require,
+    save,
+    near,
+    sha,
+)
 from trial import MIB, REPLAY, TrialLog, budget, observer_text, verified
 
 
-open_archive = runpy.run_path(
-    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
-)["archive"]
+open_archive = archive_tools()["archive"]
 
 
 def polygons(vertices, conn, values):

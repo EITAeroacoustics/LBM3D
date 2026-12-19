@@ -181,13 +181,6 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   auto const& sampled = m_sampler->Sample(physical, tau);
   auto const* source = sampled.data();
   auto* values = m_values.data();
-  if (!m_local.empty()) {
-    auto const* local = m_local.data();
-    amrex::ParallelFor(static_cast<int>(m_local.size()),
-                       [=] AMREX_GPU_DEVICE(int i) noexcept {
-                         values[local[i].target] = source[local[i].source];
-                       });
-  }
   if (!m_pack.empty()) {
     auto const* slots = m_pack.data();
     auto* packed = m_staging.device.data();
@@ -210,6 +203,16 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
     stats->sample_recv_bytes += m_staging.receive.size() * sizeof(double);
     stats->sample_d2h_bytes += m_staging.send.size() * sizeof(double);
     stats->sample_h2d_bytes += m_staging.receive.size() * sizeof(double);
+  }
+  // The local gather neither produces nor consumes MPI staging data. Queue
+  // it after the send fence so it can run during the host exchange. Remote
+  // slots are still unpacked afterwards on the same stream.
+  if (!m_local.empty()) {
+    auto const* local = m_local.data();
+    amrex::ParallelFor(static_cast<int>(m_local.size()),
+                       [=] AMREX_GPU_DEVICE(int i) noexcept {
+                         values[local[i].target] = source[local[i].source];
+                       });
   }
   // All ranks participate, including those with no local IBM sources.
   {

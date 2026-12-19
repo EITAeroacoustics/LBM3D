@@ -274,6 +274,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
 
   // Bound the staging buffer even when a single FAB exceeds one batch.
   std::vector<std::pair<std::size_t, Word>> batches;
+  Word staging_bytes = 0;
   for (std::size_t i = 0; i < rows.size();) {
     auto first = i;
     Word length = 0;
@@ -284,15 +285,18 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
       for (Word begin = 0; begin < rows[i][3]; begin += batch_bytes)
         batches.emplace_back(i, begin);
       ++i;
-    } else
+    } else {
       batches.emplace_back(first, 0);
+      if (i - first > 1)
+        staging_bytes = std::max(staging_bytes, length);
+    }
   }
   Require(batches.size() <= INT_MAX, name);
   int rounds = static_cast<int>(batches.size());
   auto space = H5Dget_space(data);
   Require(space >= 0, name);
   std::vector<char> buffer;
-  buffer.reserve(std::min(local, batch_bytes));
+  buffer.reserve(staging_bytes);
   std::string block;
   for (int round = 0; round < rounds; ++round) {
     Require(H5Sselect_none(space) >= 0, name);
@@ -319,9 +323,12 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     Require(length <= batch_bytes &&
                 H5Sget_select_npoints(space) == length / width,
             name);
-    buffer.resize(length);
+    // A single block already owns contiguous storage, even across rounds.
+    bool const direct = end == first + 1;
+    if (!direct)
+      buffer.resize(length);
     io.peak = std::max(io.peak, length);
-    if (!write)
+    if (!write && !direct)
       io.Move(data, type, space, length / width, buffer.data(), false);
     Word cursor = 0;
     try {
@@ -339,11 +346,21 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
           }
           if (block.size() != row[3])
             throw std::runtime_error("Incomplete archive block");
-          std::memcpy(buffer.data() + cursor, block.data() + skip, count);
+          if (direct)
+            io.Move(data, type, space, count / width, block.data() + skip,
+                    true);
+          else
+            std::memcpy(buffer.data() + cursor, block.data(), count);
         } else {
           if (!skip)
             block.resize(row[3]);
-          std::memcpy(block.data() + skip, buffer.data() + cursor, count);
+          if (block.size() != row[3])
+            throw std::runtime_error("Incomplete archive block");
+          if (direct)
+            io.Move(data, type, space, count / width, block.data() + skip,
+                    false);
+          else
+            std::memcpy(block.data(), buffer.data() + cursor, count);
           if (skip + count == row[3]) {
             if (Digest(block.data(), block.size()) != row[4])
               throw std::runtime_error("Invalid archive checksum " + name);
@@ -356,7 +373,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
       amrex::AllPrint() << error.what() << '\n';
       io.failed = 1;
     }
-    if (write)
+    if (write && !direct)
       io.Move(data, type, space, length / width, buffer.data(), true);
   }
   if (write) {
@@ -399,14 +416,16 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   Word max_block = 0;
   for (auto const& row : rows)
     max_block = std::max(max_block, row[3]);
-  Word stats[] = {io.peak, Word(io.calls), Word(rows.size()), local, max_block};
-  Word maxima[5] = {};
-  BL_MPI_REQUIRE(MPI_Reduce(stats, maxima, 5, MPI_UINT64_T, MPI_MAX,
+  Word stats[] = {io.peak, Word(io.calls), Word(rows.size()),
+                  local,   max_block,      Word(buffer.capacity())};
+  Word maxima[6] = {};
+  BL_MPI_REQUIRE(MPI_Reduce(stats, maxima, 6, MPI_UINT64_T, MPI_MAX,
                             mpi::IOProcessorNumber(), mpi::Communicator()));
   amrex::Print() << "LBM_HDF5 " << (write ? "write" : "read")
                  << " driver=subfiling"
                  << " max_batch_bytes=" << maxima[0]
                  << " max_block_bytes=" << maxima[4]
+                 << " max_staging_bytes=" << maxima[5]
                  << " max_calls=" << maxima[1]
                  << " max_local_boxes=" << maxima[2]
                  << " max_local_bytes=" << maxima[3] << " bytes=" << total

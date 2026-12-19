@@ -23,9 +23,10 @@ using Cell = std::array<int, 4>; // global box, i, j, k
 class IntegrationSurfaceSampler {
   using Levels = StepObserver::Levels;
   using Grid = std::vector<PointLevel>;
-  struct Term {
-    int slot;
-    double weight;
+  // Keep support order fixed without padding every slot to double alignment.
+  struct Stencil {
+    std::array<int, 8> slots;
+    std::array<double, 8> weights;
   };
   struct PlanCounts {
     int supports, remote, reads;
@@ -36,9 +37,15 @@ class IntegrationSurfaceSampler {
   };
   int level;
   std::vector<Segment> segments;
-  std::vector<std::array<Term, 8>> terms;
+  std::vector<Stencil> terms;
   std::vector<Values> rows;
-  std::vector<int> need, provide, in_offset, out_offset, send_index;
+  struct Peer {
+    int rank, offset, count;
+  };
+  std::vector<Peer> receives, sends;
+  std::vector<pd::Message> messages;
+  int local_offset = 0;
+  std::vector<int> send_index;
   std::vector<OwnedPoint> owned;
   std::vector<std::vector<points::BoxBatch>> batches;
   amrex::Gpu::DeviceVector<points::DeviceCell> cells;
@@ -69,15 +76,16 @@ class IntegrationSurfaceSampler {
   };
 
   static std::string Reconstruct(Segment const& face, std::span<Values> rows,
-                                 std::span<std::array<Term, 8> const> terms,
+                                 std::span<Stencil const> terms,
                                  std::span<double const> incoming) {
     std::string error;
     for (int i = 0; i < int(rows.size()); ++i) {
       auto& v = rows[i];
       v = {};
-      for (auto t : terms[i])
+      auto const& stencil = terms[i];
+      for (std::size_t k = 0; k < stencil.slots.size(); ++k)
         for (int c = 0; c < 4; ++c)
-          v[c] += t.weight * incoming[4 * t.slot + c];
+          v[c] += stencil.weights[k] * incoming[4 * stencil.slots[k] + c];
       v[4] = (v[0] - 1.) / 3.;
       if (!(v[0] > 0) || !std::all_of(v.begin(), v.end(), [](double x) {
             return std::isfinite(x);
@@ -155,9 +163,10 @@ public:
   IntegrationSurfaceSampler(std::span<Surface const> faces,
                             SamplingWindow window, Grid const& grid,
                             Exclusion const& exclude)
-      : level(faces.front().first), need(pd::NProcs()), provide(pd::NProcs()) {
+      : level(faces.front().first) {
     std::vector<PlanCounts> counts;
     counts.reserve(faces.size());
+    int incoming_values = 0, outgoing_values = 0;
     {
       Routes requests(pd::NProcs()), supplies(pd::NProcs());
       std::vector<std::pair<int, int>> slots;
@@ -166,12 +175,13 @@ public:
       for (auto const& entry : faces)
         count += entry.second.panels * (pd::MyProc() + 1) / pd::NProcs() -
                  entry.second.panels * pd::MyProc() / pd::NProcs();
-      rows.reserve(count);
       terms.reserve(count);
       for (auto const& entry : faces)
         counts.push_back(Plan(entry.second, window, grid, exclude, requests,
                               supplies, slots));
       // Rebase the compact peer slots once. No per-frame searches or sorting.
+      std::vector<int> need(pd::NProcs()), provide(pd::NProcs());
+      std::vector<int> in_offset, out_offset;
       for (int r = 0; r < pd::NProcs(); ++r) {
         need[r] = int(requests.peers[r].size());
         provide[r] = int(supplies.peers[r].size());
@@ -180,28 +190,47 @@ public:
       // Self requests and supplies use the same first-encounter order.
       int const self = pd::MyProc();
       int const local = provide[self];
-      incoming.resize(Offsets(need, in_offset));
+      incoming_values = Offsets(need, in_offset);
       need[self] = provide[self] = 0;
-      outgoing.resize(Offsets(provide, out_offset));
+      outgoing_values = Offsets(provide, out_offset);
+      local_offset = in_offset[self];
+      for (int r = 0; r < pd::NProcs(); ++r) {
+        if (need[r])
+          receives.push_back({r, in_offset[r], need[r]});
+        if (provide[r])
+          sends.push_back({r, out_offset[r], provide[r]});
+      }
+      messages.reserve(receives.size() + sends.size());
       for (auto& stencil : terms)
-        for (auto& t : stencil) {
-          auto [peer, index] = slots[t.slot];
-          t.slot = index + in_offset[peer] / 4;
+        for (auto& slot : stencil.slots) {
+          auto [peer, index] = slots[slot];
+          slot = index + in_offset[peer] / 4;
         }
       requests.peers.clear();
       std::map<Cell, int> reads;
-      send_index.resize(outgoing.size() / 4 + local);
-      for (int r = 0; r < pd::NProcs(); ++r)
-        for (auto const& [cell, index] : supplies.peers[r]) {
-          auto [it, fresh] = reads.try_emplace(cell, int(reads.size()));
-          if (fresh)
+      send_index.resize(outgoing_values / 4 + local);
+      for (int r = 0; r < pd::NProcs(); ++r) {
+        auto& peer = supplies.peers[r];
+        int const first = (r == self ? outgoing_values : out_offset[r]) / 4;
+        // Transfer nodes in the original cell order without duplicating the
+        // routing tree. Duplicate keys share the first device read.
+        while (!peer.empty()) {
+          auto node = peer.extract(peer.begin());
+          int const index = node.mapped();
+          node.mapped() = int(reads.size());
+          auto result = reads.insert(std::move(node));
+          auto const& [cell, read] = *result.position;
+          if (result.inserted)
             owned.push_back(
-                {{cell[1], cell[2], cell[3]}, level, cell[0], it->second});
-          auto first =
-              r == self ? outgoing.size() / 4 : std::size_t(out_offset[r] / 4);
-          send_index[first + index] = it->second;
+                {{cell[1], cell[2], cell[3]}, level, cell[0], read});
+          send_index[first + index] = read;
         }
+      }
     }
+    // Allocate steady-state payloads only after the temporary routes expire.
+    rows.resize(terms.size());
+    incoming.resize(incoming_values);
+    outgoing.resize(outgoing_values);
     Validate(faces, counts, grid[level].geometry, window);
   }
 
@@ -217,10 +246,9 @@ private:
     int rank = pd::MyProc(), nr = pd::NProcs();
     int first = box.panels * rank / nr;
     int end = box.panels * (rank + 1) / nr;
-    segments.push_back({box.name, first, int(rows.size()), end - first});
+    segments.push_back({box.name, first, int(terms.size()), end - first});
     auto const& face = segments.back();
-    rows.resize(face.offset + face.count);
-    terms.resize(rows.size());
+    terms.resize(face.offset + face.count);
     auto stencils = std::span(terms).subspan(face.offset);
     auto describe = [&](int row) {
       auto x = box.panel(row).center;
@@ -274,8 +302,9 @@ private:
         }
         int id = hits.front().first;
         Cell key{id, iv[0], iv[1], iv[2]};
-        auto it = unique.emplace(key, int(unique.size())).first;
-        stencils[row - first][k] = {it->second, w};
+        auto it = unique.try_emplace(key, int(unique.size())).first;
+        stencils[row - first].slots[k] = it->second;
+        stencils[row - first].weights[k] = w;
         sum += w;
         for (int a = 0; a < 3; ++a)
           moment[a] += w * (y[a] - x[a]);
@@ -303,9 +332,10 @@ private:
       std::copy(key.begin(), key.end(), request.begin() + offset);
       offset += 4;
     }
+    int const base = int(route_slots.size());
     for (auto& stencil : stencils)
-      for (auto& t : stencil)
-        t.slot = slots[t.slot];
+      for (auto& slot : stencil.slots)
+        slot = base + slots[slot];
     BL_MPI_REQUIRE(MPI_Alltoallv(request.data(), requests_per_rank.data(),
                                  request_offsets.data(), MPI_INT, supply.data(),
                                  supplies_per_rank.data(),
@@ -317,7 +347,7 @@ private:
       int id = supply[i];
       amrex::IntVect iv(supply[i + 1], supply[i + 2], supply[i + 3]);
       Cell key{id, iv[0], iv[1], iv[2]};
-      auto [entry, inserted] = unique.emplace(key, int(unique.size()));
+      auto [entry, inserted] = unique.try_emplace(key, int(unique.size()));
       if (!inserted)
         continue;
       auto reason = exclude(level, id, iv);
@@ -330,24 +360,34 @@ private:
       }
     }
     Check(error);
-    int base = int(route_slots.size());
+    int const reads = int(unique.size());
+    unique.clear();
     requests.Merge(request, requests_per_rank, request_offsets, &route_slots);
     supplies.Merge(supply, supplies_per_rank, supply_offsets, nullptr);
-    for (auto& stencil : stencils)
-      for (auto& t : stencil)
-        t.slot += base;
-    return {ni / 4, (ni - requests_per_rank[rank]) / 4, int(unique.size())};
+    return {ni / 4, (ni - requests_per_rank[rank]) / 4, reads};
   }
 
   // Remote entries occupy the prefix. Local entries go directly to their
   // disjoint receive interval. Preflight and production share this layout.
-  template <class Fill> void Pack(Fill fill) {
+  template <class Fill> void Exchange(Fill fill) {
+    // Even ranks with no peers advance the same tag sequence.
+    int const tag = pd::SeqNum();
+    auto const comm = pd::Communicator();
+    messages.clear();
+    for (auto p : receives)
+      messages.push_back(
+          pd::Arecv(incoming.data() + p.offset, p.count, p.rank, tag, comm));
     std::size_t next = 0;
     for (std::size_t i = 0; i < outgoing.size(); i += 4)
       fill(send_index[next++], outgoing.data() + i);
-    for (std::size_t i = in_offset[pd::MyProc()]; next < send_index.size();
-         i += 4)
+    for (auto p : sends)
+      messages.push_back(
+          pd::Asend(outgoing.data() + p.offset, p.count, p.rank, tag, comm));
+    for (std::size_t i = local_offset; next < send_index.size(); i += 4)
       fill(send_index[next++], incoming.data() + i);
+    for (auto& message : messages)
+      message.wait();
+    ReconstructRows();
   }
 
   // Exercise the actual merged routes, including send fan-out, before AA
@@ -355,14 +395,13 @@ private:
   void Validate(std::span<Surface const> faces,
                 std::vector<PlanCounts> const& counts, amrex::Geometry const& g,
                 SamplingWindow window) {
-    Pack([&](int index, double* dst) {
+    Exchange([&](int index, double* dst) {
       auto const& cell = owned[index].cell;
       dst[0] = 1.;
       for (int a = 0; a < 3; ++a)
         dst[a + 1] = g.ProbLo(a) +
                      (cell[a] - g.Domain().smallEnd(a) + .5) * g.CellSize(a);
     });
-    Exchange();
     for (std::size_t j = 0; j < segments.size(); ++j) {
       auto const& face = segments[j];
       auto const& box = faces[j].second;
@@ -392,13 +431,7 @@ private:
     }
   }
 
-  void Exchange() {
-    if (pd::NProcs() > 1) {
-      BL_MPI_REQUIRE(
-          MPI_Alltoallv(outgoing.data(), provide.data(), out_offset.data(),
-                        MPI_DOUBLE, incoming.data(), need.data(),
-                        in_offset.data(), MPI_DOUBLE, pd::Communicator()));
-    }
+  void ReconstructRows() {
     std::string error;
     for (std::size_t i = 0; i < segments.size(); ++i) {
       auto const& face = segments[i];
@@ -451,14 +484,16 @@ public:
           (incoming.capacity() + outgoing.capacity()) * sizeof(double) +
           rows.capacity() * sizeof(Values) +
           terms.capacity() * sizeof(terms.front()) +
-          (send_index.capacity() + need.capacity() + provide.capacity() +
-           in_offset.capacity() + out_offset.capacity()) *
-              sizeof(int);
+          send_index.capacity() * sizeof(int) +
+          (receives.capacity() + sends.capacity()) * sizeof(Peer) +
+          messages.capacity() * sizeof(pd::Message);
       auto const device_bytes = cells.capacity() * sizeof(points::DeviceCell) +
                                 device.capacity() * sizeof(amrex::Real);
       amrex::AllPrint() << "FWH_BATCH rank=" << pd::MyProc()
                         << " level=" << level << " surfaces=" << segments.size()
                         << " reads=" << cells.size()
+                        << " send_peers=" << sends.size()
+                        << " recv_peers=" << receives.size()
                         << " remote_bytes=" << outgoing.size() * sizeof(double)
                         << " host_bytes=" << host_bytes
                         << " device_bytes=" << device_bytes << "\n";
@@ -478,10 +513,9 @@ public:
     if (!host.empty())
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
                        host.begin());
-    Pack([&](int index, double* dst) {
+    Exchange([&](int index, double* dst) {
       std::copy_n(host.data() + 4 * index, 4, dst);
     });
-    Exchange();
     for (std::size_t i = 0; i < segments.size(); ++i) {
       auto const& face = segments[i];
       auto data = std::span(rows).subspan(face.offset, face.count);

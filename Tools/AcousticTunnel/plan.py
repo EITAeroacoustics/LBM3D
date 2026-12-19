@@ -5,7 +5,9 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import runpy
 import struct
+from functools import lru_cache
 
 HERE = Path(__file__).resolve().parent
 BOX = ((15, 15, 15), (17.25, 17, 17))
@@ -23,14 +25,17 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+@lru_cache(maxsize=1)
+def archive_tools():
+    return runpy.run_path(str(HERE.parents[1] / "Postprocess/FWH/subfiles.py"))
+
+
 def sha(path):
     digest = hashlib.sha256()
     paths = [path]
     if path.suffix == ".h5":
-        paths.extend(
-            sorted(path.parent.glob(f"{path.name}.subfile_{path.stat().st_ino}*"))
-        )
-        require(len(paths) >= 3, f"incomplete subfiling archive {path}")
+        with archive_tools()["Stripes"](path) as stripes:
+            paths.extend([stripes.config, *stripes.paths])
     for part in paths:
         with part.open("rb") as file:
             for block in iter(lambda: file.read(1048576), b""):

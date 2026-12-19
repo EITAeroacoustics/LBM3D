@@ -59,7 +59,13 @@ def check(args, temp):
     assert {
         str(p.relative_to(source)) for p in source.rglob("*") if p.is_file()
     } == expected | {"manifest.json"}
+    sources = {}
+    for line in (ROOT / "Tests/FWH/P6_release.sha256").read_text().splitlines():
+        checksum, name = line.split("  ", 1)
+        assert name not in sources and digest(ROOT / name) == checksum, name
+        sources[name] = checksum
     for n in modules:
+        assert f"Postprocess/FWH/{n}.py" in sources
         assert (
             digest(ROOT / f"Postprocess/FWH/{n}.py")
             == manifest["files"][f"lib/Postprocess/FWH/{n}.py"]
@@ -69,6 +75,7 @@ def check(args, temp):
         ("INSTALL.md", "Docs/FWH-P6-install.md"),
         ("install.py", "Tools/fwh_install.py"),
     ]:
+        assert b in sources
         assert digest(ROOT / b) == manifest["files"][a]
 
     def run(*cmd, cwd=temp, error=False):
@@ -174,7 +181,11 @@ def check(args, temp):
                 "--solver",
                 args.solver,
             ],
-            env=dict(os.environ, FWH_P6_BIN=str(target / "bin"), FWH_PACK_BIN=str(args.preprocess.resolve().parent)),
+            env=dict(
+                os.environ,
+                FWH_P6_BIN=str(target / "bin"),
+                FWH_PACK_BIN=str(args.preprocess.resolve().parent),
+            ),
             check=True,
             timeout=180,
         )

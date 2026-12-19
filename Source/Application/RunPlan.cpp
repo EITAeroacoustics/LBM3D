@@ -454,10 +454,12 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
       (config.diagnostics.needs_mask || plan.sampling.enabled) ? &prepared.mask
                                                                : nullptr,
       plan.surface_options, config.resources);
+  bool const sampling = config.diagnostics.HasProbes() || plan.sampling.enabled;
+  auto const sampling_start = sampling ? config.resources.Start() : 0.;
   {
     // Both planners consume the same partition before AA allocation.
     std::vector<PointLevel> grid;
-    if (config.diagnostics.HasProbes() || plan.sampling.enabled) {
+    if (sampling) {
       grid.reserve(plan.layouts.size());
       for (std::size_t i = 0; i < plan.layouts.size(); ++i) {
         auto const& layout = plan.layouts[i];
@@ -468,6 +470,8 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
     AttachSurfaces(prepared, directory, package, grid, plan.checkpoint,
                    plan.sampling);
   }
+  if (sampling)
+    config.resources.Report("sampling_plan", sampling_start);
   plan.checkpoint.ValidateExtensions();
   if (config.diagnostics.planar_profile_interval > 0) {
     auto const force = package.uniform_body_force;

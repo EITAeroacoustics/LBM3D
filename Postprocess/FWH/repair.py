@@ -351,7 +351,9 @@ def repair(checkpoint, prefix):
             "authorized prefix checksum mismatch",
         )
         # Link without replacing concurrent outputs. Publish the entry last.
-        config = data.with_name(f"{data.name}.subfile_{data.stat().st_ino}.config")
+        with v1.Stripes(data) as stripes:
+            config = stripes.config
+            members = [*stripes.paths, config, data, entry]
         config.write_text(
             config.read_text().replace(
                 str(data.parent.resolve()), str(h5.parent.resolve())
@@ -359,7 +361,7 @@ def repair(checkpoint, prefix):
         )
         linked = []
         try:
-            for source in [*data.parent.glob(data.name + ".subfile_*"), data, entry]:
+            for source in members:
                 target = prefix.parent / source.name
                 os.link(source, target)
                 linked.append((source, target))
