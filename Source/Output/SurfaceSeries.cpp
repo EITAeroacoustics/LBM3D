@@ -592,6 +592,42 @@ struct Columns {
   }
 };
 
+// Hold one complete frame while the previous batch flushes. Empty ranks
+// follow the same state transitions without allocating payload storage.
+class PendingFrame {
+  std::vector<double> storage;
+  bool enabled = false;
+  bool occupied = false;
+
+public:
+  void Prepare(SurfaceList const& boxes) {
+    std::size_t values = 0;
+    for (auto const& b : boxes)
+      values += Values{}.size() * Count(b.panels);
+    storage.resize(values);
+    enabled = true;
+  }
+  bool Ready() const { return occupied; }
+  bool Enabled() const { return enabled; }
+  std::size_t Bytes() const { return storage.capacity() * sizeof(double); }
+  bool TryPush(std::vector<RowView> const& views) {
+    if (!enabled || occupied)
+      return false;
+    auto remaining = std::span<double>(storage);
+    for (auto const& view : views) {
+      auto n = Values{}.size() * view.count;
+      Columns(remaining.first(n)).Copy(view.data);
+      remaining = remaining.subspan(n);
+    }
+    occupied = true;
+    return true;
+  }
+  std::span<double> Take() {
+    occupied = false;
+    return storage;
+  }
+};
+
 // Per-row contributions use global indices, never MPI ranks or local offsets.
 U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
          U& mixed, TransferDigest* history = nullptr) {
@@ -713,10 +749,7 @@ class Series final : public Receiver {
   File out;
   HistoryStage stage;
   DataFlush flush;
-  // The next batch can advance up to its last frame while the file is
-  // unavailable. Slots contain owned, archive-ordered columns only.
-  std::vector<double> backlog;
-  std::size_t queued = 0, stride = 0, capacity = 0;
+  PendingFrame queue;
   bool prepared = false;
   static constexpr I block = 256;
   struct stat identity{};
@@ -963,30 +996,21 @@ class Series final : public Receiver {
     used = 0;
   }
 
-  void Enqueue(std::vector<RowView> const& views) {
-    std::size_t offset = stride * queued++;
-    for (auto const& view : views) {
-      auto n = Values{}.size() * view.count;
-      Columns(std::span<double>(backlog).subspan(offset, n)).Copy(view.data);
-      offset += n;
-    }
-  }
-
   // A queued frame owns its columns. Direct submissions use the one-surface
   // workspace. Empty ranks participate in both paths in the same order.
-  void StageFrame(std::vector<RowView> const* views, std::size_t slot = 0) {
+  void StageFrame(std::vector<RowView> const* views) {
     Phase phase([this] { stage.Discard(); });
     double started = MPI_Wtime();
     if (!pending)
       BeginBatch();
-    auto offset = slot * stride;
+    auto remaining = views ? std::span<double>(data) : queue.Take();
     for (std::size_t i = 0; i < boxes.size(); ++i) {
       auto n = Values{}.size() * Count(boxes[i].panels);
-      Columns columns(views ? std::span<double>(data).first(n)
-                            : std::span<double>(backlog).subspan(offset, n));
+      Columns columns(remaining.first(n));
       if (views)
         columns.Copy((*views)[i].data);
-      offset += n;
+      else
+        remaining = remaining.subspan(n);
       local ^=
           Fields(out, boxes[i], count + pending, columns, false, mixed[used++]);
       if (used == block)
@@ -1027,9 +1051,8 @@ class Series final : public Receiver {
     double started = MPI_Wtime();
     PublishBatch();
     write_seconds += MPI_Wtime() - started;
-    for (std::size_t slot = 0; slot < queued; ++slot)
-      StageFrame(nullptr, slot);
-    queued = 0;
+    if (queue.Ready())
+      StageFrame(nullptr);
   }
 
   void PublishBatch() {
@@ -1132,18 +1155,14 @@ public:
     if (prepared && overlap_until > 0 &&
         (window.Through(overlap_until) - prefix <= I(batch) || !flush.Start()))
       overlap_until = 0;
-    if (prepared && overlap_until > 0) {
-      for (auto const& box : boxes)
-        stride += Values{}.size() * Count(box.panels);
-      capacity = std::min<I>(batch - 1,
-                             window.Through(overlap_until) - prefix - batch);
-      backlog.resize(capacity * stride);
-    }
+    // A one-frame batch must commit before accepting another sample.
+    if (prepared && overlap_until > 0 && batch > 1)
+      queue.Prepare(boxes);
   }
   void Frame(int step, double time,
              std::vector<RowView> const& views) override {
     bool valid = prepared && !published && views.size() == boxes.size() &&
-                 step == window.Step(count + pending + I(queued)) &&
+                 step == window.Step(count + pending + I(queue.Ready())) &&
                  time == step * dt;
     for (std::size_t i = 0; valid && i < boxes.size(); ++i) {
       auto const& v = views[i];
@@ -1155,10 +1174,8 @@ public:
     }
     Agree(valid, "surface_sampling incomplete or invalid frame at step " +
                      std::to_string(step));
-    if (flush.Busy() && queued < capacity) {
-      Enqueue(views);
+    if (flush.Busy() && queue.TryPush(views))
       return;
-    }
     Drain();
     StageFrame(&views);
     if (pending >= I(batch))
@@ -1210,10 +1227,9 @@ public:
                           << " component_bytes=" << 0 << "\n";
       if (report_storage)
         amrex::AllPrint() << "FWH_QUEUE rank=" << pd::MyProc()
-                          << " slots=" << capacity
-                          << " bytes=" << backlog.capacity() * sizeof(double)
-                          << "\n";
-      std::vector<double>().swap(backlog);
+                          << " slots=" << int(queue.Enabled())
+                          << " bytes=" << queue.Bytes() << "\n";
+      queue = {};
       std::vector<double>().swap(data);
       auto start = MPI_Wtime();
       if (created)

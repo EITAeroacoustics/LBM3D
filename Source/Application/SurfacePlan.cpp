@@ -118,31 +118,21 @@ public:
     if (!window.Due(step))
       return;
     Synchronize(levels, false);
-    double start = MPI_Wtime();
+    bool const measure = report_storage || !walls.empty();
+    double start = measure ? MPI_Wtime() : 0.;
     std::size_t next = walls.size();
     for (auto& batch : samplers)
       next += batch->Sample(levels, std::span(slots).subspan(next), views);
-    double sampled = MPI_Wtime();
-    if (!walls.empty()) {
-      if (!frames) {
-        cache_bytes = surface::SolidSurface::CacheWalls(walls);
-        upload = MPI_Wtime() - sampled;
-      }
-      frame.Begin();
-      for (size_t i = 0; i < walls.size(); ++i) {
-        auto r = rotors.empty() ? nullptr : &rotors.at(i);
-        auto relative =
-            r && r->region.velocity == VelocityFrame::CorrectedRelative;
-        views[slots[i]] = walls[i]->Sample(
-            r ? *r->field : *levels.back(), *mask, frame, cost, transfer,
-            relative ? &r->motion : nullptr, r ? r->phase : 0.);
-      }
-    }
-    double ready = MPI_Wtime();
+    double sampled = measure ? MPI_Wtime() : 0.;
+    if (!walls.empty())
+      SampleWalls(*levels.back(), sampled);
+    double ready = measure ? MPI_Wtime() : 0.;
     sink->Frame(step, levels.front()->Time(), views);
-    envelope += sampled - start;
-    sample += ready - start;
-    submit += MPI_Wtime() - ready;
+    if (measure) {
+      envelope += sampled - start;
+      sample += ready - start;
+      submit += MPI_Wtime() - ready;
+    }
     ++frames;
   }
   void BeforeCheckpoint(Levels const& levels) override {
@@ -160,7 +150,7 @@ public:
     double begin = MPI_Wtime();
     Synchronize(levels, false);
     sink->Flush(last, true);
-    if (walls.empty() || !frames)
+    if ((!report_storage && walls.empty()) || !frames)
       return;
     // Report local accumulated durations without a barrier on each sample.
     double finish = MPI_Wtime() - begin;
@@ -200,6 +190,22 @@ public:
   }
 
 private:
+  void SampleWalls(LBM3D const& finest, double started) {
+    if (!frames) {
+      cache_bytes = surface::SolidSurface::CacheWalls(walls);
+      upload = MPI_Wtime() - started;
+    }
+    frame.Begin();
+    for (std::size_t i = 0; i < walls.size(); ++i) {
+      auto r = rotors.empty() ? nullptr : &rotors.at(i);
+      auto relative =
+          r && r->region.velocity == VelocityFrame::CorrectedRelative;
+      views[slots[i]] =
+          walls[i]->Sample(r ? *r->field : finest, *mask, frame, cost, transfer,
+                           relative ? &r->motion : nullptr, r ? r->phase : 0.);
+    }
+  }
+
   MomentFrame frame;
   MomentCost cost;
   double checkpoint = 0, upload = 0;

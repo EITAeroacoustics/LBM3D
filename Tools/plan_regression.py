@@ -560,7 +560,9 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
         SCRIPTS[path] += " fwh-p6 fwh-p6-reference fwh-p6-delivery"
     SCRIPTS["Postprocess/FWH/replay.py"] += " " + " ".join(ACOUSTIC_JOBS)
     SCRIPTS["Postprocess/FWH/repair.py"] += " fwh-p6-delivery"
-    SCRIPTS["Postprocess/FWH/subfiles.py"] = SCRIPTS["Postprocess/FWH/replay.py"]
+    SCRIPTS["Postprocess/FWH/subfiles.py"] = (
+        SCRIPTS["Postprocess/FWH/replay.py"] + " p0-unit p0-report"
+    )
     SCRIPTS["Postprocess/FWH/Pack.cpp"] = SCRIPTS["Postprocess/FWH/repair.py"]
     for path in (
         "Source/SurfaceSampling.md",

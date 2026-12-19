@@ -99,6 +99,8 @@ def check(args, root):
 
     original = job("original", save)
     assert "FWH_BATCH " not in original and "FWH_BUFFER " not in original
+    assert "FWH_QUEUE " not in original
+    assert "phase=sampling_plan " not in original
     parent = root / "original/fwh.h5"
     reference = list(read_frames(parent.with_suffix(".xdmf")))
     verify_pair(parent.with_suffix(".xdmf"), reference, [0])
@@ -135,34 +137,56 @@ def check(args, root):
         for key, array in replay[0].fields["outer"].items():
             np.testing.assert_array_equal(array, reference[1].fields["outer"][key])
     defaults = sample.replace("surface_sampling.interval_steps = 2\n", "")
-    # Follow a full batch with a checkpoint inside the next batch.
+    # Checkpoint the first frame after the full batch while it can still
+    # be queued. Restart must preserve that frame exactly once.
+    drain_step = 9
     alias = options(SPEC, "alias", "")
     log = job(
         "default",
-        "log.resource_usage = 1\n" + CORE["SAVE"].format(checkpoint=11),
+        "log.resource_usage = 1\n" + CORE["SAVE"].format(checkpoint=drain_step),
         ranks=2,
         control=defaults + alias,
         stop=12,
     )
     batches = {}
+    peers = {}
     requested = {}
     rows = {}
     buffers = {}
+    frame_rows = {}
+    queues = {}
     for line in log.splitlines():
-        if line.startswith(("FWH_BATCH ", "FWH_PLAN ", "FWH_BUFFER phase=write ")):
+        if line.startswith(
+            ("FWH_BATCH ", "FWH_PLAN ", "FWH_BUFFER phase=write ", "FWH_QUEUE ")
+        ):
             values = dict(pair.split("=", 1) for pair in line.split() if "=" in pair)
             rank = int(values["rank"])
             if line.startswith("FWH_BATCH "):
                 assert rank not in batches and int(values["surfaces"]) == 3
                 batches[rank] = int(values["reads"])
+                sends = int(values["send_peers"])
+                peers[rank] = (sends, int(values["recv_peers"]))
+                assert sends == int(int(values["remote_bytes"]) > 0)
+            elif line.startswith("FWH_QUEUE "):
+                assert rank not in queues
+                queues[rank] = int(values["slots"]), int(values["bytes"])
             elif line.startswith("FWH_BUFFER "):
                 assert rank not in buffers and int(values["component_bytes"]) == 0
                 buffers[rank] = int(values["row_bytes"])
             else:
+                frame_rows[rank] = frame_rows.get(rank, 0) + int(values["rows"])
                 rows[rank] = max(rows.get(rank, 0), int(values["rows"]))
                 if line.split()[1] != "alias":
                     requested[rank] = requested.get(rank, 0) + int(values["reads"])
     assert batches.keys() == requested.keys() == {0, 1}
+    assert peers[0] == peers[1][::-1]
+    for rank in batches:
+        assert log.count(f"LBM_RESOURCE phase=sampling_plan rank={rank} ") == 1
+        slots, size = queues[rank]
+        assert slots in (0, 1) and size == slots * frame_rows[rank] * 5 * 8
+    assert queues.keys() == batches.keys()
+    assert queues[0][0] == queues[1][0]
+    assert "FWH_COST frames=12 " in log
     assert all(batches[r] <= requested[r] for r in batches)
     assert buffers.keys() == rows.keys() == batches.keys()
     # One panel workspace across all surfaces and both full and partial batches.
@@ -178,12 +202,12 @@ def check(args, root):
     assert [f.step for f in default_frames] == list(range(1, 13))
     job(
         "drained",
-        f"restart.path = {root}/default/state_11\n",
+        f"restart.path = {root}/default/state_{drain_step}\n",
         control=defaults + alias,
         stop=12,
     )
     resumed = list(read_frames(root / "drained/fwh.xdmf"))
-    assert [f.row for f in resumed if f.segment_start] == [0, 11]
+    assert [f.row for f in resumed if f.segment_start] == [0, drain_step]
     assert [f.field_digest for f in resumed] == [f.field_digest for f in default_frames]
     for frame in default_frames:
         for field, data in frame.fields["envelope"].items():

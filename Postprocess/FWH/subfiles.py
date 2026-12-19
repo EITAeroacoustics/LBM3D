@@ -6,8 +6,6 @@ import io
 from pathlib import Path
 import shutil
 
-import h5py
-
 
 class Stripes(io.RawIOBase):
     def __init__(self, path):
@@ -23,7 +21,15 @@ class Stripes(io.RawIOBase):
         if config.is_symlink():
             raise ValueError(f"Indirect configuration {config}")
         lines = config.read_text().splitlines()
-        settings = dict(line.split("=", 1) for line in lines if "=" in line)
+        settings = {}
+        for line in lines:
+            key, _, value = line.partition("=")
+            if key in ("stripe_size", "subfile_count"):
+                if key in settings or not value.isascii() or not value.isdecimal():
+                    raise ValueError(f"Invalid {key} in {config}")
+                settings[key] = value
+        if len(settings) != 2:
+            raise ValueError(f"Incomplete stripe layout {config}")
         self.width = int(settings["stripe_size"])
         n = int(settings["subfile_count"])
         if self.width <= 0 or not 0 < n <= len(lines):
@@ -92,6 +98,8 @@ class Stripes(io.RawIOBase):
 
 @contextmanager
 def archive(path):
+    import h5py
+
     with Stripes(path) as stream, h5py.File(stream, "r") as data:
         data.subfiles = stream
         yield data

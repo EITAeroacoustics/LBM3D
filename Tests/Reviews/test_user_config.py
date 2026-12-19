@@ -104,8 +104,11 @@ class UserConfigSelectionTest(unittest.TestCase):
     def test_restart_includes_continuation_once(self):
         calls = self.exercise("restart")
         self.assertEqual(self.exercise("restart", "continuation"), calls)
-        self.assertEqual(len(calls), 28)
-        self.assertEqual(sum(bool(call[-1]) for call in calls), 17)
+        self.assertEqual(len(calls), 29)
+        errors = [call[-1] for call in calls if call[-1]]
+        self.assertEqual(len(errors), 18)
+        # Both the retired driver and an unknown driver must be rejected.
+        self.assertEqual(errors.count("select auto or subfiling"), 2)
         self.assertEqual(calls[-1], ("solve", "restart.inputs", 1, False, None))
 
     def test_two_gpu_probe_records_match_selected_runs(self):
