@@ -47,6 +47,11 @@ FAMILIES = {
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
 EXTRA = {
+    "p0-unit": "python3 -B -m unittest discover -s Tools/AcousticTunnel",
+    "p0-report": "在 B、D 归档副本上用候选 report.py 和 view.py 复核，原档只读",
+    "p0-run": "按 Docs/P0.7-independent-replay.md 用候选工具从空目录复跑并核对历史，最多两卡",
+    "p0-substeps": "按 Tools/AcousticTunnel/README.md 核对细步证据与候选身份，仅补受影响的诊断",
+    "p0-evidence": "核对 P0 归档的输入、程序、结果摘要及可追溯性，不覆盖原始证据",
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
     "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实集合写入模式",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
@@ -245,6 +250,26 @@ SOURCE = {
 
 # Explicit paths for scripts and shared fixtures.
 SCRIPTS = {
+    "Tools/AcousticTunnel/test_plan.py": "p0-unit",
+    "Tools/AcousticTunnel/trial.py": "p0-unit p0-run p0-report",
+    "Tools/AcousticTunnel/plan.py": "p0-unit p0-run p0-report",
+    "Tools/AcousticTunnel/trial.json": "p0-unit p0-run",
+    "Tools/AcousticTunnel/workflow.py": "p0-unit p0-run",
+    "Tools/AcousticTunnel/report.py": "p0-report",
+    "Tools/AcousticTunnel/view.py": "p0-unit p0-report",
+    "Tools/AcousticTunnel/verify_substeps.py": "p0-substeps",
+    "Tests/Reviews/tunnel_p07_20261219/p07-replay.zip": "p0-evidence p0-run",
+    **{
+        f"Tests/Reviews/{folder}/{name}": "p0-evidence"
+        for folder, files in (
+            (
+                "tunnel_p0_20261219",
+                "analytic.log b.json binaries.sha256 cpu.log d.json",
+            ),
+            ("tunnel_p07_20261219", "b.json checks.txt d.json"),
+        )
+        for name in files.split()
+    },
     "Tests/FWH/check_p4_r0.py": "fwh-p4-r0",
     "Tests/FWH/p4_r0_fixture.py": "fwh-p4-r0 fwh-p4-r4",
     "Tests/FWH/P4_R1.md": "fwh-p4 fwh-p4-r0",
@@ -504,6 +529,31 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
         SCRIPTS[path] += " fwh-p4-p6"
 
 
+# The full inventory and the core-only exclusions must stay in lockstep.
+MODULE_JOBS = (
+    "fwh-p2a",
+    "fwh-p2b",
+    "fwh-p2c",
+    "fwh-p2d",
+    "fwh-p2e",
+    "fwh-p2f",
+    "fwh-p2g",
+    "fwh-planar",
+    "fwh-p3",
+    "fwh-p4",
+    "fwh-p4-r0",
+    "fwh-p4-r3",
+    "fwh-p4-r4",
+    "fwh-p5",
+    *ACOUSTIC_JOBS,
+    "p0-unit",
+    "p0-report",
+    "p0-run",
+    "p0-substeps",
+    "p0-evidence",
+)
+
+
 def example_jobs(template: str, name: str) -> str | None:
     """Include scripts that read shipped inputs directly or build shared fixtures."""
     if template == "Assembly":
@@ -522,6 +572,11 @@ def example_jobs(template: str, name: str) -> str | None:
         return None
 
     jobs = f"installed@{template} install"
+    if (template, name) in {
+        ("FixedSTL", "external.inputs"),
+        ("NonconvexSTL", "body.stl"),
+    }:
+        jobs += " p0-unit p0-run"
     geometry = name in {"preprocess.inputs", "body.stl"}
     if template == "ChannelWMLES":
         jobs += " channel"
@@ -680,21 +735,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "build",
             "probe-fault",
             "bodies",
-            "fwh-p2a",
-            "fwh-p2b",
-            "fwh-p2c",
-            "fwh-p2d",
-            "fwh-p2e",
-            "fwh-p2f",
-            "fwh-p2g",
-            "fwh-planar",
-            "fwh-p3",
-            "fwh-p4",
-            "fwh-p4-r0",
-            "fwh-p4-r3",
-            "fwh-p4-r4",
-            "fwh-p5",
-            *ACOUSTIC_JOBS,
+            *MODULE_JOBS,
         ]:
             add(job, "完整清单")
     changes = sorted(set(paths))
@@ -736,21 +777,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         # Keep module-specific tests visible without scheduling them on the core branch.
         for job in FAMILIES["湍流与壁面模型"].split() + [
             "wmles",
-            "fwh-p2a",
-            "fwh-p2b",
-            "fwh-p2c",
-            "fwh-p2d",
-            "fwh-p2e",
-            "fwh-p2f",
-            "fwh-p2g",
-            "fwh-planar",
-            "fwh-p3",
-            "fwh-p4",
-            "fwh-p4-r0",
-            "fwh-p4-r3",
-            "fwh-p4-r4",
-            "fwh-p5",
-            *ACOUSTIC_JOBS,
+            *MODULE_JOBS,
         ]:
             if job in reasons:
                 excluded.append(job)

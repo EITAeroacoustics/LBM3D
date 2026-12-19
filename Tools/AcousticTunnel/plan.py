@@ -164,10 +164,20 @@ def geometry(stl, p):
     return data, [lo, hi]
 
 
-def receivers(radius):
+def receiver_points(radius):
     require(radius > math.dist(CENTER, BOX[1]), "observer inside enclosure bound")
     x, y, z = CENTER
-    return f"id,x,y,z\ndownstream,{x + radius},{y},{z}\nside,{x},{y + radius},{z}\nupstream,{x - radius},{y},{z}\n"
+    return {
+        "downstream": (x + radius, y, z),
+        "side": (x, y + radius, z),
+        "upstream": (x - radius, y, z),
+    }
+
+
+def receivers(radius):
+    return "id,x,y,z\n" + "".join(
+        f"{name},{x},{y},{z}\n" for name, (x, y, z) in receiver_points(radius).items()
+    )
 
 
 def flow_keys(text, speed, *, generate=False):
