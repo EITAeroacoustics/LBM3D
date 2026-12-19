@@ -16,9 +16,13 @@ from pathlib import Path
 from make_l_shape_stl import triangles
 
 ROOT = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
 sys.path.insert(0, str(ROOT / "Tests" / "IBM"))
-from sphere_test_common import IBM_LOAD, RANK_WRAPPER  # noqa: E402
+from sphere_test_common import IBM_LOAD  # noqa: E402
 from T58_fluid_routing import write_layout  # noqa: E402
 from T67_surfel_centroid_density import read_surface  # noqa: E402
 
@@ -42,11 +46,12 @@ def run(args: argparse.Namespace, root: Path) -> dict:
             ]
             stream.write(struct.pack("<12fH", 0, 0, 0, *coordinates, 0))
 
-    def launch(*command: str) -> str:
+    def launch(*command: str, gpu=False) -> str:
+        prefix, env = launch_prefix(os.environ, 2, gpu=gpu, unbound=True)
         proc = subprocess.run(
-            ["mpirun", "--bind-to", "none", "-np", "2", *command],
+            [*prefix, *command],
             cwd=root,
-            env=dict(os.environ, OMP_NUM_THREADS="2", LBM_GPU_MAP="0,1"),
+            env=dict(env, OMP_NUM_THREADS="2"),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -79,14 +84,13 @@ amrex.the_arena_init_size = 0
         launch(str(args.preprocess.resolve()), str(inputs))
         surface = directory / "surface.xdmf"
         log = launch(
-            sys.executable,
-            str(RANK_WRAPPER),
             str(args.solver.resolve()),
             str(inputs),
             "physics.nu=0.02",
             "ibm.load_interval=1",
             "max_step=20",
             f"lbm3d.surfel_density_path={surface.with_suffix('')}",
+            gpu=True,
         )
         rows = IBM_LOAD.findall(log)
         if [int(row[0]) for row in rows] != list(range(1, 21)):

@@ -12,6 +12,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+if __package__:
+    from .compare_field_summary import sha256
+    from .rank_gpu import launch_prefix
+else:
+    from compare_field_summary import sha256
+    from rank_gpu import launch_prefix
+
 
 HERE = Path(__file__).resolve().parent
 EXPECTED_BYTES = 128**3 * 19 * 4
@@ -31,31 +38,24 @@ def run(
     expected_cells: int | None = None,
     *,
     two_gpu: bool = False,
+    capture_reference: bool = True,
 ) -> tuple[dict, bytearray | None]:
+    """Stream every byte through SHA-256. Only materialize a requested reference."""
+    if not 1 <= ranks <= 4:
+        raise ValueError("expected one to four MPI ranks")
     if two_gpu and ranks not in (1, 2):
         raise ValueError("two_gpu requires one or two MPI ranks")
     cell_count = expected_cells if expected_cells is not None else cells_per_axis**3
     expected_bytes = cell_count * 19 * 4
+    if baseline is not None and len(baseline) != expected_bytes:
+        raise ValueError(
+            f"expected {expected_bytes} reference bytes, got {len(baseline)}"
+        )
     with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
         fifo = Path(temporary) / "field.fifo"
         os.mkfifo(fifo)
-        read_fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
-        command = (
-            [str(binary)]
-            if ranks == 1
-            else [
-                "mpirun",
-                "--map-by",
-                "ppr:1:numa" if ranks == 2 else "ppr:2:numa",
-                "--bind-to",
-                "numa",
-                "-np",
-                str(ranks),
-                "python3",
-                str(HERE / "rank_gpu.py"),
-                str(binary),
-            ]
-        )
+        command, env = launch_prefix(os.environ, ranks, gpu=True)
+        command.append(str(binary))
         command += [
             f"physics.nu={nu:.17g}",
             f"max_step={steps}",
@@ -67,22 +67,15 @@ def run(
         if expected_boxes is not None:
             command.append("package.mapping_detail=1")
         command.extend(extra_options)
-        env = os.environ.copy()
         env["LBM_FIELD_FIFO"] = str(fifo)
-        if ranks == 1:
-            env["CUDA_VISIBLE_DEVICES"] = "0"
-        else:
-            env["LBM_GPU_MAP"] = {
-                2: "0,1" if two_gpu else "0,2",
-                3: "0,1,2",
-                4: "0,1,2,3",
-            }[ranks]
         log_path = output / f"{ranks}gpu_step{steps}.log"
         digest = hashlib.sha256()
         received = 0
         mismatch = None
-        captured = bytearray() if baseline is None else None
-        with log_path.open("w") as log:
+        captured = bytearray() if baseline is None and capture_reference else None
+        with log_path.open("w") as log, fifo.open("r+b", buffering=0) as stream:
+            read_fd = stream.fileno()
+            os.set_blocking(read_fd, False)
             process = subprocess.Popen(
                 command, stdout=log, stderr=subprocess.STDOUT, env=env
             )
@@ -100,8 +93,10 @@ def run(
                             digest.update(block)
                             if captured is not None:
                                 captured.extend(block)
-                            elif mismatch is None:
-                                reference = baseline[received : received + len(block)]
+                            elif baseline is not None and mismatch is None:
+                                reference = memoryview(baseline)[
+                                    received : received + len(block)
+                                ]
                                 if block != reference:
                                     offset = next(
                                         i
@@ -122,7 +117,6 @@ def run(
                         )
                 exit_code = process.wait(timeout=30)
             finally:
-                os.close(read_fd)
                 if process.poll() is None:
                     process.terminate()
                     process.wait()
@@ -143,7 +137,7 @@ def run(
             "sha256": digest.hexdigest(),
             "first_mismatch_byte": mismatch,
             "log": str(log_path),
-            "log_sha256": hashlib.sha256(log_path.read_bytes()).hexdigest(),
+            "log_sha256": sha256(log_path),
             "command": command,
         }
         if expected_boxes is not None:
@@ -205,11 +199,9 @@ def main() -> None:
     report = {
         "status": "running",
         "smagorinsky_cs": args.smagorinsky_cs,
-        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-        "preprocess_sha256": hashlib.sha256(preprocess.read_bytes()).hexdigest(),
-        "input_sha256": hashlib.sha256(
-            (HERE / "inputs_dns_re1600_128").read_bytes()
-        ).hexdigest(),
+        "binary_sha256": sha256(binary),
+        "preprocess_sha256": sha256(preprocess),
+        "input_sha256": sha256(HERE / "inputs_dns_re1600_128"),
         "max_grid_size": args.max_grid_size,
         "expected_bytes": EXPECTED_BYTES,
         "expected_boxes": (128 // args.max_grid_size) ** 3,

@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
-GPU_MAPS = {1: "0", 2: "0,2", 3: "0,1,2", 4: "0,1,2,3"}
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from compare_field_summary import sha256  # noqa: E402
+from rank_gpu import selected_devices  # noqa: E402
+
+
 FORWARD = re.compile(
     r"^HALO_CONTRACT ranks=(\d+) face_links=(\d+) edge_links=(\d+) "
     r"remote_face_links=(\d+) remote_edge_links=(\d+) mismatches=(\d+)$",
@@ -40,10 +44,6 @@ DEPENDENCIES = re.compile(r"^HALO_DEPENDENCIES ranks=(\d+) mismatches=(\d+)$", r
 FINALIZED = re.compile(r"^AMReX \([^)]+\) finalized$", re.M)
 
 
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -51,23 +51,25 @@ def main() -> None:
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
     args = parser.parse_args()
+    devices = selected_devices(os.environ, 4, "0,1,2,3")
+    gpu_maps = {n: ",".join(devices[:n]) for n in range(1, 5)}
     binary = args.binary.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",
         "binary_sha256": sha256(binary),
         "mpi_options": args.mpi_options,
-        "gpu_maps": GPU_MAPS,
+        "gpu_maps": gpu_maps,
         "runs": {},
     }
     report_path = args.run_root / "result.json"
-    cases = [(ranks, "regular", None) for ranks in GPU_MAPS]
+    cases = [(ranks, "regular", None) for ranks in gpu_maps]
     cases.extend((4, "irregular", streams) for streams in (1, 2, 5))
     cases.append((3, "wide", None))
     # Keep one rank empty. With two ranks the other has only local exchanges.
     cases.extend((ranks, "idle", None) for ranks in (2, 4))
     for ranks, layout, streams in cases:
-        gpu_map = GPU_MAPS[ranks]
+        gpu_map = gpu_maps[ranks]
         key = str(ranks) if layout == "regular" else f"{ranks}-{layout}"
         command = [str(binary), "amrex.the_arena_init_size=0", f"test.layout={layout}"]
         if streams is not None:
@@ -79,13 +81,9 @@ def main() -> None:
             command = [
                 args.mpirun,
                 *shlex.split(args.mpi_options),
-                "--map-by",
-                "ppr:1:numa" if ranks == 2 else "ppr:2:numa",
-                "--bind-to",
-                "numa",
                 "-np",
                 str(ranks),
-                "python3",
+                sys.executable,
                 str(RANK_WRAPPER),
                 *command,
             ]

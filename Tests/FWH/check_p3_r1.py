@@ -17,12 +17,12 @@ HERE = Path(__file__).resolve().parent
 CPU = HERE.parents[1] / "Postprocess/FWH"
 sys.path[:0] = [str(HERE), str(CPU)]
 from check_p3 import CORE, SPEC, options, run  # noqa: E402
-from check_p3_r0 import marker  # noqa: E402
+from check_p3_r0 import check_with_p3, marker, prepare_package  # noqa: E402
 from replay import read_frames, summarize, INTEGRITY  # noqa: E402
 
 
-def check(args, root):
-    run(args.preprocess, root, CORE["TGV"])
+def check(args, root, prepared=None):
+    prepare_package(args, root, prepared or {})
     control = CORE["BASE"].format(stop=16) + CORE["SAVE"].format(checkpoint=8)
     control += options(SPEC) + options("4 4 4 12 12 12 1", "outer", "")
 
@@ -235,8 +235,25 @@ if __name__ == "__main__":
     parser.add_argument(
         "--conflict", action="store_true", help="also inject a competing XML publisher"
     )
+    parser.add_argument(
+        "--with-p3-r0",
+        action="store_true",
+        help="share the validated L0 package in a quick batch",
+    )
     if not __debug__:
         parser.error("enable assertions")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        check(args, Path(directory))
+        root = Path(directory)
+        prepared = {}
+        if args.with_p3_r0:
+            (root / "prior").mkdir()
+            prior = argparse.Namespace(
+                preprocess=args.preprocess,
+                solver=args.solver,
+                old_core=None,
+                previous=None,
+                legacy=None,
+            )
+            prepared = check_with_p3(prior, root / "prior")
+        check(args, root, prepared)

@@ -5,7 +5,6 @@
 #include <AMReX_ParallelContext.H>
 
 #include <algorithm>
-#include <limits>
 #include <map>
 
 using namespace amrex;
@@ -177,7 +176,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         tiles.push_back(tile);
       }
       if (rank != ParallelDescriptor::MyProc())
-        batch.peers.push_back({rank, start, batch.size - start});
+        batch.peers.Add(rank, start, batch.size - start);
     }
     batch.tiles.resize(tiles.size());
     if (!tiles.empty())
@@ -241,13 +240,16 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   // The crossing plan runs in both directions; all phases reuse the buffers.
   Long const largest =
       std::max(m_crossing.from_level.size, m_crossing.to_shell.size);
-  m_send.resize(std::max({largest, m_snapshot.from_level.size,
-                          m_shifted.to_shell.size, m_coarse.from_level.size}));
-  m_receive.resize(
+  m_staging.Define(
+      std::max({largest, m_snapshot.from_level.size, m_shifted.to_shell.size,
+                m_coarse.from_level.size}),
       std::max({largest, m_snapshot.to_shell.size, m_shifted.from_level.size,
                 m_coarse.to_shell.size}));
-  m_host_send.resize(m_send.size());
-  m_host_receive.resize(m_receive.size());
+  std::size_t requests = 0;
+  for (auto const* plan : {&m_snapshot, &m_crossing, &m_coarse, &m_shifted})
+    requests = std::max(requests, plan->from_level.peers.Size() +
+                                      plan->to_shell.peers.Size());
+  m_requests.reserve(requests);
 }
 
 void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
@@ -262,42 +264,32 @@ void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
   auto const& send = reverse ? plan.to_shell : plan.from_level;
   auto const& receive = reverse ? plan.from_level : plan.to_shell;
   int const tag = ParallelDescriptor::SeqNum();
-  auto const comm = ParallelContext::CommunicatorSub();
   m_requests.clear();
-  auto post = [&](Batch const& batch, bool sending) {
-    for (auto const& peer : batch.peers) {
-      auto const rank = ParallelContext::global_to_local_rank(peer.rank);
-      for (Long first = 0; first < peer.count;) {
-        int const count = static_cast<int>(std::min<Long>(
-            peer.count - first, std::numeric_limits<int>::max()));
-        Long const offset = peer.offset + first;
-        if (sending)
-          m_requests.push_back(ParallelDescriptor::Asend(
-              m_host_send.data() + offset, count, rank, tag, comm));
-        else
-          m_requests.push_back(ParallelDescriptor::Arecv(
-              m_host_receive.data() + offset, count, rank, tag, comm));
-        first += count;
-      }
-    }
-  };
-  post(receive, false);
+  receive.peers.Post(m_requests, m_staging.receive.data(), tag,
+                     MessageDirection::Receive);
   auto const receives = m_requests.size();
   if (send.size) {
-    Copy<Operation::Pack>(send.tiles, phase, level, shell, m_send.data());
-    Gpu::copy(Gpu::deviceToHost, m_send.begin(), m_send.begin() + send.size,
-              m_host_send.begin());
-    post(send, true);
+    Copy<Operation::Pack>(send.tiles, phase, level, shell,
+                          m_staging.device.data());
+    Gpu::copy(Gpu::deviceToHost, m_staging.device.begin(),
+              m_staging.device.begin() + send.size, m_staging.send.begin());
+    send.peers.Post(m_requests, m_staging.send.data(), tag,
+                    MessageDirection::Send);
   }
   Copy<Operation::Local>(plan.local.tiles, phase, level, shell, nullptr);
-  for (auto& message : m_requests)
-    message.wait();
+  for (std::size_t i = 0; i < receives; ++i)
+    m_requests[i].wait();
+  // The synchronous D2H above released the device staging range. Let
+  // unpack proceed while MPI still reads the independent host send buffer.
   if (receive.size) {
-    Gpu::copyAsync(Gpu::hostToDevice, m_host_receive.begin(),
-                   m_host_receive.begin() + receive.size, m_receive.begin());
+    Gpu::copyAsync(Gpu::hostToDevice, m_staging.receive.begin(),
+                   m_staging.receive.begin() + receive.size,
+                   m_staging.device.begin());
     Copy<Operation::Unpack>(receive.tiles, phase, level, shell,
-                            m_receive.data());
+                            m_staging.device.data());
   }
+  for (std::size_t i = receives; i < m_requests.size(); ++i)
+    m_requests[i].wait();
   Gpu::streamSynchronize();
   if (auto* stats = profile::current) {
     if (phase == FineTransfer::CoarseSnapshot ||

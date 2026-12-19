@@ -11,6 +11,11 @@ from pathlib import Path
 
 from T11_mpi_bitwise import run
 
+if __package__:
+    from .rank_gpu import selected_devices
+else:
+    from rank_gpu import selected_devices
+
 
 HERE = Path(__file__).resolve().parent
 
@@ -20,7 +25,9 @@ def main() -> None:
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
-    parser.add_argument("--two-gpu", action="store_true", help="Only use GPUs 0 and 1")
+    parser.add_argument(
+        "--two-gpu", action="store_true", help="Use at most two allocated GPUs"
+    )
     args = parser.parse_args()
     ranks_to_test = (1, 2) if args.two_gpu else (1, 2, 3, 4)
     args.run_root.mkdir(parents=True, exist_ok=False)
@@ -39,10 +46,30 @@ def main() -> None:
         preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
         preprocess_env.pop("LBM_GPU_MAP", None)
         preprocess_env["OMP_NUM_THREADS"] = "1"
-        # Header and option rejection should not preallocate most of GPU 0.
+        # Header and option rejection should not preallocate most of the selected GPU.
         negative_solver = [str(args.solver.resolve()), "amrex.the_arena_init_size=0"]
         solver_env = os.environ.copy()
-        solver_env["CUDA_VISIBLE_DEVICES"] = "0"
+        solver_env["CUDA_VISIBLE_DEVICES"] = selected_devices(solver_env, 1, "0")[0]
+
+        def reject_solver(name, case, *settings, message=None):
+            log_path = args.run_root / f"{name}.log"
+            with log_path.open("w") as log:
+                result = subprocess.run(
+                    [*negative_solver, f"package.path={case}", *settings, "max_step=0"],
+                    cwd=temporary,
+                    env=solver_env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    timeout=90,
+                )
+            if not result.returncode or (
+                message and message not in log_path.read_text()
+            ):
+                raise ValueError(
+                    f"{name} expected rejection {message!r}, see {log_path}"
+                )
+            report["negative_cases"][name] = "passed"
+
         with (args.run_root / "preprocess-reference.log").open("w") as log:
             subprocess.run(
                 [
@@ -70,23 +97,14 @@ def main() -> None:
         incomplete_boxes[box_header] = f"({box_count - 1} 0"
         del incomplete_boxes[box_header + 1]
         baseline_header.write_text("\n".join(incomplete_boxes) + "\n")
-        missing_box_log = args.run_root / "missing_base_box.log"
-        with missing_box_log.open("w") as log:
-            missing_box = subprocess.run(
-                [*negative_solver, f"package.path={baseline_package}", "max_step=0"],
-                env=solver_env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
+        try:
+            reject_solver(
+                "missing_base_box",
+                baseline_package,
+                message="Case package base boxes must cover their complete domain.",
             )
-        baseline_header.write_text(valid_header)
-        if (
-            missing_box.returncode == 0
-            or "Case package base boxes must cover their complete domain."
-            not in missing_box_log.read_text()
-        ):
-            raise ValueError("Solver accepted a package with a missing base box")
-        report["negative_cases"]["missing_base_box"] = "passed"
+        finally:
+            baseline_header.write_text(valid_header)
         command = [
             "mpirun",
             "--map-by",
@@ -152,6 +170,7 @@ def main() -> None:
                 log = Path(result["log"]).read_text()
                 if "CASE PACKAGE mapping=automatic" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
+            del baseline
         # Corrupt a single bound, index word or FP64 value independently.
         import h5py
 
@@ -161,52 +180,30 @@ def main() -> None:
             with h5py.File(field, "r+") as archive:
                 original = archive[key][0]
                 archive[key][0] = original + 1
-            result = subprocess.run(
-                [
-                    *negative_solver,
-                    f"package.path={package}",
-                    "max_step=0",
+            try:
+                reject_solver(
+                    "corrupt_" + key,
+                    package,
                     "physics.nu=0.06",
-                ],
-                env=solver_env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=90,
-            )
-            with h5py.File(field, "r+") as archive:
-                archive[key][0] = original
-            message = (
-                "Invalid archive checksum" if key == "Values" else "invalid HDF5 Index"
-            )
-            if result.returncode == 0 or message not in result.stdout:
-                raise AssertionError((key, result.stdout))
-            report["negative_cases"]["corrupt_" + key] = "passed"
+                    message="Invalid archive checksum"
+                    if key == "Values"
+                    else "invalid HDF5 Index",
+                )
+            finally:
+                with h5py.File(field, "r+") as archive:
+                    archive[key][0] = original
         header_path = package / "Header"
         valid_header = header_path.read_text()
         header_path.write_text(valid_header.rsplit("\n0\n", 1)[0] + "\n2\n")
-        saved_rank_log = args.run_root / "saved_rank_mapping.log"
-        with saved_rank_log.open("w") as log:
-            saved_rank_result = subprocess.run(
-                [
-                    *negative_solver,
-                    f"package.path={package}",
-                    "physics.nu=0.06",
-                    "max_step=0",
-                ],
-                env=solver_env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
+        try:
+            reject_solver(
+                "saved_rank_mapping",
+                package,
+                "physics.nu=0.06",
+                message="Case package contains a saved rank mapping",
             )
-        header_path.write_text(valid_header)
-        if (
-            saved_rank_result.returncode == 0
-            or "Case package contains a saved rank mapping"
-            not in saved_rank_log.read_text()
-        ):
-            raise ValueError("Solver accepted a saved preprocessing rank mapping")
-        report["negative_cases"]["saved_rank_mapping"] = "passed"
+        finally:
+            header_path.write_text(valid_header)
         changed_viscosity, _ = run(
             args.solver,
             viscosity_logs,
@@ -215,55 +212,22 @@ def main() -> None:
             None,
             baseline_package,
             nu=0.06,
+            capture_reference=False,
         )
         if changed_viscosity["sha256"] == direct["sha256"]:
             raise ValueError("Solver did not use the runtime viscosity")
         report["runs"].append({"mode": "changed_viscosity", **changed_viscosity})
-        with (args.run_root / "missing_dimensionless_viscosity.log").open("w") as log:
-            missing_viscosity = subprocess.run(
-                [
-                    *negative_solver,
-                    f"package.path={package}",
-                    "max_step=0",
-                ],
-                env=solver_env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
+        reject_solver("missing_dimensionless_viscosity", package, message="physics.nu")
+        header_path.write_text(valid_header.replace("\ndimensionless\n", "\nsi\n", 1))
+        try:
+            reject_solver(
+                "invalid_units",
+                package,
+                "physics.nu=0.000025",
+                message="Case package requires dimensionless units.",
             )
-        if (
-            missing_viscosity.returncode == 0
-            or "physics.nu"
-            not in (args.run_root / "missing_dimensionless_viscosity.log").read_text()
-        ):
-            raise ValueError("Dimensionless package accepted default viscosity")
-        report["negative_cases"]["missing_dimensionless_viscosity"] = "passed"
-        header_path = package / "Header"
-        original_header = header_path.read_text()
-        header_path.write_text(
-            original_header.replace("\ndimensionless\n", "\nsi\n", 1)
-        )
-        with (args.run_root / "invalid_units.log").open("w") as log:
-            invalid_units = subprocess.run(
-                [
-                    *negative_solver,
-                    f"package.path={package}",
-                    "physics.nu=0.000025",
-                    "max_step=0",
-                ],
-                env=solver_env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
-        header_path.write_text(original_header)
-        if (
-            invalid_units.returncode == 0
-            or "Case package requires dimensionless units."
-            not in (args.run_root / "invalid_units.log").read_text()
-        ):
-            raise ValueError("Solver accepted a package with unsupported units")
-        report["negative_cases"]["invalid_units"] = "passed"
+        finally:
+            header_path.write_text(valid_header)
         invalid_package = Path(temporary) / "invalid"
         with (args.run_root / "invalid_initial_field.log").open("w") as log:
             invalid_result = subprocess.run(
@@ -375,47 +339,16 @@ def main() -> None:
             name = f"extra_{record.lower()}"
             try:
                 path.write_bytes(original + b"EXTRA\n")
-                result = subprocess.run(
-                    [
-                        *negative_solver,
-                        f"package.path={package}",
-                        "physics.nu=0.06",
-                        "max_step=0",
-                    ],
-                    cwd=temporary,
-                    env=solver_env,
-                    text=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    timeout=60,
-                    check=False,
+                reject_solver(
+                    name,
+                    package,
+                    "physics.nu=0.06",
+                    message=f"Case package {record} has extra records",
                 )
-                (args.run_root / f"{name}.log").write_text(result.stdout)
-                if (
-                    not result.returncode
-                    or f"Case package {record} has extra records" not in result.stdout
-                ):
-                    raise ValueError(f"Extra {record} record was not rejected")
-                report["negative_cases"][name] = "passed"
             finally:
                 path.write_bytes(original)
         (package / "Complete").unlink()
-        with (args.run_root / "incomplete_package.log").open("w") as log:
-            incomplete_result = subprocess.run(
-                [
-                    *negative_solver,
-                    f"package.path={package}",
-                    "physics.nu=0.06",
-                    "max_step=0",
-                ],
-                env=solver_env,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
-        if incomplete_result.returncode == 0:
-            raise ValueError("Solver accepted a package without Complete")
-        report["negative_cases"]["incomplete_package"] = "passed"
+        reject_solver("incomplete_package", package, "physics.nu=0.06")
     report["status"] = "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"passed: {args.run_root / 'result.json'}")

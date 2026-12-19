@@ -15,6 +15,16 @@
 | 物理模型 | `IBM`、`LBM3D` 中的模型实现及应用适配器 | 区分已独立的浸入边界模块与仍在内核中编译的湍流和壁面模型 |
 | 公共基础设施 | `Input`、`Case`、`CaseIO`、`Model` 和外部库 | 提供输入、共享类型及存储。AMReX 管理网格和分区，MPI、CUDA、Parallel HDF5 支撑并行执行 |
 
+### 应用内部的编译边界
+
+在同一个 CUDA 构建目录内，生产程序、原生参数契约程序和 T17 复用内部对象。以下目标不安装为 SDK 库。链接关系以 [CMakeLists.txt](../CMakeLists.txt) 为准。
+
+- `exaflow_diagnostics` 包含与测试钩子无关的诊断、点采样和科学输出。三个随钩子变化的实现归入 `exaflow_observers`。生产关闭钩子时，T17 直接复用这两个对象库。开启钩子时，仅这三个文件另编 T17 的无钩子版本。修改宏依赖时需复核这种分组。
+- `exaflow_main` 提供求解程序入口，`exaflow_config_entry` 提供用户配置入口。原生参数契约程序仍使用自己的 ContractInput，区域夹具使用自己的 main。`exaflow_parameters` 在应用、生命周期和壁面契约间复用参数解析。显式保留断言的专项仍单独编译相应实现。
+- 内部静态库 `exaflow_runtime` 汇集应用对象，以 AMReX 的设备架构与可重定位代码设置完成设备链接。生产程序、契约入口和场输出跟踪入口共享同一构建目录的结果，测试入口与跟踪包装器留在各自的可执行文件中。ConfigEntry 与跟踪包装器只编译主机代码，ContractInput 因包含 AMReX.H 使用 CUDA 前端，不提供跨单元设备符号。新增设备代码进入对应的应用对象库。T17 和自带 main 的 FW-H 区域夹具各自完成设备链接。
+- 在启用设备分离编译时，CMake 对静态库的设备链接可能只建立顺序依赖。用显式依赖的入口对象副本把上游静态库变化传递给设备链接。改变链接边界时同步核对 `main_object` 的文件依赖，保持 `exaflow_main` 只有一个入口对象。GNU ar 的薄归档引用本构建树对象，仅用于内部链接。安装和 SDK 导出不包含该归档。
+- [PointLayout.H](Sampling/PointLayout.H) 只提供点位和归属数据约定。[SamplePointPlan.H](Sampling/SamplePointPlan.H) 提供点定位和分块执行接口。需要将结果按 CSV 顺序收集的实现再包含 [PointGather.H](Sampling/PointGather.H)。应用配置声明不依赖收集缓冲或文件读取器。
+
 ### 后续扩展的先后关系
 
 按 `3fe8a76` 复审。保留现有单层与分层驱动、每层数值状态和 AMReX 分工。将新增接口限制在每项功能的实际调用处。以下为实施计划，并非已交付功能。
@@ -54,6 +64,8 @@
 需要自己控制时间循环时，链接 `LBM3D::kernel`，按[独立内核示例](../Tests/PackageConsumer/kernel.cpp)构造一层，集体调用一次 `InitData()`，每步集体调用 `AdvanceOneStep()`。调用方负责停止条件及同步后输出。需要内置运行控制时，使用 `#include <SingleLevelDriver.H>` 和 `lbm3d::SingleLevelDriver`，继续链接 `LBM3D::solver`。将 SDK 安装到新目录并重新构建调用方。运行配置见[用户手册](../Examples/README.md#六面边界和分组探针)。
 
 ### 求解器接口迁移
+
+从 `main@b5bc54dd` 升级时，`JointSurfacePlan` 增加了持久传输缓冲和行视图，私有布局已变化。请将 SDK 安装到空目录，并用同一套头文件与库重新编译、链接外部调用方。回退也要成套切换。`StorageBytes()` 和 `InterfaceBytes(parent)` 保留原收发容量之和。查询实际设备暂存容量请使用 `HaloDeviceBytes()` 和 `InterfaceDeviceBytes(parent)`。用户配置和断点格式无需转换。
 
 从 `main@80a1fa04` 升级时，请将 SDK 安装到空目录，重新配置并编译所有 C++ 和 CUDA 调用方。包版本号本身无法保证二进制兼容。以下入口均使用 [PhysicsParameters.H](LBM3D/PhysicsParameters.H)。
 

@@ -10,12 +10,14 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import single_gpu_env  # noqa: E402
 
 
-def run(directory, *args, reject=None):
+def run(directory, *args, reject=None, gpu=False):
     env = dict(os.environ, OMP_NUM_THREADS="1")
-    devices = env.get("CUDA_VISIBLE_DEVICES", "0").split(",")
-    env["CUDA_VISIBLE_DEVICES"] = env["LBM_GPU_MAP"] = devices[0]
+    if gpu:
+        env = single_gpu_env(env)
     result = subprocess.run(
         args, cwd=directory, env=env, capture_output=True, text=True, timeout=120
     )
@@ -58,9 +60,9 @@ def verify(runtime, temp):
         pre = runtime / "bin/exaflow_preprocess"
         solver = runtime / "bin/exaflow"
         run(w, pre, "--config", "preprocess.inputs")
-        run(w, solver, "--check-config", "run.inputs")
+        run(w, solver, "--check-config", "run.inputs", gpu=True)
         assert not list(w.glob("fwh.*"))
-        run(w, solver, "--config", "run.inputs")
+        run(w, solver, "--config", "run.inputs", gpu=True)
         info = replay(w, "fwh")
         bodies = (
             {"solid": "fixed_body"}

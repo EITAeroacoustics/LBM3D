@@ -1,14 +1,19 @@
 """Check V23 package integrity, reachable end times and oblique inlet data."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+
 TARGETS = ("single", "manifest", "control", "input", "inlet")
 
 
@@ -83,30 +88,32 @@ def check_targets(work, launch, writer, solver, selected):
         .replace("initial.velocity = 0.02 0 0", "initial.velocity = 0 0 0")
     )
     if "input" in selected:
+        cases = []
         for velocity, error in [
             ("-0.02 0 0", "inward"),
             ("0.02 0 0.3", "|velocity|"),
             ("0.02 0.005 0", "mirror sponge"),
         ]:
-            launch(
-                writer,
-                pre.replace(".velocity = 0.02 0 0", f".velocity = {velocity}"),
-                check=True,
-                error=error,
-            )
+            text = pre.replace(".velocity = 0.02 0 0", f".velocity = {velocity}")
+            cases.append((text, error))
         for key, value, error in [
             ("z_min.velocity", "0.01 0 0", "same velocity"),
             ("z_max.density", "1.01", "same density"),
         ]:
             old = "0.02 0 0" if key.endswith("velocity") else "1"
             text = pre.replace(f"boundary.{key} = {old}", f"boundary.{key} = {value}")
-            launch(writer, text, check=True, error=error)
-        launch(
-            writer,
-            pre.replace("boundary.x_max.density", "boundary.reference_density"),
-            check=True,
-            error="missing required key",
-        )
+            cases.append((text, error))
+        text = pre.replace("boundary.x_max.density", "boundary.reference_density")
+        cases.append((text, "missing required key"))
+
+        # Only independent CPU rejections overlap. Each process must fail on its own.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            checks = [
+                pool.submit(launch, writer, text, check=True, error=error)
+                for text, error in cases
+            ]
+            for future in checks:
+                future.result()
         print("Invalid oblique inlet configurations rejected", flush=True)
 
     # The negative input checks above never need a package or a solver run.
@@ -211,16 +218,20 @@ def main():
     args = parser.parse_args()
     writer = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
-    wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
+    env = dict(os.environ, OMP_NUM_THREADS="1")
 
     with tempfile.TemporaryDirectory(prefix="lbm3d-v23-") as folder:
         work = Path(folder)
 
         def launch(binary, text, ranks=1, check=False, error=None):
-            (work / "case.inputs").write_text(text)
-            command = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
-            if binary == solver:
-                command.extend(["python3", str(wrapper)])
+            cwd = work
+            if binary == writer and check and error:
+                cwd = Path(tempfile.mkdtemp(dir=work))
+                (cwd / "body.stl").symlink_to(work / "body.stl")
+            (cwd / "case.inputs").write_text(text)
+            command, run_env = launch_prefix(
+                env, ranks, gpu=binary == solver, unbound=True
+            )
             result = subprocess.run(
                 [
                     *command,
@@ -228,11 +239,11 @@ def main():
                     "--check-config" if check else "--config",
                     "case.inputs",
                 ],
-                cwd=work,
+                cwd=cwd,
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                env=dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="1"),
+                env=run_env,
                 timeout=120,
             )
             if error:

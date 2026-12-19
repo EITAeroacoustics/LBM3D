@@ -47,7 +47,9 @@ public:
   struct InterfaceStorage {
     std::size_t fields, exchange_per_space, odd_links, odd_bytes;
   };
+  // exchange_per_space retains the combined pinned send and receive sizes.
   InterfaceStorage InterfaceBytes(int parent) const;
+  std::size_t InterfaceDeviceBytes(int parent) const;
   int LevelCount() const { return static_cast<int>(m_levels.size()); }
   LBM3D const& Level(int level) const { return *m_levels.at(level); }
   std::vector<amrex::BoxArray> const& CoveredRegions() const {

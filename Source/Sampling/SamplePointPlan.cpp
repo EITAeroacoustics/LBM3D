@@ -1,4 +1,4 @@
-#include "SamplePointPlan.H"
+#include "PointGather.H"
 #include "OutputMask.H"
 
 #include <LBM3D.H>
@@ -141,10 +141,14 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
   int const root = amrex::ParallelDescriptor::IOProcessorNumber();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   DistributedPoints points;
-  std::vector<int> counts(ranks), offsets(ranks), byte_counts(ranks),
-      byte_offsets(ranks);
+  auto& counts = points.owner_counts;
+  std::vector<int> byte_counts, byte_offsets;
   std::vector<OwnedPoint> outgoing;
   if (rank == root) {
+    counts.resize(ranks);
+    std::vector<int> offsets(ranks);
+    byte_counts.resize(ranks);
+    byte_offsets.resize(ranks);
     points.all = std::move(root_points);
     LocatePoints(points.all, levels);
     for (auto const& point : points.all) {
@@ -223,6 +227,90 @@ DistributedPoints ReadProbeGroup(std::string const& path,
   }
   return DistributePoints(std::move(points), levels, mask,
                           "Probe group " + name);
+}
+
+std::vector<std::vector<BoxBatch>>
+PointGather::Bind(std::vector<LBM3D const*> const& levels,
+                  DistributedPoints& points, std::vector<DeviceCell>& cells) {
+  std::vector<int> positions;
+  auto batches =
+      BuildPointBatches(levels, std::move(points.local), cells, positions);
+  auto const total = points.all.size();
+  namespace pd = amrex::ParallelDescriptor;
+  m_local = static_cast<int>(positions.size());
+  m_points = std::move(points.owner_counts);
+  std::vector<int> order;
+  if (pd::IOProcessor()) {
+    m_counts.resize(m_points.size());
+    m_offsets.resize(m_points.size());
+    int end = 0;
+    for (int rank = 0; rank < m_points.size(); ++rank) {
+      m_offsets[rank] = end;
+      end += m_points[rank];
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        end == total, "Point owners must cover every requested coordinate.");
+  }
+  // Local sorting by level and box changes the scatter order. Return that
+  // permutation once. Counts already belong to the root, including zeros.
+  if (pd::NProcs() > 1) {
+    order.resize(total);
+    BL_MPI_REQUIRE(MPI_Gatherv(positions.data(), m_local, MPI_INT, order.data(),
+                               m_points.data(), m_offsets.data(), MPI_INT,
+                               pd::IOProcessorNumber(), pd::Communicator()));
+  }
+  auto const& csv_order = pd::NProcs() == 1 ? positions : order;
+  m_rows.assign(total, Row{});
+  for (int rank = 0; rank < m_points.size(); ++rank) {
+    for (int local = 0; local < m_points[rank]; ++local) {
+      int const point = csv_order[m_offsets[rank] + local];
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          point >= 0 && point < total && m_rows[point].owner < 0,
+          "Sample point has a duplicate or missing owner.");
+      m_rows[point] = {rank, local};
+    }
+  }
+  return batches;
+}
+
+void PointGather::Collect(PointBuffers& buffers,
+                          amrex::Gpu::DeviceVector<amrex::Real> const& device,
+                          int slots, int fields) {
+  namespace pd = amrex::ParallelDescriptor;
+  m_fields = fields;
+  int const width = slots * fields;
+  int const local = width * m_local;
+  AMREX_ALWAYS_ASSERT(local <= device.size());
+  bool const serial = pd::NProcs() == 1;
+  auto& host = serial ? buffers.received : buffers.local;
+  if (local > host.size())
+    host.resize(local);
+  if (local)
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(),
+                     device.begin() + local, host.begin());
+  if (serial)
+    return;
+  int end = 0;
+  for (int rank = 0; rank < m_points.size(); ++rank) {
+    m_offsets[rank] = end;
+    m_counts[rank] = m_points[rank] * width;
+    end += m_counts[rank];
+  }
+  if (end > buffers.received.size())
+    buffers.received.resize(end);
+  auto const type = pd::Mpi_typemap<amrex::Real>::type();
+  BL_MPI_REQUIRE(MPI_Gatherv(host.data(), local, type, buffers.received.data(),
+                             m_counts.data(), m_offsets.data(), type,
+                             pd::IOProcessorNumber(), pd::Communicator()));
+}
+
+std::span<amrex::Real const> PointGather::Values(PointBuffers const& buffers,
+                                                 int point, int slot) const {
+  auto const [owner, local] = m_rows[point];
+  int const offset =
+      m_offsets[owner] + m_fields * (slot * m_points[owner] + local);
+  return std::span<amrex::Real const>(buffers.received)
+      .subspan(offset, m_fields);
 }
 
 std::vector<std::vector<BoxBatch>>

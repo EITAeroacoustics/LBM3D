@@ -128,7 +128,7 @@ def main() -> None:
         default=HERE.parents[1] / "Examples/TGV3D/preprocess.inputs",
     )
     parser.add_argument("--quick", action="store_true", help="Check steps 0, 2 and 3")
-    parser.add_argument("--two-gpu", action="store_true", help="limit to GPUs 0 and 1")
+    parser.add_argument("--two-gpu", action="store_true", help="limit to two allocated GPUs")
     args = parser.parse_args()
     rank_counts = (1, 2) if args.two_gpu else (1, 2, 4)
     even, odd = (2, 3) if args.quick else (10, 11)

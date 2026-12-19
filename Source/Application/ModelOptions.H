@@ -39,7 +39,10 @@ struct ModelOptions {
   std::optional<double> smagorinsky_cs;
   WallModel wall = WallModel::Resolved;
   int spalding_layer = 0;
-  double filter_width_ratio = 1;
+  static constexpr int default_layer = 1;
+  static constexpr double default_width =
+      RelaxationParameters{}.filter_width_ratio;
+  double filter_width_ratio = default_width;
   WallLawParameters law{};
   WallReflection reflection = WallReflection::SameCell;
 
@@ -84,7 +87,7 @@ struct ModelOptions {
     if (wall != "spalding" && layer)
       throw ModelInputError(Field::Layer,
                             "Only a planar wall accepts wall.sample_layer.");
-    double const width = ratio.value_or(1);
+    double const width = ratio.value_or(default_width);
     if ((ratio && !cs) || !RelaxationParameters{coefficient, width}.Valid())
       throw ModelInputError(
           Field::Width,
@@ -120,14 +123,19 @@ struct ModelOptions {
           "wall.model=spalding requires a positive wall.sample_layer.");
     return {cs,
             WallModel::Spalding,
-            layer.value_or(1),
+            layer.value_or(default_layer),
             width,
             law,
             reflection == "shifted_centered" ? WallReflection::ShiftedCentered
                                              : WallReflection::SameCell};
   }
 
-  void ValidatePackage(LoadedCasePackage const& package) const;
+  // Resolved host policy. Keep the optional Cs separately for checkpoint
+  // identity.
+  PhysicsParameters Parameters() const;
+  // Check every level even when no preflight report is requested.
+  void ValidatePackage(LoadedCasePackage const& package, double nu,
+                       std::ostream* report) const;
   void AppendIdentity(std::ostream& out) const;
 };
 

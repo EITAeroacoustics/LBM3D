@@ -255,7 +255,8 @@ public:
                       << " stride=" << window.interval << " affine=" << residual
                       << " panels=" << box.panels
                       << " cell_width=" << g.CellSize(0)
-                      << " global_frame_bytes=" << 40 * box.panels << "\n";
+                      << " global_frame_bytes=" << panel_bytes * box.panels
+                      << "\n";
   }
 
   void Initialize(Levels const& levels) {

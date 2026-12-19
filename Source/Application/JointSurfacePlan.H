@@ -54,6 +54,8 @@ public:
 class JointSurfacePlan {
   struct Wall;
   std::vector<std::unique_ptr<Wall>> walls;
+  WallTransfer transfer;
+  std::vector<RowView> rows;
   std::unique_ptr<Receiver> sink;
   double dt;
   SamplingWindow window;

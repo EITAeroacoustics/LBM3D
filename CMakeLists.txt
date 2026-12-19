@@ -9,6 +9,15 @@ option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" O
 option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
 option(LBM_ENABLE_TEST_HOOKS "Enable benchmark timing and FIFO field stream" OFF)
 
+# AMReX invokes FindHDF5. With a static-only HDF5 config the default
+# shared lookup can fall through to the compiler wrapper and a second MPI probe.
+if (NOT DEFINED HDF5_USE_STATIC_LIBRARIES AND NOT HDF5_NO_FIND_PACKAGE_CONFIG_FILE
+        AND (HDF5_DIR OR HDF5_ROOT OR DEFINED ENV{HDF5_DIR} OR DEFINED ENV{HDF5_ROOT}))
+    find_package(HDF5 CONFIG QUIET COMPONENTS C)
+    if (TARGET hdf5-static AND NOT TARGET hdf5-shared)
+        set(HDF5_USE_STATIC_LIBRARIES ON)
+    endif ()
+endif ()
 find_package(AMReX REQUIRED)
 if (NOT TARGET AMReX::amrex_3d)
     message(FATAL_ERROR "LBM3D requires a 3D AMReX installation")
@@ -66,7 +75,8 @@ target_include_directories(lbm3d_caseio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
-if (NOT AMReX_HDF5)
+if (NOT AMReX_HDF5 OR (DEFINED HDF5_IS_PARALLEL AND NOT HDF5_IS_PARALLEL)
+        OR (DEFINED HDF5_ENABLE_PARALLEL AND NOT HDF5_ENABLE_PARALLEL))
     message(FATAL_ERROR "Both production targets require AMReX with parallel HDF5")
 endif ()
 set(lbm3d_caseio_headers
@@ -210,6 +220,35 @@ target_compile_definitions(lbm3d_fwh PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 setup_target_for_cuda_compilation(lbm3d_fwh)
 
+# Shared by the application and T17. Keep the three hook-sensitive units
+# separate so verification only needs a second copy of those sources.
+add_library(exaflow_diagnostics OBJECT
+    Source/Application/ModelOptions.cpp
+    Source/Application/StateMetrics.cpp
+    Source/Application/StateSummary.cpp
+    Source/Output/SamplePlane.cpp
+    Source/Output/ScientificOutput.cpp
+    Source/Output/VolumeOutput.cpp
+    Source/Sampling/SamplePointPlan.cpp
+    Source/Sampling/SamplePoints.cpp
+    Source/Output/ProbeSeries.cpp)
+add_library(exaflow_observers OBJECT
+    Source/Application/RunDiagnostics.cpp
+    Source/Application/DiagnosticOptions.cpp
+    Source/Application/RunDiagnosticsInput.cpp)
+target_link_libraries(exaflow_diagnostics PUBLIC lbm3d_input lbm3d_caseio lbm3d_hierarchy)
+target_link_libraries(exaflow_observers PUBLIC lbm3d_input lbm3d_caseio lbm3d_hierarchy)
+foreach(target IN ITEMS exaflow_diagnostics exaflow_observers)
+    target_include_directories(${target} PRIVATE Source/Application Source/Sampling Source/Output)
+    setup_target_for_cuda_compilation(${target})
+endforeach()
+target_compile_definitions(exaflow_diagnostics PRIVATE LBM_ENABLE_TEST_HOOKS=0)
+target_compile_definitions(exaflow_observers PRIVATE
+    LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
+if (LBM_ENABLE_TEST_HOOKS)
+    target_include_directories(exaflow_observers PRIVATE Tests/Core)
+endif ()
+
 add_library(exaflow_objects OBJECT
     Source/Application/GridMappingPlan.cpp
     Source/Application/Checkpoint.cpp
@@ -217,21 +256,8 @@ add_library(exaflow_objects OBJECT
     Source/Application/SurfacePlan.cpp
     Source/Application/PlanarProfile.cpp
     Source/Application/PackageInitialState.cpp
-    Source/Application/RunDiagnostics.cpp
-    Source/Application/DiagnosticOptions.cpp
-    Source/Application/ModelOptions.cpp
-    Source/Application/RunDiagnosticsInput.cpp
-    Source/Application/SolverInput.cpp
-    Source/Output/SamplePlane.cpp
-    Source/Output/ScientificOutput.cpp
-    Source/Output/VolumeOutput.cpp
-    Source/Sampling/SamplePointPlan.cpp
-    Source/Sampling/SamplePoints.cpp
-    Source/Output/ProbeSeries.cpp
     Source/Application/SurfelRunAdapter.cpp
-    Source/Output/SurfelSurfaceDensity.cpp
-    Source/Application/StateMetrics.cpp
-    Source/Application/StateSummary.cpp)
+    Source/Output/SurfelSurfaceDensity.cpp)
 target_link_libraries(exaflow_objects PUBLIC lbm3d_fwh lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
 target_include_directories(exaflow_objects PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
@@ -266,18 +292,63 @@ if (LBM_ENABLE_TEST_HOOKS)
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
 setup_target_for_cuda_compilation(exaflow_objects)
-add_executable(exaflow Source/Application/run.cpp Source/Input/ConfigEntry.cpp)
-target_link_libraries(exaflow PRIVATE exaflow_objects)
-add_executable(lbm3d_solver_contract EXCLUDE_FROM_ALL Source/Application/run.cpp Tests/Core/ContractInput.cpp)
-target_link_libraries(lbm3d_solver_contract PRIVATE exaflow_objects)
-setup_target_for_cuda_compilation(exaflow)
+# ConfigEntry and the HDF5 trace wrappers are host-only. The region
+# fixture supplies its own main and keeps its own CUDA link.
+add_library(exaflow_config_entry OBJECT Source/Input/ConfigEntry.cpp)
+target_link_libraries(exaflow_config_entry PRIVATE lbm3d_input AMReX::amrex_3d)
+add_library(exaflow_parameters OBJECT Source/Application/SolverInput.cpp)
+target_link_libraries(exaflow_parameters PRIVATE lbm3d_solver)
+setup_target_for_cuda_compilation(exaflow_parameters)
+
+# Resolve the complete solver device graph once. Launchers may replace
+# the input constructor, but must not contribute relocatable device code.
+add_library(exaflow_main OBJECT Source/Application/run.cpp)
+target_link_libraries(exaflow_main PRIVATE lbm3d_input lbm3d_caseio lbm3d_hierarchy)
+setup_target_for_cuda_compilation(exaflow_main)
+
+# A static CUDA device link may have only order dependencies on archives.
+# Stage the main object with explicit file dependencies so an archive update
+# reruns nvlink without recompiling run.cpp or any application objects.
+set(main_object "$<TARGET_OBJECTS:exaflow_main>")
+if (AMReX_GPU_RDC)
+    set(main_object "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/exaflow_main.o")
+    add_custom_command(OUTPUT "${main_object}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>"
+        COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_OBJECTS:exaflow_main>" "${main_object}"
+        DEPENDS exaflow_main "$<TARGET_OBJECTS:exaflow_main>"
+                lbm3d_input lbm3d_caseio lbm3d_kernel lbm3d_solver lbm3d_hierarchy
+                lbm3d_ibm lbm3d_fwh AMReX::amrex_3d
+        VERBATIM)
+endif ()
+add_library(exaflow_runtime STATIC "${main_object}")
+target_link_libraries(exaflow_runtime
+    PRIVATE exaflow_objects exaflow_diagnostics exaflow_observers exaflow_parameters
+    PUBLIC lbm3d_input lbm3d_caseio)
+setup_target_for_cuda_compilation(exaflow_runtime)
+set_target_properties(exaflow_runtime PROPERTIES LINKER_LANGUAGE CUDA
+    CUDA_RESOLVE_DEVICE_SYMBOLS "${AMReX_GPU_RDC}")
+# Internal only. GNU thin archives reference the original objects in this build tree.
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    execute_process(COMMAND "${CMAKE_AR}" --version OUTPUT_VARIABLE ar_version ERROR_QUIET)
+    if (ar_version MATCHES "^GNU ar")
+        set_property(TARGET exaflow_runtime PROPERTY STATIC_LIBRARY_OPTIONS --thin)
+    endif ()
+endif ()
+
+add_executable(exaflow $<TARGET_OBJECTS:exaflow_config_entry>)
+target_link_libraries(exaflow PRIVATE exaflow_runtime)
+add_executable(lbm3d_solver_contract EXCLUDE_FROM_ALL Tests/Core/ContractInput.cpp)
+target_link_libraries(lbm3d_solver_contract PRIVATE exaflow_runtime)
+# AMReX.H needs the CUDA frontend, even for its host-only Initialize call.
 setup_target_for_cuda_compilation(lbm3d_solver_contract)
+set_target_properties(lbm3d_solver_contract PROPERTIES CUDA_SEPARABLE_COMPILATION OFF)
+set_target_properties(exaflow lbm3d_solver_contract PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
 # Explicit test-only owner. No test input or code in the installed solver.
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/p5/region_case.cpp")
     add_executable(fwh_region_case EXCLUDE_FROM_ALL
-        Tests/FWH/p5/region_case.cpp Source/Input/ConfigEntry.cpp)
+        Tests/FWH/p5/region_case.cpp $<TARGET_OBJECTS:exaflow_config_entry>)
     target_include_directories(fwh_region_case PRIVATE Source/Application)
-    target_link_libraries(fwh_region_case PRIVATE exaflow_objects)
+    target_link_libraries(fwh_region_case PRIVATE exaflow_objects exaflow_diagnostics exaflow_observers exaflow_parameters)
     setup_target_for_cuda_compilation(fwh_region_case)
 endif ()
 
@@ -291,13 +362,14 @@ endif ()
 # Link wrappers are confined to an explicit Linux diagnostic target.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(lbm3d_field_io_trace EXCLUDE_FROM_ALL
-        Source/Application/run.cpp Source/Input/ConfigEntry.cpp Tests/Core/field_io_trace.cpp)
-    target_link_libraries(lbm3d_field_io_trace PRIVATE exaflow_objects)
+        $<TARGET_OBJECTS:exaflow_config_entry>
+        Tests/Core/field_io_trace.cpp)
+    target_link_libraries(lbm3d_field_io_trace PRIVATE exaflow_runtime)
     target_link_options(lbm3d_field_io_trace PRIVATE
         "$<HOST_LINK:LINKER:--wrap=H5Dwrite>"
         "$<HOST_LINK:LINKER:--wrap=H5Fclose>"
         "$<HOST_LINK:LINKER:--wrap=MPI_Alltoall>")
-    setup_target_for_cuda_compilation(lbm3d_field_io_trace)
+    set_target_properties(lbm3d_field_io_trace PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
 endif ()
 if (LBM_ENABLE_TEST_HOOKS)
     add_subdirectory(Tools/verification)
@@ -347,7 +419,7 @@ include(cmake/ExportPackage.cmake)
 
 add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Tests/Core/lifecycle_contract.cpp
-    Source/Application/SolverInput.cpp)
+    $<TARGET_OBJECTS:exaflow_parameters>)
 target_link_libraries(lbm3d_lifecycle_contract PRIVATE lbm3d_solver)
 target_include_directories(lbm3d_lifecycle_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
@@ -431,7 +503,7 @@ setup_target_for_cuda_compilation(lbm3d_spalding_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp
-    Source/Application/SolverInput.cpp
+    $<TARGET_OBJECTS:exaflow_parameters>
     Tests/Core/StateStream.cpp)
 target_link_libraries(lbm3d_wall_boundary_contract PRIVATE lbm3d_solver)
 target_include_directories(lbm3d_wall_boundary_contract PRIVATE
@@ -452,21 +524,15 @@ target_link_libraries(lbm3d_halo_exchange_contract PRIVATE lbm3d_solver)
 setup_target_for_cuda_compilation(lbm3d_halo_exchange_contract)
 
 add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
-    Tests/Core/final_state_contract.cpp
-    Source/Application/RunDiagnostics.cpp
-    Source/Application/DiagnosticOptions.cpp
-    Source/Application/ModelOptions.cpp
-    Source/Application/RunDiagnosticsInput.cpp
-    Source/Application/StateMetrics.cpp
-    Source/Application/StateSummary.cpp
-    Source/Output/SamplePlane.cpp
-    Source/Output/ScientificOutput.cpp
-    Source/Output/VolumeOutput.cpp
-    Source/Sampling/SamplePointPlan.cpp
-    Source/Sampling/SamplePoints.cpp
-    Source/Output/ProbeSeries.cpp)
-target_link_libraries(lbm3d_final_state_contract PRIVATE
-    lbm3d_input lbm3d_caseio lbm3d_hierarchy)
+    Tests/Core/final_state_contract.cpp)
+# The contract must remain hook-free even in a verification build.
+if (LBM_ENABLE_TEST_HOOKS)
+    get_target_property(observer_sources exaflow_observers SOURCES)
+    target_sources(lbm3d_final_state_contract PRIVATE ${observer_sources})
+else ()
+    target_link_libraries(lbm3d_final_state_contract PRIVATE exaflow_observers)
+endif ()
+target_link_libraries(lbm3d_final_state_contract PRIVATE exaflow_diagnostics)
 target_include_directories(lbm3d_final_state_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling

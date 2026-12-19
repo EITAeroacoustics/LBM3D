@@ -131,6 +131,15 @@ def source_target(path: Path) -> str | None:
 
 
 # Check project-local edges explicitly, including PRIVATE links of static libs.
+APPLICATION_TARGETS = {
+    "exaflow_objects",
+    "exaflow_diagnostics",
+    "exaflow_observers",
+    "exaflow_main",
+    "exaflow_runtime",
+    "exaflow_config_entry",
+    "exaflow_parameters",
+}
 ALLOWED_LINKS = {
     "lbm3d_distributed_records": set(),
     "lbm3d_stl": {"lbm3d_distributed_records"},
@@ -146,7 +155,7 @@ ALLOWED_LINKS = {
     "lbm3d_layout": set(),
     **{target: {"lbm3d_caseio"} for target in CASE_SOURCES.values()},
     "exaflow": {
-        "exaflow_objects",
+        *APPLICATION_TARGETS,
         "lbm3d_fwh",
         "lbm3d_input",
         "lbm3d_caseio",
@@ -208,7 +217,7 @@ def cmake_target_commands(path: Path) -> Iterator[tuple[str, list[str]]]:
 def check_target_links(root: Path) -> list[str]:
     paths = [root / "CMakeLists.txt", *sorted((root / "cmake").rglob("*.cmake"))]
     aliases = {}
-    targets = set(ALLOWED_LINKS)
+    targets = set(ALLOWED_LINKS) | APPLICATION_TARGETS | {"exaflow_preprocess_objects"}
     links = []
     findings = []
     for path in paths:
@@ -216,9 +225,11 @@ def check_target_links(root: Path) -> list[str]:
             if not args:
                 continue
             owner, *items = args
-            # Each application owns its object files and its config-only launcher.
-            if owner in {"exaflow_objects", "exaflow_preprocess_objects"}:
-                owner = owner.removesuffix("_objects")
+            # Group internal application objects, device archive and launchers.
+            if owner in APPLICATION_TARGETS:
+                owner = "exaflow"
+            elif owner == "exaflow_preprocess_objects":
+                owner = "exaflow_preprocess"
             if command == "target_link_libraries":
                 if owner in ALLOWED_LINKS:
                     links.append((path, owner, items))

@@ -1,7 +1,6 @@
 """Diagnose T16 and T21 shutdowns on one Linux/Open MPI host. Not a timing run."""
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +8,11 @@ import re
 import shlex
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
+from rank_gpu import selected_devices  # noqa: E402
+from compare_field_summary import sha256  # noqa: E402
+
 
 HERE = Path(__file__).resolve().parent
 BENCHMARKS = HERE.parents[1] / "Benchmarks"
@@ -32,7 +36,11 @@ def launch_settings(case):
             None,
         )
     if case == "t21":
-        return 1, ["mpirun", "-np", "1", sys.executable, str(WRAPPER)], "0"
+        return (
+            1,
+            ["mpirun", "-np", "1", sys.executable, str(WRAPPER)],
+            selected_devices(os.environ, 1, "0")[0],
+        )
     return (
         4,
         [
@@ -46,7 +54,7 @@ def launch_settings(case):
             sys.executable,
             str(WRAPPER),
         ],
-        "0,1,2,3",
+        ",".join(selected_devices(os.environ, 4, "0,1,2,3")),
     )
 
 
@@ -255,7 +263,7 @@ def main():
         "gpu_map": gpu_map,
         "cwd": str(Path.cwd()),
         "command": command,
-        "solver_sha256": hashlib.sha256(solver.read_bytes()).hexdigest(),
+        "solver_sha256": sha256(solver),
     }
     (root / "command.json").write_text(json.dumps(meta, indent=2))
     log = root / "launcher.log"

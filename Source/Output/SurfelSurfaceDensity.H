@@ -9,6 +9,7 @@ namespace lbm3d {
 struct LoadedCasePackage;
 struct SurfaceOutputPlan {
   SurfaceSamplingPlan sampling;
+  MomentFrame frame;
   MeshLayout layout;
 };
 

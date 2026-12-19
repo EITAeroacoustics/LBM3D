@@ -1,7 +1,9 @@
 """Lightweight coverage checks for the batched WMLES test drivers."""
 
 import contextlib
+import hashlib
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -45,8 +47,21 @@ class TargetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             t71.cases_for(["limiter"])
 
+    def test_channel_record_order(self):
+        blocks = [b"second", b"first", b"second"]
+        expected = hashlib.sha256(b"".join(hashlib.sha256(b).digest() for b in blocks))
+        with patch.object(
+            channel_wmles, "checked_records", return_value=enumerate(blocks)
+        ):
+            self.assertEqual(channel_wmles.digest(None), expected.hexdigest())
+            with self.assertRaises(AssertionError):
+                channel_wmles.digest(None)
+
     def test_channel_requires_all_layers_per_rank(self):
         with (
+            patch.dict(
+                os.environ, CUDA_VISIBLE_DEVICES="3,1,2,0", LBM_GPU_MAP="3,1,2,0"
+            ),
             patch.object(channel_wmles.subprocess, "run") as launch,
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -58,7 +73,8 @@ class TargetTest(unittest.TestCase):
             )
             channel_wmles.check(None, "cpu", "gpu", "channel", ["impulse"])
             self.assertEqual(
-                [call.args[0][4] for call in launch.call_args_list], ["1", "2", "4"]
+                [call.kwargs["env"]["LBM_GPU_MAP"] for call in launch.call_args_list],
+                ["3", "3,1", "3,1,2,0"],
             )
             result.stdout = result.stdout.replace("layer=3", "layer=1")
             with self.assertRaises(AssertionError):

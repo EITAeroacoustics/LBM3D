@@ -16,6 +16,10 @@ import tempfile
 from make_l_shape_stl import triangles
 
 ROOT = Path(__file__).resolve().parents[2]
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
+from rank_gpu import selected_devices  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
 from block_archive import digest as metadata_digest  # noqa: E402
 from sphere_test_common import (  # noqa: E402
@@ -100,7 +104,7 @@ def exercise(
                 for d, value in enumerate(point)
             ]
             stream.write(struct.pack("<12fH", 0, 0, 0, *vertices, 0))
-    env = dict(os.environ, OMP_NUM_THREADS="2", LBM_GPU_MAP="0,1,2,3")
+    devices = selected_devices(os.environ, 4, "0,1,2,3")
 
     def run(ranks: int, binary: Path, *args: str, device: bool = False) -> str:
         command = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
@@ -109,7 +113,9 @@ def exercise(
         result = subprocess.run(
             [*command, str(binary), *args],
             cwd=root,
-            env=env,
+            env=dict(
+                os.environ, OMP_NUM_THREADS="2", LBM_GPU_MAP=",".join(devices[:ranks])
+            ),
             timeout=180,
             text=True,
             stdout=subprocess.PIPE,
@@ -166,7 +172,7 @@ amrex.the_arena_init_size = 0
                 try:
                     code, log, field = run_stream(
                         command,
-                        ",".join(str(i) for i in range(ranks)),
+                        ",".join(devices[:ranks]),
                         field_bytes,
                         log_path,
                         180,

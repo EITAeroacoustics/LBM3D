@@ -13,21 +13,23 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 sys.path.insert(0, str(ROOT / "Benchmarks/ChannelWMLES"))
-from block_archive import archives  # noqa: E402
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+from block_archive import checked_records  # noqa: E402
 from statistics_window import check_impulses  # noqa: E402
 
 EXAMPLE = ROOT / "Examples/ChannelWMLES"
-WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 TARGETS = ("impulse", "budget", "input", "aa", "restart")
 
 
 def digest(folder):
-    hashes = [
-        hashlib.sha256(record.read_bytes()).digest() for record in archives(folder)
-    ]
-    if not hashes:
+    result = hashlib.sha256()
+    count = 0
+    for count, (_, data) in enumerate(checked_records(folder), 1):
+        result.update(hashlib.sha256(data).digest())
+    if not count:
         raise AssertionError(f"No AA records in {folder}")
-    return hashlib.sha256(b"".join(hashes)).hexdigest()
+    return result.hexdigest()
 
 
 def check(work, preprocess, solver, channel, only=None):
@@ -36,15 +38,14 @@ def check(work, preprocess, solver, channel, only=None):
         targets.add("aa")
 
     def run(n, binary, *args, reject=""):
-        command = ["mpirun", "--bind-to", "none", "-np", str(n)]
-        if binary != preprocess:
-            command += [sys.executable, str(WRAPPER)]
+        command, env = launch_prefix(
+            os.environ, n, gpu=binary != preprocess, unbound=True
+        )
         result = subprocess.run(
             [*command, binary, *args],
             cwd=work,
             env=dict(
-                os.environ,
-                LBM_GPU_MAP="0,1,2,3",
+                env,
                 OMP_NUM_THREADS="2",
                 AMREX_THE_ARENA_INIT_SIZE="0",
             ),

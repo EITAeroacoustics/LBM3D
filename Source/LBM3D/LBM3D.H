@@ -87,7 +87,9 @@ public:
   struct LocalStorage {
     std::size_t populations, halo_per_space, sponge;
   };
+  // halo_per_space retains the logical sum of both directions (pinned bytes).
   LocalStorage StorageBytes() const;
+  std::size_t HaloDeviceBytes() const;
   // The level geometry is read-only to callers.
   amrex::Geometry const& DomainGeometry() const { return m_geometry; }
   // Valid after InitData() until the next AdvanceOneStep(); reacquire each

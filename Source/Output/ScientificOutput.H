@@ -1,6 +1,7 @@
 #ifndef LBM3D_SCIENTIFIC_OUTPUT_H_
 #define LBM3D_SCIENTIFIC_OUTPUT_H_
 #include "MeshLayout.H"
+#include <span>
 #include <vector>
 #include <AMReX_Box.H>
 #include <array>
@@ -46,7 +47,7 @@ void WritePlaneXdmf(std::string const& path,
                     MeshLayout& layout_plan, int first_step);
 void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
                       int coarse_step, std::vector<SurfelBoxData> const& boxes,
-                      std::vector<std::vector<double>> const& densities,
+                      std::span<double const> densities,
                       MeshLayout& layout_plan, int first_step);
 } // namespace lbm3d
 #endif

@@ -47,10 +47,8 @@ def options(spec, name="envelope", prefix="fwh"):
 def run(binary, work, inputs, ranks=1, spec=None, check=False, reject=None):
     (work / "case.inputs").write_text(inputs + (options(spec) if spec else ""))
     env = dict(os.environ, OMP_NUM_THREADS="1")
-    devices = env.get("CUDA_VISIBLE_DEVICES", "0,1").split(",")[:ranks]
-    if len(set(devices)) != ranks or not all(devices):
-        raise ValueError(f"provide {ranks} distinct visible GPUs")
-    env["CUDA_VISIBLE_DEVICES"] = ",".join(devices[:ranks])
+    devices = CORE["selected_devices"](env, ranks, "0,1")
+    env["CUDA_VISIBLE_DEVICES"] = ",".join(devices)
     env["LBM_GPU_MAP"] = env["CUDA_VISIBLE_DEVICES"]
     cmd = [binary, "--check-config" if check else "--config", "case.inputs"]
     if ranks > 1:
@@ -174,7 +172,7 @@ def compare(data, work, level):
     )
 
 
-def validate(args, root, level):
+def validate(args, root, level, prepared=None):
     root.mkdir()
     run(args.preprocess, root, CORE["TGV"] + (CORE["PATCH"] if level else ""))
 
@@ -206,6 +204,12 @@ def validate(args, root, level):
             assert "FWH_PLAN" in log, log
         elif not spec:
             assert "FWH_PLAN" not in log
+        if (
+            prepared is not None
+            and label in ("off", "sparse")
+            and not (check or reject)
+        ):
+            prepared[args.solver, ranks, (work / "case.inputs").read_text()] = work
         return trace(work), log
 
     probes = (
@@ -312,20 +316,30 @@ def restrictions(args, root):
     assert not list(stl.glob("fwh.*"))
 
 
-def geometry_contract(folder):
-    binary = folder / "geometry"
-    subprocess.run(
-        [
-            "c++",
-            "-std=c++17",
-            "-I",
-            ROOT / "Source/Sampling",
-            ROOT / "Tests/FWH/P3Geometry.cpp",
-            "-o",
-            binary,
-        ],
-        check=True,
-    )
+def geometry_contract(folder, build=None):
+    cache = build / "CMakeCache.txt" if build else None
+    if (
+        cache
+        and cache.is_file()
+        and (f"CMAKE_HOME_DIRECTORY:INTERNAL={ROOT}" in cache.read_text().splitlines())
+    ):
+        binary = build / "lbm3d_p3_geometry"
+        subprocess.run(["cmake", "--build", build, "--target", binary.name], check=True)
+    else:
+        # Installed or external executables do not own a local CMake tree.
+        binary = folder / "geometry"
+        subprocess.run(
+            [
+                "c++",
+                "-std=c++17",
+                "-I",
+                ROOT / "Source/Sampling",
+                ROOT / "Tests/FWH/P3Geometry.cpp",
+                "-o",
+                binary,
+            ],
+            check=True,
+        )
     subprocess.run([binary], check=True, cwd=folder)
     print("PASS directed edge pairs, closure and invalid grid widths", flush=True)
 
@@ -365,6 +379,18 @@ def restart_four(args, root, level):
         )
 
 
+def check_p3(args, root, prepared=None):
+    with tempfile.TemporaryDirectory(dir=root) as scratch:
+        geometry_contract(Path(scratch), args.preprocess.parent)
+        restrictions(args, Path(scratch))
+    coarse = root / "0"
+    validate(args, coarse, 0, prepared)
+    with tempfile.TemporaryDirectory(dir=root) as scratch:
+        validate(args, Path(scratch) / "1", 1)
+    if prepared is not None:
+        prepared[args.preprocess, 1, (coarse / "case.inputs").read_text()] = coarse
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preprocess", type=Path)
@@ -384,10 +410,7 @@ def main():
             for level in range(2):
                 restart_four(args, Path(folder) / str(level), level)
             return
-        geometry_contract(Path(folder))
-        restrictions(args, Path(folder))
-        for level in range(2):
-            validate(args, Path(folder) / str(level), level)
+        check_p3(args, Path(folder))
 
 
 if __name__ == "__main__":

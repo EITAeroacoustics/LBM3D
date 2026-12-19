@@ -4,6 +4,7 @@
 #include "Checkpoint.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
+#include "StateMetrics.H"
 #include "SolverInput.H"
 #include "SurfelRunAdapter.H"
 #if LBM_ENABLE_TEST_HOOKS
@@ -40,33 +41,9 @@ void ValidateRun(LoadedCasePackage const& package, SolverInput const& input,
   auto const& parameters = input.parameters;
   int const levels = LevelCount(package);
   parameters.PlanStop(levels, LevelGeometry(package, 0).CellSize(0));
-  auto const& model = input.Model();
-  // Use the checkpoint formatter, including its legacy default tokens. Emit
-  // before restart validation so a rejected configuration is still comparable.
   std::ostringstream summary;
-  if (report) {
-    summary << std::setprecision(17) << "# model_identity nu=" << parameters.nu;
-    model.AppendIdentity(summary);
-    if (!model.smagorinsky_cs)
-      summary << " turbulence=laminar wall=resolved";
-  }
-  for (int level = 0; level < levels; ++level) {
-    auto const& geometry = LevelGeometry(package, level);
-    auto const tau = LBM3D::CheckedRelaxationTime(parameters.nu, geometry);
-    if (!report)
-      continue;
-    auto const h = geometry.CellSize(0);
-    summary << "\n# model_level level=" << level << " h=" << h
-            << " tau_molecular=" << tau;
-    if (model.smagorinsky_cs)
-      summary << " cs_delta_over_h="
-              << RelaxationParameters{*model.smagorinsky_cs,
-                                      model.filter_width_ratio}
-                     .Coefficient();
-    if (model.wall == WallModel::Spalding)
-      summary << " sample_distance=" << (model.spalding_layer - 0.5) * h;
-  }
-  model.ValidatePackage(package);
+  input.Model().ValidatePackage(package, parameters.nu,
+                                report ? &summary : nullptr);
   if (report)
     session.Report(summary.str());
 }
@@ -187,13 +164,14 @@ struct RunPlan {
   std::vector<sample_point_detail::PointLevel> grid;
   PhysicsParameters physics;
   SurfaceOptions surface_options{};
+  SurfaceRun sampling;
   std::string summary;
 
   RunPlan(std::string const& directory, LoadedCasePackage const& package,
           RunConfig const& config)
       : checkpoint(directory, package, config.physics, config.checkpoint,
                    config.diagnostics),
-        physics(MakePhysicsParameters(config.physics.Model())) {
+        physics(config.physics.Model().Parameters()) {
     auto const& diagnostics = config.diagnostics;
     auto const& input = config.physics;
     auto const& resources = config.resources;
@@ -205,12 +183,11 @@ struct RunPlan {
         (!HasOpenBoundary(package.boundary) || diagnostics.timing))
       throw std::runtime_error("log.open_mass_balance requires an open "
                                "boundary and timing disabled.");
-    if (diagnostics.planar_profile_interval > 0 &&
-        (count != 1 || input.Model().wall != WallModel::Spalding))
+    bool const planar = count == 1 && physics.planar_wall.has_value();
+    if (diagnostics.planar_profile_interval > 0 && !planar)
       throw std::runtime_error("log.planar_profile_interval_steps requires "
                                "single-level wall.model=spalding");
-    if (diagnostics.wall_interval > 0 &&
-        (count != 1 || input.Model().wall != WallModel::Spalding))
+    if (diagnostics.wall_interval > 0 && !planar)
       throw std::runtime_error(
           "log.wall_interval_steps requires single-level wall.model=spalding");
     surface_options = ReadSurfaceOptions(package, diagnostics, config.user_mode,
@@ -244,6 +221,19 @@ struct RunPlan {
           ("# plan mapping=" + partition.mode +
            (count > 1 ? std::string(" ") + LBM3D::Model::refinement : "") +
            checkpoint.Summary());
+    }
+    sampling.enabled = amrex::ParmParse("surface_sampling").contains("output");
+    if (sampling.enabled) {
+      if (diagnostics.timing)
+        throw std::runtime_error("surface_sampling incompatible with timing");
+      surface_options.check_points = true;
+      int const start = checkpoint.StartStep();
+      sampling.stop =
+          input.parameters
+              .PlanStop(count, geometries.front().CellSize(0), start)
+              .end;
+      sampling.verify_only = config.check_only || (checkpoint.Restarting() &&
+                                                   sampling.stop == start);
     }
   }
 };
@@ -304,30 +294,6 @@ struct RunSession {
     initial_mass = mass;
   }
 
-  // Read only rank-local descriptors. These payloads are part of the arena
-  // totals and must not be added to allocator reservations.
-  void ReportStorage() const {
-    if (!resources.Enabled())
-      return;
-    for (int level = 0; level < levels.size(); ++level) {
-      auto const local = levels[level]->StorageBytes();
-      FixedHierarchyDriver::InterfaceStorage seam{};
-      if (level + 1 < levels.size())
-        seam = hierarchy->InterfaceBytes(level);
-      amrex::AllPrint()
-          << "LBM_STORAGE rank=" << amrex::ParallelDescriptor::MyProc()
-          << " level=" << level << " aa_bytes=" << local.populations
-          << " halo_device_bytes=" << local.halo_per_space
-          << " halo_pinned_bytes=" << local.halo_per_space
-          << " sponge_bytes=" << local.sponge
-          << " interface_field_bytes=" << seam.fields
-          << " interface_device_buffer_bytes=" << seam.exchange_per_space
-          << " interface_pinned_buffer_bytes=" << seam.exchange_per_space
-          << " odd_links=" << seam.odd_links
-          << " odd_link_bytes=" << seam.odd_bytes << '\n';
-    }
-  }
-
   void Sample(bool final = false) {
     if (!diagnostics.FrameDue(levels.front()->Step(), final))
       return;
@@ -383,7 +349,10 @@ struct RunSession {
     }
     auto initialize = [&](auto const&) {
       diagnostics.InitializeObservers(levels);
-      ReportStorage();
+      if (resources.Enabled())
+        for (int level = 0; level < levels.size(); ++level)
+          PrintLevelStorage(*levels[level], level,
+                            hierarchy ? &*hierarchy : nullptr);
       if (surface) {
         auto const start = resources.Start();
         resources.Report("before_ibm", start);
@@ -473,29 +442,14 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
   // Prepare the same geometry and probe ownership before allocating AA fields.
   // The mask outlives both the observer and the optional Surfel adapter.
   PreparedDiagnostics prepared;
-  bool const sample = amrex::ParmParse("surface_sampling").contains("output");
-  if (sample) {
-    if (config.diagnostics.timing)
-      throw std::runtime_error("surface_sampling incompatible with timing");
-    plan.surface_options.check_points = true;
-  }
   auto surface = PrepareSurface(
       directory, package, plan.layouts, plan.geometries,
-      (config.diagnostics.needs_mask || sample) ? &prepared.mask : nullptr,
+      (config.diagnostics.needs_mask || plan.sampling.enabled) ? &prepared.mask
+                                                               : nullptr,
       plan.surface_options, config.resources);
   prepared.Prepare(config.diagnostics, plan.grid);
-  int const start = plan.checkpoint.StartStep();
-  int const stop =
-      sample ? config.physics.parameters
-                   .PlanStop(LevelCount(package),
-                             plan.geometries.front().CellSize(0), start)
-                   .end
-             : start;
-  bool const verify_only =
-      config.check_only ||
-      (sample && plan.checkpoint.Restarting() && stop == start);
   AttachSurfaces(prepared, directory, package, plan.geometries, plan.layouts,
-                 plan.checkpoint, sample, verify_only, stop);
+                 plan.checkpoint, plan.sampling);
   plan.checkpoint.ValidateExtensions();
   if (config.diagnostics.planar_profile_interval > 0) {
     auto const force = package.uniform_body_force;
@@ -509,7 +463,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
 #endif
   if (config.diagnostics.wall_interval > 0)
     prepared.observers.push_back(MakePlanarWallObserver(
-        config.diagnostics.wall_interval, config.physics.Model().spalding_layer,
+        config.diagnostics.wall_interval, plan.physics.planar_wall->layer,
         config.physics.parameters.nu));
   if (!plan.summary.empty())
     session.Report(plan.summary);

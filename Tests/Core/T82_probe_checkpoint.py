@@ -13,6 +13,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+RANK_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from rank_gpu import launch_prefix  # noqa: E402
+
 BASE = """package.directory = package
 fluid.kinematic_viscosity = 0.02
 run.max_steps = 5
@@ -47,14 +51,152 @@ def checkpoint_snapshot(directory):
     return contents
 
 
+def check_restart_paths(work, checkpoint, run, jobs):
+    """Check checkpoint protection without changing the restart data."""
+    # A completed restart is input, including its per-level directories.
+    # Exercise aliases in both directions and protect the run record too.
+    original = checkpoint_snapshot(checkpoint)
+    (work / "saved").symlink_to(checkpoint.name, target_is_directory=True)
+    assert (work / "saved/AA_0/State.h5").is_file()
+    (work / "source-package").symlink_to("package", target_is_directory=True)
+    direct = [
+        "package.path=source-package",
+        "physics.nu=0.02",
+        "max_step=5",
+        "amrex.the_arena_init_size=0",
+        "restart.path=state_2",
+    ]
+    for directory, reason in (
+        ("package", "package"),
+        ("saved", "restart directory"),
+    ):
+        run(
+            "",
+            direct=[*direct, f"lbm3d.volume_path={directory}/new"],
+            error=f"outside the {reason}",
+        )
+        assert not list((work / directory).glob("new*"))
+    (work / "hard.csv").hardlink_to(checkpoint / "Header")
+    (work / "dangling.csv").symlink_to("saved/new.csv")
+    for path in ("hard.csv", "dangling.csv"):
+        run(
+            "",
+            direct=[
+                *direct,
+                "lbm3d.sample_points_input=valid.csv",
+                f"lbm3d.sample_points_output={path}",
+            ],
+            error="file with one link",
+        )
+        (work / path).unlink()
+    resume = BASE + "restart.path = state_2\n"
+    # A per-level directory may be on another filesystem. Both the
+    # logical path in the checkpoint and the physical directory are input.
+    level = checkpoint / "AA_0"
+    moved = work / "moved-level"
+    level.rename(moved)
+    level.symlink_to(moved, target_is_directory=True)
+    # The run record is published before the solver reads the checkpoint.
+    # Neither real execution nor preflight may create a file in that tree.
+    moved_inputs = (
+        BASE.replace("= package", f"= {work / 'package'}")
+        + f"restart.path = {work / 'saved'}\n"
+    )
+    subdirectory = moved / "nested"
+    subdirectory.mkdir()
+    before = checkpoint_snapshot(moved)
+    for cwd in (moved, subdirectory):
+        for check in (True, False):
+            run(
+                moved_inputs,
+                2,
+                check,
+                "Choose a working directory outside the restart directory",
+                cwd=cwd,
+            )
+            assert checkpoint_snapshot(moved) == before
+    subdirectory.rmdir()
+    run(moved_inputs, 2, check=True)
+    # A shared restart can allow named lookups without directory listing.
+    permissions = checkpoint.stat().st_mode & 0o7777
+    try:
+        checkpoint.chmod(0o111)
+        run(moved_inputs, 2, check=True)
+        run(
+            moved_inputs,
+            2,
+            True,
+            "Choose a working directory outside the restart directory",
+            cwd=moved,
+        )
+    finally:
+        checkpoint.chmod(permissions)
+    run(
+        "",
+        direct=[
+            *direct,
+            "lbm3d.sample_points_input=valid.csv",
+            "lbm3d.sample_points_output=saved/AA_0/State.h5",
+        ],
+        error="outside the restart directory",
+    )
+    for text in (
+        "volume.output = moved-level/new\n",
+        "checkpoint.prefix = saved/AA_0/next\n",
+    ):
+        run(resume + text, 2, True, "outside the restart directory")
+    level.unlink()
+    moved.rename(level)
+    assert checkpoint_snapshot(checkpoint) == original
+    for text, ranks, cwd in [
+        (resume + GROUPS.format(name="saved/AA_0/new"), 2, work),
+        (
+            BASE + "restart.path = saved\nvolume.output = state_2/new\n",
+            1,
+            work,
+        ),
+        (resume + "checkpoint.prefix = saved/new\n", 1, work),
+        (
+            BASE.replace("= package", "= ../package") + "restart.path = .\n",
+            1,
+            checkpoint,
+        ),
+    ]:
+        for check in (True, False):
+            run(text, ranks, check, "outside the restart directory", cwd=cwd)
+    after = checkpoint_snapshot(checkpoint)
+    assert after == original
+    for check in (True, False):
+        run(
+            jobs(
+                "results/save_3",
+                "restart.path = state_2\nrun.wall_time_limit_seconds = 1\n",
+            ),
+            2,
+            check,
+            "checkpoint.prefix conflicts with probe.fast.output_file",
+        )
+    run(
+        jobs("results/save_2", "restart.path = state_2\ncheckpoint.interval = 2\n"),
+        check=True,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument(
-        "--only", action="append", choices=("control", "paths", "probes", "restart")
+        "--only",
+        action="append",
+        choices=("control", "paths", "probes", "restart", "segments", "restart-paths"),
+        help="restart includes segments and restart-paths. Both reuse the probe fixture.",
     )
-    parser.add_argument("--two-gpu", action="store_true", help="Use only GPU 0 and 1")
+    parser.add_argument(
+        "--two-gpu",
+        action="store_true",
+        help="Use two allocated GPUs and restart on one",
+    )
     parser.add_argument(
         "--contract-solver",
         type=Path,
@@ -63,8 +205,9 @@ def main():
     args = parser.parse_args()
     reader = 1 if args.two_gpu else 4
     targets = set(args.only or ("control", "paths", "probes", "restart"))
-    # Restart compares segments to the continuous cut-cell reference.
-    if "restart" in targets:
+    compare_segments = bool(targets & {"restart", "segments"})
+    protect_paths = bool(targets & {"restart", "restart-paths"})
+    if compare_segments or protect_paths:
         targets.add("probes")
     if "probes" in targets:
         import h5py
@@ -91,18 +234,12 @@ def main():
             if direct is None:
                 inputs.write_text(text)
                 direct = ["--check-config" if check else "--config", inputs.resolve()]
+            prefix, env = launch_prefix(os.environ, ranks, gpu=True)
+            command = [*prefix, binary.resolve(), *direct]
             result = subprocess.run(
-                [
-                    "mpirun",
-                    "-np",
-                    str(ranks),
-                    sys.executable,
-                    ROOT / "Benchmarks/TGV3D/rank_gpu.py",
-                    binary.resolve(),
-                    *direct,
-                ],
+                command,
                 cwd=cwd,
-                env=dict(os.environ, LBM_GPU_MAP=",".join(map(str, range(ranks)))),
+                env=env,
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -236,7 +373,7 @@ def main():
             rows = list(csv.DictReader(stream))
         assert len(rows) == 15 and rows[-3]["point"] == "0"
         assert (float(rows[-3]["rho"]), float(rows[-3]["ux"])) == expected
-        if "restart" not in targets:
+        if not (compare_segments or protect_paths):
             print("T82_SELECTED_PASS", *sorted(targets))
             return
         # Inject a later write failure. A completed earlier checkpoint must
@@ -251,133 +388,11 @@ def main():
         )
         checkpoint = work / "state_2"
         assert (checkpoint / "Complete").is_file()
-        # A completed restart is input, including its per-level directories.
-        # Exercise aliases in both directions and protect the run record too.
-        original = checkpoint_snapshot(checkpoint)
-        (work / "saved").symlink_to(checkpoint.name, target_is_directory=True)
-        assert (work / "saved/AA_0/State.h5").is_file()
-        (work / "source-package").symlink_to("package", target_is_directory=True)
-        direct = [
-            "package.path=source-package",
-            "physics.nu=0.02",
-            "max_step=5",
-            "amrex.the_arena_init_size=0",
-            "restart.path=state_2",
-        ]
-        for directory, reason in (
-            ("package", "package"),
-            ("saved", "restart directory"),
-        ):
-            run(
-                "",
-                direct=[*direct, f"lbm3d.volume_path={directory}/new"],
-                error=f"outside the {reason}",
-            )
-            assert not list((work / directory).glob("new*"))
-        (work / "hard.csv").hardlink_to(checkpoint / "Header")
-        (work / "dangling.csv").symlink_to("saved/new.csv")
-        for path in ("hard.csv", "dangling.csv"):
-            run(
-                "",
-                direct=[
-                    *direct,
-                    "lbm3d.sample_points_input=valid.csv",
-                    f"lbm3d.sample_points_output={path}",
-                ],
-                error="file with one link",
-            )
-            (work / path).unlink()
-        resume = BASE + "restart.path = state_2\n"
-        # A per-level directory may be on another filesystem. Both the
-        # logical path in the checkpoint and the physical directory are input.
-        level = checkpoint / "AA_0"
-        moved = work / "moved-level"
-        level.rename(moved)
-        level.symlink_to(moved, target_is_directory=True)
-        # The run record is published before the solver reads the checkpoint.
-        # Neither real execution nor preflight may create a file in that tree.
-        moved_inputs = (
-            BASE.replace("= package", f"= {work / 'package'}")
-            + f"restart.path = {work / 'saved'}\n"
-        )
-        subdirectory = moved / "nested"
-        subdirectory.mkdir()
-        before = checkpoint_snapshot(moved)
-        for cwd in (moved, subdirectory):
-            for check in (True, False):
-                run(
-                    moved_inputs,
-                    2,
-                    check,
-                    "Choose a working directory outside the restart directory",
-                    cwd=cwd,
-                )
-                assert checkpoint_snapshot(moved) == before
-        subdirectory.rmdir()
-        run(moved_inputs, 2, check=True)
-        # A shared restart can allow named lookups without directory listing.
-        permissions = checkpoint.stat().st_mode & 0o7777
-        try:
-            checkpoint.chmod(0o111)
-            run(moved_inputs, 2, check=True)
-            run(
-                moved_inputs,
-                2,
-                True,
-                "Choose a working directory outside the restart directory",
-                cwd=moved,
-            )
-        finally:
-            checkpoint.chmod(permissions)
-        run(
-            "",
-            direct=[
-                *direct,
-                "lbm3d.sample_points_input=valid.csv",
-                "lbm3d.sample_points_output=saved/AA_0/State.h5",
-            ],
-            error="outside the restart directory",
-        )
-        for text in (
-            "volume.output = moved-level/new\n",
-            "checkpoint.prefix = saved/AA_0/next\n",
-        ):
-            run(resume + text, 2, True, "outside the restart directory")
-        level.unlink()
-        moved.rename(level)
-        assert checkpoint_snapshot(checkpoint) == original
-        for text, ranks, cwd in [
-            (resume + GROUPS.format(name="saved/AA_0/new"), 2, work),
-            (
-                BASE + "restart.path = saved\nvolume.output = state_2/new\n",
-                1,
-                work,
-            ),
-            (resume + "checkpoint.prefix = saved/new\n", 1, work),
-            (
-                BASE.replace("= package", "= ../package") + "restart.path = .\n",
-                1,
-                checkpoint,
-            ),
-        ]:
-            for check in (True, False):
-                run(text, ranks, check, "outside the restart directory", cwd=cwd)
-        after = checkpoint_snapshot(checkpoint)
-        assert after == original
-        for check in (True, False):
-            run(
-                jobs(
-                    "results/save_3",
-                    "restart.path = state_2\nrun.wall_time_limit_seconds = 1\n",
-                ),
-                2,
-                check,
-                "checkpoint.prefix conflicts with probe.fast.output_file",
-            )
-        run(
-            jobs("results/save_2", "restart.path = state_2\ncheckpoint.interval = 2\n"),
-            check=True,
-        )
+        if protect_paths:
+            check_restart_paths(work, checkpoint, run, jobs)
+        if not compare_segments:
+            print("T82_SELECTED_PASS", *sorted(targets))
+            return
         index = (checkpoint / "ProbeSegments").read_text().splitlines()
         assert index[0].startswith("LBM3D_PROBES_V1 ")
         run(BASE + GROUPS.format(name="next") + "restart.path = state_2\n", reader)
@@ -385,7 +400,8 @@ def main():
         assert [r[:3] for r in records] == [["fast", "1", "2"], ["slow", "3", "0"]]
         for group, _, _, end, path in records:
             assert Path(path) == work / f"first-{group}.csv"
-            data = Path(path + ".partial").read_bytes()[: int(end)]
+            with Path(path + ".partial").open("rb") as stream:
+                data = stream.read(int(end))
             assert len(data) == int(end) and data.endswith(b"\n")
             first = list(csv.reader(io.StringIO(data.decode())))
             with (work / f"next-{group}.csv").open() as stream:

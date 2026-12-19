@@ -17,6 +17,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+
 sys.path.insert(0, str(HERE.parents[1] / "Benchmarks" / "RefinedSphere3D"))
 from block_archive import blocks, checked_records, digest as python_digest  # noqa: E402
 from generate_d96_box_wake import (  # noqa: E402
@@ -156,14 +160,9 @@ def solve(root: Path, solver: Path) -> None:
     # launcher sees progress messages, not pure kernel or MPI execution times.
     package = (root / "np4/package").resolve()
     package_layout(root, package)
+    prefix, env = launch_prefix(os.environ, 2, gpu=True, unbound=True)
     command = [
-        "mpirun",
-        "--bind-to",
-        "none",
-        "-np",
-        "2",
-        sys.executable,
-        str(HERE.parents[1] / "Benchmarks/TGV3D/rank_gpu.py"),
+        *prefix,
         "/usr/bin/env",
         f"LD_PRELOAD={root / 'profile.so'}",
         str(solver),
@@ -181,11 +180,7 @@ def solve(root: Path, solver: Path) -> None:
         (root / "solve.log").open("x") as log,
         subprocess.Popen(
             command,
-            env=dict(
-                os.environ,
-                OMP_NUM_THREADS="1",
-                LBM_GPU_MAP=os.getenv("LBM_GPU_MAP", "0,1"),
-            ),
+            env=dict(env, OMP_NUM_THREADS="1"),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

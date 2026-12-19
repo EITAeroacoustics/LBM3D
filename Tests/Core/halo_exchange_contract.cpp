@@ -10,6 +10,7 @@
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParmParse.H>
 
+#include <limits>
 #include <string>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -76,6 +77,16 @@ bool InRegions(amrex::BoxList const& regions, amrex::IntVect const& cell) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    // Count-only plans exercise MPI int boundaries without allocating payloads.
+    lbm3d::detail::PopulationMessages messages;
+    constexpr amrex::Long limit = std::numeric_limits<int>::max();
+    messages.Add(0, 0, 0);
+    AMREX_ALWAYS_ASSERT(messages.Size() == 0 && messages.Peers() == 0);
+    messages.Add(0, 0, limit);
+    AMREX_ALWAYS_ASSERT(messages.Size() == 1 && messages.Peers() == 1);
+    messages.Add(1, limit, limit + 1);
+    AMREX_ALWAYS_ASSERT(messages.Size() == 3 && messages.Peers() == 2);
+
     amrex::BoxArray boxes(
         amrex::Box(amrex::IntVect(0), amrex::IntVect(domain_cells - 1)));
     std::string layout = "regular";
@@ -162,6 +173,11 @@ int main(int argc, char* argv[]) {
 
     lbm3d::HaloExchange halo(populations,
                              amrex::Periodicity(amrex::IntVect(domain_cells)));
+    // Each remote link has a unique opposite link, including periodic edges.
+    auto const bytes =
+        (remote_face_links + remote_edge_links) * sizeof(lbm3d::Population);
+    AMREX_ALWAYS_ASSERT(halo.DeviceBytes() == bytes);
+    AMREX_ALWAYS_ASSERT(halo.PinnedBytes() == 2 * bytes);
     bool const idle = amrex::ParallelDescriptor::MyProc() >= active;
     AMREX_ALWAYS_ASSERT(populations.IndexArray().empty() == idle);
     AMREX_ALWAYS_ASSERT(halo.HasRemoteExchange() == (!idle && active > 1));

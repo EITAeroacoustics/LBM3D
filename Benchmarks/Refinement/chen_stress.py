@@ -1,16 +1,12 @@
 """Trace the two 2:1 substeps for the planar CF04 shear case."""
 
 import argparse
-import hashlib
 import json
 import math
-import os
 from pathlib import Path
 from statistics import mean
-import subprocess
-import sys
 
-from CF01_05_interface import RATE, WRAPPER, gpu_map_for_ranks
+from CF01_05_interface import RATE, run_studies
 
 CASES = [(v, 0) for v in (0.03, 0.06, 1 / 12, 0.12, 1 / 6)] + [(0.06, 0.04)]
 # D3Q19 in solver order. Only the ten links crossing x=40 enter the budget.
@@ -209,42 +205,7 @@ def main():
     if 1 not in ranks:
         parser.error("Rank count 1 is required")
     if args.binary:
-        binary = args.binary.resolve(strict=True)
-        env = os.environ.copy()
-        try:
-            gpu_map = gpu_map_for_ranks(env.get("LBM_GPU_MAP", "0,1,2,3"), max(ranks))
-        except ValueError as error:
-            parser.error(str(error))
-        env["LBM_GPU_MAP"] = gpu_map
-        root.mkdir(parents=True, exist_ok=False)
-        metadata = dict(
-            binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
-            gpu_map=gpu_map,
-            ranks=ranks,
-        )
-        (root / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
-        for count in ranks:
-            command = [
-                "mpirun",
-                "--bind-to",
-                "none",
-                "-np",
-                str(count),
-                sys.executable,
-                "-B",
-                str(WRAPPER),
-                str(binary),
-                "amrex.the_arena_init_size=0",
-            ]
-            with (root / f"stress{count}.log").open("w") as log:
-                subprocess.run(
-                    command,
-                    env=env,
-                    cwd=root,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    check=True,
-                )
+        run_studies(root, args.binary, ranks, [("stress", n, []) for n in ranks])
     result = summarize(root, ranks)
     (root / "result.json").write_text(
         json.dumps(result, indent=2, allow_nan=False) + "\n"

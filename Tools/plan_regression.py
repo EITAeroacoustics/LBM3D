@@ -46,7 +46,18 @@ FAMILIES = {
     "湍流与壁面模型": "spalding smaginput smagsamples channel",
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
+P3_R0 = (
+    "python3 -B Tests/FWH/check_p3_r0.py --preprocess <preprocess> --solver <exaflow>"
+)
+P3_COMMANDS = {
+    "r0": P3_R0 + " --with-p3",
+    "archive": "python3 -B Tests/FWH/check_p3_archive.py --preprocess <preprocess> --solver <exaflow> --pvpython <pvpython>",
+    "r1": "python3 -B Tests/FWH/check_p3_r1.py --preprocess <preprocess> --solver <exaflow>",
+    "r2": "python3 -B Tests/FWH/check_p3_r2.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix> --cpu-amrex <cpu-amrex-prefix>",
+    "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
+}
 EXTRA = {
+    "tgv-unit": "python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py",
     "p0-unit": "python3 -B -m unittest discover -s Tools/AcousticTunnel",
     "p0-report": "在 B、D 归档副本上用候选 report.py 和 view.py 复核，原档只读",
     "p0-run": "按 Docs/P0.7-independent-replay.md 用候选工具从空目录复跑并核对历史，最多两卡",
@@ -62,7 +73,16 @@ EXTRA = {
     "fwh-p4-r0": "按 Tests/FWH/P4_R0.md 生成隔离构建，再执行 python3 -B Tests/FWH/check_p4_r0.py --preprocess <preprocess> --solver <exaflow_p4_r0_test> --dual；仅复现旧缺陷时加 --expect-known-defects",
     "fwh-p4": "bash Tests/FWH/check_p4_affine.sh <cuda-build> && python3 -B Tests/FWH/check_p4.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p4_mixed.py <preprocess> <exaflow> && python3 -B Tests/FWH/check_p4_r2.py <preprocess> <exaflow> <pvpython> && python3 -B Tests/FWH/check_p4_delivery.py <runtime>",
     "fwh-planar": "python3 -B Tests/FWH/check_planar_les.py --preprocess <preprocess> --solver <exaflow>",
-    "fwh-p3": "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_archive.py --preprocess <preprocess> --solver <exaflow> --pvpython <pvpython> && python3 -B Tests/FWH/check_p3_r0.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r1.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p3_r2.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix> --cpu-amrex <cpu-amrex-prefix> && python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
+    "fwh-p3": " && ".join(
+        [
+            "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow>",
+            P3_COMMANDS["archive"],
+            P3_R0,
+            P3_COMMANDS["r1"],
+            P3_COMMANDS["r2"],
+            P3_COMMANDS["history"],
+        ]
+    ),
     "fwh-p2g": "python3 -B Tests/FWH/check_p2g.py --output <new.zip> --pvpython <pvpython> --hdf5 <parallel-hdf5-prefix>",
     "fwh-p2f": "python3 -B Tests/FWH/check_p2f.py --hdf5 <parallel-hdf5-prefix> --output <new.csv>",
     "fwh-p2e": "python3 -B Tests/FWH/check_p2e.py --hdf5 <parallel-hdf5-prefix>",
@@ -107,11 +127,19 @@ NEEDS = {
 
 # A suffix narrows a job to --only targets or the verifier's single --case.
 # A bare job requests all targets and takes precedence over narrower requests.
-PROBE = "17@probes 22 82@restart user@probes,probe-fault,continuation probe-fault T84"
+PROBE = "17@probes 22 user@probes,probe-fault,continuation probe-fault T84"
+PROBE_RESTART = f"{PROBE} 82@restart"
+PROBE_SERIES = f"{PROBE} 82@segments"
 FIELDS = "78 79 80"
-DIAGNOSTIC_FILES = f"{PROBE} 17@plane user@input,fields 82@paths 67 {FIELDS}"
-STAGED_TEXT = f"{PROBE} 14 17@plane user@fields {FIELDS} regions"
+DIAGNOSTIC_FILES = f"{PROBE_RESTART} 17@plane user@input,fields 82@paths 67 {FIELDS}"
+STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions"
 RESTART = "75 82@paths,restart fault T77"
+CHECKPOINT_IO = (
+    RESTART + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar"
+)
+REFLECTING_FACES = (
+    "13 14 19@reflection 21 23@reflection 24 61-side-symmetry user@boundary,walls T16"
+)
 TEMPLATES = {
     "ChannelWMLES",
     "FixedSTL",
@@ -135,8 +163,8 @@ SOURCE = {
         "SurfacePlan": "82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-planar",
         "JointSurfacePlan": "82@probes fwh-p5",
         # Former paths still occur as deletions in a baseline diff.
-        "ProbeSeries": PROBE,
-        "StepObserver": f"10 {PROBE}",
+        "ProbeSeries": PROBE_SERIES,
+        "StepObserver": f"10 {PROBE_RESTART}",
         "DiagnosticOptions": DIAGNOSTIC_FILES
         + " field-replay 08 verify@tgv user@control fwh-p3 fwh-p4",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
@@ -145,14 +173,14 @@ SOURCE = {
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4",
-        "Checkpoint CheckpointBlocks": RESTART
-        + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar",
+        "Checkpoint CheckpointBlocks": CHECKPOINT_IO,
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
-        "StateMetrics StateSummary": "08 11 17@state 27",
+        "StateMetrics": "08 11 17@state 27 81",
+        "StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel installed",
         "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel installed fwh-planar",
         "PlanarProfile": "channel installed fwh-planar",
@@ -163,15 +191,16 @@ SOURCE = {
         "SolidSurface": "67 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "IntegrationBox IntegrationCylinder IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
         "SurfaceData": "82@probes fwh-p3 fwh-p4 fwh-p4-r4",
-        "SamplePointPlan": "17@probes 22 82@probes user@probes",
+        "PointGather": "17@probes 22 82@segments user@probes",
+        "PointLayout SamplePointPlan": "17@probes 22 82@segments user@probes fwh-p3 fwh-p4",
         "OutputMask": f"{FIELDS} 82@probes user@fields fwh-p4-r0 fwh-p4-r4",
-        "StepObserver": f"10 {PROBE}",
+        "StepObserver": f"10 {PROBE_RESTART}",
         "SamplePoints": "17@probes 22 82@probes user@probes",
     },
     "Output": {
         "ParallelSeries": f"{FIELDS} 82@probes user@fields fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4",
-        "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4",
-        "ProbeSeries": PROBE,
+        "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5",
+        "ProbeSeries": PROBE_SERIES,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificOutput": f"{FIELDS} 82@probes user@fields",
         "ScientificFile MeshFile MeshLayout": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
@@ -194,6 +223,7 @@ SOURCE = {
         "ResourceLog": "81 74 T76",
     },
     "LBM3D": {
+        "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
         "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge",
@@ -202,7 +232,8 @@ SOURCE = {
         "GridLayout": "15 18 27 33 34 74 T76 81 T16",
         "PhysicalPopulationValidation PhysicalPopulations": "08 11 14 17 22 27 34 78 82",
         "Forcing": "08 14 sponge_force_exclusion-1 24",
-        "ReflectingBoundary OddBoundaryLinks SpecularSource": "13 14 19@reflection 21 23@reflection 24 61-side-symmetry user@boundary,walls T16",
+        "ReflectingBoundary SpecularSource": REFLECTING_FACES,
+        "OddBoundaryLinks": f"{REFLECTING_FACES} {CHECKPOINT_IO}",
         "OpenBoundary": f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}",
         "EquilibriumSponge SpongeForceMask": SPONGE,
         "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar",
@@ -305,18 +336,18 @@ SCRIPTS = {
     "Examples/FWH/Mixed.inputs": "fwh-p4",
     "Tests/FWH/check_planar_les.py": "fwh-planar",
     "Tests/FWH/check_p3.py": "fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
-    "Tests/FWH/check_p3_archive.py": "fwh-p3 fwh-p4",
-    "Tests/FWH/check_p3_r0.py": "fwh-p3",
-    "Tests/FWH/check_p3_r1.py": "fwh-p3",
-    "Tests/FWH/check_p3_r2.py": "fwh-p3",
-    "Tests/FWH/P3Archive.cpp": "fwh-p3",
-    "Tests/FWH/P3Fault.cpp": "fwh-p3",
-    "Tests/FWH/P3Traffic.cpp": "fwh-p3",
-    "Tests/FWH/check_p3_history.py": "fwh-p3",
-    "Tests/FWH/check_p3_r3.py": "fwh-p3",
+    "Tests/FWH/check_p3_archive.py": "fwh-p3@archive fwh-p4",
+    "Tests/FWH/check_p3_r0.py": "fwh-p3@r0,r1,history",
+    "Tests/FWH/check_p3_r1.py": "fwh-p3@r1",
+    "Tests/FWH/check_p3_r2.py": "fwh-p3@r2",
+    "Tests/FWH/P3Archive.cpp": "fwh-p3@r2",
+    "Tests/FWH/P3Fault.cpp": "fwh-p3@r2",
+    "Tests/FWH/P3Traffic.cpp": "fwh-p3@history",
+    "Tests/FWH/check_p3_history.py": "fwh-p3@history",
+    "Tests/FWH/check_p3_r3.py": "fwh-p3@history",
     "Postprocess/FWH/repair.py": "fwh-p3 fwh-p4",
-    "Tests/FWH/read_p3_paraview.py": "fwh-p3 fwh-p4",
-    "Tests/FWH/P3Geometry.cpp": "fwh-p3",
+    "Tests/FWH/read_p3_paraview.py": "fwh-p3@archive fwh-p4",
+    "Tests/FWH/P3Geometry.cpp": "fwh-p3@geometry",
     "Tests/FWH/check_p2g.py": "fwh-p2g",
     "Tests/FWH/v1/README.md": "fwh-p2g",
     "Tests/FWH/v1/PROTOCOL.md": "fwh-p2g",
@@ -348,7 +379,7 @@ SCRIPTS = {
     "Benchmarks/Refinement/T30_four_level_physics.py": "30 bits long",
     "Benchmarks/Refinement/chen_density.py": "density",
     "Benchmarks/Refinement/chen_stress.py": "shear",
-    "Benchmarks/Refinement/CF01_05_interface.py": "diag",
+    "Benchmarks/Refinement/CF01_05_interface.py": "diag shear",
     "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py": "34 61-sparse-sponge",
     "Benchmarks/RefinedSphere3D/T35_re250_sparse.py": "33 34 61-base 61-side-symmetry",
     "Benchmarks/RefinedSphere3D/T41_l5_package_support.py": "sphere-layout-unit",
@@ -357,7 +388,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/generate_l5_sensitivity_cases.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 T59 71 73 75@refined",
     "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
-    "Benchmarks/RefinedSphere3D/block_archive.py": "33 34 58 T59 70 72 75 T77 installed verify-state fwh-p4 sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/block_archive.py": "78 80 field-replay channel 33 34 58 T59 67 70 72 75 T77 installed verify-state fwh-p4 sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/generate_d96_box_wake.py": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit",
@@ -378,7 +409,9 @@ SCRIPTS = {
     "Tests/IBM/reflected_population_gpu.cpp": "build 33 73",
     "Tests/Core/full_fine_reference_contract.cpp": "density",
     "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "channel installed@ChannelWMLES",
-    "Benchmarks/TGV3D/rank_gpu.py": "08 11 75 install",
+    "Benchmarks/TGV3D/rank_gpu.py": "fwh-p5 diag shear 13 21 trace 71 72 73 regions installed field-replay T76 81 channel tgv-unit 08 10 11 15 17 18 19 22 23 24 62 67 75 80 82 83 T84 smaginput user install verify@tgv fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
+    "Benchmarks/TGV3D/T07_dns_re1600.py": "wmles tgv-unit",
+    "Benchmarks/TGV3D/T08_gpu_smoke_unit.py": "tgv-unit",
     "Benchmarks/TGV3D/PreprocessCase.cpp": "08 15 27",
     # Capacity and DNS reproduction require an explicit request. Ordinary
     # changes check their helpers locally and the fixture path using T11.
@@ -387,11 +420,11 @@ SCRIPTS = {
     "Benchmarks/TGV3D/T09_128_bitwise.py": "11",
     "Benchmarks/TGV3D/TGVCase.H": "08 15 27 installed@TGV3D,RefinedTGV",
     "Benchmarks/TGV3D/TGVInput.H": "installed@TGV3D,RefinedTGV",
-    "Benchmarks/TGV3D/compare_field_summary.py": "08 verify@tgv",
-    "Benchmarks/TGV3D/T08_gpu_smoke.py": "08 verify@tgv",
+    "Benchmarks/TGV3D/compare_field_summary.py": "diag shear 21 trace T76 tgv-unit 08 10 11 15 17 18 19 23 24 62 verify@tgv",
+    "Benchmarks/TGV3D/T08_gpu_smoke.py": "tgv-unit 08 verify@tgv",
     "Benchmarks/TGV3D/inputs_smoke_64": "15 installed@TGV3D",
     "Benchmarks/SquareDuct/T14_square_duct.py": "14 verify@duct",
-    "Benchmarks/TGV3D/T11_mpi_bitwise.py": "11 15 19 23 24 62",
+    "Benchmarks/TGV3D/T11_mpi_bitwise.py": "tgv-unit 11 15 19 23 24 62",
     "Benchmarks/SquareDuct/PreprocessCase.cpp": "14 74 T16",
     "Benchmarks/SquareDuct/SquareDuctCase.H": "14 74 installed@SquareDuct",
     "Benchmarks/SquareDuct/SquareDuctInput.H": "74 installed@SquareDuct",
@@ -445,6 +478,7 @@ SCRIPTS = {
     "Tests/Core/sponge_force_exclusion.cpp": "sponge_force_exclusion-1",
     "Tests/Core/sparse_sponge_contract.cpp": "sparse_sponge_contract-1 sparse_sponge_contract-2 sparse_sponge_contract-4",
     "Tests/Core/equilibrium_sponge_response.cpp": "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4",
+    "Tests/Core/T84_step_observer.py": "T84 fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
     "Tests/Core/smagorinsky_inputs.py": "smaginput",
     "Tests/Core/smagorinsky_contract.cpp": "smagsamples",
     "Tests/PackageConsumer/rotors.inputs": "consumer fwh-p5",
@@ -539,7 +573,12 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
         "Docs/fwh-acceptance.csv",
     ):
         SCRIPTS[path] += " fwh-p6"
-    for path in ("Tests/FWH/check_p4.py", "Tests/FWH/check_p3.py"):
+    for path in (
+        "Tests/FWH/check_p4.py",
+        "Tests/FWH/check_p3.py",
+        "Tests/Core/T84_step_observer.py",
+        "Benchmarks/TGV3D/rank_gpu.py",
+    ):
         SCRIPTS[path] += " fwh-p4-p6"
 
 
@@ -594,8 +633,12 @@ def example_jobs(template: str, name: str) -> str | None:
     geometry = name in {"preprocess.inputs", "body.stl"}
     if template == "ChannelWMLES":
         jobs += " channel"
-    if template in {"TGV3D", "RefinedSphere3D"}:
-        jobs += " smaginput"
+        if name in {"preprocess.inputs", "run.inputs"}:
+            jobs += "@input,restart"
+    if template == "TGV3D":
+        jobs += " smaginput@models,invalid,eb"
+    if template == "RefinedSphere3D":
+        jobs += " smaginput@sponge"
     if template == "TGV3D" and geometry:
         jobs += " 08 verify@tgv"
     if template == "RefinedTGV" and geometry:
@@ -751,6 +794,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "probe-fault",
             "stl-contract",
             "sphere-layout-unit",
+            "tgv-unit",
             "bodies",
             *MODULE_JOBS,
         ]:
@@ -781,6 +825,11 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         else:
             for job in selected.split():
                 add(job, path)
+    # The legacy restart target already covers both halves and their fixture.
+    if "restart" in targets.get("82", ()):
+        targets["82"].difference_update({"probes", "segments", "restart-paths"})
+    elif {"segments", "restart-paths"}.intersection(targets.get("82", ())):
+        targets["82"].discard("probes")
     covered = {}
     if "structure" in reasons and "28" in reasons:
         covered["structure"] = "28"
@@ -812,6 +861,31 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
                 if not targets["installed"]:
                     del reasons["installed"]
                     del targets["installed"]
+    commands = {}
+    selected = targets.pop("fwh-p3", None)
+    if "fwh-p3" in reasons:
+        if full or unknown:
+            commands["fwh-p3"] = EXTRA["fwh-p3"]
+        else:
+            selected = set(P3_COMMANDS) if selected is None else selected
+            steps = []
+            if "geometry" in selected:
+                selected.remove("geometry")
+                if "r0" not in selected:
+                    steps.append(
+                        "cmake --build <cpu-build> --target lbm3d_p3_geometry"
+                        " && <cpu-build>/lbm3d_p3_geometry"
+                    )
+            if not selected <= P3_COMMANDS.keys():
+                raise ValueError(f"未知 P3 子任务 {selected}")
+            if {"r0", "r1"} <= selected:
+                steps.append(P3_COMMANDS["r1"] + " --with-p3-r0")
+                selected.difference_update(("r0", "r1"))
+            steps.extend(cmd for name, cmd in P3_COMMANDS.items() if name in selected)
+            commands["fwh-p3"] = " && ".join(steps)
+    for job in ("smaginput", "channel"):
+        if full or unknown or job not in reasons:
+            targets.pop(job, None)
     arguments = {
         job: [arg for target in sorted(names) for arg in ("--only", target)]
         for job, names in targets.items()
@@ -850,6 +924,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         "unmapped": unknown,
         "covered": covered,
         "arguments": arguments,
+        "additional_commands": commands,
         "jobs": {job: why for job, why in reasons.items() if job in JOBS},
         "additional": {job: why for job, why in reasons.items() if job in EXTRA},
     }
@@ -912,6 +987,83 @@ def manifest_changes(root: Path, manifest: Path) -> list[str]:
     return sorted(set(changed).union(previous))
 
 
+# Build only the entry points for the requested quick-test batch. CMake owns
+# transitive static libraries, object dependencies and device linking.
+_RUNTIME = {"CPU": "exaflow_preprocess", "GPU": "exaflow"}
+_BUILD_TARGETS = {
+    "08": _RUNTIME,
+    "10": {"GPU": "lbm3d_lifecycle_contract"},
+    "13": {"GPU": "lbm3d_wall_boundary_contract"},
+    "17": {"GPU": "lbm3d_final_state_contract"},
+    "18": {"GPU": "lbm3d_halo_exchange_contract"},
+    "21": {"GPU": "lbm3d_symmetry_mirror_contract"},
+    "22": {"CPU": "lbm3d_preprocess_contract", "GPU": "lbm3d_solver_contract"},
+    "channel": _RUNTIME,
+    "82": _RUNTIME,
+    "83": _RUNTIME,
+    "smaginput": {"CPU": "exaflow_preprocess", "GPU": "lbm3d_solver_contract"},
+    "user": _RUNTIME,
+    "probe-fault": _RUNTIME,
+    "T84": {**_RUNTIME, "TEST": "exaflow"},
+    "correction": {"GPU": "lbm3d_step_correction_contract"},
+    "mesh-contract": {"CPU": "lbm3d_mesh_field_contract"},
+    "tgv-unit": {},
+}
+
+
+def build_batch(result: dict, requested: list[str]) -> dict:
+    """Project a quick plan onto CMake targets, preserving all test obligations."""
+    if result["profile"] != "quick" or result["unmapped"]:
+        raise ValueError("仅为变更范围已明确的快速回归生成构建目标")
+    jobs = set(result["jobs"]) | set(result["additional"])
+    batch = set(requested) if requested else jobs.copy()
+    if outside := batch - jobs:
+        raise ValueError("当前计划未选中 " + " ".join(sorted(outside)))
+    pending = list(batch)
+    while pending:
+        for prerequisite in NEEDS.get(pending.pop(), "").split():
+            if prerequisite not in batch:
+                batch.add(prerequisite)
+                pending.append(prerequisite)
+    if missing := batch - _BUILD_TARGETS.keys():
+        raise ValueError("以下任务须单独核对构建入口 " + " ".join(sorted(missing)))
+    targets: dict[str, set[str]] = {}
+    for job in batch:
+        for backend, target in _BUILD_TARGETS[job].items():
+            targets.setdefault(backend, set()).add(target)
+    # Each driver owns its temporary directory. Keep all of its selected
+    # checks in a single invocation, even when several changes requested them.
+    runs = {}
+    for job, script in (
+        ("channel", "channel_wmles"),
+        ("user", "user_config"),
+        ("82", "T82_probe_checkpoint"),
+        ("83", "T83_package_contract"),
+        ("smaginput", "smagorinsky_inputs"),
+    ):
+        if job not in batch:
+            continue
+        args = result["arguments"].get(job, [])
+        solver = _BUILD_TARGETS[job]["GPU"]
+        command = f'python3 -B Tests/Core/{script}.py "$CPU/exaflow_preprocess" "$GPU/{solver}"'
+        if job == "82" and (
+            not args or {"restart", "restart-paths"}.intersection(args)
+        ):
+            targets["GPU"].add("lbm3d_solver_contract")
+            command += ' --contract-solver "$GPU/lbm3d_solver_contract"'
+        if job == "channel":
+            if not args or {"impulse", "budget"}.intersection(args):
+                targets["GPU"].add("lbm3d_channel_wmles")
+            command += ' "$GPU/lbm3d_channel_wmles"'
+        runs[job] = " ".join([command, *args])
+    return {
+        "fixture_commands": runs,
+        "jobs": sorted(batch),
+        "targets": {k: sorted(v) for k, v in sorted(targets.items())},
+        "remaining": sorted(jobs - batch),
+    }
+
+
 def show(result: dict, explain: bool) -> None:
     jobs = result["jobs"]
     if result["profile"] == "release":
@@ -921,6 +1073,17 @@ def show(result: dict, explain: bool) -> None:
     for job in result["deferred"]:
         print(f"  定版长窗另验  {job}")
     print(f"仅列计划，未执行。球体上限 D96。选中 {len(jobs)}/{len(JOBS)} 个调度任务。")
+    if "build_batch" in result:
+        batch = result["build_batch"]
+        print("  本批构建对应任务  " + (" ".join(batch["jobs"]) or "无"))
+        for backend, targets in batch["targets"].items():
+            print(f'  cmake --build "${backend}" --target {" ".join(targets)}')
+        if not batch["targets"]:
+            print("  本批无需编译")
+        for job, command in batch["fixture_commands"].items():
+            print(f"  共用案例包 {job}  {command}")
+        if batch["remaining"]:
+            print("  其余待核对任务  " + " ".join(batch["remaining"]))
     if result["core_only"]:
         print("核心专项仅用静态网格、laminar 和 resolved，安装验证同样限制范围。")
         if result["excluded"]:
@@ -930,7 +1093,8 @@ def show(result: dict, explain: bool) -> None:
         if selected:
             print(f"  {family}  {' '.join(selected)}")
     for name in result["additional"]:
-        print(f"  {name}  {EXTRA[name]}")
+        command = result["additional_commands"].get(name, EXTRA[name])
+        print(f"  {name}  {command}")
     for name, args in result["arguments"].items():
         print(f"  {name}  {' '.join(args)}")
     for name, provider in result["covered"].items():
@@ -958,6 +1122,12 @@ def main() -> int:
     parser.add_argument(
         "--core-only", action="store_true", help="静态网格、层流和无壁面函数的核心专项"
     )
+    parser.add_argument(
+        "--build-for",
+        nargs="*",
+        metavar="JOB",
+        help="为本批快速回归列出构建目标，省略编号时覆盖全部选中任务",
+    )
     parser.add_argument("--json", action="store_true", help="输出包含触发原因的 JSON")
     parser.add_argument("--explain", action="store_true", help="列出触发文件和依赖")
     args = parser.parse_args()
@@ -971,6 +1141,8 @@ def main() -> int:
         else:
             paths = changed_paths(ROOT, args.base)
         result = plan(paths, args.full, core_only=args.core_only)
+        if args.build_for is not None:
+            result["build_batch"] = build_batch(result, args.build_for)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     if args.json:

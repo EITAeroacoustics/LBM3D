@@ -11,10 +11,17 @@ struct LoadedCasePackage;
 struct GridLayout;
 class CheckpointPlan;
 class MultiRegionDriver;
+// Fixed at preflight. A zero-step restart verifies the authorized prefix
+// without creating an output stream.
+struct SurfaceRun {
+  bool enabled = false;
+  bool verify_only = false;
+  int stop = 0;
+};
 void AttachSurfaces(PreparedDiagnostics&, std::string const&,
                     LoadedCasePackage const&,
                     std::vector<amrex::Geometry> const&,
-                    std::vector<GridLayout> const&, CheckpointPlan&, bool, bool,
-                    int stop, MultiRegionDriver const* regions = nullptr);
+                    std::vector<GridLayout> const&, CheckpointPlan&, SurfaceRun,
+                    MultiRegionDriver const* regions = nullptr);
 } // namespace lbm3d
 #endif

@@ -105,6 +105,9 @@ class D96Scale(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 scale.package_layout(self.root, package)
 
+    @patch.dict(
+        mapping_test.os.environ, CUDA_VISIBLE_DEVICES="3,1,0,2", LBM_GPU_MAP="3,1,0,2"
+    )
     def test_mapping_guard_needs_only_package_and_skips_generic_profile(self):
         package = self.root / "np4/package"
         for name in ("inputs", "sphere.stl", "refinement_layout.txt"):
@@ -119,6 +122,7 @@ class D96Scale(unittest.TestCase):
             with patch.object(sys, "argv", [*common, str(self.root / "timing")]):
                 with self.assertRaisesRegex(RuntimeError, "mock launch"):
                     mapping_test.main()
+            self.assertEqual(launch.call_args.kwargs["env"]["LBM_GPU_MAP"], "3,1,0,2")
             launch.reset_mock()
             (package / "Header").write_text("LBM3D_CASE_V23\ndimensionless\n")
             errors = io.StringIO()

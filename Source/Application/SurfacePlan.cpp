@@ -26,8 +26,12 @@ namespace {
 class SurfaceObserver final : public StepObserver {
 public:
   surface::SamplingWindow window;
+  // Geometry is constructed walls first, then integration samplers. Bind
+  // each producer to its archive slot without changing collective order.
+  std::vector<std::size_t> slots;
   std::vector<std::unique_ptr<surface::IntegrationSurfaceSampler>> samplers;
   std::vector<std::unique_ptr<surface::SolidSurface>> walls;
+  surface::WallTransfer transfer;
   struct Rotor {
     CaseRegion region;
     surface::Motion motion;
@@ -102,7 +106,7 @@ public:
     last = levels.front()->Step();
     Synchronize(levels, true);
     sink->Prepare(false);
-    views.reserve(samplers.size() + walls.size());
+    views.resize(slots.size());
     for (auto& sampler : samplers)
       sampler->Initialize(levels);
   }
@@ -115,9 +119,8 @@ public:
       return;
     Synchronize(levels, false);
     double start = MPI_Wtime();
-    views.clear();
-    for (auto& sampler : samplers)
-      views.push_back(sampler->Sample(levels));
+    for (std::size_t i = 0; i < samplers.size(); ++i)
+      views[slots[walls.size() + i]] = samplers[i]->Sample(levels);
     double sampled = MPI_Wtime();
     if (!walls.empty()) {
       if (!frames) {
@@ -129,18 +132,16 @@ public:
           cache_bytes += wall->Cache(budget - cache_bytes);
         upload = MPI_Wtime() - sampled;
       }
-      MomentFrame frame;
+      frame.Begin();
       for (size_t i = 0; i < walls.size(); ++i) {
         auto r = rotors.empty() ? nullptr : &rotors.at(i);
         auto relative =
             r && r->region.velocity == VelocityFrame::CorrectedRelative;
-        views.push_back(walls[i]->Sample(
-            r ? *r->field : *levels.back(), *mask, frame, cost, packing,
-            exchange, relative ? &r->motion : nullptr, r ? r->phase : 0.));
+        views[slots[i]] = walls[i]->Sample(
+            r ? *r->field : *levels.back(), *mask, frame, cost, transfer,
+            relative ? &r->motion : nullptr, r ? r->phase : 0.);
       }
     }
-    std::sort(views.begin(), views.end(),
-              [](auto a, auto b) { return a.name < b.name; });
     double ready = MPI_Wtime();
     sink->Frame(step, levels.front()->Time(), views);
     envelope += sampled - start;
@@ -174,8 +175,8 @@ public:
     double totals[] = {cost.shell,
                        cost.halo,
                        cost.reconstruction,
-                       packing,
-                       exchange,
+                       transfer.packing,
+                       transfer.exchange,
                        envelope,
                        sample,
                        submit,
@@ -203,10 +204,11 @@ public:
   }
 
 private:
+  MomentFrame frame;
   MomentCost cost;
   double checkpoint = 0, upload = 0;
   std::size_t cache_bytes = 0;
-  double packing = 0, exchange = 0, envelope = 0, sample = 0, submit = 0;
+  double envelope = 0, sample = 0, submit = 0;
   int frames = 0;
   int last = -1;
   std::vector<surface::RowView> views;
@@ -222,7 +224,9 @@ void ReportSampling(std::string const& path, surface::SamplingWindow window,
     auto topology = s.polygons
                         ? 8.L * (s.nodes + 2.L * s.panels) + 32.L * s.panels
                         : 48.L * s.panels;
-    bytes += 24.L * s.nodes + topology + (64.L + 40.L * total) * s.panels;
+    bytes += 24.L * s.nodes + topology +
+             (64.L + static_cast<long double>(surface::panel_bytes) * total) *
+                 s.panels;
   }
   if (!total)
     bytes = 0;
@@ -265,12 +269,12 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                     LoadedCasePackage const& package,
                     std::vector<amrex::Geometry> const& geometries,
                     std::vector<GridLayout> const& layouts,
-                    CheckpointPlan& checkpoint, bool enabled, bool verify_only,
-                    int stop, MultiRegionDriver const* regions) {
+                    CheckpointPlan& checkpoint, SurfaceRun run,
+                    MultiRegionDriver const* regions) {
   constexpr auto key = "FWH_BOX";
   auto payload = checkpoint.ClaimExtension(
-      key, 1, enabled, "surface_sampling with a new output prefix");
-  if (!enabled)
+      key, 1, run.enabled, "surface_sampling with a new output prefix");
+  if (!run.enabled)
     return;
   if (package.has_surfels && !prepared.mask.Enabled())
     throw std::logic_error("surface_sampling requires EB2 support mask");
@@ -577,9 +581,19 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         std::make_unique<surface::IntegrationSurfaceSampler>(
             std::move(box), layer, window, grid, reject));
   }
+  if (!moving && observer->walls.size() > 1)
+    surface::SolidSurface::ShareFixedGrid(observer->walls, layouts.back().boxes,
+                                          layouts.back().mapping);
+  std::sort(names.begin(), names.end());
+  for (auto const& box : geometry) {
+    auto it = std::lower_bound(names.begin(), names.end(), box.name);
+    if (it == names.end() || *it != box.name)
+      throw std::runtime_error("unbound surface_sampling geometry " + box.name);
+    observer->slots.push_back(it - names.begin());
+  }
   std::sort(geometry.begin(), geometry.end(),
             [](auto const& a, auto const& b) { return a.name < b.name; });
-  ReportSampling(path, window, checkpoint.StartStep(), stop, geometry);
+  ReportSampling(path, window, checkpoint.StartStep(), run.stop, geometry);
   // Open history only after every surface has passed its local support checks.
   observer->sink = surface::MakeSeries(
       path, window, geometries.front().CellSize(0), std::move(geometry),
@@ -587,7 +601,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       [&checkpoint, key](std::string text) {
         checkpoint.UpdateExtension(key, std::move(text));
       });
-  if (verify_only) {
+  if (run.verify_only) {
     observer->sink->Prepare(true);
     return;
   }

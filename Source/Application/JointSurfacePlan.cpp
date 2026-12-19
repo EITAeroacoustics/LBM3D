@@ -55,6 +55,7 @@ struct JointSurfacePlan::Wall {
   amrex::Geometry geometry;
   OutputMask mask;
   SolidSurface sampler;
+  MomentFrame frame;
   Motion motion;
   explicit Wall(RegionGrid& g)
       : region(g.region), boxes(g.boxes), mapping(g.mapping),
@@ -209,13 +210,12 @@ void JointSurfacePlan::Sample(JointState const& state,
     error = e.what();
   }
   Agree(Key(state), error);
-  std::vector<RowView> rows;
+  rows.clear();
   MomentCost cost;
-  double packing = 0, exchange = 0;
   for (auto& p : walls) {
     auto const& v = *by_id.at(p->region.id);
     rows.push_back(p->sampler.Sample(
-        *v.data, v.step, p->mask, cost, packing, exchange,
+        *v.data, v.step, p->mask, p->frame, cost, transfer,
         v.velocity == VelocityFrame::CorrectedRelative ? &p->motion : nullptr,
         v.angle));
   }
@@ -338,14 +338,13 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
   }
   Agree(Key(next) + path, error);
   if (window.Due(next.step)) {
-    std::vector<RowView> rows;
-    MomentFrame frame;
+    rows.clear();
     MomentCost cost;
-    double packing = 0, exchange = 0;
     for (auto& p : walls) {
       const auto& s = driver.RequireRegion(p->region, next.step, dt);
+      p->frame.Begin();
       rows.push_back(p->sampler.Sample(
-          *s.level, p->mask, frame, cost, packing, exchange,
+          *s.level, p->mask, p->frame, cost, transfer,
           s.velocity == VelocityFrame::CorrectedRelative ? &p->motion : nullptr,
           s.angle));
     }

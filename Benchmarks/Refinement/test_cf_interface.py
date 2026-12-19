@@ -1,16 +1,38 @@
+import os
 import tempfile
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
-from CF01_05_interface import MODES, acoustic, gpu_map_for_ranks, line_data
+from CF01_05_interface import MODES, acoustic, line_data, run_studies
 
 
 class InterfaceDiagnostics(unittest.TestCase):
+    @patch.dict(os.environ, CUDA_VISIBLE_DEVICES="2,0", clear=True)
     def test_active_gpu_mapping(self):
-        self.assertEqual(gpu_map_for_ranks("0, 2, 0", 2), "0,2")
-        for mapping in ("0,0,1,2", "0, ,2", "0", "1, 1"):
-            with self.subTest(mapping=mapping), self.assertRaises(ValueError):
-                gpu_map_for_ranks(mapping, 2)
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.run") as launch:
+            root = Path(tmp) / "case"
+            for mapping in ("0,0,1,2", "0, ,2", "0", "1, 1", "0,3"):
+                with (
+                    self.subTest(mapping=mapping),
+                    patch.dict(os.environ, LBM_GPU_MAP=mapping),
+                    self.assertRaises(SystemExit),
+                ):
+                    run_studies(root, Path(__file__), [1, 2], [])
+            self.assertFalse(root.exists())
+            launch.assert_not_called()
+            with patch.dict(os.environ, LBM_GPU_MAP="0, 2, 0"):
+                run_studies(
+                    root,
+                    Path(__file__),
+                    [1, 2],
+                    [("line", 1, ["test.study=line"]), ("stress", 2, [])],
+                )
+            one, two = launch.call_args_list
+            self.assertIn("test.study=line", one.args[0])
+            self.assertEqual(one.kwargs["env"]["CUDA_VISIBLE_DEVICES"], "0")
+            self.assertEqual(two.kwargs["env"]["LBM_GPU_MAP"], "0,2")
+            self.assertNotIn("test.study=line", two.args[0])
 
     def test_identical_signals(self):
         for direction in (-1, 1):

@@ -9,9 +9,13 @@ import os
 import re
 import select
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
+from rank_gpu import selected_devices  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +36,7 @@ POPULATIONS = 19
 def run(command: list[str], directory: Path, gpu_map: str) -> tuple[int, str]:
     env = os.environ.copy()
     env["LBM_GPU_MAP"] = gpu_map
+    env["CUDA_VISIBLE_DEVICES"] = gpu_map
     env.pop("LBM_FIELD_FIFO", None)
     completed = subprocess.run(
         command,
@@ -158,6 +163,7 @@ def main() -> None:
     binary = args.binary.resolve(strict=True)
     # The solver opens the FIFO after switching to a scenario subdirectory.
     args.run_root = args.run_root.resolve()
+    devices = selected_devices(os.environ, 4, "0,1,2,3")
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {"status": "running", "runs": {}, "negative_cases": {}}
     report_path = args.run_root / "result.json"
@@ -191,7 +197,7 @@ def main() -> None:
                 code, log, captured, digests, mismatches = run_with_fields(
                     command,
                     directory,
-                    ",".join(map(str, range(ranks))),
+                    ",".join(devices[:ranks]),
                     args.population_bytes,
                     reference_fields,
                 )
@@ -273,7 +279,7 @@ def main() -> None:
         code, log = run(
             [str(binary), str(HERE / input_name), f"test.boundary={scenario}"],
             directory,
-            "0",
+            devices[0],
         )
         passed = code != 0 and expected in log
         report["negative_cases"][name] = {

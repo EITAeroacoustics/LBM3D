@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import math
 import os
@@ -18,6 +17,8 @@ HERE = Path(__file__).resolve().parent
 INPUT = HERE / "inputs_contract_16"
 RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
 sys.path.insert(0, str(RANK_WRAPPER.parent))
+from compare_field_summary import sha256  # noqa: E402
+from rank_gpu import selected_devices  # noqa: E402
 from plane_hdf5 import plane_rows  # noqa: E402
 
 
@@ -25,7 +26,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("run_root", type=Path)
-    parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument(
+        "--two-gpu",
+        action="store_true",
+        help="Limit the rank matrix to two allocated GPUs",
+    )
+    parser.add_argument("--gpu", type=int, help="Serial device within the allocation")
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--only", action="append", choices=("state", "probes", "plane"))
     args = parser.parse_args()
@@ -35,11 +41,18 @@ def main() -> None:
     args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
     env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
+    limit = 2 if args.two_gpu or targets == {"state"} else 4
+    devices = selected_devices(env, limit, "0,1,2,3")
+    serial = devices[0] if args.gpu is None else str(args.gpu)
+    if args.gpu is not None:
+        if "LBM_GPU_MAP" in env and serial not in env["LBM_GPU_MAP"].split(","):
+            parser.error("--gpu is outside LBM_GPU_MAP")
+        selected_devices(dict(env, LBM_GPU_MAP=serial), 1)
     env.pop("LBM_FIELD_FIFO", None)
+    serial_env = dict(env, CUDA_VISIBLE_DEVICES=serial, LBM_GPU_MAP=serial)
     probes = args.run_root / "final_points.csv"
     probes.write_text("x,y,z\n0.5,0.5,0.5\n15.5,8.5,8.5\n")
-    probes_hash = hashlib.sha256(probes.read_bytes()).hexdigest()
+    probes_hash = sha256(probes)
     sampled = args.run_root / "final_points_out.csv"
     batch_count = 65537
     batch_probes = args.run_root / "batched_points.csv"
@@ -57,8 +70,8 @@ def main() -> None:
     report = {
         "status": "running",
         "targets": sorted(targets),
-        "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
-        "input_sha256": hashlib.sha256(INPUT.read_bytes()).hexdigest(),
+        "binary_sha256": sha256(binary),
+        "input_sha256": sha256(INPUT),
         "cases": {},
     }
     invalid_planes = {
@@ -97,9 +110,10 @@ def main() -> None:
             f"Diagnostic output {probes} overlaps input {probes}",
         ),
     }
-    point_modes = ("valid", "valid_points_r2", "valid_points_r3", "valid_points_r4")
-    batch_modes = ("valid_points_batch", "valid_points_batch_r4")
-    valid_modes = (*point_modes, *batch_modes, "valid_plane_r4", "valid_composite_r2")
+    point_modes = ("valid", *(f"valid_points_r{rank}" for rank in range(2, limit + 1)))
+    plane_mode = f"valid_plane_r{limit}"
+    batch_modes = ("valid_points_batch", f"valid_points_batch_r{limit}")
+    valid_modes = (*point_modes, *batch_modes, plane_mode, "valid_composite_r2")
     batch_output_hash = None
     state_modes = (
         "valid",
@@ -117,7 +131,7 @@ def main() -> None:
     for mode in (
         *point_modes,
         *batch_modes,
-        "valid_plane_r4",
+        plane_mode,
         *state_modes[1:],
         *invalid_planes,
         *invalid_points,
@@ -128,7 +142,7 @@ def main() -> None:
                 "probes" in targets
                 and mode in (*point_modes, *batch_modes, *invalid_points)
             )
-            or ("plane" in targets and mode in ("valid_plane_r4", *invalid_planes))
+            or ("plane" in targets and mode in (plane_mode, *invalid_planes))
         ):
             continue
         test_mode = "valid"
@@ -158,9 +172,9 @@ def main() -> None:
                     f"lbm3d.sample_points_output={point_output}",
                 )
             )
-        if mode.startswith("valid_points_r") or mode == "valid_points_batch_r4":
+        if mode.startswith("valid_points_r") or mode == batch_modes[-1]:
             command.append("amr.max_grid_size=8")
-        if mode == "valid_plane_r4":
+        if mode == plane_mode:
             command.extend(
                 (
                     "amr.max_grid_size=8",
@@ -186,21 +200,22 @@ def main() -> None:
                     f"lbm3d.sample_points_output={point_output}",
                 )
             )
+        run_env = serial_env
         if mode.endswith(("_r2", "_r3", "_r4")):
             ranks = int(mode[-1])
-            env["LBM_GPU_MAP"] = ",".join(str(rank) for rank in range(ranks))
+            run_env = dict(env, LBM_GPU_MAP=",".join(devices[:ranks]))
             command = [
                 args.mpirun,
                 "-np",
                 str(ranks),
-                "python3",
+                sys.executable,
                 str(RANK_WRAPPER),
                 *command,
             ]
         completed = subprocess.run(
             command,
             cwd=args.run_root,
-            env=env,
+            env=run_env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -245,10 +260,7 @@ def main() -> None:
                 and "LBM_STORAGE" not in completed.stdout
             )
             if mode == "same_points":
-                passed = (
-                    passed
-                    and hashlib.sha256(probes.read_bytes()).hexdigest() == probes_hash
-                )
+                passed = passed and sha256(probes) == probes_hash
         else:
             expected_error = (
                 "LBM state has a nonfinite or nonpositive density or population"
@@ -295,12 +307,12 @@ def main() -> None:
                         break
                     count += 1
             passed = passed and count == batch_count
-            output_hash = hashlib.sha256(batch_sampled.read_bytes()).hexdigest()
+            output_hash = sha256(batch_sampled)
             if mode == "valid_points_batch":
                 batch_output_hash = output_hash
             else:
                 passed = passed and output_hash == batch_output_hash
-        if mode == "valid_plane_r4" and passed:
+        if mode == plane_mode and passed:
             rows = plane_rows(sampled_plane)
             passed = len(rows) == 16 * 16 and all(
                 int(row["j"]) == 8
@@ -312,7 +324,7 @@ def main() -> None:
             "passed": passed,
             "exit_code": completed.returncode,
             "log": str(log_path),
-            "log_sha256": hashlib.sha256(log_path.read_bytes()).hexdigest(),
+            "log_sha256": sha256(log_path),
         }
         print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
         if not passed:
@@ -321,7 +333,7 @@ def main() -> None:
                 json.dumps(report, indent=2) + "\n"
             )
             raise SystemExit(1)
-    report["status"] = "selected_passed" if args.only else "passed"
+    report["status"] = "selected_passed" if args.only or args.two_gpu else "passed"
     (args.run_root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

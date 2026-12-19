@@ -1,5 +1,11 @@
 option(LBM_BUILD_BENCHMARK_CASES "Include channel, TGV, square-duct and sphere preprocessing cases" ON)
 
+# The standalone geometry contract relies on assert even in Release builds.
+add_executable(lbm3d_p3_geometry EXCLUDE_FROM_ALL Tests/FWH/P3Geometry.cpp)
+target_include_directories(lbm3d_p3_geometry PRIVATE Source/Sampling)
+target_compile_features(lbm3d_p3_geometry PRIVATE cxx_std_17)
+target_compile_options(lbm3d_p3_geometry PRIVATE -UNDEBUG)
+
 # Production and contracts share the CPU transport and STL implementations.
 add_library(lbm3d_distributed_records STATIC Source/Preprocess/DistributedRecords.cpp)
 target_include_directories(lbm3d_distributed_records PUBLIC Source/Preprocess)
@@ -56,28 +62,24 @@ if (LBM_BUILD_BENCHMARK_CASES)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES COMPONENT Runtime)
     install(DIRECTORY Examples/ChannelWMLES/W22
         DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES COMPONENT Runtime)
-    # Reuse the exact high-Re validation inputs, with the 500-step check first.
+    # Keep both restart chains self-contained, sharing inputs through t60.
     set(high_re_dir Benchmarks/ChannelWMLES/high_re_20261216)
-    install(FILES
-        ${high_re_dir}/long/pre.inputs
-        ${high_re_dir}/h35/short.inputs
-        ${high_re_dir}/h35/t10.inputs
-        ${high_re_dir}/h35/t60.inputs
-        ${high_re_dir}/long/t70.inputs
-        ${high_re_dir}/long/t80.inputs
-        ${high_re_dir}/long/t110.inputs
-        ${high_re_dir}/long/t140.inputs
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES/Re5200 COMPONENT Runtime)
-    # The reversed streak follows a different restart chain after t60.
-    install(FILES
-        ${high_re_dir}/reverse/pre.inputs
-        ${high_re_dir}/h35/short.inputs
-        ${high_re_dir}/h35/t10.inputs
-        ${high_re_dir}/h35/t60.inputs
-        ${high_re_dir}/reverse/t140.inputs
-        ${high_re_dir}/reverse/t170.inputs
-        ${high_re_dir}/reverse/t200.inputs
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES/Re5200/reverse COMPONENT Runtime)
+    set(high_re_dest ${CMAKE_INSTALL_DATADIR}/exaflow/ChannelWMLES/Re5200)
+    install(FILES Examples/ChannelWMLES/W22/h35.inputs
+        DESTINATION ${high_re_dest} RENAME pre.inputs COMPONENT Runtime)
+    install(FILES Examples/ChannelWMLES/W22/reverse.inputs
+        DESTINATION ${high_re_dest}/reverse RENAME pre.inputs COMPONENT Runtime)
+    foreach(dest IN ITEMS ${high_re_dest} ${high_re_dest}/reverse)
+        install(FILES ${high_re_dir}/h35/short.inputs
+            ${high_re_dir}/h35/t10.inputs ${high_re_dir}/h35/t60.inputs
+            DESTINATION ${dest} COMPONENT Runtime)
+    endforeach()
+    install(FILES ${high_re_dir}/long/t70.inputs ${high_re_dir}/long/t80.inputs
+        ${high_re_dir}/long/t110.inputs ${high_re_dir}/long/t140.inputs
+        DESTINATION ${high_re_dest} COMPONENT Runtime)
+    install(FILES ${high_re_dir}/reverse/t140.inputs
+        ${high_re_dir}/reverse/t170.inputs ${high_re_dir}/reverse/t200.inputs
+        DESTINATION ${high_re_dest}/reverse COMPONENT Runtime)
     install(DIRECTORY Examples/TGV3D Examples/SquareDuct Examples/FixedSTL
         Examples/NonconvexSTL Examples/RefinedTGV Examples/RefinedSphere3D
         DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime)

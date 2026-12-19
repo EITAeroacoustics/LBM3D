@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import bisect
-import hashlib
 import json
 import math
 import os
@@ -17,6 +16,14 @@ import subprocess
 import tempfile
 import urllib.request
 from pathlib import Path
+
+
+if __package__:
+    from .compare_field_summary import sha256
+    from .rank_gpu import launch_prefix, single_gpu_env
+else:
+    from compare_field_summary import sha256
+    from rank_gpu import launch_prefix, single_gpu_env
 
 
 HERE = Path(__file__).resolve().parent
@@ -40,14 +47,6 @@ LIMITS = {
 }
 STORAGE = "f_bytes=4 f_representation=rest_deviation"
 FINAL_STEP = re.compile(r"^LBM STEP (\d+) ends\.", re.M)
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def dns_table(path: Path) -> list[tuple[float, float, float]]:
@@ -198,8 +197,12 @@ def assess(
 
 
 def run_case(
-    binary: Path, preprocess: Path, grid: int, run_root: Path, gpu: int
+    binary: Path, preprocess: Path, grid: int, run_root: Path, gpu: int | None
 ) -> Path:
+    if grid == 512:
+        prefix, env = launch_prefix(os.environ, 4, gpu=True)
+    else:
+        prefix, env = [], single_gpu_env(os.environ, gpu)
     input_path = HERE / f"inputs_dns_re1600_{grid}"
     log_path = run_root / f"mixed_{grid}.log"
     preprocess_env = os.environ.copy()
@@ -220,9 +223,8 @@ def run_case(
                 stderr=subprocess.STDOUT,
                 check=True,
             )
-        env = os.environ.copy()
-        env["CUDA_VISIBLE_DEVICES"] = str(gpu)
         command = [
+            *prefix,
             str(binary),
             f"package.path={package}",
             "physics.nu=0.000025",
@@ -231,20 +233,6 @@ def run_case(
             f"lbm3d.metrics_interval={grid * 25 // 128}",
             "amrex.the_arena_init_size=0",
         ]
-        if grid == 512:
-            env["LBM_GPU_MAP"] = "0,1,2,3"
-            command = [
-                "mpirun",
-                "--map-by",
-                "ppr:2:numa",
-                "--bind-to",
-                "numa",
-                "-np",
-                "4",
-                "python3",
-                str(HERE / "rank_gpu.py"),
-                *command,
-            ]
         with log_path.open("w") as output:
             result = subprocess.run(
                 command,
@@ -270,17 +258,19 @@ def main() -> None:
         "--reference", type=Path, help="local copy of the pinned public DNS table"
     )
     parser.add_argument("--run-root", type=Path, required=True)
-    parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--gpu", type=int)
     args = parser.parse_args()
     supplied_logs = (args.log_128, args.log_256, args.log_512)
     if (args.binary is None and any(log is None for log in supplied_logs)) or (
         args.binary is not None and any(log is not None for log in supplied_logs)
     ):
         parser.error("provide --binary or all of --log-128/256/512")
-    if args.gpu < 0:
+    if args.gpu is not None and args.gpu < 0:
         parser.error("--gpu must be nonnegative")
     if args.binary and not args.preprocess:
         parser.error("--preprocess is required with --binary")
+    if args.binary:
+        launch_prefix(os.environ, 4, gpu=True)
     args.run_root.mkdir(parents=True, exist_ok=args.binary is None)
     for grid, expected in INPUT_SHA256.items():
         if sha256(HERE / f"inputs_dns_re1600_{grid}") != expected:

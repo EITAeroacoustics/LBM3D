@@ -2,6 +2,7 @@
 
 #include <CompositeMetrics.H>
 #include <LBM3D.H>
+#include <FixedHierarchyDriver.H>
 #include <PhysicalStateDiagnostics.H>
 
 #include <AMReX.H>
@@ -49,6 +50,29 @@ CompositeMoments CheckedCompositeMoments(CompositeStateSampler const& sampler) {
     amrex::Abort("Invalid composite metrics without a located invalid cell.");
   }
   return moments;
+}
+
+void PrintLevelStorage(LBM3D const& solver, int level,
+                       FixedHierarchyDriver const* hierarchy) {
+  auto const local = solver.StorageBytes();
+  FixedHierarchyDriver::InterfaceStorage seam{};
+  std::size_t interface_device = 0;
+  if (hierarchy && level + 1 < hierarchy->LevelCount()) {
+    seam = hierarchy->InterfaceBytes(level);
+    interface_device = hierarchy->InterfaceDeviceBytes(level);
+  }
+  amrex::AllPrint() << "LBM_STORAGE rank="
+                    << amrex::ParallelDescriptor::MyProc() << " level=" << level
+                    << " aa_bytes=" << local.populations
+                    << " halo_device_bytes=" << solver.HaloDeviceBytes()
+                    << " halo_pinned_bytes=" << local.halo_per_space
+                    << " sponge_bytes=" << local.sponge
+                    << " interface_field_bytes=" << seam.fields
+                    << " interface_device_buffer_bytes=" << interface_device
+                    << " interface_pinned_buffer_bytes="
+                    << seam.exchange_per_space
+                    << " odd_links=" << seam.odd_links
+                    << " odd_link_bytes=" << seam.odd_bytes << '\n';
 }
 
 void PrintMachPeak(int step, double max_ma, MachPeak const& peak) {

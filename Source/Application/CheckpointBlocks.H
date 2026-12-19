@@ -18,21 +18,28 @@ struct Segment {
   int component;
   amrex::Long offset;
 };
+// Archive sizing needs only the population count. Materialize segments
+// solely when packing or restoring the payload, in the same traversal order.
+amrex::Long BoundaryCount(amrex::Box const& box, amrex::Geometry const& geom,
+                          int step, std::vector<Segment>* segments = nullptr) {
+  amrex::Long count = 0;
+  if (step % 2 != 0)
+    detail::VisitOddBoundaryLinks(
+        box, geom, [&](amrex::Box const& region, int slot) {
+          if (segments)
+            segments->push_back({region, slot, count});
+          count += region.numPts();
+        });
+  return count;
+}
 struct BoundaryLinks {
   int id;
   std::vector<Segment> segments;
-  amrex::Long count = 0;
+  amrex::Long count;
   std::string data;
   BoundaryLinks(int index, amrex::Box const& box, amrex::Geometry const& geom,
                 int step)
-      : id(index) {
-    if (step % 2 != 0)
-      detail::VisitOddBoundaryLinks(box, geom,
-                                    [&](amrex::Box const& region, int slot) {
-                                      segments.push_back({region, slot, count});
-                                      count += region.numPts();
-                                    });
-  }
+      : id(index), count(BoundaryCount(box, geom, step, &segments)) {}
   void Apply(DistributionFab& state) const {
     amrex::Gpu::DeviceVector<Population> incoming(count);
     amrex::Gpu::htod_memcpy(incoming.data(), data.data(), data.size());
@@ -46,8 +53,7 @@ case_io::BlockBytes Sizes(DistributionFab const& state,
                           amrex::Geometry const& geom, int step) {
   return [&state, &geom, step](int id) {
     auto box = state.boxArray()[id];
-    return (box.numPts() * d3q19::ndir +
-            BoundaryLinks(id, box, geom, step).count) *
+    return (box.numPts() * d3q19::ndir + BoundaryCount(box, geom, step)) *
            sizeof(Population);
   };
 }

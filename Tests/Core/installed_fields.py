@@ -12,6 +12,9 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from block_archive import checked_records  # noqa: E402
 
@@ -22,9 +25,7 @@ def replay(prefix, case, work):
     shutil.copytree(prefix / "share/exaflow" / case, work)
 
     def launch(program, config, check=False, error=None):
-        cmd = ["mpirun", "--bind-to", "none", "-np", "2"]
-        if program == "exaflow":
-            cmd.extend([sys.executable, str(ROOT / "Benchmarks/TGV3D/rank_gpu.py")])
+        cmd, env = launch_prefix(os.environ, 2, gpu=program == "exaflow", unbound=True)
         cmd.extend(
             [
                 str(prefix / "bin" / program),
@@ -35,7 +36,7 @@ def replay(prefix, case, work):
         proc = subprocess.run(
             cmd,
             cwd=work,
-            env=dict(os.environ, LBM_GPU_MAP="0,1", OMP_NUM_THREADS="2"),
+            env=dict(env, OMP_NUM_THREADS="2"),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

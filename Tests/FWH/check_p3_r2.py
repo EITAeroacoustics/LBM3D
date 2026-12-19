@@ -134,8 +134,7 @@ def fault_binary(args, root):
 
 
 def gpu(args, root):
-    devices = os.environ["CUDA_VISIBLE_DEVICES"].split(",")[:2]
-    assert len(set(devices)) == 2 and all(devices)
+    devices = CORE["selected_devices"](os.environ, 2)
     env = dict(
         os.environ,
         CUDA_VISIBLE_DEVICES=",".join(devices),

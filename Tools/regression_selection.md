@@ -65,6 +65,63 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 - 通过 `installed_delivery.sh` 检查每个发布命令拒绝位置参数、直接赋值、追加覆盖及缺失文件名，且不生成输出。安装模板测试仅将 `--reference` 指向测试入口，实测对象始终使用安装包。
 
 
+## 增量构建与选测
+
+对同一配置复用已有构建目录，将本轮所需的目标放进一次构建命令。仅改测试脚本且制品和输入未变时复用二进制。生产和带测试钩子版本使用独立目录。[应用内部的编译边界](../Source/CoreExtensions.md#应用内部的编译边界)列出共享范围。
+
+同一构建目录串行执行配置、构建和预演。工作站 Ninja 1.10.1 的 `ninja -n` 可移除待构建目标的临时依赖文件。与实际编译并发时，头文件变更可能漏编。若发生重叠，待构建结束后用 `ninja -C "$GPU" -t deps` 核对受影响对象，发现本应有头文件依赖的对象出现 `#deps 0` 时，重新编译对应源文件并复查。例行检查是否有工作可直接对所需目标执行增量构建。
+
+配置或工具链未变时直接调用 `cmake --build`，由生成器判断是否需重配。切换编译器、MPI、AMReX、HDF5 或 CUDA 架构时单独核对配置。仅有静态目标的 HDF5 安装可通过 `HDF5_DIR` 指定上游包目录，保留用户指定的库类型。遇到配置警告须验证实际并行库和读写结果，不能省去依赖探测。
+
+验证设备链接边界时，使用同一组目标对照编译、设备链接、归档和主机链接。配置入口变化应只重编该入口并重链使用它的程序。修改应用采样实现时，生产程序和契约入口共用一次设备链接，T17 独立链接。改上游 CUDA 静态库应使共享设备链接失效。独立验证后复查空构建零动作。按[实测记录](../Tests/Reviews/quality_b5bc54dd.md#e3-共享设备链接与并行-hdf5)区别并行墙钟时间和各项工作量。
+
+### 按需复用配置探测
+
+日常使用已有构建目录直接增量构建。频繁重新配置时，可在独立开发目录使用 [CacheProbes.cmake](../cmake/CacheProbes.cmake)。在原配置命令后追加以下参数，保留原有编译器、MPI、AMReX 和 HDF5 参数。
+
+```sh
+-DCMAKE_PROJECT_LBM3D_INCLUDE="$PWD/cmake/CacheProbes.cmake"
+```
+
+需有可运行的 ccache，并建议将 `CCACHE_BASEDIR` 设为包含构建目录的工作区绝对路径，指定独立的 `CCACHE_DIR`。工作站可在加载开发环境后执行 `source "$EXAFLOW_DEV/probe-cache-4.5.1/env.sh"`。如已有项目包含脚本，不覆盖其设置。通过 `-UCMAKE_PROJECT_LBM3D_INCLUDE` 撤销本选项。缺少 ccache 时照常配置。
+
+该脚本在主项目初始化编译器之后，为嵌套 C/C++ 配置提供默认启动器，已有启动器优先。缓存编译对象，每次重新执行 MPI 链接与判断。使用 `ccache -s` 核对命中，检查主项目编译命令未变。切换依赖或工具链时另用干净目录核对。发布验证不依赖此选项。
+
+### 按任务合并构建目标
+
+日常先用下面的命令查看计划。脚本只列建议，不运行构建和测试。任务编号沿用计划中的名称。指定 `--build-for` 但不给编号时合并全部已选快速任务。只核对一批任务时，保留其余待验任务和原有参数。JSON 中新增的 `build_batch` 仅在使用该选项时出现。
+
+```sh
+python3 -B Tools/plan_regression.py --paths Source/Output/ProbeSeries.cpp --build-for
+python3 -B Tools/plan_regression.py --paths Source/Output/ProbeSeries.cpp --build-for 22 --json
+```
+
+第一条按 CPU、GPU、TEST 分目录去重。第二条只需要 CPU 的 `lbm3d_preprocess_contract` 和 GPU 的 `lbm3d_solver_contract`。ChannelWMLES 的 preprocess.inputs 或 run.inputs 单独变更时只跑 input 和 restart，后者包含 AA。脚本仍接收第三个路径，只有原生冲量和收支测试需要构建该程序。T82 仅测分段续算时用生产入口，包含断点路径保护时还需传入 `--contract-solver`。T84 的生产程序和带钩子程序位于不同目录。遇到未映射文件、计划外编号、未登记构建入口或定版模式，构建建议返回错误。可去掉选项查看原始计划，另核对专项依赖。
+
+只需检查编译时可用 `cmake --build "$GPU" --target exaflow_diagnostics` 验证采样对象，不链接程序。若已确定要执行多项测试，直接一次构建同目录的全部所需目标，允许独立链接并行。分批仅适用于本次确实只需要部分制品的情况。构建完成不计作测试通过，仍须按原计划核对未验项。
+
+### 夹具与配置检查
+
+- 只改 P3Geometry.cpp 时快速计划仅构建并运行 CPU 目标 `lbm3d_p3_geometry`。和 R0 同时命中时由 P3 合跑覆盖。脚本使用当前源码的本地 CPU 构建目录时由 CMake 跟踪头文件和编译选项。使用外部程序或安装目录时保留临时编译。运行前完成同一构建目录的其他构建任务。
+- T83 input 的六个 CPU 拒绝用例最多同时运行两个进程，每个进程独占工作目录并核对自己的错误信息。包写入、跨卡和其他用例仍按原顺序执行。
+- 快速计划中，RefinedSphere3D 模板触发 smaginput 的 sponge，TGV3D 触发 models、invalid 和 eb。两组取并集。未知变更伴随该任务、共享脚本变化或发布盘点时保留全部模型输入检查。
+
+A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU 的 lbm3d_solver_contract，旧式参数拒绝检查依赖契约入口。默认串行，显式分配设备后可给脚本追加 `--gpus 2` 至 `--gpus 4`。设备列表取父进程允许的 LBM_GPU_MAP 或 CUDA_VISIBLE_DEVICES 前若干项。每卡串行执行分配到的工况，预检与对应实跑绑定同卡，独立目录共用同一模板的只读包。每个检查仍启动独立进程。并发仅用于缩短等待，卡时敏感时保留单卡。
+
+### 按案例合跑
+
+`--build-for` 为 channel、user、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
+
+FW-H P3 快速计划的具体命令见 JSON 的 `additional_commands.fwh-p3`，原因仍在 `additional`。只改 R1 就单跑 R1。修改 R0 同时触发引用其校验函数的 R1 和历史迁移。变更共享入口或生产代码时保留受影响的整组检查。未知变更伴随 P3 或发布盘点时恢复六条独立命令。
+
+快速计划同时命中 R0 和 R1 时用 `check_p3_r1.py --with-p3-r0`，两者通过同一只读 L0 包依次完成断点和离线修复检查。仅需 P3 与 R0 时仍可用 `check_p3_r0.py --with-p3`。P3 先完成全部断言，R0 在同一进程内按前处理路径与完整输入匹配 L0 案例包，再按求解程序路径、MPI 进程数及完整控制文本匹配关闭采集和隔步采集两组结果。运行期间须固定制品和环境。包只读。密封断点记录绝对路径，P3 结束后将对应临时输出原地独占移交 R0，故障注入后禁止复用。未匹配项重新执行，不保存跨批缓存。
+
+```sh
+python3 -B Tools/plan_regression.py --paths Source/Solver/SingleLevelDriver.cpp Source/Output/ProbeSeries.cpp --build-for 82
+```
+
+该组合同时选中 control 和 segments，使用一份固定 STL 案例包。命令默认保留各脚本的原始进程数。仅分配两卡时，user 与 T82 可显式追加 `--two-gpu`，分别记录受限覆盖。T83 的入口流与清单专项保留四进程检查。单进程不经 mpirun，GPU 子进程仅见分配列表的首卡，多进程仍由 rank_gpu.py 按本地进程号绑定。
+
 ## 生成测试计划
 
 在仓库根目录使用 Python 3.10 及以上版本。以下命令只读文件和 Git 状态，不编译、不连接工作站、不启动算例。
@@ -96,7 +153,14 @@ python3 -B Tools/plan_regression.py --release
 
 ### 卡号与测试资源
 
-使用 Open MPI 和 `rank_gpu.py` 时，同一节点各进程应继承相同的可见设备列表。T75 双卡快检用 `--two-gpu`。例如已分配 `CUDA_VISIBLE_DEVICES=0,2` 时，省略 `LBM_GPU_MAP` 或按相同设备标识指定顺序，如 `2,0`。本机活跃进程所用的前缀必须完整、互异且落在分配范围内。调度器逐进程独立绑卡时应沿用调度器绑定，避免再次分卡。
+使用 Open MPI 和 `rank_gpu.py` 时，同一节点各进程应继承相同的可见设备列表。T08、T15、T17、T22、T67、T75、T82、T84 和 user_config 双卡快检用 `--two-gpu`。例如已分配 `CUDA_VISIBLE_DEVICES=0,2` 时，省略 `LBM_GPU_MAP` 或按相同设备标识指定顺序，如 `2,0`。本机活跃进程所用的前缀必须完整、互异且落在分配范围内。调度器逐进程独立绑卡时应沿用调度器绑定，避免再次分卡。
+
+T08、T11 和 T18 按设备列表顺序选卡，不假设 NUMA 节点数或卡槽拓扑。T08 和 T18 的额外启动器选项通过 `--mpi-options` 显式提供。T18 保留 1～4 进程完整矩阵，必须分配四卡。T10 默认取首个可用设备，显式的 `--gpu`、`--second-gpu` 必须位于已分配设备内。
+
+### 采样和启动器快速检查
+
+- 修改固壁归档行序或缓冲管理，先设 `CPU_AMREX` 为 CPU 安装前缀（含 `include` 和 `lib`），执行 `bash Tests/FWH/p5/supports.sh`。脚本只编译一次，分别在单进程和双进程检查跨进程采样、空所有者、四帧压力和速度、驻留与非驻留质心表切换及工作区复用。合入前另验实际 GPU 采样、归档和续算。
+- `tgv-unit` 用 `python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py`，只检查启动器、失败清理、时间点和摘要。T11 默认保留供逐字节比较的参考场。仅消费摘要时可用 `capture_reference=False`，返回的场为 `None`。传入参考场时仍检查完整长度和首个不一致字节。
 
 ### 固定 STL 快速检查
 
@@ -135,6 +199,8 @@ python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 安装后的模板和验证程序分开选测。`install` 运行 `Tests/Core/installed_delivery.sh`，检查模板在解包环境中的运行和复用。`verify` 从解包目录执行 `python3 verification/bin/exaflow_verify.py 新目录`，按 `arguments.verify` 追加 `--case tgv`、`--case duct` 或 `--case sphere`。涉及多个验证案例或验证入口自身变化时，缺省 `standard` 同时检查 TGV、方管和小球。小球的六次恢复预检读取元数据，不能取代 T75 和 T82 的实际续算。
 
 断点比较器的故障测试 `verify-state` 由开发环境单独执行 `python3 Tests/Core/verify_state_contract.py 解包目录/verification/bin/lbm3d_compare_state`，需要 h5py，无需 GPU。只改这份测试脚本时无需重跑模板。修改打包入口或安装构建规则时，同时检查模板、随包验证程序和比较器。
+
+T22 在同一次单进程推进中对照逐步与隔步数据，另保留多进程独立历史、仅细层、跨批及失败用例。T82 的 `--only segments` 覆盖切格参考、写入失败后的有效前缀、空组和跨分区续算。`--only restart-paths` 复用同一探针夹具，单独核对已存在断点的保护。原有 `--only restart` 仍覆盖两者。若同时改动探针和断点、路径或暂存文件处理，采用较完整的选择，保留预检和真实运行两类负例。
 
 修改工作目录保护时，T82 必须包含 `--only restart` 或执行完整脚本。测试覆盖迁移层目录、子目录、可按名读取但不可列举的断点根和独立工作目录。只运行 `--only paths` 不覆盖迁移断点。
 
@@ -177,7 +243,7 @@ T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申�
 | [T19](../Tests/Core/T19_mixed_boundary_package.py) | `inlet`、`far-field`、`reflection`、`thin` | 每种交线组合保留 0／1／2／10 步 × 1／2／4 rank，薄域保留退化输入拒绝 |
 | [T23](../Tests/Core/T23_face_boundaries.py) | `input`、`inlet`、`far-field`、`reflection` | `input` 只预检，覆盖六面法向符号、继承和静止值。流场模式保留 1／2／10 步 × 1／2／4 rank |
 | [T75](../Tests/Core/T75_checkpoint.py) | `single`、`refined` | 单层或分层的跨分区续算、模型身份及损坏注入。驱动变更须覆盖两类和适用的 `--subfiling` |
-| [T82](../Tests/Core/T82_probe_checkpoint.py) | `control`、`paths`、`probes`、`restart` | 控制、输出路径冲突、切格及固体探针、分段恢复。恢复自动包含连续采样对照 |
+| [T82](../Tests/Core/T82_probe_checkpoint.py) | `control`、`paths`、`probes`、`segments`、`restart-paths`、`restart` | 控制、输出路径冲突、切格及固体探针、分段恢复。恢复自动包含连续采样对照 |
 | [T83](../Tests/Core/T83_package_contract.py) | `single`、`manifest`、`control`、`input`、`inlet` | 单层旧包拒绝、分层清单、时钟、入口预检和斜入口跨卡探针。各分层目标共用一个包 |
 | [T84](../Tests/Core/T84_step_observer.py) | 附项，整项执行 | [只读观察接口](../Source/CoreExtensions.md)的单层、两层、零步、预检、禁用、逐步采样和续算。使用同一候选的前处理、生产版和验证版 |
 | [安装模板](../Tests/Core/installed_cases.py) | 对应模板目录名，具体见 `--help` | 仅运行指定模板。选 `FixedSTL` 同时检查外部输入和内置对照 |
@@ -196,7 +262,7 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 
 | 变化 | 优先验证 | 何时扩大 |
 | --- | --- | --- |
-| 探针写出 `ProbeSeries.cpp` | T17、T22、T82、T84、用户配置和写入故障 | 共用临时文件发布逻辑还涉及截面、XDMF 与科学场，补 T14、T78～T80 和 ParaView 实读 |
+| 探针写出 `ProbeSeries.cpp` | T17、T22、T82 segments、T84、用户配置和写入故障 | 共用临时文件发布逻辑还涉及截面、XDMF 与科学场，补 T14、T78～T80 和 ParaView 实读 |
 | 诊断声明 `DiagnosticOptions` 或文件检查 `FilePlan` | 用户配置输入、探针、故障、科学场与续算，T17 截面和探针，T22、T82 路径和恢复、T84、探针写入故障 | 字段与暂存文件命名共用声明，核对 T67、T78～T80、写包和 ParaView 实读。涉及断点规划或应用入口时合并对应任务 |
 | 布局文件保护 | `FilePlan`、`StagedTextFile` 改动均补 `regions`，核对暂存名冲突、同名竞争及重放 | 修改加密布局本身时再按 AMReX 分层和几何路径扩展。续算目录保护由 T82 的 `restart` 目标覆盖 |
 | 模型选项 `ModelOptions` | 用户输入、T17 的 `state`、T75、T82 的 `restart`、T83 和安装模板 | T17 在主机检查默认值、非法组合及断点标识。核心专项关闭模型，模型分支另测 Smagorinsky、通道和壁面续算 |
@@ -235,7 +301,7 @@ D 表示球直径除以最细层格宽。日常优先小球或 D48。需要规�
 
 M3 的 `m3-windows`、`m3-mature`、`m3-stl` 分别重算冻结窗口、从原始成熟断点短程对照、交叉读写固定 STL。命令与数据条件见 [M3 集成复核](../Tests/Reviews/les_main_20261219/M3.md)。T67、T80、T82 使用 `--two-gpu` 限制为 0、1 卡。T80 配套的 read_series_paraview.py 也要传同一选项，继续检查末帧落在采样整步和非整步的两条路径。T82 可将生产安装程序与 `--contract-solver <GPU构建目录>/lbm3d_solver_contract` 同用，仅原生 AMReX 参数用例改走测试入口。
 
-T75、T84 加 `--two-gpu` 仅使用 GPU 0、1，将原有 2→4 续算切换成 2→1。T84 可叠加 `--quick`。T77 使用 `--ranks 2 --read-ranks 1 --gpu-map 0,1 --repeats 1` 做短程正确性检查。四卡和性能验证另列。
+T75、T84 加 `--two-gpu` 将原有 2→4 续算切换成 2→1。T17 的批次边界和截面改用双进程，T22 和 user_config 保留单、双进程对照。省略该开关保留各自完整矩阵。T84 可叠加 `--quick`。T77 使用 `--ranks 2 --read-ranks 1 --gpu-map 0,1 --repeats 1` 做短程正确性检查。四卡和性能验证另列。
 
 ## FW-H 人工参考
 

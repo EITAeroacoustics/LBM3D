@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <memory>
 #include <array>
+#include <tuple>
 #include <climits>
 #include <cstdint>
 #include <functional>
@@ -12,6 +13,10 @@
 namespace lbm3d::surface {
 using Point = std::array<double, 3>;
 using Values = std::array<double, 5>;
+// Density, three velocity components and pressure fluctuation in FP64.
+inline constexpr std::int64_t panel_bytes =
+    std::tuple_size_v<Values> * sizeof(double);
+static_assert(panel_bytes == 40);
 
 struct Panel {
   std::int64_t row;
@@ -60,6 +65,13 @@ struct QuadSurface {
   Motion motion{};
   // Resume authorization only. The P5 geometry and motion schema is unchanged.
   std::string region_binding;
+};
+
+// Owned by one observer. Serial wall samples reuse disjoint send/receive
+// ranges of interleaved [rho,u,v,w]. Timings are local cumulative seconds.
+struct WallTransfer {
+  std::vector<double> scratch;
+  double packing = 0, exchange = 0;
 };
 
 // Borrowed until Frame returns. Empty owners participate with count zero.

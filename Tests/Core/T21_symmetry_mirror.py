@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
+from rank_gpu import selected_devices  # noqa: E402
+from compare_field_summary import sha256  # noqa: E402
 
 
 CHECK = re.compile(r"^SYMMETRY_MIRROR step=(\d+) mismatches=(\d+)$", re.M)
@@ -26,15 +30,12 @@ def main() -> None:
     args = parser.parse_args()
     steps = STEPS[:3] if args.short else STEPS
     binary = args.binary.resolve(strict=True)
+    devices = selected_devices(os.environ, 4, "0,1,2,3")
     args.run_root.mkdir(parents=True, exist_ok=False)
-    with binary.open("rb") as stream:
-        digest = hashlib.sha256()
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
     report = {
         "status": "running",
         "steps": steps,
-        "binary_sha256": digest.hexdigest(),
+        "binary_sha256": sha256(binary),
         "runs": [],
     }
     for all_axes, half_height, z_slab_mapping, open_x, open_y in (
@@ -74,7 +75,7 @@ def main() -> None:
                 "amrex.the_arena_init_size=0",
             ]
             env = os.environ.copy()
-            env["LBM_GPU_MAP"] = ",".join(map(str, range(ranks)))
+            env["LBM_GPU_MAP"] = ",".join(devices[:ranks])
             completed = subprocess.run(
                 command,
                 cwd=directory,

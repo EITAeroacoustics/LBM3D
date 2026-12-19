@@ -1,5 +1,5 @@
 #include "SamplePoints.H"
-#include "SamplePointPlan.H"
+#include "PointGather.H"
 
 #include <LBM3D.H>
 
@@ -44,22 +44,20 @@ void ValidateSamplePointsInput(std::string const& input_path,
 namespace {
 
 void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
+                           std::vector<PointLevel> const& grid,
+                           PointBuffers& buffers,
                            std::vector<PointLocation> root_points,
                            std::ofstream& output, std::size_t point_offset,
                            OutputMask& mask) {
-  auto distributed =
-      DistributePoints(std::move(root_points), PointLevels(levels), mask,
-                       "Sample", point_offset);
+  auto distributed = DistributePoints(std::move(root_points), grid, mask,
+                                      "Sample", point_offset);
   auto const& points = distributed.all;
 
-  int const rank = amrex::ParallelDescriptor::MyProc();
   std::vector<DeviceCell> local_cells;
-  std::vector<int> local_positions;
-  auto const batches = BuildPointBatches(levels, std::move(distributed.local),
-                                         local_cells, local_positions);
+  PointGather gather;
+  auto const batches = gather.Bind(levels, distributed, local_cells);
   amrex::Gpu::DeviceVector<DeviceCell> device_cells(local_cells.size());
   amrex::Gpu::DeviceVector<amrex::Real> device_values(4 * local_cells.size());
-  std::vector<amrex::Real> local_values(4 * local_cells.size());
   if (!local_cells.empty()) {
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, local_cells.begin(),
                      local_cells.end(), device_cells.begin());
@@ -71,63 +69,9 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
                           {0, 1, 2, 3});
     }
     amrex::Gpu::streamSynchronize();
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
-                     device_values.end(), local_values.begin());
   }
-
-  int const ranks = amrex::ParallelDescriptor::NProcs();
-  int const root = amrex::ParallelDescriptor::IOProcessorNumber();
-  int const local_count = static_cast<int>(local_positions.size());
-  std::vector<int> counts(ranks);
-  std::vector<int> offsets(ranks);
-  MPI_Comm const communicator = amrex::ParallelDescriptor::Communicator();
-  BL_MPI_REQUIRE(MPI_Gather(&local_count, 1, MPI_INT, counts.data(), 1, MPI_INT,
-                            root, communicator));
-  if (rank == root) {
-    for (int sender = 1; sender < ranks; ++sender) {
-      offsets[sender] = offsets[sender - 1] + counts[sender - 1];
-    }
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        offsets.back() + counts.back() == points.size(),
-        "Sample point ownership must cover every requested coordinate once.");
-  }
-  std::vector<int> gathered_positions(rank == root ? points.size() : 0);
-  std::vector<amrex::Real> gathered_values(rank == root ? 4 * points.size()
-                                                        : 0);
-  BL_MPI_REQUIRE(MPI_Gatherv(local_positions.data(), local_count, MPI_INT,
-                             gathered_positions.data(), counts.data(),
-                             offsets.data(), MPI_INT, root, communicator));
-  std::vector<int> value_counts(ranks);
-  std::vector<int> value_offsets(ranks);
-  if (rank == root) {
-    for (int sender = 0; sender < ranks; ++sender) {
-      value_counts[sender] = 4 * counts[sender];
-      value_offsets[sender] = 4 * offsets[sender];
-    }
-  }
-  BL_MPI_REQUIRE(MPI_Gatherv(
-      local_values.data(), 4 * local_count,
-      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
-      gathered_values.data(), value_counts.data(), value_offsets.data(),
-      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(), root,
-      communicator));
-  if (rank != root) {
-    return;
-  }
-
-  std::vector<int> gathered_index(points.size(), -1);
-  for (int index = 0; index < gathered_positions.size(); ++index) {
-    int const position = gathered_positions[index];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        position >= 0 && position < points.size() &&
-            gathered_index[position] < 0,
-        "Sample point has a duplicate or missing owner.");
-    gathered_index[position] = index;
-  }
-
+  gather.Collect(buffers, device_values, 1, 4);
   for (int position = 0; position < points.size(); ++position) {
-    int const index = gathered_index[position];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(index >= 0, "Sample point has no owner.");
     auto const& point = points[position];
     auto const& geometry = levels[point.level]->DomainGeometry();
     output << point_offset + position;
@@ -145,9 +89,8 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
                      0.5) *
                         geometry.CellSize(axis);
     }
-    for (int component = 0; component < 4; ++component) {
-      output << ',' << gathered_values[4 * index + component];
-    }
+    for (auto value : gather.Values(buffers, position, 0))
+      output << ',' << value;
     output << '\n';
   }
 }
@@ -173,6 +116,8 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     output << "point,x,y,z,level,i,j,k,cell_x,cell_y,cell_z,rho,ux,uy,uz\n"
            << std::setprecision(17);
   }
+  auto const grid = PointLevels(levels);
+  PointBuffers buffers;
   std::size_t point_offset = 0;
   while (true) {
     std::vector<PointLocation> requested;
@@ -184,8 +129,8 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     if (batch_count == 0) {
       break;
     }
-    WriteSamplePointBatch(levels, std::move(requested), output, point_offset,
-                          mask);
+    WriteSamplePointBatch(levels, grid, buffers, std::move(requested), output,
+                          point_offset, mask);
     point_offset += batch_count;
   }
   if (rank == root) {
