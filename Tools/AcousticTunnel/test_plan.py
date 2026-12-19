@@ -6,8 +6,9 @@ import struct
 import tempfile
 import unittest
 
-from plan import HERE, design, flow_keys, geometry, prepare, run_config
-from workflow import verified
+from plan import HERE, design, flow_keys, geometry, prepare, receivers, run_config
+from trial import TrialLog, verified
+from view import layout
 
 
 class TunnelDesign(unittest.TestCase):
@@ -15,6 +16,38 @@ class TunnelDesign(unittest.TestCase):
         self.spec = json.loads((HERE / "trial.json").read_text())
         self.examples = HERE.parents[1] / "Examples"
         self.body = self.examples / "NonconvexSTL/body.stl"
+
+    def test_log_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "check.log"
+            path.write_text(
+                "# model_level level=0\n# model_level level=1\n"
+                "FWH_BOX_EXTRA panels=9\nFWH_BOX panels=4 tag=a=b\n"
+                "# CONFIG_OK preprocess\n# FWH_BOX panels=8\nmodel_level level=9\n"
+            )
+            log = TrialLog(path, "# model_level", "FWH_BOX", "# CONFIG_OK")
+            self.assertEqual(
+                log.records["# model_level"], [{"level": "0"}, {"level": "1"}]
+            )
+            self.assertEqual(log.single("FWH_BOX"), {"panels": "4", "tag": "a=b"})
+            for name in ("# model_level", "# CONFIG_OK"):
+                with (
+                    self.subTest(key=name),
+                    self.assertRaisesRegex(ValueError, "expected one"),
+                ):
+                    log.single(name)
+
+    def test_observers_and_wake(self):
+        self.assertEqual(
+            receivers(10.0),
+            "id,x,y,z\ndownstream,26.0,16,16\nside,16,26.0,16\nupstream,6.0,16,16\n",
+        )
+        sheet = design(self.spec)
+        for x, pixel in [(17.5625, 431.25), (17.25, 400)]:
+            image = layout(
+                self.body.parent, sheet, x * sheet["inputs"]["length_unit_m"]
+            )
+            self.assertIn(f"M{pixel} 40V390", image)
 
     def test_dimensions(self):
         p = design(self.spec)

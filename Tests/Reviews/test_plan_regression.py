@@ -13,6 +13,35 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_tunnel_scope(self):
+        for file, required in {
+            "test_plan.py": {"p0-unit"},
+            "report.py": {"p0-report"},
+            "view.py": {"p0-unit", "p0-report"},
+            "plan.py": {"p0-unit", "p0-run", "p0-report"},
+            "trial.py": {"p0-unit", "p0-run", "p0-report"},
+            "verify_substeps.py": {"p0-substeps"},
+            "workflow.py": {"p0-unit", "p0-run"},
+            "trial.json": {"p0-unit", "p0-run"},
+        }.items():
+            path = "Tools/AcousticTunnel/" + file
+            with self.subTest(path=path):
+                result = regression.plan([path])
+                self.assertEqual(set(result["additional"]), required)
+                self.assertFalse(result["jobs"] or result["unmapped"])
+                self.assertEqual(
+                    set(regression.plan([path], core_only=True)["excluded"]), required
+                )
+        for template in ("FixedSTL/external.inputs", "NonconvexSTL/body.stl"):
+            result = regression.plan(["Examples/" + template])
+            self.assertIn("installed", result["jobs"])
+            self.assertIn("p0-run", result["additional"])
+        self.assertNotIn(
+            "p0-run", regression.plan(["Examples/FixedSTL/body.stl"])["additional"]
+        )
+        unknown = "Tools/AcousticTunnel/unknown.py"
+        self.assertEqual(regression.plan([unknown])["unmapped"], [unknown])
+
     def test_planar_les_fwh(self):
         paths = [
             "Source/Application/Checkpoint.cpp",

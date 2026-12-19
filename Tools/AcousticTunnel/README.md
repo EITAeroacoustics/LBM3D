@@ -8,12 +8,15 @@ P0.7 已完成[自动复跑](../../Docs/P0.7-independent-replay.md)，详见[验
 
 Linux Bash，Python 3.10、NumPy 1.26.4、h5py 3.12.1、Open MPI、CUDA。准备主线运行包和[独立声学工具](../../Docs/FWH-P6-install.md)。本工作站可按下列步骤复跑，其他安装按实际目录设置 PATH 和 EXAFLOW_RUNTIME。使用者应先确认设备空闲。工作目录需要支持硬链接。运行包与脚本目录只读，输出目录必须是新路径。
 
-在本目录启动，下列命令使用第一张已分配的卡进行流场预检和求解。采样与 CPU 离线回放可拆开执行。
+## 固定外形快速入门
+
+从安装版本的工具目录启动。以下用已分配的 0、2 卡举例，预检与主例只用第一张，续算桥段使用两张。采样与 CPU 离线回放可拆开执行。
 
 ```bash
-source ~/workspace/LBM/env.sh
-export PATH="$EXAFLOW_DEV/tunnel/p6/bin:$PATH"
-export CUDA_VISIBLE_DEVICES=0,1
+set -eo pipefail
+source "$HOME/workspace/LBM/env.sh" current
+cd "$EXAFLOW_RELEASE_SRC/Tools/AcousticTunnel"
+export CUDA_VISIBLE_DEVICES=0,2
 export PYTHONDONTWRITEBYTECODE=1
 case_root=$(mktemp -d)
 case_dir="$case_root/demo"
@@ -33,6 +36,8 @@ echo "$case_dir/report.html"
 
 ## 跨卡续算与离线改测点
 
+接续上面的主例。只改测点时，单独执行下方的 `move`，无需重新求解。完整对照才依次执行全部命令，每个动作只执行一次。`--full` 需要三个回放目录及恢复链齐全。
+
 ```bash
 python3 workflow.py restart "$case_dir"
 python3 workflow.py compare "$case_dir"
@@ -43,7 +48,23 @@ python3 view.py "$case_dir"
 
 `restart` 串行执行关闭声源采集的对照、1→2 卡桥段与 2→1 卡尾段。只允许两张不同 GPU，按 Open MPI 本地 rank 绑定。`listen` 单独复制封卷的 XDMF 和 HDF5。`compare` 通过 `../resume/fwh.xdmf` 读取恢复归档，`move` 通过 `../fwh.xdmf` 读取原档并将三个测点半径增加 10%。搬迁时保留整个案例目录的相对结构。报告复核任务文件、测点和压力表摘要，兼容旧目录中的独立归档副本。`--full` 复核全部对照。原始父档及断点不可改名。若未提供额外细步验证，报告保留 `fine_coverage=false`。使用新目录重试，避免与已有输出混用。
 
-将 `trial.json` 的 `velocity_m_s` 改为 10.0 并另存，使用新的案例目录从 `plan.py` 重做。尝试将 `max_spacing_hz` 降至 100，应在 CPU 阶段提示频率分辨率不足。记录执行方式、环境、两个案例路径、恢复与拒绝结果。
+## 改来流
+
+另存试验单，原案例及声源保持不变。沿用快速入门的环境与 `case_root`，在工具目录生成 D 例。
+
+```bash
+python3 - "$case_root/D.json" <<'PYTHON'
+import json, sys
+from pathlib import Path
+spec = json.loads(Path("trial.json").read_text())
+spec["velocity_m_s"] = 10.0
+Path(sys.argv[1]).write_text(json.dumps(spec))
+PYTHON
+case_dir="$case_root/D"
+python3 plan.py "$case_root/D.json" "$EXAFLOW_RUNTIME/share/exaflow" "$case_dir"
+```
+
+按快速入门从 `workflow.py flow` 运行至 `view.py`。不要复用 B 的前处理包或仅修改回放背景速度。三类负例随[自动验收](../../Docs/P0.7-independent-replay.md)执行。
 
 ## 开发验证专用
 

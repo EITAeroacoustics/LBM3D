@@ -1,14 +1,15 @@
 """Independent numerical checks and SI exports for an isolated tunnel trial."""
 
 import argparse
+from collections import defaultdict
 import csv
 import json
 from pathlib import Path
 import h5py
 import numpy as np
 
-from plan import job_config, BOX, require, save, near, sha
-from workflow import REPLAY, observer_text, verified, rows, single, budget, MIB
+from plan import job_config, receiver_points, BOX, require, save, near, sha
+from trial import MIB, REPLAY, TrialLog, budget, observer_text, verified
 
 
 def polygons(vertices, conn, values):
@@ -163,14 +164,13 @@ def archive(root, sheet, compare_restart):
     return result
 
 
-def diagnostics(root, s, full):
-    log = root / "solve.log"
+def diagnostics(root, s, full, log):
     n = s["steps"]
     result = {}
-    levels = [(0, rows(log, "LBM_COMPOSITE_EXTREMA"))]
+    levels = [(0, log.records["LBM_COMPOSITE_EXTREMA"])]
     obs = root / "observed/solve.log"
     if full and obs.exists():
-        steps = rows(obs, "TUNNEL_STEP")
+        steps = TrialLog(obs, "TUNNEL_STEP").records["TUNNEL_STEP"]
         for level in range(1, 4):
             levels.append((level, [r for r in steps if int(r["level"]) == level]))
         result["diagnostic_aa_bytes"] = compare(
@@ -200,7 +200,7 @@ def diagnostics(root, s, full):
             min_rho=density.min(),
         )
     result["fine_coverage"] = len(levels) == 4
-    balance = rows(log, "LBM_OPEN_MASS")
+    balance = log.records["LBM_OPEN_MASS"]
     require(len(balance) == n, "incomplete mass budget")
     for j, r in enumerate(balance):
         a = {k: float(v) for k, v in r.items()}
@@ -223,12 +223,11 @@ def diagnostics(root, s, full):
     return result
 
 
-def loads(root, s):
+def loads(root, s, series):
     p = s["inputs"]
     length = p["length_unit_m"]
     area = p["reference_area_m2"]
     ref = 0.5 * p["density_kg_m3"] * p["velocity_m_s"] ** 2 * area
-    series = rows(root / "solve.log", "LBM_IBM_LOAD")
     require(
         [int(r["step"]) for r in series] == list(range(1, s["steps"] + 1)), "load clock"
     )
@@ -326,25 +325,24 @@ def acoustic(root, s):
         < min(w["last"] for w in windows.values()),
         "no common window",
     )
-    count = 0
+    axes = defaultdict(list)
+    for row in series:
+        key = row["estimate"], row["id"], row["domain"]
+        axes[key].append(float(row["time_or_frequency"]))
+    points = receiver_points(s["receiver_radius"])
     for name, w in windows.items():
-        for point in ("downstream", "side", "upstream"):
+        for point in points:
             for kind, values in [
                 ("time", w["first"] + np.arange(w["samples"]) * s["stride"]),
                 ("frequency", np.array(s["bins"]) / s["steps"]),
             ]:
-                x = [
-                    float(r["time_or_frequency"])
-                    for r in series
-                    if (r["estimate"], r["id"], r["domain"]) == (name, point, kind)
-                ]
+                x = axes.pop((name, point, kind), [])
                 require(
                     len(x) == len(values) > 0
                     and np.allclose(x, values, atol=1e-12, rtol=1e-12),
                     "missing receiver records",
                 )
-                count += len(x)
-    require(count == len(series), "extra result rows")
+    require(not axes, "extra result rows")
     with (root / "pressure_si.csv").open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow("surface id domain seconds_or_Hz real_Pa imag_Pa".split())
@@ -363,7 +361,7 @@ def acoustic(root, s):
                 ]
             )
     return dict(
-        rows=count,
+        rows=len(series),
         windows=windows,
         sha256=info["csv_sha256"],
         integration_s=info["performance"]["integration_s"],
@@ -373,12 +371,22 @@ def acoustic(root, s):
 def review(root, full):
     s = verified(root)
     n = s["steps"]
+    preflight = budget(root, s)
+    log = TrialLog(
+        root / "solve.log",
+        "LBM_COMPOSITE_EXTREMA",
+        "LBM_OPEN_MASS",
+        "LBM_IBM_LOAD",
+        "LBM_IBM_MOMENT_CENTER",
+        "LBM_RESOURCE",
+        "FWH_COST",
+    )
     report = dict(
         scope="workflow_only",
         plan=s,
-        preflight=budget(root, s),
-        flow=diagnostics(root, s, full),
-        wake=loads(root, s),
+        preflight=preflight,
+        flow=diagnostics(root, s, full, log),
+        wake=loads(root, s, log.records["LBM_IBM_LOAD"]),
         surfaces=archive(root, s, full),
         acoustics=acoustic(root / "listen", s),
     )
@@ -395,7 +403,7 @@ def review(root, full):
             report["restored"]["sha256"] == report["acoustics"]["sha256"],
             "changed pressure CSV",
         )
-    center = single(root / "solve.log", "LBM_IBM_MOMENT_CENTER")
+    center = log.single("LBM_IBM_MOMENT_CENTER")
     report["moment_origin_m"] = [
         float(center[k]) * s["inputs"]["length_unit_m"] for k in "xyz"
     ]
@@ -403,7 +411,7 @@ def review(root, full):
         s["steps"] * s["u"] * s["inputs"]["length_unit_m"] / s["inputs"]["diameter_m"]
     )
     report["acoustic_label"] = "startup_only_no_SPL"
-    records = rows(root / "solve.log", "LBM_RESOURCE")
+    records = log.records["LBM_RESOURCE"]
     device = max(int(r["device_used_bytes"]) for r in records)
     host = max(int(r["peak_rss_kib"]) for r in records) * 1024
     require(
@@ -415,7 +423,7 @@ def review(root, full):
         device_max_logged=device,
         rss_peak=host,
         run_s=float(next(r["seconds"] for r in records if r["phase"] == "run")),
-        sampling=single(root / "solve.log", "FWH_COST"),
+        sampling=log.single("FWH_COST"),
     )
     save(root / "review.json", report)
     print(json.dumps(report["flow"]), report["acoustics"])

@@ -37,14 +37,20 @@ def chart(series, unit):
     )
 
 
-def layout(root, s):
+def layout(root, s, wake_x_m):
     import struct
 
+    # Both views use the same box relative to the reference point.
+    cx, cy, _ = s["origin"]
+    lo, hi = s["box"]
+    dx, dy = lo[0] - cx, cy - hi[1]
+    width, height = hi[0] - lo[0], hi[1] - lo[1]
+    wake_x = 275 + 100 * (wake_x_m / s["inputs"]["length_unit_m"] - cx)
     data = (root / "body.stl").read_bytes()
     faces = []
     for k in range(96, len(data), 50):
         points = " ".join(
-            f"{100 * (x - 14) + 75:.2f},{100 * (18 - y) + 25:.2f}"
+            f"{275 + 100 * (x - cx):.2f},{225 + 100 * (cy - y):.2f}"
             for x, y, _ in struct.iter_unpack("<fff", data[k : k + 36])
         )
         faces.append(
@@ -55,23 +61,23 @@ def layout(root, s):
     size = 32 * scale
     radius = r * scale
     return f"""<article style="grid-column:1/-1"><h2>试验布置 · 沿 z 轴俯视</h2>
-    <svg viewBox="0 0 1060 410" style="font-size:17px">
+    <svg viewBox="0 0 1060 450" style="font-size:17px">
     <rect x="75" y="25" width="400" height="400" fill="#f1f6f7"/>
-    <rect x="175" width="225" y="125" height="200" fill="none" stroke="#2255a1" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="{275 + 100 * dx}" y="{225 + 100 * dy}" width="{100 * width}" height="{100 * height}" fill="none" stroke="#2255a1" stroke-width="2" stroke-dasharray="5 4"/>
     {"".join(faces)}
-    <path d="M431.25 40V390" stroke="#bc6418" stroke-width="2"/>
+    <path d="M{wake_x:g} 40V390" stroke="#bc6418" stroke-width="2"/>
     <path d="M90 225H150l-10 -6m10 6l-10 6" fill="none" stroke="#133544" stroke-width="2"/>
     <text x="94" y="208">+x</text><text x="178" y="111">固定包络盒</text><text x="325" y="373">尾迹截面</text>
     <text x="90" y="52">最细层　4 × 4</text>
     <g transform="translate(770,220)"><rect x="{-size / 2}" y="{-size / 2}" width="{size}" height="{size}" stroke="#92a7b0" fill="#f7f9fa"/>
     <path d="M{-radius} 0H{radius}M0 0V{-radius}" stroke="#56727c" stroke-dasharray="4 3"/>
-    <rect x="{-scale}" y="{-scale}" width="{scale * 2.25}" height="{scale * 2}" fill="#047c78"/>
+    <rect x="{scale * dx}" y="{scale * dy}" width="{scale * width}" height="{scale * height}" fill="#047c78"/>
     <text x="0" y="32" text-anchor="middle">参考原点</text>
     <circle cx="{-radius}" cy="0" r="6" fill="#bc6418"/><text text-anchor="end" x="{-radius - 12}" y="6">逆流</text>
     <circle cx="{radius}" cy="0" r="6" fill="#047c78"/><text x="{radius + 12}" y="6">顺流</text>
     <circle cx="0" cy="{-radius}" r="6" fill="#2255a1"/><text x="0" y="{-radius - 12}" text-anchor="middle">横向</text></g>
     <text x="645" y="395">全域与测点　·　+ y 向上</text></svg>
-    <p>左图来自本次 STL，长度按无量纲格距表示。右图测点以 (16, 16, 16) 为中心，源区方框表示包络。</p></article>"""
+    <p>左图来自本次 STL，长度按无量纲格距表示。右图测点以 {tuple(s["origin"])} 为中心，源区方框表示包络。</p></article>"""
 
 
 def render(root):
@@ -83,28 +89,17 @@ def render(root):
         with (root / name).open() as f:
             return list(csv.DictReader(f))
 
-    sound = read("listen/pressure_si.csv")
+    labels = {"downstream": "顺流", "side": "横向", "upstream": "逆流"}
+    sound = {(surface, name): [] for surface in ("solid", "box") for name in labels}
+    for row in read("listen/pressure_si.csv"):
+        if row["domain"] == "time":
+            sound[row["surface"], row["id"]].append(
+                (float(row["seconds_or_Hz"]) * 1e6, float(row["real_Pa"]))
+            )
 
     def traces(surface):
         return chart(
-            [
-                (
-                    label,
-                    [
-                        (float(r["seconds_or_Hz"]) * 1e6, float(r["real_Pa"]))
-                        for r in sound
-                        if r["domain"] == "time"
-                        and r["id"] == name
-                        and r["surface"] == surface
-                    ],
-                )
-                for name, label in [
-                    ("downstream", "顺流"),
-                    ("side", "横向"),
-                    ("upstream", "逆流"),
-                ]
-            ],
-            "Pa",
+            [(label, sound[surface, name]) for name, label in labels.items()], "Pa"
         )
 
     force = chart(
@@ -152,7 +147,7 @@ def render(root):
 <b>EXAFLOW　/　数值声学风洞　 ·　 P0</b><h1>静止非凸单体 · 启动段流程复核</h1>"""
     html += f"""<p>来流 {p["velocity_m_s"]:.4f} m/s　·　Re {s["re"]:.2f}　·　入口 Ma {s["ma"]:.5f}　·　Smagorinsky LES　·　四层固定网格</p>
     <aside><strong>仅验证流程。</strong> {s["steps"]} 粗步只覆盖 {data["convective_times"]:.3f} D/U，包含启动瞬态。以下时程用于核对单位、方向和数据衔接，不能判定工程声压级、稳态阻力或方案优劣。</aside>
-    <main>{layout(root, s)}<article><h2>流场与归档</h2><p>{coverage}。{restored}。</p>
+    <main>{layout(root, s, data["wake"]["actual_x_m"])}<article><h2>流场与归档</h2><p>{coverage}。{restored}。</p>
     <table><tr><th>范围</th><th>步数</th><th>最大 Ma</th><th>峰值步</th><th>最小 f</th></tr>{table}</table>
     <p>最大相对质量残差 {flow["max_abs_relative_residual"]:.3g}。尾迹截面实际位置 x = {data["wake"]["actual_x_m"] * 1000:.4g} mm。</p></article>
     <article><h2>采集与回放</h2><p>固壁 {data["surfaces"]["solid"]["rows"]:,} 面元，闭合盒 {s["box_panels"]:,} 面元。三点距参考原点 {1000 * p["receiver_radius_m"]:.3g} mm，分别位于 +x、+y、−x。</p>

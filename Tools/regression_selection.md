@@ -2,6 +2,18 @@
 
 日常只跑受影响的功能、依赖和未关闭的失败项。先做本地检查，再安排需要工作站的测试。**球体最高 D96**，包括代码改动、CI、专项、故障复测和软件定版。
 
+## 静止外形风洞
+
+`additional` 列出需另行执行的检查。只改报告时无需重新推进流场。使用 `--core-only` 会排除这些专项，不能据此判定风洞验收。
+
+| 选择项 | 最小检查 |
+|---|---|
+| `p0-unit` | `python3 -B -m unittest discover -s Tools/AcousticTunnel`，只用标准库 |
+| `p0-report` | 在历史副本上运行候选 `report.py` 与 `view.py`。仅齐备对照时加 `--full`，比较 JSON、CSV 和图中位置 |
+| `p0-run` | [独立复跑](../Docs/P0.7-independent-replay.md)，核对实际运行版本 |
+| `p0-substeps` | 核对完整细步证据和版本，仅按[诊断步骤](AcousticTunnel/README.md#开发验证专用)补缺 |
+| `p0-evidence` | 核对原始记录、清单和程序来源，保持原件只读 |
+
 ## 回归收尾清理
 
 常规回归由执行者负责收尾。同一批次共用的数据在最后一个依赖任务完成后清理。
