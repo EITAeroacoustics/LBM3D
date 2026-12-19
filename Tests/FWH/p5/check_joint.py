@@ -14,11 +14,12 @@ import numpy as np
 from verify import close, geometry, moving_surfaces, read_frames, same
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import selected_devices  # noqa: E402
 
 
 def launch(folder, binary, tag, mode, ranks=1):
-    devices = os.environ["CUDA_VISIBLE_DEVICES"].split(",")[:ranks]
-    assert len(set(devices)) == ranks and all(devices)
+    devices = selected_devices(os.environ, ranks)
     gpu = ",".join(devices)
     cmd = [binary, tag, mode]
     if ranks > 1:

@@ -73,7 +73,8 @@ def budget(root, plan, *, reserve=False):
     )
     pre = (root / "precheck.log").read_text()
     require(
-        "CONFIG_OK preprocess" in pre and check.records["# CONFIG_OK"],
+        pre.splitlines().count("# CONFIG_OK preprocess levels=4") == 1
+        and len(check.records["# CONFIG_OK"]) == 1,
         "preflight incomplete",
     )
     flow_keys(pre, plan["u"])
@@ -119,7 +120,7 @@ def budget(root, plan, *, reserve=False):
         and (not reserve or disk < shutil.disk_usage(root).free),
         "insufficient disk reservation",
     )
-    require(aa < p["gpu_limit_mib"] * MIB, "AA alone exceeds GPU budget")
+    require(0 < aa < p["gpu_limit_mib"] * MIB, "invalid AA size or GPU budget exceeded")
     return dict(
         aa_bytes=aa,
         archive_payload_bytes=size,

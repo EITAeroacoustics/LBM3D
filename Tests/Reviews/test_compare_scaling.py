@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from Benchmarks.TGV3D.rank_gpu import assigned_device
 from Benchmarks.SquareDuctScaling.T16_square_duct_scaling import (
     HERE,
     Launch,
@@ -241,6 +242,21 @@ class ScalingSetupTest(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("CUDA_VISIBLE_DEVICES", result.stderr)
+
+    def test_active_gpu_map_stays_inside_allocation(self):
+        env = dict(
+            OMPI_COMM_WORLD_LOCAL_SIZE="2",
+            OMPI_COMM_WORLD_LOCAL_RANK="1",
+            CUDA_VISIBLE_DEVICES="0,2",
+        )
+        self.assertEqual(assigned_device(env), "2")
+        self.assertEqual(assigned_device(dict(env, CUDA_VISIBLE_DEVICES="0, 2")), "2")
+        self.assertEqual(assigned_device(dict(env, LBM_GPU_MAP="2,0,1")), "0")
+        for invalid in ("0,1", "0,0", "0", "0,", ""):
+            with self.subTest(mapping=invalid), self.assertRaises(SystemExit):
+                assigned_device(dict(env, LBM_GPU_MAP=invalid))
+        with self.assertRaises(SystemExit):
+            assigned_device(dict(env, CUDA_VISIBLE_DEVICES="", LBM_GPU_MAP="0,2"))
 
     def test_grid_presets_and_overrides(self):
         args = argparse.Namespace(

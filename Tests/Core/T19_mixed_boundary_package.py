@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -16,6 +15,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "Benchmarks" / "TGV3D"))
+from compare_field_summary import sha256  # noqa: E402
+from rank_gpu import launch_prefix  # noqa: E402
 from T11_mpi_bitwise import run  # noqa: E402
 
 
@@ -83,13 +84,10 @@ def main() -> None:
     # Rejection tests change cwd to the scenario before reading its package.
     args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
-    env = os.environ.copy()
-    env.pop("CUDA_VISIBLE_DEVICES", None)
-    env.pop("LBM_GPU_MAP", None)
     report = {
         "status": "running",
         "targets": sorted(set(args.only or ["all"])),
-        "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
+        "solver_sha256": sha256(args.solver),
         "runs": [],
     }
     for (
@@ -241,7 +239,6 @@ def main() -> None:
                 [str(args.preprocess.resolve(strict=True)), str(inputs)],
                 stdout=output,
                 stderr=subprocess.STDOUT,
-                env=env,
                 check=True,
             )
         header = (package / "Header").read_text().splitlines()
@@ -253,10 +250,8 @@ def main() -> None:
         ):
             raise ValueError(f"{name} boundary was not stored in the case package")
         report[name] = {
-            "input_sha256": hashlib.sha256(inputs.read_bytes()).hexdigest(),
-            "package_header_sha256": hashlib.sha256(
-                (package / "Header").read_bytes()
-            ).hexdigest(),
+            "input_sha256": sha256(inputs),
+            "package_header_sha256": sha256(package / "Header"),
         }
         for steps in (0, 1, 2, 10):
             baseline = None
@@ -318,7 +313,7 @@ def main() -> None:
                         "amrex.the_arena_init_size=0",
                     ],
                     cwd=scenario,
-                    env=env,
+                    env=launch_prefix(os.environ, 1, gpu=True)[1],
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -344,7 +339,6 @@ def main() -> None:
                 [str(args.preprocess.resolve(strict=True)), str(single_cell_inputs)],
                 capture_output=True,
                 text=True,
-                env=env,
                 timeout=30,
                 check=False,
             )
@@ -368,7 +362,6 @@ def main() -> None:
                 [str(args.preprocess.resolve(strict=True)), str(thin_x_inputs)],
                 capture_output=True,
                 text=True,
-                env=env,
                 timeout=30,
                 check=False,
             )

@@ -20,7 +20,6 @@
 
 #include <AMReX_BoxIterator.H>
 #include <numeric>
-#include <optional>
 #include <set>
 #include <cstdio>
 #include <stdexcept>
@@ -34,6 +33,46 @@
 #include <vector>
 
 namespace lbm3d {
+
+struct MomentGrid {
+  amrex::BoxArray patches;
+  amrex::DistributionMapping mapping;
+  std::vector<int> selected_to_original, original_to_selected;
+};
+
+struct DeviceCentroids {
+  amrex::Gpu::DeviceVector<std::size_t> starts;
+  amrex::Gpu::DeviceVector<int> offsets;
+  amrex::Gpu::DeviceVector<double> weights;
+  void Load(CentroidTable const& table, amrex::GrowthStrategy growth) {
+    auto upload = [growth](auto const& src, auto& dst) {
+      dst.resize(src.size(), growth);
+      amrex::Gpu::copy(amrex::Gpu::hostToDevice, src.begin(), src.end(),
+                       dst.begin());
+    };
+    upload(table.starts, starts);
+    upload(table.offsets, offsets);
+    upload(table.weights, weights);
+  }
+};
+
+struct MomentFrame::Storage {
+  amrex::MultiFab field;
+  std::shared_ptr<MomentGrid const> grid;
+  LBM3D const* owner = nullptr;
+  int step = -1;
+  OutputMask const* mask = nullptr;
+  int level = -1;
+  std::vector<std::size_t> starts;
+  amrex::Gpu::DeviceVector<amrex::Long> excluded;
+  DeviceCentroids staging;
+  amrex::Gpu::DeviceVector<double> device;
+  amrex::Gpu::PinnedVector<double> host;
+  std::vector<double> samples;
+};
+MomentFrame::MomentFrame() : storage(std::make_unique<Storage>()) {}
+MomentFrame::~MomentFrame() = default;
+void MomentFrame::Begin() { storage->owner = nullptr; }
 
 namespace {
 
@@ -68,10 +107,39 @@ std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
   return needed;
 }
 
+// Convert valid-box indices to offsets in the grown density component once.
+// The device list lives through all MFIter streams and the halo exchange.
+void BindShell(MomentFrame::Storage& work,
+               std::shared_ptr<MomentGrid const> const& grid,
+               OutputMask const& mask, int level, int components) {
+  if (work.grid == grid && work.mask == &mask && work.level == level &&
+      work.field.nComp() == components)
+    return;
+  work.field.clear();
+  work.field.define(grid->patches, grid->mapping, components,
+                    density_ghost_cells);
+  std::vector<amrex::Long> offsets;
+  work.starts.assign(1, 0);
+  for (int patch : work.field.IndexArray()) {
+    auto const id = grid->selected_to_original[patch];
+    auto const& valid = grid->patches[patch];
+    auto const grown = amrex::grow(valid, density_ghost_cells);
+    for (auto const& entry : mask.Entries(level, id))
+      offsets.push_back(grown.index(valid.atOffset(entry.offset)));
+    work.starts.push_back(offsets.size());
+  }
+  work.excluded.resize(offsets.size(), amrex::GrowthStrategy::Exact);
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
+                   work.excluded.begin());
+  work.grid = grid;
+  work.mask = &mask;
+  work.level = level;
+}
+
 template <int N, class Source>
-amrex::MultiFab
-MakeMomentShell(Source const& solver, OutputMask const& mask, int finest_level,
-                SurfaceSamplingPlan const& plan, MomentCost& cost) {
+void FillMomentShell(Source const& solver, OutputMask const& mask,
+                     int finest_level, SurfaceSamplingPlan const& plan,
+                     MomentCost& cost, MomentFrame::Storage& work) {
   double start = MPI_Wtime();
   constexpr bool direct = std::is_same_v<Source, amrex::MultiFab>;
   auto const& distribution = [&]() -> auto const& {
@@ -80,8 +148,9 @@ MakeMomentShell(Source const& solver, OutputMask const& mask, int finest_level,
     else
       return solver.DistributionState();
   }();
-  auto const& selected_to_original = plan.selected_to_original;
-  amrex::MultiFab rho(plan.patches, plan.mapping, N, density_ghost_cells);
+  BindShell(work, plan.grid, mask, finest_level, N);
+  auto const& selected_to_original = plan.grid->selected_to_original;
+  auto& rho = work.field;
   rho.setVal(std::numeric_limits<double>::quiet_NaN());
   auto const physical = [&]() {
     if constexpr (direct)
@@ -113,35 +182,23 @@ MakeMomentShell(Source const& solver, OutputMask const& mask, int finest_level,
         }
       });
     }
-    // The package records every solid or cut cell in the surface bounds.
-    // Only complete fluid cells participate in point reconstruction.
-    auto const& fluid_records = mask.Entries(finest_level, original_box);
-    if (!fluid_records.empty()) {
-      std::vector<std::array<int, 3>> excluded_cells;
-      excluded_cells.reserve(fluid_records.size());
-      for (auto const& record : fluid_records) {
-        auto const cell = mfi.validbox().atOffset(record.offset);
-        excluded_cells.push_back({cell[0], cell[1], cell[2]});
-      }
-      amrex::Gpu::DeviceVector<std::array<int, 3>> device_cells(
-          excluded_cells.size());
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, excluded_cells.begin(),
-                       excluded_cells.end(), device_cells.begin());
-      auto const* cells = device_cells.data();
+    auto const local = mfi.LocalIndex();
+    auto const start = work.starts[local];
+    auto const count = work.starts[local + 1] - start;
+    if (count) {
+      auto const* offsets = work.excluded.data() + start;
+      auto* values = rho[mfi].dataPtr();
       double const invalid = std::numeric_limits<double>::quiet_NaN();
-      amrex::ParallelFor(static_cast<int>(excluded_cells.size()),
-                         [=] AMREX_GPU_DEVICE(int index) noexcept {
-                           auto const& cell = cells[index];
-                           output(cell[0], cell[1], cell[2]) = invalid;
+      amrex::ParallelFor(count,
+                         [=] AMREX_GPU_DEVICE(std::size_t index) noexcept {
+                           values[offsets[index]] = invalid;
                          });
-      amrex::Gpu::streamSynchronizeAll();
     }
   }
   double halo = MPI_Wtime();
   rho.FillBoundary();
   cost.shell += halo - start;
   cost.halo += MPI_Wtime() - halo;
-  return rho;
 }
 
 } // namespace
@@ -488,22 +545,7 @@ CentroidTable MakeTable(amrex::Geometry const& geom,
   return table;
 }
 
-template <class T> amrex::Gpu::DeviceVector<T> Upload(std::vector<T> const& v) {
-  amrex::Gpu::DeviceVector<T> d(v.size());
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, v.begin(), v.end(), d.begin());
-  return d;
-}
-
 } // namespace
-
-struct DeviceCentroids {
-  amrex::Gpu::DeviceVector<std::size_t> starts;
-  amrex::Gpu::DeviceVector<int> offsets;
-  amrex::Gpu::DeviceVector<double> weights;
-  explicit DeviceCentroids(CentroidTable const& t)
-      : starts(Upload(t.starts)), offsets(Upload(t.offsets)),
-        weights(Upload(t.weights)) {}
-};
 
 std::size_t CacheCentroids(SurfaceSamplingPlan& plan, std::size_t budget) {
   std::size_t used = 0;
@@ -513,7 +555,10 @@ std::size_t CacheCentroids(SurfaceSamplingPlan& plan, std::size_t budget) {
                  t.weights.size() * sizeof(double);
     if (t.resident || t.weights.empty() || bytes > budget - used)
       continue;
-    t.resident = std::make_shared<DeviceCentroids>(t);
+    auto table = std::make_shared<DeviceCentroids>();
+    // Static device capacities must fit the declared CSR budget.
+    table->Load(t, amrex::GrowthStrategy::Exact);
+    t.resident = std::move(table);
     // Upload is synchronous. Release the host CSR only for resident tables.
     decltype(t.starts){}.swap(t.starts);
     decltype(t.offsets){}.swap(t.offsets);
@@ -525,23 +570,22 @@ std::size_t CacheCentroids(SurfaceSamplingPlan& plan, std::size_t budget) {
 
 namespace {
 template <int N>
-std::vector<double>
-SampleCentroids(amrex::MultiFab const& density, int selected,
-                CentroidTable const& table, SurfelBoxData const& box,
-                std::string const& name, std::string& error) {
+void SampleCentroids(amrex::MultiFab const& density, int selected,
+                     CentroidTable const& table, SurfelBoxData const& box,
+                     std::string const& name, std::string& error,
+                     MomentFrame::Storage& work, double* result) {
   int n = int(box.facets.size());
-  if (!n)
-    return {};
-  std::optional<DeviceCentroids> temporary;
-  auto const& device_table =
-      table.resident ? *table.resident : temporary.emplace(table);
+  if (!table.resident)
+    work.staging.Load(table, amrex::GrowthStrategy::Poisson);
+  auto const& device_table = table.resident ? *table.resident : work.staging;
   auto const* s = device_table.starts.data();
   auto const* o = device_table.offsets.data();
   auto const* w = device_table.weights.data();
   auto const& fab = density[selected];
   auto const* field = fab.dataPtr();
   auto stride = fab.box().numPts();
-  amrex::Gpu::DeviceVector<double> device(N * n);
+  auto& device = work.device;
+  device.resize(N * n);
   auto* out = device.data();
   amrex::ParallelFor(n, [=] AMREX_GPU_DEVICE(int i) noexcept {
     int bad =
@@ -552,10 +596,11 @@ SampleCentroids(amrex::MultiFab const& density, int selected,
       out[N * i] = 0;
     }
   });
-  amrex::Gpu::PinnedVector<double> host(device.size());
+  auto& host = work.host;
+  host.resize(device.size());
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
                    host.begin());
-  amrex::Gpu::streamSynchronizeAll();
+  // Gpu::copy above blocks until the host range is ready.
   for (int i = 0; i < n && error.empty(); ++i) {
     if (host[N * i] < 0) {
       auto iv = fab.box().atOffset(int(-host[N * i]) - 1);
@@ -569,9 +614,42 @@ SampleCentroids(amrex::MultiFab const& density, int selected,
                   " invalid reconstructed field";
     }
   }
-  return {host.begin(), host.end()};
+  std::copy(host.begin(), host.end(), result);
 }
 } // namespace
+
+static std::shared_ptr<MomentGrid const>
+MakeGrid(std::vector<int> const& needed, amrex::BoxArray const& boxes,
+         amrex::DistributionMapping const& mapping) {
+  auto grid = std::make_shared<MomentGrid>();
+  amrex::BoxList selected;
+  amrex::Vector<int> owners;
+  grid->original_to_selected.assign(boxes.size(), -1);
+  for (int i = 0; i < boxes.size(); ++i)
+    if (needed[i]) {
+      grid->original_to_selected[i] = int(owners.size());
+      grid->selected_to_original.push_back(i);
+      selected.push_back(boxes[i]);
+      owners.push_back(mapping[i]);
+    }
+  grid->patches = amrex::BoxArray(std::move(selected));
+  grid->mapping = amrex::DistributionMapping(std::move(owners));
+  return grid;
+}
+
+void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
+                     amrex::BoxArray const& boxes,
+                     amrex::DistributionMapping const& mapping) {
+  if (plans.size() < 2)
+    return;
+  std::vector<int> needed(boxes.size());
+  for (auto plan : plans)
+    for (int i : plan->grid->selected_to_original)
+      needed[i] = 1;
+  auto grid = MakeGrid(needed, boxes, mapping);
+  for (auto plan : plans)
+    plan->grid = grid;
+}
 
 SurfaceSamplingPlan MakeSurfaceSamplingPlan(
     amrex::Geometry const& geom, amrex::BoxArray const& boxes,
@@ -582,24 +660,15 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
   plan.label = std::move(label) + " level=" + std::to_string(level);
   plan.facets = std::move(facets);
   auto needed = NeededBoxes(boxes, plan.facets);
-  amrex::BoxList selected;
-  amrex::Vector<int> owners;
-  plan.original_to_selected.assign(boxes.size(), -1);
-  for (int i = 0; i < boxes.size(); ++i)
-    if (needed[i]) {
-      plan.original_to_selected[i] = int(owners.size());
-      plan.selected_to_original.push_back(i);
-      selected.push_back(boxes[i]);
-      owners.push_back(mapping[i]);
-    }
-  plan.patches = amrex::BoxArray(std::move(selected));
-  plan.mapping = amrex::DistributionMapping(std::move(owners));
+  plan.grid = MakeGrid(needed, boxes, mapping);
   auto obstacles =
       GatherObstacles(boxes, mapping, mask, level,
                       all_bodies ? *all_bodies : plan.facets, geom, needed);
   std::string error;
   SupportCost cost;
+  plan.tables.reserve(plan.facets.size());
   for (auto const& box : plan.facets) {
+    plan.local_facets += box.facets.size();
     plan.tables.push_back(MakeTable(geom, boxes, box, obstacles, plan.label,
                                     error, cost, search));
     if (!error.empty())
@@ -613,59 +682,62 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
 }
 
 template <int N>
-static std::vector<std::vector<double>>
-SampleFields(int step, amrex::MultiFab const& density,
+static std::span<double const>
+SampleFields(int step, MomentFrame::Storage& work,
              SurfaceSamplingPlan const& plan, MomentCost& cost) {
   double start = MPI_Wtime();
-  auto const& local_facets = plan.facets;
-  auto const& original_to_selected = plan.original_to_selected;
-  std::vector<std::vector<double>> samples;
+  auto const& local = plan.facets;
+  auto& samples = work.samples;
   std::string error;
-  samples.reserve(local_facets.size());
-  for (std::size_t i = 0; i < local_facets.size(); ++i) {
-    samples.push_back(SampleCentroids<N>(
-        density, original_to_selected[local_facets[i].box_id], plan.tables[i],
-        local_facets[i], plan.label, error));
+  samples.resize(N * plan.local_facets);
+  std::size_t offset = 0;
+  for (std::size_t i = 0; i < local.size(); ++i) {
+    if (local[i].facets.empty())
+      continue;
+    int patch = plan.grid->original_to_selected[local[i].box_id];
+    SampleCentroids<N>(work.field, patch, plan.tables[i], local[i], plan.label,
+                       error, work, samples.data() + offset);
+    offset += N * local[i].facets.size();
   }
+  AMREX_ALWAYS_ASSERT(offset == samples.size());
   if (!error.empty())
     error += " step=" + std::to_string(step);
   CheckRanks(error);
   cost.reconstruction += MPI_Wtime() - start;
   return samples;
 }
-std::vector<std::vector<double>>
-SampleSurfaceDensity(LBM3D const& finest, OutputMask const& mask, int level,
-                     SurfaceSamplingPlan const& plan) {
+std::span<double const> SampleSurfaceDensity(LBM3D const& finest,
+                                             OutputMask const& mask, int level,
+                                             SurfaceSamplingPlan const& plan,
+                                             MomentFrame& frame) {
   MomentCost cost;
   BL_PROFILE("LBM.SampleSurfaceDensity");
-  auto field = MakeMomentShell<1>(finest, mask, level, plan, cost);
-  return SampleFields<1>(finest.Step(), field, plan, cost);
+  frame.Begin();
+  FillMomentShell<1>(finest, mask, level, plan, cost, *frame.storage);
+  return SampleFields<1>(finest.Step(), *frame.storage, plan, cost);
 }
-std::vector<std::vector<double>>
-SampleRegionMoments(amrex::MultiFab const& moments, int step,
-                    OutputMask const& mask, int level,
-                    SurfaceSamplingPlan const& plan, MomentCost& cost) {
-  auto field = MakeMomentShell<4>(moments, mask, level, plan, cost);
-  return SampleFields<4>(step, field, plan, cost);
+std::span<double const> SampleRegionMoments(
+    amrex::MultiFab const& moments, int step, OutputMask const& mask, int level,
+    SurfaceSamplingPlan const& plan, MomentCost& cost, MomentFrame& frame) {
+  frame.Begin();
+  FillMomentShell<4>(moments, mask, level, plan, cost, *frame.storage);
+  return SampleFields<4>(step, *frame.storage, plan, cost);
 }
-std::vector<std::vector<double>>
-SampleSurfaceMoments(LBM3D const& finest, OutputMask const& mask, int level,
-                     SurfaceSamplingPlan const& plan, MomentCost& cost,
-                     MomentFrame& frame) {
+std::span<double const> SampleSurfaceMoments(LBM3D const& finest,
+                                             OutputMask const& mask, int level,
+                                             SurfaceSamplingPlan const& plan,
+                                             MomentCost& cost,
+                                             MomentFrame& frame) {
   BL_PROFILE("LBM.SampleSurfaceMoments");
-  // The selection is global. All ranks, including empty owners, make the
-  // same decision before entering the collective ghost exchange.
-  if (frame.owner != &finest || frame.mask != &mask || frame.level != level ||
-      frame.step != finest.Step() || !frame.layout ||
-      frame.layout->selected_to_original != plan.selected_to_original) {
-    frame.field.clear();
-    frame.field = MakeMomentShell<4>(finest, mask, level, plan, cost);
-    frame.owner = &finest;
-    frame.mask = &mask;
-    frame.level = level;
-    frame.step = finest.Step();
-    frame.layout = &plan;
+  auto& work = *frame.storage;
+  // Equal global selections take the same branch on every rank, including
+  // ranks with no local facets. Only the current frame may skip a fill.
+  if (work.owner != &finest || work.step != finest.Step() ||
+      work.grid != plan.grid || work.mask != &mask || work.level != level) {
+    FillMomentShell<4>(finest, mask, level, plan, cost, work);
+    work.owner = &finest;
+    work.step = finest.Step();
   }
-  return SampleFields<4>(finest.Step(), frame.field, plan, cost);
+  return SampleFields<4>(finest.Step(), work, plan, cost);
 }
 } // namespace lbm3d

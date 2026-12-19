@@ -82,9 +82,7 @@ def make_hdf5_v1(source, target):
         index = src["Index"][:].tobytes()
     (level / "Index").write_bytes(index)
     (target / "Header").write_bytes(header)
-    checksum = digest(b"AA_0/Index" + index)
-    for byte in header:
-        checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
+    checksum = digest(header, digest(b"AA_0/Index" + index))
     (target / "Complete").write_text(f"LBM3D_RESTART_HDF5_1 {checksum}\n")
 
 
@@ -102,6 +100,9 @@ def compare_checkpoints(left: Path, right: Path):
 
 def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=False):
     reader = 1 if two_gpu else 4
+    env = dict(os.environ, OMP_NUM_THREADS="2")
+    if "CUDA_VISIBLE_DEVICES" not in env:
+        env.setdefault("LBM_GPU_MAP", ",".join(map(str, range(max(2, reader)))))
 
     def run(n, *args, cpu=False, reject=""):
         command = ["mpirun", "--bind-to", "none", "-np", str(n)]
@@ -109,11 +110,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         result = subprocess.run(
             [*command, *args],
             cwd=root,
-            env=dict(
-                os.environ,
-                LBM_GPU_MAP="0,1" if two_gpu else "0,1,2,3",
-                OMP_NUM_THREADS="2",
-            ),
+            env=dict(env, CUDA_VISIBLE_DEVICES="") if cpu else env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -345,9 +342,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         try:
             for substitute in (b"", b" coarse_fine=unknown"):
                 modified = header.replace(contract, substitute)
-                checksum = 0
-                for byte in modified:
-                    checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
+                checksum = digest(modified, 0)
                 (checkpoint / "Header").write_bytes(modified)
                 (checkpoint / "Complete").write_text(
                     f"LBM3D_RESTART_HDF5_2 {checksum}\n"

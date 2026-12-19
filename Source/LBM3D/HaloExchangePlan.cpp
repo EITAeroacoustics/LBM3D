@@ -32,26 +32,20 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
     AddTag(plan.local, tag, boxes[tag.dstIndex], local_count);
   }
   for (auto const& [rank, tags] : *fb.m_SndTags) {
-    Peer peer{rank, send_count, 0};
+    Long const start = send_count;
     for (auto const& tag : tags) {
       generic_send_count += tag.dbox.numPts() * f.nComp();
       AddTag(plan.send, tag, boxes[tag.dstIndex], send_count);
     }
-    peer.count = send_count - peer.offset;
-    if (peer.count > 0) {
-      plan.send_peers.push_back(peer);
-    }
+    plan.send_peers.Add(rank, start, send_count - start);
   }
   for (auto const& [rank, tags] : *fb.m_RcvTags) {
-    Peer peer{rank, recv_count, 0};
+    Long const start = recv_count;
     for (auto const& tag : tags) {
       generic_recv_count += tag.dbox.numPts() * f.nComp();
       AddTag(plan.recv, tag, boxes[tag.dstIndex], recv_count);
     }
-    peer.count = recv_count - peer.offset;
-    if (peer.count > 0) {
-      plan.recv_peers.push_back(peer);
-    }
+    plan.recv_peers.Add(rank, start, recv_count - start);
   }
 
   plan.forward_targets_disjoint = ForwardTargetsDisjoint(plan);
@@ -220,10 +214,10 @@ void HaloExchange::PrepareTags(
     auto& tag = host_tags[t];
     // Remote FABs are not available on this rank. Local tags need both ends.
     if (usage != TagUsage::Receive) {
-      tag.src = f.array(segment.tag.srcIndex);
+      tag.src = f.localindex(segment.tag.srcIndex);
     }
     if (usage != TagUsage::Send) {
-      tag.dst = f.array(segment.tag.dstIndex);
+      tag.dst = f.localindex(segment.tag.dstIndex);
     }
     tag.offset = segment.offset;
     for (int d = 0; d < 3; ++d) {

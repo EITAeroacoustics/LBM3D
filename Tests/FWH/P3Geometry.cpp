@@ -3,6 +3,10 @@
 #include <map>
 #include <limits>
 
+#ifdef NDEBUG
+#error "P3 geometry contract requires assertions"
+#endif
+
 using namespace lbm3d::surface;
 int main() {
   auto snap = [](int, double f) { return f >= .5; };

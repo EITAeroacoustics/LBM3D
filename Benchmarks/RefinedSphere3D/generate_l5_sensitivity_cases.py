@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
@@ -13,6 +12,7 @@ from T41_l5_package_support import (
     sampled_ray_thickness,
 )
 from generate_domain_sensitivity_cases import base_boxes, replace_setting
+from sphere_test_common import sha256_file, write_sphere_stl
 from sphere_layout_reference import (
     covered_blocks,
     level_counts,
@@ -41,10 +41,6 @@ VARIANTS = (
     "outlet_sponge_6",
     "sphere_subdivisions_6",
 )
-
-
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def input_settings(source: str) -> dict[str, str]:
@@ -271,7 +267,6 @@ def write_case(
     inputs = directory / "inputs"
     write_layout(layout, levels)
     source = baseline_source
-    from sphere_test_common import write_sphere_stl
 
     subdivisions = int(changes.get("sphere.subdivisions", "5"))
     stl_file = directory / "sphere.stl"

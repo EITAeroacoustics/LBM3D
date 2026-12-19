@@ -1,6 +1,7 @@
 // Use the production visibility and weight builder, with a CPU-only
 // AMReX fixture. No solver state, MPI archive or GPU allocation is required.
 #include "SurfelSampler.cpp"
+#include <SolidSurface.H>
 #include <cassert>
 #include <iostream>
 
@@ -19,6 +20,47 @@ int main(int argc, char** argv) {
           {4, 4, 4},
           {1, 0, 0},
           {{4.75, 4., 4.}, {4.75, 5., 4.}, {4.75, 5., 5.}, {4.75, 4., 5.}}}}};
+    // One local box on rank zero. With two ranks the sole archive row
+    // belongs to rank one, so both empty send and empty receive are tested.
+    amrex::DistributionMapping mapping(amrex::Vector<int>{0});
+    amrex::MultiFab field(boxes, mapping, 4, 0);
+    OutputMask mask;
+    std::vector<SurfelBoxData> local;
+    if (!amrex::ParallelDescriptor::MyProc())
+      local.push_back(box);
+    if (!local.empty())
+      local.front().fluid_cells.push_back({{6, 4, 4}, 0., {}});
+    mask.AddLevel(0, geom, boxes, local);
+    surface::SolidSurface wall("solid", 0, local);
+    wall.Describe("body", domain);
+    wall.Prepare(geom, boxes, mapping, mask, "body", local);
+    surface::WallTransfer transfer;
+    MomentCost moments;
+    MomentFrame frame;
+    assert(wall.Cache(0) == 0);
+    for (int step : {1, 2, 3, 4}) {
+      if (step == 3) {
+        auto bytes = wall.Cache(1 << 20);
+        assert((bytes > 0) == !local.empty());
+      }
+      for (int c = 0; c < 4; ++c)
+        field.setVal(1. + (step + c) / 128., c, 1);
+      if (!local.empty())
+        field[0](amrex::IntVect(6, 4, 4), 0) = -1.;
+      auto before = transfer.scratch.data();
+      auto view =
+          wall.Sample(field, step, mask, frame, moments, transfer, nullptr, 0.);
+      auto const ranks = amrex::ParallelDescriptor::NProcs();
+      assert(view.count ==
+             size_t(amrex::ParallelDescriptor::MyProc() == ranks - 1));
+      if (view.count) {
+        for (int c = 0; c < 4; ++c)
+          assert(std::abs(view.data[0][c] - (1. + (step + c) / 128.)) < 1.e-12);
+        assert(std::abs(view.data[0][4] - step / 384.) < 1.e-12);
+      }
+      assert(ranks > 1 || transfer.scratch.empty());
+      assert(step == 1 || before == transfer.scratch.data());
+    }
     Obstacles obstacles;
     auto make = [&](int expected) {
       std::string error;

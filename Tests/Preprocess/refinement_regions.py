@@ -7,12 +7,17 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 
 import h5py
 import numpy as np
 
 from make_l_shape_stl import triangles
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -114,12 +119,10 @@ def hashes(path, boxes, key):
 
 def exercise(root, writer, solver):
     def execute(work, ranks, binary, *args):
-        cmd = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
-        if binary == solver:
-            cmd += ["python3", str(ROOT / "Benchmarks/TGV3D/rank_gpu.py")]
+        cmd, env = launch_prefix(os.environ, ranks, gpu=binary == solver, unbound=True)
         return subprocess.run(
             [*cmd, str(binary), *args],
-            env=dict(os.environ, OMP_NUM_THREADS="2", LBM_GPU_MAP="0,1,2,3"),
+            env=dict(env, OMP_NUM_THREADS="2"),
             cwd=work,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

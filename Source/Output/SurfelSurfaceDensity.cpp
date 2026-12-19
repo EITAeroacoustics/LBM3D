@@ -23,8 +23,8 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
         finest.DistributionState().DistributionMap(), mask,
         package.surfel_level, std::move(facets), "native surface");
   }
-  auto samples =
-      SampleSurfaceDensity(finest, mask, package.surfel_level, plan->sampling);
+  auto samples = SampleSurfaceDensity(finest, mask, package.surfel_level,
+                                      plan->sampling, plan->frame);
   WriteSurfaceXdmf(output_path, finest, finest.Step() >> package.surfel_level,
                    plan->sampling.facets, samples, plan->layout, first_step);
 }

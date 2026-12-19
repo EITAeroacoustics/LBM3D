@@ -3,7 +3,7 @@
 #include "SurfaceData.H"
 #include "SurfelSampler.H"
 #include <AMReX_ParallelDescriptor.H>
-#include <LBM3D.H>
+#include <utility>
 #include <AMReX_Print.H>
 #include <algorithm>
 #include <numeric>
@@ -28,12 +28,11 @@ struct Exchange {
     prefix(send, from);
     prefix(recv, to);
   }
-  std::vector<double> Transfer(std::vector<double> const& data) const {
-    std::vector<double> result(to.back() + recv.back());
-    BL_MPI_REQUIRE(MPI_Alltoallv(data.data(), send.data(), from.data(),
-                                 MPI_DOUBLE, result.data(), recv.data(),
-                                 to.data(), MPI_DOUBLE, pd::Communicator()));
-    return result;
+  // Blocking exchange of disjoint double ranges in precomputed peer order.
+  void Transfer(double const* data, double* result) const {
+    BL_MPI_REQUIRE(MPI_Alltoallv(data, send.data(), from.data(), MPI_DOUBLE,
+                                 result, recv.data(), to.data(), MPI_DOUBLE,
+                                 pd::Communicator()));
   }
 };
 // A flow cell belongs to exactly one block. Partition the ordered cell keys
@@ -43,6 +42,11 @@ inline std::vector<I> CellBases(std::vector<I> const& cells,
                                 std::vector<I> const& counts) {
   auto comm = pd::Communicator();
   int ranks = pd::NProcs();
+  if (ranks == 1) {
+    std::vector<I> offsets(counts.size());
+    std::exclusive_scan(counts.begin(), counts.end(), offsets.begin(), I(0));
+    return offsets;
+  }
   constexpr int samples = 16;
   std::array<I, samples> sample{};
   for (int i = 0; i < samples; ++i)
@@ -105,7 +109,7 @@ class SolidSurface {
   SurfaceSamplingPlan plan;
   std::unique_ptr<wall::Exchange> route;
   std::vector<int> receive_order;
-  std::vector<std::pair<size_t, size_t>> send_order;
+  std::vector<size_t> send_order;
   std::vector<Values> rows;
   I first = 0;
   std::shared_ptr<std::vector<Panel> const> reference;
@@ -119,24 +123,21 @@ public:
     int ranks = pd::NProcs();
     struct Ref {
       I key;
-      size_t box, index;
+      size_t flat;
+      SurfelFacetData const* facet;
     };
     std::vector<Ref> refs;
-    for (size_t b = 0; b < local.size(); ++b)
-      for (size_t j = 0; j < local[b].facets.size(); ++j)
-        refs.push_back(
-            {domain.index(amrex::IntVect(local[b].facets[j].surfel_cell)), b,
-             j});
+    for (auto const& box : local)
+      for (auto const& facet : box.facets)
+        refs.push_back({domain.index(amrex::IntVect(facet.surfel_cell)),
+                        refs.size(), &facet});
     I total = refs.size();
     BL_MPI_REQUIRE(
         MPI_Allreduce(MPI_IN_PLACE, &total, 1, MPI_INT64_T, MPI_SUM, comm));
     if (!total || total > INT_MAX / 50)
       throw std::runtime_error(name + " empty solid or MPI count limit");
-    auto get = [&](Ref ref) -> SurfelFacetData const& {
-      return local[ref.box].facets[ref.index];
-    };
     std::sort(refs.begin(), refs.end(), [&](Ref a, Ref b) {
-      return a.key == b.key ? get(a).subcell_id < get(b).subcell_id
+      return a.key == b.key ? a.facet->subcell_id < b.facet->subcell_id
                             : a.key < b.key;
     });
     std::vector<I> keys, counts;
@@ -151,6 +152,8 @@ public:
     first = total * pd::MyProc() / ranks;
     rows.resize(total * (pd::MyProc() + 1) / ranks - first);
     std::vector<int> sizes(ranks), values(ranks);
+    send_order.reserve(refs.size());
+    receive_order.reserve(rows.size());
     std::vector<double> wire;
     size_t slot = 0;
     double area_sum = 0;
@@ -158,8 +161,8 @@ public:
       if (keys[slot] != ref.key)
         ++slot;
       I row = offsets[slot]++;
-      auto const& facet = get(ref);
-      send_order.emplace_back(ref.box, ref.index);
+      auto const& facet = *ref.facet;
+      send_order.push_back(ref.flat);
       int owner = ((row + 1) * ranks - 1) / total;
       double area = 0;
       auto c = FacetCentroid(facet, &area);
@@ -184,10 +187,16 @@ public:
                       << " level=" << level << " rank=" << pd::MyProc()
                       << " local_facets=" << refs.size()
                       << " archive_rows=" << rows.size() << " total=" << total
-                      << " area=" << area_sum << " frame_bytes=" << 40 * total
-                      << "\n";
-    route = std::make_unique<wall::Exchange>(values);
-    auto input = wall::Exchange(sizes).Transfer(wire);
+                      << " area=" << area_sum
+                      << " frame_bytes=" << panel_bytes * total << "\n";
+    auto input = std::move(wire);
+    if (ranks > 1) {
+      route = std::make_unique<wall::Exchange>(std::move(values));
+      wall::Exchange geometry(std::move(sizes));
+      std::vector<double> received(geometry.to.back() + geometry.recv.back());
+      geometry.Transfer(input.data(), received.data());
+      input.swap(received);
+    }
     auto poly = std::make_shared<PolygonRows>();
     poly->body = body;
     auto panels = std::make_shared<std::vector<Panel>>(rows.size());
@@ -248,6 +257,15 @@ public:
                                    std::move(local), name + " body=" + body,
                                    &all, search);
   }
+  static void
+  ShareFixedGrid(std::vector<std::unique_ptr<SolidSurface>> const& walls,
+                 amrex::BoxArray const& boxes,
+                 amrex::DistributionMapping const& mapping) {
+    std::vector<SurfaceSamplingPlan*> plans;
+    for (auto const& wall : walls)
+      plans.push_back(&wall->plan);
+    ShareMomentGrid(plans, boxes, mapping);
+  }
   // Validate the actual selected cells before any device table upload.
   void
   CheckRegion(amrex::BoxArray const& boxes,
@@ -265,37 +283,49 @@ public:
       throw std::runtime_error(name + " support leaves active region");
   }
   std::size_t Cache(std::size_t budget) { return CacheCentroids(plan, budget); }
+  // The observer lends scratch to one wall at a time. Returned rows belong
+  // to this surface and remain valid across samples of other surfaces.
   RowView Sample(LBM3D const& finest, OutputMask const& mask,
-                 MomentFrame& frame, MomentCost& cost, double& packing,
-                 double& exchange, Motion const* relative = nullptr,
-                 double phase = 0.) {
+                 MomentFrame& frame, MomentCost& cost, WallTransfer& transfer,
+                 Motion const* relative = nullptr, double phase = 0.) {
     auto fields = SampleSurfaceMoments(finest, mask, level, plan, cost, frame);
-    return Pack(fields, packing, exchange, relative, phase);
+    return Pack(fields, transfer, relative, phase);
   }
   RowView Sample(amrex::MultiFab const& moments, int step,
-                 OutputMask const& mask, MomentCost& cost, double& packing,
-                 double& exchange, Motion const* relative, double phase) {
-    auto fields = SampleRegionMoments(moments, step, mask, level, plan, cost);
-    return Pack(fields, packing, exchange, relative, phase);
+                 OutputMask const& mask, MomentFrame& frame, MomentCost& cost,
+                 WallTransfer& transfer, Motion const* relative, double phase) {
+    auto fields =
+        SampleRegionMoments(moments, step, mask, level, plan, cost, frame);
+    return Pack(fields, transfer, relative, phase);
   }
 
 private:
-  RowView Pack(std::vector<std::vector<double>> const& fields, double& packing,
-               double& exchange, Motion const* relative, double phase) {
+  RowView Pack(std::span<double const> fields, WallTransfer& transfer,
+               Motion const* relative, double phase) {
     double begin = MPI_Wtime();
-    std::vector<double> send;
-    send.reserve(4 * send_order.size());
-    for (auto [b, i] : send_order) {
-      auto point = fields[b].begin() + 4 * i;
-      send.insert(send.end(), point, point + 4);
+    // No route is needed on one rank. For MPI keep the high-water mark
+    // across frames, including empty senders and empty archive owners.
+    double mpi = begin, end = begin;
+    double const* received = nullptr;
+    auto point = [&](size_t i) { return fields.data() + 4 * send_order[i]; };
+    if (route) {
+      auto& scratch = transfer.scratch;
+      auto const count = 4 * (send_order.size() + rows.size());
+      if (scratch.size() < count)
+        scratch.resize(count);
+      auto* data =
+          rows.empty() ? nullptr : scratch.data() + 4 * send_order.size();
+      for (size_t i = 0; i < send_order.size(); ++i)
+        std::copy_n(point(i), 4, scratch.data() + 4 * i);
+      mpi = MPI_Wtime();
+      route->Transfer(send_order.empty() ? nullptr : scratch.data(), data);
+      end = MPI_Wtime();
+      transfer.exchange += end - mpi;
+      received = data;
     }
-    double mpi = MPI_Wtime();
-    auto data = route->Transfer(send);
-    double end = MPI_Wtime();
-    exchange += end - mpi;
     for (size_t i = 0; i < rows.size(); ++i) {
       auto& v = rows[receive_order[i]];
-      std::copy_n(data.data() + 4 * i, 4, v.begin());
+      std::copy_n(received ? received + 4 * i : point(i), 4, v.begin());
       v[4] = (v[0] - 1.) / 3.;
     }
     // A rigid-body velocity is affine in position. The same constrained
@@ -317,7 +347,7 @@ private:
       if (invalid)
         throw std::runtime_error(name + " nonfinite absolute velocity");
     }
-    packing += (mpi - begin) + (MPI_Wtime() - end);
+    transfer.packing += (mpi - begin) + (MPI_Wtime() - end);
     return {name, first, rows.size(), rows.data()};
   }
 };

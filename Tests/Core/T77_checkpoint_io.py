@@ -16,7 +16,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import blocks  # noqa: E402
+from block_archive import blocks, digest as archive_digest  # noqa: E402
 from T74_mpi_profile import node_placement  # noqa: E402
 
 
@@ -24,9 +24,21 @@ def signature(folder):
     """Compare the same logical AA state across different writer maps."""
     import h5py
 
-    header = (folder / "Header").read_bytes().splitlines(keepends=True)
+    raw = (folder / "Header").read_bytes()
+    header = raw.splitlines(keepends=True)
+    if not header or len(header[0].split()) != 4:
+        raise ValueError(f"Invalid checkpoint header in {folder}")
     magic, step, levels, driver = header[0].split()
-    assert magic == b"LBM3D_RESTART_HDF5_2" and driver == b"mpio"
+    if (
+        magic != b"LBM3D_RESTART_HDF5_2"
+        or driver != b"mpio"
+        or (folder / "Complete").read_bytes()
+        != magic + f" {archive_digest(raw, 0)}\n".encode()
+        or not 0 < int(levels) < len(header)
+        or header[1 + int(levels) : 1 + 2 * int(levels)]
+        != [f"{i} {int(step) << i}\n".encode() for i in range(int(levels))]
+    ):
+        raise ValueError(f"Invalid checkpoint identity or level clock in {folder}")
     digest = hashlib.sha256(
         step + b" " + levels + b"\n" + b"".join(header[1 + int(levels) :])
     )
@@ -45,7 +57,7 @@ def signature(folder):
                     length = min(block.length - offset, 1 << 20) // width
                     digest.update(values[first : first + length].tobytes())
                 count += 1
-    if not count or not (folder / "Complete").exists():
+    if not count:
         raise ValueError("Missing checkpoint")
     return count, digest.hexdigest()
 

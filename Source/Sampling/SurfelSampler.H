@@ -7,6 +7,7 @@
 #include <AMReX_MultiFab.H>
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@ class OutputMask;
 // grown, cell-centred moment shell including its MPI ghost region.
 inline constexpr int surface_ghost_cells = 3;
 struct DeviceCentroids;
+struct MomentGrid;
 struct CentroidTable {
   std::shared_ptr<DeviceCentroids const> resident;
   std::vector<std::size_t> starts{0};
@@ -28,12 +30,10 @@ struct CentroidTable {
 // Created only if a surface is written. Fluid fields are resampled each frame.
 struct SurfaceSamplingPlan {
   std::vector<SurfelBoxData> facets;
-  amrex::BoxArray patches;
-  amrex::DistributionMapping mapping;
-  std::vector<int> selected_to_original;
-  std::vector<int> original_to_selected;
+  std::shared_ptr<MomentGrid const> grid;
   std::string label;
   std::vector<CentroidTable> tables;
+  std::size_t local_facets = 0;
 };
 
 // The caller owns the plan for a fixed layout and partition. Each batch
@@ -46,9 +46,10 @@ MakeSurfaceSamplingPlan(amrex::Geometry const&, amrex::BoxArray const&,
                         std::string label,
                         std::vector<SurfelBoxData> const* all_bodies = nullptr,
                         SupportSearch search = SupportSearch::Standard);
-std::vector<std::vector<double>>
-SampleSurfaceDensity(LBM3D const& finest, OutputMask const& mask,
-                     int finest_level, SurfaceSamplingPlan const& plan);
+// Only for fixed walls of one source partition. Union the already global
+// patch selections once, without changing any per-facet interpolation table.
+void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
+                     amrex::BoxArray const&, amrex::DistributionMapping const&);
 // Same projected polygon fan used by the density and acoustic paths.
 std::array<double, 3> FacetCentroid(SurfelFacetData const&,
                                     double* area = nullptr);
@@ -58,23 +59,35 @@ std::size_t CacheCentroids(SurfaceSamplingPlan&, std::size_t budget);
 struct MomentCost {
   double shell = 0, halo = 0, reconstruction = 0;
 };
-// Scoped to one synchronized state and one finest-level distribution.
-// Only the most recent shell is live, even for disjoint bodies.
+// One observer owns one serial workspace. Begin each synchronized frame
+// before visiting its walls. Only storage survives a frame boundary.
+// Plan, mask and distribution stay fixed for the observation. Density and
+// [rho,u,v,w] are in lattice units, packed in local box then facet order.
+// Samples are borrowed until the next sample with this workspace. Inactive
+// ranks still participate in the same halo and validation collectives.
 struct MomentFrame {
-  amrex::MultiFab field;
-  SurfaceSamplingPlan const* layout = nullptr;
-  LBM3D const* owner = nullptr;
-  OutputMask const* mask = nullptr;
-  int level = -1, step = -1;
+  MomentFrame();
+  ~MomentFrame();
+  MomentFrame(MomentFrame const&) = delete;
+  MomentFrame& operator=(MomentFrame const&) = delete;
+  void Begin();
+  struct Storage;
+  std::unique_ptr<Storage> const storage;
 };
+std::span<double const> SampleSurfaceDensity(LBM3D const& finest,
+                                             OutputMask const& mask,
+                                             int finest_level,
+                                             SurfaceSamplingPlan const& plan,
+                                             MomentFrame&);
 // Owner supplies synchronized, source-corrected [rho,u,v,w] on the plan grid.
-std::vector<std::vector<double>>
-SampleRegionMoments(amrex::MultiFab const& moments, int step,
-                    OutputMask const& mask, int level,
-                    SurfaceSamplingPlan const& plan, MomentCost& cost);
+std::span<double const> SampleRegionMoments(amrex::MultiFab const& moments,
+                                            int step, OutputMask const& mask,
+                                            int level,
+                                            SurfaceSamplingPlan const& plan,
+                                            MomentCost& cost, MomentFrame&);
 // Interleaved density and absolute velocity, in local facet order.
-std::vector<std::vector<double>>
-SampleSurfaceMoments(LBM3D const&, OutputMask const&, int,
-                     SurfaceSamplingPlan const&, MomentCost&, MomentFrame&);
+std::span<double const> SampleSurfaceMoments(LBM3D const&, OutputMask const&,
+                                             int, SurfaceSamplingPlan const&,
+                                             MomentCost&, MomentFrame&);
 } // namespace lbm3d
 #endif

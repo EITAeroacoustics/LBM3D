@@ -22,9 +22,13 @@ namespace fs = std::filesystem;
 using SurfaceList = std::vector<QuadSurface>;
 std::string Base(QuadSurface const& b) { return "/Surfaces/" + b.name; }
 std::string FrameKey(I i) {
-  std::ostringstream out;
-  out << "/Fields/" << std::setw(8) << std::setfill('0') << i;
-  return out.str();
+  // Nonnegative archive rows use at least eight decimal digits.
+  char digits[std::numeric_limits<I>::digits10 + 1];
+  auto const end = std::to_chars(std::begin(digits), std::end(digits), i).ptr;
+  std::string key = "/Fields/";
+  if (end - digits < 8)
+    key.append(8 - (end - digits), '0');
+  return key.append(digits, end);
 }
 int Start(I n, int rank = pd::MyProc()) { return n * rank / pd::NProcs(); }
 int Count(I n) { return Start(n, pd::MyProc() + 1) - Start(n); }
@@ -512,13 +516,14 @@ bool Physical(Values const& v) {
 }
 // Per-row contributions use global indices, never MPI ranks or local offsets.
 U Fields(File const& f, QuadSurface const& b, I row,
-         std::vector<Values>& values, bool read, U clock, bool sealed = true,
-         TransferDigest* history = nullptr) {
+         std::vector<Values>& values, std::vector<double>& tmp, bool read,
+         U& mixed, TransferDigest* history = nullptr) {
   auto key = Base(b) + FrameKey(row);
   if (!read)
     Group(f.Id(), key);
   int start = Start(b.panels), n = Count(b.panels);
-  std::vector<double> tmp(3 * n);
+  if (tmp.size() < 3 * std::size_t(n))
+    tmp.resize(3 * std::size_t(n));
   auto transfer = [&](std::string const& name, int component, int width) {
     if (!read)
       for (int i = 0; i < n; ++i)
@@ -540,7 +545,8 @@ U Fields(File const& f, QuadSurface const& b, I row,
     history->seconds += MPI_Wtime() - begin;
     return 0;
   }
-  U sum = 0, mixed = 0, seed = Digest(key);
+  U sum = 0, seed = Digest(key);
+  mixed = 0;
   for (int i = 0; i < n; ++i) {
     auto const& v = values[i];
     U hash = seed + start + i;
@@ -549,18 +555,8 @@ U Fields(File const& f, QuadSurface const& b, I row,
     sum ^= hash;
     mixed ^= Mix(hash);
   }
-  U content = Global(mixed) ^ clock;
-  if (sealed)
-    Seal(f, key, content, read);
-  else
-    CheckLegacyGroup(f, key);
-  if (read)
-    Agree(std::all_of(values.begin(), values.end(), Physical),
-          key + " invalid density, velocity or pressure relation");
-  if (history) {
-    history->content = content;
+  if (history)
     history->seconds += MPI_Wtime() - begin;
-  }
   return sum;
 }
 
@@ -595,7 +591,11 @@ class Series final : public Receiver {
   }
   std::size_t batch = 1;
   using FrameData = std::vector<std::vector<Values>>;
-  std::vector<FrameData> pending;
+  // Only the active prefix can be committed. Lazily reuse slots across
+  // partial checkpoint flushes. The sampler may overwrite views on return.
+  std::vector<FrameData> frames;
+  std::size_t pending = 0;
+  std::vector<double> components;
 
   U Context() const {
     U h = Append(signature, Bits(dt));
@@ -713,13 +713,24 @@ class Series final : public Receiver {
         U stamp = Stamp(r, start);
         for (auto const& b : boxes) {
           data.resize(Count(b.panels));
-          hash ^= Fields(src, b, r, data, true, stamp, sealed, &digest);
+          U mixed;
+          hash ^= Fields(src, b, r, data, components, true, mixed, &digest);
+          double const verify = MPI_Wtime();
+          auto const key = Base(b) + FrameKey(r);
+          digest.content = Global(mixed) ^ stamp;
+          if (sealed)
+            Seal(src, key, digest.content, true);
+          else
+            CheckLegacyGroup(src, key);
+          Agree(std::all_of(data.begin(), data.end(), Physical),
+                key + " invalid density, velocity or pressure relation");
+          digest.seconds += MPI_Wtime() - verify;
           if (copy) {
             auto now = MPI_Wtime();
-            Fields(out, b, r, data, false, stamp, true, &digest);
+            Fields(out, b, r, data, components, false, mixed, &digest);
             write += MPI_Wtime() - now;
           }
-          bytes += 40 * b.panels;
+          bytes += panel_bytes * b.panels;
         }
       }
     }
@@ -747,12 +758,12 @@ class Series final : public Receiver {
                    << " integrity_seconds_max=" << values[4] << "\n";
   }
   void Write(bool transfer_only = false) {
-    if (pending.empty() && !transfer_only)
+    if (pending == 0 && !transfer_only)
       return;
     if (created)
       VerifyName();
     double started = MPI_Wtime();
-    Check(pending.empty() || pending.back().size() == boxes.size(),
+    Check(pending == 0 || frames[pending - 1].size() == boxes.size(),
           "incomplete sampling frame");
     // Publish a new rotor archive only after the first committed batch.
     bool staged =
@@ -772,21 +783,46 @@ class Series final : public Receiver {
       count = prefix;
     } else if (!out.Active())
       out.Append(path + ".h5");
-    if (count == prefix && !pending.empty()) {
+    if (count == prefix && pending != 0) {
       out.WriteAxis("/Time/segment_start", segments, count);
       if (pd::IOProcessor())
         local ^= Digest("segment " + std::to_string(segments) + " " +
                         std::to_string(count));
       ++segments;
     }
-    if (!pending.empty())
-      WriteClock(count, I(pending.size()));
-    for (auto& frame : pending) {
-      for (std::size_t i = 0; i < boxes.size(); ++i)
-        local ^= Fields(out, boxes[i], count, frame[i], false,
-                        Stamp(count, count == prefix));
+    if (pending != 0)
+      WriteClock(count, I(pending));
+    // Each row keeps its own XOR. Reduce in bounded blocks before publishing
+    // the committed count, including partial batches at checkpoints.
+    std::array<U, block> mixed;
+    int used = 0;
+    I row = count;
+    std::size_t surface = 0;
+    auto seal_rows = [&] {
+      BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, mixed.data(), used,
+                                   MPI_UINT64_T, MPI_BXOR, pd::Communicator()));
+      for (int i = 0; i < used; ++i) {
+        Seal(out, Base(boxes[surface]) + FrameKey(row),
+             mixed[i] ^ Stamp(row, row == prefix), false);
+        if (++surface == boxes.size()) {
+          surface = 0;
+          ++row;
+        }
+      }
+      used = 0;
+    };
+    for (std::size_t slot = 0; slot < pending; ++slot) {
+      auto& frame = frames[slot];
+      for (std::size_t i = 0; i < boxes.size(); ++i) {
+        local ^= Fields(out, boxes[i], count, frame[i], components, false,
+                        mixed[used++]);
+        if (used == block)
+          seal_rows();
+      }
       ++count;
     }
+    if (used)
+      seal_rows();
     payload_seconds += MPI_Wtime() - started;
     CommitCount(count);
     if (staged) {
@@ -795,7 +831,7 @@ class Series final : public Receiver {
       VerifyName(true);
     }
     created = true;
-    pending.clear();
+    pending = 0;
     write_seconds += MPI_Wtime() - started;
   }
 
@@ -834,7 +870,7 @@ public:
         Check(!b.region_binding.empty(), "missing rotor field binding");
         config << MotionKey(b.motion) << " " << b.region_binding;
       }
-      bytes += 40 * b.panels;
+      bytes += panel_bytes * b.panels;
     }
     signature = Digest(config.str());
     batch = std::clamp<U>((32ULL << 20) / bytes, 1, 8);
@@ -880,10 +916,9 @@ public:
   }
   void Frame(int step, double time,
              std::vector<RowView> const& views) override {
-    bool valid =
-        prepared && !published && views.size() == boxes.size() &&
-        step == window.Step((created ? count : prefix) + I(pending.size())) &&
-        time == step * dt;
+    bool valid = prepared && !published && views.size() == boxes.size() &&
+                 step == window.Step((created ? count : prefix) + I(pending)) &&
+                 time == step * dt;
     for (std::size_t i = 0; valid && i < boxes.size(); ++i) {
       auto const& v = views[i];
       auto const& b = boxes[i];
@@ -894,22 +929,23 @@ public:
     }
     Agree(valid, "surface_sampling incomplete or invalid frame at step " +
                      std::to_string(step));
-    auto& data = pending.emplace_back();
-    data.reserve(views.size());
-    for (auto const& view : views) {
-      auto& values = data.emplace_back();
+    if (frames.size() == pending)
+      frames.emplace_back(views.size());
+    auto& data = frames[pending];
+    for (std::size_t i = 0; i < views.size(); ++i) {
+      auto const& view = views[i];
       if (view.count)
-        values.assign(view.data, view.data + view.count);
+        data[i].assign(view.data, view.data + view.count);
     }
-    if (pending.size() >= batch)
+    ++pending;
+    if (pending >= batch)
       Write();
   }
   void Flush(int step, bool final) override {
     Check(prepared, "unprepared surface_sampling history");
     if (published || (!final && step == last_flush))
       return;
-    Agree((created ? count : prefix) + I(pending.size()) ==
-              window.Through(step),
+    Agree((created ? count : prefix) + I(pending) == window.Through(step),
           "surface_sampling missing frame before flush");
     last_flush = step;
     if (created)
@@ -936,6 +972,8 @@ public:
     if (created)
       VerifyName();
     if (final) {
+      frames.clear();
+      std::vector<double>().swap(components);
       auto start = MPI_Wtime();
       if (created)
         Publish(path, boxes, count, window, dt, signature);

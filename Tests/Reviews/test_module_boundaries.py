@@ -95,6 +95,25 @@ target_link_libraries(lbm3d_fwh PRIVATE lbm3d_ibm)
                 )
                 path.unlink()
 
+    def test_private_device_archive_is_an_application_target(self):
+        self.cmake.write_text(
+            CMAKE
+            + """
+add_library(exaflow_runtime STATIC)
+target_link_libraries(exaflow_runtime PRIVATE exaflow_diagnostics lbm3d_caseio)
+target_link_libraries(exaflow PRIVATE exaflow_runtime)
+target_link_libraries(lbm3d_kernel PRIVATE exaflow_runtime)
+target_link_libraries(exaflow_runtime PRIVATE lbm3d_caseio_writer)
+"""
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            [
+                "CMakeLists.txt: lbm3d_kernel links forbidden target exaflow_runtime",
+                "CMakeLists.txt: exaflow links forbidden target lbm3d_caseio_writer",
+            ],
+        )
+
     def test_core_must_not_depend_on_driver(self):
         self.write("LBM3D/Advance.cpp", '#include "../Solver/SingleLevelDriver.H"')
         self.assertEqual(
@@ -221,6 +240,19 @@ target_sources(lbm3d_solver PRIVATE Tests/Core/NewHook.cpp)
             ],
         )
 
+    def test_record_exchange_is_independent_of_stl(self):
+        self.write("Preprocess/StlSurface.H")
+        transport = self.write("Preprocess/DistributedRecords.H")
+        self.write(
+            "Preprocess/DistributedSurfaceValidation.cpp",
+            '#include "DistributedRecords.H"',
+        )
+        self.assertEqual(check_repository(self.root), [])
+        transport.write_text('#include "StlSurface.H"')
+        (error,) = check_repository(self.root)
+        self.assertIn("DistributedRecords.H", error)
+        self.assertIn("lbm3d_stl", error)
+
     def test_preprocess_case_libraries_and_standalone_layout_tool(self):
         backend = self.root / "cmake" / "PreprocessTargets.cmake"
         backend.parent.mkdir()
@@ -284,6 +316,17 @@ target_link_libraries(lbm3d_caseio INTERFACE LBM3D::ibm)
                 "cmake/PreprocessTargets.cmake: lbm3d_caseio links forbidden target lbm3d_ibm",
             ],
         )
+
+    def test_shared_application_objects_keep_ownership_checks(self):
+        for target in ("exaflow_diagnostics", "exaflow_observers"):
+            with self.subTest(target=target):
+                self.cmake.write_text(
+                    CMAKE + f"add_library({target} OBJECT Source/LBM3D/Advance.cpp)\n"
+                )
+                self.assertIn(
+                    "exaflow compiles Source/LBM3D/Advance.cpp",
+                    "\n".join(check_repository(self.root)),
+                )
 
     def test_object_library_does_not_bypass_dependency_rules(self):
         self.cmake.write_text(

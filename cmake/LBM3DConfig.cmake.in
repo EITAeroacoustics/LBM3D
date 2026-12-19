@@ -4,7 +4,16 @@ include(CMakeFindDependencyMacro)
 if ("@AMReX_HDF5@" AND NOT CMAKE_C_COMPILER_LOADED)
     enable_language(C)
 endif ()
+# Match the SDK's static HDF5 preference without overriding consumer policy.
+if ("@HDF5_USE_STATIC_LIBRARIES@" AND NOT DEFINED HDF5_USE_STATIC_LIBRARIES)
+    set(HDF5_USE_STATIC_LIBRARIES ON)
+    set(_LBM3D_HDF5_DEFAULT ON)
+endif ()
 find_dependency(AMReX @AMReX_VERSION@ EXACT CONFIG REQUIRED)
+if (_LBM3D_HDF5_DEFAULT)
+    unset(HDF5_USE_STATIC_LIBRARIES)
+    unset(_LBM3D_HDF5_DEFAULT)
+endif ()
 
 if (NOT TARGET AMReX::amrex_3d OR NOT AMReX_MPI
         OR NOT AMReX_PRECISION STREQUAL "DOUBLE")

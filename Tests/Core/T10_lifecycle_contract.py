@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
 INPUT = HERE / "inputs_contract_16"
 RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from compare_field_summary import sha256  # noqa: E402
+from rank_gpu import selected_devices  # noqa: E402
+
+
 CASES = {
     "advance_before_init": "LBM3D must be initialized before advancing.",
     "step_limit": "Cannot advance beyond the maximum AA step count.",
@@ -71,25 +76,30 @@ OVERRIDES = {
 }
 
 
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("run_root", type=Path)
-    parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--gpu", type=int)
     parser.add_argument("--second-gpu", type=int)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
     args = parser.parse_args()
-    if args.gpu < 0:
+    if args.gpu is not None and args.gpu < 0:
         parser.error("--gpu must be nonnegative")
-    if args.second_gpu is not None and (
-        args.second_gpu < 0 or args.second_gpu == args.gpu
+    first = (
+        selected_devices(os.environ, 1, "0")[0] if args.gpu is None else str(args.gpu)
+    )
+    devices = [first]
+    if args.second_gpu is not None:
+        if args.second_gpu < 0 or str(args.second_gpu) == first:
+            parser.error("--second-gpu must be a distinct nonnegative GPU index")
+        devices.append(str(args.second_gpu))
+    if "LBM_GPU_MAP" in os.environ and not set(devices) <= set(
+        os.environ["LBM_GPU_MAP"].split(",")
     ):
-        parser.error("--second-gpu must be a distinct nonnegative GPU index")
+        parser.error("requested GPU is outside LBM_GPU_MAP")
+    selected_devices(dict(os.environ, LBM_GPU_MAP=",".join(devices)), len(devices))
     binary = args.binary.resolve(strict=True)
     args.run_root = args.run_root.resolve()
     args.run_root.mkdir(parents=True, exist_ok=False)
@@ -124,7 +134,7 @@ def main() -> None:
                 + "\n"
             )
         env = os.environ.copy()
-        env["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
+        env["CUDA_VISIBLE_DEVICES"] = env["LBM_GPU_MAP"] = first
         with log_path.open("w") as output:
             completed = subprocess.run(
                 [str(binary), str(input_path), f"test.mode={mode}"]
@@ -177,7 +187,7 @@ def main() -> None:
         print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
     if args.second_gpu is not None:
         env = os.environ.copy()
-        env["LBM_GPU_MAP"] = f"{args.gpu},{args.second_gpu}"
+        env["LBM_GPU_MAP"] = ",".join(devices)
 
         def run_mpi_case(
             mode: str, command: list[str]

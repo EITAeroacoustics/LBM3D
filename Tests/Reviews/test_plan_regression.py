@@ -13,6 +13,113 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_population_messages(self):
+        shared = regression.plan(["Source/LBM3D/PopulationMessages.H"])
+        callers = regression.plan(
+            ["Source/LBM3D/HaloExchange.H", "Source/Refinement/CoarseFineExchange.H"]
+        )
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(callers[group]))
+
+    def test_implied_targets(self):
+        plan = regression.plan(
+            ["Source/Sampling/PointGather.H", "Source/Sampling/SamplePoints.cpp"]
+        )
+        self.assertEqual(plan["arguments"]["82"], ["--only", "segments"])
+        for name in ("run", "preprocess"):
+            paths = [f"Examples/ChannelWMLES/{name}.inputs"]
+            plan = regression.plan(paths)
+            self.assertEqual(
+                plan["arguments"]["channel"], ["--only", "input", "--only", "restart"]
+            )
+            self.assertEqual(
+                regression.build_batch(plan, ["channel"])["targets"]["GPU"], ["exaflow"]
+            )
+            for broad in (
+                regression.plan(paths, full=True),
+                regression.plan(paths, core_only=True),
+                regression.plan(paths + ["Tests/Core/channel_wmles.py"]),
+            ):
+                self.assertNotIn("channel", broad["arguments"])
+            self.assertIn(
+                "lbm3d_channel_wmles",
+                regression.build_batch(broad, ["channel"])["targets"]["GPU"],
+            )
+
+    def test_incremental_build_batches(self):
+        plan = regression.plan(["Source/Output/ProbeSeries.cpp"])
+        initial = json.dumps(plan)
+        first = regression.build_batch(plan, ["22", "22"])
+        self.assertEqual(
+            first["targets"],
+            {"CPU": ["lbm3d_preprocess_contract"], "GPU": ["lbm3d_solver_contract"]},
+        )
+        self.assertEqual(first["remaining"], ["17", "82", "T84", "probe-fault", "user"])
+        batch = regression.build_batch(plan, [])
+        self.assertEqual(batch["remaining"], [])
+        self.assertEqual(batch["targets"]["TEST"], ["exaflow"])
+        self.assertEqual(
+            batch["targets"]["GPU"],
+            ["exaflow", "lbm3d_final_state_contract", "lbm3d_solver_contract"],
+        )
+        self.assertEqual(json.dumps(plan), initial)
+
+    def test_checkpoint_build_inputs(self):
+        probe = "Source/Output/ProbeSeries.cpp"
+        for paths, contract in (
+            ([probe], False),
+            ([probe, "Source/Input/StagedTextFile.H"], True),
+            (["Tests/Core/T82_probe_checkpoint.py"], True),
+        ):
+            batch = regression.build_batch(regression.plan(paths), ["82"])
+            self.assertEqual(batch["targets"]["CPU"], ["exaflow_preprocess"])
+            expected = ["exaflow", "lbm3d_solver_contract"] if contract else ["exaflow"]
+            self.assertEqual(batch["targets"]["GPU"], expected)
+
+    def test_one_invocation_per_fixture(self):
+        plan = regression.plan(
+            [
+                "Source/Solver/SingleLevelDriver.cpp",
+                "Source/Output/ProbeSeries.cpp",
+                "Source/Model/BoundaryConditions.H",
+            ]
+        )
+        runs = regression.build_batch(plan, ["82", "83", "user", "82"])[
+            "fixture_commands"
+        ]
+        self.assertEqual(set(runs), {"82", "83", "user"})
+        for job, command in runs.items():
+            self.assertEqual(command.count("python3"), 1)
+            self.assertTrue(command.endswith(" ".join(plan["arguments"][job])))
+        self.assertIn("--only control --only segments", runs["82"])
+        self.assertNotIn("--contract-solver", runs["82"])
+        self.assertIn("--only inlet --only input", runs["83"])
+
+    def test_build_scope(self):
+        for path in (
+            "Tools/plan_regression.py",
+            "Benchmarks/TGV3D/T08_gpu_smoke_unit.py",
+        ):
+            self.assertEqual(
+                regression.build_batch(regression.plan([path]), [])["targets"], {}
+            )
+        for plan, jobs in (
+            (regression.plan(["Source/Output/ProbeSeries.cpp"]), ["08"]),
+            (regression.plan(["CMakeLists.txt"]), []),
+            (regression.plan(["Source/Unknown/New.cpp"]), []),
+            (regression.plan([], full=True), ["22"]),
+        ):
+            with self.assertRaises(ValueError):
+                regression.build_batch(plan, jobs)
+
+    def test_stl_contracts(self):
+        test = regression.plan(["Tests/Preprocess/distributed_records.cpp"])
+        self.assertEqual(set(test["additional"]), {"stl-contract"})
+        self.assertFalse(test["jobs"] or test["unmapped"])
+        shared = regression.plan(["Source/Preprocess/DistributedRecords.cpp"])
+        self.assertIn("stl-contract", shared["additional"])
+        self.assertIn("69", shared["jobs"])
+
     def test_tunnel_scope(self):
         for file, required in {
             "test_plan.py": {"p0-unit"},
@@ -148,6 +255,14 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("fwh-p5", regression.plan([], full=True)["additional"])
         self.assertIn("fwh-p5", regression.plan(paths, core_only=True)["excluded"])
 
+    def test_odd_links_include_checkpoint_consumers(self):
+        plan = regression.plan(["Source/LBM3D/OddBoundaryLinks.H"])
+        self.assertTrue({"13", "24", "75", "82"} <= plan["jobs"].keys())
+        self.assertTrue({"fwh-p5", "T84"} <= plan["additional"].keys())
+        self.assertEqual(
+            set(plan["arguments"]["user"][1::2]), {"boundary", "walls", "restart"}
+        )
+
     def test_region_contract(self):
         for path in (
             "Source/Application/JointSurfacePlan.cpp",
@@ -205,6 +320,61 @@ class SelectionTest(unittest.TestCase):
         self.assertFalse(result["unmapped"])
         self.assertIn("fwh-p3", regression.plan([], full=True)["additional"])
         self.assertIn("fwh-p3", regression.plan(inputs, core_only=True)["excluded"])
+
+    def test_p3_quick_dependencies(self):
+        def commands(*files, full=False):
+            paths = ["Tests/FWH/" + name for name in files]
+            result = regression.plan(paths, full=full)
+            return result["additional_commands"]["fwh-p3"].split(" && ")
+
+        p3 = regression.P3_COMMANDS
+        self.assertIn("--with-p3", p3["r0"])
+        self.assertEqual(commands("check_p3_r1.py"), [p3["r1"]])
+        geometry = commands("P3Geometry.cpp")
+        self.assertEqual(len(geometry), 2)
+        self.assertTrue(all("lbm3d_p3_geometry" in step for step in geometry))
+        self.assertEqual(
+            commands("P3Geometry.cpp", "P3Fault.cpp"), geometry + [p3["r2"]]
+        )
+        self.assertEqual(
+            commands("P3Geometry.cpp", "check_p3_r0.py"), commands("check_p3_r0.py")
+        )
+        shared = p3["r1"] + " --with-p3-r0"
+        self.assertEqual(commands("check_p3_r0.py"), [shared, p3["history"]])
+        self.assertEqual(
+            commands("P3Fault.cpp", "P3Archive.cpp", "P3Traffic.cpp"),
+            [p3["r2"], p3["history"]],
+        )
+        all_jobs = [shared, p3["archive"], p3["r2"], p3["history"]]
+        self.assertEqual(commands("check_p3.py", "P3Fault.cpp"), all_jobs)
+        release = commands("P3Fault.cpp", full=True)
+        self.assertEqual(len(release), 6)
+        self.assertNotIn("--with-p3", " ".join(release))
+        self.assertEqual(commands("P3Fault.cpp", "unknown.cpp"), release)
+
+    def test_model_fixture_inputs(self):
+        sphere = "Examples/RefinedSphere3D/body.stl"
+        tgv = "Examples/TGV3D/run.inputs"
+
+        def models(*paths, full=False, core_only=False):
+            result = regression.plan(list(paths), full=full, core_only=core_only)
+            return result["arguments"].get("smaginput", [])[1::2]
+
+        batch = regression.build_batch(regression.plan([sphere]), ["smaginput"])
+        self.assertEqual(batch["targets"]["GPU"], ["lbm3d_solver_contract"])
+        self.assertIn(
+            'lbm3d_solver_contract" --only sponge',
+            batch["fixture_commands"]["smaginput"],
+        )
+        for name in ("Tests/Core/T84_step_observer.py", "Benchmarks/TGV3D/rank_gpu.py"):
+            self.assertIn("fwh-p3", regression.plan([name])["additional"])
+        self.assertEqual(models(sphere), ["sponge"])
+        self.assertEqual(models(tgv), ["eb", "invalid", "models"])
+        self.assertEqual(models(tgv, sphere), ["eb", "invalid", "models", "sponge"])
+        self.assertFalse(models(sphere, "Tests/Core/smagorinsky_inputs.py"))
+        self.assertFalse(models(sphere, "unknown.cpp"))
+        self.assertFalse(models(sphere, full=True))
+        self.assertFalse(models(sphere, core_only=True))
 
     def test_fwh_reference_scope(self):
         inputs = [
@@ -560,6 +730,20 @@ class SelectionTest(unittest.TestCase):
                 result["jobs"] or result["additional"] or result["unmapped"]
             )
 
+    def test_probe_layout_and_gather_have_different_consumers(self):
+        for stem in ("PointGather", "PointLayout", "SamplePointPlan"):
+            with self.subTest(header=stem):
+                path = f"Source/Sampling/{stem}.H"
+                plan = regression.plan([path])
+                self.assertEqual(plan["arguments"]["82"], ["--only", "segments"])
+                self.assertIn("22", plan["jobs"])
+                for job in ("fwh-p3", "fwh-p4"):
+                    self.assertEqual(job in plan["additional"], stem != "PointGather")
+                mixed = regression.plan([path, "Source/Application/Checkpoint.cpp"])
+                self.assertEqual(
+                    set(mixed["arguments"]["82"][1::2]), {"paths", "restart"}
+                )
+
     def test_probe_and_shared_file_publication(self):
         probe = "Source/Output/ProbeSeries.cpp"
         writer = "Source/Input/StagedTextFile.H"
@@ -567,7 +751,7 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(set(narrow["jobs"]), {"17", "22", "82", "user"})
         self.assertEqual(set(narrow["additional"]), {"probe-fault", "T84"})
         self.assertEqual(narrow["arguments"]["17"], ["--only", "probes"])
-        self.assertEqual(narrow["arguments"]["82"], ["--only", "restart"])
+        self.assertEqual(narrow["arguments"]["82"], ["--only", "segments"])
         self.assertEqual(
             set(narrow["arguments"]["user"][1::2]),
             {"probes", "probe-fault", "continuation"},
@@ -577,6 +761,7 @@ class SelectionTest(unittest.TestCase):
             set(combined["jobs"]) - set(narrow["jobs"]),
             {"14", "78write", "78", "79", "80", "regions"},
         )
+        self.assertEqual(combined["arguments"]["82"], ["--only", "restart"])
         self.assertEqual(combined["jobs"]["22"], sorted([probe, writer]))
         self.assertEqual(len(combined["jobs"]["78write"]), 2)
         self.assertEqual(
@@ -765,10 +950,74 @@ class SelectionTest(unittest.TestCase):
     def test_shared_test_helpers(self):
         for path, expected in {
             "Benchmarks/Refinement/T28_four_level.py": {"28", "thin", "29", "bits"},
-            "Benchmarks/TGV3D/compare_field_summary.py": {"08", "verify"},
+            "Benchmarks/TGV3D/compare_field_summary.py": {
+                "21",
+                "trace",
+                "T76",
+                "08",
+                "10",
+                "11",
+                "15",
+                "17",
+                "18",
+                "19",
+                "23",
+                "24",
+                "62",
+                "verify",
+            },
             "Benchmarks/TGV3D/T08_gpu_smoke.py": {"08", "verify"},
             "Benchmarks/TGV3D/T11_mpi_bitwise.py": {"11", "15", "19", "23", "24", "62"},
-            "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": {"58", "71", "73", "75"},
+            "Benchmarks/RefinedSphere3D/block_archive.py": {
+                "channel",
+                "field-replay",
+                "78",
+                "80",
+                "67",
+                "T59",
+                "sphere-layout-unit",
+                "verify-state",
+            },
+            "Benchmarks/RefinedSphere3D/T44_compact_support_shell.py": {
+                "sphere-layout-unit"
+            },
+            "Benchmarks/TGV3D/rank_gpu.py": {
+                "13",
+                "21",
+                "trace",
+                "71",
+                "72",
+                "73",
+                "regions",
+                "installed",
+                "field-replay",
+                "T76",
+                "81",
+                "channel",
+                "tgv-unit",
+                "08",
+                "11",
+                "15",
+                "17",
+                "22",
+                "67",
+                "75",
+                "80",
+                "82",
+                "83",
+                "T84",
+                "user",
+                "install",
+                "verify",
+            },
+            "Benchmarks/TGV3D/T08_gpu_smoke_unit.py": {"tgv-unit"},
+            "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": {
+                "58",
+                "T59",
+                "71",
+                "73",
+                "75",
+            },
             "Tests/IBM/T67_surfel_centroid_density.py": {"67", "73", "pv"},
             "Tests/Core/T74_mpi_profile.py": {"74", "T76", "T77", "78write"},
             "Tests/Core/T77_checkpoint_io.py": {"T77", "78write", "installed"},

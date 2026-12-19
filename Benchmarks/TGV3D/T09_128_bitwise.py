@@ -3,23 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 
+from compare_field_summary import sha256
 from T11_mpi_bitwise import run
 
 
 HERE = Path(__file__).resolve().parent
 REFERENCE = HERE / "reference_tgv128_bits_20261130.json"
 INPUT = HERE / "inputs_dns_re1600_128"
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def main() -> None:
@@ -59,6 +55,7 @@ def main() -> None:
             1,
             None,
             package,
+            capture_reference=False,
         )
     passed = (
         result["bytes"] == reference["expected_bytes"]

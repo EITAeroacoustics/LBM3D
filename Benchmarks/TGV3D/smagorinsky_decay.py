@@ -10,8 +10,10 @@ import tempfile
 
 if __package__:
     from . import T07_dns_re1600 as dns
+    from .rank_gpu import single_gpu_env
 else:
     import T07_dns_re1600 as dns
+    from rank_gpu import single_gpu_env
 
 
 def peak_by_offset(rows, interval, divisor):
@@ -46,6 +48,7 @@ def peak_by_offset(rows, interval, divisor):
 
 
 def run(args):
+    env = single_gpu_env(os.environ, args.gpu)
     reference = dns.dns_table(args.dns)
     folder = args.output.resolve()
     folder.mkdir(parents=True)
@@ -96,7 +99,6 @@ def run(args):
                 ]
                 if model == "smagorinsky":
                     cmd.append(f"turbulence.cs={args.cs}")
-                env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(args.gpu))
                 with path.open("w") as log:
                     result = subprocess.run(
                         cmd, env=env, stdout=log, stderr=subprocess.STDOUT
@@ -131,7 +133,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("preprocess", "solver", "dns", "output"):
         parser.add_argument(key, type=Path)
-    parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument("--gpu", type=int)
     parser.add_argument("--cs", type=float, default=0.1)
     parser.add_argument(
         "--cadence-divisor",

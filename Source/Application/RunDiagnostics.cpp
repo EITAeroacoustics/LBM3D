@@ -263,14 +263,15 @@ public:
     for (std::size_t i = 0; i < m_groups.size(); ++i) {
       auto const& group = m_groups[i];
       m_series.push_back(std::make_unique<ProbeSeries>(
-          levels, std::move(m_plans[i]), group.output, group.interval_steps,
-          group.fields, m_protect_files));
+          levels, std::move(m_plans[i]), m_buffers, group.output,
+          group.interval_steps, group.fields, m_protect_files));
     }
     m_plans.clear();
   }
 
   void AfterStep(Levels const& levels) override {
-    ProbeSeries::RecordCoarseStep(m_series, levels.front()->Step());
+    ProbeSeries::RecordCoarseStep(m_series, levels.front()->Step(),
+                                  levels.front()->TimeStep());
   }
 
   void BeforeCheckpoint(Levels const&) override {
@@ -292,6 +293,7 @@ private:
   std::vector<sample_point_detail::DistributedPoints> m_plans;
   bool m_protect_files;
   std::string& m_segments;
+  sample_point_detail::PointBuffers m_buffers;
   std::vector<std::unique_ptr<ProbeSeries>> m_series;
 };
 

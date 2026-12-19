@@ -12,7 +12,7 @@ import h5py
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[2] / "Benchmarks/RefinedSphere3D")
 )
-from block_archive import digest  # noqa: E402
+from block_archive import blocks as read_index, digest  # noqa: E402
 
 
 def write(path, *, reverse=False, fault=None):
@@ -43,7 +43,7 @@ def write(path, *, reverse=False, fault=None):
 
 
 def check(program, directory):
-    first, second = directory / "a.h5", directory / "b.h5"
+    first, second = directory / "a.h5", directory / "State.h5"
     expected = write(first)
     cases = {
         None: "AA identical",
@@ -59,6 +59,15 @@ def check(program, directory):
     }
     for fault, message in cases.items():
         actual = write(second, reverse=fault is None, fault=fault)
+        # Exercise the analysis reader on the same synthetic index, including
+        # a valid reversed storage order. Payload and identity are separate.
+        try:
+            read_index(directory)
+            valid = True
+        except ValueError:
+            valid = False
+        if valid != (fault in (None, "sign", "payload", "identity")):
+            raise ValueError(f"Unexpected index verdict for {fault}")
         result = subprocess.run(
             [program, first, second, expected, actual],
             capture_output=True,

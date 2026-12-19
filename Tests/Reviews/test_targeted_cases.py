@@ -14,12 +14,15 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Tests/Core"))
+import T10_lifecycle_contract as lifecycle  # noqa: E402
+import T18_halo_exchange as halo  # noqa: E402
 import T17_final_state as final  # noqa: E402
 import T19_mixed_boundary_package as mixed  # noqa: E402
 import T23_face_boundaries as faces  # noqa: E402
 import T75_checkpoint as checkpoint  # noqa: E402
 import T82_probe_checkpoint as probes  # noqa: E402
 import installed_cases  # noqa: E402
+import smagorinsky_inputs as smag  # noqa: E402
 
 
 class TargetedCases(unittest.TestCase):
@@ -30,11 +33,56 @@ class TargetedCases(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(redirect_stdout(io.StringIO()))
-        stack.enter_context(patch.dict(os.environ))
+        stack.enter_context(patch.dict(os.environ, CUDA_VISIBLE_DEVICES="5,3,7,1"))
+        os.environ.pop("LBM_GPU_MAP", None)
         self.launch = stack.enter_context(patch.object(subprocess, "run"))
         stack.enter_context(
             patch.object(subprocess, "Popen", side_effect=AssertionError)
         )
+
+    def test_model_workers_keep_all_checks_and_private_outputs(self):
+        def record(binary, folder, *args, error=None, device=None):
+            if binary == "pre":
+                (folder / "package").mkdir()
+                return ""
+            self.assertTrue((folder / "package").is_dir())
+            if not error and smag.MODEL in args[1].read_text():
+                return "TURBULENCE model=smagorinsky"
+            return ""
+
+        def exercise(count):
+            with patch.object(smag, "invoke", side_effect=record) as invoke:
+                smag.run("pre", "solve", self.work / str(count), gpus=count)
+            calls = []
+            owners = {}
+            for call in invoke.call_args_list:
+                binary, folder, *args = call.args
+                if binary == "pre":
+                    continue
+                if isinstance(args[-1], Path):
+                    args[-1] = args[-1].read_text()
+                device = call.kwargs["device"]
+                self.assertEqual(owners.setdefault(folder, device), device)
+                calls.append((tuple(args), call.kwargs["error"]))
+            self.assertEqual(len(invoke.call_args_list), 22)
+            return calls, set(owners.values())
+
+        for count in (1, 4):
+            (self.work / str(count)).mkdir()
+        serial, _ = exercise(1)
+        concurrent, devices = exercise(4)
+        self.assertCountEqual(serial, concurrent)
+        self.assertEqual(devices, {"5", "3", "7", "1"})
+        with patch.dict(os.environ, LBM_GPU_MAP="5,2"):
+            with self.assertRaises(SystemExit):
+                smag.run("pre", "solve", self.work, gpus=2)
+
+    def test_model_worker_failure_is_not_lost(self):
+        with patch.object(
+            smag, "invoke", side_effect=[None] + [RuntimeError("bad check")] * 7
+        ):
+            with self.assertRaisesRegex(RuntimeError, "bad check"):
+                smag.run("pre", "solve", self.work, ["invalid"], 2)
 
     def test_final_plane_does_not_allocate_probe_batch(self):
         work = self.work / "planes"
@@ -45,8 +93,12 @@ class TargetedCases(unittest.TestCase):
         ]
 
         def execute(command, **kwargs):
+            env = kwargs["env"]
             if "-np" in command:
+                self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "5,3,7,1")
+                self.assertEqual(env["LBM_GPU_MAP"], "5,3,7,1")
                 return subprocess.CompletedProcess(command, 0, "")
+            self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "5")
             return subprocess.CompletedProcess(command, 1, errors.pop(0))
 
         self.launch.side_effect = execute
@@ -217,6 +269,32 @@ class TargetedCases(unittest.TestCase):
         self.assertEqual(
             [cmd[-2] for cmd in commands[1:]], ["--check-config", "--config"] * 2
         )
+
+    def test_reject_outside_allocation_before_launch(self):
+        for driver, options in ((lifecycle, ["--gpu", "0"]), (halo, [])):
+            with (
+                patch.dict(os.environ, CUDA_VISIBLE_DEVICES="5,3"),
+                patch.object(
+                    sys, "argv", ["check", __file__, str(self.work / "run"), *options]
+                ),
+                self.assertRaises(SystemExit),
+            ):
+                driver.main()
+            self.launch.assert_not_called()
+            self.assertFalse((self.work / "run").exists())
+
+    def test_channel_install_keeps_both_initial_conditions(self):
+        for name, chain in (
+            ("h35.inputs", "Re5200"),
+            ("reverse.inputs", "Re5200/reverse"),
+        ):
+            for path in (self.work / "W22" / name, self.work / chain / "pre.inputs"):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+        installed_cases.check_channel_inputs(self.work)
+        path.write_text("h35.inputs")
+        with self.assertRaises(AssertionError):
+            installed_cases.check_channel_inputs(self.work)
 
     def test_fixed_stl_keeps_both_inputs(self):
         (self.work / "FixedSTL").mkdir()

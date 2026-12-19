@@ -8,6 +8,7 @@ from itertools import product
 import math
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from make_l_shape_stl import triangles
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
-from block_archive import archives, blocks  # noqa: E402
+from block_archive import blocks, checked_records  # noqa: E402
 from sphere_test_common import write_sphere_stl  # noqa: E402
 
 
@@ -156,6 +157,33 @@ case.kind = uniform
             )
         return result.stdout
 
+    def check_corruption(case: Path) -> None:
+        bad = blocks(case / "EB2")[1].file
+        content = bad.read_bytes()
+        bad.write_bytes(content[:-1])
+        run(
+            2,
+            reader,
+            f"package.path={case}",
+            failure="Invalid or unavailable parallel HDF5",
+        )
+        bad.write_bytes(content)
+        import h5py
+
+        with h5py.File(bad, "r+") as archive:
+            archive["Records"][-1] ^= 1
+        run(
+            2,
+            reader,
+            f"package.path={case}",
+            failure="Invalid archive checksum",
+        )
+        bad.write_bytes(content)
+        old = blocks(case / "Level1/Surfels")[0].file
+        with h5py.File(old, "r+") as archive:
+            archive["Records"][0] ^= 1
+        run(2, reader, f"package.path={case}", failure="Invalid archive checksum")
+
     fingerprints = {}
     errors = {}
     for shape, n, write_ranks, read_ranks in [
@@ -226,11 +254,18 @@ case.kind = uniform
             f"geometry {source} n={n} volume_rel,area_rel,centroid_max={errors[source, n]}",
             flush=True,
         )
-        files = list(archives(case))
-        digest = [hashlib.sha256(path.read_bytes()).hexdigest() for path in files]
+        digest = [
+            (path, hashlib.sha256(data).digest())
+            for path, data in checked_records(case)
+        ]
         if fingerprints.setdefault((source, n), digest) != digest:
             raise AssertionError("Changed geometric records after repartitioning")
         print(f"{shape} {write_ranks}->{read_ranks} {elapsed:.3f}s {row}", flush=True)
+
+        if shape == "open":
+            check_corruption(case)
+        # All later comparisons use only fingerprints and integrated errors.
+        shutil.rmtree(case)
 
     for source in ("sphere", "corner", "aligned", "u"):
         coarse, fine = errors[source, 4], errors[source, 8]
@@ -272,31 +307,6 @@ case.kind = uniform
             failure="excluded from the LES baseline",
         )
 
-    bad = blocks(case / "EB2")[1].file
-    content = bad.read_bytes()
-    bad.write_bytes(content[:-1])
-    run(
-        2,
-        reader,
-        f"package.path={case}",
-        failure="Invalid or unavailable parallel HDF5",
-    )
-    bad.write_bytes(content)
-    import h5py
-
-    with h5py.File(bad, "r+") as archive:
-        archive["Records"][-1] ^= 1
-    run(
-        2,
-        reader,
-        f"package.path={case}",
-        failure="Invalid archive checksum",
-    )
-    bad.write_bytes(content)
-    old = blocks(case / "Level1/Surfels")[0].file
-    with h5py.File(old, "r+") as archive:
-        archive["Records"][0] ^= 1
-    run(2, reader, f"package.path={case}", failure="Invalid archive checksum")
     for shape, reason in [
         ("thin", "unresolved wall or gap"),
         ("gap", "unresolved fluid gap"),

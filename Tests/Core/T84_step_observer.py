@@ -10,7 +10,11 @@ import subprocess
 import sys
 import tempfile
 
-RANK_WRAPPER = Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D/rank_gpu.py"
+ROOT = Path(__file__).resolve().parents[2]
+RANK_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from rank_gpu import selected_devices  # noqa: E402
+
 TGV = """case.type = tgv
 package.directory = package
 domain.lower_corner = 0 0 0
@@ -73,10 +77,9 @@ def observations(log, level, *, stop, start=0, checkpoints=()):
 def check(args, work, level, cell):
     sizes = (1, 2) if args.two_gpu else (1, 2, 4)
     reader = 1 if args.two_gpu else 4
-    devices = "0,1" if args.two_gpu else "0,1,2,3"
+    devices = ",".join(selected_devices(os.environ, max(sizes), "0,1,2,3"))
     env = dict(os.environ, OMP_NUM_THREADS="1", LBM_GPU_MAP=devices)
     env.pop("DISPLAY", None)
-    env.pop("CUDA_VISIBLE_DEVICES", None)
 
     def launch(label, binary, inputs, ranks=1, *, preflight=False, reject=None):
         (work / "case.inputs").write_text(inputs)

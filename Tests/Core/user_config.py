@@ -6,6 +6,7 @@ import errno
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
@@ -13,6 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+RANK_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from rank_gpu import launch_prefix  # noqa: E402
+
 TARGETS = (
     "input",
     "boundary",
@@ -26,7 +31,7 @@ TARGETS = (
 )
 
 
-def check_uniform(work, launch, preprocess, solver, selected):
+def check_uniform(work, launch, preprocess, solver, selected, *, two_gpu=False):
     """Run a union of checks in one disposable directory with one shared package."""
     pre = (work / "preprocess.inputs").read_text()
     run = (work / "run.inputs").read_text()
@@ -204,12 +209,13 @@ boundary.z_max.type = periodic
         launch(solver, "run.inputs", 2)
         assert not list(work.glob("centerline.csv*"))
         assert not list(work.glob("exaflow-solve-*.inputs"))
+    probe_ranks = (1, 2) if two_gpu else (1, 2, 4)
     if "probes" in selected:
         (work / "outside.csv").write_text("x,y,z\n128,0,0\n")
         bad.write_text(run.replace("points.csv", "outside.csv"))
         launch(solver, bad.name, 2, error="outside the physical domain at line 2")
         baseline = None
-        for ranks in (1, 2, 4):
+        for ranks in probe_ranks:
             output = work / f"centerline-{ranks}.csv"
             (work / "test.inputs").write_text(
                 run.replace("centerline.csv", output.name).replace(
@@ -243,7 +249,7 @@ boundary.z_max.type = periodic
         )
     if selected & {"probes", "control"}:
         records = list(work.glob("exaflow-solve-*.inputs"))
-        expected_runs = (3 if "probes" in selected else 0) + (
+        expected_runs = (len(probe_ranks) if "probes" in selected else 0) + (
             1 if "control" in selected else 0
         )
         assert len(records) == expected_runs
@@ -544,6 +550,12 @@ boundary.z_max.type = periodic
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--two-gpu",
+        action="store_true",
+        help="Limit the rank matrix to two allocated GPUs",
+    )
+
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("--template", type=Path, default=ROOT / "Examples/UniformFlow")
@@ -560,22 +572,19 @@ def main() -> None:
     selected = set(args.only or TARGETS)
     preprocess = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
-    wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
     with tempfile.TemporaryDirectory(prefix="lbm3d-input-") as directory:
-        env = dict(os.environ, OMP_NUM_THREADS="1", LBM_GPU_MAP="0,1,2,3")
+        env = dict(os.environ, OMP_NUM_THREADS="1")
         env.pop("DISPLAY", None)
 
         def launch(binary, path, ranks=1, check=True, error=None):
-            command = ["mpirun", "-np", str(ranks)]
-            if binary == solver:
-                command.extend(["python3", str(wrapper)])
+            command, run_env = launch_prefix(env, ranks, gpu=binary == solver)
             command.extend(
                 [str(binary), "--check-config" if check else "--config", path]
             )
             result = subprocess.run(
                 command,
                 cwd=work,
-                env=env,
+                env=run_env,
                 timeout=90,
                 text=True,
                 stdout=subprocess.PIPE,
@@ -593,7 +602,9 @@ def main() -> None:
         if selected - {"walls"}:
             work = Path(directory) / "case"
             shutil.copytree(args.template, work)
-            check_uniform(work, launch, preprocess, solver, selected)
+            check_uniform(
+                work, launch, preprocess, solver, selected, two_gpu=args.two_gpu
+            )
         if "walls" in selected:
             # Run the second shipped template in an independent working directory.
             work = Path(directory) / "walls"
@@ -601,7 +612,7 @@ def main() -> None:
             launch(preprocess, "preprocess.inputs", 2)
             launch(preprocess, "preprocess.inputs", 2, check=False)
             launch(solver, "run.inputs")
-            launch(solver, "run.inputs", 4, check=False)
+            launch(solver, "run.inputs", 2 if args.two_gpu else 4, check=False)
             with (work / "slip.csv").open() as stream:
                 rows = list(csv.DictReader(stream))
             assert len(rows) == 20
@@ -611,8 +622,12 @@ def main() -> None:
                 assert abs(float(upper["ux"]) - 0.02) < 1.0e-6
                 assert max(abs(float(row["uz"])) for row in (lower, upper)) < 1.0e-6
             assert abs(float(rows[-2]["ux"]) - 0.00530) < 1.0e-5
-    if args.only:
-        print("USER_CONFIG_SELECTED_PASS targets=" + ",".join(sorted(selected)))
+    if args.only or args.two_gpu:
+        print(
+            "USER_CONFIG_SELECTED_PASS targets="
+            + ",".join(sorted(selected))
+            + (" max_ranks=2" if args.two_gpu else "")
+        )
     else:
         print("USER_CONFIG_PASS")
 

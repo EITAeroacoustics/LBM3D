@@ -60,9 +60,8 @@ public:
   void RestrictFineToCoarse();
 
   std::size_t FieldBytes() const;
-  std::size_t ExchangeBytesPerMemorySpace() const {
-    return m_exchange->BufferBytesPerMemorySpace();
-  }
+  std::size_t ExchangePinnedBytes() const { return m_exchange->PinnedBytes(); }
+  std::size_t ExchangeDeviceBytes() const { return m_exchange->DeviceBytes(); }
   std::size_t OddLinkCount() const { return m_boundary_slots.size(); }
   std::size_t OddLinkBytes() const {
     return m_boundary_slots.size() * sizeof(detail::BoundarySlot) +

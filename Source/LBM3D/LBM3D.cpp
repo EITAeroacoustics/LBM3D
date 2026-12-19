@@ -180,10 +180,14 @@ LBM3D::PlanarWallView LBM3D::LastPlanarWall() const {
 
 LBM3D::~LBM3D() = default;
 
+std::size_t LBM3D::HaloDeviceBytes() const {
+  AMREX_ALWAYS_ASSERT(m_initialized && m_halo_exchange);
+  return m_halo_exchange->DeviceBytes();
+}
+
 LBM3D::LocalStorage LBM3D::StorageBytes() const {
   AMREX_ALWAYS_ASSERT(m_initialized && m_halo_exchange);
-  return {LocalFabBytes(m_distribution),
-          m_halo_exchange->BufferBytesPerMemorySpace(),
+  return {LocalFabBytes(m_distribution), m_halo_exchange->PinnedBytes(),
           m_sponge_strength ? LocalFabBytes(*m_sponge_strength) : 0};
 }
 

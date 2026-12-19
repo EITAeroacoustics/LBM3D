@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -16,6 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "TGV3D"))
 from plane_hdf5 import plane_rows  # noqa: E402
+from compare_field_summary import sha256  # noqa: E402
 from T11_mpi_bitwise import run  # noqa: E402
 
 
@@ -153,8 +153,8 @@ def main() -> None:
         "status": "running",
         "profile": "release" if args.release else "development",
         "high_speed_steps": high_speed_steps,
-        "preprocess_sha256": hashlib.sha256(args.preprocess.read_bytes()).hexdigest(),
-        "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
+        "preprocess_sha256": sha256(args.preprocess),
+        "solver_sha256": sha256(args.solver),
         "runs": [],
     }
     for side_far_field in (False, True):
@@ -190,7 +190,7 @@ def main() -> None:
             f"package.path = {package}\n"
             "amrex.the_arena_init_size = 0\n"
         )
-        report[f"{kind}_input_sha256"] = hashlib.sha256(inputs.read_bytes()).hexdigest()
+        report[f"{kind}_input_sha256"] = sha256(inputs)
         env = os.environ.copy()
         env.pop("CUDA_VISIBLE_DEVICES", None)
         env.pop("LBM_GPU_MAP", None)

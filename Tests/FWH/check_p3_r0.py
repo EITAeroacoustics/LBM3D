@@ -9,7 +9,7 @@ import h5py
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_p3 import CORE, SPEC, options, read_frames, run  # noqa: E402
+from check_p3 import CORE, SPEC, check_p3, options, read_frames, run  # noqa: E402
 
 
 def marker(header):
@@ -19,8 +19,18 @@ def marker(header):
     return b"LBM3D_RESTART_HDF5_2 %d\n" % value
 
 
-def check(args, root):
-    run(args.preprocess, root, CORE["TGV"])
+def prepare_package(args, root, prepared):
+    coarse = prepared.get((args.preprocess, 1, CORE["TGV"]))
+    if coarse is None:
+        run(args.preprocess, root, CORE["TGV"])
+    else:
+        (root / "package").symlink_to(coarse / "package")
+    return coarse
+
+
+def check(args, root, prepared=None):
+    prepared = prepared or {}
+    coarse = prepare_package(args, root, prepared)
     base = CORE["BASE"].format(stop=4)
     save = CORE["SAVE"].format(checkpoint=3)
     sample = options(SPEC[:-1] + "2")
@@ -37,17 +47,16 @@ def check(args, root):
         step=3,
     ):
         work = root / name
+        control = save if source is None else f"restart.path = {source}/state_{step}\n"
+        inputs = base + control + (sample if enabled else "")
+        if coarse and name in ("off", "original") and not (preflight or reason):
+            cached = prepared.pop((exe, ranks, inputs), None)
+            if cached:
+                # Sealed headers bind absolute paths. R0 takes sole ownership after P3.
+                return cached
         work.mkdir()
         (work / "package").symlink_to(root / "package")
-        control = save if source is None else f"restart.path = {source}/state_{step}\n"
-        run(
-            exe,
-            work,
-            base + control + (sample if enabled else ""),
-            ranks,
-            check=preflight,
-            reject=reason,
-        )
+        run(exe, work, inputs, ranks, check=preflight, reject=reason)
         if preflight or reason:
             assert not list(work.glob("fwh.*")) and not list(work.glob("state_*"))
         return work
@@ -276,6 +285,14 @@ def check_migration(original, job, compare):
     print("PASS mixed integrity refused, synthetic V1 migration 1->2 bitwise")
 
 
+def check_with_p3(args, root):
+    prepared = {}
+    (root / "p3").mkdir()
+    check_p3(args, root / "p3", prepared)
+    check(args, root, prepared)
+    return prepared
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("solver", "preprocess", "legacy", "old-core", "previous"):
@@ -284,11 +301,20 @@ def main():
             type=lambda x: Path(x).resolve(),
             required=name in ("solver", "preprocess"),
         )
+    parser.add_argument(
+        "--with-p3",
+        action="store_true",
+        help="run P3 first and reuse matching L0 fixtures",
+    )
     if not __debug__:
         parser.error("enable assertions")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(args, Path(tmp))
+        root = Path(tmp)
+        if args.with_p3:
+            check_with_p3(args, root)
+        else:
+            check(args, root)
 
 
 if __name__ == "__main__":

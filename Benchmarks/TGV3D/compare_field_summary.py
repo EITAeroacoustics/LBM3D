@@ -9,12 +9,12 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
+if __package__:
+    from .rank_gpu import selected_devices
+else:
+    from rank_gpu import selected_devices
 
-CONFIGS = {
-    1: ("0", []),
-    2: ("0,2", ["mpirun", "--map-by", "ppr:1:numa", "--bind-to", "numa", "-np", "2"]),
-    4: ("0,1,2,3", ["mpirun", "--map-by", "ppr:2:numa", "--bind-to", "numa", "-np", "4"]),
-}
+
 SUMMARY_MARKER = re.compile(r"(?<!\S)FIELD_SUMMARY\b")
 NUMBER = r"([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
 SUMMARY = re.compile(
@@ -83,22 +83,18 @@ def run(
     *,
     two_gpu: bool = False,
 ) -> dict:
-    if two_gpu:
-        if ranks not in (1, 2):
-            raise ValueError("GPU budget exceeded")
-        visible = "0" if ranks == 1 else "0,1"
-        launcher = [] if ranks == 1 else ["mpirun", "--bind-to", "none", "-np", "2"]
-    else:
-        visible, launcher = CONFIGS[ranks]
+    if ranks not in ((1, 2) if two_gpu else (1, 2, 4)):
+        raise ValueError("unsupported rank count or GPU budget exceeded")
+    env = os.environ.copy()
+    visible = ",".join(selected_devices(env, ranks, "0,1,2,3"))
     root.mkdir(parents=True, exist_ok=True)
     log = root / "run.log"
-    mpi_launcher = ([mpirun, *shlex.split(mpi_options), *launcher[1:]]
-                    if launcher else [])
-    application = [str(binary), "--config", "run.inputs"]
-    if launcher and rank_wrapper:
-        application = ["python3", str(rank_wrapper), *application]
-    command = [*mpi_launcher, *application]
-    env = os.environ.copy()
+    command = []
+    if ranks > 1:
+        command = [mpirun, *shlex.split(mpi_options), "-np", str(ranks)]
+        if rank_wrapper:
+            command.extend(["python3", str(rank_wrapper)])
+    command.extend([str(binary), "--config", "run.inputs"])
     env["CUDA_VISIBLE_DEVICES"] = visible
     env["AMREX_THE_ARENA_INIT_SIZE"] = "0"
     if rank_wrapper:

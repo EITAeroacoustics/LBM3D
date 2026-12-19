@@ -71,7 +71,7 @@ class PackageTargetTest(unittest.TestCase):
 
     def test_input_only_does_not_write_a_package(self):
         calls = self.exercise("input")
-        self.assertEqual(
+        self.assertCountEqual(
             [call[-1] for call in calls],
             [
                 "inward",
@@ -85,6 +85,17 @@ class PackageTargetTest(unittest.TestCase):
         self.assertTrue(
             all(binary == "preprocess" and check for binary, _, _, check, _ in calls)
         )
+
+    def test_rejection_failure_reaches_caller(self):
+        def reject(binary, text, ranks=1, check=False, error=None):
+            if error == "same density":
+                raise AssertionError("unexpected success")
+
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(AssertionError, "unexpected success"):
+                package_test.check_targets(
+                    Path(folder), reject, "preprocess", "solve", {"input"}
+                )
 
     def test_inlet_only_retains_three_ranks_and_omits_single_level(self):
         calls = self.exercise("inlet")

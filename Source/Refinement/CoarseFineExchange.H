@@ -1,7 +1,7 @@
 #ifndef LBM3D_COARSE_FINE_EXCHANGE_H_
 #define LBM3D_COARSE_FINE_EXCHANGE_H_
 
-#include <Distribution.H>
+#include <PopulationMessages.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_IntVect.H>
@@ -31,10 +31,8 @@ public:
   void Transfer(FineTransfer phase, DistributionFab& level,
                 DistributionFab& shell);
 
-  // The pinned buffers have the same lengths as their device counterparts.
-  std::size_t BufferBytesPerMemorySpace() const {
-    return (m_send.size() + m_receive.size()) * sizeof(Population);
-  }
+  std::size_t DeviceBytes() const { return m_staging.DeviceBytes(); }
+  std::size_t PinnedBytes() const { return m_staging.PinnedBytes(); }
 
   // A tile covers a contiguous part of a rectangular B region in x-fast order.
   static constexpr int tile_size = 64;
@@ -71,13 +69,9 @@ public:
   }
 
 private:
-  struct Peer {
-    int rank;
-    amrex::Long offset, count;
-  };
   struct Batch {
     amrex::Gpu::DeviceVector<Tile> tiles;
-    std::vector<Peer> peers;
+    PopulationMessages peers;
     amrex::Long size = 0;
   };
   struct Plan {
@@ -86,8 +80,7 @@ private:
 
   amrex::Long m_shell_cells = 0;
   Plan m_snapshot, m_crossing, m_coarse, m_shifted;
-  amrex::Gpu::DeviceVector<Population> m_send, m_receive;
-  amrex::Gpu::PinnedVector<Population> m_host_send, m_host_receive;
+  PopulationStaging m_staging;
   std::vector<amrex::ParallelDescriptor::Message> m_requests;
 };
 

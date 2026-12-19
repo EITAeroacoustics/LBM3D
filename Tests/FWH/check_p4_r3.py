@@ -13,7 +13,7 @@ import tempfile
 import time
 
 import h5py
-from check_p3 import ROOT, options, read_frames, run
+from check_p3 import CORE, ROOT, options, read_frames, run
 
 CONTROL = """package.directory = package
 fluid.kinematic_viscosity = 0.02
@@ -65,7 +65,7 @@ def measure(solver, package, mode, ranks, folder):
         + ' "$@"\n'
     )
     wrapper.chmod(0o700)
-    devices = os.environ["CUDA_VISIBLE_DEVICES"].split(",")[:ranks]
+    devices = CORE["selected_devices"](os.environ, ranks)
     path = folder / "memory"
     with path.open("w") as out:
         probe = subprocess.Popen(

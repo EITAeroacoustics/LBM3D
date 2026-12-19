@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -16,9 +15,12 @@ import sys
 from T74_mpi_profile import summarize
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from generate_d96_box_wake import REGIONS, d96_package_layout  # noqa: E402
-from sphere_test_common import RANK_WRAPPER  # noqa: E402
+from compare_field_summary import sha256  # noqa: E402
 
 
 def calibrate(levels, work):
@@ -188,11 +190,11 @@ def main():
             parser.error(f"Expected the T76 D96 box-wake package: {error}")
     args.output.mkdir()
     report = {
-        "binary": hashlib.sha256(solver.read_bytes()).hexdigest(),
-        "header": hashlib.sha256((package / "Header").read_bytes()).hexdigest(),
+        "binary": sha256(solver),
+        "header": sha256(package / "Header"),
         "profile_only": bool(args.profile_only),
         "nu": args.nu,
-        "manifest": hashlib.sha256((package / "Manifest").read_bytes()).hexdigest(),
+        "manifest": sha256(package / "Manifest"),
         "profiles": {},
         "rank_totals": {},
         "seconds": {},
@@ -202,14 +204,9 @@ def main():
 
     def launch(name, mode, profile):
         path = args.output / f"{name}.log"
+        prefix, env = launch_prefix(os.environ, 4, gpu=True, unbound=True)
         cmd = [
-            "mpirun",
-            "--bind-to",
-            "none",
-            "-np",
-            "4",
-            "python3",
-            str(RANK_WRAPPER),
+            *prefix,
             str(solver),
             f"package.path={package}",
             "package.mapping_detail=1",
@@ -227,7 +224,7 @@ def main():
         with path.open("x") as log:
             subprocess.run(
                 cmd,
-                env=dict(os.environ, LBM_GPU_MAP="0,1,2,3"),
+                env=env,
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 check=True,

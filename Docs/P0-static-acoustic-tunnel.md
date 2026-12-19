@@ -1,8 +1,8 @@
 # 风洞 P0 · 静止复杂外形绕流噪声实施与验收
 
-**当前基线为 [main f661da03](https://github.com/EITAeroacoustics/LBM3D/commit/f661da0301d7bc2c29bfe0f984a3e3caeaf99daa)。P0.1～P0.7 在固定单体短窗流程范围内通过。** [操作安排](P0.7-independent-replay.md) · [验收报告](P0.7-signoff.md) · [项目目标](../项目目标.md) · [实施任务](../LBM3D实施任务.md#工业-cae-实施顺序)。沿用原模型、验收门槛和资源上限。
+**当前部署以[环境核对](P0.7-independent-replay.md)为准。P0.1～P0.7 在固定单体短窗流程范围内通过。** [操作安排](P0.7-independent-replay.md) · [验收报告](P0.7-signoff.md) · [项目目标](../项目目标.md) · [实施任务](../LBM3D实施任务.md#工业-cae-实施顺序)。沿用原模型、验收门槛和资源上限。
 
-**证据版本。** [原始 B、D 记录](../Tests/Reviews/tunnel_p0_20261219/README.md)来自 7d13c185 运行包和当时的 P0 工具。现行主线合入[五轮维护](../Tests/Reviews/quality_20261219.md)及 [AA 字节数更正](https://github.com/EITAeroacoustics/LBM3D/commit/6f084bd0b419d2e06bd0cff1e0d2531ffd4b5331)。生产程序及模板未变。早期候选复测 B，D 复用流场。本轮 P0.7 在新目录重算 B 和 D，B 另做跨卡续算。部署后另核对 69 项运行包文件、平壁 H35/L4 四步、P0 六项单测、主例 CPU 预检与 P6 固定面回放。原 CPU 日志仍为当时的四项记录。新版回放减少两个副本，磁盘预算按新脚本重算，旧 JSON 的耗时和空间估算不作本次门槛。
+**证据版本。** [原始 B、D 记录](../Tests/Reviews/tunnel_p0_20261219/README.md)来自 7d13c185 运行包和当时的 P0 工具。签收时的主线合入[五轮维护](../Tests/Reviews/quality_20261219.md)及 [AA 字节数更正](https://github.com/EITAeroacoustics/LBM3D/commit/6f084bd0b419d2e06bd0cff1e0d2531ffd4b5331)。生产程序及模板未变。早期候选复测 B，D 复用流场。原签收 P0.7 在新目录重算 B 和 D，B 另做跨卡续算。部署后另核对 69 项运行包文件、平壁 H35/L4 四步、P0 六项单测、主例 CPU 预检与 P6 固定面回放。原 CPU 日志仍为当时的四项记录。新版回放减少两个副本，磁盘预算按新脚本重算，旧 JSON 的耗时和空间估算不作本次门槛。
 
 ## 1　交付问题与试验矩阵
 

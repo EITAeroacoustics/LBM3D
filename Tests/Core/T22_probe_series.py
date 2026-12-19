@@ -6,11 +6,15 @@ import argparse
 import csv
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 
 HERE = Path(__file__).resolve().parent
-RANK_WRAPPER = HERE.parents[1] / "Benchmarks" / "TGV3D" / "rank_gpu.py"
+ROOT = HERE.parents[1]
+RANK_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from rank_gpu import selected_devices  # noqa: E402
 
 
 def run(command: list[str], log: Path, env: dict[str, str]) -> None:
@@ -31,198 +35,159 @@ def main() -> None:
     parser.add_argument("solver", type=Path)
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--mpirun", default="mpirun")
+    parser.add_argument(
+        "--two-gpu",
+        action="store_true",
+        help="Limit the rank matrix to two allocated GPUs",
+    )
     args = parser.parse_args()
+    sizes = (1, 2) if args.two_gpu else (1, 2, 4)
+    devices = selected_devices(os.environ, max(sizes), "0,1,2,3")
+    env = dict(os.environ, LBM_GPU_MAP=",".join(devices))
+    env.pop("DISPLAY", None)
+    serial = dict(env, CUDA_VISIBLE_DEVICES=devices[0], LBM_GPU_MAP=devices[0])
+    args.run_root = args.run_root.resolve()
     preprocess = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
     args.run_root.mkdir(parents=True, exist_ok=False)
     package = args.run_root / "package"
     probes = args.run_root / "probes.csv"
     probes.write_text("x,y,z\n0.5,0.5,0.5\n7.5,8.5,2.5\n15.5,8.5,8.5\n")
-    preprocess_env = os.environ.copy()
-    preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
-    preprocess_env.pop("DISPLAY", None)
-    preprocess_env["OMP_NUM_THREADS"] = "1"
-    run(
-        [
-            str(preprocess),
-            "case.kind=tgv",
-            f"package.path={package}",
-            "geometry.prob_lo=0 0 0",
-            "geometry.prob_hi=16 16 16",
-            "geometry.is_periodic=1 1 1",
-            "amr.n_cell=16 16 16",
-            "amr.max_level=0",
-            "amr.max_grid_size=8",
-            "amr.blocking_factor=8",
-            "tgv.U0=0.02",
-        ],
-        args.run_root / "preprocess.log",
-        preprocess_env,
-    )
-
-    baseline = None
-    for ranks in (1, 2, 4):
-        series = args.run_root / f"series_r{ranks}.csv"
-        final = args.run_root / f"final_r{ranks}.csv"
-        command = [
-            str(solver),
-            f"package.path={package}",
-            "physics.nu=0.06",
-            "max_step=4",
-            "amrex.the_arena_init_size=0",
-            "lbm3d.probe_groups=history",
-            "lbm3d.probe.history.fields=rho ux uy uz",
-            f"lbm3d.probe.history.input={probes}",
-            f"lbm3d.probe.history.output={series}",
-            f"lbm3d.sample_points_input={probes}",
-            f"lbm3d.sample_points_output={final}",
-        ]
-        env = os.environ.copy()
-        env.pop("DISPLAY", None)
-        if ranks == 1:
-            env["CUDA_VISIBLE_DEVICES"] = "0"
-        else:
-            env["LBM_GPU_MAP"] = ",".join(map(str, range(ranks)))
-            command = [
-                args.mpirun,
-                "-np",
-                str(ranks),
-                "python3",
-                str(RANK_WRAPPER),
-                *command,
-            ]
-        run(command, args.run_root / f"solver_r{ranks}.log", env)
-        assert not Path(f"{series}.partial").exists()
-        rows = read_csv(series)
-        assert len(rows) == 12
-        assert [(int(row["level_step"]), int(row["point"])) for row in rows] == [
-            (step, point) for step in range(1, 5) for point in range(3)
-        ]
-        assert all(float(row["time"]) == int(row["level_step"]) for row in rows)
-        assert all(int(row["level"]) == 0 for row in rows)
-        final_rows = read_csv(final)
-        for point, last in enumerate(rows[-3:]):
-            for field in ("rho", "ux", "uy", "uz"):
-                assert last[field] == final_rows[point][field]
-        content = series.read_bytes()
-        if baseline is None:
-            baseline = content
-        else:
-            assert content == baseline, f"Probe series changed on {ranks} ranks"
-
-    every_two = args.run_root / "series_interval2.csv"
-    run(
-        [
-            str(solver),
-            f"package.path={package}",
-            "physics.nu=0.06",
-            "max_step=4",
-            "lbm3d.probe_groups=history",
-            "lbm3d.probe.history.fields=rho ux uy uz",
-            f"lbm3d.probe.history.input={probes}",
-            f"lbm3d.probe.history.output={every_two}",
-            "lbm3d.probe.history.interval_steps=2",
-            "amrex.the_arena_init_size=0",
-        ],
-        args.run_root / "interval2.log",
-        {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
-    )
-    assert [int(row["level_step"]) for row in read_csv(every_two)] == [2, 2, 2, 4, 4, 4]
-
     refined_package = args.run_root / "refined_package"
     refined_probes = args.run_root / "refined_probes.csv"
     refined_probes.write_text("x,y,z\n0.5,0.5,0.5\n8.25,8.25,8.25\n")
-    run(
-        [
-            str(preprocess),
-            "case.kind=tgv",
-            f"package.path={refined_package}",
-            "geometry.prob_lo=0 0 0",
-            "geometry.prob_hi=16 16 16",
-            "geometry.is_periodic=1 1 1",
-            "amr.n_cell=16 16 16",
-            "amr.max_level=0",
-            "amr.max_grid_size=8",
-            "amr.blocking_factor=8",
-            "refinement.n_levels=2",
-            "refinement.level1.parent_boxes=4 4 4 11 11 11",
-            "tgv.U0=0.02",
-        ],
-        args.run_root / "preprocess_refined.log",
-        preprocess_env,
+    for case, suffix, extra in (
+        (package, "", []),
+        (
+            refined_package,
+            "_refined",
+            ["refinement.n_levels=2", "refinement.level1.parent_boxes=4 4 4 11 11 11"],
+        ),
+    ):
+        run(
+            [
+                str(preprocess),
+                "case.kind=tgv",
+                f"package.path={case}",
+                "geometry.prob_lo=0 0 0",
+                "geometry.prob_hi=16 16 16",
+                "geometry.is_periodic=1 1 1",
+                "amr.n_cell=16 16 16",
+                "amr.max_level=0",
+                "amr.max_grid_size=8",
+                "amr.blocking_factor=8",
+                *extra,
+                "tgv.U0=0.02",
+            ],
+            args.run_root / f"preprocess{suffix}.log",
+            dict(env, OMP_NUM_THREADS="1", CUDA_VISIBLE_DEVICES=""),
+        )
+
+    def solve(command, log, ranks):
+        if ranks == 1:
+            run(command, args.run_root / log, serial)
+        else:
+            run(
+                [
+                    args.mpirun,
+                    "-np",
+                    str(ranks),
+                    sys.executable,
+                    str(RANK_WRAPPER),
+                    *command,
+                ],
+                args.run_root / log,
+                env,
+            )
+
+    def history(case, points, series, steps, *, interval=1, final=None):
+        command = [
+            str(solver),
+            f"package.path={case}",
+            "physics.nu=0.06",
+            f"max_step={steps}",
+            "amrex.the_arena_init_size=0",
+            "lbm3d.probe_groups=history",
+            "lbm3d.probe.history.fields=rho ux uy uz",
+            f"lbm3d.probe.history.input={points}",
+            f"lbm3d.probe.history.output={series}",
+        ]
+        if interval != 1:
+            command.append(f"lbm3d.probe.history.interval_steps={interval}")
+        if final is not None:
+            command.extend(
+                [
+                    f"lbm3d.sample_points_input={points}",
+                    f"lbm3d.sample_points_output={final}",
+                ]
+            )
+        return command
+
+    def check_history(case, points, steps, expected, prefix, every_two):
+        baseline = None
+        count = len(expected) // steps
+        for ranks in sizes:
+            series = args.run_root / f"{prefix}series_r{ranks}.csv"
+            final = args.run_root / f"{prefix}final_r{ranks}.csv"
+            command = history(case, points, series, steps, final=final)
+            # The serial reference can also check cadence. Other ranks still
+            # run history alone, providing an independent byte comparison.
+            if ranks == 1:
+                command[command.index("lbm3d.probe_groups=history")] += " alternate"
+                command.extend(
+                    [
+                        f"lbm3d.probe.alternate.input={points}",
+                        f"lbm3d.probe.alternate.output={every_two}",
+                        "lbm3d.probe.alternate.fields=rho ux uy uz",
+                        "lbm3d.probe.alternate.interval_steps=2",
+                    ]
+                )
+            solve(command, f"{prefix or 'solver_'}r{ranks}.log", ranks)
+            assert not Path(f"{series}.partial").exists()
+            rows = read_csv(series)
+            assert [
+                (int(r["level"]), int(r["level_step"]), float(r["time"])) for r in rows
+            ] == expected
+            assert [(int(r["coarse_step"]), int(r["point"])) for r in rows] == [
+                (step, point) for step in range(1, steps + 1) for point in range(count)
+            ]
+            final_rows = read_csv(final)
+            assert len(final_rows) == count
+            for last, result in zip(rows[-count:], final_rows, strict=True):
+                for field in ("rho", "ux", "uy", "uz"):
+                    assert last[field] == result[field]
+            content = series.read_bytes()
+            if baseline is None:
+                baseline = content
+                # Keep the original log names for callers of the combined run.
+                (args.run_root / f"{prefix}interval2.log").hardlink_to(
+                    args.run_root / f"{prefix or 'solver_'}r1.log"
+                )
+                assert read_csv(every_two) == [
+                    r for r in rows if int(r["coarse_step"]) % 2 == 0
+                ]
+            assert content == baseline, f"Probe series changed on {ranks} ranks"
+
+    every_two = args.run_root / "series_interval2.csv"
+    check_history(
+        package,
+        probes,
+        4,
+        [(0, step, float(step)) for step in range(1, 5) for _ in range(3)],
+        "",
+        every_two,
     )
-    refined_baseline = None
+    assert [int(row["level_step"]) for row in read_csv(every_two)] == [2, 2, 2, 4, 4, 4]
+
     expected = [
         (0, 1, 1.0),
         (1, 2, 1.0),
         (0, 2, 2.0),
         (1, 4, 2.0),
     ]
-    for ranks in (1, 2, 4):
-        series = args.run_root / f"refined_series_r{ranks}.csv"
-        final = args.run_root / f"refined_final_r{ranks}.csv"
-        command = [
-            str(solver),
-            f"package.path={refined_package}",
-            "physics.nu=0.06",
-            "max_step=2",
-            "amrex.the_arena_init_size=0",
-            "lbm3d.probe_groups=history",
-            "lbm3d.probe.history.fields=rho ux uy uz",
-            f"lbm3d.probe.history.input={refined_probes}",
-            f"lbm3d.probe.history.output={series}",
-            f"lbm3d.sample_points_input={refined_probes}",
-            f"lbm3d.sample_points_output={final}",
-        ]
-        env = os.environ.copy()
-        env.pop("DISPLAY", None)
-        if ranks == 1:
-            env["CUDA_VISIBLE_DEVICES"] = "0"
-        else:
-            env["LBM_GPU_MAP"] = ",".join(map(str, range(ranks)))
-            command = [
-                args.mpirun,
-                "-np",
-                str(ranks),
-                "python3",
-                str(RANK_WRAPPER),
-                *command,
-            ]
-        run(command, args.run_root / f"refined_r{ranks}.log", env)
-        rows = read_csv(series)
-        assert [
-            (int(row["level"]), int(row["level_step"]), float(row["time"]))
-            for row in rows
-        ] == expected
-        assert [int(row["coarse_step"]) for row in rows] == [1, 1, 2, 2]
-        assert [int(row["point"]) for row in rows] == [0, 1, 0, 1]
-        final_rows = read_csv(final)
-        for point, last in enumerate(rows[-2:]):
-            final_row = final_rows[point]
-            for field in ("rho", "ux", "uy", "uz"):
-                assert last[field] == final_row[field]
-        content = series.read_bytes()
-        if refined_baseline is None:
-            refined_baseline = content
-        else:
-            assert content == refined_baseline
-
     every_two_coarse_steps = args.run_root / "refined_interval2.csv"
-    run(
-        [
-            str(solver),
-            f"package.path={refined_package}",
-            "physics.nu=0.06",
-            "max_step=2",
-            "lbm3d.probe_groups=history",
-            "lbm3d.probe.history.fields=rho ux uy uz",
-            f"lbm3d.probe.history.input={refined_probes}",
-            f"lbm3d.probe.history.output={every_two_coarse_steps}",
-            "lbm3d.probe.history.interval_steps=2",
-            "amrex.the_arena_init_size=0",
-        ],
-        args.run_root / "refined_interval2.log",
-        {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+    check_history(
+        refined_package, refined_probes, 2, expected, "refined_", every_two_coarse_steps
     )
     assert [
         (int(row["level"]), int(row["level_step"]), float(row["time"]))
@@ -233,21 +198,10 @@ def main() -> None:
     fine_only_probes.write_text("x,y,z\n8.25,8.25,8.25\n")
     for interval, expected_steps in ((1, [1, 2]), (2, [2])):
         series = args.run_root / f"fine_only_interval{interval}.csv"
-        run(
-            [
-                str(solver),
-                f"package.path={refined_package}",
-                "physics.nu=0.06",
-                "max_step=2",
-                "lbm3d.probe_groups=history",
-                "lbm3d.probe.history.fields=rho ux uy uz",
-                f"lbm3d.probe.history.input={fine_only_probes}",
-                f"lbm3d.probe.history.output={series}",
-                f"lbm3d.probe.history.interval_steps={interval}",
-                "amrex.the_arena_init_size=0",
-            ],
-            args.run_root / f"fine_only_interval{interval}.log",
-            {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+        solve(
+            history(refined_package, fine_only_probes, series, 2, interval=interval),
+            f"fine_only_interval{interval}.log",
+            1,
         )
         rows = read_csv(series)
         assert [int(row["coarse_step"]) for row in rows] == expected_steps
@@ -261,7 +215,7 @@ def main() -> None:
         for row in read_csv(args.run_root / "refined_series_r1.csv")
     }
     group_baselines = {}
-    for ranks in (1, 2, 4):
+    for ranks in sizes:
         outputs = {
             name: args.run_root / f"group_{name}_r{ranks}.csv"
             for name in ("density", "velocity", "fine")
@@ -286,21 +240,7 @@ def main() -> None:
             "lbm3d.probe.fine.fields=uy",
             "lbm3d.probe.fine.interval_steps=1",
         ]
-        env = os.environ.copy()
-        env.pop("DISPLAY", None)
-        if ranks == 1:
-            env["CUDA_VISIBLE_DEVICES"] = "0"
-        else:
-            env["LBM_GPU_MAP"] = ",".join(map(str, range(ranks)))
-            command = [
-                args.mpirun,
-                "-np",
-                str(ranks),
-                "python3",
-                str(RANK_WRAPPER),
-                *command,
-            ]
-        run(command, args.run_root / f"groups_r{ranks}.log", env)
+        solve(command, f"groups_r{ranks}.log", ranks)
         density = read_csv(outputs["density"])
         velocity = read_csv(outputs["velocity"])
         fine = read_csv(outputs["fine"])
@@ -350,25 +290,15 @@ def main() -> None:
                 "amrex.the_arena_init_size=0",
             ],
             args.run_root / f"group_stop_{steps}.log",
-            {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+            serial,
         )
         assert [int(row["coarse_step"]) for row in read_csv(series)] == expected_steps
 
     buffered_series = args.run_root / "refined_buffered.csv"
-    run(
-        [
-            str(solver),
-            f"package.path={refined_package}",
-            "physics.nu=0.06",
-            "max_step=65",
-            "lbm3d.probe_groups=history",
-            "lbm3d.probe.history.fields=rho ux uy uz",
-            f"lbm3d.probe.history.input={refined_probes}",
-            f"lbm3d.probe.history.output={buffered_series}",
-            "amrex.the_arena_init_size=0",
-        ],
-        args.run_root / "refined_buffered.log",
-        {**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+    solve(
+        history(refined_package, refined_probes, buffered_series, 65),
+        "refined_buffered.log",
+        1,
     )
     assert [
         (int(row["coarse_step"]), int(row["point"]))
@@ -388,7 +318,7 @@ def main() -> None:
             "lbm3d.probe.history.interval_steps=0",
             "amrex.the_arena_init_size=0",
         ],
-        env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+        env=serial,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -410,7 +340,7 @@ def main() -> None:
             f"lbm3d.sample_points_output={args.run_root / 'overlap.csv'}",
             "amrex.the_arena_init_size=0",
         ],
-        env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+        env=serial,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -451,7 +381,7 @@ def main() -> None:
                 "amrex.the_arena_init_size=0",
                 *output_options,
             ],
-            env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+            env=serial,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -473,7 +403,7 @@ def main() -> None:
             f"lbm3d.probe.history.output={args.run_root / 'empty.csv'}",
             "amrex.the_arena_init_size=0",
         ],
-        env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+        env=serial,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -529,7 +459,7 @@ def main() -> None:
     ):
         result = subprocess.run(
             [*group_base, *settings],
-            env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"},
+            env=serial,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -537,7 +467,11 @@ def main() -> None:
         )
         assert result.returncode != 0, name
         assert expected_error in result.stdout, name
-    print("PROBE_SERIES_PASS ranks=1,2,4 single_steps=4 refined_steps=2")
+    print(
+        "PROBE_SERIES_PASS ranks="
+        + ",".join(map(str, sizes))
+        + " single_steps=4 refined_steps=2"
+    )
 
 
 if __name__ == "__main__":

@@ -29,7 +29,8 @@ void ReadModelOptions(input::OptionReader& options) {
   input::Entry const* sample = nullptr;
   std::optional<int> layer;
   if (options.Has("wall.sample_layer") || wall.words.front() == "spalding") {
-    sample = &options.Read("wall.sample_layer", "wall.sample_layer", 1, {"1"});
+    sample = &options.Read("wall.sample_layer", "wall.sample_layer", 1,
+                           {std::to_string(ModelOptions::default_layer)});
     layer = sample->NumberAt<int>();
   }
   auto number = [&](char const* key) -> std::optional<double> {
@@ -85,7 +86,37 @@ void ReadModelOptions(input::OptionReader& options) {
   }
 }
 
-void ModelOptions::ValidatePackage(LoadedCasePackage const& package) const {
+PhysicsParameters ModelOptions::Parameters() const {
+  PhysicsParameters physics{};
+  physics.relaxation = {smagorinsky_cs.value_or(0), filter_width_ratio};
+  if (wall == WallModel::Spalding)
+    physics.planar_wall = PlanarWallParameters{spalding_layer, law, reflection};
+  return physics;
+}
+
+void ModelOptions::ValidatePackage(LoadedCasePackage const& package, double nu,
+                                   std::ostream* report) const {
+  // Use the checkpoint formatter, including its legacy default tokens. Emit
+  // before restart validation so a rejected configuration is still comparable.
+  if (report) {
+    *report << std::setprecision(17) << "# model_identity nu=" << nu;
+    AppendIdentity(*report);
+    if (!smagorinsky_cs)
+      *report << " turbulence=laminar wall=resolved";
+  }
+  for (int level = 0; level < LevelCount(package); ++level) {
+    auto const& geometry = LevelGeometry(package, level);
+    auto const tau = LBM3D::CheckedRelaxationTime(nu, geometry);
+    if (!report)
+      continue;
+    auto const h = geometry.CellSize(0);
+    *report << "\n# model_level level=" << level << " h=" << h
+            << " tau_molecular=" << tau;
+    if (smagorinsky_cs)
+      *report << " cs_delta_over_h=" << Parameters().relaxation.Coefficient();
+    if (wall == WallModel::Spalding)
+      *report << " sample_distance=" << (spalding_layer - 0.5) * h;
+  }
   if (smagorinsky_cs.value_or(0.0) != 0 && !package.sponge_layout.boxes.empty())
     throw std::invalid_argument(
         "Smagorinsky LES with a Type II sponge is not supported.");
@@ -104,7 +135,8 @@ void ModelOptions::AppendIdentity(std::ostream& out) const {
   if (!smagorinsky_cs)
     return;
   WallLawParameters const defaults{};
-  bool const custom = filter_width_ratio != 1 || law.kappa != defaults.kappa ||
+  bool const custom = filter_width_ratio != default_width ||
+                      law.kappa != defaults.kappa ||
                       law.intercept != defaults.intercept;
   auto const precision = out.precision();
   if (custom)

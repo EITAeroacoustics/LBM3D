@@ -308,7 +308,7 @@ void WritePlaneXdmf(std::string const& path,
 
 void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
                       int coarse_step, std::vector<SurfelBoxData> const& boxes,
-                      std::vector<std::vector<double>> const& densities,
+                      std::span<double const> densities,
                       MeshLayout& layout_plan, int first_step) {
   BL_PROFILE("LBM.WriteSurfaceXdmf");
   auto const& state = finest.DistributionState();
@@ -319,7 +319,6 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
   if (!faces.total) {
     BL_PROFILE("LBM.BuildSurfaceTopology");
     Count length = 0, polygons = 0;
-    AMREX_ALWAYS_ASSERT(boxes.size() == densities.size());
     for (std::size_t i = 0; i < boxes.size(); ++i) {
       auto const& box = boxes[i];
       for (auto const& face : box.facets) {
@@ -335,12 +334,12 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
             for (auto const& key : face.vertices)
               unique.Share(key, mapping[hit.first]);
       }
-      AMREX_ALWAYS_ASSERT(box.facets.size() == densities[i].size());
     }
     points = unique.Number();
     mixed = NumberRows(length);
     faces = NumberRows(polygons);
   }
+  AMREX_ALWAYS_ASSERT(densities.size() == std::size_t(faces.local));
   MeshFile file(path, finest.Time(), coarse_step, "Surface", first_step);
   file.Topology(mixed, faces.total, [&](auto emit) {
     for (auto const& box : boxes)
@@ -357,9 +356,8 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
   file.Field(
       FieldDescriptor{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame},
       faces, [&](auto emit) {
-        for (auto const& values : densities)
-          for (double rho : values)
-            emit(rho);
+        for (double rho : densities)
+          emit(rho);
       });
   file.Publish();
   amrex::Print() << "LBM_SURFEL_DENSITY path=" << path

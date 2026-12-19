@@ -1,9 +1,7 @@
 #include <AMReX_BLProfiler.H>
 #include "ProbeSeries.H"
-#include "SamplePointPlan.H"
+#include "PointGather.H"
 #include "StagedTextFile.H"
-
-#include <LBM3D.H>
 
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
@@ -37,10 +35,10 @@ struct ProbeSeries::Impl {
   };
 
   Impl(std::vector<LBM3D const*> solvers,
-       sample_point_detail::DistributedPoints distributed,
+       sample_point_detail::DistributedPoints distributed, PointBuffers& work,
        std::string const& output_path, int sample_interval_steps,
-       std::vector<std::string> selected_fields, bool protect_files)
-      : levels(std::move(solvers)), fields(std::move(selected_fields)),
+       std::vector<std::string> const& fields, bool protect_files)
+      : levels(std::move(solvers)), buffers(work),
         interval_steps(sample_interval_steps), exclusive(protect_files),
         final_output_path(output_path) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
@@ -55,9 +53,8 @@ struct ProbeSeries::Impl {
                                  : fields[component] == "uy" ? 2
                                                              : 3;
     }
-    point_count = static_cast<int>(distributed.all.size());
+    int point_count = static_cast<int>(distributed.all.size());
     BL_MPI_REQUIRE(MPI_Bcast(&point_count, 1, MPI_INT, root, communicator));
-    all_points = std::move(distributed.all);
     buffer_steps = std::max(
         1, std::min(maximum_probe_buffer_steps,
                     static_cast<int>(
@@ -65,41 +62,20 @@ struct ProbeSeries::Impl {
                         (field_count * sizeof(amrex::Real) * point_count))));
 
     std::vector<DeviceCell> local_cells;
-    batches = BuildPointBatches(levels, std::move(distributed.local),
-                                local_cells, local_positions);
+    batches = gather.Bind(levels, distributed, local_cells);
+    all_points = std::move(distributed.all);
+    sample_events.reserve(buffer_steps);
     local_point_count = static_cast<int>(local_cells.size());
     device_cells.resize(local_cells.size());
     device_values.resize(field_count * local_cells.size() * buffer_steps);
-    host_values.resize(field_count * local_cells.size() * buffer_steps);
+    if (amrex::ParallelDescriptor::NProcs() > 1)
+      buffers.local.reserve(device_values.size());
+    if (rank == root)
+      buffers.received.reserve(field_count * point_count * buffer_steps);
     if (!local_cells.empty()) {
       amrex::Gpu::copy(amrex::Gpu::hostToDevice, local_cells.begin(),
                        local_cells.end(), device_cells.begin());
-      amrex::Gpu::streamSynchronizeAll();
     }
-    if (rank == root) {
-      rank_point_counts.resize(amrex::ParallelDescriptor::NProcs());
-    }
-    BL_MPI_REQUIRE(MPI_Gather(&local_point_count, 1, MPI_INT,
-                              rank_point_counts.data(), 1, MPI_INT, root,
-                              communicator));
-    if (rank == root) {
-      int total = 0;
-      for (int count : rank_point_counts) {
-        total += count;
-      }
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          total == point_count, "Probe ownership must cover every point.");
-      rank_point_offsets.resize(rank_point_counts.size());
-      for (int sender = 1; sender < rank_point_counts.size(); ++sender) {
-        rank_point_offsets[sender] =
-            rank_point_offsets[sender - 1] + rank_point_counts[sender - 1];
-      }
-      gathered_positions.resize(point_count);
-    }
-    BL_MPI_REQUIRE(
-        MPI_Gatherv(local_positions.data(), local_point_count, MPI_INT,
-                    gathered_positions.data(), rank_point_counts.data(),
-                    rank_point_offsets.data(), MPI_INT, root, communicator));
     if (rank == root) {
       auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
       if (exclusive) {
@@ -125,53 +101,10 @@ struct ProbeSeries::Impl {
     if (slots == 0) {
       return;
     }
-    int const value_count = field_count * local_point_count * slots;
-    if (value_count > 0) {
-      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device_values.begin(),
-                       device_values.begin() + value_count,
-                       host_values.begin());
-    }
-    int const rank = amrex::ParallelDescriptor::MyProc();
-    int const root = amrex::ParallelDescriptor::IOProcessorNumber();
-    MPI_Comm const communicator = amrex::ParallelDescriptor::Communicator();
-    std::vector<int> value_counts, value_offsets;
-    std::vector<amrex::Real> gathered;
-    if (rank == root) {
-      int const ranks = amrex::ParallelDescriptor::NProcs();
-      value_counts.resize(ranks);
-      value_offsets.resize(ranks);
-      int offset = 0;
-      for (int sender = 0; sender < ranks; ++sender) {
-        value_counts[sender] = rank_point_counts[sender] * slots * field_count;
-        value_offsets[sender] = offset;
-        offset += value_counts[sender];
-      }
-      gathered.resize(point_count * slots * field_count);
-    }
-    BL_MPI_REQUIRE(
-        MPI_Gatherv(host_values.data(), value_count,
-                    amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
-                    gathered.data(), value_counts.data(), value_offsets.data(),
-                    amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type(),
-                    root, communicator));
-    if (rank == root) {
-      std::vector<amrex::Real> ordered(gathered.size());
-      for (int sender = 0; sender < rank_point_counts.size(); ++sender) {
-        int const count = rank_point_counts[sender];
-        for (int slot = 0; slot < slots; ++slot) {
-          for (int local = 0; local < count; ++local) {
-            int const point =
-                gathered_positions[rank_point_offsets[sender] + local];
-            int const source =
-                value_offsets[sender] + field_count * (slot * count + local);
-            int const target = field_count * (slot * point_count + point);
-            std::copy_n(gathered.begin() + source, field_count,
-                        ordered.begin() + target);
-          }
-        }
-      }
+    gather.Collect(buffers, device_values, slots, field_count);
+    if (amrex::ParallelDescriptor::IOProcessor()) {
       for (int slot = 0; slot < slots; ++slot) {
-        for (int point = 0; point < point_count; ++point) {
+        for (int point = 0; point < all_points.size(); ++point) {
           auto const& location = all_points[point];
           std::int64_t const level_step =
               std::int64_t{sample_events[slot].coarse_step} << location.level;
@@ -184,11 +117,8 @@ struct ProbeSeries::Impl {
           for (int cell : location.cell) {
             output << ',' << cell;
           }
-          for (int component = 0; component < field_count; ++component) {
-            output << ','
-                   << ordered[field_count * (slot * point_count + point) +
-                              component];
-          }
+          for (auto value : gather.Values(buffers, point, slot))
+            output << ',' << value;
           output << '\n';
         }
       }
@@ -230,15 +160,11 @@ struct ProbeSeries::Impl {
 
   std::vector<LBM3D const*> levels;
   std::vector<PointLocation> all_points;
-  std::vector<int> local_positions;
+  PointBuffers& buffers;
+  PointGather gather;
   std::vector<std::vector<BoxBatch>> batches;
   amrex::Gpu::DeviceVector<DeviceCell> device_cells;
   amrex::Gpu::DeviceVector<amrex::Real> device_values;
-  std::vector<amrex::Real> host_values;
-  std::vector<int> rank_point_counts;
-  std::vector<int> rank_point_offsets;
-  std::vector<int> gathered_positions;
-  std::vector<std::string> fields;
   amrex::GpuArray<int, 4> field_indices{};
   int interval_steps = 1;
   int field_count = 0;
@@ -250,7 +176,6 @@ struct ProbeSeries::Impl {
   std::string final_output_path;
   int buffer_steps = 1;
   int last_written_step = 0;
-  int point_count = 0;
   int local_point_count = 0;
 };
 
@@ -260,16 +185,19 @@ std::string ProbeSeries::PartialOutputPath(std::string const& output_path) {
 
 ProbeSeries::ProbeSeries(std::vector<LBM3D const*> levels,
                          sample_point_detail::DistributedPoints distributed,
-                         std::string const& output_path, int interval_steps,
-                         std::vector<std::string> fields, bool protect_files)
+                         PointBuffers& buffers, std::string const& output_path,
+                         int interval_steps,
+                         std::vector<std::string> const& fields,
+                         bool protect_files)
     : m_impl(std::make_unique<Impl>(std::move(levels), std::move(distributed),
-                                    output_path, interval_steps,
-                                    std::move(fields), protect_files)) {}
+                                    buffers, output_path, interval_steps,
+                                    fields, protect_files)) {}
 
 ProbeSeries::~ProbeSeries() = default;
 
 void ProbeSeries::RecordCoarseStep(
-    std::vector<std::unique_ptr<ProbeSeries>> const& groups, int coarse_step) {
+    std::vector<std::unique_ptr<ProbeSeries>> const& groups, int coarse_step,
+    amrex::Real coarse_dt) {
   if (groups.empty())
     return;
   BL_PROFILE("LBM.ProbeSeries::RecordCoarseStep");
@@ -279,8 +207,7 @@ void ProbeSeries::RecordCoarseStep(
     if (coarse_step % p.interval_steps)
       continue;
     int const slot = static_cast<int>(p.sample_events.size());
-    p.sample_events.push_back(
-        {coarse_step, coarse_step * p.levels[0]->TimeStep()});
+    p.sample_events.push_back({coarse_step, coarse_step * coarse_dt});
     if (!p.local_point_count)
       continue;
     // Wait for all AA producers once. All batches then read on this stream.

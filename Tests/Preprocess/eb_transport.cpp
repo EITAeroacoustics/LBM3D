@@ -276,7 +276,7 @@ void Run(std::string const& shape, int subdivisions, int block, double wall) {
   }
   std::map<CellIndex, EbTransportCell> owned;
   std::map<std::pair<CellIndex, int>, Row> rows;
-  std::vector<std::vector<char>> outgoing(ParallelDescriptor::NProcs());
+  RecordBuffers outgoing(ParallelDescriptor::NProcs());
   std::uint64_t digest = 0;
   Long reflected = 0, multiple = 0;
   double multi_volume = 0., hit_volume = 0., projected = 0., wall_moment = 0.;
@@ -350,20 +350,17 @@ void Run(std::string const& shape, int subdivisions, int block, double wall) {
     }
   }
 
-  auto const incoming = ExchangeByteChunks(std::move(outgoing));
-  std::size_t cursor = 0;
-  while (cursor < incoming.bytes.size()) {
-    auto const path =
-        ReadRecord<Transfer>(incoming.bytes, cursor, incoming.bytes.size());
-    auto const& route = path.route;
-    CheckReverse(owned.at(route.target), path);
-    auto& row = rows[{route.target, route.outgoing_direction}];
-    ++row.count;
-    row.total.volume += route.arrival.volume;
-    for (int d = 0; d < 3; ++d) {
-      row.total.first_moment[d] += route.arrival.first_moment[d];
-    }
-  }
+  ExchangeByteChunks(std::move(outgoing))
+      .ForEach<Transfer>([&](Transfer const& path, int) {
+        auto const& route = path.route;
+        CheckReverse(owned.at(route.target), path);
+        auto& row = rows[{route.target, route.outgoing_direction}];
+        ++row.count;
+        row.total.volume += route.arrival.volume;
+        for (int d = 0; d < 3; ++d) {
+          row.total.first_moment[d] += route.arrival.first_moment[d];
+        }
+      });
   for (auto const& [key, cell] : owned) {
     if (interior.contains(IntVect(key))) {
       for (int q = 0; q < ndir; ++q) {

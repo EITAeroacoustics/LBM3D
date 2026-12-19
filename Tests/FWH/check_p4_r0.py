@@ -92,8 +92,7 @@ surface_sampling.wall.type = solid
         text += "surface_sampling.wall.body = lower\nsurface_sampling.other.type = solid\nsurface_sampling.other.body = upper\n"
     (dest / "run.inputs").write_text(text)
     cmd = [solver, "--check-config" if check else "--config", "run.inputs"]
-    devices = os.environ.get("CUDA_VISIBLE_DEVICES", "0,1").split(",")[:ranks]
-    require(len(set(devices)) == ranks and all(devices), "distinct GPU ids required")
+    devices = CORE["selected_devices"](os.environ, ranks, "0,1")
     if ranks > 1:
         cmd = [
             "mpirun",

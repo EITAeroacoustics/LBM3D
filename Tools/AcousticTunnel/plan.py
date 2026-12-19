@@ -38,10 +38,13 @@ def save(path, data):
 
 
 def near(a, b):
-    return abs(a - b) <= 1e-12 * max(1, abs(b))
+    return (
+        math.isfinite(a) and math.isfinite(b) and abs(a - b) <= 1e-12 * max(1, abs(b))
+    )
 
 
 def design(p):
+    require(isinstance(p, dict), "trial must be a JSON object")
     fields = json.loads((HERE / "trial.json").read_text())
     require(
         p.keys() == fields.keys(),
@@ -57,8 +60,11 @@ def design(p):
             require(positive(v), f"positive finite {key} required")
     length = p["length_unit_m"]
     speed = p["sound_m_s"] * math.sqrt(3)
+    require(positive(speed) and positive(length * speed), "invalid unit scales")
     time = length / speed
+    require(positive(time), "invalid time unit")
     nu = p["viscosity_m2_s"] / (length * speed)
+    require(positive(nu), "invalid molecular viscosity")
     u = p["velocity_m_s"] / speed
     ma = u * math.sqrt(3)
     re = u * p["diameter_m"] / length / nu
@@ -68,6 +74,9 @@ def design(p):
         and near(ma, p["velocity_m_s"] / p["sound_m_s"]),
         "Re/Ma mismatch",
     )
+    require(positive(speed * speed), "invalid velocity scale")
+    pressure = p["density_kg_m3"] * speed**2
+    require(positive(pressure), "invalid pressure unit")
     tau = [0.5 + 3 * nu * 2**i for i in range(4)]
     require(all(math.isfinite(v) and v > 0.5 for v in tau), "invalid molecular tau")
     n, s = p["steps"], p["stride"]
@@ -92,7 +101,7 @@ def design(p):
     require(bins, "no direct bin in band")
     r = p["receiver_radius_m"] / length
     extent = math.dist(CENTER, BOX[1])
-    require(r > extent, "observer inside enclosure bound")
+    require(positive(r) and r > extent, "observer inside enclosure bound")
     # All panels are within extent of the reference center. Bound arrival
     # time spread across all directions of uniform mean flow.
     spread = (r + extent) / (1 / math.sqrt(3) - u) - (r - extent) / (
@@ -108,7 +117,7 @@ def design(p):
         inputs=p,
         velocity_unit_m_s=speed,
         time_unit_s=time,
-        pressure_unit_pa=p["density_kg_m3"] * speed**2,
+        pressure_unit_pa=pressure,
         nu=nu,
         u=u,
         ma=ma,
@@ -133,13 +142,17 @@ def design(p):
 
 
 def geometry(stl, p):
-    data = bytearray(stl.read_bytes())
-    require(
-        len(data) >= 84
-        and len(data) == 84 + 50 * struct.unpack_from("<I", data, 80)[0]
-        and len(data) > 84,
-        "binary STL size",
-    )
+    # Check the declared facet count and budget before allocating the buffer.
+    with stl.open("rb") as source:
+        header = source.read(84)
+        require(len(header) == 84, "binary STL size")
+        count = struct.unpack_from("<I", header, 80)[0]
+        size = 84 + 50 * count
+        require(count and size == stl.stat().st_size, "binary STL size")
+        require(size < p["ram_limit_mib"] * 1024**2, "STL exceeds host budget")
+        data = bytearray(size)
+        source.seek(0)
+        require(source.readinto(data) == size and not source.read(1), "binary STL size")
     scale = {"m": 1.0, "mm": 1.0e-3}[p["stl_unit"]] / p["length_unit_m"]
     lo, hi = [math.inf] * 3, [-math.inf] * 3
     for k in range(96, len(data), 50):
@@ -187,6 +200,12 @@ def flow_keys(text, speed, *, generate=False):
         "grid.cell_counts": "32 32 32",
         **{f"boundary.{k}.type": v for k, v in BOUNDARIES.items()},
         **dict.fromkeys(VELOCITIES, None),
+        "initial.density": 1,
+        **{
+            f"boundary.{side}.density": 1
+            for side, kind in BOUNDARIES.items()
+            if kind != "velocity_inlet"
+        },
     }
     lines = text.splitlines()
     seen = set()
@@ -198,7 +217,10 @@ def flow_keys(text, speed, *, generate=False):
             continue
         require(sep and key not in seen, f"bad or repeated {key}")
         seen.add(key)
-        if key in VELOCITIES:
+        if key.endswith(".density"):
+            # The SI pressure conversion assumes a unit lattice reference density.
+            require(near(float(value), required[key]), f"inconsistent {key}")
+        elif key in VELOCITIES:
             if generate:
                 lines[i] = f"{key} = {speed} 0 0" + (" #" + tail if comment else "")
             else:

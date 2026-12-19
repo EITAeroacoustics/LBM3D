@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import subprocess
 import tempfile
 from itertools import product
-from block_archive import archives  # noqa: E402
 from pathlib import Path
 
+from block_archive import checked_records
 from sphere_test_common import write_sphere_stl
 
 
@@ -83,12 +84,26 @@ def write_inputs(
 def static_records(package: Path) -> dict[Path, bytes]:
     if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
         raise RuntimeError(f"Incomplete case package: {package}")
-    records = {
-        file.relative_to(package): file.read_bytes() for file in archives(package)
-    }
+    records = dict(checked_records(package))
     if not any("EB2" in path.parts for path in records):
         raise RuntimeError("V23 package contains no reflected transport")
     return records
+
+
+def run_preprocess(preprocess: Path, inputs: Path, ranks: int, mpirun: str) -> str:
+    result = subprocess.run(
+        [mpirun, "-np", str(ranks), "--bind-to", "none", str(preprocess), str(inputs)],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            f"Preprocessing {inputs.name} failed with {ranks} ranks:\n"
+            f"{result.stdout}\n{result.stderr}"
+        )
+    return result.stdout
 
 
 def main() -> None:
@@ -100,18 +115,21 @@ def main() -> None:
     preprocess = args.preprocess.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="lbm3d-fluid-routing-") as temp:
         root = Path(temp)
+        stl_file = root / "sphere.stl"
+        write_sphere_stl(stl_file, (16, 16, 16), 0.75, 2)
         for label, layout_writer, max_grid_size, blocking_factor, rank_counts in (
             ("multi-box", write_layout, 16, 8, (1, 2, 4)),
             ("single-base-box", write_single_base_box_layout, 32, 2, (1, 4)),
         ):
             layout = root / f"{label}-layout.txt"
             layout_writer(layout)
-            stl_file = root / f"{label}.stl"
-            write_sphere_stl(stl_file, (16, 16, 16), 0.75, 2)
             reference = None
-            for ranks in rank_counts:
-                package = root / f"{label}-package-{ranks}"
-                inputs = root / f"{label}-inputs-{ranks}"
+            runs = [(ranks, args.uniform_only) for ranks in rank_counts]
+            if not args.uniform_only:
+                runs.append((1, True))
+            for ranks, uniform in runs:
+                package = root / "package"
+                inputs = root / "inputs"
                 write_inputs(
                     inputs,
                     layout,
@@ -119,30 +137,11 @@ def main() -> None:
                     stl_file,
                     max_grid_size=max_grid_size,
                     blocking_factor=blocking_factor,
-                    uniform=args.uniform_only,
+                    uniform=uniform,
                 )
-                command = [
-                    args.mpirun,
-                    "-np",
-                    str(ranks),
-                    "--bind-to",
-                    "none",
-                    str(preprocess),
-                    str(inputs),
-                ]
-                result = subprocess.run(
-                    command,
-                    capture_output=True,
-                    text=True,
-                    timeout=600,
-                    check=False,
-                )
-                if result.returncode:
-                    raise RuntimeError(
-                        f"Preprocessing failed for {label} with {ranks} ranks:\n"
-                        f"{result.stdout}\n{result.stderr}"
-                    )
+                output = run_preprocess(preprocess, inputs, ranks, args.mpirun)
                 records = static_records(package)
+                shutil.rmtree(package)
                 if reference is None:
                     reference = records
                 elif records != reference:
@@ -155,8 +154,11 @@ def main() -> None:
                         f"{label} static records differ with {ranks} ranks: "
                         f"{differences[:5]}"
                     )
-                geometry = re.search(r"surfel_geometry=([^ ]+)", result.stdout)
-                rows = re.findall(r"EB2 rank=(\d+) target_rows=(\d+)", result.stdout)
+                if uniform and not args.uniform_only:
+                    print(f"layout={label} uniform-stl static_files={len(records)}")
+                    continue
+                geometry = re.search(r"surfel_geometry=([^ ]+)", output)
+                rows = re.findall(r"EB2 rank=(\d+) target_rows=(\d+)", output)
                 if not geometry or sorted(int(rank) for rank, _ in rows) != list(
                     range(ranks)
                 ):
@@ -170,34 +172,6 @@ def main() -> None:
                     f"layout={label} ranks={ranks} static_files={len(records)} "
                     f"geometry_seconds={geometry[1]} target_rows={sum(counts)} max_rows={max(counts)}"
                 )
-            if args.uniform_only:
-                continue
-            uniform_package = root / f"{label}-uniform-package"
-            uniform_inputs = root / f"{label}-uniform-inputs"
-            write_inputs(
-                uniform_inputs,
-                layout,
-                uniform_package,
-                stl_file,
-                max_grid_size=max_grid_size,
-                blocking_factor=blocking_factor,
-                uniform=True,
-            )
-            result = subprocess.run(
-                [args.mpirun, "-np", "1", str(preprocess), str(uniform_inputs)],
-                capture_output=True,
-                text=True,
-                timeout=600,
-                check=False,
-            )
-            if result.returncode:
-                raise RuntimeError(
-                    f"Uniform STL preprocessing failed for {label}:\n"
-                    f"{result.stdout}\n{result.stderr}"
-                )
-            if static_records(uniform_package) != reference:
-                raise RuntimeError(f"Uniform STL static records differ for {label}")
-            print(f"layout={label} uniform-stl static_files={len(reference)}")
 
 
 if __name__ == "__main__":

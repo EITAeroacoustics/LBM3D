@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -13,6 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "TGV3D"))
+from compare_field_summary import sha256  # noqa: E402
 from T11_mpi_bitwise import run  # noqa: E402
 
 BOX = re.compile(
@@ -115,8 +115,8 @@ def main() -> None:
     report = {
         "status": "running",
         "steps": windows,
-        "preprocess_sha256": hashlib.sha256(args.preprocess.read_bytes()).hexdigest(),
-        "solver_sha256": hashlib.sha256(args.solver.read_bytes()).hexdigest(),
+        "preprocess_sha256": sha256(args.preprocess),
+        "solver_sha256": sha256(args.solver),
         "runs": [],
     }
     environment = os.environ.copy()

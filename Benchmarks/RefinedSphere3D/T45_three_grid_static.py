@@ -29,7 +29,7 @@ from sphere_layout_reference import (
     parent_guards,
     write_layout,
 )
-from sphere_test_common import write_sphere_stl
+from sphere_test_common import sha256_file, write_sphere_stl
 
 
 DOMAIN = (384, 192, 192)
@@ -45,10 +45,6 @@ BOX = re.compile(
     r"^\(\((-?\d+),(-?\d+),(-?\d+)\) "
     r"\((-?\d+),(-?\d+),(-?\d+)\) \(0,0,0\)\)$"
 )
-
-
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def base_boxes_from_header(path: Path, cells: tuple[int, int, int]) -> list[Box]:
@@ -167,8 +163,7 @@ def source_case(source: Path, audit_path: Path) -> tuple[list[list[Box]], str, d
         or audit.get("layout_sha256") != manifest["layout_sha256"]
         or audit.get("input_sha256") != manifest["input_sha256"]
         or audit.get("level_cells") != manifest["level_cells"]
-        or hashlib.sha256(FROZEN_LAYOUT.read_bytes()).hexdigest()
-        != FROZEN_LAYOUT_SHA256
+        or sha256_file(FROZEN_LAYOUT) != FROZEN_LAYOUT_SHA256
     ):
         raise ValueError("Three-grid source needs an audited completed B case")
     return levels, inputs, manifest

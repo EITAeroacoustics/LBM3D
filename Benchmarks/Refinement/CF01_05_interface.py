@@ -2,7 +2,6 @@
 
 import argparse
 import cmath
-import hashlib
 import json
 import math
 import os
@@ -11,7 +10,10 @@ import statistics
 import subprocess
 import sys
 
-WRAPPER = Path(__file__).resolve().parents[1] / "TGV3D/rank_gpu.py"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "TGV3D"))
+from compare_field_summary import sha256  # noqa: E402
+from rank_gpu import launch_prefix, selected_devices  # noqa: E402
+
 TIMES = (0, 4, 8, 40)
 MODES = {(96, 1): "coarse", (96, 2): "coupled", (192, 1): "fine"}
 RATE = 0.0005
@@ -209,12 +211,25 @@ def acoustic(data, direction):
     return result
 
 
-def gpu_map_for_ranks(mapping, count):
-    # rank_gpu.py uses the first count entries, irrespective of extra devices.
-    devices = [item.strip() for item in mapping.split(",")[:count]]
-    if not all(devices) or len(set(devices)) != count:
-        raise ValueError("LBM_GPU_MAP needs one distinct GPU per active rank.")
-    return ",".join(devices)
+def run_studies(root, binary, ranks, studies):
+    devices = selected_devices(os.environ, max(ranks), "0,1,2,3")
+    binary = binary.resolve(strict=True)
+    metadata = dict(
+        binary_sha256=sha256(binary), gpu_map=",".join(devices), ranks=ranks
+    )
+    root.mkdir(parents=True, exist_ok=False)
+    (root / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    for study, count, options in studies:
+        prefix, env = launch_prefix(os.environ, count, gpu=True, unbound=True)
+        with (root / f"{study}{count}.log").open("w") as log:
+            subprocess.run(
+                [*prefix, str(binary), *options, "amrex.the_arena_init_size=0"],
+                env=env,
+                cwd=root,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
 
 
 def main():
@@ -234,43 +249,9 @@ def main():
     if 1 not in ranks:
         parser.error("Include rank count 1 for the reference.")
     if args.binary:
-        env = os.environ.copy()
-        try:
-            devices = gpu_map_for_ranks(env.get("LBM_GPU_MAP", "0,1,2,3"), max(ranks))
-        except ValueError as error:
-            parser.error(str(error))
-        env["LBM_GPU_MAP"] = devices
-        binary = args.binary.resolve(strict=True)
-        root.mkdir(parents=True, exist_ok=False)
-        metadata = dict(
-            binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
-            gpu_map=devices,
-            ranks=ranks,
-        )
-        (root / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
-        for study, count in [("vortex", 1)] + [("line", n) for n in ranks]:
-            command = [
-                "mpirun",
-                "--bind-to",
-                "none",
-                "-np",
-                str(count),
-                sys.executable,
-                "-B",
-                str(WRAPPER),
-                str(binary),
-                f"test.study={study}",
-                "amrex.the_arena_init_size=0",
-            ]
-            with (root / f"{study}{count}.log").open("w") as log:
-                subprocess.run(
-                    command,
-                    env=env,
-                    cwd=root,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    check=True,
-                )
+        studies = [("vortex", 1, ["test.study=vortex"])]
+        studies.extend(("line", n, ["test.study=line"]) for n in ranks)
+        run_studies(root, args.binary, ranks, studies)
     tgv = vortex(root / "vortex1.log")
     data = line_data(root / "line1.log")
     for count in ranks[1:]:

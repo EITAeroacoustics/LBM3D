@@ -3,7 +3,7 @@
 
 #include "OutputMask.H"
 #include "SamplePlane.H"
-#include "SamplePointPlan.H"
+#include "PointLayout.H"
 #include "StepObserver.H"
 #include <FilePlan.H>
 #include <array>

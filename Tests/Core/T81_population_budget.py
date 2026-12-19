@@ -5,9 +5,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
 
 
 def check_accounting(log, ranks, levels, executing, sponge=False):
@@ -41,11 +44,16 @@ def check_accounting(log, ranks, levels, executing, sponge=False):
         assert sorted(int(row["level"]) for row in rows) == list(range(levels)), log
         assert sum(int(row["aa_bytes"]) for row in rows) == peak[rank], rows
         for row in rows:
-            assert row["halo_device_bytes"] == row["halo_pinned_bytes"]
-            assert (
-                row["interface_device_buffer_bytes"]
-                == row["interface_pinned_buffer_bytes"]
+            # D3Q19 crossings are paired. Interface buffers instead take
+            # independent directional maxima across several transfer phases.
+            assert 2 * int(row["halo_device_bytes"]) == int(row["halo_pinned_bytes"]), (
+                row
             )
+            device = int(row["interface_device_buffer_bytes"])
+            pinned = int(row["interface_pinned_buffer_bytes"])
+            assert 0 <= device <= pinned <= 2 * device, row
+            if ranks == 1 or int(row["level"]) == levels - 1:
+                assert pinned == 0, row
             if int(row["level"]) == levels - 1:
                 assert (
                     int(row["interface_field_bytes"]) == int(row["odd_link_bytes"]) == 0
@@ -64,27 +72,15 @@ def main():
     args = parser.parse_args()
     solver = args.solver.resolve(strict=True)
     writer = args.preprocess.resolve(strict=True)
-    wrapper = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 
     def run(folder, ranks, flag, reservation=None):
-        env = dict(os.environ, LBM_GPU_MAP="0,1,2,3")
+        prefix, env = launch_prefix(os.environ, ranks, gpu=True, unbound=True)
         env.pop("AMREX_DEFAULT_INIT", None)
         env.pop("AMREX_THE_ARENA_INIT_SIZE", None)
         if reservation is not None:
             env["AMREX_THE_ARENA_INIT_SIZE"] = str(reservation)
         return subprocess.run(
-            [
-                "mpirun",
-                "--bind-to",
-                "none",
-                "-np",
-                str(ranks),
-                "python3",
-                str(wrapper),
-                str(solver),
-                flag,
-                "budget.inputs",
-            ],
+            [*prefix, str(solver), flag, "budget.inputs"],
             cwd=folder,
             env=env,
             stdout=subprocess.PIPE,

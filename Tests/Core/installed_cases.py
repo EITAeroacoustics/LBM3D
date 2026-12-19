@@ -13,6 +13,9 @@ import tempfile
 from T77_checkpoint_io import signature
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from block_archive import checked_records  # noqa: E402
 
@@ -23,6 +26,18 @@ def digest(path):
         for chunk in iter(lambda: stream.read(1 << 20), b""):
             result.update(chunk)
     return result.hexdigest()
+
+
+def check_channel_inputs(folder):
+    for source, chain in (
+        ("h35.inputs", "Re5200"),
+        ("reverse.inputs", "Re5200/reverse"),
+    ):
+        original = folder / "W22" / source
+        installed = folder / chain / "pre.inputs"
+        assert original.stat().st_size and digest(original) == digest(installed), (
+            installed
+        )
 
 
 def dataset_digest(values):
@@ -40,17 +55,17 @@ def check(
     work, writer, solver, name, native, kind, pre_file="preprocess.inputs", *, reference
 ):
     reference_writer, reference_solver = reference
-    env = dict(os.environ, LBM_GPU_MAP="0,1,2,3", OMP_NUM_THREADS="2")
+    env = dict(os.environ, OMP_NUM_THREADS="2")
     env.pop("DISPLAY", None)
 
     def launch(binary, ranks, *options, error=None):
-        cmd = ["mpirun", "--bind-to", "none", "-np", str(ranks)]
-        if binary in (solver, reference_solver):
-            cmd.extend(["python3", str(ROOT / "Benchmarks/TGV3D/rank_gpu.py")])
+        cmd, child = launch_prefix(
+            env, ranks, gpu=binary in (solver, reference_solver), unbound=True
+        )
         result = subprocess.run(
             [*cmd, str(binary), *options],
             cwd=work,
-            env=env,
+            env=child,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -261,11 +276,7 @@ def check(
         return result
 
     step = 400 if duct else 11
-    extra = (
-        ["lbm3d.sample_plane_path=expected"]
-        if duct
-        else ["checkpoint.interval=10"]
-    )
+    extra = ["lbm3d.sample_plane_path=expected"] if duct else ["checkpoint.interval=10"]
     launch(
         reference_solver,
         1,
@@ -429,6 +440,8 @@ def main():
             args.only and name not in args.only
         ):
             continue
+        if name == "ChannelWMLES":
+            check_channel_inputs(templates / name)
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory) / name
             shutil.copytree(templates / name, work)

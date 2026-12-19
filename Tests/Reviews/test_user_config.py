@@ -13,7 +13,22 @@ from Tests.Core import user_config
 
 
 class UserConfigSelectionTest(unittest.TestCase):
-    def exercise(self, *targets):
+    def test_launch_isolation_and_rank_selection(self):
+        env = {"CUDA_VISIBLE_DEVICES": "3,1", "LBM_GPU_MAP": "1,3"}
+        prefix, child = user_config.launch_prefix(env, 1, gpu=True)
+        self.assertEqual(prefix, [])
+        self.assertEqual(child["CUDA_VISIBLE_DEVICES"], "1")
+        self.assertEqual(child["LBM_GPU_MAP"], "1")
+        self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "3,1")
+        prefix, child = user_config.launch_prefix(env, 2, gpu=True, unbound=True)
+        self.assertEqual(prefix[:5], ["mpirun", "--bind-to", "none", "-np", "2"])
+        self.assertEqual(Path(prefix[-1]).name, "rank_gpu.py")
+        self.assertEqual(child, env)
+        self.assertEqual(user_config.launch_prefix({}, 1, gpu=False), ([], {}))
+        with self.assertRaises(SystemExit):
+            user_config.launch_prefix(env, 4, gpu=True)
+
+    def exercise(self, *targets, two_gpu=False):
         """Record launches and supply only the declared output of each fixture."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -69,7 +84,9 @@ class UserConfigSelectionTest(unittest.TestCase):
                     return "LBM_RESTART path=state_1 step=1\ncompleted step=3"
 
         with patch.object(user_config.subprocess, "run", side_effect=AssertionError):
-            user_config.check_uniform(work, launch, "preprocess", "solve", set(targets))
+            user_config.check_uniform(
+                work, launch, "preprocess", "solve", set(targets), two_gpu=two_gpu
+            )
         return calls
 
     def test_continuation_skips_backend_and_preserves_rank_change(self):
@@ -90,6 +107,17 @@ class UserConfigSelectionTest(unittest.TestCase):
         self.assertEqual(len(calls), 28)
         self.assertEqual(sum(bool(call[-1]) for call in calls), 17)
         self.assertEqual(calls[-1], ("solve", "restart.inputs", 1, False, None))
+
+    def test_two_gpu_probe_records_match_selected_runs(self):
+        calls = self.exercise("probes", two_gpu=True)
+        self.assertEqual(
+            [
+                r
+                for _, name, r, check, _ in calls
+                if name == "test.inputs" and not check
+            ],
+            [1, 2],
+        )
 
     def test_probe_group_shares_package_without_losing_ranks(self):
         calls = self.exercise("probes", "continuation")

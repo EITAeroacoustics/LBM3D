@@ -7,7 +7,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Periodicity.H>
 
-#include "Distribution.H"
+#include "PopulationMessages.H"
 
 #include <vector>
 
@@ -44,8 +44,8 @@ enum class HaloOperation {
 struct HaloExchangeTag {
   // Forward AMReX tag endpoints. Reverse AA reads dst and writes src.
   // MPI buffers contain only stored populations.
-  amrex::Array4<Population> src;
-  amrex::Array4<Population> dst;
+  int src = -1;
+  int dst = -1;
   // Index of this segment in both the launch range and packed MPI buffer.
   amrex::Long offset = 0;
   int lo[3]{};
@@ -84,7 +84,8 @@ public:
   // Indexed by the local FAB position in DistributionFab::IndexArray().
   using AADependencyPlan = std::vector<AABoxDependencies>;
 
-  // Cached Array4 views require f to remain defined for this exchanger's life.
+  // Cached local indices and the borrowed FAB array table require f to remain
+  // defined for this exchanger's life.
   HaloExchange(DistributionFab& f, amrex::Periodicity const& periodicity);
 
   // Begin/Finish also handle local-only exchange when there are no MPI peers.
@@ -93,10 +94,9 @@ public:
   void Finish();
   void Finish(detail::AAStreamLayout streams);
   bool HasRemoteExchange() const;
-  // Host staging mirrors both device buffers one for one.
-  std::size_t BufferBytesPerMemorySpace() const {
-    return (m_send_buffer.size() + m_recv_buffer.size()) * sizeof(Population);
-  }
+  std::size_t DeviceBytes() const { return m_staging.DeviceBytes(); }
+  std::size_t PinnedBytes() const { return m_staging.PinnedBytes(); }
+
   AADependencyPlan const& Dependencies(bool even) const {
     return even ? m_even_dependencies : m_odd_dependencies;
   }
@@ -111,12 +111,6 @@ private:
     amrex::Long offset = 0;
   };
 
-  struct Peer {
-    int rank = -1;
-    amrex::Long offset = 0;
-    amrex::Long count = 0;
-  };
-
   // Built once from the grid layout; exchange calls only read this plan.
   struct Plan {
     bool serial_local = false;
@@ -127,8 +121,8 @@ private:
     std::vector<Segment> local;
     std::vector<Segment> send;
     std::vector<Segment> recv;
-    std::vector<Peer> send_peers;
-    std::vector<Peer> recv_peers;
+    detail::PopulationMessages send_peers;
+    detail::PopulationMessages recv_peers;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> local_tags;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> send_tags;
     amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> recv_tags;
@@ -147,7 +141,7 @@ private:
       amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag>& device_tags,
       amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>& device_groups,
       TagUsage usage);
-  static void
+  void
   CopySegments(std::vector<Segment> const& segments,
                amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const&
                    device_tags,
@@ -166,13 +160,11 @@ private:
 
   void Begin(bool reverse);
 
+  amrex::MultiArray4<Population> m_fields;
   Plan m_plan;
   AADependencyPlan m_even_dependencies;
   AADependencyPlan m_odd_dependencies;
-  amrex::Gpu::DeviceVector<Population> m_send_buffer;
-  amrex::Gpu::DeviceVector<Population> m_recv_buffer;
-  amrex::Gpu::PinnedVector<Population> m_send_host_buffer;
-  amrex::Gpu::PinnedVector<Population> m_recv_host_buffer;
+  detail::PopulationStaging m_staging;
   std::vector<amrex::ParallelDescriptor::Message> m_receives;
   std::vector<amrex::ParallelDescriptor::Message> m_sends;
   bool m_active = false;

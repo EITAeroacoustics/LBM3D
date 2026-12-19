@@ -15,6 +15,7 @@
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace lbm3d::preprocess {
@@ -28,10 +29,14 @@ struct EdgeRecord {
   bool forward;
 };
 
+struct Neighbor {
+  std::uint64_t id;
+  int rank;
+};
+
 struct NeighborRecord {
   std::uint64_t facet_id;
-  std::uint64_t neighbor_id;
-  int neighbor_rank;
+  Neighbor neighbor;
 };
 
 std::uint64_t HashPoint(Point3 const& point, std::uint64_t hash) {
@@ -67,11 +72,22 @@ double Dot(Point3 const& a, Point3 const& b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+template <class Record>
+std::vector<Record> Collect(RecordBuffers&& outgoing, char const* incomplete) {
+  auto const received = ExchangeByteChunks(std::move(outgoing));
+  std::vector<Record> records;
+  records.reserve(received.bytes.size() / sizeof(Record));
+  received.ForEach<Record>(
+      [&](Record const& record, int) { records.push_back(record); },
+      incomplete);
+  return records;
+}
+
 std::vector<EdgeRecord>
 ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<std::vector<char>> outgoing(ranks);
+  RecordBuffers outgoing(ranks);
   for (SurfaceTriangle const& triangle : local_triangles) {
     auto const& vertices = triangle.geometry.vertices;
     for (int edge = 0; edge < 3; ++edge) {
@@ -88,19 +104,8 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles) {
       AppendRecord(outgoing[owner], record);
     }
   }
-  auto received = ExchangeByteChunks(std::move(outgoing));
-  std::vector<EdgeRecord> edges;
-  edges.reserve(received.bytes.size() / sizeof(EdgeRecord));
-  for (int sender = 0; sender < ranks; ++sender) {
-    std::size_t cursor = received.offsets[sender];
-    std::size_t const end = received.offsets[sender + 1];
-    if ((end - cursor) % sizeof(EdgeRecord) != 0) {
-      throw std::runtime_error("Incomplete distributed STL edge record.");
-    }
-    while (cursor < end) {
-      edges.push_back(ReadRecord<EdgeRecord>(received.bytes, cursor, end));
-    }
-  }
+  auto edges = Collect<EdgeRecord>(std::move(outgoing),
+                                   "Incomplete distributed STL edge record.");
   std::sort(edges.begin(), edges.end(),
             [](EdgeRecord const& a, EdgeRecord const& b) {
               return std::tie(a.lower, a.upper) < std::tie(b.lower, b.upper);
@@ -108,9 +113,12 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles) {
   return edges;
 }
 
-std::uint64_t CountVertices(std::vector<EdgeRecord> const& edges) {
+void CheckTopology(std::vector<EdgeRecord> const& edges, std::uint64_t facets,
+                   MPI_Comm comm) {
+  std::uint64_t local_edges = 0;
+  std::uint64_t invalid_edge = 0;
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  std::vector<std::vector<char>> outgoing(ranks);
+  RecordBuffers outgoing(ranks);
   {
     std::vector<Point3> local_points;
     // A closed manifold contributes two edge records per unique edge.
@@ -121,6 +129,9 @@ std::uint64_t CountVertices(std::vector<EdgeRecord> const& edges) {
              edges[first].upper == edges[last].upper) {
         ++last;
       }
+      ++local_edges;
+      if (last - first != 2 || edges[first].forward == edges[first + 1].forward)
+        invalid_edge = 1;
       local_points.push_back(edges[first].lower);
       local_points.push_back(edges[first].upper);
       first = last;
@@ -134,126 +145,120 @@ std::uint64_t CountVertices(std::vector<EdgeRecord> const& edges) {
       AppendRecord(outgoing[owner], point);
     }
   }
-  auto received = ExchangeByteChunks(std::move(outgoing));
-  std::vector<Point3> points;
-  points.reserve(received.bytes.size() / sizeof(Point3));
-  for (int sender = 0; sender < ranks; ++sender) {
-    std::size_t cursor = received.offsets[sender];
-    std::size_t const end = received.offsets[sender + 1];
-    if ((end - cursor) % sizeof(Point3) != 0) {
-      throw std::runtime_error("Incomplete distributed STL vertex record.");
-    }
-    while (cursor < end) {
-      points.push_back(ReadRecord<Point3>(received.bytes, cursor, end));
-    }
-  }
+  auto points = Collect<Point3>(std::move(outgoing),
+                                "Incomplete distributed STL vertex record.");
   std::sort(points.begin(), points.end());
-  return static_cast<std::uint64_t>(std::unique(points.begin(), points.end()) -
-                                    points.begin());
+  auto const vertices =
+      std::unique(points.begin(), points.end()) - points.begin();
+  // Reduce the failure flag with the Euler counts so every rank rejects
+  // malformed pairs before routing any neighbors.
+  std::uint64_t counts[]{static_cast<std::uint64_t>(vertices), local_edges,
+                         invalid_edge};
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(MPI_IN_PLACE, counts, 3, MPI_UINT64_T, MPI_SUM, comm));
+  if (counts[2]) {
+    throw std::invalid_argument(
+        "Distributed STL must be closed with consistent face orientation.");
+  }
+  std::int64_t const euler_characteristic =
+      static_cast<std::int64_t>(counts[0]) -
+      static_cast<std::int64_t>(counts[1]) + static_cast<std::int64_t>(facets);
+  if (euler_characteristic != 2)
+    throw std::invalid_argument(
+        "STL topology requires Euler characteristic 2.");
 }
 
-void CheckConnected(std::vector<EdgeRecord> const& edges, StlShard const& shard,
-                    MPI_Comm comm) {
-  int const ranks = amrex::ParallelDescriptor::NProcs();
-  int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<std::vector<char>> outgoing(ranks);
+// Consume the sorted edge pairs before allocating the local adjacency table.
+RecordBuffers RouteNeighbors(std::vector<EdgeRecord> edges) {
+  RecordBuffers outgoing(amrex::ParallelDescriptor::NProcs());
   for (std::size_t first = 0; first < edges.size(); first += 2) {
     EdgeRecord const& a = edges[first];
     EdgeRecord const& b = edges[first + 1];
     AppendRecord(outgoing[a.facet_rank],
-                 NeighborRecord{a.facet_id, b.facet_id, b.facet_rank});
+                 NeighborRecord{a.facet_id, {b.facet_id, b.facet_rank}});
     AppendRecord(outgoing[b.facet_rank],
-                 NeighborRecord{b.facet_id, a.facet_id, a.facet_rank});
+                 NeighborRecord{b.facet_id, {a.facet_id, a.facet_rank}});
   }
-  auto received = ExchangeByteChunks(std::move(outgoing));
+  return outgoing;
+}
+
+void CheckConnected(RecordBuffers outgoing, StlShard const& shard,
+                    MPI_Comm comm) {
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const rank = amrex::ParallelDescriptor::MyProc();
   std::unordered_map<std::uint64_t, std::size_t> local_index;
   local_index.reserve(shard.triangles.size());
   for (std::size_t index = 0; index < shard.triangles.size(); ++index) {
     local_index.emplace(shard.triangles[index].id, index);
   }
-  std::vector<std::array<NeighborRecord, 3>> neighbors(shard.triangles.size());
-  std::vector<unsigned char> degree(shard.triangles.size(), 0);
-  int local_error = local_index.size() != shard.triangles.size();
-  for (int sender = 0; sender < ranks; ++sender) {
-    std::size_t cursor = received.offsets[sender];
-    std::size_t const end = received.offsets[sender + 1];
-    if ((end - cursor) % sizeof(NeighborRecord) != 0) {
+  std::vector<std::array<Neighbor, 3>> neighbors(shard.triangles.size());
+  {
+    std::vector<unsigned char> degree(shard.triangles.size(), 0);
+    int local_error = local_index.size() != shard.triangles.size();
+    try {
+      ExchangeByteChunks(std::move(outgoing))
+          .ForEach<NeighborRecord>([&](NeighborRecord const& record, int) {
+            auto const position = local_index.find(record.facet_id);
+            if (position == local_index.end() ||
+                degree[position->second] == 3) {
+              local_error = 1;
+            } else {
+              neighbors[position->second][degree[position->second]++] =
+                  record.neighbor;
+            }
+          });
+    } catch (std::runtime_error const&) {
+      // Propagate a truncated adjacency stream to all ranks before traversal.
       local_error = 1;
-      continue;
     }
-    while (cursor < end) {
-      NeighborRecord const record =
-          ReadRecord<NeighborRecord>(received.bytes, cursor, end);
-      auto const position = local_index.find(record.facet_id);
-      if (position == local_index.end() || degree[position->second] == 3) {
-        local_error = 1;
-      } else {
-        neighbors[position->second][degree[position->second]++] = record;
-      }
+    for (unsigned char count : degree) {
+      local_error |= count != 3;
+    }
+    int error = 0;
+    BL_MPI_REQUIRE(
+        MPI_Allreduce(&local_error, &error, 1, MPI_INT, MPI_MAX, comm));
+    if (error) {
+      throw std::invalid_argument(
+          "Distributed STL facet adjacency is incomplete or duplicated.");
     }
   }
-  for (unsigned char count : degree) {
-    local_error |= count != 3;
-  }
-  int error = 0;
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(&local_error, &error, 1, MPI_INT, MPI_MAX, comm));
-  if (error) {
-    throw std::invalid_argument(
-        "Distributed STL facet adjacency is incomplete or duplicated.");
-  }
-
   std::vector<unsigned char> reached(shard.triangles.size(), 0);
   std::vector<std::size_t> queue;
   if (auto const seed = local_index.find(0); seed != local_index.end()) {
     reached[seed->second] = 1;
     queue.push_back(seed->second);
   }
+  auto enqueue = [&](std::uint64_t id) {
+    std::size_t const index = local_index.at(id);
+    if (!reached[index]) {
+      reached[index] = 1;
+      queue.push_back(index);
+    }
+  };
   std::size_t next = 0;
   for (;;) {
-    std::vector<std::vector<char>> frontier(ranks);
+    RecordBuffers frontier(ranks);
     while (next < queue.size()) {
-      for (NeighborRecord const& neighbor : neighbors[queue[next++]]) {
-        if (neighbor.neighbor_rank == rank) {
-          std::size_t const index = local_index.at(neighbor.neighbor_id);
-          if (!reached[index]) {
-            reached[index] = 1;
-            queue.push_back(index);
-          }
+      for (Neighbor const& neighbor : neighbors[queue[next++]]) {
+        if (neighbor.rank == rank) {
+          enqueue(neighbor.id);
         } else {
-          AppendRecord(frontier[neighbor.neighbor_rank], neighbor.neighbor_id);
+          AppendRecord(frontier[neighbor.rank], neighbor.id);
         }
       }
     }
-    auto incoming = ExchangeByteChunks(std::move(frontier));
-    for (int sender = 0; sender < ranks; ++sender) {
-      std::size_t cursor = incoming.offsets[sender];
-      std::size_t const end = incoming.offsets[sender + 1];
-      while (cursor < end) {
-        std::uint64_t const id =
-            ReadRecord<std::uint64_t>(incoming.bytes, cursor, end);
-        std::size_t const index = local_index.at(id);
-        if (!reached[index]) {
-          reached[index] = 1;
-          queue.push_back(index);
-        }
-      }
-    }
-    int const local_pending = next < queue.size();
-    int pending = 0;
+    ExchangeByteChunks(std::move(frontier))
+        .ForEach<std::uint64_t>([&](std::uint64_t id, int) { enqueue(id); });
+    // Each local facet is queued at most once. Once all facets are known,
+    // expanding the last remote arrivals could only send duplicates.
+    std::uint64_t progress[]{queue.size(), queue.size() - next};
     BL_MPI_REQUIRE(
-        MPI_Allreduce(&local_pending, &pending, 1, MPI_INT, MPI_MAX, comm));
-    if (!pending) {
-      break;
-    }
-  }
-  std::uint64_t local_reached = queue.size();
-  std::uint64_t total_reached = 0;
-  BL_MPI_REQUIRE(MPI_Allreduce(&local_reached, &total_reached, 1, MPI_UINT64_T,
-                               MPI_SUM, comm));
-  if (total_reached != shard.triangle_count) {
-    throw std::invalid_argument(
-        "Distributed STL must contain one connected surface shell.");
+        MPI_Allreduce(MPI_IN_PLACE, progress, 2, MPI_UINT64_T, MPI_SUM, comm));
+    if (progress[0] == shard.triangle_count)
+      return;
+    if (progress[1] == 0)
+      throw std::invalid_argument(
+          "Distributed STL must contain one connected surface shell.");
   }
 }
 
@@ -288,7 +293,7 @@ GlobalSurfaceBounds(std::vector<SurfaceTriangle> const& local_shard) {
 
 void ValidateDistributedClosedSurface(StlShard const& shard) {
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  int local_invalid = 0;
+  std::uint64_t local_invalid = 0;
   for (SurfaceTriangle const& triangle : shard.triangles) {
     auto const& vertices = triangle.geometry.vertices;
     for (Point3 const& vertex : vertices) {
@@ -302,17 +307,14 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
       local_invalid |= !(Dot(normal, normal) > 0.0);
     }
   }
-  int invalid = 0;
+  std::uint64_t summary[]{shard.triangles.size(), local_invalid};
   BL_MPI_REQUIRE(
-      MPI_Allreduce(&local_invalid, &invalid, 1, MPI_INT, MPI_MAX, comm));
-  if (invalid) {
+      MPI_Allreduce(MPI_IN_PLACE, summary, 2, MPI_UINT64_T, MPI_SUM, comm));
+  if (summary[1]) {
     throw std::invalid_argument(
         "Distributed STL has nonfinite vertices or degenerate triangles.");
   }
-  std::uint64_t local_count = shard.triangles.size();
-  std::uint64_t count = 0;
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(&local_count, &count, 1, MPI_UINT64_T, MPI_SUM, comm));
+  auto const count = summary[0];
   if (count == 0 || count != shard.triangle_count) {
     throw std::invalid_argument(
         "Distributed STL facet count does not match its binary header.");
@@ -334,41 +336,11 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
   double volume = 0.0;
   BL_MPI_REQUIRE(
       MPI_Allreduce(&local_volume, &volume, 1, MPI_DOUBLE, MPI_SUM, comm));
-  std::vector<EdgeRecord> const edges = ExchangeEdges(shard.triangles);
-  std::uint64_t local_edges = 0;
-  int local_edge_error = 0;
-  for (std::size_t first = 0; first < edges.size();) {
-    std::size_t last = first + 1;
-    while (last < edges.size() && edges[first].lower == edges[last].lower &&
-           edges[first].upper == edges[last].upper) {
-      ++last;
-    }
-    ++local_edges;
-    if (last - first != 2 || edges[first].forward == edges[first + 1].forward) {
-      local_edge_error = 1;
-    }
-    first = last;
-  }
-  std::uint64_t local_vertices = CountVertices(edges);
-  std::uint64_t counts[2]{local_vertices, local_edges};
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, counts, 2, MPI_UINT64_T, MPI_SUM, comm));
-
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &local_edge_error, 1, MPI_INT,
-                               MPI_MAX, comm));
-  if (local_edge_error) {
-    throw std::invalid_argument(
-        "Distributed STL must be closed with consistent face orientation.");
-  }
-  std::int64_t const euler_characteristic =
-      static_cast<std::int64_t>(counts[0]) -
-      static_cast<std::int64_t>(counts[1]) + static_cast<std::int64_t>(count);
-  if (euler_characteristic != 2)
-    throw std::invalid_argument(
-        "STL topology requires Euler characteristic 2.");
+  auto edges = ExchangeEdges(shard.triangles);
+  CheckTopology(edges, count, comm);
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
-  CheckConnected(edges, shard, comm);
+  CheckConnected(RouteNeighbors(std::move(edges)), shard, comm);
   ValidateDistributedSurfaceIntersections(shard, bounds);
 }
 } // namespace lbm3d::preprocess

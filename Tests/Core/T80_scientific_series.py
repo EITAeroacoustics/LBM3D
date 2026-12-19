@@ -8,6 +8,9 @@ import sys
 import xml.etree.ElementTree as ET
 
 GPU = Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D/rank_gpu.py"
+sys.path.insert(0, str(GPU.parent))
+from rank_gpu import selected_devices  # noqa: E402
+
 FIELDS = """plane.output = center_y
 plane.axis = y
 plane.position = 16
@@ -24,8 +27,11 @@ def main():
     parser.add_argument("solver", type=Path)
     parser.add_argument("package", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--two-gpu", action="store_true", help="Use only GPU 0 and 1")
+    parser.add_argument(
+        "--two-gpu", action="store_true", help="Use at most two allocated GPUs"
+    )
     args = parser.parse_args()
+    devices = selected_devices(os.environ, 2 if args.two_gpu else 4, "0,1,2,3")
     root = args.output.resolve()
     root.mkdir(parents=True)
 
@@ -59,7 +65,7 @@ def main():
                     cwd=directory,
                     stdout=log,
                     stderr=subprocess.STDOUT,
-                    env=dict(os.environ, LBM_GPU_MAP=",".join(map(str, range(ranks)))),
+                    env=dict(os.environ, LBM_GPU_MAP=",".join(devices[:ranks])),
                     timeout=180,
                 )
             if option == "--check-config":

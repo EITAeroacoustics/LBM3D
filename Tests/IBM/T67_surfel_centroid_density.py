@@ -7,6 +7,7 @@ from collections import Counter
 import itertools
 import math
 import os
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -16,7 +17,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GPU_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import blocks  # noqa: E402
+sys.path.insert(0, str(GPU_WRAPPER.parent))
+from rank_gpu import selected_devices  # noqa: E402
+from block_archive import checked_records  # noqa: E402
 from sphere_test_common import write_sphere_stl  # noqa: E402
 
 
@@ -85,10 +88,14 @@ def main() -> None:
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--two-gpu", action="store_true", help="Use only GPU 0 and 1")
+    parser.add_argument(
+        "--two-gpu", action="store_true", help="Use at most two allocated GPUs"
+    )
     args = parser.parse_args()
     preprocess = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
+    sizes = (1, 2) if args.two_gpu else (1, 2, 4)
+    devices = selected_devices(os.environ, max(sizes), "0,1,2,3")
     args.output.mkdir(parents=True, exist_ok=False)
     layout = args.output / "layout.txt"
     coarse_boxes = "0 0 0 0 32 32 32\n1 16 16 16 48 48 48\n2 48 48 48 80 80 80\n"
@@ -127,15 +134,11 @@ def main() -> None:
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
     run([str(preprocess), str(inputs)], args.output / "preprocess.log", env)
-    facet_files = blocks(package / "Level3/SurfelFacets")
-    assert len(facet_files) == 8, "Missing finest-level EB2 facets"
+
+    def facets(root):
+        return checked_records(root / "Level3/SurfelFacets")
+
     facet_count = 0
-    for path in facet_files:
-        with path.open() as stream:
-            version, box, count = stream.readline().split()
-            assert version == "LBM3D_EB2_FACETS_V1" and path.name == f"Box_{box}"
-            facet_count += int(count)
-    sizes = (1, 2) if args.two_gpu else (1, 2, 4)
     for ranks in sizes[1:]:
         parallel_package = args.output / f"package_pre{ranks}"
         parallel_inputs = args.output / f"inputs_pre{ranks}"
@@ -150,19 +153,28 @@ def main() -> None:
             args.output / f"preprocess_rank{ranks}.log",
             env,
         )
-        parallel_facets = blocks(parallel_package / "Level3/SurfelFacets")
-        assert len(parallel_facets) == len(facet_files)
-        for reference, other in zip(facet_files, parallel_facets):
-            assert other.read_bytes() == reference.read_bytes(), (
+        total = records = 0
+        for original, other in zip(
+            facets(package), facets(parallel_package), strict=True
+        ):
+            assert original == other, (
                 "Surfel polygon geometry changed with preprocess rank count"
             )
+            path, data = original
+            version, box, count = data[: data.index(b"\n")].decode().split()
+            assert version == "LBM3D_EB2_FACETS_V1" and path.name == f"Box_{box}"
+            total += int(count)
+            records += 1
+        assert records == 8 and total > 0, "Missing finest-level EB2 facets"
+        facet_count = total
+        shutil.rmtree(parallel_package)
     for steps in (0, 2):
         reference = None
         for ranks in sizes:
             run_dir = args.output / f"step{steps}_rank{ranks}"
             run_dir.mkdir()
             surface = run_dir / "surface.xdmf"
-            env["LBM_GPU_MAP"] = ",".join(str(device) for device in range(ranks))
+            env["LBM_GPU_MAP"] = ",".join(devices[:ranks])
             command = [
                 "mpirun",
                 "-np",

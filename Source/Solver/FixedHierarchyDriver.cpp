@@ -86,8 +86,12 @@ FixedHierarchyDriver::~FixedHierarchyDriver() = default;
 FixedHierarchyDriver::InterfaceStorage
 FixedHierarchyDriver::InterfaceBytes(int parent) const {
   auto const& interface = *m_interfaces.at(parent);
-  return {interface.FieldBytes(), interface.ExchangeBytesPerMemorySpace(),
+  return {interface.FieldBytes(), interface.ExchangePinnedBytes(),
           interface.OddLinkCount(), interface.OddLinkBytes()};
+}
+
+std::size_t FixedHierarchyDriver::InterfaceDeviceBytes(int parent) const {
+  return m_interfaces.at(parent)->ExchangeDeviceBytes();
 }
 
 char const* FixedHierarchyDriver::Run(

@@ -9,7 +9,6 @@ min_rho and min_f; missing online evidence is reported as incomplete.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -20,6 +19,13 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+if __package__:
+    from .compare_field_summary import sha256
+    from .rank_gpu import single_gpu_env
+else:
+    from compare_field_summary import sha256
+    from rank_gpu import single_gpu_env
 
 
 TARGET_CELLS = 150_000_000
@@ -36,14 +42,6 @@ ARENA = re.compile(
     r"\[The\s+Arena\]\s+(?:max space \(MB\) {kind}\s+spread across MPI|"
     r"space {kind}\s+\(MB\)):\s*\[?(\d+)"
 )
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def settings(text: str, changes: dict[str, str]) -> str:
@@ -254,6 +252,7 @@ def run_stage(
     max_grid_size: int = 64,
     arena_init_size: int | None = None,
 ) -> dict:
+    env = single_gpu_env(os.environ, gpu_index)
     directory = run_root / stage
     directory.mkdir()
     inputs = directory / "inputs"
@@ -291,8 +290,6 @@ def run_stage(
             stderr=subprocess.STDOUT,
             check=True,
         )
-    env = os.environ.copy()
-    env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
     command = [
         str(binary),
         f"package.path={package}",
@@ -379,7 +376,9 @@ def run_stage(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="lbm3d_solver_contract")
-    parser.add_argument("--preprocess", type=Path, required=True, help="lbm3d_preprocess_contract")
+    parser.add_argument(
+        "--preprocess", type=Path, required=True, help="lbm3d_preprocess_contract"
+    )
     parser.add_argument("case_dir", type=Path)
     parser.add_argument("run_root", type=Path)
     parser.add_argument("report", type=Path)

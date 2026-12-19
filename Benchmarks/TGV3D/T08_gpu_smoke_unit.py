@@ -1,8 +1,10 @@
 """Check T08 log identity, sample clocks and completion without a GPU."""
 
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import compare_field_summary as compact
 from T08_gpu_smoke import SUMMARY_FIELDS, parse_metrics
@@ -41,12 +43,104 @@ class SmokeMetrics(unittest.TestCase):
         self.path.write_text(log)
         return parse_metrics(self.path, steps, ranks)
 
+    @patch.dict(os.environ, CUDA_VISIBLE_DEVICES="3,1,0,2", clear=True)
+    def test_dns_launch(self):
+        from T07_dns_re1600 import run_case
+
+        with patch("subprocess.run") as launch:
+            launch.return_value.returncode = 0
+            for grid, gpu, expected in [
+                (128, None, "3"),
+                (256, 1, "1"),
+                (512, 1, "3,1,0,2"),
+            ]:
+                run_case(Path("solver"), Path("pre"), grid, self.path.parent, gpu)
+                env = launch.call_args.kwargs["env"]
+                self.assertEqual(env["LBM_GPU_MAP"], expected)
+                self.assertEqual(env["CUDA_VISIBLE_DEVICES"], expected)
+            launch.reset_mock()
+            with (
+                patch.dict(os.environ, CUDA_VISIBLE_DEVICES="3,1"),
+                self.assertRaises(SystemExit),
+            ):
+                run_case(Path("solver"), Path("pre"), 512, self.path.parent, None)
+            launch.assert_not_called()
+
+    def test_serial_device_constraints(self):
+        from rank_gpu import single_gpu_env
+
+        parent = {"CUDA_VISIBLE_DEVICES": "4,2,3", "LBM_GPU_MAP": "2,4"}
+        self.assertEqual(single_gpu_env(parent)["CUDA_VISIBLE_DEVICES"], "2")
+        self.assertEqual(single_gpu_env(parent, 4)["LBM_GPU_MAP"], "4")
+        with self.assertRaises(ValueError):
+            single_gpu_env(parent, 3)
+        with self.assertRaises(SystemExit):
+            single_gpu_env({"CUDA_VISIBLE_DEVICES": "2,4"}, 1)
+        self.assertEqual(parent["LBM_GPU_MAP"], "2,4")
+
     def test_zero_even_odd(self):
         for ranks, steps in ((1, 0), (2, 10), (4, 11)):
             result = self.parse(smoke_log(ranks, steps), steps, ranks)
             self.assertEqual(result["samples"], max(1, steps))
             self.assertEqual(result["initial"]["step"], 1 if steps else 0)
             self.assertEqual(result["final"]["time"], steps)
+
+    @patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "5,3"}, clear=True)
+    def test_launchers_preserve_allocation(self):
+        from T11_mpi_bitwise import run
+
+        root = self.path.parent
+        for n, expected in [(1, "5"), (2, "5,3")]:
+            with patch("subprocess.run") as launch:
+                launch.return_value.returncode = 0
+                compact.run(
+                    Path("solver"),
+                    root,
+                    n,
+                    "mpirun",
+                    "",
+                    Path("rank_gpu.py"),
+                    frozenset(),
+                    two_gpu=True,
+                )
+                env = launch.call_args.kwargs["env"]
+                self.assertEqual(env["CUDA_VISIBLE_DEVICES"], expected)
+                self.assertEqual(env["LBM_GPU_MAP"], expected)
+            with (
+                patch("os.set_blocking") as fifo,
+                patch("subprocess.Popen", side_effect=FileNotFoundError) as start,
+                self.assertRaises(FileNotFoundError),
+            ):
+                run(Path("solver"), root, 0, n, None, root, two_gpu=True)
+            env = start.call_args.kwargs["env"]
+            self.assertEqual(
+                env["CUDA_VISIBLE_DEVICES" if n == 1 else "LBM_GPU_MAP"], expected
+            )
+            with self.assertRaises(OSError):
+                os.fstat(fifo.call_args.args[0])
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_portable_rank_defaults(self):
+        from T11_mpi_bitwise import run
+
+        with patch("subprocess.run") as launch:
+            launch.return_value.returncode = 0
+            result = compact.run(
+                Path("solver"),
+                self.path.parent,
+                2,
+                "mpi",
+                "--bind-to core",
+                None,
+                frozenset(),
+            )
+        self.assertEqual(result["visible_devices"], "0,1")
+        self.assertEqual(
+            result["command"][:5], ["mpi", "--bind-to", "core", "-np", "2"]
+        )
+        for ranks in (0, 5):
+            with self.assertRaises(ValueError):
+                run(Path("solver"), self.path.parent, 0, ranks, None, self.path.parent)
 
     def test_wrong_rank_count(self):
         with self.assertRaisesRegex(ValueError, "4 ranks"):
