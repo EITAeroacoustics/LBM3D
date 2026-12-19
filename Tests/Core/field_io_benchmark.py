@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import statistics
 import subprocess
@@ -26,6 +27,8 @@ VOLUME = "volume.output = volume\n"
 
 def measure(binary, package, root, label, ranks, launch, fields):
     import h5py
+
+    reader = runpy.run_path(str(ROOT / "Postprocess/FWH/subfiles.py"))["archive"]
 
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         path = Path(tmp)
@@ -75,7 +78,7 @@ series.interval_steps = 1
         assert len(files) == fields.count(".output = ")
         for file in files:
             assert file.with_suffix(".xdmf").is_file()
-            with h5py.File(file) as archive:
+            with reader(file) as archive:
                 assert len(archive) == 31
 
                 def collect(name, dataset):

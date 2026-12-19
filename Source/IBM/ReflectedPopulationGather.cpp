@@ -172,10 +172,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   UploadPlan(pack, m_pack);
   UploadPlan(unpack, m_unpack);
   m_values.resize(m_cells.size());
-  m_device_send.resize(pack.size());
-  m_device_receive.resize(unpack.size());
-  m_send_values.resize(pack.size());
-  m_receive_values.resize(unpack.size());
+  m_staging.Define(pack.size(), unpack.size());
 }
 
 amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
@@ -193,13 +190,14 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   }
   if (!m_pack.empty()) {
     auto const* slots = m_pack.data();
-    auto* packed = m_device_send.data();
+    auto* packed = m_staging.device.data();
     amrex::ParallelFor(
         static_cast<int>(m_pack.size()), [=] AMREX_GPU_DEVICE(int i) noexcept {
           packed[i] = source[slots[i].cell].populations[slots[i].direction];
         });
-    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_device_send.begin(),
-                          m_device_send.end(), m_send_values.begin());
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_staging.device.begin(),
+                          m_staging.device.begin() + m_staging.send.size(),
+                          m_staging.send.begin());
     amrex::Gpu::streamSynchronize();
   }
   if (auto* stats = profile::current) {
@@ -208,25 +206,25 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
       for (auto count : m_send_counts)
         stats->sample_send_peers += count > 0;
     stats->samples += sampled.size();
-    stats->sample_send_bytes += m_send_values.size() * sizeof(double);
-    stats->sample_recv_bytes += m_receive_values.size() * sizeof(double);
-    stats->sample_d2h_bytes += m_device_send.size() * sizeof(double);
-    stats->sample_h2d_bytes += m_device_receive.size() * sizeof(double);
+    stats->sample_send_bytes += m_staging.send.size() * sizeof(double);
+    stats->sample_recv_bytes += m_staging.receive.size() * sizeof(double);
+    stats->sample_d2h_bytes += m_staging.send.size() * sizeof(double);
+    stats->sample_h2d_bytes += m_staging.receive.size() * sizeof(double);
   }
   // All ranks participate, including those with no local IBM sources.
   {
     profile::HostTimer const timer(&profile::Metrics::sample_mpi_s);
     BL_MPI_REQUIRE(MPI_Alltoallv(
-        m_send_values.data(), m_send_counts.data(), m_send_displacements.data(),
-        MPI_DOUBLE, m_receive_values.data(), m_receive_counts.data(),
-        m_receive_displacements.data(), MPI_DOUBLE,
+        m_staging.send.data(), m_send_counts.data(),
+        m_send_displacements.data(), MPI_DOUBLE, m_staging.receive.data(),
+        m_receive_counts.data(), m_receive_displacements.data(), MPI_DOUBLE,
         amrex::ParallelDescriptor::Communicator()));
   }
   if (!m_unpack.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_receive_values.begin(),
-                     m_receive_values.end(), m_device_receive.begin());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_staging.receive.begin(),
+                     m_staging.receive.end(), m_staging.device.begin());
     auto const* slots = m_unpack.data();
-    auto const* received = m_device_receive.data();
+    auto const* received = m_staging.device.data();
     amrex::ParallelFor(static_cast<int>(m_unpack.size()),
                        [=] AMREX_GPU_DEVICE(int i) noexcept {
                          values[slots[i].cell].populations[slots[i].direction] =

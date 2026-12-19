@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <algorithm>
 #include <iomanip>
 #include <memory>
 #include <optional>
@@ -161,7 +162,6 @@ struct RunPlan {
   CheckpointPlan checkpoint;
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
-  std::vector<sample_point_detail::PointLevel> grid;
   PhysicsParameters physics;
   SurfaceOptions surface_options{};
   SurfaceRun sampling;
@@ -211,9 +211,6 @@ struct RunPlan {
       geometries.push_back(LevelGeometry(package, level));
       layouts.push_back({LevelBoxes(package, level),
                          mapping_plan.SelectLevel(directory, package, level)});
-      if (diagnostics.HasProbes())
-        grid.push_back(
-            {geometries.back(), layouts.back().boxes, layouts.back().mapping});
     }
     if (config.user_mode && !diagnostics.timing) {
       summary =
@@ -224,6 +221,16 @@ struct RunPlan {
     }
     sampling.enabled = amrex::ParmParse("surface_sampling").contains("output");
     if (sampling.enabled) {
+      sampling.report_storage = resources.Enabled();
+#if !LBM_ENABLE_TEST_HOOKS
+      // No other HDF5 client may run between samples. Checkpoint output
+      // is ordered after PrepareCheckpoint drains the surface observer.
+      sampling.exclusive_archive =
+          diagnostics.volume_path.empty() && diagnostics.surface_path.empty() &&
+          std::all_of(diagnostics.sample_planes.begin(),
+                      diagnostics.sample_planes.end(),
+                      [](auto const& plane) { return plane.path.empty(); });
+#endif
       if (diagnostics.timing)
         throw std::runtime_error("surface_sampling incompatible with timing");
       surface_options.check_points = true;
@@ -447,9 +454,20 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
       (config.diagnostics.needs_mask || plan.sampling.enabled) ? &prepared.mask
                                                                : nullptr,
       plan.surface_options, config.resources);
-  prepared.Prepare(config.diagnostics, plan.grid);
-  AttachSurfaces(prepared, directory, package, plan.geometries, plan.layouts,
-                 plan.checkpoint, plan.sampling);
+  {
+    // Both planners consume the same partition before AA allocation.
+    std::vector<PointLevel> grid;
+    if (config.diagnostics.HasProbes() || plan.sampling.enabled) {
+      grid.reserve(plan.layouts.size());
+      for (std::size_t i = 0; i < plan.layouts.size(); ++i) {
+        auto const& layout = plan.layouts[i];
+        grid.push_back({plan.geometries[i], layout.boxes, layout.mapping});
+      }
+    }
+    prepared.Prepare(config.diagnostics, grid);
+    AttachSurfaces(prepared, directory, package, grid, plan.checkpoint,
+                   plan.sampling);
+  }
   plan.checkpoint.ValidateExtensions();
   if (config.diagnostics.planar_profile_interval > 0) {
     auto const force = package.uniform_body_force;

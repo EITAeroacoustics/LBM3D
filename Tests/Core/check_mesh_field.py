@@ -1,16 +1,20 @@
 """Validate the two frames produced by lbm3d_mesh_field_contract."""
 
+import runpy
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
-import h5py
+
+open_archive = runpy.run_path(
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+)["archive"]
 
 
 def check(path):
     frames = ET.parse(path).findall("Domain/Grid/Grid")
     assert len(frames) == 2
-    with h5py.File(path.with_suffix(".h5")) as archive:
+    with open_archive(path.with_suffix(".h5")) as archive:
         for step, frame in enumerate(frames):
             assert float(frame.find("Time").get("Value")) == step * 0.5
             for name, center, source, values in [

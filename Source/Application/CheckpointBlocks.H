@@ -71,15 +71,14 @@ case_io::StateStorage Storage() {
              ? case_io::StateStorage::Hdf5Float
              : case_io::StateStorage::Hdf5Double;
 }
-std::function<void()> Restore(case_io::StateDriver driver,
-                              std::uint64_t identity, DistributionFab& state,
+std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
                               std::string const& path,
                               amrex::Geometry const& geom, int step) {
   BL_PROFILE("LBM.CheckpointRead");
   double start = amrex::second();
   std::vector<BoundaryLinks> pending;
   case_io::ReadStateArchive(
-      Storage(), driver, identity, path, state, Sizes(state, geom, step),
+      Storage(), identity, path, state, Sizes(state, geom, step),
       [&](int id, std::string const& data) {
         auto box = state.boxArray()[id];
         BoundaryLinks links(id, box, geom, step);
@@ -103,11 +102,11 @@ std::function<void()> Restore(case_io::StateDriver driver,
       links.Apply(state);
   };
 }
-std::uint64_t Write(LBM3D const& level, case_io::StateDriver driver,
-                    std::string const& path, amrex::Long& extra_bytes) {
+std::uint64_t Write(LBM3D const& level, std::string const& path,
+                    amrex::Long& extra_bytes) {
   auto const& state = level.DistributionState();
   return case_io::WriteStateArchive(
-      Storage(), driver, path, state,
+      Storage(), path, state,
       Sizes(state, level.DomainGeometry(), level.Step()), [&](int id) {
         auto box = state.boxArray()[id];
         BoundaryLinks links(id, box, level.DomainGeometry(), level.Step());

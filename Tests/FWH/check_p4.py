@@ -7,13 +7,12 @@ import sys
 import tempfile
 import shutil
 from collections import Counter
-import h5py
 import numpy as np
-from check_p3 import ROOT, CORE, run, read_frames
+from check_p3 import archive_fixture, ROOT, CORE, run, read_frames
 
 
 def native(path):
-    with h5py.File(path.with_suffix(".h5")) as h:
+    with archive_fixture(path.with_suffix(".h5")) as h:
         points = list(map(tuple, h["points"][:].tolist()))
         conn = h["connectivity"][:].ravel().tolist()
         values = []

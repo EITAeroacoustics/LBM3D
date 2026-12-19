@@ -5,9 +5,16 @@ import sys
 import shutil
 import tempfile
 import subprocess
-import h5py
 import numpy as np
-from check_p3 import CORE, ROOT, options, run, read_frames
+from check_p3 import (
+    fixture_payload,
+    archive_fixture,
+    CORE,
+    ROOT,
+    options,
+    run,
+    read_frames,
+)
 from check_p3_archive import paraview, digest
 
 sys.path.insert(0, str(ROOT))
@@ -144,8 +151,8 @@ surface_sampling.top.body = upper
             assert proc.returncode == 0, proc.stderr
             compare(prefix.with_suffix(".xdmf"), ref[:2], [0])
 
-    original = src.read_bytes()
-    with h5py.File(src, "r+") as h:
+    original = fixture_payload(src).read_bytes()
+    with archive_fixture(src, "r+") as h:
         h["Surfaces/wall/Fields/00000002/density"][0] = -1.0
     stamp = digest(src)
     log = job("four", 4, restart)
@@ -163,8 +170,8 @@ surface_sampling.top.body = upper
         ("pressure", "pressure-density mismatch"),
         ("shift", "authorized prefix checksum mismatch"),
     ]:
-        src.write_bytes(original)
-        with h5py.File(src, "r+") as h:
+        fixture_payload(src).write_bytes(original)
+        with archive_fixture(src, "r+") as h:
             wall = h["Surfaces/wall"]
             geo = wall["Geometry"]
             if mode == "duplicate":
@@ -217,10 +224,10 @@ surface_sampling.top.body = upper
         print("PASS reject", mode, flush=True)
 
     # Simulate the old schema only, without claiming old executable compatibility.
-    src.write_bytes(original)
+    fixture_payload(src).write_bytes(original)
     xml = src.with_suffix(".xdmf")
     xml.write_text(xml.read_text().replace("P4_ROWS_2", "P4_ROWS_1"))
-    with h5py.File(src, "r+") as h:
+    with archive_fixture(src, "r+") as h:
         h["Metadata"].attrs.modify("integrity", "P4_ROWS_1")
         for name in ("top", "wall"):
             g = h["Surfaces"][name]

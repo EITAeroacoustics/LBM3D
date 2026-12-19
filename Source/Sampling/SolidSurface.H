@@ -282,6 +282,17 @@ public:
     if (bad)
       throw std::runtime_error(name + " support leaves active region");
   }
+  // Called once before the first wall frame. Bound total device residency
+  // on this rank and leave room for the uncached streaming path.
+  static std::size_t
+  CacheWalls(std::vector<std::unique_ptr<SolidSurface>> const& walls) {
+    auto const budget = std::min<std::size_t>(
+        32u << 20, amrex::Gpu::Device::freeMemAvailable() / 64);
+    std::size_t used = 0;
+    for (auto const& wall : walls)
+      used += wall->Cache(budget - used);
+    return used;
+  }
   std::size_t Cache(std::size_t budget) { return CacheCentroids(plan, budget); }
   // The observer lends scratch to one wall at a time. Returned rows belong
   // to this surface and remain valid across samples of other surfaces.

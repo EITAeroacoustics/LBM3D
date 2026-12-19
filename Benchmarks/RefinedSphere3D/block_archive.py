@@ -5,6 +5,19 @@ from __future__ import annotations
 import io
 from pathlib import Path
 import struct
+import runpy
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def subfiles():
+    module = Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py"
+    return runpy.run_path(str(module))
+
+
+def open_archive(path):
+    return subfiles()["archive"](path)
+
 
 ENTRY = struct.Struct("=6Q")
 
@@ -41,9 +54,7 @@ class HdfBlock:
             raise ValueError(f"Invalid block index in {file}")
 
     def read_bytes(self, *, checksum=digest):
-        import h5py
-
-        with h5py.File(self.file) as archive:
+        with open_archive(self.file) as archive:
             return self.read_record(archive[self.key], checksum)
 
     def read_record(self, values, checksum):
@@ -58,9 +69,8 @@ class HdfBlock:
         return data
 
 
-def _index(archive):
+def _index(archive, file):
     """Verify physical coverage while preserving global box order for readers."""
-    file = Path(archive.filename)
     key = "AA" if file.name == "State.h5" else "Records"
     index, values = archive["Index"], archive[key]
     if (
@@ -104,10 +114,8 @@ def blocks(directory: Path):
     if file is None:
         # Isolated unit fixtures represent decoded blocks as individual files.
         return sorted(directory.glob("Box_*"))
-    import h5py
-
-    with h5py.File(file) as archive:
-        return _index(archive)
+    with open_archive(file) as archive:
+        return _index(archive, file)
 
 
 def _directories(package):
@@ -131,11 +139,9 @@ def archives(package: Path):
 
 def checked_records(package: Path, *, checksum=digest):
     """Read in directory and box-ID order, opening each payload file once."""
-    import h5py
-
     for directory in _directories(package):
-        with h5py.File(_file(directory)) as archive:
-            records = _index(archive)
+        with open_archive(_file(directory)) as archive:
+            records = _index(archive, _file(directory))
             values = archive[records[0].key]
             for block in records:
                 yield block.relative_to(package), block.read_record(values, checksum)

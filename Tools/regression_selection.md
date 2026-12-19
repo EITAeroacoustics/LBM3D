@@ -272,7 +272,18 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 | EB2 反射与反射目标 | T33／T34、T71、T73 和相关小球、路由 | 几何生成与大包回读检查 T72，分区和通信检查 T76 |
 | 断点后端 | T75、T77、T82 和故障传播 | 涉及壁面模型状态时补模型续算，涉及共享 HDF5 路径时补对应读写端 |
 
-**科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
+**科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 和 T80 先将已关闭的原生归档按原有子目录结构导出至空目录，再将下述命令的输出目录参数指向导出目录，T67 包仍用原件。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
+
+在仓库根目录设置 `RESULTS` 和 `VIZ`，分别指向一次测试的原始输出和新的可视化目录。只导出同名 XDMF 引用的科学场。
+
+```bash
+for entry in "$RESULTS"/*/*.xdmf; do
+    test -f "$entry" || exit 1
+    folder=$(dirname "$entry")
+    python3 -B Postprocess/FWH/subfiles.py "${entry%.xdmf}.h5" "$VIZ/${folder##*/}" || exit 1
+done
+```
+
 
 **显式网格与并行写入。** 修改 `MeshFile`、`MeshLayout` 或共用写入器时，另外执行以下检查。两个专项目标均需显式构建，不安装。
 
@@ -299,7 +310,7 @@ D 表示球直径除以最细层格宽。日常优先小球或 D48。需要规�
 
 不生成或计算 D144、D192，不按旧调度脚本回放。历史报告与合成标量的格式检查可保留。D96 与旧规模的负载、表面离散和缓冲布局不同，不能直接比较耗时。该限制仅用于测试，不改变生产求解器。TGV 规模和 T16 方管 128／256／512 三档保持原规则，128 档效率仅供参考。
 
-M3 的 `m3-windows`、`m3-mature`、`m3-stl` 分别重算冻结窗口、从原始成熟断点短程对照、交叉读写固定 STL。命令与数据条件见 [M3 集成复核](../Tests/Reviews/les_main_20261219/M3.md)。T67、T80、T82 使用 `--two-gpu` 限制为 0、1 卡。T80 配套的 read_series_paraview.py 也要传同一选项，继续检查末帧落在采样整步和非整步的两条路径。T82 可将生产安装程序与 `--contract-solver <GPU构建目录>/lbm3d_solver_contract` 同用，仅原生 AMReX 参数用例改走测试入口。
+M3 的 `m3-windows` 重算冻结窗口。原单文件断点与跨版本 STL 对照仅用于历史复验。当前固定 STL、科学场及跨分区恢复分别使用安装案例、installed_fields 和 T77。命令与数据条件见 [M3 集成复核](../Tests/Reviews/les_main_20261219/M3.md)。T67、T80、T82 使用 `--two-gpu` 限制为 0、1 卡。T80 配套的 read_series_paraview.py 也要传同一选项，继续检查末帧落在采样整步和非整步的两条路径。T82 可将生产安装程序与 `--contract-solver <GPU构建目录>/lbm3d_solver_contract` 同用，仅原生 AMReX 参数用例改走测试入口。
 
 T75、T84 加 `--two-gpu` 将原有 2→4 续算切换成 2→1。T17 的批次边界和截面改用双进程，T22 和 user_config 保留单、双进程对照。省略该开关保留各自完整矩阵。T84 可叠加 `--quick`。T77 使用 `--ranks 2 --read-ranks 1 --gpu-map 0,1 --repeats 1` 做短程正确性检查。四卡和性能验证另列。
 
@@ -308,13 +319,10 @@ T75、T84 加 `--two-gpu` 将原有 2→4 续算切换成 2→1。T17 的批次�
 - `fwh-planar` 使用 [5 步平壁联合用例](../Tests/FWH/check_planar_les.py)，两卡复核模型、观察器、科学输出与 FW-H 扩展恢复，要求 CPU 前处理启用基准案例。
 
 
-任务书、采样协议、验收台账、P2-A 参考脚本或参考数据变更时选 A 至 G。样例文件对变更时选 B 至 G。P2-B 写入脚本选 B、D、E、F、G，ParaView 读取脚本选 B、G，B 的驱动只选 B。独立回放模块选 C 至 G，换序测试脚本选 C、D、G。运动模块选 D、E、G，运动测试脚本选 D、G。P2-E 的 MPI 源码或驱动脚本选 E、F、G。资源脚本只选 F，逐进程 CSV 作为本地证据复核。移交脚本、V1 协议、使用说明及预期摘要只选 G。完整选测包括七项，纯核心模式均排除。外部依赖不全的项目标待验。未登记的脚本继续提示人工评估。
+P2 人工参考与离线示例保留 A 至 D。生产归档由 P3、P5 联合多域及 P6 安装交付检查覆盖。
 
 - `fwh-p2a` 运行 `python3 -B Tests/FWH/check_p2a.py`。
 - `fwh-p2b` 运行 `python3 -B Tests/FWH/check_p2b.py --pvpython /path/to/pvpython`。需实际 [ParaView 环境](../Tests/FWH/README.md)，缺失时标待验证。
 - `fwh-p2c` 运行 `python3 -B Tests/FWH/check_p2c.py`，依赖 NumPy 和 h5py，无需 ParaView。
 - `fwh-p2d` 运行 `python3 -B Tests/FWH/check_p2d.py`，依赖 NumPy 和 h5py，无需 ParaView。
-- `fwh-p2e` 运行 `python3 -B Tests/FWH/check_p2e.py --hdf5 /path/to/parallel-hdf5`，需要 CPU MPI 和 Parallel HDF5，缺失时标待验证。
-- `fwh-p2f` 运行 `python3 -B Tests/FWH/check_p2f.py --hdf5 /path/to/parallel-hdf5 --output /tmp/new.csv`，另需 Linux 进程内存统计与配套 h5stat。
-- `fwh-p2g` 运行 `python3 -B Tests/FWH/check_p2g.py --output /tmp/new.zip --pvpython /path/to/pvpython --hdf5 /path/to/parallel-hdf5`。在解包副本执行独立验收。七项均不启动 GPU 求解器。
 - `fwh-p3` 按[固定盒复现步骤](../Tests/FWH/README.md#p3-固定盒真实流场接入)使用关闭测试钩子的生产构建，执行真实采样、归档授权、断点扩展、离线修复、集体失败协调及跨块恢复六套脚本。R3 用单盒恢复 257 帧并追加一步。修改历史读写、分块或校验策略时另跑 [R3 性能矩阵](../Tests/FWH/P3_R3.md)。R1 采用双盒 16 步。R2 用 CPU 夹具、两卡四步故障副本和旧版科学场对照，回放与修复变更同样选中本项，P3 兼容性放行采用[已批准的互读组合](../Tests/FWH/P3_integration.md)，最多两卡。采样计划、发布、观察者、几何及运行脚本变更时选中，任务书、采样协议和验收台账变更也会选中。采样头文件另选 `82@probes`。两卡验证不抵扣四卡恢复。按专项资源许可，单独追加 `check_p3.py --restart-four`，只在从两卡断点恢复时启动四个 GPU 进程。

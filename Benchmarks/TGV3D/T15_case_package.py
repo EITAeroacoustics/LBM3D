@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import runpy
 import subprocess
 import tempfile
 from pathlib import Path
@@ -172,14 +173,20 @@ def main() -> None:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
             del baseline
         # Corrupt a single bound, index word or FP64 value independently.
-        import h5py
+        files = runpy.run_path(str(HERE.parents[1] / "Postprocess/FWH/subfiles.py"))
 
         field = package / "InitialMacros" / "Blocks.h5"
         assert not (package / "InitialMacros_H").exists()
         for key in ("Boxes", "Index", "Values"):
-            with h5py.File(field, "r+") as archive:
-                original = archive[key][0]
-                archive[key][0] = original + 1
+            with files["archive"](field) as archive:
+                offset = archive[key].id.get_offset()
+            with files["Stripes"](field) as stripes:
+                shard, position = stripes.locate(offset)
+            with shard.open("r+b") as stream:
+                stream.seek(position)
+                original = stream.read(1)
+                stream.seek(position)
+                stream.write(bytes([original[0] ^ 1]))
             try:
                 reject_solver(
                     "corrupt_" + key,
@@ -190,8 +197,9 @@ def main() -> None:
                     else "invalid HDF5 Index",
                 )
             finally:
-                with h5py.File(field, "r+") as archive:
-                    archive[key][0] = original
+                with shard.open("r+b") as stream:
+                    stream.seek(position)
+                    stream.write(original)
         header_path = package / "Header"
         valid_header = header_path.read_text()
         header_path.write_text(valid_header.rsplit("\n0\n", 1)[0] + "\n2\n")

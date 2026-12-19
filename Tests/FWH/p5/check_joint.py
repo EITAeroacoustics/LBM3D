@@ -8,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 
-import h5py
 import numpy as np
 
 from verify import close, geometry, moving_surfaces, read_frames, same
@@ -16,6 +15,10 @@ from verify import close, geometry, moving_surfaces, read_frames, same
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
 from rank_gpu import selected_devices  # noqa: E402
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from check_p3 import archive_fixture  # noqa: E402
 
 
 def launch(folder, binary, tag, mode, ranks=1):
@@ -131,7 +134,7 @@ def check(source, binary, dual, first=1):
             print("PASS partition 1/2 bitwise")
 
         def disturb(row):
-            with h5py.File(folder / "parent.h5", "r+") as h:
+            with archive_fixture(folder / "parent.h5", "r+") as h:
                 v = h[f"Surfaces/rotor_7/Fields/{row:08d}/velocity"]
                 v[0, 0] += 0.125
 

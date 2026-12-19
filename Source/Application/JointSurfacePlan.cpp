@@ -300,8 +300,7 @@ void JointRestart::Configure(int id, CaseDefinition& definition) const {
   definition.initial_condition = [value, path = DomainPath(directory, id),
                                   step = state.step](InitialStateWriter& w) {
     w.RestoreRaw(step, [&](DistributionFab& data) {
-      return checkpoint_blocks::Restore(case_io::StateDriver::Mpio, value, data,
-                                        path, w.Geom(), step);
+      return checkpoint_blocks::Restore(value, data, path, w.Geom(), step);
     });
   };
 }
@@ -363,8 +362,8 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
     throw std::runtime_error("cannot reserve joint checkpoint " + path);
   amrex::Long extra = 0;
   for (auto [id, level] : levels)
-    current.domains.at(id) = checkpoint_blocks::Write(
-        *level, case_io::StateDriver::Mpio, DomainPath(path, id), extra);
+    current.domains.at(id) =
+        checkpoint_blocks::Write(*level, DomainPath(path, id), extra);
   auto meta = Metadata(current);
   current.manifest = Identity(meta);
   auto header = meta + Checkpoint();

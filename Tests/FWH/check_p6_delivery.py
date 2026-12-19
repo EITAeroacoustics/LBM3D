@@ -44,7 +44,7 @@ def check(args, temp):
             tar.extract(f, temp)
     source = temp / "fwh-p6"
     manifest = json.loads((source / "manifest.json").read_text())
-    modules = {"acoustic", "job", "rotating", "motion", "replay", "repair"}
+    modules = {"acoustic", "job", "rotating", "motion", "replay", "repair", "subfiles"}
     expected = {f"lib/Postprocess/FWH/{n}.py" for n in modules} | {
         "manual.html",
         "INSTALL.md",
@@ -174,7 +174,7 @@ def check(args, temp):
                 "--solver",
                 args.solver,
             ],
-            env=dict(os.environ, FWH_P6_BIN=str(target / "bin")),
+            env=dict(os.environ, FWH_P6_BIN=str(target / "bin"), FWH_PACK_BIN=str(args.preprocess.resolve().parent)),
             check=True,
             timeout=180,
         )

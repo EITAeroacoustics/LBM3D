@@ -48,7 +48,7 @@ python3 report.py "$case_dir" --full
 python3 view.py "$case_dir"
 ```
 
-`restart` 串行执行关闭声源采集的对照、1→2 卡桥段与 2→1 卡尾段。只允许两张不同 GPU，按 Open MPI 本地 rank 绑定。`listen` 单独复制封卷的 XDMF 和 HDF5。`compare` 通过 `../resume/fwh.xdmf` 读取恢复归档，`move` 通过 `../fwh.xdmf` 读取原档并将三个测点半径增加 10%。搬迁时保留整个案例目录的相对结构。报告复核任务文件、测点和压力表摘要，兼容旧目录中的独立归档副本。`--full` 复核全部对照。原始父档及断点不可改名。若未提供额外细步验证，报告保留 `fine_coverage=false`。使用新目录重试，避免与已有输出混用。
+`restart` 串行执行关闭声源采集的对照、1→2 卡桥段与 2→1 卡尾段。只允许两张不同 GPU，按 Open MPI 本地 rank 绑定。`listen` 直接读取上级目录中已封卷的 XDMF 和全部 HDF5 分片。`compare` 通过 `../resume/fwh.xdmf` 读取恢复归档，`move` 通过 `../fwh.xdmf` 读取原档并将三个测点半径增加 10%。搬迁时保留整个案例目录的相对结构。报告复核任务文件、测点和压力表摘要，兼容旧目录中的独立归档副本。`--full` 复核全部对照。原始父档及断点不可改名。若未提供额外细步验证，报告保留 `fine_coverage=false`。使用新目录重试，避免与已有输出混用。
 
 ## 改来流
 

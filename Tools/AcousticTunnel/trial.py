@@ -7,7 +7,11 @@ from plan import BOX, design, flow_keys, near, receivers, require, sha
 
 
 MIB = 1024**2
-REPLAY = {"listen": "fwh.xdmf", "compare": "../resume/fwh.xdmf", "move": "../fwh.xdmf"}
+REPLAY = {
+    "listen": "../fwh.xdmf",
+    "compare": "../resume/fwh.xdmf",
+    "move": "../fwh.xdmf",
+}
 
 
 def observer_text(sheet, action):

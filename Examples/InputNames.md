@@ -331,7 +331,7 @@ series.interval_steps = 100
 | --- | --- |
 | `checkpoint.prefix` | 输出目录前缀，例如 `state`。启用后在终态写 `state_步号`，父目录须已存在并位于案例包外，同名目录受保护。 |
 | `checkpoint.interval` | 可选正整数，额外按基础网格步数间隔保存。 |
-| `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。默认 `auto`，优先分片，不支持时使用 MPIO。可指定 `mpio` 或 `subfiling` 强制选择。续算读取由断点头自动选择驱动。 |
+| `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。`auto`（默认）和 `subfiling` 均使用 Subfiling，拒绝 `mpio`。 |
 | `restart.path` | 已完成的断点目录。保留原案例包与黏度，可更改进程数。停止步和时间均为绝对值。 |
 | `run.mapping` | 默认 `automatic`，可选 `weighted_sfc` 或 `weighted_knapsack`。多层 `weighted_sfc` 保留 AMReX 空间填充曲线分段的顺序，避免各层独立按负载重排 rank。 |
 | `run.mapping_weights` | 仅加权模式允许，依次为界面格、缓冲格、反射源和到达路线的额外成本，四个非负有限数，默认均为 1。 |
@@ -362,14 +362,14 @@ checkpoint.interval = 50
 2. 对每组只保留清单指定的前缀字节，包含表头。旧进程可能已写入更多记录。文件短于该长度时不能确认该段完整。
 3. 使用新的输出文件名从该断点续算。保持点表、字段顺序和间隔不变。拼接时只保留第一份表头，按绝对粗步号核对时间轴。CSV 文件不嵌入断点，拷贝算例时应一起保留。
 
-默认自动检测，以下配置在支持分片的环境写入 Subfiling，其余环境写入 MPIO。显式指定 `checkpoint.hdf5_driver = subfiling` 时，环境不支持会报错。
+案例包、断点、科学场和 FW-H 统一采用 Subfiling。运行环境不支持时终止，禁止自动切换驱动。
 
 ```ini
 checkpoint.prefix = state
 checkpoint.interval = 100
 ```
 
-分片模式要求 HDF5 启用 Subfiling，MPI 实际提供 `MPI_THREAD_MULTIPLE`。使用共享路径，保留原位置、主文件、全部子文件和配置文件。更换机器或迁移目录前，可在原位置从断点恢复，将停止步设为当前步，指定新的输出前缀和 `mpio` 驱动生成可独立搬移的普通 HDF5 断点目录。
+要求 Parallel HDF5 启用 Subfiling，MPI 提供 `MPI_THREAD_MULTIPLE`。保留入口文件、配置及所有分片的原路径和 inode。仅复制入口文件或直接复制目录都不能保证可恢复。旧案例包需重新前处理，旧断点请用原版本恢复。完整安装包可执行 `python3 "$PREFIX/verification/share/exaflow/benchmarks/TGV3D/subfiles.py" flow.h5 viz` 导出可视化副本。将 `PREFIX` 设为安装根目录，文件名改为实际输出。仅用副本打开对应的 XDMF。
 
 ### 资源统计　前处理和求解均可选
 
@@ -387,6 +387,10 @@ log.resource_usage = 1
 
 - `LBM_LAYOUT` 按层和实际进程显示有效区格数、子步数、累计 AA 字节数和每粗步累计格点更新量。后者按各层实际格数乘 1、2、4、8 等子步数累加，包括会被细层覆盖的父格。
 - `LBM_LOAD` 汇总无格点任务的进程数、更新量最多的进程，以及更新量和 AA 存储的最大值与均值之比。比值 1 表示该项均衡。诊断时还要考虑跨层通信和边界工作的分布。
+- `FWH_BATCH` 按进程和积分面批次列出层号、面数、去重后的本地读格数、每次向其他进程发送的 FP64 字节数及主要常驻主机和设备数组容量。逐面 `FWH_PLAN` 用于定位支撑点，不能相加估算合批后通信量。
+- `FWH_QUEUE` 报告每进程后续帧容量和额外字节数。与 `FWH_BUFFER` 的单面工作区分别核算。`FWH_OVERLAP` 报告实际后台刷新次数和主线程等待及结果协调的累计秒数。等待与后台刷新时间有重叠。
+- `FWH_IO` 在资源诊断开启时也报告固定面积分的累计数据刷新、提交标记刷新及关闭耗时（秒）。各项分别取进程最大值，不能相加估算总耗时。
+- `FWH_BUFFER` 在历史恢复或写出时列出本进程单面字段工作区和独立分量区的容量，单位为字节。`row_bytes` 包含本地行数最多的积分面对应的五个 FP64 分量，无需独立分量工作区，保留 `component_bytes=0` 便于对照。上述容量不含完整进程、分配器或 HDF5 内部开销。
 - `LBM_STORAGE rank=…` 仅在正式求解初始化后列出各进程、各层的实际 AA、海绵、Halo 缓冲、层间暂存场、层间通信缓冲及奇数步边界链接数和字节。接口记在父层，设备缓冲与主机页锁定缓冲分列。所列为有效存储量，不含全部索引、几何和分配器开销，不能再与内存池数值相加。
 - 固定 STL 求解可比较 `surface_read`、`before_ibm`、`ibm_plan` 三个时点的内存池变化。断点日志 `LBM_HDF5` 的 `max_batch_bytes` 是单批传输上限内的实测值，`max_block_bytes` 是最大整块载荷。一个大块可以跨多批，规划主机和设备空间时要另计整块打包。
 - `LBM_RESOURCE` 按进程记录阶段耗时及累计主机峰值 `peak_rss_kib`。CPU 前处理记录几何准备、按需粗化和重建、输运审计及写包等阶段。求解按需记录初始化或恢复、运行、断点、科学场帧及末态输出。

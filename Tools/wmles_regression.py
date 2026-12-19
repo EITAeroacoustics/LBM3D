@@ -14,8 +14,6 @@ SCRIPTS = {
     "Benchmarks/TGV3D/T07_dns_re1600.py": "a5-decay",
     "Benchmarks/TGV3D/smagorinsky_decay.py": "a5-decay",
     "Tests/Reviews/les_main_20261219/windows.py": "m3-windows",
-    "Tests/Reviews/les_main_20261219/mature.py": "m3-mature",
-    "Tests/Reviews/les_main_20261219/stl.py": "m3-stl",
     "Tests/Reviews/les_main_20261219/m4/measure.py": "m4-cost",
     "Tests/Reviews/les_main_20261219/m4/probe.cpp": "m4-cost",
     "Tests/Reviews/les_main_20261219/m4/relink.py": "m4-cost",

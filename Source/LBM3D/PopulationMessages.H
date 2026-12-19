@@ -12,22 +12,24 @@
 
 namespace lbm3d::detail {
 
-// Sizes are population counts for a fixed layout. D2H must finish before
+// Sizes are element counts for a fixed layout. D2H must finish before
 // H2D reuses device. The two MPI operations may overlap on pinned memory.
-struct PopulationStaging {
-  amrex::Gpu::DeviceVector<Population> device;
-  amrex::Gpu::PinnedVector<Population> send, receive;
+template <class T> struct ExchangeStaging {
+  amrex::Gpu::DeviceVector<T> device;
+  amrex::Gpu::PinnedVector<T> send, receive;
 
   void Define(amrex::Long outgoing, amrex::Long incoming) {
     device.resize(std::max(outgoing, incoming));
     send.resize(outgoing);
     receive.resize(incoming);
   }
-  std::size_t DeviceBytes() const { return device.size() * sizeof(Population); }
+  std::size_t DeviceBytes() const { return device.size() * sizeof(T); }
   std::size_t PinnedBytes() const {
-    return (send.size() + receive.size()) * sizeof(Population);
+    return (send.size() + receive.size()) * sizeof(T);
   }
 };
+
+using PopulationStaging = ExchangeStaging<Population>;
 
 enum class MessageDirection { Send, Receive };
 

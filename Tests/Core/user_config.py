@@ -411,10 +411,14 @@ boundary.z_max.type = periodic
                     "checkpoint.prefix = denied\ncheckpoint.format = hdf5",
                     "unknown or inactive",
                 ),
-                ("checkpoint.hdf5_driver = mpio", "set checkpoint.prefix"),
+                ("checkpoint.hdf5_driver = subfiling", "set checkpoint.prefix"),
+                (
+                    "checkpoint.prefix = denied\ncheckpoint.hdf5_driver = mpio",
+                    "select auto or subfiling",
+                ),
                 (
                     "checkpoint.prefix = denied\ncheckpoint.hdf5_driver = other",
-                    "select auto, mpio or subfiling",
+                    "select auto or subfiling",
                 ),
                 ("checkpoint.interval = 1", "requires a prefix"),
             ]

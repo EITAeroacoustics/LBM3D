@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from contextlib import contextmanager
 import hashlib
 import itertools
 import math
@@ -22,7 +23,30 @@ CORE = runpy.run_path(str(ROOT / "Tests/Core/T84_step_observer.py"))
 SPEC = "6.25 6.5 6.75 9.75 9.5 9.25 1"
 
 
-read_frames = runpy.run_path(str(ROOT / "Postprocess/FWH/replay.py"))["read_frames"]
+replay = runpy.run_path(str(ROOT / "Postprocess/FWH/replay.py"))
+read_frames = replay["read_frames"]
+open_archive = replay["open_archive"]
+
+
+subfiles = runpy.run_path(str(ROOT / "Postprocess/FWH/subfiles.py"))
+
+
+def fixture_payload(path):
+    with subfiles["Stripes"](path) as layout:
+        (payload,) = layout.paths
+    return payload
+
+
+@contextmanager
+def archive_fixture(path, mode="r"):
+    """Single-node fault injection targets the payload, never the VFD stub."""
+    if mode == "r":
+        with open_archive(path) as data:
+            yield data
+        return
+    assert mode == "r+"
+    with h5py.File(fixture_payload(path), "r+") as data:
+        yield data
 
 
 def options(spec, name="envelope", prefix="fwh"):
@@ -249,8 +273,8 @@ def validate(args, root, level, prepared=None):
         for lev in range(level + 1):
             path = f"state_{step}/AA_{lev}/State.h5"
             with (
-                h5py.File(root / "off" / path) as a,
-                h5py.File(root / "alone" / path) as b,
+                open_archive(root / "off" / path) as a,
+                open_archive(root / "alone" / path) as b,
             ):
                 assert a["AA"][:].tobytes() == b["AA"][:].tobytes()
     if level:
@@ -359,7 +383,14 @@ def restart_four(args, root, level):
 
     reference = solve("reference", 2, 6)
     parent = solve("parent", 2, 4)
-    original = (parent / "fwh.h5").read_bytes()
+
+    def snapshot():
+        return {
+            p.name: hashlib.sha256(p.read_bytes()).digest()
+            for p in parent.glob("fwh.h5*")
+        }
+
+    original = snapshot()
     for step in (3, 4):
         child = solve(f"child{step}", 4, 6, f"restart.path = {parent}/state_{step}\n")
         rows = trace(child)
@@ -367,10 +398,10 @@ def restart_four(args, root, level):
         assert rows.tobytes() == trace(reference).tobytes()
         frames = list(read_frames(child / "fwh.xdmf"))
         assert [f.row for f in frames if f.segment_start] == [0, step]
-        assert original == (parent / "fwh.h5").read_bytes()
+        assert original == snapshot()
         for lev in range(level + 1):
             path = f"state_6/AA_{lev}/State.h5"
-            with h5py.File(reference / path) as a, h5py.File(child / path) as b:
+            with open_archive(reference / path) as a, open_archive(child / path) as b:
                 assert a["AA"][:].tobytes() == b["AA"][:].tobytes()
         print(
             f"PASS L{level} 2->4 step={step} AA and surface",

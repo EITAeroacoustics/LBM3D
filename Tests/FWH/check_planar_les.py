@@ -5,10 +5,9 @@ from pathlib import Path
 import sys
 import tempfile
 
-import h5py
 import numpy as np
 
-from check_p3 import CORE, ROOT, options, read_frames, run
+from check_p3 import CORE, ROOT, open_archive, options, read_frames, run
 
 sys.path.insert(0, str(ROOT / "Tests/Core"))
 from T75_checkpoint import compare_checkpoints  # noqa: E402
@@ -76,7 +75,7 @@ def check(preprocess, solver, root):
             assert "PLANAR_WALL_ACTUAL " in log and "PLANAR_PROFILE " in log, log
             for field in ("section", "volume"):
                 assert (folder / f"{field}.xdmf").stat().st_size
-                with h5py.File(folder / f"{field}.h5") as data:
+                with open_archive(folder / f"{field}.h5") as data:
                     assert len(data)
         return folder
 

@@ -258,8 +258,10 @@ void ReflectedPopulationGpu::Evaluate(
   auto* first_failure = m_first_failure.data();
   int const source_count = CheckedCount(m_jobs.size());
   m_host_first_failure[0] = source_count;
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_host_first_failure.begin(),
-                   m_host_first_failure.end(), m_first_failure.begin());
+  // The sample, route kernel and pinned status transfers share the
+  // current stream. Complete it before inspecting or reusing host storage.
+  amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_host_first_failure.begin(),
+                        m_host_first_failure.end(), m_first_failure.begin());
   amrex::ParallelFor(source_count, [=] AMREX_GPU_DEVICE(
                                        int source_index) noexcept {
     SourceJob const& job = jobs[source_index];
@@ -382,19 +384,19 @@ void ReflectedPopulationGpu::Evaluate(
   });
   if (include_source_masses) {
     m_host_source_masses.resize(m_source_masses.size());
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_source_masses.begin(),
-                     m_source_masses.end(), m_host_source_masses.begin());
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_source_masses.begin(),
+                          m_source_masses.end(), m_host_source_masses.begin());
   }
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_first_failure.begin(),
-                   m_first_failure.end(), m_host_first_failure.begin());
-  amrex::Gpu::streamSynchronizeAll();
+  amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_first_failure.begin(),
+                        m_first_failure.end(), m_host_first_failure.begin());
+  amrex::Gpu::streamSynchronize();
 
   int const failed_source = m_host_first_failure[0];
   if (failed_source != source_count) {
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_status.begin() + failed_source,
-                     m_status.begin() + failed_source + 1,
-                     m_host_failure_reason.begin());
-    amrex::Gpu::streamSynchronizeAll();
+    amrex::Gpu::copyAsync(
+        amrex::Gpu::deviceToHost, m_status.begin() + failed_source,
+        m_status.begin() + failed_source + 1, m_host_failure_reason.begin());
+    amrex::Gpu::streamSynchronize();
     int const reason_code = m_host_failure_reason[0];
     char const* reason =
         reason_code <= 2   ? "Invalid postcollision population or route mass"

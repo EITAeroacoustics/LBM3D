@@ -64,7 +64,7 @@ def check_snapshot(directory, step, package_header):
         or marker[1] != header_checksum(data)
         or len(header) != 15
         or header[5:9] != [f"{level} {step << level}" for level in range(4)]
-        or header[0].split() != [marker[0], str(step), "4", "mpio"]
+        or header[0].split() != [marker[0], str(step), "4", "subfiling"]
     ):
         raise ValueError(f"Unexpected four-level checkpoint in {directory}")
     methods = [token for token in header[9].split() if token.startswith("coarse_fine=")]
@@ -98,10 +98,10 @@ def check_restart(solver, directory, config, ranks, step, log, env):
         REFINEMENT,
         f"restart={path}",
         f"restart_step={step}",
-        "read_driver=mpio",
+        "read_driver=subfiling",
     ]
     if (
-        restarts != [f"LBM_RESTART path={path} step={step} driver=mpio"]
+        restarts != [f"LBM_RESTART path={path} step={step} driver=subfiling"]
         or plans != [expected]
         or lines.count("# CONFIG_OK solve") != 1
     ):
@@ -146,7 +146,7 @@ def sphere(root, bench, out, log, env):
             inputs = "run.inputs"
             (directory / inputs).write_text(
                 config + "\ncheckpoint.prefix = state\n"
-                "checkpoint.interval = 1\ncheckpoint.hdf5_driver = mpio\n"
+                "checkpoint.interval = 1\ncheckpoint.hdf5_driver = subfiling\n"
             )
             shutil.copyfile(directory / inputs, out / f"r{ranks}.inputs")
             for option in ("--check-config", "--config"):

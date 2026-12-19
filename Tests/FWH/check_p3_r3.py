@@ -5,45 +5,48 @@ import csv
 import hashlib
 from pathlib import Path
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
 
-import h5py
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from check_p3 import CORE, options, run, read_frames  # noqa: E402
+from check_p3 import archive_fixture, CORE, options, run, read_frames  # noqa: E402
 
 
-def instrument(args, root):
-    obj = root / "traffic.o"
+def check_hdf5(args, build):
+    prefix = args.hdf5.resolve(strict=True)
+    for entry in (build / "CMakeCache.txt").read_text().splitlines():
+        if entry.startswith("HDF5_DIR:"):
+            path = entry.split("=", 1)[1]
+            if (
+                path
+                and not path.endswith("-NOTFOUND")
+                and prefix != Path(path).resolve()
+                and prefix not in Path(path).resolve().parents
+            ):
+                raise ValueError(f"Build HDF5_DIR={path} outside --hdf5 {prefix}")
+
+
+def build_trace(args, target):
+    # Let CMake track host objects, wrappers and the solver device archive.
     subprocess.run(
         [
-            "mpicxx",
-            "-std=c++17",
-            f"-I{args.hdf5}/include",
-            "-c",
-            HERE / "P3Traffic.cpp",
-            "-o",
-            obj,
+            "cmake",
+            "--build",
+            args.build,
+            "--target",
+            "exaflow",
+            target,
+            "--parallel",
+            "2",
         ],
         check=True,
-        timeout=30,
+        timeout=300,
     )
-    link = shlex.split((args.build / "CMakeFiles/exaflow.dir/link.txt").read_text())
-    exe = root / "measured"
-    index = link.index("-o") + 1
-    assert link[index] == "exaflow"
-    link[index] = exe
-    flags = [
-        "-Wl,--wrap=" + name for name in ("H5Fopen", "H5Fclose", "H5Dopen2", "H5Dread")
-    ]
-    subprocess.run(
-        [link[0], obj, *flags, *link[1:]], cwd=args.build, check=True, timeout=60
-    )
-    return exe
+    check_hdf5(args, args.build)
+    return (args.build / target).resolve(strict=True)
 
 
 def control(n, prefix):
@@ -123,7 +126,7 @@ def measure(args, root, exe, n, count):
                 elapsed.append(sum(float(s[4]) for s in own))
             assert hashlib.sha256(source.read_bytes()).digest() == fingerprint
             assert logical(work / "next.xdmf", count, True) == expected
-            with h5py.File(work / "next.h5") as data:
+            with archive_fixture(work / "next.h5") as data:
                 assert data["Time/segment_start"][:].tolist() == [0, count]
             result = dict(
                 version="R2" if args.r2 else "R3",
@@ -176,7 +179,7 @@ def main():
         parser.error("enable assertions and provide a new output path")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        exe = instrument(args, root)
+        exe = build_trace(args, "fwh_traffic")
         run(args.preprocess, root, CORE["TGV"])
         results = []
         for n in (1, 3):

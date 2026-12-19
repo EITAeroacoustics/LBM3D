@@ -54,16 +54,6 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    std::vector<PointLevel> const& levels,
                                    OutputMask& mask, std::string const& label,
                                    std::size_t point_offset = 0);
-DistributedPoints ReadProbeGroup(std::string const& path,
-                                 std::string const& name,
-                                 std::vector<PointLevel> const& levels,
-                                 OutputMask& mask);
-// Host storage shared by sequential drains of one observer, never across
-// observers. Only the root needs the receive buffer in a multi-rank run.
-struct PointBuffers {
-  std::vector<amrex::Real> local, received;
-};
-
 // One batch per nonempty owned box. Positions restore the CSV order.
 std::vector<std::vector<BoxBatch>>
 BuildPointBatches(std::vector<LBM3D const*> const& levels,

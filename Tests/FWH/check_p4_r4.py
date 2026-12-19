@@ -9,7 +9,7 @@ import tempfile
 import json
 import re
 import numpy as np
-from check_p3 import ROOT, run, read_frames
+from check_p3 import archive_fixture, ROOT, run, read_frames
 from check_p4 import volume, native
 
 FLOW = ((2, 8), (3, 4), (4, 2))
@@ -155,7 +155,6 @@ def smooth(folder, c, area, g):
 
 def production_check(folder, level, frame, c, normal):
     """Independent weighted SVD on supporting planes of a convex specimen."""
-    import h5py
     import xml.etree.ElementTree as ET
 
     w = folder / "real"
@@ -163,7 +162,7 @@ def production_check(folder, level, frame, c, normal):
     assert times == {frame.time}
     h = 2.0**-level
     cells = {}
-    with h5py.File(w / "volume.h5") as file:
+    with archive_fixture(w / "volume.h5") as file:
         for grid in file.values():
             if int(grid.attrs["level"]) != level:
                 continue

@@ -1,4 +1,5 @@
 #include <AMReX.H>
+#include <mpi.h>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
@@ -15,6 +16,14 @@
 #include <vector>
 
 int main(int argc, char* argv[]) {
+  int provided = MPI_THREAD_SINGLE;
+  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
+      MPI_SUCCESS)
+    return 1;
+  if (provided != MPI_THREAD_MULTIPLE) {
+    MPI_Abort(MPI_COMM_WORLD, 1);
+    return 1;
+  }
   amrex::Initialize(argc, argv);
   {
     std::string directory;
@@ -90,4 +99,5 @@ int main(int argc, char* argv[]) {
     amrex::ParallelDescriptor::Barrier();
   }
   amrex::Finalize();
+  return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;
 }

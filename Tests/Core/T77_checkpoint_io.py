@@ -16,13 +16,12 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import blocks, digest as archive_digest  # noqa: E402
+from block_archive import open_archive, blocks, digest as archive_digest  # noqa: E402
 from T74_mpi_profile import node_placement  # noqa: E402
 
 
 def signature(folder):
     """Compare the same logical AA state across different writer maps."""
-    import h5py
 
     raw = (folder / "Header").read_bytes()
     header = raw.splitlines(keepends=True)
@@ -31,7 +30,7 @@ def signature(folder):
     magic, step, levels, driver = header[0].split()
     if (
         magic != b"LBM3D_RESTART_HDF5_2"
-        or driver != b"mpio"
+        or driver != b"subfiling"
         or (folder / "Complete").read_bytes()
         != magic + f" {archive_digest(raw, 0)}\n".encode()
         or not 0 < int(levels) < len(header)
@@ -45,7 +44,7 @@ def signature(folder):
     count = 0
     for level in range(int(levels)):
         path = folder / f"AA_{level}"
-        with h5py.File(path / "State.h5") as archive:
+        with open_archive(path / "State.h5") as archive:
             values = archive["AA"]
             width = values.dtype.itemsize
             for block in blocks(path):
@@ -62,7 +61,7 @@ def signature(folder):
     return count, digest.hexdigest()
 
 
-def run(args, work, mode, trial, read):
+def run(args, work, trial, read):
     ranks = args.read_ranks if read else args.ranks
     command = ["mpirun", *shlex.split(args.mpi_options), "-np", str(ranks)]
     command += ["env", f"LD_PRELOAD={args.output}/rss.so"]
@@ -84,14 +83,13 @@ def run(args, work, mode, trial, read):
         command += [
             "restart.path=state_1",
             "checkpoint.prefix=resumed",
-            "checkpoint.hdf5_driver=mpio",
             "lbm3d.mapping=weighted_knapsack",
         ]
     else:
         command += ["checkpoint.interval=1", "checkpoint.prefix=state"]
-        command += [f"checkpoint.hdf5_driver={mode}"]
+    command.append("checkpoint.hdf5_driver=subfiling")
     phase = "read" if read else "write"
-    log = args.output / f"{trial}-{mode}-{phase}.log"
+    log = args.output / f"{trial}-subfiling-{phase}.log"
     start = time.monotonic()
     with log.open("w") as output:
         result = subprocess.run(
@@ -107,15 +105,14 @@ def run(args, work, mode, trial, read):
     text = log.read_text()
     if "CASE PACKAGE completed step=2" not in text:
         raise RuntimeError(f"Incomplete run in {log}")
-    if f"LBM_HDF5 {phase} driver={mode} " not in text:
+    if f"LBM_HDF5 {phase} driver=subfiling " not in text:
         raise RuntimeError(f"Wrong driver in {log}")
-    writer = "mpio" if read else mode
-    if f"LBM_CHECKPOINT_DRIVER requested={writer} driver={writer}" not in text:
+    if "LBM_CHECKPOINT_DRIVER requested=subfiling driver=subfiling" not in text:
         raise RuntimeError(f"Wrong checkpoint driver selection in {log}")
-    if read and f"LBM_RESTART path=state_1 step=1 driver={mode}" not in text:
+    if read and "LBM_RESTART path=state_1 step=1 driver=subfiling" not in text:
         raise RuntimeError(f"Wrong restart driver in {log}")
     writes = re.findall(
-        rf"^LBM_CHECKPOINT .* format=hdf5 driver={writer} bytes=(\d+) seconds=(\S+)",
+        r"^LBM_CHECKPOINT .* format=hdf5 driver=subfiling bytes=(\d+) seconds=(\S+)",
         text,
         re.M,
     )
@@ -128,7 +125,7 @@ def run(args, work, mode, trial, read):
         ((rank, host, gpu) for rank, host, _, gpu in samples), ranks, args.min_nodes
     )
     buffers = re.findall(
-        rf"^LBM_HDF5 {phase} driver={mode} .*max_batch_bytes=(\d+) max_block_bytes=(\d+)",
+        rf"^LBM_HDF5 {phase} driver=subfiling .*max_batch_bytes=(\d+) max_block_bytes=(\d+)",
         text,
         re.M,
     )
@@ -224,7 +221,6 @@ def main():
         help="minimum distinct MPI hosts for both write and read",
     )
     parser.add_argument("--gpu-map", default="0,1,2,3")
-    parser.add_argument("--subfiling", action="store_true")
     args = parser.parse_args()
     if min(args.ranks, args.read_ranks, args.repeats, args.timeout) < 1:
         parser.error("Counts must be positive")
@@ -245,41 +241,33 @@ def main():
         ],
         check=True,
     )
-    modes = ["mpio"]
-    if args.subfiling:
-        modes.append("subfiling")
     expected = None
     records = []
     for trial in range(args.repeats):
-        for mode in modes:
-            with tempfile.TemporaryDirectory(dir=args.output) as tmp:
-                work = Path(tmp)
-                write = run(args, work, mode, trial, False)
-                read = run(args, work, mode, trial, True)
-                if mode == "mpio":
-                    reference = signature(work / "state_2")
-                    if expected is None:
-                        expected = reference
-                    if reference != expected:
-                        raise AssertionError("Unstable continuous run")
-                if signature(work / "resumed_2") != expected:
-                    raise AssertionError(
-                        "Restored AA state differs from continuous run"
-                    )
-                record = dict(
-                    trial=trial,
-                    smagorinsky_cs=args.smagorinsky_cs,
-                    driver=mode,
-                    write=write,
-                    read=read,
-                    blocks=expected[0],
-                    sha256=expected[1],
-                )
-                records.append(record)
-                with (args.output / "results.jsonl").open("a") as output:
-                    print(json.dumps(record), file=output)
-                print(json.dumps(record), flush=True)
-        modes = modes[1:] + modes[:1]
+        with tempfile.TemporaryDirectory(dir=args.output) as tmp:
+            work = Path(tmp)
+            write = run(args, work, trial, False)
+            read = run(args, work, trial, True)
+            reference = signature(work / "state_2")
+            if expected is None:
+                expected = reference
+            if reference != expected:
+                raise AssertionError("Unstable continuous run")
+            if signature(work / "resumed_2") != expected:
+                raise AssertionError("Restored AA state differs from continuous run")
+            record = dict(
+                trial=trial,
+                smagorinsky_cs=args.smagorinsky_cs,
+                driver="subfiling",
+                write=write,
+                read=read,
+                blocks=expected[0],
+                sha256=expected[1],
+            )
+            records.append(record)
+            with (args.output / "results.jsonl").open("a") as output:
+                print(json.dumps(record), file=output)
+            print(json.dumps(record), flush=True)
     (args.output / "summary.json").write_text(
         json.dumps(io_summary(records), indent=2, allow_nan=False) + "\n"
     )

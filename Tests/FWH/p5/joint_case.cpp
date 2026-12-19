@@ -195,15 +195,16 @@ struct Fixture {
     double mass;
     in >> tag >> s.package >> driver >> s.step >> mass;
     Check(in && tag == "LBM3D_SI_HDF5_1" && s.package == signature &&
-              driver == "mpio" && s.step == step && !(step % 2) && mass > 0,
+              driver == "subfiling" && s.step == step && !(step % 2) &&
+              mass > 0,
           "invalid joint header");
     for (auto& [id, d] : domains) {
       int key = -1;
       in >> key >> s.domains[id];
       Check(in && key == id, "missing joint domain");
       case_io::ReadStateArchive(
-          case_io::StateStorage::Hdf5Float, case_io::StateDriver::Mpio,
-          s.domains[id], dir + "/Domain_" + std::to_string(id), d.field,
+          case_io::StateStorage::Hdf5Float, s.domains[id],
+          dir + "/Domain_" + std::to_string(id), d.field,
           [&](int b) { return d.boxes[b].numPts() * 19 * sizeof(float); },
           [&](int b, std::string const& data) {
             if (id)

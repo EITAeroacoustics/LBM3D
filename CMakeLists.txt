@@ -28,11 +28,11 @@ endif ()
 if (NOT AMReX_PRECISION STREQUAL "DOUBLE")
     message(FATAL_ERROR "LBM3D requires AMReX with DOUBLE precision")
 endif ()
+find_package(Threads REQUIRED)
 if (LBM_PREPROCESS_ONLY)
     if (NOT AMReX_OMP OR AMReX_CUDA OR NOT AMReX_EB)
         message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build with EB")
     endif ()
-    find_package(Threads REQUIRED)
     find_package(OpenMP REQUIRED)
 else ()
     if (NOT AMReX_CUDA)
@@ -119,6 +119,20 @@ if (LBM_PREPROCESS_ONLY)
         Source/Model/RefinedLevelInput.H
         Source/Preprocess/SurfelTypes.H)
     include(cmake/PreprocessTargets.cmake)
+    if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/P3Archive.cpp")
+        # The producer must compile without MPI, HDF5 or AMReX headers.
+        add_library(fwh_frame_contract OBJECT EXCLUDE_FROM_ALL Tests/FWH/P3Archive.cpp)
+        target_include_directories(fwh_frame_contract PRIVATE Source/Output Source/Sampling)
+        target_compile_definitions(fwh_frame_contract PRIVATE FRAME_ONLY)
+        set_target_properties(fwh_frame_contract PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
+        add_executable(fwh_archive_contract EXCLUDE_FROM_ALL
+            Tests/FWH/P3Archive.cpp Source/Output/SurfaceSeries.cpp)
+        target_include_directories(fwh_archive_contract PRIVATE Source/Output Source/Sampling Source/Input)
+        target_compile_features(fwh_archive_contract PRIVATE cxx_std_20)
+        target_link_libraries(fwh_archive_contract PRIVATE lbm3d_caseio Threads::Threads)
+        target_compile_options(fwh_archive_contract PRIVATE -UNDEBUG)
+        add_dependencies(fwh_archive_contract fwh_frame_contract)
+    endif ()
     add_executable(lbm3d_mesh_field_contract EXCLUDE_FROM_ALL Tests/Core/mesh_field_contract.cpp)
     target_include_directories(lbm3d_mesh_field_contract PRIVATE Source/Output Source/Input)
     target_link_libraries(lbm3d_mesh_field_contract PRIVATE AMReX::amrex_3d)
@@ -213,7 +227,7 @@ add_library(lbm3d_fwh STATIC
     Source/Sampling/SurfelSampler.cpp)
 add_library(LBM3D::fwh ALIAS lbm3d_fwh)
 set_target_properties(lbm3d_fwh PROPERTIES EXPORT_NAME fwh)
-target_link_libraries(lbm3d_fwh PUBLIC lbm3d_solver lbm3d_caseio)
+target_link_libraries(lbm3d_fwh PUBLIC lbm3d_solver lbm3d_caseio PRIVATE Threads::Threads)
 target_include_directories(lbm3d_fwh PRIVATE
     Source/Input Source/Application Source/Sampling Source/Output)
 target_compile_definitions(lbm3d_fwh PRIVATE
@@ -359,17 +373,28 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/p5/joint_case.cpp")
     target_link_libraries(fwh_joint_case PRIVATE lbm3d_fwh)
     setup_target_for_cuda_compilation(fwh_joint_case)
 endif ()
-# Link wrappers are confined to an explicit Linux diagnostic target.
+# Test-only host wrappers. Share the production device closure without
+# reading generator-private link commands or modifying the installed launcher.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    add_executable(lbm3d_field_io_trace EXCLUDE_FROM_ALL
-        $<TARGET_OBJECTS:exaflow_config_entry>
-        Tests/Core/field_io_trace.cpp)
-    target_link_libraries(lbm3d_field_io_trace PRIVATE exaflow_runtime)
-    target_link_options(lbm3d_field_io_trace PRIVATE
-        "$<HOST_LINK:LINKER:--wrap=H5Dwrite>"
-        "$<HOST_LINK:LINKER:--wrap=H5Fclose>"
-        "$<HOST_LINK:LINKER:--wrap=MPI_Alltoall>")
-    set_target_properties(lbm3d_field_io_trace PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+    function(lbm3d_add_io_trace target source)
+        add_executable(${target} EXCLUDE_FROM_ALL
+            $<TARGET_OBJECTS:exaflow_config_entry> ${source})
+        target_link_libraries(${target} PRIVATE exaflow_runtime)
+        set_target_properties(${target} PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+        foreach(symbol IN LISTS ARGN)
+            target_link_options(${target} PRIVATE "$<HOST_LINK:LINKER:--wrap=${symbol}>")
+        endforeach()
+    endfunction()
+    lbm3d_add_io_trace(lbm3d_field_io_trace Tests/Core/field_io_trace.cpp
+        H5Dwrite H5Fclose MPI_Alltoall)
+    if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/P3Fault.cpp")
+        lbm3d_add_io_trace(fwh_fault Tests/FWH/P3Fault.cpp
+            H5Dcreate2 H5Sselect_hyperslab H5Dwrite H5Fflush H5Fclose)
+    endif ()
+    if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/P3Traffic.cpp")
+        lbm3d_add_io_trace(fwh_traffic Tests/FWH/P3Traffic.cpp
+            H5Fopen H5Fclose H5Dopen2 H5Dread)
+    endif ()
 endif ()
 if (LBM_ENABLE_TEST_HOOKS)
     add_subdirectory(Tools/verification)

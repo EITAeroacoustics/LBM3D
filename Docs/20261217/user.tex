@@ -166,7 +166,7 @@ wc -l centerline-resumed.csv
 \end{cfg}
 \code{restart.path = state_100} 配合 \code{run.max_steps = 150} 会再走 50 步。预期第 110 至 150 步各采三点，含表头共 16 行。新断点前缀 continuation 对应终态 \code{continuation_150}。
 
-指定 \code{checkpoint.interval} 可额外周期保存。默认驱动 auto 优先 Subfiling，环境不支持时使用 MPIO。复制时包含所有分片。续算保持原包、模型、精度和黏度，可更改进程数。异常中断时依据断点内 ProbeSegments 的有效字节数截取旧 CSV 副本，再接新段并去掉重复表头。
+指定 \code{checkpoint.interval} 可额外周期保存。默认驱动 auto 仅使用 Subfiling。请原位保留入口、配置和所有分片。续算保持原包、模型、精度和黏度，可更改进程数。异常中断时依据断点内 ProbeSegments 的有效字节数截取旧 CSV 副本，再接新段并去掉重复表头。
 \topic{排查顺序}
 \begin{tabularx}{\linewidth}{@{}lX@{}}
 \toprule 现象 & 首先检查\\\midrule

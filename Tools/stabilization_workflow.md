@@ -94,7 +94,7 @@ python3 Tools/review_case_versions.py --against "$TARGET"
 | 数值状态与通信 | 用 T08、T10、T11、T13～T15、T17～T19、T21、T24 检查初始化、停止、有效性、边界交线、Guo 力及主机暂存 Halo。AA 用 1000 步规范方向参考。覆盖奇偶相位、空 rank、非均匀块及跨面和棱。相同布局按全局坐标比较有效区 19 个原始存储分量，物理场用 `PhysicalPopulationReader` 读取。 |
 | 固定层级与实体 | T27～T31 检查 2:1 子步、半步与整步重入、保护层、复合守恒、正性与全细对照。T33、T34、T58、T61、T62、T65、T67、T69～T73 核查 EB2 几何、凸及非凸多次反射、唯一写入、载荷、对称与远场、L0 缓冲和跨分区回读。保留薄层和小补丁的原有失败或诊断。分开报告几何误差、输运闭合和球体物理证据。 |
 | 模型组合 | 按[模型计划](../Source/TurbulencePlan.md)与[输入约束](../Examples/InputNames.md)核对默认、关闭、启用和非法组合。核对 Smagorinsky 零系数的分子路径、正系数与 Type II 海绵组合的拒绝行为、平壁 Spalding、显式曲面反馈及模型断点身份。曲面走 T71 反馈路径和[组通信测试](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_MPI.md)，覆盖空参与方、跨卡多次反射、非零限幅、力与力矩。区分目标冲量和实际反作用，末细子步计数不能代表全窗频率。 |
-| 并行存储与恢复 | 按 [HF24](../LBM3D实施任务.md#parallel-hdf5-统一存储) 核对案例协议、HDF5 布局、断点和模型版本。T75／T77 检查 MPIO、Subfiling 与自动选择的实际驱动、MPI 线程级别、空 rank、缺片和写入或关闭失败。不同 rank 数及映射恢复奇偶 AA 状态、必要边界槽和各层时钟，与连续推进逐位对照。独立 MPI-IO 仅查退役格式拒绝或历史转存。 |
+| 并行存储与恢复 | 按 [HF24](../LBM3D实施任务.md#parallel-hdf5-统一存储) 核对案例协议、HDF5 布局、断点和模型版本。T75／T77 检查显式与默认选择均使用 Subfiling、MPI 线程级别、空 rank、缺片和写入或关闭失败。不同 rank 数及映射恢复奇偶 AA 状态、必要边界槽和各层时钟，与连续推进逐位对照。独立 MPI-IO 仅查退役格式拒绝或历史转存。 |
 | 采样与科学场 | T22、T67、T78～T80、[T82](../Tests/Core/T82_probe_checkpoint.py) 核对分组时钟、固体探针拒绝、切格与覆盖遮罩、截面／表面／体场及 XDMF 时间序列。用 ParaView 实读并比较数值。模拟中断后按绝对粗步拼接探针分段，查丢样、重样及未完成文件误发布。常规回归保留紧凑证据，专项场文件在临时目录验证后清理。 |
 
 ### 分布式效率与规模

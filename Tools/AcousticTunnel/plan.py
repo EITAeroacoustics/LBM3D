@@ -25,9 +25,16 @@ def require(condition, reason):
 
 def sha(path):
     digest = hashlib.sha256()
-    with path.open("rb") as file:
-        for block in iter(lambda: file.read(1048576), b""):
-            digest.update(block)
+    paths = [path]
+    if path.suffix == ".h5":
+        paths.extend(
+            sorted(path.parent.glob(f"{path.name}.subfile_{path.stat().st_ino}*"))
+        )
+        require(len(paths) >= 3, f"incomplete subfiling archive {path}")
+    for part in paths:
+        with part.open("rb") as file:
+            for block in iter(lambda: file.read(1048576), b""):
+                digest.update(block)
     return digest.hexdigest()
 
 
@@ -252,7 +259,7 @@ log.metrics_interval_steps = 1
 log.resource_usage = 1
 log.open_mass_balance = 1
 loads.interval_steps = 1
-checkpoint.hdf5_driver = mpio
+checkpoint.hdf5_driver = subfiling
 checkpoint.prefix = state
 checkpoint.interval = {n - 3}
 surface.output = surface

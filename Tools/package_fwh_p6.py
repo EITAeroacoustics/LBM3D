@@ -53,7 +53,15 @@ def build(output):
         kit = Path(tmp) / "fwh-p6"
         lib = kit / "lib/Postprocess/FWH"
         lib.mkdir(parents=True)
-        for name in ("acoustic", "job", "rotating", "replay", "motion", "repair"):
+        for name in (
+            "acoustic",
+            "job",
+            "rotating",
+            "replay",
+            "motion",
+            "repair",
+            "subfiles",
+        ):
             shutil.copyfile(ROOT / f"Postprocess/FWH/{name}.py", lib / f"{name}.py")
         for source, name in [
             ("Tools/fwh_install.py", "install.py"),

@@ -7,12 +7,13 @@
 #include <AMReX_REAL.H>
 
 #include <array>
+#include <string>
 #include <vector>
 
 namespace lbm3d {
 class LBM3D;
 
-namespace sample_point_detail {
+class OutputMask;
 
 // Lightweight AMReX handles are available before GPU state allocation.
 struct PointLevel {
@@ -20,7 +21,6 @@ struct PointLevel {
   amrex::BoxArray boxes;
   amrex::DistributionMapping mapping;
 };
-std::vector<PointLevel> PointLevels(std::vector<LBM3D const*> const& levels);
 
 struct PointLocation {
   std::array<amrex::Real, 3> requested;
@@ -42,6 +42,20 @@ struct DistributedPoints {
   std::vector<int> owner_counts; // Root only, from the original scatter.
 };
 
+// Collective preflight. All ranks use the same grid and group order.
+// The returned plan owns its rows. The mask remains with the caller.
+DistributedPoints ReadProbeGroup(std::string const& path,
+                                 std::string const& name,
+                                 std::vector<PointLevel> const& levels,
+                                 OutputMask& mask);
+// Host storage shared by sequential drains of one observer, never across
+// observers. Only the root needs the receive buffer in a multi-rank run.
+struct PointBuffers {
+  std::vector<amrex::Real> local, received;
+};
+
+namespace sample_point_detail {
+std::vector<PointLevel> PointLevels(std::vector<LBM3D const*> const& levels);
 } // namespace sample_point_detail
 } // namespace lbm3d
 

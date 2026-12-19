@@ -1,6 +1,6 @@
 # 静止固壁采样与回放
 
-配套目录与同版 ExaFlow 运行程序一起使用。运行前把安装目录下的 bin 加到 PATH，指定一张可用 GPU。独立回放和恢复只需 CPU、Python 3.10 以上、NumPy 和 h5py。示例使用格子单位。
+配套目录与同版 ExaFlow 运行程序一起使用。运行前把安装目录下的 bin 加到 PATH，指定一张可用 GPU。独立回放使用 CPU、Python 3.10 以上、NumPy 和 h5py。修复还要求同版前处理安装目录中的 exaflow_fwh_pack 在 PATH 中。示例使用格子单位。
 
 ## 从混合面开始
 
@@ -16,7 +16,7 @@ exaflow --config run.inputs
 python3 -B ../replay.py fwh.xdmf
 ```
 
-预检完成实体绑定、几何和支撑检查。正式运行推进两个粗步，得到 fwh.xdmf 与 fwh.h5。两个文件同目录搬迁，保留文件名。用 ParaView 打开 XDMF 查看网格和时间序列。回放摘要应显示首末步 1、2。samples 是全部帧的面元记录数。检查完整性标记 P4_ROWS_2。
+预检完成实体绑定、几何和支撑检查。正式运行推进两个粗步，得到 fwh.xdmf 与 fwh.h5。保留同目录下的配置、入口和全部数据分片，勿移动原件。运行 `python3 ../subfiles.py fwh.h5 viz` 导出后，用 ParaView 打开 `viz/fwh.xdmf`。回放摘要应显示首末步 1、2。samples 是全部帧的面元记录数。检查完整性标记 P4_ROWS_2。
 
 | 示例 | 输入几何 | 输出面 |
 |---|---|---|

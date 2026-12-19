@@ -48,7 +48,7 @@ probe.point.interval_steps = 1
 probe.point.output_file = """
 SAVE = """checkpoint.prefix = state
 checkpoint.interval = {checkpoint}
-checkpoint.hdf5_driver = mpio
+checkpoint.hdf5_driver = subfiling
 """
 SAMPLE = re.compile(
     r"OBSERVER_VELOCITY step=(\d+) level=(\d+) level_step=(\d+) ux=(\S+) uy=(\S+) uz=(\S+)"

@@ -34,10 +34,10 @@ struct ProbeSeries::Impl {
     double time;
   };
 
-  Impl(std::vector<LBM3D const*> solvers,
-       sample_point_detail::DistributedPoints distributed, PointBuffers& work,
-       std::string const& output_path, int sample_interval_steps,
-       std::vector<std::string> const& fields, bool protect_files)
+  Impl(std::vector<LBM3D const*> solvers, DistributedPoints distributed,
+       PointBuffers& work, std::string const& output_path,
+       int sample_interval_steps, std::vector<std::string> const& fields,
+       bool protect_files)
       : levels(std::move(solvers)), buffers(work),
         interval_steps(sample_interval_steps), exclusive(protect_files),
         final_output_path(output_path) {
@@ -184,9 +184,8 @@ std::string ProbeSeries::PartialOutputPath(std::string const& output_path) {
 }
 
 ProbeSeries::ProbeSeries(std::vector<LBM3D const*> levels,
-                         sample_point_detail::DistributedPoints distributed,
-                         PointBuffers& buffers, std::string const& output_path,
-                         int interval_steps,
+                         DistributedPoints distributed, PointBuffers& buffers,
+                         std::string const& output_path, int interval_steps,
                          std::vector<std::string> const& fields,
                          bool protect_files)
     : m_impl(std::make_unique<Impl>(std::move(levels), std::move(distributed),

@@ -83,7 +83,7 @@ def main(pre, solver):
         inputs = (path / "run.inputs").read_text()
         (path / "save.inputs").write_text(
             inputs
-            + "checkpoint.prefix = state\ncheckpoint.interval = 1\ncheckpoint.hdf5_driver = mpio\n"
+            + "checkpoint.prefix = state\ncheckpoint.interval = 1\ncheckpoint.hdf5_driver = subfiling\n"
         )
         (path / "resume.inputs").write_text(inputs + "restart.path = state_1\n")
         reference = loads(run(path, 1, solver, "save.inputs", gpu=True), [1, 2])

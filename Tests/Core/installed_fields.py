@@ -16,11 +16,10 @@ sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
 from rank_gpu import launch_prefix  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import checked_records  # noqa: E402
+from block_archive import open_archive, checked_records  # noqa: E402
 
 
 def replay(prefix, case, work):
-    import h5py
 
     shutil.copytree(prefix / "share/exaflow" / case, work)
 
@@ -97,7 +96,7 @@ def replay(prefix, case, work):
     for mode in ("off", "on"):
         inputs = (
             text.replace("centerline.csv", mode + ".csv")
-            + f"\ncheckpoint.prefix = {mode}\ncheckpoint.hdf5_driver = mpio\n"
+            + f"\ncheckpoint.prefix = {mode}\ncheckpoint.hdf5_driver = subfiling\n"
         )
         if mode == "on":
             inputs += "".join(
@@ -118,7 +117,7 @@ def replay(prefix, case, work):
         assert not list(work.glob("*.tmp"))
         for stem in expected:
             index = ET.parse(work / (stem + ".xdmf"))
-            with h5py.File(work / (stem + ".h5")) as data:
+            with open_archive(work / (stem + ".h5")) as data:
                 items = index.findall(".//DataItem[@Format='HDF']")
                 assert items and all(
                     item.text.strip().split(":", 1)[1] in data for item in items

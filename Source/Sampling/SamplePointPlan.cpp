@@ -203,10 +203,14 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
   return points;
 }
 
+} // namespace lbm3d::sample_point_detail
+
+namespace lbm3d {
 DistributedPoints ReadProbeGroup(std::string const& path,
                                  std::string const& name,
                                  std::vector<PointLevel> const& levels,
                                  OutputMask& mask) {
+  using namespace sample_point_detail;
   std::vector<PointLocation> points;
   if (amrex::ParallelDescriptor::IOProcessor()) {
     PointCsvReader reader(path, "probe group " + name);
@@ -229,6 +233,9 @@ DistributedPoints ReadProbeGroup(std::string const& path,
                           "Probe group " + name);
 }
 
+} // namespace lbm3d
+
+namespace lbm3d::sample_point_detail {
 std::vector<std::vector<BoxBatch>>
 PointGather::Bind(std::vector<LBM3D const*> const& levels,
                   DistributedPoints& points, std::vector<DeviceCell>& cells) {

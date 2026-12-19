@@ -1,4 +1,4 @@
-"""Developer-only fault fixtures for the installed MPIO checkpoint comparator."""
+"""Developer-only fault fixtures for the installed Subfiling checkpoint comparator."""
 
 import argparse
 from pathlib import Path
@@ -34,11 +34,17 @@ def write(path, *, reverse=False, fault=None):
         values = []
     if fault == "truncated":
         values.pop()
-    with h5py.File(path, "w") as archive:
+    scratch = path.with_suffix(".image")
+    with h5py.File(scratch, "w") as archive:
         archive.create_dataset("Index", data=rows, dtype="<u8")
         archive.create_dataset(
             "AA", data=values, dtype="<f8" if fault == "type" else "<f4"
         )
+    for old in path.parent.glob(path.name + ".subfile_*"):
+        old.unlink()
+    path.unlink(missing_ok=True)
+    subprocess.run(["exaflow_fwh_pack", scratch, path], check=True)
+    scratch.unlink()
     return str(identity ^ int(fault == "identity"))
 
 

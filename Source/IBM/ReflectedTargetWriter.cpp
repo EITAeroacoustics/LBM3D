@@ -128,8 +128,9 @@ void ReflectedTargetWriter::PrepareImplicit(
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_first_failure.begin(),
                           m_first_failure.end(), m_host_failure.begin());
   }
+  // RouteDevice and the implicit reads above use this same stream.
   // Finish route reordering even on ranks without implicit predecessors.
-  amrex::Gpu::streamSynchronizeAll();
+  amrex::Gpu::streamSynchronize();
   if (count && m_host_failure[0] != count) {
     auto const& request = m_implicit_requests[m_host_failure[0]];
     throw std::runtime_error(

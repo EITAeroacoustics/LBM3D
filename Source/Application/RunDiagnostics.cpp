@@ -5,7 +5,6 @@
 #include "ProbeSeries.H"
 #include "SamplePlane.H"
 #include "SamplePoints.H"
-#include "SamplePointPlan.H"
 #include "StateMetrics.H"
 #include "StateSummary.H"
 
@@ -290,10 +289,10 @@ public:
 
 private:
   std::vector<DiagnosticsConfig::ProbeGroupRequest> const& m_groups;
-  std::vector<sample_point_detail::DistributedPoints> m_plans;
+  std::vector<DistributedPoints> m_plans;
   bool m_protect_files;
   std::string& m_segments;
-  sample_point_detail::PointBuffers m_buffers;
+  PointBuffers m_buffers;
   std::vector<std::unique_ptr<ProbeSeries>> m_series;
 };
 
@@ -320,25 +319,19 @@ RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
 
 RunDiagnostics::~RunDiagnostics() = default;
 
-void PreparedDiagnostics::Prepare(
-    DiagnosticsConfig const& config,
-    std::vector<sample_point_detail::PointLevel> const& levels) {
+void PreparedDiagnostics::Prepare(DiagnosticsConfig const& config,
+                                  std::vector<PointLevel> const& levels) {
   for (auto const& group : config.probe_groups)
-    probes.push_back(sample_point_detail::ReadProbeGroup(
-        group.input, group.name, levels, mask));
+    probes.push_back(ReadProbeGroup(group.input, group.name, levels, mask));
 }
 
-void RunDiagnostics::InitializeObservers(StepObserver::Levels const& levels,
-                                         MultiRegionDriver const* regions) {
+void RunDiagnostics::InitializeObservers(StepObserver::Levels const& levels) {
   if (m_observers.empty())
     return;
   AMREX_ALWAYS_ASSERT(!levels.empty() && m_levels.empty());
   m_levels = levels;
-  for (auto& observer : m_observers) {
-    if (regions)
-      observer->BindRegions(*regions);
+  for (auto& observer : m_observers)
     observer->Initialize(m_levels);
-  }
 }
 
 void RunDiagnostics::ObserveStep() {

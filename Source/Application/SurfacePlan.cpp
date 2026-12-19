@@ -12,7 +12,6 @@
 #include <IntegrationCylinder.H>
 #include <AMReX_EB2_IF_Cylinder.H>
 #include <CasePackage.H>
-#include <GridLayout.H>
 #include <MultiRegionDriver.H>
 #include <sstream>
 #include <filesystem>
@@ -25,6 +24,7 @@ namespace {
 // One observation, one complete multi-surface frame, one publication owner.
 class SurfaceObserver final : public StepObserver {
 public:
+  bool report_storage = false;
   surface::SamplingWindow window;
   // Geometry is constructed walls first, then integration samplers. Bind
   // each producer to its archive slot without changing collective order.
@@ -108,7 +108,7 @@ public:
     sink->Prepare(false);
     views.resize(slots.size());
     for (auto& sampler : samplers)
-      sampler->Initialize(levels);
+      sampler->Initialize(levels, report_storage);
   }
   void AfterStep(Levels const& levels) override {
     int step = levels.front()->Step();
@@ -119,17 +119,13 @@ public:
       return;
     Synchronize(levels, false);
     double start = MPI_Wtime();
-    for (std::size_t i = 0; i < samplers.size(); ++i)
-      views[slots[walls.size() + i]] = samplers[i]->Sample(levels);
+    std::size_t next = walls.size();
+    for (auto& batch : samplers)
+      next += batch->Sample(levels, std::span(slots).subspan(next), views);
     double sampled = MPI_Wtime();
     if (!walls.empty()) {
       if (!frames) {
-        // Bound residency across all walls on this rank. Leave ample headroom
-        // for the solver, temporary shells and the uncached streaming path.
-        auto budget = std::min<std::size_t>(
-            32u << 20, amrex::Gpu::Device::freeMemAvailable() / 64);
-        for (auto& wall : walls)
-          cache_bytes += wall->Cache(budget - cache_bytes);
+        cache_bytes = surface::SolidSurface::CacheWalls(walls);
         upload = MPI_Wtime() - sampled;
       }
       frame.Begin();
@@ -267,8 +263,7 @@ void ReportSampling(std::string const& path, surface::SamplingWindow window,
 } // namespace
 void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                     LoadedCasePackage const& package,
-                    std::vector<amrex::Geometry> const& geometries,
-                    std::vector<GridLayout> const& layouts,
+                    std::vector<PointLevel> const& grid,
                     CheckpointPlan& checkpoint, SurfaceRun run,
                     MultiRegionDriver const* regions) {
   constexpr auto key = "FWH_BOX";
@@ -299,7 +294,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       throw std::runtime_error(
           directory +
           " external region fields require their own joint checkpoint");
-    ValidateCaseRegions(package.regions, geometries.front().CellSize(0));
+    ValidateCaseRegions(package.regions, grid.front().geometry.CellSize(0));
     if (bool(package.hierarchy_region) == bool(regions) ||
         (package.hierarchy_region && package.regions.size() != 1))
       throw std::runtime_error(
@@ -307,18 +302,15 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
     if (regions)
       observer->BindRegions(*regions);
     observer->hierarchy_region = package.hierarchy_region;
-    observer->boxes = layouts.back().boxes;
-    observer->mapping = layouts.back().mapping;
-    observer->geometry = geometries.back();
+    observer->boxes = grid.back().boxes;
+    observer->mapping = grid.back().mapping;
+    observer->geometry = grid.back().geometry;
   }
   observer->mask = &prepared.mask;
   observer->window = window;
   std::vector<surface::QuadSurface> geometry;
   std::map<std::string, std::string> selected;
   std::vector<SurfelBoxData> source;
-  std::vector<sample_point_detail::PointLevel> grid;
-  for (int l = 0; l < int(layouts.size()); ++l)
-    grid.push_back({geometries[l], layouts[l].boxes, layouts[l].mapping});
   std::map<std::string, std::string> envelopes;
   std::vector<std::pair<int, surface::QuadSurface>> fixed;
   for (auto const& id : names) {
@@ -331,8 +323,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
     if (type == "solid") {
       std::string body;
       q.query("body", body);
-      if (!package.has_surfels ||
-          package.surfel_level != int(layouts.size()) - 1)
+      if (!package.has_surfels || package.surfel_level != int(grid.size()) - 1)
         throw std::runtime_error(
             "surface_sampling." + id +
             " requires finest-level Surfel geometry package=" + directory +
@@ -370,11 +361,11 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
           int invalid = 0;
           try {
             auto const& state = regions->RequireRegion(
-                r, checkpoint.StartStep(), geometries.front().CellSize(0));
+                r, checkpoint.StartStep(), grid.front().geometry.CellSize(0));
             auto const& field = state.level->DistributionState();
             invalid = state.velocity != r.velocity ||
-                      field.boxArray() != layouts.back().boxes ||
-                      field.DistributionMap() != layouts.back().mapping;
+                      field.boxArray() != grid.back().boxes ||
+                      field.DistributionMap() != grid.back().mapping;
           } catch (std::exception const&) {
             invalid = 1;
           }
@@ -407,8 +398,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                                  id);
       if (selected.size() == 1) {
         source = ReadRefinedSurfelFacetBoxes(directory, package,
-                                             layouts.back().mapping);
-        auto const& domain = geometries.back().Domain();
+                                             grid.back().mapping);
+        auto const& domain = grid.back().geometry.Domain();
         int n = package.eb_subdivisions;
         if (n <= 0)
           throw std::runtime_error("invalid solid subdivision");
@@ -426,7 +417,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
             for (auto const& b : package.bodies)
               owners += b.support.contains(cell);
             if (owners != 1 ||
-                !layouts.back().boxes[block.box_id].contains(cell) ||
+                !grid.back().boxes[block.box_id].contains(cell) ||
                 sub >= std::uint64_t(fine.numPts()) ||
                 amrex::coarsen(fine.atOffset(sub), n) != cell ||
                 !seen.insert(sub).second || !(std::abs(norm - 1) < 2.e-12))
@@ -453,7 +444,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       }
       auto wall = std::make_unique<surface::SolidSurface>(
           id, package.surfel_level, std::move(local));
-      geometry.push_back(wall->Describe(body, geometries.back().Domain()));
+      geometry.push_back(wall->Describe(body, grid.back().geometry.Domain()));
       if (rotor) {
         auto& out = geometry.back();
         auto const& m = rotor->motion;
@@ -466,8 +457,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         out.region_binding = identity.str();
         observer->rotors.push_back({*rotor, out.motion});
       }
-      wall->Prepare(geometries.back(), layouts.back().boxes,
-                    layouts.back().mapping, prepared.mask, body, source,
+      wall->Prepare(grid.back().geometry, grid.back().boxes,
+                    grid.back().mapping, prepared.mask, body, source,
                     rotor ? SupportSearch::VisibleThreeCellRetry
                           : SupportSearch::Standard);
       observer->walls.push_back(std::move(wall));
@@ -567,7 +558,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         package.sponge_layout.boxes.contains(iv))
       return "sponge";
     auto const& entries = prepared.mask.Entries(l, id);
-    auto offset = layouts[l].boxes[id].index(iv);
+    auto offset = grid[l].boxes[id].index(iv);
     auto it =
         std::lower_bound(entries.begin(), entries.end(), offset,
                          [](auto const& e, auto k) { return e.offset < k; });
@@ -575,15 +566,14 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       return it->fraction == 0 ? "solid" : "cut";
     return {};
   };
-  for (auto& [layer, box] : fixed) {
-    geometry.push_back(box);
-    observer->samplers.push_back(
-        std::make_unique<surface::IntegrationSurfaceSampler>(
-            std::move(box), layer, window, grid, reject));
-  }
+  using Sampler = surface::IntegrationSurfaceSampler;
+  for (auto const& entry : fixed)
+    geometry.push_back(entry.second);
+  observer->samplers = Sampler::Prepare(fixed, window, grid, reject);
+  observer->report_storage = run.report_storage;
   if (!moving && observer->walls.size() > 1)
-    surface::SolidSurface::ShareFixedGrid(observer->walls, layouts.back().boxes,
-                                          layouts.back().mapping);
+    surface::SolidSurface::ShareFixedGrid(observer->walls, grid.back().boxes,
+                                          grid.back().mapping);
   std::sort(names.begin(), names.end());
   for (auto const& box : geometry) {
     auto it = std::lower_bound(names.begin(), names.end(), box.name);
@@ -596,11 +586,12 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   ReportSampling(path, window, checkpoint.StartStep(), run.stop, geometry);
   // Open history only after every surface has passed its local support checks.
   observer->sink = surface::MakeSeries(
-      path, window, geometries.front().CellSize(0), std::move(geometry),
+      path, window, grid.front().geometry.CellSize(0), std::move(geometry),
       checkpoint.StartStep(), checkpoint.Restarting(), payload,
       [&checkpoint, key](std::string text) {
         checkpoint.UpdateExtension(key, std::move(text));
-      });
+      },
+      run.report_storage, run.exclusive_archive && !moving ? run.stop : 0);
   if (run.verify_only) {
     observer->sink->Prepare(true);
     return;

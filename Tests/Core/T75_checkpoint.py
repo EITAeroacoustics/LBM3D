@@ -13,18 +13,17 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import archives, checked_records, digest  # noqa: E402
+from block_archive import open_archive, archives, checked_records, digest  # noqa: E402
 from sphere_test_common import RANK_WRAPPER, write_sphere_stl  # noqa: E402
 from T58_fluid_routing import write_inputs, write_layout  # noqa: E402
 
 
 def check_plane(native, volume):
     """Intersect the independent block output with the requested z=16 section."""
-    import h5py
     import numpy as np
 
     actual = {}
-    with h5py.File(native) as field:
+    with open_archive(native) as field:
         points = field["points"][:]
         topology = field["connectivity"][:].ravel()
         offset = 0
@@ -44,7 +43,7 @@ def check_plane(native, volume):
             actual[key] = tuple(row)
         assert offset == topology.size
     expected = {}
-    with h5py.File(volume) as blocks:
+    with open_archive(volume) as blocks:
         for grid in blocks.values():
             h = float(grid.attrs["spacing_0"])
             origin = [float(grid.attrs[f"origin_{d}"]) for d in range(3)]
@@ -67,15 +66,16 @@ def check_plane(native, volume):
 
 def make_hdf5_v1(source, target):
     """Recreate the single-level external Index layout independently."""
+
     import h5py
 
     lines = (source / "Header").read_bytes().splitlines(keepends=True)
-    assert lines[0].split() == [b"LBM3D_RESTART_HDF5_2", b"1", b"1", b"mpio"]
+    assert lines[0].split() == [b"LBM3D_RESTART_HDF5_2", b"1", b"1", b"subfiling"]
     header = b"LBM3D_RESTART_HDF5_1 1 1\n" + b"".join(lines[2:])
     level = target / "AA_0"
     level.mkdir(parents=True)
     with (
-        h5py.File(source / "AA_0/State.h5") as src,
+        open_archive(source / "AA_0/State.h5") as src,
         h5py.File(level / "State.h5", "w") as dst,
     ):
         src.copy("AA", dst)
@@ -153,8 +153,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
     if refined:
         base += ["ibm.load_interval=2"]
 
-    def solve(n, prefix, end, *extra, reject="", driver="mpio"):
-        # h5py inspects and corrupts the single-file fixtures directly.
+    def solve(n, prefix, end, *extra, reject="", driver="subfiling"):
         options = [f"checkpoint.hdf5_driver={driver}"] if driver else []
         return run(
             n,
@@ -267,6 +266,14 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
             if ".subfile_" in f.name and not f.name.endswith(".config")
         )
         preflight("striped_1")
+        config = next(directory.glob("*.config"))
+        saved = config.read_bytes()
+        config.write_bytes(saved.replace(shard.name.encode(), b"wrong_shard"))
+        preflight("striped_1", "HDF5")
+        config.write_bytes(saved)
+        moved = shard.rename(directory / "saved_payload")
+        shard.symlink_to(moved.name)
+        preflight("striped_1", "HDF5")
         shard.unlink()
         preflight("striped_1", "HDF5")
         solve(2, "bad", 4, "restart.path=striped_1", reject="HDF5")
@@ -383,11 +390,14 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
     (root / "saved").rename(odd)
     block = next(archives(root / "base_1"))
     data_file = block.file
-    import h5py
 
-    with h5py.File(data_file) as archive:
+    with open_archive(data_file) as archive:
         position = archive["AA"].id.get_offset() + block.offset
-    with data_file.open("r+b") as stream:
+    from block_archive import subfiles
+
+    with subfiles()["Stripes"](data_file) as layout:
+        shard, position = layout.locate(position)
+    with shard.open("r+b") as stream:
         stream.seek(position)
         byte = stream.read(1)
         stream.seek(position)

@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
 from rank_gpu import launch_prefix  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
-from block_archive import checked_records  # noqa: E402
+from block_archive import open_archive, checked_records  # noqa: E402
 
 
 def digest(path):
@@ -194,18 +194,18 @@ def check(
         assert (folder / "Complete").exists()
 
     def contents(folder):
-        import h5py
-
+        # Compare each native archive once. Companion names depend on the stub inode.
         result = {}
-        for path in folder.rglob("*"):
-            if not path.is_file():
-                continue
-            key = path.relative_to(folder)
-            if path.suffix == ".h5":
-                with h5py.File(path) as archive:
-                    result[key] = {k: dataset_digest(v) for k, v in archive.items()}
-            else:
-                result[key] = digest(path)
+        files = {p for p in folder.rglob("*") if p.is_file()}
+        for path in sorted(p for p in files if p.suffix == ".h5"):
+            with open_archive(path) as archive:
+                layout = archive.subfiles
+                files.difference_update((path, layout.config, *layout.paths))
+                result[path.relative_to(folder)] = {
+                    k: dataset_digest(v) for k, v in archive.items()
+                }
+        for path in files:
+            result[path.relative_to(folder)] = digest(path)
         return result
 
     if kind == "sphere_static":
@@ -231,7 +231,7 @@ def check(
             "physics.nu=0.02",
             "max_step=2",
             "checkpoint.prefix=gold",
-            "checkpoint.hdf5_driver=mpio",
+            "checkpoint.hdf5_driver=subfiling",
         )
         baseline = signature(work / "gold_2")
         shutil.rmtree(work / "gold_2")
@@ -243,7 +243,7 @@ def check(
                     rf"\g<1>-{ranks}",
                     run,
                 )
-                + f"\ncheckpoint.prefix = state{ranks}\ncheckpoint.hdf5_driver = mpio\n"
+                + f"\ncheckpoint.prefix = state{ranks}\ncheckpoint.hdf5_driver = subfiling\n"
             )
             log = launch(solver, ranks, "--config", config.name)
             assert signature(work / f"state{ranks}_2") == baseline
@@ -283,7 +283,7 @@ def check(
         str(native),
         "package.path=reference",
         "checkpoint.prefix=gold",
-        "checkpoint.hdf5_driver=mpio",
+        "checkpoint.hdf5_driver=subfiling",
         *extra,
     )
     steps = [step] if duct else [10, 11]
@@ -293,7 +293,7 @@ def check(
         output = f"plane-{ranks}.xdmf"
         config.write_text(
             run.replace("sample_plane", Path(output).stem)
-            + "\ncheckpoint.prefix = actual\ncheckpoint.hdf5_driver = mpio\n"
+            + "\ncheckpoint.prefix = actual\ncheckpoint.hdf5_driver = subfiling\n"
             + ("" if duct else "checkpoint.interval = 10\n")
         )
         log = launch(solver, ranks, "--config", config.name)
@@ -301,12 +301,11 @@ def check(
         for i in steps:
             assert state("actual", i) == expected[i], (name, ranks, i)
         if duct:
-            import h5py
             import numpy as np
 
             def read_plane(output):
                 assert (work / output).is_file()
-                with h5py.File((work / output).with_suffix(".h5")) as archive:
+                with open_archive((work / output).with_suffix(".h5")) as archive:
                     faces = archive["connectivity"][:].reshape((-1, 6))
                     assert len(faces) == 1024 and (faces[:, 1] == 4).all()
                     centers = archive["points"][:][faces[:, 2:]].mean(axis=1)
