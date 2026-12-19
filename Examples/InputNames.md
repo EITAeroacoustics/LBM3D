@@ -41,7 +41,7 @@ boundary.z_max.type = periodic
 
 **选择初始场**　所有案例都要填写域、网格、包目录和六面边界。只填写所选案例的专用键。预检会指出缺少的必填键和当前案例不使用的键。
 
-标准前处理程序支持下表的六种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V23 案例包。
+标准前处理程序支持下表的七种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V23 案例包。
 
 | `case.type` | 专用键 | 边界 |
 | --- | --- | --- |
@@ -204,7 +204,7 @@ run.max_steps = 100
 
 固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
 
-固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。保留普通 V23 包。
+固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。配置预检不读取完整 EB 输运块，不能代替正式启动时的块格式检查。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。保留普通 V23 包。
 
 缺省采用 `turbulence.model = laminar` 和 `wall.model = resolved`，只使用分子黏度。能否视为 DNS 取决于空间和时间分辨率。启用局部 Smagorinsky LES 时，在求解输入中增加以下设置。
 

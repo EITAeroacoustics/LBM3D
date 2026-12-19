@@ -81,7 +81,7 @@ CUDA 安装包导出 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy`、`L
 
 V23 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层静态记录。求解器通过 `EbPackage.H` 的 `ReadEbBlocks` 读取本地块，将记录移交 `ReflectedTransportCorrection` 构建奇偶步计划。
 
-`SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[单层接口迁移](CoreExtensions.md#单层接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。单层 `PhysicalStateMetrics::max_ma` 在已有物理矩归约中取得，MPI 最小值归约增加一个负速度平方，不新增集合调用。使用此结构体的外部程序需重新构建。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
+`SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[求解器接口迁移](CoreExtensions.md#求解器接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。单层 `PhysicalStateMetrics::max_ma` 在已有物理矩归约中取得，MPI 最小值归约增加一个负速度平方，不新增集合调用。使用此结构体的外部程序需重新构建。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
 
 单步修正器通过 `RequiresSpongeFreeLevel()` 声明是否需要无海绵层。当前 Surfel 修正器的碰撞后采样接口没有 Type II 海绵系数，因此声明需要；核心在推进前拒绝把它与同层海绵组合。现有分层球体包仅在 L0 使用海绵，在最细层执行 Surfel 修正，因此满足该约束。若以后需要同层组合，应先扩展修正器的源项输入与数值验证。
 
@@ -212,7 +212,7 @@ L0 缓冲层参考 [Xu 与 Sagaut 的 Type II 吸收项，式 (24)～(26)](https
 
 V23 的包头确定稀疏布局，`SpongeStrength` 文件提供实际计算系数。读取时不逐点从包头重算剖面，因此两个文件须作为同一完整案例包管理，不应混用不同案例的系数文件。
 
-独立案例可先构造设备可访问的单分量稀疏 `MultiFab`，设置 `definition.sponge_strength = sparse_coefficients` 和 `definition.sponge_reference = SpongeReferenceState{rho_inf, {ux_inf, uy_inf, uz_inf}}`，再用 `SingleLevelDriver(parameters, std::move(definition), geometry, std::move(layout))` 启动。每个强度块须完整落在一个本地分布函数块内，块到 rank 的映射也须相同；所有 MPI rank 均须提供该场及相同的参考态，即使本 rank 没有缓冲格点；求解器持有该场的共享指针，运行期间不得修改系数；没有缓冲时所有 rank 均保持该指针为空。核心在初始化时用一次集体规约检查场是否一致提供、系数是否合法，以及初态是否有效。
+独立案例可先构造设备可访问的单分量稀疏 `MultiFab`，设置 `definition.sponge_strength = sparse_coefficients` 和 `definition.sponge_reference = SpongeReferenceState{rho_inf, {ux_inf, uy_inf, uz_inf}}`，再用 `SingleLevelDriver(parameters, lbm3d::PhysicsParameters{}, std::move(definition), geometry, std::move(layout))` 启动。每个强度块须完整落在一个本地分布函数块内，块到 rank 的映射也须相同；所有 MPI rank 均须提供该场及相同的参考态，即使本 rank 没有缓冲格点；求解器持有该场的共享指针，运行期间不得修改系数；没有缓冲时所有 rank 均保持该指针为空。核心在初始化时用一次集体规约检查场是否一致提供、系数是否合法，以及初态是否有效。
 
 直接指定的海绵参考态要求正的有限密度，以及模长小于 `0.3` 的有限格子速度；速度界限与开放边界的给定来流一致，不能保证演化后的流场始终满足低马赫目标。
 

@@ -52,13 +52,13 @@ cmake --install build-solver --component Runtime --prefix "$PWD/runtime"
 
 ## 当前程序能力
 
-- CPU 的 MPI/OpenMP 构建生成 `exaflow_preprocess`，CUDA/MPI 构建生成 `exaflow`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；案例包不保存前处理 rank 归属，求解器由 AMReX 按本次 MPI 进程数分配网格块并分布式读取。当前内置均匀场、全周期 TGV 和方管开发案例；`sphere_static` 从闭合单体 STL 读取几何，生成最细层 EB2 反射计划，支持可选的初始均匀速度及局域尾流扰动。球体物理验收未完成。
+- CPU 的 MPI/OpenMP 构建生成 `exaflow_preprocess`，CUDA/MPI 构建生成 `exaflow`。前处理程序根据案例并行写出四分量 FP64 初始宏观场及网格、边界和均匀体积力设置；案例包不保存前处理 rank 归属，求解器由 AMReX 按本次 MPI 进程数分配网格块并分布式读取。当前内置均匀场，启用基准案例后还提供全周期 TGV、方管和扰动通道；`sphere_static` 从闭合单体 STL 读取几何，生成最细层 EB2 反射计划，支持可选的初始均匀速度及局域尾流扰动。球体物理验收未完成。
 - 数值核心以一份 19 分量分布函数场和一层 ghost 推进。默认将 `g_q=f_q-w_q` 存为 FP32，宏观量、平衡态及碰撞运算使用 FP64；不常驻整场密度和速度。编译选项 `LBM_DISTRIBUTION_FP32=OFF` 只用于历史复现或专项调查。
 - 支持周期面、静止无滑移壁面、理想滑移／对称面及其组合，并可施加恒定均匀体积力；单层和固定分层球体案例的对称面可与速度入口／密度出口组合。非海绵格点的体积力使用 Guo 力项与半步速度修正；海绵强度为正的格点按确定路线跳过 Guo 力。`HaloExchange` 只交换界面所需方向的存储值，MPI 数据经主机缓冲区暂存。
 - 固定局部加密按层分布式读取四分量初态，递归执行每级两个子步，以守恒体积拆分／合并耦合粗细界面。无固定边界的分层包用于全周期、零体积力、无 Surfel 的静态嵌套区域；V23 在稀疏矩形块层级的最细层放置固定 EB2 边界，支持 y/z 镜面对称面或开放远场，可在开放面设置 L0 稀疏缓冲层。相邻层固定 2:1，每个子区距父区边缘至少两父格；Surfel 支撑格须留在最细层内部，开边界缓冲只作用于 L0 且与首个细层 patch 隔开。补丁没有统一的物理最小厚度，须按界面位置和载荷收敛选择。
 - `SingleLevelDriver` 和 `FixedHierarchyDriver` 分别管理单层和固定层级求解，共用初始化、推进和停止控制约定。求解器程序按需输出标量指标、紧凑字段摘要或宏观场截面；固定步窗计时和逐字节状态流仅在验证构建中启用。
 
-可从宏观初场或[精确断点](Source/README.md#并行-hdf5-断点)启动。Parallel HDF5 提供案例包、断点及[截面、表面和体场时间序列](Source/README.md#hf14-科学场时间序列)。可选 Smagorinsky 和试验性[平壁与曲面 WMLES](Source/TurbulencePlan.md)。球体、开放边界与壁面模型的物理验收尚未完成。多节点能力、VLES 和运动边界见[后续任务](LBM3D实施任务.md)。
+可从宏观初场或[精确断点](Source/README.md#并行-hdf5-断点)启动。Parallel HDF5 提供案例包、断点及[截面、表面和体场时间序列](Source/README.md#hf14-科学场时间序列)。默认使用 `laminar` 和 `resolved`。可选 [Smagorinsky LES](Source/TurbulencePlan.md) 和 [Spalding 平壁 WMLES](Examples/ChannelWMLES/README.md)。[限定签收](Tests/Reviews/les_main_20261219/M3.md)覆盖单层光滑静止平壁 H48/L7 和 H35/L4 双初态。固定 STL 保留普通 EB2 反射、载荷与 [FW-H 固壁采样](Source/SurfaceSampling.md)，不提供曲面壁面函数。球体和开放边界的物理验收尚未完成。多节点能力、VLES 和运动边界见[后续任务](LBM3D实施任务.md)。
 
 ## 构建、案例与开发
 
