@@ -1,0 +1,78 @@
+2026-12-19T14:15:05+08:00 automated
+2026-12-19T14:15:10+08:00 start B
+2026-12-19T14:15:25+08:00 end B
+2026-12-19T14:15:25+08:00 start C
+2026-12-19T14:15:49+08:00 end C
+2026-12-19T14:15:49+08:00 start D
+2026-12-19T14:16:04+08:00 end D
+2026-12-19T14:16:05+08:00 exit=0
+Production commands, P6 media, installed files and modules OK
+Historical only b [64, 128, 256] L3 max Ma 0.05947408837186288 min f 0.02352926812859045
+Historical only d [64, 128, 256] L3 max Ma 0.0505102123870036 min f 0.02415581329518722
+b540bf12278074433e9dad333c4dd619f1dc4dcf0ef8d4951613e9033ec58b53  exaflow
+26d9648b0f2d3ebf9f74d86b69134f6c41fb8e68daf5d5043b49152cd6826f73  exaflow_preprocess
+a2f39cb738e602deb09a5839da6de7ec70d6dc58a608e577b5cc1727e7b640c7  fwh
+0aa22f6537ceeea1c37030ef2f3a83c6e4b766d61a1c7bacc3d5dba663ec0dad  fwh-replay
+9bc1edf80334e0fe8c309167cae8a6156f64c4291337943b9d7b13c1135a185b  p6.tar.gz
+units 1
+spacing 1
+receiver 1
+ValueError: STL units, location or box clearance
+ValueError: insufficient frequency resolution
+ValueError: observer inside enclosure bound
+6e97b34fcdbdc96fb14324513240b8149ee93d854b1af3119c6841c57a98cd05  fwh.h5
+f913098868b0e935740e208a62812d2f1317405ae3295fcf561bb57a5124adb0  fwh.xdmf
+Peaks [value, rank, phase] {"off device_used_bytes": [441974784.0, "0", "initialize"], "off peak_rss_kib": [764276.0, "0", "ibm_plan"], "off seconds": [0.225545, "0", "run"], "bridge device_used_bytes": [425197568.0, "1", "ibm_plan"], "bridge peak_rss_kib": [762904.0, "1", "finalize_outputs"], "bridge seconds": [0.0107, "1", "run"], "resume device_used_bytes": [441974784.0, "0", "ibm_plan"], "resume peak_rss_kib": [770864.0, "0", "ibm_plan"], "resume seconds": [0.0151061, "0", "run"]}
+Physical GPU 0 highest sampled MiB so far 421
+Physical GPU 2 highest sampled MiB so far 405
+P0.7 automatic audit — f661da0301d7bc2c29bfe0f984a3e3caeaf99daa
+B Re/Ma 785.196366097891 0.034641016151377546 T/P 1.6980890270283112e-06 416160.0 bins Hz [18403.03983041932, 36806.07966083864]
+Max scaled force/moment error 4.556242279860807e-16 Cx and CMz at step 32 1.9977741875268529 -0.18599036884473194
+Wall sample m [0.015527500152587892, 0.015578125, 0.015796875000000002] wake x m 0.0175625 moment origin m [0.015952870273159718, 0.01596422240576701, 0.016010950187227563]
+listen rows 162 max scaled SI error 0.0
+compare rows 162 max scaled SI error 0.0
+move rows 162 max scaled SI error 0.0
+Reference pressure match True windows {'solid': {'first': 21.857574696789378, 'last': 46.85757469678938, 'samples': 26}, 'box': {'first': 22.648795410126016, 'last': 45.64879541012601, 'samples': 24}}
+Composite {'samples': 32, 'peak_step': 2, 'max_ma': 0.04997379760130726, 'min_f': 0.024819420443640813, 'min_rho': 0.980397709159661} fine steps from previous evidence only {'samples': 256, 'peak_step': 4, 'max_ma': 0.05947408837186288, 'min_f': 0.02352926812859045, 'min_rho': 0.9679942984130323}
+Source sets {'matched_datasets': 208, 'segments': [0, 29, 30], 'box': {'rows': 1664, 'frames': 32, 'pressure_residual': 0.0}, 'surface_area_center_m': [0.01595287029281584, 0.01596422241699893, 0.016010950185814835], 'wall_sample_m': [0.015527500152587892, 0.015578125, 0.015796875000000002], 'solid': {'rows': 3586, 'frames': 32, 'pressure_residual': 0.0}}
+Cost {'device_max_logged': 441974784, 'rss_peak': 790048768, 'run_s': 0.973562, 'sampling': {'frames': '32', 'shell_max': '0.010750966', 'shell_mean': '0.010750966', 'halo_max': '0.003073529', 'halo_mean': '0.003073529', 'reconstruct_max': '0.026386523', 'reconstruct_mean': '0.026386523', 'pack_max': '0.001842607', 'pack_mean': '0.001842607', 'exchange_max': '0.000664569', 'exchange_mean': '0.000664569', 'box_max': '0.008836966', 'box_mean': '0.008836966', 'sample_max': '0.053064195', 'sample_mean': '0.053064195', 'submit_max': '0.223326559', 'submit_mean': '0.223326559', 'finish_max': '0.010041417', 'finish_mean': '0.010041417', 'checkpoint_max': '0.196080573', 'checkpoint_mean': '0.196080573', 'total_max': '0.482512744', 'total_mean': '0.482512744', 'upload_max': '0.000701324', 'upload_mean': '0.000701324', 'cache_bytes_max': '2277156', 'cache_bytes_mean': '2277156'}}
+D Re/Ma 666.6666666666665 0.02941176470588235 T/P 1.6980890270283112e-06 416160.0 bins Hz [18403.03983041932, 36806.07966083864]
+Max scaled force/moment error 2.5795928616749007e-16 Cx and CMz at step 32 2.020132690753686 -0.19018908488898614
+Wall sample m [0.015527500152587892, 0.015578125, 0.015796875000000002] wake x m 0.0175625 moment origin m [0.015952870273159718, 0.01596422240576701, 0.016010950187227563]
+listen rows 165 max scaled SI error 0.0
+Reference pressure match True windows {'solid': {'first': 20.938128479841442, 'last': 46.93812847984144, 'samples': 27}, 'box': {'first': 22.723205081595758, 'last': 45.72320508159576, 'samples': 24}}
+Composite {'samples': 32, 'peak_step': 2, 'max_ma': 0.04247103442428144, 'min_f': 0.025272282797636256, 'min_rho': 0.9833037929001878} fine steps from previous evidence only {'samples': 256, 'peak_step': 4, 'max_ma': 0.0505102123870036, 'min_f': 0.02415581329518722, 'min_rho': 0.9727589342592184}
+Source sets {'box': {'rows': 1664, 'frames': 32, 'pressure_residual': 0.0}, 'surface_area_center_m': [0.01595287029281584, 0.01596422241699893, 0.016010950185814835], 'wall_sample_m': [0.015527500152587892, 0.015578125, 0.015796875000000002], 'solid': {'rows': 3586, 'frames': 32, 'pressure_residual': 0.0}}
+Cost {'device_max_logged': 441974784, 'rss_peak': 789143552, 'run_s': 1.00022, 'sampling': {'frames': '32', 'shell_max': '0.01005286', 'shell_mean': '0.01005286', 'halo_max': '0.002868315', 'halo_mean': '0.002868315', 'reconstruct_max': '0.025945504', 'reconstruct_mean': '0.025945504', 'pack_max': '0.001756439', 'pack_mean': '0.001756439', 'exchange_max': '0.000641875', 'exchange_mean': '0.000641875', 'box_max': '0.008499101', 'box_mean': '0.008499101', 'sample_max': '0.051176903', 'sample_mean': '0.051176903', 'submit_max': '0.233830401', 'submit_mean': '0.233830401', 'finish_max': '0.009672403', 'finish_mean': '0.009672403', 'checkpoint_max': '0.172314713', 'checkpoint_mean': '0.172314713', 'total_max': '0.46699442', 'total_mean': '0.46699442', 'upload_max': '0.000675384', 'upload_mean': '0.000675384', 'cache_bytes_max': '2277156', 'cache_bytes_mean': '2277156'}}
+PASS automated workflow checks only. No independent operator claim. P1 paused.
+B fresh and archived prior AA bytes matched step 29, 32, observed diagnostic 10094528 9961472 9961472
+B same composite True
+B reuse L1 {'samples': 64, 'peak_step': 17, 'max_ma': 0.03540845650907405, 'min_f': 0.02601489089688079, 'min_rho': 0.9985804284501685}
+B reuse L2 {'samples': 128, 'peak_step': 23, 'max_ma': 0.03667189269294497, 'min_f': 0.025833565534816846, 'min_rho': 0.9954714633022379}
+B reuse L3 {'samples': 256, 'peak_step': 4, 'max_ma': 0.05947408837186288, 'min_f': 0.02352926812859045, 'min_rho': 0.9679942984130323}
+B wall.csv identical
+B wake.csv identical
+B loads.csv identical
+B listen/pressure.csv identical
+B listen/pressure_si.csv identical
+B compare/pressure.csv identical
+B compare/pressure_si.csv identical
+B move/pressure.csv identical
+B move/pressure_si.csv identical
+B AA header LBM3D_RESTART_HDF5_2 32 4 mpio
+D fresh and archived prior AA bytes matched step 29, 32, observed diagnostic 10094528 9961472 9961472
+D same composite True
+D reuse L1 {'samples': 64, 'peak_step': 17, 'max_ma': 0.03004876518557866, 'min_f': 0.026276070883290634, 'min_rho': 0.9987683991198539}
+D reuse L2 {'samples': 128, 'peak_step': 23, 'max_ma': 0.03115611768597134, 'min_f': 0.026121319297494158, 'min_rho': 0.9961362105477749}
+D reuse L3 {'samples': 256, 'peak_step': 4, 'max_ma': 0.0505102123870036, 'min_f': 0.02415581329518722, 'min_rho': 0.9727589342592184}
+D wall.csv identical
+D wake.csv identical
+D loads.csv identical
+D listen/pressure.csv identical
+D listen/pressure_si.csv identical
+D AA header LBM3D_RESTART_HDF5_2 32 4 mpio
+e02d1276ed8732a4734765a7403491abd4ececd510570a4d8f98eaec49b74604  all.sha256
+f60d7d79b48a8222dddccdaf58d7c7d58c7a523ef025def8d2ac32fe9d6eb434  kit.sha256
+37c322a15c32af8b0c83298434cc38befa8acf57eb24c13b632cdb5ec8c230df  B/review.json
+3be1db792ce1308d04d6ce186d88e092d0d5c0c7d16e3973e8973b45208651e0  D/review.json
+1a9c8a48e46ba03e4321260518105018853c74ebe5c6d6ec134abd6e57f732ae  reuse_check.py
