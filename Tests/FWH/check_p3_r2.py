@@ -3,18 +3,25 @@
 import argparse
 import os
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 import tempfile
 import time
 
-import h5py
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-from check_p3 import CORE, SPEC, options, run, read_frames  # noqa: E402
+from check_p3 import (  # noqa: E402
+    fixture_payload,
+    archive_fixture,
+    CORE,
+    SPEC,
+    options,
+    run,
+    read_frames,
+)
+from check_p3_r3 import build_trace, check_hdf5  # noqa: E402
 
 
 def mpi(cwd, command, env, reason=None):
@@ -38,43 +45,38 @@ def mpi(cwd, command, env, reason=None):
 
 
 def cpu(args, work):
-    src = ROOT / "Source"
-    headers = [f"-I{src}/Output", f"-I{src}/Sampling"]
-    fixture = HERE / "P3Archive.cpp"
-    subprocess.run(
-        ["c++", "-std=c++17", "-DFRAME_ONLY", "-fsyntax-only", *headers, fixture],
-        check=True,
-        timeout=30,
-    )
-    exe = work / "fixture"
+    build = args.build / "fwh-cpu"
     subprocess.run(
         [
-            "mpicxx",
-            "-std=c++20",
-            "-DAMREX_SPACEDIM=3",
-            "-DOMPI_SKIP_MPICXX",
-            '-DLBM_VERSION="cpu"',
-            "-fopenmp",
-            f"-I{args.cpu_amrex}/include",
-            f"-I{args.hdf5}/include",
-            *headers,
-            f"-I{src}/Input",
-            f"-I{src}/CaseIO",
-            fixture,
-            src / "Output/SurfaceSeries.cpp",
-            src / "CaseIO/BlockArchive.cpp",
-            f"-L{args.cpu_amrex}/lib",
-            "-lamrex_3d",
-            f"-L{args.hdf5}/lib",
-            "-lhdf5",
-            "-lz",
-            "-ldl",
-            "-o",
-            exe,
+            "cmake",
+            "-S",
+            ROOT,
+            "-B",
+            build,
+            "-DLBM_PREPROCESS_ONLY=ON",
+            "-UAMReX_DIR",
+            "-UHDF5_DIR",
+            f"-DCMAKE_PREFIX_PATH={args.cpu_amrex.resolve(strict=True)};{args.hdf5.resolve(strict=True)}",
+            f"-DHDF5_ROOT={args.hdf5}",
         ],
         check=True,
         timeout=90,
     )
+    check_hdf5(args, build)
+    subprocess.run(
+        [
+            "cmake",
+            "--build",
+            build,
+            "--target",
+            "fwh_archive_contract",
+            "--parallel",
+            "2",
+        ],
+        check=True,
+        timeout=300,
+    )
+    exe = build / "fwh_archive_contract"
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1")
     mpi(work, [exe], env)
     frames = list(read_frames(work / "pair.xdmf"))
@@ -85,7 +87,7 @@ def cpu(args, work):
     bad.mkdir()
     mpi(bad, [exe, "missing"], env, "rank=1: surface_sampling incomplete")
     assert not (bad / "pair.xdmf").exists()
-    with h5py.File(bad / "pair.h5") as f:
+    with archive_fixture(bad / "pair.h5") as f:
         assert (
             f["Metadata"].attrs["complete"] == 0
             and f["Metadata"].attrs["committed_count"] == 1
@@ -96,43 +98,6 @@ def cpu(args, work):
     )
 
 
-def fault_binary(args, root):
-    # Reuse the exact production objects and device link. Never replace exaflow.
-    obj = root / "inject.o"
-    subprocess.run(
-        [
-            "mpicxx",
-            "-std=c++17",
-            f"-I{args.hdf5}/include",
-            "-c",
-            HERE / "P3Fault.cpp",
-            "-o",
-            obj,
-        ],
-        check=True,
-        timeout=30,
-    )
-    link = shlex.split((args.build / "CMakeFiles/exaflow.dir/link.txt").read_text())
-    exe = root / "fault"
-    index = link.index("-o") + 1
-    assert link[index] == "exaflow"
-    link[index] = exe
-    flags = [
-        "-Wl,--wrap=" + name
-        for name in (
-            "H5Dcreate2",
-            "H5Sselect_hyperslab",
-            "H5Dwrite",
-            "H5Fflush",
-            "H5Fclose",
-        )
-    ]
-    subprocess.run(
-        [link[0], obj, *flags, *link[1:]], cwd=args.build, check=True, timeout=60
-    )
-    return exe
-
-
 def gpu(args, root):
     devices = CORE["selected_devices"](os.environ, 2)
     env = dict(
@@ -141,39 +106,52 @@ def gpu(args, root):
         LBM_GPU_MAP=",".join(devices),
         OMP_NUM_THREADS="1",
     )
-    exe = fault_binary(args, root)
+    exe = build_trace(args, "fwh_fault")
     run(args.preprocess, root, CORE["TGV"])
     control = (
         CORE["BASE"].format(stop=4) + CORE["SAVE"].format(checkpoint=2) + options(SPEC)
     )
-    for point in ("selection", "write", "flush", "close"):
+    for case in ("selection", "write", "flush", "close", "full"):
+        full = case == "full"
+        point = "flush" if full else case
+        first = 8 if full else 2
+        inputs = control
+        if full:
+            inputs = (
+                CORE["BASE"].format(stop=17)
+                + CORE["SAVE"].format(checkpoint=first)
+                + options(SPEC)
+            )
         for rank in (0, 1):
-            work = root / f"{point}{rank}"
+            work = root / f"{case}{rank}"
             work.mkdir()
             (work / "package").symlink_to(root / "package")
-            (work / "case.inputs").write_text(control)
+            (work / "case.inputs").write_text(inputs)
+            fault = dict(env, P3_TEST_POINT=point, P3_TEST_RANK=str(rank))
+            if full:
+                fault["P3_TEST_FULL_BATCH"] = "1"
             log, seconds = mpi(
                 work,
                 [sys.executable, CORE["RANK_WRAPPER"], exe, "--config", "case.inputs"],
-                dict(env, P3_TEST_POINT=point, P3_TEST_RANK=str(rank)),
+                fault,
                 f"rank={rank}: {point} ",
             )
             assert "P3_INJECT " + point in log and "FWH_FINISH" not in log, log
-            assert (work / "state_2/Complete").is_file()
+            assert (work / f"state_{first}/Complete").is_file()
             assert (
-                not (work / "state_4/Complete").exists()
+                not (work / f"state_{2 * first}/Complete").exists()
                 and not (work / "fwh.xdmf").exists()
             )
-            with h5py.File(work / "fwh.h5") as f:
+            with archive_fixture(work / "fwh.h5") as f:
                 attrs = f["Metadata"].attrs
                 assert attrs["complete"] == 0
-                assert attrs["committed_count"] == (4 if point == "close" else 2)
+                assert attrs["committed_count"] == (4 if point == "close" else first)
             subprocess.run(
                 [
                     sys.executable,
                     "-B",
                     ROOT / "Postprocess/FWH/repair.py",
-                    work / "state_2",
+                    work / f"state_{first}",
                     "--output",
                     work / "prefix",
                 ],
@@ -182,9 +160,12 @@ def gpu(args, root):
                 env=dict(env, CUDA_VISIBLE_DEVICES=""),
                 timeout=30,
             )
-            assert [f.step for f in read_frames(work / "prefix.xdmf")] == [1, 2]
+            assert [f.step for f in read_frames(work / "prefix.xdmf")] == list(
+                range(1, first + 1)
+            )
             print(
-                f"PASS {point} rank={rank} exit={seconds:.3f}s recovered=2", flush=True
+                f"PASS {case} rank={rank} exit={seconds:.3f}s recovered={first}",
+                flush=True,
             )
 
     work = root / "marker"
@@ -201,7 +182,7 @@ def gpu(args, root):
     assert not (work / "fwh.xdmf").exists() and "FWH_FINISH" not in log
     print(f"PASS competing checkpoint marker protected exit={seconds:.3f}s", flush=True)
     # A truncated parent must not be published or silently treated as legacy.
-    data = work / "fwh.h5"
+    data = fixture_payload(work / "fwh.h5")
     with data.open("r+b") as file:
         file.truncate(data.stat().st_size // 2)
     (work / "case.inputs").write_text(

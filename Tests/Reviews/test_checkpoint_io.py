@@ -22,14 +22,16 @@ class CheckpointSummaryTest(unittest.TestCase):
                 "read": {"read_s": 2, "peak_rss_kib": {"0": 70}},
             }
 
-        summary = io_summary([trial("mpio", 2_000_000), trial("subfiling", 4_000_000)])
-        self.assertEqual(summary["mpio"]["max_rank_rss_kib"], 70)
-        self.assertEqual(summary["mpio"]["write"]["median_MB_per_second"], 2.5)
-        self.assertEqual(summary["mpio"]["read"]["median_MB_per_second"], 1)
+        summary = io_summary(
+            [trial("synthetic", 2_000_000), trial("subfiling", 4_000_000)]
+        )
+        self.assertEqual(summary["synthetic"]["max_rank_rss_kib"], 70)
+        self.assertEqual(summary["synthetic"]["write"]["median_MB_per_second"], 2.5)
+        self.assertEqual(summary["synthetic"]["read"]["median_MB_per_second"], 1)
         self.assertEqual(summary["subfiling"]["read"]["median_MB_per_second"], 2)
         self.assertEqual(summary["subfiling"]["write"]["max_seconds"], 3)
         for elapsed in (0, float("inf"), float("nan")):
-            invalid = trial("mpio", 2_000_000)
+            invalid = trial("synthetic", 2_000_000)
             invalid["read"]["read_s"] = elapsed
             with self.assertRaises(ValueError):
                 io_summary([invalid])

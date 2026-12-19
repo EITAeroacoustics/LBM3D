@@ -227,6 +227,7 @@ def main():
         work = root / "unrelated"
         work.mkdir()
         script = Path(shutil.copyfile(MODULE, root / "replay.py"))
+        shutil.copyfile(MODULE.with_name("subfiles.py"), root / "subfiles.py")
         for mode in ("relocated", "regions", "surfaces", "xml", "combined"):
             folder = root / "staging"
             shutil.copytree(HERE / "sample", folder)

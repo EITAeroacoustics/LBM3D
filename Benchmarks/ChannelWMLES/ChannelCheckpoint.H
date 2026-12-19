@@ -49,9 +49,9 @@ inline void Save(lbm3d::LBM3D const& solver, std::string const& path,
   auto const& field = solver.DistributionState();
   auto const step = solver.Step();
   AMREX_ALWAYS_ASSERT(step > 0 && step % 2 == 0);
-  auto const driver = io::AutoCheckpointDriver();
-  auto const id = io::WriteStateArchive(
-      storage, driver, path, field, Sizes(field), [&](int block) {
+  io::ValidateSubfiling();
+  auto const id =
+      io::WriteStateArchive(storage, path, field, Sizes(field), [&](int block) {
         auto const box = field.boxArray()[block];
         auto const count = box.numPts() * lbm3d::d3q19::ndir;
         amrex::Gpu::DeviceVector<Population> packed(count);
@@ -63,8 +63,7 @@ inline void Save(lbm3d::LBM3D const& solver, std::string const& path,
         return bytes;
       });
   std::ostringstream header;
-  header << step << ' ' << id << ' ' << (driver == io::StateDriver::Subfiling)
-         << ' ' << config;
+  header << step << ' ' << id << ' ' << 1 << ' ' << config;
   auto const text = header.str();
   auto const key = io::Digest(text.data(), text.size());
   int failed = 0;
@@ -82,9 +81,7 @@ inline void Save(lbm3d::LBM3D const& solver, std::string const& path,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed,
                                    "Cannot publish channel checkpoint");
   amrex::Print() << "CHANNEL_SAVE step=" << step << " key=" << key
-                 << " state=" << id
-                 << " subfiling=" << (driver == io::StateDriver::Subfiling)
-                 << "\n";
+                 << " state=" << id << " subfiling=" << 1 << "\n";
 }
 
 inline void Resume(lbm3d::CaseDefinition& problem, std::string const& path,
@@ -108,13 +105,12 @@ inline void Resume(lbm3d::CaseDefinition& problem, std::string const& path,
           actual == config && io::Digest(header.data(), header.size()) == key &&
           step > 0 && step < end && step % 2 == 0 && step % interval == 0,
       "Invalid channel checkpoint identity, statistics interval or final step");
-  auto const driver =
-      subfiling ? io::StateDriver::Subfiling : io::StateDriver::Mpio;
-  io::ValidateDriver(driver);
+  AMREX_ALWAYS_ASSERT(subfiling);
+  io::ValidateSubfiling();
   problem.initial_condition = [=](lbm3d::InitialStateWriter& writer) {
     writer.RestoreRaw(step, [&](DistributionFab& field) {
       io::ReadStateArchive(
-          storage, driver, id, path, field, Sizes(field),
+          storage, id, path, field, Sizes(field),
           [&](int block, std::string const& payload) {
             auto const box = field.boxArray()[block];
             auto const count = box.numPts() * lbm3d::d3q19::ndir;

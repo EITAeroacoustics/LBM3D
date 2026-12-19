@@ -15,13 +15,13 @@ namespace lbm3d::tests {
 template <class Test> int RunEbTest(int argc, char** argv, Test test) {
   int provided = MPI_THREAD_SINGLE;
   int const init_status =
-      MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided);
+      MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided);
   if (init_status != MPI_SUCCESS) {
     std::fprintf(stderr, "MPI_Init_thread failed with code %d.\n", init_status);
     return 1;
   }
-  if (provided < MPI_THREAD_FUNNELED) {
-    std::fprintf(stderr, "EB tests require MPI_THREAD_FUNNELED, got %d.\n",
+  if (provided < MPI_THREAD_MULTIPLE) {
+    std::fprintf(stderr, "EB tests require MPI_THREAD_MULTIPLE, got %d.\n",
                  provided);
     int const abort_status = MPI_Abort(MPI_COMM_WORLD, 1);
     std::fprintf(stderr, "MPI_Abort returned code %d.\n", abort_status);

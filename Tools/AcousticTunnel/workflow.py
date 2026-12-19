@@ -117,9 +117,6 @@ class Runner:
     def listen(self, action):
         folder = self.root / action
         folder.mkdir()
-        if action == "listen":
-            for f in ("fwh.xdmf", "fwh.h5"):
-                shutil.copy2(self.root / f, folder / f)
         archive = REPLAY[action]
         (folder / "job.inputs").write_text(job_config(self.sheet, archive))
         (folder / "observers.csv").write_text(observer_text(self.sheet, action))

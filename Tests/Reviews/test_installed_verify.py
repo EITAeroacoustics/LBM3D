@@ -210,7 +210,7 @@ class VerificationTest(unittest.TestCase):
     @staticmethod
     def snapshot(path, step, ranks, bad_clock=False, replace=None):
         content = (
-            f"LBM3D_RESTART_HDF5_2 {step} 4 mpio\n"
+            f"LBM3D_RESTART_HDF5_2 {step} 4 subfiling\n"
             + "".join(f"{ranks * 10 + level}\n" for level in range(4))
             + "".join(
                 f"{level} {(step << level) + int(bad_clock and level == 3)}\n"
@@ -274,9 +274,9 @@ class VerificationTest(unittest.TestCase):
     def diagnostics(path):
         step = path[-1]
         return (
-            f"LBM_RESTART path={path} step={step} driver=mpio\n"
+            f"LBM_RESTART path={path} step={step} driver=subfiling\n"
             f"# plan mapping=automatic coarse_fine=chen2006_v1 restart={path} "
-            f"restart_step={step} read_driver=mpio\n# CONFIG_OK solve\n"
+            f"restart_step={step} read_driver=subfiling\n# CONFIG_OK solve\n"
         )
 
     def test_all_levels_and_phases(self):
@@ -321,7 +321,7 @@ class VerificationTest(unittest.TestCase):
             "",
             good.replace("r1/", "r2/"),
             good.replace("step=1", "step=2"),
-            good.replace("driver=mpio", "driver=subfiling"),
+            good.replace("driver=subfiling", "driver=retired"),
             good.replace("coarse_fine=chen2006_v1", "coarse_fine=previous"),
             good.replace("restart_step=1", "restart_step=1 restart_step=2"),
             good.replace("# CONFIG_OK solve", ""),

@@ -48,6 +48,7 @@ def verify(runtime, temp):
         "SHA256SUMS",
         "repair.py",
         "replay.py",
+        "subfiles.py",
     }
 
     def replay(work, name):
@@ -74,14 +75,14 @@ def verify(runtime, temp):
         assert {k: v["body_id"] for k, v in info["surfaces"].items()} == bodies
         assert (info["first_step"], info["last_step"]) == (1, 2)
         if case == "Mixed":
-            before = [digest(w / name) for name in ("fwh.h5", "fwh.xdmf")]
+            before = {p.name: digest(p) for p in w.glob("fwh.*")}
             repair = [python, "-B", kit / "repair.py", "state_1", "--output", "prefix"]
             run(w, *repair)
             short = replay(w, "prefix")
             assert short["last_step"] == 1 and short["surfaces"] == info["surfaces"]
             assert short["samples"] * 2 == info["samples"]
             run(w, *repair, reject="output exists")
-            assert before == [digest(w / name) for name in ("fwh.h5", "fwh.xdmf")]
+            assert before == {p.name: digest(p) for p in w.glob("fwh.*")}
         print(case, info["samples"], info["sha256"], flush=True)
 
 

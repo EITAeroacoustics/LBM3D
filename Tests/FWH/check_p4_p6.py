@@ -42,7 +42,7 @@ def verify(work):
             [commands / name, *args],
             cwd=work,
             env=dict(
-                PATH="/usr/bin:/bin", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1"
+                PATH=os.pathsep.join([os.environ["FWH_PACK_BIN"], "/usr/bin", "/bin"]), OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1"
             ),
             text=True,
             capture_output=True,

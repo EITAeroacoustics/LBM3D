@@ -7,10 +7,9 @@
 
 namespace {
 struct Transfers {
-  int calls = 0, collective = 0, empty = 0;
+  int calls = 0, empty = 0;
   std::int64_t bytes = 0;
   double seconds = 0;
-  std::uint32_t cause = 0;
 } transfers;
 int exchanges = 0;
 } // namespace
@@ -30,15 +29,7 @@ extern "C" herr_t __wrap_H5Dwrite(hid_t set, hid_t type, hid_t mem, hid_t space,
   auto status = __real_H5Dwrite(set, type, mem, space, dxpl, values);
   transfers.seconds += PMPI_Wtime() - start;
   if (status >= 0 && dxpl != H5P_DEFAULT && mem != H5S_ALL) {
-    H5D_mpio_actual_io_mode_t mode{};
-    std::uint32_t local = 0, global = 0;
-    if (H5Pget_mpio_actual_io_mode(dxpl, &mode) < 0 ||
-        H5Pget_mpio_no_collective_cause(dxpl, &local, &global) < 0)
-      PMPI_Abort(MPI_COMM_WORLD, 2);
     ++transfers.calls;
-    transfers.collective += mode == H5D_MPIO_CONTIGUOUS_COLLECTIVE ||
-                            mode == H5D_MPIO_CHUNK_COLLECTIVE;
-    transfers.cause |= global;
     auto rows = H5Sget_select_npoints(mem);
     transfers.empty += rows == 0;
     transfers.bytes += rows * H5Tget_size(type);
@@ -56,10 +47,9 @@ extern "C" herr_t __wrap_H5Fclose(hid_t file) {
     int rank = 0;
     PMPI_Comm_rank(MPI_COMM_WORLD, &rank);
     std::fprintf(stderr,
-                 "FIELD_TRACE rank=%d file=%s writes=%d collective=%d empty=%d "
-                 "cause=%u bytes=%lld write_s=%.9g close_s=%.9g alltoall=%d\n",
-                 rank, path, transfers.calls, transfers.collective,
-                 transfers.empty, transfers.cause,
+                 "FIELD_TRACE rank=%d file=%s writes=%d empty=%d "
+                 "bytes=%lld write_s=%.9g close_s=%.9g alltoall=%d\n",
+                 rank, path, transfers.calls, transfers.empty,
                  static_cast<long long>(transfers.bytes), transfers.seconds,
                  close, exchanges);
     transfers = {};

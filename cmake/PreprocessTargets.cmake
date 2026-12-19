@@ -118,6 +118,9 @@ add_executable(exaflow_preprocess Source/Input/ConfigEntry.cpp)
 target_link_libraries(exaflow_preprocess PRIVATE exaflow_preprocess_objects)
 add_executable(lbm3d_preprocess_contract EXCLUDE_FROM_ALL Tests/Core/ContractInput.cpp)
 target_link_libraries(lbm3d_preprocess_contract PRIVATE exaflow_preprocess_objects)
+add_executable(exaflow_fwh_pack Postprocess/FWH/Pack.cpp)
+target_link_libraries(exaflow_fwh_pack PRIVATE AMReX::amrex_3d)
+install(TARGETS exaflow_fwh_pack RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 install(TARGETS exaflow_preprocess RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Runtime)
 
 add_executable(lbm3d_population_gradient_plan_contract EXCLUDE_FROM_ALL

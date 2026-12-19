@@ -92,51 +92,7 @@ for frame in read_frames("Tests/FWH/sample/fwh.xdmf"):
 
 运行 `python3 -B Tests/FWH/check_p2d.py` 验证双桨、同区桨毂、时钟与速度转换。每次只保留一对临时文件，详细结果见[验收记录](P2D_results.md)。
 
-## P2-E CPU MPI 分区与人工断点续写
-
-需要 Python 3.10+、NumPy、h5py、同套 Open MPI 的 `mpicxx` 与 `mpiexec`、C++17 及配套 Parallel HDF5。以工作站已验证的 Open MPI 4.1.2 和 Parallel HDF5 1.14.6 为例，传入含 `include` 和 `lib` 的安装前缀。Python 仅处理小型描述信息、测试调度和独立验算，允许使用串行 h5py。
-
-```bash
-python3 -B Tests/FWH/check_p2e.py --hdf5 /path/to/parallel-hdf5
-```
-
-[驱动脚本](check_p2e.py)在临时目录编译[人工并行写入试验](p2e_mpi.cpp)，顺序运行 1、2 和 4 个 CPU 进程。每个输出前缀仅含文件对，人工断点记录单独存放。结束后自动清除临时目录。以 `PASS P2-E` 和零退出码确认完成。每个任务输出一行 JSON，`ranks` 按进程依次记录本地采样点数、写入首行、写入行数、每帧跨进程发送行数、静态几何字节、复制及追加的字段字节，最后三列是对应阶段的秒数。空进程首行占位为 0。`source` 和 `output` 分别按 XML、HDF5 顺序给出文件摘要。
-
-[验证报告](P2E_results.md)说明人工授权的范围、反例和计时口径。此脚本只适用于冻结的四面人工试验，不能用于恢复实际仿真。
-
-## P2-F 固定批长的资源与写入测量
-
-沿用 P2-E 环境，另需 Linux `/proc/self/status` 和同一 HDF5 前缀下的 `bin/h5stat`。在单台主机上运行。输出路径应尚不存在。默认一轮，使用以下命令按正序和逆序各跑一轮。
-
-```bash
-python3 -B Tests/FWH/check_p2f.py --hdf5 /path/to/parallel-hdf5 --rounds 2 --output /tmp/p2f-ranks.csv
-```
-
-[测量脚本](check_p2f.py)固定批长为两帧，组合 24 或 96 个面元、4 或 40 帧以及 1、2、4 个 CPU 进程。四进程额外检查一个空进程。每项写出一对临时文件并独立回读，随后删除。每轮共 16 项、44 条进程记录。完整通过才生成 CSV。测量入口只接受上述微型人工矩阵。
-
-- `repeat,cells,frames,ranks,active,rank` 确定轮次、规模、总进程数、非空进程数及进程号。`local` 是每帧本地点数，`samples,sent_rows,segments,written_b` 为全程样本数、跨进程发送行数、非空字段写段数和净字段字节。`geometry_local_b` 为本地静态数组字节。
-- `batch_b,scratch_b` 是有序批缓存和临时收发或打包数组的最大容量。`cache_b` 是提交后观测到的最大 HDF5 元数据缓存。`rss_start_kib,rss_peak_kib` 是打开文件前的 RSS 与关闭后的进程高水位，单位 KiB。
-- 时间字段以秒计。`exchange_s` 为阻塞重排调用，`arrival_lag_s` 为各批从本进程就绪到最后一个进程就绪的时间差之和。`fields_s` 含字段对象操作及 `slice_s` 数据写段，`clock_s` 为时间轴，`commit_s` 为批次刷新与更新计数。`append_s` 包含这些追加阶段，`close_s` 含完成标志和关闭，`writer_s` 覆盖 MPI 端打开到关闭。
-- 从 `prep_s` 起为同一作业重复记录的全局量，统计时每个作业只取一次。包括描述信息预建、独立 XML 发布耗时和内存、三类原始数据字节、HDF5 元数据、跟踪空闲及未归类空间、两文件大小和数据集数。`_b` 表示字节。
-
-[逐进程记录](P2F_ranks.csv)和[验证报告](P2F_results.md)保留两轮结果。计时边界、波动和单机限制见报告。
-
-## P2-G 文件协议移交
-
-从仓库根目录生成 `EXAFLOW_FWH_V1` 移交包 1.0.0，使用不存在的输出文件路径及本机实际的依赖路径。以下命令复用 P2-B 的 ParaView 环境与 P2-E 的 MPI 环境。
-
-```bash
-python3 -B Tests/FWH/check_p2g.py --output /tmp/EXAFLOW_FWH_V1-1.0.0.zip \
-  --pvpython /path/to/pvpython --hdf5 /path/to/parallel-hdf5
-```
-
-[打包脚本](check_p2g.py)只收录明确列出的文件，在临时目录生成候选 ZIP，解压后从无关工作目录运行包内复验。整套检查通过后才复制出已测试的原始 ZIP，并输出其 SHA-256。生成和复验均不需要原求解器。包中保留相对模块路径，以下三个文件移至解压根目录。
-
-- [使用说明](v1/README.md)包含独立 CPU 读回、瞬时运动及完整复验命令。
-- [文件协议](v1/PROTOCOL.md)给出版本、路径、数组类型、参考系、身份和发布约定。
-- [预期摘要](v1/expected.json)对应冻结的双桨人工文件对。
-
-交付时核对 ZIP 摘要，解包后按包内说明执行 `--verify`。检查范围见[P2-G 记录](P2G_results.md)。更新协议或交付文件时应重建并复验，保留已移交版本的摘要。
+P2-E 至 G 的旧并行写入试验已归档。生产归档复验使用 P3、[联合断点](p5/check_joint.py)、[在线多域](p5/check_online.py)及[后处理交付](check_p6_delivery.py)。P2 离线人工样本显式标记 PortableExample。
 
 ## P3 固定盒真实流场接入
 
@@ -150,7 +106,7 @@ wall.model = resolved
 run.max_steps = 8
 checkpoint.prefix = state
 checkpoint.interval = 3
-checkpoint.hdf5_driver = mpio
+checkpoint.hdf5_driver = subfiling
 
 surface_sampling.output = fwh
 surface_sampling.interval_steps = 2
@@ -160,17 +116,17 @@ surface_sampling.envelope.lower_corner = 6.25 6.5 6.75
 surface_sampling.envelope.upper_corner = 9.75 9.5 9.25
 ```
 
-先执行 `exaflow --check-config run.inputs`，通过后执行 `exaflow --config run.inputs`。完成后打开 `fwh.xdmf`。回放入口为 `python3 -B Postprocess/FWH/replay.py /path/to/fwh.xdmf`。
+先执行 `exaflow --check-config run.inputs`，通过后执行 `exaflow --config run.inputs`。可视化时运行 `python3 Postprocess/FWH/subfiles.py fwh.h5 viz`，再打开 `viz/fwh.xdmf`。回放入口为 `python3 -B Postprocess/FWH/replay.py /path/to/fwh.xdmf`。
 
-- 未声明任何 `surface_sampling.*` 键时关闭。启用后必须指定无扩展名的输出前缀和至少一组具名包络参数。面名仅用字母、数字和下划线。复制最后四项并更改名字和几何即可添加第二个盒。所有面共用一对文件，禁止覆盖旧输出或与其他输出重名。
+- 未声明任何 `surface_sampling.*` 键时关闭。启用后必须指定无扩展名的输出前缀和至少一组具名包络参数。面名仅用字母、数字和下划线。复制最后四项并更改名字和几何即可添加第二个盒。所有面共用一组归档，禁止覆盖旧输出或与其他输出重名。
 - `interval_steps` 默认为 1。`start_step` 默认为 1，`end_step` 默认不限制。均为正绝对粗步，闭区间内只采间隔的整数倍。例中采步 2、4、6、8。窗口内没有到期步的配置会被拒绝。若仿真在首个到期步前结束，不生成空归档。
 - 长方体六面和圆柱两端盖就近对齐当地网格面。旧 `spacing` 输入必须被拒绝。每张面全部质心及八点支撑须在同一有效层。不同包络可位于不同层。预检核对掩码、跨层、边界、支撑和路径，输出行号、远端请求、批长及每帧字节数。预检不发布采样文件。
 - 从上例步 3 恢复时，在新配置中加入 `restart.path = state_3`，将 `checkpoint.prefix` 改成 `next`，将 `surface_sampling.output` 改成 `continued`。其他采样参数保持一致。执行相同预检和运行命令。新文件先复制第 2 步，再重新生成第 4、6、8 步。即便旧作业已完成也不使用旧尾段。
-- 断点记录父 H5 的绝对路径。恢复前保留它并保证所有进程可读。已发布文件对可一起搬迁用于回放，搬迁并不会更新旧断点中的路径。当前阶段不支持续算时改变采样配置、增删盒面或停用原有采样。普通未启用采样的断点沿用原格式。带 FW-H 授权的断点需使用支持该记录的求解器。
+- 断点记录父 H5 的绝对路径。恢复前保留它并保证所有进程可读。保留原路径、入口 inode、配置及所有分片。可视化副本不能用于恢复。当前阶段不支持续算时改变采样配置、增删盒面或停用原有采样。普通未启用采样的断点沿用原格式。带 FW-H 授权的断点需使用支持该记录的求解器。
 
 ### 归档校验与独立修复
 
-固定盒新文件在回放时自动核验内容。旧档显示 `structure-only`。遇到终点 XML 冲突时，停止原作业，保留断点及父 H5，执行 `python3 -B Postprocess/FWH/repair.py /case/state_16 --output /case/recovered`。只复制授权范围，禁止覆盖。见[使用要求和实测](P3_R1.md)。
+固定盒新文件在回放时自动核验内容。修复要求同版 `exaflow_fwh_pack` 在 PATH 中。遇到终点 XML 冲突时，停止原作业，保留断点及父 H5，执行 `python3 -B Postprocess/FWH/repair.py /case/state_16 --output /case/recovered`。只复制授权范围，禁止覆盖。见[使用要求和实测](P3_R1.md)。
 
 ### 生产回归
 
@@ -207,7 +163,7 @@ python3 -B Tests/FWH/check_p3_archive.py --preprocess "$PREPROCESS" --solver "$S
 CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PREPROCESS" --solver "$SOLVER" --restart-four
 ```
 
-常规安装提供求解器。独立恢复需另取同版 `Postprocess/FWH/repair.py` 与 `replay.py`，放在同一目录。P2-G 文件协议示例包不含求解器与断点修复工具。工作站复验清单及限制见 [R4 集成记录](P3_R4.md)。
+常规安装提供求解器。独立恢复需另取同版 `Postprocess/FWH/repair.py` 与 `replay.py`、`subfiles.py`，放在同一目录。P2-G 文件协议示例包不含求解器与断点修复工具。工作站复验清单及限制见 [R4 集成记录](P3_R4.md)。
 
 ### P4 静止固壁
 

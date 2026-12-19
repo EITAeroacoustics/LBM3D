@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import os
+import runpy
 from pathlib import Path
 import shlex
 import shutil
@@ -31,6 +32,11 @@ probe.slow.output_file = {name}-slow.csv
 probe.slow.fields = velocity_z
 probe.slow.interval_steps = 3
 """
+
+
+open_archive = runpy.run_path(
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+)["archive"]
 
 
 def checkpoint_snapshot(directory):
@@ -210,7 +216,6 @@ def main():
     if compare_segments or protect_paths:
         targets.add("probes")
     if "probes" in targets:
-        import h5py
         import numpy as np
 
     if args.only:
@@ -354,7 +359,7 @@ def main():
             return
         # Derive a cut-cell center from the independently written field.
         run(BASE + "volume.output = cells\n")
-        with h5py.File(work / "cells.h5") as volume:
+        with open_archive(work / "cells.h5") as volume:
             level = next(g for g in volume.values() if g.attrs["level"] == 3)
             assert level["fluid_valid"][16, 16, 16] == 0
             index = tuple(np.argwhere(level["cell_kind"][:] == 2)[0])

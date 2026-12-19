@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import struct
+import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -27,7 +28,7 @@ def si_authorization(prefix):
     signature = re.fullmatch(rb"LBM3D_SI_HDF5_1 ([0-9]{1,20})", lines[0])
     require(signature and int(signature[1]) <= v1.MASK, "invalid SI signature")
     clock = re.fullmatch(
-        rb"(?:mpio|subfiling) ([0-9]{1,10}) (-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)",
+        rb"subfiling ([0-9]{1,10}) (-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)",
         lines[1],
     )
     require(clock is not None, "invalid SI checkpoint header")
@@ -83,7 +84,10 @@ def authorization(checkpoint):
         )
         first = header.partition(b"\n")[0].split()
         require(
-            len(first) == 4 and first[1].isdigit() and first[2].isdigit(),
+            len(first) == 4
+            and first[1].isdigit()
+            and first[2].isdigit()
+            and first[3] == b"subfiling",
             "invalid checkpoint header",
         )
         step = int(first[1])
@@ -311,7 +315,8 @@ def repair(checkpoint, prefix):
     with tempfile.TemporaryDirectory(dir=prefix.parent, prefix=".fwh-") as tmp:
         data = Path(tmp) / h5.name
         entry = Path(tmp) / xml.name
-        with h5py.File(parent, "r") as src, h5py.File(data, "x") as dst:
+        scratch = Path(tmp) / "image"
+        with v1.open_archive(parent) as src, h5py.File(scratch, "x") as dst:
             profile = v1.child(src, "Metadata").attrs.get("integrity")
             require(
                 (profile == v1.ROTOR_PROFILE) == (rotors is not None),
@@ -329,6 +334,8 @@ def repair(checkpoint, prefix):
                 for name in sorted(dst["Surfaces"]):
                     seal = v1.unsigned(dst["Surfaces"][name]["Geometry"], "checksum")
                     checksum = v1.digest(struct.pack("<Q", seal), checksum)
+        subprocess.run(["exaflow_fwh_pack", scratch, data], check=True)
+        scratch.unlink()
         starts = 0
         for frame in v1.read_frames(entry):
             require(
@@ -344,12 +351,26 @@ def repair(checkpoint, prefix):
             "authorized prefix checksum mismatch",
         )
         # Link without replacing concurrent outputs. Publish the entry last.
-        os.link(data, h5)
+        config = data.with_name(f"{data.name}.subfile_{data.stat().st_ino}.config")
+        config.write_text(
+            config.read_text().replace(
+                str(data.parent.resolve()), str(h5.parent.resolve())
+            )
+        )
+        linked = []
         try:
-            os.link(entry, xml)
+            for source in [*data.parent.glob(data.name + ".subfile_*"), data, entry]:
+                target = prefix.parent / source.name
+                os.link(source, target)
+                linked.append((source, target))
         except BaseException:
-            if h5.exists() and not h5.is_symlink() and data.samefile(h5):
-                h5.unlink()
+            for source, target in reversed(linked):
+                if (
+                    target.exists()
+                    and not target.is_symlink()
+                    and source.samefile(target)
+                ):
+                    target.unlink()
             raise
     return xml
 
@@ -364,6 +385,7 @@ if __name__ == "__main__":
     try:
         print(repair(args.checkpoint, args.output))
     except (
+        subprocess.CalledProcessError,
         OSError,
         ValueError,
         KeyError,

@@ -19,7 +19,7 @@ from make_l_shape_stl import triangles
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
-from block_archive import blocks, checked_records  # noqa: E402
+from block_archive import blocks, checked_records, subfiles  # noqa: E402
 from sphere_test_common import write_sphere_stl  # noqa: E402
 
 
@@ -158,7 +158,13 @@ case.kind = uniform
         return result.stdout
 
     def check_corruption(case: Path) -> None:
-        bad = blocks(case / "EB2")[1].file
+        # The local one-IOC fixture stores all logical bytes in one shard.
+        def payload(stub):
+            with subfiles()["Stripes"](stub) as layout:
+                (part,) = layout.paths
+                return part
+
+        bad = payload(blocks(case / "EB2")[1].file)
         content = bad.read_bytes()
         bad.write_bytes(content[:-1])
         run(
@@ -179,7 +185,7 @@ case.kind = uniform
             failure="Invalid archive checksum",
         )
         bad.write_bytes(content)
-        old = blocks(case / "Level1/Surfels")[0].file
+        old = payload(blocks(case / "Level1/Surfels")[0].file)
         with h5py.File(old, "r+") as archive:
             archive["Records"][0] ^= 1
         run(2, reader, f"package.path={case}", failure="Invalid archive checksum")

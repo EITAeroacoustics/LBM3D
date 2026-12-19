@@ -1,7 +1,7 @@
-// Offline verifier for a pair of completed MPIO checkpoints. Compare the
+// Offline verifier for a pair of completed Subfiling checkpoints. Compare the
 // stored bytes, including boundary slots, without interpreting AA parity.
 #include "ArchiveDigest.H"
-#include <hdf5.h>
+#include "../../Source/CaseIO/Subfiling.H"
 
 #include <algorithm>
 #include <array>
@@ -136,12 +136,22 @@ int main(int argc, char** argv) {
     std::cerr << "Expected two State.h5 files and their level identities\n";
     return 2;
   }
+  int provided = MPI_THREAD_SINGLE;
+  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
+      MPI_SUCCESS)
+    return 1;
+  int result = 0;
   try {
-    Handle<H5Fclose> first(H5Fopen(argv[1], H5F_ACC_RDONLY, H5P_DEFAULT));
-    Handle<H5Fclose> second(H5Fopen(argv[2], H5F_ACC_RDONLY, H5P_DEFAULT));
+    Handle<H5Pclose> access(H5Pcreate(H5P_FILE_ACCESS));
+    if (!lbm3d::subfiling::Configure(access, MPI_COMM_SELF))
+      throw std::runtime_error("Subfiling requires MPI_THREAD_MULTIPLE");
+    Handle<H5Fclose> first(H5Fopen(argv[1], H5F_ACC_RDONLY, access));
+    Handle<H5Fclose> second(H5Fopen(argv[2], H5F_ACC_RDONLY, access));
     Compare(first, second, ParseIdentity(argv[3]), ParseIdentity(argv[4]));
   } catch (std::exception const& error) {
     std::cerr << error.what() << '\n';
-    return 1;
+    result = 1;
   }
+  MPI_Finalize();
+  return result;
 }

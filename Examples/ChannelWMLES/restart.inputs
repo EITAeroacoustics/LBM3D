@@ -18,4 +18,4 @@ log.wall_interval_steps = 20
 log.planar_profile_interval_steps = 20
 
 checkpoint.prefix = continuation
-checkpoint.hdf5_driver = mpio
+checkpoint.hdf5_driver = subfiling

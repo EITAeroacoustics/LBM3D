@@ -330,6 +330,7 @@ class SelectionTest(unittest.TestCase):
         p3 = regression.P3_COMMANDS
         self.assertIn("--with-p3", p3["r0"])
         self.assertEqual(commands("check_p3_r1.py"), [p3["r1"]])
+        self.assertEqual(commands("check_p3_r3.py"), [p3["r2"], p3["history"]])
         geometry = commands("P3Geometry.cpp")
         self.assertEqual(len(geometry), 2)
         self.assertTrue(all("lbm3d_p3_geometry" in step for step in geometry))
@@ -397,9 +398,6 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p2b": sorted(inputs),
                 "fwh-p2c": sorted(inputs),
                 "fwh-p2d": sorted(inputs),
-                "fwh-p2e": sorted(inputs),
-                "fwh-p2f": sorted(inputs),
-                "fwh-p2g": sorted(inputs),
                 "fwh-p3": sorted(inputs[2:5]),
                 "fwh-p4": sorted(inputs[2:5]),
                 "fwh-p4-r4": sorted(inputs[2:5]),
@@ -433,9 +431,6 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p2b": sorted(inputs),
                 "fwh-p2c": sorted(inputs[-2:]),
                 "fwh-p2d": sorted([inputs[0], *inputs[-2:]]),
-                "fwh-p2e": sorted([inputs[0], *inputs[-2:]]),
-                "fwh-p2f": sorted([inputs[0], *inputs[-2:]]),
-                "fwh-p2g": sorted([inputs[0], *inputs[2:]]),
                 "fwh-p3": [inputs[2]],
                 "fwh-p4": [inputs[2]],
             },
@@ -453,9 +448,6 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p5": [inputs[0]],
                 "fwh-p2c": sorted(inputs),
                 "fwh-p2d": sorted(inputs),
-                "fwh-p2e": [inputs[0]],
-                "fwh-p2f": [inputs[0]],
-                "fwh-p2g": sorted(inputs),
                 "fwh-p3": [inputs[0]],
                 "fwh-p4": [inputs[0]],
                 "fwh-p4-r4": [inputs[0]],
@@ -479,51 +471,18 @@ class SelectionTest(unittest.TestCase):
                 },
                 "fwh-p5": [inputs[0]],
                 "fwh-p2d": sorted(inputs),
-                "fwh-p2e": [inputs[0]],
-                "fwh-p2g": sorted(inputs),
             },
         )
         self.assertFalse(result["jobs"] or result["unmapped"])
         self.assertIn("fwh-p2d", regression.plan([], full=True)["additional"])
         self.assertIn("fwh-p2d", regression.plan(inputs, core_only=True)["excluded"])
 
-    def test_fwh_mpi_scope(self):
-        inputs = ["Tests/FWH/p2e_mpi.cpp", "Tests/FWH/check_p2e.py"]
-        result = regression.plan(inputs)
-        self.assertEqual(
-            result["additional"],
-            {
-                "fwh-p2e": sorted(inputs),
-                "fwh-p2f": sorted(inputs),
-                "fwh-p2g": sorted(inputs),
-            },
-        )
-        self.assertFalse(result["jobs"] or result["unmapped"])
-        self.assertIn("fwh-p2e", regression.plan([], full=True)["additional"])
-        self.assertIn("fwh-p2e", regression.plan(inputs, core_only=True)["excluded"])
-
-    def test_fwh_resource_scope(self):
-        script = "Tests/FWH/check_p2f.py"
-        report = "Tests/FWH/P2F_ranks.csv"
-        result = regression.plan([script, report])
-        self.assertEqual(result["additional"], {"fwh-p2f": [script]})
-        self.assertEqual(result["local_only"], [report])
-        self.assertFalse(result["jobs"] or result["unmapped"])
-        self.assertIn("fwh-p2f", regression.plan([], full=True)["additional"])
-        self.assertIn("fwh-p2f", regression.plan([script], core_only=True)["excluded"])
-
-    def test_fwh_handoff_scope(self):
-        inputs = [
-            "Tests/FWH/check_p2g.py",
-            "Tests/FWH/v1/PROTOCOL.md",
-            "Tests/FWH/v1/README.md",
-            "Tests/FWH/v1/expected.json",
-        ]
-        result = regression.plan(inputs)
-        self.assertEqual(result["additional"], {"fwh-p2g": sorted(inputs)})
-        self.assertFalse(result["jobs"] or result["unmapped"])
-        self.assertIn("fwh-p2g", regression.plan([], full=True)["additional"])
-        self.assertIn("fwh-p2g", regression.plan(inputs, core_only=True)["excluded"])
+    def test_fwh_active_archive_gates(self):
+        gates = regression.plan([], full=True)["additional"]
+        for label in ("fwh-p3", "fwh-p5", "fwh-p6-delivery"):
+            self.assertIn(label, gates)
+        for suffix in "efg":
+            self.assertNotIn("fwh-p2" + suffix, gates)
 
     def test_kernel_policy_headers(self):
         for name, jobs in (
@@ -536,7 +495,7 @@ class SelectionTest(unittest.TestCase):
                 self.assertLessEqual(jobs, plan["jobs"].keys())
 
     def test_archive_change_selects_checkpoint_and_field_checks(self):
-        for unit in ("BlockArchive", "Hdf5Archive"):
+        for unit in ("BlockArchive", "Hdf5Archive", "Subfiles", "Subfiling"):
             with self.subTest(unit=unit):
                 plan = regression.plan([f"Source/CaseIO/{unit}.cpp"])
                 checks = {"75", "fault", "78write", "78", "79", "80", "82"}
@@ -615,8 +574,6 @@ class SelectionTest(unittest.TestCase):
                 "flat-replay",
                 "a5-decay",
                 "m3-windows",
-                "m3-mature",
-                "m3-stl",
             }
             <= expanded["jobs"].keys()
         )

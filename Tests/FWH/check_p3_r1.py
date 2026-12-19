@@ -11,12 +11,11 @@ import tempfile
 import threading
 import time
 
-import h5py
 
 HERE = Path(__file__).resolve().parent
 CPU = HERE.parents[1] / "Postprocess/FWH"
 sys.path[:0] = [str(HERE), str(CPU)]
-from check_p3 import CORE, SPEC, options, run  # noqa: E402
+from check_p3 import fixture_payload, archive_fixture, CORE, SPEC, options, run  # noqa: E402
 from check_p3_r0 import check_with_p3, marker, prepare_package  # noqa: E402
 from replay import read_frames, summarize, INTEGRITY  # noqa: E402
 
@@ -36,7 +35,7 @@ def check(args, root, prepared=None):
     work = produce("single job", 1)
     entry = work / "fwh.xdmf"
     data = work / "fwh.h5"
-    original = data.read_bytes()
+    original = fixture_payload(data).read_bytes()
     reference = summarize(entry)
     assert reference["last_step"] == 16
     assert next(read_frames(entry)).integrity == INTEGRITY
@@ -44,7 +43,7 @@ def check(args, root, prepared=None):
     assert summarize(dual / "fwh.xdmf") == reference
     tools = root / "portable tools"
     tools.mkdir()
-    for program in ("repair.py", "replay.py"):
+    for program in ("repair.py", "replay.py", "subfiles.py"):
         shutil.copyfile(CPU / program, tools / program)
 
     def replay(reader, xml):
@@ -66,7 +65,7 @@ def check(args, root, prepared=None):
 
     def recover(name, stop=16, reason=None, source=work):
         target = root / name
-        before = (source / "fwh.h5").read_bytes()
+        before = fixture_payload(source / "fwh.h5").read_bytes()
         command = [
             sys.executable,
             "-B",
@@ -83,7 +82,7 @@ def check(args, root, prepared=None):
             capture_output=True,
             timeout=40,
         )
-        assert (source / "fwh.h5").read_bytes() == before
+        assert fixture_payload(source / "fwh.h5").read_bytes() == before
         assert not list(root.glob(".fwh-*"))
         xml = target.with_suffix(".xdmf")
         if reason:
@@ -102,8 +101,8 @@ def check(args, root, prepared=None):
         ("index", "Geometry/connectivity", slice(2, 4)),
         ("checksum", "Fields/00000001", None),
     ):
-        data.write_bytes(original)
-        with h5py.File(data, "r+") as f:
+        fixture_payload(data).write_bytes(original)
+        with archive_fixture(data, "r+") as f:
             field = f["Surfaces/outer/" + key]
             if case == "index":
                 field[loc] = field[loc][::-1]
@@ -127,16 +126,16 @@ def check(args, root, prepared=None):
         "PASS changed fields, geometry, connectivity and missing seal rejected",
         flush=True,
     )
-    data.write_bytes(original)
-    with h5py.File(data, "r+") as file:
+    fixture_payload(data).write_bytes(original)
+    with archive_fixture(data, "r+") as file:
         file["Time/time"][3] += 0.25
     recover("clock", reason="time step mismatch")
-    data.write_bytes(original)
-    with h5py.File(data, "r+") as file:
+    fixture_payload(data).write_bytes(original)
+    with archive_fixture(data, "r+") as file:
         file["Regions/fixed/Motion"].attrs.modify("motion_type", "invalid")
     recover("motion", reason="unknown motion")
-    data.write_bytes(original)
-    with h5py.File(data, "r+") as file:
+    fixture_payload(data).write_bytes(original)
+    with archive_fixture(data, "r+") as file:
         del file["Metadata"].attrs["integrity"]
     recover("profile", reason="requires P3_ROWS_1")
     try:
@@ -145,16 +144,15 @@ def check(args, root, prepared=None):
         assert "integrity profile" in str(exc)
     else:
         raise AssertionError("missing profile silently downgraded")
-    data.write_bytes(original)
+    fixture_payload(data).write_bytes(original)
     entry.write_bytes(b"protected")
     fixed = recover("fixed")
     assert summarize(fixed) == reference and entry.read_bytes() == b"protected"
     moved = root / "moved"
     moved.mkdir()
-    for suffix in (".xdmf", ".h5"):
-        shutil.copyfile(
-            fixed.with_suffix(suffix), moved / fixed.with_suffix(suffix).name
-        )
+    shutil.copyfile(fixed, moved / fixed.name)
+    for part in fixed.parent.glob(fixed.with_suffix(".h5").name + "*"):
+        os.link(part, moved / part.name)
     replay(tools / "replay.py", moved / fixed.name)
     print("PASS portable CPU repair, relocated pair and CLI digest", flush=True)
     (root / "taken.xdmf").write_bytes(b"keep")
@@ -177,7 +175,7 @@ def check(args, root, prepared=None):
         "PASS terminal 16, protected XML, no overwrite, independent checkpoint seal",
         flush=True,
     )
-    with h5py.File(data, "r+") as f:
+    with archive_fixture(data, "r+") as f:
         f["Metadata"].attrs.modify("complete", 0)
         f["Surfaces/envelope/Fields/00000008/velocity"][0, 0] += 0.125
     partial = recover("partial", 8)
@@ -185,16 +183,16 @@ def check(args, root, prepared=None):
     assert [f.field_digest for f in read_frames(partial)] == [
         f.field_digest for f in expected
     ]
-    with h5py.File(partial.with_suffix(".h5")) as f:
+    with archive_fixture(partial.with_suffix(".h5")) as f:
         assert (
             len(f["Surfaces/outer/Fields"]) == 8
             and f["Metadata"].attrs["end_step"] == 8
         )
-    data.write_bytes(original)
+    fixture_payload(data).write_bytes(original)
     resumed = produce("continued", 1, f"restart.path = {dual}/state_8\n")
     pair = recover("segments", source=resumed)
     assert summarize(pair) == summarize(resumed / "fwh.xdmf")
-    with h5py.File(resumed / "fwh.h5", "r+") as f:
+    with archive_fixture(resumed / "fwh.h5", "r+") as f:
         f["Time/segment_start"][1] = 7
     recover("shift", reason="checksum mismatch", source=resumed)
     print(

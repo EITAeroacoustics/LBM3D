@@ -1,13 +1,17 @@
 """Core multi-region publication. Input packages are read-only."""
 
 import argparse
+import sys
 from pathlib import Path
 import tempfile
 
-import h5py
 
 from check_joint import launch
 from verify import close, read_frames, same
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from check_p3 import archive_fixture  # noqa: E402
 
 
 def test(args, folder):
@@ -61,7 +65,7 @@ def test(args, folder):
     header.write_bytes(header.read_bytes() + b"x")
     run("badheader", "child", 1, "joint checkpoint marker mismatch")
     header.write_bytes(header.read_bytes()[:-1])
-    with h5py.File(path / "Domain_7/State.h5", "r+") as data:
+    with archive_fixture(path / "Domain_7/State.h5", "r+") as data:
         data["AA"][0] += 1
     run("corrupt", "child", 2, "checksum")
     (path / "Complete").unlink()

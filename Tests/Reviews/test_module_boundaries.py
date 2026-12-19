@@ -37,6 +37,18 @@ class ModuleBoundariesTest(unittest.TestCase):
         path.write_text(text)
         return path
 
+    def test_application_uses_point_layout(self):
+        self.write("Sampling/PointLayout.H")
+        self.write("Application/RunDiagnostics.H", "#include <PointLayout.H>")
+        self.assertEqual(check_repository(self.root), [])
+        for header in ("PointGather.H", "SamplePointPlan.H"):
+            with self.subTest(header=header):
+                self.write(f"Sampling/{header}")
+                self.write("Application/RunDiagnostics.H", f'#include "{header}"')
+                findings = check_repository(self.root)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("PointLayout.H", findings[0])
+
     def test_fwh_public_types_and_direction(self):
         self.write("Model/CaseRegion.H")
         self.write("Solver/MultiRegionDriver.H", "#include <CaseRegion.H>")

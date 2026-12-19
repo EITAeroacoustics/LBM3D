@@ -40,9 +40,18 @@ void Produce(bool owner, bool missing) {
 }
 #ifndef FRAME_ONLY
 #include <AMReX.H>
+#include <mpi.h>
 #include <ParallelSeries.H>
 #include <type_traits>
 int main(int argc, char** argv) {
+  int provided = MPI_THREAD_SINGLE;
+  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
+      MPI_SUCCESS)
+    return 1;
+  if (provided != MPI_THREAD_MULTIPLE) {
+    MPI_Abort(MPI_COMM_WORLD, 1);
+    return 1;
+  }
   amrex::Initialize(argc, argv, false);
   using namespace lbm3d::series;
   static_assert(!std::is_copy_constructible_v<File> &&
@@ -62,5 +71,6 @@ int main(int argc, char** argv) {
   f.End();
   Produce(mpi::MyProc() == 1, argc > 1);
   amrex::Finalize();
+  return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;
 }
 #endif

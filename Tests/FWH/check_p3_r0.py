@@ -5,11 +5,19 @@ from pathlib import Path
 import sys
 import tempfile
 
-import h5py
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_p3 import CORE, SPEC, check_p3, options, read_frames, run  # noqa: E402
+from check_p3 import (
+    fixture_payload,
+    archive_fixture,
+    CORE,
+    SPEC,
+    check_p3,
+    options,
+    read_frames,
+    run,
+)  # noqa: E402
 
 
 def marker(header):
@@ -147,7 +155,7 @@ def check(args, root, prepared=None):
     )
 
     parent = original / "fwh.h5"
-    pristine = parent.read_bytes()
+    pristine = fixture_payload(parent).read_bytes()
     for name, key, value in (
         ("missing", "complete", None),
         ("unexpected", "complete", 9),
@@ -161,13 +169,13 @@ def check(args, root, prepared=None):
         ("future", "format", "EXAFLOW_FWH_V2"),
         ("semantics", "pressure_definition", "absolute"),
     ):
-        parent.write_bytes(pristine)
-        with h5py.File(parent, "r+") as f:
+        fixture_payload(parent).write_bytes(pristine)
+        with archive_fixture(parent, "r+") as f:
             attrs = f["Metadata"].attrs
             del attrs[key]
             if value is not None:
                 attrs[key] = value
-        before = parent.read_bytes()
+        before = fixture_payload(parent).read_bytes()
         if args.legacy and name in ("missing", "unexpected", "real"):
             job(name + "_old", original, exe=args.legacy, preflight=True)
         job(
@@ -177,10 +185,10 @@ def check(args, root, prepared=None):
             reason=key,
             ranks=2 if name == "unexpected" else 1,
         )
-        assert parent.read_bytes() == before
+        assert fixture_payload(parent).read_bytes() == before
     print("PASS 11 parent guards, no output, parent unchanged", flush=True)
-    parent.write_bytes(pristine)
-    with h5py.File(parent, "r+") as f:
+    fixture_payload(parent).write_bytes(pristine)
+    with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("solver_version", "exaflow-0.1.1")
     if args.legacy:
         job(
@@ -191,7 +199,7 @@ def check(args, root, prepared=None):
             reason="solver_version",
         )
     compare(job("patch", original, ranks=2))
-    with h5py.File(parent, "r+") as f:
+    with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("complete", 0)
         # Model a crash between end_step and committed_count writes.
         f["Metadata"].attrs.modify("committed_count", 1)
@@ -201,15 +209,15 @@ def check(args, root, prepared=None):
         assert "/Metadata@complete" in str(exc), exc
     else:
         raise AssertionError("incomplete archive accepted by offline reader")
-    before = parent.read_bytes()
+    before = fixture_payload(parent).read_bytes()
     compare(job("partial", original))
-    assert parent.read_bytes() == before
+    assert fixture_payload(parent).read_bytes() == before
     print("PASS simulated patch version and valid incomplete prefix", flush=True)
 
     # R1 must reject the same modified value in both readers.
-    parent.write_bytes(pristine)
+    fixture_payload(parent).write_bytes(pristine)
     entry = parent.with_suffix(".xdmf")
-    with h5py.File(parent, "r+") as f:
+    with archive_fixture(parent, "r+") as f:
         velocity = f["Surfaces/envelope/Fields/00000000/velocity"]
         velocity[0, 0] += 0.125
     job("tamper", original, preflight=True, reason="checksum mismatch")
@@ -221,11 +229,14 @@ def check(args, root, prepared=None):
         raise AssertionError("modified velocity passed offline verification")
 
     # Recreate the state after an XML conflict, without racing the file system.
-    parent.write_bytes(pristine)
+    fixture_payload(parent).write_bytes(pristine)
     xml = entry.read_bytes()
     entry.write_bytes(b"protected")
     same = job("same_step", original, step=4)
-    assert entry.read_bytes() == b"protected" and parent.read_bytes() == pristine
+    assert (
+        entry.read_bytes() == b"protected"
+        and fixture_payload(parent).read_bytes() == pristine
+    )
     assert not list(same.glob("fwh.*"))
     print(
         "PASS sealed replay and no-step restart preserves conflict",
@@ -247,7 +258,7 @@ def check_migration(original, job, compare):
             if 'Name="Integrity"' not in line and 'Name="SamplingSignature"' not in line
         )
     )
-    with h5py.File(data, "r+") as f:
+    with archive_fixture(data, "r+") as f:
         for name in ("integrity", "time_step", "sampling_signature"):
             del f["Metadata"].attrs[name]
     for case, group, key in (
@@ -271,9 +282,9 @@ def check_migration(original, job, compare):
         )
         assert not list(work.glob(".fwh-history-*"))
         assert data.read_bytes() == before
-        with h5py.File(data, "r+") as f:
+        with archive_fixture(data, "r+") as f:
             del f[group].attrs[key]
-    with h5py.File(data, "r+") as f:
+    with archive_fixture(data, "r+") as f:
         del f["Surfaces/envelope/Fields/00000001"].attrs["checksum"]
     before = data.read_bytes()
     frames = list(read_frames(entry))

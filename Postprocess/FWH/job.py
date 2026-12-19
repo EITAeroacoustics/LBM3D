@@ -421,7 +421,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
         entry.is_file(),
         f"{locations['input.file']}: expected regular XDMF at {entry.absolute()}. Keep the matching H5 beside it.",
     )
-    with open_pair(entry) as (source, file, _, _, info, meta):
+    with open_pair(entry) as (source, file, filename, _, info, meta):
         pair.identify(source, file)
         count = meta["committed_count"]
         require(count >= 2, "insufficient frames")
@@ -439,7 +439,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
         require(math.isfinite(span) and span > 0, "invalid sampling span")
         record["estimated_interval"] = span / (count - 1)
         frequencies(record, bins, record["estimated_interval"], count, estimated=True)
-        record["archive"] = str(Path(file.filename).absolute())
+        record["archive"] = str(entry.with_name(filename).absolute())
         record["output_report"] = (
             str(report_path(target).absolute()) if target else None
         )
@@ -547,6 +547,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
                     "acoustic.py",
                     "job.py",
                     "replay.py",
+                    "subfiles.py",
                     "motion.py",
                     "rotating.py",
                 )

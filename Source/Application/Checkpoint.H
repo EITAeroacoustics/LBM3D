@@ -47,8 +47,6 @@ private:
   std::map<std::string, Extension> m_extensions;
   void ReadExtensions(std::string const& suffix);
   std::string EncodeExtensions() const;
-  case_io::StateDriver m_reader = case_io::StateDriver::Mpio;
-  case_io::StateDriver m_writer = case_io::StateDriver::Mpio;
   std::vector<std::uint64_t> m_identities;
   int m_interval = 0, m_step = 0;
 };

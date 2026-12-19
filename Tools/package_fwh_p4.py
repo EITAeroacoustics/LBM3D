@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def package(runtime, output):
     examples = runtime / "share/exaflow"
     files = {"README.md": ROOT / "Docs/FWH-P4.md"}
-    for tool in ("replay.py", "repair.py"):
+    for tool in ("replay.py", "repair.py", "subfiles.py"):
         files[tool] = ROOT / "Postprocess/FWH" / tool
     for case in ("Single", "Dual", "Mixed"):
         single = case == "Single"

@@ -8,7 +8,8 @@
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
-#include <hdf5.h>
+#include "../CaseIO/Subfiling.H"
+#include "../CaseIO/Subfiles.H"
 #include <filesystem>
 #include <vector>
 #include <string>
@@ -123,19 +124,17 @@ class File {
     path = name;
     writable = mode != H5F_ACC_RDONLY;
     auto access = H5Pcreate(H5P_FILE_ACCESS);
-    // H5Pset_fapl_mpio may duplicate the communicator. Do not let only a
-    // subset of the ranks enter it after a local allocation failure.
-    Agree(access >= 0, "file access allocation " + path);
-    Agree(H5Pset_fapl_mpio(access, mpi::Communicator(), MPI_INFO_NULL) >= 0,
-          "file access " + path);
+    bool valid = mode == H5F_ACC_EXCL || !mpi::IOProcessor() ||
+                 subfiling::Files{}.Load(path);
+    Agree(access >= 0 && valid, "file access or invalid HDF5 subfiles " + path);
+    Agree(subfiling::Configure(access, mpi::Communicator()),
+          "Subfiling requires MPI_THREAD_MULTIPLE: " + path);
     file = mode == H5F_ACC_EXCL
                ? H5Fcreate(path.c_str(), mode, H5P_DEFAULT, access)
                : H5Fopen(path.c_str(), mode, access);
     auto close = H5Pclose(access);
     transfer = H5Pcreate(H5P_DATASET_XFER);
-    Agree(file >= 0 && close >= 0 && transfer >= 0 &&
-              H5Pset_dxpl_mpio(transfer, H5FD_MPIO_COLLECTIVE) >= 0,
-          "open " + path);
+    Agree(file >= 0 && close >= 0 && transfer >= 0, "open " + path);
   }
 
 public:
@@ -167,11 +166,13 @@ public:
     Check(Active() && writable, "not writable " + path);
     Agree(H5Fflush(file, H5F_SCOPE_GLOBAL) >= 0, "flush " + path);
   }
+  enum class Coverage { Partial, Complete };
   template <class T>
   void Rows(std::string const& key, hsize_t total, hsize_t first, hsize_t count,
-            hsize_t width, T* data, bool read) const {
+            hsize_t width, T* data, bool read,
+            Coverage coverage = Coverage::Partial) const {
     TransferRows(key, total, first, count, width, data,
-                 read ? Operation::Read : Operation::Create);
+                 read ? Operation::Read : Operation::Create, coverage);
   }
   // The logical interval is identical on every rank. Only the I/O rank
   // selects elements, including during append validation.
@@ -207,8 +208,8 @@ private:
   // One contiguous interval per rank. All ranks enter, including empty owners.
   template <class T>
   void TransferRows(std::string const& key, hsize_t total, hsize_t first,
-                    hsize_t count, hsize_t width, T* data,
-                    Operation operation) const {
+                    hsize_t count, hsize_t width, T* data, Operation operation,
+                    Coverage coverage = Coverage::Partial) const {
     bool read =
         operation == Operation::Read || operation == Operation::ReadAxis;
     bool axis = operation != Operation::Read && operation != Operation::Create;
@@ -246,6 +247,10 @@ private:
         Check(H5Pset_chunk(p, 1, &chunk) >= 0 &&
                   H5Pset_alloc_time(p, H5D_ALLOC_TIME_EARLY) >= 0,
               key);
+      // Only disjoint, exhaustive writes can omit initialization. Extendible
+      // axes and ordinary row selections retain the HDF5 default.
+      if (operation == Operation::Create && coverage == Coverage::Complete)
+        Check(H5Pset_fill_time(p, H5D_FILL_TIME_NEVER) >= 0, key);
       d = H5Dcreate2(file, key.c_str(), Type<T>(), s, H5P_DEFAULT, p,
                      H5P_DEFAULT);
       Check(d >= 0 && H5Pclose(p) >= 0 && H5Sclose(s) >= 0, key);

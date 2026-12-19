@@ -318,6 +318,16 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
                 target_module = target.relative_to(root).parts[1]
                 dependency = source_target(target.relative_to(root))
                 if (
+                    module.name == "Application"
+                    and target_module == "Sampling"
+                    and target.name in {"PointGather.H", "SamplePointPlan.H"}
+                ):
+                    findings.append(
+                        f"{path.relative_to(root)} includes {include} "
+                        "instead of the PointLayout.H sampling contract"
+                    )
+                    continue
+                if (
                     target_module != module.name
                     and target_module not in ALLOWED_IMPORTS[module.name]
                     and (

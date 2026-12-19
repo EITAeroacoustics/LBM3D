@@ -12,11 +12,14 @@ import numpy as np
 import h5py
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_p3 import CORE, SPEC, options, read_frames, run  # noqa: E402
+from check_p3 import subfiles, archive_fixture, CORE, SPEC, options, read_frames, run  # noqa: E402
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    for part in sorted(path.parent.glob(path.name + "*")):
+        digest.update(part.read_bytes())
+    return digest.hexdigest()
 
 
 def verify_pair(path, reference, starts):
@@ -36,6 +39,9 @@ def verify_pair(path, reference, starts):
 
 
 def paraview(exe, entry, frames):
+    export = entry.parent / "viz"
+    subfiles["export"](entry.with_suffix(".h5"), export)
+    entry = export / entry.name
     output = entry.with_suffix(".json")
     subprocess.run(
         [exe, Path(__file__).with_name("read_p3_paraview.py"), entry, output],
@@ -75,22 +81,28 @@ def check(args, root):
     outer = options("4 4 4 12 12 12 2", "outer", "")
     sample = inner + outer
 
-    def job(name, extra="", ranks=1, control=sample, check=False, reason=None):
+    def job(name, extra="", ranks=1, control=sample, check=False, reason=None, stop=8):
         w = root / name
         w.mkdir()
         (w / "package").symlink_to(root / "package")
         log = run(
-            args.solver, w, base + extra + control, ranks, check=check, reject=reason
+            args.solver,
+            w,
+            CORE["BASE"].format(stop=stop) + extra + control,
+            ranks,
+            check=check,
+            reject=reason,
         )
         if check or reason:
             assert not list(w.glob("fwh.*"))
         return log
 
-    job("original", save)
+    original = job("original", save)
+    assert "FWH_BATCH " not in original and "FWH_BUFFER " not in original
     parent = root / "original/fwh.h5"
     reference = list(read_frames(parent.with_suffix(".xdmf")))
     verify_pair(parent.with_suffix(".xdmf"), reference, [0])
-    with h5py.File(parent, "r+") as data:
+    with archive_fixture(parent, "r+") as data:
         for name in ("outer", "envelope"):
             for i in (2, 3):
                 data[f"Surfaces/{name}/Fields/{i:08d}/velocity"][:, 0] += 1.0
@@ -123,8 +135,59 @@ def check(args, root):
         for key, array in replay[0].fields["outer"].items():
             np.testing.assert_array_equal(array, reference[1].fields["outer"][key])
     defaults = sample.replace("surface_sampling.interval_steps = 2\n", "")
-    job("default", control=defaults, ranks=2)
-    assert [f.step for f in read_frames(root / "default/fwh.xdmf")] == list(range(1, 9))
+    # Follow a full batch with a checkpoint inside the next batch.
+    alias = options(SPEC, "alias", "")
+    log = job(
+        "default",
+        "log.resource_usage = 1\n" + CORE["SAVE"].format(checkpoint=11),
+        ranks=2,
+        control=defaults + alias,
+        stop=12,
+    )
+    batches = {}
+    requested = {}
+    rows = {}
+    buffers = {}
+    for line in log.splitlines():
+        if line.startswith(("FWH_BATCH ", "FWH_PLAN ", "FWH_BUFFER phase=write ")):
+            values = dict(pair.split("=", 1) for pair in line.split() if "=" in pair)
+            rank = int(values["rank"])
+            if line.startswith("FWH_BATCH "):
+                assert rank not in batches and int(values["surfaces"]) == 3
+                batches[rank] = int(values["reads"])
+            elif line.startswith("FWH_BUFFER "):
+                assert rank not in buffers and int(values["component_bytes"]) == 0
+                buffers[rank] = int(values["row_bytes"])
+            else:
+                rows[rank] = max(rows.get(rank, 0), int(values["rows"]))
+                if line.split()[1] != "alias":
+                    requested[rank] = requested.get(rank, 0) + int(values["reads"])
+    assert batches.keys() == requested.keys() == {0, 1}
+    assert all(batches[r] <= requested[r] for r in batches)
+    assert buffers.keys() == rows.keys() == batches.keys()
+    # One panel workspace across all surfaces and both full and partial batches.
+    assert all(buffers[r] == rows[r] * 5 * 8 for r in rows)
+    with archive_fixture(root / "default/fwh.h5") as archive:
+        for surface in archive["Surfaces"].values():
+            for frame in surface["Fields"].values():
+                for field in frame.values():
+                    props = field.id.get_create_plist()
+                    assert props.get_fill_time() == h5py.h5d.FILL_TIME_NEVER
+    assert "FWH_IO data_flush=" in log
+    default_frames = list(read_frames(root / "default/fwh.xdmf"))
+    assert [f.step for f in default_frames] == list(range(1, 13))
+    job(
+        "drained",
+        f"restart.path = {root}/default/state_11\n",
+        control=defaults + alias,
+        stop=12,
+    )
+    resumed = list(read_frames(root / "drained/fwh.xdmf"))
+    assert [f.row for f in resumed if f.segment_start] == [0, 11]
+    assert [f.field_digest for f in resumed] == [f.field_digest for f in default_frames]
+    for frame in default_frames:
+        for field, data in frame.fields["envelope"].items():
+            np.testing.assert_array_equal(frame.fields["alias"][field], data)
     job(
         "emptywindow",
         control=window.replace("end_step = 5", "end_step = 3"),
@@ -257,7 +320,7 @@ def check(args, root):
     )
     job("overlap", "volume.output = fwh\n", check=True, reason="fwh")
     job("duplicate", control=sample + sample, check=True, reason="surface_sampling")
-    with h5py.File(parent, "r+") as data:
+    with archive_fixture(parent, "r+") as data:
         data["Surfaces/outer/Fields/00000000/velocity"][0, 1] += 0.001
     job("damaged", restart, 2, check=True, reason="checksum mismatch")
     parent.unlink()
@@ -306,7 +369,10 @@ def compare_baseline(args, root):
             "state_2/AA_0/State.h5",
             "state_2/AA_1/State.h5",
         ):
-            with h5py.File(root / "base" / key) as f, h5py.File(w / key) as g:
+            with (
+                archive_fixture(root / "base" / key) as f,
+                archive_fixture(w / key) as g,
+            ):
 
                 def datasets(h):
                     out = {}

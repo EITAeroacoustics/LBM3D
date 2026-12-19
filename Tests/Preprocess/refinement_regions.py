@@ -4,13 +4,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
+import runpy
 from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
 
-import h5py
 import numpy as np
 
 from make_l_shape_stl import triangles
@@ -58,8 +58,13 @@ RUN = """package.directory = package
 fluid.kinematic_viscosity = 0.02
 run.max_steps = 2
 checkpoint.prefix = state
-checkpoint.hdf5_driver = mpio
+checkpoint.hdf5_driver = subfiling
 """
+
+
+open_archive = runpy.run_path(
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+)["archive"]
 
 
 def cube(path, lower=6.46, length=3.08):
@@ -92,7 +97,7 @@ def active_cells(box):
 
 def hashes(path, boxes, key):
     result = {}
-    with h5py.File(path) as archive:
+    with open_archive(path) as archive:
         values = archive[key]
         index = archive["Index"][:].reshape(-1, 6)
         assert len(index) == len(boxes)

@@ -7,7 +7,6 @@ from pathlib import Path
 import sys
 import tempfile
 
-import h5py
 import numpy as np
 
 from rotors import blade
@@ -15,7 +14,7 @@ from verify import close, geometry, moving_surfaces, read_frames
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from check_p3 import run  # noqa: E402
+from check_p3 import archive_fixture, run  # noqa: E402
 
 
 def check(root, prep, solver, owner):
@@ -40,7 +39,7 @@ surface_sampling.interval_steps = 1
                 "surface_sampling.bodies = " + ("solid" if fixed else "rotor_2") + "\n"
             )
         if label == "parent":
-            text += "checkpoint.prefix = state\ncheckpoint.interval = 2\ncheckpoint.hdf5_driver = mpio\n"
+            text += "checkpoint.prefix = state\ncheckpoint.interval = 2\ncheckpoint.hdf5_driver = subfiling\n"
         if restart:
             text += f"restart.path = {root}/parent/state_2\n"
         os.environ["C3_FRAME"] = mode
@@ -65,7 +64,7 @@ surface_sampling.interval_steps = 1
     # Damage a valid, but unauthorized, old tail. A restart at step 2
     # must reconstruct the tail rather than read or inherit it.
     def disturb(row):
-        with h5py.File(root / "parent/fwh.h5", "r+") as h:
+        with archive_fixture(root / "parent/fwh.h5", "r+") as h:
             v = h[f"Surfaces/rotor_2/Fields/{row:08d}/velocity"]
             v[0, 0] += 0.125
 

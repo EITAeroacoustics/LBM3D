@@ -131,6 +131,7 @@ def xdmf(file):
     domain = ET.SubElement(root, "Domain")
     for key, value in (
         ("Format", FORMAT),
+        ("Storage", "PortableExample"),
         ("Metadata", "fwh.h5:/Metadata"),
         ("TimeIndex", "fwh.h5:/Time"),
         ("GeometryFrame", "inertial_zero_phase"),

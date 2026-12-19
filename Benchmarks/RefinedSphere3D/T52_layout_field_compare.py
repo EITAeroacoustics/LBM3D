@@ -9,6 +9,7 @@ import math
 import re
 import struct
 import sys
+import runpy
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +25,11 @@ FIELD = re.compile(
 )
 
 
+open_archive = runpy.run_path(
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+)["archive"]
+
+
 def package_box_order(
     case: Path, layout: list[list[tuple[int, ...]]]
 ) -> list[list[tuple[int, ...]]]:
@@ -32,9 +38,8 @@ def package_box_order(
     levels = []
     for level, layout_boxes in enumerate(layout):
         suffix = "" if level == 0 else f"_{level}"
-        import h5py
 
-        with h5py.File(package / f"InitialMacros{suffix}" / "Blocks.h5") as archive:
+        with open_archive(package / f"InitialMacros{suffix}" / "Blocks.h5") as archive:
             rows = archive["Boxes"][:].reshape((-1, 6))
         boxes = []
         for row in rows:

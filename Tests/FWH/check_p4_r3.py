@@ -13,7 +13,7 @@ import tempfile
 import time
 
 import h5py
-from check_p3 import CORE, ROOT, options, read_frames, run
+from check_p3 import archive_fixture, CORE, ROOT, options, read_frames, run
 
 CONTROL = """package.directory = package
 fluid.kinematic_viscosity = 0.02
@@ -41,7 +41,7 @@ def archive(entry):
     assert [f.step for f in read_frames(entry)] == list(range(1, 9))
     data = entry.with_suffix(".h5")
     result = {}
-    with h5py.File(data) as h:
+    with archive_fixture(data) as h:
         for name in h["Surfaces"]:
             digest = hashlib.sha256()
 

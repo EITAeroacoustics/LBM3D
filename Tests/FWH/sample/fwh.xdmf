@@ -2,6 +2,7 @@
 <Xdmf Version="3.0">
   <Domain>
     <Information Name="Format" Value="EXAFLOW_FWH_V1" />
+    <Information Name="Storage" Value="PortableExample" />
     <Information Name="Metadata" Value="fwh.h5:/Metadata" />
     <Information Name="TimeIndex" Value="fwh.h5:/Time" />
     <Information Name="GeometryFrame" Value="inertial_zero_phase" />

@@ -19,7 +19,7 @@ GPU_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 sys.path.insert(0, str(GPU_WRAPPER.parent))
 from rank_gpu import selected_devices  # noqa: E402
-from block_archive import checked_records  # noqa: E402
+from block_archive import checked_records, open_archive  # noqa: E402
 from sphere_test_common import write_sphere_stl  # noqa: E402
 
 
@@ -31,10 +31,8 @@ def run(command: list[str], log_path: Path, env: dict[str, str]) -> None:
 
 
 def read_surface(path: Path) -> tuple[list[tuple[tuple, float]], int]:
-    import h5py
-
     assert ET.parse(path).find(".//Attribute[@Name='rho'][@Center='Cell']") is not None
-    with h5py.File(path.with_suffix(".h5")) as field:
+    with open_archive(path.with_suffix(".h5")) as field:
         points = field["points"][:].tolist()
         densities = field["rho"][:].ravel().tolist()
         topology = field["connectivity"][:].ravel().tolist()

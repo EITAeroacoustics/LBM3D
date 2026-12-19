@@ -172,9 +172,8 @@ void Reader::Solve(ReadOptions extra) {
     auto const& driver =
         Read("checkpoint.hdf5_driver", "checkpoint.hdf5_driver");
     if (!Has("checkpoint.prefix") ||
-        (driver.words[0] != "auto" && driver.words[0] != "mpio" &&
-         driver.words[0] != "subfiling"))
-      driver.Fail("set checkpoint.prefix and select auto, mpio or subfiling");
+        (driver.words[0] != "auto" && driver.words[0] != "subfiling"))
+      driver.Fail("set checkpoint.prefix and select auto or subfiling");
   }
   if (Has("checkpoint.interval"))
     Read("checkpoint.interval", "checkpoint.interval").Integer(1);

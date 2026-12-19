@@ -1,8 +1,12 @@
+#include <semaphore>
+#include <thread>
 #include <set>
+#include <span>
 #include <limits>
 #include "SurfaceSeries.H"
 #include "ParallelSeries.H"
 #include <BlockArchive.H>
+#include "../CaseIO/Subfiles.H"
 #include <iomanip>
 #include <cmath>
 #include <charconv>
@@ -110,11 +114,12 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
   int sealed = 1;
   if (pd::IOProcessor()) {
     auto status = fs::symlink_status(path);
-    Check(read ? fs::is_regular_file(status) : !fs::exists(status), path);
-    auto f =
-        read ? H5Fopen(path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT)
-             : H5Fcreate(path.c_str(), H5F_ACC_EXCL, H5P_DEFAULT, H5P_DEFAULT);
-    Check(f >= 0, path);
+    Check(read ? subfiling::Files{}.Load(path) : !fs::exists(status), path);
+    auto access = H5Pcreate(H5P_FILE_ACCESS);
+    Check(access >= 0 && subfiling::Configure(access, MPI_COMM_SELF), path);
+    auto f = read ? H5Fopen(path.c_str(), H5F_ACC_RDONLY, access)
+                  : H5Fcreate(path.c_str(), H5F_ACC_EXCL, H5P_DEFAULT, access);
+    Check(H5Pclose(access) >= 0 && f >= 0, path);
     auto text = [&](hid_t g, std::string const& key, std::string const& value) {
       if (read)
         Check(Get<std::string>(g, key) == value, path + " " + key);
@@ -462,8 +467,19 @@ class HistoryStage {
 
 public:
   void Discard() noexcept {
-    if (Owns())
+    if (Owns()) {
+      try {
+        subfiling::Files files;
+        if (files.Load(file)) {
+          for (auto const& shard : files.shards)
+            ::unlink(shard.c_str());
+          ::unlink(files.config.c_str());
+        }
+      } catch (...) {
+        return;
+      }
       ::unlink(file.c_str());
+    }
     if (!directory.empty())
       ::rmdir(directory.c_str());
   }
@@ -479,7 +495,7 @@ public:
       Fail("cannot stage " + target, pd::MyProc());
     }
     pd::Bcast(directory.data(), int(directory.size()), pd::IOProcessorNumber());
-    file = directory + "/prefix.h5";
+    file = directory + "/" + fs::path(target).filename().string() + ".h5";
     return file;
   }
   void Claim() {
@@ -493,7 +509,45 @@ public:
   void Commit(std::string const& target) {
     bool ok = true;
     if (pd::IOProcessor()) {
-      ok = Owns() && ::link(file.c_str(), target.c_str()) == 0;
+      subfiling::Files files;
+      ok = Owns() && files.Load(file);
+      auto dest = fs::absolute(target);
+      auto config = dest.parent_path() / files.config.filename();
+      std::vector<fs::path> linked;
+      if (ok) {
+        // Keep the inode and basename. Publish the stub last, after all
+        // siblings and the relocated VFD configuration are in place.
+        for (auto const& shard : files.shards) {
+          auto name = dest.parent_path() / shard.filename();
+          if (::link(shard.c_str(), name.c_str()) != 0) {
+            ok = false;
+            break;
+          }
+          linked.push_back(name);
+        }
+      }
+      if (ok) {
+        auto temp = directory + "/publish.config";
+        std::ifstream in(files.config);
+        std::ofstream out(temp);
+        std::string line;
+        while (std::getline(in, line)) {
+          if (line.starts_with("hdf5_file="))
+            line = "hdf5_file=" + dest.string();
+          if (line.starts_with("subfile_dir="))
+            line = "subfile_dir=" + dest.parent_path().string();
+          out << line << '\n';
+        }
+        out.close();
+        ok = in.eof() && out && ::link(temp.c_str(), config.c_str()) == 0;
+        ::unlink(temp.c_str());
+        if (ok)
+          linked.push_back(config);
+      }
+      ok = ok && Owns() && ::link(file.c_str(), target.c_str()) == 0;
+      if (!ok)
+        for (auto const& name : linked)
+          ::unlink(name.c_str());
       Discard();
     }
     Agree(ok, "cannot publish authorized history " + target);
@@ -514,30 +568,45 @@ bool Physical(Values const& v) {
              32 * std::numeric_limits<double>::epsilon() *
                  std::max(1., std::abs(v[4]));
 }
+// Each surface owns exactly the three contiguous selections used by HDF5.
+// The logical panel order remains density, velocity xyz, pressure for hashing.
+struct Columns {
+  std::span<double> density, velocity, pressure;
+
+  explicit Columns(std::span<double> storage) {
+    auto n = storage.size() / Values{}.size();
+    density = storage.first(n);
+    velocity = storage.subspan(n, 3 * n);
+    pressure = storage.last(n);
+  }
+  Values Panel(std::size_t i) const {
+    return {density[i], velocity[3 * i], velocity[3 * i + 1],
+            velocity[3 * i + 2], pressure[i]};
+  }
+  void Copy(Values const* values) {
+    for (std::size_t i = 0; i < density.size(); ++i) {
+      density[i] = values[i][0];
+      std::copy_n(values[i].data() + 1, 3, velocity.data() + 3 * i);
+      pressure[i] = values[i][4];
+    }
+  }
+};
+
 // Per-row contributions use global indices, never MPI ranks or local offsets.
-U Fields(File const& f, QuadSurface const& b, I row,
-         std::vector<Values>& values, std::vector<double>& tmp, bool read,
+U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
          U& mixed, TransferDigest* history = nullptr) {
   auto key = Base(b) + FrameKey(row);
   if (!read)
     Group(f.Id(), key);
   int start = Start(b.panels), n = Count(b.panels);
-  if (tmp.size() < 3 * std::size_t(n))
-    tmp.resize(3 * std::size_t(n));
-  auto transfer = [&](std::string const& name, int component, int width) {
-    if (!read)
-      for (int i = 0; i < n; ++i)
-        for (int c = 0; c < width; ++c)
-          tmp[width * i + c] = values[i][component + c];
-    f.Rows(key + "/" + name, b.panels, start, n, width, tmp.data(), read);
-    if (read)
-      for (int i = 0; i < n; ++i)
-        for (int c = 0; c < width; ++c)
-          values[i][component + c] = tmp[width * i + c];
+  // Start/Count partition every panel exactly once, including empty owners.
+  auto transfer = [&](char const* field, int width, std::span<double> column) {
+    f.Rows(key + field, b.panels, start, n, width, column.data(), read,
+           File::Coverage::Complete);
   };
-  transfer("density", 0, 1);
-  transfer("velocity", 1, 3);
-  transfer("pressure_fluctuation", 4, 1);
+  transfer("/density", 1, values.density);
+  transfer("/velocity", 3, values.velocity);
+  transfer("/pressure_fluctuation", 1, values.pressure);
   double begin = history ? MPI_Wtime() : 0;
   if (history && !read) {
     // The same host values and global row identities were just verified.
@@ -548,7 +617,7 @@ U Fields(File const& f, QuadSurface const& b, I row,
   U sum = 0, seed = Digest(key);
   mixed = 0;
   for (int i = 0; i < n; ++i) {
-    auto const& v = values[i];
+    auto const v = values.Panel(i);
     U hash = seed + start + i;
     for (double value : v)
       hash = Append(hash, Bits(value));
@@ -560,6 +629,70 @@ U Fields(File const& f, QuadSurface const& b, I row,
   return sum;
 }
 
+// Only the caller touches AMReX and the commit marker.
+// The worker never borrows frame storage or enters the solver communicator.
+class DataFlush {
+  std::binary_semaphore ready{0}, done{0};
+  std::thread worker;
+  hid_t file = -1;
+  herr_t status = 0;
+  double elapsed = 0.;
+  bool busy = false;
+
+  void Run() {
+    for (;;) {
+      ready.acquire();
+      if (file < 0)
+        return;
+      auto start = MPI_Wtime();
+      status = H5Fflush(file, H5F_SCOPE_GLOBAL);
+      elapsed = MPI_Wtime() - start;
+      done.release();
+    }
+  }
+
+public:
+  ~DataFlush() {
+    if (!worker.joinable())
+      return;
+    if (busy)
+      done.acquire();
+    file = -1;
+    ready.release();
+    worker.join();
+  }
+  bool Start() {
+    int provided = 0;
+    BL_MPI_REQUIRE(MPI_Query_thread(&provided));
+    if (provided == MPI_THREAD_MULTIPLE) {
+      try {
+        worker = std::thread([this] { Run(); });
+      } catch (std::system_error const&) {
+        // A failed launch on any rank selects the synchronous path on all.
+      }
+    }
+    int enabled = worker.joinable();
+    pd::ReduceIntMin(enabled);
+    if (!enabled && worker.joinable()) {
+      ready.release();
+      worker.join();
+    }
+    return enabled;
+  }
+  bool Busy() const { return busy; }
+  void Submit(hid_t id) {
+    file = id;
+    busy = true;
+    ready.release();
+  }
+  double Wait() {
+    done.acquire();
+    busy = false;
+    Agree(status >= 0, "flush surface archive");
+    return elapsed;
+  }
+};
+
 class Series final : public Receiver {
   std::string path, parent;
   SamplingWindow window;
@@ -570,11 +703,20 @@ class Series final : public Receiver {
   double dt;
   SurfaceList boxes;
   SaveRecord save_record;
+  bool report_storage;
+  int overlap_until;
+  int submitted = 0;
+  double wait_seconds = 0.;
   I prefix = 0, segments = 0, count = 0;
   U signature = 0, authorized = 0, local = 0;
   bool created = false, published = false;
   File out;
   HistoryStage stage;
+  DataFlush flush;
+  // The next batch can advance up to its last frame while the file is
+  // unavailable. Slots contain owned, archive-ordered columns only.
+  std::vector<double> backlog;
+  std::size_t queued = 0, stride = 0, capacity = 0;
   bool prepared = false;
   static constexpr I block = 256;
   struct stat identity{};
@@ -590,12 +732,14 @@ class Series final : public Receiver {
       identity = current;
   }
   std::size_t batch = 1;
-  using FrameData = std::vector<std::vector<Values>>;
-  // Only the active prefix can be committed. Lazily reuse slots across
-  // partial checkpoint flushes. The sampler may overwrite views on return.
-  std::vector<FrameData> frames;
-  std::size_t pending = 0;
-  std::vector<double> components;
+  // count advances only after both HDF5 flushes. pending rows may
+  // already exist in HDF5, but never enter a checkpoint authorization.
+  I pending = 0;
+  std::vector<double> data;
+  std::array<U, block> mixed;
+  int used = 0;
+  I seal_row = 0;
+  std::size_t seal_surface = 0;
 
   U Context() const {
     U h = Append(signature, Bits(dt));
@@ -618,9 +762,18 @@ class Series final : public Receiver {
   }
   void CommitCount(I frames) {
     double started = MPI_Wtime();
-    out.Flush();
+    if (flush.Busy()) {
+      double duration = flush.Wait();
+      data_flush += duration;
+      wait_seconds += MPI_Wtime() - started;
+      flush_seconds += duration;
+    } else {
+      out.Flush();
+      double duration = MPI_Wtime() - started;
+      data_flush += duration;
+      flush_seconds += duration;
+    }
     double split = MPI_Wtime();
-    data_flush += split - started;
     auto m = OpenGroup(out.Id(), "/Metadata");
     Attribute(m, "end_step", window.Step(frames - 1), true);
     Attribute(m, "committed_count", frames, true);
@@ -628,7 +781,7 @@ class Series final : public Receiver {
     out.Flush();
     double end = MPI_Wtime();
     marker_flush += end - split;
-    flush_seconds += end - started;
+    flush_seconds += end - split;
   }
   void CloseCommitted() {
     double started = MPI_Wtime();
@@ -671,7 +824,7 @@ class Series final : public Receiver {
     I k = 0, loaded = 0, previous = -1;
     U bytes = 0;
     TransferDigest digest;
-    std::vector<Values> data;
+
     for (I first = 0; first < prefix; first += block) {
       I n = std::min(block, prefix - first);
       src.ReadAxisBlock("/Time/step", first, n, steps.data());
@@ -712,9 +865,10 @@ class Series final : public Receiver {
           ++k;
         U stamp = Stamp(r, start);
         for (auto const& b : boxes) {
-          data.resize(Count(b.panels));
+          Columns columns(
+              std::span<double>(data).first(Values{}.size() * Count(b.panels)));
           U mixed;
-          hash ^= Fields(src, b, r, data, components, true, mixed, &digest);
+          hash ^= Fields(src, b, r, columns, true, mixed, &digest);
           double const verify = MPI_Wtime();
           auto const key = Base(b) + FrameKey(r);
           digest.content = Global(mixed) ^ stamp;
@@ -722,12 +876,14 @@ class Series final : public Receiver {
             Seal(src, key, digest.content, true);
           else
             CheckLegacyGroup(src, key);
-          Agree(std::all_of(data.begin(), data.end(), Physical),
-                key + " invalid density, velocity or pressure relation");
+          bool valid = true;
+          for (std::size_t i = 0; i < columns.density.size() && valid; ++i)
+            valid = Physical(columns.Panel(i));
+          Agree(valid, key + " invalid density, velocity or pressure relation");
           digest.seconds += MPI_Wtime() - verify;
           if (copy) {
             auto now = MPI_Wtime();
-            Fields(out, b, r, data, components, false, mixed, &digest);
+            Fields(out, b, r, columns, false, mixed, &digest);
             write += MPI_Wtime() - now;
           }
           bytes += panel_bytes * b.panels;
@@ -735,6 +891,10 @@ class Series final : public Receiver {
       }
     }
     Check(k == segments, "invalid parent segments");
+    if (report_storage)
+      amrex::AllPrint() << "FWH_BUFFER phase=history rank=" << pd::MyProc()
+                        << " row_bytes=" << data.capacity() * sizeof(double)
+                        << " component_bytes=" << 0 << "\n";
     src.End();
     Check(Global(hash) == authorized,
           "surface_sampling authorized prefix checksum mismatch: " + parent);
@@ -757,90 +917,140 @@ class Series final : public Receiver {
                    << " agree_seconds_max=" << values[3]
                    << " integrity_seconds_max=" << values[4] << "\n";
   }
-  void Write(bool transfer_only = false) {
-    if (pending == 0 && !transfer_only)
-      return;
-    if (created)
+  bool Staged() const {
+    return !created && (prefix || boxes.front().motion.region != "fixed");
+  }
+
+  void BeginBatch() {
+    if (created) {
       VerifyName();
-    double started = MPI_Wtime();
-    Check(pending == 0 || frames[pending - 1].size() == boxes.size(),
-          "incomplete sampling frame");
-    // Publish a new rotor archive only after the first committed batch.
-    bool staged =
-        !created && (prefix || boxes.front().motion.region != "fixed");
-    Phase phase([this] { stage.Discard(); });
-    if (!created) {
-      if (!prefix) {
-        auto target = staged ? stage.Begin(path) : path + ".h5";
-        Schema(target, boxes, window, 0, false, signature, dt);
-        if (staged)
-          stage.Claim();
-        else
-          VerifyName(true);
-        out.Append(target);
-        local = Geometry(out, false, true);
-      }
-      count = prefix;
-    } else if (!out.Active())
-      out.Append(path + ".h5");
-    if (count == prefix && pending != 0) {
+      if (!out.Active())
+        out.Append(path + ".h5");
+    } else if (!prefix) {
+      auto target = Staged() ? stage.Begin(path) : path + ".h5";
+      Schema(target, boxes, window, 0, false, signature, dt);
+      if (Staged())
+        stage.Claim();
+      else
+        VerifyName(true);
+      out.Append(target);
+      local = Geometry(out, false, true);
+    }
+    if (count == prefix) {
       out.WriteAxis("/Time/segment_start", segments, count);
       if (pd::IOProcessor())
         local ^= Digest("segment " + std::to_string(segments) + " " +
                         std::to_string(count));
       ++segments;
     }
-    if (pending != 0)
-      WriteClock(count, I(pending));
-    // Each row keeps its own XOR. Reduce in bounded blocks before publishing
-    // the committed count, including partial batches at checkpoints.
-    std::array<U, block> mixed;
-    int used = 0;
-    I row = count;
-    std::size_t surface = 0;
-    auto seal_rows = [&] {
-      BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, mixed.data(), used,
-                                   MPI_UINT64_T, MPI_BXOR, pd::Communicator()));
-      for (int i = 0; i < used; ++i) {
-        Seal(out, Base(boxes[surface]) + FrameKey(row),
-             mixed[i] ^ Stamp(row, row == prefix), false);
-        if (++surface == boxes.size()) {
-          surface = 0;
-          ++row;
-        }
+    seal_row = count;
+    seal_surface = 0;
+  }
+
+  void SealRows() {
+    if (!used)
+      return;
+    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, mixed.data(), used, MPI_UINT64_T,
+                                 MPI_BXOR, pd::Communicator()));
+    for (int i = 0; i < used; ++i) {
+      Seal(out, Base(boxes[seal_surface]) + FrameKey(seal_row),
+           mixed[i] ^ Stamp(seal_row, seal_row == prefix), false);
+      if (++seal_surface == boxes.size()) {
+        seal_surface = 0;
+        ++seal_row;
       }
-      used = 0;
-    };
-    for (std::size_t slot = 0; slot < pending; ++slot) {
-      auto& frame = frames[slot];
-      for (std::size_t i = 0; i < boxes.size(); ++i) {
-        local ^= Fields(out, boxes[i], count, frame[i], components, false,
-                        mixed[used++]);
-        if (used == block)
-          seal_rows();
-      }
-      ++count;
     }
-    if (used)
-      seal_rows();
+    used = 0;
+  }
+
+  void Enqueue(std::vector<RowView> const& views) {
+    std::size_t offset = stride * queued++;
+    for (auto const& view : views) {
+      auto n = Values{}.size() * view.count;
+      Columns(std::span<double>(backlog).subspan(offset, n)).Copy(view.data);
+      offset += n;
+    }
+  }
+
+  // A queued frame owns its columns. Direct submissions use the one-surface
+  // workspace. Empty ranks participate in both paths in the same order.
+  void StageFrame(std::vector<RowView> const* views, std::size_t slot = 0) {
+    Phase phase([this] { stage.Discard(); });
+    double started = MPI_Wtime();
+    if (!pending)
+      BeginBatch();
+    auto offset = slot * stride;
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+      auto n = Values{}.size() * Count(boxes[i].panels);
+      Columns columns(views ? std::span<double>(data).first(n)
+                            : std::span<double>(backlog).subspan(offset, n));
+      if (views)
+        columns.Copy((*views)[i].data);
+      offset += n;
+      local ^=
+          Fields(out, boxes[i], count + pending, columns, false, mixed[used++]);
+      if (used == block)
+        SealRows();
+    }
+    ++pending;
+    auto elapsed = MPI_Wtime() - started;
+    payload_seconds += elapsed;
+    write_seconds += elapsed;
+  }
+
+  void CommitBatch(bool transfer_only = false, bool overlap = false) {
+    if (!pending && !transfer_only)
+      return;
+    Phase phase([this] { stage.Discard(); });
+    double started = MPI_Wtime();
+    if (!Staged())
+      VerifyName();
+    if (pending) {
+      WriteClock(count, pending);
+      SealRows();
+    }
     payload_seconds += MPI_Wtime() - started;
-    CommitCount(count);
-    if (staged) {
+    if (overlap) {
+      flush.Submit(out.Id());
+      ++submitted;
+      write_seconds += MPI_Wtime() - started;
+      return;
+    }
+    PublishBatch();
+    write_seconds += MPI_Wtime() - started;
+  }
+
+  void Drain() {
+    if (!flush.Busy())
+      return;
+    Phase phase([this] { stage.Discard(); });
+    double started = MPI_Wtime();
+    PublishBatch();
+    write_seconds += MPI_Wtime() - started;
+    for (std::size_t slot = 0; slot < queued; ++slot)
+      StageFrame(nullptr, slot);
+    queued = 0;
+  }
+
+  void PublishBatch() {
+    CommitCount(count + pending);
+    count += pending;
+    pending = 0;
+    if (Staged()) {
       CloseCommitted();
       stage.Commit(path + ".h5");
       VerifyName(true);
     }
     created = true;
-    pending = 0;
-    write_seconds += MPI_Wtime() - started;
   }
 
 public:
   Series(std::string output, SamplingWindow schedule, double delta,
          SurfaceList surfaces, int start, bool restart,
-         std::string const& record, SaveRecord save)
+         std::string const& record, SaveRecord save, bool storage, int stop)
       : path(std::move(output)), window(schedule), initial(start), dt(delta),
-        boxes(std::move(surfaces)), save_record(std::move(save)) {
+        boxes(std::move(surfaces)), save_record(std::move(save)),
+        report_storage(storage), overlap_until(stop) {
     Check(window.interval > 0 && !boxes.empty(),
           "surface_sampling configuration");
     std::ostringstream config;
@@ -873,6 +1083,7 @@ public:
       bytes += panel_bytes * b.panels;
     }
     signature = Digest(config.str());
+
     batch = std::clamp<U>((32ULL << 20) / bytes, 1, 8);
     if (restart) {
       std::istringstream in(record);
@@ -910,14 +1121,29 @@ public:
   void DiscardPending() noexcept override { stage.Discard(); }
   void Prepare(bool check_only) override {
     Check(!prepared, "duplicate surface_sampling history preparation");
+    count = prefix;
+    std::size_t rows = 0;
+    for (auto const& b : boxes)
+      rows = std::max(rows, std::size_t(Count(b.panels)));
+    data.resize(Values{}.size() * rows);
     if (prefix)
       Restore(!check_only);
     prepared = !check_only;
+    if (prepared && overlap_until > 0 &&
+        (window.Through(overlap_until) - prefix <= I(batch) || !flush.Start()))
+      overlap_until = 0;
+    if (prepared && overlap_until > 0) {
+      for (auto const& box : boxes)
+        stride += Values{}.size() * Count(box.panels);
+      capacity = std::min<I>(batch - 1,
+                             window.Through(overlap_until) - prefix - batch);
+      backlog.resize(capacity * stride);
+    }
   }
   void Frame(int step, double time,
              std::vector<RowView> const& views) override {
     bool valid = prepared && !published && views.size() == boxes.size() &&
-                 step == window.Step((created ? count : prefix) + I(pending)) &&
+                 step == window.Step(count + pending + I(queued)) &&
                  time == step * dt;
     for (std::size_t i = 0; valid && i < boxes.size(); ++i) {
       auto const& v = views[i];
@@ -929,37 +1155,43 @@ public:
     }
     Agree(valid, "surface_sampling incomplete or invalid frame at step " +
                      std::to_string(step));
-    if (frames.size() == pending)
-      frames.emplace_back(views.size());
-    auto& data = frames[pending];
-    for (std::size_t i = 0; i < views.size(); ++i) {
-      auto const& view = views[i];
-      if (view.count)
-        data[i].assign(view.data, view.data + view.count);
+    if (flush.Busy() && queued < capacity) {
+      Enqueue(views);
+      return;
     }
-    ++pending;
-    if (pending >= batch)
-      Write();
+    Drain();
+    StageFrame(&views);
+    if (pending >= I(batch))
+      CommitBatch(false, step < overlap_until);
   }
   void Flush(int step, bool final) override {
+    Drain();
     Check(prepared, "unprepared surface_sampling history");
     if (published || (!final && step == last_flush))
       return;
-    Agree((created ? count : prefix) + I(pending) == window.Through(step),
+    Agree(count + pending == window.Through(step),
           "surface_sampling missing frame before flush");
     last_flush = step;
     if (created)
       VerifyName();
-    Write(!created && prefix && step > initial);
-    if (out.Active()) {
+    CommitBatch(!created && prefix && step > initial);
+    if (out.Active() && !(created && final)) {
       if (created)
         CloseCommitted();
       else
         out.End(); // No advancement after staging an authorized prefix.
     }
+    if (created && !final) {
+      // Only checkpoint authorization requires a physical sync. Ordinary
+      // batches retain their separate data and committed-count flushes.
+      subfiling::Files files;
+      Agree(files.Persist(path + ".h5", pd::MyProc(), pd::NProcs()),
+            "checkpoint sync " + path);
+    }
     if (created && final) {
       VerifyName();
-      out.Append(path + ".h5");
+      if (!out.Active())
+        out.Append(path + ".h5");
       auto m = OpenGroup(out.Id(), "/Metadata");
       Attribute(m, "complete", I(1), true);
       EndGroup(m);
@@ -972,22 +1204,35 @@ public:
     if (created)
       VerifyName();
     if (final) {
-      frames.clear();
-      std::vector<double>().swap(components);
+      if (report_storage)
+        amrex::AllPrint() << "FWH_BUFFER phase=write rank=" << pd::MyProc()
+                          << " row_bytes=" << data.capacity() * sizeof(double)
+                          << " component_bytes=" << 0 << "\n";
+      if (report_storage)
+        amrex::AllPrint() << "FWH_QUEUE rank=" << pd::MyProc()
+                          << " slots=" << capacity
+                          << " bytes=" << backlog.capacity() * sizeof(double)
+                          << "\n";
+      std::vector<double>().swap(backlog);
+      std::vector<double>().swap(data);
       auto start = MPI_Wtime();
       if (created)
         Publish(path, boxes, count, window, dt, signature);
       double xml = MPI_Wtime() - start;
       // Reduce diagnostics together after publication. Never combine the
-      // durability barriers for payload, committed prefix and final seal.
+      // flushes for payload, committed prefix and final seal.
       double timings[] = {data_flush,    marker_flush,  close_time,     xml,
                           flush_seconds, write_seconds, payload_seconds};
       BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, timings, 7, MPI_DOUBLE,
                                    MPI_MAX, pd::Communicator()));
-      if (boxes.front().motion.region != "fixed")
+      if (report_storage || boxes.front().motion.region != "fixed")
         amrex::Print() << "FWH_IO data_flush=" << timings[0]
                        << " marker_flush=" << timings[1]
                        << " close=" << timings[2] << "\n";
+      if (report_storage)
+        amrex::AllPrint() << "FWH_OVERLAP rank=" << pd::MyProc()
+                          << " batches=" << submitted
+                          << " wait_seconds=" << wait_seconds << "\n";
       amrex::Print() << "FWH_FINISH frames=" << count
                      << " xml_seconds_max=" << timings[3]
                      << " flush_seconds_max=" << timings[4]
@@ -1009,8 +1254,10 @@ public:
 std::unique_ptr<Receiver> MakeSeries(std::string path, SamplingWindow window,
                                      double dt, SurfaceList boxes, int start,
                                      bool restart, std::string const& record,
-                                     SaveRecord save) {
+                                     SaveRecord save, bool report_storage,
+                                     int overlap_until) {
   return std::make_unique<Series>(std::move(path), window, dt, std::move(boxes),
-                                  start, restart, record, std::move(save));
+                                  start, restart, record, std::move(save),
+                                  report_storage, overlap_until);
 }
 } // namespace lbm3d::surface

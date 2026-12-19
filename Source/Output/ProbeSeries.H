@@ -11,10 +11,8 @@
 namespace lbm3d {
 
 class LBM3D;
-namespace sample_point_detail {
 struct DistributedPoints;
 struct PointBuffers;
-} // namespace sample_point_detail
 
 // Fixed-cell samples at completed coarse steps. The grid/rank plan is built
 // once; only selected fields in bounded batches are gathered and written.
@@ -23,11 +21,10 @@ public:
   static std::string PartialOutputPath(std::string const& output_path);
 
   // The observer owns buffers for the lifetime of all groups.
-  ProbeSeries(std::vector<LBM3D const*> levels,
-              sample_point_detail::DistributedPoints points,
-              sample_point_detail::PointBuffers& buffers,
-              std::string const& output_path, int interval_steps,
-              std::vector<std::string> const& fields, bool protect_files);
+  ProbeSeries(std::vector<LBM3D const*> levels, DistributedPoints points,
+              PointBuffers& buffers, std::string const& output_path,
+              int interval_steps, std::vector<std::string> const& fields,
+              bool protect_files);
   ~ProbeSeries();
   static void
   RecordCoarseStep(std::vector<std::unique_ptr<ProbeSeries>> const& groups,

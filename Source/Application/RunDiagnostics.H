@@ -77,10 +77,10 @@ std::unique_ptr<StepObserver> MakePlanarProfile(int interval,
 // Surface sampling borrows the mask. Keep this object at a stable address.
 struct PreparedDiagnostics {
   OutputMask mask;
-  std::vector<sample_point_detail::DistributedPoints> probes;
+  std::vector<DistributedPoints> probes;
   std::vector<std::unique_ptr<StepObserver>> observers;
   void Prepare(DiagnosticsConfig const& config,
-               std::vector<sample_point_detail::PointLevel> const& levels);
+               std::vector<PointLevel> const& levels);
 };
 
 // Application diagnostics; numerical stepping and stop rules stay in the solver
@@ -91,8 +91,7 @@ public:
                  bool protect_files = false);
   ~RunDiagnostics();
 
-  void InitializeObservers(StepObserver::Levels const& levels,
-                           MultiRegionDriver const* regions = nullptr);
+  void InitializeObservers(StepObserver::Levels const& levels);
 
   bool SeriesEnabled() const { return m_config.series_interval > 0; }
   bool FrameDue(int step, bool final = false) const {

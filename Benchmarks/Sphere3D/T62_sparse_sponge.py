@@ -12,6 +12,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "TGV3D"))
+sys.path.insert(0, str(HERE.parent / "RefinedSphere3D"))
+from block_archive import open_archive  # noqa: E402
 from compare_field_summary import sha256  # noqa: E402
 from T11_mpi_bitwise import run  # noqa: E402
 
@@ -25,9 +27,7 @@ ACTIVE_CELLS = 8 * 16 * 16 + 8 * 32 * 16 - 8 * 8 * 16
 
 def box_bounds(path: Path) -> list[tuple[int, ...]]:
     if path.name == "SpongeStrength_H":
-        import h5py
-
-        with h5py.File(path.parent / "SpongeStrength/Blocks.h5") as archive:
+        with open_archive(path.parent / "SpongeStrength/Blocks.h5") as archive:
             return [
                 tuple(map(int, row)) for row in archive["Boxes"][:].reshape((-1, 6))
             ]

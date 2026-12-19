@@ -1,6 +1,5 @@
 // Linked only to the disposable regression executable via GNU ld --wrap.
-// Arm at the third density frame, after the step-2 checkpoint has been
-// published.
+// Arm after an authorized checkpoint, including at the next full batch.
 #include <hdf5.h>
 #include <cstdio>
 #include <cstdlib>
@@ -25,18 +24,12 @@ hid_t __wrap_H5Dcreate2(hid_t f, char const* name, hid_t t, hid_t s, hid_t lc,
   auto d = __real_H5Dcreate2(f, name, t, s, lc, dc, da);
   auto rank = std::getenv("OMPI_COMM_WORLD_RANK");
   auto target = std::getenv("P3_TEST_RANK");
+  auto frame = std::getenv("P3_TEST_FULL_BATCH")
+                   ? "/Surfaces/envelope/Fields/00000015/density"
+                   : "/Surfaces/envelope/Fields/00000002/density";
   if (rank && target && std::getenv("P3_TEST_POINT") &&
-      !std::strcmp(rank, target) &&
-      !std::strcmp(name, "/Surfaces/envelope/Fields/00000002/density"))
+      !std::strcmp(rank, target) && !std::strcmp(name, frame))
     armed = true;
-  if (armed && !std::strcmp(std::getenv("P3_TEST_POINT"), "marker")) {
-    auto file = std::fopen("state_4/Complete", "wx");
-    if (file) {
-      std::fputs("protected", file);
-      std::fclose(file);
-    }
-    armed = false;
-  }
   return d;
 }
 herr_t __real_H5Sselect_hyperslab(hid_t, H5S_seloper_t, hsize_t const*,
@@ -56,6 +49,16 @@ herr_t __wrap_H5Dwrite(hid_t d, hid_t type, hid_t memory, hid_t space,
 }
 herr_t __real_H5Fflush(hid_t, H5F_scope_t);
 herr_t __wrap_H5Fflush(hid_t f, H5F_scope_t scope) {
+  // Race the checkpoint publisher only once its directory exists. Field
+  // creation can precede this checkpoint by several sampling steps.
+  if (armed && !std::strcmp(std::getenv("P3_TEST_POINT"), "marker")) {
+    auto file = std::fopen("state_4/Complete", "wx");
+    if (file) {
+      std::fputs("protected", file);
+      std::fclose(file);
+    }
+    armed = false;
+  }
   return Result("flush", __real_H5Fflush(f, scope));
 }
 herr_t __real_H5Fclose(hid_t);

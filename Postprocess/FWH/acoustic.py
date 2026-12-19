@@ -168,17 +168,19 @@ class InputPair:
         self.record = {}
 
     def identify(self, source, archive):
-        for path, fd in (
-            (source.name, source.fileno()),
-            (archive.filename, archive.id.get_vfd_handle()),
-        ):
-            path = Path(path).absolute()
-            version = stamp(os.fstat(fd))
-            require(
-                self.files.setdefault(path, version) == version
-                and len(self.files) <= 2,
-                f"input changed: {path}",
+        files = getattr(archive, "subfiles", None)
+        current = {Path(source.name).absolute(): stamp(os.fstat(source.fileno()))}
+        if files is None:
+            current[Path(archive.filename).absolute()] = stamp(
+                os.fstat(archive.id.get_vfd_handle())
             )
+        else:
+            for path in (files.stub, files.config, *files.paths):
+                current[path.absolute()] = stamp(path.stat())
+        if self.files:
+            require(self.files == current, f"input changed: {source.name}")
+        else:
+            self.files = current
         self.verify()
 
     def bind(self, source, archive, times, base_step):

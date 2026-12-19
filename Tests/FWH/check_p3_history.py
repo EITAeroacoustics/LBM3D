@@ -8,19 +8,18 @@ import struct
 import sys
 import tempfile
 
-import h5py
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "Postprocess/FWH")]
-from check_p3 import CORE, run  # noqa: E402
+from check_p3 import fixture_payload, archive_fixture, CORE, run  # noqa: E402
 from check_p3_r0 import marker  # noqa: E402
-from check_p3_r3 import control, instrument  # noqa: E402
+from check_p3_r3 import build_trace, control  # noqa: E402
 from replay import digest, read_frames  # noqa: E402
 
 
 def exercise(args, root):
-    exe = instrument(args, root)
+    exe = build_trace(args, "fwh_traffic")
     run(args.preprocess, root, CORE["TGV"])
     frames = 257
     parent = root / "source"
@@ -46,7 +45,7 @@ def exercise(args, root):
 
     # Manufacture a segment at each step, keeping real distributions, fields
     # and geometry. Recompute both independent checks without 257 restarts.
-    with h5py.File(archive, "r+") as file:
+    with archive_fixture(archive, "r+") as file:
         starts = file["Time/segment_start"]
         starts.resize((frames,))
         starts[:] = np.arange(frames)
@@ -73,9 +72,9 @@ def exercise(args, root):
             + f"restart.path = {state}\n"
             + control(1, "out")
         )
-        before = hashlib.sha256(archive.read_bytes()).digest()
+        before = hashlib.sha256(fixture_payload(archive).read_bytes()).digest()
         log = run(exe, work, inputs, 2, check=check, reject=error)
-        assert hashlib.sha256(archive.read_bytes()).digest() == before
+        assert hashlib.sha256(fixture_payload(archive).read_bytes()).digest() == before
         assert not list(work.glob(".fwh-history-*")), log
         if check or error or stop == 257:
             assert not list(work.glob("out.*")), log
@@ -109,10 +108,10 @@ def exercise(args, root):
     job("wrong_auth", error="authorized prefix checksum mismatch")
     parts[3] = str(auth).encode()
     reseal()
-    with h5py.File(archive, "r+") as file:
+    with archive_fixture(archive, "r+") as file:
         file["Time/time"][256] += 0.5
     job("clock", error="clock row 256")
-    with h5py.File(archive, "r+") as file:
+    with archive_fixture(archive, "r+") as file:
         file["Time/time"][256] = 257.0
         file["Surfaces/box0/Fields/00000256/density"][0] += 0.1
     for check in (True, False):

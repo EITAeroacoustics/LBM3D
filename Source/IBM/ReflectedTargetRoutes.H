@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 #define LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 
+#include <PopulationMessages.H>
 #include <ReflectedTransportData.H>
 #include <AMReX_GpuContainers.H>
 
@@ -61,7 +62,7 @@ private:
   void ExchangeMasses();
   amrex::Gpu::DeviceVector<int> m_device_send_indices;
   amrex::Gpu::DeviceVector<int> m_device_target_sources;
-  amrex::Gpu::DeviceVector<double> m_device_send, m_device_receive;
+  lbm3d::detail::ExchangeStaging<double> m_staging;
   std::vector<ReflectedTargetRoute> m_source_routes;
   std::vector<ReflectedTargetRoute> m_target_routes;
   std::vector<int> m_local_indices;
@@ -71,8 +72,6 @@ private:
   std::vector<int> m_send_counts;
   std::vector<int> m_receive_counts;
   std::vector<int> m_unsorted_to_sorted;
-  amrex::Gpu::PinnedVector<double> m_send_masses;
-  amrex::Gpu::PinnedVector<double> m_receive_masses;
   std::vector<double> m_target_masses;
 };
 

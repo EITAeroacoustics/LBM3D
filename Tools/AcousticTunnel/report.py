@@ -4,12 +4,18 @@ import argparse
 from collections import defaultdict
 import csv
 import json
+import runpy
 from pathlib import Path
 import h5py
 import numpy as np
 
 from plan import job_config, receiver_points, BOX, require, save, near, sha
 from trial import MIB, REPLAY, TrialLog, budget, observer_text, verified
+
+
+open_archive = runpy.run_path(
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+)["archive"]
 
 
 def polygons(vertices, conn, values):
@@ -53,7 +59,7 @@ def compare(root, other):
     count = 0
     for level in range(4):
         path = f"AA_{level}/State.h5"
-        with h5py.File(root / path) as a, h5py.File(other / path) as b:
+        with open_archive(root / path) as a, open_archive(other / path) as b:
             for key in ("Index", "AA"):
                 require(a[key].size > 0, f"empty L{level} {key}")
                 compare_data(a[key], b[key], f"{other} L{level} {key}")
@@ -65,8 +71,8 @@ def archive(root, sheet, compare_restart):
     p = sheet["inputs"]
     result = {}
     with (
-        h5py.File(root / "fwh.h5") as f,
-        h5py.File(root / "surface.h5") as native,
+        open_archive(root / "fwh.h5") as f,
+        open_archive(root / "surface.h5") as native,
         (root / "wall.csv").open("w", newline="") as wall_out,
     ):
         meta = f["Metadata"].attrs
@@ -82,7 +88,7 @@ def archive(root, sheet, compare_restart):
             require(np.array_equal(f["Time/" + k][:], steps), "unexpected " + k)
         require(set(f["Surfaces"]) == {"solid", "box"}, "surfaces")
         if compare_restart:
-            with h5py.File(root / "resume/fwh.h5") as g:
+            with open_archive(root / "resume/fwh.h5") as g:
                 require(
                     g["Metadata"].attrs["complete"] == 1, "unfinished restart archive"
                 )
@@ -262,7 +268,7 @@ def loads(root, s, series):
                 "force scales",
             )
             w.writerow([j, j * s["time_unit_s"], *dim.ravel(), *coeff.ravel()])
-    with h5py.File(root / "wake.h5") as h:
+    with open_archive(root / "wake.h5") as h:
         v = h["velocity"][:]
         require(np.isfinite(v).all() and len(v) > 0, "invalid wake")
         points = h["points"][:]
